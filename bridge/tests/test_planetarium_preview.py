@@ -146,3 +146,60 @@ def test_now_matches_current_graph_after_replay(tour_browser, local_count, other
     assert result["after"] == local_count + 1  # Peer arrived at t=65.
     assert result["final"] == result["live"]
     assert result["requests"] == 3 + failure
+
+
+def test_activity_peak_controls_stay_on_one_line_and_reuse_loaded_history(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate(r"""(async()=>{
+      const {mount}=await import('./planetarium_replay.js');
+      const panel=document.createElement('section');
+      panel.className='planetarium-panel';
+      panel.style.cssText='width:360px!important;height:620px;position:fixed;inset:0;z-index:9999';
+      panel.innerHTML='<div class="planetarium-head"><span>Planetarium</span><button class="lineage-close"></button></div><svg style="flex:1"></svg>';
+      document.body.append(panel);
+      const agents=[{name:'Arc',running:true},{name:'Leaf',running:true}];
+      const original=window.fetch,calls=[];
+      window.fetch=async url=>{
+        if(!String(url).startsWith('/telemetry/'))return original(url);
+        calls.push(url);
+        return {ok:true,json:async()=>url.endsWith('peer-snapshot')?{agents}:{
+          ok:true,range:{start_ts:5,end_ts:105},agents:{Arc:{inception_ts:1},Leaf:{inception_ts:2}},
+          events:Array.from({length:320},(_,i)=>({
+            kind:'mail_sent',sender:'Arc',recipient:'Leaf',subject:'Message '+i,ts:30
+          }))
+        }};
+      };
+      const replay=mount({panel,svg:panel.querySelector('svg'),local:()=>agents,sim:{gmap:new Map()},
+        refresh(){},record:(_,opts)=>opts,clearMail(){},reduced:()=>true});
+      const find=s=>panel.querySelector(s);
+      const click=name=>find('[aria-label="'+name+'"]').click();
+      try{
+        const css=[...document.querySelectorAll('link')].find(l=>l.href.endsWith('planetarium_replay.css'));
+        if(!css.sheet)await new Promise(resolve=>css.onload=resolve);
+        await find('[aria-label=Replay]').onclick();
+        click('Pause');
+        const track=find('.pr-track');
+        track.value=250000;track.oninput();
+        track.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+        const details=!find('.pr-peak').hidden && panel.querySelectorAll('.pr-event').length;
+        replay.dismiss();
+        click('Playback speed');click('Play at 60×');
+        const rate=find('.pr-multiplier').textContent;
+        click('Graph and replay settings');
+        const visible=!find('.pr-tools').hidden;
+        click('Group only');replay.dismiss();
+        const rect=s=>find(s).getBoundingClientRect();
+        const aligned=Math.abs(rect('.pr-line button').left-rect('.planetarium-head span').left)<1 &&
+          Math.abs(rect('[aria-label="Playback speed"]').right-rect('.lineage-close').right)<1;
+        return {details,rate,visible,aligned,bars:panel.querySelectorAll('.pr-wave i').length,
+          line:rect('.pr-line').height,inputs:panel.querySelectorAll('input[type=range]').length,
+          calls:calls.length,closed:find('.pr-peak').hidden&&find('.pr-tools').hidden};
+      }finally{window.fetch=original;replay.dispose();panel.remove();}
+    })()""")
+    assert result["details"] == 320
+    assert result["rate"] == "60×"
+    assert result["visible"] and result["closed"] and result["aligned"]
+    assert 1 < result["bars"] <= 240
+    assert result["line"] <= 44
+    assert result["inputs"] == 1
+    assert result["calls"] == 2

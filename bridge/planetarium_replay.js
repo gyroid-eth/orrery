@@ -1,7 +1,6 @@
-// Disposable full-screen prototype. The only network operation here is GET.
+// Full-screen only. Exit and Resume are still previews.
 const paths={
-  layout:'M3 4h18v16H3zM3 15h18M14 4v11',strip:'M3 4h18v16H3zM3 10h18M3 15h18',
-  tune:'M3 6h18M3 12h18M3 18h18M8 4v4M16 10v4M7 16v4',
+  more:'M5 12h.1M12 12h.1M19 12h.1',
   speed:'M3 18a10 10 0 1 1 18 0M12 15l5-7',clock:'M4 4v6h6M4 10a8 8 0 1 1 1 7M12 8v5l3 2',
   auto:'M8 3h8M12 3v3M20 5l-2 2M12 9v5M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
   ask:'M8 8a4 4 0 1 1 6 3.5Q12 13 12 15M12 19v1',
@@ -26,12 +25,12 @@ function button(icon,label,click){
   configure(el,icon,label);
   return el;
 }
-function configure(el,icon,label,count=''){
+function configure(el,icon,label){
+  if(el.title===label&&el.childNodes.length)return;
   el.dataset.tip=el.title=label;
   el.setAttribute('aria-label',label);
   if(paths[icon])el.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[icon]+'"/></svg>';
   else el.textContent=icon;
-  if(count!=='')el.append(String(count));
 }
 const fmt=new Intl.DateTimeFormat('en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const key=a=>a.isLocal===false?a.machine_id+'/'+a.name:a.name;
@@ -175,9 +174,9 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   const head=panel.querySelector('.planetarium-head');
   const modes=element('div','pr-modes');
   head.insertBefore(modes,head.querySelector('.lineage-close'));
-  const bar=element('div','pr-bar'),detail=element('div','pr-detail'),line=element('div','pr-line');
-  const scope=element('span','pr-scope'),subject=element('button','pr-subject'),notice=element('span','pr-notice');
-  const track=element('input','pr-track'),time=element('time'),actions=element('div','pr-actions');
+  const bar=element('div','pr-bar'),line=element('div','pr-line');
+  const scope=element('span','pr-scope'),notice=element('small','pr-notice');
+  const track=element('input','pr-track'),time=element('time');
   track.type='range';
   track.min='0';
   track.setAttribute('aria-label','Replay time');
@@ -186,7 +185,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   panel.classList.add('pr-open');
   const picked=new Set(),rows=new Map(),machines=new Map();
   let all=false,frame=0,busy=false,archive=null,intent=0;
-  let run=null,group=false,travel=true,compact=false,last=0,held=false;
+  let run=null,group=false,travel=true,last=0,held=false;
   let hasRoster=false,peers=[],peerNote='',localNote='',speed=1,hold=2000,askMs=1000;
   const who=id=>{
     const a=rows.get(id);
@@ -195,7 +194,6 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   const names=set=>[...set].map(who).join(', ');
   const expand=button('people','Show all agents',()=>{finish();all=!all;refresh(true);paint();});
   const past=button('archive','Browse past agents',browse);
-  modes.append(expand,past);
   const play=button('play','Replay',start);
   const prev=button('back','Previous event',()=>skip(-1));
   const next=button('next','Next event',()=>skip(1));
@@ -205,17 +203,44 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   const resume=button('resume','Preview Resume',()=>preview(false));
   const exit=button('exit','Preview Exit',()=>preview(true));
   exit.classList.add('pr-exit');
-  const layout=button('layout','Compact controls',()=>{
-    compact=!compact;
-    bar.classList.toggle('pr-compact',compact);
-    tools.hidden=compact;
-    tune.hidden=!compact;
-    configure(layout,compact?'strip':'layout',compact?'Expanded controls':'Compact controls');
-    paint();
-  });
-  const tune=button('tune','Replay settings',()=>{tools.hidden=!tools.hidden;paint();});
-  tune.hidden=true;
-  const tools=element('div','pr-tools');
+  const tools=element('div','pr-float pr-tools');
+  const rates=element('div','pr-float pr-rates');
+  const peak=element('div','pr-float pr-peak');
+  const status=element('div','pr-status');
+  status.setAttribute('role','status');
+  const axis=element('div','pr-axis'),wave=element('div','pr-wave');
+  const needle=element('span','pr-needle');
+  const day=element('small'),stamp=element('span');
+  const multiplier=element('output','pr-multiplier');
+  const more=button('more','Graph and replay settings',()=>togglePanel(tools));
+  const pace=button('speed','Playback speed',()=>togglePanel(rates));
+  const popups=[tools,rates,peak];
+  function hidePanels(){
+    for(const el of popups)el.hidden=true;
+    more.setAttribute('aria-expanded','false');
+    pace.setAttribute('aria-expanded','false');
+  }
+  function dismiss(){
+    if(box.open)box.close();
+    else if(!tools.hidden||!rates.hidden||!peak.hidden){
+      const trigger=!tools.hidden?more:!rates.hidden?pace:track;
+      hidePanels();trigger.focus({preventScroll:true});
+    }else if(run)finish();
+    else return false;
+    return true;
+  }
+  function togglePanel(el){
+    const open=el.hidden;
+    hidePanels();
+    if(!open)return;
+    el.hidden=false;
+    (el===tools?more:pace).setAttribute('aria-expanded','true');
+    el.querySelector('button:enabled')?.focus({preventScroll:true});
+  }
+  hidePanels();
+  document.addEventListener('pointerdown',e=>{
+    if(!popups.some(el=>el.contains(e.target))&&!more.contains(e.target)&&!pace.contains(e.target))hidePanels();
+  },{signal,capture:true});
   const only=button('group','Group only',()=>{
     group=!group;
     if(run){markers();seek(run.clock);}
@@ -226,46 +251,65 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     if(run)seek(run.clock);
     paint();
   });
-  function slider(icon,label,min,max,value,change){
-    const wrap=element('label','pr-slider');
-    const control=element('input'),output=element('output');
+  function numeric(label,value,min,max,unit,change){
+    const wrap=element('label','pr-number'),input=element('input');
     wrap.title=label;
-    wrap.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[icon]+'"/></svg>';
-    control.type='range';control.min=0;control.max=1000;
-    control.setAttribute('aria-label',label);
-    function set(n){
-      n=Math.min(max,Math.max(min,n));
-      output.textContent=change(n);
-      control.value=Math.round(1000*Math.log(n/min)/Math.log(max/min));
-      control.setAttribute('aria-valuetext',output.textContent);
-    }
-    control.oninput=()=>set(min*Math.pow(max/min,control.value/1000));
-    control.onkeydown=e=>{
-      if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
-      e.preventDefault();
-      control.value=+control.value+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?50:10);
-      control.oninput();
+    input.type='number';input.min=min;input.step='0.1';input.max=max;
+    input.setAttribute('aria-label',label);
+    input.value=value;
+    input.onchange=()=>{
+      if(Number.isFinite(input.valueAsNumber)){
+        value=Math.max(min,Math.min(max,Math.round(input.valueAsNumber*10)/10));
+        value=change(value)??value;
+      }
+      input.value=value;
     };
-    set(value);wrap.append(control,output);tools.append(wrap);
-    return set;
+    wrap.append(input,unit);
+    return wrap;
   }
-  const rate=slider('speed','Playback speed',1,20160,1,n=>'×'+(speed=n<10?+n.toFixed(1):Math.round(n)));
-  const preset=button('next','Cycle speed presets',()=>{
-    rate([1,60,2880,10000].find(n=>n>speed)||1);
+  function duration(icon,label,seconds,change){
+    const wrap=numeric(label,seconds,.1,15,'s',n=>{change(n*1000);});
+    wrap.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[icon]+'"/></svg>');
+    return wrap;
+  }
+  let automatic=true;
+  const custom=numeric('Custom playback speed',1,1,20160,'×',n=>rate(n));
+  const auto=button('auto','Fit replay to 30 seconds',()=>{
+    rate(run?(run.end-run.start)/30:1,true);
+    hidePanels();
   });
-
-  slider('mail','Mail duration',100,15000,hold,n=>(hold=Math.round(n/100)*100)/1000+'s');
-  slider('ask','Ask indicator duration',100,15000,askMs,n=>(askMs=Math.round(n/100)*100)/1000+'s');
-  const auto=button('auto','Fit replay to 30 seconds',()=>rate((run.end-run.start)/30));
-  tools.append(preset,auto,only,tt);
-  const axis=element('div','pr-axis'),ticks=element('div','pr-ticks'),marks=element('div','pr-marks');
+  const presets=[1,60,2880,10000];
+  const choices=presets.map(n=>button(n+'×','Play at '+n+'×',()=>{
+    rate(n);hidePanels();
+  }));
+  function rate(n,fit=false){
+    automatic=fit;
+    speed=Math.min(20160,Math.max(1,n<10?+n.toFixed(1):Math.round(n)));
+    custom.querySelector('input').value=speed;
+    multiplier.textContent=automatic&&!run?'Auto':speed+'×';
+    pressed(auto,automatic);
+    choices.forEach((choice,i)=>pressed(choice,!automatic&&presets[i]===speed));
+    return speed;
+  }
+  const rateRow=element('div','pr-buttons');
+  rateRow.append(auto,custom);
+  rates.append(...choices,rateRow);
+  const transport=element('div','pr-buttons'),actions=element('div','pr-buttons');
+  const lengths=element('div','pr-buttons');
+  transport.append(prev,next,now,only,tt);
+  actions.append(expand,past,list,clear,resume,exit);
+  lengths.append(duration('mail','Mail duration',2,n=>hold=n),duration('ask','Ask duration',1,n=>askMs=n));
+  tools.append(scope,actions,transport,lengths,notice);
+  modes.append(more);
+  time.append(day,stamp);
   track.max=1000000;
-  axis.append(marks,track,ticks);
-  actions.append(list,clear,resume,exit,layout);
-  detail.append(scope,subject,notice,actions);
-  line.append(play,prev,axis,next,time,now,tune);
-  bar.append(detail,tools,line);
+  track.title='Drag to seek or select a peak for events';
+  axis.append(wave,needle,track);
+  line.append(play,time,axis,multiplier,pace);
+  bar.append(line,status,rates,peak);
+  panel.append(tools);
   const pressed=(el,value)=>el.setAttribute('aria-pressed',String(value));
+  rate(1,true);
   function toggle(id){
     if(picked.has(id))picked.delete(id);else picked.add(id);
     adjust();
@@ -314,74 +358,120 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     const angle=Math.random()*Math.PI*2,dx=Math.cos(angle),dy=Math.sin(angle);
     return {x:(p?.x??x)+42*dx,y:(p?.y??y)+42*dy,vx:4*dx,vy:4*dy};
   }
-  function eventText(e){
-    return [e.from,e.to?'→ '+e.to:'',e.subject||e.kind].filter(Boolean).join('  ');
+  const eventsByKind={
+    birth:'Joined',retire:'Retired',exit:'Exited','last seen':'Last seen',
+    ask_start:'Asked for approval',ask_end:'Approval ended',spawn:'Spawned',
+    mail_sent:'Sent mail',mail_recv:'Received mail'
+  };
+  const clockFormat=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const dateFormat=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short'});
+  let bins=[],eventCount=0;
+  function bucketCount(){
+    return Math.max(1,Math.min(240,Math.floor(axis.clientWidth/5)));
   }
-  function inspect(e){
-    if(!e)return;
-    dialog(fmt.format(e.ts*1000));
-    box.append(element('p','',eventText(e)));
-  }
-  subject.onclick=()=>inspect(run?.current);
   function markers(){
-    ticks.replaceChildren();marks.replaceChildren();
+    peak.hidden=true;
+    wave.replaceChildren();
+    bins=[];eventCount=0;
     if(!run)return;
-    const span=run.end-run.start;
-    for(let i=0;i<5;i++){
-      const d=new Date((run.start+span*i/4)*1000);
-      ticks.append(element('span','',span>86400?d.toLocaleDateString('en-GB',{day:'numeric',month:'short'}):d.toTimeString().slice(0,5)));
-    }
+    bins=Array.from({length:bucketCount()},()=>[]);
     for(const e of run.list){
-      const mark=element('button','pr-mark');
-      mark.style.left=(e.ts-run.start)/span*100+'%';
-      mark.dataset.kind=e.kind;
-      mark.title=fmt.format(e.ts*1000)+' · '+eventText(e);
-      mark.setAttribute('aria-label',mark.title);
-      mark.tabIndex=-1;
-      mark.disabled=!run.passes(e,group);
-      mark.onclick=()=>{stop();seek(e.ts);};
-      marks.append(mark);
+      if(!run.passes(e,group))continue;
+      const index=Math.floor((e.ts-run.start)/(run.end-run.start)*bins.length);
+      bins[Math.min(index,bins.length-1)].push(e);
+      eventCount++;
     }
+    // Use one symmetric bar per interval, regardless of the raw event count.
+    const max=Math.max(1,...bins.map(bin=>bin.length));
+    const fragment=document.createDocumentFragment();
+    for(const bin of bins){
+      const tick=element('i');
+      tick.style.height=(2+Math.round(28*Math.log1p(bin.length)/Math.log1p(max)))+'px';
+      fragment.append(tick);
+    }
+    wave.append(fragment);
   }
-  let shown=-1;
+  const resize=new ResizeObserver(()=>{
+    if(run&&bins.length!==bucketCount())markers();
+  });
+  resize.observe(axis);
+  function inspectPeak(index){
+    const events=bins[index];
+    if(!events?.length)return;
+    stop();
+    const first=events[0],end=events.at(-1);
+    const nearest=events.reduce((a,b)=>Math.abs(b.ts-run.clock)<Math.abs(a.ts-run.clock)?b:a);
+    seek(nearest.ts);
+    hidePanels();
+    const header=element('div','pr-modal-head');
+    const sameDay=dateFormat.format(first.ts*1000)===dateFormat.format(end.ts*1000);
+    const until=(sameDay?clockFormat:fmt).format(end.ts*1000);
+    const range=fmt.format(first.ts*1000)+(end.ts===first.ts?'':' – '+until);
+    header.append(element('strong','',range),element('small','',events.length+(events.length===1?' event':' events')),
+      button('close','Close events',()=>{hidePanels();track.focus();}));
+    const items=element('div','pr-items');
+    for(const e of events){
+      const item=element('button','pr-event');
+      const title=[e.from,e.to].filter(Boolean).join(' → ');
+      const note=e.subject||eventsByKind[e.kind]||'Activity';
+      item.title=[title,note].join('\n');
+      item.append(element('time','',clockFormat.format(e.ts*1000)),element('span','',title),element('small','',note));
+      pressed(item,e===nearest);
+      item.onclick=()=>{
+        seek(e.ts);
+        for(const row of items.children)pressed(row,row===item);
+      };
+      items.append(item);
+    }
+    peak.replaceChildren(header,items);
+    peak.hidden=false;
+    const x=axis.offsetLeft+(index+.5)*axis.clientWidth/bins.length;
+    peak.style.left=Math.max(0,Math.min(bar.clientWidth-peak.offsetWidth,x-peak.offsetWidth/2))+'px';
+    const selected=items.querySelector('[aria-pressed=true]');
+    items.scrollTop=selected.offsetTop-items.offsetTop;
+  }
   function clock(){
     const pct=run?(run.clock-run.start)/(run.end-run.start):1;
     track.value=Math.round(1000000*pct);
-    marks.style.setProperty('--passed',pct*100+'%');
-    const stamp=run&&!run.atNow?fmt.format(run.clock*1000):'Now';
-    if(time.textContent!==stamp){
-      time.textContent=stamp;track.setAttribute('aria-valuetext',stamp);
+    axis.style.setProperty('--passed',pct*100+'%');
+    const ts=run&&!run.atNow?run.clock*1000:null;
+    const date=ts===null?'':dateFormat.format(ts);
+    const value=ts===null?'Now':clockFormat.format(ts);
+    if(day.textContent!==date||stamp.textContent!==value){
+      day.textContent=date;stamp.textContent=value;
+      track.setAttribute('aria-valuetext',(date+' '+value).trim());
     }
-    if(shown===run?.cursor)return;
-    shown=run?.cursor;
-    const e=run?.atNow?null:run?.current;
-    subject.textContent=busy?'Loading…':e?eventText(e):'';
-    subject.title=subject.textContent;
-    subject.disabled=!e;
   }
   function paint(){
-    pressed(expand,all);
-    pressed(tt,travel);pressed(only,group);pressed(tune,!tools.hidden);
-    configure(expand,'people',all?'Restore view':'Show all agents',sim.gmap.size);
-    configure(list,'list','Edit selection',picked.size);
+    pressed(expand,all);pressed(tt,travel);pressed(only,group);
+    configure(expand,'people',all?'Restore view':'Show all agents');
+    more.classList.toggle('pr-selected',!!picked.size);
     clear.hidden=resume.hidden=exit.hidden=!picked.size;
     configure(play,frame?'pause':'play',frame?'Pause':run?'Play':'Replay');
-    play.disabled=busy;auto.disabled=now.disabled=prev.disabled=next.disabled=track.disabled=!run;
-    scope.textContent=(picked.size?names(picked):'All')+(run?' · '+run.list.filter(e=>run.passes(e,group)).length:'');
+    play.disabled=busy;
+    now.disabled=prev.disabled=next.disabled=track.disabled=!run;
+    axis.classList.toggle('pr-empty',!run);
+    const count=sim.gmap.size;
+    scope.textContent=picked.size?names(picked):count+(count===1?' agent':' agents');
     scope.title=scope.textContent;
-    notice.textContent=[localNote,peerNote].filter(Boolean).join(' · ');
-    notice.title=notice.textContent;
+    const summary=run?eventCount+' events, '+fmt.format(run.start*1000)+' – '+fmt.format(run.end*1000):'';
+    notice.textContent=[summary,localNote,peerNote].filter(Boolean).join('\n');
+    multiplier.textContent=automatic&&!run?'Auto':speed+'×';
     for(const [name,g] of sim.gmap){
       const grp=sim.gEls?.node?.get(name)?.grp;
       if(!grp)continue;
       grp.classList.toggle('pr-picked',picked.has(nodeKey(g)));
       grp.classList.toggle('pr-asking',!!run?.asks.has(name));
     }
-    shown=-1;clock();
+    clock();
   }
-  function stop(){intent++;cancelAnimationFrame(frame);frame=0;busy=false;held=false;}
+  function stop(){
+    intent++;cancelAnimationFrame(frame);frame=0;
+    if(busy)status.textContent='';
+    busy=false;held=false;
+  }
   function finish(){
-    stop();
+    stop();hidePanels();status.textContent=localNote='';
     if(run){
       run=null;flush();markers();refresh(true);
     }
@@ -448,10 +538,37 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       run.list.find(e=>e.ts>run.clock&&run.passes(e,group));
     seek(e?.ts??(step<0?run.start:run.end));
   }
-  track.onpointerdown=()=>{held=true;};
-  window.addEventListener('pointerup',()=>{held=false;last=0;},{signal});
-  window.addEventListener('pointercancel',()=>{held=false;last=0;},{signal});
-  track.oninput=()=>{if(run)seek(run.start+(run.end-run.start)*track.value/1000000);};
+  let down=null;
+  track.onpointerdown=e=>{
+    if(!run||!e.isPrimary)return;
+    down={x:e.clientX,id:e.pointerId};
+    held=true;
+  };
+  function release(e){
+    if(!down||e.pointerId!==down.id)return;
+    const tap=e.type==='pointerup'&&Math.abs(e.clientX-down.x)<5;
+    held=false;down=null;last=0;
+    if(tap&&run){
+      const rect=axis.getBoundingClientRect();
+      const pct=(e.clientX-rect.left)/rect.width;
+      if(pct>0&&pct<1)inspectPeak(Math.floor(pct*bins.length));
+    }
+  }
+  window.addEventListener('pointerup',release,{signal});
+  window.addEventListener('pointercancel',release,{signal});
+  track.oninput=()=>{
+    if(run){peak.hidden=true;seek(run.start+(run.end-run.start)*track.value/1000000);}
+  };
+  track.onkeydown=e=>{
+    if(!run)return;
+    if(e.key==='Enter'){
+      e.preventDefault();
+      inspectPeak(Math.min(bins.length-1,Math.floor(track.value/track.max*bins.length)));
+      if(!peak.hidden)peak.querySelector('[aria-pressed=true]').focus();
+    }else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+      e.preventDefault();peak.hidden=true;skip(e.key==='ArrowLeft'?-1:1);
+    }
+  };
   function tick(t){
     if(!run||signal.aborted)return;
     if(last&&!held)apply(Math.min(run.end,run.clock+(t-last)*speed/1000));
@@ -463,15 +580,16 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     // Keep the live graph. A peer-only fallback would cache a failed load
     // as a valid replay and turn the next click into Resume.
     busy=false;
-    localNote='Couldn’t load replay. Press play to retry.';
+    status.textContent='Couldn’t load replay. Press play to retry.';
     paint();
   }
   async function start(){
+    hidePanels();
     if(frame){stop();paint();return;}
     if(busy)return;
     if(!run){
       const token=++intent;
-      busy=true;localNote='';paint();
+      busy=true;localNote='';status.textContent='Loading…';paint();
       const targets=new Set(picked.size?[...picked].map(who):[...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
       const selected=[...targets].filter(n=>!n.includes('@'));
       const data=selected.length?await get('agent-history?include_pane_states=1&names='+encodeURIComponent(selected.join(','))).catch(()=>null):null;
@@ -484,24 +602,25 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       const contacts=await counterpartHistory(data,get,()=>signal.aborted||token!==intent,recent,targets);
       if(signal.aborted||token!==intent)return;
       if(!contacts)return retryReplay();
-      busy=false;
-      localNote=contacts.partial?'Partial history':data?.total_raw>data?.events?.length?'Sampled':'';
+      busy=false;status.textContent='';
+      localNote=contacts.partial?'Some agents have no recorded history.':
+        data?.total_raw>data?.events?.length?'Some messages are omitted in busy periods.':'';
       const live=new Set([...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
       run=timeline(data,recent,targets,contacts.agents,hasRoster?live:null);
-      if(run.list.some(e=>e.kind==='last seen'))localNote=[localNote,'Last seen estimates'].filter(Boolean).join(' · ');
+      if(run.list.some(e=>e.kind==='last seen'))localNote=[localNote,'Missing exit times use the last recorded activity.'].filter(Boolean).join('\n');
       run.reset(group);
-      if(!run.list.length){run=null;localNote='No events';paint();return;}
+      if(!run.list.length){run=null;status.textContent='No events for this selection.';paint();return;}
       metadata.clear();
       for(const [id,a] of rows)metadata.set(who(id),a);
       const span=run.end-run.start;
-      rate(span/30);
+      if(automatic)rate(span/30,true);
       markers();flush();refresh(true);
     }else if(run.clock>=run.end)seek(run.start);
     last=0;frame=requestAnimationFrame(tick);paint();
   }
   window.addEventListener('keydown',e=>{
     if(box.open||e.target?.matches('input,textarea,[contenteditable=true]'))return;
-    if(e.code==='Space'&&run){e.preventDefault();e.stopImmediatePropagation();start();}
+    if(e.code==='Space'&&run&&!e.target?.closest?.('button')){e.preventDefault();e.stopImmediatePropagation();start();}
   },{capture:true,signal});
   async function get(path){
     const r=await fetch('/telemetry/'+path,{signal,cache:'no-store'});
@@ -516,7 +635,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     for(const m of snap?.machines||[])machines.set(m.id,m);
     for(const a of snap?.agents||[])rows.set(key(a),a);
     const remoteHosts=[...machines.values()].filter(m=>!m.isLocal);
-    peerNote=!snap?'Peer history unavailable':remoteHosts.length?'Snapshot only · '+remoteHosts.map(m=>m.slug||m.name).join(', '):'';
+    peerNote=!snap?'Couldn’t load other machines.':remoteHosts.length?'Other machines show recent messages only.':'';
     for(const msg of snap?.messages||[]){
       const from=msg.sender_party;
       for(const to of msg.recipients||[]){
@@ -528,7 +647,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     refresh();paint();
   }
   function dialog(title){
-    stop();paint();
+    stop();hidePanels();paint();
     const header=element('div','pr-modal-head');
     header.append(element('strong','',title),button('close','Close preview',()=>box.close()));
     box.replaceChildren(header);
@@ -559,9 +678,11 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       const source=pastOnly?archive:[...rows.values()].sort((a,b)=>Number(picked.has(key(b)))-Number(picked.has(key(a))));
       for(const a of source){
         const id=key(a);
-        const label=who(id)+' · '+(a.program||'')+' · '+(a.running?a.annot?.role||'Running':a.category||'Stopped');
-        if(!label.toLowerCase().includes(query))continue;
+        const label=who(id);
+        const info=[a.program,a.running?a.annot?.role||'Running':a.category||'Stopped'].filter(Boolean).join(' / ');
+        if(!(label+' '+info).toLowerCase().includes(query))continue;
         const item=element('button','pr-row',label);
+        item.append(element('small','',info));
         item.setAttribute('aria-pressed',String(picked.has(id)));
         item.onclick=()=>{rows.set(id,a);toggle(id);item.setAttribute('aria-pressed',String(picked.has(id)));};
         items.append(item);
@@ -575,22 +696,22 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       const a=rows.get(id);
       return exiting?a?.running:!a?.running&&a?.category!=='retired'&&a?.resume_capability?.supported!==false;
     });
-    dialog(verb+' '+eligible.length+' · Preview');
-    box.append(element('p','','Simulation only · '+(picked.size-eligible.length)+' skipped'));
-    for(const id of eligible)box.append(element('div','pr-row',who(id)+' · '+(rows.get(id)?.program||'')));
+    dialog(verb+' '+eligible.length+' (preview)');
+    box.append(element('p','','Simulation only. '+(picked.size-eligible.length)+' skipped'));
+    for(const id of eligible)box.append(element('div','pr-row',who(id)+'  '+(rows.get(id)?.program||'')));
     if(eligible.length)box.append(button('ok','Confirm preview',()=>{
       dialog('Simulation only');
-      box.append(element('p','','Would '+verb.toLowerCase()+' '+eligible.length+' · '+eligible.map(who).join(', ')));
+      box.append(element('p','','Would '+verb.toLowerCase()+' '+eligible.length+' — '+eligible.map(who).join(', ')));
     }));
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();paint();}},{signal});
   read();
   return {wide,project,paint,graph,seed,active:()=>!!run&&!run.atNow,select:g=>{if(g)toggle(nodeKey(g));},
-    dismiss(){if(box.open)box.close();else if(run)finish();else return false;return true;},
+    dismiss,
     dispose(){
-      stop();life.abort();box.close();
+      stop();life.abort();resize.disconnect();box.close();
       panel.classList.remove('pr-open');
-      for(const el of [sheet,modes,bar,box])el.remove();
+      for(const el of [sheet,modes,bar,box,tools])el.remove();
       if(run)flush();
       for(const el of svg.querySelectorAll(".pr-picked,.pr-asking"))el.classList.remove("pr-picked","pr-asking");
     }};
