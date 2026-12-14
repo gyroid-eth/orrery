@@ -432,6 +432,17 @@ def test_folded_descendants_are_counted_and_revealed_for_search_or_select(cockpi
     assert js("tiles.get('DeltaNode').getClientRects().length") == 1
 
 
+def test_search_matches_live_model_fields_and_provider(cockpit):
+    js, wait, state = cockpit
+    state['agents'][0].update(model='Neon', model_id='fixture-astra', model_raw='deepseek-v1',
+                              provider='gemini', program='codex')
+    js('pollAgents()')
+    js('toggleRosterSearch(true)')
+    for query in (' NEON ', 'astra', 'deepseek', 'gemini', 'codex'):
+        js(f"rosterFilter.value={json.dumps(query)};rosterFilter.dispatchEvent(new Event('input'))")
+        assert js("[...tiles].filter(([,el])=>!el.classList.contains('filtered-out')).map(([name])=>name)") == ['AlphaNode']
+
+
 def test_search_filters_peer_machines_and_keeps_past_before_them(cockpit):
     js, wait, state = cockpit
     state['past_agents'] = [{

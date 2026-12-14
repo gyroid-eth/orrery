@@ -2798,15 +2798,16 @@ function resolveJump(agentName,sessionNames,readyNames,requestingNames,sessionPa
 function normalizeSearchText(value){
   return String(value==null?'':value).trim().toLocaleLowerCase();
 }
-function rosterNameMatches(name,query,agents){
+function rosterNameMatches(name,query,a){
   const needle=normalizeSearchText(query);
   if(!needle)return true;
-  const a=(agents||[]).find(x=>x&&x.name===name);
   // Search and paint consume the same descriptor. Latest inbox subjects stay
   // out: assignments, completion reports, and reservation mail are mixed.
   const descriptor=a&&a.descriptor;
   const hay=descriptor&&Array.isArray(descriptor.tokens)?descriptor.tokens.join(' '):name;
-  return normalizeSearchText(hay).includes(needle);
+  if(normalizeSearchText(hay).includes(needle))return true;
+  return Boolean(a&&[a.model,a.model_id,a.model_raw,a.provider,a.program]
+    .some(value=>normalizeSearchText(value).includes(needle)));
 }
 function isBulkExitEligibleAgent(agent){
   if(!agent||typeof agent.name!=='string'||!agent.name)return false;
@@ -9104,8 +9105,9 @@ function applyRosterFilter(animate=false,positions=null){
   let shown=0;
   const byName=new Map((currentAgents||[]).map(a=>[a.name,a]));
   tiles.forEach((el,name)=>{
-    const visible=rosterNameMatches(name,query,currentAgents)
-      &&(!needOnly||agentNeedsYou(byName.get(name)));
+    const agent=byName.get(name);
+    const visible=rosterNameMatches(name,query,agent)
+      &&(!needOnly||agentNeedsYou(agent));
     el.classList.toggle('filtered-out',!visible);
     if(visible)shown+=1;
   });
