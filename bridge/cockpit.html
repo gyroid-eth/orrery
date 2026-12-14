@@ -631,7 +631,13 @@
   /* usage: a header pill beside Settings carries the binding window per
      provider (the lowest remaining %); the popover opens the dials. */
   .usage-pill{min-height:40px;min-width:32px;padding:0 4px;gap:13px}
-  .usage-pill .up-p{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;--usage-accent:var(--ln-local)}
+  .usage-pill .up-p{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  /* One palette for quota remaining; pace is shown by the caret and tooltip. */
+  .usage-pill .up-p,.usage-popover :is(.up-prov,.up-bar){--usage-accent:var(--ln-local)}
+  .usage-pill .up-p.warn,.usage-popover :is(.up-prov,.up-bar).tier-warn{--usage-accent:var(--amber)}
+  .usage-pill .up-p.low,.usage-popover :is(.up-prov,.up-bar).tier-low{--usage-accent:var(--theme-status-alert,#d2685e)}
+  .usage-pill .up-p:is(.stale,.previous,.none),.usage-popover :is(.up-dial,.up-bar).up-previous,
+  .usage-popover .up-bar.up-unknown{--usage-accent:var(--ink-dim)}
   .usage-pill .up-p[hidden]{display:none}
   .usage-pill:has(.up-p:not([hidden])) .usage-fallback{display:none}
   /* the provider is named by its logo (bridge/assets: CC0 marks from Simple Icons and SVG Logos; see CREDITS.md) */
@@ -646,12 +652,8 @@
   .usage-popover .up-name .up-logo{width:20px;height:20px;margin-right:8px;vertical-align:-4px}
   /* The arc uses the ledger's three tiers. Balances have only the numeric value. */
   .usage-pill .up-p b{font-weight:600;color:var(--ink);font-size:13px;font-variant-numeric:tabular-nums}
-  .usage-pill .up-p.warn{--usage-accent:var(--amber)}
-  .usage-pill .up-p.low{--usage-accent:var(--theme-status-alert,#d2685e)}
-  .usage-pill .up-p:is(.warn,.low) b{color:var(--usage-accent)}
-  .usage-pill .up-p.none b{color:var(--ink-faint);font-weight:500}
-  .usage-pill .up-p.stale,.usage-pill .up-p.previous{--usage-accent:var(--ink-dim)}
-  .usage-pill .up-p.stale b,.usage-pill .up-p.previous b{color:var(--ink-dim)}
+  .usage-pill .up-p:not([data-provider="dsh"]) b,.usage-pill .up-p:is(.warn,.low,.stale,.previous,.none) b{color:var(--usage-accent)}
+  .usage-pill .up-p.none b{font-weight:500}
   .up-prev-label{font-size:10px;color:var(--ink-dim)}
   .usage-popover{position:fixed;inset:62px 18px auto auto;width:min(430px,calc(100vw - 28px));margin:0;
     color:var(--ink);border:1px solid rgba(255,255,255,.1);border-radius:13px;
@@ -677,15 +679,11 @@
   .usage-popover .up-dial-mark path{fill:rgb(var(--theme-ink-rgb) / .5);stroke:rgb(var(--theme-ink-rgb) / .5);
     stroke-width:.9;stroke-linejoin:round}
   .usage-popover .up-track{fill:none;stroke:rgb(var(--theme-ink-rgb) / .13);stroke-width:4.5}
-  .usage-popover .up-arc{fill:none;stroke:var(--ln-local);stroke-width:4.5;stroke-linecap:round;
+  .usage-popover .up-arc{fill:none;stroke:var(--usage-accent);stroke-width:4.5;stroke-linecap:round;
     stroke-dasharray:var(--arc,0) 100;transition:stroke-dasharray .55s cubic-bezier(.2,.9,.2,1)}
-  .usage-popover .tier-warn .up-arc{stroke:var(--amber)}
-  .usage-popover .tier-low .up-arc{stroke:var(--theme-status-alert,#d2685e)}
-  .usage-popover .up-dial.up-previous .up-arc{stroke:var(--ink-dim)}
   .usage-popover .up-num{position:relative;font-family:var(--serif);font-size:15px;color:var(--ink);
     font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"lnum","tnum"}
-  .usage-popover .up-num i{font-style:normal;font-size:9px;color:var(--ink-dim);margin-left:1px}
-  .usage-popover .tier-low .up-num{color:var(--theme-status-alert,#d2685e)}
+  .usage-popover .up-num i{font-style:normal;font-size:9px;color:inherit;margin-left:1px}
   .usage-popover .up-num.up-glyph{font-size:16px;color:var(--ink-dim)}
   /* A balance has no denominator; the dial column stays empty so its name still
      lines up with every provider that has one. */
@@ -702,6 +700,7 @@
     font-variant-numeric:lining-nums tabular-nums}
   .usage-popover .up-amount.up-balance-warning{color:var(--amber)}
   .usage-popover .up-amount.up-balance-low{color:var(--theme-status-alert,#d2685e)}
+  .usage-popover .up-amount.up-balance-neutral{color:var(--ink-dim)}
   .usage-popover .up-bars{display:grid;gap:6px;margin-top:7px}
   /* Columns are fixed and shared by every row, so bars start and percents end on
      the same two vertical lines in every provider. */
@@ -716,12 +715,8 @@
   .usage-popover .up-bar-mark path{fill:rgb(var(--theme-ink-rgb) / .5);stroke:rgb(var(--theme-ink-rgb) / .5);
     stroke-width:1.1;stroke-linejoin:round}
   .usage-popover .up-bar-meter b{position:absolute;inset:0 auto 0 0;width:calc(var(--v,0) * 1%);
-    border-radius:2px;background:var(--ln-local);transition:width .5s cubic-bezier(.2,.9,.2,1)}
-  .usage-popover .up-bar.tier-warn .up-bar-meter b{background:var(--amber)}
-  .usage-popover .up-bar.tier-low .up-bar-meter b{background:var(--theme-status-alert,#d2685e)}
-  .usage-popover .up-bar.up-previous .up-bar-meter b{background:var(--ink-dim)}
+    border-radius:2px;background:var(--usage-accent);transition:width .5s cubic-bezier(.2,.9,.2,1)}
   .usage-popover .up-bar-pct{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
-  .usage-popover .up-bar.up-pace-over .up-bar-pct{color:var(--theme-status-alert,#d2685e)}
   .usage-popover .up-bar-when{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink-faint)}
   .usage-popover .up-bar:is(.up-previous,.up-unknown) .up-bar-when{color:var(--ink-dim)}
   .usage-popover .up-empty{font-size:10.5px;color:var(--ink-faint);line-height:1.45;padding-top:4px}
@@ -1132,7 +1127,7 @@
     background:#24282f;color:var(--ink,#ece5d6);font-family:var(--serif);font-size:11px;font-weight:600;line-height:1;
     border:1px solid var(--hair)}
   .prompt-ava-ini[hidden]{display:none}
-  #promptInput{display:block;resize:none;width:100%;height:32px;max-height:88px;overflow:auto;
+  #promptInput{display:block;resize:none;width:100%;height:32px;overflow:auto;
     border:0;border-radius:4px;background:transparent;color:var(--ink);padding:0 1px;
     font:15px/28px var(--rail-sans);outline:none}
   #promptInput::placeholder{color:var(--ink-dim);opacity:1}
@@ -7489,7 +7484,7 @@ function connect(){
 let reconnectTimer=null;
 function scheduleReconnect(){clearTimeout(reconnectTimer);reconnectTimer=setTimeout(connect,1500);}
 
-window.addEventListener('resize',scheduleFit);
+window.addEventListener('resize',()=>{scheduleFit();promptCard.requestMeasure();});
 window.addEventListener('resize',queueTabOverflow);
 window.addEventListener('resize',positionLayoutPicker);
 tabsEl.addEventListener('scroll',updateTabOverflow,{passive:true});
@@ -7568,11 +7563,20 @@ function usageUntil(ts){          /* "6m" / "3d 11h" until a unix reset, '' when
   if(d)return h?`${d}d ${h}h`:`${d}d`;if(h)return m?`${h}h ${m}m`:`${h}h`;return `${Math.max(1,m)}m`;}
 function usageClock(ts){if(ts==null)return'';const d=new Date(ts*1000);
   return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
-const USAGE_REASON={sign_in_required:'sign in to Claude Code',codex_not_found:'codex not on PATH',
+const USAGE_REASON={sign_in_required:'sign in required',
+  account_auth_rejected:'Claude usage credentials rejected',account_identity_changed:'account changed, waiting for a fresh read',
+  credential_changed_unverified:'credentials changed, waiting for a fresh read',
+  fallback_credential_changed_unverified:'credentials changed, waiting for a fresh read',
+  account_usage_disabled:'account usage turned off',fallback_account_usage_disabled:'account usage turned off',
+  codex_not_found:'codex not on PATH',
   probe_failed:'not reachable',rate_limited:'rate limited, retrying later',no_windows_returned:'no windows returned',
   telemetry_unavailable:'telemetry is not answering',provider_not_reported:'not reported by telemetry',
   balance_key_unavailable:'no balance key is configured',balance_invalid_response:'the balance reply was unreadable',
   consumer_quota_official_app_only:'shown only in the Antigravity app'};
+function usageProviderReason(prov,fallback){
+  if(prov.provider==='claude'&&prov.reason==='sign_in_required')return 'Claude credentials not found';
+  return USAGE_REASON[prov.reason]||fallback;
+}
 // Slice the decimal text: binary floats can lose cents or round balances up.
 // The always-visible pill uses whole dollars; the open ledger uses cents.
 function usageUsd(value,digits=2){
@@ -7685,7 +7689,7 @@ function renderUsagePill(){
     slot.title=bind?`${name} ${usageWindowLabel(bind)}: ${usageWindowReading(bind,stale)}`
       +(countdown?`, resets in ${countdown}`:'')
       +(prov.status==='stale'&&bind.value_status!=='previous'?`, stale${prov.observed_at?', last read '+usageClock(prov.observed_at):''}`:'')
-      :(unknown?'current value unknown':prov?USAGE_REASON[prov.reason]||'unavailable':'waiting for update');
+      :(unknown?'current value unknown':prov?usageProviderReason(prov,'unavailable'):'waiting for update');
     const paceNote=paintUsagePaceTail(slot,bind,stale);
     slot.title+=paceNote;
     for(const w of windows){
@@ -7828,9 +7832,9 @@ function usageBarRow(key,label,w,bind,stale){
   const known=usageHasValue(w),previous=usagePrevious(w,stale);
   const left=known?Math.max(0,Math.min(100,w.remaining_percent)):null,countdown=usageWindowCountdown(w,stale);
   const pace=usageWindowPace(w,stale);
-  const tier=pace?pace.tier:known?usageTier(left):'';
+  const tier=known?usageTier(left):'';
   const row=document.createElement('div');
-  row.className='up-bar'+(tier?' tier-'+tier:'')+(pace?.tier==='low'?' up-pace-over':'')
+  row.className='up-bar'+(tier?' tier-'+tier:'')
     +(bind?' up-bar-bind':'')+(!known?' up-unknown':previous?' up-previous':'');
   row.title=`${usageWindowLabel(w)}: ${usageWindowReading(w,stale)}`
     +(countdown?`, resets at ${usageClock(w.resets_at)} (in ${countdown})`
@@ -7874,10 +7878,10 @@ function usageProviderRow(prov){
     const balance=usageBalance(prov);
     const amountText=balance?(balance.total_balance===null?'No USD balance':'$'+usageUsd(balance.total_balance)):'$?';
     const low=usageBalanceLow(prov),warn=!!balance&&!balance.is_available;
-    sec.classList.add('tier-'+(warn?'warn':low?'low':'ok'));
+    sec.classList.add('tier-'+(stale?'ok':low?'low':warn?'warn':'ok'));
     const mark=usageEmptyDial();
     const amount=document.createElement('span');
-    amount.className='up-amount'+(warn?' up-balance-warning':'')+(low?' up-balance-low':'');
+    amount.className='up-amount'+(warn?' up-balance-warning':'')+(low?' up-balance-low':'')+(stale||!balance?' up-balance-neutral':'');
     amount.textContent=amountText;
     head.append(name);
     const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
@@ -7894,12 +7898,15 @@ function usageProviderRow(prov){
     .sort((a,b)=>(a.window_seconds||Infinity)-(b.window_seconds||Infinity));
   if(!windows.length){
     sec.classList.add('up-missing');
-    const reason=USAGE_REASON[prov.reason]||'Not available';
+    const reason=usageProviderReason(prov,'Not available');
     const {dial}=usageDialEl('?',`${providerName}: ${reason}`);
     head.append(name);
     const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
     const note=document.createElement('div');note.className='up-empty';
     note.textContent=reason+'.'+(prov.observed_at&&!stale?' Last read at '+usageClock(prov.observed_at)+'.':'');
+    if(prov.provider==='claude'&&['sign_in_required','account_auth_rejected'].includes(prov.reason)){
+      note.textContent+=' This does not mean you are signed out. Check claude auth status; if signed in, run Claude Code normally (e.g. /usage), and sign in only if the CLI asks.';
+    }
     body.appendChild(note);
     sec.append(dial,body);
     sec.setAttribute('aria-label',`${shown}, not reported. ${reason}.`);
@@ -7914,7 +7921,7 @@ function usageProviderRow(prov){
   head.append(name);
   const asof=usageAsOfEl(prov);if(asof)head.appendChild(asof);
   if(bind){
-    const bindTier=previous?'ok':bindPace?bindPace.tier:usageTier(bind.remaining_percent);
+    const bindTier=previous?'ok':usageTier(bind.remaining_percent);
     sec.classList.add('tier-'+bindTier);
     dial.classList.toggle('up-previous',previous);
     const observed=usageWindowObserved(bind)||(stale&&prov.observed_at?'last read '+usageClock(prov.observed_at):'');
@@ -8728,9 +8735,9 @@ function reconcileBulkSelection(agents){
   }
   refreshBulkTileStates();updateRosterBulkUI();
 }
-async function postBulkAgentAction(action,body){
+async function postBulkAgentAction(action,body,headers={}){
   const response=await fetch(action==='session-action'?'/telemetry/session-action':`/api/${action}`,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+    method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),
   });
   const result=await response.json().catch(()=>null);
   if(!response.ok||!result?.ok){
@@ -8750,8 +8757,7 @@ function sessionExitBody(name,agent){
   }
   return body;
 }
-function beginAgentExit(name){
-  const agent=currentAgentNamed(name);
+function beginAgentExit(name,agent=currentAgentNamed(name)){
   if(!agent||pendingAgentAction(name))return null;
   const action={original:agent};
   action.settled=new Promise(resolve=>{action.settle=resolve;});
@@ -8823,7 +8829,7 @@ function observeNetworkExits(view,fetchInFrame){
     if(!action)return fetchInFrame(input,options);
     unresolved.set(action,name);
     const body=JSON.parse(options.body);
-    options={...options,body:JSON.stringify({...sessionExitBody(name,action.original),...body})};
+    options={...options,headers:{...options.headers,Prefer:'respond-async'},body:JSON.stringify({...sessionExitBody(name,action.original),...body})};
     try{
       const release=await beginBackendOperation('exit');
       void action.settled.finally(release);
@@ -8906,19 +8912,23 @@ async function runBulkExit(){
     bulkActionBusy=null;updateRosterBulkUI();showToast(error.message,true);return;
   }
   const exits=names.map(name=>[name,beginAgentExit(name)]);
-  void Promise.all(exits.map(([,action])=>action?.settled)).finally(release);
   let accepted=0,failed=0;
   const failures=[];
-  for(const [name,action] of exits){
-    try{
-      await postBulkAgentAction('exit',sessionExitBody(name,action?.original));
-      waitForAgentToLeaveRoster(name,action);
-      accepted+=1;
-    }catch(error){
-      clearAgentExit(name,action);
-      failed+=1;failures.push(`${name}: ${String(error&&error.message||error)}`);
+  const pending=exits.values();
+  async function worker(){
+    for(const [name,action] of pending){
+      try{
+        if(!action)throw new Error('The agent is unavailable or already changing');
+        await postBulkAgentAction('exit',sessionExitBody(name,action.original),{Prefer:'respond-async'});
+        waitForAgentToLeaveRoster(name,action);
+        accepted+=1;
+      }catch(error){
+        if(action)clearAgentExit(name,action);
+        failed+=1;failures.push(`${name}: ${String(error&&error.message||error)}`);
+      }
     }
   }
+  await Promise.all(Array.from({length:Math.min(3,exits.length)},worker)).finally(release);
   for(const peer of peers){
     const label=OrreryDemo.mask(peer.name)+'@'+OrreryDemo.mask(peer.machine_slug||peer.machine_name||'remote');
     try{
@@ -9232,6 +9242,9 @@ const AGENT_DETAIL_ICONS={
 };
 const CONTEXT_HOT_PERCENT=65;
 function agentContextUsed(a){
+  // dsh reports projected context pressure, not a cumulative token count.
+  if((a.harness_kind||a.program)==='dsh'&&typeof a.ctx_window==='string'&&
+     /^[1-9]\d*(?:\.\d+)?[KM]$/i.test(a.ctx_window)&&Number.isInteger(a.ctx_used)&&a.ctx_used>100&&a.ctx_used<=999)return a.ctx_used;
   return Number.isFinite(a.ctx_used)&&a.ctx_used>=0&&a.ctx_used<=100?a.ctx_used:null;
 }
 function permissionConversationOnly(a){
@@ -9607,7 +9620,7 @@ function agentDetailHTML(detail,mini=false){
   const contextRow=context.length?agentDetailItem('context','Context window: '+context.join(', '),
     `<span class="agent-detail-context">
       ${detail.tokens===null?'':`<span>${AGENT_DETAIL_TOKENS.format(detail.tokens)}</span>`}
-      ${detail.used===null?'':`<span class="agent-detail-meter${detail.used>CONTEXT_HOT_PERCENT?' hot':''}" aria-hidden="true"><i style="width:${detail.used}%"></i></span><strong>${detail.used}%</strong>`}
+      ${detail.used===null?'':`<span class="agent-detail-meter${detail.used>CONTEXT_HOT_PERCENT?' hot':''}" aria-hidden="true"><i style="width:${Math.min(100,detail.used)}%"></i></span><strong>${detail.used}%</strong>`}
     </span>`):'';
   const effortSource=detail.effort_source&&detail.effort_source!=='unknown'?' · '+detail.effort_source:'';
   const effortRow=detail.efforts?`<div class="agent-detail-item agent-detail-effort" role="group"
@@ -10534,12 +10547,14 @@ function paintRosterRuntime(el,agent,starting){
   setTitle(model,starting||heading.title||name);
   setHidden(context,used===null);
   if(used===null)return;
-  setAttr(context,'aria-valuenow',used);
+  setAttr(context,'aria-valuenow',Math.min(100,used));
+  if(used>100)setAttr(context,'aria-valuetext',used+'% used');
+  else context.removeAttribute('aria-valuetext');
   setTitle(context,`Context window: ${used}% used`);
   setText(context.lastElementChild,used+'%');
   const meter=context.firstElementChild;
   meter.classList.toggle('hot',used>CONTEXT_HOT_PERCENT);
-  setBox(meter.firstElementChild,'width',used+'%');
+  setBox(meter.firstElementChild,'width',Math.min(100,used)+'%');
 }
 
 function persistPinnedAgents(){
@@ -11256,7 +11271,7 @@ function finishSharedPermissionRestart(name,operation,result){
     reconnectPermissionRestartTab(name,restart);
   }else finishPermissionRestart(name,{failed:true});
 }
-function observeSharedSessionActions(progress){
+function observeSharedSessionActions(progress,liveByName){
   const active=progress?.active||{},outcomes=progress?.outcomes||{};
   for(const [name,phase] of Object.entries(active)){
     if(phase==='restarting'){beginSharedPermissionRestart(name);continue;}
@@ -11275,10 +11290,22 @@ function observeSharedSessionActions(progress){
       finishPermissionRestart(name,{failed:true});
     }
   }
+  // A fast POST can finish between roster updates in another window.
+  for(const [name,outcome] of Object.entries(outcomes)){
+    if(outcome.result!=='sent'||active[name]||pendingAgentAction(name))continue;
+    const agent=liveByName.get(name);
+    if(!agent||(outcome.session_action_revision&&outcome.session_action_revision!==agent.session_action_revision))continue;
+    const exit=beginAgentExit(name,agent);
+    if(exit)exit.shared=true;
+  }
   for(const [name,action] of pendingAgentExits){
-    if(!action.shared||action.accepted||active[name]==='exiting')continue;
-    if(outcomes[name]?.result==='exited')waitForAgentToLeaveRoster(name,action);
-    else clearAgentExit(name,action,{repaint:false});
+    if(!action.shared||active[name]==='exiting')continue;
+    // Use the server's 30s outcome lifetime for shared sends. The current
+    // roster pass already checks departure, so no extra poll or timer.
+    if(outcomes[name]?.result==='sent')action.accepted=true;
+    else if(outcomes[name]?.result==='exited'){
+      if(!action.accepted)waitForAgentToLeaveRoster(name,action);
+    }else clearAgentExit(name,action,{repaint:false});
   }
 }
 function rosterAnswerIncomplete(answer){
@@ -11386,8 +11413,8 @@ async function pollAgents(){
         d.agents.some(agent=>agent&&agent.name===spawnLaunchName))});
     liveRosterAgents=rosterRows.filter(a=>
       (a.running||a.category==='agent')&&a.category!=='warmup').map(prepareRosterRow);
-    observeSharedSessionActions(d.session_actions);
     const liveByName=new Map(liveRosterAgents.map(agent=>[agent.name,agent]));
+    observeSharedSessionActions(d.session_actions,liveByName);
     const finishedNames=new Set(finishedExits.size
       ?d.agents.filter(agent=>agent.category==='finished').map(agent=>agent.name):[]);
     const completed=[];
@@ -13940,6 +13967,24 @@ function renderRemoteSpawnDirs(){
   spawnDirResults.hidden=false;
   spawnDirSearchStatus.textContent=dirs.length?'':'No folders on this machine.';
 }
+function remoteSpawnCatalogProblem(response,data){
+  if(!response.ok){
+    switch(data?.error){
+      case 'mobile_relay_unavailable':return 'Remote launch relay is not configured or running. Check Phone access on that machine.';
+      case 'launch_disabled':return 'Send from phone is disabled or that machine is running an outdated version of Telemetry.';
+      case 'peer_relay_unavailable':return 'Cannot reach the peer relay. Check the machine connection and retry.';
+      case 'peer_relay_timeout':return 'The peer relay timed out. Please retry.';
+      case 'dashboard_unavailable':return 'The remote dashboard is unavailable. Check Telemetry on that machine.';
+      case 'launch_unavailable':return 'Remote launch service is unavailable. Check the Cockpit backend on that machine.';
+      case 'request_denied':return 'Remote launch was denied by the target machine. Check its access settings.';
+      default:return 'Launch options unavailable on that machine (HTTP '+response.status+').';
+    }
+  }
+  if(!Array.isArray(data?.models)||!Array.isArray(data?.directories))return 'Invalid remote launch catalog. Check that both machines use compatible versions.';
+  if(!data.models.length)return 'No launchable models on this machine. Install or repair a harness and configure its model.';
+  if(!data.directories.length)return 'No launch folders on this machine. Configure a workspace on the target.';
+  return '';
+}
 async function loadRemoteSpawnCatalog(){
   const slug=spawnMachineSlug;if(!slug)return;
   spawnRemoteCatalog=null;spawnRemoteBusyText='Loading '+spawnMachineEntry()?.name+'…';
@@ -13947,10 +13992,8 @@ async function loadRemoteSpawnCatalog(){
   try{
     const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(slug)+'/view/spawn',{cache:'no-store'});
     const data=await response.json().catch(()=>null);
-    if(!response.ok)throw new Error(data?.error==='launch_disabled'?'Launch is unavailable on that machine.':'Launch options unavailable on that machine.');
-    if(!Array.isArray(data?.models)||!data.models.length||!Array.isArray(data.directories)||!data.directories.length){
-      throw new Error('No models or launch folders on that machine.');
-    }
+    const problem=remoteSpawnCatalogProblem(response,data);
+    if(problem)throw new Error(problem);
     if(slug!==spawnMachineSlug)return;
     spawnRemoteCatalog=data;
     spawnRemoteModel=Math.max(0,data.models.findIndex(model=>model.default));

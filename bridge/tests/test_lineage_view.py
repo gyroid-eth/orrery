@@ -35,6 +35,60 @@ def run_node(script: str):
     return json.loads(result.stdout)
 
 
+def test_lineage_appearance_defaults_and_normalization():
+    data = run_node("""
+    console.log(JSON.stringify({
+      defaults:L.normalizeAppearance(null),
+      valid:L.normalizeAppearance({shape:'rounded',widthMode:'fixed',width:2.34,backgroundOpacity:42.7}),
+      invalid:L.normalizeAppearance({shape:'unknown',width:-7,backgroundOpacity:999}),
+      malformed:L.normalizeAppearance({width:'4',backgroundOpacity:null}),
+      explicitStandard:L.normalizeAppearance({widthMode:'standard',width:2.8}),
+    }));
+    """)
+    defaults = {'shape': 'curved', 'widthMode': 'standard', 'width': 1.5, 'backgroundOpacity': 100}
+    assert data['defaults'] == data['malformed'] == defaults
+    assert data['valid'] == {'shape': 'rounded', 'widthMode': 'fixed', 'width': 2.3, 'backgroundOpacity': 43}
+    assert data['invalid'] == {'shape': 'curved', 'widthMode': 'standard', 'width': .5, 'backgroundOpacity': 100}
+    assert data['explicitStandard'] == {**defaults, 'width': 2.8}
+
+
+def test_lineage_link_shapes_keep_the_same_endpoints_and_orthogonal_branch():
+    data = run_node("""
+    const a={x:100,y:20},b={x:40,y:206},c={x:160,y:206};
+    console.log(JSON.stringify({
+      defaultPath:L.linkPath(a,b),left:L.linkPath(a,b,'orthogonal'),right:L.linkPath(a,c,'orthogonal'),
+      rounded:L.linkPath(a,b,'rounded'),curved:L.linkPath(a,b,'curved'),
+      vertical:L.linkPath(a,{x:100,y:206},'orthogonal'),
+    }));
+    """)
+    assert data['left'] == 'M100,100 L100,135 L40,135 L40,170'
+    assert data['right'] == 'M100,100 L100,135 L160,135 L160,170'
+    assert data['rounded'] == 'M100,100 L100,123 Q100,135 88,135 L52,135 Q40,135 40,147 L40,170'
+    assert data['curved'] == data['defaultPath'] == 'M100,100 C100,135 40,135 40,170'
+    assert data['vertical'] == 'M100,100 L100,170'
+
+
+def test_mini_mail_selection_uses_party_keys_and_clears_without_a_pane():
+    source = (BRIDGE / "orrery_view.js").read_text()
+    start = source.index("function syncLineageMailSelection(")
+    end = source.index("\n}", start) + 2
+    assert run_node(source[start:end] + """
+    const edges=['local:Lead','remote:Lead','Lead'].map(edgeFromKey=>({
+      dataset:{edgeFromKey,edgeToKey:'Other'},
+      classList:{toggle(name,value){this.selected=value;}},
+    }));
+    const target={querySelectorAll:()=>edges};
+    const read=group=>{
+      syncLineageMailSelection(target,group);
+      return edges.map(edge=>edge.classList.selected);
+    };
+    console.log(JSON.stringify([
+      read({dataset:{agent:'Lead',partyKey:'remote:Lead'}}),
+      read({dataset:{agent:'Lead'}}),read(null),
+    ]));
+    """) == [[False, True, False], [False, False, True], [False, False, False]]
+
+
 def test_family_across_machines_is_one_tree_with_children_below():
     data = run_node(CROSS_FAMILY + """
     const parents=L.resolveParents(agents,machines,{addressOf:a=>a.address,partyOf:a=>a.party});

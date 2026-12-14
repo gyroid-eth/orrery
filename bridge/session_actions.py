@@ -302,12 +302,15 @@ class SessionActions:
             await asyncio.sleep(min(WAIT_STEP, max(0, deadline - time.monotonic())))
         raise Refused("Exit was requested; the roster did not confirm that the session stopped", stage="wait", pending=True)
 
-    async def _stop(self, original, ref, authorized, *, history=None, permission=False):
+    async def _stop(self, original, ref, authorized, *, history=None, permission=False, wait=True):
         payload = {"session": original["name"], **(ref if self.fresh else {}), **_write_fields(start(original))}
         if history is not None:
             payload["history_session_id"] = history
         await self._write(authorized, "/api/exit", payload, stage="exit")
-        return await self._wait_stopped(original, ref, permission)
+        if self.audit is not None:
+            self.audit("exit", original["name"], "accepted" if wait else "sent", None)
+        if wait:
+            return await self._wait_stopped(original, ref, permission)
 
     async def _requires_launch_proof(self):
         version = await self.dashboard("/api/version", timeout=5)
@@ -396,11 +399,11 @@ class SessionActions:
         return dict(ok=True, result="restarted" if effect == "restart" else "resumed", warning=message(result.get("warning")))
 
     async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
-                  authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None):
+                  authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None,
+                  wait_for_exit=True):
         if name in self.active:
             return dict(ok=False, error="A session action is already running", stage="check")
         self.active[name] = "checking"
-        self.recent.pop(name, None)
         before = result = None
         try:
             before = self._notify_session_change(name)
@@ -412,6 +415,12 @@ class SessionActions:
             if (action != "exit" and desktop_expected is not None and start(row)
                     and start(desktop_expected) != start(row)):
                 raise Refused("This launch could not be verified")
+            recent = self.recent.get(name)
+            if recent and recent[0] > time.monotonic() and recent[1]["result"] == "sent":
+                if action == "exit" and start(recent[1]) == start(row):
+                    raise Refused("Exit was already requested")
+            else:
+                self.recent.pop(name, None)
             if type(row.get("running")) is bool:
                 before = (start(row), row["running"])
             if action == "exit":
@@ -421,8 +430,8 @@ class SessionActions:
                     raise Refused("This launch could not be verified")
                 ref = {key:row[key] for key in REF} if self.fresh else {}
                 self.active[name] = "exiting"
-                await self._stop(row, ref, authorized, history=history)
-                result = dict(ok=True, result="exited", stopped=True)
+                await self._stop(row, ref, authorized, history=history, wait=wait_for_exit)
+                result = dict(ok=True, result="exited" if wait_for_exit else "sent", stopped=wait_for_exit)
             elif action == "effort":
                 # A per-request change: no stop, no restart, no resume.
                 if row.get("effort_live") is not True:
@@ -446,6 +455,7 @@ class SessionActions:
                                             {"session": name, "open": False, "resume_expected": proof}, stage="resume")
                 if resumed.get("action") != "resumed":
                     raise Refused("Telemetry did not confirm a resume", stage="resume")
+                self.recent.pop(name, None)
                 result = dict(ok=True, result="resumed", warning=message(resumed.get("warning")))
             else:
                 changes = value if action == "permissions" else {action: value}
@@ -474,6 +484,8 @@ class SessionActions:
                 if phase in ("exiting", "restarting"):
                     self.progress()
                     outcome = dict(phase=phase, result=(result or {}).get("result"))
+                    if outcome["result"] == "sent":
+                        outcome["session_action_revision"] = start(row)
                     if operation is not None:
                         outcome["operation"] = operation
                     self.recent[name] = (time.monotonic()+30, outcome)
@@ -482,7 +494,8 @@ class SessionActions:
             finally:
                 del self.active[name]
                 self._notify_session_change(name, before=before,
-                                            pending=(result or {}).get("resume_confirmation_pending") is True)
+                                            pending=(result or {}).get("resume_confirmation_pending") is True
+                                            or (result or {}).get("result") == "sent")
 
 
 async def dashboard_request(session, origin, audit, path, payload=None, *, timeout):
@@ -500,9 +513,9 @@ async def dashboard_request(session, origin, audit, path, payload=None, *, timeo
             if (payload is not None and payload.get("check_only") is not True
                     and action_outcome_pending(response.status, value, path=path)):
                 value = {**value, "resume_confirmation_pending": True}
-            if exit_request:
-                accepted = response.ok and value.get("ok") is True
-                audit("exit", recipient, "accepted" if accepted else "refused", None if accepted else message(value.get("error")))
+            # _stop knows whether the caller requested a confirmed stop.
+            if exit_request and value.get("ok") is not True:
+                audit("exit", recipient, "refused", message(value.get("error")))
             return value
     except (OSError, ClientError, TimeoutError, ValueError):
         if exit_request:
@@ -588,7 +601,10 @@ async def desktop_exit(request):
         if service.audit is not None:
             service.audit("exit", name if isinstance(name, str) else None, "refused", reason)
         return _http_result(dict(ok=False, error=reason))
+    # Without Prefer: respond-async (including Reboot), wait for a stop.
+    # History-bound requests always wait, even with that preference.
     result = await service.run(name, "exit", ref=ref, api=0, history=history,
+                               wait_for_exit=history is not None or request.headers.get("Prefer") != "respond-async",
                                desktop_expected={"session_action_revision":expected} if expected else None)
     # The desktop already keeps the row/tab while waiting and reports a slow roster.
     if result.get("stage") == "wait" and result["error"].startswith("Exit was requested;"):

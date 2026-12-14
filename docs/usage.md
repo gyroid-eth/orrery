@@ -170,13 +170,13 @@ header の Settings の左にある `LEFT  CLAUDE 41%  CODEX 47%` の pill は�
 
 pill をクリックすると `Usage left` が開き、provider が返した window を円弧の dial で、reset までの時間つきで並べます。
 
-Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのproviderごとに表示を切り替えられます。`LEFT` pillと`Usage left`の両方に反映され、非表示の選択はこのbrowserに保存されます。後から追加されたproviderは既定で表示されます。DeepSeekの残高が$5未満の場合は、pillと残高行を低残量と同じ赤で表示します。$5以上や残高不明時の色は変えません。
+Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのproviderごとに表示を切り替えられます。`LEFT` pillと`Usage left`の両方に反映され、非表示の選択はこのbrowserに保存されます。後から追加されたproviderは既定で表示されます。DeepSeekの残高が$5未満の場合は、pillと残高行を低残量と同じ赤で表示します。残高が不明または取得できない場合はグレー、アカウントが利用できない場合はアンバーで表示します。
 
 - **Claude**: `5h`（5 時間の枠）、`7d`（週の枠）、モデル別の週の枠（`FABLE` など。サーバーが返したときだけ）
 - **Codex**: `5h`、`7d`。Spark などの名前付きの追加枠は `ADDITIONAL LIMIT` の下に分けて出し、pill の値には使いません。追加枠を全く使っていないときは `untouched · 5h / 7d at 100% left` の 1 行にまとめます
 - **OpenCode Go**: `5h`・週・月の3枠を読み、pill には残りが最も少ない枠の % を出します。pill または `Usage left` を開くと3枠とも表示します
 - **Antigravity**: Gemini の `5h` と `7d`
-- 数字と輪の色: 50% より上は緑、50% 以下で黄、20% 以下で赤
+- ヘッダー・詳細の円・横棒・残量の数字は同じ色: 50% より上は緑、50% 以下で黄、20% 以下で赤。古い値や取得不能はグレー。消費ペースは三角形マーカーとツールチップで確認できます。
 - 各 dial の下は reset までの時間（`in 2h 59m`、`in 3d`）。見出しの右は、いちばん早い reset の時刻
 
 **取得元と更新の間隔**: cockpit は provider を直接読みません。ORRERY Telemetry の dashboard が読んだ値（`/api/quotas`）を、ORRERY backend 経由で受け取ります。
@@ -190,11 +190,14 @@ Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのprovi
 
 | 表示 | 意味 |
 | --- | --- |
-| `sign in to Claude Code` | Claude Code の token が無い、または失効している |
+| `Claude credentials not found` | 使用量取得に使える認証情報が見つからない。CLIのログアウトとは限らない |
+| `Claude usage credentials rejected` | 使用量APIが認証を拒否した。`claude auth status` で確認し、ログイン済みならClaude Codeを通常どおり使用する。CLIが求める場合だけ再ログインする |
 | `codex not on PATH` | `codex` が見つからない |
 | `not reachable` | provider に届かない |
 | `rate limited · retrying later` | provider に回数を制限された。あとで取り直す |
 | `unavailable` | ORRERY Telemetry が止まっている、またはその provider の値を返していない |
+
+Claudeの認証情報の欠落・拒否・アカウント変更時は、前のアカウントに属する可能性がある残量を保持しません。復旧のためのモデル呼び出しやトークン更新をcockpitから自動実行することもありません。
 
 独立の窓（[独立の窓](#独立の窓)）では、残量表示を取りに行きません。
 

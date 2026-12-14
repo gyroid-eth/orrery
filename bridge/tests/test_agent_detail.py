@@ -613,3 +613,13 @@ process.stdout.write(JSON.stringify([
         "The agent has an unsent draft. Clear it and try again.",
         "",
     ]
+
+
+def test_dsh_pressure_overflow_keeps_label_but_bounds_meter():
+    row = dict(name="Local", harness_kind="dsh", ctx_used=136, ctx_window="33K", ctx_window_tokens=33000)
+    card = render(row)
+    assert "<strong>136%</strong>" in card and "width:100%" in card
+    assert "width:136%" not in card
+    for change in (dict(harness_kind="codex"), dict(ctx_window=33000), dict(ctx_window=None),
+                   dict(ctx_window="not a size"), dict(ctx_used=44000)):
+        assert "% used" not in render({**row, **change})
