@@ -8735,9 +8735,9 @@ function reconcileBulkSelection(agents){
   }
   refreshBulkTileStates();updateRosterBulkUI();
 }
-async function postBulkAgentAction(action,body){
+async function postBulkAgentAction(action,body,headers={}){
   const response=await fetch(action==='session-action'?'/telemetry/session-action':`/api/${action}`,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+    method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),
   });
   const result=await response.json().catch(()=>null);
   if(!response.ok||!result?.ok){
@@ -8757,8 +8757,7 @@ function sessionExitBody(name,agent){
   }
   return body;
 }
-function beginAgentExit(name){
-  const agent=currentAgentNamed(name);
+function beginAgentExit(name,agent=currentAgentNamed(name)){
   if(!agent||pendingAgentAction(name))return null;
   const action={original:agent};
   action.settled=new Promise(resolve=>{action.settle=resolve;});
@@ -8830,7 +8829,7 @@ function observeNetworkExits(view,fetchInFrame){
     if(!action)return fetchInFrame(input,options);
     unresolved.set(action,name);
     const body=JSON.parse(options.body);
-    options={...options,body:JSON.stringify({...sessionExitBody(name,action.original),...body})};
+    options={...options,headers:{...options.headers,Prefer:'respond-async'},body:JSON.stringify({...sessionExitBody(name,action.original),...body})};
     try{
       const release=await beginBackendOperation('exit');
       void action.settled.finally(release);
@@ -8913,19 +8912,23 @@ async function runBulkExit(){
     bulkActionBusy=null;updateRosterBulkUI();showToast(error.message,true);return;
   }
   const exits=names.map(name=>[name,beginAgentExit(name)]);
-  void Promise.all(exits.map(([,action])=>action?.settled)).finally(release);
   let accepted=0,failed=0;
   const failures=[];
-  for(const [name,action] of exits){
-    try{
-      await postBulkAgentAction('exit',sessionExitBody(name,action?.original));
-      waitForAgentToLeaveRoster(name,action);
-      accepted+=1;
-    }catch(error){
-      clearAgentExit(name,action);
-      failed+=1;failures.push(`${name}: ${String(error&&error.message||error)}`);
+  const pending=exits.values();
+  async function worker(){
+    for(const [name,action] of pending){
+      try{
+        if(!action)throw new Error('The agent is unavailable or already changing');
+        await postBulkAgentAction('exit',sessionExitBody(name,action.original),{Prefer:'respond-async'});
+        waitForAgentToLeaveRoster(name,action);
+        accepted+=1;
+      }catch(error){
+        if(action)clearAgentExit(name,action);
+        failed+=1;failures.push(`${name}: ${String(error&&error.message||error)}`);
+      }
     }
   }
+  await Promise.all(Array.from({length:Math.min(3,exits.length)},worker)).finally(release);
   for(const peer of peers){
     const label=OrreryDemo.mask(peer.name)+'@'+OrreryDemo.mask(peer.machine_slug||peer.machine_name||'remote');
     try{
@@ -11268,7 +11271,7 @@ function finishSharedPermissionRestart(name,operation,result){
     reconnectPermissionRestartTab(name,restart);
   }else finishPermissionRestart(name,{failed:true});
 }
-function observeSharedSessionActions(progress){
+function observeSharedSessionActions(progress,liveByName){
   const active=progress?.active||{},outcomes=progress?.outcomes||{};
   for(const [name,phase] of Object.entries(active)){
     if(phase==='restarting'){beginSharedPermissionRestart(name);continue;}
@@ -11287,10 +11290,22 @@ function observeSharedSessionActions(progress){
       finishPermissionRestart(name,{failed:true});
     }
   }
+  // A fast POST can finish between roster updates in another window.
+  for(const [name,outcome] of Object.entries(outcomes)){
+    if(outcome.result!=='sent'||active[name]||pendingAgentAction(name))continue;
+    const agent=liveByName.get(name);
+    if(!agent||(outcome.session_action_revision&&outcome.session_action_revision!==agent.session_action_revision))continue;
+    const exit=beginAgentExit(name,agent);
+    if(exit)exit.shared=true;
+  }
   for(const [name,action] of pendingAgentExits){
-    if(!action.shared||action.accepted||active[name]==='exiting')continue;
-    if(outcomes[name]?.result==='exited')waitForAgentToLeaveRoster(name,action);
-    else clearAgentExit(name,action,{repaint:false});
+    if(!action.shared||active[name]==='exiting')continue;
+    // Use the server's 30s outcome lifetime for shared sends. The current
+    // roster pass already checks departure, so no extra poll or timer.
+    if(outcomes[name]?.result==='sent')action.accepted=true;
+    else if(outcomes[name]?.result==='exited'){
+      if(!action.accepted)waitForAgentToLeaveRoster(name,action);
+    }else clearAgentExit(name,action,{repaint:false});
   }
 }
 function rosterAnswerIncomplete(answer){
@@ -11398,8 +11413,8 @@ async function pollAgents(){
         d.agents.some(agent=>agent&&agent.name===spawnLaunchName))});
     liveRosterAgents=rosterRows.filter(a=>
       (a.running||a.category==='agent')&&a.category!=='warmup').map(prepareRosterRow);
-    observeSharedSessionActions(d.session_actions);
     const liveByName=new Map(liveRosterAgents.map(agent=>[agent.name,agent]));
+    observeSharedSessionActions(d.session_actions,liveByName);
     const finishedNames=new Set(finishedExits.size
       ?d.agents.filter(agent=>agent.category==='finished').map(agent=>agent.name):[]);
     const completed=[];

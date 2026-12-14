@@ -121,7 +121,7 @@ def test_both_cockpit_entries_reach_exit_for_every_harness(program, fresh, entry
         if fresh:
             assert writes[0][1]["mail_instance_id"] == MAIL_INSTANCE
             assert writes[0][1]["mail_agent_id"] == MAIL_AGENT_ID
-        assert audit == []
+        assert audit == [("exit", "FixtureAgent", "accepted", None)]
     asyncio.run(run())
 
 
@@ -180,3 +180,100 @@ def test_a_refused_exit_reaches_the_audit_line_with_its_reason(capsys):
     assert record == {"operation": "exit", "recipient": "FixtureAgent",
                       "status": "refused", "confirmed": False,
                       "reason": "Invalid Mail identity"}
+
+
+@pytest.mark.parametrize("prefer,stale,busy", [
+    (True, False, False), (False, False, False), (True, True, False), (True, False, True),
+])
+def test_desktop_exit_delivery_and_stop_are_distinct(prefer, stale, busy):
+    async def run():
+        calls = []
+        changes = []
+
+        async def dashboard(path, payload=None, *, timeout):
+            calls.append(path)
+            if payload is None:
+                return {"agents": [row()] if len(calls) == 1 else []}
+            assert payload == {"session": "FixtureAgent", "expected_start": LAUNCH}
+            return {"ok": False, "error": "Working"} if busy else {"ok": True}
+
+        app = web.Application()
+        app[ACTIONS_KEY] = SessionActions(dashboard, on_session_change=lambda name, **kw: changes.append(kw))
+        app.router.add_post("/api/exit", desktop_exit)
+        async with TestClient(TestServer(app)) as client:
+            response = await client.post("/api/exit", headers={"Prefer": "respond-async"} if prefer else {},
+                                         json={"session": "FixtureAgent", "expected_start": "c"*64 if stale else LAUNCH})
+            result = await response.json()
+        assert calls[0] == "/api/agents?scope=live"
+        assert calls.count("/api/exit") == (0 if stale else 1)
+        if stale or busy:
+            assert not result["ok"] and result["stage"] == ("check" if stale else "exit")
+        elif prefer:
+            assert len(calls) == 2 and result["result"] == "sent" and result["stopped"] is False
+            assert changes[-1]["pending"] is True
+        else:
+            assert calls[2:] == ["/api/agents?scope=live", "/api/agents"]
+            assert result["result"] == "exited" and result["stopped"] is True
+    asyncio.run(run())
+
+
+def test_fast_exit_is_audited_once_and_blocks_repeats_until_expiry(capsys):
+    from orrery_backend import log_agent_action
+    from session_actions import dashboard_request
+
+    async def run():
+        writes = []
+
+        async def send(request):
+            writes.append(await request.json())
+            return web.json_response({"ok": True, "actions": ["exit-sent"]})
+
+        upstream = web.Application()
+        upstream.router.add_post("/api/exit", send)
+        async with TestClient(TestServer(upstream)) as client:
+            async def dashboard(path, payload=None, *, timeout):
+                if payload is None:
+                    return {"agents": [row()]}
+                return await dashboard_request(client.session, str(client.make_url("/")).rstrip("/"),
+                                               log_agent_action, path, payload, timeout=timeout)
+
+            service = SessionActions(dashboard, audit=log_agent_action)
+            name = "FixtureAgent"
+            assert (await service.run(name, "exit", wait_for_exit=False))["result"] == "sent"
+            for wait in (True, False):
+                repeat = await service.run(name, "exit", wait_for_exit=wait)
+                assert not repeat["ok"] and repeat["error"] == "Exit was already requested"
+            assert len(writes) == 1
+            service.recent[name] = (0, service.recent[name][1])
+            assert (await service.run(name, "exit", wait_for_exit=False))["ok"]
+            assert len(writes) == 2
+
+    asyncio.run(run())
+    records = [json.loads(line.removeprefix("[orrery action] ")) for line in capsys.readouterr().err.splitlines()]
+    assert [item["status"] for item in records] == ["sent", "refused", "refused", "sent"]
+    assert all(item["confirmed"] is False for item in records)
+
+
+def test_fast_exit_after_external_resume_targets_the_new_launch():
+    async def run():
+        current = row()
+        writes = []
+
+        async def dashboard(path, payload=None, *, timeout):
+            if payload is None:
+                return {"agents": [current.copy()]}
+            assert path == "/api/exit"
+            writes.append(payload["expected_start"])
+            return {"ok": True}
+
+        service = SessionActions(dashboard)
+        name = current["name"]
+        assert (await service.run(name, "exit", wait_for_exit=False))["ok"]
+        # Resume outside this coordinator leaves the previous send in recent.
+        current["session_action_revision"] = "c" * 64
+        assert (await service.run(name, "exit", wait_for_exit=False))["ok"]
+        repeat = await service.run(name, "exit", wait_for_exit=False)
+        assert not repeat["ok"] and repeat["error"] == "Exit was already requested"
+        assert writes == [LAUNCH, current["session_action_revision"]]
+
+    asyncio.run(run())
