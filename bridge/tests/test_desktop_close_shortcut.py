@@ -165,14 +165,13 @@ def test_close_all_detaches_each_session_once_without_redocking_or_restarting():
         pytest.skip("node is unavailable")
     html = (ROOT / "bridge/cockpit.html").read_text(encoding="utf-8")
     assert "window.orreryCloseAllPanes=closeAllDesktopPanes;" in html
-    assert "window.addEventListener('keydown',handleWslCloseAll,true);" in html
     functions = "\n".join(cockpit_function(html, name) for name in (
-        "closeAllDesktopPanes", "handleWslCloseAll", "returnPaneSession", "detachSession",
+        "closeAllDesktopPanes", "returnPaneSession", "detachSession",
         "forgetSession", "closeSessionPanes", "closeRemoteTab", "handle",
     ))
     script = """
     const assert = require('node:assert/strict');
-    const effects=[], hostPlatform={host:'wsl'};
+    const effects=[];
     const sessionGroups=new Map([['A',{}],['B',{}],['peer::A',{}]]);
     const attachedSessions=new Set(['A']), requestedSessions=new Set(['B']);
     const panes=new Map([['%1',{session:'A'}],['%2',{session:'A'}]]);
@@ -185,7 +184,6 @@ def test_close_all_detaches_each_session_once_without_redocking_or_restarting():
     let activeId='%1',activeRemoteSession=null,splitVisible=true,focusedSplitSession='A';
     let splitSessions=['A','peer::A'],pendingJump='B',pendingJumpReader=true;
     let paneWindowSelection=null,terminalLessAgent=null,pendingStageSession='B';
-    function usesAltShortcuts(host){return host.host==='wsl';}
     function replaceSplitSessions(next){splitSessions=next;}
     function removeSplitSessionState(){assert.deepEqual(splitSessions,[]);}
     function stopRemoteTerminalPoll(){effects.push('remote');}
@@ -198,13 +196,7 @@ def test_close_all_detaches_each_session_once_without_redocking_or_restarting():
     function refreshHeaderStats(){}
     function resetHead(){pendingStageSession=null;}
     function renderStage(){}
-    const key={key:'W',altKey:true,shiftKey:true,preventDefault(){},stopPropagation(){}};
-    for(const override of [{ctrlKey:true},{shiftKey:false},{repeat:true},{key:'K'},{isComposing:true}]){
-      handleWslCloseAll({...key,...override});
-    }
-    hostPlatform.host='mac';handleWslCloseAll(key);
-    assert.deepEqual(effects,[]);
-    hostPlatform.host='wsl';handleWslCloseAll(key);
+    closeAllDesktopPanes();
     closeAllDesktopPanes(); // empty cockpit
     for(const session of ['A','B','C','D']){
       assert(manualDetached.has(session));

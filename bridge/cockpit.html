@@ -6098,12 +6098,6 @@ function closeAllDesktopPanes(){
   for(const session of sessionGroups.keys())detachSession(session,true);
   renderStage();
 }
-function handleWslCloseAll(event){
-  if(!usesAltShortcuts(hostPlatform)||!event.altKey||!event.shiftKey||event.ctrlKey||event.metaKey||
-     event.isComposing||event.key.toLowerCase()!=='w')return;
-  event.preventDefault();event.stopPropagation();
-  if(!event.repeat)closeAllDesktopPanes();
-}
 function closeSessionPanes(session,deferFocus=false,{render=true}={}){
   const ids=[...panes.entries()].filter(([,p])=>p.session===session).map(([id])=>id);
   const lostActive=ids.includes(activeId);
@@ -7239,9 +7233,6 @@ if(soloSession){
   if(appInvoke()){
     window.orreryCloseActivePane=closeDesktopPane;
     window.orreryCloseAllPanes=closeAllDesktopPanes;
-  }else{
-    // Capture before xterm translates Alt+Shift+W into terminal input.
-    window.addEventListener('keydown',handleWslCloseAll,true);
   }
   const tauriEvents=window.__TAURI__&&window.__TAURI__.event;
   if(tauriEvents&&typeof tauriEvents.listen==='function'){
