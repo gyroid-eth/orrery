@@ -262,7 +262,7 @@ def test_cockpit_permission_matrix(tour_browser):
             assert result["local"] == {
                 "browser": {
                     "title": browser_title,
-                    "text": browser_title,
+                    "text": "Temp" if editable and browser_mode == "temporary" else browser_title,
                     "selected": [browser_mode] if editable and browser_mode else [],
                     "enabled": browsers if editable else [],
                 },
