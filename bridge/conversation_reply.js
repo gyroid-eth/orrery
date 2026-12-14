@@ -103,6 +103,10 @@
       const value=reference,pinned=target;
       return selected=>{
         if(value!==reference)return false;
+        // A selected passage travels with the draft, even before a named recipient
+        // has a pane. The send path validates that destination independently.
+        if(value?.kind==='text'&&(recipients.length?recipients.some(name=>name!==value.agent):
+          selected&&selected.session!==value.agent))return true;
         if(value?.kind==='document'&&recipients.length&&(recipients.length!==1||recipients[0]!==value.agent)){
           onError('Send the document quote to '+value.agent+' or remove the reference.');return false;
         }
@@ -111,7 +115,7 @@
     }
     function compose(text){
       if(!reference||reference.kind==='document')return text;
-      const title='Reference: '+reference.agent+' · '+reference.role+(reference.ts?' · '+reference.ts:'');
+      const title='Reference: '+(reference.sourceName||reference.agent)+' · '+reference.role+(reference.ts?' · '+reference.ts:'');
       const provenance='Recorded message: '+reference.eventId;
       const quoted=reference.text.replace(/\r\n?/g,'\n').split('\n').map(line=>'> '+line).join('\n');
       return title+'\n'+provenance+'\n'+quoted+'\n\n'+text;
