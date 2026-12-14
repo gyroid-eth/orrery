@@ -1147,6 +1147,9 @@ function syncGraphSelection(surface=miniMotion){
   // Only the pane actually displayed in the center owns this marker.
   const name=OC.activeAgent&&OC.activeAgent();
   const group=resolveActiveGraphGroup(surface,name);
+  if(surface===miniMotion&&miniMode==='orrery'&&lineageMailLines){
+    syncLineageMailSelection(surface.target,group);
+  }
   if(!group)return;
   appendMiniSelectionMarkers(group,{ring:true,dot:surface.target.hasAttribute('data-lineage')});
 }
@@ -4871,6 +4874,33 @@ function applyLineageAppearance(saved,{persist=false}={}){
   }
 }
 let lineageMailLines=false;
+function syncLineageMailSelection(target,group){
+  const key=group?.dataset.partyKey||group?.dataset.agent;
+  for(const edge of target.querySelectorAll('.lineage-mail-layer .orrery-mail-edge')){
+    const {edgeFromKey,edgeToKey}=edge.dataset;
+    edge.classList.toggle('is-selected-mail',Boolean(key)&&(key===edgeFromKey||key===edgeToKey));
+  }
+}
+function lineageMailButton(mini){
+  const mail=document.createElement('button');
+  mail.type='button';
+  mail.className=mini?'oc-btn oc-btn--standard mini-lineage-mail':'oc-btn oc-btn--s lineage-mail-toggle';
+  mail.innerHTML=OrreryIcons.markup('mail');
+  mail.title='Show Mail lines';
+  mail.setAttribute('aria-label',mail.title);
+  mail.setAttribute('aria-pressed',String(lineageMailLines));
+  mail.addEventListener('click',()=>{
+    lineageMailLines=!lineageMailLines;
+    miniMailButton.setAttribute('aria-pressed',String(lineageMailLines));
+    planetarium?.querySelector('.lineage-mail-toggle')?.setAttribute('aria-pressed',String(lineageMailLines));
+    if(mini)renderMini();
+    else renderPlanetarium();
+  });
+  return mail;
+}
+const miniMailButton=lineageMailButton(true);
+document.getElementById('gooWrap')?.before(miniMailButton);
+
 function lineageRoster(includeMail){
   const context=collectPeerLocalContext({includeLinks:includeMail});
   const fixture=peerFixture();
@@ -4957,13 +4987,15 @@ function renderLineage(surface,roster,includeMail=false){
     Number(Boolean(machines.get(b.machine)?.isLocal))-Number(Boolean(machines.get(a.machine)?.isLocal))
     ||a.name.localeCompare(b.name)).map(item=>item.key);
   const prefs=roster.multi?peerFixture().getPreferences():null;
+  // Mini already shows the family curve. Don't paint a second line over it.
+  const mail=mini?roster.mail.filter(({a,b})=>parents.get(a)!==b&&parents.get(b)!==a):roster.mail;
   // Poll payloads carry timestamps, raw context counts and Mail metadata that
   // can change without changing anything drawn in the dialog.
   const signature=JSON.stringify([
     includeMail,lineageAppearance.shape,miniAppearance.showRoles,roleScale,document.documentElement.dataset.colorTheme,prefs?.localBadge,
     roster.machines.map(m=>[m.id,m.name,m.slug,m.isLocal,m.peer_label,m.tone_token,m.connection?.state,colors.get(m.id)]),
     ordered.map(key=>[key,parents.get(key),lineageAgentDisplay(byKey.get(key).source,roster.multi)]),
-    roster.mail.map(edge=>[edge.key,edge.count,edge.live,edge.crossMachine,edge.isLocalOnly,edge.remapped,
+    mail.map(edge=>[edge.key,edge.count,edge.live,edge.crossMachine,edge.isLocalOnly,edge.remapped,
       edge.origPairs?.map(pair=>pair.key)]),
   ]);
   if(signature===surface.lineageRenderSignature)return;
@@ -5031,7 +5063,7 @@ function renderLineage(surface,roster,includeMail=false){
   }
   OrreryLineage.drawLinks(svgEl,{layer:links,positions:plan.positions,parents,
     nameOf:key=>byKey.get(key).name,machineOf,shape:lineageAppearance.shape});
-  if(includeMail)for(const edge of roster.mail){
+  if(includeMail)for(const edge of mail){
     const from=positions.get(edge.a),to=positions.get(edge.b);
     if(!from||!to)continue;
     const line=drawPeerMailEdge(mailLayer,edge,from,to,positions,dims,true);
@@ -5111,8 +5143,8 @@ function renderMiniLineage(recenter){
   miniSvg.setAttribute('aria-label',LINEAGE_LABEL);
   for(const key of ['peerCloudStyle','peerGraphMode','peerViewport'])delete miniSvg.dataset[key];
   peerLastLayout=null;
-  const roster=lineageRoster(false);
-  renderLineage(miniMotion,roster);
+  const roster=lineageRoster(lineageMailLines);
+  renderLineage(miniMotion,roster,lineageMailLines);
   syncMiniGraphHeight();
   const width=miniViewport.clientWidth||miniWidth,height=miniViewport.clientHeight||miniHeight;
   if(recenter||width!==miniWidth||height!==miniHeight){
@@ -5165,19 +5197,8 @@ function ensurePlanetarium(){
   const legend=document.createElement('div');
   legend.className='lineage-legend';
   legend.style.cssText='font-size:12px;color:var(--ink-dim)';
-  const mail=document.createElement('button');
-  mail.type='button';
-  mail.className='oc-btn oc-btn--s lineage-mail-toggle';
-  mail.innerHTML=OrreryIcons.markup('mail');
-  mail.title='Show Mail lines';
-  mail.setAttribute('aria-label','Show Mail lines');
-  mail.setAttribute('aria-pressed','false');
+  const mail=lineageMailButton(false);
   mail.style.marginLeft='auto';
-  mail.addEventListener('click',()=>{
-    lineageMailLines=!lineageMailLines;
-    mail.setAttribute('aria-pressed',String(lineageMailLines));
-    renderPlanetarium();
-  });
   const close=document.createElement('button');
   close.type='button';
   close.className='oc-btn oc-btn--s lineage-close';
@@ -5246,6 +5267,7 @@ function closePlanetarium(){
     planetMotion.active=false;planetMotion.initialized=false;
     planetMotion.states.clear();planetMotion.positions.clear();
     planetMotion.nodes.clear();planetMotion.spawnEdges=[];
+    if(miniMode==='orrery')renderMini();
   }
   syncMotionLoop();
   const restoreTarget=planetLastFocus&&planetLastFocus.isConnected&&
@@ -5453,7 +5475,7 @@ function syncMailHistory(){
       }
       if(pairs.size===historyPairs.size&&[...pairs].every(([key,pair])=>historyPairs.get(key)?.count===pair.count))return;
       historyPairs=pairs;
-      if(miniMode!=='orrery')renderMini();
+      if(miniMode!=='orrery'||lineageMailLines)renderMini();
       renderPlanetarium();
     }).catch(()=>{/* keep the last available history and the live Mail highlights */})
     .finally(()=>{

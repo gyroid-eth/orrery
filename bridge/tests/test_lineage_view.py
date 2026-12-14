@@ -68,6 +68,27 @@ def test_lineage_link_shapes_keep_the_same_endpoints_and_orthogonal_branch():
     assert data['vertical'] == 'M100,100 L100,170'
 
 
+def test_mini_mail_selection_uses_party_keys_and_clears_without_a_pane():
+    source = (BRIDGE / "orrery_view.js").read_text()
+    start = source.index("function syncLineageMailSelection(")
+    end = source.index("\n}", start) + 2
+    assert run_node(source[start:end] + """
+    const edges=['local:Lead','remote:Lead','Lead'].map(edgeFromKey=>({
+      dataset:{edgeFromKey,edgeToKey:'Other'},
+      classList:{toggle(name,value){this.selected=value;}},
+    }));
+    const target={querySelectorAll:()=>edges};
+    const read=group=>{
+      syncLineageMailSelection(target,group);
+      return edges.map(edge=>edge.classList.selected);
+    };
+    console.log(JSON.stringify([
+      read({dataset:{agent:'Lead',partyKey:'remote:Lead'}}),
+      read({dataset:{agent:'Lead'}}),read(null),
+    ]));
+    """) == [[False, True, False], [False, False, True], [False, False, False]]
+
+
 def test_family_across_machines_is_one_tree_with_children_below():
     data = run_node(CROSS_FAMILY + """
     const parents=L.resolveParents(agents,machines,{addressOf:a=>a.address,partyOf:a=>a.party});

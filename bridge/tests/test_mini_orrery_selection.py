@@ -271,6 +271,46 @@ def test_lineage_surfaces_match_and_exclude_regular_mail_edges(mini_browser):
     assert result['mini']['mail'] == 0
 
 
+def test_mini_lineage_mail_shares_toggle_and_tracks_selection_without_rebuilding(mini_browser):
+    _, evaluate = mini_browser
+    result = evaluate("""(()=>{
+      const button=document.querySelector('.mini-lineage-mail');
+      const svg=document.getElementById('orrery');
+      const paths=()=>[...svg.querySelectorAll('.lineage-mail-layer .orrery-mail-edge-core')];
+      const selected=()=>paths().filter(e=>e.parentNode.classList.contains('is-selected-mail'))
+        .map(e=>[e.dataset.a,e.dataset.b].sort());
+      const send=(id,sender,recipient)=>document.dispatchEvent(new CustomEvent('oc:mail',{
+        detail:{messages:[{id,sender,recipients:[recipient],subject:'Review'}]}}));
+      send(901,'Pilot','Helper');
+      send(902,'Pilot','Watcher');
+      const before=paths().length;
+      button.click();
+      send(903,'Helper','Watcher');
+      const edges=paths(),first=selected();
+      const styles=edges.map(e=>{
+        const style=getComputedStyle(e);
+        return [style.strokeWidth,style.strokeOpacity];
+      }).sort();
+      focusSession('Helper');
+      const next=selected(),same=paths().every((e,i)=>edges[i]===e);
+      OrreryRail.openFullGraph();
+      const full=document.querySelector('.lineage-mail-toggle');
+      const shared=full.getAttribute('aria-pressed');
+      full.click();
+      OrreryRail.closePlanetarium();
+      const after=paths().length;
+      setMiniViewMode('network');
+      return {before,first,next,styles,same,shared,after,count:edges.length,
+        arcs:edges.every(e=>e.getAttribute('d').includes('Q')),
+        off:button.getAttribute('aria-pressed'),hidden:!button.getClientRects().length};
+    })()""")
+    assert result == {
+        'before': 0, 'first': [['Pilot', 'Watcher']], 'next': [['Helper', 'Watcher']],
+        'styles': [['1.6px', '1'], ['1px', '0.38']], 'same': True, 'shared': 'true',
+        'after': 0, 'count': 2, 'arcs': True, 'off': 'false', 'hidden': True,
+    }
+
+
 def test_lineage_delivers_mail_effects_on_both_surfaces(mini_browser):
     _, evaluate = mini_browser
     result = evaluate("""(async()=>{
