@@ -755,7 +755,7 @@ You can change the standalone backend's port with `PORT` or `--port`, but `ORRER
 
 ## Build the desktop app
 
-On Mac, `scripts/update.sh` checks the ZIP from the [latest release](https://github.com/gyroid-eth/orrery/releases/latest) against `SHA256SUMS`, installs `/Applications/ORRERY.app` and opens it on first install only. It keeps local builds and running apps. Keep the app running to reply from stickers.
+On Mac, `scripts/update.sh` looks for a [Mac release](https://github.com/gyroid-eth/orrery/releases) matching the newest date tag in the updated checkout’s history. If available, it checks the ZIP against `SHA256SUMS` and installs `/Applications/ORRERY.app`. It keeps local builds and running apps. Open `ORRERY.app` to reply from stickers.
 
 If macOS cannot verify the developer after a browser download, check the source and SHA-256 and choose **System Settings → Privacy & Security → Open Anyway** only if you trust the download. Never open an app flagged as damaged or malicious.
 

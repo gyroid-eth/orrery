@@ -1,5 +1,6 @@
 """Install the optional Mac release after the cockpit checkout is current."""
 from contextlib import ExitStack
+from datetime import date
 import hashlib
 import json
 import os
@@ -10,14 +11,29 @@ import subprocess
 import tempfile
 import zipfile
 
-RELEASE = "https://github.com/gyroid-eth/orrery/releases/latest/download"
+RELEASE = "https://github.com/gyroid-eth/orrery/releases/download"
 MARK = "Contents/Resources/orrery-release"
 
 
-def download(folder, name):
+def release_tag(root):
+    tags = subprocess.check_output(["git", "tag", "--merged", "HEAD", "--sort=-refname", "--list",
+                                    "[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]"], cwd=root, text=True)
+    for tag in tags.splitlines():
+        try:
+            date.fromisoformat(tag.replace(".", "-"))
+        except ValueError:
+            continue
+        return tag
+
+
+def download(folder, tag, name):
     path = folder / name
-    subprocess.run(["curl", "-q", "-fsSL", "--proto", "=https", "--max-time", "120",
-                    "-o", path, f"{RELEASE}/{name}"], check=True)
+    status = subprocess.check_output(["curl", "-q", "-sSL", "--proto", "=https", "--max-time", "120",
+                                      "-w", "%{http_code}", "-o", path, f"{RELEASE}/{tag}/{name}"], text=True)
+    if status == "404":  # Releases before Mac distribution have no app.
+        return None
+    if status != "200":
+        raise ValueError(f"download failed (HTTP {status})")
     return path
 
 
@@ -52,20 +68,29 @@ def save_root(root):
 
 
 def install(app, root):
+    tag = release_tag(root)
+    if not tag:
+        return
+    new = subprocess.check_output(["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"],
+                                  cwd=root, text=True).strip()
     old = revision(app)
     check_stopped()
+    if old == new:
+        save_root(root)
+        return "already current"
     with tempfile.TemporaryDirectory(dir=app.parent, prefix=".orrery-") as folder:
         stage = Path(folder)
-        sums = download(stage, "SHA256SUMS").read_text().strip()
-        entry = re.fullmatch(r"([0-9a-f]{64})  (ORRERY-mac-([0-9a-f]{40})\.zip)", sums)
+        sums = download(stage, tag, "SHA256SUMS")
+        if sums is None:
+            return
+        name = f"ORRERY-mac-{new}.zip"
+        entry = re.fullmatch(r"([0-9a-f]{64})  " + re.escape(name), sums.read_text().strip())
         if not entry:
-            raise ValueError("invalid SHA256SUMS")
-        digest, name, new = entry.groups()
-        if old == new:
-            save_root(root)
-            return "already current"
-        archive = download(stage, name)
-        if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+            raise ValueError("SHA256SUMS does not match the checkout tag")
+        archive = download(stage, tag, name)
+        if archive is None:
+            return
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != entry[1]:
             raise ValueError("SHA-256 mismatch")
         with zipfile.ZipFile(archive) as bundle:
             if any(not item.filename.startswith("ORRERY.app/") or ".." in Path(item.filename).parts
@@ -76,8 +101,8 @@ def install(app, root):
         if revision(incoming) != new or revision(app) != old:
             raise ValueError("unexpected app revision")
         check_stopped()
-        # Keep the previous bundle outside the temporary directory, on the same volume.
-        backup = stage.with_suffix(".previous")
+        # Roll back before temporary cleanup. A successful swap discards the old app.
+        backup = stage / "previous"
         with ExitStack() as rollback:
             if old:
                 app.rename(backup)
@@ -86,18 +111,16 @@ def install(app, root):
             rollback.callback(app.rename, incoming)
             save_root(root)
             rollback.pop_all()
-    if old:
-        return f"updated (previous app saved at {backup})"
-    if os.environ.get("ORRERY_NO_OPEN") != "1" and subprocess.call(["open", app]):
-        return "installed, but could not open it"
-    return "installed"
+    return "updated" if old else "installed"
 
 
 def main(app, root):
     try:
-        print("  Mac app:", install(app, root))
+        status = install(app, root)
+        if status:
+            print(f"  Mac app: {status}. Open ORRERY.app to reply from stickers.")
     except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
-        print(f"  Mac app skipped ({error}). Browser access is unchanged.")
+        print(f"  Mac app: skipped ({error}). Browser access is unchanged.")
 
 
 if __name__ == "__main__":

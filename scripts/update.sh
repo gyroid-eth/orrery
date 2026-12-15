@@ -35,8 +35,7 @@ Update orrery-telemetry and this ORRERY cockpit to the latest version:
   2. this cockpit: git pull --ff-only
 Nothing is changed when either checkout has uncommitted changes, cannot be
 fast-forwarded, or its remote cannot be reached.
-On macOS, install the released ORRERY.app and open it on first install
-(ORRERY_NO_OPEN=1 suppresses opening). Local builds are kept.
+On macOS, install the matching ORRERY.app when available. Local builds are kept.
 
 Options:
   --mail auto|update|keep
@@ -448,9 +447,8 @@ fi
 # ---------------------------------------------------------------- summary
 [ "$dry_run" = true ] && { say ""; say "Dry run finished: nothing was changed."; exit 0; }
 
-# setup.sh waits until its own backend has started before opening the app.
 mac_app="$COCKPIT_ROOT/scripts/update-mac-app.py"
-if [ "$(uname -s)" = Darwin ] && [ "${ORRERY_DEFER_MAC_APP:-0}" != 1 ] && [ -f "$mac_app" ]; then
+if [ "$(uname -s)" = Darwin ] && [ -f "$mac_app" ]; then
   "$python_bin" "$mac_app"
 fi
 

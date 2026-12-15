@@ -4,7 +4,7 @@ on:
   push:
     # Exercise the build before this new workflow is on the default branch.
     branches: [feat/mac-app-release]
-    tags: ['[0-9]*.[0-9]*.[0-9]*']
+    tags: ['[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]']
   workflow_dispatch:
 
 permissions: {}
@@ -21,20 +21,24 @@ jobs:
       - name: Build universal app and mark this distribution before signing
         working-directory: app
         run: |
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_TYPE == tag ]]; then
+            python3 -c 'from datetime import date; import sys; date.fromisoformat(sys.argv[1].replace(".", "-"))' "$GITHUB_REF_NAME"
+          fi
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           npm ci
-          echo "$GITHUB_SHA" > src-tauri/orrery-release
+          git rev-parse HEAD > src-tauri/orrery-release
           npm run build -- --target universal-apple-darwin --bundles app \
             --config '{"bundle":{"resources":{"orrery-release":"orrery-release"}}}' -- --locked
       - name: Package and check the unpacked app
         run: |
-          zip="ORRERY-mac-$GITHUB_SHA.zip"
+          commit="$(git rev-parse HEAD)"
+          zip="ORRERY-mac-$commit.zip"
           ditto -ck --norsrc --keepParent app/src-tauri/target/universal-apple-darwin/release/bundle/macos/ORRERY.app "$zip"
           ditto -xk "$zip" check
           app=check/ORRERY.app
           test -z "$(find "$app" -type l -print)"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.orrery.app
-          test "$(cat "$app/Contents/Resources/orrery-release")" = "$GITHUB_SHA"
+          test "$(cat "$app/Contents/Resources/orrery-release")" = "$commit"
           for bin in orrery orrery-annotate; do
             lipo "$app/Contents/MacOS/$bin" -verify_arch arm64 x86_64
           done
@@ -64,4 +68,4 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null ||
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes ""
-          gh release upload "$GITHUB_REF_NAME" "ORRERY-mac-$GITHUB_SHA.zip" SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" ORRERY-mac-*.zip SHA256SUMS
