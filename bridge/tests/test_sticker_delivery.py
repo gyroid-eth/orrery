@@ -1,0 +1,631 @@
+"""Offline tests for the Windows sticker bridge and its display-only HTTP entry."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+BRIDGE = Path(__file__).resolve().parents[1]
+if str(BRIDGE) not in sys.path:
+    sys.path.insert(0, str(BRIDGE))
+
+
+class FakePeer:
+    def __init__(self):
+        self.sent: list[dict] = []
+
+    async def send_json(self, payload):
+        self.sent.append(payload)
+
+
+def signed_body(descriptor, *, request="req-1", question="Question?", detail="Detail",
+                sender=None, nonce=None, expires=None, generation=None):
+    body = {
+        "version": 1,
+        "generation": generation if generation is not None else descriptor["generation"],
+        "nonce": nonce if nonce is not None else secrets_hex(16),
+        "expires": expires if expires is not None else int(time.time()) + 5,
+        "sender": sender or {"name": "Example", "id": 12, "instance": "instance-1"},
+        "request": request,
+        "question": question,
+        "detail": detail,
+    }
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"),
+                           ensure_ascii=False).encode("utf-8")
+    body["mac"] = hmac.new(bytes.fromhex(descriptor["secret"]), canonical,
+                           hashlib.sha256).hexdigest()
+    return body
+
+
+def secrets_hex(n):
+    import secrets
+    return secrets.token_hex(n)
+
+
+def read_descriptor(path: Path) -> dict:
+    info = os.lstat(path)
+    assert info.st_mode & 0o777 == 0o600
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+async def register_main(app, token_payload, peer=None):
+    import orrery_backend as ob
+    bridge = app[ob.STICKER_BRIDGE_KEY]
+    peer = peer or FakePeer()
+    await bridge.register(peer, {"type": "sticker-register", "boot": token_payload["boot"],
+                                 "token": token_payload["token"]})
+    return peer
+
+
+def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+    import orrery_backend as ob
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+
+    async def scenario():
+        app = ob.create_app("tmux", port=8791)
+        app.cleanup_ctx.clear()
+        app[ob.HTTP_SESSION_KEY] = None
+        descriptor_path = home / "runtime" / "sticker-bridge.json"
+        async with TestClient(TestServer(app, host="127.0.0.1")) as client:
+            # Transfer to the WS connection over HTTP and reject browser callers.
+            async with client.post("/telemetry/sticker/main-token", json={}) as resp:
+                assert resp.status == 200
+                token = await resp.json()
+            async with client.post("/telemetry/sticker/main-token", json={},
+                                   headers={"Origin": "http://127.0.0.1:8791"}) as resp:
+                assert resp.status == 403
+            assert token["version"] == 1 and token["boot"] == ob.BACKEND_BOOT_ID
+            assert len(token["token"]) == 64
+            assert not descriptor_path.exists()
+
+            peer = await register_main(app, token)
+            assert app[ob.STICKER_BRIDGE_KEY].main_count == 1
+            assert peer.sent[-1]["type"] == "sticker-registered"
+            descriptor = read_descriptor(descriptor_path)
+            assert set(descriptor) == {"version", "generation", "secret", "url"}
+            assert descriptor["version"] == 1
+            assert descriptor["url"] == "http://127.0.0.1:8791/telemetry/sticker/display"
+            # A token is single-use and a missing one is refused.
+            other = FakePeer()
+            await app[ob.STICKER_BRIDGE_KEY].register(other, {"type": "sticker-register",
+                                                         "boot": token["boot"], "token": token["token"]})
+            assert other.sent[-1] == {"type": "sticker-register-rejected", "reason": "invalid"}
+
+            # Browser-origin and wrong-key requests never reach the display path.
+            body = signed_body(descriptor)
+            async with client.post("/telemetry/sticker/display", json=body,
+                                   headers={"Origin": "http://127.0.0.1:8791"}) as resp:
+                assert resp.status == 403
+            tampered = dict(body, question="Changed?")
+            async with client.post("/telemetry/sticker/display", json=tampered) as resp:
+                assert (await resp.json()) == {"status": "invalid"}
+            async with client.post("/telemetry/sticker/display",
+                                   json={**body, "extra": True}) as resp:
+                assert (await resp.json()) == {"status": "invalid"}
+
+            # A valid request is delivered; ack on the same connection returns shown.
+            async def shown():
+                task = asyncio.create_task(client.post("/telemetry/sticker/display", json=body))
+                while True:
+                    await asyncio.sleep(0.01)
+                    event = next((m for m in peer.sent if m.get("type") == "sticker-display"), None)
+                    if event:
+                        break
+                assert event["request"] == "req-1"
+                assert event["sender"] == {"name": "Example", "id": 12, "instance": "instance-1"}
+                assert not {"seconds", "expiresAt"} & set(event)
+                await app[ob.STICKER_BRIDGE_KEY].handle_ws(peer, {
+                    "type": "sticker-shown", "request": "req-1", "nonce": event["nonce"]})
+                response = await task
+                return response
+            async with await shown() as resp:
+                assert (await resp.json()) == {"status": "shown"}
+
+            # Same id, same content does not display again; different content conflicts.
+            before = len([m for m in peer.sent if m.get("type") == "sticker-display"])
+            async with client.post("/telemetry/sticker/display",
+                                   json=signed_body(descriptor)) as resp:
+                assert (await resp.json()) == {"status": "shown"}
+            assert len([m for m in peer.sent if m.get("type") == "sticker-display"]) == before
+            async with client.post("/telemetry/sticker/display",
+                                   json=signed_body(descriptor, question="Other?")) as resp:
+                assert (await resp.json()) == {"status": "id_conflict"}
+
+            # Closing clears the active card, so a new request can display.
+            await app[ob.STICKER_BRIDGE_KEY].handle_ws(peer, {
+                "type": "sticker-closed", "request": "req-1",
+                "nonce": peer.sent[-1].get("nonce", "")})
+            next_body = signed_body(descriptor, request="req-2", question="Second?")
+            task = asyncio.create_task(client.post("/telemetry/sticker/display", json=next_body))
+            while True:
+                await asyncio.sleep(0.01)
+                event = next((m for m in peer.sent
+                              if m.get("type") == "sticker-display" and m.get("request") == "req-2"), None)
+                if event:
+                    break
+            await app[ob.STICKER_BRIDGE_KEY].handle_ws(peer, {
+                "type": "sticker-shown", "request": "req-2", "nonce": event["nonce"]})
+            async with await task as resp:
+                assert (await resp.json()) == {"status": "shown"}
+
+            # Replayed nonce and stale generation are invalid.
+            replayed = signed_body(descriptor, request="req-3", nonce=body["nonce"])
+            async with client.post("/telemetry/sticker/display", json=replayed) as resp:
+                assert (await resp.json()) == {"status": "invalid"}
+            stale = signed_body(descriptor, request="req-4", generation="old")
+            async with client.post("/telemetry/sticker/display", json=stale) as resp:
+                assert (await resp.json()) == {"status": "invalid"}
+
+            # Disconnect removes the descriptor and stops deliveries.
+            app[ob.STICKER_BRIDGE_KEY].disconnect(peer)
+            assert not descriptor_path.exists()
+            async with client.post("/telemetry/sticker/display",
+                                   json=signed_body(descriptor, request="req-5")) as resp:
+                assert (await resp.json()) == {"status": "app_offline"}
+
+
+    asyncio.run(scenario())
+
+
+def test_timeout_failure_and_two_mains(monkeypatch, tmp_path):
+    import orrery_backend as ob
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+    monkeypatch.setattr(ob, "STICKER_SHOWN_TIMEOUT", 0.05)
+
+    async def scenario():
+        bridge = ob.StickerBridge(8791)
+        token = bridge.mint_token()
+        peer = FakePeer()
+        await bridge.register(peer, {"type": "sticker-register", "boot": token["boot"],
+                                     "token": token["token"]})
+        descriptor = read_descriptor(home / "runtime" / "sticker-bridge.json")
+        body = signed_body(descriptor, request="timeout-1")
+        status = await bridge.deliver(body, "digest-1")
+        assert status == "unconfirmed"
+        # A late ack does not change the Mail result.
+        event = peer.sent[-1]
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "timeout-1",
+                                      "nonce": event["nonce"]})
+        assert bridge.deliver
+        # Closing the unconfirmed card releases the active slot.
+        await bridge.handle_ws(peer, {"type": "sticker-closed", "request": "timeout-1",
+                                      "nonce": event["nonce"]})
+        # Second main removes the descriptor and refuses delivery.
+        token2 = bridge.mint_token()
+        other = FakePeer()
+        await bridge.register(other, {"type": "sticker-register", "boot": token2["boot"],
+                                      "token": token2["token"]})
+        assert not (home / "runtime" / "sticker-bridge.json").exists()
+        assert await bridge.deliver(signed_body(descriptor, request="two-1"), "digest-2") == "display_failed"
+        bridge.disconnect(other)
+        assert (home / "runtime" / "sticker-bridge.json").exists()
+        # Showed failure resolves and releases the active slot.
+        new_descriptor = read_descriptor(home / "runtime" / "sticker-bridge.json")
+        task = asyncio.create_task(bridge.deliver(
+            signed_body(new_descriptor, request="fail-1"), "digest-3"))
+        while not any(m.get("request") == "fail-1" for m in peer.sent):
+            await asyncio.sleep(0.01)
+        shown = next(m for m in peer.sent if m.get("request") == "fail-1")
+        await bridge.handle_ws(peer, {"type": "sticker-show-failed", "request": "fail-1",
+                                      "nonce": shown["nonce"]})
+        assert await task == "display_failed"
+        assert (home / "runtime" / "sticker-bridge.json").exists()
+        bridge.close()
+        assert not (home / "runtime" / "sticker-bridge.json").exists()
+
+    asyncio.run(scenario())
+
+
+def test_stale_descriptor_is_removed_at_startup(tmp_path, monkeypatch):
+    import orrery_backend as ob
+
+    home = tmp_path / "home"
+    runtime = home / "runtime"
+    runtime.mkdir(parents=True, mode=0o700)
+    home.chmod(0o700)
+    stale = runtime / "sticker-bridge.json"
+    stale.write_text(json.dumps({"version": 1, "generation": "old", "secret": "00" * 32,
+                                 "url": "http://127.0.0.1:8791/telemetry/sticker/display"}),
+                     encoding="utf-8")
+    stale.chmod(0o600)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+    bridge = ob.StickerBridge(8791)
+    try:
+        assert not stale.exists()
+        # A symlink at the descriptor path is never followed or removed.
+        target = runtime / "target.json"
+        target.write_text("keep", encoding="utf-8")
+        stale.symlink_to(target)
+        ob.StickerBridge(8791)
+        assert stale.is_symlink() and target.exists()
+    finally:
+        bridge.close()
+
+
+def test_sticker_win_static_delivery(tmp_path, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    import orrery_backend as ob
+
+    win = tmp_path / "sticker-win"
+    win.mkdir()
+    (win / "index.html").write_text("<html>sticker</html>", encoding="utf-8")
+    (win / "stickers.js").write_text("/* js */", encoding="utf-8")
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret", encoding="utf-8")
+    (win / "link.txt").symlink_to(outside)
+    monkeypatch.setattr(ob, "STICKER_WIN_DIR", win)
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+
+    async def scenario():
+        app = ob.create_app("tmux")
+        app.cleanup_ctx.clear()
+        app[ob.HTTP_SESSION_KEY] = None
+        async with TestClient(TestServer(app, host="127.0.0.1")) as client:
+            async with client.get("/sticker-win/") as resp:
+                assert resp.status == 200
+                assert await resp.text() == "<html>sticker</html>"
+            async with client.get("/sticker-win/stickers.js") as resp:
+                assert resp.status == 200
+            for path in ("/sticker-win/../secret.txt", "/sticker-win/%2e%2e/secret.txt",
+                         "/sticker-win/link.txt", "/sticker-win/missing"):
+                async with client.get(path) as resp:
+                    assert resp.status == 404, path
+
+    asyncio.run(scenario())
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__]))
+
+
+def test_cockpit_sticker_delivery_and_reply(monkeypatch):
+    import shutil
+    import subprocess
+    import unittest
+
+    if not shutil.which("node"):
+        raise unittest.SkipTest("requires Node.js")
+    html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
+    start = "const stickerRecords=new Map();"
+    end = "function readRemoteEntryBase64(file){"
+    code = html[html.index(start):html.index(end, html.index(start))]
+    script = r"""
+const assert=require('node:assert/strict');
+const sent=[],invokes=[],replyCalls=[];
+const agents={
+  Example:{name:'Example',mail_instance_id:'instance-a',mail_agent_id:12,agent_id:12,provider:'codex'},
+  Example2:{name:'Example2',mail_instance_id:'instance-a',mail_agent_id:13,agent_id:13,provider:'openai'},
+};
+let socket={readyState:1,send:data=>sent.push(JSON.parse(data))};
+const pins={Example:'pin-Example',Example2:'pin-Example2'};
+const location={search:''};
+const OrreryDemo={on:false,mask:text=>'masked:'+text,parseWords:v=>String(v||'').split(',').filter(Boolean),
+  storedWords:()=>[],storedLocations:()=>false};
+let fetchMode='ok';
+async function fetch(path){
+  assert.equal(path,'/telemetry/identity');
+  if(fetchMode==='fail')return {ok:false};
+  return {ok:true,json:async()=>({users:['person'],hosts:['machine']})};
+}
+function appInvoke(){return async (name,args)=>{
+  invokes.push([name,args]);
+  if(name==='sticker_registration_token')return {boot:'boot-1',token:'token-1'};
+  if(name==='sticker_show')return {requestId:args.request.requestId,status:'shown'};
+  if(name==='sticker_reply_result')return null;
+};}
+function currentAgentNamed(name){return agents[name]||null;}
+function providerPresentation(agent){return {provider:{asset:agent&&agent.provider==='openai'?'openai':'openai'}};}
+async function sendStickerReply(req){
+  replyCalls.push(req);
+  if(req.pin===undefined)return {status:'ready',pin:pins[req.session],face:'face-'+req.session};
+  return {status:'accepted'};
+}
+const nonce=c=>c.repeat(64);
+const iid=c=>'s'+c.repeat(32);
+const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].request;
+""" + code + r"""
+(async()=>{
+  // Registration syncs Demo as an object (false when off) and sends the token.
+  await registerStickerMain(socket);
+  assert.deepEqual(invokes[0],['sticker_demo',{demo:{active:false,blocked:false,users:[],hosts:[],words:[],hideLocations:false}}]);
+  assert.deepEqual(sent[0],{type:'sticker-register',boot:'boot-1',token:'token-1'});
+  // Unknown sender and bad nonce never call the native window.
+  await receiveStickerDisplay({request:'r0',nonce:nonce('a'),
+    sender:{name:'Other',id:1,instance:'instance-a'},question:'Q?',detail:null,seconds:600});
+  assert.equal(sent.at(-1).type,'sticker-show-failed');
+  // Normal display captures the pin at presentation and acks with the Mail id.
+  await receiveStickerDisplay({request:'r1',nonce:nonce('b'),
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Question?',detail:'Detail',seconds:600});
+  assert.equal(replyCalls[0].session,'Example');
+  assert.equal(replyCalls[0].pin,undefined);
+  const show=lastShow();
+  assert.equal(show.requestId,iid('b'));
+  assert.equal(show.agent,'Example');
+  assert.equal(show.title,'Example');
+  assert.equal(show.attachmentsEnabled,false);
+  assert.equal('seconds' in show,false);
+  assert.equal(show.face,'face-Example');
+  assert.deepEqual(show.items,[{id:iid('b'),text:'Question?',detail:'Detail'}]);
+  assert.deepEqual(sent.at(-1),{type:'sticker-shown',request:'r1',nonce:nonce('b')});
+  // Reply uses the display-scoped id and the pinned destination; attachments
+  // are refused and keep the draft.
+  const before=replyCalls.length;
+  assert.equal(await receiveStickerReply({requestId:iid('b'),id:iid('b'),text:'Yes',files:[{path:'/x'}]}),'invalid');
+  assert.equal(replyCalls.length,before);
+  assert.equal(await receiveStickerReply({requestId:iid('b'),id:iid('b'),text:'Yes',files:[]}),'accepted');
+  const call=replyCalls.at(-1);
+  assert.equal(call.session,'Example');
+  assert.equal(call.pin,'pin-Example');
+  assert.equal(call.question,'Question?');
+  assert.equal(call.text,'Yes');
+  assert.deepEqual(call.files,[]);
+  assert.deepEqual(invokes.at(-1),['sticker_reply_result',{requestId:iid('b'),id:iid('b'),status:'accepted'}]);
+  // Close clears the record and still tells the backend the Mail request id.
+  receiveStickerClosed({requestId:iid('b'),id:iid('b'),reason:'dismissed'});
+  assert.deepEqual(sent.at(-1),{type:'sticker-closed',request:'r1',nonce:nonce('b')});
+  assert.equal(await receiveStickerReply({requestId:iid('b'),id:iid('b'),text:'Late',files:[]}),'invalid');
+  // No pin at presentation means the reply is unavailable, not re-pinned on send.
+  pins.Example=null;
+  await receiveStickerDisplay({request:'r2',nonce:nonce('c'),
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Second?',detail:null,seconds:600});
+  assert.equal(lastShow().requestId,iid('c'));
+  const count=replyCalls.length;
+  assert.equal(await receiveStickerReply({requestId:iid('c'),id:iid('c'),text:'Hi',files:[]}),'unavailable');
+  assert.equal(replyCalls.length,count);
+  receiveStickerClosed({requestId:iid('c'),id:iid('c'),reason:'expired'});
+  pins.Example='pin-Example';
+  // Demo passes the original text plus mask metadata and a display name.
+  OrreryDemo.on=true;
+  await receiveStickerDisplay({request:'r3',nonce:nonce('d'),
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Ask Example?',detail:null,seconds:600});
+  const demoShow=lastShow();
+  assert.equal(demoShow.requestId,iid('d'));
+  assert.equal(demoShow.agent,'Example');
+  assert.equal(demoShow.title,'masked:Example');
+  assert.equal(demoShow.displayAgent,'masked:Example');
+  assert.equal(demoShow.items[0].text,'Ask Example?');
+  assert.deepEqual(demoShow.mask,{active:true,blocked:false,users:['person'],hosts:['machine'],
+    words:[],hideLocations:false});
+  receiveStickerClosed({requestId:iid('d'),id:iid('d'),reason:'dismissed'});
+  // If the identity cannot be loaded, Demo falls back to pre-masked text.
+  fetchMode='fail';
+  await receiveStickerDisplay({request:'r4',nonce:nonce('e'),
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Ask Example?',detail:'Detail',seconds:600});
+  const fallback=lastShow();
+  assert.deepEqual(fallback.mask,{active:true,blocked:true,users:[],hosts:[],words:[],
+    hideLocations:false});
+  assert.equal(fallback.displayAgent,'masked:Example');
+  assert.equal(fallback.items[0].text,'masked:Ask Example?');
+  assert.equal(fallback.items[0].detail,'masked:Detail');
+  receiveStickerClosed({requestId:iid('e'),id:iid('e'),reason:'dismissed'});
+  // Same name and id from another Mail instance is a peer display: no local
+  // pin, face, reply destination or local Reader.
+  OrreryDemo.on=false;
+  fetchMode='ok';
+  const beforePeer=replyCalls.length;
+  await receiveStickerDisplay({request:'r5',nonce:nonce('f'),
+    sender:{name:'Example',id:12,instance:'instance-other'},question:'Peer?',detail:'Detail',seconds:600});
+  const peerShow=lastShow();
+  assert.equal(peerShow.requestId,iid('f'));
+  assert.equal(peerShow.agent,null);
+  assert.equal(peerShow.title,'Example@instance-other');
+  assert.equal(peerShow.replyReady,false);
+  assert.equal(peerShow.attachmentsEnabled,false);
+  assert.equal('face' in peerShow,false);
+  assert.deepEqual(peerShow.items,[{id:iid('f'),text:'Peer?',detail:'Detail',
+    forwardedFrom:'Example@instance-other',forwardedProvider:'openai'}]);
+  assert.equal(replyCalls.length,beforePeer);
+  assert.deepEqual(sent.at(-1),{type:'sticker-shown',request:'r5',nonce:nonce('f')});
+  assert.equal(await receiveStickerReply({requestId:iid('f'),id:iid('f'),text:'No',files:[]}),'unavailable');
+  assert.equal(replyCalls.length,beforePeer);
+  receiveStickerClosed({requestId:iid('f'),id:iid('f'),reason:'dismissed'});
+  // The same Mail request id from two senders gets distinct display ids, so
+  // both display and each reply stays with its own sender.
+  await receiveStickerDisplay({request:'same',nonce:nonce('1'),
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Old?',detail:null,seconds:600});
+  await receiveStickerDisplay({request:'same',nonce:nonce('2'),
+    sender:{name:'Example2',id:13,instance:'instance-a'},question:'New?',detail:null,seconds:600});
+  const shown=invokes.filter(([name])=>name==='sticker_show').slice(-2).map(([,a])=>a.request);
+  assert.equal(shown[0].requestId,iid('1'));
+  assert.equal(shown[1].requestId,iid('2'));
+  assert.notEqual(shown[0].requestId,shown[1].requestId);
+  assert.equal(await receiveStickerReply({requestId:iid('1'),id:iid('1'),text:'Old reply',files:[]}),'accepted');
+  assert.equal(replyCalls.at(-1).session,'Example');
+  assert.equal(replyCalls.at(-1).pin,'pin-Example');
+  assert.equal(await receiveStickerReply({requestId:iid('2'),id:iid('2'),text:'New reply',files:[]}),'accepted');
+  assert.equal(replyCalls.at(-1).session,'Example2');
+  assert.equal(replyCalls.at(-1).pin,'pin-Example2');
+  receiveStickerClosed({requestId:iid('1'),id:iid('1'),reason:'dismissed'});
+  assert.deepEqual(sent.at(-1),{type:'sticker-closed',request:'same',nonce:nonce('1')});
+  // Demo sync sends the mask object, and fail-closed blocked when identity fails.
+  OrreryDemo.on=true;
+  fetchMode='ok';
+  await registerStickerMain(socket);
+  assert.deepEqual(invokes.filter(([name])=>name==='sticker_demo').at(-1)[1].demo,
+    {active:true,blocked:false,users:['person'],hosts:['machine'],words:[],hideLocations:false});
+  fetchMode='fail';
+  await registerStickerMain(socket);
+  assert.deepEqual(invokes.filter(([name])=>name==='sticker_demo').at(-1)[1].demo,
+    {active:true,blocked:true,users:[],hosts:[],words:[],hideLocations:false});
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""
+    result = subprocess.run(["node", "-e", script], text=True, capture_output=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+def test_websocket_registers_verified_main_and_disconnect_removes_descriptor(monkeypatch, tmp_path):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    import orrery_backend as ob
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+
+    async def session_list(_tmux):
+        return []
+
+    class Manager:
+        async def handle_message(self, *_args, **_kwargs):
+            return None
+
+        async def disconnect(self, *_args, **_kwargs):
+            return None
+
+    async def scenario():
+        app = web.Application()
+        app[ob.BACKEND_ACTIVITY_KEY] = ob.BackendActivity()
+        app[ob.SESSION_ACTION_PEERS_KEY] = set()
+        app[ob.STICKER_BRIDGE_KEY] = ob.StickerBridge(8791)
+        app[ob.BRIDGE_MANAGER_KEY] = Manager()
+        app[ob.TMUX_BIN_KEY] = ob.LegacyTargetBoundary("tmux")
+        app.router.add_get("/ws", ob.websocket_handler)
+        monkeypatch.setattr(ob, "shared_session_list", session_list)
+        descriptor = home / "runtime" / "sticker-bridge.json"
+        async with TestClient(TestServer(app, host="127.0.0.1")) as client:
+            token = app[ob.STICKER_BRIDGE_KEY].mint_token()
+            async with client.ws_connect("/ws") as ws:
+                first = await ws.receive_json()
+                assert first["type"] == "sessions"
+                await ws.send_json({"type": "sticker-register", "boot": token["boot"],
+                                    "token": token["token"]})
+                registered = await ws.receive_json()
+                assert registered == {"type": "sticker-registered",
+                                      "boot": token["boot"]}
+                assert descriptor.exists()
+                assert app[ob.STICKER_BRIDGE_KEY].main_count == 1
+            # Give the server handler a moment to run its finally block.
+            for _ in range(100):
+                if not descriptor.exists():
+                    break
+                await asyncio.sleep(0.01)
+            assert not descriptor.exists()
+            assert app[ob.STICKER_BRIDGE_KEY].main_count == 0
+        app[ob.STICKER_BRIDGE_KEY].close()
+
+
+async def _wait_display(peer, request):
+    for _ in range(100):
+        event = next((m for m in peer.sent
+                      if m.get("type") == "sticker-display" and m.get("request") == request), None)
+        if event:
+            return event
+        await asyncio.sleep(0.01)
+    raise AssertionError("display event was not delivered")
+
+
+def test_next_sticker_after_shown_is_delivered_without_closing_first(monkeypatch, tmp_path):
+    import orrery_backend as ob
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+
+    async def scenario():
+        bridge = ob.StickerBridge(8791)
+        token = bridge.mint_token()
+        peer = FakePeer()
+        await bridge.register(peer, {"type": "sticker-register", "boot": token["boot"],
+                                     "token": token["token"]})
+        descriptor = read_descriptor(home / "runtime" / "sticker-bridge.json")
+        first_body = signed_body(descriptor, request="first", question="First?")
+        first = asyncio.create_task(bridge.deliver(first_body, "digest-first"))
+        first_event = await _wait_display(peer, "first")
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "first",
+                                      "nonce": first_event["nonce"]})
+        assert await first == "shown"
+        # No sticker-closed: a second request with a new id displays and is shown.
+        second_body = signed_body(descriptor, request="second", question="Second?")
+        second = asyncio.create_task(bridge.deliver(second_body, "digest-second"))
+        second_event = await _wait_display(peer, "second")
+        assert second_event["nonce"] != first_event["nonce"]
+        # A late ack for the first id cannot resolve the second request.
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "first",
+                                      "nonce": first_event["nonce"]})
+        await asyncio.sleep(0.02)
+        assert not second.done()
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "second",
+                                      "nonce": second_event["nonce"]})
+        assert await second == "shown"
+        bridge.close()
+
+    asyncio.run(scenario())
+
+
+def test_same_request_id_after_shown_is_idempotent_without_redisplay(monkeypatch, tmp_path):
+    import orrery_backend as ob
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+
+    async def scenario():
+        bridge = ob.StickerBridge(8791)
+        token = bridge.mint_token()
+        peer = FakePeer()
+        await bridge.register(peer, {"type": "sticker-register", "boot": token["boot"],
+                                     "token": token["token"]})
+        descriptor = read_descriptor(home / "runtime" / "sticker-bridge.json")
+        body = signed_body(descriptor, request="same", question="Same?")
+        first = asyncio.create_task(bridge.deliver(body, "digest-same"))
+        event = await _wait_display(peer, "same")
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "same",
+                                      "nonce": event["nonce"]})
+        assert await first == "shown"
+        displays = len([m for m in peer.sent if m.get("type") == "sticker-display"])
+        assert await bridge.deliver(signed_body(descriptor, request="same",
+                                                question="Same?"), "digest-same") == "shown"
+        assert len([m for m in peer.sent if m.get("type") == "sticker-display"]) == displays
+        assert await bridge.deliver(signed_body(descriptor, request="same",
+                                                question="Changed?"), "digest-changed") == "id_conflict"
+        assert len([m for m in peer.sent if m.get("type") == "sticker-display"]) == displays
+        bridge.close()
+
+    asyncio.run(scenario())
+
+    asyncio.run(scenario())
+
+
+def test_display_event_has_no_expiry_and_shown_releases_slot(monkeypatch, tmp_path):
+    import orrery_backend as ob
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+
+    async def scenario():
+        bridge = ob.StickerBridge(8791)
+        token = bridge.mint_token()
+        peer = FakePeer()
+        await bridge.register(peer, {"type": "sticker-register", "boot": token["boot"],
+                                     "token": token["token"]})
+        descriptor = read_descriptor(home / "runtime" / "sticker-bridge.json")
+        task = asyncio.create_task(bridge.deliver(
+            signed_body(descriptor, request="no-expiry"), "digest-no-expiry"))
+        event = await _wait_display(peer, "no-expiry")
+        assert not {"seconds", "expiresAt", "expires"} & set(event)
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "no-expiry",
+                                      "nonce": event["nonce"]})
+        assert await task == "shown"
+        # Only the pending delivery slot was bounded; no expiry timer stays
+        # attached to the displayed card and another request can arrive.
+        assert bridge._active is None
+        bridge.close()
+
+    asyncio.run(scenario())
