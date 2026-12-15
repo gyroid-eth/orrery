@@ -498,13 +498,12 @@ pub fn place_stack(
     height: f64,
     existing: &[Rect],
 ) -> Result<Rect, String> {
-    let width = width.min(MAX_WIDTH);
-    if width < MIN_WIDTH {
-        return Err("display too narrow for stickers".to_owned());
+    if !width.is_finite() || width <= 0.0 || !height.is_finite() || height <= 0.0 {
+        return Err("invalid sticker size".to_owned());
     }
     let candidates: Vec<&Monitor> = monitors
         .iter()
-        .filter(|monitor| monitor.work.width >= MIN_WIDTH)
+        .filter(|monitor| monitor.work.width >= width)
         .collect();
     if candidates.is_empty() {
         return Err("no display is wide enough for stickers".to_owned());
@@ -566,7 +565,13 @@ pub struct RegionRect {
 }
 
 
-pub fn parse_region_rects(value: Option<&Value>, width: f64, height: f64) -> Result<Vec<RegionRect>, String> {
+pub fn parse_region_rects(
+    value: Option<&Value>,
+    width: f64,
+    height: f64,
+    scale: f64,
+) -> Result<Vec<RegionRect>, String> {
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let Some(value) = value else {
         return Ok(vec![RegionRect {
             id: None,
@@ -575,7 +580,7 @@ pub fn parse_region_rects(value: Option<&Value>, width: f64, height: f64) -> Res
             y: 0.0,
             width,
             height,
-            radius: 15.0,
+            radius: 15.0 * scale,
         }]);
     };
     let Some(array) = value.as_array() else {
@@ -589,7 +594,7 @@ pub fn parse_region_rects(value: Option<&Value>, width: f64, height: f64) -> Res
             y: 0.0,
             width,
             height,
-            radius: 15.0,
+            radius: 15.0 * scale,
         }]);
     }
     if array.len() > 32 {
@@ -605,18 +610,19 @@ pub fn parse_region_rects(value: Option<&Value>, width: f64, height: f64) -> Res
                 .filter(|value| value.is_finite())
                 .ok_or_else(|| format!("region rectangle {key} must be a number"))
         };
-        let x = number("x")?;
-        let y = number("y")?;
-        let w = number("w")?;
-        let h = number("h")?;
-        let radius = object.get("radius").and_then(Value::as_f64).unwrap_or(0.0);
+        let x = number("x")? * scale;
+        let y = number("y")? * scale;
+        let w = number("w")? * scale;
+        let h = number("h")? * scale;
+        let radius = object.get("radius").and_then(Value::as_f64).unwrap_or(0.0) * scale;
         if !radius.is_finite() || radius < 0.0 {
             return Err("region radius must be non-negative".to_owned());
         }
-        if w <= 0.0 || h <= 0.0 || w > width + 2.0 || h > height + 2.0 {
+        let tolerance = 2.0 * scale;
+        if w <= 0.0 || h <= 0.0 || w > width + tolerance || h > height + tolerance {
             return Err("region rectangle size out of bounds".to_owned());
         }
-        if x < -1.0 || y < -1.0 || x + w > width + 2.0 || y + h > height + 2.0 {
+        if x < -scale || y < -scale || x + w > width + tolerance || y + h > tolerance + height {
             return Err("region rectangle outside window".to_owned());
         }
         let id = match object.get("id") {
@@ -691,6 +697,8 @@ pub struct StickerSession {
     pub label: String,
     pub url: String,
     pub stack_width: f64,
+    pub css_scale: f64,
+    pub expiry_seconds: u64,
     pub unfolded_origin: Option<(f64, f64)>,
     pub agent: Option<String>,
     pub provider: Option<String>,
@@ -807,6 +815,7 @@ pub enum BeginShow {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResizeOutcome {
     Applied { bounds: Rect, rects: Vec<RegionRect>, initial: bool },
+    Rejected(String),
     UnknownWindow,
 }
 
@@ -903,6 +912,8 @@ impl StickerStore {
             label: label.clone(),
             url,
             stack_width: bounds.width,
+            css_scale: 1.0,
+            expiry_seconds: request.seconds,
             unfolded_origin: None,
             agent: request.agent,
             provider: request.provider,
@@ -937,6 +948,21 @@ impl StickerStore {
         Ok(BeginShow::Created { label, bounds })
     }
 
+    pub fn set_css_scale(&mut self, label: &str, scale: f64) {
+        if let Some(session) = self.sessions.get_mut(label) {
+            if scale.is_finite() && (0.25..=8.0).contains(&scale) {
+                session.css_scale = scale;
+            }
+        }
+    }
+
+    pub fn css_scale(&self, label: &str) -> f64 {
+        self.sessions
+            .get(label)
+            .map(|session| session.css_scale)
+            .unwrap_or(1.0)
+    }
+
     pub fn resize(
         &mut self,
         label: &str,
@@ -952,31 +978,77 @@ impl StickerStore {
             .filter(|session| session.label != label && session.stack_width <= 100.0)
             .map(|session| session.bounds)
             .collect();
+        let existing: Vec<Rect> = self
+            .sessions
+            .values()
+            .filter(|session| session.label != label)
+            .map(|session| session.bounds)
+            .collect();
         let Some(session) = self.sessions.get_mut(label) else {
             return ResizeOutcome::UnknownWindow;
         };
         let Some(object) = payload.as_object() else {
             return ResizeOutcome::UnknownWindow;
         };
-        let number = |key: &str| object.get(key).and_then(Value::as_f64).filter(|n| n.is_finite());
+        let number = |key: &str| {
+            object
+                .get(key)
+                .and_then(Value::as_f64)
+                .filter(|n| n.is_finite())
+        };
         let Some(raw_width) = number("width") else {
             return ResizeOutcome::UnknownWindow;
         };
         let Some(raw_height) = number("height") else {
             return ResizeOutcome::UnknownWindow;
         };
-        let width = raw_width.clamp(1.0, MAX_WIDTH);
-        let mut height = raw_height.clamp(1.0, MAX_HEIGHT);
+        // JS reports CSS px. Monitors and window geometry here are OS logical
+        // px, so text scaling (dpr / monitor scale) is applied when crossing
+        // the boundary.
+        let k = session.css_scale;
+        let width_css = raw_width.clamp(1.0, MAX_WIDTH);
+        let width = width_css * k;
+        let height_css = raw_height.clamp(1.0, MAX_HEIGHT);
+        let mut height = height_css * k;
         let initial = object.get("initial").and_then(Value::as_bool).unwrap_or(false);
-        let explicit_origin = matches!((number("globalX"), number("globalY")), (Some(_), Some(_)));
+        if initial {
+            let probe = Rect {
+                x: session.bounds.x,
+                y: session.bounds.y,
+                width,
+                height,
+            };
+            if let Some(work) = monitor_for(
+                monitors,
+                probe.x + probe.width / 2.0,
+                probe.y + probe.height / 2.0,
+            )
+            .map(|monitor| monitor.work)
+            {
+                if height > work.height + 0.5 {
+                    return ResizeOutcome::Rejected(
+                        "Not enough room for the sticker questions on this display".to_owned(),
+                    );
+                }
+            }
+        }
+        let explicit_origin = matches!(
+            (number("globalX"), number("globalY")),
+            (Some(_), Some(_))
+        );
         let was_folded = session.stack_width <= 100.0;
-        let folded = width <= 100.0;
+        let folded = width_css <= 100.0;
         let saved_origin = session.unfolded_origin;
-        let base = if let (Some(x), Some(y)) = (number("globalX"), number("globalY")) {
-            Rect { x, y, width, height }
+        let mut base = if let (Some(x), Some(y)) = (number("globalX"), number("globalY")) {
+            Rect {
+                x: x * k,
+                y: y * k,
+                width,
+                height,
+            }
         } else {
-            let dx = number("deltaX").unwrap_or(0.0);
-            let dy = number("deltaY").unwrap_or(0.0);
+            let dx = number("deltaX").unwrap_or(0.0) * k;
+            let dy = number("deltaY").unwrap_or(0.0) * k;
             let (mut x, mut y) = (session.bounds.x + dx, session.bounds.y + dy);
             if was_folded && !folded && !explicit_origin {
                 if let Some((saved_x, saved_y)) = saved_origin {
@@ -984,37 +1056,77 @@ impl StickerStore {
                     y = saved_y;
                 }
             }
-            Rect { x, y, width, height }
+            Rect {
+                x,
+                y,
+                width,
+                height,
+            }
         };
+        if initial && !explicit_origin {
+            // The provisional placement was computed before the WebView told
+            // us its devicePixelRatio. Re-run the slot placement with the real
+            // logical size so the window stays at the top-right and stacked
+            // windows keep avoiding each other.
+            let reserved = raw_height.max(INITIAL_STACK_HEIGHT) * k;
+            if let Ok(placed) = place_stack(monitors, width, reserved, &existing) {
+                base.x = placed.x;
+                base.y = placed.y;
+            }
+        }
         let mut bounds = clamp_to_work(base, monitors);
         // Keep the window inside its monitor when the content grows.
-        if let Some(work) = monitor_for(monitors, bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0).map(|m| m.work) {
+        if let Some(work) = monitor_for(
+            monitors,
+            bounds.x + bounds.width / 2.0,
+            bounds.y + bounds.height / 2.0,
+        )
+        .map(|m| m.work)
+        {
             height = height.min(work.height);
             bounds.height = height;
             bounds = clamp_to_work(bounds, monitors);
         }
         if folded {
             // Match the Mac stack: a folded header parks on the closer side of
-            // the work area in 46px rows, avoiding other folded headers, and
-            // unfolding returns to the previous origin.
-            if let Some(work) = monitor_for(monitors, bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0).map(|m| m.work) {
+            // the work area in 46 CSS px rows, avoiding other folded headers,
+            // and unfolding returns to the previous origin.
+            if let Some(work) = monitor_for(
+                monitors,
+                bounds.x + bounds.width / 2.0,
+                bounds.y + bounds.height / 2.0,
+            )
+            .map(|m| m.work)
+            {
                 let middle = work.x + work.width / 2.0;
                 let prefer_left = bounds.x + bounds.width / 2.0 < middle;
-                let rows = ((work.height / 46.0).floor() as i32).max(1);
-                let preferred = (((work.bottom() - bounds.bottom()) / 46.0).floor() as i32)
+                let row_step = 46.0 * k;
+                let rows = ((work.height / row_step).floor() as i32).max(1);
+                let preferred = (((work.bottom() - bounds.bottom()) / row_step).floor() as i32)
                     .clamp(0, rows - 1);
                 let mut placed = None;
                 for side_index in 0..2 {
-                    let left = if side_index == 0 { prefer_left } else { !prefer_left };
+                    let left = if side_index == 0 {
+                        prefer_left
+                    } else {
+                        !prefer_left
+                    };
                     for offset in 0..rows {
                         let row = (preferred + offset) % rows;
                         let candidate = Rect {
-                            x: if left { work.x } else { work.x + work.width - bounds.width },
-                            y: work.bottom() - bounds.height - f64::from(row) * 46.0,
+                            x: if left {
+                                work.x
+                            } else {
+                                work.x + work.width - bounds.width
+                            },
+                            y: work.bottom() - bounds.height - f64::from(row) * row_step,
                             width: bounds.width,
                             height: bounds.height,
                         };
-                        if !occupied_folded.iter().any(|used| candidate.inset(-1.0).intersects(*used)) {
+                        if !occupied_folded
+                            .iter()
+                            .any(|used| candidate.inset(-k).intersects(*used))
+                        {
                             placed = Some(candidate);
                             break;
                         }
@@ -1026,28 +1138,37 @@ impl StickerStore {
                 if let Some(slot) = placed {
                     bounds = slot;
                 } else {
-                    bounds.x = if prefer_left { work.x } else { work.x + work.width - bounds.width };
+                    bounds.x = if prefer_left {
+                        work.x
+                    } else {
+                        work.x + work.width - bounds.width
+                    };
                 }
                 bounds = clamp_to_work(bounds, monitors);
             }
-        } else if saved_origin.is_none() {
-            session.unfolded_origin = Some((bounds.x, bounds.y));
-        } else if was_folded || explicit_origin {
+        } else {
             session.unfolded_origin = Some((bounds.x, bounds.y));
         }
-        let rects = parse_region_rects(object.get("rects"), bounds.width, bounds.height)
-            .unwrap_or_else(|_| vec![RegionRect {
+        let rects = parse_region_rects(
+            object.get("rects"),
+            bounds.width,
+            bounds.height,
+            k,
+        )
+        .unwrap_or_else(|_| {
+            vec![RegionRect {
                 id: None,
                 kind: None,
                 x: 0.0,
                 y: 0.0,
                 width: bounds.width,
                 height: bounds.height,
-                radius: 15.0,
-            }]);
+                radius: 15.0 * k,
+            }]
+        });
         session.bounds = bounds;
         session.rects = rects;
-        session.stack_width = bounds.width;
+        session.stack_width = width_css;
         session.drag_expanded = false;
         if initial {
             session.shown = true;
@@ -1059,13 +1180,25 @@ impl StickerStore {
         }
     }
 
-    pub fn set_bounds(&mut self, label: &str, bounds: Rect) {
-        if let Some(session) = self.sessions.get_mut(label) {
-            session.bounds = bounds;
-            if bounds.width > 100.0 {
-                session.unfolded_origin = Some((bounds.x, bounds.y));
-            }
+    pub fn move_window(
+        &mut self,
+        label: &str,
+        dx: f64,
+        dy: f64,
+        monitors: &[Monitor],
+    ) -> Option<Rect> {
+        let session = self.sessions.get_mut(label)?;
+        let k = session.css_scale;
+        let base = Rect {
+            x: session.bounds.x + dx * k,
+            y: session.bounds.y + dy * k,
+            ..session.bounds
+        };
+        session.bounds = clamp_to_work(base, monitors);
+        if session.stack_width > 100.0 {
+            session.unfolded_origin = Some((session.bounds.x, session.bounds.y));
         }
+        Some(session.bounds)
     }
 
     pub fn set_demo(&mut self, label: &str, demo: Value) {
@@ -1508,6 +1641,57 @@ mod tests {
         assert_eq!(state["items"][0]["text"], "Can Secret be shown?");
         assert_eq!(session.destination("q1").unwrap().session, "SampleAgent");
         assert_eq!(state["bounds"]["width"], 402.0);
+    }
+
+    #[test]
+    fn text_scaling_keeps_css_size_and_os_logical_position_separate() {
+        let mut store = StickerStore::new();
+        let monitors = monitors(); // primary OS scale 1.0 is fine; emulate scale 2.0
+        let mut scaled = monitors.clone();
+        for monitor in &mut scaled {
+            monitor.scale = 2.0;
+            monitor.x /= 2.0;
+            monitor.y /= 2.0;
+            monitor.width /= 2.0;
+            monitor.height /= 2.0;
+            monitor.work = Rect {
+                x: monitor.work.x / 2.0,
+                y: monitor.work.y / 2.0,
+                width: monitor.work.width / 2.0,
+                height: monitor.work.height / 2.0,
+            };
+        }
+        let req = validate_request(&request("req-1", "Proceed?")).unwrap();
+        let BeginShow::Created { label, .. } = store
+            .begin_show(req, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &scaled)
+            .unwrap()
+        else { panic!("expected created") };
+        // Windows text size 120% on a 200% monitor: dpr 2.4, OS scale 2.0.
+        store.set_css_scale(&label, 2.4 / 2.0);
+        let ResizeOutcome::Applied { bounds, rects, .. } = store.resize(
+            &label,
+            &json!({
+                "initial": true, "width": 402, "height": 141,
+                "rects": [
+                    {"id": "header", "kind": "header", "x": 0, "y": 0, "w": 402, "h": 42, "radius": 15},
+                    {"id": "q1", "kind": "card", "x": 0, "y": 45, "w": 402, "h": 96, "radius": 15}
+                ]
+            }),
+            &scaled,
+        ) else { panic!("expected applied") };
+        assert!((bounds.width - 402.0 * 1.2).abs() < 0.01);
+        assert!((bounds.height - 141.0 * 1.2).abs() < 0.01);
+        assert_eq!(store.session(&label).unwrap().stack_width, 402.0);
+        assert!((rects[1].height - 96.0 * 1.2).abs() < 0.01);
+        // A folded 92 CSS px header is 110.4 OS logical px, still detected as folded.
+        let ResizeOutcome::Applied { bounds: folded, .. } = store.resize(
+            &label,
+            &json!({"width": 92, "height": 42,
+                "rects": [{"id": "header", "kind": "header", "x": 0, "y": 0, "w": 92, "h": 42, "radius": 15}]}),
+            &scaled,
+        ) else { panic!("expected applied") };
+        assert!((folded.width - 92.0 * 1.2).abs() < 0.01);
+        assert_eq!(folded.right(), scaled[0].work.right());
     }
 
     #[test]

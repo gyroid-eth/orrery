@@ -15,7 +15,7 @@ use tauri::{
 };
 
 use crate::sticker_model::{
-    clamp_to_work, validate_request, BeginShow, CloseOutcome, Monitor, Rect, RegionRect,
+    monitor_for, validate_request, BeginShow, CloseOutcome, Monitor, Rect, RegionRect,
     ReplyFinish, ResizeOutcome, StickerStore,
 };
 use crate::sticker_win32::{self, Display, LogicalRect, RegionShape};
@@ -335,8 +335,12 @@ pub async fn sticker_show(
     let page_url = sticker_page_url(&origin)?;
     let parsed = validate_request(&request)?;
     let request_id = parsed.request_id.clone();
-    let seconds = parsed.seconds;
-    let title = parsed.title.clone().unwrap_or_else(|| "ORRERY".to_owned());
+    let title = parsed
+        .title
+        .as_deref()
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or("ORRERY")
+        .to_owned();
     let monitors = model_monitors(&app);
     let state = state_of(&app);
     let (label, bounds, render_state) = {
@@ -380,15 +384,6 @@ pub async fn sticker_show(
             "error": error,
         }));
     }
-
-    let timer_app = app.clone();
-    let timer_label = label.clone();
-    let _ = std::thread::Builder::new()
-        .name("sticker-expiry".into())
-        .spawn(move || {
-            std::thread::sleep(Duration::from_secs(seconds));
-            expire_session(&timer_app, &timer_label);
-        });
 
     let waited = tauri::async_runtime::spawn_blocking(move || shown_rx.recv_timeout(SHOW_TIMEOUT))
         .await;
@@ -446,7 +441,11 @@ pub async fn sticker_reply(
     let label = validate_sticker_window(&state, &window)?;
     let attempt = {
         let mut store = lock(&state.inner.store)?;
-        store.begin_reply(&label, &id, &text)?
+        match store.begin_reply(&label, &id, &text) {
+            Ok(attempt) => attempt,
+            Err(status) if REPLY_STATUSES.contains(&status.as_str()) => return Ok(status),
+            Err(error) => return Err(error),
+        }
     };
 
     let (tx, rx) = mpsc::channel();
@@ -552,8 +551,29 @@ pub fn sticker_resize(
     let state = state_of(&app);
     let label = validate_sticker_window(&state, &window)?;
     let monitors = model_monitors(&app);
+    let dpr = payload
+        .get("dpr")
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite() && (0.25..=8.0).contains(value));
     let outcome = {
         let mut store = lock(&state.inner.store)?;
+        if let Some(dpr) = dpr {
+            let os_scale = store
+                .session(&label)
+                .map(|session| {
+                    let bounds = session.bounds;
+                    monitor_for(
+                        &monitors,
+                        bounds.x + bounds.width / 2.0,
+                        bounds.y + bounds.height / 2.0,
+                    )
+                    .map(|monitor| monitor.scale)
+                    .unwrap_or(1.0)
+                })
+                .unwrap_or(1.0)
+                .max(0.25);
+            store.set_css_scale(&label, dpr / os_scale);
+        }
         store.resize(&label, &payload, &monitors)
     };
     let ResizeOutcome::Applied {
@@ -562,6 +582,12 @@ pub fn sticker_resize(
         initial,
     } = outcome
     else {
+        if let ResizeOutcome::Rejected(error) = outcome {
+            if payload.get("initial").and_then(Value::as_bool).unwrap_or(false) {
+                discard_session(&app, &label);
+            }
+            return Err(error);
+        }
         return Err("sticker window is no longer active".to_owned());
     };
 
@@ -583,12 +609,13 @@ pub fn sticker_resize(
         if !visible || !sized {
             return Err("sticker window did not become visible".to_owned());
         }
-        let ack = {
+        let (ack, seconds) = {
             let mut store = lock(&state.inner.store)?;
             let Some(session) = store.session(&label) else {
                 return Err("sticker window is no longer active".to_owned());
             };
             let ids: Vec<String> = session.items.iter().map(|item| item.id.clone()).collect();
+            let seconds = session.expiry_seconds;
             let ack = json!({
                 "requestId": session.request_id,
                 "status": "shown",
@@ -596,7 +623,7 @@ pub fn sticker_resize(
                 "windowLabel": label,
             });
             store.mark_shown(&label);
-            ack
+            (ack, seconds)
         };
         let waiter = lock(&state.inner.pending_shows)?.remove(&label);
         if let Some(waiter) = waiter {
@@ -609,6 +636,16 @@ pub fn sticker_resize(
             }
         }
         let _ = app.emit_to("main", EVENT_SHOWN, ack);
+        // The expiry countdown starts once the window has actually appeared,
+        // matching the Mac helper.
+        let timer_app = app.clone();
+        let timer_label = label.clone();
+        let _ = std::thread::Builder::new()
+            .name("sticker-expiry".into())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_secs(seconds));
+                expire_session(&timer_app, &timer_label);
+            });
     }
     Ok(json!({
         "x": bounds.x,
@@ -657,11 +694,13 @@ pub fn sticker_ui(
             let dragging = payload_bool(&payload, "dragging");
             if kind == "card" && dragging {
                 let monitors = model_monitors(&app);
-                let (work, origin) = {
+                let (work, origin, k) = {
                     let mut store = lock(&state.inner.store)?;
-                    store
+                    let k = store.css_scale(&label);
+                    let (work, origin) = store
                         .begin_drag(&label, &monitors)
-                        .ok_or_else(|| "sticker window has no work area".to_owned())?
+                        .ok_or_else(|| "sticker window has no work area".to_owned())?;
+                    (work, origin, k)
                 };
                 sticker_win32::clear_region(&window)?;
                 sticker_win32::set_bounds(
@@ -673,13 +712,15 @@ pub fn sticker_ui(
                         height: work.height,
                     },
                 )?;
+                // beginDragArea works in CSS px (the same coordinates as the
+                // DOM), while `work`/`origin` are OS logical coordinates.
                 let info = json!({
-                    "x": work.x,
-                    "y": work.y,
-                    "width": work.width,
-                    "height": work.height,
-                    "windowX": origin.x,
-                    "windowY": origin.y,
+                    "x": work.x / k,
+                    "y": work.y / k,
+                    "width": work.width / k,
+                    "height": work.height / k,
+                    "windowX": origin.x / k,
+                    "windowY": origin.y / k,
                 });
                 let script = format!(
                     "window.OrreryStickers && window.OrreryStickers.beginDragArea({info});"
@@ -703,65 +744,14 @@ pub fn sticker_ui(
                 .filter(|value| value.is_finite())
                 .unwrap_or(0.0);
             let monitors = model_monitors(&app);
-            let displays = sticker_win32::displays(&app);
-            let (width, height) = {
-                let store = lock(&state.inner.store)?;
-                let session = store
-                    .session(&label)
-                    .ok_or_else(|| "sticker window is no longer active".to_owned())?;
-                (session.bounds.width, session.bounds.height)
-            };
-            let scale = window.scale_factor().unwrap_or(1.0).max(0.1);
-            let position = window.outer_position().map_err(|error| error.to_string())?;
-            let phys_x = position.x as f64 + dx * scale;
-            let phys_y = position.y as f64 + dy * scale;
-            let phys_width = width * scale;
-            let phys_height = height * scale;
-            let mut best: Option<&Display> = None;
-            let mut best_area = 0.0_f64;
-            for display in &displays {
-                let left = display.x * display.scale;
-                let top = display.y * display.scale;
-                let right = (display.x + display.width) * display.scale;
-                let bottom = (display.y + display.height) * display.scale;
-                let overlap_w = (right.min(phys_x + phys_width) - left.max(phys_x)).max(0.0);
-                let overlap_h = (bottom.min(phys_y + phys_height) - top.max(phys_y)).max(0.0);
-                let area = overlap_w * overlap_h;
-                if area > best_area {
-                    best_area = area;
-                    best = Some(display);
-                }
-            }
-            if best.is_none() {
-                let center_x = phys_x + phys_width / 2.0;
-                let center_y = phys_y + phys_height / 2.0;
-                best = displays.iter().min_by(|a, b| {
-                    let da = (a.x * a.scale + a.width * a.scale / 2.0 - center_x).powi(2)
-                        + (a.y * a.scale + a.height * a.scale / 2.0 - center_y).powi(2);
-                    let db = (b.x * b.scale + b.width * b.scale / 2.0 - center_x).powi(2)
-                        + (b.y * b.scale + b.height * b.scale / 2.0 - center_y).powi(2);
-                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                });
-            }
-            let new_scale = best.map(|display| display.scale).unwrap_or(scale).max(0.1);
-            let logical = clamp_to_work(
-                Rect {
-                    x: phys_x / new_scale,
-                    y: phys_y / new_scale,
-                    width,
-                    height,
-                },
-                &monitors,
-            );
-            {
+            let bounds = {
                 let mut store = lock(&state.inner.store)?;
-                if store.session(&label).is_none() {
-                    return Err("sticker window is no longer active".to_owned());
-                }
-                store.set_bounds(&label, logical);
-            }
-            sticker_win32::set_bounds(&window, logical_rect(logical))?;
-            Ok(json!({"x": logical.x, "y": logical.y}))
+                store
+                    .move_window(&label, dx, dy, &monitors)
+                    .ok_or_else(|| "sticker window is no longer active".to_owned())?
+            };
+            sticker_win32::set_bounds(&window, logical_rect(bounds))?;
+            Ok(json!({"x": bounds.x, "y": bounds.y}))
         }
         "reveal_file" => {
             let id = payload.get("id").and_then(Value::as_str).unwrap_or("");
@@ -805,10 +795,14 @@ pub fn sticker_demo(app: AppHandle, window: WebviewWindow, demo: Value) -> Resul
         return Err("demo configuration must be an object".to_owned());
     }
     let state = state_of(&app);
-    let labels: Vec<String> = {
+    let demo_active = demo.get("active").and_then(Value::as_bool).unwrap_or(false);
+    let labels: Vec<(String, String)> = {
         let mut store = lock(&state.inner.store)?;
-        let labels: Vec<String> = store.sessions().map(|session| session.label.clone()).collect();
-        for label in &labels {
+        let labels: Vec<(String, String)> = store
+            .sessions()
+            .map(|session| (session.label.clone(), session.title.clone()))
+            .collect();
+        for (label, _) in &labels {
             store.set_demo(label, demo.clone());
         }
         labels
@@ -816,8 +810,9 @@ pub fn sticker_demo(app: AppHandle, window: WebviewWindow, demo: Value) -> Resul
     let script = format!(
         "window.OrreryStickers && window.OrreryStickers.applyDemo({demo});"
     );
-    for label in &labels {
+    for (label, title) in &labels {
         if let Some(sticker) = app.get_webview_window(label) {
+            let _ = sticker.set_title(if demo_active { "ORRERY" } else { title });
             let _ = sticker.eval(&script);
         }
     }
