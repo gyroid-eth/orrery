@@ -7397,11 +7397,16 @@ const hostPlatformReady=loadHostPlatform();
 
 function handle(msg){
   if(!msg||typeof msg.type!=='string')return;
-  // A temporary attach can time out before its first reset. Only a live
-  // subscription or another explicit attach may create panes in this window.
-  if((msg.type==='reset'||msg.type==='add'||msg.type==='update')&&
-     (manualDetached.has(msg.session)||paneWindows.has(msg.session)||
-      (!requestedSessions.has(msg.session)&&!attachedSessions.has(msg.session))))return;
+  if(msg.type==='reset'||msg.type==='add'||msg.type==='update'){
+    const name=msg.session;
+    if(manualDetached.has(name)||paneWindows.has(name))return;
+    // An initial reset can precede local bookkeeping. Only suppress late
+    // frames from a temporary attachment we released on this connection.
+    if(!attachedSessions.has(name)&&socket?.releasedComposerTargets?.has(name)){
+      if(!requestedSessions.has(name))return;
+      socket.releasedComposerTargets.delete(name);
+    }
+  }
   switch(msg.type){
     case 'input-ack':receiveComposerAck(msg);break;
     case 'approval':readerApproval?.receive(msg);promptCard.refresh();break;
@@ -16916,7 +16921,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       }finally{
         if(status!=='accepted')receipt?.cancel();
         results.push({...record,status,reason,detail,steer:Boolean(steerTarget),receipt,problem,originalPath,queueAction});
-        releaseComposerTarget(record.name);
+        releaseComposerTarget(record.name,connection);
       }
     }
     const sent=results.filter(result=>result.status==='accepted');
@@ -16966,10 +16971,13 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   }
   return manageDraft?undefined:results;
 }
-function releaseComposerTarget(name){
+function releaseComposerTarget(name,connection){
   const wasDetached=composerAttaching.get(name);
-  if(composerAttaching.delete(name)&&activeSession()!==name&&
-     !splitSessions.includes(name)&&pendingJump!==name)detachSession(name,wasDetached);
+  if(composerAttaching.delete(name)&&connection===socket&&activeSession()!==name&&
+     !splitSessions.includes(name)&&pendingJump!==name){
+    if(!wasDetached)(connection.releasedComposerTargets??=new Set()).add(name);
+    detachSession(name,wasDetached);
+  }
 }
 // Match the roster URL, including its cache key. Only a non-bundled
 // portrait needs a thumbnail, once when the stack is presented.
