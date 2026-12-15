@@ -1496,11 +1496,12 @@
     const peerOnly = !state.agent || state.agent === 'Peer Mail';
     const accent = ACCENTS.has(item.color) ? item.color : 'gold';
     const maker = forwarded ? item.forwardedProvider : (item.provider || state.provider);
+    const neutralIdentity = peerOnly || (forwarded && !maker);
     const displayAgent = forwarded ? item.forwardedFrom : (shownAgentName() || 'ORRERY');
     const faceBlocked = state.demo.active && state.demo.blocked;
-    const faceUrl = faceBlocked
+    const faceUrl = (faceBlocked || neutralIdentity)
       ? null
-      : (item.faceDataUrl || item.faceUrl || (!forwarded && item.face ? `data:image/png;base64,${item.face}` : resolvePortraitFile(forwarded ? item.forwardedFrom : state.agent, { bundledOnly: peerOnly })));
+      : (item.faceDataUrl || item.faceUrl || (!forwarded && item.face ? `data:image/png;base64,${item.face}` : resolvePortraitFile(forwarded ? item.forwardedFrom : state.agent)));
     const logoUrl = resolveProviderLogo(maker);
     const initials = computeInitials(displayAgent);
     const { description, command } = splitDetail(item.detail);
