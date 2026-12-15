@@ -1,0 +1,683 @@
+:root {
+  --sticker-bg: rgba(26, 38, 54, 0.90);
+  --sticker-border: rgba(255, 255, 255, 0.27);
+  --sticker-code-bg: rgb(15, 20, 31);
+  --sticker-code-border: rgba(255, 255, 255, 0.16);
+  --sticker-reply-bg: rgb(23, 31, 43);
+  --sticker-reply-border: rgba(255, 255, 255, 0.17);
+  --sticker-badge-bg: rgba(17, 19, 25, 0.98);
+  --sticker-amber: rgb(242, 182, 90);
+  --ink-coral: rgb(240, 64, 51);
+  --ink-blue: rgb(33, 135, 250);
+  --ink-gold: rgb(250, 168, 26);
+  --ink-mint: rgb(8, 181, 145);
+  --font-serif: "Fraunces", "New York", "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+  --font-sans: "IBM Plex Sans", "IBM Plex Sans JP", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.sticker-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.sticker-panel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: var(--sticker-bg);
+  border: 1px solid var(--sticker-border);
+  border-radius: 15px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  pointer-events: auto;
+  overflow: hidden;
+  color: #ffffff;
+}
+
+/* Header bar ("Questions   N" / compact "N") */
+.sticker-header {
+  height: 42px;
+  cursor: grab;
+}
+
+.sticker-header.is-dragging {
+  cursor: grabbing;
+}
+
+.sticker-header.is-compact {
+  width: 92px;
+  cursor: pointer;
+}
+
+.sticker-grip {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  width: 8px;
+  height: 13px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.sticker-grip-dot {
+  position: absolute;
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.77);
+}
+
+.sticker-header-title {
+  position: absolute;
+  left: 34px;
+  top: 10px;
+  right: 46px;
+  height: 21px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 21px;
+  color: #ffffff;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.sticker-header.is-compact .sticker-header-title {
+  left: 42px;
+  right: 12px;
+}
+
+.sticker-urgent-dot {
+  position: absolute;
+  left: 137px;
+  top: 17px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-coral);
+  pointer-events: none;
+}
+
+.sticker-header.is-compact .sticker-urgent-dot {
+  left: 69px;
+}
+
+.sticker-fold-btn {
+  position: absolute;
+  right: 8px;
+  top: 5px;
+  width: 32px;
+  height: 32px;
+}
+
+.sticker-header.is-compact .sticker-fold-btn {
+  left: 7px;
+  right: auto;
+}
+
+/* Action buttons (shared icon & pill buttons) */
+.sticker-icon-btn {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.74);
+  cursor: pointer;
+  outline: none;
+}
+
+.sticker-icon-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.50);
+}
+
+.sticker-icon-btn:active:not(:disabled) {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.sticker-icon-btn:disabled {
+  color: rgba(255, 255, 255, 0.34);
+  cursor: default;
+}
+
+.sticker-icon-btn svg {
+  display: block;
+  pointer-events: none;
+}
+
+/* Close button (30x30 with 2px visual inset circle = 26x26) */
+.sticker-close-btn {
+  position: absolute;
+  right: 4px;
+  top: 5px;
+  width: 30px;
+  height: 30px;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  outline: none;
+}
+
+.sticker-close-circle {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease;
+}
+
+.sticker-close-btn:hover .sticker-close-circle {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.sticker-close-btn:active .sticker-close-circle {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+/* Reader book button */
+.sticker-reader-icon-btn {
+  right: 34px;
+  top: 4px;
+  width: 32px;
+  height: 32px;
+}
+
+/* Card */
+.sticker-card {
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+
+.sticker-card.is-dragging {
+  cursor: grabbing;
+}
+
+.sticker-card[data-accent="coral"] { --card-accent: var(--ink-coral); --card-accent-ring: rgba(240, 64, 51, 0.68); }
+.sticker-card[data-accent="blue"]  { --card-accent: var(--ink-blue);  --card-accent-ring: rgba(33, 135, 250, 0.68); }
+.sticker-card[data-accent="gold"]  { --card-accent: var(--ink-gold);  --card-accent-ring: rgba(250, 168, 26, 0.68); }
+.sticker-card[data-accent="mint"]  { --card-accent: var(--ink-mint);  --card-accent-ring: rgba(8, 181, 145, 0.68); }
+
+.sticker-card.is-expanded {
+  border-color: var(--card-accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  cursor: default;
+}
+
+/* Portrait medallion (46x46 at left:16, top:15) */
+.sticker-avatar {
+  position: absolute;
+  left: 16px;
+  top: 15px;
+  width: 46px;
+  height: 46px;
+}
+
+.sticker-avatar-disc {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 2.5px solid var(--card-accent-ring);
+  background: rgb(41, 41, 41);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sticker-avatar-disc.has-face {
+  background: #ffffff;
+}
+
+.sticker-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+  display: block;
+}
+
+.sticker-avatar-initials {
+  font-size: 17px;
+  font-weight: 500;
+  color: #ffffff;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+/* Provider badge (24x24 at bottom-right overlap of 46x46) */
+.sticker-provider-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--sticker-badge-bg);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.sticker-provider-badge[hidden] {
+  display: none;
+}
+
+.sticker-provider-logo {
+  height: 14px;
+  width: auto;
+  max-width: 20px;
+  object-fit: contain;
+  opacity: 0.95;
+  display: block;
+}
+
+/* Heading */
+.sticker-heading {
+  position: absolute;
+  left: 76px;
+  top: 11px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.sticker-name {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  color: rgba(255, 255, 255, 0.77);
+}
+
+.sticker-relay {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.sticker-subtitle-override {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.77);
+}
+
+/* Question text */
+.sticker-question {
+  position: absolute;
+  left: 76px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sticker-card:not(.is-expanded) .sticker-question {
+  pointer-events: none;
+  user-select: none;
+}
+
+.sticker-card.is-expanded .sticker-question,
+.sticker-detail,
+.sticker-code-cmd {
+  user-select: text;
+  cursor: text;
+}
+
+/* Expand/Collapse chevron */
+.sticker-chevron {
+  position: absolute;
+  right: 11px;
+  width: 14px;
+  height: 10px;
+  pointer-events: none;
+}
+
+/* Expanded body */
+.sticker-body {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.sticker-card.is-expanded .sticker-body {
+  pointer-events: auto;
+}
+
+.sticker-divider {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.sticker-detail {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.38;
+  color: rgba(255, 255, 255, 0.82);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Code box */
+.sticker-code-box {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  min-height: 44px;
+  border-radius: 10px;
+  background: var(--sticker-code-bg);
+  border: 1px solid var(--sticker-code-border);
+}
+
+.sticker-code-prompt {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink-mint);
+  pointer-events: none;
+}
+
+.sticker-code-cmd {
+  position: absolute;
+  left: 31px;
+  right: 48px;
+  top: 12px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sticker-code-copy {
+  right: 4px;
+  top: 5px;
+  width: 34px;
+  height: 34px;
+}
+
+/* Pill action button (Relay Reader / File reveal) */
+.sticker-pill-btn {
+  position: absolute;
+  left: 18px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  padding: 0 10px;
+  background: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 32px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  outline: none;
+}
+
+.sticker-pill-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.sticker-pill-btn:active:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.sticker-pill-btn.is-primary {
+  background: var(--sticker-amber);
+  color: #000000;
+}
+
+.sticker-pill-btn.is-primary:hover:not(:disabled) {
+  background: rgba(242, 182, 90, 0.85);
+}
+
+.sticker-pill-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.sticker-relay-btn {
+  width: 118px;
+}
+
+.sticker-file-btn {
+  right: 18px;
+  width: auto;
+}
+
+/* Reply composer (StickerReply) */
+.sticker-reply {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+}
+
+.sticker-reply-status {
+  position: absolute;
+  left: 0;
+  right: 2px;
+  top: 0;
+  height: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ink-gold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sticker-reply-status[hidden] {
+  display: none;
+}
+
+.sticker-reply-box {
+  position: relative;
+  width: 100%;
+  min-height: 52px;
+  border-radius: 23px;
+  background: var(--sticker-reply-bg);
+  border: 1px solid var(--sticker-reply-border);
+}
+
+.sticker-reply-files {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 11px 14px 0;
+}
+
+.sticker-reply-files[hidden] {
+  display: none;
+}
+
+.sticker-file-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  max-width: calc(50% - 3px);
+  padding: 0 2px 0 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+  font-size: 12px;
+  gap: 5px;
+}
+
+.sticker-file-chip.is-single {
+  max-width: 100%;
+}
+
+.sticker-file-chip-icon {
+  flex: none;
+  color: rgba(255, 255, 255, 0.70);
+  display: inline-flex;
+}
+
+.sticker-file-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sticker-file-chip-remove {
+  position: static;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.sticker-reply-input-wrap {
+  position: relative;
+  margin-left: 46px;
+  margin-right: 48px;
+  margin-top: 15px;
+  margin-bottom: 15px;
+  min-height: 20px;
+}
+
+.sticker-reply-files:not([hidden]) + .sticker-reply-input-wrap {
+  margin-top: 10px;
+}
+
+.sticker-reply-textarea {
+  display: block;
+  width: 100%;
+  min-height: 20px;
+  max-height: 80px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  caret-color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  resize: none;
+  outline: none;
+  overflow-y: auto;
+}
+
+.sticker-reply-textarea::placeholder {
+  color: rgba(255, 255, 255, 0.50);
+}
+
+.sticker-reply-textarea.is-demo-masked {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+.sticker-field-mask {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sticker-attach-btn {
+  left: 5px;
+  bottom: 7px;
+  width: 38px;
+  height: 38px;
+}
+
+.sticker-send-btn {
+  right: 7px;
+  bottom: 7px;
+  width: 38px;
+  height: 38px;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.13);
+  color: rgba(255, 255, 255, 0.34);
+}
+
+.sticker-send-btn:not(:disabled) {
+  background: rgba(242, 182, 90, 0.18);
+  border-color: rgba(242, 182, 90, 0.50);
+  color: var(--sticker-amber);
+}
+
+.sticker-send-btn:hover:not(:disabled) {
+  background: rgba(242, 182, 90, 0.28);
+  border-color: rgba(242, 182, 90, 0.72);
+}
+
+/* Focus visibility for keyboard accessibility */
+.sticker-icon-btn:focus-visible,
+.sticker-close-btn:focus-visible,
+.sticker-pill-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(242, 182, 90, 0.65);
+}
