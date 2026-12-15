@@ -4,7 +4,7 @@ import AppKit
 // Keep the passive drawing canvas used by "show" independent of these panels.
 final class StickerView: NSView {
     var titleText = "" { didSet { needsDisplay = true } }
-    var subtitle = "" { didSet { needsDisplay = true } }
+    var subtitle = "" { didSet { if oldValue != subtitle { needsDisplay = true } } }
     var accent: NSColor = .white
     var header = false
     var card: StickerCard?
@@ -125,6 +125,7 @@ final class StickerStack: NSObject {
             self.arrange(at: NSPoint(x:origin.x,y:origin.y+self.header.frame.height))
         }
         bar.onClick = { [weak self] in self?.gather() }
+        let assets = StickerIdentity.assets()
         var identities = [String:StickerIdentity]()
         for item in items {
             let peer = item.forwardedFrom
@@ -132,7 +133,7 @@ final class StickerStack: NSObject {
             let key = (peer ?? agent) + "/" + (maker ?? "")
             let identity = identities[key] ?? StickerIdentity(
                 agent:peer.map { String($0.prefix(while: { $0 != "@" })) } ?? agent,
-                provider:maker, inferProvider:peer == nil)
+                provider:maker, assets:assets, inferProvider:peer == nil)
             identities[key] = identity
             let model = StickerCard(note:item, width:width, face:identity, agent:agent)
             models[item.id] = model
@@ -144,7 +145,8 @@ final class StickerStack: NSObject {
             view.card = model
             view.subtitle = model.sender
             view.accent = (item.color ?? .gold).color
-            view.toolTip = "Click for details. Drag out to separate or drop on the header to return."
+            view.toolTip = model.forwarded ? "Sender and provider reported by " + agent :
+                "Click for details. Drag out to separate or drop on the header to return."
             view.setAccessibilityLabel(item.text)
             view.onMove = { [weak self] origin, pointer, done in self?.move(item.id,origin,pointer,done) }
             view.onClick = { [weak self] in self?.toggle(item.id) }
@@ -158,7 +160,6 @@ final class StickerStack: NSObject {
             close.action = #selector(dismiss(_:))
             view.addSubview(close)
             for action in model.actions { view.addSubview(action) }
-            model.actions[0].setReaderAvailable(readerAvailable, relay:model.forwarded)
             model.actions[0].invoke = { [weak self] in self?.open(item) }
             if let path = item.file {
                 model.actions[1].invoke = { [weak self] in self?.reveal(path, item:item) }
@@ -270,6 +271,7 @@ final class StickerStack: NSObject {
             }
         }
         selected = next
+        if next != nil { model.actions[0].setReaderAvailable(readerAvailable, relay:model.forwarded) }
         let changed = [old,next].compactMap { $0 }
         for key in changed {
             guard let card = models[key] else { continue }
@@ -308,12 +310,12 @@ final class StickerStack: NSObject {
         motion.start()
     }
 
-    func stopTransition() {
+    func stopTransition(settle: Bool = true) {
         guard let transition else { return }
+        if settle { transition.update?(1) }
         transition.update = nil
         transition.stop()
         self.transition = nil
-        apply(Array(models.keys),progress:1,opacity:1)
     }
 
     private func apply(_ keys:[String], progress:CGFloat, opacity:CGFloat) {
@@ -340,18 +342,10 @@ final class StickerStack: NSObject {
     }
 
     private func open(_ item:Note) {
-        guard let panel = cards[item.id] else { return }
-        guard selected == item.id else { return }
-        let ok = openReader(agent,item)
-        readerAvailable = ok
-        for card in models.values { card.actions[0].setReaderAvailable(ok, relay:card.forwarded) }
-        if !ok, let view = panel.contentView as? StickerView {
-            view.subtitle = "Open a compatible ORRERY app to use Reader."
-            DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self,weak view] in
-                view?.subtitle = self?.models[item.id]?.sender ?? ""
-            }
-        }
-        report?(["status":ok ? "reader_requested" : "reader_unavailable","id":item.id])
+        guard selected == item.id, let card = models[item.id] else { return }
+        readerAvailable = openReader(agent,item)
+        card.actions[0].setReaderAvailable(readerAvailable, relay:card.forwarded)
+        report?(["status":readerAvailable ? "reader_requested" : "reader_unavailable","id":item.id])
     }
     @objc private func dismiss(_ sender:NSButton) {
         guard let id = sender.identifier?.rawValue, let panel = cards.removeValue(forKey:id) else { return }
@@ -423,9 +417,7 @@ final class StickerStack: NSObject {
     func finish(_ reason:String) {
         guard !finished else { return }
         finished = true
-        transition?.update = nil
-        transition?.stop()
-        transition = nil
+        stopTransition(settle:false)
         timer?.invalidate()
         placement = nil
         NotificationCenter.default.removeObserver(self)

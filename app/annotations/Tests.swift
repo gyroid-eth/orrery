@@ -123,8 +123,9 @@ struct Tests {
         }
         let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
             .deletingLastPathComponent().deletingLastPathComponent()
+        let assets = StickerIdentity.assets(source:root)
         for provider in ["anthropic","openai","google"] {
-            let identity = StickerIdentity(agent:"ExampleNewton",provider:provider,source:root)
+            let identity = StickerIdentity(agent:"ExampleNewton",provider:provider,assets:assets)
             try check(identity.face != nil && identity.logo != nil, "missing provider or face " + provider)
             let size = identity.logo!.size
             try check(size.height > 0 && (0.8...1.2).contains(size.width/size.height),
@@ -202,11 +203,11 @@ struct Tests {
         try checkLayout()
         let compact = first.frame.height
         let other = second.contentView as! StickerView
-        try check(other.subtitle == "ExampleNewton@lab  ·  via Agent" &&
+        try check(other.subtitle == "ExampleNewton@lab  ↪︎ via Agent" &&
                   other.card!.face.logo == nil, "misattributed relay")
         let longRelay = String(repeating:"W", count:32)
         let narrow = StickerCard(note:items[1],width:330,face:other.card!.face,agent:longRelay)
-        try check(narrow.sender == "ExampleNewton@lab\nvia " + longRelay &&
+        try check(narrow.sender == "ExampleNewton@lab\n↪︎ via " + longRelay &&
                   narrow.questionY > 38 && narrow.collapsed > second.frame.height, "truncated relay")
         drag(card, 2, 1)
         if live {
@@ -229,7 +230,8 @@ struct Tests {
         try check(opened == ["Agent/42","Agent/-"], "wrong Reader target")
         stack.openReader = { _,_ in false }
         other.card!.actions[0].performClick(nil)
-        try check(!stack.readerAvailable && other.card!.actions[0].title.contains("offline"), "missing receiver")
+        try check(!stack.readerAvailable && other.card!.actions[0].title.contains("offline") &&
+                  card.card!.actions[0].primary, "refresh only the visible Reader action")
         drag(other,0,0)
         stack.stopTransition()
         try check(stack.selected == nil && !stack.animating, "collapse")

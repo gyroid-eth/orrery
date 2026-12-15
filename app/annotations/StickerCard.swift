@@ -22,7 +22,8 @@ struct StickerIdentity {
         return nil
     }
 
-    init(agent: String, provider: String?, source: URL? = nil, inferProvider: Bool = true) {
+    typealias Assets = (portraits:[URL], marks:URL?)
+    static func assets(source: URL? = nil) -> Assets {
         let exe = Bundle.main.executableURL?.deletingLastPathComponent()
         let base = exe?.lastPathComponent == "bundle" ? exe?.deletingLastPathComponent() : exe
         // From the checkout, the binary is in app/annotations/target[/bundle].
@@ -31,16 +32,18 @@ struct StickerIdentity {
         let bundle = Bundle.main.resourceURL?.appendingPathComponent("stickers")
         let portraits = checkout?.appendingPathComponent("assets/portraits_px") ?? bundle?.appendingPathComponent("portraits")
         let marks = checkout?.appendingPathComponent("bridge/assets") ?? bundle?.appendingPathComponent("providers")
+        return (portraits.flatMap { try? FileManager.default.contentsOfDirectory(at:$0, includingPropertiesForKeys:nil) } ?? [], marks)
+    }
+
+    init(agent: String, provider: String?, assets: Assets, inferProvider: Bool = true) {
         let lower = agent.lowercased()
-        let files = portraits.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []
-        let stem = files.filter { name in
-            let key = String(name.dropLast(4)).lowercased()
-            return name.hasSuffix(".png") && (lower.hasSuffix(key) || (key == "galileo" && lower.hasSuffix("galilei")))
-        }.max { $0.count < $1.count }
-        face = stem.flatMap { file in portraits.flatMap { NSImage(contentsOf: $0.appendingPathComponent(file)) } }
+        face = assets.portraits.lazy.filter { file in
+            let key = file.deletingPathExtension().lastPathComponent.lowercased()
+            return file.pathExtension == "png" && (lower.hasSuffix(key) || (key == "galileo" && lower.hasSuffix("galilei")))
+        }.max { $0.lastPathComponent.count < $1.lastPathComponent.count }.flatMap(NSImage.init(contentsOf:))
         let key = Self.provider(provider, env: inferProvider ? ProcessInfo.processInfo.environment : [:])
         logo = key.flatMap { name in
-            guard let url = marks?.appendingPathComponent(name + ".svg"),
+            guard let url = assets.marks?.appendingPathComponent(name + ".svg"),
                   let svg = try? String(contentsOf:url, encoding:.utf8) else { return nil }
             // AppKit treats width="0.99em" height="1em" as 256 x 1.
             // Let the SVG viewBox supply its native aspect ratio instead.
@@ -117,10 +120,9 @@ final class StickerAction: NSButton {
     var primary = false
     var invoke: (() -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    init(_ name: String, primary: Bool = false) {
+    init(_ name: String) {
         super.init(frame: .zero)
         title = name
-        self.primary = primary
         isBordered = false
         refusesFirstResponder = true
         target = self
@@ -130,9 +132,11 @@ final class StickerAction: NSButton {
     required init?(coder: NSCoder) { nil }
     @objc private func pressAction() { invoke?() }
     func setReaderAvailable(_ available: Bool, relay: Bool) {
+        guard title.isEmpty || primary != available else { return }
         primary = available
         title = relay ? (available ? "Relay Reader" : "Relay offline") :
                         (available ? "Reader  ↗" : "Reader offline")
+        toolTip = available ? "Open the local Reader" : "Open a compatible ORRERY app to use Reader."
         setAccessibilityLabel(title)
         needsDisplay = true
     }
@@ -190,9 +194,9 @@ final class StickerCard {
             .font:Self.nameFont, .foregroundColor:NSColor.white.withAlphaComponent(0.77),
             .paragraphStyle:paragraph])
         if forwarded {
-            let relay = text("  ·  via " + agent,12,0.65)
+            let relay = text("  ↪︎ via " + agent,12,0.65)
             name.append(ceil(name.size().width + relay.size().width) <= width-112
-                        ? relay : text("\nvia " + agent,12,0.65))
+                        ? relay : text("\n↪︎ via " + agent,12,0.65))
         }
         heading = name
         questionY = max(38, height(name,width-112)+16)
@@ -201,8 +205,7 @@ final class StickerCard {
         collapsed = max(80, height(question,width-112)+questionY+17)
         let detailHeight = detail.map { height($0,width-36)+14 } ?? 0
         extra = 61+detailHeight
-        var buttons = [StickerAction("Reader  ↗", primary:true)]
-        buttons[0].toolTip = "Open " + agent + " in the local Reader"
+        var buttons = [StickerAction("")]
         if let path = note.file {
             let button = StickerAction((path as NSString).lastPathComponent + "  ↗")
             button.toolTip = "Show in Finder"
