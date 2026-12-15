@@ -34,6 +34,10 @@ class StickerNavigation(unittest.TestCase):
                 referenceCount=0, focused=0, reads=0, opens=0, available=true, resolveKind='focus',
                 pendingJump=null, pendingJumpSince=0, pendingJumpReader=false, paneWindowSelection=null,
                 scrMachine=null, activeRemoteSession=null, pendingStageSession=null, warnings=[];
+            let raised=0, ready=true;
+            const soloSession=null;
+            const window={__TAURI__:{window:{getCurrentWindow:()=>({
+              unminimize:()=>raised++,show:()=>raised++,setFocus:()=>raised++})}}};
             const destination={session:agent,eventID:'42',eventTime:'2026-01-02T12:00:00Z'};
             const remoteTabs=new Map(), paneWindows=new Map(), availableSessions=new Map(),
                   attachedSessions=new Set(), requestedSessions=new Set(), toolGroupFor=new Map(),
@@ -53,18 +57,19 @@ class StickerNavigation(unittest.TestCase):
             function fingerprint(){return contextKey}
             function enabled(){return available}
             function userScroll(){} function position(){} function remember(){}
-            async function ensure(){return {open:()=>opens++,openState:()=>opened,revealSticker}}
+            async function ensure(){if(!ready)return null;return {open:()=>opens++,openState:()=>opened,revealSticker}}
             async function loadEarlier(){
               reads++;events.set('42',event);rows.set('42',row);hasOlder=false;return true;
             }
             const tick=()=>new Promise(done=>setImmediate(done));
             (async()=>{
               for(const name of ['Unknown','../Local',''])openStickerReader({session:name});
+              availableSessions.set(agent,{});
               remoteTabs.set(agent,{});openStickerReader(destination);remoteTabs.clear();
               currentAgents[0].cmd='codex-app';openStickerReader(destination);delete currentAgents[0].cmd;
               assert.equal(warnings.length,5);assert.equal(opens,0);
               openStickerReader({session:agent});await tick();
-              assert.equal(opens,1);assert.equal(focused,0);
+              assert.equal(opens,1);assert.equal(focused,0);assert.equal(raised,3);
               let release;initialRead=new Promise(done=>{release=done});
               openStickerReader(destination);await tick();
               assert.equal(reads,0);release();await tick();
@@ -77,9 +82,18 @@ class StickerNavigation(unittest.TestCase):
               initialRead=new Promise(done=>{release=done});
               openStickerReader(destination);await tick();generation++;release();await tick();
               assert.equal(focused,1);
-              available=false;openStickerReader(destination);await tick();assert.equal(focused,1);
-              available=true;resolveKind='offline';openStickerReader(destination);
+              const prior=raised;active='Other';
+              available=false;openStickerReader(destination);await tick();
+              assert.equal(active,'Other');assert.equal(raised,prior);assert.equal(focused,1);
+              available=true;ready=false;openStickerReader(destination);await tick();
+              assert.equal(active,'Other');assert.equal(raised,prior);
+              ready=true;openStickerReader(destination);availableSessions.clear();await tick();
+              assert.equal(active,'Other');assert.equal(raised,prior);
+              openStickerReader(destination);await tick();
+              assert.equal(pendingJump,null);assert.equal(raised,prior);
+              availableSessions.set(agent,{});resolveKind='wait';openStickerReader(destination);await tick();
               assert.equal(pendingJumpReader,destination);assert.equal(pendingJump,agent);
+              assert.equal(active,'Other');assert.equal(raised,prior);
               // Existing in-Reader quote buttons share the scroll path.
               const button={getAttribute(){},setAttribute(){},removeAttribute(){}};
               await jumpReference(button,{id:'42'});assert.equal(focused,2);

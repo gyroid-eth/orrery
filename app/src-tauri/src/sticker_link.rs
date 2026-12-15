@@ -88,7 +88,12 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .name("sticker-reader".into())
         .spawn(move || {
             let mut buffer = [0; LIMIT + 1];
-            while let Ok(size) = socket.recv(&mut buffer) {
+            loop {
+                let size = match socket.recv(&mut buffer) {
+                    Ok(size) => size,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                };
                 let Some(target) = destination(&buffer[..size]) else {
                     continue;
                 };
@@ -101,14 +106,9 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 {
                     continue;
                 }
-                if handle
-                    .emit_to("main", "orrery://sticker-reader", target)
-                    .is_ok()
-                {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
+                // Dispatch does not imply that Reader is enabled or the
+                // requested agent exists. Only the cockpit can decide to focus.
+                let _ = handle.emit_to("main", "orrery://sticker-reader", target);
             }
         })?;
     app.manage(path);

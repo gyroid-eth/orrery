@@ -6322,8 +6322,13 @@ function resetSession(msg){
   if(background)renderStage();
   else if(pendingJump===session){
     const reader=pendingJumpReader;
-    pendingJump=null;pendingJumpReader=false;focusSession(session);
-    if(reader)conversationView.open(session,reader);
+    pendingJump=null;pendingJumpReader=false;
+    if(reader?.session===session&&(!conversationView.enabled()||!stickerDestinationAvailable(session))){
+      renderStage();
+    }else{
+      focusSession(session);
+      if(reader)conversationView.open(session,reader);
+    }
   }
   else if(restart?.attached)renderStage();
   else if(wasSplitFocus)focusSplitSession(session);
@@ -6434,14 +6439,24 @@ function agentHasNoTerminal(name){
   if(!rec)return false;
   return /^codex-app/.test(String(rec.cmd||''));
 }
-function openStickerReader(target){
+function stickerDestinationAvailable(name){
+  return typeof name==='string'&&/^[A-Za-z0-9_-]{1,32}$/.test(name)&&!remoteTabs.has(name)&&
+    currentAgents.some(agent=>agent.name===name)&&!agentHasNoTerminal(name)&&
+    (paneWindows.has(name)||availableSessions.has(name));
+}
+async function openStickerReader(target){
   const name=target?.session;
-  if(typeof name!=='string'||!/^[A-Za-z0-9_-]{1,32}$/.test(name)||remoteTabs.has(name)||
-      !currentAgents.some(agent=>agent.name===name)||agentHasNoTerminal(name)){
+  if(!stickerDestinationAvailable(name)){
     showToast('The local agent is no longer available.',true);
     return;
   }
-  jumpToSessionTarget(name,{reader:target});
+  const view=await conversationView.ready();
+  if(!view||!conversationView.enabled()){
+    showToast('Reader is unavailable or disabled.',true);
+    return;
+  }
+  // Loading Reader may have taken long enough for the roster to change.
+  if(stickerDestinationAvailable(name))jumpToSessionTarget(name,{reader:target});
 }
 function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
   activeRemoteSession=null;
@@ -7296,7 +7311,11 @@ if(paneChannel)paneChannel.addEventListener('message',event=>{
   if(!paneMessageInScope(msg,paneScope))return; /* another backend's window */
   if(soloSession){
     if(msg.type==='hello'){postPaneMessage({type:'open',session:soloSession,embedded:paneEmbedded});return;}
-    if(msg.type==='open-reader'&&msg.session===soloSession){jumpToSessionTarget(soloSession,{reader:msg.reader||true});return;}
+    if(msg.type==='open-reader'&&msg.session===soloSession){
+      if(msg.reader?.session===soloSession)openStickerReader(msg.reader);
+      else jumpToSessionTarget(soloSession,{reader:true});
+      return;
+    }
     if(msg.session!==soloSession||paneEmbedded)return;
     if(msg.type==='close')closeThisPaneWindow();
     else if(msg.type==='focus'){try{window.focus();postPaneMessage({type:'focused',session:soloSession,request:msg.request});}catch(_){/* no success acknowledgement */}}
@@ -18476,14 +18495,21 @@ const conversationView=(()=>{
       return;
     }
     view.open();
-    if(reader?.session===name&&reader.eventID){
+    if(reader?.session!==name||!view.openState(name))return;
+    if(!soloSession){
+      const win=window.__TAURI__?.window?.getCurrentWindow?.();
+      if(win){
+        try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
+      }
+    }
+    if(reader.eventID&&activeSession()===name&&view.openState(name)){
       const found=await view.revealSticker(reader);
       if(!found&&activeSession()===name&&view.openState(name))
         showToast('The original message is not available in this Reader.',true);
     }
   },
     close:()=>instance&&instance.close(),refresh:()=>instance&&instance.refresh(),
-    openState:name=>instance?.openState(name)});
+    enabled,openState:name=>instance?.openState(name)});
 })();
 </script>
 </body>
