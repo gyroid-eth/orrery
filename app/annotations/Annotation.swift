@@ -95,7 +95,11 @@ struct Mark: Decodable {
 
 struct Note: Decodable {
     let id, text: String
-    let x, y: CGFloat
+    let x, y: CGFloat?
+    var detail: String?
+    var file: String?
+    var forwardedFrom: String?
+    var forwardedProvider: String?
     var color: Ink?
     var marks: [Mark]?
     var eventID: String?
@@ -106,36 +110,68 @@ struct Request: Decodable {
     let display: UInt32
     let seconds: Int
     let items: [Note]
+    var provider: String?
 
     static let byteLimit = 32 * 1024
 
+    private static func plain(_ value: String, limit: Int) -> Bool {
+        !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        value.utf16.count <= limit * 2 && value.count <= limit &&
+        !value.unicodeScalars.contains {
+            $0.properties.generalCategory == .control || $0.properties.isBidiControl ||
+            CharacterSet.newlines.contains($0)
+        }
+    }
+
     static func parse(_ data: Data, stickers: Bool = false) throws -> Request {
         guard data.count <= byteLimit else { throw AnnotationError("Request exceeds 32 KiB") }
-        var input = data
-        // A grouped request has no per-card coordinates. Keep show strict.
-        if stickers, var value = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let rows = value["items"] as? [[String: Any]] {
-            value["items"] = try rows.map { row -> [String: Any] in
-                guard row["marks"] == nil, row["x"] == nil, row["y"] == nil else {
-                    throw AnnotationError("Use show for coordinates or marks. Stickers arrange themselves.")
-                }
-                return row.merging(["x": 0, "y": 0]) { old, _ in old }
+        let result = try JSONDecoder().decode(Request.self, from: data)
+        if let provider = result.provider {
+            guard stickers, StickerIdentity.providers[provider] != nil else {
+                throw AnnotationError("Unknown sticker provider")
             }
-            input = try JSONSerialization.data(withJSONObject: value)
         }
-        let result = try JSONDecoder().decode(Request.self, from: input)
         guard (1...600).contains(result.seconds), (1...8).contains(result.items.count) else {
             throw AnnotationError("Expected 1–600 seconds and 1–8 items")
         }
         var seen = Set<String>()
         for note in result.items {
+            if stickers {
+                guard note.x == nil, note.y == nil, note.marks == nil else {
+                    throw AnnotationError("Use show for coordinates or marks. Stickers arrange themselves.")
+                }
+            } else if note.x == nil || note.y == nil || note.detail != nil || note.file != nil {
+                throw AnnotationError("Use x and y with show. Detail and file are for stickers.")
+            }
+            if let detail = note.detail {
+                guard plain(detail, limit: 240) else { throw AnnotationError("Invalid sticker detail") }
+            }
+            // A relay reports a peer's question. It never accepts a destination
+            // on the peer's behalf, even if a local agent has the same name.
+            if let from = note.forwardedFrom {
+                guard stickers, note.file == nil, note.eventID == nil, note.eventTime == nil,
+                      from.range(of: #"\A[A-Za-z0-9_-]{1,32}@[A-Za-z0-9_-]{1,32}\z"#,
+                                 options:.regularExpression) != nil else {
+                    throw AnnotationError("Forwarded stickers require agent@machine and no destinations")
+                }
+            }
+            if let provider = note.forwardedProvider {
+                guard note.forwardedFrom != nil, StickerIdentity.providers[provider] != nil else {
+                    throw AnnotationError("Invalid forwarded provider")
+                }
+            }
+            if let path = note.file {
+                guard plain(path, limit: 1024), path.hasPrefix("/"), !path.hasPrefix("//"),
+                      !["volumes","network","net"].contains(path.split(separator:"/").first?.lowercased() ?? ""),
+                      !path.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }) else {
+                    throw AnnotationError("Expected a local absolute file path")
+                }
+            }
             guard note.id.range(of: #"\A[A-Za-z0-9_-]{1,48}\z"#, options: .regularExpression) != nil,
                   seen.insert(note.id).inserted else { throw AnnotationError("Invalid or repeated item id") }
-            guard !note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  note.text.count <= 120, !note.text.unicodeScalars.contains(where: {
-                      $0.properties.generalCategory == .control || $0.properties.isBidiControl
-                      || CharacterSet.newlines.contains($0)
-                  }) else { throw AnnotationError("Expected a short single line of plain text") }
+            guard plain(note.text, limit: 120) else {
+                throw AnnotationError("Expected a short single line of plain text")
+            }
             if let id = note.eventID {
                 guard stickers, note.eventTime != nil, id.range(of: #"\A[A-Za-z0-9_.:-]{1,160}\z"#, options: .regularExpression) != nil else {
                     throw AnnotationError("Reader eventID requires a valid ID and eventTime")

@@ -87,10 +87,11 @@ the bundled helper with `screens` and `demo --wait`.
 
 For `stickers`, the running Mac app accepts local Reader destinations on a
 per-process Unix datagram socket in a private cache directory. The helper
-sends the session and optional message ID and timestamp on click. It sends
+sends the session and optional message ID and timestamp on a Reader button click. It sends
 no question text. The app only targets the local main cockpit. Check dispatch
 with `cargo test --manifest-path app/src-tauri/Cargo.toml --lib sticker_link`
 on macOS and Reader behavior with `python3 bridge/tests/test_sticker_navigation.py`
 (Node.js required). For a manual check, run a matching desktop app and cockpit,
-click a card linked to a retained assistant message, then drag it and verify
-that only the click navigates.
+drag a card linked to a retained assistant message, then click to expand it.
+Check the portrait and provider badge in both states. Only pressing Reader
+should navigate. The filename button selects a local file in Finder.

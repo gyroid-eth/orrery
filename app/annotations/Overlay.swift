@@ -13,7 +13,7 @@ struct Callout {
     }
 
     init(_ note: Note, in area: CGRect, usable: CGRect, senderName: String) throws {
-        guard area.contains(CGPoint(x: note.x, y: note.y)), usable.width >= 180 else {
+        guard let x = note.x, let y = note.y, area.contains(CGPoint(x: x, y: y)), usable.width >= 180 else {
             throw AnnotationError("Label outside display or display too narrow")
         }
         id = note.id
@@ -36,8 +36,8 @@ struct Callout {
         let w = min(usable.width, max(ceil(size.width) + 2, ceil(sender.size().width), 98) + 66)
         let h = max(58, ceil(size.height) + 39)
         guard h <= usable.height else { throw AnnotationError("Label too tall for screen") }
-        label = CGRect(x: max(usable.minX, min(note.x, usable.maxX-w)),
-                       y: max(usable.minY, min(note.y, usable.maxY-h)), width: w, height: h)
+        label = CGRect(x: max(usable.minX, min(x, usable.maxX-w)),
+                       y: max(usable.minY, min(y, usable.maxY-h)), width: w, height: h)
     }
 
     static func layout(_ notes: [Note], in area: CGRect, usable: CGRect, sender: String) throws -> [Callout] {

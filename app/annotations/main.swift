@@ -6,7 +6,7 @@ Usage: orrery-annotate screens | demo [--wait] | show [--wait] | stickers [--wai
   screens     Print display IDs, dimensions and scale as JSON.
   demo        Show an example on the primary display for 15 seconds.
   show        Read one JSON request from stdin. Use display 0 for primary.
-  stickers    Auto-stack draggable questions without x/y or marks. Click to open Reader.
+  stickers    Auto-stack draggable questions without x/y or marks. Click for details, Reader and file actions.
   --wait      Stay attached and report dismissals and expiry as JSON lines.
 Example:
   echo '{"display":0,"seconds":30,"items":[{"id":"review","text":"Check this value","x":150,"y":100,"marks":[{"type":"circle","x":100,"y":130,"radius":24}]}]}' | scripts/orrery-annotate show
@@ -92,7 +92,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
             if mode == "stickers" {
                 let agent = ProcessInfo.processInfo.environment["AGENT_NAME"]
                 guard let agent, name != "ORRERY" else { throw AnnotationError("A known AGENT_NAME is required") }
-                let stack = try StickerStack(items: request.items, agent: agent, screen: screen)
+                let stack = try StickerStack(items: request.items, agent: agent, screen: screen, provider: request.provider)
                 self.stack = stack
                 if !worker { stack.report = { emit($0) } }
                 stack.end = { NSApp.terminate(nil) }
