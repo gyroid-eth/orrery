@@ -7398,13 +7398,12 @@ const hostPlatformReady=loadHostPlatform();
 function handle(msg){
   if(!msg||typeof msg.type!=='string')return;
   if(msg.type==='reset'||msg.type==='add'||msg.type==='update'){
-    const name=msg.session;
-    if(manualDetached.has(name)||paneWindows.has(name))return;
+    if(manualDetached.has(msg.session)||paneWindows.has(msg.session))return;
     // An initial reset can precede local bookkeeping. Only suppress late
     // frames from a temporary attachment we released on this connection.
-    if(!attachedSessions.has(name)&&socket?.releasedComposerTargets?.has(name)){
-      if(!requestedSessions.has(name))return;
-      socket.releasedComposerTargets.delete(name);
+    if(!attachedSessions.has(msg.session)&&socket?.releasedComposerTargets?.has(msg.session)){
+      if(!requestedSessions.has(msg.session))return;
+      socket.releasedComposerTargets.delete(msg.session);
     }
   }
   switch(msg.type){
