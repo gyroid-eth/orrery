@@ -102,6 +102,7 @@ final class StickerStack: NSObject {
     private let width: CGFloat
     private var timer: Timer?
     private var placement: FileHandle?
+    private var edgeSlot: FileHandle?
     private var finished = false
     private(set) var readerAvailable: Bool
     private let receiver: String?
@@ -245,6 +246,34 @@ final class StickerStack: NSObject {
         fold.needsDisplay = true
     }
 
+    // Separate, nonblocking slots on the current display. Closing this
+    // descriptor must not release the original full stack's reservation.
+    private func foldedFrame() -> NSRect? {
+        let left = header.frame.midX < visible.midX
+        var frame = NSRect(x:left ? visible.minX : visible.maxX-92,y:header.frame.minY,width:92,height:42)
+        guard placement != nil else { return frame }
+        guard let handle = try? displayLock(suffix:"-fold") else { return nil }
+        let rows = max(1,Int(visible.height/46))
+        let preferred = min(rows-1,max(0,Int((visible.maxY-header.frame.maxY)/46)))
+        var lock = flock()
+        lock.l_type = Int16(F_WRLCK)
+        lock.l_whence = Int16(SEEK_SET)
+        lock.l_len = 1
+        for side in [left,!left] {
+            for offset in 0..<rows {
+                let row = (preferred+offset)%rows
+                lock.l_start = off_t(row*2 + (side ? 0 : 1))
+                if fcntl(handle.fileDescriptor,F_SETLK,&lock) == 0 {
+                    edgeSlot = handle
+                    frame.origin = NSPoint(x:side ? visible.minX : visible.maxX-frame.width,
+                                           y:visible.maxY-frame.height-CGFloat(row*46))
+                    return frame
+                }
+                if errno != EACCES && errno != EAGAIN { return nil }
+            }
+        }
+        return nil
+    }
     private func toggleFold() {
         guard !finished, !cards.values.contains(where:{ $0.attachedSheet != nil }) else { return }
         stopTransition()
@@ -252,6 +281,7 @@ final class StickerStack: NSObject {
         if let frame = unfolded {
             unfolded = nil
             header.setFrame(frame,display:false)
+            edgeSlot = nil
             configureHeader()
             arrange()
             if header.isVisible {
@@ -259,10 +289,13 @@ final class StickerStack: NSObject {
                 header.orderFrontRegardless()
             }
         } else {
+            guard let slot = foldedFrame() else {
+                fold.toolTip = "No room to fold on this display"
+                return
+            }
             unfolded = header.frame
             for panel in cards.values { panel.orderOut(nil) }
-            let x = header.frame.midX < visible.midX ? visible.minX : visible.maxX-92
-            header.setFrame(NSRect(x:x,y:header.frame.minY,width:92,height:42),display:false)
+            header.setFrame(slot,display:false)
             configureHeader()
         }
         report?(["status":unfolded == nil ? "unfolded" : "folded"])
@@ -550,12 +583,16 @@ final class StickerStack: NSObject {
     // Each helper owns one batch. Claim the initial vertical span so that
     // simultaneous agents do not cover each other's questions. The empty
     // per-display file stores no content. The OS releases locks on exit.
-    private func placeBatch() throws {
-        let name = "orrery-stickers-\(Int(visible.minX))-\(Int(visible.minY)).lock"
+    private func displayLock(suffix:String) throws -> FileHandle {
+        let name = "orrery-stickers-\(Int(visible.minX))-\(Int(visible.minY))\(suffix).lock"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         let fd = Darwin.open(url.path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw AnnotationError("Cannot reserve sticker space") }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        return FileHandle(fileDescriptor:fd,closeOnDealloc:true)
+    }
+    private func placeBatch() throws {
+        let handle = try displayLock(suffix:"")
+        let fd = handle.fileDescriptor
         let margin = min(10, visible.width-width)
         let space = min(reservedHeight, visible.height)
         let top = visible.maxY - min(12, visible.height-space)
@@ -615,6 +652,7 @@ final class StickerStack: NSObject {
         finished = true
         stopTransition(settle:false)
         timer?.invalidate()
+        edgeSlot = nil
         placement = nil
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
