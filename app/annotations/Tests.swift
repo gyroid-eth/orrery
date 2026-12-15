@@ -164,6 +164,16 @@ struct Tests {
             view.begin(start)
             view.move(NSPoint(x: start.x+dx, y: start.y+dy), ended: true)
         }
+        let peerStack = try StickerStack(items: [items[1]], agent: nil, screen: screen)
+        let remote = peerStack.cards["two"]!.contentView as! StickerView
+        peerStack.openReader = { _,_ in fatalError("peer sent to a local namesake") }
+        drag(remote, 0, 0)
+        let remoteAction = remote.card!.actions[0]
+        try check(remote.card!.sender.contains("ExampleNewton@lab") && !peerStack.readerAvailable &&
+                  !remoteAction.isEnabled && remoteAction.invoke == nil, "remote display only")
+        peerStack.finish("test")
+        try check((try? StickerStack(items: [items[0]], agent: nil, screen: screen)) == nil,
+                  "remote local target")
         func checkLayout() throws {
             var previous = header.frame
             for item in request.items {

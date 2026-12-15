@@ -171,6 +171,8 @@ This local command requires shell execution on the Mac. It does not use Skydive 
 
 ### Group questions on the desktop
 
+Stickers delivered directly by Peer Mail show the sender as agent@computer and “via Peer Mail”. The question stays in Reader on the sending computer. These stickers disable local Reader and file actions so they cannot select a local agent with the same name.
+
 A local agent with an existing `AGENT_NAME` can group 1–8 questions in one request. Omit `x`, `y` and `marks`. Each card takes the height of its wrapped text.
 
 ```sh
