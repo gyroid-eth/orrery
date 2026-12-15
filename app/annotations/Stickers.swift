@@ -97,11 +97,9 @@ final class StickerStack: NSObject {
     private var lifted: String?
     private var items: [Note]
     private(set) var replies: StickerReplies?
-    private var expired = false
     private let agent: String?
     private var visible: NSRect
     private let width: CGFloat
-    private var timer: Timer?
     private var placement: FileHandle?
     private var edgeSlot: FileHandle?
     private var finished = false
@@ -219,6 +217,10 @@ final class StickerStack: NSObject {
         configureHeader()
         arrange()
         NotificationCenter.default.addObserver(self,selector:#selector(redrawLabels),name:StickerMask.changed,object:nil)
+        NotificationCenter.default.addObserver(self,selector:#selector(changed),name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(changed),name:name,object:nil)
+        }
         redrawLabels()
     }
     @objc private func redrawLabels() {
@@ -247,6 +249,7 @@ final class StickerStack: NSObject {
     private func attach(_ panel: NSPanel) -> StickerView {
         let view = StickerView(frame:NSRect(origin:.zero,size:panel.frame.size))
         panel.contentView = view
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.hasShadow = true
         return view
     }
@@ -301,7 +304,7 @@ final class StickerStack: NSObject {
         if unfolded != nil && StickerMask.shared.blocked { return }
         guard !finished, !cards.values.contains(where:{ $0.attachedSheet != nil }) else { return }
         stopTransition()
-        // Reuse the header. Hiding panels keeps positions, drafts and expiry.
+        // Reuse the header. Hiding panels keeps positions and drafts.
         if let frame = unfolded {
             unfolded = nil
             header.setFrame(frame,display:false)
@@ -488,7 +491,7 @@ final class StickerStack: NSObject {
         if next != nil, !model.forwarded, model.reply == nil, let replies, let view = panel.contentView {
             let frame = NSRect(x:18,y:model.replyY,width:width-36,height:StickerReply.minimum)
             let editor = StickerReply(frame:frame,channel:replies,question:model.question.string)
-            editor.changed = { [weak self] in self?.checkExpiry() }
+            editor.accepted = { [weak self] in self?.removeCard(id) }
             editor.resized = { [weak self] in
                 guard let self, self.selected == id else { return }
                 self.stopTransition()
@@ -597,7 +600,10 @@ final class StickerStack: NSObject {
         report?(["status":readerAvailable ? "reader_requested" : "reader_unavailable","id":item.id])
     }
     @objc private func dismiss(_ sender:NSButton) {
-        guard let id = sender.identifier?.rawValue, let panel = cards.removeValue(forKey:id) else { return }
+        if let id = sender.identifier?.rawValue { removeCard(id) }
+    }
+    private func removeCard(_ id:String) {
+        guard let panel = cards.removeValue(forKey:id) else { return }
         panel.orderOut(nil)
         if selected == id { selected = nil }
         models.removeValue(forKey:id)
@@ -609,7 +615,7 @@ final class StickerStack: NSObject {
         }
         detached.remove(id)
         report?(["status":"dismissed","id":id])
-        if cards.isEmpty { finish("dismissed") } else { configureHeader(); arrange(); checkExpiry() }
+        if cards.isEmpty { finish("dismissed") } else { configureHeader(); arrange() }
     }
     // Each helper owns one batch. Claim the initial vertical span so that
     // simultaneous agents do not cover each other's questions. The empty
@@ -658,7 +664,7 @@ final class StickerStack: NSObject {
         throw AnnotationError("No room for another stack on this display")
     }
 
-    func show(seconds:Int) throws {
+    func show() throws {
         let path = ProcessInfo.processInfo.environment["ORRERY_PREFS_PATH"] ?? "~/.orrery/prefs.json"
         StickerMask.shared.observe(URL(fileURLWithPath:(path as NSString).expandingTildeInPath))
         try placeBatch()
@@ -669,23 +675,46 @@ final class StickerStack: NSObject {
         }
         if StickerMask.shared.blocked { toggleFold() }
         replies?.bind(receiver)
-        timer = Timer.scheduledTimer(withTimeInterval:TimeInterval(seconds),repeats:false) { [weak self] _ in
-            self?.expired = true
-            self?.checkExpiry()
+    }
+
+    @objc private func changed(_ note:Notification) {
+        let areas = NSScreen.screens.map { $0.visibleFrame.insetBy(dx:8,dy:8) }
+            .filter { $0.width > 0 && $0.height > 0 }
+        guard !finished, let fallback = areas.first else { return }
+        stopTransition()
+        func area(for frame:NSRect) -> NSRect {
+            areas.first { $0.contains(NSPoint(x:frame.midX,y:frame.midY)) } ?? fallback
         }
-        NotificationCenter.default.addObserver(self,selector:#selector(changed),name:NSApplication.didChangeScreenParametersNotification,object:nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(changed),name:NSWorkspace.activeSpaceDidChangeNotification,object:nil)
+        func clamp(_ frame:NSRect, to bounds:NSRect) -> NSRect {
+            var result = frame
+            result.origin.x = max(bounds.minX,min(frame.minX,bounds.maxX-frame.width))
+            result.origin.y = min(bounds.maxY-frame.height,max(frame.minY,bounds.minY))
+            return result
+        }
+        visible = area(for:header.frame)
+        if let saved = unfolded {
+            unfolded = clamp(saved,to:visible)
+            header.setFrame(clamp(header.frame,to:visible),display:false)
+        }
+        // On a smaller display, detach overflow so each question can be reached.
+        for item in ordered.reversed() where totalHeight > visible.height {
+            detached.insert(item.id)
+        }
+        arrange()
+        for id in detached {
+            guard let panel = cards[id] else { continue }
+            let frame = clamp(panel.frame,to:area(for:panel.frame))
+            if frame != panel.frame {
+                below[id] = nil
+                if let parent = below.first(where:{ $0.value == id })?.key { below[parent] = nil }
+                panel.setFrame(frame,display:false)
+            }
+        }
     }
-    private func checkExpiry() {
-        guard expired, !models.values.contains(where: { $0.reply?.hasDraft == true }) else { return }
-        finish("expired")
-    }
-    @objc private func changed(_ note:Notification) { finish("layout_changed") }
     func finish(_ reason:String) {
         guard !finished else { return }
         finished = true
         stopTransition(settle:false)
-        timer?.invalidate()
         edgeSlot = nil
         placement = nil
         NotificationCenter.default.removeObserver(self)

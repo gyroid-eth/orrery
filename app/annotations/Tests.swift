@@ -40,6 +40,9 @@ struct Tests {
         let item = #"{"id":"a","text":"Check 3","x":35,"y":60}"#
         let good = #"{"display":12,"items":[\#(item)],"seconds":3}"#
         let request = try Request.parse(Data(good.utf8))
+        try reject("show requires seconds") {
+            try Request.parse(Data(good.replacingOccurrences(of: #","seconds":3"#, with:"").utf8))
+        }
         try check(request.display == 12 && request.items[0].id == "a", "JSON decode")
         for (original, replacement) in [("Check 3", ""), ("Check 3", "a\\nb"),
             ("Check 3", "a\\u202Eb"), ("Check 3", String(repeating: "x", count: 121)),
@@ -104,6 +107,8 @@ struct Tests {
         let line = "2行に折り返す長めの質問です。この内容で進めますか？"
         let payload = #"{"display":0,"seconds":5,"items":[{"id":"one","text":"\#(line)","eventID":"42","eventTime":"2026-01-02T12:00:00Z"},{"id":"two","text":"\#(line)"},{"id":"three","text":"短い質問"},{"id":"four","text":"\#(line)"}]}"#
         let request = try Request.parse(Data(payload.utf8), stickers: true)
+        let noExpiry = payload.replacingOccurrences(of: #","seconds":5"#, with:"")
+        _ = try Request.parse(Data(noExpiry.utf8), stickers:true)
         try reject("show without coordinates") { try Request.parse(Data(payload.utf8)) }
         for invalid in [#""x":1"#, #""marks":[]"#, #""eventID":"42""#,
                         #""detail":"a\nb""#, #""file":"https://example.invalid/path""#,
@@ -221,9 +226,11 @@ struct Tests {
                 previous = panel.frame
             }
         }
+        try check(header.collectionBehavior.contains(.canJoinAllSpaces) &&
+                  first.collectionBehavior.contains(.canJoinAllSpaces), "stickers confined to one Space")
         if live {
             let active = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            try stack.show(seconds: 5)
+            try stack.show()
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
             try check(NSWindow.windowNumber(at: center(first), belowWindowWithWindowNumber: 0) == first.windowNumber,
                       "sticker hit target")
@@ -449,6 +456,14 @@ struct Tests {
         if bar.compact { bar.onClick?() }
         try check(!mask.blocked && reply.input.displayText == reply.input.string, "restored draft")
         mask.load(try demo(true))
+        NotificationCenter.default.post(name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.activeSpaceDidChangeNotification] {
+            NSWorkspace.shared.notificationCenter.post(name:name,object:nil)
+        }
+        try check(closed == 0 && stack.cards["one"] === first && reply.hasDraft &&
+                  reply.paths == [source.path], "lost sticker or draft on display, wake or Space change")
+        if live { try check(header.isVisible && first.isVisible, "lost stickers on wake") }
         let shortcut = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,
             timestamp:0,windowNumber:first.windowNumber,context:nil,characters:"\r",
             charactersIgnoringModifiers:"\r",isARepeat:false,keyCode:36)!
@@ -466,11 +481,13 @@ struct Tests {
         try check(!reply.locked && reply.hasDraft && reply.paths == [source.path], "refusal lost draft")
         reply.send.performClick(nil)
         try check(drafts.count == 2, "send button")
+        mask.load(try demo(true))
         finishSend?(["status":"accepted"])
+        mask.load(try demo(false))
         try check(!reply.hasDraft && reply.locked, "accepted draft retained")
-        drag(card,0,0)
-        stack.stopTransition()
-        for item in request.items {
+        try check(stack.cards["one"] == nil && stack.cards.count == 3 && closed == 0,
+                  "accepted reply must close only its question")
+        for item in request.items.dropFirst() {
             let close = stack.cards[item.id]!.contentView!.subviews.compactMap { $0 as? CloseButton }.first!
             close.performClick(nil)
             try check(stack.cards[item.id] == nil, "dismissal")

@@ -132,7 +132,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     private var selectedFiles = [[String:String]]() { didSet { if selectedFiles != oldValue { updateFiles() } } }
     var paths: [String] { selectedFiles.compactMap { $0["path"] } }
     private(set) var locked = false
-    var changed: (() -> Void)?
+    var accepted: (() -> Void)?
     var resized: (() -> Void)?
     var hasDraft: Bool { !input.string.isEmpty || !selectedFiles.isEmpty || picking }
     private var picking = false
@@ -229,7 +229,6 @@ final class StickerReply: NSView, NSTextViewDelegate {
     func textDidChange(_ notification:Notification) {
         input.needsDisplay = true
         refresh()
-        changed?()
     }
     func redrawLabels() {
         let mask = StickerMask.shared
@@ -305,7 +304,6 @@ final class StickerReply: NSView, NSTextViewDelegate {
         }
         selectedFiles = selected
         refresh()
-        changed?()
     }
     private func updateFiles() {
         files.subviews.forEach { $0.removeFromSuperview() }
@@ -339,7 +337,6 @@ final class StickerReply: NSView, NSTextViewDelegate {
                 guard let self, !self.locked, !self.picking else { return }
                 self.selectedFiles.removeAll { $0["path"] == path }
                 self.refresh()
-                self.changed?()
             }
             removeButtons.append(remove)
             for view in [icon,label,remove] { chip.addSubview(view) }
@@ -359,6 +356,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
                 self.input.string = ""
                 self.selectedFiles = []
                 self.refresh("Sent")
+                self.accepted?()
             case "unknown":
                 self.refresh("Delivery unconfirmed. Check Reader.")
             default:
@@ -367,7 +365,6 @@ final class StickerReply: NSView, NSTextViewDelegate {
                                "changed":"Recipient changed. Check Reader.", "invalid":"Check the reply and files"]
                 self.refresh(reasons[status] ?? "Couldn’t send. Draft kept.")
             }
-            self.changed?()
         }
     }
 }
