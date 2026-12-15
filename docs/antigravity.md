@@ -42,9 +42,13 @@ agy models
 
 ### 同梱する skill
 
-`scripts/install.sh` は同梱の `delegate` と `log` を `~/.agentstack/skills` から `~/.gemini/config/skills/<name>` へ symlink します。Antigravity は `SKILL.md` の `name`・`description` を読み込んで slash command として提供します（一覧は `/skills` で確認できます）。
+`scripts/install.sh` は同梱の `delegate` と `log` の `SKILL.md` を、既定では `~/.gemini/config/skills/<name>/SKILL.md` に実ファイルとしてコピーします。Antigravity は `SKILL.md` の `name` と `description` を読み込み、各 skill を slash command として提供します。一覧は `/skills` で確認できます。
 
-配置先は `AGENTSTACK_GEMINI_SKILLS_DIR` で変更できます。Antigravity の標準探索先より外に置く場合は、[Antigravity の discovery manifest](https://antigravity.google/docs/customization-discovery?tab=cli) に登録します。個人の `skills.json` や `inherits` と名前が重なるときは同一個人スコープ内の優先順が未規定のため、`/skills` でパスを確認し、`include_only`／`exclude` または改名で整理して `/skills reload` を実行してください。installer は既存の同名ファイル・ディレクトリを保持し、uninstall は記録と同一性が確認できた symlink だけを削除します。
+インストール時もアンインストール時も、所有を確認できない項目はそのまま残ります。古い形式の記録しかないシンボリックリンクも対象です。
+
+doctor が `Antigravity bundled skill missing, linked or different` と警告したら、表示された `SKILL.md` とその親ディレクトリを確認してください。親ディレクトリが同梱元（既定では `~/.agentstack/skills/<name>`）を指す古いシンボリックリンクなら、リンクだけを skill の探索先外のフォルダーへ移してください。その後、通常どおり `scripts/install.sh` を再実行してください。
+
+配置先は `AGENTSTACK_GEMINI_SKILLS_DIR` で変更できます。Antigravity の標準探索先より外に置く場合は、[Antigravity の discovery manifest](https://antigravity.google/docs/customization-discovery?tab=cli) に登録します。個人の `skills.json` や `inherits` と名前が重なるときは同一個人スコープ内の優先順が未規定のため、`/skills` でパスを確認し、`include_only`／`exclude` または改名で整理して `/skills reload` を実行してください。
 
 <a id="gemini-consumer-terms"></a>
 ## Antigravity の規約と使い方
