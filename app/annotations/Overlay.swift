@@ -115,6 +115,10 @@ final class CloseButton: NSButton {
     }
 }
 
+private final class AnnotationPanel: NSPanel {
+    override var canBecomeKey: Bool { !ignoresMouseEvents }
+}
+
 final class Overlay: NSObject {
     let canvas: Canvas
     let drawing: NSPanel
@@ -125,7 +129,7 @@ final class Overlay: NSObject {
     private var finished = false
 
     static func panel(_ frame: CGRect, title: String, passive: Bool) -> NSPanel {
-        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+        let panel = AnnotationPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.title = title
         panel.isReleasedWhenClosed = false

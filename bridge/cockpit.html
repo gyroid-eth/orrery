@@ -7355,6 +7355,13 @@ if(soloSession){
   }
   const tauriEvents=window.__TAURI__&&window.__TAURI__.event;
   if(tauriEvents&&typeof tauriEvents.listen==='function'){
+    // Only the native editor bridge calls this. A navigation event cannot send.
+    window.orreryStickerRequest=async (request,ack)=>{
+      if(!/^sticker-ack-[a-f0-9]{32}$/i.test(ack))return;
+      let result={status:'unknown'};
+      try{result=await sendStickerReply(request);}catch{}
+      await tauriEvents.emit(ack,result);
+    };
     tauriEvents.listen('orrery://sticker-reader',event=>openStickerReader(event.payload))
       .catch(()=>{/* The desktop app may not support sticker navigation. */});
     tauriEvents.listen('orrery://pane-window-closed',event=>{
@@ -7390,10 +7397,15 @@ const hostPlatformReady=loadHostPlatform();
 
 function handle(msg){
   if(!msg||typeof msg.type!=='string')return;
-  /* A resync queued before detach may arrive after a tab was closed or moved
-     into its own window. Keep late frames from reopening a manually closed tab. */
-  if((manualDetached.has(msg.session)||paneWindows.has(msg.session))&&
-     (msg.type==='reset'||msg.type==='add'||msg.type==='update'))return;
+  if(msg.type==='reset'||msg.type==='add'||msg.type==='update'){
+    if(manualDetached.has(msg.session)||paneWindows.has(msg.session))return;
+    // An initial reset can precede local bookkeeping. Only suppress late
+    // frames from a temporary attachment we released on this connection.
+    if(!attachedSessions.has(msg.session)&&socket?.releasedComposerTargets?.has(msg.session)){
+      if(!requestedSessions.has(msg.session))return;
+      socket.releasedComposerTargets.delete(msg.session);
+    }
+  }
   switch(msg.type){
     case 'input-ack':receiveComposerAck(msg);break;
     case 'approval':readerApproval?.receive(msg);promptCard.refresh();break;
@@ -11383,6 +11395,7 @@ function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=fals
   return next;
 }
 let lastAgentsRawText='',lastAgentsStateSig='',peerSnapshotRev=0;
+let rosterMailScope=null;
 async function pollAgents(){
   const annotationEpoch=rosterAnnotationEpoch;
   // A poll already in flight when Resume returned can still describe the old launch.
@@ -11433,6 +11446,8 @@ async function pollAgents(){
       d=await response.json();
     }
     if(annotationEpoch!==rosterAnnotationEpoch||!Array.isArray(d?.agents))return false;
+    // Older dashboards predate scope_mode and always use project scope.
+    rosterMailScope=d.scope_mode??'project';
     lastAgentsRawText=rawText;lastAgentsStateSig=stateSig;
     document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:d.context_rotation||null}));
     liveRetiredNames=pruneRetiredPins(d);
@@ -16814,6 +16829,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           continue;
         }
         if(readerApproval?.question(target)){
+          if(options.sticker){problem='Use Reader for approvals';continue;}
           if(options.pendingPrompt){problem='Terminal changed';continue;}
           if(documentQuote){problem='Remove the document quote before answering this question';continue;}
           if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(target,record.draft);
@@ -16827,7 +16843,12 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(entries.length){
           try{
             const selection={session:target.session,paneId:target.paneId,incarnation:target.incarnation};
-            paths=await OrreryPromptAttachments.upload(selection,entries);
+            if(options.sticker){
+              for(const entry of entries){
+                if(!valid())throw new Error('Terminal or recipient changed');
+                paths.push(...await OrreryPromptAttachments.upload({...selection,sourceVersion:entry.sourceVersion},[entry]));
+              }
+            }else paths=await OrreryPromptAttachments.upload(selection,entries);
           }catch(error){
             logUnroutedPrompt(record.name,'attachment-failed');
             problem=error.message||'Attachment unavailable';
@@ -16867,7 +16888,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(!steerTarget&&records.length===1&&NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program)
           &&currentAgentNamed(target.session)?.act_state==='work'&&nativeQueueText(text))message.mode='queue';
         let reply=await requestComposerInput(target,message,onLate);
-        if(!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
+        if(!options.sticker&&!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
           const recovered=await recoverComposerTarget(record,target,connection,stillValid);
           if(recovered&&recovered.pane.meta.sessionId===target.tmuxSessionId){
             target=recovered;
@@ -16899,7 +16920,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       }finally{
         if(status!=='accepted')receipt?.cancel();
         results.push({...record,status,reason,detail,steer:Boolean(steerTarget),receipt,problem,originalPath,queueAction});
-        releaseComposerTarget(record.name);
+        releaseComposerTarget(record.name,connection);
       }
     }
     const sent=results.filter(result=>result.status==='accepted');
@@ -16949,10 +16970,96 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   }
   return manageDraft?undefined:results;
 }
-function releaseComposerTarget(name){
+function releaseComposerTarget(name,connection){
   const wasDetached=composerAttaching.get(name);
-  if(composerAttaching.delete(name)&&activeSession()!==name&&
-     !splitSessions.includes(name)&&pendingJump!==name)detachSession(name,wasDetached);
+  if(composerAttaching.delete(name)&&connection===socket&&activeSession()!==name&&
+     !splitSessions.includes(name)&&pendingJump!==name){
+    if(!wasDetached)(connection.releasedComposerTargets??=new Set()).add(name);
+    detachSession(name,wasDetached);
+  }
+}
+// Match the roster URL, including its cache key. Only a non-bundled
+// portrait needs a thumbnail, once when the stack is presented.
+async function stickerPortrait(name){
+  if(bundledPortraitName(name))return {};
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),2000);
+  try{
+    const res=await fetch(localPortraitUrl(name,{v:4,hi:true}),{signal:abort.signal});
+    if(!res.ok||res.headers.get('content-type')?.split(';')[0]!=='image/png')return {};
+    const bitmap=await createImageBitmap(await res.blob());
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=64;
+    try{canvas.getContext('2d').drawImage(bitmap,0,0,64,64);}finally{bitmap.close();}
+    return {face:canvas.toDataURL('image/png').split(',')[1]};
+  }catch{return {};}finally{clearTimeout(timer);}
+}
+async function sendStickerReply({session:name,pin,text,question,files}){
+  const agent=currentAgentNamed(name);
+  // A local sticker identifies its author by name. Only instance scope
+  // guarantees that the name cannot also refer to a different project.
+  if(rosterMailScope==='project')return {status:'cutover',
+    ...(pin===undefined&&agent?.name===name?await stickerPortrait(name):{})};
+  if(rosterMailScope!=='instance'||soloSession||!agent||agent.name!==name||remoteTabs.has(name))
+    return {status:'unavailable'};
+  const {mail_instance_id,mail_agent_id,created}=agent;
+  const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent)&&
+    (created||(mail_instance_id&&Number.isSafeInteger(mail_agent_id)));
+  const vocabulary=composerVocabulary(name);
+  // The existing roster identifies a single pane even with no tab open.
+  // Fresh wire IDs already include the host's target revision. A legacy
+  // pane can move, so its session ID and creation time must match too.
+  const connection=socket&&(socket.stickerEpoch??=crypto.randomUUID());
+  const route=(paneId,sessionId,start)=>{
+    if(!connection||!paneId)return null;
+    const fresh=paneId.startsWith('fresh-');
+    if(!fresh&&(!sessionId||!start||start!==created))return null;
+    return JSON.stringify([connection,name,mail_instance_id,mail_agent_id,created,vocabulary.program,
+      paneId,fresh?null:sessionId,fresh?null:start]);
+  };
+  const catalog=()=>{
+    const row=availableSessions.get(name);
+    if(!row||row.windows!==1)return null;
+    if(row.mail_instance_id!=null&&
+       (row.mail_instance_id!==mail_instance_id||row.mail_agent_id!==mail_agent_id))return null;
+    return route(row.paneId,row.sessionId,row.created);
+  };
+  const unique=panes=>panes.length===1?namedComposerTarget(name):null;
+  const endpoint=t=>t?.incarnation&&t.session===name?route(t.paneId,t.tmuxSessionId,t.tmuxSessionCreated):null;
+  const signature=t=>{
+    const id=endpoint(t);
+    return id&&id+':'+JSON.stringify([t.incarnation,t.tmuxSessionId,t.tmuxSessionCreated]);
+  };
+  const waiting=t=>currentAgentNamed(name)?.act_state==='ask'||readerApproval?.waiting?.().has(name)||
+    Boolean(t&&readerApproval?.question(t));
+  const shown=panesInSession(name),target=unique(shown);
+  const key=shown.length?signature(target):catalog();
+  if(pin===undefined)return {...(allowed&&key&&!waiting(target)?{status:'ready',pin:key}:{status:'unavailable'}),...await stickerPortrait(name)};
+  if(!allowed)return {status:'unavailable'};
+  // A tab may open or close while typing. A previously observed bridge
+  // generation is still mandatory after reconnecting to a closed tab.
+  const matches=t=>signature(t)===pin||(endpoint(t)===pin&&catalog()===pin);
+  if(!key||typeof pin!=='string')return {status:'changed'};
+  if(target ? !matches(target) : pin!==key&&!pin.startsWith(key+':'))return {status:'changed'};
+  if(waiting(target))return {status:'approval'};
+  if(promptBusy||promptFiles.pending||heldPrompt)return {status:'busy'};
+  if(typeof text!=='string'||typeof question!=='string'||!question.trim()||/[\r\n]/u.test(question)||
+     !Array.isArray(files)||files.length>5||(!text.trim()&&!files.length)||new Set(files.map(f=>f?.path)).size!==files.length||
+     files.some(f=>typeof f?.path!=='string'||!/^\/[^/\x00-\x1f\x7f-\x9f][^\x00-\x1f\x7f-\x9f]*$/u.test(f.path)||
+       typeof f.sourceVersion!=='string'||!/^-?[0-9]{1,20}(?::[0-9]{1,20}){4}$/.test(f.sourceVersion))||
+     /[\x00-\x08\x0b-\x1f\x7f]/u.test(text)||inspectPrompt(text,vocabulary))return {status:'invalid'};
+  const entries=files.map(({path,sourceVersion})=>({path,sourceVersion,name:path.split('/').pop(),kind:'file'}));
+  const record={name,mail_instance_id,mail_agent_id,created,vocabulary,draft:text,target};
+  let approval=false;
+  const valid=current=>{
+    approval=waiting(current);
+    return rosterMailScope==='instance'&&!approval&&matches(current)&&
+      signature(unique(panesInSession(name)))===signature(current)&&sameRecipient(record,current);
+  };
+  const compose=body=>'[Sticker] '+question+'\n\n'+body;
+  const [result]=await sendPreparedPrompt([record],text,compose,valid,entries,true,null,null,
+    {manageDraft:false,quiet:true,sticker:true});
+  if(approval)return {status:'approval'};
+  return {status:result?.status||'unknown'};
 }
 function readRemoteEntryBase64(file){
   return new Promise((resolve,reject)=>{

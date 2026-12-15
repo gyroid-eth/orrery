@@ -1,0 +1,168 @@
+//! Reply traffic is separate from the navigation-only datagram. Only the
+//! bundled native editor may submit a draft, and only to the main cockpit.
+use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use serde_json::Value;
+use tauri::{AppHandle, Listener, Manager};
+
+fn from_editor(socket: &UnixStream, editor: &Path) -> bool {
+    let mut pid: libc::pid_t = 0;
+    let mut size = std::mem::size_of_val(&pid) as libc::socklen_t;
+    let mut buf = [0u8; 4096];
+    // SAFETY: pid, size and buf are writable for the supplied lengths.
+    let len = unsafe {
+        if libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERPID,
+            (&mut pid as *mut libc::pid_t).cast(),
+            &mut size,
+        ) != 0
+            || pid <= 0
+        {
+            return false;
+        }
+        libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32)
+    };
+    len > 0 && buf[..len as usize] == *editor.as_os_str().as_encoded_bytes()
+}
+
+fn request(bytes: &[u8]) -> Option<(String, Value)> {
+    let mut v: Value = serde_json::from_slice(bytes).ok()?;
+    let nonce = v.as_object_mut()?.remove("nonce")?.as_str()?.to_owned();
+    if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let dest = serde_json::json!({"session": v.get("session")?});
+    super::sticker_link::destination(&serde_json::to_vec(&dest).ok()?)?;
+    if v != dest {
+        let fields = v.as_object()?;
+        if fields.len() != 5
+            || v.get("pin")?.as_str()?.is_empty()
+            || v.get("text")?.as_str()?.len() > 32768
+            || v.get("question")?.as_str()?.len() > 1024
+        {
+            return None;
+        }
+        let files = v.get("files")?.as_array()?;
+        if files.len() > 5
+            || !files.iter().all(|f| {
+                f.as_object().is_some_and(|o| o.len() == 2)
+                    && f["sourceVersion"].as_str().is_some_and(|s| {
+                        s.len() <= 120
+                            && s.split(':').count() == 5
+                            && s.split(':').all(|n| n.parse::<i128>().is_ok())
+                    })
+                    && f["path"].as_str().is_some_and(|p| {
+                        p.starts_with('/')
+                            && !p.starts_with("//")
+                            && !p.chars().any(char::is_control)
+                    })
+            })
+        {
+            return None;
+        }
+    }
+    Some((format!("sticker-ack-{nonce}"), v))
+}
+
+fn handle(app: &AppHandle, mut stream: UnixStream) -> Option<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    let mut bytes = Vec::new();
+    (&mut stream).take(65537).read_to_end(&mut bytes).ok()?;
+    if bytes.len() > 65536 {
+        return None;
+    }
+    let (ack, body) = request(&bytes)?;
+    let main = app.get_webview_window("main")?;
+    if main.url().ok()?.as_str() != super::BACKEND_URL {
+        return None;
+    }
+    let (tx, rx) = mpsc::channel();
+    let listener = app.once(ack.clone(), move |event| {
+        let _ = tx.send(event.payload().to_owned());
+    });
+    // No event listener accepts drafts. Only the checked native stream can
+    // invoke this entry point. Serialize the entire object as a JSON literal.
+    let script = format!("window.orreryStickerRequest?.({body},'{ack}')");
+    let result = main
+        .eval(&script)
+        .ok()
+        .and_then(|_| rx.recv_timeout(Duration::from_secs(30)).ok());
+    app.unlisten(listener);
+    stream.write_all(result?.as_bytes()).ok()
+}
+
+pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
+    let editor = std::env::current_exe()?.with_file_name("orrery-annotate");
+    let path = super::sticker_link::socket_path(dir, "reply")?;
+    let socket = UnixListener::bind(&path)?;
+    let handle_app = app.clone();
+    std::thread::Builder::new()
+        .name("sticker-reply".into())
+        .spawn(move || {
+            for client in socket.incoming() {
+                let stream = match client {
+                    Ok(client) => client,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                };
+                if from_editor(&stream, &editor) {
+                    let app = handle_app.clone();
+                    let _ = std::thread::Builder::new().spawn(move || {
+                        handle(&app, stream);
+                    });
+                }
+            }
+        })?;
+    struct ReplySocket {
+        _path: super::sticker_link::SocketPath,
+    }
+    app.manage(ReplySocket {
+        _path: super::sticker_link::SocketPath(path),
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_expected_peer_can_reply() {
+        let dir = std::env::temp_dir().join(format!("reply-{}", std::process::id()));
+        let path = super::super::sticker_link::socket_path(&dir, "reply").unwrap();
+        let listener = UnixListener::bind(&path).unwrap();
+        let _peer = UnixStream::connect(&path).unwrap();
+        let (socket, _) = listener.accept().unwrap();
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert!(from_editor(&socket, &std::env::current_exe().unwrap()));
+        assert!(!from_editor(&socket, Path::new("/Applications/other")));
+    }
+
+    #[test]
+    fn strict_envelope() {
+        let mut data =
+            serde_json::json!({"nonce":"12345678123456781234567812345678","session":"Agent"});
+        let valid = |d: &Value| request(&serde_json::to_vec(d).unwrap()).is_some();
+        assert!(valid(&data));
+        data["files"] = serde_json::json!([{"path":"/tmp/a b","sourceVersion":"1:2:3:4:5"}]);
+        data["pin"] = "key".into();
+        data["text"] = "a' ); //".into();
+        data["question"] = "A?".into();
+        assert!(valid(&data));
+        data["files"][0]["path"] = "file:///foo".into();
+        assert!(!valid(&data));
+        data["files"] = serde_json::json!([{"path":"/tmp/example"}]);
+        assert!(!valid(&data));
+        data["files"] = serde_json::json!([]);
+        data["force"] = true.into();
+        assert!(!valid(&data));
+    }
+}

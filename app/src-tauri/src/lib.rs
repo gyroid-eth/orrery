@@ -20,6 +20,8 @@ mod windows_backend;
 mod backend_sidecar;
 #[cfg(target_os = "macos")]
 mod sticker_link;
+#[cfg(target_os = "macos")]
+mod sticker_reply;
 
 #[cfg(not(windows))]
 const BACKEND_URL: &str = "http://127.0.0.1:8791/cockpit.html";

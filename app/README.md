@@ -87,9 +87,12 @@ the bundled helper with `screens` and `demo --wait`.
 
 For `stickers`, the running Mac app accepts local Reader destinations on a
 per-process Unix datagram socket in a private cache directory. The helper
-sends the session and optional message ID and timestamp on a Reader button click. It sends
-no question text. The app only targets the local main cockpit. Check dispatch
-with `cargo test --manifest-path app/src-tauri/Cargo.toml --lib sticker_link`
+sends only the session and optional message ID and timestamp on a Reader click.
+Replies use a separate private stream that verifies the bundled helper's process
+path. Opening a stack requests the recipient identity and any missing portrait
+once. Only Send or Command–Return submits the question, reply and selected files
+through the main cockpit. Forwarded questions have no editor. Check dispatch
+with `cargo test --manifest-path app/src-tauri/Cargo.toml --lib sticker_`
 on macOS and Reader behavior with `python3 bridge/tests/test_sticker_navigation.py`
 (Node.js required). For a manual check, run a matching desktop app and cockpit,
 drag a card linked to a retained assistant message, then click to expand it.

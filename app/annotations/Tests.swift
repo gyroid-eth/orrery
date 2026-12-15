@@ -137,16 +137,34 @@ struct Tests {
                   "explicit provider wins")
         let relayed = #"{"display":0,"seconds":5,"provider":"openai","items":[{"id":"remote","text":"Review?","forwardedFrom":"ExampleNewton@lab","detail":"Ready for review"}]}"#
         let forwarded = try Request.parse(Data(relayed.utf8), stickers:true)
+        _ = try Request.parse(Data(relayed.replacingOccurrences(of:"@lab",with:"@lab.office").utf8), stickers:true)
         try reject("unknown provider") {
             try Request.parse(Data(relayed.replacingOccurrences(of:"openai",with:"../other").utf8), stickers:true)
         }
         try check(forwarded.items[0].detail == "Ready for review", "missing context")
         var items = request.items
         items[1].forwardedFrom = forwarded.items[0].forwardedFrom
-        items[0].detail = "A short explanation"
+        items[0].detail = "Check /example/report then reply. `$ echo 'Agent' /example/report`"
+        try check(StickerCard.splitDetail("$ sw_vers -productVersion").1 == "sw_vers -productVersion",
+                  "bare prompt")
+        for plain in ["Use `README.md`", "Cost $ 5", "Check `$ echo ok` first", "Run `$ `", "$  "] {
+            try check(StickerCard.splitDetail(plain).0 == plain, "ordinary detail became a command")
+        }
+        items[0].color = .coral
         let source = root.appendingPathComponent("app/annotations/Tests.swift")
         items[0].file = source.path
         let stack = try StickerStack(items: items, agent: "Agent", screen: screen)
+        var drafts = [[String:Any]]()
+        var finishSend: StickerReplies.Completion?
+        stack.replies?.exchange = { _, request, done in
+            if request["pin"] == nil {
+                done(["status":"ready","pin":"original"])
+            } else {
+                drafts.append(request)
+                finishSend = done
+            }
+        }
+        stack.replies?.bind("/fixture/22.sock")
         var revealed: URL?
         stack.revealFile = { revealed = $0 }
         defer { stack.finish("test") }
@@ -158,12 +176,42 @@ struct Tests {
         stack.end = { closed += 1 }
         let first = stack.cards["one"]!, second = stack.cards["two"]!, header = stack.header
         let card = first.contentView as! StickerView, bar = header.contentView as! StickerView
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try check(card.card!.labels.isEmpty, "collapsed card intercepts drag")
         func center(_ panel: NSPanel) -> NSPoint { NSPoint(x: panel.frame.midX, y: panel.frame.midY) }
         func drag(_ view: StickerView, _ dx: CGFloat, _ dy: CGFloat) {
             let start = center(view.window as! NSPanel)
             view.begin(start)
             view.move(NSPoint(x: start.x+dx, y: start.y+dy), ended: true)
         }
+        let peerStack = try StickerStack(items: [items[1]], agent: nil, screen: screen)
+        let remote = peerStack.cards["two"]!.contentView as! StickerView
+        peerStack.openReader = { _,_ in fatalError("peer sent to a local namesake") }
+        drag(remote, 0, 0)
+        let remoteAction = remote.card!.actions[0]
+        try check(remote.card!.sender.contains("ExampleNewton@lab") && !peerStack.readerAvailable &&
+                  !remoteAction.isEnabled && remoteAction.invoke == nil, "remote display only")
+        peerStack.finish("test")
+        let legacy = try StickerStack(items:[items[0]],agent:"Agent",screen:screen)
+        let local = legacy.cards["one"]!.contentView as! StickerView
+        legacy.replies?.exchange = { _, request, done in
+            precondition(request["pin"] == nil, "legacy delivery attempted")
+            done(["status":"cutover"])
+        }
+        legacy.replies?.bind("/fixture/23.sock")
+        drag(local,0,0)
+        legacy.stopTransition()
+        let notice = local.card!.reply!
+        let visible = notice.subviews.filter { !$0.isHidden }
+        try check(visible.count == 1 && (visible.first as? NSTextField)?.stringValue.contains("Mail cutover") == true
+                  && !notice.input.isEditable && !notice.send.isEnabled && !notice.attach.isEnabled, "cutover notice")
+        notice.addFiles([source])
+        notice.submit()
+        try check(notice.paths.isEmpty && legacy.replies?.ready == false, "legacy reply enabled")
+        legacy.finish("test")
+        try check((try? StickerStack(items: [items[0]], agent: nil, screen: screen)) == nil,
+                  "remote local target")
         func checkLayout() throws {
             var previous = header.frame
             for item in request.items {
@@ -203,6 +251,37 @@ struct Tests {
         try checkLayout()
         let compact = first.frame.height
         let other = second.contentView as! StickerView
+        // Drag from the body, move continuously, and snap on release.
+        let start = center(first), top = first.frame.maxY
+        card.begin(start)
+        card.move(NSPoint(x:start.x+6,y:start.y-19),ended:false)
+        try check(first.frame.maxY == top-19 && first.frame.minX == header.frame.minX, "drag tracking")
+        let after = NSPoint(x:start.x,y:start.y-second.frame.height)
+        card.move(after,ended:false)
+        try check(second.frame.maxY == top, "no insertion gap")
+        card.move(after,ended:true)
+        try check(first.frame.maxY == second.frame.minY-3, "body reorder")
+        drag(card,0,second.frame.height+3)
+        try checkLayout()
+        drag(card,-180,-48)
+        drag(other,first.frame.minX-second.frame.minX+11,first.frame.minY-second.frame.maxY-8)
+        try check(second.frame.maxY == first.frame.minY-3 && second.frame.minX == first.frame.minX,"snap")
+        let attached = second.frame
+        drag(card,-20,-15)
+        try check(second.frame == attached.offsetBy(dx:-20,dy:-15),"snapped group move")
+        let saved = stack.cards.mapValues(\.frame)
+        stack.fold.performClick(nil)
+        try check(bar.compact && bar.urgent && bar.titleText == "4" && header.frame.width == 92 &&
+                  stack.cards.values.allSatisfy { !$0.isVisible }, "fold all including detached")
+        bar.onClick?()
+        try check(!bar.compact && saved == stack.cards.mapValues(\.frame) &&
+                  (!live || stack.cards.values.allSatisfy { $0.isVisible }), "restore positions")
+        drag(other,-80,0)
+        let separate = second.frame
+        drag(card,15,0)
+        try check(second.frame == separate,"peel lower card")
+        drag(bar,0,0)
+        try checkLayout()
         try check(other.subtitle == "ExampleNewton@lab  ↪︎ via Agent" &&
                   other.card!.face.logo == nil, "misattributed relay")
         let longRelay = String(repeating:"W", count:32)
@@ -219,12 +298,88 @@ struct Tests {
                   "expansion did not settle")
         try check(opened.isEmpty && revealed == nil, "expansion opened a destination")
         try checkLayout()
+        let labels = card.card!.labels
+        try check(labels.count == 3, "missing selectable question, detail or code")
+        for label in labels {
+            label.clipboard = board
+            let point = label.convert(NSPoint(x:4,y:6),to:nil)
+            try check(!label.isEditable && label.isSelectable && card.hitTest(point) === label, "text hit target")
+        }
+        try check(card.hitTest(card.convert(NSPoint(x:38,y:38),to:nil)) === card, "portrait drag blocked")
+        let copyButton = card.card!.actions.last!
+        try check(copyButton.title == "Copy command" && labels.last!.frame.maxX <= copyButton.frame.minX &&
+                  labels.last!.frame.maxY < card.card!.actions[1].frame.minY, "command overlaps file or button")
+        copyButton.performClick(nil)
+        try check(board.string(forType:.string) == "echo 'Agent' /example/report" && drafts.isEmpty &&
+                  opened.isEmpty && revealed == nil && stack.selected == "one", "copy did more than copy")
+        try check(first.makeFirstResponder(labels[0]), "cannot select question")
+        labels[0].setSelectedRange((line as NSString).range(of:"質問"))
+        let copyKey = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,
+            timestamp:0,windowNumber:first.windowNumber,context:nil,characters:"c",
+            charactersIgnoringModifiers:"c",isARepeat:false,keyCode:8)!
+        try check(first.performKeyEquivalent(with:copyKey) && board.string(forType:.string) == "質問",
+                  "copy selected Japanese text")
+        guard let reply = card.card?.reply else { throw AnnotationError("missing inline editor") }
+        try check(!reply.send.isEnabled && !reply.isHidden && first.canBecomeKey, "idle reply")
+        let idleHeight = first.frame.height
+        try check(reply.frame.height == 52 && reply.send.frame.width == reply.send.frame.height &&
+                  reply.attach.frame.maxX < reply.send.frame.minX, "one-line composer")
+        reply.input.string = String(repeating:"wrapped draft ",count:100)
+        reply.refresh()
+        try check(reply.frame.height > 52 && reply.frame.height <= 112 && first.frame.height > idleHeight,
+                  "long answer must grow to a bounded height")
+        reply.input.string = "OK"
+        reply.refresh()
+        try check(first.frame.height == idleHeight, "did not shrink after editing")
+        reply.input.string = "Line one\nLine two"
+        reply.refresh()
+        let multilineHeight = first.frame.height
+        try check(multilineHeight > idleHeight, "newline did not grow")
+        reply.addFiles([source,source])
+        try check(reply.paths == [source.path] && reply.send.isEnabled && first.frame.height == multilineHeight + 36,
+                  "attachment selection")
+        reply.removeButtons[0].performClick(nil)
+        try check(reply.paths.isEmpty && first.frame.height == multilineHeight, "remove attachment")
+        let files = ["Annotation","StickerCard","Stickers","Overlay","Tests"].map {
+            source.deletingLastPathComponent().appendingPathComponent($0 + ".swift")
+        }
+        reply.addFiles(files)
+        try check(reply.removeButtons.count == 5 && first.frame.height == multilineHeight + 100 &&
+                  !reply.attach.isEnabled, "attachment rows")
+        reply.removeButtons[2].performClick(nil)
+        try check(reply.paths == [0,1,3,4].map { files[$0].path }, "wrong attachment removed")
+        for _ in 0..<4 { reply.removeButtons[0].performClick(nil) }
+        reply.addFiles([source])
+        func reorder(_ y:CGFloat) {
+            let x = first.frame.minX + 39
+            card.begin(NSPoint(x:x,y:first.frame.maxY-30))
+            card.move(NSPoint(x:x,y:y),ended:true)
+        }
+        if stack.detached.isEmpty {
+            reorder(second.frame.midY-1)
+            try check(first.frame.maxY < second.frame.minY && stack.detached.isEmpty, "portrait sort down")
+            reorder(header.frame.midY)
+            try checkLayout()
+        }
+        try check(reply.paths == [source.path] && reply.input.string.contains("two") && drafts.isEmpty, "draft moved")
+        stack.fold.performClick(nil)
+        stack.fold.performClick(nil)
+        try check(stack.selected == "one" && reply.paths == [source.path] &&
+                  reply.input.string.contains("two") && drafts.isEmpty, "fold lost or sent a draft")
+        for control in [card.card!.actions[0],reply.attach,reply.send,reply.removeButtons[0]] {
+            let point = control.convert(NSPoint(x:control.bounds.midX,y:control.bounds.midY),to:nil)
+            try check(card.hitTest(point) === control, "missed action " + control.title)
+        }
+        try check(!first.isKeyWindow && card.card!.actions[0].frame.maxX <= card.bounds.width-34,
+                  "activated panel or covered close button")
         card.card!.actions[0].performClick(nil)
         card.card!.actions[1].performClick(nil)
         try check(revealed == source && stack.readerAvailable, "destination")
         drag(other,0,0)
         stack.stopTransition()
         try check(stack.selected == "two" && first.frame.height == compact, "only one expansion")
+        try check(card.card!.labels.isEmpty && labels[0].superview == nil, "stale selection after collapse")
+        try check(other.card!.reply == nil && reply.isHidden, "remote reply or leaked draft")
         try check(other.card!.actions[0].title == "Relay Reader", "ambiguous relay destination")
         other.card!.actions[0].performClick(nil)
         try check(opened == ["Agent/42","Agent/-"], "wrong Reader target")
@@ -235,6 +390,86 @@ struct Tests {
         drag(other,0,0)
         stack.stopTransition()
         try check(stack.selected == nil && !stack.animating, "collapse")
+        reply.submit()
+        try check(drafts.isEmpty, "hidden reply was sent")
+        drag(card,0,0)
+        stack.stopTransition()
+        try check(first.makeFirstResponder(reply.input), "cannot focus reply")
+        func demo(_ on:Bool) throws -> Data {
+            let value = try JSONSerialization.data(withJSONObject:["version":1,"on":on,
+                "words":["Line","Agent","Tests","質問"],"hideLocations":true])
+            let fields: [String:Any] = ["orrery.demo.shared.v1":String(decoding:value,as:UTF8.self),"other":42]
+            return try JSONSerialization.data(withJSONObject:["prefs":fields])
+        }
+        let mask = StickerMask.shared
+        let prefs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:prefs) }
+        let initial = StickerMask()
+        initial.observe(prefs)
+        try check(!initial.blocked, "absent preferences")
+        initial.load(Data(#"{"prefs":{"other":42}}"#.utf8))
+        try check(!initial.blocked, "new install without Demo")
+        initial.load(nil,unreadable:true)
+        try check(initial.blocked, "unreadable first preferences")
+        initial.load(try demo(true))
+        try check(initial.text("Agent") == "*****", "unrelated numeric setting disabled Demo")
+        let corrupt = StickerMask()
+        corrupt.load(Data("{".utf8))
+        try check(corrupt.blocked && corrupt.text("Agent").isEmpty, "malformed first preferences")
+        corrupt.load(try demo(false))
+        corrupt.load(nil,unreadable:true)
+        try check(!corrupt.blocked, "lost last known off")
+        try demo(false).write(to:prefs,options:.atomic)
+        mask.observe(prefs)
+        try demo(true).write(to:prefs,options:.atomic)
+        let until = Date(timeIntervalSinceNow:2)
+        while reply.input.displayText == reply.input.string && Date() < until {
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.01))
+        }
+        try check(mask.text("Agent") == "*****" && mask.text("質問") == "＊＊" &&
+                  mask.text("/private/tmp/example") == "[path]", "shared JS mask")
+        try check(reply.input.displayText == "**** one\n**** two", "draft visible")
+        try check(reply.removeButtons[0].superview?.toolTip == "*****.swift", "attachment visible")
+        let masked = card.card!.labels
+        for label in masked { label.clipboard = board }
+        try check(masked[0].string.contains("＊＊") && masked[1].string == "Check [path] then reply." &&
+                  masked[2].string == "echo '*****' [path]", "unmasked text view")
+        masked[1].setSelectedRange((masked[1].string as NSString).range(of:"[path] then"))
+        masked[1].copy(nil)
+        try check(board.string(forType:.string) == "/example/report then", "copy after a shortened path")
+        copyButton.performClick(nil)
+        try check(board.string(forType:.string) == "echo 'Agent' /example/report" && drafts.isEmpty,
+                  "masked command copy changed the original")
+        let changes = board.changeCount
+        mask.load(nil)
+        try check(mask.blocked && mask.text("Agent").isEmpty, "lost Demo state")
+        copyButton.performClick(nil)
+        try check(masked.allSatisfy { $0.string.isEmpty } && board.changeCount == changes, "copied blocked text")
+        mask.load(try demo(false))
+        if bar.compact { bar.onClick?() }
+        try check(!mask.blocked && reply.input.displayText == reply.input.string, "restored draft")
+        mask.load(try demo(true))
+        let shortcut = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,
+            timestamp:0,windowNumber:first.windowNumber,context:nil,characters:"\r",
+            charactersIgnoringModifiers:"\r",isARepeat:false,keyCode:36)!
+        try check(reply.input.performKeyEquivalent(with:shortcut) && drafts.count == 1, "reply shortcut")
+        reply.submit()
+        let submittedFiles = drafts.first?["files"] as? [[String:String]]
+        try check(drafts.first?["text"] as? String == "Line one\nLine two", "sent masked draft")
+        mask.load(try demo(false))
+        try check(drafts.count == 1 && drafts[0]["pin"] as? String == "original" &&
+                  submittedFiles?.count == 1 && submittedFiles?.first?["path"] == source.path &&
+                  submittedFiles?.first?["sourceVersion"]?.split(separator:":").count == 5 &&
+                  drafts[0]["question"] as? String == items[0].text && drafts[0]["session"] as? String == "Agent",
+                  "wrong destination, attachment or duplicate")
+        finishSend?(["status":"refused"])
+        try check(!reply.locked && reply.hasDraft && reply.paths == [source.path], "refusal lost draft")
+        reply.send.performClick(nil)
+        try check(drafts.count == 2, "send button")
+        finishSend?(["status":"accepted"])
+        try check(!reply.hasDraft && reply.locked, "accepted draft retained")
+        drag(card,0,0)
+        stack.stopTransition()
         for item in request.items {
             let close = stack.cards[item.id]!.contentView!.subviews.compactMap { $0 as? CloseButton }.first!
             close.performClick(nil)
@@ -242,7 +477,7 @@ struct Tests {
             try checkLayout()
         }
         try check(closed == 1 && !header.isVisible && opened.count == 2, "dismiss opened Reader")
-        print("PASS 4 stickers: measured layout, move, detach, return, gather, Reader targets, dismiss")
+        print("PASS 4 stickers: layout, reorder, detach, gather, Reader, drafts, files, send, dismiss")
     }
 
     // WindowServer resolves a real hit target, without injecting an input event.

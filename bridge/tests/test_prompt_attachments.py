@@ -71,6 +71,10 @@ async def test_attachment_is_written_to_the_selected_workspace(monkeypatch, tmp_
             source.write_bytes(data)
             body.update(kind='path', sourcePath=str(source))
             body.pop('format', None)
+            body['sourceVersion'] = backend.attachment_source_version(source.stat())
+            changed = await client.post('/telemetry/prompt-attachment', json={**body, 'sourceVersion': '1:2:3:4:5'})
+            assert changed.status == 422
+            assert (await changed.json())['error'] == 'attachment_source_unreadable'
         else:
             body['data'] = base64.b64encode(data).decode()
         body['label'] = label
@@ -93,6 +97,26 @@ async def test_attachment_is_written_to_the_selected_workspace(monkeypatch, tmp_
         else:
             assert saved.suffix == ('.' + format if format else '')
             assert saved.read_bytes() == data
+
+
+@pytest.mark.parametrize('replacement', ['file', 'parent', 'content'])
+def test_sticker_rejects_replaced_source_before_staging(tmp_path, replacement):
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    parent = tmp_path / 'chosen'
+    parent.mkdir()
+    source = parent / 'note.txt'
+    source.write_bytes(b'first')
+    version = backend.attachment_source_version(source.stat())
+    if replacement == 'file':
+        source.rename(parent / 'saved.txt')
+    elif replacement == 'parent':
+        parent.rename(tmp_path / 'saved')
+        parent.mkdir()
+    source.write_bytes(b'other data' if replacement == 'content' else b'other')
+    with pytest.raises(ValueError, match='attachment_source_unreadable'):
+        backend.stage_prompt_attachment_path(workspace, str(source), source_version=version)
+    assert not list(workspace.iterdir())
 
 
 def test_only_a_regular_file_over_the_limit_gets_its_original_path(tmp_path, monkeypatch):

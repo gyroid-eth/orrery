@@ -150,7 +150,7 @@ struct Request: Decodable {
             // on the peer's behalf, even if a local agent has the same name.
             if let from = note.forwardedFrom {
                 guard stickers, note.file == nil, note.eventID == nil, note.eventTime == nil,
-                      from.range(of: #"\A[A-Za-z0-9_-]{1,32}@[A-Za-z0-9_-]{1,32}\z"#,
+                      from.range(of: #"\A[A-Za-z0-9_-]{1,32}@[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}\z"#,
                                  options:.regularExpression) != nil else {
                     throw AnnotationError("Forwarded stickers require agent@machine and no destinations")
                 }

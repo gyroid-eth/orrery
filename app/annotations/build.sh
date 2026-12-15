@@ -7,7 +7,8 @@ scratch="$(mktemp -d target/bundle/build.XXXXXXXX)"
 trap 'rm -f "$scratch/arm64" "$scratch/x86_64" "$scratch/orrery-annotate"; rmdir "$scratch"' EXIT
 for arch in arm64 x86_64; do
   xcrun swiftc -O -target "${arch}-apple-macosx11.0" \
-    Annotation.swift Overlay.swift StickerCard.swift Stickers.swift main.swift -o "$scratch/$arch"
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __sticker_mask -Xlinker ../../bridge/demo_mask.js \
+    Annotation.swift Overlay.swift StickerMask.swift StickerCard.swift StickerReply.swift Stickers.swift main.swift -o "$scratch/$arch"
 done
 xcrun lipo -create "$scratch/arm64" "$scratch/x86_64" -output "$scratch/orrery-annotate"
 codesign --force --sign - "$scratch/orrery-annotate"
