@@ -7465,9 +7465,16 @@ class StickerBridge:
             if not active.future.done():
                 active.future.set_result("shown")
                 self._set_record_status(active.request, active.digest, "shown")
+            # The active slot only covers one in-flight delivery. A shown card
+            # stays open in the native window while later stickers can arrive;
+            # closing or expiry is handled by the window, not as a lock here.
+            if self._active is active:
+                self._active = None
+                if active.timer is not None:
+                    active.timer.cancel()
+                    active.timer = None
         elif kind == "sticker-show-failed":
-            if not active.future.done():
-                self._clear_active("display_failed")
+            self._clear_active("display_failed")
         elif kind == "sticker-closed":
             self._clear_active("display_failed" if not active.future.done() else None)
 
@@ -7539,6 +7546,8 @@ class StickerBridge:
             if not future.done():
                 future.set_result("unconfirmed")
                 self._set_record_status(active.request, active.digest, "unconfirmed")
+            if self._active is active:
+                self._clear_active(None)
             return "unconfirmed"
         if result == "display_failed" or result == "app_offline":
             if self._active is active:

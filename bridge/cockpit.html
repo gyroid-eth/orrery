@@ -17072,6 +17072,8 @@ const stickerRecords=new Map();
 async function registerStickerMain(target){
   const invoke=appInvoke();
   if(!invoke||target!==socket)return;
+  try{await invoke('sticker_demo',{demo:Boolean(OrreryDemo?.on)});}catch{}
+  if(target!==socket)return;
   for(let attempt=0;attempt<2;attempt++){
     let registration=null;
     try{registration=await invoke('sticker_registration_token');}catch{return;}

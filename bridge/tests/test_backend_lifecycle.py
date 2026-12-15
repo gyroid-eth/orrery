@@ -565,7 +565,7 @@ def test_restarts_only_backend_after_a_finished_checkout(lifecycle_root, monkeyp
             children[0].wait(timeout=5)
             children.append(subprocess.Popen([sys.executable, str(script), str(port)], env=env))
         else:
-            stop, _, _, health = wsl("restart", boot, new, "automatic").split(b"\0")
+            stop, _, _, health, *_ = wsl("restart", boot, new, "automatic").split(b"\0")
             assert json.loads(stop) == stopped
             assert json.loads(health)["commit"] == new
         after = await_health(port)
@@ -619,7 +619,7 @@ def test_restarts_only_backend_after_a_finished_checkout(lifecycle_root, monkeyp
             assert lifecycle.stop_stale(port, root, RUNTIME, failed_boot, bad, False) == recovered
             children.append(subprocess.Popen([sys.executable, str(script), str(port)], env=env))
         else:
-            answer, _, _, health = wsl("restart", failed_boot, bad, "manual").split(b"\0")
+            answer, _, _, health, *_ = wsl("restart", failed_boot, bad, "manual").split(b"\0")
             assert json.loads(answer) == recovered
             assert json.loads(health)["commit"] == new
         healthy = await_health(port)

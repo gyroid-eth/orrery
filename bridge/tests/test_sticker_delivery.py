@@ -457,4 +457,84 @@ def test_websocket_registers_verified_main_and_disconnect_removes_descriptor(mon
             assert app[ob.STICKER_BRIDGE_KEY].main_count == 0
         app[ob.STICKER_BRIDGE_KEY].close()
 
+
+async def _wait_display(peer, request):
+    for _ in range(100):
+        event = next((m for m in peer.sent
+                      if m.get("type") == "sticker-display" and m.get("request") == request), None)
+        if event:
+            return event
+        await asyncio.sleep(0.01)
+    raise AssertionError("display event was not delivered")
+
+
+def test_next_sticker_after_shown_is_delivered_without_closing_first(monkeypatch, tmp_path):
+    import orrery_backend as ob
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+
+    async def scenario():
+        bridge = ob.StickerBridge(8791)
+        token = bridge.mint_token()
+        peer = FakePeer()
+        await bridge.register(peer, {"type": "sticker-register", "boot": token["boot"],
+                                     "token": token["token"]})
+        descriptor = read_descriptor(home / "runtime" / "sticker-bridge.json")
+        first_body = signed_body(descriptor, request="first", question="First?")
+        first = asyncio.create_task(bridge.deliver(first_body, "digest-first"))
+        first_event = await _wait_display(peer, "first")
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "first",
+                                      "nonce": first_event["nonce"]})
+        assert await first == "shown"
+        # No sticker-closed: a second request with a new id displays and is shown.
+        second_body = signed_body(descriptor, request="second", question="Second?")
+        second = asyncio.create_task(bridge.deliver(second_body, "digest-second"))
+        second_event = await _wait_display(peer, "second")
+        assert second_event["nonce"] != first_event["nonce"]
+        # A late ack for the first id cannot resolve the second request.
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "first",
+                                      "nonce": first_event["nonce"]})
+        await asyncio.sleep(0.02)
+        assert not second.done()
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "second",
+                                      "nonce": second_event["nonce"]})
+        assert await second == "shown"
+        bridge.close()
+
+    asyncio.run(scenario())
+
+
+def test_same_request_id_after_shown_is_idempotent_without_redisplay(monkeypatch, tmp_path):
+    import orrery_backend as ob
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+
+    async def scenario():
+        bridge = ob.StickerBridge(8791)
+        token = bridge.mint_token()
+        peer = FakePeer()
+        await bridge.register(peer, {"type": "sticker-register", "boot": token["boot"],
+                                     "token": token["token"]})
+        descriptor = read_descriptor(home / "runtime" / "sticker-bridge.json")
+        body = signed_body(descriptor, request="same", question="Same?")
+        first = asyncio.create_task(bridge.deliver(body, "digest-same"))
+        event = await _wait_display(peer, "same")
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "same",
+                                      "nonce": event["nonce"]})
+        assert await first == "shown"
+        displays = len([m for m in peer.sent if m.get("type") == "sticker-display"])
+        assert await bridge.deliver(signed_body(descriptor, request="same",
+                                                question="Same?"), "digest-same") == "shown"
+        assert len([m for m in peer.sent if m.get("type") == "sticker-display"]) == displays
+        assert await bridge.deliver(signed_body(descriptor, request="same",
+                                                question="Changed?"), "digest-changed") == "id_conflict"
+        assert len([m for m in peer.sent if m.get("type") == "sticker-display"]) == displays
+        bridge.close()
+
+    asyncio.run(scenario())
+
     asyncio.run(scenario())
