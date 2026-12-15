@@ -11,7 +11,7 @@ struct StickerIdentity {
         "glm":"glm", "zai":"glm", "opencode-go":"opencode-go-dark",
         "thinking-machines":"thinking-machines"
     ]
-    let face: NSImage?
+    var face: NSImage?
     let logo: NSImage?
     let initials: String
 
@@ -73,7 +73,7 @@ struct StickerIdentity {
             box.fill()
             let style = NSMutableParagraphStyle()
             style.alignment = .center
-            (initials as NSString).draw(in: box.insetBy(dx: 0, dy: 12), withAttributes: [
+            (StickerMask.shared.text(initials) as NSString).draw(in: box.insetBy(dx: 0, dy: 12), withAttributes: [
                 .paragraphStyle:style, .font:NSFont.systemFont(ofSize:17,weight:.medium), .foregroundColor:NSColor.white])
         }
         NSGraphicsContext.restoreGraphicsState()
@@ -118,6 +118,16 @@ struct CardSpring {
 
 final class StickerAction: NSButton {
     var primary = false
+    var isSend = false
+    private var glyph: NSImage?
+    var hint: String? { didSet { refreshHint() } }
+    func refreshHint() { toolTip = hint.map { StickerMask.shared.text($0) } }
+    func symbol(_ key: String, help:String) {
+        glyph = NSImage(systemSymbolName:key,accessibilityDescription:title)?
+            .withSymbolConfiguration(.init(pointSize:key == "xmark" ? 10 : (isSend ? 16 : 15),
+                                           weight:isSend ? .semibold : .regular))
+        hint = help
+    }
     var invoke: (() -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     init(_ name: String) {
@@ -136,19 +146,38 @@ final class StickerAction: NSButton {
         primary = available
         title = relay ? (available ? "Relay Reader" : "Relay offline") :
                         (available ? "Reader  ↗" : "Reader offline")
-        toolTip = available ? "Open the local Reader" : "Open a compatible ORRERY app to use Reader."
+        hint = available ? "Open the local Reader" : "Open a compatible ORRERY app to use Reader."
         setAccessibilityLabel(title)
         needsDisplay = true
     }
     override func draw(_ dirtyRect: NSRect) {
-        let bg = primary ? NSColor(srgbRed:0.95,green:0.714,blue:0.353,alpha:1) :
-            NSColor.white.withAlphaComponent(0.10)
+        let amber = NSColor(srgbRed:0.95,green:0.714,blue:0.353,alpha:1)
+        if let glyph, let ctx = NSGraphicsContext.current?.cgContext {
+            let tint = isSend && isEnabled ? amber : NSColor(white:1,alpha:isEnabled ? 0.74 : 0.34)
+            if isSend || isHighlighted {
+                let circle = NSBezierPath(ovalIn:bounds.insetBy(dx:0.5,dy:0.5))
+                tint.withAlphaComponent(isHighlighted ? 0.28 : (isEnabled ? 0.18 : 0.06)).setFill()
+                circle.fill()
+                tint.withAlphaComponent(isEnabled ? 0.50 : 0.13).setStroke()
+                circle.stroke()
+            }
+            let size = glyph.size
+            let box = NSRect(x:round(bounds.midX-size.width/2),y:round(bounds.midY-size.height/2),
+                             width:size.width,height:size.height)
+            ctx.beginTransparencyLayer(auxiliaryInfo:nil)
+            glyph.draw(in:box,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,hints:nil)
+            tint.setFill()
+            box.fill(using:.sourceIn)
+            ctx.endTransparencyLayer()
+            return
+        }
+        let bg = primary ? amber : NSColor.white.withAlphaComponent(0.10)
         (isHighlighted ? bg.withAlphaComponent(0.6) : bg).setFill()
         NSBezierPath(roundedRect:bounds,xRadius:9,yRadius:9).fill()
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         style.lineBreakMode = .byTruncatingMiddle
-        (title as NSString).draw(in: bounds.insetBy(dx:8,dy:7), withAttributes:[
+        (StickerMask.shared.text(title) as NSString).draw(in: bounds.insetBy(dx:8,dy:7), withAttributes:[
             .font:NSFont.systemFont(ofSize:13,weight:.semibold), .paragraphStyle:style,
             .foregroundColor:primary ? NSColor.black : NSColor.white])
     }
@@ -160,7 +189,7 @@ final class StickerCard {
         guard let descriptor = base.fontDescriptor.withDesign(.serif) else { return base }
         return NSFont(descriptor:descriptor, size:16) ?? base
     }()
-    let face: StickerIdentity
+    var face: StickerIdentity
     let heading: NSAttributedString
     var sender: String { heading.string }
     let questionY: CGFloat
@@ -168,8 +197,12 @@ final class StickerCard {
     let question: NSAttributedString
     let detail: NSAttributedString?
     let collapsed: CGFloat
-    let extra: CGFloat
+    let headingWidth: CGFloat
+    let replyY: CGFloat
+    var extra: CGFloat { replyY - collapsed + (forwarded ? 0 : reply?.frame.height ?? StickerReply.minimum) + 12 }
+    var maximumExtra: CGFloat { extra + (forwarded ? 0 : StickerReply.maximum - StickerReply.minimum) }
     let actions: [StickerAction]
+    var reply: StickerReply?
     var expanded = false
     var reveal: CGFloat = 0
 
@@ -199,29 +232,35 @@ final class StickerCard {
                         ? relay : text("\n↪︎ via " + agent,12,0.65))
         }
         heading = name
-        questionY = max(38, height(name,width-112)+16)
+        headingWidth = width - (forwarded ? 112 : 144)
+        questionY = max(38, height(name,headingWidth)+16)
         question = text(note.text,15,1)
         detail = note.detail.map { text($0,14,0.82) }
         collapsed = max(80, height(question,width-112)+questionY+17)
         let detailHeight = detail.map { height($0,width-36)+14 } ?? 0
-        extra = 61+detailHeight
-        var buttons = [StickerAction("")]
+        let rowY = collapsed+detailHeight+11
+        let reader = StickerAction("")
+        if forwarded {
+            reader.frame = NSRect(x:18,y:rowY,width:118,height:32)
+        } else {
+            reader.frame = NSRect(x:width-66,y:4,width:32,height:32)
+            reader.symbol("book",help:"Open Reader")
+        }
+        var buttons = [reader]
         if let path = note.file {
             let button = StickerAction((path as NSString).lastPathComponent + "  ↗")
-            button.toolTip = "Show in Finder"
+            button.hint = "Show in Finder"
+            button.frame = NSRect(x:18,y:rowY,width:width-36,height:32)
             buttons.append(button)
         }
+        replyY = rowY + (forwarded ? 32 : note.file == nil ? 0 : 42)
         actions = buttons
-        for (idx,button) in buttons.enumerated() {
-            button.frame = NSRect(x:idx == 0 ? 18 : 144,y:collapsed+extra-47,
-                                  width:idx == 0 ? 118 : width-162,height:32)
-            button.isHidden = true
-        }
+        for button in buttons { button.isHidden = true }
     }
 
     func draw(in bounds:NSRect, accent:NSColor) {
         face.draw(accent:accent)
-        question.draw(with:NSRect(x:76,y:questionY,width:bounds.width-112,height:collapsed-questionY-2),
+        StickerMask.shared.styled(question).draw(with:NSRect(x:76,y:questionY,width:bounds.width-112,height:collapsed-questionY-2),
                       options:[.usesLineFragmentOrigin,.usesFontLeading])
         let arrow = NSBezierPath()
         let y = questionY + 16
@@ -239,7 +278,7 @@ final class StickerCard {
             let context=NSGraphicsContext.current?.cgContext
             context?.saveGState()
             context?.setAlpha(reveal)
-            detail.draw(with:NSRect(x:18,y:collapsed+10+(1-reveal)*10,width:bounds.width-36,height:extra-60),
+            StickerMask.shared.styled(detail).draw(with:NSRect(x:18,y:collapsed+10+(1-reveal)*10,width:bounds.width-36,height:extra-20),
                         options:[.usesLineFragmentOrigin,.usesFontLeading])
             context?.restoreGState()
         }

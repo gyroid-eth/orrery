@@ -6,7 +6,7 @@ Usage: orrery-annotate screens | demo [--wait] | show [--wait] | stickers [--wai
   screens     Print display IDs, dimensions and scale as JSON.
   demo        Show an example on the primary display for 15 seconds.
   show        Read one JSON request from stdin. Use display 0 for primary.
-  stickers    Auto-stack draggable questions without x/y or marks. Click for details, Reader and file actions.
+  stickers    Drag to reorder or snap, fold the stack, or click for details, Reader and local replies.
   --wait      Stay attached and report dismissals and expiry as JSON lines.
 Example:
   echo '{"display":0,"seconds":30,"items":[{"id":"review","text":"Check this value","x":150,"y":100,"marks":[{"type":"circle","x":100,"y":130,"radius":24}]}]}' | scripts/orrery-annotate show
