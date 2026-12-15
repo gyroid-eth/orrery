@@ -1985,15 +1985,42 @@ def test_codex_dynamic_work_does_not_authorize_steer_from_history_or_compaction(
     assert not view.running
 
 
+CODEX_PENDING = ('• Messages to be submitted after next tool call '
+                 '(press esc to interrupt and send immediately)')
+
+
+@pytest.mark.parametrize('editor', ['claude', 'codex', 'dsh', 'hermes', 'agy'])
+@pytest.mark.parametrize('suffix', [
+    [], ['• Messages to be submitted at end of turn', '  ↳ First'],
+    [CODEX_PENDING], ['• Finished.', CODEX_PENDING, '  ↳ First'], [CODEX_PENDING, '  ↳ First'],
+])
+def test_compaction_steer_requires_complete_codex_chrome(editor, suffix):
+    screen = steer_screen(editor, active=False)
+    rows = ['◦ Compacting context (3s • esc to interrupt)', '  └ Making room to continue.', *suffix]
+    screen['lines'][:1] = rows
+    screen['meta'][0] = str(len(rows) + 1)
+    y, _, x = screen['meta'][:3]
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:{y}:{x}:120:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    assert view.running == (editor == 'codex' and suffix in ([], [CODEX_PENDING, '  ↳ First']))
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize('activity', CODEX_DYNAMIC_SPINNERS)
+@pytest.mark.parametrize('activity', [
+    *CODEX_DYNAMIC_SPINNERS,
+    '◦ Compacting context (3s • esc to interrupt)\n  └ Making room to continue.',
+    '• Compacting context (51s • esc to interrupt) · 2 background terminals running · /ps to view · /stop to close'
+    '\n  └ Making room to continue.\n' + CODEX_PENDING + '\n  ↳ First\n  ↳ Second',
+    CODEX_DYNAMIC_SPINNERS[0] + '\n' + CODEX_PENDING + '\n  ↳ First',
+])
 async def test_codex_dynamic_status_dispatches_one_current_turn_key(monkeypatch, tmp_path, activity):
     original = steer_screen
 
     def captured_screen(editor, draft='', *, active=True, overlay=''):
         screen = original(editor, draft, active=active, overlay=overlay)
         if editor == 'codex' and active:
-            screen['lines'][0] = activity
+            screen['lines'][:1] = activity.splitlines()
+            screen['meta'][0] = str(len(screen['lines']) - 2)
         return screen
 
     monkeypatch.setattr(sys.modules[__name__], 'steer_screen', captured_screen)
