@@ -21,6 +21,7 @@ class StickerReply(unittest.TestCase):
             return html[i:html.index(stop, i)]
 
         script = "\n".join([
+            part("function handle(msg){", "function connect(){"),
             part("function agentHasNoTerminal(", "async function openStickerReader("),
             part("function sameRecipient(", "function namedComposerTarget("),
             part("class ComposerAttachError ", "function waitForComposerAttach("),
@@ -50,9 +51,12 @@ let attaches=0,detaches=0,next=[pane];
 function requestAttach(name,priority){
   assert.equal(name,a.name);assert.equal(priority,false);attaches++;return true;
 }
-async function waitForComposerAttach(){group=next;return selected=group[0]}
+async function waitForComposerAttach(){
+  if(!next)throw new ComposerAttachError('terminal-attach-timeout','Timed out');
+  group=next;return selected=group[0];
+}
 function detachSession(name,remember){
-  assert.equal(name,a.name);assert.equal(remember,true);detaches++;group=[];selected=null;
+  assert.equal(name,a.name);assert.equal(remember,manualDetached.has(name));detaches++;group=[];selected=null;
 }
 const trackPrompt=()=>({publish:none,cancel:none}),refusalLabel=()=>'',showToast=none;
 let approval=false,changed=false,sent=[],uploads=0,fetches=0,delivery='accepted';
@@ -67,6 +71,8 @@ const OrreryPromptAttachments={upload:async(t,files)=>{
 let bundled=true;
 const bundledPortraitName=()=>bundled,localPortraitUrl=n=>'/face/'+n;
 const fetch=async path=>{fetches++;assert.equal(path,'/face/Example');return {ok:false}};
+const frames=[],applyAutoClaims=none;
+const resetSession=()=>frames.push('reset'),createPane=()=>frames.push('add'),updatePane=()=>frames.push('update');
 (async()=>{
   const initial=await sendStickerReply({session:'Example'});
   assert.equal(initial.status,'ready'); assert.equal(fetches,0);
@@ -132,6 +138,15 @@ const fetch=async path=>{fetches++;assert.equal(path,'/face/Example');return {ok
   await check('accepted',{pin:bound.pin,files:[]});assert.equal(sent[1].target,fresh);
   socket.stickerEpoch='new-connection';await check('changed',{pin:bound.pin});
   assert.equal(detaches,attaches);assert.equal(composerAttaching.size,0);
+  // Never opened manually. A late reset after timeout must not steal focus.
+  manualDetached.clear();next=null;
+  const retry=await sendStickerReply({session:a.name});
+  await check('refused',{pin:retry.pin});assert.equal(detaches,attaches);
+  const frame=type=>handle({type,session:a.name});
+  ['reset','add','update'].forEach(frame);assert.deepEqual(frames,[]);
+  requestedSessions.add(a.name);frame('reset');
+  requestedSessions.clear();attachedSessions.add(a.name);frame('add');frame('update');
+  assert.deepEqual(frames,['reset','add','update']);
 })().catch(e=>{console.error(e);process.exitCode=1});
 """])
         subprocess.run(["node", "-e", script, mode], check=True, timeout=15)

@@ -7397,10 +7397,11 @@ const hostPlatformReady=loadHostPlatform();
 
 function handle(msg){
   if(!msg||typeof msg.type!=='string')return;
-  /* A resync queued before detach may arrive after a tab was closed or moved
-     into its own window. Keep late frames from reopening a manually closed tab. */
-  if((manualDetached.has(msg.session)||paneWindows.has(msg.session))&&
-     (msg.type==='reset'||msg.type==='add'||msg.type==='update'))return;
+  // A temporary attach can time out before its first reset. Only a live
+  // subscription or another explicit attach may create panes in this window.
+  if((msg.type==='reset'||msg.type==='add'||msg.type==='update')&&
+     (manualDetached.has(msg.session)||paneWindows.has(msg.session)||
+      (!requestedSessions.has(msg.session)&&!attachedSessions.has(msg.session))))return;
   switch(msg.type){
     case 'input-ack':receiveComposerAck(msg);break;
     case 'approval':readerApproval?.receive(msg);promptCard.refresh();break;
@@ -17000,7 +17001,7 @@ async function sendStickerReply({session:name,pin,text,question,files}){
        (row.mail_instance_id!==mail_instance_id||row.mail_agent_id!==mail_agent_id))return null;
     return route(row.paneId,row.sessionId,row.created);
   };
-  const unique=()=>panesInSession(name).length===1?namedComposerTarget(name):null;
+  const unique=panes=>panes.length===1?namedComposerTarget(name):null;
   const endpoint=t=>t?.incarnation&&t.session===name?route(t.paneId,t.tmuxSessionId,t.tmuxSessionCreated):null;
   const signature=t=>{
     const id=endpoint(t);
@@ -17008,8 +17009,8 @@ async function sendStickerReply({session:name,pin,text,question,files}){
   };
   const waiting=t=>currentAgentNamed(name)?.act_state==='ask'||readerApproval?.waiting?.().has(name)||
     Boolean(t&&readerApproval?.question(t));
-  const target=unique();
-  const key=panesInSession(name).length?signature(target):catalog();
+  const shown=panesInSession(name),target=unique(shown);
+  const key=shown.length?signature(target):catalog();
   if(pin===undefined)return {...(allowed&&key&&!waiting(target)?{status:'ready',pin:key}:{status:'unavailable'}),...await stickerPortrait(name)};
   if(!allowed)return {status:'unavailable'};
   // A tab may open or close while typing. A previously observed bridge
@@ -17029,7 +17030,7 @@ async function sendStickerReply({session:name,pin,text,question,files}){
   let approval=false;
   const valid=current=>{
     approval=waiting(current);
-    return !approval&&matches(current)&&signature(unique())===signature(current)&&sameRecipient(record,current);
+    return !approval&&matches(current)&&signature(unique(panesInSession(name)))===signature(current)&&sameRecipient(record,current);
   };
   const compose=body=>'[Sticker] '+question+'\n\n'+body;
   const [result]=await sendPreparedPrompt([record],text,compose,valid,entries,true,null,null,
