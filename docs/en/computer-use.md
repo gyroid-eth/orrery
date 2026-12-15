@@ -177,7 +177,7 @@ A local agent with an existing `AGENT_NAME` can group 1–8 questions in one req
 
 ```sh
 "$tool" stickers <<'JSON'
-{"display":0,"seconds":300,"items":[
+{"display":0,"items":[
   {"id":"figure","text":"Include last month in the chart?","detail":"A faint second line would make the change easier to see.","color":"mint"},
   {"id":"review","text":"Which chapter should I review first?","color":"gold"}
 ]}
@@ -185,7 +185,7 @@ JSON
 ```
 
 - Drag a portrait or a margin vertically to reorder cards with their drafts and files. On a collapsed card you can also drag the question. Pull sideways to detach. Two detached cards from the same batch snap together at their top or bottom edges. Drag the upper card to move both, or pull the lower card away. Drag the header to move the stack or click it to gather the batch.
-- The button on the right of the header folds the whole batch, including detached cards, into a count at the screen edge. Click the count to restore positions and drafts. Set an urgent item's `color` to `"coral"` for a red dot next to the count. New batches start open. Folding, dismissing and expiry never answer or approve anything.
+- The button on the right of the header folds the whole batch, including detached cards, into a count at the screen edge. Click the count to restore positions and drafts. Set an urgent item's `color` to `"coral"` for a red dot next to the count. New batches start open. Folding or dismissing a card never answers or approves anything.
 - Click a card to expand it in place. Click the chevron to collapse it. Only one card per stack expands at a time. Each item can include a single line of `detail` up to 240 characters. Motion runs during transitions only and respects Reduce Motion.
 - Drag to select text in the expanded question or detail and press Command–C. To include a command, set `detail` to `$ sw_vers -productVersion` or end your explanation with `` `$ sw_vers -productVersion` ``. The copy icon copies just the command without the prompt or a trailing newline. It never runs the command. Demo mode copies the original text. Selecting even one character in `[path]` or `[URL]` copies the entire original path or URL, so check where you paste.
 - The circular portrait and lower-right badge use the roster artwork. Set the top-level `provider` to a known provider such as `openai`, `anthropic` or `google`. Otherwise the helper checks the Codex and Claude Code environment and omits the badge if unknown.
@@ -198,5 +198,8 @@ JSON
 - The paperclip attaches up to five local files of up to 50 MiB each. Each file has its own ×. Only files you choose here are included. A rejected send keeps your draft. For an unconfirmed delivery, check Reader before sending anything else.
 - An optional `file` must be an absolute path to a regular file on this Mac. Pressing the filename selects it in Finder. The helper never executes the file or opens URLs.
 - For a question sent through ORRERY Mail from another machine, the local agent verifies the sender and adds `"forwardedFrom":"ExampleNewton@lab"` to that item. The card names both the sender and the local relay. Specify `forwardedProvider` only when known. **Relay Reader** opens the local relay’s conversation. Forwarded questions cannot specify `eventID`, `eventTime` or `file`.
-- Separate batches avoid each other's starting areas. Manual moves are unrestricted. If space runs out, send fewer questions or use another display. A draft pauses expiry. Dismissing the card, changing displays or switching Spaces discards unsent drafts.
+- Separate batches avoid each other's starting areas. Manual moves are unrestricted. When space runs out, new stacks overlap at an offset. Dismissing a card discards its draft.
+- Stickers stay until the reply is accepted or you click ×. Omit `seconds`. Older calls can still pass an integer, which stickers ignore. Sleep, display changes and Space switches preserve drafts. If you answered elsewhere, close the card with ×.
+- Close all stickers before updating the Mac app. The updater cannot proceed while stickers are open.
+- With Demo mode off, sharing your entire screen shows stickers on every Space you switch to.
 - If the app is unavailable, the book icon’s tooltip explains how to open Reader. A click checks again. With `stickers --wait`, `reader_requested` confirms dispatch to the app. The message may still be unavailable if Reader is disabled or the recording falls outside retained history. If the helper cannot reach a single compatible app, it reports `reader_unavailable` and leaves the cards visible.
