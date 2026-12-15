@@ -1426,8 +1426,8 @@ def _codex_running(rows, *, steer=False):
     rows = [row.rstrip() for row in rows if row.strip() and not CODEX_USAGE_WARNING.fullmatch(row.rstrip())]
     if rows and BORDER.fullmatch(rows[-1]):
         rows.pop()
-    # Manual /compact and automatic compaction look identical until Codex
-    # says whether Enter delivers after a tool call or after the turn.
+    # Enter during automatic compaction steers. Manual /compact automatically
+    # submits the first message as a new turn when compaction finishes.
     if steer and rows and rows[-1].startswith('  ↳ '):
         while rows and rows[-1].startswith('  ↳ '):
             rows.pop()
@@ -1435,10 +1435,10 @@ def _codex_running(rows, *, steer=False):
                 '• Messages to be submitted after next tool call '
                 '(press esc to interrupt and send immediately)'):
             return False
-        if rows and rows[-1] == '  └ Making room to continue.':
-            rows.pop()
-            match = CODEX_WORKING.fullmatch(rows[-1]) if rows else None
-            return bool(match and match['label'] == 'Compacting context')
+    if steer and rows and rows[-1] == '  └ Making room to continue.':
+        rows.pop()
+        match = CODEX_WORKING.fullmatch(rows[-1]) if rows else None
+        return bool(match and match['label'] == 'Compacting context')
     if rows and rows[-1].startswith('  └ Tip: '):
         rows.pop()
     match = CODEX_WORKING.fullmatch(rows[-1]) if rows else None
