@@ -1945,6 +1945,64 @@ def test_steer_recognizes_working_chrome_from_managed_terminals(editor, activity
     assert view.editor == editor and view.running
 
 
+# Codex 0.177.4 status layout, with anonymized work labels and derived suffix variants.
+CODEX_DYNAMIC_SPINNERS = [
+    '• Reviewing changes (17s • esc to interrupt)',
+    '◦ Refining delegation naming filter (22m 53s • esc to interrupt) · 1 background terminal running · /ps to v…',
+    '• Reviewing changes (17s • esc to interrupt) · 1 background terminal running · /ps to…',
+    '• Checking the current changes (1m 12s • esc to interrupt) · 2 background terminals running · /ps to view · /stop to close',
+]
+
+
+@pytest.mark.parametrize('activity', CODEX_DYNAMIC_SPINNERS)
+@pytest.mark.parametrize('tip', ['', '  └ Tip: Use /archive to archive the current session.'])
+def test_codex_dynamic_status_is_work_for_normal_and_steer_capture(activity, tip):
+    screen = steer_screen('codex', active=False)
+    screen['lines'][0:2] = [activity, tip]
+    assert submission.frame(native_meta(screen), screen['lines'], '%1').running
+    screen['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    assert view.running and view.steer_editor and view.steer_draft_visible
+
+
+@pytest.mark.parametrize('activity,after', [
+    ('  ' + CODEX_DYNAMIC_SPINNERS[0], ''),
+    (CODEX_DYNAMIC_SPINNERS[0], '• Finished.'),
+    (CODEX_DYNAMIC_SPINNERS[0], '  The completed command returned successfully.'),
+    (CODEX_DYNAMIC_SPINNERS[0].replace('(17s', '(999s'), ''),
+    (CODEX_DYNAMIC_SPINNERS[0].replace(' • esc to interrupt', ''), ''),
+    (CODEX_DYNAMIC_SPINNERS[0].replace('interrupt)', 'interrupt your task)'), ''),
+    (CODEX_DYNAMIC_SPINNERS[1].replace('/ps to v…', '/ps to invented…'), ''),
+    ('• Compacting context (12s • esc to interrupt)', ''),
+])
+def test_codex_dynamic_work_does_not_authorize_steer_from_history_or_compaction(activity, after):
+    screen = steer_screen('codex', active=False)
+    screen['lines'][0:2] = [activity, after]
+    normal = submission.frame(native_meta(screen), screen['lines'], '%1')
+    assert normal.running == activity.startswith('• Compacting context ')
+    screen['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    assert not view.running
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('activity', CODEX_DYNAMIC_SPINNERS)
+async def test_codex_dynamic_status_dispatches_one_current_turn_key(monkeypatch, tmp_path, activity):
+    original = steer_screen
+
+    def captured_screen(editor, draft='', *, active=True, overlay=''):
+        screen = original(editor, draft, active=active, overlay=overlay)
+        if editor == 'codex' and active:
+            screen['lines'][0] = activity
+        return screen
+
+    monkeypatch.setattr(sys.modules[__name__], 'steer_screen', captured_screen)
+    result, diagnostics, writes, pasted = await run_steer_fixture(monkeypatch, tmp_path, 'codex', '')
+    assert result == 'accepted', diagnostics
+    assert writes == ['paste-buffer', 'C-m']
+    assert pasted == 'Check timeout first'
+
+
 @pytest.mark.parametrize('activity', [
     '  Noted (queued note one). Still waiting for sleep 40 to finish...',
     '○ Thought for 6.4s (The specified command duration exceeds the synchronous timeout threshold, forcing execution int...)',

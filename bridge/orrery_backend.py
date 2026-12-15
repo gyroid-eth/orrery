@@ -609,10 +609,20 @@ def pane_has_pending_user_question(session: str, tmux_bin="tmux",
     return pending
 
 
+def _parse_roster(payload: bytes) -> dict | None:
+    try:
+        data = json.loads(payload)
+    except (TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("agents"), list) else None
+
+
 def prepare_agents_payload(
     payload: bytes,
     labels: dict[str, dict[str, str]],
     tmux_bin="tmux",
+    *,
+    roster: dict | None = None,
 ) -> bytes:
     """The roster as the cockpit shows it: self-test agents dropped, cockpit
     annotations and conservative prose-question state added.
@@ -621,13 +631,10 @@ def prepare_agents_payload(
     is about half a megabyte every 3 s; dropping the self-test rows used to
     parse and write it a second time, once for every waiting tab.
     """
-    try:
-        data = json.loads(payload)
-    except (TypeError, ValueError):
+    data = roster if roster is not None else _parse_roster(payload)
+    if data is None:
         return payload
-    agents = data.get("agents") if isinstance(data, dict) else None
-    if not isinstance(agents, list):
-        return payload
+    agents = data["agents"]
     kept = [agent for agent in agents if not is_selftest_entry(agent)]
     changed = len(kept) != len(agents)
     roster_pass: dict[str, Any] = {}  # shared by this answer's question probes
@@ -2683,8 +2690,13 @@ async def fetch_proxied(
         status = response.status
         content_type = response.headers.get("Content-Type", "application/octet-stream")
     if path == "/telemetry/agents" and status == 200:
-        labels = await annotations_by_agent(http_session)
-        body = await asyncio.to_thread(prepare_agents_payload, body, labels, tmux_bin)
+        roster = await asyncio.to_thread(_parse_roster, body)
+        labels = {}
+        if roster is not None and any(
+                isinstance(row, dict) and "annot" not in row for row in roster["agents"]):
+            labels = await annotations_by_agent(http_session)
+        if roster is not None:
+            body = await asyncio.to_thread(prepare_agents_payload, body, labels, tmux_bin, roster=roster)
     if path == SPAWN_CATALOG_ROUTE and status == 200:
         mode = 'fresh' if isinstance(tmux_bin, FreshTargetBoundary) else 'legacy'
         body = merge_spawn_catalog(body, runtime_mode=mode)
@@ -3833,10 +3845,17 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
     try:
         payload=await request.json()
-        if request.query or not isinstance(payload,dict) or set(payload)!={'path'}:
+        mobile=request.query.getall('mobile',[])
+        if (set(request.query)-{'mobile'} or mobile not in ([],['1']) or not isinstance(payload,dict)
+                or set(payload)!=({'name','path'} if mobile else {'path'})):
             raise PreviewUnavailable('invalid_query')
         store=request.app.get(CONVERSATION_REFERENCES_KEY)
         options={'store':store} if store is not None else {}
+        if mobile:
+            name=payload['name']
+            if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',name):
+                raise PreviewUnavailable('invalid_query')
+            options['row']=await phone_document_row(request,name)
         result=await asyncio.to_thread(clicked_path,payload['path'],**options)
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:

@@ -26,7 +26,7 @@ The bridge holds its write lock and the shared pane input lock through paste and
 | --- | --- |
 | Antigravity 1.5.21 / 1.5.22 / 1.5.27 / 1.5.28 in Queue | Paste and send one named `M-m` key. |
 | Antigravity 1.5.21 / 1.5.22 / 1.5.27 / 1.5.28 in Send Immediately | Paste and send `C-m`. |
-| Codex CLI 0.172.0 | Paste and send `C-m` from the active editor. Visible Plan, compacting, queue, and selection states are ineligible. |
+| Codex CLI 0.172.0 / 0.177.4 work display | Verify the work label, elapsed time, and interrupt control directly above the editor, then paste and send `C-m`. Visible Plan, compacting, queue, and selection states are ineligible. |
 | dsh 0.2.1-rc.2 | Paste and send `C-m` from the active editor. |
 | Hermes 0.22.2 | Paste `/steer <text>` and send `C-m` from the active editor. |
 | Claude Code 2.1.334 | Paste plain text and send `C-m` for non-interrupting delivery at a tool boundary when available. Claude can defer the input. |

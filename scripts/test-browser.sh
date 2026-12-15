@@ -53,8 +53,10 @@ valid_pid() {
 }
 
 process_start_time() {
-    start_line=$(ps -p "$1" -o lstart= 2>/dev/null) || return 1
-    printf '%s\n' "$start_line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+    start_line=$(TZ=UTC0 LC_ALL=C ps -p "$1" -o lstart= 2>/dev/null) || return 1
+    start_line=$(printf '%s\n' "$start_line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    [ -n "$start_line" ] || return 1
+    printf 'UTC0 %s\n' "$start_line"
 }
 
 process_running() {
@@ -85,8 +87,10 @@ lock_owner_pid() {
 same_process() {
     # Use the supplied generation for every check, including just before TERM.
     process_running "$1" || return "$?"
+    # 3 distinguishes old local-time records from missing/failed ps evidence.
+    case "$2" in "UTC0 "*) ;; '') return 2 ;; *) return 3 ;; esac
     observed_start=$(process_start_time "$1") || observed_start=""
-    if [ -z "$2" ] || [ -z "$observed_start" ]; then
+    if [ -z "$observed_start" ]; then
         # The process may have exited between the state and start-time probes.
         if kill -0 "$1" 2>/dev/null; then return 2; fi
         return 1
@@ -115,6 +119,19 @@ cannot_verify_process() {
     printf '%s\n' 'test-browser: cannot verify the recorded process identity with ps. Browser state was preserved' >&2
 }
 
+cannot_verify_legacy_process() {
+    printf '%s\n' 'test-browser: cannot verify the legacy local-time process record. Browser state was preserved' >&2
+}
+
+lock_owner_may_be_live() {
+    [ -n "$1" ] && [ -L "$1/SingletonLock" ] || return 1
+    lock_pid=$(lock_owner_pid "$1")
+    valid_pid "$lock_pid" || return 0
+    lock_status=0
+    process_running "$lock_pid" || lock_status=$?
+    [ "$lock_status" -ne 1 ]
+}
+
 stop_pid() {
     target=$1
     target_started=$2
@@ -127,14 +144,25 @@ stop_pid() {
         case "$probe_status" in
             1) return 0 ;;
             2) cannot_verify_process; return 1 ;;
+            3)
+                # Old supervisors already watch this control file. Never
+                # signal a PID based only on a legacy local-time record.
+                if [ -z "${4:-}" ] || [ "$count" -ge "$stop_attempts" ]; then
+                    cannot_verify_legacy_process
+                    return 1
+                fi
+                : > "$4"
+                ;;
+            0)
+                if [ "$count" -eq 0 ]; then
+                    kill "$target" 2>/dev/null || :
+                elif [ "$count" -ge "$stop_attempts" ]; then
+                    stop_forced=yes
+                    kill -9 "$target" 2>/dev/null || :
+                    return 0
+                fi
+                ;;
         esac
-        if [ "$count" -eq 0 ]; then
-            kill "$target" 2>/dev/null || :
-        elif [ "$count" -ge "$stop_attempts" ]; then
-            stop_forced=yes
-            kill -9 "$target" 2>/dev/null || :
-            return 0
-        fi
         sleep 0.1
         count=$((count + 1))
     done
@@ -198,14 +226,13 @@ stop_browser() {
         # This works even after the launcher exits or loses its profile lock.
         supervisor_pid=$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null || :)
         supervisor_started=$(cat "$SUPERVISOR_START_FILE" 2>/dev/null || :)
-        stop_pid "$supervisor_pid" "$supervisor_started" 65 || stop_unverified=yes
+        stop_pid "$supervisor_pid" "$supervisor_started" 65 "$LAUNCH_STOP_FILE" || stop_unverified=yes
     else
         # Recover a browser created before supervised launches were added.
         pid=$(cat "$PID_FILE" 2>/dev/null || :)
         expected=$(cat "$START_FILE" 2>/dev/null || :)
         if [ -n "$profile" ] && { ! valid_pid "$pid" || [ -z "$expected" ]; }; then
-            lock_pid=$(lock_owner_pid "$profile")
-            if valid_pid "$lock_pid"; then
+            if lock_owner_may_be_live "$profile"; then
                 # The lock alone cannot distinguish a recycled PID from
                 # the browser that created this profile.
                 printf '%s\n' "test-browser: cannot verify the profile lock owner's launch generation" >&2
@@ -214,9 +241,11 @@ stop_browser() {
         fi
         if owned_pid "$pid" "$profile" "$expected"; then
             stop_pid "$pid" "$expected" || return 1
-        elif [ "$?" -eq 2 ]; then
-            cannot_verify_process
-            return 1
+        else
+            case "$?" in
+                2) cannot_verify_process; return 1 ;;
+                3) cannot_verify_legacy_process; return 1 ;;
+            esac
         fi
         wpid=$(cat "$WRAPPER_PID_FILE" 2>/dev/null || :)
         wstarted=$(cat "$WRAPPER_START_FILE" 2>/dev/null || :)
@@ -237,6 +266,27 @@ stop_browser() {
         fi
     fi
     [ "$stop_unverified" = no ] || return 1
+    if [ -z "$IMMEDIATE_PID" ] && [ "$cleanup_status" -ne 0 ]; then return "$cleanup_status"; fi
+    if [ -f "$SUPERVISOR_PID_FILE" ]; then
+        browser_pid=$(cat "$PID_FILE" 2>/dev/null || :)
+        supervisor_pid=$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null || :)
+        browser_started=$(cat "$START_FILE" 2>/dev/null || :)
+        if valid_pid "$browser_pid" && [ "$browser_pid" != "$supervisor_pid" ]; then
+            browser_status=0
+            same_process "$browser_pid" "$browser_started" || browser_status=$?
+            case "$browser_status" in
+                0) printf '%s\n' 'test-browser: browser is still running after supervisor exit. Browser state was preserved' >&2
+                   return 1 ;;
+                2) cannot_verify_process; return 1 ;;
+                3) cannot_verify_legacy_process; return 1 ;;
+            esac
+        elif [ -z "$IMMEDIATE_PID" ] && lock_owner_may_be_live "$profile"; then
+            # No adopted owner survived in the records, and this shell did
+            # not reap the supervisor. Keep the lock as evidence, never signal it.
+            printf '%s\n' "test-browser: cannot verify the profile lock owner's launch generation. Browser state was preserved" >&2
+            return 1
+        fi
+    fi
     case "$profile" in
         "$STATE_ROOT"/profile.*) rm -rf "$profile" ;;
     esac

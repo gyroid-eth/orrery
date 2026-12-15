@@ -33,6 +33,30 @@ def test_old_roster_still_uses_compatibility_annotations():
     assert json.loads(prepare_agents_payload(payload, {'BuilderFixture': label}))['agents'][0]['annot'] == label
 
 
+@pytest.mark.parametrize("case,reads", [("inline", 0), ("mixed", 1)])
+def test_roster_proxy_reads_compatibility_annotations_only_when_needed(monkeypatch, case, reads):
+    from test_proxy_coalesce import FakeDashboard, run
+
+    rows = [{"name": "Kid", "annot": None}, {"name": "Mom", "annot": {"role": "builder"}}]
+    roster = {"agents": rows}
+    if case == "mixed":
+        del rows[0]["annot"]
+    monkeypatch.setattr("test_proxy_coalesce.AGENTS", roster)
+    dash = FakeDashboard(delay=0)
+
+    async def scenario(get, *_):
+        return await get("/telemetry/agents?scope=live")
+
+    status, result = run(scenario, dash)
+    assert status == 200
+    assert dash.asked_for("/api/annotations") == reads
+    if case == "mixed":
+        assert result["agents"][0]["annot"]["role"] == "reader"
+    else:
+        assert result["agents"][0]["annot"] is None
+    assert result["agents"][1]["annot"] == {"role": "builder"}
+
+
 @asynccontextmanager
 async def legacy_annotation_proxy(monkeypatch, *, hold_first_read=False, status=200):
     """API 37 rows omit annot; annotation reads may capture a delayed snapshot."""
