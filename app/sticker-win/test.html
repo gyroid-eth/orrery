@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ORRERY Stickers — Browser Test Harness</title>
+    <link rel="stylesheet" href="../../bridge/fonts.css" />
+    <link rel="stylesheet" href="stickers.css" />
+    <style>
+      body {
+        background:
+          radial-gradient(circle at 20% 20%, rgba(72, 95, 148, 0.55), transparent 55%),
+          radial-gradient(circle at 80% 75%, rgba(102, 74, 130, 0.45), transparent 55%),
+          linear-gradient(135deg, #27375b 0%, #3d4870 50%, #4d456b 100%);
+        overflow: hidden;
+      }
+
+      .test-toolbar {
+        position: fixed;
+        left: 16px;
+        top: 16px;
+        z-index: 100;
+        width: 340px;
+        padding: 14px;
+        border-radius: 12px;
+        background: rgba(14, 18, 26, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        color: #e6e8ef;
+        font-size: 12px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      }
+
+      body.is-headless .test-toolbar {
+        display: none;
+      }
+
+      .test-toolbar h1 {
+        margin: 0 0 10px;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+
+      .test-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+
+      .test-btn {
+        padding: 5px 9px;
+        border-radius: 7px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(255, 255, 255, 0.08);
+        color: #f0f2f7;
+        font-size: 11px;
+        cursor: pointer;
+      }
+
+      .test-btn:hover {
+        background: rgba(255, 255, 255, 0.16);
+      }
+
+      .test-btn.is-active {
+        border-color: rgb(242, 182, 90);
+        color: rgb(242, 182, 90);
+      }
+
+      .test-log {
+        max-height: 180px;
+        overflow-y: auto;
+        padding: 8px;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.35);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        line-height: 1.45;
+        color: #b7c2d6;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <aside class="test-toolbar" id="toolbar">
+      <h1>ORRERY Stickers — Scenarios</h1>
+      <div class="test-buttons" id="scenario-buttons">
+        <button class="test-btn" data-scenario="single">1枚（畳み）</button>
+        <button class="test-btn" data-scenario="single_open">1枚（展開・返信）</button>
+        <button class="test-btn" data-scenario="sent">1枚（送信済）</button>
+        <button class="test-btn" data-scenario="file">1枚（ファイル付）</button>
+        <button class="test-btn" data-scenario="three">3枚（別機械・赤点）</button>
+        <button class="test-btn" data-scenario="long">長文・折り返し</button>
+        <button class="test-btn" data-scenario="code">コード枠</button>
+        <button class="test-btn" data-scenario="folded">端バッジ</button>
+        <button class="test-btn" data-scenario="demo">Demo マスク</button>
+      </div>
+      <div class="test-buttons">
+        <button class="test-btn" id="btn-accept">Mock Reply: Accepted</button>
+        <button class="test-btn" id="btn-refuse">Mock Reply: Refused</button>
+        <button class="test-btn" id="btn-attach">Mock Pick File</button>
+        <button class="test-btn" id="btn-demo-block">Demo Blocked</button>
+      </div>
+      <div class="test-log" id="event-log">Ready.</div>
+    </aside>
+
+    <div id="sticker-root" class="sticker-stage"></div>
+
+    <script src="../../bridge/demo_mask.js"></script>
+    <script src="stickers.js"></script>
+    <script>
+      (function () {
+        'use strict';
+
+        const logEl = document.getElementById('event-log');
+        const params = new URLSearchParams(location.search);
+        if (params.get('headless') === '1') {
+          document.body.classList.add('is-headless');
+        }
+
+        function appendLog(ev) {
+          const line = JSON.stringify(ev);
+          logEl.textContent = line + '\n' + logEl.textContent.slice(0, 3000);
+        }
+
+        function viewportBounds(extra = {}) {
+          return {
+            width: extra.width || 402,
+            workWidth: window.innerWidth,
+            workHeight: window.innerHeight,
+            padding: 8,
+          };
+        }
+
+        const SCENARIOS = {
+          single: () => ({
+            agent: 'SampleCurie',
+            provider: 'anthropic',
+            readerAvailable: true,
+            bounds: viewportBounds(),
+            demo: { active: false },
+            items: [
+              {
+                id: 'q1',
+                text: '先月の実績も重ねますか？',
+                detail: 'SampleHopper から先月分の集計が届きました。',
+                color: 'mint',
+                eventID: '101',
+                eventTime: '2026-12-15T14:03:00Z',
+              },
+            ],
+          }),
+          single_open: () => ({
+            agent: 'SampleCurie',
+            provider: 'anthropic',
+            readerAvailable: true,
+            selected: 'q1',
+            bounds: viewportBounds(),
+            demo: { active: false },
+            items: [
+              {
+                id: 'q1',
+                text: '先月の実績も重ねますか？',
+                detail: 'SampleHopper から先月分の集計が届きました。',
+                color: 'mint',
+                eventID: '101',
+                eventTime: '2026-12-15T14:03:00Z',
+                draft: 'はい、点線で',
+              },
+            ],
+          }),
+          sent: () => ({
+            agent: 'SampleCurie',
+            provider: 'anthropic',
+            readerAvailable: true,
+            selected: 'q1',
+            bounds: viewportBounds(),
+            demo: { active: false },
+            items: [
+              {
+                id: 'q1',
+                text: '先月の実績も重ねますか？',
+                detail: 'SampleHopper から先月分の集計が届きました。',
+                color: 'mint',
+                eventID: '101',
+                eventTime: '2026-12-15T14:03:00Z',
+                sendState: 'accepted',
+                sendStatus: 'Sent',
+              },
+            ],
+          }),
+          file: () => ({
+            agent: 'SampleCurie',
+            provider: 'anthropic',
+            readerAvailable: true,
+            selected: 'q1',
+            bounds: viewportBounds(),
+            demo: { active: false },
+            items: [
+              {
+                id: 'q1',
+                text: '先月の実績を点線で追加しました。',
+                file: '/example/reports/月次レポート.pdf',
+                color: 'mint',
+                eventID: '102',
+                eventTime: '2026-12-15T14:03:00Z',
+              },
+            ],
+          }),
+          three: () => ({
+            agent: 'SampleBell',
+            provider: 'google',
+            readerAvailable: true,
+            bounds: viewportBounds(),
+            demo: { active: false },
+            items: [
+              {
+                id: 'r1',
+                text: '集計表もレポートに添えますか？',
+                detail: 'CSV と表形式のどちらを添えるか確認したいです。',
+                forwardedFrom: 'SampleHopper@Cluster',
+                forwardedProvider: 'deepseek',
+                color: 'coral',
+              },
+              {
+                id: 'l2',
+                text: '週ごとの比較も作りますか？',
+                detail: '直近 4 週間の比較表を作成できます。',
+                color: 'blue',
+                eventID: '103',
+                eventTime: '2026-12-15T14:03:00Z',
+              },
+              {
+                id: 'r3',
+                text: 'PDF の表示を確認しました。',
+                detail: '余白とフォントの崩れはありません。',
+                forwardedFrom: 'SampleWatt@Lab',
+                forwardedProvider: 'openai',
+                color: 'mint',
+              },
+            ],
+          }),
+          long: () => ({
+            agent: 'VeryLongRelayAgentName0123456789',
+            provider: 'qwen',
+            readerAvailable: false,
+            selected: 'long1',
+            bounds: viewportBounds({ width: 330 }),
+            demo: { active: false },
+            items: [
+              {
+                id: 'long1',
+                text: '2行以上に折り返す長めの質問です。別の経由名や長いファイル名が狭い幅（330px）でも重ならず読めますか？',
+                detail: '日本語の長文詳細テキストです。区切り線・ボタン・返信欄が狭い幅でも崩れずに下に押し出されることを確認します。',
+                forwardedFrom: 'SampleNewton@lab-node',
+                forwardedProvider: 'glm',
+                color: 'gold',
+              },
+              {
+                id: 'long2',
+                text: '2枚目の長い質問文です。文字単位折り返しと高さ計算が重ならないか確認します。',
+                color: 'blue',
+              },
+            ],
+          }),
+          code: () => ({
+            agent: 'SampleNewton',
+            provider: 'openai',
+            readerAvailable: true,
+            selected: 'c1',
+            bounds: viewportBounds(),
+            demo: { active: false },
+            items: [
+              {
+                id: 'c1',
+                text: 'このコマンドを実行して確認しますか？',
+                detail: 'Check /example/report.json before running. `$ echo \'SampleAgent\' /example/report.json`',
+                file: '/example/docs/notes.md',
+                color: 'gold',
+                eventID: '104',
+                eventTime: '2026-12-15T14:03:00Z',
+                files: [
+                  { path: '/example/docs/notes.md', name: 'notes.md', sourceVersion: '1:1:10:1:0' },
+                ],
+              },
+            ],
+          }),
+          folded: () => ({
+            agent: 'SampleTuring',
+            provider: 'google',
+            readerAvailable: true,
+            folded: true,
+            bounds: viewportBounds(),
+            demo: { active: false },
+            items: [
+              { id: 'f1', text: '1つ目の質問', color: 'coral' },
+              { id: 'f2', text: '2つ目の質問', color: 'mint' },
+            ],
+          }),
+          demo: () => ({
+            agent: 'SampleCurie',
+            provider: 'anthropic',
+            readerAvailable: true,
+            selected: 'd1',
+            bounds: viewportBounds(),
+            demo: {
+              active: true,
+              blocked: false,
+              users: ['sampleuser'],
+              hosts: ['examplehost'],
+              words: ['SampleCurie', 'SampleHopper', '秘密計画'],
+              hideLocations: true,
+            },
+            items: [
+              {
+                id: 'd1',
+                text: '秘密計画の集計を /Users/sampleuser/report.pdf に保存しますか？',
+                detail: 'Check /Users/sampleuser/report.pdf on examplehost then reply. `$ echo \'SampleCurie\' /Users/sampleuser/report.pdf`',
+                file: '/Users/sampleuser/report.pdf',
+                color: 'mint',
+                draft: 'SampleHopper に確認済み',
+                files: [
+                  { path: '/Users/sampleuser/report.pdf', name: 'SampleCurie-report.pdf', sourceVersion: '1:2:3:4:5' },
+                ],
+              },
+            ],
+          }),
+        };
+
+        let lastReplyId = null;
+        window.OrreryStickers.onEvent = (ev) => {
+          appendLog(ev);
+          if (ev.type === 'reply') {
+            lastReplyId = ev.id;
+          } else if (ev.type === 'pick_files') {
+            window.OrreryStickers.addFiles(ev.id, [
+              { path: '/example/attachments/sample-log.txt', name: 'sample-log.txt', sourceVersion: '1:99:42:1:0' },
+            ]);
+          }
+        };
+
+        function loadScenario(name) {
+          const factory = SCENARIOS[name] || SCENARIOS.single;
+          for (const btn of document.querySelectorAll('#scenario-buttons .test-btn')) {
+            btn.classList.toggle('is-active', btn.dataset.scenario === name);
+          }
+          window.OrreryStickers.render(factory());
+          const snap = window.OrreryStickers.getSnapshot();
+          lastReplyId = snap.selected || snap.orderedIds[0] || null;
+        }
+
+        document.getElementById('scenario-buttons').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-scenario]');
+          if (btn) loadScenario(btn.dataset.scenario);
+        });
+
+        document.getElementById('btn-accept').addEventListener('click', () => {
+          const id = lastReplyId || window.OrreryStickers.getSnapshot().selected;
+          if (id) window.OrreryStickers.setReplyStatus(id, 'accepted');
+        });
+
+        document.getElementById('btn-refuse').addEventListener('click', () => {
+          const id = lastReplyId || window.OrreryStickers.getSnapshot().selected;
+          if (id) window.OrreryStickers.setReplyStatus(id, 'refused');
+        });
+
+        document.getElementById('btn-attach').addEventListener('click', () => {
+          const id = window.OrreryStickers.getSnapshot().selected;
+          if (id) {
+            window.OrreryStickers.addFiles(id, [
+              { path: '/example/attachments/extra-' + Date.now() + '.csv', sourceVersion: '1:2:3:4:5' },
+            ]);
+          }
+        });
+
+        document.getElementById('btn-demo-block').addEventListener('click', () => {
+          window.OrreryStickers.applyDemo({ active: true, blocked: true });
+        });
+
+        function runNonZeroOriginSelfTest() {
+          const S = window.OrreryStickers;
+          const prevHandler = S.onEvent;
+          const assertions = [];
+          const assert = (cond, msg) => {
+            if (!cond) throw new Error('SELFTEST FAIL: ' + msg);
+            assertions.push(msg);
+          };
+          // Simulate non-zero tight window at physical x=1054, y=168 with dpr=2.4 (os_scale=2.0, k=1.2)
+          const dpr = 2.4;
+          let winPos = { x: 1054 / dpr, y: 168 / dpr, w: 402, h: 291 };
+          const workArea = { x: 0, y: 0, width: 3840 / dpr, height: 2160 / dpr };
+          const dragEvents = [];
+          S.onEvent = (ev) => {
+            dragEvents.push(ev);
+            if (ev.type === 'drag_state' && ev.kind === 'card' && ev.dragging === true) {
+              S.beginDragArea({ ...workArea, windowX: winPos.x, windowY: winPos.y });
+            } else if (ev.type === 'resize') {
+              if (typeof ev.globalX === 'number' && typeof ev.globalY === 'number') {
+                winPos.x = ev.globalX;
+                winPos.y = ev.globalY;
+              } else if (typeof ev.deltaX === 'number' && typeof ev.deltaY === 'number') {
+                winPos.x += ev.deltaX;
+                winPos.y += ev.deltaY;
+              }
+              winPos.w = ev.width;
+              winPos.h = ev.height;
+            }
+          };
+          S.render({
+            agent: 'SampleBell',
+            provider: 'google',
+            items: [
+              { id: 's1', text: 'First question?', color: 'coral' },
+              { id: 's2', text: 'Second question?', color: 'blue' },
+              { id: 's3', text: 'Third question?', color: 'mint' },
+            ],
+          });
+          const el = (sel) => document.querySelector(sel);
+          const drag = (target, dx, dy) => {
+            const r = target.getBoundingClientRect();
+            const sx = Math.round(r.left + r.width / 2);
+            const sy = Math.round(r.top + r.height / 2);
+            target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, screenX: sx, screenY: sy, clientX: sx, clientY: sy }));
+            target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, screenX: sx + dx, screenY: sy + dy, clientX: sx + dx, clientY: sy + dy }));
+            target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, screenX: sx + dx, screenY: sy + dy, clientX: sx + dx, clientY: sy + dy }));
+          };
+          const checkInside = (tag) => {
+            for (const node of [el('.sticker-header'), el('.sticker-card[data-id="s1"]'), el('.sticker-card[data-id="s2"]'), el('.sticker-card[data-id="s3"]')]) {
+              const r = node.getBoundingClientRect();
+              assert(r.left >= -0.5 && r.right <= winPos.w + 0.5 && r.top >= -0.5 && r.bottom <= winPos.h + 0.5, `${tag} inside ${winPos.w}x${winPos.h}`);
+            }
+          };
+          drag(el('.sticker-card[data-id="s1"]'), 0, 210);
+          assert(S.getSnapshot().orderedIds.join(',') === 's2,s3,s1', 'reorder order');
+          assert(el('.sticker-card[data-id="s1"]').getBoundingClientRect().left === 0, 'reorder x=0 inside window');
+          checkInside('reorder');
+          drag(el('.sticker-card[data-id="s1"]'), -160, -20);
+          assert(S.getSnapshot().detachedIds.includes('s1') && el('.sticker-card[data-id="s1"]').getBoundingClientRect().left === 0, 'detach x=0');
+          checkInside('detach');
+          const r1 = el('.sticker-card[data-id="s1"]').getBoundingClientRect();
+          const r2 = el('.sticker-card[data-id="s2"]').getBoundingClientRect();
+          drag(el('.sticker-card[data-id="s2"]'), Math.round(r1.left - r2.left + 8), Math.round(r1.bottom + 3 - r2.top + 5));
+          assert(S.getSnapshot().chains.some(([a, b]) => a === 's1' && b === 's2'), 'snap chain');
+          checkInside('snap');
+          // Verify no expiry auto-close timers and reemitLayout works without losing cards/drafts
+          S.toggleExpand('s1');
+          const ta = el('.sticker-card[data-id="s1"] .sticker-reply-textarea');
+          ta.value = 'テスト下書き';
+          ta.dispatchEvent(new Event('input', { bubbles: true }));
+          const resizeBefore = dragEvents.filter((e) => e.type === 'resize').length;
+          S.reemitLayout();
+          const lastResize = dragEvents.filter((e) => e.type === 'resize').pop();
+          assert(dragEvents.filter((e) => e.type === 'resize').length === resizeBefore + 1 && typeof lastResize.dpr === 'number', 'reemitLayout emits resize with dpr');
+          assert(el('.sticker-card[data-id="s1"] .sticker-reply-textarea').value === 'テスト下書き', 'reemitLayout preserves draft');
+          S.setReplyStatus('s1', 'accepted');
+          assert(el('.sticker-card[data-id="s1"] .sticker-reply-textarea').value === '' && el('.sticker-card[data-id="s1"] .sticker-reply-textarea').readOnly, 'accepted clears draft and locks');
+          el('.sticker-card[data-id="s3"] .sticker-close-btn').click();
+          assert(S.getSnapshot().orderedIds.length === 0 && S.getSnapshot().detachedIds.length === 2, 'close dismisses only targeted card');
+          // Verify agent:null peer-only rendering (no via, no provider badge, neutral initials even for SampleCurie@...) & applyDemo contract
+          S.render({
+            agent: null,
+            items: [
+              { id: 'peer1', text: 'Cross-instance question', forwardedFrom: 'SampleCurie@inst-2', color: 'blue' },
+            ],
+          });
+          S.toggleExpand('peer1');
+          const peerCard = el('.sticker-card[data-id="peer1"]');
+          assert(S.getSnapshot().agent === null, 'agent:null stays null');
+          assert(!peerCard.querySelector('.sticker-relay'), 'peerOnly omits via text');
+          assert(!peerCard.querySelector('.sticker-reply'), 'forwarded omits reply input');
+          assert(peerCard.querySelector('.sticker-relay-btn').textContent === 'Remote only' && peerCard.querySelector('.sticker-relay-btn').disabled, 'peerOnly shows disabled Remote only pill');
+          assert(peerCard.querySelector('.sticker-provider-badge').hidden === true, 'cross-instance without provider hides provider badge');
+          assert(!peerCard.querySelector('.sticker-avatar-img') && peerCard.querySelector('.sticker-avatar-initials').textContent === 'SC', 'agent:null uses neutral initials instead of bundled portrait');
+          S.applyDemo({ active: true, blocked: false, users: [], hosts: ['inst-2'], words: ['SampleCurie'], hideLocations: false });
+          assert(!el('.sticker-card[data-id="peer1"] .sticker-name').textContent.includes('SampleCurie'), 'applyDemo active masks sender');
+          // Partial payload while Demo toggling fails closed
+          S.applyDemo({ active: true });
+          assert(S.getSnapshot().folded === true && el('.sticker-card[data-id="peer1"]').hidden === true, 'partial Demo active fails closed (folded+hidden)');
+          assert(el('.sticker-card[data-id="peer1"] .sticker-question').textContent === '' && el('.sticker-card[data-id="peer1"] .sticker-name').textContent === '', 'partial Demo active clears raw DOM text');
+          // Missing OrreryDemoMask fails closed even when blocked:false
+          const savedMaskApi = window.OrreryDemoMask;
+          window.OrreryDemoMask = undefined;
+          S.applyDemo({ active: true, blocked: false, users: [], hosts: ['inst-2'], words: ['SampleCurie'], hideLocations: false });
+          assert(S.getSnapshot().folded === true && el('.sticker-card[data-id="peer1"] .sticker-question').textContent === '', 'missing OrreryDemoMask fails closed');
+          window.OrreryDemoMask = savedMaskApi;
+          S.applyDemo({ active: false, blocked: false, users: [], hosts: [], words: [], hideLocations: false });
+          assert(S.getSnapshot().folded === false && el('.sticker-card[data-id="peer1"]').hidden === false && el('.sticker-card[data-id="peer1"] .sticker-name').textContent === 'SampleCurie@inst-2', 'applyDemo off restores unfolded card and sender');
+          S.onEvent = prevHandler;
+          return { ok: true, count: assertions.length, assertions };
+        }
+
+        window.runStickerSelfTest = runNonZeroOriginSelfTest;
+
+        if (params.get('selftest') === '1') {
+          let out;
+          try {
+            out = runNonZeroOriginSelfTest();
+          } catch (err) {
+            out = { ok: false, error: String(err && err.stack ? err.stack : err) };
+          }
+          window.OrreryStickers.onEvent = null;
+          const resEl = document.createElement('pre');
+          resEl.id = 'selftest-result';
+          resEl.textContent = JSON.stringify(out);
+          document.body.appendChild(resEl);
+          document.body.dataset.selftest = out.ok ? 'PASS' : 'FAIL';
+        } else {
+          loadScenario(params.get('scenario') || 'single');
+        }
+      })();
+    </script>
+  </body>
+</html>

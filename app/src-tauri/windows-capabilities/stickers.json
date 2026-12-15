@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "stickers",
+  "description": "Capability for the floating sticker stack window served by the local backend. Only whitelisted sticker commands are granted; the window cannot choose a destination or file path.",
+  "windows": [
+    "sticker-*"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-sticker-reply",
+    "allow-sticker-close",
+    "allow-sticker-open-reader",
+    "allow-sticker-resize",
+    "allow-sticker-ui"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:8791/*",
+      "http://localhost:8791/*"
+    ]
+  }
+}

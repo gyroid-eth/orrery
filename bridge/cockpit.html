@@ -4233,7 +4233,13 @@ if(demoMaskWords){
 const demoModeToggle=document.getElementById('demoModeToggle');
 if(demoModeToggle){
   demoModeToggle.checked=OrreryDemo.on;
-  demoModeToggle.addEventListener('change',()=>OrreryDemo.reloadFor(demoModeToggle.checked));
+  demoModeToggle.addEventListener('change',async ()=>{
+    const on=demoModeToggle.checked;
+    const invoke=typeof appInvoke==='function'?appInvoke():null;
+    if(on&&invoke)try{await invoke('sticker_demo',{demo:stickerMaskBlocked()});}catch{}
+    const ok=await OrreryDemo.reloadFor(on);
+    if(ok===false)await syncStickerDemo(invoke);
+  });
 }
 terminalAutoShrinkToggle.addEventListener('change',()=>{
   terminalAutoShrink=terminalAutoShrinkToggle.checked;
@@ -7364,6 +7370,10 @@ if(soloSession){
     };
     tauriEvents.listen('orrery://sticker-reader',event=>openStickerReader(event.payload))
       .catch(()=>{/* The desktop app may not support sticker navigation. */});
+    tauriEvents.listen('orrery://sticker-reply',event=>receiveStickerReply(event.payload))
+      .catch(()=>{/* The desktop app may not support sticker replies. */});
+    tauriEvents.listen('orrery://sticker-closed',event=>receiveStickerClosed(event.payload))
+      .catch(()=>{/* The desktop app may not support sticker windows. */});
     tauriEvents.listen('orrery://pane-window-closed',event=>{
       const payload=event&&event.payload||{};
       const session=payload.session;
@@ -7407,6 +7417,7 @@ function handle(msg){
     }
   }
   switch(msg.type){
+    case 'sticker-display':receiveStickerDisplay(msg);break;
     case 'input-ack':receiveComposerAck(msg);break;
     case 'approval':readerApproval?.receive(msg);promptCard.refresh();break;
     case 'session-action-restart':{
@@ -7508,6 +7519,7 @@ function connect(){
   const nextSocket=new WebSocket(wsUrl);socket=nextSocket;
   nextSocket.addEventListener('open',()=>{if(socket===nextSocket){
     setLink('open','live');noteStartupSocketState(true);scheduleFit();document.dispatchEvent(new Event('oc:reader-connection'));
+    if(typeof registerStickerMain==='function')registerStickerMain(nextSocket);
   }});
   nextSocket.addEventListener('message',event=>{
     if(socket!==nextSocket)return;
@@ -7521,6 +7533,7 @@ function connect(){
     readerApproval?.disconnected();
     readerActivity?.disconnected();
     if(event.code===1012)occupiedSessions().forEach(noteBackendClosed);
+    if(typeof stickerRecords==='object')stickerRecords.clear();
     attachedSessions.clear();requestedSessions.clear();
     sessionGroups.forEach((_,session)=>{if(!remoteTabs.has(session))setGroupState(session,'closed');});
     refreshHeaderStats();setLink('closed','disconnected');scheduleReconnect();
@@ -17060,6 +17073,199 @@ async function sendStickerReply({session:name,pin,text,question,files}){
     {manageDraft:false,quiet:true,sticker:true});
   if(approval)return {status:'approval'};
   return {status:result?.status||'unknown'};
+}
+const stickerRecords=new Map();
+const stickerMaskOff=()=>({active:false,blocked:false,users:[],hosts:[],words:[],hideLocations:false});
+async function syncStickerDemo(invoke=appInvoke()){
+  if(!invoke)return;
+  if(!OrreryDemo?.on){
+    try{await invoke('sticker_demo',{demo:stickerMaskOff()});}catch{}
+    return;
+  }
+  let config=null;
+  try{config=await stickerDemoMask();}catch{}
+  try{await invoke('sticker_demo',{demo:config||stickerMaskBlocked()});}catch{}
+}
+async function registerStickerMain(target){
+  const invoke=appInvoke();
+  if(!invoke||target!==socket)return;
+  await syncStickerDemo(invoke);
+  if(target!==socket)return;
+  for(let attempt=0;attempt<2;attempt++){
+    let registration=null;
+    try{registration=await invoke('sticker_registration_token');}catch{return;}
+    if(target!==socket||target.readyState!==WebSocket.OPEN)return;
+    if(registration&&typeof registration.boot==='string'&&typeof registration.token==='string'&&
+       registration.boot&&registration.token){
+      target.send(JSON.stringify({type:'sticker-register',boot:registration.boot,token:registration.token}));
+      return;
+    }
+  }
+}
+const stickerMaskBlocked=()=>({active:true,blocked:true,users:[],hosts:[],words:[],hideLocations:false});
+async function stickerDemoMask(){
+  if(!OrreryDemo?.on)return null;
+  try{
+    const response=await fetch('/telemetry/identity',{cache:'no-store'});
+    if(!response.ok)return stickerMaskBlocked();
+    const identity=await response.json();
+    if(!identity||!Array.isArray(identity.users)||!Array.isArray(identity.hosts))
+      return stickerMaskBlocked();
+    const extra=OrreryDemo.parseWords?OrreryDemo.parseWords(new URLSearchParams(location.search).get('mask')||''):[];
+    const words=[...new Set([...(OrreryDemo.storedWords?.()||[]),...extra])];
+    return {active:true,blocked:false,users:identity.users,hosts:identity.hosts,words,
+      hideLocations:Boolean(OrreryDemo.storedLocations?.())};
+  }catch{return stickerMaskBlocked();}
+}
+function stickerLocalInstances(agent){
+  const ids=new Set();
+  if(typeof agent?.mail_instance_id==='string'&&agent.mail_instance_id)ids.add(agent.mail_instance_id);
+  try{
+    const snap=peekPeerSnapshot();
+    const localMachine=Array.isArray(snap?.machines)?snap.machines.find(m=>m&&m.isLocal):null;
+    if(typeof localMachine?.mail_instance_id==='string'&&localMachine.mail_instance_id)
+      ids.add(localMachine.mail_instance_id);
+  }catch{}
+  return ids;
+}
+function stickerSenderIsLocal(agent,sender){
+  const instance=typeof sender?.instance==='string'?sender.instance:'';
+  return Boolean(instance&&stickerLocalInstances(agent).has(instance));
+}
+function stickerForwardedFrom(sender){
+  const agentPart=(String(sender?.name||'Peer').replace(/[^A-Za-z0-9_-]/g,'_').slice(0,32)||'Peer');
+  const machinePart=(String(sender?.instance||'peer').replace(/[^A-Za-z0-9_.:-]/g,'-').slice(0,64)||'peer');
+  return `${agentPart}@${machinePart}`;
+}
+async function stickerDisplayRequest(record,agent,sender){
+  const demo=Boolean(OrreryDemo?.on);
+  const maskText=value=>typeof value==='string'&&demo&&OrreryDemo?.mask?OrreryDemo.mask(value):value;
+  const mask=await stickerDemoMask();
+  const canMask=mask&&!mask.blocked;
+  if(record.local===false){
+    const forwardedFrom=stickerForwardedFrom(sender);
+    const item={id:record.requestId,
+      text:demo&&!canMask?maskText(record.question):record.question,
+      forwardedFrom};
+    if(record.detail)item.detail=demo&&!canMask?maskText(record.detail):record.detail;
+    const request={
+      requestId:record.requestId,
+      agent:null,
+      title:demo?maskText(forwardedFrom):forwardedFrom,
+      items:[item],
+      replyReady:false,
+      attachmentsEnabled:false,
+    };
+    if(demo&&mask)request.mask=mask;
+    return request;
+  }
+  const {provider}=providerPresentation(agent||{});
+  const item={id:record.requestId,
+    text:demo&&!canMask?maskText(record.question):record.question};
+  if(record.detail)item.detail=demo&&!canMask?maskText(record.detail):record.detail;
+  const displayName=maskText(agent?.name||record.agent);
+  const request={
+    requestId:record.requestId,
+    agent:agent?.name||record.agent,
+    provider:provider&&provider.asset?provider.asset:undefined,
+    title:displayName,
+    items:[item],
+    replyReady:true,
+    attachmentsEnabled:false,
+  };
+  if(demo){
+    request.displayAgent=displayName;
+    if(mask)request.mask=mask;
+  }
+  if(record.portrait)request.face=record.portrait;
+  return request;
+}
+async function receiveStickerDisplay(msg){
+  const target=socket;
+  const requestId=msg&&typeof msg.request==='string'?msg.request:'';
+  const nonce=msg&&typeof msg.nonce==='string'?msg.nonce:'';
+  const internalId='s'+String(nonce||'').toLowerCase().slice(0,32);
+  const fail=error=>{
+    stickerRecords.delete(internalId);
+    if(target&&target===socket&&target.readyState===WebSocket.OPEN)
+      target.send(JSON.stringify({type:'sticker-show-failed',request:requestId,nonce,error:String(error||'display_failed')}));
+  };
+  if(!requestId||!/^[0-9a-f]{64}$/i.test(nonce)||!msg.sender||typeof msg.sender.name!=='string'||
+     typeof msg.question!=='string'||!msg.question.trim()||(msg.detail!=null&&typeof msg.detail!=='string')){
+    fail('invalid');return;
+  }
+  const agent=currentAgentNamed(msg.sender.name);
+  if(!agent||(Number.isInteger(msg.sender.id)&&agent.mail_agent_id!==msg.sender.id&&agent.agent_id!==msg.sender.id)){
+    fail('unknown_sender');return;
+  }
+  const local=stickerSenderIsLocal(agent,msg.sender);
+  // Rust, windows, replies and close use this display-scoped id. The Mail
+  // request id is used only in the shown/show-failed acknowledgement, so a
+  // stale native window from before a backend restart cannot capture a new
+  // sender's sticker when both happen to use the same request id.
+  const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
+    agent:agent.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local};
+  stickerRecords.set(internalId,record);
+  if(local){
+    try{
+      const state=await sendStickerReply({session:agent.name});
+      if(state&&typeof state.pin==='string')record.pin=state.pin;
+      if(state&&typeof state.face==='string')record.portrait=state.face;
+    }catch{}
+  }
+  if(target!==socket)return;
+  const invoke=appInvoke();
+  let shown=null;
+  if(invoke){
+    try{shown=await invoke('sticker_show',{request:await stickerDisplayRequest(record,agent,msg.sender)});}
+    catch(error){shown={status:'display_failed',error:String(error||'')};}
+  }else shown={status:'display_failed',error:'unavailable'};
+  if(target!==socket)return;
+  if(shown&&shown.status==='shown'){
+    if(target.readyState===WebSocket.OPEN)
+      target.send(JSON.stringify({type:'sticker-shown',request:requestId,nonce}));
+  }else{
+    fail(shown&&shown.error||'display_failed');
+  }
+}
+function stickerReplyRecord(payload){
+  if(!payload)return null;
+  if(typeof payload.requestId==='string'&&stickerRecords.has(payload.requestId))
+    return stickerRecords.get(payload.requestId);
+  if(typeof payload.id==='string'||typeof payload.id==='number'){
+    for(const record of stickerRecords.values())if(record.requestId===String(payload.id))return record;
+  }
+  return null;
+}
+async function receiveStickerReply(payload){
+  const p=payload||{};
+  const record=stickerReplyRecord(p);
+  const text=typeof p.text==='string'?p.text:'';
+  const files=Array.isArray(p.files)?p.files:[];
+  let status='invalid';
+  if(record&&files.length===0){
+    if(typeof record.pin!=='string')status='unavailable';
+    else{
+      try{
+        const result=await sendStickerReply({session:record.agent,pin:record.pin,text,
+          question:record.question,files:[]});
+        status=result&&typeof result.status==='string'?result.status:'unknown';
+      }catch{status='unknown';}
+    }
+  }
+  const invoke=appInvoke();
+  if(invoke)try{await invoke('sticker_reply_result',{
+    requestId:record?record.requestId:(typeof p.requestId==='string'?p.requestId:''),
+    id:p.id,status});}catch{}
+  return status;
+}
+function receiveStickerClosed(payload){
+  const p=payload||{};
+  const record=stickerReplyRecord(p);
+  if(!record)return;
+  stickerRecords.delete(record.requestId);
+  if(socket&&socket.readyState===WebSocket.OPEN)
+    socket.send(JSON.stringify({type:'sticker-closed',request:record.mailRequest,nonce:record.nonce}));
 }
 function readRemoteEntryBase64(file){
   return new Promise((resolve,reject)=>{

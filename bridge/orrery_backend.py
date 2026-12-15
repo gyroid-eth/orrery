@@ -10,6 +10,7 @@ import collections
 import contextlib
 import errno
 import hashlib
+import hmac
 from html import escape as escape_html
 import json
 import logging
@@ -837,6 +838,12 @@ async def close_backend_websockets(app: web.Application) -> None:
     sockets = list(activity.websockets)
     await asyncio.gather(*(asyncio.wait_for(ws.close(code=1001), timeout=3) for ws in sockets),
                          return_exceptions=True)
+
+
+async def close_sticker_bridge(app: web.Application) -> None:
+    bridge = app.get(STICKER_BRIDGE_KEY)
+    if bridge is not None:
+        bridge.close()
 
 
 async def backend_restart_guard(request: web.Request) -> web.Response:
@@ -7198,6 +7205,481 @@ async def _session_list_refresher(
             await peer.send_json(message)
 
 
+STICKER_BRIDGE_ROUTE = "/telemetry/sticker/display"
+STICKER_MAIN_TOKEN_ROUTE = "/telemetry/sticker/main-token"
+STICKER_BRIDGE_DESCRIPTOR = "sticker-bridge.json"
+STICKER_BODY_LIMIT = 8192
+STICKER_SHOWN_TIMEOUT = 3.0
+STICKER_TOKEN_TTL = 60.0
+STICKER_TOKEN_LIMIT = 8
+# Only the pending delivery slot is bounded; displayed stickers never expire.
+STICKER_INFLIGHT_TTL = 600.0
+STICKER_NONCE_TTL = 600.0
+STICKER_RECORD_LIMIT = 256
+STICKER_NONCE_LIMIT = 512
+STICKER_WS_TYPES = frozenset({
+    "sticker-register", "sticker-shown", "sticker-show-failed", "sticker-closed",
+})
+STICKER_WIN_DIR = REPO_ROOT / "app" / "sticker-win"
+
+
+def _sticker_private_dir(*, create: bool) -> Path | None:
+    """Return the owner-only runtime directory or None when it is not safe."""
+    home = Path(os.path.expanduser(os.environ.get("AGENTSTACK_HOME") or "~/.agentstack"))
+    runtime = home / "runtime"
+    try:
+        if home.is_symlink():
+            return None
+        home_stat = os.lstat(home)
+        if (not stat.S_ISDIR(home_stat.st_mode) or home_stat.st_uid != os.getuid()
+                or home_stat.st_mode & 0o022):
+            return None
+        if runtime.is_symlink():
+            return None
+        try:
+            runtime_stat = os.lstat(runtime)
+        except FileNotFoundError:
+            if not create:
+                return None
+            runtime.mkdir(mode=0o700, parents=False)
+            runtime_stat = os.lstat(runtime)
+        if (not stat.S_ISDIR(runtime_stat.st_mode) or runtime_stat.st_uid != os.getuid()
+                or runtime_stat.st_mode & 0o022):
+            return None
+        return runtime
+    except OSError:
+        return None
+
+
+def _sticker_browser_request(request: web.Request) -> bool:
+    if request.headers.get("Origin") is not None:
+        return True
+    return any(name.lower().startswith("sec-fetch-") for name in request.headers)
+
+
+def _sticker_loopback_peer(request: web.Request) -> bool:
+    return request.remote in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+def _sticker_plain(value: Any, limit: int) -> bool:
+    return (isinstance(value, str) and 1 <= len(value) <= limit
+            and not any(ord(ch) < 32 or ord(ch) == 127 for ch in value))
+
+
+@dataclass
+class _StickerActive:
+    peer: WebSocketPeer
+    request: str
+    nonce: str
+    digest: str
+    future: asyncio.Future
+    expires_at: float
+    timer: asyncio.TimerHandle | None = None
+
+
+class StickerBridge:
+    """Display-only bridge from Mail to the one verified Windows main."""
+
+    def __init__(self, port: int):
+        self.port = int(port)
+        self.boot = BACKEND_BOOT_ID
+        self.generation: str | None = None
+        self.secret: str | None = None
+        self._mains: set[WebSocketPeer] = set()
+        self._tokens: collections.OrderedDict[str, float] = collections.OrderedDict()
+        self._nonces: collections.OrderedDict[str, float] = collections.OrderedDict()
+        self._active: _StickerActive | None = None
+        self._records: collections.OrderedDict[str, dict[str, Any]] = collections.OrderedDict()
+        self._closed = False
+        self._remove_stale_descriptor()
+
+    def _remove_stale_descriptor(self) -> None:
+        runtime = _sticker_private_dir(create=False)
+        if runtime is None:
+            return
+        path = runtime / STICKER_BRIDGE_DESCRIPTOR
+        try:
+            info = os.lstat(path)
+        except OSError:
+            return
+        if stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode) and info.st_uid == os.getuid():
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+    @property
+    def main_count(self) -> int:
+        return len(self._mains)
+
+    def mint_token(self) -> dict[str, Any]:
+        now = time.monotonic()
+        self._prune_tokens(now)
+        while len(self._tokens) >= STICKER_TOKEN_LIMIT:
+            self._tokens.popitem(last=False)
+        token = secrets.token_hex(32)
+        self._tokens[token] = now + STICKER_TOKEN_TTL
+        return {"version": 1, "boot": self.boot, "token": token}
+
+    def _prune_tokens(self, now: float) -> None:
+        for token, expiry in list(self._tokens.items()):
+            if expiry <= now:
+                self._tokens.pop(token, None)
+
+    def accept_nonce(self, nonce: str) -> bool:
+        now = time.monotonic()
+        while self._nonces:
+            first, expiry = next(iter(self._nonces.items()))
+            if expiry > now and len(self._nonces) < STICKER_NONCE_LIMIT:
+                break
+            self._nonces.pop(first, None)
+        if nonce in self._nonces:
+            return False
+        self._nonces[nonce] = now + STICKER_NONCE_TTL
+        return True
+
+    def _remove_descriptor(self) -> None:
+        runtime = _sticker_private_dir(create=False)
+        if runtime is None:
+            return
+        path = runtime / STICKER_BRIDGE_DESCRIPTOR
+        try:
+            info = os.lstat(path)
+            if (stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != os.getuid()):
+                return
+            current = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(current, dict) or current.get("generation") != self.generation:
+            return
+        with contextlib.suppress(OSError):
+            path.unlink()
+
+    def _write_descriptor(self) -> bool:
+        runtime = _sticker_private_dir(create=True)
+        if runtime is None or self.generation is None or self.secret is None:
+            return False
+        path = runtime / STICKER_BRIDGE_DESCRIPTOR
+        if path.is_symlink():
+            return False
+        payload = {
+            "version": 1,
+            "generation": self.generation,
+            "secret": self.secret,
+            "url": f"http://127.0.0.1:{self.port}{STICKER_BRIDGE_ROUTE}",
+        }
+        temp_path = None
+        try:
+            fd, temp_name = tempfile.mkstemp(prefix=".sticker-bridge-", dir=str(runtime))
+            temp_path = Path(temp_name)
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, ensure_ascii=False, separators=(",", ":"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp_path, path)
+            temp_path = None
+            return True
+        except OSError:
+            return False
+        finally:
+            if temp_path is not None:
+                with contextlib.suppress(OSError):
+                    temp_path.unlink()
+
+    def _refresh_descriptor(self) -> None:
+        self._remove_descriptor()
+        self.generation = None
+        self.secret = None
+        if len(self._mains) == 1:
+            self.generation = secrets.token_hex(16)
+            self.secret = secrets.token_hex(32)
+            if not self._write_descriptor():
+                self.generation = None
+                self.secret = None
+
+    def _set_record_status(self, request: str, digest: str, status: str) -> None:
+        record = self._records.get(request)
+        if record is not None and record.get("digest") == digest:
+            record["status"] = status
+
+    def _clear_active(self, pending_status: str | None) -> None:
+        active = self._active
+        if active is None:
+            return
+        self._active = None
+        if active.timer is not None:
+            active.timer.cancel()
+            active.timer = None
+        if not active.future.done():
+            status = pending_status or "unconfirmed"
+            active.future.set_result(status)
+            self._set_record_status(active.request, active.digest, status)
+
+    def _expire_active(self, active: _StickerActive) -> None:
+        if self._active is active:
+            self._clear_active("unconfirmed")
+
+    async def _refuse(self, peer: WebSocketPeer, reason: str) -> None:
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(
+                peer.send_json({"type": "sticker-register-rejected", "reason": reason}), 1)
+
+    async def register(self, peer: WebSocketPeer, payload: dict) -> None:
+        if self._closed:
+            return
+        token = payload.get("token")
+        boot = payload.get("boot")
+        if isinstance(token, str) and isinstance(boot, str) and boot == self.boot:
+            expiry = self._tokens.pop(token, None)
+            if expiry is not None and time.monotonic() <= expiry and peer not in self._mains:
+                self._mains.add(peer)
+                self._refresh_descriptor()
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(
+                        peer.send_json({"type": "sticker-registered", "boot": self.boot}), 1)
+                return
+        await self._refuse(peer, "invalid")
+
+    def disconnect(self, peer: WebSocketPeer) -> None:
+        if peer not in self._mains:
+            return
+        self._mains.discard(peer)
+        active = self._active
+        if active is not None and active.peer is peer:
+            self._clear_active("unconfirmed")
+        self._refresh_descriptor()
+
+    async def handle_ws(self, peer: WebSocketPeer, payload: dict) -> None:
+        kind = payload.get("type")
+        if kind == "sticker-register":
+            await self.register(peer, payload)
+            return
+        if peer not in self._mains:
+            return
+        active = self._active
+        request = payload.get("request")
+        nonce = payload.get("nonce")
+        if active is None or active.peer is not peer:
+            return
+        if request != active.request or nonce != active.nonce:
+            return
+        if kind == "sticker-shown":
+            if not active.future.done():
+                active.future.set_result("shown")
+                self._set_record_status(active.request, active.digest, "shown")
+            # The active slot only covers one in-flight delivery. A shown card
+            # stays open in the native window while later stickers can arrive;
+            # closing or expiry is handled by the window, not as a lock here.
+            if self._active is active:
+                self._active = None
+                if active.timer is not None:
+                    active.timer.cancel()
+                    active.timer = None
+        elif kind == "sticker-show-failed":
+            self._clear_active("display_failed")
+        elif kind == "sticker-closed":
+            self._clear_active("display_failed" if not active.future.done() else None)
+
+    async def deliver(self, body: dict, digest: str) -> str:
+        if self._closed:
+            return "app_offline"
+        if not self._mains:
+            return "app_offline"
+        if len(self._mains) > 1:
+            return "display_failed"
+        request = body["request"]
+        record = self._records.get(request)
+        if record is not None:
+            if record.get("digest") != digest:
+                return "id_conflict"
+            status = record.get("status")
+            if status in ("shown", "unconfirmed"):
+                return status
+            if status == "display_failed":
+                record["status"] = None
+        active = self._active
+        if active is not None:
+            if active.expires_at <= time.monotonic():
+                self._clear_active("unconfirmed")
+                active = None
+            elif active.request == request and active.digest == digest:
+                try:
+                    return await asyncio.wait_for(
+                        asyncio.shield(active.future), timeout=STICKER_SHOWN_TIMEOUT)
+                except asyncio.TimeoutError:
+                    return "unconfirmed"
+            else:
+                return "display_failed"
+        peer = next(iter(self._mains))
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+        now = time.monotonic()
+        active = _StickerActive(
+            peer=peer, request=request, nonce=secrets.token_hex(32), digest=digest,
+            future=future, expires_at=now + STICKER_INFLIGHT_TTL,
+        )
+        self._active = active
+        self._records[request] = {"digest": digest, "status": None}
+        while len(self._records) > STICKER_RECORD_LIMIT:
+            self._records.popitem(last=False)
+        active.timer = loop.call_later(STICKER_INFLIGHT_TTL, self._expire_active, active)
+        event = {
+            "type": "sticker-display",
+            "request": request,
+            "nonce": active.nonce,
+            "sender": {
+                "name": body["sender"]["name"],
+                "id": body["sender"]["id"],
+                "instance": body["sender"]["instance"],
+            },
+            "question": body["question"],
+            "detail": body["detail"],
+        }
+        try:
+            await asyncio.wait_for(peer.send_json(event), timeout=1.0)
+        except Exception:
+            self._clear_active("app_offline")
+            return "app_offline"
+        try:
+            result = await asyncio.wait_for(asyncio.shield(future), timeout=STICKER_SHOWN_TIMEOUT)
+        except asyncio.TimeoutError:
+            if not future.done():
+                future.set_result("unconfirmed")
+                self._set_record_status(active.request, active.digest, "unconfirmed")
+            if self._active is active:
+                self._clear_active(None)
+            return "unconfirmed"
+        if result == "display_failed" or result == "app_offline":
+            if self._active is active:
+                self._clear_active(result)
+            return result
+        return result
+
+    def close(self) -> None:
+        self._closed = True
+        self._remove_descriptor()
+        self.generation = None
+        self.secret = None
+        self._clear_active("app_offline")
+        self._tokens.clear()
+        self._mains.clear()
+
+
+STICKER_BRIDGE_KEY = web.AppKey("sticker_bridge", StickerBridge)
+
+
+async def sticker_main_token(request: web.Request) -> web.Response:
+    bridge = request.app[STICKER_BRIDGE_KEY]
+    if _sticker_browser_request(request) or not _sticker_loopback_peer(request):
+        return web.json_response({"status": "invalid"}, status=403)
+    raw = await request.read()
+    if len(raw) > 1024:
+        return web.json_response({"status": "invalid"}, status=413)
+    if raw.strip():
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            return web.json_response({"status": "invalid"})
+        if not isinstance(payload, dict):
+            return web.json_response({"status": "invalid"})
+    return web.json_response(bridge.mint_token())
+
+
+async def sticker_display(request: web.Request) -> web.Response:
+    bridge = request.app[STICKER_BRIDGE_KEY]
+    if _sticker_browser_request(request) or not _sticker_loopback_peer(request):
+        return web.json_response({"status": "invalid"}, status=403)
+    raw = await request.read()
+    if len(raw) > STICKER_BODY_LIMIT:
+        return web.json_response({"status": "invalid"})
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return web.json_response({"status": "invalid"})
+    if not isinstance(body, dict) or set(body) != {
+        "version", "generation", "nonce", "expires", "sender", "request",
+        "question", "detail", "mac",
+    }:
+        return web.json_response({"status": "invalid"})
+    sender = body.get("sender")
+    if (not isinstance(sender, dict)
+            or set(sender) != {"name", "id", "instance"}
+            or not _sticker_plain(sender.get("name"), 128)
+            or type(sender.get("id")) is not int or sender["id"] < 0
+            or type(sender.get("instance")) is not str
+            or len(sender["instance"]) > 128
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in sender["instance"])):
+        return web.json_response({"status": "invalid"})
+    if type(body.get("version")) is not int or body["version"] != 1:
+        return web.json_response({"status": "invalid"})
+    if not isinstance(body.get("generation"), str) or not body["generation"]:
+        return web.json_response({"status": "invalid"})
+    nonce = body.get("nonce")
+    if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-fA-F]{32}", nonce):
+        return web.json_response({"status": "invalid"})
+    expires = body.get("expires")
+    if type(expires) is not int:
+        return web.json_response({"status": "invalid"})
+    request_id = body.get("request")
+    if not _sticker_plain(request_id, 128) or request_id.strip() != request_id:
+        return web.json_response({"status": "invalid"})
+    question = body.get("question")
+    if not _sticker_plain(question, 120) or not question.strip():
+        return web.json_response({"status": "invalid"})
+    detail = body.get("detail")
+    if detail is not None and (not isinstance(detail, str) or len(detail) > 240 or "\x00" in detail):
+        return web.json_response({"status": "invalid"})
+    mac = body.get("mac")
+    if not isinstance(mac, str) or not re.fullmatch(r"[0-9a-f]{64}", mac):
+        return web.json_response({"status": "invalid"})
+    if bridge.generation is None or bridge.secret is None:
+        return web.json_response({"status": "app_offline"})
+    if len(bridge._mains) > 1:
+        return web.json_response({"status": "display_failed"})
+    if body["generation"] != bridge.generation:
+        return web.json_response({"status": "invalid"})
+    unsigned = {key: value for key, value in body.items() if key != "mac"}
+    try:
+        canonical = json.dumps(
+            unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError):
+        return web.json_response({"status": "invalid"})
+    expected_mac = hmac.new(
+        bytes.fromhex(bridge.secret), canonical, hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(mac, expected_mac):
+        return web.json_response({"status": "invalid"})
+    now = int(time.time())
+    if not now <= expires <= now + 10:
+        return web.json_response({"status": "invalid"})
+    if not bridge.accept_nonce(nonce):
+        return web.json_response({"status": "invalid"})
+    digest = hashlib.sha256(json.dumps(
+        {"sender": sender, "request": request_id, "question": question, "detail": detail},
+        sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+    ).encode("utf-8")).hexdigest()
+    return web.json_response({"status": await bridge.deliver(body, digest)})
+
+
+async def serve_sticker_win(request: web.Request) -> web.FileResponse:
+    tail = request.match_info.get("tail", "")
+    if not tail or tail.endswith("/"):
+        tail += "index.html"
+    if "\\" in tail or "\x00" in tail:
+        raise web.HTTPNotFound()
+    base = STICKER_WIN_DIR.resolve()
+    target = (base / tail).resolve()
+    try:
+        target.relative_to(base)
+        info = os.lstat(target)
+    except (OSError, ValueError):
+        raise web.HTTPNotFound() from None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        raise web.HTTPNotFound()
+    return web.FileResponse(target)
+
+
 async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
     response = web.WebSocketResponse(heartbeat=30)
     activity = request.app.get(BACKEND_ACTIVITY_KEY) or BackendActivity()
@@ -7210,6 +7692,7 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
     action_peers = request.app.get(SESSION_ACTION_PEERS_KEY)
     if action_peers is not None:
         action_peers.add(peer)
+    sticker = request.app.get(STICKER_BRIDGE_KEY)
     legacy = isinstance(manager, SessionBridgeManager) and isinstance(tmux_bin, LegacyTargetBoundary)
     refresher: asyncio.Task[None] | None = None
 
@@ -7241,7 +7724,9 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
                     continue
                 try:
                     kind = payload.get('type')
-                    if kind in ('attach', 'detach', 'refresh', 'approval-inspect'):
+                    if kind in STICKER_WS_TYPES and sticker is not None:
+                        await sticker.handle_ws(peer, payload)
+                    elif kind in ('attach', 'detach', 'refresh', 'approval-inspect'):
                         if kind == 'approval-inspect':
                             await manager.handle_message(peer, attached, payload, approval_request=request)
                         else:
@@ -7274,6 +7759,8 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
             }:
                 break
     finally:
+        if sticker is not None:
+            sticker.disconnect(peer)
         if action_peers is not None:
             action_peers.discard(peer)
         try:
@@ -7438,10 +7925,14 @@ async def serve_public_file(request: web.Request) -> web.FileResponse:
 
 
 def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
-               conversation_image_roots=(), conversation_workspace_roots=()) -> web.Application:
+               conversation_image_roots=(), conversation_workspace_roots=(),
+               port: int | None = None) -> web.Application:
     app = web.Application(middlewares=[own_page_only, json_writes_only, revalidate_static, track_backend_writes])
     app[BACKEND_ACTIVITY_KEY] = BackendActivity()
     app[SESSION_ACTION_PEERS_KEY] = set()
+    app[STICKER_BRIDGE_KEY] = StickerBridge(
+        port if port is not None else int(os.environ.get("PORT", DEFAULT_PORT)))
+    app.on_shutdown.append(close_sticker_bridge)
     app.on_shutdown.append(close_backend_websockets)
     app[TMUX_BIN_KEY] = (tmux_bin if isinstance(tmux_bin,(LegacyTargetBoundary,FreshTargetBoundary)) else
         FreshTargetBoundary(tmux_bin) if os.environ.get('AGENTSTACK_RUNTIME_MODE')=='fresh' else LegacyTargetBoundary(tmux_bin))
@@ -7541,6 +8032,9 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_post("/telemetry/reveal-path", reveal_path)
     app.router.add_post("/telemetry/path-probe", path_probe)
     app.router.add_get("/telemetry/health", serve_health)
+    app.router.add_post(STICKER_MAIN_TOKEN_ROUTE, sticker_main_token)
+    app.router.add_post(STICKER_BRIDGE_ROUTE, sticker_display)
+    app.router.add_get("/sticker-win/{tail:.*}", serve_sticker_win)
     app.router.add_get("/telemetry/backend-operation", backend_operation)
     app.router.add_post(BACKEND_RESTART_ROUTE, backend_restart_guard)
     app.router.add_get("/telemetry/platform", serve_platform)
@@ -7618,7 +8112,8 @@ def main(argv: list[str]) -> int:
 
     app = create_app(tmux_bin, mobile_input_enabled=args.enable_mobile_terminal,
                      conversation_image_roots=args.conversation_image_root,
-                     conversation_workspace_roots=args.conversation_workspace_root)
+                     conversation_workspace_roots=args.conversation_workspace_root,
+                     port=args.port)
     with contextlib.suppress(KeyboardInterrupt):
         web.run_app(
             app,
