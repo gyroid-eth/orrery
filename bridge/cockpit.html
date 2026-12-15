@@ -16976,7 +16976,7 @@ async function stickerPortrait(name){
 }
 async function sendStickerReply({session:name,pin,text,question,files}){
   const agent=currentAgentNamed(name);
-  if(soloSession||OrreryDemo.on||!agent||agent.name!==name||remoteTabs.has(name))
+  if(soloSession||!agent||agent.name!==name||remoteTabs.has(name))
     return {status:'unavailable'};
   const {mail_instance_id,mail_agent_id,created}=agent;
   const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent)&&

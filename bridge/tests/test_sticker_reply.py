@@ -8,6 +8,12 @@ import unittest
 @unittest.skipUnless(shutil.which("node"), "requires Node.js")
 class StickerReply(unittest.TestCase):
     def test_sender_and_draft_are_pinned_across_upload(self):
+        self.check_reply("normal")
+
+    def test_demo_ready_and_pinned_reply(self):
+        self.check_reply("demo")
+
+    def check_reply(self, mode):
         html = (Path(__file__).resolve().parents[1] / "cockpit.html").read_text(encoding="utf-8")
 
         def part(start, stop):
@@ -23,7 +29,7 @@ class StickerReply(unittest.TestCase):
 const assert=require('node:assert/strict');
 const a={name:'Example',mail_instance_id:'instance',mail_agent_id:12,created:1};
 const currentAgents=[a],remoteTabs=new Map(),availableSessions=new Set([a.name]),paneWindows=new Set();
-const currentAgentNamed=n=>currentAgents.find(r=>r.name===n),soloSession=null,OrreryDemo={on:false};
+const currentAgentNamed=n=>currentAgents.find(r=>r.name===n),soloSession=null,OrreryDemo={on:process.argv[1]==='demo'};
 const pane={session:a.name,paneId:'%1',incarnation:'v1',pane:{meta:{...a}}};
 const second={...pane,paneId:'%2',pane:{meta:{}}};
 let selected=pane,group=[pane],pending=new Map(),duringUpload=()=>{};
@@ -88,4 +94,4 @@ const fetch=async path=>{fetches++;assert.equal(path,'/face/Example');return {ok
   assert.equal(fetches,1);assert.equal(promptBusy,false);
 })().catch(e=>{console.error(e);process.exitCode=1});
 """])
-        subprocess.run(["node", "-e", script], check=True, timeout=15)
+        subprocess.run(["node", "-e", script, mode], check=True, timeout=15)
