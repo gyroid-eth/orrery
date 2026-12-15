@@ -12,7 +12,6 @@ final class StickerMask {
         let words: [String]
         let hideLocations: Bool?
     }
-    private struct Preferences: Decodable { let prefs: [String:String] }
     private var state: State?
     private var mask: JSValue?
     private var watcher: DispatchSourceFileSystemObject?
@@ -37,19 +36,25 @@ final class StickerMask {
         return instance.forProperty("mask")
     }
 
-    func load(_ data: Data?) {
-        let decoder = JSONDecoder()
-        let prefs = data.flatMap { try? decoder.decode(Preferences.self,from:$0) }
-        let raw = prefs?.prefs["orrery.demo.shared.v1"]
-        let next = raw.flatMap { try? decoder.decode(State.self,from:Data($0.utf8)) }
+    func load(_ data: Data?, unreadable: Bool = false) {
+        // Unrelated preference values need not be strings. Read only the
+        // shared key, matching read_prefs in the cockpit backend.
+        let root = data.flatMap { try? JSONSerialization.jsonObject(with:$0) } as? [String:Any]
+        let prefs = root?["prefs"] as? [String:Any]
+        let raw = prefs?["orrery.demo.shared.v1"]
+        let next = (raw as? String).flatMap { try? JSONDecoder().decode(State.self,from:Data($0.utf8)) }
         if let next, next.version == 1 {
             guard next != state || blocked else { return }
             state = next
             mask = next.on ? Self.compile(next) : nil
             blocked = next.on && mask == nil
         } else {
-            guard state?.on == true && !blocked else { return }
-            blocked = true
+            // No file or no Demo setting is normal on a new install. An
+            // unreadable existing file is not proof that Demo is off.
+            let invalid = unreadable || (data != nil && prefs == nil) || raw != nil
+            let hide = state?.on ?? invalid
+            guard blocked != hide else { return }
+            blocked = hide
             mask = nil
         }
         labels.removeAll()
@@ -70,7 +75,8 @@ final class StickerMask {
             watcher = source
             source.resume()
         }
-        load(try? Data(contentsOf:file))
+        do { load(try Data(contentsOf:file)) }
+        catch { load(nil,unreadable:(error as? CocoaError)?.code != .fileReadNoSuchFile) }
     }
     deinit { watcher?.cancel() }
 

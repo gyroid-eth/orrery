@@ -368,11 +368,27 @@ struct Tests {
         func demo(_ on:Bool) throws -> Data {
             let value = try JSONSerialization.data(withJSONObject:["version":1,"on":on,
                 "words":["Line","Agent","Tests","質問"],"hideLocations":true])
-            return try JSONSerialization.data(withJSONObject:["prefs":["orrery.demo.shared.v1":String(decoding:value,as:UTF8.self)]])
+            let fields: [String:Any] = ["orrery.demo.shared.v1":String(decoding:value,as:UTF8.self),"other":42]
+            return try JSONSerialization.data(withJSONObject:["prefs":fields])
         }
         let mask = StickerMask.shared
         let prefs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:prefs) }
+        let initial = StickerMask()
+        initial.observe(prefs)
+        try check(!initial.blocked, "absent preferences")
+        initial.load(Data(#"{"prefs":{"other":42}}"#.utf8))
+        try check(!initial.blocked, "new install without Demo")
+        initial.load(nil,unreadable:true)
+        try check(initial.blocked, "unreadable first preferences")
+        initial.load(try demo(true))
+        try check(initial.text("Agent") == "*****", "unrelated numeric setting disabled Demo")
+        let corrupt = StickerMask()
+        corrupt.load(Data("{".utf8))
+        try check(corrupt.blocked && corrupt.text("Agent").isEmpty, "malformed first preferences")
+        corrupt.load(try demo(false))
+        corrupt.load(nil,unreadable:true)
+        try check(!corrupt.blocked, "lost last known off")
         try demo(false).write(to:prefs,options:.atomic)
         mask.observe(prefs)
         try demo(true).write(to:prefs,options:.atomic)
