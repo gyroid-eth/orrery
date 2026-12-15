@@ -1,0 +1,16 @@
+{
+  "build": {
+    "beforeBuildCommand": "bash annotations/build.sh"
+  },
+  "bundle": {
+    "resources": {
+      "../../assets/portraits_px/": "stickers/portraits/",
+      "../../bridge/assets/": "stickers/providers/"
+    },
+    "macOS": {
+      "files": {
+        "MacOS/orrery-annotate": "../annotations/target/bundle/orrery-annotate"
+      }
+    }
+  }
+}

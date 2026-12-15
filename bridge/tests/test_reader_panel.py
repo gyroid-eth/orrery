@@ -106,6 +106,57 @@ def test_remote_reader_uses_local_binding_guidance(cockpit, code, relay_reason, 
     assert body == expected
 
 
+@pytest.mark.parametrize('cockpit', [False, 'reply-demo'], indirect=True, ids=['normal', 'demo'])
+@pytest.mark.parametrize('act_state', ['wait', 'work'])
+def test_unread_failure_hides_activity_and_keeps_error_during_retry(cockpit, act_state):
+    js, wait, _ = opened(cockpit)
+    payload = json.dumps(dict(ok=False, error='history_unconfirmed', reason_code='hook_not_observed'))
+    agent = json.dumps(dict(name='RemoteFixture', program='codex', running=True, act_state=act_state,
+                            history_binding='unconfirmed', history_binding_reason_code='hook_not_observed'))
+    js(f"""(() => {{
+      const fetchLocal = window.fetch.bind(window);
+      window.retryFetchCount = 0;
+      window.finishRetry = null;
+      window.fetch = (url, options) => {{
+        if (url === '/telemetry/peer-relay/peer-fixture/view/conversation?name=RemoteFixture') {{
+          window.retryFetchCount += 1;
+          if (window.retryFetchCount === 1) {{
+            return Promise.resolve(Response.json({payload}));
+          }}
+          return new Promise(resolve => {{
+            window.finishRetry = () => resolve(Response.json({{
+              ok: true, agent: 'RemoteFixture',
+              events: [{{id: 'recovered-1', kind: 'text', role: 'assistant', text: 'Recovered reply'}}],
+              after: 'recovered-1', before: null, has_older: false
+            }}));
+          }});
+        }}
+        return fetchLocal(url, options);
+      }};
+      OC.peer.openRemoteAgentTab({agent}, {{slug:'peer-fixture', name:'Peer Fixture'}});
+    }})()""")
+    wait('document.querySelector(".scr-head .conversation-retry:not([hidden])") !== null')
+    expected = js("OrreryConversationSource.bindingMessage({error:'history_unconfirmed', reason_code:'hook_not_observed'})")
+    empty_sel = '.screen .conversation-panel:not([hidden]) .conversation-empty'
+    activity_sel = '.screen .conversation-panel:not([hidden]) .conversation-activity'
+    assert js(f'document.querySelector({json.dumps(activity_sel)}).hidden') is True
+    assert js(f'document.querySelector({json.dumps(empty_sel)}).hidden') is False
+    assert js(f'document.querySelector({json.dumps(empty_sel)}).textContent') == expected
+
+    js('void conversationView.refresh()')
+    wait('window.retryFetchCount === 2 && typeof window.finishRetry === "function"')
+    assert js(f'document.querySelector({json.dumps(empty_sel)}).hidden') is False
+    assert js(f'document.querySelector({json.dumps(empty_sel)}).textContent') == expected
+    assert js(f'document.querySelector({json.dumps(activity_sel)}).hidden') is True
+
+    js('window.finishRetry()')
+    wait('document.querySelector("[data-event-id=recovered-1]") !== null')
+    assert js(f'document.querySelector({json.dumps(empty_sel)}).hidden') is True
+    assert js(f'document.querySelector({json.dumps(activity_sel)}).hidden') is False
+    expected_label = 'Working' if act_state == 'work' else 'Idle'
+    assert js(f'document.querySelector({json.dumps(activity_sel)} + " .conversation-activity-label")?.textContent || document.querySelector(".screen .conversation-panel:not([hidden]) .conversation-activity-label").textContent') == expected_label
+
+
 def test_split_reader_icons_and_expansion_belong_to_the_owner(cockpit):
     js, wait, client = setup(cockpit, 2)
     assert js('document.querySelectorAll(".split-history-toggle svg").length') == 2

@@ -1147,6 +1147,9 @@ function syncGraphSelection(surface=miniMotion){
   // Only the pane actually displayed in the center owns this marker.
   const name=OC.activeAgent&&OC.activeAgent();
   const group=resolveActiveGraphGroup(surface,name);
+  if(surface===miniMotion&&miniMode==='orrery'&&lineageMailLines){
+    syncLineageMailSelection(surface.target,group);
+  }
   if(!group)return;
   appendMiniSelectionMarkers(group,{ring:true,dot:surface.target.hasAttribute('data-lineage')});
 }
@@ -1544,6 +1547,7 @@ function syncMiniAppearancePanel(){
   if(depthSelect)depthSelect.value=String(miniNetworkDepth);
   const mailSelect=miniAppearancePanel.querySelector('#miniMailLinks');
   if(mailSelect)mailSelect.value=keepMailLinks?'keep':'recent';
+  syncLineageAppearancePanel();
   for(const el of miniAppearancePanel.querySelectorAll?.('[data-mini-modes]')||[]){
     if(el.id==='telemetryPhysicsSettings')continue;
     const allowed=(el.dataset.miniModes||'').split(',').map(s=>s.trim()).filter(Boolean);
@@ -1650,6 +1654,29 @@ function installMiniAppearance(){
     </div>
     <div class="mini-appearance-section" data-mini-section="appearance">
       <div class="mini-appearance-section-title">Appearance</div>
+      <label class="mini-appearance-select-row" for="miniLineageShape" data-mini-modes="orrery">
+        <span>Parent link shape</span>
+        <select class="settings-select" id="miniLineageShape" data-lineage-appearance="shape">
+          <option value="curved">Curve (standard)</option>
+          <option value="orthogonal">Right angle</option>
+          <option value="rounded">Rounded corners</option>
+        </select>
+      </label>
+      <label class="mini-appearance-select-row" for="miniLineageWidthMode" data-mini-modes="orrery">
+        <span>Line width mode</span>
+        <select class="settings-select" id="miniLineageWidthMode" data-lineage-appearance="widthMode">
+          <option value="standard">Standard (scales with zoom)</option>
+          <option value="fixed">Fixed screen width</option>
+        </select>
+      </label>
+      <div class="mini-appearance-range" data-mini-modes="orrery">
+        <label for="miniLineageWidth">Fixed width</label>
+        <input class="settings-range" id="miniLineageWidth" type="range" min="0.5" max="4" step="0.1" data-lineage-appearance="width"><output for="miniLineageWidth"></output>
+      </div>
+      <div class="mini-appearance-range" data-mini-modes="orrery">
+        <label for="miniLineageBackgroundOpacity">Background strength</label>
+        <input class="settings-range" id="miniLineageBackgroundOpacity" type="range" min="0" max="100" step="1" data-lineage-appearance="backgroundOpacity"><output for="miniLineageBackgroundOpacity"></output>
+      </div>
       ${ranges}
       <label class="settings-toggle-row" data-mini-modes="${MINI_APPEARANCE_MODES.showRoles}"><span>Show role</span><span class="settings-switch">
         <input type="checkbox" data-appearance="showRoles"></span></label>
@@ -1680,6 +1707,9 @@ function installMiniAppearance(){
   miniAppearancePanel.addEventListener('input',event=>{
     const input=event.target,field=input.dataset?.appearance;
     if(field)applyMiniAppearance({...miniAppearance,[field]:input.type==='checkbox'?input.checked:input.valueAsNumber},true,field);
+    const lineageField=input.dataset?.lineageAppearance;
+    if(lineageField&&input.type==='range'&&!input.disabled)
+      applyLineageAppearance({...lineageAppearance,[lineageField]:input.valueAsNumber},{persist:true});
   });
   miniAppearancePanel.querySelector('#miniViewOrrery')?.addEventListener('change',event=>{
     if(event.target.checked)setPanelMiniMode('orrery');
@@ -1696,12 +1726,22 @@ function installMiniAppearance(){
   miniAppearancePanel.querySelector('#miniMailLinks')?.addEventListener('change',event=>{
     setPanelMailLinks(event.target.value);
   });
-  miniAppearancePanel.querySelector('.mini-appearance-reset')?.addEventListener('click',()=>applyMiniAppearance(null,true));
+  miniAppearancePanel.addEventListener('change',event=>{
+    const input=event.target,field=input.dataset?.lineageAppearance;
+    if(field&&input.tagName==='SELECT')
+      applyLineageAppearance({...lineageAppearance,[field]:input.value},{persist:true});
+  });
+  miniAppearancePanel.querySelector('.mini-appearance-reset')?.addEventListener('click',()=>{
+    applyMiniAppearance(null,true);
+    applyLineageAppearance(null,{persist:true});
+  });
   document.addEventListener('oc:prefs-changed',event=>{
     if(event.detail?.keys?.includes(MINI_APPEARANCE_KEY))applyMiniAppearance(readMiniAppearance());
+    if(event.detail?.keys?.includes(LINEAGE_APPEARANCE_KEY))applyLineageAppearance(readLineageAppearance());
   });
   window.addEventListener('storage',event=>{
     if(event.key===MINI_APPEARANCE_KEY)applyMiniAppearance(readMiniAppearance());
+    if(event.key===LINEAGE_APPEARANCE_KEY||event.key===null)applyLineageAppearance(readLineageAppearance());
   });
   window.addEventListener('resize',()=>{
     if(miniAppearancePanel.matches(':popover-open'))positionMiniAppearancePanel();
@@ -2990,6 +3030,7 @@ const telemetrySim={
   view:{k:1,vx:0,vy:0},
   fitK:1,
   userAdjusted:false,
+  sizeFrame:null,
   simDims:{w:480,h:340},
   nsize:13,
   lwMul:1,
@@ -3076,6 +3117,43 @@ function telemetryWidthMultiplier(params,core=window.OrreryNetworkCore){
   const raw=Number(params?.LWMUL);
   return Number.isFinite(raw)&&raw>0?raw:baseMul;
 }
+// Reserve a slot for the ring and its caption. Preserve the pre-slider camera
+// so reducing the size again restores the user's zoom.
+function resizePlanetariumFrame(previousSize,resolveContacts=false){
+  const sim=telemetrySim;
+  // The rail and the full view share this simulation and the same size slider.
+  if(!sim.gmap.size||!miniWidth||!miniHeight)return;
+  sim.sizeFrame??={...sim.view,baseSize:previousSize};
+  const frame=sim.sizeFrame;
+  const scale=sim.nsize/(window.OrreryNetworkCore?.defaults?.NSIZE||13);
+  // paint updates _labelWidth after the slider event, so scale the old width.
+  const nodes=[...sim.gmap.entries()];
+  // 14 units above the center and 34 below it, plus a gutter.
+  const height=48*scale+8;
+  let width=28*scale+8;
+  for(const [,g] of nodes)width=Math.max(width,(g._labelWidth||0)*sim.nsize/previousSize+8);
+  let capacity=0,rows=1;
+  for(let r=1;r<=nodes.length;r++){
+    const fit=Math.min(miniWidth/(Math.ceil(nodes.length/r)*width),miniHeight/(r*height));
+    if(fit>capacity){capacity=fit;rows=r;}
+  }
+  const k=Math.min(frame.k,capacity);
+  const offset=(1/frame.k-1/k)/2;
+  sim.view={k,vx:frame.vx+miniWidth*offset,vy:frame.vy+miniHeight*offset};
+  frame.slots=null;
+  if(k===frame.k&&!resolveContacts)return;
+  // Keep neighbouring clusters together. Assign once, in current screen order.
+  frame.slots=new Map();
+  nodes.sort((a,b)=>a[1].x-b[1].x);
+  const cols=Math.ceil(nodes.length/rows);
+  for(let col=0;col<cols;col++){
+    const column=nodes.slice(col*rows,(col+1)*rows).sort((a,b)=>a[1].y-b[1].y);
+    column.forEach(([name],row)=>frame.slots.set(name,{
+      x:sim.view.vx+(col+0.5)*miniWidth/(k*cols),
+      y:sim.view.vy+(row+0.5)*miniHeight/(k*column.length)-10*scale,
+    }));
+  }
+}
 function syncTelemetryParams({wake=false,params=null}={}){
   const core=window.OrreryNetworkCore;
   const prevNsize=telemetrySim.nsize;
@@ -3084,6 +3162,11 @@ function syncTelemetryParams({wake=false,params=null}={}){
   telemetrySim.nsize=telemetryNodeSize(telemetrySim.params,core);
   telemetrySim.lwMul=telemetryWidthMultiplier(telemetrySim.params,core);
   if(!wake||!telemetrySim.mounted||miniMode!=='telemetry')return;
+  if(telemetrySim.nsize!==prevNsize){
+    const oldK=telemetrySim.view.k;
+    resizePlanetariumFrame(prevNsize);
+    if(oldK!==telemetrySim.view.k)applyTelemetryViewBox(false,!motionIsReduced(),oldK);
+  }
   if(telemetrySim.lwMul!==prevLwMul){
     renderTelemetryMini({recenter:false});
     return;
@@ -3954,7 +4037,7 @@ function syncWorkingRingLayer(surface=miniMotion){
 
 function applyTelemetryViewBox(refit=false,moving=telemetrySim.rafId!==null,previousK=telemetrySim.view.k){
   const core=window.OrreryNetworkCore;
-  if(refit&&core&&typeof core.fit==='function'&&telemetrySim.gmap.size){
+  if(refit&&!telemetrySim.sizeFrame&&core&&typeof core.fit==='function'&&telemetrySim.gmap.size){
     const full=miniViewport.parentElement===planetSvg?.parentElement;
     const fitted=core.fit(telemetrySim.gmap,{w:miniWidth,h:miniHeight},{
       // The rail caps medallion size for small rosters. The wider panel can
@@ -3967,7 +4050,7 @@ function applyTelemetryViewBox(refit=false,moving=telemetrySim.rafId!==null,prev
     }
   }
   const {k,vx,vy}=telemetrySim.view;
-  const safeK=Math.max(0.18,Math.min(4,Number(k)||1));
+  const safeK=Math.max(telemetrySim.sizeFrame?0:0.18,Math.min(4,Number(k)||1));
   telemetrySim.view.k=safeK;
   miniSvg.setAttribute('viewBox',
     `${vx.toFixed(2)} ${vy.toFixed(2)} ${(miniWidth/safeK).toFixed(2)} ${(miniHeight/safeK).toFixed(2)}`);
@@ -4001,6 +4084,7 @@ function zoomTelemetryView(factor,clientX,clientY){
   telemetrySim.view.k=nextK;
   telemetrySim.view.vx=wx-px/nextK;
   telemetrySim.view.vy=wy-py/nextK;
+  telemetrySim.sizeFrame=null;
   telemetrySim.userAdjusted=true;
   applyTelemetryViewBox(false,undefined,oldK);
   document.dispatchEvent(new CustomEvent('oc:mini-zoom',{detail:{zoom:miniZoom}}));
@@ -4111,6 +4195,7 @@ function bindTelemetryInteractions(){
       if(!p.moved&&dx*dx+dy*dy<9)return;
       if(!p.moved){
         p.moved=true;
+        telemetrySim.sizeFrame=null;
         telemetrySim.userAdjusted=true;
         miniSvg.classList.add('is-panning');
         try{miniSvg.setPointerCapture?.(event.pointerId);}catch(_){}
@@ -4148,9 +4233,51 @@ function bindTelemetryInteractions(){
   miniSvg.addEventListener('dblclick',event=>{
     if(miniMode!=='telemetry'||!telemetrySim.mounted)return;
     if(event.target.closest?.('.node,.edge-hit'))return;
+    telemetrySim.sizeFrame=null;
     telemetrySim.userAdjusted=false;
     applyTelemetryViewBox(true);
   });
+}
+// The shared solver already separates labels. Give it the scaled caption
+// height, then contain the result in the camera instead of fitting the camera.
+function containPlanetariumNodes(sim,scale){
+  const {vx,vy,k}=sim.view;
+  const w=miniWidth/k,h=miniHeight/k;
+  const top=Math.min(h/2,14*scale+4);
+  const bottom=Math.max(top,h-34*scale-4);
+  const slots=sim.sizeFrame.slots;
+  const weight=Math.min(1,(1-sim.simCool)/0.7);
+  for(const [name,g] of sim.gmap){
+    if(g.fixed)continue;
+    const side=Math.min(w/2,Math.max(14*scale,(g._labelWidth||0)/2)+4);
+    const x=Math.max(vx+side,Math.min(vx+w-side,g.x));
+    const y=Math.max(vy+top,Math.min(vy+bottom,g.y));
+    g.vx+=0.38*(x-g.x);
+    g.vy+=0.38*(y-g.y);
+    const slot=slots?.get(name);
+    g.x=slot?x+(slot.x-x)*weight:x;
+    g.y=slot?y+(slot.y-y)*weight:y;
+  }
+}
+// Check only the last step. A tight cluster can still touch even when the
+// viewport has enough room. Use the spare space at the same zoom in that case.
+function finishPlanetariumResize(sim,scale){
+  if(!sim.sizeFrame.slots){
+    const nodes=[...sim.gmap.values()].sort((a,b)=>a.x-b.x);
+    const diameter=28*scale+1;
+    const touching=nodes.some((a,i)=>{
+      for(let j=i+1;j<nodes.length&&nodes[j].x-a.x<=diameter;j++){
+        if(Math.hypot(nodes[j].x-a.x,nodes[j].y-a.y)<=diameter)return true;
+      }
+      return false;
+    });
+    if(!touching)return;
+    resizePlanetariumFrame(sim.nsize,true);
+  }
+  for(const [name,g] of sim.gmap){
+    const slot=sim.sizeFrame.slots.get(name);
+    if(slot&&!g.fixed)Object.assign(g,slot,{vx:0,vy:0});
+  }
 }
 function runTelemetryPhysicsStep(){
   const core=window.OrreryNetworkCore;
@@ -4169,19 +4296,33 @@ function runTelemetryPhysicsStep(){
       spacing=Math.max(spacing,(node.miniRoleBottom+16)*nodeScale);
     }
   }
+  const frame=telemetrySim.sizeFrame;
+  let params=telemetrySim.params;
+  if(frame){
+    spacing=Math.max(spacing,50*nodeScale);
+    params={...params,KR:params.KR*Math.max(1,(telemetrySim.nsize/frame.baseSize)**2)};
+  }
   const move=core.step(
     telemetrySim.gmap,telemetrySim.gedges,telemetrySim.gspawn,
-    telemetrySim.simDims,telemetrySim.params,telemetrySim.simCool,
+    telemetrySim.simDims,params,telemetrySim.simCool,
   );
   const sep=typeof core.separateNodes==='function'
     ?core.separateNodes(telemetrySim.gmap,spacing):0;
+  if(frame)containPlanetariumNodes(telemetrySim,nodeScale);
   if(hovered){
     hovered.x=hx;hovered.y=hy;hovered.vx=0;hovered.vy=0;
   }
+  const delta=Math.max(Number(move)||0,Number(sep)||0);
   if(!telemetrySim.drag){
-    telemetrySim.simCool=Math.max(0.12,telemetrySim.simCool*0.975);
+    // A bounded resize needs about half as many painted frames as a fresh layout.
+    telemetrySim.simCool=Math.max(0.12,telemetrySim.simCool*(frame?0.95:0.975));
+    if(frame?.slots&&telemetrySim.simCool<=0.3)telemetrySim.simCool=0.12;
+    if(frame&&(delta<0.28||telemetrySim.simCool<=0.13)&&
+       (telemetrySim.settledFrames>=3||motionIsReduced())){
+      finishPlanetariumResize(telemetrySim,nodeScale);
+    }
   }
-  return Math.max(Number(move)||0,Number(sep)||0);
+  return delta;
 }
 function resizeTelemetryRolePills(){
   const scale=miniAppearance.roleSize/100;
@@ -4297,7 +4438,10 @@ function renderTelemetryMini({recenter=false}={}){
   const width=miniViewport.clientWidth||miniWidth,height=miniViewport.clientHeight||miniHeight;
   const resized=width!==miniWidth||height!==miniHeight;
   miniWidth=width;miniHeight=height;
-  if(recenter||resized||!telemetrySim.mounted)telemetrySim.userAdjusted=false;
+  if(recenter||resized||!telemetrySim.mounted){
+    telemetrySim.userAdjusted=false;
+    telemetrySim.sizeFrame=null;
+  }
 
   const subgraph=replay?.graph()||buildTelemetrySubgraph(core);
   if(!replay?.active())replay?.project(subgraph);
@@ -4365,6 +4509,7 @@ function renderTelemetryMini({recenter=false}={}){
   const layoutUnchanged=!topologyChanged&&layoutKey===telemetrySim.layoutKey&&Boolean(telemetrySim.gEls?.node);
   telemetrySim.layoutKey=layoutKey;
   telemetrySim.gmap=nextMap;
+  if(topologyChanged&&telemetrySim.sizeFrame)resizePlanetariumFrame(telemetrySim.nsize);
   telemetrySim.gedges=nextEdges;
   telemetrySim.gspawn=nextSpawn;
   telemetrySim.structureKey=structureKey;
@@ -4793,7 +4938,79 @@ function renderMini({recenter=false}={}){
 }
 /* Both Lineage surfaces use the same layout and drawing. */
 const LINEAGE_LABEL='Lineage of agents, with their parents above them';
+// Keep Lineage-specific controls in a separate synced preference, so older
+// Cockpit versions editing the shared mini appearance cannot erase them.
+const LINEAGE_APPEARANCE_KEY='oc-mini-lineage-appearance-v1';
+function readLineageAppearance(){
+  if(typeof OrreryLineage==='undefined')return {shape:'curved',widthMode:'standard',width:1.5,backgroundOpacity:100};
+  try{return OrreryLineage.normalizeAppearance(JSON.parse(localStorage.getItem(LINEAGE_APPEARANCE_KEY)));}
+  catch(_){return OrreryLineage.normalizeAppearance(null);}
+}
+let lineageAppearance=readLineageAppearance();
+function syncLineageAppearancePanel(){
+  if(!miniAppearancePanel)return;
+  for(const input of miniAppearancePanel.querySelectorAll('[data-lineage-appearance]')){
+    const key=input.dataset.lineageAppearance;
+    input.value=lineageAppearance[key];
+    if(input.type==='range'){
+      if(key==='width')input.disabled=lineageAppearance.widthMode!=='fixed';
+      const text=`${lineageAppearance[key]}${key==='width'?' px':' %'}`;
+      input.nextElementSibling.value=text;
+      input.setAttribute('aria-valuetext',text);
+    }
+  }
+}
+function paintLineageAppearance(target){
+  if(!target)return;
+  target.dataset.lineageWidthMode=lineageAppearance.widthMode;
+  target.style.setProperty('--lineage-link-width',`${lineageAppearance.width}px`);
+  target.style.setProperty('--lineage-background-opacity',lineageAppearance.backgroundOpacity/100);
+}
+function applyLineageAppearance(saved,{persist=false}={}){
+  const previous=lineageAppearance;
+  lineageAppearance=OrreryLineage.normalizeAppearance(saved);
+  if(persist){
+    try{localStorage.setItem(LINEAGE_APPEARANCE_KEY,JSON.stringify(lineageAppearance));}catch(_){}
+  }
+  syncLineageAppearancePanel();
+  paintLineageAppearance(miniSvg);
+  paintLineageAppearance(planetSvg);
+  // Changing opacity/width is CSS-only, including the cached background bitmap.
+  // Changing shape invalidates both render signatures and reuses the Mail paths.
+  if(previous.shape!==lineageAppearance.shape){
+    if(miniMode==='orrery')renderMini();
+    renderPlanetarium();
+  }
+}
 let lineageMailLines=false;
+function syncLineageMailSelection(target,group){
+  const key=group?.dataset.partyKey||group?.dataset.agent;
+  for(const edge of target.querySelectorAll('.lineage-mail-layer .orrery-mail-edge')){
+    const {edgeFromKey,edgeToKey}=edge.dataset;
+    edge.classList.toggle('is-selected-mail',Boolean(key)&&(key===edgeFromKey||key===edgeToKey));
+  }
+}
+function lineageMailButton(mini){
+  const mail=document.createElement('button');
+  mail.type='button';
+  mail.className=mini?'oc-btn oc-btn--standard mini-lineage-mail':'oc-btn oc-btn--s lineage-mail-toggle';
+  mail.innerHTML=OrreryIcons.markup('mail');
+  mail.title='Show Mail lines';
+  mail.setAttribute('aria-label',mail.title);
+  mail.setAttribute('aria-pressed',String(lineageMailLines));
+  mail.addEventListener('click',()=>{
+    lineageMailLines=!lineageMailLines;
+    miniMailButton?.setAttribute('aria-pressed',String(lineageMailLines));
+    planetarium?.querySelector('.lineage-mail-toggle')?.setAttribute('aria-pressed',String(lineageMailLines));
+    if(mini)renderMini();
+    else renderPlanetarium();
+  });
+  return mail;
+}
+const miniMailMenu=document.getElementById('gooWrap');
+const miniMailButton=miniMailMenu?lineageMailButton(true):null;
+miniMailMenu?.before(miniMailButton);
+
 function lineageRoster(includeMail){
   const context=collectPeerLocalContext({includeLinks:includeMail});
   const fixture=peerFixture();
@@ -4860,6 +5077,7 @@ function lineageAgentDisplay(agent,multi){
 }
 function renderLineage(surface,roster,includeMail=false){
   const {target,nebula}=surface,mini=surface===miniMotion;
+  paintLineageAppearance(target);
   const roleScale=mini?miniAppearance.roleSize/100:1;
   const machines=new Map(roster.machines.map(machine=>[machine.id,machine]));
   const colors=new Map(roster.machines.map(machine=>[machine.id,lineageMachineColor(machine,nebula?target:null)]));
@@ -4879,13 +5097,15 @@ function renderLineage(surface,roster,includeMail=false){
     Number(Boolean(machines.get(b.machine)?.isLocal))-Number(Boolean(machines.get(a.machine)?.isLocal))
     ||a.name.localeCompare(b.name)).map(item=>item.key);
   const prefs=roster.multi?peerFixture().getPreferences():null;
+  // Mini already shows the family curve. Don't paint a second line over it.
+  const mail=mini?roster.mail.filter(({a,b})=>parents.get(a)!==b&&parents.get(b)!==a):roster.mail;
   // Poll payloads carry timestamps, raw context counts and Mail metadata that
   // can change without changing anything drawn in the dialog.
   const signature=JSON.stringify([
-    includeMail,miniAppearance.showRoles,roleScale,document.documentElement.dataset.colorTheme,prefs?.localBadge,
+    includeMail,lineageAppearance.shape,miniAppearance.showRoles,roleScale,document.documentElement.dataset.colorTheme,prefs?.localBadge,
     roster.machines.map(m=>[m.id,m.name,m.slug,m.isLocal,m.peer_label,m.tone_token,m.connection?.state,colors.get(m.id)]),
     ordered.map(key=>[key,parents.get(key),lineageAgentDisplay(byKey.get(key).source,roster.multi)]),
-    roster.mail.map(edge=>[edge.key,edge.count,edge.live,edge.crossMachine,edge.isLocalOnly,edge.remapped,
+    mail.map(edge=>[edge.key,edge.count,edge.live,edge.crossMachine,edge.isLocalOnly,edge.remapped,
       edge.origPairs?.map(pair=>pair.key)]),
   ]);
   if(signature===surface.lineageRenderSignature)return;
@@ -4940,7 +5160,11 @@ function renderLineage(surface,roster,includeMail=false){
   const nebulaScene={width:plan.width,height:plan.height,positions:plan.positions,
     parents,machineOf,colors,idPrefix};
   if(nebula)nebula.update(nebulaScene);
-  else OrreryLineage.drawNebula(svgEl,{...nebulaScene,defs,layer:ground});
+  else{
+    const background=svgEl('g',{class:'lineage-background','aria-hidden':'true'});
+    ground.appendChild(background);
+    OrreryLineage.drawNebula(svgEl,{...nebulaScene,defs,layer:background});
+  }
   if(plan.dividerY!==null&&plan.roots.length){
     ground.appendChild(svgEl('line',{x1:40,x2:plan.width-40,y1:plan.dividerY,y2:plan.dividerY,stroke:'var(--hair)'}));
     const note=svgEl('text',{class:'lineage-loners',x:40,y:plan.dividerY+18,fill:'var(--ink-faint)','font-size':13});
@@ -4948,14 +5172,14 @@ function renderLineage(surface,roster,includeMail=false){
     ground.appendChild(note);
   }
   OrreryLineage.drawLinks(svgEl,{layer:links,positions:plan.positions,parents,
-    nameOf:key=>byKey.get(key).name,machineOf});
-  if(includeMail)for(const edge of roster.mail){
+    nameOf:key=>byKey.get(key).name,machineOf,shape:lineageAppearance.shape});
+  if(includeMail)for(const edge of mail){
     const from=positions.get(edge.a),to=positions.get(edge.b);
     if(!from||!to)continue;
     const line=drawPeerMailEdge(mailLayer,edge,from,to,positions,dims,true);
     let d;
-    if(parents.get(edge.b)===edge.a)d=OrreryLineage.linkPath(from,to);
-    else if(parents.get(edge.a)===edge.b)d=OrreryLineage.linkPath(to,from);
+    if(parents.get(edge.b)===edge.a)d=OrreryLineage.linkPath(from,to,lineageAppearance.shape);
+    else if(parents.get(edge.a)===edge.b)d=OrreryLineage.linkPath(to,from,lineageAppearance.shape);
     else d=OrreryLineage.mailPath(from,to);
     line.querySelectorAll('path').forEach(path=>path.setAttribute('d',d));
     line.querySelector('.orrery-mail-edge-core').style.stroke='var(--amber)';
@@ -5029,8 +5253,8 @@ function renderMiniLineage(recenter){
   miniSvg.setAttribute('aria-label',LINEAGE_LABEL);
   for(const key of ['peerCloudStyle','peerGraphMode','peerViewport'])delete miniSvg.dataset[key];
   peerLastLayout=null;
-  const roster=lineageRoster(false);
-  renderLineage(miniMotion,roster);
+  const roster=lineageRoster(lineageMailLines);
+  renderLineage(miniMotion,roster,lineageMailLines);
   syncMiniGraphHeight();
   const width=miniViewport.clientWidth||miniWidth,height=miniViewport.clientHeight||miniHeight;
   if(recenter||width!==miniWidth||height!==miniHeight){
@@ -5083,19 +5307,8 @@ function ensurePlanetarium(){
   const legend=document.createElement('div');
   legend.className='lineage-legend';
   legend.style.cssText='font-size:12px;color:var(--ink-dim)';
-  const mail=document.createElement('button');
-  mail.type='button';
-  mail.className='oc-btn oc-btn--s lineage-mail-toggle';
-  mail.innerHTML=OrreryIcons.markup('mail');
-  mail.title='Show Mail lines';
-  mail.setAttribute('aria-label','Show Mail lines');
-  mail.setAttribute('aria-pressed','false');
+  const mail=lineageMailButton(false);
   mail.style.marginLeft='auto';
-  mail.addEventListener('click',()=>{
-    lineageMailLines=!lineageMailLines;
-    mail.setAttribute('aria-pressed',String(lineageMailLines));
-    renderPlanetarium();
-  });
   const close=document.createElement('button');
   close.type='button';
   close.className='oc-btn oc-btn--s lineage-close';
@@ -5192,6 +5405,7 @@ function closePlanetarium(){
     planetMotion.active=false;planetMotion.initialized=false;
     planetMotion.states.clear();planetMotion.positions.clear();
     planetMotion.nodes.clear();planetMotion.spawnEdges=[];
+    if(miniMode==='orrery')renderMini();
   }
   syncMotionLoop();
   const restoreTarget=planetLastFocus&&planetLastFocus.isConnected&&
@@ -5399,7 +5613,7 @@ function syncMailHistory(){
       }
       if(pairs.size===historyPairs.size&&[...pairs].every(([key,pair])=>historyPairs.get(key)?.count===pair.count))return;
       historyPairs=pairs;
-      if(miniMode!=='orrery')renderMini();
+      if(miniMode!=='orrery'||lineageMailLines)renderMini();
       renderPlanetarium();
     }).catch(()=>{/* keep the last available history and the live Mail highlights */})
     .finally(()=>{

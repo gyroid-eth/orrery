@@ -90,6 +90,7 @@ STEER_RECEIPT_LIMIT = 1024
 RECORDER_ROSTER_SECONDS = 5
 SESSION_FORMAT = (
     "#{session_name}\t#{session_attached}\t#{session_windows}\t#{session_created}\t#{pid}"
+    "\t#{session_id}\t#{window_panes}\t#{pane_id}"
 )
 # A real counter never approaches this; longer strings are corruption and may
 # also trip Python's integer-string conversion limit.
@@ -610,10 +611,20 @@ def pane_has_pending_user_question(session: str, tmux_bin="tmux",
     return pending
 
 
+def _parse_roster(payload: bytes) -> dict | None:
+    try:
+        data = json.loads(payload)
+    except (TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("agents"), list) else None
+
+
 def prepare_agents_payload(
     payload: bytes,
     labels: dict[str, dict[str, str]],
     tmux_bin="tmux",
+    *,
+    roster: dict | None = None,
 ) -> bytes:
     """The roster as the cockpit shows it: self-test agents dropped, cockpit
     annotations and conservative prose-question state added.
@@ -622,13 +633,10 @@ def prepare_agents_payload(
     is about half a megabyte every 3 s; dropping the self-test rows used to
     parse and write it a second time, once for every waiting tab.
     """
-    try:
-        data = json.loads(payload)
-    except (TypeError, ValueError):
+    data = roster if roster is not None else _parse_roster(payload)
+    if data is None:
         return payload
-    agents = data.get("agents") if isinstance(data, dict) else None
-    if not isinstance(agents, list):
-        return payload
+    agents = data["agents"]
     kept = [agent for agent in agents if not is_selftest_entry(agent)]
     changed = len(kept) != len(agents)
     roster_pass: dict[str, Any] = {}  # shared by this answer's question probes
@@ -1338,7 +1346,7 @@ def list_tmux_sessions(tmux_bin: str) -> list[dict[str, Any]]:
             try:target=tmux_bin.resolve(row['session'],{k:row[k] for k in ('mail_instance_id','mail_agent_id')})
             except TargetRefused:continue
             sessions.append(dict(session=target.name,attached=False,interactive=False,windows=1,created=0,
-                catalog_truncated=tmux_bin.truncated,**target.ref))
+                paneId=target.wire_pane,catalog_truncated=tmux_bin.truncated,**target.ref))
         return sessions
     # A concurrent first pin must not turn an older roster reply into a warning.
     watch_server = (isinstance(tmux_bin, LegacyTargetBoundary) and tmux_bin.pin is not None
@@ -1367,10 +1375,21 @@ def list_tmux_sessions(tmux_bin: str) -> list[dict[str, Any]]:
         if not line.strip():
             continue
         fields = line.split("\t")
-        if len(fields) != 5:
+        if len(fields) not in (5, 8):
             malformed_lines += 1
             continue
-        session, attached, windows, created, server_pid = fields
+        session, attached, windows, created, server_pid, *pane = fields
+        # Never infer a destination from the active pane of a split session.
+        # Older listings can still populate the roster without a reply target.
+        destination = {}
+        if pane:
+            session_id, count, pane_id = pane
+            if not (re.fullmatch(r"\$[0-9]{1,20}", session_id) and re.fullmatch(r"[0-9]{1,20}", count)
+                    and re.fullmatch(r"%[0-9]{1,20}", pane_id)):
+                malformed_lines += 1
+                continue
+            if windows == count == "1":
+                destination = {"sessionId": session_id, "paneId": pane_id}
         # Validate every field before observe_server_pid(): a broken line must
         # never move the pinned server or produce a half-valid session.
         if (not session or not all(
@@ -1398,6 +1417,7 @@ def list_tmux_sessions(tmux_bin: str) -> list[dict[str, Any]]:
                 "attached": attached_count > 0,
                 "windows": window_count,
                 "created": created_at,
+                **destination,
                 # AUTO claim signal: without a human terminal attached the
                 # tmux size is a meaningless default, so the cockpit fits
                 # the pane to its own viewport; a Ghostty appearing flips
@@ -2685,8 +2705,13 @@ async def fetch_proxied(
         status = response.status
         content_type = response.headers.get("Content-Type", "application/octet-stream")
     if path == "/telemetry/agents" and status == 200:
-        labels = await annotations_by_agent(http_session)
-        body = await asyncio.to_thread(prepare_agents_payload, body, labels, tmux_bin)
+        roster = await asyncio.to_thread(_parse_roster, body)
+        labels = {}
+        if roster is not None and any(
+                isinstance(row, dict) and "annot" not in row for row in roster["agents"]):
+            labels = await annotations_by_agent(http_session)
+        if roster is not None:
+            body = await asyncio.to_thread(prepare_agents_payload, body, labels, tmux_bin, roster=roster)
     if path == SPAWN_CATALOG_ROUTE and status == 200:
         mode = 'fresh' if isinstance(tmux_bin, FreshTargetBoundary) else 'legacy'
         body = merge_spawn_catalog(body, runtime_mode=mode)
@@ -3840,10 +3865,17 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
     try:
         payload=await request.json()
-        if request.query or not isinstance(payload,dict) or set(payload)!={'path'}:
+        mobile=request.query.getall('mobile',[])
+        if (set(request.query)-{'mobile'} or mobile not in ([],['1']) or not isinstance(payload,dict)
+                or set(payload)!=({'name','path'} if mobile else {'path'})):
             raise PreviewUnavailable('invalid_query')
         store=request.app.get(CONVERSATION_REFERENCES_KEY)
         options={'store':store} if store is not None else {}
+        if mobile:
+            name=payload['name']
+            if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',name):
+                raise PreviewUnavailable('invalid_query')
+            options['row']=await phone_document_row(request,name)
         result=await asyncio.to_thread(clicked_path,payload['path'],**options)
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:
@@ -5635,7 +5667,8 @@ async def serve_identity(request: web.Request) -> web.Response:
 def shared_demo_state(prefs: dict[str, str]) -> dict[str, Any]:
     raw = prefs.get("orrery.demo.shared.v1")
     value = json.loads(raw) if raw is not None else {"version": 1, "on": False, "words": []}
-    if (not isinstance(value, dict) or set(value) != {"version", "on", "words"}
+    if (not isinstance(value, dict) or set(value) - {"hideLocations"} != {"version", "on", "words"}
+            or type(value.get("hideLocations", False)) is not bool
             or type(value["version"]) is not int or value["version"] != 1
             or type(value["on"]) is not bool or not isinstance(value["words"], list)
             or any(not isinstance(word, str) or not 2 <= len(word) <= PREFS_MAX_VALUE for word in value["words"])):
@@ -6216,7 +6249,12 @@ async def pane_probe_cwd(app: web.Application, session: str, wire_pane: str) -> 
     return Path(cwd) if cwd.startswith("/") and not any(ch in cwd for ch in "\x00\r\n") else None
 
 
-def stage_prompt_attachment_path(workspace, source, *, label=None):
+def attachment_source_version(info):
+    seconds, nanos = divmod(info.st_ctime_ns, 1_000_000_000)
+    return f'{info.st_dev}:{info.st_ino}:{info.st_size}:{seconds}:{nanos}'
+
+
+def stage_prompt_attachment_path(workspace, source, *, label=None, source_version=None):
     """Copy a selected regular file within the desktop upload limit."""
     from mobile_attachment_store import store, valid_extension
     from mobile_file import MAX_FILE_BYTES
@@ -6229,9 +6267,17 @@ def stage_prompt_attachment_path(workspace, source, *, label=None):
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode):
                 raise ValueError('attachment_source_unreadable')
+            if source_version is not None and source_version != attachment_source_version(info):
+                raise ValueError('attachment_source_unreadable')
             if info.st_size > MAX_FILE_BYTES:
+                if source_version is not None:
+                    raise ValueError('file_too_large')
                 return None
             raw = stream.read(MAX_FILE_BYTES + 1)
+            if source_version is not None and (
+                len(raw) != info.st_size or source_version != attachment_source_version(os.fstat(stream.fileno()))
+            ):
+                raise ValueError('attachment_source_unreadable')
     except OSError as error:
         raise ValueError('attachment_source_unreadable') from error
     if len(raw) > MAX_FILE_BYTES:
@@ -6268,6 +6314,11 @@ async def serve_prompt_attachment(request: web.Request) -> web.Response:
     kind, name, pane, instance = (data.get(key) for key in ('kind', 'session', 'paneId', 'incarnation'))
     expected = {'kind', 'session', 'paneId', 'incarnation', 'sourcePath' if kind == 'path' else 'data'}
     source = data.get('sourcePath')
+    if kind == 'path' and 'sourceVersion' in data:
+        version = data['sourceVersion']
+        if not isinstance(version, str) or not re.fullmatch(r'-?[0-9]{1,20}(?::[0-9]{1,20}){4}', version):
+            return reject('attachment_source_invalid', 400)
+        expected.add('sourceVersion')
     label = data.get('label')
     if 'label' in data:
         expected.add('label')
@@ -6293,7 +6344,8 @@ async def serve_prompt_attachment(request: web.Request) -> web.Response:
         if workspace is None:
             return reject('attachment_workspace_unavailable', 409)
         if kind == 'path':
-            path = await asyncio.to_thread(stage_prompt_attachment_path, workspace, source, label=label)
+            path = await asyncio.to_thread(stage_prompt_attachment_path, workspace, source, label=label,
+                                           source_version=data.get('sourceVersion'))
         elif kind == 'image':
             path = await asyncio.to_thread(save_image, workspace, data['data'], label=label, max_bytes=MAX_FILE_BYTES)
         else:

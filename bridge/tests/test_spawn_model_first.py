@@ -207,22 +207,28 @@ def test_dynamic_same_id_per_url_survives_normalization_and_payload():
 def test_dynamic_local_real_controls_keep_route_and_refuse_lost_selection(tour_browser):
     _,evaluate=tour_browser
     result=evaluate('''(()=>{
-      const row=(url_index,id='shared-model',model_state='available')=>({id,display_name:id,url_index,url_key:String(url_index).repeat(64),model_state,
-        context:64000,context_source:'default',harnesses:[{id:'hermes',available:model_state!=='unloaded',default:true,efforts:null,effort_source:'unknown'}]});
+      const row=(url_index,id='shared-model',model_state='available',available=true)=>({id,display_name:id,url_index,url_key:String(url_index).repeat(64),model_state,
+        context:64000,context_source:'default',harnesses:[{id:'hermes',available,default:true,efforts:null,effort_source:'unknown'}]});
       spawnCatalog={providers:[{id:'remote',kind:'strata',label:'Remote server',locality:'local',dynamic_models:true,models:[row(0)]},
         {id:'workstation',kind:'strata',label:'Workstation',locality:'local',dynamic_models:true,
-         models:[row(0),row(1),row(2),row(2,'sleeping','unloaded')]}]};
+         models:[row(0),row(1),row(2),row(2,'sleeping','unloaded'),row(1,'unavailable','unloaded',false)]}]};
       selFamily='local';selProvider=null;selModel=null;selUrlIndex=null;selUrlKey=null;selHarness=null;spawnModelSearch.value='';renderProviderTabs();
       modelChoices.querySelector('[data-connection=workstation][data-url-index="2"]').click();
       const payload=spawnPayloadFromForm(),metadata=modelChoices.querySelector('input:checked').closest('label').title;
-      const disabled=[...modelChoices.querySelectorAll('input')].find(e=>e.value==='sleeping').disabled;
+      const sleeping=modelChoices.querySelector('input[value="sleeping"]');
+      const selectable=!sleeping.disabled,loading= sleeping.closest('label').title;
+      sleeping.click();const coldPayload=spawnPayloadFromForm();
+      const disabled=modelChoices.querySelector('input[value="unavailable"]').disabled;
       spawnCatalog.providers[1].models=spawnCatalog.providers[1].models.filter(m=>m.url_index!==2);
       renderProviderTabs();renderProviderTabs();
-      return {payload,metadata,disabled,lost:selModel===null,blocked:spawnSubmit.disabled};
+      return {payload,metadata,selectable,loading,coldPayload,disabled,lost:selModel===null,blocked:spawnSubmit.disabled};
     })()''')
     assert (result['payload']['provider'],result['payload']['model'],result['payload']['url_index'])==('workstation','shared-model',2)
     assert result['payload']['url_key']=='2'*64
     assert 'Workstation' in result['metadata'] and 'URL 3' in result['metadata']
+    assert result['selectable'] and 'Loads on first request' in result['loading']
+    assert (result['coldPayload']['provider'],result['coldPayload']['model'],result['coldPayload']['url_index'])==('workstation','sleeping',2)
+    assert result['coldPayload']['url_key']=='2'*64
     assert result['disabled'] and result['lost'] and result['blocked']
 
 

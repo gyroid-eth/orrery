@@ -402,7 +402,7 @@ def test_card_fills_stage_and_resizes_the_textarea(cockpit):
         const stage=document.querySelector('.termstage').getBoundingClientRect();
         return [card.left-stage.left,stage.right-card.right]})()""") == [18, 18]
     js(r"promptInput.value='Several lines\n'.repeat(20);promptInput.dispatchEvent(new Event('input'))")
-    wait('promptInput.clientHeight===88 && promptInput.scrollHeight>88')
+    wait('promptInput.clientHeight===Math.min(280,Math.floor(innerHeight*35/100)) && promptInput.scrollHeight>promptInput.clientHeight')
     assert js("packets.filter(packet=>packet.type==='resize')") == []
     js("promptInput.value='';promptInput.dispatchEvent(new Event('input'))")
     wait('promptInput.clientHeight===32')

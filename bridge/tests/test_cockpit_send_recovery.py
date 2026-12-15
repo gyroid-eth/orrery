@@ -101,7 +101,7 @@ def test_quote_follows_same_pane_after_reattach_but_not_another_binding():
     let current=true;
     const reply=window.OrreryConversationReply.mount({host,input,getTarget:()=>previous,
       onError:text=>errors.push(text)});
-    assert.ok(reply.add({agent:'Fixture',kind:'message',role:'assistant',eventId:'fixture',
+    assert.ok(reply.add({agent:'Fixture',kind:'text',role:'assistant',eventId:'fixture',
       text:'Quoted line',isCurrent:()=>current}));
     const guard=reply.guard(['Fixture']);
     assert.equal(guard(replacement),true);
@@ -114,6 +114,12 @@ def test_quote_follows_same_pane_after_reattach_but_not_another_binding():
     current=false;
     assert.equal(guard(replacement),false);
     assert.equal(reply.hasReference,true);
+    // An explicitly addressed peer may not have an open pane yet.
+    assert.equal(reply.guard(['Other@node-b'])(null),true);
+    assert.equal(reply.guard()({session:'Other'}),true);
+    const staged=reply.guard(['Other@node-b']);
+    reply.clear();
+    assert.equal(staged(null),false);
     """)
 
 
@@ -231,6 +237,41 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
       else if(uncertain)assert.match(toasts.at(-1),/^Delivery unconfirmed for Alpha@host-b/);
       else assert.equal(toasts.at(-1),'remote:'+(state==='expired'?'expired':'input_unavailable'));
       assert.equal(Boolean(receipts[0].cancelled),!accepted);
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
+def test_remote_send_freezes_the_reference_before_terminal_lookup():
+    run_node(functions('sendRemoteTabPrompt', 'sendLivePrompt', 'relayRemoteBatch',
+                       'relayRemotePrompt', 'finishLiveSend', constants=('NATIVE_QUEUE_PROGRAMS',)) + r"""
+    const none=()=>{},tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{}};
+    const activeRemoteSession=tab.key,remoteTabForParty=()=>tab,programForRecord=()=>'codex';
+    const document={getElementById:()=>({})},promptCard={refresh:none},promptRecipients={close:none,set:none};
+    const promptInput={value:'Draft'},promptFiles={entries:[]},promptDraftRevision=0;
+    const composerVocabulary=()=>({}),remoteVocabulary=composerVocabulary,inspectPrompt=none,remoteTextRefusal=none;
+    const closeSlashMenu=none,hideRefusalNotice=none,hideUnconfirmedSend=none,setRemoteTabStatus=none;
+    const conversationView={refresh:none},refreshRemoteTerminal=none,trackPrompt=()=>({publish:none});
+    let promptBusy=false,promptSteerPending=false,quote,notice;
+    const readerReply={version:0,guard:()=>()=>true,compose:()=>quote};
+    const clearSentDraft=()=>{quote='';},showToast=text=>{notice=text;};
+    const acquireRemoteTerminalSession=async()=>({mode:'mobile_input'});
+    const sent=[];
+    const fetch=async(url,options)=>{
+      if(url.endsWith('/prepare')){sent.push(JSON.parse(options.body).text);return Response.json({intent:'i'});}
+      return Response.json({state:'accepted'});
+    };
+    (async()=>{
+      for(const addressed of [false,true])for(const [before,after] of [['A\n',''],['','B\n'],['A\n','B\n']]){
+        quote=before;
+        const args={draft:'Draft',entries:[]};
+        const pending=addressed?sendLivePrompt({...args,remoteDraft:'Draft',remoteParties:[tab.agent]}):
+          sendRemoteTabPrompt(tab,args);
+        quote=after;readerReply.version++;
+        await pending;
+        assert.equal(sent.shift(),before+'Draft');
+        assert.equal(quote,after);
+        assert.equal(notice,'Sent to '+tab.key);
+      }
     })().catch(error=>{console.error(error);process.exitCode=1;});
     """)
 

@@ -170,13 +170,13 @@ When the remaining quota falls at least 3 percentage points below an even spendi
 
 Clicking the pill opens `Usage left`, which lays out the windows returned by the provider as arc dials, each with the time until reset.
 
-In Settings, `Usage` lets you show or hide each provider, including Claude, Codex, OpenCode Go, and DeepSeek. The choice applies to both the `LEFT` pill and `Usage left` and is saved in this browser. Providers that appear later are shown by default. A DeepSeek balance below $5 uses the same alert red as a low quota in both the pill and balance row. At $5 or above, or when the balance is unknown, its color is unchanged.
+In Settings, `Usage` lets you show or hide each provider, including Claude, Codex, OpenCode Go, and DeepSeek. The choice applies to both the `LEFT` pill and `Usage left` and is saved in this browser. Providers that appear later are shown by default. A DeepSeek balance below $5 uses the same alert red as a low quota in both the pill and balance row. An unknown or unavailable balance appears in gray. An unavailable account is marked in amber.
 
 - **Claude**: `5h` (the 5-hour quota), `7d` (the weekly quota), and per-model weekly quotas (such as `FABLE`; only when the server returns them)
 - **Codex**: `5h` and `7d`. Named additional quotas such as Spark are shown separately under `ADDITIONAL LIMIT` and are not used for the pill's value. When an additional quota has not been used at all, it is collapsed into one line: `untouched · 5h / 7d at 100% left`
 - **OpenCode Go**: reads three windows (5-hour, weekly, and monthly). The pill shows the percentage left in the window with the least remaining, and opening the pill or `Usage left` shows all three.
 - **Antigravity**: Gemini `5h` and `7d`
-- Number and ring colors: green above 50%, yellow at 50% or below, red at 20% or below
+- Header, dial, bar and remaining-percent text share the same colors: green above 50%, yellow at 50% or below, red at 20% or below. Stale or unavailable readings are gray. Pace is shown by the triangular caret and tooltip.
 - Under each dial is the time until reset (`in 2h 59m`, `in 3d`). To the right of the heading is the time of the earliest reset
 
 **Source and update interval**: the cockpit does not read providers directly. It receives the values that the ORRERY Telemetry dashboard has read (`/api/quotas`) through the ORRERY backend.
@@ -190,11 +190,14 @@ In Settings, `Usage` lets you show or hide each provider, including Claude, Code
 
 | Display | Meaning |
 | --- | --- |
-| `sign in to Claude Code` | The Claude Code token is missing or has expired |
+| `Claude credentials not found` | No credential is available to the usage reader; this does not establish that the CLI is signed out |
+| `Claude usage credentials rejected` | The usage endpoint rejected the credential. Check `claude auth status`, use Claude Code normally if signed in, and sign in again only if the CLI asks |
 | `codex not on PATH` | `codex` cannot be found |
 | `not reachable` | The provider cannot be reached |
 | `rate limited · retrying later` | The provider rate-limited the request. It will be retried later |
 | `unavailable` | ORRERY Telemetry is stopped, or is not returning a value for that provider |
+
+Missing or rejected Claude credentials and account changes discard cached usage that may belong to a different account. The cockpit does not automatically make model requests or renew tokens to recover usage.
 
 Standalone windows ([Standalone window](#standalone-window)) do not fetch the remaining quota.
 
@@ -252,7 +255,7 @@ The reader opens beside the terminal; the pane header’s **⤢** expands it acr
 
 The composer remains available in full-width view. Reading keys stay in the reader; use Enter or **SEND** to submit explicitly. Submission closes that pane's preview and resumes following its newest history. If the target terminal or connection changes during submission, the send is cancelled with a notice. After sending, a temporary “Sent → agent · Awaiting record” row appears at the end of that pane’s history and is replaced when the matching user message is recorded. It does not mean the agent has acknowledged the prompt. If the record cannot be matched confidently, the row says “Record not matched”; **Dismiss** closes that temporary row. A sent `! cmd` also matches its recorded shell command. When Claude Code receives a prompt mid-turn and holds it in its own queue, the row says “Queued”. When Claude picks it up during the turn, the prompt appears where it was recorded in the conversation. If the prompt leaves the queue without being sent, for example when you pull it back to edit in the terminal, the row says “Removed from queue” and **Dismiss** closes it.
 
-Select text in a message to show **Reply with reference** and add the quote above the composer. **SEND** includes the original speaker, time, recorded event ID, and quote. **Remove reference** removes the quote and keeps your draft. In a file or image preview the same action refers to its name and author. The file itself stays where it is. If you switch agents or sessions, return to the original conversation or remove the reference before sending.
+Select text in a message to show **Reply with reference** and add the quote above the composer. **SEND** includes the original speaker, time, recorded event ID, and quote. **Remove reference** removes the quote and keeps your draft. In a file or image preview the same action refers to its name and author. The file itself stays where it is. To send a quoted message to another agent, switch panes or choose a recipient with `@` in the composer. This works for local and remote agents. The quote names its source as `agent@machine` when the machine is known. Send file and document references in their original conversation.
 
 When Reader recognizes active compaction in the current Codex terminal, it shows **Compacting context…** and the elapsed time reported by the terminal. The indicator remains visible while you read earlier messages and clears when compaction ends or the terminal disconnects. When Claude Code moves the conversation to a new record, for example after a compact, Reader confirms it is the same conversation and keeps showing it (this needs the Telemetry update that follows the move). An unchanged snapshot preserves selected text and open details without rebuilding the message nodes.
 

@@ -152,9 +152,9 @@ def test_tabs_waiting_together_share_one_prepared_answer(monkeypatch):
     calls = []
     real = ob.prepare_agents_payload
 
-    def counting(payload, labels, tmux_bin="tmux"):
+    def counting(payload, labels, tmux_bin="tmux", **kwargs):
         calls.append(len(payload))
-        return real(payload, labels, tmux_bin)
+        return real(payload, labels, tmux_bin, **kwargs)
 
     monkeypatch.setattr(ob, "prepare_agents_payload", counting)
     monkeypatch.setattr(ob, "pane_has_pending_user_question", lambda *a, **k: False)
@@ -181,9 +181,9 @@ def test_the_live_scope_roster_is_prepared_once_too(monkeypatch):
     calls = []
     real = ob.prepare_agents_payload
 
-    def counting(payload, labels, tmux_bin="tmux"):
+    def counting(payload, labels, tmux_bin="tmux", **kwargs):
         calls.append(len(payload))
-        return real(payload, labels, tmux_bin)
+        return real(payload, labels, tmux_bin, **kwargs)
 
     monkeypatch.setattr(ob, "prepare_agents_payload", counting)
     monkeypatch.setattr(ob, "pane_has_pending_user_question", lambda *a, **k: False)

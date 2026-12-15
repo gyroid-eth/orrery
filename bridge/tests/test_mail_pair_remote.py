@@ -122,6 +122,42 @@ def test_selected_cross_machine_edge_merges_the_other_machines_mail(cockpit):
     assert "Received on pro" in result["text"]
 
 
+@pytest.mark.parametrize("local", [True, False])
+def test_edge_summary_yields_to_mailbox_row_but_keeps_resends(cockpit, local):
+    js, wait, *_ = cockpit
+    stable_roster(js)
+    js("""(() => {
+      const origin = {name:'Alpha', machine_id:'peer-origin', isLocal:!LOCAL};
+      const target = {name:'Beta', machine_id:'peer-desk-two', isLocal:LOCAL};
+      window.addMail = id => document.dispatchEvent(new CustomEvent('oc:mail', {detail:{messages:[
+        {id:LOCAL?id:'pair:desk-two:'+id, ts:1790000101, sender:'Alpha@origin',
+         recipient:'Beta', subject:'Same subject', excerpt:'Mailbox text '+id}
+      ]}}));
+      window.countRows = () => [...document.querySelectorAll('#mail .mail-subject')]
+        .filter(el=>el.textContent==='Same subject').length;
+      const snapshot = {
+        configured:true, machines:[{id:'peer-origin',slug:'origin',isLocal:!LOCAL},
+          {id:'peer-desk-two',slug:'desk-two',isLocal:LOCAL}],
+        agents:[origin,target], messages:[{
+          id:'peer-edge-desk-two-42-Beta', synthetic:false, shareable:true,
+          delivery_state:'delivered', resolution_state:'resolved', created_ts:1790000101,
+          sender_party:origin, recipients:[target], subject:'Same subject'
+        }]
+      };
+      const realFetch = window.fetch;
+      window.fetch = (url, options) => String(url).includes('/telemetry/peer-snapshot')
+        ? Promise.resolve(Response.json(snapshot)) : realFetch(url, options);
+      OrreryPeerFixture.setEnabled(true);
+    })()""".replace("LOCAL", json.dumps(local)))
+    wait("countRows()===1")
+    js("addMail(42)")
+    wait("document.querySelector('#mail').textContent.includes('Mailbox text 42')")
+    assert js("countRows()") == 1
+    js("addMail(43)")
+    wait("document.querySelector('#mail').textContent.includes('Mailbox text 43')")
+    assert js("countRows()") == 2
+
+
 def test_reselecting_the_same_edge_refetches_new_remote_mail(cockpit):
     js, wait, _client, _requests, _enable = cockpit
     stable_roster(js)

@@ -298,6 +298,46 @@ def test_both_readers_keep_vault_links_inside_the_vault(vault, tmp_path):
     assert 'document' not in clicked_path(str(linked), store)
 
 
+def test_phone_path_grant_requires_vault_and_current_binding(vault, monkeypatch):
+    root, note = vault
+    store = ReferenceStore()
+    row = dict(name='SampleAgent', history_session_id='one')
+    outside = root.parent / 'other.md'
+    outside.write_text('Outside')
+    assert 'document' not in clicked_path(str(outside), store, row=row)
+    Image.new('RGB', (12, 8)).save(note.with_name('map.png'))
+    note.with_name('next.md').write_text('# Next')
+
+    async def roster(_request, name):
+        assert name == row['name']
+        return row
+
+    monkeypatch.setattr(backend, 'conversation_bound_row', roster)
+
+    async def check():
+        app = web.Application()
+        app[backend.CONVERSATION_REFERENCES_KEY] = store
+        app.router.add_post('/path', backend.preview_clicked_path)
+        app.router.add_post('/note', backend.preview_markdown_note)
+        async with TestClient(TestServer(app)) as client:
+            payload = dict(name=row['name'], path=str(note))
+            async with client.post('/path?mobile=1', json=payload) as response:
+                token = (await response.json())['document']
+            with pytest.raises(PreviewUnavailable, match='reference_expired'):
+                store.document_links(token, ['next'])
+            links = dict(document=token, links=['next', str(outside)])
+            async with client.post('/note?mobile=1', json=links) as response:
+                assert (await response.json())['available'] == [True, False]
+            image = dict(document=token, target='map.png', wiki=True, media='image')
+            async with client.post('/note?mobile=1', json=image) as response:
+                assert (await response.json())['width'] == 12
+            row['history_session_id'] = 'two'
+            async with client.post('/note?mobile=1', json=image) as response:
+                assert (await response.json())['error'] == 'reference_expired'
+
+    asyncio.run(check())
+
+
 def test_phone_media_pins_the_file_and_both_grants_follow_conversation_binding(vault, monkeypatch):
     root, note = vault
     initial = root / 'attachments' / 'map.pdf'

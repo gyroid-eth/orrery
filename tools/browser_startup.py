@@ -410,10 +410,11 @@ def _record_supervisor_start(path, deadline, cancelled):
     while not cancelled() and (remaining := deadline - time.monotonic()) > 0:
         try:
             result = subprocess.run(["ps", "-p", str(os.getpid()), "-o", "lstart="],
-                                    capture_output=True, text=True, timeout=min(.25, remaining))
+                                    capture_output=True, text=True, timeout=min(.25, remaining),
+                                    env={**os.environ, "TZ": "UTC0", "LC_ALL": "C"})
             started = result.stdout.strip()
             if result.returncode == 0 and started and time.monotonic() < deadline:
-                Path(path).write_text(started + "\n")
+                Path(path).write_text(f"UTC0 {started}\n")
                 return True
         except (OSError, subprocess.TimeoutExpired):
             pass

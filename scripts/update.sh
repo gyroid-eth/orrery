@@ -35,6 +35,7 @@ Update orrery-telemetry and this ORRERY cockpit to the latest version:
   2. this cockpit: git pull --ff-only
 Nothing is changed when either checkout has uncommitted changes, cannot be
 fast-forwarded, or its remote cannot be reached.
+On macOS, install the matching ORRERY.app when available. Local builds are kept.
 
 Options:
   --mail auto|update|keep
@@ -445,6 +446,11 @@ fi
 
 # ---------------------------------------------------------------- summary
 [ "$dry_run" = true ] && { say ""; say "Dry run finished: nothing was changed."; exit 0; }
+
+mac_app="$COCKPIT_ROOT/scripts/update-mac-app.py"
+if [ "$(uname -s)" = Darwin ] && [ -f "$mac_app" ]; then
+  "$python_bin" "$mac_app"
+fi
 
 # The dashboard port, as start-cockpit.sh finds it.
 dashboard_port="$( [ -r "${AGENTSTACK_DIR}/env.sh" ] && (. "${AGENTSTACK_DIR}/env.sh" >/dev/null 2>&1; printf '%s' "${AGENTSTACK_PORT:-}") || true)"

@@ -116,7 +116,7 @@
   const referenceClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const missingReference='The quoted message is not in the loaded part of this conversation.';
   let closeActiveNotice=null;
-  function mount({getContext,source=new root.OrreryConversationSource.Source(),pollMs=4000,renderEvent=null,host=null,control=null,expandControl=null,panelId='conversationPanel',bindToggle=true,onActivate=()=>{},onState=()=>{},onCoverageChange=null,onTerminalReveal=null,focusControl=null,jumpToEvent=null,openExternalUrl=null,renderPeerAvatar=null,renderAvatar=null,configureAgentButton=null,onReference=null}){
+  function mount({getContext,referenceSourceName=name=>name,source=new root.OrreryConversationSource.Source(),pollMs=4000,renderEvent=null,host=null,control=null,expandControl=null,panelId='conversationPanel',bindToggle=true,onActivate=()=>{},onState=()=>{},onCoverageChange=null,onTerminalReveal=null,focusControl=null,jumpToEvent=null,openExternalUrl=null,renderPeerAvatar=null,renderAvatar=null,configureAgentButton=null,onReference=null}){
     let screen=host||document.querySelector('.screen');
     const toggle=control||document.getElementById('conversationToggle');
     const listeners=[];
@@ -188,6 +188,7 @@
     function reference(event,text,kind,beforeFocus){
       const key=contextKey,signature=JSON.stringify(event),owner=agent;
       const value={agent:owner,eventId:event.id,role:event.role||'assistant',ts:event.ts||'',text,kind,
+        sourceName:kind==='text'?referenceSourceName(owner):owner,
         isCurrent:()=>fingerprint(getContext()||{})===key&&(!events.has(event.id)||JSON.stringify(events.get(event.id))===signature)};
       return onReference?.(value,()=>{
         hideSelection();onActivate();beforeFocus();
@@ -419,7 +420,7 @@
       const elapsed=state==='work'&&typeof current.work_disp==='string'?current.work_disp.trim():'';
       activityEl.classList.toggle('activity-paused',document.hidden||!presented||!opened);
       panel.classList.toggle('conversation-inactive',document.hidden||!presented||!opened);
-      const hidden=!state||compacting||stepActivity||state==='work'&&Boolean(liveRow);
+      const hidden=!state||compacting||stepActivity||state==='work'&&Boolean(liveRow)||!events.size&&(!mode||last.failed)&&['work','wait'].includes(state);
       const speaking=state==='work'&&!hidden;
       workingByline.hidden=!speaking;
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
@@ -1368,7 +1369,7 @@
       article.classList.add('conversation-human');article.setAttribute('aria-label','You');article.title='You';
     }
     const referenceCards=new WeakMap();
-    let referenceJump=null,referenceFlash=null,referenceTimer=0;
+    let referenceJump=null,referenceFlash=null,referenceTimer=0,initialRead=null;
     function clearReferenceFlash(){
       clearTimeout(referenceTimer);referenceFlash?.classList.remove('conversation-reference-target');referenceFlash=null;
     }
@@ -1388,18 +1389,25 @@
       for(const button of panel.querySelectorAll('.conversation-reference-link')){
         const ref=referenceCards.get(button);
         if(!ref)continue;
-        const available=Boolean(referenceRow(ref.id)||canReadReference(ref));
+        // Recorded ids are scoped to the source conversation.
+        const available=ref.sameConversation&&Boolean(referenceRow(ref.id)||canReadReference(ref));
         button.setAttribute('aria-disabled',String(!available));
         button.title=ref.label+'\n'+ref.quote+(available?'':'\n\n'+missingReference);
         button.setAttribute('aria-label',available?'Jump to '+ref.label:ref.label+'. '+missingReference);
       }
     }
+    async function revealSticker({session,eventID,eventTime}){
+      const token=generation;
+      await initialRead;
+      if(!opened||!presented||token!==generation||agent!==session||!eventID||!eventTime)return false;
+      return jumpReference(null,{id:eventID,stickerTime:eventTime});
+    }
     async function jumpReference(button,ref){
-      if(referenceJump||button.getAttribute('aria-disabled')==='true')return;
+      if(referenceJump||button?.getAttribute('aria-disabled')==='true')return;
       const token=generation,key=contextKey,cursors=new Set();
       const current=()=>token===generation&&opened&&presented&&fingerprint(getContext()||{})===key;
       if(!current())return;
-      referenceJump=button;button.setAttribute('aria-busy','true');
+      const action=button||ref;referenceJump=action;button?.setAttribute('aria-busy','true');
       try{
         let row=referenceRow(ref.id);
         while(!row&&canReadReference(ref)&&!cursors.has(before)&&cursors.size<MAX_EVENTS){
@@ -1409,6 +1417,13 @@
           row=referenceRow(ref.id);
         }
         if(!row){ref.failedCursor=before;return;}
+        if(ref.stickerTime){
+          // Record offsets can recur after an agent restarts. Do not follow
+          // image aliases, a different recording or a non-assistant row.
+          const event=events.get(ref.id);
+          if(row.dataset.eventId!==ref.id||event?.role!=='assistant'||event.kind!=='text'||
+             event.ts!==ref.stickerTime)return false;
+        }
         const group=toolGroupFor.get(ref.id);
         if(group&&!group.open)setGroupOpen(group,true);
         userScroll();userScrolling=false;
@@ -1417,16 +1432,18 @@
         position();remember(true);
         clearReferenceFlash();referenceFlash=row;row.classList.add('conversation-reference-target');
         referenceTimer=setTimeout(clearReferenceFlash,1550);
+        return true;
       }finally{
-        if(referenceJump===button)referenceJump=null;
-        button.removeAttribute('aria-busy');if(current())updateReferenceCards();
+        if(referenceJump===action)referenceJump=null;
+        button?.removeAttribute('aria-busy');if(current())updateReferenceCards();
       }
     }
     function referenceCard(ref){
       const button=document.createElement('button');button.type='button';button.className='conversation-reference-link';
       const at=ref.ts?referenceClock.format(Date.parse(ref.ts)):'';
       ref.label='quoted message from '+ref.agent+(at?' at '+at+' JST':'');
-      const avatar=renderAvatar?.(ref.agent,events.get(ref.id)?.model)||renderPeerAvatar?.(ref.agent);
+      ref.sameConversation=ref.agent===agent||ref.agent===referenceSourceName(agent);
+      const avatar=(ref.sameConversation&&renderAvatar?.(agent,events.get(ref.id)?.model))||renderPeerAvatar?.(ref.agent);
       if(avatar)button.append(avatar);
       const name=document.createElement('span');name.className='conversation-reference-name';name.textContent=ref.agent;
       const quote=document.createElement('span');quote.className='conversation-reference-quote';quote.textContent=ref.quote.trimStart().split('\n',1)[0].trimEnd();
@@ -1726,8 +1743,8 @@
       // Load earlier stays usable while the poll only waits in the background.
       earlier.disabled=!holding;paintStatus();
       if(direction!=='newer'||op){
-        if(direction==='initial'&&!events.size)empty.hidden=true;
-        message('');
+        if(direction==='initial'&&!events.size&&!last.failed)empty.hidden=true;
+        if(!last.failed||op)message('');
       }
       try{
         let savedPosition=null;
@@ -1957,7 +1974,7 @@
             position();
           }
         }
-        paintStatus();
+        paintActivity(getContext()||{},false);paintStatus();
       }finally{
         if(token===generation){
           busy=false;controller=null;earlier.disabled=false;paintStatus();
@@ -1988,7 +2005,7 @@
       if(!agent){empty.textContent='Select an agent pane to read its conversation.';message('No agent selected');endOp(op);return;}
       providerLabel=AGY_PROGRAMS.has(current.program)?'Antigravity':
         ({'claude-code':'Claude',claude:'Claude',dsh:'dsh',hermes:'Hermes'})[current.program]||'Codex';
-      load('initial',op);
+      initialRead=load('initial',op);
     }
     function retryRead(){
       scroll.focus({preventScroll:true});
@@ -2155,7 +2172,7 @@
     listen(window,'online',resetReplyMotion);
     listen(document,'visibilitychange',()=>{if(document.hidden)resetReplyMotion();preview?.setVisible(opened&&presented&&!document.hidden);paintActivity();paintLiveText();if(document.hidden){clearTimeout(timer);timer=0;if(holding)controller?.abort();}else if(opened){if(events.size)plan();else load('initial');}});
     preference();paintControls();
-    return Object.freeze({open,close,relocate,reconcile:context,get opened(){return opened;},get panel(){return panel;},refresh:()=>load(events.size?'newer':'initial'),
+    return Object.freeze({open,close,relocate,revealSticker,reconcile:context,get opened(){return opened;},get panel(){return panel;},refresh:()=>load(events.size?'newer':'initial'),
       saveReading:()=>storeReading(events.size?readingPosition():pendingPosition||storedReading()),
       dispose(){cancelAnimationFrame(selectionFrame);stopPathLinks?.();ops.planners.delete(plan);cancelAnimationFrame(tableFrame);layoutObserver.disconnect();submissionObserver.disconnect();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);close({focus:false});preview?.dispose();motion?.dispose();clearSubmissions();stop();listeners.forEach(remove=>remove());panel.remove();notices.remove();noticeMenu.remove();expandButton.remove();screen.classList.remove('conversation-enabled','conversation-full');}});
   }
@@ -2246,7 +2263,8 @@
     });
     window.addEventListener('storage',event=>{if(event.key===KEY)sync();});window.addEventListener('resize',sync);
     sync();
-    return Object.freeze({open:()=>{sync();current()?.open();},close:()=>current()?.close(),refresh:()=>current()?.refresh(),
+    return Object.freeze({open:()=>{sync();current()?.open();},revealSticker:target=>current()?.revealSticker(target),
+      close:()=>current()?.close(),refresh:()=>current()?.refresh(),
       openState:name=>{
         const entry=views.get(name);
         return entry?.owner===getOwner(name)?entry?.view.opened:undefined;

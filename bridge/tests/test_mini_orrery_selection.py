@@ -90,6 +90,67 @@ def mini_browser(tour_browser):
     yield client, evaluate
 
 
+def test_lineage_appearance_previews_and_syncs_both_surfaces(mini_browser):
+    _, evaluate = mini_browser
+    result = evaluate("""(async()=>{
+      const key='oc-mini-lineage-appearance-v1';
+      const graph=document.getElementById('orrery');
+      currentAgents=['Pilot','Helper','Watcher'].map(name=>({name,running:true,category:'agent',
+        act_state:'wait',provider:'openai',parent_state:name==='Pilot'?'top':'child',
+        parent_agent:name==='Pilot'?null:'Pilot'}));
+      OC.lineageParent.clear();
+      document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}));
+      setMiniViewMode('orrery');
+      OrreryRail.openPlanetarium();
+      const full=document.querySelector('.planetarium-svg');
+      const panel=document.getElementById('miniGraphAppearance');
+      const fields=[...panel.querySelectorAll('[data-lineage-appearance]')];
+      const change=(id,value,type='input')=>{
+        const el=document.getElementById(id);el.value=value;
+        el.dispatchEvent(new Event(type,{bubbles:true}));
+      };
+      const read=()=>[graph,full].map(svg=>{
+        const path=svg.querySelector('.lineage-edge[data-child="Helper"]');
+        return {d:path.getAttribute('d'),width:getComputedStyle(path).strokeWidth,
+          vector:getComputedStyle(path).vectorEffect,bg:getComputedStyle(svg.querySelector('.lineage-background')).opacity};
+      });
+      const defaults=read(),defaultDisabled=document.getElementById('miniLineageWidth').disabled;
+      change('miniLineageShape','rounded','change');
+      const rounded=read();
+      const old=graph.querySelector('.lineage-seat');
+      change('miniLineageWidthMode','fixed','change');
+      change('miniLineageWidth','2.4');
+      change('miniLineageBackgroundOpacity','35');
+      const changed=read(),saved=JSON.parse(localStorage.getItem(key));
+      const sameNode=old===graph.querySelector('.lineage-seat');
+      localStorage.setItem(key,JSON.stringify({shape:'curved',widthMode:'fixed',width:3.1,backgroundOpacity:0}));
+      document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:[key]}}));
+      const synced=read(),values=fields.map(el=>el.value);
+      panel.querySelector('.mini-appearance-reset').click();
+      const reset=read();
+      const resetSaved=JSON.parse(localStorage.getItem(key));
+      const resetDisabled=document.getElementById('miniLineageWidth').disabled;
+      OrreryRail.closeMiniAppearance();
+      setMiniViewMode('network');
+      const hidden=fields.every(el=>el.closest('[data-mini-modes]').hidden);
+      return {defaults,defaultDisabled,rounded,changed,saved,sameNode,synced,values,reset,resetSaved,resetDisabled,hidden,
+        syncedKey:OrreryPrefs.synced(key)};
+    })()""")
+    for row in result['defaults']:
+        assert 'C' in row['d'] and 'Q' not in row['d']
+        assert row['width'] == '3.4px' and row['vector'] == 'none' and row['bg'] == '1'
+    assert all('Q' in row['d'] for row in result['rounded'])
+    assert all(row['width'] == '2.4px' and row['vector'] == 'non-scaling-stroke' and row['bg'] == '0.35' for row in result['changed'])
+    assert result['sameNode']
+    assert result['saved'] == {'shape':'rounded','widthMode':'fixed','width':2.4,'backgroundOpacity':35}
+    assert all('C' in row['d'] and row['width']=='3.1px' and row['bg']=='0' for row in result['synced'])
+    assert result['values'] == ['curved','fixed','3.1','0']
+    assert result['reset'] == result['defaults']
+    assert result['resetSaved'] == {'shape':'curved','widthMode':'standard','width':1.5,'backgroundOpacity':100}
+    assert result['defaultDisabled'] and result['resetDisabled']
+    assert result['hidden'] and result['syncedKey']
+
+
 def test_selection_moves_synchronously_without_rebuilding_working_nodes(mini_browser):
     _, evaluate = mini_browser
     result = evaluate("""(()=>{
@@ -208,6 +269,46 @@ def test_lineage_surfaces_match_and_exclude_regular_mail_edges(mini_browser):
     assert len(result['mini']['edges']) == 1
     assert result['mini']['edges'][0] == ['Pilot', 'Helper']
     assert result['mini']['mail'] == 0
+
+
+def test_mini_lineage_mail_shares_toggle_and_tracks_selection_without_rebuilding(mini_browser):
+    _, evaluate = mini_browser
+    result = evaluate("""(()=>{
+      const button=document.querySelector('.mini-lineage-mail');
+      const svg=document.getElementById('orrery');
+      const paths=()=>[...svg.querySelectorAll('.lineage-mail-layer .orrery-mail-edge-core')];
+      const selected=()=>paths().filter(e=>e.parentNode.classList.contains('is-selected-mail'))
+        .map(e=>[e.dataset.a,e.dataset.b].sort());
+      const send=(id,sender,recipient)=>document.dispatchEvent(new CustomEvent('oc:mail',{
+        detail:{messages:[{id,sender,recipients:[recipient],subject:'Review'}]}}));
+      send(901,'Pilot','Helper');
+      send(902,'Pilot','Watcher');
+      const before=paths().length;
+      button.click();
+      send(903,'Helper','Watcher');
+      const edges=paths(),first=selected();
+      const styles=edges.map(e=>{
+        const style=getComputedStyle(e);
+        return [style.strokeWidth,style.strokeOpacity];
+      }).sort();
+      focusSession('Helper');
+      const next=selected(),same=paths().every((e,i)=>edges[i]===e);
+      OrreryRail.openFullGraph();
+      const full=document.querySelector('.lineage-mail-toggle');
+      const shared=full.getAttribute('aria-pressed');
+      full.click();
+      OrreryRail.closePlanetarium();
+      const after=paths().length;
+      setMiniViewMode('network');
+      return {before,first,next,styles,same,shared,after,count:edges.length,
+        arcs:edges.every(e=>e.getAttribute('d').includes('Q')),
+        off:button.getAttribute('aria-pressed'),hidden:!button.getClientRects().length};
+    })()""")
+    assert result == {
+        'before': 0, 'first': [['Pilot', 'Watcher']], 'next': [['Helper', 'Watcher']],
+        'styles': [['1.6px', '1'], ['1px', '0.38']], 'same': True, 'shared': 'true',
+        'after': 0, 'count': 2, 'arcs': True, 'off': 'false', 'hidden': True,
+    }
 
 
 def test_lineage_delivers_mail_effects_on_both_surfaces(mini_browser):

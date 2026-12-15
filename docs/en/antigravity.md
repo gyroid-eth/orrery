@@ -51,10 +51,19 @@ entries managed by this installation).
 
 ### Bundled skills
 
-`scripts/install.sh` links the bundled `delegate` and `log` skills from
-`~/.agentstack/skills` into `~/.gemini/config/skills/<name>`. Antigravity reads
-`name` and `description` from `SKILL.md` and exposes them as slash commands (check
-them with `/skills`).
+By default, `scripts/install.sh` copies each bundled skill's `SKILL.md` to
+`~/.gemini/config/skills/<name>/SKILL.md` as a regular file. Antigravity reads
+`name` and `description` from each file and exposes `delegate` and `log` as
+slash commands. Run `/skills` to list them.
+
+Both install and uninstall leave entries in place when they cannot verify
+ownership. This includes symlinks with only legacy ownership records.
+
+If doctor reports `Antigravity bundled skill missing, linked or different`,
+inspect the reported `SKILL.md` and its parent directory. If the directory
+is an old symlink to the bundled skill (by default, `~/.agentstack/skills/<name>`),
+move just the link to a folder outside all skill search paths. Then rerun
+`scripts/install.sh` as usual.
 
 Set `AGENTSTACK_GEMINI_SKILLS_DIR` to choose a different directory; if it lies
 outside Antigravity's standard search paths, register it in
@@ -62,8 +71,6 @@ outside Antigravity's standard search paths, register it in
 When a bundled skill name overlaps with personal `skills.json` or `inherits`,
 precedence within the same personal scope is unspecified: inspect paths in `/skills`,
 resolve the overlap with `include_only`/`exclude` or a rename, and run `/skills reload`.
-The installer preserves existing same-name files or directories, and uninstall
-removes only symlinks whose recorded identity matches.
 
 <a id="gemini-consumer-terms"></a>
 ## Antigravity terms and usage

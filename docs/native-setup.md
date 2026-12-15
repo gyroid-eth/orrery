@@ -25,7 +25,7 @@ cockpitはターミナルを並べて操作する画面、Telemetryはagentの�
 | agent／本人 | 既存のplan/dry-run・install手順へ新manifestを渡す。両画面をreloadし、接続名・URL番号・modelを選択。実機の短い1課題は別途調整する |
 | agent／本人 | 復旧時は保存した旧manifestを同じ通常install手順へ渡す。保持sessionのURLやmodelを別のものへ書き換えない |
 
-製品は既存の保護された資格参照でmodel一覧を取得し、起動・再開のcommand生成直前に選択URLだけをもう1回照合します。serverのmodel起動・停止は行いません。`Available` は、返却IDに明示的unloadedがないという意味で、ロード済みの証明ではありません。最終照合後の変更、同名IDのrun交換、指定IDを無視するserverはこの観測の保証外です。以下のdsh protocolとHermes HTTPSの条件は維持します。
+製品は既存の保護された資格参照でmodel一覧を取得し、起動・再開のcommand生成直前に選択URLだけをもう1回照合します。serverのmodel起動・停止は行いません。`Available` はロード状態が未報告の有効IDで、ロード済みの証明ではありません。Telemetry API 82以降では、明示的な `unloaded` も選択でき、`Loads on first request` と表示します。最初の推論リクエストでロードされるよう、推論server側の自動ロードを有効にしてください。最終照合後の変更、同名IDのrun交換、指定IDを無視するserverはこの観測の保証外です。以下のdsh protocolとHermes HTTPSの条件は維持します。
 
 **古い版を使っている場合は、先に通常の更新を済ませます。** このガイドはTelemetry 2026.10.22以降が対象です。インストール先の版は、ターミナルで `cat "${AGENTSTACK_HOME:-$HOME/.agentstack}/VERSION"` を実行して確認できます。それより古い場合や版を確認できない場合は、[Telemetryの更新手順](telemetry-install.md#upgrade)を確認してください。cockpitも使う場合は、[cockpitの更新手順](install.md#1-行で入れる更新する)で両方を更新できます。古いinstallerでは、この後の追加オプションを受け付けない場合があります。通常の更新が終わってから、以下のdsh・Hermesの追加とキーの保存へ進みます。更新は準備の前提で、初回のAPI設定とは別の工程です。
 

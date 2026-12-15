@@ -12,15 +12,15 @@
     const glyph={value:0,target:0,velocity:0,stiffness:520,damping:30};
     const springs=[field,glyph];
     let frame=0,last=0,stopping=false,width=0,hostHeight=0,resizing=false;
-    let lastMeasureValue=null,lastMeasureWidth=-1;
+    let lastMeasureValue=null,lastMeasureWidth=-1,maxHeight=280;
     let measureFrame=0;
     let lastHeight='',lastOverflow='',lastArrow='',lastSquare='';
     const moving=()=>!document.hidden&&!reduced.matches;
     const unsettled=state=>Math.abs(state.value-state.target)>.04||Math.abs(state.velocity)>.06;
     function paint(){
-      const h=Math.min(88,Math.max(32,field.value))+'px';
+      const h=Math.min(maxHeight,Math.max(32,field.value))+'px';
       if(h!==lastHeight){input.style.height=h;lastHeight=h;}
-      const ov=field.target===88?'auto':'hidden';
+      const ov=field.target===maxHeight?'auto':'hidden';
       if(ov!==lastOverflow){input.style.overflowY=ov;lastOverflow=ov;}
       const progress=Math.max(0,Math.min(1.15,glyph.value));
       const a=`rotate(${progress*90}deg) scale(${Math.max(0,1-progress)})`;
@@ -54,10 +54,16 @@
         if(!frame&&springs.some(unsettled)){last=0;frame=requestAnimationFrame(tick);}
       }
     }
+    function requestMeasure(){
+      if(!measureFrame)measureFrame=requestAnimationFrame(measureHeight);
+    }
     function measureHeight(){
       measureFrame=0;
       const value=input.value;
-      if(value===lastMeasureValue&&width===lastMeasureWidth)return;
+      // Keep the cap in whole pixels, like scrollHeight, even on a height-only resize.
+      const limit=Math.max(32,Math.min(280,Math.floor(root.innerHeight*35/100)));
+      if(value===lastMeasureValue&&width===lastMeasureWidth&&limit===maxHeight)return;
+      maxHeight=limit;
       lastMeasureValue=value;
       lastMeasureWidth=width;
       const atMinimum=field.target===32&&lastHeight==='32px';
@@ -66,14 +72,14 @@
         // Hidden overflow keeps the usable width the same as at 0px.
         height=input.scrollHeight;
         if(height<=32)return;
-      }else if(field.target===88&&lastHeight==='88px'&&input.scrollHeight>88)return;
+      }else if(field.target===maxHeight&&lastHeight===maxHeight+'px'&&input.scrollHeight>maxHeight)return;
       const scroll=input.scrollTop;
       if(!atMinimum){
         input.style.height='0px';
         lastHeight='0px';
         height=input.scrollHeight;
       }
-      field.target=Math.min(88,Math.max(32,height));
+      field.target=Math.min(maxHeight,Math.max(32,height));
       paint();
       input.scrollTop=scroll;
       animate();
@@ -93,7 +99,7 @@
       glyph.target=stopping?1:0;
       if(input.value!==lastMeasureValue||width!==lastMeasureWidth){
         // A burst of edits needs only one height measurement on the next frame.
-        if(!measureFrame)measureFrame=requestAnimationFrame(measureHeight);
+        requestMeasure();
       }else{
         paint();
       }
@@ -112,7 +118,7 @@
       if(next!==width){width=next;refresh();}
     }).observe(host,{box:"border-box"});
     refresh();snap();
-    return {refresh,get resizing(){return resizing;}};
+    return {refresh,requestMeasure,get resizing(){return resizing;}};
   }
   root.OrreryPromptComposer=Object.freeze({mount});
 })(window);

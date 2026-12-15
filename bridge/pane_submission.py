@@ -130,13 +130,19 @@ AGY_WORKING = re.compile(r'^[\u2800-\u28ff]\s+Working(?:…|\.\.\.)$')
 # step, agy appends the elapsed time.
 AGY_SPINNER = re.compile(r'^[\u2800-\u28ff]\s+\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?:\d+m )?\d+s)?$')
 AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
-CODEX_WORKING = re.compile(r'^• (?:Working|Compacting context) \(.*\besc to interrupt\b')
+CODEX_WORK_LABEL = r'[^\s()\n·•][^()\n·•]{0,159}'
+CODEX_WORK_CLOCK = r'\((?:\d{1,16}h )?(?:[0-5]?\dm )?[0-5]?\ds • esc to interrupt\)'
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
 CODEX_PASTE_STYLE = re.compile(r'\x1b\[(?:36|38;5;6)m(?=\[Pasted)')
 CODEX_QUEUE_HINT = 'tab to queue message'
-CODEX_STEER_WORKING = re.compile(
-    r'^[•◦] Working \([^)]*\besc to interrupt\b[^)]*\)'
-    r'(?: · \d+ background terminals? running(?: · /ps to (?:view|\S*…))?)?$')
+CODEX_FIXED_WORKING = re.compile(r'^• (?:Working|Compacting context) \(.*\besc to interrupt\b')
+CODEX_WORKING = re.compile(
+    r'^[•◦] (?P<label>' + CODEX_WORK_LABEL + ') ' + CODEX_WORK_CLOCK
+    + r'(?: · [1-9]\d* background terminals? running'
+    r'(?: · /ps to(?:…| (?:view(?: · /stop to close)?|(?:v(?:i(?:e(?:w)?)?)?)?…)))?)?$')
+CODEX_USAGE_WARNING = re.compile(
+    r' *⚠ (?:5h|daily|weekly|monthly|annual|(?:secondary )?usage)'
+    r'(?: limit: (?:only )?| )(?:100|[1-9]?\d|<1)% left(?: · /status)?')
 QUEUE_MODES = frozenset({'queue', 'queue-status', 'promote'})
 QUEUE_PROMOTE_KEYS = {'codex': 'S-Left', 'dsh': 'M-Up', 'agy': 'M-m'}
 STEER_OVERLAY = re.compile(
@@ -1356,7 +1362,7 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
             or (hermes_busy and _hermes_running(lines, plain, start, steer=steer))
             or (editor == 'claude' and _claude_running(
                 lines, plain, start, tail, pasted_draft=bool(steer and framed and draft)))
-            or (editor == 'codex' and any(CODEX_WORKING.match(row.strip()) for row in plain[max(0,start-16):start]))
+            or (editor == 'codex' and _codex_running(plain[max(0,start-16):start], steer=steer))
             or (editor == 'dsh' and 'esc to interrupt' in tail[1:])
             or (editor == 'agy' and _agy_running(above, tail, menu=menu))
         )
@@ -1374,8 +1380,7 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
             blocked = (question_candidate(chrome) or KNOWN_MENU.search(chrome) or STEER_OVERLAY.search(chrome)
                        or (editor == 'dsh' and any(DSH_COMMAND_MENU.fullmatch(row) for row in above)))
             if editor == 'codex':
-                codex_activity = [row.strip() for row in plain[max(0,start-16):start]]
-                running = any(CODEX_STEER_WORKING.fullmatch(row) for row in codex_activity)
+                codex_activity = plain[max(0,start-16):start]
                 blocked = blocked or any(re.search(r'\b(?:plan mode|plan generation)\b', row, re.I)
                                          for row in [*codex_activity, *tail])
             native_queue_ready = (editor in QUEUE_PROMOTE_KEYS and not blocked
@@ -1411,6 +1416,20 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
                      command_ends_at_cursor=column == command_end,
                      command_after_separator=command_end is not None and column == command_end + 1)
     return replace(unavailable, slash_view=slash_view)
+
+
+def _codex_running(rows, *, steer=False):
+    # Native queues can separate fixed status lines from the editor.
+    # Keep the existing interrupt check, but never extend it to Steer or arbitrary labels.
+    if not steer and any(CODEX_FIXED_WORKING.match(row.strip()) for row in rows):
+        return True
+    rows = [row.rstrip() for row in rows if row.strip() and not CODEX_USAGE_WARNING.fullmatch(row.rstrip())]
+    if rows and BORDER.fullmatch(rows[-1]):
+        rows.pop()
+    if rows and rows[-1].startswith('  └ Tip: '):
+        rows.pop()
+    match = CODEX_WORKING.fullmatch(rows[-1]) if rows else None
+    return bool(match and not (steer and re.match(r'Compacting context\b', match['label'])))
 
 
 def bare_slash(text):

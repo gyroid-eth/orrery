@@ -1,0 +1,69 @@
+name: Mac app
+
+on:
+  push:
+    tags: ['[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build universal app and mark this distribution before signing
+        working-directory: app
+        run: |
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_TYPE == tag ]]; then
+            python3 -c 'from datetime import date; import sys; date.fromisoformat(sys.argv[1].replace(".", "-"))' "$GITHUB_REF_NAME"
+          fi
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm ci
+          git rev-parse HEAD > src-tauri/orrery-release
+          npm run build -- --target universal-apple-darwin --bundles app \
+            --config '{"bundle":{"resources":{"orrery-release":"orrery-release"}}}' -- --locked
+      - name: Package and check the unpacked app
+        run: |
+          commit="$(git rev-parse HEAD)"
+          zip="ORRERY-mac-$commit.zip"
+          ditto -ck --norsrc --keepParent app/src-tauri/target/universal-apple-darwin/release/bundle/macos/ORRERY.app "$zip"
+          ditto -xk "$zip" check
+          app=check/ORRERY.app
+          test -z "$(find "$app" -type l -print)"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.orrery.app
+          test "$(cat "$app/Contents/Resources/orrery-release")" = "$commit"
+          for bin in orrery orrery-annotate; do
+            lipo "$app/Contents/MacOS/$bin" -verify_arch arm64 x86_64
+          done
+          codesign --verify --deep --strict "$app"
+          shasum -a 256 "$zip" > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mac-app
+          path: |
+            ORRERY-mac-*.zip
+            SHA256SUMS
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mac-app
+      - name: Attach to the release or prepare a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes ""
+          gh release upload "$GITHUB_REF_NAME" ORRERY-mac-*.zip SHA256SUMS

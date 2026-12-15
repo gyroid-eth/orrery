@@ -36,6 +36,7 @@ def test_desktop_close_uses_the_active_view_and_keeps_other_panes():
       ['%1', {session:'A'}], ['%2', {session:'A'}], ['%3', {session:'B'}],
     ]);
     const manualDetached = new Set(), paneWindows = new Map(), remoteTabs = new Map();
+    const requestedSessions = new Set(), attachedSessions = new Set(['A','B']);
     const effects = [];
     function panesInSession(session){return [...panes.values()].filter(p=>p.session===session);}
     function closePane(id){effects.push(['pane',id]);panes.delete(id);activeId=null;}
