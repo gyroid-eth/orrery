@@ -11391,6 +11391,7 @@ function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=fals
   return next;
 }
 let lastAgentsRawText='',lastAgentsStateSig='',peerSnapshotRev=0;
+let rosterMailScope=null;
 async function pollAgents(){
   const annotationEpoch=rosterAnnotationEpoch;
   // A poll already in flight when Resume returned can still describe the old launch.
@@ -11441,6 +11442,8 @@ async function pollAgents(){
       d=await response.json();
     }
     if(annotationEpoch!==rosterAnnotationEpoch||!Array.isArray(d?.agents))return false;
+    // Older dashboards predate scope_mode and always use project scope.
+    rosterMailScope=d.scope_mode??'project';
     lastAgentsRawText=rawText;lastAgentsStateSig=stateSig;
     document.dispatchEvent(new CustomEvent('oc:context-rotation',{detail:d.context_rotation||null}));
     liveRetiredNames=pruneRetiredPins(d);
@@ -16977,7 +16980,11 @@ async function stickerPortrait(name){
 }
 async function sendStickerReply({session:name,pin,text,question,files}){
   const agent=currentAgentNamed(name);
-  if(soloSession||!agent||agent.name!==name||remoteTabs.has(name))
+  // A local sticker identifies its author by name. Only instance scope
+  // guarantees that the name cannot also refer to a different project.
+  if(rosterMailScope==='project')return {status:'cutover',
+    ...(pin===undefined&&agent?.name===name?await stickerPortrait(name):{})};
+  if(rosterMailScope!=='instance'||soloSession||!agent||agent.name!==name||remoteTabs.has(name))
     return {status:'unavailable'};
   const {mail_instance_id,mail_agent_id,created}=agent;
   const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent)&&
@@ -17030,7 +17037,8 @@ async function sendStickerReply({session:name,pin,text,question,files}){
   let approval=false;
   const valid=current=>{
     approval=waiting(current);
-    return !approval&&matches(current)&&signature(unique(panesInSession(name)))===signature(current)&&sameRecipient(record,current);
+    return rosterMailScope==='instance'&&!approval&&matches(current)&&
+      signature(unique(panesInSession(name)))===signature(current)&&sameRecipient(record,current);
   };
   const compose=body=>'[Sticker] '+question+'\n\n'+body;
   const [result]=await sendPreparedPrompt([record],text,compose,valid,entries,true,null,null,

@@ -73,7 +73,16 @@ const bundledPortraitName=()=>bundled,localPortraitUrl=n=>'/face/'+n;
 const fetch=async path=>{fetches++;assert.equal(path,'/face/Example');return {ok:false}};
 const frames=[],applyAutoClaims=none;
 const resetSession=()=>frames.push('reset'),createPane=()=>frames.push('add'),updatePane=()=>frames.push('update');
+let rosterMailScope=null;
 (async()=>{
+  const d={};
+  const scope=()=>{ """ + part("rosterMailScope=d.scope_mode", "lastAgentsRawText=rawText;") + r""" };
+  assert.equal((await sendStickerReply({session:a.name})).status,'unavailable');
+  for(const mode of ['project',undefined]){
+    d.scope_mode=mode;scope();
+    assert.deepEqual(await sendStickerReply({session:a.name}),{status:'cutover'});
+  }
+  d.scope_mode='instance';scope();
   const initial=await sendStickerReply({session:'Example'});
   assert.equal(initial.status,'ready'); assert.equal(fetches,0);
   bundled=false;
@@ -81,6 +90,10 @@ const resetSession=()=>frames.push('reset'),createPane=()=>frames.push('add'),up
   const body={session:a.name,text:'Use A.',question:'A or B?',pin:initial.pin,files:[file]};
   assert.equal((await sendStickerReply({session:a.name})).status,'ready');assert.equal(fetches,1);
   const check=async(status,extra={})=>assert.equal((await sendStickerReply({...body,...extra})).status,status);
+  d.scope_mode='project';scope();
+  await check('cutover');
+  assert.equal(uploads+sent.length+attaches,0);
+  d.scope_mode='instance';scope();
   await check('changed',{pin:'x'});
   await check('invalid',{text:'/exit'});
   await check('invalid',{files:[{...file,path:'relative-path'}]});

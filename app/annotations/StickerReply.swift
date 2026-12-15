@@ -11,6 +11,7 @@ final class StickerReplies {
     var exchange: (String, [String:Any], @escaping Completion) -> Void = StickerReplies.exchangeRequest
     var updated: ((NSImage?) -> Void)?
     var ready: Bool { pin != nil }
+    private(set) var needsCutover = false
     init(_ agent:String) { self.agent = agent }
 
     func bind(_ path:String?) {
@@ -18,6 +19,7 @@ final class StickerReplies {
         let destination = (path as NSString).deletingPathExtension + ".reply"
         socketPath = destination
         exchange(destination, ["session":agent]) { [weak self] response in
+            self?.needsCutover = response["status"] == "cutover"
             if response["status"] == "ready", let key = response["pin"], !key.isEmpty { self?.pin = key }
             let face = response["face"].flatMap { Data(base64Encoded:$0) }.flatMap(NSImage.init(data:))
             self?.updated?(face)
@@ -190,6 +192,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     required init?(coder:NSCoder) { nil }
 
     override func draw(_ dirtyRect:NSRect) {
+        if channel.needsCutover { return }
         let inset: CGFloat = status.isHidden ? 0 : 20
         let rect = NSRect(x:0.5,y:inset+0.5,width:bounds.width-1,height:bounds.height-1-inset)
         let box = NSBezierPath(roundedRect:rect,xRadius:23,yRadius:23)
@@ -244,6 +247,19 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
     func refresh(_ message:String? = nil) {
         if locked && message == nil { return }
+        if channel.needsCutover {
+            locked = true
+            input.isEditable = false
+            attach.isEnabled = false
+            send.isEnabled = false
+            for view in subviews { view.isHidden = view !== status }
+            messageText = "Run the Mail cutover to enable replies."
+            status.textColor = Ink.gold.color
+            redrawLabels()
+            setFrameSize(NSSize(width:bounds.width,height:status.frame.height))
+            resized?()
+            return
+        }
         let ready = channel.ready && !locked && !picking && (!selectedFiles.isEmpty || !input.string.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
         status.isHidden = channel.ready && message == nil
         messageText = message ?? (channel.ready ? "" : "Replies unavailable")

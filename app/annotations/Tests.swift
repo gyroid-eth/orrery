@@ -185,6 +185,23 @@ struct Tests {
         try check(remote.card!.sender.contains("ExampleNewton@lab") && !peerStack.readerAvailable &&
                   !remoteAction.isEnabled && remoteAction.invoke == nil, "remote display only")
         peerStack.finish("test")
+        let legacy = try StickerStack(items:[items[0]],agent:"Agent",screen:screen)
+        let local = legacy.cards["one"]!.contentView as! StickerView
+        legacy.replies?.exchange = { _, request, done in
+            precondition(request["pin"] == nil, "legacy delivery attempted")
+            done(["status":"cutover"])
+        }
+        legacy.replies?.bind("/fixture/23.sock")
+        drag(local,0,0)
+        legacy.stopTransition()
+        let notice = local.card!.reply!
+        let visible = notice.subviews.filter { !$0.isHidden }
+        try check(visible.count == 1 && (visible.first as? NSTextField)?.stringValue.contains("Mail cutover") == true
+                  && !notice.input.isEditable && !notice.send.isEnabled && !notice.attach.isEnabled, "cutover notice")
+        notice.addFiles([source])
+        notice.submit()
+        try check(notice.paths.isEmpty && legacy.replies?.ready == false, "legacy reply enabled")
+        legacy.finish("test")
         try check((try? StickerStack(items: [items[0]], agent: nil, screen: screen)) == nil,
                   "remote local target")
         func checkLayout() throws {
