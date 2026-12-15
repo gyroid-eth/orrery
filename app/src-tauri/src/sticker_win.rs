@@ -15,8 +15,8 @@ use tauri::{
 };
 
 use crate::sticker_model::{
-    monitor_for, normalize_demo, validate_request, BeginShow, CloseOutcome, Monitor, Rect,
-    RegionRect, ResizeOutcome, StickerStore,
+    effective_demo_for_show, monitor_for, normalize_demo, validate_request, BeginShow,
+    CloseOutcome, Monitor, Rect, RegionRect, ResizeOutcome, StickerStore,
 };
 use crate::sticker_win32::{self, Display, LogicalRect, RegionShape};
 
@@ -44,6 +44,9 @@ struct StickerWinInner {
     pending_replies: Mutex<HashMap<(String, String), mpsc::Sender<String>>>,
     // window label -> sender resolved by the first visible `sticker_resize`.
     pending_shows: Mutex<HashMap<String, mpsc::Sender<Value>>>,
+    // Shared latest Demo mask. A page that was still loading while Demo was
+    // toggled reads this at load completion instead of a stale snapshot.
+    latest_demo: Mutex<Option<Value>>,
 }
 
 impl StickerWinState {
@@ -53,6 +56,7 @@ impl StickerWinState {
                 store: Mutex::new(StickerStore::new()),
                 pending_replies: Mutex::new(HashMap::new()),
                 pending_shows: Mutex::new(HashMap::new()),
+                latest_demo: Mutex::new(None),
             }),
         }
     }
@@ -260,18 +264,57 @@ fn reflow_all_stickers(app: &AppHandle) {
     }
 }
 
+/// Windows 11 draws a thin frame border around top-level windows even when
+/// they are undecorated and clipped by SetWindowRgn. The stickers must show
+/// only their rounded cards, so ask DWM not to paint that border. Older Windows
+/// versions simply reject the attribute.
+#[cfg(windows)]
+fn remove_dwm_border(window: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+    };
+    let Ok(raw) = window.hwnd() else {
+        return;
+    };
+    let hwnd = HWND(raw.0 as _);
+    let color = DWMWA_COLOR_NONE;
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &color as *const _ as *const core::ffi::c_void,
+            core::mem::size_of_val(&color) as u32,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn remove_dwm_border(_window: &WebviewWindow) {}
+
 fn build_sticker_window(
     app: &AppHandle,
+    state: &StickerWinState,
     label: &str,
     url: &str,
     title: &str,
     bounds: Rect,
-    render_state: Value,
 ) -> Result<WebviewWindow, String> {
     let parsed = Url::parse(url).map_err(|error| format!("invalid sticker URL: {error}"))?;
+    let page_state = state.clone();
+    let page_label = label.to_owned();
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(parsed))
         .on_page_load(move |window, payload| {
             if matches!(payload.event(), PageLoadEvent::Finished) {
+                // Read the current state at load completion, not a snapshot
+                // taken at creation: Demo may have been toggled meanwhile.
+                let render_state = page_state
+                    .inner
+                    .store
+                    .lock()
+                    .ok()
+                    .and_then(|store| store.session(&page_label).map(|session| session.render_state()))
+                    .unwrap_or(Value::Null);
                 // The sticker page binds Tauri itself when __TAURI__.core exists.
                 // Render once after its scripts are loaded; the initial layout
                 // then sends `resize{initial:true}` back to Rust.
@@ -295,6 +338,7 @@ fn build_sticker_window(
         .build()
         .map_err(|error| format!("could not create sticker window: {error}"))?;
     sticker_win32::prepare_window(&window)?;
+    remove_dwm_border(&window);
     sticker_win32::set_bounds(&window, logical_rect(bounds))?;
     let initial_region = [RegionShape {
         x: 0.0,
@@ -351,7 +395,7 @@ pub async fn sticker_show(
 ) -> Result<Value, String> {
     let origin = main_cockpit_origin(&window)?;
     let page_url = sticker_page_url(&origin)?;
-    let parsed = validate_request(&request)?;
+    let mut parsed = validate_request(&request)?;
     let request_id = parsed.request_id.clone();
     let title = parsed
         .title
@@ -361,16 +405,19 @@ pub async fn sticker_show(
         .to_owned();
     let monitors = model_monitors(&app);
     let state = state_of(&app);
-    let (label, bounds, render_state) = {
+    let effective_demo = {
+        let mut latest = lock(&state.inner.latest_demo)?;
+        let effective = effective_demo_for_show(parsed.demo.as_ref(), latest.as_ref());
+        if let Some(demo) = parsed.demo.as_ref() {
+            *latest = Some(demo.clone());
+        }
+        effective
+    };
+    parsed.demo = effective_demo;
+    let (label, bounds) = {
         let mut store = lock(&state.inner.store)?;
         match store.begin_show(parsed, page_url.clone(), &monitors)? {
-            BeginShow::Created { label, bounds } => {
-                let render_state = store
-                    .session(&label)
-                    .map(|session| session.render_state())
-                    .unwrap_or(Value::Null);
-                (label, bounds, render_state)
-            }
+            BeginShow::Created { label, bounds } => (label, bounds),
             BeginShow::Duplicate { label } => {
                 let shown = store.session(&label).map(|session| session.shown).unwrap_or(false);
                 return Ok(json!({
@@ -387,14 +434,7 @@ pub async fn sticker_show(
     let (shown_tx, shown_rx) = mpsc::channel();
     lock(&state.inner.pending_shows)?.insert(label.clone(), shown_tx);
 
-    if let Err(error) = build_sticker_window(
-        &app,
-        &label,
-        &page_url,
-        &title,
-        bounds,
-        render_state,
-    ) {
+    if let Err(error) = build_sticker_window(&app, &state, &label, &page_url, &title, bounds) {
         discard_session(&app, &label);
         return Ok(json!({
             "requestId": request_id,
@@ -608,6 +648,7 @@ pub fn sticker_resize(
     if initial {
         window.show().map_err(|error| error.to_string())?;
         sticker_win32::show_noactivate(&window)?;
+        remove_dwm_border(&window);
         let visible = window.is_visible().unwrap_or(false);
         let sized = window
             .inner_size()
@@ -783,6 +824,7 @@ pub fn sticker_demo(app: AppHandle, window: WebviewWindow, demo: Value) -> Resul
     main_cockpit_origin(&window)?;
     let demo = normalize_demo(&demo)?;
     let state = state_of(&app);
+    *lock(&state.inner.latest_demo)? = Some(demo.clone());
     let demo_active = demo.get("active").and_then(Value::as_bool).unwrap_or(false);
     let labels: Vec<(String, String)> = {
         let mut store = lock(&state.inner.store)?;
