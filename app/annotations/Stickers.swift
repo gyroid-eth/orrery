@@ -62,7 +62,8 @@ final class StickerView: NSView {
             let style = NSMutableParagraphStyle()
             style.lineBreakMode = .byTruncatingMiddle
             let inset: CGFloat = header ? 12 : 36
-            (s as NSString).draw(in: NSRect(x:x, y:y, width:bounds.width-x-inset, height:21),
+            let shown = header && compact ? s : StickerMask.shared.text(s)
+            (shown as NSString).draw(in: NSRect(x:x, y:y, width:bounds.width-x-inset, height:21),
                 withAttributes:[.foregroundColor:color, .paragraphStyle:style,
                                 .font:NSFont.systemFont(ofSize:size,weight:.semibold)])
         }
@@ -74,7 +75,7 @@ final class StickerView: NSView {
             }
         } else if let model = self.card {
             if subtitle == model.sender {
-                model.heading.draw(with:NSRect(x:76, y:11, width:model.headingWidth, height:model.questionY-11),
+                StickerMask.shared.styled(model.heading).draw(with:NSRect(x:76, y:11, width:model.headingWidth, height:model.questionY-11),
                                    options:[.usesLineFragmentOrigin,.usesFontLeading])
             } else {
                 text(subtitle,76,11,13,sub)
@@ -186,13 +187,10 @@ final class StickerStack: NSObject {
             view.card = model
             view.subtitle = model.sender
             view.accent = (item.color ?? .gold).color
-            view.toolTip = model.forwarded ? "Sender and provider reported by " + agent :
-                "Drag up or down to reorder, sideways to separate. Drop near a card to snap."
-            view.setAccessibilityLabel(item.text)
             view.onMove = { [weak self] origin, pointer, done in self?.move(item.id,origin,pointer,done) }
             view.onClick = { [weak self] in self?.toggle(item.id) }
             let close = CloseButton(frame:NSRect(x:width-34,y:5,width:30,height:30))
-            close.title = "Dismiss \(item.id)"
+            close.title = "Dismiss question"
             close.setAccessibilityLabel(close.title)
             close.isBordered = false
             close.refusesFirstResponder = true
@@ -205,7 +203,7 @@ final class StickerStack: NSObject {
                 let button = model.actions[0]
                 button.title = "Remote only"
                 button.isEnabled = false
-                button.toolTip = "Reply to the sender on the originating computer."
+                button.hint = "Reply to the sender on the originating computer."
                 button.setAccessibilityLabel(button.title)
             } else {
                 model.actions[0].invoke = { [weak self] in self?.open(item) }
@@ -220,6 +218,30 @@ final class StickerStack: NSObject {
         }
         configureHeader()
         arrange()
+        NotificationCenter.default.addObserver(self,selector:#selector(redrawLabels),name:StickerMask.changed,object:nil)
+        redrawLabels()
+    }
+    @objc private func redrawLabels() {
+        let mask = StickerMask.shared
+        configureHeader()
+        header.contentView?.needsDisplay = true
+        for item in items {
+            guard let panel = cards[item.id], let view = panel.contentView as? StickerView,
+                  let model = models[item.id] else { continue }
+            panel.title = mask.text("Sticker " + item.id)
+            view.setAccessibilityLabel(mask.text(item.text))
+            view.toolTip = mask.text(model.forwarded ? "Sender and provider reported by " + (agent ?? "Peer Mail") :
+                "Drag up or down to reorder, sideways to separate. Drop near a card to snap.")
+            view.needsDisplay = true
+            for action in model.actions {
+                action.refreshHint()
+                action.setAccessibilityLabel(mask.text(action.title))
+                action.needsDisplay = true
+            }
+            model.reply?.redrawLabels()
+            if panel.isVisible { panel.displayIfNeeded() }
+        }
+        if mask.blocked && unfolded == nil && header.isVisible { toggleFold() }
     }
     private func attach(_ panel: NSPanel) -> StickerView {
         let view = StickerView(frame:NSRect(origin:.zero,size:panel.frame.size))
@@ -237,7 +259,7 @@ final class StickerStack: NSObject {
         bar.compact = compact
         bar.urgent = items.contains { $0.color == .coral && cards[$0.id] != nil }
         bar.titleText = compact ? String(cards.count) : "Questions   \(cards.count)"
-        bar.toolTip = compact ? help : "Drag the stack or click to gather all its questions."
+        bar.toolTip = StickerMask.shared.text(compact ? help : "Drag the stack or click to gather all its questions.")
         bar.setAccessibilityLabel("\(cards.count) questions" + (bar.urgent ? ", urgent" : ""))
         fold.frame = NSRect(x:compact ? 7 : width-40,y:5,width:32,height:32)
         fold.title = help
@@ -275,6 +297,7 @@ final class StickerStack: NSObject {
         return nil
     }
     private func toggleFold() {
+        if unfolded != nil && StickerMask.shared.blocked { return }
         guard !finished, !cards.values.contains(where:{ $0.attachedSheet != nil }) else { return }
         stopTransition()
         // Reuse the header. Hiding panels keeps positions, drafts and expiry.
@@ -290,7 +313,7 @@ final class StickerStack: NSObject {
             }
         } else {
             guard let slot = foldedFrame() else {
-                fold.toolTip = "No room to fold on this display"
+                fold.hint = "No room to fold on this display"
                 return
             }
             unfolded = header.frame
@@ -628,12 +651,15 @@ final class StickerStack: NSObject {
     }
 
     func show(seconds:Int) throws {
+        let path = ProcessInfo.processInfo.environment["ORRERY_PREFS_PATH"] ?? "~/.orrery/prefs.json"
+        StickerMask.shared.observe(URL(fileURLWithPath:(path as NSString).expandingTildeInPath))
         try placeBatch()
         for panel in cards.values { panel.orderFrontRegardless() }
         header.orderFrontRegardless()
         guard header.isVisible && cards.values.allSatisfy({$0.isVisible}) else {
             throw AnnotationError("Cannot display stickers")
         }
+        if StickerMask.shared.blocked { toggleFold() }
         replies?.bind(receiver)
         timer = Timer.scheduledTimer(withTimeInterval:TimeInterval(seconds),repeats:false) { [weak self] _ in
             self?.expired = true

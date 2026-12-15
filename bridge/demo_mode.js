@@ -62,7 +62,8 @@
   }
   function publish(value){
     if(bootstrap||!window.OrreryPrefs?.flush)return Promise.resolve(true);
-    const encoded=JSON.stringify({version:1,on:value,words:value?words(location.search):[]});
+    const encoded=JSON.stringify({version:1,on:value,words:value?words(location.search):[],
+      ...(value&&storedLocations()?{hideLocations:true}:{})});
     try{localStorage.setItem(SHARED_KEY,encoded);}catch(_){return Promise.resolve(false);}
     return window.OrreryPrefs.flush().then(data=>data?.prefs?.[SHARED_KEY]===encoded);
   }

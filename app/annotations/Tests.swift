@@ -348,12 +348,39 @@ struct Tests {
         drag(card,0,0)
         stack.stopTransition()
         try check(first.makeFirstResponder(reply.input), "cannot focus reply")
+        func demo(_ on:Bool) throws -> Data {
+            let value = try JSONSerialization.data(withJSONObject:["version":1,"on":on,
+                "words":["Line","Agent","Tests","質問"],"hideLocations":true])
+            return try JSONSerialization.data(withJSONObject:["prefs":["orrery.demo.shared.v1":String(decoding:value,as:UTF8.self)]])
+        }
+        let mask = StickerMask.shared
+        let prefs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:prefs) }
+        try demo(false).write(to:prefs,options:.atomic)
+        mask.observe(prefs)
+        try demo(true).write(to:prefs,options:.atomic)
+        let until = Date(timeIntervalSinceNow:2)
+        while reply.input.displayText == reply.input.string && Date() < until {
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.01))
+        }
+        try check(mask.text("Agent") == "*****" && mask.text("質問") == "＊＊" &&
+                  mask.text("/private/tmp/example") == "[path]", "shared JS mask")
+        try check(reply.input.displayText == "**** one\n**** two", "draft visible")
+        try check(reply.removeButtons[0].superview?.toolTip == "*****.swift", "attachment visible")
+        mask.load(nil)
+        try check(mask.blocked && mask.text("Agent").isEmpty, "lost Demo state")
+        mask.load(try demo(false))
+        if bar.compact { bar.onClick?() }
+        try check(!mask.blocked && reply.input.displayText == reply.input.string, "restored draft")
+        mask.load(try demo(true))
         let shortcut = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,
             timestamp:0,windowNumber:first.windowNumber,context:nil,characters:"\r",
             charactersIgnoringModifiers:"\r",isARepeat:false,keyCode:36)!
         try check(reply.input.performKeyEquivalent(with:shortcut) && drafts.count == 1, "reply shortcut")
         reply.submit()
         let submittedFiles = drafts.first?["files"] as? [[String:String]]
+        try check(drafts.first?["text"] as? String == "Line one\nLine two", "sent masked draft")
+        mask.load(try demo(false))
         try check(drafts.count == 1 && drafts[0]["pin"] as? String == "original" &&
                   submittedFiles?.count == 1 && submittedFiles?.first?["path"] == source.path &&
                   submittedFiles?.first?["sourceVersion"]?.split(separator:":").count == 5 &&

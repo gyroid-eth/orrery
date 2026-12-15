@@ -73,7 +73,7 @@ struct StickerIdentity {
             box.fill()
             let style = NSMutableParagraphStyle()
             style.alignment = .center
-            (initials as NSString).draw(in: box.insetBy(dx: 0, dy: 12), withAttributes: [
+            (StickerMask.shared.text(initials) as NSString).draw(in: box.insetBy(dx: 0, dy: 12), withAttributes: [
                 .paragraphStyle:style, .font:NSFont.systemFont(ofSize:17,weight:.medium), .foregroundColor:NSColor.white])
         }
         NSGraphicsContext.restoreGraphicsState()
@@ -120,11 +120,13 @@ final class StickerAction: NSButton {
     var primary = false
     var isSend = false
     private var glyph: NSImage?
+    var hint: String? { didSet { refreshHint() } }
+    func refreshHint() { toolTip = hint.map { StickerMask.shared.text($0) } }
     func symbol(_ key: String, help:String) {
         glyph = NSImage(systemSymbolName:key,accessibilityDescription:title)?
             .withSymbolConfiguration(.init(pointSize:key == "xmark" ? 10 : (isSend ? 16 : 15),
                                            weight:isSend ? .semibold : .regular))
-        toolTip = help
+        hint = help
     }
     var invoke: (() -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -144,7 +146,7 @@ final class StickerAction: NSButton {
         primary = available
         title = relay ? (available ? "Relay Reader" : "Relay offline") :
                         (available ? "Reader  ↗" : "Reader offline")
-        toolTip = available ? "Open the local Reader" : "Open a compatible ORRERY app to use Reader."
+        hint = available ? "Open the local Reader" : "Open a compatible ORRERY app to use Reader."
         setAccessibilityLabel(title)
         needsDisplay = true
     }
@@ -175,7 +177,7 @@ final class StickerAction: NSButton {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         style.lineBreakMode = .byTruncatingMiddle
-        (title as NSString).draw(in: bounds.insetBy(dx:8,dy:7), withAttributes:[
+        (StickerMask.shared.text(title) as NSString).draw(in: bounds.insetBy(dx:8,dy:7), withAttributes:[
             .font:NSFont.systemFont(ofSize:13,weight:.semibold), .paragraphStyle:style,
             .foregroundColor:primary ? NSColor.black : NSColor.white])
     }
@@ -247,7 +249,7 @@ final class StickerCard {
         var buttons = [reader]
         if let path = note.file {
             let button = StickerAction((path as NSString).lastPathComponent + "  ↗")
-            button.toolTip = "Show in Finder"
+            button.hint = "Show in Finder"
             button.frame = NSRect(x:18,y:rowY,width:width-36,height:32)
             buttons.append(button)
         }
@@ -258,7 +260,7 @@ final class StickerCard {
 
     func draw(in bounds:NSRect, accent:NSColor) {
         face.draw(accent:accent)
-        question.draw(with:NSRect(x:76,y:questionY,width:bounds.width-112,height:collapsed-questionY-2),
+        StickerMask.shared.styled(question).draw(with:NSRect(x:76,y:questionY,width:bounds.width-112,height:collapsed-questionY-2),
                       options:[.usesLineFragmentOrigin,.usesFontLeading])
         let arrow = NSBezierPath()
         let y = questionY + 16
@@ -276,7 +278,7 @@ final class StickerCard {
             let context=NSGraphicsContext.current?.cgContext
             context?.saveGState()
             context?.setAlpha(reveal)
-            detail.draw(with:NSRect(x:18,y:collapsed+10+(1-reveal)*10,width:bounds.width-36,height:extra-20),
+            StickerMask.shared.styled(detail).draw(with:NSRect(x:18,y:collapsed+10+(1-reveal)*10,width:bounds.width-36,height:extra-20),
                         options:[.usesLineFragmentOrigin,.usesFontLeading])
             context?.restoreGState()
         }

@@ -85,6 +85,17 @@ final class StickerReplies {
 
 final class ReplyText: NSTextView {
     var submit: (() -> Void)?
+    // Keep the actual text storage for editing, IME, copy and submit.
+    var displayText: String { StickerMask.shared.text(string,draft:true) }
+    override func draw(_ dirtyRect:NSRect) {
+        let shown = displayText
+        if shown == string { super.draw(dirtyRect); return }
+        let padding = textContainer?.lineFragmentPadding ?? 0
+        let frame = NSRect(x:textContainerOrigin.x+padding,y:textContainerOrigin.y,
+                           width:bounds.width-2*padding,height:bounds.height)
+        (shown as NSString).draw(with:frame,options:[.usesLineFragmentOrigin,.usesFontLeading],
+            attributes:[.font:font ?? NSFont.systemFont(ofSize:14),.foregroundColor:NSColor.white])
+    }
     override var needsPanelToBecomeKey: Bool { true }
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
@@ -113,6 +124,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     private(set) var removeButtons = [StickerAction]()
     private let files = NSView()
     private let status = NSTextField(labelWithString:"")
+    private var messageText = ""
     private let channel: StickerReplies
     private let question: String
     private var selectedFiles = [[String:String]]() { didSet { if selectedFiles != oldValue { updateFiles() } } }
@@ -161,14 +173,14 @@ final class StickerReply: NSView, NSTextViewDelegate {
         input.textContainer?.widthTracksTextView = true
         input.textContainer?.containerSize = NSSize(width:input.frame.width,height:CGFloat.greatestFiniteMagnitude)
         input.delegate = self
-        input.setAccessibilityLabel("Reply to " + channel.agent)
-        input.toolTip = "Return for a new line. ⌘↵ to send."
+        input.setAccessibilityLabel(StickerMask.shared.text("Reply to " + channel.agent))
+        input.toolTip = StickerMask.shared.text("Return for a new line. ⌘↵ to send.")
         scroll.documentView = input
         addSubview(scroll)
         send.isSend = true
         attach.symbol("paperclip", help:"Attach up to five files")
-        send.symbol("arrow.up", help:"Send reply to " + channel.agent + " (⌘↵)")
-        send.setAccessibilityLabel("Send reply to " + channel.agent)
+        send.symbol("arrow.up", help:"Send reply (⌘↵)")
+        send.setAccessibilityLabel(StickerMask.shared.text("Send reply to " + channel.agent))
         for button in [attach,send] { addSubview(button) }
         attach.invoke = { [weak self] in self?.chooseFiles() }
         send.invoke = { [weak self] in self?.submit() }
@@ -186,7 +198,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         NSColor.white.withAlphaComponent(0.17).setStroke()
         box.stroke()
         if input.string.isEmpty && !locked, let font = input.font {
-            ("Write a reply" as NSString).draw(at:NSPoint(x:46,y:bounds.height-35),
+            (StickerMask.shared.text("Write a reply") as NSString).draw(at:NSPoint(x:46,y:bounds.height-35),
                 withAttributes:[.font:font, .foregroundColor:NSColor.white.withAlphaComponent(0.5)])
         }
     }
@@ -211,12 +223,31 @@ final class StickerReply: NSView, NSTextViewDelegate {
         }
         if resizedEditor { resized?() }
     }
-    func textDidChange(_ notification:Notification) { refresh(); changed?() }
+    func textDidChange(_ notification:Notification) {
+        input.needsDisplay = true
+        refresh()
+        changed?()
+    }
+    func redrawLabels() {
+        let mask = StickerMask.shared
+        input.toolTip = mask.text("Return for a new line. ⌘↵ to send.")
+        attach.refreshHint()
+        send.refreshHint()
+        input.setAccessibilityLabel(mask.text("Reply to " + channel.agent))
+        send.setAccessibilityLabel(mask.text("Send reply to " + channel.agent))
+        status.stringValue = mask.text(messageText)
+        status.toolTip = status.stringValue
+        if !selectedFiles.isEmpty { updateFiles() }
+        for button in removeButtons { button.isEnabled = !locked && !picking }
+        input.needsDisplay = true
+        needsDisplay = true
+    }
     func refresh(_ message:String? = nil) {
         if locked && message == nil { return }
         let ready = channel.ready && !locked && !picking && (!selectedFiles.isEmpty || !input.string.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
         status.isHidden = channel.ready && message == nil
-        status.stringValue = message ?? (channel.ready ? "" : "Replies unavailable")
+        messageText = message ?? (channel.ready ? "" : "Replies unavailable")
+        status.stringValue = StickerMask.shared.text(messageText)
         status.textColor = Ink.gold.color
         status.toolTip = status.stringValue
         send.isEnabled = ready
@@ -270,14 +301,14 @@ final class StickerReply: NSView, NSTextViewDelegate {
         var x:CGFloat = 0
         for (index,path) in paths.enumerated() {
             if index.isMultiple(of:2) { x = 0 }
-            let name = (path as NSString).lastPathComponent
+            let name = StickerMask.shared.text((path as NSString).lastPathComponent)
             let label = NSTextField(labelWithString:name)
             label.font = .systemFont(ofSize:12)
             label.textColor = .white
             label.lineBreakMode = .byTruncatingMiddle
             let w = min(paths.count == 1 ? width : (width-6)/2,ceil(label.intrinsicContentSize.width)+54)
             let chip = NSView(frame:NSRect(x:x,y:CGFloat(rows-1-index/2)*32,width:w,height:26))
-            chip.toolTip = path
+            chip.toolTip = name
             chip.wantsLayer = true
             chip.layer?.cornerRadius = 7
             chip.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.09).cgColor
@@ -311,7 +342,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
             case "accepted":
                 self.input.string = ""
                 self.selectedFiles = []
-                self.refresh("Sent to " + self.channel.agent)
+                self.refresh("Sent")
             case "unknown":
                 self.refresh("Delivery unconfirmed. Check Reader.")
             default:

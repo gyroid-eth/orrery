@@ -167,7 +167,7 @@ JSON
 - Submit at most 32 KiB with 1–8 notes, each with one line of up to 120 characters and up to 12 marks. IDs use 1–48 ASCII letters, digits, hyphens or underscores. Duplicate IDs and overlapping labels within a batch reject the entire request before display.
 - `show` returns JSON once the windows are ordered. `show --wait` also reports dismissed IDs and a close reason. Set `seconds` to 1–600. Panels close on expiry or a change of display layout or Space. Marks stay at screen coordinates when the document scrolls.
 
-This local command requires shell execution on the Mac. It does not use Skydive or Cua Driver, capture the screen or send input. It is independent of the Computer use MCP permissions. Screen reading needs separate authorization. Only display content the user expects on that desktop. Screen sharing and Demo mode do not mask annotations or the display name from `AGENT_NAME`.
+This local command requires shell execution on the Mac. It does not use Skydive or Cua Driver, capture the screen or send input. It is independent of the Computer use MCP permissions. Screen reading needs separate authorization. Only display content the user expects on that desktop. Demo mode masks sticker text. Free-form annotations remain visible during screen sharing.
 
 ### Group questions on the desktop
 
@@ -191,6 +191,7 @@ JSON
 - Press the book icon on the expanded card to open the agent’s Reader in a running, compatible Mac app. To highlight an assistant text message, supply the exact recorded ID and timestamp together on the item, e.g. `"eventID":"42","eventTime":"2026-01-02T12:00:00Z"`. Omit both if unknown. Only an exact match is highlighted.
 - To reply to a local question, run the matching Mac app and its bundled helper. Type in the expanded card. Return adds a line. The arrow or Command–Return sends the question and your reply to the original agent through the cockpit. Handle approvals in Reader. Forwarded cards have no reply field.
 - You can reply with the agent's tab closed, including in Demo mode. The cockpit connects to the terminal on send if needed. If it cannot identify a single destination or the recipient changes while you type, it keeps your draft and stops before sending.
+- Mac stickers use the cockpit's saved Demo mode rules for names, questions, reply drafts and filenames. Sending and copying use the original values. The macOS file picker is outside this mask.
 - The paperclip attaches up to five local files of up to 50 MiB each. Each file has its own ×. Only files you choose here are included. A rejected send keeps your draft. For an unconfirmed delivery, check Reader before sending anything else.
 - An optional `file` must be an absolute path to a regular file on this Mac. Pressing the filename selects it in Finder. The helper never executes the file or opens URLs.
 - For a question sent through ORRERY Mail from another machine, the local agent verifies the sender and adds `"forwardedFrom":"ExampleNewton@lab"` to that item. The card names both the sender and the local relay. Specify `forwardedProvider` only when known. **Relay Reader** opens the local relay’s conversation. Forwarded questions cannot specify `eventID`, `eventTime` or `file`.

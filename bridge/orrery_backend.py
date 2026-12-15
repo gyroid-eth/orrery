@@ -5641,7 +5641,8 @@ async def serve_identity(request: web.Request) -> web.Response:
 def shared_demo_state(prefs: dict[str, str]) -> dict[str, Any]:
     raw = prefs.get("orrery.demo.shared.v1")
     value = json.loads(raw) if raw is not None else {"version": 1, "on": False, "words": []}
-    if (not isinstance(value, dict) or set(value) != {"version", "on", "words"}
+    if (not isinstance(value, dict) or set(value) - {"hideLocations"} != {"version", "on", "words"}
+            or type(value.get("hideLocations", False)) is not bool
             or type(value["version"]) is not int or value["version"] != 1
             or type(value["on"]) is not bool or not isinstance(value["words"], list)
             or any(not isinstance(word, str) or not 2 <= len(word) <= PREFS_MAX_VALUE for word in value["words"])):

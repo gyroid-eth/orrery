@@ -1,0 +1,92 @@
+import AppKit
+import JavaScriptCore
+import MachO
+
+// One stack per helper. Only demo mode starts a JS context, using the exact
+// cockpit source linked into the executable. Preferences are data, never code.
+final class StickerMask {
+    static let shared = StickerMask()
+    private struct State: Decodable, Equatable {
+        let version: Int
+        let on: Bool
+        let words: [String]
+        let hideLocations: Bool?
+    }
+    private struct Preferences: Decodable { let prefs: [String:String] }
+    private var state: State?
+    private var mask: JSValue?
+    private var watcher: DispatchSourceFileSystemObject?
+    private var labels = [String:String]()
+    private(set) var blocked = false
+    static let changed = Notification.Name("StickerMaskChanged")
+
+    private static func compile(_ value:State) -> JSValue? {
+        guard let raw = _dyld_get_image_header(0), let context = JSContext() else { return nil }
+        let header = UnsafeRawPointer(raw).assumingMemoryBound(to:mach_header_64.self)
+        var count: UInt = 0
+        guard let bytes = getsectiondata(header,"__TEXT","__sticker_mask",&count) else { return nil }
+        context.evaluateScript(String(decoding:UnsafeBufferPointer(start:bytes,count:Int(count)),as:UTF8.self))
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+        let host = ProcessInfo.processInfo.hostName
+        let config: [String:Any] = ["users":[NSUserName(), (home as NSString).lastPathComponent],
+            "hosts":[host,String(host.prefix(while: { $0 != "." }))], "words":value.words,
+            "hideLocations":value.hideLocations ?? false]
+        guard let api = context.objectForKeyedSubscript("OrreryDemoMask"),
+              let instance = api.invokeMethod("create",withArguments:[config]),
+              instance.forProperty("active")?.toBool() == true else { return nil }
+        return instance.forProperty("mask")
+    }
+
+    func load(_ data: Data?) {
+        let decoder = JSONDecoder()
+        let prefs = data.flatMap { try? decoder.decode(Preferences.self,from:$0) }
+        let raw = prefs?.prefs["orrery.demo.shared.v1"]
+        let next = raw.flatMap { try? decoder.decode(State.self,from:Data($0.utf8)) }
+        if let next, next.version == 1 {
+            guard next != state || blocked else { return }
+            state = next
+            mask = next.on ? Self.compile(next) : nil
+            blocked = next.on && mask == nil
+        } else {
+            guard state?.on == true && !blocked else { return }
+            blocked = true
+            mask = nil
+        }
+        labels.removeAll()
+        NotificationCenter.default.post(name:Self.changed,object:self)
+    }
+
+    // Cockpit replaces prefs.json atomically. Re-arm on the new inode before
+    // reading. For a new installation, observe creation in the parent directory.
+    func observe(_ file: URL) {
+        watcher?.cancel()
+        let fd = open(file.path,O_EVTONLY | O_CLOEXEC)
+        let descriptor = fd >= 0 ? fd : open(file.deletingLastPathComponent().path,O_EVTONLY | O_CLOEXEC)
+        if descriptor >= 0 {
+            let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor:descriptor,
+                eventMask:[.rename,.delete,.write,.revoke], queue:.main)
+            source.setCancelHandler { close(descriptor) }
+            source.setEventHandler { [weak self] in self?.observe(file) }
+            watcher = source
+            source.resume()
+        }
+        load(try? Data(contentsOf:file))
+    }
+    deinit { watcher?.cancel() }
+
+    func text(_ original:String, draft:Bool = false) -> String {
+        if blocked { return "" }
+        guard let mask else { return original }
+        if !draft, let label = labels[original] { return label }
+        let result = mask.call(withArguments:[original])
+        let shown = result?.isString == true ? result?.toString() ?? "" : ""
+        if !draft && labels.count < 100 { labels[original] = shown }
+        return shown
+    }
+
+    func styled(_ original:NSAttributedString) -> NSAttributedString {
+        let shown = text(original.string)
+        guard shown != original.string, original.length > 0 else { return original }
+        return NSAttributedString(string:shown,attributes:original.attributes(at:0,effectiveRange:nil))
+    }
+}
