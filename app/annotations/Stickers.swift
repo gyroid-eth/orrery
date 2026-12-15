@@ -84,13 +84,13 @@ final class StickerStack: NSObject {
     private(set) var cards: [String:NSPanel] = [:]
     private(set) var detached = Set<String>()
     private let items: [Note]
-    private let agent: String
+    private let agent: String?
     private var visible: NSRect
     private let width: CGFloat
     private var timer: Timer?
     private var placement: FileHandle?
     private var finished = false
-    private(set) var readerAvailable = StickerLink.receiver() != nil
+    private(set) var readerAvailable: Bool
     var report: (([String:Any]) -> Void)?
     var end: (() -> Void)?
     var openReader: (String,Note) -> Bool = StickerLink.open
@@ -105,8 +105,16 @@ final class StickerStack: NSObject {
         ordered.reduce(header.frame.height) { $0 + (cards[$1.id]?.frame.height ?? 0) + 3 }
     }
 
-    init(items: [Note], agent: String, screen: NSScreen, provider: String? = nil) throws {
+    init(items: [Note], agent: String?, screen: NSScreen, provider: String? = nil) throws {
         self.agent = agent
+        readerAvailable = agent != nil && StickerLink.receiver() != nil
+        if agent == nil {
+            guard items.count == 1, let item = items.first, item.forwardedFrom != nil,
+                  item.file == nil, item.eventID == nil, item.eventTime == nil else {
+                throw AnnotationError("Peer Mail requires a single remote question without a destination")
+            }
+        }
+        let agent = agent ?? "Peer Mail"
         self.items = items
         visible = screen.visibleFrame.insetBy(dx: 8,dy: 8)
         width = min(402, visible.width)
@@ -160,7 +168,15 @@ final class StickerStack: NSObject {
             close.action = #selector(dismiss(_:))
             view.addSubview(close)
             for action in model.actions { view.addSubview(action) }
-            model.actions[0].invoke = { [weak self] in self?.open(item) }
+            if self.agent == nil {
+                let button = model.actions[0]
+                button.title = "Remote only"
+                button.isEnabled = false
+                button.toolTip = "Reply to the sender on the originating computer."
+                button.setAccessibilityLabel(button.title)
+            } else {
+                model.actions[0].invoke = { [weak self] in self?.open(item) }
+            }
             if let path = item.file {
                 model.actions[1].invoke = { [weak self] in self?.reveal(path, item:item) }
             }
@@ -271,7 +287,7 @@ final class StickerStack: NSObject {
             }
         }
         selected = next
-        if next != nil { model.actions[0].setReaderAvailable(readerAvailable, relay:model.forwarded) }
+        if next != nil, agent != nil { model.actions[0].setReaderAvailable(readerAvailable, relay:model.forwarded) }
         let changed = [old,next].compactMap { $0 }
         for key in changed {
             guard let card = models[key] else { continue }
@@ -342,7 +358,7 @@ final class StickerStack: NSObject {
     }
 
     private func open(_ item:Note) {
-        guard selected == item.id, let card = models[item.id] else { return }
+        guard let agent, selected == item.id, let card = models[item.id] else { return }
         readerAvailable = openReader(agent,item)
         card.actions[0].setReaderAvailable(readerAvailable, relay:card.forwarded)
         report?(["status":readerAvailable ? "reader_requested" : "reader_unavailable","id":item.id])

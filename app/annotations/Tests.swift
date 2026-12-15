@@ -137,6 +137,7 @@ struct Tests {
                   "explicit provider wins")
         let relayed = #"{"display":0,"seconds":5,"provider":"openai","items":[{"id":"remote","text":"Review?","forwardedFrom":"ExampleNewton@lab","detail":"Ready for review"}]}"#
         let forwarded = try Request.parse(Data(relayed.utf8), stickers:true)
+        _ = try Request.parse(Data(relayed.replacingOccurrences(of:"@lab",with:"@lab.office").utf8), stickers:true)
         try reject("unknown provider") {
             try Request.parse(Data(relayed.replacingOccurrences(of:"openai",with:"../other").utf8), stickers:true)
         }
@@ -164,6 +165,16 @@ struct Tests {
             view.begin(start)
             view.move(NSPoint(x: start.x+dx, y: start.y+dy), ended: true)
         }
+        let peerStack = try StickerStack(items: [items[1]], agent: nil, screen: screen)
+        let remote = peerStack.cards["two"]!.contentView as! StickerView
+        peerStack.openReader = { _,_ in fatalError("peer sent to a local namesake") }
+        drag(remote, 0, 0)
+        let remoteAction = remote.card!.actions[0]
+        try check(remote.card!.sender.contains("ExampleNewton@lab") && !peerStack.readerAvailable &&
+                  !remoteAction.isEnabled && remoteAction.invoke == nil, "remote display only")
+        peerStack.finish("test")
+        try check((try? StickerStack(items: [items[0]], agent: nil, screen: screen)) == nil,
+                  "remote local target")
         func checkLayout() throws {
             var previous = header.frame
             for item in request.items {

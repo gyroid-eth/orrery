@@ -79,7 +79,8 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 FileHandle.standardOutput.write(try JSONEncoder().encode(displays) + Data([10]))
                 exit(0)
             }
-            let request = try mode == "demo" ? Request.demo(on: displays[0]) : readRequest(stickers: mode == "stickers")
+            let peer = mode == "peer-stickers"
+            let request = try mode == "demo" ? Request.demo(on: displays[0]) : readRequest(stickers: mode == "stickers" || peer)
             guard let index = displays.firstIndex(where: { request.display == 0 || $0.id == request.display }) else {
                 throw AnnotationError("Unknown display. Run screens again.")
             }
@@ -89,9 +90,10 @@ final class Presenter: NSObject, NSApplicationDelegate {
                agent.range(of: #"\A[A-Za-z0-9_-]{1,32}\z"#, options: .regularExpression) != nil {
                 name += "  ·  " + agent
             }
-            if mode == "stickers" {
-                let agent = ProcessInfo.processInfo.environment["AGENT_NAME"]
-                guard let agent, name != "ORRERY" else { throw AnnotationError("A known AGENT_NAME is required") }
+            if mode == "stickers" || peer {
+                let agent = peer ? nil : ProcessInfo.processInfo.environment["AGENT_NAME"]
+                guard peer || name != "ORRERY" else { throw AnnotationError("A known AGENT_NAME is required") }
+                if peer && StickerLink.receiver() == nil { throw AnnotationError("ORRERY offline") }
                 let stack = try StickerStack(items: request.items, agent: agent, screen: screen, provider: request.provider)
                 self.stack = stack
                 if !worker { stack.report = { emit($0) } }
@@ -134,11 +136,11 @@ if args.isEmpty || args == ["--help"] || args == ["-h"] {
     exit(0)
 }
 let mode = args[0]
-if ["show", "stickers"].contains(mode) && isatty(STDIN_FILENO) != 0 {
+if ["show", "stickers", "peer-stickers"].contains(mode) && isatty(STDIN_FILENO) != 0 {
     emit(["status": "error", "message": "Pipe one JSON request into show."], to: .standardError)
     exit(2)
 }
-guard args == ["screens"] || (["show", "demo", "stickers"].contains(mode) &&
+guard args == ["screens"] || (["show", "demo", "stickers", "peer-stickers"].contains(mode) &&
       (args.count == 1 || args == [mode, "--wait"] || args == [mode, "--worker"])) else {
     FileHandle.standardError.write(Data((usage + "\n").utf8))
     exit(2)
