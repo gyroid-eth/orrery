@@ -43,7 +43,7 @@ final class StickerView: NSView {
         NSColor.clear.setFill()
         dirtyRect.fill(using: .copy)
         let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 1,dy: 1), xRadius: 15, yRadius: 15)
-        NSColor(srgbRed: 0.10, green: 0.15, blue: 0.21, alpha: 0.985).setFill()
+        NSColor(srgbRed: 0.10, green: 0.15, blue: 0.21, alpha: 0.90).setFill()
         card.fill()
         (self.card?.expanded == true ? accent : NSColor.white.withAlphaComponent(0.27)).setStroke()
         card.stroke()
