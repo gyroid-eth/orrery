@@ -15,8 +15,9 @@ use tauri::{
 };
 
 use crate::sticker_model::{
-    effective_demo_for_show, monitor_for, normalize_demo, validate_request, BeginShow,
-    CloseOutcome, Monitor, Rect, RegionRect, ResizeOutcome, StickerStore,
+    effective_demo_for_show, monitor_for, normalize_demo, validate_request,
+    window_title_for_show, BeginShow, CloseOutcome, Monitor, Rect, RegionRect, ResizeOutcome,
+    StickerStore,
 };
 use crate::sticker_win32::{self, Display, LogicalRect, RegionShape};
 
@@ -381,12 +382,7 @@ pub async fn sticker_show(
     let page_url = sticker_page_url(&origin)?;
     let mut parsed = validate_request(&request)?;
     let request_id = parsed.request_id.clone();
-    let title = parsed
-        .title
-        .as_deref()
-        .filter(|title| !title.trim().is_empty())
-        .unwrap_or("ORRERY")
-        .to_owned();
+    let request_title = parsed.title.clone();
     let monitors = model_monitors(&app);
     let state = state_of(&app);
     let effective_demo = {
@@ -397,6 +393,7 @@ pub async fn sticker_show(
         }
         effective
     };
+    let title = window_title_for_show(request_title.as_deref(), effective_demo.as_ref());
     parsed.demo = effective_demo;
     let (label, bounds) = {
         let mut store = lock(&state.inner.store)?;
