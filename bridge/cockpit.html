@@ -4233,7 +4233,13 @@ if(demoMaskWords){
 const demoModeToggle=document.getElementById('demoModeToggle');
 if(demoModeToggle){
   demoModeToggle.checked=OrreryDemo.on;
-  demoModeToggle.addEventListener('change',()=>OrreryDemo.reloadFor(demoModeToggle.checked));
+  demoModeToggle.addEventListener('change',async ()=>{
+    const on=demoModeToggle.checked;
+    const invoke=typeof appInvoke==='function'?appInvoke():null;
+    if(on&&invoke)try{await invoke('sticker_demo',{demo:stickerMaskBlocked()});}catch{}
+    const ok=await OrreryDemo.reloadFor(on);
+    if(ok===false)await syncStickerDemo(invoke);
+  });
 }
 terminalAutoShrinkToggle.addEventListener('change',()=>{
   terminalAutoShrink=terminalAutoShrinkToggle.checked;
@@ -17069,10 +17075,21 @@ async function sendStickerReply({session:name,pin,text,question,files}){
   return {status:result?.status||'unknown'};
 }
 const stickerRecords=new Map();
+const stickerMaskOff=()=>({active:false,blocked:false,users:[],hosts:[],words:[],hideLocations:false});
+async function syncStickerDemo(invoke=appInvoke()){
+  if(!invoke)return;
+  if(!OrreryDemo?.on){
+    try{await invoke('sticker_demo',{demo:stickerMaskOff()});}catch{}
+    return;
+  }
+  let config=null;
+  try{config=await stickerDemoMask();}catch{}
+  try{await invoke('sticker_demo',{demo:config||stickerMaskBlocked()});}catch{}
+}
 async function registerStickerMain(target){
   const invoke=appInvoke();
   if(!invoke||target!==socket)return;
-  try{await invoke('sticker_demo',{demo:Boolean(OrreryDemo?.on)});}catch{}
+  await syncStickerDemo(invoke);
   if(target!==socket)return;
   for(let attempt=0;attempt<2;attempt++){
     let registration=null;
@@ -17100,12 +17117,50 @@ async function stickerDemoMask(){
       hideLocations:Boolean(OrreryDemo.storedLocations?.())};
   }catch{return stickerMaskBlocked();}
 }
-async function stickerDisplayRequest(record,agent){
+function stickerLocalInstances(agent){
+  const ids=new Set();
+  if(typeof agent?.mail_instance_id==='string'&&agent.mail_instance_id)ids.add(agent.mail_instance_id);
+  try{
+    const snap=peekPeerSnapshot();
+    const localMachine=Array.isArray(snap?.machines)?snap.machines.find(m=>m&&m.isLocal):null;
+    if(typeof localMachine?.mail_instance_id==='string'&&localMachine.mail_instance_id)
+      ids.add(localMachine.mail_instance_id);
+  }catch{}
+  return ids;
+}
+function stickerSenderIsLocal(agent,sender){
+  const instance=typeof sender?.instance==='string'?sender.instance:'';
+  return Boolean(instance&&stickerLocalInstances(agent).has(instance));
+}
+function stickerForwardedFrom(sender){
+  const agentPart=(String(sender?.name||'Peer').replace(/[^A-Za-z0-9_-]/g,'_').slice(0,32)||'Peer');
+  const machinePart=(String(sender?.instance||'peer').replace(/[^A-Za-z0-9_.:-]/g,'-').slice(0,64)||'peer');
+  return `${agentPart}@${machinePart}`;
+}
+async function stickerDisplayRequest(record,agent,sender){
   const demo=Boolean(OrreryDemo?.on);
   const maskText=value=>typeof value==='string'&&demo&&OrreryDemo?.mask?OrreryDemo.mask(value):value;
   const {provider}=providerPresentation(agent||{});
   const mask=await stickerDemoMask();
   const canMask=mask&&!mask.blocked;
+  if(record.local===false){
+    const forwardedFrom=stickerForwardedFrom(sender);
+    const item={id:record.requestId,
+      text:demo&&!canMask?maskText(record.question):record.question,
+      forwardedFrom};
+    if(record.detail)item.detail=demo&&!canMask?maskText(record.detail):record.detail;
+    if(provider&&provider.asset)item.forwardedProvider=provider.asset;
+    const request={
+      requestId:record.requestId,
+      agent:null,
+      title:demo?maskText(forwardedFrom):forwardedFrom,
+      items:[item],
+      replyReady:false,
+      attachmentsEnabled:false,
+    };
+    if(demo&&mask)request.mask=mask;
+    return request;
+  }
   const item={id:record.requestId,
     text:demo&&!canMask?maskText(record.question):record.question};
   if(record.detail)item.detail=demo&&!canMask?maskText(record.detail):record.detail;
@@ -17114,7 +17169,6 @@ async function stickerDisplayRequest(record,agent){
     requestId:record.requestId,
     agent:agent?.name||record.agent,
     provider:provider&&provider.asset?provider.asset:undefined,
-    seconds:Number.isInteger(record.seconds)?Math.max(1,Math.min(600,record.seconds)):600,
     title:displayName,
     items:[item],
     replyReady:true,
@@ -17131,8 +17185,9 @@ async function receiveStickerDisplay(msg){
   const target=socket;
   const requestId=msg&&typeof msg.request==='string'?msg.request:'';
   const nonce=msg&&typeof msg.nonce==='string'?msg.nonce:'';
+  const internalId='s'+String(nonce||'').toLowerCase().slice(0,32);
   const fail=error=>{
-    stickerRecords.delete(requestId);
+    stickerRecords.delete(internalId);
     if(target&&target===socket&&target.readyState===WebSocket.OPEN)
       target.send(JSON.stringify({type:'sticker-show-failed',request:requestId,nonce,error:String(error||'display_failed')}));
   };
@@ -17144,19 +17199,26 @@ async function receiveStickerDisplay(msg){
   if(!agent||(Number.isInteger(msg.sender.id)&&agent.mail_agent_id!==msg.sender.id&&agent.agent_id!==msg.sender.id)){
     fail('unknown_sender');return;
   }
-  const record={requestId,nonce,agent:agent.name,question:msg.question,detail:msg.detail||'',
-    seconds:msg.seconds,pin:null,portrait:''};
-  stickerRecords.set(requestId,record);
-  try{
-    const state=await sendStickerReply({session:agent.name});
-    if(state&&typeof state.pin==='string')record.pin=state.pin;
-    if(state&&typeof state.face==='string')record.portrait=state.face;
-  }catch{}
+  const local=stickerSenderIsLocal(agent,msg.sender);
+  // Rust, windows, replies and close use this display-scoped id. The Mail
+  // request id is used only in the shown/show-failed acknowledgement, so a
+  // stale native window from before a backend restart cannot capture a new
+  // sender's sticker when both happen to use the same request id.
+  const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
+    agent:agent.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local};
+  stickerRecords.set(internalId,record);
+  if(local){
+    try{
+      const state=await sendStickerReply({session:agent.name});
+      if(state&&typeof state.pin==='string')record.pin=state.pin;
+      if(state&&typeof state.face==='string')record.portrait=state.face;
+    }catch{}
+  }
   if(target!==socket)return;
   const invoke=appInvoke();
   let shown=null;
   if(invoke){
-    try{shown=await invoke('sticker_show',{request:await stickerDisplayRequest(record,agent)});}
+    try{shown=await invoke('sticker_show',{request:await stickerDisplayRequest(record,agent,msg.sender)});}
     catch(error){shown={status:'display_failed',error:String(error||'')};}
   }else shown={status:'display_failed',error:'unavailable'};
   if(target!==socket)return;
@@ -17204,7 +17266,7 @@ function receiveStickerClosed(payload){
   if(!record)return;
   stickerRecords.delete(record.requestId);
   if(socket&&socket.readyState===WebSocket.OPEN)
-    socket.send(JSON.stringify({type:'sticker-closed',request:record.requestId,nonce:record.nonce}));
+    socket.send(JSON.stringify({type:'sticker-closed',request:record.mailRequest,nonce:record.nonce}));
 }
 function readRemoteEntryBase64(file){
   return new Promise((resolve,reject)=>{

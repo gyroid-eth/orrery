@@ -124,6 +124,7 @@ def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path):
                         break
                 assert event["request"] == "req-1"
                 assert event["sender"] == {"name": "Example", "id": 12, "instance": "instance-1"}
+                assert not {"seconds", "expiresAt"} & set(event)
                 await app[ob.STICKER_BRIDGE_KEY].handle_ws(peer, {
                     "type": "sticker-shown", "request": "req-1", "nonce": event["nonce"]})
                 response = await task
@@ -307,10 +308,12 @@ def test_cockpit_sticker_delivery_and_reply(monkeypatch):
     script = r"""
 const assert=require('node:assert/strict');
 const sent=[],invokes=[],replyCalls=[];
-const agent={name:'Example',mail_agent_id:12,agent_id:12,provider:'codex'};
+const agents={
+  Example:{name:'Example',mail_instance_id:'instance-a',mail_agent_id:12,agent_id:12,provider:'codex'},
+  Example2:{name:'Example2',mail_instance_id:'instance-a',mail_agent_id:13,agent_id:13,provider:'openai'},
+};
 let socket={readyState:1,send:data=>sent.push(JSON.parse(data))};
-let pin='pinned';
-let demoOn=false;
+const pins={Example:'pin-Example',Example2:'pin-Example2'};
 const location={search:''};
 const OrreryDemo={on:false,mask:text=>'masked:'+text,parseWords:v=>String(v||'').split(',').filter(Boolean),
   storedWords:()=>[],storedLocations:()=>false};
@@ -326,81 +329,140 @@ function appInvoke(){return async (name,args)=>{
   if(name==='sticker_show')return {requestId:args.request.requestId,status:'shown'};
   if(name==='sticker_reply_result')return null;
 };}
-function currentAgentNamed(name){return name===agent.name?agent:null;}
-function providerPresentation(){return {provider:{asset:'openai'}};}
+function currentAgentNamed(name){return agents[name]||null;}
+function providerPresentation(agent){return {provider:{asset:agent&&agent.provider==='openai'?'openai':'openai'}};}
 async function sendStickerReply(req){
   replyCalls.push(req);
-  if(req.pin===undefined)return {status:'ready',pin};
-  return {status:[...replyCalls].reverse().find(Boolean)&&'accepted'};
+  if(req.pin===undefined)return {status:'ready',pin:pins[req.session],face:'face-'+req.session};
+  return {status:'accepted'};
 }
+const nonce=c=>c.repeat(64);
+const iid=c=>'s'+c.repeat(32);
+const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].request;
 """ + code + r"""
 (async()=>{
-  // Registration sends the one-time token over the socket.
+  // Registration syncs Demo as an object (false when off) and sends the token.
   await registerStickerMain(socket);
+  assert.deepEqual(invokes[0],['sticker_demo',{demo:{active:false,blocked:false,users:[],hosts:[],words:[],hideLocations:false}}]);
   assert.deepEqual(sent[0],{type:'sticker-register',boot:'boot-1',token:'token-1'});
   // Unknown sender and bad nonce never call the native window.
-  await receiveStickerDisplay({request:'r0',nonce:'a'.repeat(64),
-    sender:{name:'Other',id:1,instance:'i'},question:'Q?',detail:null,seconds:600});
+  await receiveStickerDisplay({request:'r0',nonce:nonce('a'),
+    sender:{name:'Other',id:1,instance:'instance-a'},question:'Q?',detail:null,seconds:600});
   assert.equal(sent.at(-1).type,'sticker-show-failed');
-  // Normal display captures the pin at presentation and acks shown.
-  await receiveStickerDisplay({request:'r1',nonce:'a'.repeat(64),
-    sender:{name:'Example',id:12,instance:'i'},question:'Question?',detail:'Detail',seconds:600});
+  // Normal display captures the pin at presentation and acks with the Mail id.
+  await receiveStickerDisplay({request:'r1',nonce:nonce('b'),
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Question?',detail:'Detail',seconds:600});
   assert.equal(replyCalls[0].session,'Example');
   assert.equal(replyCalls[0].pin,undefined);
-  const show=invokes.find(([name])=>name==='sticker_show')[1].request;
-  assert.equal(show.requestId,'r1');
+  const show=lastShow();
+  assert.equal(show.requestId,iid('b'));
   assert.equal(show.agent,'Example');
   assert.equal(show.title,'Example');
   assert.equal(show.attachmentsEnabled,false);
-  assert.deepEqual(show.items,[{id:'r1',text:'Question?',detail:'Detail'}]);
-  assert.deepEqual(sent.at(-1),{type:'sticker-shown',request:'r1',nonce:'a'.repeat(64)});
-  // Reply uses the pinned destination; attachments are refused and keep the draft.
+  assert.equal('seconds' in show,false);
+  assert.equal(show.face,'face-Example');
+  assert.deepEqual(show.items,[{id:iid('b'),text:'Question?',detail:'Detail'}]);
+  assert.deepEqual(sent.at(-1),{type:'sticker-shown',request:'r1',nonce:nonce('b')});
+  // Reply uses the display-scoped id and the pinned destination; attachments
+  // are refused and keep the draft.
   const before=replyCalls.length;
-  assert.equal(await receiveStickerReply({requestId:'r1',id:'r1',text:'Yes',files:[{path:'/x'}]}),'invalid');
+  assert.equal(await receiveStickerReply({requestId:iid('b'),id:iid('b'),text:'Yes',files:[{path:'/x'}]}),'invalid');
   assert.equal(replyCalls.length,before);
-  assert.equal(await receiveStickerReply({requestId:'r1',id:'r1',text:'Yes',files:[]}),'accepted');
+  assert.equal(await receiveStickerReply({requestId:iid('b'),id:iid('b'),text:'Yes',files:[]}),'accepted');
   const call=replyCalls.at(-1);
   assert.equal(call.session,'Example');
-  assert.equal(call.pin,'pinned');
+  assert.equal(call.pin,'pin-Example');
   assert.equal(call.question,'Question?');
   assert.equal(call.text,'Yes');
   assert.deepEqual(call.files,[]);
-  assert.deepEqual(invokes.at(-1),['sticker_reply_result',{requestId:'r1',id:'r1',status:'accepted'}]);
-  // Close clears the record and tells the backend.
-  receiveStickerClosed({requestId:'r1',id:'r1',reason:'dismissed'});
-  assert.deepEqual(sent.at(-1),{type:'sticker-closed',request:'r1',nonce:'a'.repeat(64)});
-  assert.equal(await receiveStickerReply({requestId:'r1',id:'r1',text:'Late',files:[]}),'invalid');
+  assert.deepEqual(invokes.at(-1),['sticker_reply_result',{requestId:iid('b'),id:iid('b'),status:'accepted'}]);
+  // Close clears the record and still tells the backend the Mail request id.
+  receiveStickerClosed({requestId:iid('b'),id:iid('b'),reason:'dismissed'});
+  assert.deepEqual(sent.at(-1),{type:'sticker-closed',request:'r1',nonce:nonce('b')});
+  assert.equal(await receiveStickerReply({requestId:iid('b'),id:iid('b'),text:'Late',files:[]}),'invalid');
   // No pin at presentation means the reply is unavailable, not re-pinned on send.
-  pin=null;
-  await receiveStickerDisplay({request:'r2',nonce:'b'.repeat(64),
-    sender:{name:'Example',id:12,instance:'i'},question:'Second?',detail:null,seconds:600});
+  pins.Example=null;
+  await receiveStickerDisplay({request:'r2',nonce:nonce('c'),
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Second?',detail:null,seconds:600});
+  assert.equal(lastShow().requestId,iid('c'));
   const count=replyCalls.length;
-  assert.equal(await receiveStickerReply({requestId:'r2',id:'r2',text:'Hi',files:[]}),'unavailable');
+  assert.equal(await receiveStickerReply({requestId:iid('c'),id:iid('c'),text:'Hi',files:[]}),'unavailable');
   assert.equal(replyCalls.length,count);
-  receiveStickerClosed({requestId:'r2',id:'r2',reason:'expired'});
+  receiveStickerClosed({requestId:iid('c'),id:iid('c'),reason:'expired'});
+  pins.Example='pin-Example';
   // Demo passes the original text plus mask metadata and a display name.
-  pin='pinned';
   OrreryDemo.on=true;
-  await receiveStickerDisplay({request:'r3',nonce:'c'.repeat(64),
-    sender:{name:'Example',id:12,instance:'i'},question:'Ask Example?',detail:null,seconds:600});
-  const demoShow=invokes.filter(([name])=>name==='sticker_show').at(-1)[1].request;
+  await receiveStickerDisplay({request:'r3',nonce:nonce('d'),
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Ask Example?',detail:null,seconds:600});
+  const demoShow=lastShow();
+  assert.equal(demoShow.requestId,iid('d'));
   assert.equal(demoShow.agent,'Example');
   assert.equal(demoShow.title,'masked:Example');
   assert.equal(demoShow.displayAgent,'masked:Example');
   assert.equal(demoShow.items[0].text,'Ask Example?');
   assert.deepEqual(demoShow.mask,{active:true,blocked:false,users:['person'],hosts:['machine'],
     words:[],hideLocations:false});
-  receiveStickerClosed({requestId:'r3',id:'r3',reason:'dismissed'});
+  receiveStickerClosed({requestId:iid('d'),id:iid('d'),reason:'dismissed'});
   // If the identity cannot be loaded, Demo falls back to pre-masked text.
   fetchMode='fail';
-  await receiveStickerDisplay({request:'r4',nonce:'d'.repeat(64),
-    sender:{name:'Example',id:12,instance:'i'},question:'Ask Example?',detail:'Detail',seconds:600});
-  const fallback=invokes.filter(([name])=>name==='sticker_show').at(-1)[1].request;
+  await receiveStickerDisplay({request:'r4',nonce:nonce('e'),
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Ask Example?',detail:'Detail',seconds:600});
+  const fallback=lastShow();
   assert.deepEqual(fallback.mask,{active:true,blocked:true,users:[],hosts:[],words:[],
     hideLocations:false});
   assert.equal(fallback.displayAgent,'masked:Example');
   assert.equal(fallback.items[0].text,'masked:Ask Example?');
   assert.equal(fallback.items[0].detail,'masked:Detail');
+  receiveStickerClosed({requestId:iid('e'),id:iid('e'),reason:'dismissed'});
+  // Same name and id from another Mail instance is a peer display: no local
+  // pin, face, reply destination or local Reader.
+  OrreryDemo.on=false;
+  fetchMode='ok';
+  const beforePeer=replyCalls.length;
+  await receiveStickerDisplay({request:'r5',nonce:nonce('f'),
+    sender:{name:'Example',id:12,instance:'instance-other'},question:'Peer?',detail:'Detail',seconds:600});
+  const peerShow=lastShow();
+  assert.equal(peerShow.requestId,iid('f'));
+  assert.equal(peerShow.agent,null);
+  assert.equal(peerShow.title,'Example@instance-other');
+  assert.equal(peerShow.replyReady,false);
+  assert.equal(peerShow.attachmentsEnabled,false);
+  assert.equal('face' in peerShow,false);
+  assert.deepEqual(peerShow.items,[{id:iid('f'),text:'Peer?',detail:'Detail',
+    forwardedFrom:'Example@instance-other',forwardedProvider:'openai'}]);
+  assert.equal(replyCalls.length,beforePeer);
+  assert.deepEqual(sent.at(-1),{type:'sticker-shown',request:'r5',nonce:nonce('f')});
+  assert.equal(await receiveStickerReply({requestId:iid('f'),id:iid('f'),text:'No',files:[]}),'unavailable');
+  assert.equal(replyCalls.length,beforePeer);
+  receiveStickerClosed({requestId:iid('f'),id:iid('f'),reason:'dismissed'});
+  // The same Mail request id from two senders gets distinct display ids, so
+  // both display and each reply stays with its own sender.
+  await receiveStickerDisplay({request:'same',nonce:nonce('1'),
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Old?',detail:null,seconds:600});
+  await receiveStickerDisplay({request:'same',nonce:nonce('2'),
+    sender:{name:'Example2',id:13,instance:'instance-a'},question:'New?',detail:null,seconds:600});
+  const shown=invokes.filter(([name])=>name==='sticker_show').slice(-2).map(([,a])=>a.request);
+  assert.equal(shown[0].requestId,iid('1'));
+  assert.equal(shown[1].requestId,iid('2'));
+  assert.notEqual(shown[0].requestId,shown[1].requestId);
+  assert.equal(await receiveStickerReply({requestId:iid('1'),id:iid('1'),text:'Old reply',files:[]}),'accepted');
+  assert.equal(replyCalls.at(-1).session,'Example');
+  assert.equal(replyCalls.at(-1).pin,'pin-Example');
+  assert.equal(await receiveStickerReply({requestId:iid('2'),id:iid('2'),text:'New reply',files:[]}),'accepted');
+  assert.equal(replyCalls.at(-1).session,'Example2');
+  assert.equal(replyCalls.at(-1).pin,'pin-Example2');
+  receiveStickerClosed({requestId:iid('1'),id:iid('1'),reason:'dismissed'});
+  assert.deepEqual(sent.at(-1),{type:'sticker-closed',request:'same',nonce:nonce('1')});
+  // Demo sync sends the mask object, and fail-closed blocked when identity fails.
+  OrreryDemo.on=true;
+  fetchMode='ok';
+  await registerStickerMain(socket);
+  assert.deepEqual(invokes.filter(([name])=>name==='sticker_demo').at(-1)[1].demo,
+    {active:true,blocked:false,users:['person'],hosts:['machine'],words:[],hideLocations:false});
+  fetchMode='fail';
+  await registerStickerMain(socket);
+  assert.deepEqual(invokes.filter(([name])=>name==='sticker_demo').at(-1)[1].demo,
+    {active:true,blocked:true,users:[],hosts:[],words:[],hideLocations:false});
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
     result = subprocess.run(["node", "-e", script], text=True, capture_output=True, timeout=20)
@@ -536,5 +598,34 @@ def test_same_request_id_after_shown_is_idempotent_without_redisplay(monkeypatch
         bridge.close()
 
     asyncio.run(scenario())
+
+    asyncio.run(scenario())
+
+
+def test_display_event_has_no_expiry_and_shown_releases_slot(monkeypatch, tmp_path):
+    import orrery_backend as ob
+
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+
+    async def scenario():
+        bridge = ob.StickerBridge(8791)
+        token = bridge.mint_token()
+        peer = FakePeer()
+        await bridge.register(peer, {"type": "sticker-register", "boot": token["boot"],
+                                     "token": token["token"]})
+        descriptor = read_descriptor(home / "runtime" / "sticker-bridge.json")
+        task = asyncio.create_task(bridge.deliver(
+            signed_body(descriptor, request="no-expiry"), "digest-no-expiry"))
+        event = await _wait_display(peer, "no-expiry")
+        assert not {"seconds", "expiresAt", "expires"} & set(event)
+        await bridge.handle_ws(peer, {"type": "sticker-shown", "request": "no-expiry",
+                                      "nonce": event["nonce"]})
+        assert await task == "shown"
+        # Only the pending delivery slot was bounded; no expiry timer stays
+        # attached to the displayed card and another request can arrive.
+        assert bridge._active is None
+        bridge.close()
 
     asyncio.run(scenario())

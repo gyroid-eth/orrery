@@ -7212,7 +7212,9 @@ STICKER_BODY_LIMIT = 8192
 STICKER_SHOWN_TIMEOUT = 3.0
 STICKER_TOKEN_TTL = 60.0
 STICKER_TOKEN_LIMIT = 8
-STICKER_REQUEST_TTL = 600.0
+# Only the pending delivery slot is bounded; displayed stickers never expire.
+STICKER_INFLIGHT_TTL = 600.0
+STICKER_NONCE_TTL = 600.0
 STICKER_RECORD_LIMIT = 256
 STICKER_NONCE_LIMIT = 512
 STICKER_WS_TYPES = frozenset({
@@ -7331,7 +7333,7 @@ class StickerBridge:
             self._nonces.pop(first, None)
         if nonce in self._nonces:
             return False
-        self._nonces[nonce] = now + STICKER_REQUEST_TTL
+        self._nonces[nonce] = now + STICKER_NONCE_TTL
         return True
 
     def _remove_descriptor(self) -> None:
@@ -7514,13 +7516,13 @@ class StickerBridge:
         now = time.monotonic()
         active = _StickerActive(
             peer=peer, request=request, nonce=secrets.token_hex(32), digest=digest,
-            future=future, expires_at=now + STICKER_REQUEST_TTL,
+            future=future, expires_at=now + STICKER_INFLIGHT_TTL,
         )
         self._active = active
         self._records[request] = {"digest": digest, "status": None}
         while len(self._records) > STICKER_RECORD_LIMIT:
             self._records.popitem(last=False)
-        active.timer = loop.call_later(STICKER_REQUEST_TTL, self._expire_active, active)
+        active.timer = loop.call_later(STICKER_INFLIGHT_TTL, self._expire_active, active)
         event = {
             "type": "sticker-display",
             "request": request,
@@ -7532,8 +7534,6 @@ class StickerBridge:
             },
             "question": body["question"],
             "detail": body["detail"],
-            "seconds": int(STICKER_REQUEST_TTL),
-            "expiresAt": int(time.time() + STICKER_REQUEST_TTL) * 1000,
         }
         try:
             await asyncio.wait_for(peer.send_json(event), timeout=1.0)
