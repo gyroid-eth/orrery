@@ -1,0 +1,226 @@
+import AppKit
+
+private func check(_ condition: @autoclosure () -> Bool, _ message: String) throws {
+    if !condition() { throw AnnotationError(message) }
+}
+
+private func reject<T>(_ message: String, _ operation: () throws -> T) throws {
+    do { _ = try operation() }
+    catch { return }
+    throw AnnotationError("Unexpectedly accepted: " + message)
+}
+
+@main
+struct Tests {
+    static func main() {
+        do {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            try validate()
+            try geometry()
+            try lifecycle()
+            try stickers(live: CommandLine.arguments.contains("--live"))
+            print("PASS input, geometry and independent dismissal")
+            if CommandLine.arguments.contains("--live") {
+                app.finishLaunching()
+                for screen in NSScreen.screens { try hitTest(on: screen) }
+            }
+        } catch {
+            FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
+    static let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
+    static let first = Note(id: "chart", text: "中央値は 24.4 秒です", x: 72, y: 62,
+                            marks: [Mark(type: .circle, x: 40, y: 94, radius: 19)])
+    static let second = Note(id: "memo", text: "Separate note", x: 192, y: 208, color: .blue)
+
+    static func validate() throws {
+        let item = #"{"id":"a","text":"Check 3","x":35,"y":60}"#
+        let good = #"{"display":12,"items":[\#(item)],"seconds":3}"#
+        let request = try Request.parse(Data(good.utf8))
+        try check(request.display == 12 && request.items[0].id == "a", "JSON decode")
+        for (original, replacement) in [("Check 3", ""), ("Check 3", "a\\nb"),
+            ("Check 3", "a\\u202Eb"), ("Check 3", String(repeating: "x", count: 121)),
+            ("[\(item)]", "[]"), ("[\(item)]", "[\(item),\(item)]"),
+            (":3}", ":0}"), (":3}", ":601}"), (#""a""#, #""../""#)] {
+            try reject(replacement) {
+                try Request.parse(Data(good.replacingOccurrences(of: original, with: replacement).utf8))
+            }
+        }
+        try reject("oversize") { try Request.parse(Data(repeating: 32, count: Request.byteLimit + 1)) }
+        try reject("malformed") { try Request.parse(Data("{}".utf8)) }
+    }
+
+    static func geometry() throws {
+        let topLeft = CGRect(x: 41, y: 77, width: 30, height: 30)
+        let upper = CGRect(x: -1091, y: 982, width: 1920, height: 1080)
+        let global = Display.global(topLeft, on: upper)
+        try check(global.minX == -1050 && global.maxY == upper.maxY - 77, "negative offset transform")
+        let corner = Note(id: "edge", text: String(repeating: "長文", count: 58), x: 799, y: 599)
+        let area = bounds.insetBy(dx: 12, dy: 28)
+        let label = try Callout(corner, in: bounds, usable: area, senderName: "ORRERY")
+        try check(area.contains(label.label) && area.contains(label.closeRect), "keep controls reachable")
+        try check(label.label.height > 80, "wrap long text")
+        try reject("label collision") {
+            try Callout.layout([first, first], in: bounds, usable: area, sender: "ORRERY")
+        }
+        let arrow = try Mark(type: .arrow, x: 55, y: 40, toX: 180, toY: 215).path(in: bounds)
+        try check(arrow.elementCount == 6, "arrowhead missing")
+        let rect = try Mark(type: .rect, x: 0, y: 0, width: 35, height: 60).path(in: bounds)
+        try check(rect.bounds.size == CGSize(width: 35, height: 60), "rectangle dimensions")
+        for mark in [Mark(type: .circle, x: -1, y: 2, radius: 4),
+                     Mark(type: .circle, x: 60, y: 2, radius: -8),
+                     Mark(type: .line, x: 200, y: 40, toX: 201, toY: 41),
+                     Mark(type: .rect, x: 789, y: 10, width: 20, height: 15),
+                     Mark(type: .arrow, x: 50, y: 50, toX: 130, toY: 600)] {
+            try reject("mark") { try mark.path(in: bounds) }
+        }
+    }
+
+    static func lifecycle() throws {
+        let items = try Callout.layout([first, second], in: bounds, usable: bounds, sender: "ORRERY")
+        let overlay = Overlay(items: items, frame: bounds)
+        var dismissed: [String] = []
+        var ended: [String] = []
+        overlay.onDismiss = { dismissed.append($0) }
+        overlay.onEnd = { ended.append($0) }
+        try check(overlay.drawing.ignoresMouseEvents && !overlay.drawing.isVisible, "canvas must be passive")
+        for (i, id) in ["chart", "memo"].enumerated() {
+            guard let panel = overlay.controls[id], let button = panel.contentView as? NSButton else {
+                throw AnnotationError("Missing dismissal button")
+            }
+            try check(!panel.ignoresMouseEvents && panel.styleMask.contains(.nonactivatingPanel), "panel input")
+            button.performClick(nil)
+            try check(overlay.canvas.items.count == 1 - i && dismissed.last == id, "dismiss only selected group")
+            if i == 0 { try check(ended.isEmpty && overlay.canvas.items.first?.id == "memo", "independent group") }
+        }
+        overlay.finish("expired")
+        try check(ended == ["dismissed"] && overlay.controls.isEmpty, "finish once")
+    }
+
+    static func stickers(live: Bool) throws {
+        let line = "2行に折り返す長めの質問です。この内容で進めますか？"
+        let payload = #"{"display":0,"seconds":5,"items":[{"id":"one","text":"\#(line)","eventID":"42","eventTime":"2026-01-02T12:00:00Z"},{"id":"two","text":"\#(line)"},{"id":"three","text":"短い質問"},{"id":"four","text":"\#(line)"}]}"#
+        let request = try Request.parse(Data(payload.utf8), stickers: true)
+        try reject("show without coordinates") { try Request.parse(Data(payload.utf8)) }
+        for invalid in [#""x":1"#, #""marks":[]"#, #""eventID":"42""#,
+                        #""eventTime":"2026-01-02T12:00:00Z""#,
+                        #""eventID":"../a","eventTime":"2026-01-02T12:00:00Z""#] {
+            let json = payload.replacingOccurrences(of: #""eventID":"42","eventTime":"2026-01-02T12:00:00Z""#, with: invalid)
+            try reject(invalid) { try Request.parse(Data(json.utf8), stickers: true) }
+        }
+        guard let screen = NSScreen.screens.first else {
+            if live { throw AnnotationError("No attached display") }
+            return
+        }
+        let stack = try StickerStack(items: request.items, agent: "Agent", screen: screen)
+        defer { stack.finish("test") }
+        var opened = [String](), closed = 0
+        stack.openReader = { agent, note in
+            opened.append(agent + "/" + (note.eventID ?? "-"))
+            return true
+        }
+        stack.end = { closed += 1 }
+        let first = stack.cards["one"]!, second = stack.cards["two"]!, header = stack.header
+        let card = first.contentView as! StickerView, bar = header.contentView as! StickerView
+        func center(_ panel: NSPanel) -> NSPoint { NSPoint(x: panel.frame.midX, y: panel.frame.midY) }
+        func drag(_ view: StickerView, _ dx: CGFloat, _ dy: CGFloat) {
+            let start = center(view.window as! NSPanel)
+            view.begin(start)
+            view.move(NSPoint(x: start.x+dx, y: start.y+dy), ended: true)
+        }
+        func checkLayout() throws {
+            var previous = header.frame
+            for item in request.items {
+                guard let panel = stack.cards[item.id], !stack.detached.contains(item.id) else { continue }
+                try check(panel.frame.maxY < previous.minY && panel.frame.minX == previous.minX,
+                          "wrapped cards overlap")
+                previous = panel.frame
+            }
+        }
+        if live {
+            let active = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            try stack.show(seconds: 5)
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
+            try check(NSWindow.windowNumber(at: center(first), belowWindowWithWindowNumber: 0) == first.windowNumber,
+                      "sticker hit target")
+            try check(active == NSWorkspace.shared.frontmostApplication?.processIdentifier, "stole focus")
+        }
+        try check(first.frame.height > 70 && first.frame.height > stack.cards["three"]!.frame.height,
+                  "wrapped and single-line heights")
+        try checkLayout()
+        let oldX = first.frame.minX
+        drag(bar, -42, -30)
+        try check(first.frame.minX < oldX, "stack did not move")
+        try checkLayout()
+        let oldTop = first.frame.maxY
+        drag(card, -160, -50)
+        try check(stack.detached == ["one"] && second.frame.maxY == oldTop, "gap after detach")
+        let moved = first.frame
+        drag(bar, 20, 10)
+        try check(first.frame == moved && opened.isEmpty, "drag opened Reader or moved detached card")
+        card.begin(center(first))
+        card.move(center(header), ended: true)
+        try check(stack.detached.isEmpty && opened.isEmpty, "drop on header")
+        drag(card, -110, -10)
+        drag(bar, 0, 0)
+        try check(stack.detached.isEmpty, "gather by click")
+        try checkLayout()
+        drag(card, 2, 1)
+        drag(second.contentView as! StickerView, 0, 0)
+        try check(opened == ["Agent/42", "Agent/-"], "wrong click destination")
+        try check(stack.readerAvailable && card.subtitle.contains("↗ Message"), "available destination")
+        stack.openReader = { _,_ in false }
+        drag(card, 0, 0)
+        let other = second.contentView as! StickerView
+        try check(!stack.readerAvailable && other.subtitle.contains("Reader offline"), "missing receiver")
+        for item in request.items {
+            let close = stack.cards[item.id]!.contentView!.subviews.compactMap { $0 as? NSButton }.first!
+            close.performClick(nil)
+            try check(stack.cards[item.id] == nil, "dismissal")
+            try checkLayout()
+        }
+        try check(closed == 1 && !header.isVisible && opened.count == 2, "dismiss opened Reader")
+        print("PASS 4 stickers: measured layout, move, detach, return, gather, Reader targets, dismiss")
+    }
+
+    // WindowServer resolves a real hit target, without injecting an input event.
+    static func hitTest(on screen: NSScreen) throws {
+        let before = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let area = CGRect(origin: .zero, size: screen.frame.size)
+        let x = area.width - 340, y = area.height - 182
+        let note = Note(id: "probe", text: "Click-through test", x: x, y: y, marks: [
+            Mark(type: .line, x: x-40, y: y+32, toX: x-8, toY: y+32)
+        ])
+        let item = try Callout(note, in: area, usable: area, senderName: "ORRERY")
+        let overlay = Overlay(items: [item], frame: screen.frame)
+        let backingRect = CGRect(x: x-42, y: y-6, width: item.label.width+48, height: item.label.height+12)
+        let behind = NSPanel(contentRect: Display.global(backingRect, on: screen.frame),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        behind.hidesOnDeactivate = false
+        behind.backgroundColor = .darkGray
+        behind.level = .floating
+        behind.orderFrontRegardless()
+        defer { overlay.finish("test"); behind.orderOut(nil) }
+        overlay.present(seconds: 4)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        func target(_ dx: CGFloat, _ dy: CGFloat) -> Int {
+            let point = NSPoint(x: screen.frame.minX + dx, y: screen.frame.maxY - dy)
+            return NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+        }
+        try check(overlay.drawing.frame == screen.frame, "wrong display frame")
+        try check(target(x+30, y+30) == behind.windowNumber, "label blocked a click")
+        try check(target(x-20, y+32) == behind.windowNumber, "line blocked a click")
+        try check(target(item.closeRect.midX, item.closeRect.midY) == overlay.controls[note.id]?.windowNumber,
+                  "close button missed")
+        try check(NSWorkspace.shared.frontmostApplication?.processIdentifier == before, "frontmost app changed")
+        try check(!overlay.drawing.isKeyWindow && !overlay.controls.values.contains { $0.isKeyWindow }, "key window")
+        print("PASS hit targets, frame and focus on \(screen.frame) @\(screen.backingScaleFactor)x")
+        var reason = ""
+        overlay.onEnd = { reason = $0 }
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+        try check(reason == "layout_changed" && !overlay.drawing.isVisible, "close on display change")
+    }
+}
