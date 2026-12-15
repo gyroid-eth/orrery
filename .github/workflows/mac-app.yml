@@ -2,8 +2,6 @@ name: Mac app
 
 on:
   push:
-    # Exercise the build before this new workflow is on the default branch.
-    branches: [feat/mac-app-release]
     tags: ['[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]']
   workflow_dispatch:
 
