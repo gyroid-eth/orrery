@@ -254,8 +254,8 @@ mod imp {
     use tauri::{AppHandle, Monitor, WebviewWindow};
     use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE,
-        DWMWCP_ROUND,
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+        DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     };
     use windows::Win32::Graphics::Gdi::{
         CombineRgn, CreateRoundRectRgn, DeleteObject, GDI_REGION_TYPE, HRGN, RGN_OR, SetWindowRgn,
@@ -269,9 +269,9 @@ mod imp {
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE,
         HWND_TOPMOST, SPI_SETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
         SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WM_DISPLAYCHANGE,
-        WM_NCDESTROY, WM_SETTINGCHANGE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
-        WS_THICKFRAME,
+        WM_NCDESTROY, WM_SETTINGCHANGE, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_APPWINDOW,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+        WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
     };
 
     const DISPLAY_SUBCLASS_ID: usize = 0x4F52_5259; // "ORRY"
@@ -353,7 +353,9 @@ mod imp {
                 | WS_THICKFRAME.0
                 | WS_SYSMENU.0
                 | WS_MINIMIZEBOX.0
-                | WS_MAXIMIZEBOX.0) as isize;
+                | WS_MAXIMIZEBOX.0
+                | WS_BORDER.0
+                | WS_DLGFRAME.0) as isize;
             let next_style = (style & !frame_mask) | (WS_POPUP.0 as isize);
             if next_style != style {
                 SetWindowLongPtrW(hwnd, GWL_STYLE, next_style);
@@ -384,6 +386,13 @@ mod imp {
                 DWMWA_WINDOW_CORNER_PREFERENCE,
                 &round_pref as *const _ as *const c_void,
                 core::mem::size_of_val(&round_pref) as u32,
+            );
+            let border_none = DWMWA_COLOR_NONE;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &border_none as *const _ as *const c_void,
+                core::mem::size_of_val(&border_none) as u32,
             );
             let no_transition: i32 = 1;
             let _ = DwmSetWindowAttribute(

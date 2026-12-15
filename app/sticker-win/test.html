@@ -457,11 +457,11 @@
           assert(el('.sticker-card[data-id="s1"] .sticker-reply-textarea').value === '' && el('.sticker-card[data-id="s1"] .sticker-reply-textarea').readOnly, 'accepted clears draft and locks');
           el('.sticker-card[data-id="s3"] .sticker-close-btn').click();
           assert(S.getSnapshot().orderedIds.length === 0 && S.getSnapshot().detachedIds.length === 2, 'close dismisses only targeted card');
-          // Verify agent:null peer-only rendering (no via null, Remote only pill, no local custom portrait) & applyDemo contract
+          // Verify agent:null peer-only rendering (no via, no provider badge, neutral initials even for SampleCurie@...) & applyDemo contract
           S.render({
             agent: null,
             items: [
-              { id: 'peer1', text: 'Cross-instance question', forwardedFrom: 'RemoteCustom@inst-2', forwardedProvider: 'anthropic', color: 'blue' },
+              { id: 'peer1', text: 'Cross-instance question', forwardedFrom: 'SampleCurie@inst-2', color: 'blue' },
             ],
           });
           S.toggleExpand('peer1');
@@ -470,9 +470,10 @@
           assert(!peerCard.querySelector('.sticker-relay'), 'peerOnly omits via text');
           assert(!peerCard.querySelector('.sticker-reply'), 'forwarded omits reply input');
           assert(peerCard.querySelector('.sticker-relay-btn').textContent === 'Remote only' && peerCard.querySelector('.sticker-relay-btn').disabled, 'peerOnly shows disabled Remote only pill');
-          assert(!peerCard.querySelector('.sticker-avatar-img'), 'peerOnly custom name does not load local custom portrait');
-          S.applyDemo({ active: true, blocked: false, users: [], hosts: ['inst-2'], words: ['RemoteCustom'], hideLocations: false });
-          assert(!el('.sticker-card[data-id="peer1"] .sticker-name').textContent.includes('RemoteCustom'), 'applyDemo active masks sender');
+          assert(peerCard.querySelector('.sticker-provider-badge').hidden === true, 'cross-instance without provider hides provider badge');
+          assert(!peerCard.querySelector('.sticker-avatar-img') && peerCard.querySelector('.sticker-avatar-initials').textContent === 'SC', 'agent:null uses neutral initials instead of bundled portrait');
+          S.applyDemo({ active: true, blocked: false, users: [], hosts: ['inst-2'], words: ['SampleCurie'], hideLocations: false });
+          assert(!el('.sticker-card[data-id="peer1"] .sticker-name').textContent.includes('SampleCurie'), 'applyDemo active masks sender');
           // Partial payload while Demo toggling fails closed
           S.applyDemo({ active: true });
           assert(S.getSnapshot().folded === true && el('.sticker-card[data-id="peer1"]').hidden === true, 'partial Demo active fails closed (folded+hidden)');
@@ -480,11 +481,11 @@
           // Missing OrreryDemoMask fails closed even when blocked:false
           const savedMaskApi = window.OrreryDemoMask;
           window.OrreryDemoMask = undefined;
-          S.applyDemo({ active: true, blocked: false, users: [], hosts: ['inst-2'], words: ['RemoteCustom'], hideLocations: false });
+          S.applyDemo({ active: true, blocked: false, users: [], hosts: ['inst-2'], words: ['SampleCurie'], hideLocations: false });
           assert(S.getSnapshot().folded === true && el('.sticker-card[data-id="peer1"] .sticker-question').textContent === '', 'missing OrreryDemoMask fails closed');
           window.OrreryDemoMask = savedMaskApi;
           S.applyDemo({ active: false, blocked: false, users: [], hosts: [], words: [], hideLocations: false });
-          assert(S.getSnapshot().folded === false && el('.sticker-card[data-id="peer1"]').hidden === false && el('.sticker-card[data-id="peer1"] .sticker-name').textContent === 'RemoteCustom@inst-2', 'applyDemo off restores unfolded card and sender');
+          assert(S.getSnapshot().folded === false && el('.sticker-card[data-id="peer1"]').hidden === false && el('.sticker-card[data-id="peer1"] .sticker-name').textContent === 'SampleCurie@inst-2', 'applyDemo off restores unfolded card and sender');
           S.onEvent = prevHandler;
           return { ok: true, count: assertions.length, assertions };
         }
