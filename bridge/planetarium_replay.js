@@ -1,4 +1,4 @@
-// Full-screen only. Exit and Resume are still previews.
+// Full-screen only.
 const paths={
   more:'M5 12h.1M12 12h.1M19 12h.1',
   speed:'M3 18a10 10 0 1 1 18 0M12 15l5-7',clock:'M4 4v6h6M4 10a8 8 0 1 1 1 7M12 8v5l3 2',
@@ -7,8 +7,8 @@ const paths={
   mail:'M3 5h18v14H3zM3 6l9 7 9-7',group:'M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4',
   people:'M2 20v-2a6 6 0 0 1 12 0v2M12 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 3a4 4 0 0 1 0 7m1 3q5 1 5 7',
   play:'M6 4l13 8-13 8Z',pause:'M8 5v14m8-14v14',now:'M5 5l10 7-10 7ZM19 5v14',
-  back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',exit:'M10 4H4v16h6M9 12h12m-5-5 5 5-5 5',
-  resume:'M4 4v6h6M4 10a8 8 0 1 1 1 7',ok:'M4 12l5 5L20 6',list:'M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12',
+  back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
+  list:'M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12',
   close:'M5 5l14 14M19 5L5 19',
   archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4'
 };
@@ -184,7 +184,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   panel.append(bar,box);
   panel.classList.add('pr-open');
   const picked=new Set(),rows=new Map(),machines=new Map();
-  let all=false,frame=0,busy=false,archive=null,intent=0;
+  let all=false,frame=0,loading=null,archive=null,intent=0;
   let run=null,group=false,travel=true,last=0,held=false;
   let hasRoster=false,peers=[],peerNote='',localNote='',speed=1,hold=2000,askMs=1000;
   const who=id=>{
@@ -200,9 +200,6 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   const now=button('now','Return to present',finish);
   const list=button('list','Edit selection',()=>directory(false));
   const clear=button('close','Clear selection',()=>{picked.clear();adjust();});
-  const resume=button('resume','Preview Resume',()=>preview(false));
-  const exit=button('exit','Preview Exit',()=>preview(true));
-  exit.classList.add('pr-exit');
   const tools=element('div','pr-float pr-tools');
   const rates=element('div','pr-float pr-rates');
   const peak=element('div','pr-float pr-peak');
@@ -305,7 +302,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   const transport=element('div','pr-buttons'),actions=element('div','pr-buttons');
   const lengths=element('div','pr-buttons');
   transport.append(prev,next,now,only,tt);
-  actions.append(expand,past,list,clear,resume,exit);
+  actions.append(expand,past,list,clear);
   lengths.append(duration('mail','Mail duration',2,n=>hold=n),duration('ask','Ask duration',1,n=>askMs=n));
   tools.append(scope,actions,transport,lengths,notice);
   modes.append(more);
@@ -493,9 +490,9 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     pressed(expand,all);pressed(tt,travel);pressed(only,group);
     configure(expand,'people',all?'Restore view':'Show all agents');
     more.classList.toggle('pr-selected',!!picked.size);
-    clear.hidden=resume.hidden=exit.hidden=!picked.size;
+    clear.hidden=!picked.size;
     configure(play,frame?'pause':'play',frame?'Pause':run?'Play':'Replay');
-    play.disabled=busy;
+    play.disabled=!!loading;
     now.disabled=prev.disabled=next.disabled=track.disabled=!run;
     axis.classList.toggle('pr-empty',!run);
     const count=sim.gmap.size;
@@ -514,13 +511,14 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   }
   function stop(){
     intent++;cancelAnimationFrame(frame);frame=0;
-    if(busy)status.textContent='';
-    busy=false;held=false;
+    if(run&&!run.atNow)flush();
+    if(loading){loading.abort();status.textContent='';}
+    loading=null;held=false;
   }
   function finish(){
     stop();hidePanels();status.textContent=localNote='';
     if(run){
-      run=null;flush();markers();refresh(true);
+      run=null;markers();refresh(true);
     }
     paint();
   }
@@ -626,30 +624,32 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   function retryReplay(){
     // Keep the live graph. A peer-only fallback would cache a failed load
     // as a valid replay and turn the next click into Resume.
-    busy=false;
+    loading=null;
     status.textContent='Couldn’t load replay. Press play to retry.';
     paint();
   }
   async function start(){
     hidePanels();
     if(frame){stop();paint();return;}
-    if(busy)return;
+    if(loading)return;
     if(!run){
-      const token=++intent;
-      busy=true;localNote='';status.textContent='Loading…';paint();
+      loading=new AbortController();
+      const request=loading.signal;
+      const history=path=>get(path,request);
+      localNote='';status.textContent='Loading…';paint();
       const targets=new Set(picked.size?[...picked].map(who):[...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
       const selected=[...targets].filter(n=>!n.includes('@'));
-      const data=selected.length?await get('agent-history?include_pane_states=1&names='+encodeURIComponent(selected.join(','))).catch(()=>null):null;
-      if(signal.aborted||token!==intent)return;
+      const data=selected.length?await history('agent-history?include_pane_states=1&names='+encodeURIComponent(selected.join(','))).catch(()=>null):null;
+      if(request.aborted)return;
       if(selected.length&&!data?.ok)return retryReplay();
       // Peer snapshots can contain months-old messages. The history endpoint
       // only covers seven days, so older traffic has no matching lifetimes.
       const cutoff=(data?.range?.end_ts??Date.now()/1000)-7*86400;
       const recent=peers.filter(e=>e.ts>=cutoff);
-      const contacts=await counterpartHistory(data,get,()=>signal.aborted||token!==intent,recent,targets);
-      if(signal.aborted||token!==intent)return;
+      const contacts=await counterpartHistory(data,history,()=>request.aborted,recent,targets);
+      if(request.aborted)return;
       if(!contacts)return retryReplay();
-      busy=false;status.textContent='';
+      loading=null;status.textContent='';
       localNote=contacts.partial?'Some agents have no recorded history.':
         data?.total_raw>data?.events?.length?'Some messages are omitted in busy periods.':'';
       const live=new Set([...rows].filter(([,a])=>a.running).map(([id])=>who(id)));
@@ -669,8 +669,8 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     if(box.open||e.target?.matches('input,textarea,[contenteditable=true]'))return;
     if(e.code==='Space'&&run&&!e.target?.closest?.('button')){e.preventDefault();e.stopImmediatePropagation();start();}
   },{capture:true,signal});
-  async function get(path){
-    const r=await fetch('/telemetry/'+path,{signal,cache:'no-store'});
+  async function get(path,request=signal){
+    const r=await fetch('/telemetry/'+path,{signal:request,cache:'no-store'});
     if(!r.ok)throw Error(String(r.status));
     return r.json();
   }
@@ -696,7 +696,7 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
   function dialog(title){
     stop();hidePanels();paint();
     const header=element('div','pr-modal-head');
-    header.append(element('strong','',title),button('close','Close preview',()=>box.close()));
+    header.append(element('strong','',title),button('close','Close dialog',()=>box.close()));
     box.replaceChildren(header);
     if(!box.open)box.showModal();
     return header;
@@ -737,20 +737,6 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
     }
     search.oninput=filter;filter();
   }
-  function preview(exiting){
-    const verb=exiting?'Exit':'Resume';
-    const eligible=[...picked].filter(id=>{
-      const a=rows.get(id);
-      return exiting?a?.running:!a?.running&&a?.category!=='retired'&&a?.resume_capability?.supported!==false;
-    });
-    dialog(verb+' '+eligible.length+' (preview)');
-    box.append(element('p','','Simulation only. '+(picked.size-eligible.length)+' skipped'));
-    for(const id of eligible)box.append(element('div','pr-row',who(id)+'  '+(rows.get(id)?.program||'')));
-    if(eligible.length)box.append(button('ok','Confirm preview',()=>{
-      dialog('Simulation only');
-      box.append(element('p','','Would '+verb.toLowerCase()+' '+eligible.length+' — '+eligible.map(who).join(', ')));
-    }));
-  }
   document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();paint();}},{signal});
   read();
   return {wide,project,paint,graph,seed,active:()=>!!run&&!run.atNow,select:g=>{if(g)toggle(nodeKey(g));},
@@ -759,7 +745,6 @@ export function mount({panel,svg,sim,local,record,refresh,reduced,ask,deliver,cl
       stop();life.abort();hidePeak();resize.disconnect();box.close();
       panel.classList.remove('pr-open');
       for(const el of [sheet,modes,bar,box,tools])el.remove();
-      if(run)flush();
       for(const el of svg.querySelectorAll(".pr-picked,.pr-asking"))el.classList.remove("pr-picked","pr-asking");
     }};
 }

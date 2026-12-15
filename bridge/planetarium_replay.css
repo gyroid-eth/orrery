@@ -25,7 +25,6 @@
   color:var(--pr-gold);box-shadow:inset 0 0 0 1px currentColor
 }
 .pr-open .pr-btn:focus-visible,.pr-axis:has(:focus-visible){outline:2px solid var(--pr-gold);outline-offset:2px}
-.pr-open .pr-exit{color:#ffa697}
 .pr-btn svg,.pr-number svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .pr-modes .pr-btn{position:relative}
 .pr-modes svg{stroke-width:3}

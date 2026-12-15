@@ -4098,9 +4098,9 @@ function clientToTelemetryWorld(clientX,clientY){
   };
 }
 function activateTelemetryNode(name){
-  if(replay)return replay.select(telemetrySim.gmap.get(name));
   const g=telemetrySim.gmap.get(name);
   if(!g)return;
+  if(replay?.active())return replay.select(g);
   const agent=g._agent||{name:g.displayName||name,isLocal:!g.isRemote};
   if(g.isRemote||agent.isLocal===false){
     activatePeerAgent(agent,g._machine||null);
@@ -4596,7 +4596,7 @@ function renderTelemetryMini({recenter=false}={}){
       }
       grp.setAttribute('role','button');
       grp.setAttribute('tabindex','0');
-      grp.setAttribute('aria-label',`Jump to ${g.displayName||name}${g.machineName?` on ${g.machineName}`:''}`);
+      grp.setAttribute('aria-label',`${replay?.active()?'Select':'Jump to'} ${g.displayName||name}${g.machineName?` on ${g.machineName}`:''}`);
       bindTelemetryHoverCard(grp,g,name,isRemote);
       if(g.displayName&&g.displayName!==name){
         const mainText=[...grp.children].find(el=>el.tagName&&el.tagName.toLowerCase()==='text'&&!el.getAttribute('class'));
@@ -6002,7 +6002,7 @@ function telemetryNodeSignature(name,g,activeName){
     Number.isFinite(Number(g.ctxUsed))?Math.round(Number(g.ctxUsed)):'',
     partyKey,g.machineId||'',g.machineName||'',g.machineGlyph||'',
     g.machineTone||'',g._machine?.color||'',g._machine?.tone_token||'',isRemote,selected,
-    miniAppearance.showRoles,miniAppearance.roleSize,telemetrySim.nsize,
+    miniAppearance.showRoles,miniAppearance.roleSize,telemetrySim.nsize,!!replay?.active(),
     g.actState==='work'?OC.decodeRingValues(agent.decode_tps):null,
   ]);
 }

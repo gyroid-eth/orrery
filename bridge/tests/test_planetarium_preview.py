@@ -99,8 +99,9 @@ def test_now_matches_current_graph_after_replay(tour_browser, local_count, other
       const original=window.fetch,requests=[];
       const live=[...names,'Core0@east'];
       const stats=names=>Object.fromEntries(names.map(n=>[n,{inception_ts:1}]));
-      window.fetch=async url=>{
-        if(!String(url).startsWith('/telemetry/'))return original(url);
+      window.fetch=async (url,options)=>{
+        if(url!=='/telemetry/peer-snapshot'&&!String(url).startsWith('/telemetry/agent-history?'))
+          return original(url,options);
         requests.push(url);
         if(failure && requests.length===failure+1)return {ok:false,status:504};
         const data=url.endsWith('peer-snapshot')?{agents,messages:[{
@@ -256,3 +257,89 @@ def test_peak_avoids_portraits_detached_names_and_roles(tour_browser):
       }finally{replay.dispose();window.fetch=original;panel.remove();}
     })()""")
     assert result == ["left", "right", "right", "right", "below"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="requires Node")
+def test_node_actions_jump_unless_viewing_history():
+    view = (Path(__file__).parents[1] / "orrery_view.js").read_text()
+    activate = view[view.index("function activateTelemetryNode("):view.index("function syncTelemetryDragFocus(")]
+    bind = view[view.index("function bindTelemetryNodeActions("):view.index("function telemetryNodeSelected(")]
+    subprocess.run(["node", "--input-type=module", "-"], check=True, text=True, input=activate + bind + """
+import assert from 'node:assert/strict';
+const calls=[], telemetrySim={gmap:new Map([['A',{name:'A'}],['B',{name:'B',isRemote:true}]])};
+const activateAgent=()=>calls.push('local'), activatePeerAgent=()=>calls.push('peer');
+for(const state of ['mini','before','history','now']){
+  globalThis.replay=state==='mini'?null:{active:()=>state==='history',select:()=>calls.push('select')};
+  for(const name of ['A','B']){
+    const events={};
+    bindTelemetryNodeActions({addEventListener:(k,f)=>events[k]=f},name);
+    events.click({stopPropagation(){}});
+    events.keydown({key:'Enter',preventDefault(){}});
+    const expected=state==='history'?'select':name==='A'?'local':'peer';
+    assert.deepEqual(calls.splice(0),[expected,expected],state);
+  }
+}
+""")
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="requires Node")
+@pytest.mark.parametrize('action', ['pause', 'hide'])
+def test_stopping_replay_discards_flights_and_backlog(action):
+    source = (Path(__file__).parents[1] / "planetarium_replay.js").read_text()
+    controls = source[source.index("  function stop()"):source.index("  function apply(")]
+    start = source[source.index("  async function start()"):source.index("  window.addEventListener('keydown'")]
+    hide = source[source.index("  document.addEventListener('visibilitychange'"):source.index("  read();")]
+    subprocess.run(["node", "--input-type=module", "-", action], check=True, text=True,
+                   input="""const signal={}, document={hidden:true,addEventListener(_,fn){this.hide=fn}};
+""" + controls + start + hide + """
+import assert from 'node:assert/strict';
+function cancelAnimationFrame(){}
+function hidePanels(){}
+function paint(){}
+let intent=0,frame=1,loading=null,held=false,run={atNow:false},clears=0;
+const hold=2000, flights=[], clearMail=()=>clears++;
+function deliver(){return new Promise(resolve=>flights.push(resolve));}
+pending.push(...Array(40).fill({}));
+drain();
+assert.equal(flights.length,6);
+if(process.argv[2]==='pause')await start();
+else document.hide();
+flights.slice().forEach(resolve=>resolve());
+await Promise.resolve();
+assert.equal(flights.length,6);
+assert.equal(pending.length,0);
+assert.equal(clears,1);
+run.atNow=true;
+document.hide();
+run=null;
+document.hide();
+assert.equal(clears,1);
+""")
+
+
+def test_changing_selection_aborts_history_only(tour_browser):
+    _, evaluate = tour_browser
+    assert evaluate(r"""(async()=>{
+      const {mount}=await import('./planetarium_replay.js');
+      const panel=document.createElement('section');
+      panel.innerHTML='<div class="planetarium-head"><button class="lineage-close"></button></div><svg></svg>';
+      document.body.append(panel);
+      const original=window.fetch, signals=[], agent={name:'Arc',running:true};
+      let replay;
+      try{
+        window.fetch=(url,options)=>{
+          if(url!=='/telemetry/peer-snapshot'&&!String(url).startsWith('/telemetry/agent-history?'))
+            return original(url,options);
+          const {signal}=options;
+          signals.push(signal);
+          return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)));
+        };
+        replay=mount({panel,svg:panel.querySelector('svg'),local:()=>[agent],sim:{gmap:new Map()},refresh(){}});
+        const play=panel.querySelector('[aria-label=Replay]');
+        const loading=play.onclick();
+        replay.select(agent);
+        if(!signals[1]?.aborted)return false;
+        await loading;
+        return !signals[0].aborted&&!play.disabled&&!replay.active();
+      }finally{window.fetch=original;replay?.dispose();panel.remove();}
+    })()""")
