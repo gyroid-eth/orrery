@@ -108,7 +108,7 @@ struct Note: Decodable {
 
 struct Request: Decodable {
     let display: UInt32
-    let seconds: Int
+    let seconds: Int?
     let items: [Note]
     var provider: String?
 
@@ -131,7 +131,7 @@ struct Request: Decodable {
                 throw AnnotationError("Unknown sticker provider")
             }
         }
-        guard (1...600).contains(result.seconds), (1...8).contains(result.items.count) else {
+        guard (stickers || (1...600).contains(result.seconds ?? 0)), (1...8).contains(result.items.count) else {
             throw AnnotationError("Expected 1–600 seconds and 1–8 items")
         }
         var seen = Set<String>()
