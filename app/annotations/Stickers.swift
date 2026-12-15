@@ -238,6 +238,7 @@ final class StickerStack: NSObject {
                 action.setAccessibilityLabel(mask.text(action.title))
                 action.needsDisplay = true
             }
+            model.labels.forEach { $0.refresh() }
             model.reply?.redrawLabels()
             if panel.isVisible { panel.displayIfNeeded() }
         }
@@ -505,7 +506,10 @@ final class StickerStack: NSObject {
             card.expanded = next == key
             card.reply?.isHidden = true
             if !card.expanded { cards[key]?.makeFirstResponder(nil) }
-            (cards[key]?.contentView as? StickerView)?.subtitle = card.sender
+            if let view = cards[key]?.contentView as? StickerView {
+                view.subtitle = card.sender
+                card.updateSelection(in:view)
+            }
             for action in card.actions { action.isHidden = true }
         }
         report?(["status":next == nil ? "collapsed" : "expanded","id":id])
@@ -561,6 +565,10 @@ final class StickerStack: NSObject {
             }
             if panel.frame != frame { panel.setFrame(frame, display:false) }
             card.reveal = card.expanded ? min(1,max(0,opacity)) : 0
+            for label in card.labels.dropFirst() { label.alphaValue = card.reveal }
+            if card.detail != nil, let detail = card.labels.dropFirst().first {
+                detail.setFrameOrigin(NSPoint(x:18,y:card.collapsed+10+(1-card.reveal)*10))
+            }
             card.reply?.isHidden = card.reveal == 0
             card.reply?.alphaValue = card.reveal
             for button in card.actions {

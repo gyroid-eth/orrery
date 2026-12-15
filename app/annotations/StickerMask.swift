@@ -33,7 +33,7 @@ final class StickerMask {
         guard let api = context.objectForKeyedSubscript("OrreryDemoMask"),
               let instance = api.invokeMethod("create",withArguments:[config]),
               instance.forProperty("active")?.toBool() == true else { return nil }
-        return instance.forProperty("mask")
+        return instance
     }
 
     func load(_ data: Data?, unreadable: Bool = false) {
@@ -84,10 +84,29 @@ final class StickerMask {
         if blocked { return "" }
         guard let mask else { return original }
         if !draft, let label = labels[original] { return label }
-        let result = mask.call(withArguments:[original])
+        let result = mask.invokeMethod("mask",withArguments:[original])
         let shown = result?.isString == true ? result?.toString() ?? "" : ""
         if !draft && labels.count < 100 { labels[original] = shown }
         return shown
+    }
+
+    // Both AppKit and the cockpit's offset map count UTF-16 units. A short
+    // [path] or [URL] can stand for a much longer substring of the original.
+    func selection(in original:String, shown:String, range:NSRange) -> String? {
+        guard !blocked, range.length > 0, range.location != NSNotFound,
+              NSMaxRange(range) <= shown.utf16.count, shown == text(original) else { return nil }
+        if range.length == shown.utf16.count { return original }
+        var source = range
+        if let mask, shown != original {
+            guard let ranges = mask.invokeMethod("project",withArguments:[original])?.forProperty("ranges"),
+                  let api = mask.context.objectForKeyedSubscript("OrreryDemoMask"),
+                  let start = api.invokeMethod("originalOffset",withArguments:[range.location,ranges])?.toInt32(),
+                  let end = api.invokeMethod("originalOffset",withArguments:[NSMaxRange(range),ranges,true])?.toInt32(),
+                  start >= 0, end > start, end <= original.utf16.count else { return nil }
+            source = NSRange(location:Int(start),length:Int(end-start))
+        }
+        let value = original as NSString
+        return value.substring(with:value.rangeOfComposedCharacterSequences(for:source))
     }
 
     func styled(_ original:NSAttributedString) -> NSAttributedString {
