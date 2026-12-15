@@ -1358,7 +1358,7 @@ def test_steer_refusal_names_the_condition_and_offers_one_click_queue(cockpit):
     wait('!promptBusy')
     assert js("packets.find(p=>p.type==='steer-prompt').data") == 'Investigate the guard'
     assert js("promptInput.value===' Investigate the guard '")
-    assert js("!promptSteerFallback.hidden && promptSteerFallbackMsg.textContent.includes('the turn already finished')")
+    assert js("!promptSteerFallback.hidden && promptSteerFallbackMsg.textContent.includes('the terminal does not confirm an active turn that can accept this message')")
     assert js('packets.filter(p=>p.inputAck).map(p=>p.type)') == ['steer-prompt']
     js('promptSteerFallbackSend.click()')
     wait("!promptBusy&&packets.some(p=>p.type==='submit-prompt')")
