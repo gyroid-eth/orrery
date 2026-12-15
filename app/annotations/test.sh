@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")"
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/orrery-annotations.XXXXXXXX")"
 trap 'rm -f "$scratch/tests" "$scratch/error"; rmdir "$scratch"' EXIT
-xcrun swiftc -warnings-as-errors Annotation.swift Overlay.swift Tests.swift -o "$scratch/tests"
+xcrun swiftc -warnings-as-errors Annotation.swift Overlay.swift Stickers.swift Tests.swift -o "$scratch/tests"
 "$scratch/tests" "$@"
 
 command=../../scripts/orrery-annotate

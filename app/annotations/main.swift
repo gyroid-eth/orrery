@@ -2,10 +2,11 @@ import AppKit
 import MachO
 
 let usage = """
-Usage: orrery-annotate screens | demo [--wait] | show [--wait]
+Usage: orrery-annotate screens | demo [--wait] | show [--wait] | stickers [--wait]
   screens     Print display IDs, dimensions and scale as JSON.
   demo        Show an example on the primary display for 15 seconds.
   show        Read one JSON request from stdin. Use display 0 for primary.
+  stickers    Auto-stack draggable questions without x/y or marks. Click to open Reader.
   --wait      Stay attached and report dismissals and expiry as JSON lines.
 Example:
   echo '{"display":0,"seconds":30,"items":[{"id":"review","text":"Check this value","x":150,"y":100,"marks":[{"type":"circle","x":100,"y":130,"radius":24}]}]}' | scripts/orrery-annotate show
@@ -17,14 +18,14 @@ func emit(_ object: [String: Any], to handle: FileHandle = .standardOutput) {
     }
 }
 
-func readRequest() throws -> Request {
+func readRequest(stickers: Bool) throws -> Request {
     var data = Data()
     while data.count <= Request.byteLimit {
         let chunk = FileHandle.standardInput.readData(ofLength: Request.byteLimit + 1 - data.count)
         if chunk.isEmpty { break }
         data.append(chunk)
     }
-    return try Request.parse(data)
+    return try Request.parse(data, stickers: stickers)
 }
 
 // Do not tie an agent to the lifetime of the panels. Wait for AppKit to order
@@ -62,6 +63,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
     let mode: String
     let worker: Bool
     private var layer: Overlay?
+    private var stack: StickerStack?
 
     init(mode: String, worker: Bool) {
         self.mode = mode
@@ -77,7 +79,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 FileHandle.standardOutput.write(try JSONEncoder().encode(displays) + Data([10]))
                 exit(0)
             }
-            let request = try mode == "demo" ? Request.demo(on: displays[0]) : readRequest()
+            let request = try mode == "demo" ? Request.demo(on: displays[0]) : readRequest(stickers: mode == "stickers")
             guard let index = displays.firstIndex(where: { request.display == 0 || $0.id == request.display }) else {
                 throw AnnotationError("Unknown display. Run screens again.")
             }
@@ -86,6 +88,19 @@ final class Presenter: NSObject, NSApplicationDelegate {
             if let agent = ProcessInfo.processInfo.environment["AGENT_NAME"],
                agent.range(of: #"\A[A-Za-z0-9_-]{1,32}\z"#, options: .regularExpression) != nil {
                 name += "  ·  " + agent
+            }
+            if mode == "stickers" {
+                let agent = ProcessInfo.processInfo.environment["AGENT_NAME"]
+                guard let agent, name != "ORRERY" else { throw AnnotationError("A known AGENT_NAME is required") }
+                let stack = try StickerStack(items: request.items, agent: agent, screen: screen)
+                self.stack = stack
+                if !worker { stack.report = { emit($0) } }
+                stack.end = { NSApp.terminate(nil) }
+                try stack.show(seconds: request.seconds)
+                emit(["status": "shown", "display": display.id, "seconds": request.seconds, "pid": getpid(),
+                      "ids": request.items.map(\.id), "layout": "stack", "readerAvailable": stack.readerAvailable])
+                if worker { FileHandle.standardOutput.closeFile() }
+                return
             }
             let items = try Callout.layout(request.items, in: CGRect(origin: .zero, size: screen.frame.size),
                                            usable: display.usable, sender: name)
@@ -119,11 +134,11 @@ if args.isEmpty || args == ["--help"] || args == ["-h"] {
     exit(0)
 }
 let mode = args[0]
-if mode == "show" && isatty(STDIN_FILENO) != 0 {
+if ["show", "stickers"].contains(mode) && isatty(STDIN_FILENO) != 0 {
     emit(["status": "error", "message": "Pipe one JSON request into show."], to: .standardError)
     exit(2)
 }
-guard args == ["screens"] || (["show", "demo"].contains(mode) &&
+guard args == ["screens"] || (["show", "demo", "stickers"].contains(mode) &&
       (args.count == 1 || args == [mode, "--wait"] || args == [mode, "--worker"])) else {
     FileHandle.standardError.write(Data((usage + "\n").utf8))
     exit(2)

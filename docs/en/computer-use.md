@@ -167,4 +167,22 @@ JSON
 - Submit at most 32 KiB with 1–8 notes, each with one line of up to 120 characters and up to 12 marks. IDs use 1–48 ASCII letters, digits, hyphens or underscores. Duplicate IDs and overlapping labels within a batch reject the entire request before display.
 - `show` returns JSON once the windows are ordered. `show --wait` also reports dismissed IDs and a close reason. Set `seconds` to 1–600. Panels close on expiry or a change of display layout or Space. Marks stay at screen coordinates when the document scrolls.
 
-This output-only local command requires shell execution on the Mac. It does not use Skydive or Cua Driver, capture the screen or send input. It is independent of the Computer use MCP permissions. Screen reading needs separate authorization. Only display content the user expects on that desktop. Screen sharing and Demo mode do not mask annotations or the display name from `AGENT_NAME`.
+This local command requires shell execution on the Mac. It does not use Skydive or Cua Driver, capture the screen or send input. It is independent of the Computer use MCP permissions. Screen reading needs separate authorization. Only display content the user expects on that desktop. Screen sharing and Demo mode do not mask annotations or the display name from `AGENT_NAME`.
+
+### Group questions on the desktop
+
+A local agent with an existing `AGENT_NAME` can group 1–8 questions in one request. Omit `x`, `y` and `marks`. Each card takes the height of its wrapped text.
+
+```sh
+"$tool" stickers <<'JSON'
+{"display":0,"seconds":300,"items":[
+  {"id":"figure","text":"Include last month in the chart?","color":"mint"},
+  {"id":"review","text":"Which chapter should I review first?","color":"gold"}
+]}
+JSON
+```
+
+- Drag the header to move the stack. Drag a card out to move it independently. Drop it on the header to return it, or click the header to gather all cards in that batch. The × dismisses one question without answering or approving it.
+- Click a card to open the agent’s Reader in a running, compatible Mac app. To highlight an assistant text message, supply the exact recorded ID and timestamp together on the item, e.g. `"eventID":"42","eventTime":"2026-01-02T12:00:00Z"`. Omit both if unknown. Only an exact match is highlighted.
+- Separate batches avoid each other's starting areas. Manual moves are unrestricted. If space runs out, send fewer questions or use another display. Expiration and display changes work as for `show`.
+- `Reader offline` means the helper could not locate the app’s local receiver when it displayed the stack. A click checks again. With `stickers --wait`, `reader_requested` confirms dispatch to the app. The message may still be unavailable if Reader is disabled or the recording falls outside retained history. If the helper cannot reach a single compatible app, it reports `reader_unavailable` and leaves the cards visible.

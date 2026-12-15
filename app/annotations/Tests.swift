@@ -19,6 +19,7 @@ struct Tests {
             try validate()
             try geometry()
             try lifecycle()
+            try stickers(live: CommandLine.arguments.contains("--live"))
             print("PASS input, geometry and independent dismissal")
             if CommandLine.arguments.contains("--live") {
                 app.finishLaunching()
@@ -97,6 +98,92 @@ struct Tests {
         }
         overlay.finish("expired")
         try check(ended == ["dismissed"] && overlay.controls.isEmpty, "finish once")
+    }
+
+    static func stickers(live: Bool) throws {
+        let line = "2行に折り返す長めの質問です。この内容で進めますか？"
+        let payload = #"{"display":0,"seconds":5,"items":[{"id":"one","text":"\#(line)","eventID":"42","eventTime":"2026-01-02T12:00:00Z"},{"id":"two","text":"\#(line)"},{"id":"three","text":"短い質問"},{"id":"four","text":"\#(line)"}]}"#
+        let request = try Request.parse(Data(payload.utf8), stickers: true)
+        try reject("show without coordinates") { try Request.parse(Data(payload.utf8)) }
+        for invalid in [#""x":1"#, #""marks":[]"#, #""eventID":"42""#,
+                        #""eventTime":"2026-01-02T12:00:00Z""#,
+                        #""eventID":"../a","eventTime":"2026-01-02T12:00:00Z""#] {
+            let json = payload.replacingOccurrences(of: #""eventID":"42","eventTime":"2026-01-02T12:00:00Z""#, with: invalid)
+            try reject(invalid) { try Request.parse(Data(json.utf8), stickers: true) }
+        }
+        guard let screen = NSScreen.screens.first else {
+            if live { throw AnnotationError("No attached display") }
+            return
+        }
+        let stack = try StickerStack(items: request.items, agent: "Agent", screen: screen)
+        defer { stack.finish("test") }
+        var opened = [String](), closed = 0
+        stack.openReader = { agent, note in
+            opened.append(agent + "/" + (note.eventID ?? "-"))
+            return true
+        }
+        stack.end = { closed += 1 }
+        let first = stack.cards["one"]!, second = stack.cards["two"]!, header = stack.header
+        let card = first.contentView as! StickerView, bar = header.contentView as! StickerView
+        func center(_ panel: NSPanel) -> NSPoint { NSPoint(x: panel.frame.midX, y: panel.frame.midY) }
+        func drag(_ view: StickerView, _ dx: CGFloat, _ dy: CGFloat) {
+            let start = center(view.window as! NSPanel)
+            view.begin(start)
+            view.move(NSPoint(x: start.x+dx, y: start.y+dy), ended: true)
+        }
+        func checkLayout() throws {
+            var previous = header.frame
+            for item in request.items {
+                guard let panel = stack.cards[item.id], !stack.detached.contains(item.id) else { continue }
+                try check(panel.frame.maxY < previous.minY && panel.frame.minX == previous.minX,
+                          "wrapped cards overlap")
+                previous = panel.frame
+            }
+        }
+        if live {
+            let active = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            try stack.show(seconds: 5)
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
+            try check(NSWindow.windowNumber(at: center(first), belowWindowWithWindowNumber: 0) == first.windowNumber,
+                      "sticker hit target")
+            try check(active == NSWorkspace.shared.frontmostApplication?.processIdentifier, "stole focus")
+        }
+        try check(first.frame.height > 70 && first.frame.height > stack.cards["three"]!.frame.height,
+                  "wrapped and single-line heights")
+        try checkLayout()
+        let oldX = first.frame.minX
+        drag(bar, -42, -30)
+        try check(first.frame.minX < oldX, "stack did not move")
+        try checkLayout()
+        let oldTop = first.frame.maxY
+        drag(card, -160, -50)
+        try check(stack.detached == ["one"] && second.frame.maxY == oldTop, "gap after detach")
+        let moved = first.frame
+        drag(bar, 20, 10)
+        try check(first.frame == moved && opened.isEmpty, "drag opened Reader or moved detached card")
+        card.begin(center(first))
+        card.move(center(header), ended: true)
+        try check(stack.detached.isEmpty && opened.isEmpty, "drop on header")
+        drag(card, -110, -10)
+        drag(bar, 0, 0)
+        try check(stack.detached.isEmpty, "gather by click")
+        try checkLayout()
+        drag(card, 2, 1)
+        drag(second.contentView as! StickerView, 0, 0)
+        try check(opened == ["Agent/42", "Agent/-"], "wrong click destination")
+        try check(stack.readerAvailable && card.subtitle.contains("↗ Message"), "available destination")
+        stack.openReader = { _,_ in false }
+        drag(card, 0, 0)
+        let other = second.contentView as! StickerView
+        try check(!stack.readerAvailable && other.subtitle.contains("Reader offline"), "missing receiver")
+        for item in request.items {
+            let close = stack.cards[item.id]!.contentView!.subviews.compactMap { $0 as? NSButton }.first!
+            close.performClick(nil)
+            try check(stack.cards[item.id] == nil, "dismissal")
+            try checkLayout()
+        }
+        try check(closed == 1 && !header.isVisible && opened.count == 2, "dismiss opened Reader")
+        print("PASS 4 stickers: measured layout, move, detach, return, gather, Reader targets, dismiss")
     }
 
     // WindowServer resolves a real hit target, without injecting an input event.

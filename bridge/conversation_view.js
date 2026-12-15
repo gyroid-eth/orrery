@@ -1368,7 +1368,7 @@
       article.classList.add('conversation-human');article.setAttribute('aria-label','You');article.title='You';
     }
     const referenceCards=new WeakMap();
-    let referenceJump=null,referenceFlash=null,referenceTimer=0;
+    let referenceJump=null,referenceFlash=null,referenceTimer=0,initialRead=null;
     function clearReferenceFlash(){
       clearTimeout(referenceTimer);referenceFlash?.classList.remove('conversation-reference-target');referenceFlash=null;
     }
@@ -1394,12 +1394,18 @@
         button.setAttribute('aria-label',available?'Jump to '+ref.label:ref.label+'. '+missingReference);
       }
     }
+    async function revealSticker({session,eventID,eventTime}){
+      const token=generation;
+      await initialRead;
+      if(!opened||!presented||token!==generation||agent!==session||!eventID||!eventTime)return false;
+      return jumpReference(null,{id:eventID,stickerTime:eventTime});
+    }
     async function jumpReference(button,ref){
-      if(referenceJump||button.getAttribute('aria-disabled')==='true')return;
+      if(referenceJump||button?.getAttribute('aria-disabled')==='true')return;
       const token=generation,key=contextKey,cursors=new Set();
       const current=()=>token===generation&&opened&&presented&&fingerprint(getContext()||{})===key;
       if(!current())return;
-      referenceJump=button;button.setAttribute('aria-busy','true');
+      const action=button||ref;referenceJump=action;button?.setAttribute('aria-busy','true');
       try{
         let row=referenceRow(ref.id);
         while(!row&&canReadReference(ref)&&!cursors.has(before)&&cursors.size<MAX_EVENTS){
@@ -1409,6 +1415,13 @@
           row=referenceRow(ref.id);
         }
         if(!row){ref.failedCursor=before;return;}
+        if(ref.stickerTime){
+          // Record offsets can recur after an agent restarts. Do not follow
+          // image aliases, a different recording or a non-assistant row.
+          const event=events.get(ref.id);
+          if(row.dataset.eventId!==ref.id||event?.role!=='assistant'||event.kind!=='text'||
+             event.ts!==ref.stickerTime)return false;
+        }
         const group=toolGroupFor.get(ref.id);
         if(group&&!group.open)setGroupOpen(group,true);
         userScroll();userScrolling=false;
@@ -1417,9 +1430,10 @@
         position();remember(true);
         clearReferenceFlash();referenceFlash=row;row.classList.add('conversation-reference-target');
         referenceTimer=setTimeout(clearReferenceFlash,1550);
+        return true;
       }finally{
-        if(referenceJump===button)referenceJump=null;
-        button.removeAttribute('aria-busy');if(current())updateReferenceCards();
+        if(referenceJump===action)referenceJump=null;
+        button?.removeAttribute('aria-busy');if(current())updateReferenceCards();
       }
     }
     function referenceCard(ref){
@@ -1988,7 +2002,7 @@
       if(!agent){empty.textContent='Select an agent pane to read its conversation.';message('No agent selected');endOp(op);return;}
       providerLabel=AGY_PROGRAMS.has(current.program)?'Antigravity':
         ({'claude-code':'Claude',claude:'Claude',dsh:'dsh',hermes:'Hermes'})[current.program]||'Codex';
-      load('initial',op);
+      initialRead=load('initial',op);
     }
     function retryRead(){
       scroll.focus({preventScroll:true});
@@ -2155,7 +2169,7 @@
     listen(window,'online',resetReplyMotion);
     listen(document,'visibilitychange',()=>{if(document.hidden)resetReplyMotion();preview?.setVisible(opened&&presented&&!document.hidden);paintActivity();paintLiveText();if(document.hidden){clearTimeout(timer);timer=0;if(holding)controller?.abort();}else if(opened){if(events.size)plan();else load('initial');}});
     preference();paintControls();
-    return Object.freeze({open,close,relocate,reconcile:context,get opened(){return opened;},get panel(){return panel;},refresh:()=>load(events.size?'newer':'initial'),
+    return Object.freeze({open,close,relocate,revealSticker,reconcile:context,get opened(){return opened;},get panel(){return panel;},refresh:()=>load(events.size?'newer':'initial'),
       saveReading:()=>storeReading(events.size?readingPosition():pendingPosition||storedReading()),
       dispose(){cancelAnimationFrame(selectionFrame);stopPathLinks?.();ops.planners.delete(plan);cancelAnimationFrame(tableFrame);layoutObserver.disconnect();submissionObserver.disconnect();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);close({focus:false});preview?.dispose();motion?.dispose();clearSubmissions();stop();listeners.forEach(remove=>remove());panel.remove();notices.remove();noticeMenu.remove();expandButton.remove();screen.classList.remove('conversation-enabled','conversation-full');}});
   }
@@ -2246,7 +2260,8 @@
     });
     window.addEventListener('storage',event=>{if(event.key===KEY)sync();});window.addEventListener('resize',sync);
     sync();
-    return Object.freeze({open:()=>{sync();current()?.open();},close:()=>current()?.close(),refresh:()=>current()?.refresh(),
+    return Object.freeze({open:()=>{sync();current()?.open();},revealSticker:target=>current()?.revealSticker(target),
+      close:()=>current()?.close(),refresh:()=>current()?.refresh(),
       openState:name=>{
         const entry=views.get(name);
         return entry?.owner===getOwner(name)?entry?.view.opened:undefined;

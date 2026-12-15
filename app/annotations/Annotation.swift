@@ -98,6 +98,8 @@ struct Note: Decodable {
     let x, y: CGFloat
     var color: Ink?
     var marks: [Mark]?
+    var eventID: String?
+    var eventTime: String?
 }
 
 struct Request: Decodable {
@@ -107,9 +109,21 @@ struct Request: Decodable {
 
     static let byteLimit = 32 * 1024
 
-    static func parse(_ data: Data) throws -> Request {
+    static func parse(_ data: Data, stickers: Bool = false) throws -> Request {
         guard data.count <= byteLimit else { throw AnnotationError("Request exceeds 32 KiB") }
-        let result = try JSONDecoder().decode(Request.self, from: data)
+        var input = data
+        // A grouped request has no per-card coordinates. Keep show strict.
+        if stickers, var value = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let rows = value["items"] as? [[String: Any]] {
+            value["items"] = try rows.map { row -> [String: Any] in
+                guard row["marks"] == nil, row["x"] == nil, row["y"] == nil else {
+                    throw AnnotationError("Use show for coordinates or marks. Stickers arrange themselves.")
+                }
+                return row.merging(["x": 0, "y": 0]) { old, _ in old }
+            }
+            input = try JSONSerialization.data(withJSONObject: value)
+        }
+        let result = try JSONDecoder().decode(Request.self, from: input)
         guard (1...600).contains(result.seconds), (1...8).contains(result.items.count) else {
             throw AnnotationError("Expected 1–600 seconds and 1–8 items")
         }
@@ -122,6 +136,16 @@ struct Request: Decodable {
                       $0.properties.generalCategory == .control || $0.properties.isBidiControl
                       || CharacterSet.newlines.contains($0)
                   }) else { throw AnnotationError("Expected a short single line of plain text") }
+            if let id = note.eventID {
+                guard stickers, note.eventTime != nil, id.range(of: #"\A[A-Za-z0-9_.:-]{1,160}\z"#, options: .regularExpression) != nil else {
+                    throw AnnotationError("Reader eventID requires a valid ID and eventTime")
+                }
+            }
+            if let time = note.eventTime {
+                guard note.eventID != nil, time.range(of: #"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,12})?(?:Z|[+-][0-9]{2}:[0-9]{2})\z"#, options: .regularExpression) != nil else {
+                    throw AnnotationError("Invalid Reader eventTime")
+                }
+            }
             guard (note.marks?.count ?? 0) <= 12 else { throw AnnotationError("Too many marks") }
         }
         return result

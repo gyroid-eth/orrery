@@ -98,7 +98,7 @@ final class Canvas: NSView {
     }
 }
 
-private final class CloseButton: NSButton {
+final class CloseButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         NSColor.white.withAlphaComponent(isHighlighted ? 0.35 : 0.12).setFill()
@@ -124,7 +124,7 @@ final class Overlay: NSObject {
     private var expiry: Timer?
     private var finished = false
 
-    private static func panel(_ frame: CGRect, title: String, passive: Bool) -> NSPanel {
+    static func panel(_ frame: CGRect, title: String, passive: Bool) -> NSPanel {
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.title = title

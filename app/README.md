@@ -79,8 +79,18 @@ It runs on demand, independently of the WebView, and does not expose a
 network endpoint. See the [JSON example and coordinates](../docs/en/computer-use.md#desktop-annotations).
 
 From the repository root, run `bash app/annotations/test.sh` for parsing,
-geometry, independent dismissal and CLI checks. Add `--live` to briefly show
+geometry, stack gestures, destination selection and CLI checks. Add `--live` to briefly show
 test windows on each attached display and check which window would receive a
 mouse down. The test sends no pointer or keyboard events and needs an unlocked Mac.
 After bundling, run `codesign --verify --deep --strict` on the app and check
 the bundled helper with `screens` and `demo --wait`.
+
+For `stickers`, the running Mac app accepts local Reader destinations on a
+per-process Unix datagram socket in a private cache directory. The helper
+sends the session and optional message ID and timestamp on click. It sends
+no question text. The app only targets the local main cockpit. Check dispatch
+with `cargo test --manifest-path app/src-tauri/Cargo.toml --lib sticker_link`
+on macOS and Reader behavior with `python3 bridge/tests/test_sticker_navigation.py`
+(Node.js required). For a manual check, run a matching desktop app and cockpit,
+click a card linked to a retained assistant message, then drag it and verify
+that only the click navigates.

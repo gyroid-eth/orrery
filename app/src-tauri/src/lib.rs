@@ -18,6 +18,8 @@ use tauri_plugin_global_shortcut::{
 mod windows_backend;
 #[cfg(not(windows))]
 mod backend_sidecar;
+#[cfg(target_os = "macos")]
+mod sticker_link;
 
 #[cfg(not(windows))]
 const BACKEND_URL: &str = "http://127.0.0.1:8791/cockpit.html";
@@ -1088,6 +1090,10 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            if let Err(err) = sticker_link::start(app.handle()) {
+                eprintln!("Sticker navigation unavailable: {err}");
+            }
             let mut active_hotkey = None;
             for (label, shortcut) in hotkey_candidates() {
                 match app.global_shortcut().on_shortcut(shortcut, toggle_window) {
