@@ -376,6 +376,23 @@ pub fn normalize_demo(value: &Value) -> Result<Value, String> {
     }
 }
 
+/// Pick the Demo mask for a new sticker. A request with its own mask is
+/// authoritative (it was built by the cockpit for the current Demo state and
+/// refreshes the shared value). A request without a mask inherits an active
+/// Demo mask so a window created while Demo turns on cannot briefly show the
+/// original text while it loads.
+pub fn effective_demo_for_show(
+    request_demo: Option<&Value>,
+    latest_demo: Option<&Value>,
+) -> Option<Value> {
+    match request_demo {
+        Some(demo) => Some(demo.clone()),
+        None => latest_demo
+            .filter(|demo| demo.get("active").and_then(Value::as_bool).unwrap_or(false))
+            .cloned(),
+    }
+}
+
 pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
     let bytes = serde_json::to_vec(value).map_err(|_| "invalid sticker request")?;
     if bytes.len() > MAX_REQUEST_BYTES {
@@ -2027,6 +2044,40 @@ mod tests {
         assert_eq!(enter_action(true, false, true, false, false, false, false, true), EnterAction::Send);
         assert_eq!(enter_action(true, false, true, false, false, true, false, true), EnterAction::Newline);
         assert_eq!(enter_action(false, true, false, false, false, false, false, false), EnterAction::None);
+    }
+
+    #[test]
+    fn loading_window_uses_the_latest_demo_mask_after_a_toggle() {
+        let mut store = StickerStore::new();
+        let monitors = monitors();
+        let off = normalize_demo(&json!(false)).unwrap();
+        let blocked = normalize_demo(&json!(true)).unwrap();
+        let mut value = request("req-1", "Proceed?");
+        value["demo"] = off.clone();
+        let req = validate_request(&value).unwrap();
+        let BeginShow::Created { label, .. } = store
+            .begin_show(req, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &monitors)
+            .unwrap()
+        else { panic!("expected created") };
+        assert_eq!(store.session(&label).unwrap().render_state()["demo"]["active"], false);
+        // The page load is delayed while the cockpit switches Demo on. The
+        // render state read at page-load time must see the latest mask.
+        store.set_demo(&label, blocked.clone());
+        let rendered = store.session(&label).unwrap().render_state();
+        assert_eq!(rendered["demo"]["active"], true);
+        assert_eq!(rendered["demo"]["blocked"], true);
+        // A new request created during the ON transition with no mask also
+        // inherits the active mask instead of starting unmasked.
+        let effective = effective_demo_for_show(None, Some(&blocked)).unwrap();
+        assert_eq!(effective["blocked"], true);
+        let full = normalize_demo(&json!({
+            "active": true, "blocked": false, "users": ["sampleuser"],
+            "hosts": ["examplehost"], "words": [], "hideLocations": false
+        }))
+        .unwrap();
+        let effective = effective_demo_for_show(Some(&full), Some(&blocked)).unwrap();
+        assert_eq!(effective["blocked"], false);
+        assert_eq!(effective["users"][0], "sampleuser");
     }
 
     #[test]
