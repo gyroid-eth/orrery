@@ -17140,7 +17140,6 @@ function stickerForwardedFrom(sender){
 async function stickerDisplayRequest(record,agent,sender){
   const demo=Boolean(OrreryDemo?.on);
   const maskText=value=>typeof value==='string'&&demo&&OrreryDemo?.mask?OrreryDemo.mask(value):value;
-  const {provider}=providerPresentation(agent||{});
   const mask=await stickerDemoMask();
   const canMask=mask&&!mask.blocked;
   if(record.local===false){
@@ -17149,7 +17148,6 @@ async function stickerDisplayRequest(record,agent,sender){
       text:demo&&!canMask?maskText(record.question):record.question,
       forwardedFrom};
     if(record.detail)item.detail=demo&&!canMask?maskText(record.detail):record.detail;
-    if(provider&&provider.asset)item.forwardedProvider=provider.asset;
     const request={
       requestId:record.requestId,
       agent:null,
@@ -17161,6 +17159,7 @@ async function stickerDisplayRequest(record,agent,sender){
     if(demo&&mask)request.mask=mask;
     return request;
   }
+  const {provider}=providerPresentation(agent||{});
   const item={id:record.requestId,
     text:demo&&!canMask?maskText(record.question):record.question};
   if(record.detail)item.detail=demo&&!canMask?maskText(record.detail):record.detail;
