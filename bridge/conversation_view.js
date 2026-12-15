@@ -770,6 +770,9 @@
       // A snapshot repeats its whole window, so the same whole-second
       // timestamp there may still name a record written before the send.
       const appendOnly=mode==='cursor';
+      // Peer timestamps use another machine's clock. For unseen records
+      // from a newer read begun after send, use read order as evidence.
+      const remoteRead=direction==='newer'&&getContext()?.isRemote===true;
       const order=new Map(incoming.map((event,index)=>[recordKey(event),index]));
       const confirmedIndex=order.get(coalescingRecord?.key),confirmedAt=coalescingRecord?.at;
       const canCompete=(key,index,candidateIndex)=>!replayed?.has(key)||(candidateIndex??Infinity)<index;
@@ -860,6 +863,7 @@
         const unseen=item=>!item.withdrawn&&!item.known.has(key)&&!item.uncertain.has(key);
         const eligible=submissions.filter(item=>{
           if(!unseen(item))return false;
+          if(remoteRead&&sequence>=item.nextRead)return true;
           if(!Number.isFinite(ts))return sequence>=item.nextRead&&direction==='newer';
           if(ts>=item.at)return true;
           return nearEnqueue(item)||coarseSameSecond(item)&&(appendOnly||sequence>=item.nextRead);

@@ -204,6 +204,29 @@ def run_reader(script):
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("skew", [-3000, 3000])
+@pytest.mark.parametrize("mode", ["cursor", "fresh_tail"])
+def test_remote_receipt_uses_new_record_despite_clock_skew(skew, mode):
+    run_reader(f"""
+getContext = () => ({{isRemote: true}});
+mode = '{mode}';
+record('old', 'repeat', {skew});
+send('pending', 'repeat', 100);
+record('old', 'repeat', {skew});
+assert.equal(pendingEl.children.length, 1);
+record('new', 'repeat', 150 + {skew});
+assert.equal(pendingEl.children.length, 0);
+""")
+
+
+def test_local_receipt_rejects_earlier_unseen_record():
+    run_reader("""
+send('pending', 'repeat', 3100);
+record('old', 'repeat', 150);
+assert.equal(pendingEl.children.length, 1);
+""")
+
+
 def test_combined_reference_and_plain_receipts_reconcile_before_later_turn():
     run_reader(REFERENCE + """
 record('combined', combined, 150);
