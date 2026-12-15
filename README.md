@@ -67,6 +67,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   </tr>
   <tr>
     <td colspan="2" align="center" valign="top">
+      <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="プレビューの手前に届いた付箋に返信し、更新版の PDF を Finder から開いて、3 台のマシンから届いた付箋を並べ替えて畳む"></a><br>
       <strong>7. 付箋で質問を受け取り、その場で返信（Mac）</strong> — 別のアプリを開いたまま、エージェントに文章やファイルを返せます。
     </td>
   </tr>
@@ -191,7 +192,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 <details>
 <summary><strong>7. Mac の画面に届いた付箋から返信する</strong></summary>
 
-エディターで作業中に「グラフに先月の実績も重ねますか？」と付箋が届いたら、クリックして「はい、薄い線で」と返信できます。ORRERY で担当のタブを開く必要はありません。
+プレビューで PDF を見ているときに「先月の実績も重ねますか？」と付箋が届いたら、その場で「はい、点線で。」と返信できます。ORRERY で担当のタブを開く必要はありません。[デモを見る](docs/images/guides/desktop-stickers.gif)
 
 - **返信する**　同じ Mac のエージェントには、クリップでファイルを添えて `⌘Return` で送信できます。以前の Mail をお使いの場合、返信と添付には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
 - **あとで答える**　顔をドラッグして順番を変えたり、見出し右端のボタンで一覧を画面端に畳んだりできます。件数を押すと下書きも戻ります。付箋を閉じても時間が切れても、回答や承認にはなりません。

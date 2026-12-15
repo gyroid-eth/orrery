@@ -67,6 +67,7 @@ Click any image to open it full size.
   </tr>
   <tr>
     <td colspan="2" align="center" valign="top">
+      <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="Reply to a sticker over Preview, open the updated PDF from Finder, then reorder and fold stickers from agents on three computers"></a><br>
       <strong>7. Reply from a desktop sticker (Mac)</strong> — Answer an agent’s question with text or files without leaving the app you’re using.
     </td>
   </tr>
@@ -191,7 +192,7 @@ Learn more: [Use ORRERY on a phone](docs/en/mobile.md) · [Steer a working agent
 <details>
 <summary><strong>7. Reply from a sticker on your Mac</strong></summary>
 
-While you’re in your editor, a sticker asks “Should I add last month’s figures to the chart?” Click it and reply “Yes, as a thin line.” The agent’s tab can stay closed in ORRERY.
+While you’re reviewing a PDF in Preview, a sticker asks “Should I add last month’s figures to the chart?” Reply “Yes, as a dashed line” without opening the agent’s tab in ORRERY. [Watch the demo](docs/images/guides/desktop-stickers.gif)
 
 - **Reply now.** For an agent on the same Mac, use the paperclip to attach files and press `⌘Return` to send. If you use legacy Mail, complete the [Mail cutover](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md) to enable replies and attachments.
 - **Come back later.** Drag a portrait to reorder the cards or fold the stack to the screen edge with the button on the right of the header. Click the count to restore your drafts. Closing a sticker or letting it expire never answers or approves anything.
