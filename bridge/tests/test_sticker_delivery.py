@@ -429,7 +429,9 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(peerShow.attachmentsEnabled,false);
   assert.equal('face' in peerShow,false);
   assert.deepEqual(peerShow.items,[{id:iid('f'),text:'Peer?',detail:'Detail',
-    forwardedFrom:'Example@instance-other',forwardedProvider:'openai'}]);
+    forwardedFrom:'Example@instance-other'}]);
+  assert.equal('provider' in peerShow,false);
+  assert.equal('forwardedProvider' in peerShow.items[0],false);
   assert.equal(replyCalls.length,beforePeer);
   assert.deepEqual(sent.at(-1),{type:'sticker-shown',request:'r5',nonce:nonce('f')});
   assert.equal(await receiveStickerReply({requestId:iid('f'),id:iid('f'),text:'No',files:[]}),'unavailable');
