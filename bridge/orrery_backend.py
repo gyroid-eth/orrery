@@ -6209,7 +6209,12 @@ async def pane_probe_cwd(app: web.Application, session: str, wire_pane: str) -> 
     return Path(cwd) if cwd.startswith("/") and not any(ch in cwd for ch in "\x00\r\n") else None
 
 
-def stage_prompt_attachment_path(workspace, source, *, label=None):
+def attachment_source_version(info):
+    seconds, nanos = divmod(info.st_ctime_ns, 1_000_000_000)
+    return f'{info.st_dev}:{info.st_ino}:{info.st_size}:{seconds}:{nanos}'
+
+
+def stage_prompt_attachment_path(workspace, source, *, label=None, source_version=None):
     """Copy a selected regular file within the desktop upload limit."""
     from mobile_attachment_store import store, valid_extension
     from mobile_file import MAX_FILE_BYTES
@@ -6222,9 +6227,17 @@ def stage_prompt_attachment_path(workspace, source, *, label=None):
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode):
                 raise ValueError('attachment_source_unreadable')
+            if source_version is not None and source_version != attachment_source_version(info):
+                raise ValueError('attachment_source_unreadable')
             if info.st_size > MAX_FILE_BYTES:
+                if source_version is not None:
+                    raise ValueError('file_too_large')
                 return None
             raw = stream.read(MAX_FILE_BYTES + 1)
+            if source_version is not None and (
+                len(raw) != info.st_size or source_version != attachment_source_version(os.fstat(stream.fileno()))
+            ):
+                raise ValueError('attachment_source_unreadable')
     except OSError as error:
         raise ValueError('attachment_source_unreadable') from error
     if len(raw) > MAX_FILE_BYTES:
@@ -6261,6 +6274,11 @@ async def serve_prompt_attachment(request: web.Request) -> web.Response:
     kind, name, pane, instance = (data.get(key) for key in ('kind', 'session', 'paneId', 'incarnation'))
     expected = {'kind', 'session', 'paneId', 'incarnation', 'sourcePath' if kind == 'path' else 'data'}
     source = data.get('sourcePath')
+    if kind == 'path' and 'sourceVersion' in data:
+        version = data['sourceVersion']
+        if not isinstance(version, str) or not re.fullmatch(r'-?[0-9]{1,20}(?::[0-9]{1,20}){4}', version):
+            return reject('attachment_source_invalid', 400)
+        expected.add('sourceVersion')
     label = data.get('label')
     if 'label' in data:
         expected.add('label')
@@ -6286,7 +6304,8 @@ async def serve_prompt_attachment(request: web.Request) -> web.Response:
         if workspace is None:
             return reject('attachment_workspace_unavailable', 409)
         if kind == 'path':
-            path = await asyncio.to_thread(stage_prompt_attachment_path, workspace, source, label=label)
+            path = await asyncio.to_thread(stage_prompt_attachment_path, workspace, source, label=label,
+                                           source_version=data.get('sourceVersion'))
         elif kind == 'image':
             path = await asyncio.to_thread(save_image, workspace, data['data'], label=label, max_bytes=MAX_FILE_BYTES)
         else:

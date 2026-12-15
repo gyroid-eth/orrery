@@ -16827,7 +16827,12 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(entries.length){
           try{
             const selection={session:target.session,paneId:target.paneId,incarnation:target.incarnation};
-            paths=await OrreryPromptAttachments.upload(selection,entries);
+            if(options.sticker){
+              for(const entry of entries){
+                if(!valid())throw new Error('Terminal or recipient changed');
+                paths.push(...await OrreryPromptAttachments.upload({...selection,sourceVersion:entry.sourceVersion},[entry]));
+              }
+            }else paths=await OrreryPromptAttachments.upload(selection,entries);
           }catch(error){
             logUnroutedPrompt(record.name,'attachment-failed');
             problem=error.message||'Attachment unavailable';
@@ -16867,7 +16872,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(!steerTarget&&records.length===1&&NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program)
           &&currentAgentNamed(target.session)?.act_state==='work'&&nativeQueueText(text))message.mode='queue';
         let reply=await requestComposerInput(target,message,onLate);
-        if(!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
+        if(!options.sticker&&!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
           const recovered=await recoverComposerTarget(record,target,connection,stillValid);
           if(recovered&&recovered.pane.meta.sessionId===target.tmuxSessionId){
             target=recovered;
@@ -16969,7 +16974,7 @@ async function stickerPortrait(name){
     return {face:canvas.toDataURL('image/png').split(',')[1]};
   }catch{return {};}finally{clearTimeout(timer);}
 }
-async function sendStickerReply({session:name,pin,text,question,paths}){
+async function sendStickerReply({session:name,pin,text,question,files}){
   const agent=currentAgentNamed(name);
   if(soloSession||OrreryDemo.on||!agent||agent.name!==name||remoteTabs.has(name))
     return {status:'unavailable'};
@@ -16977,22 +16982,30 @@ async function sendStickerReply({session:name,pin,text,question,paths}){
   const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent)&&
     (created||(mail_instance_id&&Number.isSafeInteger(mail_agent_id)));
   const vocabulary=composerVocabulary(name);
-  const signature=JSON.stringify([name,mail_instance_id,mail_agent_id,created,vocabulary.program]);
-  if(pin===undefined)return {...(allowed?{status:'ready',pin:signature}:{status:'unavailable'}),...await stickerPortrait(name)};
+  // A session name alone cannot distinguish legacy split panes. Require
+  // one attached pane and preserve its generation through every upload.
+  const unique=()=>panesInSession(name).length===1?namedComposerTarget(name):null;
+  const signature=t=>t?.incarnation&&t.paneId&&t.session===name?
+    JSON.stringify([name,mail_instance_id,mail_agent_id,created,vocabulary.program,t.paneId,
+      t.incarnation,t.tmuxSessionId,t.tmuxSessionCreated]):null;
+  const waiting=t=>readerApproval?.waiting?.().has(name)||Boolean(t&&readerApproval?.question(t));
+  const target=unique(),key=signature(target);
+  if(pin===undefined)return {...(allowed&&key&&!waiting(target)?{status:'ready',pin:key}:{status:'unavailable'}),...await stickerPortrait(name)};
   if(!allowed)return {status:'unavailable'};
-  if(pin!==signature)return {status:'changed'};
+  if(!key||pin!==key)return {status:'changed'};
+  if(waiting(target))return {status:'approval'};
   if(promptBusy||promptFiles.pending||heldPrompt)return {status:'busy'};
   if(typeof text!=='string'||typeof question!=='string'||!question.trim()||/[\r\n]/u.test(question)||
-     !Array.isArray(paths)||paths.length>5||(!text.trim()&&!paths.length)||new Set(paths).size!==paths.length||
-     paths.some(path=>typeof path!=='string'||!/^\/[^/\x00-\x1f\x7f-\x9f][^\x00-\x1f\x7f-\x9f]*$/u.test(path))||
+     !Array.isArray(files)||files.length>5||(!text.trim()&&!files.length)||new Set(files.map(f=>f?.path)).size!==files.length||
+     files.some(f=>typeof f?.path!=='string'||!/^\/[^/\x00-\x1f\x7f-\x9f][^\x00-\x1f\x7f-\x9f]*$/u.test(f.path)||
+       typeof f.sourceVersion!=='string'||!/^-?[0-9]{1,20}(?::[0-9]{1,20}){4}$/.test(f.sourceVersion))||
      /[\x00-\x08\x0b-\x1f\x7f]/u.test(text)||inspectPrompt(text,vocabulary))return {status:'invalid'};
-  const entries=paths.map(path=>({path,name:path.split('/').pop(),kind:'file'}));
-  const record={name,mail_instance_id,mail_agent_id,created,vocabulary,draft:text,
-    target:namedComposerTarget(name)};
+  const entries=files.map(({path,sourceVersion})=>({path,sourceVersion,name:path.split('/').pop(),kind:'file'}));
+  const record={name,mail_instance_id,mail_agent_id,created,vocabulary,draft:text,target};
   let approval=false;
-  const valid=target=>{
-    approval=Boolean(readerApproval?.question(target));
-    return !approval&&sameRecipient(record,target);
+  const valid=current=>{
+    approval=waiting(current);
+    return !approval&&current===target&&signature(unique())===pin&&sameRecipient(record,current);
   };
   const compose=body=>'[Sticker] '+question+'\n\n'+body;
   const [result]=await sendPreparedPrompt([record],text,compose,valid,entries,true,null,null,

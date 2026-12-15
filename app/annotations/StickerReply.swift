@@ -24,9 +24,9 @@ final class StickerReplies {
         }
     }
 
-    func send(_ question:String, text:String, paths:[String], completion:@escaping (String)->Void) {
+    func send(_ question:String, text:String, files:[[String:String]], completion:@escaping (String)->Void) {
         guard let pin, let socketPath else { completion("unavailable"); return }
-        exchange(socketPath, ["session":agent, "pin":pin, "text":text, "paths":paths, "question":question]) {
+        exchange(socketPath, ["session":agent, "pin":pin, "text":text, "files":files, "question":question]) {
             completion($0["status"] ?? "unknown")
         }
     }
@@ -115,11 +115,12 @@ final class StickerReply: NSView, NSTextViewDelegate {
     private let status = NSTextField(labelWithString:"")
     private let channel: StickerReplies
     private let question: String
-    private(set) var paths = [String]() { didSet { if paths != oldValue { updateFiles() } } }
+    private var selectedFiles = [[String:String]]() { didSet { if selectedFiles != oldValue { updateFiles() } } }
+    var paths: [String] { selectedFiles.compactMap { $0["path"] } }
     private(set) var locked = false
     var changed: (() -> Void)?
     var resized: (() -> Void)?
-    var hasDraft: Bool { !input.string.isEmpty || !paths.isEmpty || picking }
+    var hasDraft: Bool { !input.string.isEmpty || !selectedFiles.isEmpty || picking }
     private var picking = false
     override var isFlipped: Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
@@ -196,7 +197,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         let end = max(layout.usedRect(for:text).maxY,layout.extraLineFragmentRect.maxY)
         let lines = min(80,max(20,ceil(end)))
         let top:CGFloat = status.isHidden ? 0 : 20
-        let offset = top + (paths.isEmpty ? 0 : files.frame.height + 10)
+        let offset = top + (selectedFiles.isEmpty ? 0 : files.frame.height + 10)
         let h = Self.minimum + offset + lines - 20
         let resizedEditor = h != frame.height
         if resizedEditor { setFrameSize(NSSize(width:bounds.width,height:h)) }
@@ -213,13 +214,13 @@ final class StickerReply: NSView, NSTextViewDelegate {
     func textDidChange(_ notification:Notification) { refresh(); changed?() }
     func refresh(_ message:String? = nil) {
         if locked && message == nil { return }
-        let ready = channel.ready && !locked && !picking && (!paths.isEmpty || !input.string.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+        let ready = channel.ready && !locked && !picking && (!selectedFiles.isEmpty || !input.string.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
         status.isHidden = channel.ready && message == nil
         status.stringValue = message ?? (channel.ready ? "" : "Replies unavailable")
         status.textColor = Ink.gold.color
         status.toolTip = status.stringValue
         send.isEnabled = ready
-        attach.isEnabled = !locked && !picking && paths.count < 5
+        attach.isEnabled = !locked && !picking && selectedFiles.count < 5
         for button in removeButtons { button.isEnabled = !locked && !picking }
         input.isEditable = !locked
         fitContent()
@@ -242,17 +243,20 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
     func addFiles(_ urls:[URL]) {
         guard !locked else { return }
-        var selected = paths
-        for url in urls where !selected.contains(url.path) {
+        var selected = selectedFiles
+        for url in urls where !selected.contains(where: { $0["path"] == url.path }) {
             guard selected.count < 5 else { refresh("Choose up to five files"); return }
-            guard url.isFileURL, let info = try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
-                  info.isRegularFile == true, info.isSymbolicLink != true,
-                  (info.fileSize ?? Int.max) <= 50*1024*1024 else {
+            var info = stat()
+            guard url.isFileURL, lstat(url.path,&info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+                  info.st_size <= 50*1024*1024 else {
                 refresh("Choose regular files up to 50 MiB each"); return
             }
-            selected.append(url.path)
+            // Keep inode and nanosecond timestamps as text across JavaScript.
+            let t = info.st_ctimespec
+            let version = "\(info.st_dev):\(info.st_ino):\(info.st_size):\(t.tv_sec):\(t.tv_nsec)"
+            selected.append(["path":url.path, "sourceVersion":version])
         }
-        paths = selected
+        selectedFiles = selected
         refresh()
         changed?()
     }
@@ -260,6 +264,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         files.subviews.forEach { $0.removeFromSuperview() }
         removeButtons.removeAll()
         let width = bounds.width-28
+        let paths = self.paths
         let rows = (paths.count+1)/2
         files.setFrameSize(NSSize(width:width,height:CGFloat(max(0,rows*32-6))))
         var x:CGFloat = 0
@@ -285,7 +290,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
             remove.symbol("xmark", help:"Remove " + name)
             remove.invoke = { [weak self] in
                 guard let self, !self.locked, !self.picking else { return }
-                self.paths.removeAll { $0 == path }
+                self.selectedFiles.removeAll { $0["path"] == path }
                 self.refresh()
                 self.changed?()
             }
@@ -300,12 +305,12 @@ final class StickerReply: NSView, NSTextViewDelegate {
         guard !locked, !picking, !isHidden, !input.hasMarkedText(), send.isEnabled else { return }
         locked = true
         refresh("Sending…")
-        channel.send(question,text:input.string,paths:paths) { [weak self] status in
+        channel.send(question,text:input.string,files:selectedFiles) { [weak self] status in
             guard let self else { return }
             switch status {
             case "accepted":
                 self.input.string = ""
-                self.paths = []
+                self.selectedFiles = []
                 self.refresh("Sent to " + self.channel.agent)
             case "unknown":
                 self.refresh("Delivery unconfirmed. Check Reader.")

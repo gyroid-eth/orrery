@@ -49,12 +49,20 @@ fn request(bytes: &[u8]) -> Option<(String, Value)> {
         {
             return None;
         }
-        let files = v.get("paths")?.as_array()?;
+        let files = v.get("files")?.as_array()?;
         if files.len() > 5
             || !files.iter().all(|f| {
-                f.as_str().is_some_and(|p| {
-                    p.starts_with('/') && !p.starts_with("//") && !p.chars().any(char::is_control)
-                })
+                f.as_object().is_some_and(|o| o.len() == 2)
+                    && f["sourceVersion"].as_str().is_some_and(|s| {
+                        s.len() <= 120
+                            && s.split(':').count() == 5
+                            && s.split(':').all(|n| n.parse::<i128>().is_ok())
+                    })
+                    && f["path"].as_str().is_some_and(|p| {
+                        p.starts_with('/')
+                            && !p.starts_with("//")
+                            && !p.chars().any(char::is_control)
+                    })
             })
         {
             return None;
@@ -144,14 +152,16 @@ mod tests {
             serde_json::json!({"nonce":"12345678123456781234567812345678","session":"Agent"});
         let valid = |d: &Value| request(&serde_json::to_vec(d).unwrap()).is_some();
         assert!(valid(&data));
-        data["paths"] = serde_json::json!(["/tmp/a b"]);
+        data["files"] = serde_json::json!([{"path":"/tmp/a b","sourceVersion":"1:2:3:4:5"}]);
         data["pin"] = "key".into();
         data["text"] = "a' ); //".into();
         data["question"] = "A?".into();
         assert!(valid(&data));
-        data["paths"] = serde_json::json!(["file:///foo"]);
+        data["files"][0]["path"] = "file:///foo".into();
         assert!(!valid(&data));
-        data["paths"] = serde_json::json!([]);
+        data["files"] = serde_json::json!([{"path":"/tmp/example"}]);
+        assert!(!valid(&data));
+        data["files"] = serde_json::json!([]);
         data["force"] = true.into();
         assert!(!valid(&data));
     }

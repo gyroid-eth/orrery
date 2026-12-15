@@ -317,8 +317,10 @@ struct Tests {
             charactersIgnoringModifiers:"\r",isARepeat:false,keyCode:36)!
         try check(reply.input.performKeyEquivalent(with:shortcut) && drafts.count == 1, "reply shortcut")
         reply.submit()
+        let submittedFiles = drafts.first?["files"] as? [[String:String]]
         try check(drafts.count == 1 && drafts[0]["pin"] as? String == "original" &&
-                  drafts[0]["paths"] as? [String] == [source.path] &&
+                  submittedFiles?.count == 1 && submittedFiles?.first?["path"] == source.path &&
+                  submittedFiles?.first?["sourceVersion"]?.split(separator:":").count == 5 &&
                   drafts[0]["question"] as? String == items[0].text && drafts[0]["session"] as? String == "Agent",
                   "wrong destination, attachment or duplicate")
         finishSend?(["status":"refused"])
