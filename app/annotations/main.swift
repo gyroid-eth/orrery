@@ -98,12 +98,13 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 self.stack = stack
                 if !worker { stack.report = { emit($0) } }
                 stack.end = { NSApp.terminate(nil) }
-                try stack.show(seconds: request.seconds)
-                emit(["status": "shown", "display": display.id, "seconds": request.seconds, "pid": getpid(),
+                try stack.show()
+                emit(["status": "shown", "display": display.id, "persistent": true, "pid": getpid(),
                       "ids": request.items.map(\.id), "layout": "stack", "readerAvailable": stack.readerAvailable])
                 if worker { FileHandle.standardOutput.closeFile() }
                 return
             }
+            guard let seconds = request.seconds else { throw AnnotationError("Missing seconds") }
             let items = try Callout.layout(request.items, in: CGRect(origin: .zero, size: screen.frame.size),
                                            usable: display.usable, sender: name)
             let overlay = Overlay(items: items, frame: screen.frame)
@@ -115,11 +116,11 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 if !worker { emit(["status": "closed", "reason": reason]) }
                 NSApp.terminate(nil)
             }
-            overlay.present(seconds: request.seconds)
+            overlay.present(seconds: seconds)
             guard overlay.drawing.isVisible, overlay.controls.values.allSatisfy({ $0.isVisible }) else {
                 throw AnnotationError("Could not order the annotation windows")
             }
-            emit(["status": "shown", "display": display.id, "seconds": request.seconds, "pid": getpid(),
+            emit(["status": "shown", "display": display.id, "seconds": seconds, "pid": getpid(),
                   "ids": items.map(\.id)])
             if worker { FileHandle.standardOutput.closeFile() }
         } catch {
