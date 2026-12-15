@@ -393,6 +393,23 @@ pub fn effective_demo_for_show(
     }
 }
 
+/// The OS window title must never expose the agent name while Demo is active,
+/// including a window created during the ON transition before the page loads.
+pub fn window_title_for_show(request_title: Option<&str>, demo: Option<&Value>) -> String {
+    if demo
+        .and_then(|demo| demo.get("active"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return "ORRERY".to_owned();
+    }
+    request_title
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .unwrap_or("ORRERY")
+        .to_owned()
+}
+
 pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
     let bytes = serde_json::to_vec(value).map_err(|_| "invalid sticker request")?;
     if bytes.len() > MAX_REQUEST_BYTES {
@@ -2066,6 +2083,15 @@ mod tests {
         let rendered = store.session(&label).unwrap().render_state();
         assert_eq!(rendered["demo"]["active"], true);
         assert_eq!(rendered["demo"]["blocked"], true);
+        assert_eq!(
+            window_title_for_show(Some("SampleAgent"), Some(&blocked)),
+            "ORRERY"
+        );
+        assert_eq!(
+            window_title_for_show(Some("SampleAgent"), Some(&off)),
+            "SampleAgent"
+        );
+        assert_eq!(window_title_for_show(None, None), "ORRERY");
         // A new request created during the ON transition with no mask also
         // inherits the active mask instead of starting unmasked.
         let effective = effective_demo_for_show(None, Some(&blocked)).unwrap();
