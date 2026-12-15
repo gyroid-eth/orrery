@@ -90,6 +90,7 @@ STEER_RECEIPT_LIMIT = 1024
 RECORDER_ROSTER_SECONDS = 5
 SESSION_FORMAT = (
     "#{session_name}\t#{session_attached}\t#{session_windows}\t#{session_created}\t#{pid}"
+    "\t#{session_id}\t#{window_panes}\t#{pane_id}"
 )
 # A real counter never approaches this; longer strings are corruption and may
 # also trip Python's integer-string conversion limit.
@@ -1337,7 +1338,7 @@ def list_tmux_sessions(tmux_bin: str) -> list[dict[str, Any]]:
             try:target=tmux_bin.resolve(row['session'],{k:row[k] for k in ('mail_instance_id','mail_agent_id')})
             except TargetRefused:continue
             sessions.append(dict(session=target.name,attached=False,interactive=False,windows=1,created=0,
-                catalog_truncated=tmux_bin.truncated,**target.ref))
+                paneId=target.wire_pane,catalog_truncated=tmux_bin.truncated,**target.ref))
         return sessions
     # A concurrent first pin must not turn an older roster reply into a warning.
     watch_server = (isinstance(tmux_bin, LegacyTargetBoundary) and tmux_bin.pin is not None
@@ -1366,10 +1367,21 @@ def list_tmux_sessions(tmux_bin: str) -> list[dict[str, Any]]:
         if not line.strip():
             continue
         fields = line.split("\t")
-        if len(fields) != 5:
+        if len(fields) not in (5, 8):
             malformed_lines += 1
             continue
-        session, attached, windows, created, server_pid = fields
+        session, attached, windows, created, server_pid, *pane = fields
+        # Never infer a destination from the active pane of a split session.
+        # Older listings can still populate the roster without a reply target.
+        destination = {}
+        if pane:
+            session_id, count, pane_id = pane
+            if not (re.fullmatch(r"\$[0-9]{1,20}", session_id) and re.fullmatch(r"[0-9]{1,20}", count)
+                    and re.fullmatch(r"%[0-9]{1,20}", pane_id)):
+                malformed_lines += 1
+                continue
+            if windows == count == "1":
+                destination = {"sessionId": session_id, "paneId": pane_id}
         # Validate every field before observe_server_pid(): a broken line must
         # never move the pinned server or produce a half-valid session.
         if (not session or not all(
@@ -1397,6 +1409,7 @@ def list_tmux_sessions(tmux_bin: str) -> list[dict[str, Any]]:
                 "attached": attached_count > 0,
                 "windows": window_count,
                 "created": created_at,
+                **destination,
                 # AUTO claim signal: without a human terminal attached the
                 # tmux size is a meaningless default, so the cockpit fits
                 # the pane to its own viewport; a Ghostty appearing flips

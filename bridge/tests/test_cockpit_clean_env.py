@@ -268,6 +268,23 @@ def test_tmux_roster_keeps_the_empty_server_and_normal_contracts(monkeypatch, ca
     ]
 
 
+def test_roster_only_identifies_an_unambiguous_sticker_pane(monkeypatch):
+    def listing(argv, **kwargs):
+        assert argv[-1].endswith("\t#{session_id}\t#{window_panes}\t#{pane_id}")
+        return roster("Alpha\t0\t1\t101\t123\t$1\t1\t%2\n"
+                      "Split\t0\t1\t102\t123\t$2\t2\t%3\n"
+                      "Multi\t0\t2\t103\t123\t$3\t1\t%4\n"
+                      "Broken\t0\t1\t104\t123\t$4\t1\tbad\n")
+
+    monkeypatch.setattr(ob.subprocess, "run", listing)
+    monkeypatch.setattr(ob, "_interactive_sessions", lambda tmux_bin: set())
+    calls = []
+    single, split, multi = ob.list_tmux_sessions(legacy_roster_target(calls))
+    assert calls == [(123, 4)] * 3
+    assert (single["sessionId"], single["paneId"], single["created"]) == ("$1", "%2", 101)
+    assert all("paneId" not in row and "sessionId" not in row for row in (split, multi))
+
+
 def test_tmux_roster_still_reports_a_failed_command_with_output(monkeypatch):
     monkeypatch.setattr(ob.subprocess, "run", lambda *args, **kwargs: roster(
         "partial output\n", returncode=1, stderr="permission denied"))

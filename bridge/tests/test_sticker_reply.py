@@ -23,14 +23,15 @@ class StickerReply(unittest.TestCase):
         script = "\n".join([
             part("function agentHasNoTerminal(", "async function openStickerReader("),
             part("function sameRecipient(", "function namedComposerTarget("),
-            part("async function sendPreparedPrompt(", "function releaseComposerTarget("),
-            part("async function stickerPortrait(", "function readRemoteEntryBase64("),
+            part("class ComposerAttachError ", "function waitForComposerAttach("),
+            part("async function sendPreparedPrompt(", "function readRemoteEntryBase64("),
             r"""
 const assert=require('node:assert/strict');
 const a={name:'Example',mail_instance_id:'instance',mail_agent_id:12,created:1};
-const currentAgents=[a],remoteTabs=new Map(),availableSessions=new Set([a.name]),paneWindows=new Set();
+const entry={session:a.name,windows:1,paneId:'%1',sessionId:'$1',created:1};
+const currentAgents=[a],remoteTabs=new Map(),availableSessions=new Map([[a.name,entry]]),paneWindows=new Set();
 const currentAgentNamed=n=>currentAgents.find(r=>r.name===n),soloSession=null,OrreryDemo={on:process.argv[1]==='demo'};
-const pane={session:a.name,paneId:'%1',incarnation:'v1',pane:{meta:{...a}}};
+const pane={session:a.name,paneId:'%1',tmuxSessionId:'$1',tmuxSessionCreated:1,incarnation:'v1',pane:{meta:{...a}}};
 const second={...pane,paneId:'%2',pane:{meta:{}}};
 let selected=pane,group=[pane],pending=new Map(),duringUpload=()=>{};
 const panesInSession=()=>group;
@@ -40,10 +41,20 @@ const inspectPrompt=s=>s==='/exit',recipientRefusal=()=>'',promptFiles={entries:
 let promptBusy=false,promptSteerPending=false,heldPrompt=null,readerReply=null;
 const promptDraftRevision=1,promptRecipientRevision=1,promptInput={value:'my unsent draft'};
 const beginBackendOperation=async()=>none,hideRefusalNotice=none,closeSlashMenu=none;
-const resolveComposerTarget=async r=>r.target,namedComposerTarget=()=>selected,composerTargetPresent=()=>true;
-const releaseComposerTarget=none,logUnroutedPrompt=none,NATIVE_QUEUE_PROGRAMS=new Set();
+const namedComposerTarget=()=>selected,composerTargetPresent=()=>true;
+const logUnroutedPrompt=none,NATIVE_QUEUE_PROGRAMS=new Set();
+const attachedSessions=new Set(),requestedSessions=new Set(),manualDetached=new Set([a.name]);
+const composerAttaching=new Map(),occupiedSessions=()=>attachedSessions,MAX_ATTACHED_SESSIONS=12;
+const activeSession=()=>null,splitSessions=[],pendingJump=null;
+let attaches=0,detaches=0,next=[pane];
+function requestAttach(name,priority){
+  assert.equal(name,a.name);assert.equal(priority,false);attaches++;return true;
+}
+async function waitForComposerAttach(){group=next;return selected=group[0]}
+function detachSession(name,remember){
+  assert.equal(name,a.name);assert.equal(remember,true);detaches++;group=[];selected=null;
+}
 const trackPrompt=()=>({publish:none,cancel:none}),refusalLabel=()=>'',showToast=none;
-class ComposerAttachError extends Error{}
 let approval=false,changed=false,sent=[],uploads=0,fetches=0,delivery='accepted';
 const readerApproval={waiting:()=>pending,question:()=>approval,answerDraft:()=>assert.fail('never approve')};
 const requestComposerInput=async(target,message)=>{sent.push({target,message});return {status:delivery}};
@@ -92,6 +103,35 @@ const fetch=async path=>{fetches++;assert.equal(path,'/face/Example');return {ok
   assert.equal(promptInput.value,'my unsent draft');assert.equal(promptFiles.entries[0].name,'unrelated');
   delivery='unknown';await check('unknown',{files:[]});assert.equal(sent.length,2);
   assert.equal(fetches,1);assert.equal(promptBusy,false);
+  // No pane or tab at presentation. Only the user's send may attach.
+  selected=null;group=[];delivery='accepted';sent=[];uploads=0;
+  const detached=await sendStickerReply({session:a.name});
+  assert.equal(detached.status,'ready');assert.equal(attaches,0);
+  const sendClosed=(status,extra={})=>check(status,{pin:detached.pin,...extra});
+  entry.paneId='%2';await sendClosed('changed');
+  delete entry.paneId;
+  assert.equal((await sendStickerReply({session:a.name})).status,'unavailable');
+  entry.paneId='%1';a.act_state='ask';await sendClosed('approval');delete a.act_state;
+  assert.equal(attaches,0);
+  for(next of [[second],[pane,second],[{...pane,tmuxSessionId:'$9'}],[{...pane,tmuxSessionCreated:2}]]){
+    await sendClosed('refused');
+  }
+  next=[{...pane,incarnation:'v2'}];await check('refused');
+  next=[pane];approval=true;await sendClosed('approval');approval=false;
+  assert.equal(uploads,0);assert.equal(sent.length,0);
+  duringUpload=()=>{selected={...pane,incarnation:'v2'}};
+  await sendClosed('refused');assert.equal(uploads,1);assert.equal(sent.length,0);
+  duringUpload=()=>{};await sendClosed('accepted');
+  assert.equal(attaches,8);assert.equal(detaches,attaches);
+  assert.equal(sent.length,1);assert.equal(sent[0].target,pane);
+  assert.equal(promptInput.value,'my unsent draft');
+  const fresh={...pane,paneId:'fresh-revision-1'};
+  availableSessions.set(a.name,{...a,windows:1,paneId:fresh.paneId,created:0});
+  const bound=await sendStickerReply({session:a.name});
+  assert.equal(bound.status,'ready');next=[fresh];
+  await check('accepted',{pin:bound.pin,files:[]});assert.equal(sent[1].target,fresh);
+  socket.stickerEpoch='new-connection';await check('changed',{pin:bound.pin});
+  assert.equal(detaches,attaches);assert.equal(composerAttaching.size,0);
 })().catch(e=>{console.error(e);process.exitCode=1});
 """])
         subprocess.run(["node", "-e", script, mode], check=True, timeout=15)

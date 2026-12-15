@@ -16982,17 +16982,41 @@ async function sendStickerReply({session:name,pin,text,question,files}){
   const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent)&&
     (created||(mail_instance_id&&Number.isSafeInteger(mail_agent_id)));
   const vocabulary=composerVocabulary(name);
-  // A session name alone cannot distinguish legacy split panes. Require
-  // one attached pane and preserve its generation through every upload.
+  // The existing roster identifies a single pane even with no tab open.
+  // Fresh wire IDs already include the host's target revision. A legacy
+  // pane can move, so its session ID and creation time must match too.
+  const connection=socket&&(socket.stickerEpoch??=crypto.randomUUID());
+  const route=(paneId,sessionId,start)=>{
+    if(!connection||!paneId)return null;
+    const fresh=paneId.startsWith('fresh-');
+    if(!fresh&&(!sessionId||!start||start!==created))return null;
+    return JSON.stringify([connection,name,mail_instance_id,mail_agent_id,created,vocabulary.program,
+      paneId,fresh?null:sessionId,fresh?null:start]);
+  };
+  const catalog=()=>{
+    const row=availableSessions.get(name);
+    if(!row||row.windows!==1)return null;
+    if(row.mail_instance_id!=null&&
+       (row.mail_instance_id!==mail_instance_id||row.mail_agent_id!==mail_agent_id))return null;
+    return route(row.paneId,row.sessionId,row.created);
+  };
   const unique=()=>panesInSession(name).length===1?namedComposerTarget(name):null;
-  const signature=t=>t?.incarnation&&t.paneId&&t.session===name?
-    JSON.stringify([name,mail_instance_id,mail_agent_id,created,vocabulary.program,t.paneId,
-      t.incarnation,t.tmuxSessionId,t.tmuxSessionCreated]):null;
-  const waiting=t=>readerApproval?.waiting?.().has(name)||Boolean(t&&readerApproval?.question(t));
-  const target=unique(),key=signature(target);
+  const endpoint=t=>t?.incarnation&&t.session===name?route(t.paneId,t.tmuxSessionId,t.tmuxSessionCreated):null;
+  const signature=t=>{
+    const id=endpoint(t);
+    return id&&id+':'+JSON.stringify([t.incarnation,t.tmuxSessionId,t.tmuxSessionCreated]);
+  };
+  const waiting=t=>currentAgentNamed(name)?.act_state==='ask'||readerApproval?.waiting?.().has(name)||
+    Boolean(t&&readerApproval?.question(t));
+  const target=unique();
+  const key=panesInSession(name).length?signature(target):catalog();
   if(pin===undefined)return {...(allowed&&key&&!waiting(target)?{status:'ready',pin:key}:{status:'unavailable'}),...await stickerPortrait(name)};
   if(!allowed)return {status:'unavailable'};
-  if(!key||pin!==key)return {status:'changed'};
+  // A tab may open or close while typing. A previously observed bridge
+  // generation is still mandatory after reconnecting to a closed tab.
+  const matches=t=>signature(t)===pin||(endpoint(t)===pin&&catalog()===pin);
+  if(!key||typeof pin!=='string')return {status:'changed'};
+  if(target ? !matches(target) : pin!==key&&!pin.startsWith(key+':'))return {status:'changed'};
   if(waiting(target))return {status:'approval'};
   if(promptBusy||promptFiles.pending||heldPrompt)return {status:'busy'};
   if(typeof text!=='string'||typeof question!=='string'||!question.trim()||/[\r\n]/u.test(question)||
@@ -17005,7 +17029,7 @@ async function sendStickerReply({session:name,pin,text,question,files}){
   let approval=false;
   const valid=current=>{
     approval=waiting(current);
-    return !approval&&current===target&&signature(unique())===pin&&sameRecipient(record,current);
+    return !approval&&matches(current)&&signature(unique())===signature(current)&&sameRecipient(record,current);
   };
   const compose=body=>'[Sticker] '+question+'\n\n'+body;
   const [result]=await sendPreparedPrompt([record],text,compose,valid,entries,true,null,null,
