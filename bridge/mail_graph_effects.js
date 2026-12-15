@@ -39,7 +39,10 @@ function paintCaption(caption,arrival){
     caption.appendChild(count);
   }
   const delay=`${arrival.started-performance.now()}ms`;
-  for(const part of caption.children)part.style.animationDelay=delay;
+  for(const part of caption.children){
+    part.style.animationDelay=delay;
+    if(arrival.duration!==MINI_ARRIVAL_SUBJECT_MS&&arrival.duration)part.style.animationDuration=arrival.duration+'ms';
+  }
 }
 function createArrivals(paint){
   const arrivals=new Map();
@@ -50,20 +53,20 @@ function createArrivals(paint){
     }
     arrivals.clear();
   }
-  function show(recipient,subject,count=1){
+  function show(recipient,subject,count=1,duration=MINI_ARRIVAL_SUBJECT_MS){
     const previous=arrivals.get(recipient);
     clearTimeout(previous?.timeout);
     const arrival={
       subject:String(subject||'').trim()||'(No subject)',
       count:(previous?.count||0)+count,
-      started:performance.now(),
+      duration,started:performance.now(),
     };
     arrivals.set(recipient,arrival);
     paint(recipient,arrival);
     arrival.timeout=setTimeout(()=>{
       arrivals.delete(recipient);
       paint(recipient,null);
-    },MINI_ARRIVAL_SUBJECT_MS);
+    },duration);
   }
   return {get:recipient=>arrivals.get(recipient),show,clear};
 }

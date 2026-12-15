@@ -308,6 +308,7 @@ ROSTER_DAYS = ("7", "30", "all")
 
 # telemetry path -> (dashboard path, allowed query keys)
 PROXY_ROUTES = {
+    "/telemetry/agent-history": ("/api/agent-history", ("names", "include_pane_states")),
     "/telemetry/agents": ("/api/agents", ("scope", "days")),
     "/telemetry/messages": ("/api/messages-since", ("since", "limit")),
     "/telemetry/graph": ("/api/graph", ("all", "days", "spawn_only")),
@@ -2684,6 +2685,7 @@ async def send_error(
 # that overlap slow each other down). These pollers keep only in-flight work.
 CATALOG_PROXY_TIMEOUT = 20.0
 ACTION_ROSTER_PROXY_TIMEOUT = 12.0
+REPLAY_PANE_HISTORY_TIMEOUT = 60.0
 COALESCED_ROUTES = frozenset({"/telemetry/agents", "/telemetry/graph", "/telemetry/messages", "/telemetry/peer-snapshot"})
 
 
@@ -2986,6 +2988,11 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
                                          else None),
                                 poll_generation=poll_generation)
             body, status, content_type = await asyncio.shield(task)
+        elif request.path == "/telemetry/agent-history" and kept.get("include_pane_states") == "1":
+            # A cold Replay can spend nearly 50 s reading pane logs. Keep
+            # ordinary history lookups and dashboard polls on the short timeout.
+            body, status, content_type = await fetch_proxied(
+                http_session, request.path, url, request.app[TMUX_BIN_KEY], timeout=REPLAY_PANE_HISTORY_TIMEOUT)
         else:
             body, status, content_type = await fetch_proxied(http_session, request.path, url, request.app[TMUX_BIN_KEY])
         if status == 200 and request.path == "/telemetry/graph":
@@ -7393,7 +7400,7 @@ async def json_writes_only(request: web.Request, handler):
 
 PUBLIC_FILES = {"/" + name: name for name in (
     "cockpit.html", "tour.html", "orbit.svg", "orbit-light.svg",
-    "orrery_view.css", "mail_graph_effects.css", "mail_view.css", "goo_menu.css", "spawn_picker.css", "theme_light.css", "fonts.css",
+    "planetarium_replay.js", "planetarium_replay.css", "orrery_view.css", "mail_graph_effects.css", "mail_view.css", "goo_menu.css", "spawn_picker.css", "theme_light.css", "fonts.css",
     "tooltip.css",
     "cockpit_tour.css", "telemetry_light.css", "button_language.css",
     "button_language.js", "icons.js",
@@ -7526,6 +7533,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_post('/telemetry/conversation/path-probe', probe_conversation_paths)
     app.router.add_post('/telemetry/conversation/reveal', reveal_conversation_reference)
     app.router.add_get("/telemetry/messages", proxy_dashboard)
+    app.router.add_get("/telemetry/agent-history", proxy_dashboard)
     app.router.add_get("/telemetry/graph", proxy_dashboard)
     app.router.add_post("/telemetry/spawn", proxy_spawn)
     app.router.add_post("/telemetry/open-ghostty", open_ghostty)
