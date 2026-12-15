@@ -22,6 +22,9 @@ mod backend_sidecar;
 mod sticker_link;
 #[cfg(target_os = "macos")]
 mod sticker_reply;
+mod sticker_model;
+mod sticker_win;
+mod sticker_win32;
 
 #[cfg(not(windows))]
 const BACKEND_URL: &str = "http://127.0.0.1:8791/cockpit.html";
@@ -1092,6 +1095,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            app.manage(sticker_win::StickerWinState::new());
             #[cfg(target_os = "macos")]
             if let Err(err) = sticker_link::start(app.handle()) {
                 eprintln!("Sticker navigation unavailable: {err}");
@@ -1153,7 +1157,16 @@ pub fn run() {
             close_pane_window,
             open_tour_window,
             close_tour_window,
-            tour_window_exists
+            tour_window_exists,
+            sticker_win::sticker_show,
+            sticker_win::sticker_reply_result,
+            sticker_win::sticker_registration_token,
+            sticker_win::sticker_reply,
+            sticker_win::sticker_close,
+            sticker_win::sticker_open_reader,
+            sticker_win::sticker_resize,
+            sticker_win::sticker_ui,
+            sticker_win::sticker_demo
         ])
         .run(context)
         .expect("error while running tauri application");

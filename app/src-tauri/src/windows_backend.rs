@@ -5,6 +5,7 @@ use std::{
     os::windows::process::CommandExt,
     path::PathBuf,
     process::{Command, Stdio},
+    sync::{Mutex, OnceLock},
     thread,
     time::{Duration, Instant},
 };
@@ -17,6 +18,37 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 const WSL_LAUNCHER: &str = include_str!("wsl-backend.sh");
 const COCKPIT_CAPABILITY: &str = include_str!("../capabilities/default.json");
 const DESKTOP_NOTIFY_CAPABILITY: &str = include_str!("../capabilities/desktop-notifications.json");
+const STICKER_CAPABILITY: &str = include_str!("../capabilities/stickers.json");
+
+fn sticker_token_slot() -> &'static Mutex<Option<Value>> {
+    static TOKEN: OnceLock<Mutex<Option<Value>>> = OnceLock::new();
+    TOKEN.get_or_init(|| Mutex::new(None))
+}
+
+fn sticker_token_from(raw: &str) -> Option<Value> {
+    let value: Value = serde_json::from_str(raw).ok()?;
+    let boot = value["boot"].as_str().filter(|boot| !boot.is_empty())?;
+    let token = value["token"].as_str().filter(|token| {
+        token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })?;
+    if value["version"].as_i64() != Some(1) {
+        return None;
+    }
+    Some(json!({"boot": boot, "token": token}))
+}
+
+fn store_sticker_token(raw: Option<&str>) {
+    let Some(token) = raw.and_then(sticker_token_from) else {
+        return;
+    };
+    if let Ok(mut slot) = sticker_token_slot().lock() {
+        *slot = Some(token);
+    }
+}
+
+fn take_sticker_token() -> Option<Value> {
+    sticker_token_slot().lock().ok().and_then(|mut slot| slot.take())
+}
 
 fn configured_port() -> Result<u16, String> {
     match env::var("ORRERY_WSL_PORT") {
@@ -149,11 +181,13 @@ fn run_in_wsl(port: u16, mode: &str, args: &[&str]) -> Result<String, String> {
 }
 
 fn parse_wsl_health(port: u16, output: &str) -> Result<Value, String> {
-    let mut fields = output.splitn(3, '\0');
-    let (Some(plan), Some(root), Some(health)) = (fields.next(), fields.next(), fields.next())
+    let mut fields = output.splitn(4, '\0');
+    let (Some(plan), Some(root), Some(health), token) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
     else {
         return Err("Could not verify WSL cockpit startup.".to_owned());
     };
+    store_sticker_token(token);
     let plan = super::parse_startup_plan(plan.as_bytes())?;
     let health = cockpit_health(health).map_err(|_| {
         format!("WSL port {port} did not answer as ORRERY. Check the service using this port or set ORRERY_WSL_PORT to a free port.")
@@ -246,6 +280,20 @@ pub(super) fn record_backend_restart(entry: &str) -> Result<String, String> {
     run_in_wsl(configured_port()?, "record", &[entry])
 }
 
+/// Hand the verified main window a fresh one-shot sticker registration token.
+/// A reloaded cockpit consumes its previous token, so an empty cache probes
+/// the running WSL backend once more to obtain another.
+pub(super) async fn sticker_registration_token() -> Result<Option<Value>, String> {
+    if let Some(token) = take_sticker_token() {
+        return Ok(Some(token));
+    }
+    let port = tauri::async_runtime::spawn_blocking(verified_port)
+        .await
+        .map_err(|error| error.to_string())??;
+    let _ = port;
+    Ok(take_sticker_token())
+}
+
 pub(super) async fn connect(window: WebviewWindow) -> Result<bool, String> {
     let port = tauri::async_runtime::spawn_blocking(verified_port)
         .await
@@ -256,12 +304,20 @@ pub(super) async fn connect(window: WebviewWindow) -> Result<bool, String> {
     for (template, identifier) in [
         (COCKPIT_CAPABILITY, "windows-cockpit"),
         (DESKTOP_NOTIFY_CAPABILITY, "windows-desktop-notifications"),
+        (STICKER_CAPABILITY, "windows-stickers"),
     ] {
         let mut capability: Value =
             serde_json::from_str(template).map_err(|error| error.to_string())?;
         capability["identifier"] = json!(identifier);
         capability["local"] = json!(false);
-        capability["remote"]["urls"] = json!([format!("http://127.0.0.1:{port}/*")]);
+        capability["remote"]["urls"] = if identifier == "windows-stickers" {
+            json!([
+                format!("http://127.0.0.1:{port}/*"),
+                format!("http://localhost:{port}/*"),
+            ])
+        } else {
+            json!([format!("http://127.0.0.1:{port}/*")])
+        };
         window
             .app_handle()
             .add_capability(capability.to_string())

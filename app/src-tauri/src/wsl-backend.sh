@@ -31,9 +31,18 @@ if [[ "$mode" == status || "$mode" == restart || "$mode" == record ]]; then
     if [[ "$state" != stopped ]]; then exit 0; fi
 fi
 health() {
-    local response
+    local response token
     response=$(curl --noproxy '*' --fail --silent --max-time 3 "$url") || return 1
-    printf '%s\0%s\0%s' "$plan" "$root" "$response"
+    # One-shot registration token for the verified Windows main window. Keep
+    # it out of arguments and logs; it only travels in this private pipe.
+    token=$(curl --noproxy '*' --fail --silent --max-time 3 -X POST \
+        -H 'Content-Type: application/json' -d '{}' \
+        "http://127.0.0.1:$port/telemetry/sticker/main-token" 2>/dev/null || true)
+    if [[ -n "$token" ]]; then
+        printf '%s\0%s\0%s\0%s' "$plan" "$root" "$response" "$token"
+    else
+        printf '%s\0%s\0%s' "$plan" "$root" "$response"
+    fi
 }
 
 if health; then
