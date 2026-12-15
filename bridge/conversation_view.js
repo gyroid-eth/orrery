@@ -420,7 +420,7 @@
       const elapsed=state==='work'&&typeof current.work_disp==='string'?current.work_disp.trim():'';
       activityEl.classList.toggle('activity-paused',document.hidden||!presented||!opened);
       panel.classList.toggle('conversation-inactive',document.hidden||!presented||!opened);
-      const hidden=!state||compacting||stepActivity||state==='work'&&Boolean(liveRow);
+      const hidden=!state||compacting||stepActivity||state==='work'&&Boolean(liveRow)||!events.size&&(!mode||last.failed)&&['work','wait'].includes(state);
       const speaking=state==='work'&&!hidden;
       workingByline.hidden=!speaking;
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
@@ -1743,8 +1743,8 @@
       // Load earlier stays usable while the poll only waits in the background.
       earlier.disabled=!holding;paintStatus();
       if(direction!=='newer'||op){
-        if(direction==='initial'&&!events.size)empty.hidden=true;
-        message('');
+        if(direction==='initial'&&!events.size&&!last.failed)empty.hidden=true;
+        if(!last.failed||op)message('');
       }
       try{
         let savedPosition=null;
@@ -1974,7 +1974,7 @@
             position();
           }
         }
-        paintStatus();
+        paintActivity(getContext()||{},false);paintStatus();
       }finally{
         if(token===generation){
           busy=false;controller=null;earlier.disabled=false;paintStatus();
