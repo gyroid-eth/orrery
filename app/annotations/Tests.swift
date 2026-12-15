@@ -106,6 +106,12 @@ struct Tests {
         let request = try Request.parse(Data(payload.utf8), stickers: true)
         try reject("show without coordinates") { try Request.parse(Data(payload.utf8)) }
         for invalid in [#""x":1"#, #""marks":[]"#, #""eventID":"42""#,
+                        #""detail":"a\nb""#, #""file":"https://example.invalid/path""#,
+                        #""file":"/a/../b""#, #""file":"/./Volumes/a/file""#,
+                        #""forwardedFrom":"Someone""#, #""forwardedProvider":"openai""#,
+                        #""forwardedFrom":"Agent@lab","file":"/tmp/report""#,
+                        #""forwardedFrom":"Agent@lab","forwardedProvider":"unknown""#,
+                        #""forwardedFrom":"Agent@lab","eventID":"42","eventTime":"2026-01-02T12:00:00Z""#,
                         #""eventTime":"2026-01-02T12:00:00Z""#,
                         #""eventID":"../a","eventTime":"2026-01-02T12:00:00Z""#] {
             let json = payload.replacingOccurrences(of: #""eventID":"42","eventTime":"2026-01-02T12:00:00Z""#, with: invalid)
@@ -115,7 +121,34 @@ struct Tests {
             if live { throw AnnotationError("No attached display") }
             return
         }
-        let stack = try StickerStack(items: request.items, agent: "Agent", screen: screen)
+        let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let assets = StickerIdentity.assets(source:root)
+        for provider in ["anthropic","openai","google"] {
+            let identity = StickerIdentity(agent:"ExampleNewton",provider:provider,assets:assets)
+            try check(identity.face != nil && identity.logo != nil, "missing provider or face " + provider)
+            let size = identity.logo!.size
+            try check(size.height > 0 && (0.8...1.2).contains(size.width/size.height),
+                      "distorted provider logo " + provider)
+        }
+        try check(StickerIdentity.provider(nil,env:["CODEX_THREAD_ID":"1","CLAUDECODE":"1"]) == "openai",
+                  "prefer current Codex session")
+        try check(StickerIdentity.provider("anthropic",env:["CODEX_THREAD_ID":"1"]) == "anthropic",
+                  "explicit provider wins")
+        let relayed = #"{"display":0,"seconds":5,"provider":"openai","items":[{"id":"remote","text":"Review?","forwardedFrom":"ExampleNewton@lab","detail":"Ready for review"}]}"#
+        let forwarded = try Request.parse(Data(relayed.utf8), stickers:true)
+        try reject("unknown provider") {
+            try Request.parse(Data(relayed.replacingOccurrences(of:"openai",with:"../other").utf8), stickers:true)
+        }
+        try check(forwarded.items[0].detail == "Ready for review", "missing context")
+        var items = request.items
+        items[1].forwardedFrom = forwarded.items[0].forwardedFrom
+        items[0].detail = "A short explanation"
+        let source = root.appendingPathComponent("app/annotations/Tests.swift")
+        items[0].file = source.path
+        let stack = try StickerStack(items: items, agent: "Agent", screen: screen)
+        var revealed: URL?
+        stack.revealFile = { revealed = $0 }
         defer { stack.finish("test") }
         var opened = [String](), closed = 0
         stack.openReader = { agent, note in
@@ -168,16 +201,42 @@ struct Tests {
         drag(bar, 0, 0)
         try check(stack.detached.isEmpty, "gather by click")
         try checkLayout()
-        drag(card, 2, 1)
-        drag(second.contentView as! StickerView, 0, 0)
-        try check(opened == ["Agent/42", "Agent/-"], "wrong click destination")
-        try check(stack.readerAvailable && card.subtitle.contains("↗ Message"), "available destination")
-        stack.openReader = { _,_ in false }
-        drag(card, 0, 0)
+        let compact = first.frame.height
         let other = second.contentView as! StickerView
-        try check(!stack.readerAvailable && other.subtitle.contains("Reader offline"), "missing receiver")
+        try check(other.subtitle == "ExampleNewton@lab  ↪︎ via Agent" &&
+                  other.card!.face.logo == nil, "misattributed relay")
+        let longRelay = String(repeating:"W", count:32)
+        let narrow = StickerCard(note:items[1],width:330,face:other.card!.face,agent:longRelay)
+        try check(narrow.sender == "ExampleNewton@lab\n↪︎ via " + longRelay &&
+                  narrow.questionY > 38 && narrow.collapsed > second.frame.height, "truncated relay")
+        drag(card, 2, 1)
+        if live {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.22))
+            try check(first.frame.height > compact, "missing animation frames")
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.53))
+        }
+        try check(stack.selected == "one" && !stack.animating && first.frame.height > compact,
+                  "expansion did not settle")
+        try check(opened.isEmpty && revealed == nil, "expansion opened a destination")
+        try checkLayout()
+        card.card!.actions[0].performClick(nil)
+        card.card!.actions[1].performClick(nil)
+        try check(revealed == source && stack.readerAvailable, "destination")
+        drag(other,0,0)
+        stack.stopTransition()
+        try check(stack.selected == "two" && first.frame.height == compact, "only one expansion")
+        try check(other.card!.actions[0].title == "Relay Reader", "ambiguous relay destination")
+        other.card!.actions[0].performClick(nil)
+        try check(opened == ["Agent/42","Agent/-"], "wrong Reader target")
+        stack.openReader = { _,_ in false }
+        other.card!.actions[0].performClick(nil)
+        try check(!stack.readerAvailable && other.card!.actions[0].title.contains("offline") &&
+                  card.card!.actions[0].primary, "refresh only the visible Reader action")
+        drag(other,0,0)
+        stack.stopTransition()
+        try check(stack.selected == nil && !stack.animating, "collapse")
         for item in request.items {
-            let close = stack.cards[item.id]!.contentView!.subviews.compactMap { $0 as? NSButton }.first!
+            let close = stack.cards[item.id]!.contentView!.subviews.compactMap { $0 as? CloseButton }.first!
             close.performClick(nil)
             try check(stack.cards[item.id] == nil, "dismissal")
             try checkLayout()

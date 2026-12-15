@@ -176,13 +176,17 @@ A local agent with an existing `AGENT_NAME` can group 1–8 questions in one req
 ```sh
 "$tool" stickers <<'JSON'
 {"display":0,"seconds":300,"items":[
-  {"id":"figure","text":"Include last month in the chart?","color":"mint"},
+  {"id":"figure","text":"Include last month in the chart?","detail":"A faint second line would make the change easier to see.","color":"mint"},
   {"id":"review","text":"Which chapter should I review first?","color":"gold"}
 ]}
 JSON
 ```
 
 - Drag the header to move the stack. Drag a card out to move it independently. Drop it on the header to return it, or click the header to gather all cards in that batch. The × dismisses one question without answering or approving it.
-- Click a card to open the agent’s Reader in a running, compatible Mac app. To highlight an assistant text message, supply the exact recorded ID and timestamp together on the item, e.g. `"eventID":"42","eventTime":"2026-01-02T12:00:00Z"`. Omit both if unknown. Only an exact match is highlighted.
+- Click a card to expand it in place. Click it again to collapse it. Only one card per stack expands at a time. Each item can include a single line of `detail` up to 240 characters. Motion runs during transitions only and respects Reduce Motion.
+- The circular portrait and lower-right badge use the roster artwork. Set the top-level `provider` to a known provider such as `openai`, `anthropic` or `google`. Otherwise the helper checks the Codex and Claude Code environment and omits the badge if unknown.
+- Press **Reader** on the expanded card to open the agent’s Reader in a running, compatible Mac app. To highlight an assistant text message, supply the exact recorded ID and timestamp together on the item, e.g. `"eventID":"42","eventTime":"2026-01-02T12:00:00Z"`. Omit both if unknown. Only an exact match is highlighted.
+- An optional `file` must be an absolute path to a regular file on this Mac. Pressing the filename selects it in Finder. The helper never executes the file or opens URLs.
+- For a question sent through ORRERY Mail from another machine, the local agent verifies the sender and adds `"forwardedFrom":"ExampleNewton@lab"` to that item. The card names both the sender and the local relay. Specify `forwardedProvider` only when known. **Relay Reader** opens the local relay’s conversation. Forwarded questions cannot specify `eventID`, `eventTime` or `file`.
 - Separate batches avoid each other's starting areas. Manual moves are unrestricted. If space runs out, send fewer questions or use another display. Expiration and display changes work as for `show`.
 - `Reader offline` means the helper could not locate the app’s local receiver when it displayed the stack. A click checks again. With `stickers --wait`, `reader_requested` confirms dispatch to the app. The message may still be unavailable if Reader is disabled or the recording falls outside retained history. If the helper cannot reach a single compatible app, it reports `reader_unavailable` and leaves the cards visible.

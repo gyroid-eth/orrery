@@ -6,7 +6,7 @@ if [[ $(uname -s) != Darwin ]]; then
   exit 1
 fi
 base="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../app/annotations" && pwd -P)"
-sources=("$base/Annotation.swift" "$base/Overlay.swift" "$base/Stickers.swift" "$base/main.swift")
+sources=("$base/Annotation.swift" "$base/Overlay.swift" "$base/StickerCard.swift" "$base/Stickers.swift" "$base/main.swift")
 binary="$base/target/orrery-annotate"
 for source in "${sources[@]}"; do
   if [[ ! -x "$binary" || "$source" -nt "$binary" || "$0" -nt "$binary" ]]; then
