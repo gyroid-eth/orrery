@@ -6471,7 +6471,11 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
     promptTarget.textContent='—';setPromptAvatar(null);
     refreshComposerVocabulary();refreshHeaderStats();
     focusPaneWindow(name);
-    if(reader)postPaneMessage({type:'open-reader',session:name,reader});
+    if(reader){
+      const message={type:'open-reader',session:name};
+      if(reader.session===name)message.reader=reader;
+      postPaneMessage(message);
+    }
     return;
   }
   pendingJumpReader=reader;
