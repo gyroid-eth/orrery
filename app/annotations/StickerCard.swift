@@ -183,6 +183,54 @@ final class StickerAction: NSButton {
     }
 }
 
+// Only the open card owns text views. Keep masked text in AppKit's backing
+// storage too, so selection and accessibility cannot draw the original.
+final class StickerText: NSTextView {
+    private var source = NSAttributedString(string:"")
+    var clipboard: NSPasteboard?
+    convenience init(_ source:NSAttributedString, frame:NSRect) {
+        self.init(frame:frame)
+        self.source = source
+        isEditable = false
+        isSelectable = true
+        isVerticallyResizable = false
+        drawsBackground = false
+        textContainerInset = .zero
+        textContainer?.lineFragmentPadding = 0
+        textContainer?.widthTracksTextView = true
+        refresh()
+    }
+    func refresh() {
+        let shown = StickerMask.shared.styled(source)
+        if shown.string != string {
+            setSelectedRange(NSRange(location:0,length:0))
+            textStorage?.setAttributedString(shown)
+        }
+        toolTip = StickerMask.shared.text("Select text and press ⌘C to copy the original.")
+    }
+    override var needsPanelToBecomeKey: Bool { true }
+    override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+    override func performKeyEquivalent(with event:NSEvent) -> Bool {
+        guard window?.firstResponder === self,
+              event.modifierFlags.intersection([.command,.shift,.control,.option]) == .command
+              else { return super.performKeyEquivalent(with:event) }
+        switch event.charactersIgnoringModifiers {
+        case "c": copy(nil)
+        case "a": selectAll(nil)
+        default: return super.performKeyEquivalent(with:event)
+        }
+        return true
+    }
+    override func copy(_ sender:Any?) { _ = copyRange(selectedRange()) }
+    func copyRange(_ range:NSRange) -> Bool {
+        guard let value = StickerMask.shared.selection(in:source.string,shown:string,range:range)
+            else { return false }
+        let board = clipboard ?? .general
+        board.clearContents()
+        return board.setString(value,forType:.string)
+    }
+}
+
 final class StickerCard {
     private static let nameFont: NSFont = {
         let base = NSFont.systemFont(ofSize:16,weight:.medium)
@@ -196,6 +244,10 @@ final class StickerCard {
     let forwarded: Bool
     let question: NSAttributedString
     let detail: NSAttributedString?
+    private let detailHeight: CGFloat
+    private let command: NSAttributedString?
+    private let codeBox: NSRect
+    private(set) var labels = [StickerText]()
     let collapsed: CGFloat
     let headingWidth: CGFloat
     let replyY: CGFloat
@@ -205,6 +257,23 @@ final class StickerCard {
     var reply: StickerReply?
     var expanded = false
     var reveal: CGFloat = 0
+
+    // A single, explicit shell prompt works through the existing one-line
+    // detail field in both Mail and the CLI. Never infer code from prose.
+    static func splitDetail(_ detail:String?) -> (String?,String?) {
+        guard let detail else { return (nil,nil) }
+        if detail.hasPrefix("$ "), !detail.dropFirst(2).allSatisfy(\.isWhitespace) {
+            return (nil,String(detail.dropFirst(2)))
+        }
+        if detail.hasSuffix("`"), let tag = detail.range(of:"`$ ",options:.backwards) {
+            let code = detail[tag.upperBound...].dropLast()
+            let prefix = detail[..<tag.lowerBound].trimmingCharacters(in:.whitespaces)
+            if !code.contains("`"), !code.allSatisfy(\.isWhitespace) {
+                return (prefix.isEmpty ? nil : prefix,String(code))
+            }
+        }
+        return (detail,nil)
+    }
 
     init(note: Note, width: CGFloat, face: StickerIdentity, agent: String) {
         self.face = face
@@ -235,10 +304,18 @@ final class StickerCard {
         headingWidth = width - (forwarded ? 112 : 144)
         questionY = max(38, height(name,headingWidth)+16)
         question = text(note.text,15,1)
-        detail = note.detail.map { text($0,14,0.82) }
+        let (description,code) = Self.splitDetail(note.detail)
+        detail = description.map { text($0,14,0.82) }
         collapsed = max(80, height(question,width-112)+questionY+17)
-        let detailHeight = detail.map { height($0,width-36)+14 } ?? 0
-        let rowY = collapsed+detailHeight+11
+        detailHeight = detail.map { height($0,width-36)+14 } ?? 0
+        var rowY = collapsed+detailHeight+11
+        command = code.map { NSAttributedString(string:$0,attributes:[
+            .font:NSFont.monospacedSystemFont(ofSize:14,weight:.medium),
+            .paragraphStyle:paragraph,.foregroundColor:NSColor.white]) }
+        if let command {
+            codeBox = NSRect(x:18,y:rowY,width:width-36,height:max(44,height(command,width-115)+26))
+            rowY += codeBox.height+12
+        } else { codeBox = .zero }
         let reader = StickerAction("")
         if forwarded {
             reader.frame = NSRect(x:18,y:rowY,width:118,height:32)
@@ -253,15 +330,45 @@ final class StickerCard {
             button.frame = NSRect(x:18,y:rowY,width:width-36,height:32)
             buttons.append(button)
         }
+        if command != nil {
+            let button = StickerAction("Copy command")
+            button.frame = NSRect(x:codeBox.maxX-38,y:codeBox.minY+5,width:34,height:34)
+            buttons.append(button)
+        }
         replyY = rowY + (forwarded ? 32 : note.file == nil ? 0 : 42)
         actions = buttons
         for button in buttons { button.isHidden = true }
     }
 
+    func updateSelection(in view:NSView) {
+        labels.forEach { $0.removeFromSuperview() }
+        labels.removeAll()
+        guard expanded else { return }
+        let w = view.bounds.width
+        labels.append(StickerText(question,frame:NSRect(x:76,y:questionY,width:w-112,height:collapsed-questionY-6)))
+        if let detail {
+            labels.append(StickerText(detail,frame:NSRect(x:18,y:collapsed+10,width:w-36,height:detailHeight-5)))
+        }
+        if let command, let button = actions.last {
+            let line = StickerText(command,frame:NSRect(x:49,y:codeBox.minY+13,width:w-115,height:codeBox.height-18))
+            labels.append(line)
+            button.symbol("doc.on.doc",help:"Copy original command without the prompt or a newline")
+            button.invoke = { [weak line, weak button] in
+                guard let line, line.superview != nil, let button, !button.isHidden,
+                      line.copyRange(NSRange(location:0,length:line.string.utf16.count)) else { return }
+                button.symbol("checkmark",help:"Copied. Click to copy again.")
+                button.needsDisplay = true
+            }
+        }
+        for label in labels { view.addSubview(label) }
+    }
+
     func draw(in bounds:NSRect, accent:NSColor) {
         face.draw(accent:accent)
-        StickerMask.shared.styled(question).draw(with:NSRect(x:76,y:questionY,width:bounds.width-112,height:collapsed-questionY-2),
-                      options:[.usesLineFragmentOrigin,.usesFontLeading])
+        if !expanded {
+            StickerMask.shared.styled(question).draw(with:NSRect(x:76,y:questionY,width:bounds.width-112,height:collapsed-questionY-2),
+                          options:[.usesLineFragmentOrigin,.usesFontLeading])
+        }
         let arrow = NSBezierPath()
         let y = questionY + 16
         let offset: CGFloat = expanded ? -3 : 3
@@ -274,13 +381,15 @@ final class StickerCard {
         guard reveal > 0 else { return }
         NSColor.white.withAlphaComponent(0.13*reveal).setFill()
         NSRect(x:18,y:collapsed,width:bounds.width-36,height:1).fill()
-        if let detail {
-            let context=NSGraphicsContext.current?.cgContext
-            context?.saveGState()
-            context?.setAlpha(reveal)
-            StickerMask.shared.styled(detail).draw(with:NSRect(x:18,y:collapsed+10+(1-reveal)*10,width:bounds.width-36,height:extra-20),
-                        options:[.usesLineFragmentOrigin,.usesFontLeading])
-            context?.restoreGState()
+        if command != nil {
+            let box = NSBezierPath(roundedRect:codeBox.insetBy(dx:0.5,dy:0.5),xRadius:10,yRadius:10)
+            NSColor(srgbRed:0.06,green:0.08,blue:0.12,alpha:reveal).setFill()
+            box.fill()
+            NSColor.white.withAlphaComponent(0.16*reveal).setStroke()
+            box.stroke()
+            ("$" as NSString).draw(at:NSPoint(x:codeBox.minX+12,y:codeBox.minY+13),withAttributes:[
+                .font:NSFont.monospacedSystemFont(ofSize:14,weight:.medium),
+                .foregroundColor:Ink.mint.color.withAlphaComponent(reveal)])
         }
     }
 }

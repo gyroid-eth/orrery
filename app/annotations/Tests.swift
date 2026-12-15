@@ -144,7 +144,12 @@ struct Tests {
         try check(forwarded.items[0].detail == "Ready for review", "missing context")
         var items = request.items
         items[1].forwardedFrom = forwarded.items[0].forwardedFrom
-        items[0].detail = "A short explanation"
+        items[0].detail = "Check /example/report then reply. `$ echo 'Agent' /example/report`"
+        try check(StickerCard.splitDetail("$ sw_vers -productVersion").1 == "sw_vers -productVersion",
+                  "bare prompt")
+        for plain in ["Use `README.md`", "Cost $ 5", "Check `$ echo ok` first", "Run `$ `", "$  "] {
+            try check(StickerCard.splitDetail(plain).0 == plain, "ordinary detail became a command")
+        }
         items[0].color = .coral
         let source = root.appendingPathComponent("app/annotations/Tests.swift")
         items[0].file = source.path
@@ -171,6 +176,9 @@ struct Tests {
         stack.end = { closed += 1 }
         let first = stack.cards["one"]!, second = stack.cards["two"]!, header = stack.header
         let card = first.contentView as! StickerView, bar = header.contentView as! StickerView
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try check(card.card!.labels.isEmpty, "collapsed card intercepts drag")
         func center(_ panel: NSPanel) -> NSPoint { NSPoint(x: panel.frame.midX, y: panel.frame.midY) }
         func drag(_ view: StickerView, _ dx: CGFloat, _ dy: CGFloat) {
             let start = center(view.window as! NSPanel)
@@ -290,6 +298,27 @@ struct Tests {
                   "expansion did not settle")
         try check(opened.isEmpty && revealed == nil, "expansion opened a destination")
         try checkLayout()
+        let labels = card.card!.labels
+        try check(labels.count == 3, "missing selectable question, detail or code")
+        for label in labels {
+            label.clipboard = board
+            let point = label.convert(NSPoint(x:4,y:6),to:nil)
+            try check(!label.isEditable && label.isSelectable && card.hitTest(point) === label, "text hit target")
+        }
+        try check(card.hitTest(card.convert(NSPoint(x:38,y:38),to:nil)) === card, "portrait drag blocked")
+        let copyButton = card.card!.actions.last!
+        try check(copyButton.title == "Copy command" && labels.last!.frame.maxX <= copyButton.frame.minX &&
+                  labels.last!.frame.maxY < card.card!.actions[1].frame.minY, "command overlaps file or button")
+        copyButton.performClick(nil)
+        try check(board.string(forType:.string) == "echo 'Agent' /example/report" && drafts.isEmpty &&
+                  opened.isEmpty && revealed == nil && stack.selected == "one", "copy did more than copy")
+        try check(first.makeFirstResponder(labels[0]), "cannot select question")
+        labels[0].setSelectedRange((line as NSString).range(of:"質問"))
+        let copyKey = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,
+            timestamp:0,windowNumber:first.windowNumber,context:nil,characters:"c",
+            charactersIgnoringModifiers:"c",isARepeat:false,keyCode:8)!
+        try check(first.performKeyEquivalent(with:copyKey) && board.string(forType:.string) == "質問",
+                  "copy selected Japanese text")
         guard let reply = card.card?.reply else { throw AnnotationError("missing inline editor") }
         try check(!reply.send.isEnabled && !reply.isHidden && first.canBecomeKey, "idle reply")
         let idleHeight = first.frame.height
@@ -349,6 +378,7 @@ struct Tests {
         drag(other,0,0)
         stack.stopTransition()
         try check(stack.selected == "two" && first.frame.height == compact, "only one expansion")
+        try check(card.card!.labels.isEmpty && labels[0].superview == nil, "stale selection after collapse")
         try check(other.card!.reply == nil && reply.isHidden, "remote reply or leaked draft")
         try check(other.card!.actions[0].title == "Relay Reader", "ambiguous relay destination")
         other.card!.actions[0].performClick(nil)
@@ -400,8 +430,21 @@ struct Tests {
                   mask.text("/private/tmp/example") == "[path]", "shared JS mask")
         try check(reply.input.displayText == "**** one\n**** two", "draft visible")
         try check(reply.removeButtons[0].superview?.toolTip == "*****.swift", "attachment visible")
+        let masked = card.card!.labels
+        for label in masked { label.clipboard = board }
+        try check(masked[0].string.contains("＊＊") && masked[1].string == "Check [path] then reply." &&
+                  masked[2].string == "echo '*****' [path]", "unmasked text view")
+        masked[1].setSelectedRange((masked[1].string as NSString).range(of:"[path] then"))
+        masked[1].copy(nil)
+        try check(board.string(forType:.string) == "/example/report then", "copy after a shortened path")
+        copyButton.performClick(nil)
+        try check(board.string(forType:.string) == "echo 'Agent' /example/report" && drafts.isEmpty,
+                  "masked command copy changed the original")
+        let changes = board.changeCount
         mask.load(nil)
         try check(mask.blocked && mask.text("Agent").isEmpty, "lost Demo state")
+        copyButton.performClick(nil)
+        try check(masked.allSatisfy { $0.string.isEmpty } && board.changeCount == changes, "copied blocked text")
         mask.load(try demo(false))
         if bar.compact { bar.onClick?() }
         try check(!mask.blocked && reply.input.displayText == reply.input.string, "restored draft")
