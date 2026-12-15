@@ -65,6 +65,11 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
       <strong>6. スマホから指揮 &amp; 割り込み（Steer）</strong> — 外出先から Tailscale 経由で確認・承認・途中からの軌道修正。
     </td>
   </tr>
+  <tr>
+    <td colspan="2" align="center" valign="top">
+      <strong>7. 付箋で質問を受け取り、その場で返信（Mac）</strong> — 別のアプリを開いたまま、エージェントに文章やファイルを返せます。
+    </td>
+  </tr>
 </table>
 
 ---
@@ -180,6 +185,21 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 ![スマホの Reader で待ちの吹き出しの稲妻を押すと、端末が受け取る](docs/images/guides/queued-current-turn-mobile.gif)
 
 詳しくは [スマホから使う](docs/mobile.md) · [作業中の割り込みの指示（Steer）](docs/steer.md)。
+
+</details>
+
+<details>
+<summary><strong>7. Mac の画面に届いた付箋から返信する</strong></summary>
+
+エディターで作業中に「グラフに先月の実績も重ねますか？」と付箋が届いたら、クリックして「はい、薄い線で」と返信できます。ORRERY で担当のタブを開く必要はありません。
+
+- **返信する**　同じ Mac のエージェントには、クリップでファイルを添えて `⌘Return` で送信できます。以前の Mail をお使いの場合、返信と添付には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
+- **あとで答える**　顔をドラッグして順番を変えたり、見出し右端のボタンで一覧を画面端に畳んだりできます。件数を押すと下書きも戻ります。付箋を閉じても時間が切れても、回答や承認にはなりません。
+- **答えを付箋で受け取る**　ORRERY の入力欄で `/sticker` の候補を選び、「この変更で再起動は必要？」と続けます。結論が付箋に、詳しい回答が会話に残ります。
+
+付箋を表示できるのは現在 **Mac のみ**です。[Peer Mail で転送を設定](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すると、別のマシンからも Mac に付箋が届きます。転送された付箋は表示専用です。返信は送信元の会話で行います。
+
+詳しくは [付箋の操作と Reader の開き方](docs/computer-use.md#判断待ちの質問を付箋にまとめる)。
 
 </details>
 

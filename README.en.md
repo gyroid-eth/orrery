@@ -65,6 +65,11 @@ Click any image to open it full size.
       <strong>6. Phone control &amp; mid-turn Steer</strong> — Monitor, approve, and steer active agents over Tailscale from your phone or tablet.
     </td>
   </tr>
+  <tr>
+    <td colspan="2" align="center" valign="top">
+      <strong>7. Reply from a desktop sticker (Mac)</strong> — Answer an agent’s question with text or files without leaving the app you’re using.
+    </td>
+  </tr>
 </table>
 
 ---
@@ -180,6 +185,21 @@ Keep your agents moving while you are away from your desk using any mobile or ta
 ![Press the lightning button on a waiting bubble in the phone Reader, and the terminal receives it](docs/images/guides/queued-current-turn-mobile.gif)
 
 Learn more: [Use ORRERY on a phone](docs/en/mobile.md) · [Steer a working agent mid-turn](docs/en/steer.md).
+
+</details>
+
+<details>
+<summary><strong>7. Reply from a sticker on your Mac</strong></summary>
+
+While you’re in your editor, a sticker asks “Should I add last month’s figures to the chart?” Click it and reply “Yes, as a thin line.” The agent’s tab can stay closed in ORRERY.
+
+- **Reply now.** For an agent on the same Mac, use the paperclip to attach files and press `⌘Return` to send. If you use legacy Mail, complete the [Mail cutover](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md) to enable replies and attachments.
+- **Come back later.** Drag a portrait to reorder the cards or fold the stack to the screen edge with the button on the right of the header. Click the count to restore your drafts. Closing a sticker or letting it expire never answers or approves anything.
+- **Get an answer on a sticker.** Pick `/sticker` in ORRERY’s prompt suggestions and ask “Will this change require a restart?” The sticker shows the conclusion and the full answer stays in chat.
+
+Stickers currently appear **only on Mac**. [Set up forwarding in Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) to receive stickers from other machines on your Mac. Forwarded stickers are read-only. Reply in the original conversation.
+
+See [how to use stickers and open Reader](docs/en/computer-use.md#group-questions-on-the-desktop).
 
 </details>
 
