@@ -338,7 +338,11 @@ def test_the_apps_closed_event_is_matched_to_this_backend():
     assert 'serde_json::json!({ "session": session, "url": url.as_str() })' in lib
 
 
-@pytest.mark.parametrize('reader', [False, True])
+@pytest.mark.parametrize('reader', [
+    False, True,
+    pytest.param({"session": "WindowAgent", "eventID": "42", "eventTime": "2026-01-02T12:00:00Z"},
+                 id="sticker"),
+])
 def test_selecting_an_outside_session_clears_the_previous_central_terminal(reader):
     body = _function_body("jumpToSessionTarget")
     script = r"""
@@ -368,11 +372,14 @@ console.log(JSON.stringify({activeId,pendingJump,splitVisible,visible,blurred,fo
     script = script.replace("READER", json.dumps(reader))
     result = subprocess.run(["node", "-e", script], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+    message = {"type": "open-reader", "session": "WindowAgent"}
+    if isinstance(reader, dict):
+        message["reader"] = reader
     assert json.loads(result.stdout) == {
         "activeId": None, "pendingJump": None, "splitVisible": False,
         "visible": [], "blurred": True, "focused": ["WindowAgent"],
         "prompt": "—", "avatarHidden": True,
-        "messages": [{"type": "open-reader", "session": "WindowAgent"}] if reader else [],
+        "messages": [message] if reader else [],
     }
 
 

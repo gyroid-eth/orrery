@@ -3652,6 +3652,7 @@ function telemetryMachineTone(machine,remoteIndex){
   if(machine?.isLocal)return 'local';
   return ['peer-a','peer-b','peer-c','peer-d'][remoteIndex%4]||'peer-a';
 }
+let replay=null,replayGeneration=0;
 function buildTelemetrySubgraph(core){
   const fixture=peerPreviewEnabled()?peerFixture():null;
   const rawSnapshot=fixture?(typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():fixture.visibleSnapshot()):null;
@@ -3659,7 +3660,7 @@ function buildTelemetrySubgraph(core){
     const localContext=collectPeerLocalContext({useNetworkSubset:false});
     const composed=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
     const peerMessages=rawSnapshot.synthetic===false?composed.messages:null;
-    const focus=peerGraphFocus(composed.agents||[]);
+    const focus=replay?.wide()?null:peerGraphFocus(composed.agents||[]);
     const focusKey=focus?.party_key;
     const filtered=(focusKey&&typeof mailEffects.peerGraph.filterPeerGraphByDepth==='function')
       ?mailEffects.peerGraph.filterPeerGraphByDepth(composed,focusKey,miniNetworkDepth,fixture)
@@ -3817,7 +3818,7 @@ function buildTelemetrySubgraph(core){
     if(miniMotion.nodes.has(agent.name)||telemetrySim.gmap.has(agent.name))visibleActions.push(agent.name);
   }
   const all=[...agents.values()];
-  const subset=telemetryNetworkSubset(all,miniFocusName,miniNetworkDepth);
+  const subset=replay?.wide()?null:telemetryNetworkSubset(all,miniFocusName,miniNetworkDepth);
   if(subset){
     for(const name of visibleActions){
       if(!subset.distances.has(name)&&subset.byName.has(name))subset.distances.set(name,miniNetworkDepth+1);
@@ -4099,6 +4100,7 @@ function clientToTelemetryWorld(clientX,clientY){
 function activateTelemetryNode(name){
   const g=telemetrySim.gmap.get(name);
   if(!g)return;
+  if(replay?.active())return replay.select(g);
   const agent=g._agent||{name:g.displayName||name,isLocal:!g.isRemote};
   if(g.isRemote||agent.isLocal===false){
     activatePeerAgent(agent,g._machine||null);
@@ -4441,7 +4443,8 @@ function renderTelemetryMini({recenter=false}={}){
     telemetrySim.sizeFrame=null;
   }
 
-  const subgraph=buildTelemetrySubgraph(core);
+  const subgraph=replay?.graph()||buildTelemetrySubgraph(core);
+  if(!replay?.active())replay?.project(subgraph);
   const base=core.defaults||{NSIZE:13,L:110,LWMUL:1,KR:2600,GR:.012,KS:.012};
   telemetrySim.params=resolveTelemetryNetParams(core);
   telemetrySim.nsize=telemetryNodeSize(telemetrySim.params,core);
@@ -4456,7 +4459,7 @@ function renderTelemetryMini({recenter=false}={}){
   }
   const cx=telemetrySim.simDims.w/2,cy=telemetrySim.simDims.h/2;
   subgraph.nodes.forEach((node,idx)=>{
-    const prev=prevMap.get(node.name);
+    const prev=replay?.seed(node,nextMap,prevMap,cx,cy)??prevMap.get(node.name);
     let x,y,vx=0,vy=0,fixed=false,hoverPrevFixed;
     if(prev&&Number.isFinite(prev.x)&&Number.isFinite(prev.y)){
       x=prev.x;y=prev.y;vx=prev.vx||0;vy=prev.vy||0;fixed=Boolean(prev.fixed);
@@ -4593,7 +4596,7 @@ function renderTelemetryMini({recenter=false}={}){
       }
       grp.setAttribute('role','button');
       grp.setAttribute('tabindex','0');
-      grp.setAttribute('aria-label',`Jump to ${g.displayName||name}${g.machineName?` on ${g.machineName}`:''}`);
+      grp.setAttribute('aria-label',`${replay?.active()?'Select':'Jump to'} ${g.displayName||name}${g.machineName?` on ${g.machineName}`:''}`);
       bindTelemetryHoverCard(grp,g,name,isRemote);
       if(g.displayName&&g.displayName!==name){
         const mainText=[...grp.children].find(el=>el.tagName&&el.tagName.toLowerCase()==='text'&&!el.getAttribute('class'));
@@ -4789,6 +4792,7 @@ function renderTelemetryMini({recenter=false}={}){
   }else if(topologyChanged||telemetrySim.simCool>0.13){
     scheduleTelemetryTick();
   }
+  replay?.paint();
   playTelemetryPeerDeliveries(subgraph);
 }
 function retimeMiniWorkingRings(){
@@ -5356,9 +5360,37 @@ function openGraphDialog(title,useMini=false){
   if(useMini)renderMini({recenter:true});
   else renderPlanetarium();
   close.focus();
+  if(useMini&&miniMode==='telemetry'){
+    const generation=++replayGeneration;
+    import('./planetarium_replay.js').then(({mount})=>{
+      if(generation!==replayGeneration)return;
+      replay=mount({panel:planetarium.querySelector('.planetarium-panel'),svg:miniSvg,
+        sim:telemetrySim,local:()=>liveAgents,record:toTelemetryNodeRecord,
+        reduced:motionIsReduced,
+        ask:grp=>{
+          drawStateGlyph(grp,{glyph:'?',glyphStartedAt:performance.now(),x:0,y:0},false);
+          return grp.lastElementChild;
+        },
+        deliver:(e,hold)=>showMailDelivery(miniMotion,e.from,e.to,e,hold),
+        clearMail:()=>{
+          miniMotion.arrivals.clear();
+          miniMotion.ripples.clear();
+          miniSvg.querySelectorAll('.orrery-comet-flight,.orrery-comet-ripple').forEach(el=>el.remove());
+        },
+        dust:name=>{
+          const group=telemetrySim.gEls?.node?.get(name)?.grp;
+          if(group)window.OrreryExitDust?.play(group,miniSvg.closest('.mini-graph-scroll')||miniSvg);
+        },
+        refresh:(recenter=false)=>renderMini({recenter})});
+      renderMini({recenter:true});
+    }).catch(err=>console.warn('Planetarium replay unavailable',err));
+  }
 }
 function closePlanetarium(){
   if(!planetarium||!planetarium.classList.contains('on'))return;
+  ++replayGeneration;
+  replay?.dispose();
+  replay=null;
   if(planetarium.contains(telemetrySim.remoteDockAnchor))hideRemoteTelemetryDock(true);
   planetarium.classList.remove('on');
   planetarium.setAttribute('aria-hidden','true');
@@ -5970,7 +6002,7 @@ function telemetryNodeSignature(name,g,activeName){
     Number.isFinite(Number(g.ctxUsed))?Math.round(Number(g.ctxUsed)):'',
     partyKey,g.machineId||'',g.machineName||'',g.machineGlyph||'',
     g.machineTone||'',g._machine?.color||'',g._machine?.tone_token||'',isRemote,selected,
-    miniAppearance.showRoles,miniAppearance.roleSize,telemetrySim.nsize,
+    miniAppearance.showRoles,miniAppearance.roleSize,telemetrySim.nsize,!!replay?.active(),
     g.actState==='work'?OC.decodeRingValues(agent.decode_tps):null,
   ]);
 }
@@ -6065,6 +6097,7 @@ function updateArrivalCaption(surface,name,arrival){
   scheduleArrivalPositions(surface);
 }
 function playTelemetryPeerDeliveries({peerMessages,nodes}){
+  if(replay?.active())return;
   if(!peerMessages){
     peerSeenDeliveredIds=null;
     return;
@@ -6106,17 +6139,18 @@ function drawnMailDeliveryPath(surface,fromName,toName){
     +`[data-parent="${to}"][data-child="${from}"])`);
   return path&&{path,reverse:(path.dataset.a??path.dataset.parent)!==fromName};
 }
-function showMailDelivery(surface,fromName,toName,message){
+function showMailDelivery(surface,fromName,toName,message,replayHold){
+  if(!replayHold&&replay?.active())return;
   const {target,positions,ripples,arrivals}=surface;
   const large=surface!==miniMotion;
   const telemetry=()=>surface===miniMotion&&telemetrySim.mounted;
   const node=name=>telemetry()
     ?telemetrySim.gmap.get(name):positions.get(name);
-  const visible=()=>!target.hasAttribute('hidden')&&!document.hidden&&
+  const visible=()=>Boolean(replayHold)===Boolean(replay?.active())&&!target.hasAttribute('hidden')&&!document.hidden&&
     (!large||planetarium.classList.contains('on'));
   if(fromName===toName||!node(fromName)||!node(toName)||!visible())return;
   if(motionIsReduced()){
-    arrivals.show(toName,message.subject);
+    arrivals.show(toName,message.subject,1,replayHold);
     return;
   }
   let route;
@@ -6148,7 +6182,7 @@ function showMailDelivery(surface,fromName,toName,message){
         },
       });
       ripples.set(toName,ring);
-      arrivals.show(toName,message.subject);
+      arrivals.show(toName,message.subject,1,replayHold);
     },
   });
 }
@@ -6316,7 +6350,7 @@ window.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&planetarium&&planetarium.classList.contains('on')){
     event.preventDefault();
     event.stopImmediatePropagation();
-    closePlanetarium();
+    if(!replay?.dismiss())closePlanetarium();
   }
 },true);
 

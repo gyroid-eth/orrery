@@ -70,3 +70,31 @@ Run `npm.cmd ci` when preparing a checkout or when its lockfile changes.
 The build produces the current-user NSIS installer in
 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. The installer
 expects an existing [ORRERY installation in WSL2](../docs/en/install.md#windows-desktop-app).
+
+## Desktop annotations on macOS
+
+The macOS build compiles the Swift/AppKit helper in `annotations/` for Apple
+silicon and Intel and includes it at `Contents/MacOS/orrery-annotate`.
+It runs on demand, independently of the WebView, and does not expose a
+network endpoint. See the [JSON example and coordinates](../docs/en/computer-use.md#desktop-annotations).
+
+From the repository root, run `bash app/annotations/test.sh` for parsing,
+geometry, stack gestures, destination selection and CLI checks. Add `--live` to briefly show
+test windows on each attached display and check which window would receive a
+mouse down. The test sends no pointer or keyboard events and needs an unlocked Mac.
+After bundling, run `codesign --verify --deep --strict` on the app and check
+the bundled helper with `screens` and `demo --wait`.
+
+For `stickers`, the running Mac app accepts local Reader destinations on a
+per-process Unix datagram socket in a private cache directory. The helper
+sends only the session and optional message ID and timestamp on a Reader click.
+Replies use a separate private stream that verifies the bundled helper's process
+path. Opening a stack requests the recipient identity and any missing portrait
+once. Only Send or Command–Return submits the question, reply and selected files
+through the main cockpit. Forwarded questions have no editor. Check dispatch
+with `cargo test --manifest-path app/src-tauri/Cargo.toml --lib sticker_`
+on macOS and Reader behavior with `python3 bridge/tests/test_sticker_navigation.py`
+(Node.js required). For a manual check, run a matching desktop app and cockpit,
+drag a card linked to a retained assistant message, then click to expand it.
+Check the portrait and provider badge in both states. Only pressing Reader
+should navigate. The filename button selects a local file in Finder.

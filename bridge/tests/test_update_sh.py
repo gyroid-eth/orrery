@@ -10,6 +10,7 @@ reads or changes an installed stack.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -17,6 +18,7 @@ import shlex
 import socket
 import subprocess
 import threading
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -152,6 +154,103 @@ def dashboard():
 
 
 # ---------------------------------------------------------------- positive
+
+@pytest.mark.parametrize("case", [
+    "first", "managed", "local", "running", "bad-sum", "rollback", "restore-failed", "dry-run",
+    "no-tag", "no-assets", "no-zip", "wrong-release", "wrong-mark",
+])
+def test_mac_release(stack, dashboard, case):
+    # Run the real update branch, with all destinations and commands confined to the fixture.
+    helper = UPDATE_SH.with_name("update-mac-app.py")
+    (stack.cockpit / "scripts" / helper.name).write_text(f"""
+import runpy
+from pathlib import Path
+app = Path.home() / "ORRERY.app"
+rename = Path.rename
+def move(path, dest):
+    if dest == app and ({case == "restore-failed"} or (path.name == app.name and {case == "rollback"})):
+        raise OSError("simulated move failure")
+    return rename(path, dest)
+Path.rename = move
+runpy.run_path({str(helper)!r})["main"](app, Path(__file__).resolve().parents[1])
+""")
+    curl = """while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done
+echo "$3" >> "$HOME/urls"
+case "$3" in */releases/download/2099.01.02/*) ;; *) exit 1 ;; esac
+if [ -f "$HOME/${3##*/}" ]; then cp "$HOME/${3##*/}" "$2" && printf 200; else printf 404; fi"""
+    commands = {"uname": "echo Darwin", "pgrep": "exit 0" if case == "running" else "exit 1",
+                "open": 'echo "$1" >> "$HOME/opened"',
+                "curl": curl}
+    if not shutil.which("ditto"):
+        commands["ditto"] = 'unzip -q "$2" -d "$3"'
+    for name, command in commands.items():
+        path = stack.home / name
+        path.write_text("#!/bin/sh\n" + command + "\n")
+        path.chmod(0o755)
+    stack.env["PATH"] = f"{stack.home}:{os.environ['PATH']}"
+    app = stack.home / "ORRERY.app"
+    mark = Path("Contents/Resources/orrery-release")
+    config = stack.home / ".orrery/config.json"
+    config.parent.mkdir()
+    saved = {"other": 1}
+    if case == "managed":
+        saved["orrery_root"] = "custom"
+    config.write_text(json.dumps(saved))
+    if case not in ("first", "dry-run"):
+        (app / mark).parent.mkdir(parents=True)
+        (app / "original").touch()
+        if case != "local":
+            (app / mark).write_text("a" * 40)
+    commit = stack.head("cockpit")
+    if case != "no-tag":
+        git(stack.cockpit, "tag", "-a", "2099.01.02", "-m", "release")
+    if case in ("first", "no-tag"):
+        # A later tag off this branch and an invalid calendar date cannot select an app.
+        other = git(stack.cockpit, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+        git(stack.cockpit, "tag", "2099.01.03", other)
+        git(stack.cockpit, "tag", "2099.02.30")
+        stack.publish("cockpit")
+    if case == "wrong-release":
+        commit = "b" * 40  # Internally consistent ZIP, marker and manifest for another commit.
+    archive = stack.home / f"ORRERY-mac-{commit}.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(f"ORRERY.app/{mark}", "c" * 40 if case == "wrong-mark" else commit)
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if case != "no-assets":
+        (stack.home / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n")
+    if case == "no-zip":
+        archive.unlink()
+    if case == "bad-sum":
+        archive.write_bytes(b"changed")
+    args = ["--dry-run"] if case == "dry-run" else []
+    result = stack.update(*args, ORRERY_DASHBOARD_URL=dashboard)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (stack.home / "opened").exists()
+    leftovers = list(stack.home.glob(".orrery-*"))
+    if case == "restore-failed":
+        backup, = leftovers
+        assert not app.exists() and (backup / "original").exists()
+        assert (backup / mark).read_text() == "a" * 40
+        assert str(backup) in result.stdout
+        assert json.loads(config.read_text()) == saved
+        return
+    assert not leftovers
+    if case in ("first", "managed"):
+        assert (app / mark).read_text() == commit
+        assert "Open ORRERY.app to reply from stickers" in result.stdout
+        saved.setdefault("orrery_root", str(stack.cockpit.resolve()))
+    elif case == "dry-run":
+        assert not app.exists()
+    elif case in ("no-tag", "no-assets", "no-zip"):
+        assert (app / "original").exists() and "Mac app:" not in result.stdout
+        assert (stack.home / "urls").exists() == (case != "no-tag")
+    else:
+        assert (app / "original").exists()
+        assert {"local": "unmanaged", "running": "quit ORRERY", "bad-sum": "SHA-256 mismatch",
+                "wrong-release": "does not match the checkout tag", "wrong-mark": "unexpected app revision",
+                "rollback": "simulated move failure"}[case] in result.stdout
+    assert json.loads(config.read_text()) == saved
+
 
 @pytest.mark.parametrize("running", ["stale", "current", "stopped", "other-checkout"])
 def test_update_reports_only_a_live_stale_backend_for_this_checkout(stack, dashboard, running):
