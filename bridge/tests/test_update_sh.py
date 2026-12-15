@@ -156,7 +156,7 @@ def dashboard():
 # ---------------------------------------------------------------- positive
 
 @pytest.mark.parametrize("case", [
-    "first", "managed", "local", "running", "bad-sum", "rollback", "dry-run",
+    "first", "managed", "local", "running", "bad-sum", "rollback", "restore-failed", "dry-run",
     "no-tag", "no-assets", "no-zip", "wrong-release", "wrong-mark",
 ])
 def test_mac_release(stack, dashboard, case):
@@ -168,7 +168,7 @@ from pathlib import Path
 app = Path.home() / "ORRERY.app"
 rename = Path.rename
 def move(path, dest):
-    if dest == app and path.name == app.name and {case == "rollback"}:
+    if dest == app and ({case == "restore-failed"} or (path.name == app.name and {case == "rollback"})):
         raise OSError("simulated move failure")
     return rename(path, dest)
 Path.rename = move
@@ -226,7 +226,15 @@ if [ -f "$HOME/${3##*/}" ]; then cp "$HOME/${3##*/}" "$2" && printf 200; else pr
     result = stack.update(*args, ORRERY_DASHBOARD_URL=dashboard)
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (stack.home / "opened").exists()
-    assert not list(stack.home.glob(".orrery-*"))
+    leftovers = list(stack.home.glob(".orrery-*"))
+    if case == "restore-failed":
+        backup, = leftovers
+        assert not app.exists() and (backup / "original").exists()
+        assert (backup / mark).read_text() == "a" * 40
+        assert str(backup) in result.stdout
+        assert json.loads(config.read_text()) == saved
+        return
+    assert not leftovers
     if case in ("first", "managed"):
         assert (app / mark).read_text() == commit
         assert "Open ORRERY.app to reply from stickers" in result.stdout

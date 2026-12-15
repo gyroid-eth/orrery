@@ -101,16 +101,28 @@ def install(app, root):
         if revision(incoming) != new or revision(app) != old:
             raise ValueError("unexpected app revision")
         check_stopped()
-        # Roll back before temporary cleanup. A successful swap discards the old app.
-        backup = stage / "previous"
+        # Only hand the old app to temporary cleanup after the swap succeeds.
+        backup = stage.with_suffix(".previous")
+
+        def restore():
+            try:
+                backup.rename(app)
+            except OSError as error:
+                raise OSError(f"restore failed, previous app saved at {backup}") from error
+
         with ExitStack() as rollback:
             if old:
                 app.rename(backup)
-                rollback.callback(backup.rename, app)
+                rollback.callback(restore)
             incoming.rename(app)
             rollback.callback(app.rename, incoming)
             save_root(root)
             rollback.pop_all()
+        if old:
+            try:
+                backup.rename(stage / "previous")
+            except OSError:
+                return f"updated (previous app saved at {backup})"
     return "updated" if old else "installed"
 
 
