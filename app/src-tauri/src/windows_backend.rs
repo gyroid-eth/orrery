@@ -18,7 +18,8 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 const WSL_LAUNCHER: &str = include_str!("wsl-backend.sh");
 const COCKPIT_CAPABILITY: &str = include_str!("../capabilities/default.json");
 const DESKTOP_NOTIFY_CAPABILITY: &str = include_str!("../capabilities/desktop-notifications.json");
-const STICKER_CAPABILITY: &str = include_str!("../capabilities/stickers.json");
+const STICKER_CAPABILITY: &str = include_str!("../windows-capabilities/stickers.json");
+const STICKER_MAIN_CAPABILITY: &str = include_str!("../windows-capabilities/stickers-main.json");
 
 fn sticker_token_slot() -> &'static Mutex<Option<Value>> {
     static TOKEN: OnceLock<Mutex<Option<Value>>> = OnceLock::new();
@@ -305,12 +306,13 @@ pub(super) async fn connect(window: WebviewWindow) -> Result<bool, String> {
         (COCKPIT_CAPABILITY, "windows-cockpit"),
         (DESKTOP_NOTIFY_CAPABILITY, "windows-desktop-notifications"),
         (STICKER_CAPABILITY, "windows-stickers"),
+        (STICKER_MAIN_CAPABILITY, "windows-stickers-main"),
     ] {
         let mut capability: Value =
             serde_json::from_str(template).map_err(|error| error.to_string())?;
         capability["identifier"] = json!(identifier);
         capability["local"] = json!(false);
-        capability["remote"]["urls"] = if identifier == "windows-stickers" {
+        capability["remote"]["urls"] = if matches!(identifier, "windows-stickers" | "windows-stickers-main") {
             json!([
                 format!("http://127.0.0.1:{port}/*"),
                 format!("http://localhost:{port}/*"),

@@ -22,8 +22,11 @@ mod backend_sidecar;
 mod sticker_link;
 #[cfg(target_os = "macos")]
 mod sticker_reply;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
 mod sticker_model;
+#[cfg(windows)]
 mod sticker_win;
+#[cfg(windows)]
 mod sticker_win32;
 
 #[cfg(not(windows))]
@@ -1091,10 +1094,11 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(any(target_os = "macos", windows))]
     let builder = builder.menu(desktop_menu).on_menu_event(handle_desktop_close);
-    builder
+    let builder = builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            #[cfg(windows)]
             app.manage(sticker_win::StickerWinState::new());
             #[cfg(target_os = "macos")]
             if let Err(err) = sticker_link::start(app.handle()) {
@@ -1141,33 +1145,53 @@ pub fn run() {
                 }
             }
             Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
-            retry_backend,
-            check_backend_version,
-            restart_cockpit_backend,
-            active_hotkey,
-            clipboard_file_paths,
-            pick_attachment_paths,
-            open_external_url,
-            reveal_local_path,
-            set_native_color_theme,
-            open_pane_window,
-            focus_pane_window,
-            close_pane_window,
-            open_tour_window,
-            close_tour_window,
-            tour_window_exists,
-            sticker_win::sticker_show,
-            sticker_win::sticker_reply_result,
-            sticker_win::sticker_registration_token,
-            sticker_win::sticker_reply,
-            sticker_win::sticker_close,
-            sticker_win::sticker_open_reader,
-            sticker_win::sticker_resize,
-            sticker_win::sticker_ui,
-            sticker_win::sticker_demo
-        ])
+        });
+    #[cfg(windows)]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        retry_backend,
+        check_backend_version,
+        restart_cockpit_backend,
+        active_hotkey,
+        clipboard_file_paths,
+        pick_attachment_paths,
+        open_external_url,
+        reveal_local_path,
+        set_native_color_theme,
+        open_pane_window,
+        focus_pane_window,
+        close_pane_window,
+        open_tour_window,
+        close_tour_window,
+        tour_window_exists,
+        sticker_win::sticker_show,
+        sticker_win::sticker_reply_result,
+        sticker_win::sticker_registration_token,
+        sticker_win::sticker_reply,
+        sticker_win::sticker_close,
+        sticker_win::sticker_open_reader,
+        sticker_win::sticker_resize,
+        sticker_win::sticker_ui,
+        sticker_win::sticker_demo
+    ]);
+    #[cfg(not(windows))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        retry_backend,
+        check_backend_version,
+        restart_cockpit_backend,
+        active_hotkey,
+        clipboard_file_paths,
+        pick_attachment_paths,
+        open_external_url,
+        reveal_local_path,
+        set_native_color_theme,
+        open_pane_window,
+        focus_pane_window,
+        close_pane_window,
+        open_tour_window,
+        close_tour_window,
+        tour_window_exists
+    ]);
+    builder
         .run(context)
         .expect("error while running tauri application");
 }
