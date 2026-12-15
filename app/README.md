@@ -70,3 +70,17 @@ Run `npm.cmd ci` when preparing a checkout or when its lockfile changes.
 The build produces the current-user NSIS installer in
 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. The installer
 expects an existing [ORRERY installation in WSL2](../docs/en/install.md#windows-desktop-app).
+
+## Desktop annotations on macOS
+
+The macOS build compiles the Swift/AppKit helper in `annotations/` for Apple
+silicon and Intel and includes it at `Contents/MacOS/orrery-annotate`.
+It runs on demand, independently of the WebView, and does not expose a
+network endpoint. See the [JSON example and coordinates](../docs/en/computer-use.md#desktop-annotations).
+
+From the repository root, run `bash app/annotations/test.sh` for parsing,
+geometry, independent dismissal and CLI checks. Add `--live` to briefly show
+test windows on each attached display and check which window would receive a
+mouse down. The test sends no pointer or keyboard events and needs an unlocked Mac.
+After bundling, run `codesign --verify --deep --strict` on the app and check
+the bundled helper with `screens` and `demo --wait`.

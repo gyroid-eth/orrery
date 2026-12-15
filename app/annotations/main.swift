@@ -1,0 +1,146 @@
+import AppKit
+import MachO
+
+let usage = """
+Usage: orrery-annotate screens | demo [--wait] | show [--wait]
+  screens     Print display IDs, dimensions and scale as JSON.
+  demo        Show an example on the primary display for 15 seconds.
+  show        Read one JSON request from stdin. Use display 0 for primary.
+  --wait      Stay attached and report dismissals and expiry as JSON lines.
+Example:
+  echo '{"display":0,"seconds":30,"items":[{"id":"review","text":"Check this value","x":150,"y":100,"marks":[{"type":"circle","x":100,"y":130,"radius":24}]}]}' | scripts/orrery-annotate show
+"""
+
+func emit(_ object: [String: Any], to handle: FileHandle = .standardOutput) {
+    if let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) {
+        handle.write(data + Data([10]))
+    }
+}
+
+func readRequest() throws -> Request {
+    var data = Data()
+    while data.count <= Request.byteLimit {
+        let chunk = FileHandle.standardInput.readData(ofLength: Request.byteLimit + 1 - data.count)
+        if chunk.isEmpty { break }
+        data.append(chunk)
+    }
+    return try Request.parse(data)
+}
+
+// Do not tie an agent to the lifetime of the panels. Wait for AppKit to order
+// the windows, not merely for a successful spawn. No daemon or open listener.
+func launch(_ mode: String) throws {
+    let child = Process()
+    let reply = Pipe()
+    // The enclosing .app's CFBundleExecutable is the cockpit. Relaunch
+    // the helper itself even when invoked from Contents/MacOS or via a link.
+    var length: UInt32 = 0
+    _ = _NSGetExecutablePath(nil, &length)
+    var path = [CChar](repeating: 0, count: Int(length))
+    guard length > 0, _NSGetExecutablePath(&path, &length) == 0 else {
+        throw AnnotationError("Cannot locate the annotation executable")
+    }
+    child.executableURL = URL(fileURLWithPath: String(cString: path)).resolvingSymlinksInPath()
+    child.arguments = [mode, "--worker"]
+    child.standardInput = FileHandle.standardInput
+    child.standardOutput = reply
+    child.standardError = FileHandle.nullDevice
+    try child.run()
+    let response = reply.fileHandleForReading.readDataToEndOfFile()
+    guard let value = try? JSONSerialization.jsonObject(with: response) as? [String: Any] else {
+        throw AnnotationError("No display acknowledgement. Check the screen before retrying.")
+    }
+    if value["status"] as? String == "shown" {
+        emit(value)
+    } else {
+        emit(value, to: .standardError)
+        exit(1)
+    }
+}
+
+final class Presenter: NSObject, NSApplicationDelegate {
+    let mode: String
+    let worker: Bool
+    private var layer: Overlay?
+
+    init(mode: String, worker: Bool) {
+        self.mode = mode
+        self.worker = worker
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        do {
+            let screens = NSScreen.screens
+            guard let primary = screens.first else { throw AnnotationError("No active display") }
+            let displays = try screens.map { try Display(screen: $0, primaryScreen: primary) }
+            if mode == "screens" {
+                FileHandle.standardOutput.write(try JSONEncoder().encode(displays) + Data([10]))
+                exit(0)
+            }
+            let request = try mode == "demo" ? Request.demo(on: displays[0]) : readRequest()
+            guard let index = displays.firstIndex(where: { request.display == 0 || $0.id == request.display }) else {
+                throw AnnotationError("Unknown display. Run screens again.")
+            }
+            let screen = screens[index], display = displays[index]
+            var name = "ORRERY"
+            if let agent = ProcessInfo.processInfo.environment["AGENT_NAME"],
+               agent.range(of: #"\A[A-Za-z0-9_-]{1,32}\z"#, options: .regularExpression) != nil {
+                name += "  ·  " + agent
+            }
+            let items = try Callout.layout(request.items, in: CGRect(origin: .zero, size: screen.frame.size),
+                                           usable: display.usable, sender: name)
+            let overlay = Overlay(items: items, frame: screen.frame)
+            layer = overlay
+            if !worker {
+                overlay.onDismiss = { id in emit(["status": "dismissed", "id": id]) }
+            }
+            overlay.onEnd = { [worker] reason in
+                if !worker { emit(["status": "closed", "reason": reason]) }
+                NSApp.terminate(nil)
+            }
+            overlay.present(seconds: request.seconds)
+            guard overlay.drawing.isVisible, overlay.controls.values.allSatisfy({ $0.isVisible }) else {
+                throw AnnotationError("Could not order the annotation windows")
+            }
+            emit(["status": "shown", "display": display.id, "seconds": request.seconds, "pid": getpid(),
+                  "ids": items.map(\.id)])
+            if worker { FileHandle.standardOutput.closeFile() }
+        } catch {
+            emit(["status": "error", "message": String(describing: error)],
+                 to: worker ? .standardOutput : .standardError)
+            exit(1)
+        }
+    }
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+if args.isEmpty || args == ["--help"] || args == ["-h"] {
+    print(usage)
+    exit(0)
+}
+let mode = args[0]
+if mode == "show" && isatty(STDIN_FILENO) != 0 {
+    emit(["status": "error", "message": "Pipe one JSON request into show."], to: .standardError)
+    exit(2)
+}
+guard args == ["screens"] || (["show", "demo"].contains(mode) &&
+      (args.count == 1 || args == [mode, "--wait"] || args == [mode, "--worker"])) else {
+    FileHandle.standardError.write(Data((usage + "\n").utf8))
+    exit(2)
+}
+
+if mode != "screens" && args.count == 1 {
+    do { try launch(mode) }
+    catch {
+        emit(["status": "error", "message": String(describing: error)], to: .standardError)
+        exit(1)
+    }
+} else {
+    let worker = args.last == "--worker"
+    if worker { signal(SIGHUP, SIG_IGN) }
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let presenter = Presenter(mode: mode, worker: worker)
+    app.delegate = presenter
+    withExtendedLifetime(presenter) { app.run() }
+}

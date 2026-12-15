@@ -1,0 +1,24 @@
+#!/bin/bash
+# Build only when this optional Mac tool is invoked, never during ORRERY startup.
+set -euo pipefail
+if [[ $(uname -s) != Darwin ]]; then
+  echo 'orrery-annotate requires a macOS desktop.' >&2
+  exit 1
+fi
+base="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../app/annotations" && pwd -P)"
+sources=("$base/Annotation.swift" "$base/Overlay.swift" "$base/main.swift")
+binary="$base/target/orrery-annotate"
+for source in "${sources[@]}"; do
+  if [[ ! -x "$binary" || "$source" -nt "$binary" || "$0" -nt "$binary" ]]; then
+    umask 077
+    mkdir -p "$base/target"
+    scratch="$(mktemp -d "$base/target/build.XXXXXXXX")"
+    trap 'rm -f "$scratch/orrery-annotate"; rmdir "$scratch"' EXIT
+    xcrun swiftc "${sources[@]}" -o "$scratch/orrery-annotate"
+    mv -f "$scratch/orrery-annotate" "$binary"
+    rmdir "$scratch"
+    trap - EXIT
+    break
+  fi
+done
+exec "$binary" "$@"
