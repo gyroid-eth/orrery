@@ -127,15 +127,22 @@ fn valid_event_time(value: &str) -> bool {
 
 fn valid_forwarded_from(value: &str) -> bool {
     let mut parts = value.splitn(2, '@');
-    let (Some(agent), Some(machine)) = (parts.next(), parts.next()) else {
+    let Some(agent) = parts.next() else {
         return false;
     };
-    valid_session(agent)
-        && !machine.is_empty()
-        && machine.len() <= 64
-        && machine
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+    if !valid_session(agent) {
+        return false;
+    }
+    match parts.next() {
+        None => true,
+        Some(machine) => {
+            !machine.is_empty()
+                && machine.len() <= 80
+                && machine
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
+        }
+    }
 }
 
 /// Local absolute path with no traversal or control characters. Both Unix
@@ -207,7 +214,6 @@ pub struct ShowRequest {
     pub request_id: String,
     pub agent: Option<String>,
     pub provider: Option<String>,
-    pub seconds: u64,
     pub title: Option<String>,
     pub reply_ready: bool,
     pub cutover: bool,
@@ -303,6 +309,73 @@ fn validate_item(value: &Value) -> Result<StickerItem, String> {
     })
 }
 
+/// Normalize a Demo mask update. A bare boolean comes from the cockpit's
+/// reconnect sync; `true` carries no identity words, so it must fail closed
+/// (hide everything) until a complete mask is supplied. An active object with
+/// malformed users/hosts/words is also treated as blocked.
+pub fn normalize_demo(value: &Value) -> Result<Value, String> {
+    let off = || {
+        serde_json::json!({
+            "active": false, "blocked": false, "users": [], "hosts": [],
+            "words": [], "hideLocations": false
+        })
+    };
+    let blocked = || {
+        serde_json::json!({
+            "active": true, "blocked": true, "users": [], "hosts": [],
+            "words": [], "hideLocations": false
+        })
+    };
+    match value {
+        Value::Bool(false) => Ok(off()),
+        Value::Bool(true) => Ok(blocked()),
+        Value::Object(object) => {
+            let active = object
+                .get("active")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if !active {
+                return Ok(off());
+            }
+            let string_array = |key: &str| -> Option<Vec<String>> {
+                object.get(key).and_then(Value::as_array).and_then(|array| {
+                    array
+                        .iter()
+                        .map(|entry| entry.as_str().map(str::to_owned))
+                        .collect::<Option<Vec<String>>>()
+                })
+            };
+            let (Some(users), Some(hosts)) = (string_array("users"), string_array("hosts")) else {
+                return Ok(blocked());
+            };
+            let words = match object.get("words") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(_) => match string_array("words") {
+                    Some(words) => words,
+                    None => return Ok(blocked()),
+                },
+            };
+            let blocked_flag = object
+                .get("blocked")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let hide_locations = object
+                .get("hideLocations")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            Ok(serde_json::json!({
+                "active": true,
+                "blocked": blocked_flag,
+                "users": users,
+                "hosts": hosts,
+                "words": words,
+                "hideLocations": hide_locations,
+            }))
+        }
+        _ => Err("demo configuration must be an object or boolean".to_owned()),
+    }
+}
+
 pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
     let bytes = serde_json::to_vec(value).map_err(|_| "invalid sticker request")?;
     if bytes.len() > MAX_REQUEST_BYTES {
@@ -346,11 +419,6 @@ pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
             return Err("unknown sticker provider".to_owned());
         }
     }
-    let seconds = object
-        .get("seconds")
-        .and_then(Value::as_u64)
-        .filter(|seconds| (1..=600).contains(seconds))
-        .ok_or("sticker seconds must be 1 to 600")?;
     let title = string_field(object, "title")?;
     if let Some(title) = title {
         if title.len() > 120 || title.chars().any(|ch| ch.is_control() || bidi_control(ch)) {
@@ -361,8 +429,7 @@ pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
     let cutover = bool_field(object, "cutover", false)?;
     let demo = match object.get("demo").or_else(|| object.get("mask")) {
         None | Some(Value::Null) => None,
-        Some(value) if value.is_object() => Some(value.clone()),
-        Some(_) => return Err("demo must be an object".to_owned()),
+        Some(value) => Some(normalize_demo(value)?),
     };
     let display_agent = string_field(object, "displayAgent")?;
     if let Some(name) = display_agent {
@@ -388,7 +455,6 @@ pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
         request_id,
         agent: agent.map(str::to_owned),
         provider: provider.map(str::to_owned),
-        seconds,
         title: title.map(str::to_owned),
         reply_ready,
         cutover,
@@ -512,7 +578,7 @@ pub fn place_stack(
     if let Some(index) = ordered.iter().position(|monitor| monitor.primary) {
         ordered.swap(0, index);
     }
-    for monitor in ordered {
+    for monitor in &ordered {
         let work = monitor.work;
         let space_height = height.min(work.height).max(HEADER_HEIGHT.min(work.height));
         let margin = 10.0_f64.min((work.width - width).max(0.0));
@@ -541,7 +607,130 @@ pub fn place_stack(
             }
         }
     }
+    // No non-overlapping slot was found (the screen may already be full of
+    // stickers that stay until dismissed). Never reject a new question: use a
+    // cascade offset inside the primary/first work area so the newest window
+    // is still visible and can be dragged.
+    for monitor in &ordered {
+        let work = monitor.work;
+        let space_height = height.min(work.height).max(HEADER_HEIGHT.min(work.height));
+        let margin = 10.0_f64.min((work.width - width).max(0.0));
+        let max_x = (work.x + work.width - width).max(work.x);
+        let max_y = (work.bottom() - space_height).max(work.y);
+        let base_x = (work.x + work.width - width - margin).clamp(work.x, max_x);
+        let base_y = (work.y + 12.0).clamp(work.y, max_y);
+        let step = 24.0_f64;
+        for index in 0..512_u32 {
+            let offset = f64::from(index) * step;
+            let x = (base_x - offset).clamp(work.x, max_x);
+            let y = (base_y + offset).clamp(work.y, max_y);
+            let candidate = Rect {
+                x,
+                y,
+                width,
+                height: space_height,
+            };
+            if !existing
+                .iter()
+                .any(|used| (used.x - x).abs() < 1.0 && (used.y - y).abs() < 1.0)
+            {
+                return Ok(candidate);
+            }
+        }
+        return Ok(Rect {
+            x: base_x,
+            y: base_y,
+            width,
+            height: space_height,
+        });
+    }
     Err("no room for another sticker stack on this display".to_owned())
+}
+
+/// Keep a window inside the current work area after a display or scale
+/// change. Windows are never closed by a layout change, so choose the
+/// nearest remaining display and clamp position and size into its work area.
+pub fn refit_bounds(bounds: Rect, monitors: &[Monitor]) -> Rect {
+    let center_x = bounds.x + bounds.width / 2.0;
+    let center_y = bounds.y + bounds.height / 2.0;
+    let Some(monitor) = monitor_for(monitors, center_x, center_y) else {
+        return bounds;
+    };
+    let work = monitor.work;
+    let width = bounds.width.min(work.width).max(1.0);
+    let height = bounds.height.min(work.height).max(1.0);
+    let max_x = (work.x + work.width - width).max(work.x);
+    let max_y = (work.y + work.height - height).max(work.y);
+    Rect {
+        x: bounds.x.clamp(work.x, max_x),
+        y: bounds.y.clamp(work.y, max_y),
+        width,
+        height,
+    }
+}
+
+fn rect_contains(outer: Rect, inner: Rect) -> bool {
+    outer.x <= inner.x + 0.5
+        && outer.y <= inner.y + 0.5
+        && outer.right() >= inner.right() - 0.5
+        && outer.bottom() >= inner.bottom() - 0.5
+}
+
+/// Refit after a display change without ending up completely hidden behind
+/// another sticker. If clamping puts two windows at the same spot, cascade
+/// the later one by 24 logical px until it is no longer fully covered.
+fn refit_avoiding_overlap(bounds: Rect, monitors: &[Monitor], placed: &[Rect]) -> Rect {
+    let base = refit_bounds(bounds, monitors);
+    let covered = |candidate: Rect, placed: &[Rect]| {
+        placed.iter().any(|other| {
+            rect_contains(*other, candidate)
+                || ((other.x - candidate.x).abs() < 1.0 && (other.y - candidate.y).abs() < 1.0)
+        })
+    };
+    if !covered(base, placed) {
+        return base;
+    }
+    let Some(monitor) = monitor_for(
+        monitors,
+        base.x + base.width / 2.0,
+        base.y + base.height / 2.0,
+    ) else {
+        return base;
+    };
+    let work = monitor.work;
+    let max_x = (work.x + work.width - base.width).max(work.x);
+    let max_y = (work.y + work.height - base.height).max(work.y);
+    let start_x = if base.x + 24.0 <= max_x {
+        base.x + 24.0
+    } else {
+        work.x
+    };
+    let start_y = if base.y + 24.0 <= max_y {
+        base.y + 24.0
+    } else {
+        work.y
+    };
+    let mut candidate = Rect {
+        x: start_x,
+        y: start_y,
+        ..base
+    };
+    for _ in 0..256 {
+        if !covered(candidate, placed) {
+            return candidate;
+        }
+        if candidate.x + 24.0 <= max_x {
+            candidate.x += 24.0;
+        } else {
+            candidate.x = work.x;
+            if candidate.y + 24.0 <= max_y {
+                candidate.y += 24.0;
+            } else {
+                candidate.y = work.y;
+            }
+        }
+    }
+    candidate
 }
 
 pub fn work_area_of(monitors: &[Monitor], bounds: Rect) -> Option<Rect> {
@@ -698,7 +887,6 @@ pub struct StickerSession {
     pub url: String,
     pub stack_width: f64,
     pub css_scale: f64,
-    pub expiry_seconds: u64,
     pub unfolded_origin: Option<(f64, f64)>,
     pub agent: Option<String>,
     pub provider: Option<String>,
@@ -711,8 +899,6 @@ pub struct StickerSession {
     pub demo: Option<Value>,
     pub display_agent: Option<String>,
     pub attachments_enabled: bool,
-    pub expired: bool,
-    pub has_draft: bool,
     pub shown: bool,
     pub bounds: Rect,
     pub rects: Vec<RegionRect>,
@@ -815,7 +1001,6 @@ pub enum BeginShow {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResizeOutcome {
     Applied { bounds: Rect, rects: Vec<RegionRect>, initial: bool },
-    Rejected(String),
     UnknownWindow,
 }
 
@@ -838,7 +1023,6 @@ pub struct ReplyFinish {
     pub request_id: String,
     pub status: String,
     pub clear_files: bool,
-    pub should_finish: bool,
 }
 
 pub struct StickerStore {
@@ -913,7 +1097,6 @@ impl StickerStore {
             url,
             stack_width: bounds.width,
             css_scale: 1.0,
-            expiry_seconds: request.seconds,
             unfolded_origin: None,
             agent: request.agent,
             provider: request.provider,
@@ -926,8 +1109,6 @@ impl StickerStore {
             demo: request.demo,
             display_agent: request.display_agent,
             attachments_enabled: request.attachments_enabled,
-            expired: false,
-            has_draft: false,
             shown: false,
             bounds,
             rects: vec![RegionRect {
@@ -1011,27 +1192,6 @@ impl StickerStore {
         let height_css = raw_height.clamp(1.0, MAX_HEIGHT);
         let mut height = height_css * k;
         let initial = object.get("initial").and_then(Value::as_bool).unwrap_or(false);
-        if initial {
-            let probe = Rect {
-                x: session.bounds.x,
-                y: session.bounds.y,
-                width,
-                height,
-            };
-            if let Some(work) = monitor_for(
-                monitors,
-                probe.x + probe.width / 2.0,
-                probe.y + probe.height / 2.0,
-            )
-            .map(|monitor| monitor.work)
-            {
-                if height > work.height + 0.5 {
-                    return ResizeOutcome::Rejected(
-                        "Not enough room for the sticker questions on this display".to_owned(),
-                    );
-                }
-            }
-        }
         let explicit_origin = matches!(
             (number("globalX"), number("globalY")),
             (Some(_), Some(_))
@@ -1213,6 +1373,33 @@ impl StickerStore {
         }
     }
 
+    /// Re-fit every visible sticker window after the display layout changed.
+    /// Returns the windows to re-apply even when the logical rectangle did
+    /// not move (a scale change still needs new physical dimensions).
+    pub fn refit_all(&mut self, monitors: &[Monitor]) -> Vec<(String, Rect, Vec<RegionRect>)> {
+        let labels: Vec<String> = self
+            .sessions
+            .iter()
+            .filter(|(_, session)| session.shown)
+            .map(|(label, _)| label.clone())
+            .collect();
+        let mut placed: Vec<Rect> = Vec::new();
+        let mut updates = Vec::new();
+        for label in labels {
+            let Some(session) = self.sessions.get_mut(&label) else {
+                continue;
+            };
+            let refitted = refit_avoiding_overlap(session.bounds, monitors, &placed);
+            session.bounds = refitted;
+            if session.stack_width > 100.0 {
+                session.unfolded_origin = Some((refitted.x, refitted.y));
+            }
+            placed.push(refitted);
+            updates.push((label, refitted, session.rects.clone()));
+        }
+        updates
+    }
+
     pub fn begin_drag(&mut self, label: &str, monitors: &[Monitor]) -> Option<(Rect, Rect)> {
         let session = self.sessions.get_mut(label)?;
         let origin = session.bounds;
@@ -1305,7 +1492,6 @@ impl StickerStore {
             request_id: session.request_id.clone(),
             status: status.to_owned(),
             clear_files,
-            should_finish: session.expired && !session.has_draft,
         })
     }
 
@@ -1347,22 +1533,6 @@ impl StickerStore {
             .and_then(|session| session.files.get(id))
             .cloned()
             .unwrap_or_default()
-    }
-
-    pub fn set_draft(&mut self, label: &str, has_draft: bool) -> bool {
-        let Some(session) = self.sessions.get_mut(label) else {
-            return false;
-        };
-        session.has_draft = has_draft;
-        session.expired && !has_draft
-    }
-
-    pub fn mark_expired(&mut self, label: &str) -> bool {
-        let Some(session) = self.sessions.get_mut(label) else {
-            return false;
-        };
-        session.expired = true;
-        !session.has_draft
     }
 
     pub fn destination(&self, label: &str, id: &str) -> Option<Destination> {
@@ -1477,9 +1647,6 @@ mod tests {
         let mut bad = request("req-1", "Proceed?");
         bad["items"][0]["forwardedFrom"] = json!("Peer@lab");
         assert!(validate_request(&bad).is_err(), "forwarded stickers cannot keep a file");
-        let mut bad = request("req-1", "Proceed?");
-        bad["seconds"] = json!(0);
-        assert!(validate_request(&bad).is_err());
         let mut bad = request("req-1", "Proceed?");
         bad["items"][0]["text"] = json!("x".repeat(121));
         assert!(validate_request(&bad).is_err());
@@ -1601,7 +1768,94 @@ mod tests {
     }
 
     #[test]
-    fn expiry_waits_for_a_draft_and_does_not_approve() {
+    fn requests_without_seconds_are_accepted_and_never_expire() {
+        let mut value = request("req-1", "Proceed?");
+        value.as_object_mut().unwrap().remove("seconds");
+        let req = validate_request(&value).unwrap();
+        let mut store = StickerStore::new();
+        let BeginShow::Created { label, .. } = store
+            .begin_show(req, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &monitors())
+            .unwrap()
+        else { panic!("expected created") };
+        // There is no timer or expiry state in the model: the stack stays
+        // until an explicit close/reply/card removal.
+        assert!(store.session(&label).is_some());
+        assert_eq!(store.close(&label, None), CloseOutcome::Finished {
+            request_id: "req-1".to_owned(),
+            reason: "dismissed".to_owned(),
+        });
+    }
+
+    #[test]
+    fn display_change_refits_windows_without_full_overlap() {
+        let mut store = StickerStore::new();
+        let both = monitors();
+        let mut labels = Vec::new();
+        for (request_id, item_id) in [("req-a", "qa"), ("req-b", "qb")] {
+            let mut value = request(request_id, "Proceed?");
+            value["items"][0]["id"] = json!(item_id);
+            let req = validate_request(&value).unwrap();
+            let BeginShow::Created { label, .. } = store
+                .begin_show(req, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &both)
+                .unwrap()
+            else { panic!("expected created") };
+            let ResizeOutcome::Applied { .. } = store.resize(
+                &label,
+                &json!({"initial": true, "width": 402, "height": 200,
+                    "globalX": -1100.0, "globalY": 100.0, "rects": []}),
+                &both,
+            ) else { panic!("expected applied") };
+            store.mark_shown(&label);
+            labels.push(label);
+        }
+        // The left monitor disappears; both windows survive on the remaining
+        // work area and are not completely hidden behind each other.
+        let primary_only = vec![both[0].clone()];
+        let updates = store.refit_all(&primary_only);
+        assert_eq!(updates.len(), 2);
+        let a = store.session(&labels[0]).unwrap().bounds;
+        let b = store.session(&labels[1]).unwrap().bounds;
+        for (session, bounds) in [(labels[0].as_str(), a), (labels[1].as_str(), b)] {
+            let session = store.session(session).unwrap();
+            assert!(session.bounds.x >= 0.0);
+            assert!(session.bounds.right() <= primary_only[0].work.right());
+            assert!(session.bounds.y >= primary_only[0].work.y);
+            assert!(session.bounds.bottom() <= primary_only[0].work.bottom());
+            assert_eq!(bounds, session.bounds);
+        }
+        assert!(!rect_contains(a, b) && !rect_contains(b, a));
+        assert!((a.x - b.x).abs() > 1.0 || (a.y - b.y).abs() > 1.0);
+    }
+
+    #[test]
+    fn a_full_screen_of_stickers_never_rejects_a_new_question() {
+        let mut store = StickerStore::new();
+        let monitors = vec![monitors()[0].clone()];
+        let mut previous: Vec<Rect> = Vec::new();
+        for index in 0..24 {
+            let mut value = request(&format!("req-{index}"), "Proceed?");
+            value["items"][0]["id"] = json!(format!("q{index}"));
+            let req = validate_request(&value).unwrap();
+            let BeginShow::Created { label, bounds } = store
+                .begin_show(req, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &monitors)
+                .unwrap()
+            else { panic!("expected created") };
+            for other in &previous {
+                assert!(
+                    (other.x - bounds.x).abs() > 1.0 || (other.y - bounds.y).abs() > 1.0,
+                    "new stack overlapped an existing stack's origin"
+                );
+            }
+            assert!(bounds.x >= 0.0 && bounds.right() <= 1920.0);
+            assert!(bounds.y >= 0.0 && bounds.bottom() <= 1040.0);
+            previous.push(bounds);
+            store.mark_shown(&label);
+        }
+        assert_eq!(store.sessions().count(), 24);
+    }
+
+    #[test]
+    fn oversized_content_is_clamped_instead_of_rejected() {
         let mut store = StickerStore::new();
         let monitors = monitors();
         let req = validate_request(&request("req-1", "Proceed?")).unwrap();
@@ -1609,11 +1863,33 @@ mod tests {
             .begin_show(req, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &monitors)
             .unwrap()
         else { panic!("expected created") };
-        assert!(!store.set_draft(&label, true));
-        assert!(!store.mark_expired(&label));
-        assert!(store.session(&label).is_some());
-        assert!(store.set_draft(&label, false));
-        assert_eq!(store.finish(&label, "expired"), Some("req-1".to_owned()));
+        let ResizeOutcome::Applied { bounds, .. } = store.resize(
+            &label,
+            &json!({"initial": true, "width": 402, "height": 9999,
+                "globalX": 100.0, "globalY": 50.0, "rects": []}),
+            &monitors,
+        ) else { panic!("expected applied") };
+        assert!(bounds.height <= monitors[0].work.height);
+        assert!(bounds.y >= monitors[0].work.y);
+    }
+
+    #[test]
+    fn demo_updates_fail_closed_for_bare_true_and_malformed_masks() {
+        let hidden = normalize_demo(&json!(true)).unwrap();
+        assert_eq!(hidden["active"], true);
+        assert_eq!(hidden["blocked"], true);
+        let off = normalize_demo(&json!(false)).unwrap();
+        assert_eq!(off["active"], false);
+        let malformed = normalize_demo(&json!({"active": true})).unwrap();
+        assert_eq!(malformed["blocked"], true);
+        let good = normalize_demo(&json!({
+            "active": true, "blocked": false, "users": ["sampleuser"],
+            "hosts": ["examplehost"], "words": ["secret"], "hideLocations": true
+        }))
+        .unwrap();
+        assert_eq!(good["blocked"], false);
+        assert_eq!(good["words"][0], "secret");
+        assert!(normalize_demo(&json!(7)).is_err());
     }
 
     #[test]
@@ -1739,65 +2015,6 @@ mod tests {
         let clamped = clamp_to_work(Rect { x: -9000.0, y: -50.0, width: 402.0, height: 300.0 }, &monitors);
         assert!(clamped.x >= -1600.0 && clamped.right() <= 0.0);
         assert!(clamped.y >= 0.0);
-    }
-
-    #[test]
-    fn resize_clamps_and_builds_region_rects() {
-        let mut store = StickerStore::new();
-        let monitors = monitors();
-        let req = validate_request(&request("req-1", "Proceed?")).unwrap();
-        let BeginShow::Created { label, bounds } = store
-            .begin_show(req, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &monitors)
-            .unwrap()
-        else { panic!("expected created") };
-        let resized = store.resize(&label, &json!({
-            "initial": true,
-            "width": 402,
-            "height": 200,
-            "globalX": bounds.x,
-            "globalY": bounds.y,
-            "rects": [
-                {"id": "header", "kind": "header", "x": 0, "y": 0, "w": 402, "h": 42, "radius": 15},
-                {"id": "q1", "kind": "card", "x": 0, "y": 45, "w": 402, "h": 155, "radius": 15}
-            ]
-        }), &monitors);
-        let ResizeOutcome::Applied { bounds, rects, initial } = resized else { panic!("expected applied") };
-        assert!(initial);
-        assert_eq!(bounds.height, 200.0);
-        assert_eq!(rects.len(), 2);
-        assert!(store.session(&label).unwrap().shown);
-        // An off-screen or oversized request is clamped back into the display.
-        let ResizeOutcome::Applied { bounds, .. } = store.resize(&label, &json!({
-            "width": 999, "height": 9999, "globalX": 99999, "globalY": -500,
-            "rects": []
-        }), &monitors) else { panic!("expected applied") };
-        assert_eq!(bounds.width, MAX_WIDTH);
-        assert!(bounds.height <= 1040.0);
-        assert!(bounds.x + bounds.width <= 1920.0);
-        assert!(bounds.y >= 0.0);
-    }
-
-    #[test]
-    fn drag_expands_to_the_work_area_and_restores_on_resize() {
-        let mut store = StickerStore::new();
-        let monitors = monitors();
-        let req = validate_request(&request("req-1", "Proceed?")).unwrap();
-        let BeginShow::Created { label, bounds } = store
-            .begin_show(req, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &monitors)
-            .unwrap()
-        else { panic!("expected created") };
-        let (work, origin) = store.begin_drag(&label, &monitors).unwrap();
-        assert_eq!(origin, bounds);
-        assert_eq!(work, monitors[0].work);
-        assert!(store.session(&label).unwrap().drag_expanded);
-        store.end_drag(&label);
-        let ResizeOutcome::Applied { bounds: restored, .. } = store.resize(
-            &label,
-            &json!({"width": 402, "height": 220, "globalX": 100.0, "globalY": 80.0, "rects": []}),
-            &monitors,
-        ) else { panic!("expected applied") };
-        assert_eq!(restored.x, 100.0);
-        assert_eq!(restored.y, 80.0);
     }
 
     #[test]

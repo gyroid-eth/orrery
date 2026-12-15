@@ -15,8 +15,8 @@ use tauri::{
 };
 
 use crate::sticker_model::{
-    monitor_for, validate_request, BeginShow, CloseOutcome, Monitor, Rect, RegionRect,
-    ReplyFinish, ResizeOutcome, StickerStore,
+    monitor_for, normalize_demo, validate_request, BeginShow, CloseOutcome, Monitor, Rect,
+    RegionRect, ResizeOutcome, StickerStore,
 };
 use crate::sticker_win32::{self, Display, LogicalRect, RegionShape};
 
@@ -231,21 +231,33 @@ fn discard_session(app: &AppHandle, label: &str) {
     }
 }
 
-fn expire_session(app: &AppHandle, label: &str) {
+/// Display, scale, resolution, lock or sleep changes must not remove a
+/// sticker. Move every visible stack back into the nearest current work area
+/// (and re-apply its physical bounds for the new scale).
+fn reflow_all_stickers(app: &AppHandle) {
+    let monitors = model_monitors(app);
     let state = state_of(app);
-    let should_finish = {
+    let updates = {
         let Ok(mut store) = state.inner.store.lock() else {
             return;
         };
-        store.mark_expired(label)
+        store.refit_all(&monitors)
     };
-    if should_finish {
-        finish_session(app, label, "expired", true);
+    for (label, bounds, rects) in updates {
+        let Some(window) = app.get_webview_window(&label) else {
+            continue;
+        };
+        if sticker_win32::set_bounds(&window, logical_rect(bounds)).is_err() {
+            continue;
+        }
+        let shapes = region_shapes(&rects);
+        let _ = sticker_win32::set_region(&window, &shapes);
+        // Ask the page to re-measure with the new DPR/scale so the next
+        // resize command updates the logical bounds and region.
+        let _ = window.eval(
+            "window.OrreryStickers && window.OrreryStickers.reemitLayout && window.OrreryStickers.reemitLayout();",
+        );
     }
-}
-
-fn layout_changed(app: &AppHandle, label: &str) {
-    finish_session(app, label, "layout_changed", true);
 }
 
 fn build_sticker_window(
@@ -260,9 +272,9 @@ fn build_sticker_window(
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(parsed))
         .on_page_load(move |window, payload| {
             if matches!(payload.event(), PageLoadEvent::Finished) {
-                // HardyDirac's stickers.js binds Tauri itself when __TAURI__.core
-                // exists. Render once after its scripts are loaded; the initial
-                // layout then sends `resize{initial:true}` back to Rust.
+                // The sticker page binds Tauri itself when __TAURI__.core exists.
+                // Render once after its scripts are loaded; the initial layout
+                // then sends `resize{initial:true}` back to Rust.
                 let script = format!(
                     "if (window.OrreryStickers) {{ window.OrreryStickers.configure({{ servedByBackend: true, platform: 'windows' }}); window.OrreryStickers.render({render_state}); }}"
                 );
@@ -300,11 +312,11 @@ fn build_sticker_window(
         Box::new(move || {
             let app = watcher_app.clone();
             let label = watcher_label.clone();
-            // The Win32 callback runs inside the window procedure. Do the
-            // store update and window close off that call stack.
+            // The Win32 callback runs inside the window procedure. Reflow
+            // off that call stack. `label` is kept for the thread name only.
             let _ = std::thread::Builder::new()
-                .name("sticker-layout".into())
-                .spawn(move || layout_changed(&app, &label));
+                .name(format!("sticker-layout-{label}"))
+                .spawn(move || reflow_all_stickers(&app));
         }),
     ) {
         eprintln!("sticker layout watcher unavailable: {error}");
@@ -316,6 +328,12 @@ fn build_sticker_window(
     window.on_window_event(move |event| match event {
         WindowEvent::Focused(false) => {
             let _ = sticker_win32::rearm_noactivate(&event_window);
+        }
+        WindowEvent::ScaleFactorChanged { .. } => {
+            let app = event_app.clone();
+            let _ = std::thread::Builder::new()
+                .name("sticker-scale".into())
+                .spawn(move || reflow_all_stickers(&app));
         }
         WindowEvent::Destroyed => {
             let _ = finish_session(&event_app, &event_label, "closed", false);
@@ -479,14 +497,9 @@ pub async fn sticker_reply(
             "unknown".to_owned()
         }
     };
-    let finish: Option<ReplyFinish> = {
+    {
         let mut store = lock(&state.inner.store)?;
-        store.finish_reply(&label, &id, &status)
-    };
-    if let Some(finish) = finish {
-        if finish.should_finish {
-            finish_session(&app, &label, "expired", true);
-        }
+        let _ = store.finish_reply(&label, &id, &status);
     }
     Ok(status)
 }
@@ -582,12 +595,6 @@ pub fn sticker_resize(
         initial,
     } = outcome
     else {
-        if let ResizeOutcome::Rejected(error) = outcome {
-            if payload.get("initial").and_then(Value::as_bool).unwrap_or(false) {
-                discard_session(&app, &label);
-            }
-            return Err(error);
-        }
         return Err("sticker window is no longer active".to_owned());
     };
 
@@ -609,13 +616,12 @@ pub fn sticker_resize(
         if !visible || !sized {
             return Err("sticker window did not become visible".to_owned());
         }
-        let (ack, seconds) = {
+        let ack = {
             let mut store = lock(&state.inner.store)?;
             let Some(session) = store.session(&label) else {
                 return Err("sticker window is no longer active".to_owned());
             };
             let ids: Vec<String> = session.items.iter().map(|item| item.id.clone()).collect();
-            let seconds = session.expiry_seconds;
             let ack = json!({
                 "requestId": session.request_id,
                 "status": "shown",
@@ -623,7 +629,7 @@ pub fn sticker_resize(
                 "windowLabel": label,
             });
             store.mark_shown(&label);
-            (ack, seconds)
+            ack
         };
         let waiter = lock(&state.inner.pending_shows)?.remove(&label);
         if let Some(waiter) = waiter {
@@ -636,16 +642,6 @@ pub fn sticker_resize(
             }
         }
         let _ = app.emit_to("main", EVENT_SHOWN, ack);
-        // The expiry countdown starts once the window has actually appeared,
-        // matching the Mac helper.
-        let timer_app = app.clone();
-        let timer_label = label.clone();
-        let _ = std::thread::Builder::new()
-            .name("sticker-expiry".into())
-            .spawn(move || {
-                std::thread::sleep(Duration::from_secs(seconds));
-                expire_session(&timer_app, &timer_label);
-            });
     }
     Ok(json!({
         "x": bounds.x,
@@ -676,15 +672,9 @@ pub fn sticker_ui(
             Ok(json!({"focused": focused}))
         }
         "draft_changed" => {
-            let has_draft = payload_bool(&payload, "hasDraft");
-            let should_finish = {
-                let mut store = lock(&state.inner.store)?;
-                store.set_draft(&label, has_draft)
-            };
-            if should_finish {
-                finish_session(&app, &label, "expired", true);
-            }
-            Ok(json!({"hasDraft": has_draft}))
+            // Stickers no longer expire, so drafts do not extend a deadline.
+            // Accept and ignore the notification for compatibility.
+            Ok(json!({"hasDraft": payload_bool(&payload, "hasDraft")}))
         }
         "drag_state" => {
             let kind = payload
@@ -791,9 +781,7 @@ pub fn sticker_ui(
 #[tauri::command]
 pub fn sticker_demo(app: AppHandle, window: WebviewWindow, demo: Value) -> Result<usize, String> {
     main_cockpit_origin(&window)?;
-    if !demo.is_object() {
-        return Err("demo configuration must be an object".to_owned());
-    }
+    let demo = normalize_demo(&demo)?;
     let state = state_of(&app);
     let demo_active = demo.get("active").and_then(Value::as_bool).unwrap_or(false);
     let labels: Vec<(String, String)> = {
@@ -807,9 +795,7 @@ pub fn sticker_demo(app: AppHandle, window: WebviewWindow, demo: Value) -> Resul
         }
         labels
     };
-    let script = format!(
-        "window.OrreryStickers && window.OrreryStickers.applyDemo({demo});"
-    );
+    let script = format!("window.OrreryStickers && window.OrreryStickers.applyDemo({demo});");
     for (label, title) in &labels {
         if let Some(sticker) = app.get_webview_window(label) {
             let _ = sticker.set_title(if demo_active { "ORRERY" } else { title });
