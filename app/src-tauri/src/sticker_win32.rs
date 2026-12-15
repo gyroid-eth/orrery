@@ -143,6 +143,30 @@ pub(crate) fn pick_scale_for_bounds(
     displays[best_idx].scale
 }
 
+/// Clamp `bounds` inside the work area of the best-matching available display
+/// (preserving size up to the monitor's work area) after display changes.
+pub(crate) fn clamp_bounds_to_displays(displays: &[Display], bounds: LogicalRect) -> LogicalRect {
+    if displays.is_empty() {
+        return bounds;
+    }
+    let scale = pick_scale_for_bounds(displays, bounds, None);
+    let target = displays
+        .iter()
+        .find(|d| (d.scale - scale).abs() < 1e-6 && overlap_area(bounds, d.x, d.y, d.width, d.height) > 0.0)
+        .or_else(|| displays.iter().find(|d| d.primary))
+        .unwrap_or(&displays[0]);
+    let w = bounds.width.min(target.work_width).max(1.0);
+    let h = bounds.height.min(target.work_height).max(1.0);
+    let max_x = (target.work_x + target.work_width - w).max(target.work_x);
+    let max_y = (target.work_y + target.work_height - h).max(target.work_y);
+    LogicalRect {
+        x: bounds.x.clamp(target.work_x, max_x),
+        y: bounds.y.clamp(target.work_y, max_y),
+        width: w,
+        height: h,
+    }
+}
+
 pub(crate) fn bounds_to_physical(bounds: LogicalRect, scale: f64) -> PhysicalRect {
     let s = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     PhysicalRect {
@@ -228,7 +252,7 @@ mod imp {
     use std::process::{Command, Stdio};
     use std::sync::Arc;
     use tauri::{AppHandle, Monitor, WebviewWindow};
-    use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE,
         DWMWCP_ROUND,
@@ -239,7 +263,7 @@ mod imp {
     use windows::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
     };
-    use windows::Win32::System::Memory::{GlobalAlloc, GlobalFree, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::UI::Shell::{DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE,
@@ -252,6 +276,7 @@ mod imp {
 
     const DISPLAY_SUBCLASS_ID: usize = 0x4F52_5259; // "ORRY"
     const CF_UNICODETEXT_ID: u32 = 13;
+    const SPI_SETLOGICALDPIOVERRIDE_RAW: usize = 0x009E;
 
     fn window_hwnd(window: &WebviewWindow) -> Result<HWND, String> {
         let raw = window.hwnd().map_err(|e| e.to_string())?;
@@ -389,6 +414,17 @@ mod imp {
         Ok(())
     }
 
+    fn os_scale_for_window(window: &WebviewWindow) -> f64 {
+        let (displays, current_idx) = collect_monitors(window);
+        if let Some(d) = current_idx.and_then(|i| displays.get(i)) {
+            return d.scale;
+        }
+        if let Ok(Some(primary)) = window.primary_monitor() {
+            return primary.scale_factor();
+        }
+        window.scale_factor().unwrap_or(1.0)
+    }
+
     pub(crate) fn set_bounds(window: &WebviewWindow, bounds: LogicalRect) -> Result<(), String> {
         let hwnd = window_hwnd(window)?;
         let (displays, current_idx) = collect_monitors(window);
@@ -410,11 +446,13 @@ mod imp {
             )
             .map_err(|e| format!("SetWindowPos failed: {e}"))?;
 
-            // If crossing into a monitor with a different DPI changed the window's scale,
-            // re-apply size with the updated DPI so physical dimensions stay accurate.
-            if let Ok(new_scale) = window.scale_factor() {
-                if (new_scale - scale).abs() > 0.01 {
-                    let phys2 = bounds_to_physical(bounds, new_scale);
+            // Only re-apply if the window moved to a monitor whose OS scale differs
+            // from `scale`; avoid `window.scale_factor()` so WebView text scaling
+            // (e.g. dpr=2.4 on a 2.0x monitor) never causes double scaling.
+            let (after_displays, after_idx) = collect_monitors(window);
+            if let Some(after_scale) = after_idx.and_then(|i| after_displays.get(i)).map(|d| d.scale) {
+                if after_idx != current_idx && (after_scale - scale).abs() > 0.01 {
+                    let phys2 = bounds_to_physical(bounds, after_scale);
                     SetWindowPos(
                         hwnd,
                         Some(HWND_TOPMOST),
@@ -444,7 +482,7 @@ mod imp {
 
     pub(crate) fn set_region(window: &WebviewWindow, rects: &[RegionShape]) -> Result<(), String> {
         let shapes: Vec<RegionShape> = rects.iter().copied().collect();
-        let scale = window.scale_factor().unwrap_or(1.0);
+        let scale = os_scale_for_window(window);
         let phys_rects: Vec<PhysicalRegionRect> = shapes
             .into_iter()
             .filter_map(|r| region_shape_to_physical(r, scale))
@@ -540,7 +578,9 @@ mod imp {
     ) -> LRESULT {
         if dw_ref_data != 0 {
             if msg == WM_DISPLAYCHANGE
-                || (msg == WM_SETTINGCHANGE && wparam.0 == SPI_SETWORKAREA.0 as usize)
+                || (msg == WM_SETTINGCHANGE
+                    && (wparam.0 == SPI_SETWORKAREA.0 as usize
+                        || wparam.0 == SPI_SETLOGICALDPIOVERRIDE_RAW))
             {
                 let ptr = dw_ref_data as *const DisplayCallback;
                 let cb = Arc::clone(&*ptr);
@@ -562,7 +602,7 @@ mod imp {
         let shared: DisplayCallback = Arc::from(callback);
         unsafe {
             let mut old_data: usize = 0;
-            if GetWindowSubclass(hwnd, Some(display_subclass_proc), DISPLAY_SUBCLASS_ID, &mut old_data).as_bool() {
+            if GetWindowSubclass(hwnd, Some(display_subclass_proc), DISPLAY_SUBCLASS_ID, Some(&mut old_data)).as_bool() {
                 let _ = RemoveWindowSubclass(hwnd, Some(display_subclass_proc), DISPLAY_SUBCLASS_ID);
                 if old_data != 0 {
                     drop(Box::from_raw(old_data as *mut DisplayCallback));
@@ -774,5 +814,16 @@ mod tests {
         assert!(normalize_explorer_path("https://example.invalid/a").is_err());
         assert!(normalize_explorer_path("C:\\a\\..\\b").is_err());
         assert!(normalize_explorer_path("relative\\path.txt").is_err());
+    }
+
+    #[test]
+    fn clamp_bounds_keeps_window_on_screen_after_monitor_unplug() {
+        let primary = display_from_physical(0, 0, 1920, 1080, 0, 0, 1920, 1040, 1.0, true);
+        let offscreen = LogicalRect { x: 2400.0, y: 1200.0, width: 402.0, height: 300.0 };
+        let clamped = clamp_bounds_to_displays(&[primary], offscreen);
+        assert_eq!(
+            clamped,
+            LogicalRect { x: 1518.0, y: 740.0, width: 402.0, height: 300.0 }
+        );
     }
 }

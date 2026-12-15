@@ -378,7 +378,135 @@
           window.OrreryStickers.applyDemo({ active: true, blocked: true });
         });
 
-        loadScenario(params.get('scenario') || 'single');
+        function runNonZeroOriginSelfTest() {
+          const S = window.OrreryStickers;
+          const prevHandler = S.onEvent;
+          const assertions = [];
+          const assert = (cond, msg) => {
+            if (!cond) throw new Error('SELFTEST FAIL: ' + msg);
+            assertions.push(msg);
+          };
+          // Simulate non-zero tight window at physical x=1054, y=168 with dpr=2.4 (os_scale=2.0, k=1.2)
+          const dpr = 2.4;
+          let winPos = { x: 1054 / dpr, y: 168 / dpr, w: 402, h: 291 };
+          const workArea = { x: 0, y: 0, width: 3840 / dpr, height: 2160 / dpr };
+          const dragEvents = [];
+          S.onEvent = (ev) => {
+            dragEvents.push(ev);
+            if (ev.type === 'drag_state' && ev.kind === 'card' && ev.dragging === true) {
+              S.beginDragArea({ ...workArea, windowX: winPos.x, windowY: winPos.y });
+            } else if (ev.type === 'resize') {
+              if (typeof ev.globalX === 'number' && typeof ev.globalY === 'number') {
+                winPos.x = ev.globalX;
+                winPos.y = ev.globalY;
+              } else if (typeof ev.deltaX === 'number' && typeof ev.deltaY === 'number') {
+                winPos.x += ev.deltaX;
+                winPos.y += ev.deltaY;
+              }
+              winPos.w = ev.width;
+              winPos.h = ev.height;
+            }
+          };
+          S.render({
+            agent: 'SampleBell',
+            provider: 'google',
+            items: [
+              { id: 's1', text: 'First question?', color: 'coral' },
+              { id: 's2', text: 'Second question?', color: 'blue' },
+              { id: 's3', text: 'Third question?', color: 'mint' },
+            ],
+          });
+          const el = (sel) => document.querySelector(sel);
+          const drag = (target, dx, dy) => {
+            const r = target.getBoundingClientRect();
+            const sx = Math.round(r.left + r.width / 2);
+            const sy = Math.round(r.top + r.height / 2);
+            target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, screenX: sx, screenY: sy, clientX: sx, clientY: sy }));
+            target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, screenX: sx + dx, screenY: sy + dy, clientX: sx + dx, clientY: sy + dy }));
+            target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, screenX: sx + dx, screenY: sy + dy, clientX: sx + dx, clientY: sy + dy }));
+          };
+          const checkInside = (tag) => {
+            for (const node of [el('.sticker-header'), el('.sticker-card[data-id="s1"]'), el('.sticker-card[data-id="s2"]'), el('.sticker-card[data-id="s3"]')]) {
+              const r = node.getBoundingClientRect();
+              assert(r.left >= -0.5 && r.right <= winPos.w + 0.5 && r.top >= -0.5 && r.bottom <= winPos.h + 0.5, `${tag} inside ${winPos.w}x${winPos.h}`);
+            }
+          };
+          drag(el('.sticker-card[data-id="s1"]'), 0, 210);
+          assert(S.getSnapshot().orderedIds.join(',') === 's2,s3,s1', 'reorder order');
+          assert(el('.sticker-card[data-id="s1"]').getBoundingClientRect().left === 0, 'reorder x=0 inside window');
+          checkInside('reorder');
+          drag(el('.sticker-card[data-id="s1"]'), -160, -20);
+          assert(S.getSnapshot().detachedIds.includes('s1') && el('.sticker-card[data-id="s1"]').getBoundingClientRect().left === 0, 'detach x=0');
+          checkInside('detach');
+          const r1 = el('.sticker-card[data-id="s1"]').getBoundingClientRect();
+          const r2 = el('.sticker-card[data-id="s2"]').getBoundingClientRect();
+          drag(el('.sticker-card[data-id="s2"]'), Math.round(r1.left - r2.left + 8), Math.round(r1.bottom + 3 - r2.top + 5));
+          assert(S.getSnapshot().chains.some(([a, b]) => a === 's1' && b === 's2'), 'snap chain');
+          checkInside('snap');
+          // Verify no expiry auto-close timers and reemitLayout works without losing cards/drafts
+          S.toggleExpand('s1');
+          const ta = el('.sticker-card[data-id="s1"] .sticker-reply-textarea');
+          ta.value = 'テスト下書き';
+          ta.dispatchEvent(new Event('input', { bubbles: true }));
+          const resizeBefore = dragEvents.filter((e) => e.type === 'resize').length;
+          S.reemitLayout();
+          const lastResize = dragEvents.filter((e) => e.type === 'resize').pop();
+          assert(dragEvents.filter((e) => e.type === 'resize').length === resizeBefore + 1 && typeof lastResize.dpr === 'number', 'reemitLayout emits resize with dpr');
+          assert(el('.sticker-card[data-id="s1"] .sticker-reply-textarea').value === 'テスト下書き', 'reemitLayout preserves draft');
+          S.setReplyStatus('s1', 'accepted');
+          assert(el('.sticker-card[data-id="s1"] .sticker-reply-textarea').value === '' && el('.sticker-card[data-id="s1"] .sticker-reply-textarea').readOnly, 'accepted clears draft and locks');
+          el('.sticker-card[data-id="s3"] .sticker-close-btn').click();
+          assert(S.getSnapshot().orderedIds.length === 0 && S.getSnapshot().detachedIds.length === 2, 'close dismisses only targeted card');
+          // Verify agent:null peer-only rendering (no via null, Remote only pill, no local custom portrait) & applyDemo contract
+          S.render({
+            agent: null,
+            items: [
+              { id: 'peer1', text: 'Cross-instance question', forwardedFrom: 'RemoteCustom@inst-2', forwardedProvider: 'anthropic', color: 'blue' },
+            ],
+          });
+          S.toggleExpand('peer1');
+          const peerCard = el('.sticker-card[data-id="peer1"]');
+          assert(S.getSnapshot().agent === null, 'agent:null stays null');
+          assert(!peerCard.querySelector('.sticker-relay'), 'peerOnly omits via text');
+          assert(!peerCard.querySelector('.sticker-reply'), 'forwarded omits reply input');
+          assert(peerCard.querySelector('.sticker-relay-btn').textContent === 'Remote only' && peerCard.querySelector('.sticker-relay-btn').disabled, 'peerOnly shows disabled Remote only pill');
+          assert(!peerCard.querySelector('.sticker-avatar-img'), 'peerOnly custom name does not load local custom portrait');
+          S.applyDemo({ active: true, blocked: false, users: [], hosts: ['inst-2'], words: ['RemoteCustom'], hideLocations: false });
+          assert(!el('.sticker-card[data-id="peer1"] .sticker-name').textContent.includes('RemoteCustom'), 'applyDemo active masks sender');
+          // Partial payload while Demo toggling fails closed
+          S.applyDemo({ active: true });
+          assert(S.getSnapshot().folded === true && el('.sticker-card[data-id="peer1"]').hidden === true, 'partial Demo active fails closed (folded+hidden)');
+          assert(el('.sticker-card[data-id="peer1"] .sticker-question').textContent === '' && el('.sticker-card[data-id="peer1"] .sticker-name').textContent === '', 'partial Demo active clears raw DOM text');
+          // Missing OrreryDemoMask fails closed even when blocked:false
+          const savedMaskApi = window.OrreryDemoMask;
+          window.OrreryDemoMask = undefined;
+          S.applyDemo({ active: true, blocked: false, users: [], hosts: ['inst-2'], words: ['RemoteCustom'], hideLocations: false });
+          assert(S.getSnapshot().folded === true && el('.sticker-card[data-id="peer1"] .sticker-question').textContent === '', 'missing OrreryDemoMask fails closed');
+          window.OrreryDemoMask = savedMaskApi;
+          S.applyDemo({ active: false, blocked: false, users: [], hosts: [], words: [], hideLocations: false });
+          assert(S.getSnapshot().folded === false && el('.sticker-card[data-id="peer1"]').hidden === false && el('.sticker-card[data-id="peer1"] .sticker-name').textContent === 'RemoteCustom@inst-2', 'applyDemo off restores unfolded card and sender');
+          S.onEvent = prevHandler;
+          return { ok: true, count: assertions.length, assertions };
+        }
+
+        window.runStickerSelfTest = runNonZeroOriginSelfTest;
+
+        if (params.get('selftest') === '1') {
+          let out;
+          try {
+            out = runNonZeroOriginSelfTest();
+          } catch (err) {
+            out = { ok: false, error: String(err && err.stack ? err.stack : err) };
+          }
+          window.OrreryStickers.onEvent = null;
+          const resEl = document.createElement('pre');
+          resEl.id = 'selftest-result';
+          resEl.textContent = JSON.stringify(out);
+          document.body.appendChild(resEl);
+          document.body.dataset.selftest = out.ok ? 'PASS' : 'FAIL';
+        } else {
+          loadScenario(params.get('scenario') || 'single');
+        }
       })();
     </script>
   </body>
