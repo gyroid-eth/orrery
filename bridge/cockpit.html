@@ -17166,7 +17166,8 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     const paths=entries.length?await uploadRemoteAttachments(tab,entries,active):[];
     const claude=vocab.program==='claude';
-    const references=paths.map(path=>(claude?'@':'')+path).join('\n')+(claude&&paths.at(-1)?.startsWith('./')?' ':'');
+    // Close Claude's @file picker before Enter, including absolute mobile paths.
+    const references=paths.map(path=>(claude?'@':'')+path).join('\n')+(claude&&paths.length?' ':'');
     const rawBody=[wantsSteer?draft.trim():draft,references].filter(Boolean).join('\n\n');
     const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,rawBody):null;
     if(documentQuote&&!formatted)throw new Error('The quote and input do not fit');

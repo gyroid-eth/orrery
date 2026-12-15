@@ -241,6 +241,34 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
     """)
 
 
+def test_remote_attachment_terminates_claude_file_completion():
+    run_node(functions('relayRemotePrompt') + r"""
+    const image='/workspace/.orrery-input-images/a.png',file='./.orrery-input-files/b.txt';
+    const uploadRemoteAttachments=async(tab,entries)=>entries;
+    const remoteTextRefusal=()=>'',trackPrompt=()=>({publish(){},cancel(){}});
+    let prepared;
+    const fetch=async(url,options)=>{
+      if(url.endsWith('/prepare'))prepared=JSON.parse(options.body).text;
+      return {ok:true,status:200,json:async()=>({intent:'i',confirmation:'c',state:'accepted'})};
+    };
+    (async()=>{
+      for(const [program,entries,expected] of [
+        ['claude',[image],'Draft\n\n@'+image+' '],
+        ['claude',[file],'Draft\n\n@'+file+' '],
+        ['claude',[file,image],'Draft\n\n@'+file+'\n@'+image+' '],
+        ['claude',[],'Draft'],
+        ['codex',[file,image],'Draft\n\n'+file+'\n'+image],
+      ]){
+        prepared=null;
+        await relayRemotePrompt({key:'Alpha',machine:'host'},{
+          draft:'Draft',entries,vocabulary:{program},session:{mode:'mobile_input'},
+        });
+        assert.equal(prepared,expected);
+      }
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
 def test_remote_send_freezes_the_reference_before_terminal_lookup():
     run_node(functions('sendRemoteTabPrompt', 'sendLivePrompt', 'relayRemoteBatch',
                        'relayRemotePrompt', 'finishLiveSend', constants=('NATIVE_QUEUE_PROGRAMS',)) + r"""
