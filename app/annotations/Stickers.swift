@@ -158,7 +158,7 @@ final class StickerStack: NSObject {
             guard let self, self.unfolded == nil else { return }
             let area = Self.screenArea(pointer) ?? self.visible
             guard area.width >= self.width && area.height >= self.totalHeight else { return }
-            self.visible = area
+            _ = self.moveReservation(to:area)
             self.arrange(at: NSPoint(x:origin.x,y:origin.y+self.header.frame.height))
         }
         bar.onClick = { [weak self] in
@@ -285,20 +285,28 @@ final class StickerStack: NSObject {
         lock.l_type = Int16(F_WRLCK)
         lock.l_whence = Int16(SEEK_SET)
         lock.l_len = 1
-        for side in [left,!left] {
+        // Fill both edges first, then work inwards in pairs of columns.
+        let columns = max(1,Int((visible.width+4)/96))
+        for column in 0..<columns {
+            // An unpaired center column has one lock regardless of approach.
+            let center = column == columns-1 && !columns.isMultiple(of:2)
+            let side = center || (column.isMultiple(of:2) ? left : !left)
+            let inset = CGFloat(column/2)*96
             for offset in 0..<rows {
                 let row = (preferred+offset)%rows
-                lock.l_start = off_t(row*2 + (side ? 0 : 1))
+                lock.l_start = off_t(((column/2)*rows+row)*2 + (side ? 0 : 1))
                 if fcntl(handle.fileDescriptor,F_SETLK,&lock) == 0 {
                     edgeSlot = handle
-                    frame.origin = NSPoint(x:side ? visible.minX : visible.maxX-frame.width,
+                    frame.origin = NSPoint(x:side ? visible.minX+inset : visible.maxX-frame.width-inset,
                                            y:visible.maxY-frame.height-CGFloat(row*46))
                     return frame
                 }
                 if errno != EACCES && errno != EAGAIN { return nil }
             }
         }
-        return nil
+        edgeSlot = handle
+        let point = Self.cascade(in:visible,size:frame.size,index:overflowIndex(handle))
+        return NSRect(x:point.x,y:point.y-frame.height,width:frame.width,height:frame.height)
     }
     private func toggleFold() {
         if unfolded != nil && StickerMask.shared.blocked { return }
@@ -356,7 +364,7 @@ final class StickerStack: NSObject {
                 detached = saved
                 return
             }
-            visible = larger
+            _ = moveReservation(to:larger)
         }
         below.removeAll()
         arrange()
@@ -605,6 +613,7 @@ final class StickerStack: NSObject {
     private func removeCard(_ id:String) {
         guard let panel = cards.removeValue(forKey:id) else { return }
         panel.orderOut(nil)
+        if lifted == id { lifted = nil }
         if selected == id { selected = nil }
         models.removeValue(forKey:id)
         stopTransition()
@@ -627,7 +636,37 @@ final class StickerStack: NSObject {
         guard fd >= 0 else { throw AnnotationError("Cannot reserve sticker space") }
         return FileHandle(fileDescriptor:fd,closeOnDealloc:true)
     }
-    private func placeBatch() throws {
+    // Use a separate byte range for overflow. Never reject a batch for lack of space.
+    private func overflowIndex(_ handle:FileHandle) -> Int {
+        var lock = flock()
+        lock.l_type = Int16(F_WRLCK)
+        lock.l_whence = Int16(SEEK_SET)
+        lock.l_len = 1
+        for index in 0..<256 {
+            lock.l_start = off_t(1_000_000_000 + index)
+            if fcntl(handle.fileDescriptor,F_SETLK,&lock) == 0 { return index }
+            if errno != EACCES && errno != EAGAIN { break }
+        }
+        return Int(getpid())
+    }
+
+    static func cascade(in area:NSRect, size:NSSize, index:Int) -> NSPoint {
+        let dx = max(0,area.width-size.width), dy = max(0,area.height-size.height)
+        let step = CGFloat(1 + index % max(1,Int(max(dx,dy)/32)))
+        return NSPoint(x:area.maxX-size.width-min(dx,step*32),y:area.maxY-min(dy,step*32))
+    }
+
+    private func moveReservation(to area:NSRect) -> NSPoint? {
+        guard area != visible else { return nil }
+        visible = area
+        guard placement != nil else { return nil }
+        // Close before reopening: POSIX record locks belong to the process.
+        edgeSlot = nil
+        placement = nil
+        return try? reserveBatch()
+    }
+
+    private func reserveBatch() throws -> NSPoint {
         let handle = try displayLock(suffix:"")
         let fd = handle.fileDescriptor
         let margin = min(10, visible.width-width)
@@ -647,8 +686,7 @@ final class StickerStack: NSObject {
                 lock.l_len = off_t(ceil(space)) + 10
                 if fcntl(fd, F_SETLK, &lock) == 0 {
                     placement = handle
-                    arrange(at: NSPoint(x: x, y: top-CGFloat(offset)))
-                    return
+                    return NSPoint(x:x,y:top-CGFloat(offset))
                 }
                 // Skip the occupied range. A racing unlock can clear it
                 // between the two calls, in which case advance one step.
@@ -661,13 +699,14 @@ final class StickerStack: NSObject {
             column += 1
             x -= stride
         }
-        throw AnnotationError("No room for another stack on this display")
+        placement = handle
+        return Self.cascade(in:visible,size:NSSize(width:width,height:totalHeight),index:overflowIndex(handle))
     }
 
     func show() throws {
         let path = ProcessInfo.processInfo.environment["ORRERY_PREFS_PATH"] ?? "~/.orrery/prefs.json"
         StickerMask.shared.observe(URL(fileURLWithPath:(path as NSString).expandingTildeInPath))
-        try placeBatch()
+        arrange(at:try reserveBatch())
         for panel in cards.values { panel.orderFrontRegardless() }
         header.orderFrontRegardless()
         guard header.isVisible && cards.values.allSatisfy({$0.isVisible}) else {
@@ -691,16 +730,19 @@ final class StickerStack: NSObject {
             result.origin.y = min(bounds.maxY-frame.height,max(frame.minY,bounds.minY))
             return result
         }
-        visible = area(for:header.frame)
-        if let saved = unfolded {
-            unfolded = clamp(saved,to:visible)
-            header.setFrame(clamp(header.frame,to:visible),display:false)
-        }
+        let previous = visible
+        let target = moveReservation(to:area(for:header.frame))
         // On a smaller display, detach overflow so each question can be reached.
         for item in ordered.reversed() where totalHeight > visible.height {
             detached.insert(item.id)
         }
-        arrange()
+        if var saved = unfolded {
+            if let target { saved.origin = NSPoint(x:target.x,y:target.y-saved.height) }
+            unfolded = clamp(saved,to:visible)
+            let slot = previous != visible ? foldedFrame() : nil
+            header.setFrame(slot ?? clamp(header.frame,to:visible),display:false)
+        }
+        arrange(at:target)
         for id in detached {
             guard let panel = cards[id] else { continue }
             let frame = clamp(panel.frame,to:area(for:panel.frame))

@@ -355,7 +355,6 @@ final class StickerReply: NSView, NSTextViewDelegate {
             case "accepted":
                 self.input.string = ""
                 self.selectedFiles = []
-                self.refresh("Sent")
                 self.accepted?()
             case "unknown":
                 self.refresh("Delivery unconfirmed. Check Reader.")

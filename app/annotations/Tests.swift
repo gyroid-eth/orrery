@@ -107,6 +107,12 @@ struct Tests {
         let line = "2行に折り返す長めの質問です。この内容で進めますか？"
         let payload = #"{"display":0,"seconds":5,"items":[{"id":"one","text":"\#(line)","eventID":"42","eventTime":"2026-01-02T12:00:00Z"},{"id":"two","text":"\#(line)"},{"id":"three","text":"短い質問"},{"id":"four","text":"\#(line)"}]}"#
         let request = try Request.parse(Data(payload.utf8), stickers: true)
+        let area = NSRect(x:-800,y:20,width:800,height:600)
+        let size = NSSize(width:402,height:570)
+        let positions = (0..<16).map { StickerStack.cascade(in:area,size:size,index:$0) }
+        try check(positions[0] != positions[1] && positions.allSatisfy {
+            area.contains(NSRect(x:$0.x,y:$0.y-size.height,width:size.width,height:size.height))
+        }, "overflow stacks must stagger inside the display")
         let noExpiry = payload.replacingOccurrences(of: #","seconds":5"#, with:"")
         _ = try Request.parse(Data(noExpiry.utf8), stickers:true)
         try reject("show without coordinates") { try Request.parse(Data(payload.utf8)) }
