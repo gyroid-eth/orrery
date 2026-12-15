@@ -9,7 +9,10 @@ final class StickerView: NSView {
     var header = false
     var card: StickerCard?
     var onMove: ((NSPoint, NSPoint, Bool) -> Void)?
+    var onSort: ((CGFloat,Bool) -> Bool)?
     var onClick: (() -> Void)?
+    private let portrait = NSRect(x:10,y:9,width:60,height:63)
+    private var sorting = false
     private var down: NSPoint?
     private var origin = NSPoint.zero
     private var moving = false
@@ -17,11 +20,13 @@ final class StickerView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: header ? .openHand : .pointingHand)
+        if !header { addCursorRect(portrait, cursor:.openHand) }
     }
 
     func begin(_ point: NSPoint) {
         down = point
         origin = window?.frame.origin ?? .zero
+        sorting = !header && portrait.contains(NSPoint(x:point.x-origin.x,y:origin.y+bounds.height-point.y))
         moving = false
     }
     func move(_ point: NSPoint, ended: Bool) {
@@ -30,6 +35,7 @@ final class StickerView: NSView {
         if hypot(dx,dy) >= 5 { moving = true }
         if ended { down = nil }
         if moving {
+            if sorting && onSort?(point.y,ended) == true { return }
             onMove?(NSPoint(x: origin.x+dx, y: origin.y+dy), point, ended)
         } else if ended {
             onClick?()
@@ -66,10 +72,9 @@ final class StickerView: NSView {
         }
         if header {
             text(titleText,34,10,15,.white)
-            text(subtitle,bounds.width-113,12,12,sub)
         } else if let model = self.card {
             if subtitle == model.sender {
-                model.heading.draw(with:NSRect(x:76, y:11, width:bounds.width-112, height:model.questionY-11),
+                model.heading.draw(with:NSRect(x:76, y:11, width:model.headingWidth, height:model.questionY-11),
                                    options:[.usesLineFragmentOrigin,.usesFontLeading])
             } else {
                 text(subtitle,76,11,13,sub)
@@ -83,7 +88,9 @@ final class StickerStack: NSObject {
     let header: NSPanel
     private(set) var cards: [String:NSPanel] = [:]
     private(set) var detached = Set<String>()
-    private let items: [Note]
+    private var items: [Note]
+    private(set) var replies: StickerReplies?
+    private var expired = false
     private let agent: String?
     private var visible: NSRect
     private let width: CGFloat
@@ -91,6 +98,7 @@ final class StickerStack: NSObject {
     private var placement: FileHandle?
     private var finished = false
     private(set) var readerAvailable: Bool
+    private let receiver: String?
     var report: (([String:Any]) -> Void)?
     var end: (() -> Void)?
     var openReader: (String,Note) -> Bool = StickerLink.open
@@ -107,7 +115,8 @@ final class StickerStack: NSObject {
 
     init(items: [Note], agent: String?, screen: NSScreen, provider: String? = nil) throws {
         self.agent = agent
-        readerAvailable = agent != nil && StickerLink.receiver() != nil
+        receiver = agent == nil ? nil : StickerLink.receiver()
+        readerAvailable = receiver != nil
         if agent == nil {
             guard items.count == 1, let item = items.first, item.forwardedFrom != nil,
                   item.file == nil, item.eventID == nil, item.eventTime == nil else {
@@ -122,6 +131,19 @@ final class StickerStack: NSObject {
         header = Overlay.panel(NSRect(x:visible.maxX-width-10,y:visible.maxY-54,width:width,height:42),
                                title:"ORRERY stickers", passive:false)
         super.init()
+        if items.contains(where: { $0.forwardedFrom == nil }) {
+            replies = StickerReplies(agent)
+            replies?.updated = { [weak self] face in
+                guard let self else { return }
+                for (id,model) in self.models where !model.forwarded {
+                    model.reply?.refresh()
+                    if let face {
+                        model.face.face = face
+                        self.cards[id]?.contentView?.needsDisplay = true
+                    }
+                }
+            }
+        }
         let bar = attach(header)
         bar.header = true
         bar.toolTip = "Drag the stack or click to gather all its questions."
@@ -154,9 +176,10 @@ final class StickerStack: NSObject {
             view.subtitle = model.sender
             view.accent = (item.color ?? .gold).color
             view.toolTip = model.forwarded ? "Sender and provider reported by " + agent :
-                "Click for details. Drag out to separate or drop on the header to return."
+                "Drag the portrait to reorder. Drag the body to separate. Click for details and reply."
             view.setAccessibilityLabel(item.text)
             view.onMove = { [weak self] origin, pointer, done in self?.move(item.id,origin,pointer,done) }
+            view.onSort = { [weak self] y,done in self?.sort(item.id, at:y, ended:done) ?? false }
             view.onClick = { [weak self] in self?.toggle(item.id) }
             let close = CloseButton(frame:NSRect(x:width-34,y:5,width:30,height:30))
             close.title = "Dismiss \(item.id)"
@@ -181,7 +204,7 @@ final class StickerStack: NSObject {
                 model.actions[1].invoke = { [weak self] in self?.reveal(path, item:item) }
             }
         }
-        reservedHeight = totalHeight + (models.values.map(\.extra).max() ?? 0)
+        reservedHeight = totalHeight + (models.values.map(\.maximumExtra).max() ?? 0)
         guard totalHeight <= visible.height else {
             throw AnnotationError("Not enough room. Shorten the questions or send fewer stickers.")
         }
@@ -202,9 +225,7 @@ final class StickerStack: NSObject {
         var y = min(visible.maxY,max(top.y,visible.minY+totalHeight))
         let bar = header.contentView as? StickerView
         let name = "Questions   \(cards.count)"
-        let hint = detached.isEmpty ? "Drag to move all" : "Click to regroup"
         if bar?.titleText != name { bar?.titleText = name }
-        if bar?.subtitle != hint { bar?.subtitle = hint }
         if header.frame.minX != x || header.frame.maxY != y {
             header.setFrameTopLeftPoint(NSPoint(x:x,y:y))
         }
@@ -236,6 +257,20 @@ final class StickerStack: NSObject {
             header.orderFrontRegardless()
         }
         report?(["status":"grouped"])
+    }
+    private func sort(_ id:String, at y:CGFloat, ended:Bool) -> Bool {
+        guard !detached.contains(id), let from = items.firstIndex(where: { $0.id == id }) else { return false }
+        stopTransition()
+        // Compare actual midpoints, including the height of an expanded draft.
+        let rest = ordered.filter { $0.id != id }
+        guard !rest.isEmpty else { return false }
+        let before = rest.first { y > (cards[$0.id]?.frame.midY ?? 0) }
+        let item = items.remove(at:from)
+        let index = items.firstIndex { $0.id == before?.id } ?? items.count
+        items.insert(item,at:index)
+        if index != from { arrange() }
+        if ended { report?(["status":"reordered","ids":ordered.map(\.id)]) }
+        return true
     }
     private func move(_ id:String, _ origin:NSPoint, _ pointer:NSPoint, _ ended:Bool) {
         guard let panel = cards[id] else { return }
@@ -270,28 +305,45 @@ final class StickerStack: NSObject {
         }
     }
 
+    private func makeRoom(_ id:String) {
+        guard !detached.contains(id), let model = models[id], let panel = cards[id] else { return }
+        let height = ordered.reduce(header.frame.height) { $0 + (models[$1.id]?.collapsed ?? 0) + 3 }
+        guard height + model.extra > visible.height else { return }
+        // Keep every close button reachable, even when a draft gains lines.
+        detached.insert(id)
+        arrange()
+        let x = header.frame.minX > visible.midX ? visible.minX : visible.maxX-width
+        panel.setFrameTopLeftPoint(NSPoint(x:x,y:visible.maxY))
+        if header.isVisible { panel.orderFrontRegardless() }
+    }
+
     private func toggle(_ id: String) {
         guard let model = models[id], let panel = cards[id] else { return }
         stopTransition()
         let old = selected
         let next = old == id ? nil : id
-        if next != nil && !detached.contains(id) {
-            let height = ordered.reduce(header.frame.height) { $0 + (models[$1.id]?.collapsed ?? 0) + 3 }
-            if height + model.extra > visible.height {
-                // Keep every close button reachable on small displays.
-                detached.insert(id)
-                arrange()
-                let x = header.frame.minX > visible.midX ? visible.minX : visible.maxX-width
-                panel.setFrameTopLeftPoint(NSPoint(x:x,y:visible.maxY))
-                if header.isVisible { panel.orderFrontRegardless() }
-            }
-        }
         selected = next
+        if next != nil, !model.forwarded, model.reply == nil, let replies, let view = panel.contentView {
+            let frame = NSRect(x:18,y:model.replyY,width:width-36,height:StickerReply.minimum)
+            let editor = StickerReply(frame:frame,channel:replies,question:model.question.string)
+            editor.changed = { [weak self] in self?.checkExpiry() }
+            editor.resized = { [weak self] in
+                guard let self, self.selected == id else { return }
+                self.stopTransition()
+                self.makeRoom(id)
+                self.apply([id],progress:1,opacity:1)
+            }
+            model.reply = editor
+            view.addSubview(editor)
+        }
+        if next != nil { makeRoom(id) }
         if next != nil, agent != nil { model.actions[0].setReaderAvailable(readerAvailable, relay:model.forwarded) }
         let changed = [old,next].compactMap { $0 }
         for key in changed {
             guard let card = models[key] else { continue }
             card.expanded = next == key
+            card.reply?.isHidden = true
+            if !card.expanded { cards[key]?.makeFirstResponder(nil) }
             (cards[key]?.contentView as? StickerView)?.subtitle = card.sender
             for action in card.actions { action.isHidden = true }
         }
@@ -348,6 +400,8 @@ final class StickerStack: NSObject {
             }
             if panel.frame != frame { panel.setFrame(frame, display:false) }
             card.reveal = card.expanded ? min(1,max(0,opacity)) : 0
+            card.reply?.isHidden = card.reveal == 0
+            card.reply?.alphaValue = card.reveal
             for button in card.actions {
                 button.isHidden = card.reveal == 0
                 button.alphaValue = card.reveal
@@ -371,7 +425,7 @@ final class StickerStack: NSObject {
         stopTransition()
         detached.remove(id)
         report?(["status":"dismissed","id":id])
-        if cards.isEmpty { finish("dismissed") } else { arrange() }
+        if cards.isEmpty { finish("dismissed") } else { arrange(); checkExpiry() }
     }
     // Each helper owns one batch. Claim the initial vertical span so that
     // simultaneous agents do not cover each other's questions. The empty
@@ -423,11 +477,17 @@ final class StickerStack: NSObject {
         guard header.isVisible && cards.values.allSatisfy({$0.isVisible}) else {
             throw AnnotationError("Cannot display stickers")
         }
+        replies?.bind(receiver)
         timer = Timer.scheduledTimer(withTimeInterval:TimeInterval(seconds),repeats:false) { [weak self] _ in
-            self?.finish("expired")
+            self?.expired = true
+            self?.checkExpiry()
         }
         NotificationCenter.default.addObserver(self,selector:#selector(changed),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(changed),name:NSWorkspace.activeSpaceDidChangeNotification,object:nil)
+    }
+    private func checkExpiry() {
+        guard expired, !models.values.contains(where: { $0.reply?.hasDraft == true }) else { return }
+        finish("expired")
     }
     @objc private func changed(_ note:Notification) { finish("layout_changed") }
     func finish(_ reason:String) {

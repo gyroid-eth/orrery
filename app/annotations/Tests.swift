@@ -148,6 +148,17 @@ struct Tests {
         let source = root.appendingPathComponent("app/annotations/Tests.swift")
         items[0].file = source.path
         let stack = try StickerStack(items: items, agent: "Agent", screen: screen)
+        var drafts = [[String:Any]]()
+        var finishSend: StickerReplies.Completion?
+        stack.replies?.exchange = { _, request, done in
+            if request["pin"] == nil {
+                done(["status":"ready","pin":"original"])
+            } else {
+                drafts.append(request)
+                finishSend = done
+            }
+        }
+        stack.replies?.bind("/fixture/22.sock")
         var revealed: URL?
         stack.revealFile = { revealed = $0 }
         defer { stack.finish("test") }
@@ -230,12 +241,62 @@ struct Tests {
                   "expansion did not settle")
         try check(opened.isEmpty && revealed == nil, "expansion opened a destination")
         try checkLayout()
+        guard let reply = card.card?.reply else { throw AnnotationError("missing inline editor") }
+        try check(!reply.send.isEnabled && !reply.isHidden && first.canBecomeKey, "idle reply")
+        let idleHeight = first.frame.height
+        try check(reply.frame.height == 52 && reply.send.frame.width == reply.send.frame.height &&
+                  reply.attach.frame.maxX < reply.send.frame.minX, "one-line composer")
+        reply.input.string = String(repeating:"wrapped draft ",count:100)
+        reply.refresh()
+        try check(reply.frame.height > 52 && reply.frame.height <= 112 && first.frame.height > idleHeight,
+                  "long answer must grow to a bounded height")
+        reply.input.string = "OK"
+        reply.refresh()
+        try check(first.frame.height == idleHeight, "did not shrink after editing")
+        reply.input.string = "Line one\nLine two"
+        reply.refresh()
+        let multilineHeight = first.frame.height
+        try check(multilineHeight > idleHeight, "newline did not grow")
+        reply.addFiles([source,source])
+        try check(reply.paths == [source.path] && reply.send.isEnabled && first.frame.height == multilineHeight + 36,
+                  "attachment selection")
+        reply.removeButtons[0].performClick(nil)
+        try check(reply.paths.isEmpty && first.frame.height == multilineHeight, "remove attachment")
+        let files = ["Annotation","StickerCard","Stickers","Overlay","Tests"].map {
+            source.deletingLastPathComponent().appendingPathComponent($0 + ".swift")
+        }
+        reply.addFiles(files)
+        try check(reply.removeButtons.count == 5 && first.frame.height == multilineHeight + 100 &&
+                  !reply.attach.isEnabled, "attachment rows")
+        reply.removeButtons[2].performClick(nil)
+        try check(reply.paths == [0,1,3,4].map { files[$0].path }, "wrong attachment removed")
+        for _ in 0..<4 { reply.removeButtons[0].performClick(nil) }
+        reply.addFiles([source])
+        func reorder(_ y:CGFloat) {
+            let x = first.frame.minX + 39
+            card.begin(NSPoint(x:x,y:first.frame.maxY-30))
+            card.move(NSPoint(x:x,y:y),ended:true)
+        }
+        if stack.detached.isEmpty {
+            reorder(second.frame.midY-1)
+            try check(first.frame.maxY < second.frame.minY && stack.detached.isEmpty, "portrait sort down")
+            reorder(header.frame.midY)
+            try checkLayout()
+        }
+        try check(reply.paths == [source.path] && reply.input.string.contains("two") && drafts.isEmpty, "draft moved")
+        for control in [card.card!.actions[0],reply.attach,reply.send,reply.removeButtons[0]] {
+            let point = control.convert(NSPoint(x:control.bounds.midX,y:control.bounds.midY),to:nil)
+            try check(card.hitTest(point) === control, "missed action " + control.title)
+        }
+        try check(!first.isKeyWindow && card.card!.actions[0].frame.maxX <= card.bounds.width-34,
+                  "activated panel or covered close button")
         card.card!.actions[0].performClick(nil)
         card.card!.actions[1].performClick(nil)
         try check(revealed == source && stack.readerAvailable, "destination")
         drag(other,0,0)
         stack.stopTransition()
         try check(stack.selected == "two" && first.frame.height == compact, "only one expansion")
+        try check(other.card!.reply == nil && reply.isHidden, "remote reply or leaked draft")
         try check(other.card!.actions[0].title == "Relay Reader", "ambiguous relay destination")
         other.card!.actions[0].performClick(nil)
         try check(opened == ["Agent/42","Agent/-"], "wrong Reader target")
@@ -246,6 +307,28 @@ struct Tests {
         drag(other,0,0)
         stack.stopTransition()
         try check(stack.selected == nil && !stack.animating, "collapse")
+        reply.submit()
+        try check(drafts.isEmpty, "hidden reply was sent")
+        drag(card,0,0)
+        stack.stopTransition()
+        try check(first.makeFirstResponder(reply.input), "cannot focus reply")
+        let shortcut = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,
+            timestamp:0,windowNumber:first.windowNumber,context:nil,characters:"\r",
+            charactersIgnoringModifiers:"\r",isARepeat:false,keyCode:36)!
+        try check(reply.input.performKeyEquivalent(with:shortcut) && drafts.count == 1, "reply shortcut")
+        reply.submit()
+        try check(drafts.count == 1 && drafts[0]["pin"] as? String == "original" &&
+                  drafts[0]["paths"] as? [String] == [source.path] &&
+                  drafts[0]["question"] as? String == items[0].text && drafts[0]["session"] as? String == "Agent",
+                  "wrong destination, attachment or duplicate")
+        finishSend?(["status":"refused"])
+        try check(!reply.locked && reply.hasDraft && reply.paths == [source.path], "refusal lost draft")
+        reply.send.performClick(nil)
+        try check(drafts.count == 2, "send button")
+        finishSend?(["status":"accepted"])
+        try check(!reply.hasDraft && reply.locked, "accepted draft retained")
+        drag(card,0,0)
+        stack.stopTransition()
         for item in request.items {
             let close = stack.cards[item.id]!.contentView!.subviews.compactMap { $0 as? CloseButton }.first!
             close.performClick(nil)
@@ -253,7 +336,7 @@ struct Tests {
             try checkLayout()
         }
         try check(closed == 1 && !header.isVisible && opened.count == 2, "dismiss opened Reader")
-        print("PASS 4 stickers: measured layout, move, detach, return, gather, Reader targets, dismiss")
+        print("PASS 4 stickers: layout, reorder, detach, gather, Reader, drafts, files, send, dismiss")
     }
 
     // WindowServer resolves a real hit target, without injecting an input event.

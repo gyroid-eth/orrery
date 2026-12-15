@@ -7355,6 +7355,13 @@ if(soloSession){
   }
   const tauriEvents=window.__TAURI__&&window.__TAURI__.event;
   if(tauriEvents&&typeof tauriEvents.listen==='function'){
+    // Only the native editor bridge calls this. A navigation event cannot send.
+    window.orreryStickerRequest=async (request,ack)=>{
+      if(!/^sticker-ack-[a-f0-9]{32}$/i.test(ack))return;
+      let result={status:'unknown'};
+      try{result=await sendStickerReply(request);}catch{}
+      await tauriEvents.emit(ack,result);
+    };
     tauriEvents.listen('orrery://sticker-reader',event=>openStickerReader(event.payload))
       .catch(()=>{/* The desktop app may not support sticker navigation. */});
     tauriEvents.listen('orrery://pane-window-closed',event=>{
@@ -16806,6 +16813,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           continue;
         }
         if(readerApproval?.question(target)){
+          if(options.sticker){problem='Use Reader for approvals';continue;}
           if(options.pendingPrompt){problem='Terminal changed';continue;}
           if(documentQuote){problem='Remove the document quote before answering this question';continue;}
           if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(target,record.draft);
@@ -16945,6 +16953,52 @@ function releaseComposerTarget(name){
   const wasDetached=composerAttaching.get(name);
   if(composerAttaching.delete(name)&&activeSession()!==name&&
      !splitSessions.includes(name)&&pendingJump!==name)detachSession(name,wasDetached);
+}
+// Match the roster URL, including its cache key. Only a non-bundled
+// portrait needs a thumbnail, once when the stack is presented.
+async function stickerPortrait(name){
+  if(bundledPortraitName(name))return {};
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),2000);
+  try{
+    const res=await fetch(localPortraitUrl(name,{v:4,hi:true}),{signal:abort.signal});
+    if(!res.ok||res.headers.get('content-type')?.split(';')[0]!=='image/png')return {};
+    const bitmap=await createImageBitmap(await res.blob());
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=64;
+    try{canvas.getContext('2d').drawImage(bitmap,0,0,64,64);}finally{bitmap.close();}
+    return {face:canvas.toDataURL('image/png').split(',')[1]};
+  }catch{return {};}finally{clearTimeout(timer);}
+}
+async function sendStickerReply({session:name,pin,text,question,paths}){
+  const agent=currentAgentNamed(name);
+  if(soloSession||OrreryDemo.on||!agent||agent.name!==name||remoteTabs.has(name))
+    return {status:'unavailable'};
+  const {mail_instance_id,mail_agent_id,created}=agent;
+  const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent)&&
+    (created||(mail_instance_id&&Number.isSafeInteger(mail_agent_id)));
+  const vocabulary=composerVocabulary(name);
+  const signature=JSON.stringify([name,mail_instance_id,mail_agent_id,created,vocabulary.program]);
+  if(pin===undefined)return {...(allowed?{status:'ready',pin:signature}:{status:'unavailable'}),...await stickerPortrait(name)};
+  if(!allowed)return {status:'unavailable'};
+  if(pin!==signature)return {status:'changed'};
+  if(promptBusy||promptFiles.pending||heldPrompt)return {status:'busy'};
+  if(typeof text!=='string'||typeof question!=='string'||!question.trim()||/[\r\n]/u.test(question)||
+     !Array.isArray(paths)||paths.length>5||(!text.trim()&&!paths.length)||new Set(paths).size!==paths.length||
+     paths.some(path=>typeof path!=='string'||!/^\/[^/\x00-\x1f\x7f-\x9f][^\x00-\x1f\x7f-\x9f]*$/u.test(path))||
+     /[\x00-\x08\x0b-\x1f\x7f]/u.test(text)||inspectPrompt(text,vocabulary))return {status:'invalid'};
+  const entries=paths.map(path=>({path,name:path.split('/').pop(),kind:'file'}));
+  const record={name,mail_instance_id,mail_agent_id,created,vocabulary,draft:text,
+    target:namedComposerTarget(name)};
+  let approval=false;
+  const valid=target=>{
+    approval=Boolean(readerApproval?.question(target));
+    return !approval&&sameRecipient(record,target);
+  };
+  const compose=body=>'[Sticker] '+question+'\n\n'+body;
+  const [result]=await sendPreparedPrompt([record],text,compose,valid,entries,true,null,null,
+    {manageDraft:false,quiet:true,sticker:true});
+  if(approval)return {status:'approval'};
+  return {status:result?.status||'unknown'};
 }
 function readRemoteEntryBase64(file){
   return new Promise((resolve,reject)=>{

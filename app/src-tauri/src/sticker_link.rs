@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const LIMIT: usize = 512;
 
-fn destination(bytes: &[u8]) -> Option<Value> {
+pub(super) fn destination(bytes: &[u8]) -> Option<Value> {
     if bytes.len() > LIMIT {
         return None;
     }
@@ -55,14 +55,14 @@ fn destination(bytes: &[u8]) -> Option<Value> {
     Some(value)
 }
 
-struct SocketPath(PathBuf);
+pub(super) struct SocketPath(pub(super) PathBuf);
 impl Drop for SocketPath {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
     }
 }
 
-fn bind(dir: &Path) -> io::Result<(UnixDatagram, SocketPath)> {
+pub(super) fn socket_path(dir: &Path, extension: &str) -> io::Result<PathBuf> {
     DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     let meta = fs::symlink_metadata(dir)?;
     if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
@@ -71,11 +71,16 @@ fn bind(dir: &Path) -> io::Result<(UnixDatagram, SocketPath)> {
             "Private directory required",
         ));
     }
-    let path = dir.join(format!("{}.sock", std::process::id()));
+    let path = dir.join(format!("{}.{extension}", std::process::id()));
     // Only replace a stale socket for this PID. Never remove a regular file.
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_socket()) {
         fs::remove_file(&path)?;
     }
+    Ok(path)
+}
+
+fn bind(dir: &Path) -> io::Result<(UnixDatagram, SocketPath)> {
+    let path = socket_path(dir, "sock")?;
     let socket = UnixDatagram::bind(&path)?;
     Ok((socket, SocketPath(path)))
 }
@@ -112,6 +117,9 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
         })?;
     app.manage(path);
+    if let Err(err) = super::sticker_reply::start(app, &dir) {
+        eprintln!("Sticker replies unavailable: {err}");
+    }
     Ok(())
 }
 

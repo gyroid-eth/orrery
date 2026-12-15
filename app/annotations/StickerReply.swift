@@ -1,0 +1,321 @@
+import AppKit
+
+// Each batch pins the same local agent at presentation, before a user starts
+// typing. Only the editor can supply text or file paths. No fields in a Note
+// can populate an answer or press Send.
+final class StickerReplies {
+    typealias Completion = ([String:String]) -> Void
+    let agent: String
+    private var pin: String?
+    private var socketPath: String?
+    var exchange: (String, [String:Any], @escaping Completion) -> Void = StickerReplies.exchangeRequest
+    var updated: ((NSImage?) -> Void)?
+    var ready: Bool { pin != nil }
+    init(_ agent:String) { self.agent = agent }
+
+    func bind(_ path:String?) {
+        guard socketPath == nil, let path else { return }
+        let destination = (path as NSString).deletingPathExtension + ".reply"
+        socketPath = destination
+        exchange(destination, ["session":agent]) { [weak self] response in
+            if response["status"] == "ready", let key = response["pin"], !key.isEmpty { self?.pin = key }
+            let face = response["face"].flatMap { Data(base64Encoded:$0) }.flatMap(NSImage.init(data:))
+            self?.updated?(face)
+        }
+    }
+
+    func send(_ question:String, text:String, paths:[String], completion:@escaping (String)->Void) {
+        guard let pin, let socketPath else { completion("unavailable"); return }
+        exchange(socketPath, ["session":agent, "pin":pin, "text":text, "paths":paths, "question":question]) {
+            completion($0["status"] ?? "unknown")
+        }
+    }
+
+    private static func exchangeRequest(_ path:String, _ fields:[String:Any], _ completion:@escaping Completion) {
+        var payload = fields
+        payload["nonce"] = UUID().uuidString.replacingOccurrences(of:"-",with:"")
+        guard let data = try? JSONSerialization.data(withJSONObject:payload), data.count <= 65536 else {
+            completion(["status":"invalid"]); return
+        }
+        DispatchQueue.global(qos:.userInitiated).async {
+            let response = request(path,data)
+            DispatchQueue.main.async { completion(response) }
+        }
+    }
+
+    private static func request(_ path:String, _ data:Data) -> [String:String] {
+        let offline = ["status":"unavailable"]
+        guard let pid = Int32(((path as NSString).lastPathComponent as NSString).deletingPathExtension),
+              let app = NSRunningApplication(processIdentifier:pid),
+              app.bundleIdentifier == "com.orrery.app", app.executableURL?.lastPathComponent == "orrery"
+              else { return offline }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return offline }
+        defer { close(fd) }
+        var flag:Int32 = 1, timeout = timeval(tv_sec:32,tv_usec:0)
+        guard setsockopt(fd,SOL_SOCKET,SO_NOSIGPIPE,&flag,4) == 0,
+              setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size)) == 0,
+              setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size)) == 0
+              else { return offline }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        let raw = Array(path.utf8) + [0]
+        guard raw.count <= MemoryLayout.size(ofValue:address.sun_path) else { return offline }
+        withUnsafeMutableBytes(of:&address.sun_path) { $0.copyBytes(from:raw) }
+        let connected = withUnsafePointer(to:&address) { p in
+            p.withMemoryRebound(to:sockaddr.self,capacity:1) {
+                connect(fd,$0,socklen_t(MemoryLayout<sockaddr_un>.size)) == 0
+            }
+        }
+        var peer:pid_t = 0, size = socklen_t(MemoryLayout<pid_t>.size)
+        guard connected, getsockopt(fd,SOL_LOCAL,LOCAL_PEERPID,&peer,&size) == 0, peer == pid else { return offline }
+        let sent = data.withUnsafeBytes { Darwin.write(fd,$0.baseAddress,$0.count) }
+        guard sent == data.count else { return offline }
+        shutdown(fd,SHUT_WR)
+        var bytes = Data(), buffer = [UInt8](repeating:0,count:1024)
+        while bytes.count <= 32768 {
+            let count = read(fd,&buffer,buffer.count)
+            if count <= 0 { break }
+            bytes.append(contentsOf:buffer.prefix(count))
+        }
+        return (try? JSONDecoder().decode([String:String].self, from:bytes)) ?? ["status":"unknown"]
+    }
+}
+
+final class ReplyText: NSTextView {
+    var submit: (() -> Void)?
+    override var needsPanelToBecomeKey: Bool { true }
+    override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+    override func performKeyEquivalent(with event:NSEvent) -> Bool {
+        guard window?.firstResponder === self, event.modifierFlags.intersection([.command,.option,.control,.shift]) == .command,
+              !hasMarkedText() else { return super.performKeyEquivalent(with:event) }
+        switch event.charactersIgnoringModifiers {
+        case "\r": submit?()
+        case "a": selectAll(nil)
+        case "c": copy(nil)
+        case "v": pasteAsPlainText(nil)
+        case "x": cut(nil)
+        case "z": undoManager?.undo()
+        default: return super.performKeyEquivalent(with:event)
+        }
+        return true
+    }
+}
+
+final class StickerReply: NSView, NSTextViewDelegate {
+    static let minimum: CGFloat = 52
+    // Three rows of files, up to ~four lines of text, and a delivery status.
+    static let maximum: CGFloat = minimum + 100 + 60 + 20
+    let input = ReplyText()
+    let send = StickerAction("Send reply")
+    let attach = StickerAction("Attach files")
+    private(set) var removeButtons = [StickerAction]()
+    private let files = NSView()
+    private let status = NSTextField(labelWithString:"")
+    private let channel: StickerReplies
+    private let question: String
+    private(set) var paths = [String]() { didSet { if paths != oldValue { updateFiles() } } }
+    private(set) var locked = false
+    var changed: (() -> Void)?
+    var resized: (() -> Void)?
+    var hasDraft: Bool { !input.string.isEmpty || !paths.isEmpty || picking }
+    private var picking = false
+    override var isFlipped: Bool { true }
+    override var needsPanelToBecomeKey: Bool { true }
+    override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+    override func mouseDown(with event:NSEvent) {
+        if !locked { window?.makeFirstResponder(input) }
+    }
+    override func mouseUp(with event:NSEvent) {}
+
+    init(frame:NSRect, channel:StickerReplies, question:String) {
+        self.channel = channel
+        self.question = question
+        super.init(frame:frame)
+        let w = frame.width
+        status.frame = NSRect(x:0,y:0,width:w-2,height:18)
+        status.font = .systemFont(ofSize:12,weight:.semibold)
+        status.lineBreakMode = .byTruncatingMiddle
+        addSubview(status)
+        addSubview(files)
+        let scroll = NSScrollView(frame:NSRect(x:41,y:16,width:w-88,height:20))
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        input.frame = scroll.contentView.bounds
+        input.isRichText = false
+        input.importsGraphics = false
+        input.allowsUndo = true
+        input.drawsBackground = false
+        input.font = .systemFont(ofSize:14)
+        input.textColor = .white
+        input.insertionPointColor = .white
+        input.isAutomaticQuoteSubstitutionEnabled = false
+        input.isAutomaticDashSubstitutionEnabled = false
+        input.isVerticallyResizable = true
+        input.isHorizontallyResizable = false
+        input.autoresizingMask = [.width]
+        input.textContainer?.widthTracksTextView = true
+        input.textContainer?.containerSize = NSSize(width:input.frame.width,height:CGFloat.greatestFiniteMagnitude)
+        input.delegate = self
+        input.setAccessibilityLabel("Reply to " + channel.agent)
+        input.toolTip = "Return for a new line. ⌘↵ to send."
+        scroll.documentView = input
+        addSubview(scroll)
+        send.isSend = true
+        attach.symbol("paperclip", help:"Attach up to five files")
+        send.symbol("arrow.up", help:"Send reply to " + channel.agent + " (⌘↵)")
+        send.setAccessibilityLabel("Send reply to " + channel.agent)
+        for button in [attach,send] { addSubview(button) }
+        attach.invoke = { [weak self] in self?.chooseFiles() }
+        send.invoke = { [weak self] in self?.submit() }
+        input.submit = send.invoke
+        refresh()
+    }
+    required init?(coder:NSCoder) { nil }
+
+    override func draw(_ dirtyRect:NSRect) {
+        let inset: CGFloat = status.isHidden ? 0 : 20
+        let rect = NSRect(x:0.5,y:inset+0.5,width:bounds.width-1,height:bounds.height-1-inset)
+        let box = NSBezierPath(roundedRect:rect,xRadius:23,yRadius:23)
+        NSColor(srgbRed:0.092,green:0.123,blue:0.168,alpha:1).setFill()
+        box.fill()
+        NSColor.white.withAlphaComponent(0.17).setStroke()
+        box.stroke()
+        if input.string.isEmpty && !locked, let font = input.font {
+            ("Write a reply" as NSString).draw(at:NSPoint(x:46,y:bounds.height-35),
+                withAttributes:[.font:font, .foregroundColor:NSColor.white.withAlphaComponent(0.5)])
+        }
+    }
+    private func fitContent() {
+        guard let scroll = input.enclosingScrollView, let layout = input.layoutManager,
+              let text = input.textContainer else { return }
+        layout.ensureLayout(for:text)
+        let end = max(layout.usedRect(for:text).maxY,layout.extraLineFragmentRect.maxY)
+        let lines = min(80,max(20,ceil(end)))
+        let top:CGFloat = status.isHidden ? 0 : 20
+        let offset = top + (paths.isEmpty ? 0 : files.frame.height + 10)
+        let h = Self.minimum + offset + lines - 20
+        let resizedEditor = h != frame.height
+        if resizedEditor { setFrameSize(NSSize(width:bounds.width,height:h)) }
+        files.setFrameOrigin(NSPoint(x:14,y:top+11))
+        attach.frame = NSRect(x:5,y:h-45,width:38,height:38)
+        send.frame = NSRect(x:bounds.width-45,y:h-45,width:38,height:38)
+        let frame = NSRect(x:41,y:offset+16,width:bounds.width-88,height:lines)
+        if scroll.frame != frame {
+            scroll.frame = frame
+            input.scrollRangeToVisible(input.selectedRange())
+        }
+        if resizedEditor { resized?() }
+    }
+    func textDidChange(_ notification:Notification) { refresh(); changed?() }
+    func refresh(_ message:String? = nil) {
+        if locked && message == nil { return }
+        let ready = channel.ready && !locked && !picking && (!paths.isEmpty || !input.string.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+        status.isHidden = channel.ready && message == nil
+        status.stringValue = message ?? (channel.ready ? "" : "Replies unavailable")
+        status.textColor = Ink.gold.color
+        status.toolTip = status.stringValue
+        send.isEnabled = ready
+        attach.isEnabled = !locked && !picking && paths.count < 5
+        for button in removeButtons { button.isEnabled = !locked && !picking }
+        input.isEditable = !locked
+        fitContent()
+        needsDisplay = true
+    }
+
+    private func chooseFiles() {
+        guard !locked, !picking, let window else { return }
+        picking = true
+        refresh()
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.prompt = "Attach"
+        panel.beginSheetModal(for:window) { [weak self] result in
+            guard let self else { return }
+            self.picking = false
+            self.addFiles(result == .OK ? panel.urls : [])
+        }
+    }
+    func addFiles(_ urls:[URL]) {
+        guard !locked else { return }
+        var selected = paths
+        for url in urls where !selected.contains(url.path) {
+            guard selected.count < 5 else { refresh("Choose up to five files"); return }
+            guard url.isFileURL, let info = try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
+                  info.isRegularFile == true, info.isSymbolicLink != true,
+                  (info.fileSize ?? Int.max) <= 50*1024*1024 else {
+                refresh("Choose regular files up to 50 MiB each"); return
+            }
+            selected.append(url.path)
+        }
+        paths = selected
+        refresh()
+        changed?()
+    }
+    private func updateFiles() {
+        files.subviews.forEach { $0.removeFromSuperview() }
+        removeButtons.removeAll()
+        let width = bounds.width-28
+        let rows = (paths.count+1)/2
+        files.setFrameSize(NSSize(width:width,height:CGFloat(max(0,rows*32-6))))
+        var x:CGFloat = 0
+        for (index,path) in paths.enumerated() {
+            if index.isMultiple(of:2) { x = 0 }
+            let name = (path as NSString).lastPathComponent
+            let label = NSTextField(labelWithString:name)
+            label.font = .systemFont(ofSize:12)
+            label.textColor = .white
+            label.lineBreakMode = .byTruncatingMiddle
+            let w = min(paths.count == 1 ? width : (width-6)/2,ceil(label.intrinsicContentSize.width)+54)
+            let chip = NSView(frame:NSRect(x:x,y:CGFloat(rows-1-index/2)*32,width:w,height:26))
+            chip.toolTip = path
+            chip.wantsLayer = true
+            chip.layer?.cornerRadius = 7
+            chip.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.09).cgColor
+            let icon = NSImageView(frame:NSRect(x:7,y:6,width:14,height:14))
+            icon.image = NSImage(systemSymbolName:"doc.text",accessibilityDescription:nil)
+            icon.contentTintColor = NSColor.white.withAlphaComponent(0.7)
+            label.frame = NSRect(x:24,y:5,width:w-49,height:16)
+            let remove = StickerAction("Remove " + name)
+            remove.frame = NSRect(x:w-25,y:1,width:24,height:24)
+            remove.symbol("xmark", help:"Remove " + name)
+            remove.invoke = { [weak self] in
+                guard let self, !self.locked, !self.picking else { return }
+                self.paths.removeAll { $0 == path }
+                self.refresh()
+                self.changed?()
+            }
+            removeButtons.append(remove)
+            for view in [icon,label,remove] { chip.addSubview(view) }
+            files.addSubview(chip)
+            x += w + 6
+        }
+    }
+
+    func submit() {
+        guard !locked, !picking, !isHidden, !input.hasMarkedText(), send.isEnabled else { return }
+        locked = true
+        refresh("Sending…")
+        channel.send(question,text:input.string,paths:paths) { [weak self] status in
+            guard let self else { return }
+            switch status {
+            case "accepted":
+                self.input.string = ""
+                self.paths = []
+                self.refresh("Sent to " + self.channel.agent)
+            case "unknown":
+                self.refresh("Delivery unconfirmed. Check Reader.")
+            default:
+                self.locked = false
+                let reasons = ["busy":"Another message is being sent", "approval":"Review approval in Reader",
+                               "changed":"Recipient changed. Check Reader.", "invalid":"Check the reply and files"]
+                self.refresh(reasons[status] ?? "Couldn’t send. Draft kept.")
+            }
+            self.changed?()
+        }
+    }
+}
