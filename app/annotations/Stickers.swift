@@ -90,7 +90,7 @@ final class StickerStack: NSObject {
     private var timer: Timer?
     private var placement: FileHandle?
     private var finished = false
-    private(set) var readerAvailable = StickerLink.receiver() != nil
+    private(set) var readerAvailable: Bool
     var report: (([String:Any]) -> Void)?
     var end: (() -> Void)?
     var openReader: (String,Note) -> Bool = StickerLink.open
@@ -107,12 +107,12 @@ final class StickerStack: NSObject {
 
     init(items: [Note], agent: String?, screen: NSScreen, provider: String? = nil) throws {
         self.agent = agent
+        readerAvailable = agent != nil && StickerLink.receiver() != nil
         if agent == nil {
             guard items.count == 1, let item = items.first, item.forwardedFrom != nil,
                   item.file == nil, item.eventID == nil, item.eventTime == nil else {
                 throw AnnotationError("Peer Mail requires a single remote question without a destination")
             }
-            readerAvailable = false
         }
         let agent = agent ?? "Peer Mail"
         self.items = items

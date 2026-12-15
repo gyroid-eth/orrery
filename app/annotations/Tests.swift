@@ -137,6 +137,7 @@ struct Tests {
                   "explicit provider wins")
         let relayed = #"{"display":0,"seconds":5,"provider":"openai","items":[{"id":"remote","text":"Review?","forwardedFrom":"ExampleNewton@lab","detail":"Ready for review"}]}"#
         let forwarded = try Request.parse(Data(relayed.utf8), stickers:true)
+        _ = try Request.parse(Data(relayed.replacingOccurrences(of:"@lab",with:"@lab.office").utf8), stickers:true)
         try reject("unknown provider") {
             try Request.parse(Data(relayed.replacingOccurrences(of:"openai",with:"../other").utf8), stickers:true)
         }
