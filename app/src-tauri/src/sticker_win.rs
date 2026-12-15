@@ -264,34 +264,6 @@ fn reflow_all_stickers(app: &AppHandle) {
     }
 }
 
-/// Windows 11 draws a thin frame border around top-level windows even when
-/// they are undecorated and clipped by SetWindowRgn. The stickers must show
-/// only their rounded cards, so ask DWM not to paint that border. Older Windows
-/// versions simply reject the attribute.
-#[cfg(windows)]
-fn remove_dwm_border(window: &WebviewWindow) {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
-    };
-    let Ok(raw) = window.hwnd() else {
-        return;
-    };
-    let hwnd = HWND(raw.0 as _);
-    let color = DWMWA_COLOR_NONE;
-    unsafe {
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_BORDER_COLOR,
-            &color as *const _ as *const core::ffi::c_void,
-            core::mem::size_of_val(&color) as u32,
-        );
-    }
-}
-
-#[cfg(not(windows))]
-fn remove_dwm_border(_window: &WebviewWindow) {}
-
 fn build_sticker_window(
     app: &AppHandle,
     state: &StickerWinState,
@@ -308,13 +280,26 @@ fn build_sticker_window(
             if matches!(payload.event(), PageLoadEvent::Finished) {
                 // Read the current state at load completion, not a snapshot
                 // taken at creation: Demo may have been toggled meanwhile.
-                let render_state = page_state
+                // The shared latest Demo mask always wins over the session's
+                // creation-time mask.
+                let mut render_state = page_state
                     .inner
                     .store
                     .lock()
                     .ok()
                     .and_then(|store| store.session(&page_label).map(|session| session.render_state()))
                     .unwrap_or(Value::Null);
+                if let Some(demo) = page_state
+                    .inner
+                    .latest_demo
+                    .lock()
+                    .ok()
+                    .and_then(|latest| latest.clone())
+                {
+                    if render_state.is_object() {
+                        render_state["demo"] = demo;
+                    }
+                }
                 // The sticker page binds Tauri itself when __TAURI__.core exists.
                 // Render once after its scripts are loaded; the initial layout
                 // then sends `resize{initial:true}` back to Rust.
@@ -338,7 +323,6 @@ fn build_sticker_window(
         .build()
         .map_err(|error| format!("could not create sticker window: {error}"))?;
     sticker_win32::prepare_window(&window)?;
-    remove_dwm_border(&window);
     sticker_win32::set_bounds(&window, logical_rect(bounds))?;
     let initial_region = [RegionShape {
         x: 0.0,
@@ -648,7 +632,6 @@ pub fn sticker_resize(
     if initial {
         window.show().map_err(|error| error.to_string())?;
         sticker_win32::show_noactivate(&window)?;
-        remove_dwm_border(&window);
         let visible = window.is_visible().unwrap_or(false);
         let sized = window
             .inner_size()
