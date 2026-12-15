@@ -10,6 +10,7 @@ reads or changes an installed stack.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -17,6 +18,7 @@ import shlex
 import socket
 import subprocess
 import threading
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -152,6 +154,70 @@ def dashboard():
 
 
 # ---------------------------------------------------------------- positive
+
+@pytest.mark.parametrize("case", ["first", "managed", "local", "running", "bad-sum", "rollback", "dry-run"])
+def test_mac_release(stack, dashboard, case):
+    # Run the real update branch, with all destinations and commands confined to the fixture.
+    helper = UPDATE_SH.with_name("update-mac-app.py")
+    (stack.cockpit / "scripts" / helper.name).write_text(f"""
+import os, runpy
+from pathlib import Path
+app = Path.home() / "ORRERY.app"
+rename = Path.rename
+def move(path, dest):
+    if dest == app and path.name == app.name and {case == "rollback"}:
+        raise OSError("simulated move failure")
+    return rename(path, dest)
+Path.rename = move
+runpy.run_path({str(helper)!r})["main"](app, Path(__file__).resolve().parents[1])
+""")
+    commands = {"uname": "echo Darwin", "pgrep": "exit 0" if case == "running" else "exit 1",
+                "open": 'echo "$1" >> "$HOME/opened"',
+                "curl": 'while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done; cp "$HOME/${3##*/}" "$2"'}
+    if not shutil.which("ditto"):
+        commands["ditto"] = 'unzip -q "$2" -d "$3"'
+    for name, command in commands.items():
+        path = stack.home / name
+        path.write_text("#!/bin/sh\n" + command + "\n")
+        path.chmod(0o755)
+    stack.env["PATH"] = f"{stack.home}:{os.environ['PATH']}"
+    app = stack.home / "ORRERY.app"
+    mark = Path("Contents/Resources/orrery-release")
+    config = stack.home / ".orrery/config.json"
+    config.parent.mkdir()
+    saved = {"other": 1}
+    if case == "managed":
+        saved["orrery_root"] = "custom"
+    config.write_text(json.dumps(saved))
+    if case not in ("first", "dry-run"):
+        (app / mark).parent.mkdir(parents=True)
+        (app / "original").touch()
+        if case != "local":
+            (app / mark).write_text("a" * 40)
+    archive = stack.home / ("ORRERY-mac-" + "b" * 40 + ".zip")
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr(f"ORRERY.app/{mark}", "b" * 40)
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    (stack.home / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n")
+    if case == "bad-sum":
+        archive.write_bytes(b"changed")
+    args = ["--dry-run"] if case == "dry-run" else []
+    result = stack.update(*args, ORRERY_DASHBOARD_URL=dashboard)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (stack.home / "opened").exists() == (case == "first")
+    if case in ("first", "managed"):
+        assert (app / mark).read_text() == "b" * 40
+        saved.setdefault("orrery_root", str(stack.cockpit.resolve()))
+        if case == "managed":
+            assert next(stack.home.glob(".orrery-*.previous/original")).exists()
+    elif case == "dry-run":
+        assert not app.exists()
+    else:
+        assert (app / "original").exists()
+        assert {"local": "unmanaged", "running": "quit ORRERY", "bad-sum": "SHA-256 mismatch",
+                "rollback": "simulated move failure"}[case] in result.stdout
+    assert json.loads(config.read_text()) == saved
+
 
 @pytest.mark.parametrize("running", ["stale", "current", "stopped", "other-checkout"])
 def test_update_reports_only_a_live_stale_backend_for_this_checkout(stack, dashboard, running):

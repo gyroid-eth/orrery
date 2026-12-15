@@ -755,9 +755,11 @@ You can change the standalone backend's port with `PORT` or `--port`, but `ORRER
 
 ## Build the desktop app
 
-The app, its dedicated installer, and the global hotkey are for macOS. Build the app from source with Node.js/npm and Rust/Cargo. We don’t provide a build for distribution. See the [desktop app development guide](../../app/README.md).
+On Mac, `scripts/update.sh` checks the ZIP from the [latest release](https://github.com/gyroid-eth/orrery/releases/latest) against `SHA256SUMS`, installs `/Applications/ORRERY.app` and opens it on first install only. It keeps local builds and running apps. Keep the app running to reply from stickers.
 
-This advanced macOS option is for after you are comfortable operating agents in the browser. Build `ORRERY.app` from source.
+If macOS cannot verify the developer after a browser download, check the source and SHA-256 and choose **System Settings → Privacy & Security → Open Anyway** only if you trust the download. Never open an app flagged as damaged or malicious.
+
+To build from source, install Node.js/npm and Rust/Cargo. See the [desktop app development guide](../../app/README.md).
 
 ```bash
 cd app

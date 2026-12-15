@@ -759,9 +759,11 @@ open http://127.0.0.1:8791/cockpit.html
 
 ## desktop app を build する
 
-アプリと専用 installer、global hotkey は macOS 向けです。Node.js/npm と Rust/Cargo で source からビルドします。配布用のビルドは提供していません。[開発用の設定](../app/README.md)も参照できます。
+Mac で更新すると、`scripts/update.sh` は[最新リリース](https://github.com/gyroid-eth/orrery/releases/latest)の ZIP を `SHA256SUMS` と照合して `/Applications/ORRERY.app` に入れ、初回だけ開きます。自分でビルドしたアプリと実行中のアプリは残します。付箋から返信する間はアプリを起動しておきます。
 
-ブラウザー版で agent の操作に慣れた人向けの macOS 上級手順です。`ORRERY.app` はソースからビルドします。
+ブラウザーで取得し、開発元を確認できないと表示された場合は、配布元と SHA-256 を確認し、信頼できる場合に限り「システム設定」→「プライバシーとセキュリティ」→「このまま開く」を選びます。破損やマルウェアの警告があれば開かないでください。
+
+自分でビルドする場合は Node.js/npm と Rust/Cargo を用意します。[開発用の設定](../app/README.md)も参照できます。
 
 ```bash
 cd app
