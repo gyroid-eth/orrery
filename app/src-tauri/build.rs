@@ -21,6 +21,15 @@ fn main() {
             "open_tour_window",
             "close_tour_window",
             "tour_window_exists",
+            "sticker_show",
+            "sticker_reply_result",
+            "sticker_registration_token",
+            "sticker_reply",
+            "sticker_close",
+            "sticker_open_reader",
+            "sticker_resize",
+            "sticker_ui",
+            "sticker_demo",
         ]),
     ))
     .expect("failed to run tauri-build");

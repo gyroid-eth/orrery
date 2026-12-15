@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sticker-registration-token"
+description = "Enables the sticker_registration_token command without any pre-configured scope."
+commands.allow = ["sticker_registration_token"]
+
+[[permission]]
+identifier = "deny-sticker-registration-token"
+description = "Denies the sticker_registration_token command without any pre-configured scope."
+commands.deny = ["sticker_registration_token"]

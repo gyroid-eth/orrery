@@ -21,7 +21,11 @@
     "allow-close-pane-window",
     "allow-open-tour-window",
     "allow-close-tour-window",
-    "allow-tour-window-exists"
+    "allow-tour-window-exists",
+    "allow-sticker-show",
+    "allow-sticker-reply-result",
+    "allow-sticker-registration-token",
+    "allow-sticker-demo"
   ],
   "remote": {
     "urls": [

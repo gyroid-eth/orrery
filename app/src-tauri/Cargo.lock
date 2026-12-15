@@ -2457,6 +2457,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-notification",
+ "windows",
 ]
 
 [[package]]
