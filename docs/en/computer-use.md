@@ -184,7 +184,8 @@ A local agent with an existing `AGENT_NAME` can group 1–8 questions in one req
 JSON
 ```
 
-- Drag a portrait up or down to reorder questions with their drafts and files. Drag the header to move the stack. Drag a card out to move it independently. Drop it on the header to return it, or click the header to gather all cards in that batch. The × dismisses one question without answering or approving it.
+- Drag a portrait or the question vertically to reorder cards with their drafts and files. Pull sideways to detach. Two detached cards from the same batch snap together at their top or bottom edges. Drag the upper card to move both, or pull the lower card away. Drag the header to move the stack or click it to gather the batch.
+- The button on the right of the header folds the whole batch, including detached cards, into a count at the screen edge. Click the count to restore positions and drafts. Set an urgent item's `color` to `"coral"` for a red dot next to the count. New batches start open. Folding, dismissing and expiry never answer or approve anything.
 - Click a card to expand it in place. Click it again to collapse it. Only one card per stack expands at a time. Each item can include a single line of `detail` up to 240 characters. Motion runs during transitions only and respects Reduce Motion.
 - The circular portrait and lower-right badge use the roster artwork. Set the top-level `provider` to a known provider such as `openai`, `anthropic` or `google`. Otherwise the helper checks the Codex and Claude Code environment and omits the badge if unknown.
 - Press the book icon on the expanded card to open the agent’s Reader in a running, compatible Mac app. To highlight an assistant text message, supply the exact recorded ID and timestamp together on the item, e.g. `"eventID":"42","eventTime":"2026-01-02T12:00:00Z"`. Omit both if unknown. Only an exact match is highlighted.

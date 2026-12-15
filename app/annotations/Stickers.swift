@@ -7,26 +7,23 @@ final class StickerView: NSView {
     var subtitle = "" { didSet { if oldValue != subtitle { needsDisplay = true } } }
     var accent: NSColor = .white
     var header = false
+    var compact = false
+    var urgent = false
     var card: StickerCard?
     var onMove: ((NSPoint, NSPoint, Bool) -> Void)?
-    var onSort: ((CGFloat,Bool) -> Bool)?
     var onClick: (() -> Void)?
-    private let portrait = NSRect(x:10,y:9,width:60,height:63)
-    private var sorting = false
     private var down: NSPoint?
     private var origin = NSPoint.zero
     private var moving = false
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: header ? .openHand : .pointingHand)
-        if !header { addCursorRect(portrait, cursor:.openHand) }
+        addCursorRect(bounds, cursor: header && !compact ? .openHand : .pointingHand)
     }
 
     func begin(_ point: NSPoint) {
         down = point
         origin = window?.frame.origin ?? .zero
-        sorting = !header && portrait.contains(NSPoint(x:point.x-origin.x,y:origin.y+bounds.height-point.y))
         moving = false
     }
     func move(_ point: NSPoint, ended: Bool) {
@@ -35,7 +32,6 @@ final class StickerView: NSView {
         if hypot(dx,dy) >= 5 { moving = true }
         if ended { down = nil }
         if moving {
-            if sorting && onSort?(point.y,ended) == true { return }
             onMove?(NSPoint(x: origin.x+dx, y: origin.y+dy), point, ended)
         } else if ended {
             onClick?()
@@ -55,7 +51,7 @@ final class StickerView: NSView {
         card.stroke()
         let sub = NSColor.white.withAlphaComponent(0.77)
         sub.setFill()
-        if header {
+        if header && !compact {
             for x in [14,19] {
                 for y in [0,5,10] {
                     NSBezierPath(ovalIn: NSRect(x: CGFloat(x), y: bounds.midY-6+CGFloat(y), width: 2.5, height: 2.5)).fill()
@@ -71,7 +67,11 @@ final class StickerView: NSView {
                                 .font:NSFont.systemFont(ofSize:size,weight:.semibold)])
         }
         if header {
-            text(titleText,34,10,15,.white)
+            text(titleText,compact ? 42 : 34,10,15,.white)
+            if urgent {
+                Ink.coral.color.setFill()
+                NSBezierPath(ovalIn:NSRect(x:compact ? 69 : 137,y:17,width:8,height:8)).fill()
+            }
         } else if let model = self.card {
             if subtitle == model.sender {
                 model.heading.draw(with:NSRect(x:76, y:11, width:model.headingWidth, height:model.questionY-11),
@@ -86,8 +86,14 @@ final class StickerView: NSView {
 
 final class StickerStack: NSObject {
     let header: NSPanel
+    let fold = StickerAction("Fold all questions")
+    private var unfolded: NSRect?
     private(set) var cards: [String:NSPanel] = [:]
     private(set) var detached = Set<String>()
+    // Only detached stacks have links. Pulling a lower card peels it off
+    // with its followers. A batch contains at most eight cards.
+    private var below = [String:String]()
+    private var lifted: String?
     private var items: [Note]
     private(set) var replies: StickerReplies?
     private var expired = false
@@ -146,15 +152,19 @@ final class StickerStack: NSObject {
         }
         let bar = attach(header)
         bar.header = true
-        bar.toolTip = "Drag the stack or click to gather all its questions."
+        bar.addSubview(fold)
+        fold.invoke = { [weak self] in self?.toggleFold() }
         bar.onMove = { [weak self] origin, pointer, _ in
-            guard let self else { return }
+            guard let self, self.unfolded == nil else { return }
             let area = Self.screenArea(pointer) ?? self.visible
             guard area.width >= self.width && area.height >= self.totalHeight else { return }
             self.visible = area
             self.arrange(at: NSPoint(x:origin.x,y:origin.y+self.header.frame.height))
         }
-        bar.onClick = { [weak self] in self?.gather() }
+        bar.onClick = { [weak self] in
+            guard let self else { return }
+            if self.unfolded != nil { self.toggleFold() } else { self.gather() }
+        }
         let assets = StickerIdentity.assets()
         var identities = [String:StickerIdentity]()
         for item in items {
@@ -176,10 +186,9 @@ final class StickerStack: NSObject {
             view.subtitle = model.sender
             view.accent = (item.color ?? .gold).color
             view.toolTip = model.forwarded ? "Sender and provider reported by " + agent :
-                "Drag the portrait to reorder. Drag the body to separate. Click for details and reply."
+                "Drag up or down to reorder, sideways to separate. Drop near a card to snap."
             view.setAccessibilityLabel(item.text)
             view.onMove = { [weak self] origin, pointer, done in self?.move(item.id,origin,pointer,done) }
-            view.onSort = { [weak self] y,done in self?.sort(item.id, at:y, ended:done) ?? false }
             view.onClick = { [weak self] in self?.toggle(item.id) }
             let close = CloseButton(frame:NSRect(x:width-34,y:5,width:30,height:30))
             close.title = "Dismiss \(item.id)"
@@ -208,6 +217,7 @@ final class StickerStack: NSObject {
         guard totalHeight <= visible.height else {
             throw AnnotationError("Not enough room. Shorten the questions or send fewer stickers.")
         }
+        configureHeader()
         arrange()
     }
     private func attach(_ panel: NSPanel) -> StickerView {
@@ -219,13 +229,50 @@ final class StickerStack: NSObject {
     private static func screenArea(_ point: NSPoint) -> NSRect? {
         NSScreen.screens.first { $0.frame.contains(point) }?.visibleFrame.insetBy(dx:8,dy:8)
     }
+    private func configureHeader() {
+        guard let bar = header.contentView as? StickerView else { return }
+        let compact = unfolded != nil
+        let help = compact ? "Show all questions" : "Fold all questions"
+        bar.compact = compact
+        bar.urgent = items.contains { $0.color == .coral && cards[$0.id] != nil }
+        bar.titleText = compact ? String(cards.count) : "Questions   \(cards.count)"
+        bar.toolTip = compact ? help : "Drag the stack or click to gather all its questions."
+        bar.setAccessibilityLabel("\(cards.count) questions" + (bar.urgent ? ", urgent" : ""))
+        fold.frame = NSRect(x:compact ? 7 : width-40,y:5,width:32,height:32)
+        fold.title = help
+        fold.setAccessibilityLabel(help)
+        fold.symbol(compact ? "square.stack" : "chevron.up.2",help:help)
+        fold.needsDisplay = true
+    }
+
+    private func toggleFold() {
+        guard !finished, !cards.values.contains(where:{ $0.attachedSheet != nil }) else { return }
+        stopTransition()
+        // Reuse the header. Hiding panels keeps positions, drafts and expiry.
+        if let frame = unfolded {
+            unfolded = nil
+            header.setFrame(frame,display:false)
+            configureHeader()
+            arrange()
+            if header.isVisible {
+                for panel in cards.values { panel.orderFrontRegardless() }
+                header.orderFrontRegardless()
+            }
+        } else {
+            unfolded = header.frame
+            for panel in cards.values { panel.orderOut(nil) }
+            let x = header.frame.midX < visible.midX ? visible.minX : visible.maxX-92
+            header.setFrame(NSRect(x:x,y:header.frame.minY,width:92,height:42),display:false)
+            configureHeader()
+        }
+        report?(["status":unfolded == nil ? "unfolded" : "folded"])
+    }
+
     private func arrange(at point: NSPoint? = nil) {
+        guard unfolded == nil else { return }
         let top = point ?? NSPoint(x:header.frame.minX,y:header.frame.maxY)
         let x = max(visible.minX,min(top.x,visible.maxX-width))
         var y = min(visible.maxY,max(top.y,visible.minY+totalHeight))
-        let bar = header.contentView as? StickerView
-        let name = "Questions   \(cards.count)"
-        if bar?.titleText != name { bar?.titleText = name }
         if header.frame.minX != x || header.frame.maxY != y {
             header.setFrameTopLeftPoint(NSPoint(x:x,y:y))
         }
@@ -233,7 +280,7 @@ final class StickerStack: NSObject {
         for item in ordered {
             guard let panel = cards[item.id] else { continue }
             y -= 3
-            if panel.frame.minX != x || panel.frame.maxY != y {
+            if item.id != lifted && (panel.frame.minX != x || panel.frame.maxY != y) {
                 panel.setFrameTopLeftPoint(NSPoint(x:x,y:y))
             }
             y -= panel.frame.height
@@ -251,6 +298,7 @@ final class StickerStack: NSObject {
             }
             visible = larger
         }
+        below.removeAll()
         arrange()
         if header.isVisible {
             for panel in cards.values { panel.orderFrontRegardless() }
@@ -258,39 +306,96 @@ final class StickerStack: NSObject {
         }
         report?(["status":"grouped"])
     }
-    private func sort(_ id:String, at y:CGFloat, ended:Bool) -> Bool {
-        guard !detached.contains(id), let from = items.firstIndex(where: { $0.id == id }) else { return false }
-        stopTransition()
-        // Compare actual midpoints, including the height of an expanded draft.
-        let rest = ordered.filter { $0.id != id }
-        guard !rest.isEmpty else { return false }
-        let before = rest.first { y > (cards[$0.id]?.frame.midY ?? 0) }
-        let item = items.remove(at:from)
-        let index = items.firstIndex { $0.id == before?.id } ?? items.count
-        items.insert(item,at:index)
-        if index != from { arrange() }
-        if ended { report?(["status":"reordered","ids":ordered.map(\.id)]) }
-        return true
+    private func chain(_ head:String) -> [String] {
+        var ids = [head]
+        while let next = below[ids.last!] { ids.append(next) }
+        return ids
+    }
+    private func height(_ ids:[String]) -> CGFloat {
+        ids.reduce(CGFloat(-3)) { $0 + 3 + (cards[$1]?.frame.height ?? 0) }
+    }
+    private func place(_ ids:[String], x:CGFloat, top:CGFloat) {
+        var y = top
+        for id in ids {
+            guard let panel = cards[id] else { continue }
+            if panel.frame.minX != x || panel.frame.maxY != y {
+                panel.setFrameTopLeftPoint(NSPoint(x:x,y:y))
+            }
+            y -= panel.frame.height + 3
+        }
+    }
+    // Compare the dragged top edge to fixed slots, excluding its own gap.
+    // Crossing a neighbor halfway opens the new gap without swapping back.
+    private func insert(_ ids:[String], top:CGFloat) {
+        var y = header.frame.minY - 3
+        let before = ordered.first { item in
+            if ids.contains(item.id) { return false }
+            let span = (cards[item.id]?.frame.height ?? 0) + 3
+            defer { y -= span }
+            return top > y-span/2
+        }
+        let moving = ids.compactMap { id in items.first { $0.id == id } }
+        var next = items.filter { !ids.contains($0.id) }
+        next.insert(contentsOf:moving,at:next.firstIndex { $0.id == before?.id } ?? next.endIndex)
+        if !items.elementsEqual(next,by:{ $0.id == $1.id }) { items = next; arrange() }
     }
     private func move(_ id:String, _ origin:NSPoint, _ pointer:NSPoint, _ ended:Bool) {
         guard let panel = cards[id] else { return }
-        stopTransition()
-        if detached.insert(id).inserted {
-            arrange()
+        if lifted == nil {
+            stopTransition()
+            lifted = id
+            if let above = below.first(where:{ $0.value == id })?.key { below[above] = nil }
             if header.isVisible { panel.orderFrontRegardless() }
         }
+        if ended { lifted = nil }
+        let top = origin.y + panel.frame.height
+        let dx = abs(origin.x-header.frame.minX)
+        if !detached.contains(id), dx < 68 {
+            insert([id],top:top)
+            if ended {
+                arrange()
+                report?(["status":"reordered","ids":ordered.map(\.id)])
+            } else {
+                let y = min(visible.maxY,max(top,visible.minY+panel.frame.height))
+                panel.setFrameTopLeftPoint(NSPoint(x:header.frame.minX,y:y))
+            }
+            return
+        }
+        if detached.insert(id).inserted { arrange() }
+        let ids = chain(id), h = height(ids)
         let target = Self.screenArea(pointer) ?? panel.screen?.visibleFrame ?? visible
         let x = max(target.minX,min(origin.x,target.maxX-width))
-        let y = max(target.minY,min(origin.y,target.maxY-panel.frame.height))
-        panel.setFrameOrigin(NSPoint(x:x,y:y))
-        guard ended else { return }
-        if header.frame.insetBy(dx:-6,dy:-6).contains(pointer) {
-            detached.remove(id)
-            if totalHeight > visible.height { detached.insert(id) }
-            arrange()
+        let y = min(target.maxY,max(top,target.minY+h))
+        let onBar = header.frame.insetBy(dx:-6,dy:-6).contains(pointer)
+        let nearStack = abs(x-header.frame.minX) <= 40 && y >= header.frame.maxY-totalHeight-28 && y <= header.frame.minY+28
+        if (onBar || nearStack) && totalHeight+h+3 <= visible.height {
+            if ended {
+                ids.forEach { below[$0] = nil; detached.remove($0) }
+                if !onBar || ids.count > 1 { insert(ids,top:y) }
+                arrange()
+                report?(["status":"attached","id":id])
+            } else { place(ids,x:header.frame.minX,top:y) }
+            return
         }
-        if header.isVisible { header.orderFrontRegardless() }
-        report?(["status":detached.contains(id) ? "detached" : "attached","id":id])
+        // Check the two free edges of each other detached stack, on drag only.
+        var best:CGFloat = 25
+        var snap:(x:CGFloat,top:CGFloat,above:String,under:String)?
+        for head in detached where head != id && !below.values.contains(head) {
+            guard let other = cards[head]?.frame, abs(other.minX-x) <= 40 else { continue }
+            let tail = chain(head)
+            let lower = other.maxY - height(tail) - 3, upper = other.maxY + h + 3
+            if abs(lower-y) < best && lower-h >= target.minY {
+                best = abs(lower-y); snap = (other.minX,lower,tail.last!,id)
+            }
+            if abs(upper-y) < best && upper <= target.maxY {
+                best = abs(upper-y); snap = (other.minX,upper,ids.last!,head)
+            }
+        }
+        place(ids,x:snap?.x ?? x,top:snap?.top ?? y)
+        if ended {
+            if let snap { below[snap.above] = snap.under }
+            report?(["status":snap == nil ? "detached" : "snapped","id":id])
+        }
     }
     private func reveal(_ path:String, item:Note) {
         guard selected == item.id, let panel = cards[item.id] else { return }
@@ -314,7 +419,7 @@ final class StickerStack: NSObject {
         arrange()
         let x = header.frame.minX > visible.midX ? visible.minX : visible.maxX-width
         panel.setFrameTopLeftPoint(NSPoint(x:x,y:visible.maxY))
-        if header.isVisible { panel.orderFrontRegardless() }
+        if header.isVisible && unfolded == nil { panel.orderFrontRegardless() }
     }
 
     private func toggle(_ id: String) {
@@ -408,6 +513,16 @@ final class StickerStack: NSObject {
             }
             panel.contentView?.needsDisplay = true
         }
+        if !below.isEmpty {
+            for head in detached where !below.values.contains(head) && below[head] != nil {
+                let ids = chain(head)
+                guard keys.contains(where:ids.contains), let root = cards[head] else { continue }
+                let area = root.screen?.visibleFrame.insetBy(dx:8,dy:8) ?? visible
+                let h = height(ids)
+                if h > area.height { ids.forEach { below[$0] = nil }; continue }
+                place(ids,x:root.frame.minX,top:max(root.frame.maxY,area.minY+h))
+            }
+        }
         arrange()
     }
 
@@ -423,9 +538,14 @@ final class StickerStack: NSObject {
         if selected == id { selected = nil }
         models.removeValue(forKey:id)
         stopTransition()
+        let next = below.removeValue(forKey:id)
+        if let above = below.first(where:{ $0.value == id })?.key, let parent = cards[above] {
+            below[above] = next
+            if let next { place(chain(next),x:parent.frame.minX,top:parent.frame.minY-3) }
+        }
         detached.remove(id)
         report?(["status":"dismissed","id":id])
-        if cards.isEmpty { finish("dismissed") } else { arrange(); checkExpiry() }
+        if cards.isEmpty { finish("dismissed") } else { configureHeader(); arrange(); checkExpiry() }
     }
     // Each helper owns one batch. Claim the initial vertical span so that
     // simultaneous agents do not cover each other's questions. The empty

@@ -145,6 +145,7 @@ struct Tests {
         var items = request.items
         items[1].forwardedFrom = forwarded.items[0].forwardedFrom
         items[0].detail = "A short explanation"
+        items[0].color = .coral
         let source = root.appendingPathComponent("app/annotations/Tests.swift")
         items[0].file = source.path
         let stack = try StickerStack(items: items, agent: "Agent", screen: screen)
@@ -225,6 +226,37 @@ struct Tests {
         try checkLayout()
         let compact = first.frame.height
         let other = second.contentView as! StickerView
+        // Drag from the body, move continuously, and snap on release.
+        let start = center(first), top = first.frame.maxY
+        card.begin(start)
+        card.move(NSPoint(x:start.x+6,y:start.y-19),ended:false)
+        try check(first.frame.maxY == top-19 && first.frame.minX == header.frame.minX, "drag tracking")
+        let after = NSPoint(x:start.x,y:start.y-second.frame.height)
+        card.move(after,ended:false)
+        try check(second.frame.maxY == top, "no insertion gap")
+        card.move(after,ended:true)
+        try check(first.frame.maxY == second.frame.minY-3, "body reorder")
+        drag(card,0,second.frame.height+3)
+        try checkLayout()
+        drag(card,-180,-48)
+        drag(other,first.frame.minX-second.frame.minX+11,first.frame.minY-second.frame.maxY-8)
+        try check(second.frame.maxY == first.frame.minY-3 && second.frame.minX == first.frame.minX,"snap")
+        let attached = second.frame
+        drag(card,-20,-15)
+        try check(second.frame == attached.offsetBy(dx:-20,dy:-15),"snapped group move")
+        let saved = stack.cards.mapValues(\.frame)
+        stack.fold.performClick(nil)
+        try check(bar.compact && bar.urgent && bar.titleText == "4" && header.frame.width == 92 &&
+                  stack.cards.values.allSatisfy { !$0.isVisible }, "fold all including detached")
+        bar.onClick?()
+        try check(!bar.compact && saved == stack.cards.mapValues(\.frame) &&
+                  (!live || stack.cards.values.allSatisfy { $0.isVisible }), "restore positions")
+        drag(other,-80,0)
+        let separate = second.frame
+        drag(card,15,0)
+        try check(second.frame == separate,"peel lower card")
+        drag(bar,0,0)
+        try checkLayout()
         try check(other.subtitle == "ExampleNewton@lab  ↪︎ via Agent" &&
                   other.card!.face.logo == nil, "misattributed relay")
         let longRelay = String(repeating:"W", count:32)
@@ -284,6 +316,10 @@ struct Tests {
             try checkLayout()
         }
         try check(reply.paths == [source.path] && reply.input.string.contains("two") && drafts.isEmpty, "draft moved")
+        stack.fold.performClick(nil)
+        stack.fold.performClick(nil)
+        try check(stack.selected == "one" && reply.paths == [source.path] &&
+                  reply.input.string.contains("two") && drafts.isEmpty, "fold lost or sent a draft")
         for control in [card.card!.actions[0],reply.attach,reply.send,reply.removeButtons[0]] {
             let point = control.convert(NSPoint(x:control.bounds.midX,y:control.bounds.midY),to:nil)
             try check(card.hitTest(point) === control, "missed action " + control.title)
