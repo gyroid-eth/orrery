@@ -10,7 +10,7 @@ for arch in arm64 x86_64; do
   xcrun swiftc -O -target "${arch}-apple-macosx11.0" Launcher.swift -o "$scratch/launcher-$arch"
   xcrun swiftc -O -target "${arch}-apple-macosx11.0" \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __sticker_mask -Xlinker ../../bridge/demo_mask.js \
-    Annotation.swift Overlay.swift StickerMask.swift StickerCard.swift StickerReply.swift Stickers.swift main.swift -o "$scratch/$arch"
+    Annotation.swift Overlay.swift StickerMask.swift StickerCard.swift StickerReply.swift StickerInbox.swift Stickers.swift main.swift -o "$scratch/$arch"
 done
 xcrun lipo -create "$scratch/arm64" "$scratch/x86_64" -output "$scratch/orrery-annotate"
 mv -f "$scratch/orrery-annotate" "$helper/Contents/MacOS/"

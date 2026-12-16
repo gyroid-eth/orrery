@@ -153,16 +153,63 @@ struct Tests {
         try check(ended == ["dismissed"] && overlay.controls.isEmpty, "finish once")
     }
 
+    static func arrivals(on screen:NSScreen) throws {
+        func note(_ id:String) -> Note { Note(id:id,text:"Review?",x:nil,y:nil) }
+        let list = try StickerStack(items:[note("a")],agent:"First",screen:screen)
+        defer { list.finish("test") }
+        try list.prepend([note("b")],agent:"Second")
+        try check(list.visibleIDs == ["b","a"], "newest first")
+        let panel = list.cards["b"]!
+        let card = panel.contentView as! StickerView
+        let start = NSPoint(x:panel.frame.midX,y:panel.frame.midY)
+        card.begin(start)
+        card.move(NSPoint(x:start.x,y:start.y-panel.frame.height-3),ended:true)
+        try check(list.visibleIDs == ["a","b"], "reorder across calls")
+        let key = try list.prepend([note("a")],agent:"Third")[0]
+        try check(key != "a" && list.visibleIDs == [key,"a","b"], "arrival lost manual order")
+        var sent = [String]()
+        for (id,agent) in [("a","First"),("b","Second"),(key,"Third")] {
+            let channel = list.channels[id]!
+            channel.receiver = { "/fixture/1.sock" }
+            channel.exchange = { _, request, done in
+                if let pin = request["pin"] as? String {
+                    sent.append((request["session"] as! String) + "/" + pin)
+                    done(["status":"refused"])
+                } else { done(["status":"ready","pin":agent]) }
+            }
+            channel.bind("/fixture/1.sock")
+            let view = list.cards[id]!.contentView as! StickerView
+            view.onClick?()
+            list.stopTransition()
+            let editor = view.card!.reply!
+            editor.input.string = "Draft"
+            editor.refresh()
+            editor.submit()
+        }
+        try check(sent == ["First/First","Second/Second","Third/Third"], "wrong recipient or pin")
+        let reading = list.cards[key]!
+        let frame = reading.frame
+        let editor = (reading.contentView as! StickerView).card!.reply!
+        for index in 0..<32 { try list.prepend([note("n" + String(index))],agent:"Next") }
+        try check(reading.frame == frame && editor.input.string == "Draft" && list.selected == key,
+                  "arrival moved the active draft")
+        list.scroll(-1)
+        try check(list.visibleIDs.first == "n0", "scroll to incoming questions")
+        list.fold.invoke?()
+        try list.prepend([note("last")],agent:"Last")
+        try check((list.header.contentView as! StickerView).compact, "arrival unfolded stack")
+        list.fold.invoke?()
+        (list.header.contentView as! StickerView).onClick?()
+        try check(list.visibleIDs.first == "last" && list.visibleIDs.count < list.cards.count, "overflow")
+        for _ in 0..<list.cards.count { list.scroll(1) }
+        try check(list.visibleIDs.last == "b", "oldest question inaccessible")
+        print("PASS arrivals, reorder, independent reply pins, anchored draft and overflow")
+    }
+
     static func stickers(live: Bool) throws {
         let line = "2行に折り返す長めの質問です。この内容で進めますか？"
         let payload = #"{"display":0,"seconds":5,"items":[{"id":"one","text":"\#(line)","eventID":"42","eventTime":"2026-01-02T12:00:00Z"},{"id":"two","text":"\#(line)"},{"id":"three","text":"短い質問"},{"id":"four","text":"\#(line)"}]}"#
         let request = try Request.parse(Data(payload.utf8), stickers: true)
-        let area = NSRect(x:-800,y:20,width:800,height:600)
-        let size = NSSize(width:402,height:570)
-        let positions = (0..<16).map { StickerStack.cascade(in:area,size:size,index:$0) }
-        try check(positions[0] != positions[1] && positions.allSatisfy {
-            area.contains(NSRect(x:$0.x,y:$0.y-size.height,width:size.width,height:size.height))
-        }, "overflow stacks must stagger inside the display")
         let noExpiry = payload.replacingOccurrences(of: #","seconds":5"#, with:"")
         _ = try Request.parse(Data(noExpiry.utf8), stickers:true)
         try reject("show without coordinates") { try Request.parse(Data(payload.utf8)) }
@@ -182,6 +229,7 @@ struct Tests {
             if live { throw AnnotationError("No attached display") }
             return
         }
+        try arrivals(on:screen)
         let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
             .deletingLastPathComponent().deletingLastPathComponent()
         let assets = StickerIdentity.assets(source:root)
@@ -217,7 +265,7 @@ struct Tests {
         let stack = try StickerStack(items: items, agent: "Agent", screen: screen)
         var drafts = [[String:Any]]()
         var finishSend: StickerReplies.Completion?
-        stack.replies?.exchange = { _, request, done in
+        stack.channels["one"]?.exchange = { _, request, done in
             if request["pin"] == nil {
                 done(["status":"ready","pin":"original"])
             } else {
@@ -225,8 +273,8 @@ struct Tests {
                 finishSend = done
             }
         }
-        stack.replies?.receiver = { "/fixture/22.sock" }
-        stack.replies?.bind("/fixture/22.sock")
+        stack.channels["one"]?.receiver = { "/fixture/22.sock" }
+        stack.channels["one"]?.bind("/fixture/22.sock")
         var revealed: URL?
         stack.revealFile = { revealed = $0 }
         defer { stack.finish("test") }
@@ -257,11 +305,11 @@ struct Tests {
         peerStack.finish("test")
         let legacy = try StickerStack(items:[items[0]],agent:"Agent",screen:screen)
         let local = legacy.cards["one"]!.contentView as! StickerView
-        legacy.replies?.exchange = { _, request, done in
+        legacy.channels["one"]?.exchange = { _, request, done in
             precondition(request["pin"] == nil, "legacy delivery attempted")
             done(["status":"cutover"])
         }
-        legacy.replies?.bind("/fixture/23.sock")
+        legacy.channels["one"]?.bind("/fixture/23.sock")
         drag(local,0,0)
         legacy.stopTransition()
         let notice = local.card!.reply!
@@ -270,7 +318,7 @@ struct Tests {
                   && !notice.input.isEditable && !notice.send.isEnabled && !notice.attach.isEnabled, "cutover notice")
         notice.addFiles([source])
         notice.submit()
-        try check(notice.paths.isEmpty && legacy.replies?.ready == false, "legacy reply enabled")
+        try check(notice.paths.isEmpty && legacy.channels["one"]?.ready == false, "legacy reply enabled")
         legacy.finish("test")
         try check((try? StickerStack(items: [items[0]], agent: nil, screen: screen)) == nil,
                   "remote local target")

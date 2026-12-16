@@ -94,7 +94,8 @@ struct Mark: Decodable {
 }
 
 struct Note: Decodable {
-    let id, text: String
+    var id: String
+    let text: String
     let x, y: CGFloat?
     var detail: String?
     var file: String?
