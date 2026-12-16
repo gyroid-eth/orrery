@@ -67,7 +67,7 @@ Click any image to open it full size.
   </tr>
   <tr>
     <td colspan="2" align="center" valign="top">
-      <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="Reply in place to a sticker sent by an agent, then reorder multiple stickers and fold them to the screen edge"></a><br>
+      <a href="docs/images/guides/desktop-stickers.en.gif"><img src="docs/images/guides/desktop-stickers.en.gif" alt="Reply to a sticker while working in another app, then answer one of the pending questions the next morning"></a><br>
       <strong>7. Async stickers that come to you and wait</strong> — Instead of checking in to ask what needs a decision, agents send stickers that stay until you reply (Mac &amp; Windows).
     </td>
   </tr>
@@ -192,7 +192,7 @@ Learn more: [Use ORRERY on a phone](docs/en/mobile.md) · [Steer a working agent
 <details>
 <summary><strong>7. Let agents bring decisions to you—and reply on your own schedule</strong></summary>
 
-While agents collaborate on their own, ORRERY isn’t always in front. Until now, you had to check in and ask, “Where are things?” With desktop stickers, agents reach out when a decision is needed and cards stay until you reply or click `×`. Step away, go out, or start your morning, and the pending decisions are lined up at a glance to clear together. Even while you work in another app, stickers float to the front without stealing focus, so they work for quick, in-the-moment replies too, on both **Mac** and **Windows**. [Watch the demo](docs/images/guides/desktop-stickers.gif)
+While agents collaborate on their own, ORRERY isn’t always in front. Until now, you had to check in and ask, “Where are things?” With desktop stickers, agents reach out when a decision is needed and cards stay until you reply or click `×`. Step away, go out, or start your morning, and the pending decisions are lined up at a glance to clear together. Even while you work in another app, stickers float to the front without stealing focus, so they work for quick, in-the-moment replies too, on both **Mac** and **Windows**. [Watch the demo](docs/images/guides/desktop-stickers.en.gif)
 
 - **They wait until you are ready**: Stickers never steal focus from your active app and do not expire on a timer, sleep, or display/Space changes. Drag a portrait to reorder cards, pull sideways to detach and snap them together, or fold the stack into an edge count badge with the header button (click the badge to restore positions and drafts). Folding or clicking `×` never answers or approves anything—handle approvals in Reader.
 - **Reply on the spot when you return**: Open a card, type your answer, and send with `⌘Return` on Mac or `Ctrl+Enter` on Windows (or the send button; pressing Enter to confirm Japanese or other IME input does not send). You can reply even with the agent’s tab closed in ORRERY, and while **Demo mode** (which masks names and text for screen sharing) is on. On Mac, use the paperclip to attach files (attachments are disabled on Windows stickers). If you still use the older Mail setup, complete the [Mail cutover](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md) to enable replies (and attachments on Mac).
