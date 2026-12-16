@@ -380,6 +380,15 @@ pub async fn sticker_show(
         .map_err(|error| error.to_string())?
 }
 
+fn refresh_title(state: &StickerWinState, window: &WebviewWindow) {
+    let title = state.inner.store.lock().ok().and_then(|store| {
+        store.session(window.label()).map(|session| session.window_title())
+    });
+    if let Some(title) = title {
+        let _ = window.set_title(&title);
+    }
+}
+
 fn show_request(app: AppHandle, window: WebviewWindow, request: Value) -> Result<Value, String> {
     let state = state_of(&app);
     let _gate = lock(&state.inner.show_gate)?;
@@ -439,7 +448,7 @@ fn show_request(app: AppHandle, window: WebviewWindow, request: Value) -> Result
             .ok_or_else(|| "sticker window closed".to_owned())
             .and_then(|sticker| {
                 validate_sticker_window(&state, &sticker)?;
-                sticker.set_title("ORRERY").map_err(|error| error.to_string())?;
+                refresh_title(&state, &sticker);
                 sticker.eval(&format!("window.OrreryStickers.append({batch});"))
                     .map_err(|error| error.to_string())
             })
@@ -468,6 +477,7 @@ fn show_request(app: AppHandle, window: WebviewWindow, request: Value) -> Result
             if empty {
                 let _ = sticker.close();
             } else {
+                refresh_title(&state, &sticker);
                 let ids = &batch["items"];
                 let _ = sticker.eval(&format!(
                     "for (const item of {ids}) window.OrreryStickers.dismissCard(item.id, false);"
@@ -592,6 +602,7 @@ pub fn sticker_close(
         }
         CloseOutcome::RequestClosed { request_id } => {
             clear_pending(&state, &label, Some(&id));
+            refresh_title(&state, &window);
             emit_closed(&app, &request_id, "dismissed");
             Ok(())
         }
@@ -862,22 +873,18 @@ pub fn sticker_demo(app: AppHandle, window: WebviewWindow, demo: Value) -> Resul
     let demo = normalize_demo(&demo)?;
     let state = state_of(&app);
     *lock(&state.inner.latest_demo)? = Some(demo.clone());
-    let demo_active = demo.get("active").and_then(Value::as_bool).unwrap_or(false);
-    let labels: Vec<(String, String)> = {
+    let labels: Vec<String> = {
         let mut store = lock(&state.inner.store)?;
-        let labels: Vec<(String, String)> = store
-            .sessions()
-            .map(|session| (session.label.clone(), session.title.clone()))
-            .collect();
-        for (label, _) in &labels {
+        let labels: Vec<String> = store.sessions().map(|session| session.label.clone()).collect();
+        for label in &labels {
             store.set_demo(label, demo.clone());
         }
         labels
     };
     let script = format!("window.OrreryStickers && window.OrreryStickers.applyDemo({demo});");
-    for (label, title) in &labels {
+    for label in &labels {
         if let Some(sticker) = app.get_webview_window(label) {
-            let _ = sticker.set_title(if demo_active { "ORRERY" } else { title });
+            refresh_title(&state, &sticker);
             let _ = sticker.eval(&script);
         }
     }

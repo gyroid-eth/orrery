@@ -916,6 +916,7 @@ impl PickedFile {
 }
 
 struct CardRoute {
+    serial: u64,
     original_id: String,
     request: std::sync::Arc<ShowRequest>,
 }
@@ -927,7 +928,6 @@ pub struct StickerSession {
     pub stack_width: f64,
     pub css_scale: f64,
     pub unfolded_origin: Option<(f64, f64)>,
-    pub title: String,
     pub items: Vec<StickerItem>,
     pub files: HashMap<String, Vec<PickedFile>>,
     pub sending: HashSet<String>,
@@ -942,9 +942,6 @@ pub struct StickerSession {
 
 impl StickerSession {
     fn prepend(&mut self, mut request: ShowRequest, serial: u64) {
-        if !self.routes.is_empty() {
-            self.title = "ORRERY".to_owned();
-        }
         self.demo = request.demo.take();
         let mut items = std::mem::take(&mut request.items);
         let request = std::sync::Arc::new(request);
@@ -956,6 +953,7 @@ impl StickerSession {
                 item.id = format!("r{serial}:{index}");
             }
             self.routes.insert(item.id.clone(), CardRoute {
+                serial,
                 original_id,
                 request: request.clone(),
             });
@@ -974,6 +972,23 @@ impl StickerSession {
             let route = &self.routes[&item.id];
             (route.request.request_id == request).then(|| route.original_id.clone())
         }).collect()
+    }
+
+    pub fn window_title(&self) -> String {
+        // Keep the original title independent of visual order. Forwarded
+        // questions can have different senders behind the same relay.
+        let Some(first) = self.routes.values().min_by_key(|route| route.serial) else {
+            return "ORRERY".to_owned();
+        };
+        let mut senders = self.items.iter().map(|item| {
+            item.forwarded_from.as_deref().or(self.routes[&item.id].request.agent.as_deref())
+        });
+        if let Some(sender) = senders.next() {
+            if senders.any(|other| other != sender) {
+                return "ORRERY".to_owned();
+            }
+        }
+        window_title_for_show(first.request.title.as_deref(), self.demo.as_ref())
     }
 
     pub fn newest_request(&self) -> &str {
@@ -1180,12 +1195,6 @@ impl StickerStore {
         let screens = target.map(std::slice::from_ref).unwrap_or(monitors);
         let bounds = place_stack(screens, width, INITIAL_STACK_HEIGHT, &existing)?;
         let label = format!("sticker-{:x}", self.next_id);
-        let title = request
-            .title
-            .as_deref()
-            .filter(|title| !title.trim().is_empty())
-            .unwrap_or("ORRERY")
-            .to_owned();
         let mut session = StickerSession {
             routes: HashMap::new(),
             label: label.clone(),
@@ -1193,7 +1202,6 @@ impl StickerStore {
             stack_width: bounds.width,
             css_scale: 1.0,
             unfolded_origin: None,
-            title,
             items: Vec::new(),
             files: HashMap::new(),
             sending: HashSet::new(),
@@ -1807,6 +1815,31 @@ mod tests {
         else { panic!("expected duplicate") };
         assert_eq!(duplicate, label);
         assert_eq!(store.sessions().count(), 1);
+    }
+
+    #[test]
+    fn window_title_tracks_senders_and_demo() {
+        let mut store = StickerStore::new();
+        let screens = monitors();
+        let show = |store: &mut StickerStore, id: &str, agent: &str| {
+            let mut value = request(id, "Proceed?");
+            value["agent"] = json!(agent);
+            value["title"] = json!(if id == "req-b" { "New title" } else { agent });
+            store.begin_show(validate_request(&value).unwrap(), String::new(), &screens).unwrap();
+        };
+        show(&mut store, "req-a", "SampleAlpha");
+        let label = store.label_for_request("req-a").unwrap();
+        let title = |store: &StickerStore| store.session(&label).unwrap().window_title();
+        show(&mut store, "req-b", "SampleAlpha");
+        assert_eq!(title(&store), "SampleAlpha");
+        store.set_demo(&label, json!({"active":true}));
+        assert_eq!(title(&store), "ORRERY");
+        store.set_demo(&label, json!({"active":false}));
+        show(&mut store, "req-c", "SampleBeta");
+        assert_eq!(title(&store), "ORRERY");
+        let key = store.session(&label).unwrap().local_id("req-c", "q1").unwrap();
+        store.close(&label, Some(&key));
+        assert_eq!(title(&store), "SampleAlpha");
     }
 
     #[test]
