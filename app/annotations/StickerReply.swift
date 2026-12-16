@@ -31,40 +31,29 @@ final class StickerReplies {
         guard let pin, let socketPath else { completion("unavailable"); return }
         guard let path = receiver() else { completion("unavailable"); return }
         let destination = (path as NSString).deletingPathExtension + ".reply"
-        func submit(_ key: String) {
-            exchange(destination, ["session":agent, "pin":key, "text":text, "files":files, "question":question]) {
+        func submit() {
+            exchange(destination, ["session":agent, "pin":pin, "text":text, "files":files, "question":question]) {
                 completion($0["status"] ?? "unknown")
             }
         }
-        if destination == socketPath { submit(pin); return }
+        if destination == socketPath { submit(); return }
 
-        // A new cockpit PID has a new WebSocket epoch. Probe without the draft.
-        // Keep the original route and any observed pane incarnation intact.
+        // Probe a restarted cockpit without sending the draft.
         exchange(destination, ["session":agent]) { response in
             guard response["status"] == "ready", let fresh = response["pin"] else {
                 // No draft was sent. Only an uncertain submit must lock the editor.
                 completion("unavailable"); return
             }
-            guard let oldEpoch = Self.epoch(pin), let newEpoch = Self.epoch(fresh) else {
+            // The connection signature can change across restarts. Never replace
+            // the original pin: cockpit rechecks its full tmux identity on submit.
+            guard let route = response["route"], !route.isEmpty,
+                  fresh == route || fresh.hasPrefix(route + ":"),
+                  pin == route || pin.hasPrefix(route + ":") else {
                 completion("changed"); return
             }
-            let key = newEpoch + pin.dropFirst(oldEpoch.count)
-            guard key == fresh || key.hasPrefix(fresh + ":") || fresh.hasPrefix(key + ":") else {
-                completion("changed"); return
-            }
-            self.pin = key
             self.socketPath = destination
-            submit(key)
+            submit()
         }
-    }
-
-    // sendStickerReply serializes [connection UUID, ...route] plus an optional signature.
-    private static func epoch(_ key: String) -> String? {
-        guard let comma = key.firstIndex(of: ",") else { return nil }
-        let prefix = String(key[..<comma])
-        guard prefix.hasPrefix("[\""), prefix.hasSuffix("\""), prefix.count == 39,
-              UUID(uuidString:String(prefix.dropFirst(2).dropLast())) != nil else { return nil }
-        return prefix
     }
 
     private static func exchangeRequest(_ path:String, _ fields:[String:Any], _ completion:@escaping Completion) {

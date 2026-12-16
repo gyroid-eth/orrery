@@ -46,9 +46,11 @@ struct Tests {
 
     static func restartReply() throws {
         let replies = StickerReplies("Agent")
-        let original = #"["00000000-0000-4000-8000-000000000001","Agent",1]:["pane"]"#
-        let renewed = original.replacingOccurrences(of:"0001", with:"0002")
-        var next = renewed + "changed"
+        let route = #"["Agent","instance",1,42,"codex","%1","$1",42]"#
+        let original = route + #":["old","first","$1",42]"#
+        let renewed = route + #":["new","second","$1",42]"#
+        let other = route.replacingOccurrences(of:"%1", with:"%2")
+        var next = ["status":"ready", "pin":other, "route":other]
         var sent = [String]()
         replies.exchange = { path, request, done in
             if let pin = request["pin"] as? String {
@@ -56,7 +58,7 @@ struct Tests {
                 done(["status":"accepted"])
             } else {
                 precondition(request.count == 1)
-                done(["status":"ready", "pin":path == "/fixture/1.reply" ? original : next])
+                done(path == "/fixture/1.reply" ? ["status":"ready", "pin":original] : next)
             }
         }
         replies.bind("/fixture/1.sock")
@@ -65,9 +67,15 @@ struct Tests {
         func send() { replies.send("Question", text:"Draft", files:[]) { result = $0 } }
         send()
         try check(result == "changed" && sent.isEmpty, "changed recipient received draft")
-        next = renewed
+        next = ["status":"ready", "pin":renewed]
         send()
-        try check(result == "accepted" && sent == ["/fixture/2.reply" + renewed], "restart reply")
+        try check(result == "changed" && sent.isEmpty, "missing route accepted")
+        next = ["status":"ready", "pin":other, "route":route]
+        send()
+        try check(result == "changed" && sent.isEmpty, "inconsistent probe accepted")
+        next = ["status":"ready", "pin":renewed, "route":route]
+        send()
+        try check(result == "accepted" && sent == ["/fixture/2.reply" + original], "restart reply")
 
         replies.receiver = { "/fixture/3.sock" }
         var probes = 0, submissions = [String]()
@@ -77,7 +85,7 @@ struct Tests {
                 done(["status":"unknown"])
             } else {
                 probes += 1
-                done(probes == 1 ? ["status":"unknown"] : ["status":"ready", "pin":renewed])
+                done(probes == 1 ? ["status":"unknown"] : ["status":"ready", "pin":renewed, "route":route])
             }
         }
         let editor = StickerReply(frame:NSRect(x:0,y:0,width:320,height:160),
