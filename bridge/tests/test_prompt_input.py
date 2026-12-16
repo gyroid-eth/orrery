@@ -2054,6 +2054,19 @@ def test_claude_steer_recognizes_the_spinner_when_a_draft_hides_the_interrupt_hi
     assert not submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
 
 
+@pytest.mark.parametrize('glyph', ['*', '·'])
+def test_claude_steer_requires_styled_timed_spinner_for_list_markers(glyph):
+    marker = f'\x1b[38;5;174m{glyph}\x1b[39m'
+    label = ' Roosting… (11s · ↓ 104 tokens)'
+    screen = steer_screen('claude', draft='Check timeout first', active=False, overlay=marker + label)
+    cursor, mode, column, *_ = screen['meta']
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:{cursor}:{column}:80:24:{mode}:0:0', ''])
+    assert submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
+    for row in (glyph + label, marker + ' Roosting…', marker + ' Cooked for 11s'):
+        screen['lines'][0] = row
+        assert not submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
+
+
 def test_claude_steer_recognizes_a_spinner_above_a_wrapped_tip():
     spinner = '\x1b[38;5;174m✢\x1b[39m Forging… (10s · ↓ 132 tokens)'
     screen = steer_screen('claude', draft='Check timeout first', active=False, overlay=spinner)

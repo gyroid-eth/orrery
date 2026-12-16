@@ -62,6 +62,11 @@ CLAUDE_QUEUE_HINT = 'Press up to edit queued messages'
 CLAUDE_INTERRUPT_HINT = ' · esc to interrupt'
 CLAUDE_ACTIVE_SPINNER = re.compile(r'^[✢✳✶✻✽] [A-Z][\w -]*…(?: \([^)]*\))?$')
 CLAUDE_SPINNER_STYLE = re.compile(rf'^(?:{SGR.pattern})+[✢✳✶✻✽]')
+# Claude also cycles through ordinary list markers. Require live counters
+# on these frames so styled bullets in a completed reply don't enable Enter.
+CLAUDE_TIMED_SPINNER = re.compile(
+    r'^[*·] [A-Z][\w -]*… \((?:\d+h )?(?:\d+m )?\d+s · [↓↑] \d+(?:\.\d+)?k? tokens?(?: · [^)]*)?\)$')
+CLAUDE_TIMED_STYLE = re.compile(rf'^(?:{SGR.pattern})+[*·]')
 CLAUDE_SPINNER_TIP = re.compile(r'^\s+[⎿└]\s+Tip:\s+\S')
 CLAUDE_SUGGESTION = re.compile(r'^[  ]*\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m[^\x1b]+(?:\x1b\[(?:0|22)?m[  ]*)?$')
 CLAUDE_CURSOR_HINT = re.compile(
@@ -1036,7 +1041,9 @@ def _claude_running(lines, plain, start, tail, *, pasted_draft):
     # A typed draft hides the cancel hint in Claude Code 2.1.341. A tip
     # between the spinner and editor can occupy two rows in a narrow pane.
     for index in range(start - 2, max(-1, start - 6), -1):
-        if not (CLAUDE_ACTIVE_SPINNER.fullmatch(plain[index].strip()) and CLAUDE_SPINNER_STYLE.match(lines[index])):
+        row = plain[index].strip()
+        if not ((CLAUDE_ACTIVE_SPINNER.fullmatch(row) and CLAUDE_SPINNER_STYLE.match(lines[index]))
+                or (CLAUDE_TIMED_SPINNER.fullmatch(row) and CLAUDE_TIMED_STYLE.match(lines[index]))):
             continue
         following = [row for row in plain[index + 1:start - 1] if row.strip()]
         return not following or (len(following) <= 2 and CLAUDE_SPINNER_TIP.match(following[0]) is not None
