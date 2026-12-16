@@ -1084,6 +1084,23 @@ def test_own_null_effort_metadata_keeps_provider_default_unresolved(model,fields
     assert result is None
 
 
+def test_dynamic_local_effort_stays_implicit_until_selected():
+    source = (BRIDGE / 'cockpit.html').read_text()
+    names = ['effortsForModel', 'resolveSpawnEffort', 'effectiveSpawnEffort']
+    functions = '\n'.join(re.search(r'function '+name+r'\([^\n]*\)\{.*?\n\}', source, re.S).group() for name in names)
+    assert node('const SpawnPicker=picker;'+functions+"""
+let selHarness='hermes',selEffort=null,selUrlIndex=0,selUrlKey='fixture-key';
+const h={id:'hermes',available:true,efforts:null};
+const p={id:'local',models:[{id:'fixture',url_index:0,url_key:'fixture-key',efforts:['low','high'],harnesses:[h]}]};
+const read=()=>effectiveSpawnEffort(p,'fixture');
+const before=read();
+Object.assign(h,{efforts:['low','high'],default_effort:'high',effort_source:'config'});
+const implicit=read();
+selEffort='low';
+console.log(JSON.stringify([before,implicit,read()]));
+""") == [None, None, 'low']
+
+
 def test_required_effort_starts_on_the_reported_default_and_accepts_another(tour_browser):
     _,evaluate=tour_browser
     result=evaluate('''(async()=>{
@@ -1280,3 +1297,27 @@ def test_long_folder_only_compresses_the_folder_chip(tour_browser, width):
     assert result['long']['folderShortened'] and result['long']['modelFits'] and result['long']['modelOnscreen']
     assert result['long']['pips']==5 and result['generic']=='Qwen3.8-Flas…XXS'
     assert result['home']==dict(label='~',title=home,modelWidth=result['long']['modelWidth'])
+
+
+def test_peer_local_effort_is_optional_after_redraw(tour_browser):
+    _, evaluate = tour_browser
+    assert evaluate("""(async()=>{
+      spawnMachineSlug='peer';spawnRemoteModel=spawnRemoteDir=0;
+      spawnRemoteCatalog={catalog:'fixture',directories:[{path:'/fixture'}],models:[
+        {model:'fixture',url_index:0,harnesses:[{id:'dsh',effort_required:false,
+         default_effort:null,efforts:['off','low','high','xhigh']}]}]};
+      spawnTask.value='Fixture';pickRemoteSpawnRoute();renderRemoteSpawnForm();
+      const original=window.fetch,posts=[];
+      window.fetch=async(url,options)=>{
+        if(url!=='/telemetry/peer-relay/peer/view/spawn')return original(url,options);
+        posts.push(JSON.parse(options.body).effort);
+        return {ok:false,json:async()=>({error:'fixture'})};
+      };
+      try{
+        await submitRemoteSpawn();
+        const input=effortChoices.querySelector('input');
+        input.value=2;input.dispatchEvent(new Event('input'));await submitRemoteSpawn();
+        effortChoices.querySelector('.effort-reset').click();renderRemoteSpawnForm();
+        await submitRemoteSpawn();return posts;
+      }finally{window.fetch=original;}
+    })()""") == [None, 'high', None]
