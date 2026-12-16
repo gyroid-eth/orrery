@@ -199,4 +199,4 @@ Python 3.11 以上、`git`、`tmux`、`uv` が必須です。上の CLI 起動�
 
 ## install 前に見るデモ
 
-[公開デモ](https://agentstack-demo.pages.dev/)は、dashboard を台本データで動かす4分のループです。字幕で流れを追えますが、自分の CLI・Mail・委任の成功を確かめるものではありません。[紹介動画「Orrery」](https://youtu.be/JXoa93TQolU)（約90秒・日本語）は考え方の図解で、実画面の録画ではありません。
+[公開デモ](https://agentstack-demo.pages.dev/)は、dashboard を台本データで動かす4分のループです。字幕で流れを追えますが、自分の CLI・Mail・委任の成功を確かめるものではありません。[紹介動画「Orrery」](https://youtu.be/i-vngAjWmco)（約90秒・日本語）は考え方の図解で、実画面の録画ではありません。
