@@ -2067,6 +2067,34 @@ def test_claude_steer_requires_styled_timed_spinner_for_list_markers(glyph):
         assert not submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
 
 
+@pytest.mark.parametrize('marker, suffix, following, running', [
+    ('\x1b[0m*', '', [], False),
+    ('\x1b[1m·', ' · Done', [], False),
+    ('\x1b[38;5;174m·\x1b[39m', ' · Done', [], False),
+    ('\x1b[38;5;174m*', '', [], False),
+    ('\x1b[38;5;174m\x1b[49m*\x1b[39m', '', [], True),
+    ('\x1b[38;5;174m\x1b[49m·\x1b[39m', '', [], True),
+    *[('\x1b[38;5;174m*\x1b[39m', '', ['  ⎿  Tip: Try this', '     ' + text], False)
+      for text in ('Hooks need review', 'Press up to edit queued messages', 'unrelated output')],
+    ('\x1b[38;5;174m*\x1b[39m', '', ['  ⎿  Tip: ' + 'x' * 70, '', '     continued'], False),
+    *[('\x1b[38;5;174m*\x1b[39m', '', ['  ⎿  Tip: ' + 'x' * 70, '     ' + text], ok)
+      for text, ok in [('Hooks need review', False), ('Press up to edit queued messages', False),
+                       ('continued', True)]],
+])
+def test_claude_steer_list_marker_evidence(marker, suffix, following, running):
+    draft = 'Check timeout first'
+    label = ' Roosting' if following else ' Summary'
+    screen = steer_screen('claude', draft=draft, active=False,
+                          overlay=marker + label + '… (11s · ↓ 104 tokens' + suffix + ')')
+    screen['lines'][1:1] = following
+    cursor = screen['meta'][0] = str(2 + len(following))
+    column = screen['meta'][2]
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:{cursor}:{column}:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    assert (view.running, submission.steer_key(view, (200, 'claude'), draft)) == (
+        running, 'C-m' if running else None)
+
+
 @pytest.mark.parametrize('notice', ['/restart to apply', 'Restart to update', 'Restart to u…'])
 def test_claude_steer_update_notice_after_paste(notice):
     update = ' ' * 41 + '✔ Update installed · ' + notice
