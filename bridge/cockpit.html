@@ -2721,7 +2721,6 @@
 <script src="vendor/xterm-5.5.0/xterm.js"></script>
 <script src="vendor/addon-fit-0.10.0/addon-fit.js"></script>
 <script src="vendor/addon-web-links-0.11.0/addon-web-links.js"></script>
-<script src="/telemetry/dsh.js"></script>
 <script src="local_model_makers.js"></script>
 <script src="roster_descriptor.js"></script>
 <script src="roster_history.js"></script>
@@ -18517,6 +18516,17 @@ const openMailFilePreview=(()=>{
 <script src="context_rotation.js"></script>
 <script src="machine_resources.js"></script>
 <script>
+window.AGENTSTACK_DSH_ENABLED=false;
+async function loadLocalDeepSeekLogo(){
+  let response;
+  try{
+    response=await fetch('/telemetry/assets/deepseek.svg',{cache:'no-store',redirect:'error'});
+  }catch{return;}
+  if(response.status!==200||!/^image\/svg\+xml(?:;|$)/i.test(response.headers.get('Content-Type')))return;
+  window.AGENTSTACK_DSH_ENABLED=true;
+  renderRoster();
+}
+void loadLocalDeepSeekLogo();
 /* The Reader loads its view and starts history reads only when enabled. */
 const conversationView=(()=>{
   const key='oc-term-conversation-enabled',setting=document.getElementById('conversationEnabled');

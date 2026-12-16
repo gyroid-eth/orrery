@@ -32,7 +32,7 @@ def run_node(script: str):
     return json.loads(result.stdout)
 
 
-def test_dsh_flag_and_assets_follow_dashboard_on_reload(monkeypatch):
+def test_dsh_probe_is_separate_from_cloud_asset(monkeypatch):
     async def scenario():
         async def asset(request):
             return web.Response(status=status, content_type=mime, body=b'<svg/>')
@@ -43,15 +43,38 @@ def test_dsh_flag_and_assets_follow_dashboard_on_reload(monkeypatch):
             monkeypatch.setattr(ob, 'DASHBOARD_URL', str(dashboard.make_url('')).rstrip('/'))
             async with TestClient(TestServer(ob.create_app())) as client:
                 for status, mime in [(200, 'image/svg+xml'), (404, 'text/plain'), (200, 'text/html')]:
-                    flag = await client.get('/telemetry/dsh.js')
-                    expected = json.dumps(status == 200 and mime == 'image/svg+xml')
-                    assert await flag.text() == f'window.AGENTSTACK_DSH_ENABLED={expected};'
-                    assert flag.headers['Cache-Control'] == 'no-store'
-                    for prefix in ('/telemetry/assets/', '/cockpit-assets/', '/assets/'):
-                        response = await client.get(prefix + 'deepseek.svg')
-                        assert response.status == status
+                    probe = await client.get('/telemetry/assets/deepseek.svg')
+                    assert probe.status == (502 if mime == 'text/html' else status)
+                    cloud = await client.get('/cockpit-assets/deepseek.svg')
+                    assert cloud.status == 200 and cloud.content_type == 'image/svg+xml'
+                    assert (await client.get('/assets/deepseek.svg')).status == status
 
     asyncio.run(scenario())
+
+
+def test_dsh_probe_redraws_once_only_after_delayed_svg():
+    html = COCKPIT.read_text()
+    probe = html[html.index('window.AGENTSTACK_DSH_ENABLED=false;'):html.index('void loadLocalDeepSeekLogo();')]
+    result = run_node("""
+      async function start(status,mime){
+        const window={};let redraws=0,calls=0,finish;
+        function renderRoster(){redraws++;}
+        function fetch(path){
+          if(path!=='/telemetry/assets/deepseek.svg')throw Error(path);
+          calls++;
+          return new Promise((resolve,reject)=>{finish=()=>status?
+            resolve({status,headers:{get:()=>mime}}):reject(Error('offline'));});
+        }
+    """ + probe + """
+        const pending=loadLocalDeepSeekLogo();
+        const initial=[window.AGENTSTACK_DSH_ENABLED,redraws];
+        finish();await pending;
+        return [...initial,calls,window.AGENTSTACK_DSH_ENABLED,redraws];
+      }
+      Promise.all([start(200,'image/svg+xml; charset=utf-8'),start(404,'image/svg+xml'),
+        start(200,'text/html'),start(0)]).then(rows=>console.log(JSON.stringify(rows)));
+    """)
+    assert result == [[False, 0, 1, True, 1]] + [[False, 0, 1, False, 0]] * 3
 
 
 def test_telemetry_static_proxy_allowlist_and_traversal(monkeypatch):
