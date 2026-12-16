@@ -472,3 +472,22 @@ def test_unavailable_computer_choice_is_refused_before_jump():
         assert result["error"] == "cua-driver is not defined; add it to ~/.claude.json or choose Off (docs/computer-use.md)"
         assert "/api/jump" not in calls
     asyncio.run(run())
+
+
+def test_ordinary_mobile_ticket_cannot_change_dsh_approval():
+    from mobile_session import valid
+
+    async def run():
+        row = dict(roster_row("dsh"), approval_mode="workspace-write")
+        row["permission_controls"]["approval_mode"] = dict(
+            value="workspace-write", options=["danger-full-access"], can_change=True, action="restart")
+        async def dashboard(path, payload=None, *, timeout):
+            assert path == "/api/agents" and payload is None
+            return {"agents": [row]}
+        sessions = MobileSessions(SessionActions(dashboard), lambda: True)
+        view = await sessions.request(dict(action="view", name=NAME), SCOPE)
+        assert view["ticket"] and "approval_mode" not in view["controls"]
+        request = dict(action="approval_mode", ticket=view["ticket"], value="danger-full-access")
+        assert not valid(request) and not valid(dict(request, confirmed=True))
+        assert not (await sessions.request(request, SCOPE))["ok"]
+    asyncio.run(run())
