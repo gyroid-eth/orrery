@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import runpy
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -52,20 +53,39 @@ def default_server(monkeypatch):
         library["copy_client_library"](home)
         command = [tmux, "-S", str(socket)]
 
+        old_pid = ps_rc = None
+
         def run(*args, check=True):
-            old_pid = None
+            nonlocal old_pid, ps_rc
             if args == ("kill-server",):
+                ps_rc = None
                 old_pid = run("display-message", "-p", "#{pid}", check=False).stdout.strip()
             result = subprocess.run([*command, *args], env=env, capture_output=True,
                                     text=True, check=False, timeout=8)
             if check and result.returncode:
+                if args[:4] == ("new-session", "-d", "-s", "after"):
+                    # Snapshot before ls or teardown. Command arguments may contain secrets.
+                    processes = subprocess.run(["ps", "-eo", "pid,etime,comm"],
+                                               capture_output=True, text=True).stdout.splitlines()
+                    servers = [line.strip() for line in processes if "tmux" in line]
+                    try:
+                        info = socket.lstat()
+                        status = f"{stat.filemode(info.st_mode)} uid={info.st_uid}"
+                    except OSError as exc:
+                        status = exc.strerror
+                    sessions = run("ls", check=False)
+                    listing = (sessions.stdout + sessions.stderr).replace(str(socket), "<socket>")
+                    pytest.fail(f"tmux new-session after: {result.stderr or result.stdout}\n"
+                                f"{old_pid=} {ps_rc=} socket={status} tmux={servers}\n"
+                                f"tmux ls ({sessions.returncode}): {listing}")
                 raise RuntimeError(f"tmux {args}: {result.stderr.strip() or result.stdout.strip()}")
-            if old_pid and old_pid.isdecimal() and not result.returncode:
+            if args == ("kill-server",) and old_pid and old_pid.isdecimal() and not result.returncode:
                 # The client can stop taking commands before the server exits.
                 deadline = time.monotonic() + 5
                 while True:
-                    state = subprocess.run(["ps", "-p", old_pid, "-o", "stat="],
-                                           capture_output=True, text=True, timeout=2).stdout.strip()
+                    probe = subprocess.run(["ps", "-p", old_pid, "-o", "stat="],
+                                           capture_output=True, text=True, timeout=2)
+                    ps_rc, state = probe.returncode, probe.stdout.strip()
                     if not state or state.startswith("Z"):
                         break
                     assert time.monotonic() < deadline, "old tmux server did not exit"
