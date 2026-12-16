@@ -381,7 +381,7 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   // Close clears the record and still tells the backend the Mail request id.
   receiveStickerClosed({requestId:iid('b'),id:iid('b'),reason:'dismissed'});
   assert.deepEqual(sent.at(-1),{type:'sticker-closed',request:'r1',nonce:nonce('b')});
-  assert.equal(await receiveStickerReply({requestId:iid('b'),id:iid('b'),text:'Late',files:[]}),'invalid');
+  assert.equal(await receiveStickerReply({requestId:iid('b'),id:iid('b'),text:'Late',files:[]}),'unavailable');
   // No pin at presentation means the reply is unavailable, not re-pinned on send.
   pins.Example=null;
   await receiveStickerDisplay({request:'r2',nonce:nonce('c'),

@@ -140,13 +140,37 @@ let rosterMailScope=null;
       group=[selected];delete socket.stickerEpoch;
       return sendStickerReply({session:a.name});
     }
-    const original=await load(before),probe=await load(after);
+    const storage=new Map();
+    const sessionStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),
+      removeItem:k=>storage.delete(k)};
+    const WebSocket={OPEN:1},providerPresentation=()=>({});
+    const appInvoke=()=>async command=>command==='sticker_show'?{status:'shown'}:null;
+    function page(){
+      """ + part("const stickerRecords=new Map();", "function readRemoteEntryBase64(") + r"""
+      return {receiveStickerDisplay,receiveStickerReply,receiveStickerClosed};
+    }
+    const original=await load(before);
+    const nonce='a'.repeat(64),id='s'+nonce.slice(0,32);
+    const payload={requestId:id,id,text:'Yes',files:[]};
+    await page().receiveStickerDisplay({request:'first',nonce,question:'Proceed?',
+      sender:{name:a.name,id:a.mail_agent_id,instance:a.mail_instance_id}});
+    const probe=await load(after),reloaded=page();
     assert.equal(original.status,'ready');assert.equal(probe.status,'ready');
     assert.notEqual(original.pin,probe.pin);
-    const reply=()=>sendStickerReply({session:a.name,pin:original.pin,text:'Yes',question:'Proceed?',files:[]});
-    assert.equal((await reply()).status,'accepted');
+    const reply=()=>reloaded.receiveStickerReply(payload);
+    a.mail_agent_id++;
+    assert.equal(await reply(),'changed');
+    a.mail_agent_id--;
+    a.mail_instance_id='other';
+    assert.equal(await reply(),'changed');
+    a.mail_instance_id='instance';
     const other=await load(replacement);
-    assert.equal((await reply()).status,'changed');
+    assert.equal(await reply(),'changed');
+    await load(after);
+    assert.equal(await reply(),'accepted');
+    assert.equal(sent[0].message.data,'[Sticker] Proceed?\n\nYes');
+    reloaded.receiveStickerClosed(payload);
+    assert.equal(await page().receiveStickerReply(payload),'unavailable');
     assert.equal(sent.length,1);
     // Native PID-change probe must distinguish route from connection signature.
     assert.ok(probe.route && original.pin.startsWith(probe.route+':'));
