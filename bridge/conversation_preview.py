@@ -14,6 +14,7 @@ import re
 import secrets
 import shlex
 import stat
+import struct
 import threading
 import time
 import warnings
@@ -40,6 +41,8 @@ MAX_RECORD=1024*1024
 MAX_TEXT=128*1024
 MAX_HTML=1024*1024
 MAX_IMAGE=8*1024*1024
+MAX_GIF_FRAMES=300
+MAX_GIF_PIXELS=8_000_000
 VIDEO_EXT={ext for ext,mime in MEDIA_MIME.items() if mime.startswith('video/')}
 READER_MEDIA=IMAGE_EXT | VIDEO_EXT
 MAX_VIDEO=512*1024*1024
@@ -96,6 +99,60 @@ def clicked_path(value, store=None, *, row=None):
 
 
 class PreviewUnavailable(ValueError): pass
+
+
+def reader_targets(event):
+    # Keep the existing image budget independent of the video chip budget.
+    return markdown_image_targets(event)+markdown_image_targets(event,extensions=VIDEO_EXT)
+
+
+def gif_frame_count(data,max_pixels):
+    """Scan descriptors and skip compressed sub-blocks before Pillow decodes.
+
+    Even a one-pixel delta costs a full composited canvas in the PNG encoder.
+    """
+    invalid='preview_type_denied'
+    if len(data)<13:raise PreviewUnavailable(invalid)
+    width,height,flags=struct.unpack_from('<HHB',data,6)
+    if not width or not height:raise PreviewUnavailable(invalid)
+    area=width*height
+    if max(width,height)>8192 or area>max_pixels:
+        raise PreviewUnavailable('preview_too_large')
+    def palette_size(packed):
+        return (6 << (packed & 7)) if packed & 128 else 0
+    pos=13+palette_size(flags)
+    count=0
+    forever=has_delay=False
+    delay=0
+    while pos<len(data):
+        marker=data[pos]
+        pos+=1
+        if marker==0x3b and count:
+            if count>1 and forever and not has_delay:raise PreviewUnavailable(invalid)
+            return count
+        if marker==0x21 and pos<len(data):
+            if data[pos]==0xf9:
+                if pos+7>len(data) or data[pos+1]!=4:raise PreviewUnavailable(invalid)
+                delay=struct.unpack_from('<H',data,pos+3)[0]
+            elif data.startswith(b'\xff\x0bNETSCAPE2.0\x03\x01\0\0',pos):
+                forever=True
+            pos+=1  # extension label
+        elif marker==0x2c and pos+9<=len(data):
+            x,y,w,h,packed=struct.unpack_from('<HHHHB',data,pos)
+            if not w or not h or x+w>width or y+h>height:raise PreviewUnavailable(invalid)
+            count+=1
+            has_delay=has_delay or delay>0
+            delay=0
+            if count>MAX_GIF_FRAMES or (count>1 and count*area>MAX_GIF_PIXELS):
+                raise PreviewUnavailable('preview_too_large')
+            pos+=9+palette_size(packed)
+            if pos>=len(data) or not 2<=data[pos]<=8:raise PreviewUnavailable(invalid)
+            pos+=1  # LZW minimum code size
+        else:raise PreviewUnavailable(invalid)
+        while pos<len(data) and data[pos]:
+            pos+=1+data[pos]
+        pos+=1
+    raise PreviewUnavailable(invalid)
 
 
 def identity(stream):
@@ -676,7 +733,7 @@ class ReferenceStore:
         """Only called on selected events from an already pinned bound transcript."""
         try:
             offset=event['id'] if hasattr(stream,'provider') and stream.provider!='codex' else int(event['id'])
-            targets=markdown_image_targets(event,extensions=READER_MEDIA)
+            targets=reader_targets(event)
             if targets:
                 self.decorate_markdown(row,stream,event,offset,targets,records,images)
             if event.get('kind')=='mail' or event.get('kind')=='text' and event.get('role')=='assistant':return
@@ -763,7 +820,7 @@ class ReferenceStore:
         # targets also present in the record we actually pin may grant an ID.
         try:current,digest=record_at(stream,offset,records,normalized=True)
         except ValueError:return
-        allowed=set(markdown_image_targets(current,extensions=READER_MEDIA))
+        allowed=set(reader_targets(current))
         images={} if images is None else images
         grants=[]
         for target in targets:
@@ -1011,18 +1068,16 @@ class ReferenceStore:
                 if signature(info)!=signature(after) or signature(info)!=signature(current):raise PreviewUnavailable('preview_changed')
         return dict(result,label=path.name[:160],notice='Current file · may differ from the recorded edit')
 
-    def animation(self,image,mobile):
+    def animation(self,image,mobile,count):
         """Rebuild composited GIF frames as PNG for the existing phone relay."""
         limit=MOBILE_IMAGE_BYTES if mobile else MAX_IMAGE
         frames=[];durations=[]
         loop=image.info.get('loop')
         width,height=image.size
-        for index in range(301):
-            try:image.seek(index)
-            except EOFError:break
-            # Bound aggregate decoded memory, including tiny delta frames.
-            if index==300 or image.size!=(width,height) or (index+1)*width*height>32_000_000:
-                raise PreviewUnavailable('preview_too_large')
+        for index in range(count):
+            image.seek(index)
+            if image.size!=(width,height):raise PreviewUnavailable('preview_type_denied')
+            image.load()
             frame=image.convert('RGBA')
             frame.info.clear()
             if mobile and width*height>MOBILE_IMAGE_PIXELS:
@@ -1038,14 +1093,15 @@ class ReferenceStore:
 
     def raster(self,data,*,thumbnail=False,mobile=False):
         try:
+            count=gif_frame_count(data,self.max_pixels) if data[:6] in (b'GIF87a',b'GIF89a') else 0
             with warnings.catch_warnings():
                 warnings.simplefilter('error',Image.DecompressionBombWarning)
                 with Image.open(io.BytesIO(data)) as image:
                     if image.format not in RASTER_FORMATS:raise PreviewUnavailable('preview_type_denied')
                     width,height=image.size
                     if width>8192 or height>8192 or width*height>self.max_pixels:raise PreviewUnavailable('preview_too_large')
-                    if not thumbnail and image.format=='GIF' and image.is_animated:
-                        return self.animation(image,mobile)
+                    if not thumbnail and image.format=='GIF' and count>1:
+                        return self.animation(image,mobile,count)
                     image.seek(0);image.load()
                     clean=image.convert('RGBA')
                     # Copy only pixels: original EXIF/ICC/text/animation metadata
@@ -1068,5 +1124,5 @@ class ReferenceStore:
             return dict(kind='image',mime='image/png',data=base64.b64encode(output.getvalue()).decode('ascii'),width=width,height=height)
         except PreviewUnavailable:
             raise
-        except (OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):
+        except (EOFError,OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):
             raise PreviewUnavailable('preview_type_denied') from None

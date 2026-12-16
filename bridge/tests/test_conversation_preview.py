@@ -421,3 +421,72 @@ def test_reader_video_requires_pinned_record_and_workspace(tmp_path):
     with pytest.raises(PreviewUnavailable,match='preview_too_large'):store.read(ref['id'],row)
     path.unlink();path.symlink_to(outside)
     with pytest.raises(PreviewUnavailable):store.read(ref['id'],row)
+
+
+def test_eight_video_paths_do_not_displace_a_reader_image(tmp_path):
+    from test_conversation_markdown_references import codex_history, codex_message, history_with_images
+    clips=[tmp_path/f'clip-{i}.mp4' for i in range(8)]
+    for path in clips:path.write_bytes(b'\0\0\0\x18ftypisom')
+    chart=tmp_path/'chart.png'
+    Image.new('RGB',(3,2)).save(chart)
+    row=codex_history(tmp_path,codex_message('\n'.join(map(str,[*clips,chart]))))
+    store=ReferenceStore()
+    event,=history_with_images(row,store)
+    assert len(event['references'])==8
+    item,=event['markdown_images']
+    assert item['target']==str(chart)
+    assert store.read(item['id'],row)['mime']=='image/png'
+
+
+def test_static_4k_gif_uses_normal_image_budget(tmp_path):
+    path=tmp_path/'still.gif'
+    size=(3840,2160)
+    still=Image.new('P',size,0)
+    still.save(path)
+    store=ReferenceStore()
+    result=store.read_file(path)
+    assert result['mime']=='image/png' and (result['width'],result['height'])==size
+    still.save(path,save_all=True,append_images=[Image.new('P',size,1)],duration=100)
+    with pytest.raises(PreviewUnavailable,match='preview_too_large'):
+        store.read_file(path)
+
+
+def hostile_gif(case):
+    # A complete 1x1 GIF with a two-colour table and a 3-bit LZW stream.
+    header=b'GIF89a\x01\0\x01\0\x80\0\0'+bytes.fromhex('000000ffffff')
+    frame=bytes.fromhex('2c0000000001000100000202440100')
+    if case=='screen':return b'GIF89a'+b'\xff'*4+b'\0\0\0;'
+    if case=='frames':return header+frame*30_000+b';'
+    if case=='lzw':return header+frame[:-3]+b'\xff\xfe\0;'
+    if case=='loop':
+        forever=b'!\xff\x0bNETSCAPE2.0\x03\x01\0\0\0'
+        immediate=bytes.fromhex('21f9040000000000')
+        return header+forever+immediate+frame+immediate+frame[:-3]+b'\x4c\x01\0;'
+    if case=='area':
+        # Tiny deltas still require nine full 1000x1000 composited canvases.
+        return header[:6]+bytes.fromhex('e803e803')+header[10:]+frame*9+b';'
+    raise AssertionError(case)
+
+
+@pytest.mark.parametrize('case',['screen','frames','lzw','loop','area'])
+def test_hostile_gif_refused_before_rgba(case):
+    import subprocess
+    # Isolate the decoder so a regression cannot hang the entire suite.
+    script="""
+import sys
+from PIL import Image
+from conversation_preview import PreviewUnavailable, ReferenceStore
+def unexpected_conversion(*args,**kwargs):
+    raise AssertionError('GIF reached pixel conversion')
+Image.Image.convert=unexpected_conversion
+try:
+    ReferenceStore().raster(sys.stdin.buffer.read())
+except PreviewUnavailable as error:
+    print(error)
+else:
+    raise AssertionError('unsafe GIF accepted')
+"""
+    run=subprocess.run([sys.executable,'-c',script],cwd=Path(__file__).resolve().parents[1],
+                       input=hostile_gif(case),stdout=subprocess.PIPE,timeout=3,check=True)
+    expected=b'preview_too_large' if case in ('screen','frames','area') else b'preview_type_denied'
+    assert run.stdout.strip()==expected
