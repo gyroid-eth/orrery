@@ -90,7 +90,7 @@ final class StickerInbox {
                     DispatchQueue.main.async {
                         do { try receive(delivery,peer) }
                         catch {
-                            Self.write(["status":"error","message":String(describing:error)],to:peer)
+                            Self.write(["status":"error","message":(error as? AnnotationError)?.description ?? "Sticker operation failed"],to:peer)
                             try? peer.close()
                         }
                     }
@@ -168,6 +168,7 @@ final class PendingStickers {
         let agent: String?
         let provider: String?
         var route: String?
+        var unconfirmed: Bool?
     }
 
     static let root = URL(fileURLWithPath:NSHomeDirectory())
@@ -198,29 +199,53 @@ final class PendingStickers {
         guard fstat(fd,&info) == 0, info.st_uid == getuid(), info.st_nlink == 1,
               info.st_mode & S_IFMT == S_IFREG, info.st_mode & 0o077 == 0 else { throw failure }
         let handle = FileHandle(fileDescriptor:fd,closeOnDealloc:false)
+        let check = root.appendingPathComponent("storage.check")
         if info.st_size == 0 {
-            guard try !manager.contentsOfDirectory(atPath:root.path).contains(where:{$0.hasSuffix(".pending")})
+            guard try !manager.contentsOfDirectory(atPath:root.path).contains(where:{$0.hasSuffix(".pending") || $0 == "storage.check"})
                 else { throw failure }
             let fresh = SymmetricKey(size:.bits256)
             try handle.write(contentsOf:fresh.withUnsafeBytes { Data($0) })
             try handle.synchronize()
             key = fresh
+            try fresh.withUnsafeBytes { try Data(SHA256.hash(data:Data($0))).write(to:check,options:.atomic) }
         } else {
             guard info.st_size == 32, let bytes = try handle.readToEnd(), bytes.count == 32 else { throw failure }
             key = SymmetricKey(data:bytes)
+            // A changed key can also cause GCM authentication failures.
+            // Never quarantine records when the key cannot be verified.
+            let digest = Data(SHA256.hash(data:bytes))
+            do {
+                guard try Data(contentsOf:check) == digest else { throw failure }
+            } catch CocoaError.fileReadNoSuchFile {
+                // Upgrade an earlier store only after authenticating a snapshot.
+                if let name = try manager.contentsOfDirectory(atPath:root.path).first(where:{$0.hasSuffix(".pending")}) {
+                    let data = try Data(contentsOf:root.appendingPathComponent(name))
+                    _ = try AES.GCM.open(AES.GCM.SealedBox(combined:data),using:key,
+                                         authenticating:Data("stickers-v1-\(name.dropLast(8))".utf8))
+                }
+                try digest.write(to:check,options:.atomic)
+            }
         }
     }
 
     func load() throws -> [Entry] {
-        guard FileManager.default.fileExists(atPath:file.path) else { return [] }
-        let box = try AES.GCM.SealedBox(combined:Data(contentsOf:file))
-        let clear = try AES.GCM.open(box,using:key,authenticating:context)
-        return try JSONDecoder().decode([Entry].self,from:clear)
+        let bytes: Data
+        do { bytes = try Data(contentsOf:file) }
+        catch CocoaError.fileReadNoSuchFile { return [] }
+        do {
+            let box = try AES.GCM.SealedBox(combined:bytes)
+            let clear = try AES.GCM.open(box,using:key,authenticating:context)
+            return try JSONDecoder().decode([Entry].self,from:clear)
+        } catch CryptoKitError.authenticationFailure, CryptoKitError.incorrectParameterSize, is DecodingError {
+            try FileManager.default.moveItem(at:file,to:file.appendingPathExtension("damaged-" + UUID().uuidString))
+            NSLog("Quarantined damaged pending stickers")
+            return []
+        }
     }
 
     func save(_ entries:[Entry]) throws {
         if entries.isEmpty {
-            if unlink(file.path) != 0 && errno != ENOENT { throw AnnotationError("Cannot clear pending stickers") }
+            if unlink(file.path) != 0 { throw AnnotationError("Cannot clear pending stickers") }
             return
         }
         let clear = try JSONEncoder().encode(entries)

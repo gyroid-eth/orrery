@@ -138,7 +138,6 @@ pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
             let Ok(files) = std::fs::read_dir(state) else {
                 return;
             };
-            let mut children = Vec::new();
             for entry in files.flatten() {
                 let name = entry.file_name();
                 let Some(id) = name
@@ -154,12 +153,13 @@ pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
                     .stdin(std::process::Stdio::null())
                     .spawn()
                 {
-                    Ok(child) => children.push(child),
+                    Ok(mut child) => {
+                        std::thread::spawn(move || {
+                            let _ = child.wait();
+                        });
+                    }
                     Err(err) => eprintln!("Cannot restore stickers: {err}"),
                 }
-            }
-            for mut child in children {
-                let _ = child.wait();
             }
         })?;
     struct ReplySocket {

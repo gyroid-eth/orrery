@@ -118,15 +118,69 @@ struct Tests {
         peer.card!.actions[0].invoke?()
         try check(opened,"peer Reader lost origin")
         let close = restored.cards[peerID]!.contentView!.subviews.compactMap { $0 as? CloseButton }.first!
+        let moved = root.appendingPathExtension("offline")
+        defer { try? FileManager.default.removeItem(at:moved) }
+        try FileManager.default.moveItem(at:root,to:moved)
+        close.performClick(nil)
+        try check(restored.cards[peerID] != nil,"failed dismissal lost the card")
+        try FileManager.default.moveItem(at:moved,to:root)
         close.performClick(nil)
         let remaining = try store.load()
         try check(remaining.count == 1 && remaining[0].note.id == note.id,"dismissed peer returned")
         let view = restored.cards[note.id]!.contentView as! StickerView
         view.onClick?()
-        view.card!.reply!.accepted?()
-        try check(!FileManager.default.fileExists(atPath:file.path),"accepted reply returned")
+        restored.stopTransition()
+        let editor = view.card!.reply!
+        var finish: StickerReplies.Completion?
+        channel.exchange = { _,_,done in finish = done }
+        editor.input.string = "draft"
+        editor.refresh()
+        try FileManager.default.moveItem(at:root,to:moved)
+        editor.submit()
+        try check(finish == nil && !editor.locked,"sent despite lock write failure")
+        try FileManager.default.moveItem(at:moved,to:root)
+        editor.submit()
+        let beforeAck = try store.load()
+        try check(finish != nil && beforeAck.first?.unconfirmed == true,"sent before durable lock")
+        func checkRestart() throws {
+            let copy = try StickerStack(items:[],agent:nil,screen:screen,store:store)
+            let card = copy.cards[note.id]!.contentView as! StickerView
+            copy.channels[note.id]?.exchange = { _,_,_ in preconditionFailure("unconfirmed reply probed") }
+            card.onClick?()
+            copy.stopTransition()
+            let reply = card.card!.reply!
+            try check(reply.locked && !reply.send.isEnabled,"restart enabled possible duplicate")
+            copy.finish("test")
+        }
+        try checkRestart()
+        finish?(["status":"busy"])
+        let refused = try store.load()
+        try check(!editor.locked && refused.first?.unconfirmed == false,"refusal kept lock")
+        editor.submit()
+        finish?(["status":"unknown"])
+        try checkRestart()
+        // Simulate an accepted reply whose cleanup could not reach disk.
+        try FileManager.default.moveItem(at:root,to:moved)
+        editor.accepted?()
+        try check(restored.cards.isEmpty && editor.locked,"accepted reply became retryable")
+        try FileManager.default.moveItem(at:moved,to:root)
+        try checkRestart()
+        let cleanup = try StickerStack(items:[],agent:nil,screen:screen,store:store)
+        cleanup.cards[note.id]!.contentView!.subviews.compactMap { $0 as? CloseButton }.first!.performClick(nil)
+        try check(!FileManager.default.fileExists(atPath:file.path),"last dismissal retained snapshot")
         try Data(bytes.dropLast()).write(to:file)
-        try reject("damaged snapshot") { try store.load() }
+        let recovered = try store.load()
+        let names = try FileManager.default.contentsOfDirectory(atPath:root.path)
+        try check(recovered.isEmpty && names.contains(where:{$0.hasPrefix("42.pending.damaged-")}),
+                  "damaged snapshot was not isolated")
+        try store.save(remaining)
+        let fresh = try store.load()
+        try check(fresh.count == 1,"new arrivals blocked after quarantine")
+        let key = root.appendingPathComponent("storage.key")
+        let bad = try FileHandle(forWritingTo:key)
+        try bad.write(contentsOf:Data(repeating:0,count:32))
+        try bad.close()
+        try reject("changed key accepted") { try PendingStickers(display:43,root:root) }
         print("PASS encrypted restart, ownership, route validation, peer and removal")
     }
 
@@ -144,7 +198,7 @@ struct Tests {
                 done(["status":"accepted"])
             } else {
                 precondition(request.count == 1)
-                done(path == "/fixture/1.reply" ? ["status":"ready", "pin":original] : next)
+                done(path == "/fixture/1.reply" ? ["status":"ready", "pin":original,"route":route] : next)
             }
         }
         replies.bind("/fixture/1.sock")
@@ -276,7 +330,7 @@ struct Tests {
                 if let pin = request["pin"] as? String {
                     sent.append((request["session"] as! String) + "/" + pin)
                     done(["status":"refused"])
-                } else { done(["status":"ready","pin":agent]) }
+                } else { done(["status":"ready","pin":agent,"route":agent]) }
             }
             channel.bind("/fixture/1.sock")
             let view = list.cards[id]!.contentView as! StickerView
@@ -371,7 +425,7 @@ struct Tests {
         var finishSend: StickerReplies.Completion?
         stack.channels["one"]?.exchange = { _, request, done in
             if request["pin"] == nil {
-                done(["status":"ready","pin":"original"])
+                done(["status":"ready","pin":"original","route":"original"])
             } else {
                 drafts.append(request)
                 finishSend = done
@@ -441,13 +495,12 @@ struct Tests {
         let channel = startup.channels["one"]!
         let question = startup.cards["one"]!.contentView as! StickerView
         var lookups = 0
-        var complete: StickerReplies.Completion?
         channel.receiver = { "/fixture/32.sock" }
         channel.exchange = { path, request, done in
             precondition(request.count == 1 && request["session"] as? String == "Agent")
             lookups += 1
             if path == "/fixture/31.reply" { done(["status":"unavailable"]) }
-            else { complete = done }
+            else { done(["status":"ready","pin":"replacement","route":"replacement"]) }
         }
         channel.bind("/fixture/31.sock")
         func toggleStartup() { question.onClick?(); startup.stopTransition() }
@@ -457,12 +510,12 @@ struct Tests {
         draft.refresh()
         toggleStartup()
         toggleStartup()
-        try check(!draft.send.isEnabled && lookups == 2, "overlapping startup probes")
-        complete?(["status":"ready","pin":"destination"])
-        toggleStartup()
-        toggleStartup()
-        try check(draft.send.isEnabled && draft.input.string == "Keep this draft" && lookups == 2,
-                  "opening did not restore replies or changed an established pin")
+        try check(!draft.send.isEnabled && lookups == 1 && channel.route == nil,
+                  "failed delivery probe promoted a later recipient")
+        let offline = StickerReplies("Agent")
+        offline.bind(nil)
+        offline.exchange = { _,_,_ in preconditionFailure("offline delivery rebound") }
+        offline.bind("/fixture/32.sock")
         startup.finish("test")
         let legacy = try StickerStack(items:[items[0]],agent:"Agent",screen:screen)
         let local = legacy.cards["one"]!.contentView as! StickerView

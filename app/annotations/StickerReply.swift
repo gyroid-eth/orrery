@@ -8,7 +8,8 @@ final class StickerReplies {
     let agent: String
     private(set) var route: String?
     private let restored: Bool
-    var unverified: Bool { restored && !ready }
+    private var attempted = false
+    var unverified: Bool { (restored || attempted) && !ready }
     private var pin: String?
     private var socketPath: String?
     var receiver: () -> String? = StickerLink.receiver
@@ -24,31 +25,31 @@ final class StickerReplies {
 
     func retryIfNeeded() {
         // A path is retained during lookup and after binding. Never re-pin a draft.
-        guard socketPath == nil, !needsCutover else { return }
+        guard restored, route != nil, socketPath == nil, !needsCutover else { return }
         bind(receiver())
     }
 
     func bind(_ path:String?) {
-        guard !restored || route != nil, socketPath == nil, let path else { return }
+        // Only the delivery probe may establish identity from a name.
+        guard socketPath == nil, restored ? route != nil : !attempted else { return }
+        attempted = true
+        guard let path else { return }
         let destination = (path as NSString).deletingPathExtension + ".reply"
         socketPath = destination
         exchange(destination, ["session":agent]) { [weak self] response in
-            self?.needsCutover = response["status"] == "cutover"
-            if response["status"] == "ready", let key = response["pin"], !key.isEmpty {
-                let route = response["route"].flatMap {
-                    !$0.isEmpty && (key == $0 || key.hasPrefix($0 + ":")) ? $0 : nil
-                }
-                if self?.restored == true && route != self?.route {
-                    self?.socketPath = nil
-                } else {
-                    self?.route = route
-                    self?.pin = key
-                }
-            } else {
-                self?.socketPath = nil
+            guard let self else { return }
+            self.needsCutover = response["status"] == "cutover"
+            guard response["status"] == "ready", let key = response["pin"],
+                  let route = response["route"], !route.isEmpty,
+                  key == route || key.hasPrefix(route + ":"),
+                  !self.restored || self.route == route else {
+                self.socketPath = nil
+                self.updated?(nil)
+                return
             }
-            let face = response["face"].flatMap { Data(base64Encoded:$0) }.flatMap(NSImage.init(data:))
-            self?.updated?(face)
+            self.route = route
+            self.pin = key
+            self.updated?(response["face"].flatMap { Data(base64Encoded:$0) }.flatMap(NSImage.init(data:)))
         }
     }
 
@@ -180,6 +181,11 @@ final class StickerReply: NSView, NSTextViewDelegate {
     private var selectedFiles = [[String:String]]() { didSet { if selectedFiles != oldValue { updateFiles() } } }
     var paths: [String] { selectedFiles.compactMap { $0["path"] } }
     private(set) var locked = false
+    var persistLock: ((Bool) -> Bool)?
+    func unconfirmed() {
+        locked = true
+        refresh("Delivery unconfirmed. Check the terminal.")
+    }
     var accepted: (() -> Void)?
     var resized: (() -> Void)?
     var hasDraft: Bool { !input.string.isEmpty || !selectedFiles.isEmpty || picking }
@@ -395,6 +401,10 @@ final class StickerReply: NSView, NSTextViewDelegate {
 
     func submit() {
         guard !locked, !picking, !isHidden, !input.hasMarkedText(), send.isEnabled else { return }
+        guard persistLock?(true) != false else {
+            refresh("Could not save. Reply not sent.")
+            return
+        }
         locked = true
         refresh("Sending…")
         channel.send(question,text:input.string,files:selectedFiles) { [weak self] status in
@@ -404,13 +414,14 @@ final class StickerReply: NSView, NSTextViewDelegate {
                 self.input.string = ""
                 self.selectedFiles = []
                 self.accepted?()
-            case "unknown":
-                self.refresh("Delivery unconfirmed. Check Reader.")
-            default:
+            case "refused", "busy", "approval", "changed", "invalid", "unavailable", "cutover":
+                guard self.persistLock?(false) != false else { self.unconfirmed(); return }
                 self.locked = false
                 let reasons = ["busy":"Another message is being sent", "approval":"Review approval in Reader",
                                "changed":"Recipient changed. Check Reader.", "invalid":"Check the reply and files"]
                 self.refresh(reasons[status] ?? "Couldn’t send. Draft kept.")
+            default:
+                self.unconfirmed()
             }
         }
     }
