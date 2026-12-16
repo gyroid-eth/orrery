@@ -6,6 +6,9 @@ import AppKit
 final class StickerReplies {
     typealias Completion = ([String:String]) -> Void
     let agent: String
+    private(set) var route: String?
+    private let restored: Bool
+    var unverified: Bool { restored && !ready }
     private var pin: String?
     private var socketPath: String?
     var receiver: () -> String? = StickerLink.receiver
@@ -13,7 +16,11 @@ final class StickerReplies {
     var updated: ((NSImage?) -> Void)?
     var ready: Bool { pin != nil }
     private(set) var needsCutover = false
-    init(_ agent:String) { self.agent = agent }
+    init(_ agent:String, restored:Bool = false, route:String? = nil) {
+        self.agent = agent
+        self.restored = restored
+        self.route = route
+    }
 
     func retryIfNeeded() {
         // A path is retained during lookup and after binding. Never re-pin a draft.
@@ -22,13 +29,21 @@ final class StickerReplies {
     }
 
     func bind(_ path:String?) {
-        guard socketPath == nil, let path else { return }
+        guard !restored || route != nil, socketPath == nil, let path else { return }
         let destination = (path as NSString).deletingPathExtension + ".reply"
         socketPath = destination
         exchange(destination, ["session":agent]) { [weak self] response in
             self?.needsCutover = response["status"] == "cutover"
             if response["status"] == "ready", let key = response["pin"], !key.isEmpty {
-                self?.pin = key
+                let route = response["route"].flatMap {
+                    !$0.isEmpty && (key == $0 || key.hasPrefix($0 + ":")) ? $0 : nil
+                }
+                if self?.restored == true && route != self?.route {
+                    self?.socketPath = nil
+                } else {
+                    self?.route = route
+                    self?.pin = key
+                }
             } else {
                 self?.socketPath = nil
             }
@@ -294,7 +309,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         }
         let ready = channel.ready && !locked && !picking && (!selectedFiles.isEmpty || !input.string.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
         status.isHidden = channel.ready && message == nil
-        messageText = message ?? (channel.ready ? "" : "Replies unavailable")
+        messageText = message ?? (channel.unverified ? "Original recipient unverified" : channel.ready ? "" : "Replies unavailable")
         status.stringValue = StickerMask.shared.text(messageText)
         status.textColor = Ink.gold.color
         status.toolTip = status.stringValue

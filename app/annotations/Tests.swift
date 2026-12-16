@@ -18,6 +18,7 @@ struct Tests {
             app.setActivationPolicy(.accessory)
             try validate()
             try restartReply()
+            try persistence()
             // Simulate a list owner exiting after shown, before our closed.
             let stream = Pipe()
             try stream.fileHandleForWriting.write(contentsOf:Data("{\"status\":\"shown\"}\n".utf8))
@@ -43,6 +44,91 @@ struct Tests {
     static let first = Note(id: "chart", text: "中央値は 24.4 秒です", x: 72, y: 62,
                             marks: [Mark(type: .circle, x: 40, y: 94, radius: 19)])
     static let second = Note(id: "memo", text: "Separate note", x: 192, y: 208, color: .blue)
+
+    static func demo(_ on:Bool) throws -> Data {
+        let value = try JSONSerialization.data(withJSONObject:["version":1,"on":on,
+            "words":["Line","Agent","Tests","質問"],"hideLocations":true])
+        let fields: [String:Any] = ["orrery.demo.shared.v1":String(decoding:value,as:UTF8.self),"other":42]
+        return try JSONSerialization.data(withJSONObject:["prefs":fields])
+    }
+
+    static func persistence() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let screen = NSScreen.screens[0]
+        let note = Note(id:"same",text:"Agent original",x:nil,y:nil)
+        let route = "original-route"
+        do {
+            let store = try PendingStickers(display:42,root:root)
+            try reject("second writer") { try PendingStickers(display:42,root:root) }
+            let stack = try StickerStack(items:[],agent:nil,screen:screen,store:store)
+            StickerMask.shared.load(try demo(true))
+            try stack.prepend([note],agent:"Agent")
+            let channel = stack.channels[note.id]!
+            channel.exchange = { _,_,done in done(["status":"ready","pin":route+":epoch","route":route]) }
+            channel.bind("/fixture/1.sock")
+            var peer = note
+            peer.forwardedFrom = "Agent@lab"
+            peer.forwardedProvider = "codex"
+            try stack.prepend([peer],agent:nil)
+            stack.finish("quit")
+        }
+        let file = root.appendingPathComponent("42.pending")
+        let bytes = try Data(contentsOf:file)
+        try check(bytes.range(of:Data(note.text.utf8)) == nil,"plaintext snapshot")
+        let store = try PendingStickers(display:42,root:root)
+        let entries = try store.load()
+        try check(entries.count == 2 && entries[1].route == route && entries[1].note.text == note.text,
+                  "lost original or saved transient pin")
+        let restored = try StickerStack(items:[],agent:nil,screen:screen,store:store)
+        StickerMask.shared.load(try demo(true))
+        let local = restored.cards[note.id]!.contentView as! StickerView
+        restored.channels[note.id]!.receiver = { nil }
+        local.onClick?()
+        restored.stopTransition()
+        try check(local.card!.labels[0].string.contains("***** original"),"restored Demo leaked original")
+        StickerMask.shared.load(try demo(false))
+        try check(local.card!.labels[0].string.contains(note.text),"Demo destroyed original")
+        let peerID = entries[0].note.id
+        try check(restored.cards.count == 2 && restored.channels[peerID] == nil &&
+                  entries[0].note.forwardedFrom == "Agent@lab","peer acquired local channel")
+        let channel = restored.channels[note.id]!
+        channel.receiver = { "/fixture/2.sock" }
+        var destination = "replacement"
+        channel.exchange = { _,request,done in
+            precondition(request["text"] == nil)
+            done(["status":"ready","pin":destination+":new","route":destination])
+        }
+        channel.retryIfNeeded()
+        try check(channel.unverified,"accepted replacement")
+        channel.send("question",text:"draft",files:[]) { precondition($0 == "unavailable") }
+        destination = route
+        channel.retryIfNeeded()
+        try check(channel.ready,"matching route rejected")
+        let missing = StickerReplies("Agent",restored:true)
+        missing.exchange = { _,_,_ in preconditionFailure("rebound without route") }
+        missing.bind("/fixture/2.sock")
+        var opened = false
+        restored.openReader = { agent,item in
+            opened = agent == nil && item.forwardedFrom == "Agent@lab"
+            return opened
+        }
+        let peer = restored.cards[peerID]!.contentView as! StickerView
+        peer.onClick?()
+        peer.card!.actions[0].invoke?()
+        try check(opened,"peer Reader lost origin")
+        let close = restored.cards[peerID]!.contentView!.subviews.compactMap { $0 as? CloseButton }.first!
+        close.performClick(nil)
+        let remaining = try store.load()
+        try check(remaining.count == 1 && remaining[0].note.id == note.id,"dismissed peer returned")
+        let view = restored.cards[note.id]!.contentView as! StickerView
+        view.onClick?()
+        view.card!.reply!.accepted?()
+        try check(!FileManager.default.fileExists(atPath:file.path),"accepted reply returned")
+        try Data(bytes.dropLast()).write(to:file)
+        try reject("damaged snapshot") { try store.load() }
+        print("PASS encrypted restart, ownership, route validation, peer and removal")
+    }
 
     static func restartReply() throws {
         let replies = StickerReplies("Agent")
@@ -582,12 +668,6 @@ struct Tests {
         drag(card,0,0)
         stack.stopTransition()
         try check(first.makeFirstResponder(reply.input), "cannot focus reply")
-        func demo(_ on:Bool) throws -> Data {
-            let value = try JSONSerialization.data(withJSONObject:["version":1,"on":on,
-                "words":["Line","Agent","Tests","質問"],"hideLocations":true])
-            let fields: [String:Any] = ["orrery.demo.shared.v1":String(decoding:value,as:UTF8.self),"other":42]
-            return try JSONSerialization.data(withJSONObject:["prefs":fields])
-        }
         let mask = StickerMask.shared
         let prefs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:prefs) }

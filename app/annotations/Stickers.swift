@@ -103,6 +103,8 @@ final class StickerStack: NSObject {
     // with its followers.
     private var below = [String:String]()
     private var lifted: String?
+    private var store: PendingStickers?
+    private var pending = [PendingStickers.Entry]()
     private var items = [Note]()
     private var senders = [String:String]()
     private(set) var channels = [String:StickerReplies]()
@@ -129,7 +131,7 @@ final class StickerStack: NSObject {
         ordered.reduce(header.frame.height) { $0 + (cards[$1.id]?.frame.height ?? 0) + 3 }
     }
 
-    init(items: [Note], agent: String?, screen: NSScreen, provider: String? = nil) throws {
+    init(items: [Note], agent: String?, screen: NSScreen, provider: String? = nil, store: PendingStickers? = nil) throws {
         displayNumber = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         visible = screen.visibleFrame.insetBy(dx: 8,dy: 8)
         width = min(402, visible.width)
@@ -157,7 +159,17 @@ final class StickerStack: NSObject {
             if self.unfolded != nil { self.toggleFold() } else { self.gather() }
         }
         StickerMask.shared.observe(StickerIdentity.preferencesURL)
-        try prepend(items, agent:agent, provider:provider)
+        self.store = store
+        pending = try store?.load() ?? []
+        for entry in pending.reversed() {
+            try prepend([entry.note], agent:entry.agent, provider:entry.provider, restoring:entry)
+        }
+        if !items.isEmpty {
+            try prepend(items, agent:agent, provider:provider)
+        } else if !pending.isEmpty {
+            arrange()
+            redrawLabels()
+        }
         NotificationCenter.default.addObserver(self,selector:#selector(redrawLabels),name:StickerMask.changed,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(changed),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
@@ -168,7 +180,7 @@ final class StickerStack: NSObject {
     // IDs are unique only within one CLI request. Keep the original IDs in
     // acknowledgements and allocate private keys for collisions in this list.
     @discardableResult
-    func prepend(_ batch:[Note], agent sender:String?, provider:String? = nil, at arrival:Date = Date()) throws -> [String] {
+    func prepend(_ batch:[Note], agent sender:String?, provider:String? = nil, at arrival:Date = Date(), restoring:PendingStickers.Entry? = nil) throws -> [String] {
         guard !finished else { throw AnnotationError("Sticker list closed") }
         if sender == nil {
             guard batch.count == 1, let item = batch.first, item.forwardedFrom != nil,
@@ -177,8 +189,8 @@ final class StickerStack: NSObject {
             }
         }
         let agent = sender ?? "Peer Mail"
-        let channel = batch.contains { $0.forwardedFrom == nil } ? StickerReplies(agent) : nil
-        let receiver = StickerLink.receiver()
+        let channel = batch.contains { $0.forwardedFrom == nil } ? StickerReplies(agent, restored:restoring != nil, route:restoring?.route) : nil
+        let receiver = restoring == nil ? StickerLink.receiver() : nil
         readerAvailable = receiver != nil
         // Each delivery has its own Reader moment, even when it joins an older list.
         let clock = ISO8601DateFormatter()
@@ -194,8 +206,19 @@ final class StickerStack: NSObject {
             return item
         }
         let ids = items.map(\.id)
+        if let store, restoring == nil {
+            let next = items.map { PendingStickers.Entry(note:$0,agent:sender,provider:provider) } + pending
+            try store.save(next)
+            pending = next
+        }
         channel?.updated = { [weak self, weak channel] face in
             guard let self, let channel else { return }
+            if let store = self.store, let route = channel.route, restoring == nil {
+                for index in self.pending.indices where self.channels[self.pending[index].note.id] === channel {
+                    self.pending[index].route = route
+                }
+                self.checkpoint(store)
+            }
             for id in ids {
                 guard self.channels[id] === channel, let model = self.models[id], !model.forwarded else { continue }
                 model.reply?.refresh()
@@ -247,6 +270,7 @@ final class StickerStack: NSObject {
         anchored = (lifted ?? selected).map(visibleIDs.contains) ?? false
         first = anchored ? first + batch.count : 0
         self.items.insert(contentsOf:items,at:0)
+        if restoring != nil { return ids }
         arrange()
         redrawLabels()
         if header.isVisible { channel?.bind(receiver) }
@@ -631,6 +655,11 @@ final class StickerStack: NSObject {
     @objc private func dismiss(_ sender:NSButton) {
         if let id = sender.identifier?.rawValue { removeCard(id) }
     }
+    private func checkpoint(_ store:PendingStickers) {
+        do { try store.save(pending) }
+        catch { NSLog("Could not update pending stickers") }
+    }
+
     private func removeCard(_ id:String) {
         guard let panel = cards.removeValue(forKey:id) else { return }
         panel.orderOut(nil)
@@ -638,6 +667,10 @@ final class StickerStack: NSObject {
         if selected == id { selected = nil }
         models.removeValue(forKey:id)
         items.removeAll { $0.id == id }
+        if let store {
+            pending.removeAll { $0.note.id == id }
+            checkpoint(store)
+        }
         channels[id] = nil
         senders[id] = nil
         if selected == nil && anchored { first = 0; anchored = false }
@@ -669,7 +702,11 @@ final class StickerStack: NSObject {
             throw AnnotationError("Cannot display stickers")
         }
         if StickerMask.shared.blocked { toggleFold() }
-        channels.values.first?.bind(StickerLink.receiver())
+        let receiver = StickerLink.receiver()
+        readerAvailable = receiver != nil
+        // Probe restored destinations on expansion, once the cockpit has
+        // loaded its roster. Never start a burst of lookups on relaunch.
+        for channel in channels.values where !channel.unverified { channel.bind(receiver) }
     }
 
     @objc private func changed(_ note:Notification) {
