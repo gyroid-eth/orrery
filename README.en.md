@@ -9,7 +9,7 @@
 Use Claude Code, Codex, Gemini, DeepSeek, OpenCode Go, and local LLMs through the CLIs you already run—collaborating directly over ORRERY Mail with no relay server, watched and operated from one screen.<br>
 Claude Code, Codex, dsh, Hermes or Antigravity can each run as a top-level orchestrator and [hand work to child agents](docs/en/delegation.md#start-a-top-level-orchestrator-and-its-children).
 
-[日本語](README.md) · [90s Video (JA / visual walkthrough)](https://youtu.be/i-vngAjWmco) · [Gallery](#orrery-at-a-glance) · [Feature details](#feature-details) · [Agents & OS](#supported-agents--platforms) · [Get started](#get-started) · [Guides](docs/en/README.md#choose-a-task)
+[日本語](README.md) · [90s Video (JA / visual walkthrough)](https://youtu.be/hqcrfper85Y) · [Gallery](#orrery-at-a-glance) · [Feature details](#feature-details) · [Agents & OS](#supported-agents--platforms) · [Get started](#get-started) · [Guides](docs/en/README.md#choose-a-task)
 
 </div>
 
@@ -24,8 +24,8 @@ Claude Code, Codex, dsh, Hermes or Antigravity can each run as a top-level orche
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/i-vngAjWmco"><img src="https://i.ytimg.com/vi/i-vngAjWmco/hqdefault.jpg" width="480" alt="“Orrery” introductory video on YouTube"></a><br>
-  <em>90-second overview (Japanese, with visual diagrams): see how workflows change when AI agents talk directly to each other, across PCs, from a phone, and through desktop stickers.</em>
+  <a href="https://youtu.be/hqcrfper85Y"><img src="https://i.ytimg.com/vi/hqcrfper85Y/hqdefault.jpg" width="480" alt="“Orrery” introductory video on YouTube"></a><br>
+  <em>90-second overview (Japanese, with visual diagrams): see how workflows change when AI agents talk directly to each other—across PCs, from a phone, and with desktop stickers you can answer on the spot or when you return.</em>
 </p>
 
 ---
