@@ -509,6 +509,7 @@ final class StickerStack: NSObject {
             model.reply = editor
             view.addSubview(editor)
         }
+        if next != nil, !model.forwarded { replies?.retryIfNeeded() }
         if next != nil { makeRoom(id) }
         if next != nil, agent != nil { model.actions[0].setReaderAvailable(readerAvailable, relay:model.forwarded) }
         let changed = [old,next].compactMap { $0 }

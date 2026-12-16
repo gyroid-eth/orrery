@@ -1,7 +1,7 @@
 import AppKit
 
-// Each batch pins the same local agent at presentation, before a user starts
-// typing. Only the editor can supply text or file paths. No fields in a Note
+// Each batch pins its local agent on the first successful lookup.
+// Only the editor can supply text or file paths. No fields in a Note
 // can populate an answer or press Send.
 final class StickerReplies {
     typealias Completion = ([String:String]) -> Void
@@ -15,13 +15,23 @@ final class StickerReplies {
     private(set) var needsCutover = false
     init(_ agent:String) { self.agent = agent }
 
+    func retryIfNeeded() {
+        // A path is retained during lookup and after binding. Never re-pin a draft.
+        guard socketPath == nil, !needsCutover else { return }
+        bind(receiver())
+    }
+
     func bind(_ path:String?) {
         guard socketPath == nil, let path else { return }
         let destination = (path as NSString).deletingPathExtension + ".reply"
         socketPath = destination
         exchange(destination, ["session":agent]) { [weak self] response in
             self?.needsCutover = response["status"] == "cutover"
-            if response["status"] == "ready", let key = response["pin"], !key.isEmpty { self?.pin = key }
+            if response["status"] == "ready", let key = response["pin"], !key.isEmpty {
+                self?.pin = key
+            } else {
+                self?.socketPath = nil
+            }
             let face = response["face"].flatMap { Data(base64Encoded:$0) }.flatMap(NSImage.init(data:))
             self?.updated?(face)
         }

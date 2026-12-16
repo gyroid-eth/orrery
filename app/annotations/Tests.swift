@@ -263,6 +263,33 @@ struct Tests {
         try check(remote.card!.sender.contains("ExampleNewton@lab") && !peerStack.readerAvailable &&
                   !remoteAction.isEnabled && remoteAction.invoke == nil, "remote display only")
         peerStack.finish("test")
+        let startup = try StickerStack(items:[items[0]],agent:"Agent",screen:screen)
+        let channel = startup.replies!
+        let question = startup.cards["one"]!.contentView as! StickerView
+        var lookups = 0
+        var complete: StickerReplies.Completion?
+        channel.receiver = { "/fixture/32.sock" }
+        channel.exchange = { path, request, done in
+            precondition(request.count == 1 && request["session"] as? String == "Agent")
+            lookups += 1
+            if path == "/fixture/31.reply" { done(["status":"unavailable"]) }
+            else { complete = done }
+        }
+        channel.bind("/fixture/31.sock")
+        func toggleStartup() { question.onClick?(); startup.stopTransition() }
+        toggleStartup()
+        let draft = question.card!.reply!
+        draft.input.string = "Keep this draft"
+        draft.refresh()
+        toggleStartup()
+        toggleStartup()
+        try check(!draft.send.isEnabled && lookups == 2, "overlapping startup probes")
+        complete?(["status":"ready","pin":"destination"])
+        toggleStartup()
+        toggleStartup()
+        try check(draft.send.isEnabled && draft.input.string == "Keep this draft" && lookups == 2,
+                  "opening did not restore replies or changed an established pin")
+        startup.finish("test")
         let legacy = try StickerStack(items:[items[0]],agent:"Agent",screen:screen)
         let local = legacy.cards["one"]!.contentView as! StickerView
         legacy.replies?.exchange = { _, request, done in
