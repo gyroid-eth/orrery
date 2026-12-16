@@ -902,6 +902,7 @@ class ApprovalCoordinator:
         started = False;row = None;keys = [];record_digest = None
         refusal_reason = None
         hermes = False
+        dsh_question = False
         try:
             async with asyncio.timeout(5):
                 async with self.bridge._write_lock:
@@ -914,6 +915,7 @@ class ApprovalCoordinator:
                     row = item['row']
                     original = row['parsed']
                     hermes = original['kind'] == 'permission' and original.get('harness') == 'hermes'
+                    dsh_question = original['kind'] == 'question' and original.get('harness') == 'dsh'
                     if row['used']:
                         return dict(state='refused', message='Response not sent — already answered or changed')
                     if self.screens.get(pane) is not row or (hermes and pane in self.hermes_terminal_review):
@@ -1006,11 +1008,16 @@ class ApprovalCoordinator:
             if row is not None:
                 row['used'] = False
             refusal_reason = exc.reason
+            message = 'Response not sent — terminal changed or input refused'
+            if dsh_question and refusal_reason == 'screen_revision_changed':
+                message = 'Response not sent — terminal redrew before input. Review the question and try again.'
             result = (self._hermes_changed(pane) if hermes else
-                      dict(state='refused', message='Response not sent — terminal changed or input refused', retryable=True))
+                      dict(state='refused', message=message, retryable=True))
         except (Exception, asyncio.CancelledError):
+            message = ('Response not sent — could not verify the current question. Please try again.'
+                       if dsh_question else 'Response not sent')
             result = dict(state='unknown' if started else 'refused',
-                          message='Outcome unknown — check terminal' if started else 'Response not sent', retryable=not started)
+                          message='Outcome unknown — check terminal' if started else message, retryable=not started)
         if row is not None and started:
             log_warning = self._log(pane, operation, choice, keys, result['state'], record_digest,
                                     refusal_reason=refusal_reason)

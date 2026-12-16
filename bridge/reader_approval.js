@@ -200,19 +200,30 @@
       row.notice='Couldn’t check the question. Try your choice again.';
       paint();return true;
     }
+    const dshQuestion=row=>row.data.kind==='question'&&row.data.harness==='dsh';
     function transmit(row,payload,resolve,background=false){
       const id='approval-'+(++sequence);row.pending={id,type:payload.type,resolve,background};paint();
-      const failed=()=>{
+      const failed=(unsent=false)=>{
         if(recoverCheck(row))return;
+        if(unsent&&payload.type==='approval-answer'&&dshQuestion(row)){
+          // send() returned false before socket.send. The original token
+          // still has to pass the bridge checks on a manual retry.
+          clearTimeout(row.timer);row.pending=null;row.state='ready';
+          row.notice='Response not sent — reconnect and try again.';
+          root.showToast?.(row.notice,true);
+          resolve?.('refused');paint();return;
+        }
         clearCloseTimer(row);
         row.pending=null;row.state=payload.type==='approval-answer'?'unknown':'unavailable';
         setWait(row);
         row.data={...row.data,message:payload.type==='approval-answer'?'Outcome unknown — check terminal':'Pane unavailable'};
+        if(row.state==='unknown'&&dshQuestion(row))root.showToast?.(row.data.message,true);
         dismissUnavailable(row);
         resolve?.('unknown');paint();
       };
       try{
-        if(!send({...payload,paneId:row.pane.meta.paneId,session:row.pane.session,requestId:id})){failed();return;}
+        const queued=send({...payload,paneId:row.pane.meta.paneId,session:row.pane.session,requestId:id});
+        if(!queued){failed(queued===false);return;}
       }catch{failed();return;}
       clearTimeout(row.timer);
       row.timer=setTimeout(()=>{if(row.pending?.id===id)failed();},6000);
@@ -285,6 +296,8 @@
       row.notice='';
       const {type,resolve}=row.pending;
       const recheckQuestion=type==='approval-answer'&&message.state==='refused'&&row.data.kind==='question';
+      const dshAnswer=type==='approval-answer'&&dshQuestion(row);
+      if(dshAnswer&&message.state!=='sent')root.showToast?.(message.message||'Outcome unknown — check terminal',true);
       clearTimeout(row.timer);row.pending=null;
       const previous=row.state;
       if(message.state==='ready'&&message.token!==row.data.token){
@@ -305,7 +318,9 @@
       if(row.state==='none'){row.open=false;row.selection=new Set();}
       if((row.state==='sent'||row.state==='closed')&&previous!==row.state)row.open=false;
       if(message.state==='changed'){row.open=false;row.seen='';}
-      if(message.state==='refused'&&message.retryable)row.open=false;
+      // A refused write can leave the same token valid. Keep the choices
+      // expanded so the existing inspection can restore them for a manual retry.
+      if(message.state==='refused'&&message.retryable&&!dshAnswer)row.open=false;
       dismissUnavailable(row);
       paint();
       if(row.state==='sent'){
@@ -332,6 +347,7 @@
     function refresh(){paint();observe(active());}
     function disconnected(){
       for(const row of rows.values()){
+        if(row.state==='sending'&&dshQuestion(row))root.showToast?.('Connection lost. Outcome unknown — check terminal',true);
         clearTimeout(row.timer);clearCloseTimer(row);row.pending?.resolve?.('unknown');row.pending=null;
         setWait(row);
         if(row.state==='none'||row.state==='closed'){row.state='none';row.open=false;row.data={};row.selection=new Set();continue;}
