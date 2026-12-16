@@ -45,7 +45,7 @@ from test_conversation_review_regressions import cockpit  # noqa: E402,F401  (fi
 INVENTORY = {
     "text-size": ["Agents text size", "Reader text size", "Terminal font size", "Right pane text size"],
     "getting-started": ["Your first flight", "Show help map", "Full tour"],
-    "appearance": ["Machine resources indicator", "Reader", "Open agents in", "Color theme", "Demo mode",
+    "appearance": ["Machine resources indicator", "Reader", "Open agents in", "Color theme", "Agent faces", "Demo mode",
                    "Hide URLs and file paths", "Also mask these words"],
     "browser": ["My Browser", "ego lite profiles", "Public profile", "Login profiles",
                 "Add login profile", "Save profiles"],
@@ -195,7 +195,7 @@ def test_every_settings_item_is_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 35
+    assert sum(len(items) for items in INVENTORY.values()) == 36
 
 
 
@@ -259,8 +259,37 @@ def test_mini_graph_mode_labels_keep_the_saved_orrery_value():
 def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
-    assert counts == {"text-size": 4, "appearance": 8, "browser": 2, "phone": 0, "usage": 0,
+    assert counts == {"text-size": 4, "appearance": 9, "browser": 2, "phone": 0, "usage": 0,
                       "protected-folders": 1, "terminal": 3, "orrery": 2, "connections": 0, "experimental": 1}
+
+
+@pytest.mark.parametrize("cockpit", [False, "reply-demo"], indirect=True)
+def test_agent_faces_switch_loaded_icons_and_graphs(cockpit):
+    js, wait, *_ = cockpit
+    wait(RAIL_READY)
+    result = js("""(() => {
+      const key='oc-settings-portrait-style', select=document.getElementById('portraitStyle');
+      const icon=paneAvatar('SampleBell'), custom=paneAvatar('SampleBot');
+      const graph=document.createElementNS('http://www.w3.org/2000/svg','image');
+      document.body.append(icon,custom,graph);
+      applyPortraitSource(graph,'/telemetry/portrait?v=4&style=pixel&name=SampleBell','',{svg:true});
+      const snapshot=()=>[select.value,icon.getAttribute('src'),graph.getAttribute('href'),
+        getComputedStyle(icon).imageRendering,getComputedStyle(graph).imageRendering,
+        custom.getAttribute('src')];
+      const initial=snapshot();
+      select.value='photo';
+      select.dispatchEvent(new Event('change'));
+      const photo=snapshot(), saved=localStorage.getItem(key);
+      localStorage.setItem(key,'pixel');
+      document.dispatchEvent(new CustomEvent('oc:prefs-changed',{detail:{keys:[key]}}));
+      return [initial,photo,saved,snapshot()];
+    })()""")
+    pixel = "/telemetry/portrait?v=4&style=pixel&name=SampleBell"
+    photo = "/telemetry/portrait?v=4&name=SampleBell&hi=1"
+    custom = "/telemetry/portrait?v=3&name=SampleBot"
+    assert result[0] == result[3] == ["pixel", pixel, pixel, "pixelated", "pixelated", custom]
+    assert result[1] == ["photo", photo, photo, "auto", "auto", custom]
+    assert result[2] == "photo"
 
 
 def sheet_css() -> str:

@@ -12,6 +12,7 @@ struct StickerIdentity {
         "thinking-machines":"thinking-machines"
     ]
     var face: NSImage?
+    let photo: Bool
     let logo: NSImage?
     let initials: String
 
@@ -22,25 +23,40 @@ struct StickerIdentity {
         return nil
     }
 
-    typealias Assets = (portraits:[URL], marks:URL?)
-    static func assets(source: URL? = nil) -> Assets {
+    static var preferencesURL: URL {
+        let path = ProcessInfo.processInfo.environment["ORRERY_PREFS_PATH"] ?? "~/.orrery/prefs.json"
+        return URL(fileURLWithPath:(path as NSString).expandingTildeInPath)
+    }
+
+    static func prefersPhoto(_ url: URL) -> Bool {
+        guard let data = try? Data(contentsOf:url),
+              let root = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
+              let prefs = root["prefs"] as? [String:Any] else { return false }
+        return prefs["oc-settings-portrait-style"] as? String == "photo"
+    }
+
+    typealias Assets = (portraits:[URL], marks:URL?, photo:Bool)
+    static func assets(source: URL? = nil, photo: Bool = false) -> Assets {
         let exe = Bundle.main.executableURL?.deletingLastPathComponent()
         let base = exe?.lastPathComponent == "bundle" ? exe?.deletingLastPathComponent() : exe
         // From the checkout, the binary is in app/annotations/target[/bundle].
         let checkout = source ?? (base?.lastPathComponent == "target" ?
             base?.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() : nil)
         let bundle = Bundle.main.resourceURL?.appendingPathComponent("stickers")
-        let portraits = checkout?.appendingPathComponent("assets/portraits_px") ?? bundle?.appendingPathComponent("portraits")
+        let portraits = checkout?.appendingPathComponent(photo ? "assets/portraits_64" : "assets/portraits_px")
+            ?? bundle?.appendingPathComponent(photo ? "photos" : "portraits")
         let marks = checkout?.appendingPathComponent("bridge/assets") ?? bundle?.appendingPathComponent("providers")
-        return (portraits.flatMap { try? FileManager.default.contentsOfDirectory(at:$0, includingPropertiesForKeys:nil) } ?? [], marks)
+        return (portraits.flatMap { try? FileManager.default.contentsOfDirectory(at:$0, includingPropertiesForKeys:nil) } ?? [], marks, photo)
     }
 
     init(agent: String, provider: String?, assets: Assets, inferProvider: Bool = true) {
         let lower = agent.lowercased()
-        face = assets.portraits.lazy.filter { file in
+        let image = assets.portraits.lazy.filter { file in
             let key = file.deletingPathExtension().lastPathComponent.lowercased()
             return file.pathExtension == "png" && (lower.hasSuffix(key) || (key == "galileo" && lower.hasSuffix("galilei")))
         }.max { $0.lastPathComponent.count < $1.lastPathComponent.count }.flatMap(NSImage.init(contentsOf:))
+        face = image
+        photo = assets.photo && image != nil
         let key = Self.provider(provider, env: inferProvider ? ProcessInfo.processInfo.environment : [:])
         logo = key.flatMap { name in
             guard let url = assets.marks?.appendingPathComponent(name + ".svg"),
@@ -66,7 +82,7 @@ struct StickerIdentity {
         if let face {
             NSColor.white.setFill()
             box.fill()
-            NSGraphicsContext.current?.imageInterpolation = .none
+            NSGraphicsContext.current?.imageInterpolation = photo ? .high : .none
             face.draw(in: box, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         } else {
             NSColor(white: 0.16, alpha: 1).setFill()

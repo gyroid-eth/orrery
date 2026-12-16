@@ -66,6 +66,7 @@
       ctx.globalAlpha=1;
       if(portrait?.naturalWidth&&portrait.getClientRects().length
         &&new URL(portrait.currentSrc).origin===location.origin){
+        if(getComputedStyle(portrait).imageRendering==='pixelated')ctx.imageSmoothingEnabled=false;
         ctx.drawImage(portrait,box.left,box.top,box.width,box.height);
       }else{
         ctx.fillStyle=appearance.color;

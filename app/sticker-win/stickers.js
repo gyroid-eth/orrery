@@ -132,6 +132,12 @@
     return best;
   }
 
+  // The sticker WebView shares the cockpit origin and its synced preferences.
+  function usePhoto() {
+    try { return global.localStorage.getItem('oc-settings-portrait-style') === 'photo'; }
+    catch (_) { return false; }
+  }
+
   function resolvePortraitFile(agentName, opts) {
     const base = stripPeerSuffix(agentName);
     const lower = base.toLowerCase();
@@ -139,9 +145,11 @@
     const bundled = matchBundledPortrait(base);
     if (opts && opts.bundledOnly && !bundled) return null;
     if (config.servedByBackend || config.portraitsBase === '/telemetry/portrait') {
+      if (bundled && !usePhoto()) return `/telemetry/portrait?v=4&style=pixel&name=${encodeURIComponent(bundled)}`;
       return `/telemetry/portrait?v=4&hi=1&name=${encodeURIComponent(bundled || base)}`;
     }
-    return bundled ? `${ensureSlash(config.portraitsBase)}${bundled}.png` : null;
+    const dir = usePhoto() ? config.portraitsBase.replace(/portraits_px\/?$/, 'portraits_64/') : config.portraitsBase;
+    return bundled ? `${ensureSlash(dir)}${bundled}.png` : null;
   }
 
   function resolveProviderLogo(provider) {
@@ -1525,6 +1533,7 @@
     if (faceUrl) {
       const img = document.createElement('img');
       img.className = 'sticker-avatar-img';
+      if (usePhoto() && matchBundledPortrait(stripPeerSuffix(forwarded ? item.forwardedFrom : state.agent))) img.style.imageRendering = 'auto';
       img.alt = '';
       img.draggable = false;
       img.src = faceUrl;

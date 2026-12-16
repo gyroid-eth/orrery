@@ -165,7 +165,7 @@ final class StickerStack: NSObject {
             guard let self else { return }
             if self.unfolded != nil { self.toggleFold() } else { self.gather() }
         }
-        let assets = StickerIdentity.assets()
+        let assets = StickerIdentity.assets(photo:StickerIdentity.prefersPhoto(StickerIdentity.preferencesURL))
         var identities = [String:StickerIdentity]()
         for item in items {
             let peer = item.forwardedFrom
@@ -704,8 +704,7 @@ final class StickerStack: NSObject {
     }
 
     func show() throws {
-        let path = ProcessInfo.processInfo.environment["ORRERY_PREFS_PATH"] ?? "~/.orrery/prefs.json"
-        StickerMask.shared.observe(URL(fileURLWithPath:(path as NSString).expandingTildeInPath))
+        StickerMask.shared.observe(StickerIdentity.preferencesURL)
         arrange(at:try reserveBatch())
         for panel in cards.values { panel.orderFrontRegardless() }
         header.orderFrontRegardless()

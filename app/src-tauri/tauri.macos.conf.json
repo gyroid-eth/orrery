@@ -4,6 +4,8 @@
   },
   "bundle": {
     "resources": {
+      "../../assets/portraits_64/": "stickers/photos/",
+      "../../CREDITS.md": "stickers/CREDITS.md",
       "../../assets/portraits_px/": "stickers/portraits/",
       "../../bridge/assets/": "stickers/providers/"
     },

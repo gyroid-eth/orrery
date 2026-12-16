@@ -78,6 +78,29 @@ def _run_node(body: str) -> dict:
     return json.loads(res.stdout)
 
 
+def test_every_bundled_photo_has_dot_art():
+    dots = BUNDLED_HI.parent / "portraits_px"
+    assert {p.name for p in dots.glob("*.png")} == {p.name for p in BUNDLED_HI.glob("*.png")}
+
+
+def test_photo_preference_applies_to_local_peer_and_graph_without_changing_custom_faces():
+    data = _run_node(
+        """
+        portraitStyle='photo';
+        return {
+          local: localPortraitUrl('SampleBell',{v:3}),
+          peer: remotePortraitUrl('host-b','SampleBell'),
+          graph: localPortraitUrl('SampleBell',{style:'pixel'}),
+          custom: localPortraitUrl('SampleBot',{v:3}),
+          relay: remotePortraitUrl('host-b','SampleBot'),
+        };
+        """
+    )
+    assert data["local"] == data["peer"] == data["graph"] == "/telemetry/portrait?v=4&name=SampleBell&hi=1"
+    assert data["custom"] == "/telemetry/portrait?v=3&name=SampleBot"
+    assert data["relay"] == "/telemetry/peer-relay/host-b/view/portrait?name=SampleBot"
+
+
 def test_remote_agent_with_bundled_face_uses_local_portrait():
     data = _run_node(
         """
@@ -87,6 +110,7 @@ def test_remote_agent_with_bundled_face_uses_local_portrait():
         paintAgentPortrait(roster, 'NimbleMaxwell@host-b');
         const img = roster.querySelector('img');
         return {
+          prompt: localPortraitUrl("NimbleMaxwell",{v:3}),
           byName: remotePortraitUrl('host-b', 'NimbleMaxwell'),
           byTab: remotePortraitUrl(remoteTabs.get('NimbleMaxwell@host-b')),
           miniByParty: portraitUrlForParty(
@@ -97,10 +121,11 @@ def test_remote_agent_with_bundled_face_uses_local_portrait():
         };
         """
     )
-    hi = "/telemetry/portrait?v=4&name=NimbleMaxwell&hi=1"
-    assert data["byName"] == hi
-    assert data["byTab"] == hi
-    assert data["rosterSrc"] == hi
+    pixel = "/telemetry/portrait?v=4&style=pixel&name=NimbleMaxwell"
+    assert data["prompt"] == pixel
+    assert data["byName"] == pixel
+    assert data["byTab"] == pixel
+    assert data["rosterSrc"] == data["miniByParty"]
     assert data["rosterFallback"] is None
     # The mini graph keeps its pixel art for remote agents too.
     assert data["miniByParty"] == "/telemetry/portrait?v=4&style=pixel&name=NimbleMaxwell"
