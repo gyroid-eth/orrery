@@ -1725,16 +1725,16 @@
       relayBtn.type = 'button';
       relayBtn.className = 'sticker-pill-btn sticker-relay-btn';
       const agent = item.agent ?? state.agent;
-    const peerOnly = !agent || agent === 'Peer Mail';
-      if (peerOnly) {
+      const peerOnly = !agent || agent === 'Peer Mail';
+      if (peerOnly && !item.readerAvailable) {
         relayBtn.textContent = maskText('Remote only');
         relayBtn.disabled = true;
         relayBtn.title = maskText('Reply to the sender on the originating computer.');
       } else {
         const avail = (item.readerAvailable ?? state.readerAvailable);
         relayBtn.classList.toggle('is-primary', avail);
-        relayBtn.textContent = maskText(avail ? 'Relay Reader' : 'Relay offline');
-        relayBtn.title = maskText(avail ? 'Open the local Reader' : 'Open a compatible ORRERY app to use Reader.');
+        relayBtn.textContent = maskText(peerOnly ? 'Reader ↗' : avail ? 'Relay Reader' : 'Relay offline');
+        relayBtn.title = maskText(peerOnly ? 'Open the sender’s Reader' : avail ? 'Open the local Reader' : 'Open a compatible ORRERY app to use Reader.');
         relayBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           emit({

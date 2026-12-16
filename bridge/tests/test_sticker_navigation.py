@@ -170,3 +170,67 @@ def test_sticker_moment_across_history_pages(cockpit, program):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("cockpit", ["reply-demo"], indirect=True)
+def test_peer_sticker_reader(cockpit):
+    js, wait = open_agents_fixture(cockpit, {"Example": "codex"})
+    wait("!peerSnapshotPending")
+    js('''localStorage.setItem('oc-term-default-view','terminal');
+      pollPeerSnapshot=()=>{};
+      OrreryPeerFixture.setEnabled(true);
+      window.machineFixture={id:'remote',isLocal:false,peer_label:'lab',connection:{state:'connected'}};
+      window.agentFixture={name:'Example',isLocal:false,mail_instance_id:'remote',agent_id:'2',running:true};
+      peerLatestSnapshot={configured:true,machines:[machineFixture],agents:[
+        {name:'Example',isLocal:true,mail_instance_id:'local'},agentFixture]};
+      peerSnapshotCurrent=true;
+      window.peerReads=[];
+      const originalFetch=window.fetch;
+      window.fetch=async(url,...args)=>{
+        if(String(url).startsWith('/telemetry/peer-relay/lab/view/conversation')){
+          peerReads.push(url);
+          if(url.includes('/preview?'))return Response.json({ok:true,kind:'text',label:'notes.txt',text:'Remote note'});
+          return Response.json({ok:true,events:[{id:'1',role:'assistant',kind:'tool',shown:true,
+            text:'mcp__orrery_mail__show_files',files:[{label:'notes.txt',kind:'file',ref:'3'.repeat(32)}]}]});
+        }
+        return originalFetch(url,...args);
+      };
+      window.warnings=[];
+      showToast=msg=>warnings.push(msg);
+      jumpToSessionTarget=()=>{throw Error('local navigation')};
+      window.clickPeer=()=>openStickerReader({peerSender:'Example@lab'});
+    ''')
+    assert js("OrreryDemo.on")
+    js('''(async()=>{
+      await openStickerReader({peerSender:'Example@lab',session:'Example'});
+      await openStickerReader({peerSender:'Example@other'});
+      peerLatestSnapshot.machines.push({...machineFixture});await clickPeer();peerLatestSnapshot.machines.pop();
+      peerLatestSnapshot.agents.push({...agentFixture});await clickPeer();peerLatestSnapshot.agents.pop();
+      machineFixture.connection.state='offline';await clickPeer();machineFixture.connection.state='connected';
+      peerSnapshotPending++;await clickPeer();peerSnapshotPending--;
+      const pending=clickPeer();peerLatestSnapshot={...peerLatestSnapshot};await pending;
+      localStorage.setItem('oc-term-conversation-enabled','0');await clickPeer();
+      localStorage.setItem('oc-term-conversation-enabled','1');
+    })()''')
+    assert js("warnings.length===8 && !remoteTabs.size && !peerReads.length"), js("warnings")
+    js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    js("""window.clicks=[];
+      OrreryStickers.onEvent=ev=>{if(ev.type==='open_reader')clicks.push(ev.id)};
+      OrreryStickers.render({oneList:true,items:[true,false].map((available,i)=>({
+        agent:'Peer Mail',text:'Review?',id:'peer'+i,forwardedFrom:'Example@lab',
+        replyReady:false,readerAvailable:available
+      }))});
+      for(const id of ['peer0','peer1']){
+        OrreryStickers.toggleExpand(id);
+        document.querySelector('[data-id="'+id+'"] .sticker-relay-btn').click();
+      }""")
+    assert js("clicks") == ["peer0"]
+    js("clickPeer()")
+    assert js("activeSession()==='Example@lab' && remoteTabs.size===1"), js("warnings")
+    wait("document.querySelector('.screen').classList.contains('conversation-open')")
+    wait("Boolean(document.querySelector('.conversation-file[data-ref-id]'))")
+    assert js("peerReads") == ["/telemetry/peer-relay/lab/view/conversation?name=Example"]
+    js("document.querySelector('.conversation-file[data-ref-id]').click()")
+    wait("document.querySelector('.conversation-preview-content')?.textContent.includes('Remote note')")
+    assert "/telemetry/peer-relay/lab/view/conversation/preview?name=Example&ref=" + "3"*32 in js("peerReads")

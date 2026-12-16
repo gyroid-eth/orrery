@@ -146,7 +146,14 @@ def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path):
             await app[ob.STICKER_BRIDGE_KEY].handle_ws(peer, {
                 "type": "sticker-closed", "request": "req-1",
                 "nonce": peer.sent[-1].get("nonce", "")})
-            next_body = signed_body(descriptor, request="req-2", question="Second?")
+            sender = {"name": "Example", "id": 0, "instance": "", "peer_label": "lab"}
+            next_body = signed_body(descriptor, request="req-2", sender=sender)
+            for invalid in [dict(next_body, sender=dict(sender, peer_label="other")),
+                            signed_body(descriptor, sender=dict(sender, peer_label="a@b")),
+                            signed_body(descriptor, sender=dict(sender, instance="local")),
+                            signed_body(descriptor, sender=dict(sender, file="sample"))]:
+                async with client.post("/telemetry/sticker/display", json=invalid) as resp:
+                    assert (await resp.json()) == {"status": "invalid"}
             task = asyncio.create_task(client.post("/telemetry/sticker/display", json=next_body))
             while True:
                 await asyncio.sleep(0.01)
@@ -156,6 +163,7 @@ def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path):
                     break
             await app[ob.STICKER_BRIDGE_KEY].handle_ws(peer, {
                 "type": "sticker-shown", "request": "req-2", "nonce": event["nonce"]})
+            assert event["sender"] == sender
             async with await task as resp:
                 assert (await resp.json()) == {"status": "shown"}
 
@@ -418,6 +426,15 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(fallback.items[0].text,'masked:Ask Example?');
   assert.equal(fallback.items[0].detail,'masked:Detail');
   receiveStickerClosed({requestId:iid('e'),id:iid('e'),reason:'dismissed'});
+  const replyCount=replyCalls.length;
+  await receiveStickerDisplay({request:'verified',nonce:nonce('9'),
+    sender:{name:'Example',id:0,instance:'',peer_label:'lab'},question:'Peer?'});
+  assert.equal(lastShow().title,'masked:Example@lab');
+  assert.equal(lastShow().items[0].forwardedFrom,'Example@lab');
+  assert.equal(lastShow().verifiedPeer,true);
+  assert.equal(lastShow().agent,null);
+  assert.equal(lastShow().replyReady,false);
+  assert.equal(replyCalls.length,replyCount);
   // Same name and id from another Mail instance is a peer display: no local
   // pin, face, reply destination or local Reader.
   OrreryDemo.on=false;
