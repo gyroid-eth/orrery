@@ -10,6 +10,7 @@ import time
 
 from aiohttp import ClientConnectorError, ClientError, ClientTimeout, web
 
+APPROVAL = ("workspace-write", "auto-review", "danger-full-access")
 COMPUTER = ("off", "view", "control")
 BROWSER = ("off", "temporary", "personal", "ego")
 PERSONAL_BROWSERS = ("chrome", "brave", "edge")
@@ -21,7 +22,7 @@ REF = {"mail_instance_id", "mail_agent_id"}
 CONVERSATION = ("history_session_id", "harness_kind", "parent_state", "project_key",
                 "permission_managed_launch", "mail_instance_id", "mail_agent_id")
 TARGET = (*CONVERSATION, "created", "running", "category", "program", "session_action_revision",
-          "computer_use", "browser_use", "browser_mode", "permission_batch")
+          "computer_use", "browser_use", "browser_mode", "permission_batch", "approval_mode")
 FRESH_PERMISSION_REASON = "Permission changes are unavailable in fresh mode"
 WAIT_SECONDS = 30
 WAIT_STEP = 1.5
@@ -55,6 +56,8 @@ def valid_action(action, value):
         return value is None
     if action == "effort":
         return value is None or (isinstance(value, str) and EFFORT.fullmatch(value) is not None)
+    if action == "approval_mode":
+        return value in APPROVAL
     if action == "computer_use":
         return value in COMPUTER
     if action == "browser_mode":
@@ -73,7 +76,11 @@ def setting(row, key, *, fresh=False, legacy_api=0):
     control = (row.get("permission_controls") or {}).get(key) or {}
     effect = "restart" if row.get("running") is True else "resume"
     raw = control.get("value", row.get(key))
-    if key == "computer_use":
+    if key == "approval_mode":
+        value = raw if raw in APPROVAL else None
+        offered = control.get("options")
+        options = tuple(mode for mode in APPROVAL if mode in offered) if isinstance(offered, list) else ()
+    elif key == "computer_use":
         value = raw if raw in COMPUTER else None
         offered = control.get("options")
         options = tuple(mode for mode in COMPUTER if mode in offered) if isinstance(offered, list) else COMPUTER
@@ -86,6 +93,9 @@ def setting(row, key, *, fresh=False, legacy_api=0):
     reason = ""
     if fresh:
         reason = FRESH_PERMISSION_REASON
+    elif key == "approval_mode" and (not control or value is None or row.get("approval_mode") != value
+                                     or row.get("harness_kind") != "dsh"):
+        reason = "Native approval mode unavailable"
     elif control:
         if control.get("can_change") is not True or control.get("action") != effect or not options:
             reason = control.get("change_reason") or "Permission information unavailable"
@@ -316,7 +326,7 @@ class SessionActions:
         version = await self.dashboard("/api/version", timeout=5)
         return version.get("api", 0) >= LAUNCH_PROOF_API and version.get("session_action_revision") is True
 
-    async def _change(self, row, ref, authorized, changes, api, personal_browser=None):
+    async def _change(self, row, ref, authorized, changes, api, personal_browser=None, confirmed=False):
         effect = "restart" if row.get("running") is True else "resume"
         # A same-value change is a restart with the current permissions, not an error.
         use_browser_preflight = (personal_browser is not None or (
@@ -326,7 +336,7 @@ class SessionActions:
             check_browser = use_browser_preflight and action == "browser_mode"
             if not check_browser and value in (current.get("unavailable") or {}):
                 raise Refused(current["unavailable"][value])
-            invalid = (action in {"computer_use", "browser_mode"} and not check_browser and value not in current["options"]
+            invalid = (action in {"computer_use", "browser_mode", "approval_mode"} and not check_browser and value not in current["options"]
                        or action == "browser_use" and api >= 54)
             if current["reason"] or invalid:
                 raise Refused(current["reason"] or "This setting is no longer available")
@@ -337,6 +347,13 @@ class SessionActions:
         if not history or row.get("history_binding") != "bound":
             raise Refused("No verified conversation")
         permission = {"history_session_id": history, **changes}
+        approval = "approval_mode" in changes
+        if approval:
+            if effect != "restart" or not start(row) or row.get("approval_mode") == changes["approval_mode"]:
+                raise Refused("Choose a different approval mode for a verified running session")
+            permission["previous_approval"] = row["approval_mode"]
+            if confirmed is True:
+                permission["confirmed"] = True
         if personal_browser:
             permission["personal_browser"] = personal_browser
         if row.get("permission_managed_launch") is True:
@@ -354,6 +371,11 @@ class SessionActions:
                                         stage="check")
             if checked.get("action") != "validated":
                 raise Refused("Telemetry did not validate the permission change")
+            if approval:
+                ticket = checked.get("review")
+                if not isinstance(ticket, str) or not REVISION.fullmatch(ticket):
+                    raise Refused("Telemetry did not verify the approval change")
+                permission["review"] = ticket
         if effect == "restart":
             name = row["name"]
             self.active[name] = "restarting"
@@ -368,7 +390,7 @@ class SessionActions:
             for action, value in changes.items():
                 stopped_setting = setting(stopped, permission_key(action), legacy_api=api)
                 if stopped_setting["effect"] != "resume" or (
-                    action in {"computer_use", "browser_mode"}
+                    action in {"computer_use", "browser_mode", "approval_mode"}
                     and not (action == "browser_mode" and use_browser_preflight)
                     and value not in stopped_setting["options"]
                 ):
@@ -400,7 +422,7 @@ class SessionActions:
 
     async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
                   authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None,
-                  wait_for_exit=True):
+                  wait_for_exit=True, confirmed=False):
         if name in self.active:
             return dict(ok=False, error="A session action is already running", stage="check")
         self.active[name] = "checking"
@@ -410,6 +432,9 @@ class SessionActions:
             row = await self._require_row(name, ref, live=action in {"exit", "effort"})
             if original is not None and not same(original, row, TARGET):
                 raise Refused("The session changed. Refresh to continue")
+            if action == "approval_mode" and (original is not None or not valid_action(action, value)
+                    or not {"history_session_id", "session_action_revision", "approval_mode"} <= set(desktop_expected or {})):
+                raise Refused("Refresh the session before changing approval mode")
             if desktop_expected and any(row.get(key) != value for key, value in desktop_expected.items()):
                 raise Refused("The agent changed. Choose the action again")
             if (action != "exit" and desktop_expected is not None and start(row)
@@ -464,7 +489,7 @@ class SessionActions:
                     for key in map(permission_key, changes)
                 ):
                     raise Refused("The permission changed. Refresh to continue")
-                result = await self._change(row, ref or {}, authorized, changes, api, personal_browser)
+                result = await self._change(row, ref or {}, authorized, changes, api, personal_browser, confirmed)
             return result
         except Refused as error:
             before = error.launch_before or before
@@ -555,7 +580,9 @@ async def desktop_action(request):
         name, action, value, api = (body.get(key) for key in ("session", "action", "value", "api"))
         expected = body.get("expected")
         browser = body.get("personal_browser")
-        if (set(body) - {"personal_browser"} != {"session", "action", "value", "api", "expected"}
+        if "confirmed" in body and (action != "approval_mode" or body["confirmed"] is not True):
+            raise ValueError("Invalid approval confirmation")
+        if (set(body) - {"personal_browser", "confirmed"} != {"session", "action", "value", "api", "expected"}
                 or not isinstance(name, str) or NAME.fullmatch(name) is None
                 or action in {"exit", "resume"} or not valid_action(action, value)
                 or type(api) is not int or api < 45
@@ -570,6 +597,7 @@ async def desktop_action(request):
         return _http_result(dict(ok=False, error=message(str(error))))
     return _http_result(await request.app[ACTIONS_KEY].run(
         name, action, value, desktop_expected=expected, api=api,
+        **({"confirmed": True} if body.get("confirmed") else {}),
         **({"personal_browser": browser} if browser else {})))
 
 

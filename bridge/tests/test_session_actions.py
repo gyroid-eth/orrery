@@ -191,3 +191,38 @@ def test_effort_is_one_live_write_without_stopping_or_resuming():
         assert refused["ok"] is False and "launch" in refused["error"]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("mode", ["workspace-write", "danger-full-access"])
+def test_approval_review_precedes_exit_and_resumes_exact_history(mode):
+    async def run():
+        previous = "workspace-write" if mode == "danger-full-access" else "danger-full-access"
+        writes = []
+        async def dashboard(path, payload=None, *, timeout):
+            if path == "/api/agents":
+                live = "/api/exit" not in writes
+                row = roster_row("dsh", running=live)
+                row["approval_mode"] = previous
+                row["permission_controls"]["approval_mode"] = dict(
+                    value=previous, options=[previous, mode], can_change=True, action="restart" if live else "resume")
+                return {"agents": [row]}
+            writes.append(path)
+            if path == "/api/exit":
+                return {"ok": True}
+            assert payload["permission"]["previous_approval"] == previous
+            assert payload["permission"].get("confirmed") is (True if mode == "danger-full-access" else None)
+            assert payload["permission"]["history_session_id"] == "fixture-history"
+            if payload.get("check_only"):
+                assert payload["expected_start"] == LAUNCH
+                return {"ok": True, "action": "validated", "review": "a" * 64}
+            assert payload["permission"]["review"] == "a" * 64
+            assert payload["expected_start"] == "stopped"
+            return {"ok": True, "action": "resumed", "tools_changed": True}
+
+        service = SessionActions(dashboard)
+        expected = dict(approval_mode=previous, session_action_revision=LAUNCH, history_session_id="fixture-history")
+        result = await service.run(NAME, "approval_mode", mode, desktop_expected=expected, api=83,
+                                   confirmed=mode == "danger-full-access")
+        assert result["ok"], result
+        assert writes == ["/api/jump", "/api/exit", "/api/jump"]
+    asyncio.run(run())

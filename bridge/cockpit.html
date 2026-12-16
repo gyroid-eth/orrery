@@ -762,6 +762,13 @@
     border:1px solid rgb(var(--theme-accent-rgb) / .26);border-radius:7px;
     background:rgb(var(--theme-accent-rgb) / .06);
   }
+  .native-approval{flex:1 0 100%;min-width:0;font:12px var(--mono);color:var(--ink)}
+  #spawnApproval:not([hidden]){display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:5px 18px 14px}
+  #spawnApproval small{margin:0;flex:1 1 240px;font-size:11px}
+  .native-approval select,.native-approval button{font:inherit;padding:4px 7px;color:inherit;background:var(--rail-selection);border:1px solid var(--hair);border-radius:6px}
+  .native-approval option{color:CanvasText;background:Canvas}
+  .native-approval [data-confirm-access],.native-approval .full-access{color:var(--amber)}
+  .native-approval small{display:block;margin-top:4px;line-height:1.4}
   .agent-detail-permissions .agent-detail-item{align-items:center;min-height:24px}
   .agent-detail-permissions .agent-detail-icon{margin-top:0}
   .agent-detail-permissions .agent-detail-item+.agent-detail-item{padding-left:10px;border-left:1px solid var(--hair)}
@@ -2659,6 +2666,15 @@
         </div>
         <button class="oc-btn oc-btn--primary oc-btn--l oc-btn--auto oc-btn--text spawn-submit" id="spawnSubmit" type="submit" title="Launch (⌘↵)" disabled>Launch<span id="spawnLaunchFill" aria-hidden="true"></span></button>
       </div>
+      <div id="spawnApproval" class="native-approval" hidden>
+        <label>Approval <select id="spawnApprovalMode">
+          <option value="workspace-write" title="workspace-write">Workspace</option>
+          <option value="auto-review" title="auto-review">Auto review</option>
+          <option value="danger-full-access" title="danger-full-access">Full access</option>
+        </select></label>
+        <small id="spawnApprovalHint"></small>
+      </div>
+      <div class="spawn-status" id="remoteApprovalHint" hidden></div>
       <div class="spawn-status" id="spawnStatus" role="alert" hidden></div>
       <button type="button" class="spawn-browser-settings" id="spawnBrowserSettings" hidden>Browser Settings ↗</button>
       <div class="spawn-status spawn-ego-notice" id="spawnEgoNotice" role="status" hidden></div>
@@ -2862,6 +2878,7 @@ function buildSpawnPayload(values){
     ...(source.helper_model&&source.helper_model!=='same'?{helper_model:String(source.helper_model)}:{}),
     ...(source.base?{base:source.base}:{}),
     ...(source.tools?{tools:source.tools}:{}),
+    ...(source.dsh_approval_mode?{dsh_approval_mode:source.dsh_approval_mode}:{}),
     ...(Number.isInteger(source.url_index)?{url_index:source.url_index}:{}),
     ...(typeof source.url_key==='string'?{url_key:source.url_key}:{}),
     model:String(source.model||'').trim(),
@@ -9261,6 +9278,31 @@ rosterBulkMessage.addEventListener('click',()=>{
 rosterBulkReboot.addEventListener('click',runBulkReboot);
 
 const AGENT_DETAIL_HARNESSES=new Map([['claude','Claude Code'],['codex','Codex CLI'],['dsh','dsh'],['hermes','Hermes'],['antigravity','Antigravity']]);
+const APPROVAL_NAMES=new Map([['workspace-write','Workspace'],['auto-review','Auto review'],
+  ['danger-full-access','Full access'],['inherit','Follows profile'],['local','Local terminal']]);
+let approvalReview=null;
+function approvalIdentity(a){
+  return JSON.stringify([a.name,a.history_session_id,a.session_action_revision,a.approval_mode]);
+}
+function nativeApprovalHTML(detail){
+  const info=detail.approval;
+  if(!info)return '';
+  const {value,options,identity}=info;
+  const editable=!detail.peerModel&&options.length>0;
+  const review=editable&&approvalReview?.identity===identity;
+  const current=APPROVAL_NAMES.get(value);
+  const selected=review?approvalReview.mode:value;
+  const select=editable?'<select data-native-approval aria-label="Approval" title="'+selected+'">'+
+    [...new Set([value,...options])].map(mode=>'<option value="'+mode+'" title="'+mode+'"'+
+      (mode===selected?' selected':'')+'>'+APPROVAL_NAMES.get(mode)+'</option>').join('')+'</select>':'';
+  const hint=info.profile?'Workspace limits are not verified.':detail.peerModel?'Change on the host computer':info.reason;
+  return '<div class="native-approval" aria-label="Session controls">Approval '+select+
+    '<small title="'+value+'">Current '+current+(hint?' · '+esc(hint):'')+'</small>'+
+    (review?'<small class="full-access">'+(selected==='auto-review'
+      ?'Reviewed tools may run outside the workspace. Run /permission auto in dsh to enable review.'
+      :'Tools can run outside the workspace.')+' Confirm to restart the same conversation.</small>'+
+      '<button type="button" data-cancel-access>Cancel</button> <button type="button" data-confirm-access>Confirm</button>':'')+'</div>';
+}
 const AGENT_DETAIL_COMPUTER=new Map([['off','Off'],['view','View'],['control','Control']]);
 const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Browser'],['ego','ego lite']]);
 const AGENT_DETAIL_BROWSER_SHORT=new Map([['temporary','Temp']]);
@@ -9378,6 +9420,14 @@ function agentDetailModel(a,homeDir,hiddenChildren=[],api=null,busy=false,pendin
     desktopNotify:a.running===true&&a.retired!==true&&a.category!=='retired',
     parent:a.parent_state==='child'?text(a.parent_agent):null,
     computer:setting('computer_use'),browser:setting('browser_use'),
+    approval:['dsh','hermes'].includes(a.harness_kind)&&APPROVAL_NAMES.has(a.approval_mode)?(()=>{
+      const control=a.permission_controls?.approval_mode;
+      const editable=a.harness_kind==='dsh'&&api>=83&&!busy&&!pendingAction&&a.running===true&&a.history_binding==='bound'&&
+        a.session_action_revision&&control?.can_change===true&&control.action==='restart'&&control.value===a.approval_mode;
+      return {value:a.approval_mode,identity:approvalIdentity(a),profile:a.harness_kind==='hermes',reason:control?.change_reason,
+        options:editable?['workspace-write','auto-review','danger-full-access'].filter(mode=>
+          control.options?.includes(mode)):[]};
+    })():null,
     permissions:Boolean(a.harness_kind||a.lifecycle==='persistent'||a.surface==='codex-app'||permissionConversationOnly(a)||
       a.computer_use||a.browser_mode||typeof a.browser_use==='boolean'||a.permission_controls),
     model:text(a.model_id),harness:AGENT_DETAIL_HARNESSES.get(a.harness_kind)??null,effort:text(a.effort),
@@ -9449,6 +9499,7 @@ function agentDetailPermissions(detail,mini=false){
         <span class="agent-detail-switch${switchState}" aria-hidden="true"></span></button></div>`):
       mark('browser','Browser use',browserValue,browser)}
     ${(()=>{const entries=Object.entries(computer.unavailable||{}).filter(([,detail])=>detail?.reason||typeof detail==='string');if(!entries.length)return'';const reasons=[...new Set(entries.map(([,detail])=>detail?.reason||detail))];if(reasons.length===1)return `<small class="agent-detail-observed-reason">${entries.map(([mode])=>AGENT_DETAIL_COMPUTER.get(mode)||mode).join(' / ')}: ${esc(reasons[0])}</small>`;return entries.map(([mode,detail])=>`<small class="agent-detail-observed-reason">${esc(AGENT_DETAIL_COMPUTER.get(mode)||mode)}: ${esc(detail?.reason||detail)}</small>`).join('')})()}
+    ${nativeApprovalHTML(detail)}
     ${shared.map(value=>`<small class="agent-detail-observed-reason">${esc(value)}</small>`).join('')}
     ${refusal?`<small class="agent-detail-refusal">${esc(refusal)}</small>`:''}
     ${temporary?.reason?`<small class="agent-detail-observed-reason">${esc(temporary.reason)}
@@ -9784,6 +9835,7 @@ function showAgentDetail(el){
   if((!peerDetail||!mini)&&(rosterEditor.isEditing(peerDetail?el.dataset.peerPartyKey:a.name)||
       el.matches('.filtered-out,.folded-out'))){hideAgentDetail(el);return;}
   if(detailAnchor!==el)clearTimeout(detailHideTimer);
+  if(detailAnchor!==el)approvalReview=null;
   detailAnchor=el;
   const row=peerDetail?null:rosterRowsByName.get(a.name);
   const hiddenChildren=row?.folded?rosterRows.slice(row.index+1,row.end).map(child=>child.name):[];
@@ -9928,7 +9980,7 @@ function hideAgentDetail(el,force=false){
   }
   clearTimeout(detailHideTimer);
   if(agentDetail.contains(document.activeElement))document.activeElement.blur();
-  detailAnchor=null;agentDetail.hidden=true;
+  approvalReview=null;detailAnchor=null;agentDetail.hidden=true;
 }
 function agentDetailHasFocus(el){
   const focused=document.activeElement;
@@ -10070,6 +10122,32 @@ function syncPermissionSubmit(){
   permissionApply.disabled=Boolean(change?.combined&&!Object.keys(selectedPermissionChanges(change)).length&&!restart);
 }
 permissionConfirm.addEventListener('change',syncPermissionSubmit);
+function approvalTarget(){
+  if(!detailAnchor||detailAnchor.__ocPeerModel||detailAnchor.__ocPeerDetail||bulkActionBusy||permissionChangeBusy)return null;
+  const a=currentAgentNamed(detailAnchor.dataset.agent);
+  if(!a||a.harness_kind!=='dsh'||!a.running||a.permission_controls?.approval_mode?.can_change!==true)return null;
+  return a;
+}
+agentDetail.addEventListener('change',event=>{
+  if(!event.target.matches('[data-native-approval]'))return;
+  const a=approvalTarget(),mode=event.target.value;
+  approvalReview=null;
+  if(!a)return;
+  event.target.value=a.approval_mode;
+  const widening=mode==='danger-full-access'||mode==='auto-review'&&a.approval_mode==='workspace-write';
+  if(widening&&mode!==a.approval_mode)approvalReview={identity:approvalIdentity(a),mode};
+  showAgentDetail(detailAnchor);
+  if(!widening&&mode!==a.approval_mode)void changeAgentPermission(a,'approval_mode',mode);
+});
+agentDetail.addEventListener('click',event=>{
+  const button=event.target.closest('[data-confirm-access],[data-cancel-access]');
+  if(!button)return;
+  const a=approvalTarget(),review=approvalReview;
+  const accepted=a&&button.hasAttribute('data-confirm-access')&&review?.identity===approvalIdentity(a);
+  approvalReview=null;
+  if(detailAnchor)showAgentDetail(detailAnchor);
+  if(accepted)void changeAgentPermission(a,'approval_mode',review.mode,false,true);
+});
 permissionConfirm.addEventListener('keydown',event=>event.stopPropagation());
 agentDetail.addEventListener('click',event=>{
   const notify=event.target.closest('[data-desktop-notify]');
@@ -10273,11 +10351,11 @@ function permissionRefusalReason(reason){
     ?'The agent is working. Try again when it is waiting for input.'
     :reason;
 }
-async function changeAgentPermission(original,key,value,sameValue=false){
+async function changeAgentPermission(original,key,value,sameValue=false,confirmed=false){
   const {name}=original;
   const browserMode=key==='browser_use'&&typeof value==='string';
   if(permissionChangeBusy||bulkActionBusy||pendingAgentAction(name))return;
-  if(key!=='permissions'&&!sameValue){
+  if(key!=='permissions'&&key!=='approval_mode'&&!sameValue){
     const setting=agentPermissionSetting(original,key,permissionApi);
     if(value===(browserMode?setting.mode:setting.value))return;
   }
@@ -10300,7 +10378,7 @@ async function changeAgentPermission(original,key,value,sameValue=false){
       throw new Error('The agent changed. Choose permissions again');
     }
     const fields=['history_session_id','harness_kind','parent_state','project_key','permission_managed_launch',
-      'created','running','category','program','session_action_revision','computer_use','browser_use','browser_mode','permission_batch'];
+      'created','running','category','program','session_action_revision','computer_use','browser_use','browser_mode','permission_batch','approval_mode'];
     const expected=Object.fromEntries(fields.filter(field=>original[field]!==undefined).map(field=>[field,original[field]]));
     const newPersonal=!sameValue&&(browserMode&&value==='personal'||key==='permissions'&&value?.browser_mode==='personal');
     let personal_browser;
@@ -10313,6 +10391,7 @@ async function changeAgentPermission(original,key,value,sameValue=false){
     }
     const result=await postBulkAgentAction('session-action',{
       session:name,action:browserMode?'browser_mode':key,value,api,expected,
+      ...(confirmed?{confirmed:true}:{}),
       ...(personal_browser?{personal_browser}:{}),
     });
     if(tab){tab.accepted=true;reconnectPermissionRestartTab(name,tab);}
@@ -10602,8 +10681,10 @@ function paintRosterRuntime(el,agent,starting){
   const used=agentContextUsed(agent);
   setHidden(runtime,!name&&used===null);
   setHidden(model,!name);
-  setText(model,name);
-  setTitle(model,starting||heading.title||name);
+  const approval=agent.approval_mode;
+  const approvalLabel=APPROVAL_NAMES.get(approval);
+  setText(model,approvalLabel&&name?name+' · '+approvalLabel:name);
+  setTitle(model,(starting||heading.title||name)+(approval?' · Approval: '+approval:''));
   setHidden(context,used===null);
   if(used===null)return;
   setAttr(context,'aria-valuenow',Math.min(100,used));
@@ -13876,6 +13957,8 @@ function chooseSpawnMachine(slug){
   spawnRemoteCatalog=null;spawnRemoteModel=0;spawnRemoteRoute=null;spawnRemoteEffort=null;spawnRemoteDir=0;
   spawnRemoteBusyText='';spawnProblem='';
   spawnNameButton.hidden=Boolean(slug);
+  if(slug)spawnApproval.hidden=true;
+  document.getElementById('remoteApprovalHint').hidden=true;
   spawnTools.hidden=Boolean(slug);
   paintSpawnMachines();
   if(!slug){
@@ -13985,6 +14068,14 @@ function renderRemoteSpawnForm(){
 }
 function renderRemoteSpawnTools(){
   const model=remoteSpawnModel(),route=spawnChoiceRoute();
+  const remote=remoteSpawnRoute(),hint=document.getElementById('remoteApprovalHint');
+  hint.hidden=(remote?.key||remote?.id)!=='dsh';
+  if(!hint.hidden){
+    const mode=remote.dsh_approval_default??spawnRemoteCatalog?.dsh_approval_default;
+    hint.textContent=(['workspace-write','auto-review','danger-full-access'].includes(mode)
+      ?'Remote default: '+APPROVAL_NAMES.get(mode)+'. ':'Remote launch may use Full access. ')+
+      'For Workspace, launch on the target computer.';
+  }
   const modes=spawnBrowserModes(),computerModes=spawnComputerModes(),computerReason=spawnComputerReason();
   const antigravity=route?.key==='antigravity';
   spawnComputerUse.hidden=!route||(!computerModes&&!computerReason);
@@ -14868,7 +14959,22 @@ spawnBrowserMenu.addEventListener('toggle',()=>{
   if(spawnBrowserMenu.matches(':popover-open'))requestAnimationFrame(placeSpawnBrowserMenu);
 });
 window.addEventListener('resize',()=>{if(spawnBrowserMenu.matches(':popover-open'))placeSpawnBrowserMenu();});
+const spawnApproval=document.getElementById('spawnApproval');
+const spawnApprovalMode=document.getElementById('spawnApprovalMode');
+function paintSpawnApproval(){
+  const mode=spawnApprovalMode.value,defaultMode=spawnCatalog?.dsh_approval_default;
+  spawnApprovalMode.title=mode;
+  const hint=document.getElementById('spawnApprovalHint');
+  hint.classList.toggle('full-access',mode==='danger-full-access');
+  hint.textContent='Default: '+APPROVAL_NAMES.get(defaultMode)+'. '+(mode==='danger-full-access'
+    ?'No dsh sandbox or approval prompts. Choose Workspace to restrict writes.'
+    :mode==='auto-review'?'Starts in Workspace. Run /permission auto to enable model review.'
+    :'Ask before granting access outside the workspace.');
+}
+spawnApprovalMode.addEventListener('change',paintSpawnApproval);
 function renderSpawnTools(){
+  spawnApproval.hidden=true;
+  document.getElementById('remoteApprovalHint').hidden=true;
   if(spawnToolsRemote()){renderRemoteSpawnTools();return;}
   const harness=SpawnPicker.harnessKey(selHarness);
   const modes=spawnBrowserModes(),computerModes=spawnComputerModes();
@@ -14882,6 +14988,14 @@ function renderSpawnTools(){
   spawnBrowserUse.hidden=!standard&&!modes;
   const route=selProvider&&harness?JSON.stringify([selProvider,harness,managedScreen,relayed]):null;
   const changed=route!==spawnToolsRoute;
+  if(harness==='dsh'&&['workspace-write','auto-review','danger-full-access'].includes(spawnCatalog?.dsh_approval_default)){
+    spawnApproval.hidden=false;
+    if(changed||spawnApprovalMode.dataset.default!==spawnCatalog.dsh_approval_default){
+      spawnApprovalMode.value=spawnCatalog.dsh_approval_default;
+      spawnApprovalMode.dataset.default=spawnCatalog.dsh_approval_default;
+    }
+    paintSpawnApproval();
+  }
   if(changed){
     if(spawnComputerMenu.matches(':popover-open'))spawnComputerMenu.hidePopover();
     if(spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
@@ -15727,6 +15841,8 @@ function spawnPayloadFromForm(){
     harness:selHarness&&SpawnPicker.harnessKey(selHarness)!==legacyHarness?selHarness:null,
     helper_model:!spawnHelper.disabled?spawnHelper.value:null,
     ...spawnToolOptions(),
+    ...(!spawnApproval.hidden&&SpawnPicker.harnessKey(selHarness)==='dsh'&&!spawnToolsRemote()
+      ?{dsh_approval_mode:spawnApprovalMode.value}:{}),
     model:selModel,
     url_index:selectedSpawnModel()?.url_index,
     url_key:selectedSpawnModel()?.url_key,

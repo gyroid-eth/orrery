@@ -306,3 +306,88 @@ def test_cockpit_permission_matrix(tour_browser):
     assert partial["emptyBrowser"]["disabled"] == "true"
     assert partial["emptyBrowser"]["selected"] is False
     assert partial["onlyEgo"] == "ego"
+
+
+@pytest.mark.parametrize("tour_browser", ["permission_browser_data"], indirect=True)
+def test_approval_selector_review_and_launch_payload(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate("""(async()=>{
+      document.querySelectorAll('.flight-close').forEach(button=>button.click());
+      permissionApi=83;permissionApiCheckedAt=performance.now();
+      const writes=[];
+      await permissionApiRequest;
+      permissionApi=83;backendGuardSupported=false;
+      const realFetch=window.fetch;
+      window.fetch=async (url,opts)=>{
+        if(url==='/api/version')return {ok:true,json:async()=>({api:83})};
+        if(url==='/telemetry/session-action'){
+          writes.push(JSON.parse(opts.body));
+          return {ok:false,json:async()=>({ok:false,error:'Fixture refused'})};
+        }
+        return realFetch(url,opts);
+      };
+      const row={name:'Fixture',model_id:'FixtureModel',harness_kind:'dsh',program:'dsh',category:'agent',running:true,
+        approval_mode:'workspace-write',history_binding:'bound',history_session_id:'fixture',
+        session_action_revision:'a'.repeat(64),permission_controls:{approval_mode:{
+          can_change:true,action:'restart',value:'workspace-write',options:['workspace-write','danger-full-access']}}};
+      liveRosterAgents=[row];renderRoster();
+      const tile=tiles.get(row.name);
+      tile.dispatchEvent(new FocusEvent('focusin'));
+      const choose=value=>{
+        const selector=agentDetail.querySelector('[data-native-approval]');
+        selector.value=value;selector.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      choose('danger-full-access');
+      const review=agentDetail.querySelector('.native-approval').textContent;
+      agentDetail.querySelector('[data-cancel-access]').click();
+      const before=writes.length;
+      choose('danger-full-access');
+      const confirm=agentDetail.querySelector('[data-confirm-access]');
+      confirm.click();confirm.click();
+      await new Promise(requestAnimationFrame);
+      permissionRefusals.clear();
+      liveRosterAgents=[row];renderRoster();
+      row.approval_mode='danger-full-access';
+      row.permission_controls.approval_mode={can_change:true,action:'restart',
+        value:'danger-full-access',options:['workspace-write','danger-full-access']};
+      showAgentDetail(tiles.get(row.name));
+      choose('workspace-write');
+      await new Promise(requestAnimationFrame);
+      window.fetch=realFetch;
+      renderRoster();
+      const title=tiles.get(row.name).querySelector('.roster-model').title;
+      const peer=window.OrreryPeerFixture;
+      peer.setLiveOnly(true);
+      OrreryPeerAgents.setMachineOpen('remote',true);
+      peer.setLiveSnapshot({machines:[{id:'local',isLocal:true,name:'Local'},
+        {id:'remote',name:'Remote',slug:'remote',isLocal:false,peer_id:'remote',connection:{state:'connected'}}],
+        agents:[{...row,name:'FixturePeer',mail_instance_id:'remote',agent_id:'2',isLocal:false}]});
+      const remote=rosterEl.querySelector('[data-peer-machine-id="remote"] .peer-agent');
+      remote.dispatchEvent(new FocusEvent('focusin'));
+      const peerReadOnly=agentDetail.textContent.includes('Current Full access')&&
+        !agentDetail.querySelector('[data-native-approval]')&&remote.querySelector('.roster-model').title.includes('danger-full-access');
+      spawnCatalog={api:83,providers:[{id:'deepseek',models:[]}],dsh_approval_default:'danger-full-access'};
+      selProvider='deepseek';selHarness='dsh';renderSpawnTools();
+      const first=spawnApprovalMode.value;
+      spawnApprovalMode.value='auto-review';
+      const choice=spawnPayloadFromForm().dsh_approval_mode;
+      selHarness='hermes';renderSpawnTools();
+      spawnMachineSlug='remote';
+      spawnRemoteCatalog={models:[{harnesses:[{key:'dsh',id:'dsh'}]}]};
+      spawnRemoteModel=0;renderRemoteSpawnTools();
+      const hint=document.getElementById('remoteApprovalHint');
+      const warning=hint.hidden?'':hint.textContent;
+      spawnRemoteCatalog.dsh_approval_default='workspace-write';renderRemoteSpawnTools();
+      return {warning,known:hint.textContent,review,before,writes,first,choice,title,peerReadOnly,hidden:spawnApproval.hidden};
+    })()""")
+    assert "Current Workspace" in result["review"]
+    assert result["before"] == 0
+    assert "danger-full-access" in result["title"] and result["peerReadOnly"]
+    assert "may use Full access" in result["warning"]
+    assert "Remote default: Workspace" in result["known"]
+    assert [(b["session"], b["action"], b["value"], b.get("confirmed")) for b in result["writes"]] == [
+        ("Fixture", "approval_mode", "danger-full-access", True),
+        ("Fixture", "approval_mode", "workspace-write", None),
+    ]
+    assert result["first"] == "danger-full-access" and result["choice"] == "auto-review"
+    assert result["hidden"]

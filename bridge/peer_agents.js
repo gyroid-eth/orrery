@@ -1457,8 +1457,11 @@
     if(hasRuntime || agent.program){
       var runtime = el(doc, 'span', 'roster-runtime');
       if(agent.program) setAttr(runtime, 'data-peer-program', agent.program);
-      var modelEl = el(doc, 'span', 'roster-model', displayModel || '');
-      if(displayModel) setAttr(modelEl, 'title', displayModel);
+      var approval = agent.raw && agent.raw.approval_mode;
+      var label = new Map([['workspace-write','Workspace'],['auto-review','Auto review'],
+        ['danger-full-access','Full access'],['inherit','Follows profile'],['local','Local terminal']]).get(approval);
+      var modelEl = el(doc, 'span', 'roster-model', displayModel && label ? displayModel + ' · ' + label : displayModel || '');
+      if(displayModel) setAttr(modelEl, 'title', displayModel + (approval ? ' · Approval: ' + approval : ''));
       setHidden(modelEl, !displayModel);
       runtime.appendChild(modelEl);
 
