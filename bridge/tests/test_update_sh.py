@@ -156,7 +156,7 @@ def dashboard():
 # ---------------------------------------------------------------- positive
 
 @pytest.mark.parametrize("case", [
-    "first", "managed", "local", "running", "bad-sum", "rollback", "restore-failed", "dry-run",
+    "first", "managed", "local", "running", "pgrep-error", "bad-sum", "rollback", "restore-failed", "dry-run",
     "no-tag", "no-assets", "no-zip", "wrong-release", "wrong-mark",
 ])
 def test_mac_release(stack, dashboard, case):
@@ -164,6 +164,9 @@ def test_mac_release(stack, dashboard, case):
     helper = UPDATE_SH.with_name("update-mac-app.py")
     (stack.cockpit / "scripts" / helper.name).write_text(f"""
 import runpy
+import subprocess
+import sys
+import time
 from pathlib import Path
 app = Path.home() / "ORRERY.app"
 rename = Path.rename
@@ -172,17 +175,43 @@ def move(path, dest):
         raise OSError("simulated move failure")
     return rename(path, dest)
 Path.rename = move
+def close_after_check(seconds):
+    assert seconds == 30
+    assert (app / "original").exists()
+    if (Path.home() / "urls").exists():
+        (Path.home() / "closed-again").touch()
+    (Path.home() / "closed").touch()
+if "--wait" in sys.argv:
+    time.sleep = close_after_check
+children = []
+spawn = subprocess.Popen
+def record(*args, **kwargs):
+    child = spawn(*args, **kwargs)
+    if kwargs.get("start_new_session"):
+        children.append(child)
+    return child
+subprocess.Popen = record
 runpy.run_path({str(helper)!r})["main"](app, Path(__file__).resolve().parents[1])
+for child in children:
+    try:
+        assert child.wait(timeout=10) == 0
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
 """)
     curl = """while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done
 echo "$3" >> "$HOME/urls"
 case "$3" in */releases/download/2099.01.02/*) ;; *) exit 1 ;; esac
 if [ -f "$HOME/${3##*/}" ]; then cp "$HOME/${3##*/}" "$2" && printf 200; else printf 404; fi"""
-    commands = {"uname": "echo Darwin", "pgrep": "exit 0" if case == "running" else "exit 1",
+    commands = {"uname": "echo Darwin", "pgrep": "exit 2" if case == "pgrep-error" else "exit 1",
                 "open": 'echo "$1" >> "$HOME/opened"',
                 "curl": curl}
-    if not shutil.which("ditto"):
-        commands["ditto"] = 'unzip -q "$2" -d "$3"'
+    if case == "running":
+        commands["pgrep"] = 'test ! -e "$HOME/closed"'
+    commands["ditto"] = 'unzip -q "$2" -d "$3"'
+    if case == "running":
+        commands["ditto"] += ' && rm "$HOME/closed"'
     for name, command in commands.items():
         path = stack.home / name
         path.write_text("#!/bin/sh\n" + command + "\n")
@@ -235,9 +264,12 @@ if [ -f "$HOME/${3##*/}" ]; then cp "$HOME/${3##*/}" "$2" && printf 200; else pr
         assert json.loads(config.read_text()) == saved
         return
     assert not leftovers
-    if case in ("first", "managed"):
+    if case in ("first", "managed", "running"):
         assert (app / mark).read_text() == commit
-        assert "Open ORRERY.app to reply from stickers" in result.stdout
+        if case == "running":
+            assert "will retry" in result.stdout and (stack.home / "closed-again").exists()
+        else:
+            assert "Open ORRERY.app to reply from stickers" in result.stdout
         saved.setdefault("orrery_root", str(stack.cockpit.resolve()))
     elif case == "dry-run":
         assert not app.exists()
@@ -246,7 +278,7 @@ if [ -f "$HOME/${3##*/}" ]; then cp "$HOME/${3##*/}" "$2" && printf 200; else pr
         assert (stack.home / "urls").exists() == (case != "no-tag")
     else:
         assert (app / "original").exists()
-        assert {"local": "unmanaged", "running": "quit ORRERY", "bad-sum": "SHA-256 mismatch",
+        assert {"local": "unmanaged", "pgrep-error": "cannot check", "bad-sum": "SHA-256 mismatch",
                 "wrong-release": "does not match the checkout tag", "wrong-mark": "unexpected app revision",
                 "rollback": "simulated move failure"}[case] in result.stdout
     assert json.loads(config.read_text()) == saved
