@@ -523,6 +523,7 @@ final class StickerStack: NSObject {
             view.addSubview(editor)
         }
         if next != nil, senders[id] != nil {
+            channels[id]?.retryIfNeeded()
             model.actions[0].setReaderAvailable(StickerLink.receiver() != nil, relay:model.forwarded)
         }
         let changed = [old,next].compactMap { $0 }

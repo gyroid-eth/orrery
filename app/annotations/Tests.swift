@@ -325,6 +325,7 @@ struct Tests {
             if note.eventID == "sticker:moment:v1", let time = note.eventTime { moments.append(time) }
             return true
         }
+        timed.channels["three"]?.receiver = { nil }
         let timedView = timed.cards["three"]!.contentView as! StickerView
         drag(timedView,0,0)
         timed.stopTransition()
@@ -332,6 +333,7 @@ struct Tests {
         timedView.card!.actions[0].performClick(nil)
         try check(moments.count == 2 && moments[0] == moments[1], "Reader lost the sticker time")
         let added = try timed.prepend([items[2]],agent:"Later",at:Date(timeIntervalSince1970:1))
+        timed.channels[added[0]]?.receiver = { nil }
         let addedView = timed.cards[added[0]]!.contentView as! StickerView
         timed.scroll(-1)
         drag(addedView,0,0)
@@ -340,6 +342,33 @@ struct Tests {
         try check(readers == ["Agent","Agent","Later"] && moments.count == 3 &&
                   moments.last == "1970-01-01T00:00:01.000Z", "later card reused the first Reader destination")
         timed.finish("test")
+        let startup = try StickerStack(items:[items[0]],agent:"Agent",screen:screen)
+        let channel = startup.channels["one"]!
+        let question = startup.cards["one"]!.contentView as! StickerView
+        var lookups = 0
+        var complete: StickerReplies.Completion?
+        channel.receiver = { "/fixture/32.sock" }
+        channel.exchange = { path, request, done in
+            precondition(request.count == 1 && request["session"] as? String == "Agent")
+            lookups += 1
+            if path == "/fixture/31.reply" { done(["status":"unavailable"]) }
+            else { complete = done }
+        }
+        channel.bind("/fixture/31.sock")
+        func toggleStartup() { question.onClick?(); startup.stopTransition() }
+        toggleStartup()
+        let draft = question.card!.reply!
+        draft.input.string = "Keep this draft"
+        draft.refresh()
+        toggleStartup()
+        toggleStartup()
+        try check(!draft.send.isEnabled && lookups == 2, "overlapping startup probes")
+        complete?(["status":"ready","pin":"destination"])
+        toggleStartup()
+        toggleStartup()
+        try check(draft.send.isEnabled && draft.input.string == "Keep this draft" && lookups == 2,
+                  "opening did not restore replies or changed an established pin")
+        startup.finish("test")
         let legacy = try StickerStack(items:[items[0]],agent:"Agent",screen:screen)
         let local = legacy.cards["one"]!.contentView as! StickerView
         legacy.channels["one"]?.exchange = { _, request, done in
