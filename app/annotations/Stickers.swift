@@ -11,6 +11,14 @@ final class StickerView: NSView {
     var urgent = false
     var card: StickerCard?
     var onMove: ((NSPoint, NSPoint, Bool) -> Void)?
+    var scroll: ((Int) -> Void)?
+    private var travel: CGFloat = 0
+    override func scrollWheel(with event: NSEvent) {
+        guard let scroll else { super.scrollWheel(with:event); return }
+        if event.phase == .began { travel = 0 }
+        travel -= event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 40)
+        if abs(travel) >= 36 { scroll(travel > 0 ? 1 : -1); travel = 0 }
+    }
     var onClick: (() -> Void)?
     private var down: NSPoint?
     private var origin = NSPoint.zero
@@ -92,19 +100,22 @@ final class StickerStack: NSObject {
     private(set) var cards: [String:NSPanel] = [:]
     private(set) var detached = Set<String>()
     // Only detached stacks have links. Pulling a lower card peels it off
-    // with its followers. A batch contains at most eight cards.
+    // with its followers.
     private var below = [String:String]()
     private var lifted: String?
-    private var items: [Note]
-    private(set) var replies: StickerReplies?
-    private let agent: String?
+    private var items = [Note]()
+    private var senders = [String:String]()
+    private(set) var channels = [String:StickerReplies]()
+    private var first = 0
+    private var anchored = false
+    private let earlier = StickerAction("Newer questions")
+    private let later = StickerAction("Older questions")
+    private(set) var visibleIDs = [String]()
+    private let displayNumber: NSNumber?
     private var visible: NSRect
     private let width: CGFloat
-    private var placement: FileHandle?
-    private var edgeSlot: FileHandle?
     private var finished = false
-    private(set) var readerAvailable: Bool
-    private let receiver: String?
+    private(set) var readerAvailable = false
     var report: (([String:Any]) -> Void)?
     var end: (() -> Void)?
     var openReader: (String,Note) -> Bool = StickerLink.open
@@ -113,67 +124,97 @@ final class StickerStack: NSObject {
     private var models = [String:StickerCard]()
     private var transition: StickerTransition?
     var animating: Bool { transition != nil }
-    private var reservedHeight: CGFloat = 0
     private var ordered: [Note] { items.filter { cards[$0.id] != nil && !detached.contains($0.id) } }
     private var totalHeight: CGFloat {
         ordered.reduce(header.frame.height) { $0 + (cards[$1.id]?.frame.height ?? 0) + 3 }
     }
 
     init(items: [Note], agent: String?, screen: NSScreen, provider: String? = nil) throws {
-        self.agent = agent
-        receiver = agent == nil ? nil : StickerLink.receiver()
-        readerAvailable = receiver != nil
-        if agent == nil {
-            guard items.count == 1, let item = items.first, item.forwardedFrom != nil,
-                  item.file == nil, item.eventID == nil, item.eventTime == nil else {
-                throw AnnotationError("Peer Mail requires a single remote question without a destination")
-            }
-        }
-        let agent = agent ?? "Peer Mail"
-        self.items = items
+        displayNumber = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         visible = screen.visibleFrame.insetBy(dx: 8,dy: 8)
         width = min(402, visible.width)
         guard width >= 330 else { throw AnnotationError("Display too narrow for stickers") }
         header = Overlay.panel(NSRect(x:visible.maxX-width-10,y:visible.maxY-54,width:width,height:42),
                                title:"ORRERY stickers", passive:false)
         super.init()
-        if items.contains(where: { $0.forwardedFrom == nil }) {
-            replies = StickerReplies(agent)
-            replies?.updated = { [weak self] face in
-                guard let self else { return }
-                for (id,model) in self.models where !model.forwarded {
-                    model.reply?.refresh()
-                    if let face {
-                        model.face.face = face
-                        self.cards[id]?.contentView?.needsDisplay = true
-                    }
-                }
-            }
+        for (button,delta,symbol) in [(earlier,-1,"chevron.up"),(later,1,"chevron.down")] {
+            button.symbol(symbol,help:button.title)
+            button.frame = NSRect(x:width-(delta < 0 ? 108 : 74),y:5,width:32,height:32)
+            button.invoke = { [weak self] in self?.scroll(delta) }
         }
         let bar = attach(header)
+        bar.addSubview(earlier)
+        bar.addSubview(later)
         bar.header = true
         bar.addSubview(fold)
         fold.invoke = { [weak self] in self?.toggleFold() }
-        bar.onMove = { [weak self] origin, pointer, _ in
+        bar.onMove = { [weak self] origin, _, _ in
             guard let self, self.unfolded == nil else { return }
-            let area = Self.screenArea(pointer) ?? self.visible
-            guard area.width >= self.width && area.height >= self.totalHeight else { return }
-            _ = self.moveReservation(to:area)
             self.arrange(at: NSPoint(x:origin.x,y:origin.y+self.header.frame.height))
         }
         bar.onClick = { [weak self] in
             guard let self else { return }
             if self.unfolded != nil { self.toggleFold() } else { self.gather() }
         }
+        try prepend(items, agent:agent, provider:provider)
+        NotificationCenter.default.addObserver(self,selector:#selector(redrawLabels),name:StickerMask.changed,object:nil)
+        NotificationCenter.default.addObserver(self,selector:#selector(changed),name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(changed),name:name,object:nil)
+        }
+    }
+
+    // IDs are unique only within one CLI request. Keep the original IDs in
+    // acknowledgements and allocate private keys for collisions in this list.
+    @discardableResult
+    func prepend(_ batch:[Note], agent sender:String?, provider:String? = nil, at arrival:Date = Date()) throws -> [String] {
+        guard !finished else { throw AnnotationError("Sticker list closed") }
+        if sender == nil {
+            guard batch.count == 1, let item = batch.first, item.forwardedFrom != nil,
+                  item.file == nil, item.eventID == nil, item.eventTime == nil else {
+                throw AnnotationError("Peer Mail requires a single remote question without a destination")
+            }
+        }
+        let agent = sender ?? "Peer Mail"
+        let channel = batch.contains { $0.forwardedFrom == nil } ? StickerReplies(agent) : nil
+        let receiver = sender == nil ? nil : StickerLink.receiver()
+        readerAvailable = receiver != nil
+        // Each delivery has its own Reader moment, even when it joins an older list.
+        let clock = ISO8601DateFormatter()
+        clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let stickerTime = clock.string(from:arrival)
+        let items = batch.map { original -> Note in
+            var item = original
+            if item.forwardedFrom == nil && item.eventID == nil {
+                item.eventID = "sticker:moment:v1"
+                item.eventTime = stickerTime
+            }
+            if cards[item.id] != nil { item.id += "." + UUID().uuidString }
+            return item
+        }
+        let ids = items.map(\.id)
+        channel?.updated = { [weak self, weak channel] face in
+            guard let self, let channel else { return }
+            for id in ids {
+                guard self.channels[id] === channel, let model = self.models[id], !model.forwarded else { continue }
+                model.reply?.refresh()
+                if let face {
+                    model.face.face = face
+                    self.cards[id]?.contentView?.needsDisplay = true
+                }
+            }
+        }
         let assets = StickerIdentity.assets()
         var identities = [String:StickerIdentity]()
         for item in items {
+            senders[item.id] = sender
+            if item.forwardedFrom == nil { channels[item.id] = channel }
             let peer = item.forwardedFrom
             let maker = peer == nil ? provider : item.forwardedProvider
             let key = (peer ?? agent) + "/" + (maker ?? "")
             let identity = identities[key] ?? StickerIdentity(
                 agent:peer.map { String($0.prefix(while: { $0 != "@" })) } ?? agent,
-                provider:maker, assets:assets, inferProvider:peer == nil)
+                provider:maker, assets:assets, inferProvider:false)
             identities[key] = identity
             let model = StickerCard(note:item, width:width, face:identity, agent:agent)
             models[item.id] = model
@@ -197,7 +238,7 @@ final class StickerStack: NSObject {
             close.action = #selector(dismiss(_:))
             view.addSubview(close)
             for action in model.actions { view.addSubview(action) }
-            if self.agent == nil {
+            if sender == nil {
                 let button = model.actions[0]
                 button.title = "Remote only"
                 button.isEnabled = false
@@ -210,18 +251,13 @@ final class StickerStack: NSObject {
                 model.actions[1].invoke = { [weak self] in self?.reveal(path, item:item) }
             }
         }
-        reservedHeight = totalHeight + (models.values.map(\.maximumExtra).max() ?? 0)
-        guard totalHeight <= visible.height else {
-            throw AnnotationError("Not enough room. Shorten the questions or send fewer stickers.")
-        }
-        configureHeader()
+        anchored = (lifted ?? selected).map(visibleIDs.contains) ?? false
+        first = anchored ? first + batch.count : 0
+        self.items.insert(contentsOf:items,at:0)
         arrange()
-        NotificationCenter.default.addObserver(self,selector:#selector(redrawLabels),name:StickerMask.changed,object:nil)
-        NotificationCenter.default.addObserver(self,selector:#selector(changed),name:NSApplication.didChangeScreenParametersNotification,object:nil)
-        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
-            NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(changed),name:name,object:nil)
-        }
         redrawLabels()
+        if header.isVisible { channel?.bind(receiver) }
+        return ids
     }
     @objc private func redrawLabels() {
         let mask = StickerMask.shared
@@ -232,7 +268,7 @@ final class StickerStack: NSObject {
                   let model = models[item.id] else { continue }
             panel.title = mask.text("Sticker " + item.id)
             view.setAccessibilityLabel(mask.text(item.text))
-            view.toolTip = mask.text(model.forwarded ? "Sender and provider reported by " + (agent ?? "Peer Mail") :
+            view.toolTip = mask.text(model.forwarded ? "Sender and provider reported by " + (senders[item.id] ?? "Peer Mail") :
                 "Drag up or down to reorder, sideways to separate. Drop near a card to snap.")
             view.needsDisplay = true
             for action in model.actions {
@@ -248,6 +284,7 @@ final class StickerStack: NSObject {
     }
     private func attach(_ panel: NSPanel) -> StickerView {
         let view = StickerView(frame:NSRect(origin:.zero,size:panel.frame.size))
+        view.scroll = { [weak self] delta in self?.scroll(delta) }
         panel.contentView = view
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.hasShadow = true
@@ -260,6 +297,10 @@ final class StickerStack: NSObject {
         guard let bar = header.contentView as? StickerView else { return }
         let compact = unfolded != nil
         let help = compact ? "Show all questions" : "Fold all questions"
+        earlier.refreshHint()
+        later.refreshHint()
+        earlier.isHidden = compact || first == 0
+        later.isHidden = compact || first + visibleIDs.count >= ordered.count
         bar.compact = compact
         bar.urgent = items.contains { $0.color == .coral && cards[$0.id] != nil }
         bar.titleText = compact ? String(cards.count) : "Questions   \(cards.count)"
@@ -272,41 +313,9 @@ final class StickerStack: NSObject {
         fold.needsDisplay = true
     }
 
-    // Separate, nonblocking slots on the current display. Closing this
-    // descriptor must not release the original full stack's reservation.
-    private func foldedFrame() -> NSRect? {
-        let left = header.frame.midX < visible.midX
-        var frame = NSRect(x:left ? visible.minX : visible.maxX-92,y:header.frame.minY,width:92,height:42)
-        guard placement != nil else { return frame }
-        guard let handle = try? displayLock(suffix:"-fold") else { return nil }
-        let rows = max(1,Int(visible.height/46))
-        let preferred = min(rows-1,max(0,Int((visible.maxY-header.frame.maxY)/46)))
-        var lock = flock()
-        lock.l_type = Int16(F_WRLCK)
-        lock.l_whence = Int16(SEEK_SET)
-        lock.l_len = 1
-        // Fill both edges first, then work inwards in pairs of columns.
-        let columns = max(1,Int((visible.width+4)/96))
-        for column in 0..<columns {
-            // An unpaired center column has one lock regardless of approach.
-            let center = column == columns-1 && !columns.isMultiple(of:2)
-            let side = center || (column.isMultiple(of:2) ? left : !left)
-            let inset = CGFloat(column/2)*96
-            for offset in 0..<rows {
-                let row = (preferred+offset)%rows
-                lock.l_start = off_t(((column/2)*rows+row)*2 + (side ? 0 : 1))
-                if fcntl(handle.fileDescriptor,F_SETLK,&lock) == 0 {
-                    edgeSlot = handle
-                    frame.origin = NSPoint(x:side ? visible.minX+inset : visible.maxX-frame.width-inset,
-                                           y:visible.maxY-frame.height-CGFloat(row*46))
-                    return frame
-                }
-                if errno != EACCES && errno != EAGAIN { return nil }
-            }
-        }
-        edgeSlot = handle
-        let point = Self.cascade(in:visible,size:frame.size,index:overflowIndex(handle))
-        return NSRect(x:point.x,y:point.y-frame.height,width:frame.width,height:frame.height)
+    private func foldedFrame() -> NSRect {
+        NSRect(x:header.frame.midX < visible.midX ? visible.minX : visible.maxX-92,
+               y:header.frame.minY,width:92,height:42)
     }
     private func toggleFold() {
         if unfolded != nil && StickerMask.shared.blocked { return }
@@ -316,18 +325,14 @@ final class StickerStack: NSObject {
         if let frame = unfolded {
             unfolded = nil
             header.setFrame(frame,display:false)
-            edgeSlot = nil
             configureHeader()
             arrange()
             if header.isVisible {
-                for panel in cards.values { panel.orderFrontRegardless() }
+                for id in detached { cards[id]?.orderFrontRegardless() }
                 header.orderFrontRegardless()
             }
         } else {
-            guard let slot = foldedFrame() else {
-                fold.hint = "No room to fold on this display"
-                return
-            }
+            let slot = foldedFrame()
             unfolded = header.frame
             for panel in cards.values { panel.orderOut(nil) }
             header.setFrame(slot,display:false)
@@ -336,42 +341,62 @@ final class StickerStack: NSObject {
         report?(["status":unfolded == nil ? "unfolded" : "folded"])
     }
 
-    private func arrange(at point: NSPoint? = nil) {
+    func scroll(_ delta:Int) {
+        guard unfolded == nil, lifted == nil, delta < 0 ? first > 0 : first + visibleIDs.count < ordered.count else { return }
+        anchored = false
+        first += delta
+        arrange()
+    }
+
+    // Scroll by whole panels so offscreen cards cannot intercept clicks.
+    private func arrange(at point: NSPoint? = nil, reveal:String? = nil) {
         guard unfolded == nil else { return }
+        let rows = ordered
+        first = min(first,max(0,rows.count-1))
         let top = point ?? NSPoint(x:header.frame.minX,y:header.frame.maxY)
         let x = max(visible.minX,min(top.x,visible.maxX-width))
-        var y = min(visible.maxY,max(top.y,visible.minY+totalHeight))
+        let required = rows.dropFirst(first).reduce(header.frame.height) {
+            $0 + (cards[$1.id]?.frame.height ?? 0) + 3
+        }
+        let y = min(visible.maxY,max(top.y,visible.minY+required))
         if header.frame.minX != x || header.frame.maxY != y {
             header.setFrameTopLeftPoint(NSPoint(x:x,y:y))
         }
-        y -= header.frame.height
-        for item in ordered {
-            guard let panel = cards[item.id] else { continue }
-            y -= 3
-            if item.id != lifted && (panel.frame.minX != x || panel.frame.maxY != y) {
-                panel.setFrameTopLeftPoint(NSPoint(x:x,y:y))
+        let limit = header.frame.minY-visible.minY
+        if let reveal, let target = rows.firstIndex(where: { $0.id == reveal }), target >= first {
+            var used:CGFloat = 0
+            for index in (first...target).reversed() {
+                used += (cards[rows[index].id]?.frame.height ?? 0) + 3
+                if used > limit { first = min(index+1,target); break }
             }
-            y -= panel.frame.height
         }
+        var cursor = header.frame.minY
+        visibleIDs = []
+        for (index,item) in rows.enumerated() {
+            guard let panel = cards[item.id] else { continue }
+            let fits = cursor-3-panel.frame.height >= visible.minY
+            if index < first || (!fits && !visibleIDs.isEmpty) {
+                if panel.isVisible && item.id != lifted { panel.orderOut(nil) }
+                if index >= first { cursor = visible.minY }
+                continue
+            }
+            visibleIDs.append(item.id)
+            cursor -= 3
+            if item.id != lifted && (panel.frame.minX != x || panel.frame.maxY != cursor) {
+                panel.setFrameTopLeftPoint(NSPoint(x:x,y:cursor))
+            }
+            cursor -= panel.frame.height
+            if header.isVisible && !panel.isVisible { panel.orderFrontRegardless() }
+        }
+        configureHeader()
     }
     private func gather() {
         stopTransition()
-        let saved = detached
         detached.removeAll()
-        if totalHeight > visible.height {
-            guard let larger = NSScreen.screens.map({ $0.visibleFrame.insetBy(dx:8,dy:8) })
-                .first(where: { $0.width >= width && $0.height >= totalHeight }) else {
-                detached = saved
-                return
-            }
-            _ = moveReservation(to:larger)
-        }
         below.removeAll()
+        first = 0
+        anchored = false
         arrange()
-        if header.isVisible {
-            for panel in cards.values { panel.orderFrontRegardless() }
-            header.orderFrontRegardless()
-        }
         report?(["status":"grouped"])
     }
     private func chain(_ head:String) -> [String] {
@@ -395,7 +420,7 @@ final class StickerStack: NSObject {
     // Compare the dragged top edge to fixed slots, excluding its own gap.
     // Crossing a neighbor halfway opens the new gap without swapping back.
     private func insert(_ ids:[String], top:CGFloat) {
-        var y = header.frame.minY - 3
+        var y = header.frame.minY - 3 + ordered.prefix(first).reduce(CGFloat(0)) { $0 + (cards[$1.id]?.frame.height ?? 0) + 3 }
         let before = ordered.first { item in
             if ids.contains(item.id) { return false }
             let span = (cards[item.id]?.frame.height ?? 0) + 3
@@ -421,7 +446,7 @@ final class StickerStack: NSObject {
         if !detached.contains(id), dx < 68 {
             insert([id],top:top)
             if ended {
-                arrange()
+                arrange(reveal:id)
                 report?(["status":"reordered","ids":ordered.map(\.id)])
             } else {
                 let y = min(visible.maxY,max(top,visible.minY+panel.frame.height))
@@ -436,11 +461,11 @@ final class StickerStack: NSObject {
         let y = min(target.maxY,max(top,target.minY+h))
         let onBar = header.frame.insetBy(dx:-6,dy:-6).contains(pointer)
         let nearStack = abs(x-header.frame.minX) <= 40 && y >= header.frame.maxY-totalHeight-28 && y <= header.frame.minY+28
-        if (onBar || nearStack) && totalHeight+h+3 <= visible.height {
+        if onBar || nearStack {
             if ended {
                 ids.forEach { below[$0] = nil; detached.remove($0) }
                 if !onBar || ids.count > 1 { insert(ids,top:y) }
-                arrange()
+                arrange(reveal:id)
                 report?(["status":"attached","id":id])
             } else { place(ids,x:header.frame.minX,top:y) }
             return
@@ -478,39 +503,29 @@ final class StickerStack: NSObject {
         }
     }
 
-    private func makeRoom(_ id:String) {
-        guard !detached.contains(id), let model = models[id], let panel = cards[id] else { return }
-        let height = ordered.reduce(header.frame.height) { $0 + (models[$1.id]?.collapsed ?? 0) + 3 }
-        guard height + model.extra > visible.height else { return }
-        // Keep every close button reachable, even when a draft gains lines.
-        detached.insert(id)
-        arrange()
-        let x = header.frame.minX > visible.midX ? visible.minX : visible.maxX-width
-        panel.setFrameTopLeftPoint(NSPoint(x:x,y:visible.maxY))
-        if header.isVisible && unfolded == nil { panel.orderFrontRegardless() }
-    }
-
     private func toggle(_ id: String) {
         guard let model = models[id], let panel = cards[id] else { return }
         stopTransition()
         let old = selected
         let next = old == id ? nil : id
+        if anchored && next == nil { first = 0; anchored = false }
         selected = next
-        if next != nil, !model.forwarded, model.reply == nil, let replies, let view = panel.contentView {
+        if next != nil, !model.forwarded, model.reply == nil, let replies = channels[id], let view = panel.contentView {
             let frame = NSRect(x:18,y:model.replyY,width:width-36,height:StickerReply.minimum)
             let editor = StickerReply(frame:frame,channel:replies,question:model.question.string)
             editor.accepted = { [weak self] in self?.removeCard(id) }
             editor.resized = { [weak self] in
                 guard let self, self.selected == id else { return }
                 self.stopTransition()
-                self.makeRoom(id)
                 self.apply([id],progress:1,opacity:1)
             }
             model.reply = editor
             view.addSubview(editor)
         }
-        if next != nil { makeRoom(id) }
-        if next != nil, agent != nil { model.actions[0].setReaderAvailable(readerAvailable, relay:model.forwarded) }
+        if next != nil, senders[id] != nil {
+            channels[id]?.retryIfNeeded()
+            model.actions[0].setReaderAvailable(StickerLink.receiver() != nil, relay:model.forwarded)
+        }
         let changed = [old,next].compactMap { $0 }
         for key in changed {
             guard let card = models[key] else { continue }
@@ -598,23 +613,12 @@ final class StickerStack: NSObject {
                 place(ids,x:root.frame.minX,top:max(root.frame.maxY,area.minY+h))
             }
         }
-        arrange()
+        arrange(reveal:selected)
     }
 
-    private let stickerTime: String = {
-        let clock = ISO8601DateFormatter()
-        clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return clock.string(from: Date())
-    }()
-
     private func open(_ item:Note) {
-        guard let agent, selected == item.id, let card = models[item.id] else { return }
-        var destination = item
-        if item.forwardedFrom == nil && item.eventID == nil {
-            destination.eventID = "sticker:moment:v1"
-            destination.eventTime = stickerTime
-        }
-        readerAvailable = openReader(agent,destination)
+        guard let agent = senders[item.id], selected == item.id, let card = models[item.id] else { return }
+        readerAvailable = openReader(agent,item)
         card.actions[0].setReaderAvailable(readerAvailable, relay:card.forwarded)
         report?(["status":readerAvailable ? "reader_requested" : "reader_unavailable","id":item.id])
     }
@@ -627,6 +631,21 @@ final class StickerStack: NSObject {
         if lifted == id { lifted = nil }
         if selected == id { selected = nil }
         models.removeValue(forKey:id)
+        items.removeAll { $0.id == id }
+        channels[id] = nil
+        senders[id] = nil
+        if selected == nil && anchored { first = 0; anchored = false }
+        if first > 0 && !anchored {
+            let rows = ordered
+            first = min(first, max(0,rows.count-1))
+            var room = header.frame.minY - visible.minY
+            for item in rows.dropFirst(first) { room -= (cards[item.id]?.frame.height ?? 0) + 3 }
+            while first > 0 {
+                room -= (cards[rows[first-1].id]?.frame.height ?? 0) + 3
+                if room < 0 { break }
+                first -= 1
+            }
+        }
         stopTransition()
         let next = below.removeValue(forKey:id)
         if let above = below.first(where:{ $0.value == id })?.key, let parent = cards[above] {
@@ -637,94 +656,16 @@ final class StickerStack: NSObject {
         report?(["status":"dismissed","id":id])
         if cards.isEmpty { finish("dismissed") } else { configureHeader(); arrange() }
     }
-    // Each helper owns one batch. Claim the initial vertical span so that
-    // simultaneous agents do not cover each other's questions. The empty
-    // per-display file stores no content. The OS releases locks on exit.
-    private func displayLock(suffix:String) throws -> FileHandle {
-        let name = "orrery-stickers-\(Int(visible.minX))-\(Int(visible.minY))\(suffix).lock"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        let fd = Darwin.open(url.path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
-        guard fd >= 0 else { throw AnnotationError("Cannot reserve sticker space") }
-        return FileHandle(fileDescriptor:fd,closeOnDealloc:true)
-    }
-    // Use a separate byte range for overflow. Never reject a batch for lack of space.
-    private func overflowIndex(_ handle:FileHandle) -> Int {
-        var lock = flock()
-        lock.l_type = Int16(F_WRLCK)
-        lock.l_whence = Int16(SEEK_SET)
-        lock.l_len = 1
-        for index in 0..<256 {
-            lock.l_start = off_t(1_000_000_000 + index)
-            if fcntl(handle.fileDescriptor,F_SETLK,&lock) == 0 { return index }
-            if errno != EACCES && errno != EAGAIN { break }
-        }
-        return Int(getpid())
-    }
-
-    static func cascade(in area:NSRect, size:NSSize, index:Int) -> NSPoint {
-        let dx = max(0,area.width-size.width), dy = max(0,area.height-size.height)
-        let step = CGFloat(1 + index % max(1,Int(max(dx,dy)/32)))
-        return NSPoint(x:area.maxX-size.width-min(dx,step*32),y:area.maxY-min(dy,step*32))
-    }
-
-    private func moveReservation(to area:NSRect) -> NSPoint? {
-        guard area != visible else { return nil }
-        visible = area
-        guard placement != nil else { return nil }
-        // Close before reopening: POSIX record locks belong to the process.
-        edgeSlot = nil
-        placement = nil
-        return try? reserveBatch()
-    }
-
-    private func reserveBatch() throws -> NSPoint {
-        let handle = try displayLock(suffix:"")
-        let fd = handle.fileDescriptor
-        let margin = min(10, visible.width-width)
-        let space = min(reservedHeight, visible.height)
-        let top = visible.maxY - min(12, visible.height-space)
-        let rows = Int(top-visible.minY)
-        let stride = width + 10
-        var x = visible.maxX-width-margin, column = 0
-        while x >= visible.minX {
-            let base = column * (Int(visible.height) + 16)
-            var offset = 0
-            while offset + Int(ceil(space)) <= rows {
-                var lock = flock()
-                lock.l_type = Int16(F_WRLCK)
-                lock.l_whence = Int16(SEEK_SET)
-                lock.l_start = off_t(base + offset)
-                lock.l_len = off_t(ceil(space)) + 10
-                if fcntl(fd, F_SETLK, &lock) == 0 {
-                    placement = handle
-                    return NSPoint(x:x,y:top-CGFloat(offset))
-                }
-                // Skip the occupied range. A racing unlock can clear it
-                // between the two calls, in which case advance one step.
-                guard errno == EACCES || errno == EAGAIN,
-                      fcntl(fd, F_GETLK, &lock) == 0 else {
-                    throw AnnotationError("Cannot check available sticker space")
-                }
-                offset = max(offset + 1, Int(lock.l_start + lock.l_len) - base)
-            }
-            column += 1
-            x -= stride
-        }
-        placement = handle
-        return Self.cascade(in:visible,size:NSSize(width:width,height:totalHeight),index:overflowIndex(handle))
-    }
-
     func show() throws {
         let path = ProcessInfo.processInfo.environment["ORRERY_PREFS_PATH"] ?? "~/.orrery/prefs.json"
         StickerMask.shared.observe(URL(fileURLWithPath:(path as NSString).expandingTildeInPath))
-        arrange(at:try reserveBatch())
-        for panel in cards.values { panel.orderFrontRegardless() }
         header.orderFrontRegardless()
-        guard header.isVisible && cards.values.allSatisfy({$0.isVisible}) else {
+        arrange()
+        guard header.isVisible && visibleIDs.allSatisfy({ cards[$0]?.isVisible == true }) else {
             throw AnnotationError("Cannot display stickers")
         }
         if StickerMask.shared.blocked { toggleFold() }
-        replies?.bind(receiver)
+        channels.values.first?.bind(StickerLink.receiver())
     }
 
     @objc private func changed(_ note:Notification) {
@@ -742,18 +683,15 @@ final class StickerStack: NSObject {
             return result
         }
         let previous = visible
-        let target = moveReservation(to:area(for:header.frame))
-        // On a smaller display, detach overflow so each question can be reached.
-        for item in ordered.reversed() where totalHeight > visible.height {
-            detached.insert(item.id)
-        }
-        if var saved = unfolded {
-            if let target { saved.origin = NSPoint(x:target.x,y:target.y-saved.height) }
+        visible = NSScreen.screens.first {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == displayNumber
+        }?.visibleFrame.insetBy(dx:8,dy:8) ?? area(for:header.frame)
+        if let saved = unfolded {
             unfolded = clamp(saved,to:visible)
             let slot = previous != visible ? foldedFrame() : nil
             header.setFrame(slot ?? clamp(header.frame,to:visible),display:false)
         }
-        arrange(at:target)
+        arrange()
         for id in detached {
             guard let panel = cards[id] else { continue }
             let frame = clamp(panel.frame,to:area(for:panel.frame))
@@ -768,8 +706,6 @@ final class StickerStack: NSObject {
         guard !finished else { return }
         finished = true
         stopTransition(settle:false)
-        edgeSlot = nil
-        placement = nil
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         for panel in cards.values { panel.orderOut(nil) }
