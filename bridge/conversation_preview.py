@@ -14,6 +14,7 @@ import re
 import secrets
 import shlex
 import stat
+import struct
 import threading
 import time
 import warnings
@@ -40,6 +41,11 @@ MAX_RECORD=1024*1024
 MAX_TEXT=128*1024
 MAX_HTML=1024*1024
 MAX_IMAGE=8*1024*1024
+MAX_GIF_FRAMES=300
+MAX_GIF_PIXELS=8_000_000
+VIDEO_EXT={ext for ext,mime in MEDIA_MIME.items() if mime.startswith('video/')}
+READER_MEDIA=IMAGE_EXT | VIDEO_EXT
+MAX_VIDEO=512*1024*1024
 # The phone relay independently checks these bounds on the PNG it publishes.
 MOBILE_IMAGE_BYTES=4*1024*1024
 MOBILE_IMAGE_PIXELS=8_000_000
@@ -93,6 +99,60 @@ def clicked_path(value, store=None, *, row=None):
 
 
 class PreviewUnavailable(ValueError): pass
+
+
+def reader_targets(event):
+    # Keep the existing image budget independent of the video chip budget.
+    return markdown_image_targets(event)+markdown_image_targets(event,extensions=VIDEO_EXT)
+
+
+def gif_frame_count(data,max_pixels):
+    """Scan descriptors and skip compressed sub-blocks before Pillow decodes.
+
+    Even a one-pixel delta costs a full composited canvas in the PNG encoder.
+    """
+    invalid='preview_type_denied'
+    if len(data)<13:raise PreviewUnavailable(invalid)
+    width,height,flags=struct.unpack_from('<HHB',data,6)
+    if not width or not height:raise PreviewUnavailable(invalid)
+    area=width*height
+    if max(width,height)>8192 or area>max_pixels:
+        raise PreviewUnavailable('preview_too_large')
+    def palette_size(packed):
+        return (6 << (packed & 7)) if packed & 128 else 0
+    pos=13+palette_size(flags)
+    count=0
+    forever=has_delay=False
+    delay=0
+    while pos<len(data):
+        marker=data[pos]
+        pos+=1
+        if marker==0x3b and count:
+            if count>1 and forever and not has_delay:raise PreviewUnavailable(invalid)
+            return count
+        if marker==0x21 and pos<len(data):
+            if data[pos]==0xf9:
+                if pos+7>len(data) or data[pos+1]!=4:raise PreviewUnavailable(invalid)
+                delay=struct.unpack_from('<H',data,pos+3)[0]
+            elif data.startswith(b'\xff\x0bNETSCAPE2.0\x03\x01\0\0',pos):
+                forever=True
+            pos+=1  # extension label
+        elif marker==0x2c and pos+9<=len(data):
+            x,y,w,h,packed=struct.unpack_from('<HHHHB',data,pos)
+            if not w or not h or x+w>width or y+h>height:raise PreviewUnavailable(invalid)
+            count+=1
+            has_delay=has_delay or delay>0
+            delay=0
+            if count>MAX_GIF_FRAMES or (count>1 and count*area>MAX_GIF_PIXELS):
+                raise PreviewUnavailable('preview_too_large')
+            pos+=9+palette_size(packed)
+            if pos>=len(data) or not 2<=data[pos]<=8:raise PreviewUnavailable(invalid)
+            pos+=1  # LZW minimum code size
+        else:raise PreviewUnavailable(invalid)
+        while pos<len(data) and data[pos]:
+            pos+=1+data[pos]
+        pos+=1
+    raise PreviewUnavailable(invalid)
 
 
 def identity(stream):
@@ -390,7 +450,7 @@ class ReferenceStore:
         # delivery calls grant their raster images, as before.
         if not allowed and is_image:allowed=shown or any(path.is_relative_to(root) for root in self.image_roots)
         if not allowed:raise PreviewUnavailable('preview_path_denied')
-        allowed_types=TEXT_EXT | MEDIA_EXT if document_media else TEXT_EXT
+        allowed_types=TEXT_EXT | (MEDIA_EXT if document_media else VIDEO_EXT)
         if not is_image and path.suffix.lower() not in allowed_types and path.name not in {'Makefile','Dockerfile','LICENSE'}:
             raise PreviewUnavailable('preview_type_denied')
         return path
@@ -556,6 +616,8 @@ class ReferenceStore:
     def grant_media(self,path,*,origin=None):
         suffix=path.suffix.lower()
         with open_file(path) as (fd,info):
+            if suffix in VIDEO_EXT and info.st_size>MAX_VIDEO:
+                raise PreviewUnavailable('preview_too_large')
             if not media_header_matches(suffix,os.pread(fd,64,0)):
                 raise PreviewUnavailable('preview_type_denied')
             grant=DocumentMedia(path,media_signature(info),origin)
@@ -671,7 +733,7 @@ class ReferenceStore:
         """Only called on selected events from an already pinned bound transcript."""
         try:
             offset=event['id'] if hasattr(stream,'provider') and stream.provider!='codex' else int(event['id'])
-            targets=markdown_image_targets(event)
+            targets=reader_targets(event)
             if targets:
                 self.decorate_markdown(row,stream,event,offset,targets,records,images)
             if event.get('kind')=='mail' or event.get('kind')=='text' and event.get('role')=='assistant':return
@@ -758,13 +820,16 @@ class ReferenceStore:
         # targets also present in the record we actually pin may grant an ID.
         try:current,digest=record_at(stream,offset,records,normalized=True)
         except ValueError:return
-        allowed=set(markdown_image_targets(current))
+        allowed=set(reader_targets(current))
         images={} if images is None else images
         grants=[]
         for target in targets:
             if target not in allowed:continue
             if target not in images:
-                try:images[target]=self.markdown_image_path(target)
+                try:
+                    if Path(target).suffix.lower() in VIDEO_EXT:
+                        images[target]=self.policy(str(Path(target).expanduser()),workspace(stream))
+                    else:images[target]=self.markdown_image_path(target)
                 except (OSError,ValueError,RuntimeError):images[target]=None
             if images[target] is not None:grants.append((target,images[target]))
         if not grants:return
@@ -780,9 +845,11 @@ class ReferenceStore:
                 self.refs[ref]=dict(key=key,row=owner,inode=inode,offset=offset,digest=digest,
                                     markdown_image=target,expires=self.clock()+self.ttl)
                 self.refs.move_to_end(ref)
-                refs.append(dict(target=target,id=ref))
+                if path.suffix.lower() in VIDEO_EXT:
+                    event.setdefault('references',[]).append(dict(id=ref,label=path.name[:160],kind='file',target=target))
+                else:refs.append(dict(target=target,id=ref))
             self.prune()
-        event['markdown_images']=refs
+        if refs:event['markdown_images']=refs
 
     @staticmethod
     def image_key(image):
@@ -881,9 +948,12 @@ class ReferenceStore:
                 if markdown:
                     if reveal:raise PreviewUnavailable('preview_unavailable')
                     original,path=resolve_clicked_path(markdown)
-                    if str(path)!=entry['key'][-1] or path.suffix.lower() not in IMAGE_EXT:
+                    if str(path)!=entry['key'][-1] or path.suffix.lower() not in READER_MEDIA:
                         raise PreviewUnavailable('reference_expired')
-                    result=self.read_file(path,thumbnail=thumbnail,mobile=mobile)
+                    if path.suffix.lower() in VIDEO_EXT:
+                        if self.policy(str(original),workspace(stream))!=path:raise PreviewUnavailable('reference_expired')
+                        result=self.read_video(path,entry,mobile,thumbnail)
+                    else:result=self.read_file(path,thumbnail=thumbnail,mobile=mobile)
                 elif attachment:
                     path=Path(attachment['path'])
                     cwd=path.parent.parent  # Already admitted when this bound reference was issued.
@@ -911,7 +981,9 @@ class ReferenceStore:
                     path=self.policy(value,document_cwd,**options)
                     if str(path)!=entry['key'][-1]:raise PreviewUnavailable('reference_expired')
                     if html and path.suffix.lower()!='.html':raise PreviewUnavailable('preview_type_denied')
-                    if html and reveal:
+                    if path.suffix.lower() in VIDEO_EXT:
+                        result=self.read_video(path,entry,mobile,thumbnail)
+                    elif html and reveal:
                         with open_file(path):pass
                     else:result=self.read_file(path,thumbnail=thumbnail,mobile=mobile,html=html)
                 # Revalidate both the source record and file descriptor identity
@@ -933,6 +1005,11 @@ class ReferenceStore:
         except (HistoryUnavailable,OSError,ValueError,KeyError,TypeError) as exc:
             if isinstance(exc,PreviewUnavailable):raise
             raise PreviewUnavailable('reference_expired') from None
+
+    def read_video(self,path,entry,mobile,thumbnail):
+        if thumbnail:raise PreviewUnavailable('preview_type_denied')
+        origin=PhoneDocumentOrigin(entry['row'],entry['inode'],entry['offset'],entry['digest']) if mobile else None
+        return self.grant_media(path,origin=origin)
 
     def read_step_diff(self,ref,row):
         return self.read_step(ref,row,'step_diff')
@@ -991,14 +1068,40 @@ class ReferenceStore:
                 if signature(info)!=signature(after) or signature(info)!=signature(current):raise PreviewUnavailable('preview_changed')
         return dict(result,label=path.name[:160],notice='Current file · may differ from the recorded edit')
 
+    def animation(self,image,mobile,count):
+        """Rebuild composited GIF frames as PNG for the existing phone relay."""
+        limit=MOBILE_IMAGE_BYTES if mobile else MAX_IMAGE
+        frames=[];durations=[]
+        loop=image.info.get('loop')
+        width,height=image.size
+        for index in range(count):
+            image.seek(index)
+            if image.size!=(width,height):raise PreviewUnavailable('preview_type_denied')
+            image.load()
+            frame=image.convert('RGBA')
+            frame.info.clear()
+            if mobile and width*height>MOBILE_IMAGE_PIXELS:
+                frame=resize_to_pixels(frame,MOBILE_IMAGE_PIXELS)
+            frames.append(frame)
+            durations.append(min(65535,image.info.get('duration',100)))
+        output=io.BytesIO()
+        frames[0].save(output,format='PNG',save_all=True,append_images=frames[1:],
+                       duration=durations,loop=1 if loop is None else loop+1 if loop else 0)
+        if output.tell()>limit:raise PreviewUnavailable('preview_too_large')
+        return dict(kind='image',mime='image/png',data=base64.b64encode(output.getvalue()).decode('ascii'),
+                    width=frames[0].width,height=frames[0].height)
+
     def raster(self,data,*,thumbnail=False,mobile=False):
         try:
+            count=gif_frame_count(data,self.max_pixels) if data[:6] in (b'GIF87a',b'GIF89a') else 0
             with warnings.catch_warnings():
                 warnings.simplefilter('error',Image.DecompressionBombWarning)
                 with Image.open(io.BytesIO(data)) as image:
                     if image.format not in RASTER_FORMATS:raise PreviewUnavailable('preview_type_denied')
                     width,height=image.size
                     if width>8192 or height>8192 or width*height>self.max_pixels:raise PreviewUnavailable('preview_too_large')
+                    if not thumbnail and image.format=='GIF' and count>1:
+                        return self.animation(image,mobile,count)
                     image.seek(0);image.load()
                     clean=image.convert('RGBA')
                     # Copy only pixels: original EXIF/ICC/text/animation metadata
@@ -1021,5 +1124,5 @@ class ReferenceStore:
             return dict(kind='image',mime='image/png',data=base64.b64encode(output.getvalue()).decode('ascii'),width=width,height=height)
         except PreviewUnavailable:
             raise
-        except (OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):
+        except (EOFError,OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):
             raise PreviewUnavailable('preview_type_denied') from None

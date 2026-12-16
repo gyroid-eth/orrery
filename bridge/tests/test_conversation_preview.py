@@ -367,3 +367,126 @@ def test_thumbnail_uses_the_same_reference_and_binding_as_full_preview(tmp_path,
         finally:
             await server.cleanup();await app[backend.HTTP_SESSION_KEY].close();await runner.cleanup()
     asyncio.run(main())
+
+
+@pytest.mark.parametrize('suffix,header,mime',[
+    ('mp4',b'\0\0\0\x18ftypisom','video/mp4'),
+    ('mov',b'\0\0\0\x18ftypqt  ','video/quicktime'),
+    ('webm',b'\x1a\x45\xdf\xa3\x42\x82\x84webm','video/webm'),
+])
+def test_shown_video_uses_verified_media_grant(tmp_path,suffix,header,mime):
+    path=tmp_path/('clip.'+suffix)
+    path.write_bytes(header)
+    store,row,event=setup(tmp_path,call('mcp__orrery_mail__show_files',{'paths':[path.name]}))
+    for mobile in (False,True):
+        result=store.read(event['references'][0]['id'],row,mobile=mobile)
+        assert result['kind']=='video' and result['mime']==mime and 'data' not in result
+        grant=store.media_context(result['media'])
+        assert grant.path==path and (grant.origin is not None)==mobile
+        if mobile:store.open_phone_media(result['media'],row)
+    path.write_bytes(b'not video')
+    with pytest.raises(PreviewUnavailable):preview(store,row,event)
+
+
+def test_gif_playback_strips_metadata_and_keeps_timing(tmp_path):
+    path=tmp_path/'animation.gif'
+    Image.new('RGB',(12,8),'red').save(path,save_all=True,loop=0,duration=[100,200],
+        append_images=[Image.new('RGB',(12,8),'blue')],comment=b'private')
+    store,row,event=setup(tmp_path,call('mcp__orrery_mail__show_files',{'paths':[path.name]}))
+    for mobile in (False,True):
+        result=store.read(event['references'][0]['id'],row,mobile=mobile)
+        assert result['mime']=='image/png'
+        with Image.open(io.BytesIO(base64.b64decode(result['data']))) as gif:
+            assert gif.n_frames==2 and gif.info['loop']==0 and 'comment' not in gif.info
+            assert gif.info['duration']==100
+            gif.seek(1)
+            assert gif.info['duration']==200
+
+
+def test_reader_video_requires_pinned_record_and_workspace(tmp_path):
+    from test_conversation_markdown_references import codex_history, codex_message, history_with_images
+    from conversation_preview import MAX_VIDEO
+    root=tmp_path/'project';root.mkdir()
+    path=root/'clip.mp4';path.write_bytes(b'\0\0\0\x18ftypisom')
+    link=root/'alias.mp4';link.symlink_to(path)
+    outside=tmp_path/'other.mp4';outside.write_bytes(path.read_bytes())
+    row=codex_history(root,codex_message(f'![movie](<{path}>)\n{link}\n{outside}'))
+    store=ReferenceStore()
+    event,=history_with_images(row,store)
+    ref,=event['references']
+    assert ref['target']==str(path)
+    assert store.read(ref['id'],row,mobile=True)['kind']=='video'
+    with pytest.raises(PreviewUnavailable):store.read(ref['id'],row,thumbnail=True)
+    with path.open('ab') as file:file.truncate(MAX_VIDEO+1)
+    with pytest.raises(PreviewUnavailable,match='preview_too_large'):store.read(ref['id'],row)
+    path.unlink();path.symlink_to(outside)
+    with pytest.raises(PreviewUnavailable):store.read(ref['id'],row)
+
+
+def test_eight_video_paths_do_not_displace_a_reader_image(tmp_path):
+    from test_conversation_markdown_references import codex_history, codex_message, history_with_images
+    clips=[tmp_path/f'clip-{i}.mp4' for i in range(8)]
+    for path in clips:path.write_bytes(b'\0\0\0\x18ftypisom')
+    chart=tmp_path/'chart.png'
+    Image.new('RGB',(3,2)).save(chart)
+    row=codex_history(tmp_path,codex_message('\n'.join(map(str,[*clips,chart]))))
+    store=ReferenceStore()
+    event,=history_with_images(row,store)
+    assert len(event['references'])==8
+    item,=event['markdown_images']
+    assert item['target']==str(chart)
+    assert store.read(item['id'],row)['mime']=='image/png'
+
+
+def test_static_4k_gif_uses_normal_image_budget(tmp_path):
+    path=tmp_path/'still.gif'
+    size=(3840,2160)
+    still=Image.new('P',size,0)
+    still.save(path)
+    store=ReferenceStore()
+    result=store.read_file(path)
+    assert result['mime']=='image/png' and (result['width'],result['height'])==size
+    still.save(path,save_all=True,append_images=[Image.new('P',size,1)],duration=100)
+    with pytest.raises(PreviewUnavailable,match='preview_too_large'):
+        store.read_file(path)
+
+
+def hostile_gif(case):
+    # A complete 1x1 GIF with a two-colour table and a 3-bit LZW stream.
+    header=b'GIF89a\x01\0\x01\0\x80\0\0'+bytes.fromhex('000000ffffff')
+    frame=bytes.fromhex('2c0000000001000100000202440100')
+    if case=='screen':return b'GIF89a'+b'\xff'*4+b'\0\0\0;'
+    if case=='frames':return header+frame*30_000+b';'
+    if case=='lzw':return header+frame[:-3]+b'\xff\xfe\0;'
+    if case=='loop':
+        forever=b'!\xff\x0bNETSCAPE2.0\x03\x01\0\0\0'
+        immediate=bytes.fromhex('21f9040000000000')
+        return header+forever+immediate+frame+immediate+frame[:-3]+b'\x4c\x01\0;'
+    if case=='area':
+        # Tiny deltas still require nine full 1000x1000 composited canvases.
+        return header[:6]+bytes.fromhex('e803e803')+header[10:]+frame*9+b';'
+    raise AssertionError(case)
+
+
+@pytest.mark.parametrize('case',['screen','frames','lzw','loop','area'])
+def test_hostile_gif_refused_before_rgba(case):
+    import subprocess
+    # Isolate the decoder so a regression cannot hang the entire suite.
+    script="""
+import sys
+from PIL import Image
+from conversation_preview import PreviewUnavailable, ReferenceStore
+def unexpected_conversion(*args,**kwargs):
+    raise AssertionError('GIF reached pixel conversion')
+Image.Image.convert=unexpected_conversion
+try:
+    ReferenceStore().raster(sys.stdin.buffer.read())
+except PreviewUnavailable as error:
+    print(error)
+else:
+    raise AssertionError('unsafe GIF accepted')
+"""
+    run=subprocess.run([sys.executable,'-c',script],cwd=Path(__file__).resolve().parents[1],
+                       input=hostile_gif(case),stdout=subprocess.PIPE,timeout=3,check=True)
+    expected=b'preview_too_large' if case in ('screen','frames','area') else b'preview_type_denied'
+    assert run.stdout.strip()==expected
