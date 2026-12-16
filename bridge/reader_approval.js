@@ -105,6 +105,7 @@
     }
     function focusBar(){bar.focus({preventScroll:true});}
     const selection=row=>[...(row.selection||[])].sort((a,b)=>a-b);
+    const blockingRequest=row=>row.pending?.background?null:row.pending;
     function paint(){
       const p=active(),row=p&&rows.get(p);
       const hadFocus=bar.contains(document.activeElement);
@@ -117,14 +118,15 @@
         }
         return;
       }
-      const data=row.data,signature=[row,row.state,row.open,data.token,data.message,data.logWarning,row.pending?.id,selection(row).join(',')];
+      const pending=blockingRequest(row);
+      const data=row.data,signature=[row,row.state,row.open,data.token,data.message,data.logWarning,row.notice,pending?.id,selection(row).join(',')];
       if(painted&&signature.every((v,i)=>v===painted[i]))return;
       painted=signature;
       const focusedChoice=document.activeElement?.dataset?.choice;
       if(focusedChoice)row.focusChoice=focusedChoice;
       const copy=requestCopy(data);
       const waiting=data.kind==='question'?'Waiting for your answer':'Approval needed';
-      const summaryTitle=data.kind==='question'&&row.pending?'Checking the question. Please wait.':row.notice||waiting;
+      const summaryTitle=data.kind==='question'&&pending?'Checking the question. Please wait.':row.notice||waiting;
       setText(mainTitle,row.state==='ready'?summaryTitle:row.state==='sending'?'Sending response…':data.message||'Approval needs terminal review');
       setText(summary,copy.summary);
       setText(fold,row.open?'Hide details ▴':'Show details ▾');
@@ -156,7 +158,7 @@
           button.classList.add('is-once');
           if(data.kind!=='question'&&data.harness!=='hermes')button.setAttribute('aria-label',choice.label+' · Allow once');
         }
-        button.disabled=Boolean(row.pending);
+        button.disabled=Boolean(pending);
         if(data.multiple){
           const on=row.selection.has(choice.id);
           button.setAttribute('aria-pressed',String(on));key.textContent=on?'✓':'○';
@@ -173,13 +175,13 @@
       if(row.open&&row.state==='ready'&&data.multiple&&data.mode==='choice'){
         const submit=document.createElement('button');submit.type='button';submit.className='oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text reader-approval-choice';
         const other=data.choices.find(choice=>choice.other);
-        submit.textContent='Submit choices';submit.disabled=Boolean(row.pending)||!row.selection.size||row.selection.has(other?.id);
+        submit.textContent='Submit choices';submit.disabled=Boolean(pending)||!row.selection.size||row.selection.has(other?.id);
         submit.onclick=()=>answer(row,selection(row));choices.append(submit);
       }
       status.textContent=data.logWarning?'Response log could not be saved.':'';
       terminal.hidden=row.state==='ready'||row.state==='sending'||row.state==='closed';
       if(hadFocus){
-        const target=row.open&&row.state==='ready'&&!row.pending?choices.querySelector(row.wantDefaultFocus?'.is-once':'[data-choice="'+row.focusChoice+'"]'):null;
+        const target=row.open&&row.state==='ready'&&!pending?choices.querySelector(row.wantDefaultFocus?'.is-once':'[data-choice="'+row.focusChoice+'"]'):null;
         if(target){target.focus({preventScroll:true});row.wantDefaultFocus=false;}else focusBar();
       }
     }
@@ -198,8 +200,8 @@
       row.notice='Couldn’t check the question. Try your choice again.';
       paint();return true;
     }
-    function transmit(row,payload,resolve){
-      const id='approval-'+(++sequence);row.pending={id,type:payload.type,resolve};paint();
+    function transmit(row,payload,resolve,background=false){
+      const id='approval-'+(++sequence);row.pending={id,type:payload.type,resolve,background};paint();
       const failed=()=>{
         if(recoverCheck(row))return;
         clearCloseTimer(row);
@@ -216,7 +218,7 @@
       row.timer=setTimeout(()=>{if(row.pending?.id===id)failed();},6000);
     }
     function answer(row,choice,text,resolve){
-      if(row.state!=='ready'||row.pending||active()!==row.pane){
+      if(row.state!=='ready'||blockingRequest(row)||active()!==row.pane){
         if(active()!==row.pane){
           refresh();
           root.showToast?.('The active agent changed. Open the original question to answer.',true);
@@ -244,7 +246,7 @@
       const selected=row.data.multiple&&choice!==0?[...new Set([...selection(row),choice])].sort((a,b)=>a-b):choice;
       return new Promise(resolve=>answer(row,selected,text,resolve));
     }
-    function observe(p,force=false){
+    function observe(p,force=false,followUp=false){
       if(!p||!p.term||!p.host?.isConnected)return;
       const row=record(p);
       if(p.host.dataset.snapshot==='pending')return;
@@ -268,7 +270,11 @@
         if(!['none','closed'].includes(row.state))transmit(row,{type:'approval-inspect'});
         paint();return;
       }
-      transmit(row,{type:'approval-inspect'});
+      // A redraw during every inspect can otherwise renew the disabled state
+      // indefinitely. An answer supersedes this follow-up by request ID and
+      // the bridge checks the token against the live question before input.
+      const background=followUp&&row.state==='ready'&&row.data.kind==='question'&&row.data.harness==='dsh';
+      transmit(row,{type:'approval-inspect'},undefined,background);
     }
     function receive(message){
       if(message.type!=='approval')return;
@@ -314,7 +320,7 @@
       // Check the current screen before changing the wait after a refused question answer.
       if(row.dirty||message.state==='changed'||recheckQuestion){
         // A redraw seen during the request has not been inspected yet.
-        row.dirty=false;row.seen=null;observe(p,true);
+        row.dirty=false;row.seen=null;observe(p,true,true);
       }
     }
     function forget(p){
