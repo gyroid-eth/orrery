@@ -17143,7 +17143,7 @@ async function sendStickerReply({session:name,pin,text,question,files}){
     if(!connection||!paneId)return null;
     const fresh=paneId.startsWith('fresh-');
     if(!fresh&&(!sessionId||!start||start!==created))return null;
-    return JSON.stringify([connection,name,mail_instance_id,mail_agent_id,created,vocabulary.program,
+    return JSON.stringify([name,mail_instance_id,mail_agent_id,created,vocabulary.program,
       paneId,fresh?null:sessionId,fresh?null:start]);
   };
   const catalog=()=>{
@@ -17155,9 +17155,9 @@ async function sendStickerReply({session:name,pin,text,question,files}){
   };
   const unique=panes=>panes.length===1?namedComposerTarget(name):null;
   const endpoint=t=>t?.incarnation&&t.session===name?route(t.paneId,t.tmuxSessionId,t.tmuxSessionCreated):null;
-  const signature=t=>{
+  const signature=(t,epoch=connection,bridge=t?.incarnation)=>{
     const id=endpoint(t);
-    return id&&id+':'+JSON.stringify([t.incarnation,t.tmuxSessionId,t.tmuxSessionCreated]);
+    return id&&id+':'+JSON.stringify([epoch,bridge,t.tmuxSessionId,t.tmuxSessionCreated]);
   };
   const waiting=t=>currentAgentNamed(name)?.act_state==='ask'||readerApproval?.waiting?.().has(name)||
     Boolean(t&&readerApproval?.question(t));
@@ -17165,10 +17165,20 @@ async function sendStickerReply({session:name,pin,text,question,files}){
   const key=shown.length?signature(target):catalog();
   if(pin===undefined)return {...(allowed&&key&&!waiting(target)?{status:'ready',pin:key}:{status:'unavailable'}),...await stickerPortrait(name)};
   if(!allowed)return {status:'unavailable'};
-  // A tab may open or close while typing. A previously observed bridge
-  // generation is still mandatory after reconnecting to a closed tab.
-  const matches=t=>signature(t)===pin||(endpoint(t)===pin&&catalog()===pin);
   if(!key||typeof pin!=='string')return {status:'changed'};
+  // Only a reconnect can replace the bridge generation. Rebuild the old
+  // signature with today's agent, pane and tmux identity before accepting it.
+  const matches=t=>{
+    const id=endpoint(t);
+    if(!id)return false;
+    if(id===pin)return catalog()===pin;
+    if(signature(t)===pin)return true;
+    if(!pin.startsWith(id+':'))return false;
+    try{
+      const [epoch,bridge]=JSON.parse(pin.slice(id.length+1));
+      return Boolean(epoch&&bridge&&epoch!==connection&&signature(t,epoch,bridge)===pin);
+    }catch{return false;}
+  };
   if(target ? !matches(target) : pin!==key&&!pin.startsWith(key+':'))return {status:'changed'};
   if(waiting(target))return {status:'approval'};
   if(promptBusy||promptFiles.pending||heldPrompt)return {status:'busy'};
@@ -17277,7 +17287,7 @@ async function stickerDisplayRequest(record,agent,sender){
     return request;
   }
   const {provider}=providerPresentation(agent||{});
-  const item={id:record.requestId,
+  const item={id:record.requestId,eventID:'sticker:moment:v1',eventTime:record.receivedAt,
     text:demo&&!canMask?maskText(record.question):record.question};
   if(record.detail)item.detail=demo&&!canMask?maskText(record.detail):record.detail;
   const displayName=maskText(agent?.name||record.agent);
@@ -17321,7 +17331,8 @@ async function receiveStickerDisplay(msg){
   // stale native window from before a backend restart cannot capture a new
   // sender's sticker when both happen to use the same request id.
   const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
-    agent:agent.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local};
+    agent:agent.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
+    receivedAt:new Date().toISOString()};
   stickerRecords.set(internalId,record);
   if(local){
     try{
@@ -18958,9 +18969,9 @@ const conversationView=(()=>{
         try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
       }
     }
-    if(reader.eventID&&activeSession()===name&&view.openState(name)){
+    if(activeSession()===name&&view.openState(name)){
       const found=await view.revealSticker(reader);
-      if(!found&&activeSession()===name&&view.openState(name))
+      if(found===false&&activeSession()===name&&view.openState(name))
         showToast('The original message is not available in this Reader.',true);
     }
   },

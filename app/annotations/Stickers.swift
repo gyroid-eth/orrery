@@ -167,7 +167,7 @@ final class StickerStack: NSObject {
     // IDs are unique only within one CLI request. Keep the original IDs in
     // acknowledgements and allocate private keys for collisions in this list.
     @discardableResult
-    func prepend(_ batch:[Note], agent sender:String?, provider:String? = nil) throws -> [String] {
+    func prepend(_ batch:[Note], agent sender:String?, provider:String? = nil, at arrival:Date = Date()) throws -> [String] {
         guard !finished else { throw AnnotationError("Sticker list closed") }
         if sender == nil {
             guard batch.count == 1, let item = batch.first, item.forwardedFrom != nil,
@@ -179,8 +179,16 @@ final class StickerStack: NSObject {
         let channel = batch.contains { $0.forwardedFrom == nil } ? StickerReplies(agent) : nil
         let receiver = sender == nil ? nil : StickerLink.receiver()
         readerAvailable = receiver != nil
+        // Each delivery has its own Reader moment, even when it joins an older list.
+        let clock = ISO8601DateFormatter()
+        clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let stickerTime = clock.string(from:arrival)
         let items = batch.map { original -> Note in
             var item = original
+            if item.forwardedFrom == nil && item.eventID == nil {
+                item.eventID = "sticker:moment:v1"
+                item.eventTime = stickerTime
+            }
             if cards[item.id] != nil { item.id += "." + UUID().uuidString }
             return item
         }

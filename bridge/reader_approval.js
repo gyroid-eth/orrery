@@ -124,7 +124,8 @@
       if(focusedChoice)row.focusChoice=focusedChoice;
       const copy=requestCopy(data);
       const waiting=data.kind==='question'?'Waiting for your answer':'Approval needed';
-      setText(mainTitle,row.state==='ready'?waiting:row.state==='sending'?'Sending response…':data.message||'Approval needs terminal review');
+      const summaryTitle=data.kind==='question'&&row.pending?'Checking the question. Please wait.':row.notice||waiting;
+      setText(mainTitle,row.state==='ready'?summaryTitle:row.state==='sending'?'Sending response…':data.message||'Approval needs terminal review');
       setText(summary,copy.summary);
       setText(fold,row.open?'Hide details ▴':'Show details ▾');
       toggle.title=[mainTitle.textContent,data.summary||copy.summary].filter(Boolean).join(' · ');toggle.setAttribute('aria-expanded',String(row.open));
@@ -172,7 +173,7 @@
       if(row.open&&row.state==='ready'&&data.multiple&&data.mode==='choice'){
         const submit=document.createElement('button');submit.type='button';submit.className='oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text reader-approval-choice';
         const other=data.choices.find(choice=>choice.other);
-        submit.textContent='Submit choices';submit.disabled=!row.selection.size||row.selection.has(other?.id);
+        submit.textContent='Submit choices';submit.disabled=Boolean(row.pending)||!row.selection.size||row.selection.has(other?.id);
         submit.onclick=()=>answer(row,selection(row));choices.append(submit);
       }
       status.textContent=data.logWarning?'Response log could not be saved.':'';
@@ -189,9 +190,18 @@
       if(row.open&&row.state==='ready')choices.querySelector('.is-once')?.focus({preventScroll:true});
       else toggle.focus({preventScroll:true});
     };
+    function recoverCheck(row){
+      if(row.pending?.type!=='approval-inspect'||row.state!=='ready'||row.data.kind!=='question'||!row.candidate)return false;
+      // Keep the original token. The bridge revalidates the live question on
+      // every answer. Never retry a possibly delivered answer automatically.
+      clearTimeout(row.timer);row.pending=null;row.dirty=false;
+      row.notice='Couldn’t check the question. Try your choice again.';
+      paint();return true;
+    }
     function transmit(row,payload,resolve){
       const id='approval-'+(++sequence);row.pending={id,type:payload.type,resolve};paint();
       const failed=()=>{
+        if(recoverCheck(row))return;
         clearCloseTimer(row);
         row.pending=null;row.state=payload.type==='approval-answer'?'unknown':'unavailable';
         setWait(row);
@@ -199,12 +209,20 @@
         dismissUnavailable(row);
         resolve?.('unknown');paint();
       };
-      if(!send({...payload,paneId:row.pane.meta.paneId,session:row.pane.session,requestId:id})){failed();return;}
+      try{
+        if(!send({...payload,paneId:row.pane.meta.paneId,session:row.pane.session,requestId:id})){failed();return;}
+      }catch{failed();return;}
       clearTimeout(row.timer);
       row.timer=setTimeout(()=>{if(row.pending?.id===id)failed();},6000);
     }
     function answer(row,choice,text,resolve){
-      if(row.state!=='ready'||row.pending||active()!==row.pane){resolve?.('refused');return;}
+      if(row.state!=='ready'||row.pending||active()!==row.pane){
+        if(active()!==row.pane){
+          refresh();
+          root.showToast?.('The active agent changed. Open the original question to answer.',true);
+        }
+        resolve?.('refused');return;
+      }
       clearCloseTimer(row);
       row.state='sending';
       if(row.data.kind!=='question')setWait(row);
@@ -233,7 +251,9 @@
       const buffer=p.term.buffer.active,lines=[];
       for(let i=buffer.baseY;i<Math.min(buffer.length,buffer.baseY+p.term.rows);i++)lines.push(buffer.getLine(i)?.translateToString(true)||'');
       const text=lines.join('\n');
-      if(row.seen===text&&!force)return;
+      // onWriteParsed also fires for cursor-only output. Rechecking an
+      // unchanged question on each write can keep its choices disabled.
+      if(row.seen===text&&(!force||(row.state==='ready'&&row.data.kind==='question')))return;
       row.seen=text;
       row.candidate=/Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads| needs your input|to submit answer|tab to add notes \| enter to|tab or esc to clear notes \| enter to|📋 Question |Navigate · enter Select · esc Skip|space Toggle · enter Submit · esc Skip|enter Submit · esc Back/.test(text)||
         /(?:^|\n) {0,6}[›❯>] ?[1-9]\. \S/.test(text)||
@@ -255,6 +275,8 @@
       const p=[...getPanes()].find(p=>p.meta.paneId===message.paneId&&p.session===message.session);
       const row=p&&rows.get(p);
       if(!row||row.pending?.id!==message.requestId)return;
+      if(message.state==='unavailable'&&recoverCheck(row))return;
+      row.notice='';
       const {type,resolve}=row.pending;
       const recheckQuestion=type==='approval-answer'&&message.state==='refused'&&row.data.kind==='question';
       clearTimeout(row.timer);row.pending=null;
@@ -290,7 +312,10 @@
         row.closeTimer=setTimeout(()=>{if(row.state==='closed'){dismiss(row);paint();}},closeDelayMs);
       }
       // Check the current screen before changing the wait after a refused question answer.
-      if(row.dirty||message.state==='changed'||recheckQuestion){row.dirty=false;observe(p,true);}
+      if(row.dirty||message.state==='changed'||recheckQuestion){
+        // A redraw seen during the request has not been inspected yet.
+        row.dirty=false;row.seen=null;observe(p,true);
+      }
     }
     function forget(p){
       const row=rows.get(p);
