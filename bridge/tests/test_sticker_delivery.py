@@ -361,7 +361,9 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(show.attachmentsEnabled,false);
   assert.equal('seconds' in show,false);
   assert.equal(show.face,'face-Example');
-  assert.deepEqual(show.items,[{id:iid('b'),text:'Question?',detail:'Detail'}]);
+  const eventTime=show.items[0].eventTime;
+  assert.equal(new Date(eventTime).toISOString(),eventTime);
+  assert.deepEqual(show.items,[{id:iid('b'),text:'Question?',detail:'Detail',eventID:'sticker:moment:v1',eventTime}]);
   assert.deepEqual(sent.at(-1),{type:'sticker-shown',request:'r1',nonce:nonce('b')});
   // Reply uses the display-scoped id and the pinned destination; attachments
   // are refused and keep the draft.
@@ -400,6 +402,8 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(demoShow.title,'masked:Example');
   assert.equal(demoShow.displayAgent,'masked:Example');
   assert.equal(demoShow.items[0].text,'Ask Example?');
+  assert.equal(demoShow.items[0].eventID,'sticker:moment:v1');
+  assert.ok(Number.isFinite(Date.parse(demoShow.items[0].eventTime)));
   assert.deepEqual(demoShow.mask,{active:true,blocked:false,users:['person'],hosts:['machine'],
     words:[],hideLocations:false});
   receiveStickerClosed({requestId:iid('d'),id:iid('d'),reason:'dismissed'});

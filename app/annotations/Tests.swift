@@ -204,6 +204,19 @@ struct Tests {
         try check(remote.card!.sender.contains("ExampleNewton@lab") && !peerStack.readerAvailable &&
                   !remoteAction.isEnabled && remoteAction.invoke == nil, "remote display only")
         peerStack.finish("test")
+        let timed = try StickerStack(items:[items[2]],agent:"Agent",screen:screen)
+        var moments = [String]()
+        timed.openReader = { _, note in
+            if note.eventID == "sticker:moment:v1", let time = note.eventTime { moments.append(time) }
+            return true
+        }
+        let timedView = timed.cards["three"]!.contentView as! StickerView
+        drag(timedView,0,0)
+        timed.stopTransition()
+        timedView.card!.actions[0].performClick(nil)
+        timedView.card!.actions[0].performClick(nil)
+        try check(moments.count == 2 && moments[0] == moments[1], "Reader lost the sticker time")
+        timed.finish("test")
         let legacy = try StickerStack(items:[items[0]],agent:"Agent",screen:screen)
         let local = legacy.cards["one"]!.contentView as! StickerView
         legacy.replies?.exchange = { _, request, done in

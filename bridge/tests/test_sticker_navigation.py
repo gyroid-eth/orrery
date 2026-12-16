@@ -1,8 +1,15 @@
 """Check the desktop sticker event through the cockpit and Reader, offline."""
+import json
 from pathlib import Path
 import shutil
 import subprocess
 import unittest
+
+import pytest
+
+from conversation_history import codex_event
+from conversation_readers import normalize
+from test_conversation_review_regressions import cockpit, open_agents_fixture
 
 
 BRIDGE = Path(__file__).resolve().parents[1]
@@ -34,7 +41,8 @@ class StickerNavigation(unittest.TestCase):
                 referenceCount=0, focused=0, reads=0, opens=0, available=true, resolveKind='focus',
                 pendingJump=null, pendingJumpSince=0, pendingJumpReader=false, paneWindowSelection=null,
                 scrMachine=null, activeRemoteSession=null, pendingStageSession=null, warnings=[];
-            let raised=0, ready=true;
+            let raised=0, ready=true, tails=0;
+            const latest={click:()=>tails++};
             const soloSession=null;
             const window={__TAURI__:{window:{getCurrentWindow:()=>({
               unminimize:()=>raised++,show:()=>raised++,setFocus:()=>raised++})}}};
@@ -78,7 +86,7 @@ class StickerNavigation(unittest.TestCase):
               openStickerReader({...destination,eventTime:'2025-01-02T12:00:00Z'});await tick();
               event.role='user';openStickerReader(destination);await tick();event.role='assistant';
               openStickerReader({...destination,eventID:'missing'});await tick();
-              assert.equal(focused,1);assert.equal(warnings.length,8);
+              assert.equal(focused,1);assert.equal(warnings.length,9);
               initialRead=new Promise(done=>{release=done});
               openStickerReader(destination);await tick();generation++;release();await tick();
               assert.equal(focused,1);
@@ -97,6 +105,21 @@ class StickerNavigation(unittest.TestCase):
               // Existing in-Reader quote buttons share the scroll path.
               const button={getAttribute(){},setAttribute(){},removeAttribute(){}};
               await jumpReference(button,{id:'42'});assert.equal(focused,2);
+              events.clear();rows.clear();hasOlder=true;before='older';
+              const moment={session:agent,eventID:'sticker:moment:v1',eventTime:'2026-01-02T12:00:03Z'};
+              for(const [id,role,kind,ts] of [
+                ['43','user','text','2026-01-02T12:00:01Z'],
+                ['44','assistant','tool','2026-01-02T12:00:02Z'],
+                ['45','assistant','text','2026-01-02T12:00:04Z'],
+                ['46','assistant','text','invalid']]){
+                events.set(id,{id,role,kind,ts});rows.set(id,{...row,dataset:{eventId:id}});
+              }
+              assert.equal(await revealSticker(moment),true);
+              assert.equal(reads,2);assert.equal(referenceFlash,row);
+              const priorTails=tails;
+              assert.equal(await revealSticker({...moment,eventTime:'2025-01-01T00:00:00Z'}),false);
+              assert.equal(tails,priorTails+1);
+              assert.equal(referenceFlash,null);
               clearReferenceFlash();
             })().catch(e=>{console.error(e);process.exitCode=1});
             """,
@@ -104,6 +127,45 @@ class StickerNavigation(unittest.TestCase):
         result = subprocess.run(["node", "-"], input=program, text=True,
                                 capture_output=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+@pytest.mark.parametrize("cockpit", [False, "reply-demo"], indirect=True)
+@pytest.mark.parametrize("program", ["claude", "codex", "dsh", "hermes", "agy"])
+def test_sticker_moment_across_history_pages(cockpit, program):
+    ts = "2026-01-02T12:00:00Z"
+    text = "Which report should we use?"
+    message = dict(role="assistant", content=text)
+    if program == "codex":
+        item = dict(type="response_item", timestamp=ts, payload=dict(type="message", **message))
+        event = codex_event(json.dumps(item).encode(), 42)
+    else:
+        item = {
+            "claude": dict(sessionId="fixture", type="assistant", message=message, timestamp=ts),
+            "dsh": dict(type="assistant/message", time=1767355200000, data=dict(message=message)),
+            "hermes": dict(timestamp=1767355200, **message),
+            "agy": dict(step_index=42, type="PLANNER_RESPONSE", source="MODEL", status="DONE",
+                        created_at=ts, content=text),
+        }[program]
+        event = normalize(item, "antigravity" if program == "agy" else program, "fixture")[0][1]
+        event["id"] = "42"
+    assert event["ts"] == ts
+    js, wait = open_agents_fixture(cockpit, {"ReviewFixture": program})
+    js("""window.olderReads=0;
+        OrreryConversationSource.Source.prototype.read=async(name,{before,after})=>{
+          if(before)olderReads++;
+          return {agent:name,mode:'cursor',before:before?'start':'older',after:'end',has_older:!before,
+            events:after?[]:before?[""" + json.dumps(event) + """]:Array.from({length:80},(_,i)=>({
+              id:String(i+100),ts:'2026-01-02T12:01:00Z',role:'assistant',kind:'text',text:'Later report '+i}))};
+        };
+        openFixtureAgent('ReviewFixture');finishAgentAttach('ReviewFixture',901);
+        openStickerReader({session:'ReviewFixture',eventID:'sticker:moment:v1',eventTime:'2026-01-02T12:00:01Z'})""")
+    wait("document.querySelector('.conversation-reference-target')?.dataset.eventId==='42'")
+    assert js("olderReads") == 1
+    js("openStickerReader({session:'ReviewFixture'})")
+    wait("!document.querySelector('.conversation-reference-target') && "
+         "document.body.innerText.includes('The original message is not available in this Reader.')")
+    assert js("(()=>{const s=document.querySelector('.conversation-scroll');"
+              "return s.scrollHeight-s.scrollTop-s.clientHeight<2})()")
 
 
 if __name__ == "__main__":

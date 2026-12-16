@@ -17287,7 +17287,7 @@ async function stickerDisplayRequest(record,agent,sender){
     return request;
   }
   const {provider}=providerPresentation(agent||{});
-  const item={id:record.requestId,
+  const item={id:record.requestId,eventID:'sticker:moment:v1',eventTime:record.receivedAt,
     text:demo&&!canMask?maskText(record.question):record.question};
   if(record.detail)item.detail=demo&&!canMask?maskText(record.detail):record.detail;
   const displayName=maskText(agent?.name||record.agent);
@@ -17331,7 +17331,8 @@ async function receiveStickerDisplay(msg){
   // stale native window from before a backend restart cannot capture a new
   // sender's sticker when both happen to use the same request id.
   const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
-    agent:agent.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local};
+    agent:agent.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
+    receivedAt:new Date().toISOString()};
   stickerRecords.set(internalId,record);
   if(local){
     try{
@@ -18968,9 +18969,9 @@ const conversationView=(()=>{
         try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
       }
     }
-    if(reader.eventID&&activeSession()===name&&view.openState(name)){
+    if(activeSession()===name&&view.openState(name)){
       const found=await view.revealSticker(reader);
-      if(!found&&activeSession()===name&&view.openState(name))
+      if(found===false&&activeSession()===name&&view.openState(name))
         showToast('The original message is not available in this Reader.',true);
     }
   },
