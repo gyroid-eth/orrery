@@ -255,7 +255,8 @@
     }
   }
 
-  function shownAgentName() {
+  function shownAgentName(item) {
+    if (item.agent) return item.displayAgent || item.agent;
     return state.displayAgent || state.agent;
   }
 
@@ -493,7 +494,7 @@
 
   function makeRoomIfNeeded(id) {
     const area = workArea();
-    if (!area || state.detached.has(id)) return;
+    if (state.oneList || !area || state.detached.has(id)) return;
     const item = state.items.find((it) => it.id === id);
     if (!item) return;
     const rt = getRuntime(id);
@@ -527,6 +528,10 @@
 
   function computeRectsAndSize() {
     const w = stackWidth();
+    if (state.oneList && !state.folded) {
+      // The native hit region stays fixed as the webview scrolls.
+      return { width: w, height: Math.ceil(totalStackHeight()), offsetX: 0, offsetY: 0, rects: [] };
+    }
     const rects = [];
     if (state.folded) {
       const pos = state.headerPos;
@@ -562,7 +567,7 @@
     };
   }
 
-  function emitLayoutIfChanged(forceInitial = false, forceEmit = false) {
+  function emitLayoutIfChanged(forceInitial = false, forceEmit = false, appendedRequest) {
     const layout = computeRectsAndSize();
     const area = workArea();
     const signature = JSON.stringify({
@@ -593,6 +598,7 @@
         : 1;
       emit({
         type: 'resize',
+        appendedRequest,
         initial,
         width: layout.width,
         height: layout.height,
@@ -789,8 +795,8 @@
     headingEl.style.width = `${headingWidth}px`;
 
     // Check inline vs wrapped relay ("  ↪︎ via " vs "\n↪︎ via ")
-    const relayHost = shownAgentName();
-    if (forwarded && relayHost && state.agent !== 'Peer Mail') {
+    const relayHost = shownAgentName(item);
+    if (forwarded && relayHost && (item.agent ?? state.agent) !== 'Peer Mail') {
       const relayEl = headingEl.querySelector('.sticker-relay');
       if (relayEl) {
         relayEl.textContent = maskText(`  ↪︎ via ${relayHost}`);
@@ -911,14 +917,27 @@
     const help = compact ? 'Show all questions' : 'Fold all questions';
 
     headerEl.classList.toggle('is-compact', compact);
-    headerEl.title = maskText(compact ? help : 'Drag the stack or click to gather all its questions.');
+    headerEl.title = maskText(compact ? help : state.oneList ? 'Drag to move. Click for newest.' : 'Drag the stack or click to gather all its questions.');
     headerEl.setAttribute('aria-label', `${count} questions${urgent ? ', urgent' : ''}`);
 
     const gripEl = headerEl.querySelector('.sticker-grip');
     gripEl.hidden = compact;
 
     const titleEl = headerEl.querySelector('.sticker-header-title');
-    titleEl.textContent = compact ? String(count) : `Questions   ${count}`;
+    const previous = titleEl.dataset.count;
+    const digits = String(count);
+    titleEl.dataset.count = digits;
+    titleEl.textContent = compact ? '' : 'Questions   ';
+    for (let i = 0; i < digits.length; i++) {
+      const digit = document.createElement('span');
+      digit.textContent = digits[i];
+      titleEl.appendChild(digit);
+      if (state.oneList && previous && previous.at(i - digits.length) !== digits[i] && !prefersReducedMotion()) {
+        digit.style.display = 'inline-block';
+        const from = count > Number(previous) ? '100%' : '-100%';
+        digit.animate([{ transform: 'translateY(' + from + ')' }, { transform: 'none' }], 150);
+      }
+    }
 
     const dotEl = headerEl.querySelector('.sticker-urgent-dot');
     dotEl.hidden = !urgent;
@@ -996,7 +1015,7 @@
       textarea.readOnly = rt.locked;
       textarea.placeholder = maskText('Write a reply');
       textarea.title = maskText(`Return for a new line. ${sendShortcutHint()} to send.`);
-      textarea.setAttribute('aria-label', maskText(`Reply to ${shownAgentName()}`));
+      textarea.setAttribute('aria-label', maskText(`Reply to ${shownAgentName(item)}`));
       syncFieldMask(textarea, maskEl);
     }
 
@@ -1004,13 +1023,13 @@
     if (sendBtn) {
       sendBtn.disabled = !canSend;
       sendBtn.title = maskText(`Send reply (${sendShortcutHint()})`);
-      sendBtn.setAttribute('aria-label', maskText(`Send reply to ${shownAgentName()}`));
+      sendBtn.setAttribute('aria-label', maskText(`Send reply to ${shownAgentName(item)}`));
     }
     if (attachBtn) {
-      const canAttach = state.attachmentsEnabled && !rt.locked && !rt.picking && rt.files.length < 5;
+      const canAttach = (item.attachmentsEnabled ?? state.attachmentsEnabled) && !rt.locked && !rt.picking && rt.files.length < 5;
       attachBtn.disabled = !canAttach;
-      attachBtn.title = maskText(state.attachmentsEnabled ? 'Attach up to five files' : 'Attachments unavailable');
-      attachBtn.setAttribute('aria-label', maskText(state.attachmentsEnabled ? 'Attach files' : 'Attachments unavailable'));
+      attachBtn.title = maskText((item.attachmentsEnabled ?? state.attachmentsEnabled) ? 'Attach up to five files' : 'Attachments unavailable');
+      attachBtn.setAttribute('aria-label', maskText((item.attachmentsEnabled ?? state.attachmentsEnabled) ? 'Attach files' : 'Attachments unavailable'));
     }
   }
 
@@ -1072,7 +1091,7 @@
     startTransition(changed);
   }
 
-  function dismissCard(id) {
+  function dismissCard(id, notify = true) {
     const idx = state.items.findIndex((it) => it.id === id);
     if (idx < 0) return;
     stopTransition(false);
@@ -1080,6 +1099,8 @@
       emit({ type: 'focus_reply', id, focused: false });
       state.selected = null;
     }
+    const slide = state.oneList && !state.folded && !prefersReducedMotion();
+    const shift = slide ? cardCurrentHeight(state.items[idx]) + STACK_GAP : 0;
     state.items.splice(idx, 1);
     state.positions.delete(id);
     const nextInChain = state.below.get(id) || null;
@@ -1105,13 +1126,20 @@
     const cardEl = root.querySelector(`.sticker-card[data-id="${CSS.escape(id)}"]`);
     if (cardEl) cardEl.remove();
 
-    emit({ type: 'close', id, remaining: state.items.length, reason: 'dismissed' });
+    if (notify) emit({ type: 'close', id, remaining: state.items.length, reason: 'dismissed' });
     checkHasDraft();
 
     const headerEl = root.querySelector('.sticker-header');
     if (headerEl) updateHeaderDom(headerEl);
     arrangeStack();
     applyPositionsToDom();
+    if (slide) {
+      for (const item of state.items.slice(idx)) {
+        const card = root.querySelector(`.sticker-card[data-id="${CSS.escape(item.id)}"]`);
+        card?.animate([{ translate: '0 ' + shift + 'px' }, { translate: 'none' }],
+          { duration: 160, easing: 'ease-out' });
+      }
+    }
     emitLayoutIfChanged();
   }
 
@@ -1222,6 +1250,7 @@
         }
       } else {
         if (state.folded) toggleFold();
+        else if (state.oneList) root.scrollTop = 0;
         else gatherAll();
       }
     };
@@ -1260,7 +1289,7 @@
           }
         }
         cardEl.classList.add('is-dragging');
-        emit({ type: 'drag_state', kind: 'card', id: item.id, dragging: true });
+        if (!state.oneList) emit({ type: 'drag_state', kind: 'card', id: item.id, dragging: true });
       }
       if (!moving) return;
 
@@ -1270,7 +1299,7 @@
       const originY = startPos.y + state.dragCoordShift.y + dy;
       const distFromStackX = Math.abs(originX - state.headerPos.x);
 
-      if (!state.detached.has(item.id) && distFromStackX < DETACH_THRESHOLD_X) {
+      if (state.oneList || (!state.detached.has(item.id) && distFromStackX < DETACH_THRESHOLD_X)) {
         insertIntoStack([item.id], originY);
         const clampedY = area
           ? Math.max(area.minY, Math.min(originY, area.maxY - cardCurrentHeight(item)))
@@ -1371,7 +1400,7 @@
           state.bounds.workHeight = null;
         }
         const preNormLayout = !workArea() ? computeRectsAndSize() : null;
-        emit({ type: 'drag_state', kind: 'card', id: item.id, dragging: false });
+        if (!state.oneList) emit({ type: 'drag_state', kind: 'card', id: item.id, dragging: false });
         emitLayoutIfChanged(false, hadDragArea);
         if (preNormLayout && (preNormLayout.offsetX !== 0 || preNormLayout.offsetY !== 0)) {
           state.headerPos = {
@@ -1390,7 +1419,7 @@
         emit({ type: afterType, ...afterPayload });
       }
 
-      if (!state.detached.has(item.id) && distFromStackX < DETACH_THRESHOLD_X) {
+      if (state.oneList || (!state.detached.has(item.id) && distFromStackX < DETACH_THRESHOLD_X)) {
         insertIntoStack([item.id], originY);
         arrangeStack();
         finishCardDragLayout('reorder', { ids: orderedItems().map((it) => it.id) });
@@ -1452,11 +1481,11 @@
 
     const nameSpan = document.createElement('span');
     nameSpan.className = 'sticker-name';
-    nameSpan.textContent = maskText(forwarded ? item.forwardedFrom : (shownAgentName() || 'ORRERY'));
+    nameSpan.textContent = maskText(forwarded ? item.forwardedFrom : (shownAgentName(item) || 'ORRERY'));
     headingEl.appendChild(nameSpan);
 
-    const relayHost = shownAgentName();
-    if (forwarded && relayHost && state.agent !== 'Peer Mail') {
+    const relayHost = shownAgentName(item);
+    if (forwarded && relayHost && (item.agent ?? state.agent) !== 'Peer Mail') {
       const relaySpan = document.createElement('span');
       relaySpan.className = 'sticker-relay';
       relaySpan.textContent = maskText(`  ↪︎ via ${relayHost}`);
@@ -1493,15 +1522,15 @@
   function createCardElement(item) {
     const rt = getRuntime(item.id);
     const forwarded = Boolean(item.forwardedFrom);
-    const peerOnly = !state.agent || state.agent === 'Peer Mail';
+    const peerOnly = !(item.agent ?? state.agent) || (item.agent ?? state.agent) === 'Peer Mail';
     const accent = ACCENTS.has(item.color) ? item.color : 'gold';
-    const maker = forwarded ? item.forwardedProvider : (item.provider || state.provider);
+    const maker = forwarded ? item.forwardedProvider : (item.provider ?? state.provider);
     const neutralIdentity = peerOnly || (forwarded && !maker);
-    const displayAgent = forwarded ? item.forwardedFrom : (shownAgentName() || 'ORRERY');
+    const displayAgent = forwarded ? item.forwardedFrom : (shownAgentName(item) || 'ORRERY');
     const faceBlocked = state.demo.active && state.demo.blocked;
     const faceUrl = (faceBlocked || neutralIdentity)
       ? null
-      : (item.faceDataUrl || item.faceUrl || (!forwarded && item.face ? `data:image/png;base64,${item.face}` : resolvePortraitFile(forwarded ? item.forwardedFrom : state.agent)));
+      : (item.faceDataUrl || item.faceUrl || (!forwarded && item.face ? `data:image/png;base64,${item.face}` : resolvePortraitFile(forwarded ? item.forwardedFrom : (item.agent ?? state.agent))));
     const logoUrl = resolveProviderLogo(maker);
     const initials = computeInitials(displayAgent);
     const { description, command } = splitDetail(item.detail);
@@ -1512,8 +1541,8 @@
     cardEl.dataset.accent = accent;
     cardEl.title = maskText(
       forwarded
-        ? `Sender and provider reported by ${shownAgentName() || 'Peer Mail'}`
-        : 'Drag up or down to reorder, sideways to separate. Drop near a card to snap.'
+        ? `Sender and provider reported by ${shownAgentName(item) || 'Peer Mail'}`
+        : state.oneList ? 'Drag up or down to reorder.' : 'Drag up or down to reorder, sideways to separate. Drop near a card to snap.'
     );
     cardEl.setAttribute('aria-label', maskText(item.text));
 
@@ -1575,12 +1604,12 @@
       readerBtn.hidden = true;
       readerBtn.innerHTML = ICONS.book;
       const updateReaderHint = () => {
-        const msg = state.readerAvailable
+        const msg = (item.readerAvailable ?? state.readerAvailable)
           ? 'Open the local Reader'
           : 'Open a compatible ORRERY app to use Reader.';
         readerBtn.title = maskText(msg);
-        readerBtn.setAttribute('aria-label', maskText(state.readerAvailable ? 'Open Reader' : 'Reader offline'));
-        readerBtn.style.color = state.readerAvailable ? 'rgba(255,255,255,0.74)' : 'rgba(255,255,255,0.34)';
+        readerBtn.setAttribute('aria-label', maskText((item.readerAvailable ?? state.readerAvailable) ? 'Open Reader' : 'Reader offline'));
+        readerBtn.style.color = (item.readerAvailable ?? state.readerAvailable) ? 'rgba(255,255,255,0.74)' : 'rgba(255,255,255,0.34)';
       };
       updateReaderHint();
       readerBtn.addEventListener('click', (e) => {
@@ -1588,7 +1617,7 @@
         emit({
           type: 'open_reader',
           id: item.id,
-          agent: state.agent,
+          agent: (item.agent ?? state.agent),
           eventID: item.eventID || null,
           eventTime: item.eventTime || null,
         });
@@ -1674,13 +1703,13 @@
       const relayBtn = document.createElement('button');
       relayBtn.type = 'button';
       relayBtn.className = 'sticker-pill-btn sticker-relay-btn';
-      const peerOnly = !state.agent || state.agent === 'Peer Mail';
+      const peerOnly = !(item.agent ?? state.agent) || (item.agent ?? state.agent) === 'Peer Mail';
       if (peerOnly) {
         relayBtn.textContent = maskText('Remote only');
         relayBtn.disabled = true;
         relayBtn.title = maskText('Reply to the sender on the originating computer.');
       } else {
-        const avail = state.readerAvailable;
+        const avail = (item.readerAvailable ?? state.readerAvailable);
         relayBtn.classList.toggle('is-primary', avail);
         relayBtn.textContent = maskText(avail ? 'Relay Reader' : 'Relay offline');
         relayBtn.title = maskText(avail ? 'Open the local Reader' : 'Open a compatible ORRERY app to use Reader.');
@@ -1689,7 +1718,7 @@
           emit({
             type: 'open_reader',
             id: item.id,
-            agent: state.agent,
+            agent: (item.agent ?? state.agent),
             eventID: item.eventID || null,
             eventTime: item.eventTime || null,
           });
@@ -1905,6 +1934,7 @@
   }
 
   function applyDemo(demoConfig) {
+    state.demoSource = JSON.stringify(demoConfig);
     const normalized = normalizeDemoState(demoConfig);
     state.demo = normalized.demo;
     state.masker = normalized.masker;
@@ -1917,6 +1947,10 @@
     if (!item || !cardEl) return;
     const rt = getRuntime(id);
     rt.picking = false;
+    if (state.oneList && status === 'accepted') {
+      dismissCard(id);
+      return;
+    }
     if (status === 'accepted') {
       rt.locked = true;
       rt.draft = '';
@@ -1992,13 +2026,49 @@
     applyPositionsToDom();
   }
 
-  function setReaderAvailable(available) {
-    state.readerAvailable = Boolean(available);
+  function setReaderAvailable(available, id) {
+    if (id && state.oneList) {
+      const item = state.items.find(it => it.id === id);
+      if (!item) return;
+      item.readerAvailable = Boolean(available);
+    }
+    if (!id || !state.oneList) state.readerAvailable = Boolean(available);
     renderAll(false);
+  }
+
+  function append(batch) {
+    const fresh = batch.items.filter(item => !state.items.some(old => old.id === item.id));
+    if (!fresh.length) return;
+    const anchor = state.selected || (root.scrollTop > 0 && state.items[0]?.id);
+    const oldY = state.positions.get(anchor)?.y;
+    const scroll = root.scrollTop;
+    state.items.unshift(...fresh);
+    // Keep live editors, selection, files and pending reply callbacks intact.
+    const header = root.querySelector('.sticker-header');
+    if (!header || (batch.demo && JSON.stringify(batch.demo) !== state.demoSource)) {
+      if (batch.demo) applyDemo(batch.demo);
+      else renderAll();
+    } else {
+      const before = header.nextSibling;
+      for (const item of fresh) {
+        const card = createCardElement(item);
+        card.style.width = stackWidth() + 'px';
+        root.insertBefore(card, before);
+        measureCardMetrics(card, item);
+      }
+      updateHeaderDom(header);
+      arrangeStack();
+      applyPositionsToDom();
+    }
+    const newY = state.positions.get(anchor)?.y;
+    root.scrollTop = oldY != null && newY != null ? scroll + newY - oldY : 0;
+    emitLayoutIfChanged(false, true, batch.requestId);
   }
 
   function render(nextState) {
     if (!nextState || typeof nextState !== 'object') return;
+    state.oneList = Boolean(nextState.oneList);
+    root.classList.toggle('one-list', state.oneList);
     const firstRender = !state.initialEmitted || state.items.length === 0;
     state.agent = Object.prototype.hasOwnProperty.call(nextState, 'agent') ? (nextState.agent || null) : 'ORRERY';
     state.displayAgent = nextState.displayAgent || null;
@@ -2032,6 +2102,7 @@
       };
     }
     const maskInput = nextState.demo || nextState.mask;
+    state.demoSource = JSON.stringify(maskInput);
     if (maskInput) {
       const normalized = normalizeDemoState(maskInput);
       state.demo = normalized.demo;
@@ -2130,13 +2201,14 @@
           break;
         case 'open_reader':
           Promise.resolve(invoke('sticker_open_reader', { id: ev.id }))
-            .then((ok) => setReaderAvailable(Boolean(ok)))
-            .catch(() => setReaderAvailable(false));
+            .then((ok) => setReaderAvailable(Boolean(ok), ev.id))
+            .catch(() => setReaderAvailable(false, ev.id));
           break;
         case 'resize':
           invoke('sticker_resize', {
             payload: {
               initial: Boolean(ev.initial),
+              appendedRequest: ev.appendedRequest,
               width: ev.width,
               height: ev.height,
               dpr: ev.dpr,
@@ -2153,6 +2225,11 @@
           break;
         case 'draft_changed':
           // Stickers do not auto-expire; no keystroke IPC needed for expiry hold.
+          break;
+        case 'reorder':
+          if (state.oneList) {
+            invoke('sticker_ui', { action: 'reorder', payload: { ids: ev.ids } }).catch(() => {});
+          }
           break;
         case 'drag_state':
           invoke('sticker_ui', { action: 'drag_state', payload: { kind: ev.kind, id: ev.id ?? null, dragging: Boolean(ev.dragging) } }).catch(() => {});
@@ -2193,6 +2270,7 @@
     beginDragArea,
     reemitLayout,
     render,
+    append,
     applyDemo,
     setReplyStatus,
     addFiles,

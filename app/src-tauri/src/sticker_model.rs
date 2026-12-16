@@ -915,24 +915,23 @@ impl PickedFile {
     }
 }
 
+struct CardRoute {
+    original_id: String,
+    request: std::sync::Arc<ShowRequest>,
+}
+
 pub struct StickerSession {
-    pub request_id: String,
+    routes: HashMap<String, CardRoute>,
     pub label: String,
     pub url: String,
     pub stack_width: f64,
     pub css_scale: f64,
     pub unfolded_origin: Option<(f64, f64)>,
-    pub agent: Option<String>,
-    pub provider: Option<String>,
     pub title: String,
     pub items: Vec<StickerItem>,
     pub files: HashMap<String, Vec<PickedFile>>,
     pub sending: HashSet<String>,
-    pub reply_ready: bool,
-    pub cutover: bool,
     pub demo: Option<Value>,
-    pub display_agent: Option<String>,
-    pub attachments_enabled: bool,
     pub shown: bool,
     pub bounds: Rect,
     pub rects: Vec<RegionRect>,
@@ -942,12 +941,51 @@ pub struct StickerSession {
 }
 
 impl StickerSession {
+    fn prepend(&mut self, mut request: ShowRequest, serial: u64) {
+        if !self.routes.is_empty() {
+            self.title = "ORRERY".to_owned();
+        }
+        self.demo = request.demo.take();
+        let mut items = std::mem::take(&mut request.items);
+        let request = std::sync::Arc::new(request);
+        let first = self.routes.is_empty();
+        for (index, item) in items.iter_mut().enumerate() {
+            let original_id = item.id.clone();
+            if !first {
+                // ':' cannot occur in a validated wire item ID.
+                item.id = format!("r{serial}:{index}");
+            }
+            self.routes.insert(item.id.clone(), CardRoute {
+                original_id,
+                request: request.clone(),
+            });
+        }
+        self.items.splice(0..0, items);
+    }
+
+    pub fn local_id(&self, request: &str, original: &str) -> Option<String> {
+        self.routes.iter().find_map(|(key, route)| {
+            (route.request.request_id == request && route.original_id == original).then(|| key.clone())
+        })
+    }
+
+    pub fn ids_for(&self, request: &str) -> Vec<String> {
+        self.items.iter().filter_map(|item| {
+            let route = &self.routes[&item.id];
+            (route.request.request_id == request).then(|| route.original_id.clone())
+        }).collect()
+    }
+
+    pub fn newest_request(&self) -> &str {
+        &self.routes[&self.items[0].id].request.request_id
+    }
+
     pub fn item(&self, id: &str) -> Option<&StickerItem> {
         self.items.iter().find(|item| item.id == id)
     }
 
     pub fn destination(&self, id: &str) -> Option<Destination> {
-        let agent = self.agent.as_ref()?;
+        let agent = self.routes.get(id)?.request.agent.as_ref()?;
         let item = self.item(id)?;
         let mut destination = Destination {
             session: agent.clone(),
@@ -966,10 +1004,11 @@ impl StickerSession {
     }
 
     pub fn can_reply(&self, id: &str) -> Result<(), String> {
-        if self.cutover {
+        let request = &self.routes.get(id).ok_or("invalid")?.request;
+        if request.cutover {
             return Err("cutover".to_owned());
         }
-        if !self.reply_ready {
+        if !request.reply_ready {
             return Err("unavailable".to_owned());
         }
         let item = self.item(id).ok_or_else(|| "invalid".to_owned())?;
@@ -983,22 +1022,33 @@ impl StickerSession {
     }
 
     pub fn render_state(&self) -> Value {
+        self.render_batch(None)
+    }
+
+    pub fn render_batch(&self, only: Option<&str>) -> Value {
         let items: Vec<Value> = self
             .items
             .iter()
+            .filter(|item| only.map_or(true, |id| self.routes[&item.id].request.request_id == id))
             .map(|item| {
+                let request = &self.routes[&item.id].request;
                 let files: Vec<Value> = self
                     .files
                     .get(&item.id)
                     .map(|files| files.iter().map(PickedFile::to_json).collect())
                     .unwrap_or_default();
                 let mut value = item.to_json();
+                value["agent"] = serde_json::json!(request.agent.as_deref().unwrap_or("Peer Mail"));
+                value["displayAgent"] = serde_json::json!(request.display_agent);
+                value["provider"] = serde_json::json!(request.provider);
+                value["readerAvailable"] = Value::Bool(request.agent.is_some());
+                value["attachmentsEnabled"] = Value::Bool(request.attachments_enabled);
                 if let Some(object) = value.as_object_mut() {
                     object.insert(
                         "replyReady".to_owned(),
-                        Value::Bool(self.reply_ready && !self.cutover && !item.forwarded()),
+                        Value::Bool(request.reply_ready && !request.cutover && !item.forwarded()),
                     );
-                    object.insert("needsCutover".to_owned(), Value::Bool(self.cutover && !item.forwarded()));
+                    object.insert("needsCutover".to_owned(), Value::Bool(request.cutover && !item.forwarded()));
                     object.insert("sending".to_owned(), Value::Bool(self.sending.contains(&item.id)));
                     object.insert("draft".to_owned(), Value::String(String::new()));
                     object.insert("files".to_owned(), Value::Array(files));
@@ -1009,13 +1059,8 @@ impl StickerSession {
             })
             .collect();
         serde_json::json!({
-            "requestId": self.request_id,
-            "agent": self.agent.clone().unwrap_or_else(|| "Peer Mail".to_owned()),
-            "displayAgent": self.display_agent.clone().or_else(|| self.agent.clone()).unwrap_or_else(|| "Peer Mail".to_owned()),
-            "attachmentsEnabled": self.attachments_enabled,
-            "provider": self.provider,
-            "title": self.title,
-            "readerAvailable": self.agent.is_some(),
+            "requestId": only.unwrap_or_else(|| self.newest_request()),
+            "oneList": true,
             "folded": false,
             "selected": null,
             "bounds": {"width": self.stack_width, "workWidth": null, "workHeight": null, "padding": 8},
@@ -1028,6 +1073,7 @@ impl StickerSession {
 }
 
 pub enum BeginShow {
+    Appended { label: String },
     Created { label: String, bounds: Rect },
     Duplicate { label: String },
 }
@@ -1040,6 +1086,7 @@ pub enum ResizeOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CloseOutcome {
+    RequestClosed { request_id: String },
     Removed { remaining: usize },
     Finished { request_id: String, reason: String },
     UnknownWindow,
@@ -1047,6 +1094,7 @@ pub enum CloseOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplyAttempt {
+    pub original_id: String,
     pub request_id: String,
     pub text: String,
     pub files: Vec<PickedFile>,
@@ -1104,6 +1152,19 @@ impl StickerStore {
                 return Ok(BeginShow::Duplicate { label: label.clone() });
             }
         }
+        self.next_id = self.next_id.wrapping_add(1);
+        let target = monitors.iter().find(|m| m.primary).or_else(|| monitors.first());
+        if let Some(session) = self.sessions.values_mut().find(|session| {
+            target.is_some() && work_area_of(monitors, session.bounds) == target.map(|m| m.work)
+        }) {
+            if session.url != url {
+                return Err("sticker origin changed".to_owned());
+            }
+            let label = session.label.clone();
+            self.requests.insert(request.request_id.clone(), label.clone());
+            session.prepend(request, self.next_id);
+            return Ok(BeginShow::Appended { label });
+        }
         let width = MAX_WIDTH.min(
             monitors
                 .iter()
@@ -1116,8 +1177,8 @@ impl StickerStore {
             return Err("display too narrow for stickers".to_owned());
         }
         let existing: Vec<Rect> = self.sessions.values().map(|session| session.bounds).collect();
-        let bounds = place_stack(monitors, width, INITIAL_STACK_HEIGHT, &existing)?;
-        self.next_id = self.next_id.wrapping_add(1);
+        let screens = target.map(std::slice::from_ref).unwrap_or(monitors);
+        let bounds = place_stack(screens, width, INITIAL_STACK_HEIGHT, &existing)?;
         let label = format!("sticker-{:x}", self.next_id);
         let title = request
             .title
@@ -1125,24 +1186,18 @@ impl StickerStore {
             .filter(|title| !title.trim().is_empty())
             .unwrap_or("ORRERY")
             .to_owned();
-        let session = StickerSession {
-            request_id: request.request_id.clone(),
+        let mut session = StickerSession {
+            routes: HashMap::new(),
             label: label.clone(),
             url,
             stack_width: bounds.width,
             css_scale: 1.0,
             unfolded_origin: None,
-            agent: request.agent,
-            provider: request.provider,
             title,
-            items: request.items,
+            items: Vec::new(),
             files: HashMap::new(),
             sending: HashSet::new(),
-            reply_ready: request.reply_ready,
-            cutover: request.cutover,
-            demo: request.demo,
-            display_agent: request.display_agent,
-            attachments_enabled: request.attachments_enabled,
+            demo: None,
             shown: false,
             bounds,
             rects: vec![RegionRect {
@@ -1158,9 +1213,27 @@ impl StickerStore {
             drag_origin: None,
             drag_work: None,
         };
-        self.requests.insert(request.request_id, label.clone());
+        self.requests.insert(request.request_id.clone(), label.clone());
+        session.prepend(request, self.next_id);
         self.sessions.insert(label.clone(), session);
         Ok(BeginShow::Created { label, bounds })
+    }
+
+    /// Keep the page order across a reload. Ignore stale drag events if
+    /// another request arrived or a card disappeared during the drag.
+    pub fn reorder(&mut self, label: &str, ids: &[String]) -> bool {
+        let Some(session) = self.sessions.get_mut(label) else { return false };
+        if ids.len() != session.items.len() {
+            return false;
+        }
+        let mut ranks = HashMap::new();
+        for (index, id) in ids.iter().enumerate() {
+            if !session.routes.contains_key(id) || ranks.insert(id.as_str(), index).is_some() {
+                return false;
+            }
+        }
+        session.items.sort_unstable_by_key(|item| ranks[item.id.as_str()]);
+        true
     }
 
     pub fn set_css_scale(&mut self, label: &str, scale: f64) {
@@ -1257,18 +1330,26 @@ impl StickerStore {
                 height,
             }
         };
+        // Growth must not move a long inbox to a vertically adjacent screen.
+        let home = monitor_for(monitors,
+            session.bounds.x + session.bounds.width / 2.0,
+            session.bounds.y + session.bounds.height / 2.0);
         if initial && !explicit_origin {
             // The provisional placement was computed before the WebView told
             // us its devicePixelRatio. Re-run the slot placement with the real
             // logical size so the window stays at the top-right and stacked
             // windows keep avoiding each other.
             let reserved = raw_height.max(INITIAL_STACK_HEIGHT) * k;
-            if let Ok(placed) = place_stack(monitors, width, reserved, &existing) {
+            let screens = home.map(std::slice::from_ref).unwrap_or(monitors);
+            if let Ok(placed) = place_stack(screens, width, reserved, &existing) {
                 base.x = placed.x;
                 base.y = placed.y;
             }
         }
-        let mut bounds = clamp_to_work(base, monitors);
+        let screens = if explicit_origin { monitors } else {
+            home.map(std::slice::from_ref).unwrap_or(monitors)
+        };
+        let mut bounds = clamp_to_work(base, screens);
         // Keep the window inside its monitor when the content grows.
         if let Some(work) = monitor_for(
             monitors,
@@ -1460,35 +1541,40 @@ impl StickerStore {
             return CloseOutcome::UnknownWindow;
         };
         let Some(id) = id else {
-            let request_id = session.request_id.clone();
-            self.requests.remove(&request_id);
-            self.sessions.remove(label);
+            let request_id = session.newest_request().to_owned();
+            self.finish(label);
             return CloseOutcome::Finished { request_id, reason: "dismissed".to_owned() };
         };
-        if !session.items.iter().any(|item| item.id == id) {
-            return CloseOutcome::Removed {
-                remaining: session.items.len(),
-            };
+        let Some(route) = session.routes.remove(id) else {
+            return CloseOutcome::UnknownWindow;
+        };
+        let request_id = route.request.request_id.clone();
+        session.items.retain(|item| item.id != id);
+        session.files.remove(id);
+        session.sending.remove(id);
+        if session.routes.values().any(|r| r.request.request_id == request_id) {
+            return CloseOutcome::Removed { remaining: session.items.len() };
         }
-        let remaining = session.items.len() - 1;
-        if remaining == 0 {
-            let request_id = session.request_id.clone();
-            self.requests.remove(&request_id);
+        self.requests.remove(&request_id);
+        if session.items.is_empty() {
             self.sessions.remove(label);
             CloseOutcome::Finished { request_id, reason: "dismissed".to_owned() }
         } else {
-            let session = self.sessions.get_mut(label).expect("session still present");
-            session.items.retain(|item| item.id != id);
-            session.files.remove(id);
-            session.sending.remove(id);
-            CloseOutcome::Removed { remaining }
+            CloseOutcome::RequestClosed { request_id }
         }
     }
 
-    pub fn finish(&mut self, label: &str, _reason: &str) -> Option<String> {
-        let session = self.sessions.remove(label)?;
-        self.requests.remove(&session.request_id);
-        Some(session.request_id)
+    pub fn finish(&mut self, label: &str) -> Vec<String> {
+        self.sessions.remove(label);
+        let mut removed = Vec::new();
+        self.requests.retain(|id, owner| {
+            if owner == label {
+                removed.push(id.clone());
+                return false;
+            }
+            true
+        });
+        removed
     }
 
     pub fn begin_reply(&mut self, label: &str, id: &str, text: &str) -> Result<ReplyAttempt, String> {
@@ -1509,7 +1595,8 @@ impl StickerStore {
         }
         session.sending.insert(id.to_owned());
         Ok(ReplyAttempt {
-            request_id: session.request_id.clone(),
+            original_id: session.routes[id].original_id.clone(),
+            request_id: session.routes[id].request.request_id.clone(),
             text: text.to_owned(),
             files,
         })
@@ -1523,7 +1610,7 @@ impl StickerStore {
             session.files.remove(id);
         }
         Some(ReplyFinish {
-            request_id: session.request_id.clone(),
+            request_id: session.routes.get(id)?.request.request_id.clone(),
             status: status.to_owned(),
             clear_files,
         })
@@ -1723,6 +1810,42 @@ mod tests {
     }
 
     #[test]
+    fn shared_window_routes_equal_item_ids_independently() {
+        let mut store = StickerStore::new();
+        let show = |store: &mut StickerStore, value: Value| {
+            store.begin_show(validate_request(&value).unwrap(), String::new(), &monitors()).unwrap();
+        };
+        show(&mut store, request("req-a", "First?"));
+        let label = store.label_for_request("req-a").unwrap();
+        let mut second = request("req-b", "Next?");
+        second["agent"] = json!("SampleBeta");
+        show(&mut store, second);
+        assert_eq!(store.sessions().count(), 1);
+        let key = store.session(&label).unwrap().items[0].id.clone();
+        assert_ne!(key, "q1");
+        assert!(!store.reorder(&label, &[key.clone(), key.clone()]));
+        assert!(store.reorder(&label, &["q1".to_owned(), key.clone()]));
+        assert_eq!(store.session(&label).unwrap().items[0].id, "q1");
+        store.add_files(&label, "q1", vec![PickedFile {
+            path: "/example/report".to_owned(),
+            source_version: "1:2:3:4:5".to_owned(),
+        }]).unwrap();
+        assert!(store.files(&label, &key).is_empty());
+        assert_eq!(store.destination(&label, &key).unwrap().session, "SampleBeta");
+        let attempt = store.begin_reply(&label, &key, "Yes").unwrap();
+        assert_eq!(attempt.request_id, "req-b");
+        assert_eq!(attempt.original_id, "q1");
+        assert_eq!(store.session(&label).unwrap().local_id("req-b", "q1"), Some(key.clone()));
+        assert!(store.session(&label).unwrap().local_id("req-b", "q2").is_none());
+        assert_eq!(store.close(&label, Some("q1")), CloseOutcome::RequestClosed {
+            request_id: "req-a".to_owned(),
+        });
+        assert!(store.label_for_request("req-a").is_none());
+        assert_eq!(store.finish_reply(&label, &key, "refused").unwrap().request_id, "req-b");
+        assert!(store.begin_reply(&label, &key, "Retry").is_ok());
+    }
+
+    #[test]
     fn close_removes_one_card_and_finishes_the_last() {
         let mut store = StickerStore::new();
         let monitors = monitors();
@@ -1793,12 +1916,11 @@ mod tests {
             "items": [{"id": "peer", "text": "Review?", "forwardedFrom": "Peer@lab"}]
         }))
         .unwrap();
-        let BeginShow::Created { label, .. } = store
-            .begin_show(peer, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &monitors)
-            .unwrap()
-        else { panic!("expected created") };
-        assert!(store.destination(&label, "peer").is_none());
-        assert_eq!(store.begin_reply(&label, "peer", "Hello"), Err("invalid".to_owned()));
+        let url = store.session(&label).unwrap().url.clone();
+        store.begin_show(peer, url, &monitors).unwrap();
+        let key = store.session(&label).unwrap().local_id("peer-1", "peer").unwrap();
+        assert!(store.destination(&label, &key).is_none());
+        assert_eq!(store.begin_reply(&label, &key, "Hello"), Err("invalid".to_owned()));
     }
 
     #[test]
@@ -1862,30 +1984,37 @@ mod tests {
     }
 
     #[test]
+    fn each_display_keeps_its_own_inbox_as_cards_grow() {
+        let mut screens = monitors();
+        screens[1].x = 0.0;
+        screens[1].work.x = 0.0;
+        screens[1].y = 1080.0;
+        screens[1].work.y = 1080.0;
+        let mut store = StickerStore::new();
+        for (id, target) in [("req-a", 0), ("req-b", 1), ("req-c", 0)] {
+            for (i, screen) in screens.iter_mut().enumerate() {
+                screen.primary = i == target;
+            }
+            let req = validate_request(&request(id, "Proceed?")).unwrap();
+            store.begin_show(req, String::new(), &screens).unwrap();
+        }
+        assert_eq!(store.sessions().count(), 2);
+        let label = store.label_for_request("req-a").unwrap();
+        assert_eq!(store.label_for_request("req-c").unwrap(), label);
+        store.resize(&label, &json!({"width":402, "height":4000}), &screens);
+        assert!(store.session(&label).unwrap().bounds.bottom() <= screens[0].work.bottom());
+    }
+
+    #[test]
     fn a_full_screen_of_stickers_never_rejects_a_new_question() {
         let mut store = StickerStore::new();
         let monitors = vec![monitors()[0].clone()];
-        let mut previous: Vec<Rect> = Vec::new();
         for index in 0..24 {
-            let mut value = request(&format!("req-{index}"), "Proceed?");
-            value["items"][0]["id"] = json!(format!("q{index}"));
-            let req = validate_request(&value).unwrap();
-            let BeginShow::Created { label, bounds } = store
-                .begin_show(req, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &monitors)
-                .unwrap()
-            else { panic!("expected created") };
-            for other in &previous {
-                assert!(
-                    (other.x - bounds.x).abs() > 1.0 || (other.y - bounds.y).abs() > 1.0,
-                    "new stack overlapped an existing stack's origin"
-                );
-            }
-            assert!(bounds.x >= 0.0 && bounds.right() <= 1920.0);
-            assert!(bounds.y >= 0.0 && bounds.bottom() <= 1040.0);
-            previous.push(bounds);
-            store.mark_shown(&label);
+            let req = validate_request(&request(&format!("req-{index}"), "Proceed?")).unwrap();
+            store.begin_show(req, String::new(), &monitors).unwrap();
         }
-        assert_eq!(store.sessions().count(), 24);
+        assert_eq!(store.sessions().count(), 1);
+        assert_eq!(store.sessions().next().unwrap().items.len(), 24);
     }
 
     #[test]
@@ -1944,9 +2073,9 @@ mod tests {
         else { panic!("expected created") };
         let session = store.session(&label).unwrap();
         let state = session.render_state();
-        assert_eq!(state["agent"], "SampleAgent");
-        assert_eq!(state["displayAgent"], "****** Agent");
-        assert_eq!(state["attachmentsEnabled"], false);
+        assert_eq!(state["items"][0]["agent"], "SampleAgent");
+        assert_eq!(state["items"][0]["displayAgent"], "****** Agent");
+        assert_eq!(state["items"][0]["attachmentsEnabled"], false);
         assert_eq!(state["demo"]["hideLocations"], true);
         assert_eq!(state["items"][0]["text"], "Can Secret be shown?");
         assert_eq!(session.destination("q1").unwrap().session, "SampleAgent");
