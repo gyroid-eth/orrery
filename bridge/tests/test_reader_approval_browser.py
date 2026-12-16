@@ -490,6 +490,44 @@ def test_unsent_preflight_can_be_reviewed_again_in_reader(approval_browser):
     assert json.loads(pane.result.read_text())==dict(selected=1,key='\r')
 
 
+@pytest.mark.parametrize('failure', ['timeout', 'unavailable'])
+def test_question_recheck_recovers_without_another_redraw(approval_browser, failure, monkeypatch):
+    js, wait, _, pane, state = approval_browser
+    pane.change('Response received')
+    wait("document.querySelector('.reader-approval').hidden")
+    state['agents_override'] = [dict(name='ApprovalFixture', program='dsh', provider='deepseek',
+                                     running=True, act_state='ask', history_binding='bound')]
+    bridge = next(iter(state['manager'].states.values())).bridge
+    # A shell can be the foreground command even with a dsh question open.
+    monkeypatch.setattr(bridge, '_APPROVAL_FIELDS', bridge._APPROVAL_FIELDS.replace('#{pane_current_command}', 'zsh'))
+    screen = DSH_QUESTION.replace('     ✎', '     ○ Daily\n     ○ Weekly\n     ○ Monthly\n     ✎')
+    pane.change(screen)
+    button = "document.querySelector('.reader-approval-choice.is-once')"
+    title = "document.querySelector('.reader-approval-main-title').textContent"
+    wait(button + "?.disabled===false")
+    js("""window.normalHandle=handle;
+        handle=m=>{if(m.type==='approval')window.heldCheck=m;else normalHandle(m)}""")
+    with monkeypatch.context() as patch:
+        if failure == 'unavailable':
+            # Invalidate all three capture attempts, as output during capture does.
+            patch.setattr(bridge, '_approval_generation', lambda pane_id: object())
+        pane.change(screen.replace('108/131k', '109/131k'))
+        wait("!!window.heldCheck")
+    assert js(button + ".disabled")
+    assert js(title) == 'Checking the question. Please wait.'
+    js("handle=normalHandle")
+    if failure == 'unavailable':
+        assert js("heldCheck.state") == 'unavailable'
+        js("handle(heldCheck)")
+    wait(button + "?.disabled===false")
+    js("readerApproval.observe(panes.get(activeId),true)")
+    assert js(button + ".disabled") is False
+    assert js(title) == "Couldn’t check the question. Try your choice again."
+    assert not pane.keys.exists()
+    js(button + ".click()")
+    wait("approvalTrace.some(m=>m.state==='sent')")
+
+
 @pytest.mark.parametrize('kind,text,agent,auto_open', [
     ('codex-mcp', MCP, None, False),
     ('claude-read', READ, None, False),

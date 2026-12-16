@@ -149,7 +149,17 @@ let rosterMailScope=null;
   const bound=await sendStickerReply({session:a.name});
   assert.equal(bound.status,'ready');next=[fresh];
   await check('accepted',{pin:bound.pin,files:[]});assert.equal(sent[1].target,fresh);
-  socket.stickerEpoch='new-connection';await check('changed',{pin:bound.pin});
+  socket.stickerEpoch='new-connection';
+  await check('accepted',{pin:bound.pin,files:[]});
+  availableSessions.set(a.name,entry);
+  selected={...pane,incarnation:'after-restart'};group=[selected];
+  a.mail_agent_id++;await check('changed');a.mail_agent_id--;
+  selected=second;group=[second];await check('changed');
+  selected={...pane,incarnation:'after-restart'};group=[selected];
+  pending.set(a.name,'ask');await check('approval');pending.clear();
+  await check('accepted',{files:[]});
+  assert.equal(sent.length,4);
+  group=[];selected=null;
   assert.equal(detaches,attaches);assert.equal(composerAttaching.size,0);
   // Never opened manually. A late reset after timeout must not steal focus.
   manualDetached.clear();next=null;
