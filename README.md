@@ -9,7 +9,7 @@
 Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・Local LLM を普段の CLI のまま 1 画面にまとめ、コンピューターをまたいでも中継サーバーを通さず ORRERY Mail で直接連携・操作できます。<br>
 Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない統括として起動でき、[子のエージェントに仕事を任せられます](docs/delegation.md#親無しの統括から子を起こす)。
 
-[English](README.en.md) · [90 秒紹介動画](https://youtu.be/JXoa93TQolU) · [ギャラリー](#ひと目でわかる-orrery) · [機能の詳細](#機能の詳細) · [対応環境](#対応エージェント環境) · [1 行で始める](#始める) · [ドキュメント](docs/README.md#目的から選ぶ)
+[English](README.en.md) · [90 秒紹介動画](https://youtu.be/i-vngAjWmco) · [ギャラリー](#ひと目でわかる-orrery) · [機能の詳細](#機能の詳細) · [対応環境](#対応エージェント環境) · [1 行で始める](#始める) · [ドキュメント](docs/README.md#目的から選ぶ)
 
 </div>
 
@@ -24,8 +24,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/JXoa93TQolU"><img src="https://i.ytimg.com/vi/JXoa93TQolU/hqdefault.jpg" width="480" alt="紹介動画「Orrery」（YouTube）"></a><br>
-  <em>90 秒紹介動画（日本語）：エージェント同士が直接話すと開発の流れがどう変わるかを図と実画面でまとめています。</em>
+  <a href="https://youtu.be/i-vngAjWmco"><img src="https://i.ytimg.com/vi/i-vngAjWmco/hqdefault.jpg" width="480" alt="紹介動画「Orrery」（YouTube）"></a><br>
+  <em>90 秒紹介動画（日本語）：エージェント同士が直接話すと開発の流れがどう変わるか、離れた PC・スマホ・付箋での使い方とあわせて図でまとめています。</em>
 </p>
 
 ---
