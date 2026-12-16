@@ -18,6 +18,7 @@ struct Tests {
             app.setActivationPolicy(.accessory)
             try validate()
             try restartReply()
+            try persistence()
             // Simulate a list owner exiting after shown, before our closed.
             let stream = Pipe()
             try stream.fileHandleForWriting.write(contentsOf:Data("{\"status\":\"shown\"}\n".utf8))
@@ -44,6 +45,145 @@ struct Tests {
                             marks: [Mark(type: .circle, x: 40, y: 94, radius: 19)])
     static let second = Note(id: "memo", text: "Separate note", x: 192, y: 208, color: .blue)
 
+    static func demo(_ on:Bool) throws -> Data {
+        let value = try JSONSerialization.data(withJSONObject:["version":1,"on":on,
+            "words":["Line","Agent","Tests","質問"],"hideLocations":true])
+        let fields: [String:Any] = ["orrery.demo.shared.v1":String(decoding:value,as:UTF8.self),"other":42]
+        return try JSONSerialization.data(withJSONObject:["prefs":fields])
+    }
+
+    static func persistence() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let screen = NSScreen.screens[0]
+        let note = Note(id:"same",text:"Agent original",x:nil,y:nil)
+        let route = "original-route"
+        do {
+            let store = try PendingStickers(display:42,root:root)
+            try reject("second writer") { try PendingStickers(display:42,root:root) }
+            let stack = try StickerStack(items:[],agent:nil,screen:screen,store:store)
+            StickerMask.shared.load(try demo(true))
+            try stack.prepend([note],agent:"Agent")
+            let channel = stack.channels[note.id]!
+            channel.exchange = { _,_,done in done(["status":"ready","pin":route+":epoch","route":route]) }
+            channel.bind("/fixture/1.sock")
+            var peer = note
+            peer.forwardedFrom = "Agent@lab"
+            peer.forwardedProvider = "codex"
+            try stack.prepend([peer],agent:nil)
+            stack.finish("quit")
+        }
+        let file = root.appendingPathComponent("42.pending")
+        let bytes = try Data(contentsOf:file)
+        try check(bytes.range(of:Data(note.text.utf8)) == nil,"plaintext snapshot")
+        let store = try PendingStickers(display:42,root:root)
+        let entries = try store.load()
+        try check(entries.count == 2 && entries[1].route == route && entries[1].note.text == note.text,
+                  "lost original or saved transient pin")
+        let restored = try StickerStack(items:[],agent:nil,screen:screen,store:store)
+        StickerMask.shared.load(try demo(true))
+        let local = restored.cards[note.id]!.contentView as! StickerView
+        restored.channels[note.id]!.receiver = { nil }
+        local.onClick?()
+        restored.stopTransition()
+        try check(local.card!.labels[0].string.contains("***** original"),"restored Demo leaked original")
+        StickerMask.shared.load(try demo(false))
+        try check(local.card!.labels[0].string.contains(note.text),"Demo destroyed original")
+        let peerID = entries[0].note.id
+        try check(restored.cards.count == 2 && restored.channels[peerID] == nil &&
+                  entries[0].note.forwardedFrom == "Agent@lab","peer acquired local channel")
+        let channel = restored.channels[note.id]!
+        channel.receiver = { "/fixture/2.sock" }
+        var destination = "replacement"
+        channel.exchange = { _,request,done in
+            precondition(request["text"] == nil)
+            done(["status":"ready","pin":destination+":new","route":destination])
+        }
+        channel.retryIfNeeded()
+        try check(channel.unverified,"accepted replacement")
+        channel.send("question",text:"draft",files:[]) { precondition($0 == "unavailable") }
+        destination = route
+        channel.retryIfNeeded()
+        try check(channel.ready,"matching route rejected")
+        let missing = StickerReplies("Agent",restored:true)
+        missing.exchange = { _,_,_ in preconditionFailure("rebound without route") }
+        missing.bind("/fixture/2.sock")
+        var opened = false
+        restored.openReader = { agent,item in
+            opened = agent == nil && item.forwardedFrom == "Agent@lab"
+            return opened
+        }
+        let peer = restored.cards[peerID]!.contentView as! StickerView
+        peer.onClick?()
+        peer.card!.actions[0].invoke?()
+        try check(opened,"peer Reader lost origin")
+        let close = restored.cards[peerID]!.contentView!.subviews.compactMap { $0 as? CloseButton }.first!
+        let moved = root.appendingPathExtension("offline")
+        defer { try? FileManager.default.removeItem(at:moved) }
+        try FileManager.default.moveItem(at:root,to:moved)
+        close.performClick(nil)
+        try check(restored.cards[peerID] != nil,"failed dismissal lost the card")
+        try FileManager.default.moveItem(at:moved,to:root)
+        close.performClick(nil)
+        let remaining = try store.load()
+        try check(remaining.count == 1 && remaining[0].note.id == note.id,"dismissed peer returned")
+        let view = restored.cards[note.id]!.contentView as! StickerView
+        view.onClick?()
+        restored.stopTransition()
+        let editor = view.card!.reply!
+        var finish: StickerReplies.Completion?
+        channel.exchange = { _,_,done in finish = done }
+        editor.input.string = "draft"
+        editor.refresh()
+        try FileManager.default.moveItem(at:root,to:moved)
+        editor.submit()
+        try check(finish == nil && !editor.locked,"sent despite lock write failure")
+        try FileManager.default.moveItem(at:moved,to:root)
+        editor.submit()
+        let beforeAck = try store.load()
+        try check(finish != nil && beforeAck.first?.unconfirmed == true,"sent before durable lock")
+        func checkRestart() throws {
+            let copy = try StickerStack(items:[],agent:nil,screen:screen,store:store)
+            let card = copy.cards[note.id]!.contentView as! StickerView
+            copy.channels[note.id]?.exchange = { _,_,_ in preconditionFailure("unconfirmed reply probed") }
+            card.onClick?()
+            copy.stopTransition()
+            let reply = card.card!.reply!
+            try check(reply.locked && !reply.send.isEnabled,"restart enabled possible duplicate")
+            copy.finish("test")
+        }
+        try checkRestart()
+        finish?(["status":"busy"])
+        let refused = try store.load()
+        try check(!editor.locked && refused.first?.unconfirmed == false,"refusal kept lock")
+        editor.submit()
+        finish?(["status":"unknown"])
+        try checkRestart()
+        // Simulate an accepted reply whose cleanup could not reach disk.
+        try FileManager.default.moveItem(at:root,to:moved)
+        editor.accepted?()
+        try check(restored.cards.isEmpty && editor.locked,"accepted reply became retryable")
+        try FileManager.default.moveItem(at:moved,to:root)
+        try checkRestart()
+        let cleanup = try StickerStack(items:[],agent:nil,screen:screen,store:store)
+        cleanup.cards[note.id]!.contentView!.subviews.compactMap { $0 as? CloseButton }.first!.performClick(nil)
+        try check(!FileManager.default.fileExists(atPath:file.path),"last dismissal retained snapshot")
+        try Data(bytes.dropLast()).write(to:file)
+        let recovered = try store.load()
+        let names = try FileManager.default.contentsOfDirectory(atPath:root.path)
+        try check(recovered.isEmpty && names.contains(where:{$0.hasPrefix("42.pending.damaged-")}),
+                  "damaged snapshot was not isolated")
+        try store.save(remaining)
+        let fresh = try store.load()
+        try check(fresh.count == 1,"new arrivals blocked after quarantine")
+        let key = root.appendingPathComponent("storage.key")
+        let bad = try FileHandle(forWritingTo:key)
+        try bad.write(contentsOf:Data(repeating:0,count:32))
+        try bad.close()
+        try reject("changed key accepted") { try PendingStickers(display:43,root:root) }
+        print("PASS encrypted restart, ownership, route validation, peer and removal")
+    }
+
     static func restartReply() throws {
         let replies = StickerReplies("Agent")
         let route = #"["Agent","instance",1,42,"codex","%1","$1",42]"#
@@ -58,7 +198,7 @@ struct Tests {
                 done(["status":"accepted"])
             } else {
                 precondition(request.count == 1)
-                done(path == "/fixture/1.reply" ? ["status":"ready", "pin":original] : next)
+                done(path == "/fixture/1.reply" ? ["status":"ready", "pin":original,"route":route] : next)
             }
         }
         replies.bind("/fixture/1.sock")
@@ -190,7 +330,7 @@ struct Tests {
                 if let pin = request["pin"] as? String {
                     sent.append((request["session"] as! String) + "/" + pin)
                     done(["status":"refused"])
-                } else { done(["status":"ready","pin":agent]) }
+                } else { done(["status":"ready","pin":agent,"route":agent]) }
             }
             channel.bind("/fixture/1.sock")
             let view = list.cards[id]!.contentView as! StickerView
@@ -285,7 +425,7 @@ struct Tests {
         var finishSend: StickerReplies.Completion?
         stack.channels["one"]?.exchange = { _, request, done in
             if request["pin"] == nil {
-                done(["status":"ready","pin":"original"])
+                done(["status":"ready","pin":"original","route":"original"])
             } else {
                 drafts.append(request)
                 finishSend = done
@@ -355,13 +495,12 @@ struct Tests {
         let channel = startup.channels["one"]!
         let question = startup.cards["one"]!.contentView as! StickerView
         var lookups = 0
-        var complete: StickerReplies.Completion?
         channel.receiver = { "/fixture/32.sock" }
         channel.exchange = { path, request, done in
             precondition(request.count == 1 && request["session"] as? String == "Agent")
             lookups += 1
             if path == "/fixture/31.reply" { done(["status":"unavailable"]) }
-            else { complete = done }
+            else { done(["status":"ready","pin":"replacement","route":"replacement"]) }
         }
         channel.bind("/fixture/31.sock")
         func toggleStartup() { question.onClick?(); startup.stopTransition() }
@@ -371,12 +510,12 @@ struct Tests {
         draft.refresh()
         toggleStartup()
         toggleStartup()
-        try check(!draft.send.isEnabled && lookups == 2, "overlapping startup probes")
-        complete?(["status":"ready","pin":"destination"])
-        toggleStartup()
-        toggleStartup()
-        try check(draft.send.isEnabled && draft.input.string == "Keep this draft" && lookups == 2,
-                  "opening did not restore replies or changed an established pin")
+        try check(!draft.send.isEnabled && lookups == 1 && channel.route == nil,
+                  "failed delivery probe promoted a later recipient")
+        let offline = StickerReplies("Agent")
+        offline.bind(nil)
+        offline.exchange = { _,_,_ in preconditionFailure("offline delivery rebound") }
+        offline.bind("/fixture/32.sock")
         startup.finish("test")
         let legacy = try StickerStack(items:[items[0]],agent:"Agent",screen:screen)
         let local = legacy.cards["one"]!.contentView as! StickerView
@@ -582,12 +721,6 @@ struct Tests {
         drag(card,0,0)
         stack.stopTransition()
         try check(first.makeFirstResponder(reply.input), "cannot focus reply")
-        func demo(_ on:Bool) throws -> Data {
-            let value = try JSONSerialization.data(withJSONObject:["version":1,"on":on,
-                "words":["Line","Agent","Tests","質問"],"hideLocations":true])
-            let fields: [String:Any] = ["orrery.demo.shared.v1":String(decoding:value,as:UTF8.self),"other":42]
-            return try JSONSerialization.data(withJSONObject:["prefs":fields])
-        }
         let mask = StickerMask.shared
         let prefs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:prefs) }

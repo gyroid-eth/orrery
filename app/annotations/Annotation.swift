@@ -36,7 +36,7 @@ struct Display: Encodable {
     }
 }
 
-enum Ink: String, Decodable {
+enum Ink: String, Codable {
     case coral, blue, gold, mint
 
     var color: NSColor {
@@ -49,8 +49,8 @@ enum Ink: String, Decodable {
     }
 }
 
-struct Mark: Decodable {
-    enum Kind: String, Decodable { case circle, rect, arrow, line }
+struct Mark: Codable {
+    enum Kind: String, Codable { case circle, rect, arrow, line }
     let type: Kind
     let x, y: CGFloat
     var radius: CGFloat?
@@ -93,7 +93,7 @@ struct Mark: Decodable {
     }
 }
 
-struct Note: Decodable {
+struct Note: Codable {
     var id: String
     let text: String
     let x, y: CGFloat?

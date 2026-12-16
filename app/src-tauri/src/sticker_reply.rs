@@ -106,6 +106,7 @@ pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
         .join("Helpers/Annotations.app/Contents/MacOS/orrery-annotate");
     let path = super::sticker_link::socket_path(dir, "reply")?;
     let socket = UnixListener::bind(&path)?;
+    let restore_editor = editor.clone();
     let handle_app = app.clone();
     std::thread::Builder::new()
         .name("sticker-reply".into())
@@ -121,6 +122,43 @@ pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
                     let _ = std::thread::Builder::new().spawn(move || {
                         handle(&app, stream);
                     });
+                }
+            }
+        })?;
+    // A running list owns its display and ignores restore requests.
+    // Run directory discovery and child reaping off the app startup thread.
+    let state = app
+        .path()
+        .app_data_dir()
+        .map_err(io::Error::other)?
+        .join("StickerState");
+    std::thread::Builder::new()
+        .name("sticker-restore".into())
+        .spawn(move || {
+            let Ok(files) = std::fs::read_dir(state) else {
+                return;
+            };
+            for entry in files.flatten() {
+                let name = entry.file_name();
+                let Some(id) = name
+                    .to_str()
+                    .and_then(|s| s.strip_suffix(".pending"))
+                    .and_then(|s| s.parse::<u32>().ok())
+                else {
+                    continue;
+                };
+                match std::process::Command::new(&restore_editor)
+                    .arg("restore-stickers")
+                    .arg(id.to_string())
+                    .stdin(std::process::Stdio::null())
+                    .spawn()
+                {
+                    Ok(mut child) => {
+                        std::thread::spawn(move || {
+                            let _ = child.wait();
+                        });
+                    }
+                    Err(err) => eprintln!("Cannot restore stickers: {err}"),
                 }
             }
         })?;

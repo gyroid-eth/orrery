@@ -90,7 +90,7 @@ final class StickerInbox {
                     DispatchQueue.main.async {
                         do { try receive(delivery,peer) }
                         catch {
-                            Self.write(["status":"error","message":String(describing:error)],to:peer)
+                            Self.write(["status":"error","message":(error as? AnnotationError)?.description ?? "Sticker operation failed"],to:peer)
                             try? peer.close()
                         }
                     }
@@ -155,4 +155,103 @@ final class StickerInbox {
         path = nil
     }
     deinit { closeList() }
+}
+
+// One writer per display, including across helper upgrades. Keep the key
+// separate from the encrypted snapshot. POSIX access is independent of the ad-hoc
+// CDHash and never asks Security.framework to authorize a new executable.
+// This protects against other users and disclosure of pending files alone,
+// not an attacker running as this user or a backup containing both files.
+final class PendingStickers {
+    struct Entry: Codable {
+        let note: Note
+        let agent: String?
+        let provider: String?
+        var route: String?
+        var unconfirmed: Bool?
+    }
+
+    static let root = URL(fileURLWithPath:NSHomeDirectory())
+        .appendingPathComponent("Library/Application Support/com.orrery.app/StickerState")
+    private let file: URL
+    private let key: SymmetricKey
+    private let lock: FileHandle
+    private let context: Data
+
+    init(display:UInt32, root:URL = PendingStickers.root) throws {
+        let failure = AnnotationError("Cannot secure pending stickers")
+        let manager = FileManager.default
+        try manager.createDirectory(at:root,withIntermediateDirectories:true,
+                                    attributes:[.posixPermissions:0o700])
+        var info = stat()
+        guard lstat(root.path,&info) == 0, info.st_uid == getuid(),
+              info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o077 == 0 else { throw failure }
+        file = root.appendingPathComponent("\(display).pending")
+        context = Data("stickers-v1-\(display)".utf8)
+        let flags = O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_EXLOCK
+        let owner = open(file.path+".lock",flags | O_CREAT | O_NONBLOCK,0o600)
+        guard owner >= 0 else { throw AnnotationError("Sticker list already in use") }
+        lock = FileHandle(fileDescriptor:owner,closeOnDealloc:true)
+        let path = root.appendingPathComponent("storage.key").path
+        let fd = open(path,flags | O_CREAT,0o600)
+        guard fd >= 0 else { throw failure }
+        defer { close(fd) }
+        guard fstat(fd,&info) == 0, info.st_uid == getuid(), info.st_nlink == 1,
+              info.st_mode & S_IFMT == S_IFREG, info.st_mode & 0o077 == 0 else { throw failure }
+        let handle = FileHandle(fileDescriptor:fd,closeOnDealloc:false)
+        let check = root.appendingPathComponent("storage.check")
+        if info.st_size == 0 {
+            guard try !manager.contentsOfDirectory(atPath:root.path).contains(where:{$0.hasSuffix(".pending") || $0 == "storage.check"})
+                else { throw failure }
+            let fresh = SymmetricKey(size:.bits256)
+            try handle.write(contentsOf:fresh.withUnsafeBytes { Data($0) })
+            try handle.synchronize()
+            key = fresh
+            try fresh.withUnsafeBytes { try Data(SHA256.hash(data:Data($0))).write(to:check,options:.atomic) }
+        } else {
+            guard info.st_size == 32, let bytes = try handle.readToEnd(), bytes.count == 32 else { throw failure }
+            key = SymmetricKey(data:bytes)
+            // A changed key can also cause GCM authentication failures.
+            // Never quarantine records when the key cannot be verified.
+            let digest = Data(SHA256.hash(data:bytes))
+            do {
+                guard try Data(contentsOf:check) == digest else { throw failure }
+            } catch CocoaError.fileReadNoSuchFile {
+                // Upgrade an earlier store only after authenticating a snapshot.
+                if let name = try manager.contentsOfDirectory(atPath:root.path).first(where:{$0.hasSuffix(".pending")}) {
+                    let data = try Data(contentsOf:root.appendingPathComponent(name))
+                    _ = try AES.GCM.open(AES.GCM.SealedBox(combined:data),using:key,
+                                         authenticating:Data("stickers-v1-\(name.dropLast(8))".utf8))
+                }
+                try digest.write(to:check,options:.atomic)
+            }
+        }
+    }
+
+    func load() throws -> [Entry] {
+        let bytes: Data
+        do { bytes = try Data(contentsOf:file) }
+        catch CocoaError.fileReadNoSuchFile { return [] }
+        do {
+            let box = try AES.GCM.SealedBox(combined:bytes)
+            let clear = try AES.GCM.open(box,using:key,authenticating:context)
+            return try JSONDecoder().decode([Entry].self,from:clear)
+        } catch CryptoKitError.authenticationFailure, CryptoKitError.incorrectParameterSize, is DecodingError {
+            try FileManager.default.moveItem(at:file,to:file.appendingPathExtension("damaged-" + UUID().uuidString))
+            NSLog("Quarantined damaged pending stickers")
+            return []
+        }
+    }
+
+    func save(_ entries:[Entry]) throws {
+        if entries.isEmpty {
+            if unlink(file.path) != 0 { throw AnnotationError("Cannot clear pending stickers") }
+            return
+        }
+        let clear = try JSONEncoder().encode(entries)
+        guard let bytes = try AES.GCM.seal(clear,using:key,authenticating:context).combined else {
+            throw AnnotationError("Cannot encrypt pending stickers")
+        }
+        try bytes.write(to:file,options:.atomic)
+    }
 }

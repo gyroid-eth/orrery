@@ -115,9 +115,18 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 exit(0)
             }
             let peer = mode == "peer-stickers"
-            let input = mode == "demo" ? Data() : readInput()
-            let request = try mode == "demo" ? Request.demo(on: displays[0]) : Request.parse(input,stickers:mode == "stickers" || peer)
-            guard let index = displays.firstIndex(where: { request.display == 0 || $0.id == request.display }) else {
+            let restore = mode == "restore-stickers" ? UInt32(args[1]) : nil
+            let input = mode == "demo" || restore != nil ? Data() : readInput()
+            let request: Request
+            if let restore {
+                request = Request(display:restore,seconds:nil,items:[])
+            } else if mode == "demo" {
+                request = Request.demo(on:displays[0])
+            } else {
+                request = try Request.parse(input,stickers:mode == "stickers" || peer)
+            }
+            // Keep the original storage and inbox ID if the display was unplugged.
+            guard let index = displays.firstIndex(where: { request.display == 0 || $0.id == request.display }) ?? restore.map({ _ in 0 }) else {
                 throw AnnotationError("Unknown display. Run screens again.")
             }
             let screen = screens[index], display = displays[index]
@@ -126,22 +135,24 @@ final class Presenter: NSObject, NSApplicationDelegate {
                agent.range(of: #"\A[A-Za-z0-9_-]{1,32}\z"#, options: .regularExpression) != nil {
                 name += "  ·  " + agent
             }
-            if mode == "stickers" || peer {
+            if mode == "stickers" || peer || restore != nil {
+                let owner = restore ?? display.id
                 let agent = peer ? nil : ProcessInfo.processInfo.environment["AGENT_NAME"]
-                guard peer || name != "ORRERY" else { throw AnnotationError("A known AGENT_NAME is required") }
+                guard restore != nil || peer || name != "ORRERY" else { throw AnnotationError("A known AGENT_NAME is required") }
                 if peer && StickerLink.receiver() == nil { throw AnnotationError("ORRERY offline") }
                 let wait = args.last == "--watch"
                 let provider = request.provider ?? StickerIdentity.provider(nil,env:ProcessInfo.processInfo.environment)
-                let connection = try inbox.connect(display:display.id) { [weak self] delivery, output in
+                let connection = try inbox.connect(display:owner) { [weak self] delivery, output in
                     guard let self, let stack = self.stack else { throw AnnotationError("Sticker list closed") }
                     let next = try Request.parse(delivery.request,stickers:true)
-                    guard next.display == 0 || next.display == display.id,
+                    guard next.display == 0 || next.display == owner,
                           delivery.agent.map({ $0.range(of:#"\A[A-Za-z0-9_-]{1,32}\z"#,options:.regularExpression) != nil }) ?? true
                           else { throw AnnotationError("Invalid sticker destination") }
                     let keys = try stack.prepend(next.items,agent:delivery.agent,provider:next.provider ?? delivery.provider)
-                    self.acknowledge(next,keys:keys,display:display.id,output:output,wait:delivery.wait)
+                    self.acknowledge(next,keys:keys,display:stack.currentDisplay ?? display.id,output:output,wait:delivery.wait)
                 }
                 if let connection {
+                    if restore != nil { exit(0) }
                     let message = StickerInbox.Delivery(request:input,agent:agent,provider:provider,wait:wait)
                     try connection.write(contentsOf:JSONEncoder().encode(message))
                     shutdown(connection.fileDescriptor,SHUT_WR)
@@ -155,7 +166,10 @@ final class Presenter: NSObject, NSApplicationDelegate {
                     guard received else { throw AnnotationError("No sticker acknowledgement") }
                     exit(0)
                 }
-                let stack = try StickerStack(items:request.items,agent:agent,screen:screen,provider:provider)
+                let store = try PendingStickers(display:owner)
+                let stack = try StickerStack(items:[],agent:nil,screen:screen,store:store,owner:owner)
+                let keys = try restore == nil ? stack.prepend(request.items,agent:agent,provider:provider) : []
+                if stack.cards.isEmpty { inbox.closeList(); exit(0) }
                 self.stack = stack
                 stack.report = { [weak self] event in
                     guard let self else { return }
@@ -163,7 +177,8 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 }
                 stack.end = { [weak self] in self?.inbox.closeList(); NSApp.terminate(nil) }
                 try stack.show()
-                acknowledge(request,keys:request.items.map(\.id),display:display.id,
+                if restore != nil { return }
+                acknowledge(request,keys:keys,display:stack.currentDisplay ?? display.id,
                             output:.standardOutput,wait:wait)
                 return
             }
@@ -187,7 +202,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
                   "ids": items.map(\.id)])
             if worker { FileHandle.standardOutput.closeFile() }
         } catch {
-            emit(["status": "error", "message": String(describing: error)],
+            emit(["status": "error", "message": (error as? AnnotationError)?.description ?? "Annotation operation failed"],
                  to: worker ? .standardOutput : .standardError)
             exit(1)
         }
@@ -204,7 +219,7 @@ if ["show", "stickers", "peer-stickers"].contains(mode) && isatty(STDIN_FILENO) 
     emit(["status": "error", "message": "Pipe one JSON request into show."], to: .standardError)
     exit(2)
 }
-guard args == ["screens"] || (["show", "demo", "stickers", "peer-stickers"].contains(mode) &&
+guard args == ["screens"] || (mode == "restore-stickers" && args.count == 2 && UInt32(args[1]) != nil) || (["show", "demo", "stickers", "peer-stickers"].contains(mode) &&
       (args.count == 1 || args == [mode, "--wait"] || args == [mode, "--worker"] || args == [mode, "--watch"])) else {
     FileHandle.standardError.write(Data((usage + "\n").utf8))
     exit(2)
@@ -214,11 +229,11 @@ let watching = ["stickers","peer-stickers"].contains(mode) && args.last == "--wa
 if mode != "screens" && (args.count == 1 || watching) {
     do { try launch(mode,wait:watching) }
     catch {
-        emit(["status": "error", "message": String(describing: error)], to: .standardError)
+        emit(["status": "error", "message": (error as? AnnotationError)?.description ?? "Annotation launch failed"], to: .standardError)
         exit(1)
     }
 } else {
-    let worker = args.last == "--worker" || args.last == "--watch"
+    let worker = mode == "restore-stickers" || args.last == "--worker" || args.last == "--watch"
     if worker { signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN) }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)

@@ -103,6 +103,8 @@ final class StickerStack: NSObject {
     // with its followers.
     private var below = [String:String]()
     private var lifted: String?
+    private var store: PendingStickers?
+    private var pending = [PendingStickers.Entry]()
     private var items = [Note]()
     private var senders = [String:String]()
     private(set) var channels = [String:StickerReplies]()
@@ -112,6 +114,9 @@ final class StickerStack: NSObject {
     private let later = StickerAction("Older questions")
     private(set) var visibleIDs = [String]()
     private let displayNumber: NSNumber?
+    var currentDisplay: UInt32? {
+        (header.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
     private var visible: NSRect
     private let width: CGFloat
     private var finished = false
@@ -129,8 +134,8 @@ final class StickerStack: NSObject {
         ordered.reduce(header.frame.height) { $0 + (cards[$1.id]?.frame.height ?? 0) + 3 }
     }
 
-    init(items: [Note], agent: String?, screen: NSScreen, provider: String? = nil) throws {
-        displayNumber = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+    init(items: [Note], agent: String?, screen: NSScreen, provider: String? = nil, store: PendingStickers? = nil, owner:UInt32? = nil) throws {
+        displayNumber = owner.map { NSNumber(value:$0) } ?? (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
         visible = screen.visibleFrame.insetBy(dx: 8,dy: 8)
         width = min(402, visible.width)
         guard width >= 330 else { throw AnnotationError("Display too narrow for stickers") }
@@ -157,7 +162,18 @@ final class StickerStack: NSObject {
             if self.unfolded != nil { self.toggleFold() } else { self.gather() }
         }
         StickerMask.shared.observe(StickerIdentity.preferencesURL)
-        try prepend(items, agent:agent, provider:provider)
+        self.store = store
+        pending = try store?.load() ?? []
+        let assets = pending.isEmpty ? nil : StickerIdentity.assets(photo:StickerMask.shared.photo)
+        for entry in pending.reversed() {
+            try prepend([entry.note], agent:entry.agent, provider:entry.provider, restoring:entry, assets:assets)
+        }
+        if !items.isEmpty {
+            try prepend(items, agent:agent, provider:provider)
+        } else if !pending.isEmpty {
+            arrange()
+            redrawLabels()
+        }
         NotificationCenter.default.addObserver(self,selector:#selector(redrawLabels),name:StickerMask.changed,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(changed),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
@@ -168,7 +184,7 @@ final class StickerStack: NSObject {
     // IDs are unique only within one CLI request. Keep the original IDs in
     // acknowledgements and allocate private keys for collisions in this list.
     @discardableResult
-    func prepend(_ batch:[Note], agent sender:String?, provider:String? = nil, at arrival:Date = Date()) throws -> [String] {
+    func prepend(_ batch:[Note], agent sender:String?, provider:String? = nil, at arrival:Date = Date(), restoring:PendingStickers.Entry? = nil, assets:StickerIdentity.Assets? = nil) throws -> [String] {
         guard !finished else { throw AnnotationError("Sticker list closed") }
         if sender == nil {
             guard batch.count == 1, let item = batch.first, item.forwardedFrom != nil,
@@ -177,13 +193,15 @@ final class StickerStack: NSObject {
             }
         }
         let agent = sender ?? "Peer Mail"
-        let channel = batch.contains { $0.forwardedFrom == nil } ? StickerReplies(agent) : nil
-        let receiver = StickerLink.receiver()
+        let channel = batch.contains { $0.forwardedFrom == nil } ? StickerReplies(agent, restored:restoring != nil, route:restoring?.route) : nil
+        let receiver = restoring == nil ? StickerLink.receiver() : nil
         readerAvailable = receiver != nil
         // Each delivery has its own Reader moment, even when it joins an older list.
-        let clock = ISO8601DateFormatter()
-        clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let stickerTime = clock.string(from:arrival)
+        lazy var stickerTime: String = {
+            let clock = ISO8601DateFormatter()
+            clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return clock.string(from:arrival)
+        }()
         let items = batch.map { original -> Note in
             var item = original
             if item.forwardedFrom == nil && item.eventID == nil {
@@ -194,8 +212,19 @@ final class StickerStack: NSObject {
             return item
         }
         let ids = items.map(\.id)
+        if let store, restoring == nil {
+            let next = items.map { PendingStickers.Entry(note:$0,agent:sender,provider:provider) } + pending
+            try store.save(next)
+            pending = next
+        }
         channel?.updated = { [weak self, weak channel] face in
             guard let self, let channel else { return }
+            if let store = self.store, let route = channel.route, restoring == nil {
+                for index in self.pending.indices where self.channels[self.pending[index].note.id] === channel {
+                    self.pending[index].route = route
+                }
+                self.checkpoint(store)
+            }
             for id in ids {
                 guard self.channels[id] === channel, let model = self.models[id], !model.forwarded else { continue }
                 model.reply?.refresh()
@@ -205,7 +234,7 @@ final class StickerStack: NSObject {
                 }
             }
         }
-        let assets = StickerIdentity.assets(photo:StickerMask.shared.photo)
+        let assets = assets ?? StickerIdentity.assets(photo:StickerMask.shared.photo)
         var identities = [String:StickerIdentity]()
         for item in items {
             senders[item.id] = sender
@@ -247,6 +276,7 @@ final class StickerStack: NSObject {
         anchored = (lifted ?? selected).map(visibleIDs.contains) ?? false
         first = anchored ? first + batch.count : 0
         self.items.insert(contentsOf:items,at:0)
+        if restoring != nil { return ids }
         arrange()
         redrawLabels()
         if header.isVisible { channel?.bind(receiver) }
@@ -518,7 +548,11 @@ final class StickerStack: NSObject {
         if next != nil, !model.forwarded, model.reply == nil, let replies = channels[id], let view = panel.contentView {
             let frame = NSRect(x:18,y:model.replyY,width:width-36,height:StickerReply.minimum)
             let editor = StickerReply(frame:frame,channel:replies,question:model.question.string)
-            editor.accepted = { [weak self] in self?.removeCard(id) }
+            editor.persistLock = { [weak self] locked in self?.setLock(id,locked) ?? false }
+            if pending.contains(where:{ $0.note.id == id && $0.unconfirmed == true }) {
+                editor.unconfirmed()
+            }
+            editor.accepted = { [weak self] in self?.removeCard(id,accepted:true) }
             editor.resized = { [weak self] in
                 guard let self, self.selected == id else { return }
                 self.stopTransition()
@@ -528,7 +562,7 @@ final class StickerStack: NSObject {
             view.addSubview(editor)
         }
         if next != nil {
-            channels[id]?.retryIfNeeded()
+            if model.reply?.locked != true { channels[id]?.retryIfNeeded() }
             model.actions[0].setReaderAvailable(StickerLink.receiver() != nil, relay:model.forwarded, peer:senders[id] == nil)
         }
         let changed = [old,next].compactMap { $0 }
@@ -631,7 +665,37 @@ final class StickerStack: NSObject {
     @objc private func dismiss(_ sender:NSButton) {
         if let id = sender.identifier?.rawValue { removeCard(id) }
     }
-    private func removeCard(_ id:String) {
+    private func checkpoint(_ store:PendingStickers) {
+        do { try store.save(pending) }
+        catch { NSLog("Could not update pending stickers") }
+    }
+
+    private func setLock(_ id:String, _ locked:Bool) -> Bool {
+        guard let store else { return true }
+        guard let index = pending.firstIndex(where:{ $0.note.id == id }) else { return false }
+        var next = pending
+        next[index].unconfirmed = locked
+        do { try store.save(next) } catch { return false }
+        pending = next
+        return true
+    }
+
+    private func removeCard(_ id:String, accepted:Bool = false) {
+        if let store {
+            let next = pending.filter { $0.note.id != id }
+            do { try store.save(next) }
+            catch {
+                NSLog("Could not persist sticker removal")
+                if !accepted {
+                    let view = cards[id]?.contentView as? StickerView
+                    view?.subtitle = "Not saved. Click × to retry."
+                    view?.needsDisplay = true
+                    return
+                }
+                // The previous snapshot still has the pre-submit lock.
+            }
+            pending = next
+        }
         guard let panel = cards.removeValue(forKey:id) else { return }
         panel.orderOut(nil)
         if lifted == id { lifted = nil }
@@ -669,7 +733,11 @@ final class StickerStack: NSObject {
             throw AnnotationError("Cannot display stickers")
         }
         if StickerMask.shared.blocked { toggleFold() }
-        channels.values.first?.bind(StickerLink.receiver())
+        let receiver = StickerLink.receiver()
+        readerAvailable = receiver != nil
+        // Probe restored destinations on expansion, once the cockpit has
+        // loaded its roster. Never start a burst of lookups on relaunch.
+        for channel in channels.values where !channel.unverified { channel.bind(receiver) }
     }
 
     @objc private func changed(_ note:Notification) {
