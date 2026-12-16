@@ -125,6 +125,10 @@ fn valid_event_time(value: &str) -> bool {
     }
 }
 
+pub fn valid_peer_sender(value: &str) -> bool {
+    value.contains('@') && valid_forwarded_from(value)
+}
+
 fn valid_forwarded_from(value: &str) -> bool {
     let mut parts = value.splitn(2, '@');
     let Some(agent) = parts.next() else {
@@ -211,6 +215,7 @@ impl StickerItem {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShowRequest {
+    pub verified_peer: bool,
     pub request_id: String,
     pub agent: Option<String>,
     pub provider: Option<String>,
@@ -485,7 +490,14 @@ pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
             return Err("peer stickers need one forwarded question without a destination".to_owned());
         }
     }
+    let verified_peer = bool_field(object, "verifiedPeer", false)?;
+    if verified_peer && (agent.is_some() || reply_ready || attachments_enabled
+        || !items[0].forwarded_from.as_deref().is_some_and(valid_peer_sender))
+    {
+        return Err("invalid peer Reader request".to_owned());
+    }
     Ok(ShowRequest {
+        verified_peer,
         request_id,
         agent: agent.map(str::to_owned),
         provider: provider.map(str::to_owned),
@@ -872,17 +884,20 @@ pub fn parse_region_rects(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Destination {
-    pub session: String,
-    pub event_id: Option<String>,
-    pub event_time: Option<String>,
+pub enum Destination {
+    Peer(String),
+    Local { session: String, event_id: Option<String>, event_time: Option<String> },
 }
 
 impl Destination {
     pub fn to_json(&self) -> Value {
+        let (session, event_id, event_time) = match self {
+            Self::Peer(sender) => return serde_json::json!({"peerSender": sender}),
+            Self::Local { session, event_id, event_time } => (session, event_id, event_time),
+        };
         let mut object = serde_json::Map::new();
-        object.insert("session".to_owned(), Value::String(self.session.clone()));
-        if let (Some(id), Some(time)) = (&self.event_id, &self.event_time) {
+        object.insert("session".to_owned(), Value::String(session.clone()));
+        if let (Some(id), Some(time)) = (event_id, event_time) {
             object.insert("eventID".to_owned(), Value::String(id.clone()));
             object.insert("eventTime".to_owned(), Value::String(time.clone()));
         }
@@ -1000,22 +1015,17 @@ impl StickerSession {
     }
 
     pub fn destination(&self, id: &str) -> Option<Destination> {
-        let agent = self.routes.get(id)?.request.agent.as_ref()?;
+        let request = &self.routes.get(id)?.request;
         let item = self.item(id)?;
-        let mut destination = Destination {
-            session: agent.clone(),
-            event_id: None,
-            event_time: None,
-        };
-        if item.forwarded_from.is_some() {
-            // A relay opens the local relay's Reader, never the peer.
-            destination.event_id = None;
-            destination.event_time = None;
-        } else if let (Some(event_id), Some(event_time)) = (&item.event_id, &item.event_time) {
-            destination.event_id = Some(event_id.clone());
-            destination.event_time = Some(event_time.clone());
+        if request.verified_peer {
+            return Some(Destination::Peer(item.forwarded_from.clone()?));
         }
-        Some(destination)
+        // Forwarded items cannot carry events. A local relay keeps its own Reader.
+        Some(Destination::Local {
+            session: request.agent.clone()?,
+            event_id: item.event_id.clone(),
+            event_time: item.event_time.clone(),
+        })
     }
 
     pub fn can_reply(&self, id: &str) -> Result<(), String> {
@@ -1056,7 +1066,7 @@ impl StickerSession {
                 value["agent"] = serde_json::json!(request.agent.as_deref().unwrap_or("Peer Mail"));
                 value["displayAgent"] = serde_json::json!(request.display_agent);
                 value["provider"] = serde_json::json!(request.provider);
-                value["readerAvailable"] = Value::Bool(request.agent.is_some());
+                value["readerAvailable"] = Value::Bool(request.agent.is_some() || request.verified_peer);
                 value["attachmentsEnabled"] = Value::Bool(request.attachments_enabled);
                 if let Some(object) = value.as_object_mut() {
                     object.insert(
@@ -1864,7 +1874,7 @@ mod tests {
             source_version: "1:2:3:4:5".to_owned(),
         }]).unwrap();
         assert!(store.files(&label, &key).is_empty());
-        assert_eq!(store.destination(&label, &key).unwrap().session, "SampleBeta");
+        assert_eq!(store.destination(&label, &key).unwrap().to_json()["session"], "SampleBeta");
         let attempt = store.begin_reply(&label, &key, "Yes").unwrap();
         assert_eq!(attempt.request_id, "req-b");
         assert_eq!(attempt.original_id, "q1");
@@ -1943,7 +1953,7 @@ mod tests {
             .unwrap()
         else { panic!("expected created") };
         assert_eq!(store.begin_reply(&label, "q1", "Hello"), Err("invalid".to_owned()));
-        assert_eq!(store.destination(&label, "q1").unwrap().session, "SampleAgent");
+        assert_eq!(store.destination(&label, "q1").unwrap().to_json()["session"], "SampleAgent");
         let peer = validate_request(&json!({
             "requestId": "peer-1", "seconds": 300,
             "items": [{"id": "peer", "text": "Review?", "forwardedFrom": "Peer@lab"}]
@@ -1953,7 +1963,18 @@ mod tests {
         store.begin_show(peer, url, &monitors).unwrap();
         let key = store.session(&label).unwrap().local_id("peer-1", "peer").unwrap();
         assert!(store.destination(&label, &key).is_none());
-        assert_eq!(store.begin_reply(&label, &key, "Hello"), Err("invalid".to_owned()));
+        assert!(store.begin_reply(&label, &key, "Hello").is_err());
+        value["verifiedPeer"] = json!(true);
+        assert!(validate_request(&value).is_err());
+        let verified = validate_request(&json!({
+            "requestId": "peer-2", "verifiedPeer": true, "replyReady": false,
+            "items": [{"id": "peer", "text": "Review?", "forwardedFrom": "Peer@lab"}]
+        })).unwrap();
+        let url = store.session(&label).unwrap().url.clone();
+        store.begin_show(verified, url, &monitors).unwrap();
+        let key = store.session(&label).unwrap().local_id("peer-2", "peer").unwrap();
+        assert_eq!(store.destination(&label, &key).unwrap().to_json(), json!({"peerSender":"Peer@lab"}));
+        assert!(store.begin_reply(&label, &key, "Hello").is_err());
     }
 
     #[test]
@@ -2111,7 +2132,7 @@ mod tests {
         assert_eq!(state["items"][0]["attachmentsEnabled"], false);
         assert_eq!(state["demo"]["hideLocations"], true);
         assert_eq!(state["items"][0]["text"], "Can Secret be shown?");
-        assert_eq!(session.destination("q1").unwrap().session, "SampleAgent");
+        assert_eq!(session.destination("q1").unwrap().to_json()["session"], "SampleAgent");
         assert_eq!(state["bounds"]["width"], 402.0);
     }
 

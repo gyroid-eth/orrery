@@ -298,7 +298,7 @@ struct Tests {
         defer { stack.finish("test") }
         var opened = [String](), closed = 0
         stack.openReader = { agent, note in
-            opened.append(agent + "/" + (note.eventID ?? "-"))
+            opened.append((agent ?? "") + "/" + (note.eventID ?? "-"))
             return true
         }
         stack.end = { closed += 1 }
@@ -315,16 +315,22 @@ struct Tests {
         }
         let peerStack = try StickerStack(items: [items[1]], agent: nil, screen: screen)
         let remote = peerStack.cards["two"]!.contentView as! StickerView
-        peerStack.openReader = { _,_ in fatalError("peer sent to a local namesake") }
+        var peerSender: String?
+        peerStack.openReader = { agent, note in
+            guard agent == nil else { fatalError("peer sent to a local namesake") }
+            peerSender = note.forwardedFrom
+            return true
+        }
         drag(remote, 0, 0)
         let remoteAction = remote.card!.actions[0]
-        try check(remote.card!.sender.contains("ExampleNewton@lab") && !peerStack.readerAvailable &&
-                  !remoteAction.isEnabled && remoteAction.invoke == nil, "remote display only")
+        remoteAction.invoke?()
+        try check(peerSender == "ExampleNewton@lab" && remoteAction.isEnabled &&
+                  remoteAction.title == "Reader  ↗" && remote.card!.reply == nil, "peer Reader only")
         peerStack.finish("test")
         let timed = try StickerStack(items:[items[2]],agent:"Agent",screen:screen)
         var moments = [String](), readers = [String]()
         timed.openReader = { agent, note in
-            readers.append(agent)
+            readers.append(agent ?? "")
             if note.eventID == "sticker:moment:v1", let time = note.eventTime { moments.append(time) }
             return true
         }

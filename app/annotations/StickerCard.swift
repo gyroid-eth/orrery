@@ -160,12 +160,13 @@ final class StickerAction: NSButton {
     }
     required init?(coder: NSCoder) { nil }
     @objc private func pressAction() { invoke?() }
-    func setReaderAvailable(_ available: Bool, relay: Bool) {
+    func setReaderAvailable(_ available: Bool, relay: Bool, peer: Bool) {
         guard title.isEmpty || primary != available else { return }
         primary = available
-        title = relay ? (available ? "Relay Reader" : "Relay offline") :
+        if peer { isEnabled = available }
+        title = relay && !peer ? (available ? "Relay Reader" : "Relay offline") :
                         (available ? "Reader  ↗" : "Reader offline")
-        hint = available ? "Open the local Reader" : "Open a compatible ORRERY app to use Reader."
+        hint = available ? (peer ? "Open the sender’s Reader" : "Open the local Reader") : "Open a compatible ORRERY app to use Reader."
         setAccessibilityLabel(title)
         needsDisplay = true
     }

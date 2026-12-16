@@ -118,7 +118,7 @@ final class StickerStack: NSObject {
     private(set) var readerAvailable = false
     var report: (([String:Any]) -> Void)?
     var end: (() -> Void)?
-    var openReader: (String,Note) -> Bool = StickerLink.open
+    var openReader: (String?,Note) -> Bool = StickerLink.open
     var revealFile: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     private(set) var selected: String?
     private var models = [String:StickerCard]()
@@ -178,7 +178,7 @@ final class StickerStack: NSObject {
         }
         let agent = sender ?? "Peer Mail"
         let channel = batch.contains { $0.forwardedFrom == nil } ? StickerReplies(agent) : nil
-        let receiver = sender == nil ? nil : StickerLink.receiver()
+        let receiver = StickerLink.receiver()
         readerAvailable = receiver != nil
         // Each delivery has its own Reader moment, even when it joins an older list.
         let clock = ISO8601DateFormatter()
@@ -239,15 +239,7 @@ final class StickerStack: NSObject {
             close.action = #selector(dismiss(_:))
             view.addSubview(close)
             for action in model.actions { view.addSubview(action) }
-            if sender == nil {
-                let button = model.actions[0]
-                button.title = "Remote only"
-                button.isEnabled = false
-                button.hint = "Reply to the sender on the originating computer."
-                button.setAccessibilityLabel(button.title)
-            } else {
-                model.actions[0].invoke = { [weak self] in self?.open(item) }
-            }
+            model.actions[0].invoke = { [weak self] in self?.open(item) }
             if let path = item.file {
                 model.actions[1].invoke = { [weak self] in self?.reveal(path, item:item) }
             }
@@ -535,9 +527,9 @@ final class StickerStack: NSObject {
             model.reply = editor
             view.addSubview(editor)
         }
-        if next != nil, senders[id] != nil {
+        if next != nil {
             channels[id]?.retryIfNeeded()
-            model.actions[0].setReaderAvailable(StickerLink.receiver() != nil, relay:model.forwarded)
+            model.actions[0].setReaderAvailable(StickerLink.receiver() != nil, relay:model.forwarded, peer:senders[id] == nil)
         }
         let changed = [old,next].compactMap { $0 }
         for key in changed {
@@ -630,9 +622,10 @@ final class StickerStack: NSObject {
     }
 
     private func open(_ item:Note) {
-        guard let agent = senders[item.id], selected == item.id, let card = models[item.id] else { return }
+        guard selected == item.id, let card = models[item.id] else { return }
+        let agent = senders[item.id]
         readerAvailable = openReader(agent,item)
-        card.actions[0].setReaderAvailable(readerAvailable, relay:card.forwarded)
+        card.actions[0].setReaderAvailable(readerAvailable, relay:card.forwarded, peer:agent == nil)
         report?(["status":readerAvailable ? "reader_requested" : "reader_unavailable","id":item.id])
     }
     @objc private func dismiss(_ sender:NSButton) {
@@ -739,15 +732,22 @@ enum StickerLink {
         return path
     }
 
-    static func open(_ agent:String, _ note:Note) -> Bool {
+    static func open(_ agent:String?, _ note:Note) -> Bool {
         guard let path = receiver() else { return false }
         return send(agent, note, to: path)
     }
 
-    static func send(_ agent: String, _ note: Note, to path: String) -> Bool {
-        var payload = ["session":agent]
-        payload["eventID"] = note.eventID
-        payload["eventTime"] = note.eventTime
+    static func send(_ agent: String?, _ note: Note, to path: String) -> Bool {
+        var payload = [String:String]()
+        if let agent {
+            payload["session"] = agent
+            payload["eventID"] = note.eventID
+            payload["eventTime"] = note.eventTime
+        } else {
+            guard let peer = note.forwardedFrom, note.file == nil,
+                  note.eventID == nil, note.eventTime == nil else { return false }
+            payload["peerSender"] = peer
+        }
         guard let data = try? JSONSerialization.data(withJSONObject:payload) else { return false }
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)

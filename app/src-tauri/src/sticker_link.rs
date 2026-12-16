@@ -1,4 +1,4 @@
-//! A click may select a local Reader conversation, never a URL or a command.
+//! A click may select a Reader conversation, never a URL or a command.
 //! The helper addresses the running app's PID, so no custom scheme is needed.
 use std::fs::{self, DirBuilder};
 use std::io;
@@ -17,6 +17,11 @@ pub(super) fn destination(bytes: &[u8]) -> Option<Value> {
     }
     let value: Value = serde_json::from_slice(bytes).ok()?;
     let fields = value.as_object()?;
+    if let Some(peer) = fields.get("peerSender") {
+        let sender = peer.as_str()?;
+        return (fields.len() == 1 && super::sticker_model::valid_peer_sender(sender))
+            .then_some(value);
+    }
     let session = fields.get("session")?.as_str()?;
     if session.is_empty()
         || session.len() > 32
@@ -128,11 +133,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_local_destinations() {
+    fn exclusive_reader_destinations() {
+        assert!(destination(br#"{"peerSender":"Agent@lab"}"#).is_some());
         assert!(destination(br#"{"session":"Agent_1"}"#).is_some());
         for bad in [
             r#"{"session":"file:///tmp/test"}"#,
             r#"{"session":"Agent","command":"open"}"#,
+            r#"{"peerSender":"Agent@lab","session":"Agent"}"#,
+            r#"{"peerSender":"Agent@lab","eventID":"42"}"#,
+            r#"{"peerSender":"Agent"}"#,
+            r#"{"peerSender":"Agent@@lab"}"#,
             r#"{"session":"Agent","eventTime":"2026-01-02T12:00:00Z"}"#,
             r#"{"session":"Agent","eventID":"a/b"}"#,
             r#"{"session":"Agent","eventID":1}"#,

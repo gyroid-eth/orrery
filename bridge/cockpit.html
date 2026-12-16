@@ -6481,7 +6481,50 @@ function stickerDestinationAvailable(name){
     currentAgents.some(agent=>agent.name===name)&&!agentHasNoTerminal(name)&&
     (paneWindows.has(name)||availableSessions.has(name));
 }
+async function showPeerReaderWindow(){
+  const win=window.__TAURI__?.window?.getCurrentWindow?.();
+  if(win)try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
+}
+async function openPeerStickerReader(target){
+  const fail=async reason=>{await showPeerReaderWindow();showToast(reason,true);};
+  const match=typeof target.peerSender==='string'&&/^([A-Za-z0-9_-]{1,32})@([A-Za-z0-9_.:-]{1,80})$/.exec(target.peerSender);
+  if(!match||['.','..'].includes(match[2])||Object.keys(target).length!==1)return fail('Invalid peer sender.');
+  const [,name,label]=match;
+  const snap=peerLatestSnapshot;
+  if(peerSnapshotPending)return fail('Peer roster is updating. Try again.');
+  if(!peerSnapshotCurrent||!snap?.configured||snap.synthetic||!window.OrreryPeerFixture?.isEnabled()||
+     !Array.isArray(snap.machines)||!Array.isArray(snap.agents))return fail('Peer roster unavailable.');
+  // Relay routing ignores case, but the verified sender must match the configured ID exactly.
+  const slug=label.toLowerCase();
+  const machines=snap.machines.filter(m=>typeof m?.peer_id==='string'&&m.peer_id.toLowerCase()===slug);
+  const [machine]=machines;
+  if(machines.length!==1||machine.peer_id!==label||machine.slug!==slug||
+     machine.isLocal!==false||machine.synthetic||machine.shareable===false)
+    return fail('Peer missing or ambiguous.');
+  const id=machine.mail_instance_id||machine.id;
+  if(!id||snap.machines.some(m=>m&&m!==machine&&(m.mail_instance_id||m.id)===id))
+    return fail('Peer identity missing or ambiguous.');
+  const matches=snap.agents.filter(a=>a?.isLocal===false&&a.peer_id===label&&a.name===name&&
+    (a.mail_instance_id||a.machine_id)===id&&(!a.machine_id||a.machine_id===(machine.id||id)));
+  const [agent]=matches;
+  if(matches.length!==1||agent.synthetic||agent.shareable===false)return fail('Peer agent missing or ambiguous.');
+  if(machine.connection?.directory_stale!==false)return fail('Peer roster is stale. Try again.');
+  if(agent.running!==true||machine.connection.state!=='connected'||remoteMachineRecordFor(agent,machine).offline)
+    return fail('Peer or agent offline.');
+  const key=remoteTabKeyOf(agent,machine),tab=remoteTabs.get(key);
+  if(key!==name+'@'+slug||(tab&&(tab.machine!==slug||tab.name!==name||tab.agent?.isLocal!==false||
+     (tab.agent?.mail_instance_id||tab.agent?.machine_id)!==id)))return fail('Peer tab changed. Reopen it.');
+  if(!conversationView.enabled()||!await conversationView.ready()||!conversationView.enabled())
+    return fail('Reader is unavailable or disabled.');
+  if(peerSnapshotPending||!peerSnapshotCurrent||!window.OrreryPeerFixture?.isEnabled()||
+     snap!==peerLatestSnapshot||tab!==remoteTabs.get(key))
+    return fail('Peer roster changed. Try again.');
+  if(!openRemoteAgentTab(agent,machine,null,false)||activeRemoteSession!==key)return fail('Peer tab unavailable.');
+  await conversationView.open(key);
+  await showPeerReaderWindow();
+}
 async function openStickerReader(target){
+  if(target&&Object.hasOwn(target,'peerSender'))return openPeerStickerReader(target);
   const name=target?.session;
   if(!stickerDestinationAvailable(name)){
     showToast('The local agent is no longer available.',true);
@@ -12154,7 +12197,7 @@ if(typeof document!=='undefined')document.getElementById?.('settingsPopover')?.a
     window.OrreryRail?.ensureTelemetryCore?.();
   }
 });
-let lastPeerSnapshotRaw='';
+let lastPeerSnapshotRaw='',peerSnapshotPending=0,peerSnapshotCurrent=false;
 async function pollPeerSnapshot({force=false}={}){
   const fixture=window.OrreryPeerFixture;
   if(!fixture)return;
@@ -12169,6 +12212,8 @@ async function pollPeerSnapshot({force=false}={}){
     renderCrewCounts();
     return;
   }
+  peerSnapshotPending++;
+  peerSnapshotCurrent=false;
   try{
     const roleEpoch=peerRoleEpoch;
     const response=await fetch('/telemetry/peer-snapshot',{cache:'no-store'});
@@ -12200,6 +12245,7 @@ async function pollPeerSnapshot({force=false}={}){
       if(roleEpoch!==peerRoleEpoch)return false;
       if(!force&&rawText&&rawText===lastPeerSnapshotRaw&&peerSnapshotConfigState==='configured'&&
          fixture.isEnabled()&&fixture.isLiveOnly?.()&&peerStyleLoaded){
+        peerSnapshotCurrent=true;
         return;
       }
       data=JSON.parse(rawText);
@@ -12230,6 +12276,7 @@ async function pollPeerSnapshot({force=false}={}){
       fixture.setLiveOnly?.(true);
       if(Array.isArray(data.machines)&&data.machines.length>0){
         if(fixture.setLiveSnapshot?.(data))peerSnapshotRev++;
+        peerSnapshotCurrent=true;
       }
       lastPeerSnapshotRaw=rawText;
       if(!peerStyleLoaded)void loadPeerStyle();
@@ -12264,6 +12311,7 @@ async function pollPeerSnapshot({force=false}={}){
       renderCrewCounts();
     }
   }catch(_){return false;/* keep last peer snapshot */}
+  finally{peerSnapshotPending--;}
 }
 function peerHasLiveLocalAgents(){
   if(Array.isArray(peerObservedAgents)&&peerObservedAgents.some(agent=>agent&&agent.name))return true;
@@ -13199,7 +13247,7 @@ function closeRemoteTab(key){
   }
   return true;
 }
-function openRemoteAgentTab(agent,machine=null,event=null){
+function openRemoteAgentTab(agent,machine=null,event=null,openReader=true){
   const key=remoteTabKeyOf(agent,machine);
   if(!key)return false;
   const raw=agent?.raw||agent||{};
@@ -13238,7 +13286,7 @@ function openRemoteAgentTab(agent,machine=null,event=null){
     if(event&&typeof event.preventDefault==='function')event.preventDefault();
     return toggleSplitSession(key,{forceFocus:true});
   }
-  return focusRemoteTab(key,{openReader:true});
+  return focusRemoteTab(key,{openReader});
 }
 function refreshOpenRemoteTabsFromSnapshot(){
   if(!remoteTabs.size)return;
@@ -17350,7 +17398,7 @@ async function stickerDisplayRequest(record,agent,sender){
   const mask=await stickerDemoMask();
   const canMask=mask&&!mask.blocked;
   if(record.local===false){
-    const forwardedFrom=stickerForwardedFrom(sender);
+    const forwardedFrom=record.verifiedPeer?sender.name+'@'+sender.peer_label:stickerForwardedFrom(sender);
     const item={id:record.requestId,
       text:demo&&!canMask?maskText(record.question):record.question,
       forwardedFrom};
@@ -17358,6 +17406,7 @@ async function stickerDisplayRequest(record,agent,sender){
     const request={
       requestId:record.requestId,
       agent:null,
+      verifiedPeer:record.verifiedPeer,
       title:demo?maskText(forwardedFrom):forwardedFrom,
       items:[item],
       replyReady:false,
@@ -17401,17 +17450,18 @@ async function receiveStickerDisplay(msg){
      typeof msg.question!=='string'||!msg.question.trim()||(msg.detail!=null&&typeof msg.detail!=='string')){
     fail('invalid');return;
   }
-  const agent=currentAgentNamed(msg.sender.name);
-  if(!agent||(Number.isInteger(msg.sender.id)&&agent.mail_agent_id!==msg.sender.id&&agent.agent_id!==msg.sender.id)){
+  const verifiedPeer=Object.hasOwn(msg.sender,'peer_label');
+  const agent=verifiedPeer?null:currentAgentNamed(msg.sender.name);
+  if(!verifiedPeer&&(!agent||(Number.isInteger(msg.sender.id)&&agent.mail_agent_id!==msg.sender.id&&agent.agent_id!==msg.sender.id))){
     fail('unknown_sender');return;
   }
-  const local=stickerSenderIsLocal(agent,msg.sender);
+  const local=!verifiedPeer&&stickerSenderIsLocal(agent,msg.sender);
   // Rust, windows, replies and close use this display-scoped id. The Mail
   // request id is used only in the shown/show-failed acknowledgement, so a
   // stale native window from before a backend restart cannot capture a new
   // sender's sticker when both happen to use the same request id.
   const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
-    agent:agent.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
+    verifiedPeer,agent:msg.sender.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
     receivedAt:new Date().toISOString()};
   if(local){
     try{

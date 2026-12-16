@@ -7544,11 +7544,7 @@ class StickerBridge:
             "type": "sticker-display",
             "request": request,
             "nonce": active.nonce,
-            "sender": {
-                "name": body["sender"]["name"],
-                "id": body["sender"]["id"],
-                "instance": body["sender"]["instance"],
-            },
+            "sender": body["sender"],
             "question": body["question"],
             "detail": body["detail"],
         }
@@ -7620,12 +7616,18 @@ async def sticker_display(request: web.Request) -> web.Response:
         return web.json_response({"status": "invalid"})
     sender = body.get("sender")
     if (not isinstance(sender, dict)
-            or set(sender) != {"name", "id", "instance"}
+            or set(sender) not in ({"name", "id", "instance"}, {"name", "id", "instance", "peer_label"})
             or not _sticker_plain(sender.get("name"), 128)
             or type(sender.get("id")) is not int or sender["id"] < 0
             or type(sender.get("instance")) is not str
             or len(sender["instance"]) > 128
             or any(ord(ch) < 32 or ord(ch) == 127 for ch in sender["instance"])):
+        return web.json_response({"status": "invalid"})
+    if "peer_label" in sender and (
+            sender["instance"] or sender["id"] != 0
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sender["name"])
+            or not isinstance(sender["peer_label"], str)
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", sender["peer_label"])):
         return web.json_response({"status": "invalid"})
     if type(body.get("version")) is not int or body["version"] != 1:
         return web.json_response({"status": "invalid"})
