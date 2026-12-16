@@ -43,8 +43,9 @@ struct StickerWinInner {
     store: Mutex<StickerStore>,
     // (window label, item id) -> sender resolved by `sticker_reply_result`.
     pending_replies: Mutex<HashMap<(String, String), mpsc::Sender<String>>>,
-    // window label -> sender resolved by the first visible `sticker_resize`.
-    pending_shows: Mutex<HashMap<String, mpsc::Sender<Value>>>,
+    // Serialize creation and append until the webview acknowledges layout.
+    show_gate: Mutex<()>,
+    pending_shows: Mutex<HashMap<String, (String, mpsc::Sender<Value>)>>,
     // Shared latest Demo mask. A page that was still loading while Demo was
     // toggled reads this at load completion instead of a stale snapshot.
     latest_demo: Mutex<Option<Value>>,
@@ -56,6 +57,7 @@ impl StickerWinState {
             inner: Arc::new(StickerWinInner {
                 store: Mutex::new(StickerStore::new()),
                 pending_replies: Mutex::new(HashMap::new()),
+                show_gate: Mutex::new(()),
                 pending_shows: Mutex::new(HashMap::new()),
                 latest_demo: Mutex::new(None),
             }),
@@ -209,26 +211,21 @@ fn clear_pending(state: &StickerWinState, label: &str, item: Option<&str>) {
     }
 }
 
-fn finish_session(app: &AppHandle, label: &str, reason: &str, close_window: bool) -> Option<String> {
+fn finish_session(app: &AppHandle, label: &str, reason: &str) {
     let state = state_of(app);
-    let request_id = {
-        let mut store = lock(&state.inner.store).ok()?;
-        store.finish(label, reason)?
-    };
+    let Ok(mut store) = state.inner.store.lock() else { return };
+    let requests = store.finish(label);
+    drop(store);
     clear_pending(&state, label, None);
-    emit_closed(app, &request_id, reason);
-    if close_window {
-        if let Some(window) = app.get_webview_window(label) {
-            let _ = window.close();
-        }
+    for request in requests {
+        emit_closed(app, &request, reason);
     }
-    Some(request_id)
 }
 
 fn discard_session(app: &AppHandle, label: &str) {
     let state = state_of(app);
     if let Ok(mut store) = state.inner.store.lock() {
-        let _ = store.finish(label, "display_failed");
+        let _ = store.finish(label);
     }
     clear_pending(&state, label, None);
     if let Some(window) = app.get_webview_window(label) {
@@ -365,7 +362,7 @@ fn build_sticker_window(
                 .spawn(move || reflow_all_stickers(&app));
         }
         WindowEvent::Destroyed => {
-            let _ = finish_session(&event_app, &event_label, "closed", false);
+            finish_session(&event_app, &event_label, "closed");
         }
         _ => {}
     });
@@ -378,13 +375,41 @@ pub async fn sticker_show(
     window: WebviewWindow,
     request: Value,
 ) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || show_request(app, window, request))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn refresh_title(state: &StickerWinState, window: &WebviewWindow) {
+    let title = state.inner.store.lock().ok().and_then(|store| {
+        store.session(window.label()).map(|session| session.window_title())
+    });
+    if let Some(title) = title {
+        let _ = window.set_title(&title);
+    }
+}
+
+fn show_request(app: AppHandle, window: WebviewWindow, request: Value) -> Result<Value, String> {
+    let state = state_of(&app);
+    let _gate = lock(&state.inner.show_gate)?;
     let origin = main_cockpit_origin(&window)?;
     let page_url = sticker_page_url(&origin)?;
     let mut parsed = validate_request(&request)?;
     let request_id = parsed.request_id.clone();
     let request_title = parsed.title.clone();
-    let monitors = model_monitors(&app);
-    let state = state_of(&app);
+    // The request has no display field. Target the cockpit's current screen,
+    // falling back to the primary display when Windows cannot identify it.
+    let mut monitors = model_monitors(&app);
+    if let Ok(Some(current)) = window.current_monitor() {
+        let pos = current.position();
+        if let Some(target) = monitors.iter().position(|m| {
+            (m.x * m.scale).round() as i32 == pos.x && (m.y * m.scale).round() as i32 == pos.y
+        }) {
+            for (index, monitor) in monitors.iter_mut().enumerate() {
+                monitor.primary = index == target;
+            }
+        }
+    }
     let effective_demo = {
         let mut latest = lock(&state.inner.latest_demo)?;
         let effective = effective_demo_for_show(parsed.demo.as_ref(), latest.as_ref());
@@ -395,10 +420,14 @@ pub async fn sticker_show(
     };
     let title = window_title_for_show(request_title.as_deref(), effective_demo.as_ref());
     parsed.demo = effective_demo;
-    let (label, bounds) = {
+    let (label, bounds, batch) = {
         let mut store = lock(&state.inner.store)?;
         match store.begin_show(parsed, page_url.clone(), &monitors)? {
-            BeginShow::Created { label, bounds } => (label, bounds),
+            BeginShow::Created { label, bounds } => (label, bounds, None),
+            BeginShow::Appended { label } => {
+                let session = store.session(&label).ok_or("sticker window closed")?;
+                (label, session.bounds, Some(session.render_batch(Some(&request_id))))
+            }
             BeginShow::Duplicate { label } => {
                 let shown = store.session(&label).map(|session| session.shown).unwrap_or(false);
                 return Ok(json!({
@@ -413,30 +442,52 @@ pub async fn sticker_show(
     };
 
     let (shown_tx, shown_rx) = mpsc::channel();
-    lock(&state.inner.pending_shows)?.insert(label.clone(), shown_tx);
-
-    if let Err(error) = build_sticker_window(&app, &state, &label, &page_url, &title, bounds) {
-        discard_session(&app, &label);
-        return Ok(json!({
-            "requestId": request_id,
-            "status": "display_failed",
-            "error": error,
-        }));
-    }
-
-    let waited = tauri::async_runtime::spawn_blocking(move || shown_rx.recv_timeout(SHOW_TIMEOUT))
-        .await;
-    match waited {
-        Ok(Ok(ack)) => Ok(ack),
-        _ => {
-            discard_session(&app, &label);
-            Ok(json!({
-                "requestId": request_id,
-                "status": "display_failed",
-                "error": "sticker window did not become visible",
-            }))
+    lock(&state.inner.pending_shows)?.insert(label.clone(), (request_id.clone(), shown_tx));
+    let display = if let Some(batch) = &batch {
+        app.get_webview_window(&label)
+            .ok_or_else(|| "sticker window closed".to_owned())
+            .and_then(|sticker| {
+                validate_sticker_window(&state, &sticker)?;
+                refresh_title(&state, &sticker);
+                sticker.eval(&format!("window.OrreryStickers.append({batch});"))
+                    .map_err(|error| error.to_string())
+            })
+    } else {
+        build_sticker_window(&app, &state, &label, &page_url, &title, bounds).map(|_| ())
+    };
+    let error = match display {
+        Err(error) => error,
+        Ok(()) => match shown_rx.recv_timeout(SHOW_TIMEOUT) {
+            Ok(ack) => return Ok(ack),
+            Err(_) => "sticker window did not become visible".to_owned(),
+        },
+    };
+    if let Some(batch) = batch {
+        lock(&state.inner.pending_shows)?.remove(&label);
+        let mut store = lock(&state.inner.store)?;
+        for item in batch["items"].as_array().into_iter().flatten() {
+            if let Some(id) = item["id"].as_str() {
+                store.close(&label, Some(id));
+                clear_pending(&state, &label, Some(id));
+            }
         }
+        let empty = store.session(&label).is_none();
+        drop(store);
+        if let Some(sticker) = app.get_webview_window(&label) {
+            if empty {
+                let _ = sticker.close();
+            } else {
+                refresh_title(&state, &sticker);
+                let ids = &batch["items"];
+                let _ = sticker.eval(&format!(
+                    "for (const item of {ids}) window.OrreryStickers.dismissCard(item.id, false);"
+                ));
+            }
+        }
+    } else {
+        discard_session(&app, &label);
     }
+    Ok(json!({"requestId": request_id, "status": "display_failed", "error": error}))
 }
 
 #[tauri::command]
@@ -452,11 +503,13 @@ pub fn sticker_reply_result(
         return Err("unknown sticker reply status".to_owned());
     }
     let state = state_of(&app);
-    let label = {
+    let (label, id) = {
         let store = lock(&state.inner.store)?;
-        store
-            .label_for_request(&request_id)
-            .ok_or_else(|| "no sticker stack for this request".to_owned())?
+        let label = store.label_for_request(&request_id).ok_or("no sticker stack for this request")?;
+        let key = store.session(&label)
+            .and_then(|session| session.local_id(&request_id, &id))
+            .ok_or("no matching card for this request")?;
+        (label, key)
     };
     let sender = {
         let mut pending = lock(&state.inner.pending_replies)?;
@@ -497,7 +550,7 @@ pub async fn sticker_reply(
         .collect();
     let payload = json!({
         "requestId": attempt.request_id,
-        "id": id,
+        "id": attempt.original_id,
         "text": attempt.text,
         "files": files,
     });
@@ -533,9 +586,10 @@ pub fn sticker_close(
 ) -> Result<(), String> {
     let state = state_of(&app);
     let label = validate_sticker_window(&state, &window)?;
+    let id = id.ok_or("missing sticker card")?;
     let outcome = {
         let mut store = lock(&state.inner.store)?;
-        store.close(&label, id.as_deref())
+        store.close(&label, Some(&id))
     };
     match outcome {
         CloseOutcome::Finished { request_id, reason } => {
@@ -546,10 +600,14 @@ pub fn sticker_close(
             }
             Ok(())
         }
+        CloseOutcome::RequestClosed { request_id } => {
+            clear_pending(&state, &label, Some(&id));
+            refresh_title(&state, &window);
+            emit_closed(&app, &request_id, "dismissed");
+            Ok(())
+        }
         CloseOutcome::Removed { .. } => {
-            if let Some(id) = id.as_deref() {
-                clear_pending(&state, &label, Some(id));
-            }
+            clear_pending(&state, &label, Some(&id));
             Ok(())
         }
         CloseOutcome::UnknownWindow => Err("sticker window is no longer active".to_owned()),
@@ -626,9 +684,12 @@ pub fn sticker_resize(
     let shapes = region_shapes(&rects);
     sticker_win32::set_region(&window, &shapes)?;
 
-    if initial {
-        window.show().map_err(|error| error.to_string())?;
-        sticker_win32::show_noactivate(&window)?;
+    let appended = payload.get("appendedRequest").and_then(Value::as_str);
+    if initial || appended.is_some() {
+        if initial {
+            window.show().map_err(|error| error.to_string())?;
+            sticker_win32::show_noactivate(&window)?;
+        }
         let visible = window.is_visible().unwrap_or(false);
         let sized = window
             .inner_size()
@@ -642,9 +703,13 @@ pub fn sticker_resize(
             let Some(session) = store.session(&label) else {
                 return Err("sticker window is no longer active".to_owned());
             };
-            let ids: Vec<String> = session.items.iter().map(|item| item.id.clone()).collect();
+            let request = appended.unwrap_or_else(|| session.newest_request());
+            let ids = session.ids_for(request);
+            if ids.is_empty() {
+                return Err("sticker request closed".to_owned());
+            }
             let ack = json!({
-                "requestId": session.request_id,
+                "requestId": request,
                 "status": "shown",
                 "ids": ids,
                 "windowLabel": label,
@@ -652,17 +717,14 @@ pub fn sticker_resize(
             store.mark_shown(&label);
             ack
         };
-        let waiter = lock(&state.inner.pending_shows)?.remove(&label);
-        if let Some(waiter) = waiter {
-            let _ = waiter.send(ack.clone());
-        } else {
-            // No waiter means the show already timed out. Do not report a
-            // window that was closed underneath us as shown.
-            if app.get_webview_window(&label).is_none() {
-                return Err("sticker window closed before it became visible".to_owned());
+        let mut pending = lock(&state.inner.pending_shows)?;
+        if pending.get(&label).is_some_and(|(request, _)| ack["requestId"] == request.as_str()) {
+            if let Some((_, waiter)) = pending.remove(&label) {
+                let _ = waiter.send(ack.clone());
             }
+            drop(pending);
+            let _ = app.emit_to("main", EVENT_SHOWN, ack);
         }
-        let _ = app.emit_to("main", EVENT_SHOWN, ack);
     }
     Ok(json!({
         "x": bounds.x,
@@ -696,6 +758,12 @@ pub fn sticker_ui(
             // Stickers no longer expire, so drafts do not extend a deadline.
             // Accept and ignore the notification for compatibility.
             Ok(json!({"hasDraft": payload_bool(&payload, "hasDraft")}))
+        }
+        "reorder" => {
+            let ids: Vec<String> = serde_json::from_value(payload["ids"].clone())
+                .map_err(|error| error.to_string())?;
+            let mut store = lock(&state.inner.store)?;
+            Ok(json!(store.reorder(&label, &ids)))
         }
         "drag_state" => {
             let kind = payload
@@ -805,22 +873,18 @@ pub fn sticker_demo(app: AppHandle, window: WebviewWindow, demo: Value) -> Resul
     let demo = normalize_demo(&demo)?;
     let state = state_of(&app);
     *lock(&state.inner.latest_demo)? = Some(demo.clone());
-    let demo_active = demo.get("active").and_then(Value::as_bool).unwrap_or(false);
-    let labels: Vec<(String, String)> = {
+    let labels: Vec<String> = {
         let mut store = lock(&state.inner.store)?;
-        let labels: Vec<(String, String)> = store
-            .sessions()
-            .map(|session| (session.label.clone(), session.title.clone()))
-            .collect();
-        for (label, _) in &labels {
+        let labels: Vec<String> = store.sessions().map(|session| session.label.clone()).collect();
+        for label in &labels {
             store.set_demo(label, demo.clone());
         }
         labels
     };
     let script = format!("window.OrreryStickers && window.OrreryStickers.applyDemo({demo});");
-    for (label, title) in &labels {
+    for label in &labels {
         if let Some(sticker) = app.get_webview_window(label) {
-            let _ = sticker.set_title(if demo_active { "ORRERY" } else { title });
+            refresh_title(&state, &sticker);
             let _ = sticker.eval(&script);
         }
     }

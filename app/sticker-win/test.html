@@ -486,6 +486,49 @@
           window.OrreryDemoMask = savedMaskApi;
           S.applyDemo({ active: false, blocked: false, users: [], hosts: [], words: [], hideLocations: false });
           assert(S.getSnapshot().folded === false && el('.sticker-card[data-id="peer1"]').hidden === false && el('.sticker-card[data-id="peer1"] .sticker-name').textContent === 'SampleCurie@inst-2', 'applyDemo off restores unfolded card and sender');
+          S.onEvent = ev => dragEvents.push(ev);
+          const first = { id: 'q1', agent: 'SampleAlpha', text: 'First?', replyReady: true };
+          S.render({ oneList: true, items: [first], selected: 'q1' });
+          const draft = el('.sticker-card textarea');
+          draft.value = 'keep me';
+          draft.dispatchEvent(new Event('input'));
+          S.append({ items: [{ ...first, id: 'r2:0', agent: 'SampleBeta', text: 'Next?' }] });
+          assert(S.getSnapshot().orderedIds.join() === 'r2:0,q1', 'new request comes first');
+          assert(S.getSnapshot().selected === 'q1' && draft.isConnected && draft.value === 'keep me', 'open draft survives');
+          assert(el('[data-id="r2:0"] .sticker-name').textContent === 'SampleBeta', 'sender belongs to card');
+          drag(el('[data-id="r2:0"]'), -180, 600);
+          assert(S.getSnapshot().orderedIds.join() === 'q1,r2:0', 'drag reorders within one list');
+          S.dismissCard('r2:0');
+          draft.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+          assert(dragEvents.some(e => e.type === 'reply' && e.id === 'q1' && e.text === 'keep me'), 'remaining card replies');
+          const stage = el('#sticker-root');
+          stage.style.height = '190px';
+          const top = el('[data-id="q1"]').getBoundingClientRect().top;
+          S.append({ requestId: 'req-c', items: Array.from({ length: 6 }, (_, i) =>
+            ({ ...first, id: 'r3:' + i, text: 'More?' })) });
+          assert(draft.isConnected && draft.readOnly && draft.value === 'keep me', 'arrival preserves sending state');
+          assert(Math.abs(el('[data-id="q1"]').getBoundingClientRect().top - top) < 2, 'reading position stays anchored');
+          assert(stage.scrollTop > 0 && el('.sticker-header').getBoundingClientRect().top === stage.getBoundingClientRect().top, 'overflow keeps header visible');
+          assert(dragEvents.filter(e => e.appendedRequest === 'req-c').length === 1, 'one layout acknowledgement per append');
+          S.setReplyStatus('q1', 'accepted');
+          assert(!el('[data-id="q1"]') && S.getSnapshot().orderedIds.length === 6, 'accepted removes only its own card');
+          S.toggleFold();
+          S.append({ requestId: 'req-d', items: [{ ...first, id: 'r4:0' }] });
+          assert(S.getSnapshot().folded && el('[data-id="r4:0"]').hidden, 'arrival preserves fold');
+          S.toggleFold();
+          S.append({ requestId: 'req-e', demo: { active: true }, items: [{ ...first, id: 'r5:0' }] });
+          assert(S.getSnapshot().folded && el('[data-id="r5:0"] .sticker-name').textContent === '' &&
+            el('[data-id="r4:0"] .sticker-question').textContent === '', 'blocked Demo hides new and existing cards');
+          S.applyDemo({ active: false });
+          const delayed = { requestId: 'req-f', demo: { active: false }, items: [{ ...first, id: 'r6:0' }] };
+          S.applyDemo({ active: true });
+          S.append(delayed);
+          assert(S.getSnapshot().folded && el('[data-id="r5:0"] .sticker-question').textContent === '' &&
+            el('[data-id="r6:0"] .sticker-name').textContent === '', 'stale OFF append cannot disable live Demo');
+          S.applyDemo({ active: true, words: ['SampleAlpha'] });
+          S.append({ requestId: 'req-g', demo: { active: true, words: [] }, items: [{ ...first, id: 'r7:0' }] });
+          assert(!S.getSnapshot().folded && !stage.textContent.includes('SampleAlpha'), 'stale ON append keeps newer masking rules');
+          stage.style.height = '';
           S.onEvent = prevHandler;
           return { ok: true, count: assertions.length, assertions };
         }
