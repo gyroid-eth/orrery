@@ -144,7 +144,10 @@ let rosterMailScope=null;
     const sessionStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),
       removeItem:k=>storage.delete(k)};
     const WebSocket={OPEN:1},providerPresentation=()=>({});
-    const appInvoke=()=>async command=>command==='sticker_show'?{status:'shown'}:null;
+    let shown;
+    const appInvoke=()=>async (command,args)=>{
+      if(command==='sticker_show'){shown=args.request;return {status:'shown'};}
+    };
     function page(){
       """ + part("const stickerRecords=new Map();", "function readRemoteEntryBase64(") + r"""
       return {receiveStickerDisplay,receiveStickerReply,receiveStickerClosed};
@@ -175,6 +178,17 @@ let rosterMailScope=null;
     // Native PID-change probe must distinguish route from connection signature.
     assert.ok(probe.route && original.pin.startsWith(probe.route+':'));
     assert.notEqual(other.route,probe.route);
+    // A full app restart loses sessionStorage, the socket and its epoch.
+    storage.clear();
+    assert.equal(shown.replyRoute,original.route);
+    const restored={...payload,agent:shown.agent,route:shown.replyRoute,question:shown.items[0].text};
+    await load(replacement);
+    assert.equal(await page().receiveStickerReply(restored),'changed');
+    await load(after);
+    assert.equal(await page().receiveStickerReply({...restored,route:null}),'unavailable');
+    assert.equal(sent.length,1);
+    assert.equal(await page().receiveStickerReply(restored),'accepted');
+    assert.equal(sent.length,2);
     return;
   }
   const initial=await sendStickerReply({session:'Example'});

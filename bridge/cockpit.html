@@ -17427,6 +17427,7 @@ async function stickerDisplayRequest(record,agent,sender){
     title:displayName,
     items:[item],
     replyReady:true,
+    replyRoute:record.route,
     attachmentsEnabled:false,
   };
   if(demo){
@@ -17467,6 +17468,7 @@ async function receiveStickerDisplay(msg){
     try{
       const state=await sendStickerReply({session:agent.name});
       if(state&&typeof state.pin==='string')record.pin=state.pin;
+      if(typeof state?.route==='string')record.route=state.route;
       if(state&&typeof state.face==='string')record.portrait=state.face;
     }catch{}
   }
@@ -17482,7 +17484,13 @@ async function receiveStickerDisplay(msg){
           mailRequest:requestId,nonce}));
       }catch{} // In-memory replies still work when storage is unavailable.
     }
-    try{shown=await invoke('sticker_show',{request:await stickerDisplayRequest(record,agent,msg.sender)});}
+    try{
+      const request=await stickerDisplayRequest(record,agent,msg.sender);
+      // A blocked Demo display may contain placeholders. Only the native
+      // pending store needs the original question for a later restart.
+      const original=request.mask?.blocked?{text:record.question,detail:record.detail||null}:null;
+      shown=await invoke('sticker_show',{request,original});
+    }
     catch(error){shown={status:'display_failed',error:String(error||'')};}
   }else shown={status:'display_failed',error:'unavailable'};
   if(target!==socket)return;
@@ -17507,7 +17515,10 @@ function stickerReplyRecord(payload){
 }
 async function receiveStickerReply(payload){
   const p=payload||{};
-  const record=stickerReplyRecord(p);
+  // The desktop retains only the original stable route across restarts.
+  // Never probe by name to replace a missing or obsolete destination.
+  const record=stickerReplyRecord(p)??(typeof p.route==='string'&&p.route?
+    {requestId:p.requestId,agent:p.agent,question:p.question,pin:p.route}:null);
   const text=typeof p.text==='string'?p.text:'';
   const files=Array.isArray(p.files)?p.files:[];
   let status=record?'invalid':'unavailable';

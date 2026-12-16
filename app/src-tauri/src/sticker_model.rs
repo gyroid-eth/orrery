@@ -215,6 +215,7 @@ impl StickerItem {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShowRequest {
+    pub reply_route: Option<String>,
     pub verified_peer: bool,
     pub request_id: String,
     pub agent: Option<String>,
@@ -496,7 +497,17 @@ pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
     {
         return Err("invalid peer Reader request".to_owned());
     }
+    // Only the stable eight-field composer route can cross a restart.
+    // A connection-specific pin (route plus a signature) must never persist.
+    let reply_route = string_field(object, "replyRoute")?.filter(|route| {
+        agent.is_some() && reply_ready && !cutover && !items[0].forwarded()
+            && serde_json::from_str::<Vec<Value>>(route).is_ok_and(|fields| {
+                fields.len() == 8 && fields[0].as_str() == agent
+                    && fields.iter().all(|v| v.is_string() || v.is_number() || v.is_null())
+            })
+    });
     Ok(ShowRequest {
+        reply_route: reply_route.map(str::to_owned),
         verified_peer,
         request_id,
         agent: agent.map(str::to_owned),
@@ -1010,6 +1021,10 @@ impl StickerSession {
         &self.routes[&self.items[0].id].request.request_id
     }
 
+    pub fn request_for(&self, id: &str) -> Option<&ShowRequest> {
+        Some(self.routes.get(id)?.request.as_ref())
+    }
+
     pub fn item(&self, id: &str) -> Option<&StickerItem> {
         self.items.iter().find(|item| item.id == id)
     }
@@ -1121,6 +1136,9 @@ pub enum CloseOutcome {
 pub struct ReplyAttempt {
     pub original_id: String,
     pub request_id: String,
+    pub agent: Option<String>,
+    pub reply_route: Option<String>,
+    pub question: String,
     pub text: String,
     pub files: Vec<PickedFile>,
 }
@@ -1611,10 +1629,15 @@ impl StickerStore {
         if text.trim().is_empty() && files.is_empty() {
             return Err("invalid".to_owned());
         }
+        let question = session.item(id).ok_or("invalid")?.text.clone();
+        let route = &session.routes[id];
         session.sending.insert(id.to_owned());
         Ok(ReplyAttempt {
-            original_id: session.routes[id].original_id.clone(),
-            request_id: session.routes[id].request.request_id.clone(),
+            original_id: route.original_id.clone(),
+            request_id: route.request.request_id.clone(),
+            agent: route.request.agent.clone(),
+            reply_route: route.request.reply_route.clone(),
+            question,
             text: text.to_owned(),
             files,
         })

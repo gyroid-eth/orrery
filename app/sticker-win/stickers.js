@@ -1109,9 +1109,21 @@
     startTransition(changed);
   }
 
+  let closeNative = null;
   function dismissCard(id, notify = true) {
     const idx = state.items.findIndex((it) => it.id === id);
     if (idx < 0) return;
+    if (notify && closeNative) {
+      const rt = getRuntime(id);
+      if (rt.closing) return;
+      rt.closing = true;
+      // Never show a successful dismissal before the durable removal.
+      closeNative(id).then(() => dismissCard(id, false)).catch(() => {
+        rt.closing = false;
+        setFileUnavailable(id, 'Could not dismiss. Try again.');
+      });
+      return;
+    }
     stopTransition(false);
     if (state.selected === id) {
       emit({ type: 'focus_reply', id, focused: false });
@@ -2211,6 +2223,7 @@
   function bindTauri() {
     const invoke = global.__TAURI__ && global.__TAURI__.core && global.__TAURI__.core.invoke;
     if (typeof invoke !== 'function') return false;
+    closeNative = id => invoke('sticker_close', { id });
     eventHandler = (ev) => {
       if (!ev || !ev.type) return;
       switch (ev.type) {
@@ -2218,9 +2231,6 @@
           Promise.resolve(invoke('sticker_reply', { id: ev.id, text: ev.text }))
             .then((status) => setReplyStatus(ev.id, typeof status === 'string' ? status : (status && status.status) || 'unknown'))
             .catch(() => setReplyStatus(ev.id, 'unavailable'));
-          break;
-        case 'close':
-          invoke('sticker_close', { id: ev.id ?? null }).catch(() => {});
           break;
         case 'open_reader':
           Promise.resolve(invoke('sticker_open_reader', { id: ev.id }))
