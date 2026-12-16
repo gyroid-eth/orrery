@@ -18,6 +18,13 @@ struct Tests {
             app.setActivationPolicy(.accessory)
             try validate()
             try restartReply()
+            // Simulate a list owner exiting after shown, before our closed.
+            let stream = Pipe()
+            try stream.fileHandleForWriting.write(contentsOf:Data("{\"status\":\"shown\"}\n".utf8))
+            try stream.fileHandleForWriting.close()
+            try reject("wait accepted EOF after shown") {
+                try StickerInbox.relayWait(from:stream.fileHandleForReading,to:.nullDevice)
+            }
             try geometry()
             try lifecycle()
             try stickers(live: CommandLine.arguments.contains("--live"))

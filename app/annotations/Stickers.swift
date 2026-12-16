@@ -214,7 +214,7 @@ final class StickerStack: NSObject {
             let key = (peer ?? agent) + "/" + (maker ?? "")
             let identity = identities[key] ?? StickerIdentity(
                 agent:peer.map { String($0.prefix(while: { $0 != "@" })) } ?? agent,
-                provider:maker, assets:assets, inferProvider:peer == nil)
+                provider:maker, assets:assets, inferProvider:false)
             identities[key] = identity
             let model = StickerCard(note:item, width:width, face:identity, agent:agent)
             models[item.id] = model

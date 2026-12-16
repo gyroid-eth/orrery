@@ -7,6 +7,7 @@ final class StickerInbox {
     struct Delivery: Codable {
         let request: Data
         let agent: String?
+        let provider: String?
         let wait: Bool
     }
 
@@ -15,7 +16,20 @@ final class StickerInbox {
     private let queue = DispatchQueue(label:"orrery.stickers.receive")
     private let failure = AnnotationError("Cannot contact the sticker list")
 
+    // A closing list can disappear between connect and accept. Re-elect once
+    // before sending any request bytes. Never replay an ambiguous submission.
     func connect(display:UInt32, receive:@escaping (Delivery,FileHandle) throws -> Void) throws -> FileHandle? {
+        for _ in 0..<2 {
+            guard let peer = try connectOrListen(display:display,receive:receive) else { return nil }
+            var ready:UInt8 = 0
+            let count = Darwin.read(peer.fileDescriptor,&ready,1)
+            if count == 1 && ready == 1 { return peer }
+            guard count == 0 || (count < 0 && errno == ECONNRESET) else { throw failure }
+        }
+        throw failure
+    }
+
+    private func connectOrListen(display:UInt32, receive:@escaping (Delivery,FileHandle) throws -> Void) throws -> FileHandle? {
         guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath().path else { throw failure }
         let key = SHA256.hash(data:Data(executable.utf8)).prefix(8).map { String(format:"%02x",$0) }.joined()
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("os-\(key)-\(display)").path
@@ -48,9 +62,17 @@ final class StickerInbox {
                 path = base
                 let source = DispatchSource.makeReadSource(fileDescriptor:fd,queue:queue)
                 source.setCancelHandler { close(fd) }
-                source.setEventHandler {
+                source.setEventHandler { [weak self] in
                     let incoming = accept(fd,nil,nil)
                     guard incoming >= 0, let peer = Self.peer(incoming,executable) else { return }
+                    // The main queue also handles the last dismiss. A peer
+                    // receives permission only while the list is still open.
+                    let ready = DispatchQueue.main.sync {
+                        guard self?.path != nil else { return false }
+                        do { try peer.write(contentsOf:Data([1])); return true }
+                        catch { return false }
+                    }
+                    guard ready else { return }
                     var timeout = timeval(tv_sec:5,tv_usec:0)
                     guard fcntl(incoming,F_SETFL,0) == 0,
                           setsockopt(incoming,SOL_SOCKET,SO_RCVTIMEO,&timeout,socklen_t(MemoryLayout.size(ofValue:timeout))) == 0
@@ -93,9 +115,37 @@ final class StickerInbox {
         return handle
     }
 
-    static func write(_ object:[String:Any],to handle:FileHandle) {
-        if let line = try? JSONSerialization.data(withJSONObject:object) {
-            try? handle.write(contentsOf:line + Data([10]))
+    @discardableResult
+    static func write(_ object:[String:Any],to handle:FileHandle) -> Bool {
+        do {
+            try handle.write(contentsOf:JSONSerialization.data(withJSONObject:object) + Data([10]))
+            return true
+        } catch {
+            try? handle.close()
+            return false
+        }
+    }
+
+    // Pipe reads may split a JSON line or combine several. Only the per-batch
+    // watcher emits closed, after its own last dismissal.
+    static func relayWait(from pipe:FileHandle, to output:FileHandle) throws {
+        var pending = Data(), shown = false
+        let invalid = AnnotationError("Sticker stream ended without a confirmed close")
+        while true {
+            let chunk = pipe.availableData
+            guard !chunk.isEmpty else { throw invalid }
+            pending.append(chunk)
+            while let end = pending.firstIndex(of:10) {
+                let line = pending[...end]
+                guard let event = try JSONSerialization.jsonObject(with:line) as? [String:Any],
+                      let status = event["status"] as? String, !status.isEmpty, status != "error",
+                      shown ? status != "shown" : status == "shown" else { throw invalid }
+                try output.write(contentsOf:line)
+                if status == "closed" { return }
+                shown = true
+                pending.removeSubrange(...end)
+            }
+            guard pending.count <= Request.byteLimit else { throw invalid }
         }
     }
 

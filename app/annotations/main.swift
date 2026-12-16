@@ -48,20 +48,7 @@ func launch(_ mode: String, wait:Bool = false) throws {
     child.standardError = FileHandle.nullDevice
     try child.run()
     if wait {
-        let pipe = reply.fileHandleForReading
-        let first = pipe.availableData
-        guard let line = first.split(separator:10).first,
-              let ack = try? JSONSerialization.jsonObject(with:Data(line)) as? [String:Any],
-              ack["status"] as? String == "shown" else {
-            try FileHandle.standardError.write(contentsOf:first)
-            exit(1)
-        }
-        try FileHandle.standardOutput.write(contentsOf:first)
-        while true {
-            let line = pipe.availableData
-            if line.isEmpty { break }
-            try FileHandle.standardOutput.write(contentsOf:line)
-        }
+        try StickerInbox.relayWait(from:reply.fileHandleForReading,to:.standardOutput)
         return
     }
     let response = reply.fileHandleForReading.readDataToEndOfFile()
@@ -86,15 +73,16 @@ final class Presenter: NSObject, NSApplicationDelegate {
 
     private func acknowledge(_ request:Request, keys:[String], display:UInt32,
                              output:FileHandle, wait:Bool) {
-        StickerInbox.write(["status":"shown","display":display,"persistent":true,"pid":getpid(),
+        guard StickerInbox.write(["status":"shown","display":display,"persistent":true,"pid":getpid(),
                             "ids":request.items.map(\.id),"layout":"stack",
-                            "readerAvailable":stack?.readerAvailable == true],to:output)
+                            "readerAvailable":stack?.readerAvailable == true],to:output) else { return }
         guard wait else { try? output.close(); return }
         // An abandoned --wait pipe must never stall the display's other cards.
         _ = fcntl(output.fileDescriptor,F_SETFL,O_NONBLOCK)
         // A --wait client sees only its own original IDs and ends with its last card.
         var ids = Dictionary(uniqueKeysWithValues:zip(keys,request.items.map(\.id)))
         watchers[UUID()] = { event in
+            guard event["status"] as? String != "closed" else { return false }
             var message = event
             if let key = event["id"] as? String {
                 guard let original = ids[key] else { return true }
@@ -102,7 +90,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 if event["status"] as? String == "dismissed" { ids[key] = nil }
             }
             if let order = event["ids"] as? [String] { message["ids"] = order.compactMap { ids[$0] } }
-            StickerInbox.write(message,to:output)
+            guard StickerInbox.write(message,to:output) else { return false }
             if ids.isEmpty {
                 StickerInbox.write(["status":"closed","reason":"dismissed"],to:output)
                 try? output.close()
@@ -143,17 +131,18 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 guard peer || name != "ORRERY" else { throw AnnotationError("A known AGENT_NAME is required") }
                 if peer && StickerLink.receiver() == nil { throw AnnotationError("ORRERY offline") }
                 let wait = args.last == "--watch"
+                let provider = request.provider ?? StickerIdentity.provider(nil,env:ProcessInfo.processInfo.environment)
                 let connection = try inbox.connect(display:display.id) { [weak self] delivery, output in
                     guard let self, let stack = self.stack else { throw AnnotationError("Sticker list closed") }
                     let next = try Request.parse(delivery.request,stickers:true)
                     guard next.display == 0 || next.display == display.id,
                           delivery.agent.map({ $0.range(of:#"\A[A-Za-z0-9_-]{1,32}\z"#,options:.regularExpression) != nil }) ?? true
                           else { throw AnnotationError("Invalid sticker destination") }
-                    let keys = try stack.prepend(next.items,agent:delivery.agent,provider:next.provider)
+                    let keys = try stack.prepend(next.items,agent:delivery.agent,provider:next.provider ?? delivery.provider)
                     self.acknowledge(next,keys:keys,display:display.id,output:output,wait:delivery.wait)
                 }
                 if let connection {
-                    let message = StickerInbox.Delivery(request:input,agent:agent,wait:wait)
+                    let message = StickerInbox.Delivery(request:input,agent:agent,provider:provider,wait:wait)
                     try connection.write(contentsOf:JSONEncoder().encode(message))
                     shutdown(connection.fileDescriptor,SHUT_WR)
                     var received = false
@@ -166,7 +155,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
                     guard received else { throw AnnotationError("No sticker acknowledgement") }
                     exit(0)
                 }
-                let stack = try StickerStack(items:request.items,agent:agent,screen:screen,provider:request.provider)
+                let stack = try StickerStack(items:request.items,agent:agent,screen:screen,provider:provider)
                 self.stack = stack
                 stack.report = { [weak self] event in
                     guard let self else { return }
