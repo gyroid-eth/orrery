@@ -8,6 +8,7 @@ final class StickerReplies {
     let agent: String
     private var pin: String?
     private var socketPath: String?
+    var receiver: () -> String? = StickerLink.receiver
     var exchange: (String, [String:Any], @escaping Completion) -> Void = StickerReplies.exchangeRequest
     var updated: ((NSImage?) -> Void)?
     var ready: Bool { pin != nil }
@@ -28,9 +29,41 @@ final class StickerReplies {
 
     func send(_ question:String, text:String, files:[[String:String]], completion:@escaping (String)->Void) {
         guard let pin, let socketPath else { completion("unavailable"); return }
-        exchange(socketPath, ["session":agent, "pin":pin, "text":text, "files":files, "question":question]) {
-            completion($0["status"] ?? "unknown")
+        guard let path = receiver() else { completion("unavailable"); return }
+        let destination = (path as NSString).deletingPathExtension + ".reply"
+        func submit(_ key: String) {
+            exchange(destination, ["session":agent, "pin":key, "text":text, "files":files, "question":question]) {
+                completion($0["status"] ?? "unknown")
+            }
         }
+        if destination == socketPath { submit(pin); return }
+
+        // A new cockpit PID has a new WebSocket epoch. Probe without the draft.
+        // Keep the original route and any observed pane incarnation intact.
+        exchange(destination, ["session":agent]) { response in
+            guard response["status"] == "ready", let fresh = response["pin"] else {
+                completion(response["status"] ?? "unavailable"); return
+            }
+            guard let oldEpoch = Self.epoch(pin), let newEpoch = Self.epoch(fresh) else {
+                completion("changed"); return
+            }
+            let key = newEpoch + pin.dropFirst(oldEpoch.count)
+            guard key == fresh || key.hasPrefix(fresh + ":") || fresh.hasPrefix(key + ":") else {
+                completion("changed"); return
+            }
+            self.pin = key
+            self.socketPath = destination
+            submit(key)
+        }
+    }
+
+    // sendStickerReply serializes [connection UUID, ...route] plus an optional signature.
+    private static func epoch(_ key: String) -> String? {
+        guard let comma = key.firstIndex(of: ",") else { return nil }
+        let prefix = String(key[..<comma])
+        guard prefix.hasPrefix("[\""), prefix.hasSuffix("\""), prefix.count == 39,
+              UUID(uuidString:String(prefix.dropFirst(2).dropLast())) != nil else { return nil }
+        return prefix
     }
 
     private static func exchangeRequest(_ path:String, _ fields:[String:Any], _ completion:@escaping Completion) {

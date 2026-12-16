@@ -99,7 +99,11 @@ fn handle(app: &AppHandle, mut stream: UnixStream) -> Option<()> {
 }
 
 pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
-    let editor = std::env::current_exe()?.with_file_name("orrery-annotate");
+    let editor = std::env::current_exe()?
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| io::Error::other("missing app Contents directory"))?
+        .join("Helpers/Annotations.app/Contents/MacOS/orrery-annotate");
     let path = super::sticker_link::socket_path(dir, "reply")?;
     let socket = UnixListener::bind(&path)?;
     let handle_app = app.clone();

@@ -17,6 +17,7 @@ struct Tests {
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
             try validate()
+            try restartReply()
             try geometry()
             try lifecycle()
             try stickers(live: CommandLine.arguments.contains("--live"))
@@ -35,6 +36,32 @@ struct Tests {
     static let first = Note(id: "chart", text: "中央値は 24.4 秒です", x: 72, y: 62,
                             marks: [Mark(type: .circle, x: 40, y: 94, radius: 19)])
     static let second = Note(id: "memo", text: "Separate note", x: 192, y: 208, color: .blue)
+
+    static func restartReply() throws {
+        let replies = StickerReplies("Agent")
+        let original = #"["00000000-0000-4000-8000-000000000001","Agent",1]:["pane"]"#
+        let renewed = original.replacingOccurrences(of:"0001", with:"0002")
+        var next = renewed + "changed"
+        var sent = [String]()
+        replies.exchange = { path, request, done in
+            if let pin = request["pin"] as? String {
+                sent.append(path + pin)
+                done(["status":"accepted"])
+            } else {
+                precondition(request.count == 1)
+                done(["status":"ready", "pin":path == "/fixture/1.reply" ? original : next])
+            }
+        }
+        replies.bind("/fixture/1.sock")
+        replies.receiver = { "/fixture/2.sock" }
+        var result = ""
+        func send() { replies.send("Question", text:"Draft", files:[]) { result = $0 } }
+        send()
+        try check(result == "changed" && sent.isEmpty, "changed recipient received draft")
+        next = renewed
+        send()
+        try check(result == "accepted" && sent == ["/fixture/2.reply" + renewed], "restart reply")
+    }
 
     static func validate() throws {
         let item = #"{"id":"a","text":"Check 3","x":35,"y":60}"#
@@ -175,6 +202,7 @@ struct Tests {
                 finishSend = done
             }
         }
+        stack.replies?.receiver = { "/fixture/22.sock" }
         stack.replies?.bind("/fixture/22.sock")
         var revealed: URL?
         stack.revealFile = { revealed = $0 }
