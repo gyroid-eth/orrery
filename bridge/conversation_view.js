@@ -1403,8 +1403,31 @@
     async function revealSticker({session,eventID,eventTime}){
       const token=generation;
       await initialRead;
-      if(!opened||!presented||token!==generation||agent!==session||!eventID||!eventTime)return false;
-      return jumpReference(null,{id:eventID,stickerTime:eventTime});
+      const current=()=>opened&&presented&&token===generation&&agent===session;
+      if(!current()||referenceJump)return;
+      const moment=eventID==='sticker:moment:v1';
+      const at=moment?Date.parse(eventTime):null;
+      if(eventID&&eventTime&&(!moment||Number.isFinite(at))){
+        const found=await jumpReference(null,moment?{at}:{id:eventID,stickerTime:eventTime});
+        if(found||!current())return found;
+      }
+      clearReferenceFlash();latest.click();
+      return false;
+    }
+    // Native stickers without an explicit reference carry their display time.
+    // Equal timestamps are common in second-resolution histories. Prefer the
+    // last visible assistant message in recording order for that instant.
+    function stickerRow(ref){
+      let best=-Infinity,row=null;
+      for(const event of [...events.values()].reverse()){
+        if(event.role!=='assistant'||event.kind!=='text'||!event.id)continue;
+        const time=Date.parse(event.ts);
+        if(!Number.isFinite(time)||time>ref.at||time<=best)continue;
+        const candidate=referenceRow(event.id);
+        if(candidate?.dataset.eventId!==event.id)continue;
+        best=time;row=candidate;ref.id=event.id;
+      }
+      return row;
     }
     async function jumpReference(button,ref){
       if(referenceJump||button?.getAttribute('aria-disabled')==='true')return;
@@ -1413,12 +1436,13 @@
       if(!current())return;
       const action=button||ref;referenceJump=action;button?.setAttribute('aria-busy','true');
       try{
-        let row=referenceRow(ref.id);
+        const locate=()=>ref.at===undefined?referenceRow(ref.id):stickerRow(ref);
+        let row=locate();
         while(!row&&canReadReference(ref)&&!cursors.has(before)&&cursors.size<MAX_EVENTS){
           cursors.add(before);
           const loaded=await loadEarlier();
           if(!current()||!loaded)return;
-          row=referenceRow(ref.id);
+          row=locate();
         }
         if(!row){ref.failedCursor=before;return;}
         if(ref.stickerTime){

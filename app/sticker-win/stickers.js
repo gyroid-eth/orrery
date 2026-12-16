@@ -53,7 +53,7 @@
     approval: 'Review approval in Reader',
     changed: 'Recipient changed. Check Reader.',
     invalid: 'Check the reply and files',
-    unavailable: 'Replies unavailable',
+    unavailable: 'Cannot verify recipient. Check Reader.',
   };
 
   function resolveConfigFromUrl() {

@@ -601,9 +601,20 @@ final class StickerStack: NSObject {
         arrange()
     }
 
+    private let stickerTime: String = {
+        let clock = ISO8601DateFormatter()
+        clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return clock.string(from: Date())
+    }()
+
     private func open(_ item:Note) {
         guard let agent, selected == item.id, let card = models[item.id] else { return }
-        readerAvailable = openReader(agent,item)
+        var destination = item
+        if item.forwardedFrom == nil && item.eventID == nil {
+            destination.eventID = "sticker:moment:v1"
+            destination.eventTime = stickerTime
+        }
+        readerAvailable = openReader(agent,destination)
         card.actions[0].setReaderAvailable(readerAvailable, relay:card.forwarded)
         report?(["status":readerAvailable ? "reader_requested" : "reader_unavailable","id":item.id])
     }
