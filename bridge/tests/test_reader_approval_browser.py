@@ -41,7 +41,7 @@ DSH_QUESTION = '''    ─────────────▾  📋 Question 
 
 
 @pytest.fixture
-def approval_browser(fake_pane,tmp_path,monkeypatch):
+def approval_browser(fake_pane,tmp_path,monkeypatch,request):
     if not CDP:pytest.skip('set ORRERY_CDP_URL to an existing browser')
     loop=asyncio.new_event_loop();ready=threading.Event();state={}
     async def start():
@@ -88,8 +88,14 @@ def approval_browser(fake_pane,tmp_path,monkeypatch):
             time.sleep(.03)
         raise AssertionError((expression,js("document.querySelector('.reader-approval')?.outerHTML"),fake_pane.capture(),fake_pane.keys.read_text() if fake_pane.keys.exists() else 'no keys',js('window.approvalTrace'),[getattr(s.bridge,'_approval_coordinator',None).screens for s in state['manager'].states.values()]))
     try:
+        demo = getattr(request, 'param', None) == 'demo'
+        if demo:
+            client.call('Page.addScriptToEvaluateOnNewDocument',
+                        source="window.OrreryDemoBootstrap={on:true,identity:{users:['FixtureMask']},words:[]}")
         client.call('Page.navigate',url=state['url']+'/cockpit.html')
         wait("typeof readerApproval!=='undefined'&&readerApproval!==null&&availableSessions.has('ApprovalFixture')")
+        if demo:
+            assert js("document.documentElement.dataset.demo==='on'")
         js("manualOverride.add('ApprovalFixture');requestAttach('ApprovalFixture',true)")
         wait('panes.size===1')
         js("window.approvalTrace=[];window.tracedHandle=handle;handle=msg=>{if(msg.type==='approval')approvalTrace.push(msg);tracedHandle(msg)}")
@@ -488,6 +494,176 @@ def test_unsent_preflight_can_be_reviewed_again_in_reader(approval_browser):
     enter(client)
     wait("document.querySelector('.reader-approval-main-title').textContent==='Prompt closed'")
     assert json.loads(pane.result.read_text())==dict(selected=1,key='\r')
+
+
+@pytest.mark.parametrize('approval_browser', ['normal', 'demo'], indirect=True)
+@pytest.mark.parametrize('redraw', ['cursor', 'counter'])
+def test_dsh_question_stays_actionable_during_redraws(approval_browser, redraw):
+    js, wait, _, pane, state = approval_browser
+    pane.change('Response received')
+    wait("document.querySelector('.reader-approval').hidden")
+    state['agents_override'] = [dict(name='ApprovalFixture', program='dsh', provider='deepseek',
+                                     running=True, act_state='ask', history_binding='bound')]
+    screen = '''    ─────────────▾  📋 Question 1/1   ─────────────
+    ◈ Test
+    確かめ用: A と B のどちらにしますか。
+    ❯● A
+     ○ B
+     ✎ Custom answer： Type directly…
+    ↑/↓ select · Ctrl+V paste · Type text to attach an answer · Enter submit · Esc
+    cancel · Ctrl+K to fold / click the header
+   108/131k 0.1%
+   esc to interrupt'''
+    js("""window.normalHandle=handle;
+        handle=m=>{if(m.type==='approval')window.heldCheck=m;else normalHandle(m)}""")
+    pane.change(screen)
+    wait("window.heldCheck?.state==='ready'")
+    if redraw == 'cursor':
+        # onWriteParsed forces observation even when no visible text changes.
+        js("readerApproval.observe(panes.get(activeId),true)")
+    else:
+        pane.change(screen.replace('108/131k', '109/131k'))
+        wait("""(()=>{
+          const b=panes.get(activeId).term.buffer.active;
+          return Array.from({length:b.length},(_,i)=>b.getLine(i)?.translateToString(true))
+            .some(line=>line?.includes('109/131k'));
+        })()""")
+    js("normalHandle(heldCheck);heldCheck=null")
+    wait("window.heldCheck?.state==='ready'")
+    held_at = time.monotonic()
+    assert js("document.querySelectorAll('.reader-approval-choice:enabled').length") == 3
+    assert not pane.keys.exists()
+    if redraw == 'cursor':
+        wait("""document.querySelector('.reader-approval-main-title').textContent===
+              'Couldn’t check the question. Try your choice again.'""")
+        # Allow for browser scheduling and CDP polling around the six-second deadline.
+        assert time.monotonic() - held_at < 6.5
+        assert js("document.querySelectorAll('.reader-approval-choice:enabled').length") == 3
+    # An answer supersedes the follow-up check. Its late reply cannot reopen the menu.
+    js("""handle=normalHandle;
+        document.querySelector('.reader-approval-choice.is-once').click();
+        handle(heldCheck)""")
+    wait("approvalTrace.some(m=>m.state==='sent')")
+    assert json.loads(pane.result.read_text()) == dict(selected=1, key='\r')
+
+
+def open_dsh_question(approval_browser, screen=DSH_QUESTION):
+    js, wait, _, pane, state = approval_browser
+    pane.change('Response received')
+    wait("document.querySelector('.reader-approval').hidden")
+    state['agents_override'] = [dict(name='ApprovalFixture', program='dsh', provider='deepseek',
+                                     running=True, act_state='ask', history_binding='bound')]
+    pane.change(screen)
+    button = "document.querySelector('.reader-approval-choice.is-once')"
+    wait(button + "?.disabled===false")
+    return js, wait, pane, next(iter(state['manager'].states.values())).bridge, button
+
+
+@pytest.mark.parametrize('approval_browser', ['normal', 'demo'], indirect=True)
+def test_dsh_answer_redraw_before_enter_explains_refusal_and_allows_retry(approval_browser, monkeypatch):
+    screen = 'Considering… (23m 32s · ↑ 28k · ↓ 0 tokens)\n' + DSH_QUESTION
+    js, wait, pane, bridge, button = open_dsh_question(approval_browser, screen)
+    token = js('approvalTrace.at(-1).token')
+    write, record = bridge.approval_keys_locked, bridge._record_and_broadcast
+    redrawn = asyncio.Event()
+
+    def output(target, data):
+        record(target, data)
+        if '33s' in data:
+            redrawn.set()
+
+    async def redraw_before_write(*args, **kwargs):
+        pane.change(screen.replace('32s', '33s').replace('108/131k', '109/131k'))
+        await asyncio.wait_for(redrawn.wait(), 2)
+        await write(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bridge, '_record_and_broadcast', output)
+        patch.setattr(bridge, 'approval_keys_locked', redraw_before_write)
+        js(button + ".click()")
+        wait("approvalTrace.some(m=>m.state==='refused')&&approvalTrace.at(-1).state==='ready'")
+    assert js('approvalTrace.at(-1).token') == token
+    assert not pane.keys.exists()
+    assert js(button + "?.disabled===false")
+    reason = js("approvalTrace.find(m=>m.state==='refused').message")
+    assert 'terminal redrew' in reason
+    assert js("document.querySelector('.toast.on.error')?.textContent") == reason
+    js(button + ".click()")
+    wait("approvalTrace.some(m=>m.state==='sent')")
+    assert pane.keys.read_text().splitlines() == ['[13]']
+
+
+def test_dsh_answer_capture_failure_explains_unsent_input(approval_browser, monkeypatch):
+    js, wait, pane, bridge, button = open_dsh_question(approval_browser)
+    capture = bridge.approval_capture_locked
+
+    async def fail_once(*args, **kwargs):
+        monkeypatch.setattr(bridge, 'approval_capture_locked', capture)
+        raise RuntimeError('approval target changed')
+
+    monkeypatch.setattr(bridge, 'approval_capture_locked', fail_once)
+    js(button + ".click()")
+    wait("approvalTrace.some(m=>m.state==='refused')&&approvalTrace.at(-1).state==='ready'")
+    assert not pane.keys.exists()
+    assert js(button + "?.disabled===false")
+    assert 'could not verify' in js("document.querySelector('.toast.on.error').textContent")
+
+
+@pytest.mark.parametrize('queued', [False, True])
+def test_dsh_answer_connection_loss_only_retries_known_unsent(approval_browser, queued):
+    js, wait, pane, _, button = open_dsh_question(approval_browser)
+    js("window.realSend=send;send=()=>" + json.dumps(queued))
+    js(button + ".click();send=realSend")
+    if queued:
+        js("readerApproval.disconnected()")
+        assert 'Outcome unknown' in js("document.querySelector('.toast.on.error').textContent")
+        assert not js(button)
+        assert not pane.keys.exists()
+    else:
+        assert 'not sent' in js("document.querySelector('.toast.on.error').textContent")
+        assert js(button + "?.disabled===false")
+        assert not pane.keys.exists()
+        js(button + ".click()")
+        wait("approvalTrace.some(m=>m.state==='sent')")
+        assert pane.keys.read_text().splitlines() == ['[13]']
+
+
+@pytest.mark.parametrize('failure', ['timeout', 'unavailable'])
+def test_question_recheck_recovers_without_another_redraw(approval_browser, failure, monkeypatch):
+    js, wait, _, pane, state = approval_browser
+    pane.change('Response received')
+    wait("document.querySelector('.reader-approval').hidden")
+    state['agents_override'] = [dict(name='ApprovalFixture', program='dsh', provider='deepseek',
+                                     running=True, act_state='ask', history_binding='bound')]
+    bridge = next(iter(state['manager'].states.values())).bridge
+    # A shell can be the foreground command even with a dsh question open.
+    monkeypatch.setattr(bridge, '_APPROVAL_FIELDS', bridge._APPROVAL_FIELDS.replace('#{pane_current_command}', 'zsh'))
+    screen = DSH_QUESTION.replace('     ✎', '     ○ Daily\n     ○ Weekly\n     ○ Monthly\n     ✎')
+    pane.change(screen)
+    button = "document.querySelector('.reader-approval-choice.is-once')"
+    title = "document.querySelector('.reader-approval-main-title').textContent"
+    wait(button + "?.disabled===false")
+    js("""window.normalHandle=handle;
+        handle=m=>{if(m.type==='approval')window.heldCheck=m;else normalHandle(m)}""")
+    with monkeypatch.context() as patch:
+        if failure == 'unavailable':
+            # Invalidate all three capture attempts, as output during capture does.
+            patch.setattr(bridge, '_approval_generation', lambda pane_id: object())
+        pane.change(screen.replace('108/131k', '109/131k'))
+        wait("!!window.heldCheck")
+    assert js(button + ".disabled")
+    assert js(title) == 'Checking the question. Please wait.'
+    js("handle=normalHandle")
+    if failure == 'unavailable':
+        assert js("heldCheck.state") == 'unavailable'
+        js("handle(heldCheck)")
+    wait(button + "?.disabled===false")
+    js("readerApproval.observe(panes.get(activeId),true)")
+    assert js(button + ".disabled") is False
+    assert js(title) == "Couldn’t check the question. Try your choice again."
+    assert not pane.keys.exists()
+    js(button + ".click()")
+    wait("approvalTrace.some(m=>m.state==='sent')")
 
 
 @pytest.mark.parametrize('kind,text,agent,auto_open', [

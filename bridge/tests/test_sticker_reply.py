@@ -1,4 +1,9 @@
 """Use the native reply's real composer path with isolated files, pane and transport."""
+import json
+import os
+import sys
+import tempfile
+import uuid
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,7 +18,49 @@ class StickerReply(unittest.TestCase):
     def test_demo_ready_and_pinned_reply(self):
         self.check_reply("demo")
 
-    def check_reply(self, mode):
+    @unittest.skipUnless(shutil.which("tmux"), "requires tmux")
+    def test_restart_with_same_and_recreated_session(self):
+        # Two independent backend processes, each serving its roster on a free port.
+        backend = """
+import asyncio, json, sys
+from aiohttp.test_utils import TestClient, TestServer
+import orrery_backend as ob
+from control_server import ControlConfig, TmuxControlBridge
+async def main():
+    target = ob.LegacyTargetBoundary(sys.argv[1])
+    target.prefix = sys.argv[1:]
+    async with TestClient(TestServer(ob.create_app(target, port=0))) as client:
+        async with client.get('/telemetry/sessions') as response:
+            assert response.status == 200, await response.text()
+            row, = await response.json()
+            bridge = TmuxControlBridge(ControlConfig('localhost', 0, row['session'], target))
+            print(json.dumps(dict(row, incarnation=bridge._incarnation)))
+asyncio.run(main())
+"""
+        tmux = [shutil.which("tmux"), "-L", "sticker-" + uuid.uuid4().hex]
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(HOME=home, PATH=os.environ["PATH"], PYTHONDONTWRITEBYTECODE="1")
+
+            def roster():
+                return json.loads(subprocess.check_output(
+                    [sys.executable, "-c", backend, *tmux], env=env,
+                    cwd=Path(__file__).resolve().parents[1], timeout=15))
+
+            def create():
+                subprocess.run([*tmux, "new-session", "-d", "-s", "Example", "sleep 90"],
+                               env=env, check=True, timeout=5)
+
+            try:
+                create()
+                before, after = roster(), roster()
+                subprocess.run([*tmux, "rename-session", "-t", "Example", "Old"], env=env, check=True)
+                create()
+                subprocess.run([*tmux, "kill-session", "-t", "Old"], env=env, check=True)
+                self.check_reply("restart", [before, after, roster()])
+            finally:
+                subprocess.run([*tmux, "kill-server"], env=env, timeout=5)
+
+    def check_reply(self, mode, rows=None):
         html = (Path(__file__).resolve().parents[1] / "cockpit.html").read_text(encoding="utf-8")
 
         def part(start, stop):
@@ -83,6 +130,29 @@ let rosterMailScope=null;
     assert.deepEqual(await sendStickerReply({session:a.name}),{status:'cutover'});
   }
   d.scope_mode='instance';scope();
+  if(process.argv[1]==='restart'){
+    const [before,after,replacement]=JSON.parse(process.argv[2]);
+    function load(row){
+      Object.assign(entry,row);
+      a.created=row.created;
+      selected={...pane,paneId:row.paneId,tmuxSessionId:row.sessionId,
+        tmuxSessionCreated:row.created,incarnation:row.incarnation};
+      group=[selected];delete socket.stickerEpoch;
+      return sendStickerReply({session:a.name});
+    }
+    const original=await load(before),probe=await load(after);
+    assert.equal(original.status,'ready');assert.equal(probe.status,'ready');
+    assert.notEqual(original.pin,probe.pin);
+    const reply=()=>sendStickerReply({session:a.name,pin:original.pin,text:'Yes',question:'Proceed?',files:[]});
+    assert.equal((await reply()).status,'accepted');
+    const other=await load(replacement);
+    assert.equal((await reply()).status,'changed');
+    assert.equal(sent.length,1);
+    // Native PID-change probe must distinguish route from connection signature.
+    assert.ok(probe.route && original.pin.startsWith(probe.route+':'));
+    assert.notEqual(other.route,probe.route);
+    return;
+  }
   const initial=await sendStickerReply({session:'Example'});
   assert.equal(initial.status,'ready'); assert.equal(fetches,0);
   bundled=false;
@@ -149,7 +219,17 @@ let rosterMailScope=null;
   const bound=await sendStickerReply({session:a.name});
   assert.equal(bound.status,'ready');next=[fresh];
   await check('accepted',{pin:bound.pin,files:[]});assert.equal(sent[1].target,fresh);
-  socket.stickerEpoch='new-connection';await check('changed',{pin:bound.pin});
+  socket.stickerEpoch='new-connection';
+  await check('accepted',{pin:bound.pin,files:[]});
+  availableSessions.set(a.name,entry);
+  selected={...pane,incarnation:'after-restart'};group=[selected];
+  a.mail_agent_id++;await check('changed');a.mail_agent_id--;
+  selected=second;group=[second];await check('changed');
+  selected={...pane,incarnation:'after-restart'};group=[selected];
+  pending.set(a.name,'ask');await check('approval');pending.clear();
+  await check('accepted',{files:[]});
+  assert.equal(sent.length,4);
+  group=[];selected=null;
   assert.equal(detaches,attaches);assert.equal(composerAttaching.size,0);
   // Never opened manually. A late reset after timeout must not steal focus.
   manualDetached.clear();next=null;
@@ -162,4 +242,4 @@ let rosterMailScope=null;
   assert.deepEqual(frames,['reset','add','update']);
 })().catch(e=>{console.error(e);process.exitCode=1});
 """])
-        subprocess.run(["node", "-e", script, mode], check=True, timeout=15)
+        subprocess.run(["node", "-e", script, mode, json.dumps(rows)], check=True, timeout=15)

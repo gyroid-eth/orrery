@@ -105,6 +105,7 @@
     }
     function focusBar(){bar.focus({preventScroll:true});}
     const selection=row=>[...(row.selection||[])].sort((a,b)=>a-b);
+    const blockingRequest=row=>row.pending?.background?null:row.pending;
     function paint(){
       const p=active(),row=p&&rows.get(p);
       const hadFocus=bar.contains(document.activeElement);
@@ -117,14 +118,16 @@
         }
         return;
       }
-      const data=row.data,signature=[row,row.state,row.open,data.token,data.message,data.logWarning,row.pending?.id,selection(row).join(',')];
+      const pending=blockingRequest(row);
+      const data=row.data,signature=[row,row.state,row.open,data.token,data.message,data.logWarning,row.notice,pending?.id,selection(row).join(',')];
       if(painted&&signature.every((v,i)=>v===painted[i]))return;
       painted=signature;
       const focusedChoice=document.activeElement?.dataset?.choice;
       if(focusedChoice)row.focusChoice=focusedChoice;
       const copy=requestCopy(data);
       const waiting=data.kind==='question'?'Waiting for your answer':'Approval needed';
-      setText(mainTitle,row.state==='ready'?waiting:row.state==='sending'?'Sending response…':data.message||'Approval needs terminal review');
+      const summaryTitle=data.kind==='question'&&pending?'Checking the question. Please wait.':row.notice||waiting;
+      setText(mainTitle,row.state==='ready'?summaryTitle:row.state==='sending'?'Sending response…':data.message||'Approval needs terminal review');
       setText(summary,copy.summary);
       setText(fold,row.open?'Hide details ▴':'Show details ▾');
       toggle.title=[mainTitle.textContent,data.summary||copy.summary].filter(Boolean).join(' · ');toggle.setAttribute('aria-expanded',String(row.open));
@@ -155,7 +158,7 @@
           button.classList.add('is-once');
           if(data.kind!=='question'&&data.harness!=='hermes')button.setAttribute('aria-label',choice.label+' · Allow once');
         }
-        button.disabled=Boolean(row.pending);
+        button.disabled=Boolean(pending);
         if(data.multiple){
           const on=row.selection.has(choice.id);
           button.setAttribute('aria-pressed',String(on));key.textContent=on?'✓':'○';
@@ -172,13 +175,13 @@
       if(row.open&&row.state==='ready'&&data.multiple&&data.mode==='choice'){
         const submit=document.createElement('button');submit.type='button';submit.className='oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text reader-approval-choice';
         const other=data.choices.find(choice=>choice.other);
-        submit.textContent='Submit choices';submit.disabled=!row.selection.size||row.selection.has(other?.id);
+        submit.textContent='Submit choices';submit.disabled=Boolean(pending)||!row.selection.size||row.selection.has(other?.id);
         submit.onclick=()=>answer(row,selection(row));choices.append(submit);
       }
       status.textContent=data.logWarning?'Response log could not be saved.':'';
       terminal.hidden=row.state==='ready'||row.state==='sending'||row.state==='closed';
       if(hadFocus){
-        const target=row.open&&row.state==='ready'&&!row.pending?choices.querySelector(row.wantDefaultFocus?'.is-once':'[data-choice="'+row.focusChoice+'"]'):null;
+        const target=row.open&&row.state==='ready'&&!pending?choices.querySelector(row.wantDefaultFocus?'.is-once':'[data-choice="'+row.focusChoice+'"]'):null;
         if(target){target.focus({preventScroll:true});row.wantDefaultFocus=false;}else focusBar();
       }
     }
@@ -189,22 +192,50 @@
       if(row.open&&row.state==='ready')choices.querySelector('.is-once')?.focus({preventScroll:true});
       else toggle.focus({preventScroll:true});
     };
-    function transmit(row,payload,resolve){
-      const id='approval-'+(++sequence);row.pending={id,type:payload.type,resolve};paint();
-      const failed=()=>{
+    function recoverCheck(row){
+      if(row.pending?.type!=='approval-inspect'||row.state!=='ready'||row.data.kind!=='question'||!row.candidate)return false;
+      // Keep the original token. The bridge revalidates the live question on
+      // every answer. Never retry a possibly delivered answer automatically.
+      clearTimeout(row.timer);row.pending=null;row.dirty=false;
+      row.notice='Couldn’t check the question. Try your choice again.';
+      paint();return true;
+    }
+    const dshQuestion=row=>row.data.kind==='question'&&row.data.harness==='dsh';
+    function transmit(row,payload,resolve,background=false){
+      const id='approval-'+(++sequence);row.pending={id,type:payload.type,resolve,background};paint();
+      const failed=(unsent=false)=>{
+        if(recoverCheck(row))return;
+        if(unsent&&payload.type==='approval-answer'&&dshQuestion(row)){
+          // send() returned false before socket.send. The original token
+          // still has to pass the bridge checks on a manual retry.
+          clearTimeout(row.timer);row.pending=null;row.state='ready';
+          row.notice='Response not sent — reconnect and try again.';
+          root.showToast?.(row.notice,true);
+          resolve?.('refused');paint();return;
+        }
         clearCloseTimer(row);
         row.pending=null;row.state=payload.type==='approval-answer'?'unknown':'unavailable';
         setWait(row);
         row.data={...row.data,message:payload.type==='approval-answer'?'Outcome unknown — check terminal':'Pane unavailable'};
+        if(row.state==='unknown'&&dshQuestion(row))root.showToast?.(row.data.message,true);
         dismissUnavailable(row);
         resolve?.('unknown');paint();
       };
-      if(!send({...payload,paneId:row.pane.meta.paneId,session:row.pane.session,requestId:id})){failed();return;}
+      try{
+        const queued=send({...payload,paneId:row.pane.meta.paneId,session:row.pane.session,requestId:id});
+        if(!queued){failed(queued===false);return;}
+      }catch{failed();return;}
       clearTimeout(row.timer);
       row.timer=setTimeout(()=>{if(row.pending?.id===id)failed();},6000);
     }
     function answer(row,choice,text,resolve){
-      if(row.state!=='ready'||row.pending||active()!==row.pane){resolve?.('refused');return;}
+      if(row.state!=='ready'||blockingRequest(row)||active()!==row.pane){
+        if(active()!==row.pane){
+          refresh();
+          root.showToast?.('The active agent changed. Open the original question to answer.',true);
+        }
+        resolve?.('refused');return;
+      }
       clearCloseTimer(row);
       row.state='sending';
       if(row.data.kind!=='question')setWait(row);
@@ -226,14 +257,16 @@
       const selected=row.data.multiple&&choice!==0?[...new Set([...selection(row),choice])].sort((a,b)=>a-b):choice;
       return new Promise(resolve=>answer(row,selected,text,resolve));
     }
-    function observe(p,force=false){
+    function observe(p,force=false,followUp=false){
       if(!p||!p.term||!p.host?.isConnected)return;
       const row=record(p);
       if(p.host.dataset.snapshot==='pending')return;
       const buffer=p.term.buffer.active,lines=[];
       for(let i=buffer.baseY;i<Math.min(buffer.length,buffer.baseY+p.term.rows);i++)lines.push(buffer.getLine(i)?.translateToString(true)||'');
       const text=lines.join('\n');
-      if(row.seen===text&&!force)return;
+      // onWriteParsed also fires for cursor-only output. Rechecking an
+      // unchanged question on each write can keep its choices disabled.
+      if(row.seen===text&&(!force||(row.state==='ready'&&row.data.kind==='question')))return;
       row.seen=text;
       row.candidate=/Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads| needs your input|to submit answer|tab to add notes \| enter to|tab or esc to clear notes \| enter to|📋 Question |Navigate · enter Select · esc Skip|space Toggle · enter Submit · esc Skip|enter Submit · esc Back/.test(text)||
         /(?:^|\n) {0,6}[›❯>] ?[1-9]\. \S/.test(text)||
@@ -248,15 +281,23 @@
         if(!['none','closed'].includes(row.state))transmit(row,{type:'approval-inspect'});
         paint();return;
       }
-      transmit(row,{type:'approval-inspect'});
+      // A redraw during every inspect can otherwise renew the disabled state
+      // indefinitely. An answer supersedes this follow-up by request ID and
+      // the bridge checks the token against the live question before input.
+      const background=followUp&&row.state==='ready'&&row.data.kind==='question'&&row.data.harness==='dsh';
+      transmit(row,{type:'approval-inspect'},undefined,background);
     }
     function receive(message){
       if(message.type!=='approval')return;
       const p=[...getPanes()].find(p=>p.meta.paneId===message.paneId&&p.session===message.session);
       const row=p&&rows.get(p);
       if(!row||row.pending?.id!==message.requestId)return;
+      if(message.state==='unavailable'&&recoverCheck(row))return;
+      row.notice='';
       const {type,resolve}=row.pending;
       const recheckQuestion=type==='approval-answer'&&message.state==='refused'&&row.data.kind==='question';
+      const dshAnswer=type==='approval-answer'&&dshQuestion(row);
+      if(dshAnswer&&message.state!=='sent')root.showToast?.(message.message||'Outcome unknown — check terminal',true);
       clearTimeout(row.timer);row.pending=null;
       const previous=row.state;
       if(message.state==='ready'&&message.token!==row.data.token){
@@ -277,7 +318,9 @@
       if(row.state==='none'){row.open=false;row.selection=new Set();}
       if((row.state==='sent'||row.state==='closed')&&previous!==row.state)row.open=false;
       if(message.state==='changed'){row.open=false;row.seen='';}
-      if(message.state==='refused'&&message.retryable)row.open=false;
+      // A refused write can leave the same token valid. Keep the choices
+      // expanded so the existing inspection can restore them for a manual retry.
+      if(message.state==='refused'&&message.retryable&&!dshAnswer)row.open=false;
       dismissUnavailable(row);
       paint();
       if(row.state==='sent'){
@@ -290,7 +333,10 @@
         row.closeTimer=setTimeout(()=>{if(row.state==='closed'){dismiss(row);paint();}},closeDelayMs);
       }
       // Check the current screen before changing the wait after a refused question answer.
-      if(row.dirty||message.state==='changed'||recheckQuestion){row.dirty=false;observe(p,true);}
+      if(row.dirty||message.state==='changed'||recheckQuestion){
+        // A redraw seen during the request has not been inspected yet.
+        row.dirty=false;row.seen=null;observe(p,true,true);
+      }
     }
     function forget(p){
       const row=rows.get(p);
@@ -301,6 +347,7 @@
     function refresh(){paint();observe(active());}
     function disconnected(){
       for(const row of rows.values()){
+        if(row.state==='sending'&&dshQuestion(row))root.showToast?.('Connection lost. Outcome unknown — check terminal',true);
         clearTimeout(row.timer);clearCloseTimer(row);row.pending?.resolve?.('unknown');row.pending=null;
         setWait(row);
         if(row.state==='none'||row.state==='closed'){row.state='none';row.open=false;row.data={};row.selection=new Set();continue;}
