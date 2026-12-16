@@ -12,7 +12,8 @@ struct StickerIdentity {
         "thinking-machines":"thinking-machines"
     ]
     var face: NSImage?
-    let photo: Bool
+    private(set) var photo: Bool
+    let bundledFile: String?
     let logo: NSImage?
     let initials: String
 
@@ -26,13 +27,6 @@ struct StickerIdentity {
     static var preferencesURL: URL {
         let path = ProcessInfo.processInfo.environment["ORRERY_PREFS_PATH"] ?? "~/.orrery/prefs.json"
         return URL(fileURLWithPath:(path as NSString).expandingTildeInPath)
-    }
-
-    static func prefersPhoto(_ url: URL) -> Bool {
-        guard let data = try? Data(contentsOf:url),
-              let root = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
-              let prefs = root["prefs"] as? [String:Any] else { return false }
-        return prefs["oc-settings-portrait-style"] as? String == "photo"
     }
 
     typealias Assets = (portraits:[URL], marks:URL?, photo:Bool)
@@ -51,10 +45,12 @@ struct StickerIdentity {
 
     init(agent: String, provider: String?, assets: Assets, inferProvider: Bool = true) {
         let lower = agent.lowercased()
-        let image = assets.portraits.lazy.filter { file in
+        let file = assets.portraits.lazy.filter { file in
             let key = file.deletingPathExtension().lastPathComponent.lowercased()
             return file.pathExtension == "png" && (lower.hasSuffix(key) || (key == "galileo" && lower.hasSuffix("galilei")))
-        }.max { $0.lastPathComponent.count < $1.lastPathComponent.count }.flatMap(NSImage.init(contentsOf:))
+        }.max { $0.lastPathComponent.count < $1.lastPathComponent.count }
+        bundledFile = file?.lastPathComponent
+        let image = file.flatMap(NSImage.init(contentsOf:))
         face = image
         photo = assets.photo && image != nil
         let key = Self.provider(provider, env: inferProvider ? ProcessInfo.processInfo.environment : [:])
@@ -69,6 +65,11 @@ struct StickerIdentity {
         }
         let capitals = agent.filter { $0.isUppercase }
         initials = String((capitals.count > 1 ? capitals : agent).prefix(2)).uppercased()
+    }
+
+    mutating func switchPortrait(_ image: NSImage, photo: Bool) {
+        face = image
+        self.photo = photo
     }
 
     func draw(accent: NSColor) {

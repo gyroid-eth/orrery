@@ -180,8 +180,9 @@ Each listed output is cropped, grayscale-converted, auto-contrasted, and resized
 - Source SHA-1: `09fa82d5949fcb1feccac7613db8fa85c8d5fd24`
 - License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)
 - Artist: MRC Laboratory of Molecular Biology
-- Credit: This file was derived from: Rosalind Franklin.jpg:
+- Credit: MagentaGreen [retouched the photograph](https://commons.wikimedia.org/wiki/File:Rosalind_Franklin_%28retouched%29.jpg) by adjusting exposure and contrast, reducing compression artifacts, adding grain, converting to grayscale, cropping to multiples of eight pixels and saving at Photoshop quality 12.
 - Changes: crop; grayscale; autocontrast; resize to 256 px and 64 px PNG.
+- The adapted 256 px and 64 px PNGs are distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0).
 
 ## Galileo
 
@@ -422,6 +423,7 @@ Each listed output is cropped, grayscale-converted, auto-contrasted, and resized
 - Artist: Unknown authorUnknown author
 - Credit: Oregon State University [1]
 - Changes: crop; grayscale; autocontrast; resize to 256 px and 64 px PNG.
+- The adapted 256 px and 64 px PNGs are distributed under [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0).
 
 ## Planck
 

@@ -165,7 +165,8 @@ final class StickerStack: NSObject {
             guard let self else { return }
             if self.unfolded != nil { self.toggleFold() } else { self.gather() }
         }
-        let assets = StickerIdentity.assets(photo:StickerIdentity.prefersPhoto(StickerIdentity.preferencesURL))
+        StickerMask.shared.observe(StickerIdentity.preferencesURL)
+        let assets = StickerIdentity.assets(photo:StickerMask.shared.photo)
         var identities = [String:StickerIdentity]()
         for item in items {
             let peer = item.forwardedFrom
@@ -225,6 +226,18 @@ final class StickerStack: NSObject {
     }
     @objc private func redrawLabels() {
         let mask = StickerMask.shared
+        // Only replace bundled portraits. Keep reply-supplied custom faces.
+        var images = [String:NSImage]()
+        var variants: [URL]?
+        for model in models.values where model.face.photo != mask.photo {
+            guard let file = model.face.bundledFile else { continue }
+            if images[file] == nil {
+                if variants == nil { variants = StickerIdentity.assets(photo:mask.photo).portraits }
+                let source = variants?.first { $0.lastPathComponent == file }
+                images[file] = source.flatMap(NSImage.init(contentsOf:))
+            }
+            if let image = images[file] { model.face.switchPortrait(image,photo:mask.photo) }
+        }
         configureHeader()
         header.contentView?.needsDisplay = true
         for item in items {
@@ -704,7 +717,6 @@ final class StickerStack: NSObject {
     }
 
     func show() throws {
-        StickerMask.shared.observe(StickerIdentity.preferencesURL)
         arrange(at:try reserveBatch())
         for panel in cards.values { panel.orderFrontRegardless() }
         header.orderFrontRegardless()

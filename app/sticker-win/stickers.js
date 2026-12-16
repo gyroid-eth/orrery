@@ -133,8 +133,9 @@
   }
 
   // The sticker WebView shares the cockpit origin and its synced preferences.
+  const portraitKey = 'oc-settings-portrait-style';
   function usePhoto() {
-    try { return global.localStorage.getItem('oc-settings-portrait-style') === 'photo'; }
+    try { return global.localStorage.getItem(portraitKey) === 'photo'; }
     catch (_) { return false; }
   }
 
@@ -151,6 +152,15 @@
     const dir = usePhoto() ? config.portraitsBase.replace(/portraits_px\/?$/, 'portraits_64/') : config.portraitsBase;
     return bundled ? `${ensureSlash(dir)}${bundled}.png` : null;
   }
+
+  global.addEventListener('storage', event => {
+    if (event.key !== portraitKey && event.key !== null) return;
+    for (const img of root.querySelectorAll('.sticker-avatar-img')) {
+      if (!img.bundledPortrait) continue;
+      img.style.imageRendering = usePhoto() ? 'auto' : '';
+      img.src = resolvePortraitFile(img.bundledPortrait);
+    }
+  });
 
   function resolveProviderLogo(provider) {
     if (!provider) return null;
@@ -1507,9 +1517,9 @@
     const neutralIdentity = peerOnly || (forwarded && !maker);
     const displayAgent = forwarded ? item.forwardedFrom : (shownAgentName() || 'ORRERY');
     const faceBlocked = state.demo.active && state.demo.blocked;
-    const faceUrl = (faceBlocked || neutralIdentity)
-      ? null
-      : (item.faceDataUrl || item.faceUrl || (!forwarded && item.face ? `data:image/png;base64,${item.face}` : resolvePortraitFile(forwarded ? item.forwardedFrom : state.agent)));
+    const sender = forwarded ? item.forwardedFrom : state.agent;
+    const supplied = item.faceDataUrl || item.faceUrl || (!forwarded && item.face && `data:image/png;base64,${item.face}`);
+    const faceUrl = faceBlocked || neutralIdentity ? null : supplied || resolvePortraitFile(sender);
     const logoUrl = resolveProviderLogo(maker);
     const initials = computeInitials(displayAgent);
     const { description, command } = splitDetail(item.detail);
@@ -1533,7 +1543,8 @@
     if (faceUrl) {
       const img = document.createElement('img');
       img.className = 'sticker-avatar-img';
-      if (usePhoto() && matchBundledPortrait(stripPeerSuffix(forwarded ? item.forwardedFrom : state.agent))) img.style.imageRendering = 'auto';
+      if (!supplied) img.bundledPortrait = matchBundledPortrait(stripPeerSuffix(sender));
+      if (img.bundledPortrait && usePhoto()) img.style.imageRendering = 'auto';
       img.alt = '';
       img.draggable = false;
       img.src = faceUrl;

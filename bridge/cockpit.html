@@ -8260,12 +8260,12 @@ function paintProviderLogo(logo,agent){
   }
   return {provider,local};
 }
-function paintAgentPortrait(face,name,rosterOverride=null){
+function paintAgentPortrait(face,name,rosterOverride=null,src=null){
   const remote=remoteTabs.get(name);
   const portraitName=remote?remote.name:stripPeerSuffix(name);
   setText(face.querySelector('.ini'),portraitName[0]||'?');
   const img=face.querySelector('img');
-  const src=remote
+  src??=remote
     ?remotePortraitUrl(remote.machine,remote.name)
     :portraitUrlForParty(rosterOverride||name,null,{v:4,hi:true});
   const fallback=remote
@@ -8295,7 +8295,7 @@ function conversationAvatar(name,model,existing=null,rosterOverride=null){
     const logo=document.createElement('img');logo.className='provider-logo';logo.alt='';badge.appendChild(logo);
     const pill=document.createElement('span');pill.className='pill eng';pill.hidden=true;avatar.append(face,badge,pill);
   }
-  paintAgentPortrait(avatar.querySelector('.face'),name,rosterOverride);
+  paintAgentPortrait(avatar.querySelector('.face'),name,rosterOverride,portraitSrc);
   paintRosterProvider(avatar,identity);avatar.querySelector('.pill.eng').hidden=true;
   avatar.dataset.readerIdentity=signature;
   return avatar;
@@ -12351,11 +12351,17 @@ function bundledPortraitName(name){
   return Boolean(lowered)&&BUNDLED_PORTRAIT_ENDINGS.some(ending=>lowered.endsWith(ending));
 }
 let portraitStyle='pixel';
+// One cache key per bundled face across tabs, rows, Reader, picker and graphs.
+function bundledPortraitUrl(name){
+  const encoded=encodeURIComponent(name);
+  return portraitStyle==='photo'
+    ?'/telemetry/portrait?v=4&name='+encoded+'&hi=1'
+    :'/telemetry/portrait?v=4&style=pixel&name='+encoded;
+}
 function localPortraitUrl(name,options={}){
   const baseName=stripPeerSuffix(name);
   if(!baseName)return '';
-  // Share one cache key across tabs, rows, Reader, picker and graphs.
-  if(bundledPortraitName(baseName))options=portraitStyle==='photo'?{hi:true}:{style:'pixel'};
+  if(bundledPortraitName(baseName))return bundledPortraitUrl(baseName);
   const v=options?.v!=null?options.v:4;
   const params=['v='+encodeURIComponent(String(v))];
   if(options?.style)params.push('style='+encodeURIComponent(String(options.style)));
@@ -12363,15 +12369,14 @@ function localPortraitUrl(name,options={}){
   if(options?.hi)params.push('hi=1');
   return '/telemetry/portrait?'+params.join('&');
 }
-// `options` sizes a bundled face (the roster's 256px one by default); the
-// relay takes only the name.
-function remotePortraitUrl(peerSlugOrTab,agentName='',options={v:4,hi:true}){
+// Bundled faces are local on every machine. The relay takes only the name.
+function remotePortraitUrl(peerSlugOrTab,agentName=''){
   const isObj=peerSlugOrTab&&typeof peerSlugOrTab==='object';
   const rawPeer=isObj?(peerSlugOrTab.machine||peerSlugOrTab.machineSlug||peerSlugOrTab.peerLabel||peerSlugOrTab.peer_label||peerSlugOrTab.slug||peerSlugOrTab.machine_slug||''):peerSlugOrTab;
   const rawName=isObj?(peerSlugOrTab.name||agentName||''):agentName;
   const peerSlug=String(rawPeer||'').trim();
   const baseName=stripPeerSuffix(rawName);
-  if(bundledPortraitName(baseName))return localPortraitUrl(baseName,options);
+  if(bundledPortraitName(baseName))return bundledPortraitUrl(baseName);
   if(!baseName||!PEER_SLUG_RE.test(peerSlug))return '';
   return '/telemetry/peer-relay/'+encodeURIComponent(peerSlug)+'/view/portrait?name='+encodeURIComponent(baseName);
 }
@@ -12415,7 +12420,7 @@ function resolvePortraitParty(partyOrName,machineOrOptions=null,maybeOptions=nul
   if(!resolvedMachine&&machineSuffix){
     const tab=remoteTabs.get(rawName);
     if(tab){
-      const relay=remotePortraitUrl(tab.machine,tab.name||baseName,opts);
+      const relay=remotePortraitUrl(tab.machine,tab.name||baseName);
       if(relay)tabRelay=relay;
     }
     resolvedMachine=findMachineInSnapshot(snap,machineSuffix);
@@ -12446,7 +12451,7 @@ function portraitUrlForParty(partyOrName,machineOrOptions=null,maybeOptions=null
   if(!baseName)return '';
   if(tabRelay)return tabRelay;
   if(!isRemote)return localPortraitUrl(baseName,opts);
-  return remotePortraitUrl(rawPeer,baseName,opts);
+  return remotePortraitUrl(rawPeer,baseName);
 }
 function portraitFallbackUrlForParty(partyOrName,machineOrOptions=null,maybeOptions=null){
   const {baseName,isRemote,opts}=resolvePortraitParty(partyOrName,machineOrOptions,maybeOptions);
@@ -12586,10 +12591,10 @@ function bundledNameFromUrl(url){
   const name=new URLSearchParams(url.split('?')[1]).get('name');
   return bundledPortraitName(name)?name:'';
 }
-function applyPortraitSource(el,primaryUrl,fallbackUrl='',{svg=false,onHide=null}={}){
+function applyPortraitSource(el,primaryUrl,fallbackUrl='',{svg=false,onHide=null,artName=''}={}){
   if(!el)return;
-  const artName=svg?bundledNameFromUrl(primaryUrl):'';
-  const primary=artName?localPortraitUrl(artName):String(primaryUrl||'');
+  if(svg&&!artName)artName=bundledNameFromUrl(primaryUrl);
+  const primary=artName?bundledPortraitUrl(artName):String(primaryUrl||'');
   const rawFallback=String(fallbackUrl||'');
   const effectivePrimary=primary||rawFallback;
   const effectiveFallback=(primary&&rawFallback&&primary!==rawFallback)?rawFallback:'';
@@ -13498,13 +13503,13 @@ window.addEventListener('storage',event=>{
     // Refresh mounted faces once per change, including cached Reader nodes.
     for(const el of document.querySelectorAll('img[src^="/telemetry/portrait?"],image[href^="/telemetry/portrait?"]')){
       const svg=el.localName==='image';
-      const attr=svg?'href':'src';
-      const name=bundledNameFromUrl(el.getAttribute(attr));
-      if(!name)continue;
-      const url=localPortraitUrl(name);
-      if(el.hasAttribute('data-portrait-primary'))applyPortraitSource(el,url,'',{svg});
-      else el.setAttribute(attr,url);
+      const url=el.getAttribute(svg?'href':'src');
+      const artName=bundledNameFromUrl(url);
+      if(!artName)continue;
+      if(svg||el.hasAttribute('data-portrait-primary'))applyPortraitSource(el,url,'',{svg,artName});
+      else el.src=bundledPortraitUrl(artName);
     }
+    document.dispatchEvent(new CustomEvent('oc:portrait-style-changed'));
   }
   function sync(){
     let value;

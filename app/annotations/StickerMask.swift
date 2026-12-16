@@ -17,6 +17,7 @@ final class StickerMask {
     private var watcher: DispatchSourceFileSystemObject?
     private var labels = [String:String]()
     private(set) var blocked = false
+    private(set) var photo = false
     static let changed = Notification.Name("StickerMaskChanged")
 
     private static func compile(_ value:State) -> JSValue? {
@@ -37,10 +38,17 @@ final class StickerMask {
     }
 
     func load(_ data: Data?, unreadable: Bool = false) {
-        // Unrelated preference values need not be strings. Read only the
-        // shared key, matching read_prefs in the cockpit backend.
+        // Demo and portrait preferences share one file and watcher.
         let root = data.flatMap { try? JSONSerialization.jsonObject(with:$0) } as? [String:Any]
         let prefs = root?["prefs"] as? [String:Any]
+        let wasPhoto = photo
+        if !unreadable && (data == nil || prefs != nil) {
+            photo = prefs?["oc-settings-portrait-style"] as? String == "photo"
+        }
+        var notify = photo != wasPhoto
+        defer {
+            if notify { NotificationCenter.default.post(name:Self.changed,object:self) }
+        }
         let raw = prefs?["orrery.demo.shared.v1"]
         let next = (raw as? String).flatMap { try? JSONDecoder().decode(State.self,from:Data($0.utf8)) }
         if let next, next.version == 1 {
@@ -58,7 +66,7 @@ final class StickerMask {
             mask = nil
         }
         labels.removeAll()
-        NotificationCenter.default.post(name:Self.changed,object:self)
+        notify = true
     }
 
     // Cockpit replaces prefs.json atomically. Re-arm on the new inode before
