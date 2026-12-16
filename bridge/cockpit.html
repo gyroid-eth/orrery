@@ -8197,7 +8197,8 @@ function rosterProviderKey(agent){
   // Backend identity or explicit locality selects the local presentation.
   // Use the resolved model ID, never the adapter/program or profile nickname.
   if(rosterIsLocal(agent)){
-    return window.orreryLocalModelMaker(String(agent.model_raw||agent.model||''));
+    const maker=window.orreryLocalModelMaker(String(agent.model_raw||agent.model||''));
+    return maker==='deepseek'&&window.AGENTSTACK_DSH_ENABLED!==true?'':maker;
   }
   if(Object.hasOwn(alias,provider))return alias[provider];
   const model=String(agent.model||'').toLowerCase();
@@ -18631,6 +18632,17 @@ const openMailFilePreview=(()=>{
 <script src="context_rotation.js"></script>
 <script src="machine_resources.js"></script>
 <script>
+window.AGENTSTACK_DSH_ENABLED=false;
+async function loadLocalDeepSeekLogo(){
+  let response;
+  try{
+    response=await fetch('/telemetry/assets/deepseek.svg',{cache:'no-store',redirect:'error'});
+  }catch{return;}
+  if(response.status!==200||!/^image\/svg\+xml(?:;|$)/i.test(response.headers.get('Content-Type')))return;
+  window.AGENTSTACK_DSH_ENABLED=true;
+  renderRoster();
+}
+void loadLocalDeepSeekLogo();
 /* The Reader loads its view and starts history reads only when enabled. */
 const conversationView=(()=>{
   const key='oc-term-conversation-enabled',setting=document.getElementById('conversationEnabled');

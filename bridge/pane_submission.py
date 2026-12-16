@@ -62,6 +62,15 @@ CLAUDE_QUEUE_HINT = 'Press up to edit queued messages'
 CLAUDE_INTERRUPT_HINT = ' · esc to interrupt'
 CLAUDE_ACTIVE_SPINNER = re.compile(r'^[✢✳✶✻✽] [A-Z][\w -]*…(?: \([^)]*\))?$')
 CLAUDE_SPINNER_STYLE = re.compile(rf'^(?:{SGR.pattern})+[✢✳✶✻✽]')
+# Claude also cycles through ordinary list markers. Require live counters
+# on these frames so styled bullets in a completed reply don't enable Enter.
+CLAUDE_DURATION = r'(?:\d+h )?(?:\d+m )?\d+s'
+CLAUDE_COUNTERS = rf' [A-Z][\w -]*… \({CLAUDE_DURATION} · [↓↑] \d+(?:\.\d+)?k? tokens?'
+CLAUDE_TIMED_LABEL = CLAUDE_COUNTERS + r'(?: · [^)]*)?\)'
+CLAUDE_TIMED_SPINNER = re.compile(r'[*·]' + CLAUDE_COUNTERS + rf'(?: · thought for {CLAUDE_DURATION})?\)')
+CLAUDE_UPDATE_NOTICE = re.compile(r' *✔ Update installed · (?:/restart to apply|Restart to update|Restart to u…)')
+# tmux may reset the previous row's background before painting the glyph.
+CLAUDE_TIMED_STYLE = re.compile(r'^\x1b\[38;5;174m(?:\x1b\[49m)?[*·]\x1b\[39m ')
 CLAUDE_SPINNER_TIP = re.compile(r'^\s+[⎿└]\s+Tip:\s+\S')
 CLAUDE_SUGGESTION = re.compile(r'^[  ]*\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m[^\x1b]+(?:\x1b\[(?:0|22)?m[  ]*)?$')
 CLAUDE_CURSOR_HINT = re.compile(
@@ -1025,7 +1034,7 @@ def _agy_running(above, tail, *, menu):
             and AGY_TOOL_RUNNING.fullmatch(tail[1]) is not None)
 
 
-def _claude_running(lines, plain, start, tail, *, pasted_draft):
+def _claude_running(lines, plain, start, tail, *, pasted_draft, pane_width):
     if any(CLAUDE_INTERRUPT_HINT in row
            or (row.endswith('…') and (hint_start := row.rfind(' · esc')) >= 0
                and CLAUDE_INTERRUPT_HINT.startswith(row[hint_start:-1]))
@@ -1036,9 +1045,23 @@ def _claude_running(lines, plain, start, tail, *, pasted_draft):
     # A typed draft hides the cancel hint in Claude Code 2.1.341. A tip
     # between the spinner and editor can occupy two rows in a narrow pane.
     for index in range(start - 2, max(-1, start - 6), -1):
-        if not (CLAUDE_ACTIVE_SPINNER.fullmatch(plain[index].strip()) and CLAUDE_SPINNER_STYLE.match(lines[index])):
+        row = plain[index].strip()
+        list_marker = row.startswith(('*', '·'))
+        if list_marker:
+            if not (CLAUDE_TIMED_SPINNER.fullmatch(row) and CLAUDE_TIMED_STYLE.match(lines[index])):
+                continue
+        elif not (CLAUDE_ACTIVE_SPINNER.fullmatch(row) and CLAUDE_SPINNER_STYLE.match(lines[index])):
             continue
         following = [row for row in plain[index + 1:start - 1] if row.strip()]
+        if list_marker and len(following) == 2:
+            if following[1].lstrip().startswith(('Hooks', CLAUDE_QUEUE_HINT)):
+                return False
+            if _row_width(following[0]) != pane_width or plain[index + 1:index + 3] != following:
+                return False
+        # Match the dashboard's update notices, but require counters even
+        # on decorative frames before authorizing Enter without a cancel hint.
+        if len(following) == 1 and CLAUDE_UPDATE_NOTICE.fullmatch(following[0].rstrip()):
+            return re.fullmatch(CLAUDE_TIMED_LABEL, row[1:]) is not None
         return not following or (len(following) <= 2 and CLAUDE_SPINNER_TIP.match(following[0]) is not None
                                  and (len(following) == 1 or following[1].startswith('     ')))
     return False
@@ -1361,7 +1384,7 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
             (flat_busy and not steer)
             or (hermes_busy and _hermes_running(lines, plain, start, steer=steer))
             or (editor == 'claude' and _claude_running(
-                lines, plain, start, tail, pasted_draft=bool(steer and framed and draft)))
+                lines, plain, start, tail, pasted_draft=bool(steer and framed and draft), pane_width=pane_width))
             or (editor == 'codex' and _codex_running(plain[max(0,start-16):start], steer=steer))
             or (editor == 'dsh' and 'esc to interrupt' in tail[1:])
             or (editor == 'agy' and _agy_running(above, tail, menu=menu))
