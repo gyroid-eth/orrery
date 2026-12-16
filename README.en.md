@@ -67,8 +67,8 @@ Click any image to open it full size.
   </tr>
   <tr>
     <td colspan="2" align="center" valign="top">
-      <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="Reply to a sticker over Preview, open the updated PDF from Finder, then reorder and fold stickers from agents on three computers"></a><br>
-      <strong>7. Reply from a desktop sticker (Mac)</strong> — Answer an agent’s question with text or files without leaving the app you’re using.
+      <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="Reply in place to a sticker sent by an agent, then reorder multiple stickers and fold them to the screen edge"></a><br>
+      <strong>7. Async stickers that come to you and wait</strong> — Instead of checking in to ask what needs a decision, agents send stickers that stay until you reply (Mac &amp; Windows).
     </td>
   </tr>
 </table>
@@ -190,17 +190,17 @@ Learn more: [Use ORRERY on a phone](docs/en/mobile.md) · [Steer a working agent
 </details>
 
 <details>
-<summary><strong>7. Reply from a sticker on your Mac</strong></summary>
+<summary><strong>7. Let agents bring decisions to you—and reply on your own schedule</strong></summary>
 
-While you’re reviewing a PDF in Preview, a sticker asks “Should I add last month’s figures to the chart?” Reply “Yes, as a dashed line” without opening the agent’s tab in ORRERY. [Watch the demo](docs/images/guides/desktop-stickers.gif)
+You are not always watching your agents. Until now, you had to go check in and ask, “Where are things?” or “Anything waiting on my call?” With desktop stickers, agents reach out when they need a decision, and you answer whenever it suits you. Because stickers stay visible until you reply or click `×`, you can step away or go out and work through the accumulated decisions together when you return. They float over whatever app you already have open, on both **Mac** and **Windows**. [Watch the demo](docs/images/guides/desktop-stickers.gif)
 
-- **Reply now.** For an agent on the same Mac, use the paperclip to attach files and press `⌘Return` to send. If you use legacy Mail, complete the [Mail cutover](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md) to enable replies and attachments.
-- **Come back later.** Drag a portrait to reorder the cards or fold the stack to the screen edge with the button on the right of the header. Click the count to restore your drafts. Closing a sticker or letting it expire never answers or approves anything.
-- **Get an answer on a sticker.** Pick `/sticker` in ORRERY’s prompt suggestions and ask “Will this change require a restart?” The sticker shows the conclusion and the full answer stays in chat.
+- **They wait until you are ready**: Stickers never steal focus from your active app and do not expire on a timer, sleep, or display/Space changes. Drag a portrait to reorder cards, pull sideways to detach and snap them together, or fold the stack into an edge count badge with the header button (click the badge to restore positions and drafts). Folding or clicking `×` never answers or approves anything—handle approvals in Reader.
+- **Reply on the spot when you return**: Open a card, type your answer, and send with `⌘Return` on Mac or `Ctrl+Enter` on Windows (or the send button; pressing Enter to confirm Japanese or other IME input does not send). You can reply even with the agent’s tab closed in ORRERY, and while **Demo mode** (which masks names and text for screen sharing) is on. On Mac, use the paperclip to attach files (attachments are disabled on Windows stickers). If you still use the older Mail setup, complete the [Mail cutover](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md) to enable replies (and attachments on Mac).
+- **Ask for an answer on a sticker too**: Pick `/sticker` (`$sticker` in Codex) in ORRERY’s composer and ask your question. The conclusion arrives on a sticker while the full answer stays in chat.
 
-Stickers currently appear **only on Mac**. [Set up forwarding in Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) to receive stickers from other machines on your Mac. Forwarded stickers are read-only. Reply in the original conversation.
+On Windows, stickers appear only when the Windows ORRERY app is running and the sender is verified (otherwise they fall back to normal notifications). Stickers delivered from another machine over [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) are read-only—reply in the sending agent’s conversation.
 
-See [how to use stickers and open Reader](docs/en/computer-use.md#group-questions-on-the-desktop).
+See [how stickers work on Mac and Windows](docs/en/computer-use.md#group-questions-on-the-desktop).
 
 </details>
 
