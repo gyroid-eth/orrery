@@ -1117,7 +1117,7 @@
       const rt = getRuntime(id);
       if (rt.closing) return;
       rt.closing = true;
-      // Never show a successful dismissal before the durable removal.
+      // Wait for the native stack to process the dismissal.
       closeNative(id).then(() => dismissCard(id, false)).catch(() => {
         rt.closing = false;
         setFileUnavailable(id, 'Could not dismiss. Try again.');
@@ -1981,7 +1981,7 @@
     const rt = getRuntime(id);
     rt.picking = false;
     if (state.oneList && status === 'accepted') {
-      dismissCard(id);
+      dismissCard(id, false);
       return;
     }
     if (status === 'accepted') {

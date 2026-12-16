@@ -1021,10 +1021,6 @@ impl StickerSession {
         &self.routes[&self.items[0].id].request.request_id
     }
 
-    pub fn request_for(&self, id: &str) -> Option<&ShowRequest> {
-        Some(self.routes.get(id)?.request.as_ref())
-    }
-
     pub fn item(&self, id: &str) -> Option<&StickerItem> {
         self.items.iter().find(|item| item.id == id)
     }

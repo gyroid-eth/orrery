@@ -38,11 +38,9 @@ health() {
     token=$(curl --noproxy '*' --fail --silent --max-time 3 -X POST \
         -H 'Content-Type: application/json' -d '{}' \
         "http://127.0.0.1:$port/telemetry/sticker/main-token" 2>/dev/null || true)
-    if [[ -n "$token" ]]; then
-        printf '%s\0%s\0%s\0%s' "$plan" "$root" "$response" "$token"
-    else
-        printf '%s\0%s\0%s' "$plan" "$root" "$response"
-    fi
+    # Report the actual defaults chosen by WSL even when no override was set.
+    printf '%s\0%s\0%s\0%s\0%s\0%s' "$plan" "$root" "$response" "$token" \
+        "${WSL_DISTRO_NAME:-}" "$(id -un)"
 }
 
 if health; then

@@ -442,7 +442,8 @@ fn show_request(
             // Persist before the card can be dismissed. Storage failures must
             // not prevent a new question from reaching the desktop.
             saved = pending_dir(&app).ok().filter(|dir| {
-                sticker_pending::save(dir, &parsed, original).is_ok()
+                crate::windows_backend::sticker_scope().is_some_and(|scope|
+                    sticker_pending::save(dir, &scope, &parsed, original).is_ok())
             });
             if saved.is_none() {
                 eprintln!("Could not save pending sticker");
@@ -542,18 +543,23 @@ pub fn sticker_reply_result(
             .ok_or("no matching card for this request")?;
         (label, key)
     };
-    // Commit acceptance before notifying the editor (even on a late ack).
+    let sender = lock(&state.inner.pending_replies)?.remove(&(label.clone(), id.clone()));
     if status == "accepted" {
-        sticker_pending::remove(&pending_dir(&app)?, &request_id)
-            .map_err(|_| "could not clear pending sticker".to_owned())?;
+        finish_card(&app, &state, &label, &id)?;
+        // A late acceptance can outlive the original IPC waiter. In that
+        // case the remaining stack still needs the visual dismissal.
+        if !sender.is_some_and(|tx| tx.send(status).is_ok())
+            && lock(&state.inner.store)?.session(&label).is_some()
+        {
+            if let Some(sticker) = app.get_webview_window(&label) {
+                validate_sticker_window(&state, &sticker)?;
+                sticker.eval(&format!("window.OrreryStickers.dismissCard({}, false);", json!(id)))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        return Ok(());
     }
-    let sender = {
-        let mut pending = lock(&state.inner.pending_replies)?;
-        pending
-            .remove(&(label, id))
-            .ok_or_else(|| "no pending sticker reply".to_owned())?
-    };
-    sender
+    sender.ok_or("no pending sticker reply")?
         .send(status)
         .map_err(|_| "sticker window is no longer waiting".to_owned())
 }
@@ -626,31 +632,34 @@ pub fn sticker_close(
     let state = state_of(&app);
     let label = validate_sticker_window(&state, &window)?;
     let id = id.ok_or("missing sticker card")?;
+    finish_card(&app, &state, &label, &id)
+}
+
+fn finish_card(app: &AppHandle, state: &StickerWinState, label: &str, id: &str) -> Result<(), String> {
+    let dir = pending_dir(app).ok();
     let outcome = {
         let mut store = lock(&state.inner.store)?;
-        let request = store.session(&label).and_then(|session| session.request_for(&id))
-            .ok_or("unknown sticker")?;
-        sticker_pending::remove(&pending_dir(&app)?, &request.request_id)
-            .map_err(|_| "could not clear pending sticker".to_owned())?;
-        store.close(&label, Some(&id))
+        sticker_pending::finish(&mut store, label, id, dir.as_deref())
     };
     match outcome {
         CloseOutcome::Finished { request_id, reason } => {
-            clear_pending(&state, &label, None);
-            emit_closed(&app, &request_id, &reason);
-            if let Some(window) = app.get_webview_window(&label) {
+            clear_pending(state, label, None);
+            emit_closed(app, &request_id, &reason);
+            if let Some(window) = app.get_webview_window(label) {
                 let _ = window.close();
             }
             Ok(())
         }
         CloseOutcome::RequestClosed { request_id } => {
-            clear_pending(&state, &label, Some(&id));
-            refresh_title(&state, &window);
-            emit_closed(&app, &request_id, "dismissed");
+            clear_pending(state, label, Some(id));
+            if let Some(window) = app.get_webview_window(label) {
+                refresh_title(state, &window);
+            }
+            emit_closed(app, &request_id, "dismissed");
             Ok(())
         }
         CloseOutcome::Removed { .. } => {
-            clear_pending(&state, &label, Some(&id));
+            clear_pending(state, label, Some(id));
             Ok(())
         }
         CloseOutcome::UnknownWindow => Err("sticker window is no longer active".to_owned()),
@@ -947,7 +956,8 @@ pub async fn sticker_registration_token(
             // Snapshot the previous run before this main can register for
             // live deliveries. No new card can enter this replay list.
             let Ok(dir) = pending_dir(&app) else { return };
-            let requests = sticker_pending::load(&dir);
+            let Some(scope) = crate::windows_backend::sticker_scope() else { return };
+            let requests = sticker_pending::load(&dir, &scope);
             tauri::async_runtime::spawn_blocking(move || {
                 for request in requests {
                     let _ = show_request(app.clone(), window.clone(), request, true, None);

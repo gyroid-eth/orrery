@@ -108,7 +108,7 @@ function detachSession(name,remember){
 const trackPrompt=()=>({publish:none,cancel:none}),refusalLabel=()=>'',showToast=none;
 let approval=false,changed=false,sent=[],uploads=0,fetches=0,delivery='accepted';
 const readerApproval={waiting:()=>pending,question:()=>approval,answerDraft:()=>assert.fail('never approve')};
-const requestComposerInput=async(target,message)=>{sent.push({target,message});return {status:delivery}};
+let requestComposerInput=async(target,message)=>{sent.push({target,message});return {status:delivery}};
 const OrreryPromptAttachments={upload:async(t,files)=>{
   assert.equal(t.session,'Example'); assert.equal(files[0].path,'/private/tmp/example file.pdf');
   assert.equal(t.sourceVersion,'1:2:3:4:5');
@@ -145,8 +145,10 @@ let rosterMailScope=null;
       removeItem:k=>storage.delete(k)};
     const WebSocket={OPEN:1},providerPresentation=()=>({});
     let shown;
+    const replies=[];
     const appInvoke=()=>async (command,args)=>{
       if(command==='sticker_show'){shown=args.request;return {status:'shown'};}
+      if(command==='sticker_reply_result')replies.push(args);
     };
     function page(){
       """ + part("const stickerRecords=new Map();", "function readRemoteEntryBase64(") + r"""
@@ -189,6 +191,26 @@ let rosterMailScope=null;
     assert.equal(sent.length,1);
     assert.equal(await page().receiveStickerReply(restored),'accepted');
     assert.equal(sent.length,2);
+    // Drive the real composer timeout and receipt path with a virtual clock.
+    const clock=(()=>{
+      let promptAckSequence=0,packet;
+      const composerAcks=new Map(),lateAcks=new Map(),COMPOSER_ACK_GRACE=60000;
+      const send=p=>{packet=p;return true;};
+      const setTimeout=(fn,ms)=>{if(ms===6500)queueMicrotask(fn);return ms;};
+      const clearTimeout=()=>{};
+      """ + part("function requestComposerInput(", "function recipientRefusal(") + r"""
+      """ + part("function receiveComposerAck(", "function cancelComposerAcks(") + r"""
+      return {requestComposerInput,ack:status=>receiveComposerAck({
+        id:packet.inputAck,paneId:packet.paneId,status})};
+    })();
+    requestComposerInput=clock.requestComposerInput;
+    replies.length=0;
+    assert.equal(await page().receiveStickerReply(restored),'unknown');
+    clock.ack('accepted');clock.ack('accepted');
+    assert.deepEqual(replies,[{requestId:id,id,status:'unknown'},{requestId:id,id,status:'accepted'}]);
+    assert.equal(await page().receiveStickerReply(restored),'unknown');
+    clock.ack('refused');
+    assert.equal(replies.length,3);
     return;
   }
   const initial=await sendStickerReply({session:'Example'});

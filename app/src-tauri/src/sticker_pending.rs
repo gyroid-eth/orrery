@@ -9,7 +9,7 @@ use windows::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
 };
 
-use crate::sticker_model::{validate_request, ShowRequest, MAX_REQUEST_BYTES};
+use crate::sticker_model::{validate_request, CloseOutcome, ShowRequest, StickerStore, MAX_REQUEST_BYTES};
 
 // User-scope DPAPI also authenticates the ciphertext. No app key or bridge
 // credential is written alongside it.
@@ -44,7 +44,7 @@ fn path(dir: &Path, id: &str) -> io::Result<PathBuf> {
     Ok(dir.join(format!("{id}.pending")))
 }
 
-pub fn save(dir: &Path, request: &ShowRequest, original: Option<&Value>) -> io::Result<()> {
+pub fn save(dir: &Path, scope: &Value, request: &ShowRequest, original: Option<&Value>) -> io::Result<()> {
     let dest = path(dir, &request.request_id)?;
     let [item] = request.items.as_slice() else {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -60,6 +60,7 @@ pub fn save(dir: &Path, request: &ShowRequest, original: Option<&Value>) -> io::
     // Whitelist display fields. In particular omit Demo identities, portrait,
     // drafts, reply attachments, socket generation, and delivery credentials.
     let record = json!({
+        "scope": scope,
         "requestId": request.request_id, "agent": request.agent,
         "provider": request.provider, "verifiedPeer": request.verified_peer,
         "replyReady": request.reply_ready, "replyRoute": request.reply_route,
@@ -91,7 +92,18 @@ pub fn remove(dir: &Path, id: &str) -> io::Result<()> {
     }
 }
 
-pub fn load(dir: &Path) -> Vec<ShowRequest> {
+// A storage failure must never turn an accepted reply into an unknown one.
+pub fn finish(store: &mut StickerStore, label: &str, id: &str, dir: Option<&Path>) -> CloseOutcome {
+    let outcome = store.close(label, Some(id));
+    if let CloseOutcome::Finished { request_id, .. } | CloseOutcome::RequestClosed { request_id } = &outcome {
+        if !dir.is_some_and(|dir| remove(dir, request_id).is_ok()) {
+            eprintln!("Could not clear pending sticker");
+        }
+    }
+    outcome
+}
+
+pub fn load(dir: &Path, scope: &Value) -> Vec<ShowRequest> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
     let mut files = entries.flatten().filter_map(|entry| {
         let file = entry.path();
@@ -107,7 +119,8 @@ pub fn load(dir: &Path) -> Vec<ShowRequest> {
         let limit = MAX_REQUEST_BYTES * 2;
         File::open(&file).ok()?.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
         if bytes.len() > limit { return None; }
-        let value = serde_json::from_slice(&crypt(&bytes, false).ok()?).ok()?;
+        let value: Value = serde_json::from_slice(&crypt(&bytes, false).ok()?).ok()?;
+        if value.get("scope") != Some(scope) { return None; }
         let mut request = validate_request(&value).ok()?;
         if path(dir, &request.request_id).ok()? != file { return None; }
         request.title = request.agent.clone().or_else(|| request.items[0].forwarded_from.clone());
@@ -118,6 +131,7 @@ pub fn load(dir: &Path) -> Vec<ShowRequest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
     use crate::sticker_model::{effective_demo_for_show, BeginShow, Monitor, Rect, StickerStore};
 
     #[test]
@@ -142,7 +156,8 @@ mod tests {
                       "eventTime":"2026-01-01T00:00:00Z"}],
             "mask":true,"face":"omit","token":"omit"
         })).unwrap();
-        save(&dir, &request, Some(&json!({"text":"Original question","detail":"Details"}))).unwrap();
+        let scope = json!(["distribution", "account", 1234]);
+        save(&dir, &scope, &request, Some(&json!({"text":"Original question","detail":"Details"}))).unwrap();
         let data = fs::read(path(&dir, &local).unwrap()).unwrap();
         assert!(!String::from_utf8_lossy(&data).contains("Original question"));
         let plain = String::from_utf8(crypt(&data, false).unwrap()).unwrap();
@@ -154,7 +169,11 @@ mod tests {
             "requestId":peer,"agent":null,"verifiedPeer":true,"replyReady":false,
             "items":[{"id":peer,"text":"Peer question","forwardedFrom":"Example@lab"}]
         })).unwrap();
-        save(&dir, &remote, None).unwrap();
+        save(&dir, &scope, &remote, None).unwrap();
+        for other in [json!(["other", "account", 1234]), json!(["distribution", "other", 1234]),
+                      json!(["distribution", "account", 1235])] {
+            assert!(load(&dir, &other).is_empty());
+        }
         let monitors = [Monitor {
             x:0., y:0., width:1200., height:900., scale:1., primary:true,
             work:Rect {x:0., y:0., width:1200., height:860.},
@@ -162,7 +181,7 @@ mod tests {
         let restart = || {
             let mut store = StickerStore::new();
             let mask = json!({"active":true,"blocked":true});
-            for mut request in load(&dir) {
+            for mut request in load(&dir, &scope) {
                 assert!(request.demo.is_none());
                 request.demo = effective_demo_for_show(request.demo.as_ref(), Some(&mask));
                 assert!(matches!(store.begin_show(request, "fixture".into(), &monitors).unwrap(),
@@ -178,13 +197,14 @@ mod tests {
         assert_eq!(session.items.len(), 2);
         let key = session.local_id(&local, &local).unwrap();
         assert_eq!(session.item(&key).unwrap().text, "Original question");
-        assert_eq!(session.request_for(&key).unwrap().reply_route.as_deref(), Some(route));
         let other = session.local_id(&peer, &peer).unwrap();
         assert!(session.can_reply(&other).is_err());
         assert_eq!(session.destination(&other).unwrap().to_json(), json!({"peerSender":"Example@lab"}));
         store.finish(&label);
-        assert_eq!(load(&dir).len(), 2);
-        remove(&dir, &peer).unwrap();
+        assert_eq!(load(&dir, &scope).len(), 2);
+        let mut store = restart();
+        let other = store.session(&label).unwrap().local_id(&peer, &peer).unwrap();
+        assert!(matches!(finish(&mut store, &label, &other, Some(&dir)), CloseOutcome::RequestClosed { .. }));
         let mut store = restart();
         assert!(store.label_for_request(&peer).is_none());
         let label = store.label_for_request(&local).unwrap();
@@ -192,11 +212,18 @@ mod tests {
         assert_eq!(attempt.reply_route.as_deref(), Some(route));
         assert_eq!(attempt.question, "Original question");
         store.finish_reply(&label, &local, "changed");
-        assert_eq!(load(&dir).len(), 1);
+        assert_eq!(load(&dir, &scope).len(), 1);
         let attempt = store.begin_reply(&label, &local, "Yes").unwrap();
-        remove(&dir, &attempt.request_id).unwrap();
-        store.finish_reply(&label, &local, "accepted");
-        remove(&dir, &local).unwrap();
+        store.finish_reply(&label, &local, "unknown");
+        // Late acceptance after the reply waiter is gone. Even a failed
+        // deletion cannot keep the card in the live session.
+        let held = File::options().read(true).share_mode(0).open(path(&dir, &local).unwrap()).unwrap();
+        assert!(matches!(finish(&mut store, &label, &attempt.original_id, Some(&dir)), CloseOutcome::Finished { .. }));
+        assert_eq!(store.sessions().count(), 0);
+        drop(held);
+        let mut store = restart();
+        assert!(matches!(finish(&mut store, &label, &local, Some(&dir)), CloseOutcome::Finished { .. }));
+        assert_eq!(finish(&mut store, &label, &local, Some(&dir)), CloseOutcome::UnknownWindow);
         assert_eq!(restart().sessions().count(), 0);
         fs::remove_dir_all(dir).unwrap();
     }

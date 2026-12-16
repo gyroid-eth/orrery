@@ -275,5 +275,6 @@ def test_native_dismiss_waits_for_durable_removal(cockpit):
     wait("document.querySelector('.sticker-subtitle-override')?.textContent.includes('Could not dismiss')")
     js("S.dismissCard('a');removals[1].resolve()")
     wait("S.getSnapshot().orderedIds.join()==='b'")
-    js("S.setReplyStatus('b','accepted');removals[2].resolve()")
+    js("S.setReplyStatus('b','unknown');S.setReplyStatus('b','accepted')")
     wait("S.getSnapshot().orderedIds.length===0")
+    assert js("removals.length") == 2

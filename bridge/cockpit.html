@@ -17123,6 +17123,10 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
         receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1&&!options.pendingPrompt);
         const onLate=late=>{
+          if(options.sticker){
+            if(late.status==='accepted'||late.status==='sent')options.onStickerAccepted?.();
+            return;
+          }
           if(options.pendingPrompt){options.pendingPrompt(late);return;}
           if(!manageDraft)return;
           if(records.length!==1||(late.status!=='accepted'&&late.status!=='sent'))return;
@@ -17242,7 +17246,7 @@ async function stickerPortrait(name){
     return {face:canvas.toDataURL('image/png').split(',')[1]};
   }catch{return {};}finally{clearTimeout(timer);}
 }
-async function sendStickerReply({session:name,pin,text,question,files}){
+async function sendStickerReply({session:name,pin,text,question,files,onStickerAccepted}){
   const agent=currentAgentNamed(name);
   // A local sticker identifies its author by name. Only instance scope
   // guarantees that the name cannot also refer to a different project.
@@ -17318,7 +17322,7 @@ async function sendStickerReply({session:name,pin,text,question,files}){
   };
   const compose=body=>'[Sticker] '+question+'\n\n'+body;
   const [result]=await sendPreparedPrompt([record],text,compose,valid,entries,true,null,null,
-    {manageDraft:false,quiet:true,sticker:true});
+    {manageDraft:false,quiet:true,sticker:true,onStickerAccepted});
   if(approval)return {status:'approval'};
   return {status:result?.status||'unknown'};
 }
@@ -17521,21 +17525,24 @@ async function receiveStickerReply(payload){
     {requestId:p.requestId,agent:p.agent,question:p.question,pin:p.route}:null);
   const text=typeof p.text==='string'?p.text:'';
   const files=Array.isArray(p.files)?p.files:[];
+  const report=async status=>{
+    const invoke=appInvoke();
+    if(invoke)try{await invoke('sticker_reply_result',{
+      requestId:record?record.requestId:(typeof p.requestId==='string'?p.requestId:''),
+      id:p.id,status});}catch{}
+  };
   let status=record?'invalid':'unavailable';
   if(record&&files.length===0){
     if(typeof record.pin!=='string')status='unavailable';
     else{
       try{
         const result=await sendStickerReply({session:record.agent,pin:record.pin,text,
-          question:record.question,files:[]});
+          question:record.question,files:[],onStickerAccepted:()=>report('accepted')});
         status=result&&typeof result.status==='string'?result.status:'unknown';
       }catch{status='unknown';}
     }
   }
-  const invoke=appInvoke();
-  if(invoke)try{await invoke('sticker_reply_result',{
-    requestId:record?record.requestId:(typeof p.requestId==='string'?p.requestId:''),
-    id:p.id,status});}catch{}
+  await report(status);
   return status;
 }
 function receiveStickerClosed(payload){
