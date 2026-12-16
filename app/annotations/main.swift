@@ -18,19 +18,19 @@ func emit(_ object: [String: Any], to handle: FileHandle = .standardOutput) {
     }
 }
 
-func readRequest(stickers: Bool) throws -> Request {
+func readInput() -> Data {
     var data = Data()
     while data.count <= Request.byteLimit {
         let chunk = FileHandle.standardInput.readData(ofLength: Request.byteLimit + 1 - data.count)
         if chunk.isEmpty { break }
         data.append(chunk)
     }
-    return try Request.parse(data, stickers: stickers)
+    return data
 }
 
 // Do not tie an agent to the lifetime of the panels. Wait for AppKit to order
-// the windows, not merely for a successful spawn. No daemon or open listener.
-func launch(_ mode: String) throws {
+// the windows, not merely for a successful spawn.
+func launch(_ mode: String, wait:Bool = false) throws {
     let child = Process()
     let reply = Pipe()
     // The enclosing .app's CFBundleExecutable is the cockpit. Relaunch
@@ -42,11 +42,15 @@ func launch(_ mode: String) throws {
         throw AnnotationError("Cannot locate the annotation executable")
     }
     child.executableURL = URL(fileURLWithPath: String(cString: path)).resolvingSymlinksInPath()
-    child.arguments = [mode, "--worker"]
+    child.arguments = [mode, wait ? "--watch" : "--worker"]
     child.standardInput = FileHandle.standardInput
     child.standardOutput = reply
     child.standardError = FileHandle.nullDevice
     try child.run()
+    if wait {
+        try StickerInbox.relayWait(from:reply.fileHandleForReading,to:.standardOutput)
+        return
+    }
     let response = reply.fileHandleForReading.readDataToEndOfFile()
     guard let value = try? JSONSerialization.jsonObject(with: response) as? [String: Any] else {
         throw AnnotationError("No display acknowledgement. Check the screen before retrying.")
@@ -64,6 +68,37 @@ final class Presenter: NSObject, NSApplicationDelegate {
     let worker: Bool
     private var layer: Overlay?
     private var stack: StickerStack?
+    private let inbox = StickerInbox()
+    private var watchers = [UUID:([String:Any]) -> Bool]()
+
+    private func acknowledge(_ request:Request, keys:[String], display:UInt32,
+                             output:FileHandle, wait:Bool) {
+        guard StickerInbox.write(["status":"shown","display":display,"persistent":true,"pid":getpid(),
+                            "ids":request.items.map(\.id),"layout":"stack",
+                            "readerAvailable":stack?.readerAvailable == true],to:output) else { return }
+        guard wait else { try? output.close(); return }
+        // An abandoned --wait pipe must never stall the display's other cards.
+        _ = fcntl(output.fileDescriptor,F_SETFL,O_NONBLOCK)
+        // A --wait client sees only its own original IDs and ends with its last card.
+        var ids = Dictionary(uniqueKeysWithValues:zip(keys,request.items.map(\.id)))
+        watchers[UUID()] = { event in
+            guard event["status"] as? String != "closed" else { return false }
+            var message = event
+            if let key = event["id"] as? String {
+                guard let original = ids[key] else { return true }
+                message["id"] = original
+                if event["status"] as? String == "dismissed" { ids[key] = nil }
+            }
+            if let order = event["ids"] as? [String] { message["ids"] = order.compactMap { ids[$0] } }
+            guard StickerInbox.write(message,to:output) else { return false }
+            if ids.isEmpty {
+                StickerInbox.write(["status":"closed","reason":"dismissed"],to:output)
+                try? output.close()
+                return false
+            }
+            return true
+        }
+    }
 
     init(mode: String, worker: Bool) {
         self.mode = mode
@@ -80,7 +115,8 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 exit(0)
             }
             let peer = mode == "peer-stickers"
-            let request = try mode == "demo" ? Request.demo(on: displays[0]) : readRequest(stickers: mode == "stickers" || peer)
+            let input = mode == "demo" ? Data() : readInput()
+            let request = try mode == "demo" ? Request.demo(on: displays[0]) : Request.parse(input,stickers:mode == "stickers" || peer)
             guard let index = displays.firstIndex(where: { request.display == 0 || $0.id == request.display }) else {
                 throw AnnotationError("Unknown display. Run screens again.")
             }
@@ -94,14 +130,41 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 let agent = peer ? nil : ProcessInfo.processInfo.environment["AGENT_NAME"]
                 guard peer || name != "ORRERY" else { throw AnnotationError("A known AGENT_NAME is required") }
                 if peer && StickerLink.receiver() == nil { throw AnnotationError("ORRERY offline") }
-                let stack = try StickerStack(items: request.items, agent: agent, screen: screen, provider: request.provider)
+                let wait = args.last == "--watch"
+                let provider = request.provider ?? StickerIdentity.provider(nil,env:ProcessInfo.processInfo.environment)
+                let connection = try inbox.connect(display:display.id) { [weak self] delivery, output in
+                    guard let self, let stack = self.stack else { throw AnnotationError("Sticker list closed") }
+                    let next = try Request.parse(delivery.request,stickers:true)
+                    guard next.display == 0 || next.display == display.id,
+                          delivery.agent.map({ $0.range(of:#"\A[A-Za-z0-9_-]{1,32}\z"#,options:.regularExpression) != nil }) ?? true
+                          else { throw AnnotationError("Invalid sticker destination") }
+                    let keys = try stack.prepend(next.items,agent:delivery.agent,provider:next.provider ?? delivery.provider)
+                    self.acknowledge(next,keys:keys,display:display.id,output:output,wait:delivery.wait)
+                }
+                if let connection {
+                    let message = StickerInbox.Delivery(request:input,agent:agent,provider:provider,wait:wait)
+                    try connection.write(contentsOf:JSONEncoder().encode(message))
+                    shutdown(connection.fileDescriptor,SHUT_WR)
+                    var received = false
+                    while true {
+                        let data = connection.availableData
+                        if data.isEmpty { break }
+                        received = true
+                        try FileHandle.standardOutput.write(contentsOf:data)
+                    }
+                    guard received else { throw AnnotationError("No sticker acknowledgement") }
+                    exit(0)
+                }
+                let stack = try StickerStack(items:request.items,agent:agent,screen:screen,provider:provider)
                 self.stack = stack
-                if !worker { stack.report = { emit($0) } }
-                stack.end = { NSApp.terminate(nil) }
+                stack.report = { [weak self] event in
+                    guard let self else { return }
+                    self.watchers = self.watchers.filter { $0.value(event) }
+                }
+                stack.end = { [weak self] in self?.inbox.closeList(); NSApp.terminate(nil) }
                 try stack.show()
-                emit(["status": "shown", "display": display.id, "persistent": true, "pid": getpid(),
-                      "ids": request.items.map(\.id), "layout": "stack", "readerAvailable": stack.readerAvailable])
-                if worker { FileHandle.standardOutput.closeFile() }
+                acknowledge(request,keys:request.items.map(\.id),display:display.id,
+                            output:.standardOutput,wait:wait)
                 return
             }
             guard let seconds = request.seconds else { throw AnnotationError("Missing seconds") }
@@ -142,20 +205,21 @@ if ["show", "stickers", "peer-stickers"].contains(mode) && isatty(STDIN_FILENO) 
     exit(2)
 }
 guard args == ["screens"] || (["show", "demo", "stickers", "peer-stickers"].contains(mode) &&
-      (args.count == 1 || args == [mode, "--wait"] || args == [mode, "--worker"])) else {
+      (args.count == 1 || args == [mode, "--wait"] || args == [mode, "--worker"] || args == [mode, "--watch"])) else {
     FileHandle.standardError.write(Data((usage + "\n").utf8))
     exit(2)
 }
 
-if mode != "screens" && args.count == 1 {
-    do { try launch(mode) }
+let watching = ["stickers","peer-stickers"].contains(mode) && args.last == "--wait"
+if mode != "screens" && (args.count == 1 || watching) {
+    do { try launch(mode,wait:watching) }
     catch {
         emit(["status": "error", "message": String(describing: error)], to: .standardError)
         exit(1)
     }
 } else {
-    let worker = args.last == "--worker"
-    if worker { signal(SIGHUP, SIG_IGN) }
+    let worker = args.last == "--worker" || args.last == "--watch"
+    if worker { signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN) }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let presenter = Presenter(mode: mode, worker: worker)

@@ -11,6 +11,7 @@
     },
     "macOS": {
       "files": {
+        "Helpers/Annotations.app": "../annotations/target/bundle/Annotations.app",
         "MacOS/orrery-annotate": "../annotations/target/bundle/orrery-annotate"
       }
     }

@@ -1,18 +1,25 @@
 import AppKit
 
-// Each batch pins the same local agent at presentation, before a user starts
-// typing. Only the editor can supply text or file paths. No fields in a Note
+// Each batch pins its local agent on the first successful lookup.
+// Only the editor can supply text or file paths. No fields in a Note
 // can populate an answer or press Send.
 final class StickerReplies {
     typealias Completion = ([String:String]) -> Void
     let agent: String
     private var pin: String?
     private var socketPath: String?
+    var receiver: () -> String? = StickerLink.receiver
     var exchange: (String, [String:Any], @escaping Completion) -> Void = StickerReplies.exchangeRequest
     var updated: ((NSImage?) -> Void)?
     var ready: Bool { pin != nil }
     private(set) var needsCutover = false
     init(_ agent:String) { self.agent = agent }
+
+    func retryIfNeeded() {
+        // A path is retained during lookup and after binding. Never re-pin a draft.
+        guard socketPath == nil, !needsCutover else { return }
+        bind(receiver())
+    }
 
     func bind(_ path:String?) {
         guard socketPath == nil, let path else { return }
@@ -20,7 +27,11 @@ final class StickerReplies {
         socketPath = destination
         exchange(destination, ["session":agent]) { [weak self] response in
             self?.needsCutover = response["status"] == "cutover"
-            if response["status"] == "ready", let key = response["pin"], !key.isEmpty { self?.pin = key }
+            if response["status"] == "ready", let key = response["pin"], !key.isEmpty {
+                self?.pin = key
+            } else {
+                self?.socketPath = nil
+            }
             let face = response["face"].flatMap { Data(base64Encoded:$0) }.flatMap(NSImage.init(data:))
             self?.updated?(face)
         }
@@ -28,8 +39,30 @@ final class StickerReplies {
 
     func send(_ question:String, text:String, files:[[String:String]], completion:@escaping (String)->Void) {
         guard let pin, let socketPath else { completion("unavailable"); return }
-        exchange(socketPath, ["session":agent, "pin":pin, "text":text, "files":files, "question":question]) {
-            completion($0["status"] ?? "unknown")
+        guard let path = receiver() else { completion("unavailable"); return }
+        let destination = (path as NSString).deletingPathExtension + ".reply"
+        func submit() {
+            exchange(destination, ["session":agent, "pin":pin, "text":text, "files":files, "question":question]) {
+                completion($0["status"] ?? "unknown")
+            }
+        }
+        if destination == socketPath { submit(); return }
+
+        // Probe a restarted cockpit without sending the draft.
+        exchange(destination, ["session":agent]) { response in
+            guard response["status"] == "ready", let fresh = response["pin"] else {
+                // No draft was sent. Only an uncertain submit must lock the editor.
+                completion("unavailable"); return
+            }
+            // The connection signature can change across restarts. Never replace
+            // the original pin: cockpit rechecks its full tmux identity on submit.
+            guard let route = response["route"], !route.isEmpty,
+                  fresh == route || fresh.hasPrefix(route + ":"),
+                  pin == route || pin.hasPrefix(route + ":") else {
+                completion("changed"); return
+            }
+            self.socketPath = destination
+            submit()
         }
     }
 

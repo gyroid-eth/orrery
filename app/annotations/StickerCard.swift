@@ -36,7 +36,9 @@ struct StickerIdentity {
         // From the checkout, the binary is in app/annotations/target[/bundle].
         let checkout = source ?? (base?.lastPathComponent == "target" ?
             base?.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() : nil)
-        let bundle = Bundle.main.resourceURL?.appendingPathComponent("stickers")
+        // Artwork belongs to the enclosing cockpit, shared by all workers.
+        let bundle: URL? = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/stickers")
         let portraits = checkout?.appendingPathComponent(photo ? "assets/portraits_64" : "assets/portraits_px")
             ?? bundle?.appendingPathComponent(photo ? "photos" : "portraits")
         let marks = checkout?.appendingPathComponent("bridge/assets") ?? bundle?.appendingPathComponent("providers")

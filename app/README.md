@@ -89,8 +89,10 @@ For `stickers`, the running Mac app accepts local Reader destinations on a
 per-process Unix datagram socket in a private cache directory. The helper
 sends only the session and optional message ID and timestamp on a Reader click.
 Replies use a separate private stream that verifies the bundled helper's process
-path. Opening a stack requests the recipient identity and any missing portrait
-once. Only Send or Command–Return submits the question, reply and selected files
+path. The first sticker worker on a display accepts later batches over a local
+Unix socket until the last card closes. Both sides verify the user and helper
+executable. Each batch requests its own recipient identity and any missing
+portrait on arrival. Only Send or Command–Return submits the question, reply and selected files
 through the main cockpit. Forwarded questions have no editor. Check dispatch
 with `cargo test --manifest-path app/src-tauri/Cargo.toml --lib sticker_`
 on macOS and Reader behavior with `python3 bridge/tests/test_sticker_navigation.py`

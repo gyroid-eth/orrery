@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleName</key><string>ORRERY Annotations</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.orrery.annotations</string>
+    <key>CFBundleExecutable</key>
+    <string>orrery-annotate</string>
+    <key>LSUIElement</key>
+    <true/>
+</dict>
+</plist>
