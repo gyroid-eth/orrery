@@ -15382,7 +15382,9 @@ function effortsForModel(provider,model){
   if(harness&&Object.hasOwn(harness,'efforts')){
     if(harness.efforts!==null)return {
       efforts:Array.isArray(harness.efforts)&&harness.efforts.length?harness.efforts:null,
-      fallback:harness.default_effort||null,source:harness.effort_source||'unknown'};
+      // Dynamic Local inherits the runtime setting until a level is selected.
+      fallback:Number.isInteger(selected.url_index)?null:harness.default_effort||null,
+      source:harness.effort_source||'unknown'};
     // An unreported harness falls to the model's declared list only; a model
     // with no list must not inherit the provider-level guess.
     if(!Object.hasOwn(selected,'efforts'))return {efforts:null,fallback:null,source:'unknown'};

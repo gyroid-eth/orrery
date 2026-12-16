@@ -1084,6 +1084,23 @@ def test_own_null_effort_metadata_keeps_provider_default_unresolved(model,fields
     assert result is None
 
 
+def test_dynamic_local_effort_stays_implicit_until_selected():
+    source = (BRIDGE / 'cockpit.html').read_text()
+    names = ['effortsForModel', 'resolveSpawnEffort', 'effectiveSpawnEffort']
+    functions = '\n'.join(re.search(r'function '+name+r'\([^\n]*\)\{.*?\n\}', source, re.S).group() for name in names)
+    assert node('const SpawnPicker=picker;'+functions+"""
+let selHarness='hermes',selEffort=null,selUrlIndex=0;
+const h={id:'hermes',available:true,efforts:null};
+const p={id:'local',models:[{id:'fixture',url_index:0,efforts:['low','high'],harnesses:[h]}]};
+const read=()=>effectiveSpawnEffort(p,'fixture');
+const before=read();
+Object.assign(h,{efforts:['low','high'],default_effort:'high',effort_source:'config'});
+const implicit=read();
+selEffort='low';
+console.log(JSON.stringify([before,implicit,read()]));
+""") == [None, None, 'low']
+
+
 def test_required_effort_starts_on_the_reported_default_and_accepts_another(tour_browser):
     _,evaluate=tour_browser
     result=evaluate('''(async()=>{
