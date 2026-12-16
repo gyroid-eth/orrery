@@ -68,7 +68,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   <tr>
     <td colspan="2" align="center" valign="top">
       <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="エージェントから届いた付箋にその場で返信し、複数の付箋を並べ替えて画面端へ畳む"></a><br>
-      <strong>7. 判断が要るときだけ届き、都合のよい時に返せる付箋</strong> — こちらから様子を聞きに行かなくても、エージェントの側から届き、返すまで消えません（Mac・Windows）。
+      <strong>7. 判断が要るときに届き、都合のよい時に返せる付箋</strong> — こちらから様子を聞きに行かなくても、エージェントの側から届き、返すまで消えません（Mac・Windows）。
     </td>
   </tr>
 </table>
@@ -190,7 +190,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 </details>
 
 <details>
-<summary><strong>7. 判断が要るときだけエージェントから届き、都合のよい時に付箋で返す</strong></summary>
+<summary><strong>7. 判断が要るときにエージェントから届き、都合のよい時に付箋で返す</strong></summary>
 
 エージェントを動かしていても、いつも画面を見張っているわけではありません。これまでは人間の側から「今どうなってる？」「判断の要ることは？」と聞きに行く必要がありました。付箋を使えば、判断が必要なときにエージェントの側から質問が届き、あなたの都合のよいタイミングで返せます。返すか `×` で閉じるまで消えないため、離席や外出から戻ったときに、たまっていた判断待ちをその場でまとめて片づけられます。ほかのアプリを開いたまま操作でき、**Mac** でも **Windows** でも利用できます。[デモを見る](docs/images/guides/desktop-stickers.gif)
 
