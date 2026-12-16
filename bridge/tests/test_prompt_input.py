@@ -2054,6 +2054,77 @@ def test_claude_steer_recognizes_the_spinner_when_a_draft_hides_the_interrupt_hi
     assert not submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
 
 
+@pytest.mark.parametrize('glyph', ['*', '·'])
+def test_claude_steer_requires_styled_timed_spinner_for_list_markers(glyph):
+    marker = f'\x1b[38;5;174m{glyph}\x1b[39m'
+    label = ' Roosting… (11s · ↓ 104 tokens)'
+    screen = steer_screen('claude', draft='Check timeout first', active=False, overlay=marker + label)
+    cursor, mode, column, *_ = screen['meta']
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:{cursor}:{column}:80:24:{mode}:0:0', ''])
+    assert submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
+    for row in (glyph + label, marker + ' Roosting…', marker + ' Cooked for 11s'):
+        screen['lines'][0] = row
+        assert not submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
+
+
+@pytest.mark.parametrize('marker, suffix, following, running', [
+    ('\x1b[0m*', '', [], False),
+    ('\x1b[1m·', ' · Done', [], False),
+    ('\x1b[38;5;174m·\x1b[39m', ' · Done', [], False),
+    ('\x1b[38;5;174m*', '', [], False),
+    ('\x1b[38;5;174m\x1b[49m*\x1b[39m', '', [], True),
+    ('\x1b[38;5;174m\x1b[49m·\x1b[39m', '', [], True),
+    *[('\x1b[38;5;174m*\x1b[39m', '', ['  ⎿  Tip: Try this', '     ' + text], False)
+      for text in ('Hooks need review', 'Press up to edit queued messages', 'unrelated output')],
+    ('\x1b[38;5;174m*\x1b[39m', '', ['  ⎿  Tip: ' + 'x' * 70, '', '     continued'], False),
+    *[('\x1b[38;5;174m*\x1b[39m', '', ['  ⎿  Tip: ' + 'x' * 70, '     ' + text], ok)
+      for text, ok in [('Hooks need review', False), ('Press up to edit queued messages', False),
+                       ('continued', True)]],
+])
+def test_claude_steer_list_marker_evidence(marker, suffix, following, running):
+    draft = 'Check timeout first'
+    label = ' Roosting' if following else ' Summary'
+    screen = steer_screen('claude', draft=draft, active=False,
+                          overlay=marker + label + '… (11s · ↓ 104 tokens' + suffix + ')')
+    screen['lines'][1:1] = following
+    cursor = screen['meta'][0] = str(2 + len(following))
+    column = screen['meta'][2]
+    screen['meta'].extend([f'0:100:%1:$1:@1:200:{cursor}:{column}:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+    assert (view.running, submission.steer_key(view, (200, 'claude'), draft)) == (
+        running, 'C-m' if running else None)
+
+
+@pytest.mark.parametrize('notice', ['/restart to apply', 'Restart to update', 'Restart to u…'])
+def test_claude_steer_update_notice_after_paste(notice):
+    update = ' ' * 41 + '✔ Update installed · ' + notice
+    label = ' Pouncing… (3m 52s · ↓ 12.2k tokens · thought for 1s)'
+    marker = '\x1b[38;5;174m✶\x1b[39m'
+
+    def capture(spinner, following, draft='Check timeout first', active=False):
+        screen = steer_screen('claude', draft=draft, active=active, overlay=spinner)
+        screen['lines'][1:1] = following
+        cursor = str(2 + len(following))
+        screen['meta'][0] = cursor
+        column = screen['meta'][2]
+        screen['meta'].extend([f'0:100:%1:$1:@1:200:{cursor}:{column}:80:24:0:0:0', ''])
+        return submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+
+    busy = marker + label
+    assert capture(busy, [update], draft='', active=True).running
+    assert not capture(busy, [update], draft='').running
+    assert not capture(busy, [update], draft='held', active=True).empty
+    for extra in ('Hooks need review', 'Press up to edit queued messages', '  ⎿  Running…', '● Done'):
+        assert not capture(busy, [extra, update]).running
+        assert not capture(busy, [extra]).running
+    assert not capture(busy, [update + ' now']).running
+    for row in ('✶' + label, marker + ' Pouncing…', marker + ' Worked for 2s',
+                marker.replace('✶', '*') + ' Summary…'):
+        assert not capture(row, [update]).running
+    for glyph in ('✶', '*', '·'):
+        assert capture(busy.replace('✶', glyph), [update]).running
+
+
 def test_claude_steer_recognizes_a_spinner_above_a_wrapped_tip():
     spinner = '\x1b[38;5;174m✢\x1b[39m Forging… (10s · ↓ 132 tokens)'
     screen = steer_screen('claude', draft='Check timeout first', active=False, overlay=spinner)
