@@ -367,3 +367,57 @@ def test_thumbnail_uses_the_same_reference_and_binding_as_full_preview(tmp_path,
         finally:
             await server.cleanup();await app[backend.HTTP_SESSION_KEY].close();await runner.cleanup()
     asyncio.run(main())
+
+
+@pytest.mark.parametrize('suffix,header,mime',[
+    ('mp4',b'\0\0\0\x18ftypisom','video/mp4'),
+    ('mov',b'\0\0\0\x18ftypqt  ','video/quicktime'),
+    ('webm',b'\x1a\x45\xdf\xa3\x42\x82\x84webm','video/webm'),
+])
+def test_shown_video_uses_verified_media_grant(tmp_path,suffix,header,mime):
+    path=tmp_path/('clip.'+suffix)
+    path.write_bytes(header)
+    store,row,event=setup(tmp_path,call('mcp__orrery_mail__show_files',{'paths':[path.name]}))
+    for mobile in (False,True):
+        result=store.read(event['references'][0]['id'],row,mobile=mobile)
+        assert result['kind']=='video' and result['mime']==mime and 'data' not in result
+        grant=store.media_context(result['media'])
+        assert grant.path==path and (grant.origin is not None)==mobile
+        if mobile:store.open_phone_media(result['media'],row)
+    path.write_bytes(b'not video')
+    with pytest.raises(PreviewUnavailable):preview(store,row,event)
+
+
+def test_gif_playback_strips_metadata_and_keeps_timing(tmp_path):
+    path=tmp_path/'animation.gif'
+    Image.new('RGB',(12,8),'red').save(path,save_all=True,loop=0,duration=[100,200],
+        append_images=[Image.new('RGB',(12,8),'blue')],comment=b'private')
+    store,row,event=setup(tmp_path,call('mcp__orrery_mail__show_files',{'paths':[path.name]}))
+    for mobile in (False,True):
+        result=store.read(event['references'][0]['id'],row,mobile=mobile)
+        assert result['mime']=='image/png'
+        with Image.open(io.BytesIO(base64.b64decode(result['data']))) as gif:
+            assert gif.n_frames==2 and gif.info['loop']==0 and 'comment' not in gif.info
+            assert gif.info['duration']==100
+            gif.seek(1)
+            assert gif.info['duration']==200
+
+
+def test_reader_video_requires_pinned_record_and_workspace(tmp_path):
+    from test_conversation_markdown_references import codex_history, codex_message, history_with_images
+    from conversation_preview import MAX_VIDEO
+    root=tmp_path/'project';root.mkdir()
+    path=root/'clip.mp4';path.write_bytes(b'\0\0\0\x18ftypisom')
+    link=root/'alias.mp4';link.symlink_to(path)
+    outside=tmp_path/'other.mp4';outside.write_bytes(path.read_bytes())
+    row=codex_history(root,codex_message(f'![movie](<{path}>)\n{link}\n{outside}'))
+    store=ReferenceStore()
+    event,=history_with_images(row,store)
+    ref,=event['references']
+    assert ref['target']==str(path)
+    assert store.read(ref['id'],row,mobile=True)['kind']=='video'
+    with pytest.raises(PreviewUnavailable):store.read(ref['id'],row,thumbnail=True)
+    with path.open('ab') as file:file.truncate(MAX_VIDEO+1)
+    with pytest.raises(PreviewUnavailable,match='preview_too_large'):store.read(ref['id'],row)
+    path.unlink();path.symlink_to(outside)
+    with pytest.raises(PreviewUnavailable):store.read(ref['id'],row)

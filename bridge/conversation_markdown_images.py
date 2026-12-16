@@ -22,13 +22,13 @@ def may_have_image_targets(text, *, bare_paths=True):
     return '![' in text or (bare_paths and ABSOLUTE_LINE_START.search(text) is not None)
 
 
-def local_image_target(target):
+def local_image_target(target, extensions=IMAGE_EXT):
     return (target.startswith(('/', '~/')) and not target.startswith('//') and
             len(target) <= 2000 and not CONTROL.search(target) and
-            PurePath(target).suffix.lower() in IMAGE_EXT)
+            PurePath(target).suffix.lower() in extensions)
 
 
-def _images(text, *, bare_paths=False):
+def _images(text, *, bare_paths=False, extensions=IMAGE_EXT):
     if not may_have_image_targets(text, bare_paths=bare_paths):
         return
     lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
@@ -61,7 +61,7 @@ def _images(text, *, bare_paths=False):
             continue
         if bare_paths and not code and line == source:
             target = line.strip(' \t')
-            if target.startswith('/') and '<' not in target and '>' not in target and local_image_target(target):
+            if target.startswith('/') and '<' not in target and '>' not in target and local_image_target(target, extensions):
                 yield target
                 continue
         brackets = 0
@@ -79,11 +79,11 @@ def _images(text, *, bare_paths=False):
                 if brackets:
                     continue
                 target = match['angle'] if match['angle'] is not None else match['bare']
-                if local_image_target(target):
+                if local_image_target(target, extensions):
                     yield target
 
 
-def markdown_image_targets(event):
+def markdown_image_targets(event, *, extensions=IMAGE_EXT):
     if not event:
         return []
     event = received(event)
@@ -94,7 +94,7 @@ def markdown_image_targets(event):
     targets = {}
     for text, bare_paths in texts:
         if isinstance(text, str):
-            for target in _images(text, bare_paths=bare_paths):
+            for target in _images(text, bare_paths=bare_paths, extensions=extensions):
                 targets.setdefault(target, None)
                 if len(targets) == MAX_MARKDOWN_IMAGES:
                     return list(targets)

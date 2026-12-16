@@ -466,6 +466,11 @@
       close();(returnFocus?.()||scroll)?.focus({preventScroll:true});
     }
     async function open(ref,{follow=false,saved=null,heading='',wiki=true}={}){
+      // Reader path clicks must use a recorded grant for video playback.
+      if(ref.path&&/\.(mp4|mov|webm)$/i.test(ref.path)){
+        const recorded=ref.origin?.references?.find(item=>item.target===ref.path);
+        if(recorded)ref=recorded;
+      }
       if((ref.id&&ref.format==='html'||ref.path&&/\.html$/i.test(ref.path))&&await source.openHtml?.(ref))return;
       if(!follow&&!saved)noteHistory.length=0;
       onBeforeOpen();cancel();current=null;selected=ref;markSelected();const token=generation;
@@ -574,8 +579,9 @@
           image.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox('image');}});
           actions.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen',()=>openLightbox('button')),closeButton);
           if(lightbox)setImage(current);
-        }else if((ref.note||data.media)&&['pdf','video'].includes(data.kind)){
-          const mediaRef=data.media?{media:data.media}:{...ref.note,wiki:ref.note.wiki!==false};
+        }else if((ref.note||data.media||data.media_ref)&&['pdf','video'].includes(data.kind)){
+          const mediaToken=data.media||data.media_ref;
+          const mediaRef=mediaToken?{media:mediaToken}:{...ref.note,wiki:ref.note.wiki!==false};
           const media=await source.documentMedia(mediaRef,{signal:request.signal,metadata:true});
           if(token!==generation)return;
           if(media.mime!==data.mime)throw new Error('Unsupported preview response.');
@@ -589,7 +595,7 @@
           if(pdf)actions.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen PDF',
             ()=>openPdfFullscreen(viewer,name)),closeButton);
         }else throw new Error('Unsupported preview response.');
-        if(ref.id&&!ref.input_image)addReveal();
+        if(ref.id&&!ref.input_image&&!ref.target)addReveal();
       }catch(error){
         if(token!==generation||error.name==='AbortError')return;
         if(ref.path){
