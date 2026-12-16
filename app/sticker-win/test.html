@@ -519,6 +519,15 @@
           S.append({ requestId: 'req-e', demo: { active: true }, items: [{ ...first, id: 'r5:0' }] });
           assert(S.getSnapshot().folded && el('[data-id="r5:0"] .sticker-name').textContent === '' &&
             el('[data-id="r4:0"] .sticker-question').textContent === '', 'blocked Demo hides new and existing cards');
+          S.applyDemo({ active: false });
+          const delayed = { requestId: 'req-f', demo: { active: false }, items: [{ ...first, id: 'r6:0' }] };
+          S.applyDemo({ active: true });
+          S.append(delayed);
+          assert(S.getSnapshot().folded && el('[data-id="r5:0"] .sticker-question').textContent === '' &&
+            el('[data-id="r6:0"] .sticker-name').textContent === '', 'stale OFF append cannot disable live Demo');
+          S.applyDemo({ active: true, words: ['SampleAlpha'] });
+          S.append({ requestId: 'req-g', demo: { active: true, words: [] }, items: [{ ...first, id: 'r7:0' }] });
+          assert(!S.getSnapshot().folded && !stage.textContent.includes('SampleAlpha'), 'stale ON append keeps newer masking rules');
           stage.style.height = '';
           S.onEvent = prevHandler;
           return { ok: true, count: assertions.length, assertions };

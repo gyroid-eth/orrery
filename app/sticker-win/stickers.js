@@ -1934,7 +1934,6 @@
   }
 
   function applyDemo(demoConfig) {
-    state.demoSource = JSON.stringify(demoConfig);
     const normalized = normalizeDemoState(demoConfig);
     state.demo = normalized.demo;
     state.masker = normalized.masker;
@@ -2045,9 +2044,12 @@
     state.items.unshift(...fresh);
     // Keep live editors, selection, files and pending reply callbacks intact.
     const header = root.querySelector('.sticker-header');
-    if (!header || (batch.demo && JSON.stringify(batch.demo) !== state.demoSource)) {
-      if (batch.demo) applyDemo(batch.demo);
-      else renderAll();
+    // A queued batch can predate a Demo update. Only explicit Demo updates
+    // may replace an active mask, even if the batch also says Demo is on.
+    if (!state.demo.active && batch.demo?.active) {
+      applyDemo(batch.demo);
+    } else if (!header) {
+      renderAll();
     } else {
       const before = header.nextSibling;
       for (const item of fresh) {
@@ -2102,7 +2104,6 @@
       };
     }
     const maskInput = nextState.demo || nextState.mask;
-    state.demoSource = JSON.stringify(maskInput);
     if (maskInput) {
       const normalized = normalizeDemoState(maskInput);
       state.demo = normalized.demo;
