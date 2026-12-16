@@ -199,4 +199,4 @@ Python 3.11 or newer, `git`, `tmux`, and `uv` are required. The CLI procedure ab
 
 ## Look before installing
 
-The [public demo](https://agentstack-demo.pages.dev/) is a four-minute loop of the dashboard with scripted data and explanatory captions. It does not verify your own CLI, Mail, or delegation. The [“Orrery” introduction video](https://youtu.be/Jpc1ad7c90k) (about 90 seconds, English; [Japanese version](https://youtu.be/i-vngAjWmco) also available) illustrates the idea rather than recording the real screen.
+The [public demo](https://agentstack-demo.pages.dev/) is a four-minute loop of the dashboard with scripted data and explanatory captions. It does not verify your own CLI, Mail, or delegation. The [“Orrery” introduction video](https://youtu.be/Jpc1ad7c90k) (about 90 seconds, English; [Japanese version](https://youtu.be/hqcrfper85Y) also available) illustrates the idea rather than recording the real screen.
