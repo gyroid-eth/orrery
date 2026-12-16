@@ -13996,7 +13996,8 @@ function pickRemoteSpawnRoute(){
   const route=remoteSpawnRoute();
   spawnRemoteRoute=route?.id||null;
   const efforts=Array.isArray(route?.efforts)?route.efforts:[];
-  spawnRemoteEffort=efforts.includes(route?.default_effort)?route.default_effort:(efforts[0]??null);
+  spawnRemoteEffort=Number.isInteger(remoteSpawnModel()?.url_index)&&!route?.effort_required
+    ?null:efforts.includes(route?.default_effort)?route.default_effort:(efforts[0]??null);
 }
 function remoteSpawnDirectory(){return spawnRemoteCatalog?.directories?.[spawnRemoteDir]||null;}
 function renderRemoteSpawnHarnesses(){
@@ -14056,7 +14057,7 @@ function renderRemoteSpawnForm(){
   effortRow.hidden=!efforts.length;
   if(!efforts.length)spawnRemoteEffort=null;
   if(efforts.length){
-    if(!efforts.includes(spawnRemoteEffort))spawnRemoteEffort=efforts[0];
+    if(!efforts.includes(spawnRemoteEffort))pickRemoteSpawnRoute();
     EffortSlider.mount(effortChoices,{levels:efforts,value:spawnRemoteEffort,
       fallback:efforts.includes(route.default_effort)?route.default_effort:null,
       onChange:value=>{spawnRemoteEffort=value;updateSpawnAvailability();saveSpawnDraft();}});
