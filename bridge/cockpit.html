@@ -7550,7 +7550,6 @@ function connect(){
     readerApproval?.disconnected();
     readerActivity?.disconnected();
     if(event.code===1012)occupiedSessions().forEach(noteBackendClosed);
-    if(typeof stickerRecords==='object')stickerRecords.clear();
     attachedSessions.clear();requestedSessions.clear();
     sessionGroups.forEach((_,session)=>{if(!remoteTabs.has(session))setGroupState(session,'closed');});
     refreshHeaderStats();setLink('closed','disconnected');scheduleReconnect();
@@ -17204,6 +17203,13 @@ async function sendStickerReply({session:name,pin,text,question,files}){
   return {status:result?.status||'unknown'};
 }
 const stickerRecords=new Map();
+// Native windows survive reconnects and reloads. Keep the original pin
+// for this WebView session only. Never probe a new pin on reply.
+const stickerStorageKey=id=>'orrery.sticker.v1.'+id;
+function forgetSticker(id){
+  stickerRecords.delete(id);
+  try{sessionStorage.removeItem(stickerStorageKey(id));}catch{}
+}
 const stickerMaskOff=()=>({active:false,blocked:false,users:[],hosts:[],words:[],hideLocations:false});
 async function syncStickerDemo(invoke=appInvoke()){
   if(!invoke)return;
@@ -17315,7 +17321,7 @@ async function receiveStickerDisplay(msg){
   const nonce=msg&&typeof msg.nonce==='string'?msg.nonce:'';
   const internalId='s'+String(nonce||'').toLowerCase().slice(0,32);
   const fail=error=>{
-    stickerRecords.delete(internalId);
+    forgetSticker(internalId);
     if(target&&target===socket&&target.readyState===WebSocket.OPEN)
       target.send(JSON.stringify({type:'sticker-show-failed',request:requestId,nonce,error:String(error||'display_failed')}));
   };
@@ -17335,7 +17341,6 @@ async function receiveStickerDisplay(msg){
   const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
     agent:agent.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
     receivedAt:new Date().toISOString()};
-  stickerRecords.set(internalId,record);
   if(local){
     try{
       const state=await sendStickerReply({session:agent.name});
@@ -17347,6 +17352,14 @@ async function receiveStickerDisplay(msg){
   const invoke=appInvoke();
   let shown=null;
   if(invoke){
+    stickerRecords.set(internalId,record);
+    if(local&&record.pin){
+      try{
+        sessionStorage.setItem(stickerStorageKey(internalId),JSON.stringify({
+          requestId:internalId,agent:record.agent,question:record.question,pin:record.pin,
+          mailRequest:requestId,nonce}));
+      }catch{} // In-memory replies still work when storage is unavailable.
+    }
     try{shown=await invoke('sticker_show',{request:await stickerDisplayRequest(record,agent,msg.sender)});}
     catch(error){shown={status:'display_failed',error:String(error||'')};}
   }else shown={status:'display_failed',error:'unavailable'};
@@ -17360,11 +17373,14 @@ async function receiveStickerDisplay(msg){
 }
 function stickerReplyRecord(payload){
   if(!payload)return null;
-  if(typeof payload.requestId==='string'&&stickerRecords.has(payload.requestId))
-    return stickerRecords.get(payload.requestId);
-  if(typeof payload.id==='string'||typeof payload.id==='number'){
-    for(const record of stickerRecords.values())if(record.requestId===String(payload.id))return record;
-  }
+  const id=payload.requestId||String(payload.id);
+  if(stickerRecords.has(id))return stickerRecords.get(id);
+  if(typeof id!=='string'||!/^s[0-9a-f]{32}$/.test(id))return null;
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(stickerStorageKey(id)));
+    if(saved?.requestId===id&&typeof saved.agent==='string'&&typeof saved.question==='string'&&
+       typeof saved.pin==='string')return saved;
+  }catch{}
   return null;
 }
 async function receiveStickerReply(payload){
@@ -17372,7 +17388,7 @@ async function receiveStickerReply(payload){
   const record=stickerReplyRecord(p);
   const text=typeof p.text==='string'?p.text:'';
   const files=Array.isArray(p.files)?p.files:[];
-  let status='invalid';
+  let status=record?'invalid':'unavailable';
   if(record&&files.length===0){
     if(typeof record.pin!=='string')status='unavailable';
     else{
@@ -17393,7 +17409,7 @@ function receiveStickerClosed(payload){
   const p=payload||{};
   const record=stickerReplyRecord(p);
   if(!record)return;
-  stickerRecords.delete(record.requestId);
+  forgetSticker(record.requestId);
   if(socket&&socket.readyState===WebSocket.OPEN)
     socket.send(JSON.stringify({type:'sticker-closed',request:record.mailRequest,nonce:record.nonce}));
 }
