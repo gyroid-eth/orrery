@@ -104,6 +104,7 @@ def test_explicit_local_uses_resolved_model_and_unknown_keeps_an_empty_hexagon(t
         dict(provider='local', program='hermes', model='thinkingmachines/Inkling-2-Mini'),
         dict(provider='local', program='hermes', model='custom-inkling-2-mini-alias'),
     ]
+    evaluate("window.AGENTSTACK_DSH_ENABLED=true")
     actual = rendered_badges(evaluate, cases)
     expected = ['qwen', 'glm', None, None, 'glm', 'glm', 'deepseek', 'deepseek', None, 'qwen', 'deepseek',
                 'thinking-machines', 'thinking-machines', None]
@@ -161,6 +162,7 @@ def test_strata_and_locality_metadata_use_the_resolved_local_maker(tour_browser)
         dict(provider='strata', locality='local', program='dsh', model='custom-7b'),
         dict(provider='custom', locality='local', program='hermes', model='custom-7b'),
     ]
+    evaluate("window.AGENTSTACK_DSH_ENABLED=true")
     actual = rendered_badges(evaluate, cases)
     for result, asset in zip(actual, ['qwen', 'qwen', 'qwen', 'qwen', 'deepseek', None, None]):
         assert result['presentation']['local'] is True
@@ -201,8 +203,18 @@ def test_strata_roster_reconciliation_clears_local_shape_and_stale_maker(tour_br
     assert result['cloud'] == json.loads(FIXTURE.read_text())[3]['roster']
 
 
+def test_disabled_local_deepseek_keeps_empty_seat(tour_browser):
+    _, evaluate = tour_browser
+    evaluate("window.AGENTSTACK_DSH_ENABLED=false")
+    badge, = rendered_badges(evaluate, [dict(provider='local', model='deepseek-r1')])
+    for surface in ('mini', 'planet'):
+        assert '<polygon ' in badge[surface]
+        assert '<image ' not in badge[surface]
+
+
 def test_picker_models_use_local_maker_badges(tour_browser):
     _, evaluate = tour_browser
+    evaluate("window.AGENTSTACK_DSH_ENABLED=true")
     result = evaluate("""(()=>{
       document.querySelectorAll('.flight-close').forEach(e=>e.click());
       spawnCatalog={providers:[{id:'local-fixture',locality:'local',label:'Local fixture',

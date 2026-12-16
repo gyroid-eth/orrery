@@ -7920,6 +7920,28 @@ PUBLIC_FILES.update({
 })
 
 
+# Telemetry gates HEAD and GET on the same installer state, even remotely.
+DSH_ASSET = "/assets/deepseek.svg"
+
+
+async def serve_dsh_flag(request: web.Request) -> web.Response:
+    enabled = False
+    try:
+        async with request.app[HTTP_SESSION_KEY].head(
+            DASHBOARD_URL + DSH_ASSET, allow_redirects=False, timeout=ClientTimeout(total=1)
+        ) as response:
+            enabled = response.status == 200 and response.content_type == "image/svg+xml"
+    except (ClientError, asyncio.TimeoutError, ValueError):
+        pass
+    return web.Response(text=f"window.AGENTSTACK_DSH_ENABLED={json.dumps(enabled)};",
+                        content_type="application/javascript", headers={"Cache-Control": "no-store"})
+
+
+async def serve_dsh_asset(request: web.Request) -> web.Response:
+    return await _forward_dashboard_request(request, URL(DASHBOARD_URL + DSH_ASSET),
+                                            None, {}, target=DSH_ASSET, allow_redirects=False)
+
+
 async def serve_public_file(request: web.Request) -> web.FileResponse:
     return web.FileResponse(HERE / PUBLIC_FILES[request.path])
 
@@ -8076,8 +8098,11 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_route("*", "/assets/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_get("/portrait", proxy_dashboard_passthrough)
     app.router.add_get("/ws", websocket_handler)
+    app.router.add_get("/telemetry/dsh.js", serve_dsh_flag)
+    app.router.add_get("/telemetry/assets/deepseek.svg", serve_dsh_asset)
     for path in PUBLIC_FILES:
-        app.router.add_get(path, serve_public_file)
+        handler = serve_dsh_asset if path == "/cockpit-assets/deepseek.svg" else serve_public_file
+        app.router.add_get(path, handler)
     return app
 
 

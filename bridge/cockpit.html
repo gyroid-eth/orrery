@@ -2721,6 +2721,7 @@
 <script src="vendor/xterm-5.5.0/xterm.js"></script>
 <script src="vendor/addon-fit-0.10.0/addon-fit.js"></script>
 <script src="vendor/addon-web-links-0.11.0/addon-web-links.js"></script>
+<script src="/telemetry/dsh.js"></script>
 <script src="local_model_makers.js"></script>
 <script src="roster_descriptor.js"></script>
 <script src="roster_history.js"></script>
@@ -8180,7 +8181,8 @@ function rosterProviderKey(agent){
   // Backend identity or explicit locality selects the local presentation.
   // Use the resolved model ID, never the adapter/program or profile nickname.
   if(rosterIsLocal(agent)){
-    return window.orreryLocalModelMaker(String(agent.model_raw||agent.model||''));
+    const maker=window.orreryLocalModelMaker(String(agent.model_raw||agent.model||''));
+    return maker==='deepseek'&&window.AGENTSTACK_DSH_ENABLED!==true?'':maker;
   }
   if(Object.hasOwn(alias,provider))return alias[provider];
   const model=String(agent.model||'').toLowerCase();

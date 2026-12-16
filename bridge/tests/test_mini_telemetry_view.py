@@ -32,6 +32,28 @@ def run_node(script: str):
     return json.loads(result.stdout)
 
 
+def test_dsh_flag_and_assets_follow_dashboard_on_reload(monkeypatch):
+    async def scenario():
+        async def asset(request):
+            return web.Response(status=status, content_type=mime, body=b'<svg/>')
+
+        upstream = web.Application()
+        upstream.router.add_get('/assets/deepseek.svg', asset)
+        async with TestServer(upstream) as dashboard:
+            monkeypatch.setattr(ob, 'DASHBOARD_URL', str(dashboard.make_url('')).rstrip('/'))
+            async with TestClient(TestServer(ob.create_app())) as client:
+                for status, mime in [(200, 'image/svg+xml'), (404, 'text/plain'), (200, 'text/html')]:
+                    flag = await client.get('/telemetry/dsh.js')
+                    expected = json.dumps(status == 200 and mime == 'image/svg+xml')
+                    assert await flag.text() == f'window.AGENTSTACK_DSH_ENABLED={expected};'
+                    assert flag.headers['Cache-Control'] == 'no-store'
+                    for prefix in ('/telemetry/assets/', '/cockpit-assets/', '/assets/'):
+                        response = await client.get(prefix + 'deepseek.svg')
+                        assert response.status == status
+
+    asyncio.run(scenario())
+
+
 def test_telemetry_static_proxy_allowlist_and_traversal(monkeypatch):
     upstream_hits: list[str] = []
     files = {
