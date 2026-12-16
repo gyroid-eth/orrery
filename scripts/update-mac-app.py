@@ -1,6 +1,7 @@
 """Install the optional Mac release after the cockpit checkout is current."""
 from contextlib import ExitStack
 from datetime import date
+import fcntl
 import hashlib
 import json
 import os
@@ -8,10 +9,14 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import sys
 import tempfile
+import time
 import zipfile
 
 RELEASE = "https://github.com/gyroid-eth/orrery/releases/download"
+WAIT_SECONDS = 30
+DEFERRED = "will retry after ORRERY and all stickers close"
 MARK = "Contents/Resources/orrery-release"
 
 
@@ -47,9 +52,29 @@ def revision(app):
     raise ValueError("keeping the existing unmanaged app")
 
 
-def check_stopped():
-    if subprocess.run(["pgrep", "-x", "orrery|orrery-annotate"], stdout=subprocess.DEVNULL).returncode != 1:
-        raise ValueError("quit ORRERY and close stickers before updating the app")
+def running():
+    code = subprocess.run(["pgrep", "-x", "orrery|orrery-annotate"], stdout=subprocess.DEVNULL).returncode
+    if code not in (0, 1):
+        raise ValueError("cannot check running apps")
+    return code == 0
+
+
+def wait_for_quit():
+    while running():
+        time.sleep(WAIT_SECONDS)
+
+
+def retry_after_quit(app, root, expected):
+    # Repeated updates share one waiter per installed bundle.
+    if revision(app) != expected:
+        return
+    with (app / MARK).open() as marker:
+        try:
+            fcntl.flock(marker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        wait_for_quit()
+        install(app, root, expected)
 
 
 def save_root(root):
@@ -67,14 +92,23 @@ def save_root(root):
         tmp.replace(path)
 
 
-def install(app, root):
+def install(app, root, expected=None):
     tag = release_tag(root)
     if not tag:
         return
     new = subprocess.check_output(["git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"],
                                   cwd=root, text=True).strip()
     old = revision(app)
-    check_stopped()
+    if expected and old != expected:
+        return
+    if not expected and running():
+        if not old:
+            raise ValueError("quit ORRERY and close stickers before updating the app")
+        if old == new:
+            return "already current"
+        subprocess.Popen([sys.executable, sys.argv[0], "--wait", old], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return DEFERRED
     if old == new:
         save_root(root)
         return "already current"
@@ -100,7 +134,13 @@ def install(app, root):
         incoming = stage / app.name
         if revision(incoming) != new or revision(app) != old:
             raise ValueError("unexpected app revision")
-        check_stopped()
+        if expected:
+            # The app or a sticker may have reopened during the download.
+            wait_for_quit()
+            if revision(app) != old:
+                return
+        elif running():
+            raise ValueError("quit ORRERY and close stickers before updating the app")
         # Only hand the old app to temporary cleanup after the swap succeeds.
         backup = stage.with_suffix(".previous")
 
@@ -128,8 +168,12 @@ def install(app, root):
 
 def main(app, root):
     try:
+        if sys.argv[1:2] == ["--wait"]:
+            return retry_after_quit(app, root, sys.argv[2])
         status = install(app, root)
-        if status:
+        if status == DEFERRED:
+            print(f"  Mac app: {status}.")
+        elif status:
             print(f"  Mac app: {status}. Open ORRERY.app to reply from stickers.")
     except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         print(f"  Mac app: skipped ({error}). Browser access is unchanged.")
