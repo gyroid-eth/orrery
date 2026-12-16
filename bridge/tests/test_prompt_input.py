@@ -2067,6 +2067,36 @@ def test_claude_steer_requires_styled_timed_spinner_for_list_markers(glyph):
         assert not submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
 
 
+@pytest.mark.parametrize('notice', ['/restart to apply', 'Restart to update', 'Restart to u…'])
+def test_claude_steer_update_notice_after_paste(notice):
+    update = ' ' * 41 + '✔ Update installed · ' + notice
+    label = ' Pouncing… (3m 52s · ↓ 12.2k tokens · thought for 1s)'
+    marker = '\x1b[38;5;174m✶\x1b[39m'
+
+    def capture(spinner, following, draft='Check timeout first', active=False):
+        screen = steer_screen('claude', draft=draft, active=active, overlay=spinner)
+        screen['lines'][1:1] = following
+        cursor = str(2 + len(following))
+        screen['meta'][0] = cursor
+        column = screen['meta'][2]
+        screen['meta'].extend([f'0:100:%1:$1:@1:200:{cursor}:{column}:80:24:0:0:0', ''])
+        return submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
+
+    busy = marker + label
+    assert capture(busy, [update], draft='', active=True).running
+    assert not capture(busy, [update], draft='').running
+    assert not capture(busy, [update], draft='held', active=True).empty
+    for extra in ('Hooks need review', 'Press up to edit queued messages', '  ⎿  Running…', '● Done'):
+        assert not capture(busy, [extra, update]).running
+        assert not capture(busy, [extra]).running
+    assert not capture(busy, [update + ' now']).running
+    for row in ('✶' + label, marker + ' Pouncing…', marker + ' Worked for 2s',
+                marker.replace('✶', '*') + ' Summary…'):
+        assert not capture(row, [update]).running
+    for glyph in ('✶', '*', '·'):
+        assert capture(busy.replace('✶', glyph), [update]).running
+
+
 def test_claude_steer_recognizes_a_spinner_above_a_wrapped_tip():
     spinner = '\x1b[38;5;174m✢\x1b[39m Forging… (10s · ↓ 132 tokens)'
     screen = steer_screen('claude', draft='Check timeout first', active=False, overlay=spinner)

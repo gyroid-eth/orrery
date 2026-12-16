@@ -64,8 +64,9 @@ CLAUDE_ACTIVE_SPINNER = re.compile(r'^[✢✳✶✻✽] [A-Z][\w -]*…(?: \([^)
 CLAUDE_SPINNER_STYLE = re.compile(rf'^(?:{SGR.pattern})+[✢✳✶✻✽]')
 # Claude also cycles through ordinary list markers. Require live counters
 # on these frames so styled bullets in a completed reply don't enable Enter.
-CLAUDE_TIMED_SPINNER = re.compile(
-    r'^[*·] [A-Z][\w -]*… \((?:\d+h )?(?:\d+m )?\d+s · [↓↑] \d+(?:\.\d+)?k? tokens?(?: · [^)]*)?\)$')
+CLAUDE_TIMED_LABEL = r' [A-Z][\w -]*… \((?:\d+h )?(?:\d+m )?\d+s · [↓↑] \d+(?:\.\d+)?k? tokens?(?: · [^)]*)?\)'
+CLAUDE_TIMED_SPINNER = re.compile(r'^[*·]' + CLAUDE_TIMED_LABEL + '$')
+CLAUDE_UPDATE_NOTICE = re.compile(r' *✔ Update installed · (?:/restart to apply|Restart to update|Restart to u…)')
 CLAUDE_TIMED_STYLE = re.compile(rf'^(?:{SGR.pattern})+[*·]')
 CLAUDE_SPINNER_TIP = re.compile(r'^\s+[⎿└]\s+Tip:\s+\S')
 CLAUDE_SUGGESTION = re.compile(r'^[  ]*\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m[^\x1b]+(?:\x1b\[(?:0|22)?m[  ]*)?$')
@@ -1046,6 +1047,10 @@ def _claude_running(lines, plain, start, tail, *, pasted_draft):
                 or (CLAUDE_TIMED_SPINNER.fullmatch(row) and CLAUDE_TIMED_STYLE.match(lines[index]))):
             continue
         following = [row for row in plain[index + 1:start - 1] if row.strip()]
+        # Match the dashboard's update notices, but require counters even
+        # on decorative frames before authorizing Enter without a cancel hint.
+        if len(following) == 1 and CLAUDE_UPDATE_NOTICE.fullmatch(following[0].rstrip()):
+            return re.fullmatch(CLAUDE_TIMED_LABEL, row[1:]) is not None
         return not following or (len(following) <= 2 and CLAUDE_SPINNER_TIP.match(following[0]) is not None
                                  and (len(following) == 1 or following[1].startswith('     ')))
     return False
