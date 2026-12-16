@@ -17163,7 +17163,9 @@ async function sendStickerReply({session:name,pin,text,question,files}){
     Boolean(t&&readerApproval?.question(t));
   const shown=panesInSession(name),target=unique(shown);
   const key=shown.length?signature(target):catalog();
-  if(pin===undefined)return {...(allowed&&key&&!waiting(target)?{status:'ready',pin:key}:{status:'unavailable'}),...await stickerPortrait(name)};
+  // The native editor probes a replacement cockpit before sharing a draft.
+  // Give it the stable route separately. Only matches() validates the original pin.
+  if(pin===undefined)return {...(allowed&&key&&!waiting(target)?{status:'ready',pin:key,route:target?endpoint(target):key}:{status:'unavailable'}),...await stickerPortrait(name)};
   if(!allowed)return {status:'unavailable'};
   if(!key||typeof pin!=='string')return {status:'changed'};
   // Only a reconnect can replace the bridge generation. Rebuild the old
