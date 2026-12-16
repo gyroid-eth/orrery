@@ -1523,6 +1523,25 @@ class WebSocketPeer:
         await self.send(json.dumps(payload, ensure_ascii=False))
 
 
+async def send_approval_reply(peer, payload, result, *, bridge=None, pane_id=None):
+    """Record the decision independently of whether the requester is still connected."""
+    kind = payload['type']
+    session = bridge.config.session if bridge is not None else payload.get('session')
+    if kind == 'approval-answer':
+        # Only coordinator status messages, never the choice, text or token.
+        log_agent_action(kind, session, result['state'], result.get('message'))
+    frame = dict(type='approval', paneId=pane_id or payload.get('paneId'), session=session,
+                 requestId=payload.get('requestId'), **result)
+    try:
+        if bridge is None:
+            await peer.send_json(frame)
+        else:
+            await bridge.send_json(peer, frame)
+    except ConnectionError:
+        # A second error frame cannot reach a closing socket. Do not replay input.
+        log_agent_action(kind + '-reply', session, 'failed', 'connection-closed')
+
+
 SESSION_ACTION_PEERS_KEY = web.AppKey("session_action_peers", set)
 
 
@@ -2278,8 +2297,7 @@ class SessionBridgeManager:
                 await peer.send_json(reply)
                 return
             if message_type in {'approval-inspect', 'approval-answer'}:
-                await peer.send_json(dict(type='approval', paneId=pane_id, session=payload.get('session'),
-                    requestId=payload.get('requestId'), state='unavailable', message='Pane unavailable'))
+                await send_approval_reply(peer, payload, dict(state='unavailable', message='Pane unavailable'))
                 return
             await send_error(peer, None, f"pane is not attached: {pane_id}")
             return
@@ -2292,8 +2310,8 @@ class SessionBridgeManager:
                 target = bridge.config.tmux_bin
                 proofs = bridge._fresh_peer_proofs.get(peer)
                 if proofs is None or any(k in payload and payload[k] != v for k, v in target.ref.items()):
-                    await peer.send_json(dict(type='approval', paneId=pane_id, session=bridge.config.session,
-                        requestId=payload.get('requestId'), state='unavailable', message='Pane unavailable'))
+                    await send_approval_reply(peer, dict(payload, session=session),
+                                              dict(state='unavailable', message='Pane unavailable'))
                     return
                 proof = proofs[0]
                 pane_id = target.pane_id
@@ -2303,8 +2321,7 @@ class SessionBridgeManager:
             else:
                 result = await coordinator.answer(pane_id, peer, payload.get('token'), payload.get('choice'),
                                                   payload.get('operation'), proof=proof, text=payload.get('text'))
-            await bridge.send_json(peer, dict(type='approval', paneId=pane_id,
-                requestId=payload.get('requestId'), **result))
+            await send_approval_reply(peer, payload, result, bridge=bridge, pane_id=pane_id)
             return
         if ack is not None:
             bridge = state.bridge
@@ -7732,6 +7749,8 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
                         else:
                             await manager.handle_message(peer, attached, payload)
                     elif activity.draining:
+                        if kind == 'approval-answer':
+                            log_agent_action(kind, payload.get('session'), 'refused', 'backend-updating')
                         if isinstance(payload.get('inputAck'), str):
                             await peer.send_json(dict(type='input-ack', id=payload['inputAck'],
                                 paneId=payload.get('paneId'), status='refused'))

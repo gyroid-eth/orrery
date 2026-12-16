@@ -856,6 +856,68 @@ def test_selection_can_move_up_to_once(tmp_path):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('kind', ['approval-answer', 'approval-inspect'])
+def test_closing_approval_transport_distinguishes_answer_from_inspect(tmp_path, capsys, kind):
+    from orrery_backend import SessionBridgeManager
+
+    async def run():
+        bridge = Bridge(tmp_path)
+        bridge.config.tmux_bin = 'unused-fixture'
+        manager = SessionBridgeManager(bridge.config.tmux_bin, history_dir=tmp_path)
+        manager.states['Fixture'] = SimpleNamespace(bridge=bridge)
+
+        async def closed(peer, frame):
+            if kind == 'approval-answer':
+                assert frame['state'] == 'refused'
+            raise ConnectionResetError('Cannot write to closing transport')
+
+        bridge.send_json = closed
+        await manager.handle_message(object(), {'Fixture'}, dict(
+            type=kind, paneId='%1', token='private-token', operation='answer-one', choice=1, text='private-answer'))
+        assert not bridge.writes
+
+    asyncio.run(run())
+    log = capsys.readouterr().err
+    assert 'private-' not in log
+    records = [json.loads(line.removeprefix('[orrery action] ')) for line in log.splitlines()
+               if line.startswith('[orrery action] ')]
+    assert records[-1]['operation'] == kind + '-reply'
+    assert records[-1]['status'] == 'failed'
+    if kind == 'approval-answer':
+        assert len(records) == 2
+        assert records[0]['operation'] == kind and records[0]['status'] == 'refused'
+        assert 'expired' in records[0]['reason']
+    else:
+        assert len(records) == 1
+
+
+def test_lost_answer_reply_does_not_repeat_input(tmp_path, capsys):
+    from orrery_backend import SessionBridgeManager
+
+    async def run():
+        bridge = Bridge(tmp_path)
+        bridge.config.tmux_bin = 'unused-fixture'
+        manager = SessionBridgeManager(bridge.config.tmux_bin, history_dir=tmp_path)
+        manager.states['Fixture'] = SimpleNamespace(bridge=bridge)
+        coordinator = bridge._approval_coordinator = ApprovalCoordinator(bridge)
+        peer = object()
+        view = await coordinator.inspect('%1', peer)
+        request = dict(type='approval-answer', paneId='%1', token=view['token'], operation='once', choice=1)
+
+        async def closed(peer, frame):
+            raise ConnectionResetError('Cannot write to closing transport')
+
+        bridge.send_json = closed
+        await manager.handle_message(peer, {'Fixture'}, request)
+        assert len(bridge.writes) == 1
+        log = capsys.readouterr().err
+        assert log.index('"status": "sent"') < log.index('approval-answer-reply')
+        await manager.handle_message(peer, {'Fixture'}, request)
+        assert len(bridge.writes) == 1
+
+    asyncio.run(run())
+
+
 def test_unattached_approval_gets_an_explicit_unsent_reply(tmp_path):
     from orrery_backend import SessionBridgeManager
     async def run():
