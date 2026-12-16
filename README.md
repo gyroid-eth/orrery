@@ -67,7 +67,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   </tr>
   <tr>
     <td colspan="2" align="center" valign="top">
-      <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="エージェントから届いた付箋にその場で返信し、複数の付箋を並べ替えて画面端へ畳む"></a><br>
+      <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="別のアプリで作業中に届いた付箋にその場で返信し、翌朝は並んだ判断待ちのうち1件に返す"></a><br>
       <strong>7. 判断が要るときに届き、都合のよい時に返せる付箋</strong> — こちらから様子を聞きに行かなくても、エージェントの側から届き、返すまで消えません（Mac・Windows）。
     </td>
   </tr>
