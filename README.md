@@ -67,8 +67,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   </tr>
   <tr>
     <td colspan="2" align="center" valign="top">
-      <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="プレビューの手前に届いた付箋に返信し、更新版の PDF を Finder から開いて、3 台のマシンから届いた付箋を並べ替えて畳む"></a><br>
-      <strong>7. 付箋で質問を受け取り、その場で返信（Mac）</strong> — 別のアプリを開いたまま、エージェントに文章やファイルを返せます。
+      <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="エージェントから届いた付箋にその場で返信し、複数の付箋を並べ替えて画面端へ畳む"></a><br>
+      <strong>7. 判断が要るときに届き、都合のよい時に返せる付箋</strong> — こちらから様子を聞きに行かなくても、エージェントの側から届き、返すまで消えません（Mac・Windows）。
     </td>
   </tr>
 </table>
@@ -190,17 +190,17 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 </details>
 
 <details>
-<summary><strong>7. Mac の画面に届いた付箋から返信する</strong></summary>
+<summary><strong>7. 判断が要るときにエージェントから届き、都合のよい時に付箋で返す</strong></summary>
 
-プレビューで PDF を見ているときに「先月の実績も重ねますか？」と付箋が届いたら、その場で「はい、点線で。」と返信できます。ORRERY で担当のタブを開く必要はありません。[デモを見る](docs/images/guides/desktop-stickers.gif)
+エージェントを動かしていても、いつも画面を見張っているわけではありません。これまでは人間の側から「今どうなってる？」「判断の要ることは？」と聞きに行く必要がありました。付箋を使えば、判断が必要なときにエージェントの側から質問が届き、あなたの都合のよいタイミングで返せます。返すか `×` で閉じるまで消えないため、離席や外出から戻ったときに、たまっていた判断待ちをその場でまとめて片づけられます。ほかのアプリを開いたまま操作でき、**Mac** でも **Windows** でも利用できます。[デモを見る](docs/images/guides/desktop-stickers.gif)
 
-- **返信する**　同じ Mac のエージェントには、クリップでファイルを添えて `⌘Return` で送信できます。以前の Mail をお使いの場合、返信と添付には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
-- **あとで答える**　顔をドラッグして順番を変えたり、見出し右端のボタンで一覧を画面端に畳んだりできます。件数を押すと下書きも戻ります。付箋を閉じても時間が切れても、回答や承認にはなりません。
-- **答えを付箋で受け取る**　ORRERY の入力欄で `/sticker` の候補を選び、「この変更で再起動は必要？」と続けます。結論が付箋に、詳しい回答が会話に残ります。
+- **返すまで消えずに待つ**: 付箋はほかのアプリの前面を奪わず、時間切れやスリープ、画面・操作スペースの切り替えでは消えません。顔をドラッグして並べ替えたり切り離してまとめたりでき、見出し右端のボタンで画面端の件数バッジに畳めます（バッジを押せば元の位置と下書きが戻ります）。畳んだり `×` で閉じたりしても、回答や承認にはなりません（承認は Reader で行います）。
+- **都合のよい時にその場で返す**: 戻ったときに付箋を開いて入力し、Mac は `⌘Return`、Windows は `Ctrl+Enter`（または送信ボタン。日本語入力の確定の Enter では送られません）で元のエージェントへ直接送れます。ORRERY で担当のタブを閉じていても、画面共有時に名前や本文を隠す **Demo モード**のままでも返信できます。Mac ではクリップからファイル添付もできます（Windows の付箋では添付は無効）。以前の Mail をお使いの場合、返信（Mac では添付も）には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
+- **こちらからの質問も付箋で受け取る**: ORRERY の入力欄で `/sticker`（Codex は `$sticker`）を選び、質問を続けます。結論が付箋に届き、詳しい回答は会話に残ります。
 
-付箋を表示できるのは現在 **Mac のみ**です。[Peer Mail で転送を設定](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すると、別のマシンからも Mac に付箋が届きます。転送された付箋は表示専用です。返信は送信元の会話で行います。
+Windows では、Windows 版 ORRERY アプリが起動していて送り主を確かめられた場合だけ付箋が出ます（起動していないときは通常の通知になります）。[Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) で別のコンピューターから届く付箋は表示専用です。返信は送信元の会話で行います。
 
-詳しくは [付箋の操作と Reader の開き方](docs/computer-use.md#判断待ちの質問を付箋にまとめる)。
+詳しくは [付箋の操作と Mac・Windows の違い](docs/computer-use.md#判断待ちの質問を付箋にまとめる)。
 
 </details>
 
