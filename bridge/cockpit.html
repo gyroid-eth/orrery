@@ -6481,8 +6481,12 @@ function stickerDestinationAvailable(name){
     currentAgents.some(agent=>agent.name===name)&&!agentHasNoTerminal(name)&&
     (paneWindows.has(name)||availableSessions.has(name));
 }
+async function showPeerReaderWindow(){
+  const win=window.__TAURI__?.window?.getCurrentWindow?.();
+  if(win)try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
+}
 async function openPeerStickerReader(target){
-  const fail=reason=>showToast(reason,true);
+  const fail=async reason=>{await showPeerReaderWindow();showToast(reason,true);};
   const match=typeof target.peerSender==='string'&&/^([A-Za-z0-9_-]{1,32})@([A-Za-z0-9_.:-]{1,80})$/.exec(target.peerSender);
   if(!match||['.','..'].includes(match[2])||Object.keys(target).length!==1)return fail('Invalid peer sender.');
   const [,name,label]=match;
@@ -6490,33 +6494,34 @@ async function openPeerStickerReader(target){
   if(peerSnapshotPending)return fail('Peer roster is updating. Try again.');
   if(!peerSnapshotCurrent||!snap?.configured||snap.synthetic||!window.OrreryPeerFixture?.isEnabled()||
      !Array.isArray(snap.machines)||!Array.isArray(snap.agents))return fail('Peer roster unavailable.');
-  const machines=snap.machines.filter(m=>m?.peer_label===label);
+  // Relay routing ignores case, but the verified sender must match the configured ID exactly.
+  const slug=label.toLowerCase();
+  const machines=snap.machines.filter(m=>typeof m?.peer_id==='string'&&m.peer_id.toLowerCase()===slug);
   const [machine]=machines;
-  if(machines.length!==1||machine.isLocal!==false||machine.synthetic||machine.shareable===false)
+  if(machines.length!==1||machine.peer_id!==label||machine.slug!==slug||
+     machine.isLocal!==false||machine.synthetic||machine.shareable===false)
     return fail('Peer missing or ambiguous.');
   const id=machine.mail_instance_id||machine.id;
   if(!id||snap.machines.some(m=>m&&m!==machine&&(m.mail_instance_id||m.id)===id))
     return fail('Peer identity missing or ambiguous.');
-  const matches=snap.agents.filter(a=>a?.isLocal===false&&a.name===name&&
+  const matches=snap.agents.filter(a=>a?.isLocal===false&&a.peer_id===label&&a.name===name&&
     (a.mail_instance_id||a.machine_id)===id&&(!a.machine_id||a.machine_id===(machine.id||id)));
   const [agent]=matches;
   if(matches.length!==1||agent.synthetic||agent.shareable===false)return fail('Peer agent missing or ambiguous.');
-  if(machine.connection?.directory_stale)return fail('Peer roster is stale. Try again.');
-  if(agent.running===false||remoteMachineRecordFor(agent,machine).offline||
-     (machine.connection?.state&&machine.connection.state!=='connected'))return fail('Peer or agent offline.');
+  if(machine.connection?.directory_stale!==false)return fail('Peer roster is stale. Try again.');
+  if(agent.running!==true||machine.connection.state!=='connected'||remoteMachineRecordFor(agent,machine).offline)
+    return fail('Peer or agent offline.');
   const key=remoteTabKeyOf(agent,machine),tab=remoteTabs.get(key);
-  if(key!==target.peerSender||(tab&&(tab.machine!==label||tab.name!==name||tab.agent?.isLocal!==false||
+  if(key!==name+'@'+slug||(tab&&(tab.machine!==slug||tab.name!==name||tab.agent?.isLocal!==false||
      (tab.agent?.mail_instance_id||tab.agent?.machine_id)!==id)))return fail('Peer tab changed. Reopen it.');
   if(!conversationView.enabled()||!await conversationView.ready()||!conversationView.enabled())
     return fail('Reader is unavailable or disabled.');
   if(peerSnapshotPending||!peerSnapshotCurrent||!window.OrreryPeerFixture?.isEnabled()||
      snap!==peerLatestSnapshot||tab!==remoteTabs.get(key))
     return fail('Peer roster changed. Try again.');
-  if(!openRemoteAgentTab(agent,machine,null,false)||activeRemoteSession!==key||
-     remoteTabs.get(key)?.machine!==label||remoteTabs.get(key)?.name!==name)return fail('Peer tab unavailable.');
+  if(!openRemoteAgentTab(agent,machine,null,false)||activeRemoteSession!==key)return fail('Peer tab unavailable.');
   await conversationView.open(key);
-  const win=window.__TAURI__?.window?.getCurrentWindow?.();
-  if(win)try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
+  await showPeerReaderWindow();
 }
 async function openStickerReader(target){
   if(target&&Object.hasOwn(target,'peerSender'))return openPeerStickerReader(target);

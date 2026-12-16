@@ -1963,6 +1963,7 @@ mod tests {
         store.begin_show(peer, url, &monitors).unwrap();
         let key = store.session(&label).unwrap().local_id("peer-1", "peer").unwrap();
         assert!(store.destination(&label, &key).is_none());
+        assert!(store.begin_reply(&label, &key, "Hello").is_err());
         value["verifiedPeer"] = json!(true);
         assert!(validate_request(&value).is_err());
         let verified = validate_request(&json!({
