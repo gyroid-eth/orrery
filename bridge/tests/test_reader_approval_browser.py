@@ -547,6 +547,87 @@ def test_dsh_question_stays_actionable_during_redraws(approval_browser, redraw):
     assert json.loads(pane.result.read_text()) == dict(selected=1, key='\r')
 
 
+def open_dsh_question(approval_browser, screen=DSH_QUESTION):
+    js, wait, _, pane, state = approval_browser
+    pane.change('Response received')
+    wait("document.querySelector('.reader-approval').hidden")
+    state['agents_override'] = [dict(name='ApprovalFixture', program='dsh', provider='deepseek',
+                                     running=True, act_state='ask', history_binding='bound')]
+    pane.change(screen)
+    button = "document.querySelector('.reader-approval-choice.is-once')"
+    wait(button + "?.disabled===false")
+    return js, wait, pane, next(iter(state['manager'].states.values())).bridge, button
+
+
+@pytest.mark.parametrize('approval_browser', ['normal', 'demo'], indirect=True)
+def test_dsh_answer_redraw_before_enter_explains_refusal_and_allows_retry(approval_browser, monkeypatch):
+    screen = 'Considering… (23m 32s · ↑ 28k · ↓ 0 tokens)\n' + DSH_QUESTION
+    js, wait, pane, bridge, button = open_dsh_question(approval_browser, screen)
+    token = js('approvalTrace.at(-1).token')
+    write, record = bridge.approval_keys_locked, bridge._record_and_broadcast
+    redrawn = asyncio.Event()
+
+    def output(target, data):
+        record(target, data)
+        if '33s' in data:
+            redrawn.set()
+
+    async def redraw_before_write(*args, **kwargs):
+        pane.change(screen.replace('32s', '33s').replace('108/131k', '109/131k'))
+        await asyncio.wait_for(redrawn.wait(), 2)
+        await write(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bridge, '_record_and_broadcast', output)
+        patch.setattr(bridge, 'approval_keys_locked', redraw_before_write)
+        js(button + ".click()")
+        wait("approvalTrace.some(m=>m.state==='refused')&&approvalTrace.at(-1).state==='ready'")
+    assert js('approvalTrace.at(-1).token') == token
+    assert not pane.keys.exists()
+    assert js(button + "?.disabled===false")
+    reason = js("approvalTrace.find(m=>m.state==='refused').message")
+    assert 'terminal redrew' in reason
+    assert js("document.querySelector('.toast.on.error')?.textContent") == reason
+    js(button + ".click()")
+    wait("approvalTrace.some(m=>m.state==='sent')")
+    assert pane.keys.read_text().splitlines() == ['[13]']
+
+
+def test_dsh_answer_capture_failure_explains_unsent_input(approval_browser, monkeypatch):
+    js, wait, pane, bridge, button = open_dsh_question(approval_browser)
+    capture = bridge.approval_capture_locked
+
+    async def fail_once(*args, **kwargs):
+        monkeypatch.setattr(bridge, 'approval_capture_locked', capture)
+        raise RuntimeError('approval target changed')
+
+    monkeypatch.setattr(bridge, 'approval_capture_locked', fail_once)
+    js(button + ".click()")
+    wait("approvalTrace.some(m=>m.state==='refused')&&approvalTrace.at(-1).state==='ready'")
+    assert not pane.keys.exists()
+    assert js(button + "?.disabled===false")
+    assert 'could not verify' in js("document.querySelector('.toast.on.error').textContent")
+
+
+@pytest.mark.parametrize('queued', [False, True])
+def test_dsh_answer_connection_loss_only_retries_known_unsent(approval_browser, queued):
+    js, wait, pane, _, button = open_dsh_question(approval_browser)
+    js("window.realSend=send;send=()=>" + json.dumps(queued))
+    js(button + ".click();send=realSend")
+    if queued:
+        js("readerApproval.disconnected()")
+        assert 'Outcome unknown' in js("document.querySelector('.toast.on.error').textContent")
+        assert not js(button)
+        assert not pane.keys.exists()
+    else:
+        assert 'not sent' in js("document.querySelector('.toast.on.error').textContent")
+        assert js(button + "?.disabled===false")
+        assert not pane.keys.exists()
+        js(button + ".click()")
+        wait("approvalTrace.some(m=>m.state==='sent')")
+        assert pane.keys.read_text().splitlines() == ['[13]']
+
+
 @pytest.mark.parametrize('failure', ['timeout', 'unavailable'])
 def test_question_recheck_recovers_without_another_redraw(approval_browser, failure, monkeypatch):
     js, wait, _, pane, state = approval_browser
