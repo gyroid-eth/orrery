@@ -604,6 +604,11 @@
   .bulk-exit:disabled{cursor:wait;animation:none}
   .bulk-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 
+  /* Only bundled artwork uses nearest-neighbour sampling. */
+  img[src*="/telemetry/portrait?v=4&style=pixel&"],image[data-dot-art="1"]{
+    image-rendering:-webkit-optimize-contrast;
+    image-rendering:pixelated;
+  }
   /* portrait medallion */
   .medal{position:relative;width:46px;height:46px}
   .medal .ring{position:absolute;inset:-3px;border-radius:50%;border:1.5px solid var(--hair);}
@@ -2397,6 +2402,15 @@
           </select>
         </label>
         <div class="settings-help">Light uses the warm-paper palette. System follows the OS appearance without changing the dark default.</div>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="portraitStyle">
+          <span class="settings-row-name">Agent faces</span>
+          <select class="settings-select" id="portraitStyle">
+            <option value="pixel">Pixel art</option>
+            <option value="photo">Photo</option>
+          </select>
+        </label>
       </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="pauseTypingMotionToggle">
@@ -6108,7 +6122,7 @@ function setActive(paneId,mode='auto',{forceFocus=false}={}){
   focusTerminalPreservingScroll(p,scrollState,{forceFocus});
   promptTarget.textContent=p.session;
   hideRefusalNotice();
-  setPromptAvatar('/telemetry/portrait?v=3&name='+encodeURIComponent(p.session),p.session);
+  setPromptAvatar(localPortraitUrl(p.session,{v:3}),p.session);
   refreshComposerVocabulary();
   document.dispatchEvent(new CustomEvent('oc:focus-agent',{detail:{name:p.session}}));
   return true;
@@ -7021,7 +7035,7 @@ function paintPaneWindowActions(available){
   panePopoutBtn.hidden=Boolean(soloSession)||!available;
   paneReturnBtn.hidden=!soloSession||paneEmbedded;
 }
-function panePortraitUrl(session){return '/telemetry/portrait?v=3&name='+encodeURIComponent(session);}
+function panePortraitUrl(session){return localPortraitUrl(session,{v:3});}
 function paneAvatar(session,className=''){
   const img=document.createElement('img');img.alt='';if(className)img.className=className;
   img.onerror=()=>{img.style.visibility='hidden';img.removeAttribute('src');};
@@ -8245,12 +8259,12 @@ function paintProviderLogo(logo,agent){
   }
   return {provider,local};
 }
-function paintAgentPortrait(face,name,rosterOverride=null){
+function paintAgentPortrait(face,name,rosterOverride=null,src=null){
   const remote=remoteTabs.get(name);
   const portraitName=remote?remote.name:stripPeerSuffix(name);
   setText(face.querySelector('.ini'),portraitName[0]||'?');
   const img=face.querySelector('img');
-  const src=remote
+  src??=remote
     ?remotePortraitUrl(remote.machine,remote.name)
     :portraitUrlForParty(rosterOverride||name,null,{v:4,hi:true});
   const fallback=remote
@@ -8280,7 +8294,7 @@ function conversationAvatar(name,model,existing=null,rosterOverride=null){
     const logo=document.createElement('img');logo.className='provider-logo';logo.alt='';badge.appendChild(logo);
     const pill=document.createElement('span');pill.className='pill eng';pill.hidden=true;avatar.append(face,badge,pill);
   }
-  paintAgentPortrait(avatar.querySelector('.face'),name,rosterOverride);
+  paintAgentPortrait(avatar.querySelector('.face'),name,rosterOverride,portraitSrc);
   paintRosterProvider(avatar,identity);avatar.querySelector('.pill.eng').hidden=true;
   avatar.dataset.readerIdentity=signature;
   return avatar;
@@ -12335,9 +12349,18 @@ function bundledPortraitName(name){
   const lowered=stripPeerSuffix(name).toLowerCase();
   return Boolean(lowered)&&BUNDLED_PORTRAIT_ENDINGS.some(ending=>lowered.endsWith(ending));
 }
+let portraitStyle='pixel';
+// One cache key per bundled face across tabs, rows, Reader, picker and graphs.
+function bundledPortraitUrl(name){
+  const encoded=encodeURIComponent(name);
+  return portraitStyle==='photo'
+    ?'/telemetry/portrait?v=4&name='+encoded+'&hi=1'
+    :'/telemetry/portrait?v=4&style=pixel&name='+encoded;
+}
 function localPortraitUrl(name,options={}){
   const baseName=stripPeerSuffix(name);
   if(!baseName)return '';
+  if(bundledPortraitName(baseName))return bundledPortraitUrl(baseName);
   const v=options?.v!=null?options.v:4;
   const params=['v='+encodeURIComponent(String(v))];
   if(options?.style)params.push('style='+encodeURIComponent(String(options.style)));
@@ -12345,15 +12368,14 @@ function localPortraitUrl(name,options={}){
   if(options?.hi)params.push('hi=1');
   return '/telemetry/portrait?'+params.join('&');
 }
-// `options` sizes a bundled face (the roster's 256px one by default); the
-// relay takes only the name.
-function remotePortraitUrl(peerSlugOrTab,agentName='',options={v:4,hi:true}){
+// Bundled faces are local on every machine. The relay takes only the name.
+function remotePortraitUrl(peerSlugOrTab,agentName=''){
   const isObj=peerSlugOrTab&&typeof peerSlugOrTab==='object';
   const rawPeer=isObj?(peerSlugOrTab.machine||peerSlugOrTab.machineSlug||peerSlugOrTab.peerLabel||peerSlugOrTab.peer_label||peerSlugOrTab.slug||peerSlugOrTab.machine_slug||''):peerSlugOrTab;
   const rawName=isObj?(peerSlugOrTab.name||agentName||''):agentName;
   const peerSlug=String(rawPeer||'').trim();
   const baseName=stripPeerSuffix(rawName);
-  if(bundledPortraitName(baseName))return localPortraitUrl(baseName,options);
+  if(bundledPortraitName(baseName))return bundledPortraitUrl(baseName);
   if(!baseName||!PEER_SLUG_RE.test(peerSlug))return '';
   return '/telemetry/peer-relay/'+encodeURIComponent(peerSlug)+'/view/portrait?name='+encodeURIComponent(baseName);
 }
@@ -12397,7 +12419,7 @@ function resolvePortraitParty(partyOrName,machineOrOptions=null,maybeOptions=nul
   if(!resolvedMachine&&machineSuffix){
     const tab=remoteTabs.get(rawName);
     if(tab){
-      const relay=remotePortraitUrl(tab.machine,tab.name||baseName,opts);
+      const relay=remotePortraitUrl(tab.machine,tab.name||baseName);
       if(relay)tabRelay=relay;
     }
     resolvedMachine=findMachineInSnapshot(snap,machineSuffix);
@@ -12428,7 +12450,7 @@ function portraitUrlForParty(partyOrName,machineOrOptions=null,maybeOptions=null
   if(!baseName)return '';
   if(tabRelay)return tabRelay;
   if(!isRemote)return localPortraitUrl(baseName,opts);
-  return remotePortraitUrl(rawPeer,baseName,opts);
+  return remotePortraitUrl(rawPeer,baseName);
 }
 function portraitFallbackUrlForParty(partyOrName,machineOrOptions=null,maybeOptions=null){
   const {baseName,isRemote,opts}=resolvePortraitParty(partyOrName,machineOrOptions,maybeOptions);
@@ -12561,9 +12583,17 @@ function handlePortraitError(el,{svg=false,onHide=null}={}){
   if(typeof onHide==='function')onHide(el);
   return false;
 }
-function applyPortraitSource(el,primaryUrl,fallbackUrl='',{svg=false,onHide=null}={}){
+// Graph renderers can supply their own URL. Leave peer relays and custom
+// images untouched even when their URL requests a pixel fallback.
+function bundledNameFromUrl(url){
+  if(!url?.startsWith('/telemetry/portrait?'))return '';
+  const name=new URLSearchParams(url.split('?')[1]).get('name');
+  return bundledPortraitName(name)?name:'';
+}
+function applyPortraitSource(el,primaryUrl,fallbackUrl='',{svg=false,onHide=null,artName=''}={}){
   if(!el)return;
-  const primary=String(primaryUrl||'');
+  if(svg&&!artName)artName=bundledNameFromUrl(primaryUrl);
+  const primary=artName?bundledPortraitUrl(artName):String(primaryUrl||'');
   const rawFallback=String(fallbackUrl||'');
   const effectivePrimary=primary||rawFallback;
   const effectiveFallback=(primary&&rawFallback&&primary!==rawFallback)?rawFallback:'';
@@ -12597,6 +12627,7 @@ function applyPortraitSource(el,primaryUrl,fallbackUrl='',{svg=false,onHide=null
       el.classList?.remove?.('failed');
       if(el.style)el.style.display='';
       el.removeAttribute?.('display');
+      setPortraitData(el,'data-dot-art',artName&&portraitStyle==='pixel'?'1':'');
       el.setAttribute?.('href',shownUrl);
       el.removeAttribute?.('xlink:href');
     }else{
@@ -13460,6 +13491,44 @@ window.addEventListener('storage',event=>{
     syncTelemetryPhysicsPanel({forceValues:true});
   }
 });
+(function mountPortraitStyle(){
+  const key='oc-settings-portrait-style';
+  const select=document.getElementById('portraitStyle');
+  function apply(value){
+    const next=value==='photo'?'photo':'pixel';
+    select.value=next;
+    if(next===portraitStyle)return;
+    portraitStyle=next;
+    // Refresh mounted faces once per change, including cached Reader nodes.
+    for(const el of document.querySelectorAll('img[src^="/telemetry/portrait?"],image[href^="/telemetry/portrait?"]')){
+      const svg=el.localName==='image';
+      const url=el.getAttribute(svg?'href':'src');
+      const artName=bundledNameFromUrl(url);
+      if(!artName)continue;
+      if(svg||el.hasAttribute('data-portrait-primary'))applyPortraitSource(el,url,'',{svg,artName});
+      else el.src=bundledPortraitUrl(artName);
+    }
+    document.dispatchEvent(new CustomEvent('oc:portrait-style-changed'));
+  }
+  function sync(){
+    let value;
+    try{value=localStorage.getItem(key);}catch(_){return;}
+    apply(value);
+  }
+  select.addEventListener('change',()=>{
+    apply(select.value);
+    try{localStorage.setItem(key,portraitStyle);}catch(_){return;}
+    // The native sticker helper reads the shared file on its next launch.
+    void window.OrreryPrefs?.flush();
+  });
+  document.addEventListener('oc:prefs-changed',event=>{
+    if(!event.detail?.keys||event.detail.keys.includes(key))sync();
+  });
+  window.addEventListener('storage',event=>{
+    if(event.key===key||event.key===null)sync();
+  });
+  sync();
+})();
 window.OC=Object.freeze({
   esc,relTime,jumpToAgent,rootOf,providerPresentation,providerLogoSrc,
   pendingAgentAction,paintActionText,decodeRingValues,
@@ -15562,7 +15631,7 @@ function renderAgentStrip(){
       if(selScientist)spawnAdjective.focus({preventScroll:true});
     });
     const img=document.createElement('img');
-    img.src=`/telemetry/portrait?v=3&name=${encodeURIComponent(scientist)}&hi=1`;
+    img.src=localPortraitUrl(scientist,{v:3,hi:true});
     img.alt='';img.loading='lazy';
     img.onerror=()=>{
       const initial=document.createElement('span');initial.className='cp-fallback';initial.textContent=scientist[0];
@@ -15627,7 +15696,7 @@ function updateNameCard(){
     spawnFreeAdjectives.forEach(adjective=>{
       const option=document.createElement('option');option.value=adjective;adjOptions.appendChild(option);
     });
-    ncPortrait.src=`/telemetry/portrait?v=3&name=${encodeURIComponent(selScientist)}&hi=1`;
+    ncPortrait.src=localPortraitUrl(selScientist,{v:3,hi:true});
     const name=composedName(),collide=!spawnToolsRemote()&&spawnTaken.has(name.toLowerCase());
     ncName.textContent=name;ncName.classList.toggle('collide',collide);
   }
@@ -15921,7 +15990,7 @@ function flySpawnPortrait(name,origin){
     const bendX=dx/2+(dy>0?120:-120),bendY=Math.min(0,dy)-140;
     const flyer=document.createElement('img');
     flyer.className='spawn-flyer';flyer.alt='';flyer.setAttribute('aria-hidden','true');
-    flyer.src='/telemetry/portrait?v=3&hi=1&name='+encodeURIComponent(name);
+    flyer.src=localPortraitUrl(name,{v:3,hi:true});
     flyer.style.left=origin.x+'px';flyer.style.top=origin.y+'px';
     document.body.append(flyer);
     const frames=Array.from({length:25},(_,index)=>{
@@ -17110,8 +17179,8 @@ function releaseComposerTarget(name,connection){
     detachSession(name,wasDetached);
   }
 }
-// Match the roster URL, including its cache key. Only a non-bundled
-// portrait needs a thumbnail, once when the stack is presented.
+// Bundled faces use the same preference in each sticker renderer. Only a
+// custom portrait needs a thumbnail, once when the stack is presented.
 async function stickerPortrait(name){
   if(bundledPortraitName(name))return {};
   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),2000);

@@ -126,9 +126,14 @@ def write_credits(manifest: dict[str, dict[str, object]]) -> None:
                 f"- Artist: {entry['artist']}",
                 f"- Credit: {entry['credit']}",
                 "- Changes: crop; grayscale; autocontrast; resize to 256 px and 64 px PNG.",
-                "",
             ]
         )
+        if str(entry["license"]).startswith("CC BY-SA "):
+            lines.append(
+                "- The adapted 256 px and 64 px PNGs are distributed under "
+                f"[{entry['license']}]({entry['license_url']})."
+            )
+        lines.append("")
     lines.extend(
         [
             "## Pixel-art portraits",
@@ -137,6 +142,17 @@ def write_credits(manifest: dict[str, dict[str, object]]) -> None:
             "with ChatGPT image generation from text prompts only; no photographs were used as input.",
             "They are distributed under the same terms as the repository (see `LICENSE`).",
             "",
+        ]
+    )
+    # Keep the separately maintained logo, icon, terminal and font credits.
+    marker = "## Provider logos"
+    if CREDITS_PATH.exists():
+        _, found, extra = CREDITS_PATH.read_text(encoding="utf-8").partition(marker)
+        if found:
+            CREDITS_PATH.write_text("\n".join(lines) + "\n" + marker + extra, encoding="utf-8")
+            return
+    lines.extend(
+        [
             "## Provider logos",
             "",
             "The usage pill names Claude and Codex (OpenAI) by their logos, taken from Iconify.",

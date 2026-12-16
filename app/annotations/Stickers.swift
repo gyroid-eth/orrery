@@ -156,6 +156,7 @@ final class StickerStack: NSObject {
             guard let self else { return }
             if self.unfolded != nil { self.toggleFold() } else { self.gather() }
         }
+        StickerMask.shared.observe(StickerIdentity.preferencesURL)
         try prepend(items, agent:agent, provider:provider)
         NotificationCenter.default.addObserver(self,selector:#selector(redrawLabels),name:StickerMask.changed,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(changed),name:NSApplication.didChangeScreenParametersNotification,object:nil)
@@ -204,7 +205,7 @@ final class StickerStack: NSObject {
                 }
             }
         }
-        let assets = StickerIdentity.assets()
+        let assets = StickerIdentity.assets(photo:StickerMask.shared.photo)
         var identities = [String:StickerIdentity]()
         for item in items {
             senders[item.id] = sender
@@ -261,6 +262,18 @@ final class StickerStack: NSObject {
     }
     @objc private func redrawLabels() {
         let mask = StickerMask.shared
+        // Only replace bundled portraits. Keep reply-supplied custom faces.
+        var images = [String:NSImage]()
+        var variants: [URL]?
+        for model in models.values where model.face.photo != mask.photo {
+            guard let file = model.face.bundledFile else { continue }
+            if images[file] == nil {
+                if variants == nil { variants = StickerIdentity.assets(photo:mask.photo).portraits }
+                let source = variants?.first { $0.lastPathComponent == file }
+                images[file] = source.flatMap(NSImage.init(contentsOf:))
+            }
+            if let image = images[file] { model.face.switchPortrait(image,photo:mask.photo) }
+        }
         configureHeader()
         header.contentView?.needsDisplay = true
         for item in items {
@@ -657,8 +670,6 @@ final class StickerStack: NSObject {
         if cards.isEmpty { finish("dismissed") } else { configureHeader(); arrange() }
     }
     func show() throws {
-        let path = ProcessInfo.processInfo.environment["ORRERY_PREFS_PATH"] ?? "~/.orrery/prefs.json"
-        StickerMask.shared.observe(URL(fileURLWithPath:(path as NSString).expandingTildeInPath))
         header.orderFrontRegardless()
         arrange()
         guard header.isVisible && visibleIDs.allSatisfy({ cards[$0]?.isVisible == true }) else {

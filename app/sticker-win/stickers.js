@@ -132,6 +132,13 @@
     return best;
   }
 
+  // The sticker WebView shares the cockpit origin and its synced preferences.
+  const portraitKey = 'oc-settings-portrait-style';
+  function usePhoto() {
+    try { return global.localStorage.getItem(portraitKey) === 'photo'; }
+    catch (_) { return false; }
+  }
+
   function resolvePortraitFile(agentName, opts) {
     const base = stripPeerSuffix(agentName);
     const lower = base.toLowerCase();
@@ -139,10 +146,21 @@
     const bundled = matchBundledPortrait(base);
     if (opts && opts.bundledOnly && !bundled) return null;
     if (config.servedByBackend || config.portraitsBase === '/telemetry/portrait') {
+      if (bundled && !usePhoto()) return `/telemetry/portrait?v=4&style=pixel&name=${encodeURIComponent(bundled)}`;
       return `/telemetry/portrait?v=4&hi=1&name=${encodeURIComponent(bundled || base)}`;
     }
-    return bundled ? `${ensureSlash(config.portraitsBase)}${bundled}.png` : null;
+    const dir = usePhoto() ? config.portraitsBase.replace(/portraits_px\/?$/, 'portraits_64/') : config.portraitsBase;
+    return bundled ? `${ensureSlash(dir)}${bundled}.png` : null;
   }
+
+  global.addEventListener('storage', event => {
+    if (event.key !== portraitKey && event.key !== null) return;
+    for (const img of root.querySelectorAll('.sticker-avatar-img')) {
+      if (!img.bundledPortrait) continue;
+      img.style.imageRendering = usePhoto() ? 'auto' : '';
+      img.src = resolvePortraitFile(img.bundledPortrait);
+    }
+  });
 
   function resolveProviderLogo(provider) {
     if (!provider) return null;
@@ -1522,15 +1540,16 @@
   function createCardElement(item) {
     const rt = getRuntime(item.id);
     const forwarded = Boolean(item.forwardedFrom);
-    const peerOnly = !(item.agent ?? state.agent) || (item.agent ?? state.agent) === 'Peer Mail';
+    const agent = item.agent ?? state.agent;
+    const peerOnly = !agent || agent === 'Peer Mail';
     const accent = ACCENTS.has(item.color) ? item.color : 'gold';
     const maker = forwarded ? item.forwardedProvider : (item.provider ?? state.provider);
     const neutralIdentity = peerOnly || (forwarded && !maker);
     const displayAgent = forwarded ? item.forwardedFrom : (shownAgentName(item) || 'ORRERY');
     const faceBlocked = state.demo.active && state.demo.blocked;
-    const faceUrl = (faceBlocked || neutralIdentity)
-      ? null
-      : (item.faceDataUrl || item.faceUrl || (!forwarded && item.face ? `data:image/png;base64,${item.face}` : resolvePortraitFile(forwarded ? item.forwardedFrom : (item.agent ?? state.agent))));
+    const sender = forwarded ? item.forwardedFrom : agent;
+    const supplied = item.faceDataUrl || item.faceUrl || (!forwarded && item.face && `data:image/png;base64,${item.face}`);
+    const faceUrl = faceBlocked || neutralIdentity ? null : supplied || resolvePortraitFile(sender);
     const logoUrl = resolveProviderLogo(maker);
     const initials = computeInitials(displayAgent);
     const { description, command } = splitDetail(item.detail);
@@ -1554,6 +1573,8 @@
     if (faceUrl) {
       const img = document.createElement('img');
       img.className = 'sticker-avatar-img';
+      if (!supplied) img.bundledPortrait = matchBundledPortrait(stripPeerSuffix(sender));
+      if (img.bundledPortrait && usePhoto()) img.style.imageRendering = 'auto';
       img.alt = '';
       img.draggable = false;
       img.src = faceUrl;
@@ -1703,7 +1724,8 @@
       const relayBtn = document.createElement('button');
       relayBtn.type = 'button';
       relayBtn.className = 'sticker-pill-btn sticker-relay-btn';
-      const peerOnly = !(item.agent ?? state.agent) || (item.agent ?? state.agent) === 'Peer Mail';
+      const agent = item.agent ?? state.agent;
+    const peerOnly = !agent || agent === 'Peer Mail';
       if (peerOnly) {
         relayBtn.textContent = maskText('Remote only');
         relayBtn.disabled = true;

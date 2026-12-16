@@ -50,12 +50,9 @@
     const avatar=surface.querySelector(mini?'.mini-portrait-fallback':'.face,.session-ava');
     if(avatar?.getClientRects().length){
       const box=avatar.getBoundingClientRect(),appearance=getComputedStyle(avatar);
-      let portrait=avatar instanceof HTMLImageElement?avatar:avatar.querySelector('img');
-      const source=mini&&surface.querySelector('.mini-portrait')?.getAttribute('href');
-      if(source){
-        portrait=new Image();
-        portrait.src=source;
-      }
+      const portrait=mini?surface.querySelector('.mini-portrait'):
+        avatar instanceof HTMLImageElement?avatar:avatar.querySelector('img');
+      const source=mini?portrait?.getAttribute('href'):portrait?.currentSrc;
       ctx.save();
       ctx.beginPath();
       ctx.ellipse(box.left+box.width/2,box.top+box.height/2,box.width/2,box.height/2,0,0,2*Math.PI);
@@ -64,8 +61,9 @@
       ctx.globalAlpha=.24;
       ctx.fillRect(box.left,box.top,box.width,box.height);
       ctx.globalAlpha=1;
-      if(portrait?.naturalWidth&&portrait.getClientRects().length
-        &&new URL(portrait.currentSrc).origin===location.origin){
+      if(source&&(mini||portrait.naturalWidth)&&portrait.getClientRects().length
+        &&new URL(source,location.href).origin===location.origin){
+        if(getComputedStyle(portrait).imageRendering==='pixelated')ctx.imageSmoothingEnabled=false;
         ctx.drawImage(portrait,box.left,box.top,box.width,box.height);
       }else{
         ctx.fillStyle=appearance.color;

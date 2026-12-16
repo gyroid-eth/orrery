@@ -248,6 +248,9 @@ struct Tests {
         let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
             .deletingLastPathComponent().deletingLastPathComponent()
         let assets = StickerIdentity.assets(source:root)
+        let photos = StickerIdentity.assets(source:root,photo:true)
+        let photo = StickerIdentity(agent:"ExampleNewton",provider:nil,assets:photos)
+        try check(photo.photo && photo.face != nil && !assets.photo, "sticker portrait variants")
         for provider in ["anthropic","openai","google"] {
             let identity = StickerIdentity(agent:"ExampleNewton",provider:provider,assets:assets)
             try check(identity.face != nil && identity.logo != nil, "missing provider or face " + provider)
@@ -583,6 +586,11 @@ struct Tests {
         let prefs = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:prefs) }
         let initial = StickerMask()
+        try check(!initial.photo, "default pixel art")
+        initial.load(Data(#"{"prefs":{"oc-settings-portrait-style":"photo"}}"#.utf8))
+        try check(initial.photo && !initial.blocked, "photo preference")
+        initial.load(Data(#"{"prefs":{"oc-settings-portrait-style":"pixel"}}"#.utf8))
+        try check(!initial.photo && !initial.blocked, "return to pixel art")
         initial.observe(prefs)
         try check(!initial.blocked, "absent preferences")
         initial.load(Data(#"{"prefs":{"other":42}}"#.utf8))

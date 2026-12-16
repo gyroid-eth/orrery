@@ -15,6 +15,8 @@ const byId=new Map(),groupsByName=new Map(),rowsByKey=new Map();
 const requestedAgents=new Map();
 const pairRemoteRequests=new Map();
 const peerAvatars=new Map();
+// The cached originals are detached, so updating visible clones misses them.
+document.addEventListener('oc:portrait-style-changed',()=>peerAvatars.clear());
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 let activeFilter='',activePair=null,activePairParties=null,waitingOnly=false,filterRequest=0,clearedAgent='';
 let attentionOnly=false,activePeerParty=null,lastPeerSignature='',lastPeerLocalMachine='',lastPeerData=null;
