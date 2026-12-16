@@ -61,6 +61,29 @@ struct Tests {
         next = renewed
         send()
         try check(result == "accepted" && sent == ["/fixture/2.reply" + renewed], "restart reply")
+
+        replies.receiver = { "/fixture/3.sock" }
+        var probes = 0, submissions = [String]()
+        replies.exchange = { _, request, done in
+            if let text = request["text"] as? String {
+                submissions.append(text)
+                done(["status":"unknown"])
+            } else {
+                probes += 1
+                done(probes == 1 ? ["status":"unknown"] : ["status":"ready", "pin":renewed])
+            }
+        }
+        let editor = StickerReply(frame:NSRect(x:0,y:0,width:320,height:160),
+                                  channel:replies, question:"Question")
+        editor.input.string = "Draft"
+        editor.refresh()
+        editor.submit()
+        try check(probes == 1 && submissions.isEmpty && !editor.locked && editor.send.isEnabled &&
+                  editor.input.string == "Draft", "failed probe must allow retry with draft")
+        editor.submit()
+        editor.submit()
+        try check(probes == 2 && submissions == ["Draft"] && editor.locked,
+                  "unconfirmed submission must prevent duplicate delivery")
     }
 
     static func validate() throws {

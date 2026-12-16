@@ -42,7 +42,8 @@ final class StickerReplies {
         // Keep the original route and any observed pane incarnation intact.
         exchange(destination, ["session":agent]) { response in
             guard response["status"] == "ready", let fresh = response["pin"] else {
-                completion(response["status"] ?? "unavailable"); return
+                // No draft was sent. Only an uncertain submit must lock the editor.
+                completion("unavailable"); return
             }
             guard let oldEpoch = Self.epoch(pin), let newEpoch = Self.epoch(fresh) else {
                 completion("changed"); return
