@@ -181,14 +181,19 @@ fn run_in_wsl(port: u16, mode: &str, args: &[&str]) -> Result<String, String> {
     String::from_utf8(output.stdout).map_err(|_| "Invalid WSL cockpit response.".to_owned())
 }
 
-fn parse_wsl_health(port: u16, output: &str) -> Result<Value, String> {
-    let mut fields = output.splitn(4, '\0');
+static STICKER_SCOPE: Mutex<Option<Value>> = Mutex::new(None);
+
+pub(super) fn sticker_scope() -> Option<Value> {
+    STICKER_SCOPE.lock().ok()?.clone()
+}
+
+fn verify_wsl_health(port: u16, output: &str) -> Result<(), String> {
+    let mut fields = output.split('\0');
     let (Some(plan), Some(root), Some(health), token) =
         (fields.next(), fields.next(), fields.next(), fields.next())
     else {
         return Err("Could not verify WSL cockpit startup.".to_owned());
     };
-    store_sticker_token(token);
     let plan = super::parse_startup_plan(plan.as_bytes())?;
     let health = cockpit_health(health).map_err(|_| {
         format!("WSL port {port} did not answer as ORRERY. Check the service using this port or set ORRERY_WSL_PORT to a free port.")
@@ -204,15 +209,21 @@ fn parse_wsl_health(port: u16, output: &str) -> Result<Value, String> {
                 .to_owned(),
         );
     }
-    Ok(health)
+    wait_for_forwarding(port, &health)?;
+    if let Ok(mut scope) = STICKER_SCOPE.lock() {
+        *scope = fields.next().zip(fields.next())
+            .filter(|(distro, user)| !distro.is_empty() && !user.is_empty())
+            .map(|(distro, user)| json!([distro, user, port]));
+    }
+    store_sticker_token(token);
+    Ok(())
 }
 
 fn verified_port() -> Result<u16, String> {
     let port = configured_port()?;
     let existing = windows_health(port)?;
     let output = run_in_wsl(port, if existing.is_none() { "start" } else { "probe" }, &[])?;
-    let expected = parse_wsl_health(port, &output)?;
-    wait_for_forwarding(port, &expected)?;
+    verify_wsl_health(port, &output)?;
     Ok(port)
 }
 
@@ -272,8 +283,7 @@ pub(super) fn restart_backend(boot: &str, commit: &str, automatic: bool) -> Resu
         return Ok(result);
     }
     let (boot, commit) = super::stopped_backend_identity(&result)?;
-    let new_health = parse_wsl_health(port, startup)?;
-    wait_for_forwarding(port, &new_health)?;
+    verify_wsl_health(port, startup)?;
     super::verify_restarted_backend(backend_status_at(port)?, boot, commit)
 }
 

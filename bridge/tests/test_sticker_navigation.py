@@ -256,3 +256,25 @@ def test_peer_sticker_reader(cockpit):
     js("window.originalTab=remoteTabs.get('Example@lab');clickPeer()")
     assert js("warnings.length===15 && remoteTabs.size===1 && remoteTabs.get('Example@lab')===originalTab"
               " && originalTab.agent===agentFixture && activeSession()==='Example@lab'"), js("warnings")
+
+
+def test_native_dismiss_waits_for_durable_removal(cockpit):
+    js, wait, *_ = cockpit
+    js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    js("""window.removals=[];
+      window.__TAURI__={core:{invoke:async(command,{id})=>{
+        if(command==='sticker_close')return new Promise((resolve,reject)=>removals.push({id,resolve,reject}));
+      }}};
+      const S=OrreryStickers;
+      S.bindTauri();
+      S.render({oneList:true,items:['a','b'].map(id=>({id,text:'Review?',agent:'Example'}))});
+      S.dismissCard('a');S.dismissCard('a');""")
+    assert js("removals.length===1 && S.getSnapshot().orderedIds.length===2")
+    js("removals[0].reject()")
+    wait("document.querySelector('.sticker-subtitle-override')?.textContent.includes('Could not dismiss')")
+    js("S.dismissCard('a');removals[1].resolve()")
+    wait("S.getSnapshot().orderedIds.join()==='b'")
+    js("S.setReplyStatus('b','unknown');S.setReplyStatus('b','accepted')")
+    wait("S.getSnapshot().orderedIds.length===0")
+    assert js("removals.length") == 2

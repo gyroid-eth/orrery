@@ -25,6 +25,8 @@ mod sticker_reply;
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 mod sticker_model;
 #[cfg(windows)]
+mod sticker_pending;
+#[cfg(windows)]
 mod sticker_win;
 #[cfg(windows)]
 mod sticker_win32;
