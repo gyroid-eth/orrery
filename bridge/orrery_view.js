@@ -5102,6 +5102,7 @@ function renderLineage(surface,roster,includeMail=false){
   // Poll payloads carry timestamps, raw context counts and Mail metadata that
   // can change without changing anything drawn in the dialog.
   const signature=JSON.stringify([
+    window.AGENTSTACK_DSH_ENABLED,
     includeMail,lineageAppearance.shape,miniAppearance.showRoles,roleScale,document.documentElement.dataset.colorTheme,prefs?.localBadge,
     roster.machines.map(m=>[m.id,m.name,m.slug,m.isLocal,m.peer_label,m.tone_token,m.connection?.state,colors.get(m.id)]),
     ordered.map(key=>[key,parents.get(key),lineageAgentDisplay(byKey.get(key).source,roster.multi)]),
@@ -5998,6 +5999,7 @@ function telemetryNodeSignature(name,g,activeName){
     g.mail_status||'',g.mail_message||'',g.mail_reason||'',
     g.provider_stall?JSON.stringify(g.provider_stall):'',
     g.provider||'',g.model||'',g.model_raw||'',g.requested_name||'',g.deg??'',
+    window.AGENTSTACK_DSH_ENABLED,
     g.avatar||'',telemetryNodePortraitUrl(g,name)||'',
     Number.isFinite(Number(g.ctxUsed))?Math.round(Number(g.ctxUsed)):'',
     partyKey,g.machineId||'',g.machineName||'',g.machineGlyph||'',

@@ -7920,6 +7920,17 @@ PUBLIC_FILES.update({
 })
 
 
+DSH_ASSET = "/assets/deepseek.svg"
+
+
+async def serve_dsh_asset(request: web.Request) -> web.Response:
+    response = await _forward_dashboard_request(request, URL(DASHBOARD_URL + DSH_ASSET),
+                                                None, {}, target=DSH_ASSET, allow_redirects=False)
+    if response.status == 200 and response.content_type != "image/svg+xml":
+        raise web.HTTPBadGateway()
+    return response
+
+
 async def serve_public_file(request: web.Request) -> web.FileResponse:
     return web.FileResponse(HERE / PUBLIC_FILES[request.path])
 
@@ -8076,6 +8087,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_route("*", "/assets/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_get("/portrait", proxy_dashboard_passthrough)
     app.router.add_get("/ws", websocket_handler)
+    app.router.add_get("/telemetry/assets/deepseek.svg", serve_dsh_asset)
     for path in PUBLIC_FILES:
         app.router.add_get(path, serve_public_file)
     return app
