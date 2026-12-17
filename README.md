@@ -72,7 +72,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
     </td>
     <td width="50%" valign="top">
       <div align="center"><a href="docs/images/guides/dot-commander.gif"><img src="docs/images/guides/dot-commander.gif" alt="dot から Studio に依頼し、Workstation と Cluster でリリース前の確認を行う様子" width="252"></a></div>
-      <strong>8. スマホから OpenAI dot に話しかけて複数マシンを指揮</strong> — 外出先から各マシンの稼働状況を確認し、エージェントに指示を送れます。返信は dot に自動で通知されます。
+      <strong>8. 声だけで全マシンのエージェントを指揮（OpenAI dot）</strong> — 画面やキーボードを触れない実験室や移動中でも、スマホの音声だけで全マシンの稼働状況を把握し、任意のエージェントへ指示を出して結果を受け取れます。
     </td>
   </tr>
 </table>
@@ -209,17 +209,19 @@ Windows では、Windows 版 ORRERY アプリが起動していて送り主を�
 </details>
 
 <details>
-<summary><strong>8. スマホから OpenAI dot に話しかけて複数マシンを指揮する</strong></summary>
+<summary><strong>8. 手も画面も使わず、OpenAI dot から声だけで全マシンを指揮する</strong></summary>
 
-「リリースできるか確認して」とスマホから dot に話しかけると、Studio の進行役を通じて Workstation にビルドの確認を、Cluster に応答時間の計測を頼めます。進行役に「結論は返信の件名に」と伝えておけば、dot に届く通知だけで結果がわかります。[デモを見る](docs/images/guides/dot-commander.gif)
+PC の前にいないときや、実験室で手袋をはめていて画面すら触れないときでも、OpenAI dot を ORRERY につなげば **声だけで複数マシンのエージェントチームを直接動かせます**。dot が各マシンの稼働状況を把握したうえで、手元や離れた PC にいるオーケストレーター・Local LLM・Obsidian 連携エージェントへ ORRERY Mail で指示を送り、返信の件名に結論をまとめるよう頼めば、自動通知で受け取れます。[デモを見る](docs/images/guides/dot-commander.gif)
 
-架空のエージェントを表示したコックピットの Planetarium に、説明用のスマホ画面・音声波形・Mail の光跡を重ねたデモです。
+- **ハンズフリーで全マシンの状態を把握し、任意のエージェントへ指示**: `orrery_list_agents` でペアリング済み全マシンの稼働状況を確認し、ローカルや別マシンのエージェント（`@名前@マシン名`、Claude Code・Codex CLI・dsh・Hermes・Antigravity）へ直接 ORRERY Mail を送れます。
+- **音声対話と星図（Planetarium）がそのままつながる**: dot 自身も 1 体のエージェントとして Agents 一覧と Mini Graph（Planetarium / Lineage）に並び、音声依頼から複数マシンのエージェントが動き出し、結果が dot へ戻るまでの流れが光（comet）で見えます。
+- **オプトインで境界を厳格に制御**: `legacy` モードで明示的に設定した場合のみ有効になります。`scope_policy` で稼働確認・送信・自動通知の対象をエージェントとマシン単位で絞り込め、自動通知には送り主や件名などのメタデータのみを渡し（本文は必要なときに `orrery_read_inbox` で取得）、送信レート上限・署名付き Webhook・SSRF 防御を備えています。
 
-- **稼働状況を確認して指示を送る** — `orrery_list_agents` で、ペアリング済みの各マシンにいる許可されたエージェントを確認できます。送信を有効にすると、同じマシンの相手にも別のマシンの相手（`@名前@マシン名`）にも ORRERY Mail で指示を送れます。
-- **やり取りを追う** — dot も Agents 一覧と Mini Graph（Planetarium / Lineage）に表示されます。エージェント間を光が移動し、Mail の流れがわかります。
-- **連携する相手を選ぶ** — `legacy` モードで明示的に設定した場合にのみ有効です。`scope_policy` で一覧表示・送信・自動通知の対象をエージェントとマシンごとに制限できます。通知には送り主と件名が表示され、本文は必要なときに `orrery_read_inbox` で読みます。
+**たとえばこんな使い方:**
+- **実験室や現場でのハンズフリー協働**: 手袋をしたまま「次の条件、試薬は何グラムずつ準備すればいい？」と実験計画担当エージェントに確認し、実験中に出た予期せぬ現象をそのまま口頭で伝えて、別 PC の論文担当エージェントに Obsidian 内の過去論文から類似事例を探させ、原因と対処の要点だけを声で受け取る。
+- **外出先・移動中からのマルチマシン調査と議論**: 移動中や会議の合間にスマホの dot からオーケストレーターへ議題を投げ、自宅の Mac や Windows にいる Local LLM 同士に議論・検証させて、まとまった結果だけを自動通知で受け取る。
 
-設定方法や送信上限、Webhook 署名、SSRF 防御については [OpenAI dot 連携（dot 司令塔）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/dot-commander.md) をご覧ください。
+詳しくは [OpenAI dot 連携（dot 司令塔）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/dot-commander.md)（デモ GIF は架空の 3 台の Planetarium に音声波形と通信の流れを説明用に重ねたものです）。
 
 </details>
 
