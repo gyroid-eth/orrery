@@ -233,8 +233,7 @@ OpenAI dot を ORRERY につなぐと、**スマホから手を使わずに、�
 | --- | --- |
 | **CLI / ハーネス** | **Claude Code** · **Codex** · **[Gemini（Antigravity）](docs/antigravity.md)** · **[dsh / Hermes](docs/native-setup.md)**（OpenCode Go・DeepSeek・Local LLM） |
 | **モデル / 接続先** | Claude · OpenAI Codex · Gemini · DeepSeek · OpenCode Go · Local LLM（認証付き互換 API ほか — 詳細は [導入ガイド](docs/install.md)） |
-| **対応 OS（公式）** | **macOS** · **Windows**（導入時は WSL2 を利用） · **Linux**（Ubuntu 24.04 以降）（複数のコンピューターの連携は Mac 2 台・Windows 1 台の全 6 方向で実機確認済み） |
-| **コミュニティ実装** | Windows ネイティブ版（WSL2 不要）: [KMYsqHRK/orrery-windows](https://github.com/KMYsqHRK/orrery-windows) · エージェントのチームの掲示板: [sxdxmx/orrery-board](https://github.com/sxdxmx/orrery-board) |
+| **対応 OS** | **macOS** · **Windows**（導入時は WSL2 を利用） · **Linux**（Ubuntu 24.04 以降）（複数のコンピューターの連携は Mac 2 台・Windows 1 台の全 6 方向で実機確認済み） |
 
 Claude / ChatGPT の契約アカウントがなくても、**OpenCode Go・DeepSeek・Local LLM だけ**ですぐに始められます。
 
