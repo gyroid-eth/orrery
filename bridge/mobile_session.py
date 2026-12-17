@@ -7,11 +7,26 @@ import time
 
 from aiohttp import ClientError
 
-from session_actions import (INSTANCE, MAIL_INSTANCE, PERSONAL_BROWSERS, REF, Refused, exitable,
+from session_actions import (EGO_FIELDS, INSTANCE, MAIL_INSTANCE, PERSONAL_BROWSERS, REF, Refused, ego_selection, exitable,
                              resume_control, setting, start, valid_action)
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,95}\Z")
 TICKET_SECONDS = 120
+
+
+def _selection(payload):
+    action, value = payload["action"], payload.get("value")
+    if action == "permissions":
+        if not isinstance(value, dict) or EGO_FIELDS.intersection(payload):
+            raise ValueError("Invalid permission selection")
+        # Mobile batches carry sign-in fields inside value. Only the two
+        # controls are checked against the roster.
+        ego = {key: value[key] for key in EGO_FIELDS if key in value}
+        value = {key: item for key, item in value.items() if key not in EGO_FIELDS}
+        payload = dict(action=action, value=value, **ego)
+    if not valid_action(action, value):
+        raise ValueError("Invalid session action")
+    return value, ego_selection(payload)
 
 
 def valid(payload):
@@ -26,9 +41,15 @@ def valid(payload):
                 and (not fields or fields == REF and isinstance(payload["mail_instance_id"], str)
                      and MAIL_INSTANCE.fullmatch(payload["mail_instance_id"]) is not None
                      and type(payload["mail_agent_id"]) is int and payload["mail_agent_id"] > 0))
-    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort") or not valid_action(action, payload.get("value")):
+    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort"):
         return False
     fields = {"action", "ticket"} | ({"value"} if action not in {"exit", "resume"} else set())
+    try:
+        _, ego = _selection(payload)
+        if action == "browser_mode":
+            fields.update(ego)
+    except ValueError:
+        return False
     return set(payload) == fields and isinstance(payload["ticket"], str) and INSTANCE.fullmatch(payload["ticket"]) is not None
 
 
@@ -65,7 +86,10 @@ class MobileSessions:
                 return dict(ok=False, error="These controls expired. Refresh to continue")
             if action == "resume" and not can_resume:
                 return dict(ok=False, error="Resume was not available when the controls were opened")
-            value = payload.get("value")
+            try:
+                value, ego = _selection(payload)
+            except ValueError as error:
+                return dict(ok=False, error=str(error))
             new_personal = (action == "browser_mode" and value == "personal"
                             or action == "permissions" and value["browser_mode"] == "personal")
             browser = None
@@ -84,6 +108,7 @@ class MobileSessions:
                         return dict(ok=False, error="Could not read My Browser settings")
             outcome = await self.actions.run(row["name"], action, value,
                                              ref=ref, original=row, authorized=authorized,
+                                             **({"ego": ego} if ego else {}),
                                              **({"personal_browser": browser} if browser else {}))
             return {key:value for key,value in outcome.items()
                     if key in {"ok", "result", "error", "warning", "stopped", "value", "pending"}}

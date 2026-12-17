@@ -873,6 +873,8 @@
     color:var(--ink);background:var(--panel);font:13px/1.45 var(--rail-sans);
   }
   .agent-permission-confirm::backdrop{background:rgb(0 0 0 / .42)}
+  .agent-permission-confirm .spawn-ego-auth button{width:100%;height:auto}
+  .agent-permission-confirm .spawn-ego-auth button[aria-pressed=true]{border-color:var(--amber)}
   .agent-permission-confirm p{margin:0;overflow-wrap:anywhere}
   .agent-permission-confirm [hidden]{display:none}
   .agent-permission-confirm .agent-detail-permissions{margin:12px 0}
@@ -10166,7 +10168,42 @@ document.body.appendChild(permissionConfirm);
 const permissionComputer=permissionConfirm.querySelector('[name="computer"]');
 const permissionBrowser=permissionConfirm.querySelector('[name="browser"]');
 const permissionApply=permissionConfirm.querySelector('[value="apply"]');
+const permissionEgo=document.getElementById('spawnEgoAuth').cloneNode(true);
+permissionEgo.removeAttribute('id');
+permissionEgo.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
+const permissionNotice=document.createElement('p');
+permissionNotice.setAttribute('role','status');
+permissionEgo.append(permissionNotice);
+permissionApply.parentElement.before(permissionEgo);
 let pendingPermissionChange=null;
+permissionEgo.addEventListener('click',event=>{
+  const button=event.target.closest('[data-ego-auth]');
+  if(!button||!pendingPermissionChange)return;
+  pendingPermissionChange.auth=button.dataset.egoAuth;
+  pendingPermissionChange.profile='';
+  syncPermissionSubmit();
+});
+permissionEgo.querySelector('select').addEventListener('change',event=>{
+  if(pendingPermissionChange)pendingPermissionChange.profile=event.target.value;
+});
+function permissionEgoNotice(change){
+  permissionEgo.hidden=!change||permissionBrowser.disabled||permissionBrowser.value!=='ego'||change.currentBrowser==='ego';
+  if(permissionEgo.hidden)return '';
+  const blocked=change.peer?'Choose ego lite on the remote machine.':
+    permissionApi<84?'Update Telemetry to API 84 or later to switch to ego lite.':'';
+  if(!blocked&&!change.loading&&!change.catalog&&!change.error){
+    change.loading=fetchBrowserSettings('/telemetry/browser-prefs')
+      .then(prefs=>{change.catalog=prefs||{};})
+      .catch(()=>{change.error='Could not load ego lite profiles. Check Browser Settings.';})
+      .finally(()=>{
+        change.loading=null;
+        if(pendingPermissionChange===change)syncPermissionSubmit();
+      });
+  }
+  const catalog=change.catalog||{};
+  change.profile=paintEgoChoice(permissionEgo,catalog,change.auth,change.profile);
+  return blocked||change.error||(change.loading?'Loading ego lite profiles…':egoChoiceNotice(catalog,change.auth,change.profile));
+}
 function selectedPermissionChanges(change){
   const changes={};
   if(permissionComputer.value&&permissionComputer.value!==change.currentComputer)changes.computer_use=permissionComputer.value;
@@ -10176,7 +10213,9 @@ function selectedPermissionChanges(change){
 function syncPermissionSubmit(){
   const change=pendingPermissionChange;
   const restart=change?.agent?.running===true;
-  permissionApply.disabled=Boolean(change?.combined&&!Object.keys(selectedPermissionChanges(change)).length&&!restart);
+  const notice=permissionEgoNotice(change);
+  permissionNotice.textContent=notice;
+  permissionApply.disabled=Boolean(notice||change?.combined&&!Object.keys(selectedPermissionChanges(change)).length&&!restart);
 }
 permissionConfirm.addEventListener('change',syncPermissionSubmit);
 function approvalTarget(){
@@ -10277,9 +10316,10 @@ permissionConfirm.addEventListener('submit',event=>{
   permissionConfirm.close();
   if(change&&event.submitter===permissionApply){
     const {agent:raw,peer,key,modes,combined,currentComputer,currentBrowser}=change;
+    const ego=permissionEgo.hidden?{}:{browser_auth:change.auth,browser_profile:change.profile};
     const apply=(agent,key,value,same)=>peer
       ?changePeerPermission(peer,key,value,same)
-      :changeAgentPermission(agent,key,value,same);
+      :changeAgentPermission(agent,key,value,same,false,ego);
     if(combined){
       const changes=selectedPermissionChanges(change);
       const entries=Object.entries(changes);
@@ -10408,7 +10448,7 @@ function permissionRefusalReason(reason){
     ?'The agent is working. Try again when it is waiting for input.'
     :reason;
 }
-async function changeAgentPermission(original,key,value,sameValue=false,confirmed=false){
+async function changeAgentPermission(original,key,value,sameValue=false,confirmed=false,ego={}){
   const {name}=original;
   const browserMode=key==='browser_use'&&typeof value==='string';
   if(permissionChangeBusy||bulkActionBusy||pendingAgentAction(name))return;
@@ -10447,7 +10487,7 @@ async function changeAgentPermission(original,key,value,sameValue=false,confirme
       }
     }
     const result=await postBulkAgentAction('session-action',{
-      session:name,action:browserMode?'browser_mode':key,value,api,expected,
+      session:name,action:browserMode?'browser_mode':key,value,api,expected,...ego,
       ...(confirmed?{confirmed:true}:{}),
       ...(personal_browser?{personal_browser}:{}),
     });
@@ -14070,6 +14110,10 @@ function chooseSpawnMachine(slug){
   if(spawnMachineMenu.matches(':popover-open'))spawnMachineMenu.hidePopover();
   for(const menu of [spawnComputerMenu,spawnBrowserMenu])if(menu.matches(':popover-open'))menu.hidePopover();
   dismissSpawnSheet();
+  // A new machine must never inherit another machine's grants or profile.
+  spawnComputerChosen=spawnBrowserChosen=false;
+  spawnBrowserAuth=spawnBrowserProfile='';
+  spawnToolsRoute=null;
   spawnMachineSlug=slug;
   spawnRemoteCatalog=null;spawnRemoteModel=0;spawnRemoteRoute=null;spawnRemoteEffort=null;spawnRemoteDir=0;
   spawnModelSearch.value='';
@@ -14207,6 +14251,22 @@ function renderRemoteSpawnForm(refreshModels=true){
   renderSpawnModelChip();
   if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnModelButton);
 }
+function applySpawnToolRoute(computerModes,modes,computerOn,relayed,browserDefault='off'){
+  const remote=spawnToolsRemote();
+  // A relayed provider needs a new opt-in. Legacy switches only support two states.
+  const allowed=!relayed&&!spawnTools.hidden;
+  if(!spawnComputerChosen||!allowed||spawnComputerReason()||
+      !(computerModes??(remote?[]:['off','control'])).includes(spawnComputerMode)){
+    spawnComputerMode=computerOn&&!spawnComputerChosen?'control':'off';
+    spawnComputerChosen=false;
+  }
+  if(!spawnBrowserChosen||!allowed||!(modes??(remote?[]:['off','personal'])).includes(spawnBrowserMode)||
+      (spawnBrowserMode==='personal'&&spawnPersonalBrowserStatus()?.unavailable)){
+    spawnBrowserChosen=false;
+    spawnBrowserAuth='';spawnBrowserProfile='';
+    spawnBrowserMode=browserDefault;
+  }
+}
 function renderRemoteSpawnTools(){
   const model=remoteSpawnModel(),route=spawnChoiceRoute();
   const remote=remoteSpawnRoute(),hint=document.getElementById('remoteApprovalHint');
@@ -14228,9 +14288,7 @@ function renderRemoteSpawnTools(){
     for(const menu of [spawnComputerMenu,spawnBrowserMenu])if(menu.matches(':popover-open'))menu.hidePopover();
     // The same first choice as this machine's form for that harness.
     const computerOn=Boolean(route)&&route.key!=='dsh'&&!antigravity&&route.computer_use_transport!=='orrery-screen'&&model?.relayed!==true;
-    spawnComputerMode=computerOn?'control':'off';
-    spawnComputerChosen=false;spawnBrowserChosen=false;
-    spawnBrowserMode='off';spawnBrowserAuth='';spawnBrowserProfile='';
+    applySpawnToolRoute(computerModes,modes,computerOn,model?.relayed===true);
   }
   spawnToolsRoute=key;
   if(!spawnComputerUse.hidden)paintSpawnComputer(computerModes);
@@ -14434,7 +14492,6 @@ const spawnBrowserChoices=Object.entries(spawnBrowserLabels).map(([mode,label])=
 });
 const spawnEgoAuth=document.getElementById('spawnEgoAuth');
 spawnBrowserMenu.append(spawnEgoAuth);
-const spawnEgoProfileRow=document.getElementById('spawnEgoProfileRow');
 const spawnEgoProfile=document.getElementById('spawnEgoProfile');
 for(const button of spawnEgoAuth.querySelectorAll('[data-ego-auth]')){
   button.addEventListener('click',()=>{
@@ -15065,30 +15122,43 @@ function spawnEgoCatalog(){
   return {...(browser.ego||{}),public_profile:browser.public_profile||null,
     login_profiles:Array.isArray(browser.login_profiles)?browser.login_profiles:[]};
 }
-function spawnLoginProfiles(){
-  const list=spawnEgoCatalog().login_profiles;
+function spawnLoginProfiles(catalog=spawnEgoCatalog()){
+  const list=catalog.login_profiles;
   return Array.isArray(list)?list.filter(entry=>entry&&entry.id):[];
 }
+function egoChoiceNotice(catalog,auth,profile){
+  if(!auth)return 'Choose No sign-in or Sign in for ego lite.';
+  if(auth==='login'&&!spawnLoginProfiles(catalog).length)return 'Set a login profile in Settings.';
+  if(auth==='public'&&!catalog.public_profile?.id)return 'Set the public profile in Settings, or choose Sign in.';
+  const valid=auth==='public'?catalog.public_profile.id===profile:
+    spawnLoginProfiles(catalog).some(entry=>entry.id===profile);
+  return valid?'':'The ego lite profile changed. Choose your sign-in setting again.';
+}
+function paintEgoChoice(box,catalog,auth,profile){
+  for(const button of box.querySelectorAll('[data-ego-auth]')){
+    button.setAttribute('aria-pressed',String(button.dataset.egoAuth===auth));
+  }
+  const profiles=spawnLoginProfiles(catalog);
+  const show=auth==='login'&&profiles.length>=2;
+  box.querySelector('label').hidden=!show;
+  // Keep the confirmed ID even when Settings changes. A missing ID blocks
+  // submission until the user chooses again, including single-profile cases.
+  if(!auth)return '';
+  const selected=profile||(auth==='public'?catalog.public_profile?.id:profiles[0]?.id)||'';
+  if(!show)return selected;
+  const select=box.querySelector('select');
+  const ids=JSON.stringify([globalThis.OrreryDemo?.on,profiles.map(entry=>entry.id)]);
+  if(select.dataset.ids!==ids){
+    select.replaceChildren(...profiles.map((entry,index)=>
+      new Option(globalThis.OrreryDemo?.on?'[profile '+(index+1)+']':entry.name||entry.id,entry.id)));
+    select.dataset.ids=ids;
+  }
+  select.value=selected;
+  return selected;
+}
 function paintSpawnEgoAuth(){
-  const ego=spawnBrowserMode==='ego';
-  spawnEgoAuth.hidden=!ego;
-  for(const button of spawnEgoAuth.querySelectorAll('[data-ego-auth]')){
-    button.setAttribute('aria-pressed',String(button.dataset.egoAuth===spawnBrowserAuth));
-  }
-  const profiles=spawnLoginProfiles();
-  const show=ego&&spawnBrowserAuth==='login'&&profiles.length>=2;
-  spawnEgoProfileRow.hidden=!show;
-  if(!show)return;
-  const ids=profiles.map(entry=>entry.id).join('\u0000');
-  if(spawnEgoProfile.dataset.ids!==ids){
-    spawnEgoProfile.replaceChildren(...profiles.map((entry,index)=>{
-      const option=document.createElement('option');option.value=entry.id;
-      option.textContent=globalThis.OrreryDemo?.on?'[profile '+(index+1)+']':entry.name||entry.id;return option;
-    }));
-    spawnEgoProfile.dataset.ids=ids;
-  }
-  if(!profiles.some(entry=>entry.id===spawnBrowserProfile))spawnBrowserProfile=profiles[0].id;
-  spawnEgoProfile.value=spawnBrowserProfile;
+  spawnEgoAuth.hidden=spawnBrowserMode!=='ego';
+  if(!spawnEgoAuth.hidden)spawnBrowserProfile=paintEgoChoice(spawnEgoAuth,spawnEgoCatalog(),spawnBrowserAuth,spawnBrowserProfile);
 }
 function placeSpawnBrowserMenu(){
   if(!spawnBrowserMenu.matches(':popover-open'))return;
@@ -15156,11 +15226,8 @@ function renderSpawnTools(){
     if(spawnComputerMenu.matches(':popover-open'))spawnComputerMenu.hidePopover();
     if(spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
     const computerOn=Boolean(route)&&harness!=='dsh'&&!antigravity&&!managedScreen&&!relayed;
-    spawnComputerMode=computerOn?'control':'off';
-    spawnComputerChosen=false;
-    spawnBrowserChosen=false;
-    spawnBrowserAuth='';spawnBrowserProfile='';
-    spawnBrowserMode=route&&!modes&&standard&&harness!=='dsh'&&harness!=='codex'&&!relayed?'personal':'off';
+    const browserDefault=route&&!modes&&standard&&harness!=='dsh'&&harness!=='codex'&&!relayed?'personal':'off';
+    applySpawnToolRoute(computerModes,modes,computerOn,relayed,browserDefault);
   }
   spawnToolsRoute=route;
   paintSpawnComputer(spawnTools.hidden?null:computerModes);
@@ -15199,7 +15266,7 @@ function spawnToolOptions(){
     ...(spawnBrowserMode==='personal'&&modes?.includes('personal')&&spawnManagedBrowser()
       ?{personal_browser:spawnManagedBrowser().id}:{}),
     ...(spawnBrowserMode==='ego'&&spawnBrowserAuth?{browser_auth:spawnBrowserAuth}:{}),
-    ...(spawnBrowserMode==='ego'&&spawnBrowserAuth==='login'&&spawnLoginProfiles().length>=2&&spawnBrowserProfile
+    ...(spawnBrowserMode==='ego'&&spawnBrowserAuth&&spawnBrowserProfile
       ?{browser_profile:spawnBrowserProfile}:{})}};
   const browser=!spawnBrowserUse.hidden&&spawnBrowserUse.getAttribute('aria-checked')==='true';
   const supportsBrowserOff=spawnCatalog?.supports_browser_off===true;
@@ -15367,11 +15434,8 @@ function updateSpawnAvailability(){
   const computerNotice=computerReason?'Computer use: '+computerReason:'';
   const egoCatalog=spawnEgoCatalog();
   const ego=!spawnTools.hidden&&spawnBrowserMode==='ego';
-  const egoMissing=ego&&(!spawnBrowserAuth
-    ||(spawnBrowserAuth==='public'&&!egoCatalog.public_profile)
-    ||(spawnBrowserAuth==='login'&&!(egoCatalog.login_profiles||[]).length));
-  const egoNotice=egoMissing?(spawnBrowserAuth==='login'
-    ?'Set a login profile in Settings.':'Set the public profile in Settings, or choose Sign in.'):'';
+  const egoNotice=ego?egoChoiceNotice(egoCatalog,spawnBrowserAuth,spawnBrowserProfile):'';
+  const egoMissing=Boolean(egoNotice);
   const workspaceDenied=spawnWorkspaceDenied(provider);
   const workspaceNotice=workspaceDenied?'This connection cannot launch in that folder. Choose an allowed workspace.':'';
   const egoState=(spawnCatalog&&spawnCatalog.browser&&spawnCatalog.browser.ego)||{};
@@ -15858,7 +15922,7 @@ function spawnDraftSelection(){
     helper:spawnHelper.disabled?null:spawnHelper.value,
     tools:spawnTools.hidden?null:spawnToolSwitches.map(control=>control.getAttribute('aria-checked')==='true'),
     computerMode:spawnTools.hidden?null:spawnComputerMode,
-    ...(providerById(selProvider)?.relayed&&spawnComputerChosen?{computerChosen:true}:{}),
+    ...(spawnComputerChosen?{computerChosen:true}:{}),
     browserMode:spawnTools.hidden?null:spawnBrowserMode,
     browserChosen:!spawnTools.hidden&&spawnBrowserChosen,
     browserAuth:spawnTools.hidden?null:spawnBrowserAuth,
@@ -16146,6 +16210,9 @@ async function submitSpawn(event){
   if(spawnAttempt||!spawnTask.value.trim()||spawnBrowserBlocked()||(selScientist&&!spawnAdjective.value.trim()))return;
   const p=providerById(selProvider),model=selectedSpawnModel();
   if(!p||!model||!SpawnPicker.harnesses(p,model).some(h=>h.id===selHarness&&h.available)||spawnExplicitEffortMissing(p,selModel))return;
+  if(!spawnTools.hidden&&spawnBrowserMode==='ego'&&egoChoiceNotice(spawnEgoCatalog(),spawnBrowserAuth,spawnBrowserProfile)){
+    updateSpawnAvailability();return;
+  }
   const payload=spawnPayloadFromForm();
   const validationError=validateSpawnPayload(payload,spawnTaken);
   if(validationError){
