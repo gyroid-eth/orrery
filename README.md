@@ -67,11 +67,11 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="翌朝、判断待ち一覧から3件に順番に返信し、別のアプリで作業中に届いた付箋にはその場で返信する"></a><br>
+      <div align="center"><a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="翌朝、判断待ち一覧から3件に順番に返信し、別のアプリで作業中に届いた付箋にはその場で返信する" width="252"></a></div>
       <strong>7. 判断が要るときに届き、都合のよい時に返せる付箋</strong> — こちらから様子を聞きに行かなくても、エージェントの側から届き、返すまで消えません（Mac・Windows）。
     </td>
     <td width="50%" valign="top">
-      <a href="docs/images/guides/dot-commander.gif"><img src="docs/images/guides/dot-commander.gif" alt="dot から Studio に依頼し、Workstation と Cluster でリリース前の確認を行う様子"></a><br>
+      <div align="center"><a href="docs/images/guides/dot-commander.gif"><img src="docs/images/guides/dot-commander.gif" alt="dot から Studio に依頼し、Workstation と Cluster でリリース前の確認を行う様子" width="252"></a></div>
       <strong>8. スマホから OpenAI dot に話しかけて複数マシンを指揮</strong> — 外出先から各マシンの稼働状況を確認し、エージェントに指示を送れます。返信は dot に自動で通知されます。
     </td>
   </tr>
@@ -213,7 +213,7 @@ Windows では、Windows 版 ORRERY アプリが起動していて送り主を�
 
 「リリースできるか確認して」とスマホから dot に話しかけると、Studio の進行役を通じて Workstation にビルドの確認を、Cluster に応答時間の計測を頼めます。進行役に「結論は返信の件名に」と伝えておけば、dot に届く通知だけで結果がわかります。[デモを見る](docs/images/guides/dot-commander.gif)
 
-デモは架空のエージェントを使ったコックピットの映像です。音声の波形と最後の件名は説明用に重ねています。
+架空のエージェントを表示したコックピットの Planetarium に、説明用のスマホ画面・音声波形・Mail の光跡を重ねたデモです。
 
 - **稼働状況を確認して指示を送る** — `orrery_list_agents` で、ペアリング済みの各マシンにいる許可されたエージェントを確認できます。送信を有効にすると、同じマシンの相手にも別のマシンの相手（`@名前@マシン名`）にも ORRERY Mail で指示を送れます。
 - **やり取りを追う** — dot も Agents 一覧と Mini Graph（Planetarium / Lineage）に表示されます。エージェント間を光が移動し、Mail の流れがわかります。

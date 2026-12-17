@@ -71,7 +71,7 @@ Click any image to open it full size.
       <strong>7. Async stickers that come to you and wait</strong> — Instead of checking in to ask what needs a decision, agents send stickers that stay until you reply (Mac &amp; Windows).
     </td>
     <td width="50%" valign="top">
-      <a href="docs/images/guides/dot-commander.gif"><img src="docs/images/guides/dot-commander.gif" alt="dot asks Studio to check a release with Workstation and Cluster"></a><br>
+      <div align="center"><a href="docs/images/guides/dot-commander.gif"><img src="docs/images/guides/dot-commander.gif" alt="dot asks Studio to check a release with Workstation and Cluster" width="252"></a></div>
       <strong>8. Command agents across machines by voice with OpenAI dot</strong> — Ask which agents are running, send instructions from your phone, and get a notification when they reply.
     </td>
   </tr>
@@ -213,7 +213,7 @@ See [how stickers work on Mac and Windows](docs/en/computer-use.md#group-questio
 
 “Can we ship?” Ask dot on your phone to have the Studio coordinator check the build on Workstation and latency on Cluster. Ask the coordinator to put the verdict in the reply subject so you can see it in the notification. [Watch the demo](docs/images/guides/dot-commander.gif)
 
-The demo uses fictional agents in the cockpit. The voice waveform and final subject line are explanatory overlays.
+The demo uses a cockpit Planetarium view with fictional agents. The phone display, voice waveforms and Mail comets are animated overlays.
 
 - **Find and direct agents.** Use `orrery_list_agents` to see permitted agents across paired machines. With sending enabled, choose a local agent or a remote `@name@machine` recipient and send instructions via ORRERY Mail.
 - **Follow the exchange.** dot appears in the Agents list and Mini Graph (Planetarium or Lineage). Comets trace Mail between agents.
