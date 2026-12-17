@@ -1497,6 +1497,10 @@ function rebuildPeerParties(snapshot){
 }
 function refreshPeerDrawer(){
   if(!drawer)return;
+  if([drawer.request,drawer.message].some(item=>item?.peer&&!byId.has(item.key))){
+    closeDrawer(false);
+    return;
+  }
   const requested=drawer.request?.key||drawer.assignment?.request?.key;
   const list=assignments();
   const updated=list.find(assignment=>assignment.key===drawer.assignment?.key)||
@@ -1515,7 +1519,8 @@ function peerSignature(snapshot,localMachine){
       localMachine:localMachine||peerLocalMachineName(),
       agents:(snapshot&&snapshot.agents)||[],
       messages:peerVisibleMessages(snapshot).map(message=>[
-        message.id,message.subject,message.created_ts,message.ts,message.delivery_state,message.resolution_state,
+        message.id,message.subject,message.created_ts,message.ts,message.sender_party,message.recipients,
+        message.delivery_state,message.resolution_state,
         message.last_checked_at,message.closed_at,message.body_md,
       ]),
     });
@@ -1586,7 +1591,10 @@ function syncPeerMail(snapshot=null){
     const next=peerMessageFromRaw(raw);
     if(!next)continue;
     const prior=byId.get(next.key);
-    if(next.body_md===null&&prior&&samePeerMail(prior,next))next.body_md=prior.body_md;
+    if(next.body_md===null&&prior&&samePeerMail(prior,next)){
+      next.body_md=prior.body_md;
+      next.bodyTruncated=prior.bodyTruncated;
+    }
     seen.add(next.key);
     peerMessages.set(next.key,raw);
     byId.set(next.key,next);
@@ -1772,7 +1780,8 @@ function mailRowAction(label=''){
 function detailHtml(message){
   const info=peerStatusInfo(message);
   return routeHtml(message)+'<h2>'+E(titleFor(message))+'</h2>'+
-    peerDeliveryDetail(info,message)+'<div class="mail-md conversation-text"></div>';
+    peerDeliveryDetail(info,message)+'<div class="mail-md conversation-text"></div>'+
+    (message.bodyTruncated?'<p class="drawer-empty">Message truncated.</p>':'');
 }
 function renderDrawerBody(message){
   const host=drawerBody.querySelector('.mail-md');
@@ -1901,15 +1910,20 @@ async function fetchJson(url){
   }catch(_){return null;}
 }
 function samePeerMail(a,b){
-  return a.peerId===b.peerId&&a.ts===b.ts&&a.subject===b.subject&&a.sender===b.sender&&
+  return a?.peer&&b?.peer&&a.peerId===b.peerId&&a.ts===b.ts&&a.subject===b.subject&&a.sender===b.sender&&
     a.peer.synthetic===b.peer.synthetic&&a.senderParty?.machine_id===b.senderParty?.machine_id&&
+    pairValueKey(a.senderParty)===pairValueKey(b.senderParty)&&
     a.recipients.length===b.recipients.length&&a.recipients.every((r,i)=>
+      pairValueKey(r)===pairValueKey(b.recipients[i])&&r.kind===b.recipients[i].kind&&
       r.name===b.recipients[i].name&&r.machine_id===b.recipients[i].machine_id);
 }
 function mailMachine(party){
   const instance=party?.party?.mail_instance_id;
   return lastPeerData?.machines?.find(m=>(party?.machine_id&&m.id===party.machine_id)||
     (instance&&m.mail_instance_id===instance));
+}
+function mailSourceKey(name){
+  return text(name).replace(/@[^@]+$/,suffix=>suffix.toLowerCase());
 }
 async function remoteMailBody(message,machine,source,target){
   const base='/telemetry/peer-relay/'+encodeURIComponent(machine)+'/view/';
@@ -1918,29 +1932,26 @@ async function remoteMailBody(message,machine,source,target){
     const query=new URLSearchParams({window,a:source,b:target,direction:'forward'});
     const page=await fetchJson(base+'mail?'+query);
     if(!Array.isArray(page?.events))return null;
-    const distance=e=>Math.abs(e.event_at-message.ts);
-    const events=page.events.filter(e=>e?.key&&e.source===source&&e.target===target&&distance(e)<=600)
-      .sort((a,b)=>distance(a)-distance(b));
+    // The receiver records both timestamps in whole seconds. Pages are newest first.
+    if(page.next_cursor&&!(page.events.at(-1)?.event_at<message.ts))return null;
+    const matches=e=>e?.event_at===message.ts&&e.target===target&&
+      mailSourceKey(e.source)===mailSourceKey(source);
+    const events=page.events.filter(matches);
     if(!events.length)continue;
-    // Event keys are opaque. Never guess between equally close matching deliveries.
-    const subject=Array.from(message.subject).slice(0,160).join('');
+    if(events.length>5)return null;
+    // Only content reads support qualified senders. Every candidate must be
+    // resolved before a matching subject can be considered unique.
     let match=null;
-    for(const event of events.slice(0,5)){
-      if(match&&distance(event)>distance(match))break;
-      const url=base+'message?'+new URLSearchParams({window,event:event.key});
-      if(events.length>1){
-        const preview=await fetchJson(url+'&mode=subject');
-        if(typeof preview?.subject!=='string')return null;
-        if(preview.subject!==subject)continue;
-      }
+    for(const event of events){
+      if(!event.key)return null;
+      const detail=await fetchJson(base+'message?'+new URLSearchParams({window,event:event.key}));
+      if(detail?.event?.key!==event.key||!matches(detail.event)||detail.subject_truncated||
+         typeof detail.subject!=='string'||typeof detail.body!=='string')return null;
+      if(detail.subject!==message.subject)continue;
       if(match)return null;
-      match=event;
+      match=detail;
     }
-    if(!match||(events[5]&&distance(events[5])===distance(match)))return null;
-    const detail=await fetchJson(base+'message?'+new URLSearchParams({window,event:match.key}));
-    if(detail?.event?.key===match.key&&detail.subject===message.subject&&typeof detail.body==='string')
-      return detail.body;
-    return null;
+    return match;
   }
   return null;
 }
@@ -1954,7 +1965,7 @@ async function peerMailBody(message){
       if(!id)continue;
       const row=byId.get(id)?.body_md!=null?byId.get(id):
         (await fetchJson('/telemetry/mail/message?id='+id))?.message;
-      if(String(row?.id)===id&&row.subject===message.subject&&typeof row.body_md==='string')return row.body_md;
+      if(String(row?.id)===id&&row.subject===message.subject&&typeof row.body_md==='string')return {body:row.body_md};
     }else if(slug(machine)&&slug(sender)){
       const source=pairBareName(message.senderParty)+(sender===machine?'':'@'+slug(sender));
       const body=await remoteMailBody(message,slug(machine),source,pairBareName(recipient));
@@ -1966,17 +1977,23 @@ async function peerMailBody(message){
 async function messageBody(message){
   if(message.body_md!==null||message.peer?.synthetic===true)return message;
   if(message.peer){
-    const body=await peerMailBody(message);
-    if(body!==null){
-      message.body_md=body;
-      const current=byId.get(message.key);
-      if(current&&samePeerMail(current,message))current.body_md=body;
-    }
-    return message;
+    const detail=await peerMailBody(message);
+    return detail?{...message,body_md:detail.body,bodyTruncated:detail.body_truncated===true}:message;
   }
   const data=await fetchJson('/telemetry/mail/message?id='+encodeURIComponent(message.id));
   const normalized=normalizeMessage(data?.message);
   return normalized?mergeMessage(normalized):null;
+}
+// Commit only to the delivery still selected after the asynchronous read.
+function applyPeerBody(state,slot,result){
+  const current=byId.get(result.key);
+  if(!samePeerMail(current,result)||!samePeerMail(state[slot],result))return;
+  if(current.body_md===null&&result.body_md!==null){
+    current.body_md=result.body_md;
+    current.bodyTruncated=result.bodyTruncated;
+  }
+  state[slot]=current;
+  renderDrawer();
 }
 async function openThread(assignment,anchor,selectedMessage=null){
   cancelPathPreview();
@@ -2003,6 +2020,7 @@ async function openThread(assignment,anchor,selectedMessage=null){
     fetchJson('/telemetry/mail/message?id='+encodeURIComponent(threadKey)):null;
   const request=await messageBody(assignment.request);
   if(drawer!==state)return;
+  if(assignment.request.peer)return applyPeerBody(state,'request',request);
   state.request=request||assignment.request;
   state.requestFailed=!request;
   if(!state.message){
@@ -2046,6 +2064,7 @@ async function openReply(item){
   drawerScroll.scrollTop=0;
   const message=await messageBody(item);
   if(token!==replyRequest||drawer!==state)return;
+  if(item.peer)return applyPeerBody(state,'message',message);
   state.message=message||item;state.failed=!message;
   renderDrawer();
 }
