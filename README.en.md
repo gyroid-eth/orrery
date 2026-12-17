@@ -72,7 +72,7 @@ Click any image to open it full size.
     </td>
     <td width="50%" valign="top">
       <div align="center"><a href="docs/images/guides/dot-commander.gif"><img src="docs/images/guides/dot-commander.gif" alt="dot asks Studio to check a release with Workstation and Cluster" width="252"></a></div>
-      <strong>8. Command agents across machines by voice with OpenAI dot</strong> — Ask which agents are running, send instructions from your phone, and get a notification when they reply.
+      <strong>8. Command every machine hands-free with OpenAI dot</strong> — Even in a lab wearing gloves or on the move, check every paired machine by voice, direct any agent, and receive results automatically.
     </td>
   </tr>
 </table>
@@ -209,17 +209,19 @@ See [how stickers work on Mac and Windows](docs/en/computer-use.md#group-questio
 </details>
 
 <details>
-<summary><strong>8. Command agents across machines by voice with OpenAI dot</strong></summary>
+<summary><strong>8. Command every machine hands-free by voice with OpenAI dot</strong></summary>
 
-“Can we ship?” Ask dot on your phone to have the Studio coordinator check the build on Workstation and latency on Cluster. Ask the coordinator to put the verdict in the reply subject so you can see it in the notification. [Watch the demo](docs/images/guides/dot-commander.gif)
+Connect OpenAI dot to ORRERY to **control every agent across all your machines from your phone using only your voice—completely hands-free.** Even when you are away from your desk—or in a lab wearing gloves where you cannot touch a keyboard or screen—dot sees which agents are running across your paired computers, sends ORRERY Mail directly to any permitted orchestrator, local LLM, or Obsidian-backed agent, and automatically notifies you when they reply. Ask them to summarize the result in the subject line. [Watch demo](docs/images/guides/dot-commander.gif)
 
-The demo uses a cockpit Planetarium view with fictional agents. The phone display, voice waveforms and Mail comets are animated overlays.
+- **See every machine and direct any agent hands-free**: Inspect running agents across paired machines with `orrery_list_agents` and send ORRERY Mail to any permitted local or `@name@machine` agent across Claude Code, Codex CLI, dsh, Hermes, and Antigravity.
+- **Voice control tied directly into Planetarium**: dot appears as a first-class agent in the Agents list and Mini Graph (Planetarium / Lineage), so you can watch comets trace work from your voice request across machines and back to dot.
+- **Opt-in with strict boundaries**: Active only when explicitly configured in `legacy` mode. `scope_policy` restricts roster visibility, outgoing Mail, and automatic notifications per agent and machine; push notifications carry only metadata such as the sender and subject (bodies are read on demand via `orrery_read_inbox`), backed by send rate limits, signed webhooks, and SSRF protection.
 
-- **Find and direct agents.** Use `orrery_list_agents` to see permitted agents across paired machines. With sending enabled, choose a local agent or a remote `@name@machine` recipient and send instructions via ORRERY Mail.
-- **Follow the exchange.** dot appears in the Agents list and Mini Graph (Planetarium or Lineage). Comets trace Mail between agents.
-- **Choose who can reach dot.** This opt-in integration requires `legacy` mode. `scope_policy` limits the roster, outgoing Mail and automatic notifications by agent and machine. Notifications include the sender and subject. Read the body on demand with `orrery_read_inbox`.
+**Examples in practice:**
+- **Hands-free lab and bench workflow**: Without taking off your gloves, ask your experiment-planning agent how many grams of each reagent to weigh, then describe an unexpected observation aloud so a literature agent on another PC searches past papers in Obsidian and reports matching cases and next steps back by voice.
+- **Multi-machine synthesis on the go**: While commuting or between meetings, speak a question to dot so an orchestrator has local LLMs on your home Mac and Windows PC debate and verify it, sending only the distilled conclusion back to dot automatically.
 
-See [OpenAI dot Commander](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/dot-commander.en.md) for setup, rate limits, signed webhooks and SSRF protection.
+See [OpenAI dot Commander](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/dot-commander.en.md) for setup and security details. *(The demo GIF overlays explanatory voice waveforms and comets onto a fictional three-machine Planetarium.)*
 
 </details>
 
