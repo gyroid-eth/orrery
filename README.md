@@ -211,7 +211,7 @@ Windows では、Windows 版 ORRERY アプリが起動していて送り主を�
 <details>
 <summary><strong>8. 手も画面も使わず、OpenAI dot から声だけで全マシンを指揮する</strong></summary>
 
-PC の前にいないときや、実験室で手袋をはめていて画面すら触れないときでも、OpenAI dot を ORRERY につなげば **声だけで複数マシンのエージェントチームを直接動かせます**。dot が各マシンの稼働状況を把握したうえで、手元や離れた PC にいるオーケストレーター・Local LLM・Obsidian 連携エージェントへ ORRERY Mail で指示を送り、返信の件名に結論をまとめるよう頼めば、自動通知で受け取れます。[デモを見る](docs/images/guides/dot-commander.gif)
+OpenAI dot を ORRERY につなぐと、**スマホから手を使わずに、音声だけで全てのマシンの全てのエージェントを操作できます。** PC の前にいないときや、実験室で手袋をはめていて画面すら触れないときでも、dot が各マシンの稼働状況を把握したうえで、手元や離れた PC にいるオーケストレーター・Local LLM・Obsidian 連携エージェントへ ORRERY Mail で指示を送り、返信の件名に結論をまとめるよう頼めば、自動通知で受け取れます。[デモを見る](docs/images/guides/dot-commander.gif)
 
 - **ハンズフリーで全マシンの状態を把握し、任意のエージェントへ指示**: `orrery_list_agents` でペアリング済み全マシンの稼働状況を確認し、ローカルや別マシンのエージェント（`@名前@マシン名`、Claude Code・Codex CLI・dsh・Hermes・Antigravity）へ直接 ORRERY Mail を送れます。
 - **音声対話と星図（Planetarium）がそのままつながる**: dot 自身も 1 体のエージェントとして Agents 一覧と Mini Graph（Planetarium / Lineage）に並び、音声依頼から複数マシンのエージェントが動き出し、結果が dot へ戻るまでの流れが光（comet）で見えます。

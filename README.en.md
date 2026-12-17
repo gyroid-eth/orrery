@@ -211,7 +211,7 @@ See [how stickers work on Mac and Windows](docs/en/computer-use.md#group-questio
 <details>
 <summary><strong>8. Command every machine hands-free by voice with OpenAI dot</strong></summary>
 
-Even when you are away from your desk—or in a lab wearing gloves where you cannot touch a keyboard or screen—connecting OpenAI dot to ORRERY lets you **steer your multi-machine agent team purely by voice**. dot sees which agents are running across your paired computers, sends ORRERY Mail directly to any permitted orchestrator, local LLM, or Obsidian-backed agent, and automatically notifies you when they reply. Ask them to summarize the result in the subject line. [Watch demo](docs/images/guides/dot-commander.gif)
+Connect OpenAI dot to ORRERY to **control every agent across all your machines from your phone using only your voice—completely hands-free.** Even when you are away from your desk—or in a lab wearing gloves where you cannot touch a keyboard or screen—dot sees which agents are running across your paired computers, sends ORRERY Mail directly to any permitted orchestrator, local LLM, or Obsidian-backed agent, and automatically notifies you when they reply. Ask them to summarize the result in the subject line. [Watch demo](docs/images/guides/dot-commander.gif)
 
 - **See every machine and direct any agent hands-free**: Inspect running agents across paired machines with `orrery_list_agents` and send ORRERY Mail to any permitted local or `@name@machine` agent across Claude Code, Codex CLI, dsh, Hermes, and Antigravity.
 - **Voice control tied directly into Planetarium**: dot appears as a first-class agent in the Agents list and Mini Graph (Planetarium / Lineage), so you can watch comets trace work from your voice request across machines and back to dot.
