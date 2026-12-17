@@ -392,8 +392,7 @@ def test_static_wiring_for_cards_drawer_filter_and_open_mail_event():
     assert "messageSenderIdentity" in source
     assert "recipientId!==assignment.senderId" in source
     assert "event.detail?.party" in source
-    # A live peer snapshot row has no local Mail id to fetch a body from.
-    assert "if(message.peer||message.body_md!==null)return message;" in source
+    assert "message.peer?.synthetic===true" in source
 
 
 def test_stylesheet_has_non_colour_patterns_and_phone_rules():
@@ -1193,3 +1192,103 @@ def test_reader_and_mail_recipients_keep_their_labels_and_targets(cockpit):
         ["reader", "Atlas"], ["pane", remote_key], ["reader", "Atlas"],
         ["pane", remote_key], ["pane", remote_key], ["mail", remote_key],
     ]
+
+
+@pytest.mark.parametrize("cockpit,route", [
+    (False, "cross"), (False, "same"), (False, "local"), ("reply-demo", "fallback"),
+    (False, "later"), (False, "boundary"), (False, "duplicate"),
+    (False, "replaced"), (False, "removed"),
+], indirect=["cockpit"])
+def test_live_mail_body(cockpit, route):
+    js, wait, *_ = cockpit
+    stable_roster(js)
+    js("""(() => {
+      const route = """ + json.dumps(route) + """;
+      const sender = {name:'Alpha', machine_id:'peer-east', isLocal:false};
+      const target = {name:'Beta', machine_id:'peer-west', isLocal:route==='local'};
+      if(route==='same') sender.machine_id=target.machine_id;
+      const recipients = [target];
+      if(route==='fallback') recipients.unshift({name:'Gamma',machine_id:'peer-north',isLocal:false});
+      const machines = ['east','west','north'].map(slug=>({slug,id:'peer-'+slug,
+        name:slug,isLocal:slug==='west'&&target.isLocal}));
+      const subject='Release review', ts=Math.floor(Date.now()/1000);
+      const row={id:'peer-edge-west-42-Beta',synthetic:false,shareable:true,
+        delivery_state:'delivered',resolution_state:'resolved',created_ts:ts,
+        sender_party:sender,recipients,subject};
+      window.sample={configured:true,machines,agents:[sender,...recipients],messages:[row]};
+      window.reads=[]; window.offline=route==='cross';
+      const original=window.fetch;
+      const body='**Checks passed.** Ready for review.'+(route==='fallback'?' Fixture Person':'');
+      const event={key:'chosen',source:route==='same'?'Alpha':'Alpha@EAST',target:'Beta',event_at:route==='later'?ts+120:ts};
+      window.fetch=async(url,options)=>{
+        const path=String(url);
+        if(path.includes('/telemetry/peer-snapshot'))return Response.json(sample);
+        if(path==='/telemetry/mail/message?id=42'){
+          reads.push(path);return Response.json({message:{id:42,subject,body_md:body}});
+        }
+        if(!path.includes('/peer-relay/')||!path.includes('/view/m'))return original(url,options);
+        reads.push(path);
+        if(offline||path.includes('/north/'))return new Response(null,{status:503});
+        if(path.includes('/view/mail?')){
+          if(route==='boundary')return Response.json({events:[event],next_cursor:'next'});
+          if(route==='later')return Response.json({events:[event]});
+          return Response.json({events:[{...event,key:'other'},event]});
+        }
+        if(path.includes('mode=subject'))return new Response(null,{status:404});
+        if(path.includes('event=other'))return Response.json({
+          event:{...event,key:'other'},subject:route==='duplicate'?subject:'Unrelated',body:'Other body'});
+        if(route==='replaced'||route==='removed')await new Promise(resolve=>window.finishRead=resolve);
+        return Response.json({event,subject,body,body_truncated:route==='same'});
+      };
+      OrreryPeerFixture.setEnabled(true);
+      OrreryPeerFixture.setLiveSnapshot(sample);
+      window.openSample=()=>document.querySelector('.mail-request').click();
+      window.closeSample=()=>document.querySelector('.maildrawer [data-action=close]').click();
+    })()""")
+    wait("document.querySelector('.mail-subject')?.textContent==='Release review'")
+    assert js("reads.length") == 0
+    js("openSample()")
+    if route in ("later", "boundary", "duplicate"):
+        expected = {"later": 2, "boundary": 1, "duplicate": 3}[route]
+        wait(f"reads.length>={expected}")
+        assert js("reads.length") == expected
+        assert js("document.querySelector('.drawer-body').textContent.includes('Delivered')")
+        assert not js("document.querySelector('.mail-md').textContent")
+        return
+    if route in ("replaced", "removed"):
+        wait("typeof window.finishRead==='function'")
+        if route == "removed":
+            js("sample.messages=[]")
+        else:
+            js("sample.messages[0].recipients[0].party_key='v1:west:99'")
+        js("OrreryPeerFixture.setLiveSnapshot(sample);finishRead()")
+        if route == "removed":
+            wait("document.querySelector('.maildrawer').hidden")
+        else:
+            assert not js("document.querySelector('.mail-md').textContent")
+            js("closeSample();openSample()")
+            wait("reads.length===6")
+        return
+    if route == "cross":
+        wait("reads.length===1&&document.querySelector('.drawer-body').textContent.includes('Delivered')")
+        assert not js("document.querySelector('.mail-md').textContent")
+        js("closeSample();offline=false;openSample()")
+    wait("document.querySelector('.mail-md strong')?.textContent==='Checks passed.'")
+    reads = js("reads")
+    if route == "local":
+        assert reads == ["/telemetry/mail/message?id=42"]
+    else:
+        sender = "Alpha" if route == "same" else "Alpha%40east"
+        assert reads[-3] == f"/telemetry/peer-relay/west/view/mail?window=day&a={sender}&b=Beta&direction=forward"
+        assert reads[-2].endswith("event=other")
+        assert reads[-1].endswith("event=chosen")
+    if route == "same":
+        assert js("document.querySelector('.drawer-body').textContent.includes('Message truncated.')")
+    if route == "fallback":
+        assert "/north/" in reads[0]
+        wait("OrreryDemo.on&&!document.querySelector('.mail-md').textContent.includes('Fixture Person')")
+    js("sample.messages[0].last_checked_at=123;OrreryPeerFixture.setLiveSnapshot(sample)")
+    assert js("document.querySelector('.mail-md').textContent.includes('Checks passed.')")
+    js("closeSample();openSample()")
+    wait("document.querySelector('.mail-md strong')?.textContent==='Checks passed.'")
+    assert js("reads") == reads

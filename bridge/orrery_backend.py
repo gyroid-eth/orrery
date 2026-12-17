@@ -329,6 +329,8 @@ PEER_RELAY_SPAWN_TIMEOUT_SECONDS = 100
 PEER_RELAY_GET_TAILS = frozenset({
     "api/edge-messages",
     "api/machine-resources",
+    "view/mail",
+    "view/message",
     "view/history",
     "view/conversation",
     "view/conversation/preview",
