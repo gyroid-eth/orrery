@@ -66,9 +66,13 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
     </td>
   </tr>
   <tr>
-    <td colspan="2" align="center" valign="top">
+    <td width="50%" valign="top">
       <a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="別のアプリで作業中に届いた付箋にその場で返信し、翌朝は並んだ判断待ちのうち1件に返す"></a><br>
       <strong>7. 判断が要るときに届き、都合のよい時に返せる付箋</strong> — こちらから様子を聞きに行かなくても、エージェントの側から届き、返すまで消えません（Mac・Windows）。
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/images/guides/dot-commander.gif"><img src="docs/images/guides/dot-commander.gif" alt="dot から Studio に依頼し、Workstation と Cluster でリリース前の確認を行う様子"></a><br>
+      <strong>8. スマホから OpenAI dot に話しかけて複数マシンを指揮</strong> — 外出先から各マシンの稼働状況を確認し、エージェントに指示を送れます。返信は dot に自動で通知されます。
     </td>
   </tr>
 </table>
@@ -201,6 +205,21 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 Windows では、Windows 版 ORRERY アプリが起動していて送り主を確かめられた場合だけ付箋が出ます（起動していないときは通常の通知になります）。[Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) で別のコンピューターから届く付箋は表示専用です。返信は送信元の会話で行います。
 
 詳しくは [付箋の操作と Mac・Windows の違い](docs/computer-use.md#判断待ちの質問を付箋にまとめる)。
+
+</details>
+
+<details>
+<summary><strong>8. スマホから OpenAI dot に話しかけて複数マシンを指揮する</strong></summary>
+
+「リリースできるか確認して」とスマホから dot に話しかけると、Studio の進行役を通じて Workstation にビルドの確認を、Cluster に応答時間の計測を頼めます。進行役に「結論は返信の件名に」と伝えておけば、dot に届く通知だけで結果がわかります。[デモを見る](docs/images/guides/dot-commander.gif)
+
+デモは架空のエージェントを使ったコックピットの映像です。音声の波形と最後の件名は説明用に重ねています。
+
+- **稼働状況を確認して指示を送る** — `orrery_list_agents` で、ペアリング済みの各マシンにいる許可されたエージェントを確認できます。送信を有効にすると、同じマシンの相手にも別のマシンの相手（`@名前@マシン名`）にも ORRERY Mail で指示を送れます。
+- **やり取りを追う** — dot も Agents 一覧と Mini Graph（Planetarium / Lineage）に表示されます。エージェント間を光が移動し、Mail の流れがわかります。
+- **連携する相手を選ぶ** — `legacy` モードで明示的に設定した場合にのみ有効です。`scope_policy` で一覧表示・送信・自動通知の対象をエージェントとマシンごとに制限できます。通知には送り主と件名が表示され、本文は必要なときに `orrery_read_inbox` で読みます。
+
+設定方法や送信上限、Webhook 署名、SSRF 防御については [OpenAI dot 連携（dot 司令塔）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/dot-commander.md) をご覧ください。
 
 </details>
 

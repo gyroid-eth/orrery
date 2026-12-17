@@ -66,9 +66,13 @@ Click any image to open it full size.
     </td>
   </tr>
   <tr>
-    <td colspan="2" align="center" valign="top">
+    <td width="50%" valign="top">
       <a href="docs/images/guides/desktop-stickers.en.gif"><img src="docs/images/guides/desktop-stickers.en.gif" alt="Reply to a sticker while working in another app, then answer one of the pending questions the next morning"></a><br>
       <strong>7. Async stickers that come to you and wait</strong> — Instead of checking in to ask what needs a decision, agents send stickers that stay until you reply (Mac &amp; Windows).
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/images/guides/dot-commander.gif"><img src="docs/images/guides/dot-commander.gif" alt="dot asks Studio to check a release with Workstation and Cluster"></a><br>
+      <strong>8. Command agents across machines by voice with OpenAI dot</strong> — Ask which agents are running, send instructions from your phone, and get a notification when they reply.
     </td>
   </tr>
 </table>
@@ -201,6 +205,21 @@ While agents collaborate on their own, ORRERY isn’t always in front. Until now
 On Windows, stickers appear only when the Windows ORRERY app is running and the sender is verified. When the app isn't running, you get a regular notification. Stickers delivered from another machine over [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) are read-only—reply in the sending agent’s conversation.
 
 See [how stickers work on Mac and Windows](docs/en/computer-use.md#group-questions-on-the-desktop).
+
+</details>
+
+<details>
+<summary><strong>8. Command agents across machines by voice with OpenAI dot</strong></summary>
+
+“Can we ship?” Ask dot on your phone to have the Studio coordinator check the build on Workstation and latency on Cluster. Ask the coordinator to put the verdict in the reply subject so you can see it in the notification. [Watch the demo](docs/images/guides/dot-commander.gif)
+
+The demo uses fictional agents in the cockpit. The voice waveform and final subject line are explanatory overlays.
+
+- **Find and direct agents.** Use `orrery_list_agents` to see permitted agents across paired machines. With sending enabled, choose a local agent or a remote `@name@machine` recipient and send instructions via ORRERY Mail.
+- **Follow the exchange.** dot appears in the Agents list and Mini Graph (Planetarium or Lineage). Comets trace Mail between agents.
+- **Choose who can reach dot.** This opt-in integration requires `legacy` mode. `scope_policy` limits the roster, outgoing Mail and automatic notifications by agent and machine. Notifications include the sender and subject. Read the body on demand with `orrery_read_inbox`.
+
+See [OpenAI dot Commander](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/dot-commander.en.md) for setup, rate limits, signed webhooks and SSRF protection.
 
 </details>
 
