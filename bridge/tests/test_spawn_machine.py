@@ -423,11 +423,84 @@ CHOICES_SETUP = r'''
 '''
 
 
+def test_remote_picker_families_search_and_catalog_identity(tour_browser):
+    client, evaluate = tour_browser
+    evaluate(r'''(async()=>{''' + CHOICES_SETUP + r'''
+      document.querySelectorAll('.flight-close').forEach(e=>e.click());
+      const models=['claude','codex','gemini','opencode-go','deepseek','connection'].flatMap(provider=>
+        Array.from({length:provider==='codex'?8:provider==='connection'?2:1},(_,index)=>({
+          provider,provider_label:provider,model:provider==='connection'?'glm-5.3-flash':provider+'-test-'+index,
+          ...(provider==='connection'?{locality:'local',url_index:index,url_key:'key-'+index}:{}),
+          harnesses:remoteCatalog.models[0].harnesses})));
+      remoteCatalog.models=models;
+      localCatalog.providers=[...new Set(models.map(m=>m.provider))].map(id=>({
+        id,locality:id==='connection'?'local':'cloud',dynamic_models:id==='connection',
+        models:models.filter(m=>m.provider===id).map(m=>({...m,id:m.model,
+          harnesses:m.harnesses.map(h=>({...h,available:true}))}))}));
+      window.showPicker=async remote=>{
+        if(remote){dismissSpawnSheet();await chooseMachine('beta');}
+        spawnModelButton.click();
+        providerTabs.querySelector('[data-family=codex]').click();
+        spawnModelSearch.focus();await wait(650);
+      };
+      window.postedModels=state.posts;
+      openSpawnModal();await wait(200);await showPicker(false);
+    })()''')
+    for target in ('local', 'remote'):
+        if target == 'remote':
+            evaluate('showPicker(true)')
+        if folder := os.environ.get('ORRERY_PICKER_SHOTS'):
+            shot = client.call('Page.captureScreenshot', format='png')
+            (Path(folder) / f'{target}.png').write_bytes(base64.b64decode(shot['data']))
+    client.call('Emulation.setDeviceMetricsOverride', width=740, height=800, deviceScaleFactor=1, mobile=False)
+    result = evaluate(r'''(async()=>{
+      window.dispatchEvent(new Event('resize'));
+      const box=spawnModelSheet.getBoundingClientRect();
+      const fits=box.width>0&&box.left>=0&&box.right<=innerWidth&&box.bottom<=innerHeight;
+      const tabs=[...providerTabs.querySelectorAll('button')].map(b=>b.dataset.family);
+      const click=id=>providerTabs.querySelector('[data-family="'+id+'"]').click();
+      const search=value=>{spawnModelSearch.value=value;spawnModelSearch.dispatchEvent(new Event('input'));};
+      const rows=tabs.map(id=>{
+        click(id);
+        return [id,modelChoices.querySelectorAll('input').length,!spawnModelSearchField.hidden,
+          spawnModelMark.querySelector('img').getAttribute('src').split('/').pop(),
+          modelChoices.querySelectorAll('.model-choice-note').length];
+      });
+      click('opencode-go');
+      document.documentElement.dataset.colorTheme='light';
+      const light=getComputedStyle(spawnModelMark.querySelector('img')).content.includes('opencode-go-light.svg');
+      document.documentElement.dataset.colorTheme='dark';
+      click('codex');search('missing');
+      const empty=modelChoices.textContent;
+      search('test-7');
+      spawnModelSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+      const selected=spawnRemoteModel;
+      click('local');search('URL 2');
+      spawnModelSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown'}));
+      const focused=document.activeElement.value;
+      document.activeElement.click();
+      const key=remoteSpawnModel().url_key;
+      spawnTask.value='Test';await submitRemoteSpawn();
+      return {rows,empty,selected,focused,key,index:postedModels[0].model,light,fits};
+    })()''')
+    assert result == dict(rows=[
+        ['claude', 1, False, 'anthropic.svg', 0],
+        ['codex', 8, True, 'openai.svg', 0],
+        ['gemini', 1, False, 'google.svg', 0],
+        ['opencode-go', 1, False, 'opencode-go-dark.svg', 0],
+        ['deepseek', 1, False, 'deepseek.svg', 0],
+        ['local', 2, True, 'glm.svg', 2],
+    ], empty='No models found. Try another name.', selected=8, focused='13', key='key-1',
+        index=13, light=True, fits=True)
+
+
 def test_remote_form_offers_that_machines_harnesses_tools_and_names(tour_browser):
     _, evaluate = tour_browser
     result = evaluate(r'''(async()=>{''' + CHOICES_SETUP + r'''
       openSpawnModal();await wait(150);
       await chooseMachine('beta');
+      if(providerTabs.hidden||providerTabs.querySelectorAll('button').length!==1||
+         !providerTabs.querySelector('[data-family=local]'))throw Error('Expected only the local family');
       const claude={harnesses:harnesses(),tools:tools(),menu:browserMenu(),nameChip:spawnNameButton.hidden,
         strip:[...agentStrip.querySelectorAll('[data-scientist]')].map(b=>b.dataset.scientist)};
       spawnHarnesses.querySelector('[data-harness="codex-cli"]').click();await wait(50);
