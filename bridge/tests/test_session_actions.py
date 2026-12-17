@@ -226,3 +226,65 @@ def test_approval_review_precedes_exit_and_resumes_exact_history(mode):
         assert result["ok"], result
         assert writes == ["/api/jump", "/api/exit", "/api/jump"]
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("auth,profile,api,accepted", [
+    ("public", None, 84, True), ("login", None, 84, True), ("login", "Profile 1", 84, True),
+    ("login", "Profile 1", 83, False), ("public", "Profile 1", 84, False),
+    ("login", "../invalid", 84, False), ("login", "", 84, False), ("unknown", None, 84, False),
+])
+@pytest.mark.parametrize("mobile", [False, True])
+def test_ego_restart(auth, profile, api, accepted, mobile):
+    from mobile_session import valid
+    from session_actions import ACTIONS_KEY, desktop_action
+
+    async def run():
+        writes = []
+        ego = {"browser_auth": auth}
+        if profile is not None:
+            ego["browser_profile"] = profile
+        changes = {"browser_mode": "ego", "computer_use": "control"} if profile else {"browser_mode": "ego"}
+
+        async def dashboard(path, payload=None, *, timeout):
+            if path == "/api/version":
+                return {"api": api}
+            if path == "/api/agents":
+                row = roster_row(running=len(writes) < 2, options=("off", "ego"))
+                return {"agents": [{**row, "permission_batch": True}]}
+            writes.append((path, payload))
+            return {"ok": True, "action": "validated" if payload.get("check_only") else "resumed",
+                    "tools_changed": True}
+
+        class Request:
+            app = {ACTIONS_KEY: SessionActions(dashboard)}
+            content_length = 200
+
+            async def json(self):
+                return dict(session=NAME, api=84, expected={"session_action_revision": LAUNCH},
+                            action="permissions" if profile else "browser_mode",
+                            value=changes if profile else "ego", **ego)
+
+        if mobile:
+            sessions = MobileSessions(Request.app[ACTIONS_KEY], lambda: True)
+            view = await sessions.request(dict(action="view", name=NAME), SCOPE, permission_batch=True)
+            payload = dict(ticket=view["ticket"], action="permissions" if profile else "browser_mode",
+                           value=changes if profile else "ego", **ego)
+            assert valid(payload) == (accepted or api < 84)
+            outcome = await sessions.request(payload, SCOPE)
+            assert outcome["ok"] == accepted, outcome
+            message = outcome.get("error", "")
+        else:
+            response = await desktop_action(Request())
+            assert response.status == (200 if accepted else 409), response.text
+            message = response.text
+        if accepted:
+            assert [path for path, _ in writes] == ["/api/jump", "/api/exit", "/api/jump"]
+            assert writes[0][1]["check_only"] is True
+            assert writes[0][1]["permission"] == writes[2][1]["permission"] == {
+                "history_session_id": "fixture-history", **changes, **ego}
+        else:
+            assert not writes
+            if api < 84:
+                assert "API 84" in message
+
+    asyncio.run(run())

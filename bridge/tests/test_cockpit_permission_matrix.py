@@ -391,3 +391,92 @@ def test_approval_selector_review_and_launch_payload(tour_browser):
     ]
     assert result["first"] == "danger-full-access" and result["choice"] == "auto-review"
     assert result["hidden"]
+
+
+EGO_CARD = """(async()=>{
+  document.querySelectorAll('.flight-close').forEach(button=>button.click());
+  permissionApi=84;permissionApiCheckedAt=performance.now();
+  const control={can_change:true,action:'restart'};
+  liveRosterAgents=[{
+    name:'FixtureAgent',program:'dsh',harness_kind:'dsh',running:true,category:'agent',
+    browser_mode:'temporary',computer_use:'off',permission_batch:true,permission_controls:{
+      browser_use:{...control,options:['off','temporary','personal','ego']},computer_use:control
+    }
+  }];
+  renderRoster();
+  tiles.get('FixtureAgent').dispatchEvent(new FocusEvent('focusin'));
+  const profiles={public_profile:{id:'Default'},login_profiles:[{id:'Profile 1'},{id:'Profile 2'}]};
+  let reads=0;
+  fetchBrowserSettings=async()=>{reads++;return profiles;};
+  agentDetail.querySelector('[data-browser="ego"]').click();
+  await pendingPermissionChange.loading;
+  const blocked=permissionApply.disabled;
+  permissionEgo.querySelector('[data-ego-auth="public"]').click();
+  const publicReady=!permissionApply.disabled;
+  permissionEgo.querySelector('[data-ego-auth="login"]').click();
+  permissionComputer.value='control';
+  const select=permissionEgo.querySelector('select');
+  select.value='Profile 2';
+  select.dispatchEvent(new Event('change',{bubbles:true}));
+  return [blocked,publicReady,permissionApply.disabled,select.selectedOptions[0].textContent,reads];
+})()"""
+
+
+@pytest.mark.parametrize("demo", [False, True])
+def test_ego_card_and_route_changes(tour_browser, demo):
+    _, evaluate = tour_browser
+    evaluate(f"OrreryDemo.on={json.dumps(demo)}")
+    assert evaluate(EGO_CARD) == [True, True, False, "[profile 2]" if demo else "Profile 2", 1]
+    sent = evaluate("""(async()=>{
+      let sent,operation;
+      beginBackendOperation=async()=>()=>{};
+      loadPermissionApi=async()=>84;
+      postBulkAgentAction=async(path,body)=>{sent={path,...body};return {ok:true};};
+      const change=changeAgentPermission;
+      changeAgentPermission=(...args)=>{operation=change(...args);};
+      permissionApply.click();
+      await operation;
+      return sent;
+    })()""")
+    assert sent["path"] == "session-action" and sent["action"] == "permissions"
+    assert sent["value"] == {"computer_use": "control", "browser_mode": "ego"}
+    assert sent["browser_auth"] == "login" and sent["browser_profile"] == "Profile 2"
+    assert evaluate("""(()=>{
+      const browsers=['off','temporary','personal','ego'],computers=['off','view','control'];
+      const routes=['claude-code','codex','dsh','hermes','antigravity'];
+      spawnCatalog={providers:[],computer_modes:computers,browser:{login_profiles:[{id:'Profile 1'},{id:'Profile 2'}]},
+        browser_modes:Object.fromEntries(routes.map(h=>[h,browsers]))};
+      let count=0;
+      for(const harness of routes)for(const browser of browsers)for(const computer of computers){
+        selProvider='source';selHarness='codex';renderSpawnTools();
+        spawnComputerChosen=spawnBrowserChosen=true;
+        spawnComputerMode=computer;spawnBrowserMode=browser;
+        spawnBrowserAuth='login';spawnBrowserProfile='Profile 2';
+        selProvider=harness==='antigravity'?'gemini':'target';selHarness=harness;renderSpawnTools();
+        const tools=spawnToolOptions().tools;
+        if(tools.browser_mode!==browser||spawnComputerUse.dataset.computerMode!==computer||
+            (browser==='ego'&&(tools.browser_auth!=='login'||tools.browser_profile!=='Profile 2')))return [harness,browser,computer];
+        count++;
+      }
+      return count;
+    })()""") == 60
+
+
+def test_tool_choices_fall_back_on_limited_or_relayed_routes(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate("""(()=>{
+      const modes=['off','temporary','ego'];
+      spawnCatalog={providers:[{id:'relay',relayed:true}],computer_modes:['off','control'],
+        browser_modes:{codex:modes,dsh:modes,hermes:['off','temporary']}};
+      function switchTo(provider,harness){
+        selProvider='source';selHarness='codex';renderSpawnTools();
+        spawnComputerChosen=spawnBrowserChosen=true;
+        spawnComputerMode='control';spawnBrowserMode='ego';spawnBrowserAuth='public';
+        selProvider=provider;selHarness=harness;renderSpawnTools();
+        const draft=spawnDraftSelection();
+        return [draft.computerChosen===true,draft.computerMode,draft.browserMode,draft.browserAuth];
+      }
+      return [switchTo('local','dsh'),switchTo('local','hermes'),switchTo('relay','dsh')];
+    })()""")
+    assert result == [[True, "control", "ego", "public"], [True, "control", "off", ""],
+                      [False, "off", "off", ""]]

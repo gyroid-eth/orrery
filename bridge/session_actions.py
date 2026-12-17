@@ -27,6 +27,8 @@ FRESH_PERMISSION_REASON = "Permission changes are unavailable in fresh mode"
 WAIT_SECONDS = 30
 WAIT_STEP = 1.5
 LAUNCH_PROOF_API = 60
+EGO_PERMISSION_API = 84
+EGO_UPDATE = "Update Telemetry to API 84 or later to switch to ego lite"
 
 
 class Refused(ValueError):
@@ -322,11 +324,12 @@ class SessionActions:
         if wait:
             return await self._wait_stopped(original, ref, permission)
 
-    async def _requires_launch_proof(self):
-        version = await self.dashboard("/api/version", timeout=5)
+    async def _requires_launch_proof(self, version=None):
+        if version is None:
+            version = await self.dashboard("/api/version", timeout=5)
         return version.get("api", 0) >= LAUNCH_PROOF_API and version.get("session_action_revision") is True
 
-    async def _change(self, row, ref, authorized, changes, api, personal_browser=None, confirmed=False):
+    async def _change(self, row, ref, authorized, changes, api, personal_browser=None, confirmed=False, ego=None):
         effect = "restart" if row.get("running") is True else "resume"
         # A same-value change is a restart with the current permissions, not an error.
         use_browser_preflight = (personal_browser is not None or (
@@ -347,6 +350,14 @@ class SessionActions:
         if not history or row.get("history_binding") != "bound":
             raise Refused("No verified conversation")
         permission = {"history_session_id": history, **changes}
+        version = None
+        if changes.get("browser_mode") == "ego" and (ego or row.get("browser_mode") != "ego"):
+            version = await self.dashboard("/api/version", timeout=5)
+            if version.get("api", 0) < EGO_PERMISSION_API:
+                raise Refused(EGO_UPDATE)
+            if not ego:
+                raise Refused("Choose No sign-in or Sign in for ego lite")
+            permission.update(ego)
         approval = "approval_mode" in changes
         if approval:
             if effect != "restart" or not start(row) or row.get("approval_mode") == changes["approval_mode"]:
@@ -359,7 +370,7 @@ class SessionActions:
         if row.get("permission_managed_launch") is True:
             permission["adopt"] = True
         jump = {"session": row["name"], "open": False, "open_terminal": False, "permission": permission}
-        proof_required = start(row) is not None or await self._requires_launch_proof()
+        proof_required = start(row) is not None or await self._requires_launch_proof(version)
         initial_start = start(row) if row["category"] != "gone" and row["category"] != "retired" else "stopped"
         if proof_required and initial_start is None:
             raise Refused("This launch could not be verified")
@@ -422,7 +433,7 @@ class SessionActions:
 
     async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
                   authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None,
-                  wait_for_exit=True, confirmed=False):
+                  wait_for_exit=True, confirmed=False, ego=None):
         if name in self.active:
             return dict(ok=False, error="A session action is already running", stage="check")
         self.active[name] = "checking"
@@ -489,7 +500,7 @@ class SessionActions:
                     for key in map(permission_key, changes)
                 ):
                     raise Refused("The permission changed. Refresh to continue")
-                result = await self._change(row, ref or {}, authorized, changes, api, personal_browser, confirmed)
+                result = await self._change(row, ref or {}, authorized, changes, api, personal_browser, confirmed, ego)
             return result
         except Refused as error:
             before = error.launch_before or before
@@ -574,6 +585,25 @@ def _http_result(result):
                              headers={"Cache-Control":"no-store"})
 
 
+def ego_selection(body):
+    action, value = body.get("action"), body.get("value")
+    ego = {key: body[key] for key in ("browser_auth", "browser_profile") if key in body}
+    if ego:
+        if not (action == "browser_mode" and value == "ego"
+                or action == "permissions" and value["browser_mode"] == "ego"):
+            raise ValueError("Sign-in choices require ego lite")
+        if ego.get("browser_auth") not in ("public", "login"):
+            raise ValueError("Invalid ego lite sign-in choice")
+        if "browser_profile" in ego:
+            profile = ego["browser_profile"]
+            if (ego["browser_auth"] != "login" or not isinstance(profile, str)
+                    or not 1 <= len(profile) <= 255 or profile != profile.strip()
+                    or not profile.isprintable() or profile in (".", "..")
+                    or any(char in profile for char in "/\\:")):
+                raise ValueError("Invalid ego lite profile id")
+    return ego
+
+
 async def desktop_action(request):
     try:
         body = await _body(request)
@@ -582,12 +612,16 @@ async def desktop_action(request):
         browser = body.get("personal_browser")
         if "confirmed" in body and (action != "approval_mode" or body["confirmed"] is not True):
             raise ValueError("Invalid approval confirmation")
-        if (set(body) - {"personal_browser", "confirmed"} != {"session", "action", "value", "api", "expected"}
+        optional = {"personal_browser", "confirmed", "browser_auth", "browser_profile"}
+        if (set(body) - optional != {"session", "action", "value", "api", "expected"}
                 or not isinstance(name, str) or NAME.fullmatch(name) is None
                 or action in {"exit", "resume"} or not valid_action(action, value)
                 or type(api) is not int or api < 45
                 or not isinstance(expected, dict) or set(expected) - set(TARGET)):
             raise ValueError("Invalid session action request")
+        ego = ego_selection(body)
+        if ego and api < EGO_PERMISSION_API:
+            raise ValueError(EGO_UPDATE)
         if "personal_browser" in body and (
                 api < 72 or browser not in PERSONAL_BROWSERS
                 or not (action == "browser_mode" and value == "personal"
@@ -597,6 +631,7 @@ async def desktop_action(request):
         return _http_result(dict(ok=False, error=message(str(error))))
     return _http_result(await request.app[ACTIONS_KEY].run(
         name, action, value, desktop_expected=expected, api=api,
+        **({"ego": ego} if ego else {}),
         **({"confirmed": True} if body.get("confirmed") else {}),
         **({"personal_browser": browser} if browser else {})))
 

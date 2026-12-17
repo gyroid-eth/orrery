@@ -220,7 +220,7 @@ def test_composer_uses_the_harness_not_the_model_vendor(tour_browser,harness,mod
     _,evaluate=tour_browser
     result=evaluate('''(()=>{
       currentAgents=[{name:'MixedHarness',program:HARNESS,provider:'openai',model:MODEL}];
-      panes.set('fixture',{session:'MixedHarness'});activeId='fixture';
+      panes.set('fixture',{meta:{},session:'MixedHarness'});activeId='fixture';
       const vocabulary=composerVocabulary();
       return {program:vocabulary.program,prefix:skillPrefix(vocabulary)};
     })()'''.replace('HARNESS',json.dumps(harness)).replace('MODEL',json.dumps(model)))
@@ -233,7 +233,7 @@ def test_antigravity_composer_keeps_destructive_confirmation(tour_browser,progra
     _,evaluate=tour_browser
     result=evaluate('''(()=>{
       currentAgents=[{name:'GeminiFixture',program:PROGRAM,provider:'google',model:'gemini-fixture'}];
-      panes.set('fixture',{session:'GeminiFixture'});activeId='fixture';
+      panes.set('fixture',{meta:{},session:'GeminiFixture'});activeId='fixture';
       const vocabulary=composerVocabulary();
       return {program:vocabulary.program,prefix:skillPrefix(vocabulary),reason:inspectPrompt('/quit',vocabulary).reason};
     })()'''.replace('PROGRAM',json.dumps(program)))

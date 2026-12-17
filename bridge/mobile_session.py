@@ -7,7 +7,7 @@ import time
 
 from aiohttp import ClientError
 
-from session_actions import (INSTANCE, MAIL_INSTANCE, PERSONAL_BROWSERS, REF, Refused, exitable,
+from session_actions import (INSTANCE, MAIL_INSTANCE, PERSONAL_BROWSERS, REF, Refused, ego_selection, exitable,
                              resume_control, setting, start, valid_action)
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,95}\Z")
@@ -29,6 +29,10 @@ def valid(payload):
     if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort") or not valid_action(action, payload.get("value")):
         return False
     fields = {"action", "ticket"} | ({"value"} if action not in {"exit", "resume"} else set())
+    try:
+        fields.update(ego_selection(payload))
+    except ValueError:
+        return False
     return set(payload) == fields and isinstance(payload["ticket"], str) and INSTANCE.fullmatch(payload["ticket"]) is not None
 
 
@@ -66,6 +70,10 @@ class MobileSessions:
             if action == "resume" and not can_resume:
                 return dict(ok=False, error="Resume was not available when the controls were opened")
             value = payload.get("value")
+            try:
+                ego = ego_selection(payload)
+            except ValueError as error:
+                return dict(ok=False, error=str(error))
             new_personal = (action == "browser_mode" and value == "personal"
                             or action == "permissions" and value["browser_mode"] == "personal")
             browser = None
@@ -84,6 +92,7 @@ class MobileSessions:
                         return dict(ok=False, error="Could not read My Browser settings")
             outcome = await self.actions.run(row["name"], action, value,
                                              ref=ref, original=row, authorized=authorized,
+                                             **({"ego": ego} if ego else {}),
                                              **({"personal_browser": browser} if browser else {}))
             return {key:value for key,value in outcome.items()
                     if key in {"ok", "result", "error", "warning", "stopped", "value", "pending"}}

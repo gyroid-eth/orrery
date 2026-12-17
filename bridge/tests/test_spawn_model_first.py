@@ -300,8 +300,8 @@ def test_tool_defaults_follow_harness_and_keep_manual_choices_on_render(tour_bro
     assert "config.toml" in result.pop("codexTitle")
     assert "chrome-devtools" in result.pop("codexNotice")
     assert result.pop("dshNotice") == ""
-    assert result == dict(claude=[True, True], edited=[False, True], codex=[True, False],
-                         dsh=[False, False], hermes=[True, True], dshAgain=[False, False])
+    assert result == dict(claude=[True, True], edited=[False, True], codex=[False, False],
+                         dsh=[False, True], hermes=[False, True], dshAgain=[False, True])
 
 
 def test_submit_cloud_defaults_and_optional_local_parameters_without_real_spawn(tour_browser):
@@ -339,7 +339,7 @@ def test_submit_cloud_defaults_and_optional_local_parameters_without_real_spawn(
         return {posted,cloudModels,hidden,recent:SpawnPicker.recent(localStorage,SPAWN_RECENT_STORAGE_KEY)};
       }finally{window.fetch=originalFetch;}
     })()''')
-    claude,codex_off,codex,dsh_off,dsh_on,local=result['posted']
+    claude,codex_off,codex,dsh_browser,dsh_screen,local=result['posted']
     assert result['cloudModels'] == ['claude-fixture']
     assert claude['provider'] == 'claude' and 'effort' not in claude
     assert codex['provider'] == 'codex' and codex['effort']=='high'
@@ -348,8 +348,8 @@ def test_submit_cloud_defaults_and_optional_local_parameters_without_real_spawn(
     assert claude['tools'] == {'mcp': ['cua-driver'], 'browser': {}}
     assert codex['tools'] == {'browser': {}} and codex['base'] == 'mail-only'
     assert codex_off['tools'] == {} and codex_off['base'] == 'mail-only'
-    assert dsh_off['tools'] == {} and dsh_off['base'] == 'mail-only'
-    assert dsh_on['tools'] == {'mcp': ['cua-driver', 'chrome-devtools']}
+    assert dsh_browser['tools'] == {'mcp': ['chrome-devtools']}
+    assert dsh_screen['tools'] == {'mcp': ['cua-driver']} and dsh_screen['base'] == 'mail-only'
     assert local['provider'] == 'local-fixture' and local['harness'] == 'example-tool' and local['helper_model'] == 'small'
     assert result['hidden'] and 'tools' not in local
     assert result['recent'][0] == json.dumps(['local-fixture','local-one'],separators=(',',':'))
@@ -548,8 +548,8 @@ def test_browser_off_keeps_the_standard_base_on_current_telemetry(tour_browser):
         'claude': {'tools': {'mcp': ['cua-driver'], 'browser_off': True}},
         'codex': {'tools': {'browser_off': True}},
         'codexBrowserOn': {'tools': {'browser': {}}},
-        'dsh': {'tools': {'browser_off': True}},
-        'hermes': {'tools': {'mcp': ['cua-driver'], 'browser_off': True}},
+        'dsh': {'tools': {'mcp': ['chrome-devtools']}},
+        'hermes': {'tools': {'browser_off': True}},
     }
 
 
@@ -1204,6 +1204,7 @@ def test_scientist_grid_scrolls_filters_and_remembers_successful_names(tour_brow
     evaluate('''(async()=>{
       const catalog=CATALOG;
       window.fetch=async url=>({ok:true,json:async()=>url==='/telemetry/spawn'?{ok:true, child_name:'CalmCurie'}:
+        url.startsWith('/telemetry/suggest-name?')?{adjectives:catalog.naming.adjectives}:
         url.startsWith('/telemetry/fs/dirs')?{path:'/work',dirs:[]}:catalog});
       SpawnPicker.remember(spawnViewerStorage,SPAWN_NAME_RECENT_KEY,'Noether');
       openSpawnModal();await loadSpawnCatalog();
@@ -1231,7 +1232,9 @@ def test_scientist_grid_scrolls_filters_and_remembers_successful_names(tour_brow
     assert evaluate("({chosen:selScientist,name:composedName(),option:spawnScientistOptions()[0].getAttribute('aria-selected')})")==dict(chosen='Curie',name='CalmCurie',option='true')
     assert evaluate("spawnNameSheet.querySelectorAll('svg use[href=\"#spawn-icon-dice\"]').length")==1
     assert evaluate("spawnScientistOptions()[0].click();spawnPayloadFromForm().name") is None
-    assert evaluate("spawnScientistOptions()[0].click();spawnPayloadFromForm().name")=='CalmCurie'
+    # The click fetches the available adjectives before composing the name.
+    evaluate("spawnScientistOptions()[0].click()")
+    assert evaluate("spawnPayloadFromForm().name") == 'CalmCurie'
     saved=evaluate('''(async()=>{
       spawnTask.value='Review the launcher';await submitSpawn(new Event('submit',{cancelable:true}));
       openSpawnModal();await loadSpawnCatalog();spawnNameButton.click();
