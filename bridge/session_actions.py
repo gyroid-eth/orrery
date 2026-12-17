@@ -585,21 +585,21 @@ def _http_result(result):
                              headers={"Cache-Control":"no-store"})
 
 
+EGO_FIELDS = {"browser_auth", "browser_profile"}
+
+
 def ego_selection(body):
     action, value = body.get("action"), body.get("value")
-    ego = {key: body[key] for key in ("browser_auth", "browser_profile") if key in body}
+    ego = {key: body[key] for key in EGO_FIELDS if key in body}
     if ego:
         if not (action == "browser_mode" and value == "ego"
                 or action == "permissions" and value["browser_mode"] == "ego"):
             raise ValueError("Sign-in choices require ego lite")
-        if ego.get("browser_auth") not in ("public", "login"):
+        if "browser_auth" in ego and ego["browser_auth"] not in ("public", "login"):
             raise ValueError("Invalid ego lite sign-in choice")
         if "browser_profile" in ego:
             profile = ego["browser_profile"]
-            if (ego["browser_auth"] != "login" or not isinstance(profile, str)
-                    or not 1 <= len(profile) <= 255 or profile != profile.strip()
-                    or not profile.isprintable() or profile in (".", "..")
-                    or any(char in profile for char in "/\\:")):
+            if not isinstance(profile, str) or not re.fullmatch(r"""[^,"'\\\x00-\x1f]{1,64}""", profile):
                 raise ValueError("Invalid ego lite profile id")
     return ego
 
@@ -612,7 +612,7 @@ async def desktop_action(request):
         browser = body.get("personal_browser")
         if "confirmed" in body and (action != "approval_mode" or body["confirmed"] is not True):
             raise ValueError("Invalid approval confirmation")
-        optional = {"personal_browser", "confirmed", "browser_auth", "browser_profile"}
+        optional = {"personal_browser", "confirmed"} | EGO_FIELDS
         if (set(body) - optional != {"session", "action", "value", "api", "expected"}
                 or not isinstance(name, str) or NAME.fullmatch(name) is None
                 or action in {"exit", "resume"} or not valid_action(action, value)

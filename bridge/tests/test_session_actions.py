@@ -230,20 +230,24 @@ def test_approval_review_precedes_exit_and_resumes_exact_history(mode):
 
 @pytest.mark.parametrize("auth,profile,api,accepted", [
     ("public", None, 84, True), ("login", None, 84, True), ("login", "Profile 1", 84, True),
-    ("login", "Profile 1", 83, False), ("public", "Profile 1", 84, False),
-    ("login", "../invalid", 84, False), ("login", "", 84, False), ("unknown", None, 84, False),
+    ("login", "Profile 1", 83, False), ("public", "Profile 1", 84, True),
+    (None, "x", 84, True), (None, "x" * 64, 84, True), (None, "x" * 65, 84, False),
+    (None, "a/b:c", 84, True), (None, "a,b", 84, False), (None, "a'b", 84, False),
+    (None, 'a"b', 84, False), (None, "a\\b", 84, False), (None, "a\x1fb", 84, False),
+    ("login", "", 84, False), ("unknown", None, 84, False),
 ])
 @pytest.mark.parametrize("mobile", [False, True])
-def test_ego_restart(auth, profile, api, accepted, mobile):
+@pytest.mark.parametrize("batch", [False, True])
+def test_ego_restart(auth, profile, api, accepted, mobile, batch):
     from mobile_session import valid
     from session_actions import ACTIONS_KEY, desktop_action
 
     async def run():
         writes = []
-        ego = {"browser_auth": auth}
+        ego = {"browser_auth": auth} if auth else {}
         if profile is not None:
             ego["browser_profile"] = profile
-        changes = {"browser_mode": "ego", "computer_use": "control"} if profile else {"browser_mode": "ego"}
+        changes = {"browser_mode": "ego", "computer_use": "control"} if batch else {"browser_mode": "ego"}
 
         async def dashboard(path, payload=None, *, timeout):
             if path == "/api/version":
@@ -261,14 +265,17 @@ def test_ego_restart(auth, profile, api, accepted, mobile):
 
             async def json(self):
                 return dict(session=NAME, api=84, expected={"session_action_revision": LAUNCH},
-                            action="permissions" if profile else "browser_mode",
-                            value=changes if profile else "ego", **ego)
+                            action="permissions" if batch else "browser_mode",
+                            value=changes if batch else "ego", **ego)
 
         if mobile:
             sessions = MobileSessions(Request.app[ACTIONS_KEY], lambda: True)
             view = await sessions.request(dict(action="view", name=NAME), SCOPE, permission_batch=True)
-            payload = dict(ticket=view["ticket"], action="permissions" if profile else "browser_mode",
-                           value=changes if profile else "ego", **ego)
+            if batch:
+                payload = dict(ticket=view["ticket"], action="permissions", value={**changes, **ego})
+                assert not valid(dict(payload, value=changes, **ego))
+            else:
+                payload = dict(ticket=view["ticket"], action="browser_mode", value="ego", **ego)
             assert valid(payload) == (accepted or api < 84)
             outcome = await sessions.request(payload, SCOPE)
             assert outcome["ok"] == accepted, outcome

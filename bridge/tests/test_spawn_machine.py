@@ -635,3 +635,28 @@ def test_remote_choices_leave_the_local_form_unchanged(tour_browser):
     # The draft written while the other machine was selected keeps this machine's tools.
     assert result['remoteDraft'] == result['localSelection']
     assert result['localSelection']['provider'] == 'claude' and result['localSelection']['tools'] is not None
+
+
+def test_remote_tool_choices_stay_on_one_machine(tour_browser):
+    _, evaluate = tour_browser
+    result = evaluate("""(()=>{
+      const route=id=>({id,key:id,computer_modes:['off','view','control'],browser_modes:['off','ego']});
+      const catalog={configurable:true,launch_choices:1,browser_ego_profiles:{public:true},
+        models:['one','two'].map(model=>({model,harnesses:[route('dsh'),route('hermes')]}))};
+      loadRemoteSpawnCatalog=async()=>{};
+      const select=slug=>{
+        chooseSpawnMachine(slug);
+        spawnRemoteCatalog=catalog;renderSpawnTools();
+      };
+      select('first');
+      spawnComputerChosen=spawnBrowserChosen=true;
+      spawnComputerMode='view';spawnBrowserMode='ego';spawnBrowserAuth='public';
+      spawnRemoteModel=1;renderSpawnTools();
+      const model=remoteSpawnToolChoices();
+      spawnRemoteRoute='hermes';renderSpawnTools();
+      const harness=remoteSpawnToolChoices();
+      select('second');
+      return [model,harness,remoteSpawnToolChoices(),spawnBrowserProfile,spawnBrowserAuth];
+    })()""")
+    expected = dict(computer="view", browser_mode="ego", browser_auth="public")
+    assert result == [expected, expected, dict(computer="off", browser_mode="off"), "", ""]

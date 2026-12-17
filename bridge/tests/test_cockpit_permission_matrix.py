@@ -393,7 +393,7 @@ def test_approval_selector_review_and_launch_payload(tour_browser):
     assert result["hidden"]
 
 
-EGO_CARD = """(async()=>{
+EGO_CARD_SETUP = """(async()=>{
   document.querySelectorAll('.flight-close').forEach(button=>button.click());
   permissionApi=84;permissionApiCheckedAt=performance.now();
   const control={can_change:true,action:'restart'};
@@ -405,11 +405,14 @@ EGO_CARD = """(async()=>{
   }];
   renderRoster();
   tiles.get('FixtureAgent').dispatchEvent(new FocusEvent('focusin'));
-  const profiles={public_profile:{id:'Default'},login_profiles:[{id:'Profile 1'},{id:'Profile 2'}]};
+  const profiles={public_profile:{id:'Default'},login_profiles:LOGINS};
   let reads=0;
   fetchBrowserSettings=async()=>{reads++;return profiles;};
   agentDetail.querySelector('[data-browser="ego"]').click();
   await pendingPermissionChange.loading;
+"""
+
+EGO_CARD = EGO_CARD_SETUP.replace("LOGINS", "[{id:'Profile 1'},{id:'Profile 2'}]") + """
   const blocked=permissionApply.disabled;
   permissionEgo.querySelector('[data-ego-auth="public"]').click();
   const publicReady=!permissionApply.disabled;
@@ -454,7 +457,9 @@ def test_ego_card_and_route_changes(tour_browser, demo):
         spawnBrowserAuth='login';spawnBrowserProfile='Profile 2';
         selProvider=harness==='antigravity'?'gemini':'target';selHarness=harness;renderSpawnTools();
         const tools=spawnToolOptions().tools;
-        if(tools.browser_mode!==browser||spawnComputerUse.dataset.computerMode!==computer||
+        const screen=computer==='off'? !('screen' in tools):
+          tools.screen?.access===(computer==='view'?'read':'operate');
+        if(!screen||tools.browser_mode!==browser||spawnComputerUse.dataset.computerMode!==computer||
             (browser==='ego'&&(tools.browser_auth!=='login'||tools.browser_profile!=='Profile 2')))return [harness,browser,computer];
         count++;
       }
@@ -480,3 +485,35 @@ def test_tool_choices_fall_back_on_limited_or_relayed_routes(tour_browser):
     })()""")
     assert result == [[True, "control", "ego", "public"], [True, "control", "off", ""],
                       [False, "off", "off", ""]]
+
+
+@pytest.mark.parametrize("auth,expected", [("public", "Default"), ("login", "Profile 1")])
+def test_confirm_and_spawn_pin_single_profile(tour_browser, auth, expected):
+    _, evaluate = tour_browser
+    script = EGO_CARD_SETUP.replace("LOGINS", "[{id:'Profile 1'}]")
+    sent = evaluate(script + """
+      let sent;
+      changeAgentPermission=(agent,key,value,same,confirmed,ego)=>{sent=ego;};
+      permissionEgo.querySelector('[data-ego-auth="AUTH"]').click();
+      permissionApply.click();
+      return sent;
+    })()""".replace("AUTH", auth))
+    assert sent == {"browser_auth": auth, "browser_profile": expected}
+    result = evaluate("""(()=>{
+      selProvider='local';selHarness='dsh';selModel='model';
+      spawnCatalog={providers:[{id:'local',program:'dsh',models:[{id:'model'}]}],
+        browser_modes:{dsh:['off','ego']},
+        browser:{public_profile:{id:'Default'},login_profiles:[{id:'Profile 1'}]}};
+      spawnTask.value='Test';renderSpawnTools();
+      spawnBrowserChosen=true;spawnBrowserMode='ego';spawnBrowserAuth='AUTH';
+      renderSpawnTools();updateSpawnAvailability();
+      const before=spawnToolOptions().tools;
+      spawnCatalog.browser={public_profile:{id:'Other'},login_profiles:[{id:'Other'}]};
+      renderSpawnTools();updateSpawnAvailability();
+      const stale=[spawnSubmit.disabled,spawnBrowserProfile,spawnStatus.textContent];
+      spawnEgoAuth.querySelector('[data-ego-auth="AUTH"]').click();
+      return [before,stale,spawnToolOptions().tools.browser_profile];
+    })()""".replace("AUTH", auth))
+    assert result[0]["browser_profile"] == expected
+    assert result[1][:2] == [True, expected] and "profile changed" in result[1][2]
+    assert result[2] == "Other"
