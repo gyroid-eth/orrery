@@ -66,6 +66,7 @@ BLOCKS = (
     r"function compareModelVersions\(left,right\)\{.*?\n\}\n",
     r"function splitOverflowModels\(provider\)\{.*?\n\}\n",
     r"function renderModels\(\)\{.*?\n\}\n",
+    r"function renderModelRows\(provider,rows,selected,select,remote=false\)\{.*?\n\}\n",
     r"function effortsForModel\(provider,model\)\{.*?\n\}\n",
     r"function resolveSpawnEffort\(levels,value,fallback\)\{.*?\n\}\n",
     r"function spawnExplicitEffortMissing\(provider,model\)\{.*?\n\}\n",
