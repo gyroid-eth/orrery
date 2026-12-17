@@ -341,6 +341,13 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
                     assert resp.status == 200
                 assert recorded[-1]["tail"] == "api/edge-messages"
 
+                for tail, query in (("view/mail", "window=day&a=Alpha&b=Beta&direction=forward"),
+                                    ("view/message", "window=day&event=abcd&mode=subject")):
+                    async with client.get(f"/telemetry/peer-relay/host-b/{tail}?{query}") as resp:
+                        assert resp.status == 200
+                    assert recorded[-1]["tail"] == tail
+                    assert recorded[-1]["query"] == query
+
                 # Disallowed paths MUST fail closed with 404 and never reach upstream
                 before_disallowed = len(recorded)
                 for method, bad_path in (
