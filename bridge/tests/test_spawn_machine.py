@@ -69,7 +69,9 @@ def test_machine_choice_uses_the_remote_catalog_and_opens_the_agent(tour_browser
         gammaNameLeft:document.querySelector('#spawnMachineMenu [data-machine-slug=gamma] .spawn-machine-name').getBoundingClientRect().left};
       document.querySelector('#spawnMachineMenu [data-machine-slug=beta]').click();
       await new Promise(resolve=>setTimeout(resolve,120));
-      const remote={model:document.getElementById('spawnModelLabel').textContent,
+      spawnModelButton.click();
+      const remote={focused:document.activeElement===modelChoices.querySelector('input:checked'),
+        model:document.getElementById('spawnModelLabel').textContent,
         folder:document.getElementById('spawnDirSelected').textContent,
         tools:document.getElementById('spawnTools').hidden,
         providers:document.getElementById('providerTabs').hidden,
@@ -100,6 +102,7 @@ def test_machine_choice_uses_the_remote_catalog_and_opens_the_agent(tour_browser
     assert result['remote']['folder'] == 'work'
     assert result['remote']['tools'] is True
     assert result['remote']['providers'] is True
+    assert result['remote']['focused']
     assert result['remote']['launch'] is True
     assert result['remote']['effort'] == 'high'
     assert result['ready'] is False
@@ -423,6 +426,41 @@ CHOICES_SETUP = r'''
 '''
 
 
+def test_late_local_catalog_keeps_remote_picker(tour_browser):
+    _, evaluate = tour_browser
+    assert evaluate(r'''(async()=>{''' + CHOICES_SETUP + r'''
+      let finish;
+      const pending=new Promise(resolve=>{finish=resolve;});
+      loadSpawnCatalog=()=>pending;
+      openSpawnModal();
+      spawnCatalog={providers:[{id:'connection',locality:'local',models:[{id:'local-only'}]}]};
+      selFamily='local';renderProviderTabs();
+      await chooseMachine('beta');
+      const row=modelChoices.querySelector('input:checked');
+      finish();await pending;
+      return [row?.isConnected,modelChoices.querySelector('.model-choice-name')?.textContent];
+    })()''') == [True, 'inkling-2-mini']
+
+
+def test_remote_catalog_ignores_stale_success_and_failure_after_return(tour_browser):
+    _, evaluate = tour_browser
+    assert evaluate(r'''(async()=>{''' + CHOICES_SETUP + r'''
+      openSpawnModal();await loadSpawnCatalog();
+      const requests=[],loads=[],load=loadRemoteSpawnCatalog,original=window.fetch;
+      window.fetch=(url,options)=>url.endsWith('/view/spawn')?
+        new Promise((resolve,reject)=>requests.push({resolve,reject})):original(url,options);
+      loadRemoteSpawnCatalog=()=>loads.push(load());
+      for(const slug of ['beta','gamma','beta','gamma','beta'])chooseSpawnMachine(slug);
+      requests[4].resolve(reply(remoteCatalog));await loads[4];
+      const row=modelChoices.querySelector('input:checked');
+      requests[0].resolve(reply({...remoteCatalog,models:[{...remoteCatalog.models[0],model:'obsolete'}]}));
+      requests[2].reject(new Error('obsolete'));
+      for(const i of [1,3])requests[i].resolve(reply(remoteCatalog));
+      await Promise.all(loads);
+      return [row?.isConnected,remoteSpawnModel()?.model,spawnProblem];
+    })()''') == [True, 'inkling-2-mini', '']
+
+
 def test_remote_picker_families_search_and_catalog_identity(tour_browser):
     client, evaluate = tour_browser
     evaluate(r'''(async()=>{''' + CHOICES_SETUP + r'''
@@ -441,7 +479,7 @@ def test_remote_picker_families_search_and_catalog_identity(tour_browser):
         if(remote){dismissSpawnSheet();await chooseMachine('beta');}
         spawnModelButton.click();
         providerTabs.querySelector('[data-family=codex]').click();
-        spawnModelSearch.focus();await wait(650);
+        spawnModelSearch.focus();
       };
       window.postedModels=state.posts;
       openSpawnModal();await wait(200);await showPicker(false);
@@ -450,6 +488,7 @@ def test_remote_picker_families_search_and_catalog_identity(tour_browser):
         if target == 'remote':
             evaluate('showPicker(true)')
         if folder := os.environ.get('ORRERY_PICKER_SHOTS'):
+            evaluate('new Promise(resolve=>setTimeout(resolve,650))')
             shot = client.call('Page.captureScreenshot', format='png')
             (Path(folder) / f'{target}.png').write_bytes(base64.b64decode(shot['data']))
     client.call('Emulation.setDeviceMetricsOverride', width=740, height=800, deviceScaleFactor=1, mobile=False)
