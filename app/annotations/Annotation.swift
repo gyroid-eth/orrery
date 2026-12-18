@@ -93,6 +93,21 @@ struct Mark: Codable {
     }
 }
 
+struct StickerSync: Codable, Equatable {
+    struct Key: Codable, Hashable {
+        let origin_instance: String
+        let sender_id: Int64
+        let request_id: String
+    }
+    let key: Key
+    let revision: Int64
+    var valid: Bool {
+        revision > 0 && key.sender_id > 0 &&
+        key.origin_instance.range(of:#"\A[A-Za-z0-9_-]{1,64}\z"#,options:.regularExpression) != nil &&
+        key.request_id.range(of:#"\A[A-Za-z0-9_-]{1,48}\z"#,options:.regularExpression) != nil
+    }
+}
+
 struct Note: Codable {
     var id: String
     let text: String
@@ -105,6 +120,7 @@ struct Note: Codable {
     var marks: [Mark]?
     var eventID: String?
     var eventTime: String?
+    var sync: StickerSync?
 }
 
 struct Request: Decodable {
@@ -137,6 +153,12 @@ struct Request: Decodable {
         }
         var seen = Set<String>()
         for note in result.items {
+            if let sync = note.sync {
+                guard stickers, result.items.count == 1, sync.valid,
+                      note.forwardedFrom != nil || note.id == sync.key.request_id else {
+                    throw AnnotationError("Invalid sticker sync")
+                }
+            }
             if stickers {
                 guard note.x == nil, note.y == nil, note.marks == nil else {
                     throw AnnotationError("Use show for coordinates or marks. Stickers arrange themselves.")

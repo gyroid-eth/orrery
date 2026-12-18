@@ -7471,7 +7471,10 @@ if(soloSession){
     window.orreryStickerRequest=async (request,ack)=>{
       if(!/^sticker-ack-[a-f0-9]{32}$/i.test(ack))return;
       let result={status:'unknown'};
-      try{result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);}catch{}
+      try{
+        if(Object.hasOwn(request,'sync'))result={status:await stickerSync(request.action,request.sync,request.operation_id)};
+        else result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);
+      }catch{}
       await tauriEvents.emit(ack,result);
     };
     tauriEvents.listen('orrery://sticker-reader',event=>openStickerReader(event.payload))
@@ -7525,6 +7528,9 @@ function handle(msg){
   switch(msg.type){
     case 'sticker-probe':receiveStickerProbe(msg);break;
     case 'sticker-display':receiveStickerDisplay(msg);break;
+    case 'sticker-registered':reconcileStickers(socket);break;
+    case 'sticker-sync-result':stickerChecks.get(msg.ticket)?.(msg.status);break;
+    case 'sticker-sync-close':closeSyncedSticker(msg.key);break;
     case 'input-ack':receiveComposerAck(msg);break;
     case 'approval':readerApproval?.receive(msg);promptCard.refresh();break;
     case 'session-action-restart':{
@@ -17485,9 +17491,9 @@ function peerStickerRoute(sender,senderId){
 function validMailInstanceId(value){
   return typeof value==='string'&&/^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(value);
 }
-async function peerStickerPin(sender,senderId){
+async function peerStickerPin(sender,senderId,origin){
   const route=peerStickerRoute(sender,senderId);
-  if(!route)return null;
+  if(!route||(origin!==undefined&&route.tab.agent.mail_instance_id!==origin))return null;
   const session=await acquireRemoteTerminalSession(route.tab,false,undefined,{signedAgentId:senderId});
   if(session.mode!=='mobile_input'||typeof session.epoch!=='string'||!session.epoch||
      typeof session.revision!=='string'||!session.revision||
@@ -17503,7 +17509,7 @@ async function sendPeerSticker(record,text,files){
     const original=await record.peerPin;
     if(!original)return 'unavailable';
     let current;
-    try{current=await peerStickerPin(record.peerSender,record.senderId);}catch{return 'unavailable';}
+    try{current=await peerStickerPin(record.peerSender,record.senderId,record.syncOrigin);}catch{return 'unavailable';}
     if(!current)return 'unavailable';
     if(current.pin!==original.pin)return 'changed';
     const valid=()=>stickerRecords.get(record.requestId)===record&&
@@ -17563,6 +17569,48 @@ async function receiveStickerProbe({nonce}){
     {idle_seconds:Number.isFinite(idle)&&idle>=0?idle:null};
   target.send(JSON.stringify({type:'sticker-probe-result',nonce,...state}));
 }
+// Keep Int64 values as JSON text across the webview boundary.
+const stickerChecks=new Map(),closedStickerKeys=new Set();
+function stickerSync(action,sync,operation_id){
+  const target=socket;
+  if(!target||target.readyState!==WebSocket.OPEN)return Promise.resolve('unknown');
+  return new Promise(resolve=>{
+    const ticket=crypto.randomUUID();
+    const done=status=>{
+      clearTimeout(timer);
+      stickerChecks.delete(ticket);
+      resolve(target===socket?status:'unknown');
+    };
+    const timer=setTimeout(()=>done('unknown'),9500);
+    stickerChecks.set(ticket,done);
+    try{target.send(JSON.stringify({type:'sticker-sync',ticket,action,sync,operation_id}));}
+    catch{done('unknown');}
+  });
+}
+async function closeSyncedSticker(key){
+  closedStickerKeys.add(key);
+  for(const record of stickerRecords.values()){
+    if(record.syncKey===key)forgetSticker(record.requestId);
+  }
+  if(closedStickerKeys.size>256)closedStickerKeys.delete(closedStickerKeys.values().next().value);
+  try{await appInvoke()('sticker_sync',{action:'close',key});}catch{}
+}
+async function reconcileStickers(target){
+  const invoke=appInvoke();
+  if(!invoke)return;
+  attemptedStickerReceipts.set(target,new Set());
+  try{
+    const stored=await invoke('sticker_sync',{action:'scan',key:null});
+    if(Array.isArray(stored))await flushStickerReceipts();
+    for(const {key,sync} of stored||[]){
+      if(target!==socket)return;
+      const status=await stickerSync('check',sync);
+      if(target!==socket)return;
+      if(status==='closed')await closeSyncedSticker(key);
+      else if(status==='pending'&&!closedStickerKeys.has(key))await invoke('sticker_sync',{action:'restore',key});
+    }
+  }catch{} // Older native shells have no synchronized pending cards.
+}
 async function registerStickerMain(target){
   const invoke=appInvoke();
   if(!invoke||target!==socket)return;
@@ -17620,7 +17668,8 @@ async function stickerDisplayRequest(record,agent,sender){
   const mask=await stickerDemoMask();
   const canMask=mask&&!mask.blocked;
   if(record.local===false){
-    const forwardedFrom=record.verifiedPeer?sender.name+'@'+sender.peer_label:stickerForwardedFrom(sender);
+    const forwardedFrom=record.verifiedPeer?sender.name+'@'+sender.peer_label:
+      record.neutral?'Sticker@local':stickerForwardedFrom(sender);
     const item={id:record.requestId,
       text:demo&&!canMask?maskText(record.question):record.question,
       forwardedFrom};
@@ -17674,7 +17723,9 @@ async function receiveStickerDisplay(msg){
     fail('invalid');return;
   }
   const verifiedPeer=Object.hasOwn(msg.sender,'peer_label');
-  if(verifiedPeer&&(!Number.isSafeInteger(msg.sender.id)||msg.sender.id<0||msg.sender.instance!==''||
+  const wideId=(Number.isInteger(msg.sender.id)&&!Number.isSafeInteger(msg.sender.id))||
+    (msg.sync&&typeof msg.sender.id==='string'&&/^[1-9][0-9]{15,18}$/.test(msg.sender.id));
+  if(verifiedPeer&&((!wideId&&!Number.isSafeInteger(msg.sender.id))||msg.sender.id<0||msg.sender.instance!==''||
      !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(msg.sender.name)||
      typeof msg.sender.peer_label!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(msg.sender.peer_label))){
     fail('invalid');return;
@@ -17683,19 +17734,21 @@ async function receiveStickerDisplay(msg){
   if(!verifiedPeer&&(!agent||(Number.isInteger(msg.sender.id)&&agent.mail_agent_id!==msg.sender.id&&agent.agent_id!==msg.sender.id))){
     fail('unknown_sender');return;
   }
-  const local=!verifiedPeer&&stickerSenderIsLocal(agent,msg.sender);
+  const local=!verifiedPeer&&!wideId&&stickerSenderIsLocal(agent,msg.sender);
   // Rust, windows, replies and close use this display-scoped id. The Mail
   // request id is used only in the shown/show-failed acknowledgement, so a
   // stale native window from before a backend restart cannot capture a new
   // sender's sticker when both happen to use the same request id.
   const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
+    neutral:!verifiedPeer&&Boolean(wideId||msg.sync)&&!local,
     verifiedPeer,agent:msg.sender.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
     receivedAt:new Date().toISOString()};
   if(verifiedPeer){
     record.senderId=msg.sender.id;
+    record.syncOrigin=msg.syncOrigin;
     record.peerSender=msg.sender.name+'@'+msg.sender.peer_label;
     // Pin in parallel with display so relay latency cannot delay the shown ACK.
-    record.peerPin=peerStickerPin(record.peerSender,record.senderId)
+    record.peerPin=peerStickerPin(record.peerSender,record.senderId,record.syncOrigin)
       .then(route=>route&&({identity:route.identity,pin:route.pin})).catch(()=>null);
   }
   if(local){
@@ -17726,11 +17779,17 @@ async function receiveStickerDisplay(msg){
     }
     try{
       const request=await stickerDisplayRequest(record,agent,msg.sender);
+      if(msg.sync){
+        if(closedStickerKeys.has(msg.syncKey)){fail('closed');return;}
+        request.sync=msg.sync;
+        record.syncKey=msg.syncKey;
+      }
       if(verifiedPeer)record.displayQuestion=request.items[0].text;
       // A blocked Demo display may contain placeholders. Only the native
       // pending store needs the original question for a later restart.
       const original=request.mask?.blocked?{text:record.question,detail:record.detail||null}:null;
       shown=await invoke('sticker_show',{request,original});
+      if(msg.sync&&closedStickerKeys.has(msg.syncKey))await closeSyncedSticker(msg.syncKey);
     }
     catch(error){shown={status:'display_failed',error:String(error||'')};}
   }else shown={status:'display_failed',error:'unavailable'};
@@ -17794,8 +17853,29 @@ async function receiveStickerReply(payload){
   await report(status);
   return status;
 }
+const attemptedStickerReceipts=new WeakMap();
+async function flushStickerReceipts(){
+  const target=socket;
+  if(!target||target.readyState!==WebSocket.OPEN)return;
+  if(!attemptedStickerReceipts.has(target))attemptedStickerReceipts.set(target,new Set());
+  const attempted=attemptedStickerReceipts.get(target);
+  try{
+    const invoke=appInvoke();
+    const receipts=await invoke('sticker_sync',{action:'receipts',key:null});
+    for(const {action,sync,operation_id} of receipts){
+      if(target!==socket||target.readyState!==WebSocket.OPEN)return;
+      if(!operation_id||attempted.has(operation_id)||!['reply','dismiss'].includes(action))continue;
+      attempted.add(operation_id);
+      if(await stickerSync(action,sync,operation_id)==='closed'){
+        await invoke('sticker_sync',{action:'ack',key:operation_id});
+        attempted.delete(operation_id);
+      }
+    }
+  }catch{}
+}
 function receiveStickerClosed(payload){
   const p=payload||{};
+  if(p.reason==='sync')return flushStickerReceipts();
   const record=stickerReplyRecord(p);
   if(!record)return;
   forgetSticker(record.requestId);

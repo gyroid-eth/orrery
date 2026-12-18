@@ -61,12 +61,17 @@ pub fn save(dir: &Path, scope: &Value, request: &ShowRequest, original: Option<&
     // drafts, reply attachments, socket generation, and delivery credentials.
     let record = json!({
         "scope": scope,
+        "sync": request.sync.as_ref().map(Value::to_string),
         "requestId": request.request_id, "agent": request.agent,
         "provider": request.provider, "verifiedPeer": request.verified_peer,
         "replyReady": request.reply_ready, "replyRoute": request.reply_route,
         "items": [question]
     });
     validate_request(&record).map_err(|_| io::ErrorKind::InvalidData)?;
+    write_record(dir, dest, &record)
+}
+
+fn write_record(dir: &Path, dest: PathBuf, record: &Value) -> io::Result<()> {
     let bytes = crypt(record.to_string().as_bytes(), true)?;
     fs::create_dir_all(dir)?;
     let temp = dest.with_extension("tmp");
@@ -103,7 +108,7 @@ pub fn finish(store: &mut StickerStore, label: &str, id: &str, dir: Option<&Path
     outcome
 }
 
-pub fn load(dir: &Path, scope: &Value) -> Vec<ShowRequest> {
+fn records(dir: &Path, scope: &Value) -> Vec<(PathBuf, Value)> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
     let mut files = entries.flatten().filter_map(|entry| {
         let file = entry.path();
@@ -121,11 +126,56 @@ pub fn load(dir: &Path, scope: &Value) -> Vec<ShowRequest> {
         if bytes.len() > limit { return None; }
         let value: Value = serde_json::from_slice(&crypt(&bytes, false).ok()?).ok()?;
         if value.get("scope") != Some(scope) { return None; }
+        Some((file, value))
+    }).collect()
+}
+
+pub fn load(dir: &Path, scope: &Value) -> Vec<ShowRequest> {
+    records(dir, scope).into_iter().filter_map(|(file, value)| {
         let mut request = validate_request(&value).ok()?;
         if path(dir, &request.request_id).ok()? != file { return None; }
         request.title = request.agent.clone().or_else(|| request.items[0].forwarded_from.clone());
         Some(request)
     }).collect()
+}
+
+fn receipt_id(operation: &str) -> String {
+    format!("s{}", operation.replace('-', ""))
+}
+
+fn save_receipt(dir: &Path, scope: &Value, receipt: &Value) -> io::Result<()> {
+    let dir = dir.join("receipts");
+    let operation = receipt["operation_id"].as_str().ok_or(io::ErrorKind::InvalidInput)?;
+    write_record(&dir, path(&dir, &receipt_id(operation))?, &json!({"scope":scope,"receipt":receipt}))
+}
+
+// A click can be retried. A delivered reply must never become sendable again.
+pub fn finish_with_receipt(
+    store: &mut StickerStore, label: &str, id: &str, dir: Option<&Path>,
+    scope: Option<&Value>, receipt: &Value,
+) -> Result<CloseOutcome, String> {
+    let saved = dir.zip(scope).is_some_and(|(dir, scope)| save_receipt(dir, scope, receipt).is_ok());
+    if !saved {
+        if receipt["action"] != "reply" {
+            return Err("Could not persist sticker dismissal".into());
+        }
+        eprintln!("Could not persist sticker reply receipt");
+    }
+    Ok(finish(store, label, id, dir))
+}
+
+pub fn load_receipts(dir: &Path, scope: &Value) -> Vec<Value> {
+    let dir = dir.join("receipts");
+    records(&dir, scope).into_iter().filter_map(|(file, value)| {
+        let receipt = &value["receipt"];
+        let id = receipt_id(receipt["operation_id"].as_str()?);
+        if path(&dir, &id).ok()? != file { return None; }
+        Some(receipt.clone())
+    }).collect()
+}
+
+pub fn acknowledge(dir: &Path, operation: &str) -> io::Result<()> {
+    remove(&dir.join("receipts"), &receipt_id(operation))
 }
 
 #[cfg(test)]
@@ -141,6 +191,77 @@ mod tests {
             "items":[{"id":"question","text":"Review?"}]
         })).unwrap();
         assert!(request.reply_route.is_none());
+    }
+
+    #[test]
+    fn receipt_survives_a_lost_ack_without_restoring_the_card() {
+        let operation = "abcdef01-2345-4678-9abc-def012345678";
+        let dir = std::env::temp_dir().join(format!("sticker-receipt-{}", std::process::id()));
+        let scope = json!(["fixture", 1234]);
+        let receipt = json!({"action":"dismiss","operation_id":operation,"sync":json!({
+            "key":{"origin_instance":"sample","request_id":"one","sender_id":i64::MAX},
+            "revision":i64::MAX
+        }).to_string()});
+        save_receipt(&dir, &scope, &receipt).unwrap();
+        assert!(load(&dir, &scope).is_empty());
+        assert!(load_receipts(&dir, &json!(["other", 1234])).is_empty());
+        assert_eq!(load_receipts(&dir, &scope), vec![receipt.clone()]);
+        assert_eq!(load_receipts(&dir, &scope), vec![receipt]);
+        acknowledge(&dir, operation).unwrap();
+        assert!(load_receipts(&dir, &scope).is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_dismiss_survives_disconnect_until_durable_retry() {
+        let dir = std::env::temp_dir().join(format!("sticker-dismiss-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let id = format!("s{}", "a".repeat(32));
+        let scope = json!(["fixture", 1234]);
+        let sync = json!({"key":{"origin_instance":"sample","sender_id":7,"request_id":"one"},
+                          "revision":1}).to_string();
+        let card = validate_request(&json!({
+            "requestId":id,"agent":"Example","sync":sync,"items":[{"id":id,"text":"Review?"}]
+        })).unwrap();
+        let mut receipt = json!({"operation_id":"abcdef01-2345-4678-9abc-def012345678",
+                                 "action":"dismiss","sync":sync});
+        let monitors = [Monitor {
+            x:0., y:0., width:1200., height:900., scale:1., primary:true,
+            work:Rect {x:0., y:0., width:1200., height:860.},
+        }];
+        let reconnect = || {
+            let mut store = StickerStore::new();
+            let mut cards = load(&dir, &scope);
+            assert_eq!(cards.len(), 1);
+            store.begin_show(cards.pop().unwrap(), "fixture".into(), &monitors).unwrap();
+            let label = store.label_for_request(&id).unwrap().to_owned();
+            (store, label)
+        };
+        save(&dir, &scope, &card, None).unwrap();
+        // A regular file blocks receipt creation even for a privileged test user.
+        fs::write(dir.join("receipts"), b"blocked").unwrap();
+        for (root, binding) in [(None, Some(&scope)), (Some(dir.as_path()), None),
+                                (Some(dir.as_path()), Some(&scope))] {
+            let (mut store, label) = reconnect();
+            assert!(finish_with_receipt(&mut store, &label, &id, root, binding, &receipt).is_err());
+            assert!(store.session(&label).unwrap().item(&id).is_some());
+            store.finish(&label);
+            assert!(load_receipts(&dir, &scope).is_empty());
+        }
+        let (mut store, label) = reconnect();
+        fs::remove_file(dir.join("receipts")).unwrap();
+        finish_with_receipt(&mut store, &label, &id, Some(&dir), Some(&scope), &receipt).unwrap();
+        assert!(load(&dir, &scope).is_empty());
+        assert_eq!(load_receipts(&dir, &scope), vec![receipt.clone()]);
+
+        // Once the terminal accepted a reply, failure must not enable another send.
+        save(&dir, &scope, &card, None).unwrap();
+        let (mut store, label) = reconnect();
+        receipt["action"] = json!("reply");
+        finish_with_receipt(&mut store, &label, &id, Some(&dir), None, &receipt).unwrap();
+        assert!(store.session(&label).is_none());
+        assert!(load(&dir, &scope).is_empty());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -165,11 +286,17 @@ mod tests {
         fs::write(dir.join(format!("s{}.pending", "3".repeat(32))), b"corrupt").unwrap();
         fs::write(dir.join(format!("s{}.pending", "4".repeat(32))), data).unwrap();
         fs::write(dir.join("unfinished.tmp"), b"partial").unwrap();
+        let sync = json!({"key":{"origin_instance":"example","sender_id":i64::MAX,"request_id":"one"},
+                          "revision":i64::MAX});
         let remote = validate_request(&json!({
+            "sync":sync.to_string(),
             "requestId":peer,"agent":null,"verifiedPeer":true,"replyReady":false,
             "items":[{"id":peer,"text":"Peer question","forwardedFrom":"Example@lab"}]
         })).unwrap();
         save(&dir, &scope, &remote, None).unwrap();
+        let restored = load(&dir, &scope).into_iter().find(|r| r.request_id == peer).unwrap();
+        assert_eq!(restored.sync, Some(sync));
+        assert!(restored.items[0].to_json().get("sync").is_none());
         for other in [json!(["other", "account", 1234]), json!(["distribution", "other", 1234]),
                       json!(["distribution", "account", 1235])] {
             assert!(load(&dir, &other).is_empty());

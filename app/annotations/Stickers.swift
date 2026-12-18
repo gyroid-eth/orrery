@@ -105,6 +105,13 @@ final class StickerStack: NSObject {
     private var lifted: String?
     private var store: PendingStickers?
     private var pending = [PendingStickers.Entry]()
+    private var sendingReceipts = Set<String>()
+    private var retryReceipts = Set<String>()
+    private var checking = 0
+    private var closedKeys = Set<StickerSync.Key>()
+    private var invalidated = [StickerSync.Key:UUID]()
+    private let checks = DispatchQueue(label:"orrery.stickers.check",qos:.userInitiated)
+    private let receiptQueue = DispatchQueue(label:"orrery.stickers.receipts",qos:.userInitiated)
     private var items = [Note]()
     private var senders = [String:String]()
     private(set) var channels = [String:StickerReplies]()
@@ -165,12 +172,12 @@ final class StickerStack: NSObject {
         self.store = store
         pending = try store?.load() ?? []
         let assets = pending.isEmpty ? nil : StickerIdentity.assets(photo:StickerMask.shared.photo)
-        for entry in pending.reversed() {
+        for entry in pending.reversed() where entry.note.sync == nil {
             try prepend([entry.note], agent:entry.agent, provider:entry.provider, restoring:entry, assets:assets)
         }
         if !items.isEmpty {
             try prepend(items, agent:agent, provider:provider)
-        } else if !pending.isEmpty {
+        } else if !cards.isEmpty {
             arrange()
             redrawLabels()
         }
@@ -184,8 +191,13 @@ final class StickerStack: NSObject {
     // IDs are unique only within one CLI request. Keep the original IDs in
     // acknowledgements and allocate private keys for collisions in this list.
     @discardableResult
-    func prepend(_ batch:[Note], agent sender:String?, provider:String? = nil, at arrival:Date = Date(), restoring:PendingStickers.Entry? = nil, assets:StickerIdentity.Assets? = nil) throws -> [String] {
+    func prepend(_ batch:[Note], agent sender:String?, provider:String? = nil, at arrival:Date = Date(), restoring:PendingStickers.Entry? = nil, assets:StickerIdentity.Assets? = nil, checked:StickerSync? = nil) throws -> [String] {
         guard !finished else { throw AnnotationError("Sticker list closed") }
+        if let sync = batch.first?.sync {
+            guard sync == checked, !closedKeys.contains(sync.key) else {
+                throw AnnotationError("Sticker is not pending")
+            }
+        }
         if sender == nil {
             guard batch.count == 1, let item = batch.first, item.forwardedFrom != nil,
                   item.file == nil, item.eventID == nil, item.eventTime == nil else {
@@ -216,7 +228,9 @@ final class StickerStack: NSObject {
                 item.eventID = "sticker:moment:v1"
                 item.eventTime = stickerTime
             }
-            if cards[item.id] != nil { item.id += "." + UUID().uuidString }
+            if cards[item.id] != nil || (restoring == nil && pending.contains(where:{ $0.note.id == item.id })) {
+                item.id += "." + UUID().uuidString
+            }
             return item
         }
         let ids = items.map(\.id)
@@ -701,13 +715,85 @@ final class StickerStack: NSObject {
         return true
     }
 
-    private func removeCard(_ id:String, accepted:Bool = false) {
+    func finishIfIdle() {
+        guard cards.isEmpty else { return }
+        header.orderOut(nil)
+        if checking == 0 && sendingReceipts.isEmpty { finish("dismissed") }
+    }
+
+    // A close hint invalidates any earlier result, even if the reply was
+    // already waiting on the AppKit queue. Only a verified answer removes a card.
+    func checkDisplay(_ sync:StickerSync?, restoring:Bool = false, completion:@escaping (Bool)->Void) {
+        guard let sync else { completion(true); return }
+        let stamp = invalidated[sync.key]
+        checking += 1
+        let queue = restoring ? checks : DispatchQueue.global(qos:.userInitiated)
+        queue.async { [weak self] in
+            let status = StickerReplies.sync(sync,"check")
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                defer { self.checking -= 1; self.finishIfIdle() }
+                if status == "closed" {
+                    self.closedKeys.insert(sync.key)
+                    for entry in self.pending where entry.note.sync?.key == sync.key {
+                        self.removeCard(entry.note.id,remote:true)
+                    }
+                }
+                completion(!self.finished && status == "pending" && stamp == self.invalidated[sync.key]
+                           && !self.closedKeys.contains(sync.key))
+            }
+        }
+    }
+
+    func reconcile(_ key:StickerSync.Key?) {
+        if let key { invalidated[key] = UUID() }
+        else { for receipt in store?.receipts ?? [] { submit(receipt) } }
+        var seen = Set<StickerSync.Key>()
+        for entry in pending.reversed() {
+            guard let sync = entry.note.sync, key == nil || key == sync.key,
+                  seen.insert(sync.key).inserted else { continue }
+            checkDisplay(sync,restoring:key == nil) { [weak self] allowed in
+                guard let self, allowed, key == nil else { return }
+                for row in self.pending.reversed() where row.note.sync == sync && self.cards[row.note.id] == nil {
+                    _ = try? self.prepend([row.note],agent:row.agent,provider:row.provider,restoring:row,checked:sync)
+                }
+                if self.header.isVisible { self.arrange(); self.redrawLabels() }
+                else if !self.cards.isEmpty { try? self.show() }
+            }
+        }
+    }
+
+    private func submit(_ receipt:PendingStickers.Receipt) {
+        let id = receipt.operation
+        guard sendingReceipts.insert(id).inserted else { retryReceipts.insert(id); return }
+        receiptQueue.async { [weak self] in
+            let status = StickerReplies.sync(receipt.sync,receipt.action,operation:id)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.sendingReceipts.remove(id)
+                let retry = self.retryReceipts.remove(id) != nil
+                if status == "closed", let store = self.store {
+                    store.receipts.removeAll { $0.operation == id }
+                    self.checkpoint(store)
+                } else if retry { self.submit(receipt) }
+                self.finishIfIdle()
+            }
+        }
+    }
+
+    private func removeCard(_ id:String, accepted:Bool = false, remote:Bool = false) {
+        let sync = items.first { $0.id == id }?.sync
+        let receipt = remote ? nil : sync.map {
+            PendingStickers.Receipt(action:accepted ? "reply" : "dismiss",sync:$0,operation:UUID().uuidString.lowercased())
+        }
         if let store {
+            if let receipt { store.receipts.append(receipt) }
             let next = pending.filter { $0.note.id != id }
             do { try store.save(next) }
             catch {
                 NSLog("Could not persist sticker removal")
-                if !accepted {
+                if !accepted && !remote {
+                    if let receipt { store.receipts.removeAll { $0.operation == receipt.operation } }
                     let view = cards[id]?.contentView as? StickerView
                     view?.subtitle = "Not saved. Click × to retry."
                     view?.needsDisplay = true
@@ -718,6 +804,10 @@ final class StickerStack: NSObject {
             pending = next
         }
         guard let panel = cards.removeValue(forKey:id) else { return }
+        if let receipt {
+            closedKeys.insert(receipt.sync.key)
+            submit(receipt)
+        }
         panel.orderOut(nil)
         if lifted == id { lifted = nil }
         if selected == id { selected = nil }
@@ -745,7 +835,7 @@ final class StickerStack: NSObject {
         }
         detached.remove(id)
         report?(["status":"dismissed","id":id])
-        if cards.isEmpty { finish("dismissed") } else { configureHeader(); arrange() }
+        if cards.isEmpty { finishIfIdle() } else { configureHeader(); arrange() }
     }
     func show() throws {
         header.orderFrontRegardless()

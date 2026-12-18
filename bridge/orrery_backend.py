@@ -31,6 +31,7 @@ import urllib.parse
 import sys
 import time
 import weakref
+import uuid
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
@@ -7238,6 +7239,7 @@ STICKER_NONCE_TTL = 600.0
 STICKER_RECORD_LIMIT = 256
 STICKER_NONCE_LIMIT = 512
 STICKER_WS_TYPES = frozenset({
+    "sticker-sync",
     "sticker-register", "sticker-probe-result", "sticker-shown", "sticker-show-failed", "sticker-closed",
 })
 STICKER_WIN_DIR = REPO_ROOT / "app" / "sticker-win"
@@ -7295,10 +7297,93 @@ class _StickerActive:
     future: asyncio.Future
     expires_at: float
     timer: asyncio.TimerHandle | None = None
+    sync: dict | None = None
+
+
+SYNC_KIND = "sticker-sync-v1"
+
+
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate field")
+    return fields
+
+
+def _canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _positive_id(value):
+    return type(value) is int and 0 < value < 2**63
+
+
+def _sync_key(key):
+    return (isinstance(key, dict) and set(key) == {"origin_instance", "sender_id", "request_id"}
+            and _positive_id(key["sender_id"])
+            and isinstance(key["origin_instance"], str)
+            and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key["origin_instance"])
+            and isinstance(key["request_id"], str)
+            and re.fullmatch(r"[A-Za-z0-9_-]{1,48}", key["request_id"]) is not None)
+
+
+def _sync_metadata(value):
+    return (isinstance(value, dict) and set(value) == {"key", "revision"}
+            and _sync_key(value["key"]) and _positive_id(value["revision"]))
+
+
+def _mail_sync_url():
+    # Only the configured numeric loopback endpoint may receive signed requests.
+    endpoint = urllib.parse.urlsplit(os.environ.get("AGENTSTACK_MCP_URL")
+                                     or os.environ.get("MCP_URL") or "http://127.0.0.1:18765/mcp")
+    if (endpoint.scheme != "http" or endpoint.hostname not in ("127.0.0.1", "::1")
+            or not endpoint.port or endpoint.username is not None or endpoint.query or endpoint.fragment):
+        raise ValueError("invalid local Mail endpoint")
+    return endpoint._replace(path="/telemetry/sticker/sync").geturl()
+
+
+async def _mail_supports_sync():
+    # Part 2A rejects a non-object before reading the descriptor or ledger.
+    # An absent route, unexpected error or timeout keeps the legacy descriptor.
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=.75), auto_decompress=False) as client:
+            async with client.post(_mail_sync_url(), json=[], allow_redirects=False) as response:
+                return (response.status == 400 and response.content_type == "application/json"
+                        and response.content_length is not None and response.content_length <= 64
+                        and await response.json() == {"code": 400})
+    except (ClientError, OSError, ValueError, asyncio.TimeoutError):
+        return False
+
+
+async def _mail_sync(secret, generation, message):
+    url = _mail_sync_url()
+    body = dict(message, version=1, generation=generation, kind=SYNC_KIND,
+                nonce=secrets.token_hex(16), expires=int(time.time()) + 5)
+
+    def sign(fields):
+        return hmac.digest(bytes.fromhex(secret), _canonical(fields).encode(), "sha256").hex()
+
+    body["mac"] = sign(body)
+    async with ClientSession(timeout=ClientTimeout(total=4), auto_decompress=False) as client:
+        async with client.post(url, data=_canonical(body).encode(), allow_redirects=False,
+                               headers={"Content-Type": "application/json", "Accept-Encoding": "identity"}) as res:
+            raw = await res.content.readexactly(res.content_length) if (
+                res.content_length is not None and 0 < res.content_length <= 2048) else b""
+            reply = json.loads(raw.decode(), object_pairs_hook=_unique_fields)
+            if not isinstance(reply, dict):
+                raise ValueError
+            mac = reply.pop("mac", None)
+            if (not isinstance(mac, str) or not re.fullmatch("[0-9a-f]{64}", mac)
+                    or not hmac.compare_digest(mac, sign(reply))
+                    or set(reply) - {"code", "state", "kind", "generation", "nonce"}
+                    or type(reply.get("code")) is not int or reply["code"] != res.status
+                    or any(reply.get(k) != body[k] for k in ("kind", "generation", "nonce"))):
+                raise ValueError
+            return reply
 
 
 class StickerBridge:
-    """Display-only bridge from Mail to the one verified Windows main."""
+    """Signed displays and ledger receipts for the verified desktop main."""
 
     def __init__(self, port: int):
         self.port = int(port)
@@ -7312,6 +7397,9 @@ class StickerBridge:
         self._nonces: collections.OrderedDict[str, float] = collections.OrderedDict()
         self._active: _StickerActive | None = None
         self._records: collections.OrderedDict[str, dict[str, Any]] = collections.OrderedDict()
+        self._resolved = collections.OrderedDict()
+        self._sync_tasks = set()
+        self._sync_enabled = False
         self._closed = False
         self._remove_stale_descriptor()
 
@@ -7389,6 +7477,8 @@ class StickerBridge:
             "secret": self.secret,
             "url": f"http://127.0.0.1:{self.port}{STICKER_BRIDGE_ROUTE}",
         }
+        if self._sync_enabled:
+            payload["sync"] = 1
         temp_path = None
         try:
             fd, temp_name = tempfile.mkstemp(prefix=".sticker-bridge-", dir=str(runtime))
@@ -7484,6 +7574,10 @@ class StickerBridge:
         if isinstance(token, str) and isinstance(boot, str) and boot == self.boot:
             expiry = self._tokens.pop(token, None)
             if expiry is not None and time.monotonic() <= expiry and peer not in self._mains:
+                enabled = await _mail_supports_sync()
+                if self._closed:
+                    return
+                self._sync_enabled = enabled
                 self._mains.add(peer)
                 if payload.get("probe") is True:
                     self._probe_clients.add(peer)
@@ -7504,12 +7598,84 @@ class StickerBridge:
             self._clear_active("unconfirmed")
         self._refresh_descriptor()
 
+    def mark_closed(self, key):
+        self._resolved[_canonical(key)] = True
+        while len(self._resolved) > STICKER_RECORD_LIMIT:
+            self._resolved.popitem(last=False)
+
+    async def sync(self, action, metadata, operation_id=None):
+        if not self._sync_enabled:
+            return "unknown"
+        key = metadata["key"]
+        message = dict(action=action, key=key)
+        if action != "check":
+            message.update(revision=metadata["revision"], operation_id=operation_id or str(uuid.uuid4()))
+        generation = self.generation
+        for _ in range(1 if action == "check" else 2):
+            if not self.secret or generation != self.generation or len(self._mains) != 1:
+                break
+            if _canonical(key) in self._resolved:
+                return "closed"
+            try:
+                reply = await _mail_sync(self.secret, generation, message)
+            except (ClientError, OSError, EOFError, ValueError, RecursionError, asyncio.TimeoutError):
+                continue
+            if generation != self.generation:
+                break
+            if _canonical(key) in self._resolved:
+                return "closed"
+            if reply["code"] == 503:
+                continue
+            if reply["code"] in (200, 409) and reply.get("state") in ("dismissed", "replied"):
+                self.mark_closed(key)
+                return "closed"
+            if reply["code"] == 409 and action != "check":
+                # A revision or registration conflict is not proof of closure.
+                return await self.sync("check", metadata)
+            if action == "check" and reply["code"] == 200 and reply.get("state") == "pending":
+                return "pending"
+            break
+        return "unknown"
+
+    async def sync_request(self, peer, payload):
+        try:
+            raw = payload.get("sync")
+            action = payload.get("action")
+            operation_id = payload.get("operation_id")
+            if action != "check" and (not isinstance(operation_id, str) or not re.fullmatch(
+                    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", operation_id)):
+                return
+            if not isinstance(raw, str) or len(raw) > 512 or action not in ("check", "reply", "dismiss"):
+                return
+            metadata = json.loads(raw, object_pairs_hook=_unique_fields)
+            if not _sync_metadata(metadata) or self._mains != {peer}:
+                return
+            # The Mac helper confirms a bridge delivery through its native
+            # socket. Reuse only the still-active, already checked display.
+            active = self._active
+            if (action == "check" and active and active.peer is peer and active.sync == metadata
+                    and _canonical(metadata["key"]) not in self._resolved):
+                status = "pending"
+            else:
+                status = await self.sync(action, metadata, operation_id)
+            if peer in self._mains:
+                await peer.send_json(dict(type="sticker-sync-result", ticket=payload.get("ticket"), status=status))
+        except (ValueError, RecursionError, ConnectionError):
+            return
+
     async def handle_ws(self, peer: WebSocketPeer, payload: dict) -> None:
         kind = payload.get("type")
         if kind == "sticker-register":
             await self.register(peer, payload)
             return
         if peer not in self._mains:
+            return
+        if kind == "sticker-sync":
+            # Do not block delivery acknowledgments on a Mail round trip.
+            if len(self._sync_tasks) < 32:
+                task = asyncio.create_task(self.sync_request(peer, payload))
+                self._sync_tasks.add(task)
+                task.add_done_callback(self._sync_tasks.discard)
             return
         if kind == "sticker-probe-result":
             if not self._probe or payload.get("nonce") != self._probe[0]:
@@ -7557,6 +7723,11 @@ class StickerBridge:
         if len(self._mains) > 1:
             return "display_failed"
         request = body["request"]
+        metadata = body.get("sync")
+        if metadata:
+            if await self.sync("check", metadata) != "pending":
+                return "display_failed"
+            request = "sync:" + hashlib.sha256(_canonical(metadata["key"]).encode()).hexdigest()
         record = self._records.get(request)
         if record is not None:
             if record.get("digest") != digest:
@@ -7586,6 +7757,7 @@ class StickerBridge:
         active = _StickerActive(
             peer=peer, request=request, nonce=secrets.token_hex(32), digest=digest,
             future=future, expires_at=now + STICKER_INFLIGHT_TTL,
+            sync=metadata,
         )
         self._active = active
         self._records[request] = {"digest": digest, "status": None}
@@ -7600,6 +7772,13 @@ class StickerBridge:
             "question": body["question"],
             "detail": body["detail"],
         }
+        if metadata:
+            # Keep both Int64 fields out of JavaScript's floating-point JSON decoder.
+            event["sync"] = _canonical(metadata)
+            event["syncKey"] = _canonical(metadata["key"])
+            event["syncOrigin"] = metadata["key"]["origin_instance"]
+            if body["sender"]["id"] > 2**53 - 1:
+                event["sender"] = dict(body["sender"], id=str(body["sender"]["id"]))
         try:
             await asyncio.wait_for(peer.send_json(event), timeout=1.0)
         except Exception:
@@ -7629,6 +7808,8 @@ class StickerBridge:
         self._tokens.clear()
         self._stop_probe()
         self._probe_clients.clear()
+        for task in self._sync_tasks:
+            task.cancel()
         self._mains.clear()
 
 
@@ -7660,14 +7841,26 @@ async def sticker_display(request: web.Request) -> web.Response:
     if len(raw) > STICKER_BODY_LIMIT:
         return web.json_response({"status": "invalid"})
     try:
-        body = json.loads(raw)
-    except ValueError:
+        body = json.loads(raw, object_pairs_hook=_unique_fields)
+    except (ValueError, RecursionError):
         return web.json_response({"status": "invalid"})
     if not isinstance(body, dict):
         return web.json_response({"status": "invalid"})
     probe = body.get("kind") == "sticker-probe-v1"
     fields = {"version", "generation", "nonce", "expires", "mac"}
-    fields.update({"kind"} if probe else {"sender", "request", "question", "detail"})
+    closing = body.get("kind") == SYNC_KIND
+    if closing:
+        fields.update({"kind", "action", "key"})
+        if body.get("action") != "close" or not _sync_key(body.get("key")):
+            return web.json_response({"status": "invalid"})
+    elif probe:
+        fields.add("kind")
+    else:
+        fields.update({"sender", "request", "question", "detail"})
+        if "sync" in body:
+            if not _sync_metadata(body["sync"]):
+                return web.json_response({"status": "invalid"})
+            fields.add("sync")
     if set(body) != fields:
         return web.json_response({"status": "invalid"})
     if type(body.get("version")) is not int or body["version"] != 1:
@@ -7702,12 +7895,24 @@ async def sticker_display(request: web.Request) -> web.Response:
     if not hmac.compare_digest(mac, expected_mac):
         return web.json_response({"status": "invalid"})
     now = int(time.time())
-    if not now <= expires <= now + 10:
+    if not now <= expires <= now + (5 if closing or "sync" in body else 10):
+        return web.json_response({"status": "invalid"})
+    if (closing or "sync" in body) and nonce != nonce.lower():
         return web.json_response({"status": "invalid"})
     if not bridge.accept_nonce(nonce):
         return web.json_response({"status": "invalid"})
     if probe:
         return web.json_response(await bridge.probe())
+    if closing:
+        bridge.mark_closed(body["key"])
+        if len(bridge._mains) != 1:
+            return web.json_response({"status": "app_offline"})
+        try:
+            await asyncio.wait_for(next(iter(bridge._mains)).send_json(
+                {"type": "sticker-sync-close", "key": _canonical(body["key"])}), timeout=1)
+        except (asyncio.TimeoutError, ConnectionError):
+            return web.json_response({"status": "app_offline"})
+        return web.json_response({"status": "closed"})
     sender = body.get("sender")
     if (not isinstance(sender, dict)
             or set(sender) not in ({"name", "id", "instance"}, {"name", "id", "instance", "peer_label"})
@@ -7724,6 +7929,16 @@ async def sticker_display(request: web.Request) -> web.Response:
             or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", sender["peer_label"])):
         return web.json_response({"status": "invalid"})
     request_id = body.get("request")
+    if "sync" in body:
+        key = body["sync"]["key"]
+        expected = key["request_id"]
+        if "peer_label" in sender:
+            route = [sender["peer_label"], sender["id"], expected]
+            expected = "peer-" + hashlib.sha256(_canonical(route).encode()).hexdigest()
+        elif sender["instance"] != key["origin_instance"]:
+            return web.json_response({"status": "invalid"})
+        if key["sender_id"] != sender["id"] or expected != request_id:
+            return web.json_response({"status": "invalid"})
     if not _sticker_plain(request_id, 128) or request_id.strip() != request_id:
         return web.json_response({"status": "invalid"})
     question = body.get("question")
@@ -7733,7 +7948,7 @@ async def sticker_display(request: web.Request) -> web.Response:
     if detail is not None and (not isinstance(detail, str) or len(detail) > 240 or "\x00" in detail):
         return web.json_response({"status": "invalid"})
     digest = hashlib.sha256(json.dumps(
-        {"sender": sender, "request": request_id, "question": question, "detail": detail},
+        {"sender": sender, "request": request_id, "question": question, "detail": detail, "sync": body.get("sync")},
         sort_keys=True, separators=(",", ":"), ensure_ascii=False,
     ).encode("utf-8")).hexdigest()
     return web.json_response({"status": await bridge.deliver(body, digest)})

@@ -47,6 +47,8 @@ struct StickerWinInner {
     // Serialize creation and append until the webview acknowledges layout.
     show_gate: Mutex<()>,
     restore: Once,
+    deferred: Mutex<HashMap<String, ShowRequest>>,
+    receipts: Mutex<Vec<Value>>,
     pending_shows: Mutex<HashMap<String, (String, mpsc::Sender<Value>)>>,
     // Shared latest Demo mask. A page that was still loading while Demo was
     // toggled reads this at load completion instead of a stale snapshot.
@@ -61,6 +63,8 @@ impl StickerWinState {
                 pending_replies: Mutex::new(HashMap::new()),
                 show_gate: Mutex::new(()),
                 restore: Once::new(),
+                deferred: Mutex::new(HashMap::new()),
+                receipts: Mutex::new(Vec::new()),
                 pending_shows: Mutex::new(HashMap::new()),
                 latest_demo: Mutex::new(None),
             }),
@@ -557,7 +561,7 @@ pub fn sticker_reply_result(
     };
     let sender = lock(&state.inner.pending_replies)?.remove(&(label.clone(), id.clone()));
     if status == "accepted" {
-        finish_card(&app, &state, &label, &id)?;
+        finish_card(&app, &state, &label, &id, Some("reply"))?;
         // A late acceptance can outlive the original IPC waiter. In that
         // case the remaining stack still needs the visual dismissal.
         if !sender.is_some_and(|tx| tx.send(status).is_ok())
@@ -644,15 +648,38 @@ pub fn sticker_close(
     let state = state_of(&app);
     let label = validate_sticker_window(&state, &window)?;
     let id = id.ok_or("missing sticker card")?;
-    finish_card(&app, &state, &label, &id)
+    finish_card(&app, &state, &label, &id, Some("dismiss"))
 }
 
-fn finish_card(app: &AppHandle, state: &StickerWinState, label: &str, id: &str) -> Result<(), String> {
+fn operation_id() -> Result<String, String> {
+    let guid = windows::core::GUID::new().map_err(|e| e.to_string())?;
+    let [a,b,c,d,e,f,g,h] = guid.data4;
+    Ok(format!("{:08x}-{:04x}-{:04x}-{a:02x}{b:02x}-{c:02x}{d:02x}{e:02x}{f:02x}{g:02x}{h:02x}",
+               guid.data1, guid.data2, guid.data3))
+}
+
+fn finish_card(app: &AppHandle, state: &StickerWinState, label: &str, id: &str, action: Option<&str>) -> Result<(), String> {
     let dir = pending_dir(app).ok();
-    let outcome = {
+    let (outcome, notify) = {
         let mut store = lock(&state.inner.store)?;
-        sticker_pending::finish(&mut store, label, id, dir.as_deref())
+        let sync = store.session(label).and_then(|s| s.sync_for(id)).cloned();
+        if let (Some(action), Some(metadata)) = (action, sync) {
+            let receipt = json!({"action":action, "sync":metadata.to_string(), "operation_id":operation_id()?});
+            let mut receipts = lock(&state.inner.receipts)?;
+            let outcome = sticker_pending::finish_with_receipt(
+                &mut store, label, id, dir.as_deref(), crate::windows_backend::sticker_scope().as_ref(), &receipt,
+            )?;
+            receipts.push(receipt);
+            (outcome, true)
+        } else {
+            (sticker_pending::finish(&mut store, label, id, dir.as_deref()), false)
+        }
     };
+    if notify {
+        // Events are only a wake-up. Another webview cannot supply a receipt
+        // by emitting an event with its own key or action.
+        let _ = app.emit_to("main", EVENT_CLOSED, json!({"reason":"sync"}));
+    }
     match outcome {
         CloseOutcome::Finished { request_id, reason } => {
             clear_pending(state, label, None);
@@ -955,6 +982,81 @@ pub fn sticker_demo(app: AppHandle, window: WebviewWindow, demo: Value) -> Resul
     Ok(labels.len())
 }
 
+// The floating window never receives ledger keys. Only the verified main may
+// reconcile the encrypted restart snapshot and the currently visible cards.
+#[tauri::command]
+pub async fn sticker_sync(
+    app: AppHandle, window: WebviewWindow, action: String, key: Option<String>,
+) -> Result<Vec<Value>, String> {
+    main_cockpit_origin(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = state_of(&app);
+        if action == "receipts" && key.is_none() {
+            return Ok(lock(&state.inner.receipts)?.clone());
+        }
+        if action == "ack" {
+            let operation = key.ok_or("missing receipt")?;
+            let mut receipts = lock(&state.inner.receipts)?;
+            if let Some(index) = receipts.iter().position(|r| r["operation_id"].as_str() == Some(operation.as_str())) {
+                sticker_pending::acknowledge(&pending_dir(&app)?, &operation).map_err(|e| e.to_string())?;
+                receipts.remove(index);
+            }
+            return Ok(Vec::new());
+        }
+        let mut deferred = lock(&state.inner.deferred)?;
+        let gate = lock(&state.inner.show_gate)?;
+        let mut visible = Vec::new();
+        if matches!(action.as_str(), "scan" | "close") {
+            let store = lock(&state.inner.store)?;
+            for session in store.sessions() {
+                for item in &session.items {
+                    if let Some(sync) = session.sync_for(&item.id) {
+                        visible.push((session.label.clone(), item.id.clone(), sync.clone()));
+                    }
+                }
+            }
+        }
+        if action == "scan" && key.is_none() {
+            let mut entries = std::collections::BTreeMap::new();
+            for sync in deferred.values().filter_map(|r| r.sync.as_ref())
+                .chain(visible.iter().map(|(_, _, sync)| sync)) {
+                entries.insert(sync["key"].to_string(), sync.to_string());
+            }
+            return Ok(entries.into_iter().map(|(key, sync)| json!({"key":key,"sync":sync})).collect());
+        }
+        let key: Value = serde_json::from_str(&key.ok_or("missing key")?).map_err(|_| "invalid key")?;
+        if !crate::sticker_model::valid_sync_key(&key) || !matches!(action.as_str(), "close" | "restore") {
+            return Err("invalid sticker action".to_owned());
+        }
+        let matches: Vec<_> = deferred.iter().filter_map(|(id, r)|
+            r.sync.as_ref().filter(|s| s["key"] == key).map(|_| id.clone())).collect();
+        if action == "restore" {
+            drop(gate);
+            for id in matches {
+                let request = deferred[&id].clone();
+                if show_request(app.clone(), window.clone(), request, true, None).is_ok() {
+                    deferred.remove(&id);
+                }
+            }
+        } else {
+            for id in matches {
+                deferred.remove(&id);
+                let _ = sticker_pending::remove(&pending_dir(&app)?, &id);
+            }
+            for (label, id, sync) in visible {
+                if sync["key"] != key { continue; }
+                finish_card(&app, &state, &label, &id, None)?;
+                if let Some(card) = app.get_webview_window(&label) {
+                    if validate_sticker_window(&state, &card).is_ok() {
+                        let _ = card.eval(&format!("window.OrreryStickers.dismissCard({}, false);", json!(id)));
+                    }
+                }
+            }
+        }
+        Ok(Vec::new())
+    }).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn sticker_registration_token(
     app: AppHandle,
@@ -969,7 +1071,24 @@ pub async fn sticker_registration_token(
             // live deliveries. No new card can enter this replay list.
             let Ok(dir) = pending_dir(&app) else { return };
             let Some(scope) = crate::windows_backend::sticker_scope() else { return };
-            let requests = sticker_pending::load(&dir, &scope);
+            let saved = sticker_pending::load_receipts(&dir, &scope);
+            let resolved: std::collections::HashSet<_> = saved.iter()
+                .filter_map(|r| r["sync"].as_str()).map(str::to_owned).collect();
+            if let Ok(mut receipts) = state.inner.receipts.lock() {
+                receipts.extend(saved);
+            }
+            let (synced, requests): (Vec<_>, Vec<_>) = sticker_pending::load(&dir, &scope)
+                .into_iter().filter(|r| {
+                    // A crash after saving the receipt can leave the old card on disk.
+                    if r.sync.as_ref().is_some_and(|s| resolved.contains(&s.to_string())) {
+                        let _ = sticker_pending::remove(&dir, &r.request_id);
+                        return false;
+                    }
+                    true
+                }).partition(|r| r.sync.is_some());
+            if let Ok(mut deferred) = state.inner.deferred.lock() {
+                deferred.extend(synced.into_iter().map(|r| (r.request_id.clone(), r)));
+            }
             tauri::async_runtime::spawn_blocking(move || {
                 for request in requests {
                     let _ = show_request(app.clone(), window.clone(), request, true, None);

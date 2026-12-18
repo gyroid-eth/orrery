@@ -215,6 +215,7 @@ impl StickerItem {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShowRequest {
+    pub sync: Option<Value>,
     pub reply_route: Option<String>,
     pub verified_peer: bool,
     pub request_id: String,
@@ -416,6 +417,22 @@ pub fn window_title_for_show(request_title: Option<&str>, demo: Option<&Value>) 
         .to_owned()
 }
 
+pub fn valid_sync_key(key: &Value) -> bool {
+    let token = |value: &Value, limit: usize| value.as_str().is_some_and(|s|
+        !s.is_empty() && s.len() <= limit &&
+        s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
+    key.as_object().is_some_and(|o| o.len() == 3)
+        && token(&key["origin_instance"], 64)
+        && token(&key["request_id"], 48)
+        && key["sender_id"].as_i64().is_some_and(|n| n > 0)
+}
+
+pub fn parse_sync(raw: &str) -> Option<Value> {
+    let value: Value = serde_json::from_str(raw).ok()?;
+    (value.as_object()?.len() == 2 && valid_sync_key(&value["key"])
+        && value["revision"].as_i64()? > 0).then_some(value)
+}
+
 pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
     let bytes = serde_json::to_vec(value).map_err(|_| "invalid sticker request")?;
     if bytes.len() > MAX_REQUEST_BYTES {
@@ -506,7 +523,14 @@ pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
                     && fields.iter().all(|v| v.is_string() || v.is_number() || v.is_null())
             })
     });
+    let sync = match string_field(object, "sync")? {
+        None => None,
+        Some(raw) if items.len() == 1 && items[0].id == request_id =>
+            Some(parse_sync(raw).ok_or("invalid sticker sync")?),
+        Some(_) => return Err("invalid synchronized card".into()),
+    };
     Ok(ShowRequest {
+        sync,
         reply_route: reply_route.map(str::to_owned),
         verified_peer,
         request_id,
@@ -967,6 +991,10 @@ pub struct StickerSession {
 }
 
 impl StickerSession {
+    pub fn sync_for(&self, id: &str) -> Option<&Value> {
+        self.routes.get(id)?.request.sync.as_ref()
+    }
+
     fn prepend(&mut self, mut request: ShowRequest, serial: u64) {
         self.demo = request.demo.take();
         let mut items = std::mem::take(&mut request.items);
@@ -1795,6 +1823,25 @@ mod tests {
                 "eventTime": "2026-01-02T12:00:00Z"
             }]
         })
+    }
+
+    #[test]
+    fn sync_requires_the_complete_key_and_int64_revision() {
+        let sync = json!({"key":{"origin_instance":"example","request_id":"one","sender_id":i64::MAX},
+                          "revision":i64::MAX});
+        let mut card = request("q1", "Proceed?");
+        card["sync"] = json!(sync.to_string());
+        assert_eq!(validate_request(&card).unwrap().sync, Some(sync.clone()));
+        for field in ["origin_instance", "request_id", "sender_id"] {
+            let mut invalid = sync.clone();
+            invalid["key"][field] = Value::Null;
+            assert!(parse_sync(&invalid.to_string()).is_none());
+        }
+        for revision in [json!(0), json!(true), json!(u64::MAX)] {
+            let mut invalid = sync.clone();
+            invalid["revision"] = revision;
+            assert!(parse_sync(&invalid.to_string()).is_none());
+        }
     }
 
     #[test]
