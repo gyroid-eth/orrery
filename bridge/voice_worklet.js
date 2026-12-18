@@ -9,7 +9,7 @@ class VoiceCapture extends AudioWorkletProcessor {
       this.generation=data.generation;
       this.paused=data.paused;
       this.phase=this.sum=this.count=this.energy=this.index=0;
-      this.resumeAt=data.listening?currentTime:currentTime+0.2;
+      this.resumeAt=currentTime+0.2;
     };
     this.frame=new DataView(new ArrayBuffer(641));
   }

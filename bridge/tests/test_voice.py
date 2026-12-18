@@ -50,9 +50,9 @@ def test_capture_frames():
       node.process([[new Float32Array(rate/50)]]);
       assert.equal(frames.at(-1).generation,2);
       assert.equal(frames.at(-1).level,0);
-      node.port.onmessage({data:{generation:3,paused:false,listening:true}});
+      node.port.onmessage({data:{generation:3,paused:false}});
       node.process([[echo]]);
-      assert.equal(frames.at(-1).generation,3);
+      assert.equal(frames.at(-1).generation,2);
     }
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
@@ -276,7 +276,9 @@ def test_macos_microphone_entitlement():
 
 @pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "toggles", "setup",
                                    "NotAllowedError", "NotFoundError", "NotReadableError",
-                                   "worklet", "session", "startup", "captions", "talk-codex-lost",
+                                   "worklet", "session", "startup", "captions", *[f"talk-codex-{case}" for case in
+                                     ("lost","omitted","unknown","legacy","missing","other","multiple","stale",
+                                      "noid","badid","zero","offline","noepoch","revision","notfound","unprepared","ambiguous","changed")],
                                    *[f"talk-{program}-{route}" for program in
                                      ("claude", "codex", "dsh", "hermes", "antigravity")
                                      for route in ("local", "tab", "party")]])
@@ -358,7 +360,27 @@ def test_direct_toggles_and_startup_cleanup(stall):
         global.composerVocabulary=global.remoteVocabulary=()=>({program});
         global.promptInput={value:'draft'};
         global.currentAgentNamed=()=>({running:true,program,provider:'local'});
-        const tab={name:'Fixture',machine:'peer',key:'peer-key',agent:currentAgentNamed()};
+        const instance=route==='party'?'01234567-89ab-cdef-0123-456789abcdef':'a'.repeat(32);
+        const agent={...currentAgentNamed(),name:'Fixture',peer_id:'peer',isLocal:false,
+          agent_id:9,mail_instance_id:instance};
+        const tab={name:'Fixture',machine:'peer',key:'Fixture@peer',agent};
+        global.peerSnapshotPending=false;
+        global.peerSnapshotCurrent=true;
+        global.OrreryPeerFixture={isEnabled:()=>true};
+        global.peerLatestSnapshot={configured:true,machines:[{peer_id:'peer',slug:'peer',isLocal:false,
+          mail_instance_id:instance,connection:{state:'connected',directory_stale:false}}],agents:[agent]};
+        global.remoteTabs=new Map();
+        global.remoteMachineRecordFor=()=>({offline:false});
+        global.remoteTabKeyOf=()=>tab.key;
+        global.programForRecord=()=>program;
+        global.remoteTextRefusal=()=>null;
+        global.trackPrompt=()=>({publish(){},cancel(){}});
+        const html=require('fs').readFileSync('cockpit.html','utf8');
+        for(const [start,end] of [['function verifiedPeerRoster','async function openPeerStickerReader'],
+          ['async function acquireRemoteTerminalSession','async function uploadRemoteAttachments'],
+          ['async function relayRemotePrompt','async function sendRemoteTabPrompt']]){
+          (0,eval)(html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start))));
+        }
         if(route==='party'){
           promptRecipients.hasRemote=()=>true;
           promptRecipients.selectedParties=()=>[{isLocal:false}];
@@ -367,17 +389,43 @@ def test_direct_toggles_and_startup_cleanup(stall):
         let sent='',sends=0,source;
         const run=async text=>{sends++;sent=text;return [{status:'accepted'}]};
         global.sendPreparedPrompt=async(records,text)=>{assert.ok(!peer);return run(text)};
-        global.acquireRemoteTerminalSession=async()=>({});
-        global.relayRemotePrompt=async(t,{draft,stillValid})=>{
-          assert.equal(t,tab);assert.ok(stillValid());await run(draft);return {ok:true}
-        };
         const events=()=>[{kind:'text',role:'user',id:'q',text:sent},
           {kind:'text',role:'assistant',id:'a',text:'PrivateFolder passed.'}];
         OrreryConversationSource.Source.prototype.read=async()=>({after:'cursor',events:sent?events():[]});
-        global.fetch=async url=>{
+        const declined=['legacy','missing','other','multiple','stale','noid','badid','zero','offline','noepoch','revision','notfound','unprepared','ambiguous','changed'];
+        const response=(payload,status=200)=>({ok:status===200,status,json:async()=>payload});
+        global.fetch=async(url,opts)=>{
+          const target={name:'Fixture',mail_instance_id:instance,mail_agent_id:9,choice:'choice',revision:'rev'};
+          const epoch='epoch';
+          if(url.endsWith('/terminal'))return response({enabled:true,epoch:route==='noepoch'?'':epoch,
+            supported:route==='legacy'?'legacy-managed-pane':'fresh-managed-pane'});
+          if(url.endsWith('/targets')){
+            const body=JSON.parse(opts.body);
+            assert.equal(body.mail_instance_id,instance);
+            assert.equal(body.mail_agent_id,9);
+            if(route==='other')target.mail_agent_id++;
+            if(route==='missing')delete target.mail_instance_id;
+            return response({epoch,targets:route==='multiple'?[target,target]:[target],truncated:false});
+          }
+          if(url.endsWith('/preview')){
+            if(route==='revision')delete target.revision;
+            return response({epoch,target});
+          }
+          if(url.endsWith('/prepare')){
+            sent=JSON.parse(opts.body).text;
+            if(route==='notfound')return response({},404);
+            if(route==='changed')agent.agent_id=10;
+            return response({epoch,target,intent:'intent',confirmation:'confirmation',
+              text:JSON.parse(opts.body).text,state:route==='unprepared'?'refused':'prepared'});
+          }
+          if(url.endsWith('/commit')){
+            sends++;
+            return response({state:'accepted',ok:true});
+          }
           assert.ok(url.endsWith('/peer-relay/peer/view/conversation?name=Fixture'));
           const first={id:sent&&route==='lost'?'lost':'anchor',kind:'text',role:'assistant',text:'old'};
-          return {ok:true,json:async()=>({ok:true,events:sent?[first,...events()]:[first]})};
+          return response({ok:true,agent:sent&&route==='unknown'?undefined:'Fixture',
+            omitted:sent&&route==='omitted',events:sent?[first,...events()]:[first]});
         };
         AudioContext.prototype.decodeAudioData=async()=>({});
         AudioContext.prototype.createBufferSource=()=>source={connect(){},start(){},stop(){this.stopped=true}};
@@ -390,12 +438,18 @@ def test_direct_toggles_and_startup_cleanup(stall):
         click('Proceed');
         assert.equal(ws.sent.at(-1),'tts:install');
         emit({tts:'ready'});
+        if(route==='noid')delete agent.agent_id;
+        if(route==='badid')agent.mail_instance_id='A'.repeat(32);
+        if(route==='zero')agent.agent_id=0;
+        if(route==='offline')agent.running=false;
+        if(route==='stale')peerLatestSnapshot.machines[0].connection.directory_stale=true;
+        if(route==='ambiguous')peerLatestSnapshot.agents.push({...agent});
         emit({generation:1,text:'Review'});
         await new Promise(setImmediate);
-        assert.ok(sent.startsWith('Review [Voice '));
-        assert.equal(sends,1);
+        assert.equal(sends,declined.includes(route)?0:1);
+        if(sends)assert.ok(sent.startsWith('Review [Voice '));
         assert.equal(promptInput.value,'draft');
-        if(route==='lost'){
+        if(declined.includes(route)||['lost','omitted','unknown'].includes(route)){
           assert.equal(ws.sent.at(-1),'tts:off');
           assert.equal(get('voiceDict')['aria-pressed'],'true');
         }else{
@@ -413,8 +467,10 @@ def test_direct_toggles_and_startup_cleanup(stall):
             voiceNode.port.onmessage({data:frame});
             assert.ok(!source.stopped);
             voiceNode.port.onmessage({data:frame});
-            assert.deepEqual(ws.sent.splice(-2),[frame.pcm,frame.pcm]);
-          }else get('voiceDock').onclick({target:{closest:()=>false}});
+            assert.ok(!source.stopped);
+            assert.ok(!ws.sent.includes(frame.pcm));
+          }
+          get('voiceDock').onclick({target:{closest:()=>false}});
           assert.ok(source.stopped);
           source.onended();
           ws.onmessage({data});
@@ -1050,11 +1106,24 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     with pytest.raises(voice_profiles.UnsafeCache):
         tts.prepare(voice_profiles, False)
     with pytest.raises(voice_profiles.UnsafeCache):
-        tts.synthesize(root, tmp_path, snapshot, "Hello")
+        tts.speech_request(root, snapshot, "Hello")
     assert entry.exists()
 
 
-def test_converse_gateway_idle_reaps_both_workers(monkeypatch):
+def test_speech_private_input(tmp_path, monkeypatch):
+    import json
+    import voice_tts as tts
+    monkeypatch.setattr(voice_setup, "speech_snapshot", lambda *_: [])
+    japanese = "非公開の返信です。"
+    args, body = tts.speech_request(tmp_path, [], japanese)
+    assert japanese not in str(args)
+    assert json.loads(body)["text"] == japanese
+    assert tts.speech_request(tmp_path, [], "Private English reply.") is None
+
+
+@pytest.mark.parametrize("stop", ["barge_in", "tts:off"])
+def test_converse_gateway_interrupt_and_limits(monkeypatch, tmp_path, stop):
+    import fcntl
     async def run():
         gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
                                         orrery_backend.BackendActivity().prepare_websocket)
@@ -1063,31 +1132,44 @@ def test_converse_gateway_idle_reaps_both_workers(monkeypatch):
         app.router.add_get("/voice/ws", gateway.connect)
         children = []
         spawn = asyncio.create_subprocess_exec
+        marker = tmp_path / "locked"
+        monkeypatch.setattr(voice_setup, "speech_snapshot", lambda *_: [])
 
         async def fixture(*args, **kwargs):
             if "launch" in args:
                 script = 'import time;print(\'{"ready":"CPU-Light"}\');time.sleep(20)'
+            elif "worker" in args:
+                assert kwargs["start_new_session"]
+                assert "非公開" not in str(args) + str(kwargs["env"])
+                script = """
+import sys,json,os,fcntl,time
+text=json.loads(input())["text"]
+if text=="非公開":
+    with open(sys.argv[1], "w") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if not os.fork():
+            lock.write("ready")
+            lock.flush()
+        time.sleep(20)
+    sys.exit(1)
+print(json.dumps(dict(type="ready",model=dict(sample_rate=48000))))
+print(json.dumps(dict(type="chunk",pcm="AAAAAA==")))
+print(json.dumps(dict(type="end")))
+"""
             else:
                 script = """
-import json,sys,time
+import json
 print(json.dumps(dict(tts="install")))
 assert input()=="install"
-print(json.dumps(dict(tts="ready")))
-for line in sys.stdin:
-    generation,text=json.loads(line)
-    if text=="old":
-        time.sleep(.08)
-    print(json.dumps(dict(tts="audio",length=3,generation=generation,caption=text)))
-    sys.stdout.buffer.write(b"wav")
-    sys.stdout.buffer.flush()
+print(json.dumps(dict(tts="ready",snapshot=[])))
 """
-            child = await spawn(sys.executable, "-u", "-c", script, **kwargs)
+            child = await spawn(sys.executable, "-u", "-c", script, str(marker), **kwargs)
             children.append(child)
             return child
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
         assert voice_gateway.IDLE_SECONDS == 300
-        monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 1)
+        monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 2)
         async with TestClient(TestServer(app)) as client:
             headers = {"Origin": str(client.make_url("/")).rstrip("/")}
             ticket = await (await client.post("/voice/session", headers=headers)).json()
@@ -1095,21 +1177,44 @@ for line in sys.stdin:
             await ws.send_str(ticket["ticket"])
             assert "ready" in await ws.receive_json()
             assert len(children) == 1
-            await ws.send_str("tts:on")
-            assert (await ws.receive_json())["tts"] == "install"
-            await ws.send_str("tts:install")
-            assert (await ws.receive_json())["tts"] == "ready"
+
+            async def enable():
+                await ws.send_str("tts:on")
+                assert (await ws.receive_json())["tts"] == "install"
+                await ws.send_str("tts:install")
+                assert (await ws.receive_json())["tts"] == "ready"
+
+            await enable()
             await ws.send_str("playback")
-            await ws.send_str("tts:say:old")
-            await asyncio.sleep(.03)
-            await ws.send_str("barge_in")
+            await ws.send_str("tts:say:非公開")
+            for _ in range(100):
+                if marker.exists() and marker.read_text():
+                    break
+                await asyncio.sleep(.01)
+            assert marker.read_text() == "ready"
+            stalled = children[-1]
+            await ws.send_str(stop)
+            if stop == "tts:off":
+                await ws.send_str("barge_in")
+                await enable()
             await ws.send_str("playback")
-            await ws.send_str("tts:say:new")
-            assert (await ws.receive_json())["caption"] == "new"
-            assert await ws.receive_bytes() == (3).to_bytes(4, "big") + b"wav"
-            assert "error" in await asyncio.wait_for(ws.receive_json(), 3)
+            await ws.send_str("tts:say:" + "あ" * 1800)
+            event = await asyncio.wait_for(ws.receive_json(), 1.5)
+            assert event["caption"] == "あ" * 180
+            audio = await ws.receive_bytes()
+            assert audio[:8] == (3).to_bytes(4, "big") + b"RIFF"
+            assert stalled.returncode is not None
+            with marker.open() as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for text in ("x" * 1800, "x" * 1798 + "\U0001f600"):
+                await ws.send_str("tts:say:" + text)
+                assert (await ws.receive_json())["tts"] == "unavailable"
+            if stop == "barge_in":
+                await ws.send_str("tts:say:" + "x" * 1799 + "\U0001f600")
+                assert (await ws.receive()).type == WSMsgType.CLOSE
+            else:
+                assert "error" in await asyncio.wait_for(ws.receive_json(), 4)
             await ws.close()
-            assert len(children) == 2
             for child in children:
                 await asyncio.wait_for(child.wait(), 2)
     asyncio.run(run())

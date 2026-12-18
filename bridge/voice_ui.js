@@ -53,11 +53,11 @@
       ['Hugging Face revision',info.revision],
       ...(info.speech||[]).map(m=>[m.name+' · '+m.purpose,
         (m.size/1e9).toFixed(3)+' GB · '+m.license+'\n'+m.repo+'\n'+m.revision+'\n'+m.path]),
-      ...(info.runtime?[['Local speech · irodori-cpu 0.2.0 / ptts 0.9.0',info.runtime]]:[]),
+      ...(info.runtime?[['Japanese speech · irodori-cpu 0.2.0',info.runtime]]:[]),
       ['Python packages',info.packages.join(' · ')],
       ['Model cache',info.model],
       ['Private environment',info.venv],
-      ['Data','Audio and transcription stay on this device. Text stays in the draft until sent. Auto-send and Converse send text to the selected provider. Converse speaks original replies even in Demo.'],
+      ['Data','Audio and transcription stay on this device. Text stays in the draft until sent. Auto-send and Converse send text to the selected provider. Converse speaks original Japanese replies even in Demo. English is text only.'],
       ['Remove','Close voice, then delete the model, speech and environment folders shown above.']
     ];
     for(const [label,value] of sections){
@@ -104,8 +104,8 @@
       const tab=promptRecipients.hasRemote()
         ?parties.length===1&&parties[0].isLocal===false&&remoteTabForParty(parties[0])
         :!names.length&&activeRemoteTab();
-      if(tab&&tab.machine&&tab.name&&tab.key&&!tab.machineOffline&&tab.agent?.running!==false){
-        return {remote:tab,session:tab.key,incarnation:tab.agent?.incarnation||tab.agent?.mail_agent_id};
+      if(tab&&tab.machine&&tab.name&&tab.key&&!tab.machineOffline&&tab.agent?.running===true){
+        return {remote:tab,session:tab.key,incarnation:tab.agent.agent_id};
       }
     }
     if(names.length>1||promptRecipients.hasRemote()||activeRemoteTab())return null;
@@ -119,7 +119,7 @@
   function recipient(target){
     if(target.remote){
       const tab=target.remote;
-      return JSON.stringify([tab.key,tab.machine,tab.name,target.incarnation,tab.agent?.provider,tab.agent?.program]);
+      return JSON.stringify([tab.key,tab.machine,tab.name,tab.agent.mail_instance_id,target.incarnation,tab.agent?.provider,tab.agent?.program]);
     }
     const agent=currentAgentNamed(target.session);
     const provider=agent?.provider;
@@ -170,7 +170,7 @@
 
   function boundary(session,event){
     const generation=++session.generation;
-    session.node.port.postMessage({generation,paused:event==='playback'&&!session.talk,listening:!!session.talk});
+    session.node.port.postMessage({generation,paused:event==='playback'});
     if(session.ws.readyState===WebSocket.OPEN)session.ws.send(event);
   }
 
@@ -258,24 +258,29 @@
     event.stopPropagation();
     if(!live?.ready||live.talk)return;
     const target=selected(true);
-    if(!target){showToast('Select one active agent',true);return;}
+    if(!target){mode(live);showToast('Select one active agent',true);return;}
+    if(target.remote){
+      target.identity=voicePeerIdentity(target.remote);
+      if(!target.identity){mode(live);showToast('Peer unavailable · Dictation',true);return;}
+    }
     mode(live,target);
   };
 
   function speechEvent(session,event){
     if(!session.talk||event.epoch!==undefined&&event.epoch!==session.epoch)return;
     switch(event.tts){
-      case 'install':showSetup('Install local voices · ~1.73 GB');break;
+      case 'install':showSetup('Install Japanese voice · ~1.65 GB');break;
       case 'ready':session.preparing=false;display('Listening');break;
       case 'failed':fallback(session,'Local speech unavailable · Dictation');break;
       case 'audio':
         if(event.generation===session.generation&&session.speech)session.speech.caption=event.caption;
         break;
+      case 'unavailable':
       case 'end':
         if(event.generation!==session.generation||!session.speech)return;
         session.speech=null;
         boundary(session,'playback_end');
-        display('Listening');
+        display('Listening',event.tts==='unavailable'?'English voice unavailable · Read in Reader':'');
     }
   }
 
@@ -306,7 +311,8 @@
     if(session.talk){
       session.speech={};
       boundary(session,'playback');
-      session.ws.send('tts:say:'+text.slice(0,1800));
+      const excerpt=text.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
+      session.ws.send('tts:say:'+excerpt);
       return;
     }
     if(!session.playback){display('Listening');return;}
@@ -344,7 +350,7 @@
       const page=await response.json();
       const events=page.events;
       if(!response.ok||!page.ok||page.reset||!Array.isArray(events)||
-         (page.agent&&page.agent!==tab.name))throw Error('Peer Reader unavailable');
+         page.agent!==tab.name||page.omitted||events.some(e=>!e||e.omitted||e.kind==='omitted'))throw Error('Peer Reader unavailable');
       const ids=events.map(event=>event.id);
       if(ids.some(id=>typeof id!=='string'||!id)||new Set(ids).size!==ids.length)
         throw Error('Ambiguous history');
@@ -398,9 +404,11 @@
         const tab=target.remote;
         const guard=readerReply?.guard([tab.key]);
         if(guard&&!guard(tab.replyTarget))throw Error('Reference changed');
-        const relay=await acquireRemoteTerminalSession(tab,false,delivery.signal);
+        const identity=target.identity;
+        if(!identity)throw Error('Peer changed');
+        const relay=await acquireRemoteTerminalSession(tab,false,delivery.signal,{identity});
         if(!active())return;
-        const result=await relayRemotePrompt(tab,{draft:text,vocabulary,session:relay,stillValid:active});
+        const result=await relayRemotePrompt(tab,{draft:text,vocabulary,session:relay,stillValid:active,identity});
         if(!result.ok)throw Error('Relay refused');
         result.receipt?.publish(1,result.queueAction);
       }else{
@@ -412,7 +420,7 @@
       }
       if(!active())return;
       display(session.talk?'Thinking':'Waiting');
-      let matched=false;
+      let matched=false,delay=300;
       while(active()){
         const page=await historyPage(session,delivery.signal,after);
         if(!active())return;
@@ -429,7 +437,11 @@
           }
         }
         if(answer){readAloud(session,answer);return;}
-        if(!page.has_newer)await new Promise(resolve=>setTimeout(resolve,300));
+        if(!page.has_newer){
+          if(page.events.length)delay=300;
+          await new Promise(resolve=>setTimeout(resolve,delay));
+          if(target.remote)delay=Math.min(2400,delay*2);
+        }
       }
     }catch{
       if(active()){
@@ -535,15 +547,7 @@
       node.port.onmessage=({data})=>{
         if(!session.ready||ws.readyState!==WebSocket.OPEN||!valid(session))return;
         if(session.preparing||data.generation!==session.generation)return;
-        if(session.speech){
-          if(!session.talk)return;
-          meter(session,data.level);
-          if(data.level<0.04){session.speech.first=null;return;}
-          const first=session.speech.first;
-          if(!first){session.speech.first=data.pcm;return;}
-          interrupt(session);
-          ws.send(first);
-        }
+        if(session.speech)return;
         if(ws.bufferedAmount>64000){close('Audio connection stalled');return;}
         ws.send(data.pcm);
         meter(session,data.level);
