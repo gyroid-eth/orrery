@@ -1839,6 +1839,14 @@ def test_prepare_allows_newline_for_a_body_but_not_for_steer(tmp_path):
     'targets-wrong-instance-id',
     'targets-duplicate-name',
     'targets-not-running',
+    'targets-retired-but-alive',
+    'targets-mail-linked-false',
+    'targets-mail-linked-missing',
+    'targets-observation-unobserved',
+    'targets-observation-missing',
+    'targets-agents-scope-mismatch',
+    'targets-agents-scope-mode-missing',
+    'targets-agents-instance-missing',
     'targets-multipane-ambiguous',
     'preview-multipane-drift',
     'preview-reregistered-drift',
@@ -1877,23 +1885,34 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
         bridge = bridge_fixture(tmp_path, name='FixtureAgent')
         facts = {'birth': 'one'}
         sent = []
-        telemetry_state = {
-            'scope_mode': 'project' if case == 'targets-project-scope' else 'instance',
+        agent_row = {
+            'name': 'FixtureAgent',
+            'running': case != 'targets-not-running',
+            'retired': False,
+            'retired_but_alive': case == 'targets-retired-but-alive',
+            'observation': {'state': 'unknown' if case == 'targets-observation-unobserved' else 'observed'},
+            'category': 'agent',
+            'program': program,
+            'provider': provider,
+            'mail_linked': False if case == 'targets-mail-linked-false' else True,
             'mail_instance_id': instance,
-            'agents': [{
-                'name': 'FixtureAgent',
-                'running': case != 'targets-not-running',
-                'retired': False,
-                'category': 'agent',
-                'program': program,
-                'provider': provider,
-                'mail_linked': True,
-                'mail_instance_id': instance,
-                'mail_agent_id': 17,
-            }],
+            'mail_agent_id': 17,
+        }
+        if case == 'targets-mail-linked-missing':
+            agent_row.pop('mail_linked')
+        if case == 'targets-observation-missing':
+            agent_row.pop('observation')
+        telemetry_state = {
+            'scope': 'history' if case == 'targets-agents-scope-mismatch' else 'live',
+            'scope_mode': (
+                None if case == 'targets-agents-scope-mode-missing'
+                else 'project' if case == 'targets-project-scope' else 'instance'
+            ),
+            'mail_instance_id': None if case == 'targets-agents-instance-missing' else instance,
+            'agents': [agent_row],
         }
         if case == 'targets-duplicate-name':
-            telemetry_state['agents'].append(dict(telemetry_state['agents'][0], mail_agent_id=18))
+            telemetry_state['agents'].append(dict(agent_row, mail_agent_id=18))
 
         class Resolver:
             def __init__(self, boundary):
@@ -1940,15 +1959,28 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
 
         dash_app = web.Application()
         relay_seen = []
+        version_calls = 0
+        agents_calls = 0
 
         async def version_handler(request):
-            if telemetry_state['scope_mode'] == 'instance':
-                return web.json_response({'api': 75, 'scope_mode': 'instance', 'mail_instance_id': telemetry_state['mail_instance_id']})
-            return web.json_response({'api': 75, 'scope_mode': 'project'})
+            nonlocal version_calls
+            version_calls += 1
+            if case == 'targets-project-scope':
+                return web.json_response({'api': 75, 'scope_mode': 'project'})
+            return web.json_response({'api': 75, 'scope_mode': 'instance', 'mail_instance_id': instance})
 
         async def agents_handler(request):
+            nonlocal agents_calls
+            agents_calls += 1
             assert request.query.get('scope') == 'live'
-            return web.json_response({'agents': telemetry_state['agents']})
+            body = {'agents': telemetry_state['agents']}
+            if telemetry_state.get('scope') is not None:
+                body['scope'] = telemetry_state['scope']
+            if telemetry_state.get('scope_mode') is not None:
+                body['scope_mode'] = telemetry_state['scope_mode']
+            if telemetry_state.get('mail_instance_id') is not None:
+                body['mail_instance_id'] = telemetry_state['mail_instance_id']
+            return web.json_response(body)
 
         async def peer_relay_handler(request):
             relay_seen.append(request.headers.get('X-ORRERY-Mobile-Instance-Identity'))
@@ -2022,6 +2054,7 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
                     assert 'instance_identity' not in cap
                 else:
                     assert cap.get('instance_identity') is True
+                assert version_calls == 1
 
                 scope['epoch'] = cap['epoch']
                 ref = {'mail_instance_id': instance, 'mail_agent_id': 17}
@@ -2038,6 +2071,7 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
                     assert st == 200
                     st, committed = await post('commit', {'intent': prepared['intent'], 'confirmation': prepared['confirmation']}, identity_hdr=None)
                     assert st == 200 and committed['state'] == 'accepted' and sent == [('%3', 'hello')]
+                    assert version_calls == 1 and agents_calls == 0
                     return
 
                 if case == 'targets-multipane-ambiguous':
@@ -2066,7 +2100,7 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
                 if case == 'preview-multipane-drift':
                     bridge.panes['%4'] = PaneInfo('%4', '@1', '$2', '0', '1', 80, 24, False, 'Split', 'fixture')
                 elif case == 'preview-reregistered-drift':
-                    telemetry_state['agents'][0]['mail_agent_id'] = 18
+                    agent_row['mail_agent_id'] = 18
 
                 st, preview = await post('preview', {'choice': choice})
                 if case.startswith('preview-'):
@@ -2078,7 +2112,7 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
                 if case == 'prepare-multipane-drift':
                     bridge.panes['%4'] = PaneInfo('%4', '@1', '$2', '0', '1', 80, 24, False, 'Split', 'fixture')
                 elif case == 'prepare-reregistered-drift':
-                    telemetry_state['agents'][0]['mail_agent_id'] = 18
+                    agent_row['mail_agent_id'] = 18
 
                 st, prepared = await post('prepare', {'choice': choice, 'revision': preview['target']['revision'], 'text': 'hello'})
                 if case.startswith('prepare-'):
@@ -2088,7 +2122,7 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
                 assert prepared['target']['mail_instance_id'] == instance and prepared['target']['mail_agent_id'] == 17
 
                 if case == 'commit-reregistered-drift':
-                    telemetry_state['agents'][0]['mail_agent_id'] = 18
+                    agent_row['mail_agent_id'] = 18
                 elif case == 'commit-project-scope-drift':
                     telemetry_state['scope_mode'] = 'project'
                 elif case == 'commit-multipane-drift':
@@ -2098,6 +2132,8 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
 
                 st, committed = await post('commit', {'intent': prepared['intent'], 'confirmation': prepared['confirmation']})
                 assert st == 200
+                # Verification after capability uses /api/agents?scope=live directly without /api/version.
+                assert version_calls == 1 and agents_calls >= 5
                 if case.startswith('commit-'):
                     assert committed['state'] == 'refused' and sent == []
                 else:
@@ -2109,6 +2145,313 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
             await dash_runner.cleanup()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('case', [
+    'commit-lock-wait-reregistered',
+    'commit-post-paste-pre-enter-reregistered',
+    'commit-post-paste-pre-enter-project-scope',
+    'keys-pre-effect-reregistered',
+    'interrupt-pre-effect-reregistered',
+    'queue-post-paste-pre-submit-scope-drift',
+])
+def test_legacy_instance_mid_effect_drift_uses_async_recheck_before_proof(tmp_path, monkeypatch, case):
+    import orrery_backend as ob
+    import mobile_input as mobile
+    import pane_submission as submission
+    from aiohttp import ClientSession, web
+
+    class Boundary:
+        shared = None
+        transport = None
+        home = tmp_path
+
+    monkeypatch.setattr(ob, 'LegacyTargetBoundary', Boundary)
+
+    instance = '01234567-89ab-cdef-0123-456789abcdef'
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path, name='FixtureAgent')
+        if case == 'queue-post-paste-pre-submit-scope-drift':
+            from control_server import CommandResult
+            draft_state = {'draft': '', 'staged': ''}
+            monkeypatch.setattr(submission, 'try_lock', lambda view: os.open(os.devnull, os.O_RDONLY))
+            monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+
+            def reply(data):
+                args = shlex.split(data.decode())
+                verb = args[0]
+                lines = []
+                if verb == 'display-message':
+                    d = draft_state['draft']
+                    col = 2 + len(d)
+                    lines = [f'/private/fixture/tmux.sock\t42\t%3\t43\t1\t0\t{col}\t1\tcodex\t0\t1:42:%3:$1:@1:43:1:{col}:80:24:0:0:0\t']
+                elif verb == 'capture-pane':
+                    lines = (['• Working (1s • esc to interrupt)', f'› {draft_state["draft"]}', '', 'gpt-fixture default · Context 100% left']
+                             if '-e' in args else ['❯ '])
+                elif verb == 'load-buffer':
+                    draft_state['staged'] = Path(args[-1]).read_text()
+                elif verb == 'paste-buffer':
+                    draft_state['draft'] = draft_state['staged']
+                future = bridge._pending_blocks.popleft()
+                if future is not None:
+                    bridge._bounded_blocks.pop(future, None)
+                    future.set_result(CommandResult(True, lines))
+        else:
+            working = ('• Working (1s • esc to interrupt)',) if case == 'interrupt-pre-effect-reregistered' else ()
+            reply = composer_replies(bridge, monkeypatch, preview='❯ ', working=working)
+        writes = []
+        events = []
+
+        agent_row = {
+            'name': 'FixtureAgent',
+            'running': True,
+            'retired': False,
+            'retired_but_alive': False,
+            'observation': {'state': 'observed'},
+            'category': 'agent',
+            'program': 'codex',
+            'provider': 'openai',
+            'mail_linked': True,
+            'mail_instance_id': instance,
+            'mail_agent_id': 17,
+        }
+        telemetry_state = {
+            'scope': 'live',
+            'scope_mode': 'instance',
+            'mail_instance_id': instance,
+            'agents': [agent_row],
+            'agents_calls': 0,
+        }
+
+        lock_waits = [0]
+        if case == 'commit-lock-wait-reregistered':
+            real_try_lock = submission.try_lock
+
+            def delayed_lock(view):
+                lock_waits[0] += 1
+                if lock_waits[0] == 1:
+                    agent_row['mail_agent_id'] = 18
+                    return None
+                return real_try_lock(view)
+
+            monkeypatch.setattr(submission, 'try_lock', delayed_lock)
+
+        class Resolver:
+            def __init__(self, boundary):
+                self.fresh = False
+
+            def read(self, b, p, deadline):
+                assert b is bridge and p == '%3'
+                return {
+                    'session': 'FixtureAgent',
+                    'pane_id': '%3',
+                    'incarnation': bridge._incarnation,
+                    'birth': 'one',
+                    'height': 24,
+                }
+
+            @contextlib.contextmanager
+            def admission(self, row, deadline):
+                events.append('admission')
+                if self.read(row['bridge'], row['pane_id'], deadline) != row['proof']:
+                    raise mobile.InputRefused('input_target_changed')
+                yield row['proof']
+
+        monkeypatch.setattr(mobile, 'PaneResolver', Resolver)
+
+        async def writer(payload, *, before_first=None):
+            if before_first is not None:
+                before_first()
+            writes.append(payload)
+            reply(payload)
+            if payload.startswith(b'paste-buffer'):
+                if case == 'commit-post-paste-pre-enter-reregistered':
+                    agent_row['mail_agent_id'] = 18
+                elif case in {'commit-post-paste-pre-enter-project-scope', 'queue-post-paste-pre-submit-scope-drift'}:
+                    telemetry_state['scope_mode'] = 'project'
+
+        bridge._write_master = writer
+
+        dash_app = web.Application()
+
+        async def version_handler(request):
+            return web.json_response({'api': 75, 'scope_mode': 'instance', 'mail_instance_id': instance})
+
+        async def agents_handler(request):
+            telemetry_state['agents_calls'] += 1
+            events.append('agents')
+            # For keys: targets(1), preview(2,3), handler-precheck(4) succeed; call 5 is inside confirmed_key _held_admission.
+            # For interrupt: targets(1), preview(2,3), handler-precheck(4), initial-capture(5) succeed; call 6 is right before Escape write.
+            if case == 'keys-pre-effect-reregistered' and telemetry_state['agents_calls'] >= 5:
+                agent_row['mail_agent_id'] = 18
+            elif case == 'interrupt-pre-effect-reregistered' and telemetry_state['agents_calls'] >= 6:
+                agent_row['mail_agent_id'] = 18
+            return web.json_response({
+                'scope': telemetry_state['scope'],
+                'scope_mode': telemetry_state['scope_mode'],
+                'mail_instance_id': telemetry_state['mail_instance_id'],
+                'agents': telemetry_state['agents'],
+            })
+
+        dash_app.router.add_get('/api/version', version_handler)
+        dash_app.router.add_get('/api/agents', agents_handler)
+        dash_runner = web.AppRunner(dash_app, access_log=None)
+        await dash_runner.setup()
+        dash_site = web.TCPSite(dash_runner, '127.0.0.1', 0)
+        await dash_site.start()
+        dash_port = dash_site._server.sockets[0].getsockname()[1]
+        monkeypatch.setattr(ob, 'DASHBOARD_URL', f'http://127.0.0.1:{dash_port}')
+
+        app = ob.create_app(Boundary(), mobile_input_enabled=True)
+        app.cleanup_ctx.clear()
+        app[ob.HTTP_SESSION_KEY] = ClientSession()
+        app[ob.BRIDGE_MANAGER_KEY] = SimpleNamespace(states={'FixtureAgent': SimpleNamespace(bridge=bridge)})
+
+        runner = web.AppRunner(app, access_log=None)
+        await runner.setup()
+        site = web.TCPSite(runner, '127.0.0.1', 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+
+        try:
+            async with ClientSession() as client:
+                scope = {'contract': mobile.CONTRACT, 'owner': 'fixture@example.invalid', 'reader_epoch': 'b' * 32}
+
+                async def post(op, fields=None, *, receipt=False):
+                    hdrs = {
+                        'Origin': f'http://127.0.0.1:{port}',
+                        'Content-Type': 'application/json',
+                        'X-ORRERY-Mobile-Contract': mobile.CONTRACT,
+                        'X-ORRERY-Mobile-Instance-Identity': '1',
+                    }
+                    if receipt:
+                        hdrs[mobile.RECEIPT_HEADER] = '1'
+                    async with client.post(
+                        f'http://127.0.0.1:{port}/_mobile/terminal/{op}',
+                        data=json.dumps(dict(scope, **(fields or {}))),
+                        headers=hdrs,
+                    ) as resp:
+                        return resp.status, await resp.json()
+
+                st, cap = await post('capability')
+                assert st == 200 and cap.get('instance_identity') is True
+                scope['epoch'] = cap['epoch']
+                st, listed = await post('targets', {'name': 'FixtureAgent', 'mail_instance_id': instance, 'mail_agent_id': 17})
+                assert st == 200
+                choice = listed['targets'][0]['choice']
+                st, preview = await post('preview', {'choice': choice})
+                assert st == 200
+                rev = preview['target']['revision']
+
+                if case == 'keys-pre-effect-reregistered':
+                    st, result = await post('keys', {'choice': choice, 'revision': rev, 'key': 'enter'})
+                    assert st == 200 and result['state'] == 'refused'
+                    assert telemetry_state['agents_calls'] == 5
+                    assert events == ['agents'] * 5
+                    assert not any(w.startswith(b'send-keys') for w in writes)
+                    return
+
+                if case == 'interrupt-pre-effect-reregistered':
+                    st, result = await post('interrupt', {'choice': choice, 'revision': rev})
+                    assert st == 200 and result['state'] == 'refused'
+                    assert telemetry_state['agents_calls'] >= 6 and events[-1] == 'agents'
+                    assert events.count('admission') >= 1
+                    assert not any(w.startswith(b'send-keys') for w in writes)
+                    return
+
+                if case == 'queue-post-paste-pre-submit-scope-drift':
+                    st, result = await post('queue', {'action': 'queue', 'choice': choice, 'revision': rev, 'text': 'hello'})
+                    assert st == 200 and result['state'] == 'unknown'
+                    assert events[-1] == 'agents'
+                    assert any(w.startswith(b'paste-buffer') for w in writes)
+                    assert not any(w.startswith(b'send-keys') for w in writes)
+                    return
+
+                st, prepared = await post('prepare', {'choice': choice, 'revision': rev, 'text': 'hello'})
+                assert st == 200
+                st, committed = await post('commit', {'intent': prepared['intent'], 'confirmation': prepared['confirmation']}, receipt=True)
+                assert st == 200
+                assert not any(w.startswith(b'send-keys') for w in writes)
+                if case == 'commit-lock-wait-reregistered':
+                    assert lock_waits[0] >= 1 and events[-1] == 'agents'
+                    assert committed['state'] == 'refused' and committed['error'] == 'input_target_changed'
+                    assert not any(w.startswith(b'paste-buffer') for w in writes)
+                else:
+                    # Async registration verification always precedes synchronous pane admission.
+                    first_admission = events.index('admission')
+                    assert events[first_admission - 1] == 'agents' and events[-1] == 'agents'
+                    assert any(w.startswith(b'paste-buffer') for w in writes)
+                    assert committed['state'] == 'unknown' and committed['error'] == 'input_target_changed'
+        finally:
+            await app[ob.HTTP_SESSION_KEY].close()
+            await runner.cleanup()
+            await dash_runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_legacy_strict_admission_queries_live_session_panes(tmp_path):
+    import runpy
+    import mobile_input as mobile
+
+    telemetry_root = os.environ.get('ORRERY_TEST_TELEMETRY_ROOT')
+    if not telemetry_root:
+        pytest.skip('ORRERY_TEST_TELEMETRY_ROOT points at the telemetry checkout')
+    telemetry = Path(telemetry_root).resolve()
+    shared = runpy.run_path(str(telemetry / 'bin/lib/runtime_tmux.py'))
+    bridge = bridge_fixture(tmp_path, name='FixtureAgent')
+    bridge.panes['%3'] = PaneInfo('%3', '@1', '$2', '0', '0', 80, 24, True, 'Main', 'fixture')
+
+    class Transport:
+        path = tmp_path / 'fixture.sock'
+
+        def public(self):
+            return {
+                'transport': 'legacy-default',
+                'socket_path': str(self.path),
+                'argv': ['fixture-tmux', '-S', str(self.path)],
+                'server_pid': 44,
+            }
+
+        def command(self, *args, **kwargs):
+            if args[:4] == ('list-panes', '-s', '-t', '=FixtureAgent'):
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout='$2\tFixtureAgent\t%3\t55\n$2\tFixtureAgent\t%4\t56\n',
+                )
+            assert args[:4] == ('display-message', '-p', '-t', '%3')
+            return SimpleNamespace(returncode=0, stdout='$2\tFixtureAgent\t%3\t55\n')
+
+    transport = Transport()
+    original = shared['legacy_admission']
+
+    def admitted(*args, **kwargs):
+        return original(
+            *args,
+            **kwargs,
+            api={'process_start': lambda *a, **kw: 'fixture-start'},
+            proof_reader=lambda *a, **kw: [],
+        )
+
+    shared['legacy_admission'] = admitted
+    shared['validate_socket'] = lambda path: (1, 2, os.getuid())
+    boundary = SimpleNamespace(shared=shared, transport=transport, home=tmp_path, pin=transport.public())
+
+    class Observer:
+        def process(self, pid):
+            return {'pid': pid, 'ppid': 1, 'uid': os.getuid(), 'comm': 'fixture', 'birth': 'fixture:boot:1'}
+
+    resolver = mobile.PaneResolver(boundary, Observer())
+    # Default read keeps pane selector so non-strict legacy sessions allow multiple panes.
+    proof = resolver.read(bridge, '%3', time.monotonic() + 1)
+    assert proof['pane_id'] == '%3'
+
+    # Strict legacy admission checks session pane count directly even before bridge.panes refreshes.
+    assert len(bridge.panes) == 1
+    with pytest.raises(mobile.InputRefused, match='input_target_unavailable'):
+        with resolver.admission({'bridge': bridge, 'pane_id': '%3', 'proof': proof, 'ref': {'mail_instance_id': 'a' * 32, 'mail_agent_id': 17}}, time.monotonic() + 1):
+            pass
 
 
 def test_fresh_capability_unchanged_even_with_instance_identity_header():

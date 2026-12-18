@@ -3079,9 +3079,12 @@ class TmuxControlBridge:
                 if problem == 'completion-unverified':
                     return outcome(problem, problem)
                 effect_started = steer_key_started if steer else wrote
-                reason = ('terminal-timed-out' if isinstance(error, (asyncio.TimeoutError, asyncio.CancelledError))
+                target_changed = isinstance(error, TargetRefused) and str(error) == 'input_target_changed'
+                reason = ('input_target_changed' if target_changed else
+                          'terminal-timed-out' if isinstance(error, (asyncio.TimeoutError, asyncio.CancelledError))
                           and time.monotonic() >= deadline else 'terminal-unavailable')
-                if steer and paste_acknowledged and not effect_started and not isinstance(error, asyncio.CancelledError):
+                if (steer and paste_acknowledged and not effect_started and not target_changed
+                        and not isinstance(error, asyncio.CancelledError)):
                     return await refuse_steer(reason)
                 return outcome('unknown' if effect_started or steer and paste_acknowledged else 'refused', reason)
             finally:

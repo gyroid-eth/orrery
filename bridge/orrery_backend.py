@@ -8302,9 +8302,6 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                 or MAIL_INSTANCE_ID.fullmatch(ref["mail_instance_id"]) is None
                 or type(ref["mail_agent_id"]) is not int or ref["mail_agent_id"] < 1):
             return False
-        instance_id = await mobile_instance_identity()
-        if instance_id is None or instance_id != ref["mail_instance_id"]:
-            return False
         http_session = app.get(HTTP_SESSION_KEY)
         if http_session is None or not DASHBOARD_URL:
             return False
@@ -8321,9 +8318,12 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
             return False
         if not isinstance(payload, dict):
             return False
-        if "scope_mode" in payload and payload.get("scope_mode") != SCOPE_INSTANCE:
+        if payload.get("scope") != "live" or payload.get("scope_mode") != SCOPE_INSTANCE:
             return False
-        if "mail_instance_id" in payload and payload.get("mail_instance_id") != instance_id:
+        instance_id = payload.get("mail_instance_id")
+        if (not isinstance(instance_id, str)
+                or MAIL_INSTANCE_ID.fullmatch(instance_id) is None
+                or instance_id != ref["mail_instance_id"]):
             return False
         rows = payload.get("agents")
         if not isinstance(rows, list):
@@ -8332,10 +8332,14 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
         if len(matches) != 1:
             return False
         row = matches[0]
+        observation = row.get("observation")
         if (row.get("running") is not True
                 or row.get("retired") is True
+                or row.get("retired_but_alive") is not False
                 or row.get("category") in {"gone", "retired", "finished"}
-                or row.get("mail_linked") is False
+                or not isinstance(observation, dict)
+                or observation.get("state") != "observed"
+                or row.get("mail_linked") is not True
                 or row.get("mail_instance_id") != instance_id
                 or type(row.get("mail_agent_id")) is not int
                 or row.get("mail_agent_id") != ref["mail_agent_id"]):

@@ -185,6 +185,9 @@ async def _held_admission(admission,deadline):
     the event-loop caller signals release in finally, including cancellation.
     Do not time out that ownership independently of the actual write interval.
     """
+    precheck = getattr(admission, 'before_admission', None)
+    if precheck is not None:
+        await precheck(deadline)
     loop=asyncio.get_running_loop(); ready=loop.create_future(); release=threading.Event()
     def publish(value=None,error=None):
         if ready.done(): return
@@ -358,6 +361,7 @@ class OSObserver:
 
 class PaneResolver:
     """Fresh shared-helper admission plus kernel birth; no pure-legacy fallback."""
+    _supports_single_pane=True
     def __init__(self,boundary,observer=None):
         self.boundary=boundary;self.observer=OSObserver() if observer is None else observer
         from runtime_target import FreshTargetBoundary
@@ -401,15 +405,16 @@ class PaneResolver:
             mail_instance_id=target.ref['mail_instance_id'],mail_agent_id=target.ref['mail_agent_id'],
             target_revision=target.revision,current=proof['current'],context_digest=proof['context_digest'])
 
-    def read(self,bridge,pane_id,deadline):
+    def read(self,bridge,pane_id,deadline,*,single_pane=False):
         if self.fresh:return self._fresh_read(bridge,pane_id,deadline)
         boundary=self.boundary;shared=boundary.shared;transport=boundary.transport
         if (shared is None or transport is None or shared.get('CONTRACT')!='orrery-tmux-target-v1'
                 or bridge._closed or bridge.master_fd is None):raise InputRefused('input_helper_unavailable')
         start_incarnation=bridge._incarnation
         before=shared['validate_socket'](transport.path)
+        selector={'session':bridge.config.session} if single_pane else {'pane':pane_id}
         proof=shared['legacy_admission'](transport,boundary.home,
-            pane=pane_id,operation='input',deadline=deadline)
+            **selector,operation='input',deadline=deadline)
         shared['check_pinned_transport'](boundary.pin,proof)
         rows=proof.get('panes',[])
         if (proof.get('allowed') is not True or len(rows)!=1 or rows[0].get('pane_id')!=pane_id
@@ -427,7 +432,7 @@ class PaneResolver:
             return value
         server=process(proof['server_pid']);pane=process(row['pid'])
         after=shared['legacy_admission'](transport,boundary.home,
-            pane=pane_id,operation='input',deadline=deadline)
+            **selector,operation='input',deadline=deadline)
         if (after!=proof or before!=shared['validate_socket'](transport.path)
                 or process(server['pid'])!=server or process(pane['pid'])!=pane
                 or bridge._incarnation!=start_incarnation or bridge._closed
@@ -439,7 +444,9 @@ class PaneResolver:
 
     @contextlib.contextmanager
     def admission(self,row,deadline):
-        proof=self.read(row['bridge'],row['pane_id'],deadline)
+        single_pane=not self.fresh and row.get('ref') is not None
+        proof=(self.read(row['bridge'],row['pane_id'],deadline,single_pane=True)
+               if single_pane else self.read(row['bridge'],row['pane_id'],deadline))
         if proof!=row['proof']:raise InputRefused('input_target_changed')
         yield proof
 
@@ -518,22 +525,15 @@ class InputCoordinator:
         return await self.get_bridge(row['name'],row['ref']) if self.fresh else await self.get_bridge(row['name'])
 
     @staticmethod
-    def _valid_panes(bridge):
-        return [
-            (pane_id,info)
-            for pane_id,info in sorted(bridge.panes.items())
-            if re.fullmatch(r'%[0-9]+',pane_id) and _integer(info.height) and info.height<=10000
-        ]
-
-    @staticmethod
-    def _single_pane_matches(bridge,pane_id,incarnation):
-        if bridge._closed or bridge.master_fd is None or bridge._incarnation!=incarnation:
-            return False
-        if len(bridge.panes)!=1:
-            return False
-        info=bridge.panes.get(pane_id)
+    def _valid_pane(pane_id,info):
         return (info is not None and re.fullmatch(r'%[0-9]+',pane_id) is not None
                 and _integer(info.height) and info.height<=10000)
+
+    @classmethod
+    def _single_pane_matches(cls,bridge,pane_id,incarnation):
+        return (not bridge._closed and bridge.master_fd is not None
+                and bridge._incarnation==incarnation and len(bridge.panes)==1
+                and cls._valid_pane(pane_id,bridge.panes.get(pane_id)))
 
     async def _verify_legacy_instance(self,row,*,error='input_target_changed'):
         if self.fresh or row.get('ref') is None:
@@ -544,8 +544,29 @@ class InputCoordinator:
                 or not self._single_pane_matches(row['bridge'],row['pane_id'],row['incarnation'])):
             raise InputRefused(error)
 
+    def _admission(self,descriptor,valid):
+        def admit(deadline):
+            return self.resolver.admission(descriptor,deadline)
+        if not self.fresh and descriptor['ref'] is not None:
+            async def before_admission(deadline):
+                remaining=deadline-time.monotonic()
+                if remaining<=0 or not valid():
+                    raise InputRefused('input_target_changed')
+                try:
+                    async with asyncio.timeout(remaining):
+                        await self._verify_legacy_instance(descriptor)
+                except TimeoutError:
+                    raise InputRefused('input_target_changed') from None
+                if time.monotonic()>=deadline or not valid():
+                    raise InputRefused('input_target_changed')
+            admit.before_admission=before_admission
+        return admit
+
     async def _read(self,row,deadline):
-        return await asyncio.wait_for(asyncio.to_thread(self.resolver.read,row['bridge'],row['pane_id'],deadline),
+        kwargs=({'single_pane':True}
+                if not self.fresh and row.get('ref') is not None and getattr(self.resolver,'_supports_single_pane',False)
+                else {})
+        return await asyncio.wait_for(asyncio.to_thread(self.resolver.read,row['bridge'],row['pane_id'],deadline,**kwargs),
                                       max(.001,deadline-time.monotonic()))
 
     async def request(self,operation,payload, *, expanded_preview=False, preview_lines=None, preview_bytes=None,
@@ -671,12 +692,9 @@ class InputCoordinator:
             bridge=await self.get_bridge(name,ref) if self.fresh else await self.get_bridge(name)
             if not self.enabled:raise InputRefused('input_disabled')
             if (bridge is None or bridge._closed or bridge.master_fd is None or bridge.config.session!=name):raise InputRefused('input_target_unavailable')
-            panes=sorted(bridge.panes.items())
-            if not self.fresh and ref is not None:
-                valid_panes=self._valid_panes(bridge)
-                if len(bridge.panes)!=1 or len(valid_panes)!=1:
-                    raise InputRefused('input_target_unavailable')
-                panes=valid_panes
+            strict_legacy=not self.fresh and ref is not None
+            if strict_legacy and len(bridge.panes)!=1:
+                raise InputRefused('input_target_unavailable')
             # Readers sharing a relay scope may still hold the previous catalog.
             # Keep their proofs until the existing lease expires. A repeated
             # catalog can reuse unverified choices without filling the cache.
@@ -686,9 +704,10 @@ class InputCoordinator:
                         and row['incarnation']==bridge._incarnation and row['proof'] is None
                         and (self.fresh or row['ref']==ref)}
             targets=[]
-            for pane_id,info in panes:
-                if not re.fullmatch(r'%[0-9]+',pane_id):continue
-                if not _integer(info.height) or info.height>10000:continue
+            for pane_id,info in sorted(bridge.panes.items()):
+                if not self._valid_pane(pane_id,info):
+                    if strict_legacy:raise InputRefused('input_target_unavailable')
+                    continue
                 label=f'Window {info.window_index} · pane {info.pane_index}'
                 # No paths, commands, process metadata or terminal content.
                 label,_,_=terminal_text([label]);label=label[:96]
@@ -717,6 +736,8 @@ class InputCoordinator:
                         target=target,proof=None,
                         ref=dict(bridge.config.tmux_bin.ref) if self.fresh else (dict(ref) if ref is not None else None))
                 targets.append(target)
+            if strict_legacy and len(targets)!=1:
+                raise InputRefused('input_target_unavailable')
             return self._reply(targets=targets,truncated=len(targets)<len(bridge.panes))
         if operation=='keys':
             key=payload['key']
@@ -746,7 +767,7 @@ class InputCoordinator:
                 claimed=True;self.rates[rate_key]=times+[self.clock()];return True
             try:
                 outcome=await confirmed_key(row['bridge'],row['pane_id'],key,
-                    admission=lambda deadline:self.resolver.admission(descriptor,deadline),
+                    admission=self._admission(descriptor,valid),
                     valid=valid,claim=claim,
                     deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
             finally:self.busy.discard(busy)
@@ -775,7 +796,7 @@ class InputCoordinator:
                 if len(times)>=6:return False
                 claimed=True;self.rates[busy]=times+[self.clock()];return True
             try:
-                options = dict(admission=lambda deadline:self.resolver.admission(descriptor,deadline),
+                options = dict(admission=self._admission(descriptor,valid),
                                valid=valid, claim=claim,
                                deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
                 if operation == 'queue':
@@ -1053,9 +1074,16 @@ class InputCoordinator:
                         await self._verify_legacy_instance(descriptor)
                 if question:
                     async def check():
-                        return (valid() and await self._read(descriptor,time.monotonic()+3)==descriptor['proof']
-                                and (self.fresh or descriptor['ref'] is None
-                                     or self._single_pane_matches(descriptor['bridge'],descriptor['pane_id'],descriptor['incarnation'])))
+                        if not self.fresh and descriptor['ref'] is not None:
+                            try:
+                                await self._verify_legacy_instance(descriptor)
+                            except InputRefused as error:
+                                diagnostics['reason']=str(error)
+                                return False
+                        if not valid():
+                            return False
+                        return (await self._read(descriptor,time.monotonic()+3)==descriptor['proof']
+                                and valid())
                     proof=None
                     if self.fresh:
                         from runtime_target import FreshEffectProof
@@ -1076,7 +1104,7 @@ class InputCoordinator:
                         options = dict(deadline=time.monotonic() + min(5, max(0, row['expires'] - self.clock())),
                                        mode=mode)
                     outcome=await bridge.send_confirmed_input(descriptor['pane_id'],row['text'],
-                        admission=lambda deadline:self.resolver.admission(descriptor,deadline),valid=valid,claim=claim,
+                        admission=self._admission(descriptor,valid),valid=valid,claim=claim,
                         diagnostics=diagnostics,**options)
             # Claiming the intent reserves one attempt. The sender can still
             # verify a refusal before dispatching any keys.
