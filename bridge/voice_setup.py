@@ -174,13 +174,27 @@ def installed(folder, profile):
     return True
 
 
+class AcceleratorLoadError(RuntimeError):
+    """The new environment passed verification but cannot load its accelerator."""
+
+
 def probe(folder, profile, cwd):
     python, env = runtime(folder, profile)
-    imports = "import numpy, " + ("mlx_whisper" if profile == "MLX" else "faster_whisper")
+    imports = "import numpy\n"
+    if profile != "MLX":
+        imports += "import faster_whisper\n"
+    accelerator = "import mlx_whisper"
     if profile == "CUDA":
-        imports += "; import ctypes; ctypes.CDLL('libcublas.so.12'); ctypes.CDLL('libcudnn.so.9')"
-    subprocess.run([python, "-I", "-B", "-c", imports], env=env, cwd=cwd,
-                   stdout=subprocess.DEVNULL, timeout=90, check=True)
+        accelerator = "import ctypes; ctypes.CDLL('libcublas.so.12'); ctypes.CDLL('libcudnn.so.9')"
+    if profile in ("MLX", "CUDA"):
+        imports += f"try:\n    {accelerator}\nexcept Exception:\n    raise SystemExit(42)"
+    try:
+        subprocess.run([python, "-I", "-B", "-c", imports], env=env, cwd=cwd,
+                       stdout=subprocess.DEVNULL, timeout=90, check=True)
+    except subprocess.CalledProcessError as exc:
+        if profile in ("MLX", "CUDA") and exc.returncode == 42:
+            raise AcceleratorLoadError(profile) from exc
+        raise
 
 
 def build(folder, profile, progress):

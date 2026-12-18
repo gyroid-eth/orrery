@@ -596,3 +596,39 @@ time.sleep(15)
         with lock.open("r") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("profile", ["MLX", "CUDA"])
+@pytest.mark.parametrize("failure", ["accelerator", "verification", "dependency", "installer"])
+def test_first_probe_cpu_restart(monkeypatch, tmp_path, profile, failure):
+    events = []
+    monkeypatch.setattr(voice_profiles, "emit", lambda **event: events.append(event))
+    monkeypatch.setattr(voice_setup, "runtime", lambda *_: (sys.executable, {}))
+    run = subprocess.run
+
+    def isolated_probe(command, **kwargs):
+        # Exercise the actual probe script without requiring GPU packages or drivers.
+        stub = "import sys, types\n"
+        if failure != "dependency":
+            stub += "sys.modules['numpy'] = sys.modules['faster_whisper'] = types.ModuleType('stub')\n"
+        stub += "sys.modules['mlx_whisper'] = None\n"
+        stub += "import ctypes\ndef missing(name): raise OSError(name)\nctypes.CDLL = missing\n"
+        return run([sys.executable, "-I", "-S", "-c", stub + command[-1]],
+                   stderr=subprocess.DEVNULL, **kwargs)
+
+    def provision(selected, interactive):
+        if failure == "verification":
+            raise voice_setup.UnsafeEnvironment()
+        if failure == "installer":
+            raise subprocess.CalledProcessError(42, "installer")
+        voice_setup.probe(tmp_path, selected, tmp_path)
+
+    monkeypatch.setattr(subprocess, "run", isolated_probe)
+    monkeypatch.setattr(voice_profiles, "provision", provision)
+    voice_profiles.main(["launch", "--profile", profile])
+    if failure == "accelerator":
+        assert events == [{"restart_cpu": True}]
+        with pytest.raises(voice_setup.AcceleratorLoadError):
+            voice_profiles.main(["install", "--profile", profile])
+    else:
+        assert len(events) == 1 and set(events[0]) == {"error"}

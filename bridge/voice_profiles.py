@@ -210,7 +210,12 @@ def provision(profile, interactive):
 
 
 def launch(profile):
-    if not provision(profile, True):
+    try:
+        prepared = provision(profile, True)
+    except setup.AcceleratorLoadError:
+        emit(restart_cpu=True)
+        return
+    if not prepared:
         return
     python, env = setup.runtime(setup.environment(ROOT, profile), profile)
     emit(loading=profile)
