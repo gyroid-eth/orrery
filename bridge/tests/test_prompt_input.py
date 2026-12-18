@@ -2446,6 +2446,219 @@ def test_wrapped_agy_steer_counts_only_the_native_editor(monkeypatch, platform):
     assert submission.steer_process(view) is None
 
 
+def _inject_darwin_proc_boundary(monkeypatch, procs, children):
+    import ctypes as c
+    import errno
+    import struct
+    import mobile_input
+
+    boot = b'12345678-1234-1234-1234-123456789abc'
+
+    class Function:
+        def __init__(self, fn):
+            self.fn = fn
+            self.argtypes = None
+            self.restype = None
+
+        def __call__(self, *args):
+            return self.fn(*args)
+
+    def sysctlbyname(name, buffer, size, old, new):
+        assert name == b'kern.bootsessionuuid'
+        c.memmove(buffer, boot + b'\0', len(boot) + 1)
+        size._obj.value = 37
+        return 0
+
+    def sysctl(mib, namelen, buffer, size, old, new):
+        assert namelen == 3 and mib[0] == 1 and mib[1] == 49
+        entry = procs.get(mib[2])
+        if entry is None:
+            return -1
+        exec_bytes = entry['exec_path'].encode()
+        payload = struct.pack('@i', 1) + exec_bytes + b'\0\0\0' + exec_bytes + b'\0'
+        if buffer is None:
+            size._obj.value = len(payload)
+            return 0
+        c.memmove(buffer, payload, len(payload))
+        size._obj.value = len(payload)
+        return 0
+
+    def proc_pidinfo(pid, flavor, arg, buffer, size):
+        entry = procs.get(pid)
+        if entry is None:
+            return 0
+        info = buffer._obj
+        info.pid = pid
+        info.ppid = entry['ppid']
+        info.uid = entry['uid']
+        info.status = 2
+        info.comm = entry['comm'].encode()
+        info.pgid = entry['group']
+        info.tdev = entry['tty']
+        info.tpgid = entry['foreground']
+        info.sec = 100 + pid
+        info.usec = 456
+        return size
+
+    def proc_pidpath(pid, buffer, size):
+        entry = procs.get(pid)
+        if entry is None:
+            c.set_errno(errno.ESRCH)
+            return 0
+        if 'pidpath_errno' in entry:
+            c.set_errno(entry['pidpath_errno'])
+            return 0
+        raw = entry['exec_path'].encode() + b'\0'
+        c.memmove(buffer, raw, len(raw))
+        return len(raw) - 1
+
+    system = SimpleNamespace(sysctlbyname=Function(sysctlbyname), sysctl=Function(sysctl))
+    library = SimpleNamespace(proc_pidinfo=Function(proc_pidinfo), proc_pidpath=Function(proc_pidpath))
+
+    def load(path, **kwargs):
+        assert kwargs == {'use_errno': True}
+        return system if path == '/usr/lib/libSystem.B.dylib' else library
+
+    monkeypatch.setattr(c, 'CDLL', load)
+    monkeypatch.setattr(mobile_input.sys, 'platform', 'darwin')
+    monkeypatch.setattr(submission.sys, 'platform', 'darwin')
+    monkeypatch.setattr(submission, '_darwin_child_pids', lambda pid: children.get(pid, []))
+    monkeypatch.setattr(submission, '_process_argv', lambda pid: procs[pid].get('argv', []))
+    return boot.decode()
+
+
+@pytest.mark.parametrize('scenario', [
+    'direct_unlinked_agy',
+    'wrapped_unlinked_agy',
+    'wrapped_unlinked_codex_long',
+])
+def test_darwin_unlinked_binary_steer_process_succeeds(monkeypatch, scenario):
+    import errno
+
+    uid = os.getuid()
+    now_ms = 1_800_000_000_000
+    monkeypatch.setattr(submission.time, 'time_ns', lambda: now_ms * 1_000_000)
+
+    if scenario == 'direct_unlinked_agy':
+        root, target = 200, 200
+        editor = 'agy'
+        procs = {
+            200: dict(ppid=1, uid=uid, comm='agy', exec_path='/opt/bin/agy',
+                      group=200, tty=7, foreground=200, pidpath_errno=errno.ENOENT),
+        }
+        children = {200: []}
+    elif scenario == 'wrapped_unlinked_agy':
+        root, target = 200, 201
+        editor = 'agy'
+        procs = {
+            200: dict(ppid=1, uid=uid, comm='bash', exec_path='/bin/bash',
+                      group=200, tty=7, foreground=200),
+            201: dict(ppid=200, uid=uid, comm='agy', exec_path='/opt/bin/agy',
+                      group=200, tty=7, foreground=200, pidpath_errno=errno.ENOENT),
+        }
+        children = {200: [201], 201: []}
+    else:
+        root, target = 200, 201
+        editor = 'codex'
+        procs = {
+            200: dict(ppid=1, uid=uid, comm='bash', exec_path='/bin/bash',
+                      group=200, tty=7, foreground=200),
+            201: dict(ppid=200, uid=uid, comm='codex-aarch64-a',
+                      exec_path='/opt/homebrew/bin/codex-aarch64-apple-darwin',
+                      group=200, tty=7, foreground=200, pidpath_errno=errno.ENOENT),
+        }
+        children = {200: [201], 201: []}
+
+    boot = _inject_darwin_proc_boundary(monkeypatch, procs, children)
+    proof = f'v1:{target}:queue:defaults:0:{now_ms + 4000}' if editor == 'agy' else ''
+    view = submission.Frame(
+        Path('/tmp/fixture.sock'), 100, '%1', root, '', False,
+        editor=editor, running=True, steer_editor=True, bracketed=True,
+        steer_draft_visible=True, agy_steer_state=proof)
+
+    process = submission.steer_process(view)
+    assert process == (
+        target,
+        f'darwin:{boot}:{100 + target}:456',
+        f'darwin:{boot}:{100 + root}:456',
+        procs[target]['exec_path'],
+    )
+    assert submission.steer_unavailable(view, process, '') is None
+    assert submission.steer_key(view, process, '') == ('M-m' if editor == 'agy' else 'C-m')
+
+
+@pytest.mark.parametrize('failure', [
+    'eperm',
+    'esrch',
+    'uid_mismatch',
+    'tty_mismatch',
+    'pgid_mismatch',
+    'unrelated_comm_vim',
+    'unrelated_comm_bash',
+    'spoofed_comm',
+    'plain_node_not_editor',
+    'multiple_agy',
+    'agy_proof_wrong_pid',
+    'agy_proof_expired',
+])
+def test_darwin_unlinked_steer_fails_closed_on_boundary_violations(monkeypatch, failure):
+    import errno
+
+    uid = os.getuid()
+    now_ms = 1_800_000_000_000
+    monkeypatch.setattr(submission.time, 'time_ns', lambda: now_ms * 1_000_000)
+    editor = 'codex' if failure == 'plain_node_not_editor' else 'agy'
+    procs = {
+        200: dict(ppid=1, uid=uid, comm='bash', exec_path='/bin/bash',
+                  group=200, tty=7, foreground=200),
+        201: dict(ppid=200, uid=uid, comm='agy', exec_path='/opt/bin/agy',
+                  group=200, tty=7, foreground=200, pidpath_errno=errno.ENOENT),
+    }
+    children = {200: [201], 201: []}
+
+    if failure == 'eperm':
+        procs[201]['pidpath_errno'] = errno.EPERM
+    elif failure == 'esrch':
+        procs[201]['pidpath_errno'] = errno.ESRCH
+    elif failure == 'uid_mismatch':
+        procs[201]['uid'] = uid + 1
+    elif failure == 'tty_mismatch':
+        procs[201]['tty'] = 8
+    elif failure == 'pgid_mismatch':
+        procs[201]['group'] = 201
+    elif failure == 'unrelated_comm_vim':
+        procs[201].update(comm='vim', exec_path='/usr/bin/vim')
+    elif failure == 'unrelated_comm_bash':
+        procs[201].update(comm='bash', exec_path='/bin/bash')
+    elif failure == 'spoofed_comm':
+        procs[201].update(comm='vim', exec_path='/opt/bin/agy')
+    elif failure == 'plain_node_not_editor':
+        procs[201].update(comm='node', exec_path='/opt/homebrew/bin/node', argv=['node', '/tmp/other.js'])
+    elif failure == 'multiple_agy':
+        procs[202] = dict(ppid=200, uid=uid, comm='agy', exec_path='/another/bin/agy',
+                          group=200, tty=7, foreground=200, pidpath_errno=errno.ENOENT)
+        children[200] = [201, 202]
+        children[202] = []
+
+    _inject_darwin_proc_boundary(monkeypatch, procs, children)
+    proof_pid = 999 if failure == 'agy_proof_wrong_pid' else 201
+    proof_expiry = now_ms - 1 if failure == 'agy_proof_expired' else now_ms + 4000
+    proof = f'v1:{proof_pid}:queue:defaults:0:{proof_expiry}'
+    view = submission.Frame(
+        Path('/tmp/fixture.sock'), 100, '%1', 200, '', False,
+        editor=editor, running=True, steer_editor=True, bracketed=True,
+        steer_draft_visible=True, agy_steer_state=proof)
+
+    process = submission.steer_process(view)
+    if failure in {'agy_proof_wrong_pid', 'agy_proof_expired'}:
+        assert process is not None and process[0] == 201
+        assert submission.steer_unavailable(view, process, '') == 'agy-proof'
+    else:
+        assert process is None
+        assert submission.steer_unavailable(view, process, '') == 'editor-missing'
+    assert submission.steer_key(view, process, '') is None
+
+
 @pytest.mark.parametrize('text', [
     '/status', '!pwd', '$skill', '> quote', 'two\nlines', ' a', 'a ', 'a\x1bb', 'a\u202eb', '',
 ])
