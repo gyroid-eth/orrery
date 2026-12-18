@@ -462,6 +462,9 @@ def _supervise(session_file, start_file, profile, owner_file, deadline, command)
     except _CleanupUnverified:
         Path(f"{session_file}.cleanup-failed").touch()
         return 125
+    # A child's exit status alone does not prove the supervisor finished
+    # cleaning up its launch session (both can exit with a signal code).
+    Path(f"{session_file}.cleanup-ok").touch()
     return code if code >= 0 else 128 - code
 
 

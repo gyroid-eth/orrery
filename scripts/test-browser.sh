@@ -30,6 +30,7 @@ SUPERVISOR_PID_FILE="$STATE/supervisor-pid"
 SUPERVISOR_START_FILE="$STATE/supervisor-started"
 LAUNCH_SESSION_FILE="$STATE/launch-group"
 CLEANUP_ERROR_FILE="$LAUNCH_SESSION_FILE.cleanup-failed"
+CLEANUP_OK_FILE="$LAUNCH_SESSION_FILE.cleanup-ok"
 LAUNCH_STOP_FILE="$LAUNCH_SESSION_FILE.stop"
 IMMEDIATE_PID=""
 CDP_WAITER_PID=""
@@ -280,9 +281,10 @@ stop_browser() {
                 2) cannot_verify_process; return 1 ;;
                 3) cannot_verify_legacy_process; return 1 ;;
             esac
-        elif [ -z "$IMMEDIATE_PID" ] && lock_owner_may_be_live "$profile"; then
-            # No adopted owner survived in the records, and this shell did
-            # not reap the supervisor. Keep the lock as evidence, never signal it.
+        elif { [ -z "$IMMEDIATE_PID" ] || [ ! -f "$CLEANUP_OK_FILE" ]; } && lock_owner_may_be_live "$profile"; then
+            # No adopted owner survived in the records. Reaping a child
+            # supervisor alone does not prove its browser session ended.
+            # Keep the lock as evidence, never signal it.
             printf '%s\n' "test-browser: cannot verify the profile lock owner's launch generation. Browser state was preserved" >&2
             return 1
         fi
@@ -292,7 +294,7 @@ stop_browser() {
     esac
     rm -f "$PID_FILE" "$PORT_FILE" "$PROFILE_FILE" "$BIN_FILE" "$LOG_FILE" \
         "$START_FILE" "$WRAPPER_PID_FILE" "$WRAPPER_START_FILE" "$SUPERVISOR_PID_FILE" \
-        "$SUPERVISOR_START_FILE" "$LAUNCH_SESSION_FILE" "$CLEANUP_ERROR_FILE" "$LAUNCH_STOP_FILE"
+        "$SUPERVISOR_START_FILE" "$LAUNCH_SESSION_FILE" "$CLEANUP_ERROR_FILE" "$CLEANUP_OK_FILE" "$LAUNCH_STOP_FILE"
     rmdir "$STATE" 2>/dev/null || :
     rmdir "$STATE_ROOT" 2>/dev/null || :
     return "$cleanup_status"
