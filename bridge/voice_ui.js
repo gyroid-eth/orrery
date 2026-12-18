@@ -406,6 +406,8 @@
     }
   }
 
+  const speechExcerpt=text=>text.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
+
   function readAloud(session,text){
     if(!valid(session))return;
     session.ws.send('reply');
@@ -413,8 +415,7 @@
     const queue=session.speech?.queue;
     session.speech={clip:0,queue:Array.isArray(queue)?queue:[]};
     boundary(session,'playback');
-    const excerpt=text.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
-    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+excerpt);
+    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+speechExcerpt(text));
   }
 
   const MAX_SPEECH_QUEUE_ITEMS=8;
@@ -426,7 +427,7 @@
     let chars=queue.reduce((sum,item)=>sum+item.length,0);
     for(const raw of texts){
       if(queue.length>=MAX_SPEECH_QUEUE_ITEMS)break;
-      const item=raw.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
+      const item=speechExcerpt(raw);
       if(!item||chars+item.length>MAX_SPEECH_QUEUE_CHARS)break;
       queue.push(item);
       chars+=item.length;
@@ -554,6 +555,13 @@
         if(!state.marker)throw Error('Turn changed');
         continue;
       }
+      if(state.turnEnded){
+        // After a turn ends on the same page, scan only for an intervening human prompt.
+        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'){
+          newHuman=true;break;
+        }
+        continue;
+      }
       if(event.step_turn){
         const phase=event.step_turn.phase,turnId=event.step_turn.id??true;
         if(!state.matched){
@@ -568,13 +576,13 @@
             state.turnId=turnId;state.stepTurnOpen=true;progress=true;continue;
           }
           if(turnId===true||state.turnId===true||turnId!==state.turnId){
-            state.stepTurnOpen=false;state.sawTool=false;state.turnEnded=true;break;
+            state.stepTurnOpen=false;state.sawTool=false;state.turnEnded=true;continue;
           }
           state.stepTurnOpen=true;progress=true;continue;
         }
         if(phase==='end'||phase==='complete'){
           if(state.turnId===null||turnId===true||state.turnId===true||turnId===state.turnId){
-            state.stepTurnOpen=false;state.sawTool=false;state.turnEnded=true;break;
+            state.stepTurnOpen=false;state.sawTool=false;state.turnEnded=true;continue;
           }
           continue;
         }

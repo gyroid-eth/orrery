@@ -2270,9 +2270,97 @@ def test_converse_round1_boundary_guards():
         assert.equal(get('voiceStatus').textContent,'Listening');
         assert.ok(!ws.sent.some(s=>s.includes('Stale answer before user.')||s.includes('Queued part two.')));
 
-        // E) Fixed 90s deadline (NOT reset by tool progress) + hanging fetch abort + remote identity isolation.
-        // Note: otherAgent has act_state:'work' and same name 'Fixture', but different mail_instance_id;
-        // myAgent has act_state:'wait' so agentWorking must return false (no cross-machine leakage).
+        // D2) Same-page boundary + new user simultaneous arrival:
+        // (1) Initial page [start(t), user, oldAnswer, end(t), start(t_next), newUser] -> never speaks oldAnswer.
+        readyToServePages=false;
+        pages=[[
+          {id:'r2_st1',kind:'system',role:'system',step_turn:{id:'r2t1',phase:'start'}},
+          {id:'r2_u1',kind:'text',role:'user',text:''},
+          {id:'r2_a1',kind:'text',role:'assistant',text:'Initial old before boundary+user.'},
+          {id:'r2_et1',kind:'system',role:'system',step_turn:{id:'r2t1',phase:'end'}},
+          {id:'r2_st2',kind:'system',role:'system',step_turn:{id:'r2t2',phase:'start'}},
+          {id:'r2_u1_new',kind:'text',role:'user',text:'New user right after end'}
+        ]];
+        emit({generation:gen,text:'Boundary initial with end'});
+        await tick();
+        assert.ok(!ws.sent.some(s=>s.includes('Initial old before boundary+user.')));
+        assert.equal(get('voiceStatus').textContent,'Listening');
+
+        // (2) Initial page missing end: [start(t), user, oldAnswer, start(t_next), newUser] -> never speaks oldAnswer.
+        readyToServePages=false;
+        pages=[[
+          {id:'r2_st3',kind:'system',role:'system',step_turn:{id:'r2t3',phase:'start'}},
+          {id:'r2_u2',kind:'text',role:'user',text:''},
+          {id:'r2_a2',kind:'text',role:'assistant',text:'Initial old missing end.'},
+          {id:'r2_st4',kind:'system',role:'system',step_turn:{id:'r2t4',phase:'start'}},
+          {id:'r2_u2_new',kind:'text',role:'user',text:'New user after start'}
+        ]];
+        emit({generation:gen,text:'Boundary initial missing end'});
+        await tick();
+        assert.ok(!ws.sent.some(s=>s.includes('Initial old missing end.')));
+        assert.equal(get('voiceStatus').textContent,'Listening');
+
+        // (3) followTurn page [oldAnswer, end(t), start(t_next), newUser] and [oldAnswer, start(t_next), newUser]
+        //     must stop active speech, discard queue, and emit zero extra tts:say.
+        for(const withEnd of [true,false]){
+          readyToServePages=false;
+          const tid=withEnd?'r2t5':'r2t7', tidNext=withEnd?'r2t6':'r2t8';
+          pages=[[
+            {id:`${tid}_st`,kind:'system',role:'system',step_turn:{id:tid,phase:'start'}},
+            {id:`${tid}_u`,kind:'text',role:'user',text:''},
+            {id:`${tid}_a1`,kind:'text',role:'assistant',text:`Active ${tid}.`},
+            {id:`${tid}_tool`,kind:'tool',role:'assistant',text:'Read'},
+            {id:`${tid}_q`,kind:'text',role:'assistant',text:`Queued ${tid}.`}
+          ]];
+          emit({generation:gen,text:`Follow boundary ${tid}`});
+          await tick();
+          assert.equal(ws.sent.at(-1),`tts:say:Preston:Active ${tid}.`);
+          await audio(nextGen());
+          const tail=[
+            {id:`${tid}_old`,kind:'text',role:'assistant',text:`Late old ${tid}.`},
+            ...(withEnd?[{id:`${tid}_et`,kind:'system',role:'system',step_turn:{id:tid,phase:'end'}}]:[]),
+            {id:`${tidNext}_st`,kind:'system',role:'system',step_turn:{id:tidNext,phase:'start'}},
+            {id:`${tidNext}_unew`,kind:'text',role:'user',text:`Interrupt ${tid}`}
+          ];
+          pages.push(tail);
+          await new Promise(r=>nativeSetTimeout(r,350));
+          await tick();
+          nextGen();
+          assert.ok(source.stopped);
+          assert.equal(ws.sent.at(-1),'barge_in');
+          assert.ok(!ws.sent.some(s=>s.includes(`Late old ${tid}.`)||s.includes(`Queued ${tid}.`)));
+        }
+
+        // (4) No trailing user: [oldAnswer, end(t), start(t_next), otherAnswer] plays ONLY oldAnswer.
+        readyToServePages=false;
+        pages=[[
+          {id:'r2_st9',kind:'system',role:'system',step_turn:{id:'r2t9',phase:'start'}},
+          {id:'r2_u9',kind:'text',role:'user',text:''},
+          {id:'r2_a9',kind:'text',role:'assistant',text:'Only old answer.'},
+          {id:'r2_et9',kind:'system',role:'system',step_turn:{id:'r2t9',phase:'end'}},
+          {id:'r2_st10',kind:'system',role:'system',step_turn:{id:'r2t10',phase:'start'}},
+          {id:'r2_a10',kind:'text',role:'assistant',text:'Other turn answer.'}
+        ]];
+        emit({generation:gen,text:'No trailing user'});
+        await tick();
+        assert.equal(ws.sent.at(-1),'tts:say:Preston:Only old answer.');
+        await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();await tick();
+        assert.ok(!ws.sent.some(s=>s.includes('Other turn answer.')));
+
+        // E) Remote identity isolation with sawTool=false:
+        // otherAgent has act_state:'work' and same name 'Fixture', but different mail_instance_id;
+        // myAgent has act_state:'wait', so after tts:end with no tools, followTurn must stop immediately.
+        readyToServePages=false;
+        pages=[[{id:'iso_u',kind:'text',role:'user',text:''},{id:'iso_a',kind:'text',role:'assistant',text:'Isolated reply.'}]];
+        emit({generation:gen,text:'Identity isolation'});
+        await tick();
+        await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();await tick();
+        pages.push([{id:'iso_late',kind:'text',role:'assistant',text:'Should not poll after end.'}]);
+        await new Promise(r=>nativeSetTimeout(r,350));
+        await tick();
+        assert.ok(!ws.sent.some(s=>s.includes('Should not poll after end.')));
+
+        // Fixed 90s deadline (NOT reset by tool progress) + hanging fetch abort.
         readyToServePages=false;
         pages=[
           [{id:'u5',kind:'text',role:'user',text:''},{id:'a10',kind:'text',role:'assistant',text:'Checking...'},{id:'t10',kind:'tool',role:'assistant',text:'Bash'}]
@@ -2313,24 +2401,42 @@ def test_converse_round1_boundary_guards():
         assert.equal(get('voiceTalk')['aria-pressed'],'true');
         source.onended();emit({tts:'end',generation:gen});nextGen();await tick();
 
-        // F) Speech queue bounds: > 8 items and > 7200 chars are bounded.
+        // F) Speech queue bounds:
+        // (1) Item count cap: 1 first + 8 queued = 9 spoken from 11 short items (total chars << 7200).
         readyToServePages=false;
-        const many=Array.from({length:12},(_,i)=>({id:'q'+i,kind:'text',role:'assistant',text:`Seg${i}-`+'x'.repeat(1000)}));
-        pages=[[{id:'u7',kind:'text',role:'user',text:''},...many]];
-        emit({generation:gen,text:'Queue cap'});
+        const shortMany=Array.from({length:11},(_,i)=>({id:'qs'+i,kind:'text',role:'assistant',text:`Item${i}`}));
+        pages=[[{id:'u7a',kind:'text',role:'user',text:''},...shortMany]];
+        emit({generation:gen,text:'Queue count cap'});
         await tick();
-        let spokenCount=0;
+        let shortCount=0;
         while(ws.sent.at(-1).startsWith('tts:say:')){
-          spokenCount++;
+          shortCount++;
           await audio(nextGen());
           source.onended();
           emit({tts:'end',generation:gen});
           await tick();
         }
         nextGen();
-        // First item + at most 7 queued items (7200 chars / 1006 chars = 7 items) -> <= 8 total spoken, never all 12.
-        assert.ok(spokenCount>=2&&spokenCount<=8, 'spokenCount='+spokenCount);
-        assert.ok(!ws.sent.some(s=>s.includes('Seg11-')));
+        assert.equal(shortCount,9);
+        assert.ok(!ws.sent.some(s=>s.includes('Item9')||s.includes('Item10')));
+
+        // (2) Char cap (7200): 6 items * 1500 chars -> 1 first + 4 queued (6000 <= 7200; 5th would be 7500 > 7200) = 5 spoken.
+        readyToServePages=false;
+        const charMany=Array.from({length:6},(_,i)=>({id:'qc'+i,kind:'text',role:'assistant',text:`Char${i}-`+'x'.repeat(1494)}));
+        pages=[[{id:'u7b',kind:'text',role:'user',text:''},...charMany]];
+        emit({generation:gen,text:'Queue char cap'});
+        await tick();
+        let charCount=0;
+        while(ws.sent.at(-1).startsWith('tts:say:')){
+          charCount++;
+          await audio(nextGen());
+          source.onended();
+          emit({tts:'end',generation:gen});
+          await tick();
+        }
+        nextGen();
+        assert.equal(charCount,5);
+        assert.ok(!ws.sent.some(s=>s.includes('Char5-')));
 
         click('Close');
       }catch(e){
