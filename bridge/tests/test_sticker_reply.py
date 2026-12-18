@@ -106,9 +106,9 @@ function detachSession(name,remember){
   assert.equal(name,a.name);assert.equal(remember,manualDetached.has(name));detaches++;group=[];selected=null;
 }
 const trackPrompt=()=>({publish:none,cancel:none}),refusalLabel=()=>'',showToast=none;
-let approval=false,changed=false,sent=[],uploads=0,fetches=0,delivery='accepted';
+let approval=false,changed=false,sent=[],uploads=0,fetches=0,delivery='accepted',deliveryReason;
 const readerApproval={waiting:()=>pending,question:()=>approval,answerDraft:()=>assert.fail('never approve')};
-let requestComposerInput=async(target,message)=>{sent.push({target,message});return {status:delivery}};
+let requestComposerInput=async(target,message)=>{sent.push({target,message});return {status:delivery,reason:deliveryReason}};
 const OrreryPromptAttachments={upload:async(t,files)=>{
   assert.equal(t.session,'Example'); assert.equal(files[0].path,'/private/tmp/example file.pdf');
   assert.equal(t.sourceVersion,'1:2:3:4:5');
@@ -251,6 +251,10 @@ let rosterMailScope=null;
   assert.equal(sent[0].message.data,'[Sticker] A or B?\n\nUse A.\n\n./.orrery-input-files/abc.pdf');
   assert.equal(promptInput.value,'my unsent draft');assert.equal(promptFiles.entries[0].name,'unrelated');
   delivery='unknown';await check('unknown',{files:[]});assert.equal(sent.length,2);
+  deliveryReason='screen-changed-before-key';
+  await check('screen-changed-before-key',{files:[]});
+  assert.equal(sent.length,3);
+  deliveryReason=undefined;
   assert.equal(fetches,1);assert.equal(promptBusy,false);
   // No pane or tab at presentation. Only the user's send may attach.
   selected=null;group=[];delivery='accepted';sent=[];uploads=0;

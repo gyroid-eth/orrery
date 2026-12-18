@@ -32,7 +32,7 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 const REPLY_STATUSES: &[&str] = &[
     "accepted", "refused", "changed", "approval", "unknown", "unavailable", "cutover",
-    "invalid", "busy",
+    "invalid", "busy", "screen-changed-before-key",
 ];
 
 #[derive(Clone)]

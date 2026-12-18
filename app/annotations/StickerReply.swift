@@ -149,11 +149,19 @@ final class ReplyText: NSTextView {
     }
     override var needsPanelToBecomeKey: Bool { true }
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+    override func keyDown(with event:NSEvent) {
+        // Check before AppKit interprets Return. The IME may clear marked text
+        // during this very event, before insertNewline is dispatched.
+        guard (event.keyCode == 36 || event.keyCode == 76),
+              event.modifierFlags.intersection([.command,.option,.control,.shift]).isEmpty,
+              !hasMarkedText() else { super.keyDown(with:event); return }
+        if !event.isARepeat { submit?() }
+    }
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
         guard window?.firstResponder === self, event.modifierFlags.intersection([.command,.option,.control,.shift]) == .command,
               !hasMarkedText() else { return super.performKeyEquivalent(with:event) }
         switch event.charactersIgnoringModifiers {
-        case "\r": submit?()
+        case "\r", "\u{3}": if !event.isARepeat { submit?() }
         case "a": selectAll(nil)
         case "c": copy(nil)
         case "v": pasteAsPlainText(nil)
@@ -230,12 +238,12 @@ final class StickerReply: NSView, NSTextViewDelegate {
         input.textContainer?.containerSize = NSSize(width:input.frame.width,height:CGFloat.greatestFiniteMagnitude)
         input.delegate = self
         input.setAccessibilityLabel(StickerMask.shared.text("Reply to " + channel.agent))
-        input.toolTip = StickerMask.shared.text("Return for a new line. ⌘↵ to send.")
+        input.toolTip = StickerMask.shared.text("Return or ⌘↵ to send. Shift+Return for a new line.")
         scroll.documentView = input
         addSubview(scroll)
         send.isSend = true
         attach.symbol("paperclip", help:"Attach up to five files")
-        send.symbol("arrow.up", help:"Send reply (⌘↵)")
+        send.symbol("arrow.up", help:"Send reply (Return or ⌘↵)")
         send.setAccessibilityLabel(StickerMask.shared.text("Send reply to " + channel.agent))
         for button in [attach,send] { addSubview(button) }
         attach.invoke = { [weak self] in self?.chooseFiles() }
@@ -286,7 +294,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
     func redrawLabels() {
         let mask = StickerMask.shared
-        input.toolTip = mask.text("Return for a new line. ⌘↵ to send.")
+        input.toolTip = mask.text("Return or ⌘↵ to send. Shift+Return for a new line.")
         attach.refreshHint()
         send.refreshHint()
         input.setAccessibilityLabel(mask.text("Reply to " + channel.agent))
@@ -420,6 +428,8 @@ final class StickerReply: NSView, NSTextViewDelegate {
                 let reasons = ["busy":"Another message is being sent", "approval":"Review approval in Reader",
                                "changed":"Recipient changed. Check Reader.", "invalid":"Check the reply and files"]
                 self.refresh(reasons[status] ?? "Couldn’t send. Draft kept.")
+            case "screen-changed-before-key":
+                self.refresh("Key withheld. Check terminal draft.")
             default:
                 self.unconfirmed()
             }
