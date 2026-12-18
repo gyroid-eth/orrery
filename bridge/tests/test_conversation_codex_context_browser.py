@@ -23,7 +23,8 @@ def test_codex_injected_context_folds_but_literal_human_input_stays_visible(cock
        json.dumps(events) + ',provider:"codex",after:"end"});conversationView.open()')
     wait("document.querySelectorAll('.conversation-event').length===2")
     assert js("[...document.querySelectorAll('.conversation-human')].map(e=>e.getAttribute('aria-label'))") == ['You']
-    assert js("document.querySelector('.conversation-system-toggle').textContent") == '▸System notice'
+    assert js("document.querySelector('.conversation-system-toggle').textContent") == 'System notice'
+    assert js("!!document.querySelector('.conversation-system-toggle .conversation-tool-arrow svg')")
     assert js("document.querySelector('.conversation-system-detail').hidden")
     assert js("document.querySelector('.conversation-text').textContent") == ENVIRONMENT
     js("document.querySelector('.conversation-system-toggle').focus()")
