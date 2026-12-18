@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 import platform
 import shutil
-import stat
+import signal
+import tempfile
 import subprocess
 import sys
 import urllib.request
@@ -51,15 +52,8 @@ def detect():
     return "CPU-Light"
 
 
-class UnsafeCache(ValueError):
-    """Untrusted cache entries must never trigger a fallback or repair."""
-
-
-def check_entry(info, directory=False):
-    expected_type = stat.S_ISDIR if directory else stat.S_ISREG
-    if (not expected_type(info.st_mode) or info.st_uid != os.getuid()
-            or info.st_mode & 0o022 or (not directory and info.st_nlink != 1)):
-        raise UnsafeCache("Unexpected model cache permissions or type")
+UnsafeCache = setup.UnsafeEnvironment
+check_entry = setup.check_entry
 
 
 def checked_file(path, create=False):
@@ -113,7 +107,7 @@ def installation_lock():
         if os.path.lexists(lock_path):
             check_entry(lock_path.lstat())
         lock = checked_file(lock_path, create=True)
-    except (OSError, setup.UnsafeEnvironment) as exc:
+    except (OSError, UnsafeCache) as exc:
         raise UnsafeCache("Invalid cache or lock") from exc
     with lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -134,23 +128,18 @@ def model(profile):
         except OSError as exc:
             raise UnsafeCache("Unreadable cached model") from exc
         return target
-    staging = ROOT / (profile + ".partial")
-    if os.path.lexists(staging):
-        check_entry(staging.lstat(), directory=True)
-        shutil.rmtree(staging)
-    staging.mkdir(mode=0o700)
-    try:
-        base = f"https://huggingface.co/{repo}/resolve/{revision}/"
-        for name, entry in required.items():
-            with urllib.request.urlopen(base + name, timeout=45) as src, (staging / name).open("xb") as dest:
-                os.fchmod(dest.fileno(), 0o600)
-                verify(src, entry, dest)
-        with (staging / ".revision").open("xb") as marker:
-            os.fchmod(marker.fileno(), 0o600)
-            marker.write(revision.encode())
-        staging.rename(target)
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
+    staging = Path(tempfile.mkdtemp(dir=ROOT, prefix=profile + "-", suffix=".partial"))
+    base = f"https://huggingface.co/{repo}/resolve/{revision}/"
+    for name, entry in required.items():
+        with urllib.request.urlopen(base + name, timeout=45) as src, (staging / name).open("xb") as dest:
+            os.fchmod(dest.fileno(), 0o600)
+            verify(src, entry, dest)
+    with (staging / ".revision").open("xb") as marker:
+        os.fchmod(marker.fileno(), 0o600)
+        marker.write(revision.encode())
+    if os.path.lexists(target):
+        raise UnsafeCache("Model directory already exists")
+    staging.rename(target)
     return target
 
 
@@ -225,23 +214,28 @@ def launch(profile):
         return
     python, env = setup.runtime(setup.environment(ROOT, profile), profile)
     emit(loading=profile)
-    os.execve(python, [python, "-s", str(Path(__file__).resolve()), "worker", "--profile", profile], env)
+    os.execve(python, [python, "-B", "-s", str(Path(__file__).resolve()), "worker", "--profile", profile], env)
 
 
 def worker(profile):
     try:
         transcribe = recognizer(profile)
+        emit(ready=profile)
+        while line := sys.stdin.buffer.readline():
+            generation, length = map(int, line.split())
+            pcm = sys.stdin.buffer.read(length)
+            emit(generation=generation, text=transcribe(pcm))
+    except UnsafeCache:
+        raise
     except Exception:
         if profile == "CPU-Light":
             raise
-        emit(fallback="Accelerator unavailable. Switching to CPU-Light.")
-        launch("CPU-Light")
-        return
-    emit(ready=profile)
-    while line := sys.stdin.buffer.readline():
-        generation, length = map(int, line.split())
-        pcm = sys.stdin.buffer.read(length)
-        emit(generation=generation, text=transcribe(pcm))
+        # A fresh session discards all queued PCM, including the failed turn.
+        emit(restart_cpu=True)
+
+
+def install_timeout(*_):
+    raise TimeoutError("Voice installation exceeded 30 minutes")
 
 
 def main(argv=None):
@@ -253,13 +247,19 @@ def main(argv=None):
     old = os.umask(0o077)
     try:
         if args.action == "install":
-            provision(profile, False)
+            previous = signal.signal(signal.SIGALRM, install_timeout)
+            signal.alarm(1800)
+            try:
+                provision(profile, False)
+            finally:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, previous)
             print(ROOT / profile)
         elif args.action == "launch":
             launch(profile)
         else:
             worker(profile)
-    except (UnsafeCache, setup.UnsafeEnvironment):
+    except UnsafeCache:
         if args.action == "install":
             raise
         emit(error="Voice cache verification failed · Use text")

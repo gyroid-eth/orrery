@@ -2,7 +2,7 @@
 
 [日本語](../voice.md)
 
-Select one active local agent in Cockpit and click the microphone. Confirm that transcripts go automatically to the selected agent's provider, click Allow in the dock, then grant microphone access. This browser remembers consent to send transcripts until you clear site data. Captions are the default. Click the speaker and consent separately to enable local Web Speech for this session. Declining keeps captions on. Speak when Listening appears and pause for about 0.8 seconds. Recognition errors and background conversations can reach the agent without review.
+Select one active local agent in Cockpit and click the microphone. Confirm that transcripts go automatically to the selected agent's provider, click Allow in the dock, then grant microphone access. Consent applies only to the current page, agent session and provider. Reloading the page, switching destinations or using an unidentified provider requires confirmation again. Captions are the default. Click the speaker and consent separately to enable local Web Speech for this session. Declining keeps captions on. Speak when Listening appears and pause for about 0.8 seconds. Recognition errors and background conversations can reach the agent without review.
 
 - Microphone transmission pauses during playback. Click the bar or press Esc to stop playback. Agent work continues. Wait for Listening before speaking again.
 - Close with ×, the microphone, or Esc outside playback. Your draft and recipient stay in place. Close before switching panes.
@@ -31,7 +31,11 @@ python3 bridge/voice_profiles.py install
 python3 bridge/voice_profiles.py install --profile CPU-Light
 ```
 
-Use the same Python major and minor version as the backend. Setup uses uv when available and falls back to standard venv and pip. Environments live under `~/.cache/orrery/voice/venv-<profile>-<Python version>` and models under `~/.cache/orrery/voice/<profile>`. Startup checks ownership, permissions, model revision and hashes. Invalid entries stop setup without automatic repair. To uninstall, close voice and remove the two directories shown in Details using your file manager.
+Use the same Python major and minor version as the backend. Setup uses uv when available and falls back to standard venv and pip. Environments live under `~/.cache/orrery/voice/venv-<profile>-<Python version>-<spec hash>` and models under `~/.cache/orrery/voice/<profile>`. Before running the interpreter, setup checks ownership and permissions, the Python binary and configuration, library contents, direct package versions, model revision and hashes. Invalid environments remain untouched. A changed package specification creates a separate environment and leaves earlier versions in place. To uninstall, close voice and remove the two directories shown in Details using your file manager.
+
+During setup, each progress update allows up to 30 minutes for the next step. The CLI allows 30 minutes for the entire installation. Cancelling can leave a `.partial` directory. Retrying creates a fresh directory. Stop all sessions and installers before removing unwanted older versions or interrupted downloads.
+
+If MLX or CUDA fails to load or transcribe, choose **Restart on CPU** to start CPU-Light. Confirm installation if needed. Repeat the failed turn once Listening appears. Voice never replays failed audio, and verification errors do not trigger this fallback.
 
 ## Scope
 
@@ -39,4 +43,4 @@ Use a browser with microphone access, AudioWorklet and a local English or Japane
 
 Claude, Codex, dsh, Hermes and Antigravity share the composer route. Voice requires accessible Reader history before sending. It matches the next user record against the transcript and reads the last assistant text on the first matching reply page, up to 1,800 characters. An intervening prompt or Mail record suppresses playback. Multiple recipients, remote agents and approvals are unsupported.
 
-One window per backend can use voice. Disconnecting or spending five minutes without speech or replies ends the worker. With voice off there is no voice process or polling. Downloaded models remain on disk.
+One window per backend can use voice. After setup, disconnecting or spending five minutes without speech or replies ends the worker. With voice off there is no voice process or polling. Downloaded models remain on disk.

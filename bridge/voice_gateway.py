@@ -56,15 +56,16 @@ class Gateway:
         else:
             self.busy = True
             try:
-                await session(ws)
+                await session(ws, cpu=request.query.get("profile") == "CPU-Light")
             finally:
                 self.busy = False
         return ws
 
 
-async def session(ws):
+async def session(ws, *, cpu=False):
+    args = ["--profile", "CPU-Light"] if cpu else []
     process = await asyncio.create_subprocess_exec(
-        sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", start_new_session=True,
+        sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL)
     loop = asyncio.get_running_loop()

@@ -4,8 +4,8 @@
   const el=id=>document.getElementById('voice'+id);
   const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Stop'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  const consent=el('Consent'),micKey='oc-voice-transcripts-v1';
-  let live=null,pending=null;
+  const consent=el('Consent');
+  let live=null,pending=null,approved=null;
 
   function showDetails(info){
     const facts=el('Facts');
@@ -69,6 +69,13 @@
     return target;
   }
 
+  function recipient(target){
+    const agent=currentAgentNamed(target.session);
+    const provider=agent?.provider;
+    return typeof provider==='string'&&provider.trim()
+      ?JSON.stringify([target.session,target.incarnation,agent.harness||agent.program,provider]):null;
+  }
+
   function display(state,text=''){
     el('Status').textContent=state;
     el('Caption').textContent=OrreryDemo.mask(text);
@@ -128,7 +135,7 @@
 
   function valid(session){
     if(live!==session)return false;
-    if(!sameSteerTarget(session.target,selected())||session.revision!==promptRecipientRevision){
+    if(!sameSteerTarget(session.target,selected())||session.recipient!==recipient(session.target)||session.revision!==promptRecipientRevision){
       close('Voice closed · Recipient changed');
       return false;
     }
@@ -209,8 +216,8 @@
     }finally{session.pending=false;}
   }
 
-  async function begin(target){
-    const session=live={target,revision:promptRecipientRevision,abort:new AbortController(),generation:0,tail:36};
+  async function begin(target,cpu=false){
+    const session=live={target,recipient:recipient(target),revision:promptRecipientRevision,abort:new AbortController(),generation:0,tail:36};
     start.setAttribute('aria-pressed','true');
     start.title='Close voice';
     start.setAttribute('aria-label',start.title);
@@ -242,7 +249,7 @@
       const {ticket}=await response.json();
       if(!valid(session))return;
       const node=session.node=new AudioWorkletNode(context,'voice-capture');
-      const ws=session.ws=new WebSocket('ws://'+location.host+'/voice/ws');
+      const ws=session.ws=new WebSocket('ws://'+location.host+'/voice/ws'+(cpu?'?profile=CPU-Light':''));
       ws.onopen=()=>{if(live===session)ws.send(ticket);};
       ws.onerror=()=>{if(live===session)close('Voice connection failed · Use text');};
       ws.onclose=()=>{if(live===session)close('Voice unavailable · Use text');};
@@ -265,7 +272,17 @@
             },true);
           }else display(event.progress);
         }
-        if(event.fallback){session.ready=false;showToast(event.fallback,true);}
+        if(event.restart_cpu){
+          close();
+          ask('Accelerator failed. Restart on CPU and repeat your last turn?',()=>{
+            if(!sameSteerTarget(target,selected())||session.recipient!==recipient(target)){
+              showToast('Recipient changed · Start again',true);return;
+            }
+            requestStart(target,true);
+          });
+          el('Allow').textContent='Restart on CPU';
+          return;
+        }
         if(event.loading){
           clearTimeout(session.deadline);
           session.deadline=setTimeout(timeout,300000);
@@ -319,15 +336,20 @@
     if(live||pending){close();return;}
     const target=selected();
     if(!target){showToast('Select one active local agent',true);return;}
-    let allowed=false;
-    try{allowed=localStorage.getItem(micKey)==='yes';}catch{}
-    if(allowed)return begin(target);
-    ask("Auto-send transcripts to this agent's provider?",()=>{
-      if(!sameSteerTarget(target,selected())){showToast('Recipient changed · Start again',true);return;}
-      try{localStorage.setItem(micKey,'yes');}catch{}
-      void begin(target);
-    });
+    return requestStart(target,false);
   };
+  function requestStart(target,cpu){
+    const key=recipient(target);
+    if(key&&key===approved)return begin(target,cpu);
+    approved=null;
+    ask("Auto-send transcripts to this agent's provider?",()=>{
+      if(!sameSteerTarget(target,selected())||key!==recipient(target)){
+        showToast('Recipient changed · Start again',true);return;
+      }
+      approved=key;
+      void begin(target,cpu);
+    });
+  }
   el('Close').onclick=event=>{event.stopPropagation();close();};
   dock.onclick=event=>{if(live&&!el('Details').contains(event.target))interrupt(live);};
   window.addEventListener('keydown',event=>{
@@ -336,5 +358,5 @@
       if(pending)cancel();else if(live.speech)interrupt(live);else close();
     }
   },true);
-  window.addEventListener('pagehide',()=>close());
+  window.addEventListener('pagehide',()=>{approved=null;close();});
 })();

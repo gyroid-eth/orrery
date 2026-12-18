@@ -260,8 +260,9 @@ def test_inline_consent_and_startup_cleanup(stall):
     global.promptRecipients={names:[],hasRemote:()=>false};
     global.promptRecipientRevision=0;
     global.activeRemoteTab=()=>null;
-    global.captureComposerTarget=()=>({session:'Fixture',incarnation:'bound'});
-    global.currentAgentNamed=()=>({running:true,program:'codex'});
+    let name='Fixture',provider='one';
+    global.captureComposerTarget=()=>({session:name,incarnation:'bound'});
+    global.currentAgentNamed=()=>({running:true,program:'codex',provider});
     global.sameSteerTarget=()=>true;
     global.AudioContext=class{
       audioWorklet={addModule:async()=>{}};
@@ -278,7 +279,7 @@ def test_inline_consent_and_startup_cleanup(stall):
     }}});
     const ticket=process.argv[1]==='ticket';
     global.fetch=async()=>ticket?new Promise(()=>{}):{ok:true,json:async()=>({ticket:'sample'})};
-    global.WebSocket=class{sent=[];constructor(){ws=this}send(s){this.sent.push(s)}close(){socketClosed=true}};
+    global.WebSocket=class{sent=[];constructor(url){ws=this;this.url=url}send(s){this.sent.push(s)}close(){socketClosed=true}};
     require('./voice_ui.js');
     const click=name=>get('voice'+name).onclick({stopPropagation(){}});
     click('Start');
@@ -287,7 +288,7 @@ def test_inline_consent_and_startup_cleanup(stall):
     assert.ok(get('voiceDock').hidden&&!saved.size&&!requests);
     click('Start');
     click('Allow');
-    assert.equal(saved.size,1);
+    assert.equal(saved.size,0);
     setImmediate(async()=>{
       assert.equal(requests,1);
       assert.equal(stopped,false);
@@ -325,7 +326,46 @@ def test_inline_consent_and_startup_cleanup(stall):
           await click('Start');
           assert.equal(requests,2);
           assert.equal(get('voiceConsent').hidden,true);
+          const failed=ws;
+          ws.onmessage({data:JSON.stringify({restart_cpu:true})});
+          assert.equal(get('voiceAllow').textContent,'Restart on CPU');
+          assert.equal(requests,2);
+          click('Allow');
+          await new Promise(resolve=>setImmediate(resolve));
+          assert.ok(ws.url.endsWith('?profile=CPU-Light'));
+          assert.equal(requests,3);
+          assert.deepEqual(failed.sent,[]);
+          assert.deepEqual(ws.sent,[]);
           click('Close');
+          delete require.cache[require.resolve('./voice_ui.js')];
+          require('./voice_ui.js');
+          click('Start');
+          assert.equal(get('voiceConsent').hidden,false);
+          click('Allow');
+          await new Promise(resolve=>setImmediate(resolve));
+          click('Close');
+          provider='two';
+          click('Start');
+          assert.equal(get('voiceConsent').hidden,false);
+          click('Cancel');
+          click('Start');
+          assert.equal(get('voiceConsent').hidden,false);
+          click('Allow');
+          await new Promise(resolve=>setImmediate(resolve));
+          click('Close');
+          name='Second';
+          click('Start');
+          assert.equal(get('voiceConsent').hidden,false);
+          click('Cancel');
+          provider=null;
+          click('Start');
+          click('Allow');
+          await new Promise(resolve=>setImmediate(resolve));
+          click('Close');
+          click('Start');
+          assert.equal(get('voiceConsent').hidden,false);
+          click('Cancel');
+          assert.equal(saved.size,0);
         }
       }else deadline();
       assert.ok(stopped&&closed&&get('voiceDock').hidden);
@@ -362,7 +402,8 @@ def test_private_install_and_manifest(tmp_path, monkeypatch, profile):
         (folder / ".packages").write_bytes(voice_setup.fingerprint(selected))
         (folder / ".packages").chmod(0o600)
     monkeypatch.setattr(voice_setup, "build", build)
-    monkeypatch.setattr(voice_setup, "probe", lambda *args: True)
+    monkeypatch.setattr(voice_setup, "static_check", lambda _, p: voice_setup.fingerprint(p))
+    monkeypatch.setattr(voice_setup, "probe", lambda *args: pytest.fail("unexpected probe"))
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
     assert voice_profiles.provision(profile, True)
     voice_profiles.main(["install", "--profile", profile])
@@ -381,7 +422,7 @@ def test_private_install_and_manifest(tmp_path, monkeypatch, profile):
 
 def test_wsl_wheels(tmp_path, monkeypatch):
     wsl = tmp_path / "wsl"
-    wsl.mkdir()
+    wsl.mkdir(mode=0o700)
     monkeypatch.setattr(voice_setup, "WSL_LIB", wsl)
     monkeypatch.setattr(voice_profiles.platform, "system", lambda: "Linux")
     monkeypatch.setattr(voice_profiles.shutil, "which", lambda name: None)
@@ -403,5 +444,155 @@ def test_wsl_wheels(tmp_path, monkeypatch):
                      "site-packages", "nvidia", name, "lib"):
             current /= item
             current.mkdir(mode=0o700, exist_ok=True)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "wrong:../another")
     _, env = voice_setup.runtime(folder, "CUDA")
+    assert "wrong" not in env["LD_LIBRARY_PATH"] and ".." not in env["LD_LIBRARY_PATH"]
     assert all(path in env["LD_LIBRARY_PATH"] for path in ("cublas/lib", "cudnn/lib", str(wsl)))
+    link = tmp_path / "alias"
+    link.symlink_to(wsl)
+    monkeypatch.setattr(voice_setup, "WSL_LIB", link)
+    assert str(link) not in voice_setup.runtime(folder, "CUDA")[1]["LD_LIBRARY_PATH"]
+
+
+def make_environment(folder):
+    import shutil
+    folder.mkdir(mode=0o700)
+    (folder / "bin").mkdir(mode=0o700)
+    shutil.copyfile(voice_setup.BASE, folder / "bin/python")
+    (folder / "bin/python").chmod(0o700)
+    cfg = folder / "pyvenv.cfg"
+    cfg.write_text(f"home = {voice_setup.BASE.parent}\ninclude-system-site-packages = false\n")
+    cfg.chmod(0o600)
+    site = folder / "lib" / ("python" + voice_setup.VERSION) / "site-packages"
+    for path in (folder / "lib", site.parent, site):
+        path.mkdir(mode=0o700)
+    for spec in voice_setup.PACKAGES["CPU-Light"]:
+        name, version = spec.split("==")
+        package = site / name.replace("-", "_")
+        package.mkdir(mode=0o700)
+        (package / "__init__.py").touch(mode=0o600)
+        metadata = site / (name + ".dist-info")
+        metadata.mkdir(mode=0o700)
+        record = metadata / "METADATA"
+        record.write_text(f"Name: {name}\nVersion: {version}\n")
+        record.chmod(0o600)
+    marker = folder / ".packages"
+    marker.write_bytes(voice_setup.static_check(folder, "CPU-Light"))
+    marker.chmod(0o600)
+    return site
+
+
+@pytest.mark.parametrize("change", ["python", "config", "link", "version", "module", "manifest"])
+def test_static_environment_guard(tmp_path, monkeypatch, change):
+    profile = "CPU-Light"
+    folder = voice_setup.environment(tmp_path, profile)
+    site = make_environment(folder)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("executed cached Python"))
+    assert voice_setup.installed(folder, profile)
+    if change == "python":
+        (folder / "bin/python").write_bytes(b"not the base")
+    elif change == "config":
+        (folder / "pyvenv.cfg").write_text("home = .\ninclude-system-site-packages = true")
+    elif change == "link":
+        (site / "numpy/other.so").symlink_to(voice_setup.BASE)
+    elif change == "version":
+        (site / "numpy.dist-info/METADATA").write_text("Name: numpy\nVersion: 0")
+    elif change == "module":
+        (site / "numpy/__init__.py").write_text("changed")
+    else:
+        (folder / ".packages").write_bytes(b"stale")
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        voice_setup.installed(folder, profile)
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        voice_setup.build(folder, profile, print)
+    monkeypatch.setitem(voice_setup.PACKAGES, profile, ("numpy==0",))
+    assert voice_setup.environment(tmp_path, profile) != folder
+    assert folder.is_dir()
+
+
+@pytest.mark.parametrize("uv", [None, "/opt/bin/uv"])
+def test_isolated_installer(tmp_path, monkeypatch, uv):
+    import shutil
+    for key in ("PIP_TARGET", "UV_PROJECT_ENVIRONMENT", "PYTHONPATH", "VIRTUAL_ENV",
+                "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+        monkeypatch.setenv(key, "untrusted")
+    monkeypatch.setattr(shutil, "which", lambda name: uv)
+    seen = []
+    def run(command, *, env, cwd, **kwargs):
+        assert not list(Path(cwd).iterdir())
+        assert "untrusted" not in env.values()
+        if uv:
+            assert "--no-config" in command
+        elif seen:
+            assert "--isolated" in command
+        seen.append(command)
+        if len(seen) == 1:
+            binary = Path(command[-1]) / "bin"
+            binary.mkdir(mode=0o700)
+            shutil.copyfile(voice_setup.BASE, binary / "python")
+            (binary / "python").chmod(0o700)
+        else:
+            raise TimeoutError
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(TimeoutError):
+        voice_setup.build(tmp_path / "env", "CPU-Light", lambda _: None)
+    assert len(seen) == 2
+    assert len(list(tmp_path.glob("*.partial"))) == 1
+
+
+@pytest.mark.parametrize("profile", ["MLX", "CUDA"])
+@pytest.mark.parametrize("stage", ["load", "transcribe", "unsafe"])
+def test_cpu_restart_is_explicit(monkeypatch, profile, stage):
+    from types import SimpleNamespace
+    audio = io.BytesIO(b"0 2\nab0 2\ncd")
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=audio))
+    events = []
+    monkeypatch.setattr(voice_profiles, "emit", lambda **kw: events.append(kw))
+    def broken(_):
+        if stage == "unsafe":
+            raise voice_profiles.UnsafeCache()
+        raise MemoryError
+    monkeypatch.setattr(voice_profiles, "recognizer", broken if stage == "load" else lambda _: broken)
+    if stage == "unsafe":
+        with pytest.raises(voice_profiles.UnsafeCache):
+            voice_profiles.worker(profile)
+        assert not any("restart_cpu" in event for event in events)
+    else:
+        voice_profiles.worker(profile)
+        assert events[-1] == {"restart_cpu": True}
+        assert audio.read().endswith(b"0 2\ncd")
+        assert not any("text" in event for event in events)
+
+
+def test_cancel_setup_releases_descendant_lock(monkeypatch, tmp_path):
+    import fcntl
+    async def run():
+        lock = tmp_path / "installer.lock"
+        spawn = asyncio.create_subprocess_exec
+        async def fixture(*args, **kwargs):
+            child = """import fcntl,sys,time
+lock=open(sys.argv[1],'w')
+fcntl.flock(lock,fcntl.LOCK_EX)
+print('{"progress":"Installing"}', flush=True)
+time.sleep(15)
+"""
+            return await spawn(sys.executable, "-c",
+                               "import subprocess,sys; subprocess.run([sys.executable,'-c',*sys.argv[1:]])",
+                               child, str(lock), **kwargs)
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
+        started = asyncio.Event()
+        class Socket:
+            async def send_json(self, event):
+                assert event.get("progress") == "Installing"
+                started.set()
+            async def close(self):
+                pass
+            async def __aiter__(self):
+                await started.wait()
+                if False:
+                    yield
+        await asyncio.wait_for(voice_gateway.session(Socket()), 4)
+        assert started.is_set()
+        with lock.open("r") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    asyncio.run(run())
