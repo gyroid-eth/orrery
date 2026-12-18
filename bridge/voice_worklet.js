@@ -6,15 +6,22 @@ class VoiceCapture extends AudioWorkletProcessor {
     this.generation=0;
     this.index=0;
     this.port.onmessage=({data})=>{
+      if(data.mode==='pause'&&['peak','monitor','pending'].includes(this.mode)){
+        this.port.postMessage({peak:this.peak});
+      }
       this.generation=data.generation;
       // Start decay timing on a fresh frame, preserving only complete PCM.
       this.phase=this.sum=this.count=this.energy=this.index=0;
       if(data.mode==='confirm'&&this.mode==='pending'){
+        // Both timestamps use the same AudioContext clock.
+        const latency=Math.round(1000*(data.stoppedAt-this.onset));
+        this.port.postMessage({peak:this.peak,latency:Math.max(0,Math.min(60000,latency))});
         this.mode='confirm';
         this.after=0;
         this.loud=0;
         return;
       }
+      this.peak=0;
       this.mode=data.mode;
       this.clip=data.clip;
       this.ring=[];
@@ -39,9 +46,16 @@ class VoiceCapture extends AudioWorkletProcessor {
       const x=Math.min(1,Math.max(-1,this.sum/this.count));
       this.sum=this.count=0;
       this.energy+=x*x;
-      this.frame.setInt16(1+2*this.index++,Math.round(x*32767),true);
-      if(this.index===320){
+      if(this.mode!=='peak')this.frame.setInt16(1+2*this.index,Math.round(x*32767),true);
+      if(++this.index===320){
         const level=Math.sqrt(this.energy/320);
+        if(this.mode==='peak'||this.mode==='monitor'||this.mode==='pending'){
+          this.peak=Math.max(this.peak,level);
+          if(this.mode==='peak'){
+            this.energy=this.index=0;
+            continue;
+          }
+        }
         this.frame.setUint8(0,level>0.018?1:0);
         let reuse;
         if(this.mode==='monitor'){
@@ -56,6 +70,8 @@ class VoiceCapture extends AudioWorkletProcessor {
           this.windowBits=((this.windowBits<<1)|voiced)&0xfff;
           if(voiced&&this.loud>=10&&(this.windowBits&0x800)){
             this.ring=this.ring.slice(this.cursor).concat(this.ring.slice(0,this.cursor));
+            // The oldest frame of the 12-frame window is always voiced.
+            this.onset=currentTime+(i+1)/sampleRate-0.240;
             this.mode='pending';
             this.port.postMessage({detected:true,generation:this.generation,clip:this.clip});
           }

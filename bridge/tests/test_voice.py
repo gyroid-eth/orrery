@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import io
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -43,6 +44,24 @@ def test_persona_voices():
     assert.equal(resolve('Custom@Tesla'),'Preston');
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+def test_playback_logging(capsys):
+    normal = dict(event="playback_end", aec=False, peak_rms=0.123456)
+    stopped = dict(normal, event="barge_in_stop", aec=True, latency_ms=252)
+    for record in (stopped, normal):
+        assert voice_gateway.log_playback("metrics:" + json.dumps(record))
+        assert capsys.readouterr().err == "[orrery voice] " + json.dumps(dict(record, peak_rms=0.1235)) + "\n"
+    invalid = [dict(normal, event="private"), dict(normal, extra="private"),
+               dict(normal, aec=1), dict(normal, latency_ms=0), dict(normal, event="barge_in_stop")]
+    invalid += [dict(normal, peak_rms=x) for x in (True, "private", -1, 1.001, float("inf"), float("nan"))]
+    invalid += [dict(stopped, latency_ms=x) for x in (False, "private", -1, 60001, 1.0)]
+    for record in invalid:
+        assert not voice_gateway.log_playback("metrics:" + json.dumps(record))
+    assert not voice_gateway.log_playback("metrics:" + " " * 1024 + json.dumps(normal))
+    assert not voice_gateway.log_playback('metrics:{"event":"private",' + json.dumps(normal)[1:])
+    assert not voice_gateway.log_playback("metrics:private")
+    assert not capsys.readouterr().err
 
 
 def test_capture_frames():
@@ -380,6 +399,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
     global.currentAgentNamed=()=>({running:true,program:'codex',provider});
     global.sameSteerTarget=()=>true;
     global.AudioContext=class{
+      get currentTime(){return global.currentTime+0.032}
       audioWorklet={addModule:async()=>{if(mode==='worklet')fail('NotAllowedError')}};
       createMediaStreamSource(){
         return {connect(){if(mode==='connect')throw Error('disconnected')}};
@@ -394,7 +414,10 @@ def test_direct_toggles_and_startup_cleanup(stall):
     require('./voice_worklet.js');
     const processor=new Capture();
     const feed=(n,level=0.1)=>{
-      for(let i=0;i<n;i++)processor.process([[new Float32Array(320).fill(level)]]);
+      for(let i=0;i<n;i++){
+        processor.process([[new Float32Array(320).fill(level)]]);
+        global.currentTime+=0.020;
+      }
     };
     global.AudioWorkletNode=class{
       port={postMessage:data=>processor.port.onmessage({data})};
@@ -402,7 +425,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
       disconnect(){}
     };
     const track={stop(){stopped=true}};
-    if(!mode.endsWith('-party'))track.getSettings=()=>({echoCancellation:!mode.endsWith('-local')});
+    if(!mode.endsWith('-party'))track.getSettings=()=>({echoCancellation:!mode.endsWith('-local')&&!mode.endsWith('-before')});
     Object.defineProperty(global,'navigator',{value:{mediaDevices:{
       getUserMedia:async()=>{requests++;if(mode.startsWith('Not'))fail(mode);return {getTracks:()=>[track],getAudioTracks:()=>[track]}}
     }}});
@@ -678,7 +701,13 @@ def test_direct_toggles_and_startup_cleanup(stall):
             source.onended();
             feed(20);
             assert.equal(processor.ring.length,0);
-            assert.equal(ws.sent.length,before+1);
+            assert.equal(ws.sent.length,before+2);
+            assert.ok(ws.sent[before].startsWith('metrics:'));
+            const report=JSON.parse(ws.sent[before].slice(8));
+            assert.deepEqual(Object.keys(report),['event','aec','peak_rms']);
+            assert.equal(report.event,'playback_end');
+            assert.equal(report.aec,route!=='before');
+            assert.ok(Math.abs(report.peak_rms-0.1)<1e-6);
             assert.equal(ws.sent.at(-1),'tts:next');
             emit({tts:'end',generation:2});
             assert.equal(get('voiceStatus').textContent,'Listening');
@@ -716,25 +745,31 @@ def test_direct_toggles_and_startup_cleanup(stall):
             feed(2,0.008);
             feed(6,0.05);
             assert.ok(source.stopped);
+            assert.ok(ws.sent[before].startsWith('metrics:'));
+            const report=JSON.parse(ws.sent[before].slice(8));
+            assert.equal(report.event,'barge_in_stop');
+            assert.equal(report.aec,true);
+            assert.equal(report.latency_ms,252);
+            assert.ok(Math.abs(report.peak_rms-0.05)<1e-6);
             assert.equal(ws.sent.at(-1),'barge_in');
-            assert.equal(ws.sent.length,before+1);
+            assert.equal(ws.sent.length,before+2);
             if(mode.includes('-codex-')){
               feed(11,0);
-              assert.equal(ws.sent.length,before+1);
+              assert.equal(ws.sent.length,before+2);
             }else if(mode.includes('-claude-')){
               keydown({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});
               feed(10);
-              assert.equal(ws.sent.length,before+2);
+              assert.equal(ws.sent.length,before+3);
               assert.equal(ws.sent.at(-1),'barge_in');
             }else{
               feed(5,0);
               feed(2,0.038);
               feed(2,0.01);
               feed(1,0.038);
-              assert.equal(ws.sent.length,before+1);
+              assert.equal(ws.sent.length,before+2);
               feed(1);
-              assert.equal(ws.sent.length,before+24);
-              assert.equal(new DataView(ws.sent[before+1]).getInt16(1,true),1245);
+              assert.equal(ws.sent.length,before+25);
+              assert.equal(new DataView(ws.sent[before+2]).getInt16(1,true),1245);
             }
             assert.equal(get('voiceStatus').textContent,'Listening');
             click('Close');
@@ -1516,7 +1551,7 @@ def test_speech_private_input(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("stop", ["barge_in", "tts:off", "invalid"])
-def test_converse_gateway_interrupt_and_limits(monkeypatch, tmp_path, stop):
+def test_converse_gateway_interrupt_and_limits(monkeypatch, tmp_path, stop, capsys):
     import fcntl
     async def run():
         gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
@@ -1600,6 +1635,7 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
             await ws.send_str("tts:say:Preston:" + "あ" * 1800)
             audio = await asyncio.wait_for(ws.receive_bytes(), 1.5)
             assert audio[:8] == (3).to_bytes(4, "big") + b"RIFF"
+            await ws.send_str('metrics:{"event":"playback_end","aec":false,"peak_rms":0.1}')
             assert stalled.returncode is not None
             with marker.open() as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1609,9 +1645,14 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
                 assert int.from_bytes(data[28:32], "little") == rate
                 await ws.send_str("tts:next")
             assert (await ws.receive_json())["tts"] == "end"
+            assert capsys.readouterr().err.count("[orrery voice]") == 1
+            await ws.send_str('metrics:{"event":"barge_in_stop","aec":true,"peak_rms":0.0478,"latency_ms":252}')
             for text in ("x" * 1800, "x" * 1798 + "\U0001f600"):
                 await ws.send_str("tts:say:Preston:" + text)
                 assert (await ws.receive_bytes())[4:8] == b"RIFF"
+            assert capsys.readouterr().err == (
+                '[orrery voice] {"event": "barge_in_stop", "aec": true, "peak_rms": 0.0478, "latency_ms": 252}\n'
+            )
             if stop == "invalid":
                 await ws.send_str("tts:say:../bad:hello")
                 assert (await ws.receive()).type == WSMsgType.CLOSE

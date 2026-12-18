@@ -25,6 +25,39 @@ MAX_BYTES = 300 * 16_000 * 2  # Five minutes of mono PCM16.
 MIN_VOICED = 3
 
 
+def log_playback(message):
+    """Only the two fixed playback records may reach stderr."""
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError
+        return obj
+
+    if len(message.encode("utf-8")) > 1024:
+        return False
+    try:
+        data = json.loads(message.removeprefix("metrics:"), object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    event, aec, peak = data.get("event"), data.get("aec"), data.get("peak_rms")
+    if event not in ("barge_in_stop", "playback_end") or type(aec) is not bool:
+        return False
+    if type(peak) not in (int, float) or not 0 <= peak <= 1:
+        return False
+    record = dict(event=event, aec=aec, peak_rms=round(float(peak), 4))
+    if event == "barge_in_stop":
+        latency = data.get("latency_ms")
+        if type(latency) is not int or not 0 <= latency <= 60000:
+            return False
+        record["latency_ms"] = latency
+    if record.keys() != data.keys():
+        return False
+    print("[orrery voice]", json.dumps(record, allow_nan=False), file=sys.stderr, flush=True)
+    return True
+
+
 def unfinished(text):
     body = text.rstrip(" 、,，…。．.")
     return body not in ("こんにちは", "こんばんは") and len(body) > 1 and body.endswith(("この", "その", "あの", "の", "が", "は", "て"))
@@ -214,11 +247,12 @@ async def session(ws, *, cpu=False):
             else:
                 await ws.send_json(event)
 
+    summaries_due = 0
     speech_task = synthesis = None
     speech_input = asyncio.Queue(maxsize=1)
 
     async def speech(epoch):
-        nonlocal deadline, synthesis
+        nonlocal deadline, synthesis, summaries_due
         from voice_setup import clean_env
         with tempfile.TemporaryDirectory(prefix="voice-") as cwd:
             child = await asyncio.create_subprocess_exec(
@@ -282,6 +316,8 @@ async def session(ws, *, cpu=False):
                     synthesis = None
                 if generation != turns.generation:
                     continue
+                # A worklet summary can trail the next clip by one message.
+                summaries_due = min(2, summaries_due + 1)
                 await ws.send_bytes(generation.to_bytes(4, "big") + audio)
 
     async def supervise(epoch):
@@ -303,7 +339,7 @@ async def session(ws, *, cpu=False):
             speech_input.get_nowait()
 
     async def capture():
-        nonlocal deadline, awaiting_install, speech_task
+        nonlocal deadline, awaiting_install, speech_task, summaries_due
         paused = False
         async for message in ws:
             if message.type == WSMsgType.TEXT:
@@ -336,6 +372,10 @@ async def session(ws, *, cpu=False):
                         speech_input.get_nowait()
                 elif message.data in ("language:ja", "language:en", "language:auto"):
                     turns.language = message.data.split(":")[1]
+                elif message.data.startswith("metrics:"):
+                    if not summaries_due or not log_playback(message.data):
+                        return
+                    summaries_due -= 1
                 elif message.data == "reply":
                     deadline = loop.time() + IDLE_SECONDS
                 else:

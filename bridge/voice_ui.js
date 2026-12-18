@@ -195,7 +195,8 @@
   function boundary(session,event,captured=false){
     const generation=++session.generation;
     session.confirming=captured;
-    session.node.port.postMessage({generation,mode:captured?'confirm':event==='playback'?'pause':'listen'});
+    session.node.port.postMessage({generation,stoppedAt:captured?session.context.currentTime:undefined,
+      mode:captured?'confirm':event==='playback'?'pause':'listen'});
     if(session.ws.readyState===WebSocket.OPEN)session.ws.send(event);
   }
 
@@ -330,9 +331,7 @@
       };
       display('Speaking');
       source.start();
-      if(session.aec){
-        session.node.port.postMessage({generation:session.generation,mode:'monitor',clip:++speech.clip});
-      }
+      session.node.port.postMessage({generation:session.generation,mode:session.aec?'monitor':'peak',clip:++speech.clip});
     }catch{
       if(session.speech===speech&&live===session)fallback(session,'Playback unavailable · Dictation');
     }
@@ -628,6 +627,14 @@
       };
       node.port.onmessage=({data})=>{
         if(!session.ready||ws.readyState!==WebSocket.OPEN||!valid(session))return;
+        // A final summary may arrive after the playback generation has ended.
+        if(data.peak!==undefined){
+          ws.send('metrics:'+JSON.stringify({
+            event:data.latency===undefined?'playback_end':'barge_in_stop',
+            aec:session.aec,peak_rms:data.peak,latency_ms:data.latency
+          }));
+          return;
+        }
         if(session.preparing||data.generation!==session.generation)return;
         if(data.detected){
           if(session.aec&&session.speech?.source&&session.speech.clip===data.clip)interrupt(session,true);
