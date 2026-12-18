@@ -7238,7 +7238,7 @@ STICKER_NONCE_TTL = 600.0
 STICKER_RECORD_LIMIT = 256
 STICKER_NONCE_LIMIT = 512
 STICKER_WS_TYPES = frozenset({
-    "sticker-register", "sticker-shown", "sticker-show-failed", "sticker-closed",
+    "sticker-register", "sticker-probe-result", "sticker-shown", "sticker-show-failed", "sticker-closed",
 })
 STICKER_WIN_DIR = REPO_ROOT / "app" / "sticker-win"
 
@@ -7306,6 +7306,8 @@ class StickerBridge:
         self.generation: str | None = None
         self.secret: str | None = None
         self._mains: set[WebSocketPeer] = set()
+        self._probe_clients: set[WebSocketPeer] = set()
+        self._probe: tuple[str, asyncio.Future] | None = None
         self._tokens: collections.OrderedDict[str, float] = collections.OrderedDict()
         self._nonces: collections.OrderedDict[str, float] = collections.OrderedDict()
         self._active: _StickerActive | None = None
@@ -7406,7 +7408,37 @@ class StickerBridge:
                 with contextlib.suppress(OSError):
                     temp_path.unlink()
 
+    def _stop_probe(self) -> None:
+        if self._probe and not self._probe[1].done():
+            self._probe[1].set_result({"status": "app_offline"})
+        self._probe = None
+
+    async def probe(self) -> dict:
+        if self._closed or len(self._mains) != 1:
+            return {"status": "app_offline"}
+        peer = next(iter(self._mains))
+        if peer not in self._probe_clients:
+            return {"idle_seconds": None}
+        if self._probe:
+            return await asyncio.shield(self._probe[1])
+        nonce = secrets.token_hex(32)
+        future = asyncio.get_running_loop().create_future()
+        self._probe = (nonce, future)
+
+        async def exchange():
+            await peer.send_json({"type": "sticker-probe", "nonce": nonce})
+            return await asyncio.shield(future)
+
+        try:
+            return await asyncio.wait_for(exchange(), timeout=0.5)
+        except Exception:
+            return {"status": "app_offline"}
+        finally:
+            if self._probe and self._probe[1] is future:
+                self._stop_probe()
+
     def _refresh_descriptor(self) -> None:
+        self._stop_probe()
         self._remove_descriptor()
         self.generation = None
         self.secret = None
@@ -7453,6 +7485,8 @@ class StickerBridge:
             expiry = self._tokens.pop(token, None)
             if expiry is not None and time.monotonic() <= expiry and peer not in self._mains:
                 self._mains.add(peer)
+                if payload.get("probe") is True:
+                    self._probe_clients.add(peer)
                 self._refresh_descriptor()
                 with contextlib.suppress(Exception):
                     await asyncio.wait_for(
@@ -7464,6 +7498,7 @@ class StickerBridge:
         if peer not in self._mains:
             return
         self._mains.discard(peer)
+        self._probe_clients.discard(peer)
         active = self._active
         if active is not None and active.peer is peer:
             self._clear_active("unconfirmed")
@@ -7475,6 +7510,19 @@ class StickerBridge:
             await self.register(peer, payload)
             return
         if peer not in self._mains:
+            return
+        if kind == "sticker-probe-result":
+            if not self._probe or payload.get("nonce") != self._probe[0]:
+                return
+            future = self._probe[1]
+            if future.done():
+                return
+            idle = payload.get("idle_seconds")
+            if payload.get("status") == "app_offline":
+                future.set_result({"status": "app_offline"})
+            elif "idle_seconds" in payload and (
+                    idle is None or (type(idle) in (int, float) and 0 <= idle <= 4294967.295)):
+                future.set_result({"idle_seconds": idle})
             return
         active = self._active
         request = payload.get("request")
@@ -7578,6 +7626,8 @@ class StickerBridge:
         self.secret = None
         self._clear_active("app_offline")
         self._tokens.clear()
+        self._stop_probe()
+        self._probe_clients.clear()
         self._mains.clear()
 
 
@@ -7612,25 +7662,12 @@ async def sticker_display(request: web.Request) -> web.Response:
         body = json.loads(raw)
     except ValueError:
         return web.json_response({"status": "invalid"})
-    if not isinstance(body, dict) or set(body) != {
-        "version", "generation", "nonce", "expires", "sender", "request",
-        "question", "detail", "mac",
-    }:
+    if not isinstance(body, dict):
         return web.json_response({"status": "invalid"})
-    sender = body.get("sender")
-    if (not isinstance(sender, dict)
-            or set(sender) not in ({"name", "id", "instance"}, {"name", "id", "instance", "peer_label"})
-            or not _sticker_plain(sender.get("name"), 128)
-            or type(sender.get("id")) is not int or sender["id"] < 0
-            or type(sender.get("instance")) is not str
-            or len(sender["instance"]) > 128
-            or any(ord(ch) < 32 or ord(ch) == 127 for ch in sender["instance"])):
-        return web.json_response({"status": "invalid"})
-    if "peer_label" in sender and (
-            sender["instance"] or sender["id"] != 0
-            or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sender["name"])
-            or not isinstance(sender["peer_label"], str)
-            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", sender["peer_label"])):
+    probe = body.get("kind") == "sticker-probe-v1"
+    fields = {"version", "generation", "nonce", "expires", "mac"}
+    fields.update({"kind"} if probe else {"sender", "request", "question", "detail"})
+    if set(body) != fields:
         return web.json_response({"status": "invalid"})
     if type(body.get("version")) is not int or body["version"] != 1:
         return web.json_response({"status": "invalid"})
@@ -7641,15 +7678,6 @@ async def sticker_display(request: web.Request) -> web.Response:
         return web.json_response({"status": "invalid"})
     expires = body.get("expires")
     if type(expires) is not int:
-        return web.json_response({"status": "invalid"})
-    request_id = body.get("request")
-    if not _sticker_plain(request_id, 128) or request_id.strip() != request_id:
-        return web.json_response({"status": "invalid"})
-    question = body.get("question")
-    if not _sticker_plain(question, 120) or not question.strip():
-        return web.json_response({"status": "invalid"})
-    detail = body.get("detail")
-    if detail is not None and (not isinstance(detail, str) or len(detail) > 240 or "\x00" in detail):
         return web.json_response({"status": "invalid"})
     mac = body.get("mac")
     if not isinstance(mac, str) or not re.fullmatch(r"[0-9a-f]{64}", mac):
@@ -7676,6 +7704,32 @@ async def sticker_display(request: web.Request) -> web.Response:
     if not now <= expires <= now + 10:
         return web.json_response({"status": "invalid"})
     if not bridge.accept_nonce(nonce):
+        return web.json_response({"status": "invalid"})
+    if probe:
+        return web.json_response(await bridge.probe())
+    sender = body.get("sender")
+    if (not isinstance(sender, dict)
+            or set(sender) not in ({"name", "id", "instance"}, {"name", "id", "instance", "peer_label"})
+            or not _sticker_plain(sender.get("name"), 128)
+            or type(sender.get("id")) is not int or sender["id"] < 0
+            or type(sender.get("instance")) is not str
+            or len(sender["instance"]) > 128
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in sender["instance"])):
+        return web.json_response({"status": "invalid"})
+    if "peer_label" in sender and (
+            sender["instance"] or sender["id"] != 0
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sender["name"])
+            or not isinstance(sender["peer_label"], str)
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", sender["peer_label"])):
+        return web.json_response({"status": "invalid"})
+    request_id = body.get("request")
+    if not _sticker_plain(request_id, 128) or request_id.strip() != request_id:
+        return web.json_response({"status": "invalid"})
+    question = body.get("question")
+    if not _sticker_plain(question, 120) or not question.strip():
+        return web.json_response({"status": "invalid"})
+    detail = body.get("detail")
+    if detail is not None and (not isinstance(detail, str) or len(detail) > 240 or "\x00" in detail):
         return web.json_response({"status": "invalid"})
     digest = hashlib.sha256(json.dumps(
         {"sender": sender, "request": request_id, "question": question, "detail": detail},

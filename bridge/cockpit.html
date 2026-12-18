@@ -7522,6 +7522,7 @@ function handle(msg){
     }
   }
   switch(msg.type){
+    case 'sticker-probe':receiveStickerProbe(msg);break;
     case 'sticker-display':receiveStickerDisplay(msg);break;
     case 'input-ack':receiveComposerAck(msg);break;
     case 'approval':readerApproval?.receive(msg);promptCard.refresh();break;
@@ -17459,6 +17460,9 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
   const compose=body=>'[Sticker] '+question+'\n\n'+body;
   const [result]=await sendPreparedPrompt([record],text,compose,valid,entries,true,null,null,
     {manageDraft:false,quiet:true,sticker:true,onStickerAccepted});
+  // A guarded key was withheld after paste. Keep the same duplicate-send lock as unknown.
+  if(result?.status==='unknown'&&result.reason==='screen-changed-before-key')
+    return {status:'screen-changed-before-key'};
   if(approval)return {status:'approval'};
   return {status:result?.status||'unknown'};
 }
@@ -17481,6 +17485,17 @@ async function syncStickerDemo(invoke=appInvoke()){
   try{config=await stickerDemoMask();}catch{}
   try{await invoke('sticker_demo',{demo:config||stickerMaskBlocked()});}catch{}
 }
+async function receiveStickerProbe({nonce}){
+  const target=socket;
+  if(!target||typeof nonce!=='string'||!/^[a-f0-9]{64}$/.test(nonce))return;
+  let result=null;
+  try{result=await appInvoke()('sticker_probe');}catch{} // Older native app.
+  if(target!==socket||target.readyState!==WebSocket.OPEN)return;
+  const idle=result?.idle_seconds;
+  const state=result?.status==='app_offline'?{status:'app_offline'}:
+    {idle_seconds:Number.isFinite(idle)&&idle>=0?idle:null};
+  target.send(JSON.stringify({type:'sticker-probe-result',nonce,...state}));
+}
 async function registerStickerMain(target){
   const invoke=appInvoke();
   if(!invoke||target!==socket)return;
@@ -17492,7 +17507,7 @@ async function registerStickerMain(target){
     if(target!==socket||target.readyState!==WebSocket.OPEN)return;
     if(registration&&typeof registration.boot==='string'&&typeof registration.token==='string'&&
        registration.boot&&registration.token){
-      target.send(JSON.stringify({type:'sticker-register',boot:registration.boot,token:registration.token}));
+      target.send(JSON.stringify({type:'sticker-register',probe:true,boot:registration.boot,token:registration.token}));
       return;
     }
   }

@@ -215,7 +215,7 @@
   }
 
   function sendShortcutHint() {
-    return config.platform === 'macos' ? '⌘↵' : 'Ctrl+Enter';
+    return config.platform === 'macos' ? 'Enter or ⌘↵' : 'Enter or Ctrl+Enter';
   }
 
   const root = document.getElementById('sticker-root');
@@ -1032,7 +1032,8 @@
       if (textarea.value !== rt.draft) textarea.value = rt.draft;
       textarea.readOnly = rt.locked;
       textarea.placeholder = maskText('Write a reply');
-      textarea.title = maskText(`Return for a new line. ${sendShortcutHint()} to send.`);
+      textarea.title = maskText(`${sendShortcutHint()} to send. Shift+Enter for a new line.`);
+      textarea.setAttribute('aria-description', textarea.title);
       textarea.setAttribute('aria-label', maskText(`Reply to ${shownAgentName(item)}`));
       syncFieldMask(textarea, maskEl);
     }
@@ -1828,11 +1829,12 @@
         const isSendMod = config.platform === 'macos'
           ? (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey)
           : (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey);
-        if (e.key === 'Enter' && isSendMod) {
+        const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+        if (e.key === 'Enter' && (plain || isSendMod)) {
           // Never submit during IME composition (isComposing or legacy keyCode 229).
           if (composing || e.isComposing || e.keyCode === 229) return;
           e.preventDefault();
-          submitReply(cardEl, item);
+          if (!e.repeat) submitReply(cardEl, item);
         }
       });
 
@@ -1990,10 +1992,11 @@
       rt.files = [];
       rt.sendState = 'accepted';
       rt.sendStatus = customMessage || 'Sent';
-    } else if (status === 'unknown') {
+    } else if (status === 'unknown' || status === 'screen-changed-before-key') {
       rt.locked = true;
       rt.sendState = 'unknown';
-      rt.sendStatus = customMessage || 'Delivery unconfirmed. Check Reader.';
+      rt.sendStatus = customMessage || (status === 'screen-changed-before-key'
+        ? 'Key withheld. Check terminal draft.' : 'Delivery unconfirmed. Check Reader.');
     } else if (status === 'cutover') {
       item.needsCutover = true;
       rt.locked = true;

@@ -1,4 +1,4 @@
-"""Offline tests for the Windows sticker bridge and its display-only HTTP entry."""
+"""Offline tests for the Windows sticker bridge and its signed HTTP entry."""
 from __future__ import annotations
 
 import asyncio
@@ -37,6 +37,10 @@ def signed_body(descriptor, *, request="req-1", question="Question?", detail="De
         "question": question,
         "detail": detail,
     }
+    return sign(descriptor, body)
+
+
+def sign(descriptor, body):
     canonical = json.dumps(body, sort_keys=True, separators=(",", ":"),
                            ensure_ascii=False).encode("utf-8")
     body["mac"] = hmac.new(bytes.fromhex(descriptor["secret"]), canonical,
@@ -331,7 +335,12 @@ async function fetch(path){
   if(fetchMode==='fail')return {ok:false};
   return {ok:true,json:async()=>({users:['person'],hosts:['machine']})};
 }
+let probeResult=null;
 function appInvoke(){return async (name,args)=>{
+  if(name==='sticker_probe'){
+    if(!probeResult)throw Error('unsupported');
+    return probeResult;
+  }
   invokes.push([name,args]);
   if(name==='sticker_registration_token')return {boot:'boot-1',token:'token-1'};
   if(name==='sticker_show')return {requestId:args.request.requestId,status:'shown'};
@@ -352,7 +361,15 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   // Registration syncs Demo as an object (false when off) and sends the token.
   await registerStickerMain(socket);
   assert.deepEqual(invokes[0],['sticker_demo',{demo:{active:false,blocked:false,users:[],hosts:[],words:[],hideLocations:false}}]);
-  assert.deepEqual(sent[0],{type:'sticker-register',boot:'boot-1',token:'token-1'});
+  assert.deepEqual(sent[0],{type:'sticker-register',probe:true,boot:'boot-1',token:'token-1'});
+  await receiveStickerProbe({nonce:nonce('a')});
+  assert.deepEqual(sent.pop(),{type:'sticker-probe-result',nonce:nonce('a'),idle_seconds:null});
+  probeResult={idle_seconds:1.25,extra:'discard'};
+  await receiveStickerProbe({nonce:nonce('b')});
+  assert.deepEqual(sent.pop(),{type:'sticker-probe-result',nonce:nonce('b'),idle_seconds:1.25});
+  probeResult={status:'app_offline'};
+  await receiveStickerProbe({nonce:nonce('c')});
+  assert.deepEqual(sent.pop(),{type:'sticker-probe-result',nonce:nonce('c'),status:'app_offline'});
   // Unknown sender and bad nonce never call the native window.
   await receiveStickerDisplay({request:'r0',nonce:nonce('a'),
     sender:{name:'Other',id:1,instance:'instance-a'},question:'Q?',detail:null,seconds:600});
@@ -650,5 +667,79 @@ def test_display_event_has_no_expiry_and_shown_releases_slot(monkeypatch, tmp_pa
         # attached to the displayed card and another request can arrive.
         assert bridge._active is None
         bridge.close()
+
+    asyncio.run(scenario())
+
+
+def test_signed_screen_probe(monkeypatch, tmp_path):
+    from aiohttp.test_utils import TestClient, TestServer
+    import orrery_backend as ob
+
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+
+    async def scenario():
+        app = ob.create_app("tmux", port=12345)
+        app.cleanup_ctx.clear()
+        app[ob.HTTP_SESSION_KEY] = None
+        bridge = app[ob.STICKER_BRIDGE_KEY]
+        async with TestClient(TestServer(app)) as client:
+            old = await register_main(app, bridge.mint_token())
+            assert await bridge.probe() == {"idle_seconds": None}
+            bridge.disconnect(old)
+            peer = FakePeer()
+            await bridge.register(peer, {**bridge.mint_token(), "probe": True})
+            descriptor = read_descriptor(tmp_path / "runtime" / "sticker-bridge.json")
+
+            def signed(**updates):
+                return sign(descriptor, {
+                    "version": 1, "kind": "sticker-probe-v1",
+                    "generation": descriptor["generation"], "nonce": secrets_hex(16),
+                    "expires": int(time.time()) + 5, **updates,
+                })
+
+            async def post(body):
+                async with client.post(ob.STICKER_BRIDGE_ROUTE, json=body) as response:
+                    return await response.json()
+
+            body = signed()
+            for invalid in ({**body, "mac": "0" * 64}, signed(expires=0),
+                            signed(generation="stale"), signed(extra=True)):
+                assert await post(invalid) == {"status": "invalid"}
+            assert len(peer.sent) == 1
+
+            pending = asyncio.create_task(post(body))
+            async with asyncio.timeout(2):
+                while len(peer.sent) == 1:
+                    await asyncio.sleep(0.001)
+            event = peer.sent[-1]
+            assert event["type"] == "sticker-probe"
+            reply = {"type": "sticker-probe-result", "nonce": event["nonce"],
+                     "idle_seconds": 2.75, "extra": "discard"}
+            await bridge.handle_ws(old, reply)
+            await bridge.handle_ws(peer, {**reply, "nonce": "wrong"})
+            for value in (-1, True, float("nan"), float("inf"), "3"):
+                await bridge.handle_ws(peer, {**reply, "idle_seconds": value})
+            assert not bridge._probe[1].done()
+            concurrent = asyncio.create_task(bridge.probe())
+            await asyncio.sleep(0)
+            await bridge.handle_ws(peer, reply)
+            assert await pending == {"idle_seconds": 2.75}
+            assert await concurrent == {"idle_seconds": 2.75}
+            assert len(peer.sent) == 2
+            assert await post(body) == {"status": "invalid"}
+            locked = asyncio.create_task(bridge.probe())
+            while len(peer.sent) < 3 and not locked.done():
+                await asyncio.sleep(0.001)
+            await bridge.handle_ws(peer, reply)
+            await bridge.handle_ws(peer, {"type": "sticker-probe-result",
+                                          "nonce": peer.sent[-1]["nonce"],
+                                          "status": "app_offline"})
+            assert await locked == {"status": "app_offline"}
+            assert await post(signed()) == {"status": "app_offline"}
+            assert bridge._probe is None
+            task = asyncio.create_task(bridge.probe())
+            await asyncio.sleep(0)
+            bridge.disconnect(peer)
+            assert await task == {"status": "app_offline"}
 
     asyncio.run(scenario())

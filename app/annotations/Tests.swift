@@ -232,11 +232,18 @@ struct Tests {
                                   channel:replies, question:"Question")
         editor.input.string = "Draft"
         editor.refresh()
-        editor.submit()
+        func enter(repeatKey:Bool = false) {
+            editor.input.keyDown(with:NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],
+                timestamp:0,windowNumber:0,context:nil,characters:"\r",charactersIgnoringModifiers:"\r",
+                isARepeat:repeatKey,keyCode:36)!)
+        }
+        enter(repeatKey:true)
+        try check(probes == 0, "held Return must not submit")
+        enter()
         try check(probes == 1 && submissions.isEmpty && !editor.locked && editor.send.isEnabled &&
                   editor.input.string == "Draft", "failed probe must allow retry with draft")
-        editor.submit()
-        editor.submit()
+        enter()
+        enter()
         try check(probes == 2 && submissions == ["Draft"] && editor.locked,
                   "unconfirmed submission must prevent duplicate delivery")
     }

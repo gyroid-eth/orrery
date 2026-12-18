@@ -445,6 +445,7 @@
           checkInside('snap');
           // Verify no expiry auto-close timers and reemitLayout works without losing cards/drafts
           S.toggleExpand('s1');
+          S.applyDemo({ active: true, blocked: false, words: [] });
           const ta = el('.sticker-card[data-id="s1"] .sticker-reply-textarea');
           ta.value = 'テスト下書き';
           ta.dispatchEvent(new Event('input', { bubbles: true }));
@@ -453,6 +454,26 @@
           const lastResize = dragEvents.filter((e) => e.type === 'resize').pop();
           assert(dragEvents.filter((e) => e.type === 'resize').length === resizeBefore + 1 && typeof lastResize.dpr === 'number', 'reemitLayout emits resize with dpr');
           assert(el('.sticker-card[data-id="s1"] .sticker-reply-textarea').value === 'テスト下書き', 'reemitLayout preserves draft');
+          const enter = (options = {}) => ta.dispatchEvent(new KeyboardEvent('keydown',
+            { key: 'Enter', bubbles: true, cancelable: true, ...options }));
+          const replies = () => dragEvents.filter((e) => e.type === 'reply').length;
+          assert(enter({ shiftKey: true }) && enter({ altKey: true }), 'native line breaks');
+          ta.dispatchEvent(new CompositionEvent('compositionstart'));
+          assert(enter(), 'composition owns Return');
+          ta.dispatchEvent(new CompositionEvent('compositionend'));
+          assert(enter({ isComposing: true }) && enter({ keyCode: 229 }), 'IME flags own Return');
+          enter({ repeat: true });
+          assert(replies() === 0, 'no submission from composition or repeat');
+          assert(!enter() && replies() === 1, 'fresh Enter sends once');
+          S.setReplyStatus('s1', 'refused');
+          const mac = params.has('platform') ? params.get('platform') === 'macos' : /Mac/i.test(navigator.platform);
+          const shortcut = mac ? { metaKey: true } : { ctrlKey: true };
+          assert(!enter(shortcut) && replies() === 2, 'send shortcut');
+          S.setReplyStatus('s1', 'screen-changed-before-key');
+          enter();
+          assert(ta.readOnly && ta.value && replies() === 2 &&
+            el('.sticker-card[data-id="s1"] .sticker-reply-status').textContent.includes('terminal draft'),
+            'guarded refusal keeps draft locked');
           S.setReplyStatus('s1', 'accepted');
           assert(el('.sticker-card[data-id="s1"] .sticker-reply-textarea').value === '' && el('.sticker-card[data-id="s1"] .sticker-reply-textarea').readOnly, 'accepted clears draft and locks');
           el('.sticker-card[data-id="s3"] .sticker-close-btn').click();
@@ -499,7 +520,7 @@
           drag(el('[data-id="r2:0"]'), -180, 600);
           assert(S.getSnapshot().orderedIds.join() === 'q1,r2:0', 'drag reorders within one list');
           S.dismissCard('r2:0');
-          draft.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+          draft.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ...shortcut, bubbles: true }));
           assert(dragEvents.some(e => e.type === 'reply' && e.id === 'q1' && e.text === 'keep me'), 'remaining card replies');
           const stage = el('#sticker-root');
           stage.style.height = '190px';

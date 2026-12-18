@@ -32,7 +32,7 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 const REPLY_STATUSES: &[&str] = &[
     "accepted", "refused", "changed", "approval", "unknown", "unavailable", "cutover",
-    "invalid", "busy",
+    "invalid", "busy", "screen-changed-before-key",
 ];
 
 #[derive(Clone)]
@@ -973,4 +973,14 @@ pub async fn sticker_registration_token(
     {
         Ok(None)
     }
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub async fn sticker_probe(window: WebviewWindow) -> Result<Value, String> {
+    main_cockpit_origin(&window)?;
+    Ok(match sticker_win32::screen_idle() {
+        Some(seconds) => json!({"idle_seconds": seconds}),
+        None => json!({"status": "app_offline"}),
+    })
 }
