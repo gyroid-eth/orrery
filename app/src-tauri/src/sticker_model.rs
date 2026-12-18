@@ -492,7 +492,7 @@ pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
         }
     }
     let verified_peer = bool_field(object, "verifiedPeer", false)?;
-    if verified_peer && (agent.is_some() || reply_ready || attachments_enabled
+    if verified_peer && (agent.is_some() || reply_ready || attachments_enabled || cutover
         || !items[0].forwarded_from.as_deref().is_some_and(valid_peer_sender))
     {
         return Err("invalid peer Reader request".to_owned());
@@ -1048,7 +1048,7 @@ impl StickerSession {
             return Err("unavailable".to_owned());
         }
         let item = self.item(id).ok_or_else(|| "invalid".to_owned())?;
-        if item.forwarded() {
+        if item.forwarded() && !request.verified_peer {
             return Err("invalid".to_owned());
         }
         if self.sending.contains(id) {
@@ -1078,11 +1078,12 @@ impl StickerSession {
                 value["displayAgent"] = serde_json::json!(request.display_agent);
                 value["provider"] = serde_json::json!(request.provider);
                 value["readerAvailable"] = Value::Bool(request.agent.is_some() || request.verified_peer);
+                value["verifiedPeer"] = Value::Bool(request.verified_peer);
                 value["attachmentsEnabled"] = Value::Bool(request.attachments_enabled);
                 if let Some(object) = value.as_object_mut() {
                     object.insert(
                         "replyReady".to_owned(),
-                        Value::Bool(request.reply_ready && !request.cutover && !item.forwarded()),
+                        Value::Bool(request.reply_ready && !request.cutover && (!item.forwarded() || request.verified_peer)),
                     );
                     object.insert("needsCutover".to_owned(), Value::Bool(request.cutover && !item.forwarded()));
                     object.insert("sending".to_owned(), Value::Bool(self.sending.contains(&item.id)));
@@ -1514,6 +1515,18 @@ impl StickerStore {
         }
     }
 
+    pub fn enable_peer_reply(&mut self, request: &str) -> Option<(String, String)> {
+        let label = self.label_for_request(request)?;
+        let session = self.sessions.get_mut(&label)?;
+        let id = session.local_id(request, request)?;
+        let route = session.routes.get_mut(&id)?;
+        if !route.request.verified_peer {
+            return None;
+        }
+        std::sync::Arc::make_mut(&mut route.request).reply_ready = true;
+        Some((label, id))
+    }
+
     pub fn mark_shown(&mut self, label: &str) {
         if let Some(session) = self.sessions.get_mut(label) {
             session.shown = true;
@@ -1656,7 +1669,7 @@ impl StickerStore {
     #[allow(dead_code)]
     pub fn add_files(&mut self, label: &str, id: &str, picked: Vec<PickedFile>) -> Result<Vec<PickedFile>, String> {
         let session = self.sessions.get_mut(label).ok_or("unavailable")?;
-        if session.item(id).is_none() {
+        if !session.item(id).is_some_and(|item| !item.forwarded()) {
             return Err("invalid".to_owned());
         }
         let list = session.files.entry(id.to_owned()).or_default();
@@ -1959,7 +1972,7 @@ mod tests {
     }
 
     #[test]
-    fn forwarded_and_peer_stickers_cannot_reply_or_open_a_local_reader() {
+    fn only_verified_peers_can_reply_without_a_local_destination() {
         let mut store = StickerStore::new();
         let monitors = monitors();
         let mut value = request("req-1", "Proceed?");
@@ -1987,13 +2000,18 @@ mod tests {
         assert!(validate_request(&value).is_err());
         let verified = validate_request(&json!({
             "requestId": "peer-2", "verifiedPeer": true, "replyReady": false,
-            "items": [{"id": "peer", "text": "Review?", "forwardedFrom": "Peer@lab"}]
+            "items": [{"id": "peer-2", "text": "Review?", "forwardedFrom": "Peer@lab"}]
         })).unwrap();
         let url = store.session(&label).unwrap().url.clone();
         store.begin_show(verified, url, &monitors).unwrap();
-        let key = store.session(&label).unwrap().local_id("peer-2", "peer").unwrap();
+        let key = store.session(&label).unwrap().local_id("peer-2", "peer-2").unwrap();
         assert_eq!(store.destination(&label, &key).unwrap().to_json(), json!({"peerSender":"Peer@lab"}));
         assert!(store.begin_reply(&label, &key, "Hello").is_err());
+        assert!(store.enable_peer_reply("peer-1").is_none());
+        assert_eq!(store.enable_peer_reply("peer-2"), Some((label.clone(), key.clone())));
+        assert!(store.add_files(&label, &key, vec![]).is_err());
+        let attempt = store.begin_reply(&label, &key, "Hello").unwrap();
+        assert!(attempt.agent.is_none() && attempt.files.is_empty());
     }
 
     #[test]

@@ -378,6 +378,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         global.trackPrompt=()=>({publish(){},cancel(){}});
         const html=require('fs').readFileSync('cockpit.html','utf8');
         for(const [start,end] of [['function peerAgentId','async function openPeerStickerReader'],
+          ['function validMailInstanceId','async function peerStickerPin'],
           ['async function acquireRemoteTerminalSession','async function uploadRemoteAttachments'],
           ['async function relayRemotePrompt','async function sendRemoteTabPrompt']]){
           (0,eval)(html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start))));

@@ -270,9 +270,10 @@ final class StickerCard {
     private(set) var labels = [StickerText]()
     let collapsed: CGFloat
     let headingWidth: CGFloat
+    var peerEditor = false
     let replyY: CGFloat
-    var extra: CGFloat { replyY - collapsed + (forwarded ? 0 : reply?.frame.height ?? StickerReply.minimum) + 12 }
-    var maximumExtra: CGFloat { extra + (forwarded ? 0 : StickerReply.maximum - StickerReply.minimum) }
+    var extra: CGFloat { replyY - collapsed + (forwarded && !peerEditor ? 0 : reply?.frame.height ?? StickerReply.minimum) + 12 }
+    var maximumExtra: CGFloat { extra + (forwarded && !peerEditor ? 0 : StickerReply.maximum - StickerReply.minimum) }
     let actions: [StickerAction]
     var reply: StickerReply?
     var expanded = false

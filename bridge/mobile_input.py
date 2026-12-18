@@ -52,6 +52,7 @@ PREVIEW_LIMIT=re.compile(r'([0-9]{1,5})/([0-9]{1,5})\Z')
 SNAPSHOT=re.compile(r'[a-f0-9]{32}\Z')
 NAME=re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,95}\Z')
 REVISION=re.compile(r'[a-f0-9]{64}\Z')
+MAIL_INSTANCE_ID=re.compile(r'(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})')
 EPOCH=re.compile(r'[a-f0-9]{32}\Z')
 
 def _integer(value,minimum=1):return type(value) is int and value>=minimum
@@ -540,7 +541,7 @@ class InputCoordinator:
             fields['prepare'].add('mode')
         if self.fresh and operation=='targets' and isinstance(payload,dict) and ('mail_instance_id' in payload or 'mail_agent_id' in payload):
             fields['targets']|={'mail_instance_id','mail_agent_id'}
-            if not _matches(EPOCH,payload.get('mail_instance_id')) or not _integer(payload.get('mail_agent_id')):
+            if not _matches(MAIL_INSTANCE_ID,payload.get('mail_instance_id')) or not _integer(payload.get('mail_agent_id')):
                 raise InputRefused('input_target_invalid')
         common={'contract','owner','reader_epoch'}|({'epoch'} if operation!='capability' else set())
         required=common|fields[operation] if operation in fields else set()

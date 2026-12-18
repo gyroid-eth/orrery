@@ -10,6 +10,14 @@ final class StickerReplies {
     private let restored: Bool
     private var attempted = false
     var unverified: Bool { (restored || attempted) && !ready }
+    let peerRequest: String?
+    let peerQuestion: String?
+    private var destinationFields: [String:Any] {
+        if let peerRequest, let peerQuestion {
+            return ["peerSender":agent,"requestId":peerRequest,"question":peerQuestion]
+        }
+        return ["session":agent]
+    }
     private var pin: String?
     private var socketPath: String?
     var receiver: () -> String? = StickerLink.receiver
@@ -17,7 +25,9 @@ final class StickerReplies {
     var updated: ((NSImage?) -> Void)?
     var ready: Bool { pin != nil }
     private(set) var needsCutover = false
-    init(_ agent:String, restored:Bool = false, route:String? = nil) {
+    init(_ agent:String, restored:Bool = false, route:String? = nil, peer:Note? = nil) {
+        self.peerRequest = peer?.id
+        self.peerQuestion = peer?.text
         self.agent = agent
         self.restored = restored
         self.route = route
@@ -36,7 +46,7 @@ final class StickerReplies {
         guard let path else { return }
         let destination = (path as NSString).deletingPathExtension + ".reply"
         socketPath = destination
-        exchange(destination, ["session":agent]) { [weak self] response in
+        exchange(destination, destinationFields) { [weak self] response in
             guard let self else { return }
             self.needsCutover = response["status"] == "cutover"
             guard response["status"] == "ready", let key = response["pin"],
@@ -54,18 +64,24 @@ final class StickerReplies {
     }
 
     func send(_ question:String, text:String, files:[[String:String]], completion:@escaping (String)->Void) {
+        guard peerRequest == nil || files.isEmpty else { completion("invalid"); return }
         guard let pin, let socketPath else { completion("unavailable"); return }
         guard let path = receiver() else { completion("unavailable"); return }
         let destination = (path as NSString).deletingPathExtension + ".reply"
         func submit() {
-            exchange(destination, ["session":agent, "pin":pin, "text":text, "files":files, "question":question]) {
+            var fields = destinationFields
+            fields["pin"] = pin
+            fields["text"] = text
+            fields["files"] = files
+            fields["question"] = peerQuestion ?? question
+            exchange(destination, fields) {
                 completion($0["status"] ?? "unknown")
             }
         }
         if destination == socketPath { submit(); return }
 
         // Probe a restarted cockpit without sending the draft.
-        exchange(destination, ["session":agent]) { response in
+        exchange(destination, destinationFields) { response in
             guard response["status"] == "ready", let fresh = response["pin"] else {
                 // No draft was sent. Only an uncertain submit must lock the editor.
                 completion("unavailable"); return
@@ -328,7 +344,8 @@ final class StickerReply: NSView, NSTextViewDelegate {
         status.textColor = Ink.gold.color
         status.toolTip = status.stringValue
         send.isEnabled = ready
-        attach.isEnabled = !locked && !picking && selectedFiles.count < 5
+        attach.isHidden = channel.peerRequest != nil
+        attach.isEnabled = !attach.isHidden && !locked && !picking && selectedFiles.count < 5
         for button in removeButtons { button.isEnabled = !locked && !picking }
         input.isEditable = !locked
         fitContent()
@@ -336,7 +353,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
 
     private func chooseFiles() {
-        guard !locked, !picking, let window else { return }
+        guard channel.peerRequest == nil, !locked, !picking, let window else { return }
         picking = true
         refresh()
         let panel = NSOpenPanel()

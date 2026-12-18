@@ -238,13 +238,33 @@ def test_peer_sticker_reader(cockpit):
       OrreryStickers.onEvent=ev=>{if(ev.type==='open_reader')clicks.push(ev.id)};
       OrreryStickers.render({oneList:true,items:[true,false].map((available,i)=>({
         agent:'Peer Mail',text:'Review?',id:'peer'+i,forwardedFrom:'Example@Lab',
-        replyReady:false,readerAvailable:available
+        verifiedPeer:available,replyReady:false,attachmentsEnabled:false,readerAvailable:available
       }))});
       for(const id of ['peer0','peer1']){
         OrreryStickers.toggleExpand(id);
         document.querySelector('[data-id="'+id+'"] .sticker-relay-btn').click();
       }""")
     assert js("clicks") == ["peer0"]
+    assert js("!document.querySelector('[data-id=peer0] textarea')")
+    js("OrreryStickers.enablePeerReply('peer0')")
+    assert js("""(()=>{
+      const S=OrreryStickers,replies=[];
+      S.onEvent=ev=>{if(ev.type==='reply')replies.push(ev.text)};
+      S.toggleExpand('peer0');
+      const card=document.querySelector('[data-id="peer0"]');
+      const input=card.querySelector('textarea');
+      input.value='Original draft';
+      input.dispatchEvent(new Event('input'));
+      const enter=opts=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',...opts}));
+      enter({shiftKey:true});
+      enter({isComposing:true});
+      enter({});
+      S.setReplyStatus('peer0','unavailable');
+      const kept=input.value;
+      enter({});
+      return [replies,kept,card.querySelector('.sticker-attach-btn').style.display,
+              !!document.querySelector('[data-id="peer1"] textarea')];
+    })()""") == [["Original draft"] * 2, "Original draft", "none", False]
     js("clickPeer()")
     assert js("activeSession()==='Example@lab' && remoteTabs.size===1"), js("warnings")
     wait("document.querySelector('.screen').classList.contains('conversation-open')")
@@ -256,6 +276,45 @@ def test_peer_sticker_reader(cockpit):
     js("window.originalTab=remoteTabs.get('Example@lab');clickPeer()")
     assert js("warnings.length===15 && remoteTabs.size===1 && remoteTabs.get('Example@lab')===originalTab"
               " && originalTab.agent===agentFixture && activeSession()==='Example@lab'"), js("warnings")
+    # Upgrade the live snapshot while the old peer's Reader tab is open.
+    # The machine key stays stable, while relay targets use the real Mail ID.
+    assert js("""(async()=>{
+      const instance='abcdef01-2345-4678-9abc-def012345678',peerSender='Example@Lab';
+      if(await peerStickerPin(peerSender,2))return 'legacy identity accepted';
+      const nextMachine={...machineFixture,mail_instance_id:instance};
+      const nextAgent={...agentFixture,mail_instance_id:instance,party_key:'v1:'+instance+':2',
+        party:{v:1,mail_instance_id:instance,agent_id:'2'},program:'codex'};
+      peerLatestSnapshot={...peerLatestSnapshot,
+        machines:peerLatestSnapshot.machines.map(m=>m===machineFixture?nextMachine:m),
+        agents:peerLatestSnapshot.agents.map(a=>a===agentFixture?nextAgent:a)};
+      OrreryPeerFixture.setLiveSnapshot(peerLatestSnapshot);
+      refreshOpenRemoteTabsFromSnapshot();
+      if(originalTab.agent.mail_instance_id!==instance)return 'stale tab';
+      await clickPeer();
+      const tab=remoteTabs.get('Example@lab');
+      if(tab!==originalTab||tab.agent.machine_id!=='peer-Lab'||tab.agent.mail_instance_id!==instance)
+        return 'tab identity changed';
+      const previous=window.fetch,ready=[],targets=[],calls=[];
+      window.fetch=async(url,opts)=>{
+        if(!String(url).startsWith('/telemetry/peer-relay/lab/view/terminal'))return previous(url,opts);
+        const op=url.split('/').pop();
+        calls.push(op);
+        if(op==='targets')targets.push(JSON.parse(opts.body));
+        const target={name:'Example',choice:'pane',revision:'revision',mail_instance_id:instance,mail_agent_id:2};
+        return Response.json({terminal:{enabled:true,epoch:'epoch',supported:'fresh-managed-pane'},
+          targets:{epoch:'epoch',targets:[target],truncated:false},preview:{epoch:'epoch',target}}[op]);
+      };
+      window.__TAURI__.core={invoke:async(cmd,args)=>{
+        if(cmd==='sticker_show')return {status:'shown',windowLabel:'stack'};
+        if(cmd==='sticker_peer_ready')ready.push(args.requestId);
+      }};
+      const id='s'+'a'.repeat(32);
+      await receiveStickerDisplay({request:'verified',nonce:'a'.repeat(64),
+        sender:{name:'Example',id:2,instance:'',peer_label:'Lab'},question:'Review?'});
+      const probe=await macPeerStickerReply({requestId:id,peerSender,question:'Review?'});
+      return [probe.status,ready,calls,targets,OrreryDemo.on];
+    })()""") == ["ready", ["s" + "a"*32], ["terminal", "targets", "preview"],
+                 [{"epoch": "epoch", "name": "Example", "mail_instance_id": "abcdef01-2345-4678-9abc-def012345678", "mail_agent_id": 2}], True]
 
 
 def test_native_dismiss_waits_for_durable_removal(cockpit):

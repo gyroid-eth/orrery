@@ -229,29 +229,32 @@
 
   /* ── body grid ─────────────────────────── */
   .grid{
-    --roster-width:272px;--mail-min-width:260px;--center-min-width:360px;
+    --roster-width:272px;--roster-min-width:220px;--roster-max-width:480px;
+    --roster-track:clamp(var(--roster-min-width),var(--roster-width),min(var(--roster-max-width),100% - var(--center-min-width) - var(--mail-min-width)));
+    --mail-min-width:260px;--center-min-width:360px;
     --mail-width:max(318px,24vw);
-    --mail-track:clamp(var(--mail-min-width),var(--mail-width),calc(100% - var(--roster-width) - var(--center-min-width)));
-    display:grid;grid-template-columns:var(--roster-width) minmax(0,1fr) var(--mail-track);
+    --mail-track:clamp(var(--mail-min-width),var(--mail-width),calc(100% - var(--roster-track) - var(--center-min-width)));
+    display:grid;grid-template-columns:var(--roster-track) minmax(0,1fr) var(--mail-track);
     height:100%;min-height:0;
   }
   .col{min-height:0;display:flex;flex-direction:column;overflow:hidden}
-  .col.roster{border-right:1px solid var(--hair)}
+  .col.roster{grid-area:1/1;border-right:1px solid var(--hair)}
   .col.mail{grid-column:3;grid-row:1;border-left:1px solid var(--hair);position:relative}
-  .mail-divider,.mail-graph-divider{position:relative;touch-action:none;outline:none}
-  .mail-divider{
+  :is(.mail-divider,.roster-divider),.mail-graph-divider{position:relative;touch-action:none;outline:none}
+  :is(.mail-divider,.roster-divider){
     z-index:4;grid-column:3;grid-row:1;justify-self:start;translate:-50% 0;width:12px;cursor:col-resize;
   }
+  .roster-divider{grid-column:1;justify-self:end;translate:50% 0}
   .mail-graph-divider{flex:0 0 12px;cursor:row-resize}
-  .mail-divider::after,.mail-graph-divider::after{
+  :is(.mail-divider,.roster-divider)::after,.mail-graph-divider::after{
     content:"";position:absolute;left:50%;top:50%;translate:-50% -50%;
     border-radius:2px;background:var(--ink-faint);
   }
-  .mail-divider::after{width:2px;height:32px}
+  :is(.mail-divider,.roster-divider)::after{width:2px;height:32px}
   .mail-graph-divider::after{width:32px;height:2px}
-  .mail-divider:is(:hover,:focus-visible,.dragging)::after,
+  :is(.mail-divider,.roster-divider):is(:hover,:focus-visible,.dragging)::after,
   .mail-graph-divider:is(:hover,:focus-visible,.dragging)::after{background:var(--amber)}
-  .mail-divider:is(:hover,:focus-visible,.dragging)::after{width:3px}
+  :is(.mail-divider,.roster-divider):is(:hover,:focus-visible,.dragging)::after{width:3px}
   .mail-graph-divider:is(:hover,:focus-visible,.dragging)::after{height:3px}
 
   .colhead{
@@ -479,7 +482,11 @@
   .agent.peer-agent.stalled > .medal .ring{border-color:var(--amber)}
   .agent .crow1{position:relative;align-items:center;gap:2px;margin-inline-end:-10px}
   .agent .roster-fold{--oc-size:18px}
-  .agent .name-copy{--oc-size:18px;position:absolute;right:42px;top:50%;translate:0 -50%;margin:0}
+  .agent .name-copy{--oc-size:18px;flex:none;margin-inline-start:auto}
+  /* Keep fold targets stationary. Leaf rows can reclaim the idle copy space. */
+  .agent:not(:hover):not(:focus-within) .crow1:not(:has(.roster-fold:not([hidden]))) .name-copy{
+    width:0;min-width:0;overflow:hidden;
+  }
   .roster-fold{
     display:inline-flex;align-items:center;justify-content:center;flex:none;
     min-width:18px;min-height:24px;padding:0 2px;border:0;border-radius:4px;
@@ -542,13 +549,13 @@
   .name-copy{align-self:center;width:18px;height:18px;display:grid;place-items:center;padding:0;border:0;border-radius:4px;
     background:transparent;color:var(--ink-faint);opacity:0;cursor:copy;transition:opacity .16s,background .16s,color .16s}
   .name-copy svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
-  .agent:hover .name-copy,.name-copy:focus-visible{opacity:1}
+  .agent:hover .name-copy,.agent:focus-within .name-copy{opacity:1}
   .name-copy:hover,.name-copy:focus-visible{background:rgb(var(--theme-ink-rgb) / .06);color:var(--ink);outline:none}
   .roster.select-mode .name-copy{display:none}
-  .roster-edit-toggle{align-self:center;flex:none;margin-inline-start:auto;width:18px;height:18px;display:grid;place-items:center;padding:0;
+  .roster-edit-toggle{align-self:center;flex:none;width:18px;height:18px;display:grid;place-items:center;padding:0;
     border:0;border-radius:4px;background:transparent;color:var(--ink-dim);opacity:0;cursor:pointer}
   .roster-edit-toggle svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
-  .agent:hover .roster-edit-toggle,.roster-edit-toggle:focus-visible{opacity:1}
+  .agent:hover .roster-edit-toggle,.agent:focus-within .roster-edit-toggle{opacity:1}
   .roster-edit-toggle:focus-visible{outline:1px solid var(--amber);outline-offset:2px}
   .roster.select-mode .roster-edit-toggle{display:none}
   .roster-edit{flex:none;min-width:0;margin-top:-5px;padding:10px;border:1px solid var(--hair);border-radius:7px;
@@ -1861,7 +1868,7 @@
   /* ── pane windows: a session out of the cockpit ── */
   /* the page itself in solo mode: only the terminal and its composer */
   html.pane-window .app{grid-template-rows:1fr}
-  html.pane-window header,html.pane-window .col.roster,html.pane-window .col.mail,html.pane-window .mail-divider,
+  html.pane-window header,html.pane-window .col.roster,html.pane-window .col.mail,html.pane-window :is(.mail-divider,.roster-divider),
   html.pane-window .tabstrip{display:none}
   html.pane-window .grid{grid-template-columns:1fr}
   html.pane-window .screen{margin:0;border-radius:0;border:0}
@@ -1904,7 +1911,7 @@
   .pane-out-chip .back{font-family:var(--mono);font-size:11px;color:var(--ink-faint);padding:0 2px}
   .pane-out-chip .back:hover{color:var(--amber)}
   @media(max-width:1000px){
-    .grid{grid-template-columns:250px 1fr}.col.mail,.mail-divider{display:none}
+    .grid{grid-template-columns:var(--roster-track) minmax(0,1fr);--mail-min-width:0px}.col.mail,.mail-divider{display:none}
     header{gap:8px;padding:0 14px}
   }
   @media(max-width:1100px){
@@ -1934,7 +1941,7 @@
     .settings-popover,.usage-popover{inset-block-start:84px;max-height:calc(100vh - 102px)}
   }
   @media(max-width:680px){
-    .grid{grid-template-columns:1fr}.col.roster,.col.mail{display:none}
+    .grid{grid-template-columns:1fr}.col.roster,.col.mail,.roster-divider{display:none}
   }
   @media(max-width:480px){
     .cockpit-header .header-actions{grid-column:1/-1;grid-row:3;justify-self:end}
@@ -2203,7 +2210,7 @@
 
   <div class="grid">
     <!-- ─── ROSTER (telemetry — demo data this slice) ─── -->
-    <div class="col roster">
+    <div class="col roster" id="rosterRail">
       <div class="colhead roster-head" id="rosterHead" aria-label="Agents">
         <div class="roster-bar">
           <span class="actions">
@@ -2251,6 +2258,9 @@
     </div>
 
     <!-- ─── TERMINAL (live tmux via control-mode bridge) ─── -->
+    <div class="roster-divider" id="rosterDivider" role="separator" tabindex="0" aria-orientation="vertical"
+         aria-controls="rosterRail" aria-label="Resize agent roster"
+         title="Resize agent roster with arrow keys or drag. Enter or double-click to reset."></div>
     <div class="col term">
       <div class="tabstrip" id="tabstrip">
         <div class="tabs" id="tabs">
@@ -3560,11 +3570,9 @@ const tabstripEl=document.getElementById('tabstrip');
 const stageEl=document.getElementById('termstage');
 const mailDivider=document.getElementById('mailDivider'),mailRail=document.getElementById('mailRail');
 const cockpitGrid=mailRail.parentElement,MAIL_WIDTH_KEY='oc-mail-pane-ratio';
-let mailDividerDrag=null,mailPaneRatio=null;
-try{
-  const stored=Number(localStorage.getItem(MAIL_WIDTH_KEY));
-  if(stored>0&&stored<1)mailPaneRatio=stored;
-}catch(_){/* preference unavailable */}
+const rosterDivider=document.getElementById('rosterDivider'),rosterRail=document.getElementById('rosterRail');
+const ROSTER_WIDTH_KEY='oc-roster-pane-width';
+let railDrag=null;
 const stageEmpty=document.getElementById('stageEmpty');
 /* Set while a terminal-less agent is selected.  The stage must stay empty in
    that state even though panes are still open, otherwise the previous agent's
@@ -4871,7 +4879,7 @@ function clearSplitDividers(){
   splitDividers.splice(0,splitDividers.length).forEach(divider=>divider.remove());
 }
 function dividerDragActive(){
-  return Boolean(mailDividerDrag)||splitDividers.some(divider=>Boolean(divider._drag));
+  return Boolean(railDrag)||splitDividers.some(divider=>Boolean(divider._drag));
 }
 function cancelStageFit(){
   if(stageFitFrame){cancelAnimationFrame(stageFitFrame);stageFitFrame=null;}
@@ -4954,97 +4962,113 @@ function visiblePaneIds(){
   if(!splitVisible||!splitSessions.length)return activeId&&panes.has(activeId)?[activeId]:[];
   return splitSessions.map(paneIdForSession).filter(Boolean);
 }
-function mailPaneBounds(){
+function railBounds(roster){
   const style=getComputedStyle(cockpitGrid);
-  const available=cockpitGrid.clientWidth-parseFloat(style.getPropertyValue('--roster-width'));
-  const min=parseFloat(style.getPropertyValue('--mail-min-width'));
-  const max=available-parseFloat(style.getPropertyValue('--center-min-width'));
-  return {available,min,max};
+  const px=name=>parseFloat(style.getPropertyValue(name));
+  const available=cockpitGrid.clientWidth-(roster?0:rosterRail.getBoundingClientRect().width);
+  const min=px(roster?'--roster-min-width':'--mail-min-width');
+  const space=available-px('--center-min-width');
+  const max=roster?Math.min(px('--roster-max-width'),space-px('--mail-min-width')):space;
+  return {available,min,max:Math.max(min,max)};
 }
-function syncMailDivider(bounds=mailPaneBounds(),width=mailRail.getBoundingClientRect().width){
-  if(!width)return;
-  const percent=value=>Math.round(100*value/bounds.available);
-  setAttr(mailDivider,'aria-valuemin',percent(bounds.min));
-  setAttr(mailDivider,'aria-valuemax',percent(bounds.max));
-  setAttr(mailDivider,'aria-valuenow',percent(width));
-  setAttr(mailDivider,'aria-valuetext',`${Math.round(width)} pixels`);
+function mailPaneBounds(){return railBounds(false);}
+function syncMailDivider(){
+  for(const [divider,rail] of [[rosterDivider,rosterRail],[mailDivider,mailRail]]){
+    const width=rail.getBoundingClientRect().width;
+    if(!width)continue;
+    const bounds=rail===rosterRail?railBounds(true):mailPaneBounds();
+    const percent=value=>Math.round(100*value/bounds.available);
+    setAttr(divider,'aria-valuemin',percent(bounds.min));
+    setAttr(divider,'aria-valuemax',percent(bounds.max));
+    setAttr(divider,'aria-valuenow',percent(width));
+    setAttr(divider,'aria-valuetext',`${Math.round(width)} pixels`);
+  }
 }
-function applyMailPaneRatio(){
-  if(mailPaneRatio===null)cockpitGrid.style.removeProperty('--mail-width');
-  else setBox(cockpitGrid,'--mail-width',`calc((100% - var(--roster-width)) * ${mailPaneRatio})`);
-}
-function setMailPaneWidth(width,bounds){
-  const clamped=Math.max(bounds.min,Math.min(bounds.max,width));
-  mailPaneRatio=clamped/bounds.available;
-  applyMailPaneRatio();
-  syncMailDivider(bounds,clamped);
-}
-function persistMailPaneRatio(){
+function bindRailDivider(divider,rail,key,roster){
+  const direction=roster?1:-1,property=roster?'--roster-width':'--mail-width';
+  let preference=null;
+  function apply(value){
+    preference=value;
+    if(value===null)cockpitGrid.style.removeProperty(property);
+    else setBox(cockpitGrid,property,roster?`${value}px`:`calc((100% - var(--roster-track)) * ${value})`);
+  }
   try{
-    if(mailPaneRatio===null)localStorage.removeItem(MAIL_WIDTH_KEY);
-    else localStorage.setItem(MAIL_WIDTH_KEY,String(mailPaneRatio));
-  }catch(_){/* keep the live ratio */}
-}
-function resetMailPaneWidth(){
-  mailPaneRatio=null;
-  applyMailPaneRatio();syncMailDivider();persistMailPaneRatio();scheduleFit();
-}
-mailDivider.addEventListener('pointerdown',event=>{
-  if(event.button!==0||dividerDragActive())return;
-  event.preventDefault();
-  cancelStageFit();
-  mailDividerDrag={id:event.pointerId,x:event.clientX,width:mailRail.getBoundingClientRect().width,
-    ratio:mailPaneRatio,bounds:mailPaneBounds()};
-  mailDivider.focus({preventScroll:true});
-  mailDivider.classList.add('dragging');
-  mailDivider.setPointerCapture(event.pointerId);
-});
-function moveMailDivider(event){
-  const drag=mailDividerDrag;
-  if(!drag||event.pointerId!==drag.id)return;
-  if(event.clientX!==drag.x)setMailPaneWidth(drag.width+drag.x-event.clientX,drag.bounds);
-  else{
-    mailPaneRatio=drag.ratio;
-    applyMailPaneRatio();syncMailDivider(drag.bounds,drag.width);
+    const stored=Number(localStorage.getItem(key));
+    if(roster){
+      const style=getComputedStyle(cockpitGrid);
+      const min=parseFloat(style.getPropertyValue('--roster-min-width'));
+      const max=parseFloat(style.getPropertyValue('--roster-max-width'));
+      if(stored>=min&&stored<=max)apply(stored);
+    }else if(stored>0&&stored<1)apply(stored);
+  }catch(_){/* preference unavailable */}
+  function resize(width,bounds){
+    const clamped=Math.max(bounds.min,Math.min(bounds.max,width));
+    apply(roster?clamped:clamped/bounds.available);
   }
-}
-mailDivider.addEventListener('pointermove',moveMailDivider);
-function finishMailDivider(event){
-  const drag=mailDividerDrag;
-  if(!drag||event.pointerId!==drag.id)return;
-  if(event.type==='pointerup'){
-    moveMailDivider(event);persistMailPaneRatio();
-  }else{
-    mailPaneRatio=drag.ratio;
-    applyMailPaneRatio();syncMailDivider();
+  function settle(save){
+    if(save)try{
+      if(preference===null)localStorage.removeItem(key);
+      else localStorage.setItem(key,String(preference));
+    }catch(_){if(roster)apply(null);}
+    syncMailDivider();
+    if(detailAnchor)positionAgentDetail(detailAnchor);
+    scheduleFit();
   }
-  mailDividerDrag=null;
-  mailDivider.classList.remove('dragging');
-  scheduleFit();
-}
-mailDivider.addEventListener('pointerup',finishMailDivider);
-mailDivider.addEventListener('pointercancel',finishMailDivider);
-mailDivider.addEventListener('lostpointercapture',finishMailDivider);
-mailDivider.addEventListener('dblclick',resetMailPaneWidth);
-mailDivider.addEventListener('keydown',event=>{
-  if(mailDividerDrag)return;
-  const bounds=mailPaneBounds(),width=mailRail.getBoundingClientRect().width;
-  const step=event.shiftKey?64:24;
-  let target;
-  switch(event.key){
-    case 'ArrowLeft':target=width+step;break;
-    case 'ArrowRight':target=width-step;break;
-    case 'Home':target=bounds.min;break;
-    case 'End':target=bounds.max;break;
-    case 'Enter':event.preventDefault();resetMailPaneWidth();return;
-    default:return;
+  divider.addEventListener('pointerdown',event=>{
+    if(event.button!==0||dividerDragActive())return;
+    event.preventDefault();
+    cancelStageFit();
+    railDrag={divider,id:event.pointerId,x:event.clientX,width:rail.getBoundingClientRect().width,
+      preference,bounds:railBounds(roster)};
+    divider.focus({preventScroll:true});
+    divider.classList.add('dragging');
+    divider.setPointerCapture(event.pointerId);
+  });
+  function move(event){
+    const drag=railDrag;
+    if(drag?.divider!==divider||drag.id!==event.pointerId)return;
+    if(event.clientX===drag.x)apply(drag.preference);
+    else resize(drag.width+direction*(event.clientX-drag.x),drag.bounds);
+    if(event.type==='pointermove')syncMailDivider();
   }
-  event.preventDefault();
-  setMailPaneWidth(target,bounds);persistMailPaneRatio();scheduleFit();
-});
-applyMailPaneRatio();
+  function finish(event){
+    if(railDrag?.divider!==divider||railDrag.id!==event.pointerId)return;
+    const save=event.type==='pointerup';
+    if(save)move(event);
+    else apply(railDrag.preference);
+    railDrag=null;
+    divider.classList.remove('dragging');
+    settle(save);
+  }
+  divider.addEventListener('pointermove',move);
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])divider.addEventListener(type,finish);
+  divider.addEventListener('dblclick',()=>{
+    if(!dividerDragActive()){apply(null);settle(true);}
+  });
+  divider.addEventListener('keydown',event=>{
+    if(dividerDragActive())return;
+    const bounds=railBounds(roster),width=rail.getBoundingClientRect().width;
+    const step=direction*(event.shiftKey?64:24);
+    switch(event.key){
+      case 'ArrowLeft':resize(width-step,bounds);break;
+      case 'ArrowRight':resize(width+step,bounds);break;
+      case 'Home':resize(bounds.min,bounds);break;
+      case 'End':resize(bounds.max,bounds);break;
+      case 'Enter':apply(null);break;
+      default:return;
+    }
+    event.preventDefault();
+    settle(true);
+  });
+  return (width,bounds)=>{
+    resize(width,bounds);
+    syncMailDivider();
+  };
+}
+bindRailDivider(rosterDivider,rosterRail,ROSTER_WIDTH_KEY,true);
+const setMailPaneWidth=bindRailDivider(mailDivider,mailRail,MAIL_WIDTH_KEY,false);
 syncMailDivider();
-window.addEventListener('resize',()=>syncMailDivider());
+window.addEventListener('resize',syncMailDivider);
 function queueStageFit(focusPaneId=null){
   if(dividerDragActive())return;
   if(stageFitFrame)cancelAnimationFrame(stageFitFrame);
@@ -6609,6 +6633,13 @@ async function showPeerReaderWindow(){
   const win=window.__TAURI__?.window?.getCurrentWindow?.();
   if(win)try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
 }
+function peerStickerTarget(target){
+  const fail=error=>({error});
+  const match=typeof target.peerSender==='string'&&/^([A-Za-z0-9_-]{1,32})@([A-Za-z0-9_.:-]{1,80})$/.exec(target.peerSender);
+  if(!match||['.','..'].includes(match[2])||Object.keys(target).length!==1)return fail('Invalid peer sender.');
+  const [,name,label]=match;
+  return verifiedPeerRoster(name,label);
+}
 function peerAgentId(value){
   if(typeof value==='string'&&/^[1-9][0-9]*$/.test(value))value=Number(value);
   return Number.isSafeInteger(value)&&value>0?value:null;
@@ -6645,7 +6676,7 @@ function verifiedPeerRoster(name,label){
   const agentId=peerAgentId(agent.agent_id);
   if(agent.agent_id!=null&&(!agentId||(tab&&peerAgentId(tab.agent.agent_id)!==agentId)))
     return fail('Peer agent changed. Reopen it.');
-  return {snap,agent,agentId,machine,key,tab};
+  return {snap,agent,agentId,machine,key,tab,id};
 }
 function voicePeerIdentity(tab){
   if(!tab||tab.machineOffline||tab.agent?.running!==true||tab.agent.isLocal!==false||
@@ -6654,14 +6685,17 @@ function voicePeerIdentity(tab){
   if(resolved.error)return null;
   const {agent,agentId:id,machine,key}=resolved;
   const instance=agent.mail_instance_id;
-  if(machine.slug!==tab.machine||key!==tab.key||typeof instance!=='string'||
-     !/^(?:[a-f0-9]{32}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(instance)||
+  if(machine.slug!==tab.machine||key!==tab.key||!validMailInstanceId(instance)||
      !id||tab.agent.mail_instance_id!==instance||
      peerAgentId(tab.agent.agent_id)!==id||machine.mail_instance_id!==instance)return null;
   return {mail_instance_id:instance,mail_agent_id:id};
 }
 
-function matchesVoicePeer(tab,identity,target){
+function matchesPeerTarget(tab,session,target){
+  const {identity,signedAgentId,instance}=session;
+  if(signedAgentId!=null&&(target?.name!==tab.name||target.mail_instance_id!==instance||
+     target.mail_agent_id!==signedAgentId))return false;
+  if(!identity)return signedAgentId!=null;
   const current=voicePeerIdentity(tab);
   return !!current&&current.mail_instance_id===identity.mail_instance_id&&
     current.mail_agent_id===identity.mail_agent_id&&target?.name===tab.name&&
@@ -6670,10 +6704,7 @@ function matchesVoicePeer(tab,identity,target){
 
 async function openPeerStickerReader(target){
   const fail=async reason=>{await showPeerReaderWindow();showToast(reason,true);};
-  const match=typeof target.peerSender==='string'&&/^([A-Za-z0-9_-]{1,32})@([A-Za-z0-9_.:-]{1,80})$/.exec(target.peerSender);
-  if(!match||['.','..'].includes(match[2])||Object.keys(target).length!==1)return fail('Invalid peer sender.');
-  const [,name,label]=match;
-  const {error,snap,agent,machine,key,tab}=verifiedPeerRoster(name,label);
+  const {error,snap,key,tab,agent,machine}=peerStickerTarget(target);
   if(error)return fail(error);
   if(!conversationView.enabled()||!await conversationView.ready()||!conversationView.enabled())
     return fail('Reader is unavailable or disabled.');
@@ -7600,7 +7631,7 @@ if(soloSession){
     window.orreryStickerRequest=async (request,ack)=>{
       if(!/^sticker-ack-[a-f0-9]{32}$/i.test(ack))return;
       let result={status:'unknown'};
-      try{result=await sendStickerReply(request);}catch{}
+      try{result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);}catch{}
       await tauriEvents.emit(ack,result);
     };
     tauriEvents.listen('orrery://sticker-reader',event=>openStickerReader(event.payload))
@@ -17596,6 +17627,72 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
   if(approval)return {status:'approval'};
   return {status:result?.status||'unknown'};
 }
+// Resolve only from the authenticated display. Never substitute a selected tab,
+// a locally forwarded note, or a name-only terminal commit.
+function peerStickerRoute(sender,senderId){
+  if(!Number.isSafeInteger(senderId)||senderId<=0)return null;
+  const {error,key,agent,machine,id}=peerStickerTarget({peerSender:sender});
+  if(error||soloSession||!agent)return null;
+  const aid=agent.agent_id??agent.mail_agent_id;
+  const matches=value=>value===senderId||value===String(senderId);
+  // The roster machine key joins rows. Only the Mail instance identifies the relay target.
+  if(!matches(aid)||!machine.id||agent.machine_id!==machine.id||machine.mail_instance_id!==id||
+     agent.mail_instance_id!==id||!validMailInstanceId(id)||
+     (agent.mail_agent_id!=null&&!matches(agent.mail_agent_id)))return null;
+  return {tab:{key,name:agent.name,machine:machine.slug,machineName:machine.slug,agent},
+    identity:JSON.stringify([sender,id,senderId,programForRecord(agent)])};
+}
+function validMailInstanceId(value){
+  return typeof value==='string'&&/^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(value);
+}
+async function peerStickerPin(sender,senderId){
+  const route=peerStickerRoute(sender,senderId);
+  if(!route)return null;
+  const session=await acquireRemoteTerminalSession(route.tab,false,undefined,{signedAgentId:senderId});
+  if(session.mode!=='mobile_input'||typeof session.epoch!=='string'||!session.epoch||
+     typeof session.revision!=='string'||!session.revision||
+     peerStickerRoute(sender,senderId)?.identity!==route.identity)return null;
+  return {...route,session,pin:JSON.stringify([route.identity,session.epoch,session.revision])};
+}
+async function sendPeerSticker(record,text,files){
+  if(files.length||!text.trim()||remoteTextRefusal(text))return 'invalid';
+  if(record.sending)return 'busy';
+  if(record.finished)return 'changed';
+  record.sending=true;
+  try{
+    const original=await record.peerPin;
+    if(!original)return 'unavailable';
+    let current;
+    try{current=await peerStickerPin(record.peerSender,record.senderId);}catch{return 'unavailable';}
+    if(!current)return 'unavailable';
+    if(current.pin!==original.pin)return 'changed';
+    const valid=()=>stickerRecords.get(record.requestId)===record&&
+      peerStickerRoute(record.peerSender,record.senderId)?.identity===original.identity;
+    if(!valid())return 'changed';
+    if(current.tab.agent.act_state==='ask')return 'approval';
+    const result=await relayRemotePrompt(current.tab,{draft:text,session:current.session,
+      referencePrefix:'[Sticker] '+record.question+'\n\n',stickerGuard:valid});
+    if(result.ok){
+      record.finished=true;
+      try{result.receipt.publish(1);}catch{}
+      return 'accepted';
+    }
+    if(result.lost||result.drafted){record.finished=true;return 'unknown';}
+    return 'refused';
+  }finally{record.sending=false;}
+}
+async function macPeerStickerReply(p){
+  const record=stickerRecords.get(p.requestId);
+  if(!record?.verifiedPeer||!record.peerSender||record.peerSender!==p.peerSender||
+     (record.displayQuestion??record.question)!==p.question)return {status:'unavailable'};
+  const original=await record.peerPin;
+  if(!original)return {status:'unavailable'};
+  if(p.pin===undefined)return {status:'ready',pin:original.pin,route:original.pin};
+  if(p.pin!==original.pin)return {status:'changed'};
+  const status=await sendPeerSticker(record,p.text,p.files);
+  if(record.finished)forgetSticker(record.requestId);
+  return {status};
+}
 const stickerRecords=new Map();
 // Native windows survive reconnects and reloads. Keep the original pin
 // for this WebView session only. Never probe a new pin on reply.
@@ -17737,6 +17834,11 @@ async function receiveStickerDisplay(msg){
     fail('invalid');return;
   }
   const verifiedPeer=Object.hasOwn(msg.sender,'peer_label');
+  if(verifiedPeer&&(!Number.isSafeInteger(msg.sender.id)||msg.sender.id<0||msg.sender.instance!==''||
+     !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(msg.sender.name)||
+     typeof msg.sender.peer_label!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(msg.sender.peer_label))){
+    fail('invalid');return;
+  }
   const agent=verifiedPeer?null:currentAgentNamed(msg.sender.name);
   if(!verifiedPeer&&(!agent||(Number.isInteger(msg.sender.id)&&agent.mail_agent_id!==msg.sender.id&&agent.agent_id!==msg.sender.id))){
     fail('unknown_sender');return;
@@ -17749,6 +17851,13 @@ async function receiveStickerDisplay(msg){
   const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
     verifiedPeer,agent:msg.sender.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
     receivedAt:new Date().toISOString()};
+  if(verifiedPeer){
+    record.senderId=msg.sender.id;
+    record.peerSender=msg.sender.name+'@'+msg.sender.peer_label;
+    // Pin in parallel with display so relay latency cannot delay the shown ACK.
+    record.peerPin=peerStickerPin(record.peerSender,record.senderId)
+      .then(route=>route&&({identity:route.identity,pin:route.pin})).catch(()=>null);
+  }
   if(local){
     try{
       const state=await sendStickerReply({session:agent.name});
@@ -17761,6 +17870,12 @@ async function receiveStickerDisplay(msg){
   const invoke=appInvoke();
   let shown=null;
   if(invoke){
+    // Mac dismissal is local to the helper. Bound retained peer proofs to
+    // the bridge's receipt limit without a cleanup timer or a new listener.
+    if(verifiedPeer){
+      const peers=Array.from(stickerRecords.values()).filter(r=>r.verifiedPeer);
+      if(peers.length>=256)forgetSticker(peers[0].requestId);
+    }
     stickerRecords.set(internalId,record);
     if(local&&record.pin){
       try{
@@ -17771,6 +17886,7 @@ async function receiveStickerDisplay(msg){
     }
     try{
       const request=await stickerDisplayRequest(record,agent,msg.sender);
+      if(verifiedPeer)record.displayQuestion=request.items[0].text;
       // A blocked Demo display may contain placeholders. Only the native
       // pending store needs the original question for a later restart.
       const original=request.mask?.blocked?{text:record.question,detail:record.detail||null}:null;
@@ -17782,8 +17898,17 @@ async function receiveStickerDisplay(msg){
   if(shown&&shown.status==='shown'){
     if(target.readyState===WebSocket.OPEN)
       target.send(JSON.stringify({type:'sticker-shown',request:requestId,nonce}));
+    // Windows starts Reader-only. Mac probes the same proof over its editor
+    // socket. Neither display acknowledgment waits for the peer.
+    if(verifiedPeer&&shown.windowLabel){
+      void record.peerPin.then(proof=>{
+        if(proof&&target===socket&&stickerRecords.get(internalId)===record&&
+           peerStickerRoute(record.peerSender,record.senderId)?.identity===proof.identity)
+          return invoke('sticker_peer_ready',{requestId:internalId});
+      }).catch(()=>{}); // A closed card must never be recreated.
+    }
   }else{
-    fail(shown&&shown.error||'display_failed');
+    fail(shown?.status==='unconfirmed'?'unconfirmed':shown?.error||'display_failed');
   }
 }
 function stickerReplyRecord(payload){
@@ -17814,7 +17939,10 @@ async function receiveStickerReply(payload){
   };
   let status=record?'invalid':'unavailable';
   if(record&&files.length===0){
-    if(typeof record.pin!=='string')status='unavailable';
+    if(record.verifiedPeer){
+      if(stickerRecords.get(p.requestId)===record&&p.id===p.requestId)
+        status=await sendPeerSticker(record,text,files);
+    }else if(typeof record.pin!=='string')status='unavailable';
     else{
       try{
         const result=await sendStickerReply({session:record.agent,pin:record.pin,text,
@@ -17842,7 +17970,7 @@ function readRemoteEntryBase64(file){
     reader.readAsDataURL(file);
   });
 }
-async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null,size=null,identity=null}={}){
+async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null,size=null,identity=null,signedAgentId=null}={}){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   let capability=cap;
   if(!capability||wantsSteer){
@@ -17858,7 +17986,8 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     if(getRes.ok&&(typeof payload?.epoch==='string'||payload?.enabled===false))capability=payload;
   }
   if(capability?.enabled===false)throw Object.assign(new Error(`Remote terminal input is disabled on ${tab.machineName}.`),{code:'input_disabled',status:403});
-  if(identity&&(capability?.supported!=='fresh-managed-pane'||capability.enabled!==true||
+  const strict=identity!==null||signedAgentId!==null;
+  if(strict&&(capability?.supported!=='fresh-managed-pane'||capability.enabled!==true||
      typeof capability.epoch!=='string'||!capability.epoch||capability.ok===false))throw Error('Fresh terminal required');
   if(typeof capability?.epoch!=='string')return {mode:'direct'};
   const targetsBody={epoch:capability.epoch,name:tab.name};
@@ -17868,10 +17997,11 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     if(!current||current.mail_instance_id!==identity.mail_instance_id||current.mail_agent_id!==identity.mail_agent_id)
       throw Error('Peer changed');
     Object.assign(targetsBody,identity);
-  }
-  else if(capability.supported==='fresh-managed-pane'&&typeof inst==='string'&&/^[a-f0-9]{32}$/.test(inst)&&Number.isInteger(Number(aid))){
+  }else if(capability.supported==='fresh-managed-pane'&&validMailInstanceId(inst)&&Number.isInteger(Number(aid))){
     targetsBody.mail_instance_id=inst;targetsBody.mail_agent_id=Number(aid);
   }
+  if(signedAgentId!==null&&(peerAgentId(aid)!==signedAgentId||!targetsBody.mail_instance_id||
+     targetsBody.mail_agent_id!==signedAgentId))throw new Error('Peer identity unavailable.');
   const tRes=await fetch(base+'/view/terminal/targets',{
     method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(targetsBody),cache:'no-store',signal,
@@ -17882,10 +18012,12 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     throw Object.assign(new Error(remoteRelayErrorMessage(code,tRes.status,tab,tPayload)),{code,status:tRes.status});
   }
   const choice=tPayload.targets[0]?.choice;
-  if(identity&&(tPayload.ok===false||tPayload.epoch!==capability.epoch||tPayload.targets.length!==1||tPayload.truncated!==false||
-     typeof choice!=='string'||!choice||!matchesVoicePeer(tab,identity,tPayload.targets[0])))
+  const session={mode:'mobile_input',epoch:capability.epoch,choice,cap:capability,identity,
+    signedAgentId,instance:inst};
+  if(strict&&(tPayload.ok===false||tPayload.epoch!==capability.epoch||tPayload.targets.length!==1||tPayload.truncated!==false||
+     typeof choice!=='string'||!choice||!matchesPeerTarget(tab,session,tPayload.targets[0])))
     throw Error('Ambiguous peer target');
-  return previewRemoteTerminalSession(tab,{mode:'mobile_input',epoch:capability.epoch,choice,cap:capability,identity},signal,{size});
+  return previewRemoteTerminalSession(tab,session,signal,{size});
 }
 async function previewRemoteTerminalSession(tab,session,signal,{size=null,page=null}={}){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
@@ -17902,8 +18034,8 @@ async function previewRemoteTerminalSession(tab,session,signal,{size=null,page=n
     const code=pPayload?.error||(pRes.status===503?'mobile_relay_unavailable':'preview_unavailable');
     throw Object.assign(new Error(remoteRelayErrorMessage(code,pRes.status,tab,pPayload)),{code,status:pRes.status});
   }
-  if(session.identity&&(pPayload.ok===false||pPayload.epoch!==epoch||pPayload.target.choice!==choice||
-     typeof pPayload.target.revision!=='string'||!matchesVoicePeer(tab,session.identity,pPayload.target)))
+  if((session.identity||session.signedAgentId!=null)&&(pPayload.ok===false||pPayload.epoch!==epoch||pPayload.target.choice!==choice||
+     typeof pPayload.target.revision!=='string'||!matchesPeerTarget(tab,session,pPayload.target)))
     throw Error('Peer preview changed');
   return {...session,revision:pPayload.target.revision,previewText:pPayload.text,expiresAt:requestedAt+28000,
     alternate:size&&!page?pPayload.alternate===true:session.alternate,
@@ -17946,13 +18078,15 @@ function remoteQueueRequest(base,session,action,text){
   return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json'},
     cache:'no-store',body:JSON.stringify(body)});
 }
-async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null}={}){
+async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
   let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null;
   try{
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     if(identity&&(active.mode!=='mobile_input'||active.identity!==identity||!active.epoch||!active.revision||
        !stillValid||allowQueue||wantsSteer))throw Error('Fresh terminal required');
+    if(stickerGuard&&(active.mode!=='mobile_input'||active.signedAgentId==null||entries.length||!stickerGuard()))
+      throw new Error('Peer target changed.');
     const paths=entries.length?await uploadRemoteAttachments(tab,entries,active):[];
     const claude=vocab.program==='claude';
     // Close Claude's @file picker before Enter, including absolute mobile paths.
@@ -17995,10 +18129,11 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       });
       const prepPayload=await prepRes.json().catch(()=>null);
       if(stillValid&&!stillValid())throw Error('Recipient changed');
-      if(identity&&(!prepRes.ok||prepPayload?.ok===false||prepPayload?.state!=='prepared'||prepPayload.epoch!==active.epoch||
+      if(stickerGuard&&!stickerGuard())throw Error('Peer target changed.');
+      if((identity||stickerGuard)&&(!prepRes.ok||prepPayload?.ok===false||prepPayload?.state!=='prepared'||prepPayload.epoch!==active.epoch||
          !prepPayload.intent||!prepPayload.confirmation||prepPayload.text!==bodyText||
          prepPayload.target?.choice!==active.choice||prepPayload.target.revision!==active.revision||
-         !matchesVoicePeer(tab,identity,prepPayload.target)))throw Error('Peer preparation refused');
+         !matchesPeerTarget(tab,active,prepPayload.target)))throw Error('Peer preparation refused');
       if(prepRes.status===404){
         const op=wantsSteer?'steer':'commit';
         committed=true;

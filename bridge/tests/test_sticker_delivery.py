@@ -68,7 +68,8 @@ async def register_main(app, token_payload, peer=None):
     return peer
 
 
-def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path):
+@pytest.mark.parametrize("peer_id", [0, 27])
+def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path, peer_id):
     from aiohttp.test_utils import TestClient, TestServer
     import orrery_backend as ob
 
@@ -150,10 +151,12 @@ def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path):
             await app[ob.STICKER_BRIDGE_KEY].handle_ws(peer, {
                 "type": "sticker-closed", "request": "req-1",
                 "nonce": peer.sent[-1].get("nonce", "")})
-            sender = {"name": "Example", "id": 0, "instance": "", "peer_label": "lab"}
+            sender = {"name": "Example", "id": peer_id, "instance": "", "peer_label": "lab"}
             next_body = signed_body(descriptor, request="req-2", sender=sender)
             for invalid in [dict(next_body, sender=dict(sender, peer_label="other")),
                             signed_body(descriptor, sender=dict(sender, peer_label="a@b")),
+                            signed_body(descriptor, sender=dict(sender, id=-1)),
+                            signed_body(descriptor, sender=dict(sender, id=True)),
                             signed_body(descriptor, sender=dict(sender, instance="local")),
                             signed_body(descriptor, sender=dict(sender, file="sample"))]:
                 async with client.post("/telemetry/sticker/display", json=invalid) as resp:
@@ -235,6 +238,15 @@ def test_timeout_failure_and_two_mains(monkeypatch, tmp_path):
         await bridge.handle_ws(peer, {"type": "sticker-show-failed", "request": "fail-1",
                                       "nonce": shown["nonce"]})
         assert await task == "display_failed"
+        uncertain = signed_body(new_descriptor, request="uncertain")
+        task = asyncio.create_task(bridge.deliver(uncertain, "digest-4"))
+        await asyncio.sleep(0)
+        await bridge.handle_ws(peer, {"type": "sticker-show-failed", "request": "uncertain",
+                                      "nonce": bridge._active.nonce, "error": "unconfirmed"})
+        assert await task == "unconfirmed"
+        count = len(peer.sent)
+        assert await bridge.deliver(uncertain, "digest-4") == "unconfirmed"
+        assert len(peer.sent) == count
         assert (home / "runtime" / "sticker-bridge.json").exists()
         bridge.close()
         assert not (home / "runtime" / "sticker-bridge.json").exists()
@@ -316,7 +328,7 @@ def test_cockpit_sticker_delivery_and_reply(monkeypatch):
     html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
     start = "const stickerRecords=new Map();"
     end = "function readRemoteEntryBase64(file){"
-    code = html[html.index(start):html.index(end, html.index(start))]
+    code = html[html.index("function peerStickerRoute("):html.index(end, html.index(start))]
     script = r"""
 const assert=require('node:assert/strict');
 const sent=[],invokes=[],replyCalls=[];
@@ -335,7 +347,7 @@ async function fetch(path){
   if(fetchMode==='fail')return {ok:false};
   return {ok:true,json:async()=>({users:['person'],hosts:['machine']})};
 }
-let probeResult=null;
+let probeResult=null,uncertain=false;
 function appInvoke(){return async (name,args)=>{
   if(name==='sticker_probe'){
     if(!probeResult)throw Error('unsupported');
@@ -343,7 +355,8 @@ function appInvoke(){return async (name,args)=>{
   }
   invokes.push([name,args]);
   if(name==='sticker_registration_token')return {boot:'boot-1',token:'token-1'};
-  if(name==='sticker_show')return {requestId:args.request.requestId,status:'shown'};
+  if(name==='sticker_show'&&uncertain)return {status:'unconfirmed'};
+  if(name==='sticker_show')return {requestId:args.request.requestId,status:'shown',windowLabel:'stack'};
   if(name==='sticker_reply_result')return null;
 };}
 function currentAgentNamed(name){return agents[name]||null;}
@@ -451,7 +464,32 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(lastShow().verifiedPeer,true);
   assert.equal(lastShow().agent,null);
   assert.equal(lastShow().replyReady,false);
+  assert.equal(await stickerRecords.get(iid('9')).peerPin,null);
   assert.equal(replyCalls.length,replyCount);
+  uncertain=true;
+  await receiveStickerDisplay({request:'uncertain',nonce:nonce('8'),
+    sender:{name:'Example',id:0,instance:'',peer_label:'lab'},question:'Peer?'});
+  assert.equal(sent.at(-1).error,'unconfirmed');
+  uncertain=false;
+  // A slow proof must not delay display or optimistically enable an editor.
+  let resolveProof;
+  peerStickerPin=()=>new Promise(resolve=>{resolveProof=resolve});
+  const showPeer=c=>receiveStickerDisplay({request:'peer'+c,nonce:nonce(c),
+    sender:{name:'Example',id:3,instance:'',peer_label:'lab'},question:'Peer?'});
+  const ready=()=>invokes.filter(([name])=>name==='sticker_peer_ready');
+  await showPeer('6');
+  assert.equal(sent.at(-1).type,'sticker-shown');
+  assert.equal(lastShow().replyReady,false);
+  resolveProof(null);
+  await new Promise(setImmediate);
+  assert.equal(ready().length,0);
+  await showPeer('7');
+  peerStickerRoute=()=>({identity:'original'});
+  resolveProof({identity:'original',pin:'proof'});
+  await new Promise(setImmediate);
+  assert.deepEqual(ready(),[['sticker_peer_ready',{requestId:iid('7')}]]);
+  receiveStickerClosed({requestId:iid('6')});
+  receiveStickerClosed({requestId:iid('7')});
   // Same name and id from another Mail instance is a peer display: no local
   // pin, face, reply destination or local Reader.
   OrreryDemo.on=false;
@@ -743,3 +781,124 @@ def test_signed_screen_probe(monkeypatch, tmp_path):
             assert await task == {"status": "app_offline"}
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("instance", ["a"*32, "abcdef01-2345-4678-9abc-def012345678"])
+def test_peer_sticker_reply_pins_and_refusals(instance):
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("requires Node.js")
+    html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
+
+    def part(start, end):
+        pos = html.index(start)
+        return html[pos:html.index(end, pos)]
+
+    code = "\n".join([
+        part("function peerStickerTarget(", "async function openPeerStickerReader("),
+        part("function peerStickerRoute(", "const stickerMaskOff="),
+        part("async function acquireRemoteTerminalSession(", "async function uploadRemoteAttachments("),
+        part("async function relayRemotePrompt(", "async function sendRemoteTabPrompt("),
+        part("function remoteTextRefusal(", "async function relayRemoteBatch("),
+    ])
+    script = r"""
+const assert=require('node:assert/strict');
+const instance='""" + instance + r"""';
+const machine={peer_id:'Lab',id:'peer-Lab',mail_instance_id:instance,slug:'lab',isLocal:false,
+  connection:{state:'connected',directory_stale:false}};
+const agent={name:'Example',peer_id:'Lab',machine_id:machine.id,mail_instance_id:instance,isLocal:false,agent_id:'3',running:true};
+const soloSession=false,peerSnapshotPending=false,peerSnapshotCurrent=true,remoteTabs=new Map();
+const peerLatestSnapshot={configured:true,machines:[machine],agents:[agent]};
+const window={OrreryPeerFixture:{isEnabled:()=>true}};
+const remoteTabKeyOf=()=> 'Example@lab',remoteMachineRecordFor=()=>({offline:false});
+const programForRecord=()=> 'codex',trackPrompt=()=>({publish(){},cancel(){}});
+const calls=[];
+let supported='fresh-managed-pane',targetId=3,drift='';
+let revision='first',legacy=false,ambiguous=false,disconnect=false,commits=0,prepared='';
+async function fetch(url,opts){
+  const op=url.split('/').pop();
+  calls.push(op);
+  if(op==='targets')assert.deepEqual(JSON.parse(opts.body),{epoch:'epoch',name:'Example',
+    mail_instance_id:instance,mail_agent_id:3});
+  const target={name:'Example',choice:'pane',revision,mail_instance_id:instance,mail_agent_id:targetId};
+  const payload={terminal:{enabled:true,epoch:'epoch',supported},
+    targets:{epoch:'epoch',targets:ambiguous?[target,target]:[target],truncated:false},
+    preview:{epoch:'epoch',target},prepare:{epoch:'epoch',target,state:'prepared',confirmation:'ok',intent:'send'},
+    commit:{state:'accepted'}}[op];
+  if(op===drift){
+    if(op==='targets')payload.epoch='other';
+    else target.mail_agent_id++;
+  }
+  if(op==='prepare'){
+    payload.text=prepared=JSON.parse(opts.body).text;
+    if(disconnect)machine.connection.state='offline';
+    if(legacy)return {status:404,ok:false,json:async()=>null};
+  }
+  if(op==='commit')commits++;
+  return {ok:true,status:200,json:async()=>payload};
+}
+""" + code + r"""
+(async()=>{
+  const p={requestId:'display',peerSender:'Example@Lab',question:'Original?'};
+  for(const invalid of [machine.id,'peer-wsl',instance.toUpperCase(),instance.slice(1),instance+'0','g'+instance.slice(1),'legacy']){
+    machine.mail_instance_id=agent.mail_instance_id=invalid;
+    assert.equal(await peerStickerPin(p.peerSender,3),null);
+  }
+  assert.equal(peerStickerTarget({peerSender:p.peerSender}).agent,agent);
+  machine.mail_instance_id=agent.mail_instance_id=instance;
+  agent.machine_id=instance;
+  assert.equal(await peerStickerPin(p.peerSender,3),null);
+  agent.machine_id=machine.id;
+  assert.equal(await peerStickerPin(p.peerSender,0),null);
+  agent.agent_id='4';
+  assert.equal(await peerStickerPin(p.peerSender,3),null);
+  assert.deepEqual(calls,[]);
+  agent.agent_id='3';
+  supported='legacy-managed-pane';
+  await assert.rejects(peerStickerPin(p.peerSender,3));
+  assert.deepEqual(calls.splice(0),['terminal']);
+  supported='fresh-managed-pane';
+  targetId=4;
+  await assert.rejects(peerStickerPin(p.peerSender,3));
+  assert.deepEqual(calls.splice(0),['terminal','targets']);
+  targetId=3;
+  for(drift of ['targets','preview'])await assert.rejects(peerStickerPin(p.peerSender,3));
+  drift='';
+  const record={...p,verifiedPeer:true,senderId:3,peerPin:peerStickerPin(p.peerSender,3)};
+  stickerRecords.set(p.requestId,record);
+  const {pin,status}=await macPeerStickerReply(p);
+  assert.equal(status,'ready');
+  const submit=async fields=>(await macPeerStickerReply({...p,pin,text:'One\nTwo',files:[],...fields})).status;
+  assert.equal(await submit({peerSender:'Example@lab'}),'unavailable');
+  assert.equal(await submit({question:'Changed?'}),'unavailable');
+  assert.equal(await submit({files:[{path:'private'}]}),'invalid');
+  agent.agent_id='4';
+  assert.equal(await submit(),'unavailable');
+  agent.agent_id='3';
+  revision='replacement';
+  assert.equal(await submit(),'changed');
+  revision='first';
+  ambiguous=true;
+  assert.equal(await submit(),'unavailable');
+  ambiguous=false;
+  legacy=true;
+  assert.equal(await submit(),'refused');
+  legacy=false;
+  drift='prepare';
+  assert.equal(await submit(),'refused');
+  drift='';
+  disconnect=true;
+  assert.equal(await submit(),'refused');
+  assert.equal(await submit(),'unavailable');
+  disconnect=false;
+  machine.connection.state='connected';
+  assert.equal(commits,0);
+  assert.equal(await submit(),'accepted');
+  assert.equal(prepared,'[Sticker] Original?\n\nOne\nTwo');
+  assert.equal(await submit(),'unavailable');
+  assert.equal(commits,1);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""
+    subprocess.run(["node", "-e", script], check=True, timeout=10)

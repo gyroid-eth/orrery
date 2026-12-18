@@ -38,6 +38,22 @@ fn request(bytes: &[u8]) -> Option<(String, Value)> {
     if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
+    if let Some(peer) = v.get("peerSender") {
+        let id = v.get("requestId")?.as_str()?.strip_prefix('s')?;
+        if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit())
+            || !super::sticker_model::valid_peer_sender(peer.as_str()?)
+            || v.get("question")?.as_str()?.len() > 1024
+        {
+            return None;
+        }
+        let size = v.as_object()?.len();
+        if size != 3 && (size != 6 || v.get("pin")?.as_str()?.is_empty()
+            || v.get("text")?.as_str()?.len() > 32768 || !v.get("files")?.as_array()?.is_empty())
+        {
+            return None;
+        }
+        return Some((format!("sticker-ack-{nonce}"), v));
+    }
     let dest = serde_json::json!({"session": v.get("session")?});
     super::sticker_link::destination(&serde_json::to_vec(&dest).ok()?)?;
     if v != dest {
@@ -193,6 +209,15 @@ mod tests {
         let mut data =
             serde_json::json!({"nonce":"12345678123456781234567812345678","session":"Agent"});
         let valid = |d: &Value| request(&serde_json::to_vec(d).unwrap()).is_some();
+        let mut peer = serde_json::json!({"nonce":data["nonce"],"peerSender":"Agent@lab",
+            "requestId":"s12345678123456781234567812345678","question":"Review?"});
+        assert!(valid(&peer));
+        peer["pin"] = "key".into();
+        peer["text"] = "Yes".into();
+        peer["files"] = serde_json::json!([]);
+        assert!(valid(&peer));
+        peer["files"] = serde_json::json!(["sample"]);
+        assert!(!valid(&peer));
         assert!(valid(&data));
         data["files"] = serde_json::json!([{"path":"/tmp/a b","sourceVersion":"1:2:3:4:5"}]);
         data["pin"] = "key".into();
