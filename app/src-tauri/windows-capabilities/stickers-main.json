@@ -6,6 +6,8 @@
     "main"
   ],
   "permissions": [
+    "allow-sticker-probe",
+    "allow-sticker-peer-ready",
     "allow-sticker-show",
     "allow-sticker-reply-result",
     "allow-sticker-registration-token",

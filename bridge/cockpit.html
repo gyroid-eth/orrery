@@ -17477,10 +17477,13 @@ function peerStickerRoute(sender,senderId){
   const matches=value=>value===senderId||value===String(senderId);
   // The roster machine key joins rows. Only the Mail instance identifies the relay target.
   if(!matches(aid)||!machine.id||agent.machine_id!==machine.id||machine.mail_instance_id!==id||
-     agent.mail_instance_id!==id||typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id)||
+     agent.mail_instance_id!==id||!validMailInstanceId(id)||
      (agent.mail_agent_id!=null&&!matches(agent.mail_agent_id)))return null;
   return {tab:{key,name:agent.name,machine:machine.slug,machineName:machine.slug,agent},
     identity:JSON.stringify([sender,id,senderId,programForRecord(agent)])};
+}
+function validMailInstanceId(value){
+  return typeof value==='string'&&/^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(value);
 }
 async function peerStickerPin(sender,senderId){
   const route=peerStickerRoute(sender,senderId);
@@ -17826,7 +17829,7 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
   if(typeof capability?.epoch!=='string')return {mode:'direct'};
   const targetsBody={epoch:capability.epoch,name:tab.name};
   const inst=tab.agent?.mail_instance_id,aid=tab.agent?.agent_id??tab.agent?.mail_agent_id;
-  if(capability.supported==='fresh-managed-pane'&&typeof inst==='string'&&/^[a-f0-9]{32}$/.test(inst)&&Number.isInteger(Number(aid))){
+  if(capability.supported==='fresh-managed-pane'&&validMailInstanceId(inst)&&Number.isInteger(Number(aid))){
     targetsBody.mail_instance_id=inst;targetsBody.mail_agent_id=Number(aid);
   }
   if(signedAgentId!==null&&(capability.supported!=='fresh-managed-pane'||!capability.epoch||!targetsBody.mail_instance_id||

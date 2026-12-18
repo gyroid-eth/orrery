@@ -22,6 +22,29 @@ sys.path.insert(0,str(BRIDGE))
 from control_server import ControlConfig, TmuxControlBridge, PaneInfo
 
 
+def test_fresh_target_instance_id_validation():
+    import mobile_input as mobile
+
+    async def scenario():
+        seen=[]
+        async def lookup(name,ref):
+            seen.append(ref)
+            return None
+
+        coordinator=mobile.InputCoordinator(SimpleNamespace(fresh=True),lookup,enabled=True)
+        payload=dict(contract=mobile.CONTRACT,owner='fixture',reader_epoch='a'*32,
+                     epoch=coordinator.epoch,name='Example',mail_agent_id=3)
+        instance="abcdef01-2345-4678-9abc-def012345678"
+        for invalid in ['peer-wsl',instance.upper(),instance[:-1],instance+'0','legacy']:
+            with pytest.raises(mobile.InputRefused,match='input_target_invalid'):
+                await coordinator.request('targets',dict(payload,mail_instance_id=invalid))
+        with pytest.raises(mobile.InputRefused,match='input_target_unavailable'):
+            await coordinator.request('targets',dict(payload,mail_instance_id=instance))
+        assert seen==[dict(mail_instance_id=instance,mail_agent_id=3)]
+
+    asyncio.run(scenario())
+
+
 def bridge_fixture(tmp_path, name='FixtureCurie'):
     bridge=TmuxControlBridge(ControlConfig('127.0.0.1',0,name,'tmux',history_dir=tmp_path))
     bridge.master_fd=99  # Synthetic writer owns no actual host descriptor.
