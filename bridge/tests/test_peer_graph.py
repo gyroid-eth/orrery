@@ -306,6 +306,13 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+# The mini telemetry tests still import this for fixed-port CDP launches.
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("localhost", 0))
+        return s.getsockname()[1]
+
+
 def _cdp_ws_send(sock: socket.socket, payload: str) -> None:
     data = payload.encode("utf-8")
     mask = os.urandom(4)
