@@ -378,10 +378,25 @@
     return page;
   }
 
-  function deliveryNotice(status,reason){
-    if(reason==='editor-not-empty'||status==='drafted')return 'Check terminal draft';
-    if(status==='unknown'||reason==='screen-changed-before-key')return 'Check terminal · Not confirmed';
-    return 'Not sent · Check terminal';
+  const temporaryReasons=new Set([
+    'screen-changed-before-key','editor-not-empty','editor-not-ready','editor-changed',
+    'input_busy','busy','terminal-timed-out','terminal-unavailable','pane-not-attached',
+    'draft-unconfirmed','enter-unconfirmed'
+  ]);
+
+  function deliveryFailed(session,status,reason){
+    // Unknown delivery without a receipt can be a lost connection. Explicit
+    // reasons must pass the same allowlist on local and peer terminals.
+    const missingReceipt=status==='unknown'&&(!reason||reason==='unknown'||reason==='remote_send_failed');
+    const draft=status==='drafted'&&(!reason||reason==='drafted');
+    if(!session.talk||!['unknown','refused','drafted'].includes(status)||
+       !(missingReceipt||draft||temporaryReasons.has(reason))){
+      throw Error('Delivery failed');
+    }
+    let notice='Not sent · Check terminal';
+    if(reason==='editor-not-empty'||status==='drafted')notice='Check terminal draft';
+    else if(status==='unknown'||reason==='screen-changed-before-key')notice='Check terminal · Not confirmed';
+    display('Listening',notice);
   }
 
   async function deliver(session,text){
@@ -439,8 +454,7 @@
           if(!active())return;
           if(result.committed&&(result.lost||result.drafted||result.refused)){
             const status=result.drafted?'drafted':result.lost?'unknown':'refused';
-            display('Listening',deliveryNotice(status,result.code));
-            return;
+            return deliveryFailed(session,status,result.code);
           }
           throw Error('Relay refused');
         }
@@ -458,13 +472,7 @@
         }
         if(!active())return;
         if(result?.status!=='accepted'){
-          // History and identity failures still fall back. A submission may
-          // already have pasted or sent text, so never replay this turn.
-          if(!session.talk||!['unknown','refused','drafted'].includes(result?.status)||
-             ['target-changed','target-unavailable','pane-changed','invalid-pane'].includes(result.reason)||
-             (result.status==='refused'&&!result.reason&&result.problem))throw Error('Delivery failed');
-          display('Listening',deliveryNotice(result.status,result.reason));
-          return;
+          return deliveryFailed(session,result?.status,result?.reason);
         }
       }
       if(!active())return;

@@ -88,10 +88,17 @@ def test_capture_frames():
       assert.deepEqual(frames.at(-1),{generation:3,detected:true,clip:1});
       node.process([[echo]]);
       assert.equal(node.generation,3);
+      // A partial pre-stop frame cannot shorten the 100 ms decay window.
+      node.process([[echo.subarray(0,rate/100+1)]]);
       node.port.onmessage({data:{generation:4,mode:'confirm'}});
-      for(let i=0;i<11;i++)node.process([[echo]]);
+      for(let i=0;i<5;i++)node.process([[new Float32Array(rate/50)]]);
+      assert.equal(node.after,5);
+      assert.equal(node.index,0);
+      assert.equal(node.phase,0);
+      for(let i=0;i<6;i++)node.process([[echo]]);
       const roll=frames.at(-1).preRoll;
       assert.equal(roll.length,30);
+      assert.ok(new Uint8Array(roll[19]).every(byte=>byte===0));
       assert.equal(new DataView(roll[6]).getInt16(1,true),2621);
       node.process([[echo]]);
       assert.equal(frames.at(-1).generation,4);
@@ -334,7 +341,7 @@ def test_macos_microphone_entitlement():
                                    "early", "reverse", "multiple", "switch", "saved-ja", "saved-en", "invalid-lang", "blocked-lang",
                                    "NotAllowedError", "NotFoundError", "NotReadableError",
                                    "worklet", "session", "startup", "captions", *[f"talk-codex-{case}" for case in
-                                     ("network","mail","before","interrupt","quote","expired","replaced","lost","omitted","unknown","legacy","missing","other","multiple","stale",
+                                     ("input_disabled","input_target_changed","input_epoch_changed","unexpected","input_busy","network","mail","before","interrupt","quote","expired","replaced","lost","omitted","unknown","legacy","missing","other","multiple","stale",
                                       "leading","space","junk","unsafe","different","slug","noid","badid","zero","offline","noepoch","revision","notfound","unprepared","ambiguous","changed")],
                                    *[f"talk-{program}-{route}" for program in
                                      ("claude", "codex", "dsh", "hermes", "antigravity")
@@ -479,7 +486,8 @@ def test_direct_toggles_and_startup_cleanup(stall):
         global.pendingAgentAction=global.inspectPrompt=()=>false;
         global.readerApproval=global.readerReply=null;
         global.composerVocabulary=global.remoteVocabulary=()=>({program});
-        global.promptInput={value:'draft'};
+        global.promptInput={value:'draft',dispatchEvent(){}};
+        global.remoteRelayErrorMessage=code=>code;
         global.currentAgentNamed=()=>({running:true,program,provider:'local'});
         const instance=route==='party'?'01234567-89ab-cdef-0123-456789abcdef':'a'.repeat(32);
         const label=route==='party'?'Peer':'peer';
@@ -551,6 +559,9 @@ def test_direct_toggles_and_startup_cleanup(stall):
           if(url.endsWith('/commit')){
             sends++;
             if(route==='network')throw new TypeError('Failed to fetch');
+            if(route.startsWith('input_')||route==='unexpected'){
+              return response({state:'refused',error:route,ok:false});
+            }
             return response({state:'accepted',ok:true});
           }
           assert.ok(url.endsWith('/peer-relay/peer/view/conversation?name=Fixture'));
@@ -623,10 +634,18 @@ def test_direct_toggles_and_startup_cleanup(stall):
         assert.equal(sends,declined.includes(route)?0:1);
         if(sends)assert.ok(sent.startsWith('Review [Voice '));
         assert.equal(promptInput.value,'draft');
-        if(route==='network'){
+        if(['input_disabled','input_target_changed','input_epoch_changed','unexpected'].includes(route)){
+          assert.equal(get('voiceDict')['aria-pressed'],'true');
+          assert.equal(get('voiceTalk')['aria-pressed'],'false');
+          assert.equal(ws.sent.at(-1),'tts:off');
+          emit({generation:2,text:'Next'});
+          await new Promise(setImmediate);
+          assert.equal(promptInput.value,'draft Next');
+          assert.equal(sends,1);
+        }else if(route==='network'||route==='input_busy'){
           assert.equal(get('voiceTalk')['aria-pressed'],'true');
           assert.equal(get('voiceStatus').textContent,'Listening');
-          assert.equal(get('voiceCaption').textContent,'Check terminal · Not confirmed');
+          assert.equal(get('voiceCaption').textContent,route==='input_busy'?'Not sent · Check terminal':'Check terminal · Not confirmed');
           assert.ok(!ws.sent.includes('tts:off'));
         }else if(route==='interrupt'||route==='quote'){
           assert.equal(get('voiceTalk')['aria-pressed'],'true');

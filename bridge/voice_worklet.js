@@ -7,6 +7,8 @@ class VoiceCapture extends AudioWorkletProcessor {
     this.index=0;
     this.port.onmessage=({data})=>{
       this.generation=data.generation;
+      // Start decay timing on a fresh frame, preserving only complete PCM.
+      this.phase=this.sum=this.count=this.energy=this.index=0;
       if(data.mode==='confirm'&&this.mode==='pending'){
         this.mode='confirm';
         this.after=0;
@@ -21,7 +23,6 @@ class VoiceCapture extends AudioWorkletProcessor {
       this.cursor=0;
       this.windowBits=0;
       this.loud=0;
-      this.phase=this.sum=this.count=this.energy=this.index=0;
       this.resumeAt=this.mode==='listen'?currentTime+0.2:0;
     };
     this.frame=new DataView(new ArrayBuffer(641));
