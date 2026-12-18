@@ -1113,29 +1113,58 @@
   .ghostty-action:disabled{opacity:.45;cursor:wait}
   /* terminal stage: existing termhosts move between single view and split cells */
   .screen{--prompt-height:112px}
-  #voiceSession:not([hidden]),#voiceConsent:not([hidden]){display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0}
+  #voiceConsent:not([hidden]){display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0}
   #voiceConsent{flex-wrap:wrap;color:var(--ink);line-height:1.45}
   #voiceNote{flex:1 1 275px;overflow-wrap:anywhere}
   #voiceConsent button{width:auto;padding:0 12px;font:inherit}
   #voiceCancel{margin-left:auto}
   #voiceDetails{min-width:0;line-height:1.45}
-  #voiceDetails summary{cursor:pointer;width:fit-content;color:var(--ink-dim)}
-  #voiceDetails[open] summary{color:var(--amber)}
   #voiceFacts{max-height:min(32vh,260px);overflow:auto;overflow-wrap:anywhere;white-space:pre-line;
     color:var(--ink);font:12px/1.5 var(--rail-sans);padding:6px 0}
   #voiceFacts strong{color:var(--amber);font-weight:500}
   #voiceFacts div+div{margin-top:7px}
   #voiceDock:not([hidden]){display:flex;flex-direction:column;gap:var(--oc-head-gap);min-width:0;min-height:0;
-    padding:8px var(--oc-pane-pad);margin:0 0 8px;background:var(--panel-2);border:1px solid var(--amber-glow);
-    color:var(--amber);border-radius:12px;font:13px var(--rail-sans)}
+    padding:10px var(--oc-pane-pad);margin:0 0 var(--oc-head-gap);border:1px solid rgb(var(--theme-ink-rgb)/.15);
+    background:radial-gradient(ellipse 60% 150% at 43% 120%,rgb(var(--theme-accent-rgb)/.10),transparent),
+      linear-gradient(155deg,color-mix(in srgb,var(--ink) 10%,var(--panel-2)),var(--panel-2) 75%);
+    box-shadow:inset 0 1px rgb(var(--theme-ink-rgb)/.07),0 4px 16px #0002;
+    color:var(--amber);border-radius:16px;font:13px var(--rail-sans);container-type:inline-size}
   #voiceDock[data-speaking]{cursor:pointer}
-  #voiceBody{flex:1;min-width:0}
-  #voiceLine{display:flex;align-items:center;gap:var(--oc-head-gap);flex-wrap:wrap;overflow-wrap:anywhere}
+  #voiceSession{min-width:0;min-height:0}
+  #voiceLine,#voiceState{display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0}
+  #voiceState{flex-wrap:wrap;overflow-wrap:anywhere;row-gap:0;flex:1}
+  #voicePicker{position:relative;flex:none}
+  #voiceInfo,#voiceLanguage,#voiceOptions button{display:flex;align-items:center;justify-content:space-between;
+    gap:5px;min-height:32px;cursor:pointer;color:inherit;border:1px solid transparent;border-radius:8px;
+    background:transparent;font:inherit;padding:0 8px}
+  #voiceInfo{padding:0;color:var(--ink-dim);font:11px var(--mono)}
+  #voiceInfo svg,#voiceLanguage svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7}
+  #voiceInfo:is(:hover,[aria-expanded=true]){color:var(--amber)}
+  #voiceLanguage{min-width:66px;background:var(--panel);border-color:var(--hair)}
+  #voiceOptions{position:absolute;right:0;bottom:calc(100% + 6px);z-index:6;padding:5px;width:152px;
+    background:var(--elev);color:var(--ink);border:1px solid var(--hair);border-radius:12px;
+    box-shadow:0 8px 22px #0006;transform-origin:80% 100%}
+  #voiceOptions button{width:100%}
+  #voiceOptions button:hover{background:var(--hair)}
+  #voiceOptions button[aria-pressed=true]{background:rgb(var(--theme-accent-rgb)/.1);color:var(--amber)}
+  #voiceOptions button[aria-pressed=true]::after{content:'✓'}
+  @media(prefers-reduced-motion:no-preference){
+    #voiceOptions:not([hidden]){animation:voice-options-in 175ms cubic-bezier(.22,.8,.25,1)}
+    @keyframes voice-options-in{from{opacity:0;transform:translateY(5px) scale(.98)}}
+  }
   #voicePlay[aria-pressed="true"]{color:var(--amber)}
   #voicePlay svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7}
   #voiceDock button[hidden]{display:none}
-  #voiceCaption{color:var(--ink);font:16px/1.4 var(--serif);max-height:4.2em;overflow:auto;overflow-wrap:anywhere}
-  #voiceWave{height:26px;min-width:0;flex:1}
+  #voiceCaption{text-align:center;color:var(--ink);font:18px/1.4 var(--serif);max-height:4.2em;overflow:auto;overflow-wrap:anywhere}
+  #voiceWave{display:block;width:100%;height:52px}
+  @container(max-width:365px){
+    #voiceLine,#voiceState{gap:4px;font-size:12px}
+    #voiceInfo{font-size:10px;gap:3px}
+    #voiceLanguage{min-width:54px;padding:0 4px}
+    #voiceLine .oc-btn{--oc-size:28px}
+    #voiceCaption{font-size:16px}
+    #voiceWave{height:42px}
+  }
   #voiceStart svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
   .termstage{position:absolute;left:0;right:0;top:40px;bottom:var(--prompt-height);z-index:1}
   /* Keep the browser draft separate from the shared terminal input. */
@@ -2245,22 +2274,36 @@
               <button id="voiceAllow" type="button" class="oc-btn oc-btn--primary oc-btn--l">Allow</button>
             </div>
             <div id="voiceSession">
-            <div id="voiceBody">
-              <div id="voiceLine"><span id="voiceStatus" role="status"></span>
-                <canvas id="voiceWave" width="360" height="52" aria-hidden="true"></canvas>
-                <small id="voiceProfile"></small></div>
-              <div id="voiceCaption"></div>
-            </div>
+            <div id="voiceLine">
+              <div id="voiceState">
+                <span id="voiceStatus" role="status"></span>
+                <button id="voiceInfo" type="button" title="Model and package details" aria-label="Model and package details" aria-controls="voiceDetails" aria-expanded="false" hidden>
+                  <span id="voiceProfile"></span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 10v7M12 6v2"/></svg>
+                </button>
+              </div>
+              <div id="voicePicker">
+                <button id="voiceLanguage" type="button" aria-controls="voiceOptions" aria-expanded="false">
+                  <span id="voiceCode"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+                </button>
+                <div id="voiceOptions" hidden role="group" aria-label="Transcription language">
+                  <button type="button" data-language="ja" title="Japanese" aria-label="Japanese">JA · Japanese</button>
+                  <button type="button" data-language="en" title="English" aria-label="English">EN · English</button>
+                  <button type="button" data-language="auto" title="Detect language" aria-label="Automatic detection">Auto</button>
+                </div>
+              </div>
             <button id="voicePlay" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Read replies aloud" aria-label="Read replies aloud" aria-pressed="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM15 8q4 4 0 8M18 5q7 7 0 14"/></svg>
             </button>
             <button id="voiceStop" type="button" class="oc-btn oc-btn--primary oc-btn--l" title="Interrupt reply" aria-label="Interrupt reply" hidden>■</button>
             <button id="voiceClose" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Close voice" aria-label="Close voice">×</button>
             </div>
-            <details id="voiceDetails" hidden>
-              <summary title="Model and package details" aria-label="Model and package details">Details</summary>
+            <canvas id="voiceWave" width="1120" height="104" aria-hidden="true"></canvas>
+            <div id="voiceCaption" aria-live="polite"></div>
+            </div>
+            <div id="voiceDetails" hidden>
               <div id="voiceFacts"></div>
-            </details>
+            </div>
           </div>
           <div class="prompt-card">
             <textarea id="promptInput" rows="1" placeholder="Write a message" aria-label="Message draft" title="Enter to send. Shift+Enter for a new line. Up for history. / for skills. @ for recipients. Esc to stop."></textarea>

@@ -96,8 +96,10 @@ import sys,json,time
 print(json.dumps(dict(ready="CPU-Light")))
 if sys.argv[1]=="1": time.sleep(30)
 for line in sys.stdin.buffer:
-    generation,length=map(int,line.split())
-    assert sys.stdin.buffer.read(length)==bytes(41*640)
+    generation,length,language,voiced=line.split()
+    assert language==b"ja" and voiced==b"3"
+    generation=int(generation)
+    assert sys.stdin.buffer.read(int(length))==bytes(43*640)
     print(json.dumps(dict(text="hello", generation=generation)))
 """, str(len(children)), **kwargs)
             children.append(child)
@@ -136,7 +138,11 @@ for line in sys.stdin.buffer:
             await ws.send_str("playback_end")
             await ws.send_bytes(bytes([0])+bytes([1])*640)
             await ws.send_str("barge_in")
+            await ws.send_str("language:ja")
             await ws.send_bytes(bytes([1]) + bytes(640))
+            await ws.send_str("language:en")
+            for _ in range(2):
+                await ws.send_bytes(bytes([1]) + bytes(640))
             for _ in range(40):
                 await ws.send_bytes(bytes(641))
             assert await ws.receive_json() == {"generation": 3, "text": "hello"}
@@ -252,10 +258,10 @@ def test_inline_consent_and_startup_cleanup(stall):
     script = """
     const assert=require('node:assert/strict');
     const controls={};
-    const get=id=>controls[id]??={rows:[],append(...items){this.rows.push(...items)},replaceChildren(){this.rows=[]},focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},getContext:()=>({clearRect(){}})};
+    const get=id=>controls[id]??={children:[],after(){},rows:[],append(...items){this.rows.push(...items)},replaceChildren(){this.rows=[]},focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},getContext:()=>({clearRect(){}})};
     let deadline,stopped=false,closed=false,socketClosed=false;
     global.window=global;
-    global.document={getElementById:get,createElement:()=>({append(title,text){this.text=text}}),
+    global.document={documentElement:{dataset:{}},getElementById:get,createElement:()=>({append(title,text){this.text=text}}),
       createTextNode:text=>text};
     global.location={host:'fixture'};
     global.addEventListener=()=>{};
@@ -295,7 +301,8 @@ def test_inline_consent_and_startup_cleanup(stall):
     }}});
     const ticket=process.argv[1]==='ticket';
     global.fetch=async()=>ticket?new Promise(()=>{}):{ok:mode!=='session',json:async()=>({ticket:'sample'})};
-    global.WebSocket=class{sent=[];constructor(url){ws=this;this.url=url}send(s){this.sent.push(s)}close(){socketClosed=true}};
+    global.WebSocket=class{static OPEN=1;sent=[];constructor(url){ws=this;this.url=url}send(s){this.sent.push(s)}close(){socketClosed=true}};
+    get('voiceDetails').hidden=true;
     require('./voice_ui.js');
     const click=name=>get('voice'+name).onclick({stopPropagation(){}});
     click('Start');
@@ -325,6 +332,8 @@ def test_inline_consent_and_startup_cleanup(stall):
           license:'MIT',packages:['fixture==1'],model:'PrivateFolder/model',venv:'PrivateFolder/env'}});
         send({install:'800 MB'});
         assert.equal(get('voiceAllow').textContent,'Install & Start');
+        assert.equal(get('voiceInfo').hidden,false);
+        click('Info');
         assert.equal(get('voiceDetails').hidden,false);
         assert.ok(!JSON.stringify(get('voiceFacts').rows).includes('PrivateFolder'));
         assert.deepEqual(ws.sent,[]);
@@ -571,11 +580,11 @@ def test_isolated_installer(tmp_path, monkeypatch, uv):
 @pytest.mark.parametrize("stage", ["load", "transcribe", "unsafe"])
 def test_cpu_restart_is_explicit(monkeypatch, profile, stage):
     from types import SimpleNamespace
-    audio = io.BytesIO(b"0 2\nab0 2\ncd")
+    audio = io.BytesIO(b"0 2 ja 4\nab0 2 ja 4\ncd")
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=audio))
     events = []
     monkeypatch.setattr(voice_profiles, "emit", lambda **kw: events.append(kw))
-    def broken(_):
+    def broken(*_):
         if stage == "unsafe":
             raise voice_profiles.UnsafeCache()
         raise MemoryError
@@ -587,7 +596,7 @@ def test_cpu_restart_is_explicit(monkeypatch, profile, stage):
     else:
         voice_profiles.worker(profile)
         assert events[-1] == {"restart_cpu": True}
-        assert audio.read().endswith(b"0 2\ncd")
+        assert audio.read().endswith(b"0 2 ja 4\ncd")
         assert not any("text" in event for event in events)
 
 
@@ -659,3 +668,68 @@ def test_first_probe_cpu_restart(monkeypatch, tmp_path, profile, failure):
             voice_profiles.main(["install", "--profile", profile])
     else:
         assert len(events) == 1 and set(events[0]) == {"error"}
+
+
+def frames(turns, speech, silence):
+    for active in [True] * speech + [False] * silence:
+        turns.add(active, bytes(640))
+    return turns.advance()
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_join_keeps_original_language(late):
+    turns = voice_gateway.Turns()
+    turns.language = "ja"
+    assert frames(turns, 6, 40).startswith(b"0 29440 ja 6\n")
+    turns.language = "en"
+    if late:
+        assert frames(turns, 0, 10) is None
+        assert frames(turns, 5, 0) is None
+    turns.resolve({"generation": 0, "text": "あとね、この"})
+    assert turns.advance() is None
+    if not late:
+        assert frames(turns, 0, 10) is None
+        assert frames(turns, 5, 0) is None
+    assert frames(turns, 0, 40).startswith(b"0 64640 ja 11\n")
+    turns.resolve({"generation": 0, "text": "あとね、この UI"})
+    assert turns.advance()["text"] == "あとね、この UI"
+    assert frames(turns, 4, 40).startswith(b"0 28160 en 4\n")
+
+
+@pytest.mark.parametrize("text", ["はい", "いいえ", "OK", "と", "こんにちは", "その", "私が", "これの", "次は", "続けて"])
+def test_short_answers_and_grace(text):
+    turns = voice_gateway.Turns()
+    assert frames(turns, 2, 40) is None
+    assert frames(turns, 4, 40)
+    turns.resolve({"generation": 0, "text": text})
+    if text in ("その", "私が", "これの", "次は", "続けて"):
+        assert frames(turns, 0, 34) is None
+        turns.add(False, bytes(640))
+    assert turns.advance()["text"] == text
+
+
+@pytest.mark.parametrize("profile", ["MLX", "CUDA", "CPU-Light"])
+def test_language_and_noise(monkeypatch, profile):
+    from types import SimpleNamespace
+
+    calls = []
+
+    def decode(samples, **kwargs):
+        calls.append(kwargs)
+        segments = [dict(text="UI", no_speech_prob=.95), dict(text="と", no_speech_prob=.1)]
+        if profile == "MLX":
+            return {"segments": segments}
+        return [SimpleNamespace(**s) for s in segments], None
+
+    fake = SimpleNamespace(transcribe=decode)
+    monkeypatch.setitem(sys.modules, "mlx_whisper", fake)
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=lambda *a, **kw: fake))
+    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(
+        frombuffer=lambda *a, **kw: SimpleNamespace(astype=lambda dtype: 0), float32=float))
+    transcribe = voice_profiles.recognizer(profile)
+    for language in ("ja", "en", "auto"):
+        assert transcribe(b"", language, 5) == "と"
+        assert calls[-1]["language"] == (None if language == "auto" else language)
+        assert calls[-1]["initial_prompt"] is None
+        assert transcribe(b"", language, 20) == "と"
+        assert calls[-1]["initial_prompt"] == voice_profiles.TECH_TERMS

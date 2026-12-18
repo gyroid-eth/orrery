@@ -7,6 +7,42 @@
   const consent=el('Consent');
   let live=null,pending=null,approved=null;
 
+  const picker=el('Picker'),languageButton=el('Language'),options=el('Options'),infoButton=el('Info');
+  const locale=document.documentElement.dataset.language||navigator.language||'';
+  let language=/^ja/i.test(locale)?'ja':/^en/i.test(locale)?'en':'auto';
+
+  function setMenu(visible,focus=false){
+    options.hidden=!visible;
+    languageButton.setAttribute('aria-expanded',String(visible));
+    if(visible)options.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    else if(focus)languageButton.focus({preventScroll:true});
+  }
+
+  function selectLanguage(value){
+    language=value;
+    const code=value==='auto'?'Auto':value.toUpperCase();
+    el('Code').textContent=code;
+    languageButton.title='Transcription language: '+code;
+    languageButton.setAttribute('aria-label',languageButton.title);
+    for(const button of options.children)button.setAttribute('aria-pressed',String(button.dataset.language===value));
+    if(live?.ws?.readyState===WebSocket.OPEN)live.ws.send('language:'+value);
+  }
+  selectLanguage(language);
+  languageButton.onclick=()=>setMenu(options.hidden);
+  options.onclick=event=>{
+    const button=event.target.closest('[data-language]');
+    if(button){selectLanguage(button.dataset.language);setMenu(false,true);}
+  };
+  window.addEventListener('pointerdown',event=>{
+    if(!options.hidden&&!picker.contains(event.target))setMenu(false);
+  },true);
+  picker.onfocusout=event=>{if(event.relatedTarget&&!picker.contains(event.relatedTarget))setMenu(false);};
+  infoButton.onclick=()=>{
+    const details=el('Details');
+    details.hidden=!details.hidden;
+    infoButton.setAttribute('aria-expanded',String(!details.hidden));
+  };
+
   function showDetails(info){
     const facts=el('Facts');
     facts.replaceChildren();
@@ -26,11 +62,13 @@
       row.append(title,document.createTextNode('\n'+OrreryDemo.mask(value)));
       facts.append(row);
     }
-    el('Details').hidden=false;
+    infoButton.hidden=false;
   }
 
   function ask(note,allow,install=false){
+    setMenu(false);
     pending={allow,install};
+    if(install)el('Note').after(infoButton);
     el('Allow').textContent=install?'Install & Start':'Allow';
     el('Note').textContent=note;
     el('Session').hidden=install||!live;
@@ -39,6 +77,7 @@
   }
 
   function dismiss(){
+    if(pending?.install)el('State').append(infoButton);
     pending=null;
     consent.hidden=true;
     el('Session').hidden=false;
@@ -86,14 +125,33 @@
 
   function meter(session,level){
     if(document.hidden)return;
-    const amplitude=reduced.matches||level<0.018?0:Math.min(24,Math.round(level*170));
-    if(!amplitude&&!session.tail)return;
-    const ctx=wave.getContext('2d');
-    ctx.drawImage(wave,-10,0);
-    ctx.clearRect(350,0,10,52);
-    ctx.fillStyle=session.color;
-    ctx.fillRect(352,25-amplitude,5,2+2*amplitude);
-    session.tail=amplitude?36:session.tail-1;
+    const quiet=reduced.matches||level<0.018;
+    if(quiet&&session.quiet)return;
+    session.quiet=quiet;
+    const levels=session.levels,ctx=wave.getContext('2d'),mid=wave.height/2;
+    ctx.clearRect(0,0,wave.width,wave.height);
+    ctx.strokeStyle=session.color;
+    ctx.lineWidth=2.6;
+    if(quiet){
+      levels.fill(0);
+      ctx.globalAlpha=0.38;
+      ctx.beginPath();ctx.moveTo(0,mid);ctx.lineTo(wave.width,mid);ctx.stroke();
+      return;
+    }
+    const db=20*Math.log10(level);
+    const x=Math.max(0,Math.min(1,(db+54)/48));
+    levels.copyWithin(0,1);
+    levels[levels.length-1]=x*x*(3-2*x);
+    for(let j=0;j<3;j++){
+      ctx.globalAlpha=[1,.54,.28][j];
+      ctx.beginPath();
+      for(let i=0;i<levels.length;i++){
+        const phase=i*(.36+j*.09);
+        const offset=levels[i]*Math.sin(phase)*mid*(.82-j*.1);
+        ctx.lineTo(i*wave.width/(levels.length-1),mid+offset);
+      }
+      ctx.stroke();
+    }
   }
 
   function boundary(session,event){
@@ -115,7 +173,9 @@
     const session=live;
     if(!session)return;
     live=null;
-    el('Details').open=false;
+    setMenu(false);
+    infoButton.hidden=true;
+    infoButton.setAttribute('aria-expanded','false');
     el('Details').hidden=true;
     clearTimeout(session.deadline);
     play.setAttribute('aria-pressed','false');
@@ -217,7 +277,7 @@
   }
 
   async function begin(target,cpu=false){
-    const session=live={target,recipient:recipient(target),revision:promptRecipientRevision,abort:new AbortController(),generation:0,tail:36};
+    const session=live={target,recipient:recipient(target),revision:promptRecipientRevision,abort:new AbortController(),generation:0,levels:new Float32Array(113)};
     start.setAttribute('aria-pressed','true');
     start.title='Close voice';
     start.setAttribute('aria-label',start.title);
@@ -257,7 +317,11 @@
       const node=session.node=new AudioWorkletNode(context,'voice-capture');
       stage='connection';
       const ws=session.ws=new WebSocket('ws://'+location.host+'/voice/ws'+(cpu?'?profile=CPU-Light':''));
-      ws.onopen=()=>{if(live===session)ws.send(ticket);};
+      ws.onopen=()=>{
+        if(live!==session)return;
+        ws.send(ticket);
+        ws.send('language:'+language);
+      };
       ws.onerror=()=>{if(live===session)close('Voice connection failed · Use text');};
       ws.onclose=()=>{if(live===session)close('Voice unavailable · Use text');};
       ws.onmessage=({data})=>{
@@ -367,11 +431,11 @@
     });
   }
   el('Close').onclick=event=>{event.stopPropagation();close();};
-  dock.onclick=event=>{if(live&&!el('Details').contains(event.target))interrupt(live);};
+  dock.onclick=event=>{if(live&&!event.target.closest('#voicePicker,#voiceDetails,#voiceInfo'))interrupt(live);};
   window.addEventListener('keydown',event=>{
     if((live||pending)&&event.key==='Escape'){
       event.preventDefault();event.stopImmediatePropagation();
-      if(pending)cancel();else if(live.speech)interrupt(live);else close();
+      if(!options.hidden)setMenu(false,true);else if(pending)cancel();else if(live.speech)interrupt(live);else close();
     }
   },true);
   window.addEventListener('pagehide',()=>{approved=null;close();});
