@@ -17475,7 +17475,9 @@ function peerStickerRoute(sender,senderId){
   if(error||soloSession||!agent)return null;
   const aid=agent.agent_id??agent.mail_agent_id;
   const matches=value=>value===senderId||value===String(senderId);
-  if(!matches(aid)||agent.mail_instance_id!==id||typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id)||
+  // The roster machine key joins rows. Only the Mail instance identifies the relay target.
+  if(!matches(aid)||!machine.id||agent.machine_id!==machine.id||machine.mail_instance_id!==id||
+     agent.mail_instance_id!==id||typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id)||
      (agent.mail_agent_id!=null&&!matches(agent.mail_agent_id)))return null;
   return {tab:{key,name:agent.name,machine:machine.slug,machineName:machine.slug,agent},
     identity:JSON.stringify([sender,id,senderId,programForRecord(agent)])};
@@ -17743,7 +17745,7 @@ async function receiveStickerDisplay(msg){
       }).catch(()=>{}); // A closed card must never be recreated.
     }
   }else{
-    fail(shown&&shown.error||'display_failed');
+    fail(shown?.status==='unconfirmed'?'unconfirmed':shown?.error||'display_failed');
   }
 }
 function stickerReplyRecord(payload){

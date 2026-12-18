@@ -238,6 +238,15 @@ def test_timeout_failure_and_two_mains(monkeypatch, tmp_path):
         await bridge.handle_ws(peer, {"type": "sticker-show-failed", "request": "fail-1",
                                       "nonce": shown["nonce"]})
         assert await task == "display_failed"
+        uncertain = signed_body(new_descriptor, request="uncertain")
+        task = asyncio.create_task(bridge.deliver(uncertain, "digest-4"))
+        await asyncio.sleep(0)
+        await bridge.handle_ws(peer, {"type": "sticker-show-failed", "request": "uncertain",
+                                      "nonce": bridge._active.nonce, "error": "unconfirmed"})
+        assert await task == "unconfirmed"
+        count = len(peer.sent)
+        assert await bridge.deliver(uncertain, "digest-4") == "unconfirmed"
+        assert len(peer.sent) == count
         assert (home / "runtime" / "sticker-bridge.json").exists()
         bridge.close()
         assert not (home / "runtime" / "sticker-bridge.json").exists()
@@ -338,7 +347,7 @@ async function fetch(path){
   if(fetchMode==='fail')return {ok:false};
   return {ok:true,json:async()=>({users:['person'],hosts:['machine']})};
 }
-let probeResult=null;
+let probeResult=null,uncertain=false;
 function appInvoke(){return async (name,args)=>{
   if(name==='sticker_probe'){
     if(!probeResult)throw Error('unsupported');
@@ -346,6 +355,7 @@ function appInvoke(){return async (name,args)=>{
   }
   invokes.push([name,args]);
   if(name==='sticker_registration_token')return {boot:'boot-1',token:'token-1'};
+  if(name==='sticker_show'&&uncertain)return {status:'unconfirmed'};
   if(name==='sticker_show')return {requestId:args.request.requestId,status:'shown',windowLabel:'stack'};
   if(name==='sticker_reply_result')return null;
 };}
@@ -456,6 +466,11 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(lastShow().replyReady,false);
   assert.equal(await stickerRecords.get(iid('9')).peerPin,null);
   assert.equal(replyCalls.length,replyCount);
+  uncertain=true;
+  await receiveStickerDisplay({request:'uncertain',nonce:nonce('8'),
+    sender:{name:'Example',id:0,instance:'',peer_label:'lab'},question:'Peer?'});
+  assert.equal(sent.at(-1).error,'unconfirmed');
+  uncertain=false;
   // A slow proof must not delay display or optimistically enable an editor.
   let resolveProof;
   peerStickerPin=()=>new Promise(resolve=>{resolveProof=resolve});
@@ -790,9 +805,9 @@ def test_peer_sticker_reply_pins_and_refusals():
     script = r"""
 const assert=require('node:assert/strict');
 const instance='a'.repeat(32);
-const machine={peer_id:'Lab',id:instance,mail_instance_id:instance,slug:'lab',isLocal:false,
+const machine={peer_id:'Lab',id:'peer-Lab',mail_instance_id:instance,slug:'lab',isLocal:false,
   connection:{state:'connected',directory_stale:false}};
-const agent={name:'Example',peer_id:'Lab',machine_id:instance,mail_instance_id:instance,isLocal:false,agent_id:'3',running:true};
+const agent={name:'Example',peer_id:'Lab',machine_id:machine.id,mail_instance_id:instance,isLocal:false,agent_id:'3',running:true};
 const soloSession=false,peerSnapshotPending=false,peerSnapshotCurrent=true,remoteTabs=new Map();
 const peerLatestSnapshot={configured:true,machines:[machine],agents:[agent]};
 const window={OrreryPeerFixture:{isEnabled:()=>true}};
@@ -822,6 +837,13 @@ async function fetch(url,opts){
 """ + code + r"""
 (async()=>{
   const p={requestId:'display',peerSender:'Example@Lab',question:'Original?'};
+  machine.mail_instance_id=agent.mail_instance_id=machine.id;
+  assert.equal(peerStickerTarget({peerSender:p.peerSender}).agent,agent);
+  assert.equal(await peerStickerPin(p.peerSender,3),null);
+  machine.mail_instance_id=agent.mail_instance_id=instance;
+  agent.machine_id=instance;
+  assert.equal(await peerStickerPin(p.peerSender,3),null);
+  agent.machine_id=machine.id;
   assert.equal(await peerStickerPin(p.peerSender,0),null);
   agent.agent_id='4';
   assert.equal(await peerStickerPin(p.peerSender,3),null);

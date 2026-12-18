@@ -314,7 +314,10 @@ async fn sticker_show(window: WebviewWindow, request: serde_json::Value) -> Opti
             let input = serde_json::json!({"display":0,"seconds":600,"items":[display.items[0].to_json()]});
             let child = Command::new(editor).arg("peer-stickers")
                 .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
-            let ack = sticker_helper_ack(child, input.to_string().as_bytes())?;
+            // A missing ACK after launch cannot prove the panel was never shown.
+            let Some(ack) = sticker_helper_ack(child, input.to_string().as_bytes()) else {
+                return Some(serde_json::json!({"status":"unconfirmed"}));
+            };
             (ack["status"] == "shown" && ack["ids"] == serde_json::json!([display.request_id])).then_some(ack)
         }).await.ok().flatten()
     }

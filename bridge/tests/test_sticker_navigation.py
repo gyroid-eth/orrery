@@ -276,6 +276,45 @@ def test_peer_sticker_reader(cockpit):
     js("window.originalTab=remoteTabs.get('Example@lab');clickPeer()")
     assert js("warnings.length===15 && remoteTabs.size===1 && remoteTabs.get('Example@lab')===originalTab"
               " && originalTab.agent===agentFixture && activeSession()==='Example@lab'"), js("warnings")
+    # Upgrade the live snapshot while the old peer's Reader tab is open.
+    # The machine key stays stable, while relay targets use the real Mail ID.
+    assert js("""(async()=>{
+      const instance='b'.repeat(32),peerSender='Example@Lab';
+      if(await peerStickerPin(peerSender,2))return 'legacy identity accepted';
+      const nextMachine={...machineFixture,mail_instance_id:instance};
+      const nextAgent={...agentFixture,mail_instance_id:instance,party_key:'v1:'+instance+':2',
+        party:{v:1,mail_instance_id:instance,agent_id:'2'},program:'codex'};
+      peerLatestSnapshot={...peerLatestSnapshot,
+        machines:peerLatestSnapshot.machines.map(m=>m===machineFixture?nextMachine:m),
+        agents:peerLatestSnapshot.agents.map(a=>a===agentFixture?nextAgent:a)};
+      OrreryPeerFixture.setLiveSnapshot(peerLatestSnapshot);
+      refreshOpenRemoteTabsFromSnapshot();
+      if(originalTab.agent.mail_instance_id!==instance)return 'stale tab';
+      await clickPeer();
+      const tab=remoteTabs.get('Example@lab');
+      if(tab!==originalTab||tab.agent.machine_id!=='peer-Lab'||tab.agent.mail_instance_id!==instance)
+        return 'tab identity changed';
+      const previous=window.fetch,ready=[],targets=[],calls=[];
+      window.fetch=async(url,opts)=>{
+        if(!String(url).startsWith('/telemetry/peer-relay/lab/view/terminal'))return previous(url,opts);
+        const op=url.split('/').pop();
+        calls.push(op);
+        if(op==='targets')targets.push(JSON.parse(opts.body));
+        const target={name:'Example',choice:'pane',revision:'revision',mail_instance_id:instance,mail_agent_id:2};
+        return Response.json({terminal:{epoch:'epoch',supported:'fresh-managed-pane'},
+          targets:{targets:[target],truncated:false},preview:{target}}[op]);
+      };
+      window.__TAURI__.core={invoke:async(cmd,args)=>{
+        if(cmd==='sticker_show')return {status:'shown',windowLabel:'stack'};
+        if(cmd==='sticker_peer_ready')ready.push(args.requestId);
+      }};
+      const id='s'+'a'.repeat(32);
+      await receiveStickerDisplay({request:'verified',nonce:'a'.repeat(64),
+        sender:{name:'Example',id:2,instance:'',peer_label:'Lab'},question:'Review?'});
+      const probe=await macPeerStickerReply({requestId:id,peerSender,question:'Review?'});
+      return [probe.status,ready,calls,targets,OrreryDemo.on];
+    })()""") == ["ready", ["s" + "a"*32], ["terminal", "targets", "preview"],
+                 [{"epoch": "epoch", "name": "Example", "mail_instance_id": "b"*32, "mail_agent_id": 2}], True]
 
 
 def test_native_dismiss_waits_for_durable_removal(cockpit):

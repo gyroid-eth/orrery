@@ -7544,7 +7544,8 @@ class StickerBridge:
                     active.timer.cancel()
                     active.timer = None
         elif kind == "sticker-show-failed":
-            self._clear_active("display_failed")
+            # Keep an uncertain helper outcome idempotent, like a bridge timeout.
+            self._clear_active("unconfirmed" if payload.get("error") == "unconfirmed" else "display_failed")
         elif kind == "sticker-closed":
             self._clear_active("display_failed" if not active.future.done() else None)
 
