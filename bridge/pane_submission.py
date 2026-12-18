@@ -343,40 +343,46 @@ def foreground_job(view, editor):
         return None
     if Path(leader['executable']).name.lower() in SHELLS:
         # A wrapper shell can survive a change of editor in the same process group.
-        return steer_process(replace(view, editor=editor)) if editor else None
+        return steer_process(replace(view, editor=editor), allow_unlinked_agy=False) if editor else None
     return leader['pid'], leader['birth'], pane['birth'], leader['executable']
 
 
-def steer_process(view):
+def steer_process(view, *, allow_unlinked_agy=False):
     """Resolve the foreground editor and its kernel birth in the pane's tty."""
     from mobile_input import OSObserver
 
     if view.editor not in EDITOR_EXECUTABLES:
         return None
     observer = OSObserver()
-    root = observer.process(view.process, terminal=True)
+    native_agy = view.editor == 'agy'
+    allow_unlinked = allow_unlinked_agy and native_agy
+    process_kwargs = {'allow_unlinked_agy': True} if allow_unlinked else {}
+    root = observer.process(view.process, terminal=True, **process_kwargs)
     if not root or root['uid'] != os.getuid() or not root['tty'] or root['foreground'] <= 0:
         return None
     executable = Path(root['executable']).name.lower()
-    native_agy = view.editor == 'agy'
     if root['group'] == root['foreground'] and (
-            _steer_agy_process(root) if native_agy else
+            _steer_agy_process(root, allow_unlinked_agy=allow_unlinked) if native_agy else
             _editor_process(view.editor, view.process, executable, root['executable'])):
         child = root
     else:
         # macOS ps can take longer than the editor's redraw interval. Linux
         # and WSL keep the existing tty and /proc stdin checks.
         if sys.platform == 'darwin':
-            pids = list(_darwin_foreground_editors(root, view.editor, observer))
+            pids = list(_darwin_foreground_editors(
+                root, view.editor, observer, allow_unlinked_agy=allow_unlinked))
         else:
             pids = list(_foreground_editors(view.process, view.editor, native_agy=native_agy))
         if len(pids) != 1:
             return None
-        child = observer.process(pids[0], terminal=True)
+        child = observer.process(pids[0], terminal=True, **process_kwargs)
         if (not child or child['uid'] != root['uid'] or child['tty'] != root['tty']
                 or child['group'] != root['foreground'] or child['foreground'] != root['foreground']):
             return None
-    if native_agy and not _steer_agy_process(child):
+    if native_agy:
+        if not _steer_agy_process(child, allow_unlinked_agy=allow_unlinked):
+            return None
+    elif not child['executable']:
         return None
     return child['pid'], child['birth'], root['birth'], child['executable']
 
@@ -563,10 +569,11 @@ def _darwin_child_pids(pid):
     return children[:count]
 
 
-def _darwin_foreground_editors(root, editor, observer):
+def _darwin_foreground_editors(root, editor, observer, *, allow_unlinked_agy=False):
     pending = [root['pid']]
     visited = set(pending)
     matches = []
+    process_kwargs = {'allow_unlinked_agy': True} if allow_unlinked_agy and editor == 'agy' else {}
     try:
         while pending:
             parent = pending.pop()
@@ -574,14 +581,14 @@ def _darwin_foreground_editors(root, editor, observer):
                 if pid in visited:
                     continue
                 visited.add(pid)
-                child = observer.process(pid, terminal=True)
+                child = observer.process(pid, terminal=True, **process_kwargs)
                 if not child or child['ppid'] != parent or child['uid'] != root['uid']:
                     continue
                 pending.append(pid)
                 if child['tty'] != root['tty'] or child['group'] != root['foreground'] or child['foreground'] != root['foreground']:
                     continue
                 path = child['executable']
-                if (_steer_agy_process(child) if editor == 'agy' else
+                if (_steer_agy_process(child, allow_unlinked_agy=allow_unlinked_agy) if editor == 'agy' else
                         _editor_process(editor, pid, Path(path).name.lower(), path)):
                     matches.append(pid)
     except OSError:
@@ -593,15 +600,14 @@ def _native_agy(path):
     return Path(path).name.lower() in {'agy', 'agy.exe'}
 
 
-def _steer_agy_process(entry):
+def _steer_agy_process(entry, *, allow_unlinked_agy=False):
     if _native_agy(entry['executable']):
         return True
     # After an in-place macOS binary update, proc_pidpath returns ENOENT
-    # (executable == ''). Allow steer only when kernel proc_bsdinfo names
-    # match 'agy' exactly; AGY_STEER_PROOF still guards key dispatch.
-    return (sys.platform == 'darwin' and entry.get('executable') == ''
-            and entry.get('comm') == 'agy'
-            and entry.get('name', '') in {'', 'agy'})
+    # (executable == ''). Allow steer only when explicitly opted in for Darwin
+    # agy steer and kernel comm matches 'agy'; AGY_STEER_PROOF guards key dispatch.
+    return (allow_unlinked_agy and sys.platform == 'darwin'
+            and entry.get('executable') == '' and entry.get('comm') == 'agy')
 
 
 def _claude_version_path(path, executable):

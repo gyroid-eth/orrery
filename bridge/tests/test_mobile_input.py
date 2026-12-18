@@ -927,7 +927,13 @@ def test_kernel_birth_abi_with_injected_native_calls_only(monkeypatch,case):
 
 @pytest.mark.parametrize('case',[
     'pidpath_ok',
-    'enoent_unlinked',
+    'pidpath_ok_bad_utf8_name',
+    'enoent_default',
+    'enoent_unlinked_agy',
+    'enoent_unlinked_agy_empty_name',
+    'enoent_unlinked_agy_bad_name',
+    'enoent_unlinked_agy_bad_utf8_name',
+    'enoent_unlinked_non_agy',
     'eperm',
     'esrch',
     'no_errno',
@@ -939,6 +945,12 @@ def test_darwin_terminal_executable_handles_enoent_and_fails_closed(monkeypatch,
 
     boot=b'12345678-1234-1234-1234-123456789abc'
     calls=[]
+    allow_unlinked=case!='enoent_default'
+    comm=b'vim' if case=='enoent_unlinked_non_agy' else b'agy'
+    name=(b'\xe3\x81' if case in {'pidpath_ok_bad_utf8_name','enoent_unlinked_agy_bad_utf8_name'}
+          else b'' if case=='enoent_unlinked_agy_empty_name'
+          else b'vim' if case in {'enoent_unlinked_agy_bad_name','enoent_unlinked_non_agy'}
+          else b'agy')
 
     class Function:
         def __init__(self,fn):self.fn=fn;self.argtypes=None;self.restype=None
@@ -952,12 +964,12 @@ def test_darwin_terminal_executable_handles_enoent_and_fails_closed(monkeypatch,
         info=buffer._obj
         info.pid=pid;info.ppid=1;info.uid=os.getuid();info.status=2
         info.pgid=9800;info.tdev=42;info.tpgid=9800;info.sec=123;info.usec=456
-        info.comm=b'agy';info.name=b'agy'
+        info.comm=comm;info.name=name
         return size
 
     def proc_pidpath(pid,buffer,size):
         calls.append('proc_pidpath')
-        if case=='pidpath_ok':
+        if case in {'pidpath_ok','pidpath_ok_bad_utf8_name'}:
             c.memmove(buffer,b'/opt/bin/agy\0',13);return 12
         if case=='eperm':c.set_errno(errno.EPERM);return 0
         if case=='esrch':c.set_errno(errno.ESRCH);return 0
@@ -972,13 +984,13 @@ def test_darwin_terminal_executable_handles_enoent_and_fails_closed(monkeypatch,
 
     monkeypatch.setattr(c,'CDLL',load)
     monkeypatch.setattr(mobile.sys,'platform','darwin')
-    result=mobile.OSObserver().process(9876,terminal=True)
+    result=mobile.OSObserver().process(9876,terminal=True,allow_unlinked_agy=allow_unlinked)
     assert calls==['proc_pidpath']
-    if case in {'pidpath_ok','enoent_unlinked'}:
-        expected='/opt/bin/agy' if case=='pidpath_ok' else ''
+    if case in {'pidpath_ok','pidpath_ok_bad_utf8_name','enoent_unlinked_agy','enoent_unlinked_agy_empty_name'}:
+        expected='/opt/bin/agy' if case.startswith('pidpath_ok') else ''
         assert result is not None
-        assert result['executable']==expected
-        assert result['comm']=='agy' and result['name']=='agy'
+        assert result['executable']==expected and 'name' not in result
+        assert result['comm']=='agy'
         assert result['group']==9800 and result['tty']==42 and result['foreground']==9800
     else:
         assert result is None

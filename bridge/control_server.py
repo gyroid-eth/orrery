@@ -2229,7 +2229,8 @@ class TmuxControlBridge:
 
             def before_first():
                 nonlocal steer_key_started
-                current_process = submission.steer_process(view)
+                current_process = (submission.steer_process(view, allow_unlinked_agy=True)
+                                   if view.editor == 'agy' else submission.steer_process(view))
                 if conditional:
                     # An option change need not produce any pane output.
                     state = submission.read_agy_steer_state(
@@ -2377,7 +2378,8 @@ class TmuxControlBridge:
                             return outcome('unknown', reason)
 
                         def before_clear():
-                            current_process = submission.steer_process(view)
+                            current_process = (submission.steer_process(view, allow_unlinked_agy=True)
+                                               if view.editor == 'agy' else submission.steer_process(view))
                             self._read_ready()
                             check_stream()
                             revision = self._approval_generation(pane_id)
@@ -2460,7 +2462,8 @@ class TmuxControlBridge:
 
         async def foreground(view):
             if view is not None and view.editor and view.steer_editor and view.running:
-                return await asyncio.to_thread(submission.steer_process, view)
+                kwargs = {'allow_unlinked_agy': True} if view.editor == 'agy' else {}
+                return await asyncio.to_thread(submission.steer_process, view, **kwargs)
             return None
 
         def submit_key(view):

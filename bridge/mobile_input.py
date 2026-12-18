@@ -282,11 +282,11 @@ class OSObserver:
     """Only process metadata. No argv, environment, transcripts or credentials."""
     def parent_pid(self): return os.getppid()
 
-    def process(self,pid, *, terminal=False):
+    def process(self,pid, *, terminal=False, allow_unlinked_agy=False):
         if not _integer(pid): return None
         try:
             if sys.platform == 'darwin':
-                return self._darwin(pid, terminal=terminal)
+                return self._darwin(pid, terminal=terminal, allow_unlinked_agy=allow_unlinked_agy)
             if sys.platform.startswith('linux'):
                 directory = Path('/proc') / str(pid)
                 before = directory.stat()
@@ -309,7 +309,7 @@ class OSObserver:
         return None
 
     @staticmethod
-    def _darwin(pid, *, terminal=False):
+    def _darwin(pid, *, terminal=False, allow_unlinked_agy=False):
         # Public macOS SDK sys/proc_info.h proc_bsdinfo / PROC_PIDTBSDINFO=3;
         # use kernel timeval, not ps lstart's second-resolution display.
         import ctypes as c
@@ -344,15 +344,16 @@ class OSObserver:
             c.set_errno(0)
             if proc_pidpath(pid, path, c.sizeof(path)) > 0:
                 executable = os.fsdecode(path.value)
-            elif c.get_errno() == errno.ENOENT:
-                # Unlinked binaries (e.g. during an in-place update) fail
-                # vn_getpath with ENOENT; report empty executable rather than
-                # forging a path from user-stack procargs/argv.
+            elif (allow_unlinked_agy and c.get_errno() == errno.ENOENT
+                    and bytes(info.comm) == b'agy' and bytes(info.name) in {b'', b'agy'}):
+                # Unlinked agy binaries (e.g. during an in-place update) fail
+                # vn_getpath with ENOENT; expose empty executable only when
+                # opted in for agy steer and kernel proc_bsdinfo names match.
                 executable = ''
             else:
                 return None
             result.update(group=info.pgid, tty=info.tdev, foreground=info.tpgid,
-                          name=bytes(info.name).decode(), executable=executable)
+                          executable=executable)
         return result
 
 class PaneResolver:

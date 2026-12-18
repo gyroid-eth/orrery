@@ -2549,6 +2549,8 @@ def test_darwin_unlinked_agy_steer_process_succeeds(monkeypatch, scenario):
         steer_draft_visible=True, agy_steer_state=proof)
 
     process = submission.steer_process(view)
+    assert process is None
+    process = submission.steer_process(view, allow_unlinked_agy=True)
     assert process == (
         target,
         f'darwin:{boot}:{100 + target}:456',
@@ -2649,7 +2651,7 @@ def test_darwin_unlinked_steer_fails_closed_on_boundary_violations(monkeypatch, 
         editor=editor, running=True, steer_editor=True, bracketed=True,
         steer_draft_visible=True, agy_steer_state=proof)
 
-    process = submission.steer_process(view)
+    process = submission.steer_process(view, allow_unlinked_agy=True)
     if failure in {'agy_proof_wrong_pid', 'agy_proof_expired'}:
         assert process is not None and process[0] == 201
         assert submission.steer_unavailable(view, process, '') == 'agy-proof'
@@ -2657,6 +2659,114 @@ def test_darwin_unlinked_steer_fails_closed_on_boundary_violations(monkeypatch, 
         assert process is None
         assert submission.steer_unavailable(view, process, '') == 'editor-missing'
     assert submission.steer_key(view, process, '') is None
+
+
+@pytest.mark.parametrize('mode', ['direct_leader', 'wrapped_in_shell_group', 'child_leader'])
+def test_darwin_foreground_job_rejects_unlinked_agy(monkeypatch, mode):
+    import errno
+
+    uid = os.getuid()
+    if mode == 'direct_leader':
+        procs = {
+            200: dict(ppid=1, uid=uid, comm='agy', exec_path='',
+                      group=200, tty=7, foreground=200, pidpath_errno=errno.ENOENT),
+        }
+        children = {200: []}
+    elif mode == 'wrapped_in_shell_group':
+        procs = {
+            200: dict(ppid=1, uid=uid, comm='bash', exec_path='/bin/bash',
+                      group=200, tty=7, foreground=200),
+            201: dict(ppid=200, uid=uid, comm='agy', exec_path='',
+                      group=200, tty=7, foreground=200, pidpath_errno=errno.ENOENT),
+        }
+        children = {200: [201], 201: []}
+    else:
+        procs = {
+            200: dict(ppid=1, uid=uid, comm='bash', exec_path='/bin/bash',
+                      group=200, tty=7, foreground=201),
+            201: dict(ppid=200, uid=uid, comm='agy', exec_path='',
+                      group=201, tty=7, foreground=201, pidpath_errno=errno.ENOENT),
+        }
+        children = {200: [201], 201: []}
+
+    _inject_darwin_proc_boundary(monkeypatch, procs, children)
+    view = submission.Frame(Path('/tmp/fixture.sock'), 100, '%1', 200, '', False, editor='agy')
+    assert submission.foreground_job(view, 'agy') is None
+
+
+@pytest.mark.parametrize('enoent_target', ['none', 'shell', 'child'])
+def test_darwin_wrapped_claude_foreground_rejects_enoent_on_shell_or_child(monkeypatch, enoent_target):
+    import errno
+    import stat
+
+    uid = os.getuid()
+    procs = {
+        200: dict(ppid=1, uid=uid, comm='zsh', exec_path='/bin/zsh',
+                  group=200, tty=7, foreground=201),
+        201: dict(ppid=200, uid=uid, comm='2.1.337', exec_path='/fixture/claude/versions/2.1.337',
+                  group=201, tty=7, foreground=201),
+    }
+    if enoent_target == 'shell':
+        procs[200]['pidpath_errno'] = errno.ENOENT
+    elif enoent_target == 'child':
+        procs[201]['pidpath_errno'] = errno.ENOENT
+
+    boot = _inject_darwin_proc_boundary(monkeypatch, procs, {200: [201], 201: []})
+    real_stat = os.stat
+    monkeypatch.setattr(
+        submission.os, 'stat',
+        lambda path, *args, **kwargs: (
+            SimpleNamespace(st_mode=stat.S_IFCHR, st_rdev=7)
+            if path == '/dev/ttys001' else real_stat(path, *args, **kwargs)))
+    identity = (
+        200,
+        '/dev/ttys001',
+        f'darwin:{boot}:300:456',
+        201,
+        f'darwin:{boot}:301:456',
+    )
+    result = submission.wrapped_claude_foreground(identity)
+    if enoent_target == 'none':
+        assert result is not None and result[0]['pid'] == 200 and result[1]['pid'] == 201
+    else:
+        assert result is None
+
+
+@pytest.mark.parametrize('editor,comm,path', [
+    ('codex', 'codex', '/opt/homebrew/bin/codex'),
+    ('claude', '2.1.337', '/fixture/claude/versions/2.1.337'),
+])
+@pytest.mark.parametrize('allow_unlinked_agy', [False, True])
+def test_darwin_non_agy_child_enoent_on_final_refetch_is_refused(monkeypatch, editor, comm, path, allow_unlinked_agy):
+    import errno
+    import mobile_input
+
+    uid = os.getuid()
+    procs = {
+        200: dict(ppid=1, uid=uid, comm='bash', exec_path='/bin/bash',
+                  group=200, tty=7, foreground=200),
+        201: dict(ppid=200, uid=uid, comm=comm, exec_path=path,
+                  group=200, tty=7, foreground=200),
+    }
+    _inject_darwin_proc_boundary(monkeypatch, procs, {200: [201], 201: []})
+
+    real_darwin = mobile_input.OSObserver._darwin
+    child_calls = 0
+
+    def toctou_darwin(pid, *, terminal=False, allow_unlinked_agy=False):
+        nonlocal child_calls
+        if pid == 201 and terminal:
+            child_calls += 1
+            if child_calls >= 2:
+                procs[201]['pidpath_errno'] = errno.ENOENT
+        return real_darwin(pid, terminal=terminal, allow_unlinked_agy=allow_unlinked_agy)
+
+    monkeypatch.setattr(mobile_input.OSObserver, '_darwin', staticmethod(toctou_darwin))
+    view = submission.Frame(
+        Path('/tmp/fixture.sock'), 100, '%1', 200, '', False,
+        editor=editor, running=True, steer_editor=True, bracketed=True, steer_draft_visible=True)
+    assert submission.steer_process(view, allow_unlinked_agy=allow_unlinked_agy) is None
+    assert child_calls == 2
 
 
 @pytest.mark.parametrize('text', [
@@ -2850,7 +2960,7 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
         wsl_screen = path.read_text().splitlines()
     monkeypatch.setattr(submission.time, 'time_ns', lambda: now_ms * 1_000_000)
 
-    def process(_):
+    def process(_view, **_kwargs):
         nonlocal proof_reversed
         if writer_boundary is not None and failure == f'proof-reversed-during-{writer_boundary}-foreground':
             proof_reversed = True

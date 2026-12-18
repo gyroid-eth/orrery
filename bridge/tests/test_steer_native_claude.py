@@ -96,7 +96,8 @@ def test_steer_refusal_names_the_blocking_condition(change, expected):
 
 
 @pytest.mark.parametrize('comm', ['2.1.337', 'claude'])
-def test_darwin_unlinked_claude_with_unknown_executable_is_refused(monkeypatch, comm):
+@pytest.mark.parametrize('allow_unlinked_agy', [False, True])
+def test_darwin_unlinked_claude_with_unknown_executable_is_refused(monkeypatch, comm, allow_unlinked_agy):
     import ctypes as c
     import errno
 
@@ -154,7 +155,7 @@ def test_darwin_unlinked_claude_with_unknown_executable_is_refused(monkeypatch, 
     monkeypatch.setattr(submission, '_darwin_child_pids',
                         lambda pid: [EDITOR_PID] if pid == SHELL_PID else [])
 
-    process = submission.steer_process(launcher_view())
+    process = submission.steer_process(launcher_view(), allow_unlinked_agy=allow_unlinked_agy)
     assert process is None
     assert submission.steer_unavailable(launcher_view(), process, '') == 'editor-missing'
     assert submission.steer_key(launcher_view(), process, '') is None
