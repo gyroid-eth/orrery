@@ -301,8 +301,8 @@ def test_peer_sticker_reader(cockpit):
         calls.push(op);
         if(op==='targets')targets.push(JSON.parse(opts.body));
         const target={name:'Example',choice:'pane',revision:'revision',mail_instance_id:instance,mail_agent_id:2};
-        return Response.json({terminal:{epoch:'epoch',supported:'fresh-managed-pane'},
-          targets:{targets:[target],truncated:false},preview:{target}}[op]);
+        return Response.json({terminal:{enabled:true,epoch:'epoch',supported:'fresh-managed-pane'},
+          targets:{epoch:'epoch',targets:[target],truncated:false},preview:{epoch:'epoch',target}}[op]);
       };
       window.__TAURI__.core={invoke:async(cmd,args)=>{
         if(cmd==='sticker_show')return {status:'shown',windowLabel:'stack'};

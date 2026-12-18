@@ -1140,6 +1140,18 @@
   #voiceSession{min-width:0;min-height:0}
   #voiceLine,#voiceState{display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0}
   #voiceState{flex-wrap:wrap;overflow-wrap:anywhere;row-gap:0;flex:1}
+  #voiceModes{display:flex;flex:none;border-radius:10px;background:var(--panel);padding:2px}
+  #voiceModes button{display:grid;place-items:center;background:none;color:var(--ink-dim);border:none;
+    width:30px;height:30px;border-radius:8px;padding:0;cursor:pointer}
+  #voiceModes svg{width:17px;height:17px;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.7;fill:none}
+  #voiceModes button[aria-pressed=true]{color:var(--amber);background:rgb(var(--theme-accent-rgb)/.12)}
+  #voiceDock[data-converse]:not([hidden]){color:#8ce0cc;border-color:#8ce0cc55;background:linear-gradient(120deg,#294039,#171e23)}
+  #voiceDock[data-converse] #voiceTalk{color:inherit;background:#8ce0cc22}
+  #voiceDock[data-converse] #voiceStatus{color:inherit}
+  @media(prefers-reduced-motion:no-preference){
+    #voiceModes button[aria-pressed=true]{animation:voice-key-in 190ms ease-out}
+    @keyframes voice-key-in{from{transform:scale(.85);opacity:.6}65%{transform:scale(1.05)}to{transform:none;opacity:1}}
+  }
   #voicePicker{position:relative;flex:none}
   #voiceInfo,#voiceLanguage,#voiceOptions button{display:flex;align-items:center;justify-content:space-between;
     gap:5px;min-height:32px;cursor:pointer;color:inherit;border:1px solid transparent;border-radius:8px;
@@ -1166,9 +1178,12 @@
   #voiceCaption:empty{display:none}
   #voiceWave{display:block;width:100%;height:52px}
   @container(max-width:365px){
-    #voiceLine,#voiceState{gap:4px;font-size:12px}
+    #voiceLine,#voiceState{gap:2px;font-size:11px}
+    #voiceProfile{display:none}
+    #voiceModes button{width:26px;height:28px}
+    #voiceLine #voiceLanguage{min-width:43px;gap:1px}
     #voiceInfo{font-size:10px;gap:3px}
-    #voiceLanguage{min-width:54px;padding:0 4px}
+    #voiceLanguage{padding:0 3px}
     #voiceLine .oc-btn{--oc-size:28px}
     #voiceCaption{font-size:16px}
     #voiceWave{height:42px}
@@ -1211,6 +1226,28 @@
   .screen:has(.conversation-panel:not([hidden]) .conversation-submission[data-state="sending"])
     .promptbar.reader-send-pending .conversation-reply-reference{visibility:hidden}
   .prompt-card:has(#promptInput:focus-visible){background:color-mix(in srgb,var(--ink) 2%,var(--prompt-fill))}
+  #voiceFold[hidden],#voiceFold[aria-expanded=true] svg:first-child,#voiceFold[aria-expanded=false] svg:last-child{display:none}
+  #voiceFold{flex:none;color:var(--ink);background:var(--panel);border-radius:9px}
+  #voiceFold svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  #voiceDock[data-converse] #voiceLine{flex:1;min-width:0}
+  #voiceDock[data-converse] #voiceWave{height:32px;width:0;flex:1;min-width:0;margin:0}
+  #voiceDock[data-converse] #voiceProfile{display:none}
+  #voiceDock[data-converse]+.prompt-card{--prompt-card-inset:var(--oc-pane-pad);padding-inline:calc(var(--prompt-card-inset) + 1px);padding-bottom:11px}
+  #voiceDock[data-converse] #voiceState{flex:0 1 auto}
+  #voiceDock[data-folded]{margin-bottom:0;border-bottom:0;border-radius:16px 16px 0 0}
+  #voiceDock[data-folded]+.prompt-card{background:linear-gradient(120deg,#294039,#171e23);border:1px solid #8ce0cc55;
+    border-radius:0 0 16px 16px;border-top-color:var(--hair);padding:var(--oc-head-gap) var(--oc-pane-pad) 10px}
+  #voiceDock[data-folded]+.prompt-card #promptInput:placeholder-shown:not(:focus){position:absolute;opacity:0;pointer-events:none;width:calc(100% - 2 * var(--oc-pane-pad));top:0}
+  #voiceDock[data-converse]+.prompt-card #voiceStart{display:none}
+  #voiceDock[data-folded]+.prompt-card .prompt-send-actions:not(:has(#promptSend[data-ready])){display:none}
+  #voiceDock[data-folded]+.prompt-card #promptClip{margin-left:auto}
+  #voiceDock[data-folded]+.prompt-card .prompt-send-actions{margin-left:0}
+  #voiceDock[data-converse]+.prompt-card .prompt-meta{flex-shrink:1;min-width:0}
+  @media(prefers-reduced-motion:no-preference){
+    #voiceDock[data-folded]+.prompt-card{animation:voice-fold-in 180ms ease-out}
+    #voiceDock[data-converse]:not([data-folded])+.prompt-card #promptInput{animation:voice-fold-in 180ms ease-out}
+    @keyframes voice-fold-in{from{transform:translateY(4px);opacity:.5}}
+  }
   .prompt-send-actions{display:flex;align-items:center;gap:5px;flex:none;margin-left:auto}
   #promptSend{display:inline-grid;place-items:center;flex:none}
   #promptSendOptions[hidden],.prompt-send-menu[hidden]{display:none}
@@ -2286,6 +2323,14 @@
             </div>
             <div id="voiceSession">
             <div id="voiceLine">
+              <div id="voiceModes" role="group" aria-label="Voice mode">
+                <button id="voiceDict" type="button" title="Dictation" aria-label="Dictation" aria-pressed="true">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13M3 10h9M3 15h5M11 20l1-4 8-8 3 3-8 8z"/></svg>
+                </button>
+                <button id="voiceTalk" type="button" title="Converse · Send and speak replies" aria-label="Converse · Send and speak replies" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h15v9H8l-5 4zM11 17h5l5 4V9"/></svg>
+                </button>
+              </div>
               <div id="voiceState">
                 <span id="voiceStatus" role="status"></span>
                 <button id="voiceInfo" type="button" title="Model and package details" aria-label="Model and package details" aria-controls="voiceDetails" aria-expanded="false" hidden>
@@ -2343,6 +2388,10 @@
                   <span class="prompt-square" aria-hidden="true"></span>
                 </button>
               </div>
+              <button id="voiceFold" type="button" class="oc-btn oc-btn--quiet oc-btn--l" aria-controls="promptInput" aria-expanded="true" aria-label="Type a message" title="Type a message" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v14H2zM6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8"/></svg>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
             </div>
             <div class="prompt-send-menu" id="promptSendMenu" role="group" aria-label="Send options" hidden>
               <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendQueue" type="button" title="Queue" aria-label="Queue"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
@@ -6615,6 +6664,16 @@ function peerStickerTarget(target){
   const match=typeof target.peerSender==='string'&&/^([A-Za-z0-9_-]{1,32})@([A-Za-z0-9_.:-]{1,80})$/.exec(target.peerSender);
   if(!match||['.','..'].includes(match[2])||Object.keys(target).length!==1)return fail('Invalid peer sender.');
   const [,name,label]=match;
+  return verifiedPeerRoster(name,label);
+}
+function peerAgentId(value){
+  if(typeof value==='string'&&/^[1-9][0-9]*$/.test(value))value=Number(value);
+  return Number.isSafeInteger(value)&&value>0?value:null;
+}
+function verifiedPeerRoster(name,label){
+  const fail=error=>({error});
+  if(typeof name!=='string'||!/^[A-Za-z0-9_-]{1,32}$/.test(name)||typeof label!=='string'||
+     !/^[A-Za-z0-9_.:-]{1,80}$/.test(label)||label==='.'||label==='..')return fail('Invalid peer sender.');
   const snap=peerLatestSnapshot;
   if(peerSnapshotPending)return fail('Peer roster is updating. Try again.');
   if(!peerSnapshotCurrent||!snap?.configured||snap.synthetic||!window.OrreryPeerFixture?.isEnabled()||
@@ -6629,18 +6688,46 @@ function peerStickerTarget(target){
   const id=machine.mail_instance_id||machine.id;
   if(!id||snap.machines.some(m=>m&&m!==machine&&(m.mail_instance_id||m.id)===id))
     return fail('Peer identity missing or ambiguous.');
-  const matches=snap.agents.filter(a=>a?.isLocal===false&&a.peer_id===label&&a.name===name&&
-    (a.mail_instance_id||a.machine_id)===id&&(!a.machine_id||a.machine_id===(machine.id||id)));
+  const matches=snap.agents.filter(a=>a?.isLocal===false&&a.peer_id===label&&a.name===name);
   const [agent]=matches;
-  if(matches.length!==1||agent.synthetic||agent.shareable===false)return fail('Peer agent missing or ambiguous.');
+  if(matches.length!==1||agent.synthetic||agent.shareable===false||
+     (agent.mail_instance_id||agent.machine_id)!==id||(agent.machine_id&&agent.machine_id!==(machine.id||id)))
+    return fail('Peer agent missing or ambiguous.');
   if(machine.connection?.directory_stale!==false)return fail('Peer roster is stale. Try again.');
   if(agent.running!==true||machine.connection.state!=='connected'||remoteMachineRecordFor(agent,machine).offline)
     return fail('Peer or agent offline.');
   const key=remoteTabKeyOf(agent,machine),tab=remoteTabs.get(key);
   if(key!==name+'@'+slug||(tab&&(tab.machine!==slug||tab.name!==name||tab.agent?.isLocal!==false||
      (tab.agent?.mail_instance_id||tab.agent?.machine_id)!==id)))return fail('Peer tab changed. Reopen it.');
-  return {snap,key,tab,agent,machine,id};
+  const agentId=peerAgentId(agent.agent_id);
+  if(agent.agent_id!=null&&(!agentId||(tab&&peerAgentId(tab.agent.agent_id)!==agentId)))
+    return fail('Peer agent changed. Reopen it.');
+  return {snap,agent,agentId,machine,key,tab,id};
 }
+function voicePeerIdentity(tab){
+  if(!tab||tab.machineOffline||tab.agent?.running!==true||tab.agent.isLocal!==false||
+     tab.agent.name!==tab.name)return null;
+  const resolved=verifiedPeerRoster(tab.name,tab.agent.peer_id);
+  if(resolved.error)return null;
+  const {agent,agentId:id,machine,key}=resolved;
+  const instance=agent.mail_instance_id;
+  if(machine.slug!==tab.machine||key!==tab.key||!validMailInstanceId(instance)||
+     !id||tab.agent.mail_instance_id!==instance||
+     peerAgentId(tab.agent.agent_id)!==id||machine.mail_instance_id!==instance)return null;
+  return {mail_instance_id:instance,mail_agent_id:id};
+}
+
+function matchesPeerTarget(tab,session,target){
+  const {identity,signedAgentId,instance}=session;
+  if(signedAgentId!=null&&(target?.name!==tab.name||target.mail_instance_id!==instance||
+     target.mail_agent_id!==signedAgentId))return false;
+  if(!identity)return signedAgentId!=null;
+  const current=voicePeerIdentity(tab);
+  return !!current&&current.mail_instance_id===identity.mail_instance_id&&
+    current.mail_agent_id===identity.mail_agent_id&&target?.name===tab.name&&
+    target.mail_instance_id===current.mail_instance_id&&target.mail_agent_id===current.mail_agent_id;
+}
+
 async function openPeerStickerReader(target){
   const fail=async reason=>{await showPeerReaderWindow();showToast(reason,true);};
   const {error,snap,key,tab,agent,machine}=peerStickerTarget(target);
@@ -17989,7 +18076,7 @@ function readRemoteEntryBase64(file){
     reader.readAsDataURL(file);
   });
 }
-async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null,size=null,signedAgentId=null}={}){
+async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null,size=null,identity=null,signedAgentId=null}={}){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   let capability=cap;
   if(!capability||wantsSteer){
@@ -18005,13 +18092,21 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     if(getRes.ok&&(typeof payload?.epoch==='string'||payload?.enabled===false))capability=payload;
   }
   if(capability?.enabled===false)throw Object.assign(new Error(`Remote terminal input is disabled on ${tab.machineName}.`),{code:'input_disabled',status:403});
+  const strict=identity!==null||signedAgentId!==null;
+  if(strict&&(capability?.supported!=='fresh-managed-pane'||capability.enabled!==true||
+     typeof capability.epoch!=='string'||!capability.epoch||capability.ok===false))throw Error('Fresh terminal required');
   if(typeof capability?.epoch!=='string')return {mode:'direct'};
   const targetsBody={epoch:capability.epoch,name:tab.name};
   const inst=tab.agent?.mail_instance_id,aid=tab.agent?.agent_id??tab.agent?.mail_agent_id;
-  if(capability.supported==='fresh-managed-pane'&&validMailInstanceId(inst)&&Number.isInteger(Number(aid))){
+  if(identity){
+    const current=voicePeerIdentity(tab);
+    if(!current||current.mail_instance_id!==identity.mail_instance_id||current.mail_agent_id!==identity.mail_agent_id)
+      throw Error('Peer changed');
+    Object.assign(targetsBody,identity);
+  }else if(capability.supported==='fresh-managed-pane'&&validMailInstanceId(inst)&&Number.isInteger(Number(aid))){
     targetsBody.mail_instance_id=inst;targetsBody.mail_agent_id=Number(aid);
   }
-  if(signedAgentId!==null&&(capability.supported!=='fresh-managed-pane'||!capability.epoch||!targetsBody.mail_instance_id||
+  if(signedAgentId!==null&&(peerAgentId(aid)!==signedAgentId||!targetsBody.mail_instance_id||
      targetsBody.mail_agent_id!==signedAgentId))throw new Error('Peer identity unavailable.');
   const tRes=await fetch(base+'/view/terminal/targets',{
     method:'POST',headers:{'Content-Type':'application/json'},
@@ -18022,13 +18117,13 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     const code=tPayload?.error||(tRes.status===503?'mobile_relay_unavailable':'input_target_unavailable');
     throw Object.assign(new Error(remoteRelayErrorMessage(code,tRes.status,tab,tPayload)),{code,status:tRes.status});
   }
-  const chosen=tPayload.targets[0];
-  if(signedAgentId!==null&&(tPayload.targets.length!==1||tPayload.truncated!==false||
-     chosen.name!==tab.name||!chosen.choice||chosen.mail_instance_id!==inst||
-     chosen.mail_agent_id!==signedAgentId))
-    throw new Error('Peer target changed.');
-  const choice=chosen.choice;
-  return previewRemoteTerminalSession(tab,{mode:'mobile_input',epoch:capability.epoch,choice,cap:capability},signal,{size});
+  const choice=tPayload.targets[0]?.choice;
+  const session={mode:'mobile_input',epoch:capability.epoch,choice,cap:capability,identity,
+    signedAgentId,instance:inst};
+  if(strict&&(tPayload.ok===false||tPayload.epoch!==capability.epoch||tPayload.targets.length!==1||tPayload.truncated!==false||
+     typeof choice!=='string'||!choice||!matchesPeerTarget(tab,session,tPayload.targets[0])))
+    throw Error('Ambiguous peer target');
+  return previewRemoteTerminalSession(tab,session,signal,{size});
 }
 async function previewRemoteTerminalSession(tab,session,signal,{size=null,page=null}={}){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
@@ -18045,6 +18140,9 @@ async function previewRemoteTerminalSession(tab,session,signal,{size=null,page=n
     const code=pPayload?.error||(pRes.status===503?'mobile_relay_unavailable':'preview_unavailable');
     throw Object.assign(new Error(remoteRelayErrorMessage(code,pRes.status,tab,pPayload)),{code,status:pRes.status});
   }
+  if((session.identity||session.signedAgentId!=null)&&(pPayload.ok===false||pPayload.epoch!==epoch||pPayload.target.choice!==choice||
+     typeof pPayload.target.revision!=='string'||!matchesPeerTarget(tab,session,pPayload.target)))
+    throw Error('Peer preview changed');
   return {...session,revision:pPayload.target.revision,previewText:pPayload.text,expiresAt:requestedAt+28000,
     alternate:size&&!page?pPayload.alternate===true:session.alternate,
     page:page&&pPayload.snapshot?pPayload:null};
@@ -18086,12 +18184,14 @@ function remoteQueueRequest(base,session,action,text){
   return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json'},
     cache:'no-store',body:JSON.stringify(body)});
 }
-async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stickerGuard=null}={}){
+async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
   let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null;
   try{
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
-    if(stickerGuard&&(active.mode!=='mobile_input'||entries.length||!stickerGuard()))
+    if(identity&&(active.mode!=='mobile_input'||active.identity!==identity||!active.epoch||!active.revision||
+       !stillValid||allowQueue||wantsSteer))throw Error('Fresh terminal required');
+    if(stickerGuard&&(active.mode!=='mobile_input'||active.signedAgentId==null||entries.length||!stickerGuard()))
       throw new Error('Peer target changed.');
     const paths=entries.length?await uploadRemoteAttachments(tab,entries,active):[];
     const claude=vocab.program==='claude';
@@ -18106,6 +18206,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       const refusal=remoteTextRefusal(bodyText);
       if(refusal)throw Object.assign(new Error(refusal),{code:'input_text_invalid'});
     }
+    if(stillValid&&!stillValid())throw Error('Recipient changed');
     receipt=trackPrompt({session:tab.key},bodyText,displayText,entries,true);
     const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
     const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
@@ -18133,10 +18234,12 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
         body:JSON.stringify({epoch:active.epoch,choice:active.choice,revision:active.revision,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
       });
       const prepPayload=await prepRes.json().catch(()=>null);
-      if(stickerGuard&&(!stickerGuard()||!prepRes.ok||!prepPayload?.confirmation||
-         prepPayload.epoch!==active.epoch||prepPayload.target?.name!==tab.name||
-         prepPayload.target?.choice!==active.choice||prepPayload.target?.revision!==active.revision))
-        throw new Error('Peer target changed.');
+      if(stillValid&&!stillValid())throw Error('Recipient changed');
+      if(stickerGuard&&!stickerGuard())throw Error('Peer target changed.');
+      if((identity||stickerGuard)&&(!prepRes.ok||prepPayload?.ok===false||prepPayload?.state!=='prepared'||prepPayload.epoch!==active.epoch||
+         !prepPayload.intent||!prepPayload.confirmation||prepPayload.text!==bodyText||
+         prepPayload.target?.choice!==active.choice||prepPayload.target.revision!==active.revision||
+         !matchesPeerTarget(tab,active,prepPayload.target)))throw Error('Peer preparation refused');
       if(prepRes.status===404){
         const op=wantsSteer?'steer':'commit';
         committed=true;
@@ -18636,6 +18739,7 @@ nativePromptWebview?.onDragDropEvent(({payload})=>{
   host.toggleAttribute('data-dragging',Boolean(over&&!promptBusy&&(payload.type==='enter'||payload.type==='over')));
   if(over&&payload.type==='drop')promptFiles.addPaths(payload.paths);
 }).catch(()=>{/* Browser drag events remain available. */});
+let refreshVoiceFold;
 const promptCard=OrreryPromptComposer.mount({
   input:promptInput,button:promptSendBtn,
   getDestination:()=>{
@@ -18645,6 +18749,7 @@ const promptCard=OrreryPromptComposer.mount({
     const names=promptRecipients.names;
     const changing=names.length?names.every(name=>pendingAgentAction(name)):Boolean(!remote&&pendingAgentAction(pane?.session||pendingStageSession));
     const pending=promptBusy||promptFiles.pending||changing;
+    refreshVoiceFold?.();
     const {sendTitle,steerBlocked}=refreshPromptSendOptions(pending);
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session||remote?.key,
       count:names.length,explicit:names.length>0,pending:pending||steerBlocked,sendTitle,
@@ -18947,8 +19052,8 @@ promptInput.addEventListener('blur',closeSlashMenu);
 // e.isComposing alone lets 確定 Enter leak into a send. Track composition
 // ourselves and swallow Enter for a short window after it ends.
 let promptComposing=false,promptComposedAt=0;
-promptInput.addEventListener('compositionstart',()=>{promptComposing=true;});
-promptInput.addEventListener('compositionend',()=>{promptComposing=false;promptComposedAt=Date.now();});
+promptInput.addEventListener('compositionstart',()=>{promptComposing=true;refreshVoiceFold?.();});
+promptInput.addEventListener('compositionend',()=>{promptComposing=false;promptComposedAt=Date.now();refreshVoiceFold?.();});
 promptInput.addEventListener('keydown',e=>{
   const imeActive=e.isComposing||e.keyCode===229||promptComposing||Date.now()-promptComposedAt<75;
   const sendKey=e.key==='Enter'&&!e.shiftKey;
@@ -18960,6 +19065,12 @@ promptInput.addEventListener('keydown',e=>{
     e.preventDefault();
     if(!promptSendMenu.hidden){closePromptSendMenu();return;}
     if(menuOpen){closeSlashMenu();return;}
+    if(refreshVoiceFold){
+      refreshVoiceFold();
+      const fold=document.getElementById('voiceFold');
+      (fold.hidden?document.getElementById('voiceTalk'):fold).focus({preventScroll:true});
+      return;
+    }
     if(promptRecipients&&typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote())return;
     sendInterrupt();return;
   }

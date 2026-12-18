@@ -82,7 +82,7 @@ def test_long_reply_starts_at_top_and_reads_wrapped_table_across_columns(cockpit
             '| LeftFirst LeftSecond LeftThird LeftLast | RightFirst RightSecond RightThird RightLast |')
     js("""
       const css=document.createElement('style');
-      css.textContent='.conversation-scroll{max-height:280px}.conversation-table td{max-width:14ch;vertical-align:top}';
+      css.textContent='.conversation-scroll{max-height:280px}.conversation-table table{min-width:0;width:30ch;table-layout:fixed}.conversation-table td{vertical-align:top}';
       document.head.append(css);
       window.firstReveal=null;
       const base=Element.prototype.animate;

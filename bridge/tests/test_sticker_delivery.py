@@ -856,7 +856,7 @@ const window={OrreryPeerFixture:{isEnabled:()=>true}};
 const remoteTabKeyOf=()=> 'Example@lab',remoteMachineRecordFor=()=>({offline:false});
 const programForRecord=()=> 'codex',trackPrompt=()=>({publish(){},cancel(){}});
 const calls=[];
-let supported='fresh-managed-pane',targetId=3;
+let supported='fresh-managed-pane',targetId=3,drift='';
 let revision='first',legacy=false,ambiguous=false,disconnect=false,commits=0,prepared='';
 async function fetch(url,opts){
   const op=url.split('/').pop();
@@ -864,12 +864,16 @@ async function fetch(url,opts){
   if(op==='targets')assert.deepEqual(JSON.parse(opts.body),{epoch:'epoch',name:'Example',
     mail_instance_id:instance,mail_agent_id:3});
   const target={name:'Example',choice:'pane',revision,mail_instance_id:instance,mail_agent_id:targetId};
-  const payload={terminal:{epoch:'epoch',supported},
-    targets:{targets:ambiguous?[target,target]:[target],truncated:false},
-    preview:{target},prepare:{epoch:'epoch',target,confirmation:'ok',intent:'send'},
+  const payload={terminal:{enabled:true,epoch:'epoch',supported},
+    targets:{epoch:'epoch',targets:ambiguous?[target,target]:[target],truncated:false},
+    preview:{epoch:'epoch',target},prepare:{epoch:'epoch',target,state:'prepared',confirmation:'ok',intent:'send'},
     commit:{state:'accepted'}}[op];
+  if(op===drift){
+    if(op==='targets')payload.epoch='other';
+    else target.mail_agent_id++;
+  }
   if(op==='prepare'){
-    prepared=JSON.parse(opts.body).text;
+    payload.text=prepared=JSON.parse(opts.body).text;
     if(disconnect)machine.connection.state='offline';
     if(legacy)return {status:404,ok:false,json:async()=>null};
   }
@@ -902,6 +906,8 @@ async function fetch(url,opts){
   await assert.rejects(peerStickerPin(p.peerSender,3));
   assert.deepEqual(calls.splice(0),['terminal','targets']);
   targetId=3;
+  for(drift of ['targets','preview'])await assert.rejects(peerStickerPin(p.peerSender,3));
+  drift='';
   const record={...p,verifiedPeer:true,senderId:3,peerPin:peerStickerPin(p.peerSender,3)};
   stickerRecords.set(p.requestId,record);
   const {pin,status}=await macPeerStickerReply(p);
@@ -922,6 +928,9 @@ async function fetch(url,opts){
   legacy=true;
   assert.equal(await submit(),'refused');
   legacy=false;
+  drift='prepare';
+  assert.equal(await submit(),'refused');
+  drift='';
   disconnect=true;
   assert.equal(await submit(),'refused');
   assert.equal(await submit(),'unavailable');
