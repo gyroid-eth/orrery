@@ -195,21 +195,39 @@
   function boundary(session,event,captured=false){
     const generation=++session.generation;
     session.confirming=captured;
-    session.node.port.postMessage({generation,stoppedAt:captured?session.context.currentTime:undefined,
+    const rawLatency=captured?session.context?.outputLatency:undefined;
+    const outputLatency=Number.isFinite(rawLatency)&&rawLatency>=0?rawLatency:0;
+    session.node.port.postMessage({generation,
+      stoppedAt:captured?session.context.currentTime+outputLatency:undefined,
       mode:captured?'confirm':event==='playback'?'pause':'listen'});
     if(session.ws.readyState===WebSocket.OPEN)session.ws.send(event);
   }
 
-  function interrupt(session,captured=false){
+  function cancelFollowUp(session){
+    const followUp=session.followUp;
+    session.followUp=null;
+    session.followUpState=null;
+    followUp?.abort();
+  }
+
+  function stopSpeech(session,{captured=false,markInterrupted=false}={}){
+    cancelFollowUp(session);
     if(!session.speech){
       if(session.confirming)boundary(session,'barge_in');
-      return;
+      return false;
     }
+    if(markInterrupted&&session.talk)session.interrupted=true;
     const speech=session.speech;
     session.speech=null;
+    speech.queue.length=0;
     speech.source?.stop();
     boundary(session,'barge_in',captured);
     display('Listening');
+    return true;
+  }
+
+  function interrupt(session,captured=false){
+    stopSpeech(session,{captured,markInterrupted:true});
   }
 
   function close(reason){
@@ -317,7 +335,7 @@
     if(session.speech)interrupt(session);else boundary(session,'barge_in');
     if(session.playback)session.ws.send('tts:off');
     Object.assign(session,{target,talk:!!target,epoch:session.generation,preparing:!!target,playback:!!target,
-      recipient:target&&recipient(target),revision:promptRecipientRevision});
+      guided:false,interrupted:false,recipient:target&&recipient(target),revision:promptRecipientRevision});
     paintMode(session);
     display(target?'Idle':'Listening');
     if(target)session.ws.send('tts:on');
@@ -352,9 +370,16 @@
       case 'failed':fallback(session,'Local speech unavailable · Dictation');break;
       case 'end':
         if(event.generation!==session.generation||!session.speech)return;
+        if(session.speech.queue?.length){
+          const next=session.speech.queue.shift();
+          if(!valid(session))return;
+          readAloud(session,next);
+          return;
+        }
         session.speech=null;
         boundary(session,'playback_end');
         display('Listening');
+        if(session.followUp&&!keepFollowing(session,session.followUpState))cancelFollowUp(session);
     }
   }
 
@@ -381,20 +406,50 @@
     }
   }
 
+  const speechExcerpt=text=>text.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
+
   function readAloud(session,text){
     if(!valid(session))return;
     session.ws.send('reply');
     if(!session.playback||session.preparing){display('Listening');return;}
-    session.speech={clip:0};
+    const queue=session.speech?.queue;
+    session.speech={clip:0,queue:Array.isArray(queue)?queue:[]};
     boundary(session,'playback');
-    const excerpt=text.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
-    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+excerpt);
+    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+speechExcerpt(text));
+  }
+
+  const MAX_SPEECH_QUEUE_ITEMS=8;
+  const MAX_SPEECH_QUEUE_CHARS=7200;
+
+  function enqueueSpeech(session,texts){
+    const queue=session.speech?.queue;
+    if(!queue)return;
+    let chars=queue.reduce((sum,item)=>sum+item.length,0);
+    for(const raw of texts){
+      if(queue.length>=MAX_SPEECH_QUEUE_ITEMS)break;
+      const item=speechExcerpt(raw);
+      if(!item||chars+item.length>MAX_SPEECH_QUEUE_CHARS)break;
+      queue.push(item);
+      chars+=item.length;
+    }
+  }
+
+  function readQueue(session,texts){
+    if(!texts.length||!valid(session))return;
+    if(session.speech){
+      enqueueSpeech(session,texts);
+      return;
+    }
+    const [first,...rest]=texts;
+    readAloud(session,first);
+    if(rest.length&&session.speech)enqueueSpeech(session,rest);
   }
 
   function cancelDelivery(session){
     const delivery=session.pending;
     session.pending=null;
     delivery?.abort();
+    cancelFollowUp(session);
   }
 
   async function historyPage(session,signal,after){
@@ -442,6 +497,165 @@
     display('Listening',notice);
   }
 
+  const VOICE_BASE='Reply briefly in spoken language.';
+  const VOICE_GUIDANCE='Converse mode: reply in 1-3 spoken sentences of plain text with no markdown, lists, symbols, or code, using natural spoken phrasing such as katakana for English terms in Japanese. Before searching or running tools, say a short phrase like "Let me check." in the user\'s language first so the user does not wait in silence.';
+  const VOICE_INTERRUPTED='Previous spoken reply was interrupted; treat any unplayed part as unheard.';
+  const FOLLOW_UP_TIMEOUT_MS=90000;
+  const POST_MATCH_TIMEOUT_MS=180000;
+
+  function voiceTagSuffix(session,marker){
+    const parts=[VOICE_BASE];
+    if(!session.guided)parts.push(VOICE_GUIDANCE);
+    if(session.interrupted)parts.push(VOICE_INTERRUPTED);
+    return ' '+marker+' · '+parts.join(' ')+']';
+  }
+
+  function agentWorking(session){
+    const target=session.target;
+    if(!target)return false;
+    if(target.remote){
+      const id=target.identity;
+      if(!id)return false;
+      const name=target.remote.name;
+      const liveTab=typeof activeRemoteTab==='function'?activeRemoteTab():null;
+      const match=a=>a&&a.name===name&&a.mail_instance_id===id.mail_instance_id&&
+        typeof peerAgentId==='function'&&peerAgentId(a.agent_id)===id.mail_agent_id;
+      const agent=(liveTab?.key===target.remote.key&&match(liveTab.agent)?liveTab.agent:null)||
+        (typeof peerLatestSnapshot!=='undefined'&&Array.isArray(peerLatestSnapshot?.agents)
+          ?peerLatestSnapshot.agents.find(match):null)||
+        (match(target.remote.agent)?target.remote.agent:null);
+      return agent?.running===true&&agent?.act_state==='work';
+    }
+    const agent=typeof currentAgentNamed==='function'?currentAgentNamed(target.session):null;
+    return agent?.running===true&&agent?.act_state==='work';
+  }
+
+  function keepFollowing(session,state){
+    return !!(state&&(state.sawTool||state.stepTurnOpen||agentWorking(session)||session.speech));
+  }
+
+  function abortableDelay(ms,signal){
+    if(signal?.aborted)return Promise.resolve();
+    return new Promise(resolve=>{
+      const onAbort=()=>{clearTimeout(timer);resolve();};
+      const timer=setTimeout(()=>{signal?.removeEventListener('abort',onAbort);resolve();},ms);
+      signal?.addEventListener('abort',onAbort,{once:true});
+    });
+  }
+
+  function consumeTurnEvents(events,state){
+    const answers=[];
+    let newHuman=false,progress=false;
+    for(const event of events){
+      if(state.marker&&typeof event.id==='string'&&event.id){
+        if(state.seenIds.has(event.id))continue;
+        if(state.seenIds.size<2048)state.seenIds.add(event.id);
+      }
+      if(event.kind==='mail'){
+        if(!state.marker)throw Error('Turn changed');
+        continue;
+      }
+      if(state.turnEnded){
+        // After a turn ends on the same page, scan only for an intervening human prompt.
+        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'){
+          newHuman=true;break;
+        }
+        continue;
+      }
+      if(event.step_turn){
+        const phase=event.step_turn.phase,turnId=event.step_turn.id??true;
+        if(!state.matched){
+          if(phase==='start')state.activeTurnId=turnId;
+          else if((phase==='end'||phase==='complete')&&(turnId===true||state.activeTurnId===true||turnId===state.activeTurnId)){
+            state.activeTurnId=null;
+          }
+          continue;
+        }
+        if(phase==='start'){
+          if(state.turnId===null&&!state.hasResponded&&!state.sawTool&&!answers.length){
+            state.turnId=turnId;state.stepTurnOpen=true;progress=true;continue;
+          }
+          if(turnId===true||state.turnId===true||turnId!==state.turnId){
+            state.stepTurnOpen=false;state.sawTool=false;state.turnEnded=true;continue;
+          }
+          state.stepTurnOpen=true;progress=true;continue;
+        }
+        if(phase==='end'||phase==='complete'){
+          if(state.turnId===null||turnId===true||state.turnId===true||turnId===state.turnId){
+            state.stepTurnOpen=false;state.sawTool=false;state.turnEnded=true;continue;
+          }
+          continue;
+        }
+      }
+      if(state.matched&&(event.kind==='tool'||event.kind==='tool_result')){
+        state.sawTool=true;progress=true;continue;
+      }
+      if(event.kind!=='text'||event.queued_notice)continue;
+      if(event.role==='user'){
+        if(state.marker){
+          if(state.matched){newHuman=true;break;}
+          if(!event.text.includes(state.marker))continue;
+          if(event.text!==state.text){state.mismatch=true;return {answers,newHuman,progress};}
+        }else if(state.matched||event.text.trim()!==state.text)throw Error('Turn changed');
+        state.matched=true;
+        state.turnId=state.activeTurnId;
+        state.stepTurnOpen=state.activeTurnId!==null;
+        progress=true;
+      }else if(state.matched&&event.role==='assistant'&&event.variant!=='update'&&event.text.trim()){
+        if(state.marker){
+          answers.push(event.text.trim());
+          state.sawTool=false;
+          state.hasResponded=true;
+        }else{
+          answers[0]=event.text.trim();
+        }
+        progress=true;
+      }
+    }
+    return {answers,newHuman,progress};
+  }
+
+  async function followTurn(session,after,state){
+    cancelFollowUp(session);
+    const controller=new AbortController();
+    session.followUp=controller;
+    session.followUpState=state;
+    const active=()=>session.followUp===controller&&!session.pending&&valid(session)&&session.talk;
+    const deadline=performance.now()+FOLLOW_UP_TIMEOUT_MS;
+    const timeout=setTimeout(()=>controller.abort(),FOLLOW_UP_TIMEOUT_MS);
+    let delay=300;
+    try{
+      while(active()){
+        if(performance.now()>=deadline)return;
+        const page=await historyPage(session,controller.signal,after);
+        if(!active()||performance.now()>=deadline)return;
+        after=page.after;
+        const {answers,newHuman}=consumeTurnEvents(page.events,state);
+        if(!active())return;
+        if(newHuman){
+          if(!stopSpeech(session))display('Listening');
+          return;
+        }
+        if(answers.length)readQueue(session,answers);
+        if(!active()||state.turnEnded)return;
+        if(!page.has_newer){
+          if(!keepFollowing(session,state))return;
+          if(page.events.length)delay=300;
+          await abortableDelay(delay,controller.signal);
+          if(session.target?.remote)delay=Math.min(2400,delay*2);
+        }
+      }
+    }catch(error){
+      if(active()&&!controller.signal.aborted&&error?.name!=='AbortError')fallback(session);
+    }finally{
+      clearTimeout(timeout);
+      if(session.followUp===controller){
+        session.followUp=null;
+        session.followUpState=null;
+      }
+    }
+  }
+
   async function deliver(session,text){
     if(!valid(session))return;
     if(!session.target){
@@ -466,6 +680,7 @@
       else display('Use text for this turn');
       return;
     }
+    cancelFollowUp(session);
     const delivery=session.pending=new AbortController();
     const active=()=>session.pending===delivery&&valid(session);
     display('Sending',text);
@@ -483,7 +698,7 @@
         throw Error('Busy');
       }
       const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8):'';
-      if(marker)text+=' '+marker+' · Reply briefly in spoken language.]';
+      if(marker)text+=voiceTagSuffix(session,marker);
       if(target.remote){
         const tab=target.remote;
         const guard=readerReply?.guard([tab.key]);
@@ -519,37 +734,40 @@
         }
       }
       if(!active())return;
+      if(session.talk){
+        session.guided=true;
+        session.interrupted=false;
+      }
       display(session.talk?'Thinking':'Waiting');
+      const state={marker,text,matched:false,activeTurnId:null,turnId:null,seenIds:new Set(),
+        sawTool:false,stepTurnOpen:false,turnEnded:false,hasResponded:false,mismatch:false};
       const matchDeadline=marker?performance.now()+30000:Infinity;
-      let matched=false,delay=300;
+      let postMatchDeadline=Infinity,delay=300;
       const checkDeadline=()=>{
-        if(!matched&&marker&&performance.now()>=matchDeadline)throw Error('Voice turn missing');
+        const now=performance.now();
+        if(!state.matched&&marker&&now>=matchDeadline)throw Error('Voice turn missing');
+        return state.matched&&marker&&now>=postMatchDeadline;
       };
       while(active()){
-        checkDeadline();
+        if(checkDeadline()){display('Listening');return;}
         const page=await historyPage(session,delivery.signal,after);
         if(!active())return;
-        checkDeadline();
+        if(checkDeadline()){display('Listening');return;}
         after=page.after;
-        let answer='';
-        for(const event of page.events){
-          if(event.kind==='mail'&&!marker)throw Error('Turn changed');
-          if(event.kind!=='text'||event.queued_notice)continue;
-          if(event.role==='user'){
-            if(marker){
-              if(matched){display('Listening');return;}
-              if(!event.text.includes(marker))continue;
-              if(event.text!==text){display('Listening');return;}
-            }else if(matched||event.text.trim()!==text)throw Error('Turn changed');
-            matched=true;
-          }else if(matched&&event.role==='assistant'&&event.text.trim()){
-            answer=event.text.trim();
-          }
+        const wasMatched=state.matched;
+        const {answers,newHuman,progress}=consumeTurnEvents(page.events,state);
+        if(state.mismatch||newHuman){display('Listening');return;}
+        if(state.matched&&(!wasMatched||progress))postMatchDeadline=performance.now()+POST_MATCH_TIMEOUT_MS;
+        if(answers.length){
+          if(session.pending===delivery)session.pending=null;
+          readQueue(session,answers);
+          if(session.talk&&!state.turnEnded)void followTurn(session,after,state);
+          return;
         }
-        if(answer){readAloud(session,answer);return;}
+        if(state.turnEnded){display('Listening');return;}
         if(!page.has_newer){
           if(page.events.length)delay=300;
-          await new Promise(resolve=>setTimeout(resolve,delay));
+          await abortableDelay(delay,delivery.signal);
           if(target.remote)delay=Math.min(2400,delay*2);
         }
       }

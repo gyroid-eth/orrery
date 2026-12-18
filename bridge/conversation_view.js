@@ -520,11 +520,12 @@
       const attachmentOnly=displayText!==wireText&&parse?.(wireText);
       return {reference:attachmentOnly||null,body:attachmentOnly?'':displayText};
     }
+    const VOICE_TAG=/ \[Voice [a-f0-9]{8} · Reply briefly in spoken language\.(?: Converse mode: reply in 1-3 spoken sentences of plain text with no markdown, lists, symbols, or code, using natural spoken phrasing such as katakana for English terms in Japanese\. Before searching or running tools, say a short phrase like "Let me check\." in the user's language first so the user does not wait in silence\.)?(?: Previous spoken reply was interrupted; treat any unplayed part as unheard\.)?\]$/;
     // Presentation only. Receipt reconciliation and voice matching need the wire text.
     function humanPresentation(wire,shown){
       const result=referenceContent(wire,shown);
       const {body,reference}=result;
-      const tag=/ \[Voice [a-f0-9]{8} · Reply briefly in spoken language\.\]$/.exec(body);
+      const tag=VOICE_TAG.exec(body);
       if(!tag||!tag.index||(!reference&&shown.startsWith('Reference: ')))return result;
       const clean=body.slice(0,tag.index);
       if(!clean.trim()||clean.startsWith('[Sticker]')||root.OrreryConversationMarkdown?.commandRecord(clean)||

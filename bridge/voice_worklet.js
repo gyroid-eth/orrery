@@ -5,6 +5,8 @@ class VoiceCapture extends AudioWorkletProcessor {
     this.phase=this.sum=this.count=this.energy=0;
     this.generation=0;
     this.index=0;
+    this.voiceStart=null;
+    this.quietFrames=0;
     this.port.onmessage=({data})=>{
       if(data.mode==='pause'&&['peak','monitor','pending'].includes(this.mode)){
         this.port.postMessage({peak:this.peak});
@@ -30,6 +32,8 @@ class VoiceCapture extends AudioWorkletProcessor {
       this.cursor=0;
       this.windowBits=0;
       this.loud=0;
+      this.voiceStart=null;
+      this.quietFrames=0;
       this.resumeAt=this.mode==='listen'?currentTime+0.2:0;
     };
     this.frame=new DataView(new ArrayBuffer(641));
@@ -56,13 +60,22 @@ class VoiceCapture extends AudioWorkletProcessor {
             continue;
           }
         }
-        this.frame.setUint8(0,level>0.018?1:0);
+        const frameEnd=currentTime+(i+1)/sampleRate;
+        const vad=level>0.018;
+        this.frame.setUint8(0,vad?1:0);
         let reuse;
         if(this.mode==='monitor'){
           // 20 ms frames. Keep 120 ms before the sustained onset locally.
           reuse=this.ring[this.cursor];
           this.ring[this.cursor]=this.frame;
           this.cursor=(this.cursor+1)%18;
+          if(vad){
+            if(this.voiceStart===null)this.voiceStart=frameEnd-0.020;
+            this.quietFrames=0;
+          }else if(++this.quietFrames>=4){
+            // Ignore isolated earlier clicks separated by >= 80 ms of silence.
+            this.voiceStart=null;
+          }
           // 10 of 12 frames, with sound at both ends of the 240 ms span.
           // Keep a rolling count without rescanning the audio ring.
           const voiced=Number(level>=0.035);
@@ -70,8 +83,8 @@ class VoiceCapture extends AudioWorkletProcessor {
           this.windowBits=((this.windowBits<<1)|voiced)&0xfff;
           if(voiced&&this.loud>=10&&(this.windowBits&0x800)){
             this.ring=this.ring.slice(this.cursor).concat(this.ring.slice(0,this.cursor));
-            // The oldest frame of the 12-frame window is always voiced.
-            this.onset=currentTime+(i+1)/sampleRate-0.240;
+            // Anchor onset at the first frame above the VAD floor (0.018) in this utterance.
+            this.onset=this.voiceStart??frameEnd-0.240;
             this.mode='pending';
             this.port.postMessage({detected:true,generation:this.generation,clip:this.clip});
           }
