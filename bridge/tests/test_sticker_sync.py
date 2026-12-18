@@ -280,6 +280,31 @@ def test_close_wins_over_delayed_check(monkeypatch, tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="requires Node.js")
+def test_windows_failed_dismiss_keeps_card_without_a_connection():
+    js = (BRIDGE.parent / "app/sticker-win/stickers.js").read_text()
+    code = js[js.index("let closeNative = null;"):js.index("function toggleFold()")]
+    subprocess.run(["node", "-e", code + r"""
+const assert=require('node:assert/strict');
+const state={items:[{id:'card'}]},runtime={},errors=[];
+const getRuntime=()=>runtime;
+const setFileUnavailable=(id,message)=>errors.push([id,message]);
+let attempts=0;
+closeNative=async id=>{attempts++;throw Error('receipt storage unavailable')};
+(async()=>{
+  for(let n=1;n<=2;n++){
+    dismissCard('card');
+    dismissCard('card');
+    await new Promise(setImmediate);
+    assert.equal(attempts,n);
+    assert.equal(runtime.closing,false);
+    assert.deepEqual(state.items,[{id:'card'}]);
+    assert.deepEqual(errors.pop(),['card','Could not dismiss. Try again.']);
+  }
+})().catch(e=>{console.error(e);process.exit(1)});
+"""], check=True)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="requires Node.js")
 def test_cockpit_reconnect_and_native_actions():
     html = (BRIDGE / "cockpit.html").read_text()
     code = html[html.index("const stickerChecks="):html.index("async function registerStickerMain(")]

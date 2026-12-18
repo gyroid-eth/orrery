@@ -143,10 +143,25 @@ fn receipt_id(operation: &str) -> String {
     format!("s{}", operation.replace('-', ""))
 }
 
-pub fn save_receipt(dir: &Path, scope: &Value, receipt: &Value) -> io::Result<()> {
+fn save_receipt(dir: &Path, scope: &Value, receipt: &Value) -> io::Result<()> {
     let dir = dir.join("receipts");
     let operation = receipt["operation_id"].as_str().ok_or(io::ErrorKind::InvalidInput)?;
     write_record(&dir, path(&dir, &receipt_id(operation))?, &json!({"scope":scope,"receipt":receipt}))
+}
+
+// A click can be retried. A delivered reply must never become sendable again.
+pub fn finish_with_receipt(
+    store: &mut StickerStore, label: &str, id: &str, dir: Option<&Path>,
+    scope: Option<&Value>, receipt: &Value,
+) -> Result<CloseOutcome, String> {
+    let saved = dir.zip(scope).is_some_and(|(dir, scope)| save_receipt(dir, scope, receipt).is_ok());
+    if !saved {
+        if receipt["action"] != "reply" {
+            return Err("Could not persist sticker dismissal".into());
+        }
+        eprintln!("Could not persist sticker reply receipt");
+    }
+    Ok(finish(store, label, id, dir))
 }
 
 pub fn load_receipts(dir: &Path, scope: &Value) -> Vec<Value> {
@@ -194,6 +209,58 @@ mod tests {
         assert_eq!(load_receipts(&dir, &scope), vec![receipt]);
         acknowledge(&dir, operation).unwrap();
         assert!(load_receipts(&dir, &scope).is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_dismiss_survives_disconnect_until_durable_retry() {
+        let dir = std::env::temp_dir().join(format!("sticker-dismiss-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let id = format!("s{}", "a".repeat(32));
+        let scope = json!(["fixture", 1234]);
+        let sync = json!({"key":{"origin_instance":"sample","sender_id":7,"request_id":"one"},
+                          "revision":1}).to_string();
+        let card = validate_request(&json!({
+            "requestId":id,"agent":"Example","sync":sync,"items":[{"id":id,"text":"Review?"}]
+        })).unwrap();
+        let mut receipt = json!({"operation_id":"abcdef01-2345-4678-9abc-def012345678",
+                                 "action":"dismiss","sync":sync});
+        let monitors = [Monitor {
+            x:0., y:0., width:1200., height:900., scale:1., primary:true,
+            work:Rect {x:0., y:0., width:1200., height:860.},
+        }];
+        let reconnect = || {
+            let mut store = StickerStore::new();
+            let mut cards = load(&dir, &scope);
+            assert_eq!(cards.len(), 1);
+            store.begin_show(cards.pop().unwrap(), "fixture".into(), &monitors).unwrap();
+            let label = store.label_for_request(&id).unwrap().to_owned();
+            (store, label)
+        };
+        save(&dir, &scope, &card, None).unwrap();
+        // A regular file blocks receipt creation even for a privileged test user.
+        fs::write(dir.join("receipts"), b"blocked").unwrap();
+        for (root, binding) in [(None, Some(&scope)), (Some(dir.as_path()), None),
+                                (Some(dir.as_path()), Some(&scope))] {
+            let (mut store, label) = reconnect();
+            assert!(finish_with_receipt(&mut store, &label, &id, root, binding, &receipt).is_err());
+            assert!(store.session(&label).unwrap().item(&id).is_some());
+            store.finish(&label);
+            assert!(load_receipts(&dir, &scope).is_empty());
+        }
+        let (mut store, label) = reconnect();
+        fs::remove_file(dir.join("receipts")).unwrap();
+        finish_with_receipt(&mut store, &label, &id, Some(&dir), Some(&scope), &receipt).unwrap();
+        assert!(load(&dir, &scope).is_empty());
+        assert_eq!(load_receipts(&dir, &scope), vec![receipt.clone()]);
+
+        // Once the terminal accepted a reply, failure must not enable another send.
+        save(&dir, &scope, &card, None).unwrap();
+        let (mut store, label) = reconnect();
+        receipt["action"] = json!("reply");
+        finish_with_receipt(&mut store, &label, &id, Some(&dir), None, &receipt).unwrap();
+        assert!(store.session(&label).is_none());
+        assert!(load(&dir, &scope).is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -111,6 +111,7 @@ final class StickerStack: NSObject {
     private var closedKeys = Set<StickerSync.Key>()
     private var invalidated = [StickerSync.Key:UUID]()
     private let checks = DispatchQueue(label:"orrery.stickers.check",qos:.userInitiated)
+    private let receiptQueue = DispatchQueue(label:"orrery.stickers.receipts",qos:.userInitiated)
     private var items = [Note]()
     private var senders = [String:String]()
     private(set) var channels = [String:StickerReplies]()
@@ -765,7 +766,7 @@ final class StickerStack: NSObject {
     private func submit(_ receipt:PendingStickers.Receipt) {
         let id = receipt.operation
         guard sendingReceipts.insert(id).inserted else { retryReceipts.insert(id); return }
-        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+        receiptQueue.async { [weak self] in
             let status = StickerReplies.sync(receipt.sync,receipt.action,operation:id)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }

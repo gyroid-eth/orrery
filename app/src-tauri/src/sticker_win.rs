@@ -663,17 +663,17 @@ fn finish_card(app: &AppHandle, state: &StickerWinState, label: &str, id: &str, 
     let (outcome, notify) = {
         let mut store = lock(&state.inner.store)?;
         let sync = store.session(label).and_then(|s| s.sync_for(id)).cloned();
-        let notify = if let (Some(action), Some(metadata)) = (action, sync) {
+        if let (Some(action), Some(metadata)) = (action, sync) {
             let receipt = json!({"action":action, "sync":metadata.to_string(), "operation_id":operation_id()?});
-            if let (Some(dir), Some(scope)) = (&dir, crate::windows_backend::sticker_scope()) {
-                if sticker_pending::save_receipt(dir, &scope, &receipt).is_err() {
-                    eprintln!("Could not persist sticker receipt");
-                }
-            }
-            lock(&state.inner.receipts)?.push(receipt);
-            true
-        } else { false };
-        (sticker_pending::finish(&mut store, label, id, dir.as_deref()), notify)
+            let mut receipts = lock(&state.inner.receipts)?;
+            let outcome = sticker_pending::finish_with_receipt(
+                &mut store, label, id, dir.as_deref(), crate::windows_backend::sticker_scope().as_ref(), &receipt,
+            )?;
+            receipts.push(receipt);
+            (outcome, true)
+        } else {
+            (sticker_pending::finish(&mut store, label, id, dir.as_deref()), false)
+        }
     };
     if notify {
         // Events are only a wake-up. Another webview cannot supply a receipt
