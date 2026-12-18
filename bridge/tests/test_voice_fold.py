@@ -7,10 +7,10 @@ from test_conversation_review_regressions import cockpit, open_agents_fixture
 
 TAG = " [Voice 675e3b51 · Reply briefly in spoken language.]"
 GUIDANCE_TAG = (
-    " [Voice 675e3b51 · Reply briefly in spoken language. Converse mode: reply in 1-3 spoken sentences "
-    "of plain text with no markdown, lists, symbols, or code, using natural spoken phrasing such as "
-    "katakana for English terms in Japanese. Before slow searches or commands, say a brief phrase first "
-    "(e.g., Let me check. or 確認しますね) so the user does not wait in silence.]"
+    ' [Voice 675e3b51 · Reply briefly in spoken language. Converse mode: reply in 1-3 spoken sentences '
+    'of plain text with no markdown, lists, symbols, or code, using natural spoken phrasing such as '
+    'katakana for English terms in Japanese. Before searching or running tools, say a short phrase like '
+    '"Let me check." in the user\'s language first so the user does not wait in silence.]'
 )
 INTERRUPTED_TAG = (
     " [Voice 675e3b51 · Reply briefly in spoken language. Previous spoken reply was interrupted; "

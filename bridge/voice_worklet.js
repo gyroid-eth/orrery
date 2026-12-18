@@ -84,8 +84,7 @@ class VoiceCapture extends AudioWorkletProcessor {
           if(voiced&&this.loud>=10&&(this.windowBits&0x800)){
             this.ring=this.ring.slice(this.cursor).concat(this.ring.slice(0,this.cursor));
             // Anchor onset at the first frame above the VAD floor (0.018) in this utterance.
-            const windowStart=frameEnd-0.240;
-            this.onset=this.voiceStart!==null?Math.min(this.voiceStart,windowStart):windowStart;
+            this.onset=this.voiceStart??frameEnd-0.240;
             this.mode='pending';
             this.port.postMessage({detected:true,generation:this.generation,clip:this.clip});
           }

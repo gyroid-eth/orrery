@@ -520,7 +520,7 @@
       const attachmentOnly=displayText!==wireText&&parse?.(wireText);
       return {reference:attachmentOnly||null,body:attachmentOnly?'':displayText};
     }
-    const VOICE_TAG=/ \[Voice [a-f0-9]{8} · Reply briefly in spoken language\.(?: Converse mode: reply in 1-3 spoken sentences of plain text with no markdown, lists, symbols, or code, using natural spoken phrasing such as katakana for English terms in Japanese\. Before slow searches or commands, say a brief phrase first \(e\.g\., Let me check\. or 確認しますね\) so the user does not wait in silence\.)?(?: Previous spoken reply was interrupted; treat any unplayed part as unheard\.)?\]$/;
+    const VOICE_TAG=/ \[Voice [a-f0-9]{8} · Reply briefly in spoken language\.(?: Converse mode: reply in 1-3 spoken sentences of plain text with no markdown, lists, symbols, or code, using natural spoken phrasing such as katakana for English terms in Japanese\. Before searching or running tools, say a short phrase like "Let me check\." in the user's language first so the user does not wait in silence\.)?(?: Previous spoken reply was interrupted; treat any unplayed part as unheard\.)?\]$/;
     // Presentation only. Receipt reconciliation and voice matching need the wire text.
     function humanPresentation(wire,shown){
       const result=referenceContent(wire,shown);

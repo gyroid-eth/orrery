@@ -210,19 +210,24 @@
     followUp?.abort();
   }
 
-  function interrupt(session,captured=false){
+  function stopSpeech(session,{captured=false,markInterrupted=false}={}){
     cancelFollowUp(session);
     if(!session.speech){
       if(session.confirming)boundary(session,'barge_in');
-      return;
+      return false;
     }
-    if(session.talk)session.interrupted=true;
+    if(markInterrupted&&session.talk)session.interrupted=true;
     const speech=session.speech;
     session.speech=null;
     speech.queue.length=0;
     speech.source?.stop();
     boundary(session,'barge_in',captured);
     display('Listening');
+    return true;
+  }
+
+  function interrupt(session,captured=false){
+    stopSpeech(session,{captured,markInterrupted:true});
   }
 
   function close(reason){
@@ -412,15 +417,31 @@
     session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+excerpt);
   }
 
+  const MAX_SPEECH_QUEUE_ITEMS=8;
+  const MAX_SPEECH_QUEUE_CHARS=7200;
+
+  function enqueueSpeech(session,texts){
+    const queue=session.speech?.queue;
+    if(!queue)return;
+    let chars=queue.reduce((sum,item)=>sum+item.length,0);
+    for(const raw of texts){
+      if(queue.length>=MAX_SPEECH_QUEUE_ITEMS)break;
+      const item=raw.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
+      if(!item||chars+item.length>MAX_SPEECH_QUEUE_CHARS)break;
+      queue.push(item);
+      chars+=item.length;
+    }
+  }
+
   function readQueue(session,texts){
     if(!texts.length||!valid(session))return;
     if(session.speech){
-      session.speech.queue.push(...texts);
+      enqueueSpeech(session,texts);
       return;
     }
     const [first,...rest]=texts;
     readAloud(session,first);
-    if(rest.length&&session.speech)session.speech.queue.push(...rest);
+    if(rest.length&&session.speech)enqueueSpeech(session,rest);
   }
 
   function cancelDelivery(session){
@@ -476,7 +497,7 @@
   }
 
   const VOICE_BASE='Reply briefly in spoken language.';
-  const VOICE_GUIDANCE='Converse mode: reply in 1-3 spoken sentences of plain text with no markdown, lists, symbols, or code, using natural spoken phrasing such as katakana for English terms in Japanese. Before slow searches or commands, say a brief phrase first (e.g., Let me check. or 確認しますね) so the user does not wait in silence.';
+  const VOICE_GUIDANCE='Converse mode: reply in 1-3 spoken sentences of plain text with no markdown, lists, symbols, or code, using natural spoken phrasing such as katakana for English terms in Japanese. Before searching or running tools, say a short phrase like "Let me check." in the user\'s language first so the user does not wait in silence.';
   const VOICE_INTERRUPTED='Previous spoken reply was interrupted; treat any unplayed part as unheard.';
   const FOLLOW_UP_TIMEOUT_MS=90000;
   const POST_MATCH_TIMEOUT_MS=180000;
@@ -492,12 +513,16 @@
     const target=session.target;
     if(!target)return false;
     if(target.remote){
+      const id=target.identity;
+      if(!id)return false;
       const name=target.remote.name;
       const liveTab=typeof activeRemoteTab==='function'?activeRemoteTab():null;
-      const agent=(liveTab?.key===target.remote.key?liveTab.agent:null)||
+      const match=a=>a&&a.name===name&&a.mail_instance_id===id.mail_instance_id&&
+        typeof peerAgentId==='function'&&peerAgentId(a.agent_id)===id.mail_agent_id;
+      const agent=(liveTab?.key===target.remote.key&&match(liveTab.agent)?liveTab.agent:null)||
         (typeof peerLatestSnapshot!=='undefined'&&Array.isArray(peerLatestSnapshot?.agents)
-          ?peerLatestSnapshot.agents.find(a=>a?.name===name&&(a.peer_id===target.remote.agent?.peer_id||a.mail_instance_id===target.remote.agent?.mail_instance_id)):null)||
-        target.remote.agent;
+          ?peerLatestSnapshot.agents.find(match):null)||
+        (match(target.remote.agent)?target.remote.agent:null);
       return agent?.running===true&&agent?.act_state==='work';
     }
     const agent=typeof currentAgentNamed==='function'?currentAgentNamed(target.session):null;
@@ -521,15 +546,38 @@
     const answers=[];
     let newHuman=false,progress=false;
     for(const event of events){
+      if(state.marker&&typeof event.id==='string'&&event.id){
+        if(state.seenIds.has(event.id))continue;
+        if(state.seenIds.size<2048)state.seenIds.add(event.id);
+      }
       if(event.kind==='mail'){
         if(!state.marker)throw Error('Turn changed');
         continue;
       }
-      if(state.matched&&event.step_turn?.phase==='start'){
-        state.stepTurnOpen=true;progress=true;continue;
-      }
-      if(state.matched&&event.step_turn?.phase==='complete'){
-        state.stepTurnOpen=false;state.sawTool=false;state.turnEnded=true;continue;
+      if(event.step_turn){
+        const phase=event.step_turn.phase,turnId=event.step_turn.id??true;
+        if(!state.matched){
+          if(phase==='start')state.activeTurnId=turnId;
+          else if((phase==='end'||phase==='complete')&&(turnId===true||state.activeTurnId===true||turnId===state.activeTurnId)){
+            state.activeTurnId=null;
+          }
+          continue;
+        }
+        if(phase==='start'){
+          if(state.turnId===null&&!state.hasResponded&&!state.sawTool&&!answers.length){
+            state.turnId=turnId;state.stepTurnOpen=true;progress=true;continue;
+          }
+          if(turnId===true||state.turnId===true||turnId!==state.turnId){
+            state.stepTurnOpen=false;state.sawTool=false;state.turnEnded=true;break;
+          }
+          state.stepTurnOpen=true;progress=true;continue;
+        }
+        if(phase==='end'||phase==='complete'){
+          if(state.turnId===null||turnId===true||state.turnId===true||turnId===state.turnId){
+            state.stepTurnOpen=false;state.sawTool=false;state.turnEnded=true;break;
+          }
+          continue;
+        }
       }
       if(state.matched&&(event.kind==='tool'||event.kind==='tool_result')){
         state.sawTool=true;progress=true;continue;
@@ -541,11 +589,15 @@
           if(!event.text.includes(state.marker))continue;
           if(event.text!==state.text){state.mismatch=true;return {answers,newHuman,progress};}
         }else if(state.matched||event.text.trim()!==state.text)throw Error('Turn changed');
-        state.matched=true;progress=true;
+        state.matched=true;
+        state.turnId=state.activeTurnId;
+        state.stepTurnOpen=state.activeTurnId!==null;
+        progress=true;
       }else if(state.matched&&event.role==='assistant'&&event.variant!=='update'&&event.text.trim()){
         if(state.marker){
           answers.push(event.text.trim());
           state.sawTool=false;
+          state.hasResponded=true;
         }else{
           answers[0]=event.text.trim();
         }
@@ -561,7 +613,8 @@
     session.followUp=controller;
     session.followUpState=state;
     const active=()=>session.followUp===controller&&!session.pending&&valid(session)&&session.talk;
-    let deadline=performance.now()+FOLLOW_UP_TIMEOUT_MS;
+    const deadline=performance.now()+FOLLOW_UP_TIMEOUT_MS;
+    const timeout=setTimeout(()=>controller.abort(),FOLLOW_UP_TIMEOUT_MS);
     let delay=300;
     try{
       while(active()){
@@ -569,10 +622,14 @@
         const page=await historyPage(session,controller.signal,after);
         if(!active()||performance.now()>=deadline)return;
         after=page.after;
-        const {answers,newHuman,progress}=consumeTurnEvents(page.events,state);
+        const {answers,newHuman}=consumeTurnEvents(page.events,state);
+        if(!active())return;
+        if(newHuman){
+          if(!stopSpeech(session))display('Listening');
+          return;
+        }
         if(answers.length)readQueue(session,answers);
-        if(!active()||newHuman||state.turnEnded)return;
-        if(progress)deadline=performance.now()+FOLLOW_UP_TIMEOUT_MS;
+        if(!active()||state.turnEnded)return;
         if(!page.has_newer){
           if(!keepFollowing(session,state))return;
           if(page.events.length)delay=300;
@@ -583,6 +640,7 @@
     }catch(error){
       if(active()&&!controller.signal.aborted&&error?.name!=='AbortError')fallback(session);
     }finally{
+      clearTimeout(timeout);
       if(session.followUp===controller){
         session.followUp=null;
         session.followUpState=null;
@@ -673,7 +731,8 @@
         session.interrupted=false;
       }
       display(session.talk?'Thinking':'Waiting');
-      const state={marker,text,matched:false,sawTool:false,stepTurnOpen:false,turnEnded:false,mismatch:false};
+      const state={marker,text,matched:false,activeTurnId:null,turnId:null,seenIds:new Set(),
+        sawTool:false,stepTurnOpen:false,turnEnded:false,hasResponded:false,mismatch:false};
       const matchDeadline=marker?performance.now()+30000:Infinity;
       let postMatchDeadline=Infinity,delay=300;
       const checkDeadline=()=>{
@@ -694,11 +753,10 @@
         if(answers.length){
           if(session.pending===delivery)session.pending=null;
           readQueue(session,answers);
-          if(session.talk&&!state.turnEnded){
-            void followTurn(session,after,{marker,text,matched:true,sawTool:state.sawTool,stepTurnOpen:state.stepTurnOpen,turnEnded:false});
-          }
+          if(session.talk&&!state.turnEnded)void followTurn(session,after,state);
           return;
         }
+        if(state.turnEnded){display('Listening');return;}
         if(!page.has_newer){
           if(page.events.length)delay=300;
           await abortableDelay(delay,delivery.signal);
