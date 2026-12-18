@@ -50,6 +50,8 @@ class Turns:
         self.generation = 0
         self.lead = deque(maxlen=10)
         self.queue = deque()
+        # Reset invalidates the result, but the worker cannot read again until it replies.
+        self.worker_busy = False
 
     def reset(self):
         self.generation += 1
@@ -76,6 +78,7 @@ class Turns:
         tail.quiet = 0 if voiced else tail.quiet + 1
 
     def resolve(self, event):
+        self.worker_busy = False
         if event["generation"] == self.generation and self.queue:
             self.queue[0].result = event["text"]
 
@@ -97,6 +100,9 @@ class Turns:
                 self.queue.popleft()
                 continue
             if not turn.submitted:
+                if self.worker_busy:
+                    return
+                self.worker_busy = True
                 turn.submitted = True
                 header = f"{self.generation} {len(turn.audio)} {turn.language} {turn.voiced}\n"
                 return header.encode() + turn.audio

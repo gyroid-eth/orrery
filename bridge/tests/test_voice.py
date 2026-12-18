@@ -100,6 +100,8 @@ for line in sys.stdin.buffer:
     assert (language, int(voiced)) in ((b"ja", 3), (b"en", 1550), (b"en", 14959))
     generation=int(generation)
     assert sys.stdin.buffer.read(int(length))==bytes((int(voiced)+40)*640)
+    if generation == 4:
+        time.sleep(1.4)
     print(json.dumps(dict(text="hello", generation=generation)))
 """, str(len(children)), **kwargs)
             children.append(child)
@@ -153,6 +155,15 @@ for line in sys.stdin.buffer:
                 for _ in range(40):
                     await ws.send_bytes(bytes(641))
                 assert await asyncio.wait_for(ws.receive_json(), 10) == {"generation": 3, "text": "hello"}
+            # Generation 4 computes longer than the pipe drain deadline. Generation 5
+            # is larger than the pipe and must wait without starting that deadline.
+            for _ in range(2):
+                await ws.send_str("barge_in")
+                for _ in range(1550):
+                    await ws.send_bytes(bytes([1]) + bytes(640))
+                for _ in range(40):
+                    await ws.send_bytes(bytes(641))
+            assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 5, "text": "hello"}
             await ws.close()
             await children[0].wait()
             # A worker that never reads must not hold the exclusive slot.
@@ -405,6 +416,43 @@ def test_inline_consent_and_startup_cleanup(stall):
         await new Promise(setImmediate);
         assert.equal(submissions,0);
         caption('Listening');
+
+        // A reader may resolve after cancellation. Keep both promises controllable.
+        const reads=[],sent=[];
+        OrreryConversationSource.Source.prototype.read=async(name,{after,signal})=>{
+          if(!after)return {after:'start'};
+          return new Promise(resolve=>reads.push({resolve,signal}));
+        };
+        global.sendPreparedPrompt=async(records,text)=>{sent.push(text);return [{status:'accepted'}]};
+        const speak=async(generation,text)=>{
+          ws.onmessage({data:JSON.stringify({generation,text})});
+          await new Promise(setImmediate);
+        };
+        click('Auto');
+        click('Allow');
+        await speak(5,'first');
+        caption('Waiting');
+        click('Auto');
+        assert.ok(reads[0].signal.aborted);
+        click('Auto');
+        click('Allow');
+        await speak(7,'second');
+        caption('Waiting');
+        assert.deepEqual(sent,['first','second']);
+        const reply=text=>({after:'end',events:[
+          {kind:'text',role:'user',text},
+          {kind:'text',role:'assistant',text:'reply '+text}]});
+        reads[0].resolve(reply('first'));
+        await new Promise(setImmediate);
+        caption('Waiting');
+        assert.ok(!reads[1].signal.aborted);
+        await speak(7,'third');
+        caption('Still waiting · Repeat after reply');
+        assert.deepEqual(sent,['first','second']);
+        reads[1].resolve(reply('second'));
+        await new Promise(setImmediate);
+        caption('Speaking','reply second');
+        spoken.onend({type:'end'});
         click('Close');
       }else if(mode==='setup'){
         const send=event=>ws.onmessage({data:JSON.stringify(event)});
@@ -855,3 +903,14 @@ def test_overflow_discards_late_result_before_next_turn():
     assert turns.advance().startswith(b"0 28800 ")
     turns.resolve({"generation": 0, "text": "next"})
     assert turns.advance()["text"] == "next"
+
+
+def test_reset_keeps_worker_busy_until_obsolete_result_arrives():
+    turns = voice_gateway.Turns()
+    assert frames(turns, 1550, 40).startswith(b"0 ")
+    turns.reset()
+    assert frames(turns, 14959, 40) is None
+    turns.resolve({"generation": 0, "text": "obsolete"})
+    assert turns.advance().startswith(b"1 9599360 ")
+    turns.resolve({"generation": 1, "text": "current"})
+    assert turns.advance() == {"generation": 1, "text": "current"}

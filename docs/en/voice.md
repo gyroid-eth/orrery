@@ -14,9 +14,9 @@ Choose JA, EN or Auto in the dock. The initial setting follows the browser langu
 
 ## Setup
 
-After you allow transcript delivery, the dock checks the selected profile. If anything is missing, review the estimated download and choose **Install & Start**. Setup creates a private Python environment, installs the packages and model, then enters Listening. Cancel declines setup. Use × to interrupt installation and the microphone to retry. Leaving voice off creates no environment and downloads nothing.
+After you grant microphone access, the dock checks the selected profile. It asks for delivery consent only when you enable Auto-send. If anything is missing, review the estimated download and choose **Install & Start**. Setup creates a private Python environment, installs the packages and model, then enters Listening. Cancel declines setup. Use × to interrupt installation and the microphone to retry. Leaving voice off creates no environment and downloads nothing.
 
-Open **Details** before installation or during a session to review the profile, storage and data flow. Audio and transcription processing stay on the device. Text stays in the draft until sent unless Auto-send is enabled. Packages come from the Python package index and models from Hugging Face. Allow extra space for packages and extraction beyond the model sizes below.
+Open **Details** before installation or during a session to review the profile, storage and data flow. Audio and transcription processing stay on the device. Like typed drafts, dictated drafts are saved in `localStorage` as entered. Demo masks only the display. Packages come from the Python package index and models from Hugging Face. Allow extra space for packages and extraction beyond the model sizes below.
 
 | Profile | Japanese and English transcription model and revision | Size | License | Direct dependencies |
 | --- | --- | --- | --- | --- |
@@ -47,6 +47,6 @@ If MLX or CUDA fails to load or transcribe, choose **Restart on CPU** to start C
 
 Use a browser with microphone access, AudioWorklet and a local English or Japanese system voice. Check both OS and WebView permissions on Safari and in the app. The macOS app still needs device testing. If no local voice is available, read replies in Reader. If recognition fails, use the text composer.
 
-Claude, Codex, dsh, Hermes and Antigravity share the composer route. Auto-send requires accessible Reader history before sending. It matches the next user record against the transcript and reads the last assistant text on the first matching reply page, up to 1,800 characters. An intervening prompt or Mail record suppresses playback. Auto-send excludes multiple recipients, remote agents and approvals.
+Claude, Codex, dsh, Hermes and Antigravity share the composer route. Only Auto-send requires access to Reader history. It matches the next user record against the transcript and reads the last assistant text on the first matching reply page, up to 1,800 characters. An intervening prompt or Mail record suppresses playback. Auto-send excludes multiple recipients, remote agents and approvals.
 
 One window per backend can use voice. After setup, disconnecting or spending five minutes without speech or replies ends the worker. With voice off there is no voice process or polling. Downloaded models remain on disk.

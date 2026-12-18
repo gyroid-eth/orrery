@@ -184,6 +184,7 @@
     auto.setAttribute('aria-pressed','false');
     play.setAttribute('aria-pressed','false');
     interrupt(session);
+    cancelDelivery(session);
     session.abort.abort();
     session.node?.disconnect();
     session.stream?.getTracks().forEach(track=>track.stop());
@@ -229,8 +230,14 @@
     try{speechSynthesis.speak(utterance);}catch{interrupt(session);}
   }
 
-  async function historyPage(session,after){
-    const page=await session.reader.read(session.target.session,{after,wait:12,signal:session.abort.signal});
+  function cancelDelivery(session){
+    const delivery=session.pending;
+    session.pending=null;
+    delivery?.abort();
+  }
+
+  async function historyPage(session,signal,after){
+    const page=await session.reader.read(session.target.session,{after,wait:12,signal});
     if(!page.after||page.reset)throw Error('Reader unavailable');
     return page;
   }
@@ -247,12 +254,12 @@
     }
     if(session.pending){display('Still waiting · Repeat after reply');return;}
     const target=session.target,name=target.session,vocabulary=composerVocabulary(name);
-    const active=()=>session.target===target&&valid(session);
     if(promptBusy||pendingAgentAction(name)||readerApproval?.question(target)||
        !vocabulary.program||/^[!/$>]|[\x00-\x1f]/u.test(text)||inspectPrompt(text,vocabulary)){
       display('Use text for this turn');return;
     }
-    session.pending=true;
+    const delivery=session.pending=new AbortController();
+    const active=()=>session.pending===delivery&&valid(session);
     display('Sending',text);
     try{
       if(!session.reader){
@@ -261,7 +268,7 @@
         session.reader=new OrreryConversationSource.Source();
       }
       // Take a cursor before submission. Never read an old or intervening turn aloud.
-      let {after}=await historyPage(session);
+      let {after}=await historyPage(session,delivery.signal);
       if(!active())return;
       if(promptBusy){display('Composer busy · Repeat when ready');return;}
       const record={name,target,vocabulary,draft:text,singlePane:true};
@@ -273,7 +280,7 @@
       display('Waiting');
       let matched=false;
       while(active()){
-        const page=await historyPage(session,after);
+        const page=await historyPage(session,delivery.signal,after);
         if(!active())return;
         after=page.after;
         let answer='';
@@ -292,7 +299,9 @@
       }
     }catch{
       if(active())display('Check Reader · Use text');
-    }finally{session.pending=false;}
+    }finally{
+      if(session.pending===delivery)session.pending=null;
+    }
   }
 
   async function begin(cpu=false){
@@ -438,6 +447,7 @@
     if(!session?.ready)return;
     if(pending){cancel();return;}
     if(session.target){
+      cancelDelivery(session);
       session.target=null;
       auto.setAttribute('aria-pressed','false');
       if(session.speech)interrupt(session);
