@@ -4506,6 +4506,7 @@ async def proxy_peer_relay(request: web.Request) -> web.Response:
         "Range",
         "X-Orrery-Steer",
         "X-ORRERY-Mobile-Steer",
+        "X-ORRERY-Mobile-Instance-Identity",
         "X-ORRERY-Attachment-Label",
         "X-ORRERY-Mobile-Contract",
     ):
@@ -8257,7 +8258,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app[CONVERSATION_REFERENCES_KEY] = ReferenceStore(image_roots=conversation_image_roots,
                                                     workspace_roots=conversation_workspace_roots)
     app.cleanup_ctx.append(app_resources)
-    from mobile_input import InputCoordinator, PaneResolver, install_routes
+    from mobile_input import InputCoordinator, MAIL_INSTANCE_ID, PaneResolver, install_routes
     from mobile_session import MobileSessions
     import mobile_access
     import protected_folders
@@ -8272,6 +8273,78 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
             state=manager.states.get(target.key)
         else:state = manager.states.get(name) if manager is not None else None
         return state.bridge if state is not None and not state.bridge._closed else None
+    async def mobile_instance_identity():
+        if isinstance(app[TMUX_BIN_KEY], FreshTargetBoundary):
+            return None
+        http_session = app.get(HTTP_SESSION_KEY)
+        if http_session is None or not DASHBOARD_URL:
+            return None
+        try:
+            async with http_session.get(
+                DASHBOARD_URL + "/api/version",
+                timeout=ClientTimeout(total=2),
+                allow_redirects=False,
+            ) as response:
+                if response.status != 200:
+                    return None
+                payload = await response.json(content_type=None)
+        except (ClientError, asyncio.TimeoutError, OSError, ValueError, TypeError):
+            return None
+        if not isinstance(payload, dict) or payload.get("scope_mode") != SCOPE_INSTANCE:
+            return None
+        instance_id = payload.get("mail_instance_id")
+        if not isinstance(instance_id, str) or MAIL_INSTANCE_ID.fullmatch(instance_id) is None:
+            return None
+        return instance_id
+    async def verify_mobile_instance_target(name, ref):
+        if (not isinstance(ref, dict) or set(ref) != {"mail_instance_id", "mail_agent_id"}
+                or not isinstance(ref["mail_instance_id"], str)
+                or MAIL_INSTANCE_ID.fullmatch(ref["mail_instance_id"]) is None
+                or type(ref["mail_agent_id"]) is not int or ref["mail_agent_id"] < 1):
+            return False
+        instance_id = await mobile_instance_identity()
+        if instance_id is None or instance_id != ref["mail_instance_id"]:
+            return False
+        http_session = app.get(HTTP_SESSION_KEY)
+        if http_session is None or not DASHBOARD_URL:
+            return False
+        try:
+            async with http_session.get(
+                DASHBOARD_URL + "/api/agents?scope=live",
+                timeout=ClientTimeout(total=3),
+                allow_redirects=False,
+            ) as response:
+                if response.status != 200:
+                    return False
+                payload = await response.json(content_type=None)
+        except (ClientError, asyncio.TimeoutError, OSError, ValueError, TypeError):
+            return False
+        if not isinstance(payload, dict):
+            return False
+        if "scope_mode" in payload and payload.get("scope_mode") != SCOPE_INSTANCE:
+            return False
+        if "mail_instance_id" in payload and payload.get("mail_instance_id") != instance_id:
+            return False
+        rows = payload.get("agents")
+        if not isinstance(rows, list):
+            return False
+        matches = [row for row in rows if isinstance(row, dict) and row.get("name") == name]
+        if len(matches) != 1:
+            return False
+        row = matches[0]
+        if (row.get("running") is not True
+                or row.get("retired") is True
+                or row.get("category") in {"gone", "retired", "finished"}
+                or row.get("mail_linked") is False
+                or row.get("mail_instance_id") != instance_id
+                or type(row.get("mail_agent_id")) is not int
+                or row.get("mail_agent_id") != ref["mail_agent_id"]):
+            return False
+        pair = (instance_id, ref["mail_agent_id"])
+        if sum(1 for item in rows if isinstance(item, dict)
+               and (item.get("mail_instance_id"), item.get("mail_agent_id")) == pair) != 1:
+            return False
+        return True
     async def mobile_image_workspace(choice):
         # Pane indices can move or survive the original agent's pane. Check
         # this exact pane's current directory against the bound workspace.
@@ -8312,7 +8385,9 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
         viewport=mobile_viewport,audit=log_agent_action,
         enabled=mobile_input_enabled,image_workspace=mobile_image_workspace,
         approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge),
-        session_controls=session_controls))
+        session_controls=session_controls,
+        instance_identity=mobile_instance_identity,
+        verify_instance_target=verify_mobile_instance_target))
     mobile_access.install(app, coordinator, config_path=CONFIG_PATH)
     protected_folders.install(app)
     app.router.add_get("/telemetry/agents", proxy_dashboard)

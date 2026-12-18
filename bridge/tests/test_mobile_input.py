@@ -45,6 +45,7 @@ def test_fresh_target_instance_id_validation():
     asyncio.run(scenario())
 
 
+
 def bridge_fixture(tmp_path, name='FixtureCurie'):
     bridge=TmuxControlBridge(ControlConfig('127.0.0.1',0,name,'tmux',history_dir=tmp_path))
     bridge.master_fd=99  # Synthetic writer owns no actual host descriptor.
@@ -94,6 +95,7 @@ def test_bounded_capture_uses_real_parser_and_keeps_next_ack_aligned(tmp_path,mo
         bridge._handle_line('%begin 11 5 0');bridge._handle_line('next');bridge._handle_line('%end 11 5 0')
         assert (await next_future).lines==['next']
     asyncio.run(scenario())
+
 
 
 def test_terminal_literal_filter_and_serialized_cap_are_separate():
@@ -150,6 +152,7 @@ def test_preview_change_discards_body_and_prepared_send_is_once(tmp_path):
     asyncio.run(scenario())
 
 
+
 @pytest.mark.parametrize('other',[False,True,'multiple'])
 def test_mobile_question_uses_verified_preview_and_confirmed_answer(tmp_path,other):
     import mobile_input as mobile
@@ -203,6 +206,7 @@ def test_mobile_question_uses_verified_preview_and_confirmed_answer(tmp_path,oth
         assert calls[1:]==[(selected,'Custom answer' if other is True else None)]
         coordinator.close()
     asyncio.run(scenario())
+
 
 
 @contextlib.asynccontextmanager
@@ -345,6 +349,7 @@ def test_mobile_codex_approval_reuses_the_desktop_coordinator(tmp_path, kind, se
     asyncio.run(scenario())
 
 
+
 def test_alternating_agent_catalogs_preserve_both_pane_inputs_and_images(tmp_path):
     pytest.importorskip('PIL')
     import mobile_input as mobile
@@ -434,6 +439,7 @@ def test_alternating_agent_catalogs_preserve_both_pane_inputs_and_images(tmp_pat
             coordinator.close()
 
     asyncio.run(scenario())
+
 
 
 make_bridge=bridge_fixture
@@ -539,6 +545,7 @@ def test_confirmed_mobile_submit_holds_admission_only_through_effect_write(tmp_p
     asyncio.run(scenario())
 
 
+
 def test_cancel_while_proof_worker_waits_never_dispatches_later(tmp_path):
     async def scenario():
         bridge=make_bridge(tmp_path)
@@ -558,6 +565,7 @@ def test_cancel_while_proof_worker_waits_never_dispatches_later(tmp_path):
         assert await task=='refused'
         assert closed.is_set() and writes==[] and not bridge._write_lock.locked()
     asyncio.run(scenario())
+
 
 @pytest.mark.parametrize('case',['valid','origin_missing','origin_other','origin_duplicate','host_other',
     'contract_missing','method_override','duplicate_field','wrong_method','encoded_path'])
@@ -598,6 +606,7 @@ def test_finite_loopback_http_adapter_refuses_before_coordinator(case):
             assert len(calls)==(1 if case=='valid' else 0)
         finally: await runner.cleanup()
     asyncio.run(scenario())
+
 
 @pytest.mark.parametrize('text',['\r','a\nb','a\tb','a\x00b','a\x1bb','a\x85b','a\u2028b','a\u202eb','x'*4097,'é'*2049,'\ud800'])
 def test_invalid_text_has_no_repair_or_truncation(text):
@@ -656,6 +665,7 @@ def test_partial_real_control_sink_is_quarantined_without_compensation(tmp_path,
     asyncio.run(scenario())
 
 
+
 @pytest.mark.parametrize('reason',['cancelled','target_changed','draft_changed'])
 def test_mobile_paste_does_not_enter_after_confirmation_is_lost(tmp_path,monkeypatch,reason):
     async def scenario():
@@ -687,6 +697,7 @@ def test_mobile_paste_does_not_enter_after_confirmation_is_lost(tmp_path,monkeyp
     asyncio.run(scenario())
 
 
+
 @pytest.mark.parametrize('reason',['cancel','disable','expire'])
 def test_input_invalidated_while_pc_owns_write_lock_never_reaches_admission(tmp_path,reason):
     async def scenario():
@@ -708,6 +719,7 @@ def test_input_invalidated_while_pc_owns_write_lock_never_reaches_admission(tmp_
         assert await task=='refused'
         assert writes==proof_calls==[] and not bridge._write_lock.locked()
     asyncio.run(scenario())
+
 
 def test_pc_input_cannot_interleave_between_mobile_paste_and_enter(tmp_path,monkeypatch):
     import control_server
@@ -741,6 +753,7 @@ def test_pc_input_cannot_interleave_between_mobile_paste_and_enter(tmp_path,monk
         assert writes==['paste','Enter','PC']
         assert not bridge._pending_blocks and not bridge._write_lock.locked()
     asyncio.run(scenario())
+
 
 
 @pytest.mark.parametrize('case',['valid','helper_missing','wrong_uid','process_unknown','boot_changed','socket_changed','global','session_changed','bridge_changed'])
@@ -808,6 +821,7 @@ def test_bounded_parser_drops_one_overlong_line_before_newline_without_moving_ac
     asyncio.run(scenario())
 
 
+
 @pytest.mark.parametrize('case',['cancel','expiry','wrong_scope','wrong_confirmation','disable','revision','rate','capacity','retention'])
 def test_pane_confirmation_boundaries_and_memory_limits(tmp_path,case):
     import mobile_input as mobile
@@ -866,6 +880,7 @@ def test_pane_confirmation_boundaries_and_memory_limits(tmp_path,case):
     asyncio.run(scenario())
 
 
+
 def test_unterminated_capture_quarantines_private_stream_and_rejects_next_command(tmp_path,monkeypatch):
     import control_server
     async def scenario():
@@ -882,6 +897,7 @@ def test_unterminated_capture_quarantines_private_stream_and_rejects_next_comman
             os.close(read_fd)
             if bridge.master_fd is not None:os.close(bridge.master_fd)
     asyncio.run(scenario())
+
 
 
 @pytest.mark.parametrize('source,expected',[('hello\x1b]secret\x1bXhidden\x07world','helloworld'),('hello\x1b]unterminated\nprivate','hello'),('a\x1b(0b','ab'),('a\x9b31mb\x9b0mc','abc'),('a\x90hidden\x9cb','ab')])
@@ -1020,6 +1036,7 @@ def test_preview_single_inflight_and_expired_choice_never_prepares(tmp_path):
     asyncio.run(scenario())
 
 
+
 def test_catalog_size_is_serialized_and_no_more_than_128_handles(tmp_path):
     import mobile_input as mobile
     async def scenario():
@@ -1033,6 +1050,7 @@ def test_catalog_size_is_serialized_and_no_more_than_128_handles(tmp_path):
         assert len(mobile.encode_json(result))<=16384 and len(coordinator.choices)==len(result['targets'])
         coordinator.close();assert not coordinator.choices
     asyncio.run(scenario())
+
 
 
 @pytest.mark.parametrize('enabled',[False,True])
@@ -1065,6 +1083,7 @@ def test_real_create_app_routes_existing_manager_only_without_starting_recorders
                 async with client.post(f'http://127.0.0.1:{port}/_mobile/terminal/targets',data=json.dumps(payload),headers=headers) as response:assert response.status==403
         finally:await runner.cleanup()
     asyncio.run(scenario())
+
 
 
 @pytest.mark.parametrize('case',['accepted','partial','current','kernel-birth','wrong-ref','disabled'])
@@ -1187,6 +1206,7 @@ def test_fresh_r4_real_create_app_relay_choice_and_once_ack_keep_identity(tmp_pa
                 await asyncio.to_thread(server.shutdown);server.server_close();worker.join(3);assert not worker.is_alive()
                 await runner.cleanup();await manager.close()
     asyncio.run(scenario())
+
 
 
 @pytest.mark.skipif(os.environ.get('ORRERY_EXTERNAL_FRESH_R4')!='1',reason='Parent-only private ps/tmux R4 acceptance')
@@ -1339,6 +1359,7 @@ def test_http_preview_negotiates_capacity_and_stays_within_json_budget(tmp_path,
     asyncio.run(scenario())
 
 
+
 @pytest.mark.parametrize('change_on_refresh', [False, True])
 def test_permission_preview_and_commit_use_the_question_answer_path(tmp_path, change_on_refresh):
     import mobile_input as mobile
@@ -1430,6 +1451,7 @@ def test_permission_preview_and_commit_use_the_question_answer_path(tmp_path, ch
         coordinator.close()
 
     asyncio.run(scenario())
+
 
 
 @pytest.mark.parametrize('case', ['allow', 'deny', 'clipped', 'changed', 'stale_card', 'masked'])
@@ -1527,6 +1549,7 @@ def test_hermes_classic_permission_uses_phone_preview_and_confirmation(tmp_path,
     asyncio.run(scenario())
 
 
+
 @pytest.mark.parametrize('composer_index,clipped', [(0, False), (1, False), (1, True)],
                          ids=['expand-button', 'no-expand-button', 'clipped-bottom'])
 def test_dsh_phone_preview_clears_after_native_approval_closes(tmp_path, composer_index, clipped):
@@ -1588,6 +1611,7 @@ def test_dsh_phone_preview_clears_after_native_approval_closes(tmp_path, compose
     asyncio.run(scenario())
 
 
+
 @pytest.mark.parametrize('harness,body,reason,state,message', [
     ('claude', 'x' * 8193, 'hook', 'terminal', 'too long'),
     ('hermes', 'printf fixture', 'x' * 4096, 'ready', ''),
@@ -1642,6 +1666,7 @@ def test_mobile_approval_requires_complete_body_and_reason(tmp_path, harness, bo
             assert card['body'] == body
         coordinator.close()
     asyncio.run(scenario())
+
 
 
 def test_steer_mobile_http_capability_pins_review_mode_and_commits_once(tmp_path):
@@ -1734,6 +1759,7 @@ def test_steer_mobile_http_capability_pins_review_mode_and_commits_once(tmp_path
     asyncio.run(scenario())
 
 
+
 def test_newline_is_allowed_only_for_body_text():
     import mobile_input as mobile
     assert mobile.validate_text('a\nb', allow_newline=True) == b'a\nb'
@@ -1795,5 +1821,318 @@ def test_prepare_allows_newline_for_a_body_but_not_for_steer(tmp_path):
         assert (await coordinator.request('commit', commit))['state'] == 'accepted'
         assert sent == [('%3', 'one\ntwo')]
         coordinator.close()
+
+    asyncio.run(scenario())
+
+
+
+@pytest.mark.parametrize('case', [
+    'accepted-claude',
+    'accepted-codex',
+    'accepted-dsh',
+    'accepted-hermes',
+    'accepted-agy',
+    'legacy-multipane-without-ref',
+    'targets-missing-header',
+    'targets-project-scope',
+    'targets-wrong-agent-id',
+    'targets-wrong-instance-id',
+    'targets-duplicate-name',
+    'targets-not-running',
+    'targets-multipane-ambiguous',
+    'preview-multipane-drift',
+    'preview-reregistered-drift',
+    'prepare-multipane-drift',
+    'prepare-reregistered-drift',
+    'commit-reregistered-drift',
+    'commit-project-scope-drift',
+    'commit-multipane-drift',
+    'commit-mid-send-multipane-drift',
+    'commit-pane-birth-drift',
+])
+def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypatch, case):
+    import orrery_backend as ob
+    import mobile_input as mobile
+    from aiohttp import ClientSession, web
+
+    class Boundary:
+        shared = None
+        transport = None
+        home = tmp_path
+
+    monkeypatch.setattr(ob, 'LegacyTargetBoundary', Boundary)
+
+    instance = '01234567-89ab-cdef-0123-456789abcdef'
+    harness_map = {
+        'claude': ('claude-code', 'anthropic'),
+        'codex': ('codex', 'openai'),
+        'dsh': ('dsh', 'dsh'),
+        'hermes': ('hermes', 'hermes'),
+        'agy': ('agy', 'google'),
+    }
+    harness_key = case.split('-', 1)[1] if case.startswith('accepted-') else 'codex'
+    program, provider = harness_map[harness_key]
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path, name='FixtureAgent')
+        facts = {'birth': 'one'}
+        sent = []
+        telemetry_state = {
+            'scope_mode': 'project' if case == 'targets-project-scope' else 'instance',
+            'mail_instance_id': instance,
+            'agents': [{
+                'name': 'FixtureAgent',
+                'running': case != 'targets-not-running',
+                'retired': False,
+                'category': 'agent',
+                'program': program,
+                'provider': provider,
+                'mail_linked': True,
+                'mail_instance_id': instance,
+                'mail_agent_id': 17,
+            }],
+        }
+        if case == 'targets-duplicate-name':
+            telemetry_state['agents'].append(dict(telemetry_state['agents'][0], mail_agent_id=18))
+
+        class Resolver:
+            def __init__(self, boundary):
+                self.fresh = False
+
+            def read(self, b, p, deadline):
+                assert b is bridge and p in bridge.panes
+                return {
+                    'session': 'FixtureAgent',
+                    'pane_id': p,
+                    'incarnation': bridge._incarnation,
+                    'birth': facts['birth'],
+                    'height': 24,
+                }
+
+            @contextlib.contextmanager
+            def admission(self, row, deadline):
+                if self.read(row['bridge'], row['pane_id'], deadline) != row['proof']:
+                    raise mobile.InputRefused('input_target_changed')
+                yield row['proof']
+
+        monkeypatch.setattr(mobile, 'PaneResolver', Resolver)
+
+        async def capture(*args, **kwargs):
+            return SimpleNamespace(lines=['❯ '])
+
+        async def send(pane, text, *, admission, valid, claim, deadline, submit_deadline=None, mode=None, diagnostics=None):
+            if not valid():
+                if diagnostics is not None:
+                    diagnostics['reason'] = 'input_target_changed'
+                return 'refused'
+            with admission(deadline):
+                if case == 'commit-mid-send-multipane-drift':
+                    bridge.panes['%4'] = PaneInfo('%4', '@1', '$2', '0', '1', 80, 24, False, 'Split', 'fixture')
+                if not valid() or not claim():
+                    if diagnostics is not None:
+                        diagnostics['reason'] = 'input_target_changed'
+                    return 'refused'
+                sent.append((pane, text))
+            return 'accepted'
+
+        bridge.capture_mobile_preview = capture
+        bridge.send_confirmed_input = send
+
+        dash_app = web.Application()
+        relay_seen = []
+
+        async def version_handler(request):
+            if telemetry_state['scope_mode'] == 'instance':
+                return web.json_response({'api': 75, 'scope_mode': 'instance', 'mail_instance_id': telemetry_state['mail_instance_id']})
+            return web.json_response({'api': 75, 'scope_mode': 'project'})
+
+        async def agents_handler(request):
+            assert request.query.get('scope') == 'live'
+            return web.json_response({'agents': telemetry_state['agents']})
+
+        async def peer_relay_handler(request):
+            relay_seen.append(request.headers.get('X-ORRERY-Mobile-Instance-Identity'))
+            return web.json_response({'ok': True})
+
+        dash_app.router.add_get('/api/version', version_handler)
+        dash_app.router.add_get('/api/agents', agents_handler)
+        dash_app.router.add_get('/api/peer-relay/{machine}/{tail:.+}', peer_relay_handler)
+
+        dash_runner = web.AppRunner(dash_app, access_log=None)
+        await dash_runner.setup()
+        dash_site = web.TCPSite(dash_runner, '127.0.0.1', 0)
+        await dash_site.start()
+        dash_port = dash_site._server.sockets[0].getsockname()[1]
+        monkeypatch.setattr(ob, 'DASHBOARD_URL', f'http://127.0.0.1:{dash_port}')
+
+        app = ob.create_app(Boundary(), mobile_input_enabled=True)
+        app.cleanup_ctx.clear()
+        app[ob.HTTP_SESSION_KEY] = ClientSession()
+        app[ob.BRIDGE_MANAGER_KEY] = SimpleNamespace(states={'FixtureAgent': SimpleNamespace(bridge=bridge)})
+
+        runner = web.AppRunner(app, access_log=None)
+        await runner.setup()
+        site = web.TCPSite(runner, '127.0.0.1', 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+
+        try:
+            async with ClientSession() as client:
+                base_headers = {
+                    'Origin': f'http://127.0.0.1:{port}',
+                    'Content-Type': 'application/json',
+                    'X-ORRERY-Mobile-Contract': mobile.CONTRACT,
+                }
+                scope = {'contract': mobile.CONTRACT, 'owner': 'fixture@example.invalid', 'reader_epoch': 'b' * 32}
+
+                async def post(op, fields=None, *, identity_hdr='1'):
+                    hdrs = dict(base_headers)
+                    if identity_hdr is not None:
+                        hdrs['X-ORRERY-Mobile-Instance-Identity'] = identity_hdr
+                    async with client.post(
+                        f'http://127.0.0.1:{port}/_mobile/terminal/{op}',
+                        data=json.dumps(dict(scope, **(fields or {}))),
+                        headers=hdrs,
+                    ) as resp:
+                        return resp.status, await resp.json()
+
+                # proxy_peer_relay forwards X-ORRERY-Mobile-Instance-Identity.
+                async with client.get(
+                    f'http://127.0.0.1:{port}/telemetry/peer-relay/peer/view/terminal',
+                    headers={'X-ORRERY-Mobile-Instance-Identity': '1'},
+                ) as resp:
+                    assert resp.status == 200
+                    assert relay_seen == ['1']
+
+                # Capability without opt-in header preserves exact legacy shape.
+                st, plain_cap = await post('capability', identity_hdr=None)
+                assert st == 200 and plain_cap['api'] == 31 and plain_cap['supported'] == 'legacy-managed-pane'
+                assert 'instance_identity' not in plain_cap
+
+                # Invalid opt-in header is denied.
+                st, _ = await post('capability', identity_hdr='0')
+                assert st == 403
+                st, _ = await post('session', {'action': 'view', 'name': 'FixtureAgent', 'epoch': plain_cap['epoch']}, identity_hdr='1')
+                assert st == 403
+
+                # Capability with opt-in header declares instance_identity only when Telemetry is instance-scoped.
+                st, cap = await post('capability', identity_hdr='1')
+                assert st == 200 and cap['api'] == 31 and cap['supported'] == 'legacy-managed-pane'
+                if case == 'targets-project-scope':
+                    assert 'instance_identity' not in cap
+                else:
+                    assert cap.get('instance_identity') is True
+
+                scope['epoch'] = cap['epoch']
+                ref = {'mail_instance_id': instance, 'mail_agent_id': 17}
+
+                if case == 'legacy-multipane-without-ref':
+                    bridge.panes['%4'] = PaneInfo('%4', '@1', '$2', '0', '1', 80, 24, False, 'Split', 'fixture')
+                    st, listed = await post('targets', {'name': 'FixtureAgent'}, identity_hdr=None)
+                    assert st == 200 and len(listed['targets']) == 2
+                    assert all('mail_instance_id' not in t and 'mail_agent_id' not in t for t in listed['targets'])
+                    choice = listed['targets'][0]['choice']
+                    st, preview = await post('preview', {'choice': choice}, identity_hdr=None)
+                    assert st == 200
+                    st, prepared = await post('prepare', {'choice': choice, 'revision': preview['target']['revision'], 'text': 'hello'}, identity_hdr=None)
+                    assert st == 200
+                    st, committed = await post('commit', {'intent': prepared['intent'], 'confirmation': prepared['confirmation']}, identity_hdr=None)
+                    assert st == 200 and committed['state'] == 'accepted' and sent == [('%3', 'hello')]
+                    return
+
+                if case == 'targets-multipane-ambiguous':
+                    bridge.panes['%4'] = PaneInfo('%4', '@1', '$2', '0', '1', 80, 24, False, 'Split', 'fixture')
+
+                req_ref = dict(ref)
+                if case == 'targets-wrong-agent-id':
+                    req_ref['mail_agent_id'] = 99
+                elif case == 'targets-wrong-instance-id':
+                    req_ref['mail_instance_id'] = 'f' * 32
+
+                st, listed = await post(
+                    'targets',
+                    {'name': 'FixtureAgent', **req_ref},
+                    identity_hdr=None if case == 'targets-missing-header' else '1',
+                )
+                if case.startswith('targets-'):
+                    assert st == 403 and sent == []
+                    return
+
+                assert st == 200 and listed['truncated'] is False and len(listed['targets']) == 1
+                target = listed['targets'][0]
+                assert target['mail_instance_id'] == instance and target['mail_agent_id'] == 17
+                choice = target['choice']
+
+                if case == 'preview-multipane-drift':
+                    bridge.panes['%4'] = PaneInfo('%4', '@1', '$2', '0', '1', 80, 24, False, 'Split', 'fixture')
+                elif case == 'preview-reregistered-drift':
+                    telemetry_state['agents'][0]['mail_agent_id'] = 18
+
+                st, preview = await post('preview', {'choice': choice})
+                if case.startswith('preview-'):
+                    assert st == 403 and sent == []
+                    return
+                assert st == 200
+                assert preview['target']['mail_instance_id'] == instance and preview['target']['mail_agent_id'] == 17
+
+                if case == 'prepare-multipane-drift':
+                    bridge.panes['%4'] = PaneInfo('%4', '@1', '$2', '0', '1', 80, 24, False, 'Split', 'fixture')
+                elif case == 'prepare-reregistered-drift':
+                    telemetry_state['agents'][0]['mail_agent_id'] = 18
+
+                st, prepared = await post('prepare', {'choice': choice, 'revision': preview['target']['revision'], 'text': 'hello'})
+                if case.startswith('prepare-'):
+                    assert st == 403 and sent == []
+                    return
+                assert st == 200 and prepared['state'] == 'prepared'
+                assert prepared['target']['mail_instance_id'] == instance and prepared['target']['mail_agent_id'] == 17
+
+                if case == 'commit-reregistered-drift':
+                    telemetry_state['agents'][0]['mail_agent_id'] = 18
+                elif case == 'commit-project-scope-drift':
+                    telemetry_state['scope_mode'] = 'project'
+                elif case == 'commit-multipane-drift':
+                    bridge.panes['%4'] = PaneInfo('%4', '@1', '$2', '0', '1', 80, 24, False, 'Split', 'fixture')
+                elif case == 'commit-pane-birth-drift':
+                    facts['birth'] = 'two'
+
+                st, committed = await post('commit', {'intent': prepared['intent'], 'confirmation': prepared['confirmation']})
+                assert st == 200
+                if case.startswith('commit-'):
+                    assert committed['state'] == 'refused' and sent == []
+                else:
+                    assert committed['state'] == 'accepted' and sent == [('%3', 'hello')]
+                    assert committed['target']['mail_instance_id'] == instance and committed['target']['mail_agent_id'] == 17
+        finally:
+            await app[ob.HTTP_SESSION_KEY].close()
+            await runner.cleanup()
+            await dash_runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_fresh_capability_unchanged_even_with_instance_identity_header():
+    import mobile_input as mobile
+
+    async def scenario():
+        async def get_bridge(name, ref=None):
+            return None
+
+        async def instance_identity():
+            return '01234567-89ab-cdef-0123-456789abcdef'
+
+        coordinator = mobile.InputCoordinator(
+            SimpleNamespace(fresh=True),
+            get_bridge,
+            enabled=True,
+            instance_identity=instance_identity,
+        )
+        cap = await coordinator.request(
+            'capability',
+            dict(contract=mobile.CONTRACT, owner='fixture@example.invalid', reader_epoch='a' * 32),
+            instance_identity_capability=True,
+        )
+        assert cap['api'] == 34 and cap['supported'] == 'fresh-managed-pane'
+        assert 'instance_identity' not in cap
 
     asyncio.run(scenario())

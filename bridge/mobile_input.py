@@ -447,7 +447,8 @@ class PaneResolver:
 class InputCoordinator:
     """One reader/owner scoped, bounded, memory-only pane/confirmation authority."""
     def __init__(self,resolver,get_bridge,*,enabled=False,clock=time.monotonic,image_workspace=None,
-                 approval_for=None, session_controls=None, viewport=None, audit=None):
+                 approval_for=None, session_controls=None, viewport=None, audit=None,
+                 instance_identity=None, verify_instance_target=None):
         # viewport(bridge, pane_id, cols, rows, holder) -> alternate screen?
         self.viewport=viewport
         self.resolver=resolver;self.get_bridge=get_bridge;self.enabled=enabled;self.clock=clock
@@ -455,6 +456,8 @@ class InputCoordinator:
         self.approval_for=approval_for
         self.session_controls=session_controls
         self.audit=audit
+        self.instance_identity=instance_identity
+        self.verify_instance_target=verify_instance_target
         self.fresh=getattr(resolver,'fresh',False)
         self.epoch=secrets.token_hex(16);self.choices={};self.intents={};self.busy=set();self.rates={};self.previews=set()
 
@@ -514,6 +517,33 @@ class InputCoordinator:
     async def _bridge(self,row):
         return await self.get_bridge(row['name'],row['ref']) if self.fresh else await self.get_bridge(row['name'])
 
+    @staticmethod
+    def _valid_panes(bridge):
+        return [
+            (pane_id,info)
+            for pane_id,info in sorted(bridge.panes.items())
+            if re.fullmatch(r'%[0-9]+',pane_id) and _integer(info.height) and info.height<=10000
+        ]
+
+    @staticmethod
+    def _single_pane_matches(bridge,pane_id,incarnation):
+        if bridge._closed or bridge.master_fd is None or bridge._incarnation!=incarnation:
+            return False
+        if len(bridge.panes)!=1:
+            return False
+        info=bridge.panes.get(pane_id)
+        return (info is not None and re.fullmatch(r'%[0-9]+',pane_id) is not None
+                and _integer(info.height) and info.height<=10000)
+
+    async def _verify_legacy_instance(self,row,*,error='input_target_changed'):
+        if self.fresh or row.get('ref') is None:
+            return
+        if (self.verify_instance_target is None
+                or not self._single_pane_matches(row['bridge'],row['pane_id'],row['incarnation'])
+                or not await self.verify_instance_target(row['name'],row['ref'])
+                or not self._single_pane_matches(row['bridge'],row['pane_id'],row['incarnation'])):
+            raise InputRefused(error)
+
     async def _read(self,row,deadline):
         return await asyncio.wait_for(asyncio.to_thread(self.resolver.read,row['bridge'],row['pane_id'],deadline),
                                       max(.001,deadline-time.monotonic()))
@@ -521,7 +551,7 @@ class InputCoordinator:
     async def request(self,operation,payload, *, expanded_preview=False, preview_lines=None, preview_bytes=None,
                       attachment_label=None, session_capability=False, session_resume_capability=False,
                       managed_send=False, permission_batch=False, steer_capability=False,
-                      viewport_capability=False):
+                      viewport_capability=False, instance_identity_capability=False):
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'},
@@ -549,7 +579,9 @@ class InputCoordinator:
                     or not plain_steer_text(payload.get('text'))):
                 raise InputRefused('input_request_invalid')
             fields['prepare'].add('mode')
-        if self.fresh and operation=='targets' and isinstance(payload,dict) and ('mail_instance_id' in payload or 'mail_agent_id' in payload):
+        if operation=='targets' and isinstance(payload,dict) and ('mail_instance_id' in payload or 'mail_agent_id' in payload):
+            if not self.fresh and not instance_identity_capability:
+                raise InputRefused('input_request_invalid')
             fields['targets']|={'mail_instance_id','mail_agent_id'}
             if not _matches(MAIL_INSTANCE_ID,payload.get('mail_instance_id')) or not _integer(payload.get('mail_agent_id')):
                 raise InputRefused('input_target_invalid')
@@ -591,6 +623,10 @@ class InputCoordinator:
             if features and session_resume_capability:features['session_resume']=True
             if steer_capability:features['steer']=True
             if viewport_capability and self.viewport is not None:features['viewport']=True
+            if not self.fresh and instance_identity_capability and self.instance_identity is not None:
+                verified_instance=await self.instance_identity()
+                if _matches(MAIL_INSTANCE_ID,verified_instance):
+                    features['instance_identity']=True
             return self._reply(api=34 if self.fresh else 31,enabled=self.enabled,
                 supported='fresh-managed-pane' if self.fresh else 'legacy-managed-pane',ack='tmux-command-accepted',**features)
         if payload['epoch']!=self.epoch:raise InputRefused('input_epoch_changed')
@@ -605,6 +641,7 @@ class InputCoordinator:
             import mobile_image
             import mobile_file
             row=await self._choice(payload['choice'],scope)
+            await self._verify_legacy_instance(row)
             proof=await self._read(row,time.monotonic()+3)
             if (row['proof'] is None or proof!=row['proof'] or payload['revision']!=revision(proof)):
                 raise InputRefused('input_target_changed')
@@ -615,6 +652,7 @@ class InputCoordinator:
             if (not self.enabled or self.choices.get(payload['choice']) is not row or self.clock()>=row['expires']
                     or await self._bridge(row) is not row['bridge'] or await self._read(row,time.monotonic()+3)!=proof):
                 raise InputRefused('input_target_changed')
+            await self._verify_legacy_instance(row)
             upload=payload[operation]
             if upload is None:return self._reply(target=target,enabled=root is not None)
             if root is None:raise InputRefused(operation+'_workspace_unavailable')
@@ -627,18 +665,28 @@ class InputCoordinator:
             name=payload['name']
             if not _matches(NAME,name):raise InputRefused('input_target_invalid')
             ref={k:payload[k] for k in ('mail_instance_id','mail_agent_id')} if 'mail_instance_id' in payload else None
+            if not self.fresh and ref is not None:
+                if self.verify_instance_target is None or not await self.verify_instance_target(name,ref):
+                    raise InputRefused('input_target_unavailable')
             bridge=await self.get_bridge(name,ref) if self.fresh else await self.get_bridge(name)
             if not self.enabled:raise InputRefused('input_disabled')
             if (bridge is None or bridge._closed or bridge.master_fd is None or bridge.config.session!=name):raise InputRefused('input_target_unavailable')
+            panes=sorted(bridge.panes.items())
+            if not self.fresh and ref is not None:
+                valid_panes=self._valid_panes(bridge)
+                if len(bridge.panes)!=1 or len(valid_panes)!=1:
+                    raise InputRefused('input_target_unavailable')
+                panes=valid_panes
             # Readers sharing a relay scope may still hold the previous catalog.
             # Keep their proofs until the existing lease expires. A repeated
             # catalog can reuse unverified choices without filling the cache.
             self._prune()
             unverified={(row['pane_id'],row['target']['pane_label']):key for key,row in self.choices.items()
                         if row['scope']==scope and row['bridge'] is bridge
-                        and row['incarnation']==bridge._incarnation and row['proof'] is None}
+                        and row['incarnation']==bridge._incarnation and row['proof'] is None
+                        and (self.fresh or row['ref']==ref)}
             targets=[]
-            for pane_id,info in sorted(bridge.panes.items()):
+            for pane_id,info in panes:
                 if not re.fullmatch(r'%[0-9]+',pane_id):continue
                 if not _integer(info.height) or info.height>10000:continue
                 label=f'Window {info.window_index} · pane {info.pane_index}'
@@ -654,6 +702,8 @@ class InputCoordinator:
                     selected=bridge.config.tmux_bin
                     if pane_id!=selected.pane_id or ref is not None and selected.ref!=ref:raise InputRefused('input_target_changed')
                     target.update(selected.ref)
+                elif ref is not None:
+                    target.update(ref)
                 if previous and self.choices[previous]['target']!=target:
                     previous=None;choice=target['choice']=secrets.token_hex(32)
                 if not previous and len(self.choices)>=128:continue
@@ -664,7 +714,8 @@ class InputCoordinator:
                 else:
                     self.choices[choice]=dict(scope=scope,name=name,bridge=bridge,pane_id=pane_id,
                         height=info.height,incarnation=bridge._incarnation,expires=self.clock()+30,
-                        target=target,proof=None,ref=dict(bridge.config.tmux_bin.ref) if self.fresh else None)
+                        target=target,proof=None,
+                        ref=dict(bridge.config.tmux_bin.ref) if self.fresh else (dict(ref) if ref is not None else None))
                 targets.append(target)
             return self._reply(targets=targets,truncated=len(targets)<len(bridge.panes))
         if operation=='keys':
@@ -676,6 +727,7 @@ class InputCoordinator:
             if (not self.enabled or self.clock()>=row['expires'] or self.choices.get(payload['choice']) is not row
                     or row['proof'] is None or payload['revision']!=revision(proof)):
                 raise InputRefused('input_target_changed')
+            await self._verify_legacy_instance(row)
             target=dict(row['target'],revision=revision(proof))
             busy=(id(row['bridge']),row['incarnation'],row['pane_id'])
             if busy in self.busy:raise InputRefused('input_busy')
@@ -686,7 +738,8 @@ class InputCoordinator:
             descriptor={k:row[k] for k in ('bridge','pane_id','name','incarnation','ref')}
             descriptor['proof']=proof
             self.busy.add(busy);claimed=False
-            def valid():return self.enabled and self.clock()<row['expires'] and self.choices.get(payload['choice']) is row
+            def valid():return (self.enabled and self.clock()<row['expires'] and self.choices.get(payload['choice']) is row
+                                and (self.fresh or row['ref'] is None or self._single_pane_matches(row['bridge'],row['pane_id'],row['incarnation'])))
             def claim():
                 nonlocal claimed
                 if claimed or not valid():return False
@@ -705,13 +758,15 @@ class InputCoordinator:
             if (not self.enabled or self.clock()>=row['expires'] or self.choices.get(payload['choice']) is not row
                     or row['proof'] is None or payload['revision']!=revision(proof)):
                 raise InputRefused('input_target_changed')
+            await self._verify_legacy_instance(row)
             target=dict(row['target'],revision=revision(proof))
             busy=(id(row['bridge']),row['incarnation'],row['pane_id'])
             if busy in self.busy:raise InputRefused('input_busy')
             descriptor={k:row[k] for k in ('bridge','pane_id','name','incarnation','ref')}
             descriptor['proof']=proof
             self.busy.add(busy);claimed=False
-            def valid():return self.enabled and self.clock()<row['expires'] and self.choices.get(payload['choice']) is row
+            def valid():return (self.enabled and self.clock()<row['expires'] and self.choices.get(payload['choice']) is row
+                                and (self.fresh or row['ref'] is None or self._single_pane_matches(row['bridge'],row['pane_id'],row['incarnation'])))
             def claim():
                 nonlocal claimed
                 if claimed or not valid():return False
@@ -737,6 +792,7 @@ class InputCoordinator:
             if row['proof'] is None and sum(v['proof'] is not None for v in self.choices.values())>=16:raise InputRefused('input_capacity')
             if operation=='preview':self.previews.add(preview_key)
             try:
+                await self._verify_legacy_instance(row)
                 alternate=(await self.viewport(row['bridge'],row['pane_id'],payload['cols'],payload['rows'],key)
                            if sized else None)
                 deadline=time.monotonic()+3
@@ -766,6 +822,7 @@ class InputCoordinator:
                                 or self.clock()>=row['expires']
                                 or await self._bridge(row) is not row['bridge']):
                             raise InputRefused('input_target_changed')
+                        await self._verify_legacy_instance(row)
                         text,truncated,controls=terminal_text(result.lines,max_lines=max_lines,max_bytes=max_bytes)
                         fields_=dict(target=target,text='',truncated=truncated,controls_removed=controls,
                             observed_at=int(time.time()),max_lines=max_lines,max_bytes=max_bytes)
@@ -819,6 +876,7 @@ class InputCoordinator:
                                 or self.clock()>=row['expires']
                                 or await self._bridge(row) is not row['bridge']):
                             raise InputRefused('input_target_changed')
+                        await self._verify_legacy_instance(row)
                         lines,clipped,controls=snapshot_lines(raw.lines)
                         clipped=clipped or bool(getattr(raw,'clipped',False))
                         current={'id':secrets.token_hex(16),'lines':lines,'clipped':clipped,'controls':controls}
@@ -830,6 +888,7 @@ class InputCoordinator:
                                 or self.clock()>=row['expires']
                                 or await self._bridge(row) is not row['bridge']):
                             raise InputRefused('input_target_changed')
+                        await self._verify_legacy_instance(row)
                         controls=current['controls']
                     total=len(current['lines']);offset=min(offset,total);base_offset=offset
                     start=total-offset;index=start-1;selected=[];used=0;truncated=False
@@ -925,6 +984,7 @@ class InputCoordinator:
                             permission=question['kind'] in APPROVAL_KINDS)
             if (row['proof'] is None or not _matches(REVISION,payload['revision'])
                     or payload['revision']!=target['revision']):raise InputRefused('input_target_changed')
+            await self._verify_legacy_instance(row)
             self._prune()
             if len(self.intents)>=256 or sum(r['state'] in {'prepared','pending','dispatching'} for r in self.intents.values())>=16:raise InputRefused('input_capacity')
             intent=secrets.token_hex(32);confirmation=secrets.token_hex(32);now=self.clock()
@@ -967,7 +1027,10 @@ class InputCoordinator:
             finish_commit('refused','input_busy')
             return self._public(row)
         self.busy.add(key);row['state']='pending';claimed=False
-        def valid():return self.enabled and not row['cancelled'] and self.clock()<row['expires'] and row['state'] in {'pending','dispatching'}
+        def valid():return (self.enabled and not row['cancelled'] and self.clock()<row['expires']
+                            and row['state'] in {'pending','dispatching'}
+                            and (self.fresh or descriptor['ref'] is None
+                                 or self._single_pane_matches(descriptor['bridge'],descriptor['pane_id'],descriptor['incarnation'])))
         def claim():
             nonlocal claimed
             if claimed or not valid():return False
@@ -984,36 +1047,45 @@ class InputCoordinator:
                 bridge=await self._bridge(descriptor)
             if bridge is not descriptor['bridge'] or not valid():
                 outcome='refused';diagnostics['reason']='input_target_changed'
-            elif question:
-                async def check():
-                    return valid() and await self._read(descriptor,time.monotonic()+3)==descriptor['proof']
-                proof=None
-                if self.fresh:
-                    from runtime_target import FreshEffectProof
-                    proof=FreshEffectProof(bridge.config.tmux_bin,'input')
-                try:
-                    answer=await self.approval_for(bridge).answer(descriptor['pane_id'],question['owner'],
-                        question['token'],question['choice'],row['intent'],
-                        text=None if question.get('permission') else question['text'],
-                        check=check,claim=claim,valid=valid,**({'proof':proof} if proof else {}))
-                finally:
-                    if proof is not None:proof.close()
-                outcome={'sent':'accepted','unknown':'unknown'}.get(answer['state'],'refused')
             else:
-                if plain:
-                    options = dict(deadline=paste_deadline,
-                                   submit_deadline=now + min(COMMIT_TIMEOUT, remaining))
+                if not self.fresh and descriptor['ref'] is not None:
+                    async with asyncio.timeout_at(paste_deadline if plain else now + min(5, remaining)):
+                        await self._verify_legacy_instance(descriptor)
+                if question:
+                    async def check():
+                        return (valid() and await self._read(descriptor,time.monotonic()+3)==descriptor['proof']
+                                and (self.fresh or descriptor['ref'] is None
+                                     or self._single_pane_matches(descriptor['bridge'],descriptor['pane_id'],descriptor['incarnation'])))
+                    proof=None
+                    if self.fresh:
+                        from runtime_target import FreshEffectProof
+                        proof=FreshEffectProof(bridge.config.tmux_bin,'input')
+                    try:
+                        answer=await self.approval_for(bridge).answer(descriptor['pane_id'],question['owner'],
+                            question['token'],question['choice'],row['intent'],
+                            text=None if question.get('permission') else question['text'],
+                            check=check,claim=claim,valid=valid,**({'proof':proof} if proof else {}))
+                    finally:
+                        if proof is not None:proof.close()
+                    outcome={'sent':'accepted','unknown':'unknown'}.get(answer['state'],'refused')
                 else:
-                    options = dict(deadline=time.monotonic() + min(5, max(0, row['expires'] - self.clock())),
-                                   mode=mode)
-                outcome=await bridge.send_confirmed_input(descriptor['pane_id'],row['text'],
-                    admission=lambda deadline:self.resolver.admission(descriptor,deadline),valid=valid,claim=claim,
-                    diagnostics=diagnostics,**options)
+                    if plain:
+                        options = dict(deadline=paste_deadline,
+                                       submit_deadline=now + min(COMMIT_TIMEOUT, remaining))
+                    else:
+                        options = dict(deadline=time.monotonic() + min(5, max(0, row['expires'] - self.clock())),
+                                       mode=mode)
+                    outcome=await bridge.send_confirmed_input(descriptor['pane_id'],row['text'],
+                        admission=lambda deadline:self.resolver.admission(descriptor,deadline),valid=valid,claim=claim,
+                        diagnostics=diagnostics,**options)
             # Claiming the intent reserves one attempt. The sender can still
             # verify a refusal before dispatching any keys.
             if outcome not in {'accepted','refused','drafted','unknown'}:
                 outcome='unknown'
             reason=None if outcome=='accepted' else diagnostics.get('reason') or 'terminal-unavailable'
+        except InputRefused as error:
+            outcome='unknown' if claimed else 'refused'
+            reason=str(error)
         except (Exception,asyncio.CancelledError):
             outcome='unknown' if claimed else 'refused'
             reason='terminal-unavailable'
@@ -1092,6 +1164,12 @@ def install_routes(app,coordinator):
         viewport_capability=request.headers.getall('X-ORRERY-Mobile-Viewport',[])
         if viewport_capability and (operation!='capability' or viewport_capability!=['1']):
             return reply({'error':'input_request_denied'},403)
+        instance_identity_capability=request.headers.getall('X-ORRERY-Mobile-Instance-Identity',[])
+        if instance_identity_capability and (
+                operation not in {'capability','targets','preview','prepare','commit','cancel',
+                                  'status','keys','interrupt','image','file','queue'}
+                or instance_identity_capability!=['1']):
+            return reply({'error':'input_request_denied'},403)
         receipt = request.headers.getall(RECEIPT_HEADER, [])
         if receipt and (operation not in RECEIPT_OPERATIONS or receipt != ['1']):
             return reply({'error':'input_request_denied'},403)
@@ -1104,6 +1182,7 @@ def install_routes(app,coordinator):
             if managed_send:options['managed_send']=True
             if steer_capability:options['steer_capability']=True
             if viewport_capability:options['viewport_capability']=True
+            if instance_identity_capability:options['instance_identity_capability']=True
             value=await coordinator.request(operation,payload,**options)
             if operation in RECEIPT_OPERATIONS and not receipt:
                 # Older relays validate an exact response schema. Preserve

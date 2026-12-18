@@ -941,6 +941,44 @@ async function fetch(url,opts){
   assert.equal(prepared,'[Sticker] Original?\n\nOne\nTwo');
   assert.equal(await submit(),'unavailable');
   assert.equal(commits,1);
+  // legacy-managed-pane + instance_identity: true works with Demo OFF and Demo ON,
+  // while legacy-managed-pane without instance_identity stays blocked.
+  calls.length=0;
+  supported='legacy-managed-pane';
+  let instanceIdentity=false;
+  const baseFetch=fetch;
+  fetch=async(url,opts)=>{
+    const op=url.split('/').pop();
+    if(op==='terminal'){
+      assert.equal(opts?.headers?.['X-ORRERY-Mobile-Instance-Identity'],'1');
+      calls.push(op);
+      return {ok:true,status:200,json:async()=>({enabled:true,epoch:'epoch',supported,
+        ...(instanceIdentity?{instance_identity:true}:{})})};
+    }
+    if(op==='targets'){
+      assert.equal(opts?.headers?.['X-ORRERY-Mobile-Instance-Identity'],'1');
+    }
+    return baseFetch(url,opts);
+  };
+  await assert.rejects(peerStickerPin(p.peerSender,3));
+  assert.deepEqual(calls.splice(0),['terminal']);
+  instanceIdentity=true;
+  const legacyRecord={...p,requestId:'legacy-inst-off',verifiedPeer:true,senderId:3,peerPin:peerStickerPin(p.peerSender,3)};
+  stickerRecords.set(legacyRecord.requestId,legacyRecord);
+  const legacyProbe=await macPeerStickerReply(legacyRecord);
+  assert.equal(legacyProbe.status,'ready');
+  assert.equal((await macPeerStickerReply({...legacyRecord,pin:legacyProbe.pin,text:'Legacy reply',files:[]})).status,'accepted');
+  assert.equal(prepared,'[Sticker] Original?\n\nLegacy reply');
+  assert.equal(commits,2);
+  // Demo mode ON masks display while keeping real peer sticker direct reply working.
+  const demoRecord={...p,requestId:'legacy-inst-demo',verifiedPeer:true,senderId:3,displayQuestion:'Masked?',
+    peerPin:peerStickerPin(p.peerSender,3)};
+  stickerRecords.set(demoRecord.requestId,demoRecord);
+  const demoProbe=await macPeerStickerReply({...demoRecord,question:'Masked?'});
+  assert.equal(demoProbe.status,'ready');
+  assert.equal((await macPeerStickerReply({...demoRecord,question:'Masked?',pin:demoProbe.pin,text:'Real reply text',files:[]})).status,'accepted');
+  assert.equal(prepared,'[Sticker] Original?\n\nReal reply text');
+  assert.equal(commits,3);
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
     subprocess.run(["node", "-e", script], check=True, timeout=10)
