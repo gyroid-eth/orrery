@@ -2,7 +2,7 @@
 (()=>{
   'use strict';
   const el=id=>document.getElementById('voice'+id);
-  const start=el('Start'),dock=el('Dock'),stop=el('Stop'),wave=el('Wave');
+  const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Stop'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let live=null;
 
@@ -20,26 +20,33 @@
     el('Status').textContent=state;
     el('Caption').textContent=OrreryDemo.mask(text);
     stop.hidden=state!=='Speaking';
+    play.hidden=!stop.hidden;
     dock.toggleAttribute('data-speaking',!stop.hidden);
   }
 
   function meter(session,level){
+    if(document.hidden)return;
     const amplitude=reduced.matches||level<0.018?0:Math.min(24,Math.round(level*170));
     if(!amplitude&&!session.tail)return;
     const ctx=wave.getContext('2d');
     ctx.drawImage(wave,-10,0);
     ctx.clearRect(350,0,10,52);
-    ctx.fillStyle=getComputedStyle(dock).color;
+    ctx.fillStyle=session.color;
     ctx.fillRect(352,25-amplitude,5,2+2*amplitude);
     session.tail=amplitude?36:session.tail-1;
+  }
+
+  function boundary(session,event){
+    const generation=++session.generation;
+    session.node.port.postMessage({generation,paused:event==='playback'});
+    if(session.ws.readyState===WebSocket.OPEN)session.ws.send(event);
   }
 
   function interrupt(session){
     if(!session.speech)return;
     session.speech=null;
     speechSynthesis.cancel();
-    session.generation++;
-    if(session.ws.readyState===WebSocket.OPEN)session.ws.send('barge_in');
+    boundary(session,'barge_in');
     display('Listening');
   }
 
@@ -47,6 +54,8 @@
     const session=live;
     if(!session)return;
     live=null;
+    clearTimeout(session.deadline);
+    play.setAttribute('aria-pressed','false');
     interrupt(session);
     session.abort.abort();
     session.node?.disconnect();
@@ -73,29 +82,28 @@
   function readAloud(session,text){
     if(!valid(session))return;
     session.ws.send('reply');
+    if(!session.playback){display('Listening',text);return;}
     const voice=window.speechSynthesis?.getVoices().find(v=>v.localService&&
-      v.lang.toLowerCase().startsWith(/[ぁ-んァ-ン一-龥]/u.test(text)?'ja':'en'));
+      v.lang.toLowerCase().startsWith(/[\u3040-\u30ff\u3400-\u9fff]/u.test(text)?'ja':'en'));
     if(!voice){display('No local voice · Listening',text);return;}
     const utterance=new SpeechSynthesisUtterance(text.slice(0,1800));
     utterance.voice=voice;
     utterance.lang=voice.lang;
     session.speech=utterance;
+    boundary(session,'playback');
     utterance.onend=utterance.onerror=event=>{
       if(live!==session||session.speech!==utterance)return;
       session.speech=null;
+      boundary(session,'playback_end');
       display(event.type==='error'?'Playback unavailable · Listening':'Listening',text);
     };
     display('Speaking',text);
-    speechSynthesis.speak(utterance);
+    try{speechSynthesis.speak(utterance);}catch{interrupt(session);}
   }
 
   async function historyPage(session,after){
-    const query=new URLSearchParams({agent:session.target.session,limit:80});
-    if(after){query.set('after',after);query.set('wait','12');}
-    const response=await fetch('/telemetry/conversation?'+query,{signal:session.abort.signal,cache:'no-store'});
-    const page=await response.json();
-    if(!response.ok||page.agent!==session.target.session||!Array.isArray(page.events)||!page.after||page.reset)
-      throw Error('Reader unavailable');
+    const page=await session.reader.read(session.target.session,{after,wait:12,signal:session.abort.signal});
+    if(!page.after||page.reset)throw Error('Reader unavailable');
     return page;
   }
 
@@ -148,7 +156,7 @@
   async function begin(){
     const target=selected();
     if(!target){showToast('Select one active local agent',true);return;}
-    if(!confirm('Send speech automatically to the selected agent? Missing models download from Hugging Face (up to 2.2 GB). Allow local Web Speech playback?'))return;
+    if(!confirm("Send transcripts automatically to the selected agent's provider? Missing models download from Hugging Face (up to 2.2 GB)."))return;
     const session=live={target,revision:promptRecipientRevision,abort:new AbortController(),generation:0,tail:36};
     start.setAttribute('aria-pressed','true');
     start.title='Close voice';
@@ -162,13 +170,18 @@
       await context.resume();
       await OrreryDemo.ready;
       if(!valid(session))return;
-      window.speechSynthesis?.getVoices();
+      session.color=getComputedStyle(dock).color;
+      await loadCockpitAsset('script','src','conversation_source.js');
+      if(!valid(session))return;
+      session.reader=new OrreryConversationSource.Source();
       await context.audioWorklet.addModule('/voice_worklet.js');
       if(!valid(session))return;
       const stream=await navigator.mediaDevices.getUserMedia({audio:{
         echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
       if(!valid(session)){stream.getTracks().forEach(t=>t.stop());return;}
       session.stream=stream;
+      const timeout=()=>{if(live===session)close('Voice startup timed out · Retry or install models first');};
+      session.deadline=setTimeout(timeout,15000);
       stream.getAudioTracks()[0].onended=()=>{if(live===session)close('Microphone disconnected');};
       const response=await fetch('/voice/session',{method:'POST',headers:{'Content-Type':'application/json'},
         body:'{}',signal:session.abort.signal});
@@ -177,15 +190,20 @@
       if(!valid(session))return;
       const node=session.node=new AudioWorkletNode(context,'voice-capture');
       const ws=session.ws=new WebSocket('ws://'+location.host+'/voice/ws');
-      ws.onopen=()=>ws.send(ticket);
+      ws.onopen=()=>{if(live===session)ws.send(ticket);};
+      ws.onerror=()=>{if(live===session)close('Voice connection failed · Use text');};
       ws.onclose=()=>{if(live===session)close('Voice unavailable · Use text');};
       ws.onmessage=({data})=>{
         if(!valid(session))return;
         const event=JSON.parse(data);
         if(event.error){close(event.error);return;}
         if(event.fallback){session.ready=false;showToast(event.fallback,true);}
-        if(event.loading){el('Profile').textContent=event.loading;display('Loading models');}
+        if(event.loading){
+          clearTimeout(session.deadline);
+          session.deadline=setTimeout(timeout,300000);
+          el('Profile').textContent=event.loading;display('Loading models');}
         if(event.ready){
+          clearTimeout(session.deadline);
           session.ready=true;
           display('Listening');
           if(!session.source){
@@ -198,8 +216,8 @@
       };
       node.port.onmessage=({data})=>{
         if(!session.ready||ws.readyState!==WebSocket.OPEN||!valid(session))return;
+        if(session.speech||data.generation!==session.generation)return;
         if(ws.bufferedAmount>64000){close('Audio connection stalled');return;}
-        if(data.level>0.018)interrupt(session);
         ws.send(data.pcm);
         meter(session,data.level);
       };
@@ -208,6 +226,13 @@
     }
   }
 
+  play.onclick=event=>{
+    event.stopPropagation();
+    if(!live)return;
+    live.playback=!live.playback&&confirm('Allow local Web Speech to read original replies aloud? People nearby can hear unmasked names and paths even in Demo mode.');
+    if(live.playback)window.speechSynthesis?.getVoices();
+    play.setAttribute('aria-pressed',String(live.playback));
+  };
   start.onclick=()=>live?close():begin();
   el('Close').onclick=event=>{event.stopPropagation();close();};
   dock.onclick=()=>{if(live)interrupt(live);};

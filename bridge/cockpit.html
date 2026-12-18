@@ -1118,7 +1118,10 @@
     color:var(--amber);border-radius:12px;font:13px var(--rail-sans)}
   #voiceDock[data-speaking]{cursor:pointer}
   #voiceBody{flex:1;min-width:0}
-  #voiceLine{display:flex;align-items:center;gap:var(--oc-head-gap)}
+  #voiceLine{display:flex;align-items:center;gap:var(--oc-head-gap);flex-wrap:wrap;overflow-wrap:anywhere}
+  #voicePlay[aria-pressed="true"]{color:var(--amber)}
+  #voicePlay svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7}
+  #voiceDock button[hidden]{display:none}
   #voiceCaption{color:var(--ink);font:16px/1.4 var(--serif);max-height:4.2em;overflow:auto;overflow-wrap:anywhere}
   #voiceWave{height:26px;min-width:0;flex:1}
   #voiceStart svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
@@ -2230,6 +2233,9 @@
                 <small id="voiceProfile"></small></div>
               <div id="voiceCaption"></div>
             </div>
+            <button id="voicePlay" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Read replies aloud" aria-label="Read replies aloud" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM15 8q4 4 0 8M18 5q7 7 0 14"/></svg>
+            </button>
             <button id="voiceStop" type="button" class="oc-btn oc-btn--primary oc-btn--l" title="Interrupt reply" aria-label="Interrupt reply" hidden>■</button>
             <button id="voiceClose" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Close voice" aria-label="Close voice">×</button>
           </div>
@@ -17208,8 +17214,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           continue;
         }
         if(readerApproval?.question(target)){
-          if(options.voice){problem='Use Reader for approvals';continue;}
-          if(options.sticker){problem='Use Reader for approvals';continue;}
+          if(options.voice||options.sticker){problem='Use Reader for approvals';continue;}
           if(options.pendingPrompt){problem='Terminal changed';continue;}
           if(documentQuote){problem='Remove the document quote before answering this question';continue;}
           if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(target,record.draft);

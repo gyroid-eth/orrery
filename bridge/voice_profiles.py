@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import stat
 import subprocess
 import urllib.request
 
@@ -45,17 +46,55 @@ def detect():
     return "CPU-Light"
 
 
-def download(url, path, entry):
+class UnsafeCache(ValueError):
+    """Untrusted cache entries must never trigger a fallback or repair."""
+
+
+def check_entry(info, directory=False):
+    expected_type = stat.S_ISDIR if directory else stat.S_ISREG
+    if (not expected_type(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_mode & 0o022 or (not directory and info.st_nlink != 1)):
+        raise UnsafeCache("Unexpected model cache permissions or type")
+
+
+def checked_file(path, create=False):
+    if not create:
+        check_entry(path.lstat())
+    flags = os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_CREAT | os.O_RDWR if create else os.O_RDONLY)
+    fd = os.open(path, flags, 0o600)
+    try:
+        check_entry(os.fstat(fd))
+    except BaseException:
+        os.close(fd)
+        raise
+    return os.fdopen(fd, "rb")
+
+
+def verify(src, entry, dest=None):
     size, expected = entry
     digest = hashlib.sha256() if len(expected) == 64 else hashlib.sha1(f"blob {size}\0".encode())
-    with urllib.request.urlopen(url, timeout=45) as src, path.open("xb") as dest:
-        while block := src.read(1024 * 1024):
-            if dest.tell() + len(block) > size:
-                raise ValueError("Unexpected model size")
-            digest.update(block)
+    total = 0
+    while block := src.read(1024 * 1024):
+        total += len(block)
+        if total > size:
+            raise UnsafeCache("Unexpected model size")
+        digest.update(block)
+        if dest is not None:
             dest.write(block)
-        if dest.tell() != size or digest.hexdigest() != expected:
-            raise ValueError("Model verification failed")
+    if total != size or digest.hexdigest() != expected:
+        raise UnsafeCache("Model verification failed")
+
+
+def validate(target, revision, required):
+    check_entry(target.lstat(), directory=True)
+    if set(os.listdir(target)) != set(required) | {".revision"}:
+        raise UnsafeCache("Unexpected model contents")
+    with checked_file(target / ".revision") as src:
+        if src.read(len(revision) + 1) != revision.encode():
+            raise UnsafeCache("Wrong model revision")
+    for name, entry in required.items():
+        with checked_file(target / name) as src:
+            verify(src, entry)
 
 
 def install(profile):
@@ -63,19 +102,37 @@ def install(profile):
 
     repo, revision, required = MANIFEST[profile]
     target = ROOT / profile
-    ROOT.mkdir(parents=True, exist_ok=True)
-    with (ROOT / ".install.lock").open("a") as lock:
+    try:
+        ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+        check_entry(ROOT.lstat(), directory=True)
+        lock_path = ROOT / ".install.lock"
+        if os.path.lexists(lock_path):
+            check_entry(lock_path.lstat())
+        lock = checked_file(lock_path, create=True)
+    except OSError as exc:
+        raise UnsafeCache("Invalid cache or lock") from exc
+    with lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if target.is_dir():
+        if os.path.lexists(target):
+            try:
+                validate(target, revision, required)
+            except OSError as exc:
+                raise UnsafeCache("Unreadable cached model") from exc
             return target
         staging = ROOT / (profile + ".partial")
-        if staging.exists():
+        if os.path.lexists(staging):
+            check_entry(staging.lstat(), directory=True)
             shutil.rmtree(staging)
-        staging.mkdir()
+        staging.mkdir(mode=0o700)
         try:
-            base = "https://huggingface.co/"
-            for name in required:
-                download(f"{base}{repo}/resolve/{revision}/{name}", staging / name, required[name])
+            base = f"https://huggingface.co/{repo}/resolve/{revision}/"
+            for name, entry in required.items():
+                with urllib.request.urlopen(base + name, timeout=45) as src, (staging / name).open("xb") as dest:
+                    os.fchmod(dest.fileno(), 0o600)
+                    verify(src, entry, dest)
+            with (staging / ".revision").open("xb") as marker:
+                os.fchmod(marker.fileno(), 0o600)
+                marker.write(revision.encode())
             staging.rename(target)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
@@ -114,6 +171,9 @@ def worker():
                 text = transcribe(pcm)
                 print(json.dumps({"generation": generation, "text": text}), flush=True)
             return
+        except UnsafeCache:
+            print('{"error":"Model verification failed · Use text"}', flush=True)
+            return
         except Exception as exc:
             if profile == "CPU-Light":
                 if isinstance(exc, ImportError):
@@ -128,12 +188,16 @@ def worker():
             print('{"fallback":"Accelerator unavailable. Switching to CPU-Light."}', flush=True)
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["install", "worker"])
     parser.add_argument("--profile", choices=MANIFEST)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.action == "install":
         print(install(args.profile or detect()))
     else:
         worker()
+
+
+if __name__ == "__main__":
+    main()

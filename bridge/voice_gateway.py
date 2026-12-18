@@ -11,6 +11,7 @@ import time
 from aiohttp import web, WSMsgType
 
 IDLE_SECONDS = 300
+DRAIN_SECONDS = 1
 
 
 class Gateway:
@@ -82,10 +83,15 @@ async def session(ws):
         lead = deque(maxlen=10)
         audio = bytearray()
         generation = silence = 0
+        paused = False
         async for message in ws:
             if message.type == WSMsgType.TEXT:
-                if message.data == "barge_in":
+                if message.data in ("playback", "barge_in", "playback_end"):
+                    paused = message.data == "playback"
                     generation += 1
+                    audio.clear()
+                    lead.clear()
+                    silence = 0
                 elif message.data == "reply":
                     deadline = loop.time() + IDLE_SECONDS
                 else:
@@ -93,7 +99,7 @@ async def session(ws):
                 continue
             if message.type != WSMsgType.BINARY or len(message.data) != 641:
                 return
-            if not ready:
+            if not ready or paused:
                 continue
             voiced, frame = message.data[0], message.data[1:]
             if voiced:
@@ -110,7 +116,10 @@ async def session(ws):
             audio.extend(frame)
             if silence >= 40 or len(audio) >= 960000:
                 process.stdin.write(f"{generation} {len(audio)}\n".encode() + audio)
-                await process.stdin.drain()
+                try:
+                    await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
+                except asyncio.TimeoutError:
+                    return
                 audio.clear()
 
     async def idle():

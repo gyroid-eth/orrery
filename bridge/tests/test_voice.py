@@ -19,13 +19,14 @@ import voice_profiles
 def test_capture_frames():
     script = """
     const assert=require('node:assert/strict');
-    global.AudioWorkletProcessor=class {};
+    global.currentTime=0;
+    global.AudioWorkletProcessor=class {port={postMessage:m=>this.frames.push(m)};};
     global.registerProcessor=(_,klass)=>global.Capture=klass;
     require('./voice_worklet.js');
     for(const rate of [44100,48000]){
       global.sampleRate=rate;
       const node=new Capture(), frames=[];
-      node.port={postMessage:m=>frames.push(m)};
+      node.frames=frames;
       for(let offset=0;offset<rate;offset+=128){
         const block=new Float32Array(Math.min(128,rate-offset));
         node.process([[block,block.map(()=>0.5)]]);
@@ -36,6 +37,17 @@ def test_capture_frames():
       assert.equal(frame.getUint8(0),1);
       assert.equal(frame.getInt16(1,true),8192);
       node.process([[new Float32Array(rate/50)]]);
+      assert.equal(frames.at(-1).level,0);
+      const echo=new Float32Array(rate/50).fill(1);
+      node.process([[echo.subarray(0,100)]]);
+      node.port.onmessage({data:{generation:1,paused:true}});
+      node.process([[echo]]);
+      node.port.onmessage({data:{generation:2,paused:false}});
+      node.process([[echo]]);
+      assert.equal(frames.length,51);
+      global.currentTime+=1;
+      node.process([[new Float32Array(rate/50)]]);
+      assert.equal(frames.at(-1).generation,2);
       assert.equal(frames.at(-1).level,0);
     }
     """
@@ -79,13 +91,14 @@ def test_authenticated_voice(monkeypatch):
         spawn = asyncio.create_subprocess_exec
         async def fixture(*args, **kwargs):
             child = await spawn(sys.executable, "-u", "-c", """
-import sys,json
+import sys,json,time
 print(json.dumps(dict(ready="CPU-Light")))
+if sys.argv[1]=="1": time.sleep(30)
 for line in sys.stdin.buffer:
     generation,length=map(int,line.split())
-    sys.stdin.buffer.read(length)
+    assert sys.stdin.buffer.read(length)==bytes(41*640)
     print(json.dumps(dict(text="hello", generation=generation)))
-""", **kwargs)
+""", str(len(children)), **kwargs)
             children.append(child)
             return child
         monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
@@ -114,13 +127,29 @@ for line in sys.stdin.buffer:
             assert "error" in await second.receive_json()
             await second.close()
             assert len(children) == 1
+            await ws.send_bytes(bytes([1])*641)
+            await ws.send_str("playback")
+            await ws.send_bytes(bytes([1])*641)
+            for _ in range(40):
+                await ws.send_bytes(bytes(641))
+            await ws.send_str("playback_end")
+            await ws.send_bytes(bytes([0])+bytes([1])*640)
             await ws.send_str("barge_in")
             await ws.send_bytes(bytes([1]) + bytes(640))
             for _ in range(40):
                 await ws.send_bytes(bytes(641))
-            assert await ws.receive_json() == {"generation": 1, "text": "hello"}
+            assert await ws.receive_json() == {"generation": 3, "text": "hello"}
             await ws.close()
             await children[0].wait()
+            # A worker that never reads must not hold the exclusive slot.
+            monkeypatch.setattr(voice_gateway, "DRAIN_SECONDS", 0.1)
+            await asyncio.sleep(0.05)
+            ws = await connect(await issue())
+            assert "ready" in await ws.receive_json()
+            for _ in range(1500):
+                await ws.send_bytes(bytes([1])+bytes(640))
+            await asyncio.wait_for(children[1].wait(), 2)
+            await ws.close()
             monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 0.25)
             await asyncio.sleep(0.05)
             ws = await connect(await issue())
@@ -130,7 +159,7 @@ for line in sys.stdin.buffer:
                 await asyncio.sleep(0.02)
             assert "error" in await ws.receive_json()
             await ws.close()
-            await children[1].wait()
+            await children[2].wait()
 
     asyncio.run(asyncio.wait_for(run(), timeout=6))
 
@@ -162,3 +191,93 @@ def test_expired_session():
             assert not gateway.busy
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("entry", ["root", "lock", "target", "file", "hash", "revision", "owner", "type"])
+@pytest.mark.parametrize("mode", ["install", "worker"])
+def test_untrusted_cache(monkeypatch, tmp_path, entry, mode, capsys):
+    root = tmp_path / "cache"
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    profile = "CPU-Light"
+    body = b"model"
+    monkeypatch.setitem(voice_profiles.MANIFEST, profile, ("fixture", "revision", {
+        "data": (len(body), hashlib.sha256(body).hexdigest())}))
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(body))
+    target = voice_profiles.install(profile)
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen", None)
+    if entry in ("root", "lock", "target", "file"):
+        path = dict(root=root, lock=root / ".install.lock", target=target, file=target / "data")[entry]
+        external = tmp_path / "external"
+        path.rename(external)
+        path.symlink_to(external)
+    elif entry == "hash":
+        (target / "data").write_bytes(b"other")
+    elif entry == "owner":
+        monkeypatch.setattr(voice_profiles.os, "getuid", lambda: -1)
+    elif entry == "type":
+        (target / "data").unlink()
+        (target / "data").mkdir()
+    else:
+        (target / ".revision").write_bytes(b"other")
+    if mode == "install":
+        with pytest.raises(voice_profiles.UnsafeCache):
+            voice_profiles.main(["install", "--profile", profile])
+    else:
+        from types import SimpleNamespace
+        monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace())
+        monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=None))
+        monkeypatch.setattr(voice_profiles, "detect", lambda: profile)
+        voice_profiles.main(["worker"])
+        assert "verification failed" in capsys.readouterr().out
+    if entry in ("root", "lock", "target", "file"):
+        assert external.exists() and path.is_symlink()
+
+
+@pytest.mark.parametrize("stall", ["ticket", "socket"])
+def test_startup_deadline_releases_devices(stall):
+    script = """
+    const assert=require('node:assert/strict');
+    const controls={};
+    const get=id=>controls[id]??={setAttribute(){},toggleAttribute(){},getContext:()=>({clearRect(){}})};
+    let deadline,stopped=false,closed=false,socketClosed=false;
+    global.window=global;
+    global.document={getElementById:get};
+    global.location={host:'fixture'};
+    global.addEventListener=()=>{};
+    global.matchMedia=()=>({matches:false});
+    global.getComputedStyle=()=>({color:'white'});
+    global.setTimeout=callback=>{deadline=callback;return 1};
+    global.showToast=()=>{};
+    global.confirm=()=>true;
+    global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
+    global.OrreryConversationSource={Source:class{}};
+    global.loadCockpitAsset=async()=>{};
+    global.promptRecipients={names:[],hasRemote:()=>false};
+    global.promptRecipientRevision=0;
+    global.activeRemoteTab=()=>null;
+    global.captureComposerTarget=()=>({session:'Fixture',incarnation:'bound'});
+    global.currentAgentNamed=()=>({running:true,program:'codex'});
+    global.sameSteerTarget=()=>true;
+    global.AudioContext=class{
+      audioWorklet={addModule:async()=>{}};
+      async resume(){}
+      async close(){closed=true}
+    };
+    global.AudioWorkletNode=class{port={};disconnect(){}};
+    const track={stop(){stopped=true}};
+    Object.defineProperty(global,'navigator',{value:{mediaDevices:{
+      getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})
+    }}});
+    const ticket=process.argv[1]==='ticket';
+    global.fetch=async()=>ticket?new Promise(()=>{}):{ok:true,json:async()=>({ticket:'sample'})};
+    global.WebSocket=class{close(){socketClosed=true}};
+    require('./voice_ui.js');
+    get('voiceStart').onclick();
+    setImmediate(()=>{
+      assert.equal(stopped,false);
+      deadline();
+      assert.ok(stopped&&closed&&get('voiceDock').hidden);
+      assert.equal(socketClosed,!ticket);
+    });
+    """
+    subprocess.run(["node", "-e", script, stall], check=True, cwd=Path(__file__).resolve().parents[1])
