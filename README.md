@@ -75,6 +75,13 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
       <strong>8. 声だけで全マシンのエージェントを指揮（OpenAI dot・Meta Muse）</strong> — 画面やキーボードを触れない実験室や移動中でも、スマホの音声だけで全マシンの稼働状況を把握し、任意のエージェントへ指示を出して結果を受け取れます。
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="マイク起動から Dictation、1 クリックの Converse 切替と 02 Fold、Local LLM の Qwen と Claude Code への音声会話と声割り込み（Barge-in）即停止"></a><br>
+      <strong>9. どのモデル・Local LLM とも音声会話（Dictation &amp; Converse）</strong> — マイク 1 クリックで完全ローカルの音声会話へ切り替え、読み上げ途中でも声だけで割り込んで止められます。
+    </td>
+    <td width="50%" valign="top"></td>
+  </tr>
 </table>
 
 ---
@@ -225,6 +232,24 @@ OpenAI dot や Meta Muse を ORRERY につなぐと、**スマホから手を使
 - **外出先・移動中からのマルチマシン調査と議論**: 移動中や会議の合間にスマホの dot や Muse からオーケストレーターへ議題を投げ、自宅の Mac や Windows にいる Local LLM 同士に議論・検証させて、まとまった結果だけを受け取る。
 
 詳しくは [OpenAI dot 連携（dot 司令塔）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/dot-commander.md) および [Meta Muse 連携（Custom Connector）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/muse-connector.md) を参照してください（デモ GIF は架空の 3 台の Planetarium に音声波形と通信の流れを説明用に重ねたものです）。
+
+</details>
+
+<details>
+<summary><strong>9. どの AI モデル・Local LLM とも、割り込み付きでそのまま音声会話する（Dictation &amp; Converse）</strong></summary>
+
+Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM のどのエージェントとも、入力欄のマイクを 1 回押すだけで **そのまま声で対話できます。** 文字起こしを下書きに入れる **Dictation** と、送信から読み上げまでハンズフリーで続ける **Converse** を、読み込み中でも 1 クリックで切り替えられます。[デモを見る](docs/images/guides/voice-converse.gif)
+
+- **どのモデル・別マシンのエージェントとも音声会話**: 特定のチャットサービスに限らず、手元や別コンピューターで動く Local LLM を含む全 5 ハーネスのエージェントと、自然な会話テンポでそのままやり取りできます。
+- **話の途中で声だけで割り込める（発話バージイン）**: エージェントの読み上げ中でも、普段どおり声で被せて話しかけるだけで即座に再生を止め、割り込んだ発話の冒頭からそのまま次のターンとして届けます（ブラウザーでエコー除去を有効化できない環境では波形クリック・`Esc` で即時停止）。
+- **100% ローカル完結の音声認識と音声合成（日英自動判定）**: 認識（Whisper）も読み上げ（日本語 Irodori / 英語 Phonon・エージェント別の話者声）もすべて自分のコンピューター内で動き、音声データや会話内容を外部の音声 API へ送りません。言語は既定で **Auto**（日英自動判定）です。
+- **会話の邪魔にならない UI（02 Fold）**: Converse 中は入力欄をスリムに畳み、キーボードを打ち始めたりファイルを添付したりした瞬間だけ展開します。Reader 側も内部タグを隠し、吹き出し右端の小さなマイク印だけで音声発話を見分けられます。
+
+**たとえばこんな使い方:**
+- **思考を止めずに壁打ち・方針決め**: 設計のアイデアを口頭で話しながら、エージェントが長く説明し始めたら「そこは B 案でいこう」と途中で割り込んで方向を絞り、決まった内容だけそのまま実装へ流す。
+- **手元の Local LLM とオフライン音声対話**: 外部クラウドへ出せないメモや資料を扱う Local LLM に対しても、完全ローカルの音声認識・音声合成のままハンズフリーで質問と深掘りを続ける。
+
+詳しくは [音声会話（Live dock）](docs/voice.md) を参照してください。
 
 </details>
 
