@@ -1226,6 +1226,28 @@
   .screen:has(.conversation-panel:not([hidden]) .conversation-submission[data-state="sending"])
     .promptbar.reader-send-pending .conversation-reply-reference{visibility:hidden}
   .prompt-card:has(#promptInput:focus-visible){background:color-mix(in srgb,var(--ink) 2%,var(--prompt-fill))}
+  #voiceFold[hidden],#voiceFold[aria-expanded=true] svg:first-child,#voiceFold[aria-expanded=false] svg:last-child{display:none}
+  #voiceFold{flex:none;color:var(--ink);background:var(--panel);border-radius:9px}
+  #voiceFold svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  #voiceDock[data-converse] #voiceLine{flex:1;min-width:0}
+  #voiceDock[data-converse] #voiceWave{height:32px;width:0;flex:1;min-width:0;margin:0}
+  #voiceDock[data-converse] #voiceProfile{display:none}
+  #voiceDock[data-converse]+.prompt-card{--prompt-card-inset:var(--oc-pane-pad);padding-inline:calc(var(--prompt-card-inset) + 1px);padding-bottom:11px}
+  #voiceDock[data-converse] #voiceState{flex:0 1 auto}
+  #voiceDock[data-folded]{margin-bottom:0;border-bottom:0;border-radius:16px 16px 0 0}
+  #voiceDock[data-folded]+.prompt-card{background:linear-gradient(120deg,#294039,#171e23);border:1px solid #8ce0cc55;
+    border-radius:0 0 16px 16px;border-top-color:var(--hair);padding:var(--oc-head-gap) var(--oc-pane-pad) 10px}
+  #voiceDock[data-folded]+.prompt-card #promptInput:placeholder-shown:not(:focus){position:absolute;opacity:0;pointer-events:none;width:calc(100% - 2 * var(--oc-pane-pad));top:0}
+  #voiceDock[data-converse]+.prompt-card #voiceStart{display:none}
+  #voiceDock[data-folded]+.prompt-card .prompt-send-actions:not(:has(#promptSend[data-ready])){display:none}
+  #voiceDock[data-folded]+.prompt-card #promptClip{margin-left:auto}
+  #voiceDock[data-folded]+.prompt-card .prompt-send-actions{margin-left:0}
+  #voiceDock[data-converse]+.prompt-card .prompt-meta{flex-shrink:1;min-width:0}
+  @media(prefers-reduced-motion:no-preference){
+    #voiceDock[data-folded]+.prompt-card{animation:voice-fold-in 180ms ease-out}
+    #voiceDock[data-converse]:not([data-folded])+.prompt-card #promptInput{animation:voice-fold-in 180ms ease-out}
+    @keyframes voice-fold-in{from{transform:translateY(4px);opacity:.5}}
+  }
   .prompt-send-actions{display:flex;align-items:center;gap:5px;flex:none;margin-left:auto}
   #promptSend{display:inline-grid;place-items:center;flex:none}
   #promptSendOptions[hidden],.prompt-send-menu[hidden]{display:none}
@@ -2366,6 +2388,10 @@
                   <span class="prompt-square" aria-hidden="true"></span>
                 </button>
               </div>
+              <button id="voiceFold" type="button" class="oc-btn oc-btn--quiet oc-btn--l" aria-controls="promptInput" aria-expanded="true" aria-label="Type a message" title="Type a message" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v14H2zM6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8"/></svg>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
             </div>
             <div class="prompt-send-menu" id="promptSendMenu" role="group" aria-label="Send options" hidden>
               <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendQueue" type="button" title="Queue" aria-label="Queue"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
@@ -18633,6 +18659,7 @@ nativePromptWebview?.onDragDropEvent(({payload})=>{
   host.toggleAttribute('data-dragging',Boolean(over&&!promptBusy&&(payload.type==='enter'||payload.type==='over')));
   if(over&&payload.type==='drop')promptFiles.addPaths(payload.paths);
 }).catch(()=>{/* Browser drag events remain available. */});
+let refreshVoiceFold;
 const promptCard=OrreryPromptComposer.mount({
   input:promptInput,button:promptSendBtn,
   getDestination:()=>{
@@ -18642,6 +18669,7 @@ const promptCard=OrreryPromptComposer.mount({
     const names=promptRecipients.names;
     const changing=names.length?names.every(name=>pendingAgentAction(name)):Boolean(!remote&&pendingAgentAction(pane?.session||pendingStageSession));
     const pending=promptBusy||promptFiles.pending||changing;
+    refreshVoiceFold?.();
     const {sendTitle,steerBlocked}=refreshPromptSendOptions(pending);
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session||remote?.key,
       count:names.length,explicit:names.length>0,pending:pending||steerBlocked,sendTitle,
@@ -18944,8 +18972,8 @@ promptInput.addEventListener('blur',closeSlashMenu);
 // e.isComposing alone lets 確定 Enter leak into a send. Track composition
 // ourselves and swallow Enter for a short window after it ends.
 let promptComposing=false,promptComposedAt=0;
-promptInput.addEventListener('compositionstart',()=>{promptComposing=true;});
-promptInput.addEventListener('compositionend',()=>{promptComposing=false;promptComposedAt=Date.now();});
+promptInput.addEventListener('compositionstart',()=>{promptComposing=true;refreshVoiceFold?.();});
+promptInput.addEventListener('compositionend',()=>{promptComposing=false;promptComposedAt=Date.now();refreshVoiceFold?.();});
 promptInput.addEventListener('keydown',e=>{
   const imeActive=e.isComposing||e.keyCode===229||promptComposing||Date.now()-promptComposedAt<75;
   const sendKey=e.key==='Enter'&&!e.shiftKey;
@@ -18957,6 +18985,7 @@ promptInput.addEventListener('keydown',e=>{
     e.preventDefault();
     if(!promptSendMenu.hidden){closePromptSendMenu();return;}
     if(menuOpen){closeSlashMenu();return;}
+    if(refreshVoiceFold){document.getElementById('voiceFold').focus({preventScroll:true});refreshVoiceFold();return;}
     if(promptRecipients&&typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote())return;
     sendInterrupt();return;
   }

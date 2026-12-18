@@ -520,9 +520,40 @@
       const attachmentOnly=displayText!==wireText&&parse?.(wireText);
       return {reference:attachmentOnly||null,body:attachmentOnly?'':displayText};
     }
+    // Presentation only. Receipt reconciliation and voice matching need the wire text.
+    function humanPresentation(wire,shown){
+      const result=referenceContent(wire,shown);
+      const {body,reference}=result;
+      const tag=/ \[Voice [a-f0-9]{8} · Reply briefly in spoken language\.\]$/.exec(body);
+      if(!tag||!tag.index||(!reference&&shown.startsWith('Reference: ')))return result;
+      const clean=body.slice(0,tag.index);
+      if(!clean.trim()||clean.startsWith('[Sticker]')||root.OrreryConversationMarkdown?.commandRecord(clean)||
+         root.OrreryConversationMotion?.promptAuthor(clean,agent,(getContext()||{}).parent_agent))return result;
+      return {body:clean,reference,voice:true};
+    }
+    function markVoice(content,at){
+      content.classList.add('conversation-voice');
+      const button=document.createElement('button');
+      button.className='conversation-voice-source';button.type='button';
+      button.title='Voice input';button.setAttribute('aria-label',button.title);
+      button.setAttribute('aria-expanded','false');
+      const date=new Date(at);
+      const time=Number.isFinite(date.getTime())?date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
+      button.dataset.detail=button.title+(time?' · '+time:'');
+      button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></svg>';
+      const show=open=>{
+        button.setAttribute('aria-expanded',String(open));
+        if(open)root.OrreryTooltip?.hide();
+        button.setAttribute('aria-label',open?button.dataset.detail:'Voice input');
+      };
+      button.onclick=()=>{button.focus({preventScroll:true});show(button.getAttribute('aria-expanded')!=='true');};
+      button.onblur=()=>show(false);
+      button.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();show(false);}};
+      content.append(button);
+    }
     function submissionPreview(detail){
-      const {reference,body}=referenceContent(detail.text,typeof detail.displayText==='string'?detail.displayText:detail.text);
-      return {reference,preview:body.slice(0,1000)+(body.length>1000?'…':'')};
+      const {reference,body,voice}=humanPresentation(detail.text,typeof detail.displayText==='string'?detail.displayText:detail.text);
+      return {reference,voice,preview:body.slice(0,1000)+(body.length>1000?'…':'')};
     }
     function paintQueueAction(row,item){
       const previous=row.querySelector('.conversation-queue-promote');
@@ -596,6 +627,7 @@
             label.innerHTML='<span class="conversation-submission-mark" aria-hidden="true"></span><span class="conversation-submission-state"></span><span class="conversation-submission-recipient"></span>';
             const note=document.createElement('div');note.className='conversation-submission-note';
             wash.append(text,more);
+            if(item.voice)markVoice(wash,item.at);
             addSubmissionAttachments(row,wash,item.attachments);wash.append(label,note);
           }
           const elapsed=Date.now()-item.at,state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
@@ -1510,8 +1542,8 @@
       if(human)humanBubble(article);
       const markers=human?splitImageMarkers(event,shownText):{body:shownText,prefix:[],suffix:''};
       const wireBody=event.input_display_text===undefined?markers.body:splitImageMarkers(event).body;
-      const {reference:ref,body}=human&&!event.truncated
-        ?referenceContent(wireBody,markers.body):{reference:null,body:markers.body};
+      const {reference:ref,body,voice}=human&&!event.truncated
+        ?humanPresentation(wireBody,markers.body):{reference:null,body:markers.body};
       let content=article;
       if(ref){
         article.classList.add('conversation-has-reference');
@@ -1566,6 +1598,7 @@
         content.appendChild(text);
       }
       if(live)return article;
+      if(voice)markVoice(content,event.ts);
       if(human)showRecordedBroadcast(article,broadcasted.get(recordKey(event))||0);
       if(event.truncated){const note=document.createElement('div');note.className='conversation-truncated';note.textContent='Long message shortened in this reader.';article.appendChild(note);}
       const target=article.querySelector('.conversation-text')||byline;
@@ -2135,7 +2168,7 @@
       if(!opened||!enabled||detail?.name!==agent||attempt&&!pending){if(pending)renderSubmissions();return;}
       if(typeof detail.text==='string'&&typeof detail.id==='string'&&!submissions.some(item=>item.id===detail.id)){
         const text=normalizePrompt(detail.text);
-        const presentation=pending?{reference:pending.reference,preview:pending.preview}:submissionPreview(detail);
+        const presentation=pending?{reference:pending.reference,voice:pending.voice,preview:pending.preview}:submissionPreview(detail);
         submissions.push({id:detail.id,attemptId:pending?attempt:null,name:agent,at:Number.isFinite(detail.submittedAt)?detail.submittedAt:Date.now(),
           text:text.slice(0,65536),raw:detail.text.length<=65536?detail.text:null,
           length:text.length,matchable:text.length<=65536,attachments:pending?.attachments,...presentation,

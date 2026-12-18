@@ -1,0 +1,121 @@
+"""Reader and composer checks on an isolated CDP cockpit with synthetic audio."""
+import json
+
+import pytest
+
+from test_conversation_review_regressions import cockpit, open_agents_fixture
+
+TAG = " [Voice 675e3b51 · Reply briefly in spoken language.]"
+
+
+@pytest.mark.parametrize("cockpit", [False, "reply-demo"], indirect=True)
+def test_voice_display(cockpit, request):
+    js, wait = open_agents_fixture(cockpit, {"Example": "codex"})
+    messages = [
+        "Fixture Person review" + TAG,
+        "Quoted" + TAG + " here",
+        "[Sticker] Question" + TAG,
+        "Unfinished" + TAG[:-1],
+        "Wrong" + TAG.replace("675e", "675E"),
+        'Reference: Example · user | Recorded message: 1 | Quote: "Original" | Reply: Answer' + TAG,
+        "<bash-input>pwd</bash-input>" + TAG,
+        "Another" + TAG,
+        "Mail" + TAG,
+        "Cut" + TAG,
+        "Twice" + TAG + TAG,
+    ]
+    events = [dict(id=str(i + 1), kind="mail" if i == 8 else "text",
+                   truncated=i == 9, role="assistant" if i == 7 else "user",
+                   text=text, ts="2026-01-01T10:42:00Z") for i, text in enumerate(messages)]
+    js("""OrreryConversationSource.Source.prototype.read=async()=>({
+        mode:'cursor',after:'end',events:""" + json.dumps(events) + """});
+        openFixtureAgent('Example');finishAgentAttach('Example',1);conversationView.open()""")
+    wait("document.querySelectorAll('.conversation-event').length>=11")
+    assert js("document.querySelectorAll('.conversation-voice-source').length") == 3
+    assert js("OrreryDemo.on") == (request.node.callspec.params["cockpit"] == "reply-demo")
+    assert js("Array.from(document.querySelectorAll('.conversation-voice .conversation-text')).at(-1).textContent") == "Twice" + TAG
+    assert js("document.querySelector('.conversation-reference-body .conversation-text').textContent") == "Answer"
+    assert js("document.querySelector('.conversation-reference-link').innerText.includes('Original')")
+    assert js("""(()=>{
+      const row=document.querySelector('.conversation-voice'),button=row.querySelector('button');
+      button.click();
+      const r=document.createRange();r.selectNodeContents(row);
+      const s=getSelection();s.removeAllRanges();s.addRange(r);
+      const data=new DataTransfer();
+      row.dispatchEvent(new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true}));
+      const copied=data.getData('text/plain')||String(s);
+      return !row.textContent.includes('[Voice')&&!button.outerHTML.includes('675e3b51')&&
+        button.getAttribute('aria-expanded')==='true'&&getComputedStyle(button).userSelect==='none'&&
+        copied.trim()===row.querySelector('.conversation-text').textContent.trim()&&
+        (!OrreryDemo.on||!copied.includes('Fixture Person'));
+    })()""")
+    js("""document.dispatchEvent(new CustomEvent('oc:prompt-sending',{detail:{
+      name:'Example',attemptId:'test',text:""" + json.dumps(messages[0]) + """}}))""")
+    wait("!!document.querySelector('.conversation-submission .conversation-voice-source')")
+    assert not js("document.querySelector('.conversation-submission').textContent.includes('[Voice')")
+
+
+def test_fold_controls(cockpit):
+    js, wait, client, _, _ = cockpit
+    open_agents_fixture(cockpit, {"Example": "codex"}, reader_enabled=False)
+    js("openFixtureAgent('Example');finishAgentAttach('Example',1)")
+    js("""window.AudioContext=class{
+  audioWorklet={addModule:async()=>{}};
+  async resume(){} async close(){}
+  createMediaStreamSource(){return {connect(){}}}
+};
+window.AudioWorkletNode=class{port={postMessage(){}};connect(){}disconnect(){}};
+Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>({
+  getTracks:()=>[],getAudioTracks:()=>[{}]})}});
+const nativeFetch=window.fetch;
+window.fetch=(u,...args)=>u==='/voice/session'?Promise.resolve(Response.json({ticket:'fixture'})):nativeFetch(u,...args);
+const NativeSocket=window.WebSocket;
+window.WebSocket=class extends NativeSocket{
+ constructor(url,...args){
+   if(!url.includes('/voice/ws'))return new NativeSocket(url,...args);
+   const ws={readyState:1,close(){},send(s){
+     if(s==='tts:on')queueMicrotask(()=>emit({tts:'ready'}));
+   }};
+   const emit=value=>ws.onmessage({data:JSON.stringify(value)});
+   queueMicrotask(()=>{ws.onopen();emit({ready:'CPU-Light'})});
+   return ws;
+ }
+};
+captureComposerTarget=()=>({session:'Example',incarnation:'fixture'});
+currentAgentNamed=()=>({name:'Example',program:'codex',provider:'local',running:true});
+document.getElementById('voiceStart').click();""")
+    wait("voiceStatus.textContent==='Listening'")
+    js("voiceTalk.click()")
+    folded = "voiceDock.hasAttribute('data-folded')"
+    wait(folded)
+    js("window.originalField=promptInput;voiceFold.focus()")
+
+    def key(name, code, text=""):
+        client.call("Input.dispatchKeyEvent", type="keyDown", key=name, windowsVirtualKeyCode=code, text=text)
+        client.call("Input.dispatchKeyEvent", type="keyUp", key=name, windowsVirtualKeyCode=code)
+
+    for name, code, text in [("Enter", 13, "\r"), (" ", 32, " ")]:
+        key(name, code, text)
+        assert js("document.activeElement===promptInput"), (name, js("[document.activeElement.id,voiceFold.offsetWidth,voiceDock.outerHTML.slice(0,120)]"))
+        assert not js(folded)
+        key("Escape", 27)
+        wait(folded)
+        assert js("document.activeElement===voiceFold")
+    key("a", 65, "a")
+    assert js("promptInput.value") == "a"
+    js("promptInput.blur()")
+    assert not js(folded)
+    js("""promptInput.value='';promptInput.dispatchEvent(new Event('input'));
+        promptInput.dispatchEvent(new CompositionEvent('compositionstart'))""")
+    assert not js(folded)
+    js("promptInput.dispatchEvent(new CompositionEvent('compositionend'))")
+    wait(folded)
+    js("promptFiles.addPaths(['/fixture/note.txt'])")
+    assert not js(folded)
+    js("promptFiles.clear();promptInput.closest('.promptbar').classList.add('has-conversation-reference')")
+    wait("!"+folded)
+    js("promptInput.closest('.promptbar').classList.remove('has-conversation-reference')")
+    wait(folded)
+    js("voiceDict.click()")
+    assert js("originalField===promptInput") and not js(folded)
+    js("voiceClose.click()")

@@ -231,9 +231,53 @@
     return true;
   }
 
+  const fold=el('Fold'),bar=dock.closest?.('.promptbar');
+  let watchReference;
+  function syncFold(){
+    const empty=!promptInput.value&&!promptFiles.entries.length&&!promptFiles.pending&&
+      !readerReply?.hasReference&&!bar.classList.contains('has-conversation-reference')&&!promptComposing;
+    const folded=empty&&document.activeElement!==promptInput;
+    if(fold.hidden===empty)fold.hidden=!empty;
+    if(dock.hasAttribute('data-folded')===folded&&fold.getAttribute('aria-expanded')===String(!folded))return;
+    dock.toggleAttribute('data-folded',folded);
+    fold.setAttribute('aria-expanded',String(!folded));
+    fold.title=folded?'Type a message':'Collapse editor';
+    fold.setAttribute('aria-label',fold.title);
+  }
+  function setFoldMode(talk){
+    if(!bar||talk===!!refreshVoiceFold)return;
+    if(talk){
+      el('Picker').before(wave);
+      refreshVoiceFold=syncFold;
+      for(const type of ['input','focus','blur'])promptInput.addEventListener(type,syncFold);
+      watchReference=new MutationObserver(syncFold);
+      watchReference.observe(bar,{attributes:true,attributeFilter:['class']});
+      syncFold();
+    }else{
+      el('Line').after(wave);
+      watchReference.disconnect();
+      for(const type of ['input','focus','blur'])promptInput.removeEventListener(type,syncFold);
+      refreshVoiceFold=null;
+      dock.removeAttribute('data-folded');
+      fold.hidden=true;
+    }
+  }
+  // Save intent before pointer focus moves away from the editor.
+  let collapseOnClick=false;
+  fold.onpointerdown=()=>{collapseOnClick=document.activeElement===promptInput;};
+  fold.onpointercancel=()=>{collapseOnClick=false;};
+  fold.onclick=event=>{
+    if(event.detail&&collapseOnClick)fold.focus({preventScroll:true});
+    else promptInput.focus({preventScroll:true});
+    collapseOnClick=false;
+    window.OrreryTooltip?.hide();
+    syncFold();
+  };
+
   function paintMode(session){
     const talk=!!(session?.talk||session?.startupTarget);
     dock.toggleAttribute('data-converse',talk);
+    setFoldMode(talk);
     el('Dict').setAttribute('aria-pressed',String(!talk));
     el('Talk').setAttribute('aria-pressed',String(talk));
     auto.hidden=talk;
@@ -625,6 +669,16 @@
   el('Close').onclick=event=>{event.stopPropagation();close();};
   dock.onclick=event=>{if(live&&!event.target.closest('#voicePicker,#voiceDetails,#voiceInfo'))interrupt(live);};
   window.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&event.target.closest?.('.conversation-voice-source[aria-expanded=true]'))return;
+    if(live?.talk&&setup.hidden&&options.hidden){
+      if(event.target===promptInput||event.target.closest?.('.conversation-reply-edit'))return;
+      if(dock.hasAttribute('data-folded')&&!event.defaultPrevented&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
+         (event.target===document.body||event.target===fold||event.target===el('Talk'))&&
+         (event.key.length===1||event.key==='Process')&&(event.key!==' '||event.target===document.body)){
+        promptInput.focus({preventScroll:true});
+        return;
+      }
+    }
     if((live||!setup.hidden)&&event.key==='Escape'){
       event.preventDefault();event.stopImmediatePropagation();
       if(!options.hidden)setMenu(false,true);else if(!setup.hidden)el('Cancel').click();else if(live?.speech)interrupt(live);else close();
