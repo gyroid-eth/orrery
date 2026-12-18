@@ -8,7 +8,7 @@
   let live=null,pending=null,approved=null;
 
   const picker=el('Picker'),languageButton=el('Language'),options=el('Options'),infoButton=el('Info');
-  const locale=document.documentElement.dataset.language||navigator.language||'';
+  const locale=navigator.language||'';
   let language=/^ja/i.test(locale)?'ja':/^en/i.test(locale)?'en':'auto';
 
   function setMenu(visible,focus=false){
@@ -30,7 +30,7 @@
   selectLanguage(language);
   languageButton.onclick=()=>setMenu(options.hidden);
   options.onclick=event=>{
-    const button=event.target.closest('[data-language]');
+    const button=event.target.closest('#voiceOptions button[data-language]');
     if(button){selectLanguage(button.dataset.language);setMenu(false,true);}
   };
   window.addEventListener('pointerdown',event=>{
@@ -123,6 +123,7 @@
     dock.toggleAttribute('data-speaking',!stop.hidden);
   }
 
+  let curves;
   function meter(session,level){
     if(document.hidden)return;
     const quiet=reduced.matches||level<0.018;
@@ -142,12 +143,13 @@
     const x=Math.max(0,Math.min(1,(db+54)/48));
     levels.copyWithin(0,1);
     levels[levels.length-1]=x*x*(3-2*x);
+    curves??=Array.from({length:3},(_,j)=>Float32Array.from(levels,
+      (_,i)=>Math.sin(i*(.36+j*.09))*(.82-j*.1)));
     for(let j=0;j<3;j++){
       ctx.globalAlpha=[1,.54,.28][j];
       ctx.beginPath();
       for(let i=0;i<levels.length;i++){
-        const phase=i*(.36+j*.09);
-        const offset=levels[i]*Math.sin(phase)*mid*(.82-j*.1);
+        const offset=levels[i]*curves[j][i]*mid;
         ctx.lineTo(i*wave.width/(levels.length-1),mid+offset);
       }
       ctx.stroke();
@@ -373,7 +375,10 @@
           session.ready=true;
           display('Listening');
         }
-        if(event.generation===session.generation&&event.text)void deliver(session,event.text);
+        if(event.generation===session.generation){
+          if(event.too_long)display('Listening','Too long. Please repeat in shorter phrases.');
+          else if(event.text)void deliver(session,event.text);
+        }
       };
       node.port.onmessage=({data})=>{
         if(!session.ready||ws.readyState!==WebSocket.OPEN||!valid(session))return;

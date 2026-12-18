@@ -153,8 +153,10 @@ for line in sys.stdin.buffer:
             await asyncio.sleep(0.05)
             ws = await connect(await issue())
             assert "ready" in await ws.receive_json()
-            for _ in range(1500):
+            for _ in range(1400):
                 await ws.send_bytes(bytes([1])+bytes(640))
+            for _ in range(40):
+                await ws.send_bytes(bytes(641))
             await asyncio.wait_for(children[1].wait(), 2)
             await ws.close()
             monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 0.25)
@@ -342,6 +344,8 @@ def test_inline_consent_and_startup_cleanup(stall):
         send({progress:'Installing speech packages'});
         assert.equal(get('voiceStatus').textContent,'Installing speech packages');
         send({ready:'CPU-Light'});
+        send({generation:0,too_long:true});
+        assert.equal(get("voiceCaption").textContent,"Too long. Please repeat in shorter phrases.");
         assert.equal(get('voiceStatus').textContent,'Listening');
         assert.equal(get('voiceDetails').hidden,false);
         click('Close');
@@ -733,3 +737,50 @@ def test_language_and_noise(monkeypatch, profile):
         assert calls[-1]["initial_prompt"] is None
         assert transcribe(b"", language, 20) == "と"
         assert calls[-1]["initial_prompt"] == voice_profiles.TECH_TERMS
+
+
+@pytest.mark.parametrize("suffix", ["", "。", ".", "．"])
+def test_punctuated_endings(suffix):
+    assert voice_gateway.unfinished("あとね、この" + suffix)
+    for answer in ("はい", "ありがとう", "こんにちは"):
+        assert not voice_gateway.unfinished(answer + suffix)
+
+
+@pytest.mark.parametrize("length", [1499, 1500, 1501])
+@pytest.mark.parametrize("join", [False, True])
+def test_audio_limit(length, join):
+    turns = voice_gateway.Turns()
+    if join:
+        assert frames(turns, 60, 40)
+        assert frames(turns, length - 140, 40) is None
+        turns.resolve({"generation": 0, "text": "あとね、この。"})
+        result = turns.advance()
+    else:
+        result = frames(turns, length - 40, 40)
+    if length < 1500:
+        assert result.startswith(b"0 959360 ")
+        turns.resolve({"generation": 0, "text": "complete"})
+        assert turns.advance()["text"] == "complete"
+    else:
+        assert result == {"generation": 0, "too_long": True}
+    assert turns.advance() is None
+    assert frames(turns, 4, 40).startswith(b"0 28160 ")
+
+
+def test_overflow_swallows_tail_until_pause():
+    turns = voice_gateway.Turns()
+    assert frames(turns, 1500, 0)["too_long"]
+    assert frames(turns, 100, 39) is None
+    assert frames(turns, 50, 40) is None
+    assert frames(turns, 5, 40).startswith(b"0 28800 ")
+
+
+def test_overflow_discards_late_result_before_next_turn():
+    turns = voice_gateway.Turns()
+    assert frames(turns, 1459, 40)
+    assert frames(turns, 0, 1)["too_long"]
+    assert frames(turns, 5, 40) is None
+    turns.resolve({"generation": 0, "text": "partial"})
+    assert turns.advance().startswith(b"0 28800 ")
+    turns.resolve({"generation": 0, "text": "next"})
+    assert turns.advance()["text"] == "next"

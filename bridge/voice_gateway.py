@@ -25,7 +25,7 @@ MIN_VOICED = 3
 
 
 def unfinished(text):
-    body = text.rstrip(" 、,，…")
+    body = text.rstrip(" 、,，…。．.")
     return body not in ("こんにちは", "こんばんは") and len(body) > 1 and body.endswith(("この", "その", "あの", "の", "が", "は", "て"))
 
 
@@ -38,9 +38,8 @@ class Turn:
     submitted: bool = False
     result: str | None = None
 
-    @property
-    def full(self):
-        return len(self.audio) >= MAX_BYTES
+    overflow: bool = False
+    warned: bool = False
 
 
 class Turns:
@@ -59,7 +58,7 @@ class Turns:
 
     def add(self, voiced, frame):
         tail = self.queue[-1] if self.queue else None
-        if not tail or tail.full or tail.quiet >= GRACE or (voiced and tail.quiet >= END):
+        if not tail or tail.quiet >= GRACE or (voiced and tail.quiet >= END):
             if not voiced:
                 self.lead.append(frame)
                 return
@@ -68,7 +67,11 @@ class Turns:
             tail = Turn(self.language, bytearray(b"".join(self.lead)))
             self.lead.clear()
             self.queue.append(tail)
-        tail.audio.extend(frame)
+        if not tail.overflow:
+            tail.audio.extend(frame)
+            if len(tail.audio) >= MAX_BYTES:
+                tail.overflow = True
+                tail.audio.clear()
         tail.voiced += int(voiced)
         tail.quiet = 0 if voiced else tail.quiet + 1
 
@@ -79,7 +82,16 @@ class Turns:
     def advance(self):
         while self.queue:
             turn = self.queue[0]
-            if not turn.full and turn.quiet < END:
+            if turn.overflow:
+                if not turn.warned:
+                    turn.warned = True
+                    return {"generation": self.generation, "too_long": True}
+                # Keep the discarded head until its outstanding result is consumed.
+                if turn.quiet < END or (turn.submitted and turn.result is None):
+                    return
+                self.queue.popleft()
+                continue
+            if turn.quiet < END:
                 return
             if turn.voiced < MIN_VOICED:
                 self.queue.popleft()
@@ -90,14 +102,18 @@ class Turns:
                 return header.encode() + turn.audio
             if turn.result is None:
                 return
-            if not turn.full and turn.quiet < GRACE and unfinished(turn.result):
+            if turn.quiet < GRACE and unfinished(turn.result):
                 if len(self.queue) == 1:
                     return
                 following = self.queue[1]
                 if following.voiced < MIN_VOICED and following.quiet < END:
                     return
-                if following.voiced >= MIN_VOICED and len(turn.audio) + len(following.audio) <= MAX_BYTES:
+                if following.voiced >= MIN_VOICED:
                     self.queue.popleft()
+                    if following.overflow or len(turn.audio) + len(following.audio) >= MAX_BYTES:
+                        following.overflow = True
+                        following.audio.clear()
+                        continue
                     following.audio = turn.audio + following.audio
                     following.language = turn.language
                     following.voiced += turn.voiced
@@ -217,7 +233,8 @@ async def session(ws, *, cpu=False):
             if voiced:
                 deadline = loop.time() + IDLE_SECONDS
             turns.add(bool(voiced), frame)
-            await flush()
+            if turns.queue:
+                await flush()
 
     async def idle():
         while (remaining := deadline - loop.time()) > 0:

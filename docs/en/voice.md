@@ -4,7 +4,7 @@
 
 Select one active local agent in Cockpit and click the microphone. Confirm that transcripts go automatically to the selected agent's provider, click Allow in the dock, then grant microphone access. Consent applies only to the current page, agent session and provider. Reloading the page, switching destinations or using an unidentified provider requires confirmation again. Captions are the default. Click the speaker and consent separately to enable local Web Speech for this session. Declining keeps captions on. Speak when Listening appears and pause for about 0.8 seconds. Recognition errors and background conversations can reach the agent without review.
 
-Choose JA, EN or Auto in the dock. An explicit Cockpit language takes priority over the browser language. Other languages default to automatic detection. Changes during speech apply to the next utterance. After an unfinished Japanese phrase such as “あとね、この”, the dock waits for up to 1.5 seconds of total silence and joins any continuation into one message.
+Choose JA, EN or Auto in the dock. The initial setting follows the browser language (usually the OS language). Languages other than Japanese and English default to Auto. Changes during speech apply to the next utterance. After an unfinished Japanese phrase such as “あとね、この”, the dock waits for up to 1.5 seconds of total silence and joins any continuation into one message.
 
 - Microphone transmission pauses during playback. Click the bar or press Esc to stop playback. Agent work continues. Wait for Listening before speaking again.
 - Close with ×, the microphone, or Esc outside playback. Your draft and recipient stay in place. Close before switching panes.
