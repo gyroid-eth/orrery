@@ -492,6 +492,7 @@ def hostile_gif(case):
     header=b'GIF89a\x01\0\x01\0\x80\0\0'+bytes.fromhex('000000ffffff')
     frame=bytes.fromhex('2c0000000001000100000202440100')
     if case=='screen':return b'GIF89a'+b'\xff'*4+b'\0\0\0;'
+    if case=='outside':return header+frame[:1]+b'\x01'+frame[2:]+b';'
     if case=='frames':return header+frame*30_000+b';'
     if case=='lzw':return header+frame[:-3]+b'\xff\xfe\0;'
     if case=='loop':
@@ -504,7 +505,7 @@ def hostile_gif(case):
     raise AssertionError(case)
 
 
-@pytest.mark.parametrize('case',['screen','frames','lzw','loop','area'])
+@pytest.mark.parametrize('case',['screen','frames','lzw','loop','area','outside'])
 def test_hostile_gif_refused_before_rgba(case):
     import subprocess
     # Isolate the decoder so a regression cannot hang the entire suite.
@@ -526,3 +527,64 @@ else:
                        input=hostile_gif(case),stdout=subprocess.PIPE,timeout=3,check=True)
     expected=b'preview_too_large' if case in ('screen','frames','area') else b'preview_type_denied'
     assert run.stdout.strip()==expected
+
+
+def test_thumbnail_slot_shared_across_stores_and_released_on_error(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    import conversation_preview as preview
+    entered=Event()
+    resume=Event()
+    original=ReferenceStore._raster
+    def blocked(self,data,thumbnail,mobile):
+        assert thumbnail
+        if data==b'bad':
+            entered.set()
+            assert resume.wait(5)
+        return original(self,data,thumbnail,mobile)
+    monkeypatch.setattr(ReferenceStore,'_raster',blocked)
+    source=io.BytesIO()
+    Image.new('RGB',(640,480)).save(source,'JPEG')
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first=pool.submit(ReferenceStore().raster,b'bad',thumbnail=True)
+        assert entered.wait(5)
+        second=pool.submit(ReferenceStore().raster,source.getvalue(),thumbnail=True)
+        try:
+            assert not preview._RASTER_SLOT.acquire(blocking=False)
+            assert not second.done()
+        finally:
+            resume.set()
+        with pytest.raises(PreviewUnavailable):first.result(timeout=5)
+        assert second.result(timeout=5)['width']==640
+
+
+@pytest.mark.parametrize('size',[(8000,8000),(16384,1)])
+def test_input_boundary_and_thumbnail_metadata(size):
+    from PIL.PngImagePlugin import PngInfo
+    metadata=PngInfo()
+    metadata.add_text('comment','private text')
+    source=io.BytesIO()
+    Image.new('1',size).save(source,'PNG',pnginfo=metadata,icc_profile=b'private profile')
+    result=ReferenceStore().raster(source.getvalue(),thumbnail=True)
+    with Image.open(io.BytesIO(base64.b64decode(result['data']))) as decoded:
+        assert not decoded.info
+        assert decoded.width<=320 and decoded.height<=200
+
+
+def test_merged_animation_delay_overflow_is_a_preview_error(monkeypatch):
+    frames=[Image.new('RGB',(64,64),color) for color in ('black','black','white')]
+    frames[1].putpixel((0,0),(255,255,255))
+    source=io.BytesIO()
+    frames[0].save(source,'GIF',save_all=True,append_images=frames[1:],duration=60000)
+    monkeypatch.setattr('conversation_preview.MAX_IMAGE_PIXELS',3)
+    with pytest.raises(PreviewUnavailable,match='preview_type_denied'):
+        ReferenceStore().raster(source.getvalue())
+
+
+def test_animation_rejects_when_retry_still_too_large(monkeypatch):
+    source=io.BytesIO()
+    Image.new('RGB',(16,16)).save(source,'GIF',save_all=True,
+        append_images=[Image.new('RGB',(16,16),'white')],duration=100)
+    monkeypatch.setattr('conversation_preview.MOBILE_IMAGE_BYTES',128)
+    with pytest.raises(PreviewUnavailable,match='preview_too_large'):
+        ReferenceStore().raster(source.getvalue(),mobile=True)

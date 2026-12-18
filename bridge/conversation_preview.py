@@ -43,6 +43,8 @@ MAX_HTML=8*1024*1024
 MAX_IMAGE_INPUT=32*1024*1024
 MAX_INPUT_PIXELS=64_000_000
 MAX_INPUT_SIDE=16384
+# All stores share one decode/encode slot, including thumbnails and GIFs.
+_RASTER_SLOT=threading.BoundedSemaphore(1)
 MAX_IMAGE_PIXELS=16_000_000
 MAX_IMAGE=8*1024*1024
 MAX_GIF_FRAMES=300
@@ -76,11 +78,11 @@ def resolve_clicked_path(value):
         raise PreviewUnavailable('preview_unavailable') from None
 
 
-def clicked_path(value, store=None, *, row=None):
+def clicked_path(value, store=None, *, row=None, mobile=False):
     """Explicit local path click, independent of record grants."""
     original,path=resolve_clicked_path(value)
     try:
-        result=(store or ReferenceStore()).read_file(path)
+        result=(store or ReferenceStore()).read_file(path,mobile=mobile)
         if original.resolve(strict=True)!=path:raise PreviewUnavailable('preview_changed')
         result.pop('notice',None)
         if store and path.suffix.lower() in MARKDOWN_EXT:
@@ -1079,7 +1081,7 @@ class ReferenceStore:
         """Rebuild composited GIF frames as PNG for the existing phone relay."""
         limit=MOBILE_IMAGE_BYTES if mobile else MAX_IMAGE
         # Bound all retained RGBA frames together before Pillow copies them.
-        budget=min(MAX_IMAGE_PIXELS//count,MOBILE_IMAGE_PIXELS if mobile else MAX_IMAGE_PIXELS)
+        budget=MAX_IMAGE_PIXELS//count
         frames=[];durations=[]
         loop=image.info.get('loop')
         width,height=image.size
@@ -1092,6 +1094,7 @@ class ReferenceStore:
             frames.append(resize_to_pixels(frame,budget))
             del frame
             durations.append(min(65535,image.info.get('duration',100)))
+        image.close()
         # Retry once with room for RGBA, row filters and per-frame chunks.
         for attempt in range(2):
             if attempt:
@@ -1105,6 +1108,10 @@ class ReferenceStore:
                     width=frames[0].width,height=frames[0].height)
 
     def raster(self,data,*,thumbnail=False,mobile=False):
+        with _RASTER_SLOT:
+            return self._raster(data,thumbnail,mobile)
+
+    def _raster(self,data,thumbnail,mobile):
         try:
             count=gif_frame_count(data,self.max_pixels) if data[:6] in (b'GIF87a',b'GIF89a') else 0
             with warnings.catch_warnings():
@@ -1115,13 +1122,20 @@ class ReferenceStore:
                     if max(width,height)>MAX_INPUT_SIDE or width*height>self.max_pixels:raise PreviewUnavailable('preview_too_large')
                     if not thumbnail and image.format=='GIF' and count>1:
                         return self.animation(image,mobile,count)
-                    image.seek(0);image.load()
-                    pixels=image.convert('RGBA')
-                    pixels.info.clear()
+                    image.seek(0)
+                    # Ask JPEG to decode at reduced resolution before loading.
                     if thumbnail:
-                        pixels.thumbnail((320,200),Image.Resampling.LANCZOS)
+                        image.draft(None,(320,200))
+                        image.thumbnail((320,200),Image.Resampling.LANCZOS)
+                    image.load()
+                    budget=MOBILE_IMAGE_PIXELS if mobile else MAX_IMAGE_PIXELS
+                    if image.mode in ('RGBA','P') or 'transparency' not in image.info:
+                        pixels=resize_to_pixels(image,budget)
                     else:
-                        pixels=resize_to_pixels(pixels,MOBILE_IMAGE_PIXELS if mobile else MAX_IMAGE_PIXELS)
+                        pixels=resize_to_pixels(image.convert('RGBA'),budget)
+                    if pixels.mode!='RGBA':pixels=pixels.convert('RGBA')
+                    if pixels is not image:image.close()
+                    pixels.info.clear()
                     limit=MOBILE_IMAGE_BYTES if mobile else MAX_IMAGE
                     output=io.BytesIO();pixels.save(output,format='PNG')
                     if output.tell()>limit:
@@ -1135,5 +1149,5 @@ class ReferenceStore:
             return dict(kind='image',mime='image/png',data=base64.b64encode(output.getvalue()).decode('ascii'),width=width,height=height)
         except PreviewUnavailable:
             raise
-        except (EOFError,OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):
+        except (EOFError,OSError,ValueError,struct.error,OverflowError,Image.DecompressionBombError,Image.DecompressionBombWarning):
             raise PreviewUnavailable('preview_type_denied') from None
