@@ -275,10 +275,10 @@ def test_macos_microphone_entitlement():
 
 
 @pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "toggles", "setup",
-                                   "early", "reverse", "multiple", "switch", "saved-ja", "saved-en",
+                                   "early", "reverse", "multiple", "switch", "saved-ja", "saved-en", "invalid-lang", "blocked-lang",
                                    "NotAllowedError", "NotFoundError", "NotReadableError",
                                    "worklet", "session", "startup", "captions", *[f"talk-codex-{case}" for case in
-                                     ("mail","before","interrupt","lost","omitted","unknown","legacy","missing","other","multiple","stale",
+                                     ("mail","before","interrupt","quote","expired","replaced","lost","omitted","unknown","legacy","missing","other","multiple","stale",
                                       "leading","space","junk","unsafe","different","slug","noid","badid","zero","offline","noepoch","revision","notfound","unprepared","ambiguous","changed")],
                                    *[f"talk-{program}-{route}" for program in
                                      ("claude", "codex", "dsh", "hermes", "antigravity")
@@ -333,13 +333,15 @@ def test_direct_toggles_and_startup_cleanup(stall):
     global.WebSocket=class{static OPEN=1;sent=[];constructor(url){ws=this;this.url=url}send(s){this.sent.push(s)}close(){socketClosed=true}};
     get('voiceDetails').hidden=true;
     const code=mode.startsWith('saved-')?mode.slice(6):'auto';
+    if(mode==='invalid-lang')saved.set('oc-voice-language','unsupported');
+    if(mode==='blocked-lang')global.localStorage.getItem=()=>{throw Error('denied')};
     if(code!=='auto')saved.set('oc-voice-language',code);
     require('./voice_ui.js');
     const click=name=>get('voice'+name).onclick({stopPropagation(){}});
     get('voiceSetup').hidden=true;
     click('Start');
     assert.equal(get('voiceSetup').hidden,true);
-    assert.equal(saved.size,code==='auto'?0:1);
+    assert.equal(saved.size,mode==='invalid-lang'||code!=='auto'?1:0);
     assert.equal(get('voiceCode').textContent,code==='auto'?'Auto':code.toUpperCase());
     if(mode==='early'||mode==='switch'){
       click('Talk');
@@ -360,7 +362,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
       }
       assert.equal(requests,1);
       assert.equal(stopped,false);
-      if(['early','reverse','multiple','switch','saved-ja','saved-en'].includes(mode)){
+      if(['early','reverse','multiple','switch','saved-ja','saved-en','invalid-lang','blocked-lang'].includes(mode)){
         ws.readyState=1;
         ws.onopen();
         assert.equal(ws.sent.at(-1),'language:'+code);
@@ -431,10 +433,11 @@ def test_direct_toggles_and_startup_cleanup(stall):
           ['async function relayRemotePrompt','async function sendRemoteTabPrompt']]){
           (0,eval)(html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start))));
         }
-        if(route==='party'){
+        const party=route==='party'||route==='replaced';
+        if(party){
           promptRecipients.hasRemote=()=>true;
           promptRecipients.selectedParties=()=>[{isLocal:false}];
-          global.remoteTabForParty=()=>tab;
+          global.remoteTabForParty=()=>({...tab,agent:{...agent}});
         }else if(peer)global.activeRemoteTab=()=>tab;
         let sent='',sends=0,source;
         const run=async text=>{sends++;sent=text;return [{status:'accepted'}]};
@@ -443,7 +446,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
           ...(route==='mail'?[{kind:'mail',id:'m1',role:'user',text:'notice'}]:[]),
           ...(route==='before'?[{kind:'text',role:'user',id:'old',text:'Other input'},
             {kind:'text',role:'assistant',id:'oldreply',text:'Skip this'}]:[]),
-          {kind:'text',role:'user',id:'q',text:sent},
+          {kind:'text',role:'user',id:'q',text:route==='quote'?'Quoted: '+sent:sent},
           ...(route==='mail'?[{kind:'mail',id:'m2',role:'assistant',text:'notice'}]:[]),
           ...(route==='interrupt'?[{kind:'text',role:'user',id:'new',text:'New question'}]:[]),
           {kind:'text',role:'assistant',id:'a',text:'PrivateFolder passed.'}];
@@ -479,6 +482,10 @@ def test_direct_toggles_and_startup_cleanup(stall):
             return response({state:'accepted',ok:true});
           }
           assert.ok(url.endsWith('/peer-relay/peer/view/conversation?name=Fixture'));
+          if(route==='expired'&&sent){
+            global.performance={now:()=>31000};
+            return response({ok:true,agent:'Fixture',events:[{id:'anchor',kind:'text',role:'assistant',text:'old'}]});
+          }
           const first={id:sent&&route==='lost'?'lost':'anchor',kind:'text',role:'assistant',text:'old'};
           return response({ok:true,agent:sent&&route==='unknown'?undefined:'Fixture',
             omitted:sent&&route==='omitted',events:sent?[first,...events()]:[first]});
@@ -487,8 +494,18 @@ def test_direct_toggles_and_startup_cleanup(stall):
         AudioContext.prototype.createBufferSource=()=>source={connect(){},start(){},stop(){this.stopped=true}};
         const emit=event=>ws.onmessage({data:JSON.stringify(event)});
         ws.readyState=1;
+        if(route==='expired')global.performance={now:()=>0};
+        if(party)click('Talk');
+        if(route==='replaced')agent.agent_id='10';
         emit({ready:'CPU-Light'});
-        click('Talk');
+        if(route==='replaced'){
+          assert.equal(get('voiceDict')['aria-pressed'],'true');
+          assert.ok(!ws.sent.includes('tts:on'));
+          assert.equal(sends,0);
+          click('Close');
+          return;
+        }
+        if(!party)click('Talk');
         assert.deepEqual(ws.sent,['barge_in','tts:on']);
         emit({tts:'install'});
         click('Proceed');
@@ -509,11 +526,11 @@ def test_direct_toggles_and_startup_cleanup(stall):
         assert.equal(sends,declined.includes(route)?0:1);
         if(sends)assert.ok(sent.startsWith('Review [Voice '));
         assert.equal(promptInput.value,'draft');
-        if(route==='interrupt'){
+        if(route==='interrupt'||route==='quote'){
           assert.equal(get('voiceTalk')['aria-pressed'],'true');
           assert.equal(get('voiceStatus').textContent,'Listening');
           assert.ok(!ws.sent.some(s=>s.startsWith('tts:say:')||s==='tts:off'));
-        }else if(declined.includes(route)||['lost','omitted','unknown'].includes(route)){
+        }else if(declined.includes(route)||['lost','omitted','unknown','expired'].includes(route)){
           assert.equal(ws.sent.at(-1),'tts:off');
           assert.equal(get('voiceDict')['aria-pressed'],'true');
         }else{
@@ -758,13 +775,6 @@ def test_direct_toggles_and_startup_cleanup(stall):
           click('Auto');
           assert.equal(get('voiceAuto')['aria-pressed'],'false');
           click('Close');
-          assert.equal(saved.size,code==='auto'?0:1);
-    assert.equal(get('voiceCode').textContent,code==='auto'?'Auto':code.toUpperCase());
-    if(mode==='early'||mode==='switch'){
-      click('Talk');
-      assert.equal(get('voiceTalk')['aria-pressed'],'true');
-      assert.equal(get('voiceStatus').textContent,'Starting');
-    }
         }
       }else deadline();
       assert.ok(stopped&&closed&&get('voiceDock').hidden);
@@ -1234,6 +1244,32 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     with pytest.raises(voice_profiles.UnsafeCache):
         tts.speech_request(root, snapshot, "Hello")
     assert entry.exists()
+
+
+def test_speaker_stage_recovery(tmp_path, monkeypatch):
+    import voice_tts as tts
+    root = tmp_path / "voice"
+    root.mkdir(mode=0o700)
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    monkeypatch.setattr(tts, "TOOLS", {"fixture": None})
+    stage = root / ("." + tts.SPEAKER + ".partial")
+    stage.mkdir(mode=0o700)
+    for name in ("reference.wav", tts.VOICE_FILE, ".sha256"):
+        (stage / name).touch(mode=0o600)
+    assert tts.prepare(voice_profiles, False) is None
+    assert not stage.exists()
+    external = tmp_path / "external"
+    external.mkdir(mode=0o700)
+    (external / "reference.wav").touch(mode=0o600)
+    stage.symlink_to(external)
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        tts.prepare(voice_profiles, False)
+    stage.unlink()
+    stage.mkdir(mode=0o700)
+    (stage / "reference.wav").symlink_to(external / "reference.wav")
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        tts.prepare(voice_profiles, False)
+    assert (external / "reference.wav").exists()
 
 
 def test_dictation_details_without_speech_wheel(monkeypatch):

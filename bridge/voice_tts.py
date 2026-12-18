@@ -127,14 +127,34 @@ def generate_speaker(root, cwd, dest):
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
 
 
+def clear_speaker_stage(stage):
+    # Only the installer holding the cache lock owns this exact directory.
+    if not os.path.lexists(stage):
+        return
+    setup.private(stage)
+    fd = os.open(stage, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    try:
+        entries = set(os.listdir(fd))
+        if entries - {"reference.wav", VOICE_FILE, ".sha256"}:
+            raise setup.UnsafeEnvironment("Unexpected speaker staging files")
+        for name in entries:
+            setup.check_entry(os.stat(name, dir_fd=fd, follow_symlinks=False))
+        for name in entries:
+            os.unlink(name, dir_fd=fd)
+    finally:
+        os.close(fd)
+    stage.rmdir()
+
+
 def prepare_speaker(cache):
     root = cache.ROOT
     target = root / SPEAKER
+    stage = root / ("." + SPEAKER + ".partial")
     if not os.path.lexists(target):
-        with tempfile.TemporaryDirectory(dir=root) as tmp:
-            stage = Path(tmp) / SPEAKER
-            stage.mkdir(mode=0o700)
-            generate_speaker(root, Path(tmp), stage / VOICE_FILE)
+        stage.mkdir(mode=0o700)
+        try:
+            generate_speaker(root, stage, stage / VOICE_FILE)
+            (stage / "reference.wav").unlink(missing_ok=True)
             digest = speaker_digest(cache, stage / VOICE_FILE)
             with (stage / ".sha256").open("xb") as marker:
                 os.fchmod(marker.fileno(), 0o600)
@@ -142,6 +162,8 @@ def prepare_speaker(cache):
             if os.path.lexists(target):
                 raise cache.UnsafeCache("Speaker already exists")
             stage.rename(target)
+        finally:
+            clear_speaker_stage(stage)
     setup.private(target)
     with cache.checked_file(target / ".sha256") as marker:
         if marker.read(65) != speaker_digest(cache, target / VOICE_FILE):
@@ -152,6 +174,7 @@ def prepare(cache, install):
     if not TOOLS:
         raise RuntimeError("Platform unavailable")
     with cache.installation_lock():
+        clear_speaker_stage(cache.ROOT / ("." + SPEAKER + ".partial"))
         missing = [name for name in (*MODELS, BIN) if not os.path.lexists(cache.ROOT / name)]
         env = setup.environment(cache.ROOT, "Phonon")
         installed = setup.installed(env, "Phonon")

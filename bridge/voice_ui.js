@@ -128,7 +128,7 @@
   function recipient(target){
     if(target.remote){
       const tab=target.remote;
-      return JSON.stringify([tab.key,tab.machine,tab.name,tab.agent.mail_instance_id,target.incarnation,tab.agent?.provider,tab.agent?.program]);
+      return JSON.stringify([tab.key,tab.machine,tab.agent.peer_id,tab.name,tab.agent.mail_instance_id,target.incarnation,tab.agent?.provider,tab.agent?.program]);
     }
     const agent=currentAgentNamed(target.session);
     const provider=agent?.provider;
@@ -391,8 +391,8 @@
       let {after}=await historyPage(session,delivery.signal);
       if(!active())return;
       if(promptBusy)throw Error('Busy');
-      const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8)+' · Reply briefly in spoken language.]':'';
-      if(marker)text+=' '+marker;
+      const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8):'';
+      if(marker)text+=' '+marker+' · Reply briefly in spoken language.]';
       if(target.remote){
         const tab=target.remote;
         const guard=readerReply?.guard([tab.key]);
@@ -413,10 +413,16 @@
       }
       if(!active())return;
       display(session.talk?'Thinking':'Waiting');
+      const matchDeadline=marker?performance.now()+30000:Infinity;
       let matched=false,delay=300;
+      const checkDeadline=()=>{
+        if(!matched&&marker&&performance.now()>=matchDeadline)throw Error('Voice turn missing');
+      };
       while(active()){
+        checkDeadline();
         const page=await historyPage(session,delivery.signal,after);
         if(!active())return;
+        checkDeadline();
         after=page.after;
         let answer='';
         for(const event of page.events){
@@ -426,6 +432,7 @@
             if(marker){
               if(matched){display('Listening');return;}
               if(!event.text.includes(marker))continue;
+              if(event.text!==text){display('Listening');return;}
             }else if(matched||event.text.trim()!==text)throw Error('Turn changed');
             matched=true;
           }else if(matched&&event.role==='assistant'&&event.text.trim()){
@@ -537,10 +544,13 @@
           session.startupTarget=null;
           if(pending){
             const current=selected(true);
+            if(current?.remote)current.identity=voicePeerIdentity(current.remote);
+            const expected=pending.target.identity;
             if(current&&pending.revision===promptRecipientRevision&&pending.recipient===recipient(current)&&
-               (current.remote?current.remote===pending.target.remote&&voicePeerIdentity(current.remote):
-                 sameSteerTarget(pending.target,current))){
-              mode(session,pending.target);
+               (current.remote?expected&&current.identity?.mail_instance_id===expected.mail_instance_id&&
+                 current.identity.mail_agent_id===expected.mail_agent_id:
+                 !pending.target.remote&&sameSteerTarget(pending.target,current))){
+              mode(session,current);
             }else fallback(session,'Recipient changed · Dictation');
           }else display('Listening');
         }
