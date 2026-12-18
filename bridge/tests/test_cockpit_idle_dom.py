@@ -185,6 +185,40 @@ def peer_search_snapshot(*agents):
     }
 
 
+def test_parent_name_controls_fit_on_hover(cockpit):
+    js, wait, state = cockpit
+    peer_roster(state)
+    js('Promise.all([pollAgents(),pollPeerSnapshot()])')
+    js("document.querySelector('[data-roster-grouping=machine]').click()")
+    # Check the nested remote parent before collapsing its local ancestor.
+    for selector in ('.peer-agent', ':not(.peer-agent)'):
+        js(f"window.parentRow=()=>document.querySelector('#roster > .agent{selector}')")
+        for expanded in ('true', 'false'):
+            assert js("parentRow().querySelector('.roster-fold').ariaExpanded") == expanded
+            if expanded == 'false':
+                assert js("Number(parentRow().querySelector('.roster-fold-count').textContent)") > 0
+            for width, size in ((320, 13), (260, 18)):
+                rect = js(f"""(() => {{
+                  document.querySelector('.grid').style.setProperty('--roster-width','{width}px');
+                  const row=parentRow();
+                  row.style.setProperty('--left-text-size','{size}px');
+                  row.querySelector('.cname').textContent='LongRunningWorkerGroupWithChildren';
+                  return row.getBoundingClientRect().toJSON();
+                }})()""")
+                js.client.call('Input.dispatchMouseEvent', type='mouseMoved',
+                               x=rect['left'] + 30, y=rect['top'] + 20)
+                wait("parentRow().matches(':hover')")
+                boxes = js("""['cname','roster-fold','name-copy','roster-edit-toggle','pin-toggle']
+                  .map(key=>parentRow().querySelector('.'+key).getBoundingClientRect().toJSON())""")
+                edge = rect['left']
+                for box in boxes:
+                    assert edge <= box['left'] < box['right'] <= rect['right'], boxes
+                    assert rect['top'] <= box['top'] < box['bottom'] <= rect['bottom']
+                    edge = box['right']
+            if expanded == 'true':
+                js("parentRow().querySelector('.roster-fold').click()")
+
+
 def test_agents_switch_remembers_machine_and_orders_cross_machine_teams(cockpit):
     js, wait, state = cockpit
     peer_roster(state)
