@@ -386,3 +386,68 @@ def test_reader_resize_reaches_tmux_despite_other_control_client(cockpit, endpoi
         foreign.terminate()
         foreign.wait(timeout=5)
         os.close(master)
+
+
+def test_roster_divider_drag_cancel_and_reset(cockpit):
+    js, wait, client = prepare(cockpit, split=False)
+    before = js('fitMetrics().cols')
+
+    def mouse(kind, x, count=1):
+        client.call('Input.dispatchMouseEvent', type=kind, x=x, y=300, button='left',
+                    buttons=0 if kind == 'mouseReleased' else 1, clickCount=count)
+
+    mouse('mousePressed', 272)
+    mouse('mouseMoved', 600)
+    wait('rosterRail.offsetWidth===480')
+    time.sleep(.2)
+    assert js('fitMetrics().cols') == before
+    mouse('mouseReleased', 600)
+    wait(f'fitMetrics().cols<{before}')
+    for event in ('pointercancel', 'lostpointercapture'):
+        mouse('mousePressed', 480)
+        mouse('mouseMoved', 100)
+        wait('rosterRail.offsetWidth===220')
+        js(f"rosterDivider.dispatchEvent(new PointerEvent('{event}',{{pointerId:railDrag.id}}))")
+        mouse('mouseReleased', 100)
+        assert js('rosterRail.offsetWidth') == 480
+    mouse('mousePressed', 480)
+    mouse('mouseMoved', 240)
+    mouse('mouseReleased', 240)
+    assert js('rosterRail.offsetWidth') == 240
+    for count in (1, 2):
+        mouse('mousePressed', 240, count)
+        mouse('mouseReleased', 240, count)
+    wait(f'fitMetrics().cols==={before}')
+    assert js('rosterRail.offsetWidth') == 272
+    assert js('localStorage.getItem(ROSTER_WIDTH_KEY)') is None
+
+
+def test_roster_keyboard_restore_and_shared_bounds(cockpit):
+    js, wait, client = prepare(cockpit, split=False)
+
+    def key(name, shift=False):
+        js('rosterDivider.focus()')
+        client.call('Input.dispatchKeyEvent', type='keyDown', key=name, modifiers=8 if shift else 0)
+        client.call('Input.dispatchKeyEvent', type='keyUp', key=name)
+        return js('rosterRail.offsetWidth')
+
+    assert key('Home') == 220
+    assert key('ArrowRight', True) == 284
+    assert key('ArrowLeft') == 260
+    assert key('Enter') == 272
+    assert key('End') == 480
+    assert js('localStorage.getItem(ROSTER_WIDTH_KEY)') == '480'
+    client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
+    js('window.beforeReload=true')
+    client.call('Page.reload', ignoreCache=True)
+    wait("!window.beforeReload&&document.getElementById('rosterDivider')?.getAttribute('aria-valuenow')")
+    assert js('rosterRail.offsetWidth') == 480
+    js('mailDivider.focus()')
+    client.call('Input.dispatchKeyEvent', type='keyDown', key='End')
+    client.call('Input.dispatchKeyEvent', type='keyUp', key='End')
+    widths = "[rosterRail.offsetWidth,document.querySelector('.col.term').offsetWidth,mailRail.offsetWidth]"
+    assert js(widths) == [480, 360, 760]
+    for width, expected in [(1024, [404, 360, 260]), (1600, [480, 360, 760])]:
+        client.call('Emulation.setDeviceMetricsOverride', width=width, height=900,
+                    deviceScaleFactor=1, mobile=False)
+        assert js(widths) == expected

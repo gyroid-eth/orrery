@@ -229,29 +229,32 @@
 
   /* ── body grid ─────────────────────────── */
   .grid{
-    --roster-width:272px;--mail-min-width:260px;--center-min-width:360px;
+    --roster-width:272px;--roster-min-width:220px;--roster-max-width:480px;
+    --roster-track:clamp(var(--roster-min-width),var(--roster-width),min(var(--roster-max-width),100% - var(--center-min-width) - var(--mail-min-width)));
+    --mail-min-width:260px;--center-min-width:360px;
     --mail-width:max(318px,24vw);
-    --mail-track:clamp(var(--mail-min-width),var(--mail-width),calc(100% - var(--roster-width) - var(--center-min-width)));
-    display:grid;grid-template-columns:var(--roster-width) minmax(0,1fr) var(--mail-track);
+    --mail-track:clamp(var(--mail-min-width),var(--mail-width),calc(100% - var(--roster-track) - var(--center-min-width)));
+    display:grid;grid-template-columns:var(--roster-track) minmax(0,1fr) var(--mail-track);
     height:100%;min-height:0;
   }
   .col{min-height:0;display:flex;flex-direction:column;overflow:hidden}
-  .col.roster{border-right:1px solid var(--hair)}
+  .col.roster{grid-area:1/1;border-right:1px solid var(--hair)}
   .col.mail{grid-column:3;grid-row:1;border-left:1px solid var(--hair);position:relative}
-  .mail-divider,.mail-graph-divider{position:relative;touch-action:none;outline:none}
-  .mail-divider{
+  :is(.mail-divider,.roster-divider),.mail-graph-divider{position:relative;touch-action:none;outline:none}
+  :is(.mail-divider,.roster-divider){
     z-index:4;grid-column:3;grid-row:1;justify-self:start;translate:-50% 0;width:12px;cursor:col-resize;
   }
+  .roster-divider{grid-column:1;justify-self:end;translate:50% 0}
   .mail-graph-divider{flex:0 0 12px;cursor:row-resize}
-  .mail-divider::after,.mail-graph-divider::after{
+  :is(.mail-divider,.roster-divider)::after,.mail-graph-divider::after{
     content:"";position:absolute;left:50%;top:50%;translate:-50% -50%;
     border-radius:2px;background:var(--ink-faint);
   }
-  .mail-divider::after{width:2px;height:32px}
+  :is(.mail-divider,.roster-divider)::after{width:2px;height:32px}
   .mail-graph-divider::after{width:32px;height:2px}
-  .mail-divider:is(:hover,:focus-visible,.dragging)::after,
+  :is(.mail-divider,.roster-divider):is(:hover,:focus-visible,.dragging)::after,
   .mail-graph-divider:is(:hover,:focus-visible,.dragging)::after{background:var(--amber)}
-  .mail-divider:is(:hover,:focus-visible,.dragging)::after{width:3px}
+  :is(.mail-divider,.roster-divider):is(:hover,:focus-visible,.dragging)::after{width:3px}
   .mail-graph-divider:is(:hover,:focus-visible,.dragging)::after{height:3px}
 
   .colhead{
@@ -1792,7 +1795,7 @@
   /* ── pane windows: a session out of the cockpit ── */
   /* the page itself in solo mode: only the terminal and its composer */
   html.pane-window .app{grid-template-rows:1fr}
-  html.pane-window header,html.pane-window .col.roster,html.pane-window .col.mail,html.pane-window .mail-divider,
+  html.pane-window header,html.pane-window .col.roster,html.pane-window .col.mail,html.pane-window :is(.mail-divider,.roster-divider),
   html.pane-window .tabstrip{display:none}
   html.pane-window .grid{grid-template-columns:1fr}
   html.pane-window .screen{margin:0;border-radius:0;border:0}
@@ -1835,7 +1838,7 @@
   .pane-out-chip .back{font-family:var(--mono);font-size:11px;color:var(--ink-faint);padding:0 2px}
   .pane-out-chip .back:hover{color:var(--amber)}
   @media(max-width:1000px){
-    .grid{grid-template-columns:250px 1fr}.col.mail,.mail-divider{display:none}
+    .grid{grid-template-columns:var(--roster-track) minmax(0,1fr);--mail-min-width:0px}.col.mail,.mail-divider{display:none}
     header{gap:8px;padding:0 14px}
   }
   @media(max-width:1100px){
@@ -1865,7 +1868,7 @@
     .settings-popover,.usage-popover{inset-block-start:84px;max-height:calc(100vh - 102px)}
   }
   @media(max-width:680px){
-    .grid{grid-template-columns:1fr}.col.roster,.col.mail{display:none}
+    .grid{grid-template-columns:1fr}.col.roster,.col.mail,.roster-divider{display:none}
   }
   @media(max-width:480px){
     .cockpit-header .header-actions{grid-column:1/-1;grid-row:3;justify-self:end}
@@ -2134,7 +2137,7 @@
 
   <div class="grid">
     <!-- ─── ROSTER (telemetry — demo data this slice) ─── -->
-    <div class="col roster">
+    <div class="col roster" id="rosterRail">
       <div class="colhead roster-head" id="rosterHead" aria-label="Agents">
         <div class="roster-bar">
           <span class="actions">
@@ -2182,6 +2185,9 @@
     </div>
 
     <!-- ─── TERMINAL (live tmux via control-mode bridge) ─── -->
+    <div class="roster-divider" id="rosterDivider" role="separator" tabindex="0" aria-orientation="vertical"
+         aria-controls="rosterRail" aria-label="Resize agent roster"
+         title="Resize agent roster with arrow keys or drag. Enter or double-click to reset."></div>
     <div class="col term">
       <div class="tabstrip" id="tabstrip">
         <div class="tabs" id="tabs">
@@ -3438,11 +3444,9 @@ const tabstripEl=document.getElementById('tabstrip');
 const stageEl=document.getElementById('termstage');
 const mailDivider=document.getElementById('mailDivider'),mailRail=document.getElementById('mailRail');
 const cockpitGrid=mailRail.parentElement,MAIL_WIDTH_KEY='oc-mail-pane-ratio';
-let mailDividerDrag=null,mailPaneRatio=null;
-try{
-  const stored=Number(localStorage.getItem(MAIL_WIDTH_KEY));
-  if(stored>0&&stored<1)mailPaneRatio=stored;
-}catch(_){/* preference unavailable */}
+const rosterDivider=document.getElementById('rosterDivider'),rosterRail=document.getElementById('rosterRail');
+const ROSTER_WIDTH_KEY='oc-roster-pane-width';
+let railDrag=null;
 const stageEmpty=document.getElementById('stageEmpty');
 /* Set while a terminal-less agent is selected.  The stage must stay empty in
    that state even though panes are still open, otherwise the previous agent's
@@ -4749,7 +4753,7 @@ function clearSplitDividers(){
   splitDividers.splice(0,splitDividers.length).forEach(divider=>divider.remove());
 }
 function dividerDragActive(){
-  return Boolean(mailDividerDrag)||splitDividers.some(divider=>Boolean(divider._drag));
+  return Boolean(railDrag)||splitDividers.some(divider=>Boolean(divider._drag));
 }
 function cancelStageFit(){
   if(stageFitFrame){cancelAnimationFrame(stageFitFrame);stageFitFrame=null;}
@@ -4832,97 +4836,113 @@ function visiblePaneIds(){
   if(!splitVisible||!splitSessions.length)return activeId&&panes.has(activeId)?[activeId]:[];
   return splitSessions.map(paneIdForSession).filter(Boolean);
 }
-function mailPaneBounds(){
+function railBounds(roster){
   const style=getComputedStyle(cockpitGrid);
-  const available=cockpitGrid.clientWidth-parseFloat(style.getPropertyValue('--roster-width'));
-  const min=parseFloat(style.getPropertyValue('--mail-min-width'));
-  const max=available-parseFloat(style.getPropertyValue('--center-min-width'));
-  return {available,min,max};
+  const px=name=>parseFloat(style.getPropertyValue(name));
+  const available=cockpitGrid.clientWidth-(roster?0:rosterRail.getBoundingClientRect().width);
+  const min=px(roster?'--roster-min-width':'--mail-min-width');
+  const space=available-px('--center-min-width');
+  const max=roster?Math.min(px('--roster-max-width'),space-px('--mail-min-width')):space;
+  return {available,min,max:Math.max(min,max)};
 }
-function syncMailDivider(bounds=mailPaneBounds(),width=mailRail.getBoundingClientRect().width){
-  if(!width)return;
-  const percent=value=>Math.round(100*value/bounds.available);
-  setAttr(mailDivider,'aria-valuemin',percent(bounds.min));
-  setAttr(mailDivider,'aria-valuemax',percent(bounds.max));
-  setAttr(mailDivider,'aria-valuenow',percent(width));
-  setAttr(mailDivider,'aria-valuetext',`${Math.round(width)} pixels`);
+function mailPaneBounds(){return railBounds(false);}
+function syncMailDivider(){
+  for(const [divider,rail] of [[rosterDivider,rosterRail],[mailDivider,mailRail]]){
+    const width=rail.getBoundingClientRect().width;
+    if(!width)continue;
+    const bounds=rail===rosterRail?railBounds(true):mailPaneBounds();
+    const percent=value=>Math.round(100*value/bounds.available);
+    setAttr(divider,'aria-valuemin',percent(bounds.min));
+    setAttr(divider,'aria-valuemax',percent(bounds.max));
+    setAttr(divider,'aria-valuenow',percent(width));
+    setAttr(divider,'aria-valuetext',`${Math.round(width)} pixels`);
+  }
 }
-function applyMailPaneRatio(){
-  if(mailPaneRatio===null)cockpitGrid.style.removeProperty('--mail-width');
-  else setBox(cockpitGrid,'--mail-width',`calc((100% - var(--roster-width)) * ${mailPaneRatio})`);
-}
-function setMailPaneWidth(width,bounds){
-  const clamped=Math.max(bounds.min,Math.min(bounds.max,width));
-  mailPaneRatio=clamped/bounds.available;
-  applyMailPaneRatio();
-  syncMailDivider(bounds,clamped);
-}
-function persistMailPaneRatio(){
+function bindRailDivider(divider,rail,key,roster){
+  const direction=roster?1:-1,property=roster?'--roster-width':'--mail-width';
+  let preference=null;
+  function apply(value){
+    preference=value;
+    if(value===null)cockpitGrid.style.removeProperty(property);
+    else setBox(cockpitGrid,property,roster?`${value}px`:`calc((100% - var(--roster-track)) * ${value})`);
+  }
   try{
-    if(mailPaneRatio===null)localStorage.removeItem(MAIL_WIDTH_KEY);
-    else localStorage.setItem(MAIL_WIDTH_KEY,String(mailPaneRatio));
-  }catch(_){/* keep the live ratio */}
-}
-function resetMailPaneWidth(){
-  mailPaneRatio=null;
-  applyMailPaneRatio();syncMailDivider();persistMailPaneRatio();scheduleFit();
-}
-mailDivider.addEventListener('pointerdown',event=>{
-  if(event.button!==0||dividerDragActive())return;
-  event.preventDefault();
-  cancelStageFit();
-  mailDividerDrag={id:event.pointerId,x:event.clientX,width:mailRail.getBoundingClientRect().width,
-    ratio:mailPaneRatio,bounds:mailPaneBounds()};
-  mailDivider.focus({preventScroll:true});
-  mailDivider.classList.add('dragging');
-  mailDivider.setPointerCapture(event.pointerId);
-});
-function moveMailDivider(event){
-  const drag=mailDividerDrag;
-  if(!drag||event.pointerId!==drag.id)return;
-  if(event.clientX!==drag.x)setMailPaneWidth(drag.width+drag.x-event.clientX,drag.bounds);
-  else{
-    mailPaneRatio=drag.ratio;
-    applyMailPaneRatio();syncMailDivider(drag.bounds,drag.width);
+    const stored=Number(localStorage.getItem(key));
+    if(roster){
+      const style=getComputedStyle(cockpitGrid);
+      const min=parseFloat(style.getPropertyValue('--roster-min-width'));
+      const max=parseFloat(style.getPropertyValue('--roster-max-width'));
+      if(stored>=min&&stored<=max)apply(stored);
+    }else if(stored>0&&stored<1)apply(stored);
+  }catch(_){/* preference unavailable */}
+  function resize(width,bounds){
+    const clamped=Math.max(bounds.min,Math.min(bounds.max,width));
+    apply(roster?clamped:clamped/bounds.available);
   }
-}
-mailDivider.addEventListener('pointermove',moveMailDivider);
-function finishMailDivider(event){
-  const drag=mailDividerDrag;
-  if(!drag||event.pointerId!==drag.id)return;
-  if(event.type==='pointerup'){
-    moveMailDivider(event);persistMailPaneRatio();
-  }else{
-    mailPaneRatio=drag.ratio;
-    applyMailPaneRatio();syncMailDivider();
+  function settle(save){
+    if(save)try{
+      if(preference===null)localStorage.removeItem(key);
+      else localStorage.setItem(key,String(preference));
+    }catch(_){if(roster)apply(null);}
+    syncMailDivider();
+    if(detailAnchor)positionAgentDetail(detailAnchor);
+    scheduleFit();
   }
-  mailDividerDrag=null;
-  mailDivider.classList.remove('dragging');
-  scheduleFit();
-}
-mailDivider.addEventListener('pointerup',finishMailDivider);
-mailDivider.addEventListener('pointercancel',finishMailDivider);
-mailDivider.addEventListener('lostpointercapture',finishMailDivider);
-mailDivider.addEventListener('dblclick',resetMailPaneWidth);
-mailDivider.addEventListener('keydown',event=>{
-  if(mailDividerDrag)return;
-  const bounds=mailPaneBounds(),width=mailRail.getBoundingClientRect().width;
-  const step=event.shiftKey?64:24;
-  let target;
-  switch(event.key){
-    case 'ArrowLeft':target=width+step;break;
-    case 'ArrowRight':target=width-step;break;
-    case 'Home':target=bounds.min;break;
-    case 'End':target=bounds.max;break;
-    case 'Enter':event.preventDefault();resetMailPaneWidth();return;
-    default:return;
+  divider.addEventListener('pointerdown',event=>{
+    if(event.button!==0||dividerDragActive())return;
+    event.preventDefault();
+    cancelStageFit();
+    railDrag={divider,id:event.pointerId,x:event.clientX,width:rail.getBoundingClientRect().width,
+      preference,bounds:railBounds(roster)};
+    divider.focus({preventScroll:true});
+    divider.classList.add('dragging');
+    divider.setPointerCapture(event.pointerId);
+  });
+  function move(event){
+    const drag=railDrag;
+    if(drag?.divider!==divider||drag.id!==event.pointerId)return;
+    if(event.clientX===drag.x)apply(drag.preference);
+    else resize(drag.width+direction*(event.clientX-drag.x),drag.bounds);
+    if(event.type==='pointermove')syncMailDivider();
   }
-  event.preventDefault();
-  setMailPaneWidth(target,bounds);persistMailPaneRatio();scheduleFit();
-});
-applyMailPaneRatio();
+  function finish(event){
+    if(railDrag?.divider!==divider||railDrag.id!==event.pointerId)return;
+    const save=event.type==='pointerup';
+    if(save)move(event);
+    else apply(railDrag.preference);
+    railDrag=null;
+    divider.classList.remove('dragging');
+    settle(save);
+  }
+  divider.addEventListener('pointermove',move);
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])divider.addEventListener(type,finish);
+  divider.addEventListener('dblclick',()=>{
+    if(!dividerDragActive()){apply(null);settle(true);}
+  });
+  divider.addEventListener('keydown',event=>{
+    if(dividerDragActive())return;
+    const bounds=railBounds(roster),width=rail.getBoundingClientRect().width;
+    const step=direction*(event.shiftKey?64:24);
+    switch(event.key){
+      case 'ArrowLeft':resize(width-step,bounds);break;
+      case 'ArrowRight':resize(width+step,bounds);break;
+      case 'Home':resize(bounds.min,bounds);break;
+      case 'End':resize(bounds.max,bounds);break;
+      case 'Enter':apply(null);break;
+      default:return;
+    }
+    event.preventDefault();
+    settle(true);
+  });
+  return (width,bounds)=>{
+    resize(width,bounds);
+    syncMailDivider();
+  };
+}
+bindRailDivider(rosterDivider,rosterRail,ROSTER_WIDTH_KEY,true);
+const setMailPaneWidth=bindRailDivider(mailDivider,mailRail,MAIL_WIDTH_KEY,false);
 syncMailDivider();
-window.addEventListener('resize',()=>syncMailDivider());
+window.addEventListener('resize',syncMailDivider);
 function queueStageFit(focusPaneId=null){
   if(dividerDragActive())return;
   if(stageFitFrame)cancelAnimationFrame(stageFitFrame);
