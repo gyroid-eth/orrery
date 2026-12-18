@@ -7910,6 +7910,7 @@ async def json_writes_only(request: web.Request, handler):
 
 
 PUBLIC_FILES = {"/" + name: name for name in (
+    "voice_ui.js", "voice_worklet.js",
     "cockpit.html", "tour.html", "orbit.svg", "orbit-light.svg",
     "planetarium_replay.js", "planetarium_replay.css", "orrery_view.css", "mail_graph_effects.css", "mail_view.css", "goo_menu.css", "spawn_picker.css", "theme_light.css", "fonts.css",
     "tooltip.css",
@@ -8110,6 +8111,10 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_route("*", "/api/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_route("*", "/assets/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_get("/portrait", proxy_dashboard_passthrough)
+    from voice_gateway import Gateway
+    voice = Gateway(request_from_own_page, app[BACKEND_ACTIVITY_KEY].prepare_websocket)
+    app.router.add_post("/voice/session", voice.issue)
+    app.router.add_get("/voice/ws", voice.connect)
     app.router.add_get("/ws", websocket_handler)
     app.router.add_get("/telemetry/assets/deepseek.svg", serve_dsh_asset)
     for path in PUBLIC_FILES:

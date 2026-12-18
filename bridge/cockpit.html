@@ -1113,6 +1113,15 @@
   .ghostty-action:disabled{opacity:.45;cursor:wait}
   /* terminal stage: existing termhosts move between single view and split cells */
   .screen{--prompt-height:112px}
+  #voiceDock:not([hidden]){display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0;min-height:0;
+    padding:8px var(--oc-pane-pad);margin:0 0 8px;background:var(--panel-2);border:1px solid var(--amber-glow);
+    color:var(--amber);border-radius:12px;font:13px var(--rail-sans)}
+  #voiceDock[data-speaking]{cursor:pointer}
+  #voiceBody{flex:1;min-width:0}
+  #voiceLine{display:flex;align-items:center;gap:var(--oc-head-gap)}
+  #voiceCaption{color:var(--ink);font:16px/1.4 var(--serif);max-height:4.2em;overflow:auto;overflow-wrap:anywhere}
+  #voiceWave{height:26px;min-width:0;flex:1}
+  #voiceStart svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
   .termstage{position:absolute;left:0;right:0;top:40px;bottom:var(--prompt-height);z-index:1}
   /* Keep the browser draft separate from the shared terminal input. */
   .promptbar{position:absolute;inset:auto 0 0;z-index:2;padding:0 18px 12px;
@@ -2214,6 +2223,16 @@
           <div class="stage-empty" id="stageEmpty">waiting for ORRERY backend…<br>start <b>orrery_backend.py</b> on :8791</div>
         </div>
         <div class="promptbar">
+          <div id="voiceDock" hidden>
+            <div id="voiceBody">
+              <div id="voiceLine"><span id="voiceStatus" role="status"></span>
+                <canvas id="voiceWave" width="360" height="52" aria-hidden="true"></canvas>
+                <small id="voiceProfile"></small></div>
+              <div id="voiceCaption"></div>
+            </div>
+            <button id="voiceStop" type="button" class="oc-btn oc-btn--primary oc-btn--l" title="Interrupt reply" aria-label="Interrupt reply" hidden>■</button>
+            <button id="voiceClose" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Close voice" aria-label="Close voice">×</button>
+          </div>
           <div class="prompt-card">
             <textarea id="promptInput" rows="1" placeholder="Write a message" aria-label="Message draft" title="Enter to send. Shift+Enter for a new line. Up for history. / for skills. @ for recipients. Esc to stop."></textarea>
             <ul class="prompt-attachments" id="promptFiles" aria-label="Attachments" hidden></ul>
@@ -2225,6 +2244,9 @@
               </span>
               <input id="promptFilePicker" type="file" multiple hidden>
               <button class="oc-btn oc-btn--quiet oc-btn--s prompt-clip" id="promptClip" type="button" title="Attach files" aria-label="Attach files" data-icon="paperclip"></button>
+              <button id="voiceStart" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Start voice" aria-label="Start voice" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3"/></svg>
+              </button>
               <div class="prompt-send-actions">
                 <button class="oc-btn oc-btn--l" id="promptSendOptions" type="button"
                         title="Send options" aria-label="Send options" aria-expanded="false" aria-controls="promptSendMenu" hidden>
@@ -2763,6 +2785,7 @@
 <script src="prompt_spring.js"></script>
 <script src="exit_dust.js"></script>
 <script src="prompt_composer.js"></script>
+<script defer src="voice_ui.js"></script>
 <script src="prompt_recipients.js"></script>
 <script src="prompt_attachments.js"></script>
 <script>
@@ -17185,6 +17208,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           continue;
         }
         if(readerApproval?.question(target)){
+          if(options.voice){problem='Use Reader for approvals';continue;}
           if(options.sticker){problem='Use Reader for approvals';continue;}
           if(options.pendingPrompt){problem='Terminal changed';continue;}
           if(documentQuote){problem='Remove the document quote before answering this question';continue;}
