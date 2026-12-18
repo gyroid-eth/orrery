@@ -17431,6 +17431,9 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
   const compose=body=>'[Sticker] '+question+'\n\n'+body;
   const [result]=await sendPreparedPrompt([record],text,compose,valid,entries,true,null,null,
     {manageDraft:false,quiet:true,sticker:true,onStickerAccepted});
+  // A guarded key was withheld after paste. Keep the same duplicate-send lock as unknown.
+  if(result?.status==='unknown'&&result.reason==='screen-changed-before-key')
+    return {status:'screen-changed-before-key'};
   if(approval)return {status:'approval'};
   return {status:result?.status||'unknown'};
 }
