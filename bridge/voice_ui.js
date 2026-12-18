@@ -7,10 +7,33 @@
   const consent=el('Consent'),micKey='oc-voice-transcripts-v1';
   let live=null,pending=null;
 
-  function ask(note,allow){
-    pending=allow;
+  function showDetails(info){
+    const facts=el('Facts');
+    facts.replaceChildren();
+    const size=(info.size/1e9).toFixed(3);
+    const sections=[
+      ['JA / EN transcription',info.repo+' · '+size+' GB · '+info.license],
+      ['Hugging Face revision',info.revision],
+      ['Python packages',info.packages.join(' · ')],
+      ['Model cache',info.model],
+      ['Private environment',info.venv],
+      ['Data','Audio and transcription stay on this device. Final text goes to the selected agent’s provider.'],
+      ['Remove','Close voice, then delete the model and environment folders shown above.']
+    ];
+    for(const [label,value] of sections){
+      const row=document.createElement('div'),title=document.createElement('strong');
+      title.textContent=label;
+      row.append(title,document.createTextNode('\n'+OrreryDemo.mask(value)));
+      facts.append(row);
+    }
+    el('Details').hidden=false;
+  }
+
+  function ask(note,allow,install=false){
+    pending={allow,install};
+    el('Allow').textContent=install?'Install & Start':'Allow';
     el('Note').textContent=note;
-    el('Session').hidden=!live;
+    el('Session').hidden=install||!live;
     dock.hidden=consent.hidden=false;
     el('Cancel').focus();
   }
@@ -23,14 +46,16 @@
   }
 
   function cancel(){
+    if(pending?.install){close();start.focus();return;}
     dismiss();
     (live?play:start).focus();
   }
 
   el('Cancel').onclick=cancel;
   el('Allow').onclick=()=>{
-    const allow=pending;
-    cancel();
+    const allow=pending?.allow;
+    dismiss();
+    (live?play:start).focus();
     allow?.();
   };
 
@@ -48,7 +73,7 @@
     el('Status').textContent=state;
     el('Caption').textContent=OrreryDemo.mask(text);
     stop.hidden=state!=='Speaking';
-    play.hidden=!stop.hidden;
+    play.hidden=!stop.hidden||!live?.ready;
     dock.toggleAttribute('data-speaking',!stop.hidden);
   }
 
@@ -83,6 +108,8 @@
     const session=live;
     if(!session)return;
     live=null;
+    el('Details').open=false;
+    el('Details').hidden=true;
     clearTimeout(session.deadline);
     play.setAttribute('aria-pressed','false');
     interrupt(session);
@@ -223,6 +250,21 @@
         if(!valid(session))return;
         const event=JSON.parse(data);
         if(event.error){close(event.error);return;}
+        if(event.details){
+          showDetails(event.details);
+          el('Profile').textContent=event.details.profile;
+        }
+        if(event.progress||event.install){
+          clearTimeout(session.deadline);
+          session.deadline=setTimeout(timeout,event.install?300000:1800000);
+          if(event.install){
+            ask('Install '+el('Profile').textContent+' voice · ~'+event.install,()=>{
+              if(!valid(session))return;
+              display('Preparing voice setup');
+              ws.send('install');
+            },true);
+          }else display(event.progress);
+        }
         if(event.fallback){session.ready=false;showToast(event.fallback,true);}
         if(event.loading){
           clearTimeout(session.deadline);
@@ -259,7 +301,7 @@
 
   play.onclick=event=>{
     event.stopPropagation();
-    if(!live)return;
+    if(!live?.ready)return;
     if(pending){cancel();return;}
     if(live.playback){
       live.playback=false;
@@ -280,14 +322,14 @@
     let allowed=false;
     try{allowed=localStorage.getItem(micKey)==='yes';}catch{}
     if(allowed)return begin(target);
-    ask("Auto-send transcripts to this agent's provider? Download up to 2.2 GB.",()=>{
+    ask("Auto-send transcripts to this agent's provider?",()=>{
       if(!sameSteerTarget(target,selected())){showToast('Recipient changed · Start again',true);return;}
       try{localStorage.setItem(micKey,'yes');}catch{}
       void begin(target);
     });
   };
   el('Close').onclick=event=>{event.stopPropagation();close();};
-  dock.onclick=()=>{if(live)interrupt(live);};
+  dock.onclick=event=>{if(live&&!el('Details').contains(event.target))interrupt(live);};
   window.addEventListener('keydown',event=>{
     if((live||pending)&&event.key==='Escape'){
       event.preventDefault();event.stopImmediatePropagation();

@@ -10,16 +10,28 @@ Select one active local agent in Cockpit and click the microphone. Confirm that 
 
 ## Setup
 
-Install the optional `faster-whisper` package for CPU or CUDA, or `mlx-whisper` for Apple Silicon, in the backend Python environment. Install both on Apple Silicon for CPU fallback. On Windows, install in WSL2 and grant microphone access to the Windows browser.
+After you allow transcript delivery, the dock checks the selected profile. If anything is missing, review the estimated download and choose **Install & Start**. Setup creates a private Python environment, installs the packages and model, then enters Listening. Cancel declines setup. Use × to interrupt installation and the microphone to retry. Leaving voice off creates no environment and downloads nothing.
 
-First use downloads missing models from Hugging Face. Allow about 0.49 GB for CPU-Light or 1.62 GB for MLX or CUDA, up to 2.2 GB including CPU fallback. To prefetch from the repository root, run either command.
+Open **Details** before installation or during a session to review the profile, storage and data flow. Audio and transcription processing stay on the device. Final text goes to the selected agent’s provider. Packages come from the Python package index and models from Hugging Face. Allow extra space for packages and extraction beyond the model sizes below.
+
+| Profile | Japanese and English transcription model and revision | Size | License | Direct dependencies |
+| --- | --- | --- | --- | --- |
+| MLX | `mlx-community/whisper-large-v3-turbo` · `a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb` | 1.614 GB | Whisper MIT · conversion unspecified | `mlx-whisper==0.4.3`, `numpy==2.2.6` |
+| CUDA | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` · `0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf` | 1.622 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6`, `nvidia-cublas-cu12==12.9.3.13`, `nvidia-cudnn-cu12==9.29.0.40` |
+| CPU-Light | `Systran/faster-whisper-small` · `536b0662742c02347bc0e980a01041f333bce120` | 0.486 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6` |
+
+Python 3.14 and later use `numpy==2.3.5`. Apple Silicon selects MLX. Linux or WSL2 with an NVIDIA GPU of at least 4 GB selects CUDA. Other systems use CPU-Light. On WSL2 grant microphone access to the Windows browser. CUDA library paths apply only to the voice process.
+
+### Preinstall and remove
+
+Run the shared installer from the repository root. The first command selects the hardware profile. The second prefetches CPU-Light only.
 
 ```sh
 python3 bridge/voice_profiles.py install
 python3 bridge/voice_profiles.py install --profile CPU-Light
 ```
 
-The first command detects hardware. The second selects CPU. Both verify files against a pinned revision before publishing the model directory in the user cache. Close the dock or press Ctrl+C in the CLI to cancel. Repeat to retry. The next attempt replaces partial downloads. Use the CLI for slow downloads. Each startup checks cache ownership, file types, revision and hashes. Unverified entries, including older models without revision metadata, stop startup. Check ownership and location before moving the affected directory aside and retrying.
+Use the same Python major and minor version as the backend. Setup uses uv when available and falls back to standard venv and pip. Environments live under `~/.cache/orrery/voice/venv-<profile>-<Python version>` and models under `~/.cache/orrery/voice/<profile>`. Startup checks ownership, permissions, model revision and hashes. Invalid entries stop setup without automatic repair. To uninstall, close voice and remove the two directories shown in Details using your file manager.
 
 ## Scope
 

@@ -3,6 +3,8 @@ import asyncio
 from collections import deque
 from contextlib import suppress
 import json
+import os
+import signal
 from pathlib import Path
 import secrets
 import sys
@@ -62,31 +64,37 @@ class Gateway:
 
 async def session(ws):
     process = await asyncio.create_subprocess_exec(
-        sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "worker",
+        sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", start_new_session=True,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + IDLE_SECONDS
-    ready = False
+    ready = awaiting_install = False
 
     async def results():
-        nonlocal ready, deadline
+        nonlocal ready, deadline, awaiting_install
         while line := await process.stdout.readline():
             event = json.loads(line)
             ready = "ready" in event or "text" in event
-            if event.get("text"):
+            awaiting_install = "install" in event
+            if event.get("progress"):
+                deadline = loop.time() + 1800
+            elif event.get("ready") or event.get("text") or awaiting_install:
                 deadline = loop.time() + IDLE_SECONDS
             await ws.send_json(event)
 
     async def capture():
-        nonlocal deadline
+        nonlocal deadline, awaiting_install
         lead = deque(maxlen=10)
         audio = bytearray()
         generation = silence = 0
         paused = False
         async for message in ws:
             if message.type == WSMsgType.TEXT:
-                if message.data in ("playback", "barge_in", "playback_end"):
+                if message.data == "install" and awaiting_install:
+                    awaiting_install = False
+                    process.stdin.write(b"install\n")
+                elif message.data in ("playback", "barge_in", "playback_end"):
                     paused = message.data == "playback"
                     generation += 1
                     audio.clear()
@@ -124,7 +132,8 @@ async def session(ws):
 
     async def idle():
         while (remaining := deadline - loop.time()) > 0:
-            await asyncio.sleep(remaining)
+            # Setup may finish early and shorten a long download deadline.
+            await asyncio.sleep(min(remaining, IDLE_SECONDS))
         await ws.send_json({"error": "Voice closed after five minutes of inactivity."})
 
     tasks = [asyncio.create_task(fn()) for fn in (capture, results, idle)]
@@ -136,6 +145,6 @@ async def session(ws):
         await asyncio.gather(*tasks, return_exceptions=True)
         if process.returncode is None:
             with suppress(ProcessLookupError):
-                process.kill()
+                os.killpg(process.pid, signal.SIGKILL)
         await process.wait()
         await ws.close()

@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import orrery_backend
 import voice_gateway
 import voice_profiles
+import voice_setup
 
 
 def test_capture_frames():
@@ -169,11 +170,14 @@ def test_optional_dependencies_and_assets():
     for name in ("voice_ui.js", "voice_worklet.js"):
         assert orrery_backend.PUBLIC_FILES["/" + name] == name
         subprocess.run(["node", "--check", str(root / name)], check=True)
-    # No site packages or device probe in this child.
-    result = subprocess.run([sys.executable, "-S", "-c",
-        "import voice_profiles as p; p.detect=lambda:'CPU-Light'; p.worker()"],
-        cwd=root, capture_output=True, timeout=5, check=True)
-    assert b"Missing speech dependencies" in result.stdout
+    # No site packages or GPU probe. EOF declines setup without downloading.
+    import tempfile
+    with tempfile.TemporaryDirectory() as home:
+        result = subprocess.run([sys.executable, "-S", "voice_profiles.py", "launch",
+                                 "--profile", "CPU-Light"], input=b"", env={"HOME": home},
+                                cwd=root, capture_output=True, timeout=5, check=True)
+        assert b'"install"' in result.stdout
+        assert not list(Path(home).rglob("venv-*"))
 
 
 def test_expired_session():
@@ -194,7 +198,7 @@ def test_expired_session():
 
 
 @pytest.mark.parametrize("entry", ["root", "lock", "target", "file", "hash", "revision", "owner", "type"])
-@pytest.mark.parametrize("mode", ["install", "worker"])
+@pytest.mark.parametrize("mode", ["install", "launch"])
 def test_untrusted_cache(monkeypatch, tmp_path, entry, mode, capsys):
     root = tmp_path / "cache"
     monkeypatch.setattr(voice_profiles, "ROOT", root)
@@ -223,25 +227,22 @@ def test_untrusted_cache(monkeypatch, tmp_path, entry, mode, capsys):
         with pytest.raises(voice_profiles.UnsafeCache):
             voice_profiles.main(["install", "--profile", profile])
     else:
-        from types import SimpleNamespace
-        monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace())
-        monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=None))
-        monkeypatch.setattr(voice_profiles, "detect", lambda: profile)
-        voice_profiles.main(["worker"])
+        voice_profiles.main(["launch", "--profile", profile])
         assert "verification failed" in capsys.readouterr().out
     if entry in ("root", "lock", "target", "file"):
         assert external.exists() and path.is_symlink()
 
 
-@pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "consent"])
+@pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "consent", "setup"])
 def test_inline_consent_and_startup_cleanup(stall):
     script = """
     const assert=require('node:assert/strict');
     const controls={};
-    const get=id=>controls[id]??={focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},getContext:()=>({clearRect(){}})};
+    const get=id=>controls[id]??={rows:[],append(...items){this.rows.push(...items)},replaceChildren(){this.rows=[]},focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},getContext:()=>({clearRect(){}})};
     let deadline,stopped=false,closed=false,socketClosed=false;
     global.window=global;
-    global.document={getElementById:get};
+    global.document={getElementById:get,createElement:()=>({append(title,text){this.text=text}}),
+      createTextNode:text=>text};
     global.location={host:'fixture'};
     global.addEventListener=()=>{};
     global.matchMedia=()=>({matches:false});
@@ -253,7 +254,7 @@ def test_inline_consent_and_startup_cleanup(stall):
     global.localStorage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
     const mode=process.argv[1];
     let ws,requests=0;
-    global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
+    global.OrreryDemo={ready:Promise.resolve(),mask:s=>s.replaceAll('PrivateFolder','***')};
     global.OrreryConversationSource={Source:class{}};
     global.loadCockpitAsset=async()=>{};
     global.promptRecipients={names:[],hasRemote:()=>false};
@@ -277,7 +278,7 @@ def test_inline_consent_and_startup_cleanup(stall):
     }}});
     const ticket=process.argv[1]==='ticket';
     global.fetch=async()=>ticket?new Promise(()=>{}):{ok:true,json:async()=>({ticket:'sample'})};
-    global.WebSocket=class{constructor(){ws=this}close(){socketClosed=true}};
+    global.WebSocket=class{sent=[];constructor(){ws=this}send(s){this.sent.push(s)}close(){socketClosed=true}};
     require('./voice_ui.js');
     const click=name=>get('voice'+name).onclick({stopPropagation(){}});
     click('Start');
@@ -290,7 +291,24 @@ def test_inline_consent_and_startup_cleanup(stall):
     setImmediate(async()=>{
       assert.equal(requests,1);
       assert.equal(stopped,false);
-      if(mode==='connect'||mode==='consent'){
+      if(mode==='setup'){
+        const send=event=>ws.onmessage({data:JSON.stringify(event)});
+        send({details:{profile:'CPU-Light',size:500000000,repo:'fixture',revision:'r',
+          license:'MIT',packages:['fixture==1'],model:'PrivateFolder/model',venv:'PrivateFolder/env'}});
+        send({install:'800 MB'});
+        assert.equal(get('voiceAllow').textContent,'Install & Start');
+        assert.equal(get('voiceDetails').hidden,false);
+        assert.ok(!JSON.stringify(get('voiceFacts').rows).includes('PrivateFolder'));
+        assert.deepEqual(ws.sent,[]);
+        click('Allow');
+        assert.deepEqual(ws.sent,['install']);
+        send({progress:'Installing speech packages'});
+        assert.equal(get('voiceStatus').textContent,'Installing speech packages');
+        send({ready:'CPU-Light'});
+        assert.equal(get('voiceStatus').textContent,'Listening');
+        assert.equal(get('voiceDetails').hidden,false);
+        click('Close');
+      }else if(mode==='connect'||mode==='consent'){
         ws.onmessage({data:JSON.stringify({ready:'CPU-Light'})});
         if(mode==='consent'){
           assert.equal(get('voiceStatus').textContent,'Listening');
@@ -315,3 +333,75 @@ def test_inline_consent_and_startup_cleanup(stall):
     });
     """
     subprocess.run(["node", "-e", script, stall], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+@pytest.mark.parametrize("profile", ["MLX", "CUDA", "CPU-Light"])
+def test_private_install_and_manifest(tmp_path, monkeypatch, profile):
+    root = tmp_path / "voice"
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    details = voice_profiles.details(profile)
+    repo, revision, files = voice_profiles.MANIFEST[profile]
+    assert details["repo"] == repo and details["revision"] == revision
+    assert details["size"] == sum(item[0] for item in files.values())
+    assert all("==" in spec for spec in details["packages"])
+    assert details["model"].startswith("~/") and details["venv"].startswith("~/")
+    for doc in ("docs/voice.md", "docs/en/voice.md"):
+        text = (Path(__file__).resolve().parents[2] / doc).read_text()
+        row = next(line for line in text.splitlines() if line.startswith(f"| {profile} |"))
+        for value in (repo, revision, details["license"], f'{details["size"]/1e9:.3f}', *details["packages"]):
+            assert value in (text if value == "numpy==2.3.5" else row)
+
+    body = b"model"
+    monkeypatch.setitem(voice_profiles.MANIFEST, profile, ("fixture", "revision", {
+        "data": (len(body), hashlib.sha256(body).hexdigest())}))
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(body))
+    calls = []
+    def build(folder, selected, progress):
+        calls.append(selected)
+        folder.mkdir(mode=0o700)
+        (folder / ".packages").write_bytes(voice_setup.fingerprint(selected))
+        (folder / ".packages").chmod(0o600)
+    monkeypatch.setattr(voice_setup, "build", build)
+    monkeypatch.setattr(voice_setup, "probe", lambda *args: True)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    assert voice_profiles.provision(profile, True)
+    voice_profiles.main(["install", "--profile", profile])
+    assert calls == [profile]
+    folder = voice_setup.environment(root, profile)
+    folder.chmod(0o755)
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        voice_profiles.provision(profile, False)
+    outside = tmp_path / "outside"
+    folder.rename(outside)
+    folder.symlink_to(outside)
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        voice_profiles.provision(profile, False)
+    assert (outside / ".packages").exists()
+
+
+def test_wsl_wheels(tmp_path, monkeypatch):
+    wsl = tmp_path / "wsl"
+    wsl.mkdir()
+    monkeypatch.setattr(voice_setup, "WSL_LIB", wsl)
+    monkeypatch.setattr(voice_profiles.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(voice_profiles.shutil, "which", lambda name: None)
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    def smi(command, **kwargs):
+        assert command[0] == str(wsl / "nvidia-smi")
+        return b"6144"
+    monkeypatch.setattr(subprocess, "check_output", smi)
+    assert voice_profiles.detect() == "CUDA"
+    folder = tmp_path / "env"
+    folder.mkdir(mode=0o700)
+    (folder / "bin").mkdir(mode=0o700)
+    for path in ("pyvenv.cfg", "bin/python"):
+        (folder / path).touch(mode=0o600)
+    for name in ("cublas", "cudnn"):
+        assert any(p.startswith(f"nvidia-{name}-cu12==") for p in voice_setup.PACKAGES["CUDA"])
+        current = folder
+        for item in ("lib", f"python{sys.version_info.major}.{sys.version_info.minor}",
+                     "site-packages", "nvidia", name, "lib"):
+            current /= item
+            current.mkdir(mode=0o700, exist_ok=True)
+    _, env = voice_setup.runtime(folder, "CUDA")
+    assert all(path in env["LD_LIBRARY_PATH"] for path in ("cublas/lib", "cudnn/lib", str(wsl)))

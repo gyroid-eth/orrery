@@ -1,5 +1,6 @@
 """Optional offline speech recognizer. Run this file with 'install' to prefetch."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -8,7 +9,10 @@ import platform
 import shutil
 import stat
 import subprocess
+import sys
 import urllib.request
+
+import voice_setup as setup
 
 ROOT = Path.home() / ".cache" / "orrery" / "voice"
 MANIFEST = {
@@ -36,8 +40,9 @@ def detect():
     if platform.system() == "Darwin" and platform.machine() == "arm64":
         return "MLX"
     try:
+        smi = shutil.which("nvidia-smi") or str(setup.WSL_LIB / "nvidia-smi")
         memory = subprocess.check_output(
-            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+            [smi, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
             timeout=2, stderr=subprocess.DEVNULL)
         if int(memory.splitlines()[0]) >= 4096 and os.environ.get("CUDA_VISIBLE_DEVICES") != "":
             return "CUDA"
@@ -97,45 +102,55 @@ def validate(target, revision, required):
             verify(src, entry)
 
 
-def install(profile):
+@contextmanager
+def installation_lock():
     import fcntl
 
-    repo, revision, required = MANIFEST[profile]
-    target = ROOT / profile
     try:
         ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-        check_entry(ROOT.lstat(), directory=True)
+        setup.private(ROOT)
         lock_path = ROOT / ".install.lock"
         if os.path.lexists(lock_path):
             check_entry(lock_path.lstat())
         lock = checked_file(lock_path, create=True)
-    except OSError as exc:
+    except (OSError, setup.UnsafeEnvironment) as exc:
         raise UnsafeCache("Invalid cache or lock") from exc
     with lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if os.path.lexists(target):
-            try:
-                validate(target, revision, required)
-            except OSError as exc:
-                raise UnsafeCache("Unreadable cached model") from exc
-            return target
-        staging = ROOT / (profile + ".partial")
-        if os.path.lexists(staging):
-            check_entry(staging.lstat(), directory=True)
-            shutil.rmtree(staging)
-        staging.mkdir(mode=0o700)
+        yield
+
+
+def install(profile):
+    with installation_lock():
+        return model(profile)
+
+
+def model(profile):
+    repo, revision, required = MANIFEST[profile]
+    target = ROOT / profile
+    if os.path.lexists(target):
         try:
-            base = f"https://huggingface.co/{repo}/resolve/{revision}/"
-            for name, entry in required.items():
-                with urllib.request.urlopen(base + name, timeout=45) as src, (staging / name).open("xb") as dest:
-                    os.fchmod(dest.fileno(), 0o600)
-                    verify(src, entry, dest)
-            with (staging / ".revision").open("xb") as marker:
-                os.fchmod(marker.fileno(), 0o600)
-                marker.write(revision.encode())
-            staging.rename(target)
-        finally:
-            shutil.rmtree(staging, ignore_errors=True)
+            validate(target, revision, required)
+        except OSError as exc:
+            raise UnsafeCache("Unreadable cached model") from exc
+        return target
+    staging = ROOT / (profile + ".partial")
+    if os.path.lexists(staging):
+        check_entry(staging.lstat(), directory=True)
+        shutil.rmtree(staging)
+    staging.mkdir(mode=0o700)
+    try:
+        base = f"https://huggingface.co/{repo}/resolve/{revision}/"
+        for name, entry in required.items():
+            with urllib.request.urlopen(base + name, timeout=45) as src, (staging / name).open("xb") as dest:
+                os.fchmod(dest.fileno(), 0o600)
+                verify(src, entry, dest)
+        with (staging / ".revision").open("xb") as marker:
+            os.fchmod(marker.fileno(), 0o600)
+            marker.write(revision.encode())
+        staging.rename(target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     return target
 
 
@@ -144,12 +159,12 @@ def recognizer(profile):
 
     if profile == "MLX":
         import mlx_whisper
-        path = str(install(profile))
+        path = str(ROOT / profile)
         recognize = lambda samples: mlx_whisper.transcribe(samples, path_or_hf_repo=path)["text"]
     else:
         from faster_whisper import WhisperModel
         gpu = profile == "CUDA"
-        model = WhisperModel(str(install(profile)), device="cuda" if gpu else "cpu",
+        model = WhisperModel(str(ROOT / profile), device="cuda" if gpu else "cpu",
                              compute_type="int8_float16" if gpu else "int8", local_files_only=True)
         def recognize(samples):
             segments, _ = model.transcribe(samples, beam_size=1, vad_filter=True)
@@ -157,46 +172,103 @@ def recognizer(profile):
     return lambda pcm: recognize(np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768).strip()
 
 
-def worker():
-    import sys
-    profile = detect()
-    while True:
-        try:
-            print(json.dumps({"loading": profile}), flush=True)
-            transcribe = recognizer(profile)
-            print(json.dumps({"ready": profile}), flush=True)
-            while line := sys.stdin.buffer.readline():
-                generation, length = map(int, line.split())
-                pcm = sys.stdin.buffer.read(length)
-                text = transcribe(pcm)
-                print(json.dumps({"generation": generation, "text": text}), flush=True)
-            return
-        except UnsafeCache:
-            print('{"error":"Model verification failed · Use text"}', flush=True)
-            return
-        except Exception as exc:
-            if profile == "CPU-Light":
-                if isinstance(exc, ImportError):
-                    reason = "Missing speech dependencies"
-                elif isinstance(exc, OSError):
-                    reason = "Check model download and storage"
-                else:
-                    reason = "Could not load or run speech model"
-                print(json.dumps({"error": reason + " · Use text"}), flush=True)
-                return
-            profile = "CPU-Light"
-            print('{"fallback":"Accelerator unavailable. Switching to CPU-Light."}', flush=True)
+def details(profile):
+    repo, revision, required = MANIFEST[profile]
+    return {
+        "profile": profile, "repo": repo, "revision": revision,
+        "size": sum(size for size, _ in required.values()),
+        "license": "Whisper MIT · conversion unspecified" if profile == "MLX" else "MIT",
+        "packages": setup.PACKAGES[profile], "download": setup.DOWNLOAD[profile],
+        "model": "~/.cache/orrery/voice/" + profile,
+        "venv": "~/.cache/orrery/voice/" + setup.environment(ROOT, profile).name,
+    }
+
+
+def emit(**data):
+    print(json.dumps(data), flush=True)
+
+
+def provision(profile, interactive):
+    folder = setup.environment(ROOT, profile)
+
+    def progress(message):
+        if interactive:
+            emit(progress=message)
+        else:
+            print(message, flush=True)
+
+    if interactive:
+        emit(details=details(profile))
+    progress("Checking voice setup")
+    with installation_lock():
+        present = os.path.lexists(ROOT / profile)
+        if present:
+            model(profile)
+        installed = setup.installed(folder, profile)
+    if not present or not installed:
+        if interactive:
+            emit(install=setup.DOWNLOAD[profile])
+            if sys.stdin.buffer.readline() != b"install\n":
+                return False
+        progress("Preparing voice setup")
+        with installation_lock():
+            if not installed and not setup.installed(folder, profile):
+                setup.build(folder, profile, progress)
+            if not present:
+                progress("Downloading and verifying model")
+                model(profile)
+    return True
+
+
+def launch(profile):
+    if not provision(profile, True):
+        return
+    python, env = setup.runtime(setup.environment(ROOT, profile), profile)
+    emit(loading=profile)
+    os.execve(python, [python, "-s", str(Path(__file__).resolve()), "worker", "--profile", profile], env)
+
+
+def worker(profile):
+    try:
+        transcribe = recognizer(profile)
+    except Exception:
+        if profile == "CPU-Light":
+            raise
+        emit(fallback="Accelerator unavailable. Switching to CPU-Light.")
+        launch("CPU-Light")
+        return
+    emit(ready=profile)
+    while line := sys.stdin.buffer.readline():
+        generation, length = map(int, line.split())
+        pcm = sys.stdin.buffer.read(length)
+        emit(generation=generation, text=transcribe(pcm))
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install", "worker"])
+    parser.add_argument("action", choices=["install", "launch", "worker"])
     parser.add_argument("--profile", choices=MANIFEST)
     args = parser.parse_args(argv)
-    if args.action == "install":
-        print(install(args.profile or detect()))
-    else:
-        worker()
+    profile = args.profile or detect()
+    old = os.umask(0o077)
+    try:
+        if args.action == "install":
+            provision(profile, False)
+            print(ROOT / profile)
+        elif args.action == "launch":
+            launch(profile)
+        else:
+            worker(profile)
+    except (UnsafeCache, setup.UnsafeEnvironment):
+        if args.action == "install":
+            raise
+        emit(error="Voice cache verification failed · Use text")
+    except Exception:
+        if args.action == "install":
+            raise
+        emit(error="Voice setup failed · Check storage and network, then retry")
+    finally:
+        os.umask(old)
 
 
 if __name__ == "__main__":

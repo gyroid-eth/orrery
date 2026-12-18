@@ -8,18 +8,30 @@ Cockpit でローカルのエージェントを 1 つ選び、入力欄のマイ
 - ×、マイク、または再生していないときの Esc で閉じます。下書きと宛先は残ります。端末を切り替える前に閉じてください。
 - Demo は画面表示だけをマスクします。実マイクと原文の送信は継続し、読み上げを有効にした場合も音声には伏せ字が掛かりません。画面共有時は音声の共有範囲にも注意してください。
 
-## 初回準備
+## 初回セットアップ
 
-バックエンドと同じ Python 環境に CPU または CUDA 用の `faster-whisper`、Apple Silicon 用の `mlx-whisper` を任意で導入します。Apple Silicon で CPU 退避も使う場合は両方必要です。Windows では WSL2 側に導入し、マイクは Windows 側のブラウザに許可します。
+マイクの送信に同意すると、必要な部品とモデルを調べます。未導入なら容量の目安が表示されます。**Install & Start** で専用の Python 環境を作り、パッケージとモデルを取得して Listening に進みます。Cancel で見送り、導入中は × で中断できます。再試行はマイクから行います。音声を使わなければ環境作成もダウンロードもありません。
 
-初回 ON 時に必要なモデルを Hugging Face から取得します。CPU-Light は約 0.49 GB、MLX と CUDA は各約 1.62 GB で、CPU 退避を含め最大約 2.2 GB です。手動で先に取得する場合はリポジトリ直下で次を実行します。
+導入前と利用中に **Details** を開くと、選ばれたプロファイル、保存先、送信範囲を確認できます。音声の認識処理は端末内で行い、確定テキストを選択先のプロバイダへ送ります。パッケージは Python パッケージ索引、モデルは Hugging Face から取得します。表の容量はモデルのみで、実際には依存部品と展開用の空き容量も必要です。
+
+| プロファイル | 日英文字起こしモデル・固定リビジョン | 容量 | ライセンス | 直接導入するパッケージ |
+| --- | --- | --- | --- | --- |
+| MLX | `mlx-community/whisper-large-v3-turbo` · `a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb` | 1.614 GB | Whisper MIT · conversion unspecified | `mlx-whisper==0.4.3`, `numpy==2.2.6` |
+| CUDA | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` · `0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf` | 1.622 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6`, `nvidia-cublas-cu12==12.9.3.13`, `nvidia-cudnn-cu12==9.29.0.40` |
+| CPU-Light | `Systran/faster-whisper-small` · `536b0662742c02347bc0e980a01041f333bce120` | 0.486 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6` |
+
+Python 3.14 以降は `numpy==2.3.5` を使用します。Apple Silicon は MLX、Linux・WSL2 の NVIDIA GPU（4 GB 以上）は CUDA、それ以外は CPU-Light です。WSL2 の場合は Windows ブラウザにマイクを許可します。CUDA ライブラリのパスは音声プロセスだけに設定します。
+
+### 事前導入と削除
+
+リポジトリ直下で同じインストーラを呼び出せます。1 行目は自動選択、2 行目は CPU 版のみの事前取得です。
 
 ```sh
 python3 bridge/voice_profiles.py install
 python3 bridge/voice_profiles.py install --profile CPU-Light
 ```
 
-1 行目は自動選択、2 行目は CPU 用です。固定リビジョンの各ファイルを照合し、ユーザーキャッシュにまとめて公開します。中断は × または CLI の Ctrl+C、再試行は同じ操作です。未完了分は次回取得時に作り直します。取得が長引く場合は CLI を使ってください。起動ごとに既存モデルの所有者、ファイル種別、リビジョン、ハッシュを検証します。検証に失敗した場合は自動修復しません。旧版のリビジョン記録がないモデルも対象です。キャッシュの所有者と配置を確認し、該当ディレクトリを退避してから再取得してください。
+バックエンドと同じ Python のメジャー・マイナーバージョンを使ってください。uv がないときは標準の venv と pip を使います。環境は `~/.cache/orrery/voice/venv-<profile>-<Python版>`、モデルは `~/.cache/orrery/voice/<profile>` です。起動時は所有者、権限、モデルのリビジョンとハッシュを確認し、検証失敗時は自動修復しません。削除するには音声を閉じて、Details のモデルと専用環境の 2 フォルダをファイル管理アプリから削除します。
 
 ## 動作範囲
 
