@@ -238,3 +238,23 @@ def build(folder, profile, progress):
         if os.path.lexists(folder):
             raise UnsafeEnvironment("Voice environment already exists")
         partial.rename(folder)
+
+
+def speech_snapshot(folder, root, models, tools):
+    """Check the private tree and detect replacements since the pinned hash check."""
+    private(root)
+    private(folder)
+    if set(os.listdir(folder)) != set(tools) | {".revision"}:
+        raise UnsafeEnvironment("Unexpected speech runtime files")
+    paths = [folder / name for name in (*tools, ".revision")]
+    for name, (_, _, files) in models.items():
+        private(root / name)
+        if set(os.listdir(root / name)) != set(files) | {".revision"}:
+            raise UnsafeEnvironment("Unexpected speech model files")
+        paths.extend(root / name / f for f in (*files, ".revision"))
+    result = []
+    for path in paths:
+        info = path.lstat()
+        check_entry(info)
+        result.append((info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size))
+    return result

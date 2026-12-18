@@ -50,6 +50,9 @@ def test_capture_frames():
       node.process([[new Float32Array(rate/50)]]);
       assert.equal(frames.at(-1).generation,2);
       assert.equal(frames.at(-1).level,0);
+      node.port.onmessage({data:{generation:3,paused:false,listening:true}});
+      node.process([[echo]]);
+      assert.equal(frames.at(-1).generation,3);
     }
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
@@ -273,7 +276,10 @@ def test_macos_microphone_entitlement():
 
 @pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "toggles", "setup",
                                    "NotAllowedError", "NotFoundError", "NotReadableError",
-                                   "worklet", "session", "startup", "captions"])
+                                   "worklet", "session", "startup", "captions", "talk-codex-lost",
+                                   *[f"talk-{program}-{route}" for program in
+                                     ("claude", "codex", "dsh", "hermes", "antigravity")
+                                     for route in ("local", "tab", "party")]])
 def test_direct_toggles_and_startup_cleanup(stall):
     script = """
     const assert=require('node:assert/strict');
@@ -314,7 +320,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
       async resume(){if(mode==='startup')fail('NotAllowedError')}
       async close(){closed=true}
     };
-    global.AudioWorkletNode=class{port={postMessage(){}};connect(){}disconnect(){}};
+    global.AudioWorkletNode=class{port={postMessage(){}};connect(){global.voiceNode=this}disconnect(){}};
     const track={stop(){stopped=true}};
     Object.defineProperty(global,'navigator',{value:{mediaDevices:{
       getUserMedia:async()=>{requests++;if(mode.startsWith('Not'))fail(mode);return {getTracks:()=>[track],getAudioTracks:()=>[track]}}
@@ -343,7 +349,85 @@ def test_direct_toggles_and_startup_cleanup(stall):
       }
       assert.equal(requests,1);
       assert.equal(stopped,false);
-      if(mode==='captions'){
+      if(mode.startsWith('talk-')){
+        const [_,program,route]=mode.split('-'),peer=route!=='local';
+        global.crypto??=require('node:crypto').webcrypto;
+        global.promptBusy=false;
+        global.pendingAgentAction=global.inspectPrompt=()=>false;
+        global.readerApproval=global.readerReply=null;
+        global.composerVocabulary=global.remoteVocabulary=()=>({program});
+        global.promptInput={value:'draft'};
+        global.currentAgentNamed=()=>({running:true,program,provider:'local'});
+        const tab={name:'Fixture',machine:'peer',key:'peer-key',agent:currentAgentNamed()};
+        if(route==='party'){
+          promptRecipients.hasRemote=()=>true;
+          promptRecipients.selectedParties=()=>[{isLocal:false}];
+          global.remoteTabForParty=()=>tab;
+        }else if(peer)global.activeRemoteTab=()=>tab;
+        let sent='',sends=0,source;
+        const run=async text=>{sends++;sent=text;return [{status:'accepted'}]};
+        global.sendPreparedPrompt=async(records,text)=>{assert.ok(!peer);return run(text)};
+        global.acquireRemoteTerminalSession=async()=>({});
+        global.relayRemotePrompt=async(t,{draft,stillValid})=>{
+          assert.equal(t,tab);assert.ok(stillValid());await run(draft);return {ok:true}
+        };
+        const events=()=>[{kind:'text',role:'user',id:'q',text:sent},
+          {kind:'text',role:'assistant',id:'a',text:'PrivateFolder passed.'}];
+        OrreryConversationSource.Source.prototype.read=async()=>({after:'cursor',events:sent?events():[]});
+        global.fetch=async url=>{
+          assert.ok(url.endsWith('/peer-relay/peer/view/conversation?name=Fixture'));
+          const first={id:sent&&route==='lost'?'lost':'anchor',kind:'text',role:'assistant',text:'old'};
+          return {ok:true,json:async()=>({ok:true,events:sent?[first,...events()]:[first]})};
+        };
+        AudioContext.prototype.decodeAudioData=async()=>({});
+        AudioContext.prototype.createBufferSource=()=>source={connect(){},start(){},stop(){this.stopped=true}};
+        const emit=event=>ws.onmessage({data:JSON.stringify(event)});
+        ws.readyState=1;
+        emit({ready:'CPU-Light'});
+        click('Talk');
+        assert.deepEqual(ws.sent,['barge_in','tts:on']);
+        emit({tts:'install'});
+        click('Proceed');
+        assert.equal(ws.sent.at(-1),'tts:install');
+        emit({tts:'ready'});
+        emit({generation:1,text:'Review'});
+        await new Promise(setImmediate);
+        assert.ok(sent.startsWith('Review [Voice '));
+        assert.equal(sends,1);
+        assert.equal(promptInput.value,'draft');
+        if(route==='lost'){
+          assert.equal(ws.sent.at(-1),'tts:off');
+          assert.equal(get('voiceDict')['aria-pressed'],'true');
+        }else{
+          assert.equal(ws.sent.at(-1),'tts:say:PrivateFolder passed.');
+          emit({generation:2,tts:'audio',caption:'PrivateFolder passed.'});
+          const data=new ArrayBuffer(8);
+          new DataView(data).setUint32(0,2);
+          ws.onmessage({data});
+          await new Promise(setImmediate);
+          assert.equal(get('voiceCaption').textContent,'*** passed.');
+          assert.equal(get('voiceStatus').textContent,'Speaking');
+          if(route==='tab'){
+            global.document.hidden=true;
+            const frame={level:0.08,generation:2,pcm:new ArrayBuffer(641)};
+            voiceNode.port.onmessage({data:frame});
+            assert.ok(!source.stopped);
+            voiceNode.port.onmessage({data:frame});
+            assert.deepEqual(ws.sent.splice(-2),[frame.pcm,frame.pcm]);
+          }else get('voiceDock').onclick({target:{closest:()=>false}});
+          assert.ok(source.stopped);
+          source.onended();
+          ws.onmessage({data});
+          await new Promise(setImmediate);
+          assert.equal(ws.sent.at(-1),'barge_in');
+          assert.equal(get('voiceStatus').textContent,'Listening');
+          click('Dict');
+          assert.equal(get('voiceAuto')['aria-pressed'],'false');
+          assert.equal(get('voicePlay')['aria-pressed'],'false');
+          assert.equal(ws.sent.at(-1),'tts:off');
+        }
+        click('Close');
+      }else if(mode==='captions'){
         ws.onmessage({data:JSON.stringify({ready:'CPU-Light'})});
         let inputs=0;
         global.promptInput={value:'Draft',dispatchEvent:e=>{assert.equal(e.type,'input');inputs++}};
@@ -905,3 +989,127 @@ def test_reset_keeps_worker_busy_until_obsolete_result_arrives():
     assert turns.advance().startswith(b"1 9599360 ")
     turns.resolve({"generation": 1, "text": "current"})
     assert turns.advance() == {"generation": 1, "text": "current"}
+
+
+def test_speech_sentences_skip_markup_and_code():
+    import voice_tts
+    text = "**Done**. [Next](https://example.invalid) \u3067\u3059\u3002 `skip`\n```py\nsecret()\n```"
+    assert list(voice_tts.sentences(text)) == ["Done.", "Next \u3067\u3059\u3002"]
+    assert not list(voice_tts.sentences("```unclosed"))
+    assert all(len(s) <= 180 for s in voice_tts.sentences("a" * 480))
+
+
+@pytest.mark.parametrize("failure", ["archive", "executable", "model", "symlink", "replace", "none"])
+def test_speech_install_checks(tmp_path, monkeypatch, failure):
+    import tarfile
+    import voice_tts as tts
+
+    def pin(data):
+        return len(data), hashlib.sha256(data).hexdigest()
+
+    archive = io.BytesIO()
+    executable = b"runtime"
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        member = tarfile.TarInfo("bundle/ptts")
+        member.size = len(executable)
+        tar.addfile(member, io.BytesIO(executable))
+    data = archive.getvalue()
+    root = tmp_path / "voice"
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    monkeypatch.setattr(tts, "TOOLS", {"ptts": ("bundle.tar.gz", pin(data),
+                        pin(b"changed" if failure == "executable" else executable))})
+    models = {"Phonon": ("fixture", "pinned", {"weights": pin(b"model")})}
+    monkeypatch.setattr(tts, "MODELS", models)
+    monkeypatch.setattr(voice_profiles, "MANIFEST", models)
+    requests = []
+
+    def fetch(url, **_):
+        requests.append(url)
+        if url == "bundle.tar.gz":
+            return io.BytesIO(b"wrong" if failure == "archive" else data)
+        return io.BytesIO(b"wrong" if failure == "model" else b"model")
+
+    monkeypatch.setattr(tts.urllib.request, "urlopen", fetch)
+    assert tts.prepare(voice_profiles, False) is None and not requests
+    if failure in ("archive", "executable", "model"):
+        with pytest.raises(voice_profiles.UnsafeCache):
+            tts.prepare(voice_profiles, True)
+        return
+    snapshot = tts.prepare(voice_profiles, True)
+    assert tts.prepare(voice_profiles, False) == snapshot
+    assert len(requests) == 2
+    if failure == "none":
+        return
+    entry = root / tts.BIN / "ptts"
+    if failure == "symlink":
+        external = tmp_path / "external"
+        entry.rename(external)
+        entry.symlink_to(external)
+    else:
+        entry.write_bytes(b"changed")
+    with pytest.raises(voice_profiles.UnsafeCache):
+        tts.prepare(voice_profiles, False)
+    with pytest.raises(voice_profiles.UnsafeCache):
+        tts.synthesize(root, tmp_path, snapshot, "Hello")
+    assert entry.exists()
+
+
+def test_converse_gateway_idle_reaps_both_workers(monkeypatch):
+    async def run():
+        gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
+                                        orrery_backend.BackendActivity().prepare_websocket)
+        app = web.Application()
+        app.router.add_post("/voice/session", gateway.issue)
+        app.router.add_get("/voice/ws", gateway.connect)
+        children = []
+        spawn = asyncio.create_subprocess_exec
+
+        async def fixture(*args, **kwargs):
+            if "launch" in args:
+                script = 'import time;print(\'{"ready":"CPU-Light"}\');time.sleep(20)'
+            else:
+                script = """
+import json,sys,time
+print(json.dumps(dict(tts="install")))
+assert input()=="install"
+print(json.dumps(dict(tts="ready")))
+for line in sys.stdin:
+    generation,text=json.loads(line)
+    if text=="old":
+        time.sleep(.08)
+    print(json.dumps(dict(tts="audio",length=3,generation=generation,caption=text)))
+    sys.stdout.buffer.write(b"wav")
+    sys.stdout.buffer.flush()
+"""
+            child = await spawn(sys.executable, "-u", "-c", script, **kwargs)
+            children.append(child)
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
+        assert voice_gateway.IDLE_SECONDS == 300
+        monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 1)
+        async with TestClient(TestServer(app)) as client:
+            headers = {"Origin": str(client.make_url("/")).rstrip("/")}
+            ticket = await (await client.post("/voice/session", headers=headers)).json()
+            ws = await client.ws_connect("/voice/ws", headers=headers)
+            await ws.send_str(ticket["ticket"])
+            assert "ready" in await ws.receive_json()
+            assert len(children) == 1
+            await ws.send_str("tts:on")
+            assert (await ws.receive_json())["tts"] == "install"
+            await ws.send_str("tts:install")
+            assert (await ws.receive_json())["tts"] == "ready"
+            await ws.send_str("playback")
+            await ws.send_str("tts:say:old")
+            await asyncio.sleep(.03)
+            await ws.send_str("barge_in")
+            await ws.send_str("playback")
+            await ws.send_str("tts:say:new")
+            assert (await ws.receive_json())["caption"] == "new"
+            assert await ws.receive_bytes() == (3).to_bytes(4, "big") + b"wav"
+            assert "error" in await asyncio.wait_for(ws.receive_json(), 3)
+            await ws.close()
+            assert len(children) == 2
+            for child in children:
+                await asyncio.wait_for(child.wait(), 2)
+    asyncio.run(run())

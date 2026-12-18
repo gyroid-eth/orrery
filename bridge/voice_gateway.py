@@ -10,6 +10,7 @@ from pathlib import Path
 import secrets
 import sys
 import time
+import tempfile
 
 from aiohttp import web, WSMsgType
 
@@ -213,17 +214,95 @@ async def session(ws, *, cpu=False):
             else:
                 await ws.send_json(event)
 
+    speech_task = None
+    speech_input = asyncio.Queue(maxsize=1)
+
+    async def speech(epoch):
+        nonlocal deadline
+        from voice_setup import clean_env
+        # Only one sentence is requested at a time. A cancelled generation can
+        # finish inference, but its audio must never reach the next player.
+        with tempfile.TemporaryDirectory(prefix="voice-") as cwd:
+            child = await asyncio.create_subprocess_exec(
+                sys.executable, "-B", "-s", str(Path(__file__).with_name("voice_tts.py")),
+                cwd=cwd, env=clean_env(), start_new_session=True, stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            try:
+                async def receive():
+                    return json.loads(await child.stdout.readline())
+
+                event = await receive()
+                if event["tts"] == "install":
+                    await ws.send_json(dict(event, epoch=epoch))
+                    if await speech_input.get() != "tts:install":
+                        raise ValueError
+                    deadline = loop.time() + 1800
+                    child.stdin.write(b"install\n")
+                    event = await receive()
+                if event["tts"] != "ready":
+                    raise ValueError
+                deadline = loop.time() + IDLE_SECONDS
+                await ws.send_json(dict(event, epoch=epoch))
+                while True:
+                    generation, text = await speech_input.get()
+                    if generation != turns.generation:
+                        continue
+                    child.stdin.write(json.dumps([generation, text]).encode() + b"\n")
+                    await asyncio.wait_for(child.stdin.drain(), DRAIN_SECONDS)
+                    event = await receive()
+                    if event["tts"] == "audio":
+                        audio = await child.stdout.readexactly(event["length"])
+                        if generation == turns.generation:
+                            await ws.send_json(event)
+                            await ws.send_bytes(generation.to_bytes(4, "big") + audio)
+                    elif generation == turns.generation:
+                        await ws.send_json(event)
+            finally:
+                with suppress(ProcessLookupError):
+                    os.killpg(child.pid, signal.SIGKILL)
+                await child.communicate()
+
+    async def supervise(epoch):
+        nonlocal deadline
+        try:
+            await speech(epoch)
+        except Exception:
+            deadline = loop.time() + IDLE_SECONDS
+            await ws.send_json({"tts": "failed", "epoch": epoch})
+
+    async def stop_speech():
+        nonlocal speech_task, deadline
+        if speech_task:
+            speech_task.cancel()
+            await asyncio.gather(speech_task, return_exceptions=True)
+            speech_task = None
+            deadline = loop.time() + IDLE_SECONDS
+        if not speech_input.empty():
+            speech_input.get_nowait()
+
     async def capture():
-        nonlocal deadline, awaiting_install
+        nonlocal deadline, awaiting_install, speech_task
         paused = False
         async for message in ws:
             if message.type == WSMsgType.TEXT:
                 if message.data == "install" and awaiting_install:
                     awaiting_install = False
                     process.stdin.write(b"install\n")
+                elif ready and message.data == "tts:on" and not speech_task:
+                    speech_task = asyncio.create_task(supervise(turns.generation))
+                elif message.data == "tts:off":
+                    await stop_speech()
+                elif speech_task and message.data == "tts:install":
+                    speech_input.put_nowait(message.data)
+                elif speech_task and paused and message.data.startswith("tts:say:"):
+                    speech_input.put_nowait((turns.generation, message.data[8:1808]))
+                elif speech_task and paused and message.data == "tts:next":
+                    speech_input.put_nowait((turns.generation, None))
                 elif message.data in ("playback", "barge_in", "playback_end"):
                     paused = message.data == "playback"
                     turns.reset()
+                    if not speech_input.empty():
+                        speech_input.get_nowait()
                 elif message.data in ("language:ja", "language:en", "language:auto"):
                     turns.language = message.data.split(":")[1]
                 elif message.data == "reply":
@@ -255,6 +334,7 @@ async def session(ws, *, cpu=False):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await stop_speech()
         if process.returncode is None:
             with suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)

@@ -1133,6 +1133,18 @@
   #voiceSession{min-width:0;min-height:0}
   #voiceLine,#voiceState{display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0}
   #voiceState{flex-wrap:wrap;overflow-wrap:anywhere;row-gap:0;flex:1}
+  #voiceModes{display:flex;flex:none;border-radius:10px;background:var(--panel);padding:2px}
+  #voiceModes button{display:grid;place-items:center;background:none;color:var(--ink-dim);border:none;
+    width:30px;height:30px;border-radius:8px;padding:0;cursor:pointer}
+  #voiceModes svg{width:17px;height:17px;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.7;fill:none}
+  #voiceModes button[aria-pressed=true]{color:var(--amber);background:rgb(var(--theme-accent-rgb)/.12)}
+  #voiceDock[data-converse]:not([hidden]){color:#8ce0cc;border-color:#8ce0cc55;background:linear-gradient(120deg,#294039,#171e23)}
+  #voiceDock[data-converse] #voiceTalk{color:inherit;background:#8ce0cc22}
+  #voiceDock[data-converse] #voiceStatus{color:inherit}
+  @media(prefers-reduced-motion:no-preference){
+    #voiceModes button[aria-pressed=true]{animation:voice-key-in 190ms ease-out}
+    @keyframes voice-key-in{from{transform:scale(.85);opacity:.6}65%{transform:scale(1.05)}to{transform:none;opacity:1}}
+  }
   #voicePicker{position:relative;flex:none}
   #voiceInfo,#voiceLanguage,#voiceOptions button{display:flex;align-items:center;justify-content:space-between;
     gap:5px;min-height:32px;cursor:pointer;color:inherit;border:1px solid transparent;border-radius:8px;
@@ -1159,9 +1171,12 @@
   #voiceCaption:empty{display:none}
   #voiceWave{display:block;width:100%;height:52px}
   @container(max-width:365px){
-    #voiceLine,#voiceState{gap:4px;font-size:12px}
+    #voiceLine,#voiceState{gap:2px;font-size:11px}
+    #voiceProfile{display:none}
+    #voiceModes button{width:26px;height:28px}
+    #voiceLine #voiceLanguage{min-width:43px;gap:1px}
     #voiceInfo{font-size:10px;gap:3px}
-    #voiceLanguage{min-width:54px;padding:0 4px}
+    #voiceLanguage{padding:0 3px}
     #voiceLine .oc-btn{--oc-size:28px}
     #voiceCaption{font-size:16px}
     #voiceWave{height:42px}
@@ -2276,6 +2291,14 @@
             </div>
             <div id="voiceSession">
             <div id="voiceLine">
+              <div id="voiceModes" role="group" aria-label="Voice mode">
+                <button id="voiceDict" type="button" title="Dictation" aria-label="Dictation" aria-pressed="true">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13M3 10h9M3 15h5M11 20l1-4 8-8 3 3-8 8z"/></svg>
+                </button>
+                <button id="voiceTalk" type="button" title="Converse · Send and speak replies" aria-label="Converse · Send and speak replies" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h15v9H8l-5 4zM11 17h5l5 4V9"/></svg>
+                </button>
+              </div>
               <div id="voiceState">
                 <span id="voiceStatus" role="status"></span>
                 <button id="voiceInfo" type="button" title="Model and package details" aria-label="Model and package details" aria-controls="voiceDetails" aria-expanded="false" hidden>
@@ -17872,7 +17895,7 @@ function remoteQueueRequest(base,session,action,text){
   return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json'},
     cache:'no-store',body:JSON.stringify(body)});
 }
-async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false}={}){
+async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
   let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null;
   try{
@@ -17890,6 +17913,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       const refusal=remoteTextRefusal(bodyText);
       if(refusal)throw Object.assign(new Error(refusal),{code:'input_text_invalid'});
     }
+    if(stillValid&&!stillValid())throw Error('Recipient changed');
     receipt=trackPrompt({session:tab.key},bodyText,displayText,entries,true);
     const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
     const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
@@ -17917,6 +17941,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
         body:JSON.stringify({epoch:active.epoch,choice:active.choice,revision:active.revision,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
       });
       const prepPayload=await prepRes.json().catch(()=>null);
+      if(stillValid&&!stillValid())throw Error('Recipient changed');
       if(prepRes.status===404){
         const op=wantsSteer?'steer':'commit';
         committed=true;
