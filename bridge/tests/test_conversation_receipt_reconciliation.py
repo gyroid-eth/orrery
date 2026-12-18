@@ -1013,24 +1013,181 @@ def test_claude_atomic_rewrite_resynchronizes_dom_in_place_and_clears_on_session
   assert.equal(cleared, 1);
   assert.equal(timeline.children.length, 0);
 
-  // Control: mocked Claude without binding_id and zero overlap MUST clear old rows.
-  last.bindingId = null;
-  source.read = async () => ({
-    mode: 'cursor', provider: 'claude',
-    events: [{id: '10:0:0', kind: 'text', role: 'user', text: 'Loaded prompt', ts: '2026-11-04T07:00:00Z'}],
-    before: 'c'.repeat(24) + ':10:0:0', after: 'c'.repeat(24) + ':40:0:0', has_older: false,
-  });
-  await loadPage('initial');
+  // Control: missing binding_id MUST clear old rows fail-closed even when events look identical.
   source.read = async (_, options) => {
     if (options.after) throw Object.assign(new Error('changed'), {code: 'history_changed'});
     return {
       mode: 'cursor', provider: 'claude',
-      events: [{id: '0:0:0', kind: 'text', role: 'user', text: 'Unrelated session', ts: '2026-11-04T08:00:00Z'}],
-      before: 'd'.repeat(24) + ':0:0:0', after: 'd'.repeat(24) + ':40:0:0', has_older: false,
+      events: [{id: '10:0:0', kind: 'text', role: 'user', text: 'Loaded prompt', ts: '2026-11-04T07:00:00Z'}],
+      before: 'c'.repeat(24) + ':10:0:0', after: 'c'.repeat(24) + ':40:0:0', has_older: false,
+    };
+  };
+  await loadPage('initial');
+  assert.equal(last.bindingId, null);
+  source.read = async (_, options) => {
+    if (options.after) throw Object.assign(new Error('changed'), {code: 'history_changed'});
+    return {
+      mode: 'cursor', provider: 'claude',
+      events: [{id: '10:0:0', kind: 'text', role: 'user', text: 'Loaded prompt', ts: '2026-11-04T07:00:00Z'}],
+      before: 'd'.repeat(24) + ':10:0:0', after: 'd'.repeat(24) + ':40:0:0', has_older: false,
     };
   };
   await load('newer');
   assert.equal(cleared, 2);
+  assert.equal(timeline.children.length, 0);
+})();
+""")
+
+
+def test_claude_atomic_rewrite_equal_stride_migrates_in_one_hop():
+    run_reader(r"""
+(async () => {
+  providerLabel = 'Claude';
+  const bindingId = 'e'.repeat(24);
+  let cleared = 0, restoredAnchor = null;
+  clear = () => { cleared++; events.clear(); timeline.children.length = 0; before = after = invalidCursor = null; last.bindingId = null; };
+  cancelEarlier = () => {};
+  nearBottom = () => false;
+  anchor = () => ({id: JSON.stringify(['event', '200:0:0']), top: 12});
+  restoreAnchor = saved => { restoredAnchor = saved; };
+
+  const initialEvents = [
+    {id: '100:0:0', kind: 'text', role: 'user', text: 'User one', ts: '2026-11-04T07:00:00Z'},
+    {id: '200:0:0', kind: 'text', role: 'assistant', text: 'Assistant one', ts: '2026-11-04T07:00:01Z'},
+    {id: '300:0:0', kind: 'text', role: 'user', text: 'User two', ts: '2026-11-04T07:00:02Z'},
+  ];
+  source.read = async () => ({
+    mode: 'cursor', provider: 'claude', binding_id: bindingId, events: initialEvents,
+    before: 'a'.repeat(24) + ':100:0:0', after: 'a'.repeat(24) + ':400:0:0', has_older: false,
+  });
+  await loadPage('initial');
+  const row1 = timeline.children[0], row2 = timeline.children[1], row3 = timeline.children[2];
+  matchedSubmissions.add('300:0:0');
+  broadcasted.set('200:0:0', {id: '200:0:0'});
+  tablePositions.set(JSON.stringify(['200:0:0', 0]), {scrollLeft: 3});
+
+  // Rewrite shifts +100 per event (100->200, 200->300, 300->400) AND puts an unrelated new event at 100:0:0.
+  const rewrittenEvents = [
+    {id: '100:0:0', kind: 'text', role: 'user', text: 'Brand new prepended prompt', ts: '2026-11-04T07:00:00Z'},
+    {id: '200:0:0', kind: 'text', role: 'user', text: 'User one', ts: '2026-11-04T07:00:00Z'},
+    {id: '300:0:0', kind: 'text', role: 'assistant', text: 'Assistant one', ts: '2026-11-04T07:00:01Z'},
+    {id: '400:0:0', kind: 'text', role: 'user', text: 'User two', ts: '2026-11-04T07:00:02Z'},
+  ];
+  source.read = async (_, options) => {
+    if (options.after) throw Object.assign(new Error('changed'), {code: 'history_changed'});
+    return {
+      mode: 'cursor', provider: 'claude', binding_id: bindingId, events: rewrittenEvents,
+      before: 'b'.repeat(24) + ':100:0:0', after: 'b'.repeat(24) + ':500:0:0', has_older: false,
+    };
+  };
+  await loadPage('newer');
+
+  assert.equal(cleared, 0);
+  assert.equal(timeline.children[1], row1);
+  assert.equal(timeline.children[2], row2);
+  assert.equal(timeline.children[3], row3);
+  assert.equal(restoredAnchor.id, JSON.stringify(['event', '300:0:0']));
+  assert.equal(tablePositions.has(JSON.stringify(['200:0:0', 0])), false);
+  assert.equal(tablePositions.has(JSON.stringify(['400:0:0', 0])), false);
+  assert.equal(tablePositions.get(JSON.stringify(['300:0:0', 0])).scrollLeft, 3);
+  assert.equal(matchedSubmissions.has('400:0:0'), true);
+  assert.equal(matchedSubmissions.has('300:0:0'), false);
+  assert.equal(broadcasted.has('300:0:0'), true);
+  assert.equal(broadcasted.has('200:0:0'), false);
+  assert.equal(broadcasted.has('400:0:0'), false);
+  assert.equal(newCount, 1);
+})();
+""")
+
+
+def test_claude_atomic_rewrite_scrolled_up_above_tail_recovers_anchor_via_read_to_position():
+    run_reader(r"""
+(async () => {
+  providerLabel = 'Claude';
+  const bindingId = 'f'.repeat(24);
+  let cleared = 0, olderCalls = 0;
+  clear = () => { cleared++; events.clear(); timeline.children.length = 0; before = after = invalidCursor = null; last.bindingId = null; };
+  cancelEarlier = () => {};
+
+  const olderInitial = [
+    {id: '100:0:0', kind: 'text', role: 'user', text: 'Scrolled anchor prompt', ts: '2026-11-04T07:00:00Z'},
+    {id: '200:0:0', kind: 'text', role: 'assistant', text: 'Scrolled anchor reply', ts: '2026-11-04T07:00:01Z'},
+  ];
+  const tailInitial = [
+    {id: '500:0:0', kind: 'text', role: 'user', text: 'Tail prompt', ts: '2026-11-04T07:05:00Z'},
+    {id: '600:0:0', kind: 'text', role: 'assistant', text: 'Tail reply', ts: '2026-11-04T07:05:01Z'},
+  ];
+  source.read = async (_, options) => {
+    if (options.before === 'a'.repeat(24) + ':500:0:0') {
+      return {
+        mode: 'cursor', provider: 'claude', binding_id: bindingId, events: olderInitial,
+        before: 'a'.repeat(24) + ':100:0:0', after: 'a'.repeat(24) + ':300:0:0', has_older: false,
+      };
+    }
+    return {
+      mode: 'cursor', provider: 'claude', binding_id: bindingId, events: tailInitial,
+      before: 'a'.repeat(24) + ':500:0:0', after: 'a'.repeat(24) + ':700:0:0', has_older: true,
+    };
+  };
+  await loadPage('initial');
+  await loadPage('older');
+  assert.equal(timeline.children.length, 4);
+  const keptOlderRow = timeline.children[0];
+
+  // Scroll above the tail window and trigger atomic rewrite where tail read alone lacks the reading anchor.
+  nearBottom = () => false;
+  readingPosition = () => ({
+    eventId: '100:0:0', ts: '2026-11-04T07:00:00Z', role: 'user', kind: 'text',
+    textHash: readingTextHash('Scrolled anchor prompt'),
+  });
+  const olderRewritten = [
+    {id: '140:0:0', kind: 'text', role: 'user', text: 'Scrolled anchor prompt', ts: '2026-11-04T07:00:00Z'},
+    {id: '240:0:0', kind: 'text', role: 'assistant', text: 'Scrolled anchor reply', ts: '2026-11-04T07:00:01Z'},
+  ];
+  const tailRewritten = [
+    {id: '540:0:0', kind: 'text', role: 'user', text: 'Tail prompt', ts: '2026-11-04T07:05:00Z'},
+    {id: '640:0:0', kind: 'text', role: 'assistant', text: 'Tail reply', ts: '2026-11-04T07:05:01Z'},
+  ];
+  source.read = async (_, options) => {
+    if (options.after) throw Object.assign(new Error('changed'), {code: 'history_changed'});
+    if (options.before === 'b'.repeat(24) + ':540:0:0') {
+      olderCalls++;
+      return {
+        mode: 'cursor', provider: 'claude', binding_id: bindingId, events: olderRewritten,
+        before: 'b'.repeat(24) + ':140:0:0', after: 'b'.repeat(24) + ':340:0:0', has_older: false,
+      };
+    }
+    return {
+      mode: 'cursor', provider: 'claude', binding_id: bindingId, events: tailRewritten,
+      before: 'b'.repeat(24) + ':540:0:0', after: 'b'.repeat(24) + ':740:0:0', has_older: true,
+    };
+  };
+  await loadPage('newer');
+  assert.equal(cleared, 0);
+  assert.equal(olderCalls, 1);
+  assert.equal(timeline.children.length, 4);
+  assert.equal(timeline.children[0], keptOlderRow);
+  assert.equal(keptOlderRow.dataset.eventId, '140:0:0');
+  assert.equal(before, 'b'.repeat(24) + ':140:0:0');
+  assert.equal(after, 'b'.repeat(24) + ':740:0:0');
+  assert.equal(hasOlder, false);
+
+  // Control: if an older page fetched during readToPosition switches binding_id, fail closed and clear().
+  source.read = async (_, options) => {
+    if (options.after) throw Object.assign(new Error('changed'), {code: 'history_changed'});
+    if (options.before) {
+      return {
+        mode: 'cursor', provider: 'claude', binding_id: '0'.repeat(24), events: olderRewritten,
+        before: 'c'.repeat(24) + ':140:0:0', after: 'c'.repeat(24) + ':340:0:0', has_older: false,
+      };
+    }
+    return {
+      mode: 'cursor', provider: 'claude', binding_id: bindingId, events: tailRewritten,
+      before: 'c'.repeat(24) + ':540:0:0', after: 'c'.repeat(24) + ':740:0:0', has_older: true,
+    };
+  };
+  await load('newer');
+  assert.equal(cleared, 1);
   assert.equal(timeline.children.length, 0);
 })();
 """)

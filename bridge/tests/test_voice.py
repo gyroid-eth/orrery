@@ -2671,6 +2671,187 @@ def test_converse_claude_atomic_rewrite_resyncs_and_fails_closed_on_bounds():
         await tick();
         assert.equal(codexCursorless,1);
         assert.equal(get('voiceDict')['aria-pressed'],'true');
+        nextGen(); // fallback -> barge_in
+
+        // 7) Regression (P2 #1): head-shortening position reuse with new human user + new reply
+        //    must clear/rebuild seenIds so newHuman stops the turn instead of speaking the new reply,
+        //    and also clear pre-match seenIds across atomic rewrite.
+        currentProgram='claude-code';
+        click('Talk');emit({tts:'ready',epoch:nextGen()});
+        let preStep=0;
+        readHandler=async(name,{after})=>{
+          if(!after){
+            if(preStep===0)return {provider:'claude',binding_id:bindingId,after:'pm0:100:0:0',events:[]};
+            return {
+              provider:'claude',binding_id:bindingId,after:'pm1:400:0:0',
+              events:[
+                {id:'100:0:0',kind:'text',role:'user',text:sentText,ts:'t1'},
+                {id:'320:0:0',kind:'text',role:'assistant',text:'Pre-match reused offset reply.',ts:'t2'}
+              ]
+            };
+          }
+          if(after==='pm0:100:0:0'){
+            preStep=1;
+            return {
+              provider:'claude',binding_id:bindingId,after:'pm0:350:0:0',
+              events:[{id:'320:0:0',kind:'text',role:'assistant',text:'Unrelated pre-match noise',ts:'t0'}]
+            };
+          }
+          if(after==='pm0:350:0:0')throw Object.assign(new Error('changed'),{code:'history_changed'});
+          return {provider:'claude',binding_id:bindingId,after,events:[]};
+        };
+        emit({generation:gen,text:'Pre-match offset reuse'});
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.equal(ws.sent.at(-1),'tts:say:Preston:Pre-match reused offset reply.');
+        await audio(nextGen());lastSource.onended();emit({tts:'end',generation:gen});nextGen();await tick();
+
+        let p7=0;
+        readHandler=async(name,{after})=>{
+          if(!after){
+            if(p7===0)return {provider:'claude',binding_id:bindingId,after:'r1:100:0:0',events:[]};
+            return {
+              provider:'claude',binding_id:bindingId,after:'r2:500:0:0',
+              events:[
+                // Head-shortening shifted earlier events down (-70 bytes); 320:0:0 is now a new human prompt!
+                {id:'50:0:0',kind:'text',role:'user',text:sentText,ts:'t1'},
+                {id:'150:0:0',kind:'text',role:'assistant',text:'First reply already spoken.',ts:'t2'},
+                {id:'250:0:0',kind:'tool',role:'assistant',text:'Read',ts:'t3',step:{id:'a'.repeat(32),phase:'call'}},
+                {id:'320:0:0',kind:'text',role:'user',text:'Interrupting new human turn',ts:'t4'},
+                {id:'400:0:0',kind:'text',role:'assistant',text:'Reply to interrupting turn MUST NOT speak!',ts:'t5'}
+              ]
+            };
+          }
+          if(after==='r1:100:0:0'){
+            p7=1;
+            return {
+              provider:'claude',binding_id:bindingId,after:'r1:350:0:0',
+              events:[
+                {id:'120:0:0',kind:'text',role:'user',text:sentText,ts:'t1'},
+                {id:'220:0:0',kind:'text',role:'assistant',text:'First reply already spoken.',ts:'t2'},
+                {id:'320:0:0',kind:'tool',role:'assistant',text:'Read',ts:'t3',step:{id:'a'.repeat(32),phase:'call'}}
+              ]
+            };
+          }
+          if(after==='r1:350:0:0'){
+            p7=2;
+            return {provider:'claude',binding_id:bindingId,after:'r1:400:0:0',events:[]};
+          }
+          if(after==='r1:400:0:0')throw Object.assign(new Error('changed'),{code:'history_changed'});
+          return {provider:'claude',binding_id:bindingId,after,events:[]};
+        };
+        emit({generation:gen,text:'Offset reuse stop'});
+        await tick();
+        assert.equal(ws.sent.at(-1),'tts:say:Preston:First reply already spoken.');
+        await audio(nextGen());
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.equal(get('voiceTalk')['aria-pressed'],'true');
+        assert.ok(!ws.sent.some(s=>s.includes('Reply to interrupting turn')));
+        emit({tts:'end',generation:gen});nextGen();await tick();
+
+        // 8) Regression (P2 #2): quoted/altered marker or duplicate prompt after matched falls back immediately.
+        p7=0;
+        readHandler=async(name,{after})=>{
+          if(!after){
+            if(p7===0)return {provider:'claude',binding_id:bindingId,after:'q1:100:0:0',events:[]};
+            return {
+              provider:'claude',binding_id:bindingId,after:'q2:300:0:0',
+              events:[
+                {id:'10:0:0',kind:'text',role:'user',text:`Quoted: ${sentText}`,ts:'t1'},
+                {id:'20:0:0',kind:'text',role:'assistant',text:'Should never speak quoted.',ts:'t2'}
+              ]
+            };
+          }
+          if(p7===0){
+            p7=1;
+            return {
+              provider:'claude',binding_id:bindingId,after:'q1:200:0:0',
+              events:[{id:'10:0:0',kind:'text',role:'user',text:sentText,ts:'t1'}]
+            };
+          }
+          throw Object.assign(new Error('changed'),{code:'history_changed'});
+        };
+        emit({generation:gen,text:'Quoted marker'});
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.equal(get('voiceDict')['aria-pressed'],'true');
+        assert.ok(!ws.sent.some(s=>s.includes('Should never speak quoted.')));
+        nextGen(); // fallback -> barge_in
+
+        click('Talk');emit({tts:'ready',epoch:nextGen()});
+        let dupPhase=0;
+        readHandler=async(name,{after})=>{
+          if(!after){
+            if(dupPhase===0)return {provider:'claude',binding_id:bindingId,after:'u1:100:0:0',events:[]};
+            return {
+              provider:'claude',binding_id:bindingId,after:'u2:400:0:0',
+              events:[
+                {id:'10:0:0',kind:'text',role:'user',text:sentText,ts:'t1'},
+                {id:'20:0:0',kind:'text',role:'user',text:sentText,ts:'t2'},
+                {id:'30:0:0',kind:'text',role:'assistant',text:'Duplicate prompt reply must not speak.',ts:'t3'}
+              ]
+            };
+          }
+          if(dupPhase===0){
+            dupPhase=1;
+            return {
+              provider:'claude',binding_id:bindingId,after:'u1:200:0:0',
+              events:[{id:'10:0:0',kind:'text',role:'user',text:sentText,ts:'t1'}]
+            };
+          }
+          throw Object.assign(new Error('changed'),{code:'history_changed'});
+        };
+        emit({generation:gen,text:'Duplicate marker'});
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.equal(get('voiceDict')['aria-pressed'],'true');
+        assert.ok(!ws.sent.some(s=>s.includes('Duplicate prompt reply')));
+        nextGen(); // fallback -> barge_in
+
+        // 9) Regression (P2 #2 + P3 #5): missing binding_id fails closed; MAX_TURN_LOG=200 overflow disables resync.
+        click('Talk');emit({tts:'ready',epoch:nextGen()});
+        let missingPhase=0;
+        readHandler=async(name,{after})=>{
+          if(!after){
+            if(missingPhase===0)return {provider:'claude',after:'m1:100:0:0',events:[]};
+            missingPhase=2;
+            return {provider:'claude',binding_id:bindingId,after:'m2:200:0:0',events:[]};
+          }
+          throw Object.assign(new Error('changed'),{code:'history_changed'});
+        };
+        emit({generation:gen,text:'Missing initial binding'});
+        await tick();
+        assert.equal(missingPhase,0); // did not even call resync because initial state lacked valid binding_id
+        assert.equal(get('voiceDict')['aria-pressed'],'true');
+        nextGen(); // fallback -> barge_in
+
+        click('Talk');emit({tts:'ready',epoch:nextGen()});
+        let overPhase=0;
+        const hugeEvents=Array.from({length:201},(_,i)=>({
+          id:`${(i+1)*10}:0:0`,kind:'tool',role:'assistant',text:`Tool ${i}`,ts:`t${i+2}`,
+          step:{id:String(i).padStart(32,'b'),phase:'call'}
+        }));
+        readHandler=async(name,{after})=>{
+          if(!after){
+            if(overPhase===0)return {provider:'claude',binding_id:bindingId,after:'o1:100:0:0',events:[]};
+            overPhase=2;
+            return {provider:'claude',binding_id:bindingId,after:'o2:999:0:0',events:[]};
+          }
+          if(overPhase===0){
+            overPhase=1;
+            return {
+              provider:'claude',binding_id:bindingId,after:'o1:9000:0:0',
+              events:[{id:'5:0:0',kind:'text',role:'user',text:sentText,ts:'t1'},...hugeEvents]
+            };
+          }
+          throw Object.assign(new Error('changed'),{code:'history_changed'});
+        };
+        emit({generation:gen,text:'Turn log overflow'});
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.equal(overPhase,1); // resync disabled once turnLog hits >200
+        assert.equal(get('voiceDict')['aria-pressed'],'true');
 
         click('Close');
       }catch(e){

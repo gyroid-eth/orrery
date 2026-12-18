@@ -200,3 +200,68 @@ def test_claude_session_switch_still_clears_old_content(cockpit):
     assert js("document.querySelector('.conversation-empty').textContent") == 'New session'
     wait("document.querySelector('[data-event-id=\"0:0:0\"]')!==null")
     assert js("document.querySelectorAll('.conversation-event').length") == 1
+
+
+def test_claude_load_earlier_scrolled_up_atomic_rewrite_restores_anchor(cockpit):
+    js, wait, client, _, enable = cockpit
+    stable_roster(js)
+    enable(count=1)
+    js(r"""conversationView.close();
+      currentAgents[0].program='claude-code';currentAgents[0].provider='anthropic';
+      const mk=(count,base,shift,cur,startTs)=>Array.from({length:count},(_,i)=>({
+        id:`${base+i*10+shift}:0:0`,kind:'text',role:i%2?'assistant':'user',
+        text:`Turn ${base+i*10} `+'body '.repeat(12),
+        ts:`2026-11-04T07:${startTs}:${String(i).padStart(2,'0')}.000Z`,
+        cursor_before:`${cur}:${base+i*10+shift}:0:0`,
+        cursor_after:`${cur}:${base+(i+1)*10+shift}:0:0`,
+      }));
+      const olderInit=mk(30,1000,0,'a'.repeat(24),'00');
+      const tailInit=mk(30,5000,0,'a'.repeat(24),'05');
+      const olderNew=mk(30,1000,42,'b'.repeat(24),'00');
+      const tailNew=mk(30,5000,42,'b'.repeat(24),'05');
+      const binding='c'.repeat(24);
+      window.phase=0;
+      window.olderCalls=0;
+      window.sawZeroRows=false;
+      window.blackoutObserver=new MutationObserver(()=>{
+        if(document.querySelectorAll('.conversation-event').length===0)window.sawZeroRows=true;
+      });
+      window.blackoutObserver.observe(document.querySelector('.conversation-events'),{childList:true});
+      OrreryConversationSource.Source.prototype.read=async(name,options)=>{
+        if(options.before===tailInit[0].cursor_before){
+          return {mode:'cursor',provider:'claude',binding_id:binding,events:olderInit,
+            before:olderInit[0].cursor_before,after:olderInit.at(-1).cursor_after,has_older:false};
+        }
+        if(options.after===tailInit.at(-1).cursor_after){
+          throw Object.assign(new Error('changed'),{code:'history_changed'});
+        }
+        if(options.before===tailNew[0].cursor_before){
+          window.olderCalls++;
+          return {mode:'cursor',provider:'claude',binding_id:binding,events:olderNew,
+            before:olderNew[0].cursor_before,after:olderNew.at(-1).cursor_after,has_older:false};
+        }
+        if(window.phase===0){
+          window.phase=1;
+          return {mode:'cursor',provider:'claude',binding_id:binding,events:tailInit,
+            before:tailInit[0].cursor_before,after:tailInit.at(-1).cursor_after,has_older:true};
+        }
+        return {mode:'cursor',provider:'claude',binding_id:binding,events:tailNew,
+          before:tailNew[0].cursor_before,after:tailNew.at(-1).cursor_after,has_older:true};
+      };
+      conversationView.open();""")
+    wait("document.querySelectorAll('.conversation-event').length===30")
+    js("document.querySelector('.conversation-older').click()")
+    wait("document.querySelectorAll('.conversation-event').length===60")
+    js("""window.readScroll=document.querySelector('.conversation-scroll');
+      window.keptOlder=document.querySelector('[data-event-id="1100:0:0"]');
+      readScroll.scrollTop=keptOlder.offsetTop-24;
+      readScroll.dispatchEvent(new Event('scroll'));
+      window.beforeTop=readScroll.scrollTop;
+      window.sawZeroRows=false;
+      conversationView.refresh();""")
+    wait("window.olderCalls===1 && window.keptOlder.dataset.eventId==='1142:0:0'")
+    assert js("window.sawZeroRows") is False
+    assert js("document.contains(window.keptOlder)") is True
+    assert js("document.querySelectorAll('.conversation-event').length") == 60
+    assert abs(js("readScroll.scrollTop - window.beforeTop")) <= 1
+    js("window.blackoutObserver.disconnect()")

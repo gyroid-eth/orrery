@@ -1275,8 +1275,8 @@
       return lastPosition={id:rowKey(article),offset,atTextEnd:local===node.length,top:r.top-top,bottom:false,
         eventId:article.dataset.eventId};
     }
-    function readingPosition(){
-      if(nearBottom(true)||motion?.followingReply())return null;
+    function readingPosition(allowNonWheel=false){
+      if((!allowNonWheel&&nearBottom(true))||nearBottom()||motion?.followingReply())return null;
       const saved=remember(true,true);
       if(!saved)return null;
       const {ts,role,kind,text}=events.get(saved.eventId);
@@ -1718,6 +1718,7 @@
       return keys.size>0&&[...events.values()].some(event=>keys.has(recordKey(event)));
     }
     const nativeFileId=cursor=>/^([0-9a-f]{24}):\d+:\d+:\d+$/.exec(cursor)?.[1]||null;
+    const validBindingId=value=>typeof value==='string'&&/^[a-f0-9]{24}$/.test(value);
     function claudeEventKey(event){
       const block=typeof event?.id==='string'?event.id.split(':')[2]||'':'';
       return JSON.stringify([event?.kind||'',event?.role||'',event?.ts||'',event?.variant||'',
@@ -1789,13 +1790,15 @@
       if(invalidCursor!==null){
         if(claudeResync){
           const incoming=Array.isArray(page.events)?page.events.filter(e=>e&&typeof e.id==='string'&&typeof e.text==='string'):[];
-          if(page.provider&&page.provider!=='claude')throw Object.assign(new Error('New session'),{code:'history_changed'});
-          if((last.bindingId??null)!==null){
-            if(page.binding_id!==last.bindingId||(events.size>0&&!incoming.length)){
-              throw Object.assign(new Error('New session'),{code:'history_changed'});
-            }
-          }else if(events.size>0&&!alignClaudeEvents([...events.values()],incoming).size){
+          if(page.provider!=='claude'||!validBindingId(last.bindingId)||!validBindingId(page.binding_id)||
+             page.binding_id!==last.bindingId||(events.size>0&&!incoming.length)){
             throw Object.assign(new Error('New session'),{code:'history_changed'});
+          }
+          if(events.size>0&&!nearBottom()&&!motion?.followingReply()){
+            const savedReading=readingPosition(true);
+            if(savedReading&&!findReadingEvent(incoming,savedReading)){
+              page=await readToPosition(name,page,savedReading,options.signal,token,{requireBinding:true});
+            }
           }
         }else{
           // Native cursors carry the recording's identity before the offset.
@@ -1819,7 +1822,7 @@
       const moved=candidates.filter(event=>typeof event.text==='string'&&readingTextHash(event.text)===saved.textHash);
       return moved.length===1?moved[0]:null;
     }
-    async function readToPosition(name,latest,saved,signal,token){
+    async function readToPosition(name,latest,saved,signal,token,{requireBinding=false}={}){
       // Rebuild only as much of the older window as a Reader can retain.
       let page=latest;
       let bytes=page.events.reduce((total,event)=>total+byteSize(event),0);
@@ -1829,6 +1832,9 @@
         let older;
         try{older=await source.read(name,{signal,before:page.before,limit:Math.min(OLDER_LIMIT,MAX_EVENTS-page.events.length)});}
         catch(error){if(error.name==='AbortError'||BINDING_ERRORS.includes(error.code))throw error;break;}
+        if(requireBinding&&(!validBindingId(older.binding_id)||older.binding_id!==last.bindingId)){
+          throw Object.assign(new Error('New session'),{code:'history_changed'});
+        }
         if(token!==generation||older.before===page.before)break;
         bytes+=older.events.reduce((total,event)=>total+byteSize(event),0);
         if(bytes>MAX_BYTES)break;
@@ -1895,8 +1901,8 @@
         if(direction!=='older'&&presented&&!document.hidden&&(!page.has_newer||replySince!==null))lastReplyPoll=started;
         // The server saw no change since this cursor: keep every row as is.
         if(!resynchronizing&&page.unchanged===true&&direction==='newer'&&page.after===after){message('');return;}
-        if(direction!=='older'&&typeof page.binding_id==='string'&&page.binding_id){
-          if((last.bindingId??null)!==null&&page.binding_id!==last.bindingId)throw Object.assign(new Error('New session'),{code:'history_changed'});
+        if(direction!=='older'&&validBindingId(page.binding_id)){
+          if(validBindingId(last.bindingId)&&page.binding_id!==last.bindingId)throw Object.assign(new Error('New session'),{code:'history_changed'});
           last.bindingId=page.binding_id;
         }
         const atBottom=nearBottom()||motion?.followingReply(),oldHeight=scroll.scrollHeight,oldEventsHeight=eventsEl.offsetHeight,oldTop=scroll.scrollTop,saved=anchor();
@@ -1926,17 +1932,28 @@
         const resyncClaude=resynchronizing&&providerLabel==='Claude';
         const previousRows=fresh?[...events.values()]:null;
         const matchedPrior=resyncClaude?alignClaudeEvents(previousRows,incoming):null;
+        const prevObserved=resyncClaude?new Set(observedIds):null;
+        const prevMatched=resyncClaude?new Set(matchedSubmissions):null;
+        const prevBroadcasted=resyncClaude?new Map(broadcasted):null;
         const replayed=new Set();
+        if(resyncClaude){
+          observedIds.clear();matchedSubmissions.clear();broadcasted.clear();
+          for(const key of prevObserved)if(key.startsWith('claude-queue:'))observedIds.add(key);
+          for(const key of prevMatched)if(key.startsWith('claude-queue:'))matchedSubmissions.add(key);
+          for(const [key,count] of prevBroadcasted)if(key.startsWith('claude-queue:'))broadcasted.set(key,count);
+        }
         for(const event of records){
           const key=recordKey(event);
           const prior=matchedPrior?.get(event);
           const priorKey=prior?recordKey(prior):null;
-          if(observedIds.has(key)||priorKey&&observedIds.has(priorKey))replayed.add(key);
-          observedIds.add(key);
-          if(priorKey){
-            if(matchedSubmissions.has(priorKey))matchedSubmissions.add(key);
-            if(broadcasted.has(priorKey)&&!broadcasted.has(key))broadcasted.set(key,broadcasted.get(priorKey));
+          if(resyncClaude){
+            if(priorKey&&prevObserved.has(priorKey))replayed.add(key);
+            if(priorKey&&prevMatched.has(priorKey))matchedSubmissions.add(key);
+            if(priorKey&&prevBroadcasted.has(priorKey))broadcasted.set(key,prevBroadcasted.get(priorKey));
+          }else{
+            if(observedIds.has(key))replayed.add(key);
           }
+          observedIds.add(key);
         }
         const previousRecords=resynchronizing&&!resyncClaude?new Map(previousRows.map(event=>[recordKey(event),event])):events;
         const previousRecord=event=>resyncClaude?matchedPrior.get(event):previousRecords.get(resynchronizing?recordKey(event):event.id);
@@ -2003,27 +2020,12 @@
         if(fresh&&!unchangedSnapshot){
           const previous=events;
           const currentRows=rawRows(),existing=new Map(currentRows.map(row=>[row.dataset.eventId,row]));
-          const next=new Map(),ordered=[];let bytes=0;
-          const migrateEventId=(row,oldId,newId)=>{
-            row.dataset.eventId=newId;
-            const group=typeof toolGroupFor!=='undefined'?toolGroupFor.get(oldId):null;
-            if(group){toolGroupFor.delete(oldId);toolGroupFor.set(newId,group);}
-            for(const [key,value] of [...tablePositions]){
-              const parsed=JSON.parse(key);
-              if(parsed[0]===oldId){tablePositions.delete(key);tablePositions.set(JSON.stringify([newId,parsed[1]]),value);}
-            }
-          };
-          const migrateScrollId=(oldId,newId)=>{
-            const oldKey=JSON.stringify(['event',oldId]),newKey=JSON.stringify(['event',newId]);
-            if(saved?.id===oldKey)saved.id=newKey;
-            if(saved?.next?.id===oldKey)saved.next.id=newKey;
-            if(typeof lastPosition!=='undefined'&&lastPosition?.eventId===oldId){lastPosition.eventId=newId;lastPosition.id=newKey;}
-          };
+          const next=new Map(),ordered=[],migratedIds=new Map();let bytes=0;
           for(const event of snapshot){
             if(next.has(event.id))continue;
             next.set(event.id,event);bytes+=byteSize(event);
             const prior=resyncClaude?previousRecord(event):previous.get(event.id);
-            if(prior&&prior.id!==event.id)migrateScrollId(prior.id,event.id);
+            if(prior&&prior.id!==event.id)migratedIds.set(prior.id,event.id);
             const same=Boolean(prior)&&(prior===event||(resyncClaude
               ?claudeEventKey(prior)===claudeEventKey(event)&&
                 JSON.stringify(prior.mail||null)===JSON.stringify(event.mail||null)&&
@@ -2034,10 +2036,52 @@
             if(!previousRecord(event))added++;
             const reusedRow=same&&existing.get(prior.id);
             if(reusedRow){
-              if(prior.id!==event.id)migrateEventId(reusedRow,prior.id,event.id);
+              if(prior.id!==event.id)reusedRow.dataset.eventId=event.id;
               ordered.push(reusedRow);
             }else{
               ordered.push(drawRecorded(event));
+            }
+          }
+          if(migratedIds.size){
+            const migratedNewIds=new Set(migratedIds.values());
+            const migrateRowKey=value=>{
+              if(typeof value!=='string')return value;
+              try{
+                const parsed=JSON.parse(value);
+                if(Array.isArray(parsed)&&parsed[0]==='event'&&migratedIds.has(parsed[1])){
+                  return JSON.stringify(['event',migratedIds.get(parsed[1])]);
+                }
+              }catch(_){}
+              return value;
+            };
+            if(saved){
+              saved.id=migrateRowKey(saved.id);
+              if(saved.next)saved.next.id=migrateRowKey(saved.next.id);
+            }
+            if(typeof lastPosition!=='undefined'&&lastPosition?.eventId&&migratedIds.has(lastPosition.eventId)){
+              const newId=migratedIds.get(lastPosition.eventId);
+              lastPosition.eventId=newId;
+              lastPosition.id=JSON.stringify(['event',newId]);
+            }
+            if(typeof toolGroupFor!=='undefined'){
+              const prevGroups=new Map(toolGroupFor);
+              for(const oldId of migratedIds.keys())toolGroupFor.delete(oldId);
+              for(const newId of migratedNewIds)toolGroupFor.delete(newId);
+              for(const [oldId,newId] of migratedIds){
+                const group=prevGroups.get(oldId);
+                if(group)toolGroupFor.set(newId,group);
+              }
+            }
+            const prevTables=new Map(tablePositions);
+            tablePositions.clear();
+            for(const [key,value] of prevTables){
+              const parsed=JSON.parse(key);
+              const oldId=parsed[0];
+              if(migratedIds.has(oldId)){
+                tablePositions.set(JSON.stringify([migratedIds.get(oldId),parsed[1]]),value);
+              }else if(!migratedNewIds.has(oldId)){
+                tablePositions.set(key,value);
+              }
             }
           }
           // Stage new records first. Older elements stay connected so their

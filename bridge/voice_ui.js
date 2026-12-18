@@ -503,6 +503,8 @@
   const FOLLOW_UP_TIMEOUT_MS=90000;
   const POST_MATCH_TIMEOUT_MS=180000;
   const MAX_HISTORY_RESYNCS=3;
+  const MAX_TURN_LOG=200;
+  const validBindingId=value=>typeof value==='string'&&/^[a-f0-9]{24}$/.test(value);
 
   function voiceTagSuffix(session,marker){
     const parts=[VOICE_BASE];
@@ -550,33 +552,36 @@
       event?.step?.id||'',event?.queue_delivery||'',Boolean(event?.queued_notice),block,event?.text||'']);
   }
 
-  function isClaudeVoiceSession(session,state){
-    if(state?.provider==='claude')return true;
-    if(state?.provider)return false;
-    const program=typeof currentAgentNamed==='function'?currentAgentNamed(session.target?.session)?.program:null;
-    return program==='claude'||program==='claude-code';
-  }
-
   async function pollHistoryPage(session,signal,after,state){
     try{
       return await historyPage(session,signal,after);
     }catch(error){
       if(!session.talk||session.target?.remote||!after||error?.code!=='history_changed'||
-         !state?.marker||!isClaudeVoiceSession(session,state)||state.resyncs>=MAX_HISTORY_RESYNCS){
+         !state?.marker||state.provider!=='claude'||!validBindingId(state.bindingId)||
+         !state.turnLog||state.turnLogOverflow||state.resyncs>=MAX_HISTORY_RESYNCS){
         throw error;
       }
-      if(state.matched&&state.turnLog.length>=2048)throw Error('Lost history');
       state.resyncs++;
       const latest=await historyPage(session,signal);
-      if(latest.provider&&latest.provider!=='claude')throw error;
-      if(state.bindingId!==null&&latest.binding_id!==state.bindingId)throw error;
+      if(latest.provider!=='claude'||!validBindingId(latest.binding_id)||latest.binding_id!==state.bindingId){
+        throw error;
+      }
       const events=Array.isArray(latest.events)?latest.events:[];
-      const markerIndex=events.findIndex(event=>event?.kind==='text'&&!event.queued_notice&&
-        event.role==='user'&&typeof event.text==='string'&&event.text.includes(state.marker));
-      if(markerIndex<0){
-        if(state.matched||state.bindingId===null)throw Error('Lost history');
+      const matches=[];
+      for(let i=0;i<events.length;i++){
+        const event=events[i];
+        if(event?.kind==='text'&&!event.queued_notice&&event.role==='user'&&event.text===state.text){
+          matches.push(i);
+        }
+      }
+      if(matches.length>1)throw Error('Ambiguous history');
+      // Never carry old-inode byte offsets across an atomic rewrite.
+      state.seenIds.clear();
+      if(matches.length===0){
+        if(state.matched)throw Error('Lost history');
         return {...latest,events:[]};
       }
+      const markerIndex=matches[0];
       if(!state.matched){
         return {...latest,events:events.slice(markerIndex)};
       }
@@ -584,6 +589,11 @@
       if(turnEvents.length<state.turnLog.length)throw Error('Lost history');
       for(let i=0;i<state.turnLog.length;i++){
         if(turnEventKey(turnEvents[i])!==state.turnLog[i])throw Error('Lost history');
+      }
+      for(const seen of [events[markerIndex],...turnEvents.slice(0,state.turnLog.length)]){
+        if(typeof seen?.id==='string'&&seen.id&&state.seenIds.size<2048){
+          state.seenIds.add(seen.id);
+        }
       }
       return {...latest,events:turnEvents.slice(state.turnLog.length)};
     }
@@ -598,9 +608,10 @@
         if(state.seenIds.size<2048)state.seenIds.add(event.id);
       }
       const wasMatched=state.matched;
-      if(wasMatched&&state.turnLog&&state.turnLog.length<2048&&
+      if(wasMatched&&state.turnLog&&!state.turnLogOverflow&&
          !(event.kind==='text'&&!event.queued_notice&&event.role==='user')){
-        state.turnLog.push(turnEventKey(event));
+        if(state.turnLog.length<MAX_TURN_LOG)state.turnLog.push(turnEventKey(event));
+        else state.turnLogOverflow=true;
       }
       if(event.kind==='mail'){
         if(!state.marker)throw Error('Turn changed');
@@ -791,10 +802,12 @@
         session.interrupted=false;
       }
       display(session.talk?'Thinking':'Waiting');
+      const claudeConverse=session.talk&&!target.remote&&
+        initialPage.provider==='claude'&&validBindingId(initialPage.binding_id);
       const state={marker,text,matched:false,activeTurnId:null,turnId:null,seenIds:new Set(),
         sawTool:false,stepTurnOpen:false,turnEnded:false,hasResponded:false,mismatch:false,
-        bindingId:initialPage.binding_id??null,provider:initialPage.provider??null,
-        resyncs:0,turnLog:[]};
+        bindingId:claudeConverse?initialPage.binding_id:null,provider:initialPage.provider??null,
+        resyncs:0,turnLog:claudeConverse?[]:null,turnLogOverflow:false};
       const matchDeadline=marker?performance.now()+30000:Infinity;
       let postMatchDeadline=Infinity,delay=300;
       const checkDeadline=()=>{
