@@ -233,7 +233,21 @@ def test_untrusted_cache(monkeypatch, tmp_path, entry, mode, capsys):
         assert external.exists() and path.is_symlink()
 
 
-@pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "consent", "setup"])
+def test_macos_microphone_entitlement():
+    import json
+    import plistlib
+
+    root = Path(__file__).resolve().parents[2] / "app" / "src-tauri"
+    config = json.loads((root / "tauri.macos.conf.json").read_text())
+    path = config["bundle"]["macOS"]["entitlements"]
+    assert path == "Entitlements.plist"
+    assert plistlib.loads((root / path).read_bytes()) == {"com.apple.security.device.audio-input": True}
+    assert plistlib.loads((root / "Info.plist").read_bytes())["NSMicrophoneUsageDescription"]
+
+
+@pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "consent", "setup",
+                                   "NotAllowedError", "NotFoundError", "NotReadableError",
+                                   "worklet", "session", "startup"])
 def test_inline_consent_and_startup_cleanup(stall):
     script = """
     const assert=require('node:assert/strict');
@@ -248,12 +262,14 @@ def test_inline_consent_and_startup_cleanup(stall):
     global.matchMedia=()=>({matches:false});
     global.getComputedStyle=()=>({color:'white'});
     global.setTimeout=callback=>{deadline=callback;return 1};
-    global.showToast=()=>{};
+    let notice;
+    global.showToast=message=>{notice=message};
     global.confirm=()=>false;
     const saved=new Map();
     global.localStorage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
     const mode=process.argv[1];
     let ws,requests=0;
+    const fail=name=>{throw Object.assign(Error('private device details'),{name})};
     global.OrreryDemo={ready:Promise.resolve(),mask:s=>s.replaceAll('PrivateFolder','***')};
     global.OrreryConversationSource={Source:class{}};
     global.loadCockpitAsset=async()=>{};
@@ -265,20 +281,20 @@ def test_inline_consent_and_startup_cleanup(stall):
     global.currentAgentNamed=()=>({running:true,program:'codex',provider});
     global.sameSteerTarget=()=>true;
     global.AudioContext=class{
-      audioWorklet={addModule:async()=>{}};
+      audioWorklet={addModule:async()=>{if(mode==='worklet')fail('NotAllowedError')}};
       createMediaStreamSource(){
         return {connect(){if(mode==='connect')throw Error('disconnected')}};
       }
-      async resume(){}
+      async resume(){if(mode==='startup')fail('NotAllowedError')}
       async close(){closed=true}
     };
     global.AudioWorkletNode=class{port={};connect(){}disconnect(){}};
     const track={stop(){stopped=true}};
     Object.defineProperty(global,'navigator',{value:{mediaDevices:{
-      getUserMedia:async()=>{requests++;return {getTracks:()=>[track],getAudioTracks:()=>[track]}}
+      getUserMedia:async()=>{requests++;if(mode.startsWith('Not'))fail(mode);return {getTracks:()=>[track],getAudioTracks:()=>[track]}}
     }}});
     const ticket=process.argv[1]==='ticket';
-    global.fetch=async()=>ticket?new Promise(()=>{}):{ok:true,json:async()=>({ticket:'sample'})};
+    global.fetch=async()=>ticket?new Promise(()=>{}):{ok:mode!=='session',json:async()=>({ticket:'sample'})};
     global.WebSocket=class{sent=[];constructor(url){ws=this;this.url=url}send(s){this.sent.push(s)}close(){socketClosed=true}};
     require('./voice_ui.js');
     const click=name=>get('voice'+name).onclick({stopPropagation(){}});
@@ -290,6 +306,17 @@ def test_inline_consent_and_startup_cleanup(stall):
     click('Allow');
     assert.equal(saved.size,0);
     setImmediate(async()=>{
+      const expected={
+        NotAllowedError:'Microphone access denied',NotFoundError:'No microphone found',
+        NotReadableError:'Microphone unavailable',worklet:'AudioWorklet failed to start',
+        session:'Voice session request failed',startup:'Voice startup failed · Use text'
+      }[mode];
+      if(expected){
+        assert.equal(notice,expected);
+        assert.ok(closed&&get('voiceDock').hidden);
+        assert.equal(stopped,mode==='session');
+        return;
+      }
       assert.equal(requests,1);
       assert.equal(stopped,false);
       if(mode==='setup'){

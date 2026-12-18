@@ -225,6 +225,7 @@
     dock.hidden=false;
     el('Profile').textContent='';
     display('Starting');
+    let stage='startup';
     try{
       const context=session.context=new (window.AudioContext||window.webkitAudioContext)();
       await context.resume();
@@ -234,8 +235,10 @@
       await loadCockpitAsset('script','src','conversation_source.js');
       if(!valid(session))return;
       session.reader=new OrreryConversationSource.Source();
+      stage='worklet';
       await context.audioWorklet.addModule('/voice_worklet.js');
       if(!valid(session))return;
+      stage='microphone';
       const stream=await navigator.mediaDevices.getUserMedia({audio:{
         echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
       if(!valid(session)){stream.getTracks().forEach(t=>t.stop());return;}
@@ -243,12 +246,16 @@
       const timeout=()=>{if(live===session)close('Voice startup timed out · Retry or install models first');};
       session.deadline=setTimeout(timeout,15000);
       stream.getAudioTracks()[0].onended=()=>{if(live===session)close('Microphone disconnected');};
+      stage='session';
       const response=await fetch('/voice/session',{method:'POST',headers:{'Content-Type':'application/json'},
         body:'{}',signal:session.abort.signal});
       if(!response.ok)throw Error();
       const {ticket}=await response.json();
+      if(typeof ticket!=='string'||!ticket)throw Error();
       if(!valid(session))return;
+      stage='worklet';
       const node=session.node=new AudioWorkletNode(context,'voice-capture');
+      stage='connection';
       const ws=session.ws=new WebSocket('ws://'+location.host+'/voice/ws'+(cpu?'?profile=CPU-Light':''));
       ws.onopen=()=>{if(live===session)ws.send(ticket);};
       ws.onerror=()=>{if(live===session)close('Voice connection failed · Use text');};
@@ -311,8 +318,17 @@
         ws.send(data.pcm);
         meter(session,data.level);
       };
-    }catch{
-      if(live===session)close('Check microphone permissions and audio support · Use text');
+    }catch(error){
+      if(live!==session)return;
+      if(stage==='microphone'){
+        if(error?.name==='NotAllowedError')return close('Microphone access denied');
+        if(error?.name==='NotFoundError')return close('No microphone found');
+        return close('Microphone unavailable');
+      }
+      if(stage==='worklet')return close('AudioWorklet failed to start');
+      if(stage==='session')return close('Voice session request failed');
+      if(stage==='connection')return close('Voice connection failed · Use text');
+      close('Voice startup failed · Use text');
     }
   }
 
