@@ -271,10 +271,10 @@ def test_macos_microphone_entitlement():
     assert plistlib.loads((root / "Info.plist").read_bytes())["NSMicrophoneUsageDescription"]
 
 
-@pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "consent", "setup",
+@pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "toggles", "setup",
                                    "NotAllowedError", "NotFoundError", "NotReadableError",
                                    "worklet", "session", "startup", "captions"])
-def test_inline_consent_and_startup_cleanup(stall):
+def test_direct_toggles_and_startup_cleanup(stall):
     script = """
     const assert=require('node:assert/strict');
     const controls={};
@@ -325,9 +325,9 @@ def test_inline_consent_and_startup_cleanup(stall):
     get('voiceDetails').hidden=true;
     require('./voice_ui.js');
     const click=name=>get('voice'+name).onclick({stopPropagation(){}});
-    get('voiceConsent').hidden=true;
+    get('voiceSetup').hidden=true;
     click('Start');
-    assert.equal(get('voiceConsent').hidden,true);
+    assert.equal(get('voiceSetup').hidden,true);
     assert.equal(saved.size,0);
     setImmediate(async()=>{
       const expected={
@@ -351,23 +351,20 @@ def test_inline_consent_and_startup_cleanup(stall):
         promptRecipients.hasRemote=()=>true;
         dictate('PrivateFolder');
         click('Auto');
-        assert.equal(get('voiceConsent').hidden,true);
+        assert.equal(get('voiceSetup').hidden,true);
         promptRecipients.hasRemote=()=>false;
         promptRecipients.names=['Fixture','Second'];
         dictate('次の');
         dictate('項目。');
         click('Auto');
-        assert.equal(get('voiceConsent').hidden,true);
+        assert.equal(get('voiceSetup').hidden,true);
         promptRecipients.names=[];
         dictate('UI');
         dictate('2');
         assert.equal(promptInput.value,'Draft PrivateFolder次の項目。UI 2');
         assert.equal(inputs,5);
         click('Auto');
-        assert.equal(get('voiceConsent').hidden,false);
-        click('Cancel');
-        click('Auto');
-        click('Allow');
+        assert.equal(get('voiceSetup').hidden,true);
         assert.equal(get('voiceAuto')['aria-pressed'],'true');
         dictate('stale');
         assert.equal(inputs,5);
@@ -400,7 +397,7 @@ def test_inline_consent_and_startup_cleanup(stall):
         await turn();
         caption('Listening');
         click('Play');
-        click('Allow');
+        assert.equal(get('voiceSetup').hidden,true);
         await turn();
         caption('Listening');
         speechSynthesis.getVoices=()=>[{localService:true,lang:'en-US'}];
@@ -429,13 +426,13 @@ def test_inline_consent_and_startup_cleanup(stall):
           await new Promise(setImmediate);
         };
         click('Auto');
-        click('Allow');
+        assert.equal(get('voiceSetup').hidden,true);
         await speak(5,'first');
         caption('Waiting');
         click('Auto');
         assert.ok(reads[0].signal.aborted);
         click('Auto');
-        click('Allow');
+        assert.equal(get('voiceSetup').hidden,true);
         await speak(7,'second');
         caption('Waiting');
         assert.deepEqual(sent,['first','second']);
@@ -459,13 +456,15 @@ def test_inline_consent_and_startup_cleanup(stall):
         send({details:{profile:'CPU-Light',size:500000000,repo:'fixture',revision:'r',
           license:'MIT',packages:['fixture==1'],model:'PrivateFolder/model',venv:'PrivateFolder/env'}});
         send({install:'800 MB'});
-        assert.equal(get('voiceAllow').textContent,'Install & Start');
+        assert.equal(get('voiceSetup').hidden,false);
+        assert.equal(get('voiceProceed').textContent,'Install & Start');
         assert.equal(get('voiceInfo').hidden,false);
         click('Info');
         assert.equal(get('voiceDetails').hidden,false);
         assert.ok(!JSON.stringify(get('voiceFacts').rows).includes('PrivateFolder'));
         assert.deepEqual(ws.sent,[]);
-        click('Allow');
+        click('Proceed');
+        assert.equal(get('voiceSetup').hidden,true);
         assert.deepEqual(ws.sent,['install']);
         send({progress:'Installing speech packages'});
         assert.equal(get('voiceStatus').textContent,'Installing speech packages');
@@ -475,28 +474,24 @@ def test_inline_consent_and_startup_cleanup(stall):
         assert.equal(get('voiceStatus').textContent,'Listening');
         assert.equal(get('voiceDetails').hidden,false);
         click('Close');
-      }else if(mode==='connect'||mode==='consent'){
+      }else if(mode==='connect'||mode==='toggles'){
         ws.onmessage({data:JSON.stringify({ready:'CPU-Light'})});
-        if(mode==='consent'){
+        if(mode==='toggles'){
           assert.equal(get('voiceStatus').textContent,'Listening');
           click('Play');
-          click('Cancel');
-          assert.equal(get('voiceStatus').textContent,'Listening');
-          assert.equal(get('voiceDock').hidden,false);
-          click('Play');
-          click('Allow');
+          assert.equal(get('voiceSetup').hidden,true);
           assert.equal(get('voicePlay')['aria-pressed'],'true');
           click('Play');
           assert.equal(get('voicePlay')['aria-pressed'],'false');
           click('Close');
           await click('Start');
           assert.equal(requests,2);
-          assert.equal(get('voiceConsent').hidden,true);
+          assert.equal(get('voiceSetup').hidden,true);
           const failed=ws;
           ws.onmessage({data:JSON.stringify({restart_cpu:true})});
-          assert.equal(get('voiceAllow').textContent,'Restart on CPU');
+          assert.equal(get('voiceProceed').textContent,'Restart on CPU');
           assert.equal(requests,2);
-          click('Allow');
+          click('Proceed');
           await new Promise(resolve=>setImmediate(resolve));
           assert.ok(ws.url.endsWith('?profile=CPU-Light'));
           assert.equal(requests,3);
@@ -507,20 +502,16 @@ def test_inline_consent_and_startup_cleanup(stall):
           await click('Start');
           ready();
           click('Auto');
-          click('Allow');
+          assert.equal(get('voiceSetup').hidden,true);
           provider='two';
           ws.onmessage({data:JSON.stringify({generation:1,text:'stale'})});
           assert.equal(get('voiceDock').hidden,true);
           await click('Start');
           ready();
-          assert.equal(get('voiceConsent').hidden,true);
-          click('Auto');
-          assert.equal(get('voiceConsent').hidden,false);
-          provider='three';
-          click('Allow');
+          assert.equal(get('voiceSetup').hidden,true);
           assert.equal(get('voiceAuto')['aria-pressed'],'false');
           click('Auto');
-          click('Allow');
+          assert.equal(get('voiceSetup').hidden,true);
           click('Auto');
           assert.equal(get('voiceAuto')['aria-pressed'],'false');
           click('Close');

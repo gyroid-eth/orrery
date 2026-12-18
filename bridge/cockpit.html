@@ -1113,10 +1113,10 @@
   .ghostty-action:disabled{opacity:.45;cursor:wait}
   /* terminal stage: existing termhosts move between single view and split cells */
   .screen{--prompt-height:112px}
-  #voiceConsent:not([hidden]){display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0}
-  #voiceConsent{flex-wrap:wrap;color:var(--ink);line-height:1.45}
+  #voiceSetup:not([hidden]){display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0}
+  #voiceSetup{flex-wrap:wrap;color:var(--ink);line-height:1.45}
   #voiceNote{flex:1 1 275px;overflow-wrap:anywhere}
-  #voiceConsent button{width:auto;padding:0 12px;font:inherit}
+  #voiceSetup button{width:auto;padding:0 12px;font:inherit}
   #voiceCancel{margin-left:auto}
   #voiceDetails{min-width:0;line-height:1.45}
   #voiceFacts{max-height:min(32vh,260px);overflow:auto;overflow-wrap:anywhere;white-space:pre-line;
@@ -2269,10 +2269,10 @@
         </div>
         <div class="promptbar">
           <div id="voiceDock" hidden>
-            <div id="voiceConsent" hidden role="group" aria-labelledby="voiceNote">
+            <div id="voiceSetup" hidden role="group" aria-labelledby="voiceNote">
               <span id="voiceNote"></span>
               <button id="voiceCancel" type="button" class="oc-btn oc-btn--quiet oc-btn--l">Cancel</button>
-              <button id="voiceAllow" type="button" class="oc-btn oc-btn--primary oc-btn--l">Allow</button>
+              <button id="voiceProceed" type="button" class="oc-btn oc-btn--primary oc-btn--l">Install &amp; Start</button>
             </div>
             <div id="voiceSession">
             <div id="voiceLine">
@@ -2296,7 +2296,7 @@
             <button id="voiceAuto" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Auto-send" aria-label="Auto-send" aria-pressed="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 9-18 9 3-9zM6 12h15"/></svg>
             </button>
-            <button id="voicePlay" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Read replies aloud" aria-label="Read replies aloud" aria-pressed="false">
+            <button id="voicePlay" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Read original replies aloud, including in Demo" aria-label="Read original replies aloud, including in Demo" aria-pressed="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM15 8q4 4 0 8M18 5q7 7 0 14"/></svg>
             </button>
             <button id="voiceStop" type="button" class="oc-btn oc-btn--primary oc-btn--l" title="Interrupt reply" aria-label="Interrupt reply" hidden>■</button>

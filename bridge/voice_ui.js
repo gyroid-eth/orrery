@@ -4,8 +4,8 @@
   const el=id=>document.getElementById('voice'+id);
   const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Stop'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  const consent=el('Consent');
-  let live=null,pending=null;
+  const setup=el('Setup');
+  let live=null;
   const auto=el('Auto');
 
   const picker=el('Picker'),languageButton=el('Language'),options=el('Options'),infoButton=el('Info');
@@ -66,37 +66,32 @@
     infoButton.hidden=false;
   }
 
-  function ask(note,allow,install=false){
+  function showSetup(note){
     setMenu(false);
-    pending={allow,install};
-    if(install)el('Note').after(infoButton);
-    el('Allow').textContent=install?'Install & Start':'Allow';
+    if(live)el('Note').after(infoButton);
+    el('Proceed').textContent=live?'Install & Start':'Restart on CPU';
     el('Note').textContent=note;
-    el('Session').hidden=install||!live;
-    dock.hidden=consent.hidden=false;
+    el('Session').hidden=true;
+    dock.hidden=setup.hidden=false;
     el('Cancel').focus();
   }
 
   function dismiss(){
-    if(pending?.install)el('State').append(infoButton);
-    pending=null;
-    consent.hidden=true;
+    if(setup.hidden)return;
+    el('State').append(infoButton);
+    setup.hidden=true;
     el('Session').hidden=false;
     dock.hidden=!live;
   }
 
-  function cancel(){
-    if(pending?.install){close();start.focus();return;}
+  el('Cancel').onclick=()=>{close();start.focus();};
+  el('Proceed').onclick=()=>{
+    if(setup.hidden)return;
     dismiss();
-    (live?play:start).focus();
-  }
-
-  el('Cancel').onclick=cancel;
-  el('Allow').onclick=()=>{
-    const allow=pending?.allow;
-    dismiss();
-    (live?play:start).focus();
-    allow?.();
+    start.focus();
+    if(!live)return begin(true);
+    display('Preparing voice setup');
+    live.ws.send('install');
   };
 
   function selected(){
@@ -360,20 +355,12 @@
         if(event.progress||event.install){
           clearTimeout(session.deadline);
           session.deadline=setTimeout(timeout,event.install?300000:1800000);
-          if(event.install){
-            ask('Install '+el('Profile').textContent+' voice · ~'+event.install,()=>{
-              if(!valid(session))return;
-              display('Preparing voice setup');
-              ws.send('install');
-            },true);
-          }else display(event.progress);
+          if(event.install)showSetup('Install '+el('Profile').textContent+' voice · ~'+event.install);
+          else display(event.progress);
         }
         if(event.restart_cpu){
           close();
-          ask('Accelerator failed. Restart on CPU and repeat your last turn?',()=>{
-            void begin(true);
-          });
-          el('Allow').textContent='Restart on CPU';
+          showSetup('Accelerator failed. Restart on CPU and repeat your last turn.');
           return;
         }
         if(event.loading){
@@ -424,28 +411,19 @@
   play.onclick=event=>{
     event.stopPropagation();
     if(!live?.ready)return;
-    if(pending){cancel();return;}
-    if(live.playback){
-      live.playback=false;
-      play.setAttribute('aria-pressed','false');
-      return;
-    }
-    ask('Use local Web Speech? Others can hear original replies even in Demo mode.',()=>{
-      if(!live||!valid(live))return;
-      live.playback=true;
-      play.setAttribute('aria-pressed','true');
-      window.speechSynthesis?.getVoices();
-    });
+    live.playback=!live.playback;
+    play.setAttribute('aria-pressed',String(live.playback));
+    if(live.playback)window.speechSynthesis?.getVoices();
+    else interrupt(live);
   };
   start.onclick=()=>{
-    if(live||pending){close();return;}
+    if(live||!setup.hidden){close();return;}
     return begin();
   };
   auto.onclick=event=>{
     event.stopPropagation();
     const session=live;
     if(!session?.ready)return;
-    if(pending){cancel();return;}
     if(session.target){
       cancelDelivery(session);
       session.target=null;
@@ -459,24 +437,17 @@
     }
     const target=selected();
     if(!target){showToast('Select one active local agent',true);return;}
-    const key=recipient(target),revision=promptRecipientRevision;
-    ask("Auto-send transcripts to this agent's provider?",()=>{
-      if(live!==session||revision!==promptRecipientRevision||
-         !sameSteerTarget(target,selected())||key!==recipient(target)){
-        showToast('Recipient changed · Try again',true);return;
-      }
-      // Drop any audio recorded before consent, including outstanding results.
-      boundary(session,'barge_in');
-      Object.assign(session,{target,recipient:key,revision});
-      auto.setAttribute('aria-pressed','true');
-    });
+    // Keep draft audio and late transcripts out of Auto-send.
+    boundary(session,'barge_in');
+    Object.assign(session,{target,recipient:recipient(target),revision:promptRecipientRevision});
+    auto.setAttribute('aria-pressed','true');
   };
   el('Close').onclick=event=>{event.stopPropagation();close();};
   dock.onclick=event=>{if(live&&!event.target.closest('#voicePicker,#voiceDetails,#voiceInfo'))interrupt(live);};
   window.addEventListener('keydown',event=>{
-    if((live||pending)&&event.key==='Escape'){
+    if((live||!setup.hidden)&&event.key==='Escape'){
       event.preventDefault();event.stopImmediatePropagation();
-      if(!options.hidden)setMenu(false,true);else if(pending)cancel();else if(live.speech)interrupt(live);else close();
+      if(!options.hidden)setMenu(false,true);else if(live?.speech)interrupt(live);else close();
     }
   },true);
   window.addEventListener('pagehide',()=>close());

@@ -4,7 +4,7 @@
 
 Click the microphone in the composer, grant access and speak when Listening appears. Pause for about 0.8 seconds to append the transcript to your draft. This works with multiple or remote recipients. Edit the text and press Enter to send.
 
-**Auto-send** (paper plane) is off by default. Select one local agent and click Allow each time you enable it. Subsequent transcripts go directly to the selected provider, including recognition errors or background conversations. Changing recipients or closing voice ends consent. Replies appear in Reader. Use the speaker to consent separately to local Web Speech. The dock shows reply captions only during playback.
+**Auto-send** (paper plane) is off by default. Select one local agent and click the paper plane to enable it immediately. Subsequent transcripts go directly to the selected provider, including recognition errors or background conversations. Changing recipients or closing voice turns it off. Replies appear in Reader. Local Web Speech is also off by default. Click the speaker to toggle it without a confirmation prompt. The dock shows reply captions only during playback.
 
 Choose JA, EN or Auto in the dock. The initial setting follows the browser language (usually the OS language). Languages other than Japanese and English default to Auto. Changes during speech apply to the next utterance. After an unfinished Japanese phrase such as “あとね、この”, the dock waits for up to 1.5 seconds of total silence and joins any continuation into one message. Speech that reaches the roughly five-minute limit is discarded. Pause and repeat in shorter phrases.
 
@@ -14,7 +14,7 @@ Choose JA, EN or Auto in the dock. The initial setting follows the browser langu
 
 ## Setup
 
-After you grant microphone access, the dock checks the selected profile. It asks for delivery consent only when you enable Auto-send. If anything is missing, review the estimated download and choose **Install & Start**. Setup creates a private Python environment, installs the packages and model, then enters Listening. Cancel declines setup. Use × to interrupt installation and the microphone to retry. Leaving voice off creates no environment and downloads nothing.
+After you grant microphone access, the dock checks the selected profile. If everything is installed, the dock goes straight to Listening. If anything is missing, review the estimated download and choose **Install & Start**. Setup creates a private Python environment, installs the packages and model, then enters Listening. Cancel declines setup. Use × to interrupt installation and the microphone to retry. Leaving voice off creates no environment and downloads nothing.
 
 Open **Details** before installation or during a session to review the profile, storage and data flow. Audio and transcription processing stay on the device. Like typed drafts, dictated drafts are saved in `localStorage` as entered. Demo masks only the display. Packages come from the Python package index and models from Hugging Face. Allow extra space for packages and extraction beyond the model sizes below.
 
