@@ -1,5 +1,6 @@
 """Isolated voice protocol tests. No model, microphone or agent required."""
 import asyncio
+from datetime import datetime, timezone
 import hashlib
 import io
 import json
@@ -51,9 +52,15 @@ def test_playback_logging(capsys):
     stopped = dict(normal, event="barge_in_stop", aec=True, latency_ms=252)
     for record in (stopped, normal):
         assert voice_gateway.log_playback("metrics:" + json.dumps(record))
-        assert capsys.readouterr().err == "[orrery voice] " + json.dumps(dict(record, peak_rms=0.1235)) + "\n"
+        line = capsys.readouterr().err
+        assert line.startswith("[orrery voice] ") and line.endswith("\n")
+        logged = json.loads(line.removeprefix("[orrery voice] "))
+        assert datetime.fromisoformat(logged.pop("timestamp")).tzinfo == timezone.utc
+        assert logged == dict(record, peak_rms=0.1235)
     invalid = [dict(normal, event="private"), dict(normal, extra="private"),
-               dict(normal, aec=1), dict(normal, latency_ms=0), dict(normal, event="barge_in_stop")]
+               dict(normal, timestamp="2026-12-18T00:00:00.000+00:00"),
+               dict(normal, aec=1), dict(normal, latency_ms=0), dict(normal, event="barge_in_stop"),
+               dict(stopped, aec=False)]
     invalid += [dict(normal, peak_rms=x) for x in (True, "private", -1, 1.001, float("inf"), float("nan"))]
     invalid += [dict(stopped, latency_ms=x) for x in (False, "private", -1, 60001, 1.0)]
     for record in invalid:
@@ -1654,9 +1661,11 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
             for text in ("x" * 1800, "x" * 1798 + "\U0001f600"):
                 await ws.send_str("tts:say:Preston:" + text)
                 assert (await ws.receive_bytes())[4:8] == b"RIFF"
-            assert capsys.readouterr().err == (
-                '[orrery voice] {"event": "barge_in_stop", "aec": true, "peak_rms": 0.0478, "latency_ms": 252}\n'
-            )
+            line = capsys.readouterr().err
+            assert line.startswith("[orrery voice] ") and line.endswith("\n")
+            logged = json.loads(line.removeprefix("[orrery voice] "))
+            assert datetime.fromisoformat(logged.pop("timestamp")).tzinfo == timezone.utc
+            assert logged == {"event": "barge_in_stop", "aec": True, "peak_rms": 0.0478, "latency_ms": 252}
             if stop == "invalid":
                 await ws.send_str("tts:say:../bad:hello")
                 assert (await ws.receive()).type == WSMsgType.CLOSE
@@ -1703,3 +1712,345 @@ time.sleep(20)
     else:
         with pytest.raises(ValueError):
             asyncio.run(run())
+
+
+@pytest.mark.parametrize("program", ["claude", "codex", "dsh", "hermes", "antigravity"])
+@pytest.mark.parametrize("remote", [False, True])
+def test_converse_guidance_and_continuation(program, remote):
+    script = """
+    const assert=require('node:assert/strict');
+    const controls={};
+    const get=id=>controls[id]??={children:[],after(){},rows:[],append(...items){this.rows.push(...items)},replaceChildren(){this.rows=[]},focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},getContext:()=>({clearRect(){}})};
+    global.window=global;
+    global.document={documentElement:{dataset:{}},getElementById:get,createElement:()=>({append(title,text){this.text=text}}),createTextNode:text=>text};
+    global.location={host:'fixture'};
+    let keydown;
+    global.addEventListener=(type,callback)=>{if(type==='keydown')keydown=callback};
+    global.matchMedia=()=>({matches:false});
+    global.getComputedStyle=()=>({color:'white'});
+    let now=0;
+    global.performance={now:()=>now};
+    global.showToast=()=>{};
+    global.localStorage={getItem:()=>null,setItem(){}};
+    global.crypto??=require('node:crypto').webcrypto;
+    global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
+    global.OrreryConversationSource={Source:class{}};
+    global.loadCockpitAsset=async()=>{};
+    global.promptRecipients={names:[],hasRemote:()=>false};
+    global.promptRecipientRevision=0;
+    global.promptBusy=false;
+    global.pendingAgentAction=global.inspectPrompt=()=>false;
+    global.readerApproval=global.readerReply=null;
+    const program=process.argv[1], remote=process.argv[2]==='1';
+    const agent={name:'Fixture',running:true,program,provider:'local',act_state:'wait',peer_id:'peer',isLocal:false,agent_id:9,mail_instance_id:'a'.repeat(32)};
+    const tab={name:'Fixture',machine:'peer',key:'Fixture@peer',agent};
+    global.activeRemoteTab=()=>remote?tab:null;
+    global.captureComposerTarget=()=>({session:'Fixture',incarnation:'bound'});
+    global.currentAgentNamed=()=>agent;
+    global.sameSteerTarget=()=>true;
+    global.composerVocabulary=global.remoteVocabulary=()=>({program});
+    global.promptInput={value:'',dispatchEvent(){}};
+    global.remoteRelayErrorMessage=code=>code;
+    global.peerSnapshotPending=false;
+    global.peerSnapshotCurrent=true;
+    global.OrreryPeerFixture={isEnabled:()=>true};
+    global.peerLatestSnapshot={configured:true,machines:[{peer_id:'peer',slug:'peer',isLocal:false,mail_instance_id:'a'.repeat(32),connection:{state:'connected',directory_stale:false}}],agents:[agent]};
+    global.remoteTabs=new Map();
+    global.remoteMachineRecordFor=()=>({offline:false});
+    global.remoteTabKeyOf=()=>tab.key;
+    global.programForRecord=()=>program;
+    global.remoteTextRefusal=()=>null;
+    global.trackPrompt=()=>({publish(){},cancel(){}});
+    const html=require('fs').readFileSync('cockpit.html','utf8');
+    for(const [start,end] of [['function peerAgentId','async function openPeerStickerReader'],
+      ['function validMailInstanceId','async function peerStickerPin'],
+      ['async function acquireRemoteTerminalSession','async function uploadRemoteAttachments'],
+      ['async function relayRemotePrompt','async function sendRemoteTabPrompt']]){
+      (0,eval)(html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start))));
+    }
+    global.currentTime=1;
+    global.sampleRate=16000;
+    global.AudioContext=class{
+      get currentTime(){return global.currentTime+0.032}
+      get outputLatency(){return 0.040}
+      audioWorklet={addModule:async()=>{}};
+      createMediaStreamSource(){return {connect(){}}}
+      createBufferSource(){return source={connect(){},start(){},stop(){this.stopped=true}}}
+      async decodeAudioData(){return {}}
+      async resume(){}
+      async close(){}
+    };
+    let source,ws;
+    global.AudioWorkletProcessor=class{port={postMessage:data=>voiceNode.port.onmessage({data})}};
+    global.registerProcessor=(_,klass)=>global.Capture=klass;
+    require('./voice_worklet.js');
+    const processor=new Capture();
+    global.AudioWorkletNode=class{
+      port={postMessage:data=>processor.port.onmessage({data})};
+      connect(){global.voiceNode=this}
+      disconnect(){}
+    };
+    const track={stop(){},getSettings:()=>({echoCancellation:true})};
+    Object.defineProperty(global,'navigator',{value:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})}}});
+    let sentTexts=[], pages=[], cursorSeq=0, preparedText='', readyToServePages=false;
+    const remoteHistory=[{id:'anchor',kind:'text',role:'assistant',text:'old'}];
+    const response=(payload,status=200)=>({ok:status===200,status,json:async()=>payload});
+    global.sendPreparedPrompt=async(records,text)=>{
+      sentTexts.push(text);
+      if(sentTexts.length===1&&text.startsWith('Refused'))return [{status:'refused',reason:'editor-not-empty'}];
+      if(pages[0]?.[0]?.role==='user'&&pages[0][0].text==='')pages[0][0].text=text;
+      readyToServePages=true;
+      return [{status:'accepted'}];
+    };
+    let failFirstRemote=true;
+    global.fetch=async(url,opts)=>{
+      if(url==='/voice/session')return response({ticket:'sample'});
+      const target={name:'Fixture',mail_instance_id:'a'.repeat(32),mail_agent_id:9,choice:'choice',revision:'rev'};
+      if(url.endsWith('/terminal'))return response({enabled:true,epoch:'epoch',supported:'fresh-managed-pane'});
+      if(url.endsWith('/targets'))return response({epoch:'epoch',targets:[target],truncated:false});
+      if(url.endsWith('/preview'))return response({epoch:'epoch',target});
+      if(url.endsWith('/prepare')){
+        preparedText=JSON.parse(opts.body).text;
+        return response({epoch:'epoch',target,intent:'intent',confirmation:'confirmation',text:preparedText,state:'prepared'});
+      }
+      if(url.endsWith('/commit')){
+        sentTexts.push(preparedText);
+        if(failFirstRemote&&preparedText.startsWith('Refused')){
+          failFirstRemote=false;
+          return response({state:'refused',error:'input_busy',ok:false});
+        }
+        if(pages[0]?.[0]?.role==='user'&&pages[0][0].text==='')pages[0][0].text=preparedText;
+        readyToServePages=true;
+        return response({state:'accepted',ok:true});
+      }
+      assert.ok(url.endsWith('/peer-relay/peer/view/conversation?name=Fixture'));
+      if(!readyToServePages||!pages.length)return response({ok:true,agent:'Fixture',events:remoteHistory});
+      const next=pages.shift();
+      if(next?.throwOmitted)return response({ok:true,agent:'Fixture',omitted:true,events:remoteHistory});
+      remoteHistory.push(...next);
+      return response({ok:true,agent:'Fixture',events:remoteHistory});
+    };
+    OrreryConversationSource.Source.prototype.read=async(name,{after})=>{
+      if(!after)return {after:'c0',events:[]};
+      if(!pages.length)return {after:'c'+(++cursorSeq),events:[]};
+      const next=pages.shift();
+      if(next.throwOmitted)return {after:'c'+(++cursorSeq),omitted:true,events:[]};
+      return {after:'c'+(++cursorSeq),events:next};
+    };
+    global.WebSocket=class{static OPEN=1;sent=[];constructor(){ws=this}send(s){this.sent.push(s)}close(){}};
+    get('voiceDetails').hidden=true;
+    get('voiceSetup').hidden=true;
+    get('voiceOptions').hidden=true;
+    require('./voice_ui.js');
+    const click=name=>get('voice'+name).onclick({stopPropagation(){}});
+    const emit=event=>ws.onmessage({data:JSON.stringify(event)});
+    const audio=async gen=>{const b=new ArrayBuffer(8);new DataView(b).setUint32(0,gen);ws.onmessage({data:b});await new Promise(setImmediate);};
+    const tick=async(n=8)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
+
+    click('Start');
+    setImmediate(async()=>{
+      try{
+        ws.readyState=1;ws.onopen();
+        emit({ready:'CPU-Light'});
+        click('Talk');
+        emit({tts:'ready',epoch:1});
+        // Current generation after mode(): 1
+        let gen=1;
+        const nextGen=()=>++gen;
+
+        // 0) Refused send must keep initial guidance for the next accepted send.
+        emit({generation:gen,text:'Refused'});
+        await tick();
+        assert.ok(sentTexts.at(-1).includes('Converse mode:'));
+
+        // 1) Initial turn: two-stage filler + tool -> final answer (separated by tool delay).
+        readyToServePages=false;
+        pages=[
+          [{id:'u1',kind:'text',role:'user',text:''},{id:'a1',kind:'text',role:'assistant',text:'確認しますね。'},{id:'t1',kind:'tool',role:'assistant',text:'Bash'}],
+          [{id:'m1',kind:'mail',role:'user',text:'Mail notice'}],
+          [{id:'tr1',kind:'tool_result',role:'assistant',text:'Bash · completed'},{id:'a2',kind:'text',role:'assistant',text:'エラーはありませんでした。'}]
+        ];
+        emit({generation:gen,text:'Check logs'});
+        await tick();
+        const turn1=sentTexts.at(-1);
+        assert.ok(turn1.startsWith('Check logs [Voice '));
+        assert.ok(turn1.includes('Reply briefly in spoken language. Converse mode:'));
+        assert.ok(turn1.includes('確認しますね'));
+        assert.ok(!turn1.includes('interrupted'));
+        assert.equal(ws.sent.at(-1),'tts:say:Preston:確認しますね。');
+        await audio(nextGen());
+        source.onended();
+        await tick();
+        // Finish filler speech while tool is still running; must keep listening and pick up final answer.
+        emit({tts:'end',generation:gen});
+        nextGen();
+        assert.equal(get('voiceStatus').textContent,'Listening');
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.equal(ws.sent.at(-1),'tts:say:Preston:エラーはありませんでした。');
+        await audio(nextGen());
+        source.onended();
+        emit({tts:'end',generation:gen});
+        nextGen();
+        await tick();
+
+        // 2) Normal follow-up turn (no redundant guidance) + queued second part arriving during playback.
+        readyToServePages=false;
+        pages=[
+          [{id:'u2',kind:'text',role:'user',text:''},{id:'a3',kind:'text',role:'assistant',text:'Let me check.'},{id:'t2',kind:'tool',role:'assistant',text:'Read'}],
+          [{id:'tr2',kind:'tool_result',role:'assistant',text:'Read · completed'},{id:'a4',kind:'text',role:'assistant',text:'All good.'}]
+        ];
+        emit({generation:gen,text:'Status'});
+        await tick();
+        const turn2=sentTexts.at(-1);
+        assert.ok(turn2.startsWith('Status [Voice '));
+        assert.ok(!turn2.includes('Converse mode:'));
+        assert.ok(!turn2.includes('interrupted'));
+        assert.equal(ws.sent.at(-1),'tts:say:Preston:Let me check.');
+        await audio(nextGen());
+        // Wait for Page 2 to arrive WHILE filler is still playing; must queue, not cut off.
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.ok(!source.stopped);
+        assert.equal(ws.sent.at(-1),'tts:say:Preston:Let me check.');
+        source.onended();
+        emit({tts:'end',generation:gen});
+        assert.equal(ws.sent.at(-1),'tts:say:Preston:All good.');
+        await audio(nextGen());
+
+        // 3) Barge-in during playback with pre-window VAD + outputLatency + followUp cancellation.
+        pages=[[{id:'a5',kind:'text',role:'assistant',text:'Should never speak.'}]];
+        const feed=(n,level)=>{for(let i=0;i<n;i++){processor.process([[new Float32Array(320).fill(level)]]);global.currentTime+=0.020;}};
+        // 5 frames above VAD floor 0.018 (100ms), then 12 frames >= 0.035 (240ms) -> 352ms + 40ms outputLatency = 392ms.
+        feed(5,0.025);
+        feed(12,0.045);
+        nextGen();
+        assert.ok(source.stopped);
+        const metric=JSON.parse(ws.sent.findLast(s=>s.startsWith('metrics:')).slice(8));
+        assert.equal(metric.event,'barge_in_stop');
+        assert.equal(metric.latency_ms,392);
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.ok(!ws.sent.some(s=>s.includes('Should never speak.')));
+
+        // 4) Next turn after interruption carries interrupted notice, then clears on subsequent normal turn.
+        readyToServePages=false;
+        pages=[
+          [{id:'u3',kind:'text',role:'user',text:''},{id:'a6',kind:'text',role:'assistant',text:'Understood.'}]
+        ];
+        emit({generation:gen,text:'Stop there'});
+        await tick();
+        const turn3=sentTexts.at(-1);
+        assert.ok(turn3.includes('Previous spoken reply was interrupted; treat any unplayed part as unheard.'));
+        assert.ok(!turn3.includes('Converse mode:'));
+        await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();await tick();
+        readyToServePages=false;
+        pages=[
+          [{id:'u4',kind:'text',role:'user',text:''},{id:'a7',kind:'text',role:'assistant',text:'Done.'}]
+        ];
+        emit({generation:gen,text:'Continue'});
+        await tick();
+        const turn4=sentTexts.at(-1);
+        assert.ok(!turn4.includes('interrupted'));
+        assert.ok(!turn4.includes('Converse mode:'));
+        await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();await tick();
+
+        // 5) Manual Esc interruption cancels followUp and sets interrupted notice.
+        readyToServePages=false;
+        pages=[
+          [{id:'u5',kind:'text',role:'user',text:''},{id:'a8',kind:'text',role:'assistant',text:'Checking...'},{id:'t5',kind:'tool',role:'assistant',text:'Grep'}]
+        ];
+        emit({generation:gen,text:'Search'});
+        await tick();
+        assert.ok(!sentTexts.at(-1).includes('interrupted'));
+        await audio(nextGen());
+        keydown({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});
+        nextGen();
+        assert.ok(source.stopped);
+        pages.push([{id:'a9',kind:'text',role:'assistant',text:'Never after esc.'}]);
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.ok(!ws.sent.some(s=>s.includes('Never after esc.')));
+
+        // 6) New human input during followUp stops reading; omitted falls back to Dictation; timeout exits cleanly.
+        readyToServePages=false;
+        pages=[
+          [{id:'u6',kind:'text',role:'user',text:''},{id:'a10',kind:'text',role:'assistant',text:'One moment.'},{id:'t6',kind:'tool',role:'assistant',text:'Bash'}],
+          [{id:'u_other',kind:'text',role:'user',text:'Manual typed prompt'},{id:'a11',kind:'text',role:'assistant',text:'Reply to typed.'}]
+        ];
+        emit({generation:gen,text:'After esc'});
+        await tick();
+        assert.ok(sentTexts.at(-1).includes('Previous spoken reply was interrupted'));
+        await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.ok(!ws.sent.some(s=>s.includes('Reply to typed.')));
+
+        // Timeout test: followUp stops when performance.now exceeds 90s.
+        readyToServePages=false;
+        pages=[
+          [{id:'u7',kind:'text',role:'user',text:''},{id:'a12',kind:'text',role:'assistant',text:'Working...'},{id:'t7',kind:'tool',role:'assistant',text:'Bash'}]
+        ];
+        emit({generation:gen,text:'Long tool'});
+        await tick();
+        await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();
+        now+=95000;
+        pages.push([{id:'a13',kind:'text',role:'assistant',text:'Too late.'}]);
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.ok(!ws.sent.some(s=>s.includes('Too late.')));
+
+        // Omitted history during followUp falls back safely to Dictation.
+        readyToServePages=false;
+        pages=[
+          [{id:'u8',kind:'text',role:'user',text:''},{id:'a14',kind:'text',role:'assistant',text:'Hold on.'},{id:'t8',kind:'tool',role:'assistant',text:'Bash'}]
+        ];
+        emit({generation:gen,text:'Trigger omitted'});
+        await tick();
+        await audio(nextGen());
+        pages.push({throwOmitted:true});
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.equal(get('voiceDict')['aria-pressed'],'true');
+        assert.equal(ws.sent.at(-1),'tts:off');
+
+        click('Close');
+      }catch(e){
+        console.error(e);
+        process.exit(1);
+      }
+    });
+    """
+    subprocess.run(["node", "-e", script, program, "1" if remote else "0"], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+def test_worklet_vad_onset_and_silence_reset():
+    script = """
+    const assert=require('node:assert/strict');
+    global.currentTime=0;
+    global.sampleRate=16000;
+    global.AudioWorkletProcessor=class {port={postMessage:m=>this.frames.push(m)};};
+    global.registerProcessor=(_,klass)=>global.Capture=klass;
+    require('./voice_worklet.js');
+
+    const node=new Capture(), frames=[];
+    node.frames=frames;
+    const feed=(n,level)=>{
+      for(let i=0;i<n;i++){
+        node.process([[new Float32Array(320).fill(level)]]);
+        global.currentTime+=0.020;
+      }
+    };
+    // 1) Isolated early blip followed by >= 80 ms (4 frames) silence must reset onset.
+    node.port.onmessage({data:{generation:1,mode:'monitor',clip:1}});
+    feed(2,0.040);
+    feed(4,0.005);
+    feed(3,0.025);
+    feed(12,0.045);
+    assert.ok(frames.at(-1).detected);
+    // Blip was at t=0..0.04, silence at t=0.04..0.12, true voice started at t=0.12.
+    // Trigger happened at frame 20 (t=0.42), stoppedAt=0.432 -> 432-120 = 312ms.
+    node.port.onmessage({data:{generation:2,mode:'confirm',stoppedAt:global.currentTime+0.012}});
+    assert.equal(frames.at(-1).latency,312);
+    """
+    subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])

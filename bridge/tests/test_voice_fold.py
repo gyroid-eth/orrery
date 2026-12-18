@@ -6,6 +6,17 @@ import pytest
 from test_conversation_review_regressions import cockpit, open_agents_fixture
 
 TAG = " [Voice 675e3b51 · Reply briefly in spoken language.]"
+GUIDANCE_TAG = (
+    " [Voice 675e3b51 · Reply briefly in spoken language. Converse mode: reply in 1-3 spoken sentences "
+    "of plain text with no markdown, lists, symbols, or code, using natural spoken phrasing such as "
+    "katakana for English terms in Japanese. Before slow searches or commands, say a brief phrase first "
+    "(e.g., Let me check. or 確認しますね) so the user does not wait in silence.]"
+)
+INTERRUPTED_TAG = (
+    " [Voice 675e3b51 · Reply briefly in spoken language. Previous spoken reply was interrupted; "
+    "treat any unplayed part as unheard.]"
+)
+OTHER_TAG = " [Voice 675e3b51 · Other custom guidance.]"
 
 
 @pytest.mark.parametrize("cockpit", [False, "reply-demo"], indirect=True)
@@ -23,6 +34,11 @@ def test_voice_display(cockpit, request):
         "Mail" + TAG,
         "Cut" + TAG,
         "Twice" + TAG + TAG,
+        "Fixture Person initial" + GUIDANCE_TAG,
+        "Fixture Person resumed" + INTERRUPTED_TAG,
+        'Reference: Example · user | Recorded message: 1 | Quote: "Original Fixture Person" | Reply: Initial' + GUIDANCE_TAG,
+        "Quoted initial" + GUIDANCE_TAG + " mid",
+        "Custom tag" + OTHER_TAG,
     ]
     events = [dict(id=str(i + 1), kind="mail" if i == 8 else "text",
                    truncated=i == 9, role="assistant" if i == 7 else "user",
@@ -30,32 +46,44 @@ def test_voice_display(cockpit, request):
     js("""OrreryConversationSource.Source.prototype.read=async()=>({
         mode:'cursor',after:'end',events:""" + json.dumps(events) + """});
         openFixtureAgent('Example');finishAgentAttach('Example',1);conversationView.open()""")
-    wait("document.querySelectorAll('.conversation-event').length>=11")
-    assert js("document.querySelectorAll('.conversation-voice-source').length") == 3
+    wait("document.querySelectorAll('.conversation-event').length>=16")
+    assert js("document.querySelectorAll('.conversation-voice-source').length") == 6
     assert js("OrreryDemo.on") == (request.node.callspec.params["cockpit"] == "reply-demo")
-    assert js("Array.from(document.querySelectorAll('.conversation-voice .conversation-text')).at(-1).textContent") == "Twice" + TAG
+    assert js("Array.from(document.querySelectorAll('.conversation-voice .conversation-text'))[2].textContent") == "Twice" + TAG
+    assert js("document.querySelectorAll('.conversation-voice')[3].querySelector('.conversation-text').textContent.endsWith('initial')")
+    assert js("document.querySelectorAll('.conversation-voice')[4].querySelector('.conversation-text').textContent.endsWith('resumed')")
+    assert js("document.querySelector('[data-event-id=\"15\"] .conversation-text').textContent") == "Quoted initial" + GUIDANCE_TAG + " mid"
+    assert js("document.querySelector('[data-event-id=\"16\"] .conversation-text').textContent") == "Custom tag" + OTHER_TAG
     assert js("document.querySelector('.conversation-reference-body .conversation-text').textContent") == "Answer"
     assert js("document.querySelector('.conversation-reference-link').innerText.includes('Original')")
     assert js("""(()=>{
-      const row=document.querySelector('.conversation-voice'),button=row.querySelector('button');
-      button.click();
-      const r=document.createRange();r.selectNodeContents(row);
-      const s=getSelection();s.removeAllRanges();s.addRange(r);
-      const data=new DataTransfer();
-      row.dispatchEvent(new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true}));
-      const copied=data.getData('text/plain')||String(s);
-      return !row.textContent.includes('[Voice')&&!button.outerHTML.includes('675e3b51')&&
-        button.getAttribute('aria-expanded')==='true'&&getComputedStyle(button).userSelect==='none'&&
-        copied.trim()===row.querySelector('.conversation-text').textContent.trim()&&
-        (!OrreryDemo.on||!copied.includes('Fixture Person'));
+      const rows=document.querySelectorAll('.conversation-voice');
+      for(const row of [rows[0], rows[3], rows[4]]){
+        const button=row.querySelector('button');
+        button.click();
+        const r=document.createRange();r.selectNodeContents(row);
+        const s=getSelection();s.removeAllRanges();s.addRange(r);
+        const data=new DataTransfer();
+        row.dispatchEvent(new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true}));
+        const copied=data.getData('text/plain')||String(s);
+        if(row.textContent.includes('[Voice')||button.outerHTML.includes('675e3b51')||
+           button.getAttribute('aria-expanded')!=='true'||getComputedStyle(button).userSelect!=='none'||
+           copied.trim()!==row.querySelector('.conversation-text').textContent.trim()||
+           (OrreryDemo.on&&copied.includes('Fixture Person')))return false;
+      }
+      return true;
     })()""")
     js("""document.dispatchEvent(new CustomEvent('oc:prompt-sending',{detail:{
       name:'Example',attemptId:'test',text:""" + json.dumps(messages[5]) + """}}))""")
-    wait("!!document.querySelector('.conversation-submission .conversation-voice-source')")
-    assert not js("document.querySelector('.conversation-submission').textContent.includes('[Voice')")
+    js("""document.dispatchEvent(new CustomEvent('oc:prompt-sending',{detail:{
+      name:'Example',attemptId:'test-guidance',text:""" + json.dumps(messages[11]) + """}}))""")
+    js("""document.dispatchEvent(new CustomEvent('oc:prompt-sending',{detail:{
+      name:'Example',attemptId:'test-interrupted',text:""" + json.dumps(messages[12]) + """}}))""")
+    wait("document.querySelectorAll('.conversation-submission .conversation-voice-source').length>=3")
+    assert js("Array.from(document.querySelectorAll('.conversation-submission')).every(el=>!el.textContent.includes('[Voice'))")
 
     if js("OrreryDemo.on"):
-        wait("!document.querySelector('.conversation-submission').textContent.includes('Fixture Person')")
+        wait("Array.from(document.querySelectorAll('.conversation-submission')).every(el=>!el.textContent.includes('Fixture Person'))")
         js("""window.copyRow=selector=>{
           const row=document.querySelector(selector), range=document.createRange();
           range.selectNodeContents(row);
@@ -64,9 +92,9 @@ def test_voice_display(cockpit, request):
           row.dispatchEvent(new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true}));
           return data.getData('text/plain')||String(selection);
         }""")
-        for selector in ('.conversation-event.conversation-has-reference', '.conversation-submission'):
+        for selector in ('.conversation-event.conversation-has-reference', '.conversation-submission', '[data-event-id="14"]'):
             copied = js("copyRow(" + json.dumps(selector) + ")")
-            assert "Original" in copied and "Answer" in copied
+            assert "Original" in copied and ("Answer" in copied or "Initial" in copied)
             assert "Fixture Person" not in copied and "[Voice" not in copied
         assert "Fixture Person quoted" in js("copyRow('[data-event-id=\"2\"]')")
 

@@ -3,6 +3,7 @@ import asyncio
 from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import json
 import os
 import signal
@@ -48,12 +49,15 @@ def log_playback(message):
         return False
     record = dict(event=event, aec=aec, peak_rms=round(float(peak), 4))
     if event == "barge_in_stop":
+        if not aec:
+            return False
         latency = data.get("latency_ms")
         if type(latency) is not int or not 0 <= latency <= 60000:
             return False
         record["latency_ms"] = latency
     if record.keys() != data.keys():
         return False
+    record["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     print("[orrery voice]", json.dumps(record, allow_nan=False), file=sys.stderr, flush=True)
     return True
 
