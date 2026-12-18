@@ -3902,6 +3902,7 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
             if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',name):
                 raise PreviewUnavailable('invalid_query')
             options['row']=await phone_document_row(request,name)
+            options['mobile']=True
         result=await asyncio.to_thread(clicked_path,payload['path'],**options)
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:

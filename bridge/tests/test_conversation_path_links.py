@@ -148,11 +148,11 @@ def test_clicked_images_outside_workspace_aliases_metadata_and_limits(tmp_path, 
                         (str(bad)+'\n','preview_path_denied')]:
         with pytest.raises(preview.PreviewUnavailable,match=code):preview.clicked_path(value)
     large=tmp_path/'large.png'
-    with large.open('wb') as stream:stream.truncate(preview.MAX_IMAGE+1)
+    with large.open('wb') as stream:stream.truncate(preview.MAX_IMAGE_INPUT+1)
     with pytest.raises(preview.PreviewUnavailable,match='preview_too_large'):preview.clicked_path(str(large))
-    Image.new('RGB',(8193,1)).save(large)
+    Image.new('RGB',(16385,1)).save(large)
     with pytest.raises(preview.PreviewUnavailable,match='preview_too_large'):preview.clicked_path(str(large))
-    Image.new('1',(4001,4000)).save(large)
+    Image.new('1',(8001,8000)).save(large)
     with pytest.raises(preview.PreviewUnavailable,match='preview_too_large'):preview.clicked_path(str(large))
 
 
@@ -178,8 +178,8 @@ def test_clicked_path_unreadable_special_files_and_alias_swap(tmp_path, monkeypa
     link=tmp_path/f'alias.{extension}';link.symlink_to(target)
     assert preview.clicked_path(str(link))==preview.clicked_path(str(target))
     read=preview.ReferenceStore.read_file
-    def swap(self,path):
-        result=read(self,path);link.unlink();link.symlink_to(other);return result
+    def swap(self,path,**options):
+        result=read(self,path,**options);link.unlink();link.symlink_to(other);return result
     monkeypatch.setattr(preview.ReferenceStore,'read_file',swap)
     with pytest.raises(preview.PreviewUnavailable,match='preview_changed'):preview.clicked_path(str(link))
 
@@ -221,6 +221,27 @@ def test_clicked_text_changed_during_read_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(preview.os,'read',replace_after_read)
     with pytest.raises(preview.PreviewUnavailable,match='preview_changed'):
         preview.clicked_path(str(path))
+
+
+def test_mobile_clicked_path_uses_phone_budget(tmp_path,monkeypatch):
+    path=tmp_path/'capture.png'
+    Image.new('RGB',(4000,2200)).save(path)
+    async def row(request,name):
+        return dict(name=name)
+    monkeypatch.setattr(backend,'phone_document_row',row)
+    async def check():
+        app=web.Application()
+        app.router.add_post('/path',backend.preview_clicked_path)
+        runner,url=await start(app)
+        try:
+            async with ClientSession() as client:
+                async with client.post(url+'/path?mobile=1',json=dict(name='Reader',path=str(path))) as response:
+                    data=await response.json()
+                    assert data['width']*data['height']<=preview.MOBILE_IMAGE_PIXELS
+                    assert len(base64.b64decode(data['data']))<=preview.MOBILE_IMAGE_BYTES
+        finally:
+            await runner.cleanup()
+    asyncio.run(check())
 
 
 def test_path_api_same_origin_json_only_read_after_click_and_reveal_stub(tmp_path, monkeypatch):
