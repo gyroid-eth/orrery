@@ -5,7 +5,8 @@
   const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Stop'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const consent=el('Consent');
-  let live=null,pending=null,approved=null;
+  let live=null,pending=null;
+  const auto=el('Auto');
 
   const picker=el('Picker'),languageButton=el('Language'),options=el('Options'),infoButton=el('Info');
   const locale=navigator.language||'';
@@ -53,7 +54,7 @@
       ['Python packages',info.packages.join(' · ')],
       ['Model cache',info.model],
       ['Private environment',info.venv],
-      ['Data','Audio and transcription stay on this device. Final text goes to the selected agent’s provider.'],
+      ['Data','Audio and transcription stay on this device. Text stays in the draft until sent. Auto-send forwards transcripts to the selected provider.'],
       ['Remove','Close voice, then delete the model and environment folders shown above.']
     ];
     for(const [label,value] of sections){
@@ -180,6 +181,7 @@
     infoButton.setAttribute('aria-expanded','false');
     el('Details').hidden=true;
     clearTimeout(session.deadline);
+    auto.setAttribute('aria-pressed','false');
     play.setAttribute('aria-pressed','false');
     interrupt(session);
     session.abort.abort();
@@ -197,6 +199,7 @@
 
   function valid(session){
     if(live!==session)return false;
+    if(!session.target)return true;
     if(!sameSteerTarget(session.target,selected())||session.recipient!==recipient(session.target)||session.revision!==promptRecipientRevision){
       close('Voice closed · Recipient changed');
       return false;
@@ -207,10 +210,10 @@
   function readAloud(session,text){
     if(!valid(session))return;
     session.ws.send('reply');
-    if(!session.playback){display('Listening',text);return;}
+    if(!session.playback){display('Listening');return;}
     const voice=window.speechSynthesis?.getVoices().find(v=>v.localService&&
       v.lang.toLowerCase().startsWith(/[\u3040-\u30ff\u3400-\u9fff]/u.test(text)?'ja':'en'));
-    if(!voice){display('No local voice · Listening',text);return;}
+    if(!voice){display('Listening');return;}
     const utterance=new SpeechSynthesisUtterance(text.slice(0,1800));
     utterance.voice=voice;
     utterance.lang=voice.lang;
@@ -220,7 +223,7 @@
       if(live!==session||session.speech!==utterance)return;
       session.speech=null;
       boundary(session,'playback_end');
-      display(event.type==='error'?'Playback unavailable · Listening':'Listening',text);
+      display(event.type==='error'?'Playback unavailable · Listening':'Listening');
     };
     display('Speaking',text);
     try{speechSynthesis.speak(utterance);}catch{interrupt(session);}
@@ -234,8 +237,17 @@
 
   async function deliver(session,text){
     if(!valid(session))return;
+    if(!session.target){
+      const draft=promptInput.value;
+      const space=/[a-z0-9]$/i.test(draft)&&/^[a-z0-9]/i.test(text);
+      promptInput.value=draft+(space?' ':'')+text;
+      promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+      display('Listening');
+      return;
+    }
     if(session.pending){display('Still waiting · Repeat after reply');return;}
     const target=session.target,name=target.session,vocabulary=composerVocabulary(name);
+    const active=()=>session.target===target&&valid(session);
     if(promptBusy||pendingAgentAction(name)||readerApproval?.question(target)||
        !vocabulary.program||/^[!/$>]|[\x00-\x1f]/u.test(text)||inspectPrompt(text,vocabulary)){
       display('Use text for this turn');return;
@@ -243,21 +255,26 @@
     session.pending=true;
     display('Sending',text);
     try{
+      if(!session.reader){
+        await loadCockpitAsset('script','src','conversation_source.js');
+        if(!active())return;
+        session.reader=new OrreryConversationSource.Source();
+      }
       // Take a cursor before submission. Never read an old or intervening turn aloud.
       let {after}=await historyPage(session);
-      if(!valid(session))return;
+      if(!active())return;
       if(promptBusy){display('Composer busy · Repeat when ready');return;}
       const record={name,target,vocabulary,draft:text,singlePane:true};
       const results=await sendPreparedPrompt([record],text,value=>value,
-        current=>valid(session)&&sameSteerTarget(current,target),[],false,null,null,
+        current=>active()&&sameSteerTarget(current,target),[],false,null,null,
         {voice:true,manageDraft:false,quiet:true});
-      if(!valid(session))return;
+      if(!active())return;
       if(results[0]?.status!=='accepted'){display('Check delivery in Reader');return;}
-      display('Waiting',text);
+      display('Waiting');
       let matched=false;
-      while(valid(session)){
+      while(active()){
         const page=await historyPage(session,after);
-        if(!valid(session))return;
+        if(!active())return;
         after=page.after;
         let answer='';
         for(const event of page.events){
@@ -274,12 +291,12 @@
         if(!page.has_newer)await new Promise(resolve=>setTimeout(resolve,300));
       }
     }catch{
-      if(live===session)display('Check Reader · Use text');
+      if(active())display('Check Reader · Use text');
     }finally{session.pending=false;}
   }
 
-  async function begin(target,cpu=false){
-    const session=live={target,recipient:recipient(target),revision:promptRecipientRevision,abort:new AbortController(),generation:0,levels:new Float32Array(113)};
+  async function begin(cpu=false){
+    const session=live={target:null,abort:new AbortController(),generation:0,levels:new Float32Array(113)};
     start.setAttribute('aria-pressed','true');
     start.title='Close voice';
     start.setAttribute('aria-label',start.title);
@@ -294,9 +311,6 @@
       await OrreryDemo.ready;
       if(!valid(session))return;
       session.color=getComputedStyle(dock).color;
-      await loadCockpitAsset('script','src','conversation_source.js');
-      if(!valid(session))return;
-      session.reader=new OrreryConversationSource.Source();
       stage='worklet';
       await context.audioWorklet.addModule('/voice_worklet.js');
       if(!valid(session))return;
@@ -348,10 +362,7 @@
         if(event.restart_cpu){
           close();
           ask('Accelerator failed. Restart on CPU and repeat your last turn?',()=>{
-            if(!sameSteerTarget(target,selected())||session.recipient!==recipient(target)){
-              showToast('Recipient changed · Start again',true);return;
-            }
-            requestStart(target,true);
+            void begin(true);
           });
           el('Allow').textContent='Restart on CPU';
           return;
@@ -419,22 +430,37 @@
   };
   start.onclick=()=>{
     if(live||pending){close();return;}
+    return begin();
+  };
+  auto.onclick=event=>{
+    event.stopPropagation();
+    const session=live;
+    if(!session?.ready)return;
+    if(pending){cancel();return;}
+    if(session.target){
+      session.target=null;
+      auto.setAttribute('aria-pressed','false');
+      if(session.speech)interrupt(session);
+      else{
+        boundary(session,'barge_in');
+        display('Listening');
+      }
+      return;
+    }
     const target=selected();
     if(!target){showToast('Select one active local agent',true);return;}
-    return requestStart(target,false);
-  };
-  function requestStart(target,cpu){
-    const key=recipient(target);
-    if(key&&key===approved)return begin(target,cpu);
-    approved=null;
+    const key=recipient(target),revision=promptRecipientRevision;
     ask("Auto-send transcripts to this agent's provider?",()=>{
-      if(!sameSteerTarget(target,selected())||key!==recipient(target)){
-        showToast('Recipient changed · Start again',true);return;
+      if(live!==session||revision!==promptRecipientRevision||
+         !sameSteerTarget(target,selected())||key!==recipient(target)){
+        showToast('Recipient changed · Try again',true);return;
       }
-      approved=key;
-      void begin(target,cpu);
+      // Drop any audio recorded before consent, including outstanding results.
+      boundary(session,'barge_in');
+      Object.assign(session,{target,recipient:key,revision});
+      auto.setAttribute('aria-pressed','true');
     });
-  }
+  };
   el('Close').onclick=event=>{event.stopPropagation();close();};
   dock.onclick=event=>{if(live&&!event.target.closest('#voicePicker,#voiceDetails,#voiceInfo'))interrupt(live);};
   window.addEventListener('keydown',event=>{
@@ -443,5 +469,5 @@
       if(!options.hidden)setMenu(false,true);else if(pending)cancel();else if(live.speech)interrupt(live);else close();
     }
   },true);
-  window.addEventListener('pagehide',()=>{approved=null;close();});
+  window.addEventListener('pagehide',()=>close());
 })();

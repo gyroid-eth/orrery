@@ -97,9 +97,9 @@ print(json.dumps(dict(ready="CPU-Light")))
 if sys.argv[1]=="1": time.sleep(30)
 for line in sys.stdin.buffer:
     generation,length,language,voiced=line.split()
-    assert language==b"ja" and voiced==b"3"
+    assert (language, int(voiced)) in ((b"ja", 3), (b"en", 1550), (b"en", 14959))
     generation=int(generation)
-    assert sys.stdin.buffer.read(int(length))==bytes(43*640)
+    assert sys.stdin.buffer.read(int(length))==bytes((int(voiced)+40)*640)
     print(json.dumps(dict(text="hello", generation=generation)))
 """, str(len(children)), **kwargs)
             children.append(child)
@@ -146,6 +146,13 @@ for line in sys.stdin.buffer:
             for _ in range(40):
                 await ws.send_bytes(bytes(641))
             assert await ws.receive_json() == {"generation": 3, "text": "hello"}
+            # Send 31 seconds, then the largest complete turn through the real pipe.
+            for count in (1550, 14959):
+                for _ in range(count):
+                    await ws.send_bytes(bytes([1]) + bytes(640))
+                for _ in range(40):
+                    await ws.send_bytes(bytes(641))
+                assert await asyncio.wait_for(ws.receive_json(), 10) == {"generation": 3, "text": "hello"}
             await ws.close()
             await children[0].wait()
             # A worker that never reads must not hold the exclusive slot.
@@ -255,7 +262,7 @@ def test_macos_microphone_entitlement():
 
 @pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "consent", "setup",
                                    "NotAllowedError", "NotFoundError", "NotReadableError",
-                                   "worklet", "session", "startup"])
+                                   "worklet", "session", "startup", "captions"])
 def test_inline_consent_and_startup_cleanup(stall):
     script = """
     const assert=require('node:assert/strict');
@@ -296,7 +303,7 @@ def test_inline_consent_and_startup_cleanup(stall):
       async resume(){if(mode==='startup')fail('NotAllowedError')}
       async close(){closed=true}
     };
-    global.AudioWorkletNode=class{port={};connect(){}disconnect(){}};
+    global.AudioWorkletNode=class{port={postMessage(){}};connect(){}disconnect(){}};
     const track={stop(){stopped=true}};
     Object.defineProperty(global,'navigator',{value:{mediaDevices:{
       getUserMedia:async()=>{requests++;if(mode.startsWith('Not'))fail(mode);return {getTracks:()=>[track],getAudioTracks:()=>[track]}}
@@ -307,12 +314,9 @@ def test_inline_consent_and_startup_cleanup(stall):
     get('voiceDetails').hidden=true;
     require('./voice_ui.js');
     const click=name=>get('voice'+name).onclick({stopPropagation(){}});
+    get('voiceConsent').hidden=true;
     click('Start');
-    assert.equal(get('voiceConsent').hidden,false);
-    click('Cancel');
-    assert.ok(get('voiceDock').hidden&&!saved.size&&!requests);
-    click('Start');
-    click('Allow');
+    assert.equal(get('voiceConsent').hidden,true);
     assert.equal(saved.size,0);
     setImmediate(async()=>{
       const expected={
@@ -328,7 +332,81 @@ def test_inline_consent_and_startup_cleanup(stall):
       }
       assert.equal(requests,1);
       assert.equal(stopped,false);
-      if(mode==='setup'){
+      if(mode==='captions'){
+        ws.onmessage({data:JSON.stringify({ready:'CPU-Light'})});
+        let inputs=0;
+        global.promptInput={value:'Draft',dispatchEvent:e=>{assert.equal(e.type,'input');inputs++}};
+        const dictate=text=>ws.onmessage({data:JSON.stringify({generation:0,text})});
+        promptRecipients.hasRemote=()=>true;
+        dictate('PrivateFolder');
+        click('Auto');
+        assert.equal(get('voiceConsent').hidden,true);
+        promptRecipients.hasRemote=()=>false;
+        promptRecipients.names=['Fixture','Second'];
+        dictate('次の');
+        dictate('項目。');
+        click('Auto');
+        assert.equal(get('voiceConsent').hidden,true);
+        promptRecipients.names=[];
+        dictate('UI');
+        dictate('2');
+        assert.equal(promptInput.value,'Draft PrivateFolder次の項目。UI 2');
+        assert.equal(inputs,5);
+        click('Auto');
+        assert.equal(get('voiceConsent').hidden,false);
+        click('Cancel');
+        click('Auto');
+        click('Allow');
+        assert.equal(get('voiceAuto')['aria-pressed'],'true');
+        dictate('stale');
+        assert.equal(inputs,5);
+        global.promptBusy=false;
+        global.readerApproval=null;
+        global.pendingAgentAction=global.inspectPrompt=()=>false;
+        global.composerVocabulary=()=>({program:'codex'});
+        global.sendPreparedPrompt=async()=>[{status:'accepted'}];
+        const caption=(state,text='')=>{
+          assert.equal(get('voiceStatus').textContent,state);
+          assert.equal(get('voiceCaption').textContent,text);
+        };
+        let answer,spoken;
+        global.SpeechSynthesisUtterance=class{};
+        global.speechSynthesis={getVoices:()=>[],speak:u=>{spoken=u}};
+        OrreryConversationSource.Source.prototype.read=async(name,{after})=>{
+          if(!after)return {after:'start'};
+          return new Promise(resolve=>{answer=resolve});
+        };
+        const turn=async()=>{
+          ws.onmessage({data:JSON.stringify({generation:1,text:'Ask PrivateFolder'})});
+          caption('Sending','Ask ***');
+          await new Promise(setImmediate);
+          caption('Waiting');
+          answer({after:'end',events:[
+            {kind:'text',role:'user',text:'Ask PrivateFolder'},
+            {kind:'text',role:'assistant',text:'**PrivateFolder** reply'}]});
+          await new Promise(setImmediate);
+        };
+        await turn();
+        caption('Listening');
+        click('Play');
+        click('Allow');
+        await turn();
+        caption('Listening');
+        speechSynthesis.getVoices=()=>[{localService:true,lang:'en-US'}];
+        await turn();
+        caption('Speaking','******* reply');
+        spoken.onend({type:'end'});
+        caption('Listening');
+        let submissions=0;
+        global.sendPreparedPrompt=async()=>{submissions++;return []};
+        ws.onmessage({data:JSON.stringify({generation:3,text:'still pending'})});
+        caption('Sending','still pending');
+        click('Auto');
+        await new Promise(setImmediate);
+        assert.equal(submissions,0);
+        caption('Listening');
+        click('Close');
+      }else if(mode==='setup'){
         const send=event=>ws.onmessage({data:JSON.stringify(event)});
         send({details:{profile:'CPU-Light',size:500000000,repo:'fixture',revision:'r',
           license:'MIT',packages:['fixture==1'],model:'PrivateFolder/model',venv:'PrivateFolder/env'}});
@@ -377,34 +455,27 @@ def test_inline_consent_and_startup_cleanup(stall):
           assert.deepEqual(failed.sent,[]);
           assert.deepEqual(ws.sent,[]);
           click('Close');
-          delete require.cache[require.resolve('./voice_ui.js')];
-          require('./voice_ui.js');
-          click('Start');
-          assert.equal(get('voiceConsent').hidden,false);
+          const ready=()=>ws.onmessage({data:JSON.stringify({ready:'CPU-Light'})});
+          await click('Start');
+          ready();
+          click('Auto');
           click('Allow');
-          await new Promise(resolve=>setImmediate(resolve));
-          click('Close');
           provider='two';
-          click('Start');
+          ws.onmessage({data:JSON.stringify({generation:1,text:'stale'})});
+          assert.equal(get('voiceDock').hidden,true);
+          await click('Start');
+          ready();
+          assert.equal(get('voiceConsent').hidden,true);
+          click('Auto');
           assert.equal(get('voiceConsent').hidden,false);
-          click('Cancel');
-          click('Start');
-          assert.equal(get('voiceConsent').hidden,false);
+          provider='three';
           click('Allow');
-          await new Promise(resolve=>setImmediate(resolve));
-          click('Close');
-          name='Second';
-          click('Start');
-          assert.equal(get('voiceConsent').hidden,false);
-          click('Cancel');
-          provider=null;
-          click('Start');
+          assert.equal(get('voiceAuto')['aria-pressed'],'false');
+          click('Auto');
           click('Allow');
-          await new Promise(resolve=>setImmediate(resolve));
+          click('Auto');
+          assert.equal(get('voiceAuto')['aria-pressed'],'false');
           click('Close');
-          click('Start');
-          assert.equal(get('voiceConsent').hidden,false);
-          click('Cancel');
           assert.equal(saved.size,0);
         }
       }else deadline();
@@ -746,7 +817,7 @@ def test_punctuated_endings(suffix):
         assert not voice_gateway.unfinished(answer + suffix)
 
 
-@pytest.mark.parametrize("length", [1499, 1500, 1501])
+@pytest.mark.parametrize("length", [14999, 15000, 15001])
 @pytest.mark.parametrize("join", [False, True])
 def test_audio_limit(length, join):
     turns = voice_gateway.Turns()
@@ -757,8 +828,8 @@ def test_audio_limit(length, join):
         result = turns.advance()
     else:
         result = frames(turns, length - 40, 40)
-    if length < 1500:
-        assert result.startswith(b"0 959360 ")
+    if length < 15000:
+        assert result.startswith(b"0 9599360 ")
         turns.resolve({"generation": 0, "text": "complete"})
         assert turns.advance()["text"] == "complete"
     else:
@@ -769,7 +840,7 @@ def test_audio_limit(length, join):
 
 def test_overflow_swallows_tail_until_pause():
     turns = voice_gateway.Turns()
-    assert frames(turns, 1500, 0)["too_long"]
+    assert frames(turns, 15000, 0)["too_long"]
     assert frames(turns, 100, 39) is None
     assert frames(turns, 50, 40) is None
     assert frames(turns, 5, 40).startswith(b"0 28800 ")
@@ -777,7 +848,7 @@ def test_overflow_swallows_tail_until_pause():
 
 def test_overflow_discards_late_result_before_next_turn():
     turns = voice_gateway.Turns()
-    assert frames(turns, 1459, 40)
+    assert frames(turns, 14959, 40)
     assert frames(turns, 0, 1)["too_long"]
     assert frames(turns, 5, 40) is None
     turns.resolve({"generation": 0, "text": "partial"})

@@ -1152,10 +1152,11 @@
     #voiceOptions:not([hidden]){animation:voice-options-in 175ms cubic-bezier(.22,.8,.25,1)}
     @keyframes voice-options-in{from{opacity:0;transform:translateY(5px) scale(.98)}}
   }
-  #voicePlay[aria-pressed="true"]{color:var(--amber)}
-  #voicePlay svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7}
+  #voiceAuto[aria-pressed="true"],#voicePlay[aria-pressed="true"]{color:var(--amber)}
+  #voiceAuto svg,#voicePlay svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7}
   #voiceDock button[hidden]{display:none}
   #voiceCaption{text-align:center;color:var(--ink);font:18px/1.4 var(--serif);max-height:4.2em;overflow:auto;overflow-wrap:anywhere}
+  #voiceCaption:empty{display:none}
   #voiceWave{display:block;width:100%;height:52px}
   @container(max-width:365px){
     #voiceLine,#voiceState{gap:4px;font-size:12px}
@@ -2292,6 +2293,9 @@
                   <button type="button" data-language="auto" title="Detect language" aria-label="Automatic detection">Auto</button>
                 </div>
               </div>
+            <button id="voiceAuto" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Auto-send" aria-label="Auto-send" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 9-18 9 3-9zM6 12h15"/></svg>
+            </button>
             <button id="voicePlay" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Read replies aloud" aria-label="Read replies aloud" aria-pressed="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM15 8q4 4 0 8M18 5q7 7 0 14"/></svg>
             </button>
