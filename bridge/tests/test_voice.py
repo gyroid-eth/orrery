@@ -293,7 +293,8 @@ def test_direct_toggles_and_startup_cleanup(stall):
     global.document={documentElement:{dataset:{}},getElementById:get,createElement:()=>({append(title,text){this.text=text}}),
       createTextNode:text=>text};
     global.location={host:'fixture'};
-    global.addEventListener=()=>{};
+    let keydown;
+    global.addEventListener=(type,handler)=>{if(type==='keydown')keydown=handler;};
     global.matchMedia=()=>({matches:false});
     global.getComputedStyle=()=>({color:'white'});
     global.setTimeout=callback=>{deadline=callback;return 1};
@@ -398,7 +399,11 @@ def test_direct_toggles_and_startup_cleanup(stall):
           get('voiceOptions').onclick({target:{closest:()=>({dataset:{language:'auto'}})}});
           assert.equal(saved.get('oc-voice-language'),'auto');
         }
-        click('Close');
+        if(mode==='early'){
+          get('voiceOptions').hidden=true;
+          keydown({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});
+          assert.ok(get('voiceDock').hidden&&socketClosed);
+        }else click('Close');
         return;
       }
       if(mode.startsWith('talk-')){

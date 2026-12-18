@@ -35,7 +35,7 @@
   selectLanguage(language);
   languageButton.onclick=()=>setMenu(options.hidden);
   options.onclick=event=>{
-    const button=event.target.closest('#voiceOptions button[data-language]');
+    const button=event.target?.closest?.('#voiceOptions button[data-language]');
     if(button){
       selectLanguage(button.dataset.language);
       try{localStorage.setItem(languageKey,language);}catch{}
@@ -667,13 +667,13 @@
     auto.setAttribute('aria-pressed','true');
   };
   el('Close').onclick=event=>{event.stopPropagation();close();};
-  dock.onclick=event=>{if(live&&!event.target.closest('#voicePicker,#voiceDetails,#voiceInfo'))interrupt(live);};
+  dock.onclick=event=>{if(live&&!event.target?.closest?.('#voicePicker,#voiceDetails,#voiceInfo'))interrupt(live);};
   window.addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&event.target.closest?.('.conversation-voice-source[aria-expanded=true]'))return;
+    if(event.key==='Escape'&&event.target?.closest?.('.conversation-voice-source[aria-expanded=true]'))return;
     if(event.key==='Escape'&&(event.isComposing||event.keyCode===229||
-       (event.target===promptInput&&promptComposing)))return;
+       (event.target&&event.target===promptInput&&promptComposing)))return;
     if(bar&&refreshVoiceFold&&setup.hidden&&options.hidden){
-      if(event.target===promptInput||event.target.closest?.('.conversation-reply-edit'))return;
+      if(event.target===promptInput||event.target?.closest?.('.conversation-reply-edit'))return;
       if(dock.hasAttribute('data-folded')&&!event.defaultPrevented&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
          (event.target===document.body||event.target===fold||event.target===el('Talk'))&&
          (event.key.length===1||event.key==='Process')&&(event.key!==' '||event.target===document.body)){
