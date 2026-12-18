@@ -21,14 +21,15 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
-import urllib.request
+from contextlib import ExitStack, closing
 from pathlib import Path
 
 import pytest
-from tools.browser_startup import chrome_command  # noqa: E402
+from tools import browser_startup
 
 BRIDGE = Path(__file__).resolve().parents[1]
 FIXTURE_JS = BRIDGE / "peer_fixture.js"
@@ -305,9 +306,10 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+# The mini telemetry tests still import this for fixed-port CDP launches.
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
+        s.bind(("localhost", 0))
         return s.getsockname()[1]
 
 
@@ -414,48 +416,44 @@ class _MiniCDP:
 def browser_harness():
     if not CHROMIUM:
         pytest.skip("chromium binary not found")
-    cdp_port = _free_port()
     handler = functools.partial(_QuietHandler, directory=str(BRIDGE))
     # Chromium can open an idle connection while requesting assets on others.
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     http_port = httpd.server_port
-    server_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    server_thread.start()
+    with httpd, ExitStack() as stack:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        stack.callback(httpd.shutdown)
 
-    user_dir = tempfile.mkdtemp(prefix="orrery-peer-graph-chrome-")
-    proc = subprocess.Popen(
-        chrome_command(CHROMIUM, user_dir, cdp_port, window_size="1280,820"),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    ws_url = None
-    deadline = time.time() + 15
-    while time.time() < deadline:
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
-                targets = json.loads(resp.read().decode("utf-8"))
-                page = next((t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
-                if page:
-                    ws_url = page["webSocketDebuggerUrl"]
-                    break
-        except Exception:
-            time.sleep(0.15)
-    assert ws_url, "headless chromium did not expose a CDP target"
-    cdp = _MiniCDP(ws_url)
-    cdp.call("Page.enable")
-    cdp.call("Runtime.enable")
-    try:
+        user_dir = tempfile.mkdtemp(prefix="orrery-peer-graph-chrome-")
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        command = browser_startup.chrome_command(CHROMIUM, user_dir, 0, window_size="1280,820")
+        page = stack.enter_context(browser_startup.chrome_page(command, user_dir, 0))
+        cdp = stack.enter_context(closing(_MiniCDP(page["webSocketDebuggerUrl"])))
+        cdp.call("Page.enable")
+        cdp.call("Runtime.enable")
         yield cdp, f"http://127.0.0.1:{http_port}"
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        httpd.shutdown()
-        httpd.server_close()
-        shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def test_browser_harness_reaps_process_on_cdp_timeout(monkeypatch):
+    monkeypatch.setitem(globals(), "CHROMIUM", sys.executable)
+    monkeypatch.setenv("ORRERY_TEST_CDP_TIMEOUT", "0.1")
+    monkeypatch.setattr(browser_startup, "chrome_command", lambda *args, **kwargs: [
+        sys.executable, "-c", "import time; time.sleep(30)",
+    ])
+    wait_for_page = browser_startup.wait_for_page
+    started = []
+
+    def observe(process, port, log_path, *, timeout):
+        started.append((process.process, log_path.parent, timeout))
+        return wait_for_page(process, port, log_path, timeout=timeout)
+
+    monkeypatch.setattr(browser_startup, "wait_for_page", observe)
+    with pytest.raises(RuntimeError, match="still running at deadline"):
+        next(browser_harness.__wrapped__())
+    (proc, profile, timeout), = started
+    assert timeout == 0.1
+    assert proc.returncode is not None
+    assert not profile.exists()
 
 
 def _navigate_and_ready(cdp: _MiniCDP, url: str) -> None:
