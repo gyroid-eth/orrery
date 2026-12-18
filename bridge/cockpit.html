@@ -7472,7 +7472,7 @@ if(soloSession){
       if(!/^sticker-ack-[a-f0-9]{32}$/i.test(ack))return;
       let result={status:'unknown'};
       try{
-        if(Object.hasOwn(request,'sync'))result={status:await stickerSync(request.action,request.sync)};
+        if(Object.hasOwn(request,'sync'))result={status:await stickerSync(request.action,request.sync,request.operation_id)};
         else result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);
       }catch{}
       await tauriEvents.emit(ack,result);
@@ -17571,7 +17571,7 @@ async function receiveStickerProbe({nonce}){
 }
 // Keep Int64 values as JSON text across the webview boundary.
 const stickerChecks=new Map(),closedStickerKeys=new Set();
-function stickerSync(action,sync){
+function stickerSync(action,sync,operation_id){
   const target=socket;
   if(!target||target.readyState!==WebSocket.OPEN)return Promise.resolve('unknown');
   return new Promise(resolve=>{
@@ -17583,7 +17583,7 @@ function stickerSync(action,sync){
     };
     const timer=setTimeout(()=>done('unknown'),9500);
     stickerChecks.set(ticket,done);
-    try{target.send(JSON.stringify({type:'sticker-sync',ticket,action,sync}));}
+    try{target.send(JSON.stringify({type:'sticker-sync',ticket,action,sync,operation_id}));}
     catch{done('unknown');}
   });
 }
@@ -17598,6 +17598,7 @@ async function closeSyncedSticker(key){
 async function reconcileStickers(target){
   const invoke=appInvoke();
   if(!invoke)return;
+  attemptedStickerReceipts.set(target,new Set());
   try{
     const stored=await invoke('sticker_sync',{action:'scan',key:null});
     if(Array.isArray(stored))await flushStickerReceipts();
@@ -17667,7 +17668,8 @@ async function stickerDisplayRequest(record,agent,sender){
   const mask=await stickerDemoMask();
   const canMask=mask&&!mask.blocked;
   if(record.local===false){
-    const forwardedFrom=record.verifiedPeer?sender.name+'@'+sender.peer_label:stickerForwardedFrom(sender);
+    const forwardedFrom=record.verifiedPeer?sender.name+'@'+sender.peer_label:
+      record.neutral?'Sticker@local':stickerForwardedFrom(sender);
     const item={id:record.requestId,
       text:demo&&!canMask?maskText(record.question):record.question,
       forwardedFrom};
@@ -17721,7 +17723,8 @@ async function receiveStickerDisplay(msg){
     fail('invalid');return;
   }
   const verifiedPeer=Object.hasOwn(msg.sender,'peer_label');
-  const wideId=msg.sync&&typeof msg.sender.id==='string'&&/^[1-9][0-9]{15,18}$/.test(msg.sender.id);
+  const wideId=(Number.isInteger(msg.sender.id)&&!Number.isSafeInteger(msg.sender.id))||
+    (msg.sync&&typeof msg.sender.id==='string'&&/^[1-9][0-9]{15,18}$/.test(msg.sender.id));
   if(verifiedPeer&&((!wideId&&!Number.isSafeInteger(msg.sender.id))||msg.sender.id<0||msg.sender.instance!==''||
      !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(msg.sender.name)||
      typeof msg.sender.peer_label!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(msg.sender.peer_label))){
@@ -17737,6 +17740,7 @@ async function receiveStickerDisplay(msg){
   // stale native window from before a backend restart cannot capture a new
   // sender's sticker when both happen to use the same request id.
   const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
+    neutral:!verifiedPeer&&Boolean(wideId||msg.sync)&&!local,
     verifiedPeer,agent:msg.sender.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
     receivedAt:new Date().toISOString()};
   if(verifiedPeer){
@@ -17849,12 +17853,23 @@ async function receiveStickerReply(payload){
   await report(status);
   return status;
 }
+const attemptedStickerReceipts=new WeakMap();
 async function flushStickerReceipts(){
-  if(!socket||socket.readyState!==WebSocket.OPEN)return;
+  const target=socket;
+  if(!target||target.readyState!==WebSocket.OPEN)return;
+  if(!attemptedStickerReceipts.has(target))attemptedStickerReceipts.set(target,new Set());
+  const attempted=attemptedStickerReceipts.get(target);
   try{
-    const receipts=await appInvoke()('sticker_sync',{action:'receipts',key:null});
-    for(const {action,sync} of receipts){
-      if(action==='reply'||action==='dismiss')await stickerSync(action,sync);
+    const invoke=appInvoke();
+    const receipts=await invoke('sticker_sync',{action:'receipts',key:null});
+    for(const {action,sync,operation_id} of receipts){
+      if(target!==socket||target.readyState!==WebSocket.OPEN)return;
+      if(!operation_id||attempted.has(operation_id)||!['reply','dismiss'].includes(action))continue;
+      attempted.add(operation_id);
+      if(await stickerSync(action,sync,operation_id)==='closed'){
+        await invoke('sticker_sync',{action:'ack',key:operation_id});
+        attempted.delete(operation_id);
+      }
     }
   }catch{}
 }

@@ -17,6 +17,14 @@ if str(BRIDGE) not in sys.path:
     sys.path.insert(0, str(BRIDGE))
 
 
+@pytest.fixture(autouse=True)
+def isolated_mail(monkeypatch):
+    import orrery_backend as ob
+    async def supported():
+        return True
+    monkeypatch.setattr(ob, "_mail_supports_sync", supported)
+
+
 class FakePeer:
     def __init__(self):
         self.sent: list[dict] = []
@@ -462,6 +470,21 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
     }
   }
   delete agents.Example.program;
+  for(const demo of [true,false]){
+    OrreryDemo.on=demo;
+    const instance='instance-a',id='9223372036854775807';
+    const key='{"origin_instance":"instance-a","request_id":"wide","sender_id":'+id+'}';
+    const beforeWide=replyCalls.length;
+    await receiveStickerDisplay({request:'wide',nonce:nonce('d'),sync:'{"key":'+key+',"revision":1}',syncKey:key,
+      sender:{name:'Example',id,instance},question:'Review?',detail:null});
+    const wide=lastShow();
+    assert.equal(wide.replyReady,false);
+    assert.equal(wide.items[0].forwardedFrom,'Sticker@local');
+    assert.equal(wide.title,demo?'masked:Sticker@local':'Sticker@local');
+    assert.ok(!JSON.stringify([wide.title,wide.items]).includes(instance));
+    assert.equal(replyCalls.length,beforeWide);
+    receiveStickerClosed({requestId:iid('d'),id:iid('d'),reason:'dismissed'});
+  }
   OrreryDemo.on=true;
   // If the identity cannot be loaded, Demo falls back to pre-masked text.
   fetchMode='fail';

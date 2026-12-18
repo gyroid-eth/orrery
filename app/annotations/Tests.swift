@@ -59,6 +59,24 @@ struct Tests {
         let copy = try JSONDecoder().decode(Note.self,from:JSONEncoder().encode(note))
         try check(copy.sync?.revision == Int64.max && copy.sync?.key.sender_id == Int64.max,"lost sync precision")
         try check(copy.sync?.key.request_id == "original","replaced origin request with display ID")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let operation = UUID().uuidString.lowercased()
+        do {
+            let store = try PendingStickers(display:7,root:root)
+            store.receipts = [.init(action:"reply",sync:copy.sync!,operation:operation)]
+            try store.save([])
+        }
+        let restored = try PendingStickers(display:7,root:root)
+        let cards = try restored.load()
+        try check(cards.isEmpty && restored.receipts.count == 1,"receipt restored a card")
+        let receipt = restored.receipts[0]
+        try check(receipt.action == "reply" && receipt.operation == operation && receipt.sync == copy.sync,
+                  "lost receipt identity after restart")
+        restored.receipts.removeAll()
+        try restored.save([])
+        try check(!FileManager.default.fileExists(atPath:root.appendingPathComponent("7.pending").path),
+                  "confirmed receipt survived")
         for bad in ["0","-1","true","9223372036854775808"] {
             try reject("invalid sync integer") {
                 try Request.parse(Data(raw.replacingOccurrences(of:"9223372036854775807",with:bad).utf8),stickers:true)

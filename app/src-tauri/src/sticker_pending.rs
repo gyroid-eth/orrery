@@ -68,6 +68,10 @@ pub fn save(dir: &Path, scope: &Value, request: &ShowRequest, original: Option<&
         "items": [question]
     });
     validate_request(&record).map_err(|_| io::ErrorKind::InvalidData)?;
+    write_record(dir, dest, &record)
+}
+
+fn write_record(dir: &Path, dest: PathBuf, record: &Value) -> io::Result<()> {
     let bytes = crypt(record.to_string().as_bytes(), true)?;
     fs::create_dir_all(dir)?;
     let temp = dest.with_extension("tmp");
@@ -104,7 +108,7 @@ pub fn finish(store: &mut StickerStore, label: &str, id: &str, dir: Option<&Path
     outcome
 }
 
-pub fn load(dir: &Path, scope: &Value) -> Vec<ShowRequest> {
+fn records(dir: &Path, scope: &Value) -> Vec<(PathBuf, Value)> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
     let mut files = entries.flatten().filter_map(|entry| {
         let file = entry.path();
@@ -122,11 +126,41 @@ pub fn load(dir: &Path, scope: &Value) -> Vec<ShowRequest> {
         if bytes.len() > limit { return None; }
         let value: Value = serde_json::from_slice(&crypt(&bytes, false).ok()?).ok()?;
         if value.get("scope") != Some(scope) { return None; }
+        Some((file, value))
+    }).collect()
+}
+
+pub fn load(dir: &Path, scope: &Value) -> Vec<ShowRequest> {
+    records(dir, scope).into_iter().filter_map(|(file, value)| {
         let mut request = validate_request(&value).ok()?;
         if path(dir, &request.request_id).ok()? != file { return None; }
         request.title = request.agent.clone().or_else(|| request.items[0].forwarded_from.clone());
         Some(request)
     }).collect()
+}
+
+fn receipt_id(operation: &str) -> String {
+    format!("s{}", operation.replace('-', ""))
+}
+
+pub fn save_receipt(dir: &Path, scope: &Value, receipt: &Value) -> io::Result<()> {
+    let dir = dir.join("receipts");
+    let operation = receipt["operation_id"].as_str().ok_or(io::ErrorKind::InvalidInput)?;
+    write_record(&dir, path(&dir, &receipt_id(operation))?, &json!({"scope":scope,"receipt":receipt}))
+}
+
+pub fn load_receipts(dir: &Path, scope: &Value) -> Vec<Value> {
+    let dir = dir.join("receipts");
+    records(&dir, scope).into_iter().filter_map(|(file, value)| {
+        let receipt = &value["receipt"];
+        let id = receipt_id(receipt["operation_id"].as_str()?);
+        if path(&dir, &id).ok()? != file { return None; }
+        Some(receipt.clone())
+    }).collect()
+}
+
+pub fn acknowledge(dir: &Path, operation: &str) -> io::Result<()> {
+    remove(&dir.join("receipts"), &receipt_id(operation))
 }
 
 #[cfg(test)]
@@ -142,6 +176,25 @@ mod tests {
             "items":[{"id":"question","text":"Review?"}]
         })).unwrap();
         assert!(request.reply_route.is_none());
+    }
+
+    #[test]
+    fn receipt_survives_a_lost_ack_without_restoring_the_card() {
+        let operation = "abcdef01-2345-4678-9abc-def012345678";
+        let dir = std::env::temp_dir().join(format!("sticker-receipt-{}", std::process::id()));
+        let scope = json!(["fixture", 1234]);
+        let receipt = json!({"action":"dismiss","operation_id":operation,"sync":json!({
+            "key":{"origin_instance":"sample","request_id":"one","sender_id":i64::MAX},
+            "revision":i64::MAX
+        }).to_string()});
+        save_receipt(&dir, &scope, &receipt).unwrap();
+        assert!(load(&dir, &scope).is_empty());
+        assert!(load_receipts(&dir, &json!(["other", 1234])).is_empty());
+        assert_eq!(load_receipts(&dir, &scope), vec![receipt.clone()]);
+        assert_eq!(load_receipts(&dir, &scope), vec![receipt]);
+        acknowledge(&dir, operation).unwrap();
+        assert!(load_receipts(&dir, &scope).is_empty());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

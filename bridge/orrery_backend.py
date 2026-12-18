@@ -7332,14 +7332,31 @@ def _sync_metadata(value):
             and _sync_key(value["key"]) and _positive_id(value["revision"]))
 
 
-async def _mail_sync(secret, generation, message):
+def _mail_sync_url():
     # Only the configured numeric loopback endpoint may receive signed requests.
     endpoint = urllib.parse.urlsplit(os.environ.get("AGENTSTACK_MCP_URL")
                                      or os.environ.get("MCP_URL") or "http://127.0.0.1:18765/mcp")
     if (endpoint.scheme != "http" or endpoint.hostname not in ("127.0.0.1", "::1")
             or not endpoint.port or endpoint.username is not None or endpoint.query or endpoint.fragment):
         raise ValueError("invalid local Mail endpoint")
-    url = endpoint._replace(path="/telemetry/sticker/sync").geturl()
+    return endpoint._replace(path="/telemetry/sticker/sync").geturl()
+
+
+async def _mail_supports_sync():
+    # Part 2A rejects a non-object before reading the descriptor or ledger.
+    # An absent route, unexpected error or timeout keeps the legacy descriptor.
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=.75), auto_decompress=False) as client:
+            async with client.post(_mail_sync_url(), json=[], allow_redirects=False) as response:
+                return (response.status == 400 and response.content_type == "application/json"
+                        and response.content_length is not None and response.content_length <= 64
+                        and await response.json() == {"code": 400})
+    except (ClientError, OSError, ValueError, asyncio.TimeoutError):
+        return False
+
+
+async def _mail_sync(secret, generation, message):
+    url = _mail_sync_url()
     body = dict(message, version=1, generation=generation, kind=SYNC_KIND,
                 nonce=secrets.token_hex(16), expires=int(time.time()) + 5)
 
@@ -7382,6 +7399,7 @@ class StickerBridge:
         self._records: collections.OrderedDict[str, dict[str, Any]] = collections.OrderedDict()
         self._resolved = collections.OrderedDict()
         self._sync_tasks = set()
+        self._sync_enabled = False
         self._closed = False
         self._remove_stale_descriptor()
 
@@ -7455,11 +7473,12 @@ class StickerBridge:
             return False
         payload = {
             "version": 1,
-            "sync": 1,
             "generation": self.generation,
             "secret": self.secret,
             "url": f"http://127.0.0.1:{self.port}{STICKER_BRIDGE_ROUTE}",
         }
+        if self._sync_enabled:
+            payload["sync"] = 1
         temp_path = None
         try:
             fd, temp_name = tempfile.mkstemp(prefix=".sticker-bridge-", dir=str(runtime))
@@ -7555,6 +7574,10 @@ class StickerBridge:
         if isinstance(token, str) and isinstance(boot, str) and boot == self.boot:
             expiry = self._tokens.pop(token, None)
             if expiry is not None and time.monotonic() <= expiry and peer not in self._mains:
+                enabled = await _mail_supports_sync()
+                if self._closed:
+                    return
+                self._sync_enabled = enabled
                 self._mains.add(peer)
                 if payload.get("probe") is True:
                     self._probe_clients.add(peer)
@@ -7580,11 +7603,13 @@ class StickerBridge:
         while len(self._resolved) > STICKER_RECORD_LIMIT:
             self._resolved.popitem(last=False)
 
-    async def sync(self, action, metadata):
+    async def sync(self, action, metadata, operation_id=None):
+        if not self._sync_enabled:
+            return "unknown"
         key = metadata["key"]
         message = dict(action=action, key=key)
         if action != "check":
-            message.update(revision=metadata["revision"], operation_id=str(uuid.uuid4()))
+            message.update(revision=metadata["revision"], operation_id=operation_id or str(uuid.uuid4()))
         generation = self.generation
         for _ in range(1 if action == "check" else 2):
             if not self.secret or generation != self.generation or len(self._mains) != 1:
@@ -7616,6 +7641,10 @@ class StickerBridge:
         try:
             raw = payload.get("sync")
             action = payload.get("action")
+            operation_id = payload.get("operation_id")
+            if action != "check" and (not isinstance(operation_id, str) or not re.fullmatch(
+                    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", operation_id)):
+                return
             if not isinstance(raw, str) or len(raw) > 512 or action not in ("check", "reply", "dismiss"):
                 return
             metadata = json.loads(raw, object_pairs_hook=_unique_fields)
@@ -7628,7 +7657,7 @@ class StickerBridge:
                     and _canonical(metadata["key"]) not in self._resolved):
                 status = "pending"
             else:
-                status = await self.sync(action, metadata)
+                status = await self.sync(action, metadata, operation_id)
             if peer in self._mains:
                 await peer.send_json(dict(type="sticker-sync-result", ticket=payload.get("ticket"), status=status))
         except (ValueError, RecursionError, ConnectionError):

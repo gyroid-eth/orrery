@@ -164,6 +164,16 @@ final class StickerInbox {
 // This protects against other users and disclosure of pending files alone,
 // not an attacker running as this user or a backup containing both files.
 final class PendingStickers {
+    struct Receipt: Codable {
+        let action: String
+        let sync: StickerSync
+        let operation: String
+    }
+    private struct Snapshot: Codable {
+        let entries: [Entry]
+        let receipts: [Receipt]
+    }
+    var receipts = [Receipt]()
     struct Entry: Codable {
         let note: Note
         let agent: String?
@@ -230,13 +240,17 @@ final class PendingStickers {
     }
 
     func load() throws -> [Entry] {
+        receipts = []
         let bytes: Data
         do { bytes = try Data(contentsOf:file) }
         catch CocoaError.fileReadNoSuchFile { return [] }
         do {
             let box = try AES.GCM.SealedBox(combined:bytes)
             let clear = try AES.GCM.open(box,using:key,authenticating:context)
-            return try JSONDecoder().decode([Entry].self,from:clear)
+            if let legacy = try? JSONDecoder().decode([Entry].self,from:clear) { return legacy }
+            let snapshot = try JSONDecoder().decode(Snapshot.self,from:clear)
+            receipts = snapshot.receipts
+            return snapshot.entries
         } catch CryptoKitError.authenticationFailure, CryptoKitError.incorrectParameterSize, is DecodingError {
             try FileManager.default.moveItem(at:file,to:file.appendingPathExtension("damaged-" + UUID().uuidString))
             NSLog("Quarantined damaged pending stickers")
@@ -245,11 +259,13 @@ final class PendingStickers {
     }
 
     func save(_ entries:[Entry]) throws {
-        if entries.isEmpty {
+        if entries.isEmpty && receipts.isEmpty {
             if unlink(file.path) != 0 { throw AnnotationError("Cannot clear pending stickers") }
             return
         }
-        let clear = try JSONEncoder().encode(entries)
+        let clear: Data
+        if receipts.isEmpty { clear = try JSONEncoder().encode(entries) }
+        else { clear = try JSONEncoder().encode(Snapshot(entries:entries,receipts:receipts)) }
         guard let bytes = try AES.GCM.seal(clear,using:key,authenticating:context).combined else {
             throw AnnotationError("Cannot encrypt pending stickers")
         }

@@ -39,8 +39,10 @@ fn request(bytes: &[u8]) -> Option<(String, Value)> {
         return None;
     }
     if let Some(sync) = v.get("sync") {
-        if v.as_object()?.len() != 2 || !matches!(v["action"].as_str()?, "check" | "reply" | "dismiss") {
-            return None;
+        match v["action"].as_str()? {
+            "check" if v.as_object()?.len() == 2 => (),
+            "reply" | "dismiss" if v.as_object()?.len() == 3 && v["operation_id"].as_str()?.len() == 36 => (),
+            _ => return None,
         }
         super::sticker_model::parse_sync(sync.as_str()?)?;
         return Some((format!("sticker-ack-{nonce}"), v));

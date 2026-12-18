@@ -19,6 +19,49 @@ KEY = dict(origin_instance="instance-1", sender_id=12, request_id="req-1")
 SYNC = dict(key=KEY, revision=2**63-1)
 
 
+@pytest.fixture(autouse=True)
+def isolated_mail(monkeypatch):
+    monkeypatch.setenv("AGENTSTACK_MCP_URL", "disabled:")
+
+
+@pytest.mark.parametrize("supported", [False, True])
+def test_registration_negotiates_descriptor_once(monkeypatch, tmp_path, supported):
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+
+    async def scenario():
+        probes = []
+        async def endpoint(request):
+            probes.append(await request.json())
+            return web.json_response({"code":400},status=400) if supported else web.Response(status=404)
+
+        app = web.Application()
+        app.router.add_post("/telemetry/sticker/sync", endpoint)
+        async with TestServer(app) as server:
+            monkeypatch.setenv("AGENTSTACK_MCP_URL",str(server.make_url("/mcp")))
+            bridge = ob.StickerBridge(1234)
+            peer = FakePeer()
+            await bridge.register(peer,bridge.mint_token())
+            descriptor = json.loads((tmp_path/"runtime/sticker-bridge.json").read_text())
+            expected = {"version","secret","url","generation"}
+            if supported:
+                expected.add("sync")
+                assert descriptor["sync"] == 1
+            assert set(descriptor) == expected
+            # Both descriptors must still accept legacy, unsynchronized cards.
+            display = signed_body(descriptor)
+            task = asyncio.create_task(bridge.deliver(display,"fixture"))
+            async with asyncio.timeout(2):
+                while peer.sent[-1]["type"] != "sticker-display":
+                    await asyncio.sleep(.005)
+            event = peer.sent[-1]
+            assert "sync" not in event
+            await bridge.handle_ws(peer,dict(type="sticker-shown",request=event["request"],nonce=event["nonce"]))
+            assert await task == "shown"
+            assert probes == [[]]
+            bridge.close()
+    asyncio.run(scenario())
+
+
 def test_signed_sync(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
 
@@ -36,6 +79,8 @@ def test_signed_sync(monkeypatch, tmp_path):
             assert not request.query and not {"origin", "transfer-encoding", "sec-fetch-site"} & {
                 k.lower() for k in request.headers}
             data = await request.json()
+            if data == []:
+                return web.json_response({"code":400},status=400)
             mac = data.pop("mac")
             assert sign(desc, data)["mac"] == mac
             assert data["generation"] == desc["generation"] and data["kind"] == "sticker-sync-v1"
@@ -116,22 +161,41 @@ def test_signed_sync(monkeypatch, tmp_path):
                 calls.clear()
                 await bridge.handle_ws(FakePeer(),dict(type="sticker-sync",action=action,sync=event["sync"]))
                 assert not calls
-                await bridge.handle_ws(peer,dict(type="sticker-sync",action=action,sync=event["sync"]))
+                operation_id = str(uuid.uuid4())
+                await bridge.handle_ws(peer,dict(type="sticker-sync",action=action,sync=event["sync"],operation_id=operation_id))
                 await asyncio.gather(*bridge._sync_tasks)
+                assert calls[0]["operation_id"] == operation_id
                 assert [c["action"] for c in calls] == [action]
                 assert peer.sent[-1]["status"] == "closed"
 
             bridge._resolved.clear()
             wrong = "nonce"
             calls.clear()
-            assert await bridge.sync("reply",SYNC) == "unknown"
+            operation_id = str(uuid.uuid4())
+            receipt = dict(type="sticker-sync",action="reply",sync=event["sync"],operation_id=operation_id)
+            await bridge.sync_request(peer,receipt)
+            assert peer.sent[-1]["status"] == "unknown"
             assert len(calls) == 2 and calls[0]["operation_id"] == calls[1]["operation_id"]
             assert calls[0]["nonce"] != calls[1]["nonce"]
+            bridge.disconnect(peer)
+            await bridge.handle_ws(peer,receipt)
+            assert len(calls) == 2
+            wrong, state = None, "replied"
+            replacement = await register_main(app,bridge.mint_token())
+            desc = dict(generation=bridge.generation,secret=bridge.secret)
+            await bridge.sync_request(replacement,receipt)
+            assert replacement.sent[-1]["status"] == "closed"
+            assert [c["operation_id"] for c in calls] == [operation_id]*3
+            assert calls[-1]["generation"] != calls[0]["generation"]
+            assert len({c["nonce"] for c in calls}) == len({c["mac"] for c in calls}) == 3
 
     asyncio.run(scenario())
 
 
 def test_peer_route_and_generation(monkeypatch, tmp_path):
+    async def supported():
+        return True
+    monkeypatch.setattr(ob,"_mail_supports_sync",supported)
     monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
 
     async def scenario():
@@ -184,6 +248,9 @@ def test_peer_route_and_generation(monkeypatch, tmp_path):
 
 
 def test_close_wins_over_delayed_check(monkeypatch, tmp_path):
+    async def supported():
+        return True
+    monkeypatch.setattr(ob,"_mail_supports_sync",supported)
     monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
 
     async def scenario():
@@ -216,22 +283,25 @@ def test_close_wins_over_delayed_check(monkeypatch, tmp_path):
 def test_cockpit_reconnect_and_native_actions():
     html = (BRIDGE / "cockpit.html").read_text()
     code = html[html.index("const stickerChecks="):html.index("async function registerStickerMain(")]
-    code += html[html.index("async function flushStickerReceipts("):html.index("function readRemoteEntryBase64(")]
+    code += html[html.index("const attemptedStickerReceipts="):html.index("function readRemoteEntryBase64(")]
     subprocess.run(["node","-e",code+r"""
 const assert=require('node:assert/strict'), crypto=require('node:crypto');
 const WebSocket={OPEN:1},stickerRecords=new Map(),actions=[],commands=[];
 const sync='{"key":{"origin_instance":"example","sender_id":9223372036854775807,"request_id":"a"},"revision":1}';
 const key=sync.slice(7,sync.indexOf(',"revision"'));
-const socket={readyState:1,send(raw){
+const operations=[];
+let socket={readyState:1,send(raw){
   const m=JSON.parse(raw);
   assert.equal(m.sync,sync);actions.push(m.action);
+  if(m.action!=='check')operations.push(m.operation_id);
   stickerChecks.get(m.ticket)(status);
 }};
 function stickerReplyRecord(){return null;}
 function appInvoke(){return async (command,args)=>{
   assert.equal(command,'sticker_sync');commands.push(args.action);
   if(args.action==='scan')return [{key,sync}];
-  if(args.action==='receipts')return receipts.splice(0);
+  if(args.action==='receipts')return receipts.slice();
+  if(args.action==='ack'){receipts=receipts.filter(r=>r.operation_id!==args.key);return [];}
   assert.equal(args.key,key);
 };}
 let status='pending',receipts=[];
@@ -242,9 +312,21 @@ let status='pending',receipts=[];
   assert.deepEqual(commands,['scan','receipts','restore','scan','receipts','close','scan','receipts']);
   for(const reason of ['reply','dismiss','closed','dismissed'])receiveStickerClosed({reason,sync});
   assert.deepEqual(actions,['check','check','check']);
-  receipts.push({action:'reply',sync},{action:'dismiss',sync});
+  const ids=[crypto.randomUUID(),crypto.randomUUID()];
+  receipts.push({action:'reply',sync,operation_id:ids[0]},{action:'dismiss',sync,operation_id:ids[1]});
+  socket.readyState=3;
+  await receiveStickerClosed({reason:'sync'});
+  assert.equal(operations.length,0);
+  socket={...socket,readyState:1};
+  status='unknown';
+  await receiveStickerClosed({reason:'sync'});
   await receiveStickerClosed({reason:'sync'});
   assert.deepEqual(actions,['check','check','check','reply','dismiss']);
+  assert.equal(receipts.length,2);
+  socket={...socket};status='closed';
+  await reconcileStickers(socket);
+  assert.deepEqual(operations,[...ids,...ids]);
+  assert.equal(receipts.length,0);
   assert.equal(stickerChecks.size,0);
 })().catch(e=>{console.error(e);process.exit(1)});
 """], check=True)
