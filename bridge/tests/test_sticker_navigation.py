@@ -238,13 +238,31 @@ def test_peer_sticker_reader(cockpit):
       OrreryStickers.onEvent=ev=>{if(ev.type==='open_reader')clicks.push(ev.id)};
       OrreryStickers.render({oneList:true,items:[true,false].map((available,i)=>({
         agent:'Peer Mail',text:'Review?',id:'peer'+i,forwardedFrom:'Example@Lab',
-        replyReady:false,readerAvailable:available
+        verifiedPeer:available,replyReady:available,attachmentsEnabled:false,readerAvailable:available
       }))});
       for(const id of ['peer0','peer1']){
         OrreryStickers.toggleExpand(id);
         document.querySelector('[data-id="'+id+'"] .sticker-relay-btn').click();
       }""")
     assert js("clicks") == ["peer0"]
+    assert js("""(()=>{
+      const S=OrreryStickers,replies=[];
+      S.onEvent=ev=>{if(ev.type==='reply')replies.push(ev.text)};
+      S.toggleExpand('peer0');
+      const card=document.querySelector('[data-id="peer0"]');
+      const input=card.querySelector('textarea');
+      input.value='Original draft';
+      input.dispatchEvent(new Event('input'));
+      const enter=opts=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',...opts}));
+      enter({shiftKey:true});
+      enter({isComposing:true});
+      enter({});
+      S.setReplyStatus('peer0','unavailable');
+      const kept=input.value;
+      enter({});
+      return [replies,kept,card.querySelector('.sticker-attach-btn').style.display,
+              !!document.querySelector('[data-id="peer1"] textarea')];
+    })()""") == [["Original draft"] * 2, "Original draft", "none", False]
     js("clickPeer()")
     assert js("activeSession()==='Example@lab' && remoteTabs.size===1"), js("warnings")
     wait("document.querySelector('.screen').classList.contains('conversation-open')")

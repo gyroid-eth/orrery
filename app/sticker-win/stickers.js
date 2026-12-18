@@ -531,7 +531,7 @@
   function checkHasDraft() {
     let has = false;
     for (const item of state.items) {
-      if (item.forwardedFrom) continue;
+      if (item.forwardedFrom && !item.verifiedPeer) continue;
       const rt = getRuntime(item.id);
       if (rt.draft.length > 0 || rt.files.length > 0 || rt.picking) {
         has = true;
@@ -886,7 +886,7 @@
 
     let replyHeight = 0;
     const replyEl = cardEl.querySelector('.sticker-reply');
-    if (replyEl && !forwarded) {
+    if (replyEl) {
       replyEl.style.top = `${rowY}px`;
       const statusEl = replyEl.querySelector('.sticker-reply-status');
       const boxEl = replyEl.querySelector('.sticker-reply-box');
@@ -1778,7 +1778,7 @@
       bodyEl.appendChild(fileBtn);
     }
 
-    if (!forwarded) {
+    if (!forwarded || item.verifiedPeer) {
       const replyEl = document.createElement('div');
       replyEl.className = 'sticker-reply';
       replyEl.innerHTML = `
@@ -1838,7 +1838,8 @@
         }
       });
 
-      attachBtn.addEventListener('click', (e) => {
+      if (forwarded) attachBtn.style.display = 'none';
+      else attachBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (rt.locked || rt.picking || rt.files.length >= 5) return;
         rt.picking = true;
@@ -1856,7 +1857,7 @@
     }
 
     cardEl.appendChild(bodyEl);
-    if (!forwarded) refreshReplyDom(cardEl, item);
+    if (!forwarded || item.verifiedPeer) refreshReplyDom(cardEl, item);
     attachCardInteractions(cardEl, item);
     return cardEl;
   }

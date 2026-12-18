@@ -223,6 +223,57 @@ fn backend_online() -> Result<bool, String> {
     Ok(true)
 }
 
+// The Mac editor receives the same authenticated display ID as Windows.
+// Only the main cockpit can register or launch the bundled helper.
+#[cfg(not(windows))]
+#[tauri::command]
+async fn sticker_registration_token(window: WebviewWindow) -> Option<serde_json::Value> {
+    if !cfg!(target_os = "macos") || window.label() != "main" || window.url().ok()?.as_str() != BACKEND_URL {
+        return None;
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        let url = Url::parse(BACKEND_URL).ok()?;
+        let address = SocketAddr::new(url.host_str()?.parse().ok()?, url.port()?);
+        let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(500)).ok()?;
+        stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+        stream.set_write_timeout(Some(Duration::from_millis(500))).ok()?;
+        write!(stream, "POST /telemetry/sticker/main-token HTTP/1.0\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").ok()?;
+        let mut bytes = Vec::new();
+        stream.take(4096).read_to_end(&mut bytes).ok()?;
+        let end = bytes.windows(4).position(|w| w == b"\r\n\r\n")?;
+        if !bytes.starts_with(b"HTTP/1.0 200 ") && !bytes.starts_with(b"HTTP/1.1 200 ") {
+            return None;
+        }
+        serde_json::from_slice(&bytes[end+4..]).ok()
+    }).await.ok().flatten()
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+async fn sticker_show(window: WebviewWindow, request: serde_json::Value) -> Option<serde_json::Value> {
+    use std::process::{Command, Stdio};
+    if !cfg!(target_os = "macos") || window.label() != "main" || window.url().ok()?.as_str() != BACKEND_URL {
+        return None;
+    }
+    let display = sticker_model::validate_request(&request).ok()?;
+    if !display.verified_peer || display.items[0].id != display.request_id {
+        return None;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let editor = std::env::current_exe().ok()?.parent()?.parent()?
+            .join("Helpers/Annotations.app/Contents/MacOS/orrery-annotate");
+        let input = serde_json::json!({"display":0,"seconds":600,"items":[display.items[0].to_json()]});
+        let mut child = Command::new(editor).arg("peer-stickers")
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
+        let sent = child.stdin.take()?.write_all(input.to_string().as_bytes());
+        let output = child.wait_with_output().ok()?;
+        sent.ok()?;
+        let ack: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+        (output.status.success() && ack["status"] == "shown"
+            && ack["ids"] == serde_json::json!([display.request_id])).then_some(ack)
+    }).await.ok().flatten()
+}
+
 fn navigate(window: &WebviewWindow, url: &str) -> Result<(), String> {
     let url = Url::parse(url).map_err(|error| error.to_string())?;
     window.navigate(url).map_err(|error| error.to_string())
@@ -1192,7 +1243,9 @@ pub fn run() {
         close_pane_window,
         open_tour_window,
         close_tour_window,
-        tour_window_exists
+        tour_window_exists,
+        sticker_registration_token,
+        sticker_show
     ]);
     builder
         .run(context)

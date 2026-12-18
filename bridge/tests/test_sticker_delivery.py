@@ -316,7 +316,7 @@ def test_cockpit_sticker_delivery_and_reply(monkeypatch):
     html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
     start = "const stickerRecords=new Map();"
     end = "function readRemoteEntryBase64(file){"
-    code = html[html.index(start):html.index(end, html.index(start))]
+    code = html[html.index("function peerStickerRoute("):html.index(end, html.index(start))]
     script = r"""
 const assert=require('node:assert/strict');
 const sent=[],invokes=[],replyCalls=[];
@@ -450,7 +450,7 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(lastShow().items[0].forwardedFrom,'Example@lab');
   assert.equal(lastShow().verifiedPeer,true);
   assert.equal(lastShow().agent,null);
-  assert.equal(lastShow().replyReady,false);
+  assert.equal(lastShow().replyReady,true);
   assert.equal(replyCalls.length,replyCount);
   // Same name and id from another Mail instance is a peer display: no local
   // pin, face, reply destination or local Reader.
@@ -743,3 +743,86 @@ def test_signed_screen_probe(monkeypatch, tmp_path):
             assert await task == {"status": "app_offline"}
 
     asyncio.run(scenario())
+
+
+def test_peer_sticker_reply_pins_and_refusals():
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("requires Node.js")
+    html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
+
+    def part(start, end):
+        pos = html.index(start)
+        return html[pos:html.index(end, pos)]
+
+    code = "\n".join([
+        part("function peerStickerTarget(", "async function openPeerStickerReader("),
+        part("function peerStickerRoute(", "const stickerMaskOff="),
+        part("async function acquireRemoteTerminalSession(", "async function uploadRemoteAttachments("),
+        part("async function relayRemotePrompt(", "async function sendRemoteTabPrompt("),
+        part("function remoteTextRefusal(", "async function relayRemoteBatch("),
+    ])
+    script = r"""
+const assert=require('node:assert/strict');
+const machine={peer_id:'Lab',id:'instance',slug:'lab',isLocal:false,
+  connection:{state:'connected',directory_stale:false}};
+const agent={name:'Example',peer_id:'Lab',machine_id:'instance',isLocal:false,agent_id:'3',running:true};
+const soloSession=false,peerSnapshotPending=false,peerSnapshotCurrent=true,remoteTabs=new Map();
+const peerLatestSnapshot={configured:true,machines:[machine],agents:[agent]};
+const window={OrreryPeerFixture:{isEnabled:()=>true}};
+const remoteTabKeyOf=()=> 'Example@lab',remoteMachineRecordFor=()=>({offline:false});
+const programForRecord=()=> 'codex',trackPrompt=()=>({publish(){},cancel(){}});
+let revision='first',legacy=false,ambiguous=false,disconnect=false,commits=0,prepared='';
+async function fetch(url,opts){
+  const op=url.split('/').pop();
+  const target={name:'Example',choice:'pane',revision};
+  const payload={terminal:{epoch:'epoch',supported:'legacy-managed-pane'},
+    targets:{targets:ambiguous?[target,target]:[target],truncated:false},
+    preview:{target},prepare:{epoch:'epoch',target,confirmation:'ok',intent:'send'},
+    commit:{state:'accepted'}}[op];
+  if(op==='prepare'){
+    prepared=JSON.parse(opts.body).text;
+    if(disconnect)machine.connection.state='offline';
+    if(legacy)return {status:404,ok:false,json:async()=>null};
+  }
+  if(op==='commit')commits++;
+  return {ok:true,status:200,json:async()=>payload};
+}
+""" + code + r"""
+(async()=>{
+  const p={requestId:'display',peerSender:'Example@Lab',question:'Original?'};
+  const record={...p,verifiedPeer:true,peerPin:peerStickerPin(p.peerSender)};
+  stickerRecords.set(p.requestId,record);
+  const {pin,status}=await macPeerStickerReply(p);
+  assert.equal(status,'ready');
+  const submit=async fields=>(await macPeerStickerReply({...p,pin,text:'One\nTwo',files:[],...fields})).status;
+  assert.equal(await submit({peerSender:'Example@lab'}),'unavailable');
+  assert.equal(await submit({question:'Changed?'}),'unavailable');
+  assert.equal(await submit({files:[{path:'private'}]}),'invalid');
+  agent.agent_id='4';
+  assert.equal(await submit(),'changed');
+  agent.agent_id='3';
+  revision='replacement';
+  assert.equal(await submit(),'changed');
+  revision='first';
+  ambiguous=true;
+  assert.equal(await submit(),'unavailable');
+  ambiguous=false;
+  legacy=true;
+  assert.equal(await submit(),'refused');
+  legacy=false;
+  disconnect=true;
+  assert.equal(await submit(),'refused');
+  assert.equal(await submit(),'unavailable');
+  disconnect=false;
+  machine.connection.state='connected';
+  assert.equal(commits,0);
+  assert.equal(await submit(),'accepted');
+  assert.equal(prepared,'[Sticker] Original?\n\nOne\nTwo');
+  assert.equal(await submit(),'unavailable');
+  assert.equal(commits,1);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""
+    subprocess.run(["node", "-e", script], check=True, timeout=10)

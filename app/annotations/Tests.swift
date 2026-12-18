@@ -473,6 +473,17 @@ struct Tests {
         remoteAction.invoke?()
         try check(peerSender == "ExampleNewton@lab" && remoteAction.isEnabled &&
                   remoteAction.title == "Reader  ↗" && remote.card!.reply == nil, "peer Reader only")
+        var verified = items[1]
+        verified.id = "s" + String(repeating:"a",count:32)
+        try peerStack.prepend([verified],agent:nil)
+        let verifiedView = peerStack.cards[verified.id]!.contentView as! StickerView
+        drag(verifiedView, 0, 0)
+        try check(verifiedView.card!.reply?.attach.isHidden == true,"peer attachments exposed")
+        let editor = peerStack.channels[verified.id]!
+        try check(editor.peerRequest == verified.id && editor.peerQuestion == verified.text,"missing peer probe")
+        editor.send("?",text:"Yes",files:[["path":"sample"]]) { status in
+            precondition(status == "invalid")
+        }
         peerStack.finish("test")
         let timed = try StickerStack(items:[items[2]],agent:"Agent",screen:screen)
         var moments = [String](), readers = [String]()

@@ -193,7 +193,15 @@ final class StickerStack: NSObject {
             }
         }
         let agent = sender ?? "Peer Mail"
-        let channel = batch.contains { $0.forwardedFrom == nil } ? StickerReplies(agent, restored:restoring != nil, route:restoring?.route) : nil
+        // Only a live display can probe its random cockpit request ID. The
+        // cockpit must also match the authenticated sender and original text.
+        let channel: StickerReplies?
+        if sender == nil, restoring == nil, let note = batch.first, let peer = note.forwardedFrom,
+           note.id.range(of:#"\As[0-9a-f]{32}\z"#,options:.regularExpression) != nil {
+            channel = StickerReplies(peer,peer:note)
+        } else {
+            channel = batch.contains { $0.forwardedFrom == nil } ? StickerReplies(agent, restored:restoring != nil, route:restoring?.route) : nil
+        }
         let receiver = restoring == nil ? StickerLink.receiver() : nil
         readerAvailable = receiver != nil
         // Each delivery has its own Reader moment, even when it joins an older list.
@@ -219,14 +227,14 @@ final class StickerStack: NSObject {
         }
         channel?.updated = { [weak self, weak channel] face in
             guard let self, let channel else { return }
-            if let store = self.store, let route = channel.route, restoring == nil {
+            if channel.peerRequest == nil, let store = self.store, let route = channel.route, restoring == nil {
                 for index in self.pending.indices where self.channels[self.pending[index].note.id] === channel {
                     self.pending[index].route = route
                 }
                 self.checkpoint(store)
             }
             for id in ids {
-                guard self.channels[id] === channel, let model = self.models[id], !model.forwarded else { continue }
+                guard self.channels[id] === channel, let model = self.models[id] else { continue }
                 model.reply?.refresh()
                 if let face {
                     model.face.face = face
@@ -238,7 +246,7 @@ final class StickerStack: NSObject {
         var identities = [String:StickerIdentity]()
         for item in items {
             senders[item.id] = sender
-            if item.forwardedFrom == nil { channels[item.id] = channel }
+            if item.forwardedFrom == nil || sender == nil { channels[item.id] = channel }
             let peer = item.forwardedFrom
             let maker = peer == nil ? provider : item.forwardedProvider
             let key = (peer ?? agent) + "/" + (maker ?? "")
@@ -247,6 +255,7 @@ final class StickerStack: NSObject {
                 provider:maker, assets:assets, inferProvider:false)
             identities[key] = identity
             let model = StickerCard(note:item, width:width, face:identity, agent:agent)
+            model.peerEditor = channel?.peerRequest != nil
             models[item.id] = model
             let height = model.collapsed
             let panel = Overlay.panel(NSRect(x:0,y:0,width:width,height:height),
@@ -545,7 +554,7 @@ final class StickerStack: NSObject {
         let next = old == id ? nil : id
         if anchored && next == nil { first = 0; anchored = false }
         selected = next
-        if next != nil, !model.forwarded, model.reply == nil, let replies = channels[id], let view = panel.contentView {
+        if next != nil, model.reply == nil, let replies = channels[id], let view = panel.contentView {
             let frame = NSRect(x:18,y:model.replyY,width:width-36,height:StickerReply.minimum)
             let editor = StickerReply(frame:frame,channel:replies,question:model.question.string)
             editor.persistLock = { [weak self] locked in self?.setLock(id,locked) ?? false }
