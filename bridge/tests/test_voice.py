@@ -69,30 +69,41 @@ def test_capture_frames():
       assert.equal(frames.at(-1).level,0);
       const echo=new Float32Array(rate/50).fill(1);
       node.process([[echo.subarray(0,100)]]);
-      node.port.onmessage({data:{generation:1,paused:true}});
+      node.port.onmessage({data:{generation:1,mode:'pause'}});
       node.process([[echo]]);
-      node.port.onmessage({data:{generation:2,paused:false}});
+      node.port.onmessage({data:{generation:2,mode:'listen'}});
       node.process([[echo]]);
       assert.equal(frames.length,51);
       global.currentTime+=1;
       node.process([[new Float32Array(rate/50)]]);
       assert.equal(frames.at(-1).generation,2);
       assert.equal(frames.at(-1).level,0);
-      node.port.onmessage({data:{generation:3,paused:true}});
+      node.port.onmessage({data:{generation:3,mode:'monitor',clip:1}});
       const count=frames.length;
       node.process([[echo]]);
       for(let i=0;i<20;i++)node.process([[echo.map(()=>0.03)]]);
       for(let i=0;i<11;i++)node.process([[echo.map(()=>0.08)]]);
       assert.equal(frames.length,count);
       node.process([[echo]]);
+      assert.deepEqual(frames.at(-1),{generation:3,detected:true,clip:1});
+      node.process([[echo]]);
+      assert.equal(node.generation,3);
+      node.port.onmessage({data:{generation:4,mode:'confirm'}});
+      for(let i=0;i<9;i++)node.process([[echo]]);
       const roll=frames.at(-1).preRoll;
-      assert.equal(roll.length,18);
+      assert.equal(roll.length,28);
       assert.equal(new DataView(roll[6]).getInt16(1,true),2621);
       node.process([[echo]]);
       assert.equal(frames.at(-1).generation,4);
-      node.port.onmessage({data:{generation:5,paused:false}});
+      node.port.onmessage({data:{generation:5,mode:'listen'}});
       node.process([[echo]]);
       assert.equal(frames.at(-1).generation,4);
+      node.port.onmessage({data:{generation:6,mode:'monitor',clip:2}});
+      for(let i=0;i<23;i++)node.process([[echo]]);
+      assert.equal(node.ring.length,22);
+      node.port.onmessage({data:{generation:7,mode:'confirm'}});
+      for(let i=0;i<9;i++)node.process([[echo]]);
+      assert.deepEqual(frames.at(-1),{generation:7,preRoll:[]});
     }
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
@@ -366,8 +377,22 @@ def test_direct_toggles_and_startup_cleanup(stall):
       async resume(){if(mode==='startup')fail('NotAllowedError')}
       async close(){closed=true}
     };
-    global.AudioWorkletNode=class{port={postMessage(){}};connect(){global.voiceNode=this}disconnect(){}};
+    global.currentTime=1;
+    global.sampleRate=16000;
+    global.AudioWorkletProcessor=class{port={postMessage:data=>voiceNode.port.onmessage({data})}};
+    global.registerProcessor=(_,klass)=>global.Capture=klass;
+    require('./voice_worklet.js');
+    const processor=new Capture();
+    const feed=(n,level=0.1)=>{
+      for(let i=0;i<n;i++)processor.process([[new Float32Array(320).fill(level)]]);
+    };
+    global.AudioWorkletNode=class{
+      port={postMessage:data=>processor.port.onmessage({data})};
+      connect(){global.voiceNode=this}
+      disconnect(){}
+    };
     const track={stop(){stopped=true}};
+    if(!mode.endsWith('-party'))track.getSettings=()=>({echoCancellation:!mode.endsWith('-local')});
     Object.defineProperty(global,'navigator',{value:{mediaDevices:{
       getUserMedia:async()=>{requests++;if(mode.startsWith('Not'))fail(mode);return {getTracks:()=>[track],getAudioTracks:()=>[track]}}
     }}});
@@ -578,6 +603,10 @@ def test_direct_toggles_and_startup_cleanup(stall):
           assert.equal(get('voiceDict')['aria-pressed'],'true');
         }else{
           assert.equal(ws.sent.at(-1),'tts:say:Preston:PrivateFolder passed.');
+          const before=ws.sent.length;
+          feed(18);
+          assert.equal(ws.sent.length,before);
+          assert.equal(processor.mode,'pause');
           const data=new ArrayBuffer(8);
           new DataView(data).setUint32(0,2);
           ws.onmessage({data});
@@ -585,7 +614,11 @@ def test_direct_toggles_and_startup_cleanup(stall):
           assert.equal(get('voiceCaption').textContent,'');
           assert.equal(get('voiceStatus').textContent,'Speaking');
           if(route==='mail'||route==='before'){
+            feed(10);
             source.onended();
+            feed(20);
+            assert.equal(processor.ring.length,0);
+            assert.equal(ws.sent.length,before+1);
             assert.equal(ws.sent.at(-1),'tts:next');
             emit({tts:'end',generation:2});
             assert.equal(get('voiceStatus').textContent,'Listening');
@@ -603,14 +636,48 @@ def test_direct_toggles_and_startup_cleanup(stall):
             assert.ok(!ws.sent.includes(frame.pcm));
           }
           if(route==='tab'){
-            const first=new ArrayBuffer(641);
-            voiceNode.port.onmessage({data:{generation:2,preRoll:[first]}});
+            if(mode.includes('-dsh-')||mode.includes('-hermes-')){
+              let pending;
+              processor.port.postMessage=data=>{pending=data};
+              feed(12);
+              assert.ok(pending.detected);
+              if(mode.includes('-dsh-'))click('Dict');
+              else keydown({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});
+              assert.ok(source.stopped);
+              const stoppedAt=ws.sent.length;
+              voiceNode.port.onmessage({data:pending});
+              assert.equal(ws.sent.length,stoppedAt);
+              assert.equal(processor.mode,'listen');
+              assert.equal(processor.ring.length,0);
+              click('Close');
+              return;
+            }
+            feed(12);
             assert.ok(source.stopped);
-            assert.deepEqual(ws.sent.slice(-2),['barge_in',first]);
+            assert.equal(ws.sent.at(-1),'barge_in');
+            assert.equal(ws.sent.length,before+1);
+            if(mode.includes('-codex-')){
+              feed(9,0);
+              assert.equal(ws.sent.length,before+1);
+            }else if(mode.includes('-claude-')){
+              keydown({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});
+              feed(10);
+              assert.equal(ws.sent.length,before+2);
+              assert.equal(ws.sent.at(-1),'barge_in');
+            }else{
+              feed(8);
+              assert.equal(ws.sent.length,before+1);
+              feed(1);
+              assert.equal(ws.sent.length,before+22);
+              assert.equal(new DataView(ws.sent[before+1]).getInt16(1,true),3277);
+            }
             assert.equal(get('voiceStatus').textContent,'Listening');
             click('Close');
             return;
           }
+          feed(20);
+          assert.equal(ws.sent.length,before);
+          assert.ok(!source.stopped);
           get('voiceDock').onclick({target:{closest:()=>false}});
           assert.ok(source.stopped);
           source.onended();
@@ -1239,7 +1306,7 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
         return len(data), hashlib.sha256(data).hexdigest()
 
     monkeypatch.setattr(voice_setup, "installed", lambda *_: True)
-    monkeypatch.setattr(voice_setup, "environment", lambda root, _: root)
+    monkeypatch.setattr(voice_setup, "environment", lambda root, _: root / "Phonon")
     generated = []
 
     def generate(root, cwd, dest):
@@ -1259,7 +1326,7 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     monkeypatch.setattr(voice_profiles, "ROOT", root)
     monkeypatch.setattr(tts, "TOOLS", {"ptts": ("bundle.tar.gz", pin(data),
                         pin(b"changed" if failure == "executable" else executable))})
-    models = {"Phonon": ("fixture", "pinned", {"weights": pin(b"model")})}
+    models = {name: ("fixture", "pinned", {"weights": pin(b"model")}) for name in ("Phonon", "Preston")}
     monkeypatch.setattr(tts, "MODELS", models)
     monkeypatch.setattr(voice_profiles, "MANIFEST", models)
     requests = []
@@ -1278,7 +1345,7 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
         return
     snapshot = tts.prepare(voice_profiles, True)
     assert tts.prepare(voice_profiles, False) == snapshot
-    assert len(requests) == 2
+    assert len(requests) == 3
     assert not generated
     with voice_profiles.installation_lock():
         for key in ("Preston", "Easton"):
@@ -1296,8 +1363,13 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
         entry.symlink_to(external)
     else:
         entry.write_bytes(b"changed")
-    with pytest.raises(voice_profiles.UnsafeCache):
-        tts.prepare(voice_profiles, False)
+    if failure.startswith("speaker_"):
+        assert tts.prepare(voice_profiles, False) == snapshot
+        monkeypatch.setattr(voice_setup, "runtime", lambda *_: (sys.executable, {}))
+        assert tts.speech_request(root, snapshot, "Hello")
+    else:
+        with pytest.raises(voice_profiles.UnsafeCache):
+            tts.prepare(voice_profiles, False)
     with pytest.raises(voice_profiles.UnsafeCache):
         tts.speech_request(root, snapshot, "確認")
     assert entry.exists()

@@ -7,18 +7,27 @@ class VoiceCapture extends AudioWorkletProcessor {
     this.index=0;
     this.port.onmessage=({data})=>{
       this.generation=data.generation;
-      this.monitor=data.paused;
+      if(data.mode==='confirm'&&this.mode==='pending'){
+        this.mode='confirm';
+        this.after=0;
+        this.loud=0;
+        return;
+      }
+      this.mode=data.mode;
+      this.clip=data.clip;
       this.ring=[];
+      this.waitFrames=0;
+      this.expired=false;
       this.cursor=0;
       this.loud=0;
       this.phase=this.sum=this.count=this.energy=this.index=0;
-      this.resumeAt=this.monitor?0:currentTime+0.2;
+      this.resumeAt=this.mode==='listen'?currentTime+0.2:0;
     };
     this.frame=new DataView(new ArrayBuffer(641));
   }
   process(inputs){
     const channels=inputs[0];
-    if(currentTime<this.resumeAt||!channels.length)return true;
+    if(this.mode==='pause'||currentTime<this.resumeAt||!channels.length)return true;
     for(let i=0;i<channels[0].length;i++){
       for(const channel of channels)this.sum+=channel[i];
       this.count+=channels.length;
@@ -33,19 +42,30 @@ class VoiceCapture extends AudioWorkletProcessor {
         const level=Math.sqrt(this.energy/320);
         this.frame.setUint8(0,level>0.018?1:0);
         let reuse;
-        if(this.monitor){
+        if(this.mode==='monitor'){
           // 20 ms frames. Keep 120 ms before the sustained onset locally.
           reuse=this.ring[this.cursor];
           this.ring[this.cursor]=this.frame;
           this.cursor=(this.cursor+1)%18;
           this.loud=level>=0.055?this.loud+1:0;
           if(this.loud===12){
-            const preRoll=this.ring.slice(this.cursor).concat(this.ring.slice(0,this.cursor)).map(view=>view.buffer);
+            this.ring=this.ring.slice(this.cursor).concat(this.ring.slice(0,this.cursor));
+            this.mode='pending';
+            this.port.postMessage({detected:true,generation:this.generation,clip:this.clip});
+          }
+        }else if(this.mode==='pending'){
+          // Bound UI scheduling delay to 200 ms. Reject discontinuous audio.
+          if(++this.waitFrames<=10)this.ring.push(this.frame);
+          else this.expired=true;
+        }else if(this.mode==='confirm'){
+          this.ring.push(this.frame);
+          // Ignore 100 ms of speaker decay, then require 80 ms of continuing speech.
+          if(++this.after>5&&level>=0.03)this.loud++;
+          if(this.after===9){
+            const preRoll=!this.expired&&this.loud===4?this.ring.map(view=>view.buffer):[];
             this.port.postMessage({preRoll,generation:this.generation},preRoll);
             this.ring=[];
-            this.monitor=false;
-            // Continue immediately without the manual stop's echo holdoff.
-            this.generation++;
+            this.mode='listen';
           }
         }else this.port.postMessage({pcm:this.frame.buffer,level,generation:this.generation},[this.frame.buffer]);
         this.frame=reuse??new DataView(new ArrayBuffer(641));

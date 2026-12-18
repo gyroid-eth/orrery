@@ -207,8 +207,6 @@ def prepare(cache, install):
             target = cache.ROOT / (SPEAKER + voice)
             filename = voice + ".voice.gguf"
             clear_speaker_stage(cache.ROOT / ("." + target.name + ".partial"), filename)
-            if os.path.lexists(target):
-                verify_speaker(cache, target, filename)
         missing = [name for name in (*MODELS, BIN) if not os.path.lexists(cache.ROOT / name)]
         env = setup.environment(cache.ROOT, "Phonon")
         installed = setup.installed(env, "Phonon")

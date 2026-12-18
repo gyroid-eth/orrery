@@ -194,12 +194,16 @@
 
   function boundary(session,event,captured=false){
     const generation=++session.generation;
-    if(!captured)session.node.port.postMessage({generation,paused:event==='playback'});
+    session.confirming=captured;
+    session.node.port.postMessage({generation,mode:captured?'confirm':event==='playback'?'pause':'listen'});
     if(session.ws.readyState===WebSocket.OPEN)session.ws.send(event);
   }
 
   function interrupt(session,captured=false){
-    if(!session.speech)return;
+    if(!session.speech){
+      if(session.confirming)boundary(session,'barge_in');
+      return;
+    }
     const speech=session.speech;
     session.speech=null;
     speech.source?.stop();
@@ -321,10 +325,14 @@
       source.onended=()=>{
         if(session.speech!==speech||!valid(session))return;
         speech.source=null;
+        session.node.port.postMessage({generation:session.generation,mode:'pause'});
         session.ws.send('tts:next');
       };
       display('Speaking');
       source.start();
+      if(session.aec){
+        session.node.port.postMessage({generation:session.generation,mode:'monitor',clip:++speech.clip});
+      }
     }catch{
       if(session.speech===speech&&live===session)fallback(session,'Playback unavailable · Dictation');
     }
@@ -334,7 +342,7 @@
     if(!valid(session))return;
     session.ws.send('reply');
     if(!session.playback||session.preparing){display('Listening');return;}
-    session.speech={};
+    session.speech={clip:0};
     boundary(session,'playback');
     const excerpt=text.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
     session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+excerpt);
@@ -497,7 +505,10 @@
       session.stream=stream;
       const timeout=()=>{if(live===session)close('Voice startup timed out · Retry or install models first');};
       session.deadline=setTimeout(timeout,15000);
-      stream.getAudioTracks()[0].onended=()=>{if(live===session)close('Microphone disconnected');};
+      const track=stream.getAudioTracks()[0];
+      try{session.aec=track.getSettings?.()?.echoCancellation===true;}
+      catch{session.aec=false;}
+      track.onended=()=>{if(live===session)close('Microphone disconnected');};
       stage='session';
       const response=await fetch('/voice/session',{method:'POST',headers:{'Content-Type':'application/json'},
         body:'{}',signal:session.abort.signal});
@@ -577,13 +588,19 @@
       node.port.onmessage=({data})=>{
         if(!session.ready||ws.readyState!==WebSocket.OPEN||!valid(session))return;
         if(session.preparing||data.generation!==session.generation)return;
-        if(data.preRoll&&session.speech){
-          interrupt(session,true);
+        if(data.detected){
+          if(session.aec&&session.speech?.source&&session.speech.clip===data.clip)interrupt(session,true);
+          return;
+        }
+        if(session.speech)return;
+        if(ws.bufferedAmount>64000){close('Audio connection stalled');return;}
+        if(data.preRoll){
+          if(!session.confirming)return;
+          session.confirming=false;
           for(const frame of data.preRoll)ws.send(frame);
           return;
         }
-        if(session.speech||data.preRoll)return;
-        if(ws.bufferedAmount>64000){close('Audio connection stalled');return;}
+        if(session.confirming)return;
         ws.send(data.pcm);
         meter(session,data.level);
       };
@@ -647,7 +664,7 @@
   window.addEventListener('keydown',event=>{
     if((live||!setup.hidden)&&event.key==='Escape'){
       event.preventDefault();event.stopImmediatePropagation();
-      if(!options.hidden)setMenu(false,true);else if(!setup.hidden)el('Cancel').click();else if(live?.speech)interrupt(live);else close();
+      if(!options.hidden)setMenu(false,true);else if(!setup.hidden)el('Cancel').click();else if(live?.speech||live?.confirming)interrupt(live);else close();
     }
   },true);
   window.addEventListener('pagehide',()=>close());
