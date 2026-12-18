@@ -499,7 +499,11 @@ def test_direct_toggles_and_startup_cleanup(stall):
           get('voiceOptions').onclick({target:{closest:()=>({dataset:{language:'auto'}})}});
           assert.equal(saved.get('oc-voice-language'),'auto');
         }
-        click('Close');
+        if(mode==='early'){
+          get('voiceOptions').hidden=true;
+          keydown({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});
+          assert.ok(get('voiceDock').hidden&&socketClosed);
+        }else click('Close');
         return;
       }
       if(mode.startsWith('talk-')){
