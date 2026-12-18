@@ -836,3 +836,67 @@ mod tests {
         );
     }
 }
+
+#[cfg(any(windows, test))]
+fn elapsed_seconds(now: u32, last: u32) -> f64 {
+    f64::from(now.wrapping_sub(last)) / 1000.0
+}
+
+#[test]
+fn elapsed_across_tick_wrap() {
+    assert_eq!(elapsed_seconds(500, u32::MAX - 499), 1.0);
+}
+
+/// Outer None means unavailable desktop, inner None means unknown input time.
+#[cfg(windows)]
+pub(crate) fn screen_idle() -> Option<Option<f64>> {
+    use std::mem::size_of;
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::RemoteDesktop::{
+        WTSActive, WTSConnectState, WTSFreeMemory, WTSQuerySessionInformationW,
+        WTS_CONNECTSTATE_CLASS, WTS_CURRENT_SESSION,
+    };
+    use windows::Win32::System::StationsAndDesktops::{
+        GetThreadDesktop, GetUserObjectInformationW, UOI_IO,
+    };
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+
+    unsafe {
+        let mut buffer = PWSTR::null();
+        let mut bytes = 0;
+        WTSQuerySessionInformationW(
+            None, WTS_CURRENT_SESSION, WTSConnectState, &mut buffer, &mut bytes,
+        ).ok()?;
+        if buffer.0.is_null() {
+            return None;
+        }
+        // WTSConnectState returns a binary enum in a WTS-owned allocation.
+        let active = bytes as usize == size_of::<WTS_CONNECTSTATE_CLASS>()
+            && buffer.0.cast::<WTS_CONNECTSTATE_CLASS>().read_unaligned() == WTSActive;
+        WTSFreeMemory(buffer.0.cast());
+        if !active {
+            return None;
+        }
+
+        // The thread desktop is borrowed. During lock or secure prompts it
+        // no longer receives input, even if the session is still connected.
+        let desktop = GetThreadDesktop(GetCurrentThreadId()).ok()?;
+        let mut input = 0i32;
+        GetUserObjectInformationW(
+            HANDLE(desktop.0), UOI_IO, Some(std::ptr::addr_of_mut!(input).cast()),
+            size_of::<i32>() as u32, None,
+        ).ok()?;
+        if input == 0 {
+            return None;
+        }
+        let mut info = LASTINPUTINFO {
+            cbSize: size_of::<LASTINPUTINFO>() as u32,
+            ..Default::default()
+        };
+        Some(GetLastInputInfo(&mut info).as_bool()
+            .then(|| elapsed_seconds(GetTickCount(), info.dwTime)))
+    }
+}
