@@ -829,18 +829,16 @@ class ApprovalCoordinator:
                 await asyncio.sleep(.06)
 
         async def write(batch):
-            nonlocal wrote, reverify
+            nonlocal wrote
             if check is not None and (wrote or reverify) and not await check():
                 raise RuntimeError('question target changed')
             await self.bridge.approval_keys_locked(pane, batch, proof=proof)
             wrote = True
-            reverify = True
 
         wrote = False
         try:
             if keys:
                 await write(keys)
-                wrote = True
             if question['multiple'] and question['mode'] == 'choice':
                 wanted = {option['id'] for option in question['choices']
                           if option['id'] in choice and (question['harness'] == 'hermes' or not option.get('other'))}
@@ -854,7 +852,6 @@ class ApprovalCoordinator:
                         other = next(option['id'] for option in question['choices'] if option.get('other'))
                         commit = self._move(current['selected'], other) + ['Enter']
                 await write(commit)
-                wrote = True
             if raw is None:
                 return
             if question['mode'] == 'choice':
@@ -863,7 +860,6 @@ class ApprovalCoordinator:
                     raise RuntimeError('Other editor changed or is occupied')
             batch = b'\x1b[200~' + raw + b'\x1b[201~'
             await write(['-H', *(f'{byte:02x}' for byte in batch)])
-            wrote = True
             wanted = raw.decode('utf-8').strip()
             previous = None
             def settled(view):

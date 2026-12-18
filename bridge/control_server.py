@@ -2082,8 +2082,6 @@ class TmuxControlBridge:
                 if acknowledge:
                     results = await asyncio.wait_for(asyncio.gather(*acknowledgements), 3)
                     return 'accepted' if all(result.ok and not result.overflow for result in results) else 'unknown'
-            except TargetRefused:
-                return outcome('unknown', reason)
             except (OSError, RuntimeError, asyncio.TimeoutError):
                 if not acknowledge:
                     raise
