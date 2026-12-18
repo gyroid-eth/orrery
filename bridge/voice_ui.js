@@ -502,6 +502,9 @@
   const VOICE_INTERRUPTED='Previous spoken reply was interrupted; treat any unplayed part as unheard.';
   const FOLLOW_UP_TIMEOUT_MS=90000;
   const POST_MATCH_TIMEOUT_MS=180000;
+  const MAX_HISTORY_RESYNCS=3;
+  const MAX_TURN_LOG=200;
+  const validBindingId=value=>typeof value==='string'&&/^[a-f0-9]{24}$/.test(value);
 
   function voiceTagSuffix(session,marker){
     const parts=[VOICE_BASE];
@@ -543,6 +546,59 @@
     });
   }
 
+  function turnEventKey(event){
+    const block=typeof event?.id==='string'?event.id.split(':')[2]||'':'';
+    return JSON.stringify([event?.kind||'',event?.role||'',event?.ts||'',event?.variant||'',
+      event?.step?.id||'',event?.queue_delivery||'',Boolean(event?.queued_notice),block,event?.text||'']);
+  }
+
+  async function pollHistoryPage(session,signal,after,state){
+    try{
+      return await historyPage(session,signal,after);
+    }catch(error){
+      if(!session.talk||session.target?.remote||!after||error?.code!=='history_changed'||
+         !state?.marker||state.provider!=='claude'||!validBindingId(state.bindingId)||
+         !state.turnLog||state.turnLogOverflow||state.resyncs>=MAX_HISTORY_RESYNCS){
+        throw error;
+      }
+      state.resyncs++;
+      const latest=await historyPage(session,signal);
+      if(latest.provider!=='claude'||!validBindingId(latest.binding_id)||latest.binding_id!==state.bindingId){
+        throw error;
+      }
+      const events=Array.isArray(latest.events)?latest.events:[];
+      const matches=[];
+      for(let i=0;i<events.length;i++){
+        const event=events[i];
+        if(event?.kind==='text'&&!event.queued_notice&&event.role==='user'&&event.text===state.text){
+          matches.push(i);
+        }
+      }
+      if(matches.length>1)throw Error('Ambiguous history');
+      // Never carry old-inode byte offsets across an atomic rewrite.
+      state.seenIds.clear();
+      if(matches.length===0){
+        if(state.matched)throw Error('Lost history');
+        return {...latest,events:[]};
+      }
+      const markerIndex=matches[0];
+      if(!state.matched){
+        return {...latest,events:events.slice(markerIndex)};
+      }
+      const turnEvents=events.slice(markerIndex+1);
+      if(turnEvents.length<state.turnLog.length)throw Error('Lost history');
+      for(let i=0;i<state.turnLog.length;i++){
+        if(turnEventKey(turnEvents[i])!==state.turnLog[i])throw Error('Lost history');
+      }
+      for(const seen of [events[markerIndex],...turnEvents.slice(0,state.turnLog.length)]){
+        if(typeof seen?.id==='string'&&seen.id&&state.seenIds.size<2048){
+          state.seenIds.add(seen.id);
+        }
+      }
+      return {...latest,events:turnEvents.slice(state.turnLog.length)};
+    }
+  }
+
   function consumeTurnEvents(events,state){
     const answers=[];
     let newHuman=false,progress=false;
@@ -550,6 +606,12 @@
       if(state.marker&&typeof event.id==='string'&&event.id){
         if(state.seenIds.has(event.id))continue;
         if(state.seenIds.size<2048)state.seenIds.add(event.id);
+      }
+      const wasMatched=state.matched;
+      if(wasMatched&&state.turnLog&&!state.turnLogOverflow&&
+         !(event.kind==='text'&&!event.queued_notice&&event.role==='user')){
+        if(state.turnLog.length<MAX_TURN_LOG)state.turnLog.push(turnEventKey(event));
+        else state.turnLogOverflow=true;
       }
       if(event.kind==='mail'){
         if(!state.marker)throw Error('Turn changed');
@@ -627,7 +689,7 @@
     try{
       while(active()){
         if(performance.now()>=deadline)return;
-        const page=await historyPage(session,controller.signal,after);
+        const page=await pollHistoryPage(session,controller.signal,after,state);
         if(!active()||performance.now()>=deadline)return;
         after=page.after;
         const {answers,newHuman}=consumeTurnEvents(page.events,state);
@@ -691,7 +753,8 @@
         session.reader=new OrreryConversationSource.Source();
       }
       // Take a cursor before submission. Never read an old or intervening turn aloud.
-      let {after}=await historyPage(session,delivery.signal);
+      const initialPage=await historyPage(session,delivery.signal);
+      let {after}=initialPage;
       if(!active())return;
       if(promptBusy){
         if(session.talk){display('Listening','Busy · Not sent');return;}
@@ -739,8 +802,12 @@
         session.interrupted=false;
       }
       display(session.talk?'Thinking':'Waiting');
+      const claudeConverse=session.talk&&!target.remote&&
+        initialPage.provider==='claude'&&validBindingId(initialPage.binding_id);
       const state={marker,text,matched:false,activeTurnId:null,turnId:null,seenIds:new Set(),
-        sawTool:false,stepTurnOpen:false,turnEnded:false,hasResponded:false,mismatch:false};
+        sawTool:false,stepTurnOpen:false,turnEnded:false,hasResponded:false,mismatch:false,
+        bindingId:claudeConverse?initialPage.binding_id:null,provider:initialPage.provider??null,
+        resyncs:0,turnLog:claudeConverse?[]:null,turnLogOverflow:false};
       const matchDeadline=marker?performance.now()+30000:Infinity;
       let postMatchDeadline=Infinity,delay=300;
       const checkDeadline=()=>{
@@ -750,7 +817,7 @@
       };
       while(active()){
         if(checkDeadline()){display('Listening');return;}
-        const page=await historyPage(session,delivery.signal,after);
+        const page=await pollHistoryPage(session,delivery.signal,after,state);
         if(!active())return;
         if(checkDeadline()){display('Listening');return;}
         after=page.after;
