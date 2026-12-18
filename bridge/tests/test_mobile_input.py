@@ -925,6 +925,77 @@ def test_kernel_birth_abi_with_injected_native_calls_only(monkeypatch,case):
     if case in {'sysctl_refused','short_uuid','bad_uuid'}:assert calls==['sysctl']
 
 
+@pytest.mark.parametrize('case',[
+    'pidpath_ok',
+    'pidpath_ok_bad_utf8_name',
+    'enoent_default',
+    'enoent_unlinked_agy',
+    'enoent_unlinked_agy_empty_name',
+    'enoent_unlinked_agy_bad_name',
+    'enoent_unlinked_agy_bad_utf8_name',
+    'enoent_unlinked_non_agy',
+    'eperm',
+    'esrch',
+    'no_errno',
+])
+def test_darwin_terminal_executable_handles_enoent_and_fails_closed(monkeypatch,case):
+    import ctypes as c
+    import errno
+    import mobile_input as mobile
+
+    boot=b'12345678-1234-1234-1234-123456789abc'
+    calls=[]
+    allow_unlinked=case!='enoent_default'
+    comm=b'vim' if case=='enoent_unlinked_non_agy' else b'agy'
+    name=(b'\xe3\x81' if case in {'pidpath_ok_bad_utf8_name','enoent_unlinked_agy_bad_utf8_name'}
+          else b'' if case=='enoent_unlinked_agy_empty_name'
+          else b'vim' if case in {'enoent_unlinked_agy_bad_name','enoent_unlinked_non_agy'}
+          else b'agy')
+
+    class Function:
+        def __init__(self,fn):self.fn=fn;self.argtypes=None;self.restype=None
+        def __call__(self,*args):return self.fn(*args)
+
+    def sysctlbyname(name,buffer,size,old,new):
+        assert name==b'kern.bootsessionuuid'
+        c.memmove(buffer,boot+b'\0',len(boot)+1);size._obj.value=37;return 0
+
+    def proc_pidinfo(pid,flavor,arg,buffer,size):
+        info=buffer._obj
+        info.pid=pid;info.ppid=1;info.uid=os.getuid();info.status=2
+        info.pgid=9800;info.tdev=42;info.tpgid=9800;info.sec=123;info.usec=456
+        info.comm=comm;info.name=name
+        return size
+
+    def proc_pidpath(pid,buffer,size):
+        calls.append('proc_pidpath')
+        if case in {'pidpath_ok','pidpath_ok_bad_utf8_name'}:
+            c.memmove(buffer,b'/opt/bin/agy\0',13);return 12
+        if case=='eperm':c.set_errno(errno.EPERM);return 0
+        if case=='esrch':c.set_errno(errno.ESRCH);return 0
+        if case=='no_errno':c.set_errno(0);return 0
+        c.set_errno(errno.ENOENT);return 0
+
+    system=SimpleNamespace(sysctlbyname=Function(sysctlbyname))
+    library=SimpleNamespace(proc_pidinfo=Function(proc_pidinfo),proc_pidpath=Function(proc_pidpath))
+    def load(path,**kwargs):
+        assert kwargs=={'use_errno':True}
+        return system if path=='/usr/lib/libSystem.B.dylib' else library
+
+    monkeypatch.setattr(c,'CDLL',load)
+    monkeypatch.setattr(mobile.sys,'platform','darwin')
+    result=mobile.OSObserver().process(9876,terminal=True,allow_unlinked_agy=allow_unlinked)
+    assert calls==['proc_pidpath']
+    if case in {'pidpath_ok','pidpath_ok_bad_utf8_name','enoent_unlinked_agy','enoent_unlinked_agy_empty_name'}:
+        expected='/opt/bin/agy' if case.startswith('pidpath_ok') else ''
+        assert result is not None
+        assert result['executable']==expected and 'name' not in result
+        assert result['comm']=='agy'
+        assert result['group']==9800 and result['tty']==42 and result['foreground']==9800
+    else:
+        assert result is None
+
+
 def test_preview_single_inflight_and_expired_choice_never_prepares(tmp_path):
     import mobile_input as mobile
     async def scenario():

@@ -93,3 +93,69 @@ def test_steer_refusal_names_the_blocking_condition(change, expected):
     process = (200, 'birth', 'root-birth', 'claude')
     assert submission.steer_unavailable(view, process, '') == expected
     assert (submission.steer_key(view, process, '') is None) == bool(expected)
+
+
+@pytest.mark.parametrize('comm', ['2.1.337', 'claude'])
+@pytest.mark.parametrize('allow_unlinked_agy', [False, True])
+def test_darwin_unlinked_claude_with_unknown_executable_is_refused(monkeypatch, comm, allow_unlinked_agy):
+    import ctypes as c
+    import errno
+
+    boot = b'12345678-1234-1234-1234-123456789abc'
+    uid = os.getuid()
+    procs = {
+        SHELL_PID: dict(ppid=1, comm=b'bash', path=b'/usr/bin/bash', unlinked=False),
+        EDITOR_PID: dict(ppid=SHELL_PID, comm=comm.encode(), path=b'', unlinked=True),
+    }
+
+    class Function:
+        def __init__(self, fn):
+            self.fn = fn
+            self.argtypes = None
+            self.restype = None
+
+        def __call__(self, *args):
+            return self.fn(*args)
+
+    def sysctlbyname(name, buffer, size, old, new):
+        c.memmove(buffer, boot + b'\0', len(boot) + 1)
+        size._obj.value = 37
+        return 0
+
+    def proc_pidinfo(pid, flavor, arg, buffer, size):
+        entry = procs[pid]
+        info = buffer._obj
+        info.pid = pid
+        info.ppid = entry['ppid']
+        info.uid = uid
+        info.status = 2
+        info.comm = entry['comm']
+        info.name = entry['comm']
+        info.pgid = SHELL_PID
+        info.tdev = TTY
+        info.tpgid = SHELL_PID
+        info.sec = 100 + pid
+        info.usec = 456
+        return size
+
+    def proc_pidpath(pid, buffer, size):
+        entry = procs[pid]
+        if entry['unlinked']:
+            c.set_errno(errno.ENOENT)
+            return 0
+        raw = entry['path'] + b'\0'
+        c.memmove(buffer, raw, len(raw))
+        return len(raw) - 1
+
+    system = SimpleNamespace(sysctlbyname=Function(sysctlbyname))
+    library = SimpleNamespace(proc_pidinfo=Function(proc_pidinfo), proc_pidpath=Function(proc_pidpath))
+    monkeypatch.setattr(c, 'CDLL', lambda path, **_: system if path == '/usr/lib/libSystem.B.dylib' else library)
+    monkeypatch.setattr(mobile_input.sys, 'platform', 'darwin')
+    monkeypatch.setattr(submission.sys, 'platform', 'darwin')
+    monkeypatch.setattr(submission, '_darwin_child_pids',
+                        lambda pid: [EDITOR_PID] if pid == SHELL_PID else [])
+
+    process = submission.steer_process(launcher_view(), allow_unlinked_agy=allow_unlinked_agy)
+    assert process is None
+    assert submission.steer_unavailable(launcher_view(), process, '') == 'editor-missing'
+    assert submission.steer_key(launcher_view(), process, '') is None

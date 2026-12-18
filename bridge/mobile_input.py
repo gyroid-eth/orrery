@@ -6,6 +6,7 @@ no registration DB, launch binding, provider identity or fallback transport.
 from __future__ import annotations
 import asyncio
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -281,11 +282,11 @@ class OSObserver:
     """Only process metadata. No argv, environment, transcripts or credentials."""
     def parent_pid(self): return os.getppid()
 
-    def process(self,pid, *, terminal=False):
+    def process(self,pid, *, terminal=False, allow_unlinked_agy=False):
         if not _integer(pid): return None
         try:
             if sys.platform == 'darwin':
-                return self._darwin(pid, terminal=terminal)
+                return self._darwin(pid, terminal=terminal, allow_unlinked_agy=allow_unlinked_agy)
             if sys.platform.startswith('linux'):
                 directory = Path('/proc') / str(pid)
                 before = directory.stat()
@@ -308,7 +309,7 @@ class OSObserver:
         return None
 
     @staticmethod
-    def _darwin(pid, *, terminal=False):
+    def _darwin(pid, *, terminal=False, allow_unlinked_agy=False):
         # Public macOS SDK sys/proc_info.h proc_bsdinfo / PROC_PIDTBSDINFO=3;
         # use kernel timeval, not ps lstart's second-resolution display.
         import ctypes as c
@@ -340,10 +341,19 @@ class OSObserver:
             proc_pidpath = library.proc_pidpath
             proc_pidpath.argtypes = [c.c_int, c.c_void_p, c.c_uint32]
             proc_pidpath.restype = c.c_int
-            if proc_pidpath(pid, path, c.sizeof(path)) <= 0:
+            c.set_errno(0)
+            if proc_pidpath(pid, path, c.sizeof(path)) > 0:
+                executable = os.fsdecode(path.value)
+            elif (allow_unlinked_agy and c.get_errno() == errno.ENOENT
+                    and bytes(info.comm) == b'agy' and bytes(info.name) in {b'', b'agy'}):
+                # Unlinked agy binaries (e.g. during an in-place update) fail
+                # vn_getpath with ENOENT; expose empty executable only when
+                # opted in for agy steer and kernel proc_bsdinfo names match.
+                executable = ''
+            else:
                 return None
             result.update(group=info.pgid, tty=info.tdev, foreground=info.tpgid,
-                          executable=os.fsdecode(path.value))
+                          executable=executable)
         return result
 
 class PaneResolver:
