@@ -361,7 +361,6 @@ class OSObserver:
 
 class PaneResolver:
     """Fresh shared-helper admission plus kernel birth; no pure-legacy fallback."""
-    _supports_single_pane=True
     def __init__(self,boundary,observer=None):
         self.boundary=boundary;self.observer=OSObserver() if observer is None else observer
         from runtime_target import FreshTargetBoundary
@@ -563,9 +562,7 @@ class InputCoordinator:
         return admit
 
     async def _read(self,row,deadline):
-        kwargs=({'single_pane':True}
-                if not self.fresh and row.get('ref') is not None and getattr(self.resolver,'_supports_single_pane',False)
-                else {})
+        kwargs={'single_pane':True} if not self.fresh and row.get('ref') is not None else {}
         return await asyncio.wait_for(asyncio.to_thread(self.resolver.read,row['bridge'],row['pane_id'],deadline,**kwargs),
                                       max(.001,deadline-time.monotonic()))
 
@@ -1082,7 +1079,7 @@ class InputCoordinator:
                                 return False
                         if not valid():
                             return False
-                        return (await self._read(descriptor,time.monotonic()+3)==descriptor['proof']
+                        return (await self._read(descriptor,time.monotonic()+min(3,max(.001,row['expires']-self.clock())))==descriptor['proof']
                                 and valid())
                     proof=None
                     if self.fresh:

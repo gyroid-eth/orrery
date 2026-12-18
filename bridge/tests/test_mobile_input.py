@@ -1918,8 +1918,8 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
             def __init__(self, boundary):
                 self.fresh = False
 
-            def read(self, b, p, deadline):
-                assert b is bridge and p in bridge.panes
+            def read(self, b, p, deadline, *, single_pane=False):
+                assert b is bridge and p in bridge.panes and single_pane is (case != 'legacy-multipane-without-ref')
                 return {
                     'session': 'FixtureAgent',
                     'pane_id': p,
@@ -1930,7 +1930,7 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
 
             @contextlib.contextmanager
             def admission(self, row, deadline):
-                if self.read(row['bridge'], row['pane_id'], deadline) != row['proof']:
+                if self.read(row['bridge'], row['pane_id'], deadline, single_pane=row.get('ref') is not None) != row['proof']:
                     raise mobile.InputRefused('input_target_changed')
                 yield row['proof']
 
@@ -2241,8 +2241,8 @@ def test_legacy_instance_mid_effect_drift_uses_async_recheck_before_proof(tmp_pa
             def __init__(self, boundary):
                 self.fresh = False
 
-            def read(self, b, p, deadline):
-                assert b is bridge and p == '%3'
+            def read(self, b, p, deadline, *, single_pane=False):
+                assert b is bridge and p == '%3' and single_pane is True
                 return {
                     'session': 'FixtureAgent',
                     'pane_id': '%3',
@@ -2254,7 +2254,7 @@ def test_legacy_instance_mid_effect_drift_uses_async_recheck_before_proof(tmp_pa
             @contextlib.contextmanager
             def admission(self, row, deadline):
                 events.append('admission')
-                if self.read(row['bridge'], row['pane_id'], deadline) != row['proof']:
+                if self.read(row['bridge'], row['pane_id'], deadline, single_pane=row.get('ref') is not None) != row['proof']:
                     raise mobile.InputRefused('input_target_changed')
                 yield row['proof']
 
@@ -2452,6 +2452,388 @@ def test_legacy_strict_admission_queries_live_session_panes(tmp_path):
     with pytest.raises(mobile.InputRefused, match='input_target_unavailable'):
         with resolver.admission({'bridge': bridge, 'pane_id': '%3', 'proof': proof, 'ref': {'mail_instance_id': 'a' * 32, 'mail_agent_id': 17}}, time.monotonic() + 1):
             pass
+
+
+@pytest.mark.parametrize('case', [
+    'other-accepted',
+    'other-post-paste-reregistered',
+    'multiple-after-select-scope-drift',
+])
+def test_legacy_instance_question_rechecks_before_every_subsequent_batch(tmp_path, monkeypatch, case):
+    import orrery_backend as ob
+    import mobile_input as mobile
+    from aiohttp import ClientSession, web
+    from reader_approval import ApprovalCoordinator
+    from test_reader_approval import hermes_question
+
+    class Boundary:
+        shared = None
+        transport = None
+        home = tmp_path
+
+    monkeypatch.setattr(ob, 'LegacyTargetBoundary', Boundary)
+    instance = '01234567-89ab-cdef-0123-456789abcdef'
+
+    def dsh_multiple(*, summary_checked=False, detailed_checked=True):
+        s_mark = '◉' if summary_checked else '○'
+        d_mark = '◉' if detailed_checked else '○'
+        return (
+            '    ─────────────▾  📋 Question 1/1   ─────────────\n'
+            '    ◈ Reports\n'
+            '    Which report?\n'
+            f'    ❯{s_mark} Summary\n'
+            '       Use the short report.\n'
+            f'     {d_mark} Detailed\n'
+            '       Use the complete report.\n'
+            '     ✎ Custom answer： Type directly…\n'
+            '    ↑/↓ select · Space multi-select · Ctrl+V paste · Type text to attach an answer · Enter submit · Esc\n'
+            '    cancel · Ctrl+K to fold / click the header\n'
+            '   108/131k 0.1%\n'
+            '   esc to interrupt'
+        )
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path, name='FixtureAgent')
+        screen = {'text': dsh_multiple() if case == 'multiple-after-select-scope-drift' else hermes_question()}
+        writes = []
+
+        agent_row = {
+            'name': 'FixtureAgent',
+            'running': True,
+            'retired': False,
+            'retired_but_alive': False,
+            'observation': {'state': 'observed'},
+            'category': 'agent',
+            'program': 'dsh' if case == 'multiple-after-select-scope-drift' else 'hermes',
+            'provider': 'dsh' if case == 'multiple-after-select-scope-drift' else 'hermes',
+            'mail_linked': True,
+            'mail_instance_id': instance,
+            'mail_agent_id': 17,
+        }
+        telemetry_state = {
+            'scope': 'live',
+            'scope_mode': 'instance',
+            'mail_instance_id': instance,
+            'agents': [agent_row],
+        }
+
+        class Resolver:
+            def __init__(self, boundary):
+                self.fresh = False
+
+            def read(self, b, p, deadline, *, single_pane=False):
+                assert b is bridge and p == '%3' and single_pane is True
+                return {
+                    'session': 'FixtureAgent',
+                    'pane_id': '%3',
+                    'incarnation': bridge._incarnation,
+                    'birth': 'one',
+                    'height': 24,
+                }
+
+        monkeypatch.setattr(mobile, 'PaneResolver', Resolver)
+
+        async def preview_capture(*args, **kwargs):
+            return SimpleNamespace(lines=screen['text'].splitlines())
+
+        async def approval_capture(pane, *, styled=False):
+            return {'identity': ('/tmp/fixture.sock', 42, '%3', 43), 'text': screen['text'], 'command': 'zsh'}
+
+        async def approval_keys(pane, keys, *, proof=None, redraw=None):
+            writes.append(keys)
+            if case == 'multiple-after-select-scope-drift':
+                if keys != ['Enter']:
+                    screen['text'] = dsh_multiple(summary_checked=True, detailed_checked=False)
+                    telemetry_state['scope_mode'] = 'project'
+            else:
+                if keys == ['4']:
+                    screen['text'] = hermes_question(other=True, draft='\x1b[0;3mtype your answer here and press Enter\x1b[0m')
+                elif keys and keys[0] == '-H':
+                    screen['text'] = hermes_question(other=True, draft='custom answer')
+                    if case == 'other-post-paste-reregistered':
+                        agent_row['mail_agent_id'] = 18
+
+        bridge.capture_mobile_preview = preview_capture
+        bridge.approval_capture_locked = approval_capture
+        bridge.approval_keys_locked = approval_keys
+        bridge.approval_command_locked = lambda pane: asyncio.sleep(0, result='zsh')
+        approvals = ApprovalCoordinator(bridge, harness_resolver=lambda pane: asyncio.sleep(0, result=agent_row['program']))
+
+        dash_app = web.Application()
+
+        async def version_handler(request):
+            return web.json_response({'api': 75, 'scope_mode': 'instance', 'mail_instance_id': instance})
+
+        async def agents_handler(request):
+            return web.json_response({
+                'scope': telemetry_state['scope'],
+                'scope_mode': telemetry_state['scope_mode'],
+                'mail_instance_id': telemetry_state['mail_instance_id'],
+                'agents': telemetry_state['agents'],
+            })
+
+        dash_app.router.add_get('/api/version', version_handler)
+        dash_app.router.add_get('/api/agents', agents_handler)
+        dash_runner = web.AppRunner(dash_app, access_log=None)
+        await dash_runner.setup()
+        dash_site = web.TCPSite(dash_runner, '127.0.0.1', 0)
+        await dash_site.start()
+        monkeypatch.setattr(ob, 'DASHBOARD_URL', f'http://127.0.0.1:{dash_site._server.sockets[0].getsockname()[1]}')
+
+        monkeypatch.setattr(ob, 'approval_coordinator', lambda req, b: approvals)
+        app = ob.create_app(Boundary(), mobile_input_enabled=True)
+        app.cleanup_ctx.clear()
+        app[ob.HTTP_SESSION_KEY] = ClientSession()
+        app[ob.BRIDGE_MANAGER_KEY] = SimpleNamespace(states={'FixtureAgent': SimpleNamespace(bridge=bridge)})
+
+        runner = web.AppRunner(app, access_log=None)
+        await runner.setup()
+        site = web.TCPSite(runner, '127.0.0.1', 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+
+        try:
+            async with ClientSession() as client:
+                scope = {'contract': mobile.CONTRACT, 'owner': 'fixture@example.invalid', 'reader_epoch': 'b' * 32}
+
+                async def post(op, fields=None):
+                    hdrs = {
+                        'Origin': f'http://127.0.0.1:{port}',
+                        'Content-Type': 'application/json',
+                        'X-ORRERY-Mobile-Contract': mobile.CONTRACT,
+                        'X-ORRERY-Mobile-Instance-Identity': '1',
+                    }
+                    if op in mobile.RECEIPT_OPERATIONS:
+                        hdrs[mobile.RECEIPT_HEADER] = '1'
+                    async with client.post(
+                        f'http://127.0.0.1:{port}/_mobile/terminal/{op}',
+                        data=json.dumps(dict(scope, **(fields or {}))),
+                        headers=hdrs,
+                    ) as resp:
+                        return resp.status, await resp.json()
+
+                st, cap = await post('capability')
+                assert st == 200 and cap.get('instance_identity') is True
+                scope['epoch'] = cap['epoch']
+                st, listed = await post('targets', {'name': 'FixtureAgent', 'mail_instance_id': instance, 'mail_agent_id': 17})
+                assert st == 200
+                choice = listed['targets'][0]['choice']
+                st, preview = await post('preview', {'choice': choice})
+                assert st == 200 and 'question' in preview
+                q_token = preview['question']['token']
+                if case == 'multiple-after-select-scope-drift':
+                    prep_fields = {'choice': choice, 'revision': preview['target']['revision'], 'text': 'Summary', 'question': {'token': q_token, 'choice': [1]}}
+                else:
+                    prep_fields = {'choice': choice, 'revision': preview['target']['revision'], 'text': 'custom answer', 'question': {'token': q_token, 'choice': 4}}
+                st, prepared = await post('prepare', prep_fields)
+                assert st == 200
+                st, committed = await post('commit', {'intent': prepared['intent'], 'confirmation': prepared['confirmation']})
+                assert st == 200
+                if case == 'other-accepted':
+                    assert committed['state'] == 'accepted'
+                    assert [w[0] for w in writes] == ['4', '-H', 'Enter']
+                elif case == 'other-post-paste-reregistered':
+                    assert committed['state'] == 'unknown' and committed['error'] == 'input_target_changed'
+                    assert [w[0] for w in writes] == ['4', '-H']
+                    assert ['Enter'] not in writes
+                else:
+                    assert committed['state'] == 'unknown' and committed['error'] == 'input_target_changed'
+                    assert len(writes) == 1 and ['Enter'] not in writes
+        finally:
+            await app[ob.HTTP_SESSION_KEY].close()
+            await runner.cleanup()
+            await dash_runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('case', [
+    'output-before-paste-reregistered',
+    'screen-changed-before-key-reregistered',
+])
+def test_legacy_instance_redraw_retry_stops_safely_on_redraw_with_drift(tmp_path, monkeypatch, case):
+    import orrery_backend as ob
+    import mobile_input as mobile
+    import pane_submission as submission
+    from aiohttp import ClientSession, web
+
+    class Boundary:
+        shared = None
+        transport = None
+        home = tmp_path
+
+    monkeypatch.setattr(ob, 'LegacyTargetBoundary', Boundary)
+    instance = '01234567-89ab-cdef-0123-456789abcdef'
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path, name='FixtureAgent')
+        reply = composer_replies(bridge, monkeypatch, preview='❯ ')
+        writes = []
+        agent_row = {
+            'name': 'FixtureAgent',
+            'running': True,
+            'retired': False,
+            'retired_but_alive': False,
+            'observation': {'state': 'observed'},
+            'category': 'agent',
+            'program': 'codex',
+            'provider': 'openai',
+            'mail_linked': True,
+            'mail_instance_id': instance,
+            'mail_agent_id': 17,
+        }
+        telemetry_state = {
+            'scope': 'live',
+            'scope_mode': 'instance',
+            'mail_instance_id': instance,
+            'agents': [agent_row],
+            'agents_calls': 0,
+        }
+
+        gen_state = {'layout': 0, 'output': 0, 'hook_on_key': False}
+        monkeypatch.setattr(bridge, '_approval_generation', lambda pane: (gen_state['layout'], gen_state['output'], 0))
+
+        if case == 'output-before-paste-reregistered':
+            real_try_lock = submission.try_lock
+            lock_calls = [0]
+
+            def delayed_lock(view):
+                lock_calls[0] += 1
+                return None if lock_calls[0] == 1 else real_try_lock(view)
+
+            monkeypatch.setattr(submission, 'try_lock', delayed_lock)
+
+            def read_ready():
+                # Advance output generation just before before_paste checks draft_revision.
+                if lock_calls[0] >= 2 and gen_state['output'] == 0:
+                    gen_state['output'] = 1
+                    agent_row['mail_agent_id'] = 18
+
+            monkeypatch.setattr(bridge, '_read_ready', read_ready)
+        else:
+            def read_ready():
+                if gen_state['hook_on_key']:
+                    gen_state['output'] = 1
+                    agent_row['mail_agent_id'] = 18
+
+            monkeypatch.setattr(bridge, '_read_ready', read_ready)
+
+        admission_calls = [0]
+
+        class Resolver:
+            def __init__(self, boundary):
+                self.fresh = False
+
+            def read(self, b, p, deadline, *, single_pane=False):
+                assert b is bridge and p == '%3' and single_pane is True
+                return {
+                    'session': 'FixtureAgent',
+                    'pane_id': '%3',
+                    'incarnation': bridge._incarnation,
+                    'birth': 'one',
+                    'height': 24,
+                }
+
+            @contextlib.contextmanager
+            def admission(self, row, deadline):
+                admission_calls[0] += 1
+                yield row['proof']
+
+        monkeypatch.setattr(mobile, 'PaneResolver', Resolver)
+
+        async def writer(payload, *, before_first=None):
+            if before_first is not None:
+                before_first()
+            writes.append(payload)
+            reply(payload)
+            if case == 'screen-changed-before-key-reregistered' and payload.startswith(b'paste-buffer'):
+                gen_state['hook_on_key'] = True
+
+        bridge._write_master = writer
+
+        dash_app = web.Application()
+
+        async def version_handler(request):
+            return web.json_response({'api': 75, 'scope_mode': 'instance', 'mail_instance_id': instance})
+
+        async def agents_handler(request):
+            telemetry_state['agents_calls'] += 1
+            return web.json_response({
+                'scope': telemetry_state['scope'],
+                'scope_mode': telemetry_state['scope_mode'],
+                'mail_instance_id': telemetry_state['mail_instance_id'],
+                'agents': telemetry_state['agents'],
+            })
+
+        dash_app.router.add_get('/api/version', version_handler)
+        dash_app.router.add_get('/api/agents', agents_handler)
+        dash_runner = web.AppRunner(dash_app, access_log=None)
+        await dash_runner.setup()
+        dash_site = web.TCPSite(dash_runner, '127.0.0.1', 0)
+        await dash_site.start()
+        monkeypatch.setattr(ob, 'DASHBOARD_URL', f'http://127.0.0.1:{dash_site._server.sockets[0].getsockname()[1]}')
+
+        app = ob.create_app(Boundary(), mobile_input_enabled=True)
+        app.cleanup_ctx.clear()
+        app[ob.HTTP_SESSION_KEY] = ClientSession()
+        app[ob.BRIDGE_MANAGER_KEY] = SimpleNamespace(states={'FixtureAgent': SimpleNamespace(bridge=bridge)})
+
+        runner = web.AppRunner(app, access_log=None)
+        await runner.setup()
+        site = web.TCPSite(runner, '127.0.0.1', 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+
+        try:
+            async with ClientSession() as client:
+                scope = {'contract': mobile.CONTRACT, 'owner': 'fixture@example.invalid', 'reader_epoch': 'b' * 32}
+
+                async def post(op, fields=None):
+                    hdrs = {
+                        'Origin': f'http://127.0.0.1:{port}',
+                        'Content-Type': 'application/json',
+                        'X-ORRERY-Mobile-Contract': mobile.CONTRACT,
+                        'X-ORRERY-Mobile-Instance-Identity': '1',
+                    }
+                    if op in mobile.RECEIPT_OPERATIONS:
+                        hdrs[mobile.RECEIPT_HEADER] = '1'
+                    async with client.post(
+                        f'http://127.0.0.1:{port}/_mobile/terminal/{op}',
+                        data=json.dumps(dict(scope, **(fields or {}))),
+                        headers=hdrs,
+                    ) as resp:
+                        return resp.status, await resp.json()
+
+                st, cap = await post('capability')
+                assert st == 200 and cap.get('instance_identity') is True
+                scope['epoch'] = cap['epoch']
+                st, listed = await post('targets', {'name': 'FixtureAgent', 'mail_instance_id': instance, 'mail_agent_id': 17})
+                assert st == 200
+                choice = listed['targets'][0]['choice']
+                st, preview = await post('preview', {'choice': choice})
+                assert st == 200
+                st, prepared = await post('prepare', {'choice': choice, 'revision': preview['target']['revision'], 'text': 'hello'})
+                assert st == 200
+                before_agents = telemetry_state['agents_calls']
+                st, committed = await post('commit', {'intent': prepared['intent'], 'confirmation': prepared['confirmation']})
+                assert st == 200
+                assert not any(w.startswith(b'send-keys') for w in writes)
+                if case == 'output-before-paste-reregistered':
+                    assert not any(w.startswith(b'paste-buffer') for w in writes)
+                    assert committed['state'] == 'refused' and committed['error'] == 'editor-changed'
+                    # Initial capture (1) + pre-paste (1); no extra retry admission.
+                    assert admission_calls[0] == 2 and telemetry_state['agents_calls'] - before_agents == 3
+                else:
+                    assert any(w.startswith(b'paste-buffer') for w in writes)
+                    assert committed['state'] == 'unknown' and committed['error'] == 'screen-changed-before-key'
+                    # Initial capture (1) + paste (1) + Enter attempt (1); no in-admission retry_submit_key.
+                    assert admission_calls[0] == 3 and telemetry_state['agents_calls'] - before_agents == 4
+        finally:
+            await app[ob.HTTP_SESSION_KEY].close()
+            await runner.cleanup()
+            await dash_runner.cleanup()
+
+    asyncio.run(scenario())
 
 
 def test_fresh_capability_unchanged_even_with_instance_identity_header():
