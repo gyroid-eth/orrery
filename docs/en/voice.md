@@ -6,12 +6,12 @@ Click the microphone in the composer, grant access and speak when Listening appe
 
 The pen selects **Dictation**, the default. **Auto-send** (paper plane) is off by default. Select one local agent and click the paper plane to enable it immediately. Subsequent transcripts go directly to the selected provider, including recognition errors or background conversations. Changing recipients or closing voice turns it off. Replies appear in Reader. The speaker is off by default. Turn it on to hear Auto-send replies locally. Drafts still require manual sending. Reply text stays in Reader even during playback.
 
-Choose one local or remote agent and click the speech bubble for **Converse**. The first time, check the download size and choose **Install & Start**. Once installed, selecting Converse enables direct sending and local playback of Japanese and English replies. Each transcript includes a short spoken-reply request and a turn identifier. People nearby can hear the original reply even in Demo.
+You can select a mode during loading. If the recipient changes before startup completes, the dock returns to Dictation. Choose one local or remote agent and click the speech bubble for **Converse**. The first time, check the download size and choose **Install & Start**. Once installed, selecting Converse enables direct sending and local playback of Japanese and English replies. Each transcript includes a short spoken-reply request and a turn identifier. People nearby can hear the original reply even in Demo.
 
 - Idle means setup is in progress. Speak when Listening appears. Thinking covers the reply and synthesis. During Speaking, tap the wave or press Esc to interrupt. Microphone transmission pauses during playback to prevent echo from being sent.
 - Returning to the pen cancels playback and pending reads and turns both Dictation toggles off. It cannot undo a sent message. If a reply cannot be matched, voice returns to Dictation. Check Reader before repeating the message.
 
-Choose JA, EN or Auto in the dock. The initial setting follows the browser language (usually the OS language). Languages other than Japanese and English default to Auto. Changes during speech apply to the next utterance. After an unfinished Japanese phrase such as “あとね、この”, the dock waits for up to 1.5 seconds of total silence and joins any continuation into one message. Speech that reaches the roughly five-minute limit is discarded. Pause and repeat in shorter phrases.
+Choose JA, EN or Auto in the dock. The default is Auto. Your browser remembers your selection. Changes during speech apply to the next utterance. After an unfinished Japanese phrase such as “あとね、この”, the dock waits for up to 1.5 seconds of total silence and joins any continuation into one message. Speech that reaches the roughly five-minute limit is discarded. Pause and repeat in shorter phrases.
 
 - In Dictation, microphone transmission pauses during playback. Click the bar or press Esc to stop playback. Agent work continues. Wait for Listening before speaking again.
 - Close with ×, the microphone, or Esc outside playback. Your draft and recipient stay in place. Close before switching panes.
@@ -21,7 +21,7 @@ Choose JA, EN or Auto in the dock. The initial setting follows the browser langu
 
 The first time you enable the Dictation speaker or Converse, choose **Install & Start** to download both voices (about 1.75 GB). Playback supports Apple Silicon and Linux / WSL2 (x86_64 or arm64). See ⓘ for pinned revisions and locations.
 
-Sentences containing Japanese use irodori-cpu 0.2.0. English sentences use Phonon (ptts 0.9.0, Preston) in its own environment. The gateway skips code blocks and passes each sentence through standard input in order. To uninstall, close voice and remove the listed irodori, Phonon and Preston folders and the runtime directories starting with speech- and venv-Phonon-.
+Sentences containing Japanese use a single irodori-cpu 0.2.0 voice generated once from a fixed sample sentence. English sentences use Phonon (ptts 0.9.0, Preston) in its own environment. The gateway skips code blocks and passes each sentence through standard input in order. To uninstall, close voice and remove the listed irodori, irodori-speaker-v1, Phonon and Preston folders and the runtime directories starting with speech- and venv-Phonon-.
 
 ## Setup
 
@@ -58,6 +58,6 @@ If MLX or CUDA fails to load or transcribe, choose **Restart on CPU** to start C
 
 Use a browser with microphone access and AudioWorklet. Check both OS and WebView permissions on Safari and in the app. The macOS app still needs device testing. If no local voice is available, read replies in Reader. If recognition fails, use the text composer.
 
-Claude, Codex, dsh, Hermes and Antigravity share the composer route. Remote Converse sends only after the live roster and a fresh-capable terminal uniquely identify the same recipient and preparation succeeds. Older peers and incomplete history return you to Dictation. Auto-send and Converse require access to Reader history. The dock matches the next user record against the transcript and reads the last assistant text on the first matching reply page, up to 1,800 characters. An intervening prompt or Mail record suppresses playback. Auto-send excludes multiple recipients, remote agents and approvals.
+Claude, Codex, dsh, Hermes and Antigravity share the composer route. Remote Converse sends only after the live roster and a fresh-capable terminal uniquely identify the same recipient and preparation succeeds. Older peers and incomplete history return you to Dictation. Auto-send and Converse require access to Reader history. The dock matches the user record against the transcript and reads the last assistant text on the first matching reply page, up to 1,800 characters. Converse skips Mail notices and unrelated prompts before the turn identifier. A new prompt after the match cancels only that reply and returns Converse to Listening. Auto-send excludes multiple recipients, remote agents and approvals.
 
 One window per backend can use voice. After setup, disconnecting or spending five minutes without speech or replies ends the worker. With voice off there is no voice process or polling. Downloaded models remain on disk.

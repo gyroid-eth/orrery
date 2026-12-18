@@ -9,8 +9,12 @@
   const auto=el('Auto');
 
   const picker=el('Picker'),languageButton=el('Language'),options=el('Options'),infoButton=el('Info');
-  const locale=navigator.language||'';
-  let language=/^ja/i.test(locale)?'ja':/^en/i.test(locale)?'en':'auto';
+  const languageKey='oc-voice-language';
+  let language='auto';
+  try{
+    const saved=localStorage.getItem(languageKey);
+    if(saved==='ja'||saved==='en')language=saved;
+  }catch{}
 
   function setMenu(visible,focus=false){
     options.hidden=!visible;
@@ -32,7 +36,11 @@
   languageButton.onclick=()=>setMenu(options.hidden);
   options.onclick=event=>{
     const button=event.target.closest('#voiceOptions button[data-language]');
-    if(button){selectLanguage(button.dataset.language);setMenu(false,true);}
+    if(button){
+      selectLanguage(button.dataset.language);
+      try{localStorage.setItem(languageKey,language);}catch{}
+      setMenu(false,true);
+    }
   };
   window.addEventListener('pointerdown',event=>{
     if(!options.hidden&&!picker.contains(event.target))setMenu(false);
@@ -224,7 +232,7 @@
   }
 
   function paintMode(session){
-    const talk=!!session?.talk;
+    const talk=!!(session?.talk||session?.startupTarget);
     dock.toggleAttribute('data-converse',talk);
     el('Dict').setAttribute('aria-pressed',String(!talk));
     el('Talk').setAttribute('aria-pressed',String(talk));
@@ -235,6 +243,11 @@
   }
 
   function mode(session,target=null){
+    if(!session.ready){
+      session.startupTarget=target&&{target,recipient:recipient(target),revision:promptRecipientRevision};
+      paintMode(session);
+      return;
+    }
     dismiss();
     cancelDelivery(session);
     if(session.speech)interrupt(session);else boundary(session,'barge_in');
@@ -253,11 +266,11 @@
 
   el('Dict').onclick=event=>{
     event.stopPropagation();
-    if(live?.talk)mode(live);
+    if(live?.talk||live?.startupTarget)mode(live);
   };
   el('Talk').onclick=event=>{
     event.stopPropagation();
-    if(!live?.ready||live.talk)return;
+    if(!live||live.talk||live.startupTarget)return;
     const target=selected(true);
     if(!target){mode(live);showToast('Select one active agent',true);return;}
     if(target.remote){
@@ -337,7 +350,8 @@
       return {after:ids.at(-1)||null,events:events.slice(cursor+1)};
     }
     const page=await session.reader.read(session.target.session,{after,wait:12,signal});
-    if(!page.after||page.reset)throw Error('Reader unavailable');
+    if(!page.after||page.reset||page.omitted||page.events?.some(e=>e.omitted||e.kind==='omitted'))
+      throw Error('Reader unavailable');
     return page;
   }
 
@@ -377,7 +391,8 @@
       let {after}=await historyPage(session,delivery.signal);
       if(!active())return;
       if(promptBusy)throw Error('Busy');
-      if(session.talk)text+=' [Voice '+crypto.randomUUID().slice(0,8)+' · Reply briefly in spoken language.]';
+      const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8)+' · Reply briefly in spoken language.]':'';
+      if(marker)text+=' '+marker;
       if(target.remote){
         const tab=target.remote;
         const guard=readerReply?.guard([tab.key]);
@@ -405,10 +420,13 @@
         after=page.after;
         let answer='';
         for(const event of page.events){
-          if(event.kind==='mail')throw Error('Turn changed');
+          if(event.kind==='mail'&&!marker)throw Error('Turn changed');
           if(event.kind!=='text'||event.queued_notice)continue;
           if(event.role==='user'){
-            if(matched||event.text.trim()!==text)throw Error('Turn changed');
+            if(marker){
+              if(matched){display('Listening');return;}
+              if(!event.text.includes(marker))continue;
+            }else if(matched||event.text.trim()!==text)throw Error('Turn changed');
             matched=true;
           }else if(matched&&event.role==='assistant'&&event.text.trim()){
             answer=event.text.trim();
@@ -515,9 +533,18 @@
           }
           clearTimeout(session.deadline);
           session.ready=true;
-          display('Listening');
+          const pending=session.startupTarget;
+          session.startupTarget=null;
+          if(pending){
+            const current=selected(true);
+            if(current&&pending.revision===promptRecipientRevision&&pending.recipient===recipient(current)&&
+               (current.remote?current.remote===pending.target.remote&&voicePeerIdentity(current.remote):
+                 sameSteerTarget(pending.target,current))){
+              mode(session,pending.target);
+            }else fallback(session,'Recipient changed · Dictation');
+          }else display('Listening');
         }
-        if(event.generation===session.generation){
+        if(session.ready&&!session.preparing&&event.generation===session.generation){
           if(event.too_long)display('Listening','Too long. Please repeat in shorter phrases.');
           else if(event.text)void deliver(session,event.text);
         }
