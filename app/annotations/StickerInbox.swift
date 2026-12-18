@@ -9,6 +9,7 @@ final class StickerInbox {
         let agent: String?
         let provider: String?
         let wait: Bool
+        var reconcile: Bool?
     }
 
     private var listener: DispatchSourceRead?

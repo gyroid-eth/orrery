@@ -98,7 +98,8 @@ def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path, peer_id):
             assert app[ob.STICKER_BRIDGE_KEY].main_count == 1
             assert peer.sent[-1]["type"] == "sticker-registered"
             descriptor = read_descriptor(descriptor_path)
-            assert set(descriptor) == {"version", "generation", "secret", "url"}
+            assert set(descriptor) == {"version", "generation", "secret", "url", "sync"}
+            assert descriptor["sync"] == 1
             assert descriptor["version"] == 1
             assert descriptor["url"] == "http://127.0.0.1:8791/telemetry/sticker/display"
             # A token is single-use and a missing one is refused.
@@ -432,9 +433,13 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   pins.Example='pin-Example';
   // Demo passes the original text plus mask metadata and a display name.
   OrreryDemo.on=true;
-  await receiveStickerDisplay({request:'r3',nonce:nonce('d'),
+  const syncKey='{"origin_instance":"instance-a","request_id":"req3","sender_id":12}';
+  const sync='{"key":'+syncKey+',"revision":9223372036854775807}';
+  await receiveStickerDisplay({request:'r3',nonce:nonce('d'),sync,syncKey,
     sender:{name:'Example',id:12,instance:'instance-a'},question:'Ask Example?',detail:null,seconds:600});
   const demoShow=lastShow();
+  assert.equal(demoShow.sync,sync);
+  assert.ok(!JSON.stringify(demoShow.items).includes('origin_instance'));
   assert.equal(demoShow.requestId,iid('d'));
   assert.equal(demoShow.agent,'Example');
   assert.equal(demoShow.title,'masked:Example');
@@ -445,6 +450,19 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.deepEqual(demoShow.mask,{active:true,blocked:false,users:['person'],hosts:['machine'],
     words:[],hideLocations:false});
   receiveStickerClosed({requestId:iid('d'),id:iid('d'),reason:'dismissed'});
+  for(const program of ['claude','codex','dsh','hermes','agy']){
+    agents.Example.program=program;
+    for(const demo of [true,false]){
+      OrreryDemo.on=demo;
+      await receiveStickerDisplay({request:'r3',nonce:nonce('d'),sync,syncKey,
+        sender:{name:'Example',id:12,instance:'instance-a'},question:'Review?',detail:null});
+      assert.equal(lastShow().sync,sync);
+      assert.equal(lastShow().title,demo?'masked:Example':'Example');
+      receiveStickerClosed({requestId:iid('d'),id:iid('d'),reason:'dismissed'});
+    }
+  }
+  delete agents.Example.program;
+  OrreryDemo.on=true;
   // If the identity cannot be loaded, Demo falls back to pre-masked text.
   fetchMode='fail';
   await receiveStickerDisplay({request:'r4',nonce:nonce('e'),
@@ -844,6 +862,7 @@ async function fetch(url,opts){
   }
   assert.equal(peerStickerTarget({peerSender:p.peerSender}).agent,agent);
   machine.mail_instance_id=agent.mail_instance_id=instance;
+  assert.equal(await peerStickerPin(p.peerSender,3,'other'),null);
   agent.machine_id=instance;
   assert.equal(await peerStickerPin(p.peerSender,3),null);
   agent.machine_id=machine.id;

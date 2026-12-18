@@ -17,6 +17,7 @@ struct Tests {
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
             try validate()
+            try syncIdentity()
             try restartReply()
             try persistence()
             // Simulate a list owner exiting after shown, before our closed.
@@ -50,6 +51,19 @@ struct Tests {
             "words":["Line","Agent","Tests","質問"],"hideLocations":true])
         let fields: [String:Any] = ["orrery.demo.shared.v1":String(decoding:value,as:UTF8.self),"other":42]
         return try JSONSerialization.data(withJSONObject:["prefs":fields])
+    }
+
+    static func syncIdentity() throws {
+        let raw = #"{"display":0,"items":[{"id":"a","forwardedFrom":"Agent@lab","text":"Review?","sync":{"key":{"origin_instance":"sample","sender_id":9223372036854775807,"request_id":"original"},"revision":9223372036854775807}}]}"#
+        let note = try Request.parse(Data(raw.utf8),stickers:true).items[0]
+        let copy = try JSONDecoder().decode(Note.self,from:JSONEncoder().encode(note))
+        try check(copy.sync?.revision == Int64.max && copy.sync?.key.sender_id == Int64.max,"lost sync precision")
+        try check(copy.sync?.key.request_id == "original","replaced origin request with display ID")
+        for bad in ["0","-1","true","9223372036854775808"] {
+            try reject("invalid sync integer") {
+                try Request.parse(Data(raw.replacingOccurrences(of:"9223372036854775807",with:bad).utf8),stickers:true)
+            }
+        }
     }
 
     static func persistence() throws {

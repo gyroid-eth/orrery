@@ -110,7 +110,20 @@ final class StickerReplies {
         }
     }
 
-    private static func request(_ path:String, _ data:Data) -> [String:String] {
+    // Use the same executable-checked socket as replies. Never send a draft
+    // or a display name as part of a ledger operation.
+    static func sync(_ metadata:StickerSync, _ action:String) -> String {
+        guard metadata.valid, let path = StickerLink.receiver(),
+              let encoded = try? JSONEncoder().encode(metadata),
+              let raw = String(data:encoded,encoding:.utf8) else { return "unknown" }
+        let fields = ["nonce":UUID().uuidString.replacingOccurrences(of:"-",with:""),
+                      "action":action,"sync":raw]
+        guard let data = try? JSONEncoder().encode(fields) else { return "unknown" }
+        return request((path as NSString).deletingPathExtension + ".reply",data,
+                       seconds:action == "check" ? 5 : 10)["status"] ?? "unknown"
+    }
+
+    private static func request(_ path:String, _ data:Data, seconds:Int = 32) -> [String:String] {
         let offline = ["status":"unavailable"]
         guard let pid = Int32(((path as NSString).lastPathComponent as NSString).deletingPathExtension),
               let app = NSRunningApplication(processIdentifier:pid),
@@ -119,7 +132,7 @@ final class StickerReplies {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return offline }
         defer { close(fd) }
-        var flag:Int32 = 1, timeout = timeval(tv_sec:32,tv_usec:0)
+        var flag:Int32 = 1, timeout = timeval(tv_sec:seconds,tv_usec:0)
         guard setsockopt(fd,SOL_SOCKET,SO_NOSIGPIPE,&flag,4) == 0,
               setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size)) == 0,
               setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size)) == 0

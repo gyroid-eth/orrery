@@ -105,6 +105,7 @@ final class StickerStack: NSObject {
     private var lifted: String?
     private var store: PendingStickers?
     private var pending = [PendingStickers.Entry]()
+    private let receipts = DispatchGroup()
     private var items = [Note]()
     private var senders = [String:String]()
     private(set) var channels = [String:StickerReplies]()
@@ -165,12 +166,20 @@ final class StickerStack: NSObject {
         self.store = store
         pending = try store?.load() ?? []
         let assets = pending.isEmpty ? nil : StickerIdentity.assets(photo:StickerMask.shared.photo)
+        var checks = [StickerSync.Key:String]()
         for entry in pending.reversed() {
+            if let sync = entry.note.sync {
+                let status = checks[sync.key] ?? StickerReplies.sync(sync,"check")
+                checks[sync.key] = status
+                if status == "closed" { pending.removeAll { $0.note.id == entry.note.id }; continue }
+                guard status == "pending" else { continue }
+            }
             try prepend([entry.note], agent:entry.agent, provider:entry.provider, restoring:entry, assets:assets)
         }
+        if checks.values.contains("closed"), let store { checkpoint(store) }
         if !items.isEmpty {
             try prepend(items, agent:agent, provider:provider)
-        } else if !pending.isEmpty {
+        } else if !cards.isEmpty {
             arrange()
             redrawLabels()
         }
@@ -186,6 +195,11 @@ final class StickerStack: NSObject {
     @discardableResult
     func prepend(_ batch:[Note], agent sender:String?, provider:String? = nil, at arrival:Date = Date(), restoring:PendingStickers.Entry? = nil, assets:StickerIdentity.Assets? = nil) throws -> [String] {
         guard !finished else { throw AnnotationError("Sticker list closed") }
+        if restoring == nil, let sync = batch.first?.sync {
+            guard StickerReplies.sync(sync,"check") == "pending" else {
+                throw AnnotationError("Sticker is not pending")
+            }
+        }
         if sender == nil {
             guard batch.count == 1, let item = batch.first, item.forwardedFrom != nil,
                   item.file == nil, item.eventID == nil, item.eventTime == nil else {
@@ -216,7 +230,9 @@ final class StickerStack: NSObject {
                 item.eventID = "sticker:moment:v1"
                 item.eventTime = stickerTime
             }
-            if cards[item.id] != nil { item.id += "." + UUID().uuidString }
+            if cards[item.id] != nil || (restoring == nil && pending.contains(where:{ $0.note.id == item.id })) {
+                item.id += "." + UUID().uuidString
+            }
             return item
         }
         let ids = items.map(\.id)
@@ -701,13 +717,41 @@ final class StickerStack: NSObject {
         return true
     }
 
-    private func removeCard(_ id:String, accepted:Bool = false) {
+    // Inbox messages are hints only. Confirm through the verified app socket.
+    func reconcile(_ key:StickerSync.Key?) {
+        var seen = Set<StickerSync.Key>()
+        let checks = pending.compactMap { $0.note.sync }.filter {
+            (key == nil || $0.key == key) && seen.insert($0.key).inserted
+        }
+        guard !checks.isEmpty else { return }
+        // Slow peers must not block the main thread or delay a close hint.
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            for sync in checks {
+                let status = StickerReplies.sync(sync,"check")
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.finished else { return }
+                    for entry in self.pending where entry.note.sync?.key == sync.key {
+                        if status == "closed" {
+                            self.removeCard(entry.note.id,remote:true)
+                        } else if status == "pending", key == nil, self.cards[entry.note.id] == nil {
+                            _ = try? self.prepend([entry.note],agent:entry.agent,provider:entry.provider,restoring:entry)
+                            self.arrange()
+                            self.redrawLabels()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func removeCard(_ id:String, accepted:Bool = false, remote:Bool = false) {
+        let sync = items.first { $0.id == id }?.sync
         if let store {
             let next = pending.filter { $0.note.id != id }
             do { try store.save(next) }
             catch {
                 NSLog("Could not persist sticker removal")
-                if !accepted {
+                if !accepted && !remote {
                     let view = cards[id]?.contentView as? StickerView
                     view?.subtitle = "Not saved. Click × to retry."
                     view?.needsDisplay = true
@@ -718,6 +762,11 @@ final class StickerStack: NSObject {
             pending = next
         }
         guard let panel = cards.removeValue(forKey:id) else { return }
+        if let sync, !remote {
+            DispatchQueue.global(qos:.userInitiated).async(group:receipts) {
+                _ = StickerReplies.sync(sync,accepted ? "reply" : "dismiss")
+            }
+        }
         panel.orderOut(nil)
         if lifted == id { lifted = nil }
         if selected == id { selected = nil }
@@ -804,7 +853,10 @@ final class StickerStack: NSObject {
         for panel in cards.values { panel.orderOut(nil) }
         header.orderOut(nil)
         report?(["status":"closed","reason":reason])
-        end?()
+        if let end {
+            if receipts.wait(timeout:.now()) == .success { end() }
+            else { receipts.notify(queue:.main) { end() } }
+        }
     }
 }
 

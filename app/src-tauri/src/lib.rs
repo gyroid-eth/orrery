@@ -248,6 +248,23 @@ async fn sticker_registration_token(window: WebviewWindow) -> Option<serde_json:
     }).await.ok().flatten()
 }
 
+#[cfg(not(windows))]
+#[tauri::command]
+fn sticker_sync(app: AppHandle, window: WebviewWindow, action: String, key: Option<String>) -> Result<(), String> {
+    if window.label() != "main" || window.url().map_err(|e| e.to_string())?.as_str() != BACKEND_URL {
+        return Err("main cockpit required".into());
+    }
+    match (action.as_str(), key.as_deref()) {
+        ("scan", None) => (),
+        ("close", Some(raw)) if serde_json::from_str(raw).ok().as_ref()
+            .is_some_and(sticker_model::valid_sync_key) => (),
+        _ => return Err("invalid sticker action".into()),
+    }
+    #[cfg(target_os = "macos")]
+    sticker_reply::reconcile(&app, key).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 // Wait for the short-lived launcher, not the lifetime of the AppKit panels.
 // One kernel wait per display. Never block on an inherited pipe after exit.
 #[cfg(target_os = "macos")]
@@ -311,7 +328,9 @@ async fn sticker_show(window: WebviewWindow, request: serde_json::Value) -> Opti
             use std::process::{Command, Stdio};
             let editor = std::env::current_exe().ok()?.parent()?.parent()?
                 .join("Helpers/Annotations.app/Contents/MacOS/orrery-annotate");
-            let input = serde_json::json!({"display":0,"seconds":600,"items":[display.items[0].to_json()]});
+            let mut item = display.items[0].to_json();
+            if let Some(sync) = display.sync { item["sync"] = sync; }
+            let input = serde_json::json!({"display":0,"seconds":600,"items":[item]});
             let child = Command::new(editor).arg("peer-stickers")
                 .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
             // A missing ACK after launch cannot prove the panel was never shown.
@@ -1266,6 +1285,7 @@ pub fn run() {
         close_tour_window,
         tour_window_exists,
         sticker_win::sticker_probe,
+        sticker_win::sticker_sync,
         sticker_win::sticker_show,
         sticker_win::sticker_peer_ready,
         sticker_win::sticker_reply_result,
@@ -1295,6 +1315,7 @@ pub fn run() {
         close_tour_window,
         tour_window_exists,
         sticker_registration_token,
+        sticker_sync,
         sticker_show
     ]);
     builder

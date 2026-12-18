@@ -116,7 +116,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
             }
             let peer = mode == "peer-stickers"
             let restore = mode == "restore-stickers" ? UInt32(args[1]) : nil
-            let input = mode == "demo" || restore != nil ? Data() : readInput()
+            let input = mode == "demo" ? Data() : readInput()
             let request: Request
             if let restore {
                 request = Request(display:restore,seconds:nil,items:[])
@@ -144,6 +144,14 @@ final class Presenter: NSObject, NSApplicationDelegate {
                 let provider = request.provider ?? StickerIdentity.provider(nil,env:ProcessInfo.processInfo.environment)
                 let connection = try inbox.connect(display:owner) { [weak self] delivery, output in
                     guard let self, let stack = self.stack else { throw AnnotationError("Sticker list closed") }
+                    if delivery.reconcile == true {
+                        let key: StickerSync.Key?
+                        if delivery.request.isEmpty { key = nil }
+                        else { key = try JSONDecoder().decode(StickerSync.Key.self,from:delivery.request) }
+                        stack.reconcile(key)
+                        try? output.close()
+                        return
+                    }
                     let next = try Request.parse(delivery.request,stickers:true)
                     guard next.display == 0 || next.display == owner,
                           delivery.agent.map({ $0.range(of:#"\A[A-Za-z0-9_-]{1,32}\z"#,options:.regularExpression) != nil }) ?? true
@@ -152,10 +160,10 @@ final class Presenter: NSObject, NSApplicationDelegate {
                     self.acknowledge(next,keys:keys,display:stack.currentDisplay ?? display.id,output:output,wait:delivery.wait)
                 }
                 if let connection {
-                    if restore != nil { exit(0) }
-                    let message = StickerInbox.Delivery(request:input,agent:agent,provider:provider,wait:wait)
+                    let message = StickerInbox.Delivery(request:input,agent:agent,provider:provider,wait:wait,reconcile:restore != nil)
                     try connection.write(contentsOf:JSONEncoder().encode(message))
                     shutdown(connection.fileDescriptor,SHUT_WR)
+                    if restore != nil { exit(0) }
                     var received = false
                     while true {
                         let data = connection.availableData
@@ -166,6 +174,8 @@ final class Presenter: NSObject, NSApplicationDelegate {
                     guard received else { throw AnnotationError("No sticker acknowledgement") }
                     exit(0)
                 }
+                // A close hint must never start a display or replay unrelated cards.
+                if restore != nil && !input.isEmpty { inbox.closeList(); exit(0) }
                 let store = try PendingStickers(display:owner)
                 let stack = try StickerStack(items:[],agent:nil,screen:screen,store:store,owner:owner)
                 let keys = try restore == nil ? stack.prepend(request.items,agent:agent,provider:provider) : []

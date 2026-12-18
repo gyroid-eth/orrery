@@ -38,6 +38,13 @@ fn request(bytes: &[u8]) -> Option<(String, Value)> {
     if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
+    if let Some(sync) = v.get("sync") {
+        if v.as_object()?.len() != 2 || !matches!(v["action"].as_str()?, "check" | "reply" | "dismiss") {
+            return None;
+        }
+        super::sticker_model::parse_sync(sync.as_str()?)?;
+        return Some((format!("sticker-ack-{nonce}"), v));
+    }
     if let Some(peer) = v.get("peerSender") {
         let id = v.get("requestId")?.as_str()?.strip_prefix('s')?;
         if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit())
@@ -122,7 +129,6 @@ pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
         .join("Helpers/Annotations.app/Contents/MacOS/orrery-annotate");
     let path = super::sticker_link::socket_path(dir, "reply")?;
     let socket = UnixListener::bind(&path)?;
-    let restore_editor = editor.clone();
     let handle_app = app.clone();
     std::thread::Builder::new()
         .name("sticker-reply".into())
@@ -141,7 +147,21 @@ pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
                 }
             }
         })?;
-    // A running list owns its display and ignores restore requests.
+    struct ReplySocket {
+        _path: super::sticker_link::SocketPath,
+    }
+    app.manage(ReplySocket {
+        _path: super::sticker_link::SocketPath(path),
+    });
+    Ok(())
+}
+
+// Wait for verified registration before restoring synchronized cards.
+pub fn reconcile(app: &AppHandle, key: Option<String>) -> io::Result<()> {
+    let restore_editor = std::env::current_exe()?
+        .parent().and_then(Path::parent)
+        .ok_or_else(|| io::Error::other("missing app Contents directory"))?
+        .join("Helpers/Annotations.app/Contents/MacOS/orrery-annotate");
     // Run directory discovery and child reaping off the app startup thread.
     let state = app
         .path()
@@ -166,10 +186,16 @@ pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
                 match std::process::Command::new(&restore_editor)
                     .arg("restore-stickers")
                     .arg(id.to_string())
-                    .stdin(std::process::Stdio::null())
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::null())
                     .spawn()
                 {
                     Ok(mut child) => {
+                        if let Some(mut input) = child.stdin.take() {
+                            if let Some(raw) = &key {
+                                let _ = input.write_all(raw.as_bytes());
+                            }
+                        }
                         std::thread::spawn(move || {
                             let _ = child.wait();
                         });
@@ -178,12 +204,6 @@ pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {
                 }
             }
         })?;
-    struct ReplySocket {
-        _path: super::sticker_link::SocketPath,
-    }
-    app.manage(ReplySocket {
-        _path: super::sticker_link::SocketPath(path),
-    });
     Ok(())
 }
 

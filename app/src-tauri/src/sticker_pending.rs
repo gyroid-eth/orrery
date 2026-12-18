@@ -61,6 +61,7 @@ pub fn save(dir: &Path, scope: &Value, request: &ShowRequest, original: Option<&
     // drafts, reply attachments, socket generation, and delivery credentials.
     let record = json!({
         "scope": scope,
+        "sync": request.sync.as_ref().map(Value::to_string),
         "requestId": request.request_id, "agent": request.agent,
         "provider": request.provider, "verifiedPeer": request.verified_peer,
         "replyReady": request.reply_ready, "replyRoute": request.reply_route,
@@ -165,11 +166,17 @@ mod tests {
         fs::write(dir.join(format!("s{}.pending", "3".repeat(32))), b"corrupt").unwrap();
         fs::write(dir.join(format!("s{}.pending", "4".repeat(32))), data).unwrap();
         fs::write(dir.join("unfinished.tmp"), b"partial").unwrap();
+        let sync = json!({"key":{"origin_instance":"example","sender_id":i64::MAX,"request_id":"one"},
+                          "revision":i64::MAX});
         let remote = validate_request(&json!({
+            "sync":sync.to_string(),
             "requestId":peer,"agent":null,"verifiedPeer":true,"replyReady":false,
             "items":[{"id":peer,"text":"Peer question","forwardedFrom":"Example@lab"}]
         })).unwrap();
         save(&dir, &scope, &remote, None).unwrap();
+        let restored = load(&dir, &scope).into_iter().find(|r| r.request_id == peer).unwrap();
+        assert_eq!(restored.sync, Some(sync));
+        assert!(restored.items[0].to_json().get("sync").is_none());
         for other in [json!(["other", "account", 1234]), json!(["distribution", "other", 1234]),
                       json!(["distribution", "account", 1235])] {
             assert!(load(&dir, &other).is_empty());

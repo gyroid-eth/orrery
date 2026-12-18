@@ -1,0 +1,250 @@
+"""Isolated desktop reconciliation with an ephemeral signed Mail endpoint."""
+import asyncio
+import hashlib
+import json
+import shutil
+import subprocess
+import time
+import uuid
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from test_sticker_delivery import BRIDGE, FakePeer, register_main, secrets_hex, sign, signed_body
+import orrery_backend as ob
+
+
+KEY = dict(origin_instance="instance-1", sender_id=12, request_id="req-1")
+SYNC = dict(key=KEY, revision=2**63-1)
+
+
+def test_signed_sync(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+
+    async def scenario():
+        app = ob.create_app("tmux", port=0)
+        app.cleanup_ctx.clear()
+        app[ob.HTTP_SESSION_KEY] = None
+        bridge = app[ob.STICKER_BRIDGE_KEY]
+        calls = []
+        state = "pending"
+        wrong = None
+
+        async def mail(request):
+            assert request.content_type == "application/json" and 0 < request.content_length <= 2048
+            assert not request.query and not {"origin", "transfer-encoding", "sec-fetch-site"} & {
+                k.lower() for k in request.headers}
+            data = await request.json()
+            mac = data.pop("mac")
+            assert sign(desc, data)["mac"] == mac
+            assert data["generation"] == desc["generation"] and data["kind"] == "sticker-sync-v1"
+            assert data["version"] == 1 and 0 <= data["expires"] - int(time.time()) <= 5
+            assert data["key"] == KEY
+            fields = {"version","kind","generation","action","key","nonce","mac","expires"}
+            if data["action"] != "check":
+                fields.update(("operation_id","revision"))
+                assert data["revision"] == SYNC["revision"]
+                assert uuid.UUID(data["operation_id"]).version == 4
+            assert set(data) == fields
+            calls.append(data)
+            result = dict(kind=data["kind"], generation=data["generation"], nonce=data["nonce"],
+                          code=200, state=state)
+            if wrong:
+                result[wrong] = "wrong"
+            sign(desc, result)
+            if wrong == "mac":
+                result["mac"] = "0"*64
+            return web.json_response(result)
+
+        ledger = web.Application()
+        ledger.router.add_post("/telemetry/sticker/sync", mail)
+        async with TestServer(ledger) as server, TestClient(TestServer(app)) as client:
+            monkeypatch.setenv("AGENTSTACK_MCP_URL", str(server.make_url("/mcp")))
+            peer = await register_main(app, bridge.mint_token())
+            desc = dict(generation=bridge.generation, secret=bridge.secret)
+            for wrong in ("mac", "generation", "nonce", "code", "kind"):
+                assert await bridge.sync("check", SYNC) == "unknown"
+            wrong = None
+            calls.clear()
+
+            async def post(body):
+                async with client.post(ob.STICKER_BRIDGE_ROUTE, json=body) as res:
+                    assert res.status == 200
+                    return (await res.json())["status"]
+
+            def close(**kwargs):
+                fields = dict(version=1,kind=ob.SYNC_KIND,action="close",key=KEY,
+                              generation=bridge.generation,nonce=secrets_hex(16),expires=int(time.time())+5)
+                fields.update(kwargs)
+                return sign(desc,fields)
+
+            def display(metadata=SYNC):
+                body = signed_body(desc)
+                del body["mac"]
+                return sign(desc,dict(body,sync=metadata))
+
+            for bad in (close(question="extra"),close(generation="old"),close(expires=0),
+                        close(key=dict(KEY,sender_id=True)),dict(close(),mac="0"*64),
+                        display(dict(SYNC,revision=0)),display(dict(SYNC,key=dict(KEY,sender_id=13))),
+                        display(dict(SYNC,key=dict(KEY,origin_instance="other")))):
+                assert await post(bad) == "invalid"
+            assert not calls
+            task = asyncio.create_task(post(display()))
+            async with asyncio.timeout(3):
+                while peer.sent[-1]["type"] != "sticker-display":
+                    await asyncio.sleep(.005)
+            event = peer.sent[-1]
+            assert json.loads(event["sync"]) == SYNC
+            await bridge.sync_request(peer,dict(action="check",sync=event["sync"],ticket="helper"))
+            assert peer.sent[-1]["status"] == "pending" and len(calls) == 1
+            await bridge.handle_ws(peer,dict(type="sticker-shown",request=event["request"],nonce=event["nonce"]))
+            assert await task == "shown"
+            for other in (dict(KEY,origin_instance="other"),dict(KEY,sender_id=13),dict(KEY,request_id="other")):
+                assert await post(close(key=other)) == "closed"
+                assert json.loads(peer.sent[-1]["key"]) == other
+            assert await bridge.sync("check",SYNC) == "pending"
+            signed = close()
+            assert await post(signed) == "closed"
+            assert await post(signed) == "invalid"
+            assert await post(close()) == "closed"
+            assert await post(display()) == "display_failed"
+            assert [c["action"] for c in calls] == ["check","check"]
+
+            for action, state in (("reply","replied"),("dismiss","dismissed")):
+                bridge._resolved.clear()
+                calls.clear()
+                await bridge.handle_ws(FakePeer(),dict(type="sticker-sync",action=action,sync=event["sync"]))
+                assert not calls
+                await bridge.handle_ws(peer,dict(type="sticker-sync",action=action,sync=event["sync"]))
+                await asyncio.gather(*bridge._sync_tasks)
+                assert [c["action"] for c in calls] == [action]
+                assert peer.sent[-1]["status"] == "closed"
+
+            bridge._resolved.clear()
+            wrong = "nonce"
+            calls.clear()
+            assert await bridge.sync("reply",SYNC) == "unknown"
+            assert len(calls) == 2 and calls[0]["operation_id"] == calls[1]["operation_id"]
+            assert calls[0]["nonce"] != calls[1]["nonce"]
+
+    asyncio.run(scenario())
+
+
+def test_peer_route_and_generation(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+
+    async def scenario():
+        app = ob.create_app("tmux", port=0)
+        app.cleanup_ctx.clear()
+        app[ob.HTTP_SESSION_KEY] = None
+        bridge = app[ob.STICKER_BRIDGE_KEY]
+        key = dict(KEY, sender_id=2**63-1)
+        sender = dict(name="Example", id=key["sender_id"], instance="", peer_label="lab")
+        route = json.dumps(["lab", sender["id"], key["request_id"]], separators=(",",":"))
+        request = "peer-" + hashlib.sha256(route.encode()).hexdigest()
+        metadata = dict(SYNC,key=key)
+        calls = []
+
+        async def mail(secret, generation, message):
+            calls.append(message)
+            return dict(code=200,state="pending" if len(calls)==1 else "replied")
+
+        monkeypatch.setattr(ob,"_mail_sync",mail)
+        async with TestClient(TestServer(app)) as client:
+            peer = await register_main(app,bridge.mint_token())
+            desc = dict(generation=bridge.generation,secret=bridge.secret)
+
+            async def post(route):
+                body = signed_body(desc,request=route,sender=sender)
+                del body["mac"]
+                async with client.post(ob.STICKER_BRIDGE_ROUTE,json=sign(desc,dict(body,sync=metadata))) as res:
+                    return (await res.json())["status"]
+
+            assert await post(key["request_id"]) == "invalid"
+            assert not calls
+            task = asyncio.create_task(post(request))
+            async with asyncio.timeout(2):
+                while peer.sent[-1]["type"] != "sticker-display":
+                    await asyncio.sleep(.005)
+            display = peer.sent[-1]
+            assert display["sender"]["id"] == str(key["sender_id"])
+            assert json.loads(display["sync"]) == metadata
+            await bridge.handle_ws(peer,dict(type="sticker-shown",request=display["request"],nonce=display["nonce"]))
+            assert await task == "shown"
+            bridge.disconnect(peer)
+            new_peer = await register_main(app,bridge.mint_token())
+            assert bridge.generation != desc["generation"]
+            await bridge.handle_ws(new_peer,dict(type="sticker-sync",action="check",sync=display["sync"]))
+            await asyncio.gather(*bridge._sync_tasks)
+            assert new_peer.sent[-1]["status"] == "closed"
+            assert calls == [dict(action="check",key=key)]*2
+
+    asyncio.run(scenario())
+
+
+def test_close_wins_over_delayed_check(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+
+    async def scenario():
+        bridge = ob.StickerBridge(0)
+        peer = FakePeer()
+        await bridge.register(peer, dict(bridge.mint_token(),type="sticker-register"))
+
+        async def delayed(secret, generation, message):
+            bridge.mark_closed(message["key"])
+            return dict(code=200,state="pending")
+
+        monkeypatch.setattr(ob,"_mail_sync",delayed)
+        assert await bridge.sync("check",SYNC) == "closed"
+        bridge._resolved.clear()
+        actions = []
+
+        async def conflict(secret, generation, message):
+            actions.append(message["action"])
+            return dict(code=409) if len(actions) == 1 else dict(code=200,state="dismissed")
+
+        monkeypatch.setattr(ob,"_mail_sync",conflict)
+        assert await bridge.sync("reply",SYNC) == "closed"
+        assert actions == ["reply","check"]
+        bridge.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="requires Node.js")
+def test_cockpit_reconnect_and_native_actions():
+    html = (BRIDGE / "cockpit.html").read_text()
+    code = html[html.index("const stickerChecks="):html.index("async function registerStickerMain(")]
+    code += html[html.index("async function flushStickerReceipts("):html.index("function readRemoteEntryBase64(")]
+    subprocess.run(["node","-e",code+r"""
+const assert=require('node:assert/strict'), crypto=require('node:crypto');
+const WebSocket={OPEN:1},stickerRecords=new Map(),actions=[],commands=[];
+const sync='{"key":{"origin_instance":"example","sender_id":9223372036854775807,"request_id":"a"},"revision":1}';
+const key=sync.slice(7,sync.indexOf(',"revision"'));
+const socket={readyState:1,send(raw){
+  const m=JSON.parse(raw);
+  assert.equal(m.sync,sync);actions.push(m.action);
+  stickerChecks.get(m.ticket)(status);
+}};
+function stickerReplyRecord(){return null;}
+function appInvoke(){return async (command,args)=>{
+  assert.equal(command,'sticker_sync');commands.push(args.action);
+  if(args.action==='scan')return [{key,sync}];
+  if(args.action==='receipts')return receipts.splice(0);
+  assert.equal(args.key,key);
+};}
+let status='pending',receipts=[];
+(async()=>{
+  await reconcileStickers(socket);
+  status='closed';await reconcileStickers(socket);
+  status='pending';await reconcileStickers(socket);
+  assert.deepEqual(commands,['scan','receipts','restore','scan','receipts','close','scan','receipts']);
+  for(const reason of ['reply','dismiss','closed','dismissed'])receiveStickerClosed({reason,sync});
+  assert.deepEqual(actions,['check','check','check']);
+  receipts.push({action:'reply',sync},{action:'dismiss',sync});
+  await receiveStickerClosed({reason:'sync'});
+  assert.deepEqual(actions,['check','check','check','reply','dismiss']);
+  assert.equal(stickerChecks.size,0);
+})().catch(e=>{console.error(e);process.exit(1)});
+"""], check=True)
