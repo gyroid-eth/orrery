@@ -974,3 +974,13 @@ pub async fn sticker_registration_token(
         Ok(None)
     }
 }
+
+#[cfg(windows)]
+#[tauri::command]
+pub async fn sticker_probe(window: WebviewWindow) -> Result<Value, String> {
+    main_cockpit_origin(&window)?;
+    Ok(match sticker_win32::screen_idle() {
+        Some(seconds) => json!({"idle_seconds": seconds}),
+        None => json!({"status": "app_offline"}),
+    })
+}

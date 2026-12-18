@@ -1165,6 +1165,7 @@ pub fn run() {
         open_tour_window,
         close_tour_window,
         tour_window_exists,
+        sticker_win::sticker_probe,
         sticker_win::sticker_show,
         sticker_win::sticker_reply_result,
         sticker_win::sticker_registration_token,
