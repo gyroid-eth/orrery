@@ -915,3 +915,122 @@ def test_shifted_overlapping_recovery_uses_new_cursor_to_load_earlier(native_jso
   assert.equal(hasOlder, false);
 })();
 """)
+
+
+def test_claude_atomic_rewrite_resynchronizes_dom_in_place_and_clears_on_session_switch(tmp_path):
+    import conversation_history as history
+
+    path = tmp_path / "claude.jsonl"
+    sid = "fixture-claude-session"
+    row = dict(name="Fixture", program="claude-code", history_binding="bound",
+               transcript_path=str(path), history_session_id=sid,
+               history_receipt_ts="2026-11-04T07:00:00Z")
+
+    def claude_msg(role, text, ts):
+        return (json.dumps(dict(type=role, sessionId=sid, timestamp=ts,
+                                message=dict(role=role, content=text))) + "\n").encode()
+
+    path.write_bytes(
+        claude_msg("user", "Initial prompt", "2026-11-04T07:00:00.100Z")
+        + claude_msg("assistant", "Initial reply", "2026-11-04T07:00:01.200Z")
+    )
+    with history.open_reader(row) as reader:
+        initial = reader.read_page()
+
+    # Atomic rewrite to a new inode with a prepended metadata line shifting all byte offsets.
+    tmp_file = tmp_path / "claude.jsonl.tmp"
+    tmp_file.write_bytes(
+        (json.dumps(dict(type="ai-title", sessionId=sid, title="Longer header line for offset shift")) + "\n").encode()
+        + claude_msg("user", "Initial prompt", "2026-11-04T07:00:00.100Z")
+        + claude_msg("assistant", "Initial reply", "2026-11-04T07:00:01.200Z")
+        + claude_msg("assistant", "After rewrite", "2026-11-04T07:00:02.300Z")
+    )
+    tmp_file.replace(path)
+
+    with pytest.raises(history.HistoryUnavailable, match="history_changed"):
+        with history.open_reader(row) as reader:
+            reader.read_page(after=initial["after"])
+    with history.open_reader(row) as reader:
+        resynced = reader.read_page()
+    assert resynced["binding_id"] == initial["binding_id"]
+    assert resynced["events"][0]["id"] != initial["events"][0]["id"]
+
+    # Subsequent incremental poll with the new cursor.
+    with path.open("ab") as stream:
+        stream.write(claude_msg("assistant", "Incremental after resync", "2026-11-04T07:00:03.400Z"))
+    with history.open_reader(row) as reader:
+        delta = reader.read_page(after=resynced["after"])
+
+    fixture = json.dumps(dict(initial=initial, resynced=resynced, delta=delta))
+    run_reader("const fixture = " + fixture + ";" + r"""
+(async () => {
+  providerLabel = 'Claude';
+  let cleared = 0;
+  clear = () => { cleared++; events.clear(); timeline.children.length = 0; before = after = invalidCursor = null; last.bindingId = null; };
+  cancelEarlier = () => {};
+  source.read = async () => ({...fixture.initial, provider: 'claude'});
+  await loadPage('initial');
+  const firstRow = timeline.children[0], secondRow = timeline.children[1];
+  assert.equal(timeline.children.length, 2);
+
+  // Atomic rewrite: after cursor gets 409 history_changed, resyncs cursorlessly, reuses existing DOM rows.
+  source.read = async (_, options) => {
+    if (options.after === fixture.initial.after) {
+      throw Object.assign(new Error('changed'), {code: 'history_changed'});
+    }
+    if (options.after === fixture.resynced.after) {
+      return {...fixture.delta, provider: 'claude'};
+    }
+    return {...fixture.resynced, provider: 'claude'};
+  };
+  await loadPage('newer');
+  assert.equal(cleared, 0);
+  assert.equal(timeline.children.length, 3);
+  assert.equal(timeline.children[0], firstRow);
+  assert.equal(timeline.children[1], secondRow);
+  assert.equal(firstRow.dataset.eventId, fixture.resynced.events[0].id);
+  assert.equal(secondRow.dataset.eventId, fixture.resynced.events[1].id);
+  assert.equal(timeline.children[2].textContent, 'After rewrite');
+  assert.equal(newCount, 0);
+  assert.equal(after, fixture.resynced.after);
+
+  // Incremental poll using new cursor works normally.
+  await loadPage('newer');
+  assert.equal(timeline.children.length, 4);
+  assert.equal(timeline.children[3].textContent, 'Incremental after resync');
+
+  // Control: real session switch (different binding_id) MUST clear old rows.
+  source.read = async (_, options) => {
+    if (options.after) throw Object.assign(new Error('changed'), {code: 'history_changed'});
+    return {
+      mode: 'cursor', provider: 'claude', binding_id: 'f'.repeat(24),
+      events: [{id: '0:0:0', kind: 'text', role: 'user', text: 'Foreign session', ts: '2026-11-04T08:00:00Z'}],
+      before: 'b'.repeat(24) + ':0:0:0', after: 'b'.repeat(24) + ':50:0:0', has_older: false,
+    };
+  };
+  const ok = await load('newer');
+  assert.equal(ok, undefined);
+  assert.equal(cleared, 1);
+  assert.equal(timeline.children.length, 0);
+
+  // Control: mocked Claude without binding_id and zero overlap MUST clear old rows.
+  last.bindingId = null;
+  source.read = async () => ({
+    mode: 'cursor', provider: 'claude',
+    events: [{id: '10:0:0', kind: 'text', role: 'user', text: 'Loaded prompt', ts: '2026-11-04T07:00:00Z'}],
+    before: 'c'.repeat(24) + ':10:0:0', after: 'c'.repeat(24) + ':40:0:0', has_older: false,
+  });
+  await loadPage('initial');
+  source.read = async (_, options) => {
+    if (options.after) throw Object.assign(new Error('changed'), {code: 'history_changed'});
+    return {
+      mode: 'cursor', provider: 'claude',
+      events: [{id: '0:0:0', kind: 'text', role: 'user', text: 'Unrelated session', ts: '2026-11-04T08:00:00Z'}],
+      before: 'd'.repeat(24) + ':0:0:0', after: 'd'.repeat(24) + ':40:0:0', has_older: false,
+    };
+  };
+  await load('newer');
+  assert.equal(cleared, 2);
+  assert.equal(timeline.children.length, 0);
+})();
+""")

@@ -1097,7 +1097,7 @@
     function clear({keepSubmissions=false,keepReading=true}={}){
       pendingPosition=keepReading?(events.size?readingPosition():pendingPosition):null;
       stopTailRelease();
-      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;layoutScroll=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
+      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;layoutScroll=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
     }
     const tableKey=(article,index)=>JSON.stringify([article.dataset.eventId,index]);
     function saveTables(){
@@ -1646,7 +1646,7 @@
     // conversation_legacy_read: the server lets it take over its own held slot.
     const readerId=Array.from(root.crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
     // What the last answer said, for plan().
-    const initialPoll={hold:false,slot:false,refused:false,rows:0,catchUp:false,failed:false};
+    const initialPoll={hold:false,slot:false,refused:false,rows:0,catchUp:false,failed:false,bindingId:null};
     let last={...initialPoll};
     // Load earlier gives way to the end of this pane's held poll and
     // releases other panes' held polls while the request runs.
@@ -1717,30 +1717,92 @@
         typeof event.id==='string').map(recordKey));
       return keys.size>0&&[...events.values()].some(event=>keys.has(recordKey(event)));
     }
+    const nativeFileId=cursor=>/^([0-9a-f]{24}):\d+:\d+:\d+$/.exec(cursor)?.[1]||null;
+    function claudeEventKey(event){
+      const block=typeof event?.id==='string'?event.id.split(':')[2]||'':'';
+      return JSON.stringify([event?.kind||'',event?.role||'',event?.ts||'',event?.variant||'',
+        event?.step?.id||'',event?.queue_delivery||'',event?.system_detail||'',Boolean(event?.truncated),block,event?.text||'']);
+    }
+    function alignClaudeEvents(previousRows,incoming){
+      const matched=new Map();
+      if(!previousRows.length||!incoming.length)return matched;
+      const prevKeys=previousRows.map(claudeEventKey);
+      const incKeys=incoming.map(claudeEventKey);
+      const positions=new Map();
+      for(let i=0;i<prevKeys.length;i++){
+        let list=positions.get(prevKeys[i]);
+        if(!list){list=[];positions.set(prevKeys[i],list);}
+        list.push(i);
+      }
+      let bestStart={pi:previousRows.length,ii:incoming.length,score:0};
+      for(let ii=0;ii<incoming.length&&bestStart.score<8;ii++){
+        const list=positions.get(incKeys[ii]);
+        if(!list)continue;
+        for(const pi of list.slice(0,8)){
+          let score=0;
+          for(let k=0;pi+k<prevKeys.length&&ii+k<incKeys.length&&k<16;k++){
+            if(prevKeys[pi+k]===incKeys[ii+k])score++;
+          }
+          if(score>bestStart.score)bestStart={pi,ii,score};
+        }
+        if(bestStart.score>=2)break;
+      }
+      if(!bestStart.score)return matched;
+      let pi=bestStart.pi,ii=bestStart.ii;
+      while(pi<previousRows.length&&ii<incoming.length){
+        if(prevKeys[pi]===incKeys[ii]){
+          matched.set(incoming[ii],previousRows[pi]);
+          pi++;ii++;
+          continue;
+        }
+        const nextPrev=positions.get(incKeys[ii])?.find(index=>index>=pi&&index<pi+6);
+        if(nextPrev!==undefined){pi=nextPrev;continue;}
+        ii++;
+      }
+      return matched;
+    }
     async function readConversationPage(name,options,direction,token){
       let sequence=++readSequence;
       if(direction==='older')return {page:await readOlder(name,options,token),sequence};
       const canRecover=()=>direction==='newer'&&options.after&&providerLabel==='Antigravity'&&
         token===generation&&!options.signal.aborted;
-      let page,retryLatest=false;
+      const canResyncClaude=()=>direction==='newer'&&options.after&&providerLabel==='Claude'&&
+        token===generation&&!options.signal.aborted;
+      let page,retryLatest=false,claudeResync=false;
       try{page=await source.read(name,options);}
       catch(error){
-        if(error.code!=='invalid_cursor'||!canRecover())throw error;
-        retryLatest=true;
+        if(error.code==='invalid_cursor'&&canRecover()){
+          retryLatest=true;
+        }else if(error.code==='history_changed'&&canResyncClaude()){
+          claudeResync=true;
+        }else{
+          throw error;
+        }
       }
-      if(retryLatest||(canRecover()&&repeatsLoadedStep(page.events))){
-        // A rewrite can leave the old byte offset on a different valid line.
-        // Reread the latest page before publishing a repeated native step.
+      if(retryLatest||claudeResync||(canRecover()&&repeatsLoadedStep(page.events))){
+        // A rewrite can leave the old byte offset on a different valid line,
+        // or move a Claude transcript to a new inode within the same session.
         invalidCursor=options.after;after=null;
         sequence=++readSequence;
         page=await source.read(name,{signal:options.signal});
       }
       if(invalidCursor!==null){
-        // Native cursors carry the recording's identity before the offset.
-        // Dropping the offset must not carry receipts into another recording.
-        const nativeId=cursor=>/^([0-9a-f]{24}):\d+:\d+:\d+$/.exec(cursor)?.[1];
-        const prior=nativeId(invalidCursor);
-        if(prior&&nativeId(page.after)!==prior)throw Object.assign(new Error('New session'),{code:'history_changed'});
+        if(claudeResync){
+          const incoming=Array.isArray(page.events)?page.events.filter(e=>e&&typeof e.id==='string'&&typeof e.text==='string'):[];
+          if(page.provider&&page.provider!=='claude')throw Object.assign(new Error('New session'),{code:'history_changed'});
+          if((last.bindingId??null)!==null){
+            if(page.binding_id!==last.bindingId||(events.size>0&&!incoming.length)){
+              throw Object.assign(new Error('New session'),{code:'history_changed'});
+            }
+          }else if(events.size>0&&!alignClaudeEvents([...events.values()],incoming).size){
+            throw Object.assign(new Error('New session'),{code:'history_changed'});
+          }
+        }else{
+          // Native cursors carry the recording's identity before the offset.
+          // Dropping the offset must not carry receipts into another recording.
+          const prior=nativeFileId(invalidCursor);
+          if(prior&&nativeFileId(page.after)!==prior)throw Object.assign(new Error('New session'),{code:'history_changed'});
+        }
       }
       return {page,sequence};
     }
@@ -1833,6 +1895,10 @@
         if(direction!=='older'&&presented&&!document.hidden&&(!page.has_newer||replySince!==null))lastReplyPoll=started;
         // The server saw no change since this cursor: keep every row as is.
         if(!resynchronizing&&page.unchanged===true&&direction==='newer'&&page.after===after){message('');return;}
+        if(direction!=='older'&&typeof page.binding_id==='string'&&page.binding_id){
+          if((last.bindingId??null)!==null&&page.binding_id!==last.bindingId)throw Object.assign(new Error('New session'),{code:'history_changed'});
+          last.bindingId=page.binding_id;
+        }
         const atBottom=nearBottom()||motion?.followingReply(),oldHeight=scroll.scrollHeight,oldEventsHeight=eventsEl.offsetHeight,oldTop=scroll.scrollTop,saved=anchor();
         const records=page.events.filter(event=>event&&typeof event.id==='string'&&typeof event.text==='string');
         if(page.queue_events?.length){
@@ -1853,21 +1919,29 @@
         }
         const incoming=records.filter(event=>event.kind!=='queue_enqueue'&&event.kind!=='queue_withdraw'&&
           !(event.queue_fallback&&deliveries.has(event.queue_delivery)));
-        const replayed=new Set();
-        for(const event of records){
-          const key=recordKey(event);
-          if(observedIds.has(key))replayed.add(key);
-          observedIds.add(key);
-        }
         const previousMode=mode;
         mode=page.mode||'cursor';
         providerLabel=({codex:'Codex',claude:'Claude',dsh:'dsh',hermes:'Hermes',antigravity:'Antigravity'})[page.provider]||providerLabel;
         const nativeSnapshot=['fresh_tail','snapshot'].includes(mode),fresh=nativeSnapshot||resynchronizing;
+        const resyncClaude=resynchronizing&&providerLabel==='Claude';
         const previousRows=fresh?[...events.values()]:null;
-        const previousRecords=resynchronizing?new Map(previousRows.map(event=>[recordKey(event),event])):events;
-        const previousRecord=event=>previousRecords.get(resynchronizing?recordKey(event):event.id);
+        const matchedPrior=resyncClaude?alignClaudeEvents(previousRows,incoming):null;
+        const replayed=new Set();
+        for(const event of records){
+          const key=recordKey(event);
+          const prior=matchedPrior?.get(event);
+          const priorKey=prior?recordKey(prior):null;
+          if(observedIds.has(key)||priorKey&&observedIds.has(priorKey))replayed.add(key);
+          observedIds.add(key);
+          if(priorKey){
+            if(matchedSubmissions.has(priorKey))matchedSubmissions.add(key);
+            if(broadcasted.has(priorKey)&&!broadcasted.has(key))broadcasted.set(key,broadcasted.get(priorKey));
+          }
+        }
+        const previousRecords=resynchronizing&&!resyncClaude?new Map(previousRows.map(event=>[recordKey(event),event])):events;
+        const previousRecord=event=>resyncClaude?matchedPrior.get(event):previousRecords.get(resynchronizing?recordKey(event):event.id);
         const additions=incoming.filter(event=>!previousRecord(event));
-        const prefix=resynchronizing?recoveryPrefix(previousRows,incoming):[];
+        const prefix=resynchronizing?((resyncClaude&&nativeFileId(invalidCursor)!==nativeFileId(page.after))?[]:recoveryPrefix(previousRows,incoming)):[];
         const snapshot=resynchronizing?[...prefix,...incoming]:nativeSnapshot?incoming.slice(-200):null;
         if(!nativeSnapshot&&direction==='newer'&&!atBottom){
           const count=resynchronizing?snapshot.length:events.size+additions.length-superseded.length;
@@ -1930,13 +2004,41 @@
           const previous=events;
           const currentRows=rawRows(),existing=new Map(currentRows.map(row=>[row.dataset.eventId,row]));
           const next=new Map(),ordered=[];let bytes=0;
+          const migrateEventId=(row,oldId,newId)=>{
+            row.dataset.eventId=newId;
+            const group=typeof toolGroupFor!=='undefined'?toolGroupFor.get(oldId):null;
+            if(group){toolGroupFor.delete(oldId);toolGroupFor.set(newId,group);}
+            for(const [key,value] of [...tablePositions]){
+              const parsed=JSON.parse(key);
+              if(parsed[0]===oldId){tablePositions.delete(key);tablePositions.set(JSON.stringify([newId,parsed[1]]),value);}
+            }
+          };
+          const migrateScrollId=(oldId,newId)=>{
+            const oldKey=JSON.stringify(['event',oldId]),newKey=JSON.stringify(['event',newId]);
+            if(saved?.id===oldKey)saved.id=newKey;
+            if(saved?.next?.id===oldKey)saved.next.id=newKey;
+            if(typeof lastPosition!=='undefined'&&lastPosition?.eventId===oldId){lastPosition.eventId=newId;lastPosition.id=newKey;}
+          };
           for(const event of snapshot){
             if(next.has(event.id))continue;
             next.set(event.id,event);bytes+=byteSize(event);
-            const prior=previous.get(event.id);
-            const same=prior===event||JSON.stringify(prior)===JSON.stringify(event);
+            const prior=resyncClaude?previousRecord(event):previous.get(event.id);
+            if(prior&&prior.id!==event.id)migrateScrollId(prior.id,event.id);
+            const same=Boolean(prior)&&(prior===event||(resyncClaude
+              ?claudeEventKey(prior)===claudeEventKey(event)&&
+                JSON.stringify(prior.mail||null)===JSON.stringify(event.mail||null)&&
+                JSON.stringify(prior.references||null)===JSON.stringify(event.references||null)&&
+                JSON.stringify(prior.input_image_aliases||null)===JSON.stringify(event.input_image_aliases||null)&&
+                (prior.diff||null)===(event.diff||null)&&(prior.diff_status||null)===(event.diff_status||null)
+              :JSON.stringify(prior)===JSON.stringify(event)));
             if(!previousRecord(event))added++;
-            ordered.push(same&&existing.get(event.id)||drawRecorded(event));
+            const reusedRow=same&&existing.get(prior.id);
+            if(reusedRow){
+              if(prior.id!==event.id)migrateEventId(reusedRow,prior.id,event.id);
+              ordered.push(reusedRow);
+            }else{
+              ordered.push(drawRecorded(event));
+            }
           }
           // Stage new records first. Older elements stay connected so their
           // selection, focus and in-progress preview loads survive a poll.

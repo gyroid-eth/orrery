@@ -111,3 +111,92 @@ def test_permanent_reader_errors_still_require_retry(cockpit, code):
     wait("!document.querySelector('.conversation-retry').hidden")
     time.sleep(.6)
     assert js('permanentReads') == 1
+
+
+def test_claude_atomic_rewrite_resyncs_without_blackout_or_scroll_jump(cockpit):
+    js, wait, client, _, enable = cockpit
+    stable_roster(js)
+    enable(count=1)
+    js(r"""conversationView.close();
+      currentAgents[0].program='claude-code';currentAgents[0].provider='anthropic';
+      const initial=Array.from({length:30},(_,i)=>({
+        id:`${(i+1)*100}:0:0`,kind:'text',role:i%2?'assistant':'user',
+        text:`Claude message ${i} `+'body '.repeat(12),
+        ts:`2026-11-04T07:00:${String(i).padStart(2,'0')}.000Z`,
+        cursor_before:`${'a'.repeat(24)}:${(i+1)*100}:0:0`,
+        cursor_after:`${'a'.repeat(24)}:${(i+2)*100}:0:0`,
+      }));
+      const resynced=initial.map((e,i)=>({
+        ...e,id:`${(i+1)*100+42}:0:0`,
+        cursor_before:`${'b'.repeat(24)}:${(i+1)*100+42}:0:0`,
+        cursor_after:`${'b'.repeat(24)}:${(i+2)*100+42}:0:0`,
+      }));
+      resynced.push({
+        id:'3142:0:0',kind:'text',role:'assistant',text:'Appended after atomic rewrite',
+        ts:'2026-11-04T07:01:00.000Z',
+        cursor_before:`${'b'.repeat(24)}:3142:0:0`,cursor_after:`${'b'.repeat(24)}:3200:0:0`,
+      });
+      window.sawZeroRows=false;
+      window.blackoutObserver=new MutationObserver(()=>{
+        if(document.querySelectorAll('.conversation-event').length===0)window.sawZeroRows=true;
+      });
+      window.blackoutObserver.observe(document.querySelector('.conversation-events'),{childList:true});
+      window.resyncCalls=[];
+      OrreryConversationSource.Source.prototype.read=async(name,options)=>{
+        resyncCalls.push({after:options.after??null});
+        if(!options.after&&resyncCalls.length===1){
+          return {mode:'cursor',provider:'claude',binding_id:'c'.repeat(24),
+            events:initial,before:initial[0].cursor_before,after:initial.at(-1).cursor_after,has_older:true};
+        }
+        if(options.after===initial.at(-1).cursor_after){
+          throw Object.assign(new Error('changed'),{code:'history_changed'});
+        }
+        return {mode:'cursor',provider:'claude',binding_id:'c'.repeat(24),
+          events:resynced,before:resynced[0].cursor_before,after:resynced.at(-1).cursor_after,has_older:true};
+      };
+      conversationView.open();""")
+    wait("document.querySelectorAll('.conversation-event').length===30")
+    js("""window.readScroll=document.querySelector('.conversation-scroll');
+      window.keptRow=document.querySelector('[data-event-id="1100:0:0"]');
+      readScroll.scrollTop=keptRow.offsetTop-24;
+      readScroll.dispatchEvent(new Event('scroll'));
+      window.beforeTop=readScroll.scrollTop;
+      window.sawZeroRows=false;
+      conversationView.refresh();""")
+    wait("document.querySelectorAll('.conversation-event').length===31")
+    assert js("window.sawZeroRows") is False
+    assert js("document.contains(window.keptRow)") is True
+    assert js("window.keptRow.dataset.eventId") == "1142:0:0"
+    assert abs(js("readScroll.scrollTop - window.beforeTop")) <= 1
+    assert js("document.querySelector('.conversation-latest').getAttribute('aria-label')") == "Latest · 1 new messages"
+    js("window.blackoutObserver.disconnect()")
+
+
+def test_claude_session_switch_still_clears_old_content(cockpit):
+    js, wait, client, _, enable = cockpit
+    stable_roster(js)
+    enable(count=1)
+    js("""conversationView.close();
+      currentAgents[0].program='claude-code';currentAgents[0].provider='anthropic';
+      window.switchPhase=0;
+      OrreryConversationSource.Source.prototype.read=async(name,options)=>{
+        if(!options.after&&switchPhase===0){
+          switchPhase=1;
+          return {mode:'cursor',provider:'claude',binding_id:'a'.repeat(24),
+            events:[{id:'100:0:0',kind:'text',role:'user',text:'Old Claude session',ts:'2026-11-04T07:00:00Z'}],
+            before:'a'.repeat(24)+':100:0:0',after:'a'.repeat(24)+':200:0:0',has_older:false};
+        }
+        if(options.after){
+          throw Object.assign(new Error('changed'),{code:'history_changed'});
+        }
+        return {mode:'cursor',provider:'claude',binding_id:'b'.repeat(24),
+          events:[{id:'0:0:0',kind:'text',role:'user',text:'New Claude session',ts:'2026-11-04T08:00:00Z'}],
+          before:'b'.repeat(24)+':0:0:0',after:'b'.repeat(24)+':100:0:0',has_older:false};
+      };
+      conversationView.open();""")
+    wait("document.querySelector('[data-event-id=\"100:0:0\"]')!==null")
+    js("conversationView.refresh();")
+    wait("document.querySelectorAll('.conversation-event').length===0")
+    assert js("document.querySelector('.conversation-empty').textContent") == 'New session'
+    wait("document.querySelector('[data-event-id=\"0:0:0\"]')!==null")
+    assert js("document.querySelectorAll('.conversation-event').length") == 1
