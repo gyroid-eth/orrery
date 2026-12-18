@@ -278,7 +278,7 @@ def test_macos_microphone_entitlement():
                                    "NotAllowedError", "NotFoundError", "NotReadableError",
                                    "worklet", "session", "startup", "captions", *[f"talk-codex-{case}" for case in
                                      ("lost","omitted","unknown","legacy","missing","other","multiple","stale",
-                                      "noid","badid","zero","offline","noepoch","revision","notfound","unprepared","ambiguous","changed")],
+                                      "leading","space","junk","unsafe","different","slug","noid","badid","zero","offline","noepoch","revision","notfound","unprepared","ambiguous","changed")],
                                    *[f"talk-{program}-{route}" for program in
                                      ("claude", "codex", "dsh", "hermes", "antigravity")
                                      for route in ("local", "tab", "party")]])
@@ -361,13 +361,14 @@ def test_direct_toggles_and_startup_cleanup(stall):
         global.promptInput={value:'draft'};
         global.currentAgentNamed=()=>({running:true,program,provider:'local'});
         const instance=route==='party'?'01234567-89ab-cdef-0123-456789abcdef':'a'.repeat(32);
-        const agent={...currentAgentNamed(),name:'Fixture',peer_id:'peer',isLocal:false,
-          agent_id:9,mail_instance_id:instance};
+        const label=route==='party'?'Peer':'peer';
+        const agent={...currentAgentNamed(),name:'Fixture',peer_id:label,isLocal:false,
+          agent_id:route==='party'?'9':9,mail_instance_id:instance};
         const tab={name:'Fixture',machine:'peer',key:'Fixture@peer',agent};
         global.peerSnapshotPending=false;
         global.peerSnapshotCurrent=true;
         global.OrreryPeerFixture={isEnabled:()=>true};
-        global.peerLatestSnapshot={configured:true,machines:[{peer_id:'peer',slug:'peer',isLocal:false,
+        global.peerLatestSnapshot={configured:true,machines:[{peer_id:label,slug:'peer',isLocal:false,
           mail_instance_id:instance,connection:{state:'connected',directory_stale:false}}],agents:[agent]};
         global.remoteTabs=new Map();
         global.remoteMachineRecordFor=()=>({offline:false});
@@ -376,7 +377,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         global.remoteTextRefusal=()=>null;
         global.trackPrompt=()=>({publish(){},cancel(){}});
         const html=require('fs').readFileSync('cockpit.html','utf8');
-        for(const [start,end] of [['function verifiedPeerRoster','async function openPeerStickerReader'],
+        for(const [start,end] of [['function peerAgentId','async function openPeerStickerReader'],
           ['async function acquireRemoteTerminalSession','async function uploadRemoteAttachments'],
           ['async function relayRemotePrompt','async function sendRemoteTabPrompt']]){
           (0,eval)(html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start))));
@@ -392,7 +393,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         const events=()=>[{kind:'text',role:'user',id:'q',text:sent},
           {kind:'text',role:'assistant',id:'a',text:'PrivateFolder passed.'}];
         OrreryConversationSource.Source.prototype.read=async()=>({after:'cursor',events:sent?events():[]});
-        const declined=['legacy','missing','other','multiple','stale','noid','badid','zero','offline','noepoch','revision','notfound','unprepared','ambiguous','changed'];
+        const declined=['legacy','missing','other','multiple','stale','leading','space','junk','unsafe','different','slug','noid','badid','zero','offline','noepoch','revision','notfound','unprepared','ambiguous','changed'];
         const response=(payload,status=200)=>({ok:status===200,status,json:async()=>payload});
         global.fetch=async(url,opts)=>{
           const target={name:'Fixture',mail_instance_id:instance,mail_agent_id:9,choice:'choice',revision:'rev'};
@@ -438,6 +439,10 @@ def test_direct_toggles_and_startup_cleanup(stall):
         click('Proceed');
         assert.equal(ws.sent.at(-1),'tts:install');
         emit({tts:'ready'});
+        const invalid={leading:'09',space:' 9',junk:'9a',unsafe:'9007199254740992'};
+        if(route in invalid)agent.agent_id=invalid[route];
+        if(route==='different')peerLatestSnapshot.agents=[{...agent,agent_id:'10'}];
+        if(route==='slug')tab.machine='other';
         if(route==='noid')delete agent.agent_id;
         if(route==='badid')agent.mail_instance_id='A'.repeat(32);
         if(route==='zero')agent.agent_id=0;
@@ -1206,6 +1211,12 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
             assert stalled.returncode is not None
             with marker.open() as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            await ws.send_str("tts:say:English. 確認。 English. 次です。")
+            for caption in ("確認。", "次です。"):
+                assert (await ws.receive_json())["caption"] == caption
+                assert (await ws.receive_bytes())[4:8] == b"RIFF"
+                await ws.send_str("tts:next")
+            assert (await ws.receive_json())["tts"] == "end"
             for text in ("x" * 1800, "x" * 1798 + "\U0001f600"):
                 await ws.send_str("tts:say:" + text)
                 assert (await ws.receive_json())["tts"] == "unavailable"
@@ -1218,3 +1229,37 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
             for child in children:
                 await asyncio.wait_for(child.wait(), 2)
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("case", ["exact", "overflow", "unterminated"])
+def test_speech_output_bounds(tmp_path, monkeypatch, case):
+    import voice_tts as tts
+    script = """
+import base64, json, sys, time
+input()
+print(json.dumps(dict(type="ready", model=dict(sample_rate=48000))))
+if sys.argv[1] == "unterminated":
+    sys.stdout.write("x" * 1000000)
+else:
+    def chunk(n):
+        print(json.dumps(dict(type="chunk", pcm=base64.b64encode(bytes(n)).decode())))
+    for _ in range(119):
+        chunk(100000)
+    chunk(99956)
+    if sys.argv[1] == "exact":
+        print(json.dumps(dict(type="end")))
+        sys.exit()
+    chunk(2)
+time.sleep(20)
+"""
+    args = [sys.executable, "-u", "-c", script, case]
+    monkeypatch.setattr(tts, "speech_request", lambda *_: (args, b"{}\n"))
+
+    async def run():
+        return await asyncio.wait_for(tts.synthesize(tmp_path, tmp_path, [], "test"), 5)
+
+    if case == "exact":
+        assert len(asyncio.run(run())) == 12_000_000
+    else:
+        with pytest.raises(ValueError):
+            asyncio.run(run())

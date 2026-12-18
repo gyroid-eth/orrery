@@ -105,7 +105,7 @@
         ?parties.length===1&&parties[0].isLocal===false&&remoteTabForParty(parties[0])
         :!names.length&&activeRemoteTab();
       if(tab&&tab.machine&&tab.name&&tab.key&&!tab.machineOffline&&tab.agent?.running===true){
-        return {remote:tab,session:tab.key,incarnation:tab.agent.agent_id};
+        return {remote:tab,session:tab.key,incarnation:peerAgentId(tab.agent.agent_id)};
       }
     }
     if(names.length>1||promptRecipients.hasRemote()||activeRemoteTab())return null;

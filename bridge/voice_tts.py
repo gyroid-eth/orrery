@@ -108,12 +108,16 @@ def sentences(text):
                 yield sentence
 
 
+def speakable(sentence):
+    return re.search(r"[\u3040-\u30ff\u3400-\u9fff]", sentence)
+
+
 def speech_request(root, snapshot, sentence):
     folder = root / BIN
     if setup.speech_snapshot(folder, root, MODELS, TOOLS) != snapshot:
         raise setup.UnsafeEnvironment("Speech files changed")
     # ptts 0.9 requires a positional transcript. Never expose it to process listings.
-    if not re.search(r"[\u3040-\u30ff\u3400-\u9fff]", sentence):
+    if not speakable(sentence):
         return None
     weights = root / "irodori" / next(iter(MODELS["irodori"][2]))
     args = [folder / "irodori-cpu", "worker", weights]
@@ -121,23 +125,41 @@ def speech_request(root, snapshot, sentence):
     return args, (json.dumps(request, ensure_ascii=False) + "\n").encode()
 
 
-def decode_speech(output):
-    lines = iter(output.splitlines())
-    ready = json.loads(next(lines))
+MAX_LINE_BYTES = 256 * 1024
+MAX_WAV_BYTES = 12_000_000
+PCM_HEADER_BYTES = 44
+
+
+async def read_event(stream):
+    line = await stream.readline()
+    if len(line) > MAX_LINE_BYTES or not line.endswith(b"\n"):
+        raise ValueError("Invalid speech event")
+    return json.loads(line)
+
+
+async def exchange(child, body):
+    child.stdin.write(body)
+    await child.stdin.drain()
+    child.stdin.close()
+    ready = await read_event(child.stdout)
     if ready["type"] != "ready" or ready["model"]["sample_rate"] != 48000:
         raise ValueError("Unexpected worker format")
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wav:
         wav.setparams((1, 2, 48000, 0, "NONE", ""))
-        for line in lines:
-            event = json.loads(line)
+        while True:
+            event = await read_event(child.stdout)
             if event["type"] == "end" and wav.getnframes():
                 break
-            if event["type"] != "chunk" or buf.tell() > 12_000_000:
+            if event["type"] != "chunk":
                 raise ValueError("Invalid speech output")
-            wav.writeframesraw(base64.b64decode(event["pcm"], validate=True))
-        else:
-            raise ValueError("Incomplete speech output")
+            pcm = base64.b64decode(event["pcm"], validate=True)
+            size = PCM_HEADER_BYTES + 2 * wav.getnframes() + len(pcm)
+            if not pcm or len(pcm) % 2 or size > MAX_WAV_BYTES:
+                raise ValueError("Invalid speech chunk")
+            wav.writeframesraw(pcm)
+    if await child.stdout.read(1) or await child.wait():
+        raise ValueError("Speech worker failed")
     return buf.getvalue()
 
 
@@ -149,19 +171,18 @@ async def synthesize(root, cwd, snapshot, sentence):
     env = dict(setup.clean_env(), HOME=str(cwd), HF_HUB_OFFLINE="1")
     # Finish spawning even on immediate interruption, so the group always has an owner.
     spawn = asyncio.create_task(asyncio.create_subprocess_exec(
-        *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        *args, limit=MAX_LINE_BYTES, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL, cwd=cwd, env=env, start_new_session=True))
     try:
         child = await asyncio.shield(spawn)
-        output, _ = await asyncio.wait_for(child.communicate(body), 90)
-        if child.returncode:
-            raise ValueError("Speech worker failed")
-        return decode_speech(output)
+        return await asyncio.wait_for(exchange(child, body), 90)
     finally:
         child = await spawn
         with suppress(ProcessLookupError):
             os.killpg(child.pid, signal.SIGKILL)
-        await child.communicate()
+        while await child.stdout.read(65536):
+            pass
+        await child.wait()
 
 
 def run():

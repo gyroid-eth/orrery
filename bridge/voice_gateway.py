@@ -259,12 +259,14 @@ async def session(ws, *, cpu=False):
                 if generation != turns.generation:
                     continue
                 if text is not None:
-                    remaining, owner = voice_tts.sentences(text), generation
+                    remaining = filter(voice_tts.speakable, voice_tts.sentences(text))
+                    owner = generation
                 elif owner != generation:
                     continue
                 sentence = next(remaining, None)
                 if sentence is None:
-                    await ws.send_json({"tts": "end", "generation": generation})
+                    status = "unavailable" if text is not None else "end"
+                    await ws.send_json({"tts": status, "generation": generation})
                     continue
                 synthesis = asyncio.create_task(voice_tts.synthesize(root, cwd, snapshot, sentence))
                 try:

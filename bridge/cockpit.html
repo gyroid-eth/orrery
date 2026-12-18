@@ -6609,6 +6609,10 @@ async function showPeerReaderWindow(){
   const win=window.__TAURI__?.window?.getCurrentWindow?.();
   if(win)try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
 }
+function peerAgentId(value){
+  if(typeof value==='string'&&/^[1-9][0-9]*$/.test(value))value=Number(value);
+  return Number.isSafeInteger(value)&&value>0?value:null;
+}
 function verifiedPeerRoster(name,label){
   const fail=error=>({error});
   if(typeof name!=='string'||!/^[A-Za-z0-9_-]{1,32}$/.test(name)||typeof label!=='string'||
@@ -6627,30 +6631,33 @@ function verifiedPeerRoster(name,label){
   const id=machine.mail_instance_id||machine.id;
   if(!id||snap.machines.some(m=>m&&m!==machine&&(m.mail_instance_id||m.id)===id))
     return fail('Peer identity missing or ambiguous.');
-  const matches=snap.agents.filter(a=>a?.isLocal===false&&a.peer_id===label&&a.name===name&&
-    (a.mail_instance_id||a.machine_id)===id&&(!a.machine_id||a.machine_id===(machine.id||id)));
+  const matches=snap.agents.filter(a=>a?.isLocal===false&&a.peer_id===label&&a.name===name);
   const [agent]=matches;
-  if(matches.length!==1||agent.synthetic||agent.shareable===false)return fail('Peer agent missing or ambiguous.');
+  if(matches.length!==1||agent.synthetic||agent.shareable===false||
+     (agent.mail_instance_id||agent.machine_id)!==id||(agent.machine_id&&agent.machine_id!==(machine.id||id)))
+    return fail('Peer agent missing or ambiguous.');
   if(machine.connection?.directory_stale!==false)return fail('Peer roster is stale. Try again.');
   if(agent.running!==true||machine.connection.state!=='connected'||remoteMachineRecordFor(agent,machine).offline)
     return fail('Peer or agent offline.');
   const key=remoteTabKeyOf(agent,machine),tab=remoteTabs.get(key);
   if(key!==name+'@'+slug||(tab&&(tab.machine!==slug||tab.name!==name||tab.agent?.isLocal!==false||
      (tab.agent?.mail_instance_id||tab.agent?.machine_id)!==id)))return fail('Peer tab changed. Reopen it.');
-  return {snap,agent,machine,key,tab};
+  const agentId=peerAgentId(agent.agent_id);
+  if(agent.agent_id!=null&&(!agentId||(tab&&peerAgentId(tab.agent.agent_id)!==agentId)))
+    return fail('Peer agent changed. Reopen it.');
+  return {snap,agent,agentId,machine,key,tab};
 }
 function voicePeerIdentity(tab){
   if(!tab||tab.machineOffline||tab.agent?.running!==true||tab.agent.isLocal!==false||
-     tab.agent.name!==tab.name||tab.agent.peer_id!==tab.machine)return null;
-  const resolved=verifiedPeerRoster(tab.name,tab.machine);
+     tab.agent.name!==tab.name)return null;
+  const resolved=verifiedPeerRoster(tab.name,tab.agent.peer_id);
   if(resolved.error)return null;
-  const {agent,machine,key}=resolved;
-  const instance=agent.mail_instance_id,id=agent.agent_id;
-  if(peerLatestSnapshot.agents.filter(a=>a?.isLocal===false&&a.peer_id===tab.machine&&a.name===tab.name).length!==1||
-     key!==tab.key||typeof instance!=='string'||
+  const {agent,agentId:id,machine,key}=resolved;
+  const instance=agent.mail_instance_id;
+  if(machine.slug!==tab.machine||key!==tab.key||typeof instance!=='string'||
      !/^(?:[a-f0-9]{32}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(instance)||
-     !Number.isSafeInteger(id)||id<=0||tab.agent.mail_instance_id!==instance||
-     tab.agent.agent_id!==id||machine.mail_instance_id!==instance)return null;
+     !id||tab.agent.mail_instance_id!==instance||
+     peerAgentId(tab.agent.agent_id)!==id||machine.mail_instance_id!==instance)return null;
   return {mail_instance_id:instance,mail_agent_id:id};
 }
 
