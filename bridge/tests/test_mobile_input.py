@@ -927,41 +927,18 @@ def test_kernel_birth_abi_with_injected_native_calls_only(monkeypatch,case):
 
 @pytest.mark.parametrize('case',[
     'pidpath_ok',
-    'unlinked_agy',
-    'unlinked_long_codex',
+    'enoent_unlinked',
     'eperm',
     'esrch',
     'no_errno',
-    'sysctl_error',
-    'sysctl_too_small',
-    'sysctl_too_large',
-    'bad_argc',
-    'missing_argv',
-    'relative_path',
-    'dotdot_path',
-    'comm_mismatch',
 ])
-def test_darwin_terminal_executable_handles_unlinked_and_rejects_spoofs(monkeypatch,case):
+def test_darwin_terminal_executable_handles_enoent_and_fails_closed(monkeypatch,case):
     import ctypes as c
     import errno
-    import struct
     import mobile_input as mobile
 
     boot=b'12345678-1234-1234-1234-123456789abc'
     calls=[]
-    exec_path=(b'/opt/homebrew/bin/codex-aarch64-apple-darwin' if case=='unlinked_long_codex'
-               else b'opt/bin/agy' if case=='relative_path'
-               else b'/tmp/../opt/bin/agy' if case=='dotdot_path'
-               else b'/opt/bin/agy')
-    comm=(b'codex-aarch64-a' if case=='unlinked_long_codex'
-          else b'vim' if case=='comm_mismatch'
-          else b'agy')
-    if case=='bad_argc':
-        payload=struct.pack('@i',0)+exec_path+b'\0\0agy\0'
-    elif case=='missing_argv':
-        payload=struct.pack('@i',1)+exec_path+b'\0'
-    else:
-        payload=struct.pack('@i',1)+exec_path+b'\0\0\0agy\0'
 
     class Function:
         def __init__(self,fn):self.fn=fn;self.argtypes=None;self.restype=None
@@ -971,19 +948,11 @@ def test_darwin_terminal_executable_handles_unlinked_and_rejects_spoofs(monkeypa
         assert name==b'kern.bootsessionuuid'
         c.memmove(buffer,boot+b'\0',len(boot)+1);size._obj.value=37;return 0
 
-    def sysctl(mib,namelen,buffer,size,old,new):
-        calls.append('sysctl_procargs')
-        assert namelen==3 and mib[0]==1 and mib[1]==49 and mib[2]==9876
-        if case=='sysctl_error':return -1
-        if case=='sysctl_too_small':size._obj.value=4;return 0
-        if case=='sysctl_too_large':size._obj.value=(2<<20)+1;return 0
-        if buffer is None:size._obj.value=len(payload);return 0
-        c.memmove(buffer,payload,len(payload));size._obj.value=len(payload);return 0
-
     def proc_pidinfo(pid,flavor,arg,buffer,size):
         info=buffer._obj
         info.pid=pid;info.ppid=1;info.uid=os.getuid();info.status=2
-        info.pgid=9800;info.tdev=42;info.tpgid=9800;info.sec=123;info.usec=456;info.comm=comm
+        info.pgid=9800;info.tdev=42;info.tpgid=9800;info.sec=123;info.usec=456
+        info.comm=b'agy';info.name=b'agy'
         return size
 
     def proc_pidpath(pid,buffer,size):
@@ -995,7 +964,7 @@ def test_darwin_terminal_executable_handles_unlinked_and_rejects_spoofs(monkeypa
         if case=='no_errno':c.set_errno(0);return 0
         c.set_errno(errno.ENOENT);return 0
 
-    system=SimpleNamespace(sysctlbyname=Function(sysctlbyname),sysctl=Function(sysctl))
+    system=SimpleNamespace(sysctlbyname=Function(sysctlbyname))
     library=SimpleNamespace(proc_pidinfo=Function(proc_pidinfo),proc_pidpath=Function(proc_pidpath))
     def load(path,**kwargs):
         assert kwargs=={'use_errno':True}
@@ -1004,18 +973,15 @@ def test_darwin_terminal_executable_handles_unlinked_and_rejects_spoofs(monkeypa
     monkeypatch.setattr(c,'CDLL',load)
     monkeypatch.setattr(mobile.sys,'platform','darwin')
     result=mobile.OSObserver().process(9876,terminal=True)
-    if case in {'pidpath_ok','unlinked_agy','unlinked_long_codex'}:
+    assert calls==['proc_pidpath']
+    if case in {'pidpath_ok','enoent_unlinked'}:
+        expected='/opt/bin/agy' if case=='pidpath_ok' else ''
         assert result is not None
-        assert result['executable']==os.fsdecode(exec_path)
+        assert result['executable']==expected
+        assert result['comm']=='agy' and result['name']=='agy'
         assert result['group']==9800 and result['tty']==42 and result['foreground']==9800
     else:
         assert result is None
-    if case in {'pidpath_ok','eperm','esrch','no_errno'}:
-        assert calls==['proc_pidpath']
-    elif case in {'sysctl_error','sysctl_too_small','sysctl_too_large'}:
-        assert calls==['proc_pidpath','sysctl_procargs']
-    else:
-        assert calls==['proc_pidpath','sysctl_procargs','sysctl_procargs']
 
 
 def test_preview_single_inflight_and_expired_choice_never_prepares(tmp_path):

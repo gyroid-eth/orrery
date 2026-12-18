@@ -309,40 +309,6 @@ class OSObserver:
         return None
 
     @staticmethod
-    def _darwin_unlinked_executable(system, pid, comm_bytes):
-        # Recover only the kernel-recorded exec_path (never argv or envp) when
-        # proc_pidpath fails with ENOENT after an in-place binary update.
-        import ctypes as c
-
-        if not 0 < len(comm_bytes) <= 15:
-            return None
-        sysctl = system.sysctl
-        sysctl.argtypes = [c.POINTER(c.c_int), c.c_uint, c.c_void_p,
-                           c.POINTER(c.c_size_t), c.c_void_p, c.c_size_t]
-        sysctl.restype = c.c_int
-        mib = (c.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2, pid
-        size = c.c_size_t()
-        if sysctl(mib, 3, None, c.byref(size), None, 0) != 0 or not 4 < size.value <= 2 << 20:
-            return None
-        buf = c.create_string_buffer(size.value)
-        actual = c.c_size_t(size.value)
-        if sysctl(mib, 3, buf, c.byref(actual), None, 0) != 0 or not 4 < actual.value <= size.value:
-            return None
-        data = buf.raw[:actual.value]
-        argc = int.from_bytes(data[:4], sys.byteorder, signed=True)
-        exec_bytes, separator, rest = data[4:].partition(b'\0')
-        if not separator or argc < 1 or not exec_bytes or b'\0' not in rest.lstrip(b'\0'):
-            return None
-        executable = os.fsdecode(exec_bytes)
-        if (not executable.startswith('/') or '\n' in executable or '\r' in executable
-                or '..' in Path(executable).parts):
-            return None
-        name_bytes = os.path.basename(exec_bytes)
-        if not name_bytes or name_bytes[:15] != comm_bytes:
-            return None
-        return executable
-
-    @staticmethod
     def _darwin(pid, *, terminal=False):
         # Public macOS SDK sys/proc_info.h proc_bsdinfo / PROC_PIDTBSDINFO=3;
         # use kernel timeval, not ps lstart's second-resolution display.
@@ -379,13 +345,14 @@ class OSObserver:
             if proc_pidpath(pid, path, c.sizeof(path)) > 0:
                 executable = os.fsdecode(path.value)
             elif c.get_errno() == errno.ENOENT:
-                executable = OSObserver._darwin_unlinked_executable(system, pid, bytes(info.comm))
-                if not executable:
-                    return None
+                # Unlinked binaries (e.g. during an in-place update) fail
+                # vn_getpath with ENOENT; report empty executable rather than
+                # forging a path from user-stack procargs/argv.
+                executable = ''
             else:
                 return None
             result.update(group=info.pgid, tty=info.tdev, foreground=info.tpgid,
-                          executable=executable)
+                          name=bytes(info.name).decode(), executable=executable)
         return result
 
 class PaneResolver:

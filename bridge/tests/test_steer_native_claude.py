@@ -95,20 +95,16 @@ def test_steer_refusal_names_the_blocking_condition(change, expected):
     assert (submission.steer_key(view, process, '') is None) == bool(expected)
 
 
-@pytest.mark.parametrize('exec_path,accepted', [
-    (NATIVE_CLAUDE, True),
-    ('/tmp/2.1.337', False),
-])
-def test_darwin_unlinked_versioned_claude_still_requires_versions_directory(monkeypatch, exec_path, accepted):
+@pytest.mark.parametrize('comm', ['2.1.337', 'claude'])
+def test_darwin_unlinked_claude_with_unknown_executable_is_refused(monkeypatch, comm):
     import ctypes as c
     import errno
-    import struct
 
     boot = b'12345678-1234-1234-1234-123456789abc'
     uid = os.getuid()
     procs = {
         SHELL_PID: dict(ppid=1, comm=b'bash', path=b'/usr/bin/bash', unlinked=False),
-        EDITOR_PID: dict(ppid=SHELL_PID, comm=b'2.1.337', path=exec_path.encode(), unlinked=True),
+        EDITOR_PID: dict(ppid=SHELL_PID, comm=comm.encode(), path=b'', unlinked=True),
     }
 
     class Function:
@@ -125,16 +121,6 @@ def test_darwin_unlinked_versioned_claude_still_requires_versions_directory(monk
         size._obj.value = 37
         return 0
 
-    def sysctl(mib, namelen, buffer, size, old, new):
-        entry = procs[mib[2]]
-        payload = struct.pack('@i', 1) + entry['path'] + b'\0\0\0' + entry['path'] + b'\0'
-        if buffer is None:
-            size._obj.value = len(payload)
-            return 0
-        c.memmove(buffer, payload, len(payload))
-        size._obj.value = len(payload)
-        return 0
-
     def proc_pidinfo(pid, flavor, arg, buffer, size):
         entry = procs[pid]
         info = buffer._obj
@@ -143,6 +129,7 @@ def test_darwin_unlinked_versioned_claude_still_requires_versions_directory(monk
         info.uid = uid
         info.status = 2
         info.comm = entry['comm']
+        info.name = entry['comm']
         info.pgid = SHELL_PID
         info.tdev = TTY
         info.tpgid = SHELL_PID
@@ -159,7 +146,7 @@ def test_darwin_unlinked_versioned_claude_still_requires_versions_directory(monk
         c.memmove(buffer, raw, len(raw))
         return len(raw) - 1
 
-    system = SimpleNamespace(sysctlbyname=Function(sysctlbyname), sysctl=Function(sysctl))
+    system = SimpleNamespace(sysctlbyname=Function(sysctlbyname))
     library = SimpleNamespace(proc_pidinfo=Function(proc_pidinfo), proc_pidpath=Function(proc_pidpath))
     monkeypatch.setattr(c, 'CDLL', lambda path, **_: system if path == '/usr/lib/libSystem.B.dylib' else library)
     monkeypatch.setattr(mobile_input.sys, 'platform', 'darwin')
@@ -168,16 +155,6 @@ def test_darwin_unlinked_versioned_claude_still_requires_versions_directory(monk
                         lambda pid: [EDITOR_PID] if pid == SHELL_PID else [])
 
     process = submission.steer_process(launcher_view())
-    if accepted:
-        assert process == (
-            EDITOR_PID,
-            f'darwin:{boot.decode()}:{100 + EDITOR_PID}:456',
-            f'darwin:{boot.decode()}:{100 + SHELL_PID}:456',
-            exec_path,
-        )
-        assert submission.steer_unavailable(launcher_view(), process, '') is None
-        assert submission.steer_key(launcher_view(), process, '') == 'C-m'
-    else:
-        assert process is None
-        assert submission.steer_unavailable(launcher_view(), process, '') == 'editor-missing'
-        assert submission.steer_key(launcher_view(), process, '') is None
+    assert process is None
+    assert submission.steer_unavailable(launcher_view(), process, '') == 'editor-missing'
+    assert submission.steer_key(launcher_view(), process, '') is None

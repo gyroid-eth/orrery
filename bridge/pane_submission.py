@@ -360,7 +360,7 @@ def steer_process(view):
     executable = Path(root['executable']).name.lower()
     native_agy = view.editor == 'agy'
     if root['group'] == root['foreground'] and (
-            _native_agy(root['executable']) if native_agy else
+            _steer_agy_process(root) if native_agy else
             _editor_process(view.editor, view.process, executable, root['executable'])):
         child = root
     else:
@@ -376,7 +376,7 @@ def steer_process(view):
         if (not child or child['uid'] != root['uid'] or child['tty'] != root['tty']
                 or child['group'] != root['foreground'] or child['foreground'] != root['foreground']):
             return None
-    if native_agy and not _native_agy(child['executable']):
+    if native_agy and not _steer_agy_process(child):
         return None
     return child['pid'], child['birth'], root['birth'], child['executable']
 
@@ -581,7 +581,7 @@ def _darwin_foreground_editors(root, editor, observer):
                 if child['tty'] != root['tty'] or child['group'] != root['foreground'] or child['foreground'] != root['foreground']:
                     continue
                 path = child['executable']
-                if (_native_agy(path) if editor == 'agy' else
+                if (_steer_agy_process(child) if editor == 'agy' else
                         _editor_process(editor, pid, Path(path).name.lower(), path)):
                     matches.append(pid)
     except OSError:
@@ -591,6 +591,17 @@ def _darwin_foreground_editors(root, editor, observer):
 
 def _native_agy(path):
     return Path(path).name.lower() in {'agy', 'agy.exe'}
+
+
+def _steer_agy_process(entry):
+    if _native_agy(entry['executable']):
+        return True
+    # After an in-place macOS binary update, proc_pidpath returns ENOENT
+    # (executable == ''). Allow steer only when kernel proc_bsdinfo names
+    # match 'agy' exactly; AGY_STEER_PROOF still guards key dispatch.
+    return (sys.platform == 'darwin' and entry.get('executable') == ''
+            and entry.get('comm') == 'agy'
+            and entry.get('name', '') in {'', 'agy'})
 
 
 def _claude_version_path(path, executable):
