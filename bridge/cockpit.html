@@ -18078,10 +18078,15 @@ function readRemoteEntryBase64(file){
 }
 async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null,size=null,identity=null,signedAgentId=null}={}){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
+  const strict=identity!==null||signedAgentId!==null;
   let capability=cap;
   if(!capability||wantsSteer){
+    const capHeaders={
+      ...(wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{}),
+      ...(strict?{'X-ORRERY-Mobile-Instance-Identity':'1'}:{}),
+    };
     const getRes=await fetch(base+'/view/terminal',{
-      headers:wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{},
+      headers:capHeaders,
       cache:'no-store',signal,
     });
     const payload=await getRes.json().catch(()=>null);
@@ -18092,8 +18097,9 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     if(getRes.ok&&(typeof payload?.epoch==='string'||payload?.enabled===false))capability=payload;
   }
   if(capability?.enabled===false)throw Object.assign(new Error(`Remote terminal input is disabled on ${tab.machineName}.`),{code:'input_disabled',status:403});
-  const strict=identity!==null||signedAgentId!==null;
-  if(strict&&(capability?.supported!=='fresh-managed-pane'||capability.enabled!==true||
+  const supportsInstanceIdentity=capability?.supported==='fresh-managed-pane'||
+    (capability?.supported==='legacy-managed-pane'&&capability.instance_identity===true);
+  if(strict&&(!supportsInstanceIdentity||capability.enabled!==true||
      typeof capability.epoch!=='string'||!capability.epoch||capability.ok===false))throw Error('Fresh terminal required');
   if(typeof capability?.epoch!=='string')return {mode:'direct'};
   const targetsBody={epoch:capability.epoch,name:tab.name};
@@ -18103,13 +18109,15 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     if(!current||current.mail_instance_id!==identity.mail_instance_id||current.mail_agent_id!==identity.mail_agent_id)
       throw Error('Peer changed');
     Object.assign(targetsBody,identity);
-  }else if(capability.supported==='fresh-managed-pane'&&validMailInstanceId(inst)&&Number.isInteger(Number(aid))){
+  }else if((capability.supported==='fresh-managed-pane'||(strict&&supportsInstanceIdentity))&&
+           validMailInstanceId(inst)&&Number.isInteger(Number(aid))){
     targetsBody.mail_instance_id=inst;targetsBody.mail_agent_id=Number(aid);
   }
   if(signedAgentId!==null&&(peerAgentId(aid)!==signedAgentId||!targetsBody.mail_instance_id||
      targetsBody.mail_agent_id!==signedAgentId))throw new Error('Peer identity unavailable.');
+  const targetHeaders={'Content-Type':'application/json',...(strict?{'X-ORRERY-Mobile-Instance-Identity':'1'}:{})};
   const tRes=await fetch(base+'/view/terminal/targets',{
-    method:'POST',headers:{'Content-Type':'application/json'},
+    method:'POST',headers:targetHeaders,
     body:JSON.stringify(targetsBody),cache:'no-store',signal,
   });
   const tPayload=await tRes.json().catch(()=>null);

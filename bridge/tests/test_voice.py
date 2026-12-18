@@ -367,7 +367,7 @@ def test_macos_microphone_entitlement():
                                    "early", "reverse", "multiple", "switch", "saved-ja", "saved-en", "invalid-lang", "blocked-lang",
                                    "NotAllowedError", "NotFoundError", "NotReadableError",
                                    "worklet", "session", "startup", "captions", *[f"talk-codex-{case}" for case in
-                                     ("paste","pane","localpane","input_disabled","input_target_changed","input_epoch_changed","unexpected","input_busy","network","mail","before","interrupt","quote","expired","replaced","lost","omitted","unknown","legacy","missing","other","multiple","stale",
+                                     ("paste","pane","localpane","input_disabled","input_target_changed","input_epoch_changed","unexpected","input_busy","network","mail","before","interrupt","quote","expired","replaced","lost","omitted","unknown","legacy","legacy_instance","legacy_instance_demo","missing","other","multiple","stale",
                                       "leading","space","junk","unsafe","different","slug","noid","badid","zero","offline","noepoch","revision","notfound","unprepared","ambiguous","changed")],
                                    *[f"talk-{program}-{route}" for program in
                                      ("claude", "codex", "dsh", "hermes", "antigravity")
@@ -523,8 +523,10 @@ def test_direct_toggles_and_startup_cleanup(stall):
         global.promptInput={value:'draft',dispatchEvent(){}};
         global.remoteRelayErrorMessage=code=>code;
         global.currentAgentNamed=()=>({running:true,program,provider:'local'});
-        const instance=route==='party'?'01234567-89ab-cdef-0123-456789abcdef':'a'.repeat(32);
+        const instance=(route==='party'||route==='legacy_instance'||route==='legacy_instance_demo')
+          ?'01234567-89ab-cdef-0123-456789abcdef':'a'.repeat(32);
         const label=route==='party'?'Peer':'peer';
+        if(route==='legacy_instance_demo')OrreryDemo.on=true;
         const agent={...currentAgentNamed(),name:'Fixture',peer_id:label,isLocal:false,
           agent_id:route==='party'?'9':9,mail_instance_id:instance};
         const tab={name:'Fixture',machine:'peer',key:'Fixture@peer',agent};
@@ -572,9 +574,19 @@ def test_direct_toggles_and_startup_cleanup(stall):
         global.fetch=async(url,opts)=>{
           const target={name:'Fixture',mail_instance_id:instance,mail_agent_id:9,choice:'choice',revision:'rev'};
           const epoch='epoch';
-          if(url.endsWith('/terminal'))return response({enabled:true,epoch:route==='noepoch'?'':epoch,
-            supported:route==='legacy'?'legacy-managed-pane':'fresh-managed-pane'});
+          if(url.endsWith('/terminal')){
+            if(route==='legacy_instance'||route==='legacy_instance_demo'){
+              assert.equal(opts?.headers?.['X-ORRERY-Mobile-Instance-Identity'],'1');
+              return response({enabled:true,epoch:route==='noepoch'?'':epoch,
+                supported:'legacy-managed-pane',instance_identity:true});
+            }
+            return response({enabled:true,epoch:route==='noepoch'?'':epoch,
+              supported:route==='legacy'?'legacy-managed-pane':'fresh-managed-pane'});
+          }
           if(url.endsWith('/targets')){
+            if(route==='legacy_instance'||route==='legacy_instance_demo'){
+              assert.equal(opts?.headers?.['X-ORRERY-Mobile-Instance-Identity'],'1');
+            }
             const body=JSON.parse(opts.body);
             assert.equal(body.mail_instance_id,instance);
             assert.equal(body.mail_agent_id,9);
@@ -707,7 +719,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
           await new Promise(setImmediate);
           assert.equal(get('voiceCaption').textContent,'');
           assert.equal(get('voiceStatus').textContent,'Speaking');
-          if(route==='mail'||route==='before'){
+          if(route==='mail'||route==='before'||route==='legacy_instance'||route==='legacy_instance_demo'){
             feed(10);
             source.onended();
             feed(20);

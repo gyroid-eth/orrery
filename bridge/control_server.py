@@ -2138,6 +2138,7 @@ class TmuxControlBridge:
 
         if not isinstance(pane_id, str) or not re.fullmatch(r'%[0-9]+', pane_id):
             return outcome('refused', 'invalid-pane')
+        strict_mobile = bool(getattr(mobile_admission, 'strict_reverify', False))
         steer = mode == 'steer'
         native = mode in submission.QUEUE_MODES
         if mode is not None and (not (steer or native) or not submission.plain_steer_text(text)):
@@ -2336,6 +2337,8 @@ class TmuxControlBridge:
                 try:
                     await begin_steer_effect(args, generation, view, draft, confirm=confirm)
                 except ScreenChangedBeforeKey:
+                    if strict_mobile:
+                        return None
                     await asyncio.sleep(submission.POLL)
                     current, revision = await capture_steer_effect()
                     if (current is None or current.identity != view.identity or current.editor != view.editor
@@ -2412,6 +2415,8 @@ class TmuxControlBridge:
                         wrote = False
                         return outcome('refused', reason)
                     await asyncio.sleep(submission.POLL)
+            except TargetRefused:
+                return outcome('unknown', reason)
             except (OSError, RuntimeError, asyncio.TimeoutError):
                 if pending is not None and self.master_fd is not None:
                     self._abort_mobile_stream()
@@ -2512,6 +2517,8 @@ class TmuxControlBridge:
             try:
                 await begin_observed_key(view, submit_key(view), observation)
             except ScreenChangedBeforeKey:
+                if strict_mobile:
+                    raise KeyNotSent('screen-changed-before-key') from None
                 # No key was sent. Require a fresh, matching screen and keep
                 # both the local revision check and tmux's server-side guard.
                 return await retry_submit_key(view, screen_lines, observation), None
@@ -2857,6 +2864,8 @@ class TmuxControlBridge:
                                         await begin_command(paste, before_first=before_paste)
                                         break
                                     except OutputBeforePaste:
+                                        if strict_mobile:
+                                            raise EditorNotReady('editor-changed') from None
                                         # No byte was written. An ordinary status redraw can
                                         # advance pane output while the same editor stays empty.
                                         if time.monotonic() >= stop:
@@ -3079,9 +3088,12 @@ class TmuxControlBridge:
                 if problem == 'completion-unverified':
                     return outcome(problem, problem)
                 effect_started = steer_key_started if steer else wrote
-                reason = ('terminal-timed-out' if isinstance(error, (asyncio.TimeoutError, asyncio.CancelledError))
+                target_changed = isinstance(error, TargetRefused) and str(error) == 'input_target_changed'
+                reason = ('input_target_changed' if target_changed else
+                          'terminal-timed-out' if isinstance(error, (asyncio.TimeoutError, asyncio.CancelledError))
                           and time.monotonic() >= deadline else 'terminal-unavailable')
-                if steer and paste_acknowledged and not effect_started and not isinstance(error, asyncio.CancelledError):
+                if (steer and paste_acknowledged and not effect_started and not target_changed
+                        and not isinstance(error, asyncio.CancelledError)):
                     return await refuse_steer(reason)
                 return outcome('unknown' if effect_started or steer and paste_acknowledged else 'refused', reason)
             finally:
@@ -3230,6 +3242,7 @@ class TmuxControlBridge:
                     yield
             except InputRefused as exc:
                 raise TargetRefused('input_target_changed') from exc
+        authorize.strict_reverify = getattr(admission, 'before_admission', None) is not None
 
         def renew_deadline(*, draft_matched=False):
             # Allow a slow redraw after paste and save time for re-admission,
