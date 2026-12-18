@@ -378,6 +378,12 @@
     return page;
   }
 
+  function deliveryNotice(status,reason){
+    if(reason==='editor-not-empty'||status==='drafted')return 'Check terminal draft';
+    if(status==='unknown'||reason==='screen-changed-before-key')return 'Check terminal · Not confirmed';
+    return 'Not sent · Check terminal';
+  }
+
   async function deliver(session,text){
     if(!valid(session))return;
     if(!session.target){
@@ -395,6 +401,7 @@
     }
     const target=session.target,name=target.session;
     const vocabulary=target.remote?remoteVocabulary(target.remote):composerVocabulary(name);
+    if(session.talk&&promptBusy){display('Listening','Busy · Not sent');return;}
     if(promptBusy||pendingAgentAction(name)||readerApproval?.question(target)||
        !vocabulary.program||/^[!/$>]|[\x00-\x1f]/u.test(text)||inspectPrompt(text,vocabulary)){
       if(session.talk)fallback(session,'Use text for this turn');
@@ -413,7 +420,10 @@
       // Take a cursor before submission. Never read an old or intervening turn aloud.
       let {after}=await historyPage(session,delivery.signal);
       if(!active())return;
-      if(promptBusy)throw Error('Busy');
+      if(promptBusy){
+        if(session.talk){display('Listening','Busy · Not sent');return;}
+        throw Error('Busy');
+      }
       const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8):'';
       if(marker)text+=' '+marker+' · Reply briefly in spoken language.]';
       if(target.remote){
@@ -425,14 +435,37 @@
         const relay=await acquireRemoteTerminalSession(tab,false,delivery.signal,{identity});
         if(!active())return;
         const result=await relayRemotePrompt(tab,{draft:text,vocabulary,session:relay,stillValid:active,identity});
-        if(!result.ok)throw Error('Relay refused');
+        if(!result.ok){
+          if(!active())return;
+          if(result.committed&&(result.lost||result.drafted||result.refused)){
+            const status=result.drafted?'drafted':result.lost?'unknown':'refused';
+            display('Listening',deliveryNotice(status,result.code));
+            return;
+          }
+          throw Error('Relay refused');
+        }
         result.receipt?.publish(1,result.queueAction);
       }else{
         const record={name,target,vocabulary,draft:text,singlePane:true};
-        const results=await sendPreparedPrompt([record],text,value=>value,
-          current=>active()&&sameSteerTarget(current,target),[],false,null,null,
-          {voice:true,manageDraft:false,quiet:true});
-        if(results[0]?.status!=='accepted')throw Error('Delivery failed');
+        let result;
+        try{
+          [result]=await sendPreparedPrompt([record],text,value=>value,
+            current=>active()&&sameSteerTarget(current,target),[],false,null,null,
+            {voice:true,manageDraft:false,quiet:true});
+        }catch(error){
+          if(!session.talk||!(error instanceof TypeError||['NetworkError','TimeoutError'].includes(error.name)))throw error;
+          result={status:'unknown'};
+        }
+        if(!active())return;
+        if(result?.status!=='accepted'){
+          // History and identity failures still fall back. A submission may
+          // already have pasted or sent text, so never replay this turn.
+          if(!session.talk||!['unknown','refused','drafted'].includes(result?.status)||
+             ['target-changed','target-unavailable','pane-changed','invalid-pane'].includes(result.reason)||
+             (result.status==='refused'&&!result.reason&&result.problem))throw Error('Delivery failed');
+          display('Listening',deliveryNotice(result.status,result.reason));
+          return;
+        }
       }
       if(!active())return;
       display(session.talk?'Thinking':'Waiting');

@@ -80,7 +80,7 @@ def test_capture_frames():
       assert.equal(frames.at(-1).level,0);
       node.port.onmessage({data:{generation:3,mode:'monitor',clip:1}});
       const count=frames.length;
-      node.process([[echo]]);
+      for(let i=0;i<5;i++)node.process([[echo]]);
       for(let i=0;i<20;i++)node.process([[echo.map(()=>0.03)]]);
       for(let i=0;i<11;i++)node.process([[echo.map(()=>0.08)]]);
       assert.equal(frames.length,count);
@@ -89,20 +89,23 @@ def test_capture_frames():
       node.process([[echo]]);
       assert.equal(node.generation,3);
       node.port.onmessage({data:{generation:4,mode:'confirm'}});
-      for(let i=0;i<9;i++)node.process([[echo]]);
+      for(let i=0;i<11;i++)node.process([[echo]]);
       const roll=frames.at(-1).preRoll;
-      assert.equal(roll.length,28);
+      assert.equal(roll.length,30);
       assert.equal(new DataView(roll[6]).getInt16(1,true),2621);
       node.process([[echo]]);
       assert.equal(frames.at(-1).generation,4);
       node.port.onmessage({data:{generation:5,mode:'listen'}});
       node.process([[echo]]);
       assert.equal(frames.at(-1).generation,4);
+      node.port.onmessage({data:{generation:5,mode:'monitor',clip:1}});
+      for(let i=0;i<12;i++)node.process([[echo.map(()=>i===6?0.01:0.038)]]);
+      assert.ok(frames.at(-1).detected);
       node.port.onmessage({data:{generation:6,mode:'monitor',clip:2}});
       for(let i=0;i<23;i++)node.process([[echo]]);
       assert.equal(node.ring.length,22);
       node.port.onmessage({data:{generation:7,mode:'confirm'}});
-      for(let i=0;i<9;i++)node.process([[echo]]);
+      for(let i=0;i<11;i++)node.process([[echo]]);
       assert.deepEqual(frames.at(-1),{generation:7,preRoll:[]});
     }
     """
@@ -331,7 +334,7 @@ def test_macos_microphone_entitlement():
                                    "early", "reverse", "multiple", "switch", "saved-ja", "saved-en", "invalid-lang", "blocked-lang",
                                    "NotAllowedError", "NotFoundError", "NotReadableError",
                                    "worklet", "session", "startup", "captions", *[f"talk-codex-{case}" for case in
-                                     ("mail","before","interrupt","quote","expired","replaced","lost","omitted","unknown","legacy","missing","other","multiple","stale",
+                                     ("network","mail","before","interrupt","quote","expired","replaced","lost","omitted","unknown","legacy","missing","other","multiple","stale",
                                       "leading","space","junk","unsafe","different","slug","noid","badid","zero","offline","noepoch","revision","notfound","unprepared","ambiguous","changed")],
                                    *[f"talk-{program}-{route}" for program in
                                      ("claude", "codex", "dsh", "hermes", "antigravity")
@@ -547,6 +550,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
           }
           if(url.endsWith('/commit')){
             sends++;
+            if(route==='network')throw new TypeError('Failed to fetch');
             return response({state:'accepted',ok:true});
           }
           assert.ok(url.endsWith('/peer-relay/peer/view/conversation?name=Fixture'));
@@ -579,6 +583,31 @@ def test_direct_toggles_and_startup_cleanup(stall):
         click('Proceed');
         assert.equal(ws.sent.at(-1),'tts:install');
         emit({tts:'ready'});
+        if(!peer){
+          const normal=sendPreparedPrompt;
+          let attempts=0;
+          for(const [status,reason,caption] of [
+            ['unknown','screen-changed-before-key','Check terminal · Not confirmed'],
+            ['refused','editor-not-empty','Check terminal draft'],
+            ['refused','editor-not-ready','Not sent · Check terminal'],
+            ['network',null,'Check terminal · Not confirmed']
+          ]){
+            const expected=attempts+1;
+            global.sendPreparedPrompt=async()=>{
+              attempts++;
+              if(status==='network')throw new TypeError('Failed to fetch');
+              return [{status,reason}];
+            };
+            emit({generation:1,text:'Pending'});
+            await new Promise(setImmediate);
+            assert.equal(attempts,expected);
+            assert.equal(get('voiceTalk')['aria-pressed'],'true');
+            assert.equal(get('voiceStatus').textContent,'Listening');
+            assert.equal(get('voiceCaption').textContent,caption);
+            assert.ok(!ws.sent.includes('tts:off'));
+          }
+          global.sendPreparedPrompt=normal;
+        }
         const invalid={leading:'09',space:' 9',junk:'9a',unsafe:'9007199254740992'};
         if(route in invalid)agent.agent_id=invalid[route];
         if(route==='different')peerLatestSnapshot.agents=[{...agent,agent_id:'10'}];
@@ -594,7 +623,12 @@ def test_direct_toggles_and_startup_cleanup(stall):
         assert.equal(sends,declined.includes(route)?0:1);
         if(sends)assert.ok(sent.startsWith('Review [Voice '));
         assert.equal(promptInput.value,'draft');
-        if(route==='interrupt'||route==='quote'){
+        if(route==='network'){
+          assert.equal(get('voiceTalk')['aria-pressed'],'true');
+          assert.equal(get('voiceStatus').textContent,'Listening');
+          assert.equal(get('voiceCaption').textContent,'Check terminal · Not confirmed');
+          assert.ok(!ws.sent.includes('tts:off'));
+        }else if(route==='interrupt'||route==='quote'){
           assert.equal(get('voiceTalk')['aria-pressed'],'true');
           assert.equal(get('voiceStatus').textContent,'Listening');
           assert.ok(!ws.sent.some(s=>s.startsWith('tts:say:')||s==='tts:off'));
@@ -652,12 +686,14 @@ def test_direct_toggles_and_startup_cleanup(stall):
               click('Close');
               return;
             }
-            feed(12);
+            feed(4,0.038);
+            feed(2,0.008);
+            feed(6,0.05);
             assert.ok(source.stopped);
             assert.equal(ws.sent.at(-1),'barge_in');
             assert.equal(ws.sent.length,before+1);
             if(mode.includes('-codex-')){
-              feed(9,0);
+              feed(11,0);
               assert.equal(ws.sent.length,before+1);
             }else if(mode.includes('-claude-')){
               keydown({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});
@@ -665,11 +701,14 @@ def test_direct_toggles_and_startup_cleanup(stall):
               assert.equal(ws.sent.length,before+2);
               assert.equal(ws.sent.at(-1),'barge_in');
             }else{
-              feed(8);
+              feed(5,0);
+              feed(2,0.038);
+              feed(2,0.01);
+              feed(1,0.038);
               assert.equal(ws.sent.length,before+1);
               feed(1);
-              assert.equal(ws.sent.length,before+22);
-              assert.equal(new DataView(ws.sent[before+1]).getInt16(1,true),3277);
+              assert.equal(ws.sent.length,before+24);
+              assert.equal(new DataView(ws.sent[before+1]).getInt16(1,true),1245);
             }
             assert.equal(get('voiceStatus').textContent,'Listening');
             click('Close');

@@ -19,6 +19,7 @@ class VoiceCapture extends AudioWorkletProcessor {
       this.waitFrames=0;
       this.expired=false;
       this.cursor=0;
+      this.windowBits=0;
       this.loud=0;
       this.phase=this.sum=this.count=this.energy=this.index=0;
       this.resumeAt=this.mode==='listen'?currentTime+0.2:0;
@@ -47,8 +48,12 @@ class VoiceCapture extends AudioWorkletProcessor {
           reuse=this.ring[this.cursor];
           this.ring[this.cursor]=this.frame;
           this.cursor=(this.cursor+1)%18;
-          this.loud=level>=0.055?this.loud+1:0;
-          if(this.loud===12){
+          // 10 of 12 frames, with sound at both ends of the 240 ms span.
+          // Keep a rolling count without rescanning the audio ring.
+          const voiced=Number(level>=0.035);
+          this.loud+=voiced-(this.windowBits>>11);
+          this.windowBits=((this.windowBits<<1)|voiced)&0xfff;
+          if(voiced&&this.loud>=10&&(this.windowBits&0x800)){
             this.ring=this.ring.slice(this.cursor).concat(this.ring.slice(0,this.cursor));
             this.mode='pending';
             this.port.postMessage({detected:true,generation:this.generation,clip:this.clip});
@@ -59,10 +64,10 @@ class VoiceCapture extends AudioWorkletProcessor {
           else this.expired=true;
         }else if(this.mode==='confirm'){
           this.ring.push(this.frame);
-          // Ignore 100 ms of speaker decay, then require 80 ms of continuing speech.
-          if(++this.after>5&&level>=0.03)this.loud++;
-          if(this.after===9){
-            const preRoll=!this.expired&&this.loud===4?this.ring.map(view=>view.buffer):[];
+          // Ignore 100 ms of speaker decay, then require 4 of 6 frames above the VAD floor.
+          if(++this.after>5&&level>=0.024)this.loud++;
+          if(this.after===11){
+            const preRoll=!this.expired&&this.loud>=4?this.ring.map(view=>view.buffer):[];
             this.port.postMessage({preRoll,generation:this.generation},preRoll);
             this.ring=[];
             this.mode='listen';
