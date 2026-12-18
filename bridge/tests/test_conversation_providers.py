@@ -460,3 +460,43 @@ def test_hermes_model_only_and_system_rows_are_not_fetched_for_display(tmp_path)
     with history.open_reader(r) as reader:
         for n in (1,2,3):
             with pytest.raises(history.HistoryUnavailable):reader.record_at(f'{n}:0:0')
+
+
+def test_claude_atomic_rewrite_keeps_binding_id_while_changing_file_id_and_rejects_foreign_session(tmp_path):
+    path=tmp_path/'claude.jsonl'
+    r=row(path,'claude-code',sid='fixture-session')
+    items=[
+        claude('user','First prompt'),
+        claude('assistant',[dict(type='text',text='First reply')]),
+    ]
+    path.write_bytes(b''.join(map(line,items)))
+    first=page(r)
+    assert isinstance(first['binding_id'],str) and len(first['binding_id'])==24
+    # Same-session atomic rewrite: new inode + longer first line shifts all byte offsets.
+    rewritten=tmp_path/'claude.jsonl.tmp'
+    rewritten_items=[
+        dict(type='ai-title',sessionId='fixture-session',title='Updated title with extra bytes'),
+        *items,
+        claude('assistant',[dict(type='text',text='Second reply')]),
+    ]
+    rewritten.write_bytes(b''.join(map(line,rewritten_items)))
+    rewritten.replace(path)
+    with pytest.raises(history.HistoryUnavailable,match='history_changed'):
+        page(r,after=first['after'])
+    refreshed=page(r)
+    assert refreshed['binding_id']==first['binding_id']
+    assert refreshed['after'].split(':')[0]!=first['after'].split(':')[0]
+    assert [e['text'] for e in refreshed['events']]==['First prompt','First reply','Second reply']
+    # Different session_id or binding must change binding_id and fail closed on old cursor.
+    other=tmp_path/'other.jsonl'
+    other_items=[
+        dict(type='user',sessionId='other-session',timestamp='2026-11-04T07:00:00Z',
+             message=dict(role='user',content='Other session')),
+    ]
+    other.write_bytes(b''.join(map(line,other_items)))
+    other.replace(path)
+    other_row=row(path,'claude-code',sid='other-session')
+    switched=page(other_row)
+    assert switched['binding_id']!=first['binding_id']
+    with pytest.raises(history.HistoryUnavailable,match='history_changed'):
+        page(other_row,after=first['after'])

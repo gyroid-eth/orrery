@@ -493,6 +493,7 @@ class Reader:
         self.provider=provider(row);self.sid=row.get('history_session_id');self.cwd=None;self.db=None;self.frames={};self.data_start=(0,0,0);self.last_fingerprint=None
         st=os.fstat(stream.fileno())
         binding=conversation_binding(row) if self.provider=='claude' else row.get('history_receipt_ts')
+        self.binding_id=hashlib.sha256(json.dumps([self.path,self.sid,binding,self.provider]).encode()).hexdigest()[:24]
         self.file_id=hashlib.sha256(json.dumps([self.path,st.st_dev,st.st_ino,self.sid,
              binding,self.provider]).encode()).hexdigest()[:24]
         self.size=st.st_size
@@ -847,7 +848,8 @@ class Reader:
         events=[event for event in chosen if event['kind'] not in ('queue_enqueue', 'queue_withdraw') and not event.get('queue_fallback')] if queue_events else chosen
         return dict(events=events,before=oldest,after=newest,has_older=self.location(oldest)>self.data_start,
                     has_newer=a is not None and self.location(newest)[0]<self.size and newest!=after,
-                    skipped_large_record=False,mode='cursor',notice='Recorded append timeline · not the current model context' if self.provider=='dsh' else '',
+                    skipped_large_record=False,mode='cursor',binding_id=self.binding_id,
+                    notice='Recorded append timeline · not the current model context' if self.provider=='dsh' else '',
                     **({'queue_events': queue_events} if queue_events else {}))
 
     def snapshot_rows(self):
