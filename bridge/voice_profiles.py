@@ -143,22 +143,51 @@ def model(profile):
     return target
 
 
+TECH_TERMS = "UI, PR, merge, ORRERY"
+
+
+def recognition_options(language, voiced):
+    return {"language": None if language == "auto" else language,
+            "initial_prompt": TECH_TERMS if voiced >= 12 else None}
+
+
+def transcript(segments, voiced):
+    parts = []
+    for segment in segments:
+        if isinstance(segment, dict):
+            text, probability = segment["text"], segment.get("no_speech_prob")
+        else:
+            text, probability = segment.text, segment.no_speech_prob
+        if probability is not None and probability >= (0.55 if voiced < 12 else 0.8):
+            continue
+        parts.append(text)
+    return "".join(parts).strip()
+
+
 def recognizer(profile):
     import numpy as np
 
     if profile == "MLX":
         import mlx_whisper
-        path = str(ROOT / profile)
-        recognize = lambda samples: mlx_whisper.transcribe(samples, path_or_hf_repo=path)["text"]
+        def recognize(samples, options):
+            result = mlx_whisper.transcribe(samples, path_or_hf_repo=str(ROOT / profile), **options)
+            return result["segments"]
     else:
         from faster_whisper import WhisperModel
         gpu = profile == "CUDA"
         model = WhisperModel(str(ROOT / profile), device="cuda" if gpu else "cpu",
                              compute_type="int8_float16" if gpu else "int8", local_files_only=True)
-        def recognize(samples):
-            segments, _ = model.transcribe(samples, beam_size=1, vad_filter=True)
-            return "".join(segment.text for segment in segments)
-    return lambda pcm: recognize(np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768).strip()
+
+        def recognize(samples, options):
+            segments, _ = model.transcribe(samples, beam_size=1, vad_filter=True,
+                                           vad_parameters={"min_speech_duration_ms": 60}, **options)
+            return segments
+
+    def transcribe(pcm, language, voiced):
+        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        return transcript(recognize(samples, recognition_options(language, voiced)), voiced)
+
+    return transcribe
 
 
 def details(profile):
@@ -227,9 +256,9 @@ def worker(profile):
         transcribe = recognizer(profile)
         emit(ready=profile)
         while line := sys.stdin.buffer.readline():
-            generation, length = map(int, line.split())
-            pcm = sys.stdin.buffer.read(length)
-            emit(generation=generation, text=transcribe(pcm))
+            generation, length, language, voiced = line.decode("ascii").split()
+            pcm = sys.stdin.buffer.read(int(length))
+            emit(generation=int(generation), text=transcribe(pcm, language, int(voiced)))
     except UnsafeCache:
         raise
     except Exception:

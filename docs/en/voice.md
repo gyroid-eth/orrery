@@ -2,7 +2,11 @@
 
 [日本語](../voice.md)
 
-Select one active local agent in Cockpit and click the microphone. Confirm that transcripts go automatically to the selected agent's provider, click Allow in the dock, then grant microphone access. Consent applies only to the current page, agent session and provider. Reloading the page, switching destinations or using an unidentified provider requires confirmation again. Captions are the default. Click the speaker and consent separately to enable local Web Speech for this session. Declining keeps captions on. Speak when Listening appears and pause for about 0.8 seconds. Recognition errors and background conversations can reach the agent without review.
+Click the microphone in the composer, grant access and speak when Listening appears. Pause for about 0.8 seconds to append the transcript to your draft. This works with multiple or remote recipients. Edit the text and press Enter to send.
+
+**Auto-send** (paper plane) is off by default. Select one local agent and click the paper plane to enable it immediately. Subsequent transcripts go directly to the selected provider, including recognition errors or background conversations. Changing recipients or closing voice turns it off. Replies appear in Reader. Local Web Speech is also off by default. Click the speaker to toggle it without a confirmation prompt. The dock shows reply captions only during playback.
+
+Choose JA, EN or Auto in the dock. The initial setting follows the browser language (usually the OS language). Languages other than Japanese and English default to Auto. Changes during speech apply to the next utterance. After an unfinished Japanese phrase such as “あとね、この”, the dock waits for up to 1.5 seconds of total silence and joins any continuation into one message. Speech that reaches the roughly five-minute limit is discarded. Pause and repeat in shorter phrases.
 
 - Microphone transmission pauses during playback. Click the bar or press Esc to stop playback. Agent work continues. Wait for Listening before speaking again.
 - Close with ×, the microphone, or Esc outside playback. Your draft and recipient stay in place. Close before switching panes.
@@ -10,9 +14,9 @@ Select one active local agent in Cockpit and click the microphone. Confirm that 
 
 ## Setup
 
-After you allow transcript delivery, the dock checks the selected profile. If anything is missing, review the estimated download and choose **Install & Start**. Setup creates a private Python environment, installs the packages and model, then enters Listening. Cancel declines setup. Use × to interrupt installation and the microphone to retry. Leaving voice off creates no environment and downloads nothing.
+After you grant microphone access, the dock checks the selected profile. If everything is installed, the dock goes straight to Listening. If anything is missing, review the estimated download and choose **Install & Start**. Setup creates a private Python environment, installs the packages and model, then enters Listening. Cancel declines setup. Use × to interrupt installation and the microphone to retry. Leaving voice off creates no environment and downloads nothing.
 
-Open **Details** before installation or during a session to review the profile, storage and data flow. Audio and transcription processing stay on the device. Final text goes to the selected agent’s provider. Packages come from the Python package index and models from Hugging Face. Allow extra space for packages and extraction beyond the model sizes below.
+Open **Details** before installation or during a session to review the profile, storage and data flow. Audio and transcription processing stay on the device. Like typed drafts, dictated drafts are saved in `localStorage` as entered. Demo masks only the display. Packages come from the Python package index and models from Hugging Face. Allow extra space for packages and extraction beyond the model sizes below.
 
 | Profile | Japanese and English transcription model and revision | Size | License | Direct dependencies |
 | --- | --- | --- | --- | --- |
@@ -41,8 +45,8 @@ If MLX or CUDA fails to load or transcribe, choose **Restart on CPU** to start C
 
 ## Scope
 
-Use a browser with microphone access, AudioWorklet and a local English or Japanese system voice. Check both OS and WebView permissions on Safari and in the app. The macOS app still needs device testing. Missing voices leave captions available. If recognition fails, use the text composer.
+Use a browser with microphone access, AudioWorklet and a local English or Japanese system voice. Check both OS and WebView permissions on Safari and in the app. The macOS app still needs device testing. If no local voice is available, read replies in Reader. If recognition fails, use the text composer.
 
-Claude, Codex, dsh, Hermes and Antigravity share the composer route. Voice requires accessible Reader history before sending. It matches the next user record against the transcript and reads the last assistant text on the first matching reply page, up to 1,800 characters. An intervening prompt or Mail record suppresses playback. Multiple recipients, remote agents and approvals are unsupported.
+Claude, Codex, dsh, Hermes and Antigravity share the composer route. Only Auto-send requires access to Reader history. It matches the next user record against the transcript and reads the last assistant text on the first matching reply page, up to 1,800 characters. An intervening prompt or Mail record suppresses playback. Auto-send excludes multiple recipients, remote agents and approvals.
 
 One window per backend can use voice. After setup, disconnecting or spending five minutes without speech or replies ends the worker. With voice off there is no voice process or polling. Downloaded models remain on disk.

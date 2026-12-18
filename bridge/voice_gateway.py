@@ -2,6 +2,7 @@
 import asyncio
 from collections import deque
 from contextlib import suppress
+from dataclasses import dataclass, field
 import json
 import os
 import signal
@@ -14,6 +15,118 @@ from aiohttp import web, WSMsgType
 
 IDLE_SECONDS = 300
 DRAIN_SECONDS = 1
+
+
+# Count incoming 20 ms frames, never wake a timer to commit a partial.
+END = 40
+GRACE = 75
+MAX_BYTES = 300 * 16_000 * 2  # Five minutes of mono PCM16.
+MIN_VOICED = 3
+
+
+def unfinished(text):
+    body = text.rstrip(" 、,，…。．.")
+    return body not in ("こんにちは", "こんばんは") and len(body) > 1 and body.endswith(("この", "その", "あの", "の", "が", "は", "て"))
+
+
+@dataclass
+class Turn:
+    language: str
+    audio: bytearray = field(default_factory=bytearray)
+    voiced: int = 0
+    quiet: int = 0
+    submitted: bool = False
+    result: str | None = None
+
+    overflow: bool = False
+    warned: bool = False
+
+
+class Turns:
+    """One inference in flight. Retain later audio until its predecessor is resolved."""
+
+    def __init__(self):
+        self.language = "auto"
+        self.generation = 0
+        self.lead = deque(maxlen=10)
+        self.queue = deque()
+        # Reset invalidates the result, but the worker cannot read again until it replies.
+        self.worker_busy = False
+
+    def reset(self):
+        self.generation += 1
+        self.lead.clear()
+        self.queue.clear()
+
+    def add(self, voiced, frame):
+        tail = self.queue[-1] if self.queue else None
+        if not tail or tail.quiet >= GRACE or (voiced and tail.quiet >= END):
+            if not voiced:
+                self.lead.append(frame)
+                return
+            if len(self.queue) >= 8:
+                raise BufferError("Voice recognizer stalled")
+            tail = Turn(self.language, bytearray(b"".join(self.lead)))
+            self.lead.clear()
+            self.queue.append(tail)
+        if not tail.overflow:
+            tail.audio.extend(frame)
+            if len(tail.audio) >= MAX_BYTES:
+                tail.overflow = True
+                tail.audio.clear()
+        tail.voiced += int(voiced)
+        tail.quiet = 0 if voiced else tail.quiet + 1
+
+    def resolve(self, event):
+        self.worker_busy = False
+        if event["generation"] == self.generation and self.queue:
+            self.queue[0].result = event["text"]
+
+    def advance(self):
+        while self.queue:
+            turn = self.queue[0]
+            if turn.overflow:
+                if not turn.warned:
+                    turn.warned = True
+                    return {"generation": self.generation, "too_long": True}
+                # Keep the discarded head until its outstanding result is consumed.
+                if turn.quiet < END or (turn.submitted and turn.result is None):
+                    return
+                self.queue.popleft()
+                continue
+            if turn.quiet < END:
+                return
+            if turn.voiced < MIN_VOICED:
+                self.queue.popleft()
+                continue
+            if not turn.submitted:
+                if self.worker_busy:
+                    return
+                self.worker_busy = True
+                turn.submitted = True
+                header = f"{self.generation} {len(turn.audio)} {turn.language} {turn.voiced}\n"
+                return header.encode() + turn.audio
+            if turn.result is None:
+                return
+            if turn.quiet < GRACE and unfinished(turn.result):
+                if len(self.queue) == 1:
+                    return
+                following = self.queue[1]
+                if following.voiced < MIN_VOICED and following.quiet < END:
+                    return
+                if following.voiced >= MIN_VOICED:
+                    self.queue.popleft()
+                    if following.overflow or len(turn.audio) + len(following.audio) >= MAX_BYTES:
+                        following.overflow = True
+                        following.audio.clear()
+                        continue
+                    following.audio = turn.audio + following.audio
+                    following.language = turn.language
+                    following.voiced += turn.voiced
+                    continue
+            self.queue.popleft()
+            if turn.result:
+                return {"generation": self.generation, "text": turn.result}
 
 
 class Gateway:
@@ -72,6 +185,18 @@ async def session(ws, *, cpu=False):
     deadline = loop.time() + IDLE_SECONDS
     ready = awaiting_install = False
 
+    turns = Turns()
+    sending = asyncio.Lock()
+
+    async def flush():
+        async with sending:
+            while item := turns.advance():
+                if isinstance(item, dict):
+                    await ws.send_json(item)
+                else:
+                    process.stdin.write(item)
+                    await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
+
     async def results():
         nonlocal ready, deadline, awaiting_install
         while line := await process.stdout.readline():
@@ -82,13 +207,14 @@ async def session(ws, *, cpu=False):
                 deadline = loop.time() + 1800
             elif event.get("ready") or event.get("text") or awaiting_install:
                 deadline = loop.time() + IDLE_SECONDS
-            await ws.send_json(event)
+            if "text" in event:
+                turns.resolve(event)
+                await flush()
+            else:
+                await ws.send_json(event)
 
     async def capture():
         nonlocal deadline, awaiting_install
-        lead = deque(maxlen=10)
-        audio = bytearray()
-        generation = silence = 0
         paused = False
         async for message in ws:
             if message.type == WSMsgType.TEXT:
@@ -97,10 +223,9 @@ async def session(ws, *, cpu=False):
                     process.stdin.write(b"install\n")
                 elif message.data in ("playback", "barge_in", "playback_end"):
                     paused = message.data == "playback"
-                    generation += 1
-                    audio.clear()
-                    lead.clear()
-                    silence = 0
+                    turns.reset()
+                elif message.data in ("language:ja", "language:en", "language:auto"):
+                    turns.language = message.data.split(":")[1]
                 elif message.data == "reply":
                     deadline = loop.time() + IDLE_SECONDS
                 else:
@@ -113,23 +238,9 @@ async def session(ws, *, cpu=False):
             voiced, frame = message.data[0], message.data[1:]
             if voiced:
                 deadline = loop.time() + IDLE_SECONDS
-                silence = 0
-                if not audio:
-                    audio.extend(b"".join(lead))
-                    lead.clear()
-            elif not audio:
-                lead.append(frame)
-                continue
-            else:
-                silence += 1
-            audio.extend(frame)
-            if silence >= 40 or len(audio) >= 960000:
-                process.stdin.write(f"{generation} {len(audio)}\n".encode() + audio)
-                try:
-                    await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
-                except asyncio.TimeoutError:
-                    return
-                audio.clear()
+            turns.add(bool(voiced), frame)
+            if turns.queue:
+                await flush()
 
     async def idle():
         while (remaining := deadline - loop.time()) > 0:
