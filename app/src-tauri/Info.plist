@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Voice mode transcribes microphone audio locally and sends transcripts to the selected agent’s provider.</string>
+</dict>
+</plist>

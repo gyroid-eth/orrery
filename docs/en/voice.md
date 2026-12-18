@@ -1,0 +1,48 @@
+# Voice conversations with Live dock
+
+[日本語](../voice.md)
+
+Select one active local agent in Cockpit and click the microphone. Confirm that transcripts go automatically to the selected agent's provider, click Allow in the dock, then grant microphone access. Consent applies only to the current page, agent session and provider. Reloading the page, switching destinations or using an unidentified provider requires confirmation again. Captions are the default. Click the speaker and consent separately to enable local Web Speech for this session. Declining keeps captions on. Speak when Listening appears and pause for about 0.8 seconds. Recognition errors and background conversations can reach the agent without review.
+
+- Microphone transmission pauses during playback. Click the bar or press Esc to stop playback. Agent work continues. Wait for Listening before speaking again.
+- Close with ×, the microphone, or Esc outside playback. Your draft and recipient stay in place. Close before switching panes.
+- Demo masks the screen only. The microphone and original prompts remain live. Optional playback speaks the original reply aloud. Spoken names and paths can be heard by anyone sharing your audio.
+
+## Setup
+
+After you allow transcript delivery, the dock checks the selected profile. If anything is missing, review the estimated download and choose **Install & Start**. Setup creates a private Python environment, installs the packages and model, then enters Listening. Cancel declines setup. Use × to interrupt installation and the microphone to retry. Leaving voice off creates no environment and downloads nothing.
+
+Open **Details** before installation or during a session to review the profile, storage and data flow. Audio and transcription processing stay on the device. Final text goes to the selected agent’s provider. Packages come from the Python package index and models from Hugging Face. Allow extra space for packages and extraction beyond the model sizes below.
+
+| Profile | Japanese and English transcription model and revision | Size | License | Direct dependencies |
+| --- | --- | --- | --- | --- |
+| MLX | `mlx-community/whisper-large-v3-turbo` · `a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb` | 1.614 GB | Whisper MIT · conversion unspecified | `mlx-whisper==0.4.3`, `numpy==2.2.6` |
+| CUDA | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` · `0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf` | 1.622 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6`, `nvidia-cublas-cu12==12.9.3.13`, `nvidia-cudnn-cu12==9.29.0.40` |
+| CPU-Light | `Systran/faster-whisper-small` · `536b0662742c02347bc0e980a01041f333bce120` | 0.486 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6` |
+
+Python 3.14 and later use `numpy==2.3.5`. Apple Silicon selects MLX. Linux or WSL2 with an NVIDIA GPU of at least 4 GB selects CUDA. Other systems use CPU-Light. On WSL2 grant microphone access to the Windows browser. CUDA library paths apply only to the voice process.
+
+### Preinstall and remove
+
+Run the shared installer from the repository root. The first command selects the hardware profile. The second prefetches CPU-Light only.
+
+```sh
+python3 bridge/voice_profiles.py install
+python3 bridge/voice_profiles.py install --profile CPU-Light
+```
+
+Use the same base Python interpreter as the backend. If a patch upgrade or another change replaces it, close voice, remove only the private environment shown in Details and reinstall with the updated Python. Keep the cached model.
+
+Setup uses uv when available and falls back to standard venv and pip. Environments live under `~/.cache/orrery/voice/venv-<profile>-<Python version>-<spec hash>` and models under `~/.cache/orrery/voice/<profile>`. Before running the interpreter, setup checks ownership and permissions, the Python binary and configuration, library contents, direct package versions, model revision and hashes. Invalid environments remain untouched. A changed package specification creates a separate environment and leaves earlier versions in place. To uninstall, close voice and remove the two directories shown in Details using your file manager.
+
+During setup, each progress update allows up to 30 minutes for the next step. The CLI allows 30 minutes for the entire installation. Cancelling can leave a `.partial` directory. Retrying creates a fresh directory. Stop all sessions and installers before removing unwanted older versions or interrupted downloads.
+
+If MLX or CUDA fails to load or transcribe, choose **Restart on CPU** to start CPU-Light. Confirm installation if needed. Repeat the failed turn once Listening appears. Voice never replays failed audio, and verification errors do not trigger this fallback.
+
+## Scope
+
+Use a browser with microphone access, AudioWorklet and a local English or Japanese system voice. Check both OS and WebView permissions on Safari and in the app. The macOS app still needs device testing. Missing voices leave captions available. If recognition fails, use the text composer.
+
+Claude, Codex, dsh, Hermes and Antigravity share the composer route. Voice requires accessible Reader history before sending. It matches the next user record against the transcript and reads the last assistant text on the first matching reply page, up to 1,800 characters. An intervening prompt or Mail record suppresses playback. Multiple recipients, remote agents and approvals are unsupported.
+
+One window per backend can use voice. After setup, disconnecting or spending five minutes without speech or replies ends the worker. With voice off there is no voice process or polling. Downloaded models remain on disk.

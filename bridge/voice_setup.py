@@ -1,0 +1,240 @@
+"""Private, versioned voice environments. No package imports on the cached path."""
+from email.parser import BytesHeaderParser
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+WSL_LIB = Path("/usr/lib/wsl/lib")
+BASE = Path(sys._base_executable).resolve()
+VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
+NUMPY = "numpy==2.2.6" if sys.version_info < (3, 14) else "numpy==2.3.5"
+PACKAGES = {
+    "MLX": ("mlx-whisper==0.4.3", NUMPY),
+    "CPU-Light": ("faster-whisper==1.2.1", NUMPY),
+}
+PACKAGES["CUDA"] = PACKAGES["CPU-Light"] + (
+    "nvidia-cublas-cu12==12.9.3.13", "nvidia-cudnn-cu12==9.29.0.40")
+DOWNLOAD = {"MLX": "2.5 GB", "CPU-Light": "800 MB", "CUDA": "4 GB"}
+
+
+class UnsafeEnvironment(ValueError):
+    pass
+
+
+def check_entry(info, directory=False):
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if (not kind(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022
+            or (not directory and info.st_nlink != 1)):
+        raise UnsafeEnvironment("Invalid voice cache entry")
+
+
+def owned(path, directory=False):
+    check_entry(path.lstat(), directory)
+
+
+def private(path):
+    info = path.lstat()
+    check_entry(info, True)
+    if stat.S_IMODE(info.st_mode) != 0o700:
+        raise UnsafeEnvironment("Expected a private voice directory")
+
+
+def fingerprint(profile):
+    return json.dumps(PACKAGES[profile]).encode()
+
+
+def environment(root, profile):
+    spec = hashlib.sha256(fingerprint(profile)).hexdigest()[:12]
+    return root / f"venv-{profile}-{VERSION}-{spec}"
+
+
+def clean_env():
+    # Positive list: neither package-manager overrides nor loader paths cross over.
+    env = {"PATH": os.defpath, "HOME": str(Path.home()), "LC_CTYPE": "UTF-8" if sys.platform == "darwin" else "C.UTF-8"}
+    if "CUDA_VISIBLE_DEVICES" in os.environ:
+        env["CUDA_VISIBLE_DEVICES"] = os.environ["CUDA_VISIBLE_DEVICES"]
+    return env
+
+
+def runtime(folder, profile):
+    private(folder)
+    owned(folder / "bin", True)
+    owned(folder / "pyvenv.cfg")
+    python = folder / "bin" / "python"
+    owned(python)
+    env = clean_env()
+    if profile == "CUDA":
+        base = folder
+        for part in ("lib", "python" + VERSION, "site-packages", "nvidia"):
+            base /= part
+            owned(base, True)
+        libs = []
+        for path in sorted(base.glob("*/lib")):
+            owned(path.parent, True)
+            owned(path, True)
+            libs.append(str(path))
+        if WSL_LIB.is_dir() and WSL_LIB.resolve() == WSL_LIB and not WSL_LIB.stat().st_mode & 0o022:
+            libs.append(str(WSL_LIB))
+        if not libs or any(os.pathsep in path for path in libs):
+            raise UnsafeEnvironment("Invalid CUDA library path")
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(libs)
+    return str(python), env
+
+
+def digest(path):
+    result = hashlib.sha256()
+    with path.open("rb") as src:
+        while block := src.read(1024 * 1024):
+            result.update(block)
+    return result.digest()
+
+
+def tree_hash(folder):
+    # Only the two standard interpreter aliases and lib64 may be links.
+    result = hashlib.sha256()
+    aliases = {"lib64": "lib", "bin/python3": "python", "bin/python" + VERSION: "python"}
+    def visit(directory):
+        for path in sorted(directory.iterdir()):
+            name = path.relative_to(folder).as_posix()
+            if name == ".packages":
+                continue
+            result.update(os.fsencode(name) + b"\0")
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode) and os.readlink(path) == aliases.get(name):
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                check_entry(info, True)
+                visit(path)
+            else:
+                check_entry(info)
+                result.update(digest(path))
+    visit(folder)
+    return result.digest()
+
+
+def static_check(folder, profile):
+    private(folder)
+    tree = tree_hash(folder)
+    python = folder / "bin" / "python"
+    if digest(python) != digest(BASE):
+        raise UnsafeEnvironment("Unexpected voice interpreter")
+    config = {}
+    for line in (folder / "pyvenv.cfg").read_text().splitlines():
+        key, sep, value = line.partition("=")
+        key = key.strip().lower()
+        if not sep or key in config:
+            raise UnsafeEnvironment("Invalid virtual environment configuration")
+        config[key] = value.strip()
+    home = Path(config.get("home", ""))
+    if (not home.is_absolute() or home.resolve() != BASE.parent
+            or config.get("include-system-site-packages") != "false"):
+        raise UnsafeEnvironment("Invalid virtual environment base")
+    site = folder / "lib" / ("python" + VERSION) / "site-packages"
+    versions = {}
+    for metadata in site.glob("*.dist-info/METADATA"):
+        with metadata.open("rb") as src:
+            fields = BytesHeaderParser().parse(src)
+        name = re.sub(r"[-_.]+", "-", fields.get("Name", "").lower())
+        if not name or name in versions:
+            raise UnsafeEnvironment("Ambiguous package metadata")
+        versions[name] = fields.get("Version")
+    for spec in PACKAGES[profile]:
+        name, version = spec.split("==")
+        if versions.get(name) != version:
+            raise UnsafeEnvironment("Unexpected package version")
+        module = site / name.replace("-", "_")
+        if name.startswith("nvidia-"):
+            module = site / "nvidia" / name.split("-")[1] / "lib"
+            if not any(module.glob("*.so*")):
+                raise UnsafeEnvironment("Missing GPU library")
+        else:
+            owned(module / "__init__.py")
+        owned(module, True)
+    return fingerprint(profile) + tree
+
+
+def installed(folder, profile):
+    if not os.path.lexists(folder):
+        return False
+    try:
+        private(folder)
+        marker = folder / ".packages"
+        owned(marker)
+        if marker.read_bytes() != static_check(folder, profile):
+            raise UnsafeEnvironment("Voice environment changed")
+    except (OSError, UnicodeError) as exc:
+        raise UnsafeEnvironment("Unreadable voice environment") from exc
+    return True
+
+
+class AcceleratorLoadError(RuntimeError):
+    """The new environment passed verification but cannot load its accelerator."""
+
+
+def probe(folder, profile, cwd):
+    python, env = runtime(folder, profile)
+    imports = "import numpy\n"
+    if profile != "MLX":
+        imports += "import faster_whisper\n"
+    accelerator = "import mlx_whisper"
+    if profile == "CUDA":
+        accelerator = "import ctypes; ctypes.CDLL('libcublas.so.12'); ctypes.CDLL('libcudnn.so.9')"
+    if profile in ("MLX", "CUDA"):
+        imports += f"try:\n    {accelerator}\nexcept Exception:\n    raise SystemExit(42)"
+    try:
+        subprocess.run([python, "-I", "-B", "-c", imports], env=env, cwd=cwd,
+                       stdout=subprocess.DEVNULL, timeout=90, check=True)
+    except subprocess.CalledProcessError as exc:
+        if profile in ("MLX", "CUDA") and exc.returncode == 42:
+            raise AcceleratorLoadError(profile) from exc
+        raise
+
+
+def build(folder, profile, progress):
+    if os.path.lexists(folder):
+        raise UnsafeEnvironment("Refusing to replace an existing environment")
+    # Keep interrupted builds separate. Never remove or reuse a previous attempt.
+    partial = Path(tempfile.mkdtemp(prefix=folder.name + "-", suffix=".partial", dir=folder.parent))
+    python = partial / "bin" / "python"
+    uv = shutil.which("uv")
+    if uv:
+        create = [uv, "--no-config", "venv", "--no-project", "--no-python-downloads", "--python", str(BASE), str(partial)]
+        install = [uv, "--no-config", "pip", "install", "--python", str(python), "--link-mode", "copy"]
+    else:
+        create = [str(BASE), "-I", "-m", "venv", "--copies", str(partial)]
+        install = [str(python), "-I", "-m", "pip", "--isolated", "install"]
+    with tempfile.TemporaryDirectory(dir=folder.parent) as cwd:
+        env = clean_env()
+        if not uv:
+            env["PIP_CONFIG_FILE"] = os.devnull
+        progress("Creating private environment")
+        subprocess.run(create, env=env, cwd=cwd, check=True, stdout=subprocess.DEVNULL, timeout=120)
+        private(partial)
+        owned(partial / "bin", True)
+        if python.is_symlink():
+            if not python.samefile(BASE):
+                raise UnsafeEnvironment("Unexpected interpreter")
+            python.unlink()
+            shutil.copy2(BASE, python)
+        owned(python)
+        if digest(python) != digest(BASE):
+            raise UnsafeEnvironment("Unexpected interpreter")
+        progress("Installing speech packages")
+        subprocess.run([*install, "--only-binary", ":all:", *PACKAGES[profile]],
+                       env=env, cwd=cwd, check=True, stdout=subprocess.DEVNULL, timeout=1800)
+        # uv leaves an empty shared lock with mode 0666 even under a private umask.
+        if uv:
+            (partial / ".lock").unlink(missing_ok=True)
+        marker = static_check(partial, profile)
+        probe(partial, profile, cwd)
+        (partial / ".packages").write_bytes(marker)
+        if os.path.lexists(folder):
+            raise UnsafeEnvironment("Voice environment already exists")
+        partial.rename(folder)
