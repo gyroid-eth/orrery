@@ -14,6 +14,7 @@ import sys
 import urllib.request
 
 import voice_setup as setup
+import voice_tts
 
 ROOT = Path.home() / ".cache" / "orrery" / "voice"
 MANIFEST = {
@@ -35,6 +36,9 @@ MANIFEST = {
         "vocabulary.txt": (459861, "c9074644d9d1205686f16d411564729461324b75"),
     }),
 }
+
+
+MANIFEST.update(voice_tts.MODELS)
 
 
 def detect():
@@ -131,7 +135,8 @@ def model(profile):
     staging = Path(tempfile.mkdtemp(dir=ROOT, prefix=profile + "-", suffix=".partial"))
     base = f"https://huggingface.co/{repo}/resolve/{revision}/"
     for name, entry in required.items():
-        with urllib.request.urlopen(base + name, timeout=45) as src, (staging / name).open("xb") as dest:
+        source = "voices/" + name if profile in voice_tts.VOICES else name
+        with urllib.request.urlopen(base + source, timeout=45) as src, (staging / name).open("xb") as dest:
             os.fchmod(dest.fileno(), 0o600)
             verify(src, entry, dest)
     with (staging / ".revision").open("xb") as marker:
@@ -194,6 +199,9 @@ def details(profile):
     repo, revision, required = MANIFEST[profile]
     return {
         "profile": profile, "repo": repo, "revision": revision,
+        "english": setup.PACKAGES["Phonon"],
+        "english_env": "~/.cache/orrery/voice/" + setup.environment(ROOT, "Phonon").name,
+        "speech": voice_tts.details(), "runtime": "~/.cache/orrery/voice/" + voice_tts.BIN,
         "size": sum(size for size, _ in required.values()),
         "license": "Whisper MIT · conversion unspecified" if profile == "MLX" else "MIT",
         "packages": setup.PACKAGES[profile], "download": setup.DOWNLOAD[profile],
@@ -275,7 +283,7 @@ def install_timeout(*_):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["install", "launch", "worker"])
-    parser.add_argument("--profile", choices=MANIFEST)
+    parser.add_argument("--profile", choices=setup.DOWNLOAD)
     args = parser.parse_args(argv)
     profile = args.profile or detect()
     old = os.umask(0o077)
