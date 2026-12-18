@@ -248,30 +248,76 @@ async fn sticker_registration_token(window: WebviewWindow) -> Option<serde_json:
     }).await.ok().flatten()
 }
 
+// Wait for the short-lived launcher, not the lifetime of the AppKit panels.
+// One kernel wait per display. Never block on an inherited pipe after exit.
+#[cfg(target_os = "macos")]
+fn sticker_helper_ack(mut child: std::process::Child, input: &[u8]) -> Option<serde_json::Value> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let ready = (|| -> std::io::Result<bool> {
+        // SAFETY: a successful kqueue returns a new descriptor owned here.
+        let fd = unsafe { libc::kqueue() };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let queue = unsafe { OwnedFd::from_raw_fd(fd) };
+        let mut stdin = child.stdin.take().ok_or_else(|| std::io::Error::other("missing helper input"))?;
+        let stdout = child.stdout.as_ref().ok_or_else(|| std::io::Error::other("missing helper output"))?;
+        // SAFETY: only the parent's two live pipe ends are changed.
+        for pipe in [stdin.as_raw_fd(), stdout.as_raw_fd()] {
+            if unsafe { libc::fcntl(pipe, libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        stdin.write_all(input)?;
+        drop(stdin);
+        let watch = libc::kevent {
+            ident: child.id() as _, filter: libc::EVFILT_PROC,
+            flags: libc::EV_ADD | libc::EV_ONESHOT, fflags: libc::NOTE_EXIT,
+            data: 0, udata: std::ptr::null_mut(),
+        };
+        let mut event = std::mem::MaybeUninit::<libc::kevent>::uninit();
+        let limit = libc::timespec { tv_sec: 3, tv_nsec: 0 };
+        // SAFETY: one initialized change and one writable event slot. Check
+        // actual process status even if exit raced registration or EV_ERROR.
+        unsafe { libc::kevent(queue.as_raw_fd(), &watch, 1, event.as_mut_ptr(), 1, &limit) };
+        Ok(child.try_wait()?.is_some_and(|status| status.success()))
+    })();
+    if !matches!(ready, Ok(true)) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    let mut bytes = Vec::new();
+    child.stdout.take()?.take(4096).read_to_end(&mut bytes).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 #[cfg(not(windows))]
 #[tauri::command]
 async fn sticker_show(window: WebviewWindow, request: serde_json::Value) -> Option<serde_json::Value> {
-    use std::process::{Command, Stdio};
-    if !cfg!(target_os = "macos") || window.label() != "main" || window.url().ok()?.as_str() != BACKEND_URL {
+    if window.label() != "main" || window.url().ok()?.as_str() != BACKEND_URL {
         return None;
     }
     let display = sticker_model::validate_request(&request).ok()?;
     if !display.verified_peer || display.items[0].id != display.request_id {
         return None;
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let editor = std::env::current_exe().ok()?.parent()?.parent()?
-            .join("Helpers/Annotations.app/Contents/MacOS/orrery-annotate");
-        let input = serde_json::json!({"display":0,"seconds":600,"items":[display.items[0].to_json()]});
-        let mut child = Command::new(editor).arg("peer-stickers")
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
-        let sent = child.stdin.take()?.write_all(input.to_string().as_bytes());
-        let output = child.wait_with_output().ok()?;
-        sent.ok()?;
-        let ack: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
-        (output.status.success() && ack["status"] == "shown"
-            && ack["ids"] == serde_json::json!([display.request_id])).then_some(ack)
-    }).await.ok().flatten()
+    #[cfg(not(target_os = "macos"))]
+    return None;
+
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            use std::process::{Command, Stdio};
+            let editor = std::env::current_exe().ok()?.parent()?.parent()?
+                .join("Helpers/Annotations.app/Contents/MacOS/orrery-annotate");
+            let input = serde_json::json!({"display":0,"seconds":600,"items":[display.items[0].to_json()]});
+            let child = Command::new(editor).arg("peer-stickers")
+                .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
+            let ack = sticker_helper_ack(child, input.to_string().as_bytes())?;
+            (ack["status"] == "shown" && ack["ids"] == serde_json::json!([display.request_id])).then_some(ack)
+        }).await.ok().flatten()
+    }
 }
 
 fn navigate(window: &WebviewWindow, url: &str) -> Result<(), String> {
@@ -1218,6 +1264,7 @@ pub fn run() {
         tour_window_exists,
         sticker_win::sticker_probe,
         sticker_win::sticker_show,
+        sticker_win::sticker_peer_ready,
         sticker_win::sticker_reply_result,
         sticker_win::sticker_registration_token,
         sticker_win::sticker_reply,

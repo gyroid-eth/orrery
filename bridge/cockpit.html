@@ -17469,22 +17469,24 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
 }
 // Resolve only from the authenticated display. Never substitute a selected tab,
 // a locally forwarded note, or a name-only terminal commit.
-function peerStickerRoute(sender){
+function peerStickerRoute(sender,senderId){
+  if(!Number.isSafeInteger(senderId)||senderId<=0)return null;
   const {error,key,agent,machine,id}=peerStickerTarget({peerSender:sender});
   if(error||soloSession||!agent)return null;
-  const aid=String(agent.agent_id??agent.mail_agent_id);
-  if(!/^[1-9][0-9]*$/.test(aid)||!Number.isSafeInteger(Number(aid))||
-     (agent.mail_agent_id!=null&&String(agent.mail_agent_id)!==aid))return null;
+  const aid=agent.agent_id??agent.mail_agent_id;
+  const matches=value=>value===senderId||value===String(senderId);
+  if(!matches(aid)||agent.mail_instance_id!==id||typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id)||
+     (agent.mail_agent_id!=null&&!matches(agent.mail_agent_id)))return null;
   return {tab:{key,name:agent.name,machine:machine.slug,machineName:machine.slug,agent},
-    identity:JSON.stringify([sender,id,aid,programForRecord(agent)])};
+    identity:JSON.stringify([sender,id,senderId,programForRecord(agent)])};
 }
-async function peerStickerPin(sender){
-  const route=peerStickerRoute(sender);
+async function peerStickerPin(sender,senderId){
+  const route=peerStickerRoute(sender,senderId);
   if(!route)return null;
-  const session=await acquireRemoteTerminalSession(route.tab,false,undefined,{strict:true});
+  const session=await acquireRemoteTerminalSession(route.tab,false,undefined,{signedAgentId:senderId});
   if(session.mode!=='mobile_input'||typeof session.epoch!=='string'||!session.epoch||
      typeof session.revision!=='string'||!session.revision||
-     peerStickerRoute(sender)?.identity!==route.identity)return null;
+     peerStickerRoute(sender,senderId)?.identity!==route.identity)return null;
   return {...route,session,pin:JSON.stringify([route.identity,session.epoch,session.revision])};
 }
 async function sendPeerSticker(record,text,files){
@@ -17496,11 +17498,11 @@ async function sendPeerSticker(record,text,files){
     const original=await record.peerPin;
     if(!original)return 'unavailable';
     let current;
-    try{current=await peerStickerPin(record.peerSender);}catch{return 'unavailable';}
+    try{current=await peerStickerPin(record.peerSender,record.senderId);}catch{return 'unavailable';}
     if(!current)return 'unavailable';
     if(current.pin!==original.pin)return 'changed';
     const valid=()=>stickerRecords.get(record.requestId)===record&&
-      peerStickerRoute(record.peerSender)?.identity===original.identity;
+      peerStickerRoute(record.peerSender,record.senderId)?.identity===original.identity;
     if(!valid())return 'changed';
     if(current.tab.agent.act_state==='ask')return 'approval';
     const result=await relayRemotePrompt(current.tab,{draft:text,session:current.session,
@@ -17624,7 +17626,7 @@ async function stickerDisplayRequest(record,agent,sender){
       verifiedPeer:record.verifiedPeer,
       title:demo?maskText(forwardedFrom):forwardedFrom,
       items:[item],
-      replyReady:Boolean(record.peerPin),
+      replyReady:false,
       attachmentsEnabled:false,
     };
     if(demo&&mask)request.mask=mask;
@@ -17667,7 +17669,7 @@ async function receiveStickerDisplay(msg){
     fail('invalid');return;
   }
   const verifiedPeer=Object.hasOwn(msg.sender,'peer_label');
-  if(verifiedPeer&&(msg.sender.id!==0||msg.sender.instance!==''||
+  if(verifiedPeer&&(!Number.isSafeInteger(msg.sender.id)||msg.sender.id<0||msg.sender.instance!==''||
      !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(msg.sender.name)||
      typeof msg.sender.peer_label!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(msg.sender.peer_label))){
     fail('invalid');return;
@@ -17685,9 +17687,10 @@ async function receiveStickerDisplay(msg){
     verifiedPeer,agent:msg.sender.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
     receivedAt:new Date().toISOString()};
   if(verifiedPeer){
+    record.senderId=msg.sender.id;
     record.peerSender=msg.sender.name+'@'+msg.sender.peer_label;
     // Pin in parallel with display so relay latency cannot delay the shown ACK.
-    record.peerPin=peerStickerPin(record.peerSender)
+    record.peerPin=peerStickerPin(record.peerSender,record.senderId)
       .then(route=>route&&({identity:route.identity,pin:route.pin})).catch(()=>null);
   }
   if(local){
@@ -17730,6 +17733,15 @@ async function receiveStickerDisplay(msg){
   if(shown&&shown.status==='shown'){
     if(target.readyState===WebSocket.OPEN)
       target.send(JSON.stringify({type:'sticker-shown',request:requestId,nonce}));
+    // Windows starts Reader-only. Mac probes the same proof over its editor
+    // socket. Neither display acknowledgment waits for the peer.
+    if(verifiedPeer&&shown.windowLabel){
+      void record.peerPin.then(proof=>{
+        if(proof&&target===socket&&stickerRecords.get(internalId)===record&&
+           peerStickerRoute(record.peerSender,record.senderId)?.identity===proof.identity)
+          return invoke('sticker_peer_ready',{requestId:internalId});
+      }).catch(()=>{}); // A closed card must never be recreated.
+    }
   }else{
     fail(shown&&shown.error||'display_failed');
   }
@@ -17793,7 +17805,7 @@ function readRemoteEntryBase64(file){
     reader.readAsDataURL(file);
   });
 }
-async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null,size=null,strict=false}={}){
+async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null,size=null,signedAgentId=null}={}){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   let capability=cap;
   if(!capability||wantsSteer){
@@ -17815,6 +17827,8 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
   if(capability.supported==='fresh-managed-pane'&&typeof inst==='string'&&/^[a-f0-9]{32}$/.test(inst)&&Number.isInteger(Number(aid))){
     targetsBody.mail_instance_id=inst;targetsBody.mail_agent_id=Number(aid);
   }
+  if(signedAgentId!==null&&(capability.supported!=='fresh-managed-pane'||!capability.epoch||!targetsBody.mail_instance_id||
+     targetsBody.mail_agent_id!==signedAgentId))throw new Error('Peer identity unavailable.');
   const tRes=await fetch(base+'/view/terminal/targets',{
     method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(targetsBody),cache:'no-store',signal,
@@ -17825,10 +17839,9 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
     throw Object.assign(new Error(remoteRelayErrorMessage(code,tRes.status,tab,tPayload)),{code,status:tRes.status});
   }
   const chosen=tPayload.targets[0];
-  if(strict&&(!['fresh-managed-pane','legacy-managed-pane'].includes(capability.supported)||
-     tPayload.targets.length!==1||tPayload.truncated!==false||chosen.name!==tab.name||
-     !chosen.choice||(capability.supported==='fresh-managed-pane'&&
-       (!targetsBody.mail_instance_id||chosen.mail_instance_id!==inst||chosen.mail_agent_id!==Number(aid)))))
+  if(signedAgentId!==null&&(tPayload.targets.length!==1||tPayload.truncated!==false||
+     chosen.name!==tab.name||!chosen.choice||chosen.mail_instance_id!==inst||
+     chosen.mail_agent_id!==signedAgentId))
     throw new Error('Peer target changed.');
   const choice=chosen.choice;
   return previewRemoteTerminalSession(tab,{mode:'mobile_input',epoch:capability.epoch,choice,cap:capability},signal,{size});

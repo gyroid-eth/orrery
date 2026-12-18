@@ -478,8 +478,14 @@ struct Tests {
         try peerStack.prepend([verified],agent:nil)
         let verifiedView = peerStack.cards[verified.id]!.contentView as! StickerView
         drag(verifiedView, 0, 0)
-        try check(verifiedView.card!.reply?.attach.isHidden == true,"peer attachments exposed")
+        try check(verifiedView.card!.reply == nil,"pending peer acquired an editor")
         let editor = peerStack.channels[verified.id]!
+        editor.exchange = { _,fields,done in
+            precondition(fields["requestId"] as? String == verified.id)
+            done(["status":"ready","pin":"proof","route":"proof"])
+        }
+        editor.bind("/fixture/1.sock")
+        try check(verifiedView.card!.reply?.attach.isHidden == true,"peer attachments exposed")
         try check(editor.peerRequest == verified.id && editor.peerQuestion == verified.text,"missing peer probe")
         editor.send("?",text:"Yes",files:[["path":"sample"]]) { status in
             precondition(status == "invalid")

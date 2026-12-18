@@ -68,7 +68,8 @@ async def register_main(app, token_payload, peer=None):
     return peer
 
 
-def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path):
+@pytest.mark.parametrize("peer_id", [0, 27])
+def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path, peer_id):
     from aiohttp.test_utils import TestClient, TestServer
     import orrery_backend as ob
 
@@ -150,10 +151,12 @@ def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path):
             await app[ob.STICKER_BRIDGE_KEY].handle_ws(peer, {
                 "type": "sticker-closed", "request": "req-1",
                 "nonce": peer.sent[-1].get("nonce", "")})
-            sender = {"name": "Example", "id": 0, "instance": "", "peer_label": "lab"}
+            sender = {"name": "Example", "id": peer_id, "instance": "", "peer_label": "lab"}
             next_body = signed_body(descriptor, request="req-2", sender=sender)
             for invalid in [dict(next_body, sender=dict(sender, peer_label="other")),
                             signed_body(descriptor, sender=dict(sender, peer_label="a@b")),
+                            signed_body(descriptor, sender=dict(sender, id=-1)),
+                            signed_body(descriptor, sender=dict(sender, id=True)),
                             signed_body(descriptor, sender=dict(sender, instance="local")),
                             signed_body(descriptor, sender=dict(sender, file="sample"))]:
                 async with client.post("/telemetry/sticker/display", json=invalid) as resp:
@@ -343,7 +346,7 @@ function appInvoke(){return async (name,args)=>{
   }
   invokes.push([name,args]);
   if(name==='sticker_registration_token')return {boot:'boot-1',token:'token-1'};
-  if(name==='sticker_show')return {requestId:args.request.requestId,status:'shown'};
+  if(name==='sticker_show')return {requestId:args.request.requestId,status:'shown',windowLabel:'stack'};
   if(name==='sticker_reply_result')return null;
 };}
 function currentAgentNamed(name){return agents[name]||null;}
@@ -450,8 +453,28 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(lastShow().items[0].forwardedFrom,'Example@lab');
   assert.equal(lastShow().verifiedPeer,true);
   assert.equal(lastShow().agent,null);
-  assert.equal(lastShow().replyReady,true);
+  assert.equal(lastShow().replyReady,false);
+  assert.equal(await stickerRecords.get(iid('9')).peerPin,null);
   assert.equal(replyCalls.length,replyCount);
+  // A slow proof must not delay display or optimistically enable an editor.
+  let resolveProof;
+  peerStickerPin=()=>new Promise(resolve=>{resolveProof=resolve});
+  const showPeer=c=>receiveStickerDisplay({request:'peer'+c,nonce:nonce(c),
+    sender:{name:'Example',id:3,instance:'',peer_label:'lab'},question:'Peer?'});
+  const ready=()=>invokes.filter(([name])=>name==='sticker_peer_ready');
+  await showPeer('6');
+  assert.equal(sent.at(-1).type,'sticker-shown');
+  assert.equal(lastShow().replyReady,false);
+  resolveProof(null);
+  await new Promise(setImmediate);
+  assert.equal(ready().length,0);
+  await showPeer('7');
+  peerStickerRoute=()=>({identity:'original'});
+  resolveProof({identity:'original',pin:'proof'});
+  await new Promise(setImmediate);
+  assert.deepEqual(ready(),[['sticker_peer_ready',{requestId:iid('7')}]]);
+  receiveStickerClosed({requestId:iid('6')});
+  receiveStickerClosed({requestId:iid('7')});
   // Same name and id from another Mail instance is a peer display: no local
   // pin, face, reply destination or local Reader.
   OrreryDemo.on=false;
@@ -766,19 +789,25 @@ def test_peer_sticker_reply_pins_and_refusals():
     ])
     script = r"""
 const assert=require('node:assert/strict');
-const machine={peer_id:'Lab',id:'instance',slug:'lab',isLocal:false,
+const instance='a'.repeat(32);
+const machine={peer_id:'Lab',id:instance,mail_instance_id:instance,slug:'lab',isLocal:false,
   connection:{state:'connected',directory_stale:false}};
-const agent={name:'Example',peer_id:'Lab',machine_id:'instance',isLocal:false,agent_id:'3',running:true};
+const agent={name:'Example',peer_id:'Lab',machine_id:instance,mail_instance_id:instance,isLocal:false,agent_id:'3',running:true};
 const soloSession=false,peerSnapshotPending=false,peerSnapshotCurrent=true,remoteTabs=new Map();
 const peerLatestSnapshot={configured:true,machines:[machine],agents:[agent]};
 const window={OrreryPeerFixture:{isEnabled:()=>true}};
 const remoteTabKeyOf=()=> 'Example@lab',remoteMachineRecordFor=()=>({offline:false});
 const programForRecord=()=> 'codex',trackPrompt=()=>({publish(){},cancel(){}});
+const calls=[];
+let supported='fresh-managed-pane',targetId=3;
 let revision='first',legacy=false,ambiguous=false,disconnect=false,commits=0,prepared='';
 async function fetch(url,opts){
   const op=url.split('/').pop();
-  const target={name:'Example',choice:'pane',revision};
-  const payload={terminal:{epoch:'epoch',supported:'legacy-managed-pane'},
+  calls.push(op);
+  if(op==='targets')assert.deepEqual(JSON.parse(opts.body),{epoch:'epoch',name:'Example',
+    mail_instance_id:instance,mail_agent_id:3});
+  const target={name:'Example',choice:'pane',revision,mail_instance_id:instance,mail_agent_id:targetId};
+  const payload={terminal:{epoch:'epoch',supported},
     targets:{targets:ambiguous?[target,target]:[target],truncated:false},
     preview:{target},prepare:{epoch:'epoch',target,confirmation:'ok',intent:'send'},
     commit:{state:'accepted'}}[op];
@@ -793,7 +822,20 @@ async function fetch(url,opts){
 """ + code + r"""
 (async()=>{
   const p={requestId:'display',peerSender:'Example@Lab',question:'Original?'};
-  const record={...p,verifiedPeer:true,peerPin:peerStickerPin(p.peerSender)};
+  assert.equal(await peerStickerPin(p.peerSender,0),null);
+  agent.agent_id='4';
+  assert.equal(await peerStickerPin(p.peerSender,3),null);
+  assert.deepEqual(calls,[]);
+  agent.agent_id='3';
+  supported='legacy-managed-pane';
+  await assert.rejects(peerStickerPin(p.peerSender,3));
+  assert.deepEqual(calls.splice(0),['terminal']);
+  supported='fresh-managed-pane';
+  targetId=4;
+  await assert.rejects(peerStickerPin(p.peerSender,3));
+  assert.deepEqual(calls.splice(0),['terminal','targets']);
+  targetId=3;
+  const record={...p,verifiedPeer:true,senderId:3,peerPin:peerStickerPin(p.peerSender,3)};
   stickerRecords.set(p.requestId,record);
   const {pin,status}=await macPeerStickerReply(p);
   assert.equal(status,'ready');
@@ -802,7 +844,7 @@ async function fetch(url,opts){
   assert.equal(await submit({question:'Changed?'}),'unavailable');
   assert.equal(await submit({files:[{path:'private'}]}),'invalid');
   agent.agent_id='4';
-  assert.equal(await submit(),'changed');
+  assert.equal(await submit(),'unavailable');
   agent.agent_id='3';
   revision='replacement';
   assert.equal(await submit(),'changed');

@@ -7717,7 +7717,7 @@ async def sticker_display(request: web.Request) -> web.Response:
             or any(ord(ch) < 32 or ord(ch) == 127 for ch in sender["instance"])):
         return web.json_response({"status": "invalid"})
     if "peer_label" in sender and (
-            sender["instance"] or sender["id"] != 0
+            sender["instance"]
             or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sender["name"])
             or not isinstance(sender["peer_label"], str)
             or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", sender["peer_label"])):

@@ -235,6 +235,15 @@ final class StickerStack: NSObject {
             }
             for id in ids {
                 guard self.channels[id] === channel, let model = self.models[id] else { continue }
+                if channel.peerRequest != nil {
+                    guard channel.ready else { continue }
+                    model.peerEditor = true
+                    if self.selected == id {
+                        self.installEditor(id,model)
+                        self.stopTransition()
+                        self.apply([id],progress:1,opacity:1)
+                    }
+                }
                 model.reply?.refresh()
                 if let face {
                     model.face.face = face
@@ -255,7 +264,6 @@ final class StickerStack: NSObject {
                 provider:maker, assets:assets, inferProvider:false)
             identities[key] = identity
             let model = StickerCard(note:item, width:width, face:identity, agent:agent)
-            model.peerEditor = channel?.peerRequest != nil
             models[item.id] = model
             let height = model.collapsed
             let panel = Overlay.panel(NSRect(x:0,y:0,width:width,height:height),
@@ -547,14 +555,8 @@ final class StickerStack: NSObject {
         }
     }
 
-    private func toggle(_ id: String) {
-        guard let model = models[id], let panel = cards[id] else { return }
-        stopTransition()
-        let old = selected
-        let next = old == id ? nil : id
-        if anchored && next == nil { first = 0; anchored = false }
-        selected = next
-        if next != nil, model.reply == nil, let replies = channels[id], let view = panel.contentView {
+    private func installEditor(_ id:String, _ model:StickerCard) {
+        if model.reply == nil, (!model.forwarded || model.peerEditor), let replies = channels[id], let view = cards[id]?.contentView {
             let frame = NSRect(x:18,y:model.replyY,width:width-36,height:StickerReply.minimum)
             let editor = StickerReply(frame:frame,channel:replies,question:model.question.string)
             editor.persistLock = { [weak self] locked in self?.setLock(id,locked) ?? false }
@@ -570,7 +572,17 @@ final class StickerStack: NSObject {
             model.reply = editor
             view.addSubview(editor)
         }
+    }
+
+    private func toggle(_ id: String) {
+        guard let model = models[id], cards[id] != nil else { return }
+        stopTransition()
+        let old = selected
+        let next = old == id ? nil : id
+        if anchored && next == nil { first = 0; anchored = false }
+        selected = next
         if next != nil {
+            installEditor(id,model)
             if model.reply?.locked != true { channels[id]?.retryIfNeeded() }
             model.actions[0].setReaderAvailable(StickerLink.receiver() != nil, relay:model.forwarded, peer:senders[id] == nil)
         }

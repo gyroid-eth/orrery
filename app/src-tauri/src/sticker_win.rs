@@ -523,6 +523,18 @@ fn show_request(
 }
 
 #[tauri::command]
+pub fn sticker_peer_ready(app: AppHandle, window: WebviewWindow, request_id: String) -> Result<(), String> {
+    main_cockpit_origin(&window)?;
+    let state = state_of(&app);
+    let (label, id) = lock(&state.inner.store)?.enable_peer_reply(&request_id)
+        .ok_or("peer sticker no longer available")?;
+    let sticker = app.get_webview_window(&label).ok_or("sticker window closed")?;
+    validate_sticker_window(&state, &sticker)?;
+    sticker.eval(&format!("window.OrreryStickers.enablePeerReply({});", json!(id)))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn sticker_reply_result(
     app: AppHandle,
     window: WebviewWindow,

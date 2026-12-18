@@ -492,7 +492,7 @@ pub fn validate_request(value: &Value) -> Result<ShowRequest, String> {
         }
     }
     let verified_peer = bool_field(object, "verifiedPeer", false)?;
-    if verified_peer && (agent.is_some() || attachments_enabled || cutover
+    if verified_peer && (agent.is_some() || reply_ready || attachments_enabled || cutover
         || !items[0].forwarded_from.as_deref().is_some_and(valid_peer_sender))
     {
         return Err("invalid peer Reader request".to_owned());
@@ -1515,6 +1515,18 @@ impl StickerStore {
         }
     }
 
+    pub fn enable_peer_reply(&mut self, request: &str) -> Option<(String, String)> {
+        let label = self.label_for_request(request)?;
+        let session = self.sessions.get_mut(&label)?;
+        let id = session.local_id(request, request)?;
+        let route = session.routes.get_mut(&id)?;
+        if !route.request.verified_peer {
+            return None;
+        }
+        std::sync::Arc::make_mut(&mut route.request).reply_ready = true;
+        Some((label, id))
+    }
+
     pub fn mark_shown(&mut self, label: &str) {
         if let Some(session) = self.sessions.get_mut(label) {
             session.shown = true;
@@ -1987,13 +1999,16 @@ mod tests {
         value["verifiedPeer"] = json!(true);
         assert!(validate_request(&value).is_err());
         let verified = validate_request(&json!({
-            "requestId": "peer-2", "verifiedPeer": true, "replyReady": true,
-            "items": [{"id": "peer", "text": "Review?", "forwardedFrom": "Peer@lab"}]
+            "requestId": "peer-2", "verifiedPeer": true, "replyReady": false,
+            "items": [{"id": "peer-2", "text": "Review?", "forwardedFrom": "Peer@lab"}]
         })).unwrap();
         let url = store.session(&label).unwrap().url.clone();
         store.begin_show(verified, url, &monitors).unwrap();
-        let key = store.session(&label).unwrap().local_id("peer-2", "peer").unwrap();
+        let key = store.session(&label).unwrap().local_id("peer-2", "peer-2").unwrap();
         assert_eq!(store.destination(&label, &key).unwrap().to_json(), json!({"peerSender":"Peer@lab"}));
+        assert!(store.begin_reply(&label, &key, "Hello").is_err());
+        assert!(store.enable_peer_reply("peer-1").is_none());
+        assert_eq!(store.enable_peer_reply("peer-2"), Some((label.clone(), key.clone())));
         assert!(store.add_files(&label, &key, vec![]).is_err());
         let attempt = store.begin_reply(&label, &key, "Hello").unwrap();
         assert!(attempt.agent.is_none() && attempt.files.is_empty());
