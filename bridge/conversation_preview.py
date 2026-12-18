@@ -39,10 +39,14 @@ from mobile_attachment_store import ATTACHMENT_NAME, DIRECTORIES, FILE_SUFFIX, a
 
 MAX_RECORD=1024*1024
 MAX_TEXT=128*1024
-MAX_HTML=1024*1024
+MAX_HTML=8*1024*1024
+MAX_IMAGE_INPUT=32*1024*1024
+MAX_INPUT_PIXELS=64_000_000
+MAX_INPUT_SIDE=16384
+MAX_IMAGE_PIXELS=16_000_000
 MAX_IMAGE=8*1024*1024
 MAX_GIF_FRAMES=300
-MAX_GIF_PIXELS=8_000_000
+MAX_GIF_PIXELS=64_000_000
 VIDEO_EXT={ext for ext,mime in MEDIA_MIME.items() if mime.startswith('video/')}
 READER_MEDIA=IMAGE_EXT | VIDEO_EXT
 MAX_VIDEO=512*1024*1024
@@ -116,7 +120,7 @@ def gif_frame_count(data,max_pixels):
     width,height,flags=struct.unpack_from('<HHB',data,6)
     if not width or not height:raise PreviewUnavailable(invalid)
     area=width*height
-    if max(width,height)>8192 or area>max_pixels:
+    if max(width,height)>MAX_INPUT_SIDE or area>max_pixels:
         raise PreviewUnavailable('preview_too_large')
     def palette_size(packed):
         return (6 << (packed & 7)) if packed & 128 else 0
@@ -338,8 +342,11 @@ def attachment_trailer(text,cwd,uploads=None):
 
 def resize_to_pixels(image, limit):
     width,height=image.size
-    scale=(limit/(width*height))**0.5
-    return image.resize((max(1,int(width*scale)),max(1,int(height*scale))),Image.Resampling.LANCZOS)
+    scale=min(1,8192/max(width,height),(limit/(width*height))**0.5)
+    if scale==1:return image
+    # A one-pixel short side cannot shrink any further.
+    size=tuple(min(limit,max(1,int(side*scale))) for side in image.size)
+    return image.resize(size,Image.Resampling.LANCZOS)
 
 
 @dataclass(frozen=True)
@@ -397,7 +404,7 @@ def media_signature(info):
 
 
 class ReferenceStore:
-    def __init__(self,*,image_roots=(),workspace_roots=(),ttl=900,max_refs=4096,clock=time.monotonic,max_pixels=16_000_000):
+    def __init__(self,*,image_roots=(),workspace_roots=(),ttl=900,max_refs=4096,clock=time.monotonic,max_pixels=MAX_INPUT_PIXELS):
         self.image_roots=tuple(root for value in image_roots if (root:=root_path(value)))
         self.workspace_roots=tuple(root for value in workspace_roots if (root:=root_path(value)))
         self.ttl,self.max_refs,self.clock,self.max_pixels=ttl,max_refs,clock,max_pixels
@@ -801,13 +808,13 @@ class ReferenceStore:
         if not local_image_target(target):raise PreviewUnavailable('preview_type_denied')
         original,path=resolve_clicked_path(target)
         with open_file(path) as (fd,info):
-            if info.st_size>MAX_IMAGE:raise PreviewUnavailable('preview_too_large')
+            if info.st_size>MAX_IMAGE_INPUT:raise PreviewUnavailable('preview_too_large')
             try:
                 with warnings.catch_warnings(),os.fdopen(os.dup(fd),'rb') as file:
                     warnings.simplefilter('error',Image.DecompressionBombWarning)
                     with Image.open(file,formats=RASTER_FORMATS) as image:
                         width,height=image.size
-                        if width>8192 or height>8192 or width*height>self.max_pixels:
+                        if max(width,height)>MAX_INPUT_SIDE or width*height>self.max_pixels:
                             raise PreviewUnavailable('preview_too_large')
             except PreviewUnavailable:raise
             except (OSError,ValueError,SyntaxError,Image.DecompressionBombError,Image.DecompressionBombWarning):
@@ -918,7 +925,7 @@ class ReferenceStore:
     def read_input(self,image,stream,*,thumbnail=False,mobile=False):
         if image['kind']=='data':
             data=base64.b64decode(image['url'].split(',',1)[1],validate=True)
-            if len(data)>MAX_IMAGE:raise PreviewUnavailable('preview_too_large')
+            if len(data)>MAX_IMAGE_INPUT:raise PreviewUnavailable('preview_too_large')
             return self.raster(data,thumbnail=thumbnail,mobile=mobile)
         if image['kind']=='dsh':
             path=dsh_image_path(stream.path,image['digest'])
@@ -1048,7 +1055,7 @@ class ReferenceStore:
 
     def read_file(self,path,*,thumbnail=False,mobile=False,image_digest=None,html=False):
         is_image=image_digest is not None or path.suffix.lower() in IMAGE_EXT
-        maximum=MAX_IMAGE if is_image else MAX_HTML if html else MAX_TEXT*4
+        maximum=MAX_IMAGE_INPUT if is_image else MAX_HTML if html else MAX_TEXT*4
         too_large='preview_too_large' if is_image or html else 'preview_text_too_large'
         with open_file(path) as (fd,info):
             if info.st_size>maximum:raise PreviewUnavailable(too_large)
@@ -1071,6 +1078,8 @@ class ReferenceStore:
     def animation(self,image,mobile,count):
         """Rebuild composited GIF frames as PNG for the existing phone relay."""
         limit=MOBILE_IMAGE_BYTES if mobile else MAX_IMAGE
+        # Bound all retained RGBA frames together before Pillow copies them.
+        budget=min(MAX_IMAGE_PIXELS//count,MOBILE_IMAGE_PIXELS if mobile else MAX_IMAGE_PIXELS)
         frames=[];durations=[]
         loop=image.info.get('loop')
         width,height=image.size
@@ -1080,14 +1089,18 @@ class ReferenceStore:
             image.load()
             frame=image.convert('RGBA')
             frame.info.clear()
-            if mobile and width*height>MOBILE_IMAGE_PIXELS:
-                frame=resize_to_pixels(frame,MOBILE_IMAGE_PIXELS)
-            frames.append(frame)
+            frames.append(resize_to_pixels(frame,budget))
+            del frame
             durations.append(min(65535,image.info.get('duration',100)))
-        output=io.BytesIO()
-        frames[0].save(output,format='PNG',save_all=True,append_images=frames[1:],
-                       duration=durations,loop=1 if loop is None else loop+1 if loop else 0)
-        if output.tell()>limit:raise PreviewUnavailable('preview_too_large')
+        # Retry once with room for RGBA, row filters and per-frame chunks.
+        for attempt in range(2):
+            if attempt:
+                frames=[resize_to_pixels(frame,limit//(6*count)) for frame in frames]
+            output=io.BytesIO()
+            frames[0].save(output,format='PNG',save_all=True,append_images=frames[1:],
+                           duration=durations,loop=1 if loop is None else loop+1 if loop else 0)
+            if output.tell()<=limit:break
+        else:raise PreviewUnavailable('preview_too_large')
         return dict(kind='image',mime='image/png',data=base64.b64encode(output.getvalue()).decode('ascii'),
                     width=frames[0].width,height=frames[0].height)
 
@@ -1099,18 +1112,16 @@ class ReferenceStore:
                 with Image.open(io.BytesIO(data)) as image:
                     if image.format not in RASTER_FORMATS:raise PreviewUnavailable('preview_type_denied')
                     width,height=image.size
-                    if width>8192 or height>8192 or width*height>self.max_pixels:raise PreviewUnavailable('preview_too_large')
+                    if max(width,height)>MAX_INPUT_SIDE or width*height>self.max_pixels:raise PreviewUnavailable('preview_too_large')
                     if not thumbnail and image.format=='GIF' and count>1:
                         return self.animation(image,mobile,count)
                     image.seek(0);image.load()
-                    clean=image.convert('RGBA')
-                    # Copy only pixels: original EXIF/ICC/text/animation metadata
-                    # never leaves this process.
-                    pixels=Image.frombytes('RGBA',clean.size,clean.tobytes())
+                    pixels=image.convert('RGBA')
+                    pixels.info.clear()
                     if thumbnail:
                         pixels.thumbnail((320,200),Image.Resampling.LANCZOS)
-                    elif mobile and width*height>MOBILE_IMAGE_PIXELS:
-                        pixels=resize_to_pixels(pixels,MOBILE_IMAGE_PIXELS)
+                    else:
+                        pixels=resize_to_pixels(pixels,MOBILE_IMAGE_PIXELS if mobile else MAX_IMAGE_PIXELS)
                     limit=MOBILE_IMAGE_BYTES if mobile else MAX_IMAGE
                     output=io.BytesIO();pixels.save(output,format='PNG')
                     if output.tell()>limit:

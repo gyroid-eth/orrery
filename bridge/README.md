@@ -323,10 +323,14 @@ root grants nothing. Only exact references from the transcript can be read.
 Every preview rechecks canonical containment, rejects symlinks in every path
 component, requires a single-link regular file
 and verifies descriptor identity before returning. Text is strict UTF-8 and
-at most 128 KiB; SVG/HTML/XML are inert text. PNG/JPEG/GIF/WebP input is at most
-8 MiB, 8192 pixels per dimension and 16 million pixels. Only the first frame is
-decoded and re-encoded to PNG without original metadata, with an 8 MiB output
-limit. Structured extraction is capped at 1 MiB per record, 24 references and
+at most 128 KiB; SVG/HTML/XML are inert text. The dedicated HTML
+preview accepts up to 8 MiB. PNG/JPEG/GIF/WebP input is limited to 32 MiB,
+16384 pixels per side and 64 million pixels. GIFs allow up to 300 frames and
+64 million composited pixels in total. Full GIF previews preserve animation
+as APNG with up to 16 million pixels across encoded frames. Thumbnails show
+the first frame. Images are re-encoded without source metadata and scaled
+to fit 8192 pixels per side, 16 million pixels per frame and 8 MiB on desktop
+(8 million pixels and 4 MiB on mobile). Structured extraction is capped at 1 MiB per record, 24 references and
 48 Ki characters of diff. File names and contents are shown as recorded, with
 no name-based hiding or content redaction: the owner decides. Nothing is
 indexed or stored to disk by these modules.
