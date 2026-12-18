@@ -17,6 +17,34 @@ import voice_profiles
 import voice_setup
 
 
+def test_persona_voices():
+    script = """
+    const assert=require('node:assert/strict');
+    const source=require('node:fs').readFileSync('voice_ui.js','utf8');
+    const OrreryDemo={on:false};
+    const resolve=new Function('OrreryDemo',source.slice(source.indexOf('const speakers='),
+      source.indexOf('const el='))+';return speakerFor')(OrreryDemo);
+    const groups={
+      Edwin:'Archimedes Darwin Edison Einstein Fabre Galileo Gauss Mendeleev',
+      Preston:'Arrhenius Bell Boltzmann Euler Fermi Feynman Guericke Kepler Koch Linnaeus Maxwell Ostwald Pasteur Pauling Planck Watt Yukawa',
+      Easton:'Bohr Bose Copernicus Dirac Faraday Hooke Hubble Langmuir Lavoisier Leeuwenhoek Mendel Newton Pascal Ramanujan Tesla Turing Vesalius',
+      Hadley:'Curie Goodall Hopper',
+      Harper:'Franklin Lamarr Lovelace Noether Somerville'
+    };
+    for(const [key,names] of Object.entries(groups)){
+      for(const name of names.split(' ')){
+        OrreryDemo.on=false;
+        assert.equal(resolve('Example'+name+'@Curie'),key);
+        OrreryDemo.on=true;
+        assert.equal(resolve('Example'+name),'Preston');
+      }
+    }
+    OrreryDemo.on=false;
+    assert.equal(resolve('Custom@Tesla'),'Preston');
+    """
+    subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
 def test_capture_frames():
     script = """
     const assert=require('node:assert/strict');
@@ -50,9 +78,21 @@ def test_capture_frames():
       node.process([[new Float32Array(rate/50)]]);
       assert.equal(frames.at(-1).generation,2);
       assert.equal(frames.at(-1).level,0);
-      node.port.onmessage({data:{generation:3,paused:false}});
+      node.port.onmessage({data:{generation:3,paused:true}});
+      const count=frames.length;
       node.process([[echo]]);
-      assert.equal(frames.at(-1).generation,2);
+      for(let i=0;i<20;i++)node.process([[echo.map(()=>0.03)]]);
+      for(let i=0;i<11;i++)node.process([[echo.map(()=>0.08)]]);
+      assert.equal(frames.length,count);
+      node.process([[echo]]);
+      const roll=frames.at(-1).preRoll;
+      assert.equal(roll.length,18);
+      assert.equal(new DataView(roll[6]).getInt16(1,true),2621);
+      node.process([[echo]]);
+      assert.equal(frames.at(-1).generation,4);
+      node.port.onmessage({data:{generation:5,paused:false}});
+      node.process([[echo]]);
+      assert.equal(frames.at(-1).generation,4);
     }
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
@@ -102,7 +142,8 @@ for line in sys.stdin.buffer:
     generation,length,language,voiced=line.split()
     assert (language, int(voiced)) in ((b"ja", 3), (b"en", 1550), (b"en", 14959))
     generation=int(generation)
-    assert sys.stdin.buffer.read(int(length))==bytes((int(voiced)+40)*640)
+    onset=b"o"*640 if int(voiced)==3 else b""
+    assert sys.stdin.buffer.read(int(length))==onset+bytes((int(voiced)+40)*640)
     if generation == 4:
         time.sleep(1.4)
     print(json.dumps(dict(text="hello", generation=generation)))
@@ -144,6 +185,7 @@ for line in sys.stdin.buffer:
             await ws.send_bytes(bytes([0])+bytes([1])*640)
             await ws.send_str("barge_in")
             await ws.send_str("language:ja")
+            await ws.send_bytes(bytes([0]) + b"o"*640)
             await ws.send_bytes(bytes([1]) + bytes(640))
             await ws.send_str("language:en")
             for _ in range(2):
@@ -293,7 +335,8 @@ def test_direct_toggles_and_startup_cleanup(stall):
     global.document={documentElement:{dataset:{}},getElementById:get,createElement:()=>({append(title,text){this.text=text}}),
       createTextNode:text=>text};
     global.location={host:'fixture'};
-    global.addEventListener=()=>{};
+    let keydown;
+    global.addEventListener=(type,callback)=>{if(type==='keydown')keydown=callback};
     global.matchMedia=()=>({matches:false});
     global.getComputedStyle=()=>({color:'white'});
     global.setTimeout=callback=>{deadline=callback;return 1};
@@ -534,7 +577,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
           assert.equal(ws.sent.at(-1),'tts:off');
           assert.equal(get('voiceDict')['aria-pressed'],'true');
         }else{
-          assert.equal(ws.sent.at(-1),'tts:say:PrivateFolder passed.');
+          assert.equal(ws.sent.at(-1),'tts:say:Preston:PrivateFolder passed.');
           const data=new ArrayBuffer(8);
           new DataView(data).setUint32(0,2);
           ws.onmessage({data});
@@ -558,6 +601,15 @@ def test_direct_toggles_and_startup_cleanup(stall):
             voiceNode.port.onmessage({data:frame});
             assert.ok(!source.stopped);
             assert.ok(!ws.sent.includes(frame.pcm));
+          }
+          if(route==='tab'){
+            const first=new ArrayBuffer(641);
+            voiceNode.port.onmessage({data:{generation:2,preRoll:[first]}});
+            assert.ok(source.stopped);
+            assert.deepEqual(ws.sent.slice(-2),['barge_in',first]);
+            assert.equal(get('voiceStatus').textContent,'Listening');
+            click('Close');
+            return;
           }
           get('voiceDock').onclick({target:{closest:()=>false}});
           assert.ok(source.stopped);
@@ -652,7 +704,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         assert.deepEqual(delivered,[]);
         await turn(2);
         assert.deepEqual(delivered,['Ask PrivateFolder']);
-        assert.equal(ws.sent.at(-1),'tts:say:**PrivateFolder** reply');
+        assert.equal(ws.sent.at(-1),'tts:say:Preston:**PrivateFolder** reply');
         await audio(3);
         source.onended();
         assert.equal(ws.sent.at(-1),'tts:next');
@@ -702,7 +754,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         reads[1].resolve(reply('second'));
         await new Promise(setImmediate);
         await audio(9);
-        get('voiceDock').onclick({target:{closest:()=>false}});
+        keydown({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});
         assert.ok(source.stopped);
         assert.equal(ws.sent.at(-1),'barge_in');
         caption('Listening');
@@ -795,7 +847,7 @@ def test_private_install_and_manifest(tmp_path, monkeypatch, profile):
     assert all("==" in spec for spec in details["packages"])
     assert "ptts==0.9.0" in details["english"]
     assert "venv-Phonon-" in details["english_env"]
-    assert {item["name"] for item in details["speech"]} == {"Phonon", "Preston", "irodori"}
+    assert {item["name"] for item in details["speech"]} == {"Phonon", "Preston", "irodori", "Edwin", "Hadley", "Easton", "Harper"}
     assert all("#sha256=" in wheel for wheel in voice_setup.PTTS_WHEELS.values())
     assert details["model"].startswith("~/") and details["venv"].startswith("~/")
     for doc in ("docs/voice.md", "docs/en/voice.md"):
@@ -1227,12 +1279,17 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     snapshot = tts.prepare(voice_profiles, True)
     assert tts.prepare(voice_profiles, False) == snapshot
     assert len(requests) == 2
-    assert len(generated) == 1
+    assert not generated
+    with voice_profiles.installation_lock():
+        for key in ("Preston", "Easton"):
+            tts.prepare_speaker(voice_profiles, key)
+    assert len(generated) == 1 and generated[0].name == "m_middle.voice.gguf"
+    speaker, filename = tts.speaker_paths(root, "Preston")
     if failure == "none":
         return
     entry = root / tts.BIN / "ptts"
     if failure.startswith("speaker_"):
-        entry = root / tts.SPEAKER / tts.VOICE_FILE
+        entry = speaker / filename
     if failure in ("symlink", "speaker_link"):
         external = tmp_path / "external"
         entry.rename(external)
@@ -1242,7 +1299,7 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     with pytest.raises(voice_profiles.UnsafeCache):
         tts.prepare(voice_profiles, False)
     with pytest.raises(voice_profiles.UnsafeCache):
-        tts.speech_request(root, snapshot, "Hello")
+        tts.speech_request(root, snapshot, "確認")
     assert entry.exists()
 
 
@@ -1252,9 +1309,10 @@ def test_speaker_stage_recovery(tmp_path, monkeypatch):
     root.mkdir(mode=0o700)
     monkeypatch.setattr(voice_profiles, "ROOT", root)
     monkeypatch.setattr(tts, "TOOLS", {"fixture": None})
-    stage = root / ("." + tts.SPEAKER + ".partial")
+    target, filename = tts.speaker_paths(root, "Preston")
+    stage = root / ("." + target.name + ".partial")
     stage.mkdir(mode=0o700)
-    for name in ("reference.wav", tts.VOICE_FILE, ".sha256"):
+    for name in ("reference.wav", filename, ".sha256"):
         (stage / name).touch(mode=0o600)
     assert tts.prepare(voice_profiles, False) is None
     assert not stage.exists()
@@ -1288,10 +1346,10 @@ def test_speech_private_input(tmp_path, monkeypatch):
     import json
     import voice_tts as tts
     scans = []
-    speaker = tmp_path / tts.SPEAKER
+    speaker, filename = tts.speaker_paths(tmp_path, "Preston")
     speaker.mkdir(mode=0o700)
-    (speaker / tts.VOICE_FILE).write_bytes(b"GGUF-test")
-    (speaker / ".sha256").write_bytes(b"test")
+    (speaker / filename).write_bytes(b"GGUF-test")
+    (speaker / ".sha256").write_bytes(hashlib.sha256(b"GGUF-test").hexdigest().encode())
     for entry in speaker.iterdir():
         entry.chmod(0o600)
     monkeypatch.setattr(voice_setup, "speech_snapshot", lambda *_: [(1,)])
@@ -1305,7 +1363,7 @@ def test_speech_private_input(tmp_path, monkeypatch):
     assert japanese not in str(args)
     assert json.loads(body)["text"] == japanese
     assert json.loads(body)["voice"] == "default" and json.loads(body)["language"] == "ja"
-    assert args[-2:] == ["--add-voice", f"default={speaker / tts.VOICE_FILE}"]
+    assert args[-2:] == ["--add-voice", f"default={speaker / filename}"]
     english = "Private English reply."
     args, body = tts.speech_request(tmp_path, snapshot, english)
     assert scans == [voice_setup.environment(tmp_path, "Phonon")]
@@ -1313,9 +1371,14 @@ def test_speech_private_input(tmp_path, monkeypatch):
         tts.speech_request(tmp_path, snapshot[:-1] + [("changed",)], english)
     assert english not in str(args) and json.loads(body)["text"] == english
     assert tts.ENGLISH_WORKER in args
+    for key in tts.VOICES:
+        args, body = tts.speech_request(tmp_path, snapshot, english, key)
+        assert json.loads(body)["voice"] == key
+    with pytest.raises(KeyError):
+        tts.speech_request(tmp_path, snapshot, english, "../invalid")
 
 
-@pytest.mark.parametrize("stop", ["barge_in", "tts:off"])
+@pytest.mark.parametrize("stop", ["barge_in", "tts:off", "invalid"])
 def test_converse_gateway_interrupt_and_limits(monkeypatch, tmp_path, stop):
     import fcntl
     async def run():
@@ -1329,6 +1392,8 @@ def test_converse_gateway_interrupt_and_limits(monkeypatch, tmp_path, stop):
         marker = tmp_path / "locked"
         import voice_tts as tts
         monkeypatch.setattr(tts, "speech_snapshot", lambda *_: [])
+        monkeypatch.setattr(tts, "speaker_paths", lambda *_: (tmp_path, "fixture"))
+        monkeypatch.setattr(tts, "verify_speaker", lambda *_: None)
         monkeypatch.setattr(voice_setup, "runtime", lambda *_: (sys.executable, {}))
 
         async def fixture(*args, **kwargs):
@@ -1383,35 +1448,38 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
 
             await enable()
             await ws.send_str("playback")
-            await ws.send_str("tts:say:非公開")
+            await ws.send_str("tts:say:Preston:非公開")
             for _ in range(100):
                 if marker.exists() and marker.read_text():
                     break
                 await asyncio.sleep(.01)
             assert marker.read_text() == "ready"
             stalled = children[-1]
-            await ws.send_str(stop)
+            await ws.send_str("barge_in" if stop == "invalid" else stop)
             if stop == "tts:off":
                 await ws.send_str("barge_in")
                 await enable()
             await ws.send_str("playback")
-            await ws.send_str("tts:say:" + "あ" * 1800)
+            await ws.send_str("tts:say:Preston:" + "あ" * 1800)
             audio = await asyncio.wait_for(ws.receive_bytes(), 1.5)
             assert audio[:8] == (3).to_bytes(4, "big") + b"RIFF"
             assert stalled.returncode is not None
             with marker.open() as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            await ws.send_str("tts:say:English. 確認。 English. 次です。")
+            await ws.send_str("tts:say:Preston:English. 確認。 English. 次です。")
             for rate in (24000, 48000, 24000, 48000):
                 data = await ws.receive_bytes()
                 assert int.from_bytes(data[28:32], "little") == rate
                 await ws.send_str("tts:next")
             assert (await ws.receive_json())["tts"] == "end"
             for text in ("x" * 1800, "x" * 1798 + "\U0001f600"):
-                await ws.send_str("tts:say:" + text)
+                await ws.send_str("tts:say:Preston:" + text)
                 assert (await ws.receive_bytes())[4:8] == b"RIFF"
-            if stop == "barge_in":
-                await ws.send_str("tts:say:" + "x" * 1799 + "\U0001f600")
+            if stop == "invalid":
+                await ws.send_str("tts:say:../bad:hello")
+                assert (await ws.receive()).type == WSMsgType.CLOSE
+            elif stop == "barge_in":
+                await ws.send_str("tts:say:Preston:" + "x" * 1799 + "\U0001f600")
                 assert (await ws.receive()).type == WSMsgType.CLOSE
             else:
                 assert "error" in await asyncio.wait_for(ws.receive_json(), 4)

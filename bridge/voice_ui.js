@@ -1,6 +1,21 @@
 // The composer owns delivery. Audio and Reader requests live only inside a voice session.
 (()=>{
   'use strict';
+  const speakers=[
+    ['Edwin','Archimedes Darwin Edison Einstein Fabre Galileo Gauss Mendeleev'],
+    ['Preston','Arrhenius Bell Boltzmann Euler Fermi Feynman Guericke Kepler Koch Linnaeus Maxwell Ostwald Pasteur Pauling Planck Watt Yukawa'],
+    ['Easton','Bohr Bose Copernicus Dirac Faraday Hooke Hubble Langmuir Lavoisier Leeuwenhoek Mendel Newton Pascal Ramanujan Tesla Turing Vesalius'],
+    ['Hadley','Curie Goodall Hopper'],
+    ['Harper','Franklin Lamarr Lovelace Noether Somerville']
+  ].flatMap(([key,names])=>names.split(' ').map(name=>[name,key]))
+    .sort(([a],[b])=>b.length-a.length);
+
+  function speakerFor(session){
+    if(OrreryDemo.on)return 'Preston';
+    const name=session.split('@',1)[0];
+    return speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
+  }
+
   const el=id=>document.getElementById('voice'+id);
   const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Stop'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -177,18 +192,18 @@
     }
   }
 
-  function boundary(session,event){
+  function boundary(session,event,captured=false){
     const generation=++session.generation;
-    session.node.port.postMessage({generation,paused:event==='playback'});
+    if(!captured)session.node.port.postMessage({generation,paused:event==='playback'});
     if(session.ws.readyState===WebSocket.OPEN)session.ws.send(event);
   }
 
-  function interrupt(session){
+  function interrupt(session,captured=false){
     if(!session.speech)return;
     const speech=session.speech;
     session.speech=null;
     speech.source?.stop();
-    boundary(session,'barge_in');
+    boundary(session,'barge_in',captured);
     display('Listening');
   }
 
@@ -322,7 +337,7 @@
     session.speech={};
     boundary(session,'playback');
     const excerpt=text.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
-    session.ws.send('tts:say:'+excerpt);
+    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+excerpt);
   }
 
   function cancelDelivery(session){
@@ -562,7 +577,12 @@
       node.port.onmessage=({data})=>{
         if(!session.ready||ws.readyState!==WebSocket.OPEN||!valid(session))return;
         if(session.preparing||data.generation!==session.generation)return;
-        if(session.speech)return;
+        if(data.preRoll&&session.speech){
+          interrupt(session,true);
+          for(const frame of data.preRoll)ws.send(frame);
+          return;
+        }
+        if(session.speech||data.preRoll)return;
         if(ws.bufferedAmount>64000){close('Audio connection stalled');return;}
         ws.send(data.pcm);
         meter(session,data.level);

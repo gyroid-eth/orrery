@@ -8,7 +8,7 @@ The pen selects **Dictation**, the default. **Auto-send** (paper plane) is off b
 
 You can select a mode during loading. If the recipient changes before startup completes, the dock returns to Dictation. Choose one local or remote agent and click the speech bubble for **Converse**. The first time, check the download size and choose **Install & Start**. Once installed, selecting Converse enables direct sending and local playback of Japanese and English replies. Each transcript includes a short spoken-reply request and a turn identifier. People nearby can hear the original reply even in Demo.
 
-- Idle means setup is in progress. Speak when Listening appears. Thinking covers the reply and synthesis. During Speaking, tap the wave or press Esc to interrupt. Microphone transmission pauses during playback to prevent echo from being sent.
+- Idle means setup is in progress. Speak when Listening appears. Thinking covers the reply and synthesis. During Speaking, tap the wave or press Esc to interrupt. The browser monitors microphone levels locally without transmitting audio during playback. Sound above the threshold for 240 ms stops playback and resumes recognition with up to 360 ms of buffered audio, including the onset. Loud background noise or echo can also trigger an interruption.
 - Returning to the pen cancels playback and pending reads and turns both Dictation toggles off. It cannot undo a sent message. If a reply cannot be matched, voice returns to Dictation. Check Reader before repeating the message.
 
 Choose JA, EN or Auto in the dock. The default is Auto. Your browser remembers your selection. Changes during speech apply to the next utterance. After an unfinished Japanese phrase such as “あとね、この”, the dock waits for up to 1.5 seconds of total silence and joins any continuation into one message. Speech that reaches the roughly five-minute limit is discarded. Pause and repeat in shorter phrases.
@@ -21,7 +21,9 @@ Choose JA, EN or Auto in the dock. The default is Auto. Your browser remembers y
 
 The first time you enable the Dictation speaker or Converse, choose **Install & Start** to download both voices (about 1.75 GB). Playback supports Apple Silicon and Linux / WSL2 (x86_64 or arm64). See ⓘ for pinned revisions and locations.
 
-Sentences containing Japanese use a single irodori-cpu 0.2.0 voice generated once from a fixed sample sentence. English sentences use Phonon (ptts 0.9.0, Preston) in its own environment. The gateway skips code blocks and passes each sentence through standard input in order. To uninstall, close voice and remove the listed irodori, irodori-speaker-v1, Phonon and Preston folders and the runtime directories starting with speech- and venv-Phonon-.
+The longest matching scientist surname at the end of the recipient name selects the voice. Any @ suffix is ignored. For sentences containing Japanese, irodori-cpu 0.2.0 generates each of three voices from a fixed sample sentence only when first needed and caches it locally. English uses Phonon (ptts 0.9.0) in its own environment with Edwin, Preston, Easton, Hadley or Harper. Unknown names and Demo always use m_middle and Preston. The gateway skips code blocks and passes each sentence through standard input in order.
+
+To uninstall, close voice and remove the listed model and English voice folders and the directories starting with irodori-speaker-, speech- and venv-Phonon-.
 
 ## Setup
 

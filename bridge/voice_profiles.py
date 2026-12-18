@@ -135,7 +135,7 @@ def model(profile):
     staging = Path(tempfile.mkdtemp(dir=ROOT, prefix=profile + "-", suffix=".partial"))
     base = f"https://huggingface.co/{repo}/resolve/{revision}/"
     for name, entry in required.items():
-        source = "voices/" + name if profile == "Preston" else name
+        source = "voices/" + name if profile in voice_tts.VOICES else name
         with urllib.request.urlopen(base + source, timeout=45) as src, (staging / name).open("xb") as dest:
             os.fchmod(dest.fileno(), 0o600)
             verify(src, entry, dest)

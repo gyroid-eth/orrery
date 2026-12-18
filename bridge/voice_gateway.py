@@ -255,19 +255,19 @@ async def session(ws, *, cpu=False):
             await ws.send_json({"tts": "ready", "epoch": epoch})
             remaining, owner = iter(()), None
             while True:
-                generation, text = await speech_input.get()
+                generation, text, key = await speech_input.get()
                 if generation != turns.generation:
                     continue
                 if text is not None:
                     remaining = voice_tts.sentences(text)
-                    owner = generation
+                    owner, speaker = generation, key
                 elif owner != generation:
                     continue
                 sentence = next(remaining, None)
                 if sentence is None:
                     await ws.send_json({"tts": "end", "generation": generation})
                     continue
-                synthesis = asyncio.create_task(voice_tts.synthesize(root, cwd, snapshot, sentence))
+                synthesis = asyncio.create_task(voice_tts.synthesize(root, cwd, snapshot, sentence, speaker))
                 try:
                     audio = await synthesis
                 except asyncio.CancelledError:
@@ -317,12 +317,15 @@ async def session(ws, *, cpu=False):
                 elif speech_task and message.data == "tts:install":
                     speech_input.put_nowait(message.data)
                 elif speech_task and paused and message.data.startswith("tts:say:"):
-                    text = message.data[8:]
+                    import voice_tts
+                    key, _, text = message.data[8:].partition(":")
+                    if key not in voice_tts.VOICES:
+                        return
                     if not text or len(text.encode("utf-16-le")) > 3600:
                         return
-                    speech_input.put_nowait((turns.generation, text))
+                    speech_input.put_nowait((turns.generation, text, key))
                 elif speech_task and paused and message.data == "tts:next":
-                    speech_input.put_nowait((turns.generation, None))
+                    speech_input.put_nowait((turns.generation, None, None))
                 elif message.data in ("playback", "barge_in", "playback_end"):
                     paused = message.data == "playback"
                     turns.reset()

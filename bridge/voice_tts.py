@@ -32,6 +32,18 @@ MODELS = {
     "Preston": ("gradium/phonon-voices", "48cc4f312168a83651a71485b58640f09ad4bc36", {
         "qIxlZ7Ei8KvWlyQH.safetensors": (256136, "6e04b84d3ae8751b22bca0a4f63936f9cb648f4f2182b2d0788071ea1c0b68a1"),
     }),
+    "Harper": ("gradium/phonon-voices", "48cc4f312168a83651a71485b58640f09ad4bc36", {
+        "4SZHfMpw-p46Ywgs.safetensors": (256136, "6b3da6e2d796a20c51af892c482bd6509fb88267a221aff83c870843dee2a123"),
+    }),
+    "Easton": ("gradium/phonon-voices", "48cc4f312168a83651a71485b58640f09ad4bc36", {
+        "LMDIYE0Oa377Qh6Z.safetensors": (256136, "45c582673cb20edb04ddcca2b5a8865ddfb0a82599efadb269021e87d20fbdd4"),
+    }),
+    "Hadley": ("gradium/phonon-voices", "48cc4f312168a83651a71485b58640f09ad4bc36", {
+        "bXwrkHhURL1VFJdG.safetensors": (256136, "a879938aa9a2df0a8220bdadef88137929f71e887bd91e7db205bd5fa11661d2"),
+    }),
+    "Edwin": ("gradium/phonon-voices", "48cc4f312168a83651a71485b58640f09ad4bc36", {
+        "zUCxzrOrugTSis03.safetensors": (256136, "ff1d0735b8b45710462b1d1f846da040f970c6eb62c7c2f36dbfb8e5bde74f1e"),
+    }),
 }
 
 RUNTIMES = {
@@ -60,8 +72,14 @@ TOOLS = RUNTIMES.get(PLATFORM, {})
 BIN = "speech-" + PLATFORM + "-0.2.0"
 
 
-SPEAKER = "irodori-speaker-v1"
-VOICE_FILE = "default.voice.gguf"
+VOICES = {"Edwin": "m_elderly", "Preston": "m_middle", "Easton": "m_middle",
+          "Hadley": "f_middle", "Harper": "f_middle"}
+REFERENCES = {
+    "m_elderly": (1001, "落ち着いた年配男性の低く温かみのある話し声、ゆっくり明瞭な日本語"),
+    "m_middle": (1002, "落ち着いた中年男性の自然な話し声、はっきり聞き取りやすい日本語"),
+    "f_middle": (1004, "落ち着いた知的な大人の女性の自然な話し声、明瞭な日本語"),
+}
+SPEAKER = "irodori-speaker-v2-"
 
 
 def details():
@@ -69,7 +87,7 @@ def details():
                  size=sum(size for size, _ in files.values()),
                  purpose="Japanese speech" if name == "irodori" else "English speech",
                  license="MIT" if name == "irodori" else "Apache-2.0",
-                 path="~/.cache/orrery/voice/" + name + (("\n~/.cache/orrery/voice/" + SPEAKER) if name == "irodori" else ""))
+                 path="~/.cache/orrery/voice/" + name + (("\n~/.cache/orrery/voice/" + SPEAKER + "*") if name == "irodori" else ""))
             for name, (repo, revision, files) in MODELS.items()]
 
 
@@ -113,9 +131,10 @@ def generate_speaker(root, cwd, dest):
     binary = root / BIN / "irodori-cpu"
     weights = root / "irodori" / next(iter(MODELS["irodori"][2]))
     # This fixed reference never includes user or agent content. Keep both
-    # children in the installer process group for cancellation.
-    request = dict(type="synthesize", id="reference", voice="none", language="ja", seed=1004,
-                   instructions="落ち着いた大人の女性の自然な話し声、明瞭な日本語",
+    # children in the speaker preparation process group for cancellation.
+    seed, caption = REFERENCES[dest.name.removesuffix(".voice.gguf")]
+    request = dict(type="synthesize", id="reference", voice="none", language="ja", seed=seed,
+                   instructions=caption,
                    text="こんにちは。今日はいい天気ですね。これから作業の内容をわかりやすく、丁寧に説明します。")
     body = (json.dumps(request, ensure_ascii=False) + "\n").encode()
     audio = asyncio.run(run_worker(cwd, [binary, "worker", weights], body, own_group=False))
@@ -127,15 +146,15 @@ def generate_speaker(root, cwd, dest):
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
 
 
-def clear_speaker_stage(stage):
-    # Only the installer holding the cache lock owns this exact directory.
+def clear_speaker_stage(stage, filename):
+    # Only the process holding the cache lock owns this exact directory.
     if not os.path.lexists(stage):
         return
     setup.private(stage)
     fd = os.open(stage, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
     try:
         entries = set(os.listdir(fd))
-        if entries - {"reference.wav", VOICE_FILE, ".sha256"}:
+        if entries - {"reference.wav", filename, ".sha256"}:
             raise setup.UnsafeEnvironment("Unexpected speaker staging files")
         for name in entries:
             setup.check_entry(os.stat(name, dir_fd=fd, follow_symlinks=False))
@@ -146,16 +165,22 @@ def clear_speaker_stage(stage):
     stage.rmdir()
 
 
-def prepare_speaker(cache):
+def speaker_paths(root, key):
+    voice = VOICES[key]
+    return root / (SPEAKER + voice), voice + ".voice.gguf"
+
+
+def prepare_speaker(cache, key):
     root = cache.ROOT
-    target = root / SPEAKER
-    stage = root / ("." + SPEAKER + ".partial")
+    target, filename = speaker_paths(root, key)
+    stage = root / ("." + target.name + ".partial")
+    clear_speaker_stage(stage, filename)
     if not os.path.lexists(target):
         stage.mkdir(mode=0o700)
         try:
-            generate_speaker(root, stage, stage / VOICE_FILE)
+            generate_speaker(root, stage, stage / filename)
             (stage / "reference.wav").unlink(missing_ok=True)
-            digest = speaker_digest(cache, stage / VOICE_FILE)
+            digest = speaker_digest(cache, stage / filename)
             with (stage / ".sha256").open("xb") as marker:
                 os.fchmod(marker.fileno(), 0o600)
                 marker.write(digest)
@@ -163,10 +188,14 @@ def prepare_speaker(cache):
                 raise cache.UnsafeCache("Speaker already exists")
             stage.rename(target)
         finally:
-            clear_speaker_stage(stage)
+            clear_speaker_stage(stage, filename)
+    verify_speaker(cache, target, filename)
+
+
+def verify_speaker(cache, target, filename):
     setup.private(target)
     with cache.checked_file(target / ".sha256") as marker:
-        if marker.read(65) != speaker_digest(cache, target / VOICE_FILE):
+        if marker.read(65) != speaker_digest(cache, target / filename):
             raise cache.UnsafeCache("Speaker changed")
 
 
@@ -174,7 +203,12 @@ def prepare(cache, install):
     if not TOOLS:
         raise RuntimeError("Platform unavailable")
     with cache.installation_lock():
-        clear_speaker_stage(cache.ROOT / ("." + SPEAKER + ".partial"))
+        for voice in REFERENCES:
+            target = cache.ROOT / (SPEAKER + voice)
+            filename = voice + ".voice.gguf"
+            clear_speaker_stage(cache.ROOT / ("." + target.name + ".partial"), filename)
+            if os.path.lexists(target):
+                verify_speaker(cache, target, filename)
         missing = [name for name in (*MODELS, BIN) if not os.path.lexists(cache.ROOT / name)]
         env = setup.environment(cache.ROOT, "Phonon")
         installed = setup.installed(env, "Phonon")
@@ -185,18 +219,11 @@ def prepare(cache, install):
             setup.private(cache.model(name))
         if not installed:
             setup.build(env, "Phonon", lambda _: None)
-        prepare_speaker(cache)
         return speech_snapshot(cache.ROOT)
 
 
 def speech_snapshot(root, english=True):
     files = setup.speech_snapshot(root / BIN, root, MODELS, TOOLS)
-    speaker = root / SPEAKER
-    setup.private(speaker)
-    for name in (VOICE_FILE, ".sha256"):
-        info = (speaker / name).lstat()
-        setup.check_entry(info)
-        files.append((info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size))
     if not english:
         return files
     env = setup.environment(root, "Phonon")
@@ -223,8 +250,11 @@ import ptts
 
 request = json.loads(sys.stdin.buffer.readline())
 tts = ptts.TTS(sys.argv[1], lang="en", device="cpu", quant="q8_0")
-tts.add_voice("Preston", sys.argv[2])
-with tts.stream(request["text"], voice="Preston") as stream:
+voice = request["voice"]
+if voice not in ("Preston", "Edwin", "Easton", "Hadley", "Harper"):
+    raise ValueError("Unknown voice")
+tts.add_voice(voice, sys.argv[2])
+with tts.stream(request["text"], voice=voice) as stream:
     print(json.dumps(dict(type="ready", model=dict(sample_rate=stream.sample_rate))))
     for chunk in stream:
         pcm = (np.clip(chunk, -1, 1) * 32767).astype("<i2").tobytes()
@@ -235,7 +265,8 @@ print(json.dumps(dict(type="end")))
 """
 
 
-def speech_request(root, snapshot, sentence):
+def speech_request(root, snapshot, sentence, key="Preston"):
+    target, filename = speaker_paths(root, key)
     folder = root / BIN
     english = not re.search(r"[\u3040-\u30ff\u3400-\u9fff]", sentence)
     # Only the last snapshot entry describes the Phonon Python environment.
@@ -244,11 +275,15 @@ def speech_request(root, snapshot, sentence):
         raise setup.UnsafeEnvironment("Speech files changed")
     if english:
         python, _ = setup.runtime(setup.environment(root, "Phonon"), "Phonon")
-        voice = root / "Preston" / next(iter(MODELS["Preston"][2]))
+        voice = root / key / next(iter(MODELS[key][2]))
         args = [python, "-I", "-B", "-c", ENGLISH_WORKER, root / "Phonon", voice]
-        return args, (json.dumps({"text": sentence}) + "\n").encode()
+        return args, (json.dumps({"text": sentence, "voice": key}) + "\n").encode()
+    import voice_profiles as cache
+    if not os.path.lexists(target):
+        return None
+    verify_speaker(cache, target, filename)
     weights = root / "irodori" / next(iter(MODELS["irodori"][2]))
-    args = [folder / "irodori-cpu", "worker", weights, "--add-voice", f"default={root / SPEAKER / VOICE_FILE}"]
+    args = [folder / "irodori-cpu", "worker", weights, "--add-voice", f"default={target / filename}"]
     request = dict(type="synthesize", id="one", voice="default", language="ja", text=sentence)
     return args, (json.dumps(request, ensure_ascii=False) + "\n").encode()
 
@@ -292,19 +327,32 @@ async def exchange(child, body):
     return buf.getvalue()
 
 
-async def synthesize(root, cwd, snapshot, sentence):
-    request = await asyncio.to_thread(speech_request, root, snapshot, sentence)
+async def synthesize(root, cwd, snapshot, sentence, key="Preston"):
+    request = await asyncio.to_thread(speech_request, root, snapshot, sentence, key)
+    if request is None:
+        # Keep reference synthesis and encoding in a cancellable process group.
+        args = [sys.executable, "-B", "-s", str(Path(__file__).resolve()), "speaker"]
+        body = json.dumps([key, snapshot[:-1]]).encode()
+        await run_worker(cwd, args, body, speaker=True)
+        request = await asyncio.to_thread(speech_request, root, snapshot, sentence, key)
     return await run_worker(cwd, *request)
 
 
-async def run_worker(cwd, args, body, *, own_group=True):
+async def run_worker(cwd, args, body, *, own_group=True, speaker=False):
     env = dict(setup.clean_env(), HOME=str(cwd), HF_HUB_OFFLINE="1")
+    if speaker:
+        env = setup.clean_env()
     # Finish spawning even on immediate interruption, so the group always has an owner.
     spawn = asyncio.create_task(asyncio.create_subprocess_exec(
         *args, limit=MAX_LINE_BYTES, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL, cwd=cwd, env=env, start_new_session=own_group))
     try:
         child = await asyncio.shield(spawn)
+        if speaker:
+            await asyncio.wait_for(child.communicate(body), 185)
+            if child.returncode:
+                raise ValueError("Speaker preparation failed")
+            return
         return await asyncio.wait_for(exchange(child, body), 90)
     finally:
         child = await spawn
@@ -321,6 +369,13 @@ async def run_worker(cwd, args, body, *, own_group=True):
 def run():
     os.umask(0o077)
     import voice_profiles as cache
+    if sys.argv[1:] == ["speaker"]:
+        key, expected = json.load(sys.stdin)
+        with cache.installation_lock():
+            if speech_snapshot(cache.ROOT, False) != [tuple(row) for row in expected]:
+                raise setup.UnsafeEnvironment("Speech files changed")
+            prepare_speaker(cache, key)
+        return
     snapshot = prepare(cache, False)
     if snapshot is None:
         cache.emit(tts="install")
