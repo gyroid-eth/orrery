@@ -52,12 +52,13 @@
       ['JA / EN transcription · '+info.profile,info.repo+' · '+size+' GB · '+info.license],
       ['Hugging Face revision',info.revision],
       ...(info.speech||[]).map(m=>[m.name+' · '+m.purpose,
-        (m.size/1e9).toFixed(3)+' GB · '+m.license+'\n'+m.repo+'\n'+m.revision+'\n'+m.path]),
+        (m.size/1e6).toFixed(2)+' MB · '+m.license+'\n'+m.repo+'\n'+m.revision+'\n'+m.path]),
+      ...(info.english?[['English speech · '+info.english.join(' · '),info.english_env]]:[]),
       ...(info.runtime?[['Japanese speech · irodori-cpu 0.2.0',info.runtime]]:[]),
       ['Python packages',info.packages.join(' · ')],
       ['Model cache',info.model],
       ['Private environment',info.venv],
-      ['Data','Audio and transcription stay on this device. Text stays in the draft until sent. Auto-send and Converse send text to the selected provider. Converse speaks original Japanese replies even in Demo. English is text only.'],
+      ['Data','Audio and transcription stay on this device. Text stays in the draft until sent. Auto-send and Converse send text to the selected provider. Playback speaks original replies even in Demo.'],
       ['Remove','Close voice, then delete the model, speech and environment folders shown above.']
     ];
     for(const [label,value] of sections){
@@ -87,14 +88,14 @@
     dock.hidden=!live;
   }
 
-  el('Cancel').onclick=()=>{if(live?.talk)mode(live);else close();start.focus();};
+  el('Cancel').onclick=()=>{if(live?.talk)mode(live);else if(live?.playback)setPlayback(live,false);else close();start.focus();};
   el('Proceed').onclick=()=>{
     if(setup.hidden)return;
     dismiss();
     start.focus();
     if(!live)return begin(true);
     display('Preparing voice setup');
-    live.ws.send(live.talk?'tts:install':'install');
+    live.ws.send(live.preparing?'tts:install':'install');
   };
 
   function selected(converse=false){
@@ -178,7 +179,7 @@
     if(!session.speech)return;
     const speech=session.speech;
     session.speech=null;
-    if(session.talk)speech.source?.stop();else speechSynthesis.cancel();
+    speech.source?.stop();
     boundary(session,'barge_in');
     display('Listening');
   }
@@ -237,8 +238,8 @@
     dismiss();
     cancelDelivery(session);
     if(session.speech)interrupt(session);else boundary(session,'barge_in');
-    if(session.talk)session.ws.send('tts:off');
-    Object.assign(session,{target,talk:!!target,epoch:session.generation,preparing:!!target,playback:false,
+    if(session.playback)session.ws.send('tts:off');
+    Object.assign(session,{target,talk:!!target,epoch:session.generation,preparing:!!target,playback:!!target,
       recipient:target&&recipient(target),revision:promptRecipientRevision});
     paintMode(session);
     display(target?'Idle':'Listening');
@@ -267,26 +268,22 @@
   };
 
   function speechEvent(session,event){
-    if(!session.talk||event.epoch!==undefined&&event.epoch!==session.epoch)return;
+    if(!session.playback||event.epoch!==undefined&&event.epoch!==session.epoch)return;
     switch(event.tts){
-      case 'install':showSetup('Install Japanese voice · ~1.65 GB');break;
+      case 'install':showSetup('Install JA / EN voices · ~1.75 GB');break;
       case 'ready':session.preparing=false;display('Listening');break;
       case 'failed':fallback(session,'Local speech unavailable · Dictation');break;
-      case 'audio':
-        if(event.generation===session.generation&&session.speech)session.speech.caption=event.caption;
-        break;
-      case 'unavailable':
       case 'end':
         if(event.generation!==session.generation||!session.speech)return;
         session.speech=null;
         boundary(session,'playback_end');
-        display('Listening',event.tts==='unavailable'?'English voice unavailable · Read in Reader':'');
+        display('Listening');
     }
   }
 
   async function playSentence(session,data){
     const speech=session.speech;
-    if(!session.talk||!speech||data.byteLength<5||new DataView(data).getUint32(0)!==session.generation)return;
+    if(!speech||data.byteLength<5||new DataView(data).getUint32(0)!==session.generation)return;
     try{
       const buffer=await session.context.decodeAudioData(data.slice(4));
       if(session.speech!==speech||!valid(session))return;
@@ -298,7 +295,7 @@
         speech.source=null;
         session.ws.send('tts:next');
       };
-      display('Speaking',speech.caption);
+      display('Speaking');
       source.start();
     }catch{
       if(session.speech===speech&&live===session)fallback(session,'Playback unavailable · Dictation');
@@ -308,30 +305,11 @@
   function readAloud(session,text){
     if(!valid(session))return;
     session.ws.send('reply');
-    if(session.talk){
-      session.speech={};
-      boundary(session,'playback');
-      const excerpt=text.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
-      session.ws.send('tts:say:'+excerpt);
-      return;
-    }
-    if(!session.playback){display('Listening');return;}
-    const voice=window.speechSynthesis?.getVoices().find(v=>v.localService&&
-      v.lang.toLowerCase().startsWith(/[\u3040-\u30ff\u3400-\u9fff]/u.test(text)?'ja':'en'));
-    if(!voice){display('Listening');return;}
-    const utterance=new SpeechSynthesisUtterance(text.slice(0,1800));
-    utterance.voice=voice;
-    utterance.lang=voice.lang;
-    session.speech=utterance;
+    if(!session.playback||session.preparing){display('Listening');return;}
+    session.speech={};
     boundary(session,'playback');
-    utterance.onend=utterance.onerror=event=>{
-      if(live!==session||session.speech!==utterance)return;
-      session.speech=null;
-      boundary(session,'playback_end');
-      display(event.type==='error'?'Playback unavailable · Listening':'Listening');
-    };
-    display('Speaking',text);
-    try{speechSynthesis.speak(utterance);}catch{interrupt(session);}
+    const excerpt=text.slice(0,1800).replace(/[\uD800-\uDBFF]$/u,'');
+    session.ws.send('tts:say:'+excerpt);
   }
 
   function cancelDelivery(session){
@@ -566,13 +544,22 @@
     }
   }
 
+  function setPlayback(session,on){
+    dismiss();
+    if(!on){
+      if(session.speech)interrupt(session);
+      else boundary(session,'barge_in');
+    }
+    session.playback=session.preparing=on;
+    session.epoch=session.generation;
+    play.setAttribute('aria-pressed',String(on));
+    session.ws.send(on?'tts:on':'tts:off');
+    display(on?'Idle':'Listening');
+  }
+
   play.onclick=event=>{
     event.stopPropagation();
-    if(!live?.ready)return;
-    live.playback=!live.playback;
-    play.setAttribute('aria-pressed',String(live.playback));
-    if(live.playback)window.speechSynthesis?.getVoices();
-    else interrupt(live);
+    if(live?.ready&&!live.talk)setPlayback(live,!live.playback);
   };
   start.onclick=()=>{
     if(live||!setup.hidden){close();return;}

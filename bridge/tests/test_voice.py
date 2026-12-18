@@ -459,12 +459,11 @@ def test_direct_toggles_and_startup_cleanup(stall):
           assert.equal(get('voiceDict')['aria-pressed'],'true');
         }else{
           assert.equal(ws.sent.at(-1),'tts:say:PrivateFolder passed.');
-          emit({generation:2,tts:'audio',caption:'PrivateFolder passed.'});
           const data=new ArrayBuffer(8);
           new DataView(data).setUint32(0,2);
           ws.onmessage({data});
           await new Promise(setImmediate);
-          assert.equal(get('voiceCaption').textContent,'*** passed.');
+          assert.equal(get('voiceCaption').textContent,'');
           assert.equal(get('voiceStatus').textContent,'Speaking');
           if(route==='tab'){
             global.document.hidden=true;
@@ -489,6 +488,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         }
         click('Close');
       }else if(mode==='captions'){
+        ws.readyState=1;
         ws.onmessage({data:JSON.stringify({ready:'CPU-Light'})});
         let inputs=0;
         global.promptInput={value:'Draft',dispatchEvent:e=>{assert.equal(e.type,'input');inputs++}};
@@ -522,9 +522,17 @@ def test_direct_toggles_and_startup_cleanup(stall):
           assert.equal(get('voiceStatus').textContent,state);
           assert.equal(get('voiceCaption').textContent,text);
         };
-        let answer,spoken;
-        global.SpeechSynthesisUtterance=class{};
-        global.speechSynthesis={getVoices:()=>[],speak:u=>{spoken=u}};
+        let answer,source;
+        AudioContext.prototype.decodeAudioData=async()=>({});
+        AudioContext.prototype.createBufferSource=()=>source={connect(){},start(){},stop(){this.stopped=true}};
+        const emit=event=>ws.onmessage({data:JSON.stringify(event)});
+        const audio=async generation=>{
+          const data=new ArrayBuffer(8);
+          new DataView(data).setUint32(0,generation);
+          ws.onmessage({data});
+          await new Promise(setImmediate);
+          caption('Speaking');
+        };
         OrreryConversationSource.Source.prototype.read=async(name,{after})=>{
           if(!after)return {after:'start'};
           return new Promise(resolve=>{answer=resolve});
@@ -541,14 +549,20 @@ def test_direct_toggles_and_startup_cleanup(stall):
         };
         await turn();
         caption('Listening');
+        assert.ok(!ws.sent.includes('tts:on'));
         click('Play');
-        assert.equal(get('voiceSetup').hidden,true);
+        assert.equal(ws.sent.at(-1),'tts:on');
+        emit({tts:'install',epoch:1});
+        assert.equal(get('voiceSetup').hidden,false);
+        click('Proceed');
+        assert.equal(ws.sent.at(-1),'tts:install');
+        emit({tts:'ready',epoch:1});
         await turn();
-        caption('Listening');
-        speechSynthesis.getVoices=()=>[{localService:true,lang:'en-US'}];
-        await turn();
-        caption('Speaking','******* reply');
-        spoken.onend({type:'end'});
+        assert.equal(ws.sent.at(-1),'tts:say:**PrivateFolder** reply');
+        await audio(2);
+        source.onended();
+        assert.equal(ws.sent.at(-1),'tts:next');
+        emit({tts:'end',generation:2});
         caption('Listening');
         let submissions=0;
         global.sendPreparedPrompt=async()=>{submissions++;return []};
@@ -593,8 +607,11 @@ def test_direct_toggles_and_startup_cleanup(stall):
         assert.deepEqual(sent,['first','second']);
         reads[1].resolve(reply('second'));
         await new Promise(setImmediate);
-        caption('Speaking','reply second');
-        spoken.onend({type:'end'});
+        await audio(8);
+        get('voiceDock').onclick({target:{closest:()=>false}});
+        assert.ok(source.stopped);
+        assert.equal(ws.sent.at(-1),'barge_in');
+        caption('Listening');
         click('Close');
       }else if(mode==='setup'){
         const send=event=>ws.onmessage({data:JSON.stringify(event)});
@@ -626,7 +643,11 @@ def test_direct_toggles_and_startup_cleanup(stall):
           click('Play');
           assert.equal(get('voiceSetup').hidden,true);
           assert.equal(get('voicePlay')['aria-pressed'],'true');
-          click('Play');
+          ws.onmessage({data:JSON.stringify({tts:'install',epoch:0})});
+          assert.equal(get('voiceSetup').hidden,false);
+          click('Cancel');
+          assert.equal(ws.sent.at(-1),'tts:off');
+          assert.equal(get('voiceStatus').textContent,'Listening');
           assert.equal(get('voicePlay')['aria-pressed'],'false');
           click('Close');
           await click('Start');
@@ -679,6 +700,10 @@ def test_private_install_and_manifest(tmp_path, monkeypatch, profile):
     assert details["repo"] == repo and details["revision"] == revision
     assert details["size"] == sum(item[0] for item in files.values())
     assert all("==" in spec for spec in details["packages"])
+    assert "ptts==0.9.0" in details["english"]
+    assert "venv-Phonon-" in details["english_env"]
+    assert {item["name"] for item in details["speech"]} == {"Phonon", "Preston", "irodori"}
+    assert all("#sha256=" in wheel for wheel in voice_setup.PTTS_WHEELS.values())
     assert details["model"].startswith("~/") and details["venv"].startswith("~/")
     for doc in ("docs/voice.md", "docs/en/voice.md"):
         text = (Path(__file__).resolve().parents[2] / doc).read_text()
@@ -1068,6 +1093,8 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     def pin(data):
         return len(data), hashlib.sha256(data).hexdigest()
 
+    monkeypatch.setattr(voice_setup, "installed", lambda *_: True)
+    monkeypatch.setattr(voice_setup, "environment", lambda root, _: root)
     archive = io.BytesIO()
     executable = b"runtime"
     with tarfile.open(fileobj=archive, mode="w:gz") as tar:
@@ -1115,15 +1142,24 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     assert entry.exists()
 
 
+def test_dictation_details_without_speech_wheel(monkeypatch):
+    monkeypatch.setattr(voice_setup, "PLATFORM", "unsupported")
+    assert voice_profiles.details("CPU-Light")["profile"] == "CPU-Light"
+
+
 def test_speech_private_input(tmp_path, monkeypatch):
     import json
     import voice_tts as tts
-    monkeypatch.setattr(voice_setup, "speech_snapshot", lambda *_: [])
+    monkeypatch.setattr(tts, "speech_snapshot", lambda *_: [])
+    monkeypatch.setattr(voice_setup, "runtime", lambda *_: (sys.executable, {}))
     japanese = "非公開の返信です。"
     args, body = tts.speech_request(tmp_path, [], japanese)
     assert japanese not in str(args)
     assert json.loads(body)["text"] == japanese
-    assert tts.speech_request(tmp_path, [], "Private English reply.") is None
+    english = "Private English reply."
+    args, body = tts.speech_request(tmp_path, [], english)
+    assert english not in str(args) and json.loads(body)["text"] == english
+    assert tts.ENGLISH_WORKER in args
 
 
 @pytest.mark.parametrize("stop", ["barge_in", "tts:off"])
@@ -1138,12 +1174,15 @@ def test_converse_gateway_interrupt_and_limits(monkeypatch, tmp_path, stop):
         children = []
         spawn = asyncio.create_subprocess_exec
         marker = tmp_path / "locked"
-        monkeypatch.setattr(voice_setup, "speech_snapshot", lambda *_: [])
+        import voice_tts as tts
+        monkeypatch.setattr(tts, "speech_snapshot", lambda *_: [])
+        monkeypatch.setattr(voice_setup, "runtime", lambda *_: (sys.executable, {}))
 
         async def fixture(*args, **kwargs):
             if "launch" in args:
                 script = 'import time;print(\'{"ready":"CPU-Light"}\');time.sleep(20)'
-            elif "worker" in args:
+            elif "worker" in args or tts.ENGLISH_WORKER in args:
+                assert "English." not in str(args) + str(kwargs["env"])
                 assert kwargs["start_new_session"]
                 assert "非公開" not in str(args) + str(kwargs["env"])
                 script = """
@@ -1157,7 +1196,7 @@ if text=="非公開":
             lock.flush()
         time.sleep(20)
     sys.exit(1)
-print(json.dumps(dict(type="ready",model=dict(sample_rate=48000))))
+print(json.dumps(dict(type="ready",model=dict(sample_rate=24000 if text.isascii() else 48000))))
 print(json.dumps(dict(type="chunk",pcm="AAAAAA==")))
 print(json.dumps(dict(type="end")))
 """
@@ -1204,22 +1243,20 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
                 await enable()
             await ws.send_str("playback")
             await ws.send_str("tts:say:" + "あ" * 1800)
-            event = await asyncio.wait_for(ws.receive_json(), 1.5)
-            assert event["caption"] == "あ" * 180
-            audio = await ws.receive_bytes()
+            audio = await asyncio.wait_for(ws.receive_bytes(), 1.5)
             assert audio[:8] == (3).to_bytes(4, "big") + b"RIFF"
             assert stalled.returncode is not None
             with marker.open() as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             await ws.send_str("tts:say:English. 確認。 English. 次です。")
-            for caption in ("確認。", "次です。"):
-                assert (await ws.receive_json())["caption"] == caption
-                assert (await ws.receive_bytes())[4:8] == b"RIFF"
+            for rate in (24000, 48000, 24000, 48000):
+                data = await ws.receive_bytes()
+                assert int.from_bytes(data[28:32], "little") == rate
                 await ws.send_str("tts:next")
             assert (await ws.receive_json())["tts"] == "end"
             for text in ("x" * 1800, "x" * 1798 + "\U0001f600"):
                 await ws.send_str("tts:say:" + text)
-                assert (await ws.receive_json())["tts"] == "unavailable"
+                assert (await ws.receive_bytes())[4:8] == b"RIFF"
             if stop == "barge_in":
                 await ws.send_str("tts:say:" + "x" * 1799 + "\U0001f600")
                 assert (await ws.receive()).type == WSMsgType.CLOSE

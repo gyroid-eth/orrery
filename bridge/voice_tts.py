@@ -6,7 +6,6 @@ import io
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import signal
 import wave
@@ -20,6 +19,16 @@ import voice_setup as setup
 MODELS = {
     "irodori": ("sakasegawa/Irodori-TTS-v5-Small-MF-GGUF", "6b7f6db8ff613a2c176af66abca74abef3164246", {
         "Irodori-TTS-1.3B-MF-v5-Q8_0.gguf": (1647491296, "4f490910588f6ca63165a397c822f7435d438830bbcbb68b36682c96b163d507"),
+    }),
+    "Phonon": ("gradium/phonon-31m-en", "0a1604157a6c659480e779361a61f809451d0d49", {
+        "config.json": (4634, "b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85"),
+        "default-voice.safetensors": (256136, "dc537478eaadc1a5257fcda2e3501ab81e14c111a5d95a5838f350db2afd0f1a"),
+        "generation_config.json": (220, "ffb086e8f531b10a43bfd17a56069f90b649171a55aae98b5e9a28c8411cffc0"),
+        "model.q8.gguf": (64512352, "a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae"),
+        "tokenizer.json": (277967, "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936"),
+    }),
+    "Preston": ("gradium/phonon-voices", "48cc4f312168a83651a71485b58640f09ad4bc36", {
+        "qIxlZ7Ei8KvWlyQH.safetensors": (256136, "6e04b84d3ae8751b22bca0a4f63936f9cb648f4f2182b2d0788071ea1c0b68a1"),
     }),
 }
 
@@ -44,7 +53,7 @@ RUNTIMES = {
     },
 }
 
-PLATFORM = sys.platform + "-" + platform.machine().lower().replace("aarch64", "arm64")
+PLATFORM = setup.PLATFORM
 TOOLS = RUNTIMES.get(PLATFORM, {})
 BIN = "speech-" + PLATFORM + "-0.2.0"
 
@@ -52,8 +61,8 @@ BIN = "speech-" + PLATFORM + "-0.2.0"
 def details():
     return [dict(name=name, repo=repo, revision=revision,
                  size=sum(size for size, _ in files.values()),
-                 purpose="Japanese speech",
-                 license="MIT",
+                 purpose="Japanese speech" if name == "irodori" else "English speech",
+                 license="MIT" if name == "irodori" else "Apache-2.0",
                  path="~/.cache/orrery/voice/" + name)
             for name, (repo, revision, files) in MODELS.items()]
 
@@ -89,12 +98,23 @@ def prepare(cache, install):
         raise RuntimeError("Platform unavailable")
     with cache.installation_lock():
         missing = [name for name in (*MODELS, BIN) if not os.path.lexists(cache.ROOT / name)]
-        if missing and not install:
+        env = setup.environment(cache.ROOT, "Phonon")
+        installed = setup.installed(env, "Phonon")
+        if (missing or not installed) and not install:
             return None
-        folder = binaries(cache)
+        binaries(cache)
         for name in MODELS:
             setup.private(cache.model(name))
-        return setup.speech_snapshot(folder, cache.ROOT, MODELS, TOOLS)
+        if not installed:
+            setup.build(env, "Phonon", lambda _: None)
+        return speech_snapshot(cache.ROOT)
+
+
+def speech_snapshot(root):
+    files = setup.speech_snapshot(root / BIN, root, MODELS, TOOLS)
+    env = setup.environment(root, "Phonon")
+    setup.private(env)
+    return files + [(setup.tree_hash(env, metadata_only=True).hex(),)]
 
 
 def sentences(text):
@@ -108,17 +128,35 @@ def sentences(text):
                 yield sentence
 
 
-def speakable(sentence):
-    return re.search(r"[\u3040-\u30ff\u3400-\u9fff]", sentence)
+# Run in the verified environment with isolated imports. Only stdin contains text.
+ENGLISH_WORKER = """
+import base64, json, sys
+import numpy as np
+import ptts
+
+request = json.loads(sys.stdin.buffer.readline())
+tts = ptts.TTS(sys.argv[1], lang="en", device="cpu", quant="q8_0")
+tts.add_voice("Preston", sys.argv[2])
+with tts.stream(request["text"], voice="Preston") as stream:
+    print(json.dumps(dict(type="ready", model=dict(sample_rate=stream.sample_rate))))
+    for chunk in stream:
+        pcm = (np.clip(chunk, -1, 1) * 32767).astype("<i2").tobytes()
+        for i in range(0, len(pcm), 96000):
+            data = base64.b64encode(pcm[i:i+96000]).decode()
+            print(json.dumps(dict(type="chunk", pcm=data)), flush=True)
+print(json.dumps(dict(type="end")))
+"""
 
 
 def speech_request(root, snapshot, sentence):
     folder = root / BIN
-    if setup.speech_snapshot(folder, root, MODELS, TOOLS) != snapshot:
+    if speech_snapshot(root) != snapshot:
         raise setup.UnsafeEnvironment("Speech files changed")
-    # ptts 0.9 requires a positional transcript. Never expose it to process listings.
-    if not speakable(sentence):
-        return None
+    if not re.search(r"[\u3040-\u30ff\u3400-\u9fff]", sentence):
+        python, _ = setup.runtime(setup.environment(root, "Phonon"), "Phonon")
+        voice = root / "Preston" / next(iter(MODELS["Preston"][2]))
+        args = [python, "-I", "-B", "-c", ENGLISH_WORKER, root / "Phonon", voice]
+        return args, (json.dumps({"text": sentence}) + "\n").encode()
     weights = root / "irodori" / next(iter(MODELS["irodori"][2]))
     args = [folder / "irodori-cpu", "worker", weights]
     request = dict(type="synthesize", id="one", voice="none", text=sentence)
@@ -142,11 +180,12 @@ async def exchange(child, body):
     await child.stdin.drain()
     child.stdin.close()
     ready = await read_event(child.stdout)
-    if ready["type"] != "ready" or ready["model"]["sample_rate"] != 48000:
+    rate = ready["model"]["sample_rate"]
+    if ready["type"] != "ready" or rate not in (24000, 48000):
         raise ValueError("Unexpected worker format")
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wav:
-        wav.setparams((1, 2, 48000, 0, "NONE", ""))
+        wav.setparams((1, 2, rate, 0, "NONE", ""))
         while True:
             event = await read_event(child.stdout)
             if event["type"] == "end" and wav.getnframes():
@@ -164,9 +203,7 @@ async def exchange(child, body):
 
 
 async def synthesize(root, cwd, snapshot, sentence):
-    request = speech_request(root, snapshot, sentence)
-    if request is None:
-        return None
+    request = await asyncio.to_thread(speech_request, root, snapshot, sentence)
     args, body = request
     env = dict(setup.clean_env(), HOME=str(cwd), HF_HUB_OFFLINE="1")
     # Finish spawning even on immediate interruption, so the group always has an owner.
@@ -186,6 +223,7 @@ async def synthesize(root, cwd, snapshot, sentence):
 
 
 def run():
+    os.umask(0o077)
     import voice_profiles as cache
     snapshot = prepare(cache, False)
     if snapshot is None:

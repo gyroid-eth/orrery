@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import stat
@@ -11,11 +12,25 @@ import subprocess
 import sys
 import tempfile
 
+PLATFORM = sys.platform + "-" + platform.machine().lower().replace("aarch64", "arm64")
+PTTS_WHEELS = {
+    "darwin-arm64": (
+        "https://files.pythonhosted.org/packages/4e/87/bd532005832a840d128da8e37b9a9bc8aa4601f1e7fac4884254fb370b42/ptts-0.9.0-cp39-abi3-macosx_11_0_arm64.whl"
+        "#sha256=44a688dfe9ad897edc86a5fba84c531483a524e36993f352b3221bd256e4f894"),
+    "linux-arm64": (
+        "https://files.pythonhosted.org/packages/70/2d/e8425e11975a61c00b8684ff1acd9aaebc484aaa8bbda3a83fb0ad7db92d/ptts-0.9.0-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl"
+        "#sha256=98e38a947b3b70cc69b4a735c019994a7b5ae1d5a349c824021c06f7b6326d24"),
+    "linux-x86_64": (
+        "https://files.pythonhosted.org/packages/cf/1f/5dc6c59b55e55a9682eccf5ea2669b7cd38e8bcc1afb217be4c2cd832d2d/ptts-0.9.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+        "#sha256=f6c214d54e3926f6ced0b69cc2eeed6f995f98df8926e3ef08ca735e2c199ec0"),
+}
+
 WSL_LIB = Path("/usr/lib/wsl/lib")
 BASE = Path(sys._base_executable).resolve()
 VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
 NUMPY = "numpy==2.2.6" if sys.version_info < (3, 14) else "numpy==2.3.5"
 PACKAGES = {
+    "Phonon": ("ptts==0.9.0", NUMPY),
     "MLX": ("mlx-whisper==0.4.3", NUMPY),
     "CPU-Light": ("faster-whisper==1.2.1", NUMPY),
 }
@@ -47,7 +62,10 @@ def private(path):
 
 
 def fingerprint(profile):
-    return json.dumps(PACKAGES[profile]).encode()
+    specs = PACKAGES[profile]
+    if profile == "Phonon":
+        specs += (PTTS_WHEELS.get(PLATFORM),)
+    return json.dumps(specs).encode()
 
 
 def environment(root, profile):
@@ -90,13 +108,13 @@ def runtime(folder, profile):
 
 def digest(path):
     result = hashlib.sha256()
-    with path.open("rb") as src:
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as src:
         while block := src.read(1024 * 1024):
             result.update(block)
     return result.digest()
 
 
-def tree_hash(folder):
+def tree_hash(folder, *, metadata_only=False):
     # Only the two standard interpreter aliases and lib64 may be links.
     result = hashlib.sha256()
     aliases = {"lib64": "lib", "bin/python3": "python", "bin/python" + VERSION: "python"}
@@ -114,7 +132,10 @@ def tree_hash(folder):
                 visit(path)
             else:
                 check_entry(info)
-                result.update(digest(path))
+                if metadata_only:
+                    result.update(str((info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size)).encode())
+                else:
+                    result.update(digest(path))
     visit(folder)
     return result.digest()
 
@@ -181,7 +202,9 @@ class AcceleratorLoadError(RuntimeError):
 def probe(folder, profile, cwd):
     python, env = runtime(folder, profile)
     imports = "import numpy\n"
-    if profile != "MLX":
+    if profile == "Phonon":
+        imports += "import ptts\n"
+    elif profile != "MLX":
         imports += "import faster_whisper\n"
     accelerator = "import mlx_whisper"
     if profile == "CUDA":
@@ -227,7 +250,8 @@ def build(folder, profile, progress):
         if digest(python) != digest(BASE):
             raise UnsafeEnvironment("Unexpected interpreter")
         progress("Installing speech packages")
-        subprocess.run([*install, "--only-binary", ":all:", *PACKAGES[profile]],
+        packages = (PTTS_WHEELS[PLATFORM], NUMPY) if profile == "Phonon" else PACKAGES[profile]
+        subprocess.run([*install, "--only-binary", ":all:", *packages],
                        env=env, cwd=cwd, check=True, stdout=subprocess.DEVNULL, timeout=1800)
         # uv leaves an empty shared lock with mode 0666 even under a private umask.
         if uv:

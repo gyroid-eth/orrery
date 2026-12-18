@@ -135,7 +135,8 @@ def model(profile):
     staging = Path(tempfile.mkdtemp(dir=ROOT, prefix=profile + "-", suffix=".partial"))
     base = f"https://huggingface.co/{repo}/resolve/{revision}/"
     for name, entry in required.items():
-        with urllib.request.urlopen(base + name, timeout=45) as src, (staging / name).open("xb") as dest:
+        source = "voices/" + name if profile == "Preston" else name
+        with urllib.request.urlopen(base + source, timeout=45) as src, (staging / name).open("xb") as dest:
             os.fchmod(dest.fileno(), 0o600)
             verify(src, entry, dest)
     with (staging / ".revision").open("xb") as marker:
@@ -198,6 +199,8 @@ def details(profile):
     repo, revision, required = MANIFEST[profile]
     return {
         "profile": profile, "repo": repo, "revision": revision,
+        "english": setup.PACKAGES["Phonon"],
+        "english_env": "~/.cache/orrery/voice/" + setup.environment(ROOT, "Phonon").name,
         "speech": voice_tts.details(), "runtime": "~/.cache/orrery/voice/" + voice_tts.BIN,
         "size": sum(size for size, _ in required.values()),
         "license": "Whisper MIT · conversion unspecified" if profile == "MLX" else "MIT",
