@@ -293,7 +293,7 @@
       for(;node;node=walker.nextNode()){
         if(!range.intersectsNode(node))continue;
         // Voice turns copy the displayed transcript, including Demo redactions.
-        const kept=!node.parentElement?.closest?.('.conversation-voice')&&originals.get(node);
+        const kept=!node.parentElement?.closest?.('[data-demo-copy-masked]')&&originals.get(node);
         const from=node===range.startContainer?range.startOffset:0;
         const to=node===range.endContainer?range.endOffset:node.nodeValue.length;
         if(to<=from)continue;

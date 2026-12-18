@@ -18985,7 +18985,12 @@ promptInput.addEventListener('keydown',e=>{
     e.preventDefault();
     if(!promptSendMenu.hidden){closePromptSendMenu();return;}
     if(menuOpen){closeSlashMenu();return;}
-    if(refreshVoiceFold){document.getElementById('voiceFold').focus({preventScroll:true});refreshVoiceFold();return;}
+    if(refreshVoiceFold){
+      refreshVoiceFold();
+      const fold=document.getElementById('voiceFold');
+      (fold.hidden?document.getElementById('voiceTalk'):fold).focus({preventScroll:true});
+      return;
+    }
     if(promptRecipients&&typeof promptRecipients.hasRemote==='function'&&promptRecipients.hasRemote())return;
     sendInterrupt();return;
   }

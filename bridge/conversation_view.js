@@ -531,7 +531,8 @@
          root.OrreryConversationMotion?.promptAuthor(clean,agent,(getContext()||{}).parent_agent))return result;
       return {body:clean,reference,voice:true};
     }
-    function markVoice(content,at){
+    function markVoice(row,content,at){
+      row.dataset.demoCopyMasked='';
       content.classList.add('conversation-voice');
       const button=document.createElement('button');
       button.className='conversation-voice-source';button.type='button';
@@ -627,7 +628,7 @@
             label.innerHTML='<span class="conversation-submission-mark" aria-hidden="true"></span><span class="conversation-submission-state"></span><span class="conversation-submission-recipient"></span>';
             const note=document.createElement('div');note.className='conversation-submission-note';
             wash.append(text,more);
-            if(item.voice)markVoice(wash,item.at);
+            if(item.voice)markVoice(row,wash,item.at);
             addSubmissionAttachments(row,wash,item.attachments);wash.append(label,note);
           }
           const elapsed=Date.now()-item.at,state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
@@ -1514,6 +1515,7 @@
     }
     function node(event,{article=document.createElement('article'),live=false}={}){
       article.replaceChildren();article.className='conversation-event';
+      delete article.dataset.demoCopyMasked;
       if(live)article.classList.add('conversation-live');else article.dataset.eventId=event.id;
       article.dataset.role=event.role;article.dataset.kind=event.kind;
       if(event.step_turn){article.hidden=true;return article;}
@@ -1598,7 +1600,7 @@
         content.appendChild(text);
       }
       if(live)return article;
-      if(voice)markVoice(content,event.ts);
+      if(voice)markVoice(article,content,event.ts);
       if(human)showRecordedBroadcast(article,broadcasted.get(recordKey(event))||0);
       if(event.truncated){const note=document.createElement('div');note.className='conversation-truncated';note.textContent='Long message shortened in this reader.';article.appendChild(note);}
       const target=article.querySelector('.conversation-text')||byline;

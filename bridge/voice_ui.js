@@ -670,7 +670,9 @@
   dock.onclick=event=>{if(live&&!event.target.closest('#voicePicker,#voiceDetails,#voiceInfo'))interrupt(live);};
   window.addEventListener('keydown',event=>{
     if(event.key==='Escape'&&event.target.closest?.('.conversation-voice-source[aria-expanded=true]'))return;
-    if(live?.talk&&setup.hidden&&options.hidden){
+    if(event.key==='Escape'&&(event.isComposing||event.keyCode===229||
+       (event.target===promptInput&&promptComposing)))return;
+    if(bar&&refreshVoiceFold&&setup.hidden&&options.hidden){
       if(event.target===promptInput||event.target.closest?.('.conversation-reply-edit'))return;
       if(dock.hasAttribute('data-folded')&&!event.defaultPrevented&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
          (event.target===document.body||event.target===fold||event.target===el('Talk'))&&

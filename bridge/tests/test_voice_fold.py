@@ -13,11 +13,11 @@ def test_voice_display(cockpit, request):
     js, wait = open_agents_fixture(cockpit, {"Example": "codex"})
     messages = [
         "Fixture Person review" + TAG,
-        "Quoted" + TAG + " here",
+        "Fixture Person quoted" + TAG + " here",
         "[Sticker] Question" + TAG,
         "Unfinished" + TAG[:-1],
         "Wrong" + TAG.replace("675e", "675E"),
-        'Reference: Example · user | Recorded message: 1 | Quote: "Original" | Reply: Answer' + TAG,
+        'Reference: Example · user | Recorded message: 1 | Quote: "Original Fixture Person" | Reply: Answer' + TAG,
         "<bash-input>pwd</bash-input>" + TAG,
         "Another" + TAG,
         "Mail" + TAG,
@@ -50,9 +50,25 @@ def test_voice_display(cockpit, request):
         (!OrreryDemo.on||!copied.includes('Fixture Person'));
     })()""")
     js("""document.dispatchEvent(new CustomEvent('oc:prompt-sending',{detail:{
-      name:'Example',attemptId:'test',text:""" + json.dumps(messages[0]) + """}}))""")
+      name:'Example',attemptId:'test',text:""" + json.dumps(messages[5]) + """}}))""")
     wait("!!document.querySelector('.conversation-submission .conversation-voice-source')")
     assert not js("document.querySelector('.conversation-submission').textContent.includes('[Voice')")
+
+    if js("OrreryDemo.on"):
+        wait("!document.querySelector('.conversation-submission').textContent.includes('Fixture Person')")
+        js("""window.copyRow=selector=>{
+          const row=document.querySelector(selector), range=document.createRange();
+          range.selectNodeContents(row);
+          const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+          const data=new DataTransfer();
+          row.dispatchEvent(new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true}));
+          return data.getData('text/plain')||String(selection);
+        }""")
+        for selector in ('.conversation-event.conversation-has-reference', '.conversation-submission'):
+            copied = js("copyRow(" + json.dumps(selector) + ")")
+            assert "Original" in copied and "Answer" in copied
+            assert "Fixture Person" not in copied and "[Voice" not in copied
+        assert "Fixture Person quoted" in js("copyRow('[data-event-id=\"2\"]')")
 
 
 def test_fold_controls(cockpit):
@@ -77,18 +93,24 @@ window.WebSocket=class extends NativeSocket{
      if(s==='tts:on')queueMicrotask(()=>emit({tts:'ready'}));
    }};
    const emit=value=>ws.onmessage({data:JSON.stringify(value)});
-   queueMicrotask(()=>{ws.onopen();emit({ready:'CPU-Light'})});
+   window.finishStartup=()=>emit({ready:'CPU-Light'});queueMicrotask(()=>ws.onopen());
    return ws;
  }
 };
 captureComposerTarget=()=>({session:'Example',incarnation:'fixture'});
 currentAgentNamed=()=>({name:'Example',program:'codex',provider:'local',running:true});
 document.getElementById('voiceStart').click();""")
-    wait("voiceStatus.textContent==='Listening'")
+    wait("typeof finishStartup==='function'")
     js("voiceTalk.click()")
     folded = "voiceDock.hasAttribute('data-folded')"
     wait(folded)
-    js("window.originalField=promptInput;voiceFold.focus()")
+    js("""window.originalField=promptInput;promptInput.focus();
+        promptInput.dispatchEvent(new CompositionEvent('compositionstart'))""")
+    assert js("promptInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))")
+    assert js("document.activeElement===promptInput&&!voiceDock.hidden&&voiceTalk.getAttribute('aria-pressed')==='true'")
+    js("""promptInput.dispatchEvent(new CompositionEvent('compositionend'));promptInput.blur();finishStartup()""")
+    wait("voiceStatus.textContent==='Listening'&&Date.now()-promptComposedAt>=75")
+    js("voiceFold.focus()")
 
     def key(name, code, text=""):
         client.call("Input.dispatchKeyEvent", type="keyDown", key=name, windowsVirtualKeyCode=code, text=text)
@@ -103,7 +125,8 @@ document.getElementById('voiceStart').click();""")
         assert js("document.activeElement===voiceFold")
     key("a", 65, "a")
     assert js("promptInput.value") == "a"
-    js("promptInput.blur()")
+    key("Escape", 27)
+    assert js("promptInput.value==='a'&&document.activeElement===voiceTalk&&voiceTalk.offsetWidth>0")
     assert not js(folded)
     js("""promptInput.value='';promptInput.dispatchEvent(new Event('input'));
         promptInput.dispatchEvent(new CompositionEvent('compositionstart'))""")
