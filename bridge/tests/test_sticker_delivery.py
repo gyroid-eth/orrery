@@ -783,7 +783,8 @@ def test_signed_screen_probe(monkeypatch, tmp_path):
     asyncio.run(scenario())
 
 
-def test_peer_sticker_reply_pins_and_refusals():
+@pytest.mark.parametrize("instance", ["a"*32, "abcdef01-2345-4678-9abc-def012345678"])
+def test_peer_sticker_reply_pins_and_refusals(instance):
     import shutil
     import subprocess
 
@@ -804,7 +805,7 @@ def test_peer_sticker_reply_pins_and_refusals():
     ])
     script = r"""
 const assert=require('node:assert/strict');
-const instance='a'.repeat(32);
+const instance='""" + instance + r"""';
 const machine={peer_id:'Lab',id:'peer-Lab',mail_instance_id:instance,slug:'lab',isLocal:false,
   connection:{state:'connected',directory_stale:false}};
 const agent={name:'Example',peer_id:'Lab',machine_id:machine.id,mail_instance_id:instance,isLocal:false,agent_id:'3',running:true};
@@ -837,9 +838,11 @@ async function fetch(url,opts){
 """ + code + r"""
 (async()=>{
   const p={requestId:'display',peerSender:'Example@Lab',question:'Original?'};
-  machine.mail_instance_id=agent.mail_instance_id=machine.id;
+  for(const invalid of [machine.id,'peer-wsl',instance.toUpperCase(),instance.slice(1),instance+'0','g'+instance.slice(1),'legacy']){
+    machine.mail_instance_id=agent.mail_instance_id=invalid;
+    assert.equal(await peerStickerPin(p.peerSender,3),null);
+  }
   assert.equal(peerStickerTarget({peerSender:p.peerSender}).agent,agent);
-  assert.equal(await peerStickerPin(p.peerSender,3),null);
   machine.mail_instance_id=agent.mail_instance_id=instance;
   agent.machine_id=instance;
   assert.equal(await peerStickerPin(p.peerSender,3),null);

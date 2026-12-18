@@ -279,7 +279,7 @@ def test_peer_sticker_reader(cockpit):
     # Upgrade the live snapshot while the old peer's Reader tab is open.
     # The machine key stays stable, while relay targets use the real Mail ID.
     assert js("""(async()=>{
-      const instance='b'.repeat(32),peerSender='Example@Lab';
+      const instance='abcdef01-2345-4678-9abc-def012345678',peerSender='Example@Lab';
       if(await peerStickerPin(peerSender,2))return 'legacy identity accepted';
       const nextMachine={...machineFixture,mail_instance_id:instance};
       const nextAgent={...agentFixture,mail_instance_id:instance,party_key:'v1:'+instance+':2',
@@ -314,7 +314,7 @@ def test_peer_sticker_reader(cockpit):
       const probe=await macPeerStickerReply({requestId:id,peerSender,question:'Review?'});
       return [probe.status,ready,calls,targets,OrreryDemo.on];
     })()""") == ["ready", ["s" + "a"*32], ["terminal", "targets", "preview"],
-                 [{"epoch": "epoch", "name": "Example", "mail_instance_id": "b"*32, "mail_agent_id": 2}], True]
+                 [{"epoch": "epoch", "name": "Example", "mail_instance_id": "abcdef01-2345-4678-9abc-def012345678", "mail_agent_id": 2}], True]
 
 
 def test_native_dismiss_waits_for_durable_removal(cockpit):
