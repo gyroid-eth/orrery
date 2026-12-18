@@ -1113,7 +1113,12 @@
   .ghostty-action:disabled{opacity:.45;cursor:wait}
   /* terminal stage: existing termhosts move between single view and split cells */
   .screen{--prompt-height:112px}
-  #voiceDock:not([hidden]){display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0;min-height:0;
+  #voiceSession:not([hidden]),#voiceConsent:not([hidden]){display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0}
+  #voiceConsent{flex-wrap:wrap;color:var(--ink);line-height:1.45}
+  #voiceNote{flex:1 1 275px;overflow-wrap:anywhere}
+  #voiceConsent button{width:auto;padding:0 12px;font:inherit}
+  #voiceCancel{margin-left:auto}
+  #voiceDock:not([hidden]){display:flex;flex-direction:column;gap:var(--oc-head-gap);min-width:0;min-height:0;
     padding:8px var(--oc-pane-pad);margin:0 0 8px;background:var(--panel-2);border:1px solid var(--amber-glow);
     color:var(--amber);border-radius:12px;font:13px var(--rail-sans)}
   #voiceDock[data-speaking]{cursor:pointer}
@@ -2227,6 +2232,12 @@
         </div>
         <div class="promptbar">
           <div id="voiceDock" hidden>
+            <div id="voiceConsent" hidden role="group" aria-labelledby="voiceNote">
+              <span id="voiceNote"></span>
+              <button id="voiceCancel" type="button" class="oc-btn oc-btn--quiet oc-btn--l">Cancel</button>
+              <button id="voiceAllow" type="button" class="oc-btn oc-btn--primary oc-btn--l">Allow</button>
+            </div>
+            <div id="voiceSession">
             <div id="voiceBody">
               <div id="voiceLine"><span id="voiceStatus" role="status"></span>
                 <canvas id="voiceWave" width="360" height="52" aria-hidden="true"></canvas>
@@ -2238,6 +2249,7 @@
             </button>
             <button id="voiceStop" type="button" class="oc-btn oc-btn--primary oc-btn--l" title="Interrupt reply" aria-label="Interrupt reply" hidden>■</button>
             <button id="voiceClose" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Close voice" aria-label="Close voice">×</button>
+            </div>
           </div>
           <div class="prompt-card">
             <textarea id="promptInput" rows="1" placeholder="Write a message" aria-label="Message draft" title="Enter to send. Shift+Enter for a new line. Up for history. / for skills. @ for recipients. Esc to stop."></textarea>

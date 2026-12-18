@@ -233,12 +233,12 @@ def test_untrusted_cache(monkeypatch, tmp_path, entry, mode, capsys):
         assert external.exists() and path.is_symlink()
 
 
-@pytest.mark.parametrize("stall", ["ticket", "socket"])
-def test_startup_deadline_releases_devices(stall):
+@pytest.mark.parametrize("stall", ["ticket", "socket", "connect", "consent"])
+def test_inline_consent_and_startup_cleanup(stall):
     script = """
     const assert=require('node:assert/strict');
     const controls={};
-    const get=id=>controls[id]??={setAttribute(){},toggleAttribute(){},getContext:()=>({clearRect(){}})};
+    const get=id=>controls[id]??={focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},getContext:()=>({clearRect(){}})};
     let deadline,stopped=false,closed=false,socketClosed=false;
     global.window=global;
     global.document={getElementById:get};
@@ -248,7 +248,11 @@ def test_startup_deadline_releases_devices(stall):
     global.getComputedStyle=()=>({color:'white'});
     global.setTimeout=callback=>{deadline=callback;return 1};
     global.showToast=()=>{};
-    global.confirm=()=>true;
+    global.confirm=()=>false;
+    const saved=new Map();
+    global.localStorage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
+    const mode=process.argv[1];
+    let ws,requests=0;
     global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
     global.OrreryConversationSource={Source:class{}};
     global.loadCockpitAsset=async()=>{};
@@ -260,22 +264,52 @@ def test_startup_deadline_releases_devices(stall):
     global.sameSteerTarget=()=>true;
     global.AudioContext=class{
       audioWorklet={addModule:async()=>{}};
+      createMediaStreamSource(){
+        return {connect(){if(mode==='connect')throw Error('disconnected')}};
+      }
       async resume(){}
       async close(){closed=true}
     };
-    global.AudioWorkletNode=class{port={};disconnect(){}};
+    global.AudioWorkletNode=class{port={};connect(){}disconnect(){}};
     const track={stop(){stopped=true}};
     Object.defineProperty(global,'navigator',{value:{mediaDevices:{
-      getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})
+      getUserMedia:async()=>{requests++;return {getTracks:()=>[track],getAudioTracks:()=>[track]}}
     }}});
     const ticket=process.argv[1]==='ticket';
     global.fetch=async()=>ticket?new Promise(()=>{}):{ok:true,json:async()=>({ticket:'sample'})};
-    global.WebSocket=class{close(){socketClosed=true}};
+    global.WebSocket=class{constructor(){ws=this}close(){socketClosed=true}};
     require('./voice_ui.js');
-    get('voiceStart').onclick();
-    setImmediate(()=>{
+    const click=name=>get('voice'+name).onclick({stopPropagation(){}});
+    click('Start');
+    assert.equal(get('voiceConsent').hidden,false);
+    click('Cancel');
+    assert.ok(get('voiceDock').hidden&&!saved.size&&!requests);
+    click('Start');
+    click('Allow');
+    assert.equal(saved.size,1);
+    setImmediate(async()=>{
+      assert.equal(requests,1);
       assert.equal(stopped,false);
-      deadline();
+      if(mode==='connect'||mode==='consent'){
+        ws.onmessage({data:JSON.stringify({ready:'CPU-Light'})});
+        if(mode==='consent'){
+          assert.equal(get('voiceStatus').textContent,'Listening');
+          click('Play');
+          click('Cancel');
+          assert.equal(get('voiceStatus').textContent,'Listening');
+          assert.equal(get('voiceDock').hidden,false);
+          click('Play');
+          click('Allow');
+          assert.equal(get('voicePlay')['aria-pressed'],'true');
+          click('Play');
+          assert.equal(get('voicePlay')['aria-pressed'],'false');
+          click('Close');
+          await click('Start');
+          assert.equal(requests,2);
+          assert.equal(get('voiceConsent').hidden,true);
+          click('Close');
+        }
+      }else deadline();
       assert.ok(stopped&&closed&&get('voiceDock').hidden);
       assert.equal(socketClosed,!ticket);
     });

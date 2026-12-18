@@ -2,7 +2,7 @@
 
 [日本語](../voice.md)
 
-Select one active local agent in Cockpit and click the microphone. Confirm that transcripts go automatically to the selected agent's provider, then grant microphone access. Captions are the default. Click the speaker and consent separately to enable local Web Speech for this session. Declining keeps captions on. Speak when Listening appears and pause for about 0.8 seconds. Recognition errors and background conversations can reach the agent without review.
+Select one active local agent in Cockpit and click the microphone. Confirm that transcripts go automatically to the selected agent's provider, click Allow in the dock, then grant microphone access. This browser remembers consent to send transcripts until you clear site data. Captions are the default. Click the speaker and consent separately to enable local Web Speech for this session. Declining keeps captions on. Speak when Listening appears and pause for about 0.8 seconds. Recognition errors and background conversations can reach the agent without review.
 
 - Microphone transmission pauses during playback. Click the bar or press Esc to stop playback. Agent work continues. Wait for Listening before speaking again.
 - Close with ×, the microphone, or Esc outside playback. Your draft and recipient stay in place. Close before switching panes.

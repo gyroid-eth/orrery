@@ -4,7 +4,35 @@
   const el=id=>document.getElementById('voice'+id);
   const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Stop'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  let live=null;
+  const consent=el('Consent'),micKey='oc-voice-transcripts-v1';
+  let live=null,pending=null;
+
+  function ask(note,allow){
+    pending=allow;
+    el('Note').textContent=note;
+    el('Session').hidden=!live;
+    dock.hidden=consent.hidden=false;
+    el('Cancel').focus();
+  }
+
+  function dismiss(){
+    pending=null;
+    consent.hidden=true;
+    el('Session').hidden=false;
+    dock.hidden=!live;
+  }
+
+  function cancel(){
+    dismiss();
+    (live?play:start).focus();
+  }
+
+  el('Cancel').onclick=cancel;
+  el('Allow').onclick=()=>{
+    const allow=pending;
+    cancel();
+    allow?.();
+  };
 
   function selected(){
     const names=promptRecipients.names;
@@ -51,6 +79,7 @@
   }
 
   function close(reason){
+    dismiss();
     const session=live;
     if(!session)return;
     live=null;
@@ -153,10 +182,7 @@
     }finally{session.pending=false;}
   }
 
-  async function begin(){
-    const target=selected();
-    if(!target){showToast('Select one active local agent',true);return;}
-    if(!confirm("Send transcripts automatically to the selected agent's provider? Missing models download from Hugging Face (up to 2.2 GB)."))return;
+  async function begin(target){
     const session=live={target,revision:promptRecipientRevision,abort:new AbortController(),generation:0,tail:36};
     start.setAttribute('aria-pressed','true');
     start.title='Close voice';
@@ -203,14 +229,19 @@
           session.deadline=setTimeout(timeout,300000);
           el('Profile').textContent=event.loading;display('Loading models');}
         if(event.ready){
+          try{
+            if(!session.source){
+              session.source=context.createMediaStreamSource(stream);
+              session.source.connect(node);
+              node.connect(context.destination);
+            }
+          }catch{
+            close('Microphone connection failed · Use text');
+            return;
+          }
           clearTimeout(session.deadline);
           session.ready=true;
           display('Listening');
-          if(!session.source){
-            session.source=context.createMediaStreamSource(stream);
-            session.source.connect(node);
-            node.connect(context.destination);
-          }
         }
         if(event.generation===session.generation&&event.text)void deliver(session,event.text);
       };
@@ -229,17 +260,38 @@
   play.onclick=event=>{
     event.stopPropagation();
     if(!live)return;
-    live.playback=!live.playback&&confirm('Allow local Web Speech to read original replies aloud? People nearby can hear unmasked names and paths even in Demo mode.');
-    if(live.playback)window.speechSynthesis?.getVoices();
-    play.setAttribute('aria-pressed',String(live.playback));
+    if(pending){cancel();return;}
+    if(live.playback){
+      live.playback=false;
+      play.setAttribute('aria-pressed','false');
+      return;
+    }
+    ask('Use local Web Speech? Others can hear original replies even in Demo mode.',()=>{
+      if(!live||!valid(live))return;
+      live.playback=true;
+      play.setAttribute('aria-pressed','true');
+      window.speechSynthesis?.getVoices();
+    });
   };
-  start.onclick=()=>live?close():begin();
+  start.onclick=()=>{
+    if(live||pending){close();return;}
+    const target=selected();
+    if(!target){showToast('Select one active local agent',true);return;}
+    let allowed=false;
+    try{allowed=localStorage.getItem(micKey)==='yes';}catch{}
+    if(allowed)return begin(target);
+    ask("Auto-send transcripts to this agent's provider? Download up to 2.2 GB.",()=>{
+      if(!sameSteerTarget(target,selected())){showToast('Recipient changed · Start again',true);return;}
+      try{localStorage.setItem(micKey,'yes');}catch{}
+      void begin(target);
+    });
+  };
   el('Close').onclick=event=>{event.stopPropagation();close();};
   dock.onclick=()=>{if(live)interrupt(live);};
   window.addEventListener('keydown',event=>{
-    if(live&&event.key==='Escape'){
+    if((live||pending)&&event.key==='Escape'){
       event.preventDefault();event.stopImmediatePropagation();
-      if(live.speech)interrupt(live);else close();
+      if(pending)cancel();else if(live.speech)interrupt(live);else close();
     }
   },true);
   window.addEventListener('pagehide',()=>close());
