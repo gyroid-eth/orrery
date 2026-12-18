@@ -381,7 +381,7 @@
   const temporaryReasons=new Set([
     'screen-changed-before-key','editor-not-empty','editor-not-ready','editor-changed',
     'input_busy','busy','terminal-timed-out','terminal-unavailable','pane-not-attached',
-    'draft-unconfirmed','enter-unconfirmed'
+    'paste-unconfirmed','draft-unconfirmed','enter-unconfirmed'
   ]);
 
   function deliveryFailed(session,status,reason){

@@ -341,7 +341,7 @@ def test_macos_microphone_entitlement():
                                    "early", "reverse", "multiple", "switch", "saved-ja", "saved-en", "invalid-lang", "blocked-lang",
                                    "NotAllowedError", "NotFoundError", "NotReadableError",
                                    "worklet", "session", "startup", "captions", *[f"talk-codex-{case}" for case in
-                                     ("input_disabled","input_target_changed","input_epoch_changed","unexpected","input_busy","network","mail","before","interrupt","quote","expired","replaced","lost","omitted","unknown","legacy","missing","other","multiple","stale",
+                                     ("paste","pane","localpane","input_disabled","input_target_changed","input_epoch_changed","unexpected","input_busy","network","mail","before","interrupt","quote","expired","replaced","lost","omitted","unknown","legacy","missing","other","multiple","stale",
                                       "leading","space","junk","unsafe","different","slug","noid","badid","zero","offline","noepoch","revision","notfound","unprepared","ambiguous","changed")],
                                    *[f"talk-{program}-{route}" for program in
                                      ("claude", "codex", "dsh", "hermes", "antigravity")
@@ -480,7 +480,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         return;
       }
       if(mode.startsWith('talk-')){
-        const [_,program,route]=mode.split('-'),peer=route!=='local';
+        const [_,program,route]=mode.split('-'),peer=route!=='local'&&route!=='localpane';
         global.crypto??=require('node:crypto').webcrypto;
         global.promptBusy=false;
         global.pendingAgentAction=global.inspectPrompt=()=>false;
@@ -519,7 +519,10 @@ def test_direct_toggles_and_startup_cleanup(stall):
           global.remoteTabForParty=()=>({...tab,agent:{...agent}});
         }else if(peer)global.activeRemoteTab=()=>tab;
         let sent='',sends=0,source;
-        const run=async text=>{sends++;sent=text;return [{status:'accepted'}]};
+        const run=async text=>{
+          sends++;sent=text;
+          return [route==='localpane'?{status:'unknown',reason:'pane-changed'}:{status:'accepted'}];
+        };
         global.sendPreparedPrompt=async(records,text)=>{assert.ok(!peer);return run(text)};
         const events=()=>[
           ...(route==='mail'?[{kind:'mail',id:'m1',role:'user',text:'notice'}]:[]),
@@ -558,6 +561,9 @@ def test_direct_toggles_and_startup_cleanup(stall):
           }
           if(url.endsWith('/commit')){
             sends++;
+            if(route==='paste'||route==='pane'){
+              return response({state:'unknown',error:route==='paste'?'paste-unconfirmed':'pane-changed',ok:false});
+            }
             if(route==='network')throw new TypeError('Failed to fetch');
             if(route.startsWith('input_')||route==='unexpected'){
               return response({state:'refused',error:route,ok:false});
@@ -598,6 +604,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
           const normal=sendPreparedPrompt;
           let attempts=0;
           for(const [status,reason,caption] of [
+            ['unknown','paste-unconfirmed','Check terminal · Not confirmed'],
             ['unknown','screen-changed-before-key','Check terminal · Not confirmed'],
             ['refused','editor-not-empty','Check terminal draft'],
             ['refused','editor-not-ready','Not sent · Check terminal'],
@@ -634,7 +641,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         assert.equal(sends,declined.includes(route)?0:1);
         if(sends)assert.ok(sent.startsWith('Review [Voice '));
         assert.equal(promptInput.value,'draft');
-        if(['input_disabled','input_target_changed','input_epoch_changed','unexpected'].includes(route)){
+        if(['pane','localpane','input_disabled','input_target_changed','input_epoch_changed','unexpected'].includes(route)){
           assert.equal(get('voiceDict')['aria-pressed'],'true');
           assert.equal(get('voiceTalk')['aria-pressed'],'false');
           assert.equal(ws.sent.at(-1),'tts:off');
@@ -642,7 +649,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
           await new Promise(setImmediate);
           assert.equal(promptInput.value,'draft Next');
           assert.equal(sends,1);
-        }else if(route==='network'||route==='input_busy'){
+        }else if(route==='paste'||route==='network'||route==='input_busy'){
           assert.equal(get('voiceTalk')['aria-pressed'],'true');
           assert.equal(get('voiceStatus').textContent,'Listening');
           assert.equal(get('voiceCaption').textContent,route==='input_busy'?'Not sent · Check terminal':'Check terminal · Not confirmed');
