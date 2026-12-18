@@ -283,7 +283,7 @@ def install_timeout(*_):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["install", "launch", "worker"])
-    parser.add_argument("--profile", choices=setup.PACKAGES)
+    parser.add_argument("--profile", choices=setup.DOWNLOAD)
     args = parser.parse_args(argv)
     profile = args.profile or detect()
     old = os.umask(0o077)

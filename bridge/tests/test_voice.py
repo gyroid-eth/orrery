@@ -517,7 +517,8 @@ def test_direct_toggles_and_startup_cleanup(stall):
         global.readerApproval=null;
         global.pendingAgentAction=global.inspectPrompt=()=>false;
         global.composerVocabulary=()=>({program:'codex'});
-        global.sendPreparedPrompt=async()=>[{status:'accepted'}];
+        const delivered=[];
+        global.sendPreparedPrompt=async(_,text)=>{delivered.push(text);return [{status:'accepted'}]};
         const caption=(state,text='')=>{
           assert.equal(get('voiceStatus').textContent,state);
           assert.equal(get('voiceCaption').textContent,text);
@@ -537,8 +538,8 @@ def test_direct_toggles_and_startup_cleanup(stall):
           if(!after)return {after:'start'};
           return new Promise(resolve=>{answer=resolve});
         };
-        const turn=async()=>{
-          ws.onmessage({data:JSON.stringify({generation:1,text:'Ask PrivateFolder'})});
+        const turn=async generation=>{
+          ws.onmessage({data:JSON.stringify({generation,text:'Ask PrivateFolder'})});
           caption('Sending','Ask ***');
           await new Promise(setImmediate);
           caption('Waiting');
@@ -547,26 +548,34 @@ def test_direct_toggles_and_startup_cleanup(stall):
             {kind:'text',role:'assistant',text:'**PrivateFolder** reply'}]});
           await new Promise(setImmediate);
         };
-        await turn();
+        await turn(1);
         caption('Listening');
         assert.ok(!ws.sent.includes('tts:on'));
         click('Play');
-        assert.equal(ws.sent.at(-1),'tts:on');
-        emit({tts:'install',epoch:1});
+        assert.deepEqual(ws.sent.slice(-2),['barge_in','tts:on']);
+        delivered.length=0;
+        emit({tts:'install',epoch:2});
         assert.equal(get('voiceSetup').hidden,false);
         click('Proceed');
         assert.equal(ws.sent.at(-1),'tts:install');
-        emit({tts:'ready',epoch:1});
-        await turn();
+        emit({generation:1,text:'before setup'});
+        await new Promise(setImmediate);
+        assert.deepEqual(delivered,[]);
+        emit({tts:'ready',epoch:2});
+        emit({generation:1,text:'late result'});
+        await new Promise(setImmediate);
+        assert.deepEqual(delivered,[]);
+        await turn(2);
+        assert.deepEqual(delivered,['Ask PrivateFolder']);
         assert.equal(ws.sent.at(-1),'tts:say:**PrivateFolder** reply');
-        await audio(2);
+        await audio(3);
         source.onended();
         assert.equal(ws.sent.at(-1),'tts:next');
-        emit({tts:'end',generation:2});
+        emit({tts:'end',generation:3});
         caption('Listening');
         let submissions=0;
         global.sendPreparedPrompt=async()=>{submissions++;return []};
-        ws.onmessage({data:JSON.stringify({generation:3,text:'still pending'})});
+        ws.onmessage({data:JSON.stringify({generation:4,text:'still pending'})});
         caption('Sending','still pending');
         click('Auto');
         await new Promise(setImmediate);
@@ -586,13 +595,13 @@ def test_direct_toggles_and_startup_cleanup(stall):
         };
         click('Auto');
         assert.equal(get('voiceSetup').hidden,true);
-        await speak(5,'first');
+        await speak(6,'first');
         caption('Waiting');
         click('Auto');
         assert.ok(reads[0].signal.aborted);
         click('Auto');
         assert.equal(get('voiceSetup').hidden,true);
-        await speak(7,'second');
+        await speak(8,'second');
         caption('Waiting');
         assert.deepEqual(sent,['first','second']);
         const reply=text=>({after:'end',events:[
@@ -602,12 +611,12 @@ def test_direct_toggles_and_startup_cleanup(stall):
         await new Promise(setImmediate);
         caption('Waiting');
         assert.ok(!reads[1].signal.aborted);
-        await speak(7,'third');
+        await speak(8,'third');
         caption('Still waiting · Repeat after reply');
         assert.deepEqual(sent,['first','second']);
         reads[1].resolve(reply('second'));
         await new Promise(setImmediate);
-        await audio(8);
+        await audio(9);
         get('voiceDock').onclick({target:{closest:()=>false}});
         assert.ok(source.stopped);
         assert.equal(ws.sent.at(-1),'barge_in');
@@ -643,7 +652,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
           click('Play');
           assert.equal(get('voiceSetup').hidden,true);
           assert.equal(get('voicePlay')['aria-pressed'],'true');
-          ws.onmessage({data:JSON.stringify({tts:'install',epoch:0})});
+          ws.onmessage({data:JSON.stringify({tts:'install',epoch:1})});
           assert.equal(get('voiceSetup').hidden,false);
           click('Cancel');
           assert.equal(ws.sent.at(-1),'tts:off');
@@ -1147,17 +1156,32 @@ def test_dictation_details_without_speech_wheel(monkeypatch):
     assert voice_profiles.details("CPU-Light")["profile"] == "CPU-Light"
 
 
+def test_stt_cli_excludes_speech_profile(monkeypatch):
+    monkeypatch.setattr(voice_profiles, "provision", lambda *_: pytest.fail("unexpected install"))
+    with pytest.raises(SystemExit) as exc:
+        voice_profiles.main(["install", "--profile", "Phonon"])
+    assert exc.value.code == 2
+
+
 def test_speech_private_input(tmp_path, monkeypatch):
     import json
     import voice_tts as tts
-    monkeypatch.setattr(tts, "speech_snapshot", lambda *_: [])
+    scans = []
+    monkeypatch.setattr(voice_setup, "speech_snapshot", lambda *_: [(1,)])
+    monkeypatch.setattr(voice_setup, "private", lambda *_: None)
+    monkeypatch.setattr(voice_setup, "tree_hash", lambda path, **kw: scans.append(path) or b"env")
+    snapshot = [(1,), (b"env".hex(),)]
     monkeypatch.setattr(voice_setup, "runtime", lambda *_: (sys.executable, {}))
     japanese = "非公開の返信です。"
-    args, body = tts.speech_request(tmp_path, [], japanese)
+    args, body = tts.speech_request(tmp_path, snapshot, japanese)
+    assert not scans
     assert japanese not in str(args)
     assert json.loads(body)["text"] == japanese
     english = "Private English reply."
-    args, body = tts.speech_request(tmp_path, [], english)
+    args, body = tts.speech_request(tmp_path, snapshot, english)
+    assert scans == [voice_setup.environment(tmp_path, "Phonon")]
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        tts.speech_request(tmp_path, [(1,), ("changed",)], english)
     assert english not in str(args) and json.loads(body)["text"] == english
     assert tts.ENGLISH_WORKER in args
 

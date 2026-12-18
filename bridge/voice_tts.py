@@ -110,8 +110,10 @@ def prepare(cache, install):
         return speech_snapshot(cache.ROOT)
 
 
-def speech_snapshot(root):
+def speech_snapshot(root, english=True):
     files = setup.speech_snapshot(root / BIN, root, MODELS, TOOLS)
+    if not english:
+        return files
     env = setup.environment(root, "Phonon")
     setup.private(env)
     return files + [(setup.tree_hash(env, metadata_only=True).hex(),)]
@@ -150,9 +152,12 @@ print(json.dumps(dict(type="end")))
 
 def speech_request(root, snapshot, sentence):
     folder = root / BIN
-    if speech_snapshot(root) != snapshot:
+    english = not re.search(r"[\u3040-\u30ff\u3400-\u9fff]", sentence)
+    # Only the last snapshot entry describes the Phonon Python environment.
+    expected = snapshot if english else snapshot[:-1]
+    if speech_snapshot(root, english) != expected:
         raise setup.UnsafeEnvironment("Speech files changed")
-    if not re.search(r"[\u3040-\u30ff\u3400-\u9fff]", sentence):
+    if english:
         python, _ = setup.runtime(setup.environment(root, "Phonon"), "Phonon")
         voice = root / "Preston" / next(iter(MODELS["Preston"][2]))
         args = [python, "-I", "-B", "-c", ENGLISH_WORKER, root / "Phonon", voice]

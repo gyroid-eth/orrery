@@ -546,10 +546,8 @@
 
   function setPlayback(session,on){
     dismiss();
-    if(!on){
-      if(session.speech)interrupt(session);
-      else boundary(session,'barge_in');
-    }
+    if(session.speech)interrupt(session);
+    else boundary(session,'barge_in');
     session.playback=session.preparing=on;
     session.epoch=session.generation;
     play.setAttribute('aria-pressed',String(on));
