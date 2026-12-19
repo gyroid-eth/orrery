@@ -21,6 +21,10 @@ def render(agent, home="/home/fixture", api=45, mini=False):
     return subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, timeout=10).stdout
 
 
+OFF_HELP = ('This status covers only tools provided by ORRERY. '
+            'It excludes programs run directly from the shell.')
+
+
 def test_card_displays_current_values_and_permission_controls():
     markup = render({
         "name": "FixtureAgent", "annot": {"role": "画像 <確認>"}, "parent_state": "child",
@@ -41,9 +45,9 @@ def test_card_displays_current_values_and_permission_controls():
     assert "画像 &lt;確認&gt;" in markup
     assert 'data-computer="off" aria-pressed="true"' in markup
     assert 'data-computer="control" aria-pressed="false"' in markup
-    assert 'aria-label="Computer use: Off" title="Computer use: Off"' in markup
+    assert f'aria-label="Computer use: Off. {OFF_HELP}" title="Computer use: Off. {OFF_HELP}" data-tip' in markup
     assert 'role="switch" aria-checked="false"' in markup
-    assert 'aria-label="Browser use" title="Browser use: Off"' in markup
+    assert f'aria-label="Browser use: Off. {OFF_HELP}" title="Browser use: Off. {OFF_HELP}"' in markup
     assert 'class="agent-detail-switch"' in markup
     assert "<strong>0%</strong>" in markup
     assert "~/<wbr>long directory/<wbr>project" in markup
@@ -79,7 +83,7 @@ def test_running_child_can_change_permissions_even_when_resume_is_not_required_y
         "harness_kind": "codex", "history_binding": "bound", "browser_use": False,
         "history_session_id": "01234567-1234-1234-1234-012345678901", "resume_capability": "not_required",
     })
-    assert 'aria-label="Browser use" title="Browser use: Off"' in markup
+    assert f'aria-label="Browser use: Off. {OFF_HELP}" title="Browser use: Off. {OFF_HELP}"' in markup
     assert ' disabled' not in markup
 
 
@@ -102,7 +106,7 @@ def test_antigravity_card_labels_the_relay_and_the_recorded_browser_separately()
         "browser_use": False, "browser_use_source": "launch",
     }, api=53)
     assert 'aria-label="Computer use: View (Current screen relay)"' in markup
-    assert 'aria-label="Browser use: Off (ORRERY launch selection)"' in markup
+    assert f'aria-label="Browser use: Off (ORRERY launch selection). {OFF_HELP}"' in markup
 
 
 def test_api46_permission_reason_is_rendered_as_text():
@@ -129,7 +133,24 @@ def test_permission_controls_can_offer_only_one_action_and_keep_display_evidence
     assert 'data-computer="view" aria-pressed="true"' in markup
     assert 'data-browser' not in markup
     assert 'Browser needs human setup</small>' in markup
-    assert 'title="Browser use: Off (ORRERY launch selection)"' in markup
+    assert f'title="Browser use: Off (ORRERY launch selection). {OFF_HELP}"' in markup
+
+
+def test_off_scope_on_both_mode_buttons_and_read_only_cards():
+    agent = dict(name="FixtureAgent", running=True, harness_kind="codex",
+                 computer_use="off", browser_use=False)
+    for mini in (False, True):
+        for editable in (False, True):
+            controls = {key: dict(value=value, action="restart", can_change=editable,
+                                  change_reason="Read only", options=["off", other]) for key, value, other in (
+                ("computer_use", "off", "view"), ("browser_use", False, "temporary"))}
+            markup = render(dict(agent, permission_controls=controls), api=54, mini=mini)
+            for label in ("Computer use", "Browser use"):
+                reason = "" if editable else " (Read only)"
+                title = f"{label}: Off{reason}. {OFF_HELP}"
+                assert f'title="{title}" aria-label="{title}"' in markup
+                assert (f'aria-label="{title}" title="{title}" data-tip' in markup) == editable
+            assert OFF_HELP not in re.sub("<[^>]*>", "", markup)
 
 
 def test_api54_keeps_legacy_values_read_only_without_a_server_verdict():

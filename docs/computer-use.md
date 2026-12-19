@@ -84,6 +84,8 @@ Antigravity CLI の global MCP 設定で Cua Driver を直接有効にしてい�
 <a id="permission-status"></a>
 ## 起動後の状態を確認する
 
+**Off** は、ORRERY が渡す画面操作またはブラウザーの道具が無効という意味です。シェルからプログラムを直接実行できるかどうかは、この表示の対象外です。cockpit では Off にポインターを合わせると、スマホの Reader では権限アイコンをタップすると、表示の範囲を確認できます。
+
 cockpit の agent の詳細やスマホの Reader に Computer use と Browser use が表示されます。起動の記録がある場合は保存した選択を使い、画面 relay の起動世代を照合できる場合はその実効値を表示します。Antigravity では起動の記録などから値を確定できない項目に `Unknown` と理由が付きます。
 
 ORRERY の agent の詳細と、権限を変えるときの確認画面では、起動時に記録したブラウザー（ego lite を含む）が選ばれた状態で出ます。押せるのは Telemetry が許す選択肢だけで、選べない選択肢は mouse を乗せると理由が出ます。ブラウザーだけを変えるときは、確認画面に今のブラウザーの設定（`Current browser setting is …`）も出ます。

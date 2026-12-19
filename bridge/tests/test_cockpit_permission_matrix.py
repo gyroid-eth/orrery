@@ -27,6 +27,12 @@ ROUTES = (
 )
 BROWSER = {"off": "Off", "temporary": "Temporary Chrome", "personal": "My Browser", "ego": "ego lite"}
 COMPUTER = {"off": "Off", "view": "View", "control": "Control"}
+OFF_TITLE = (
+    "Off. This status covers only tools provided by ORRERY. "
+    "It excludes programs run directly from the shell."
+)
+BROWSER_TITLES = {**BROWSER, "off": OFF_TITLE}
+COMPUTER_TITLES = {**COMPUTER, "off": OFF_TITLE}
 CAPABILITIES = {
     "advertised": (list(BROWSER), list(COMPUTER)),
     "limited": (["off", "temporary"], ["off", "view"]),
@@ -104,7 +110,7 @@ MATRIX_SCRIPT = """(input => {
     const group = agentDetail.querySelector(`.agent-detail-item[title^="${label}"]`);
     const state = group?.querySelector('.current,.agent-detail-modes-unknown,.agent-detail-value > span');
     return [key, {
-      title: group?.title.slice(label.length).split(' (')[0] ?? null,
+      title: group?.title.slice(label.length).replace(' (Permission information unavailable)', '') ?? null,
       text: state?.textContent ?? null,
       selected: group ? selected(group, key) : [],
       enabled: group ? enabled(group, key) : []
@@ -255,19 +261,19 @@ def test_cockpit_permission_matrix(tour_browser):
             browsers, computers = case["browsers"], case["computers"]
             editable = case["capability"] != "observed"
             browser_mode = mode or ("off" if enabled is False else None)
-            browser_title = BROWSER.get(browser_mode, "On" if enabled else "Unknown")
+            browser_label = BROWSER.get(browser_mode, "On" if enabled else "Unknown")
             assert result["roster"] == "FixtureAgent" and result["peerRow"] == "FixturePeer", key
             assert result["peerCard"] == result["local"], key
             assert result["peerDialog"] == result["dialog"], key
             assert result["local"] == {
                 "browser": {
-                    "title": browser_title,
-                    "text": "Temp" if editable and browser_mode == "temporary" else browser_title,
+                    "title": BROWSER_TITLES.get(browser_mode, browser_label),
+                    "text": "Temp" if editable and browser_mode == "temporary" else browser_label,
                     "selected": [browser_mode] if editable and browser_mode else [],
                     "enabled": browsers if editable else [],
                 },
                 "computer": {
-                    "title": COMPUTER.get(computer, "Unknown"),
+                    "title": COMPUTER_TITLES.get(computer, "Unknown"),
                     "text": COMPUTER.get(computer, "Unknown"),
                     "selected": [computer] if editable and computer else [],
                     "enabled": computers if editable else [],
