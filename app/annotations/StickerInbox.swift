@@ -66,6 +66,13 @@ final class StickerInbox {
                 source.setEventHandler { [weak self] in
                     let incoming = accept(fd,nil,nil)
                     guard incoming >= 0, let peer = Self.peer(incoming,executable) else { return }
+                    // Set the socket up while the peer still waits for the ready
+                    // byte. macOS refuses these calls once the peer has closed,
+                    // and a close hint would be dropped with its data unread.
+                    var timeout = timeval(tv_sec:5,tv_usec:0)
+                    guard fcntl(incoming,F_SETFL,0) == 0,
+                          setsockopt(incoming,SOL_SOCKET,SO_RCVTIMEO,&timeout,socklen_t(MemoryLayout.size(ofValue:timeout))) == 0
+                          else { return }
                     // The main queue also handles the last dismiss. A peer
                     // receives permission only while the list is still open.
                     let ready = DispatchQueue.main.sync {
@@ -74,10 +81,6 @@ final class StickerInbox {
                         catch { return false }
                     }
                     guard ready else { return }
-                    var timeout = timeval(tv_sec:5,tv_usec:0)
-                    guard fcntl(incoming,F_SETFL,0) == 0,
-                          setsockopt(incoming,SOL_SOCKET,SO_RCVTIMEO,&timeout,socklen_t(MemoryLayout.size(ofValue:timeout))) == 0
-                          else { return }
                     // Base64 envelope around the original bounded request.
                     let limit = 2 * Request.byteLimit
                     var data = Data()
@@ -101,6 +104,13 @@ final class StickerInbox {
                 return nil
             }
         }
+    }
+
+    // A delivery without a reply ends when the list closes its side. Leaving
+    // earlier loses it on a list from an older build that is still running.
+    static func awaitClose(_ handle:FileHandle) {
+        var end = pollfd(fd:handle.fileDescriptor,events:Int16(POLLIN),revents:0)
+        _ = poll(&end,1,5000)
     }
 
     private static func peer(_ fd:Int32,_ executable:String) -> FileHandle? {
