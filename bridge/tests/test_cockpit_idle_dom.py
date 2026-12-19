@@ -477,6 +477,27 @@ def test_search_matches_live_model_fields_and_provider(cockpit):
         assert js("[...tiles].filter(([,el])=>!el.classList.contains('filtered-out')).map(([name])=>name)") == ['AlphaNode']
 
 
+def test_reenabling_peer_preview_restores_unchanged_machines(cockpit):
+    js, wait, state = cockpit
+    peer_roster(state)
+    js('pollPeerSnapshot()')
+    wait('peerStyleLoaded && !peerSnapshotPending')
+    groups = "[...rosterEl.querySelectorAll('[data-peer-machine-group]')].map(el=>el.dataset.peerMachineId)"
+    initial = js(groups)
+    assert len(initial) == 2
+    # While visible, polling the same response should still skip parsing.
+    assert js("""(async () => {
+        const previous = peerLatestSnapshot;
+        await pollPeerSnapshot();
+        return previous === peerLatestSnapshot;
+    })()""")
+    js("document.getElementById('peerPreviewToggle').click()")
+    assert js(groups) == []
+    js("document.getElementById('peerPreviewToggle').click()")
+    wait('!peerSnapshotPending')
+    assert js(groups) == initial
+
+
 def test_search_filters_peer_machines_and_keeps_past_before_them(cockpit):
     js, wait, state = cockpit
     state['past_agents'] = [{
