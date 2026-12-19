@@ -41,7 +41,8 @@ TELEMETRY_STUB = r"""
         displayName: agent.name,
         running: agent.running !== false,
         actState: agent.act_state || 'wait',
-        ctxUsed: Number.isFinite(Number(agent.ctx_used)) ? Number(agent.ctx_used) : undefined,
+        // Remote nodes get their context from the snapshot after the merge.
+        ...(agent.isLocal ? {ctxUsed: Number(agent.ctx_used)} : {}),
         machineId: agent.machine_id,
         isRemote: agent.isLocal === false,
         party_key: agent.party_key,
@@ -163,7 +164,8 @@ def test_telemetry_mini_keeps_groups_and_portraits_across_visible_changes(tmp_pa
                  "isLocal": True, "shareable": True, "running": True,
                  "act_state": "work", "ctx_used": 40, "ctx_window": 100},
                 {"mail_instance_id": "inst-b", "agent_id": "3", "name": "RemoteWorker",
-                 "isLocal": False, "shareable": True, "running": True, "act_state": "wait"},
+                 "isLocal": False, "shareable": True, "running": True, "act_state": "wait",
+                 "ctx_used": 84, "ctx_window": 200000},
             ],
             "messages": [],
         }
@@ -254,7 +256,15 @@ def test_telemetry_mini_keeps_groups_and_portraits_across_visible_changes(tmp_pa
               lead().ctx_used = 70;
               await setAgents();
               const ctxSame = same();
-              const ctxPainted = node('LocalLead').querySelector('.ctx-arc')?.getAttribute('data-remaining');
+              const remaining = name => node(name).querySelector('.ctx-arc')?.dataset.remaining ?? null;
+              const ctxPainted = remaining('LocalLead');
+              const remote = remaining('RemoteWorker');
+              lead().ctx_used = null;
+              await setAgents();
+              const unknown = remaining('LocalLead');
+              lead().ctx_used = 0;
+              await setAgents();
+              const zero = remaining('LocalLead');
 
               window.__edgeCount = 2;
               window.OC.setMiniView('telemetry');
@@ -283,7 +293,7 @@ def test_telemetry_mini_keeps_groups_and_portraits_across_visible_changes(tmp_pa
               const removed = !node('WorkerB') && same();
 
               return {
-                initial, stateSame, statePainted, ctxSame, ctxPainted,
+                initial, stateSame, statePainted, ctxSame, ctxPainted, remote, unknown, zero,
                 edgeSame, edgePainted, syncedSame, added, removed,
                 remaining: [...svg.querySelectorAll('.node[data-agent]')].map(n => n.dataset.agent).sort(),
               };
@@ -295,6 +305,7 @@ def test_telemetry_mini_keeps_groups_and_portraits_across_visible_changes(tmp_pa
         assert result["statePainted"] is True, result
         assert result["ctxSame"] is True, result
         assert result["ctxPainted"] == "30", result
+        assert (result["remote"], result["unknown"], result["zero"]) == ("16", None, "100")
         assert result["edgeSame"] is True, result
         assert result["edgePainted"] == "2", result
         assert result["syncedSame"] is True, result
