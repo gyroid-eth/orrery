@@ -84,6 +84,8 @@ If Antigravity CLI has Cua Driver directly enabled in global MCP settings, the l
 <a id="permission-status"></a>
 ## Check permissions after launch
 
+**Off** means the corresponding screen or browser tools provided by ORRERY are disabled. This status excludes programs run directly from the shell. Hover over Off in the cockpit or tap the permission icons in the phone Reader to see what the status covers.
+
 Computer use and Browser use appear in the cockpit's agent details and the phone Reader. When a launch record exists, the display uses the saved selection and shows the effective screen mode when it can verify the relay's launch generation. For Antigravity, any value that cannot be determined from the available records appears as `Unknown` with a reason.
 
 In ORRERY's agent details and the permission-change dialog, the browser recorded at launch (including ego lite) is shown as selected. Only the choices that Telemetry allows can be selected; hover a disabled choice to see why. When you change only the browser, the dialog also states the current browser setting (`Current browser setting is …`).

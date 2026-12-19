@@ -9744,7 +9744,8 @@ function agentDetailPermissions(detail,mini=false){
   const refusal=permissionRefusalFor(detail.refusalKey);
   const computerValue=AGENT_DETAIL_COMPUTER.get(computer.value)||'Unknown';
   const browserValue=AGENT_DETAIL_BROWSER.get(browser.mode)||(browser.value===null?'Unknown':browser.value?'On':'Off');
-  const description=(label,value,reason)=>`${label}: ${value}${reason?` (${reason})`:''}`;
+  const offHelp='This status covers only tools provided by ORRERY. It excludes programs run directly from the shell.';
+  const description=(label,value,reason)=>`${label}: ${value}${reason?` (${reason})`:''}${value==='Off'?'. '+offHelp:''}`;
   const readOnly=!computer.action&&!browser.action;
   const shared=[...new Set(['observation','reason'].map(key=>
     readOnly&&computer[key]===browser[key]?computer[key]:null).filter(Boolean))];
@@ -9759,10 +9760,11 @@ function agentDetailPermissions(detail,mini=false){
   const choices=(field,label,modes,current,available,unavailable,unselected='Unknown')=>`<span class="agent-detail-modes">${current===null?`<span class="agent-detail-modes-unknown" aria-hidden="true">${unselected}</span>`:''}${[...modes].map(([value,text])=>{
     const blocked=unavailable?.[value];
     const disabled=(available&&!available.includes(value))||Boolean(blocked);
-    const title=esc(`${label}: ${text}${disabled?` (${(typeof blocked==='string'?blocked:blocked?.reason)||'unavailable for this agent'})`:''}`);
+    const reason=disabled?((typeof blocked==='string'?blocked:blocked?.reason)||'unavailable for this agent'):'';
+    const title=esc(description(label,text,reason));
     const compact=field==='browser'?(AGENT_DETAIL_BROWSER_SHORT.get(value)||text):text;
     return `<button type="button" data-${field}="${value}" aria-pressed="${value===current}"
-      aria-label="${title}" title="${title}" ${disabled?'disabled ':''}
+      aria-label="${title}" title="${title}" ${disabled?'disabled ':''}${value==='off'?'data-tip':''}
       ${value===current?'class="current"':''}>${compact}</button>`;
   }).join('')}</span>`;
   const browserTitle=esc(description('Browser use',browserValue,browser.observation));
@@ -9777,7 +9779,7 @@ function agentDetailPermissions(detail,mini=false){
       choices('browser','Browser use',browserModes,browser.mode,browser.options,browser.unavailable,browserValue),null,browserMark):`<div class="agent-detail-item" title="${browserTitle}">
       ${browserMark}<button class="agent-detail-browser-toggle" type="button" data-browser
         ${browser.value===null?'':`role="switch" aria-checked="${browser.value}"`}
-        aria-label="${browser.value===null||browser.observation?browserTitle:'Browser use'}" title="${browserTitle}">
+        aria-label="${browser.value===true&&!browser.observation?'Browser use':browserTitle}" title="${browserTitle}">
         <span class="agent-detail-switch${switchState}" aria-hidden="true"></span></button></div>`):
       mark('browser','Browser use',browserValue,browser)}
     ${(()=>{const entries=Object.entries(computer.unavailable||{}).filter(([,detail])=>detail?.reason||typeof detail==='string');if(!entries.length)return'';const reasons=[...new Set(entries.map(([,detail])=>detail?.reason||detail))];if(reasons.length===1)return `<small class="agent-detail-observed-reason">${entries.map(([mode])=>AGENT_DETAIL_COMPUTER.get(mode)||mode).join(' / ')}: ${esc(reasons[0])}</small>`;return entries.map(([mode,detail])=>`<small class="agent-detail-observed-reason">${esc(AGENT_DETAIL_COMPUTER.get(mode)||mode)}: ${esc(detail?.reason||detail)}</small>`).join('')})()}
