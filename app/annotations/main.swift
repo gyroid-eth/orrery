@@ -181,7 +181,7 @@ final class Presenter: NSObject, NSApplicationDelegate {
                     let message = StickerInbox.Delivery(request:input,agent:agent,provider:provider,wait:wait,reconcile:restore != nil)
                     try connection.write(contentsOf:JSONEncoder().encode(message))
                     shutdown(connection.fileDescriptor,SHUT_WR)
-                    if restore != nil { exit(0) }
+                    if restore != nil { StickerInbox.awaitClose(connection); exit(0) }
                     var received = false
                     while true {
                         let data = connection.availableData
