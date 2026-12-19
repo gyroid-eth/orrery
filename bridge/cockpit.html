@@ -9100,6 +9100,11 @@ async function postBulkAgentAction(action,body,headers={}){
   const result=await response.json().catch(()=>null);
   if(!response.ok||!result?.ok){
     const error=new Error(result?.error||`HTTP ${response.status}`);
+    if(response.status===429&&body.action==='effort'){
+      const retry=response.headers.get('Retry-After')?.trim();
+      const delay=/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-Date.now();
+      if(Number.isFinite(delay)&&delay>0)error.retryAfterMs=delay;
+    }
     error.resumeConfirmationPending=result?.resume_confirmation_pending===true;
     error.stage=result?.stage;
     throw error;
@@ -9715,7 +9720,7 @@ function agentDetailModel(a,homeDir,hiddenChildren=[],api=null,busy=false,pendin
     model:text(a.model_id),harness:AGENT_DETAIL_HARNESSES.get(a.harness_kind)??null,effort:text(a.effort),
     efforts:Array.isArray(a.efforts)&&a.efforts.length?a.efforts:null,
     effort_default:text(a.effort_default),effort_live:a.effort_live===true,
-    effort_source:text(a.effort_source),
+    effort_source:text(a.effort_source),session_action_revision:a.session_action_revision,
     decode_tps:Number.isFinite(a.decode_tps)&&a.decode_tps>0?a.decode_tps:null,
     decode_avg_tps:Number.isFinite(a.decode_avg_tps)?a.decode_avg_tps:null,
     decode_source:text(a.decode_source),decode_at:Number.isFinite(a.decode_at)?a.decode_at:null,
@@ -10139,7 +10144,11 @@ function showAgentDetail(el){
   // Move the anchor/card above, but keep the live range node when a pointer
   // drag is in progress. Replacing it would emit a premature change.
   const dragging=Boolean(agentDetail.querySelector('.effort-control[data-effort-dragging]'));
-  if(detailRendered!==html&&!dragging){
+  // A restart or an expired pending selection can leave the card HTML unchanged.
+  const effort=detailModel.efforts&&effortControllers.get(detailModel.name);
+  const refreshEffort=effort&&(effort.revision!==detailModel.session_action_revision||
+    effort.pending&&performance.now()>=effort.pending.until);
+  if((detailRendered!==html||refreshEffort)&&!dragging){
     agentDetail.innerHTML=html;detailRendered=html;
     const effortHost=agentDetail.querySelector('.effort-detail-host');
     if(effortHost)mountEffort(effortHost,detailModel,true);
@@ -10886,11 +10895,22 @@ function effortInfoOf(agent){
 }
 function effortController(agent){
   const info=effortInfoOf(agent);
+  const revision=agent.session_action_revision,now=performance.now();
   let state=effortControllers.get(agent.name);
-  if(!state){state={name:agent.name,views:new Set(),saved:info.value,
-    requested:info.value};effortControllers.set(agent.name,state);}
-  state.levels=info.levels;state.fallback=info.fallback;state.live=info.live;state.source=info.source;
-  if(!effortBusy.has(agent.name)&&performance.now()>(state.editingUntil||0)){
+  if(!state||state.revision!==revision){
+    state={name:agent.name,revision,views:new Set(),saved:info.value,
+      value:info.value,requested:info.value,source:info.source};
+    effortControllers.set(agent.name,state);
+  }
+  state.levels=info.levels;state.fallback=info.fallback;state.live=info.live;
+  if(!effortBusy.has(agent.name)&&now>(state.editingUntil||0)){
+    // A roster can still report the pre-change value until the plugin catches up.
+    if(state.pending){
+      if(now>=state.pending.until)state.pending=null;
+      else if(info.value===state.pending.previous)return state;
+      else if(info.value!==state.requested||info.source!=='pending')state.pending=null;
+    }
+    state.source=info.source;
     state.value=info.value;
     // Both a pending request and a confirmed external change become the new
     // baseline for the dedupe, so a later revert to the old detent is sent.
@@ -10936,6 +10956,13 @@ async function commitEffort(name,value){
   // only when the release value differs from the last requested value, so a
   // drag sends once and a pending value can be reverted.
   if(value===state.requested)return;
+  const remaining=Math.ceil(((state.retryUntil||0)-performance.now())/1000);
+  if(remaining>0){
+    state.value=state.requested;
+    syncEffortViews(name);
+    showToast(`Retry in ${remaining}s`,true);
+    return;
+  }
   const previous=state.saved;
   effortBusy.add(name);
   try{
@@ -10950,6 +10977,9 @@ async function commitEffort(name,value){
       result=await postBulkAgentAction('session-action',{
         session:name,action:'effort',value,api,expected:effortExpected(agent)});
     }
+    state.pending=result.pending===true&&agent?.session_action_revision
+      ?{previous:state.requested,until:performance.now()+20000}:null;
+    if(state.pending)state.editingUntil=0;
     state.value=result.value??value;
     state.requested=state.value;
     if(result.pending===true){
@@ -10965,9 +10995,14 @@ async function commitEffort(name,value){
     showToast(effective!==null?`${label} will use ${effective} from the next request.${pending}`
       :`${label} will use the adapter default from the next request.${pending}`,false);
   }catch(error){
-    state.value=previous;
+    let reason=String(error?.message||error).replace(/\s+/g,' ').trim();
+    if(error?.retryAfterMs){
+      state.retryUntil=performance.now()+error.retryAfterMs;
+      reason+=` · Retry in ${Math.ceil(error.retryAfterMs/1000)}s`;
+    }
+    state.value=error?.retryAfterMs?state.requested:previous;
     syncEffortViews(name);
-    showToast(OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim()),true);
+    showToast(OrreryDemo.mask(reason),true);
   }finally{effortBusy.delete(name);}
 }
 function decodeRingValues(tps){

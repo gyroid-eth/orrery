@@ -1,10 +1,12 @@
 import asyncio
+import json
 
 import pytest
+from aiohttp import test_utils, web
 
 from test_mobile_session import LAUNCH, NAME, SCOPE, roster_row
 from mobile_session import MobileSessions
-from session_actions import SessionActions
+from session_actions import SessionActions, _http_result, dashboard_request
 
 
 @pytest.mark.parametrize("fresh", [False, True])
@@ -189,6 +191,37 @@ def test_effort_is_one_live_write_without_stopping_or_resuming():
         row["effort_live"] = False
         refused = await actions.run(NAME, "effort", "high", api=67)
         assert refused["ok"] is False and "launch" in refused["error"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("status,delay,expected", [
+    (429, "5", (429, "5")), (429, None, (429, None)), (400, "5", (409, None)),
+])
+def test_effort_rate_limit_keeps_http_wait_without_changing_json(status, delay, expected):
+    async def run():
+        async def jump(request):
+            assert (await request.json())["effort"] == "high"
+            return web.json_response({"ok": False, "error": "Too Many Requests"}, status=status,
+                                     headers={"Retry-After": delay} if delay else {})
+
+        upstream = web.Application()
+        upstream.router.add_post("/api/jump", jump)
+        async with test_utils.TestClient(test_utils.TestServer(upstream)) as client:
+            async def dashboard(path, payload=None, *, timeout):
+                if payload is None:
+                    return {"agents": [dict(roster_row(), effort_live=True)]}
+                return await dashboard_request(client.session, str(client.make_url("/")).rstrip("/"),
+                                               None, path, payload, timeout=timeout)
+
+            result = await SessionActions(dashboard).run(NAME, "effort", "high")
+            response = _http_result(result)
+            assert (response.status, response.headers.get("Retry-After")) == expected
+            assert response.headers["Cache-Control"] == "no-store"
+            assert json.loads(response.body) == {
+                "ok": False, "error": "Too Many Requests", "stage": "effort",
+                "stopped": False, "resume_confirmation_pending": False,
+            }
 
     asyncio.run(run())
 

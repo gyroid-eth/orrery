@@ -42,6 +42,12 @@ class Revoked(Refused):
     pass
 
 
+class EffortRateLimited(Refused):
+    def __init__(self, reason, retry_after):
+        super().__init__(reason, stage="effort")
+        self.retry_after = retry_after
+
+
 def same(first, second, fields):
     return all(first.get(key) == second.get(key) for key in fields)
 
@@ -268,6 +274,8 @@ class SessionActions:
             raise Revoked("Send from phone was turned off", stage=stage)
         try:
             result = await self.dashboard(path, payload, timeout=timeout)
+        except EffortRateLimited:
+            raise
         except (OSError, ClientError, TimeoutError, KeyError, ValueError) as error:
             raise Refused("Telemetry did not return a result. Check the session before trying again",
                           stage=stage, pending=not isinstance(error, ClientConnectorError)
@@ -508,6 +516,8 @@ class SessionActions:
                 self.audit("exit", name, "refused", str(error))
             result = dict(ok=False, error=str(error), stage=error.stage, stopped=error.stopped,
                           resume_confirmation_pending=error.pending)
+            if isinstance(error, EffortRateLimited):
+                result["_retry_after"] = error.retry_after
             return result
         except (OSError, ClientError, TimeoutError, KeyError, TypeError, ValueError):
             if action == "exit" and self.audit is not None:
@@ -542,6 +552,13 @@ async def dashboard_request(session, origin, audit, path, payload=None, *, timeo
         options["json"] = payload
     try:
         async with session.request("GET" if payload is None else "POST", origin + path, **options) as response:
+            if response.status == 429 and path == "/api/jump" and payload is not None and "effort" in payload:
+                try:
+                    body = await response.json()
+                except (ClientError, ValueError):
+                    body = None
+                reason = message(body.get("error")) if isinstance(body, dict) else ""
+                raise EffortRateLimited(reason or "Too Many Requests", response.headers.get("Retry-After"))
             value = await response.json()
             if (not isinstance(value, dict) or 300 <= response.status < 400
                     or not response.ok and (payload is None or value.get("ok") is True)):
@@ -581,8 +598,16 @@ async def _body(request):
 
 
 def _http_result(result):
-    return web.json_response(result, status=200 if result.get("ok") else 409,
-                             headers={"Cache-Control":"no-store"})
+    headers = {"Cache-Control": "no-store"}
+    status = 200 if result.get("ok") else 409
+    if "_retry_after" in result:
+        # Keep 429 even when the upstream omitted the optional header.
+        status = 429
+        result = result.copy()
+        delay = result.pop("_retry_after")
+        if delay is not None:
+            headers["Retry-After"] = delay
+    return web.json_response(result, status=status, headers=headers)
 
 
 EGO_FIELDS = {"browser_auth", "browser_profile"}
