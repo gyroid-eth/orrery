@@ -347,6 +347,94 @@ def test_confirmed_live_effort_update_rearms_the_old_detent():
     assert result["calls"] == ["medium"]
 
 
+def run_effort_card(scenario):
+    post = SOURCE[SOURCE.index("async function postBulkAgentAction("):SOURCE.index("function sessionExitBody(")]
+    effort = SOURCE[SOURCE.index("const effortControllers="):SOURCE.index("function decodeRingValues(")]
+    script = "const AGENT_DETAIL_HARNESSES=" + RENDERER + post + effort + """
+let now=100,limited=false;
+const performance={now:()=>now},calls=[],toasts=[],permissionApi=72;
+const agent={name:'A',efforts:['low','medium','high'],effort:'medium',effort_live:true,
+  effort_source:'observed',session_action_revision:'a'.repeat(64)};
+const currentAgentNamed=()=>agent,OrreryDemo={mask:x=>x};
+function showToast(message){toasts.push(message);}
+effortChangeSupported=true;
+async function fetch(url,options){
+  const {value}=JSON.parse(options.body);
+  calls.push(value);
+  if(limited)return Response.json({ok:false,error:'Too Many Requests'},
+    {status:429,headers:{'Retry-After':'5'}});
+  return Response.json({ok:true,pending:true,value});
+}
+function roster(fields={}){
+  return effortController(agentDetailModel({...agent,...fields}));
+}
+async function choose(value){
+  const state=effortControllers.get('A');
+  state.value=value;
+  state.editingUntil=now+2500;
+  await commitEffort('A',value);
+}
+(async()=>{
+  const state=roster();
+""" + scenario + """
+})();
+"""
+    return json.loads(subprocess.run(["node", "-e", script], check=True, capture_output=True,
+                                     text=True, timeout=10).stdout)
+
+
+def test_pending_effort_survives_stale_roster_for_same_launch():
+    result = run_effort_card("""
+  await choose('high');
+  now+=17000;
+  roster();
+  const snapshot=[state.requested,state.value,state.source];
+  await choose('high');
+  now+=3000;
+  console.log(JSON.stringify({calls,snapshot,expired:roster().requested}));
+""")
+    assert result["calls"] == ["high"]
+    assert result["snapshot"] == ["high", "high", "pending"]
+    assert result["expired"] == "medium"
+
+
+def test_pending_effort_accepts_confirmation_other_changes_and_new_launch():
+    result = run_effort_card("""
+  await choose('high');
+  const confirmed=roster({effort:'high'}).saved;
+  const reverted=roster().requested;
+  await choose('high');
+  const other=roster({effort:'low'}).requested;
+  await choose('high');
+  agent.session_action_revision='b'.repeat(64);
+  const restarted=roster({effort:'low'}).requested;
+  await choose('high');
+  console.log(JSON.stringify({confirmed,reverted,other,restarted,calls}));
+""")
+    assert result == {"confirmed": "high", "reverted": "medium", "other": "low", "restarted": "low",
+                      "calls": ["high"] * 4}
+
+
+def test_effort_retry_after_blocks_only_until_manual_retry():
+    result = run_effort_card("""
+  limited=true;
+  await choose('high');
+  now+=2100;
+  await choose('low');
+  const restored=state.value;
+  now+=2900;
+  const beforeRetry=calls.slice();
+  limited=false;
+  await choose('high');
+  console.log(JSON.stringify({calls,toasts,restored,beforeRetry}));
+""")
+    assert result["beforeRetry"] == ["high"]
+    assert result["restored"] == "medium"
+    assert "Too Many Requests" in result["toasts"][0] and "5s" in result["toasts"][0]
+    assert "3s" in result["toasts"][1]
+    assert result["calls"] == ["high", "high"]
+
+
 def test_decode_row_shows_current_and_average_only_when_known():
     import time as _time
     base = {"name": "FixtureAgent", "model_id": "m", "harness_kind": "dsh",
