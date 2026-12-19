@@ -1155,3 +1155,41 @@ os._exit(17)
                     os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+
+def test_start_preserves_live_unadopted_lock_after_abrupt_supervisor_exit(tool):
+    # A disposable process stands in for a browser whose supervisor died
+    # before the owner was adopted. The real wait/stop script runs unchanged.
+    owner = subprocess.Popen(["sleep", "60"])
+    helper = tool["repo"] / "tools/browser_startup.py"
+    original = helper.read_text()
+    stub = '''
+def _fixture_launch():
+    import os
+    from pathlib import Path
+    import sys
+    session_file, _, profile = sys.argv[2:5]
+    pid = os.environ["TB_ABRUPT_OWNER"]
+    Path(session_file).write_text(pid + "\\n")
+    (Path(profile) / "SingletonLock").symlink_to("fixture-" + pid)
+    return 137
+
+'''
+    marker = 'if __name__ == "__main__":\n'
+    assert marker in original
+    helper.write_text(original.replace(marker,
+        stub + marker + '    if sys.argv[1] == "launch":\n        raise SystemExit(_fixture_launch())\n'))
+    try:
+        tool["env"].update(TB_ABRUPT_OWNER=str(owner.pid), ORRERY_TEST_CDP_TIMEOUT="2")
+        failed = _run(tool, "start", timeout=10)
+        assert failed.returncode == 1
+        assert "browser launcher exit code: 137" in failed.stderr
+        state = _state_dir(tool)
+        assert state.exists()
+        profile = Path((state / "profile").read_text().strip())
+        assert (profile / "SingletonLock").is_symlink()
+        assert "Browser state was preserved" in failed.stderr
+        assert owner.poll() is None
+    finally:
+        owner.terminate()
+        owner.wait(timeout=5)
