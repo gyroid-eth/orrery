@@ -384,7 +384,7 @@ def conversation_binding(row):
                      and type(row.get('created')) in (int, float)
                      and 0 < row['created'] < 2**53
                      and isinstance(row.get('history_receipt_ts'), str)
-                     and bool(row['history_receipt_ts']))
+                     and bool(row['history_receipt_ts'].strip()))
     # Distinguish a verified refresh from a missing or invalid receipt.
     receipt = ('verified-launch',) if native_claude else ('receipt', row.get('history_receipt_ts'))
     cwd = row.get('history_workspace') if row.get('program') in AGY_PROGRAMS else None
