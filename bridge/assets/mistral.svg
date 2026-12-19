@@ -1,0 +1,7 @@
+<!-- Source: inline M symbol SVG (viewBox="0 0 66 47") on https://mistral.ai/brand/
+     Official path geometry retained unchanged; fill changed from currentColor to bone #ece2cc.
+     viewBox expanded symmetrically to square (-0.275 -9.625 66 66) so corners clear the hex badge.
+     Use follows the operator decision (2026-12-19); see README.md beside this asset. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.275 -9.625 66 66" fill="none">
+  <path d="M56.1026 37.4018V0H46.7461V9.34818H37.3987V18.7054H28.0513V9.34818H18.7039V0H9.35648V37.4018H0V46.75H28.0513V37.4018H18.7039V28.0536H28.0513V37.4018H37.3987V28.0536H46.7461V37.4018H37.3987V46.75H65.45V37.4018H56.1026Z" fill="#ece2cc"/>
+</svg>
