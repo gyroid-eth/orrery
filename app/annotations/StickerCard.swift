@@ -9,7 +9,8 @@ struct StickerIdentity {
         "google":"google", "gemini":"google", "antigravity":"google",
         "deepseek":"deepseek", "dsh":"deepseek", "dsh-tui":"deepseek", "qwen":"qwen", "alibaba":"qwen",
         "glm":"glm", "zai":"glm", "opencode-go":"opencode-go-dark",
-        "thinking-machines":"thinking-machines"
+        "thinking-machines":"thinking-machines",
+        "meta":"meta", "mistral":"mistral"
     ]
     var face: NSImage?
     private(set) var photo: Bool

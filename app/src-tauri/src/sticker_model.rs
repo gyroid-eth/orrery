@@ -21,7 +21,7 @@ pub const MAX_REPLY_BYTES: usize = 32768;
 const PROVIDERS: &[&str] = &[
     "openai", "codex", "codex-cli", "anthropic", "claude", "claude-code",
     "google", "gemini", "antigravity", "deepseek", "dsh", "dsh-tui",
-    "qwen", "alibaba", "glm", "zai", "opencode-go", "thinking-machines", "hermes",
+    "qwen", "alibaba", "glm", "zai", "opencode-go", "thinking-machines", "meta", "mistral", "hermes",
 ];
 const COLORS: &[&str] = &["coral", "blue", "gold", "mint"];
 
@@ -1877,6 +1877,11 @@ mod tests {
         let mut bad = request("req-1", "Proceed?");
         bad["provider"] = json!("../other");
         assert!(validate_request(&bad).is_err());
+        for provider in ["meta", "mistral"] {
+            let mut maker = request("req-1", "Proceed?");
+            maker["provider"] = json!(provider);
+            assert_eq!(validate_request(&maker).unwrap().provider.as_deref(), Some(provider));
+        }
         let mut peer = json!({
             "requestId": "peer-1", "seconds": 300,
             "items": [{"id": "peer", "text": "Review?", "forwardedFrom": "Peer@lab"}]

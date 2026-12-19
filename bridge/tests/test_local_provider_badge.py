@@ -103,11 +103,38 @@ def test_explicit_local_uses_resolved_model_and_unknown_keeps_an_empty_hexagon(t
         dict(provider='strata', locality='local', program='dsh', model='Inkling 2 Mini', model_raw='inkling-2-mini'),
         dict(provider='local', program='hermes', model='thinkingmachines/Inkling-2-Mini'),
         dict(provider='local', program='hermes', model='custom-inkling-2-mini-alias'),
+        dict(provider='local', program='hermes', model='muse-glimmer-1.5-30b'),
+        dict(provider='strata', locality='local', program='dsh', model='Glimmer 1.5', model_raw='muse-glimmer-1.5-30b-uncensored'),
+        dict(provider='local', program='codex', model='meta-models/Muse-Glimmer-1.5-30B'),
+        dict(provider='local', program='codex', model='muse-spark-open-816b-a42b'),
+        dict(provider='local', program='codex', model='muse-glimmer:30b'),
+        dict(provider='local', program='hermes', model='amuse-glimmer-1.5'),
+        dict(provider='local', program='hermes', model='amuse-glimmer:30b'),
+        dict(provider='local', program='hermes', model='museum'),
+        dict(provider='local', program='hermes', model='glimmer-test'),
+        dict(provider='local', program='hermes', model='my-muse'),
+        dict(provider='local', program='hermes', model='nemochonk-nano-95b-heretic'),
+        dict(provider='strata', locality='local', program='dsh', model='Mistral 5 Nano', model_raw='mistralai/NemoChonk-Nano-95B-A7B-Preview'),
+        dict(provider='local', program='codex', model='Mistral 5 Nano'),
+        dict(provider='local', program='hermes', model='mistral-small-4-119b'),
+        dict(provider='local', program='hermes', model='mistralai/Devstral-2-123B-Instruct-2512'),
+        dict(provider='local', program='codex', model='mistral:latest'),
+        dict(provider='local', program='codex', model='nemochonk:95b'),
+        dict(provider='local', program='hermes', model='nemotron-3.5-decision-8b'),
+        dict(provider='local', program='hermes', model='nemotron:latest'),
+        dict(provider='local', program='hermes', model='demistral-7b'),
+        dict(provider='local', program='hermes', model='mistralish'),
+        dict(provider='local', program='hermes', model='mistralish:latest'),
+        dict(provider='local', program='hermes', model='nemochonkish'),
+        dict(provider='local', program='hermes', model='nemochonkish:latest'),
     ]
     evaluate("window.AGENTSTACK_DSH_ENABLED=true")
     actual = rendered_badges(evaluate, cases)
     expected = ['qwen', 'glm', None, None, 'glm', 'glm', 'deepseek', 'deepseek', None, 'qwen', 'deepseek',
-                'thinking-machines', 'thinking-machines', None]
+                'thinking-machines', 'thinking-machines', None,
+                'meta', 'meta', 'meta', 'meta', 'meta', None, None, None, None, None,
+                'mistral', 'mistral', 'mistral', 'mistral', 'mistral', 'mistral', 'mistral',
+                None, None, None, None, None, None, None]
     for result, asset in zip(actual, expected, strict=True):
         assert result['presentation']['local'] is True
         assert result['presentation']['compactText'] == ''
@@ -122,6 +149,10 @@ def test_explicit_local_uses_resolved_model_and_unknown_keeps_an_empty_hexagon(t
                 assert result['presentation']['text'] == 'GLM · Local'
             if asset == 'thinking-machines':
                 assert result['presentation']['text'] == 'Thinking Machines Lab · Local'
+            if asset == 'meta':
+                assert result['presentation']['text'] == 'Meta · Local'
+            if asset == 'mistral':
+                assert result['presentation']['text'] == 'Mistral · Local'
             for surface in ['roster', 'mini', 'planet']:
                 assert 'cockpit-assets/' + asset + '.svg' in result[surface]
         else:
@@ -218,11 +249,13 @@ def test_picker_models_use_local_maker_badges(tour_browser):
     result = evaluate("""(()=>{
       document.querySelectorAll('.flight-close').forEach(e=>e.click());
       spawnCatalog={providers:[{id:'local-fixture',locality:'local',label:'Local fixture',
-        models:[{id:'glm-5.3-flash'},{id:'deepseek-v4.1-flash'},{id:'inkling-2-mini'}],
+        models:[{id:'glm-5.3-flash'},{id:'deepseek-v4.1-flash'},{id:'inkling-2-mini'},
+                {id:'muse-glimmer-1.5-30b'},{id:'nemochonk-nano-95b-heretic'}],
         harnesses:[{id:'hermes',available:true,default:true}]}],naming:{},dirs:[]};
       selFamily='local';selProvider=null;selModel=null;selHarness=null;
       spawnModelSearch.value='';renderProviderTabs();
-      return ['glm-5.3-flash','deepseek-v4.1-flash','inkling-2-mini'].map(model=>{
+      return ['glm-5.3-flash','deepseek-v4.1-flash','inkling-2-mini',
+              'muse-glimmer-1.5-30b','nemochonk-nano-95b-heretic'].map(model=>{
         modelChoices.querySelector('input[value="'+model+'"]').click();
         const badge=document.getElementById('spawnModelMark');
         return {model,title:badge.title,src:badge.querySelector('img').getAttribute('src')};
@@ -232,6 +265,8 @@ def test_picker_models_use_local_maker_badges(tour_browser):
         ('glm-5.3-flash', 'glm', 'GLM'),
         ('deepseek-v4.1-flash', 'deepseek', 'DeepSeek'),
         ('inkling-2-mini', 'thinking-machines', 'Thinking Machines Lab'),
+        ('muse-glimmer-1.5-30b', 'meta', 'Meta'),
+        ('nemochonk-nano-95b-heretic', 'mistral', 'Mistral'),
     ]
     for row, (model, asset, maker) in zip(result, expected, strict=True):
         assert row['model'] == model

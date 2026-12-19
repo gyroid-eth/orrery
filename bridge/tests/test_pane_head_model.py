@@ -31,6 +31,8 @@ def test_provider_marks_use_the_existing_maker_resolution(cockpit, layout, theme
         ('local', 'Qwen3 32B', 'qwen3-32b', 'qwen'),
         ('local', 'GLM 4.7', 'glm-4.7', 'glm'),
         ('local', 'Inkling 2 Mini', 'thinkingmachines/Inkling-2-Mini', 'thinking-machines'),
+        ('local', 'Glimmer 1.5', 'muse-glimmer-1.5-30b', 'meta'),
+        ('local', 'Mistral 5 Nano', 'nemochonk-nano-95b-heretic', 'mistral'),
         ('local', 'Custom model', 'custom-model', None),
         ('unknown', 'Custom model', 'custom-model', None),
     ]

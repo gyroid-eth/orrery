@@ -45,6 +45,8 @@
     zai: 'glm.svg',
     'opencode-go': 'opencode-go-dark.svg',
     'thinking-machines': 'thinking-machines.svg',
+    meta: 'meta.svg',
+    mistral: 'mistral.svg',
     hermes: 'hermes.png',
   };
 
