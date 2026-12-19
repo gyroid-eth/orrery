@@ -348,12 +348,16 @@ def test_close_steps_leave_one_line_each(monkeypatch, tmp_path, capsys):
                                              expires=int(time.time())+5, kind=ob.SYNC_KIND,
                                              action="close", key=KEY))
             assert '"stage": "main-registered"' in capsys.readouterr().err
-            for body in (close("stale"), close()):
+            forged = dict(close(), mac="0" * 64)
+            for body in (close("stale"), forged, close()):
                 await client.post(ob.STICKER_BRIDGE_ROUTE, json=body)
         assert peer.sent[-1]["type"] == "sticker-sync-close"
         text = peer.sent[-1]["key"]
-        await bridge.handle_ws(peer, dict(type="sticker-trace", stage="close-invoke", key=text,
-                                          result="refused\nsecond line"))
+        free = "dummy-secret /private/path\nsecond line " + "x" * 500
+        for stage, result in (("close-invoke", free), ("close-enter", "accepted"),
+                              ("close-invoke", "error")):
+            await bridge.handle_ws(peer, dict(type="sticker-trace", stage=stage, key=text,
+                                              result=result))
         await bridge.handle_ws(peer, dict(type="sticker-trace", stage="other", key=text))
         await bridge.handle_ws(FakePeer(), dict(type="sticker-trace", stage="close-enter", key=text))
         await bridge.sync_request(peer, dict(action="check", sync=json.dumps(SYNC), ticket="t"))
@@ -361,14 +365,16 @@ def test_close_steps_leave_one_line_each(monkeypatch, tmp_path, capsys):
         logged = capsys.readouterr().err
         rows = [json.loads(line.split("[orrery sticker] ", 1)[1])
                 for line in logged.splitlines() if line.startswith("[orrery sticker] ")]
-        assert [r["stage"] for r in rows] == [
-            "close-request", "close-request", "close-send", "cockpit-close-invoke", "sync-request",
-            "main-gone"]
-        assert [r["current"] for r in rows[:2]] == [False, True]
-        assert len({r["key"] for r in rows[:5]}) == 1 and len(rows[0]["key"]) == 8
-        assert len({r["peer"] for r in rows[2:]}) == 1
-        assert rows[2]["result"] == "sent" and rows[3]["result"] == "refusedsecond line"
-        assert rows[4]["status"] == "closed"
+        assert [(r["stage"], r.get("result", r.get("reason"))) for r in rows] == [
+            ("close-rejected", "generation"), ("close-rejected", "signature"),
+            ("close-request", None), ("close-send", "sent"), ("cockpit-close-invoke", None),
+            ("cockpit-close-enter", None), ("cockpit-close-invoke", "error"),
+            ("sync-request", None), ("main-gone", None)]
+        assert rows[0]["key"] is None and rows[1]["key"] is None
+        assert len({r["key"] for r in rows[2:-1]}) == 1 and len(rows[2]["key"]) == 8
+        assert len({r["peer"] for r in rows[3:]}) == 1
+        assert rows[-2]["status"] == "closed"
+        assert "dummy-secret" not in logged and "private" not in logged and "xxxx" not in logged
         assert KEY["origin_instance"] not in logged and descriptor["secret"] not in logged
         bridge.close()
 
@@ -420,8 +426,11 @@ let socket={readyState:1,send(raw){
   stickerChecks.get(m.ticket)(status);
 }};
 function stickerReplyRecord(){return null;}
+let refuse=0,focus;
+globalThis.addEventListener=(name,handler)=>{assert.equal(name,'focus');focus=handler;};
 function appInvoke(){return async (command,args)=>{
   assert.equal(command,'sticker_sync');commands.push(args.action);
+  if(args.action==='close'&&refuse){refuse--;throw Error('/private/path dummy-secret');}
   if(args.action==='scan')return [{key,sync}];
   if(args.action==='receipts')return receipts.slice();
   if(args.action==='ack'){receipts=receipts.filter(r=>r.operation_id!==args.key);return [];}
@@ -433,8 +442,8 @@ let status='pending',receipts=[];
   status='closed';await reconcileStickers(socket);
   status='pending';await reconcileStickers(socket);
   assert.deepEqual(commands,['scan','receipts','restore','scan','receipts','close','scan','receipts']);
-  assert.deepEqual(traces,[['scan-invoke','ok'],['scan-invoke','ok'],['close-enter',undefined],
-    ['close-invoke','ok'],['scan-invoke','ok']]);
+  assert.deepEqual(traces,[['scan-invoke','accepted'],['scan-invoke','accepted'],['close-enter',undefined],
+    ['close-invoke','accepted'],['scan-invoke','accepted']]);
   for(const reason of ['reply','dismiss','closed','dismissed'])receiveStickerClosed({reason,sync});
   assert.deepEqual(actions,['check','check','check']);
   const ids=[crypto.randomUUID(),crypto.randomUUID()];
@@ -454,16 +463,31 @@ let status='pending',receipts=[];
   assert.equal(receipts.length,0);
   assert.equal(stickerChecks.size,0);
   // A lost close hint: the periodic check closes, and only closes.
-  assert.equal(stickerRecheckArmed,true);
-  commands.length=0;watchedStickers.clear();
+  commands.length=0;watchedStickers.clear();traces.length=0;
   status='pending';await stickerSync('check',sync);
+  // Swift may order the key fields differently: still one entry.
+  watchSticker('{"revision":1,"key":{"request_id":"a","sender_id":9223372036854775807,"origin_instance":"example"}}');
+  assert.equal(watchedStickers.size,1);
+  watchSticker(sync);
   await recheckStickers();
   assert.deepEqual(commands,[]);
   status='unknown';await recheckStickers();
   assert.equal(watchedStickers.size,1);
-  status='closed';await recheckStickers();await recheckStickers();
-  assert.deepEqual(commands,['close']);
-  assert.deepEqual(traces.slice(-3).map(t=>t[0]),['recheck-closed','close-enter','close-invoke']);
+  // The app refuses once: the card stays watched and the next run closes it.
+  status='closed';refuse=1;await recheckStickers();
+  assert.equal(watchedStickers.size,1);
+  assert.notEqual(stickerRecheckTimer,null);
+  focus(); // Too soon after the last run.
+  assert.equal(stickerRecheck,null);
+  stickerRecheckAt=0;focus();await stickerRecheck;
+  await recheckStickers();
+  assert.deepEqual(commands,['close','close']);
+  assert.deepEqual(traces.filter(t=>t[0]==='close-invoke').map(t=>t[1]),['error','accepted']);
+  assert.equal(watchedStickers.size,0);
+  assert.equal(stickerRecheckTimer,null);
+  // A delivered hint also ends the watch.
+  status='pending';await stickerSync('check',sync);
+  await closeSyncedSticker(key);
   assert.equal(watchedStickers.size,0);
 })().catch(e=>{console.error(e);process.exit(1)});
 """], check=True)

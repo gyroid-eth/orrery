@@ -17759,26 +17759,42 @@ async function receiveStickerProbe({nonce}){
 const stickerChecks=new Map(),closedStickerKeys=new Set();
 // Cards last checked as pending. A close hint can be lost, so ask again later.
 const watchedStickers=new Map();
-let stickerRecheck=null,stickerRecheckArmed=false;
+let stickerRecheck=null,stickerRecheckTimer=null,stickerRecheckAt=0,stickerFocusArmed=false;
+// One name per sticker whatever the field order. Int64 stays text.
+function stickerKeyId(json){
+  const parts=['origin_instance','sender_id','request_id'].map(name=>
+    new RegExp('"'+name+'":("[A-Za-z0-9_-]+"|[0-9]+)').exec(json)?.[1]);
+  return parts.every(Boolean)?parts.join():null;
+}
 function watchSticker(sync){
   const key=typeof sync==='string'?/"key":(\{[^{}]*\})/.exec(sync)?.[1]:null;
-  if(!key)return;
-  watchedStickers.set(key,sync);
+  const id=key&&stickerKeyId(key);
+  if(!id)return;
+  watchedStickers.set(id,{key,sync});
   if(watchedStickers.size>256)watchedStickers.delete(watchedStickers.keys().next().value);
-  if(stickerRecheckArmed)return;
-  stickerRecheckArmed=true;
+  if(stickerRecheckTimer===null){
+    stickerRecheckTimer=setInterval(recheckStickers,5*60*1000);
+    stickerRecheckTimer?.unref?.();
+  }
+  if(stickerFocusArmed)return;
+  stickerFocusArmed=true;
   // Hidden pages throttle timers, so also look when the app comes forward.
-  globalThis.addEventListener?.('focus',()=>{recheckStickers();});
-  setInterval(recheckStickers,5*60*1000)?.unref?.();
+  globalThis.addEventListener?.('focus',()=>{if(Date.now()-stickerRecheckAt>=30000)recheckStickers();});
+}
+function unwatchSticker(json){
+  watchedStickers.delete(stickerKeyId(json));
+  if(watchedStickers.size||stickerRecheckTimer===null)return;
+  clearInterval(stickerRecheckTimer);
+  stickerRecheckTimer=null;
 }
 function recheckStickers(){
   // Close only: a card that is still pending is never restored or rearranged.
+  stickerRecheckAt=Date.now();
   stickerRecheck||=(async()=>{
-    for(const [key,sync] of watchedStickers){
+    for(const {key,sync} of [...watchedStickers.values()]){
       if(await stickerSync('check',sync)!=='closed')continue;
-      watchedStickers.delete(key);
       stickerTrace('recheck-closed',key);
-      await closeSyncedSticker(key);
+      await closeSyncedSticker(key); // Keeps watching if the app refuses.
     }
   })().finally(()=>{stickerRecheck=null;});
   return stickerRecheck;
@@ -17793,6 +17809,7 @@ function stickerSync(action,sync,operation_id){
       stickerChecks.delete(ticket);
       const result=target===socket?status:'unknown';
       if(result==='pending')watchSticker(sync);
+      else if(result==='closed'&&action!=='check')unwatchSticker(sync);
       resolve(result);
     };
     const timer=setTimeout(()=>done('unknown'),9500);
@@ -17815,8 +17832,11 @@ async function closeSyncedSticker(key){
     if(record.syncKey===key)forgetSticker(record.requestId);
   }
   if(closedStickerKeys.size>256)closedStickerKeys.delete(closedStickerKeys.values().next().value);
-  try{await appInvoke()('sticker_sync',{action:'close',key});stickerTrace('close-invoke',key,'ok');}
-  catch(error){stickerTrace('close-invoke',key,String(error));}
+  try{await appInvoke()('sticker_sync',{action:'close',key});}
+  catch{stickerTrace('close-invoke',key,'error');return;}
+  // Accepted, not finished: the Mac removes the card on its own thread.
+  stickerTrace('close-invoke',key,'accepted');
+  unwatchSticker(key);
 }
 async function reconcileStickers(target){
   const invoke=appInvoke();
@@ -17824,7 +17844,7 @@ async function reconcileStickers(target){
   attemptedStickerReceipts.set(target,new Set());
   try{
     const stored=await invoke('sticker_sync',{action:'scan',key:null});
-    stickerTrace('scan-invoke',undefined,'ok');
+    stickerTrace('scan-invoke',undefined,'accepted');
     if(Array.isArray(stored))await flushStickerReceipts();
     for(const {key,sync} of stored||[]){
       if(target!==socket)return;
@@ -17833,7 +17853,7 @@ async function reconcileStickers(target){
       if(status==='closed')await closeSyncedSticker(key);
       else if(status==='pending'&&!closedStickerKeys.has(key))await invoke('sticker_sync',{action:'restore',key});
     }
-  }catch(error){stickerTrace('reconcile-error',undefined,String(error));} // Older native shells lack this.
+  }catch{stickerTrace('reconcile-error',undefined,'error');} // Older native shells lack this.
 }
 async function registerStickerMain(target){
   const invoke=appInvoke();

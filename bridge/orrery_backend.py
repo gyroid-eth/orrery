@@ -7241,8 +7241,13 @@ STICKER_NONCE_TTL = 600.0
 STICKER_RECORD_LIMIT = 256
 STICKER_NONCE_LIMIT = 512
 # Desktop close steps the cockpit reports back; only these reach the log.
-STICKER_TRACE_STAGES = ("hint-received", "close-enter", "close-invoke", "scan-invoke", "reconcile-error",
-                        "recheck-closed")
+# Each stage accepts only these results, so no page text reaches the log.
+# "accepted": the app took the request; the Mac removes the card afterwards.
+STICKER_TRACE_RESULTS = {
+    "hint-received": (), "close-enter": (), "recheck-closed": (),
+    "close-invoke": ("accepted", "error"), "scan-invoke": ("accepted",),
+    "reconcile-error": ("error",),
+}
 STICKER_WS_TYPES = frozenset({
     "sticker-sync", "sticker-trace",
     "sticker-register", "sticker-probe-result", "sticker-shown", "sticker-show-failed", "sticker-closed",
@@ -7625,15 +7630,15 @@ class StickerBridge:
 
     def trace(self, peer, payload):
         stage, raw, result = payload.get("stage"), payload.get("key"), payload.get("result")
-        if stage not in STICKER_TRACE_STAGES:
+        if not isinstance(stage, str) or stage not in STICKER_TRACE_RESULTS:
             return
         try:
             key = json.loads(raw) if isinstance(raw, str) and len(raw) <= 512 else None
         except (ValueError, RecursionError):
             key = None
         fields = dict(peer=_peer_tag(peer))
-        if isinstance(result, str):
-            fields["result"] = "".join(c for c in result[:160] if c.isprintable())
+        if isinstance(result, str) and result in STICKER_TRACE_RESULTS[stage]:
+            fields["result"] = result
         _sticker_trace("cockpit-" + stage, key, **fields)
 
     def mark_closed(self, key):
@@ -7910,10 +7915,6 @@ async def sticker_display(request: web.Request) -> web.Response:
             fields.add("sync")
     if set(body) != fields:
         return web.json_response({"status": "invalid"})
-    if closing:
-        # No "close-send" line after this one means the request was rejected.
-        _sticker_trace("close-request", body["key"], mains=len(bridge._mains),
-                       current=body.get("generation") == bridge.generation)
     if type(body.get("version")) is not int or body["version"] != 1:
         return web.json_response({"status": "invalid"})
     if not isinstance(body.get("generation"), str) or not body["generation"]:
@@ -7930,8 +7931,12 @@ async def sticker_display(request: web.Request) -> web.Response:
     if bridge.generation is None or bridge.secret is None:
         return web.json_response({"status": "app_offline"})
     if len(bridge._mains) > 1:
+        if closing:
+            _sticker_trace("close-rejected", reason="several-mains", mains=len(bridge._mains))
         return web.json_response({"status": "display_failed"})
     if body["generation"] != bridge.generation:
+        if closing:  # Unverified input: no key.
+            _sticker_trace("close-rejected", reason="generation")
         return web.json_response({"status": "invalid"})
     unsigned = {key: value for key, value in body.items() if key != "mac"}
     try:
@@ -7944,6 +7949,8 @@ async def sticker_display(request: web.Request) -> web.Response:
         bytes.fromhex(bridge.secret), canonical, hashlib.sha256,
     ).hexdigest()
     if not hmac.compare_digest(mac, expected_mac):
+        if closing:
+            _sticker_trace("close-rejected", reason="signature")
         return web.json_response({"status": "invalid"})
     now = int(time.time())
     if not now <= expires <= now + (5 if closing or "sync" in body else 10):
@@ -7955,6 +7962,7 @@ async def sticker_display(request: web.Request) -> web.Response:
     if probe:
         return web.json_response(await bridge.probe())
     if closing:
+        _sticker_trace("close-request", body["key"], mains=len(bridge._mains))
         bridge.mark_closed(body["key"])
         if len(bridge._mains) != 1:
             _sticker_trace("close-send", body["key"], result="no-single-main", mains=len(bridge._mains))
