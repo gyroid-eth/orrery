@@ -110,6 +110,10 @@ final class StickerStack: NSObject {
     private var checking = 0
     private var closedKeys = Set<StickerSync.Key>()
     private var invalidated = [StickerSync.Key:UUID]()
+    var recheckEvery: TimeInterval = 30
+    var checkStatus: (StickerSync) -> String = { StickerReplies.sync($0,"check") }
+    private var recheckTimer: Timer?
+    private var rechecking = 0
     private let checks = DispatchQueue(label:"orrery.stickers.check",qos:.userInitiated)
     private let receiptQueue = DispatchQueue(label:"orrery.stickers.receipts",qos:.userInitiated)
     private var items = [Note]()
@@ -307,6 +311,7 @@ final class StickerStack: NSObject {
         anchored = (lifted ?? selected).map(visibleIDs.contains) ?? false
         first = anchored ? first + batch.count : 0
         self.items.insert(contentsOf:items,at:0)
+        watchSynced()
         if restoring != nil { return ids }
         arrange()
         redrawLabels()
@@ -728,8 +733,9 @@ final class StickerStack: NSObject {
         let stamp = invalidated[sync.key]
         checking += 1
         let queue = restoring ? checks : DispatchQueue.global(qos:.userInitiated)
+        let ask = checkStatus
         queue.async { [weak self] in
-            let status = StickerReplies.sync(sync,"check")
+            let status = ask(sync)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 defer { self.checking -= 1; self.finishIfIdle() }
@@ -760,6 +766,32 @@ final class StickerStack: NSObject {
                 if self.header.isVisible { self.arrange(); self.redrawLabels() }
                 else if !self.cards.isEmpty { try? self.show() }
             }
+        }
+    }
+
+    // A close notice can be lost at any hop, so the list that shows a card
+    // also asks for itself. Only a closed answer changes anything.
+    private func watchSynced() {
+        guard !finished, items.contains(where:{ $0.sync != nil }) else {
+            recheckTimer?.invalidate()
+            recheckTimer = nil
+            return
+        }
+        guard recheckTimer == nil else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval:recheckEvery,repeats:true) { [weak self] _ in
+            self?.recheck()
+        }
+        timer.tolerance = recheckEvery / 6
+        recheckTimer = timer
+    }
+
+    // One question at a time, and no new round while one is still waiting.
+    private func recheck() {
+        guard rechecking == 0 else { return }
+        var seen = Set<StickerSync.Key>()
+        for sync in items.compactMap(\.sync) where seen.insert(sync.key).inserted {
+            rechecking += 1
+            checkDisplay(sync,restoring:true) { [weak self] _ in self?.rechecking -= 1 }
         }
     }
 
@@ -813,6 +845,7 @@ final class StickerStack: NSObject {
         if selected == id { selected = nil }
         models.removeValue(forKey:id)
         items.removeAll { $0.id == id }
+        watchSynced()
         channels[id] = nil
         senders[id] = nil
         if selected == nil && anchored { first = 0; anchored = false }
@@ -888,6 +921,7 @@ final class StickerStack: NSObject {
     func finish(_ reason:String) {
         guard !finished else { return }
         finished = true
+        watchSynced()
         stopTransition(settle:false)
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)

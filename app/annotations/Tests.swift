@@ -16,6 +16,12 @@ struct Tests {
         do {
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
+            // --recheck runs only this test, which orders no window on screen.
+            try lostCloseNotice()
+            if CommandLine.arguments.contains("--recheck") {
+                print("PASS a lost close notice is recovered")
+                return
+            }
             try validate()
             try syncIdentity()
             try restartReply()
@@ -82,6 +88,74 @@ struct Tests {
                 try Request.parse(Data(raw.replacingOccurrences(of:"9223372036854775807",with:bad).utf8),stickers:true)
             }
         }
+    }
+
+    // The close notice never arrives. Only the list's own question can remove
+    // the card. No window is ordered on screen.
+    static func lostCloseNotice() throws {
+        final class Ledger: @unchecked Sendable {
+            private let lock = NSLock()
+            private var status = "pending", count = 0
+            var asked: Int { lock.lock(); defer { lock.unlock() }; return count }
+            func answer(_ next:String) { lock.lock(); status = next; lock.unlock() }
+            func check() -> String { lock.lock(); defer { lock.unlock() }; count += 1; return status }
+        }
+        func wait(_ seconds:TimeInterval, until done:() -> Bool = { false }) {
+            let deadline = Date().addingTimeInterval(seconds)
+            while !done() && Date() < deadline { _ = RunLoop.main.run(mode:.default,before:Date().addingTimeInterval(0.01)) }
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let screen = NSScreen.screens[0]
+        let sync = StickerSync(key:.init(origin_instance:"sample",sender_id:1,request_id:"lost"),revision:1)
+        var synced = Note(id:"synced",text:"Review?",x:nil,y:nil)
+        synced.sync = sync
+        let local = Note(id:"local",text:"Keep me",x:nil,y:nil)
+        let ledger = Ledger()
+        func list(_ store:PendingStickers) throws -> StickerStack {
+            let stack = try StickerStack(items:[],agent:nil,screen:screen,store:store)
+            stack.recheckEvery = 0.05
+            stack.checkStatus = { _ in ledger.check() }
+            return stack
+        }
+        do {
+            let store = try PendingStickers(display:9,root:root)
+            let stack = try list(store)
+            try stack.prepend([local],agent:"Agent")
+            wait(0.2)
+            try check(ledger.asked == 0,"asked about a list without synchronized cards")
+            try stack.prepend([synced],agent:"Agent",checked:sync)
+            wait(2) { ledger.asked >= 2 }
+            ledger.answer("unknown")
+            let asked = ledger.asked
+            wait(2) { ledger.asked >= asked+2 }
+            try check(stack.cards.count == 2,"an open card was removed")
+            stack.finish("quit")
+        }
+        // The restored card asks again too, and only the closed one goes.
+        ledger.answer("pending")
+        let store = try PendingStickers(display:9,root:root)
+        let saved = try store.load()
+        let stack = try list(store)
+        for row in saved where row.note.sync != nil {
+            try stack.prepend([row.note],agent:row.agent,restoring:row,checked:sync)
+        }
+        try check(stack.cards.count == 2,"restore lost a card")
+        // Slow or failed answers first: the list keeps asking.
+        ledger.answer("unknown")
+        let failed = ledger.asked
+        wait(2) { ledger.asked >= failed+2 }
+        ledger.answer("closed")
+        wait(2) { stack.cards[synced.id] == nil }
+        try check(stack.cards[synced.id] == nil && stack.cards[local.id] != nil,"closed card stayed on screen")
+        let left = try store.load()
+        try check(left.map(\.note.id) == [local.id] && store.receipts.isEmpty,"remote close was not saved")
+        wait(0.1)
+        let asked = ledger.asked
+        wait(0.3)
+        try check(ledger.asked == asked,"kept asking after the last synchronized card")
+        try check(!stack.header.isVisible,"test ordered a window")
+        stack.finish("quit")
     }
 
     static func persistence() throws {
