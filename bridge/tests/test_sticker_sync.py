@@ -328,6 +328,49 @@ def test_close_wins_over_delayed_check(monkeypatch, tmp_path):
     asyncio.run(scenario())
 
 
+def test_close_steps_leave_one_line_each(monkeypatch, tmp_path, capsys):
+    async def supported():
+        return True
+    monkeypatch.setattr(ob,"_mail_supports_sync",supported)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+
+    async def scenario():
+        bridge = ob.StickerBridge(0)
+        peer = FakePeer()
+        await bridge.register(peer, dict(bridge.mint_token(),type="sticker-register"))
+        app = web.Application()
+        app[ob.STICKER_BRIDGE_KEY] = bridge
+        app.router.add_post(ob.STICKER_BRIDGE_ROUTE, ob.sticker_display)
+        descriptor = json.loads((tmp_path/"runtime/sticker-bridge.json").read_text())
+        async with TestClient(TestServer(app)) as client:
+            def close(generation=descriptor["generation"]):
+                return sign(descriptor, dict(version=1, generation=generation, nonce=secrets_hex(16),
+                                             expires=int(time.time())+5, kind=ob.SYNC_KIND,
+                                             action="close", key=KEY))
+            capsys.readouterr()
+            for body in (close("stale"), close()):
+                await client.post(ob.STICKER_BRIDGE_ROUTE, json=body)
+        assert peer.sent[-1]["type"] == "sticker-sync-close"
+        text = peer.sent[-1]["key"]
+        await bridge.handle_ws(peer, dict(type="sticker-trace", stage="close-invoke", key=text,
+                                          result="refused\nsecond line"))
+        await bridge.handle_ws(peer, dict(type="sticker-trace", stage="other", key=text))
+        await bridge.handle_ws(FakePeer(), dict(type="sticker-trace", stage="close-enter", key=text))
+        await bridge.sync_request(peer, dict(action="check", sync=json.dumps(SYNC), ticket="t"))
+        logged = capsys.readouterr().err
+        rows = [json.loads(line.split("[orrery sticker] ", 1)[1])
+                for line in logged.splitlines() if line.startswith("[orrery sticker] ")]
+        assert [r["stage"] for r in rows] == [
+            "close-request", "close-request", "close-send", "cockpit-close-invoke", "sync-request"]
+        assert len({r["key"] for r in rows}) == 1 and len(rows[0]["key"]) == 8
+        assert rows[2]["result"] == "sent" and rows[3]["result"] == "refusedsecond line"
+        assert rows[4]["status"] == "closed"
+        assert KEY["origin_instance"] not in logged and descriptor["secret"] not in logged
+        bridge.close()
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="requires Node.js")
 def test_windows_failed_dismiss_keeps_card_without_a_connection():
     js = (BRIDGE.parent / "app/sticker-win/stickers.js").read_text()
@@ -364,8 +407,10 @@ const WebSocket={OPEN:1},stickerRecords=new Map(),actions=[],commands=[];
 const sync='{"key":{"origin_instance":"example","sender_id":9223372036854775807,"request_id":"a"},"revision":1}';
 const key=sync.slice(7,sync.indexOf(',"revision"'));
 const operations=[];
+const traces=[];
 let socket={readyState:1,send(raw){
   const m=JSON.parse(raw);
+  if(m.type==='sticker-trace'){traces.push([m.stage,m.result]);return;}
   assert.equal(m.sync,sync);actions.push(m.action);
   if(m.action!=='check')operations.push(m.operation_id);
   stickerChecks.get(m.ticket)(status);
@@ -384,6 +429,8 @@ let status='pending',receipts=[];
   status='closed';await reconcileStickers(socket);
   status='pending';await reconcileStickers(socket);
   assert.deepEqual(commands,['scan','receipts','restore','scan','receipts','close','scan','receipts']);
+  assert.deepEqual(traces,[['scan-invoke','ok'],['scan-invoke','ok'],['close-enter',undefined],
+    ['close-invoke','ok'],['scan-invoke','ok']]);
   for(const reason of ['reply','dismiss','closed','dismissed'])receiveStickerClosed({reason,sync});
   assert.deepEqual(actions,['check','check','check']);
   const ids=[crypto.randomUUID(),crypto.randomUUID()];

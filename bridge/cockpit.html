@@ -7716,7 +7716,7 @@ function handle(msg){
     case 'sticker-display':receiveStickerDisplay(msg);break;
     case 'sticker-registered':reconcileStickers(socket);break;
     case 'sticker-sync-result':stickerChecks.get(msg.ticket)?.(msg.status);break;
-    case 'sticker-sync-close':closeSyncedSticker(msg.key);break;
+    case 'sticker-sync-close':stickerTrace('hint-received',msg.key);closeSyncedSticker(msg.key);break;
     case 'input-ack':receiveComposerAck(msg);break;
     case 'approval':readerApproval?.receive(msg);promptCard.refresh();break;
     case 'session-action-restart':{
@@ -17773,13 +17773,22 @@ function stickerSync(action,sync,operation_id){
     catch{done('unknown');}
   });
 }
+// One backend log line per desktop close step; never card text.
+function stickerTrace(stage,key,result){
+  try{
+    if(socket&&socket.readyState===WebSocket.OPEN)
+      socket.send(JSON.stringify({type:'sticker-trace',stage,key,result}));
+  }catch{}
+}
 async function closeSyncedSticker(key){
+  stickerTrace('close-enter',key);
   closedStickerKeys.add(key);
   for(const record of stickerRecords.values()){
     if(record.syncKey===key)forgetSticker(record.requestId);
   }
   if(closedStickerKeys.size>256)closedStickerKeys.delete(closedStickerKeys.values().next().value);
-  try{await appInvoke()('sticker_sync',{action:'close',key});}catch{}
+  try{await appInvoke()('sticker_sync',{action:'close',key});stickerTrace('close-invoke',key,'ok');}
+  catch(error){stickerTrace('close-invoke',key,String(error));}
 }
 async function reconcileStickers(target){
   const invoke=appInvoke();
@@ -17787,6 +17796,7 @@ async function reconcileStickers(target){
   attemptedStickerReceipts.set(target,new Set());
   try{
     const stored=await invoke('sticker_sync',{action:'scan',key:null});
+    stickerTrace('scan-invoke',undefined,'ok');
     if(Array.isArray(stored))await flushStickerReceipts();
     for(const {key,sync} of stored||[]){
       if(target!==socket)return;
@@ -17795,7 +17805,7 @@ async function reconcileStickers(target){
       if(status==='closed')await closeSyncedSticker(key);
       else if(status==='pending'&&!closedStickerKeys.has(key))await invoke('sticker_sync',{action:'restore',key});
     }
-  }catch{} // Older native shells have no synchronized pending cards.
+  }catch(error){stickerTrace('reconcile-error',undefined,String(error));} // Older native shells lack this.
 }
 async function registerStickerMain(target){
   const invoke=appInvoke();
