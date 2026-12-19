@@ -7240,8 +7240,16 @@ STICKER_INFLIGHT_TTL = 600.0
 STICKER_NONCE_TTL = 600.0
 STICKER_RECORD_LIMIT = 256
 STICKER_NONCE_LIMIT = 512
+# Desktop close steps the cockpit reports back; only these reach the log.
+# Each stage accepts only these results, so no page text reaches the log.
+# "accepted": the app took the request; the Mac removes the card afterwards.
+STICKER_TRACE_RESULTS = {
+    "hint-received": (), "close-enter": (), "recheck-closed": (),
+    "close-invoke": ("accepted", "error"), "scan-invoke": ("accepted",),
+    "reconcile-error": ("error",),
+}
 STICKER_WS_TYPES = frozenset({
-    "sticker-sync",
+    "sticker-sync", "sticker-trace",
     "sticker-register", "sticker-probe-result", "sticker-shown", "sticker-show-failed", "sticker-closed",
 })
 STICKER_WIN_DIR = REPO_ROOT / "app" / "sticker-win"
@@ -7314,6 +7322,19 @@ def _unique_fields(pairs):
 
 def _canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _sticker_trace(stage: str, key: Any = None, **fields) -> None:
+    """One diagnostic line per desktop close step. Never card text or a secret."""
+    tag = hashlib.sha256(_canonical(key).encode()).hexdigest()[:8] if _sync_key(key) else None
+    record = dict(at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                  stage=stage, key=tag, **fields)
+    print("[orrery sticker] " + json.dumps(record, ensure_ascii=True), file=sys.stderr, flush=True)
+
+
+def _peer_tag(peer) -> str:
+    """Short socket id, to see whether the page that answered is the one told."""
+    return format(id(peer) & 0xFFFFFF, "06x")
 
 
 def _positive_id(value):
@@ -7586,6 +7607,7 @@ class StickerBridge:
                     return
                 self._sync_enabled = enabled
                 self._mains.add(peer)
+                _sticker_trace("main-registered", peer=_peer_tag(peer), mains=len(self._mains))
                 if payload.get("probe") is True:
                     self._probe_clients.add(peer)
                 self._refresh_descriptor()
@@ -7599,11 +7621,25 @@ class StickerBridge:
         if peer not in self._mains:
             return
         self._mains.discard(peer)
+        _sticker_trace("main-gone", peer=_peer_tag(peer), mains=len(self._mains))
         self._probe_clients.discard(peer)
         active = self._active
         if active is not None and active.peer is peer:
             self._clear_active("unconfirmed")
         self._refresh_descriptor()
+
+    def trace(self, peer, payload):
+        stage, raw, result = payload.get("stage"), payload.get("key"), payload.get("result")
+        if not isinstance(stage, str) or stage not in STICKER_TRACE_RESULTS:
+            return
+        try:
+            key = json.loads(raw) if isinstance(raw, str) and len(raw) <= 512 else None
+        except (ValueError, RecursionError):
+            key = None
+        fields = dict(peer=_peer_tag(peer))
+        if isinstance(result, str) and result in STICKER_TRACE_RESULTS[stage]:
+            fields["result"] = result
+        _sticker_trace("cockpit-" + stage, key, **fields)
 
     def mark_closed(self, key):
         self._resolved[_canonical(key)] = True
@@ -7655,7 +7691,10 @@ class StickerBridge:
             if not isinstance(raw, str) or len(raw) > 512 or action not in ("check", "reply", "dismiss"):
                 return
             metadata = json.loads(raw, object_pairs_hook=_unique_fields)
-            if not _sync_metadata(metadata) or self._mains != {peer}:
+            if not _sync_metadata(metadata):
+                return
+            if self._mains != {peer}:
+                _sticker_trace("sync-refused", metadata["key"], peer=_peer_tag(peer), mains=len(self._mains))
                 return
             # The Mac helper confirms a bridge delivery through its native
             # socket. Reuse only the still-active, already checked display.
@@ -7665,6 +7704,9 @@ class StickerBridge:
                 status = "pending"
             else:
                 status = await self.sync(action, metadata, operation_id)
+            if status != "pending":  # Periodic rechecks of open cards stay quiet.
+                _sticker_trace("sync-request", metadata["key"], peer=_peer_tag(peer),
+                               action=action, status=status)
             if peer in self._mains:
                 await peer.send_json(dict(type="sticker-sync-result", ticket=payload.get("ticket"), status=status))
         except (ValueError, RecursionError, ConnectionError):
@@ -7676,6 +7718,9 @@ class StickerBridge:
             await self.register(peer, payload)
             return
         if peer not in self._mains:
+            return
+        if kind == "sticker-trace":
+            self.trace(peer, payload)
             return
         if kind == "sticker-sync":
             # Do not block delivery acknowledgments on a Mail round trip.
@@ -7886,8 +7931,12 @@ async def sticker_display(request: web.Request) -> web.Response:
     if bridge.generation is None or bridge.secret is None:
         return web.json_response({"status": "app_offline"})
     if len(bridge._mains) > 1:
+        if closing:
+            _sticker_trace("close-rejected", reason="several-mains", mains=len(bridge._mains))
         return web.json_response({"status": "display_failed"})
     if body["generation"] != bridge.generation:
+        if closing:  # Unverified input: no key.
+            _sticker_trace("close-rejected", reason="generation")
         return web.json_response({"status": "invalid"})
     unsigned = {key: value for key, value in body.items() if key != "mac"}
     try:
@@ -7900,6 +7949,8 @@ async def sticker_display(request: web.Request) -> web.Response:
         bytes.fromhex(bridge.secret), canonical, hashlib.sha256,
     ).hexdigest()
     if not hmac.compare_digest(mac, expected_mac):
+        if closing:
+            _sticker_trace("close-rejected", reason="signature")
         return web.json_response({"status": "invalid"})
     now = int(time.time())
     if not now <= expires <= now + (5 if closing or "sync" in body else 10):
@@ -7911,14 +7962,19 @@ async def sticker_display(request: web.Request) -> web.Response:
     if probe:
         return web.json_response(await bridge.probe())
     if closing:
+        _sticker_trace("close-request", body["key"], mains=len(bridge._mains))
         bridge.mark_closed(body["key"])
         if len(bridge._mains) != 1:
+            _sticker_trace("close-send", body["key"], result="no-single-main", mains=len(bridge._mains))
             return web.json_response({"status": "app_offline"})
+        main = next(iter(bridge._mains))
         try:
-            await asyncio.wait_for(next(iter(bridge._mains)).send_json(
+            await asyncio.wait_for(main.send_json(
                 {"type": "sticker-sync-close", "key": _canonical(body["key"])}), timeout=1)
-        except (asyncio.TimeoutError, ConnectionError):
+        except (asyncio.TimeoutError, ConnectionError) as error:
+            _sticker_trace("close-send", body["key"], peer=_peer_tag(main), result=type(error).__name__)
             return web.json_response({"status": "app_offline"})
+        _sticker_trace("close-send", body["key"], peer=_peer_tag(main), result="sent")
         return web.json_response({"status": "closed"})
     sender = body.get("sender")
     if (not isinstance(sender, dict)

@@ -7716,7 +7716,7 @@ function handle(msg){
     case 'sticker-display':receiveStickerDisplay(msg);break;
     case 'sticker-registered':reconcileStickers(socket);break;
     case 'sticker-sync-result':stickerChecks.get(msg.ticket)?.(msg.status);break;
-    case 'sticker-sync-close':closeSyncedSticker(msg.key);break;
+    case 'sticker-sync-close':stickerTrace('hint-received',msg.key);closeSyncedSticker(msg.key);break;
     case 'input-ack':receiveComposerAck(msg);break;
     case 'approval':readerApproval?.receive(msg);promptCard.refresh();break;
     case 'session-action-restart':{
@@ -17757,6 +17757,48 @@ async function receiveStickerProbe({nonce}){
 }
 // Keep Int64 values as JSON text across the webview boundary.
 const stickerChecks=new Map(),closedStickerKeys=new Set();
+// Cards last checked as pending. A close hint can be lost, so ask again later.
+const watchedStickers=new Map();
+let stickerRecheck=null,stickerRecheckTimer=null,stickerRecheckAt=0,stickerFocusArmed=false;
+// One name per sticker whatever the field order. Int64 stays text.
+function stickerKeyId(json){
+  const parts=['origin_instance','sender_id','request_id'].map(name=>
+    new RegExp('"'+name+'":("[A-Za-z0-9_-]+"|[0-9]+)').exec(json)?.[1]);
+  return parts.every(Boolean)?parts.join():null;
+}
+function watchSticker(sync){
+  const key=typeof sync==='string'?/"key":(\{[^{}]*\})/.exec(sync)?.[1]:null;
+  const id=key&&stickerKeyId(key);
+  if(!id)return;
+  watchedStickers.set(id,{key,sync});
+  if(watchedStickers.size>256)watchedStickers.delete(watchedStickers.keys().next().value);
+  if(stickerRecheckTimer===null){
+    stickerRecheckTimer=setInterval(recheckStickers,5*60*1000);
+    stickerRecheckTimer?.unref?.();
+  }
+  if(stickerFocusArmed)return;
+  stickerFocusArmed=true;
+  // Hidden pages throttle timers, so also look when the app comes forward.
+  globalThis.addEventListener?.('focus',()=>{if(Date.now()-stickerRecheckAt>=30000)recheckStickers();});
+}
+function unwatchSticker(json){
+  watchedStickers.delete(stickerKeyId(json));
+  if(watchedStickers.size||stickerRecheckTimer===null)return;
+  clearInterval(stickerRecheckTimer);
+  stickerRecheckTimer=null;
+}
+function recheckStickers(){
+  // Close only: a card that is still pending is never restored or rearranged.
+  stickerRecheckAt=Date.now();
+  stickerRecheck||=(async()=>{
+    for(const {key,sync} of [...watchedStickers.values()]){
+      if(await stickerSync('check',sync)!=='closed')continue;
+      stickerTrace('recheck-closed',key);
+      await closeSyncedSticker(key); // Keeps watching if the app refuses.
+    }
+  })().finally(()=>{stickerRecheck=null;});
+  return stickerRecheck;
+}
 function stickerSync(action,sync,operation_id){
   const target=socket;
   if(!target||target.readyState!==WebSocket.OPEN)return Promise.resolve('unknown');
@@ -17765,7 +17807,10 @@ function stickerSync(action,sync,operation_id){
     const done=status=>{
       clearTimeout(timer);
       stickerChecks.delete(ticket);
-      resolve(target===socket?status:'unknown');
+      const result=target===socket?status:'unknown';
+      if(result==='pending')watchSticker(sync);
+      else if(result==='closed'&&action!=='check')unwatchSticker(sync);
+      resolve(result);
     };
     const timer=setTimeout(()=>done('unknown'),9500);
     stickerChecks.set(ticket,done);
@@ -17773,13 +17818,25 @@ function stickerSync(action,sync,operation_id){
     catch{done('unknown');}
   });
 }
+// One backend log line per desktop close step; never card text.
+function stickerTrace(stage,key,result){
+  try{
+    if(socket&&socket.readyState===WebSocket.OPEN)
+      socket.send(JSON.stringify({type:'sticker-trace',stage,key,result}));
+  }catch{}
+}
 async function closeSyncedSticker(key){
+  stickerTrace('close-enter',key);
   closedStickerKeys.add(key);
   for(const record of stickerRecords.values()){
     if(record.syncKey===key)forgetSticker(record.requestId);
   }
   if(closedStickerKeys.size>256)closedStickerKeys.delete(closedStickerKeys.values().next().value);
-  try{await appInvoke()('sticker_sync',{action:'close',key});}catch{}
+  try{await appInvoke()('sticker_sync',{action:'close',key});}
+  catch{stickerTrace('close-invoke',key,'error');return;}
+  // Accepted, not finished: the Mac removes the card on its own thread.
+  stickerTrace('close-invoke',key,'accepted');
+  unwatchSticker(key);
 }
 async function reconcileStickers(target){
   const invoke=appInvoke();
@@ -17787,6 +17844,7 @@ async function reconcileStickers(target){
   attemptedStickerReceipts.set(target,new Set());
   try{
     const stored=await invoke('sticker_sync',{action:'scan',key:null});
+    stickerTrace('scan-invoke',undefined,'accepted');
     if(Array.isArray(stored))await flushStickerReceipts();
     for(const {key,sync} of stored||[]){
       if(target!==socket)return;
@@ -17795,7 +17853,7 @@ async function reconcileStickers(target){
       if(status==='closed')await closeSyncedSticker(key);
       else if(status==='pending'&&!closedStickerKeys.has(key))await invoke('sticker_sync',{action:'restore',key});
     }
-  }catch{} // Older native shells have no synchronized pending cards.
+  }catch{stickerTrace('reconcile-error',undefined,'error');} // Older native shells lack this.
 }
 async function registerStickerMain(target){
   const invoke=appInvoke();
@@ -17981,6 +18039,7 @@ async function receiveStickerDisplay(msg){
   }else shown={status:'display_failed',error:'unavailable'};
   if(target!==socket)return;
   if(shown&&shown.status==='shown'){
+    if(msg.sync)watchSticker(msg.sync);
     if(target.readyState===WebSocket.OPEN)
       target.send(JSON.stringify({type:'sticker-shown',request:requestId,nonce}));
     // Windows starts Reader-only. Mac probes the same proof over its editor
