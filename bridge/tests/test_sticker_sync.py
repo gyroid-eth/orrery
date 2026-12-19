@@ -347,7 +347,7 @@ def test_close_steps_leave_one_line_each(monkeypatch, tmp_path, capsys):
                 return sign(descriptor, dict(version=1, generation=generation, nonce=secrets_hex(16),
                                              expires=int(time.time())+5, kind=ob.SYNC_KIND,
                                              action="close", key=KEY))
-            capsys.readouterr()
+            assert '"stage": "main-registered"' in capsys.readouterr().err
             for body in (close("stale"), close()):
                 await client.post(ob.STICKER_BRIDGE_ROUTE, json=body)
         assert peer.sent[-1]["type"] == "sticker-sync-close"
@@ -357,12 +357,16 @@ def test_close_steps_leave_one_line_each(monkeypatch, tmp_path, capsys):
         await bridge.handle_ws(peer, dict(type="sticker-trace", stage="other", key=text))
         await bridge.handle_ws(FakePeer(), dict(type="sticker-trace", stage="close-enter", key=text))
         await bridge.sync_request(peer, dict(action="check", sync=json.dumps(SYNC), ticket="t"))
+        bridge.disconnect(peer)
         logged = capsys.readouterr().err
         rows = [json.loads(line.split("[orrery sticker] ", 1)[1])
                 for line in logged.splitlines() if line.startswith("[orrery sticker] ")]
         assert [r["stage"] for r in rows] == [
-            "close-request", "close-request", "close-send", "cockpit-close-invoke", "sync-request"]
-        assert len({r["key"] for r in rows}) == 1 and len(rows[0]["key"]) == 8
+            "close-request", "close-request", "close-send", "cockpit-close-invoke", "sync-request",
+            "main-gone"]
+        assert [r["current"] for r in rows[:2]] == [False, True]
+        assert len({r["key"] for r in rows[:5]}) == 1 and len(rows[0]["key"]) == 8
+        assert len({r["peer"] for r in rows[2:]}) == 1
         assert rows[2]["result"] == "sent" and rows[3]["result"] == "refusedsecond line"
         assert rows[4]["status"] == "closed"
         assert KEY["origin_instance"] not in logged and descriptor["secret"] not in logged
@@ -449,5 +453,17 @@ let status='pending',receipts=[];
   assert.deepEqual(operations,[...ids,...ids]);
   assert.equal(receipts.length,0);
   assert.equal(stickerChecks.size,0);
+  // A lost close hint: the periodic check closes, and only closes.
+  assert.equal(stickerRecheckArmed,true);
+  commands.length=0;watchedStickers.clear();
+  status='pending';await stickerSync('check',sync);
+  await recheckStickers();
+  assert.deepEqual(commands,[]);
+  status='unknown';await recheckStickers();
+  assert.equal(watchedStickers.size,1);
+  status='closed';await recheckStickers();await recheckStickers();
+  assert.deepEqual(commands,['close']);
+  assert.deepEqual(traces.slice(-3).map(t=>t[0]),['recheck-closed','close-enter','close-invoke']);
+  assert.equal(watchedStickers.size,0);
 })().catch(e=>{console.error(e);process.exit(1)});
 """], check=True)

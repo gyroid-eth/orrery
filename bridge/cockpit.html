@@ -17757,6 +17757,32 @@ async function receiveStickerProbe({nonce}){
 }
 // Keep Int64 values as JSON text across the webview boundary.
 const stickerChecks=new Map(),closedStickerKeys=new Set();
+// Cards last checked as pending. A close hint can be lost, so ask again later.
+const watchedStickers=new Map();
+let stickerRecheck=null,stickerRecheckArmed=false;
+function watchSticker(sync){
+  const key=typeof sync==='string'?/"key":(\{[^{}]*\})/.exec(sync)?.[1]:null;
+  if(!key)return;
+  watchedStickers.set(key,sync);
+  if(watchedStickers.size>256)watchedStickers.delete(watchedStickers.keys().next().value);
+  if(stickerRecheckArmed)return;
+  stickerRecheckArmed=true;
+  // Hidden pages throttle timers, so also look when the app comes forward.
+  globalThis.addEventListener?.('focus',()=>{recheckStickers();});
+  setInterval(recheckStickers,5*60*1000)?.unref?.();
+}
+function recheckStickers(){
+  // Close only: a card that is still pending is never restored or rearranged.
+  stickerRecheck||=(async()=>{
+    for(const [key,sync] of watchedStickers){
+      if(await stickerSync('check',sync)!=='closed')continue;
+      watchedStickers.delete(key);
+      stickerTrace('recheck-closed',key);
+      await closeSyncedSticker(key);
+    }
+  })().finally(()=>{stickerRecheck=null;});
+  return stickerRecheck;
+}
 function stickerSync(action,sync,operation_id){
   const target=socket;
   if(!target||target.readyState!==WebSocket.OPEN)return Promise.resolve('unknown');
@@ -17765,7 +17791,9 @@ function stickerSync(action,sync,operation_id){
     const done=status=>{
       clearTimeout(timer);
       stickerChecks.delete(ticket);
-      resolve(target===socket?status:'unknown');
+      const result=target===socket?status:'unknown';
+      if(result==='pending')watchSticker(sync);
+      resolve(result);
     };
     const timer=setTimeout(()=>done('unknown'),9500);
     stickerChecks.set(ticket,done);
@@ -17991,6 +18019,7 @@ async function receiveStickerDisplay(msg){
   }else shown={status:'display_failed',error:'unavailable'};
   if(target!==socket)return;
   if(shown&&shown.status==='shown'){
+    if(msg.sync)watchSticker(msg.sync);
     if(target.readyState===WebSocket.OPEN)
       target.send(JSON.stringify({type:'sticker-shown',request:requestId,nonce}));
     // Windows starts Reader-only. Mac probes the same proof over its editor
