@@ -64,7 +64,8 @@ from control_server import (
     tmux_session_exists,
 )
 from runtime_target import (LegacyTargetBoundary, FreshTargetBoundary, FreshPaneBoundary,
-                            TargetRefused, require_target, tmux_argv, tmux_env, startup_environment)
+                            TargetRefused, require_target, tmux_argv, tmux_env, startup_environment,
+                            installed_literal)
 from usage_probe import (
     ProviderUsage,
     UsageCache,
@@ -7335,8 +7336,13 @@ def _sync_metadata(value):
 
 def _mail_sync_url():
     # Only the configured numeric loopback endpoint may receive signed requests.
+    # The desktop app starts this backend without a shell, so a Mail port other
+    # than the default is only recorded in the installed env.sh.
+    env_sh = Path(os.path.expanduser(os.environ.get("AGENTSTACK_HOME") or "~/.agentstack")) / "env.sh"
     endpoint = urllib.parse.urlsplit(os.environ.get("AGENTSTACK_MCP_URL")
-                                     or os.environ.get("MCP_URL") or "http://127.0.0.1:18765/mcp")
+                                     or os.environ.get("MCP_URL")
+                                     or installed_literal(env_sh, "AGENTSTACK_MCP_URL")
+                                     or "http://127.0.0.1:18765/mcp")
     if (endpoint.scheme != "http" or endpoint.hostname not in ("127.0.0.1", "::1")
             or not endpoint.port or endpoint.username is not None or endpoint.query or endpoint.fragment):
         raise ValueError("invalid local Mail endpoint")

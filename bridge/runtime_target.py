@@ -72,6 +72,30 @@ def utf8_ctype(platform=None):
     return 'en_US.UTF-8' if (sys.platform if platform is None else platform) == 'darwin' else 'C.UTF-8'
 
 
+def installed_literal(path, name):
+    """The value of one literal ``export NAME=value`` line in env.sh, or None.
+
+    Reads as the installed literal reader does: the first declaration wins and
+    nothing in the file is executed.
+    """
+    path = Path(path)
+    try:
+        if not path.is_file(): return None
+        lines = path.read_text(encoding='utf-8').splitlines()
+    except (OSError, UnicodeError):
+        return None
+    pattern = re.compile(r'^\s*export\s+' + re.escape(name) + r'=(.*)$')
+    for line in lines:
+        match = pattern.match(line)
+        if match is None: continue
+        try:
+            values = shlex.split(match.group(1), comments=True, posix=True)
+        except ValueError:
+            return None
+        return values[0] if len(values) == 1 else None
+    return None
+
+
 def startup_environment(*, environ=None, config=None):
     """Read only installed literal settings; never load a binding or a DB."""
     env=dict(os.environ if environ is None else environ)

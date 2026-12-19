@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import shlex
 import shutil
 import subprocess
 import time
@@ -60,6 +61,54 @@ def test_registration_negotiates_descriptor_once(monkeypatch, tmp_path, supporte
             assert probes == [[]]
             bridge.close()
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("environment", [None, "AGENTSTACK_MCP_URL", "MCP_URL"])
+def test_registration_finds_the_installed_mail_endpoint(monkeypatch, tmp_path, environment):
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+    monkeypatch.delenv("AGENTSTACK_MCP_URL")
+    monkeypatch.delenv("MCP_URL", raising=False)
+
+    async def scenario():
+        probes = []
+
+        def mail(label):
+            async def endpoint(request):
+                probes.append(label)
+                return web.json_response({"code":400},status=400)
+
+            app = web.Application()
+            app.router.add_post("/telemetry/sticker/sync", endpoint)
+            return TestServer(app)
+
+        async with mail("env.sh") as installed, mail("environment") as explicit:
+            url = str(installed.make_url("/mcp"))
+            (tmp_path/"env.sh").write_text("export AGENTSTACK_MCP_URL="+shlex.quote(url)+"\n")
+            if environment:
+                monkeypatch.setenv(environment, str(explicit.make_url("/mcp")))
+            bridge = ob.StickerBridge(1234)
+            await bridge.register(FakePeer(), bridge.mint_token())
+            descriptor = json.loads((tmp_path/"runtime/sticker-bridge.json").read_text())
+            assert descriptor["sync"] == 1
+            assert probes == ["environment" if environment else "env.sh"]
+            bridge.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("env_sh", [
+    None,
+    "export AGENTSTACK_PORT=8770\n",
+    "# export AGENTSTACK_MCP_URL=http://127.0.0.1:9/mcp\n",
+    "export AGENTSTACK_MCP_URL='unterminated\n",
+])
+def test_mail_endpoint_default_without_an_installed_value(monkeypatch, tmp_path, env_sh):
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+    monkeypatch.delenv("AGENTSTACK_MCP_URL")
+    monkeypatch.delenv("MCP_URL", raising=False)
+    if env_sh is not None:
+        (tmp_path/"env.sh").write_text(env_sh)
+    assert ob._mail_sync_url() == "http://127.0.0.1:18765/telemetry/sticker/sync"
 
 
 def test_signed_sync(monkeypatch, tmp_path):
