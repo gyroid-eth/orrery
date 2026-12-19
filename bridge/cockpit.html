@@ -13757,6 +13757,7 @@ document.addEventListener('oc:peer-preview-changed',()=>{
   const justEnabled=enabled&&!lastPeerPreviewEnabled;
   lastPeerPreviewEnabled=enabled;
   if(!enabled){
+    lastPeerSnapshotRaw='';
     window.OrreryPeerFixture?.setLiveOnly?.(false);
     window.OrreryPeerFixture?.clearLiveSnapshot?.();
   }else{
