@@ -427,6 +427,17 @@ let socket={readyState:1,send(raw){
 }};
 function stickerReplyRecord(){return null;}
 let refuse=0,focus;
+// Retry timers run only when the test says so.
+const retries=new Map(),realTimeout=setTimeout,realClear=clearTimeout;
+globalThis.setTimeout=(fn,ms)=>{
+  if(ms!==3000)return realTimeout(fn,ms);
+  const timer={};retries.set(timer,fn);return timer;
+};
+globalThis.clearTimeout=timer=>{if(!retries.delete(timer))realClear(timer);};
+async function runRetry(){
+  const [timer,fn]=retries.entries().next().value;
+  retries.delete(timer);await fn();
+}
 globalThis.addEventListener=(name,handler)=>{assert.equal(name,'focus');focus=handler;};
 function appInvoke(){return async (command,args)=>{
   assert.equal(command,'sticker_sync');commands.push(args.action);
@@ -462,8 +473,8 @@ let status='pending',receipts=[];
   assert.deepEqual(operations,[...ids,...ids]);
   assert.equal(receipts.length,0);
   assert.equal(stickerChecks.size,0);
-  // A lost close hint: the periodic check closes, and only closes.
-  commands.length=0;watchedStickers.clear();traces.length=0;
+  // The Mac helper can lose a close: watch until the list's own check says closed.
+  stickerCloseIsFinal=false;watchedStickers.clear();commands.length=0;traces.length=0;
   status='pending';await stickerSync('check',sync);
   // Swift may order the key fields differently: still one entry.
   watchSticker('{"revision":1,"key":{"request_id":"a","sender_id":9223372036854775807,"origin_instance":"example"}}');
@@ -473,21 +484,50 @@ let status='pending',receipts=[];
   assert.deepEqual(commands,[]);
   status='unknown';await recheckStickers();
   assert.equal(watchedStickers.size,1);
-  // The app refuses once: the card stays watched and the next run closes it.
-  status='closed';refuse=1;await recheckStickers();
+  // A lost hint is found by the periodic check; accepted is not yet closed.
+  status='closed';await recheckStickers();
+  assert.deepEqual(commands,['close']);
   assert.equal(watchedStickers.size,1);
-  assert.notEqual(stickerRecheckTimer,null);
-  focus(); // Too soon after the last run.
-  assert.equal(stickerRecheck,null);
-  stickerRecheckAt=0;focus();await stickerRecheck;
-  await recheckStickers();
+  assert.equal(retries.size,1);
+  await runRetry();
   assert.deepEqual(commands,['close','close']);
-  assert.deepEqual(traces.filter(t=>t[0]==='close-invoke').map(t=>t[1]),['error','accepted']);
+  // The page's own check is no proof; the list's check is.
+  await stickerSync('check',sync);
+  assert.equal(watchedStickers.size,1);
+  assert.equal(await nativeStickerSync({action:'check',sync}),'closed');
   assert.equal(watchedStickers.size,0);
+  assert.equal(retries.size,0);
   assert.equal(stickerRecheckTimer,null);
-  // A delivered hint also ends the watch.
+  assert.equal(traces.at(-1)[0],'close-confirmed');
+  // A refused call is retried too.
+  commands.length=0;traces.length=0;refuse=1;
+  await closeSyncedSticker(key);
+  await runRetry();
+  assert.deepEqual(traces.filter(t=>t[0]==='close-invoke').map(t=>t[1]),['error','accepted']);
+  await nativeStickerSync({action:'check',sync});
+  assert.equal(watchedStickers.size,0);
+  // Never confirmed: quick retries, then one per check, then give up.
+  commands.length=0;traces.length=0;
   status='pending';await stickerSync('check',sync);
   await closeSyncedSticker(key);
+  while(retries.size)await runRetry();
+  assert.equal(commands.length,6);
+  assert.notEqual(stickerRecheckTimer,null);
+  stickerRecheckAt=Date.now();focus(); // Too soon after the last check.
+  assert.equal(stickerRecheck,null);
+  stickerRecheckAt=0;focus();await stickerRecheck;
+  assert.equal(commands.length,7);
+  for(let n=0;n<8;n++)await recheckStickers();
+  assert.equal(commands.length,12);
+  assert.equal(traces.at(-1)[0],'close-gave-up');
   assert.equal(watchedStickers.size,0);
+  assert.equal(stickerRecheckTimer,null);
+  // Windows closes inside the app: nothing to wait for.
+  stickerCloseIsFinal=true;commands.length=0;
+  status='pending';await stickerSync('check',sync);
+  await closeSyncedSticker(key);
+  assert.deepEqual(commands,['close']);
+  assert.equal(watchedStickers.size,0);
+  assert.equal(retries.size,0);
 })().catch(e=>{console.error(e);process.exit(1)});
 """], check=True)

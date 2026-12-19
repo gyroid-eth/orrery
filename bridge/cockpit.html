@@ -7658,7 +7658,7 @@ if(soloSession){
       if(!/^sticker-ack-[a-f0-9]{32}$/i.test(ack))return;
       let result={status:'unknown'};
       try{
-        if(Object.hasOwn(request,'sync'))result={status:await stickerSync(request.action,request.sync,request.operation_id)};
+        if(Object.hasOwn(request,'sync'))result={status:await nativeStickerSync(request)};
         else result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);
       }catch{}
       await tauriEvents.emit(ack,result);
@@ -17759,42 +17759,86 @@ async function receiveStickerProbe({nonce}){
 const stickerChecks=new Map(),closedStickerKeys=new Set();
 // Cards last checked as pending. A close hint can be lost, so ask again later.
 const watchedStickers=new Map();
+// A close is retried quickly, then once per later check, up to the limit.
+const STICKER_CLOSE_WAIT=3000,STICKER_CLOSE_QUICK=6,STICKER_CLOSE_LIMIT=12;
 let stickerRecheck=null,stickerRecheckTimer=null,stickerRecheckAt=0,stickerFocusArmed=false;
+// Windows closes inside the app. The Mac hands the close to a short-lived
+// helper, and "accepted" does not mean the sticker list received it.
+let stickerCloseIsFinal=false;
 // One name per sticker whatever the field order. Int64 stays text.
 function stickerKeyId(json){
   const parts=['origin_instance','sender_id','request_id'].map(name=>
     new RegExp('"'+name+'":("[A-Za-z0-9_-]+"|[0-9]+)').exec(json)?.[1]);
   return parts.every(Boolean)?parts.join():null;
 }
-function watchSticker(sync){
-  const key=typeof sync==='string'?/"key":(\{[^{}]*\})/.exec(sync)?.[1]:null;
-  const id=key&&stickerKeyId(key);
-  if(!id)return;
-  watchedStickers.set(id,{key,sync});
-  if(watchedStickers.size>256)watchedStickers.delete(watchedStickers.keys().next().value);
+function watchedSticker(id,key){
+  let entry=watchedStickers.get(id);
+  if(entry)return entry;
+  entry={key,sync:null,closed:false,tries:0,timer:null};
+  watchedStickers.set(id,entry);
+  if(watchedStickers.size>256)unwatchSticker(watchedStickers.values().next().value.key);
   if(stickerRecheckTimer===null){
     stickerRecheckTimer=setInterval(recheckStickers,5*60*1000);
     stickerRecheckTimer?.unref?.();
   }
-  if(stickerFocusArmed)return;
-  stickerFocusArmed=true;
-  // Hidden pages throttle timers, so also look when the app comes forward.
-  globalThis.addEventListener?.('focus',()=>{if(Date.now()-stickerRecheckAt>=30000)recheckStickers();});
+  if(!stickerFocusArmed){
+    stickerFocusArmed=true;
+    // Hidden pages throttle timers, so also look when the app comes forward.
+    globalThis.addEventListener?.('focus',()=>{if(Date.now()-stickerRecheckAt>=30000)recheckStickers();});
+  }
+  return entry;
+}
+function watchSticker(sync){
+  const key=typeof sync==='string'?/"key":(\{[^{}]*\})/.exec(sync)?.[1]:null;
+  const id=key&&stickerKeyId(key);
+  if(id)watchedSticker(id,key).sync=sync;
 }
 function unwatchSticker(json){
-  watchedStickers.delete(stickerKeyId(json));
+  const id=stickerKeyId(json);
+  clearTimeout(watchedStickers.get(id)?.timer);
+  watchedStickers.delete(id);
   if(watchedStickers.size||stickerRecheckTimer===null)return;
   clearInterval(stickerRecheckTimer);
   stickerRecheckTimer=null;
+}
+async function pushStickerClose(id){
+  const entry=watchedStickers.get(id);
+  if(!entry)return;
+  clearTimeout(entry.timer);entry.timer=null;
+  if(entry.tries>=STICKER_CLOSE_LIMIT){
+    stickerTrace('close-gave-up',entry.key);unwatchSticker(entry.key);return;
+  }
+  entry.tries++;
+  let accepted=true;
+  try{await appInvoke()('sticker_sync',{action:'close',key:entry.key});}catch{accepted=false;}
+  stickerTrace('close-invoke',entry.key,accepted?'accepted':'error');
+  if(watchedStickers.get(id)!==entry)return; // Confirmed meanwhile.
+  if(accepted&&stickerCloseIsFinal){unwatchSticker(entry.key);return;}
+  if(entry.tries<STICKER_CLOSE_QUICK){
+    clearTimeout(entry.timer);
+    entry.timer=setTimeout(()=>pushStickerClose(id),STICKER_CLOSE_WAIT);
+    entry.timer?.unref?.();
+  }
+}
+async function nativeStickerSync(request){
+  const status=await stickerSync(request.action,request.sync,request.operation_id);
+  // The sticker list itself asked and heard closed: the hint reached it.
+  if(request.action==='check'&&status==='closed'){
+    const id=stickerKeyId(request.sync),entry=watchedStickers.get(id);
+    if(entry?.closed)stickerTrace('close-confirmed',entry.key);
+    if(entry)unwatchSticker(entry.key);
+  }
+  return status;
 }
 function recheckStickers(){
   // Close only: a card that is still pending is never restored or rearranged.
   stickerRecheckAt=Date.now();
   stickerRecheck||=(async()=>{
-    for(const {key,sync} of [...watchedStickers.values()]){
-      if(await stickerSync('check',sync)!=='closed')continue;
-      stickerTrace('recheck-closed',key);
-      await closeSyncedSticker(key); // Keeps watching if the app refuses.
+    for(const [id,entry] of [...watchedStickers]){
+      if(entry.closed){if(entry.timer===null)await pushStickerClose(id);continue;}
+      if(await stickerSync('check',entry.sync)!=='closed')continue;
+      stickerTrace('recheck-closed',entry.key);
+      await closeSyncedSticker(entry.key);
     }
   })().finally(()=>{stickerRecheck=null;});
   return stickerRecheck;
@@ -17832,11 +17876,10 @@ async function closeSyncedSticker(key){
     if(record.syncKey===key)forgetSticker(record.requestId);
   }
   if(closedStickerKeys.size>256)closedStickerKeys.delete(closedStickerKeys.values().next().value);
-  try{await appInvoke()('sticker_sync',{action:'close',key});}
-  catch{stickerTrace('close-invoke',key,'error');return;}
-  // Accepted, not finished: the Mac removes the card on its own thread.
-  stickerTrace('close-invoke',key,'accepted');
-  unwatchSticker(key);
+  const id=stickerKeyId(key);
+  if(!id)return;
+  watchedSticker(id,key).closed=true;
+  await pushStickerClose(id);
 }
 async function reconcileStickers(target){
   const invoke=appInvoke();
@@ -17844,6 +17887,7 @@ async function reconcileStickers(target){
   attemptedStickerReceipts.set(target,new Set());
   try{
     const stored=await invoke('sticker_sync',{action:'scan',key:null});
+    stickerCloseIsFinal=Array.isArray(stored); // Only Windows lists its cards.
     stickerTrace('scan-invoke',undefined,'accepted');
     if(Array.isArray(stored))await flushStickerReceipts();
     for(const {key,sync} of stored||[]){

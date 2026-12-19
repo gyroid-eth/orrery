@@ -7245,6 +7245,7 @@ STICKER_NONCE_LIMIT = 512
 # "accepted": the app took the request; the Mac removes the card afterwards.
 STICKER_TRACE_RESULTS = {
     "hint-received": (), "close-enter": (), "recheck-closed": (),
+    "close-confirmed": (), "close-gave-up": (),
     "close-invoke": ("accepted", "error"), "scan-invoke": ("accepted",),
     "reconcile-error": ("error",),
 }
