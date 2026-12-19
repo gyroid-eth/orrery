@@ -6,8 +6,8 @@ window.OrreryLocalModelMakers = {
   "qwen": {"label": "Qwen", "aspect": 1, "model": "qwen"},
   "glm": {"label": "GLM", "aspect": 1, "model": "(?:^|[^a-z0-9])glm"},
   "thinking-machines": {"label": "Thinking Machines Lab", "aspect": 1, "model": "(?:^|/)inkling[-_ ]?2[-_ ]?mini(?=$|[-_. ])"},
-  "meta": {"label": "Meta", "aspect": 1, "model": "(?:^|[^a-z0-9])muse[-_ ](?:glimmer|spark)(?=$|[-_. ])"},
-  "mistral": {"label": "Mistral", "aspect": 1, "model": "(?:^|[^a-z0-9])(?:mistralai/|mistral(?=$|[-_. /0-9])|nemochonk(?=$|[-_. /0-9]))"}
+  "meta": {"label": "Meta", "aspect": 1, "model": "(?:^|[^a-z0-9])muse[-_ ](?:glimmer|spark)(?=$|[-_. :])"},
+  "mistral": {"label": "Mistral", "aspect": 1, "model": "(?:^|[^a-z0-9])(?:mistralai/|mistral(?=$|[-_. /0-9:])|nemochonk(?=$|[-_. /0-9:]))"}
 };
 
 window.orreryLocalModelMaker = (() => {

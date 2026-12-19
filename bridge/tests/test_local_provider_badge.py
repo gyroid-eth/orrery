@@ -107,7 +107,9 @@ def test_explicit_local_uses_resolved_model_and_unknown_keeps_an_empty_hexagon(t
         dict(provider='strata', locality='local', program='dsh', model='Glimmer 1.5', model_raw='muse-glimmer-1.5-30b-uncensored'),
         dict(provider='local', program='codex', model='meta-models/Muse-Glimmer-1.5-30B'),
         dict(provider='local', program='codex', model='muse-spark-open-816b-a42b'),
+        dict(provider='local', program='codex', model='muse-glimmer:30b'),
         dict(provider='local', program='hermes', model='amuse-glimmer-1.5'),
+        dict(provider='local', program='hermes', model='amuse-glimmer:30b'),
         dict(provider='local', program='hermes', model='museum'),
         dict(provider='local', program='hermes', model='glimmer-test'),
         dict(provider='local', program='hermes', model='my-muse'),
@@ -116,17 +118,23 @@ def test_explicit_local_uses_resolved_model_and_unknown_keeps_an_empty_hexagon(t
         dict(provider='local', program='codex', model='Mistral 5 Nano'),
         dict(provider='local', program='hermes', model='mistral-small-4-119b'),
         dict(provider='local', program='hermes', model='mistralai/Devstral-2-123B-Instruct-2512'),
+        dict(provider='local', program='codex', model='mistral:latest'),
+        dict(provider='local', program='codex', model='nemochonk:95b'),
         dict(provider='local', program='hermes', model='nemotron-3.5-decision-8b'),
+        dict(provider='local', program='hermes', model='nemotron:latest'),
         dict(provider='local', program='hermes', model='demistral-7b'),
         dict(provider='local', program='hermes', model='mistralish'),
+        dict(provider='local', program='hermes', model='mistralish:latest'),
         dict(provider='local', program='hermes', model='nemochonkish'),
+        dict(provider='local', program='hermes', model='nemochonkish:latest'),
     ]
     evaluate("window.AGENTSTACK_DSH_ENABLED=true")
     actual = rendered_badges(evaluate, cases)
     expected = ['qwen', 'glm', None, None, 'glm', 'glm', 'deepseek', 'deepseek', None, 'qwen', 'deepseek',
                 'thinking-machines', 'thinking-machines', None,
-                'meta', 'meta', 'meta', 'meta', None, None, None, None,
-                'mistral', 'mistral', 'mistral', 'mistral', 'mistral', None, None, None, None]
+                'meta', 'meta', 'meta', 'meta', 'meta', None, None, None, None, None,
+                'mistral', 'mistral', 'mistral', 'mistral', 'mistral', 'mistral', 'mistral',
+                None, None, None, None, None, None, None]
     for result, asset in zip(actual, expected, strict=True):
         assert result['presentation']['local'] is True
         assert result['presentation']['compactText'] == ''
