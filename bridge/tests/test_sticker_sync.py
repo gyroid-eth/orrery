@@ -330,7 +330,9 @@ def test_close_wins_over_delayed_check(monkeypatch, tmp_path):
 
 def test_signed_close_removes_windows_card_after_missed_eval(monkeypatch, tmp_path):
     """Real signed bridge, cockpit and rendered stack. Stub the Tauri IPC boundary."""
-    from tools.browser_startup import find_chrome
+    from tools.browser_startup import chrome_command, chrome_page, find_chrome
+    from tools.theme_axis_browser_test import _WebSocket
+
     chrome = find_chrome()
     if not chrome:
         pytest.skip("requires Chromium")
@@ -364,9 +366,9 @@ def test_signed_close_removes_windows_card_after_missed_eval(monkeypatch, tmp_pa
     code = html[html.index("const stickerChecks="):html.index("async function registerStickerMain(")]
     view = BRIDGE.parent / "app/sticker-win/stickers.js"
     dismiss = (BRIDGE.parent / "app/src-tauri/src/dismiss-synced-card.js").read_text()
-    page = tmp_path / "stack.html"
-    page.write_text(f"""<!doctype html><div id="sticker-root"></div>
-<script src="{view.as_uri()}"></script><script>
+    script = f"""
+document.body.innerHTML='<div id="sticker-root"></div>';
+{view.read_text()}
 const hint={json.dumps(key)}, expected={json.dumps(ob._canonical(KEY))};
 const dismiss={dismiss};
 {code}
@@ -396,14 +398,19 @@ function appInvoke(){return async (command,{action,key})=>{
   const after=count();
   const ids=[...document.querySelectorAll('.sticker-card')].map(c=>c.dataset.id);
   await closeSyncedSticker(hint);
-  document.body.dataset.proof=[before,after,ids,results].join('/');
+  return [before,after,ids,results];
 })();
-</script>""")
-    result = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-first-run",
-                             "--disable-background-networking", f"--user-data-dir={tmp_path / 'profile'}",
-                             "--dump-dom", page.as_uri()], capture_output=True, text=True,
-                            timeout=30, check=True)
-    assert 'data-proof="2/1/legacy/retry,removed,unmatched"' in result.stdout, result.stdout[:300]
+"""
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    with chrome_page(chrome_command(chrome, profile, 0), profile, 0) as page:
+        client = _WebSocket(page["webSocketDebuggerUrl"])
+        try:
+            result = client.call("Runtime.evaluate", expression=script, awaitPromise=True, returnByValue=True)
+        finally:
+            client.socket.close()
+    assert "exceptionDetails" not in result, result.get("exceptionDetails")
+    assert result["result"]["value"] == ["2", "1", ["legacy"], ["retry", "removed", "unmatched"]]
 
 
 def test_close_steps_leave_one_line_each(monkeypatch, tmp_path, capsys):
