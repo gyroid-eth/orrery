@@ -12,30 +12,43 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
-VAULT_DIRECTORY = b"obsidian" + b"_for_xiaomi"
+# One UTF-8 literal per line. Prefix with "vault:", "hook:" or "orrery:"
+# for the historical blob exception or a check-specific entry.
+CONFIG = Path.home() / ".config" / "orrery" / "personal-identifiers"
+MISSING = "personal identifier check skipped (no ~/.config/orrery/personal-identifiers)"
 
-IDENTIFIERS = (
-    b"shuto" + b"ito",
-    VAULT_DIRECTORY,
-    b"shutos" + b"-macbook",
-    b"shut" + b"o",
-    b"dr." + b"shuto",
-)
 
-ALLOWLIST = {
-    # path -> (reason, identifiers that path may contain). Per pattern, not
-    # per path: a path-wide excuse would let any future identifier in.
-    "tools/test_no_personal_identifiers.py": (
-        "The guard names the identifiers it looks for.",
-        set(IDENTIFIERS),
-    ),
-}
+def _load_identifiers():
+    try:
+        lines = CONFIG.read_bytes().splitlines()
+    except FileNotFoundError:
+        return ()
+    common, vault, hook, orrery = [], [], [], []
+    groups = {b"vault": vault, b"hook": hook, b"orrery": orrery}
+    for line in lines:
+        if not line.strip():
+            continue
+        key, sep, value = line.strip().lower().partition(b":")
+        if not sep:
+            common.append(key)
+        elif key in groups and value.strip():
+            groups[key].append(value.strip())
+        else:
+            raise ValueError("Invalid personal identifier entry")
+    if not common:
+        raise ValueError("Expected at least one common personal identifier")
+    return tuple(common + vault + orrery)
+
+
+IDENTIFIERS = _load_identifiers()
 
 
 def _tracked_paths() -> set[str]:
@@ -56,32 +69,13 @@ def _tracked_bytes(relative_path: str) -> bytes:
     return path.read_bytes()
 
 
+@unittest.skipUnless(IDENTIFIERS, MISSING)
 class NoPersonalIdentifiersTest(unittest.TestCase):
     def test_tracked_files_have_no_unapproved_identifiers(self) -> None:
-        tracked = _tracked_paths()
-        hits: dict[str, set[bytes]] = {}
-        for relative_path in sorted(tracked):
-            # Binaries are scanned too; a tracked bundle can hide a whole
-            # second history from a text search.
-            lowered = _tracked_bytes(relative_path).lower()
-            matched = {pattern for pattern in IDENTIFIERS if pattern in lowered}
-            if matched:
-                hits[relative_path] = matched
-
-        violations = {
-            path: sorted(patterns - set(ALLOWLIST.get(path, ("", frozenset()))[1]))
-            for path, patterns in hits.items()
-            if patterns - set(ALLOWLIST.get(path, ("", frozenset()))[1])
-        }
-        formatted = [
-            f"{path}: {pattern.decode('ascii')}"
-            for path, patterns in sorted(violations.items())
-            for pattern in patterns
-        ]
-        self.assertFalse(formatted, "tracked personal identifiers found:\n" + "\n".join(formatted))
-
-        stale = sorted(path for path in ALLOWLIST if path in tracked and path not in hits)
-        self.assertFalse(stale, "allowlist entries that no longer contain an identifier: " + ", ".join(stale))
+        for path in _tracked_paths():
+            lowered = _tracked_bytes(path).lower()
+            if any(pattern in lowered for pattern in IDENTIFIERS):
+                self.fail("tracked personal identifier found")
 
     def test_publishable_history_metadata_has_no_identifiers(self) -> None:
         """Author, committer and message text on the branches that get pushed.
@@ -113,8 +107,49 @@ class NoPersonalIdentifiersTest(unittest.TestCase):
             ["git", "log", *refs, "--format=%an%n%ae%n%cn%n%ce%n%s%n%b"],
             capture_output=True, check=True, cwd=ROOT,
         ).stdout.lower()
-        found = sorted(p.decode("ascii") for p in IDENTIFIERS if p in fields)
-        self.assertFalse(found, "identifiers in commit metadata of " + "/".join(refs) + ": " + ", ".join(found))
+        if any(pattern in fields for pattern in IDENTIFIERS):
+            self.fail("personal identifier in commit metadata")
+
+
+
+def test_local_identifier_guard():
+    """Run the real check against a synthetic index and an isolated home."""
+    with tempfile.TemporaryDirectory() as directory:
+        home = Path(directory)
+        repo = home / "repo"
+        guard = repo / "checks" / "test_guard.py"
+        guard.parent.mkdir(parents=True)
+        guard.write_bytes(Path(__file__).read_bytes())
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
+        for key in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "PYTEST_ADDOPTS"):
+            env.pop(key, None)
+
+        def run(*args):
+            return subprocess.run(
+                args, cwd=repo, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            )
+
+        assert run("git", "init", "-q").returncode == 0
+        marker = b"fictional-test-marker"
+        (repo / "sample file").write_bytes(b"clean\n" + marker.upper() + b"\n")
+        assert run("git", "add", "sample file").returncode == 0
+        checks = [
+            (sys.executable, "-m", "pytest", "-q", "-rs",
+             "checks/test_guard.py::NoPersonalIdentifiersTest::test_tracked_files_have_no_unapproved_identifiers"),
+        ]
+        for check in checks:
+            result = run(*check)
+            assert result.returncode == 0
+            assert b"personal identifier check skipped" in result.stdout
+
+        config = home / ".config" / "orrery" / "personal-identifiers"
+        config.parent.mkdir(parents=True)
+        config.write_bytes(marker + b"\n")
+        for check in checks:
+            result = run(*check)
+            assert result.returncode == 1
+            assert b"personal identifier" in result.stdout
+            assert marker not in result.stdout.lower()
 
 
 if __name__ == "__main__":
