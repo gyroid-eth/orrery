@@ -17,7 +17,7 @@
   }
 
   const el=id=>document.getElementById('voice'+id);
-  const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Stop'),wave=el('Wave');
+  const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Close'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const setup=el('Setup');
   let live=null;
@@ -191,11 +191,11 @@
     dock.hidden=!live;
   }
 
-  el('Cancel').onclick=()=>{if(live?.talk)mode(live);else if(live?.playback)setPlayback(live,false);else close();start.focus();};
+  el('Cancel').onclick=()=>{if(live?.talk)mode(live);else if(live?.playback)setPlayback(live,false);else close();(live?stop:start).focus();};
   el('Proceed').onclick=()=>{
     if(setup.hidden||el('Proceed').hidden)return;
     dismiss();
-    start.focus();
+    (live?stop:start).focus();
     if(!live)return begin(true);
     display('Preparing voice setup');
     live.ws.send(live.preparing?'tts:install':'install');
@@ -231,15 +231,21 @@
       ?JSON.stringify([target.session,target.incarnation,agent.harness||agent.program,provider]):null;
   }
 
+  let speaking=false;
   function display(state,text=''){
     el('Status').textContent=state;
+    el('Status').toggleAttribute('data-long',state.length>9);
     el('Caption').textContent=OrreryDemo.mask(text);
-    stop.hidden=state!=='Speaking';
-    play.hidden=!!live?.talk||!stop.hidden||!live?.ready;
-    dock.toggleAttribute('data-speaking',!stop.hidden);
+    speaking=state==='Speaking';
+    play.hidden=!!live?.talk||speaking||!live?.ready;
+    dock.toggleAttribute('data-speaking',speaking);
+    const label=speaking?'Interrupt reply':state==='Listening'?'Stop listening':'Stop voice';
+    stop.title=label;
+    stop.setAttribute('aria-label',label);
+    stop.setAttribute('data-tip',label);
+    if(stop.hasAttribute?.('aria-describedby'))window.OrreryTooltip?.show(stop);
   }
 
-  let curves;
   function meter(session,level){
     if(document.hidden)return;
     const quiet=reduced.matches||level<0.018;
@@ -248,8 +254,8 @@
     const levels=session.levels,ctx=wave.getContext('2d'),mid=wave.height/2;
     ctx.clearRect(0,0,wave.width,wave.height);
     ctx.strokeStyle=session.color;
-    ctx.lineWidth=2.6;
     if(quiet){
+      ctx.lineWidth=2.6;
       levels.fill(0);
       ctx.globalAlpha=0.38;
       ctx.beginPath();ctx.moveTo(0,mid);ctx.lineTo(wave.width,mid);ctx.stroke();
@@ -257,19 +263,22 @@
     }
     const db=20*Math.log10(level);
     const x=Math.max(0,Math.min(1,(db+54)/48));
-    levels.copyWithin(0,1);
-    levels[levels.length-1]=x*x*(3-2*x);
-    curves??=Array.from({length:3},(_,j)=>Float32Array.from(levels,
-      (_,i)=>Math.sin(i*(.36+j*.09))*(.82-j*.1)));
-    for(let j=0;j<3;j++){
-      ctx.globalAlpha=[1,.54,.28][j];
-      ctx.beginPath();
-      for(let i=0;i<levels.length;i++){
-        const offset=levels[i]*curves[j][i]*mid;
-        ctx.lineTo(i*wave.width/(levels.length-1),mid+offset);
-      }
-      ctx.stroke();
+    const strength=x*x*(3-2*x);
+    // Start each utterance across the whole meter, even for a short syllable.
+    if(!levels[levels.length-1])levels.fill(strength);
+    else levels.copyWithin(0,1);
+    levels[levels.length-1]=strength;
+    const step=wave.width/levels.length;
+    ctx.lineWidth=step*.58;
+    ctx.lineCap='round';
+    ctx.globalAlpha=1;
+    ctx.beginPath();
+    for(let i=0;i<levels.length;i++){
+      const center=(i+.5)*step,offset=levels[i]*(mid-ctx.lineWidth/2);
+      ctx.moveTo(center,mid-offset);
+      ctx.lineTo(center,mid+offset);
     }
+    ctx.stroke();
   }
 
   function boundary(session,event,captured=false){
@@ -301,6 +310,7 @@
     session.speech=null;
     speech.queue.length=0;
     speech.source?.stop();
+    if(session.levels.at(-1))meter(session,0);
     boundary(session,'barge_in',captured);
     display('Listening');
     return true;
@@ -365,14 +375,12 @@
   function setFoldMode(talk){
     if(!bar||talk===!!refreshVoiceFold)return;
     if(talk){
-      el('Picker').before(wave);
       refreshVoiceFold=syncFold;
       for(const type of ['input','focus','blur'])promptInput.addEventListener(type,syncFold);
       watchReference=new MutationObserver(syncFold);
       watchReference.observe(bar,{attributes:true,attributeFilter:['class']});
       syncFold();
     }else{
-      el('Line').after(wave);
       watchReference.disconnect();
       for(const type of ['input','focus','blur'])promptInput.removeEventListener(type,syncFold);
       refreshVoiceFold=null;
@@ -401,7 +409,10 @@
     auto.hidden=talk;
     auto.setAttribute('aria-pressed','false');
     play.setAttribute('aria-pressed','false');
-    if(session)session.color=getComputedStyle(dock).color;
+    if(session){
+      session.color=getComputedStyle(dock).color;
+      if(session.levels.at(-1))meter(session,0);
+    }
   }
 
   function mode(session,target=null){
@@ -463,6 +474,27 @@
     }
   }
 
+  // Capture pauses while a reply plays. Read the same 20 ms RMS from the decoded clip.
+  function playbackMeter(session,source){
+    const buffer=source.buffer;
+    if(!buffer.length||reduced.matches)return;
+    const samples=buffer.getChannelData(0),rate=buffer.sampleRate,start=session.context.currentTime;
+    let next=0;
+    function draw(){
+      if(live!==session||session.speech?.source!==source)return;
+      const index=Math.floor((session.context.currentTime-start)*rate);
+      if(index>=next){
+        const end=Math.min(samples.length,index+Math.round(rate*.02));
+        let sum=0;
+        for(let i=index;i<end;i++)sum+=samples[i]*samples[i];
+        meter(session,end>index?Math.sqrt(sum/(end-index)):0);
+        next=end;
+      }
+      if(!reduced.matches&&next<samples.length)requestAnimationFrame(draw);
+    }
+    draw();
+  }
+
   async function playSentence(session,data){
     const speech=session.speech;
     if(!speech||data.byteLength<5||new DataView(data).getUint32(0)!==session.generation)return;
@@ -475,11 +507,13 @@
       source.onended=()=>{
         if(session.speech!==speech||!valid(session))return;
         speech.source=null;
+        if(session.levels.at(-1))meter(session,0);
         session.node.port.postMessage({generation:session.generation,mode:'pause'});
         session.ws.send('tts:next');
       };
       display('Speaking');
       source.start();
+      playbackMeter(session,source);
       session.node.port.postMessage({generation:session.generation,mode:session.aec?'monitor':'peak',clip:++speech.clip});
     }catch{
       if(session.speech===speech&&live===session)fallback(session,'Playback unavailable · Dictation');
@@ -929,7 +963,7 @@
   }
 
   async function begin(cpu=false){
-    const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,levels:new Float32Array(113)};
+    const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,levels:new Float32Array(22)};
     start.setAttribute('aria-pressed','true');
     start.title='Close voice';
     start.setAttribute('aria-label',start.title);
@@ -1127,7 +1161,11 @@
     Object.assign(session,{target,recipient:recipient(target),revision:promptRecipientRevision});
     auto.setAttribute('aria-pressed','true');
   };
-  el('Close').onclick=event=>{event.stopPropagation();close();};
+  stop.onclick=event=>{
+    event.stopPropagation();
+    if(speaking&&live)interrupt(live);
+    else close();
+  };
   dock.onclick=event=>{if(live&&!event.target?.closest?.('#voicePicker,#voiceDetails,#voiceInfo'))interrupt(live);};
   window.addEventListener('keydown',event=>{
     if(event.key==='Escape'&&event.target?.closest?.('.conversation-voice-source[aria-expanded=true]'))return;

@@ -313,14 +313,18 @@ def main(argv=None):
             raise
         message = "Voice setup failed · Check storage and network, then retry"
         if isinstance(exc, UnsafeCache):
-            message = "Voice cache verification failed · Use text"
+            message = f"Voice cache verification failed · {exc}"
         if args.action == "launch":
             print(f"[orrery voice setup] {profile} {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
-            if isinstance(exc, subprocess.CalledProcessError) and exc.output:
-                detail = exc.output.decode(errors="replace").strip()
-                print(detail, file=sys.stderr, flush=True)
-                if "ensurepip" in detail:
-                    message = "Voice setup needs uv or Python venv with ensurepip"
+            if isinstance(exc, subprocess.CalledProcessError):
+                stage = "package installation" if "install" in exc.cmd else (
+                    "environment creation" if "venv" in exc.cmd else "Python startup check")
+                message = f"Voice {stage} failed (exit {exc.returncode})"
+                if exc.output:
+                    detail = exc.output.decode(errors="replace").strip()
+                    print(detail, file=sys.stderr, flush=True)
+                    if "ensurepip" in detail:
+                        message += " · Install uv or Python venv with ensurepip"
         emit(error=message)
     finally:
         os.umask(old)

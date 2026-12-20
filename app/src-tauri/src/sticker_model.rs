@@ -1209,6 +1209,20 @@ impl StickerStore {
         self.sessions.values()
     }
 
+    // Snapshot local IDs, not the sender's request IDs, before releasing the
+    // store lock to contact the webview. Legacy cards have no trusted key.
+    pub fn synced_cards(&self) -> Vec<(String, String, Value)> {
+        let mut cards = Vec::new();
+        for session in self.sessions() {
+            for item in &session.items {
+                if let Some(sync) = session.sync_for(&item.id) {
+                    cards.push((session.label.clone(), item.id.clone(), sync.clone()));
+                }
+            }
+        }
+        cards
+    }
+
     pub fn begin_show(
         &mut self,
         request: ShowRequest,
@@ -1970,6 +1984,27 @@ mod tests {
         assert!(store.label_for_request("req-a").is_none());
         assert_eq!(store.finish_reply(&label, &key, "refused").unwrap().request_id, "req-b");
         assert!(store.begin_reply(&label, &key, "Retry").is_ok());
+    }
+
+    #[test]
+    fn synced_close_targets_only_the_remapped_card_in_a_mixed_stack() {
+        let mut store = StickerStore::new();
+        let legacy = validate_request(&request("legacy", "Same question")).unwrap();
+        let BeginShow::Created { label, .. } = store.begin_show(legacy, "fixture".into(), &monitors()).unwrap()
+            else { panic!("expected a new stack") };
+        let key = json!({"origin_instance":"desk","sender_id":i64::MAX,"request_id":"remote"});
+        let mut card = request("q1", "Same question");
+        card["sync"] = json!(json!({"key":key,"revision":1}).to_string());
+        store.begin_show(validate_request(&card).unwrap(), "fixture".into(), &monitors()).unwrap();
+        let cards = store.synced_cards();
+        assert_eq!(cards.len(), 1);
+        let (window, id, sync) = &cards[0];
+        assert_eq!(window, &label);
+        assert_eq!(id, "r2:0");
+        assert_eq!(sync["key"], key);
+        assert_eq!(store.close(window, Some(id)), CloseOutcome::RequestClosed { request_id:"q1".into() });
+        assert!(store.synced_cards().is_empty());
+        assert_eq!(store.session(window).unwrap().items[0].id, "q1");
     }
 
     #[test]
