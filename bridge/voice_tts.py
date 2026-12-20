@@ -53,6 +53,27 @@ BIN = "chibi-runtime-0.2.0"
 URL = f"https://registry.npmjs.org/chibi-runtime/-/{BIN}.tgz"
 ARCHIVE = (789394, "84d35bed5483a762f103d247095cb7b6b78c976309bcb18d0f1ef3adcd44235f")
 TREE = bytes.fromhex("e03f12c0e74ac4947bf844c03a6fc66d7ec588e56e5816c434cdabe8b059969f")
+# Official nodejs.org tarballs and the bin/node file in each.
+NODE_VERSION = "v22.23.4"
+NODE_BUILDS = {
+    "darwin-arm64": (
+        (49996369, "c9e1dbc748b33ed2d14f42445191ecaf14c56259c7a9a26d0042c49ec2b66428"),
+        (113002944, "2cc28a1880d0774616959f2210ee739bffa6ac695c887e8988a496a21271f6c0")),
+    "linux-arm64": (
+        (56697252, "f7a1e486dbc8b286847815b477d4fb5e9fb963ed4489c3e1588853d685f589f9"),
+        (122293360, "7e48183361053f039294fbbc3ba586722fe756bf296d6cb8195356d10819cd16")),
+    "linux-x86_64": (
+        (56807066, "b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406"),
+        (124902584, "94efd062ed066c1a0b332e18249859c905e920eeada5df55d24c99b919629a90")),
+}
+NODE = f"node-{NODE_VERSION}-" + setup.PLATFORM.replace("x86_64", "x64")
+NODE_URL = f"https://nodejs.org/dist/{NODE_VERSION}/{NODE}.tar.gz"
+NODE_ARCHIVE, NODE_BINARY = NODE_BUILDS.get(setup.PLATFORM, (None, None))
+NODE_FILES = {
+    "node": NODE_BINARY,
+    "LICENSE": (145485, "c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4"),
+}
+
 VOICES = {"Edwin": "yamato", "Preston": "yamato", "Easton": "yamato",
           "Hadley": "mio", "Harper": "mio"}
 
@@ -96,16 +117,40 @@ def install_runtime(cache):
         raise cache.UnsafeCache("Speech runtime changed")
 
 
+def install_node(cache):
+    target = cache.ROOT / NODE
+    if not os.path.lexists(target):
+        staging = Path(tempfile.mkdtemp(dir=cache.ROOT, prefix=NODE, suffix=".partial"))
+        with urllib.request.urlopen(NODE_URL, timeout=90) as src, tempfile.TemporaryFile(dir=staging) as buf:
+            cache.verify(src, NODE_ARCHIVE, buf)
+            buf.seek(0)
+            with tarfile.open(fileobj=buf, mode="r:gz") as tar:
+                for name in ("bin/node", "LICENSE"):
+                    member = tar.getmember(f"{NODE}/{name}")
+                    dest = staging / Path(name).name
+                    with tar.extractfile(member) as raw, dest.open("xb") as out:
+                        cache.verify(raw, NODE_FILES[dest.name], out)
+                        os.fchmod(out.fileno(), 0o700 if dest.name == "node" else 0o600)
+        (staging / ".revision").write_text(NODE_VERSION)
+        (staging / ".revision").chmod(0o600)
+        if os.path.lexists(target):
+            raise cache.UnsafeCache("Node runtime already exists")
+        staging.rename(target)
+    setup.private(target)
+    cache.validate(target, NODE_VERSION, NODE_FILES)
+
+
 def prepare(cache, install):
-    if setup.PLATFORM not in setup.PTTS_WHEELS:
+    if setup.PLATFORM not in setup.PTTS_WHEELS or not NODE_ARCHIVE:
         raise RuntimeError("Platform unavailable")
     with cache.installation_lock():
-        missing = [name for name in (*MODELS, BIN) if not os.path.lexists(cache.ROOT / name)]
+        missing = [name for name in (*MODELS, BIN, NODE) if not os.path.lexists(cache.ROOT / name)]
         env = setup.environment(cache.ROOT, "Phonon")
         installed = setup.installed(env, "Phonon")
         if (missing or not installed) and not install:
             return None
         install_runtime(cache)
+        install_node(cache)
         for name in MODELS:
             setup.private(cache.model(name))
         if not installed:
@@ -114,7 +159,7 @@ def prepare(cache, install):
 
 
 def speech_snapshot(root, english=True):
-    files = setup.speech_snapshot(root / BIN, root, MODELS)
+    files = setup.speech_snapshot((root / BIN, root / NODE), root, MODELS)
     if not english:
         return files
     env = setup.environment(root, "Phonon")
@@ -166,7 +211,8 @@ const {load: yomi} = await import(new URL("yomi.mjs", runtime));
 const reader = await yomi(read(process.argv[2]), {words: read(process.argv[3], "utf8")});
 const readings = {
     Claude: "クロード", Codex: "コーデックス", Gemini: "ジェミニ",
-    ORRERY: "オーラリー", Mail: "メール", GitHub: "ギットハブ"
+    ORRERY: "オーラリー", Mail: "メール", GitHub: "ギットハブ",
+    "Biomatter Lab": "バイオマターラボ", Biomatter: "バイオマター", BiomatterLab: "バイオマターラボ"
 };
 for (const [word, kana] of Object.entries(readings)) reader.add_word(word, kana);
 const tts = await load(read(process.argv[4]), {reader});
@@ -183,10 +229,6 @@ console.log(JSON.stringify({type: "end"}));
 """
 
 
-class NodeUnavailable(RuntimeError):
-    pass
-
-
 def speech_request(root, snapshot, sentence, key="Preston"):
     japanese_voice = VOICES[key]
     english = not re.search(r"[\u3040-\u30ff\u3400-\u9fff]", sentence)
@@ -200,10 +242,7 @@ def speech_request(root, snapshot, sentence, key="Preston"):
         args = [python, "-I", "-B", "-c", ENGLISH_WORKER, root / "Phonon", voice]
         return args, (json.dumps({"text": sentence, "voice": key}) + "\n").encode()
     yomi = root / "chibi-yomi"
-    node = shutil.which("node")
-    if not node:
-        raise NodeUnavailable("Japanese speech requires Node.js 22+ on PATH")
-    args = [node, "--input-type=module", "-e", JAPANESE_WORKER, root / BIN,
+    args = [root / NODE / "node", "--input-type=module", "-e", JAPANESE_WORKER, root / BIN,
             yomi / "chibi-yomi-int4.gguf", yomi / "words.tsv", root / "chibi-tts" / "chibi-tts-int4.gguf"]
     return args, (json.dumps({"text": sentence, "voice": japanese_voice}) + "\n").encode()
 

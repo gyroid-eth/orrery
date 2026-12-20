@@ -353,10 +353,9 @@ async def session(ws, *, cpu=False):
         nonlocal deadline
         try:
             await speech(epoch)
-        except Exception as exc:
+        except Exception:
             deadline = loop.time() + IDLE_SECONDS
-            status = "node_missing" if isinstance(exc, voice_tts.NodeUnavailable) else "failed"
-            await ws.send_json({"tts": status, "epoch": epoch})
+            await ws.send_json({"tts": "failed", "epoch": epoch})
         finally:
             await cancel_synthesis()
 

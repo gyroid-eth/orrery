@@ -264,17 +264,19 @@ def build(folder, profile, progress):
         partial.rename(folder)
 
 
-def speech_snapshot(folder, root, models):
+def speech_snapshot(runtimes, root, models):
     """Check the private tree and detect replacements since the pinned hash check."""
     private(root)
-    private(folder)
+    result = []
+    for folder in runtimes:
+        private(folder)
+        result.append((tree_hash(folder, metadata_only=True).hex(),))
     paths = []
     for name, (_, _, files) in models.items():
         private(root / name)
         if set(os.listdir(root / name)) != set(files) | {".revision"}:
             raise UnsafeEnvironment("Unexpected speech model files")
         paths.extend(root / name / f for f in (*files, ".revision"))
-    result = [(tree_hash(folder, metadata_only=True).hex(),)]
     for path in paths:
         info = path.lstat()
         check_entry(info)

@@ -882,7 +882,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         assert.deepEqual(ws.sent.slice(-2),['barge_in','tts:on']);
         delivered.length=0;
         emit({tts:'install',epoch:2});
-        assert.match(get('voiceNote').textContent,/Install JA .*Node.js 22/);
+        assert.match(get('voiceNote').textContent,/Install JA .*includes Node.js/);
         assert.equal(get('voiceSetup').hidden,false);
         click('Proceed');
         assert.equal(ws.sent.at(-1),'tts:install');
@@ -1422,7 +1422,7 @@ def test_speech_sentences_skip_markup_and_code():
     assert all(len(s) <= 180 for s in voice_tts.sentences("a" * 480))
 
 
-@pytest.mark.parametrize("failure", ["archive", "executable", "model", "symlink", "replace", "none"])
+@pytest.mark.parametrize("failure", ["archive", "executable", "model", "symlink", "replace", "node_archive", "node_binary", "node_replace", "none"])
 def test_speech_install_checks(tmp_path, monkeypatch, failure):
     import tarfile
     import voice_tts as tts
@@ -1442,6 +1442,16 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     root = tmp_path / "voice"
     monkeypatch.setattr(voice_profiles, "ROOT", root)
     monkeypatch.setattr(tts, "ARCHIVE", pin(data))
+    node_archive = io.BytesIO()
+    with tarfile.open(fileobj=node_archive, mode="w:gz") as tar:
+        for name in ("bin/node", "LICENSE"):
+            member = tarfile.TarInfo(tts.NODE + "/" + name)
+            member.size = len(executable)
+            tar.addfile(member, io.BytesIO(executable))
+    node_data = node_archive.getvalue()
+    monkeypatch.setattr(tts, "NODE_ARCHIVE", pin(node_data))
+    monkeypatch.setattr(tts, "NODE_FILES", {
+        "node": pin(b"wrong" if failure == "node_binary" else executable), "LICENSE": pin(executable)})
     fixture = tmp_path / "fixture"
     (fixture / "js").mkdir(mode=0o700, parents=True)
     (fixture / "js" / "ptts").write_bytes(b"changed" if failure == "executable" else executable)
@@ -1454,22 +1464,31 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
 
     def fetch(url, **_):
         requests.append(url)
+        if url == tts.NODE_URL:
+            return io.BytesIO(b"wrong" if failure == "node_archive" else node_data)
         if url == tts.URL:
             return io.BytesIO(b"wrong" if failure == "archive" else data)
         return io.BytesIO(b"wrong" if failure == "model" else b"model")
 
     monkeypatch.setattr(tts.urllib.request, "urlopen", fetch)
     assert tts.prepare(voice_profiles, False) is None and not requests
-    if failure in ("archive", "executable", "model"):
+    if failure in ("archive", "executable", "model", "node_archive", "node_binary"):
         with pytest.raises(voice_profiles.UnsafeCache):
             tts.prepare(voice_profiles, True)
         return
     snapshot = tts.prepare(voice_profiles, True)
     assert tts.prepare(voice_profiles, False) == snapshot
-    assert len(requests) == 3
+    assert len(requests) == 4
+    node = root / tts.NODE / "node"
+    assert node.stat().st_mode & 0o777 == 0o700
     if failure == "none":
+        monkeypatch.setenv("PATH", "")
+        assert tts.speech_request(root, snapshot, "確認")[0][0] == node
+        node.rename(tmp_path / "binary")
+        with pytest.raises(voice_profiles.UnsafeCache):
+            tts.prepare(voice_profiles, False)
         return
-    entry = root / tts.BIN / "js" / "ptts"
+    entry = node if failure == "node_replace" else root / tts.BIN / "js" / "ptts"
     if failure == "symlink":
         external = tmp_path / "external"
         entry.rename(external)
@@ -1534,8 +1553,7 @@ def test_speech_private_input(tmp_path, monkeypatch):
         _, body = tts.speech_request(tmp_path, snapshot, japanese, key)
         assert json.loads(body)["voice"] == ("mio" if key in ("Hadley", "Harper") else "yamato")
     monkeypatch.setattr(tts.shutil, "which", lambda _: None)
-    with pytest.raises(tts.NodeUnavailable):
-        tts.speech_request(tmp_path, snapshot, japanese)
+    assert tts.speech_request(tmp_path, snapshot, japanese)[0][0] == tmp_path / tts.NODE / "node"
     english = "Private English reply."
     args, body = tts.speech_request(tmp_path, snapshot, english)
     assert scans == [voice_setup.environment(tmp_path, "Phonon")]

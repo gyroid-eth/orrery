@@ -204,6 +204,7 @@ def details(profile):
         "english": setup.PACKAGES["Phonon"],
         "english_env": "~/.cache/orrery/voice/" + setup.environment(ROOT, "Phonon").name,
         "legacy": voice_tts.legacy_paths(ROOT),
+        "node": "~/.cache/orrery/voice/" + voice_tts.NODE,
         "speech": voice_tts.details(), "runtime": "~/.cache/orrery/voice/" + voice_tts.BIN,
         "size": sum(size for size, _ in required.values()),
         "license": "Whisper MIT · conversion unspecified" if profile == "MLX" else "MIT",
