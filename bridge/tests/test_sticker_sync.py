@@ -328,6 +328,91 @@ def test_close_wins_over_delayed_check(monkeypatch, tmp_path):
     asyncio.run(scenario())
 
 
+def test_signed_close_removes_windows_card_after_missed_eval(monkeypatch, tmp_path):
+    """Real signed bridge, cockpit and rendered stack. Stub the Tauri IPC boundary."""
+    from tools.browser_startup import chrome_command, chrome_page, find_chrome
+    from tools.theme_axis_browser_test import _WebSocket
+
+    chrome = find_chrome()
+    if not chrome:
+        pytest.skip("requires Chromium")
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+
+    async def supported():
+        return True
+
+    monkeypatch.setattr(ob, "_mail_supports_sync", supported)
+
+    async def send_close():
+        bridge = ob.StickerBridge(0)
+        peer = FakePeer()
+        await bridge.register(peer, dict(bridge.mint_token(), type="sticker-register"))
+        app = web.Application()
+        app[ob.STICKER_BRIDGE_KEY] = bridge
+        app.router.add_post(ob.STICKER_BRIDGE_ROUTE, ob.sticker_display)
+        desc = json.loads((tmp_path / "runtime/sticker-bridge.json").read_text())
+        body = sign(desc, dict(version=1, generation=desc["generation"], nonce=secrets_hex(16),
+                               expires=int(time.time()) + 5, kind=ob.SYNC_KIND,
+                               action="close", key=KEY))
+        async with TestClient(TestServer(app)) as client:
+            response = await client.post(ob.STICKER_BRIDGE_ROUTE, json=body)
+            assert response.status == 200
+        bridge.close()
+        assert peer.sent[-1]["type"] == "sticker-sync-close"
+        return peer.sent[-1]["key"]
+
+    key = asyncio.run(send_close())
+    html = (BRIDGE / "cockpit.html").read_text()
+    code = html[html.index("const stickerChecks="):html.index("async function registerStickerMain(")]
+    view = BRIDGE.parent / "app/sticker-win/stickers.js"
+    dismiss = (BRIDGE.parent / "app/src-tauri/src/dismiss-synced-card.js").read_text()
+    script = f"""
+document.body.innerHTML='<div id="sticker-root"></div>';
+{view.read_text()}
+const hint={json.dumps(key)}, expected={json.dumps(ob._canonical(KEY))};
+const dismiss={dismiss};
+{code}
+""" + r"""
+const stickerRecords=new Map(), results=[];
+const socket={readyState:1,send(raw){
+  const m=JSON.parse(raw);
+  if(m.stage==='close-invoke')results.push(m.result);
+}};
+const ui=window.OrreryStickers;
+const count=()=>document.querySelector('.sticker-header-title').dataset.count;
+ui.render({oneList:true,items:[{id:'legacy',text:'same'},{id:'r2:0',text:'same'}]});
+const before=count();
+// Lose the first UI update, then let the native script use the real renderer.
+const original=ui.dismissCard;
+ui.dismissCard=()=>{ui.dismissCard=original;};
+let routed=true;
+function appInvoke(){return async (command,{action,key})=>{
+  if(command!=='sticker_sync'||action!=='close'||key!==expected)throw Error('bad command');
+  if(!routed)return [{outcome:'unmatched'}];
+  if(!dismiss('r2:0'))return [{outcome:'retry'}];
+  routed=false;
+  return [{outcome:'removed'}];
+};}
+(async()=>{
+  await closeSyncedSticker(hint);
+  const after=count();
+  const ids=[...document.querySelectorAll('.sticker-card')].map(c=>c.dataset.id);
+  await closeSyncedSticker(hint);
+  return [before,after,ids,results];
+})();
+"""
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    with chrome_page(chrome_command(chrome, profile, 0), profile, 0) as page:
+        client = _WebSocket(page["webSocketDebuggerUrl"])
+        try:
+            result = client.call("Runtime.evaluate", expression=script, awaitPromise=True, returnByValue=True)
+        finally:
+            client.socket.close()
+    assert "exceptionDetails" not in result, result.get("exceptionDetails")
+    assert result["result"]["value"] == ["2", "1", ["legacy"], ["retry", "removed", "unmatched"]]
+
+
 def test_close_steps_leave_one_line_each(monkeypatch, tmp_path, capsys):
     async def supported():
         return True
@@ -355,7 +440,8 @@ def test_close_steps_leave_one_line_each(monkeypatch, tmp_path, capsys):
         text = peer.sent[-1]["key"]
         free = "dummy-secret /private/path\nsecond line " + "x" * 500
         for stage, result in (("close-invoke", free), ("close-enter", "accepted"),
-                              ("close-invoke", "error")):
+                              ("close-invoke", "error"), ("close-invoke", "retry"),
+                              ("close-invoke", "removed"), ("close-invoke", "unmatched")):
             await bridge.handle_ws(peer, dict(type="sticker-trace", stage=stage, key=text,
                                               result=result))
         await bridge.handle_ws(peer, dict(type="sticker-trace", stage="other", key=text))
@@ -369,6 +455,8 @@ def test_close_steps_leave_one_line_each(monkeypatch, tmp_path, capsys):
             ("close-rejected", "generation"), ("close-rejected", "signature"),
             ("close-request", None), ("close-send", "sent"), ("cockpit-close-invoke", None),
             ("cockpit-close-enter", None), ("cockpit-close-invoke", "error"),
+            ("cockpit-close-invoke", "retry"), ("cockpit-close-invoke", "removed"),
+            ("cockpit-close-invoke", "unmatched"),
             ("sync-request", None), ("main-gone", None)]
         assert rows[0]["key"] is None and rows[1]["key"] is None
         assert len({r["key"] for r in rows[2:-1]}) == 1 and len(rows[2]["key"]) == 8
@@ -426,11 +514,12 @@ let socket={readyState:1,send(raw){
   stickerChecks.get(m.ticket)(status);
 }};
 function stickerReplyRecord(){return null;}
-let refuse=0,focus;
+let refuse=0,miss=0,focus;
 globalThis.addEventListener=(name,handler)=>{assert.equal(name,'focus');focus=handler;};
 function appInvoke(){return async (command,args)=>{
   assert.equal(command,'sticker_sync');commands.push(args.action);
   if(args.action==='close'&&refuse){refuse--;throw Error('/private/path dummy-secret');}
+  if(args.action==='close'&&miss){miss--;return [{outcome:'retry'}];}
   if(args.action==='scan')return [{key,sync}];
   if(args.action==='receipts')return receipts.slice();
   if(args.action==='ack'){receipts=receipts.filter(r=>r.operation_id!==args.key);return [];}
@@ -488,6 +577,13 @@ let status='pending',receipts=[];
   // A delivered hint also ends the watch.
   status='pending';await stickerSync('check',sync);
   await closeSyncedSticker(key);
+  assert.equal(watchedStickers.size,0);
+  // A scan on a fresh connection can encounter an already closed card.
+  status='closed';miss=2;commands.length=0;
+  await reconcileStickers(socket);
+  assert.deepEqual(commands,['scan','receipts','close','close']);
+  assert.equal(watchedStickers.size,1);
+  await recheckStickers();
   assert.equal(watchedStickers.size,0);
 })().catch(e=>{console.error(e);process.exit(1)});
 """], check=True)
