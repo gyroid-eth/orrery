@@ -1,36 +1,110 @@
-# Voice conversations with Live dock
+# Dictate a draft or talk to an agent
 
 [日本語](../voice.md)
 
-## Choose where voice runs
+| Goal | Mode | When your message goes out |
+| --- | --- | --- |
+| Review the text first | Pen · **Dictation** (default) | When you press Enter after editing. Works with multiple or remote recipients. |
+| Ask a question and hear the answer | Speech bubble · **Converse** | After each utterance, without confirmation. Choose one local or remote agent. |
 
-In the desktop app or browser, open **Settings → Orrery → Voice machine**. The default, **This machine**, keeps processing local. Each browser remembers its choice. Switching machines ends the current voice session.
+## Try a draft first
 
-1. On the GPU computer, use **This machine** and complete first-time setup below. Turn on the speaker there to install speech synthesis if needed.
-2. Update both cockpits, the sending Telemetry dashboard and the GPU computer's Peer Mail service to versions that support voice relay. Keep the GPU cockpit running. The existing Peer Mail connection works without additional ports or phone access.
-3. Choose the paired computer under **Voice machine**. Settings checks the recognition and speech cache markers. The worker verifies the files at startup. **Peer voice unsupported** indicates an older version. **Peer unreachable** indicates a connection failure. The dock also reports missing models. There is no automatic installation or fallback to local processing.
+1. Open cockpit in the desktop app or a browser. Click the **microphone** in the composer. Allow microphone access if your browser or operating system asks.
+2. If a download estimate appears, click **Install & Start**. Allow about 800 MB for CPU-Light, 2.5 GB for MLX or 4 GB for CUDA. This step disappears once recognition is installed.
+3. When the composer shows **Listening**, say “Summarize today’s changes in three points” and pause for about a second. The text appears at the end of your draft. Speak again to add more.
+4. Click **■** on the far right to stop listening. Your draft and recipients stay in place. Check both and press **Enter** to send, or delete the draft if you were just testing.
+
+If recognition picks the wrong language, change **Auto** (automatic detection) in the composer to **JA** (Japanese) or **EN** (English). Changes while speaking apply to the next utterance. Your browser remembers the selection.
+
+## Hear replies aloud
+
+**Automatic sending includes recognition errors and nearby conversations.** Demo masks only the screen. Anyone nearby can hear the original reply, so use headphones if needed.
+
+### Keep talking with Converse
+
+1. Select one running agent. If voice is closed, click the microphone. Click the **speech bubble** in the composer.
+2. The first time you use playback, click **Install & Start** to install Japanese and English voices together (about 300–400 MB including Node.js). Wait through **Idle** or **Loading models**.
+3. At **Listening**, ask a question and pause. After sending, **Thinking** means you’re waiting for a reply and **Speaking** means it’s playing. Read the full text in Reader.
+4. Ask your next question when **Listening** returns. To go back to drafts, click the **pen**. This stops playback and pending reads and turns off both Auto-send and the speaker.
+
+Converse folds the empty editor. Click the **keyboard** (Type a message) to type. The editor stays open while you have a draft or attachment.
+
+### Send automatically without spoken replies in Dictation
+
+Select one running local agent. At **Listening**, click the **lightning bolt with an arrow** (Auto-send). Starting with your next utterance, transcripts go directly to the agent. Replies appear in Reader. Click again to return to drafts. Changing recipients or closing voice also turns Auto-send off.
+
+Turn on the **speaker** to hear Auto-send replies. The speaker alone leaves drafts unsent. Both controls start off. Converse handles both actions automatically and hides these two controls.
+
+## Interrupt a reply or close voice
+
+On desktop, use the **square (■) at the far right** of the composer.
+
+| Status | What clicking ■ does |
+| --- | --- |
+| Listening | Stops listening and closes voice. |
+| Thinking | Stops waiting and closes voice. It cannot cancel a request already sent. |
+| Speaking | Stops only the reply and returns to Listening. **Click again to close voice.** |
+
+During playback you can also click the waveform or press **Esc** to interrupt. You can speak over the reply if your browser confirms echo cancellation is active. To make sure your next question is heard, interrupt manually and wait for Listening before speaking.
+
+To decline installation, click **Cancel**. Once progress appears, click **■** to interrupt setup. Click the microphone to try again.
+
+## Process speech on another computer
+
+For example, you can speak into a laptop and run recognition and speech synthesis on a GPU computer. **Voice machine** selects where speech is processed. You still choose the agent in the composer.
+
+1. Update both cockpits, the local Telemetry dashboard and the other computer’s Peer Mail service to versions supporting voice relay. The existing Peer Mail connection works without extra ports or phone access.
+2. On the other computer, select **Settings → Orrery → Voice machine → This machine**. Complete microphone setup and, if needed, speaker setup as above. Close voice and leave cockpit running.
+3. On your computer, open **Settings → Orrery → Voice machine** and select the paired computer. Check the installation status of the recognition profile and **Speech** (playback), then click the microphone.
+
+Switching computers ends the current voice session. Each browser remembers its selection. Voice won’t install models remotely or switch back automatically. To process speech locally again, select the default **This machine**.
+
+## Talk in Reader on your phone
+
+1. Set up recognition and playback in cockpit first, then close desktop voice. [Connect your phone over HTTPS](mobile.md) and open the conversation in Reader.
+2. Tap the **microphone** and grant access. When **Starting** changes to **Ready**, speak. You start in Dictation, which adds text to your draft.
+3. Tap the **speech bubble** for conversation. **There is no confirmation screen.** Once you see Converse and Ready, what you say is sent automatically. Use − / + in **Voice details** to adjust reply speed from 0.5× to 2.0×.
+4. During playback, tap the **microphone** to interrupt. Tap **■** to end voice. Hiding the page also ends the session.
+
+## Troubleshooting
+
+| Message or symptom | What to do |
+| --- | --- |
+| Microphone access denied / No microphone found | Check the microphone connection and permissions in the OS, browser and app. On WSL2, allow access in the Windows browser. Use a browser with AudioWorklet support. |
+| Voice in use in another window | One window per backend can use voice. Close voice in the other window. |
+| Select one active agent / Recipient changed · Dictation | Select one running agent and click the bubble again. Auto-send requires one local agent. |
+| Still waiting · Repeat after reply / Too long | Wait for the reply to finish or repeat in shorter phrases. Utterances reaching about five minutes are discarded. |
+| Check terminal · Not confirmed / Check terminal draft | To avoid duplicates, check the terminal for a sent message before repeating. Send or clear any remaining draft. |
+| Check Reader · Dictation / Use text for this turn | Check Reader history and type the message if it wasn’t sent. Handle approvals on screen. |
+| Restart on CPU | Click this after an MLX or CUDA failure. Install CPU-Light if prompted and repeat once Listening returns. |
+| Peer voice unsupported / Peer unreachable | For the first, update to versions with voice relay. For the second, check the other cockpit and connection. |
+| Set up voice in cockpit first. / Set up playback in cockpit. Dictation only. | Setup runs in cockpit. Use the microphone for the first message or the speaker for the second, then retry on your phone. |
+
+## Technical details and maintenance
+
+<details>
+<summary>Data flow, reply matching and interruption detection</summary>
+
+This machine processes speech on the cockpit host. Like typed drafts, dictated drafts are saved as entered in browser `localStorage`. For another machine, Settings checks installation markers and the worker verifies files at startup.
 
 Only the chosen peer receives microphone audio (16 kHz mono PCM16 with a speech flag), language, original reply text for playback, speaker selection and control signals for playback, interruptions and waiting for replies. The connection uses mutual TLS with Peer Mail certificates. Transcripts, WAV audio and status come back. Demo still uses original text. The speaking computer keeps recipient selection, consent, reply matching and interruption decisions. Delivery to agents is unchanged.
 
-## Start speaking
+A pause of about 0.8 seconds ends an utterance. For unfinished Japanese phrases such as “あとね、この”, recognition waits up to 1.5 seconds of total silence and joins any continuation.
 
-Click the microphone in the composer, grant access and speak when Listening appears. Pause for about 0.8 seconds to append the transcript to your draft. This works with multiple or remote recipients. Edit the text and press Enter to send.
+In desktop Converse, each transcript includes a short spoken-reply request and a turn identifier. The first turn adds guidance for plain spoken replies and pre-tool filler phrases, and the turn after an interrupted reply notes that unplayed parts were not heard (Reader folds these tags under the microphone marker). If a pre-tool remark is followed by later assistant replies in the same turn, Converse continues reading them in order.
 
-The pen selects **Dictation**, the default. **Auto-send** (paper plane) is off by default. Select one local agent and click the paper plane to enable it immediately. Subsequent transcripts go directly to the selected provider, including recognition errors or background conversations. Changing recipients or closing voice turns it off. Replies appear in Reader. The speaker is off by default. Turn it on to hear Auto-send replies locally. Drafts still require manual sending. Reply text stays in Reader even during playback.
+Claude, Codex, dsh, Hermes and Antigravity share the composer route. Remote Converse sends only after the live roster and a fresh-capable terminal uniquely identify the same recipient and preparation succeeds. Older peers and incomplete history return you to Dictation. Auto-send and Converse require access to Reader history. The composer matches the user record against the transcript and reads assistant text from the matching turn, up to 1,800 characters per part. Converse continues across intermediate tool calls in the same turn until the turn finishes, is interrupted, receives new human input, or times out. Converse skips Mail notices and unrelated prompts before the turn identifier. A new prompt after the match cancels only that reply and returns Converse to Listening. Auto-send excludes multiple recipients, remote agents and approvals.
 
-You can select a mode during loading. If the recipient changes before startup completes, the dock returns to Dictation. Choose one local or remote agent and click the speech bubble for **Converse**. The first time, check the download size and choose **Install & Start**. Once installed, selecting Converse enables direct sending and local playback of Japanese and English replies. Each transcript includes a short spoken-reply request and a turn identifier; the first turn adds guidance for plain spoken replies and pre-tool filler phrases, and the turn after an interrupted reply notes that unplayed parts were not heard (Reader folds these tags under the microphone marker). If a pre-tool remark is followed by later assistant replies in the same turn, Converse continues reading them in order. People nearby can hear the original reply even in Demo.
+Converse stays in Listening after a temporary refusal or an unconfirmed submission unless a safety issue such as a target change requires leaving Converse. It never retries an unconfirmed delivery (`unknown`) automatically. Only an explicit local refusal of `pane-not-attached` or `terminal-unavailable` allows one retry after reacquiring the same target.
 
-- Idle means setup is in progress. Speak when Listening appears. Thinking covers the reply and synthesis. During Speaking, tap the wave or press Esc to interrupt. If the browser cannot confirm that acoustic echo cancellation (AEC) is active, only manual interruption is available. With confirmed AEC, the browser monitors microphone levels locally only while audio plays. Monitoring pauses during synthesis, decoding and gaps between sentences. Playback stops when at least 10 of the last 12 samples of 20 ms each exceed the threshold, including the first and last. After allowing 100 ms for echo to decay, the browser requires at least 80 ms of speech in the next 120 ms before forwarding up to 360 ms of audio preceding detection and the subsequent audio for recognition. Otherwise it discards the buffer. Prolonged echoes or loud background noise can still trigger false positives.
-- Converse stays in Listening after a temporary refusal or an unconfirmed submission unless a safety issue such as a target change requires leaving Converse. It never retries an unconfirmed delivery (`unknown`) automatically. Only an explicit local refusal of `pane-not-attached` or `terminal-unavailable` allows one retry after reacquiring the same target. For `Check terminal · Not confirmed`, check whether the message was sent or left in the terminal editor. For `Check terminal draft`, review the draft and send or clear it before speaking again.
-- Returning to the pen cancels playback and pending reads and turns both Dictation toggles off. It cannot undo a sent message. If a reply cannot be matched, voice returns to Dictation. Check Reader before repeating the message.
+With confirmed echo cancellation, the browser monitors microphone levels locally only while audio plays. Monitoring pauses during synthesis, decoding and gaps between sentences. Playback stops when at least 10 of the last 12 samples of 20 ms each exceed the threshold, including the first and last. After allowing 100 ms for echo to decay, the browser requires at least 80 ms of speech in the next 120 ms before forwarding up to 360 ms of audio preceding detection and the subsequent audio for recognition. Otherwise it discards the buffer. Prolonged echoes or loud background noise can still trigger false positives.
 
-Choose JA, EN or Auto in the dock. The default is Auto. Your browser remembers your selection. Changes during speech apply to the next utterance. After an unfinished Japanese phrase such as “あとね、この”, the dock waits for up to 1.5 seconds of total silence and joins any continuation into one message. Speech that reaches the roughly five-minute limit is discarded. Pause and repeat in shorter phrases.
+One window per backend can use voice. After setup, disconnecting or spending five minutes without speech or replies ends the worker. With voice off there is no voice process or polling. Downloaded models remain on disk.
 
-- In Dictation, microphone transmission pauses during playback. Click the bar or press Esc to stop playback. Agent work continues. Wait for Listening before speaking again.
-- Close with ×, the microphone, or Esc outside playback. Your draft and recipient stay in place. Close before switching panes.
-- Demo masks the screen only. The microphone and original prompts remain live. Optional playback speaks the original reply aloud. Spoken names and paths can be heard by anyone sharing your audio.
+</details>
 
-## Shared speech synthesis
+<details>
+<summary>Playback models, sizes and removal</summary>
 
 The Dictation speaker, Converse and mobile Reader share one installation. Choose **Install & Start** to install both languages. Playback supports Apple Silicon and Linux / WSL2 (x86_64 or arm64). Setup downloads a private copy of Node.js 22.23.4 and checks SHA-256 hashes for both the archive and executable. It does not use system Node.js or npm. See ⓘ for pinned versions and locations.
 
@@ -52,11 +126,12 @@ Close voice before removing folders under `~/.cache/orrery/voice/`.
 - **Legacy files only** — Remove the `irodori`, `irodori-speaker-v1`, `irodori-speaker-v2-*` and `speech-<platform>-0.2.0` folders shown as Installed under ⓘ. Upgrades leave them in place. If only the old voices are installed, the cockpit prompts you to install the new Japanese voices.
 - **Current playback** — Remove `chibi-tts`, `chibi-yomi`, `chibi-runtime-0.2.0`, `node-v22.23.4-<platform>`, `Phonon`, the five English voice folders named above and the listed `venv-Phonon-*` folder. You can keep the speech recognition model and environment.
 
-## Setup on This machine
+</details>
 
-After you grant microphone access, the dock checks the selected profile. If everything is installed, the dock goes straight to Listening. If anything is missing, review the estimated download and choose **Install & Start**. Setup creates a private Python environment, installs the packages and model, then enters Listening. Cancel declines setup. Use × to interrupt installation and the microphone to retry. Leaving voice off creates no environment and downloads nothing.
+<details>
+<summary>Recognition models, preinstallation and removal</summary>
 
-Open **Details** before installation or during a session to review the profile, storage and data flow. Audio and transcription processing stay on the device. Like typed drafts, dictated drafts are saved in `localStorage` as entered. Demo masks only the display. Packages come from the Python package index and models from Hugging Face. Allow extra space for packages and extraction beyond the model sizes below.
+On This machine, click ⓘ before installation or during use to check locations and pinned versions. Models come from Hugging Face. Sizes below cover models only. Allow extra space for packages and extraction.
 
 | Profile | Japanese and English transcription model and revision | Size | License | Direct dependencies |
 | --- | --- | --- | --- | --- |
@@ -75,20 +150,12 @@ python3 bridge/voice_profiles.py install
 python3 bridge/voice_profiles.py install --profile CPU-Light
 ```
 
-Use the same base Python interpreter as the backend. If a patch upgrade or another change replaces it, close voice, remove only the private environment shown in Details and reinstall with the updated Python. Keep the cached model.
+Use the same base Python interpreter as the backend. If a patch upgrade or another change replaces it, close voice, remove only the private environment shown in ⓘ and reinstall with the updated Python. Keep the cached model.
 
 Setup looks for uv on PATH and then at `~/.local/bin/uv`. When creating a private environment, setup downloads fresh packages to avoid inheriting write permissions from the shared uv cache. Existing verified environments are reused. If uv is unavailable, setup uses standard venv and pip, which require ensurepip in the base Python installation. If environment creation fails, check the cockpit backend log for `[orrery voice setup]`.
 
-Environments live under `~/.cache/orrery/voice/venv-<profile>-<Python version>-<spec hash>` and models under `~/.cache/orrery/voice/<profile>`. Before running the interpreter, setup checks ownership and permissions, the Python binary and configuration, library contents, direct package versions, model revision and hashes. Invalid environments remain untouched. A changed package specification creates a separate environment and leaves earlier versions in place. To uninstall, close voice and remove the two directories shown in Details using your file manager.
+Environments live under `~/.cache/orrery/voice/venv-<profile>-<Python version>-<spec hash>` and models under `~/.cache/orrery/voice/<profile>`. Before running the interpreter, setup checks ownership and permissions, the Python binary and configuration, library contents, direct package versions, model revision and hashes. Invalid environments remain untouched. A changed package specification creates a separate environment and leaves earlier versions in place. To uninstall, close voice and remove the two directories shown in ⓘ using your file manager.
 
 During setup, each progress update allows up to 30 minutes for the next step. The CLI allows 30 minutes for the entire installation. Cancelling can leave a `.partial` directory. Retrying creates a fresh directory. Stop all sessions and installers before removing unwanted older versions or interrupted downloads.
 
-If MLX or CUDA fails to load or transcribe, choose **Restart on CPU** to start CPU-Light. Confirm installation if needed. Repeat the failed turn once Listening appears. Voice never replays failed audio, and verification errors do not trigger this fallback.
-
-## Scope
-
-Use a browser with microphone access and AudioWorklet. Check both OS and WebView permissions on Safari and in the app. The macOS app still needs device testing. If no local voice is available, read replies in Reader. If recognition fails, use the text composer.
-
-Claude, Codex, dsh, Hermes and Antigravity share the composer route. Remote Converse sends only after the live roster and a fresh-capable terminal uniquely identify the same recipient and preparation succeeds. Older peers and incomplete history return you to Dictation. Auto-send and Converse require access to Reader history. The dock matches the user record against the transcript and reads assistant text from the matching turn, up to 1,800 characters per part; Converse continues across intermediate tool calls in the same turn until the turn finishes, is interrupted, receives new human input, or times out. Converse skips Mail notices and unrelated prompts before the turn identifier. A new prompt after the match cancels only that reply and returns Converse to Listening. Auto-send excludes multiple recipients, remote agents and approvals.
-
-One window per backend can use voice. After setup, disconnecting or spending five minutes without speech or replies ends the worker. With voice off there is no voice process or polling. Downloaded models remain on disk.
+</details>
