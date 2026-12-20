@@ -32,11 +32,25 @@
 
 ## 両モード共通の音声合成
 
-Dictation のスピーカーまたは Converse を初めて使うとき、**Install & Start** で日英の音声をまとめて導入します（約 1.75 GB）。Apple Silicon と Linux / WSL2（x86_64、arm64）に対応します。固定版と保存先は ⓘ で確認できます。
+Dictation のスピーカー、Converse、スマホの Reader で同じ音声を使います。初回の **Install & Start** で日英をまとめて導入します。Apple Silicon と Linux / WSL2（x86_64、arm64）に対応します。音声専用の Node.js 22.23.4 を自動で取得し、配布物と実行ファイルの SHA-256 を確認します。システムの Node.js や npm は使いません。固定版と保存先は ⓘ で確認できます。
 
-宛先名から @ 以降を除き、登録された科学者の姓で最も長く末尾が一致するものを選びます。日本語を含む文は irodori-cpu 0.2.0 が3話者のうち必要な話者だけを初回に固定例文から生成して保存します。英語は専用環境の Phonon（ptts 0.9.0）が Edwin、Preston、Easton、Hadley、Harper を使い分けます。未登録名と Demo では常に m_middle／Preston です。コードブロックを除き、本文は標準入力で渡します。
+- **日本語**は chibi-yomi が読みとアクセントを決め、chibi-tts が音声を作ります。chibi-runtime 0.2.0（WASM）、int4 モデル、辞書で約 11 MB です。いずれも Apache-2.0 です。
+- **英語**は引き続き専用環境の Phonon（ptts 0.9.0）を使います。英語モデルと話者は Apache-2.0 です。
 
-削除時は音声を終了し、表示されたモデル・英語話者の各フォルダと、irodori-speaker-、speech-、venv-Phonon- で始まるフォルダを削除します。
+| 環境 | Node.js のダウンロード | 導入後の Node.js とライセンス | 日本語合計 |
+|---|---:|---:|---:|
+| Apple Silicon | 50 MB | 113 MB | 124 MB |
+| Linux / WSL2 x64 | 57 MB | 125 MB | 136 MB |
+| Linux / WSL2 arm64 | 57 MB | 122 MB | 133 MB |
+
+Node.js は MIT と同梱の各ライセンスに従います。日英合計は英語の専用環境を含めて約 300〜400 MB（WSL2 x64 での目安、音声認識を除く）で、Python の配布版と環境の作成方法によって変わります。
+
+宛先の @ 以降を除き、末尾に一致する最長の科学者の姓で話者を選びます。英語が Edwin、Preston、Easton の場合は日本語が **yamato**、Hadley、Harper の場合は **mio** です。未登録名と Demo は yamato／Preston です。コードブロックを除き、本文を標準入力で 1 文ずつ渡します。日本語を含む文は 24 kHz モノラルで合成し、再生中に次の 1 文を準備します。
+
+削除する前に音声を終了してください。`~/.cache/orrery/voice/` 内で、目的に合わせて次のフォルダだけを削除します。
+
+- **旧版のみ**の削除は ⓘ の Installed に残っている `irodori`、`irodori-speaker-v1`、`irodori-speaker-v2-*`、`speech-<platform>-0.2.0` が対象です。更新時には自動削除しません。旧版だけがある場合も、初回に新しい日本語音声の導入を案内します。
+- **現在の読み上げ**を削除するには `chibi-tts`、`chibi-yomi`、`chibi-runtime-0.2.0`、`node-v22.23.4-<platform>`、`Phonon`、上記の英語話者 5 フォルダ、表示された `venv-Phonon-*` を削除します。音声認識のモデルと環境は残せます。
 
 ## 初回セットアップ（This machine）
 
@@ -63,7 +77,9 @@ python3 bridge/voice_profiles.py install --profile CPU-Light
 
 専用環境にはバックエンドと同じベース Python を使います。パッチ更新などでベースが変わった場合は音声を閉じ、Details に表示された専用環境だけを削除し、更新後の Python で再導入してください。モデルは残せます。
 
-uv がないときは標準の venv と pip を使います。環境は `~/.cache/orrery/voice/venv-<profile>-<Python版>-<依存指定のハッシュ>`、モデルは `~/.cache/orrery/voice/<profile>` です。実行前に所有者と権限、Python 本体と設定、ライブラリの内容、直接依存の版、モデルのリビジョンとハッシュを確認します。検証に失敗した環境は実行も自動削除もしません。パッケージ指定が変わると別の環境を作り、旧版は残します。削除するには音声を閉じて、Details のモデルと専用環境の 2 フォルダをファイル管理アプリから削除します。
+音声の導入時は PATH、`~/.local/bin/uv` の順に uv を探します。uv の共有キャッシュから書き込み権限を引き継がないよう、専用環境を作るときだけパッケージを新たに取得します。導入済みの環境はそのまま再利用します。uv が見つからない場合は標準の venv と pip を使うため、ベース Python に ensurepip が必要です。環境の作成に失敗した場合は、cockpit のバックエンドログで `[orrery voice setup]` を確認してください。
+
+環境は `~/.cache/orrery/voice/venv-<profile>-<Python版>-<依存指定のハッシュ>`、モデルは `~/.cache/orrery/voice/<profile>` です。実行前に所有者と権限、Python 本体と設定、ライブラリの内容、直接依存の版、モデルのリビジョンとハッシュを確認します。検証に失敗した環境は実行も自動削除もしません。パッケージ指定が変わると別の環境を作り、旧版は残します。削除するには音声を閉じて、Details のモデルと専用環境の 2 フォルダをファイル管理アプリから削除します。
 
 導入中はドックに進捗が表示されるたびに次の進捗まで最大 30 分待ちます。CLI は導入全体で最大 30 分です。中断するとキャッシュに `.partial` フォルダが残る場合があります。再試行は新しいフォルダで始まります。不要な旧版や中断分を削除する場合は、すべての音声セッションと導入処理を終了し、対象を確認してください。
 

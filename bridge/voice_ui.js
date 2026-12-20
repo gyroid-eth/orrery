@@ -154,7 +154,9 @@
       ...(info.speech||[]).map(m=>[m.name+' · '+m.purpose,
         (m.size/1e6).toFixed(2)+' MB · '+m.license+'\n'+m.repo+'\n'+m.revision+'\n'+m.path]),
       ...(info.english?[['English speech · '+info.english.join(' · '),info.english_env]]:[]),
-      ...(info.runtime?[['Japanese speech · irodori-cpu 0.2.0',info.runtime]]:[]),
+      ...(info.runtime?[['Japanese speech · chibi-runtime 0.2.0 · Apache-2.0',info.runtime]]:[]),
+      ...(info.node?[['Node.js 22.23.4 · MIT and bundled licenses',info.node]]:[]),
+      ...(info.legacy?.length?[['Installed · irodori-cpu (unused, safe to remove)',info.legacy.join('\n')]]:[]),
       ['Python packages',info.packages.join(' · ')],
       ['Model cache',info.model],
       ['Private environment',info.venv],
@@ -454,7 +456,7 @@
   function speechEvent(session,event){
     if(!session.playback||event.epoch!==undefined&&event.epoch!==session.epoch)return;
     switch(event.tts){
-      case 'install':showSetup('Install JA / EN voices · ~1.75 GB');break;
+      case 'install':showSetup('Install JA / EN voices · ~300–400 MB · includes Node.js');break;
       case 'ready':session.preparing=false;display('Listening');break;
       case 'failed':fallback(session,session.machine?'Peer speech unavailable · Dictation':'Local speech unavailable · Dictation');break;
       case 'end':

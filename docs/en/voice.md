@@ -32,11 +32,25 @@ Choose JA, EN or Auto in the dock. The default is Auto. Your browser remembers y
 
 ## Shared speech synthesis
 
-The first time you enable the Dictation speaker or Converse, choose **Install & Start** to download both voices (about 1.75 GB). Playback supports Apple Silicon and Linux / WSL2 (x86_64 or arm64). See ⓘ for pinned revisions and locations.
+The Dictation speaker, Converse and mobile Reader share one installation. Choose **Install & Start** to install both languages. Playback supports Apple Silicon and Linux / WSL2 (x86_64 or arm64). Setup downloads a private copy of Node.js 22.23.4 and checks SHA-256 hashes for both the archive and executable. It does not use system Node.js or npm. See ⓘ for pinned versions and locations.
 
-The longest matching scientist surname at the end of the recipient name selects the voice. Any @ suffix is ignored. For sentences containing Japanese, irodori-cpu 0.2.0 generates each of three voices from a fixed sample sentence only when first needed and caches it locally. English uses Phonon (ptts 0.9.0) in its own environment with Edwin, Preston, Easton, Hadley or Harper. Unknown names and Demo always use m_middle and Preston. The gateway skips code blocks and passes each sentence through standard input in order.
+- **Japanese** uses chibi-yomi for readings and pitch accents and chibi-tts for synthesis. The int4 models, dictionary and chibi-runtime 0.2.0 (WASM) occupy about 11 MB. All use Apache-2.0.
+- **English** continues to use Phonon (ptts 0.9.0) in a private environment. The English model and voices use Apache-2.0.
 
-To uninstall, close voice and remove the listed model and English voice folders and the directories starting with irodori-speaker-, speech- and venv-Phonon-.
+| Platform | Node.js download | Installed Node.js and license | Japanese total |
+|---|---:|---:|---:|
+| Apple Silicon | 50 MB | 113 MB | 124 MB |
+| Linux / WSL2 x64 | 57 MB | 125 MB | 136 MB |
+| Linux / WSL2 arm64 | 57 MB | 122 MB | 133 MB |
+
+Node.js uses MIT and the licenses bundled with the distribution. Both languages together occupy about 300–400 MB on WSL2 x64, including the private English environment and excluding speech recognition. The total depends on the Python distribution and environment installer.
+
+The longest matching scientist surname at the end of the recipient name selects the voice, ignoring any @ suffix. Edwin, Preston and Easton map to **yamato** in Japanese. Hadley and Harper map to **mio**. Unknown names and Demo use yamato and Preston. The gateway skips code blocks, passes each sentence through standard input and prepares one sentence ahead during playback. Sentences containing Japanese use 24 kHz mono audio.
+
+Close voice before removing folders under `~/.cache/orrery/voice/`.
+
+- **Legacy files only** — Remove the `irodori`, `irodori-speaker-v1`, `irodori-speaker-v2-*` and `speech-<platform>-0.2.0` folders shown as Installed under ⓘ. Upgrades leave them in place. If only the old voices are installed, the cockpit prompts you to install the new Japanese voices.
+- **Current playback** — Remove `chibi-tts`, `chibi-yomi`, `chibi-runtime-0.2.0`, `node-v22.23.4-<platform>`, `Phonon`, the five English voice folders named above and the listed `venv-Phonon-*` folder. You can keep the speech recognition model and environment.
 
 ## Setup on This machine
 
@@ -63,7 +77,9 @@ python3 bridge/voice_profiles.py install --profile CPU-Light
 
 Use the same base Python interpreter as the backend. If a patch upgrade or another change replaces it, close voice, remove only the private environment shown in Details and reinstall with the updated Python. Keep the cached model.
 
-Setup uses uv when available and falls back to standard venv and pip. Environments live under `~/.cache/orrery/voice/venv-<profile>-<Python version>-<spec hash>` and models under `~/.cache/orrery/voice/<profile>`. Before running the interpreter, setup checks ownership and permissions, the Python binary and configuration, library contents, direct package versions, model revision and hashes. Invalid environments remain untouched. A changed package specification creates a separate environment and leaves earlier versions in place. To uninstall, close voice and remove the two directories shown in Details using your file manager.
+Setup looks for uv on PATH and then at `~/.local/bin/uv`. When creating a private environment, setup downloads fresh packages to avoid inheriting write permissions from the shared uv cache. Existing verified environments are reused. If uv is unavailable, setup uses standard venv and pip, which require ensurepip in the base Python installation. If environment creation fails, check the cockpit backend log for `[orrery voice setup]`.
+
+Environments live under `~/.cache/orrery/voice/venv-<profile>-<Python version>-<spec hash>` and models under `~/.cache/orrery/voice/<profile>`. Before running the interpreter, setup checks ownership and permissions, the Python binary and configuration, library contents, direct package versions, model revision and hashes. Invalid environments remain untouched. A changed package specification creates a separate environment and leaves earlier versions in place. To uninstall, close voice and remove the two directories shown in Details using your file manager.
 
 During setup, each progress update allows up to 30 minutes for the next step. The CLI allows 30 minutes for the entire installation. Cancelling can leave a `.partial` directory. Retrying creates a fresh directory. Stop all sessions and installers before removing unwanted older versions or interrupted downloads.
 

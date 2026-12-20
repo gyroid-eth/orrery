@@ -9,6 +9,7 @@ import os
 import signal
 from pathlib import Path
 import secrets
+import shutil
 import sys
 import time
 import tempfile
@@ -245,8 +246,7 @@ async def session(ws, *, cpu=False, remote=False):
     args = ["--profile", "CPU-Light"] if cpu else []
     process = await asyncio.create_subprocess_exec(
         sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL)
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + IDLE_SECONDS
     ready = awaiting_install = False
@@ -286,17 +286,31 @@ async def session(ws, *, cpu=False, remote=False):
             else:
                 await ws.send_json(event)
 
+    import voice_tts
+
     summaries_due = 0
     speech_task = synthesis = None
     speech_input = asyncio.Queue(maxsize=1)
 
+    async def cancel_synthesis():
+        nonlocal synthesis
+        if synthesis is not None:
+            task, synthesis = synthesis, None
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def speech(epoch):
         nonlocal deadline, synthesis, summaries_due
         from voice_setup import clean_env
+        env = clean_env()
+        # The base Python may lack ensurepip. Keep the backend's uv discoverable
+        # during installation without passing its PATH to speech workers.
+        if uv := shutil.which("uv"):
+            env["PATH"] = str(Path(uv).absolute().parent) + os.pathsep + env["PATH"]
         with tempfile.TemporaryDirectory(prefix="voice-") as cwd:
             child = await asyncio.create_subprocess_exec(
                 sys.executable, "-B", "-s", str(Path(__file__).with_name("voice_tts.py")),
-                cwd=cwd, env=clean_env(), start_new_session=True, stdin=asyncio.subprocess.PIPE,
+                cwd=cwd, env=env, start_new_session=True, stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
             try:
                 async def receive():
@@ -325,25 +339,32 @@ async def session(ws, *, cpu=False, remote=False):
                         os.killpg(child.pid, signal.SIGKILL)
                     await child.communicate()
 
-            import voice_tts
             root = Path.home() / ".cache" / "orrery" / "voice"
             deadline = loop.time() + IDLE_SECONDS
             await ws.send_json({"tts": "ready", "epoch": epoch})
+
+            def next_clip():
+                sentence = next(remaining, None)
+                if sentence is not None:
+                    return asyncio.create_task(voice_tts.synthesize(root, cwd, snapshot, sentence, speaker))
+
             remaining, owner = iter(()), None
             while True:
                 generation, text, key = await speech_input.get()
                 if generation != turns.generation:
                     continue
                 if text is not None:
+                    await cancel_synthesis()
+                    if generation != turns.generation:
+                        continue
                     remaining = voice_tts.sentences(text)
                     owner, speaker = generation, key
+                    synthesis = next_clip()
                 elif owner != generation:
                     continue
-                sentence = next(remaining, None)
-                if sentence is None:
+                if synthesis is None:
                     await ws.send_json({"tts": "end", "generation": generation})
                     continue
-                synthesis = asyncio.create_task(voice_tts.synthesize(root, cwd, snapshot, sentence, speaker))
                 try:
                     audio = await synthesis
                 except asyncio.CancelledError:
@@ -358,6 +379,9 @@ async def session(ws, *, cpu=False, remote=False):
                     synthesis = None
                 if generation != turns.generation:
                     continue
+                # Prepare just one sentence while the client plays this one.
+                # Delivery still waits for tts:next from the same generation.
+                synthesis = next_clip()
                 # A worklet summary can trail the next clip by one message.
                 summaries_due = min(2, summaries_due + 1)
                 await ws.send_bytes(generation.to_bytes(4, "big") + audio)
@@ -369,6 +393,8 @@ async def session(ws, *, cpu=False, remote=False):
         except Exception:
             deadline = loop.time() + IDLE_SECONDS
             await ws.send_json({"tts": "failed", "epoch": epoch})
+        finally:
+            await cancel_synthesis()
 
     async def stop_speech():
         nonlocal speech_task, deadline
@@ -397,7 +423,6 @@ async def session(ws, *, cpu=False, remote=False):
                 elif speech_task and message.data == "tts:install":
                     speech_input.put_nowait(message.data)
                 elif speech_task and paused and message.data.startswith("tts:say:"):
-                    import voice_tts
                     key, _, text = message.data[8:].partition(":")
                     if key not in voice_tts.VOICES:
                         return
@@ -409,9 +434,7 @@ async def session(ws, *, cpu=False, remote=False):
                 elif message.data in ("playback", "barge_in", "playback_end"):
                     paused = message.data == "playback"
                     turns.reset()
-                    if synthesis is not None:
-                        synthesis.cancel()
-                        await asyncio.gather(synthesis, return_exceptions=True)
+                    await cancel_synthesis()
                     if not speech_input.empty():
                         speech_input.get_nowait()
                 elif message.data in ("language:ja", "language:en", "language:auto"):

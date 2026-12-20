@@ -136,6 +136,8 @@ def model(profile):
     base = f"https://huggingface.co/{repo}/resolve/{revision}/"
     for name, entry in required.items():
         source = "voices/" + name if profile in voice_tts.VOICES else name
+        if profile.startswith("chibi-") and name.endswith(".gguf"):
+            source = "chibi-runtime/" + name
         with urllib.request.urlopen(base + source, timeout=45) as src, (staging / name).open("xb") as dest:
             os.fchmod(dest.fileno(), 0o600)
             verify(src, entry, dest)
@@ -201,6 +203,8 @@ def details(profile):
         "profile": profile, "repo": repo, "revision": revision,
         "english": setup.PACKAGES["Phonon"],
         "english_env": "~/.cache/orrery/voice/" + setup.environment(ROOT, "Phonon").name,
+        "legacy": voice_tts.legacy_paths(ROOT),
+        "node": "~/.cache/orrery/voice/" + voice_tts.NODE,
         "speech": voice_tts.details(), "runtime": "~/.cache/orrery/voice/" + voice_tts.BIN,
         "size": sum(size for size, _ in required.values()),
         "license": "Whisper MIT · conversion unspecified" if profile == "MLX" else "MIT",
@@ -252,15 +256,13 @@ def launch(profile):
     except setup.AcceleratorLoadError:
         emit(restart_cpu=True)
         return
-    except subprocess.CalledProcessError as exc:
-        stage = "package installation" if "install" in exc.cmd else (
-            "environment creation" if "venv" in exc.cmd else "Python startup check")
-        emit(error=f"Voice {stage} failed (exit {exc.returncode})")
-        return
     if not prepared:
         return
     python, env = setup.runtime(setup.environment(ROOT, profile), profile)
     emit(loading=profile)
+    # Only setup diagnostics belong in the backend log. The recognizer handles private audio.
+    with open(os.devnull, "wb") as sink:
+        os.dup2(sink.fileno(), 2)
     os.execve(python, [python, "-B", "-s", str(Path(__file__).resolve()), "worker", "--profile", profile], env)
 
 
@@ -306,14 +308,24 @@ def main(argv=None):
             launch(profile)
         else:
             worker(profile)
-    except UnsafeCache as exc:
+    except Exception as exc:
         if args.action == "install":
             raise
-        emit(error=f"Voice cache verification failed · {exc}")
-    except Exception:
-        if args.action == "install":
-            raise
-        emit(error="Voice setup failed · Check storage and network, then retry")
+        message = "Voice setup failed · Check storage and network, then retry"
+        if isinstance(exc, UnsafeCache):
+            message = f"Voice cache verification failed · {exc}"
+        if args.action == "launch":
+            print(f"[orrery voice setup] {profile} {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            if isinstance(exc, subprocess.CalledProcessError):
+                stage = "package installation" if "install" in exc.cmd else (
+                    "environment creation" if "venv" in exc.cmd else "Python startup check")
+                message = f"Voice {stage} failed (exit {exc.returncode})"
+                if exc.output:
+                    detail = exc.output.decode(errors="replace").strip()
+                    print(detail, file=sys.stderr, flush=True)
+                    if "ensurepip" in detail:
+                        message += " · Install uv or Python venv with ensurepip"
+        emit(error=message)
     finally:
         os.umask(old)
 
