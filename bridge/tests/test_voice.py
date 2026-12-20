@@ -1165,6 +1165,60 @@ def test_static_environment_guard(tmp_path, monkeypatch, change):
     assert folder.is_dir()
 
 
+def test_framework_voice_home(tmp_path, monkeypatch):
+    base = tmp_path / "Frameworks" / "bin" / ("python" + voice_setup.VERSION)
+    base.parent.mkdir(parents=True)
+    base.write_bytes(b"framework interpreter")
+    monkeypatch.setattr(voice_setup, "BASE", base)
+    folder = tmp_path / "env"
+    make_environment(folder)
+    home = tmp_path / "bin"
+    home.mkdir()
+    alias = home / base.name
+    alias.symlink_to(base)
+    (folder / "pyvenv.cfg").write_text(f"home = {home}\ninclude-system-site-packages = false\n")
+    voice_setup.static_check(folder, "CPU-Light")
+    alias.unlink()
+    alias.write_bytes(base.read_bytes())
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        voice_setup.static_check(folder, "CPU-Light")
+
+
+@pytest.mark.parametrize("uv", [None, "/opt/bin/uv"])
+def test_relative_libpython(tmp_path, monkeypatch, uv):
+    import shutil
+    base = tmp_path / "bin" / ("python" + voice_setup.VERSION)
+    base.parent.mkdir()
+    base.write_bytes(b"interpreter")
+    base.chmod(0o700)
+    library = tmp_path / "lib" / f"lib{base.name}.dylib"
+    library.parent.mkdir()
+    library.write_bytes(b"libpython")
+    monkeypatch.setattr(voice_setup, "BASE", base)
+    monkeypatch.setattr(voice_setup, "PLATFORM", "darwin-arm64")
+    monkeypatch.setattr(shutil, "which", lambda _: uv)
+
+    def run(command, **kwargs):
+        if "venv" in command:
+            stage = Path(command[-1])
+            (stage / "bin").mkdir(mode=0o700)
+            (stage / "lib").mkdir(mode=0o700, exist_ok=True)
+            python = stage / "bin/python"
+            if uv:
+                python.symlink_to(base)
+                return
+            shutil.copy2(base, python)
+        else:
+            python = Path(command[command.index("--python") + 1] if uv else command[0])
+        # stdlib venv runs ensurepip during creation, uv first runs the copy at install.
+        assert (python.parent.parent / "lib" / library.name).read_bytes() == library.read_bytes()
+        raise TimeoutError
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(TimeoutError):
+        voice_setup.build(tmp_path / "env", "MLX", lambda _: None)
+
+
 @pytest.mark.parametrize("uv", [None, "/opt/bin/uv"])
 def test_isolated_installer(tmp_path, monkeypatch, uv):
     import shutil
@@ -1192,7 +1246,7 @@ def test_isolated_installer(tmp_path, monkeypatch, uv):
     with pytest.raises(TimeoutError):
         voice_setup.build(tmp_path / "env", "CPU-Light", lambda _: None)
     assert len(seen) == 2
-    assert len(list(tmp_path.glob("*.partial"))) == 1
+    assert not list(tmp_path.glob("*.partial"))
 
 
 @pytest.mark.parametrize("profile", ["MLX", "CUDA"])
@@ -1273,9 +1327,9 @@ def test_first_probe_cpu_restart(monkeypatch, tmp_path, profile, failure):
 
     def provision(selected, interactive):
         if failure == "verification":
-            raise voice_setup.UnsafeEnvironment()
+            raise voice_setup.UnsafeEnvironment("Invalid virtual environment base")
         if failure == "installer":
-            raise subprocess.CalledProcessError(42, "installer")
+            raise subprocess.CalledProcessError(42, ["uv", "pip", "install"])
         voice_setup.probe(tmp_path, selected, tmp_path)
 
     monkeypatch.setattr(subprocess, "run", isolated_probe)
@@ -1287,6 +1341,10 @@ def test_first_probe_cpu_restart(monkeypatch, tmp_path, profile, failure):
             voice_profiles.main(["install", "--profile", profile])
     else:
         assert len(events) == 1 and set(events[0]) == {"error"}
+        if failure == "installer":
+            assert "package installation failed (exit 42)" in events[0]["error"]
+        if failure == "verification":
+            assert "Invalid virtual environment base" in events[0]["error"]
 
 
 def frames(turns, speech, silence):
