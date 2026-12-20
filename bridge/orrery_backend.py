@@ -945,6 +945,9 @@ def _record_when_listening(app):
 
     def announce(message: str) -> None:
         _announce_listener(message)
+        bridge = app.get(STICKER_BRIDGE_KEY)
+        if bridge is not None:
+            bridge.remove_stale_descriptor()
         cockpit_service.write_service_record()
 
     return announce
@@ -7429,20 +7432,27 @@ class StickerBridge:
         self._sync_tasks = set()
         self._sync_enabled = False
         self._closed = False
-        self._remove_stale_descriptor()
 
-    def _remove_stale_descriptor(self) -> None:
+    def remove_stale_descriptor(self) -> None:
+        """Only a listener that bound this port can retire its previous descriptor."""
+        if self._mains:
+            return
         runtime = _sticker_private_dir(create=False)
         if runtime is None:
             return
         path = runtime / STICKER_BRIDGE_DESCRIPTOR
         try:
             info = os.lstat(path)
-        except OSError:
-            return
-        if stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode) and info.st_uid == os.getuid():
-            with contextlib.suppress(OSError):
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                return
+            current = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(current, dict) and current.get("url") == self._descriptor_url():
                 path.unlink()
+        except (OSError, ValueError, RecursionError):
+            return
+
+    def _descriptor_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}{STICKER_BRIDGE_ROUTE}"
 
     @property
     def main_count(self) -> int:
@@ -7503,7 +7513,7 @@ class StickerBridge:
             "version": 1,
             "generation": self.generation,
             "secret": self.secret,
-            "url": f"http://127.0.0.1:{self.port}{STICKER_BRIDGE_ROUTE}",
+            "url": self._descriptor_url(),
         }
         if self._sync_enabled:
             payload["sync"] = 1
@@ -7563,7 +7573,9 @@ class StickerBridge:
         if len(self._mains) == 1:
             self.generation = secrets.token_hex(16)
             self.secret = secrets.token_hex(32)
-            if not self._write_descriptor():
+            published = self._write_descriptor()
+            _sticker_trace("descriptor", published=published, sync=self._sync_enabled)
+            if not published:
                 self.generation = None
                 self.secret = None
 

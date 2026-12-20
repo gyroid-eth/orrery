@@ -263,7 +263,33 @@ def test_timeout_failure_and_two_mains(monkeypatch, tmp_path):
     asyncio.run(scenario())
 
 
-def test_stale_descriptor_is_removed_at_startup(tmp_path, monkeypatch):
+def test_unbound_backend_preserves_registered_main(tmp_path, monkeypatch):
+    import orrery_backend as ob
+
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+    path = tmp_path / "runtime" / "sticker-bridge.json"
+
+    async def scenario():
+        owner = ob.StickerBridge(12345)
+        try:
+            await owner.register(FakePeer(), owner.mint_token())
+            published = read_descriptor(path)
+            assert published["sync"] == 1
+            # create_app also runs in tests and before a duplicate launch
+            # discovers the port is already in use.
+            other = ob.create_app("tmux", port=owner.port)
+            other[ob.STICKER_BRIDGE_KEY].close()
+            assert owner.main_count == 1 and path.exists()
+            assert read_descriptor(path) == published
+        finally:
+            owner.close()
+        assert not path.exists()
+
+    asyncio.run(scenario())
+
+
+def test_stale_descriptor_is_removed_only_after_binding_its_port(tmp_path, monkeypatch):
+    from aiohttp import web
     import orrery_backend as ob
 
     home = tmp_path / "home"
@@ -276,17 +302,25 @@ def test_stale_descriptor_is_removed_at_startup(tmp_path, monkeypatch):
                      encoding="utf-8")
     stale.chmod(0o600)
     monkeypatch.setenv("AGENTSTACK_HOME", str(home))
-    bridge = ob.StickerBridge(8791)
-    try:
-        assert not stale.exists()
-        # A symlink at the descriptor path is never followed or removed.
-        target = runtime / "target.json"
-        target.write_text("keep", encoding="utf-8")
-        stale.symlink_to(target)
-        ob.StickerBridge(8791)
-        assert stale.is_symlink() and target.exists()
-    finally:
-        bridge.close()
+    monkeypatch.setattr(ob.cockpit_service, "write_service_record", lambda: None)
+
+    def announce(port):
+        app = web.Application()
+        app[ob.STICKER_BRIDGE_KEY] = ob.StickerBridge(port)
+        return ob._record_when_listening(app)
+
+    listen = announce(8791)
+    assert stale.exists()
+    announce(12345)("listening")
+    assert stale.exists()
+    listen("listening")
+    assert not stale.exists()
+    # A symlink at the descriptor path is never followed or removed.
+    target = runtime / "target.json"
+    target.write_text("keep", encoding="utf-8")
+    stale.symlink_to(target)
+    announce(8791)("listening")
+    assert stale.is_symlink() and target.exists()
 
 
 def test_sticker_win_static_delivery(tmp_path, monkeypatch):
