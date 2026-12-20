@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
-from conversation_artifacts import extract_artifacts
+from conversation_artifacts import SHOW_FILES, extract_artifacts
 from conversation_document_media import (
     MARKDOWN_EXT, MEDIA_EXT, MEDIA_MIME, VaultFileIndex, attachment_directory, document_scope, media_header_matches, open_directory, target_path, wiki_candidates,
 )
@@ -671,6 +671,24 @@ class ReferenceStore:
     def decorate_all(self,row,stream,events):
         """decorate() for one page: the workspace roots are resolved once."""
         missing=object();cwd=missing;attachment_cwd=missing;records={};images={}
+        provider=getattr(stream,'provider',None)
+        failed=set()
+        if provider in {'claude','dsh','hermes'}:
+            for event in events:
+                step=event.get('step') or {}
+                if step.get('phase')=='result' and step.get('status')=='failed' and isinstance(step.get('id'),str):
+                    failed.add(step['id'])
+        elif provider=='antigravity':
+            pending=[]
+            for event in events:
+                step=event.get('step') or {}
+                if event.get('kind')=='tool' and isinstance(step.get('id'),str):
+                    pending.append(step)
+                elif event.get('kind')=='tool_result':
+                    call=pending.pop(0) if pending else None
+                    if (call and event.get('failed') is True
+                            and SHOW_FILES.fullmatch(str(call.get('tool') or ''))):
+                        failed.add(call['id'])
         for event in events:
             if cwd is missing:
                 try:cwd=workspace(stream)
@@ -682,7 +700,8 @@ class ReferenceStore:
                 if attachment_cwd is None:
                     try:attachment_cwd=workspace(stream,allow_home=True)
                     except (PreviewUnavailable,ValueError):attachment_cwd=None
-            self.decorate(row,stream,event,cwd=cwd,attachment_cwd=attachment_cwd,records=records,images=images)
+            self.decorate(row,stream,event,cwd=cwd,attachment_cwd=attachment_cwd,
+                          records=records,images=images,failed=failed)
         self.decorate_step_details(row,stream,events,records)
 
     def decorate_step_details(self,row,stream,events,records):
@@ -738,7 +757,7 @@ class ReferenceStore:
                 event['step']=dict(event['step'],**fields)
             self.prune()
 
-    def decorate(self,row,stream,event,*,cwd=False,attachment_cwd=False,records=None,images=None):
+    def decorate(self,row,stream,event,*,cwd=False,attachment_cwd=False,records=None,images=None,failed=None):
         """Only called on selected events from an already pinned bound transcript."""
         try:
             offset=event['id'] if hasattr(stream,'provider') and stream.provider!='codex' else int(event['id'])
@@ -758,10 +777,15 @@ class ReferenceStore:
         if projection['diff']:
             event['diff']=terminal_display(projection['diff']);event['diff_status']=projection['diff_status']
         step=event.get('step',{})
-        show_image=step.get('phase') in {'call','complete'} and step.get('status')!='failed'
+        failed_call=(step.get('status')=='failed'
+                     or isinstance(step.get('id'),str) and step.get('id') in (failed or ()))
+        failed_show_files=failed_call and SHOW_FILES.fullmatch(str(step.get('tool') or ''))
+        if getattr(stream,'provider',None)=='antigravity' and failed_show_files and step.get('phase')=='complete':
+            step=dict(step,status='failed');event['step']=step
+        show_image=not failed_show_files and step.get('phase') in {'call','complete'} and step.get('status')!='failed'
         image=step_image_path(item) if show_image else None
         image_requested=show_image and (image is not None or step.get('tool') in IMAGE_ACTIONS)
-        paths=[(value,False) for value in projection['paths']]
+        paths=[] if failed_show_files else [(value,False) for value in projection['paths']]
         if image is not None:paths.append((image,True))
         refs=[]
         with self.lock:

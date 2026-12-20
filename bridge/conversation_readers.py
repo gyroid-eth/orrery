@@ -21,6 +21,7 @@ from urllib.parse import quote
 from conversation_mail import received, received_queued, sent
 from conversation_images import hermes_content, native_image
 from conversation_steps import claude_call, claude_result, image_read_path, mark_step_boundary, opaque, tool_call, tool_result
+from conversation_artifacts import result_error
 
 from conversation_history import (AGY_PROGRAMS, HistoryUnavailable, MAX_SCAN, MAX_TEXT, PAGE_SIZE,
     open_bound_transcript, assert_transcript_identity, conversation_binding, read_codex_page, recorded_model)
@@ -288,7 +289,11 @@ def agy_normalize(item):
         return events
     if kind == 'GENERIC' and source == 'MODEL' and isinstance(content, str) and AGY_RESULT_HEADER.match(content):
         # agy 1.5.16 does not put a call ID or exit verdict in this record.
-        return [(0, dict(kind='tool_result', role='assistant', text='Tool result', ts=ts))]
+        body = AGY_RESULT_HEADER.sub('', content, count=1)
+        event = dict(kind='tool_result', role='assistant', text='Tool result', ts=ts)
+        if result_error(body):
+            event['failed'] = True
+        return [(0, event)]
     if kind == 'CHECKPOINT' and source == 'SYSTEM':
         return [(0, dict(kind='system', role='system', text='Context compacted', ts=ts,
                          system_detail='Antigravity recorded a context checkpoint.'))]
@@ -364,7 +369,8 @@ def normalize(item,p,sid):
                     if step:event['step']=step
                     add(i,event)
                 elif b.get('type')=='tool_result' and role=='user':
-                    event=tool_event('Tool result',ts,result=True,failed=bool(b.get('is_error')))
+                    event=tool_event('Tool result',ts,result=True,
+                                     failed=bool(b.get('is_error')) or result_error(b.get('content')))
                     step=claude_result(b,ts)
                     if step:event['step']=step
                     add(i,event)
@@ -395,7 +401,8 @@ def normalize(item,p,sid):
             add(0,recorded_call(data.get('name'),data.get('arguments'),data.get('callId'),ts))
         elif kind=='tool/result' and isinstance(data.get('message'),dict):
             result=data['message']
-            add(0,recorded_result('Tool result',result.get('toolCallId'),ts,failed=bool(result.get('isError'))))
+            add(0,recorded_result('Tool result',result.get('toolCallId'),ts,
+                                  failed=bool(result.get('isError')) or result_error(result.get('content'))))
     elif p=='hermes':
         ts=epoch(item.get('timestamp'));role=item.get('role')
         if item.get('_compressed_summary')==1:
@@ -418,8 +425,7 @@ def normalize(item,p,sid):
                     function=call['function']
                     add(i+1,recorded_call(function.get('name'),function.get('arguments'),call.get('id'),ts))
         elif role=='tool':
-            result=parse(item.get('content') or '{}')
-            failed=bool(result.get('error') or result.get('is_error') or result.get('success') is False)
+            failed=result_error(item.get('content'))
             add(0,recorded_result(item.get('tool_name') or 'Tool result',item.get('tool_call_id'),ts,failed=failed))
     # Model metadata belongs to the record, even when it has many text blocks.
     assistant_text=[event for _,event in out if event.get('kind')=='text' and event.get('role')=='assistant']

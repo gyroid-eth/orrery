@@ -15,6 +15,47 @@ MAX_INPUT = 1024 * 1024
 MAX_REFS = 24
 
 
+RESULT_ERROR_LINE = re.compile(r'(?im)^\s*(?:error|failed|failure|exception)\b')
+RESULT_ERROR_SCHEMA = re.compile(r'(?i)\bdoes not accept \d+ of the supplied arguments?\b')
+
+
+def result_error(value, depth=0):
+    """Recognize a provider tool result that reports an error.
+
+    The native records disagree: some carry an explicit is_error/isError flag,
+    while others expose only the result body or output text. This checks the
+    structured flags and bounded text without reading arbitrary record fields.
+    """
+    if depth > 4:
+        return False
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return False
+        if text[:1] in '{[':
+            try:
+                parsed = json.loads(text)
+            except (ValueError, RecursionError):
+                parsed = None
+            if isinstance(parsed, (dict, list)):
+                return result_error(parsed, depth + 1)
+        first = text.splitlines()[0][:240]
+        return bool(RESULT_ERROR_LINE.match(first) or RESULT_ERROR_SCHEMA.search(text[:1000]))
+    if isinstance(value, list):
+        return any(result_error(item, depth + 1) for item in value[:64])
+    if isinstance(value, dict):
+        if value.get('is_error') is True or value.get('isError') is True:
+            return True
+        if value.get('success') is False or value.get('ok') is False or value.get('failed') is True:
+            return True
+        if value.get('error'):
+            return True
+        for key in ('content', 'output', 'text', 'result', 'message', 'body'):
+            if key in value and result_error(value[key], depth + 1):
+                return True
+    return False
+
+
 class Literal:
     """Subset of data literals, with bounded recursion; no eval, code or getters."""
     def __init__(self,text,pos=0): self.text,self.pos=text,pos
@@ -100,7 +141,7 @@ def completed_show_files(item):
         if (not isinstance(call,dict) or call.get('type')!='McpToolCall'
                 or call.get('status')!='completed'):return None
         result=call.get('result')
-        if isinstance(result,dict) and result.get('isError') is True:return None
+        if isinstance(result,dict) and result_error(result):return None
     elif payload.get('type')=='mcp_tool_call_end':
         # McpToolCallEndEvent.result is Result<CallToolResult,String>.
         # Only Ok is success; CallToolResult uses the wire key isError, which
@@ -110,7 +151,8 @@ def completed_show_files(item):
         result=result['Ok']
         if (not isinstance(result,dict) or not isinstance(result.get('content'),list)
                 or 'is_error' in result
-                or result.get('isError') is not None and result['isError'] is not False):return None
+                or result.get('isError') is not None and result['isError'] is not False
+                or result_error(result)):return None
         call=payload.get('invocation')
     else:return None
     if (not isinstance(call,dict) or call.get('server') not in ('orrery-mail','agentstack')
