@@ -99,16 +99,26 @@ def test_voice_display(cockpit, request):
         assert "Fixture Person quoted" in js("copyRow('[data-event-id=\"2\"]')")
 
 
-def test_fold_controls(cockpit):
-    js, wait, client, _, _ = cockpit
+def start_voice(cockpit):
+    js, wait, _, _, _ = cockpit
     open_agents_fixture(cockpit, {"Example": "codex"}, reader_enabled=False)
     js("openFixtureAgent('Example');finishAgentAttach('Example',1)")
     js("""window.AudioContext=class{
   audioWorklet={addModule:async()=>{}};
   async resume(){} async close(){}
   createMediaStreamSource(){return {connect(){}}}
+  get currentTime(){return performance.now()/1000}
+  async decodeAudioData(){
+    const samples=new Float32Array(160000).fill(.15);
+    return {sampleRate:16000,length:samples.length,getChannelData:()=>samples}
+  }
+  createBufferSource(){return {connect(){},start(){},stop(){window.interrupted=true}}}
 };
-window.AudioWorkletNode=class{port={postMessage(){}};connect(){}disconnect(){}};
+window.AudioWorkletNode=class{
+  port={postMessage:msg=>window.generation=msg.generation};
+  constructor(){window.capture=this.port}
+  connect(){} disconnect(){}
+};
 Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>({
   getTracks:()=>[],getAudioTracks:()=>[{}]})}});
 const nativeFetch=window.fetch;
@@ -119,8 +129,13 @@ window.WebSocket=class extends NativeSocket{
    if(!url.includes('/voice/ws'))return new NativeSocket(url,...args);
    const ws={readyState:1,close(){},send(s){
      if(s==='tts:on')queueMicrotask(()=>emit({tts:'ready'}));
+     if(typeof s==='string'&&s.startsWith('tts:say:')){
+       const data=new ArrayBuffer(8);
+       new DataView(data).setUint32(0,generation);
+       queueMicrotask(()=>ws.onmessage({data}));
+     }
    }};
-   const emit=value=>ws.onmessage({data:JSON.stringify(value)});
+   window.emit=value=>ws.onmessage({data:JSON.stringify(value)});
    window.finishStartup=()=>emit({ready:'CPU-Light'});queueMicrotask(()=>ws.onopen());
    return ws;
  }
@@ -129,6 +144,11 @@ captureComposerTarget=()=>({session:'Example',incarnation:'fixture'});
 currentAgentNamed=()=>({name:'Example',program:'codex',provider:'local',running:true});
 document.getElementById('voiceStart').click();""")
     wait("typeof finishStartup==='function'")
+
+
+def test_fold_controls(cockpit):
+    js, wait, client, _, _ = cockpit
+    start_voice(cockpit)
     js("voiceTalk.click()")
     folded = "voiceDock.hasAttribute('data-folded')"
     wait(folded)
@@ -169,4 +189,99 @@ document.getElementById('voiceStart').click();""")
     wait(folded)
     js("voiceDict.click()")
     assert js("originalField===promptInput") and not js(folded)
+    js("voiceTalk.click()")
+    wait("voiceStatus.textContent==='Listening'&&voiceTalk.getAttribute('aria-pressed')==='true'")
     js("voiceClose.click()")
+    assert js("voiceDock.hidden&&voiceStart.offsetWidth>0")
+
+
+def test_voice_footer(cockpit):
+    js, wait, client, _, _ = cockpit
+    start_voice(cockpit)
+    js("loadCockpitAsset('script','src','conversation_source.js')")
+    js("""sameSteerTarget=()=>true;
+composerVocabulary=()=>({program:'codex'});
+sendPreparedPrompt=async(records,text)=>{window.sent=text;return [{status:'accepted'}]};
+window.OrreryConversationSource.Source.prototype.read=async(name,{after})=>{
+  if(!after)return {after:'start',events:[]};
+  return new Promise(resolve=>window.reply=()=>resolve({after:'end',events:[
+    {id:'1',kind:'text',role:'user',text:sent},{id:'2',kind:'text',role:'assistant',text:'Ready.'}]}));
+};
+emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup();
+      window.footerGeometry=()=>[voiceDict,voiceTalk,voiceWave,voiceStatus,voiceInfo,
+        voiceLanguage,voiceClose,promptClip,voiceFold].map(el=>{
+          const r=el.getBoundingClientRect();
+          return [r.left,r.top+r.height/2,r.width];
+        });
+      window.pulse=level=>capture.onmessage({data:{generation:0,level,pcm:new ArrayBuffer(2)}});
+      window.hasBars=()=>{
+        const {width,height}=voiceWave;
+        const pixels=voiceWave.getContext('2d').getImageData(0,0,width,height).data;
+        const ink=x=>pixels[4*(height/4*width+x)+3]>0;
+        return ink(4)&&ink(width-4);
+      };
+      window.card=document.querySelector('.prompt-card');
+      window.bar=card.closest('.promptbar');
+      promptTarget.textContent=promptTarget.title='Long recipient '.repeat(10);
+      pulse(.15)""")
+    wait("voiceStatus.textContent==='Listening'")
+
+    def check_stop(label):
+        assert js("""[voiceClose.title,voiceClose.getAttribute('aria-label'),
+            OrreryTooltip.resolveLabel(voiceClose)]""") == [label] * 3
+        assert js("voiceClose.offsetWidth>0&&voiceClose.querySelector('rect')!==null")
+
+    check_stop("Stop listening")
+    assert js("hasBars()&&voiceWave.offsetWidth===90&&voicePlay.offsetWidth>0&&voiceAuto.offsetWidth>0")
+    assert js("promptTarget.scrollWidth>promptTarget.clientWidth")
+    stop_left = js("voiceClose.getBoundingClientRect().left")
+    height = js("bar.offsetHeight")
+    assert js("voiceLine.closest('.prompt-footer')&&voiceLine.offsetTop===promptSend.offsetTop")
+    width = js("promptInput.offsetWidth")
+    js("pulse(0)")
+    assert not js("hasBars()")
+    client.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "reduce"}])
+    js("pulse(.2)")
+    assert not js("hasBars()")
+    client.call("Emulation.setEmulatedMedia", features=[])
+    js("voiceAuto.click()")
+    assert js("voiceAuto.getAttribute('aria-pressed')==='true'")
+    js("voiceAuto.click()")
+    assert js("voiceAuto.getAttribute('aria-pressed')==='false'")
+    js("voiceLanguage.click();voiceOptions.querySelector('[data-language=en]').click()")
+    assert js("voiceCode.textContent==='EN'&&voiceOptions.hidden")
+    js("voiceLanguage.click();voiceOptions.querySelector('[data-language=auto]').click();voiceTalk.click()")
+    wait("voiceDock.hasAttribute('data-folded')&&voiceStatus.textContent==='Listening'")
+    js("Promise.all(card.getAnimations({subtree:true}).map(a=>a.finished)).then(()=>true)")
+    positions = js("footerGeometry()")
+    assert js("voiceClose.getBoundingClientRect().left") == stop_left
+    assert all(width > 0 for _, _, width in positions)
+    assert max(y for _, y, _ in positions) - min(y for _, y, _ in positions) <= 1
+    assert js("voiceCode.textContent==='Auto'")
+    check_stop("Stop listening")
+    js("emit({generation,text:'Hello'})")
+    wait("voiceStatus.textContent==='Thinking'&&typeof reply==='function'")
+    assert js("footerGeometry()") == positions
+    check_stop("Stop voice")
+    js("reply()")
+    wait("voiceStatus.textContent==='Speaking'&&voiceClose.offsetWidth>0&&hasBars()")
+    assert js("footerGeometry()") == positions
+    check_stop("Interrupt reply")
+    js("voiceClose.click()")
+    wait("interrupted&&!voiceDock.hidden&&voiceStatus.textContent==='Listening'")
+    assert js("footerGeometry()") == positions
+    assert not js("hasBars()")
+    check_stop("Stop listening")
+    js("voiceDict.click()")
+    for size in (680, 450, 390, 340):
+        js(f"bar.style.width='{size}px'")
+        assert js("""[voiceModes,voiceWave,voiceState,voicePlayback,voicePicker,voiceAuto,voiceClose]
+          .every((el,i,list)=>{
+            const r=el.getBoundingClientRect(),prev=list[i-1]?.getBoundingClientRect();
+            return r.width>0&&r.right<=voiceLine.getBoundingClientRect().right&&
+              (!prev||prev.right<=r.left||prev.bottom<=r.top);
+          })"""), size
+    js("bar.style.width='';voiceClose.click()")
+    assert js("voiceDock.hidden&&voiceStart.offsetWidth>0")
+    assert js("promptInput.offsetWidth") == width
+    assert js("bar.offsetHeight") == height
