@@ -24,12 +24,8 @@
   const auto=el('Auto');
   const sensitivityKey='oc-voice-sensitivity',sensitivity=el('Sensitivity');
   function setSensitivity(value){
+    // The next clip reads this value. Never reset a pending detection.
     sensitivity.value=value==='low'||value==='high'?value:'standard';
-    const speech=live?.speech;
-    if(live?.aec&&speech?.source){
-      live.node.port.postMessage({generation:live.generation,mode:'monitor',clip:speech.clip,
-        sensitivity:sensitivity.value});
-    }
   }
   try{setSensitivity(localStorage.getItem(sensitivityKey));}catch{setSensitivity('standard');}
   sensitivity.onchange=()=>{
@@ -252,6 +248,7 @@
     el('Status').toggleAttribute('data-long',state.length>9);
     el('Caption').textContent=OrreryDemo.mask(text);
     speaking=state==='Speaking';
+    el('ManualStop').hidden=!speaking||live?.aec!==false;
     play.hidden=!!live?.talk||speaking||!live?.ready;
     dock.toggleAttribute('data-speaking',speaking);
     const label=speaking?'Interrupt reply':state==='Listening'?'Stop listening':'Stop voice';

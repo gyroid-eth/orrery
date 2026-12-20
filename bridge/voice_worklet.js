@@ -8,13 +8,16 @@ class VoiceCapture extends AudioWorkletProcessor {
     this.voiceStart=null;
     this.quietFrames=0;
     this.port.onmessage=({data})=>{
+      // An older UI can resend monitor while detection is in flight.
+      if(this.mode==='pending'&&data.mode==='monitor'&&data.generation===this.generation&&data.clip===this.clip)return;
+      if(data.mode==='confirm'&&this.mode!=='pending')return;
       if(data.mode==='pause'&&['peak','monitor','pending'].includes(this.mode)){
         this.port.postMessage({peak:this.peak});
       }
       this.generation=data.generation;
       // Start decay timing on a fresh frame, preserving only complete PCM.
       this.phase=this.sum=this.count=this.energy=this.index=0;
-      if(data.mode==='confirm'&&this.mode==='pending'){
+      if(data.mode==='confirm'){
         // Both timestamps use the same AudioContext clock.
         const latency=Math.round(1000*(data.stoppedAt-this.onset));
         this.port.postMessage({peak:this.peak,latency:Math.max(0,Math.min(60000,latency))});

@@ -1180,6 +1180,7 @@
   #voiceAuto svg,#voicePlay svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7}
   #voiceDock button[hidden]{display:none}
   #voiceCaption{text-align:center;color:var(--ink);font:18px/1.4 var(--serif);max-height:4.2em;overflow:auto;overflow-wrap:anywhere}
+  #voiceManualStop{order:2;flex:1 0 100%;text-align:center;color:var(--ink-dim);font-size:12px}
   #voiceCaption:empty{display:none}
   #voiceWave{display:block;width:90px;height:28px;min-width:32px}
   @container(max-width:610px){
@@ -2382,6 +2383,8 @@
                       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1" fill="currentColor"/></svg>
                     </button>
                   </div>
+                  <div id="voiceManualStop" hidden role="status"
+                       title="Echo cancellation could not be verified. Click the waveform or press Escape to stop playback.">Voice interruption unavailable · Press Esc to stop</div>
                   <div id="voiceCaption" aria-live="polite"></div>
                 </div>
                 <div id="voiceDetails" hidden>
