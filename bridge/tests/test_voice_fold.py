@@ -189,7 +189,10 @@ def test_fold_controls(cockpit):
     wait(folded)
     js("voiceDict.click()")
     assert js("originalField===promptInput") and not js(folded)
+    js("voiceTalk.click()")
+    wait("voiceStatus.textContent==='Listening'&&voiceTalk.getAttribute('aria-pressed')==='true'")
     js("voiceClose.click()")
+    assert js("voiceDock.hidden&&voiceStart.offsetWidth>0")
 
 
 def test_voice_footer(cockpit):
@@ -222,8 +225,16 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup();
       promptTarget.textContent=promptTarget.title='Long recipient '.repeat(10);
       pulse(.15)""")
     wait("voiceStatus.textContent==='Listening'")
+
+    def check_stop(label):
+        assert js("""[voiceClose.title,voiceClose.getAttribute('aria-label'),
+            OrreryTooltip.resolveLabel(voiceClose)]""") == [label] * 3
+        assert js("voiceClose.offsetWidth>0&&voiceClose.querySelector('rect')!==null")
+
+    check_stop("Stop listening")
     assert js("hasBars()&&voiceWave.offsetWidth===90&&voicePlay.offsetWidth>0&&voiceAuto.offsetWidth>0")
     assert js("promptTarget.scrollWidth>promptTarget.clientWidth")
+    stop_left = js("voiceClose.getBoundingClientRect().left")
     height = js("bar.offsetHeight")
     assert js("voiceLine.closest('.prompt-footer')&&voiceLine.offsetTop===promptSend.offsetTop")
     width = js("promptInput.offsetWidth")
@@ -233,25 +244,34 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup();
     js("pulse(.2)")
     assert not js("hasBars()")
     client.call("Emulation.setEmulatedMedia", features=[])
+    js("voiceAuto.click()")
+    assert js("voiceAuto.getAttribute('aria-pressed')==='true'")
+    js("voiceAuto.click()")
+    assert js("voiceAuto.getAttribute('aria-pressed')==='false'")
     js("voiceLanguage.click();voiceOptions.querySelector('[data-language=en]').click()")
     assert js("voiceCode.textContent==='EN'&&voiceOptions.hidden")
     js("voiceLanguage.click();voiceOptions.querySelector('[data-language=auto]').click();voiceTalk.click()")
     wait("voiceDock.hasAttribute('data-folded')&&voiceStatus.textContent==='Listening'")
     js("Promise.all(card.getAnimations({subtree:true}).map(a=>a.finished)).then(()=>true)")
     positions = js("footerGeometry()")
+    assert js("voiceClose.getBoundingClientRect().left") == stop_left
     assert all(width > 0 for _, _, width in positions)
     assert max(y for _, y, _ in positions) - min(y for _, y, _ in positions) <= 1
-    assert js("voiceCode.textContent==='Auto'&&voiceStop.hidden")
+    assert js("voiceCode.textContent==='Auto'")
+    check_stop("Stop listening")
     js("emit({generation,text:'Hello'})")
     wait("voiceStatus.textContent==='Thinking'&&typeof reply==='function'")
     assert js("footerGeometry()") == positions
+    check_stop("Stop voice")
     js("reply()")
-    wait("voiceStatus.textContent==='Speaking'&&voiceStop.offsetWidth>0&&hasBars()")
+    wait("voiceStatus.textContent==='Speaking'&&voiceClose.offsetWidth>0&&hasBars()")
     assert js("footerGeometry()") == positions
-    js("voiceStop.click()")
-    wait("interrupted&&voiceStop.hidden&&voiceStatus.textContent==='Listening'")
+    check_stop("Interrupt reply")
+    js("voiceClose.click()")
+    wait("interrupted&&!voiceDock.hidden&&voiceStatus.textContent==='Listening'")
     assert js("footerGeometry()") == positions
     assert not js("hasBars()")
+    check_stop("Stop listening")
     js("voiceDict.click()")
     for size in (680, 450, 390, 340):
         js(f"bar.style.width='{size}px'")

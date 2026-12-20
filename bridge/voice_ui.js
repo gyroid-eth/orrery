@@ -17,7 +17,7 @@
   }
 
   const el=id=>document.getElementById('voice'+id);
-  const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Stop'),wave=el('Wave');
+  const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Close'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const setup=el('Setup');
   let live=null;
@@ -189,11 +189,11 @@
     dock.hidden=!live;
   }
 
-  el('Cancel').onclick=()=>{if(live?.talk)mode(live);else if(live?.playback)setPlayback(live,false);else close();(live?el('Close'):start).focus();};
+  el('Cancel').onclick=()=>{if(live?.talk)mode(live);else if(live?.playback)setPlayback(live,false);else close();(live?stop:start).focus();};
   el('Proceed').onclick=()=>{
     if(setup.hidden||el('Proceed').hidden)return;
     dismiss();
-    (live?el('Close'):start).focus();
+    (live?stop:start).focus();
     if(!live)return begin(true);
     display('Preparing voice setup');
     live.ws.send(live.preparing?'tts:install':'install');
@@ -229,13 +229,19 @@
       ?JSON.stringify([target.session,target.incarnation,agent.harness||agent.program,provider]):null;
   }
 
+  let speaking=false;
   function display(state,text=''){
     el('Status').textContent=state;
     el('Status').toggleAttribute('data-long',state.length>9);
     el('Caption').textContent=OrreryDemo.mask(text);
-    stop.hidden=state!=='Speaking';
-    play.hidden=!!live?.talk||!stop.hidden||!live?.ready;
-    dock.toggleAttribute('data-speaking',!stop.hidden);
+    speaking=state==='Speaking';
+    play.hidden=!!live?.talk||speaking||!live?.ready;
+    dock.toggleAttribute('data-speaking',speaking);
+    const label=speaking?'Interrupt reply':state==='Listening'?'Stop listening':'Stop voice';
+    stop.title=label;
+    stop.setAttribute('aria-label',label);
+    stop.setAttribute('data-tip',label);
+    if(stop.hasAttribute?.('aria-describedby'))window.OrreryTooltip?.show(stop);
   }
 
   function meter(session,level){
@@ -1153,7 +1159,11 @@
     Object.assign(session,{target,recipient:recipient(target),revision:promptRecipientRevision});
     auto.setAttribute('aria-pressed','true');
   };
-  el('Close').onclick=event=>{event.stopPropagation();close();};
+  stop.onclick=event=>{
+    event.stopPropagation();
+    if(speaking&&live)interrupt(live);
+    else close();
+  };
   dock.onclick=event=>{if(live&&!event.target?.closest?.('#voicePicker,#voiceDetails,#voiceInfo'))interrupt(live);};
   window.addEventListener('keydown',event=>{
     if(event.key==='Escape'&&event.target?.closest?.('.conversation-voice-source[aria-expanded=true]'))return;
