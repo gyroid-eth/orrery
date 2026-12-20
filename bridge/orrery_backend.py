@@ -7250,7 +7250,8 @@ STICKER_NONCE_LIMIT = 512
 # "accepted": the app took the request; the Mac removes the card afterwards.
 STICKER_TRACE_RESULTS = {
     "hint-received": (), "close-enter": (), "recheck-closed": (),
-    "close-invoke": ("accepted", "error"), "scan-invoke": ("accepted",),
+    "close-invoke": ("accepted", "error", "unmatched", "deferred", "removed", "retry"),
+    "scan-invoke": ("accepted",),
     "reconcile-error": ("error",),
 }
 STICKER_WS_TYPES = frozenset({

@@ -17883,11 +17883,19 @@ async function closeSyncedSticker(key){
     if(record.syncKey===key)forgetSticker(record.requestId);
   }
   if(closedStickerKeys.size>256)closedStickerKeys.delete(closedStickerKeys.values().next().value);
-  try{await appInvoke()('sticker_sync',{action:'close',key});}
-  catch{stickerTrace('close-invoke',key,'error');return;}
-  // Accepted, not finished: the Mac removes the card on its own thread.
-  stickerTrace('close-invoke',key,'accepted');
-  unwatchSticker(key);
+  // One immediate retry for a missed WebView callback. Leave the watch
+  // intact on repeated failure so focus and periodic checks can try again.
+  for(let attempt=0;attempt<2;attempt++){
+    let reply;
+    try{reply=await appInvoke()('sticker_sync',{action:'close',key});}
+    catch{stickerTrace('close-invoke',key,'error');return;}
+    // Mac and older Windows shells acknowledge dispatch only.
+    const outcome=reply?.[0]?.outcome??'accepted';
+    stickerTrace('close-invoke',key,outcome);
+    if(outcome==='retry')continue;
+    unwatchSticker(key);
+    return;
+  }
 }
 async function reconcileStickers(target){
   const invoke=appInvoke();
@@ -17901,7 +17909,11 @@ async function reconcileStickers(target){
       if(target!==socket)return;
       const status=await stickerSync('check',sync);
       if(target!==socket)return;
-      if(status==='closed')await closeSyncedSticker(key);
+      if(status==='closed'){
+        // A restored window may have no watch yet if both attempts fail.
+        watchSticker(sync);
+        await closeSyncedSticker(key);
+      }
       else if(status==='pending'&&!closedStickerKeys.has(key))await invoke('sticker_sync',{action:'restore',key});
     }
   }catch{stickerTrace('reconcile-error',undefined,'error');} // Older native shells lack this.

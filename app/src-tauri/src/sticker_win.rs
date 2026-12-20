@@ -982,6 +982,16 @@ pub fn sticker_demo(app: AppHandle, window: WebviewWindow, demo: Value) -> Resul
     Ok(labels.len())
 }
 
+// eval() only queues a script. Keep the route until the view confirms removal,
+// including when this is the last card and finish_card will close the window.
+fn dismiss_synced_card(card: &WebviewWindow, id: &str) -> bool {
+    let (tx, rx) = mpsc::channel();
+    let script = format!("{}({})", include_str!("dismiss-synced-card.js"), json!(id));
+    card.eval_with_callback(script, move |result| {
+        let _ = tx.send(result == "true");
+    }).is_ok() && rx.recv_timeout(SHOW_TIMEOUT).unwrap_or(false)
+}
+
 // The floating window never receives ledger keys. Only the verified main may
 // reconcile the encrypted restart snapshot and the currently visible cards.
 #[tauri::command]
@@ -1005,17 +1015,11 @@ pub async fn sticker_sync(
         }
         let mut deferred = lock(&state.inner.deferred)?;
         let gate = lock(&state.inner.show_gate)?;
-        let mut visible = Vec::new();
-        if matches!(action.as_str(), "scan" | "close") {
-            let store = lock(&state.inner.store)?;
-            for session in store.sessions() {
-                for item in &session.items {
-                    if let Some(sync) = session.sync_for(&item.id) {
-                        visible.push((session.label.clone(), item.id.clone(), sync.clone()));
-                    }
-                }
-            }
-        }
+        let visible = if matches!(action.as_str(), "scan" | "close") {
+            lock(&state.inner.store)?.synced_cards()
+        } else {
+            Vec::new()
+        };
         if action == "scan" && key.is_none() {
             let mut entries = std::collections::BTreeMap::new();
             for sync in deferred.values().filter_map(|r| r.sync.as_ref())
@@ -1039,19 +1043,23 @@ pub async fn sticker_sync(
                 }
             }
         } else {
+            let mut outcome = "unmatched";
             for id in matches {
+                sticker_pending::remove(&pending_dir(&app)?, &id).map_err(|e| e.to_string())?;
                 deferred.remove(&id);
-                let _ = sticker_pending::remove(&pending_dir(&app)?, &id);
+                outcome = "deferred";
             }
             for (label, id, sync) in visible {
                 if sync["key"] != key { continue; }
-                finish_card(&app, &state, &label, &id, None)?;
-                if let Some(card) = app.get_webview_window(&label) {
-                    if validate_sticker_window(&state, &card).is_ok() {
-                        let _ = card.eval(&format!("window.OrreryStickers.dismissCard({}, false);", json!(id)));
-                    }
+                let card = app.get_webview_window(&label).ok_or("missing sticker window")?;
+                validate_sticker_window(&state, &card)?;
+                if !dismiss_synced_card(&card, &id) {
+                    return Ok(vec![json!({"outcome":"retry"})]);
                 }
+                finish_card(&app, &state, &label, &id, None)?;
+                outcome = "removed";
             }
+            return Ok(vec![json!({"outcome":outcome})]);
         }
         Ok(Vec::new())
     }).await.map_err(|e| e.to_string())?
