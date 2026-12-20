@@ -882,6 +882,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         assert.deepEqual(ws.sent.slice(-2),['barge_in','tts:on']);
         delivered.length=0;
         emit({tts:'install',epoch:2});
+        assert.match(get('voiceNote').textContent,/Install JA .*Node.js 22/);
         assert.equal(get('voiceSetup').hidden,false);
         click('Proceed');
         assert.equal(ws.sent.at(-1),'tts:install');
@@ -952,13 +953,14 @@ def test_direct_toggles_and_startup_cleanup(stall):
       }else if(mode==='setup'){
         const send=event=>ws.onmessage({data:JSON.stringify(event)});
         send({details:{profile:'CPU-Light',size:500000000,repo:'fixture',revision:'r',
-          license:'MIT',packages:['fixture==1'],model:'PrivateFolder/model',venv:'PrivateFolder/env'}});
+          legacy:['~/irodori'],license:'MIT',packages:['fixture==1'],model:'PrivateFolder/model',venv:'PrivateFolder/env'}});
         send({install:'800 MB'});
         assert.equal(get('voiceSetup').hidden,false);
         assert.equal(get('voiceProceed').textContent,'Install & Start');
         assert.equal(get('voiceInfo').hidden,false);
         click('Info');
         assert.equal(get('voiceDetails').hidden,false);
+        assert.ok(JSON.stringify(get('voiceFacts').rows).includes('~/irodori'));
         assert.ok(!JSON.stringify(get('voiceFacts').rows).includes('PrivateFolder'));
         assert.deepEqual(ws.sent,[]);
         click('Proceed');
@@ -1037,7 +1039,7 @@ def test_private_install_and_manifest(tmp_path, monkeypatch, profile):
     assert all("==" in spec for spec in details["packages"])
     assert "ptts==0.9.0" in details["english"]
     assert "venv-Phonon-" in details["english_env"]
-    assert {item["name"] for item in details["speech"]} == {"Phonon", "Preston", "irodori", "Edwin", "Hadley", "Easton", "Harper"}
+    assert {item["name"] for item in details["speech"]} == {"Phonon", "Preston", "chibi-tts", "chibi-yomi", "Edwin", "Hadley", "Easton", "Harper"}
     assert all("#sha256=" in wheel for wheel in voice_setup.PTTS_WHEELS.values())
     assert details["model"].startswith("~/") and details["venv"].startswith("~/")
     for doc in ("docs/voice.md", "docs/en/voice.md"):
@@ -1420,7 +1422,7 @@ def test_speech_sentences_skip_markup_and_code():
     assert all(len(s) <= 180 for s in voice_tts.sentences("a" * 480))
 
 
-@pytest.mark.parametrize("failure", ["archive", "executable", "model", "symlink", "replace", "speaker_link", "speaker_change", "none"])
+@pytest.mark.parametrize("failure", ["archive", "executable", "model", "symlink", "replace", "none"])
 def test_speech_install_checks(tmp_path, monkeypatch, failure):
     import tarfile
     import voice_tts as tts
@@ -1430,25 +1432,21 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
 
     monkeypatch.setattr(voice_setup, "installed", lambda *_: True)
     monkeypatch.setattr(voice_setup, "environment", lambda root, _: root / "Phonon")
-    generated = []
-
-    def generate(root, cwd, dest):
-        generated.append(dest)
-        dest.write_bytes(b"GGUF-test")
-        dest.chmod(0o600)
-
-    monkeypatch.setattr(tts, "generate_speaker", generate)
     archive = io.BytesIO()
     executable = b"runtime"
     with tarfile.open(fileobj=archive, mode="w:gz") as tar:
-        member = tarfile.TarInfo("bundle/ptts")
+        member = tarfile.TarInfo("package/js/ptts")
         member.size = len(executable)
         tar.addfile(member, io.BytesIO(executable))
     data = archive.getvalue()
     root = tmp_path / "voice"
     monkeypatch.setattr(voice_profiles, "ROOT", root)
-    monkeypatch.setattr(tts, "TOOLS", {"ptts": ("bundle.tar.gz", pin(data),
-                        pin(b"changed" if failure == "executable" else executable))})
+    monkeypatch.setattr(tts, "ARCHIVE", pin(data))
+    fixture = tmp_path / "fixture"
+    (fixture / "js").mkdir(mode=0o700, parents=True)
+    (fixture / "js" / "ptts").write_bytes(b"changed" if failure == "executable" else executable)
+    (fixture / "js" / "ptts").chmod(0o600)
+    monkeypatch.setattr(tts, "TREE", voice_setup.tree_hash(fixture))
     models = {name: ("fixture", "pinned", {"weights": pin(b"model")}) for name in ("Phonon", "Preston")}
     monkeypatch.setattr(tts, "MODELS", models)
     monkeypatch.setattr(voice_profiles, "MANIFEST", models)
@@ -1456,7 +1454,7 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
 
     def fetch(url, **_):
         requests.append(url)
-        if url == "bundle.tar.gz":
+        if url == tts.URL:
             return io.BytesIO(b"wrong" if failure == "archive" else data)
         return io.BytesIO(b"wrong" if failure == "model" else b"model")
 
@@ -1469,60 +1467,39 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     snapshot = tts.prepare(voice_profiles, True)
     assert tts.prepare(voice_profiles, False) == snapshot
     assert len(requests) == 3
-    assert not generated
-    with voice_profiles.installation_lock():
-        for key in ("Preston", "Easton"):
-            tts.prepare_speaker(voice_profiles, key)
-    assert len(generated) == 1 and generated[0].name == "m_middle.voice.gguf"
-    speaker, filename = tts.speaker_paths(root, "Preston")
     if failure == "none":
         return
-    entry = root / tts.BIN / "ptts"
-    if failure.startswith("speaker_"):
-        entry = speaker / filename
-    if failure in ("symlink", "speaker_link"):
+    entry = root / tts.BIN / "js" / "ptts"
+    if failure == "symlink":
         external = tmp_path / "external"
         entry.rename(external)
         entry.symlink_to(external)
     else:
         entry.write_bytes(b"changed")
-    if failure.startswith("speaker_"):
-        assert tts.prepare(voice_profiles, False) == snapshot
-        monkeypatch.setattr(voice_setup, "runtime", lambda *_: (sys.executable, {}))
-        assert tts.speech_request(root, snapshot, "Hello")
-    else:
-        with pytest.raises(voice_profiles.UnsafeCache):
-            tts.prepare(voice_profiles, False)
+    with pytest.raises(voice_profiles.UnsafeCache):
+        tts.prepare(voice_profiles, False)
     with pytest.raises(voice_profiles.UnsafeCache):
         tts.speech_request(root, snapshot, "確認")
     assert entry.exists()
 
 
-def test_speaker_stage_recovery(tmp_path, monkeypatch):
+def test_legacy_speech_removal_and_install_prompt(tmp_path, monkeypatch):
     import voice_tts as tts
     root = tmp_path / "voice"
     root.mkdir(mode=0o700)
     monkeypatch.setattr(voice_profiles, "ROOT", root)
-    monkeypatch.setattr(tts, "TOOLS", {"fixture": None})
-    target, filename = tts.speaker_paths(root, "Preston")
-    stage = root / ("." + target.name + ".partial")
-    stage.mkdir(mode=0o700)
-    for name in ("reference.wav", filename, ".sha256"):
-        (stage / name).touch(mode=0o600)
+    legacy = ["irodori", "irodori-speaker-v1", "irodori-speaker-v2-m_middle",
+              "speech-" + voice_setup.PLATFORM + "-0.2.0"]
+    for name in legacy + ["CPU-Light"]:
+        (root / name).mkdir()
     assert tts.prepare(voice_profiles, False) is None
-    assert not stage.exists()
-    external = tmp_path / "external"
-    external.mkdir(mode=0o700)
-    (external / "reference.wav").touch(mode=0o600)
-    stage.symlink_to(external)
-    with pytest.raises(voice_setup.UnsafeEnvironment):
-        tts.prepare(voice_profiles, False)
-    stage.unlink()
-    stage.mkdir(mode=0o700)
-    (stage / "reference.wav").symlink_to(external / "reference.wav")
-    with pytest.raises(voice_setup.UnsafeEnvironment):
-        tts.prepare(voice_profiles, False)
-    assert (external / "reference.wav").exists()
+    assert "irodori" not in voice_profiles.MANIFEST
+    paths = voice_profiles.details("CPU-Light")["legacy"]
+    assert set(paths) == {"~/.cache/orrery/voice/" + name for name in legacy}
+    for path in paths:
+        (root / Path(path).name).rmdir()
+    assert not voice_profiles.details("CPU-Light")["legacy"]
+    assert (root / "CPU-Light").exists()
 
 
 def test_dictation_details_without_speech_wheel(monkeypatch):
@@ -1541,12 +1518,6 @@ def test_speech_private_input(tmp_path, monkeypatch):
     import json
     import voice_tts as tts
     scans = []
-    speaker, filename = tts.speaker_paths(tmp_path, "Preston")
-    speaker.mkdir(mode=0o700)
-    (speaker / filename).write_bytes(b"GGUF-test")
-    (speaker / ".sha256").write_bytes(hashlib.sha256(b"GGUF-test").hexdigest().encode())
-    for entry in speaker.iterdir():
-        entry.chmod(0o600)
     monkeypatch.setattr(voice_setup, "speech_snapshot", lambda *_: [(1,)])
     monkeypatch.setattr(voice_setup, "private", lambda *_: None)
     monkeypatch.setattr(voice_setup, "tree_hash", lambda path, **kw: scans.append(path) or b"env")
@@ -1557,8 +1528,14 @@ def test_speech_private_input(tmp_path, monkeypatch):
     assert not scans
     assert japanese not in str(args)
     assert json.loads(body)["text"] == japanese
-    assert json.loads(body)["voice"] == "default" and json.loads(body)["language"] == "ja"
-    assert args[-2:] == ["--add-voice", f"default={speaker / filename}"]
+    assert tts.JAPANESE_WORKER in args
+    assert json.loads(body)["voice"] == "yamato"
+    for key in tts.VOICES:
+        _, body = tts.speech_request(tmp_path, snapshot, japanese, key)
+        assert json.loads(body)["voice"] == ("mio" if key in ("Hadley", "Harper") else "yamato")
+    monkeypatch.setattr(tts.shutil, "which", lambda _: None)
+    with pytest.raises(tts.NodeUnavailable):
+        tts.speech_request(tmp_path, snapshot, japanese)
     english = "Private English reply."
     args, body = tts.speech_request(tmp_path, snapshot, english)
     assert scans == [voice_setup.environment(tmp_path, "Phonon")]
@@ -1587,14 +1564,13 @@ def test_converse_gateway_interrupt_and_limits(monkeypatch, tmp_path, stop, caps
         marker = tmp_path / "locked"
         import voice_tts as tts
         monkeypatch.setattr(tts, "speech_snapshot", lambda *_: [])
-        monkeypatch.setattr(tts, "speaker_paths", lambda *_: (tmp_path, "fixture"))
-        monkeypatch.setattr(tts, "verify_speaker", lambda *_: None)
+        monkeypatch.setattr(voice_gateway.shutil, "which", lambda name: "/opt/bin/" + name)
         monkeypatch.setattr(voice_setup, "runtime", lambda *_: (sys.executable, {}))
 
         async def fixture(*args, **kwargs):
             if "launch" in args:
                 script = 'import time;print(\'{"ready":"CPU-Light"}\');time.sleep(20)'
-            elif "worker" in args or tts.ENGLISH_WORKER in args:
+            elif tts.JAPANESE_WORKER in args or tts.ENGLISH_WORKER in args:
                 assert "English." not in str(args) + str(kwargs["env"])
                 assert kwargs["start_new_session"]
                 assert "非公開" not in str(args) + str(kwargs["env"])
@@ -1614,6 +1590,7 @@ print(json.dumps(dict(type="chunk",pcm="AAAAAA==")))
 print(json.dumps(dict(type="end")))
 """
             else:
+                assert kwargs["env"]["PATH"].split(":")[0] == "/opt/bin"
                 script = """
 import json
 print(json.dumps(dict(tts="install")))
@@ -1643,7 +1620,12 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
 
             await enable()
             await ws.send_str("playback")
-            await ws.send_str("tts:say:Preston:非公開")
+            # The second sentence starts before tts:next, but cannot be delivered yet.
+            if stop == "invalid":
+                await ws.send_str("tts:say:Preston:非公開")
+            else:
+                await ws.send_str("tts:say:Preston:First. 非公開")
+                assert (await ws.receive_bytes())[4:8] == b"RIFF"
             for _ in range(100):
                 if marker.exists() and marker.read_text():
                     break

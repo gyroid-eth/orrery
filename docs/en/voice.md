@@ -20,11 +20,17 @@ Choose JA, EN or Auto in the dock. The default is Auto. Your browser remembers y
 
 ## Shared speech synthesis
 
-The first time you enable the Dictation speaker or Converse, choose **Install & Start** to download both voices (about 1.75 GB). Playback supports Apple Silicon and Linux / WSL2 (x86_64 or arm64). See ⓘ for pinned revisions and locations.
+The Dictation speaker, Converse and mobile Reader share one installation. Choose **Install & Start** to install both languages. Playback supports Apple Silicon and Linux / WSL2 (x86_64 or arm64). Japanese requires Node.js 22 or later with `node` on the cockpit backend’s PATH. Use Linux Node.js inside WSL2. See ⓘ for pinned versions and locations.
 
-The longest matching scientist surname at the end of the recipient name selects the voice. Any @ suffix is ignored. For sentences containing Japanese, irodori-cpu 0.2.0 generates each of three voices from a fixed sample sentence only when first needed and caches it locally. English uses Phonon (ptts 0.9.0) in its own environment with Edwin, Preston, Easton, Hadley or Harper. Unknown names and Demo always use m_middle and Preston. The gateway skips code blocks and passes each sentence through standard input in order.
+- **Japanese** uses chibi-yomi for readings and pitch accents and chibi-tts for synthesis. The int4 models, dictionary and chibi-runtime 0.2.0 (WASM) occupy about 11 MB. All use Apache-2.0. With Node.js installed, no npm commands or torch installation are needed.
+- **English** continues to use Phonon (ptts 0.9.0) in a private environment. The English model and voices use Apache-2.0. Both languages together occupy about 170 MB including the private environment on WSL2, excluding Node.js and speech recognition.
 
-To uninstall, close voice and remove the listed model and English voice folders and the directories starting with irodori-speaker-, speech- and venv-Phonon-.
+The longest matching scientist surname at the end of the recipient name selects the voice, ignoring any @ suffix. Edwin, Preston and Easton map to **yamato** in Japanese. Hadley and Harper map to **mio**. Unknown names and Demo use yamato and Preston. The gateway skips code blocks, passes each sentence through standard input and prepares one sentence ahead during playback. Sentences containing Japanese use 24 kHz mono audio.
+
+Close voice before removing folders under `~/.cache/orrery/voice/`.
+
+- **Legacy files only** — Remove the `irodori`, `irodori-speaker-v1`, `irodori-speaker-v2-*` and `speech-<platform>-0.2.0` folders shown as Installed under ⓘ. Upgrades leave them in place. If only the old voices are installed, the cockpit prompts you to install the new Japanese voices.
+- **Current playback** — Remove `chibi-tts`, `chibi-yomi`, `chibi-runtime-0.2.0`, `Phonon`, the five English voice folders named above and the listed `venv-Phonon-*` folder. You can keep the speech recognition model and environment.
 
 ## Setup
 

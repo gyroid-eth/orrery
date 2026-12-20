@@ -136,6 +136,8 @@ def model(profile):
     base = f"https://huggingface.co/{repo}/resolve/{revision}/"
     for name, entry in required.items():
         source = "voices/" + name if profile in voice_tts.VOICES else name
+        if profile.startswith("chibi-") and name.endswith(".gguf"):
+            source = "chibi-runtime/" + name
         with urllib.request.urlopen(base + source, timeout=45) as src, (staging / name).open("xb") as dest:
             os.fchmod(dest.fileno(), 0o600)
             verify(src, entry, dest)
@@ -201,6 +203,7 @@ def details(profile):
         "profile": profile, "repo": repo, "revision": revision,
         "english": setup.PACKAGES["Phonon"],
         "english_env": "~/.cache/orrery/voice/" + setup.environment(ROOT, "Phonon").name,
+        "legacy": voice_tts.legacy_paths(ROOT),
         "speech": voice_tts.details(), "runtime": "~/.cache/orrery/voice/" + voice_tts.BIN,
         "size": sum(size for size, _ in required.values()),
         "license": "Whisper MIT · conversion unspecified" if profile == "MLX" else "MIT",
