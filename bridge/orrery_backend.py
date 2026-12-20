@@ -8193,8 +8193,8 @@ def request_from_own_page(
     Origin keep working, as the loopback trust model already allows them.
 
     A top-level navigation from another site is how a link opens cockpit.html,
-    so that case is allowed for pages. Filesystem reads pass
-    `allow_navigation=False`: no link needs to open /telemetry/fs/dirs itself.
+    so that case is allowed for pages. API reads can start authenticated
+    providers even when the referring site cannot read the answer.
     """
     port = _local_port(request)
     hosts = request.headers.getall("Host", [])
@@ -8221,13 +8221,14 @@ def request_from_own_page(
     return len(origins) == 1 and origins[0].lower() in {f"http://{host}" for host in allowed}
 
 
-# Local filesystem data and handoff packets are available to the cockpit page.
-PRIVATE_READ_PREFIXES = ("/telemetry/fs/", "/telemetry/clipboard/", PREVIEW_PATH)
+# /network/ also proxies API paths. Only the exact dashboard entry is a page.
+PAGE_PATHS = frozenset(("/cockpit.html", "/tour.html", "/network", "/network/",
+                        "/sticker-win/", "/sticker-win/index.html"))
 
 
 @web.middleware
 async def own_page_only(request: web.Request, handler):
-    allow_navigation = not request.path.startswith(PRIVATE_READ_PREFIXES)
+    allow_navigation = request.path in PAGE_PATHS
     if not request_from_own_page(request, allow_navigation=allow_navigation):
         return web.json_response({"ok": False, "error": "request_denied"}, status=403)
     return await handler(request)
@@ -8289,6 +8290,14 @@ async def serve_dsh_asset(request: web.Request) -> web.Response:
     return response
 
 
+async def protect_page_frames(request: web.Request, response: web.StreamResponse):
+    # FileResponse resolves its MIME type during prepare. NETWORK and floating
+    # panes use relative URLs, even when the dashboard runs on another port.
+    if response.content_type == "text/html":
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers.add("Content-Security-Policy", "frame-ancestors 'self'")
+
+
 async def serve_public_file(request: web.Request) -> web.FileResponse:
     return web.FileResponse(HERE / PUBLIC_FILES[request.path])
 
@@ -8297,6 +8306,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                conversation_image_roots=(), conversation_workspace_roots=(),
                port: int | None = None) -> web.Application:
     app = web.Application(middlewares=[own_page_only, json_writes_only, revalidate_static, track_backend_writes])
+    app.on_response_prepare.append(protect_page_frames)
     app[BACKEND_ACTIVITY_KEY] = BackendActivity()
     app[SESSION_ACTION_PEERS_KEY] = set()
     app[STICKER_BRIDGE_KEY] = StickerBridge(
