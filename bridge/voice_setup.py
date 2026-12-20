@@ -154,7 +154,9 @@ def static_check(folder, profile):
             raise UnsafeEnvironment("Invalid virtual environment configuration")
         config[key] = value.strip()
     home = Path(config.get("home", ""))
-    if (not home.is_absolute() or home.resolve() != BASE.parent
+    # Homebrew's bin directory links into the Python framework.
+    executable = home / BASE.name
+    if (not home.is_absolute() or not executable.is_file() or not executable.samefile(BASE)
             or config.get("include-system-site-packages") != "false"):
         raise UnsafeEnvironment("Invalid virtual environment base")
     site = folder / "lib" / ("python" + VERSION) / "site-packages"
@@ -223,14 +225,30 @@ def probe(folder, profile, cwd):
 def build(folder, profile, progress):
     if os.path.lexists(folder):
         raise UnsafeEnvironment("Refusing to replace an existing environment")
-    # Keep interrupted builds separate. Never remove or reuse a previous attempt.
-    partial = Path(tempfile.mkdtemp(prefix=folder.name + "-", suffix=".partial", dir=folder.parent))
+    with tempfile.TemporaryDirectory(prefix=folder.name + "-", suffix=".partial", dir=folder.parent) as stage:
+        _build(Path(stage), folder, profile, progress)
+
+
+def copy_libpython(partial):
+    # Standalone macOS Python loads libpython via @executable_path/../lib.
+    library = BASE.parent.parent / "lib" / f"libpython{VERSION}.dylib"
+    if PLATFORM.startswith("darwin-") and library.is_file() and not library.is_symlink():
+        lib = partial / "lib"
+        lib.mkdir(mode=0o700, exist_ok=True)
+        owned(lib, True)
+        with library.open("rb") as src, (lib / library.name).open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+
+
+def _build(partial, folder, profile, progress):
     python = partial / "bin" / "python"
     uv = shutil.which("uv")
     if uv:
         create = [uv, "--no-config", "venv", "--no-project", "--no-python-downloads", "--python", str(BASE), str(partial)]
         install = [uv, "--no-config", "pip", "install", "--python", str(python), "--link-mode", "copy"]
     else:
+        # venv starts the copy during ensurepip, before creation returns.
+        copy_libpython(partial)
         create = [str(BASE), "-I", "-m", "venv", "--copies", str(partial)]
         install = [str(python), "-I", "-m", "pip", "--isolated", "install"]
     with tempfile.TemporaryDirectory(dir=folder.parent) as cwd:
@@ -241,6 +259,8 @@ def build(folder, profile, progress):
         subprocess.run(create, env=env, cwd=cwd, check=True, stdout=subprocess.DEVNULL, timeout=120)
         private(partial)
         owned(partial / "bin", True)
+        if uv:
+            copy_libpython(partial)
         if python.is_symlink():
             if not python.samefile(BASE):
                 raise UnsafeEnvironment("Unexpected interpreter")

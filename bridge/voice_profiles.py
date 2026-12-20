@@ -252,6 +252,11 @@ def launch(profile):
     except setup.AcceleratorLoadError:
         emit(restart_cpu=True)
         return
+    except subprocess.CalledProcessError as exc:
+        stage = "package installation" if "install" in exc.cmd else (
+            "environment creation" if "venv" in exc.cmd else "Python startup check")
+        emit(error=f"Voice {stage} failed (exit {exc.returncode})")
+        return
     if not prepared:
         return
     python, env = setup.runtime(setup.environment(ROOT, profile), profile)
@@ -301,10 +306,10 @@ def main(argv=None):
             launch(profile)
         else:
             worker(profile)
-    except UnsafeCache:
+    except UnsafeCache as exc:
         if args.action == "install":
             raise
-        emit(error="Voice cache verification failed · Use text")
+        emit(error=f"Voice cache verification failed · {exc}")
     except Exception:
         if args.action == "install":
             raise
