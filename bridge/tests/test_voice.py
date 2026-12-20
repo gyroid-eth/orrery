@@ -1167,6 +1167,17 @@ def test_static_environment_guard(tmp_path, monkeypatch, change):
     assert folder.is_dir()
 
 
+def test_voice_tree_rejects_group_writable_package(tmp_path):
+    module = tmp_path / "_yaml"
+    module.mkdir(mode=0o700)
+    entry = module / "__init__.py"
+    entry.touch()
+    entry.chmod(0o664)
+    with pytest.raises(voice_setup.UnsafeEnvironment, match=r"_yaml/__init__\.py.*0664"):
+        voice_setup.tree_hash(tmp_path)
+    assert entry.stat().st_mode & 0o777 == 0o664
+
+
 @pytest.mark.parametrize("reason", ["fixture venv error", "ensurepip is not available"])
 def test_cuda_setup_user_uv_and_failure_log(tmp_path, monkeypatch, capsys, reason):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -1200,6 +1211,9 @@ def test_isolated_installer(tmp_path, monkeypatch, uv):
         assert "untrusted" not in env.values()
         if uv:
             assert "--no-config" in command
+            if seen:
+                # --link-mode copy alone preserves group-write bits from cached wheels.
+                assert "--no-cache" in command
         elif seen:
             assert "--isolated" in command
         seen.append(command)

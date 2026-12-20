@@ -65,7 +65,7 @@ python3 bridge/voice_profiles.py install --profile CPU-Light
 
 Use the same base Python interpreter as the backend. If a patch upgrade or another change replaces it, close voice, remove only the private environment shown in Details and reinstall with the updated Python. Keep the cached model.
 
-Setup looks for uv on PATH and then at `~/.local/bin/uv`. If neither is available, setup uses standard venv and pip, which require ensurepip in the base Python installation. If environment creation fails, check the cockpit backend log for `[orrery voice setup]`.
+Setup looks for uv on PATH and then at `~/.local/bin/uv`. When creating a private environment, setup downloads fresh packages to avoid inheriting write permissions from the shared uv cache. Existing verified environments are reused. If uv is unavailable, setup uses standard venv and pip, which require ensurepip in the base Python installation. If environment creation fails, check the cockpit backend log for `[orrery voice setup]`.
 
 Environments live under `~/.cache/orrery/voice/venv-<profile>-<Python version>-<spec hash>` and models under `~/.cache/orrery/voice/<profile>`. Before running the interpreter, setup checks ownership and permissions, the Python binary and configuration, library contents, direct package versions, model revision and hashes. Invalid environments remain untouched. A changed package specification creates a separate environment and leaves earlier versions in place. To uninstall, close voice and remove the two directories shown in Details using your file manager.
 

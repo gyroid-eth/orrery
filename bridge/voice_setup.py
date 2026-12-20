@@ -43,11 +43,12 @@ class UnsafeEnvironment(ValueError):
     pass
 
 
-def check_entry(info, directory=False):
+def check_entry(info, directory=False, *, name=None):
     kind = stat.S_ISDIR if directory else stat.S_ISREG
     if (not kind(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022
             or (not directory and info.st_nlink != 1)):
-        raise UnsafeEnvironment("Invalid voice cache entry")
+        detail = f" {name!r} (mode {stat.S_IMODE(info.st_mode):04o}, links {info.st_nlink})" if name else ""
+        raise UnsafeEnvironment("Invalid voice cache entry" + detail)
 
 
 def owned(path, directory=False):
@@ -127,11 +128,11 @@ def tree_hash(folder, *, metadata_only=False):
             info = path.lstat()
             if stat.S_ISLNK(info.st_mode) and os.readlink(path) == aliases.get(name):
                 continue
-            if stat.S_ISDIR(info.st_mode):
-                check_entry(info, True)
+            directory_entry = stat.S_ISDIR(info.st_mode)
+            check_entry(info, directory_entry, name=name)
+            if directory_entry:
                 visit(path)
             else:
-                check_entry(info)
                 if metadata_only:
                     result.update(str((info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size)).encode())
                 else:
@@ -230,7 +231,9 @@ def build(folder, profile, progress):
     uv = shutil.which("uv") or shutil.which(str(Path.home() / ".local" / "bin" / "uv"))
     if uv:
         create = [uv, "--no-config", "venv", "--no-project", "--no-python-downloads", "--python", str(BASE), str(partial)]
-        install = [uv, "--no-config", "pip", "install", "--python", str(python), "--link-mode", "copy"]
+        # A shared uv cache can retain group-writable files even with copy mode
+        # and umask 077. Unpack fresh wheels before validating the private tree.
+        install = [uv, "--no-config", "--no-cache", "pip", "install", "--python", str(python), "--link-mode", "copy"]
     else:
         create = [str(BASE), "-I", "-m", "venv", "--copies", str(partial)]
         install = [str(python), "-I", "-m", "pip", "--isolated", "install"]

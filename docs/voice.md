@@ -65,7 +65,7 @@ python3 bridge/voice_profiles.py install --profile CPU-Light
 
 専用環境にはバックエンドと同じベース Python を使います。パッチ更新などでベースが変わった場合は音声を閉じ、Details に表示された専用環境だけを削除し、更新後の Python で再導入してください。モデルは残せます。
 
-音声の導入時は PATH、`~/.local/bin/uv` の順に uv を探します。どちらにもない場合は標準の venv と pip を使うため、ベース Python に ensurepip が必要です。環境の作成に失敗した場合は、cockpit のバックエンドログで `[orrery voice setup]` を確認してください。
+音声の導入時は PATH、`~/.local/bin/uv` の順に uv を探します。uv の共有キャッシュから書き込み権限を引き継がないよう、専用環境を作るときだけパッケージを新たに取得します。導入済みの環境はそのまま再利用します。uv が見つからない場合は標準の venv と pip を使うため、ベース Python に ensurepip が必要です。環境の作成に失敗した場合は、cockpit のバックエンドログで `[orrery voice setup]` を確認してください。
 
 環境は `~/.cache/orrery/voice/venv-<profile>-<Python版>-<依存指定のハッシュ>`、モデルは `~/.cache/orrery/voice/<profile>` です。実行前に所有者と権限、Python 本体と設定、ライブラリの内容、直接依存の版、モデルのリビジョンとハッシュを確認します。検証に失敗した環境は実行も自動削除もしません。パッケージ指定が変わると別の環境を作り、旧版は残します。削除するには音声を閉じて、Details のモデルと専用環境の 2 フォルダをファイル管理アプリから削除します。
 
