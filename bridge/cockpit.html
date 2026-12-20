@@ -2720,6 +2720,18 @@
           <div id="contextRotationPacket" aria-live="polite"></div>
         </div>
       </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="voiceMachine">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Voice machine</span>
+            <span class="settings-help">Sends microphone audio and replies for playback to this machine.</span>
+            <span class="settings-help" id="voiceAvailability" role="status"></span>
+          </span>
+          <select class="settings-select" id="voiceMachine" aria-label="Voice machine">
+            <option value="">This machine</option>
+          </select>
+        </label>
+      </div>
       <div id="peerPreviewSettings"></div>
       <div id="peerMachinesSettings" data-settings-rows-host="peer-machines" hidden></div>
     </section>

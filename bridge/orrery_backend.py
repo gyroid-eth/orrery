@@ -123,6 +123,8 @@ def load_user_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
     # Existing optional path settings retain their permissive loading rules.
     if "enable_mobile_terminal" in raw:
         config["enable_mobile_terminal"] = raw["enable_mobile_terminal"]
+    if raw.get("enable_peer_voice") is True:
+        config["enable_peer_voice"] = True
     if 'telemetry_home' in raw:config['telemetry_home']=raw['telemetry_home']
     return config
 
@@ -8533,7 +8535,13 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_route("*", "/assets/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_get("/portrait", proxy_dashboard_passthrough)
     from voice_gateway import Gateway
+    from voice_peer import Peers
     voice = Gateway(request_from_own_page, app[BACKEND_ACTIVITY_KEY].prepare_websocket)
+    voice.peers = Peers(MAIL_DB, voice)
+    app.router.add_get("/voice/machines", voice.peers.machines)
+    app.router.add_get("/voice/status", voice.peers.status)
+    if USER_CONFIG.get("enable_peer_voice") is True:
+        app.cleanup_ctx.append(voice.peers.listen)
     app.router.add_post("/voice/session", voice.issue)
     app.router.add_get("/voice/ws", voice.connect)
     app.router.add_get("/ws", websocket_handler)

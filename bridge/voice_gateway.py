@@ -201,19 +201,33 @@ class Gateway:
         site, expiry = self.tickets.pop(key, (None, 0)) if len(key) == 43 else (None, 0)
         if site != origin or expiry <= time.monotonic():
             await ws.close(code=1008)
-        elif self.busy:
+            return ws
+        return await self.serve(request, ws)
+
+    async def serve(self, request, ws=None):
+        remote = ws is None
+        if remote:
+            ws = web.WebSocketResponse(max_msg_size=8192, heartbeat=12)
+            if not await self.prepare_websocket(request, ws):
+                return ws
+        if self.busy:
             await ws.send_json({"error": "Voice in use in another window."})
             await ws.close()
         else:
             self.busy = True
             try:
-                await session(ws, cpu=request.query.get("profile") == "CPU-Light")
+                if remote:
+                    await session(ws, remote=True)
+                elif "machine" in request.query:
+                    await self.peers.relay(ws, request.query["machine"])
+                else:
+                    await session(ws, cpu=request.query.get("profile") == "CPU-Light")
             finally:
                 self.busy = False
         return ws
 
 
-async def session(ws, *, cpu=False):
+async def session(ws, *, cpu=False, remote=False):
     args = ["--profile", "CPU-Light"] if cpu else []
     process = await asyncio.create_subprocess_exec(
         sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
@@ -239,6 +253,13 @@ async def session(ws, *, cpu=False):
         nonlocal ready, deadline, awaiting_install
         while line := await process.stdout.readline():
             event = json.loads(line)
+            if remote:
+                if "details" in event:
+                    continue
+                if "install" in event or "restart_cpu" in event:
+                    reason = "Recognition not installed" if "install" in event else "Accelerator failed"
+                    await ws.send_json({"error": "Voice unavailable · " + reason + " on peer"})
+                    return
             ready = "ready" in event or "text" in event
             awaiting_install = "install" in event
             if event.get("progress"):
@@ -269,6 +290,9 @@ async def session(ws, *, cpu=False):
 
                 event = await receive()
                 if event["tts"] == "install":
+                    if remote:
+                        await ws.send_json({"error": "Voice unavailable · Speech not installed on peer"})
+                        return
                     await ws.send_json(dict(event, epoch=epoch))
                     if await speech_input.get() != "tts:install":
                         raise ValueError
@@ -347,6 +371,8 @@ async def session(ws, *, cpu=False):
         paused = False
         async for message in ws:
             if message.type == WSMsgType.TEXT:
+                if remote and message.data in ("install", "tts:install"):
+                    return
                 if message.data == "install" and awaiting_install:
                     awaiting_install = False
                     process.stdin.write(b"install\n")

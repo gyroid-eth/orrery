@@ -22,6 +22,61 @@
   const setup=el('Setup');
   let live=null;
   const auto=el('Auto');
+  const machineKey='oc-voice-machine',machine=el('Machine'),availability=el('Availability');
+  let destination='';
+  try{destination=localStorage.getItem(machineKey)||'';}catch{}
+
+  async function refreshMachines(){
+    const name=destination;
+    if(machine.value!==name){
+      machine.replaceChildren(new Option('This machine',''));
+      if(name)machine.add(new Option(name,name,true,true));
+    }
+    availability.textContent=name?'Checking voice models…':'';
+    try{
+      const response=await fetch('/voice/machines',{cache:'no-store'});
+      if(!response.ok)throw Error();
+      const names=await response.json();
+      if(name!==destination)return;
+      machine.replaceChildren(new Option('This machine',''),...names.map(n=>new Option(n,n)));
+      if(name&&!names.includes(name)){
+        const missing=new Option(name,name);
+        missing.disabled=true;
+        machine.add(missing);
+        availability.textContent='Machine not paired';
+      }
+      machine.value=name;
+      if(!name||!names.includes(name))return;
+      const status=await fetch('/voice/status?machine='+encodeURIComponent(name),{cache:'no-store'});
+      const data=await status.json();
+      if(name!==destination)return;
+      const label=ok=>ok?'installed':'not installed';
+      availability.textContent=status.ok
+        ?data.profile+' '+label(data.recognition)+' · Speech '+label(data.speech)
+        :data.error;
+    }catch{
+      if(name===destination)availability.textContent='Voice machines unavailable';
+    }
+  }
+  document.getElementById('settingsPopover')?.addEventListener?.('toggle',event=>{
+    if(event.newState==='open')void refreshMachines();
+  });
+  function switchMachine(value){
+    if(value===destination)return;
+    if(live||!setup.hidden)close();
+    destination=value;
+  }
+  machine.onchange=()=>{
+    switchMachine(machine.value);
+    try{localStorage.setItem(machineKey,destination);}catch{}
+    void refreshMachines();
+  };
+  window.addEventListener('storage',event=>{
+    if(event.key===machineKey||event.key===null){
+      switchMachine(event.newValue||'');
+      if(document.getElementById('settingsPopover')?.matches?.(':popover-open'))void refreshMachines();
+    }
+  });
 
   const picker=el('Picker'),languageButton=el('Language'),options=el('Options'),infoButton=el('Info');
   const languageKey='oc-voice-language';
@@ -95,6 +150,7 @@
 
   function showSetup(note){
     setMenu(false);
+    el('Proceed').hidden=false;
     if(live)el('Note').after(infoButton);
     el('Proceed').textContent=live?'Install & Start':'Restart on CPU';
     el('Note').textContent=note;
@@ -113,7 +169,7 @@
 
   el('Cancel').onclick=()=>{if(live?.talk)mode(live);else if(live?.playback)setPlayback(live,false);else close();start.focus();};
   el('Proceed').onclick=()=>{
-    if(setup.hidden)return;
+    if(setup.hidden||el('Proceed').hidden)return;
     dismiss();
     start.focus();
     if(!live)return begin(true);
@@ -367,7 +423,7 @@
     switch(event.tts){
       case 'install':showSetup('Install JA / EN voices · ~1.75 GB');break;
       case 'ready':session.preparing=false;display('Listening');break;
-      case 'failed':fallback(session,'Local speech unavailable · Dictation');break;
+      case 'failed':fallback(session,session.machine?'Peer speech unavailable · Dictation':'Local speech unavailable · Dictation');break;
       case 'end':
         if(event.generation!==session.generation||!session.speech)return;
         if(session.speech.queue?.length){
@@ -849,7 +905,7 @@
   }
 
   async function begin(cpu=false){
-    const session=live={target:null,abort:new AbortController(),generation:0,levels:new Float32Array(113)};
+    const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,levels:new Float32Array(113)};
     start.setAttribute('aria-pressed','true');
     start.title='Close voice';
     start.setAttribute('aria-label',start.title);
@@ -872,7 +928,7 @@
         echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
       if(!valid(session)){stream.getTracks().forEach(t=>t.stop());return;}
       session.stream=stream;
-      const timeout=()=>{if(live===session)close('Voice startup timed out · Retry or install models first');};
+      const timeout=()=>unavailable('Voice startup timed out · Retry or install models first');
       session.deadline=setTimeout(timeout,15000);
       const track=stream.getAudioTracks()[0];
       try{session.aec=track.getSettings?.()?.echoCancellation===true;}
@@ -888,22 +944,33 @@
       stage='worklet';
       const node=session.node=new AudioWorkletNode(context,'voice-capture');
       stage='connection';
-      const ws=session.ws=new WebSocket('ws://'+location.host+'/voice/ws'+(cpu?'?profile=CPU-Light':''));
+      const query=session.machine?'?machine='+encodeURIComponent(session.machine):cpu?'?profile=CPU-Light':'';
+      const ws=session.ws=new WebSocket('ws://'+location.host+'/voice/ws'+query);
+      function unavailable(reason){
+        if(live!==session)return;
+        if(!session.machine)return close(reason);
+        close();
+        showSetup(reason);
+        el('Proceed').hidden=true;
+      }
       ws.binaryType='arraybuffer';
       ws.onopen=()=>{
         if(live!==session)return;
         ws.send(ticket);
         ws.send('language:'+language);
       };
-      ws.onerror=()=>{if(live===session)close('Voice connection failed · Use text');};
-      ws.onclose=()=>{if(live===session)close('Voice unavailable · Use text');};
+      ws.onerror=()=>unavailable('Voice connection failed · Use text');
+      ws.onclose=()=>unavailable('Voice unavailable · Use text');
       ws.onmessage=({data})=>{
         if(!valid(session))return;
         if(data instanceof ArrayBuffer){void playSentence(session,data);return;}
         const event=JSON.parse(data);
+        if(session.machine&&(event.install||event.tts==='install'||event.restart_cpu)){
+          unavailable('Voice unavailable · Check models on peer');return;
+        }
         if(event.tts){speechEvent(session,event);return;}
-        if(event.error){close(event.error);return;}
-        if(event.details){
+        if(event.error){unavailable(event.error);return;}
+        if(!session.machine&&event.details){
           showDetails(event.details);
           el('Profile').textContent=event.details.profile;
         }
@@ -970,7 +1037,7 @@
           return;
         }
         if(session.speech)return;
-        if(ws.bufferedAmount>64000){close('Audio connection stalled');return;}
+        if(ws.bufferedAmount>64000){unavailable('Audio connection stalled');return;}
         if(data.preRoll){
           if(!session.confirming)return;
           session.confirming=false;
