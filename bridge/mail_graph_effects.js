@@ -369,6 +369,7 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
     const role=String((raw.annot&&raw.annot.role)||raw.role||'').trim();
     const entry={
       ...raw,
+      ...(matchedLocal?.parent_party?{parent_party:matchedLocal.parent_party}:{}),
       party,
       party_key:key,
       mail_instance_id:localMailInstanceId,
@@ -595,9 +596,14 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
   };
 }
 
+function crossMachineParent(agent){
+  const party=agent.parent_party;
+  return agent.parent_state!=='top'&&party?.machine_id&&party.name&&party.machine_id!==agent.machine_id?party:null;
+}
+
 /* Filter a combined multi-machine snapshot to agents within `depth` undirected
-   hops of `focusKey` (local spawn/mail edges, remote same-machine parent_agent
-   links, and delivered shareable cross-machine Mail). Never mutates inputs. */
+   hops of `focusKey` (local edges, peer lineage and delivered shareable
+   cross-machine Mail). Never mutates inputs. */
 function filterPeerGraphByDepth(snapshot,focusKey,depth,fixture){
   if(!snapshot||!focusKey)return snapshot;
   const activeFixture=fixture||(root&&root.OrreryPeerFixture)||null;
@@ -636,6 +642,11 @@ function filterPeerGraphByDepth(snapshot,focusKey,depth,fixture){
     if(edge)connect(edge.a,edge.b);
   }
   for(const [key,agent] of agentByKey){
+    const party=crossMachineParent(agent);
+    if(party){
+      connect(byMachineName.get(party.machine_id)?.get(party.name),key);
+      continue;
+    }
     const parentName=typeof agent.parent_agent==='string'?agent.parent_agent.trim():'';
     if(!parentName||parentName===agent.name)continue;
     const mid=agent.machine_id||agent.mail_instance_id||(agent.party&&agent.party.mail_instance_id)||'';
@@ -849,17 +860,21 @@ function buildPeerGraphModel(snapshot,fixture){
     }
   }
   if(snapshot&&snapshot.synthetic===false){
+    const namesByMachine=new Map();
     for(const machine of machines){
-      if(machine.isLocal)continue;
       const members=agentsByMachine.get(machine.id)||[];
       const byName=new Map();
+      namesByMachine.set(machine.id,byName);
       for(const member of members){
         if(member.name&&!byName.has(member.name))byName.set(member.name,member);
       }
-      for(const child of members){
-        const parentName=typeof child.parent_agent==='string'?child.parent_agent.trim():'';
-        if(!parentName||parentName===child.name)continue;
-        const parent=byName.get(parentName);
+    }
+    for(const machine of machines){
+      for(const child of agentsByMachine.get(machine.id)){
+        const party=crossMachineParent(child);
+        if(machine.isLocal&&!party)continue;
+        const parentName=party?party.name:String(child.parent_agent||'').trim();
+        const parent=namesByMachine.get(party?.machine_id||machine.id)?.get(parentName);
         if(!parent||parent.party_key===child.party_key)continue;
         const pk=peerPairKey(parent.party_key,child.party_key);
         const [a,b]=parent.party_key.localeCompare(child.party_key)<=0
@@ -878,7 +893,7 @@ function buildPeerGraphModel(snapshot,fixture){
             count:0,
             latestTs:0,
             latestSubject:'',
-            crossMachine:false,
+            crossMachine:Boolean(party),
             isLocalOnly:false,
             isSpawn:true,
             parentKey:parent.party_key,
