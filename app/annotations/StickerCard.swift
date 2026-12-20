@@ -253,6 +253,15 @@ final class StickerText: NSTextView {
 }
 
 final class StickerCard {
+    static func creationLabel(_ seconds: Int64?) -> String? {
+        guard let seconds = seconds, (1...253402300799).contains(seconds) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier:"en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier:"Asia/Tokyo")
+        formatter.dateFormat = "MM/dd HH:mm"
+        return formatter.string(from:Date(timeIntervalSince1970:Double(seconds)))
+    }
+
     private static let nameFont: NSFont = {
         let base = NSFont.systemFont(ofSize:16,weight:.medium)
         guard let descriptor = base.fontDescriptor.withDesign(.serif) else { return base }
@@ -321,6 +330,9 @@ final class StickerCard {
             let relay = text("  ↪︎ via " + agent,12,0.65)
             name.append(ceil(name.size().width + relay.size().width) <= width-112
                         ? relay : text("\n↪︎ via " + agent,12,0.65))
+        }
+        if let stamp = Self.creationLabel(note.created) {
+            name.append(text("\n" + stamp,12,0.75))
         }
         heading = name
         headingWidth = width - (forwarded ? 112 : 144)

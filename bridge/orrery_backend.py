@@ -7839,6 +7839,8 @@ class StickerBridge:
             "question": body["question"],
             "detail": body["detail"],
         }
+        if "created" in body:
+            event["created"] = body["created"]
         if metadata:
             # Keep both Int64 fields out of JavaScript's floating-point JSON decoder.
             event["sync"] = _canonical(metadata)
@@ -7924,6 +7926,10 @@ async def sticker_display(request: web.Request) -> web.Response:
         fields.add("kind")
     else:
         fields.update({"sender", "request", "question", "detail"})
+        if "created" in body:
+            if type(body["created"]) is not int or not 0 < body["created"] <= 253402300799:
+                return web.json_response({"status": "invalid"})
+            fields.add("created")
         if "sync" in body:
             if not _sync_metadata(body["sync"]):
                 return web.json_response({"status": "invalid"})

@@ -330,6 +330,13 @@ body {
   color: rgba(255, 255, 255, 0.77);
 }
 
+.sticker-created {
+  display: block;
+  font: 500 12px/1.35 var(--font-mono);
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.75);
+}
+
 .sticker-relay {
   font-family: var(--font-sans);
   font-size: 12px;
