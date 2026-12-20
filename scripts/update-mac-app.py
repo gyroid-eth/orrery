@@ -22,13 +22,21 @@ MARK = "Contents/Resources/orrery-release"
 
 def release_tag(root):
     tags = subprocess.check_output(["git", "tag", "--merged", "HEAD", "--sort=-refname", "--list",
-                                    "[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]"], cwd=root, text=True)
+                                    "[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*"], cwd=root, text=True)
+    best = None
     for tag in tags.splitlines():
+        match = re.fullmatch(r"([0-9]{4})\.([0-9]{2})\.([0-9]{2})(?:\.([1-9][0-9]*))?", tag)
+        if not match:
+            continue
+        year, month, day, suffix = match.groups()
         try:
-            date.fromisoformat(tag.replace(".", "-"))
+            released = date(int(year), int(month), int(day))
         except ValueError:
             continue
-        return tag
+        key = (released, int(suffix or 0))
+        if best is None or key > best[0]:
+            best = (key, tag)
+    return best[1] if best else None
 
 
 def download(folder, tag, name):
