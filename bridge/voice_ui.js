@@ -50,21 +50,28 @@
     }
     availability.textContent=name?'Checking voice models…':'';
     try{
-      const response=await fetch('/telemetry/peer-snapshot',{cache:'no-store'});
-      if(!response.ok)throw Error();
-      const snapshot=await response.json();
-      const names=snapshot.configured&&!snapshot.synthetic?snapshot.machines
-        .filter(m=>m.isLocal===false&&m.peer_id).map(m=>m.peer_id):[];
+      let snapshot=peerLatestSnapshot;
+      if(!snapshot){
+        const response=await fetch('/telemetry/peer-snapshot',{cache:'no-store'});
+        if(!response.ok)throw Error();
+        snapshot=await response.json();
+      }
+      const peers=snapshot.configured&&!snapshot.synthetic?snapshot.machines
+        .filter(m=>m.isLocal===false&&m.peer_id):[];
       if(name!==destination)return;
-      machine.replaceChildren(new Option('This machine',''),...names.map(n=>new Option(n,n)));
-      if(name&&!names.includes(name)){
+      machine.replaceChildren(new Option('This machine',''),...peers.map(m=>{
+        const suffix=m.connection?.state==='offline'?' · offline':'';
+        return new Option(m.peer_id+suffix,m.peer_id);
+      }));
+      const paired=peers.some(m=>m.peer_id===name);
+      if(name&&!paired){
         const missing=new Option(name,name);
         missing.disabled=true;
         machine.add(missing);
         availability.textContent='Machine not paired';
       }
       machine.value=name;
-      if(!name||!names.includes(name))return;
+      if(!paired)return;
       const data=await peerStatus(name);
       if(name!==destination)return;
       const label=ok=>ok?'installed':'not installed';
