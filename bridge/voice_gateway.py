@@ -218,8 +218,7 @@ async def session(ws, *, cpu=False):
     args = ["--profile", "CPU-Light"] if cpu else []
     process = await asyncio.create_subprocess_exec(
         sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL)
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + IDLE_SECONDS
     ready = awaiting_install = False

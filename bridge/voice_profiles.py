@@ -260,6 +260,9 @@ def launch(profile):
         return
     python, env = setup.runtime(setup.environment(ROOT, profile), profile)
     emit(loading=profile)
+    # Only setup diagnostics belong in the backend log. The recognizer handles private audio.
+    with open(os.devnull, "wb") as sink:
+        os.dup2(sink.fileno(), 2)
     os.execve(python, [python, "-B", "-s", str(Path(__file__).resolve()), "worker", "--profile", profile], env)
 
 
@@ -305,14 +308,20 @@ def main(argv=None):
             launch(profile)
         else:
             worker(profile)
-    except UnsafeCache:
+    except Exception as exc:
         if args.action == "install":
             raise
-        emit(error="Voice cache verification failed · Use text")
-    except Exception:
-        if args.action == "install":
-            raise
-        emit(error="Voice setup failed · Check storage and network, then retry")
+        message = "Voice setup failed · Check storage and network, then retry"
+        if isinstance(exc, UnsafeCache):
+            message = "Voice cache verification failed · Use text"
+        if args.action == "launch":
+            print(f"[orrery voice setup] {profile} {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            if isinstance(exc, subprocess.CalledProcessError) and exc.output:
+                detail = exc.output.decode(errors="replace").strip()
+                print(detail, file=sys.stderr, flush=True)
+                if "ensurepip" in detail:
+                    message = "Voice setup needs uv or Python venv with ensurepip"
+        emit(error=message)
     finally:
         os.umask(old)
 

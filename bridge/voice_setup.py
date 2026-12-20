@@ -226,7 +226,8 @@ def build(folder, profile, progress):
     # Keep interrupted builds separate. Never remove or reuse a previous attempt.
     partial = Path(tempfile.mkdtemp(prefix=folder.name + "-", suffix=".partial", dir=folder.parent))
     python = partial / "bin" / "python"
-    uv = shutil.which("uv")
+    # Match start-cockpit.sh when a desktop launch omits the user bin directory.
+    uv = shutil.which("uv") or shutil.which(str(Path.home() / ".local" / "bin" / "uv"))
     if uv:
         create = [uv, "--no-config", "venv", "--no-project", "--no-python-downloads", "--python", str(BASE), str(partial)]
         install = [uv, "--no-config", "pip", "install", "--python", str(python), "--link-mode", "copy"]
@@ -238,7 +239,8 @@ def build(folder, profile, progress):
         if not uv:
             env["PIP_CONFIG_FILE"] = os.devnull
         progress("Creating private environment")
-        subprocess.run(create, env=env, cwd=cwd, check=True, stdout=subprocess.DEVNULL, timeout=120)
+        subprocess.run(create, env=env, cwd=cwd, check=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, timeout=120)
         private(partial)
         owned(partial / "bin", True)
         if python.is_symlink():

@@ -1167,6 +1167,26 @@ def test_static_environment_guard(tmp_path, monkeypatch, change):
     assert folder.is_dir()
 
 
+@pytest.mark.parametrize("reason", ["fixture venv error", "ensurepip is not available"])
+def test_cuda_setup_user_uv_and_failure_log(tmp_path, monkeypatch, capsys, reason):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setattr(voice_profiles, "ROOT", tmp_path / "voice")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    uv = tmp_path / ".local" / "bin" / "uv"
+    uv.parent.mkdir(parents=True)
+    uv.write_text(f"#!/bin/sh\necho '{reason}'\nexit 17\n")
+    uv.chmod(0o700)
+
+    voice_profiles.main(["launch", "--profile", "CUDA"])
+    out, err = capsys.readouterr()
+    assert "CalledProcessError" in err and reason in err and str(uv) in err
+    assert "--no-config" in err and "venv" in err
+    assert reason not in out and str(tmp_path) not in out
+    message = json.loads(out.splitlines()[-1])["error"]
+    assert ("ensurepip" in message) == ("ensurepip" in reason)
+
+
 @pytest.mark.parametrize("uv", [None, "/opt/bin/uv"])
 def test_isolated_installer(tmp_path, monkeypatch, uv):
     import shutil
@@ -1227,6 +1247,7 @@ def test_cancel_setup_releases_descendant_lock(monkeypatch, tmp_path):
         lock = tmp_path / "installer.lock"
         spawn = asyncio.create_subprocess_exec
         async def fixture(*args, **kwargs):
+            assert kwargs.get("stderr") is None  # Setup diagnostics reach the backend log.
             child = """import fcntl,sys,time
 lock=open(sys.argv[1],'w')
 fcntl.flock(lock,fcntl.LOCK_EX)
