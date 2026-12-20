@@ -265,6 +265,16 @@ See [Voice conversation (Live dock)](docs/en/voice.md) for setup, model download
 
 No Claude or ChatGPT subscription is required—you can start with **OpenCode Go, DeepSeek, or a local LLM** alone.
 
+| Recommended tools (optional) | What you can do |
+| --- | --- |
+| [Cua Driver](docs/en/computer-use.md) | With **View**, agents can see your screen. With **Control**, they can also click and type. |
+| [ego lite](docs/en/screen-and-browser-setup.md) | Give agents a dedicated browser with separate profiles for signed-in and signed-out browsing. |
+| [Chrome / Chromium](docs/en/delegation.md#the-default-browser-for-dsh-and-hermes) | Use **Temporary Chrome** to check sites in a temporary profile without your usual cookies. |
+| [Chrome / Brave / Edge](docs/en/dashboard.md#browser) | Allow **My Browser** to connect to your everyday browser so agents can use sites where you're already signed in. |
+| [Tailscale](docs/en/mobile.md) | Check agents' progress and send instructions from your phone while away from your computer. |
+
+For **Temporary Chrome** on Windows, install Node.js and either Chrome or Chromium inside WSL2. Install Cua Driver, ego lite, and the browser you use for **My Browser** on Windows itself.
+
 ---
 
 ## Get started
