@@ -1130,24 +1130,29 @@
     color:var(--ink);font:12px/1.5 var(--rail-sans);padding:6px 0}
   #voiceFacts strong{color:var(--amber);font-weight:500}
   #voiceFacts div+div{margin-top:7px}
-  #voiceDock:not([hidden]){display:flex;flex-direction:column;gap:var(--oc-head-gap);min-width:0;min-height:0;
-    padding:10px var(--oc-pane-pad);margin:0 0 var(--oc-head-gap);border:1px solid rgb(var(--theme-ink-rgb)/.15);
-    background:radial-gradient(ellipse 60% 150% at 43% 120%,rgb(var(--theme-accent-rgb)/.10),transparent),
-      linear-gradient(155deg,color-mix(in srgb,var(--ink) 10%,var(--panel-2)),var(--panel-2) 75%);
-    box-shadow:inset 0 1px rgb(var(--theme-ink-rgb)/.07),0 4px 16px #0002;
-    color:var(--amber);border-radius:16px;font:13px var(--rail-sans);container-type:inline-size}
-  #voiceDock[data-speaking]{cursor:pointer}
-  #voiceSession{min-width:0;min-height:0}
-  #voiceLine,#voiceState{display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0}
-  #voiceState{flex-wrap:wrap;overflow-wrap:anywhere;row-gap:0;flex:1}
+  /* Only the controls share the footer row. Notices and setup keep the full width. */
+  .prompt-footer:has(#voiceDock:not([hidden])){flex-wrap:wrap;container-type:inline-size}
+  .prompt-footer:has(#voiceDock:not([hidden])) .prompt-meta{flex:1 1 0;max-width:max-content;min-width:42px}
+  #voiceDock:not([hidden]),#voiceSession:not([hidden]){display:contents}
+  #voiceDock{color:var(--amber);font:13px var(--rail-sans)}
+  #voiceSetup,#voiceDetails,#voiceCaption{order:2;flex:1 0 100%}
+  #voiceDock[data-speaking] #voiceLine{cursor:pointer}
+  #voiceLine,#voiceState{display:flex;align-items:center;gap:6px;min-width:0}
+  #voiceLine{margin-left:auto;padding-inline:8px;border-inline:1px solid var(--hair)}
+  #voiceState{flex:none;overflow-wrap:anywhere}
+  #voiceStatus{width:60px;line-height:16px}
+  #voiceLine:has(#voiceStatus[data-long]){flex-wrap:wrap}
+  #voiceStatus[data-long]{width:auto;max-width:170px}
+  #voicePlayback{display:grid;place-items:center;width:34px;flex:none}
+  #voiceLine #voiceProfile{display:none}
   #voiceModes{display:flex;flex:none;border-radius:10px;background:var(--panel);padding:2px}
   #voiceModes button{display:grid;place-items:center;background:none;color:var(--ink-dim);border:none;
     width:30px;height:30px;border-radius:8px;padding:0;cursor:pointer}
   #voiceModes svg{width:17px;height:17px;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.7;fill:none}
   #voiceModes button[aria-pressed=true]{color:var(--amber);background:rgb(var(--theme-accent-rgb)/.12)}
-  #voiceDock[data-converse]:not([hidden]){color:#8ce0cc;border-color:#8ce0cc55;background:linear-gradient(120deg,#294039,#171e23)}
+  #voiceDock[data-converse]{color:#8ce0cc}
+  html[data-color-theme="light"] #voiceDock[data-converse]{color:#116757}
   #voiceDock[data-converse] #voiceTalk{color:inherit;background:#8ce0cc22}
-  #voiceDock[data-converse] #voiceStatus{color:inherit}
   @media(prefers-reduced-motion:no-preference){
     #voiceModes button[aria-pressed=true]{animation:voice-key-in 190ms ease-out}
     @keyframes voice-key-in{from{transform:scale(.85);opacity:.6}65%{transform:scale(1.05)}to{transform:none;opacity:1}}
@@ -1176,17 +1181,25 @@
   #voiceDock button[hidden]{display:none}
   #voiceCaption{text-align:center;color:var(--ink);font:18px/1.4 var(--serif);max-height:4.2em;overflow:auto;overflow-wrap:anywhere}
   #voiceCaption:empty{display:none}
-  #voiceWave{display:block;width:100%;height:52px}
-  @container(max-width:365px){
-    #voiceLine,#voiceState{gap:2px;font-size:11px}
-    #voiceProfile{display:none}
+  #voiceWave{display:block;width:90px;height:28px;min-width:32px}
+  @container(max-width:610px){
+    #voiceLine{order:1;flex:1 0 100%;border:0;padding:0;gap:4px}
+    #voicePlayback{margin-left:auto}
+  }
+  @container(max-width:420px){
+    #voiceLine,#voiceState{gap:3px;font-size:11px}
     #voiceModes button{width:26px;height:28px}
-    #voiceLine #voiceLanguage{min-width:43px;gap:1px}
-    #voiceInfo{font-size:10px;gap:3px}
-    #voiceLanguage{padding:0 3px}
+    #voiceLine #voiceLanguage{min-width:43px;gap:1px;padding:0 3px}
     #voiceLine .oc-btn{--oc-size:28px}
+    #voicePlayback{width:28px}
     #voiceCaption{font-size:16px}
-    #voiceWave{height:42px}
+    #voiceStatus{width:51px;min-width:0}
+  }
+  @container(max-width:345px){
+    #voiceWave{width:48px}
+  }
+  @container(max-width:318px){
+    #voiceLine{flex-wrap:wrap}
   }
   #voiceStart svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
   .termstage{position:absolute;left:0;right:0;top:40px;bottom:var(--prompt-height);z-index:1}
@@ -1229,23 +1242,16 @@
   #voiceFold[hidden],#voiceFold[aria-expanded=true] svg:first-child,#voiceFold[aria-expanded=false] svg:last-child{display:none}
   #voiceFold{flex:none;color:var(--ink);background:var(--panel);border-radius:9px}
   #voiceFold svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-  #voiceDock[data-converse] #voiceLine{flex:1;min-width:0}
-  #voiceDock[data-converse] #voiceWave{height:32px;width:0;flex:1;min-width:0;margin:0}
-  #voiceDock[data-converse] #voiceProfile{display:none}
-  #voiceDock[data-converse]+.prompt-card{--prompt-card-inset:var(--oc-pane-pad);padding-inline:calc(var(--prompt-card-inset) + 1px);padding-bottom:11px}
-  #voiceDock[data-converse] #voiceState{flex:0 1 auto}
-  #voiceDock[data-folded]{margin-bottom:0;border-bottom:0;border-radius:16px 16px 0 0}
-  #voiceDock[data-folded]+.prompt-card{background:linear-gradient(120deg,#294039,#171e23);border:1px solid #8ce0cc55;
-    border-radius:0 0 16px 16px;border-top-color:var(--hair);padding:var(--oc-head-gap) var(--oc-pane-pad) 10px}
-  #voiceDock[data-folded]+.prompt-card #promptInput:placeholder-shown:not(:focus){position:absolute;opacity:0;pointer-events:none;width:calc(100% - 2 * var(--oc-pane-pad));top:0}
-  #voiceDock[data-converse]+.prompt-card #voiceStart{display:none}
-  #voiceDock[data-folded]+.prompt-card .prompt-send-actions:not(:has(#promptSend[data-ready])){display:none}
-  #voiceDock[data-folded]+.prompt-card #promptClip{margin-left:auto}
-  #voiceDock[data-folded]+.prompt-card .prompt-send-actions{margin-left:0}
-  #voiceDock[data-converse]+.prompt-card .prompt-meta{flex-shrink:1;min-width:0}
+  .prompt-card:has(#voiceDock[data-folded]) #promptInput:placeholder-shown:not(:focus){
+    position:absolute;opacity:0;pointer-events:none;width:calc(100% - 2 * var(--prompt-card-inset));top:0}
+  .prompt-footer:has(#voiceDock:not([hidden])) #voiceStart{display:none}
+  .prompt-footer:has(#voiceDock[data-folded]) .prompt-send-actions:not(:has(#promptSend[data-ready])){display:none}
+  @container(min-width:611px){
+    #voiceDock:not([hidden]):has(#voiceSession:not([hidden])) + .prompt-send-actions{margin-left:0}
+  }
   @media(prefers-reduced-motion:no-preference){
-    #voiceDock[data-folded]+.prompt-card{animation:voice-fold-in 180ms ease-out}
-    #voiceDock[data-converse]:not([data-folded])+.prompt-card #promptInput{animation:voice-fold-in 180ms ease-out}
+    .prompt-card:has(#voiceDock[data-folded]){animation:voice-fold-in 180ms ease-out}
+    .prompt-card:has(#voiceDock[data-converse]:not([data-folded])) #promptInput{animation:voice-fold-in 180ms ease-out}
     @keyframes voice-fold-in{from{transform:translateY(4px);opacity:.5}}
   }
   .prompt-send-actions{display:flex;align-items:center;gap:5px;flex:none;margin-left:auto}
@@ -2316,55 +2322,6 @@
           <div class="stage-empty" id="stageEmpty">waiting for ORRERY backend…<br>start <b>orrery_backend.py</b> on :8791</div>
         </div>
         <div class="promptbar">
-          <div id="voiceDock" hidden>
-            <div id="voiceSetup" hidden role="group" aria-labelledby="voiceNote">
-              <span id="voiceNote"></span>
-              <button id="voiceCancel" type="button" class="oc-btn oc-btn--quiet oc-btn--l">Cancel</button>
-              <button id="voiceProceed" type="button" class="oc-btn oc-btn--primary oc-btn--l">Install &amp; Start</button>
-            </div>
-            <div id="voiceSession">
-            <div id="voiceLine">
-              <div id="voiceModes" role="group" aria-label="Voice mode">
-                <button id="voiceDict" type="button" title="Dictation" aria-label="Dictation" aria-pressed="true">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13M3 10h9M3 15h5M11 20l1-4 8-8 3 3-8 8z"/></svg>
-                </button>
-                <button id="voiceTalk" type="button" title="Converse · Send and speak replies" aria-label="Converse · Send and speak replies" aria-pressed="false">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h15v9H8l-5 4zM11 17h5l5 4V9"/></svg>
-                </button>
-              </div>
-              <div id="voiceState">
-                <span id="voiceStatus" role="status"></span>
-                <button id="voiceInfo" type="button" title="Model and package details" aria-label="Model and package details" aria-controls="voiceDetails" aria-expanded="false" hidden>
-                  <span id="voiceProfile"></span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 10v7M12 6v2"/></svg>
-                </button>
-              </div>
-              <div id="voicePicker">
-                <button id="voiceLanguage" type="button" aria-controls="voiceOptions" aria-expanded="false">
-                  <span id="voiceCode"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
-                </button>
-                <div id="voiceOptions" hidden role="group" aria-label="Transcription language">
-                  <button type="button" data-language="ja" title="Japanese" aria-label="Japanese">JA · Japanese</button>
-                  <button type="button" data-language="en" title="English" aria-label="English">EN · English</button>
-                  <button type="button" data-language="auto" title="Detect language" aria-label="Automatic detection">Auto</button>
-                </div>
-              </div>
-            <button id="voiceAuto" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Auto-send" aria-label="Auto-send" aria-pressed="false">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 9-18 9 3-9zM6 12h15"/></svg>
-            </button>
-            <button id="voicePlay" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Read original replies aloud, including in Demo" aria-label="Read original replies aloud, including in Demo" aria-pressed="false">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM15 8q4 4 0 8M18 5q7 7 0 14"/></svg>
-            </button>
-            <button id="voiceStop" type="button" class="oc-btn oc-btn--primary oc-btn--l" title="Interrupt reply" aria-label="Interrupt reply" hidden>■</button>
-            <button id="voiceClose" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Close voice" aria-label="Close voice">×</button>
-            </div>
-            <canvas id="voiceWave" width="1120" height="104" aria-hidden="true"></canvas>
-            <div id="voiceCaption" aria-live="polite"></div>
-            </div>
-            <div id="voiceDetails" hidden>
-              <div id="voiceFacts"></div>
-            </div>
-          </div>
           <div class="prompt-card">
             <textarea id="promptInput" rows="1" placeholder="Write a message" aria-label="Message draft" title="Enter to send. Shift+Enter for a new line. Up for history. / for skills. @ for recipients. Esc to stop."></textarea>
             <ul class="prompt-attachments" id="promptFiles" aria-label="Attachments" hidden></ul>
@@ -2379,6 +2336,57 @@
               <button id="voiceStart" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Start voice" aria-label="Start voice" aria-pressed="false">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3"/></svg>
               </button>
+              <div id="voiceDock" hidden>
+                <div id="voiceSetup" hidden role="group" aria-labelledby="voiceNote">
+                  <span id="voiceNote"></span>
+                  <button id="voiceCancel" type="button" class="oc-btn oc-btn--quiet oc-btn--l">Cancel</button>
+                  <button id="voiceProceed" type="button" class="oc-btn oc-btn--primary oc-btn--l">Install &amp; Start</button>
+                </div>
+                <div id="voiceSession">
+                  <div id="voiceLine">
+                    <div id="voiceModes" role="group" aria-label="Voice mode">
+                      <button id="voiceDict" type="button" title="Dictation" aria-label="Dictation" aria-pressed="true">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13M3 10h9M3 15h5M11 20l1-4 8-8 3 3-8 8z"/></svg>
+                      </button>
+                      <button id="voiceTalk" type="button" title="Converse · Send and speak replies" aria-label="Converse · Send and speak replies" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h15v9H8l-5 4zM11 17h5l5 4V9"/></svg>
+                      </button>
+                    </div>
+                    <canvas id="voiceWave" width="180" height="56" aria-hidden="true"></canvas>
+                    <div id="voiceState">
+                      <span id="voiceStatus" role="status"></span>
+                      <button id="voiceInfo" type="button" title="Model and package details" aria-label="Model and package details" aria-controls="voiceDetails" aria-expanded="false" hidden>
+                        <span id="voiceProfile"></span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 10v7M12 6v2"/></svg>
+                      </button>
+                    </div>
+                    <div id="voicePlayback">
+                      <button id="voicePlay" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Read original replies aloud, including in Demo" aria-label="Read original replies aloud, including in Demo" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM15 8q4 4 0 8M18 5q7 7 0 14"/></svg>
+                      </button>
+                      <button id="voiceStop" type="button" class="oc-btn oc-btn--primary oc-btn--l" title="Interrupt reply" aria-label="Interrupt reply" hidden>■</button>
+                    </div>
+                    <div id="voicePicker">
+                      <button id="voiceLanguage" type="button" aria-controls="voiceOptions" aria-expanded="false">
+                        <span id="voiceCode"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+                      </button>
+                      <div id="voiceOptions" hidden role="group" aria-label="Transcription language">
+                        <button type="button" data-language="ja" title="Japanese" aria-label="Japanese">JA · Japanese</button>
+                        <button type="button" data-language="en" title="English" aria-label="English">EN · English</button>
+                        <button type="button" data-language="auto" title="Detect language" aria-label="Automatic detection">Auto</button>
+                      </div>
+                    </div>
+                    <button id="voiceAuto" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Auto-send" aria-label="Auto-send" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 9-18 9 3-9zM6 12h15"/></svg>
+                    </button>
+                    <button id="voiceClose" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Close voice" aria-label="Close voice"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M3 13L13 3" stroke="currentColor" stroke-width="1.6"/></svg></button>
+                  </div>
+                  <div id="voiceCaption" aria-live="polite"></div>
+                </div>
+                <div id="voiceDetails" hidden>
+                  <div id="voiceFacts"></div>
+                </div>
+              </div>
               <div class="prompt-send-actions">
                 <button class="oc-btn oc-btn--l" id="promptSendOptions" type="button"
                         title="Send options" aria-label="Send options" aria-expanded="false" aria-controls="promptSendMenu" hidden>
@@ -4651,7 +4659,7 @@ function resetHead(){
   scrBadge.title=scrBadge.ariaLabel='offline';
   paintPaneHeading(scrName.closest('.pane-heading'),null,'offline');
   paintClaimToggle();paintGhosttyAction();
-  if(!activeId&&!activeRemoteTab()){promptTarget.textContent='—';setPromptAvatar(null);refreshComposerVocabulary();}
+  if(!activeId&&!activeRemoteTab()){promptTarget.textContent=promptTarget.title='—';setPromptAvatar(null);refreshComposerVocabulary();}
 }
 function refreshHeaderStats(){
   if(paneCountEl)paneCountEl.textContent=panes.size;
@@ -5820,7 +5828,7 @@ function paintPendingSession(session){
   paintPaneHeading(scrName.closest('.pane-heading'),session,'connecting');
   paintClaimToggle();paintGhosttyAction();
   if(sessChip)sessChip.textContent=session;
-  promptTarget.textContent='—';setPromptAvatar(null);refreshComposerVocabulary();
+  promptTarget.textContent=promptTarget.title='—';setPromptAvatar(null);refreshComposerVocabulary();
   paintTerminalActions();
 }
 function blurTerminalFocus(){
@@ -6307,7 +6315,7 @@ function setActive(paneId,mode='auto',{forceFocus=false}={}){
   // new baseline. Keep fit for actual stage/layout changes only.
   if(!alreadyVisibleInSplit)queueStageFit();
   focusTerminalPreservingScroll(p,scrollState,{forceFocus});
-  promptTarget.textContent=p.session;
+  promptTarget.textContent=promptTarget.title=p.session;
   hideRefusalNotice();
   setPromptAvatar(localPortraitUrl(p.session,{v:3}),p.session);
   refreshComposerVocabulary();
@@ -6779,7 +6787,7 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
     scrName.textContent=name;scrPath.textContent='';scrBadge.textContent='';
     scrBadge.title=scrBadge.ariaLabel='';
     paintPaneHeading(scrName.closest('.pane-heading'),name,'live');
-    promptTarget.textContent='—';setPromptAvatar(null);
+    promptTarget.textContent=promptTarget.title='—';setPromptAvatar(null);
     refreshComposerVocabulary();refreshHeaderStats();
     focusPaneWindow(name);
     if(reader){
@@ -6821,7 +6829,7 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
     // The composer keys off activeId, so sending is already refused here, but
     // leaving the old session in the target line still reads as a live aim at
     // an agent the user did not pick.
-    promptTarget.textContent='—';setPromptAvatar(null);
+    promptTarget.textContent=promptTarget.title='—';setPromptAvatar(null);
     refreshComposerVocabulary();
     refreshHeaderStats();
     showOfflineHint(name);
@@ -13524,7 +13532,7 @@ function focusRemoteTab(key,{forceFocus=false,openReader=false,keepSplit=false}=
   tiles.forEach(el=>el.classList.remove('sel'));
   syncRemoteRosterSelection();
   paintRemoteHead(tab);
-  promptTarget.textContent=tab.key;
+  promptTarget.textContent=promptTarget.title=tab.key;
   setPromptAvatar(remotePortraitUrl(tab),tab.name,localPortraitUrl(tab.name,{v:4,hi:true}));
   hideRefusalNotice();
   refreshComposerVocabulary();
