@@ -17913,8 +17913,16 @@ async function reconcileStickers(target){
   try{
     const stored=await invoke('sticker_sync',{action:'scan',key:null});
     stickerTrace('scan-invoke',undefined,'accepted');
+    // Only Windows emits this one-shot batch. No card text or reply pins cross the socket.
+    const legacy=Array.isArray(stored)&&stored.find(entry=>entry.legacy)?.legacy;
+    if(legacy){
+      const closed=await stickerSync('legacy',legacy);
+      if(target!==socket)return;
+      await invoke('sticker_sync',{action:'legacy',key:JSON.stringify(Array.isArray(closed)?closed:[])});
+    }
     if(Array.isArray(stored))await flushStickerReceipts();
-    for(const {key,sync} of stored||[]){
+    for(const {key,sync,legacy} of stored||[]){
+      if(legacy)continue;
       if(target!==socket)return;
       const status=await stickerSync('check',sync);
       if(target!==socket)return;

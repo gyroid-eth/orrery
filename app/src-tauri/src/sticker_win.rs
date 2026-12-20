@@ -47,6 +47,7 @@ struct StickerWinInner {
     // Serialize creation and append until the webview acknowledges layout.
     show_gate: Mutex<()>,
     restore: Once,
+    legacy: Mutex<Option<(Vec<Value>, mpsc::Sender<Value>)>>,
     deferred: Mutex<HashMap<String, ShowRequest>>,
     receipts: Mutex<Vec<Value>>,
     pending_shows: Mutex<HashMap<String, (String, mpsc::Sender<Value>)>>,
@@ -63,6 +64,7 @@ impl StickerWinState {
                 pending_replies: Mutex::new(HashMap::new()),
                 show_gate: Mutex::new(()),
                 restore: Once::new(),
+                legacy: Mutex::new(None),
                 deferred: Mutex::new(HashMap::new()),
                 receipts: Mutex::new(Vec::new()),
                 pending_shows: Mutex::new(HashMap::new()),
@@ -75,6 +77,54 @@ impl StickerWinState {
 impl Default for StickerWinState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+// Pre-sync snapshots contain a display nonce, not the Mail request ID.
+// Only the local composer route identifies the sender across restarts.
+fn legacy_probe(request: &ShowRequest) -> Option<Value> {
+    let [item] = request.items.as_slice() else { return None };
+    if request.sync.is_some() || request.verified_peer || item.forwarded_from.is_some()
+        || item.event_id.as_deref() != Some("sticker:moment:v1") {
+        return None;
+    }
+    let route: Vec<Value> = serde_json::from_str(request.reply_route.as_deref()?).ok()?;
+    let sender = route.get(2)?.as_u64()?;
+    if !(1..=9_007_199_254_740_991).contains(&sender) {
+        return None;
+    }
+    Some(json!({"name": request.agent.as_ref()?, "instance": route.get(1)?.as_str()?,
+                "sender": sender, "received": item.event_time.as_ref()?}))
+}
+
+fn restore_legacy(request: &ShowRequest, closed: Option<&Value>) -> bool {
+    let Some(probe) = legacy_probe(request) else { return true };
+    !closed.and_then(Value::as_array).is_some_and(|items| items.contains(&probe))
+}
+
+#[cfg(test)]
+mod legacy_restore_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_restore_only_skips_confirmed_local_cards() {
+        let mut request = validate_request(&json!({
+            "requestId":"s123","agent":"BlueOak","replyReady":true,
+            "replyRoute":json!(["BlueOak","instance",42,1,"codex","%1","$1",1]).to_string(),
+            "items":[{"id":"s123","text":"Question","eventID":"sticker:moment:v1",
+                      "eventTime":"2026-12-18T01:28:32.057Z"}]
+        })).unwrap();
+        let probe = legacy_probe(&request).unwrap();
+        assert_eq!(probe, json!({"name":"BlueOak","instance":"instance","sender":42,
+                                 "received":"2026-12-18T01:28:32.057Z"}));
+        assert!(restore_legacy(&request, None));
+        assert!(restore_legacy(&request, Some(&json!([]))));
+        assert!(!restore_legacy(&request, Some(&json!([probe]))));
+        request.verified_peer = true;
+        assert!(restore_legacy(&request, Some(&json!([probe]))));
+        request.verified_peer = false;
+        request.reply_route = None;
+        assert!(restore_legacy(&request, Some(&json!([probe]))));
     }
 }
 
@@ -1001,6 +1051,14 @@ pub async fn sticker_sync(
     main_cockpit_origin(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = state_of(&app);
+        if action == "legacy" {
+            let closed: Value = serde_json::from_str(&key.ok_or("missing result")?)
+                .map_err(|_| "invalid legacy result")?;
+            if let Some((_, tx)) = lock(&state.inner.legacy)?.take() {
+                let _ = tx.send(closed);
+            }
+            return Ok(Vec::new());
+        }
         if action == "receipts" && key.is_none() {
             return Ok(lock(&state.inner.receipts)?.clone());
         }
@@ -1026,7 +1084,12 @@ pub async fn sticker_sync(
                 .chain(visible.iter().map(|(_, _, sync)| sync)) {
                 entries.insert(sync["key"].to_string(), sync.to_string());
             }
-            return Ok(entries.into_iter().map(|(key, sync)| json!({"key":key,"sync":sync})).collect());
+            let mut scan: Vec<_> = entries.into_iter()
+                .map(|(key, sync)| json!({"key":key,"sync":sync})).collect();
+            if let Some((probes, _)) = lock(&state.inner.legacy)?.as_ref() {
+                scan.push(json!({"legacy":probes}));
+            }
+            return Ok(scan);
         }
         let key: Value = serde_json::from_str(&key.ok_or("missing key")?).map_err(|_| "invalid key")?;
         if !crate::sticker_model::valid_sync_key(&key) || !matches!(action.as_str(), "close" | "restore") {
@@ -1097,8 +1160,23 @@ pub async fn sticker_registration_token(
             if let Ok(mut deferred) = state.inner.deferred.lock() {
                 deferred.extend(synced.into_iter().map(|r| (r.request_id.clone(), r)));
             }
+            let probes: Vec<_> = requests.iter().filter_map(legacy_probe).collect();
+            let (tx, rx) = mpsc::channel();
+            if !probes.is_empty() {
+                if let Ok(mut batch) = state.inner.legacy.lock() {
+                    *batch = Some((probes, tx));
+                }
+            }
             tauri::async_runtime::spawn_blocking(move || {
+                // An old cockpit, missing registration or unavailable Mail must
+                // never strand the replay. Keep every encrypted file on disk:
+                // this lookup cannot prove ownership of a Mail request ID.
+                let closed = rx.recv_timeout(Duration::from_secs(6)).ok();
+                if let Ok(mut batch) = state_of(&app).inner.legacy.lock() {
+                    batch.take();
+                }
                 for request in requests {
+                    if !restore_legacy(&request, closed.as_ref()) { continue; }
                     let _ = show_request(app.clone(), window.clone(), request, true, None);
                 }
             });

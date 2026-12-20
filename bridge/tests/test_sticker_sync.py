@@ -16,6 +16,58 @@ from test_sticker_delivery import BRIDGE, FakePeer, register_main, secrets_hex, 
 import orrery_backend as ob
 
 
+@pytest.mark.parametrize("state", ["dismissed", "replied", "answered", "pending", "unknown"])
+def test_legacy_restore_requires_one_confirmed_local_resolution(tmp_path, monkeypatch, state):
+    import sqlite3
+    path = tmp_path / "fixture.db"
+    monkeypatch.setattr(ob, "MAIL_DB", path)
+    probe = dict(name="BlueOak", instance="local", sender=42, received="2026-12-18T01:28:32.057Z")
+    assert ob.legacy_closed([probe]) == []
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE mail_instances(id,instance_id);
+            INSERT INTO mail_instances VALUES(1,'local');
+            CREATE TABLE sticker_requests(origin_instance,sender_id,sender_name,created,state,resolved);
+        """)
+        add = """INSERT INTO sticker_requests VALUES('local',42,'BlueOak',
+            unixepoch('2026-12-18T01:28:31Z'),?,unixepoch('2026-12-19'))"""
+        db.execute(add, (state,))
+        db.commit()
+        expected = [probe] if state in ("dismissed", "replied", "answered") else []
+        assert ob.legacy_closed([probe]) == expected
+        for change in (dict(sender=43), dict(instance="other"), dict(name="Other"),
+                       dict(received="bad"), dict(received="2026-12-19T01:28:32.057Z")):
+            assert ob.legacy_closed([{**probe, **change}]) == []
+        db.execute(add, ("pending",))
+        db.commit()
+        assert ob.legacy_closed([probe]) == []
+        db.execute("UPDATE sticker_requests SET created=created-60 WHERE state='pending'")
+        db.commit()
+        assert ob.legacy_closed([probe]) == []
+
+
+def test_legacy_batch_only_checked_by_registered_main(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ob, "legacy_closed", lambda probes: calls.append(probes) or probes)
+
+    async def scenario():
+        bridge = ob.StickerBridge(1234)
+        peer = FakePeer()
+        payload = dict(action="legacy", sync=[{"sender": 42}], ticket="one")
+        await bridge.sync_request(peer, payload)
+        assert not peer.sent
+        bridge._mains.add(peer)
+        await bridge.sync_request(peer, payload)
+        assert peer.sent[-1]["status"] == [] and not calls
+        bridge._sync_enabled = True
+        await bridge.sync_request(peer, payload)
+        assert calls == [payload["sync"]]
+        assert peer.sent[-1] == {"type": "sticker-sync-result", "ticket": "one", "status": payload["sync"]}
+        bridge._mains.clear()
+
+    asyncio.run(scenario())
+
+
 KEY = dict(origin_instance="instance-1", sender_id=12, request_id="req-1")
 SYNC = dict(key=KEY, revision=2**63-1)
 
@@ -585,5 +637,21 @@ let status='pending',receipts=[];
   assert.equal(watchedStickers.size,1);
   await recheckStickers();
   assert.equal(watchedStickers.size,0);
+  const legacy=[{name:'BlueOak',instance:'local',sender:42,received:'2026-12-18T01:28:32.057Z'}];
+  const results=[];
+  appInvoke=()=>async(_,args)=>{
+    if(args.action==='scan')return [{legacy}];
+    if(args.action==='legacy')results.push(JSON.parse(args.key));
+    return [];
+  };
+  socket={readyState:1,send(raw){
+    const m=JSON.parse(raw);
+    if(m.type==='sticker-trace')return;
+    assert.equal(m.action,'legacy');assert.deepEqual(m.sync,legacy);
+    stickerChecks.get(m.ticket)(status);
+  }};
+  status=legacy;await reconcileStickers(socket);
+  status='unknown';await reconcileStickers(socket);
+  assert.deepEqual(results,[legacy,[]]);
 })().catch(e=>{console.error(e);process.exit(1)});
 """], check=True)

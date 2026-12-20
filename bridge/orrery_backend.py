@@ -7361,6 +7361,43 @@ def _sync_metadata(value):
             and _sync_key(value["key"]) and _positive_id(value["revision"]))
 
 
+def legacy_closed(probes):
+    """Match old Windows delivery times without exposing ledger contents to the page."""
+    if (os.environ.get("AGENTSTACK_RUNTIME_MODE") == "fresh"
+            or not isinstance(probes, list) or not 0 < len(probes) <= 128):
+        return []
+    closed = []
+    try:
+        with contextlib.closing(mail_connection()) as db:
+            db.execute("BEGIN")
+            for probe in probes:
+                if (not isinstance(probe, dict) or set(probe) != {"instance", "sender", "name", "received"}
+                        or not _positive_id(probe["sender"])
+                        or not all(isinstance(probe[k], str) and 0 < len(probe[k]) <= 64
+                                   for k in ("instance", "name", "received"))):
+                    return []
+                received = datetime.strptime(probe["received"], "%Y-%m-%dT%H:%M:%S.%fZ")
+                second = int(received.replace(tzinfo=timezone.utc).timestamp())
+                # Mail's five-second display deadline bounds the usual delivery
+                # lag. Refuse nearby competing deliveries, even if both closed.
+                rows = db.execute("""
+                    SELECT s.created, s.state, s.resolved FROM sticker_requests s
+                    JOIN mail_instances m ON m.id=1 AND m.instance_id=s.origin_instance
+                    WHERE s.origin_instance=? AND s.sender_id=? AND s.sender_name=?
+                      AND (s.created BETWEEN ? AND ? OR s.state='pending') LIMIT 2
+                """, (probe["instance"], probe["sender"], probe["name"], second-10, second+10)).fetchall()
+                if len(rows) != 1:
+                    continue
+                created, state, resolved = rows[0]
+                if (state in ("dismissed", "replied", "answered")
+                        and type(created) is int and second-5 <= created <= second
+                        and type(resolved) is int and resolved >= second):
+                    closed.append(probe)
+    except (OSError, sqlite3.Error, ValueError, OverflowError):
+        return []
+    return closed
+
+
 def _mail_sync_url():
     # Only the configured numeric loopback endpoint may receive signed requests.
     # The desktop app starts this backend without a shell, so a Mail port other
@@ -7699,6 +7736,14 @@ class StickerBridge:
         try:
             raw = payload.get("sync")
             action = payload.get("action")
+            if action == "legacy":
+                if self._mains != {peer}:
+                    return
+                closed = await asyncio.to_thread(legacy_closed, raw) if self._sync_enabled else []
+                if self._mains == {peer}:
+                    await peer.send_json(dict(type="sticker-sync-result", ticket=payload.get("ticket"),
+                                              status=closed))
+                return
             operation_id = payload.get("operation_id")
             if action != "check" and (not isinstance(operation_id, str) or not re.fullmatch(
                     r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", operation_id)):
