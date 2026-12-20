@@ -1,4 +1,4 @@
-name: Mac app
+name: Mac and Windows apps
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 permissions: {}
 
 jobs:
-  build:
+  build-mac:
     runs-on: macos-15
     permissions:
       contents: read
@@ -49,9 +49,35 @@ jobs:
             ORRERY-mac-*.zip
             SHA256SUMS
 
+  build-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build the Windows x64 NSIS installer
+        working-directory: app
+        shell: bash
+        run: |
+          npm ci
+          npm run build -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+          mv src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*_x64-setup.exe ORRERY_x64-setup.exe
+          test -s ORRERY_x64-setup.exe
+          # Existing Mac updaters require exactly one line in SHA256SUMS.
+          sha256sum ORRERY_x64-setup.exe > SHA256SUMS-windows
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-app
+          if-no-files-found: error
+          path: |
+            app/ORRERY_x64-setup.exe
+            app/SHA256SUMS-windows
+
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build-mac, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -59,6 +85,11 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: mac-app
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-app
+      - name: Verify release assets
+        run: sha256sum --check SHA256SUMS SHA256SUMS-windows
       - name: Attach to the release or prepare a draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -66,4 +97,4 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null ||
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes ""
-          gh release upload "$GITHUB_REF_NAME" ORRERY-mac-*.zip SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" ORRERY-mac-*.zip SHA256SUMS ORRERY_x64-setup.exe SHA256SUMS-windows
