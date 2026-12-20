@@ -3804,7 +3804,7 @@ function buildTelemetrySubgraph(core){
       const tgt=keyToNodeName.get(edge.isSpawn?(edge.childKey||edge.b):edge.b);
       if(!src||!tgt||src===tgt)continue;
       if(edge.isSpawn)spawn.push({source:src,target:tgt});
-      if(edge.count>0||edge.isLocalMail||edge.crossMachine){
+      if(edge.count>0||edge.isLocalMail||(edge.crossMachine&&!edge.isSpawn)){
         edges.push({source:src,target:tgt,count:Math.max(1,Number(edge.count)||1)});
       }
     }

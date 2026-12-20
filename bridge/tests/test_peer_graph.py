@@ -1850,3 +1850,29 @@ def test_browser_lineage_selection_and_focus_mail_edges_and_machine_colors(brows
     assert cp["emojiText"] == "🧪"
     assert cp["emojiPolygons"] == 0
     assert cp["localGlyphText"] == ""
+
+
+def test_quiet_cross_machine_children_survive_focus_filter():
+    got = run_node("""
+const machines=[{id:'m1',slug:'east',isLocal:true},{id:'m2',slug:'west',isLocal:false}];
+const agent=(name,m,parent)=>({name,machine_id:m,isLocal:m==='m1',agent_id:name,
+  parent_agent:parent&&'Lead@'+(parent==='m1'?'east':'west'),
+  parent_party:parent&&{name:'Lead',machine_id:parent}});
+const agents=[agent('Lead','m1'),agent('Lead','m2'),agent('Quiet','m2','m1'),agent('Other','m1','m2')];
+const snap={configured:true,synthetic:false,machines,agents,messages:[]};
+const pairs=composed=>composed.agents.filter(a=>a.isLocal).map(({party_key:key})=>{
+  const focused=PG.filterPeerGraphByDepth(composed,key,1,F);
+  return PG.buildPeerGraphModel(focused,F).edges.map(e=>[e.parentKey,e.childKey,e.isSpawn,e.crossMachine]);
+});
+const fallback=pairs(PG.composePeerGraphSnapshot(snap,{agents:[{name:'Lead'},{name:'Other'}]},F));
+const same=PG.composePeerGraphSnapshot(snap,{agents:[{name:'Lead'},{name:'Other',parent_agent:'Lead'}]},F);
+const localChild=same.agents.find(a=>a.name==='Other');
+machines[1].mail_instance_id='mail-west';
+agents[3].parent_party={name:'Lead',machine_id:'m1'};
+const local={name:'Other',parent_party:{name:'Lead',machine_id:'mail-west'}};
+const live=pairs(PG.composePeerGraphSnapshot(snap,{agents:[{name:'Lead'},local]},F));
+console.log(JSON.stringify([fallback,live,localChild.parent_party]));
+""")
+    expected = [[["v1:m1:Lead", "v1:m2:Quiet", True, True]],
+                [["v1:m2:Lead", "v1:m1:Other", True, True]]]
+    assert got == [expected, expected, None]
