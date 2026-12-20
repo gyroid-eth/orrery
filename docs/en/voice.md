@@ -7,9 +7,8 @@
 In the desktop app or browser, open **Settings → Orrery → Voice machine**. The default, **This machine**, keeps processing local. Each browser remembers its choice. Switching machines ends the current voice session.
 
 1. On the GPU computer, use **This machine** and complete first-time setup below. Turn on the speaker there to install speech synthesis if needed.
-2. Add `"enable_peer_voice": true` to `~/.orrery/config.json` on the GPU computer and restart its cockpit backend. This lets paired Peer Mail computers use its voice models. Remove the setting and restart to stop sharing.
-3. Allow the sending computer to reach the Peer Mail bind IP on the Peer Mail TCP port plus 1000. For example, a GPU computer using 18767 listens for voice on 19767. For an SSH tunnel, add `-L 127.0.0.1:19767:127.0.0.1:19767` to the connection from the sending computer. Keep the main cockpit port private.
-4. Choose the paired computer under **Voice machine**. Settings checks the recognition and speech cache markers. The worker verifies the files at startup. If the peer is unreachable or models are missing, the dock explains why. There is no automatic installation or fallback to local processing.
+2. Update both cockpits, the sending Telemetry dashboard and the GPU computer's Peer Mail service to versions that support voice relay. Keep the GPU cockpit running. The existing Peer Mail connection works without additional ports or phone access.
+3. Choose the paired computer under **Voice machine**. Settings checks the recognition and speech cache markers. The worker verifies the files at startup. **Peer voice unsupported** indicates an older version. **Peer unreachable** indicates a connection failure. The dock also reports missing models. There is no automatic installation or fallback to local processing.
 
 Only the chosen peer receives microphone audio (16 kHz mono PCM16 with a speech flag), language, original reply text for playback, speaker selection and control signals for playback, interruptions and waiting for replies. The connection uses mutual TLS with Peer Mail certificates. Transcripts, WAV audio and status come back. Demo still uses original text. The speaking computer keeps recipient selection, consent, reply matching and interruption decisions. Delivery to agents is unchanged.
 

@@ -26,6 +26,22 @@
   let destination='';
   try{destination=localStorage.getItem(machineKey)||'';}catch{}
 
+  function voiceURL(name,action){
+    return 'ws://'+location.host+'/telemetry/peer-relay/'+encodeURIComponent(name)+'/voice/'+action;
+  }
+
+  function peerStatus(name){
+    return new Promise((resolve,reject)=>{
+      const ws=new WebSocket(voiceURL(name,'status'));
+      const timer=setTimeout(()=>ws.close(),15000);
+      ws.onmessage=({data})=>{
+        try{resolve(JSON.parse(data));}catch(error){reject(error);}
+        ws.close();
+      };
+      ws.onclose=()=>{clearTimeout(timer);reject(Error('Voice status unavailable'));};
+    });
+  }
+
   async function refreshMachines(){
     const name=destination;
     if(machine.value!==name){
@@ -34,9 +50,11 @@
     }
     availability.textContent=name?'Checking voice models…':'';
     try{
-      const response=await fetch('/voice/machines',{cache:'no-store'});
+      const response=await fetch('/telemetry/peer-snapshot',{cache:'no-store'});
       if(!response.ok)throw Error();
-      const names=await response.json();
+      const snapshot=await response.json();
+      const names=snapshot.configured&&!snapshot.synthetic?snapshot.machines
+        .filter(m=>m.isLocal===false&&m.peer_id).map(m=>m.peer_id):[];
       if(name!==destination)return;
       machine.replaceChildren(new Option('This machine',''),...names.map(n=>new Option(n,n)));
       if(name&&!names.includes(name)){
@@ -47,13 +65,10 @@
       }
       machine.value=name;
       if(!name||!names.includes(name))return;
-      const status=await fetch('/voice/status?machine='+encodeURIComponent(name),{cache:'no-store'});
-      const data=await status.json();
+      const data=await peerStatus(name);
       if(name!==destination)return;
       const label=ok=>ok?'installed':'not installed';
-      availability.textContent=status.ok
-        ?data.profile+' '+label(data.recognition)+' · Speech '+label(data.speech)
-        :data.error;
+      availability.textContent=data.error||data.profile+' '+label(data.recognition)+' · Speech '+label(data.speech);
     }catch{
       if(name===destination)availability.textContent='Voice machines unavailable';
     }
@@ -944,8 +959,8 @@
       stage='worklet';
       const node=session.node=new AudioWorkletNode(context,'voice-capture');
       stage='connection';
-      const query=session.machine?'?machine='+encodeURIComponent(session.machine):cpu?'?profile=CPU-Light':'';
-      const ws=session.ws=new WebSocket('ws://'+location.host+'/voice/ws'+query);
+      const ws=session.ws=new WebSocket(session.machine?voiceURL(session.machine,'ws'):
+        'ws://'+location.host+'/voice/ws'+(cpu?'?profile=CPU-Light':''));
       function unavailable(reason){
         if(live!==session)return;
         if(!session.machine)return close(reason);
