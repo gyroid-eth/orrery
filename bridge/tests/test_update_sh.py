@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import shlex
 import socket
@@ -154,6 +155,41 @@ def dashboard():
 
 
 # ---------------------------------------------------------------- positive
+
+HELPER = UPDATE_SH.with_name("update-mac-app.py")
+
+
+def release_tag(root):
+    return runpy.run_path(str(HELPER))["release_tag"](root)
+
+
+def test_mac_release_tag_picks_a_same_day_follow_up(stack):
+    head = stack.head("cockpit")
+    git(stack.cockpit, "tag", "2099.01.02", head)
+    git(stack.cockpit, "tag", "2099.01.02.1", head)
+    assert release_tag(stack.cockpit) == "2099.01.02.1"
+
+
+def test_mac_release_tag_orders_suffixes_numerically(stack):
+    head = stack.head("cockpit")
+    for tag in ("2099.01.02.2", "2099.01.02.9", "2099.01.02.10"):
+        git(stack.cockpit, "tag", tag, head)
+    assert release_tag(stack.cockpit) == "2099.01.02.10"
+
+
+def test_mac_release_tag_puts_the_date_before_the_suffix(stack):
+    head = stack.head("cockpit")
+    git(stack.cockpit, "tag", "2099.01.02.10", head)
+    git(stack.cockpit, "tag", "2099.01.03", head)
+    assert release_tag(stack.cockpit) == "2099.01.03"
+
+
+def test_mac_release_tag_ignores_an_invalid_date(stack):
+    head = stack.head("cockpit")
+    for tag in ("2099.01.02", "2099.02.30", "2099.02.30.1"):
+        git(stack.cockpit, "tag", tag, head)
+    assert release_tag(stack.cockpit) == "2099.01.02"
+
 
 @pytest.mark.parametrize("case", [
     "first", "managed", "local", "running", "pgrep-error", "bad-sum", "rollback", "restore-failed", "dry-run",
