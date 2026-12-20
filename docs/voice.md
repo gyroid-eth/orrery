@@ -4,7 +4,9 @@
 
 ## 音声を処理する機械を選ぶ
 
-デスクトップアプリとブラウザでは **Settings → Orrery → Voice machine** で選びます。既定の **This machine** は従来どおり端末内で処理します。選択はブラウザごとに保存され、切り替えると進行中の音声は終了します。
+デスクトップアプリとブラウザでは **Settings → Voice → Voice machine** で選びます。既定の **This machine** は従来どおり端末内で処理します。選択はブラウザごとに保存され、切り替えると進行中の音声は終了します。
+
+割り込みの感度は **Voice → Interruption sensitivity** でブラウザごとに選べます。小さな声で止めたいときは High、勝手に止まるときは Low を選びます。初期値は Standard です。
 
 1. GPU 側の cockpit で **This machine** を使って下記の初回セットアップを済ませます。読み上げも使うなら、スピーカーをオンにして音声合成も導入します。
 2. 両方の cockpit、手元の Telemetry dashboard、GPU 側の Peer Mail を音声中継対応版に更新します。既存の Peer Mail 接続を使うので、ポートの追加やスマホアクセスの有効化は不要です。GPU 側で cockpit を起動しておきます。

@@ -4,7 +4,9 @@
 
 ## Choose where voice runs
 
-In the desktop app or browser, open **Settings → Orrery → Voice machine**. The default, **This machine**, keeps processing local. Each browser remembers its choice. Switching machines ends the current voice session.
+In the desktop app or browser, open **Settings → Voice → Voice machine**. The default, **This machine**, keeps processing local. Each browser remembers its choice. Switching machines ends the current voice session.
+
+Choose **Voice → Interruption sensitivity** in each browser. Use High for softer speech or Low if playback pauses on its own. Standard is the default.
 
 1. On the GPU computer, use **This machine** and complete first-time setup below. Turn on the speaker there to install speech synthesis if needed.
 2. Update both cockpits, the sending Telemetry dashboard and the GPU computer's Peer Mail service to versions that support voice relay. Keep the GPU cockpit running. The existing Peer Mail connection works without additional ports or phone access.

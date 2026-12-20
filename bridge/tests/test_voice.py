@@ -445,6 +445,11 @@ def test_direct_toggles_and_startup_cleanup(stall):
     if(mode==='blocked-lang')global.localStorage.getItem=()=>{throw Error('denied')};
     if(code!=='auto')saved.set('oc-voice-language',code);
     require('./voice_ui.js');
+    assert.equal(get('voiceSensitivity').value,'standard');
+    get('voiceSensitivity').value='high';
+    get('voiceSensitivity').onchange();
+    assert.equal(saved.get('oc-voice-sensitivity'),'high');
+    saved.delete('oc-voice-sensitivity');
     const click=name=>get('voice'+name).onclick({stopPropagation(){}});
     get('voiceSetup').hidden=true;
     click('Start');
@@ -2964,5 +2969,40 @@ def test_converse_claude_atomic_rewrite_resyncs_and_fails_closed_on_bounds():
         process.exit(1);
       }
     });
+    """
+    subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+def test_interruption_sensitivity_changes_only_the_monitor_threshold():
+    script = """
+    const assert=require('node:assert/strict');
+    global.currentTime=0;
+    global.sampleRate=16000;
+    global.AudioWorkletProcessor=class {port={postMessage:m=>this.frames.push(m)};};
+    global.registerProcessor=(_,klass)=>global.Capture=klass;
+    require('./voice_worklet.js');
+    for(const [sensitivity,threshold] of [['low',.045],['standard',.035],['high',.028],
+                                          [undefined,.035],['invalid',.035]]){
+      const node=new Capture();
+      node.frames=[];
+      function feed(count,rms){
+        for(let i=0;i<count;i++){
+          node.process([[new Float32Array(320).fill(rms)]]);
+          global.currentTime+=.02;
+        }
+      }
+      node.port.onmessage({data:{mode:'monitor',sensitivity}});
+      feed(12,threshold-.0001);
+      feed(5,threshold+.0001);
+      feed(2,0);
+      feed(4,threshold+.0001);
+      assert.equal(node.frames.length,0);
+      feed(1,threshold+.0001);
+      assert.equal(node.frames.at(-1).detected,true);
+      node.port.onmessage({data:{mode:'confirm',stoppedAt:currentTime}});
+      feed(5,.05);
+      feed(6,.023);
+      assert.deepEqual(node.frames.at(-1).preRoll,[]);
+    }
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])

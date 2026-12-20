@@ -2707,6 +2707,34 @@
         </label>
       </div>
     </section>
+    <section data-settings-block="voice" data-settings-label="Voice" aria-labelledby="voiceSettingsTitle">
+      <div class="settings-section-title" id="voiceSettingsTitle">Voice</div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="voiceSensitivity">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Interruption sensitivity</span>
+            <span class="settings-help">Choose High to interrupt with a softer voice. Choose Low if playback pauses on its own.</span>
+          </span>
+          <select class="settings-select" id="voiceSensitivity">
+            <option value="low">Low</option>
+            <option value="standard" selected>Standard</option>
+            <option value="high">High</option>
+          </select>
+        </label>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="voiceMachine">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Voice machine</span>
+            <span class="settings-help">Sends microphone audio and replies for playback to this machine.</span>
+            <span class="settings-help" id="voiceAvailability" role="status"></span>
+          </span>
+          <select class="settings-select" id="voiceMachine" aria-label="Voice machine">
+            <option value="">This machine</option>
+          </select>
+        </label>
+      </div>
+    </section>
     <section data-settings-block="orrery" data-settings-label="Orrery" aria-labelledby="orrerySettingsTitle">
       <div class="settings-section-title" id="orrerySettingsTitle">Orrery</div>
       <div class="settings-row">
@@ -2729,18 +2757,6 @@
           <div id="contextRotationCandidates"></div>
           <div id="contextRotationPacket" aria-live="polite"></div>
         </div>
-      </div>
-      <div class="settings-row">
-        <label class="settings-toggle-row" for="voiceMachine">
-          <span class="settings-toggle-copy">
-            <span class="settings-row-name">Voice machine</span>
-            <span class="settings-help">Sends microphone audio and replies for playback to this machine.</span>
-            <span class="settings-help" id="voiceAvailability" role="status"></span>
-          </span>
-          <select class="settings-select" id="voiceMachine" aria-label="Voice machine">
-            <option value="">This machine</option>
-          </select>
-        </label>
       </div>
       <div id="peerPreviewSettings"></div>
       <div id="peerMachinesSettings" data-settings-rows-host="peer-machines" hidden></div>

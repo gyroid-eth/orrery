@@ -26,6 +26,7 @@ class VoiceCapture extends AudioWorkletProcessor {
       this.peak=0;
       this.mode=data.mode;
       this.clip=data.clip;
+      this.threshold=data.sensitivity==='high'?0.028:data.sensitivity==='low'?0.045:0.035;
       this.ring=[];
       this.waitFrames=0;
       this.expired=false;
@@ -78,7 +79,7 @@ class VoiceCapture extends AudioWorkletProcessor {
           }
           // 10 of 12 frames, with sound at both ends of the 240 ms span.
           // Keep a rolling count without rescanning the audio ring.
-          const voiced=Number(level>=0.035);
+          const voiced=Number(level>=this.threshold);
           this.loud+=voiced-(this.windowBits>>11);
           this.windowBits=((this.windowBits<<1)|voiced)&0xfff;
           if(voiced&&this.loud>=10&&(this.windowBits&0x800)){

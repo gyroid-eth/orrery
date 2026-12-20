@@ -22,6 +22,20 @@
   const setup=el('Setup');
   let live=null;
   const auto=el('Auto');
+  const sensitivityKey='oc-voice-sensitivity',sensitivity=el('Sensitivity');
+  function setSensitivity(value){
+    sensitivity.value=value==='low'||value==='high'?value:'standard';
+    const speech=live?.speech;
+    if(live?.aec&&speech?.source){
+      live.node.port.postMessage({generation:live.generation,mode:'monitor',clip:speech.clip,
+        sensitivity:sensitivity.value});
+    }
+  }
+  try{setSensitivity(localStorage.getItem(sensitivityKey));}catch{setSensitivity('standard');}
+  sensitivity.onchange=()=>{
+    setSensitivity(sensitivity.value);
+    try{localStorage.setItem(sensitivityKey,sensitivity.value);}catch{}
+  };
   const machineKey='oc-voice-machine',machine=el('Machine'),availability=el('Availability');
   let destination='';
   try{destination=localStorage.getItem(machineKey)||'';}catch{}
@@ -94,6 +108,7 @@
     void refreshMachines();
   };
   window.addEventListener('storage',event=>{
+    if(event.key===sensitivityKey||event.key===null)setSensitivity(event.newValue);
     if(event.key===machineKey||event.key===null){
       switchMachine(event.newValue||'');
       if(document.getElementById('settingsPopover')?.matches?.(':popover-open'))void refreshMachines();
@@ -514,7 +529,7 @@
       display('Speaking');
       source.start();
       playbackMeter(session,source);
-      session.node.port.postMessage({generation:session.generation,mode:session.aec?'monitor':'peak',clip:++speech.clip});
+      session.node.port.postMessage({generation:session.generation,mode:session.aec?'monitor':'peak',sensitivity:sensitivity.value,clip:++speech.clip});
     }catch{
       if(session.speech===speech&&live===session)fallback(session,'Playback unavailable · Dictation');
     }
