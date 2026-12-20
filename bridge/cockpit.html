@@ -6803,7 +6803,7 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
     scrBadge.title=scrBadge.ariaLabel='no terminal';
     paintPaneHeading(scrName.closest('.pane-heading'),name,'no terminal');
     stageEmpty.innerHTML=
-      '<b>'+name+'</b> runs in the Codex App —<br>there is no terminal to attach to.'+
+      '<b>'+esc(name)+'</b> runs in the Codex App —<br>there is no terminal to attach to.'+
       '<br><span style="opacity:.6">visible in telemetry only</span>';
     // The composer keys off activeId, so sending is already refused here, but
     // leaving the old session in the target line still reads as a live aim at
