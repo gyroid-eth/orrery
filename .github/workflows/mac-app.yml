@@ -20,7 +20,7 @@ jobs:
         working-directory: app
         run: |
           if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_TYPE == tag ]]; then
-            python3 -c 'from datetime import date; import sys; date.fromisoformat(sys.argv[1].replace(".", "-"))' "$GITHUB_REF_NAME"
+            python3 -c 'import re, sys; from datetime import date; m = re.fullmatch(r"(\d{4})\.(\d{2})\.(\d{2})(?:\.[1-9]\d*)?", sys.argv[1]); m or sys.exit("not a release tag"); date(*map(int, m.groups()))' "$GITHUB_REF_NAME"
           fi
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           npm ci
