@@ -1739,7 +1739,9 @@ def _matches_paste_summary(view, text):
         # Antigravity reports lines for a paste containing newlines and
         # Unicode code points for a long single-line paste.
         marker = COLLAPSED.fullmatch(' '.join(view.draft.split()))
-        return bool(marker and marker[1] and int(marker[1]) == text.count('\n') + 1)
+        # A final LF terminates the last logical line; it does not add a phantom line.
+        lines = text.count('\n') + (not text.endswith('\n'))
+        return bool(marker and marker[1] and int(marker[1]) == lines)
     return False
 
 
