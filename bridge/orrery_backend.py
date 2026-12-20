@@ -4474,6 +4474,8 @@ def _validate_peer_relay_target(request: web.Request) -> tuple[str, str] | None:
 
 async def proxy_peer_relay(request: web.Request) -> web.Response:
     """Strictly allowlisted proxy from cockpit to dashboard /api/peer-relay."""
+    if request.headers.get("Upgrade"):
+        raise web.HTTPNotFound()
     target = _validate_peer_relay_target(request)
     if target is None:
         return web.json_response({"ok": False, "error": "not_found"}, status=404)
@@ -8528,6 +8530,20 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/peer-snapshot", proxy_dashboard)
     app.router.add_get("/telemetry/peer-style", proxy_peer_style)
     app.router.add_post("/telemetry/peer-style", proxy_peer_style)
+    from voice_gateway import Gateway
+    voice = Gateway(request_from_own_page, app[BACKEND_ACTIVITY_KEY].prepare_websocket)
+    app.router.add_get("/voice/status", voice.connect, allow_head=False)
+
+    async def peer_voice(request):
+        machine = request.match_info["machine"]
+        tail = request.match_info["action"]
+        path = f"{machine}/voice/{tail}"
+        if (".." in machine or not PEER_RELAY_MACHINE_RE.fullmatch(machine)
+                or request.raw_path != PEER_RELAY_PREFIX + path or not request.headers.get("Upgrade")):
+            raise web.HTTPNotFound()
+        return await voice.connect(request, relay_url=f"{DASHBOARD_URL}/api/peer-relay/{path}")
+
+    app.router.add_get("/telemetry/peer-relay/{machine}/voice/{action:ws|status}", peer_voice, allow_head=False)
     app.router.add_get("/telemetry/peer-relay/{machine}/{tail:.+}", proxy_peer_relay, allow_head=True)
     app.router.add_post("/telemetry/peer-relay/{machine}/{tail:.+}", proxy_peer_relay)
     app.router.add_get("/telemetry/static/{name}", proxy_telemetry_static)
@@ -8544,8 +8560,6 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_route("*", "/api/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_route("*", "/assets/{tail:.*}", proxy_dashboard_passthrough)
     app.router.add_get("/portrait", proxy_dashboard_passthrough)
-    from voice_gateway import Gateway
-    voice = Gateway(request_from_own_page, app[BACKEND_ACTIVITY_KEY].prepare_websocket)
     app.router.add_post("/voice/session", voice.issue)
     app.router.add_get("/voice/ws", voice.connect)
     app.router.add_get("/ws", websocket_handler)

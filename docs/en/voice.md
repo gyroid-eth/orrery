@@ -2,6 +2,18 @@
 
 [日本語](../voice.md)
 
+## Choose where voice runs
+
+In the desktop app or browser, open **Settings → Orrery → Voice machine**. The default, **This machine**, keeps processing local. Each browser remembers its choice. Switching machines ends the current voice session.
+
+1. On the GPU computer, use **This machine** and complete first-time setup below. Turn on the speaker there to install speech synthesis if needed.
+2. Update both cockpits, the sending Telemetry dashboard and the GPU computer's Peer Mail service to versions that support voice relay. Keep the GPU cockpit running. The existing Peer Mail connection works without additional ports or phone access.
+3. Choose the paired computer under **Voice machine**. Settings checks the recognition and speech cache markers. The worker verifies the files at startup. **Peer voice unsupported** indicates an older version. **Peer unreachable** indicates a connection failure. The dock also reports missing models. There is no automatic installation or fallback to local processing.
+
+Only the chosen peer receives microphone audio (16 kHz mono PCM16 with a speech flag), language, original reply text for playback, speaker selection and control signals for playback, interruptions and waiting for replies. The connection uses mutual TLS with Peer Mail certificates. Transcripts, WAV audio and status come back. Demo still uses original text. The speaking computer keeps recipient selection, consent, reply matching and interruption decisions. Delivery to agents is unchanged.
+
+## Start speaking
+
 Click the microphone in the composer, grant access and speak when Listening appears. Pause for about 0.8 seconds to append the transcript to your draft. This works with multiple or remote recipients. Edit the text and press Enter to send.
 
 The pen selects **Dictation**, the default. **Auto-send** (paper plane) is off by default. Select one local agent and click the paper plane to enable it immediately. Subsequent transcripts go directly to the selected provider, including recognition errors or background conversations. Changing recipients or closing voice turns it off. Replies appear in Reader. The speaker is off by default. Turn it on to hear Auto-send replies locally. Drafts still require manual sending. Reply text stays in Reader even during playback.
@@ -26,7 +38,7 @@ The longest matching scientist surname at the end of the recipient name selects 
 
 To uninstall, close voice and remove the listed model and English voice folders and the directories starting with irodori-speaker-, speech- and venv-Phonon-.
 
-## Setup
+## Setup on This machine
 
 After you grant microphone access, the dock checks the selected profile. If everything is installed, the dock goes straight to Listening. If anything is missing, review the estimated download and choose **Install & Start**. Setup creates a private Python environment, installs the packages and model, then enters Listening. Cancel declines setup. Use × to interrupt installation and the microphone to retry. Leaving voice off creates no environment and downloads nothing.
 
