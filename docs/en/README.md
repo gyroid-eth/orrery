@@ -38,7 +38,7 @@ Short task-focused guides for daily work. Use the numbered [Cockpit map](cockpit
 | Check remaining 5h / 7d usage allowance and reset times | [Check your usage allowance](check-usage.md) |
 | Inspect status, history, and agent family trees in Telemetry | [Explore the agent family tree](trace-agent-family.md) · [Inspect status and history in Telemetry (guide)](dashboard.md) |
 | Customize color theme, terminal font size, and Mini Graph | [Adjust the cockpit appearance](adjust-cockpit.md) |
-| Talk to an agent | [Live dock](voice.md) |
+| Talk to an agent | [Dictation / Converse](voice.md) |
 | Browse the full interface map and detailed reference | [Cockpit map](cockpit-map.md) · [Usage](usage.md) · [Full tour](FULL_TOUR.md) |
 
 ---

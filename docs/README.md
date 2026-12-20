@@ -38,7 +38,7 @@
 | 利用枠（5h / 7d）の残りとリセット時刻を見る | [利用枠の残りとリセット時刻を見る](check-usage.md) |
 | Telemetry の画面で状態・履歴・親子関係を調べる | [agent の親子関係をたどる](trace-agent-family.md) · [Telemetry の画面で状態と履歴を調べる](dashboard.md) |
 | 配色や文字サイズなど Cockpit の見た目を整える | [cockpit の見た目を調整する](adjust-cockpit.md) |
-| 音声で会話する | [Live dock](voice.md) |
+| 音声で会話する | [Dictation / Converse](voice.md) |
 | 画面全体の構成と詳しい操作リファレンスを見る | [Cockpit の画面一覧](cockpit-map.md) · [使い方](usage.md) · [Full tour](FULL_TOUR.md) |
 
 ---
