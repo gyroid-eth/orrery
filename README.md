@@ -271,11 +271,9 @@ Claude / ChatGPT の契約アカウントがなくても、**OpenCode Go・DeepS
 | --- | --- |
 | [Cua Driver](docs/computer-use.md) | **View** でエージェントに画面を見せ、**Control** でクリックや文字入力も許可できます。 |
 | [ego lite](docs/screen-and-browser-setup.md) | エージェント専用のブラウザーで、ログインの有無に応じてプロファイルを使い分けられます。 |
-| [Chrome / Chromium](docs/delegation.md#dshhermes-の既定ブラウザー) | **Temporary Chrome** では、普段の Cookie を引き継がない一時プロファイルでサイトを確認できます。 |
-| [Chrome / Brave / Edge](docs/dashboard.md#browser) | **My Browser** で普段のブラウザーへの接続を許可すると、エージェントがログイン済みのサイトを操作できます。 |
 | [Tailscale](docs/mobile.md) | 外出先でもスマホからエージェントの進捗を確認し、指示を送れます。 |
 
-Windows で **Temporary Chrome** を使う場合は、Node.js とブラウザー（Chrome または Chromium）を WSL2 内に入れます。Cua Driver、ego lite、**My Browser** で使うブラウザーは Windows 側に入れます。
+Windows では、Cua Driver と ego lite を Windows 側に入れます。
 
 ---
 
