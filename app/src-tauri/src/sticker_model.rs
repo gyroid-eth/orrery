@@ -191,6 +191,7 @@ pub struct StickerItem {
     pub color: Option<String>,
     pub event_id: Option<String>,
     pub event_time: Option<String>,
+    pub created: Option<i64>,
 }
 
 impl StickerItem {
@@ -209,6 +210,7 @@ impl StickerItem {
             "color": self.color,
             "eventID": self.event_id,
             "eventTime": self.event_time,
+            "created": self.created,
         })
     }
 }
@@ -250,7 +252,7 @@ fn validate_item(value: &Value) -> Result<StickerItem, String> {
     let object = value.as_object().ok_or("sticker item must be an object")?;
     let allowed = [
         "id", "text", "detail", "file", "forwardedFrom", "forwardedProvider",
-        "color", "eventID", "eventTime",
+        "color", "eventID", "eventTime", "created",
     ];
     if object.keys().any(|key| !allowed.contains(&key.as_str())) {
         return Err("unknown sticker item field".to_owned());
@@ -303,7 +305,13 @@ fn validate_item(value: &Value) -> Result<StickerItem, String> {
     if forwarded_from.is_some() && (file.is_some() || event_id.is_some() || event_time.is_some()) {
         return Err("forwarded stickers cannot have a file or Reader destination".to_owned());
     }
+    let created = match object.get("created") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_i64().filter(|n| (1..=253_402_300_799).contains(n))
+            .ok_or("invalid sticker creation time")?),
+    };
     Ok(StickerItem {
+        created,
         id: id.to_owned(),
         text: text.to_owned(),
         detail: detail.map(str::to_owned),
@@ -1837,6 +1845,18 @@ mod tests {
                 "eventTime": "2026-01-02T12:00:00Z"
             }]
         })
+    }
+
+    #[test]
+    fn creation_time_survives_pending_json_without_changing_reader_time() {
+        let mut item = request("q1", "Proceed?")["items"][0].clone();
+        assert_eq!(validate_item(&item).unwrap().created, None);
+        item["created"] = json!(1797809100);
+        let card = validate_item(&item).unwrap();
+        assert_eq!(card.created, Some(1797809100));
+        assert_eq!(validate_item(&card.to_json()).unwrap(), card);
+        item["created"] = json!(true);
+        assert!(validate_item(&item).is_err());
     }
 
     #[test]

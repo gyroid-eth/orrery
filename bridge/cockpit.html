@@ -18095,6 +18095,7 @@ async function receiveStickerDisplay(msg){
     }
     try{
       const request=await stickerDisplayRequest(record,agent,msg.sender);
+      if(Number.isSafeInteger(msg.created))request.items[0].created=msg.created;
       if(msg.sync){
         if(closedStickerKeys.has(msg.syncKey)){fail('closed');return;}
         request.sync=msg.sync;

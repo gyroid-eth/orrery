@@ -1498,6 +1498,14 @@
     cardEl.addEventListener('pointercancel', endDrag);
   }
 
+  function stickerCreatedLabel(seconds) {
+    if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 253402300799) return '';
+    return new Intl.DateTimeFormat('ja-JP', {
+      timeZone: 'Asia/Tokyo', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).format(seconds * 1000);
+  }
+
   function updateCardHeading(cardEl, item) {
     const rt = getRuntime(item.id);
     const headingEl = cardEl.querySelector('.sticker-heading');
@@ -1523,6 +1531,13 @@
       relaySpan.className = 'sticker-relay';
       relaySpan.textContent = maskText(`  ↪︎ via ${relayHost}`);
       headingEl.appendChild(relaySpan);
+    }
+    const stamp = stickerCreatedLabel(item.created);
+    if (stamp) {
+      const time = document.createElement('time');
+      time.className = 'sticker-created';
+      time.textContent = stamp;
+      headingEl.appendChild(time);
     }
   }
 
