@@ -346,7 +346,12 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
       },
   };
   const sourceLocalByName=new Map();
+  const machineIds=new Map();
   if(isLiveSnapshot){
+    for(const machine of rawMachines){
+      if(machine?.id&&machine.mail_instance_id)machineIds.set(machine.mail_instance_id,machine.id);
+    }
+    for(const machine of rawMachines)if(machine?.id)machineIds.set(machine.id,machine.id);
     for(const agent of rawAgents){
       if(agent&&agent.isLocal&&agent.name&&!sourceLocalByName.has(agent.name)){
         sourceLocalByName.set(agent.name,agent);
@@ -367,9 +372,16 @@ function composePeerGraphSnapshot(snapshot,localContext,fixture){
     const key=(matchedLocal&&peerPartyKeyOf(matchedLocal,activeFixture))
       ||(isLiveSnapshot?`v1:${localMailInstanceId}:${aid}`:localPeerPartyKey(name));
     const role=String((raw.annot&&raw.annot.role)||raw.role||'').trim();
+    // Live local lineage takes precedence over an older peer snapshot.
+    // Only fill missing cross-machine links, leaving local resolution alone.
+    const address=String(raw.parent_agent||'').trim();
+    const useSnapshot=!address||(address.includes('@')&&address===matchedLocal?.parent_agent);
+    const parent=raw.parent_party||(useSnapshot?matchedLocal?.parent_party:null);
+    const parentId=machineIds.get(parent?.machine_id);
     const entry={
       ...raw,
-      ...(matchedLocal?.parent_party?{parent_party:matchedLocal.parent_party}:{}),
+      ...(parentId&&parentId!==localMachine.id&&raw.parent_state!=='top'
+        ?{parent_party:{...parent,machine_id:parentId}}:{}),
       party,
       party_key:key,
       mail_instance_id:localMailInstanceId,
