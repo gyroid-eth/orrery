@@ -2153,8 +2153,8 @@ def test_converse_guidance_and_continuation(program, remote):
         if(program==='codex'){
           const pause=ms=>new Promise(r=>setTimeout(r,ms));
           const finish=async()=>{await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();await tick();};
-          for(const scenario of ['accepted','unknown','refused','unsupported']){
-            outcome=scenario;
+          for(const scenario of ['accepted','unknown','refused','stalled','unsupported']){
+            outcome=scenario==='stalled'?'refused':scenario;
             if(scenario==='unsupported')STEER_PROGRAMS.clear();
             readyToServePages=false;
             pages=[];
@@ -2162,7 +2162,7 @@ def test_converse_guidance_and_continuation(program, remote):
             await tick();
             const first=sentTexts.at(-1),start=modes.length;
             agent.act_state='work';
-            const held=['refused','unsupported'].includes(scenario);
+            const held=['refused','stalled','unsupported'].includes(scenario);
             const second=[{id:'u'+scenario,kind:'text',role:'user',text:''},
                           {id:'a'+scenario,kind:'text',role:'assistant',text:'Answer '+scenario}];
             if(!held){readyToServePages=false;pages=[second];}
@@ -2181,6 +2181,21 @@ def test_converse_guidance_and_continuation(program, remote):
               await pause(400);
               assert.equal(promptInput.value,'');
               assert.deepEqual(modes.slice(start),scenario==='unsupported'?[]:['steer']);
+              if(scenario==='stalled'){
+                // The worker never sends end after the last clip.
+                await audio(nextGen());source.onended();
+                const stalledGen=gen;
+                now+=480000;
+                await pause(400);
+                assert.equal(ws.sent.at(-1),'barge_in');
+                nextGen();
+                assert.equal(promptInput.value,'Second part');
+                assert.equal(get('voiceCaption').textContent,'Not sent · Check terminal');
+                emit({tts:'end',generation:stalledGen});
+                assert.deepEqual(modes.slice(start),['steer']);
+                promptInput.value='';
+                continue;
+              }
               readyToServePages=false;
               pages=[second];
               await finish();

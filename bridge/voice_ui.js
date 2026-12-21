@@ -694,6 +694,7 @@
   const FOLLOW_UP_TIMEOUT_MS=90000;
   const POST_MATCH_TIMEOUT_MS=180000;
   const HOLD_TIMEOUT_MS=120000;
+  const MAX_TOTAL_HOLD_MS=600000;
   const MAX_HISTORY_RESYNCS=3;
   const MAX_TURN_LOG=200;
   const validBindingId=value=>typeof value==='string'&&/^[a-f0-9]{24}$/.test(value);
@@ -1007,10 +1008,14 @@
         const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8):'';
         const suffix=marker?voiceTagSuffix(session,marker):'';
         const deadline=holdClock(session)+HOLD_TIMEOUT_MS;
+        const totalDeadline=performance.now()+MAX_TOTAL_HOLD_MS;
+        const expired=()=>holdClock(session)>=deadline||performance.now()>=totalDeadline;
         let deferred=!!session.pending||session.talk&&(promptBusy||agentWorking(session));
         let attempted=false,retries=0,draining=null;
         while(active()){
-          if(holdClock(session)>=deadline){
+          if(expired()){
+            // A missing TTS end must not pin either the outbox or capture.
+            if(session.speech)interrupt(session);
             recoverSpeech(session,box);
             display('Listening','Not sent · Check terminal');
             return;
@@ -1035,7 +1040,7 @@
           const initialPage=await historyPage(session,signal);
           if(!active())return;
           const ready=()=>active()&&!session.speech&&(!session.talk||steer===agentWorking(session))&&
-            !pendingAgentAction(name)&&!readerApproval?.question(target)&&holdClock(session)<deadline;
+            !pendingAgentAction(name)&&!readerApproval?.question(target)&&!expired();
           if(pendingAgentAction(name)||readerApproval?.question(target))throw Error('Terminal changed');
           if(promptBusy||!ready()){
             await abortableDelay(350,signal);
