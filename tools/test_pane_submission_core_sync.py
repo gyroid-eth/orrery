@@ -18,12 +18,6 @@ def test_core_matches_pinned_checkout():
     assert sync.CORE.is_file()
     data = sync.CORE.read_bytes()
     assert hashlib.sha256(data).hexdigest() == sync.PINNED_SHA256
-    steps = yaml.safe_load(sync.WORKFLOW.read_text())["jobs"]["supplemental"]["steps"]
-    checkouts = [step["with"] for step in steps if step.get("uses", "").startswith("actions/checkout@")
-                 and step.get("with", {}).get("sparse-checkout") == sync.UPSTREAM_PATH]
-    assert [(item["repository"], item["ref"]) for item in checkouts] == [
-        (sync.UPSTREAM_REPO, sync.PINNED_COMMIT), (sync.UPSTREAM_REPO, "master")]
-    assert all(item["sparse-checkout-cone-mode"] is False for item in checkouts)
 
     root = os.environ.get(sync.CHECKOUT_ENV)
     if root is not None or os.environ.get("GITHUB_ACTIONS") == "true":
@@ -32,6 +26,26 @@ def test_core_matches_pinned_checkout():
         assert source.is_file()
         assert source.read_bytes() == data
     sync.check(None)
+
+
+def test_upstream_drift_check_is_independent_of_pinned_parity():
+    def core_checkouts(steps):
+        checkouts = [step["with"] for step in steps if step.get("uses", "").startswith("actions/checkout@")
+                     and step.get("with", {}).get("sparse-checkout") == sync.UPSTREAM_PATH]
+        assert all(item["sparse-checkout-cone-mode"] is False for item in checkouts)
+        return [(item["repository"], item["ref"]) for item in checkouts]
+
+    jobs = yaml.safe_load(sync.WORKFLOW.read_text())["jobs"]
+    supplemental = jobs["supplemental"]["steps"]
+    assert core_checkouts(supplemental) == [(sync.UPSTREAM_REPO, sync.PINNED_COMMIT)]
+    assert not any("--check-upstream" in step.get("run", "") for step in supplemental)
+
+    upstream = jobs["upstream-pane-core"]
+    assert upstream["if"] == "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+    assert "needs" not in upstream
+    assert "upstream-pane-core" not in jobs["supplemental"].get("needs", [])
+    assert core_checkouts(upstream["steps"]) == [(sync.UPSTREAM_REPO, "master")]
+    assert any("sync_pane_submission_core.py --check-upstream" in step.get("run", "") for step in upstream["steps"])
 
 
 def test_core_only_needs_the_standard_library_and_defers_fcntl():
