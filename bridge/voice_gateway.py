@@ -27,8 +27,6 @@ def _needs_kanaria_prompt(language, standby_profile):
         return False
     if standby_profile is None:
         return True
-    if standby_profile != "CPU-Light":
-        return False
     import voice_profiles as profiles
     import voice_setup
     root = profiles.ROOT
@@ -435,8 +433,8 @@ class Gateway:
                 allow_standby = model_choice == "auto"
                 if allow_standby and lang_choice == "ja":
                     standby_profile = self._standby[1] if self._standby is not None else None
-                    if standby_profile != "CPU-Light":
-                        allow_standby = standby_profile is not None
+                    if standby_profile is None:
+                        allow_standby = False
                     else:
                         allow_standby = not await asyncio.to_thread(
                             _needs_kanaria_prompt, lang_choice, standby_profile)

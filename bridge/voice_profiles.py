@@ -186,9 +186,7 @@ def transcript(segments, voiced):
 
 
 def use_kanaria(profile, model_choice, language):
-    if language != "ja" or model_choice == "whisper":
-        return False
-    return model_choice == "kanaria" or profile == "CPU-Light"
+    return language == "ja" and model_choice != "whisper"
 
 
 def validated_kanaria():
@@ -379,7 +377,7 @@ class InstallTimeout(TimeoutError):
 def provision(profile, interactive, model_choice="auto", *, remote=False, language="auto"):
     folder = setup.environment(ROOT, profile)
     want_ja_env = model_choice == "kanaria" or (
-        model_choice == "auto" and profile == "CPU-Light" and (language == "ja" or not interactive)
+        model_choice == "auto" and (language == "ja" or not interactive)
     )
     ja_folder = setup.environment(ROOT, KANARIA) if want_ja_env else None
     declined = ROOT / ".kanaria-declined"

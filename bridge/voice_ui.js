@@ -24,7 +24,7 @@
   const auto=el('Auto');
   const machineKey='oc-voice-machine',machine=el('Machine'),availability=el('Availability');
   const modelKey='oc-voice-model',modelSelect=el('Model'),modelHelp=el('ModelHelp');
-  const modelHelpLocal='Auto uses Kanaria for JA on CPU-Light and Whisper otherwise. Kanaria runs on CPU for JA only; EN and Auto use Whisper.';
+  const modelHelpLocal='Auto uses Kanaria for JA and Whisper otherwise. Kanaria runs on CPU for JA only; EN and Auto use Whisper.';
   const modelHelpRemote='This machine only; remote peers use Auto.';
   let destination='',modelChoice='auto';
   try{destination=localStorage.getItem(machineKey)||'';}catch{}
