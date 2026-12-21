@@ -161,6 +161,18 @@
     if(live?.ws?.readyState===WebSocket.OPEN)live.ws.send('language:'+value);
   }
   selectLanguage(language);
+  if(language!=='auto'&&window.OrreryPrefs?.synced?.(languageKey)&&window.OrreryPrefs.rev!==null){
+    try{localStorage.setItem(languageKey,language);}catch{}
+  }
+  document.addEventListener?.('oc:prefs-changed',event=>{
+    if(!event.detail?.keys?.includes(languageKey))return;
+    let next='auto';
+    try{
+      const saved=localStorage.getItem(languageKey);
+      if(saved==='ja'||saved==='en')next=saved;
+    }catch{}
+    if(next!==language)selectLanguage(next);
+  });
   languageButton.onclick=()=>setMenu(options.hidden);
   options.onclick=event=>{
     const button=event.target?.closest?.('#voiceOptions button[data-language]');

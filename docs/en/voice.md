@@ -14,7 +14,7 @@
 3. When the composer shows **Listening**, say “Summarize today’s changes in three points” and pause for about a second. The text appears at the end of your draft. Speak again to add more.
 4. Click **■** on the far right to stop listening. Your draft and recipients stay in place. Check both and press **Enter** to send, or delete the draft if you were just testing.
 
-If recognition picks the wrong language, change **Auto** (automatic detection) in the composer to **JA** (Japanese) or **EN** (English). Changes while speaking apply to the next utterance. Your browser remembers the selection.
+If recognition picks the wrong language, change **Auto** (automatic detection) in the composer to **JA** (Japanese) or **EN** (English). Changes while speaking apply to the next utterance. The selection is synced with cockpit preferences and also used as the default for phone dictation when no language is specified (**Auto** if unset).
 
 ## Hear replies aloud
 

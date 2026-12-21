@@ -167,7 +167,12 @@ TECH_TERMS_JA = "こんにちは。PR を merge して、UI を確認します�
 
 
 def recognition_options(language, voiced):
-    prompt = TECH_TERMS_JA if language == "ja" else TECH_TERMS
+    if language == "ja":
+        prompt = TECH_TERMS_JA
+    elif language == "en":
+        prompt = TECH_TERMS
+    else:
+        prompt = None
     return {"language": None if language == "auto" else language,
             "initial_prompt": prompt if voiced >= 12 else None}
 

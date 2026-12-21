@@ -194,9 +194,10 @@ class Turns:
 
 
 class Gateway:
-    def __init__(self, own_page, prepare_websocket):
+    def __init__(self, own_page, prepare_websocket, *, read_prefs=None):
         self.own_page = own_page
         self.prepare_websocket = prepare_websocket
+        self.read_prefs = read_prefs
         self.tickets = {}
         self.busy = False
         self._standby = None
@@ -370,6 +371,15 @@ class Gateway:
         if to_kill:
             await asyncio.gather(*(_kill_process(proc) for proc in to_kill), return_exceptions=True)
 
+    def _saved_language(self):
+        if self.read_prefs is None:
+            return "auto"
+        try:
+            value = self.read_prefs().get("oc-voice-language")
+        except Exception:
+            return "auto"
+        return value if value in ("ja", "en", "auto") else "auto"
+
     def origin(self, request):
         if not request.headers.get("Origin") or not self.own_page(request, strict_same_origin=True):
             raise web.HTTPForbidden()
@@ -424,12 +434,17 @@ class Gateway:
                 await voice_peer.relay(ws, relay_url)
             else:
                 model_choice = request.query.get("model", "auto")
-                lang_choice = request.query.get("language", "auto")
+                explicit_lang = request.query.get("language")
+                lang_choice = explicit_lang if explicit_lang is not None else "auto"
                 kwargs = {}
                 if model_choice in ("whisper", "kanaria"):
                     kwargs["model"] = model_choice
                 if lang_choice in ("ja", "en"):
                     kwargs["language"] = lang_choice
+                elif explicit_lang is None:
+                    saved_lang = await asyncio.to_thread(self._saved_language)
+                    if saved_lang in ("ja", "en"):
+                        kwargs["default_language"] = saved_lang
                 allow_standby = model_choice == "auto"
                 if allow_standby and lang_choice == "ja":
                     standby_profile = self._standby[1] if self._standby is not None else None
@@ -454,7 +469,7 @@ class Gateway:
 
 
 async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=True,
-                  model="auto", language="auto"):
+                  model="auto", language="auto", default_language=None):
     use_standby = gateway is not None and allow_standby and not cpu
     standby = None
     prefetched = []
@@ -489,6 +504,9 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
         ready = awaiting_install = False
 
         turns = Turns()
+        initial_language = default_language if default_language is not None else language
+        if initial_language in ("ja", "en", "auto"):
+            turns.language = initial_language
         sending = asyncio.Lock()
 
         async def send_warm():
