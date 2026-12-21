@@ -1923,33 +1923,43 @@ def test_converse_guidance_and_continuation(program, remote):
     let sentTexts=[], pages=[], cursorSeq=0, preparedText='', readyToServePages=false;
     const remoteHistory=[{id:'anchor',kind:'text',role:'assistant',text:'old'}];
     const response=(payload,status=200)=>({ok:status===200,status,json:async()=>payload});
-    global.sendPreparedPrompt=async(records,text)=>{
+    const modes=[];
+    let outcome='accepted',preparedMode;
+    global.STEER_PROGRAMS=new Set(['codex']);
+    global.nativeQueueText=()=>true;
+    global.sendPreparedPrompt=async(records,text,compose,valid,entries,explicit,quote,steer)=>{
+      modes.push(steer?'steer':'normal');
       sentTexts.push(text);
+      if(steer&&outcome==='refused')return [{status:'refused',reason:'steer-unavailable'}];
       if(sentTexts.length===1&&text.startsWith('Refused'))return [{status:'refused',reason:'editor-not-empty'}];
       if(pages[0]?.[0]?.role==='user'&&pages[0][0].text==='')pages[0][0].text=text;
       readyToServePages=true;
-      return [{status:'accepted'}];
+      return [{status:steer?outcome:'accepted'}];
     };
     let failFirstRemote=true;
     global.fetch=async(url,opts)=>{
       if(url==='/voice/session')return response({ticket:'sample'});
       const target={name:'Fixture',mail_instance_id:'a'.repeat(32),mail_agent_id:9,choice:'choice',revision:'rev'};
-      if(url.endsWith('/terminal'))return response({enabled:true,epoch:'epoch',supported:'fresh-managed-pane'});
+      if(url.endsWith('/terminal'))return response({enabled:true,epoch:'epoch',supported:'fresh-managed-pane',steer:opts.headers['X-ORRERY-Mobile-Steer']==='1'});
       if(url.endsWith('/targets'))return response({epoch:'epoch',targets:[target],truncated:false});
       if(url.endsWith('/preview'))return response({epoch:'epoch',target});
       if(url.endsWith('/prepare')){
         preparedText=JSON.parse(opts.body).text;
-        return response({epoch:'epoch',target,intent:'intent',confirmation:'confirmation',text:preparedText,state:'prepared'});
+        preparedMode=JSON.parse(opts.body).mode;
+        if(preparedMode)assert.equal(opts.headers['X-ORRERY-Mobile-Steer'],'1');
+        return response({epoch:'epoch',target,intent:'intent',confirmation:'confirmation',text:preparedText,state:'prepared',mode:preparedMode});
       }
       if(url.endsWith('/commit')){
         sentTexts.push(preparedText);
+        modes.push(preparedMode||'normal');
+        if(preparedMode&&outcome==='refused')return response({state:'refused',error:'steer-unavailable',ok:false});
         if(failFirstRemote&&preparedText.startsWith('Refused')){
           failFirstRemote=false;
           return response({state:'refused',error:'input_busy',ok:false});
         }
         if(pages[0]?.[0]?.role==='user'&&pages[0][0].text==='')pages[0][0].text=preparedText;
         readyToServePages=true;
-        return response({state:'accepted',ok:true});
+        return response({state:preparedMode?outcome:'accepted',mode:preparedMode,ok:true});
       }
       assert.ok(url.endsWith('/peer-relay/peer/view/conversation?name=Fixture'));
       if(!readyToServePages||!pages.length)return response({ok:true,agent:'Fixture',events:remoteHistory});
@@ -2127,6 +2137,35 @@ def test_converse_guidance_and_continuation(program, remote):
         await new Promise(r=>setTimeout(r,350));
         await tick();
         assert.ok(!ws.sent.some(s=>s.includes('Too late.')));
+
+        if(program==='codex'){
+          for(const scenario of ['accepted','unknown','refused','unsupported']){
+            outcome=scenario;
+            if(scenario==='unsupported')STEER_PROGRAMS.clear();
+            readyToServePages=false;
+            pages=[];
+            emit({generation:gen,text:'First part'});
+            await tick();
+            const start=modes.length;
+            agent.act_state='work';
+            readyToServePages=false;
+            pages=[[{id:'u'+scenario,kind:'text',role:'user',text:''},
+                    {id:'a'+scenario,kind:'text',role:'assistant',text:'Answer '+scenario}]];
+            emit({generation:gen,text:'Second part'});
+            await tick();
+            assert.deepEqual(modes.slice(start),scenario==='unsupported'?[]:['steer']);
+            agent.act_state='wait';
+            now+=3000;
+            if(['refused','unsupported'].includes(scenario)){
+              await new Promise(r=>setTimeout(r,400));
+              assert.deepEqual(modes.slice(start),scenario==='unsupported'?['normal']:['steer','normal']);
+              if(scenario==='refused')assert.equal(sentTexts.at(-1),sentTexts.at(-2));
+            }
+            assert.ok(sentTexts.at(-1).startsWith('Second part [Voice '));
+            assert.equal(ws.sent.at(-1),'tts:say:Preston:Answer '+scenario);
+            await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();await tick();
+          }
+        }
 
         // Omitted history during followUp falls back safely to Dictation.
         readyToServePages=false;

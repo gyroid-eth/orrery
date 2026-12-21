@@ -25,7 +25,9 @@ If recognition picks the wrong language, change **Auto** (automatic detection) i
 1. Select one running agent. If voice is closed, click the microphone. Click the **speech bubble** in the composer.
 2. The first time you use playback, click **Install & Start** to install Japanese and English voices together (about 300–400 MB including Node.js). Wait through **Idle** or **Loading models**.
 3. At **Listening**, ask a question and pause. After sending, **Thinking** means you’re waiting for a reply and **Speaking** means it’s playing. Read the full text in Reader.
-4. Ask your next question when **Listening** returns. To go back to drafts, click the **pen**. This stops playback and pending reads and turns off both Auto-send and the speaker.
+4. You can keep talking during **Thinking**. To go back to drafts, click the **pen**. This stops playback and pending reads and turns off both Auto-send and the speaker.
+
+While the agent works, Converse tries [Current turn](steer.md). If unavailable or refused, Converse holds the follow-up until the agent is waiting for input and sends it normally. If delivery is uncertain, Converse checks history without automatically resending. You can keep talking during that check. Closing voice or changing modes or recipients discards unsent speech.
 
 Converse folds the empty editor. Click the **keyboard** (Type a message) to type. The editor stays open while you have a draft or attachment.
 

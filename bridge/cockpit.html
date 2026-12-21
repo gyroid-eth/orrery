@@ -17011,7 +17011,7 @@ function workingSteerTarget(){
       STEER_PROGRAMS.has(targetProgram(target.session));
   })||null;
 }
-function steerBlockReason(target){
+function steerBlockReason(target,draft=promptInput.value){
   if(promptRecipients.names.length>1)return 'Current turn requires a single recipient.';
   if(!target.isRemote){
     if(pendingAgentAction(target.session))return 'Wait for the terminal action to finish before sending to the current turn.';
@@ -17025,15 +17025,15 @@ function steerBlockReason(target){
   }
   if(promptFiles.entries.length||promptFiles.pending)return 'Attachments require Queue (normal send).';
   if(readerReply?.hasReference)return 'Reference Reply requires Queue (normal send).';
-  const text=promptInput.value.trim();
+  const text=draft.trim();
   if(/^[\x2f!$>]/u.test(text))return 'Current turn accepts plain text only. Commands and quotes require Queue.';
   if(/[\r\n\p{Zl}\p{Zp}]/u.test(text))return 'Current turn accepts one line. Multiline drafts require Queue.';
   if(/[\p{Cc}\p{Cf}\p{Cs}]/u.test(text))return 'Current turn cannot send drafts with control or invisible formatting characters.';
   if(new TextEncoder().encode(text).length>4096)return 'Current turn accepts up to 4,096 bytes.';
   return '';
 }
-function availableSteerTarget(target=workingSteerTarget()){
-  return target&&promptInput.value.trim()&&!steerBlockReason(target)?target:null;
+function availableSteerTarget(target=workingSteerTarget(),draft=promptInput.value){
+  return target&&draft.trim()&&!steerBlockReason(target,draft)?target:null;
 }
 function nativeQueueText(text){
   return Boolean(text&&text===text.trim()&&!/^[\x2f!$>]|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)
@@ -17497,7 +17497,8 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       try{
         let target=await resolveComposerTarget(record,connection);
         const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target)&&
-          (!steerTarget||sameSteerTarget(steerTarget,target)&&sameSteerTarget(steerTarget,availableSteerTarget()));
+          (!steerTarget||sameSteerTarget(steerTarget,target)&&sameSteerTarget(steerTarget,
+            availableSteerTarget(undefined,options.voice?record.draft:undefined)));
         if(!target){
           const changed=socket!==connection||!sameRecipient(record);
           logUnroutedPrompt(record.name,changed?'target-changed':'target-unavailable');
@@ -17570,7 +17571,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           clearDeliveredDraft(record.name,draft,ownsDraft);
         };
         const message={type:steerTarget?'steer-prompt':'submit-prompt',data:text};
-        if(!steerTarget&&records.length===1&&NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program)
+        if(!options.converse&&!steerTarget&&records.length===1&&NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program)
           &&currentAgentNamed(target.session)?.act_state==='work'&&nativeQueueText(text))message.mode='queue';
         let reply=await requestComposerInput(target,message,onLate);
         if(!options.sticker&&!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
@@ -18375,7 +18376,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
   try{
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     if(identity&&(active.mode!=='mobile_input'||active.identity!==identity||!active.epoch||!active.revision||
-       !stillValid||allowQueue||wantsSteer))throw Error('Fresh terminal required');
+       !stillValid||allowQueue||(wantsSteer&&active.cap?.steer!==true)))throw Error('Fresh terminal required');
     if(stickerGuard&&(active.mode!=='mobile_input'||active.signedAgentId==null||entries.length||!stickerGuard()))
       throw new Error('Peer target changed.');
     const paths=entries.length?await uploadRemoteAttachments(tab,entries,active):[];
@@ -18423,6 +18424,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       if(stickerGuard&&!stickerGuard())throw Error('Peer target changed.');
       if((identity||stickerGuard)&&(!prepRes.ok||prepPayload?.ok===false||prepPayload?.state!=='prepared'||prepPayload.epoch!==active.epoch||
          !prepPayload.intent||!prepPayload.confirmation||prepPayload.text!==bodyText||
+         (identity&&prepPayload.mode!==(wantsSteer?'steer':undefined))||
          prepPayload.target?.choice!==active.choice||prepPayload.target.revision!==active.revision||
          !matchesPeerTarget(tab,active,prepPayload.target)))throw Error('Peer preparation refused');
       if(prepRes.status===404){
@@ -18456,6 +18458,8 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
     });
     responseReceived=true;
     const state=payload?.state;
+    if(identity&&wantsSteer&&state==='accepted'&&payload.mode!=='steer')
+      throw Object.assign(Error('Peer mode unconfirmed'),{uncertain:true});
     if(!response.ok||payload?.ok===false||state!=='accepted'){
       const code=payload?.error||state||(response.status===503?'mobile_relay_unavailable':'refused');
       const drafted=state==='drafted';
