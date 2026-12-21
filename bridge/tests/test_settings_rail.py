@@ -53,10 +53,11 @@ INVENTORY = {
     "usage": ["Usage providers"],
     "protected-folders": ["Protected folders", "Folder path", "Check a folder", "Add a folder"],
     "terminal": ["Selected pane actions", "Auto shrink in split", "Composer send options"],
-    "orrery": ["Context rotation dry run", "Context rotation threshold (%)", "Voice machine", "Voice recognition model"],
+    "orrery": ["Context rotation dry run", "Context rotation threshold (%)"],
+    "voice": ["Interruption sensitivity", "Voice machine", "Voice recognition model"],
     "experimental": ["Efficient file reads and edits"],
 }
-RAIL_READY = "document.querySelectorAll('.settings-rail-item').length===11"
+RAIL_READY = "document.querySelectorAll('.settings-rail-item').length===12"
 
 
 def node(script: str):
@@ -164,7 +165,7 @@ def test_the_sheet_has_the_blocks_in_a_rail_and_a_stage():
     assert 'id="settingsFindEmpty"' in markup
     assert "<script src=\"settings_rail.js\"></script>" in COCKPIT.read_text(encoding="utf-8")
     assert list(static_blocks()) == ["text-size", "appearance", "browser", "phone", "usage",
-                                     "protected-folders", "terminal", "orrery", "connections", "experimental"]
+                                     "protected-folders", "terminal", "voice", "orrery", "connections", "experimental"]
     # Getting started is mounted by the tour script, into the same body.
     tour = TOUR.read_text(encoding="utf-8")
     assert "section.dataset.settingsBlock='getting-started'" in tour
@@ -195,7 +196,7 @@ def test_every_settings_item_is_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 38
+    assert sum(len(items) for items in INVENTORY.values()) == 39
 
 
 
@@ -260,7 +261,7 @@ def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
     assert counts == {"text-size": 4, "appearance": 9, "browser": 2, "phone": 0, "usage": 0,
-                      "protected-folders": 1, "terminal": 3, "orrery": 4, "connections": 0, "experimental": 1}
+                      "protected-folders": 1, "terminal": 3, "voice": 3, "orrery": 2, "connections": 0, "experimental": 1}
 
 
 @pytest.mark.parametrize("cockpit", [False, "reply-demo"], indirect=True)
@@ -325,7 +326,7 @@ def test_the_rail_lists_all_blocks_and_switches_the_stage(cockpit):
     js("document.getElementById('settingsPopover').showPopover()")
     assert js("[...document.querySelectorAll('.settings-rail-item')].map(b=>b.textContent.trim())") == [
         "Text size", "Getting started", "Appearance", "Browser", "Phone", "Usage",
-        "Protected folders", "Connections", "Terminal", "Orrery", "Experimental"]
+        "Protected folders", "Connections", "Terminal", "Voice", "Orrery", "Experimental"]
     js("document.querySelector('.settings-rail-item[data-block=\"phone\"]').click()")
     assert js("[...document.querySelectorAll('#settingsBody > section')]"
               ".filter(s=>s.dataset.active==='true').map(s=>s.dataset.settingsBlock)") == ["phone"]

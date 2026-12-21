@@ -47,6 +47,8 @@ On desktop, use the **square (■) at the far right** of the composer.
 
 During playback you can also click the waveform or press **Esc** to interrupt. You can speak over the reply if your browser confirms echo cancellation is active. To make sure your next question is heard, interrupt manually and wait for Listening before speaking.
 
+To adjust how loudly you need to speak to interrupt a reply, open **Settings → Voice → Interruption sensitivity**. The default is **Standard**. Choose **High** to interrupt with a softer voice or **Low** if playback pauses when you’re silent. Each browser remembers its own setting. Changes during playback take effect on the next audio clip.
+
 To decline installation, click **Cancel**. Once progress appears, click **■** to interrupt setup. Click the microphone to try again.
 
 ## Process speech on another computer
@@ -54,8 +56,8 @@ To decline installation, click **Cancel**. Once progress appears, click **■** 
 For example, you can speak into a laptop and run recognition and speech synthesis on a GPU computer. **Voice machine** selects where speech is processed. You still choose the agent in the composer.
 
 1. Update both cockpits, the local Telemetry dashboard and the other computer’s Peer Mail service to versions supporting voice relay. The existing Peer Mail connection works without extra ports or phone access.
-2. On the other computer, select **Settings → Orrery → Voice machine → This machine**. Complete microphone setup and, if needed, speaker setup as above. Close voice and leave cockpit running.
-3. On your computer, open **Settings → Orrery → Voice machine** and select the paired computer. Check the installation status of the recognition profile and **Speech** (playback), then click the microphone.
+2. On the other computer, select **Settings → Voice → Voice machine → This machine**. Complete microphone setup and, if needed, speaker setup as above. Close voice and leave cockpit running.
+3. On your computer, open **Settings → Voice → Voice machine** and select the paired computer. Check the installation status of the recognition profile and **Speech** (playback), then click the microphone.
 
 Switching computers ends the current voice session. Each browser remembers its selection. Voice won’t install models remotely or switch back automatically. To process speech locally again, select the default **This machine**.
 
@@ -63,7 +65,7 @@ Switching computers ends the current voice session. Each browser remembers its s
 
 1. Set up recognition and playback in cockpit first, then close desktop voice. [Connect your phone over HTTPS](mobile.md) and open the conversation in Reader.
 2. Tap the **microphone** and grant access. When **Starting** changes to **Ready**, speak. You start in Dictation, which adds text to your draft.
-3. Tap the **speech bubble** for conversation. **There is no confirmation screen.** Once you see Converse and Ready, what you say is sent automatically. Use − / + in **Voice details** to adjust reply speed from 0.5× to 2.0×.
+3. Tap the **speech bubble** for conversation. **There is no confirmation screen.** Once you see Converse and Ready, what you say is sent automatically. Use − / + in **Voice details** to adjust reply speed from 0.5× to 2.0×. If the browser confirms echo cancellation is active, you can also adjust **Voice details → Interruption sensitivity**.
 4. During playback, tap the **microphone** to interrupt. Tap **■** to end voice. Hiding the page also ends the session.
 
 ## Troubleshooting
@@ -142,7 +144,7 @@ On This machine, click ⓘ before installation or during use to check locations 
 
 CPU-Light uses Kanaria (q8, `sherpa-onnx`) in a private `venv-Kanaria-*` environment (about 350 MB) only when the recognition language is **JA**. English acronyms are written in katakana and numbers in kanji numerals. **EN** and **Auto** continue to use `faster-whisper-small`, and switching applies from the next utterance (a 1.5 s continuation keeps the original language). If Kanaria is missing, invalid or fails, recognition falls back immediately to the profile’s Whisper model without downloading.
 
-In **Settings → Orrery → Voice recognition model**, choose `Auto` (default), `Whisper` or `Kanaria (JA)` (saved per browser, This machine only; disabled on remote peers, which use Auto). On Apple Silicon (MLX) and GPU systems (CUDA), choosing `Kanaria (JA)` installs the private `venv-Kanaria-*` environment (about 350 MB) via **Install & Start** and runs Kanaria on CPU for **JA** only (**EN** and **Auto** use the profile’s Whisper model).
+In **Settings → Voice → Voice recognition model**, choose `Auto` (default), `Whisper` or `Kanaria (JA)` (saved per browser, This machine only; disabled on remote peers, which use Auto). On Apple Silicon (MLX) and GPU systems (CUDA), choosing `Kanaria (JA)` installs the private `venv-Kanaria-*` environment (about 350 MB) via **Install & Start** and runs Kanaria on CPU for **JA** only (**EN** and **Auto** use the profile’s Whisper model).
 
 Python 3.14 and later use `numpy==2.3.5`. Apple Silicon selects MLX. Linux or WSL2 with an NVIDIA GPU of at least 4 GB selects CUDA. Other systems use CPU-Light. On WSL2 grant microphone access to the Windows browser. CUDA library paths apply only to the voice process.
 
