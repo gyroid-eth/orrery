@@ -318,6 +318,7 @@ ORRERY は 2 つの repository で構成されています。この repository �
 - [導入・更新・アンインストール](docs/install.md)
 - [設定と保存されるデータ](docs/configuration.md)
 - [うまく動かないとき](docs/troubleshooting.md)
+- [全体アーキテクチャ地図（`orrery` / Telemetry）](docs/SYSTEM_MAP.md)
 - [全体の設計](docs/ARCHITECTURE_OVERVIEW.md)
 
 ## コミュニティ実装

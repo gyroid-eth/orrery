@@ -4,7 +4,7 @@
 
 [前: アーキテクチャ概要](ARCHITECTURE_OVERVIEW.md) · [README に戻る](../README.md) · [次: デザイン言語](DESIGN.md)
 
-tmux・Codex App・network・データ保持・肖像画像の扱いは[アーキテクチャ概要](ARCHITECTURE_OVERVIEW.md)、セキュリティの前提は [README](../README.md#セキュリティとプライバシー) にあります。この文書は contributor 向けに backend、route、WebSocket、tmux 制御の実装責務だけを扱います。
+両リポジトリ・複数台・外部連携の全体図は[全体アーキテクチャ地図](SYSTEM_MAP.md)、tmux・Codex App・network・データ保持・肖像画像の扱いは[アーキテクチャ概要](ARCHITECTURE_OVERVIEW.md)、セキュリティの前提は [README](../README.md#セキュリティとプライバシー) にあります。この文書は contributor 向けに backend、route、WebSocket、tmux 制御の実装責務だけを扱います。
 
 ## Component
 

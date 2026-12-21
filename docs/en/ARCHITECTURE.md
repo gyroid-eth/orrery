@@ -4,7 +4,7 @@
 
 [Previous: Architecture overview](ARCHITECTURE_OVERVIEW.md) · [Back to README](../../README.en.md) · [Next: Design language](DESIGN.md)
 
-How tmux, Codex App, the network, data retention, and portrait images are handled is in the [Architecture overview](ARCHITECTURE_OVERVIEW.md), and the security assumptions are in the [README](../../README.en.md#security-and-privacy). This document is for contributors and covers only the implementation responsibilities of the backend, routes, WebSocket, and tmux control.
+For the single-screen topology across both repositories, multi-machine hosts, and external connectors, see the [System architecture map](SYSTEM_MAP.md). How tmux, Codex App, the network, data retention, and portrait images are handled is in the [Architecture overview](ARCHITECTURE_OVERVIEW.md), and the security assumptions are in the [README](../../README.en.md#security-and-privacy). This document is for contributors and covers only the implementation responsibilities of the backend, routes, WebSocket, and tmux control.
 
 ## Components
 

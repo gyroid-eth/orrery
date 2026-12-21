@@ -318,6 +318,7 @@ Start with the numbered [cockpit map](docs/en/cockpit-map.md) to orient yourself
 - [Install, update, or uninstall](docs/en/install.md)
 - [Configuration and stored data](docs/en/configuration.md)
 - [Troubleshooting](docs/en/troubleshooting.md)
+- [System architecture map (`orrery` / Telemetry)](docs/en/SYSTEM_MAP.md)
 - [Architecture overview](docs/en/ARCHITECTURE_OVERVIEW.md)
 
 ## Community projects

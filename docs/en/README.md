@@ -1,6 +1,6 @@
 # ORRERY Documentation Index
 
-[日本語](../README.md) · [README](../../README.en.md) · [Quick start](../../README.en.md#get-started) · [Cockpit map](cockpit-map.md) · [Troubleshooting](troubleshooting.md)
+[日本語](../README.md) · [README](../../README.en.md) · [Quick start](../../README.en.md#get-started) · [System map](SYSTEM_MAP.md) · [Cockpit map](cockpit-map.md) · [Troubleshooting](troubleshooting.md)
 
 > **New to the cockpit?** The fastest way to learn the interface is the built-in **Your first flight → Help map → Full tour** sequence (open `Settings → Getting started` inside Cockpit at any time). Use this index for installation, detailed task guides, integrations, and troubleshooting.
 
@@ -71,6 +71,7 @@ Short task-focused guides for daily work. Use the numbered [Cockpit map](cockpit
 
 ## Design & Development
 
+- [System architecture map](SYSTEM_MAP.md) — One-screen overview across `orrery`, `orrery-telemetry`, multi-machine hosts, and external connectors (ports, core flows, doc entry points)
 - [Architecture overview](ARCHITECTURE_OVERVIEW.md) — `tmux`, Codex App, networking, history, and portrait boundaries
 - [Implementation architecture](ARCHITECTURE.md) — Backend HTTP/WebSocket responsibilities, `tmux` control, and Mail integration
 - [Composer Steer host protocol](composer-steer.md) — Desktop and Mobile request contracts, harness keys, and admission checks
