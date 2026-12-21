@@ -1362,7 +1362,7 @@ def test_first_probe_cpu_restart(monkeypatch, tmp_path, profile, failure):
         return run([sys.executable, "-I", "-S", "-c", stub + command[-1]],
                    stderr=subprocess.DEVNULL, **kwargs)
 
-    def provision(selected, interactive, *_):
+    def provision(selected, interactive, *_, remote=False):
         if failure == "verification":
             raise voice_setup.UnsafeEnvironment("Invalid virtual environment base")
         if failure == "installer":
