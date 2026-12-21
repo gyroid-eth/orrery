@@ -408,9 +408,16 @@ class Gateway:
             elif relay_url:
                 await voice_peer.relay(ws, relay_url)
             else:
-                allow_standby = request.query.get("model", "auto") == "auto"
+                model_choice = request.query.get("model", "auto")
+                lang_choice = request.query.get("language", "auto")
+                kwargs = {}
+                if model_choice in ("whisper", "kanaria"):
+                    kwargs["model"] = model_choice
+                if lang_choice in ("ja", "en"):
+                    kwargs["language"] = lang_choice
+                allow_standby = model_choice == "auto"
                 await session(ws, cpu=request.query.get("profile") == "CPU-Light",
-                              gateway=self, allow_standby=allow_standby)
+                              gateway=self, allow_standby=allow_standby, **kwargs)
         finally:
             self.busy = False
         return ws
@@ -424,7 +431,8 @@ class Gateway:
         return site == origin and expiry > time.monotonic()
 
 
-async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=True):
+async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=True,
+                  model="auto", language="auto"):
     use_standby = gateway is not None and allow_standby and not cpu and not remote
     standby = None
     prefetched = []
@@ -442,6 +450,13 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
     try:
         if process is None:
             args = ["--profile", "CPU-Light"] if cpu else []
+            if remote:
+                args.append("--remote")
+            else:
+                if model in ("whisper", "kanaria"):
+                    args.extend(["--model", model])
+                if language in ("ja", "en"):
+                    args.extend(["--language", language])
             process = await asyncio.create_subprocess_exec(
                 sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
@@ -659,6 +674,9 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
                     if message.data == "install" and awaiting_install:
                         awaiting_install = False
                         process.stdin.write(b"install\n")
+                    elif message.data == "skip_install" and awaiting_install:
+                        awaiting_install = False
+                        process.stdin.write(b"skip\n")
                     elif ready and message.data == "tts:on" and not speech_task:
                         speech_task = asyncio.create_task(supervise(turns.generation))
                     elif message.data == "tts:off":

@@ -42,7 +42,8 @@ async def connect(client, machine="", action="ws"):
 def test_voice_machine(isolated, monkeypatch):
     calls = []
 
-    async def fake(ws, *, cpu=False, remote=False):
+    async def fake(ws, *, cpu=False, remote=False, gateway=None, allow_standby=True,
+                   model="auto", language="auto"):
         calls.append(remote)
         await ws.send_json({"ready": "CUDA"})
         if remote:
@@ -119,3 +120,64 @@ def test_peer_missing_models_never_offers_install(isolated):
             assert not list(isolated.rglob("venv-*"))
 
     asyncio.run(asyncio.wait_for(exercise(), 15))
+
+
+def test_peer_cpu_light_without_kanaria_does_not_reject(isolated, monkeypatch):
+    import hashlib
+    import io
+    import sys
+    import voice_profiles
+    import voice_setup
+
+    seen = {}
+    spawn = asyncio.create_subprocess_exec
+
+    async def fake_spawn(*cmd, **kwargs):
+        seen["cmd"] = cmd
+        assert "--remote" in cmd
+        script = 'import json; print(json.dumps({"ready": "CPU-Light"}), flush=True)'
+        return await spawn(sys.executable, "-c", script, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_spawn)
+
+    async def exercise():
+        async with TestClient(cockpit()) as client:
+            headers = {**origin(client), "X-Orrery-Voice": "1"}
+            ws = await client.ws_connect("/voice/ws", headers=headers, protocols=["orrery-voice-v1"])
+            assert await ws.receive_json() == {"ready": "CPU-Light"}
+            await ws.close()
+
+    asyncio.run(asyncio.wait_for(exercise(), 15))
+    assert "--remote" in seen["cmd"]
+
+    root = isolated / "voice"
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    body = b"small"
+    monkeypatch.setitem(voice_profiles.MANIFEST, "CPU-Light", ("fixture", "r1", {
+        "data": (len(body), hashlib.sha256(body).hexdigest())}))
+    small = root / "CPU-Light"
+    root.mkdir(parents=True, mode=0o700)
+    root.chmod(0o700)
+    small.mkdir(mode=0o700)
+    (small / "data").write_bytes(body)
+    (small / "data").chmod(0o600)
+    (small / ".revision").write_text("r1")
+    (small / ".revision").chmod(0o600)
+    folder = voice_setup.environment(root, "CPU-Light")
+    folder.mkdir(mode=0o700)
+    (folder / ".packages").write_bytes(voice_setup.fingerprint("CPU-Light"))
+    (folder / ".packages").chmod(0o600)
+    monkeypatch.setattr(voice_setup, "static_check", lambda _, p: voice_setup.fingerprint(p))
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
+                        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("unexpected download")))
+    events = []
+    monkeypatch.setattr(voice_profiles, "emit", lambda **kw: events.append(kw))
+    assert voice_profiles.provision("CPU-Light", True, "auto", remote=True)
+    assert not any("install" in e for e in events)
+    (small / "data").unlink()
+    (small / ".revision").unlink()
+    small.rmdir()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"")))
+    events.clear()
+    assert not voice_profiles.provision("CPU-Light", True, "auto", remote=True)
+    assert any("install" in e for e in events)

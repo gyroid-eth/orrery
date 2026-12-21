@@ -32,11 +32,12 @@ NUMPY = "numpy==2.2.6" if sys.version_info < (3, 14) else "numpy==2.3.5"
 PACKAGES = {
     "Phonon": ("ptts==0.9.0", NUMPY),
     "MLX": ("mlx-whisper==0.4.3", NUMPY),
+    "Kanaria": ("sherpa-onnx==2.0.4", NUMPY),
     "CPU-Light": ("faster-whisper==1.2.1", NUMPY),
 }
 PACKAGES["CUDA"] = PACKAGES["CPU-Light"] + (
     "nvidia-cublas-cu12==12.9.3.13", "nvidia-cudnn-cu12==9.29.0.40")
-DOWNLOAD = {"MLX": "2.5 GB", "CPU-Light": "800 MB", "CUDA": "4 GB"}
+DOWNLOAD = {"MLX": "2.5 GB", "CPU-Light": "800 MB", "CUDA": "4 GB", "Kanaria": "350 MB"}
 
 
 class UnsafeEnvironment(ValueError):
@@ -207,6 +208,8 @@ def probe(folder, profile, cwd):
     imports = "import numpy\n"
     if profile == "Phonon":
         imports += "import ptts\n"
+    elif profile == "Kanaria":
+        imports += "import sherpa_onnx\n"
     elif profile != "MLX":
         imports += "import faster_whisper\n"
     accelerator = "import mlx_whisper"
