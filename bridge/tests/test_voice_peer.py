@@ -237,7 +237,7 @@ for line in sys.stdin.buffer:
             assert len(children) == 1
             for _ in range(3):
                 await ws1.send_bytes(b"\x01" + bytes(640))
-            for _ in range(40):
+            for _ in range(50):
                 await ws1.send_bytes(bytes(641))
             assert await asyncio.wait_for(ws1.receive_json(), 5) == {"generation": 0, "text": "peer-ok"}
             await ws1.close()
