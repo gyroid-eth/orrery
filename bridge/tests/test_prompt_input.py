@@ -3473,7 +3473,7 @@ async def test_agy_strict_mobile_does_not_retry_on_key_refused(monkeypatch, tmp_
     monkeypatch.setattr(bridge, '_write_master', write)
     diagnostics = {}
     result = await bridge._composer_effect(
-        '%1', text, proof=None, mobile_admission=StrictMobileAdmission(), diagnostics=diagnostics)
+        '%1', text, mobile_admission=StrictMobileAdmission(), diagnostics=diagnostics)
     assert paste_count == 1
     assert keys == ['C-m']
     assert result == 'drafted'

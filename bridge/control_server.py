@@ -1404,16 +1404,15 @@ class TmuxControlBridge:
                 pass
         return text + suffix
 
-    async def _drain_snapshot_output(self, websocket, snapshot, *, attach_generation):
+    async def _drain_snapshot_output(self, websocket, snapshot):
         while snapshot.pending and not snapshot.overflow:
             pane_id, data = snapshot.pending.popleft()
-            await self.send_json(websocket, {"type": "output", "paneId": pane_id, "data": data},
-                                 attach_generation=attach_generation)
+            await self.send_json(websocket, {"type": "output", "paneId": pane_id, "data": data})
         if snapshot.overflow:
             raise SnapshotOutputOverflow()
         self._snapshot_delivered[websocket] = self._output_sequence
 
-    async def send_snapshot(self, websocket: Any, *, attach_generation=None) -> None:
+    async def send_snapshot(self, websocket: Any) -> None:
         if websocket in self._snapshot_output:
             raise RuntimeError("terminal snapshot already in progress")
         snapshot = SnapshotOutput(websocket in self._snapshot_delivered)
@@ -1440,18 +1439,15 @@ class TmuxControlBridge:
                     "session": self.config.session,
                     "incarnation": self._incarnation,
                     **({"sessionCreated": self._session_created} if self._session_created is not None else {}),
-                    **({'attachGeneration':attach_generation} if attach_generation is not None else {}),
                     "panes": [pane.to_json() for pane in panes],
                 },
-                attach_generation=attach_generation,
             )
             for pane, capture in captures:
                 await self.send_json(
                     websocket,
                     {"type": "output", "paneId": pane.pane_id, "data": capture, "snapshot": True},
-                    attach_generation=attach_generation,
                 )
-            await self._drain_snapshot_output(websocket, snapshot, attach_generation=attach_generation)
+            await self._drain_snapshot_output(websocket, snapshot)
         finally:
             self._snapshot_output.pop(websocket, None)
 
@@ -1640,7 +1636,7 @@ class TmuxControlBridge:
         parts.append(f"\x1b[{cy + 1};{cx + 1}H")
         return "".join(parts)
 
-    async def send_codex_page(self, pane_id: str, direction: Any, count: Any, *, proof=None) -> None:
+    async def send_codex_page(self, pane_id: str, direction: Any, count: Any) -> None:
         """Recheck live tmux state before a wheel becomes application keys.
 
         The viewer also requires the canonical agent record. This guard rejects
@@ -1661,7 +1657,7 @@ class TmuxControlBridge:
         fields = result.lines[0].split("\t")
         if len(fields) != 5 or fields[0] not in ("codex", "node") or fields[1:] != ["1", "0", "0", "0"]:
             return
-        await self.send_input(pane_id, ("\x1b[5~" if direction == "up" else "\x1b[6~") * count, proof=proof)
+        await self.send_input(pane_id, ("\x1b[5~" if direction == "up" else "\x1b[6~") * count)
 
     async def _approval_command_locked(self, args, *, limit=65536, observe_pane=None):
         """Finite control command with the caller owning the existing write lock."""
@@ -1727,7 +1723,7 @@ class TmuxControlBridge:
             return dict(text=text, command=command, identity=meta)
         raise RuntimeError('approval target changed')
 
-    async def approval_keys_locked(self, pane_id, keys, *, proof=None, authorize=None, redraw=None):
+    async def approval_keys_locked(self, pane_id, keys, *, authorize=None, redraw=None):
         from reader_approval import ApprovalNotSent
         args = ['send-keys', '-t', pane_id, *keys]
         stage = 'target_unavailable'
@@ -1735,12 +1731,7 @@ class TmuxControlBridge:
             if not self._write_lock.locked() or self.master_fd is None or self._closed:
                 raise RuntimeError('approval target unavailable')
             stage = 'admission_refused'
-            if proof is None:
-                await asyncio.to_thread(admit_command, self.config.tmux_bin, args, session=self.config.session)
-            else:
-                await proof.check()
-                if proof.closed:
-                    raise TargetRefused('FRESH_TARGET_VIEW_CHANGED')
+            await asyncio.to_thread(admit_command, self.config.tmux_bin, args, session=self.config.session)
             revision, foreground = self._approval_captures.get(pane_id, (None, None))
             if redraw is not None:
                 from pane_submission import wrapped_claude_foreground
@@ -1777,8 +1768,7 @@ class TmuxControlBridge:
             if redraw is not None and wrapped_claude_foreground(foreground) != terminal:
                 raise ApprovalNotSent('foreground_changed')
             current_check = still_current if redraw is not None else authorize
-            if (not current_check() or (proof is not None and
-                    (proof.closed or proof.failed or proof.expires <= time.monotonic()))):
+            if not current_check():
                 raise ApprovalNotSent('admission_refused')
             # Drain any ready control bytes before the first key byte. The
             # capture revision is stamped at its %end, before later output.
@@ -1838,7 +1828,7 @@ class TmuxControlBridge:
             raise RuntimeError('approval key acknowledgement unavailable')
 
     async def send_input(
-        self, pane_id: str, data: str, *, binary: bool = False, proof=None, acknowledge=False
+        self, pane_id: str, data: str, *, binary: bool = False, acknowledge=False
     ) -> str | None:
         # xterm hands classic (non-SGR) mouse reports to onBinary as a string
         # of byte values 0-255; UTF-8 would turn a coordinate byte >= 0x80
@@ -1861,11 +1851,7 @@ class TmuxControlBridge:
         # One input intent, one admission, one lock. No other command can
         # interleave between the proof and any chunk of this paste.
         async with self._write_lock:
-            if proof is None:
-                await asyncio.to_thread(admit_command, self.config.tmux_bin, commands[0], session=self.config.session)
-            else:
-                await proof.check()
-                if proof.closed:raise TargetRefused('FRESH_TARGET_VIEW_CHANGED')
+            await asyncio.to_thread(admit_command, self.config.tmux_bin, commands[0], session=self.config.session)
             acknowledgements = []
             try:
                 for args in commands:
@@ -1885,7 +1871,7 @@ class TmuxControlBridge:
                 self._abort_mobile_stream()
                 return 'unknown'
 
-    async def submit_prompt(self, pane_id: str, text: str, *, proof=None, diagnostics=None,
+    async def submit_prompt(self, pane_id: str, text: str, *, diagnostics=None,
                             mode=None, valid=None) -> str:
         """Hold the host pane lock through visible paste, submit, and confirmation."""
         incarnation = self._incarnation
@@ -1893,14 +1879,14 @@ class TmuxControlBridge:
         def current():
             return self._incarnation == incarnation and (valid is None or valid())
 
-        return await self._composer_effect(pane_id, text, proof=proof, diagnostics=diagnostics,
+        return await self._composer_effect(pane_id, text, diagnostics=diagnostics,
                                            mode=mode, valid=current)
 
-    async def interrupt(self, pane_id: str, *, proof=None) -> str:
+    async def interrupt(self, pane_id: str) -> str:
         """Interrupt the current turn and check that its editor returns."""
-        return await self._composer_effect(pane_id, None, proof=proof)
+        return await self._composer_effect(pane_id, None)
 
-    async def _composer_effect(self, pane_id: str, text: str | None, *, proof,
+    async def _composer_effect(self, pane_id: str, text: str | None, *,
                                deadline=None, mobile_admission=None, valid=None, claim=None,
                                diagnostics=None, mode=None, renew_deadline=None) -> str:
         import pane_submission as submission
@@ -1964,7 +1950,7 @@ class TmuxControlBridge:
         def check_stream():
             remaining = deadline - time.monotonic()
             if (self.master_fd is None or self._closed or remaining <= 0
-                    or (valid is not None and not valid()) or (mode is not None and proof is not None and proof.closed)):
+                    or (valid is not None and not valid())):
                 raise TargetRefused('tmux prompt unavailable')
             return remaining
 
@@ -2034,8 +2020,7 @@ class TmuxControlBridge:
                 check_stream()
                 if (self._buffer or self._discard_block_line or self._current_block is not None
                         or current_process != process
-                        or submission.steer_key(view, current_process, draft) != key
-                        or (proof is not None and (proof.failed or proof.expires <= time.monotonic()))):
+                        or submission.steer_key(view, current_process, draft) != key):
                     raise TargetRefused('steer state changed')
                 revision = self._approval_generation(pane_id)
                 if generation != revision:
@@ -2238,8 +2223,7 @@ class TmuxControlBridge:
             def before_first():
                 nonlocal enter_attempted
                 self._read_ready()
-                if (self.master_fd != fd or self._incarnation != incarnation
-                        or (proof is not None and (proof.closed or proof.failed or proof.expires <= time.monotonic()))):
+                if self.master_fd != fd or self._incarnation != incarnation:
                     raise KeyNotSent('pane-changed')
                 try:
                     check_stream()
@@ -2324,13 +2308,8 @@ class TmuxControlBridge:
                     check_stream()
                     yield
                 return
-            if proof is None:
-                await asyncio.to_thread(admit_command, target, escape if text is None else paste,
-                                        session=self.config.session)
-            else:
-                await proof.check()
-                if proof.closed:
-                    raise TargetRefused('FRESH_TARGET_VIEW_CHANGED')
+            await asyncio.to_thread(admit_command, target, escape if text is None else paste,
+                                    session=self.config.session)
             yield
 
         # pane_pid can remain the wrapper shell while the foreground editor changes.
@@ -3068,7 +3047,7 @@ class TmuxControlBridge:
                 diagnostics['reason'] = 'input_target_changed'
                 return 'refused'
             async with asyncio.timeout_at(deadline) as timeout:
-                outcome = await self._composer_effect(pane_id, text, proof=None, deadline=deadline,
+                outcome = await self._composer_effect(pane_id, text, deadline=deadline,
                     mobile_admission=authorize, valid=current, claim=claim, mode=mode, diagnostics=diagnostics,
                     renew_deadline=renew_deadline if submit_deadline is not None else None)
         except InputRefused as error:
@@ -3119,7 +3098,7 @@ class TmuxControlBridge:
             if not now < deadline <= now + 5.01 or not current():
                 return 'refused'
             async with _deadline(deadline):
-                outcome = await self._composer_effect(pane_id, None, proof=None, deadline=deadline,
+                outcome = await self._composer_effect(pane_id, None, deadline=deadline,
                     mobile_admission=authorize, valid=current, claim=claim)
         except (InputRefused, asyncio.CancelledError):
             return 'refused'
@@ -3167,7 +3146,7 @@ class TmuxControlBridge:
         if self.clients:
             asyncio.create_task(self.broadcast(payload))
 
-    async def send_json(self, websocket: Any, payload: dict[str, Any], *, proof=None, attach_generation=None) -> None:
+    async def send_json(self, websocket: Any, payload: dict[str, Any]) -> None:
         output_chunks = payload.get("_output_chunks")
         if "_output_chunks" in payload:
             payload = {key: value for key, value in payload.items() if key != "_output_chunks"}

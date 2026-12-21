@@ -33,7 +33,6 @@ import time
 import weakref
 import uuid
 from dataclasses import dataclass, field
-from itertools import chain
 from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
@@ -1569,10 +1568,10 @@ class SessionTmuxBridge(TmuxControlBridge):
         event.setdefault("session", self.config.session)
         await super().broadcast(event)
 
-    async def send_json(self, websocket: Any, payload: dict[str, Any], *, proof=None, attach_generation=None) -> None:
+    async def send_json(self, websocket: Any, payload: dict[str, Any]) -> None:
         event = dict(payload)
         event.setdefault("session", self.config.session)
-        await super().send_json(websocket, event, proof=proof,attach_generation=attach_generation)
+        await super().send_json(websocket, event)
 
     async def capture_window_size(self, window_id: str) -> WindowSizeSnapshot | None:
         """Capture local policy presence/value and exact grid before a claim."""
@@ -2152,7 +2151,6 @@ class SessionBridgeManager:
             if (payload.get('session') == session and payload.get('incarnation') == bridge._incarnation
                     and (interrupt or isinstance(data, str) and data
                          and len(data.encode('utf-8', errors='replace')) <= 262144)):
-                target = bridge.config.tmux_bin
                 write = bridge.interrupt if interrupt else bridge.submit_prompt if submit else bridge.send_input
                 args = () if interrupt else (data,)
                 diagnostics.clear()
@@ -3465,9 +3463,6 @@ async def serve_conversation(request: web.Request) -> web.Response:
             raise ValueError
     except ValueError:
         return web.json_response({"ok": False, "error": "invalid_query"}, status=400)
-    session = request.app[HTTP_SESSION_KEY]
-    boundary = request.app[TMUX_BIN_KEY]
-
     async def bound_row(not_before=None):
         return await conversation_bound_row(request, name, not_before)
 

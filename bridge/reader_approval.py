@@ -804,7 +804,7 @@ class ApprovalCoordinator:
         keys = cls._move(question['selected'], choice)
         return keys + (['Tab'] if raw is not None else ['Enter'])
 
-    async def _question_keys(self, pane, snapshot, question, choice, keys, raw, proof, valid, *, check=None):
+    async def _question_keys(self, pane, snapshot, question, choice, keys, raw, valid, *, check=None):
         """Validate the active question again after entering an answer editor."""
         async def observe():
             if valid is not None and not valid():
@@ -832,7 +832,7 @@ class ApprovalCoordinator:
             nonlocal wrote
             if check is not None and (wrote or reverify) and not await check():
                 raise RuntimeError('question target changed')
-            await self.bridge.approval_keys_locked(pane, batch, proof=proof)
+            await self.bridge.approval_keys_locked(pane, batch)
             wrote = True
 
         wrote = False
@@ -878,7 +878,7 @@ class ApprovalCoordinator:
                 raise
             raise RuntimeError('question input already started') from None
 
-    async def _redrawn_permission_keys(self, pane, keys, snapshot, row, *, proof, check, current):
+    async def _redrawn_permission_keys(self, pane, keys, snapshot, row, *, check, current):
         if self.harness_resolver and await self.harness_resolver(pane) != snapshot['harness']:
             raise ApprovalNotSent('admission_refused')
         if check is not None and not await check():
@@ -896,9 +896,9 @@ class ApprovalCoordinator:
             return current() and refreshed['_record_current']()
 
         await self.bridge.approval_keys_locked(
-            pane, keys, proof=proof, redraw=(snapshot['identity'], screen_matches, still_current))
+            pane, keys, redraw=(snapshot['identity'], screen_matches, still_current))
 
-    async def answer(self, pane, owner, token, choice, operation, *, proof=None, text=None,
+    async def answer(self, pane, owner, token, choice, operation, *, text=None,
                      check=None, claim=None, valid=None):
         if (not isinstance(operation, str) or not re.fullmatch(r'[\w-]{1,96}', operation)
                 or not isinstance(token, str) or not valid_choice(choice)):
@@ -983,7 +983,7 @@ class ApprovalCoordinator:
                     warning = self._log(pane, operation, choice, keys, 'dispatching', record_digest)
                     started = True
                     if is_question:
-                        await self._question_keys(pane, snapshot, parsed, choice, keys, raw, proof, valid, check=check)
+                        await self._question_keys(pane, snapshot, parsed, choice, keys, raw, valid, check=check)
                     else:
                         def current():
                             return (self._valid(pane) and self.screens.get(pane) is row
@@ -998,14 +998,14 @@ class ApprovalCoordinator:
                         elif hermes or parsed['kind'] in ('command', 'mcp'):
                             guard['authorize'] = current
                         try:
-                            await self.bridge.approval_keys_locked(pane, keys, proof=proof, **guard)
+                            await self.bridge.approval_keys_locked(pane, keys, **guard)
                         except ApprovalNotSent as exc:
                             if (hermes or exc.reason != 'screen_revision_changed' or parsed['kind'] != 'permission'
                                     or not isinstance(snapshot['identity'][-1], tuple)):
                                 raise
 
                             await self._redrawn_permission_keys(
-                                pane, keys, snapshot, row, proof=proof, check=check, current=current)
+                                pane, keys, snapshot, row, check=check, current=current)
                     result = dict(state='sent', message='Response sent · Waiting for terminal', logWarning=warning)
         except ApprovalNotSent as exc:
             # Admission/revision checks failed before any possible key byte.

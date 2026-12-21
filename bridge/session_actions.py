@@ -173,8 +173,7 @@ def action_outcome_pending(status, result, *, path):
         # Older Telemetry reports unconfirmed command delivery as a plain error.
         error = message(result.get("error"))
         return (error.startswith("Cannot confirm /exit in the agent input.")
-                or error in {"unknown", "delivery_unknown", "FRESH_EXIT_OUTCOME_UNKNOWN"}
-                or result.get("error_code") == "FRESH_EXIT_OUTCOME_UNKNOWN")
+                or error in {"unknown", "delivery_unknown"})
     return False
 
 
