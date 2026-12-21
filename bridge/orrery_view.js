@@ -120,6 +120,8 @@ let miniEdgeSubjectKey='',miniEdgeSubjectTimer=0;
 let peerSelectedPartyKey='',peerLastLayout=null,peerLastNarrow=null;
 const peerEdgeSubjects=new Map();
 let peerSeenDeliveredIds=null;
+let peerConnectedMachines=null;
+let peerMachinesWithHistory=null;
 
 function svgEl(tag,attrs={}){
   const el=document.createElementNS(SVG_NS,tag);
@@ -1901,7 +1903,11 @@ function clearPeerMiniState(){
   peerSelectedPartyKey='';
   peerLastLayout=null;
   peerEdgeSubjects.clear();
+}
+function resetPeerDeliveryTracking(){
   peerSeenDeliveredIds=null;
+  peerConnectedMachines=null;
+  peerMachinesWithHistory=null;
 }
 function activatePeerAgent(agent,machine){
   const fixture=peerFixture();
@@ -2841,7 +2847,7 @@ function renderPeerMini({recenter=false}={}){
   const fixture=peerFixture();
   const rawSnapshot=typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():fixture.visibleSnapshot();
   const prefs={...fixture.getPreferences(),cloudStyle:'soft-hull'};
-  if(!rawSnapshot){clearPeerMiniState();return false;}
+  if(!rawSnapshot){clearPeerMiniState();resetPeerDeliveryTracking();return false;}
 
   const focusedEdge=focusedEdgeKey(miniSvg);
   const compact=isPeerNarrowViewport();
@@ -2852,11 +2858,12 @@ function renderPeerMini({recenter=false}={}){
 
   const isLivePeerNetwork=rawSnapshot.synthetic===false&&activeMode==='network';
   const localContext=collectPeerLocalContext({useNetworkSubset:!isLivePeerNetwork&&activeMode==='network'});
-  let snapshot=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
+  const composed=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
+  let snapshot=composed;
   if(isLivePeerNetwork&&typeof mailEffects.peerGraph.filterPeerGraphByDepth==='function'){
-    const focusKey=peerGraphFocus(snapshot.agents||[])?.party_key;
+    const focusKey=peerGraphFocus(composed.agents||[])?.party_key;
     if(focusKey){
-      snapshot=mailEffects.peerGraph.filterPeerGraphByDepth(snapshot,focusKey,miniNetworkDepth,fixture);
+      snapshot=mailEffects.peerGraph.filterPeerGraphByDepth(composed,focusKey,miniNetworkDepth,fixture);
     }
   }
 
@@ -2864,8 +2871,9 @@ function renderPeerMini({recenter=false}={}){
   const hasRemoteAgents=model.agents.some(a=>a&&a.isLocal===false);
   if(!hasRemoteAgents&&rawSnapshot.synthetic===false&&((localContext&&localContext.agents&&localContext.agents.length)||!model.agents.length)){
     clearPeerMiniState();
-    // A local-only snapshot is a baseline for the first peer delivery.
-    peerSeenDeliveredIds=new Set();
+    // Record the unfiltered snapshot so a connected peer with no edges yet
+    // stays connected across the local-only fallback render.
+    playNewPeerDeliveries(composed.messages,fixture,null,peerRemoteMachineIds(composed),{animate:false});
     return false;
   }
 
@@ -3010,7 +3018,7 @@ function renderPeerMini({recenter=false}={}){
   if(!miniViewAdjusted&&resetView&&!tallPhoneHierarchy)centerMiniViewport();
   syncWorkingRingLayer();
 
-  playNewPeerDeliveries(snapshot.messages,fixture);
+  playNewPeerDeliveries(composed.messages,fixture,null,peerRemoteMachineIds(composed));
   return true;
 }
 /* ── Telemetry Mini view (proxied network_core.js physics + Soft Nebula clouds) ──
@@ -3665,6 +3673,7 @@ function buildTelemetrySubgraph(core){
     const localContext=collectPeerLocalContext({useNetworkSubset:false});
     const composed=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
     const peerMessages=rawSnapshot.synthetic===false?composed.messages:null;
+    const peerRemoteMachines=rawSnapshot.synthetic===false?peerRemoteMachineIds(composed):null;
     const focus=replay?.wide()?null:peerGraphFocus(composed.agents||[]);
     const focusKey=focus?.party_key;
     const filtered=(focusKey&&typeof mailEffects.peerGraph.filterPeerGraphByDepth==='function')
@@ -3714,6 +3723,7 @@ function buildTelemetrySubgraph(core){
         focusLabel:focus?.name||'',
         peerActive:false,
         peerMessages,
+        peerRemoteMachines,
         machineCount:1,
       };
     }
@@ -3776,6 +3786,7 @@ function buildTelemetrySubgraph(core){
         focusLabel:focus?.name||miniFocusName||'',
         peerActive:true,
         peerMessages,
+        peerRemoteMachines,
         machineCount:model.machines.length,
       };
     }
@@ -3813,6 +3824,7 @@ function buildTelemetrySubgraph(core){
       focusLabel:focus?.name||miniFocusName||'',
       peerActive:true,
       peerMessages,
+      peerRemoteMachines,
       machineCount:model.machines.length,
     };
   }
@@ -5032,6 +5044,7 @@ function lineageRoster(includeMail){
       all:model.agents,
       machines:model.machines,
       deliveries:snapshot.messages,
+      remoteMachines:peerRemoteMachineIds(snapshot),
       agents:model.agents.map(agent=>({
         key:agent.party_key,name:agent.name,machine:agent.machine_id,source:agent,
       })),
@@ -5271,7 +5284,7 @@ function renderMiniLineage(recenter){
     miniZoom=1;
   }
   miniWidth=width;miniHeight=height;
-  if(roster.deliveries)playNewPeerDeliveries(roster.deliveries,peerFixture());
+  if(roster.deliveries)playNewPeerDeliveries(roster.deliveries,peerFixture(),null,roster.remoteMachines);
   const scene=miniMotion.layoutDimensions;
   const fitScale=Math.min(width/scene.width,height/scene.height);
   miniDefaultZoom=1;miniMaxZoom=Math.max(MINI_MAX_ZOOM,.65/fitScale);
@@ -6106,26 +6119,56 @@ function updateArrivalCaption(surface,name,arrival){
   mailEffects.paintCaption(entry.caption,arrival);
   scheduleArrivalPositions(surface);
 }
-function playTelemetryPeerDeliveries({peerMessages,nodes}){
+function peerPartyMachineId(party){
+  if(!party||party.isLocal!==false)return '';
+  return String(party.machine_id||party.mail_instance_id||party.party?.mail_instance_id||'');
+}
+function peerRemoteMachineIds(snapshot){
+  const ids=new Set();
+  for(const agent of snapshot?.agents||[]){
+    if(!agent||agent.shareable===false)continue;
+    const mid=peerPartyMachineId(agent);
+    if(mid)ids.add(mid);
+  }
+  return ids;
+}
+function playTelemetryPeerDeliveries({peerMessages,peerRemoteMachines,nodes}){
   if(replay?.active())return;
   if(!peerMessages){
-    peerSeenDeliveredIds=null;
+    resetPeerDeliveryTracking();
     return;
   }
   const nodeNamesByParty=new Map(nodes.map(node=>[node.party_key||node._agent?.party_key,node.name]));
-  playNewPeerDeliveries(peerMessages,peerFixture(),nodeNamesByParty);
+  playNewPeerDeliveries(peerMessages,peerFixture(),nodeNamesByParty,peerRemoteMachines||null);
 }
-function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null){
+function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null,remoteMachines=null,{animate=true}={}){
   const previous=peerSeenDeliveredIds;
+  const previousMachines=peerConnectedMachines;
+  const historyMachines=peerMachinesWithHistory;
+  const nextHistoryMachines=historyMachines?new Set(historyMachines):new Set();
   const delivered=peerSeenDeliveredIds=new Set();
+  if(remoteMachines)peerConnectedMachines=new Set(remoteMachines);
+  const returning=mid=>Boolean(remoteMachines&&previousMachines&&historyMachines&&mid&&
+    !previousMachines.has(mid)&&historyMachines.has(mid));
   for(const msg of messages||[]){
     if(!fixture.countsInGraph(msg))continue;
     delivered.add(msg.id);
-    if(!previous||previous.has(msg.id)||document.hidden)continue;
+    const senderMid=peerPartyMachineId(msg.sender_party);
+    if(senderMid)nextHistoryMachines.add(senderMid);
+    for(const rec of msg.recipients||[]){
+      const recMid=peerPartyMachineId(rec);
+      if(recMid)nextHistoryMachines.add(recMid);
+    }
+    if(!animate||!previous||previous.has(msg.id)||document.hidden)continue;
+    // Baseline only when a machine with prior delivered history returns after
+    // being absent. A machine returning with its very first history still
+    // animates, and a real new delivery bundled into a reconnect is suppressed.
+    if(returning(senderMid))continue;
     // Telemetry already animates incoming Mail from the local Mail poll.
     if(telemetryNodeNames&&msg.sender_party?.isLocal!==true)continue;
     const fromKey=fixture.partyKey(msg.sender_party||msg);
     for(const rec of msg.recipients||[]){
+      if(returning(peerPartyMachineId(rec)))continue;
       if(telemetryNodeNames&&rec.isLocal!==false)continue;
       const toKey=fixture.partyKey(rec.party||rec);
       for(const surface of motionSurfaces()){
@@ -6135,6 +6178,7 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null){
       }
     }
   }
+  peerMachinesWithHistory=nextHistoryMachines;
 }
 function drawnMailDeliveryPath(surface,fromName,toName){
   const {target,parentOf}=surface;
@@ -6300,7 +6344,7 @@ document.addEventListener('oc:peer-preview-changed',()=>{
   renderPlanetarium();
   renderMini({recenter:true});
   if(!peerPreviewEnabled()){
-    peerSeenDeliveredIds=null;
+    resetPeerDeliveryTracking();
     syncMailHistory();
   }
 });
