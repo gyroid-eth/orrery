@@ -186,8 +186,15 @@ class Gateway:
         self.busy = False
         self._standby = None
         self._warm_task = None
+        self._warm_details = None
+        self._warm_progress = None
+        self._warm_listeners = set()
         self._active = set()
         self._closing = False
+
+    def _broadcast_warm(self, event):
+        for queue in list(self._warm_listeners):
+            queue.put_nowait(event)
 
     async def start_warm(self, _app=None):
         self.schedule_warm()
@@ -206,6 +213,8 @@ class Gateway:
         if not status.get("recognition") or self._closing or self._standby is not None:
             return
         process = None
+        self._warm_details = None
+        self._warm_progress = None
         try:
             process = await asyncio.create_subprocess_exec(
                 sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch",
@@ -219,6 +228,11 @@ class Gateway:
                 event = json.loads(line)
                 if "details" in event:
                     details = event
+                    self._warm_details = event
+                    self._broadcast_warm(event)
+                elif "progress" in event or "loading" in event:
+                    self._warm_progress = event
+                    self._broadcast_warm(event)
                 elif "ready" in event:
                     if event.get("standby") and not self._closing and self._standby is None:
                         self._standby = (process, event["ready"], details)
@@ -231,6 +245,9 @@ class Gateway:
         finally:
             if process is not None:
                 await _kill_process(process)
+            self._warm_details = None
+            self._warm_progress = None
+            self._broadcast_warm(None)
 
     def _pop_standby(self):
         if self._standby is None:
@@ -240,26 +257,56 @@ class Gateway:
             return None
         return item
 
-    async def acquire_standby(self):
+    async def acquire_standby(self, ws, *, remote=False):
         if self._closing:
-            return None
+            return None, [], True
         item = self._pop_standby()
         if item is not None:
             self._active.add(item[0])
-            return item
+            return item, [], False
         task = self._warm_task
+        prefetched = []
         if task is not None and not task.done():
+            queue = asyncio.Queue()
+            self._warm_listeners.add(queue)
+            ev_task = ws_task = None
             try:
-                await asyncio.wait_for(asyncio.shield(task), WARM_TIMEOUT_SECONDS)
-            except (OSError, ValueError, asyncio.TimeoutError):
-                return None
+                if self._warm_details is not None and not remote:
+                    await ws.send_json(self._warm_details)
+                if self._warm_progress is not None:
+                    await ws.send_json(self._warm_progress)
+                # The single deadline lives inside warm(); stop waiting only when warm ends or client disconnects.
+                ev_task = asyncio.create_task(queue.get())
+                ws_task = asyncio.create_task(ws.receive())
+                while True:
+                    done, _ = await asyncio.wait((ev_task, ws_task), return_when=asyncio.FIRST_COMPLETED)
+                    if ev_task in done:
+                        event = ev_task.result()
+                        if event is None:
+                            break
+                        if not (remote and "details" in event):
+                            await ws.send_json(event)
+                        ev_task = asyncio.create_task(queue.get())
+                    if ws_task in done:
+                        message = ws_task.result()
+                        if message.type in (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED, WSMsgType.ERROR):
+                            return None, prefetched, True
+                        prefetched.append(message)
+                        ws_task = asyncio.create_task(ws.receive())
+            finally:
+                self._warm_listeners.discard(queue)
+                pending = [t for t in (ev_task, ws_task) if t is not None and not t.done()]
+                for t in pending:
+                    t.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
             if self._closing:
-                return None
+                return None, prefetched, True
             item = self._pop_standby()
             if item is not None:
                 self._active.add(item[0])
-                return item
-        return None
+                return item, prefetched, False
+        return None, prefetched, False
 
     async def park_standby(self, process, profile, details):
         parked = False
@@ -362,9 +409,9 @@ class Gateway:
             elif relay_url:
                 await voice_peer.relay(ws, relay_url)
             else:
-                default_model = request.query.get("model", "auto") == "auto"
+                allow_standby = request.query.get("model", "auto") == "auto"
                 await session(ws, cpu=request.query.get("profile") == "CPU-Light",
-                              gateway=self if default_model else None)
+                              gateway=self, allow_standby=allow_standby)
         finally:
             self.busy = False
         return ws
@@ -378,9 +425,15 @@ class Gateway:
         return site == origin and expiry > time.monotonic()
 
 
-async def session(ws, *, cpu=False, remote=False, gateway=None):
-    use_standby = gateway is not None and not cpu and not remote
-    standby = await gateway.acquire_standby() if use_standby else None
+async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=True):
+    use_standby = gateway is not None and allow_standby and not cpu and not remote
+    standby = None
+    prefetched = []
+    if use_standby:
+        standby, prefetched, closed = await gateway.acquire_standby(ws, remote=remote)
+        if closed:
+            await ws.close()
+            return
     details = profile = None
     supports_standby = warm_sent = failed = drain_failed = stale = False
     process = None
@@ -598,10 +651,12 @@ async def session(ws, *, cpu=False, remote=False, gateway=None):
         async def capture():
             nonlocal deadline, awaiting_install, speech_task, summaries_due
             paused = False
-            async for message in ws:
+
+            async def handle(message):
+                nonlocal deadline, awaiting_install, speech_task, summaries_due, paused
                 if message.type == WSMsgType.TEXT:
                     if remote and message.data in ("install", "tts:install"):
-                        return
+                        return False
                     if message.data == "install" and awaiting_install:
                         awaiting_install = False
                         process.stdin.write(b"install\n")
@@ -614,9 +669,9 @@ async def session(ws, *, cpu=False, remote=False, gateway=None):
                     elif speech_task and paused and message.data.startswith("tts:say:"):
                         key, _, text = message.data[8:].partition(":")
                         if key not in voice_tts.VOICES:
-                            return
+                            return False
                         if not text or len(text.encode("utf-16-le")) > 3600:
-                            return
+                            return False
                         speech_input.put_nowait((turns.generation, text, key))
                     elif speech_task and paused and message.data == "tts:next":
                         speech_input.put_nowait((turns.generation, None, None))
@@ -630,23 +685,31 @@ async def session(ws, *, cpu=False, remote=False, gateway=None):
                         turns.language = message.data.split(":")[1]
                     elif message.data.startswith("metrics:"):
                         if not summaries_due or not log_playback(message.data):
-                            return
+                            return False
                         summaries_due -= 1
                     elif message.data == "reply":
                         deadline = loop.time() + IDLE_SECONDS
                     else:
-                        return
-                    continue
+                        return False
+                    return True
                 if message.type != WSMsgType.BINARY or len(message.data) != 641:
-                    return
+                    return False
                 if not ready or paused:
-                    continue
+                    return True
                 voiced, frame = message.data[0], message.data[1:]
                 if voiced:
                     deadline = loop.time() + IDLE_SECONDS
                 turns.add(bool(voiced), frame)
                 if turns.queue:
                     await flush()
+                return True
+
+            for message in prefetched:
+                if not await handle(message):
+                    return
+            async for message in ws:
+                if not await handle(message):
+                    return
 
         async def idle():
             while (remaining := deadline - loop.time()) > 0:

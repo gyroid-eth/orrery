@@ -3122,11 +3122,15 @@ def test_gateway_standby_reuse_race_cancel_idle_and_isolation(monkeypatch):
 import json, sys, time
 prof = {prof!r}
 behavior = {behavior!r}
-if behavior == "slow_warm":
-    time.sleep(0.2)
-elif behavior == "hang_warm":
-    time.sleep(10)
 print(json.dumps(dict(details=dict(profile=prof))), flush=True)
+if behavior == "slow_warm":
+    print(json.dumps(dict(progress="Checking voice setup")), flush=True)
+    time.sleep(0.25)
+    print(json.dumps(dict(loading=prof)), flush=True)
+    time.sleep(0.05)
+elif behavior == "hang_warm":
+    print(json.dumps(dict(progress="Checking voice setup")), flush=True)
+    time.sleep(10)
 print(json.dumps(dict(ready=prof, standby=True)), flush=True)
 for line in sys.stdin.buffer:
     if line == b"warm\\n":
@@ -3165,13 +3169,19 @@ for line in sys.stdin.buffer:
                     await asyncio.sleep(0.01)
                 raise AssertionError("standby did not park")
 
-            # Launch race: session arriving during warm() shares the single worker.
+            # Launch race: session arriving during warm() receives progress/loading and shares the single worker.
             mode["behavior"] = "slow_warm"
             gateway.schedule_warm()
-            await asyncio.sleep(0.03)
+            await asyncio.sleep(0.04)
             ws1 = await open_ws()
-            assert "details" in await ws1.receive_json()
-            assert await ws1.receive_json() == {"ready": "MLX"}
+            seen = []
+            while True:
+                ev = await ws1.receive_json()
+                seen.append(next(iter(ev)))
+                if "ready" in ev:
+                    assert ev == {"ready": "MLX"}
+                    break
+            assert "progress" in seen and "loading" in seen
             assert len(children) == 1
             mode["behavior"] = "normal"
             await ws1.close()
@@ -3186,6 +3196,25 @@ for line in sys.stdin.buffer:
             await ws2.close()
             await wait_standby()
 
+            # Client disconnecting while waiting for warm releases busy immediately; warm finishes into standby.
+            gateway._standby = None
+            await _kill_if_alive(children[0])
+            mode["behavior"] = "slow_warm"
+            gateway.schedule_warm()
+            await asyncio.sleep(0.04)
+            ws_drop = await open_ws()
+            ev_drop = await ws_drop.receive_json()
+            assert "details" in ev_drop or "progress" in ev_drop
+            await ws_drop.close()
+            for _ in range(50):
+                if not gateway.busy:
+                    break
+                await asyncio.sleep(0.01)
+            assert not gateway.busy
+            await wait_standby()
+            drop_standby = gateway._standby[0]
+            mode["behavior"] = "normal"
+
             # Actual idle timeout sends the 30-min message, unloads, and returns to standby.
             monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 0.2)
             ws_idle = await open_ws()
@@ -3197,25 +3226,27 @@ for line in sys.stdin.buffer:
             await wait_standby()
             monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 1800)
 
-            # Explicit CPU-Light and model!=auto leave standby untouched and kill the extra child.
+            # Explicit CPU-Light and model!=auto leave standby untouched, track active, and kill on close.
             ws_cpu = await open_ws("?profile=CPU-Light")
             assert "details" in await ws_cpu.receive_json()
             assert await ws_cpu.receive_json() == {"ready": "CPU-Light"}
-            assert len(children) == 2
+            cpu_proc = children[-1]
+            assert cpu_proc in gateway._active
             await ws_cpu.close()
-            await asyncio.wait_for(children[1].wait(), 2)
+            await asyncio.wait_for(cpu_proc.wait(), 2)
 
             ws_kanaria = await open_ws("?model=kanaria")
             assert "details" in await ws_kanaria.receive_json()
             assert await ws_kanaria.receive_json() == {"ready": "MLX"}
-            assert len(children) == 3
+            kanaria_proc = children[-1]
+            assert kanaria_proc in gateway._active and kanaria_proc is not drop_standby
             await ws_kanaria.close()
-            await asyncio.wait_for(children[2].wait(), 2)
+            await asyncio.wait_for(kanaria_proc.wait(), 2)
 
             # Stale cache on warm emits error, kills worker, does not recycle.
             mode["behavior"] = "stale"
             gateway._standby = None
-            await _kill_if_alive(children[0])
+            await _kill_if_alive(drop_standby)
             gateway._warm_task = None
             ws_stale = await open_ws()
             assert "details" in await ws_stale.receive_json()
@@ -3226,17 +3257,33 @@ for line in sys.stdin.buffer:
             await asyncio.wait_for(stale_child.wait(), 2)
             assert gateway._standby is None
 
-            # Hung warm() times out and kills process cleanly.
+            # Deadline-boundary press: warm() times out cleanly, kills hung process, fallback launches once.
             mode["behavior"] = "hang_warm"
-            monkeypatch.setattr(voice_gateway, "WARM_TIMEOUT_SECONDS", 0.2)
-            before = len(children)
-            await gateway.warm()
-            assert len(children) == before + 1
-            await asyncio.wait_for(children[-1].wait(), 2)
-            assert gateway._standby is None
+            monkeypatch.setattr(voice_gateway, "WARM_TIMEOUT_SECONDS", 0.25)
+            gateway.schedule_warm()
+            await asyncio.sleep(0.05)
+            ws_edge = await open_ws()
+            assert "details" in await ws_edge.receive_json()
+            assert "progress" in await ws_edge.receive_json()
+            hung_warm_proc = children[-1]
+            mode["behavior"] = "normal"
+            await asyncio.wait_for(hung_warm_proc.wait(), 2)
+            # Fallback launch delivers details + ready without leaving duplicate warm child alive.
+            while True:
+                ev = await asyncio.wait_for(ws_edge.receive_json(), 2)
+                if "ready" in ev:
+                    assert ev == {"ready": "MLX"}
+                    break
+            fallback_proc = children[-1]
+            assert fallback_proc is not hung_warm_proc
+            await ws_edge.close()
+            await wait_standby()
             monkeypatch.setattr(voice_gateway, "WARM_TIMEOUT_SECONDS", 120)
 
             # Slow unload (> UNLOAD_SECONDS) kills worker instead of hanging or recycling.
+            gateway._standby = None
+            await _kill_if_alive(fallback_proc)
+            gateway._warm_task = None
             mode["behavior"] = "hang_unload"
             monkeypatch.setattr(voice_gateway, "UNLOAD_SECONDS", 0.2)
             ws_hang = await open_ws()
@@ -3247,10 +3294,10 @@ for line in sys.stdin.buffer:
             await asyncio.wait_for(hung_proc.wait(), 2)
             assert not gateway._active
 
-            # Cancelling a borrowed session kills its active child cleanly.
+            # Cancelling a borrowed model!=auto session via gateway.close() kills its active child cleanly.
             mode["behavior"] = "normal"
             monkeypatch.setattr(voice_gateway, "UNLOAD_SECONDS", 2)
-            ws_cancel = await open_ws()
+            ws_cancel = await open_ws("?model=kanaria")
             assert "details" in await ws_cancel.receive_json()
             assert await ws_cancel.receive_json() == {"ready": "MLX"}
             assert len(gateway._active) == 1
@@ -3264,7 +3311,7 @@ for line in sys.stdin.buffer:
         for child in children:
             await asyncio.wait_for(child.wait(), 2)
         stderr = (await children[0].stderr.read()).decode().splitlines()
-        assert stderr == ["WARM", "UNLOAD", "WARM", "UNLOAD", "WARM", "UNLOAD"]
+        assert stderr == ["WARM", "UNLOAD", "WARM", "UNLOAD"]
 
     async def _kill_if_alive(proc):
         await voice_gateway._kill_process(proc)
