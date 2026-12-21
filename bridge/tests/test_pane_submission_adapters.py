@@ -1,0 +1,66 @@
+"""Cockpit supplies process identity and question detection at the point of use."""
+import os
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+import pane_submission as submission
+
+
+RULE = '─' * 80
+ROWS = ['⣯  Running command... 2s', RULE, '> draft', RULE, 'plan']
+META = '/tmp/fixture.sock\t100\t%1\t200\t2\t0\t7\t1\tagy\t0\t17:100:%1:$7:@8:200:2:7:80:24:0:0:0'
+
+
+@pytest.mark.parametrize('answer,allowed', [(False, True), (True, False), (None, False)])
+def test_injected_question_checks_see_only_the_surrounding_screen(monkeypatch, answer, allowed):
+    monkeypatch.setitem(sys.modules, 'question_screen', None)
+    seen = []
+
+    def check(chrome):
+        seen.append(chrome)
+        return answer
+
+    assert submission.frame(META, ROWS, '%1', steer_question_blocked=check).draft == 'draft'
+    assert not seen
+    view = submission.frame(META + '\t', ROWS, '%1', steer=True, steer_question_blocked=check)
+    retry = submission.agy_spinner_screen(ROWS, ROWS, 2, has_question_screen=check)
+    assert seen == ['\n'.join([ROWS[0], RULE, RULE, 'plan'])] * 2
+    assert view.steer_editor is allowed and view.native_queue_ready is allowed
+    assert (retry is not None) is allowed
+
+
+def test_known_menu_blocks_steer_but_is_not_a_spinner_question():
+    rows = [*ROWS, 'Allow this read outside the working directories?']
+    view = submission.frame(META + '\t', rows, '%1', steer=True)
+    assert view.running and not view.steer_editor and not view.native_queue_ready
+    assert submission.agy_spinner_screen(rows, rows, 2) is not None
+
+
+def test_process_checks_resolve_the_current_observer(monkeypatch):
+    view = submission.frame(META, ROWS, '%1')
+    process = dict(pid=200, uid=os.getuid(), group=200, foreground=200, tty=42, birth='now', executable='/bin/agy')
+
+    class Observer:
+        def process(self, pid, *, terminal):
+            assert pid == 200 and terminal
+            return process
+
+    monkeypatch.setitem(sys.modules, 'mobile_input', SimpleNamespace(OSObserver=Observer))
+    expected = (200, 'now', 'now', '/bin/agy')
+    assert submission.foreground_job(view, 'agy') == submission.steer_process(view) == expected
+    process = None
+    assert submission.foreground_job(view, 'agy') is None
+    assert submission.steer_process(view) is None
+
+
+@pytest.mark.parametrize('error', [KeyError, TypeError])
+def test_unreadable_observer_data_cannot_prove_a_darwin_executable(monkeypatch, error):
+    class Observer:
+        def process(self, pid, *, terminal):
+            raise error
+
+    monkeypatch.setitem(sys.modules, 'mobile_input', SimpleNamespace(OSObserver=Observer))
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    assert submission._process_executable(200) == ''
