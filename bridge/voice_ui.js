@@ -363,6 +363,17 @@
     followUp?.abort();
   }
 
+  // Count only time outside playback against the hold limit. Consecutive
+  // clips share the same start, including the gaps while TTS is working.
+  function holdClock(session){
+    return (session.speech?.since??performance.now())-(session.playedMs||0);
+  }
+
+  function finishSpeech(session){
+    session.playedMs=(session.playedMs||0)+performance.now()-session.speech.since;
+    session.speech=null;
+  }
+
   function stopSpeech(session,{captured=false,markInterrupted=false}={}){
     cancelFollowUp(session);
     if(!session.speech){
@@ -371,7 +382,7 @@
     }
     if(markInterrupted&&session.talk)session.interrupted=true;
     const speech=session.speech;
-    session.speech=null;
+    finishSpeech(session);
     speech.queue.length=0;
     speech.source?.stop();
     if(session.levels.at(-1))meter(session,0);
@@ -531,7 +542,7 @@
           readAloud(session,next);
           return;
         }
-        session.speech=null;
+        finishSpeech(session);
         boundary(session,'playback_end');
         display('Listening');
         if(session.followUp&&!keepFollowing(session,session.followUpState))cancelFollowUp(session);
@@ -591,7 +602,7 @@
     session.ws.send('reply');
     if(!session.playback||session.preparing){display('Listening');return;}
     const queue=session.speech?.queue;
-    session.speech={clip:0,queue:Array.isArray(queue)?queue:[]};
+    session.speech={clip:0,since:session.speech?.since??performance.now(),queue:Array.isArray(queue)?queue:[]};
     boundary(session,'playback');
     session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+speechExcerpt(text));
   }
@@ -683,6 +694,7 @@
   const FOLLOW_UP_TIMEOUT_MS=90000;
   const POST_MATCH_TIMEOUT_MS=180000;
   const HOLD_TIMEOUT_MS=120000;
+  const MAX_TOTAL_HOLD_MS=600000;
   const MAX_HISTORY_RESYNCS=3;
   const MAX_TURN_LOG=200;
   const validBindingId=value=>typeof value==='string'&&/^[a-f0-9]{24}$/.test(value);
@@ -909,15 +921,14 @@
     if(target.remote){
       const tab=target.remote;
       const guard=readerReply?.guard([tab.key]);
-      if(guard&&!guard(tab.replyTarget))throw Error('Reference changed');
       const identity=target.identity;
-      if(!identity)throw Error('Peer changed');
+      if(!identity||guard&&!guard(tab.replyTarget))return {status:'unsubmitted'};
       let relay;
       try{relay=await acquireRemoteTerminalSession(tab,steer,signal,{identity});}
       catch(error){
         // Older peers may reject the capability header before any submission.
         if(steer&&[400,404,405].includes(error.status))return {status:'refused'};
-        throw error;
+        return {status:'unsubmitted'};
       }
       if(!ready()||steer&&relay.cap?.steer!==true)return {status:'refused'};
       const result=await relayRemotePrompt(tab,{draft:text,vocabulary,session:relay,
@@ -929,7 +940,7 @@
       if(result.committed&&(result.lost||result.drafted||result.refused)){
         return {status:result.drafted?'drafted':result.lost?'unknown':'refused',reason:result.code};
       }
-      if(!result.committed&&(steer||!ready()))return {status:'refused'};
+      if(!result.committed)return {status:steer||!ready()?'refused':'unsubmitted'};
       throw Error('Relay refused');
     }
     const record={name,target,vocabulary,draft:text,singlePane:true};
@@ -941,6 +952,19 @@
     }catch(error){
       if(!session.talk||!(error instanceof TypeError||['NetworkError','TimeoutError'].includes(error.name)))throw error;
       return {status:'unknown'};
+    }
+  }
+
+  function recoverSpeech(session,box){
+    if(!session.talk||!box.text)return;
+    const text=box.text;
+    box.text='';
+    if(promptInput.value||readerReply?.hasReference||promptFiles.entries.length||promptFiles.pending){
+      pushPromptHistory(text);
+      showToast('Unsent speech saved · ↑ recalls it',true);
+    }else{
+      promptInput.value=text;
+      promptInput.dispatchEvent(new Event('input',{bubbles:true}));
     }
   }
 
@@ -983,11 +1007,16 @@
       while(active()&&box.text){
         const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8):'';
         const suffix=marker?voiceTagSuffix(session,marker):'';
-        const deadline=performance.now()+HOLD_TIMEOUT_MS;
+        const deadline=holdClock(session)+HOLD_TIMEOUT_MS;
+        const totalDeadline=performance.now()+MAX_TOTAL_HOLD_MS;
+        const expired=()=>holdClock(session)>=deadline||performance.now()>=totalDeadline;
         let deferred=!!session.pending||session.talk&&(promptBusy||agentWorking(session));
         let attempted=false,retries=0,draining=null;
         while(active()){
-          if(performance.now()>=deadline){
+          if(expired()){
+            // A missing TTS end must not pin either the outbox or capture.
+            if(session.speech)interrupt(session);
+            recoverSpeech(session,box);
             display('Listening','Not sent · Check terminal');
             return;
           }
@@ -1011,7 +1040,7 @@
           const initialPage=await historyPage(session,signal);
           if(!active())return;
           const ready=()=>active()&&!session.speech&&(!session.talk||steer===agentWorking(session))&&
-            !pendingAgentAction(name)&&!readerApproval?.question(target)&&performance.now()<deadline;
+            !pendingAgentAction(name)&&!readerApproval?.question(target)&&!expired();
           if(pendingAgentAction(name)||readerApproval?.question(target))throw Error('Terminal changed');
           if(promptBusy||!ready()){
             await abortableDelay(350,signal);
@@ -1029,20 +1058,26 @@
             void watchVoiceReply(session,initialPage,body+suffix,marker,deferred,uncertain);
             break;
           }
+          // An unknown receipt may already have reached the terminal.
+          // Only put a definitely unsent transcript back ahead of new speech.
+          if(result?.status==='refused'||result?.status==='unsubmitted'){
+            box.text=body+(box.text?' '+box.text:'');
+          }
           const busy=['busy','input_busy','editor-not-ready'].includes(result?.reason);
           if(result?.status==='refused'&&result.reason!=='editor-not-empty'&&
              (steer||session.talk&&(agentWorking(session)||session.speech||deferred&&busy&&retries++<2))){
-            box.text=body+(box.text?' '+box.text:'');
             attempted=true;
             deferred=true;
             await abortableDelay(350,signal);
             continue;
           }
+          recoverSpeech(session,box);
           return deliveryFailed(session,result?.status,result?.reason);
         }
       }
     }catch{
       if(active()){
+        recoverSpeech(session,box);
         if(session.talk)fallback(session);
         else display('Check Reader · Use text');
       }
