@@ -3471,6 +3471,24 @@ def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
             calls.append(("whisper", kwargs.get("language")))
             return [fake_seg], None
 
+    def _install_fake_numpy():
+        class FakeSamples:
+            def __init__(self, raw):
+                self._raw = raw
+
+            def astype(self, _dtype):
+                return self
+
+            def __truediv__(self, _div):
+                return self
+
+            def any(self):
+                return any(self._raw)
+
+        monkeypatch.setitem(sys.modules, "numpy", types.SimpleNamespace(
+            float32=float, frombuffer=lambda raw, dtype=None: FakeSamples(raw)))
+
+    _install_fake_numpy()
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeWhisper))
     transcribe_missing = voice_profiles.recognizer("CPU-Light", "auto")
     pcm = (b"\x01\x00" * 1600)
@@ -3550,6 +3568,21 @@ def test_voice_model_matrix(tmp_path, monkeypatch, profile, choice, language):
 
         monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeWhisper))
 
+    class FakeSamples:
+        def __init__(self, raw):
+            self._raw = raw
+
+        def astype(self, _dtype):
+            return self
+
+        def __truediv__(self, _div):
+            return self
+
+        def any(self):
+            return any(self._raw)
+
+    monkeypatch.setitem(sys.modules, "numpy", types.SimpleNamespace(
+        float32=float, frombuffer=lambda raw, dtype=None: FakeSamples(raw)))
     monkeypatch.setattr(voice_profiles, "kanaria_helper",
                         lambda: (lambda p: (calls.append(("kanaria-helper", "ja")) or "kanaria")))
     transcribe = voice_profiles.recognizer(profile, choice)
