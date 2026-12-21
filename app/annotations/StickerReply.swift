@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 
 // Each batch pins its local agent on the first successful lookup.
 // Only the editor can supply text or file paths. No fields in a Note
@@ -110,6 +111,13 @@ final class StickerReplies {
         }
     }
 
+    static func syncKeyTag(_ key:StickerSync.Key) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(key) else { return "unknown" }
+        return SHA256.hash(data:data).prefix(4).map { String(format:"%02x",$0) }.joined()
+    }
+
     // Use the same executable-checked socket as replies. Never send a draft
     // or a display name as part of a ledger operation.
     static func sync(_ metadata:StickerSync, _ action:String, operation:String? = nil) -> String {
@@ -120,11 +128,15 @@ final class StickerReplies {
                       "action":action,"sync":raw]
         fields["operation_id"] = operation
         guard let data = try? JSONEncoder().encode(fields) else { return "unknown" }
+        let tag = syncKeyTag(metadata.key)
         return request((path as NSString).deletingPathExtension + ".reply",data,
-                       seconds:action == "check" ? 5 : 10)["status"] ?? "unknown"
+                       seconds:action == "check" ? 5 : 10,
+                       trace:(tag:tag,action:action))["status"] ?? "unknown"
     }
 
-    private static func request(_ path:String, _ data:Data, seconds:Int = 32) -> [String:String] {
+    private static func request(_ path:String, _ data:Data, seconds:Int = 32,
+                                trace:(tag:String,action:String)? = nil) -> [String:String] {
+        let started = DispatchTime.now().uptimeNanoseconds
         let offline = ["status":"unavailable"]
         guard let pid = Int32(((path as NSString).lastPathComponent as NSString).deletingPathExtension),
               let app = NSRunningApplication(processIdentifier:pid),
@@ -155,10 +167,18 @@ final class StickerReplies {
         guard sent == data.count else { return offline }
         shutdown(fd,SHUT_WR)
         var bytes = Data(), buffer = [UInt8](repeating:0,count:1024)
+        var readErrno: Int32 = 0
         while bytes.count <= 32768 {
             let count = read(fd,&buffer,buffer.count)
-            if count <= 0 { break }
+            if count < 0 { readErrno = errno; break }
+            if count == 0 { break }
             bytes.append(contentsOf:buffer.prefix(count))
+        }
+        if let trace, readErrno != 0 {
+            let ms = (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+            let reason = (readErrno == EAGAIN || readErrno == EWOULDBLOCK) ? "timeout" : "err-\(readErrno)"
+            NSLog("[orrery sticker] {\"stage\":\"helper-sync-read\",\"key\":\"%@\",\"action\":\"%@\",\"result\":\"%@\",\"ms\":%llu}",
+                  trace.tag, trace.action, reason, ms)
         }
         return (try? JSONDecoder().decode([String:String].self, from:bytes)) ?? ["status":"unknown"]
     }

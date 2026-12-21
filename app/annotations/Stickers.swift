@@ -735,7 +735,15 @@ final class StickerStack: NSObject {
         let queue = restoring ? checks : DispatchQueue.global(qos:.userInitiated)
         let ask = checkStatus
         queue.async { [weak self] in
+            let started = DispatchTime.now().uptimeNanoseconds
             let status = ask(sync)
+            let ms = (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+            if (status != "pending" && status != "closed") || ms >= 1000 {
+                let tag = StickerReplies.syncKeyTag(sync.key)
+                let result = status.range(of:#"\A[a-z_-]{1,24}\z"#,options:.regularExpression) != nil ? status : "other"
+                NSLog("[orrery sticker] {\"stage\":\"helper-check-display\",\"key\":\"%@\",\"action\":\"check\",\"result\":\"%@\",\"ms\":%llu}",
+                      tag, result, ms)
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 defer { self.checking -= 1; self.finishIfIdle() }
