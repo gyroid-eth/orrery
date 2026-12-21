@@ -1446,7 +1446,7 @@ def test_language_and_noise(monkeypatch, profile):
         assert calls[-1]["language"] == (None if language == "auto" else language)
         assert calls[-1]["initial_prompt"] is None
         assert transcribe(b"", language, 20) == "と"
-        expected = voice_profiles.TECH_TERMS_EN if language == "en" else voice_profiles.TECH_TERMS
+        expected = voice_profiles.TECH_TERMS_JA if language == "ja" else voice_profiles.TECH_TERMS
         assert calls[-1]["initial_prompt"] == expected
 
 
