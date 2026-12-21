@@ -3060,6 +3060,21 @@ def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
     shutil.rmtree(bad_ja)
 
     # Worker/helper must NEVER call urlopen when Kanaria is missing.
+    class FakeArray:
+        def __init__(self, data):
+            self.data = data
+
+        def astype(self, dtype):
+            return self
+
+        def __truediv__(self, value):
+            return self
+
+        def any(self):
+            return any(self.data)
+
+    monkeypatch.setitem(sys.modules, "numpy", types.SimpleNamespace(
+        frombuffer=lambda buf, dtype=None: FakeArray(buf), float32=float))
     calls = []
     fake_seg = types.SimpleNamespace(text="whisper", no_speech_prob=0.0)
 
@@ -3134,6 +3149,21 @@ def test_voice_model_matrix(tmp_path, monkeypatch, profile, choice, language):
     else:
         assert "japanese" not in details
 
+    class FakeArray:
+        def __init__(self, data):
+            self.data = data
+
+        def astype(self, dtype):
+            return self
+
+        def __truediv__(self, value):
+            return self
+
+        def any(self):
+            return any(self.data)
+
+    monkeypatch.setitem(sys.modules, "numpy", types.SimpleNamespace(
+        frombuffer=lambda buf, dtype=None: FakeArray(buf), float32=float))
     calls = []
     if profile == "MLX":
         monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(
