@@ -3045,7 +3045,7 @@ class TmuxControlBridge:
                                 if result.ok and not result.overflow and result.lines == [submission.KEY_REFUSED]:
                                     enter_attempted = False
                                 if (result.ok and not result.overflow and result.lines == [submission.KEY_REFUSED]
-                                        and retry_screen is not None):
+                                        and retry_screen is not None and not strict_mobile):
                                     # The conditional ran its refusal branch, so no Enter was sent.
                                     async with authorized():
                                         entered_from = await retry_key(entered_from, submit_key(entered_from), retry_screen, observation)

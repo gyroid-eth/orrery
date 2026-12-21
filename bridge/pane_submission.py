@@ -138,6 +138,9 @@ AGY_WORKING = re.compile(r'^[\u2800-\u28ff]\s+Working(?:…|\.\.\.)$')
 # the model's thought title cut at the pane width. After the first second of a
 # step, agy appends the elapsed time.
 AGY_SPINNER = re.compile(r'^[\u2800-\u28ff]\s+\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?:\d+m )?\d+s)?$')
+# Normalization requires agy's actual column-0 layout (1-2 spaces after the
+# braille glyph) so indented transcript or arbitrary braille lines stay literal.
+AGY_SPINNER_ROW = re.compile(r'^[\u2800-\u28ff] {1,2}\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?:\d+m )?\d+s)?$')
 AGY_SPINNER_NORMALIZED = '\x00agy-spinner\x00'
 AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
 CODEX_WORK_LABEL = r'[^\s()\n·•][^()\n·•]{0,159}'
@@ -940,7 +943,7 @@ def _agy_slash_menu(lines, plain, start, cursor):
         return SlashMenu(False)
     screen = [row.rstrip() for row in plain]
     spinners = [index for index in range(max(0, start - 3), start)
-                if AGY_SPINNER.fullmatch(plain[index].strip())]
+                if AGY_SPINNER_ROW.fullmatch(plain[index].rstrip())]
     if len(spinners) == 1:
         screen[spinners[0]] = AGY_SPINNER_NORMALIZED
     stop = min(len(plain), cursor + 20)
@@ -1876,7 +1879,7 @@ def agy_spinner_screen(lines, aligned, cursor):
     from question_screen import question_candidate
 
     def working(row):
-        return bool(AGY_SPINNER.fullmatch(SGR.sub('', row).strip()))
+        return bool(AGY_SPINNER_ROW.fullmatch(SGR.sub('', row).rstrip()))
 
     plain = [SGR.sub('', row).rstrip() for row in aligned]
     starts = [i for i in range(min(cursor + 1, len(plain)))

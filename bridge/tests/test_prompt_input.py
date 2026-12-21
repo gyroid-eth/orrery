@@ -3208,6 +3208,7 @@ async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     'slash-with-tip-line',
     'slash-navigate-and-enter',
     'slash-navigate-refused-once',
+    'slash-navigate-refused-twice',
     'slash-navigate-selection-changed',
     'slash-direct-menu-changed',
     'slash-local-race-before-key',
@@ -3226,7 +3227,10 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     border = '─' * 60
     is_plain = case == 'plain-running-command'
     text = 'Check status' if is_plain else '/log'
-    needs_nav = case in ('slash-navigate-and-enter', 'slash-navigate-refused-once', 'slash-navigate-selection-changed')
+    needs_nav = case in (
+        'slash-navigate-and-enter', 'slash-navigate-refused-once',
+        'slash-navigate-refused-twice', 'slash-navigate-selection-changed',
+    )
     with_tip = case == 'slash-with-tip-line'
     local_race = case == 'slash-local-race-before-key'
 
@@ -3312,6 +3316,10 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
                 advance_spinner()
                 bridge._approval_revisions['%1'] = generation
                 rows = [submission.KEY_REFUSED]
+            elif case == 'slash-navigate-refused-twice' and key == 'Down':
+                advance_spinner()
+                bridge._approval_revisions['%1'] = generation
+                rows = [submission.KEY_REFUSED]
             elif case == 'slash-navigate-and-enter' and key == 'Down':
                 advance_spinner()
                 stage = snapshot(spinners[spinner_index], text, selected=1)
@@ -3354,6 +3362,9 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     elif case == 'slash-refused-twice':
         assert result == 'unknown' and diagnostics == {'reason': 'screen-changed-before-key'}
         assert keys == ['C-m', 'C-m']
+    elif case == 'slash-navigate-refused-twice':
+        assert result == 'unknown' and diagnostics == {'reason': 'screen-changed-before-key'}
+        assert keys == ['Down', 'Down']
     elif case == 'slash-navigate-and-enter':
         assert result == 'accepted' and not diagnostics
         assert keys == ['Down', 'C-m', 'C-m']
@@ -3392,4 +3403,79 @@ def test_other_providers_still_block_slash_menu_navigation_while_running(provide
     assert view.selected is True
     assert view.command_menu is not None and view.command_menu.selected_index == 0
     assert submission.slash_navigation_key(view, '/log') is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('text', ['/log', 'Check status'])
+async def test_agy_strict_mobile_does_not_retry_on_key_refused(monkeypatch, tmp_path, text):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
+
+    border = '─' * 60
+    is_slash = text.startswith('/')
+
+    def snapshot(spinner, draft):
+        menu = (['> /log     Record a session', '', '  ↑/↓ Navigate · enter Select · tab Complete']
+                if (is_slash and draft) else [])
+        return {
+            'meta': ['2', '0', str(2 + len(draft)), '1', 'agy'],
+            'lines': [spinner, border, '> ' + draft, border, *menu, 'esc to cancel  plan · Fixture'],
+        }
+
+    stage = snapshot('⣯  Running command... 3s', '')
+    generation = 10
+    keys = []
+    paste_count = 0
+
+    class StrictMobileAdmission:
+        strict_reverify = True
+
+        def __call__(self, _deadline):
+            return self
+
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *_exc):
+            return False
+
+    async def write(data, *, before_first=None):
+        nonlocal stage, generation, paste_count
+        if before_first is not None:
+            before_first()
+        args = shlex.split(data.decode())
+        rows = []
+        if args[0] == 'display-message':
+            rows = [native_meta(stage, generation=str(generation))]
+        elif args[0] == 'capture-pane':
+            rows = list(stage['lines'])
+        elif args[0] == 'load-buffer':
+            assert Path(args[-1]).read_text() == text
+        elif args[0] == 'paste-buffer':
+            paste_count += 1
+            stage = snapshot('⣯  Running command... 3s', text)
+        elif args[0] == 'if-shell':
+            keys.append(fixture_key(args))
+            generation += 1
+            bridge._approval_revisions['%1'] = generation
+            stage = snapshot('⡿  Running command... 4s', text)
+            rows = [submission.KEY_REFUSED]
+        else:
+            pytest.fail(f'unexpected tmux command: {args}')
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    result = await bridge._composer_effect(
+        '%1', text, proof=None, mobile_admission=StrictMobileAdmission(), diagnostics=diagnostics)
+    assert paste_count == 1
+    assert keys == ['C-m']
+    assert result == 'drafted'
+    assert diagnostics == {'paste_attempted': True, 'reason': 'screen-changed-before-key'}
 
