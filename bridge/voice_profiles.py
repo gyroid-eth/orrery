@@ -262,26 +262,53 @@ def kanaria_helper():
             raise RuntimeError(event["error"])
         return event.get("text", "")
 
+    recognize_pcm.close = close
     return recognize_pcm
 
 
 def recognizer(profile, model_choice="auto"):
+    import gc
     import numpy as np
 
     if profile == "MLX":
         import mlx_whisper
+
+        def load():
+            import mlx.core as mx
+            from mlx_whisper.transcribe import ModelHolder
+            if ModelHolder.model is None:
+                ModelHolder.get_model(str(ROOT / profile), mx.float16)
+                mx.eval(ModelHolder.model.parameters())
+
+        def unload():
+            import mlx.core as mx
+            from mlx_whisper.transcribe import ModelHolder
+            ModelHolder.model = None
+            ModelHolder.model_path = None
+            gc.collect()
+            mx.clear_cache()
+
         def recognize(samples, options):
             result = mlx_whisper.transcribe(samples, path_or_hf_repo=str(ROOT / profile), **options)
             return result["segments"]
     else:
         from faster_whisper import WhisperModel
         gpu = profile == "CUDA"
-        whisper = WhisperModel(str(ROOT / profile), device="cuda" if gpu else "cpu",
-                               compute_type="int8_float16" if gpu else "int8", local_files_only=True)
+        holder = [None]
+
+        def load():
+            if holder[0] is None:
+                holder[0] = WhisperModel(str(ROOT / profile), device="cuda" if gpu else "cpu",
+                                         compute_type="int8_float16" if gpu else "int8", local_files_only=True)
+
+        def unload():
+            holder[0] = None
+            gc.collect()
 
         def recognize(samples, options):
-            segments, _ = whisper.transcribe(samples, beam_size=1, vad_filter=True,
-                                             vad_parameters={"min_speech_duration_ms": 60}, **options)
+            load()
+            segments, _ = holder[0].transcribe(samples, beam_size=1, vad_filter=True,
+                                               vad_parameters={"min_speech_duration_ms": 60}, **options)
             return segments
 
     kanaria = None
@@ -301,6 +328,15 @@ def recognizer(profile, model_choice="auto"):
                 kanaria = False
         return transcript(recognize(samples, recognition_options(language, voiced)), voiced)
 
+    def unload_all():
+        nonlocal kanaria
+        if callable(getattr(kanaria, "close", None)):
+            kanaria.close()
+        kanaria = None
+        unload()
+
+    transcribe.load = load
+    transcribe.unload = unload_all
     return transcribe
 
 
@@ -461,14 +497,68 @@ def launch(profile, model_choice="auto", *, remote=False, language="auto"):
     os.execve(python, args, env)
 
 
+def _verified_snapshot(profile):
+    _, _, required = MANIFEST[profile]
+    target = ROOT / profile
+    check_entry(target.lstat(), directory=True)
+    if set(os.listdir(target)) != set(required) | {".revision"}:
+        raise UnsafeCache("Unexpected model contents")
+    model_meta = []
+    for name in (".revision", *sorted(required)):
+        info = (target / name).lstat()
+        check_entry(info)
+        model_meta.append((name, info.st_dev, info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size))
+    folder = setup.environment(ROOT, profile)
+    setup.private(folder)
+    env_meta = setup.tree_hash(folder, metadata_only=True)
+    return tuple(model_meta), env_meta
+
+
+def _handle_turn(line, transcribe):
+    generation, length, language, voiced = line.decode("ascii").split()
+    pcm = sys.stdin.buffer.read(int(length))
+    emit(generation=int(generation), text=transcribe(pcm, language, int(voiced)))
+
+
 def worker(profile, model_choice="auto"):
     try:
+        try:
+            snapshot = _verified_snapshot(profile)
+        except OSError as exc:
+            raise UnsafeCache("Unreadable voice cache") from exc
+        verified = False
         transcribe = recognizer(profile, model_choice)
-        emit(ready=profile)
+        emit(ready=profile, standby=True)
         while line := sys.stdin.buffer.readline():
-            generation, length, language, voiced = line.decode("ascii").split()
-            pcm = sys.stdin.buffer.read(int(length))
-            emit(generation=int(generation), text=transcribe(pcm, language, int(voiced)))
+            if line == b"warm\n":
+                try:
+                    current = _verified_snapshot(profile)
+                except (OSError, UnsafeCache):
+                    current = None
+                if current != snapshot:
+                    emit(stale=profile)
+                    break
+                transcribe.load()
+                verified = True
+                emit(warmed=profile)
+                continue
+            if line == b"unload\n":
+                transcribe.unload()
+                verified = False
+                emit(unloaded=profile)
+                continue
+            if line == b"quit\n":
+                break
+            if not verified:
+                try:
+                    current = _verified_snapshot(profile)
+                except (OSError, UnsafeCache):
+                    current = None
+                if current != snapshot:
+                    emit(stale=profile)
+                    break
+                verified = True
+            _handle_turn(line, transcribe)
     except UnsafeCache:
         raise
     except Exception:

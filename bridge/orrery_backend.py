@@ -8347,7 +8347,7 @@ async def serve_public_file(request: web.Request) -> web.FileResponse:
 
 def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                conversation_image_roots=(), conversation_workspace_roots=(),
-               port: int | None = None) -> web.Application:
+               port: int | None = None, prewarm_voice: bool = False) -> web.Application:
     app = web.Application(middlewares=[own_page_only, json_writes_only, revalidate_static, track_backend_writes])
     app.on_response_prepare.append(protect_page_frames)
     app[BACKEND_ACTIVITY_KEY] = BackendActivity()
@@ -8561,6 +8561,9 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_post("/telemetry/peer-style", proxy_peer_style)
     from voice_gateway import Gateway
     voice = Gateway(request_from_own_page, app[BACKEND_ACTIVITY_KEY].prepare_websocket)
+    if prewarm_voice:
+        app.on_startup.append(voice.start_warm)
+    app.on_shutdown.append(voice.close)
     app.router.add_get("/voice/status", voice.connect, allow_head=False)
 
     async def peer_voice(request):
@@ -8630,7 +8633,7 @@ def main(argv: list[str]) -> int:
     app = create_app(tmux_bin, mobile_input_enabled=args.enable_mobile_terminal,
                      conversation_image_roots=args.conversation_image_root,
                      conversation_workspace_roots=args.conversation_workspace_root,
-                     port=args.port)
+                     port=args.port, prewarm_voice=True)
     with contextlib.suppress(KeyboardInterrupt):
         web.run_app(
             app,
