@@ -445,6 +445,11 @@ def test_direct_toggles_and_startup_cleanup(stall):
     if(mode==='blocked-lang')global.localStorage.getItem=()=>{throw Error('denied')};
     if(code!=='auto')saved.set('oc-voice-language',code);
     require('./voice_ui.js');
+    assert.equal(get('voiceSensitivity').value,'standard');
+    get('voiceSensitivity').value='high';
+    get('voiceSensitivity').onchange();
+    assert.equal(saved.get('oc-voice-sensitivity'),'high');
+    saved.delete('oc-voice-sensitivity');
     const click=name=>get('voice'+name).onclick({stopPropagation(){}});
     get('voiceSetup').hidden=true;
     click('Start');
@@ -719,6 +724,18 @@ def test_direct_toggles_and_startup_cleanup(stall):
           await new Promise(setImmediate);
           assert.equal(get('voiceCaption').textContent,'');
           assert.equal(get('voiceStatus').textContent,'Speaking');
+          if(route==='party')assert.equal(get('voiceManualStop').hidden,false);
+          if(route==='tab'){
+            const send=processor.port.postMessage;
+            processor.port.postMessage=data=>{
+              if(data.detected){
+                get('voiceSensitivity').value='low';
+                get('voiceSensitivity').onchange();
+                assert.equal(processor.mode,'pending');
+              }
+              send(data);
+            };
+          }
           if(route==='mail'||route==='before'||route==='legacy_instance'||route==='legacy_instance_demo'){
             feed(10);
             source.onended();
@@ -2965,5 +2982,70 @@ def test_converse_claude_atomic_rewrite_resyncs_and_fails_closed_on_bounds():
         process.exit(1);
       }
     });
+    """
+    subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+def test_interruption_sensitivity_changes_only_the_monitor_threshold():
+    script = """
+    const assert=require('node:assert/strict');
+    global.currentTime=0;
+    global.sampleRate=16000;
+    global.AudioWorkletProcessor=class {port={postMessage:m=>this.frames.push(m)};};
+    global.registerProcessor=(_,klass)=>global.Capture=klass;
+    require('./voice_worklet.js');
+    for(const [sensitivity,threshold] of [['low',.045],['standard',.035],['high',.028],
+                                          [undefined,.035],['invalid',.035]]){
+      const node=new Capture();
+      node.frames=[];
+      function feed(count,rms){
+        for(let i=0;i<count;i++){
+          node.process([[new Float32Array(320).fill(rms)]]);
+          global.currentTime+=.02;
+        }
+      }
+      node.port.onmessage({data:{mode:'monitor',sensitivity}});
+      feed(12,threshold-.0001);
+      feed(5,threshold+.0001);
+      feed(2,0);
+      feed(4,threshold+.0001);
+      assert.equal(node.frames.length,0);
+      feed(1,threshold+.0001);
+      assert.equal(node.frames.at(-1).detected,true);
+      node.port.onmessage({data:{mode:'confirm',stoppedAt:currentTime}});
+      feed(5,.05);
+      feed(6,.023);
+      assert.deepEqual(node.frames.at(-1).preRoll,[]);
+    }
+    """
+    subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+def test_pending_detection_survives_same_clip_monitor():
+    script = """
+    const assert=require('node:assert/strict');
+    global.currentTime=0;
+    global.sampleRate=16000;
+    const messages=[];
+    global.AudioWorkletProcessor=class {port={postMessage:m=>messages.push(m)}};
+    global.registerProcessor=(_,klass)=>global.Capture=klass;
+    require('./voice_worklet.js');
+    const node=new Capture();
+    function feed(count){
+      for(let i=0;i<count;i++){
+        node.process([[new Float32Array(320).fill(.05)]]);
+        global.currentTime+=.020;
+      }
+    }
+    const monitor={mode:'monitor',generation:1,clip:1};
+    node.port.onmessage({data:monitor});
+    feed(12);
+    assert.ok(messages.at(-1).detected);
+    node.port.onmessage({data:{...monitor,sensitivity:'high'}});
+    node.port.onmessage({data:{mode:'confirm',generation:2,stoppedAt:currentTime}});
+    feed(200);
+    assert.equal(node.mode,'listen');
+    assert.equal(node.ring.length,0);
+    assert.equal(messages.filter(m=>m.preRoll?.length).length,1);
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])

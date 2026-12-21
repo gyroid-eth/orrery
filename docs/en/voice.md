@@ -47,6 +47,8 @@ On desktop, use the **square (■) at the far right** of the composer.
 
 During playback you can also click the waveform or press **Esc** to interrupt. You can speak over the reply if your browser confirms echo cancellation is active. To make sure your next question is heard, interrupt manually and wait for Listening before speaking.
 
+To adjust how loudly you need to speak to interrupt a reply, open **Settings → Voice → Interruption sensitivity**. The default is **Standard**. Choose **High** to interrupt with a softer voice or **Low** if playback pauses when you’re silent. Each browser remembers its own setting. Changes during playback take effect on the next audio clip.
+
 To decline installation, click **Cancel**. Once progress appears, click **■** to interrupt setup. Click the microphone to try again.
 
 ## Process speech on another computer
@@ -54,8 +56,8 @@ To decline installation, click **Cancel**. Once progress appears, click **■** 
 For example, you can speak into a laptop and run recognition and speech synthesis on a GPU computer. **Voice machine** selects where speech is processed. You still choose the agent in the composer.
 
 1. Update both cockpits, the local Telemetry dashboard and the other computer’s Peer Mail service to versions supporting voice relay. The existing Peer Mail connection works without extra ports or phone access.
-2. On the other computer, select **Settings → Orrery → Voice machine → This machine**. Complete microphone setup and, if needed, speaker setup as above. Close voice and leave cockpit running.
-3. On your computer, open **Settings → Orrery → Voice machine** and select the paired computer. Check the installation status of the recognition profile and **Speech** (playback), then click the microphone.
+2. On the other computer, select **Settings → Voice → Voice machine → This machine**. Complete microphone setup and, if needed, speaker setup as above. Close voice and leave cockpit running.
+3. On your computer, open **Settings → Voice → Voice machine** and select the paired computer. Check the installation status of the recognition profile and **Speech** (playback), then click the microphone.
 
 Switching computers ends the current voice session. Each browser remembers its selection. Voice won’t install models remotely or switch back automatically. To process speech locally again, select the default **This machine**.
 
@@ -63,7 +65,7 @@ Switching computers ends the current voice session. Each browser remembers its s
 
 1. Set up recognition and playback in cockpit first, then close desktop voice. [Connect your phone over HTTPS](mobile.md) and open the conversation in Reader.
 2. Tap the **microphone** and grant access. When **Starting** changes to **Ready**, speak. You start in Dictation, which adds text to your draft.
-3. Tap the **speech bubble** for conversation. **There is no confirmation screen.** Once you see Converse and Ready, what you say is sent automatically. Use − / + in **Voice details** to adjust reply speed from 0.5× to 2.0×.
+3. Tap the **speech bubble** for conversation. **There is no confirmation screen.** Once you see Converse and Ready, what you say is sent automatically. Use − / + in **Voice details** to adjust reply speed from 0.5× to 2.0×. If the browser confirms echo cancellation is active, you can also adjust **Voice details → Interruption sensitivity**.
 4. During playback, tap the **microphone** to interrupt. Tap **■** to end voice. Hiding the page also ends the session.
 
 ## Troubleshooting
