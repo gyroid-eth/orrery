@@ -217,7 +217,7 @@ class Gateway:
             if not status.get("recognition") or self._closing or self._standby is not None:
                 return
             process = await asyncio.create_subprocess_exec(
-                sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch",
+                sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", "--remote",
                 start_new_session=True, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
             details = None
             deadline = asyncio.get_running_loop().time() + WARM_TIMEOUT_SECONDS
@@ -433,7 +433,7 @@ class Gateway:
 
 async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=True,
                   model="auto", language="auto"):
-    use_standby = gateway is not None and allow_standby and not cpu and not remote
+    use_standby = gateway is not None and allow_standby and not cpu
     standby = None
     prefetched = []
     if use_standby:

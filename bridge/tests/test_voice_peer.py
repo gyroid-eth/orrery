@@ -181,3 +181,86 @@ def test_peer_cpu_light_without_kanaria_does_not_reject(isolated, monkeypatch):
     events.clear()
     assert not voice_profiles.provision("CPU-Light", True, "auto", remote=True)
     assert any("install" in e for e in events)
+
+
+def test_peer_reuses_standby_worker(isolated, monkeypatch):
+    import json
+    import sys
+
+    monkeypatch.setattr(voice_peer, "installed", lambda: dict(profile="CUDA", recognition=True, speech=False))
+    spawn = asyncio.create_subprocess_exec
+    children = []
+    cmds = []
+
+    async def fake_spawn(*cmd, **kwargs):
+        cmds.append(cmd)
+        script = """
+import json, sys
+print(json.dumps({"details": {"profile": "CUDA"}}), flush=True)
+print(json.dumps({"ready": "CUDA", "standby": True}), flush=True)
+for line in sys.stdin.buffer:
+    if line == b"warm\\n":
+        sys.stderr.write("WARM\\n"); sys.stderr.flush()
+        print(json.dumps({"warmed": "CUDA"}), flush=True)
+    elif line == b"unload\\n":
+        sys.stderr.write("UNLOAD\\n"); sys.stderr.flush()
+        print(json.dumps({"unloaded": "CUDA"}), flush=True)
+    elif line == b"quit\\n":
+        break
+    else:
+        gen, length, lang, voiced = line.decode("ascii").split()
+        sys.stdin.buffer.read(int(length))
+        print(json.dumps({"generation": int(gen), "text": "peer-ok"}), flush=True)
+"""
+        child = await spawn(sys.executable, "-u", "-c", script, stderr=asyncio.subprocess.PIPE, **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_spawn)
+
+    async def exercise():
+        app = web.Application()
+        gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
+                                        orrery_backend.BackendActivity().prepare_websocket)
+        app.router.add_get("/voice/ws", gateway.connect)
+        app.on_shutdown.append(gateway.close)
+        async with TestClient(TestServer(app)) as client:
+            await gateway.warm()
+            assert len(children) == 1 and gateway._standby is not None
+            standby_pid = gateway._standby[0].pid
+            assert "--remote" in cmds[0]
+
+            headers = {**origin(client), "X-Orrery-Voice": "1"}
+            # First incoming peer session reuses the exact standby PID without forwarding details.
+            ws1 = await client.ws_connect("/voice/ws", headers=headers, protocols=["orrery-voice-v1"])
+            assert await ws1.receive_json() == {"ready": "CUDA"}
+            assert len(children) == 1
+            for _ in range(3):
+                await ws1.send_bytes(b"\x01" + bytes(640))
+            for _ in range(40):
+                await ws1.send_bytes(bytes(641))
+            assert await asyncio.wait_for(ws1.receive_json(), 5) == {"generation": 0, "text": "peer-ok"}
+            await ws1.close()
+            for _ in range(100):
+                if gateway._standby is not None:
+                    break
+                await asyncio.sleep(0.01)
+            assert gateway._standby is not None and gateway._standby[0].pid == standby_pid
+
+            # Second incoming peer session also reuses the exact same standby PID.
+            ws2 = await client.ws_connect("/voice/ws", headers=headers, protocols=["orrery-voice-v1"])
+            assert await ws2.receive_json() == {"ready": "CUDA"}
+            assert len(children) == 1
+            await ws2.close()
+            for _ in range(100):
+                if gateway._standby is not None:
+                    break
+                await asyncio.sleep(0.01)
+            assert gateway._standby is not None and gateway._standby[0].pid == standby_pid
+
+        for child in children:
+            await asyncio.wait_for(child.wait(), 2)
+        stderr = (await children[0].stderr.read()).decode().splitlines()
+        assert stderr == ["WARM", "UNLOAD", "WARM", "UNLOAD"]
+
+    asyncio.run(asyncio.wait_for(exercise(), 15))
