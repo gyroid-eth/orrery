@@ -1464,7 +1464,11 @@ def test_language_and_noise(monkeypatch, profile):
         assert calls[-1]["language"] == (None if language == "auto" else language)
         assert calls[-1]["initial_prompt"] is None
         assert transcribe(b"", language, 20) == "と"
-        expected = voice_profiles.TECH_TERMS_JA if language == "ja" else voice_profiles.TECH_TERMS
+        expected = (
+            voice_profiles.TECH_TERMS_JA if language == "ja"
+            else voice_profiles.TECH_TERMS if language == "en"
+            else None  # Auto must not pass an English-only prompt that biases language detection.
+        )
         assert calls[-1]["initial_prompt"] == expected
 
 
@@ -4015,3 +4019,170 @@ def test_gpu_kanaria_default_ja_matrix(tmp_path, monkeypatch, profile, kanaria_s
     else:
         assert voice_profiles.provision(profile, True, "auto", language=language)
         assert not any("install" in e for e in events)
+
+
+@pytest.mark.parametrize(
+    "case,saved,query,remote,expected_initial",
+    [
+        ("saved_ja_no_query", {"oc-voice-language": "ja"}, "", False, "ja"),
+        ("saved_en_no_query", {"oc-voice-language": "en"}, "", False, "en"),
+        ("saved_ja_message_auto", {"oc-voice-language": "ja"}, "", False, "auto"),
+        ("saved_ja_explicit_en", {"oc-voice-language": "ja"}, "?language=en", False, "en"),
+        ("no_saved_no_query", {}, "", False, "auto"),
+        ("invalid_saved_no_query", {"oc-voice-language": "unsupported"}, "", False, "auto"),
+        ("saved_ja_remote_ignored", {"oc-voice-language": "ja"}, "", True, "auto"),
+    ],
+)
+def test_saved_voice_language_default_and_standby(tmp_path, monkeypatch, case, saved, query, remote, expected_initial):
+    async def run():
+        import voice_peer
+
+        root = tmp_path / "voice"
+        root.mkdir(mode=0o700)
+        monkeypatch.setattr(voice_profiles, "ROOT", root)
+        # No Kanaria installed and not declined: mobile fallback to saved "ja" must still reuse standby.
+        monkeypatch.setattr(voice_peer, "installed",
+                            lambda: {"profile": "MLX", "recognition": True, "speech": False})
+        gateway = voice_gateway.Gateway(
+            orrery_backend.request_from_own_page,
+            orrery_backend.BackendActivity().prepare_websocket,
+            read_prefs=lambda: dict(saved),
+        )
+        app = web.Application()
+        app.router.add_post("/voice/session", gateway.issue)
+        app.router.add_get("/voice/ws", gateway.connect)
+        app.on_shutdown.append(gateway.close)
+        spawn = asyncio.create_subprocess_exec
+        children = []
+        cmds = []
+
+        async def fixture(*cmd, **kwargs):
+            cmds.append(cmd)
+            script = """
+import json, sys
+print(json.dumps({"details": {"profile": "MLX"}}), flush=True)
+print(json.dumps({"ready": "MLX", "standby": True}), flush=True)
+for line in sys.stdin.buffer:
+    if line == b"warm\\n":
+        print(json.dumps({"warmed": "MLX"}), flush=True)
+    elif line == b"unload\\n":
+        print(json.dumps({"unloaded": "MLX"}), flush=True)
+    elif line == b"quit\\n":
+        break
+    else:
+        gen, length, lang, voiced = line.decode("ascii").split()
+        sys.stdin.buffer.read(int(length))
+        print(json.dumps({"generation": int(gen), "text": lang}), flush=True)
+"""
+            child = await spawn(sys.executable, "-u", "-c", script, **kwargs)
+            children.append(child)
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
+        async with TestClient(TestServer(app)) as client:
+            origin = str(client.make_url("/")).rstrip("/")
+            await gateway.warm()
+            assert len(children) == 1 and gateway._standby is not None
+            standby_pid = gateway._standby[0].pid
+
+            if remote:
+                headers = {"Origin": origin, "X-Orrery-Voice": "1"}
+                ws = await client.ws_connect("/voice/ws", headers=headers, protocols=["orrery-voice-v1"])
+            else:
+                headers = {"Origin": origin}
+                ticket = await (await client.post("/voice/session", headers=headers)).json()
+                ws = await client.ws_connect(f"/voice/ws{query}", headers=headers)
+                await ws.send_str(ticket["ticket"])
+
+            if not remote:
+                assert "details" in await ws.receive_json()
+            assert await ws.receive_json() == {"ready": "MLX"}
+            assert len(children) == 1 and gateway._standby is None
+
+            if case == "saved_ja_message_auto":
+                await ws.send_str("language:auto")
+            for _ in range(3):
+                await ws.send_bytes(b"\x01" + bytes(640))
+            for _ in range(40):
+                await ws.send_bytes(bytes(641))
+            assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 0, "text": expected_initial}
+
+            if case == "saved_ja_no_query":
+                await ws.send_str("language:en")
+                for _ in range(3):
+                    await ws.send_bytes(b"\x01" + bytes(640))
+                for _ in range(40):
+                    await ws.send_bytes(bytes(641))
+                assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 0, "text": "en"}
+
+            await ws.close()
+            for _ in range(100):
+                if gateway._standby is not None:
+                    break
+                await asyncio.sleep(0.01)
+            assert gateway._standby is not None and gateway._standby[0].pid == standby_pid
+        for child in children:
+            await asyncio.wait_for(child.wait(), 2)
+
+    asyncio.run(asyncio.wait_for(run(), timeout=10))
+
+
+def test_session_initializes_turns_language_from_argument(monkeypatch):
+    async def run():
+        spawn = asyncio.create_subprocess_exec
+
+        async def fixture(*cmd, **kwargs):
+            assert "--language" in cmd and "ja" in cmd
+            script = """
+import json, sys
+print(json.dumps({"ready": "CPU-Light"}), flush=True)
+for line in sys.stdin.buffer:
+    gen, length, lang, voiced = line.decode("ascii").split()
+    sys.stdin.buffer.read(int(length))
+    print(json.dumps({"generation": int(gen), "text": lang}), flush=True)
+"""
+            return await spawn(sys.executable, "-u", "-c", script, **kwargs)
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
+        app = web.Application()
+
+        async def handler(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            await voice_gateway.session(ws, allow_standby=False, language="ja")
+            return ws
+
+        app.router.add_get("/ws", handler)
+        async with TestClient(TestServer(app)) as client:
+            ws = await client.ws_connect("/ws")
+            assert await ws.receive_json() == {"ready": "CPU-Light"}
+            for _ in range(3):
+                await ws.send_bytes(b"\x01" + bytes(640))
+            for _ in range(40):
+                await ws.send_bytes(bytes(641))
+            assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 0, "text": "ja"}
+            await ws.close()
+
+    asyncio.run(asyncio.wait_for(run(), timeout=10))
+
+
+def test_voice_ui_prefs_changed_listener():
+    script = """
+    const assert=require('node:assert/strict');
+    const source=require('node:fs').readFileSync('voice_ui.js','utf8');
+    const start=source.indexOf("document.addEventListener?.('oc:prefs-changed'");
+    const end=source.indexOf('languageButton.onclick',start);
+    assert.ok(start>0&&end>start);
+    let handler,selected;
+    const store=new Map([['oc-voice-language','en']]);
+    const document={addEventListener(type,fn){if(type==='oc:prefs-changed')handler=fn;}};
+    const localStorage={getItem:k=>store.get(k)??null};
+    new Function('document','localStorage','languageKey','language','selectLanguage',
+      source.slice(start,end))(document,localStorage,'oc-voice-language','ja',v=>{selected=v;});
+    handler({detail:{keys:['oc-voice-language']}});
+    assert.equal(selected,'en');
+    store.set('oc-voice-language','unsupported');
+    handler({detail:{keys:['oc-voice-language']}});
+    assert.equal(selected,'auto');
+    """
+    subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
