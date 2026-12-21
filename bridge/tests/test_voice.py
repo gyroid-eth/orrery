@@ -3317,3 +3317,52 @@ for line in sys.stdin.buffer:
         await voice_gateway._kill_process(proc)
 
     asyncio.run(asyncio.wait_for(run(), timeout=12))
+
+
+def test_gateway_press_during_uninstalled_check(monkeypatch):
+    async def run():
+        import threading
+        import voice_peer
+
+        entered = threading.Event()
+        release = threading.Event()
+
+        def slow_uninstalled():
+            entered.set()
+            release.wait(2)
+            return {"profile": "MLX", "recognition": False, "speech": False}
+
+        monkeypatch.setattr(voice_peer, "installed", slow_uninstalled)
+        gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
+                                        orrery_backend.BackendActivity().prepare_websocket)
+        app = web.Application()
+        app.router.add_post("/voice/session", gateway.issue)
+        app.router.add_get("/voice/ws", gateway.connect)
+        app.on_shutdown.append(gateway.close)
+        spawn = asyncio.create_subprocess_exec
+        children = []
+
+        async def fixture(*args, **kwargs):
+            script = 'import json; print(json.dumps({"install": "2.5 GB"}), flush=True)'
+            child = await spawn(sys.executable, "-u", "-c", script, **kwargs)
+            children.append(child)
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
+        async with TestClient(TestServer(app)) as client:
+            headers = {"Origin": str(client.make_url("/")).rstrip("/")}
+            gateway.schedule_warm()
+            assert await asyncio.to_thread(entered.wait, 2)
+            ticket = await (await client.post("/voice/session", headers=headers)).json()
+            ws = await client.ws_connect("/voice/ws", headers=headers)
+            await ws.send_str(ticket["ticket"])
+            # Progress arrives immediately even before installed() finishes.
+            assert await asyncio.wait_for(ws.receive_json(), 1) == {"progress": "Checking voice setup"}
+            release.set()
+            # Early return from installed() still notifies waiter so install prompt launches.
+            assert await asyncio.wait_for(ws.receive_json(), 2) == {"install": "2.5 GB"}
+            await ws.close()
+        for child in children:
+            await asyncio.wait_for(child.wait(), 2)
+
+    asyncio.run(asyncio.wait_for(run(), timeout=8))

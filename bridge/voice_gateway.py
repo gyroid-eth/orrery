@@ -206,16 +206,16 @@ class Gateway:
 
     async def warm(self):
         import voice_peer
-        try:
-            status = await asyncio.to_thread(voice_peer.installed)
-        except Exception:
-            return
-        if not status.get("recognition") or self._closing or self._standby is not None:
-            return
         process = None
         self._warm_details = None
         self._warm_progress = None
         try:
+            try:
+                status = await asyncio.to_thread(voice_peer.installed)
+            except Exception:
+                return
+            if not status.get("recognition") or self._closing or self._standby is not None:
+                return
             process = await asyncio.create_subprocess_exec(
                 sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch",
                 start_new_session=True, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
@@ -273,8 +273,7 @@ class Gateway:
             try:
                 if self._warm_details is not None and not remote:
                     await ws.send_json(self._warm_details)
-                if self._warm_progress is not None:
-                    await ws.send_json(self._warm_progress)
+                await ws.send_json(self._warm_progress or {"progress": "Checking voice setup"})
                 # The single deadline lives inside warm(); stop waiting only when warm ends or client disconnects.
                 ev_task = asyncio.create_task(queue.get())
                 ws_task = asyncio.create_task(ws.receive())
