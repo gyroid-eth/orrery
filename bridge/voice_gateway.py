@@ -229,10 +229,13 @@ class Gateway:
                 await voice_peer.relay(ws, relay_url)
             else:
                 model_choice = request.query.get("model", "auto")
+                lang_choice = request.query.get("language", "auto")
+                kwargs = {}
                 if model_choice in ("whisper", "kanaria"):
-                    await session(ws, cpu=request.query.get("profile") == "CPU-Light", model=model_choice)
-                else:
-                    await session(ws, cpu=request.query.get("profile") == "CPU-Light")
+                    kwargs["model"] = model_choice
+                if lang_choice in ("ja", "en"):
+                    kwargs["language"] = lang_choice
+                await session(ws, cpu=request.query.get("profile") == "CPU-Light", **kwargs)
         finally:
             self.busy = False
         return ws
@@ -246,12 +249,15 @@ class Gateway:
         return site == origin and expiry > time.monotonic()
 
 
-async def session(ws, *, cpu=False, remote=False, model="auto"):
+async def session(ws, *, cpu=False, remote=False, model="auto", language="auto"):
     args = ["--profile", "CPU-Light"] if cpu else []
     if remote:
         args.append("--remote")
-    elif model in ("whisper", "kanaria"):
-        args.extend(["--model", model])
+    else:
+        if model in ("whisper", "kanaria"):
+            args.extend(["--model", model])
+        if language in ("ja", "en"):
+            args.extend(["--language", language])
     process = await asyncio.create_subprocess_exec(
         sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
@@ -424,6 +430,9 @@ async def session(ws, *, cpu=False, remote=False, model="auto"):
                 if message.data == "install" and awaiting_install:
                     awaiting_install = False
                     process.stdin.write(b"install\n")
+                elif message.data == "skip_install" and awaiting_install:
+                    awaiting_install = False
+                    process.stdin.write(b"skip\n")
                 elif ready and message.data == "tts:on" and not speech_task:
                     speech_task = asyncio.create_task(supervise(turns.generation))
                 elif message.data == "tts:off":

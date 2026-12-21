@@ -1362,7 +1362,7 @@ def test_first_probe_cpu_restart(monkeypatch, tmp_path, profile, failure):
         return run([sys.executable, "-I", "-S", "-c", stub + command[-1]],
                    stderr=subprocess.DEVNULL, **kwargs)
 
-    def provision(selected, interactive, *_, remote=False):
+    def provision(selected, interactive, *_, remote=False, language="auto"):
         if failure == "verification":
             raise voice_setup.UnsafeEnvironment("Invalid virtual environment base")
         if failure == "installer":
@@ -3015,7 +3015,7 @@ def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(voice_setup, "build", build)
     monkeypatch.setattr(voice_setup, "static_check", lambda _, p: voice_setup.fingerprint(p))
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
-    assert voice_profiles.provision("CPU-Light", True)
+    assert voice_profiles.provision("CPU-Light", True, language="ja")
     assert any(u.endswith("/onnx/v1_0/encoder.q8.onnx") for u in seen_urls)
     assert (root / "CPU-Light" / "data").read_bytes() == body
     assert not (root / voice_profiles.KANARIA).exists()
@@ -3030,7 +3030,7 @@ def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(voice_profiles.urllib.request, "urlopen", timeout_fetch)
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
     with pytest.raises(voice_profiles.InstallTimeout):
-        voice_profiles.provision("CPU-Light", True)
+        voice_profiles.provision("CPU-Light", True, language="ja")
 
     # Tampered Kanaria venv must not block Whisper startup or overwrite the venv.
     ja_folder = voice_setup.environment(root, voice_profiles.KANARIA)
@@ -3040,7 +3040,7 @@ def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(voice_setup, "build", lambda *a: called_build.append(a))
     monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
                         lambda *a, **kw: pytest.fail("unexpected download"))
-    assert voice_profiles.provision("CPU-Light", True)
+    assert voice_profiles.provision("CPU-Light", True, language="ja")
     assert called_build == []
     assert any("using Whisper" in e.get("progress", "") for e in events)
 
@@ -3195,6 +3195,59 @@ def test_kanaria_install_on_cuda_and_ui_selector(tmp_path, monkeypatch):
     built.clear()
     assert voice_profiles.provision("CUDA", True, "kanaria")
     assert built == [] and not any("install" in e for e in events)
+
+    # Existing CPU-Light without Kanaria: JA/EN x accept/decline.
+    cpu_root = tmp_path / "cpu_upgrade"
+    cpu_root.mkdir(mode=0o700)
+    monkeypatch.setattr(voice_profiles, "ROOT", cpu_root)
+    small_body = b"small-existing"
+    monkeypatch.setitem(voice_profiles.MANIFEST, "CPU-Light", ("fixture/small", "rs", {
+        "data": (len(small_body), hashlib.sha256(small_body).hexdigest())}))
+    small_dir = cpu_root / "CPU-Light"
+    small_dir.mkdir(mode=0o700)
+    (small_dir / "data").write_bytes(small_body)
+    (small_dir / "data").chmod(0o600)
+    (small_dir / ".revision").write_text("rs")
+    (small_dir / ".revision").chmod(0o600)
+    small_env = voice_setup.environment(cpu_root, "CPU-Light")
+    small_env.mkdir(mode=0o700)
+    (small_env / ".packages").write_bytes(voice_setup.fingerprint("CPU-Light"))
+    (small_env / ".packages").chmod(0o600)
+
+    # EN + Auto: never prompts for Kanaria install regardless of accept/decline.
+    for reply in (b"install\n", b"skip\n"):
+        events.clear()
+        built.clear()
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(reply)))
+        assert voice_profiles.provision("CPU-Light", True, "auto", language="en")
+        assert built == [] and not any("install" in e for e in events)
+
+    # JA + Auto + decline: continues with Whisper and writes declined marker (no repeat nag).
+    events.clear()
+    built.clear()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"skip\n")))
+    assert voice_profiles.provision("CPU-Light", True, "auto", language="ja")
+    assert built == []
+    assert any(e.get("install") == "350 MB" and e.get("optional") is True for e in events)
+    assert any("skipped" in e.get("progress", "") for e in events)
+    assert (cpu_root / ".kanaria-declined").is_file()
+
+    # Second JA + Auto launch does not nag again.
+    events.clear()
+    built.clear()
+    assert voice_profiles.provision("CPU-Light", True, "auto", language="ja")
+    assert built == [] and not any("install" in e for e in events)
+
+    # Explicit Kanaria selection prompts even after auto decline; accept installs & clears marker.
+    events.clear()
+    built.clear()
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
+                        lambda url, timeout=45: io.BytesIO(ja_body if "kanaria" in url else small_body))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    assert voice_profiles.provision("CPU-Light", True, "kanaria", language="ja")
+    assert built == [voice_profiles.KANARIA]
+    assert any(e.get("install") == "350 MB" and e.get("optional") is True for e in events)
+    assert not (cpu_root / ".kanaria-declined").exists()
 
     # Verify Settings UI disables model selector on remote peer and preserves local ?model=.
     ui_script = """

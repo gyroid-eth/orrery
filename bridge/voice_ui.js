@@ -220,12 +220,21 @@
     dock.hidden=!live;
   }
 
-  el('Cancel').onclick=()=>{if(live?.talk)mode(live);else if(live?.playback)setPlayback(live,false);else close();(live?stop:start).focus();};
+  el('Cancel').onclick=()=>{
+    if(live?.optionalInstall){
+      live.optionalInstall=false;
+      dismiss();
+      display('Loading models');
+      live.ws.send('skip_install');
+    }else if(live?.talk)mode(live);else if(live?.playback)setPlayback(live,false);else close();
+    (live?stop:start).focus();
+  };
   el('Proceed').onclick=()=>{
     if(setup.hidden||el('Proceed').hidden)return;
     dismiss();
     (live?stop:start).focus();
     if(!live)return begin(true);
+    live.optionalInstall=false;
     display('Preparing voice setup');
     live.ws.send(live.preparing?'tts:install':'install');
   };
@@ -1034,6 +1043,7 @@
       const params=new URLSearchParams();
       if(cpu)params.set('profile','CPU-Light');
       if(modelChoice!=='auto')params.set('model',modelChoice);
+      if(language!=='auto')params.set('language',language);
       const query=params.toString();
       const ws=session.ws=new WebSocket(session.machine?voiceURL(session.machine,'ws'):
         'ws://'+location.host+'/voice/ws'+(query?'?'+query:''));
@@ -1068,7 +1078,10 @@
         if(event.progress||event.install){
           clearTimeout(session.deadline);
           session.deadline=setTimeout(timeout,event.install?300000:1800000);
-          if(event.install)showSetup('Install '+el('Profile').textContent+' voice · ~'+event.install);
+          if(event.install){
+            session.optionalInstall=event.optional===true;
+            showSetup((event.optional?'Install Kanaria (JA) · ~':'Install '+el('Profile').textContent+' voice · ~')+event.install);
+          }
           else display(event.progress);
         }
         if(event.restart_cpu){

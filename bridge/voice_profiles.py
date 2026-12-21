@@ -338,10 +338,13 @@ class InstallTimeout(TimeoutError):
     """Raised when the CLI installation deadline expires."""
 
 
-def provision(profile, interactive, model_choice="auto", *, remote=False):
+def provision(profile, interactive, model_choice="auto", *, remote=False, language="auto"):
     folder = setup.environment(ROOT, profile)
-    want_ja_env = use_kanaria(profile, model_choice, "ja")
+    want_ja_env = model_choice == "kanaria" or (
+        model_choice == "auto" and profile == "CPU-Light" and (language == "ja" or not interactive)
+    )
     ja_folder = setup.environment(ROOT, KANARIA) if want_ja_env else None
+    declined = ROOT / ".kanaria-declined"
 
     def progress(message):
         if interactive:
@@ -384,6 +387,7 @@ def provision(profile, interactive, model_choice="auto", *, remote=False):
             if not os.path.lexists(ROOT / KANARIA):
                 progress("Downloading and verifying Japanese model")
             model(KANARIA)
+            declined.unlink(missing_ok=True)
         except InstallTimeout:
             raise
         except Exception as exc:
@@ -393,16 +397,31 @@ def provision(profile, interactive, model_choice="auto", *, remote=False):
 
     need_main = not present or not installed
     need_ja = want_ja_env and not remote and not ja_invalid and (not ja_present or not ja_installed)
+    if (interactive and not need_main and need_ja and model_choice == "auto"
+            and os.path.lexists(declined)):
+        need_ja = False
     if need_main or need_ja:
         if interactive:
+            optional_only = not need_main and need_ja
             if need_main and need_ja:
                 estimate = f"{setup.DOWNLOAD[profile]} + {setup.DOWNLOAD[KANARIA]}"
             elif need_ja:
                 estimate = setup.DOWNLOAD[KANARIA]
             else:
                 estimate = setup.DOWNLOAD[profile]
-            emit(install=estimate)
-            if sys.stdin.buffer.readline() != b"install\n":
+            if optional_only:
+                emit(install=estimate, optional=True)
+            else:
+                emit(install=estimate)
+            reply = sys.stdin.buffer.readline()
+            if reply == b"skip\n" and optional_only:
+                if model_choice == "auto":
+                    with installation_lock():
+                        with checked_file(declined, create=True):
+                            pass
+                progress("Japanese model skipped · using Whisper")
+                return True
+            if reply != b"install\n":
                 return False
         progress("Preparing voice setup")
         with installation_lock():
@@ -419,9 +438,9 @@ def provision(profile, interactive, model_choice="auto", *, remote=False):
     return True
 
 
-def launch(profile, model_choice="auto", *, remote=False):
+def launch(profile, model_choice="auto", *, remote=False, language="auto"):
     try:
-        prepared = provision(profile, True, model_choice, remote=remote)
+        prepared = provision(profile, True, model_choice, remote=remote, language=language)
     except setup.AcceleratorLoadError:
         emit(restart_cpu=True)
         return
@@ -474,6 +493,7 @@ def main(argv=None):
     parser.add_argument("action", choices=["install", "launch", "worker", "kanaria-worker"])
     parser.add_argument("--profile", choices=PROFILES)
     parser.add_argument("--model", choices=MODEL_CHOICES, default="auto")
+    parser.add_argument("--language", choices=("auto", "ja", "en"), default="auto")
     parser.add_argument("--remote", action="store_true")
     args = parser.parse_args(argv)
     profile = args.profile or detect()
@@ -483,13 +503,13 @@ def main(argv=None):
             previous = signal.signal(signal.SIGALRM, install_timeout)
             signal.alarm(1800)
             try:
-                provision(profile, False, args.model)
+                provision(profile, False, args.model, language=args.language)
             finally:
                 signal.alarm(0)
                 signal.signal(signal.SIGALRM, previous)
             print(ROOT / profile)
         elif args.action == "launch":
-            launch(profile, args.model, remote=args.remote)
+            launch(profile, args.model, remote=args.remote, language=args.language)
         elif args.action == "kanaria-worker":
             kanaria_worker()
         else:
