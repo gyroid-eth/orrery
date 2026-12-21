@@ -88,16 +88,34 @@ def verify(src, entry, dest=None):
         raise UnsafeCache("Model verification failed")
 
 
-def validate(target, revision, required):
+def validate(target, revision, required, *, cache=False):
     check_entry(target.lstat(), directory=True)
     if set(os.listdir(target)) != set(required) | {".revision"}:
         raise UnsafeCache("Unexpected model contents")
+    stamp_path = target.parent / f".{target.name}.verified"
+    expected = None
+    if cache:
+        entries = {}
+        for name in (".revision", *required):
+            info = (target / name).lstat()
+            check_entry(info)
+            entries[name] = setup.entry_stat(info)
+        expected = {"revision": revision, "entries": entries}
+        if setup.read_stamp(stamp_path) == expected and setup.fresh_stat(entries.values()):
+            return
     with checked_file(target / ".revision") as src:
         if src.read(len(revision) + 1) != revision.encode():
+            stamp_path.unlink(missing_ok=True)
             raise UnsafeCache("Wrong model revision")
     for name, entry in required.items():
         with checked_file(target / name) as src:
-            verify(src, entry)
+            try:
+                verify(src, entry)
+            except UnsafeCache:
+                stamp_path.unlink(missing_ok=True)
+                raise
+    if cache and expected is not None:
+        setup.write_stamp(stamp_path, expected)
 
 
 @contextmanager
@@ -123,12 +141,12 @@ def install(profile):
         return model(profile)
 
 
-def model(profile):
+def model(profile, *, cache=False):
     repo, revision, required = MANIFEST[profile]
     target = ROOT / profile
     if os.path.lexists(target):
         try:
-            validate(target, revision, required)
+            validate(target, revision, required, cache=cache)
         except OSError as exc:
             raise UnsafeCache("Unreadable cached model") from exc
         return target
@@ -172,28 +190,56 @@ def transcript(segments, voiced):
 
 
 def recognizer(profile):
+    import gc
     import numpy as np
 
     if profile == "MLX":
         import mlx_whisper
+
+        def load():
+            import mlx.core as mx
+            from mlx_whisper.transcribe import ModelHolder
+            if ModelHolder.model is None:
+                ModelHolder.get_model(str(ROOT / profile), mx.float16)
+                mx.eval(ModelHolder.model.parameters())
+
+        def unload():
+            import mlx.core as mx
+            from mlx_whisper.transcribe import ModelHolder
+            ModelHolder.model = None
+            ModelHolder.model_path = None
+            gc.collect()
+            mx.clear_cache()
+
         def recognize(samples, options):
             result = mlx_whisper.transcribe(samples, path_or_hf_repo=str(ROOT / profile), **options)
             return result["segments"]
     else:
         from faster_whisper import WhisperModel
         gpu = profile == "CUDA"
-        model = WhisperModel(str(ROOT / profile), device="cuda" if gpu else "cpu",
-                             compute_type="int8_float16" if gpu else "int8", local_files_only=True)
+        holder = [None]
+
+        def load():
+            if holder[0] is None:
+                holder[0] = WhisperModel(str(ROOT / profile), device="cuda" if gpu else "cpu",
+                                         compute_type="int8_float16" if gpu else "int8", local_files_only=True)
+
+        def unload():
+            holder[0] = None
+            gc.collect()
 
         def recognize(samples, options):
-            segments, _ = model.transcribe(samples, beam_size=1, vad_filter=True,
-                                           vad_parameters={"min_speech_duration_ms": 60}, **options)
+            load()
+            segments, _ = holder[0].transcribe(samples, beam_size=1, vad_filter=True,
+                                               vad_parameters={"min_speech_duration_ms": 60}, **options)
             return segments
 
     def transcribe(pcm, language, voiced):
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
         return transcript(recognize(samples, recognition_options(language, voiced)), voiced)
 
+    transcribe.load = load
+    transcribe.unload = unload
     return transcribe
 
 
@@ -233,8 +279,8 @@ def provision(profile, interactive):
     with installation_lock():
         present = os.path.lexists(ROOT / profile)
         if present:
-            model(profile)
-        installed = setup.installed(folder, profile)
+            model(profile, cache=interactive)
+        installed = setup.installed(folder, profile, cache=interactive)
     if not present or not installed:
         if interactive:
             emit(install=setup.DOWNLOAD[profile])
@@ -269,8 +315,18 @@ def launch(profile):
 def worker(profile):
     try:
         transcribe = recognizer(profile)
-        emit(ready=profile)
+        emit(ready=profile, standby=True)
         while line := sys.stdin.buffer.readline():
+            if line == b"warm\n":
+                transcribe.load()
+                emit(warmed=profile)
+                continue
+            if line == b"unload\n":
+                transcribe.unload()
+                emit(unloaded=profile)
+                continue
+            if line == b"quit\n":
+                break
             generation, length, language, voiced = line.decode("ascii").split()
             pcm = sys.stdin.buffer.read(int(length))
             emit(generation=int(generation), text=transcribe(pcm, language, int(voiced)))

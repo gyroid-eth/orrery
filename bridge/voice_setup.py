@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 PLATFORM = sys.platform + "-" + platform.machine().lower().replace("aarch64", "arm64")
 PTTS_WHEELS = {
@@ -184,15 +185,103 @@ def static_check(folder, profile):
     return fingerprint(profile) + tree
 
 
-def installed(folder, profile):
+RACY_NS = 1_000_000_000
+
+
+def entry_stat(info):
+    return [info.st_dev, info.st_ino, info.st_ctime_ns, info.st_mtime_ns,
+            info.st_size, stat.S_IMODE(info.st_mode), info.st_uid, info.st_nlink]
+
+
+def fresh_stat(entries):
+    now = time.time_ns()
+    return all(now - max(item[2], item[3]) >= RACY_NS for item in entries)
+
+
+def read_stamp(path):
+    try:
+        if not os.path.lexists(path):
+            return None
+        check_entry(path.lstat())
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            check_entry(os.fstat(fd))
+        except BaseException:
+            os.close(fd)
+            raise
+        with os.fdopen(fd, "r", encoding="utf-8") as src:
+            return json.load(src)
+    except (OSError, ValueError, TypeError, UnsafeEnvironment):
+        return None
+
+
+def write_stamp(path, payload):
+    private(path.parent)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as dst:
+            json.dump(payload, dst, separators=(",", ":"), sort_keys=True)
+        os.replace(tmp, path)
+    except BaseException:
+        from contextlib import suppress
+        with suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def env_entries(folder, profile):
+    private(folder)
+    site = folder / "lib" / ("python" + VERSION) / "site-packages"
+    paths = {
+        ".": (folder, True),
+        ".packages": (folder / ".packages", False),
+        "bin": (folder / "bin", True),
+        "bin/python": (folder / "bin" / "python", False),
+        "pyvenv.cfg": (folder / "pyvenv.cfg", False),
+        "BASE": (BASE, False),
+        "site": (site, True),
+    }
+    for metadata in sorted(site.glob("*.dist-info/METADATA")):
+        paths[metadata.relative_to(folder).as_posix()] = (metadata, False)
+    for spec in PACKAGES[profile]:
+        name, _ = spec.split("==")
+        module = site / name.replace("-", "_")
+        if name.startswith("nvidia-"):
+            module = site / "nvidia" / name.split("-")[1] / "lib"
+            paths[module.relative_to(folder).as_posix()] = (module, True)
+            for lib in sorted(module.glob("*.so*")):
+                paths[lib.relative_to(folder).as_posix()] = (lib, False)
+        else:
+            paths[module.relative_to(folder).as_posix()] = (module, True)
+            paths[(module / "__init__.py").relative_to(folder).as_posix()] = (module / "__init__.py", False)
+    entries = {}
+    for key, (path, directory) in paths.items():
+        info = path.lstat()
+        check_entry(info, directory, name=key)
+        entries[key] = entry_stat(info)
+    return entries
+
+
+def installed(folder, profile, *, cache=False):
     if not os.path.lexists(folder):
         return False
+    stamp_path = folder.parent / f".{folder.name}.verified"
     try:
         private(folder)
         marker = folder / ".packages"
         owned(marker)
+        expected = None
+        if cache:
+            expected = {"fingerprint": fingerprint(profile).decode(), "entries": env_entries(folder, profile)}
+            stamp = read_stamp(stamp_path)
+            if stamp == expected and fresh_stat(expected["entries"].values()):
+                return True
         if marker.read_bytes() != static_check(folder, profile):
+            stamp_path.unlink(missing_ok=True)
             raise UnsafeEnvironment("Voice environment changed")
+        if cache and expected is not None:
+            write_stamp(stamp_path, expected)
     except (OSError, UnicodeError) as exc:
         raise UnsafeEnvironment("Unreadable voice environment") from exc
     return True

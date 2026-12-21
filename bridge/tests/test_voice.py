@@ -1523,7 +1523,7 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     def pin(data):
         return len(data), hashlib.sha256(data).hexdigest()
 
-    monkeypatch.setattr(voice_setup, "installed", lambda *_: True)
+    monkeypatch.setattr(voice_setup, "installed", lambda *_, **__: True)
     monkeypatch.setattr(voice_setup, "environment", lambda root, _: root / "Phonon")
     archive = io.BytesIO()
     executable = b"runtime"
@@ -1713,7 +1713,7 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
             return child
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
-        assert voice_gateway.IDLE_SECONDS == 300
+        assert voice_gateway.IDLE_SECONDS == 1800
         monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 2)
         async with TestClient(TestServer(app)) as client:
             headers = {"Origin": str(client.make_url("/")).rstrip("/")}
@@ -2966,3 +2966,202 @@ def test_converse_claude_atomic_rewrite_resyncs_and_fails_closed_on_bounds():
     });
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+def test_verification_stamp_cache_and_invalidation(tmp_path, monkeypatch):
+    root = tmp_path / "cache"
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    body = b"model-bytes"
+    profile = "CPU-Light"
+    monkeypatch.setitem(voice_profiles.MANIFEST, profile, ("fixture", "rev1", {
+        "data": (len(body), hashlib.sha256(body).hexdigest())}))
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(body))
+    target = voice_profiles.install(profile)
+    # Age files past the racy-stat guard so the stamp can be trusted.
+    monkeypatch.setattr(voice_setup, "fresh_stat", lambda entries: True)
+    calls = []
+    real_verify = voice_profiles.verify
+
+    def spy_verify(src, entry, dest=None):
+        calls.append(entry)
+        return real_verify(src, entry, dest)
+
+    monkeypatch.setattr(voice_profiles, "verify", spy_verify)
+    voice_profiles.validate(target, "rev1", voice_profiles.MANIFEST[profile][2], cache=True)
+    assert len(calls) == 1
+    assert (root / f".{profile}.verified").is_file()
+    voice_profiles.validate(target, "rev1", voice_profiles.MANIFEST[profile][2], cache=True)
+    assert len(calls) == 1  # stamp hit skips hashing
+    # Racy files force full verification even when the stamp matches.
+    monkeypatch.setattr(voice_setup, "fresh_stat", lambda entries: False)
+    voice_profiles.validate(target, "rev1", voice_profiles.MANIFEST[profile][2], cache=True)
+    assert len(calls) == 2
+    # Tampering invalidates the stamp and fails closed.
+    monkeypatch.setattr(voice_setup, "fresh_stat", lambda entries: True)
+    (target / "data").write_bytes(b"other-bytes")
+    with pytest.raises(voice_profiles.UnsafeCache):
+        voice_profiles.validate(target, "rev1", voice_profiles.MANIFEST[profile][2], cache=True)
+    assert not (root / f".{profile}.verified").exists()
+
+    # Environment stamp hit, invalidation, and racy-stat fallback.
+    env_dir = voice_setup.environment(root, profile)
+    site = make_environment(env_dir)
+    tree_calls = []
+    real_tree = voice_setup.tree_hash
+
+    def spy_tree(folder, **kw):
+        tree_calls.append(folder)
+        return real_tree(folder, **kw)
+
+    monkeypatch.setattr(voice_setup, "tree_hash", spy_tree)
+    assert voice_setup.installed(env_dir, profile, cache=True)
+    assert len(tree_calls) == 1
+    assert voice_setup.installed(env_dir, profile, cache=True)
+    assert len(tree_calls) == 1
+    (site / "numpy/__init__.py").write_text("tampered")
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        voice_setup.installed(env_dir, profile, cache=True)
+    assert not (root / f".{env_dir.name}.verified").exists()
+
+
+@pytest.mark.parametrize("profile", ["MLX", "CUDA", "CPU-Light"])
+def test_worker_standby_warm_unload_all_profiles(monkeypatch, capsys, profile):
+    events = []
+    if profile == "MLX":
+        import types
+        holder = types.SimpleNamespace(model=None, model_path=None)
+
+        def get_model(path, dtype):
+            events.append(("load", path))
+            holder.model = types.SimpleNamespace(parameters=lambda: {})
+
+        holder.get_model = get_model
+        mlx_core = types.SimpleNamespace(float16="fp16", eval=lambda _: None, clear_cache=lambda: events.append(("clear_cache", None)))
+        mlx_pkg = types.ModuleType("mlx")
+        mlx_pkg.core = mlx_core
+        mlx_transcribe = types.ModuleType("mlx_whisper.transcribe")
+        mlx_transcribe.ModelHolder = holder
+        mlx_whisper = types.ModuleType("mlx_whisper")
+        mlx_whisper.transcribe = lambda samples, path_or_hf_repo, **kw: {"segments": [{"text": "ok", "no_speech_prob": 0.0}]}
+        numpy_mod = types.ModuleType("numpy")
+        numpy_mod.float32 = float
+        numpy_mod.frombuffer = lambda b, dtype=None: types.SimpleNamespace(astype=lambda _: b)
+        monkeypatch.setitem(sys.modules, "numpy", numpy_mod)
+        monkeypatch.setitem(sys.modules, "mlx", mlx_pkg)
+        monkeypatch.setitem(sys.modules, "mlx.core", mlx_core)
+        monkeypatch.setitem(sys.modules, "mlx_whisper", mlx_whisper)
+        monkeypatch.setitem(sys.modules, "mlx_whisper.transcribe", mlx_transcribe)
+    else:
+        import types
+        class FakeModel:
+            def __init__(self, path, device, compute_type, local_files_only):
+                events.append(("load", device, compute_type))
+            def transcribe(self, samples, **kw):
+                return [types.SimpleNamespace(text="ok", no_speech_prob=0.0)], None
+        fw = types.ModuleType("faster_whisper")
+        fw.WhisperModel = FakeModel
+        numpy_mod = types.ModuleType("numpy")
+        numpy_mod.float32 = float
+        numpy_mod.frombuffer = lambda b, dtype=None: types.SimpleNamespace(astype=lambda _: b)
+        monkeypatch.setitem(sys.modules, "numpy", numpy_mod)
+        monkeypatch.setitem(sys.modules, "faster_whisper", fw)
+
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"warm\nunload\nquit\n")))
+    voice_profiles.worker(profile)
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert lines == [
+        {"ready": profile, "standby": True},
+        {"warmed": profile},
+        {"unloaded": profile},
+    ]
+    assert events[0][0] == "load"
+    if profile == "MLX":
+        assert ("clear_cache", None) in events
+    elif profile == "CUDA":
+        assert events[0][1:] == ("cuda", "int8_float16")
+    else:
+        assert events[0][1:] == ("cpu", "int8")
+
+
+def test_gateway_standby_reuse_and_unload(monkeypatch):
+    async def run():
+        gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
+                                        orrery_backend.BackendActivity().prepare_websocket)
+        app = web.Application()
+        app.router.add_post("/voice/session", gateway.issue)
+        app.router.add_get("/voice/ws", gateway.connect)
+        app.on_shutdown.append(gateway.close)
+        children = []
+        spawn = asyncio.create_subprocess_exec
+        import voice_peer
+        monkeypatch.setattr(voice_peer, "installed", lambda: {"profile": "MLX", "recognition": True, "speech": False})
+
+        async def fixture(*args, **kwargs):
+            script = """
+import json, sys
+print(json.dumps(dict(details=dict(profile="MLX"))), flush=True)
+print(json.dumps(dict(ready="MLX", standby=True)), flush=True)
+for line in sys.stdin.buffer:
+    if line == b"warm\\n":
+        sys.stderr.write("WARM\\n"); sys.stderr.flush()
+        print(json.dumps(dict(warmed="MLX")), flush=True)
+    elif line == b"unload\\n":
+        sys.stderr.write("UNLOAD\\n"); sys.stderr.flush()
+        print(json.dumps(dict(unloaded="MLX")), flush=True)
+    elif line == b"quit\\n":
+        break
+"""
+            child = await spawn(sys.executable, "-u", "-c", script,
+                                stderr=asyncio.subprocess.PIPE, **kwargs)
+            children.append(child)
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
+        async with TestClient(TestServer(app)) as client:
+            headers = {"Origin": str(client.make_url("/")).rstrip("/")}
+            await gateway.warm()
+            assert len(children) == 1 and gateway._standby is not None
+
+            async def open_ws():
+                ticket = await (await client.post("/voice/session", headers=headers)).json()
+                ws = await client.ws_connect("/voice/ws", headers=headers)
+                await ws.send_str(ticket["ticket"])
+                return ws
+
+            ws1 = await open_ws()
+            ev1 = await ws1.receive_json()
+            ev2 = await ws1.receive_json()
+            assert "details" in ev1 and ev2 == {"ready": "MLX"}
+            assert len(children) == 1
+            await ws1.close()
+            # Park waits for unload acknowledgement before returning standby.
+            for _ in range(50):
+                if gateway._standby is not None:
+                    break
+                await asyncio.sleep(0.01)
+            assert gateway._standby is not None and children[0].returncode is None
+
+            # Second session reuses the same worker with zero extra spawn.
+            ws2 = await open_ws()
+            assert "details" in await ws2.receive_json()
+            assert await ws2.receive_json() == {"ready": "MLX"}
+            assert len(children) == 1
+            await ws2.close()
+            for _ in range(50):
+                if gateway._standby is not None:
+                    break
+                await asyncio.sleep(0.01)
+            # CPU-Light override never reuses or replaces the standby worker.
+            ticket = await (await client.post("/voice/session", headers=headers)).json()
+            ws3 = await client.ws_connect("/voice/ws?profile=CPU-Light", headers=headers)
+            await ws3.send_str(ticket["ticket"])
+            assert "details" in await ws3.receive_json()
+            assert await ws3.receive_json() == {"ready": "MLX"}
+            assert len(children) == 2
+            await ws3.close()
+            await asyncio.wait_for(children[1].wait(), 2)
+        await asyncio.wait_for(children[0].wait(), 2)
+        stderr = (await children[0].stderr.read()).decode().splitlines()
+        assert stderr == ["WARM", "UNLOAD", "WARM", "UNLOAD"]
+
+    asyncio.run(asyncio.wait_for(run(), timeout=8))

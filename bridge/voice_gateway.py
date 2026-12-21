@@ -16,8 +16,17 @@ import tempfile
 
 from aiohttp import web, WSMsgType
 
-IDLE_SECONDS = 300
+IDLE_SECONDS = 1800
 DRAIN_SECONDS = 1
+UNLOAD_SECONDS = 2
+
+
+async def _kill_process(process):
+    if process.returncode is None:
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+    with suppress(ProcessLookupError):
+        await process.wait()
 
 
 # Count incoming 20 ms frames, never wake a timer to commit a partial.
@@ -174,6 +183,91 @@ class Gateway:
         self.prepare_websocket = prepare_websocket
         self.tickets = {}
         self.busy = False
+        self._standby = None
+        self._standby_lock = asyncio.Lock()
+        self._warm_task = None
+        self._closing = False
+
+    async def start_warm(self, _app=None):
+        self.schedule_warm()
+
+    def schedule_warm(self):
+        if self._closing or self._standby is not None or (self._warm_task and not self._warm_task.done()):
+            return
+        self._warm_task = asyncio.create_task(self.warm())
+
+    async def warm(self):
+        import voice_peer
+        try:
+            status = await asyncio.to_thread(voice_peer.installed)
+        except Exception:
+            return
+        if not status.get("recognition"):
+            return
+        async with self._standby_lock:
+            if self._closing or self._standby is not None or self.busy:
+                return
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch",
+                start_new_session=True, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+            details = None
+            try:
+                while line := await process.stdout.readline():
+                    event = json.loads(line)
+                    if "details" in event:
+                        details = event
+                    elif "ready" in event:
+                        if event.get("standby") and not self._closing and not self.busy and self._standby is None:
+                            self._standby = (process, event["ready"], details)
+                            process = None
+                        break
+                    elif "install" in event or "error" in event or "restart_cpu" in event:
+                        break
+            except (OSError, ValueError, asyncio.CancelledError):
+                raise
+            finally:
+                if process is not None:
+                    await _kill_process(process)
+
+    def take_standby(self, *, cpu=False, remote=False):
+        if cpu or remote or self._standby is None:
+            return None
+        item, self._standby = self._standby, None
+        if item[0].returncode is not None:
+            return None
+        return item
+
+    async def park_standby(self, process, profile, details):
+        if self._closing or self._standby is not None or process.returncode is not None:
+            await _kill_process(process)
+            return
+        try:
+            process.stdin.write(b"unload\n")
+            await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
+            deadline = asyncio.get_running_loop().time() + UNLOAD_SECONDS
+            while (remaining := deadline - asyncio.get_running_loop().time()) > 0:
+                line = await asyncio.wait_for(process.stdout.readline(), remaining)
+                if not line:
+                    break
+                event = json.loads(line)
+                if "unloaded" in event:
+                    if not self._closing and self._standby is None and process.returncode is None:
+                        self._standby = (process, profile, details)
+                        return
+                    break
+        except (OSError, ValueError, asyncio.TimeoutError):
+            pass
+        await _kill_process(process)
+
+    async def close(self, _app=None):
+        self._closing = True
+        if self._warm_task:
+            task, self._warm_task = self._warm_task, None
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if self._standby is not None:
+            process, self._standby = self._standby[0], None
+            await _kill_process(process)
 
     def origin(self, request):
         if not request.headers.get("Origin") or not self.own_page(request, strict_same_origin=True):
@@ -224,11 +318,11 @@ class Gateway:
         self.busy = True
         try:
             if remote:
-                await session(ws, remote=True)
+                await session(ws, remote=True, gateway=self)
             elif relay_url:
                 await voice_peer.relay(ws, relay_url)
             else:
-                await session(ws, cpu=request.query.get("profile") == "CPU-Light")
+                await session(ws, cpu=request.query.get("profile") == "CPU-Light", gateway=self)
         finally:
             self.busy = False
         return ws
@@ -242,11 +336,18 @@ class Gateway:
         return site == origin and expiry > time.monotonic()
 
 
-async def session(ws, *, cpu=False, remote=False):
-    args = ["--profile", "CPU-Light"] if cpu else []
-    process = await asyncio.create_subprocess_exec(
-        sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+async def session(ws, *, cpu=False, remote=False, gateway=None):
+    standby = gateway.take_standby(cpu=cpu, remote=remote) if gateway is not None else None
+    details = profile = None
+    supports_standby = warm_sent = failed = drain_failed = False
+    if standby is not None:
+        process, profile, details = standby
+        supports_standby = True
+    else:
+        args = ["--profile", "CPU-Light"] if cpu else []
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + IDLE_SECONDS
     ready = awaiting_install = False
@@ -254,28 +355,68 @@ async def session(ws, *, cpu=False, remote=False):
     turns = Turns()
     sending = asyncio.Lock()
 
+    async def send_warm():
+        nonlocal warm_sent, drain_failed
+        async with sending:
+            if warm_sent or not supports_standby:
+                return
+            warm_sent = True
+            try:
+                process.stdin.write(b"warm\n")
+                await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
+            except BaseException:
+                drain_failed = True
+                raise
+
+    if standby is not None:
+        ready = True
+        try:
+            if details is not None and not remote:
+                await ws.send_json(details)
+            await ws.send_json({"ready": profile})
+            await send_warm()
+        except Exception:
+            await _kill_process(process)
+            await ws.close()
+            return
+
     async def flush():
+        nonlocal drain_failed
         async with sending:
             while item := turns.advance():
                 if isinstance(item, dict):
                     await ws.send_json(item)
                 else:
-                    process.stdin.write(item)
-                    await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
+                    try:
+                        process.stdin.write(item)
+                        await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
+                    except BaseException:
+                        drain_failed = True
+                        raise
 
     async def results():
-        nonlocal ready, deadline, awaiting_install
+        nonlocal ready, deadline, awaiting_install, details, profile, supports_standby, failed
         while line := await process.stdout.readline():
             event = json.loads(line)
+            if "warmed" in event or "unloaded" in event:
+                continue
+            if "details" in event:
+                details = event
             if remote:
                 if "details" in event:
                     continue
                 if "install" in event or "restart_cpu" in event:
+                    failed = True
                     reason = "Recognition not installed" if "install" in event else "Accelerator failed"
                     await ws.send_json({"error": "Voice unavailable · " + reason + " on peer"})
                     return
-            ready = "ready" in event or "text" in event
+            if "error" in event or "restart_cpu" in event:
+                failed = True
+            if "ready" in event:
+                profile = event["ready"]
+                supports_standby = bool(event.pop("standby", False))
             awaiting_install = "install" in event
+            ready = ("ready" in event or "text" in event or ready) and not failed and not awaiting_install
             if event.get("progress"):
                 deadline = loop.time() + 1800
             elif event.get("ready") or event.get("text") or awaiting_install:
@@ -285,6 +426,8 @@ async def session(ws, *, cpu=False, remote=False):
                 await flush()
             else:
                 await ws.send_json(event)
+                if "ready" in event and supports_standby and not warm_sent:
+                    await send_warm()
 
     import voice_tts
 
@@ -463,7 +606,7 @@ async def session(ws, *, cpu=False, remote=False):
         while (remaining := deadline - loop.time()) > 0:
             # Setup may finish early and shorten a long download deadline.
             await asyncio.sleep(min(remaining, IDLE_SECONDS))
-        await ws.send_json({"error": "Voice closed after five minutes of inactivity."})
+        await ws.send_json({"error": "Voice closed after thirty minutes of inactivity."})
 
     tasks = [asyncio.create_task(fn()) for fn in (capture, results, idle)]
     try:
@@ -473,8 +616,9 @@ async def session(ws, *, cpu=False, remote=False):
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await stop_speech()
-        if process.returncode is None:
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-        await process.wait()
+        if (supports_standby and not cpu and not remote and not failed and not drain_failed
+                and not turns.worker_busy and process.returncode is None and gateway is not None):
+            await gateway.park_standby(process, profile, details)
+        else:
+            await _kill_process(process)
         await ws.close()
