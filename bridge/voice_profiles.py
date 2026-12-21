@@ -17,6 +17,8 @@ import voice_setup as setup
 import voice_tts
 
 ROOT = Path.home() / ".cache" / "orrery" / "voice"
+KANARIA = "Kanaria"
+KANARIA_LICENSE = "Apache-2.0 (ModernBERT-Ja-70M: MIT)"
 MANIFEST = {
     "MLX": ("mlx-community/whisper-large-v3-turbo", "a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb", {
         "config.json": (268, "6ac9a52a28f70a2e5681c250a470eca6e9c8cc3e"),
@@ -34,6 +36,12 @@ MANIFEST = {
         "model.bin": (483546902, "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"),
         "tokenizer.json": (2203239, "7818adb6de9fa3064d3ff81226fdd675be1f6344"),
         "vocabulary.txt": (459861, "c9074644d9d1205686f16d411564729461324b75"),
+    }),
+    KANARIA: ("Parakeet-Inc/kanaria", "3aa46a13011f357e7acb029e1ab0b4fa0986036a", {
+        "encoder.q8.onnx": (264416316, "462b7554baad4a64ec9272cfe5126904c296c5be7e6ca6ada9aa4709d33af115"),
+        "decoder.onnx": (11796276, "c707b1ec5a984187731492ffe7fdcf71d07c3100d00994df95407dd0814b456b"),
+        "joiner.onnx": (10748942, "d5adbd7cc44de800307c89b55dfc3f6aa7888b071c553e367618c563d5f9071e"),
+        "tokens.txt": (45861, "591d1ef10411dda0bda1d01c3d7f17d3e6b9bdf4127b617186fae724fd1ba254"),
     }),
 }
 
@@ -136,7 +144,9 @@ def model(profile):
     base = f"https://huggingface.co/{repo}/resolve/{revision}/"
     for name, entry in required.items():
         source = "voices/" + name if profile in voice_tts.VOICES else name
-        if profile.startswith("chibi-") and name.endswith(".gguf"):
+        if profile == KANARIA:
+            source = "onnx/v1_0/" + name
+        elif profile.startswith("chibi-") and name.endswith(".gguf"):
             source = "chibi-runtime/" + name
         with urllib.request.urlopen(base + source, timeout=45) as src, (staging / name).open("xb") as dest:
             os.fchmod(dest.fileno(), 0o600)
@@ -171,6 +181,33 @@ def transcript(segments, voiced):
     return "".join(parts).strip()
 
 
+def kanaria_recognizer():
+    import sherpa_onnx
+
+    target = model(KANARIA)
+    recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
+        encoder=str(target / "encoder.q8.onnx"),
+        decoder=str(target / "decoder.onnx"),
+        joiner=str(target / "joiner.onnx"),
+        tokens=str(target / "tokens.txt"),
+        num_threads=min(4, os.cpu_count() or 1),
+        sample_rate=16000,
+        feature_dim=80,
+        dither=0.0,
+        decoding_method="greedy_search",
+        provider="cpu",
+        model_type="transducer",
+    )
+
+    def recognize_ja(samples):
+        stream = recognizer.create_stream()
+        stream.accept_waveform(16000, samples)
+        recognizer.decode_stream(stream)
+        return stream.result.text.strip()
+
+    return recognize_ja
+
+
 def recognizer(profile):
     import numpy as np
 
@@ -182,16 +219,29 @@ def recognizer(profile):
     else:
         from faster_whisper import WhisperModel
         gpu = profile == "CUDA"
-        model = WhisperModel(str(ROOT / profile), device="cuda" if gpu else "cpu",
-                             compute_type="int8_float16" if gpu else "int8", local_files_only=True)
+        whisper = WhisperModel(str(ROOT / profile), device="cuda" if gpu else "cpu",
+                               compute_type="int8_float16" if gpu else "int8", local_files_only=True)
 
         def recognize(samples, options):
-            segments, _ = model.transcribe(samples, beam_size=1, vad_filter=True,
-                                           vad_parameters={"min_speech_duration_ms": 60}, **options)
+            segments, _ = whisper.transcribe(samples, beam_size=1, vad_filter=True,
+                                             vad_parameters={"min_speech_duration_ms": 60}, **options)
             return segments
 
+    kanaria = None
+
     def transcribe(pcm, language, voiced):
+        nonlocal kanaria
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        if profile == "CPU-Light" and language == "ja" and kanaria is not False:
+            if not samples.any():
+                return ""
+            try:
+                if kanaria is None:
+                    kanaria = kanaria_recognizer()
+                return kanaria(samples)
+            except Exception:
+                # Missing, corrupt or failing Kanaria falls back to faster-whisper small.
+                kanaria = False
         return transcript(recognize(samples, recognition_options(language, voiced)), voiced)
 
     return transcribe
@@ -199,7 +249,7 @@ def recognizer(profile):
 
 def details(profile):
     repo, revision, required = MANIFEST[profile]
-    return {
+    data = {
         "profile": profile, "repo": repo, "revision": revision,
         "english": setup.PACKAGES["Phonon"],
         "english_env": "~/.cache/orrery/voice/" + setup.environment(ROOT, "Phonon").name,
@@ -212,6 +262,15 @@ def details(profile):
         "model": "~/.cache/orrery/voice/" + profile,
         "venv": "~/.cache/orrery/voice/" + setup.environment(ROOT, profile).name,
     }
+    if profile == "CPU-Light":
+        ja_repo, ja_revision, ja_required = MANIFEST[KANARIA]
+        data["japanese"] = {
+            "repo": ja_repo, "revision": ja_revision,
+            "size": sum(size for size, _ in ja_required.values()),
+            "license": KANARIA_LICENSE,
+            "model": "~/.cache/orrery/voice/" + KANARIA,
+        }
+    return data
 
 
 def emit(**data):
@@ -247,6 +306,22 @@ def provision(profile, interactive):
             if not present:
                 progress("Downloading and verifying model")
                 model(profile)
+            if profile == "CPU-Light":
+                try:
+                    if not os.path.lexists(ROOT / KANARIA):
+                        progress("Downloading and verifying Japanese model")
+                    model(KANARIA)
+                except Exception:
+                    # Optional for CPU-Light: JA falls back to faster-whisper small.
+                    pass
+    elif not interactive and profile == "CPU-Light":
+        with installation_lock():
+            try:
+                if not os.path.lexists(ROOT / KANARIA):
+                    progress("Downloading and verifying Japanese model")
+                model(KANARIA)
+            except Exception:
+                pass
     return True
 
 

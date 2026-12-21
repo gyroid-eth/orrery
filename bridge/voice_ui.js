@@ -151,6 +151,8 @@
     const sections=[
       ['JA / EN transcription · '+info.profile,info.repo+' · '+size+' GB · '+info.license],
       ['Hugging Face revision',info.revision],
+      ...(info.japanese?[['JA transcription · '+info.profile,
+        info.japanese.repo+' · '+(info.japanese.size/1e9).toFixed(3)+' GB · '+info.japanese.license+'\n'+info.japanese.revision+'\n'+info.japanese.model]]:[]),
       ...(info.speech||[]).map(m=>[m.name+' · '+m.purpose,
         (m.size/1e6).toFixed(2)+' MB · '+m.license+'\n'+m.repo+'\n'+m.revision+'\n'+m.path]),
       ...(info.english?[['English speech · '+info.english.join(' · '),info.english_env]]:[]),

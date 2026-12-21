@@ -2966,3 +2966,102 @@ def test_converse_claude_atomic_rewrite_resyncs_and_fails_closed_on_bounds():
     });
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
+    import types
+
+    root = tmp_path / "voice"
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    details = voice_profiles.details("CPU-Light")
+    ja = details["japanese"]
+    repo, revision, files = voice_profiles.MANIFEST[voice_profiles.KANARIA]
+    assert ja["repo"] == repo and ja["revision"] == revision
+    assert ja["size"] == sum(item[0] for item in files.values())
+    assert ja["model"] == "~/.cache/orrery/voice/Kanaria"
+    assert "sherpa-onnx==2.0.4" in details["packages"]
+    assert "sherpa-onnx==2.0.4" not in voice_setup.PACKAGES["CUDA"]
+    for doc in ("docs/voice.md", "docs/en/voice.md"):
+        text = (Path(__file__).resolve().parents[2] / doc).read_text()
+        row = next(line for line in text.splitlines() if line.startswith("| CPU-Light (JA) |"))
+        for value in (repo, revision, ja["license"], f'{ja["size"]/1e9:.3f}', "sherpa-onnx==2.0.4"):
+            assert value in row
+
+    # Verify Kanaria downloads from onnx/v1_0/ and CPU-Light provision tolerates failure.
+    seen_urls = []
+    body = b"small"
+    ja_body = b"kanaria"
+    monkeypatch.setitem(voice_profiles.MANIFEST, "CPU-Light", ("fixture", "r1", {
+        "data": (len(body), hashlib.sha256(body).hexdigest())}))
+    monkeypatch.setitem(voice_profiles.MANIFEST, voice_profiles.KANARIA, ("fixture/kanaria", "r2", {
+        "encoder.q8.onnx": (len(ja_body), hashlib.sha256(ja_body).hexdigest())}))
+
+    def fetch(url, timeout=45):
+        seen_urls.append(url)
+        if "kanaria" in url:
+            raise OSError("offline")
+        return io.BytesIO(body)
+
+    def build(folder, selected, progress):
+        folder.mkdir(mode=0o700)
+        (folder / ".packages").write_bytes(voice_setup.fingerprint(selected))
+        (folder / ".packages").chmod(0o600)
+
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen", fetch)
+    monkeypatch.setattr(voice_setup, "build", build)
+    monkeypatch.setattr(voice_setup, "static_check", lambda _, p: voice_setup.fingerprint(p))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    assert voice_profiles.provision("CPU-Light", True)
+    assert any(u.endswith("/onnx/v1_0/encoder.q8.onnx") for u in seen_urls)
+    assert (root / "CPU-Light" / "data").read_bytes() == body
+    assert not (root / voice_profiles.KANARIA).exists()
+
+    # Switching JA <-> EN/Auto mid-session applies on the next utterance.
+    calls = []
+    fake_seg = types.SimpleNamespace(text="whisper", no_speech_prob=0.0)
+
+    class FakeWhisper:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def transcribe(self, samples, **kwargs):
+            calls.append(("whisper", kwargs.get("language")))
+            return [fake_seg], None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeWhisper))
+    monkeypatch.setattr(voice_profiles, "kanaria_recognizer",
+                        lambda: (lambda s: (calls.append(("kanaria", "ja")) or "kanaria")))
+    transcribe = voice_profiles.recognizer("CPU-Light")
+    pcm = (b"\x01\x00" * 1600)
+    silence = bytes(3200)
+    assert transcribe(pcm, "ja", 20) == "kanaria"
+    assert transcribe(pcm, "en", 20) == "whisper"
+    assert transcribe(pcm, "auto", 20) == "whisper"
+    assert transcribe(pcm, "ja", 20) == "kanaria"
+    assert transcribe(silence, "ja", 20) == ""
+    assert calls == [("kanaria", "ja"), ("whisper", "en"), ("whisper", None), ("kanaria", "ja")]
+
+    # Failing/corrupt Kanaria falls back to faster-whisper small.
+    calls.clear()
+
+    def broken():
+        raise voice_profiles.UnsafeCache("bad hash")
+
+    monkeypatch.setattr(voice_profiles, "kanaria_recognizer", broken)
+    transcribe_fb = voice_profiles.recognizer("CPU-Light")
+    assert transcribe_fb(pcm, "ja", 20) == "whisper"
+    assert transcribe_fb(pcm, "ja", 20) == "whisper"
+    assert calls == [("whisper", "ja"), ("whisper", "ja")]
+
+    # Runtime failure during Kanaria inference also falls back cleanly.
+    calls.clear()
+
+    def failing_run(samples):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(voice_profiles, "kanaria_recognizer", lambda: failing_run)
+    transcribe_rt = voice_profiles.recognizer("CPU-Light")
+    assert transcribe_rt(pcm, "ja", 20) == "whisper"
+    assert transcribe_rt(pcm, "ja", 20) == "whisper"
+    assert calls == [("whisper", "ja"), ("whisper", "ja")]
+
