@@ -206,11 +206,45 @@ jobs:
           mv .telemetry-contract "$RUNNER_TEMP/telemetry-contract"
           echo "ORRERY_TEST_TELEMETRY_ROOT=$RUNNER_TEMP/telemetry-contract" >> "$GITHUB_ENV"
 
+      # This pin is independent of the target contract fixtures above.
+      # Update it with scripts/sync_pane_submission_core.py --sync.
+      - name: Check out the pinned Telemetry pane submission core
+        if: needs.scope.outputs.scope != 'docs'
+        uses: actions/checkout@v4
+        with:
+          repository: gyroid-eth/orrery-telemetry
+          ref: 74cfa78e1185a249d684ba4c818c36cc01bca6f3
+          sparse-checkout: bin/lib/pane_submission_core.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+          path: .telemetry-pane-core
+      - name: Provide the pinned core to the parity test
+        if: needs.scope.outputs.scope != 'docs'
+        run: |
+          mv .telemetry-pane-core "$RUNNER_TEMP/telemetry-pane-core"
+          echo "ORRERY_PANE_SUBMISSION_CORE_ROOT=$RUNNER_TEMP/telemetry-pane-core" >> "$GITHUB_ENV"
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: ${{ needs.scope.outputs.scope != 'docs' && 'pip' || '' }}
           cache-dependency-path: bridge/requirements.txt
+
+      - name: Check out the latest Telemetry pane submission core
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v4
+        with:
+          repository: gyroid-eth/orrery-telemetry
+          ref: master
+          sparse-checkout: bin/lib/pane_submission_core.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+          path: .telemetry-pane-core-master
+      - name: Check for upstream pane submission changes
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          mv .telemetry-pane-core-master "$RUNNER_TEMP/telemetry-pane-core-master"
+          python scripts/sync_pane_submission_core.py --check-upstream "$RUNNER_TEMP/telemetry-pane-core-master"
 
       - uses: actions/setup-node@v4
         if: needs.scope.outputs.scope != 'docs'
