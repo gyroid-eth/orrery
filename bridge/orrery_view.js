@@ -6186,8 +6186,8 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null,remoteMa
     // arriving after load still animate, and a history-bearing reconnect
     // suppresses new deliveries bundled in the same snapshot.
     if(returning(senderMid)||isStaleFirstHistory(senderMid,sentAt))continue;
-    // Telemetry already animates incoming Mail from the local Mail poll.
-    if(telemetryNodeNames&&msg.sender_party?.isLocal!==true)continue;
+    // Telemetry already animates deliveries to local recipients from the local
+    // Mail poll; animate local->remote and remote->remote deliveries here.
     const fromKey=fixture.partyKey(msg.sender_party||msg);
     for(const rec of msg.recipients||[]){
       const recMid=peerPartyMachineId(rec);
