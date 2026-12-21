@@ -333,11 +333,28 @@ def queued_prompt(editor, above, tail):
     return None
 
 
-def foreground_job(view, editor):
-    """Identify the tty's foreground process group across a pre-paste redraw."""
+# Cockpit adapters stay lazy: mobile_input also calls into this module.
+def _process_observer():
     from mobile_input import OSObserver
 
-    observer = OSObserver()
+    return OSObserver()
+
+
+def _has_question_screen(chrome):
+    from question_screen import question_candidate
+
+    return question_candidate(chrome)
+
+
+def _steer_question_blocked(chrome):
+    from question_screen import KNOWN_MENU
+
+    return _has_question_screen(chrome) is not False or KNOWN_MENU.search(chrome) is not None
+
+
+def foreground_job(view, editor):
+    """Identify the tty's foreground process group across a pre-paste redraw."""
+    observer = _process_observer()
     pane = observer.process(view.process, terminal=True)
     if not pane or pane['uid'] != os.getuid() or not pane['tty'] or pane['foreground'] <= 0:
         return None
@@ -353,11 +370,9 @@ def foreground_job(view, editor):
 
 def steer_process(view, *, allow_unlinked_agy=False):
     """Resolve the foreground editor and its kernel birth in the pane's tty."""
-    from mobile_input import OSObserver
-
     if view.editor not in EDITOR_EXECUTABLES:
         return None
-    observer = OSObserver()
+    observer = _process_observer()
     native_agy = view.editor == 'agy'
     allow_unlinked = allow_unlinked_agy and native_agy
     process_kwargs = {'allow_unlinked_agy': True} if allow_unlinked else {}
@@ -550,10 +565,8 @@ def _process_executable(pid):
             return os.readlink(f'/proc/{pid}/exe')
         except OSError:
             return ''
-    from mobile_input import OSObserver
-
     try:
-        info = OSObserver().process(pid, terminal=True)
+        info = _process_observer().process(pid, terminal=True)
     except (KeyError, TypeError):
         return ''
     return info.get('executable', '') if info else ''
@@ -724,11 +737,9 @@ def confirm_wrapped_editor(view):
 
 def wrapped_claude_identity(pane_pid, pane_tty):
     """Bind an unambiguous foreground Claude to the tmux pane and its shell."""
-    from mobile_input import OSObserver
-
     if not pane_tty.startswith('/dev/') or len(pane_tty) <= len('/dev/'):
         return None
-    observer = OSObserver()
+    observer = _process_observer()
     shell = observer.process(pane_pid)
     if not shell or shell['uid'] != os.getuid() or shell['comm'] not in SHELLS:
         return None
@@ -743,10 +754,8 @@ def wrapped_claude_identity(pane_pid, pane_tty):
 
 def wrapped_claude_foreground(identity):
     """Recheck a previously identified editor without scanning the process table."""
-    from mobile_input import OSObserver
-
     pane_pid, pane_tty, shell_birth, child_pid, child_birth = identity
-    observer = OSObserver()
+    observer = _process_observer()
     shell = observer.process(pane_pid, terminal=True)
     child = observer.process(child_pid, terminal=True)
     if (not shell or not child or shell['birth'] != shell_birth or child['birth'] != child_birth
@@ -1138,7 +1147,8 @@ def _hermes_scrolled_draft(lines, plain, cursor, column):
     return None
 
 
-def frame(metadata, lines, pane, *, steer=False):
+def frame(metadata, lines, pane, *, steer=False, steer_question_blocked=_steer_question_blocked):
+    """Parse a capture. Only an explicit False from the question check permits Steer."""
     fields = metadata.split('\t')
     if steer and len(fields) != 12:
         return None
@@ -1149,13 +1159,14 @@ def frame(metadata, lines, pane, *, steer=False):
     preparing = len(fields) == 10 and fields.pop() == '1'
     pane_width = int(state.split(':')[8]) if steer else 0
     view = _frame(fields, lines, pane, steer=steer, pane_width=pane_width,
-                  agy_completion=bool(state and state.startswith(':')))
+                  agy_completion=bool(state and state.startswith(':')), steer_question_blocked=steer_question_blocked)
     if view is None or not (preparing or state is not None):
         return view
     return replace(view, mcp_preparing=preparing, key_state=state, agy_steer_state=agy_steer_state)
 
 
-def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=False):
+def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=False,
+           steer_question_blocked=_steer_question_blocked):
     if (len(fields)!=9 or fields[2]!=pane or not re.fullmatch(r'%[0-9]+',pane)
             or not all(fields[i].isdigit() for i in (1,3,4,5,6))
             or fields[7] not in ('', '0', '1')):
@@ -1422,10 +1433,8 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
         steer_wrap_rows = ()
         pending_prompt = None
         if steer and editor:
-            from question_screen import KNOWN_MENU, question_candidate
-
             chrome = '\n'.join([*above, *tail])
-            blocked = (question_candidate(chrome) or KNOWN_MENU.search(chrome) or STEER_OVERLAY.search(chrome)
+            blocked = (steer_question_blocked(chrome) is not False or STEER_OVERLAY.search(chrome)
                        or (editor == 'dsh' and any(DSH_COMMAND_MENU.fullmatch(row) for row in above)))
             if editor == 'codex':
                 codex_activity = plain[max(0,start-16):start]
@@ -1867,17 +1876,15 @@ def observed_key_command(pane, view, key, *, repeat=None):
             ' '.join(args), f'display-message -p {KEY_REFUSED}']
 
 
-def agy_spinner_screen(lines, aligned, cursor):
+def agy_spinner_screen(lines, aligned, cursor, *, has_question_screen=_has_question_screen):
     """Normalize only the spinner immediately above the active composer.
 
     The aligned capture locates the composer; -J capture preserves real trailing
     spaces. Map the spinner by its ordinal among AGY_SPINNER lines in both
     captures and replace it with AGY_SPINNER_NORMALIZED. Leave other rows
     unchanged. Return no retry screen for approval chrome or an ambiguous
-    composer frame.
+    composer frame. The question check must explicitly return False to retry.
     """
-    from question_screen import question_candidate
-
     def working(row):
         return bool(AGY_SPINNER_ROW.fullmatch(SGR.sub('', row).rstrip()))
 
@@ -1894,7 +1901,8 @@ def agy_spinner_screen(lines, aligned, cursor):
     if (lower != plain[start - 1].strip()
             or any(BORDER.fullmatch(row.strip()) for row in plain[start:cursor + 1])):
         return None
-    if question_candidate('\n'.join([*plain[max(0, start - 7):start], *plain[cursor + 1:]])):
+    chrome = '\n'.join([*plain[max(0, start - 7):start], *plain[cursor + 1:]])
+    if has_question_screen(chrome) is not False:
         return None
     candidates = [i for i in range(max(0, start - 3), start) if working(aligned[i])]
     if len(candidates) != 1:
