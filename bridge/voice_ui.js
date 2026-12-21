@@ -206,6 +206,7 @@
     el('Proceed').hidden=false;
     if(live)el('Note').after(infoButton);
     el('Proceed').textContent=live?'Install & Start':'Restart on CPU';
+    el('Cancel').textContent=live?.optionalInstall?'Skip & use Whisper':'Cancel';
     el('Note').textContent=note;
     el('Session').hidden=true;
     dock.hidden=setup.hidden=false;
@@ -215,6 +216,7 @@
   function dismiss(){
     if(setup.hidden)return;
     el('State').append(infoButton);
+    el('Cancel').textContent='Cancel';
     setup.hidden=true;
     el('Session').hidden=false;
     dock.hidden=!live;
@@ -1228,7 +1230,7 @@
     }
     if((live||!setup.hidden)&&event.key==='Escape'){
       event.preventDefault();event.stopImmediatePropagation();
-      if(!options.hidden)setMenu(false,true);else if(!setup.hidden)el('Cancel').click();else if(live?.speech||live?.confirming)interrupt(live);else close();
+      if(!options.hidden)setMenu(false,true);else if(!setup.hidden){if(live?.optionalInstall)close();else el('Cancel').click();}else if(live?.speech||live?.confirming)interrupt(live);else close();
     }
   },true);
   window.addEventListener('pagehide',()=>close());

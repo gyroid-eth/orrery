@@ -395,11 +395,10 @@ def provision(profile, interactive, model_choice="auto", *, remote=False, langua
                 raise
             progress(f"Japanese model unavailable ({type(exc).__name__}) · using Whisper")
 
+    skip_ja = interactive and model_choice == "auto" and os.path.lexists(declined)
     need_main = not present or not installed
-    need_ja = want_ja_env and not remote and not ja_invalid and (not ja_present or not ja_installed)
-    if (interactive and not need_main and need_ja and model_choice == "auto"
-            and os.path.lexists(declined)):
-        need_ja = False
+    need_ja = (want_ja_env and not remote and not ja_invalid and not skip_ja
+               and (not ja_present or not ja_installed))
     if need_main or need_ja:
         if interactive:
             optional_only = not need_main and need_ja
@@ -416,9 +415,12 @@ def provision(profile, interactive, model_choice="auto", *, remote=False, langua
             reply = sys.stdin.buffer.readline()
             if reply == b"skip\n" and optional_only:
                 if model_choice == "auto":
-                    with installation_lock():
-                        with checked_file(declined, create=True):
-                            pass
+                    try:
+                        with installation_lock():
+                            with checked_file(declined, create=True):
+                                pass
+                    except (OSError, UnsafeCache):
+                        pass
                 progress("Japanese model skipped · using Whisper")
                 return True
             if reply != b"install\n":
@@ -430,7 +432,7 @@ def provision(profile, interactive, model_choice="auto", *, remote=False, langua
             if not present:
                 progress("Downloading and verifying model")
                 model(profile)
-            if want_ja_env:
+            if want_ja_env and not skip_ja:
                 ensure_kanaria()
     elif not interactive and want_ja_env:
         with installation_lock():

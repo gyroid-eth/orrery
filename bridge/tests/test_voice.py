@@ -3238,7 +3238,46 @@ def test_kanaria_install_on_cuda_and_ui_selector(tmp_path, monkeypatch):
     assert voice_profiles.provision("CPU-Light", True, "auto", language="ja")
     assert built == [] and not any("install" in e for e in events)
 
+    # Even when main venv needs upgrade (need_main=True), declined marker excludes Kanaria from estimate & build.
+    import shutil
+    shutil.rmtree(small_env)
+    events.clear()
+    built.clear()
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
+                        lambda *a, **kw: pytest.fail("unexpected Kanaria download"))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    assert voice_profiles.provision("CPU-Light", True, "auto", language="ja")
+    assert built == ["CPU-Light"]
+    assert any(e.get("install") == "800 MB" for e in events)
+    assert not any("350 MB" in str(e.get("install", "")) for e in events)
+
+    # Failure to write .kanaria-declined must still continue with Whisper.
+    (cpu_root / ".kanaria-declined").unlink()
+    real_checked_file = voice_profiles.checked_file
+    def fail_declined(path, *a, **kw):
+        if Path(path).name == ".kanaria-declined":
+            raise OSError("read-only")
+        return real_checked_file(path, *a, **kw)
+    monkeypatch.setattr(voice_profiles, "checked_file", fail_declined)
+    events.clear()
+    built.clear()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"skip\n")))
+    assert voice_profiles.provision("CPU-Light", True, "auto", language="ja")
+    assert built == []
+    assert any("skipped" in e.get("progress", "") for e in events)
+    monkeypatch.undo()
+    monkeypatch.setattr(voice_profiles, "ROOT", cpu_root)
+    monkeypatch.setattr(voice_setup, "build", build)
+    monkeypatch.setattr(voice_setup, "static_check", lambda _, p: voice_setup.fingerprint(p))
+    monkeypatch.setattr(voice_profiles, "emit", lambda **kw: events.append(kw))
+    monkeypatch.setitem(voice_profiles.MANIFEST, "CPU-Light", ("fixture/small", "rs", {
+        "data": (len(small_body), hashlib.sha256(small_body).hexdigest())}))
+    monkeypatch.setitem(voice_profiles.MANIFEST, voice_profiles.KANARIA, ("fixture/kanaria", "r2", {
+        "encoder.q8.onnx": (len(ja_body), hashlib.sha256(ja_body).hexdigest())}))
+
     # Explicit Kanaria selection prompts even after auto decline; accept installs & clears marker.
+    (cpu_root / ".kanaria-declined").write_bytes(b"")
+    (cpu_root / ".kanaria-declined").chmod(0o600)
     events.clear()
     built.clear()
     monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
@@ -3249,27 +3288,33 @@ def test_kanaria_install_on_cuda_and_ui_selector(tmp_path, monkeypatch):
     assert any(e.get("install") == "350 MB" and e.get("optional") is True for e in events)
     assert not (cpu_root / ".kanaria-declined").exists()
 
-    # Verify Settings UI disables model selector on remote peer and preserves local ?model=.
+    # Verify Settings UI disables model selector on remote peer, and optional install Cancel vs Escape.
     ui_script = """
     const assert=require('node:assert/strict');
     const fs=require('node:fs');
     const store={'oc-voice-model':'kanaria','oc-voice-machine':'peer-a'};
     const nodes={};
+    const keyHandlers=[];
     const mk=id=>nodes[id]??={value:'',textContent:'',hidden:true,disabled:false,children:[],options:[],
       append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},
       add(x){this.children.push(x)},after(){},focus(){},setAttribute(){},removeAttribute(){},
-      addEventListener(){},toggleAttribute(){},getContext:()=>({clearRect(){}})};
+      addEventListener(){},toggleAttribute(){},click(){this.onclick?.();},getContext:()=>({clearRect(){}})};
     global.window=global;
-    global.addEventListener=()=>{};
+    global.addEventListener=(t,fn)=>{if(t==='keydown')keyHandlers.push(fn);};
     global.Option=function(text,value){this.text=text;this.value=value;};
-    global.document={documentElement:{dataset:{}},getElementById:mk,addEventListener(){},
+    global.document={body:{},documentElement:{dataset:{}},getElementById:mk,addEventListener(){},
       createElement:()=>({append(){},setAttribute(){},classList:{add(){},remove(){},toggle(){}}}),createTextNode:t=>t};
     global.location={host:'fixture'};
     global.matchMedia=()=>({matches:false,addEventListener(){}});
     global.localStorage={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v;}};
-    global.OrreryDemo={on:false,mask:x=>x};
+    global.OrreryDemo={on:false,ready:Promise.resolve(),mask:x=>x};
     global.peerLatestSnapshot=null;
     global.showToast=()=>{};
+    global.getComputedStyle=()=>({color:'white'});
+    global.performance={now:()=>0};
+    global.promptInput={};
+    global.promptComposing=false;
+    global.promptRecipients={names:[]};
     eval(fs.readFileSync('voice_ui.js','utf8'));
     assert.equal(mk('voiceModel').value,'kanaria');
     assert.equal(mk('voiceModel').disabled,true);
@@ -3278,6 +3323,35 @@ def test_kanaria_install_on_cuda_and_ui_selector(tmp_path, monkeypatch):
     mk('voiceMachine').onchange();
     assert.equal(mk('voiceModel').disabled,false);
     assert.match(mk('voiceModelHelp').textContent,/Kanaria/);
+    // Escape vs Skip & use Whisper on optional install prompt.
+    (async()=>{
+      const sockets=[];
+      global.fetch=async()=>({ok:true,json:async()=>({ticket:'t'})});
+      Object.defineProperty(global,'navigator',{configurable:true,value:{mediaDevices:{getUserMedia:async()=>({getAudioTracks:()=>[{getSettings:()=>({})}],getTracks:()=>[{stop(){}}]})}}});
+      global.AudioContext=class{constructor(){this.sampleRate=16000;this.audioWorklet={addModule:async()=>{}};this.destination={};}async resume(){}async close(){}};
+      global.AudioWorkletNode=class{constructor(){this.port={onmessage:null,postMessage(){}};}connect(){}disconnect(){}};
+      global.WebSocket=class{constructor(url){this.url=url;this.sent=[];this.closed=false;sockets.push(this);queueMicrotask(()=>this.onopen?.());}send(m){this.sent.push(m);}close(){this.closed=true;}};
+      // 1. Optional install -> click Skip & use Whisper sends skip_install and keeps socket open.
+      mk('voiceStart').onclick();
+      for(let i=0;i<20&&!sockets.length;i++)await new Promise(r=>setTimeout(r,5));
+      assert.equal(sockets.length,1);
+      const ws1=sockets[0];
+      assert.match(ws1.url,/model=kanaria/);
+      ws1.onmessage({data:JSON.stringify({install:'350 MB',optional:true})});
+      assert.equal(mk('voiceCancel').textContent,'Skip & use Whisper');
+      mk('voiceCancel').onclick();
+      assert.ok(ws1.sent.includes('skip_install'));
+      assert.equal(ws1.closed,false);
+      assert.equal(mk('voiceCancel').textContent,'Cancel');
+      // 2. Optional install -> press Escape closes socket WITHOUT skip_install.
+      const ws1Count=ws1.sent.length;
+      ws1.onmessage({data:JSON.stringify({install:'350 MB',optional:true})});
+      assert.equal(mk('voiceCancel').textContent,'Skip & use Whisper');
+      keyHandlers[keyHandlers.length-1]({key:'Escape',target:null,preventDefault(){},stopImmediatePropagation(){}});
+      assert.equal(ws1.closed,true);
+      assert.equal(ws1.sent.filter(x=>x==='skip_install').length,1);
+      assert.equal(ws1.sent.length,ws1Count);
+    })().catch(e=>{console.error(e);process.exit(1);});
     """
     subprocess.run(["node", "-e", ui_script], check=True, cwd=Path(__file__).resolve().parents[1])
 
