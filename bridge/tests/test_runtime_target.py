@@ -462,3 +462,77 @@ def test_disconnect_restore_checks_moved_window_actual_panes(endpoint,protected_
             assert operator.read({'kind':'health'})['as_of_revision']==before
         finally:await bridge.stop()
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize('missing_key', ['installed_hints', 'global_proofs'])
+def test_missing_shared_helper_key_at_init_is_recorded_logged_once_and_surfaced(endpoint, caplog, missing_key):
+    import logging
+    home = endpoint['home']
+    deploy(home)
+    (home / 'clients').mkdir(mode=0o700)
+    module = home / 'bin/lib/runtime_tmux.py'
+    module.write_text(module.read_text() + f'\ndel {missing_key}\n')
+    with caplog.at_level(logging.WARNING, logger='orrery.runtime_target'):
+        boundary = LegacyTargetBoundary(endpoint['binary'], home=home, environ=endpoint['env'])
+        for _ in range(50):
+            with pytest.raises(TargetRefused, match='^GLOBAL_TARGET_HELPER_UNAVAILABLE$') as exc_info:
+                boundary.admit('input', pane=endpoint['pane'])
+            assert str(exc_info.value) == 'GLOBAL_TARGET_HELPER_UNAVAILABLE'
+            assert exc_info.value.code == 'GLOBAL_TARGET_HELPER_UNAVAILABLE'
+            assert exc_info.value.detail is not None and missing_key in exc_info.value.detail
+    assert boundary.shared is None
+    assert boundary.helper_error is not None and missing_key in boundary.helper_error
+    assert len(caplog.records) == 1
+    assert missing_key in caplog.records[0].getMessage()
+
+
+def test_runtime_installed_hints_failure_raises_and_dedupes_warning(endpoint, caplog):
+    import logging
+    home = endpoint['home']
+    deploy(home)
+    boundary = LegacyTargetBoundary(endpoint['binary'], home=home, environ=endpoint['env'])
+    assert boundary.shared is not None
+    def broken_admission(*args, **kwargs):
+        raise RuntimeError(str(home / 'secret-path'))
+    boundary.shared['legacy_admission'] = broken_admission
+    del boundary.shared['installed_hints']
+    with caplog.at_level(logging.WARNING, logger='orrery.runtime_target'):
+        for _ in range(50):
+            with pytest.raises(TargetRefused, match='^GLOBAL_TARGET_HELPER_UNAVAILABLE$') as exc_info:
+                boundary.admit('input', pane=endpoint['pane'])
+            assert exc_info.value.detail == "installed_hints failed: KeyError('installed_hints')"
+    assert boundary.helper_error == "installed_hints failed: KeyError('installed_hints')"
+    assert str(home) not in caplog.text
+    assert [r.getMessage() for r in caplog.records] == [
+        'LegacyTargetBoundary helper unavailable: shared helper failed: RuntimeError',
+        "LegacyTargetBoundary helper unavailable: installed_hints failed: KeyError('installed_hints')",
+    ]
+
+
+def test_fallback_installed_hint_failure_logs_once_without_host_paths(tmp_path, caplog):
+    import logging
+    home = tmp_path / 'home'
+    home.mkdir(mode=0o700)
+    (home / 'env.sh').write_text('export AGENTSTACK_RUNTIME_MODE=legacy\n')
+    boundary = LegacyTargetBoundary('tmux', home=home, environ={})
+    assert boundary.shared is None
+    with caplog.at_level(logging.WARNING, logger='orrery.runtime_target'):
+        for _ in range(50):
+            assert boundary._installed_hint() is True
+    assert boundary.helper_error == 'env.sh literal read failed: FileNotFoundError'
+    assert str(home) not in caplog.text
+    assert len(caplog.records) == 1
+
+
+def test_target_refused_detail_surfaces_in_attach_error_log(capsys):
+    from orrery_backend import SessionBridgeManager
+    manager = SessionBridgeManager('tmux')
+    exc = TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE', detail='missing shared helper keys: installed_hints')
+    assert str(exc) == 'GLOBAL_TARGET_HELPER_UNAVAILABLE'
+    assert exc.code == 'GLOBAL_TARGET_HELPER_UNAVAILABLE'
+    assert exc.detail == 'missing shared helper keys: installed_hints'
+    manager._log_attach_error('demo', exc)
+    err = capsys.readouterr().err
+    assert 'GLOBAL_TARGET_HELPER_UNAVAILABLE' in err
+    assert 'missing shared helper keys: installed_hints' in err
+

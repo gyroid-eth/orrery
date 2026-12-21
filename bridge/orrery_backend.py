@@ -1709,6 +1709,7 @@ class SessionBridgeManager:
 
     def _log_attach_error(self, session: str | None, exc: Exception) -> None:
         reason = str(exc) if isinstance(exc, TargetRefused) else type(exc).__name__
+        detail = exc.detail if isinstance(exc, TargetRefused) and exc.detail else None
         key = (session, reason)
         now = time.monotonic()
         if now - self._attach_errors.get(key, -float("inf")) < 60:
@@ -1717,7 +1718,8 @@ class SessionBridgeManager:
         if len(self._attach_errors) > 1024:
             self._attach_errors.pop(next(iter(self._attach_errors)))
         operation = f"failed to attach {session!r}" if session is not None else "cannot rebind tmux"
-        print(f"ORRERY recorder {operation}: {reason}", file=sys.stderr, flush=True)
+        suffix = f" ({detail})" if detail else ""
+        print(f"ORRERY recorder {operation}: {reason}{suffix}", file=sys.stderr, flush=True)
 
     def _legacy_peer_current(self, peer: WebSocketPeer) -> bool:
         return (
