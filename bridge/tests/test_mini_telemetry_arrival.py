@@ -339,244 +339,181 @@ def test_telemetry_animates_outgoing_peer_mail_on_delivery(telemetry_browser, de
     assert result["replacement"] == 1
 
 
-def test_peer_reconnect_and_offline_boot_do_not_replay_old_comets(telemetry_browser):
-    """Reconnecting or booting offline must not replay historical peer deliveries."""
-    cdp = telemetry_browser
-    base_url = cdp.eval("location.origin")
+def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_return():
+    """Verify both Network and Telemetry modes via Node against the real JS helpers."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    orrery_js = BRIDGE / "orrery_view.js"
+    effects_js = BRIDGE / "mail_graph_effects.js"
+    fixture_js = BRIDGE / "peer_fixture.js"
+    source = orrery_js.read_text(encoding="utf-8")
 
-    def reset_page():
-        cdp.call("Page.navigate", url=f"{base_url}/cockpit.html?peer_preview=1")
-        for _ in range(120):
-            if cdp.eval(
-                "document.readyState === 'complete' && !!window.OrreryRail"
-                " && !!window.OrreryPeerFixture"
-            ):
-                return
-            time.sleep(0.1)
-        raise AssertionError("cockpit did not finish loading")
+    # Guard the wiring in renderPeerMini so depth filtering cannot drop a connected peer.
+    assert "clearPeerMiniState();\n    // Record the unfiltered snapshot" in source
+    assert "playNewPeerDeliveries(composed.messages,fixture,null,peerRemoteMachineIds(composed),{animate:false});" in source
+    assert "playNewPeerDeliveries(composed.messages,fixture,null,peerRemoteMachineIds(composed));" in source
+    assert "peerSeenDeliveredIds=new Set();" not in source.split("function playNewPeerDeliveries")[0]
 
-    common = r"""
-      const fixture = window.OrreryPeerFixture;
-      const svg = document.getElementById('orrery');
-      const settle = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const party = (id, aid, name, isLocal) => ({
-        party: { v: 1, mail_instance_id: id, agent_id: aid },
-        party_key: `v1:${id}:${aid}`, name, machine_id: id, isLocal, shareable: true,
+    def grab(start: str, end: str) -> str:
+        i = source.index(start)
+        j = source.index(end, i)
+        return source[i:j]
+
+    extracted = "\n".join([
+        grab("function clearPeerMiniState(){", "function activatePeerAgent("),
+        grab("function peerPartyMachineId(", "function drawnMailDeliveryPath("),
+    ])
+
+    script = f"""
+      const F = require({json.dumps(str(fixture_js))});
+      const E = require({json.dumps(str(effects_js))});
+      const PG = E.peerGraph;
+      const mailEffects = E;
+      const document = {{ hidden: false }};
+      const replay = null;
+      const miniMotion = {{}};
+      const miniSvg = {{ classList: {{ remove() {{}} }}, dataset: {{}} }};
+      const peerEdgeSubjects = new Map();
+      let peerSelectedPartyKey = '', peerLastLayout = null;
+      let peerSeenDeliveredIds = null, peerConnectedMachines = null;
+      let fired = [];
+      const motionSurfaces = () => [miniMotion];
+      const peerFixture = () => F;
+      const showMailDelivery = (_surface, from, to, msg) => {{
+        fired.push({{ id: msg.id, from, to }});
+        return true;
+      }};
+      {extracted}
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const recentSec = nowSec - 5;
+      const party = (id, aid, name, isLocal) => ({{
+        party: {{ v: 1, mail_instance_id: id, agent_id: aid }},
+        party_key: `v1:${{id}}:${{aid}}`, name, machine_id: id, isLocal, shareable: true,
         running: true, act_state: 'wait',
-      });
-      const mac = party('mac-local', '1', 'ProOpus', true);
-      const wslAgents = Array.from({ length: 8 }, (_, i) =>
-        party('wsl-remote', String(10 + i), `WslAgent${i + 1}`, false)
-      );
-      const nowSec = () => Math.floor(Date.now() / 1000);
-      const oldSec = nowSec() - 7200;
-      const makeOut = (prefix, ts) => wslAgents.map((w, i) => ({
-        id: `${prefix}-${i}-${w.name}`,
-        sender_party: mac, recipients: [w], shareable: true,
+      }});
+      const mac = party('mac', '1', 'ProOpus', true);
+      const wslA = party('wsl-a', '10', 'AgentA', false);
+      const wslB = party('wsl-b', '20', 'AgentB', false);
+      const msg = (id, sender, rec, ts = recentSec) => ({{
+        id, sender_party: sender, recipients: [rec], shareable: true,
         delivery_state: 'delivered', resolution_state: 'resolved',
-        subject: `Task ${i + 1}`, created_ts: ts, delivered_at: ts,
-      }));
-      const oldOutgoing = makeOut('peer-edge-wsl-old', oldSec);
-      const oldIncoming = wslAgents.slice(0, 2).map((w, i) => ({
-        id: `peer-edge-mac-old-${i}-ProOpus`,
-        sender_party: w, recipients: [mac], shareable: true,
-        delivery_state: 'delivered', resolution_state: 'resolved',
-        subject: `Reply ${i + 1}`, created_ts: oldSec, delivered_at: oldSec,
-      }));
-      const fullSnap = (messages) => ({
+        subject: id, created_ts: ts, delivered_at: ts,
+      }});
+      const makeSnap = (remotes, messages) => ({{
         configured: true,
+        synthetic: false,
         machines: [
-          { id: 'mac-local', name: 'Mac', isLocal: true, shareable: true },
-          { id: 'wsl-remote', name: 'WSL', isLocal: false, shareable: true },
+          {{ id: 'mac', name: 'Mac', isLocal: true, shareable: true }},
+          ...remotes.map(r => ({{ id: r.machine_id, name: r.machine_id, isLocal: false, shareable: true }})),
         ],
-        agents: [mac, ...wslAgents],
+        agents: [mac, ...remotes],
         messages,
-      });
-      const localOnlySnap = (messages) => ({
-        configured: true,
-        machines: [{ id: 'mac-local', name: 'Mac', isLocal: true, shareable: true }],
-        agents: [mac],
-        messages,
-      });
-      const raf = window.requestAnimationFrame;
-      const countFlights = () => svg.querySelectorAll('.orrery-comet-flight').length;
-      const clearFlights = () => svg.querySelectorAll('.orrery-comet-flight,.orrery-comet-ripple').forEach(n => n.remove());
-      window.requestAnimationFrame = cb => {
-        if (cb.name === 'animateFlight') return 0;
-        return raf(cb);
-      };
-      fixture.setEnabled(true);
-      fixture.setLiveOnly(true);
-      document.dispatchEvent(new CustomEvent('oc:agents', { detail: { agents: [mac] } }));
-      document.dispatchEvent(new CustomEvent('oc:stage-agent', { detail: { name: 'ProOpus' } }));
+      }});
+
+      function step(mode, raw) {{
+        fired = [];
+        const composed = PG.composePeerGraphSnapshot(raw, {{ agents: [mac], focusName: 'ProOpus' }}, F);
+        if (mode === 'network') {{
+          const filtered = PG.filterPeerGraphByDepth(composed, mac.party_key, 2, F);
+          const model = PG.buildPeerGraphModel(filtered, F);
+          const hasRemote = model.agents.some(a => a && a.isLocal === false);
+          if (!hasRemote && raw.synthetic === false) {{
+            clearPeerMiniState();
+            playNewPeerDeliveries(composed.messages, F, null, peerRemoteMachineIds(composed), {{ animate: false }});
+          }} else {{
+            playNewPeerDeliveries(composed.messages, F, null, peerRemoteMachineIds(composed));
+          }}
+        }} else {{
+          const nodes = composed.agents.map(a => ({{ name: a.name, party_key: a.party_key }}));
+          playTelemetryPeerDeliveries({{
+            peerMessages: composed.messages,
+            peerRemoteMachines: peerRemoteMachineIds(composed),
+            nodes,
+          }});
+        }}
+        return fired.map(x => x.id);
+      }}
+
+      function runScenarios(mode) {{
+        resetPeerDeliveryTracking();
+        // 1. Connected peer with no edges yet -> first delivery must animate (1).
+        const noEdge0 = step(mode, makeSnap([wslA], []));
+        const noEdgeFirst = step(mode, makeSnap([wslA], [msg('first', mac, wslA)]));
+
+        // 2. Recent history (5s old) -> disconnect -> reconnect -> next new delivery: 0, 0, 0, 1.
+        resetPeerDeliveryTracking();
+        const hist0 = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA)]));
+        const histDisc = step(mode, makeSnap([], []));
+        const histBack = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA)]));
+        const histNext = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA), msg('h3', mac, wslA)]));
+
+        // 3. Offline boot -> first connect with recent history -> next new delivery: 0, 0, 1.
+        resetPeerDeliveryTracking();
+        const boot0 = step(mode, makeSnap([], []));
+        const bootConn = step(mode, makeSnap([wslA], [msg('b1', mac, wslA)]));
+        const bootNext = step(mode, makeSnap([wslA], [msg('b1', mac, wslA), msg('b2', mac, wslA)]));
+
+        // 4. Multi-peer: only wsl-a drops & returns while wsl-b gets a new delivery in the same snapshot.
+        resetPeerDeliveryTracking();
+        step(mode, makeSnap([wslA, wslB], [msg('a1', mac, wslA), msg('b1', mac, wslB)]));
+        step(mode, makeSnap([wslB], [msg('b1', mac, wslB)]));
+        const partialReturn = step(mode, makeSnap([wslA, wslB], [
+          msg('a1', mac, wslA), msg('a-new-same-snap', mac, wslA),
+          msg('b1', mac, wslB), msg('b-new', mac, wslB),
+        ]));
+
+        // 5. No artificial 6-comet cap, no 90s clock-skew cutoff, and no 1000-ID eviction replay.
+        resetPeerDeliveryTracking();
+        step(mode, makeSnap([wslA], []));
+        const burst8 = step(mode, makeSnap([wslA], Array.from({{ length: 8 }}, (_, i) => msg(`burst-${{i}}`, mac, wslA))));
+        const skew95 = step(mode, makeSnap([wslA], [msg('skew', mac, wslA, nowSec - 95)]));
+        const big = Array.from({{ length: 1001 }}, (_, i) => msg(`big-${{i}}`, mac, wslA));
+        resetPeerDeliveryTracking();
+        step(mode, makeSnap([wslA], big));
+        const bigRepeat = step(mode, makeSnap([wslA], big));
+
+        // 6. Display clearPeerMiniState() preserves delivery tracking; resetPeerDeliveryTracking() clears it.
+        resetPeerDeliveryTracking();
+        step(mode, makeSnap([wslA], [msg('keep-1', mac, wslA)]));
+        clearPeerMiniState();
+        const afterDisplayClear = step(mode, makeSnap([wslA], [msg('keep-1', mac, wslA)]));
+        const freshAfterDisplayClear = step(mode, makeSnap([wslA], [msg('keep-1', mac, wslA), msg('keep-2', mac, wslA)]));
+
+        return {{
+          noEdge: [noEdge0.length, noEdgeFirst.length],
+          history: [hist0.length, histDisc.length, histBack.length, histNext.length],
+          offlineBoot: [boot0.length, bootConn.length, bootNext.length],
+          partialReturn,
+          burst8: burst8.length,
+          skew95: skew95.length,
+          bigRepeat: bigRepeat.length,
+          afterDisplayClear: [afterDisplayClear.length, freshAfterDisplayClear.length],
+        }};
+      }}
+
+      console.log(JSON.stringify({{
+        network: runScenarios('network'),
+        telemetry: runScenarios('telemetry'),
+      }}));
     """
 
-    try:
-        reset_page()
-        telemetry_reconnect = cdp.eval(
-            f"(async () => {{ {common}\n"
-            r"""
-              try {
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming]));
-                await settle();
-                const initial = countFlights();
-
-                fixture.setLiveSnapshot(localOnlySnap([]));
-                await settle();
-                const disconnect = countFlights();
-
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming]));
-                await settle();
-                const reconnectSameIds = countFlights();
-                clearFlights();
-
-                fixture.setLiveSnapshot(localOnlySnap([]));
-                await settle();
-                fixture.setLiveSnapshot(fullSnap([...makeOut('peer-edge-wsl-reid', oldSec), ...oldIncoming]));
-                await settle();
-                const reconnectNewOldIds = countFlights();
-                clearFlights();
-
-                const freshMsg = {
-                  id: 'peer-edge-wsl-fresh-0',
-                  sender_party: mac, recipients: [wslAgents[0]], shareable: true,
-                  delivery_state: 'delivered', resolution_state: 'resolved',
-                  subject: 'Fresh task', created_ts: nowSec(), delivered_at: nowSec(),
-                };
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming, freshMsg]));
-                await settle();
-                const freshWhileConnected = countFlights();
-                clearFlights();
-
-                const staleWhileConnectedMsg = {
-                  id: 'peer-edge-wsl-stale-live',
-                  sender_party: mac, recipients: [wslAgents[1]], shareable: true,
-                  delivery_state: 'delivered', resolution_state: 'resolved',
-                  subject: 'Stale task', created_ts: oldSec, delivered_at: oldSec,
-                };
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming, freshMsg, staleWhileConnectedMsg]));
-                await settle();
-                const staleWhileConnected = countFlights();
-                clearFlights();
-
-                // Message temporarily disappears and returns while WSL stays connected.
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming]));
-                await settle();
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming, freshMsg]));
-                await settle();
-                const flapSameId = countFlights();
-                clearFlights();
-
-                // Burst of 8 genuinely fresh messages in one poll is capped at MAX_COMETS (6).
-                const freshBurst = makeOut('peer-edge-wsl-burst', nowSec());
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming, freshMsg, ...freshBurst]));
-                await settle();
-                const burstCapped = countFlights();
-                clearFlights();
-
-                return {
-                  initial, disconnect, reconnectSameIds, reconnectNewOldIds,
-                  freshWhileConnected, staleWhileConnected, flapSameId, burstCapped,
-                };
-              } finally {
-                window.requestAnimationFrame = raf;
-              }
-            })()"""
-        )
-
-        reset_page()
-        telemetry_boot_offline = cdp.eval(
-            f"(async () => {{ {common}\n"
-            r"""
-              try {
-                fixture.setLiveSnapshot(localOnlySnap([]));
-                await settle();
-                const bootOffline = countFlights();
-
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming]));
-                await settle();
-                const firstConnect = countFlights();
-                clearFlights();
-
-                const freshMsg = {
-                  id: 'peer-edge-wsl-after-boot',
-                  sender_party: mac, recipients: [wslAgents[0]], shareable: true,
-                  delivery_state: 'delivered', resolution_state: 'resolved',
-                  subject: 'After boot', created_ts: nowSec(), delivered_at: nowSec(),
-                };
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming, freshMsg]));
-                await settle();
-                const freshAfterConnect = countFlights();
-                clearFlights();
-
-                return { bootOffline, firstConnect, freshAfterConnect };
-              } finally {
-                window.requestAnimationFrame = raf;
-              }
-            })()"""
-        )
-
-        reset_page()
-        network_peer_mini = cdp.eval(
-            f"(async () => {{ {common}\n"
-            r"""
-              try {
-                document.dispatchEvent(new CustomEvent('oc:mini-view', { detail: { mode: 'network', depth: 2, mailLinks: 'keep' } }));
-                await settle();
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming]));
-                await settle();
-                const initial = countFlights();
-
-                fixture.setLiveSnapshot(localOnlySnap([...oldOutgoing, ...oldIncoming]));
-                await settle();
-                const agentsDropped = countFlights();
-
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming]));
-                await settle();
-                const reconnect = countFlights();
-                clearFlights();
-
-                const freshMsg = {
-                  id: 'peer-edge-wsl-net-fresh',
-                  sender_party: mac, recipients: [wslAgents[0]], shareable: true,
-                  delivery_state: 'delivered', resolution_state: 'resolved',
-                  subject: 'Net fresh', created_ts: nowSec(), delivered_at: nowSec(),
-                };
-                fixture.setLiveSnapshot(fullSnap([...oldOutgoing, ...oldIncoming, freshMsg]));
-                await settle();
-                const freshWhileConnected = countFlights();
-                clearFlights();
-
-                return { initial, agentsDropped, reconnect, freshWhileConnected };
-              } finally {
-                window.requestAnimationFrame = raf;
-              }
-            })()"""
-        )
-    finally:
-        reset_page()
-
-    assert telemetry_reconnect == {
-        "initial": 0,
-        "disconnect": 0,
-        "reconnectSameIds": 0,
-        "reconnectNewOldIds": 0,
-        "freshWhileConnected": 1,
-        "staleWhileConnected": 0,
-        "flapSameId": 0,
-        "burstCapped": 6,
+    res = subprocess.run([node, "-e", script], text=True, capture_output=True, timeout=20)
+    assert res.returncode == 0, res.stderr
+    data = json.loads(res.stdout)
+    expected = {
+        "noEdge": [0, 1],
+        "history": [0, 0, 0, 1],
+        "offlineBoot": [0, 0, 1],
+        "partialReturn": ["b-new"],
+        "burst8": 8,
+        "skew95": 1,
+        "bigRepeat": 0,
+        "afterDisplayClear": [0, 1],
     }
-    assert telemetry_boot_offline == {
-        "bootOffline": 0,
-        "firstConnect": 0,
-        "freshAfterConnect": 1,
-    }
-    assert network_peer_mini == {
-        "initial": 0,
-        "agentsDropped": 0,
-        "reconnect": 0,
-        "freshWhileConnected": 1,
-    }
+    assert data["network"] == expected
+    assert data["telemetry"] == expected
 
 
 def test_telemetry_arrival_subject_shows_and_clears_on_a_node_without_a_role(telemetry_browser):

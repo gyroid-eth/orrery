@@ -1902,6 +1902,8 @@ function clearPeerMiniState(){
   peerSelectedPartyKey='';
   peerLastLayout=null;
   peerEdgeSubjects.clear();
+}
+function resetPeerDeliveryTracking(){
   peerSeenDeliveredIds=null;
   peerConnectedMachines=null;
 }
@@ -2843,7 +2845,7 @@ function renderPeerMini({recenter=false}={}){
   const fixture=peerFixture();
   const rawSnapshot=typeof fixture.peekSnapshot==='function'?fixture.peekSnapshot():fixture.visibleSnapshot();
   const prefs={...fixture.getPreferences(),cloudStyle:'soft-hull'};
-  if(!rawSnapshot){clearPeerMiniState();return false;}
+  if(!rawSnapshot){clearPeerMiniState();resetPeerDeliveryTracking();return false;}
 
   const focusedEdge=focusedEdgeKey(miniSvg);
   const compact=isPeerNarrowViewport();
@@ -2854,11 +2856,12 @@ function renderPeerMini({recenter=false}={}){
 
   const isLivePeerNetwork=rawSnapshot.synthetic===false&&activeMode==='network';
   const localContext=collectPeerLocalContext({useNetworkSubset:!isLivePeerNetwork&&activeMode==='network'});
-  let snapshot=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
+  const composed=mailEffects.peerGraph.composePeerGraphSnapshot(rawSnapshot,localContext,fixture);
+  let snapshot=composed;
   if(isLivePeerNetwork&&typeof mailEffects.peerGraph.filterPeerGraphByDepth==='function'){
-    const focusKey=peerGraphFocus(snapshot.agents||[])?.party_key;
+    const focusKey=peerGraphFocus(composed.agents||[])?.party_key;
     if(focusKey){
-      snapshot=mailEffects.peerGraph.filterPeerGraphByDepth(snapshot,focusKey,miniNetworkDepth,fixture);
+      snapshot=mailEffects.peerGraph.filterPeerGraphByDepth(composed,focusKey,miniNetworkDepth,fixture);
     }
   }
 
@@ -2866,6 +2869,9 @@ function renderPeerMini({recenter=false}={}){
   const hasRemoteAgents=model.agents.some(a=>a&&a.isLocal===false);
   if(!hasRemoteAgents&&rawSnapshot.synthetic===false&&((localContext&&localContext.agents&&localContext.agents.length)||!model.agents.length)){
     clearPeerMiniState();
+    // Record the unfiltered snapshot so a connected peer with no edges yet
+    // stays connected across the local-only fallback render.
+    playNewPeerDeliveries(composed.messages,fixture,null,peerRemoteMachineIds(composed),{animate:false});
     return false;
   }
 
@@ -3010,7 +3016,7 @@ function renderPeerMini({recenter=false}={}){
   if(!miniViewAdjusted&&resetView&&!tallPhoneHierarchy)centerMiniViewport();
   syncWorkingRingLayer();
 
-  playNewPeerDeliveries(snapshot.messages,fixture,null,peerRemoteMachineIds(rawSnapshot));
+  playNewPeerDeliveries(composed.messages,fixture,null,peerRemoteMachineIds(composed));
   return true;
 }
 /* ── Telemetry Mini view (proxied network_core.js physics + Soft Nebula clouds) ──
@@ -6127,50 +6133,41 @@ function peerRemoteMachineIds(snapshot){
 function playTelemetryPeerDeliveries({peerMessages,peerRemoteMachines,nodes}){
   if(replay?.active())return;
   if(!peerMessages){
-    peerSeenDeliveredIds=null;
-    peerConnectedMachines=null;
+    resetPeerDeliveryTracking();
     return;
   }
   const nodeNamesByParty=new Map(nodes.map(node=>[node.party_key||node._agent?.party_key,node.name]));
   playNewPeerDeliveries(peerMessages,peerFixture(),nodeNamesByParty,peerRemoteMachines||null);
 }
-function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null,remoteMachines=null){
+function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null,remoteMachines=null,{animate=true}={}){
   const previous=peerSeenDeliveredIds;
   const previousMachines=peerConnectedMachines;
-  // Accumulate seen IDs so temporary drops or hop-depth filters never replay old deliveries.
-  const seen=peerSeenDeliveredIds||(peerSeenDeliveredIds=new Set());
+  const delivered=peerSeenDeliveredIds=new Set();
   if(remoteMachines)peerConnectedMachines=new Set(remoteMachines);
-  const now=Date.now();
-  let launched=0;
   for(const msg of messages||[]){
     if(!fixture.countsInGraph(msg))continue;
-    const alreadySeen=previous&&previous.has(msg.id);
-    seen.add(msg.id);
-    if(!previous||alreadySeen||document.hidden)continue;
-    if(launched>=mailEffects.MAX_COMETS)continue;
-    const sentAt=timestampMs(msg.delivered_at||msg.ts||msg.created_ts);
-    if(sentAt!==null&&now-sentAt>=MAIL_EDGE_LIFETIME)continue;
+    delivered.add(msg.id);
+    if(!animate||!previous||previous.has(msg.id)||document.hidden)continue;
+    // A message involving a machine absent in the previous snapshot becomes
+    // baseline for that reconnect. A real new delivery arriving in the same
+    // snapshot cannot be distinguished from history and is suppressed too.
     const senderMid=peerPartyMachineId(msg.sender_party);
     if(remoteMachines&&previousMachines&&senderMid&&!previousMachines.has(senderMid))continue;
     // Telemetry already animates incoming Mail from the local Mail poll.
     if(telemetryNodeNames&&msg.sender_party?.isLocal!==true)continue;
     const fromKey=fixture.partyKey(msg.sender_party||msg);
     for(const rec of msg.recipients||[]){
-      if(launched>=mailEffects.MAX_COMETS)break;
       const recMid=peerPartyMachineId(rec);
       if(remoteMachines&&previousMachines&&recMid&&!previousMachines.has(recMid))continue;
       if(telemetryNodeNames&&rec.isLocal!==false)continue;
       const toKey=fixture.partyKey(rec.party||rec);
-      let fired=false;
       for(const surface of motionSurfaces()){
         if(surface===miniMotion&&telemetryNodeNames){
-          if(showMailDelivery(surface,telemetryNodeNames.get(fromKey),telemetryNodeNames.get(toKey),msg))fired=true;
-        }else if(showMailDelivery(surface,fromKey,toKey,msg))fired=true;
+          showMailDelivery(surface,telemetryNodeNames.get(fromKey),telemetryNodeNames.get(toKey),msg);
+        }else showMailDelivery(surface,fromKey,toKey,msg);
       }
-      if(fired)launched+=1;
     }
   }
-  while(seen.size>1000)seen.delete(seen.values().next().value);
 }
 function drawnMailDeliveryPath(surface,fromName,toName){
   const {target,parentOf}=surface;
@@ -6336,8 +6333,7 @@ document.addEventListener('oc:peer-preview-changed',()=>{
   renderPlanetarium();
   renderMini({recenter:true});
   if(!peerPreviewEnabled()){
-    peerSeenDeliveredIds=null;
-    peerConnectedMachines=null;
+    resetPeerDeliveryTracking();
     syncMailHistory();
   }
 });
