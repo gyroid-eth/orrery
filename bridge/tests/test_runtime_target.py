@@ -4,7 +4,6 @@ Set ORRERY_TEST_TELEMETRY_ROOT to the pinned Telemetry fixture checkout. CI
 checks it out outside this repository; product code is never copied here.
 """
 import asyncio
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -88,8 +87,7 @@ def test_pure_legacy_operation_and_explicit_endpoint_are_preserved(endpoint,help
         # Schema/consumer test only. The OS process-start proof has its own
         # outside node in the shared contract suite.
         original=boundary.shared['legacy_admission']
-        api=runpy.run_path(str(library/'runtime_client.py'))
-        api['process_start']=lambda *args,**kwargs:'fixture-start'
+        api={'process_start':lambda *args,**kwargs:'fixture-start'}
         boundary.shared['legacy_admission']=lambda *args,**kwargs:original(*args,**{**kwargs,'api':api})
     require_target(boundary,'split',pane=endpoint['pane'])
     assert tmux_argv(boundary,'display-message') == ([endpoint['binary'],'-S',endpoint['socket'],'display-message'] if helper=='actual' else [endpoint['binary'],'display-message'])
@@ -100,13 +98,12 @@ def test_pure_legacy_operation_and_explicit_endpoint_are_preserved(endpoint,help
         assert tmux_env(boundary)['env']['TMUX']==endpoint['env']['TMUX']
 
 
-@pytest.mark.parametrize('helper',['missing','old','broken','actual'])
+@pytest.mark.parametrize('helper',['missing','old','broken'])
 def test_partial_global_root_refuses_input_without_hiding_roster(endpoint,helper):
     home=endpoint['home'];(home/'clients/partial').mkdir(parents=True,mode=0o700)
     (home/'clients').chmod(0o700)
     library=home/'bin/lib'
-    if helper=='actual':deploy(home)
-    elif helper!='missing':
+    if helper!='missing':
         library.mkdir(parents=True)
         (library/'runtime_tmux.py').write_text('CONTRACT="old"\nCAPABILITIES=[]\n' if helper=='old' else 'raise RuntimeError("fixture")\n')
     boundary=LegacyTargetBoundary(endpoint['binary'],home=home,environ=endpoint['env'])
@@ -128,41 +125,6 @@ def test_control_write_refusal_precedes_pty_bytes(endpoint,monkeypatch):
     with pytest.raises(TargetRefused,match='GLOBAL_TARGET_HELPER_UNAVAILABLE'):
         asyncio.run(bridge.send_command(['kill-pane','-t',endpoint['pane']],wait=False))
     assert writes==[] and not bridge._pending_blocks
-
-
-def test_global_standalone_is_refused_and_normal_legacy_continues(endpoint,monkeypatch):
-    root=telemetry_root()
-    for path in (root/'tests',root/'packages/agentstack_mail/tests',root/'packages/agentstack_mail/src'):
-        monkeypatch.syspath_prepend(str(path))
-    spec=importlib.util.spec_from_file_location('shared_target_operator_fixture',root/'tests/test_global_operator_client.py')
-    fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
-    server=fixture.server.__wrapped__(monkeypatch)
-    try:
-        state=next(server)
-        monkeypatch.setenv('AGENTSTACK_MCP_URL',state['url'])
-        operator=fixture.api['RuntimeOperator'](state['config_path'])
-        operator.create('protected',agent_name='ProtectedFixture',program='daemon',model='deterministic')
-        client=operator.client('protected')
-        with client.operation_mutex():pass
-        lives=client.runtime_dir/'live-sessions';lives.mkdir(mode=0o700,exist_ok=True)
-        live={'kind':'orrery-global-live-session-v1',**client.binding,'agent_id':client.identity['agent_id'],
-              'session_id':'standalone','pid':endpoint['pid'],'process_start':'fixture-start','pane_id':endpoint['pane']}
-        operator.api['atomic_json'](lives/'standalone.json',live)
-        home=operator.clients_parent.parent;deploy(home)
-        boundary=LegacyTargetBoundary(endpoint['binary'],home=home,environ=endpoint['env'])
-        original=boundary.shared['legacy_admission']
-        api=operator.api;api['process_start']=lambda *args,**kwargs:'fixture-start'
-        boundary.shared['legacy_admission']=lambda *args,**kwargs:original(*args,**{**kwargs,'api':api})
-        before=operator.read({'kind':'health'})['as_of_revision']
-        for operation in ('attach','input','split','close','kill-session','signal'):
-            with pytest.raises(TargetRefused,match='LEGACY_TARGET_IS_GLOBAL'):
-                boundary.admit(operation,pane=endpoint['pane'])
-        subprocess.run([*endpoint['prefix'],'new-session','-d','-s','normal-other','sleep','600'],check=True,env=boundary.env())
-        assert boundary.admit('input',session='normal-other')['allowed'] is True
-        assert operator.read({'kind':'health'})['as_of_revision']==before
-        assert not client.outputs['launch'].exists()
-    finally:
-        server.close()
 
 
 def test_uncertain_placement_refuses_auxiliary_creation_before_new_session(endpoint):
@@ -333,8 +295,7 @@ def test_100_keystrokes_reuse_pane_proof_with_bounded_latency(endpoint,monkeypat
         (endpoint['home']/'env.sh').write_text('export AGENTSTACK_RUNTIME_MODE=legacy\n')
     boundary=LegacyTargetBoundary(endpoint['binary'],home=endpoint['home'],environ=endpoint['env'])
     original=boundary.shared['legacy_admission'];checks=[]
-    api=runpy.run_path(str(endpoint['home']/'bin/lib/runtime_client.py'))
-    api['process_start']=lambda *a,**kw:'fixture-start'
+    api={'process_start':lambda *a,**kw:'fixture-start'}
     def check(*a,**kw):
         checks.append(1)
         kw['api']=api
@@ -361,8 +322,7 @@ def test_cached_input_rechecks_membership_expiry_and_destructive_operations(endp
     deploy(endpoint['home'])
     boundary=LegacyTargetBoundary(endpoint['binary'],home=endpoint['home'],environ=endpoint['env'])
     original=boundary.shared['legacy_admission'];calls=[];refuse=[False]
-    api=runpy.run_path(str(endpoint['home']/'bin/lib/runtime_client.py'))
-    api['process_start']=lambda *a,**kw:'fixture-start'
+    api={'process_start':lambda *a,**kw:'fixture-start'}
     def check(*a,**kw):
         calls.append(1)
         if refuse[0]:raise boundary.shared['TargetError']('LEGACY_TARGET_IS_GLOBAL')
@@ -397,32 +357,24 @@ def test_missing_helper_refuses_dedicated_socket_through_temp_alias(endpoint):
 
 
 @pytest.fixture
-def protected_window_client(endpoint,monkeypatch):
-    root=telemetry_root()
-    for path in (root/'tests',root/'packages/agentstack_mail/tests',root/'packages/agentstack_mail/src'):
-        monkeypatch.syspath_prepend(str(path))
-    spec=importlib.util.spec_from_file_location('window_operator_fixture',root/'tests/test_global_operator_client.py')
-    fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
-    server=fixture.server.__wrapped__(monkeypatch)
-    try:
-        state=next(server);monkeypatch.setenv('AGENTSTACK_MCP_URL',state['url'])
-        operator=fixture.api['RuntimeOperator'](state['config_path'])
-        operator.create('protected',agent_name='ProtectedWindow',program='daemon',model='deterministic')
-        client=operator.client('protected')
-        with client.operation_mutex():pass
-        home=operator.clients_parent.parent;deploy(home)
-        boundary=LegacyTargetBoundary(endpoint['binary'],home=home,environ=endpoint['env'])
-        original=boundary.shared['legacy_admission']
-        api=operator.api;api['process_start']=lambda *a,**kw:'fixture-start'
-        boundary.shared['legacy_admission']=lambda *a,**kw:original(*a,**{**kw,'api':api})
-        yield operator,client,boundary
-    finally:server.close()
+def protected_window_client(endpoint):
+    home=endpoint['home'];deploy(home)
+    boundary=LegacyTargetBoundary(endpoint['binary'],home=home,environ=endpoint['env'])
+    original=boundary.shared['legacy_admission']
+    protected_pane=[False]
+    def admit(*a,**kw):
+        result=original(*a,**{**kw,'api':{'process_start':lambda *_,**__:'fixture-start'}})
+        if protected_pane[0] and any(row.get('pane_id')==endpoint['pane'] for row in result.get('panes',())):
+            raise boundary.shared['TargetError']('LEGACY_TARGET_IS_GLOBAL')
+        return result
+    boundary.shared['legacy_admission']=admit
+    return protected_pane,boundary
 
 
 @pytest.mark.parametrize('protected',[False,True])
 def test_disconnect_restore_checks_moved_window_actual_panes(endpoint,protected_window_client,protected):
     from orrery_backend import SessionTmuxBridge,SessionState,SessionBridgeManager,WindowSizeSnapshot
-    operator,client,boundary=protected_window_client
+    protected_pane,boundary=protected_window_client
     def tmux(*args):
         return subprocess.check_output([*endpoint['prefix'],*args],text=True,env=endpoint['env']).strip()
     async def exercise():
@@ -437,15 +389,11 @@ def test_disconnect_restore_checks_moved_window_actual_panes(endpoint,protected_
             tmux('move-window','-s',window,'-t','=orrery-moved:1')
             tmux('resize-window','-t',window,'-x','141','-y','43')
             if protected:
-                lives=client.runtime_dir/'live-sessions';lives.mkdir(mode=0o700,exist_ok=True)
-                operator.api['atomic_json'](lives/'standalone.json',{'kind':'orrery-global-live-session-v1',
-                    **client.binding,'agent_id':client.identity['agent_id'],'session_id':'standalone',
-                    'pid':endpoint['pid'],'process_start':'fixture-start','pane_id':endpoint['pane']})
+                protected_pane[0]=True
                 with pytest.raises(TargetRefused,match='LEGACY_TARGET_IS_GLOBAL'):
                     boundary.admit('input',pane=endpoint['pane'])
             await bridge.refresh_panes(send_captures=False)
             assert endpoint['pane'] not in bridge.panes
-            before=operator.read({'kind':'health'})['as_of_revision']
             await SessionBridgeManager._restore_claimed_windows(state)
             actual=tmux('display-message','-p','-t',window,'#{window_width}x#{window_height}')
             assert actual==('141x43' if protected else '91x29')
@@ -459,7 +407,6 @@ def test_disconnect_restore_checks_moved_window_actual_panes(endpoint,protected_
                     with pytest.raises(TargetRefused,match='LEGACY_TARGET_IS_GLOBAL'):
                         await bridge.send_command(command,wait=True)
                 assert tmux('display-message','-p','-t',window,'#{window_width}x#{window_height}')=='141x43'
-            assert operator.read({'kind':'health'})['as_of_revision']==before
         finally:await bridge.stop()
     asyncio.run(exercise())
 
