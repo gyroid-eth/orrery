@@ -362,6 +362,7 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
 
     extracted = "\n".join([
         grab("function clearPeerMiniState(){", "function activatePeerAgent("),
+        grab("function timestampMs(", "function observedMailTime("),
         grab("function peerPartyMachineId(", "function drawnMailDeliveryPath("),
     ])
 
@@ -370,6 +371,7 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
       const E = require({json.dumps(str(effects_js))});
       const PG = E.peerGraph;
       const mailEffects = E;
+      const MAIL_EDGE_LIFETIME = 90000;
       const document = {{ hidden: false }};
       const replay = null;
       const miniMotion = {{}};
@@ -377,6 +379,7 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
       const peerEdgeSubjects = new Map();
       let peerSelectedPartyKey = '', peerLastLayout = null;
       let peerSeenDeliveredIds = null, peerConnectedMachines = null, peerMachinesWithHistory = null;
+      let peerSeenIdsByMachine = null, peerPageStartedAt = Math.floor(Date.now() / 1000) * 1000;
       let fired = [];
       const motionSurfaces = () => [miniMotion];
       const peerFixture = () => F;
@@ -387,6 +390,8 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
       {extracted}
 
       const nowSec = Math.floor(Date.now() / 1000);
+      const freshSec = nowSec + 1;
+      const oldSec = nowSec - 600;
       const recentSec = nowSec - 5;
       const party = (id, aid, name, isLocal) => ({{
         party: {{ v: 1, mail_instance_id: id, agent_id: aid }},
@@ -438,36 +443,62 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
 
       function runScenarios(mode) {{
         resetPeerDeliveryTracking();
-        // 1. Connected peer with no edges yet -> first delivery must animate (1).
+        // 1. Connected peer with no edges yet -> first fresh delivery must animate (1).
         const noEdge0 = step(mode, makeSnap([wslA], []));
-        const noEdgeFirst = step(mode, makeSnap([wslA], [msg('first', mac, wslA)]));
+        const noEdgeFirst = step(mode, makeSnap([wslA], [msg('first', mac, wslA, freshSec)]));
 
         // 2. Recent history (5s old) -> disconnect -> reconnect -> next new delivery: 0, 0, 0, 1.
         resetPeerDeliveryTracking();
         const hist0 = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA)]));
         const histDisc = step(mode, makeSnap([], []));
         const histBack = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA)]));
-        const histNext = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA), msg('h3', mac, wslA)]));
+        const histNext = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA), msg('h3', mac, wslA, freshSec)]));
 
-        // 3. First-ever appearance of a remote machine animates as before (offline boot is out of scope).
+        // 3. First-ever appearance of a remote machine:
+        //    - fresh delivery (created after page load) still animates: [0, 1, 1].
         resetPeerDeliveryTracking();
         const boot0 = step(mode, makeSnap([], []));
-        const bootConn = step(mode, makeSnap([wslA], [msg('b1', mac, wslA)]));
-        const bootNext = step(mode, makeSnap([wslA], [msg('b1', mac, wslA), msg('b2', mac, wslA)]));
+        const bootConn = step(mode, makeSnap([wslA], [msg('b1', mac, wslA, freshSec)]));
+        const bootNext = step(mode, makeSnap([wslA], [msg('b1', mac, wslA, freshSec), msg('b2', mac, wslA, freshSec)]));
+
+        // 3b. App restart with historical rows arriving on first snapshot of a peer:
+        //     local-only empty -> peer with old history -> [0, 0, 1]
+        resetPeerDeliveryTracking();
+        const restartLocalFirst = [
+          step(mode, makeSnap([], [])).length,
+          step(mode, makeSnap([wslA], [msg('old-1', mac, wslA, oldSec), msg('old-2', mac, wslA, oldSec)])).length,
+          step(mode, makeSnap([wslA], [msg('old-1', mac, wslA, oldSec), msg('old-2', mac, wslA, oldSec), msg('new-1', mac, wslA, freshSec)])).length,
+        ];
+        //     peer present with empty messages -> old history arrives -> [0, 0, 1]
+        resetPeerDeliveryTracking();
+        const restartEmptyMsgsFirst = [
+          step(mode, makeSnap([wslA], [])).length,
+          step(mode, makeSnap([wslA], [msg('old-3', mac, wslA, oldSec), msg('old-4', mac, wslA, oldSec)])).length,
+          step(mode, makeSnap([wslA], [msg('old-3', mac, wslA, oldSec), msg('old-4', mac, wslA, oldSec), msg('new-2', mac, wslA, freshSec)])).length,
+        ];
+
+        // 3c. Connected peer's messages transiently drop to [] while agent stays -> same IDs return: [0, 0, 0, 1].
+        resetPeerDeliveryTracking();
+        const flapConnected = [
+          step(mode, makeSnap([wslA], [msg('f1', mac, wslA, oldSec), msg('f2', mac, wslA, oldSec)])).length,
+          step(mode, makeSnap([wslA], [])).length,
+          step(mode, makeSnap([wslA], [msg('f1', mac, wslA, oldSec), msg('f2', mac, wslA, oldSec)])).length,
+          step(mode, makeSnap([wslA], [msg('f1', mac, wslA, oldSec), msg('f2', mac, wslA, oldSec), msg('f3', mac, wslA, freshSec)])).length,
+        ];
 
         // 4. Multi-peer: only wsl-a drops & returns while wsl-b gets a new delivery in the same snapshot.
         resetPeerDeliveryTracking();
         step(mode, makeSnap([wslA, wslB], [msg('a1', mac, wslA), msg('b1', mac, wslB)]));
         step(mode, makeSnap([wslB], [msg('b1', mac, wslB)]));
         const partialReturn = step(mode, makeSnap([wslA, wslB], [
-          msg('a1', mac, wslA), msg('a-new-same-snap', mac, wslA),
-          msg('b1', mac, wslB), msg('b-new', mac, wslB),
+          msg('a1', mac, wslA), msg('a-new-same-snap', mac, wslA, freshSec),
+          msg('b1', mac, wslB), msg('b-new', mac, wslB, freshSec),
         ]));
 
         // 5. No artificial 6-comet cap, no 90s clock-skew cutoff, and no 1000-ID eviction replay.
         resetPeerDeliveryTracking();
         step(mode, makeSnap([wslA], []));
-        const burst8 = step(mode, makeSnap([wslA], Array.from({{ length: 8 }}, (_, i) => msg(`burst-${{i}}`, mac, wslA))));
+        const burst8 = step(mode, makeSnap([wslA], Array.from({{ length: 8 }}, (_, i) => msg(`burst-${{i}}`, mac, wslA, freshSec))));
         const skew95 = step(mode, makeSnap([wslA], [msg('skew', mac, wslA, nowSec - 95)]));
         const big = Array.from({{ length: 1001 }}, (_, i) => msg(`big-${{i}}`, mac, wslA));
         resetPeerDeliveryTracking();
@@ -479,12 +510,15 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
         step(mode, makeSnap([wslA], [msg('keep-1', mac, wslA)]));
         clearPeerMiniState();
         const afterDisplayClear = step(mode, makeSnap([wslA], [msg('keep-1', mac, wslA)]));
-        const freshAfterDisplayClear = step(mode, makeSnap([wslA], [msg('keep-1', mac, wslA), msg('keep-2', mac, wslA)]));
+        const freshAfterDisplayClear = step(mode, makeSnap([wslA], [msg('keep-1', mac, wslA), msg('keep-2', mac, wslA, freshSec)]));
 
         return {{
           noEdge: [noEdge0.length, noEdgeFirst.length],
           history: [hist0.length, histDisc.length, histBack.length, histNext.length],
           offlineBoot: [boot0.length, bootConn.length, bootNext.length],
+          restartLocalFirst,
+          restartEmptyMsgsFirst,
+          flapConnected,
           partialReturn,
           burst8: burst8.length,
           skew95: skew95.length,
@@ -506,6 +540,9 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
         "noEdge": [0, 1],
         "history": [0, 0, 0, 1],
         "offlineBoot": [0, 1, 1],
+        "restartLocalFirst": [0, 0, 1],
+        "restartEmptyMsgsFirst": [0, 0, 1],
+        "flapConnected": [0, 0, 0, 1],
         "partialReturn": ["b-new"],
         "burst8": 8,
         "skew95": 1,
