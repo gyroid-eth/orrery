@@ -1081,7 +1081,7 @@ def test_private_install_and_manifest(tmp_path, monkeypatch, profile):
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
     assert voice_profiles.provision(profile, True)
     voice_profiles.main(["install", "--profile", profile])
-    assert calls == ([profile, voice_profiles.KANARIA] if profile == "CPU-Light" else [profile])
+    assert calls == [profile, voice_profiles.KANARIA]
     folder = voice_setup.environment(root, profile)
     folder.chmod(0o755)
     with pytest.raises(voice_setup.UnsafeEnvironment):
@@ -3520,7 +3520,7 @@ for line in sys.stdin.buffer:
             ticket = await (await client.post("/voice/session", headers=headers)).json()
             ws = await client.ws_connect(f"/voice/ws?language={lang}", headers=headers)
             await ws.send_str(ticket["ticket"])
-            if state in ("prompt", "no_standby"):
+            if state in ("prompt", "cuda", "no_standby"):
                 ev = await asyncio.wait_for(ws.receive_json(), 2)
                 assert ev == {"install": "350 MB", "optional": True}
                 assert "--remote" not in cmds[-1] and "--language" in cmds[-1] and "ja" in cmds[-1]
@@ -3714,8 +3714,7 @@ def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
 def test_voice_model_matrix(tmp_path, monkeypatch, profile, choice, language):
     import types
 
-    expected_kanaria = language == "ja" and choice != "whisper" and (
-        choice == "kanaria" or profile == "CPU-Light")
+    expected_kanaria = language == "ja" and choice != "whisper"
     assert voice_profiles.use_kanaria(profile, choice, language) is expected_kanaria
 
     monkeypatch.setattr(voice_profiles, "ROOT", tmp_path / "voice")
@@ -3962,3 +3961,57 @@ def test_kanaria_install_on_cuda_and_ui_selector(tmp_path, monkeypatch):
     })().catch(e=>{console.error(e);process.exit(1);});
     """
     subprocess.run(["node", "-e", ui_script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+@pytest.mark.parametrize("profile", ["MLX", "CUDA"])
+@pytest.mark.parametrize("kanaria_state", ["installed", "missing", "declined"])
+@pytest.mark.parametrize("language", ["ja", "en"])
+def test_gpu_kanaria_default_ja_matrix(tmp_path, monkeypatch, profile, kanaria_state, language):
+    root = tmp_path / "voice"
+    root.mkdir(mode=0o700)
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    main_body = b"whisper-weights"
+    ja_body = b"kanaria-weights"
+    monkeypatch.setitem(voice_profiles.MANIFEST, profile, ("fixture/main", "rm", {
+        "data": (len(main_body), hashlib.sha256(main_body).hexdigest())}))
+    monkeypatch.setitem(voice_profiles.MANIFEST, voice_profiles.KANARIA, ("fixture/kanaria", "rk", {
+        "encoder.q8.onnx": (len(ja_body), hashlib.sha256(ja_body).hexdigest())}))
+    main_dir = root / profile
+    main_dir.mkdir(mode=0o700)
+    (main_dir / "data").write_bytes(main_body)
+    (main_dir / "data").chmod(0o600)
+    (main_dir / ".revision").write_text("rm")
+    (main_dir / ".revision").chmod(0o600)
+    main_env = voice_setup.environment(root, profile)
+    main_env.mkdir(mode=0o700)
+    (main_env / ".packages").write_bytes(voice_setup.fingerprint(profile))
+    (main_env / ".packages").chmod(0o600)
+
+    if kanaria_state == "installed":
+        ja_dir = root / voice_profiles.KANARIA
+        ja_dir.mkdir(mode=0o700)
+        (ja_dir / "encoder.q8.onnx").write_bytes(ja_body)
+        (ja_dir / "encoder.q8.onnx").chmod(0o600)
+        (ja_dir / ".revision").write_text("rk")
+        (ja_dir / ".revision").chmod(0o600)
+        ja_env = voice_setup.environment(root, voice_profiles.KANARIA)
+        ja_env.mkdir(mode=0o700)
+        (ja_env / ".packages").write_bytes(voice_setup.fingerprint(voice_profiles.KANARIA))
+        (ja_env / ".packages").chmod(0o600)
+    elif kanaria_state == "declined":
+        (root / ".kanaria-declined").write_bytes(b"")
+        (root / ".kanaria-declined").chmod(0o600)
+
+    monkeypatch.setattr(voice_setup, "static_check", lambda _, p: voice_setup.fingerprint(p))
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
+                        lambda *a, **kw: pytest.fail("unexpected download"))
+    events = []
+    monkeypatch.setattr(voice_profiles, "emit", lambda **kw: events.append(kw))
+    if language == "ja" and kanaria_state == "missing":
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"skip\n")))
+        assert voice_profiles.provision(profile, True, "auto", language=language)
+        assert any(e.get("install") == "350 MB" and e.get("optional") is True for e in events)
+        assert (root / ".kanaria-declined").is_file()
+    else:
+        assert voice_profiles.provision(profile, True, "auto", language=language)
+        assert not any("install" in e for e in events)
