@@ -383,7 +383,7 @@ async def test_submission_deadline_bounds_the_pre_paste_readiness_wait(monkeypat
     fixture = ComposerFixture(monkeypatch, tmp_path, ['unreadable'])
     diagnostics = {}
     result = await asyncio.wait_for(fixture.bridge._composer_effect(
-        '%1', TEXT, proof=None, deadline=time.monotonic() + .015,
+        '%1', TEXT, deadline=time.monotonic() + .015,
         diagnostics=diagnostics), timeout=1)
     assert result == 'refused', diagnostics
     assert fixture.effects == []

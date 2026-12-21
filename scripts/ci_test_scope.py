@@ -35,7 +35,6 @@ FOCUSED = {
     "transport": (
         set(),
         ("tests/test_control_client_lifecycle.py",
-         "tests/test_fresh_targets.py::test_ended_husk_normal_client_argv_and_owned_lifetime",
          "tests/e2e_bridge.py::V2UnifiedBackendContractTest::test_30_attach_receives_session_reset_with_panes",
          "tests/e2e_bridge.py::V2UnifiedBackendContractTest::test_31_attach_does_not_resize_and_external_resize_resyncs",
          "tests/e2e_bridge.py::V2UnifiedBackendContractTest::test_32_claim_pins_and_release_restores_follow_mode",

@@ -134,8 +134,7 @@ async def start(app):
     return runner, f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
 
 
-def run_api(tmp_path, monkeypatch, scenario, *, row_update=None, fresh=False, change_binding=False,
-            fresh_source="codex"):
+def run_api(tmp_path, monkeypatch, scenario, *, row_update=None, change_binding=False):
     async def main():
         file = tmp_path / "bound.jsonl"
         file.write_bytes(record("bound conversation"))
@@ -148,26 +147,13 @@ def run_api(tmp_path, monkeypatch, scenario, *, row_update=None, fresh=False, ch
             if change_binding and len(reads) > 1:
                 result["transcript_path"] = str(tmp_path / "other.jsonl")
             return web.json_response(dict(agents=[result]))
-        class Fresh:
-            def resolve(self, name, ref=None):
-                assert name == "BoundAgent"
-                return type("Target", (), dict(revision="a" * 64, ref=dict(mail_instance_id="f" * 32, mail_agent_id=7)))()
-        async def fresh_history(request):
-            reads.append(request.path_qs)
-            assert set(request.query) == {"session", "mail_instance_id", "mail_agent_id", "limit"}
-            return web.json_response(dict(ok=True, source=fresh_source, history_binding="bound", has_more=True,
-                mail_instance_id="f" * 32, mail_agent_id=7,
-                events=[dict(role="assistant", kind="text", ts="2026-11-04T04:00:00Z", text="projected text")]))
         upstream = web.Application()
         upstream.router.add_get("/api/agents", agents)
-        upstream.router.add_get("/api/history", fresh_history)
         upstream_runner, upstream_url = await start(upstream)
         monkeypatch.setattr(backend, "DASHBOARD_URL", upstream_url)
-        if fresh:
-            monkeypatch.setattr(backend, "FreshTargetBoundary", Fresh)
         app = web.Application(middlewares=[backend.own_page_only, backend.json_writes_only])
         app[backend.HTTP_SESSION_KEY] = ClientSession()
-        app[backend.TMUX_BIN_KEY] = Fresh() if fresh else object()
+        app[backend.TMUX_BIN_KEY] = object()
         app.router.add_get("/telemetry/conversation", backend.serve_conversation)
         runner, url = await start(app)
         try:
@@ -226,36 +212,3 @@ def test_binding_change_during_read_returns_no_events(tmp_path, monkeypatch):
             assert response.status == 409
             assert await response.json() == dict(ok=False, error="history_changed")
     run_api(tmp_path, monkeypatch, scenario, change_binding=True)
-
-
-@pytest.mark.parametrize("source", ["codex", "hermes"])
-def test_fresh_uses_protected_projected_history_without_raw_file_reads(tmp_path, monkeypatch, source):
-    def forbidden(*args, **kwargs):
-        raise AssertionError("Fresh must not read a raw transcript")
-    monkeypatch.setattr(backend, "open_reader", forbidden)
-    async def scenario(client, url, reads):
-        async with client.get(url + "/telemetry/conversation?agent=BoundAgent") as response:
-            payload = await response.json()
-            assert response.status == 200
-            assert payload["provider"] == source
-            assert payload["mode"] == "fresh_tail" and payload["limited"]
-            assert payload["before"] is None and not payload["has_older"]
-            assert payload["events"][0]["text"] == "projected text"
-        assert len(reads) == 1 and reads[0].startswith("/api/history?")
-        async with client.get(url + "/telemetry/conversation?agent=BoundAgent&before=anything") as response:
-            assert response.status == 409
-    run_api(tmp_path, monkeypatch, scenario, fresh=True, fresh_source=source)
-
-
-@pytest.mark.parametrize("source,error", [
-    ("claude", "claude_next_phase"),
-    ("dsh", "history_unconfirmed"),
-    (None, "history_unconfirmed"),
-])
-def test_fresh_refuses_history_from_other_sources(tmp_path, monkeypatch, source, error):
-    async def scenario(client, url, reads):
-        async with client.get(url + "/telemetry/conversation?agent=BoundAgent") as response:
-            payload = await response.json()
-            assert payload == dict(ok=False, error=error)
-            assert "events" not in payload
-    run_api(tmp_path, monkeypatch, scenario, fresh=True, fresh_source=source)

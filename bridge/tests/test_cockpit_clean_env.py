@@ -137,7 +137,7 @@ def test_startup_environment_omits_an_unset_tmux_tmpdir(tmp_path, with_reader):
     assert "TMUX_TMPDIR" not in values
 
 
-def test_saved_fresh_context_wins_after_session_values_are_removed(tmp_path):
+def test_saved_fresh_mode_is_refused_after_session_values_are_removed(tmp_path):
     home = telemetry_home(
         tmp_path, envsh="", with_reader=True)
     context = home / "context.json"
@@ -151,14 +151,13 @@ def test_saved_fresh_context_wins_after_session_values_are_removed(tmp_path):
 
     inherited = {"AGENTSTACK_RUNTIME_MODE": "fresh",
                  "AGENTSTACK_CLIENT_CONFIG": "/stale/global-client.json"}
-    with pytest.raises(boundary.TargetRefused, match="FRESH_CONTEXT_REQUIRED"):
+    with pytest.raises(boundary.TargetRefused, match="^FRESH_HOST_PREPARATION_REQUIRED$"):
         startup_values(tmp_path, home, inherited)
 
     for key in ("AGENTSTACK_RUNTIME_MODE", "AGENTSTACK_CLIENT_CONFIG"):
         inherited.pop(key)
-    values = startup_values(tmp_path, home, inherited)
-    assert values["AGENTSTACK_RUNTIME_MODE"] == "fresh"
-    assert "AGENTSTACK_CLIENT_CONFIG" not in values
+    with pytest.raises(boundary.TargetRefused, match="^FRESH_HOST_PREPARATION_REQUIRED$"):
+        startup_values(tmp_path, home, inherited)
 
 
 def roster(stdout, *, returncode=0, stderr=""):

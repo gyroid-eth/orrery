@@ -9,19 +9,17 @@ from mobile_session import MobileSessions
 from session_actions import SessionActions, _http_result, dashboard_request
 
 
-@pytest.mark.parametrize("fresh", [False, True])
-def test_live_lookup_and_unsupported_scope_fallback(fresh):
+def test_live_lookup_and_unsupported_scope_fallback():
     async def run():
         calls = []
-        ref = {"mail_instance_id": "a" * 32, "mail_agent_id": 9} if fresh else {}
-        row = {**roster_row(running=True), **ref}
+        row = roster_row(running=True)
         async def dashboard(path, payload=None, *, timeout):
             calls.append(path)
             if path.endswith("?scope=live"):
                 return {"scope": "live", "agents": [row]}
             return {"agents": [row]}
-        actions = SessionActions(dashboard, fresh=fresh)
-        assert await actions.row(NAME, ref, live=True) == row
+        actions = SessionActions(dashboard)
+        assert await actions.row(NAME, {}, live=True) == row
         assert calls == ["/api/agents?scope=live"]
 
         async def older(path, payload=None, *, timeout):
@@ -31,7 +29,7 @@ def test_live_lookup_and_unsupported_scope_fallback(fresh):
             return {"agents": [row]}
         calls.clear()
         actions.dashboard = older
-        assert await actions.row(NAME, ref, live=True) == row
+        assert await actions.row(NAME, {}, live=True) == row
         assert calls == ["/api/agents?scope=live", "/api/agents"]
     asyncio.run(run())
 

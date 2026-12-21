@@ -93,7 +93,7 @@ class MobileSessions:
             new_personal = (action == "browser_mode" and value == "personal"
                             or action == "permissions" and value["browser_mode"] == "personal")
             browser = None
-            if new_personal and not self.actions.fresh:
+            if new_personal:
                 current = setting(row, "browser_use")
                 if current["value"] != "personal" and "personal" in current["options"]:
                     try:
@@ -114,8 +114,6 @@ class MobileSessions:
                     if key in {"ok", "result", "error", "warning", "stopped", "value", "pending"}}
 
         ref = {key:payload[key] for key in REF if key in payload}
-        if self.actions.fresh and not ref:
-            return dict(ok=False, error="This session does not have a verified Mail identity")
         try:
             row = await self.actions.row(payload["name"], ref)
         except (Refused, OSError, ClientError, TimeoutError, KeyError, TypeError, ValueError):
@@ -130,17 +128,17 @@ class MobileSessions:
         stopped = row.get("running") is False and row.get("category") in {"retired", "gone"}
         controls = {}
         for key in ("computer_use", "browser_use"):
-            current = setting(row, key, fresh=self.actions.fresh)
+            current = setting(row, key)
             display = {field:current[field] for field in ("value", "reason", "observation", "options", "unavailable")}
             display["action"] = current["effect"]
             if current["effect"] and not (has_launch or stopped):
                 display.update(action=None, options=[], reason="This launch could not be verified")
             controls[key] = display
-        can_exit = has_launch and exitable(row, self.actions.fresh)
+        can_exit = has_launch and exitable(row)
         resume = {}
         can_resume = False
         if payload.get("resume") is True:
-            can_resume, reason = resume_control(row, self.actions.fresh)
+            can_resume, reason = resume_control(row)
             resume = dict(can_resume=can_resume, resume_reason=reason)
         ticket = None
         if (can_exit or can_resume or row.get("effort_live") is True

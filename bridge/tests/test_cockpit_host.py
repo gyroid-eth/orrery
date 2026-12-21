@@ -419,53 +419,29 @@ def startup_settings(tmp_path):
     return home,root,path,values
 
 
-def test_normal_startup_loader_saved_custom_root_is_literal_finite_and_refuses_conflicts(tmp_path,monkeypatch):
-    import pytest,runtime_target as rt
-    home,root,path,values=startup_settings(tmp_path)
-    marker=tmp_path/'should-not-execute'
-    with path.open('a') as stream:stream.write('touch '+str(marker)+'\n')
-    env={'HOME':str(home),'PATH':os.environ['PATH']}
-    loaded=rt.startup_environment(environ=env,config={'telemetry_home':str(root)})
-    assert loaded['AGENTSTACK_FRESH_CLIENT_CONTEXT']==values['AGENTSTACK_FRESH_CLIENT_CONTEXT']
-    assert loaded['AGENTSTACK_PYTHON']==values['AGENTSTACK_PYTHON']
-    assert loaded['ORRERY_DASHBOARD_URL']=='http://127.0.0.1:19877' and not marker.exists()
-    assert not {'registration_token','AGENTSTACK_MAIL_DB','AGENTSTACK_FRESH_SERVER_CONFIG'} & set(loaded)
-    for changed in ({'AGENTSTACK_CLIENT_CONFIG':'old'}, {'AGENTSTACK_GLOBAL_SERVER_CONFIG':'old'},
-                    {'AGENTSTACK_FRESH_CLIENT_CONTEXT':''}, {'ORRERY_FRESH_MAIL_INSTANCE_ID':'bad'}):
-        with pytest.raises(rt.TargetRefused):rt.startup_environment(environ=env|changed,config={'telemetry_home':str(root)})
-    class Host:
-        def __init__(self,*args,**kwargs):
-            assert kwargs['environ']['AGENTSTACK_HOME']==str(root)
-            self.instance='a'*32;self.host_pin={'context_digest':'d'*64,'epoch':'e'*32}
-        def call(self,args):assert args=={'operation':'catalog'}
-    monkeypatch.setattr(rt,'FreshTargetBoundary',Host)
-    plan=rt.startup_projection(environ=env,config={'telemetry_home':str(root)})
-    assert plan['identity']==dict(runtime_mode='fresh',mail_instance_id='a'*32,context_digest='d'*64,host_epoch='e'*32)
+def test_normal_startup_loader_refuses_fresh_mode_and_keeps_legacy_default(tmp_path):
+    import pytest, runtime_target as rt
+    home, root, path, _values = startup_settings(tmp_path)
+    marker = tmp_path / 'should-not-execute'
+    with path.open('a') as stream:
+        stream.write('touch ' + str(marker) + '\n')
+    env = {'HOME': str(home), 'PATH': os.environ['PATH']}
+    with pytest.raises(rt.TargetRefused, match='^FRESH_HOST_PREPARATION_REQUIRED$'):
+        rt.startup_environment(environ=env, config={'telemetry_home': str(root)})
+    with pytest.raises(rt.TargetRefused, match='^FRESH_HOST_PREPARATION_REQUIRED$'):
+        rt.startup_projection(environ=env, config={'telemetry_home': str(root)})
+    assert not marker.exists()
     path.chmod(0o666)
-    with pytest.raises(rt.TargetRefused,match='SETTINGS_UNAVAILABLE'):rt.startup_environment(environ=env,config={'telemetry_home':str(root)})
-    empty_home=tmp_path/'empty'
-    assert rt.startup_environment(environ={'HOME':str(empty_home)})=={
-        'AGENTSTACK_RUNTIME_MODE':'legacy',
-        'AGENTSTACK_HOME':str(empty_home/'.agentstack')}
+    with pytest.raises(rt.TargetRefused, match='SETTINGS_UNAVAILABLE'):
+        rt.startup_environment(environ=env, config={'telemetry_home': str(root)})
+    empty_home = tmp_path / 'empty'
+    assert rt.startup_environment(environ={'HOME': str(empty_home)}) == {
+        'AGENTSTACK_RUNTIME_MODE': 'legacy',
+        'AGENTSTACK_HOME': str(empty_home / '.agentstack')}
 
 
-def test_normal_startup_health_exposes_exact_host_pin_without_context_or_credentials(monkeypatch):
-    import asyncio
-    from types import SimpleNamespace
-    import orrery_backend as ob,runtime_target as rt
-    async def scenario():
-        target=object.__new__(rt.FreshTargetBoundary);target.instance='a'*32
-        target.wrapper=Path(os.environ['ORRERY_TEST_TELEMETRY_ROOT'])/'bin/agentstack-runtime-client'
-        target.host_pin={'context_digest':'d'*64,'epoch':'e'*32}
-        class Reply:
-            async def __aenter__(self):return self
-            async def __aexit__(self,*args):pass
-        class Http:
-            def get(self,*args,**kwargs):return Reply()
-        app=ob.create_app(target)
-        app[ob.HTTP_SESSION_KEY]=Http()
-        response=await ob.serve_health(SimpleNamespace(app=app))
-        data=json.loads(response.body)
-        assert data['runtime']==dict(runtime_mode='fresh',mail_instance_id='a'*32,context_digest='d'*64,host_epoch='e'*32)
-        assert not {'registration_token','context_path','binding_path'} & set(data['runtime'])
-    asyncio.run(scenario())
+def test_create_app_refuses_fresh_runtime_mode(monkeypatch):
+    import orrery_backend as ob, pytest, runtime_target as rt
+    monkeypatch.setenv('AGENTSTACK_RUNTIME_MODE', 'fresh')
+    with pytest.raises(rt.TargetRefused, match='^FRESH_HOST_PREPARATION_REQUIRED$'):
+        ob.create_app('tmux')

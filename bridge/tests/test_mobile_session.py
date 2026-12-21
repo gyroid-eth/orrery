@@ -233,28 +233,24 @@ def test_new_mobile_personal_selection_uses_settings_for_check_and_resume(combin
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("fresh", [False, True])
-def test_exit_waits_for_the_roster_and_preserves_fresh_identity(monkeypatch, fresh):
+def test_exit_waits_for_the_roster(monkeypatch):
     monkeypatch.setattr("session_actions.WAIT_STEP", 0)
     async def run():
-        ref = dict(mail_instance_id="a"*32, mail_agent_id=9) if fresh else {}
-        row = {**roster_row(), **ref}
+        row = roster_row()
         calls = []
         async def dashboard(path, payload=None, *, timeout):
             calls.append((path, payload))
             if path == "/api/exit":
                 return {"ok":True}
             return {"agents":[row] if len(calls) <= 4 else []}
-        controls = MobileSessions(SessionActions(dashboard, fresh=fresh), lambda: True)
-        if fresh:
-            assert not (await controls.request(dict(action="view", name=NAME), SCOPE))["ok"]
-        view = await controls.request(dict(action="view", name=NAME, **ref), SCOPE)
+        controls = MobileSessions(SessionActions(dashboard), lambda: True)
+        view = await controls.request(dict(action="view", name=NAME), SCOPE)
         result = await controls.request(dict(action="exit", ticket=view["ticket"]), SCOPE)
         assert result == {"ok":True,"result":"exited","stopped":True}
         assert calls == [("/api/agents", None), ("/api/agents?scope=live", None),
-                         ("/api/exit", dict(session=NAME, expected_start=LAUNCH, **ref)),
-                         ("/api/agents?scope=live", None), ("/api/agents?scope=live", None)] + (
-                             [] if fresh else [("/api/agents", None)])
+                         ("/api/exit", dict(session=NAME, expected_start=LAUNCH)),
+                         ("/api/agents?scope=live", None), ("/api/agents?scope=live", None),
+                         ("/api/agents", None)]
     asyncio.run(run())
 
 
@@ -321,19 +317,6 @@ def test_revocation_generation_survives_turning_send_back_on(point):
         assert not result["ok"] and "Send from phone" in result["error"]
         assert result["stopped"] is (point == "stop_confirmation")
         assert writes == (["/api/jump", "/api/exit"] if point == "stop_confirmation" else ["/api/jump"])
-    asyncio.run(run())
-
-
-def test_fresh_reader_shows_only_exit_and_explains_unavailable_permissions():
-    async def run():
-        ref = dict(mail_instance_id="a"*32, mail_agent_id=9)
-        async def dashboard(path, *, timeout):
-            return {"agents":[{**roster_row(), **ref}]}
-        mobile = MobileSessions(SessionActions(dashboard, fresh=True), lambda: True)
-        view = await mobile.request(dict(action="view", name=NAME, **ref), SCOPE)
-        assert view["can_exit"] is True
-        assert all(control["options"] == [] and control["action"] is None and "fresh mode" in control["reason"]
-                   for control in view["controls"].values())
     asyncio.run(run())
 
 
