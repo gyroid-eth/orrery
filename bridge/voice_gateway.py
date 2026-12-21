@@ -22,6 +22,21 @@ UNLOAD_SECONDS = 2
 WARM_TIMEOUT_SECONDS = 120
 
 
+def _needs_kanaria_prompt(language):
+    if language != "ja":
+        return False
+    import voice_profiles as profiles
+    import voice_setup
+    root = profiles.ROOT
+    if profiles.detect() != "CPU-Light":
+        return False
+    if os.path.lexists(root / ".kanaria-declined"):
+        return False
+    kanaria_model = (root / profiles.KANARIA / ".revision").is_file()
+    kanaria_env = (voice_setup.environment(root, profiles.KANARIA) / ".packages").is_file()
+    return not (kanaria_model and kanaria_env)
+
+
 async def _kill_process(process):
     if process.returncode is None:
         with suppress(ProcessLookupError):
@@ -416,6 +431,8 @@ class Gateway:
                 if lang_choice in ("ja", "en"):
                     kwargs["language"] = lang_choice
                 allow_standby = model_choice == "auto"
+                if allow_standby and lang_choice == "ja":
+                    allow_standby = not await asyncio.to_thread(_needs_kanaria_prompt, lang_choice)
                 await session(ws, cpu=request.query.get("profile") == "CPU-Light",
                               gateway=self, allow_standby=allow_standby, **kwargs)
         finally:

@@ -3369,6 +3369,93 @@ def test_gateway_press_during_uninstalled_check(monkeypatch):
     asyncio.run(asyncio.wait_for(run(), timeout=8))
 
 
+@pytest.mark.parametrize("state", ["prompt", "declined", "installed", "english"])
+def test_cpu_light_ja_kanaria_prompt_bypasses_standby(tmp_path, monkeypatch, state):
+    async def run():
+        import voice_peer
+
+        root = tmp_path / "voice"
+        root.mkdir(mode=0o700)
+        monkeypatch.setattr(voice_profiles, "ROOT", root)
+        monkeypatch.setattr(voice_profiles, "detect", lambda: "CPU-Light")
+        monkeypatch.setattr(voice_peer, "installed",
+                            lambda: {"profile": "CPU-Light", "recognition": True, "speech": False})
+        if state == "declined":
+            (root / ".kanaria-declined").touch()
+        elif state == "installed":
+            k_model = root / voice_profiles.KANARIA
+            k_model.mkdir(mode=0o700)
+            (k_model / ".revision").write_text("rev")
+            k_env = voice_setup.environment(root, voice_profiles.KANARIA)
+            k_env.mkdir(mode=0o700)
+            (k_env / ".packages").write_bytes(b"ok")
+
+        gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
+                                        orrery_backend.BackendActivity().prepare_websocket)
+        app = web.Application()
+        app.router.add_post("/voice/session", gateway.issue)
+        app.router.add_get("/voice/ws", gateway.connect)
+        app.on_shutdown.append(gateway.close)
+        spawn = asyncio.create_subprocess_exec
+        children = []
+        cmds = []
+
+        async def fixture(*cmd, **kwargs):
+            cmds.append(cmd)
+            if "--remote" in cmd:
+                script = """
+import json, sys
+print(json.dumps({"details": {"profile": "CPU-Light"}}), flush=True)
+print(json.dumps({"ready": "CPU-Light", "standby": True}), flush=True)
+for line in sys.stdin.buffer:
+    if line == b"warm\\n":
+        print(json.dumps({"warmed": "CPU-Light"}), flush=True)
+    elif line == b"unload\\n":
+        print(json.dumps({"unloaded": "CPU-Light"}), flush=True)
+    elif line == b"quit\\n":
+        break
+"""
+            else:
+                script = 'import json; print(json.dumps({"install": "350 MB", "optional": True}), flush=True)'
+            child = await spawn(sys.executable, "-u", "-c", script, **kwargs)
+            children.append(child)
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
+        async with TestClient(TestServer(app)) as client:
+            headers = {"Origin": str(client.make_url("/")).rstrip("/")}
+            await gateway.warm()
+            assert len(children) == 1 and gateway._standby is not None
+            standby_pid = gateway._standby[0].pid
+
+            lang = "en" if state == "english" else "ja"
+            ticket = await (await client.post("/voice/session", headers=headers)).json()
+            ws = await client.ws_connect(f"/voice/ws?language={lang}", headers=headers)
+            await ws.send_str(ticket["ticket"])
+            if state == "prompt":
+                ev = await asyncio.wait_for(ws.receive_json(), 2)
+                assert ev == {"install": "350 MB", "optional": True}
+                assert len(children) == 2
+                assert "--remote" not in cmds[1] and "--language" in cmds[1] and "ja" in cmds[1]
+                assert gateway._standby is not None and gateway._standby[0].pid == standby_pid
+                await ws.close()
+                await asyncio.wait_for(children[1].wait(), 2)
+            else:
+                assert "details" in await ws.receive_json()
+                assert await ws.receive_json() == {"ready": "CPU-Light"}
+                assert len(children) == 1
+                await ws.close()
+                for _ in range(100):
+                    if gateway._standby is not None:
+                        break
+                    await asyncio.sleep(0.01)
+                assert gateway._standby is not None and gateway._standby[0].pid == standby_pid
+        for child in children:
+            await asyncio.wait_for(child.wait(), 2)
+
+    asyncio.run(asyncio.wait_for(run(), timeout=10))
+
+
 def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
     import types
 
