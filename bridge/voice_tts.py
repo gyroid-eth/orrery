@@ -117,7 +117,7 @@ def install_runtime(cache):
         raise cache.UnsafeCache("Speech runtime changed")
 
 
-def install_node(cache, *, use_cache=False):
+def install_node(cache):
     target = cache.ROOT / NODE
     if not os.path.lexists(target):
         staging = Path(tempfile.mkdtemp(dir=cache.ROOT, prefix=NODE, suffix=".partial"))
@@ -137,7 +137,7 @@ def install_node(cache, *, use_cache=False):
             raise cache.UnsafeCache("Node runtime already exists")
         staging.rename(target)
     setup.private(target)
-    cache.validate(target, NODE_VERSION, NODE_FILES, cache=use_cache)
+    cache.validate(target, NODE_VERSION, NODE_FILES)
 
 
 def prepare(cache, install):
@@ -146,13 +146,13 @@ def prepare(cache, install):
     with cache.installation_lock():
         missing = [name for name in (*MODELS, BIN, NODE) if not os.path.lexists(cache.ROOT / name)]
         env = setup.environment(cache.ROOT, "Phonon")
-        installed = setup.installed(env, "Phonon", cache=not install)
+        installed = setup.installed(env, "Phonon")
         if (missing or not installed) and not install:
             return None
         install_runtime(cache)
-        install_node(cache, use_cache=not install)
+        install_node(cache)
         for name in MODELS:
-            setup.private(cache.model(name, cache=not install))
+            setup.private(cache.model(name))
         if not installed:
             setup.build(env, "Phonon", lambda _: None)
         return speech_snapshot(cache.ROOT)

@@ -88,34 +88,16 @@ def verify(src, entry, dest=None):
         raise UnsafeCache("Model verification failed")
 
 
-def validate(target, revision, required, *, cache=False):
+def validate(target, revision, required):
     check_entry(target.lstat(), directory=True)
     if set(os.listdir(target)) != set(required) | {".revision"}:
         raise UnsafeCache("Unexpected model contents")
-    stamp_path = target.parent / f".{target.name}.verified"
-    expected = None
-    if cache:
-        entries = {}
-        for name in (".revision", *required):
-            info = (target / name).lstat()
-            check_entry(info)
-            entries[name] = setup.entry_stat(info)
-        expected = {"revision": revision, "entries": entries}
-        if setup.read_stamp(stamp_path) == expected and setup.fresh_stat(entries.values()):
-            return
     with checked_file(target / ".revision") as src:
         if src.read(len(revision) + 1) != revision.encode():
-            stamp_path.unlink(missing_ok=True)
             raise UnsafeCache("Wrong model revision")
     for name, entry in required.items():
         with checked_file(target / name) as src:
-            try:
-                verify(src, entry)
-            except UnsafeCache:
-                stamp_path.unlink(missing_ok=True)
-                raise
-    if cache and expected is not None:
-        setup.write_stamp(stamp_path, expected)
+            verify(src, entry)
 
 
 @contextmanager
@@ -141,12 +123,12 @@ def install(profile):
         return model(profile)
 
 
-def model(profile, *, cache=False):
+def model(profile):
     repo, revision, required = MANIFEST[profile]
     target = ROOT / profile
     if os.path.lexists(target):
         try:
-            validate(target, revision, required, cache=cache)
+            validate(target, revision, required)
         except OSError as exc:
             raise UnsafeCache("Unreadable cached model") from exc
         return target
@@ -279,8 +261,8 @@ def provision(profile, interactive):
     with installation_lock():
         present = os.path.lexists(ROOT / profile)
         if present:
-            model(profile, cache=interactive)
-        installed = setup.installed(folder, profile, cache=interactive)
+            model(profile)
+        installed = setup.installed(folder, profile)
     if not present or not installed:
         if interactive:
             emit(install=setup.DOWNLOAD[profile])
@@ -312,24 +294,68 @@ def launch(profile):
     os.execve(python, [python, "-B", "-s", str(Path(__file__).resolve()), "worker", "--profile", profile], env)
 
 
+def _verified_snapshot(profile):
+    _, _, required = MANIFEST[profile]
+    target = ROOT / profile
+    check_entry(target.lstat(), directory=True)
+    if set(os.listdir(target)) != set(required) | {".revision"}:
+        raise UnsafeCache("Unexpected model contents")
+    model_meta = []
+    for name in (".revision", *sorted(required)):
+        info = (target / name).lstat()
+        check_entry(info)
+        model_meta.append((name, info.st_dev, info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size))
+    folder = setup.environment(ROOT, profile)
+    setup.private(folder)
+    env_meta = setup.tree_hash(folder, metadata_only=True)
+    return tuple(model_meta), env_meta
+
+
+def _handle_turn(line, transcribe):
+    generation, length, language, voiced = line.decode("ascii").split()
+    pcm = sys.stdin.buffer.read(int(length))
+    emit(generation=int(generation), text=transcribe(pcm, language, int(voiced)))
+
+
 def worker(profile):
     try:
+        try:
+            snapshot = _verified_snapshot(profile)
+        except OSError as exc:
+            raise UnsafeCache("Unreadable voice cache") from exc
+        verified = False
         transcribe = recognizer(profile)
         emit(ready=profile, standby=True)
         while line := sys.stdin.buffer.readline():
             if line == b"warm\n":
+                try:
+                    current = _verified_snapshot(profile)
+                except (OSError, UnsafeCache):
+                    current = None
+                if current != snapshot:
+                    emit(stale=profile)
+                    break
                 transcribe.load()
+                verified = True
                 emit(warmed=profile)
                 continue
             if line == b"unload\n":
                 transcribe.unload()
+                verified = False
                 emit(unloaded=profile)
                 continue
             if line == b"quit\n":
                 break
-            generation, length, language, voiced = line.decode("ascii").split()
-            pcm = sys.stdin.buffer.read(int(length))
-            emit(generation=int(generation), text=transcribe(pcm, language, int(voiced)))
+            if not verified:
+                try:
+                    current = _verified_snapshot(profile)
+                except (OSError, UnsafeCache):
+                    current = None
+                if current != snapshot:
+                    emit(stale=profile)
+                    break
+                verified = True
+            _handle_turn(line, transcribe)
     except UnsafeCache:
         raise
     except Exception:

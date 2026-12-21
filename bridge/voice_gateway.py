@@ -19,6 +19,7 @@ from aiohttp import web, WSMsgType
 IDLE_SECONDS = 1800
 DRAIN_SECONDS = 1
 UNLOAD_SECONDS = 2
+WARM_TIMEOUT_SECONDS = 120
 
 
 async def _kill_process(process):
@@ -184,8 +185,8 @@ class Gateway:
         self.tickets = {}
         self.busy = False
         self._standby = None
-        self._standby_lock = asyncio.Lock()
         self._warm_task = None
+        self._active = set()
         self._closing = False
 
     async def start_warm(self, _app=None):
@@ -202,46 +203,69 @@ class Gateway:
             status = await asyncio.to_thread(voice_peer.installed)
         except Exception:
             return
-        if not status.get("recognition"):
+        if not status.get("recognition") or self._closing or self._standby is not None:
             return
-        async with self._standby_lock:
-            if self._closing or self._standby is not None or self.busy:
-                return
+        process = None
+        try:
             process = await asyncio.create_subprocess_exec(
                 sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch",
                 start_new_session=True, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
             details = None
-            try:
-                while line := await process.stdout.readline():
-                    event = json.loads(line)
-                    if "details" in event:
-                        details = event
-                    elif "ready" in event:
-                        if event.get("standby") and not self._closing and not self.busy and self._standby is None:
-                            self._standby = (process, event["ready"], details)
-                            process = None
-                        break
-                    elif "install" in event or "error" in event or "restart_cpu" in event:
-                        break
-            except (OSError, ValueError, asyncio.CancelledError):
-                raise
-            finally:
-                if process is not None:
-                    await _kill_process(process)
+            deadline = asyncio.get_running_loop().time() + WARM_TIMEOUT_SECONDS
+            while (remaining := deadline - asyncio.get_running_loop().time()) > 0:
+                line = await asyncio.wait_for(process.stdout.readline(), remaining)
+                if not line:
+                    break
+                event = json.loads(line)
+                if "details" in event:
+                    details = event
+                elif "ready" in event:
+                    if event.get("standby") and not self._closing and self._standby is None:
+                        self._standby = (process, event["ready"], details)
+                        process = None
+                    break
+                elif "install" in event or "error" in event or "restart_cpu" in event:
+                    break
+        except (OSError, ValueError, asyncio.TimeoutError):
+            pass
+        finally:
+            if process is not None:
+                await _kill_process(process)
 
-    def take_standby(self, *, cpu=False, remote=False):
-        if cpu or remote or self._standby is None:
+    def _pop_standby(self):
+        if self._standby is None:
             return None
         item, self._standby = self._standby, None
         if item[0].returncode is not None:
             return None
         return item
 
+    async def acquire_standby(self):
+        if self._closing:
+            return None
+        item = self._pop_standby()
+        if item is not None:
+            self._active.add(item[0])
+            return item
+        task = self._warm_task
+        if task is not None and not task.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(task), WARM_TIMEOUT_SECONDS)
+            except (OSError, ValueError, asyncio.TimeoutError):
+                return None
+            if self._closing:
+                return None
+            item = self._pop_standby()
+            if item is not None:
+                self._active.add(item[0])
+                return item
+        return None
+
     async def park_standby(self, process, profile, details):
-        if self._closing or self._standby is not None or process.returncode is not None:
-            await _kill_process(process)
-            return
+        parked = False
         try:
+            if self._closing or self._standby is not None or process.returncode is not None:
+                return False
             process.stdin.write(b"unload\n")
             await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
             deadline = asyncio.get_running_loop().time() + UNLOAD_SECONDS
@@ -253,11 +277,23 @@ class Gateway:
                 if "unloaded" in event:
                     if not self._closing and self._standby is None and process.returncode is None:
                         self._standby = (process, profile, details)
-                        return
+                        parked = True
+                    break
+                if "stale" in event or "error" in event:
                     break
         except (OSError, ValueError, asyncio.TimeoutError):
-            pass
-        await _kill_process(process)
+            parked = False
+        finally:
+            self._active.discard(process)
+            if not parked:
+                await _kill_process(process)
+        return parked
+
+    def register_active(self, process):
+        self._active.add(process)
+
+    def discard_active(self, process):
+        self._active.discard(process)
 
     async def close(self, _app=None):
         self._closing = True
@@ -265,9 +301,13 @@ class Gateway:
             task, self._warm_task = self._warm_task, None
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        to_kill = list(self._active)
+        self._active.clear()
         if self._standby is not None:
-            process, self._standby = self._standby[0], None
-            await _kill_process(process)
+            to_kill.append(self._standby[0])
+            self._standby = None
+        if to_kill:
+            await asyncio.gather(*(_kill_process(proc) for proc in to_kill), return_exceptions=True)
 
     def origin(self, request):
         if not request.headers.get("Origin") or not self.own_page(request, strict_same_origin=True):
@@ -322,7 +362,9 @@ class Gateway:
             elif relay_url:
                 await voice_peer.relay(ws, relay_url)
             else:
-                await session(ws, cpu=request.query.get("profile") == "CPU-Light", gateway=self)
+                default_model = request.query.get("model", "auto") == "auto"
+                await session(ws, cpu=request.query.get("profile") == "CPU-Light",
+                              gateway=self if default_model else None)
         finally:
             self.busy = False
         return ws
@@ -337,288 +379,300 @@ class Gateway:
 
 
 async def session(ws, *, cpu=False, remote=False, gateway=None):
-    standby = gateway.take_standby(cpu=cpu, remote=remote) if gateway is not None else None
+    use_standby = gateway is not None and not cpu and not remote
+    standby = await gateway.acquire_standby() if use_standby else None
     details = profile = None
-    supports_standby = warm_sent = failed = drain_failed = False
+    supports_standby = warm_sent = failed = drain_failed = stale = False
+    process = None
     if standby is not None:
         process, profile, details = standby
         supports_standby = True
-    else:
-        args = ["--profile", "CPU-Light"] if cpu else []
-        process = await asyncio.create_subprocess_exec(
-            sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + IDLE_SECONDS
-    ready = awaiting_install = False
+    try:
+        if process is None:
+            args = ["--profile", "CPU-Light"] if cpu else []
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+            if gateway is not None:
+                gateway.register_active(process)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + IDLE_SECONDS
+        ready = awaiting_install = False
 
-    turns = Turns()
-    sending = asyncio.Lock()
+        turns = Turns()
+        sending = asyncio.Lock()
 
-    async def send_warm():
-        nonlocal warm_sent, drain_failed
-        async with sending:
-            if warm_sent or not supports_standby:
-                return
-            warm_sent = True
-            try:
-                process.stdin.write(b"warm\n")
-                await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
-            except BaseException:
-                drain_failed = True
-                raise
+        async def send_warm():
+            nonlocal warm_sent, drain_failed
+            async with sending:
+                if warm_sent or not supports_standby:
+                    return
+                warm_sent = True
+                try:
+                    process.stdin.write(b"warm\n")
+                    await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
+                except BaseException:
+                    drain_failed = True
+                    raise
 
-    if standby is not None:
-        ready = True
-        try:
+        if standby is not None:
+            ready = True
             if details is not None and not remote:
                 await ws.send_json(details)
             await ws.send_json({"ready": profile})
             await send_warm()
-        except Exception:
-            await _kill_process(process)
-            await ws.close()
-            return
 
-    async def flush():
-        nonlocal drain_failed
-        async with sending:
-            while item := turns.advance():
-                if isinstance(item, dict):
-                    await ws.send_json(item)
-                else:
-                    try:
-                        process.stdin.write(item)
-                        await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
-                    except BaseException:
-                        drain_failed = True
-                        raise
+        async def flush():
+            nonlocal drain_failed
+            async with sending:
+                while item := turns.advance():
+                    if isinstance(item, dict):
+                        await ws.send_json(item)
+                    else:
+                        try:
+                            process.stdin.write(item)
+                            await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
+                        except BaseException:
+                            drain_failed = True
+                            raise
 
-    async def results():
-        nonlocal ready, deadline, awaiting_install, details, profile, supports_standby, failed
-        while line := await process.stdout.readline():
-            event = json.loads(line)
-            if "warmed" in event or "unloaded" in event:
-                continue
-            if "details" in event:
-                details = event
-            if remote:
-                if "details" in event:
+        async def results():
+            nonlocal ready, deadline, awaiting_install, details, profile, supports_standby, failed, stale
+            while line := await process.stdout.readline():
+                event = json.loads(line)
+                if "warmed" in event or "unloaded" in event:
                     continue
-                if "install" in event or "restart_cpu" in event:
-                    failed = True
-                    reason = "Recognition not installed" if "install" in event else "Accelerator failed"
-                    await ws.send_json({"error": "Voice unavailable · " + reason + " on peer"})
+                if "stale" in event:
+                    failed = stale = True
+                    await ws.send_json({"error": "Voice cache changed · Restart voice to re-verify"})
                     return
-            if "error" in event or "restart_cpu" in event:
-                failed = True
-            if "ready" in event:
-                profile = event["ready"]
-                supports_standby = bool(event.pop("standby", False))
-            awaiting_install = "install" in event
-            ready = ("ready" in event or "text" in event or ready) and not failed and not awaiting_install
-            if event.get("progress"):
-                deadline = loop.time() + 1800
-            elif event.get("ready") or event.get("text") or awaiting_install:
-                deadline = loop.time() + IDLE_SECONDS
-            if "text" in event:
-                turns.resolve(event)
-                await flush()
-            else:
-                await ws.send_json(event)
-                if "ready" in event and supports_standby and not warm_sent:
-                    await send_warm()
-
-    import voice_tts
-
-    summaries_due = 0
-    speech_task = synthesis = None
-    speech_input = asyncio.Queue(maxsize=1)
-
-    async def cancel_synthesis():
-        nonlocal synthesis
-        if synthesis is not None:
-            task, synthesis = synthesis, None
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-
-    async def speech(epoch):
-        nonlocal deadline, synthesis, summaries_due
-        from voice_setup import clean_env
-        env = clean_env()
-        # The base Python may lack ensurepip. Keep the backend's uv discoverable
-        # during installation without passing its PATH to speech workers.
-        if uv := shutil.which("uv"):
-            env["PATH"] = str(Path(uv).absolute().parent) + os.pathsep + env["PATH"]
-        with tempfile.TemporaryDirectory(prefix="voice-") as cwd:
-            child = await asyncio.create_subprocess_exec(
-                sys.executable, "-B", "-s", str(Path(__file__).with_name("voice_tts.py")),
-                cwd=cwd, env=env, start_new_session=True, stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-            try:
-                async def receive():
-                    return json.loads(await child.stdout.readline())
-
-                event = await receive()
-                if event["tts"] == "install":
-                    if remote:
-                        await ws.send_json({"error": "Voice unavailable · Speech not installed on peer"})
+                if "details" in event:
+                    details = event
+                if remote:
+                    if "details" in event:
+                        continue
+                    if "install" in event or "restart_cpu" in event:
+                        failed = True
+                        reason = "Recognition not installed" if "install" in event else "Accelerator failed"
+                        await ws.send_json({"error": "Voice unavailable · " + reason + " on peer"})
                         return
-                    await ws.send_json(dict(event, epoch=epoch))
-                    if await speech_input.get() != "tts:install":
-                        raise ValueError
+                if "error" in event or "restart_cpu" in event:
+                    failed = True
+                if "ready" in event:
+                    profile = event["ready"]
+                    supports_standby = bool(event.pop("standby", False))
+                awaiting_install = "install" in event
+                ready = ("ready" in event or "text" in event or ready) and not failed and not awaiting_install
+                if event.get("progress"):
                     deadline = loop.time() + 1800
-                    child.stdin.write(b"install\n")
+                elif event.get("ready") or event.get("text") or awaiting_install:
+                    deadline = loop.time() + IDLE_SECONDS
+                if "text" in event:
+                    turns.resolve(event)
+                    await flush()
+                else:
+                    await ws.send_json(event)
+                    if "ready" in event and supports_standby and not warm_sent:
+                        await send_warm()
+
+        import voice_tts
+
+        summaries_due = 0
+        speech_task = synthesis = None
+        speech_input = asyncio.Queue(maxsize=1)
+
+        async def cancel_synthesis():
+            nonlocal synthesis
+            if synthesis is not None:
+                task, synthesis = synthesis, None
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+        async def speech(epoch):
+            nonlocal deadline, synthesis, summaries_due
+            from voice_setup import clean_env
+            env = clean_env()
+            # The base Python may lack ensurepip. Keep the backend's uv discoverable
+            # during installation without passing its PATH to speech workers.
+            if uv := shutil.which("uv"):
+                env["PATH"] = str(Path(uv).absolute().parent) + os.pathsep + env["PATH"]
+            with tempfile.TemporaryDirectory(prefix="voice-") as cwd:
+                child = await asyncio.create_subprocess_exec(
+                    sys.executable, "-B", "-s", str(Path(__file__).with_name("voice_tts.py")),
+                    cwd=cwd, env=env, start_new_session=True, stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+                try:
+                    async def receive():
+                        return json.loads(await child.stdout.readline())
+
                     event = await receive()
-                if event["tts"] != "ready":
-                    raise ValueError
-                snapshot = [tuple(row) for row in event["snapshot"]]
-                await child.wait()
-                if child.returncode:
-                    raise ValueError
-            finally:
-                if child.returncode is None:
-                    with suppress(ProcessLookupError):
-                        os.killpg(child.pid, signal.SIGKILL)
-                    await child.communicate()
+                    if event["tts"] == "install":
+                        if remote:
+                            await ws.send_json({"error": "Voice unavailable · Speech not installed on peer"})
+                            return
+                        await ws.send_json(dict(event, epoch=epoch))
+                        if await speech_input.get() != "tts:install":
+                            raise ValueError
+                        deadline = loop.time() + 1800
+                        child.stdin.write(b"install\n")
+                        event = await receive()
+                    if event["tts"] != "ready":
+                        raise ValueError
+                    snapshot = [tuple(row) for row in event["snapshot"]]
+                    await child.wait()
+                    if child.returncode:
+                        raise ValueError
+                finally:
+                    if child.returncode is None:
+                        with suppress(ProcessLookupError):
+                            os.killpg(child.pid, signal.SIGKILL)
+                        await child.communicate()
 
-            root = Path.home() / ".cache" / "orrery" / "voice"
-            deadline = loop.time() + IDLE_SECONDS
-            await ws.send_json({"tts": "ready", "epoch": epoch})
+                root = Path.home() / ".cache" / "orrery" / "voice"
+                deadline = loop.time() + IDLE_SECONDS
+                await ws.send_json({"tts": "ready", "epoch": epoch})
 
-            def next_clip():
-                sentence = next(remaining, None)
-                if sentence is not None:
-                    return asyncio.create_task(voice_tts.synthesize(root, cwd, snapshot, sentence, speaker))
+                def next_clip():
+                    sentence = next(remaining, None)
+                    if sentence is not None:
+                        return asyncio.create_task(voice_tts.synthesize(root, cwd, snapshot, sentence, speaker))
 
-            remaining, owner = iter(()), None
-            while True:
-                generation, text, key = await speech_input.get()
-                if generation != turns.generation:
-                    continue
-                if text is not None:
-                    await cancel_synthesis()
+                remaining, owner = iter(()), None
+                while True:
+                    generation, text, key = await speech_input.get()
                     if generation != turns.generation:
                         continue
-                    remaining = voice_tts.sentences(text)
-                    owner, speaker = generation, key
+                    if text is not None:
+                        await cancel_synthesis()
+                        if generation != turns.generation:
+                            continue
+                        remaining = voice_tts.sentences(text)
+                        owner, speaker = generation, key
+                        synthesis = next_clip()
+                    elif owner != generation:
+                        continue
+                    if synthesis is None:
+                        await ws.send_json({"tts": "end", "generation": generation})
+                        continue
+                    try:
+                        audio = await synthesis
+                    except asyncio.CancelledError:
+                        if generation == turns.generation or speech_task is None:
+                            raise
+                        continue
+                    except Exception:
+                        if generation == turns.generation:
+                            raise
+                        continue
+                    finally:
+                        synthesis = None
+                    if generation != turns.generation:
+                        continue
+                    # Prepare just one sentence while the client plays this one.
+                    # Delivery still waits for tts:next from the same generation.
                     synthesis = next_clip()
-                elif owner != generation:
-                    continue
-                if synthesis is None:
-                    await ws.send_json({"tts": "end", "generation": generation})
-                    continue
-                try:
-                    audio = await synthesis
-                except asyncio.CancelledError:
-                    if generation == turns.generation or speech_task is None:
-                        raise
-                    continue
-                except Exception:
-                    if generation == turns.generation:
-                        raise
-                    continue
-                finally:
-                    synthesis = None
-                if generation != turns.generation:
-                    continue
-                # Prepare just one sentence while the client plays this one.
-                # Delivery still waits for tts:next from the same generation.
-                synthesis = next_clip()
-                # A worklet summary can trail the next clip by one message.
-                summaries_due = min(2, summaries_due + 1)
-                await ws.send_bytes(generation.to_bytes(4, "big") + audio)
+                    # A worklet summary can trail the next clip by one message.
+                    summaries_due = min(2, summaries_due + 1)
+                    await ws.send_bytes(generation.to_bytes(4, "big") + audio)
 
-    async def supervise(epoch):
-        nonlocal deadline
-        try:
-            await speech(epoch)
-        except Exception:
-            deadline = loop.time() + IDLE_SECONDS
-            await ws.send_json({"tts": "failed", "epoch": epoch})
-        finally:
-            await cancel_synthesis()
-
-    async def stop_speech():
-        nonlocal speech_task, deadline
-        if speech_task:
-            task, speech_task = speech_task, None
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-            deadline = loop.time() + IDLE_SECONDS
-        if not speech_input.empty():
-            speech_input.get_nowait()
-
-    async def capture():
-        nonlocal deadline, awaiting_install, speech_task, summaries_due
-        paused = False
-        async for message in ws:
-            if message.type == WSMsgType.TEXT:
-                if remote and message.data in ("install", "tts:install"):
-                    return
-                if message.data == "install" and awaiting_install:
-                    awaiting_install = False
-                    process.stdin.write(b"install\n")
-                elif ready and message.data == "tts:on" and not speech_task:
-                    speech_task = asyncio.create_task(supervise(turns.generation))
-                elif message.data == "tts:off":
-                    await stop_speech()
-                elif speech_task and message.data == "tts:install":
-                    speech_input.put_nowait(message.data)
-                elif speech_task and paused and message.data.startswith("tts:say:"):
-                    key, _, text = message.data[8:].partition(":")
-                    if key not in voice_tts.VOICES:
-                        return
-                    if not text or len(text.encode("utf-16-le")) > 3600:
-                        return
-                    speech_input.put_nowait((turns.generation, text, key))
-                elif speech_task and paused and message.data == "tts:next":
-                    speech_input.put_nowait((turns.generation, None, None))
-                elif message.data in ("playback", "barge_in", "playback_end"):
-                    paused = message.data == "playback"
-                    turns.reset()
-                    await cancel_synthesis()
-                    if not speech_input.empty():
-                        speech_input.get_nowait()
-                elif message.data in ("language:ja", "language:en", "language:auto"):
-                    turns.language = message.data.split(":")[1]
-                elif message.data.startswith("metrics:"):
-                    if not summaries_due or not log_playback(message.data):
-                        return
-                    summaries_due -= 1
-                elif message.data == "reply":
-                    deadline = loop.time() + IDLE_SECONDS
-                else:
-                    return
-                continue
-            if message.type != WSMsgType.BINARY or len(message.data) != 641:
-                return
-            if not ready or paused:
-                continue
-            voiced, frame = message.data[0], message.data[1:]
-            if voiced:
+        async def supervise(epoch):
+            nonlocal deadline
+            try:
+                await speech(epoch)
+            except Exception:
                 deadline = loop.time() + IDLE_SECONDS
-            turns.add(bool(voiced), frame)
-            if turns.queue:
-                await flush()
+                await ws.send_json({"tts": "failed", "epoch": epoch})
+            finally:
+                await cancel_synthesis()
 
-    async def idle():
-        while (remaining := deadline - loop.time()) > 0:
-            # Setup may finish early and shorten a long download deadline.
-            await asyncio.sleep(min(remaining, IDLE_SECONDS))
-        await ws.send_json({"error": "Voice closed after thirty minutes of inactivity."})
+        async def stop_speech():
+            nonlocal speech_task, deadline
+            if speech_task:
+                task, speech_task = speech_task, None
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                deadline = loop.time() + IDLE_SECONDS
+            if not speech_input.empty():
+                speech_input.get_nowait()
 
-    tasks = [asyncio.create_task(fn()) for fn in (capture, results, idle)]
-    try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        async def capture():
+            nonlocal deadline, awaiting_install, speech_task, summaries_due
+            paused = False
+            async for message in ws:
+                if message.type == WSMsgType.TEXT:
+                    if remote and message.data in ("install", "tts:install"):
+                        return
+                    if message.data == "install" and awaiting_install:
+                        awaiting_install = False
+                        process.stdin.write(b"install\n")
+                    elif ready and message.data == "tts:on" and not speech_task:
+                        speech_task = asyncio.create_task(supervise(turns.generation))
+                    elif message.data == "tts:off":
+                        await stop_speech()
+                    elif speech_task and message.data == "tts:install":
+                        speech_input.put_nowait(message.data)
+                    elif speech_task and paused and message.data.startswith("tts:say:"):
+                        key, _, text = message.data[8:].partition(":")
+                        if key not in voice_tts.VOICES:
+                            return
+                        if not text or len(text.encode("utf-16-le")) > 3600:
+                            return
+                        speech_input.put_nowait((turns.generation, text, key))
+                    elif speech_task and paused and message.data == "tts:next":
+                        speech_input.put_nowait((turns.generation, None, None))
+                    elif message.data in ("playback", "barge_in", "playback_end"):
+                        paused = message.data == "playback"
+                        turns.reset()
+                        await cancel_synthesis()
+                        if not speech_input.empty():
+                            speech_input.get_nowait()
+                    elif message.data in ("language:ja", "language:en", "language:auto"):
+                        turns.language = message.data.split(":")[1]
+                    elif message.data.startswith("metrics:"):
+                        if not summaries_due or not log_playback(message.data):
+                            return
+                        summaries_due -= 1
+                    elif message.data == "reply":
+                        deadline = loop.time() + IDLE_SECONDS
+                    else:
+                        return
+                    continue
+                if message.type != WSMsgType.BINARY or len(message.data) != 641:
+                    return
+                if not ready or paused:
+                    continue
+                voiced, frame = message.data[0], message.data[1:]
+                if voiced:
+                    deadline = loop.time() + IDLE_SECONDS
+                turns.add(bool(voiced), frame)
+                if turns.queue:
+                    await flush()
+
+        async def idle():
+            while (remaining := deadline - loop.time()) > 0:
+                # Setup may finish early and shorten a long download deadline.
+                await asyncio.sleep(min(remaining, IDLE_SECONDS))
+            await ws.send_json({"error": "Voice closed after thirty minutes of inactivity."})
+
+        tasks = [asyncio.create_task(fn()) for fn in (capture, results, idle)]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await stop_speech()
     finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        await stop_speech()
-        if (supports_standby and not cpu and not remote and not failed and not drain_failed
-                and not turns.worker_busy and process.returncode is None and gateway is not None):
-            await gateway.park_standby(process, profile, details)
-        else:
-            await _kill_process(process)
+        if process is not None:
+            parked = False
+            can_park = (use_standby and supports_standby and not failed and not drain_failed
+                        and not stale and not turns.worker_busy and process.returncode is None)
+            if can_park:
+                parked = await gateway.park_standby(process, profile, details)
+            else:
+                if gateway is not None:
+                    gateway.discard_active(process)
+                await _kill_process(process)
+            if use_standby and not parked and not stale and not failed and not gateway._closing:
+                gateway.schedule_warm()
         await ws.close()
