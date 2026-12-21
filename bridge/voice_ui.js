@@ -23,8 +23,23 @@
   let live=null;
   const auto=el('Auto');
   const machineKey='oc-voice-machine',machine=el('Machine'),availability=el('Availability');
-  let destination='';
+  const modelKey='oc-voice-model',modelSelect=el('Model');
+  let destination='',modelChoice='auto';
   try{destination=localStorage.getItem(machineKey)||'';}catch{}
+  try{
+    const savedModel=localStorage.getItem(modelKey);
+    if(savedModel==='whisper'||savedModel==='kanaria')modelChoice=savedModel;
+  }catch{}
+  if(modelSelect){
+    modelSelect.value=modelChoice;
+    modelSelect.onchange=()=>{
+      const next=modelSelect.value==='whisper'||modelSelect.value==='kanaria'?modelSelect.value:'auto';
+      if(next===modelChoice)return;
+      if(live||!setup.hidden)close();
+      modelChoice=next;
+      try{localStorage.setItem(modelKey,modelChoice);}catch{}
+    };
+  }
 
   function voiceURL(name,action){
     return 'ws://'+location.host+'/telemetry/peer-relay/'+encodeURIComponent(name)+'/voice/'+action;
@@ -152,7 +167,9 @@
       ['JA / EN transcription · '+info.profile,info.repo+' · '+size+' GB · '+info.license],
       ['Hugging Face revision',info.revision],
       ...(info.japanese?[['JA transcription · '+info.profile,
-        info.japanese.repo+' · '+(info.japanese.size/1e9).toFixed(3)+' GB · '+info.japanese.license+'\n'+info.japanese.revision+'\n'+info.japanese.model]]:[]),
+        info.japanese.repo+' · '+(info.japanese.size/1e9).toFixed(3)+' GB · '+info.japanese.license+'\n'+info.japanese.revision+'\n'+info.japanese.model
+        +(info.japanese.packages?'\n'+info.japanese.packages.join(' · '):'')
+        +(info.japanese.venv?'\n'+info.japanese.venv:'')]]:[]),
       ...(info.speech||[]).map(m=>[m.name+' · '+m.purpose,
         (m.size/1e6).toFixed(2)+' MB · '+m.license+'\n'+m.repo+'\n'+m.revision+'\n'+m.path]),
       ...(info.english?[['English speech · '+info.english.join(' · '),info.english_env]]:[]),
@@ -1004,8 +1021,12 @@
       stage='worklet';
       const node=session.node=new AudioWorkletNode(context,'voice-capture');
       stage='connection';
+      const params=new URLSearchParams();
+      if(cpu)params.set('profile','CPU-Light');
+      if(modelChoice!=='auto')params.set('model',modelChoice);
+      const query=params.toString();
       const ws=session.ws=new WebSocket(session.machine?voiceURL(session.machine,'ws'):
-        'ws://'+location.host+'/voice/ws'+(cpu?'?profile=CPU-Light':''));
+        'ws://'+location.host+'/voice/ws'+(query?'?'+query:''));
       function unavailable(reason){
         if(live!==session)return;
         if(!session.machine)return close(reason);

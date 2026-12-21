@@ -53,7 +53,7 @@ INVENTORY = {
     "usage": ["Usage providers"],
     "protected-folders": ["Protected folders", "Folder path", "Check a folder", "Add a folder"],
     "terminal": ["Selected pane actions", "Auto shrink in split", "Composer send options"],
-    "orrery": ["Context rotation dry run", "Context rotation threshold (%)", "Voice machine"],
+    "orrery": ["Context rotation dry run", "Context rotation threshold (%)", "Voice machine", "Voice recognition model"],
     "experimental": ["Efficient file reads and edits"],
 }
 RAIL_READY = "document.querySelectorAll('.settings-rail-item').length===11"

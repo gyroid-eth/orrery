@@ -3065,3 +3065,90 @@ def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
     assert transcribe_rt(pcm, "ja", 20) == "whisper"
     assert calls == [("whisper", "ja"), ("whisper", "ja")]
 
+
+@pytest.mark.parametrize("profile", ["MLX", "CUDA", "CPU-Light"])
+@pytest.mark.parametrize("choice", ["auto", "whisper", "kanaria"])
+@pytest.mark.parametrize("language", ["ja", "en", "auto"])
+def test_voice_model_matrix(tmp_path, monkeypatch, profile, choice, language):
+    import types
+
+    expected_kanaria = language == "ja" and choice != "whisper" and (
+        choice == "kanaria" or profile == "CPU-Light")
+    assert voice_profiles.use_kanaria(profile, choice, language) is expected_kanaria
+
+    monkeypatch.setattr(voice_profiles, "ROOT", tmp_path / "voice")
+    details = voice_profiles.details(profile, choice)
+    if profile == "CPU-Light" or choice == "kanaria":
+        assert details["japanese"]["repo"] == "Parakeet-Inc/kanaria"
+        if profile != "CPU-Light":
+            assert "sherpa-onnx==2.0.4" in details["japanese"]["packages"]
+            assert "venv-Kanaria-" in details["japanese"]["venv"]
+    else:
+        assert "japanese" not in details
+
+    calls = []
+    if profile == "MLX":
+        monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(
+            transcribe=lambda *a, **kw: (calls.append(("whisper", kw.get("language")))
+                                         or {"segments": [{"text": "whisper", "no_speech_prob": 0.0}]})))
+    else:
+        class FakeWhisper:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def transcribe(self, samples, **kwargs):
+                calls.append(("whisper", kwargs.get("language")))
+                return [types.SimpleNamespace(text="whisper", no_speech_prob=0.0)], None
+
+        monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeWhisper))
+
+    monkeypatch.setattr(voice_profiles, "kanaria_recognizer",
+                        lambda: (lambda s: (calls.append(("kanaria", "ja")) or "kanaria")))
+    monkeypatch.setattr(voice_profiles, "kanaria_helper",
+                        lambda: (lambda p: (calls.append(("kanaria-helper", "ja")) or "kanaria")))
+    transcribe = voice_profiles.recognizer(profile, choice)
+    result = transcribe(b"\x01\x00" * 1600, language, 20)
+    if expected_kanaria:
+        assert result == "kanaria"
+        expected_backend = "kanaria" if profile == "CPU-Light" else "kanaria-helper"
+        assert calls == [(expected_backend, "ja")]
+    else:
+        assert result == "whisper"
+        assert calls == [("whisper", None if language == "auto" else language)]
+
+
+def test_kanaria_install_on_cuda_and_ui_selector(tmp_path, monkeypatch):
+    root = tmp_path / "voice"
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    body = b"cuda-model"
+    ja_body = b"kanaria-model"
+    monkeypatch.setitem(voice_profiles.MANIFEST, "CUDA", ("fixture/cuda", "r1", {
+        "data": (len(body), hashlib.sha256(body).hexdigest())}))
+    monkeypatch.setitem(voice_profiles.MANIFEST, voice_profiles.KANARIA, ("fixture/kanaria", "r2", {
+        "encoder.q8.onnx": (len(ja_body), hashlib.sha256(ja_body).hexdigest())}))
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
+                        lambda url, timeout=45: io.BytesIO(ja_body if "kanaria" in url else body))
+    built = []
+
+    def build(folder, selected, progress):
+        built.append(selected)
+        folder.mkdir(mode=0o700)
+        (folder / ".packages").write_bytes(voice_setup.fingerprint(selected))
+        (folder / ".packages").chmod(0o600)
+
+    monkeypatch.setattr(voice_setup, "build", build)
+    monkeypatch.setattr(voice_setup, "static_check", lambda _, p: voice_setup.fingerprint(p))
+    events = []
+    monkeypatch.setattr(voice_profiles, "emit", lambda **kw: events.append(kw))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    assert voice_profiles.provision("CUDA", True, "kanaria")
+    assert built == ["CUDA", voice_profiles.KANARIA]
+    assert any(e.get("install") == "4 GB + 350 MB" for e in events)
+    assert (root / voice_profiles.KANARIA / "encoder.q8.onnx").read_bytes() == ja_body
+    # Second launch with both present does not prompt for install again.
+    events.clear()
+    built.clear()
+    assert voice_profiles.provision("CUDA", True, "kanaria")
+    assert built == [] and not any("install" in e for e in events)
+
+

@@ -228,7 +228,10 @@ class Gateway:
             elif relay_url:
                 await voice_peer.relay(ws, relay_url)
             else:
-                await session(ws, cpu=request.query.get("profile") == "CPU-Light")
+                model_choice = request.query.get("model", "auto")
+                if model_choice not in ("auto", "whisper", "kanaria"):
+                    model_choice = "auto"
+                await session(ws, cpu=request.query.get("profile") == "CPU-Light", model=model_choice)
         finally:
             self.busy = False
         return ws
@@ -242,8 +245,10 @@ class Gateway:
         return site == origin and expiry > time.monotonic()
 
 
-async def session(ws, *, cpu=False, remote=False):
+async def session(ws, *, cpu=False, remote=False, model="auto"):
     args = ["--profile", "CPU-Light"] if cpu else []
+    if not remote and model in ("whisper", "kanaria"):
+        args.extend(["--model", model])
     process = await asyncio.create_subprocess_exec(
         sys.executable, str(Path(__file__).with_name("voice_profiles.py")), "launch", *args, start_new_session=True,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
