@@ -195,7 +195,7 @@ def test_every_settings_item_is_still_here():
             source = blocks[block]
         for item in items:
             assert item in source, (block, item)
-    assert sum(len(items) for items in INVENTORY.values()) == 37
+    assert sum(len(items) for items in INVENTORY.values()) == 38
 
 
 
@@ -260,7 +260,7 @@ def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
     assert counts == {"text-size": 4, "appearance": 9, "browser": 2, "phone": 0, "usage": 0,
-                      "protected-folders": 1, "terminal": 3, "orrery": 3, "connections": 0, "experimental": 1}
+                      "protected-folders": 1, "terminal": 3, "orrery": 4, "connections": 0, "experimental": 1}
 
 
 @pytest.mark.parametrize("cockpit", [False, "reply-demo"], indirect=True)

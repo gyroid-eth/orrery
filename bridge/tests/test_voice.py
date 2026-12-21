@@ -3044,6 +3044,21 @@ def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
     assert called_build == []
     assert any("using Whisper" in e.get("progress", "") for e in events)
 
+    # Explicit CLI `install --model kanaria` must fail (re-raise) on invalid venv or bad hash.
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        voice_profiles.main(["install", "--profile", "CPU-Light", "--model", "kanaria"])
+    ja_folder.chmod(0o700)
+    bad_ja = root / voice_profiles.KANARIA
+    bad_ja.mkdir(mode=0o700)
+    (bad_ja / "encoder.q8.onnx").write_bytes(b"corrupt")
+    (bad_ja / "encoder.q8.onnx").chmod(0o600)
+    (bad_ja / ".revision").write_text("r2")
+    (bad_ja / ".revision").chmod(0o600)
+    with pytest.raises(voice_profiles.UnsafeCache):
+        voice_profiles.main(["install", "--profile", "CPU-Light", "--model", "kanaria"])
+    import shutil
+    shutil.rmtree(bad_ja)
+
     # Worker/helper must NEVER call urlopen when Kanaria is missing.
     calls = []
     fake_seg = types.SimpleNamespace(text="whisper", no_speech_prob=0.0)

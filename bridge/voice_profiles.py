@@ -338,7 +338,7 @@ class InstallTimeout(TimeoutError):
     """Raised when the CLI installation deadline expires."""
 
 
-def provision(profile, interactive, model_choice="auto"):
+def provision(profile, interactive, model_choice="auto", *, remote=False):
     folder = setup.environment(ROOT, profile)
     want_ja_env = use_kanaria(profile, model_choice, "ja")
     ja_folder = setup.environment(ROOT, KANARIA) if want_ja_env else None
@@ -369,6 +369,8 @@ def provision(profile, interactive, model_choice="auto"):
             except InstallTimeout:
                 raise
             except Exception as exc:
+                if not interactive and model_choice == "kanaria":
+                    raise
                 ja_invalid = True
                 progress(f"Japanese model unavailable ({type(exc).__name__}) · using Whisper")
 
@@ -390,7 +392,7 @@ def provision(profile, interactive, model_choice="auto"):
             progress(f"Japanese model unavailable ({type(exc).__name__}) · using Whisper")
 
     need_main = not present or not installed
-    need_ja = want_ja_env and not ja_invalid and (not ja_present or not ja_installed)
+    need_ja = want_ja_env and not remote and not ja_invalid and (not ja_present or not ja_installed)
     if need_main or need_ja:
         if interactive:
             if need_main and need_ja:
@@ -417,9 +419,9 @@ def provision(profile, interactive, model_choice="auto"):
     return True
 
 
-def launch(profile, model_choice="auto"):
+def launch(profile, model_choice="auto", *, remote=False):
     try:
-        prepared = provision(profile, True, model_choice)
+        prepared = provision(profile, True, model_choice, remote=remote)
     except setup.AcceleratorLoadError:
         emit(restart_cpu=True)
         return
@@ -472,6 +474,7 @@ def main(argv=None):
     parser.add_argument("action", choices=["install", "launch", "worker", "kanaria-worker"])
     parser.add_argument("--profile", choices=PROFILES)
     parser.add_argument("--model", choices=MODEL_CHOICES, default="auto")
+    parser.add_argument("--remote", action="store_true")
     args = parser.parse_args(argv)
     profile = args.profile or detect()
     old = os.umask(0o077)
@@ -486,7 +489,7 @@ def main(argv=None):
                 signal.signal(signal.SIGALRM, previous)
             print(ROOT / profile)
         elif args.action == "launch":
-            launch(profile, args.model)
+            launch(profile, args.model, remote=args.remote)
         elif args.action == "kanaria-worker":
             kanaria_worker()
         else:
