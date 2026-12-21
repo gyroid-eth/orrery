@@ -477,13 +477,20 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
           step(mode, makeSnap([wslA], [msg('old-3', mac, wslA, oldSec), msg('old-4', mac, wslA, oldSec), msg('new-2', mac, wslA, freshSec)])).length,
         ];
 
-        // 3c. Connected peer's messages transiently drop to [] while agent stays -> same IDs return: [0, 0, 0, 1].
+        // 3c. Connected peer's messages transiently drop to [] or partially drop while agent stays -> same IDs return: [0, 0, 0, 1].
         resetPeerDeliveryTracking();
         const flapConnected = [
           step(mode, makeSnap([wslA], [msg('f1', mac, wslA, oldSec), msg('f2', mac, wslA, oldSec)])).length,
           step(mode, makeSnap([wslA], [])).length,
           step(mode, makeSnap([wslA], [msg('f1', mac, wslA, oldSec), msg('f2', mac, wslA, oldSec)])).length,
           step(mode, makeSnap([wslA], [msg('f1', mac, wslA, oldSec), msg('f2', mac, wslA, oldSec), msg('f3', mac, wslA, freshSec)])).length,
+        ];
+        resetPeerDeliveryTracking();
+        const partialFlapConnected = [
+          step(mode, makeSnap([wslA], [msg('p-stay', mac, wslA, oldSec), msg('p1', mac, wslA, oldSec), msg('p2', mac, wslA, oldSec)])).length,
+          step(mode, makeSnap([wslA], [msg('p-stay', mac, wslA, oldSec)])).length,
+          step(mode, makeSnap([wslA], [msg('p-stay', mac, wslA, oldSec), msg('p1', mac, wslA, oldSec), msg('p2', mac, wslA, oldSec)])).length,
+          step(mode, makeSnap([wslA], [msg('p-stay', mac, wslA, oldSec), msg('p1', mac, wslA, oldSec), msg('p2', mac, wslA, oldSec), msg('p3', mac, wslA, freshSec)])).length,
         ];
 
         // 4. Multi-peer: only wsl-a drops & returns while wsl-b gets a new delivery in the same snapshot.
@@ -519,6 +526,7 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
           restartLocalFirst,
           restartEmptyMsgsFirst,
           flapConnected,
+          partialFlapConnected,
           partialReturn,
           burst8: burst8.length,
           skew95: skew95.length,
@@ -543,6 +551,7 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
         "restartLocalFirst": [0, 0, 1],
         "restartEmptyMsgsFirst": [0, 0, 1],
         "flapConnected": [0, 0, 0, 1],
+        "partialFlapConnected": [0, 0, 0, 1],
         "partialReturn": ["b-new"],
         "burst8": 8,
         "skew95": 1,

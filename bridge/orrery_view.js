@@ -6201,11 +6201,24 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null,remoteMa
       }
     }
   }
-  const nextIdsByMachine=new Map(currentIdsByMachine);
-  if(prevIdsByMachine&&remoteMachines){
-    // Retain seen IDs when a still-connected machine transiently sends no messages.
-    for(const [mid,ids] of prevIdsByMachine){
-      if(!nextIdsByMachine.has(mid)&&remoteMachines.has(mid))nextIdsByMachine.set(mid,ids);
+  const nextIdsByMachine=new Map();
+  if(remoteMachines){
+    for(const mid of remoteMachines){
+      const current=currentIdsByMachine.get(mid);
+      const prev=prevIdsByMachine?.get(mid);
+      if(!current&&!prev)continue;
+      // Retain previously seen IDs across full or partial message-list drops
+      // while this machine remains connected; drop them once it disconnects.
+      const merged=new Set(prev);
+      if(current)for(const id of current)merged.add(id);
+      const cap=Math.max(1000,current?current.size:0);
+      if(current&&merged.size>cap){
+        for(const id of merged){
+          if(merged.size<=cap)break;
+          if(!current.has(id))merged.delete(id);
+        }
+      }
+      nextIdsByMachine.set(mid,merged);
     }
   }
   peerSeenIdsByMachine=nextIdsByMachine;
