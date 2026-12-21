@@ -1,17 +1,23 @@
 """Optional offline speech recognizer. Run this file with 'install' to prefetch."""
 import argparse
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import hashlib
+import io
+import itertools
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import signal
+import stat
 import tempfile
 import subprocess
 import sys
 import urllib.request
+import wave
 
 import voice_setup as setup
 import voice_tts
@@ -177,6 +183,103 @@ def recognition_options(language, voiced):
             "initial_prompt": prompt if voiced >= 12 else None}
 
 
+CAPTURE_LIMIT = 50
+_CAPTURE_SEQ = itertools.count(1)
+_CAPTURE_NAME = re.compile(r"^\d{8}T\d{6}_\d{6}Z-\d+-\d{6}$")
+
+
+def capture_dir():
+    """Return ROOT/capture as a verified dir_fd when opted in, else None."""
+    try:
+        dir_fd = os.open(ROOT / "capture", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(dir_fd)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            os.close(dir_fd)
+            return None
+        return dir_fd
+    except OSError:
+        os.close(dir_fd)
+        return None
+
+
+def _write_private(dir_fd, name, data):
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as out:
+            fd = -1
+            out.write(data)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _save_capture(pcm, language, voiced, options, text, *, engine, profile):
+    dir_fd = capture_dir()
+    if dir_fd is None:
+        return
+    try:
+        stamp = datetime.now(timezone.utc)
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(16000)
+            wav.writeframes(pcm)
+        model_key = KANARIA if engine == "kanaria" else profile
+        meta = {
+            "timestamp": stamp.isoformat(timespec="milliseconds"),
+            "profile": profile,
+            "engine": engine,
+            "model": MANIFEST.get(model_key, (model_key,))[0],
+            "host": platform.node(),
+            "platform": f"{platform.system()} {platform.machine()}",
+            "language": options.get("language"),
+            "requested_language": language,
+            "voiced": voiced,
+            "initial_prompt": options.get("initial_prompt"),
+            "duration_s": round(len(pcm) / 32000, 3),
+            "bytes": len(pcm),
+            "text": text,
+        }
+        payload = json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8")
+        for _ in range(100):
+            stem = f"{stamp.strftime('%Y%m%dT%H%M%S_%fZ')}-{os.getpid()}-{next(_CAPTURE_SEQ):06d}"
+            wav_name, json_name = f"{stem}.wav", f"{stem}.json"
+            try:
+                _write_private(dir_fd, wav_name, buf.getvalue())
+                try:
+                    _write_private(dir_fd, json_name, payload)
+                except BaseException:
+                    try:
+                        os.unlink(wav_name, dir_fd=dir_fd)
+                    except OSError:
+                        pass
+                    raise
+                break
+            except FileExistsError:
+                continue
+        else:
+            return
+        stems = sorted(
+            name[:-5] for name in os.listdir(dir_fd)
+            if name.endswith(".json") and _CAPTURE_NAME.fullmatch(name[:-5])
+        )
+        for old in stems[:-CAPTURE_LIMIT]:
+            for ext in (".wav", ".json"):
+                try:
+                    os.unlink(f"{old}{ext}", dir_fd=dir_fd)
+                except FileNotFoundError:
+                    pass
+    except OSError:
+        return
+    finally:
+        os.close(dir_fd)
+
+
 def transcript(segments, voiced):
     parts = []
     for segment in segments:
@@ -325,11 +428,18 @@ def recognizer(profile, model_choice="auto"):
             try:
                 if kanaria is None:
                     kanaria = kanaria_helper()
-                return kanaria(pcm)
+                text = kanaria(pcm)
             except Exception:
                 # Missing, corrupt or failing Kanaria falls back to the profile's Whisper model.
                 kanaria = False
-        return transcript(recognize(samples, recognition_options(language, voiced)), voiced)
+            else:
+                _save_capture(pcm, language, voiced, {"language": "ja", "initial_prompt": None},
+                              text, engine="kanaria", profile=profile)
+                return text
+        options = recognition_options(language, voiced)
+        text = transcript(recognize(samples, options), voiced)
+        _save_capture(pcm, language, voiced, options, text, engine="whisper", profile=profile)
+        return text
 
     def unload_all():
         nonlocal kanaria
