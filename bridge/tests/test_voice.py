@@ -1298,6 +1298,7 @@ def test_cpu_restart_is_explicit(monkeypatch, profile, stage):
             raise voice_profiles.UnsafeCache()
         raise MemoryError
     monkeypatch.setattr(voice_profiles, "recognizer", broken if stage == "load" else lambda *_: broken)
+    monkeypatch.setattr(voice_profiles, "_verified_snapshot", lambda _: ((), b""))
     if stage == "unsafe":
         with pytest.raises(voice_profiles.UnsafeCache):
             voice_profiles.worker(profile)
@@ -1524,7 +1525,7 @@ def test_speech_install_checks(tmp_path, monkeypatch, failure):
     def pin(data):
         return len(data), hashlib.sha256(data).hexdigest()
 
-    monkeypatch.setattr(voice_setup, "installed", lambda *_: True)
+    monkeypatch.setattr(voice_setup, "installed", lambda *_, **__: True)
     monkeypatch.setattr(voice_setup, "environment", lambda root, _: root / "Phonon")
     archive = io.BytesIO()
     executable = b"runtime"
@@ -1714,7 +1715,7 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
             return child
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
-        assert voice_gateway.IDLE_SECONDS == 300
+        assert voice_gateway.IDLE_SECONDS == 1800
         monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 2)
         async with TestClient(TestServer(app)) as client:
             headers = {"Origin": str(client.make_url("/")).rstrip("/")}
@@ -2969,6 +2970,500 @@ def test_converse_claude_atomic_rewrite_resyncs_and_fails_closed_on_bounds():
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
 
 
+def _setup_worker_fixture(tmp_path, monkeypatch, profile):
+    root = tmp_path / "cache"
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    body = b"model-bytes"
+    monkeypatch.setitem(voice_profiles.MANIFEST, profile, ("fixture", "rev1", {
+        "data": (len(body), hashlib.sha256(body).hexdigest())}))
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(body))
+    target = voice_profiles.install(profile)
+    env_dir = voice_setup.environment(root, profile)
+    site = make_environment(env_dir) if profile == "CPU-Light" else None
+    if site is None:
+        env_dir.mkdir(mode=0o700, parents=True)
+        site = env_dir / "lib" / ("python" + voice_setup.VERSION) / "site-packages"
+        site.mkdir(mode=0o700, parents=True)
+    subdep = site / "subdep"
+    subdep.mkdir(mode=0o700)
+    lib = subdep / "helper.so"
+    lib.write_bytes(b"v1")
+    lib.chmod(0o600)
+    return root, target, env_dir, lib
+
+
+def _mock_recognizer_modules(monkeypatch, profile, events):
+    import types
+    numpy_mod = types.ModuleType("numpy")
+    numpy_mod.float32 = float
+    numpy_mod.frombuffer = lambda b, dtype=None: types.SimpleNamespace(astype=lambda _: b)
+    monkeypatch.setitem(sys.modules, "numpy", numpy_mod)
+    if profile == "MLX":
+        holder = types.SimpleNamespace(model=None, model_path=None)
+
+        def get_model(path, dtype):
+            events.append(("load", path))
+            holder.model = types.SimpleNamespace(parameters=lambda: {})
+
+        holder.get_model = get_model
+        mlx_core = types.SimpleNamespace(
+            float16="fp16", eval=lambda _: None,
+            clear_cache=lambda: events.append(("clear_cache", None)))
+        mlx_pkg = types.ModuleType("mlx")
+        mlx_pkg.core = mlx_core
+        mlx_transcribe = types.ModuleType("mlx_whisper.transcribe")
+        mlx_transcribe.ModelHolder = holder
+        mlx_whisper = types.ModuleType("mlx_whisper")
+        mlx_whisper.transcribe = lambda samples, path_or_hf_repo, **kw: {
+            "segments": [{"text": "ok", "no_speech_prob": 0.0}]}
+        monkeypatch.setitem(sys.modules, "mlx", mlx_pkg)
+        monkeypatch.setitem(sys.modules, "mlx.core", mlx_core)
+        monkeypatch.setitem(sys.modules, "mlx_whisper", mlx_whisper)
+        monkeypatch.setitem(sys.modules, "mlx_whisper.transcribe", mlx_transcribe)
+    else:
+        class FakeModel:
+            def __init__(self, path, device, compute_type, local_files_only):
+                events.append(("load", device, compute_type))
+
+            def transcribe(self, samples, **kw):
+                return [types.SimpleNamespace(text="ok", no_speech_prob=0.0)], None
+
+        fw = types.ModuleType("faster_whisper")
+        fw.WhisperModel = FakeModel
+        monkeypatch.setitem(sys.modules, "faster_whisper", fw)
+
+
+@pytest.mark.parametrize("tamper", ["model", "transitive_venv"])
+def test_worker_standby_detects_tamper_before_load(tmp_path, monkeypatch, capsys, tamper):
+    profile = "MLX"
+    _, target, _, lib = _setup_worker_fixture(tmp_path, monkeypatch, profile)
+    events = []
+    _mock_recognizer_modules(monkeypatch, profile, events)
+
+    class MutatingStdin:
+        def __init__(self):
+            self.step = 0
+
+        def readline(self):
+            self.step += 1
+            if self.step == 1:
+                if tamper == "model":
+                    (target / "data").write_bytes(b"tampered-bytes")
+                else:
+                    lib.write_bytes(b"tampered-so")
+                return b"warm\n"
+            return b""
+
+    monkeypatch.setattr(sys, "stdin", type("S", (), {"buffer": MutatingStdin()})())
+    voice_profiles.worker(profile)
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert lines == [{"ready": profile, "standby": True}, {"stale": profile}]
+    assert events == []
+
+
+def test_base_interpreter_compared_by_content_not_owner(tmp_path, monkeypatch):
+    profile = "CPU-Light"
+    folder = voice_setup.environment(tmp_path, profile)
+    make_environment(folder)
+    real_lstat = Path.lstat
+
+    def foreign_base_stat(path, *args, **kwargs):
+        info = real_lstat(path, *args, **kwargs)
+        if path == voice_setup.BASE:
+            # Simulate a root-owned system interpreter (e.g. /usr/bin/python).
+            return type("FakeStat", (), {k: (0 if k == "st_uid" else getattr(info, k)) for k in (
+                "st_mode", "st_ino", "st_dev", "st_nlink", "st_uid", "st_gid",
+                "st_size", "st_atime", "st_mtime", "st_ctime", "st_ctime_ns", "st_mtime_ns")})()
+        return info
+
+    monkeypatch.setattr(Path, "lstat", foreign_base_stat)
+    assert voice_setup.installed(folder, profile)
+
+
+@pytest.mark.parametrize("profile", ["MLX", "CUDA", "CPU-Light"])
+def test_worker_standby_warm_unload_all_profiles(tmp_path, monkeypatch, capsys, profile):
+    _setup_worker_fixture(tmp_path, monkeypatch, profile)
+    events = []
+    _mock_recognizer_modules(monkeypatch, profile, events)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"warm\nunload\nquit\n")))
+    voice_profiles.worker(profile)
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert lines == [
+        {"ready": profile, "standby": True},
+        {"warmed": profile},
+        {"unloaded": profile},
+    ]
+    assert events[0][0] == "load"
+    if profile == "MLX":
+        assert ("clear_cache", None) in events
+    elif profile == "CUDA":
+        assert events[0][1:] == ("cuda", "int8_float16")
+    else:
+        assert events[0][1:] == ("cpu", "int8")
+
+
+def test_gateway_standby_reuse_race_cancel_idle_and_isolation(monkeypatch):
+    async def run():
+        gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
+                                        orrery_backend.BackendActivity().prepare_websocket)
+        app = web.Application()
+        app.router.add_post("/voice/session", gateway.issue)
+        app.router.add_get("/voice/ws", gateway.connect)
+        app.on_shutdown.append(gateway.close)
+        children = []
+        mode = {"behavior": "normal"}
+        spawn = asyncio.create_subprocess_exec
+        import voice_peer
+        monkeypatch.setattr(voice_peer, "installed", lambda: {"profile": "MLX", "recognition": True, "speech": False})
+
+        async def fixture(*args, **kwargs):
+            prof = "CPU-Light" if "CPU-Light" in args else "MLX"
+            behavior = mode["behavior"]
+            script = f"""
+import json, sys, time
+prof = {prof!r}
+behavior = {behavior!r}
+print(json.dumps(dict(details=dict(profile=prof))), flush=True)
+if behavior == "slow_warm":
+    print(json.dumps(dict(progress="Checking voice setup")), flush=True)
+    time.sleep(0.25)
+    print(json.dumps(dict(loading=prof)), flush=True)
+    time.sleep(0.05)
+elif behavior == "hang_warm":
+    print(json.dumps(dict(progress="Checking voice setup")), flush=True)
+    time.sleep(10)
+print(json.dumps(dict(ready=prof, standby=True)), flush=True)
+for line in sys.stdin.buffer:
+    if line == b"warm\\n":
+        if behavior == "stale":
+            print(json.dumps(dict(stale=prof)), flush=True)
+            break
+        sys.stderr.write("WARM\\n"); sys.stderr.flush()
+        print(json.dumps(dict(warmed=prof)), flush=True)
+    elif line == b"unload\\n":
+        if behavior == "hang_unload":
+            time.sleep(10)
+        sys.stderr.write("UNLOAD\\n"); sys.stderr.flush()
+        print(json.dumps(dict(unloaded=prof)), flush=True)
+    elif line == b"quit\\n":
+        break
+"""
+            child = await spawn(sys.executable, "-u", "-c", script,
+                                stderr=asyncio.subprocess.PIPE, **kwargs)
+            children.append(child)
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
+        async with TestClient(TestServer(app)) as client:
+            headers = {"Origin": str(client.make_url("/")).rstrip("/")}
+
+            async def open_ws(query=""):
+                ticket = await (await client.post("/voice/session", headers=headers)).json()
+                ws = await client.ws_connect("/voice/ws" + query, headers=headers)
+                await ws.send_str(ticket["ticket"])
+                return ws
+
+            async def wait_standby():
+                for _ in range(100):
+                    if gateway._standby is not None:
+                        return
+                    await asyncio.sleep(0.01)
+                raise AssertionError("standby did not park")
+
+            # Launch race: session arriving during warm() receives progress/loading and shares the single worker.
+            mode["behavior"] = "slow_warm"
+            gateway.schedule_warm()
+            await asyncio.sleep(0.04)
+            ws1 = await open_ws()
+            seen = []
+            while True:
+                ev = await ws1.receive_json()
+                seen.append(next(iter(ev)))
+                if "ready" in ev:
+                    assert ev == {"ready": "MLX"}
+                    break
+            assert "progress" in seen and "loading" in seen
+            assert len(children) == 1
+            mode["behavior"] = "normal"
+            await ws1.close()
+            await wait_standby()
+            assert children[0].returncode is None
+
+            # Second session reuses standby with zero extra spawn.
+            ws2 = await open_ws()
+            assert "details" in await ws2.receive_json()
+            assert await ws2.receive_json() == {"ready": "MLX"}
+            assert len(children) == 1
+            await ws2.close()
+            await wait_standby()
+
+            # Client disconnecting while waiting for warm releases busy immediately; warm finishes into standby.
+            gateway._standby = None
+            await _kill_if_alive(children[0])
+            mode["behavior"] = "slow_warm"
+            gateway.schedule_warm()
+            await asyncio.sleep(0.04)
+            ws_drop = await open_ws()
+            ev_drop = await ws_drop.receive_json()
+            assert "details" in ev_drop or "progress" in ev_drop
+            await ws_drop.close()
+            for _ in range(50):
+                if not gateway.busy:
+                    break
+                await asyncio.sleep(0.01)
+            assert not gateway.busy
+            await wait_standby()
+            drop_standby = gateway._standby[0]
+            mode["behavior"] = "normal"
+
+            # Actual idle timeout sends the 30-min message, unloads, and returns to standby.
+            monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 0.2)
+            ws_idle = await open_ws()
+            assert "details" in await ws_idle.receive_json()
+            assert await ws_idle.receive_json() == {"ready": "MLX"}
+            err = await asyncio.wait_for(ws_idle.receive_json(), 2)
+            assert err == {"error": "Voice closed after thirty minutes of inactivity."}
+            await ws_idle.close()
+            await wait_standby()
+            monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 1800)
+
+            # Explicit CPU-Light and model!=auto leave standby untouched, track active, and kill on close.
+            ws_cpu = await open_ws("?profile=CPU-Light")
+            assert "details" in await ws_cpu.receive_json()
+            assert await ws_cpu.receive_json() == {"ready": "CPU-Light"}
+            cpu_proc = children[-1]
+            assert cpu_proc in gateway._active
+            await ws_cpu.close()
+            await asyncio.wait_for(cpu_proc.wait(), 2)
+
+            ws_kanaria = await open_ws("?model=kanaria")
+            assert "details" in await ws_kanaria.receive_json()
+            assert await ws_kanaria.receive_json() == {"ready": "MLX"}
+            kanaria_proc = children[-1]
+            assert kanaria_proc in gateway._active and kanaria_proc is not drop_standby
+            await ws_kanaria.close()
+            await asyncio.wait_for(kanaria_proc.wait(), 2)
+
+            # Stale cache on warm emits error, kills worker, does not recycle.
+            mode["behavior"] = "stale"
+            gateway._standby = None
+            await _kill_if_alive(drop_standby)
+            gateway._warm_task = None
+            ws_stale = await open_ws()
+            assert "details" in await ws_stale.receive_json()
+            assert await ws_stale.receive_json() == {"ready": "MLX"}
+            stale_child = children[-1]
+            assert "cache changed" in (await ws_stale.receive_json())["error"]
+            await ws_stale.close()
+            await asyncio.wait_for(stale_child.wait(), 2)
+            assert gateway._standby is None
+
+            # Deadline-boundary press: warm() times out cleanly, kills hung process, fallback launches once.
+            mode["behavior"] = "hang_warm"
+            monkeypatch.setattr(voice_gateway, "WARM_TIMEOUT_SECONDS", 0.25)
+            gateway.schedule_warm()
+            await asyncio.sleep(0.05)
+            ws_edge = await open_ws()
+            assert "details" in await ws_edge.receive_json()
+            assert "progress" in await ws_edge.receive_json()
+            hung_warm_proc = children[-1]
+            mode["behavior"] = "normal"
+            await asyncio.wait_for(hung_warm_proc.wait(), 2)
+            # Fallback launch delivers details + ready without leaving duplicate warm child alive.
+            while True:
+                ev = await asyncio.wait_for(ws_edge.receive_json(), 2)
+                if "ready" in ev:
+                    assert ev == {"ready": "MLX"}
+                    break
+            fallback_proc = children[-1]
+            assert fallback_proc is not hung_warm_proc
+            await ws_edge.close()
+            await wait_standby()
+            monkeypatch.setattr(voice_gateway, "WARM_TIMEOUT_SECONDS", 120)
+
+            # Slow unload (> UNLOAD_SECONDS) kills worker instead of hanging or recycling.
+            gateway._standby = None
+            await _kill_if_alive(fallback_proc)
+            gateway._warm_task = None
+            mode["behavior"] = "hang_unload"
+            monkeypatch.setattr(voice_gateway, "UNLOAD_SECONDS", 0.2)
+            ws_hang = await open_ws()
+            assert "details" in await ws_hang.receive_json()
+            assert await ws_hang.receive_json() == {"ready": "MLX"}
+            hung_proc = children[-1]
+            await ws_hang.close()
+            await asyncio.wait_for(hung_proc.wait(), 2)
+            assert not gateway._active
+
+            # Cancelling a borrowed model!=auto session via gateway.close() kills its active child cleanly.
+            mode["behavior"] = "normal"
+            monkeypatch.setattr(voice_gateway, "UNLOAD_SECONDS", 2)
+            ws_cancel = await open_ws("?model=kanaria")
+            assert "details" in await ws_cancel.receive_json()
+            assert await ws_cancel.receive_json() == {"ready": "MLX"}
+            assert len(gateway._active) == 1
+            cancel_proc = next(iter(gateway._active))
+            await gateway.close()
+            await asyncio.wait_for(cancel_proc.wait(), 2)
+            await ws_cancel.close()
+            assert not gateway._active and gateway._standby is None
+
+        # Shutdown cancels any re-warm and kills all children.
+        for child in children:
+            await asyncio.wait_for(child.wait(), 2)
+        stderr = (await children[0].stderr.read()).decode().splitlines()
+        assert stderr == ["WARM", "UNLOAD", "WARM", "UNLOAD"]
+
+    async def _kill_if_alive(proc):
+        await voice_gateway._kill_process(proc)
+
+    asyncio.run(asyncio.wait_for(run(), timeout=12))
+
+
+def test_gateway_press_during_uninstalled_check(monkeypatch):
+    async def run():
+        import threading
+        import voice_peer
+
+        entered = threading.Event()
+        release = threading.Event()
+
+        def slow_uninstalled():
+            entered.set()
+            release.wait(2)
+            return {"profile": "MLX", "recognition": False, "speech": False}
+
+        monkeypatch.setattr(voice_peer, "installed", slow_uninstalled)
+        gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
+                                        orrery_backend.BackendActivity().prepare_websocket)
+        app = web.Application()
+        app.router.add_post("/voice/session", gateway.issue)
+        app.router.add_get("/voice/ws", gateway.connect)
+        app.on_shutdown.append(gateway.close)
+        spawn = asyncio.create_subprocess_exec
+        children = []
+
+        async def fixture(*args, **kwargs):
+            script = 'import json; print(json.dumps({"install": "2.5 GB"}), flush=True)'
+            child = await spawn(sys.executable, "-u", "-c", script, **kwargs)
+            children.append(child)
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
+        async with TestClient(TestServer(app)) as client:
+            headers = {"Origin": str(client.make_url("/")).rstrip("/")}
+            gateway.schedule_warm()
+            assert await asyncio.to_thread(entered.wait, 2)
+            ticket = await (await client.post("/voice/session", headers=headers)).json()
+            ws = await client.ws_connect("/voice/ws", headers=headers)
+            await ws.send_str(ticket["ticket"])
+            # Progress arrives immediately even before installed() finishes.
+            assert await asyncio.wait_for(ws.receive_json(), 1) == {"progress": "Checking voice setup"}
+            release.set()
+            # Early return from installed() still notifies waiter so install prompt launches.
+            assert await asyncio.wait_for(ws.receive_json(), 2) == {"install": "2.5 GB"}
+            await ws.close()
+        for child in children:
+            await asyncio.wait_for(child.wait(), 2)
+
+    asyncio.run(asyncio.wait_for(run(), timeout=8))
+
+
+@pytest.mark.parametrize("state", ["prompt", "declined", "installed", "english", "cuda", "no_standby"])
+def test_cpu_light_ja_kanaria_prompt_bypasses_standby(tmp_path, monkeypatch, state):
+    async def run():
+        import voice_peer
+
+        root = tmp_path / "voice"
+        root.mkdir(mode=0o700)
+        monkeypatch.setattr(voice_profiles, "ROOT", root)
+        profile = "CUDA" if state == "cuda" else "CPU-Light"
+        detect_calls = []
+        monkeypatch.setattr(voice_profiles, "detect",
+                            lambda: (detect_calls.append(1) or profile))
+        monkeypatch.setattr(voice_peer, "installed",
+                            lambda: {"profile": profile, "recognition": True, "speech": False})
+        if state == "declined":
+            (root / ".kanaria-declined").touch()
+        elif state == "installed":
+            k_model = root / voice_profiles.KANARIA
+            k_model.mkdir(mode=0o700)
+            (k_model / ".revision").write_text("rev")
+            k_env = voice_setup.environment(root, voice_profiles.KANARIA)
+            k_env.mkdir(mode=0o700)
+            (k_env / ".packages").write_bytes(b"ok")
+
+        gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
+                                        orrery_backend.BackendActivity().prepare_websocket)
+        app = web.Application()
+        app.router.add_post("/voice/session", gateway.issue)
+        app.router.add_get("/voice/ws", gateway.connect)
+        app.on_shutdown.append(gateway.close)
+        spawn = asyncio.create_subprocess_exec
+        children = []
+        cmds = []
+
+        async def fixture(*cmd, **kwargs):
+            cmds.append(cmd)
+            if "--remote" in cmd:
+                script = f"""
+import json, sys
+print(json.dumps({{"details": {{"profile": {profile!r}}}}}), flush=True)
+print(json.dumps({{"ready": {profile!r}, "standby": True}}), flush=True)
+for line in sys.stdin.buffer:
+    if line == b"warm\\n":
+        print(json.dumps({{"warmed": {profile!r}}}), flush=True)
+    elif line == b"unload\\n":
+        print(json.dumps({{"unloaded": {profile!r}}}), flush=True)
+    elif line == b"quit\\n":
+        break
+"""
+            else:
+                script = 'import json; print(json.dumps({"install": "350 MB", "optional": True}), flush=True)'
+            child = await spawn(sys.executable, "-u", "-c", script, **kwargs)
+            children.append(child)
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
+        async with TestClient(TestServer(app)) as client:
+            headers = {"Origin": str(client.make_url("/")).rstrip("/")}
+            standby_pid = None
+            if state != "no_standby":
+                await gateway.warm()
+                assert len(children) == 1 and gateway._standby is not None
+                standby_pid = gateway._standby[0].pid
+            detect_calls.clear()
+
+            lang = "en" if state == "english" else "ja"
+            ticket = await (await client.post("/voice/session", headers=headers)).json()
+            ws = await client.ws_connect(f"/voice/ws?language={lang}", headers=headers)
+            await ws.send_str(ticket["ticket"])
+            if state in ("prompt", "no_standby"):
+                ev = await asyncio.wait_for(ws.receive_json(), 2)
+                assert ev == {"install": "350 MB", "optional": True}
+                assert "--remote" not in cmds[-1] and "--language" in cmds[-1] and "ja" in cmds[-1]
+                if standby_pid is not None:
+                    assert len(children) == 2
+                    assert gateway._standby is not None and gateway._standby[0].pid == standby_pid
+                await ws.close()
+                await asyncio.wait_for(children[-1].wait(), 2)
+            else:
+                assert "details" in await ws.receive_json()
+                assert await ws.receive_json() == {"ready": profile}
+                assert len(children) == 1
+                await ws.close()
+                for _ in range(100):
+                    if gateway._standby is not None:
+                        break
+                    await asyncio.sleep(0.01)
+                assert gateway._standby is not None and gateway._standby[0].pid == standby_pid
+            assert detect_calls == []
+        for child in children:
+            await asyncio.wait_for(child.wait(), 2)
+
+    asyncio.run(asyncio.wait_for(run(), timeout=10))
+
+
 def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
     import types
 
@@ -3385,5 +3880,3 @@ def test_kanaria_install_on_cuda_and_ui_selector(tmp_path, monkeypatch):
     })().catch(e=>{console.error(e);process.exit(1);});
     """
     subprocess.run(["node", "-e", ui_script], check=True, cwd=Path(__file__).resolve().parents[1])
-
-
