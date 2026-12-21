@@ -33,10 +33,11 @@ PACKAGES = {
     "Phonon": ("ptts==0.9.0", NUMPY),
     "MLX": ("mlx-whisper==0.4.3", NUMPY),
     "Kanaria": ("sherpa-onnx==2.0.4", NUMPY),
-    "CPU-Light": ("faster-whisper==1.2.1", "sherpa-onnx==2.0.4", NUMPY),
-    "CUDA": ("faster-whisper==1.2.1", NUMPY, "nvidia-cublas-cu12==12.9.3.13", "nvidia-cudnn-cu12==9.29.0.40"),
+    "CPU-Light": ("faster-whisper==1.2.1", NUMPY),
 }
-DOWNLOAD = {"MLX": "2.5 GB", "CPU-Light": "1.1 GB", "CUDA": "4 GB", "Kanaria": "350 MB"}
+PACKAGES["CUDA"] = PACKAGES["CPU-Light"] + (
+    "nvidia-cublas-cu12==12.9.3.13", "nvidia-cudnn-cu12==9.29.0.40")
+DOWNLOAD = {"MLX": "2.5 GB", "CPU-Light": "800 MB", "CUDA": "4 GB", "Kanaria": "350 MB"}
 
 
 class UnsafeEnvironment(ValueError):
@@ -211,8 +212,6 @@ def probe(folder, profile, cwd):
         imports += "import sherpa_onnx\n"
     elif profile != "MLX":
         imports += "import faster_whisper\n"
-    if profile == "CPU-Light":
-        imports += "import sherpa_onnx\n"
     accelerator = "import mlx_whisper"
     if profile == "CUDA":
         accelerator = "import ctypes; ctypes.CDLL('libcublas.so.12'); ctypes.CDLL('libcudnn.so.9')"

@@ -10,7 +10,7 @@
 ## Try a draft first
 
 1. Open cockpit in the desktop app or a browser. Click the **microphone** in the composer. Allow microphone access if your browser or operating system asks.
-2. If a download estimate appears, click **Install & Start**. Allow about 1.1 GB for CPU-Light, 2.5 GB for MLX or 4 GB for CUDA. This step disappears once recognition is installed.
+2. If a download estimate appears, click **Install & Start**. Allow about 800 MB for CPU-Light (+350 MB with Kanaria for JA), 2.5 GB for MLX or 4 GB for CUDA. This step disappears once recognition is installed.
 3. When the composer shows **Listening**, say “Summarize today’s changes in three points” and pause for about a second. The text appears at the end of your draft. Speak again to add more.
 4. Click **■** on the far right to stop listening. Your draft and recipients stay in place. Check both and press **Enter** to send, or delete the draft if you were just testing.
 
@@ -137,12 +137,12 @@ On This machine, click ⓘ before installation or during use to check locations 
 | --- | --- | --- | --- | --- |
 | MLX | `mlx-community/whisper-large-v3-turbo` · `a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb` | 1.614 GB | Whisper MIT · conversion unspecified | `mlx-whisper==0.4.3`, `numpy==2.2.6` |
 | CUDA | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` · `0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf` | 1.622 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6`, `nvidia-cublas-cu12==12.9.3.13`, `nvidia-cudnn-cu12==9.29.0.40` |
-| CPU-Light | `Systran/faster-whisper-small` · `536b0662742c02347bc0e980a01041f333bce120` | 0.486 GB | MIT | `faster-whisper==1.2.1`, `sherpa-onnx==2.0.4`, `numpy==2.2.6` |
-| CPU-Light (JA) | `Parakeet-Inc/kanaria` · `3aa46a13011f357e7acb029e1ab0b4fa0986036a` | 0.287 GB | Apache-2.0 (ModernBERT-Ja-70M: MIT) | `sherpa-onnx==2.0.4`, `numpy==2.2.6` |
+| CPU-Light | `Systran/faster-whisper-small` · `536b0662742c02347bc0e980a01041f333bce120` | 0.486 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6` |
+| Kanaria (JA) | `Parakeet-Inc/kanaria` · `3aa46a13011f357e7acb029e1ab0b4fa0986036a` | 0.287 GB | Apache-2.0 (ModernBERT-Ja-70M: MIT) | `sherpa-onnx==2.0.4`, `numpy==2.2.6` |
 
-CPU-Light uses Kanaria (q8, `sherpa-onnx`) only when the recognition language is **JA**. English acronyms are written in katakana and numbers in kanji numerals. **EN** and **Auto** continue to use `faster-whisper-small`, and switching applies from the next utterance. If Kanaria cannot be downloaded or verified, recognition falls back automatically to `faster-whisper-small`.
+CPU-Light uses Kanaria (q8, `sherpa-onnx`) in a private `venv-Kanaria-*` environment (about 350 MB) only when the recognition language is **JA**. English acronyms are written in katakana and numbers in kanji numerals. **EN** and **Auto** continue to use `faster-whisper-small`, and switching applies from the next utterance (a 1.5 s continuation keeps the original language). If Kanaria is missing, invalid or fails, recognition falls back immediately to the profile’s Whisper model without downloading.
 
-In **Settings → Orrery → Voice recognition model**, choose `Auto` (default), `Whisper` or `Kanaria (JA)` (saved per browser). On Apple Silicon (MLX) and GPU systems (CUDA), choosing `Kanaria (JA)` installs a private `venv-Kanaria-*` environment (about 350 MB) via **Install & Start** and runs Kanaria on CPU for **JA** only (**EN** and **Auto** use the profile’s Whisper model).
+In **Settings → Orrery → Voice recognition model**, choose `Auto` (default), `Whisper` or `Kanaria (JA)` (saved per browser, This machine only; disabled on remote peers, which use Auto). On Apple Silicon (MLX) and GPU systems (CUDA), choosing `Kanaria (JA)` installs the private `venv-Kanaria-*` environment (about 350 MB) via **Install & Start** and runs Kanaria on CPU for **JA** only (**EN** and **Auto** use the profile’s Whisper model).
 
 Python 3.14 and later use `numpy==2.3.5`. Apple Silicon selects MLX. Linux or WSL2 with an NVIDIA GPU of at least 4 GB selects CUDA. Other systems use CPU-Light. On WSL2 grant microphone access to the Windows browser. CUDA library paths apply only to the voice process.
 

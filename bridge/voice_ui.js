@@ -23,15 +23,24 @@
   let live=null;
   const auto=el('Auto');
   const machineKey='oc-voice-machine',machine=el('Machine'),availability=el('Availability');
-  const modelKey='oc-voice-model',modelSelect=el('Model');
+  const modelKey='oc-voice-model',modelSelect=el('Model'),modelHelp=el('ModelHelp');
+  const modelHelpLocal='Auto uses Kanaria for JA on CPU-Light and Whisper otherwise. Kanaria runs on CPU for JA only; EN and Auto use Whisper.';
+  const modelHelpRemote='This machine only; remote peers use Auto.';
   let destination='',modelChoice='auto';
   try{destination=localStorage.getItem(machineKey)||'';}catch{}
   try{
     const savedModel=localStorage.getItem(modelKey);
     if(savedModel==='whisper'||savedModel==='kanaria')modelChoice=savedModel;
   }catch{}
+  function syncModelControl(){
+    if(!modelSelect)return;
+    const remote=Boolean(destination);
+    modelSelect.disabled=remote;
+    if(modelHelp)modelHelp.textContent=remote?modelHelpRemote:modelHelpLocal;
+  }
   if(modelSelect){
     modelSelect.value=modelChoice;
+    syncModelControl();
     modelSelect.onchange=()=>{
       const next=modelSelect.value==='whisper'||modelSelect.value==='kanaria'?modelSelect.value:'auto';
       if(next===modelChoice)return;
@@ -102,6 +111,7 @@
     if(value===destination)return;
     if(live||!setup.hidden)close();
     destination=value;
+    syncModelControl();
   }
   machine.onchange=()=>{
     switchMachine(machine.value);

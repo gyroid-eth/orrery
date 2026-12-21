@@ -189,10 +189,17 @@ def use_kanaria(profile, model_choice, language):
     return model_choice == "kanaria" or profile == "CPU-Light"
 
 
+def validated_kanaria():
+    _, revision, required = MANIFEST[KANARIA]
+    target = ROOT / KANARIA
+    validate(target, revision, required)
+    return target
+
+
 def kanaria_recognizer():
     import sherpa_onnx
 
-    target = model(KANARIA)
+    target = validated_kanaria()
     recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
         encoder=str(target / "encoder.q8.onnx"),
         decoder=str(target / "decoder.onnx"),
@@ -220,9 +227,9 @@ def kanaria_helper():
     import atexit
 
     folder = setup.environment(ROOT, KANARIA)
-    if not setup.installed(folder, KANARIA):
-        raise setup.UnsafeEnvironment("Kanaria environment not installed")
-    model(KANARIA)
+    if not setup.installed(folder, KANARIA) or not os.path.lexists(ROOT / KANARIA):
+        raise setup.UnsafeEnvironment("Kanaria environment or model not installed")
+    # The child validates the model files once before loading them.
     python, env = setup.runtime(folder, KANARIA)
     proc = subprocess.Popen(
         [python, "-B", "-s", str(Path(__file__).resolve()), "kanaria-worker"],
@@ -284,10 +291,6 @@ def recognizer(profile, model_choice="auto"):
             if not samples.any():
                 return ""
             try:
-                if profile == "CPU-Light":
-                    if kanaria is None:
-                        kanaria = kanaria_recognizer()
-                    return kanaria(samples)
                 if kanaria is None:
                     kanaria = kanaria_helper()
                 return kanaria(pcm)
@@ -314,18 +317,16 @@ def details(profile, model_choice="auto"):
         "model": "~/.cache/orrery/voice/" + profile,
         "venv": "~/.cache/orrery/voice/" + setup.environment(ROOT, profile).name,
     }
-    if profile == "CPU-Light" or model_choice == "kanaria":
+    if use_kanaria(profile, model_choice, "ja"):
         ja_repo, ja_revision, ja_required = MANIFEST[KANARIA]
-        ja_info = {
+        data["japanese"] = {
             "repo": ja_repo, "revision": ja_revision,
             "size": sum(size for size, _ in ja_required.values()),
             "license": KANARIA_LICENSE,
             "model": "~/.cache/orrery/voice/" + KANARIA,
+            "packages": setup.PACKAGES[KANARIA],
+            "venv": "~/.cache/orrery/voice/" + setup.environment(ROOT, KANARIA).name,
         }
-        if profile != "CPU-Light":
-            ja_info["packages"] = setup.PACKAGES[KANARIA]
-            ja_info["venv"] = "~/.cache/orrery/voice/" + setup.environment(ROOT, KANARIA).name
-        data["japanese"] = ja_info
     return data
 
 
@@ -333,9 +334,13 @@ def emit(**data):
     print(json.dumps(data), flush=True)
 
 
+class InstallTimeout(TimeoutError):
+    """Raised when the CLI installation deadline expires."""
+
+
 def provision(profile, interactive, model_choice="auto"):
     folder = setup.environment(ROOT, profile)
-    want_ja_env = profile != "CPU-Light" and model_choice == "kanaria"
+    want_ja_env = use_kanaria(profile, model_choice, "ja")
     ja_folder = setup.environment(ROOT, KANARIA) if want_ja_env else None
 
     def progress(message):
@@ -347,28 +352,45 @@ def provision(profile, interactive, model_choice="auto"):
     if interactive:
         emit(details=details(profile, model_choice))
     progress("Checking voice setup")
+    ja_present = True
+    ja_installed = True
+    ja_invalid = False
     with installation_lock():
         present = os.path.lexists(ROOT / profile)
         if present:
             model(profile)
         installed = setup.installed(folder, profile)
-        ja_present = os.path.lexists(ROOT / KANARIA) if want_ja_env else True
-        ja_installed = setup.installed(ja_folder, KANARIA) if want_ja_env else True
+        if want_ja_env:
+            try:
+                ja_present = os.path.lexists(ROOT / KANARIA)
+                if ja_present:
+                    validated_kanaria()
+                ja_installed = setup.installed(ja_folder, KANARIA)
+            except InstallTimeout:
+                raise
+            except Exception as exc:
+                ja_invalid = True
+                progress(f"Japanese model unavailable ({type(exc).__name__}) · using Whisper")
 
     def ensure_kanaria():
+        if ja_invalid:
+            return
         try:
-            if want_ja_env and not setup.installed(ja_folder, KANARIA):
+            if not setup.installed(ja_folder, KANARIA):
                 progress("Preparing Japanese voice setup")
                 setup.build(ja_folder, KANARIA, progress)
             if not os.path.lexists(ROOT / KANARIA):
                 progress("Downloading and verifying Japanese model")
             model(KANARIA)
-        except Exception:
-            # Optional Kanaria failure falls back to the profile's Whisper model.
-            pass
+        except InstallTimeout:
+            raise
+        except Exception as exc:
+            if not interactive and model_choice == "kanaria":
+                raise
+            progress(f"Japanese model unavailable ({type(exc).__name__}) · using Whisper")
 
     need_main = not present or not installed
-    need_ja = want_ja_env and (not ja_present or not ja_installed)
+    need_ja = want_ja_env and not ja_invalid and (not ja_present or not ja_installed)
     if need_main or need_ja:
         if interactive:
             if need_main and need_ja:
@@ -387,9 +409,9 @@ def provision(profile, interactive, model_choice="auto"):
             if not present:
                 progress("Downloading and verifying model")
                 model(profile)
-            if profile == "CPU-Light" or want_ja_env:
+            if want_ja_env:
                 ensure_kanaria()
-    elif not interactive and (profile == "CPU-Light" or want_ja_env):
+    elif not interactive and want_ja_env:
         with installation_lock():
             ensure_kanaria()
     return True
@@ -442,7 +464,7 @@ def kanaria_worker():
 
 
 def install_timeout(*_):
-    raise TimeoutError("Voice installation exceeded 30 minutes")
+    raise InstallTimeout("Voice installation exceeded 30 minutes")
 
 
 def main(argv=None):
