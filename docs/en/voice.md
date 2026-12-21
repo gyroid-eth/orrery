@@ -144,7 +144,7 @@ On This machine, click ⓘ before installation or during use to check locations 
 
 CPU-Light uses Kanaria (q8, `sherpa-onnx`) in a private `venv-Kanaria-*` environment (about 350 MB) only when the recognition language is **JA**. English acronyms are written in katakana and numbers in kanji numerals. **EN** and **Auto** continue to use `faster-whisper-small`, and switching applies from the next utterance (a 1.5 s continuation keeps the original language). If Kanaria is missing, invalid or fails, recognition falls back immediately to the profile’s Whisper model without downloading.
 
-In **Settings → Orrery → Voice recognition model**, choose `Auto` (default), `Whisper` or `Kanaria (JA)` (saved per browser, This machine only; disabled on remote peers, which use Auto). On Apple Silicon (MLX) and GPU systems (CUDA), choosing `Kanaria (JA)` installs the private `venv-Kanaria-*` environment (about 350 MB) via **Install & Start** and runs Kanaria on CPU for **JA** only (**EN** and **Auto** use the profile’s Whisper model).
+In **Settings → Voice → Voice recognition model**, choose `Auto` (default), `Whisper` or `Kanaria (JA)` (saved per browser, This machine only; disabled on remote peers, which use Auto). On Apple Silicon (MLX) and GPU systems (CUDA), choosing `Kanaria (JA)` installs the private `venv-Kanaria-*` environment (about 350 MB) via **Install & Start** and runs Kanaria on CPU for **JA** only (**EN** and **Auto** use the profile’s Whisper model).
 
 Python 3.14 and later use `numpy==2.3.5`. Apple Silicon selects MLX. Linux or WSL2 with an NVIDIA GPU of at least 4 GB selects CUDA. Other systems use CPU-Light. On WSL2 grant microphone access to the Windows browser. CUDA library paths apply only to the voice process.
 

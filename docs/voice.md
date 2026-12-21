@@ -144,7 +144,7 @@ This machine では導入前や利用中に ⓘ で保存先と固定版を確�
 
 CPU-Light で言語を **JA** にしたときだけ Kanaria（q8・`sherpa-onnx`）を専用環境 `venv-Kanaria-*`（約 350 MB）で動かします。英語の略語はカタカナ、数字は漢数字になります。**EN** と **Auto** は `faster-whisper-small` のままで、切替は次の独立発話から反映されます（未完文の 1.5 秒結合中は元の言語を維持）。Kanaria が欠損・不正・失敗した場合は取得を試みず各プロファイルの Whisper に自動で戻ります。
 
-**Settings → Orrery → Voice recognition model** で `Auto`（既定）／`Whisper`／`Kanaria (JA)` を選べます（ブラウザに保存、This machine のみ有効。別機械では無効化され Auto）。Apple Silicon（MLX）や GPU あり環境（CUDA）でも `Kanaria (JA)` を選べ、専用環境 `venv-Kanaria-*`（約 350 MB）を **Install & Start** で導入し、CPU で **JA** のみ認識します（**EN**・**Auto** は各プロファイルの Whisper に戻ります）。
+**Settings → Voice → Voice recognition model** で `Auto`（既定）／`Whisper`／`Kanaria (JA)` を選べます（ブラウザに保存、This machine のみ有効。別機械では無効化され Auto）。Apple Silicon（MLX）や GPU あり環境（CUDA）でも `Kanaria (JA)` を選べ、専用環境 `venv-Kanaria-*`（約 350 MB）を **Install & Start** で導入し、CPU で **JA** のみ認識します（**EN**・**Auto** は各プロファイルの Whisper に戻ります）。
 
 Python 3.14 以降は `numpy==2.3.5` を使用します。Apple Silicon は MLX、Linux・WSL2 の NVIDIA GPU（4 GB 以上）は CUDA、それ以外は CPU-Light です。WSL2 の場合は Windows ブラウザにマイクを許可します。CUDA ライブラリのパスは音声プロセスだけに設定します。
 
