@@ -121,6 +121,7 @@ let peerSelectedPartyKey='',peerLastLayout=null,peerLastNarrow=null;
 const peerEdgeSubjects=new Map();
 let peerSeenDeliveredIds=null;
 let peerConnectedMachines=null;
+let peerMachinesWithHistory=null;
 
 function svgEl(tag,attrs={}){
   const el=document.createElementNS(SVG_NS,tag);
@@ -1906,6 +1907,7 @@ function clearPeerMiniState(){
 function resetPeerDeliveryTracking(){
   peerSeenDeliveredIds=null;
   peerConnectedMachines=null;
+  peerMachinesWithHistory=null;
 }
 function activatePeerAgent(agent,machine){
   const fixture=peerFixture();
@@ -6142,23 +6144,31 @@ function playTelemetryPeerDeliveries({peerMessages,peerRemoteMachines,nodes}){
 function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null,remoteMachines=null,{animate=true}={}){
   const previous=peerSeenDeliveredIds;
   const previousMachines=peerConnectedMachines;
+  const historyMachines=peerMachinesWithHistory;
+  const nextHistoryMachines=historyMachines?new Set(historyMachines):new Set();
   const delivered=peerSeenDeliveredIds=new Set();
   if(remoteMachines)peerConnectedMachines=new Set(remoteMachines);
+  const returning=mid=>Boolean(remoteMachines&&previousMachines&&historyMachines&&mid&&
+    !previousMachines.has(mid)&&historyMachines.has(mid));
   for(const msg of messages||[]){
     if(!fixture.countsInGraph(msg))continue;
     delivered.add(msg.id);
-    if(!animate||!previous||previous.has(msg.id)||document.hidden)continue;
-    // A message involving a machine absent in the previous snapshot becomes
-    // baseline for that reconnect. A real new delivery arriving in the same
-    // snapshot cannot be distinguished from history and is suppressed too.
     const senderMid=peerPartyMachineId(msg.sender_party);
-    if(remoteMachines&&previousMachines&&senderMid&&!previousMachines.has(senderMid))continue;
+    if(senderMid)nextHistoryMachines.add(senderMid);
+    for(const rec of msg.recipients||[]){
+      const recMid=peerPartyMachineId(rec);
+      if(recMid)nextHistoryMachines.add(recMid);
+    }
+    if(!animate||!previous||previous.has(msg.id)||document.hidden)continue;
+    // Baseline only when a machine with prior delivered history returns after
+    // being absent. A machine returning with its very first history still
+    // animates, and a real new delivery bundled into a reconnect is suppressed.
+    if(returning(senderMid))continue;
     // Telemetry already animates incoming Mail from the local Mail poll.
     if(telemetryNodeNames&&msg.sender_party?.isLocal!==true)continue;
     const fromKey=fixture.partyKey(msg.sender_party||msg);
     for(const rec of msg.recipients||[]){
-      const recMid=peerPartyMachineId(rec);
-      if(remoteMachines&&previousMachines&&recMid&&!previousMachines.has(recMid))continue;
+      if(returning(peerPartyMachineId(rec)))continue;
       if(telemetryNodeNames&&rec.isLocal!==false)continue;
       const toKey=fixture.partyKey(rec.party||rec);
       for(const surface of motionSurfaces()){
@@ -6168,6 +6178,7 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null,remoteMa
       }
     }
   }
+  peerMachinesWithHistory=nextHistoryMachines;
 }
 function drawnMailDeliveryPath(surface,fromName,toName){
   const {target,parentOf}=surface;

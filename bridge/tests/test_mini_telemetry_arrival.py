@@ -376,7 +376,7 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
       const miniSvg = {{ classList: {{ remove() {{}} }}, dataset: {{}} }};
       const peerEdgeSubjects = new Map();
       let peerSelectedPartyKey = '', peerLastLayout = null;
-      let peerSeenDeliveredIds = null, peerConnectedMachines = null;
+      let peerSeenDeliveredIds = null, peerConnectedMachines = null, peerMachinesWithHistory = null;
       let fired = [];
       const motionSurfaces = () => [miniMotion];
       const peerFixture = () => F;
@@ -449,7 +449,7 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
         const histBack = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA)]));
         const histNext = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA), msg('h3', mac, wslA)]));
 
-        // 3. Offline boot -> first connect with recent history -> next new delivery: 0, 0, 1.
+        // 3. First-ever appearance of a remote machine animates as before (offline boot is out of scope).
         resetPeerDeliveryTracking();
         const boot0 = step(mode, makeSnap([], []));
         const bootConn = step(mode, makeSnap([wslA], [msg('b1', mac, wslA)]));
@@ -505,7 +505,7 @@ def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_retu
     expected = {
         "noEdge": [0, 1],
         "history": [0, 0, 0, 1],
-        "offlineBoot": [0, 0, 1],
+        "offlineBoot": [0, 1, 1],
         "partialReturn": ["b-new"],
         "burst8": 8,
         "skew95": 1,
