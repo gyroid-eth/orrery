@@ -17,6 +17,10 @@ import voice_setup as setup
 import voice_tts
 
 ROOT = Path.home() / ".cache" / "orrery" / "voice"
+KANARIA = "Kanaria"
+KANARIA_LICENSE = "Apache-2.0 (ModernBERT-Ja-70M: MIT)"
+PROFILES = ("MLX", "CPU-Light", "CUDA")
+MODEL_CHOICES = ("auto", "whisper", "kanaria")
 MANIFEST = {
     "MLX": ("mlx-community/whisper-large-v3-turbo", "a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb", {
         "config.json": (268, "6ac9a52a28f70a2e5681c250a470eca6e9c8cc3e"),
@@ -34,6 +38,12 @@ MANIFEST = {
         "model.bin": (483546902, "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"),
         "tokenizer.json": (2203239, "7818adb6de9fa3064d3ff81226fdd675be1f6344"),
         "vocabulary.txt": (459861, "c9074644d9d1205686f16d411564729461324b75"),
+    }),
+    KANARIA: ("Parakeet-Inc/kanaria", "3aa46a13011f357e7acb029e1ab0b4fa0986036a", {
+        "encoder.q8.onnx": (264416316, "462b7554baad4a64ec9272cfe5126904c296c5be7e6ca6ada9aa4709d33af115"),
+        "decoder.onnx": (11796276, "c707b1ec5a984187731492ffe7fdcf71d07c3100d00994df95407dd0814b456b"),
+        "joiner.onnx": (10748942, "d5adbd7cc44de800307c89b55dfc3f6aa7888b071c553e367618c563d5f9071e"),
+        "tokens.txt": (45861, "591d1ef10411dda0bda1d01c3d7f17d3e6b9bdf4127b617186fae724fd1ba254"),
     }),
 }
 
@@ -136,7 +146,9 @@ def model(profile):
     base = f"https://huggingface.co/{repo}/resolve/{revision}/"
     for name, entry in required.items():
         source = "voices/" + name if profile in voice_tts.VOICES else name
-        if profile.startswith("chibi-") and name.endswith(".gguf"):
+        if profile == KANARIA:
+            source = "onnx/v1_0/" + name
+        elif profile.startswith("chibi-") and name.endswith(".gguf"):
             source = "chibi-runtime/" + name
         with urllib.request.urlopen(base + source, timeout=45) as src, (staging / name).open("xb") as dest:
             os.fchmod(dest.fileno(), 0o600)
@@ -173,7 +185,87 @@ def transcript(segments, voiced):
     return "".join(parts).strip()
 
 
-def recognizer(profile):
+def use_kanaria(profile, model_choice, language):
+    if language != "ja" or model_choice == "whisper":
+        return False
+    return model_choice == "kanaria" or profile == "CPU-Light"
+
+
+def validated_kanaria():
+    _, revision, required = MANIFEST[KANARIA]
+    target = ROOT / KANARIA
+    validate(target, revision, required)
+    return target
+
+
+def kanaria_recognizer():
+    import sherpa_onnx
+
+    target = validated_kanaria()
+    recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
+        encoder=str(target / "encoder.q8.onnx"),
+        decoder=str(target / "decoder.onnx"),
+        joiner=str(target / "joiner.onnx"),
+        tokens=str(target / "tokens.txt"),
+        num_threads=min(4, os.cpu_count() or 1),
+        sample_rate=16000,
+        feature_dim=80,
+        dither=0.0,
+        decoding_method="greedy_search",
+        provider="cpu",
+        model_type="transducer",
+    )
+
+    def recognize_ja(samples):
+        stream = recognizer.create_stream()
+        stream.accept_waveform(16000, samples)
+        recognizer.decode_stream(stream)
+        return stream.result.text.strip()
+
+    return recognize_ja
+
+
+def kanaria_helper():
+    import atexit
+
+    folder = setup.environment(ROOT, KANARIA)
+    if not setup.installed(folder, KANARIA) or not os.path.lexists(ROOT / KANARIA):
+        raise setup.UnsafeEnvironment("Kanaria environment or model not installed")
+    # The child validates the model files once before loading them.
+    python, env = setup.runtime(folder, KANARIA)
+    proc = subprocess.Popen(
+        [python, "-B", "-s", str(Path(__file__).resolve()), "kanaria-worker"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+    )
+
+    def close():
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    atexit.register(close)
+
+    def recognize_pcm(pcm):
+        if proc.poll() is not None:
+            raise RuntimeError("Kanaria worker exited")
+        proc.stdin.write(f"{len(pcm)}\n".encode("ascii"))
+        proc.stdin.write(pcm)
+        proc.stdin.flush()
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError("Kanaria worker closed")
+        event = json.loads(line)
+        if "error" in event:
+            raise RuntimeError(event["error"])
+        return event.get("text", "")
+
+    return recognize_pcm
+
+
+def recognizer(profile, model_choice="auto"):
     import numpy as np
 
     if profile == "MLX":
@@ -184,24 +276,37 @@ def recognizer(profile):
     else:
         from faster_whisper import WhisperModel
         gpu = profile == "CUDA"
-        model = WhisperModel(str(ROOT / profile), device="cuda" if gpu else "cpu",
-                             compute_type="int8_float16" if gpu else "int8", local_files_only=True)
+        whisper = WhisperModel(str(ROOT / profile), device="cuda" if gpu else "cpu",
+                               compute_type="int8_float16" if gpu else "int8", local_files_only=True)
 
         def recognize(samples, options):
-            segments, _ = model.transcribe(samples, beam_size=1, vad_filter=True,
-                                           vad_parameters={"min_speech_duration_ms": 60}, **options)
+            segments, _ = whisper.transcribe(samples, beam_size=1, vad_filter=True,
+                                             vad_parameters={"min_speech_duration_ms": 60}, **options)
             return segments
 
+    kanaria = None
+
     def transcribe(pcm, language, voiced):
+        nonlocal kanaria
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        if use_kanaria(profile, model_choice, language) and kanaria is not False:
+            if not samples.any():
+                return ""
+            try:
+                if kanaria is None:
+                    kanaria = kanaria_helper()
+                return kanaria(pcm)
+            except Exception:
+                # Missing, corrupt or failing Kanaria falls back to the profile's Whisper model.
+                kanaria = False
         return transcript(recognize(samples, recognition_options(language, voiced)), voiced)
 
     return transcribe
 
 
-def details(profile):
+def details(profile, model_choice="auto"):
     repo, revision, required = MANIFEST[profile]
-    return {
+    data = {
         "profile": profile, "repo": repo, "revision": revision,
         "english": setup.PACKAGES["Phonon"],
         "english_env": "~/.cache/orrery/voice/" + setup.environment(ROOT, "Phonon").name,
@@ -214,14 +319,34 @@ def details(profile):
         "model": "~/.cache/orrery/voice/" + profile,
         "venv": "~/.cache/orrery/voice/" + setup.environment(ROOT, profile).name,
     }
+    if use_kanaria(profile, model_choice, "ja"):
+        ja_repo, ja_revision, ja_required = MANIFEST[KANARIA]
+        data["japanese"] = {
+            "repo": ja_repo, "revision": ja_revision,
+            "size": sum(size for size, _ in ja_required.values()),
+            "license": KANARIA_LICENSE,
+            "model": "~/.cache/orrery/voice/" + KANARIA,
+            "packages": setup.PACKAGES[KANARIA],
+            "venv": "~/.cache/orrery/voice/" + setup.environment(ROOT, KANARIA).name,
+        }
+    return data
 
 
 def emit(**data):
     print(json.dumps(data), flush=True)
 
 
-def provision(profile, interactive):
+class InstallTimeout(TimeoutError):
+    """Raised when the CLI installation deadline expires."""
+
+
+def provision(profile, interactive, model_choice="auto", *, remote=False, language="auto"):
     folder = setup.environment(ROOT, profile)
+    want_ja_env = model_choice == "kanaria" or (
+        model_choice == "auto" and profile == "CPU-Light" and (language == "ja" or not interactive)
+    )
+    ja_folder = setup.environment(ROOT, KANARIA) if want_ja_env else None
+    declined = ROOT / ".kanaria-declined"
 
     def progress(message):
         if interactive:
@@ -230,17 +355,77 @@ def provision(profile, interactive):
             print(message, flush=True)
 
     if interactive:
-        emit(details=details(profile))
+        emit(details=details(profile, model_choice))
     progress("Checking voice setup")
+    ja_present = True
+    ja_installed = True
+    ja_invalid = False
     with installation_lock():
         present = os.path.lexists(ROOT / profile)
         if present:
             model(profile)
         installed = setup.installed(folder, profile)
-    if not present or not installed:
+        if want_ja_env:
+            try:
+                ja_present = os.path.lexists(ROOT / KANARIA)
+                if ja_present:
+                    validated_kanaria()
+                ja_installed = setup.installed(ja_folder, KANARIA)
+            except InstallTimeout:
+                raise
+            except Exception as exc:
+                if not interactive and model_choice == "kanaria":
+                    raise
+                ja_invalid = True
+                progress(f"Japanese model unavailable ({type(exc).__name__}) · using Whisper")
+
+    def ensure_kanaria():
+        if ja_invalid:
+            return
+        try:
+            if not setup.installed(ja_folder, KANARIA):
+                progress("Preparing Japanese voice setup")
+                setup.build(ja_folder, KANARIA, progress)
+            if not os.path.lexists(ROOT / KANARIA):
+                progress("Downloading and verifying Japanese model")
+            model(KANARIA)
+            declined.unlink(missing_ok=True)
+        except InstallTimeout:
+            raise
+        except Exception as exc:
+            if not interactive and model_choice == "kanaria":
+                raise
+            progress(f"Japanese model unavailable ({type(exc).__name__}) · using Whisper")
+
+    skip_ja = interactive and model_choice == "auto" and os.path.lexists(declined)
+    need_main = not present or not installed
+    need_ja = (want_ja_env and not remote and not ja_invalid and not skip_ja
+               and (not ja_present or not ja_installed))
+    if need_main or need_ja:
         if interactive:
-            emit(install=setup.DOWNLOAD[profile])
-            if sys.stdin.buffer.readline() != b"install\n":
+            optional_only = not need_main and need_ja
+            if need_main and need_ja:
+                estimate = f"{setup.DOWNLOAD[profile]} + {setup.DOWNLOAD[KANARIA]}"
+            elif need_ja:
+                estimate = setup.DOWNLOAD[KANARIA]
+            else:
+                estimate = setup.DOWNLOAD[profile]
+            if optional_only:
+                emit(install=estimate, optional=True)
+            else:
+                emit(install=estimate)
+            reply = sys.stdin.buffer.readline()
+            if reply == b"skip\n" and optional_only:
+                if model_choice == "auto":
+                    try:
+                        with installation_lock():
+                            with checked_file(declined, create=True):
+                                pass
+                    except (OSError, UnsafeCache):
+                        pass
+                progress("Japanese model skipped · using Whisper")
+                return True
+            if reply != b"install\n":
                 return False
         progress("Preparing voice setup")
         with installation_lock():
@@ -249,12 +434,17 @@ def provision(profile, interactive):
             if not present:
                 progress("Downloading and verifying model")
                 model(profile)
+            if want_ja_env and not skip_ja:
+                ensure_kanaria()
+    elif not interactive and want_ja_env:
+        with installation_lock():
+            ensure_kanaria()
     return True
 
 
-def launch(profile):
+def launch(profile, model_choice="auto", *, remote=False, language="auto"):
     try:
-        prepared = provision(profile, True)
+        prepared = provision(profile, True, model_choice, remote=remote, language=language)
     except setup.AcceleratorLoadError:
         emit(restart_cpu=True)
         return
@@ -265,12 +455,15 @@ def launch(profile):
     # Only setup diagnostics belong in the backend log. The recognizer handles private audio.
     with open(os.devnull, "wb") as sink:
         os.dup2(sink.fileno(), 2)
-    os.execve(python, [python, "-B", "-s", str(Path(__file__).resolve()), "worker", "--profile", profile], env)
+    args = [python, "-B", "-s", str(Path(__file__).resolve()), "worker", "--profile", profile]
+    if model_choice != "auto":
+        args.extend(["--model", model_choice])
+    os.execve(python, args, env)
 
 
-def worker(profile):
+def worker(profile, model_choice="auto"):
     try:
-        transcribe = recognizer(profile)
+        transcribe = recognizer(profile, model_choice)
         emit(ready=profile)
         while line := sys.stdin.buffer.readline():
             generation, length, language, voiced = line.decode("ascii").split()
@@ -285,14 +478,27 @@ def worker(profile):
         emit(restart_cpu=True)
 
 
+def kanaria_worker():
+    import numpy as np
+
+    transcribe_ja = kanaria_recognizer()
+    while line := sys.stdin.buffer.readline():
+        pcm = sys.stdin.buffer.read(int(line.decode("ascii").strip()))
+        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        emit(text="" if not samples.any() else transcribe_ja(samples))
+
+
 def install_timeout(*_):
-    raise TimeoutError("Voice installation exceeded 30 minutes")
+    raise InstallTimeout("Voice installation exceeded 30 minutes")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["install", "launch", "worker"])
-    parser.add_argument("--profile", choices=setup.DOWNLOAD)
+    parser.add_argument("action", choices=["install", "launch", "worker", "kanaria-worker"])
+    parser.add_argument("--profile", choices=PROFILES)
+    parser.add_argument("--model", choices=MODEL_CHOICES, default="auto")
+    parser.add_argument("--language", choices=("auto", "ja", "en"), default="auto")
+    parser.add_argument("--remote", action="store_true")
     args = parser.parse_args(argv)
     profile = args.profile or detect()
     old = os.umask(0o077)
@@ -301,15 +507,17 @@ def main(argv=None):
             previous = signal.signal(signal.SIGALRM, install_timeout)
             signal.alarm(1800)
             try:
-                provision(profile, False)
+                provision(profile, False, args.model, language=args.language)
             finally:
                 signal.alarm(0)
                 signal.signal(signal.SIGALRM, previous)
             print(ROOT / profile)
         elif args.action == "launch":
-            launch(profile)
+            launch(profile, args.model, remote=args.remote, language=args.language)
+        elif args.action == "kanaria-worker":
+            kanaria_worker()
         else:
-            worker(profile)
+            worker(profile, args.model)
     except Exception as exc:
         if args.action == "install":
             raise

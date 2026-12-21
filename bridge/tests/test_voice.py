@@ -1064,7 +1064,7 @@ def test_private_install_and_manifest(tmp_path, monkeypatch, profile):
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
     assert voice_profiles.provision(profile, True)
     voice_profiles.main(["install", "--profile", profile])
-    assert calls == [profile]
+    assert calls == ([profile, voice_profiles.KANARIA] if profile == "CPU-Light" else [profile])
     folder = voice_setup.environment(root, profile)
     folder.chmod(0o755)
     with pytest.raises(voice_setup.UnsafeEnvironment):
@@ -1297,7 +1297,7 @@ def test_cpu_restart_is_explicit(monkeypatch, profile, stage):
         if stage == "unsafe":
             raise voice_profiles.UnsafeCache()
         raise MemoryError
-    monkeypatch.setattr(voice_profiles, "recognizer", broken if stage == "load" else lambda _: broken)
+    monkeypatch.setattr(voice_profiles, "recognizer", broken if stage == "load" else lambda *_: broken)
     if stage == "unsafe":
         with pytest.raises(voice_profiles.UnsafeCache):
             voice_profiles.worker(profile)
@@ -1362,7 +1362,7 @@ def test_first_probe_cpu_restart(monkeypatch, tmp_path, profile, failure):
         return run([sys.executable, "-I", "-S", "-c", stub + command[-1]],
                    stderr=subprocess.DEVNULL, **kwargs)
 
-    def provision(selected, interactive):
+    def provision(selected, interactive, *_, remote=False, language="auto"):
         if failure == "verification":
             raise voice_setup.UnsafeEnvironment("Invalid virtual environment base")
         if failure == "installer":
@@ -1440,7 +1440,7 @@ def test_language_and_noise(monkeypatch, profile):
     monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=lambda *a, **kw: fake))
     monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(
         frombuffer=lambda *a, **kw: SimpleNamespace(astype=lambda dtype: 0), float32=float))
-    transcribe = voice_profiles.recognizer(profile)
+    transcribe = voice_profiles.recognizer(profile, "whisper")
     for language in ("ja", "en", "auto"):
         assert transcribe(b"", language, 5) == "と"
         assert calls[-1]["language"] == (None if language == "auto" else language)
@@ -2967,3 +2967,423 @@ def test_converse_claude_atomic_rewrite_resyncs_and_fails_closed_on_bounds():
     });
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
+    import types
+
+    root = tmp_path / "voice"
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    details = voice_profiles.details("CPU-Light")
+    ja = details["japanese"]
+    repo, revision, files = voice_profiles.MANIFEST[voice_profiles.KANARIA]
+    assert ja["repo"] == repo and ja["revision"] == revision
+    assert ja["size"] == sum(item[0] for item in files.values())
+    assert ja["model"] == "~/.cache/orrery/voice/Kanaria"
+    assert "sherpa-onnx==2.0.4" in ja["packages"]
+    assert "venv-Kanaria-" in ja["venv"]
+    assert "sherpa-onnx==2.0.4" not in details["packages"]
+    assert "sherpa-onnx==2.0.4" not in voice_setup.PACKAGES["CUDA"]
+    for doc in ("docs/voice.md", "docs/en/voice.md"):
+        text = (Path(__file__).resolve().parents[2] / doc).read_text()
+        row = next(line for line in text.splitlines() if line.startswith("| Kanaria (JA) |"))
+        for value in (repo, revision, ja["license"], f'{ja["size"]/1e9:.3f}', "sherpa-onnx==2.0.4"):
+            assert value in row
+
+    # Verify Kanaria downloads from onnx/v1_0/ inside approved provision and CPU-Light tolerates failure.
+    seen_urls = []
+    body = b"small"
+    ja_body = b"kanaria"
+    monkeypatch.setitem(voice_profiles.MANIFEST, "CPU-Light", ("fixture", "r1", {
+        "data": (len(body), hashlib.sha256(body).hexdigest())}))
+    monkeypatch.setitem(voice_profiles.MANIFEST, voice_profiles.KANARIA, ("fixture/kanaria", "r2", {
+        "encoder.q8.onnx": (len(ja_body), hashlib.sha256(ja_body).hexdigest())}))
+
+    def fetch(url, timeout=45):
+        seen_urls.append(url)
+        if "kanaria" in url:
+            raise OSError("offline")
+        return io.BytesIO(body)
+
+    def build(folder, selected, progress):
+        folder.mkdir(mode=0o700)
+        (folder / ".packages").write_bytes(voice_setup.fingerprint(selected))
+        (folder / ".packages").chmod(0o600)
+
+    events = []
+    monkeypatch.setattr(voice_profiles, "emit", lambda **kw: events.append(kw))
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen", fetch)
+    monkeypatch.setattr(voice_setup, "build", build)
+    monkeypatch.setattr(voice_setup, "static_check", lambda _, p: voice_setup.fingerprint(p))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    assert voice_profiles.provision("CPU-Light", True, language="ja")
+    assert any(u.endswith("/onnx/v1_0/encoder.q8.onnx") for u in seen_urls)
+    assert (root / "CPU-Light" / "data").read_bytes() == body
+    assert not (root / voice_profiles.KANARIA).exists()
+    assert any("using Whisper" in e.get("progress", "") for e in events)
+
+    # InstallTimeout must not be swallowed during optional Kanaria install.
+    def timeout_fetch(url, timeout=45):
+        if "kanaria" in url:
+            raise voice_profiles.InstallTimeout("deadline")
+        return io.BytesIO(body)
+
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen", timeout_fetch)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    with pytest.raises(voice_profiles.InstallTimeout):
+        voice_profiles.provision("CPU-Light", True, language="ja")
+
+    # Tampered Kanaria venv must not block Whisper startup or overwrite the venv.
+    ja_folder = voice_setup.environment(root, voice_profiles.KANARIA)
+    ja_folder.chmod(0o755)
+    events.clear()
+    called_build = []
+    monkeypatch.setattr(voice_setup, "build", lambda *a: called_build.append(a))
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
+                        lambda *a, **kw: pytest.fail("unexpected download"))
+    assert voice_profiles.provision("CPU-Light", True, language="ja")
+    assert called_build == []
+    assert any("using Whisper" in e.get("progress", "") for e in events)
+
+    # Explicit CLI `install --model kanaria` must fail (re-raise) on invalid venv or bad hash.
+    with pytest.raises(voice_setup.UnsafeEnvironment):
+        voice_profiles.main(["install", "--profile", "CPU-Light", "--model", "kanaria"])
+    ja_folder.chmod(0o700)
+    bad_ja = root / voice_profiles.KANARIA
+    bad_ja.mkdir(mode=0o700)
+    (bad_ja / "encoder.q8.onnx").write_bytes(b"corrupt")
+    (bad_ja / "encoder.q8.onnx").chmod(0o600)
+    (bad_ja / ".revision").write_text("r2")
+    (bad_ja / ".revision").chmod(0o600)
+    with pytest.raises(voice_profiles.UnsafeCache):
+        voice_profiles.main(["install", "--profile", "CPU-Light", "--model", "kanaria"])
+    import shutil
+    shutil.rmtree(bad_ja)
+
+    # Worker/helper must NEVER call urlopen when Kanaria is missing.
+    class FakeArray:
+        def __init__(self, data):
+            self.data = data
+
+        def astype(self, dtype):
+            return self
+
+        def __truediv__(self, value):
+            return self
+
+        def any(self):
+            return any(self.data)
+
+    monkeypatch.setitem(sys.modules, "numpy", types.SimpleNamespace(
+        frombuffer=lambda buf, dtype=None: FakeArray(buf), float32=float))
+    calls = []
+    fake_seg = types.SimpleNamespace(text="whisper", no_speech_prob=0.0)
+
+    class FakeWhisper:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def transcribe(self, samples, **kwargs):
+            calls.append(("whisper", kwargs.get("language")))
+            return [fake_seg], None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeWhisper))
+    transcribe_missing = voice_profiles.recognizer("CPU-Light", "auto")
+    pcm = (b"\x01\x00" * 1600)
+    assert transcribe_missing(pcm, "ja", 20) == "whisper"
+    assert calls == [("whisper", "ja")]
+
+    # Switching JA <-> EN/Auto mid-session applies on the next utterance.
+    calls.clear()
+    monkeypatch.setattr(voice_profiles, "kanaria_helper",
+                        lambda: (lambda p: (calls.append(("kanaria-helper", "ja")) or "kanaria")))
+    transcribe = voice_profiles.recognizer("CPU-Light")
+    silence = bytes(3200)
+    assert transcribe(pcm, "ja", 20) == "kanaria"
+    assert transcribe(pcm, "en", 20) == "whisper"
+    assert transcribe(pcm, "auto", 20) == "whisper"
+    assert transcribe(pcm, "ja", 20) == "kanaria"
+    assert transcribe(silence, "ja", 20) == ""
+    assert calls == [("kanaria-helper", "ja"), ("whisper", "en"), ("whisper", None), ("kanaria-helper", "ja")]
+
+    # Failing/corrupt Kanaria falls back to faster-whisper small.
+    calls.clear()
+
+    def broken():
+        raise voice_profiles.UnsafeCache("bad hash")
+
+    monkeypatch.setattr(voice_profiles, "kanaria_helper", broken)
+    transcribe_fb = voice_profiles.recognizer("CPU-Light")
+    assert transcribe_fb(pcm, "ja", 20) == "whisper"
+    assert transcribe_fb(pcm, "ja", 20) == "whisper"
+    assert calls == [("whisper", "ja"), ("whisper", "ja")]
+
+    # Runtime failure during Kanaria inference also falls back cleanly.
+    calls.clear()
+
+    def failing_run(data):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(voice_profiles, "kanaria_helper", lambda: failing_run)
+    transcribe_rt = voice_profiles.recognizer("CPU-Light")
+    assert transcribe_rt(pcm, "ja", 20) == "whisper"
+    assert transcribe_rt(pcm, "ja", 20) == "whisper"
+    assert calls == [("whisper", "ja"), ("whisper", "ja")]
+
+
+@pytest.mark.parametrize("profile", ["MLX", "CUDA", "CPU-Light"])
+@pytest.mark.parametrize("choice", ["auto", "whisper", "kanaria"])
+@pytest.mark.parametrize("language", ["ja", "en", "auto"])
+def test_voice_model_matrix(tmp_path, monkeypatch, profile, choice, language):
+    import types
+
+    expected_kanaria = language == "ja" and choice != "whisper" and (
+        choice == "kanaria" or profile == "CPU-Light")
+    assert voice_profiles.use_kanaria(profile, choice, language) is expected_kanaria
+
+    monkeypatch.setattr(voice_profiles, "ROOT", tmp_path / "voice")
+    details = voice_profiles.details(profile, choice)
+    if voice_profiles.use_kanaria(profile, choice, "ja"):
+        assert details["japanese"]["repo"] == "Parakeet-Inc/kanaria"
+        assert "sherpa-onnx==2.0.4" in details["japanese"]["packages"]
+        assert "venv-Kanaria-" in details["japanese"]["venv"]
+    else:
+        assert "japanese" not in details
+
+    class FakeArray:
+        def __init__(self, data):
+            self.data = data
+
+        def astype(self, dtype):
+            return self
+
+        def __truediv__(self, value):
+            return self
+
+        def any(self):
+            return any(self.data)
+
+    monkeypatch.setitem(sys.modules, "numpy", types.SimpleNamespace(
+        frombuffer=lambda buf, dtype=None: FakeArray(buf), float32=float))
+    calls = []
+    if profile == "MLX":
+        monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(
+            transcribe=lambda *a, **kw: (calls.append(("whisper", kw.get("language")))
+                                         or {"segments": [{"text": "whisper", "no_speech_prob": 0.0}]})))
+    else:
+        class FakeWhisper:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def transcribe(self, samples, **kwargs):
+                calls.append(("whisper", kwargs.get("language")))
+                return [types.SimpleNamespace(text="whisper", no_speech_prob=0.0)], None
+
+        monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeWhisper))
+
+    monkeypatch.setattr(voice_profiles, "kanaria_helper",
+                        lambda: (lambda p: (calls.append(("kanaria-helper", "ja")) or "kanaria")))
+    transcribe = voice_profiles.recognizer(profile, choice)
+    result = transcribe(b"\x01\x00" * 1600, language, 20)
+    if expected_kanaria:
+        assert result == "kanaria"
+        assert calls == [("kanaria-helper", "ja")]
+    else:
+        assert result == "whisper"
+        assert calls == [("whisper", None if language == "auto" else language)]
+
+
+def test_kanaria_install_on_cuda_and_ui_selector(tmp_path, monkeypatch):
+    root = tmp_path / "voice"
+    monkeypatch.setattr(voice_profiles, "ROOT", root)
+    body = b"cuda-model"
+    ja_body = b"kanaria-model"
+    monkeypatch.setitem(voice_profiles.MANIFEST, "CUDA", ("fixture/cuda", "r1", {
+        "data": (len(body), hashlib.sha256(body).hexdigest())}))
+    monkeypatch.setitem(voice_profiles.MANIFEST, voice_profiles.KANARIA, ("fixture/kanaria", "r2", {
+        "encoder.q8.onnx": (len(ja_body), hashlib.sha256(ja_body).hexdigest())}))
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
+                        lambda url, timeout=45: io.BytesIO(ja_body if "kanaria" in url else body))
+    built = []
+
+    def build(folder, selected, progress):
+        built.append(selected)
+        folder.mkdir(mode=0o700)
+        (folder / ".packages").write_bytes(voice_setup.fingerprint(selected))
+        (folder / ".packages").chmod(0o600)
+
+    monkeypatch.setattr(voice_setup, "build", build)
+    monkeypatch.setattr(voice_setup, "static_check", lambda _, p: voice_setup.fingerprint(p))
+    events = []
+    monkeypatch.setattr(voice_profiles, "emit", lambda **kw: events.append(kw))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    assert voice_profiles.provision("CUDA", True, "kanaria")
+    assert built == ["CUDA", voice_profiles.KANARIA]
+    assert any(e.get("install") == "4 GB + 350 MB" for e in events)
+    assert (root / voice_profiles.KANARIA / "encoder.q8.onnx").read_bytes() == ja_body
+    # Second launch with both present does not prompt for install again.
+    events.clear()
+    built.clear()
+    assert voice_profiles.provision("CUDA", True, "kanaria")
+    assert built == [] and not any("install" in e for e in events)
+
+    # Existing CPU-Light without Kanaria: JA/EN x accept/decline.
+    cpu_root = tmp_path / "cpu_upgrade"
+    cpu_root.mkdir(mode=0o700)
+    monkeypatch.setattr(voice_profiles, "ROOT", cpu_root)
+    small_body = b"small-existing"
+    monkeypatch.setitem(voice_profiles.MANIFEST, "CPU-Light", ("fixture/small", "rs", {
+        "data": (len(small_body), hashlib.sha256(small_body).hexdigest())}))
+    small_dir = cpu_root / "CPU-Light"
+    small_dir.mkdir(mode=0o700)
+    (small_dir / "data").write_bytes(small_body)
+    (small_dir / "data").chmod(0o600)
+    (small_dir / ".revision").write_text("rs")
+    (small_dir / ".revision").chmod(0o600)
+    small_env = voice_setup.environment(cpu_root, "CPU-Light")
+    small_env.mkdir(mode=0o700)
+    (small_env / ".packages").write_bytes(voice_setup.fingerprint("CPU-Light"))
+    (small_env / ".packages").chmod(0o600)
+
+    # EN + Auto: never prompts for Kanaria install regardless of accept/decline.
+    for reply in (b"install\n", b"skip\n"):
+        events.clear()
+        built.clear()
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(reply)))
+        assert voice_profiles.provision("CPU-Light", True, "auto", language="en")
+        assert built == [] and not any("install" in e for e in events)
+
+    # JA + Auto + decline: continues with Whisper and writes declined marker (no repeat nag).
+    events.clear()
+    built.clear()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"skip\n")))
+    assert voice_profiles.provision("CPU-Light", True, "auto", language="ja")
+    assert built == []
+    assert any(e.get("install") == "350 MB" and e.get("optional") is True for e in events)
+    assert any("skipped" in e.get("progress", "") for e in events)
+    assert (cpu_root / ".kanaria-declined").is_file()
+
+    # Second JA + Auto launch does not nag again.
+    events.clear()
+    built.clear()
+    assert voice_profiles.provision("CPU-Light", True, "auto", language="ja")
+    assert built == [] and not any("install" in e for e in events)
+
+    # Even when main venv needs upgrade (need_main=True), declined marker excludes Kanaria from estimate & build.
+    import shutil
+    shutil.rmtree(small_env)
+    events.clear()
+    built.clear()
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
+                        lambda *a, **kw: pytest.fail("unexpected Kanaria download"))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    assert voice_profiles.provision("CPU-Light", True, "auto", language="ja")
+    assert built == ["CPU-Light"]
+    assert any(e.get("install") == "800 MB" for e in events)
+    assert not any("350 MB" in str(e.get("install", "")) for e in events)
+
+    # Failure to write .kanaria-declined must still continue with Whisper.
+    (cpu_root / ".kanaria-declined").unlink()
+    real_checked_file = voice_profiles.checked_file
+    def fail_declined(path, *a, **kw):
+        if Path(path).name == ".kanaria-declined":
+            raise OSError("read-only")
+        return real_checked_file(path, *a, **kw)
+    monkeypatch.setattr(voice_profiles, "checked_file", fail_declined)
+    events.clear()
+    built.clear()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"skip\n")))
+    assert voice_profiles.provision("CPU-Light", True, "auto", language="ja")
+    assert built == []
+    assert any("skipped" in e.get("progress", "") for e in events)
+    monkeypatch.undo()
+    monkeypatch.setattr(voice_profiles, "ROOT", cpu_root)
+    monkeypatch.setattr(voice_setup, "build", build)
+    monkeypatch.setattr(voice_setup, "static_check", lambda _, p: voice_setup.fingerprint(p))
+    monkeypatch.setattr(voice_profiles, "emit", lambda **kw: events.append(kw))
+    monkeypatch.setitem(voice_profiles.MANIFEST, "CPU-Light", ("fixture/small", "rs", {
+        "data": (len(small_body), hashlib.sha256(small_body).hexdigest())}))
+    monkeypatch.setitem(voice_profiles.MANIFEST, voice_profiles.KANARIA, ("fixture/kanaria", "r2", {
+        "encoder.q8.onnx": (len(ja_body), hashlib.sha256(ja_body).hexdigest())}))
+
+    # Explicit Kanaria selection prompts even after auto decline; accept installs & clears marker.
+    (cpu_root / ".kanaria-declined").write_bytes(b"")
+    (cpu_root / ".kanaria-declined").chmod(0o600)
+    events.clear()
+    built.clear()
+    monkeypatch.setattr(voice_profiles.urllib.request, "urlopen",
+                        lambda url, timeout=45: io.BytesIO(ja_body if "kanaria" in url else small_body))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"install\n")))
+    assert voice_profiles.provision("CPU-Light", True, "kanaria", language="ja")
+    assert built == [voice_profiles.KANARIA]
+    assert any(e.get("install") == "350 MB" and e.get("optional") is True for e in events)
+    assert not (cpu_root / ".kanaria-declined").exists()
+
+    # Verify Settings UI disables model selector on remote peer, and optional install Cancel vs Escape.
+    ui_script = """
+    const assert=require('node:assert/strict');
+    const fs=require('node:fs');
+    const store={'oc-voice-model':'kanaria','oc-voice-machine':'peer-a'};
+    const nodes={};
+    const keyHandlers=[];
+    const mk=id=>nodes[id]??={value:'',textContent:'',hidden:true,disabled:false,children:[],options:[],
+      append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},
+      add(x){this.children.push(x)},after(){},focus(){},setAttribute(){},removeAttribute(){},
+      addEventListener(){},toggleAttribute(){},click(){this.onclick?.();},getContext:()=>({clearRect(){}})};
+    global.window=global;
+    global.addEventListener=(t,fn)=>{if(t==='keydown')keyHandlers.push(fn);};
+    global.Option=function(text,value){this.text=text;this.value=value;};
+    global.document={body:{},documentElement:{dataset:{}},getElementById:mk,addEventListener(){},
+      createElement:()=>({append(){},setAttribute(){},classList:{add(){},remove(){},toggle(){}}}),createTextNode:t=>t};
+    global.location={host:'fixture'};
+    global.matchMedia=()=>({matches:false,addEventListener(){}});
+    global.localStorage={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v;}};
+    global.OrreryDemo={on:false,ready:Promise.resolve(),mask:x=>x};
+    global.peerLatestSnapshot=null;
+    global.showToast=()=>{};
+    global.getComputedStyle=()=>({color:'white'});
+    global.performance={now:()=>0};
+    global.promptInput={};
+    global.promptComposing=false;
+    global.promptRecipients={names:[]};
+    eval(fs.readFileSync('voice_ui.js','utf8'));
+    assert.equal(mk('voiceModel').value,'kanaria');
+    assert.equal(mk('voiceModel').disabled,true);
+    assert.match(mk('voiceModelHelp').textContent,/This machine only/);
+    mk('voiceMachine').value='';
+    mk('voiceMachine').onchange();
+    assert.equal(mk('voiceModel').disabled,false);
+    assert.match(mk('voiceModelHelp').textContent,/Kanaria/);
+    // Escape vs Skip & use Whisper on optional install prompt.
+    (async()=>{
+      const sockets=[];
+      global.fetch=async()=>({ok:true,json:async()=>({ticket:'t'})});
+      Object.defineProperty(global,'navigator',{configurable:true,value:{mediaDevices:{getUserMedia:async()=>({getAudioTracks:()=>[{getSettings:()=>({})}],getTracks:()=>[{stop(){}}]})}}});
+      global.AudioContext=class{constructor(){this.sampleRate=16000;this.audioWorklet={addModule:async()=>{}};this.destination={};}async resume(){}async close(){}};
+      global.AudioWorkletNode=class{constructor(){this.port={onmessage:null,postMessage(){}};}connect(){}disconnect(){}};
+      global.WebSocket=class{constructor(url){this.url=url;this.sent=[];this.closed=false;sockets.push(this);queueMicrotask(()=>this.onopen?.());}send(m){this.sent.push(m);}close(){this.closed=true;}};
+      // 1. Optional install -> click Skip & use Whisper sends skip_install and keeps socket open.
+      mk('voiceStart').onclick();
+      for(let i=0;i<20&&!sockets.length;i++)await new Promise(r=>setTimeout(r,5));
+      assert.equal(sockets.length,1);
+      const ws1=sockets[0];
+      assert.match(ws1.url,/model=kanaria/);
+      ws1.onmessage({data:JSON.stringify({install:'350 MB',optional:true})});
+      assert.equal(mk('voiceCancel').textContent,'Skip & use Whisper');
+      mk('voiceCancel').onclick();
+      assert.ok(ws1.sent.includes('skip_install'));
+      assert.equal(ws1.closed,false);
+      assert.equal(mk('voiceCancel').textContent,'Cancel');
+      // 2. Optional install -> press Escape closes socket WITHOUT skip_install.
+      const ws1Count=ws1.sent.length;
+      ws1.onmessage({data:JSON.stringify({install:'350 MB',optional:true})});
+      assert.equal(mk('voiceCancel').textContent,'Skip & use Whisper');
+      keyHandlers[keyHandlers.length-1]({key:'Escape',target:null,preventDefault(){},stopImmediatePropagation(){}});
+      assert.equal(ws1.closed,true);
+      assert.equal(ws1.sent.filter(x=>x==='skip_install').length,1);
+      assert.equal(ws1.sent.length,ws1Count);
+    })().catch(e=>{console.error(e);process.exit(1);});
+    """
+    subprocess.run(["node", "-e", ui_script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+

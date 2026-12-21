@@ -10,7 +10,7 @@
 ## まずは下書きで試す
 
 1. デスクトップアプリかブラウザで cockpit を開き、入力欄の **マイク** を押します。ブラウザや OS がマイクの使用許可を求めたら許可します。
-2. 初回に容量が表示されたら **Install & Start** を押します。音声認識のダウンロードの目安は CPU-Light で 800 MB、MLX で 2.5 GB、CUDA で 4 GB です。導入済みならこの手順はありません。
+2. 初回に容量が表示されたら **Install & Start** を押します。音声認識のダウンロードの目安は CPU-Light で 800 MB（JA 用 Kanaria 導入時は +350 MB）、MLX で 2.5 GB、CUDA で 4 GB です。導入済みならこの手順はありません。
 3. 入力欄に **Listening** と出たら「今日の変更を三つにまとめて」と話し、1 秒ほど黙ります。文字が下書きの末尾に入ります。続けて話すと、同じ下書きに追記されます。
 4. 右端の **■** で聞き取りを終了します。下書きと宛先は残ります。文字と宛先を確認し、送るなら **Enter** を押します。試すだけなら下書きを消してください。
 
@@ -138,6 +138,11 @@ This machine では導入前や利用中に ⓘ で保存先と固定版を確�
 | MLX | `mlx-community/whisper-large-v3-turbo` · `a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb` | 1.614 GB | Whisper MIT · conversion unspecified | `mlx-whisper==0.4.3`, `numpy==2.2.6` |
 | CUDA | `mobiuslabsgmbh/faster-whisper-large-v3-turbo` · `0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf` | 1.622 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6`, `nvidia-cublas-cu12==12.9.3.13`, `nvidia-cudnn-cu12==9.29.0.40` |
 | CPU-Light | `Systran/faster-whisper-small` · `536b0662742c02347bc0e980a01041f333bce120` | 0.486 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6` |
+| Kanaria (JA) | `Parakeet-Inc/kanaria` · `3aa46a13011f357e7acb029e1ab0b4fa0986036a` | 0.287 GB | Apache-2.0 (ModernBERT-Ja-70M: MIT) | `sherpa-onnx==2.0.4`, `numpy==2.2.6` |
+
+CPU-Light で言語を **JA** にしたときだけ Kanaria（q8・`sherpa-onnx`）を専用環境 `venv-Kanaria-*`（約 350 MB）で動かします。英語の略語はカタカナ、数字は漢数字になります。**EN** と **Auto** は `faster-whisper-small` のままで、切替は次の独立発話から反映されます（未完文の 1.5 秒結合中は元の言語を維持）。Kanaria が欠損・不正・失敗した場合は取得を試みず各プロファイルの Whisper に自動で戻ります。
+
+**Settings → Orrery → Voice recognition model** で `Auto`（既定）／`Whisper`／`Kanaria (JA)` を選べます（ブラウザに保存、This machine のみ有効。別機械では無効化され Auto）。Apple Silicon（MLX）や GPU あり環境（CUDA）でも `Kanaria (JA)` を選べ、専用環境 `venv-Kanaria-*`（約 350 MB）を **Install & Start** で導入し、CPU で **JA** のみ認識します（**EN**・**Auto** は各プロファイルの Whisper に戻ります）。
 
 Python 3.14 以降は `numpy==2.3.5` を使用します。Apple Silicon は MLX、Linux・WSL2 の NVIDIA GPU（4 GB 以上）は CUDA、それ以外は CPU-Light です。WSL2 の場合は Windows ブラウザにマイクを許可します。CUDA ライブラリのパスは音声プロセスだけに設定します。
 
@@ -154,7 +159,7 @@ python3 bridge/voice_profiles.py install --profile CPU-Light
 
 音声の導入時は PATH、`~/.local/bin/uv` の順に uv を探します。uv の共有キャッシュから書き込み権限を引き継がないよう、専用環境を作るときだけパッケージを新たに取得します。導入済みの環境はそのまま再利用します。uv が見つからない場合は標準の venv と pip を使うため、ベース Python に ensurepip が必要です。環境の作成に失敗した場合は、cockpit のバックエンドログで `[orrery voice setup]` を確認してください。
 
-環境は `~/.cache/orrery/voice/venv-<profile>-<Python版>-<依存指定のハッシュ>`、モデルは `~/.cache/orrery/voice/<profile>` です。実行前に所有者と権限、Python 本体と設定、ライブラリの内容、直接依存の版、モデルのリビジョンとハッシュを確認します。検証に失敗した環境は実行も自動削除もしません。パッケージ指定が変わると別の環境を作り、旧版は残します。削除するには音声を閉じて、ⓘ のモデルと専用環境の 2 フォルダをファイル管理アプリから削除します。
+環境は `~/.cache/orrery/voice/venv-<profile>-<Python版>-<依存指定のハッシュ>`、モデルは `~/.cache/orrery/voice/<profile>`（CPU-Light の日本語モデルは `~/.cache/orrery/voice/Kanaria`）です。実行前に所有者と権限、Python 本体と設定、ライブラリの内容、直接依存の版、モデルのリビジョンとハッシュを確認します。検証に失敗した環境は実行も自動削除もしません。パッケージ指定が変わると別の環境を作り、旧版は残します。削除するには音声を閉じて、ⓘ のモデル（CPU-Light では `Kanaria` も）と専用環境のフォルダをファイル管理アプリから削除します。
 
 導入中は入力欄に進捗が表示されるたびに次の進捗まで最大 30 分待ちます。CLI は導入全体で最大 30 分です。中断するとキャッシュに `.partial` フォルダが残る場合があります。再試行は新しいフォルダで始まります。不要な旧版や中断分を削除する場合は、すべての音声セッションと導入処理を終了し、対象を確認してください。
 
