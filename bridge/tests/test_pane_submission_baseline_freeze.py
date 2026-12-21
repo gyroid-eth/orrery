@@ -63,8 +63,8 @@ def test_malformed_key_proof_rejects_the_frame(bad_state):
 
 
 def test_dsh_exit_with_a_leftover_character_outside_the_box():
-    # Telemetry dsh-exit-leftover-80, rows 14–19 with SGR removed. Freeze
-    # Cockpit's refusal until the separate fix after core consolidation.
+    # Telemetry dsh-exit-leftover-80, rows 14–19 with SGR removed. Core's
+    # _box_edge ignores stray characters left beyond the closing corner.
     rows = [''] * 14 + [
         '  ╭─ commands · 1 items ─────────────────────────────────────────────────────╮e',
         '  │ ❯ exit     Exit xxxxxxx                                                  │',
@@ -76,10 +76,10 @@ def test_dsh_exit_with_a_leftover_character_outside_the_box():
     meta = metadata('dsh', 18, 11)
     view = submission.frame(meta, rows, PANE)
     assert view.dsh and view.selected and view.draft == '/exit'
-    assert view.selected_command is None and view.command_menu.candidates == ()
-    assert not submission.ready(view, '/exit')
+    assert view.selected_command == '/exit' and view.command_menu.candidates == ('/exit',)
+    assert submission.ready(view, '/exit') is True
     rows[14] = rows[14].removesuffix('e')
-    assert submission.ready(submission.frame(meta, rows, PANE), '/exit')
+    assert submission.ready(submission.frame(meta, rows, PANE), '/exit') is True
 
 
 @pytest.mark.parametrize('editor,steer,running', [
@@ -289,3 +289,19 @@ def test_submit_resumes_only_the_recorded_paste_after_lock_contention(monkeypatc
     assert submit(notice.replace('#1', '#2')) == 'refused'  # Same visible count, different receipt.
     assert submit(notice) == 'accepted' and writes == ['paste', enter, enter]
     assert reasons == ['pane_locked', 'screen_changed_before_key', 'editor_not_empty']
+
+
+def test_agy_tool_running_only_counts_in_tail_between_rules():
+    tool = '● [12:34:56] Bash running'
+    stale = submission.frame(metadata('agy', 2, 2), [tool, RULE, '> ', RULE, 'plan'], PANE)
+    active = submission.frame(metadata('agy', 1, 2), [RULE, '> ', RULE, tool, RULE, 'plan'], PANE)
+    assert stale.running is False
+    assert active.running is True
+    assert submission._agy_running([tool], [RULE, 'plan'], menu=False) is False
+    assert submission._agy_running([], [RULE, tool, RULE, 'plan'], menu=False) is True
+
+
+def test_hermes_prompt_row_is_not_classified_as_status():
+    assert submission.HERMES_STATUS.match('☤ ❯ /help') is None
+    assert submission.HERMES_STATUS.match('☤ working') is not None
+    assert submission.HERMES_STATUS.match('left │ ☤ ❯') is None

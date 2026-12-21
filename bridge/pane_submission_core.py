@@ -52,7 +52,7 @@ CLAUDE_ARGUMENT_HINT = re.compile(r'\x1b\[(?:38;5;246|(?:0;)?2)m[^\x1b]+'
 COLLAPSED = re.compile(r'\[Pasted text #\d+(?: \+(\d+) lines?)?\]')
 HERMES_PASTE = re.compile(r'\[Pastedtext#(\d+):(\d+)lines→/.+/pastes/paste_\1_\d{6}\.txt\]')
 HERMES_HINT = re.compile(r'^(?:msg=[\w-]+ · /queue · /bg · /steer · Ctrl\+C cancel|cli\.tui\.placeholder_busy)$')
-HERMES_STATUS = re.compile(r'^(?:[^│]+ │ )?☤ \S')
+HERMES_STATUS = re.compile(r'^(?:[^│]+ │ )?☤ (?!❯(?:\s|$))\S')
 HERMES_FLAT_STATUS = re.compile(r'^─ (ready|working|busy) │ [^│]+ │ [^│]+ │ voice (?:on|off)(?: │ .*?)?\s+─ \S')
 HERMES_MENU_TOP = re.compile(r'^ *╔═{8,}╗┃?$')
 HERMES_MENU_BOTTOM = re.compile(r'^ *╚═{8,}╝┃?$')
@@ -106,6 +106,8 @@ AGY_COMMAND_ROW = re.compile(r'^([> ]) (' + SLASH_NAME.pattern + r')(?=[ \t]|$)'
 AGY_COMMAND_HELP = '↑/↓ Navigate · enter Select · tab Complete'
 AGY_COMMAND_MORE = re.compile(r'[↑↓] [1-9]\d* more')
 AGY_WORKING = re.compile(r'^[\u2800-\u28ff]\s+Working(?:…|\.\.\.)$')
+AGY_SPINNER = re.compile(r'^[\u2800-\u28ff]\s+\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?:\d+m )?\d+s)?$')
+AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
 CODEX_PASTE_STYLE = re.compile(r'\x1b\[(?:36|38;5;6)m(?=\[Pasted)')
 CODEX_QUEUE_HINT = 'tab to queue message'
@@ -343,6 +345,33 @@ def _slash_view(lines):
     return None
 
 
+def _box_edge(row):
+    """A box border through its closing corner.
+
+    tmux can leave one character of the previous frame beyond the right edge
+    of a redrawn box. That character is outside the box, so it is not box
+    content; the row inside the borders is still checked unchanged.
+    """
+    row = row.strip()
+    corner = min((index for index in (row.find('╮'), row.find('╯')) if index >= 0),
+                 default=-1)
+    return row[:corner + 1] if corner >= 0 else row
+
+
+def agy_running(above, tail, *, menu):
+    if any(AGY_SPINNER.fullmatch(row.strip()) for row in above[-3:]):
+        return True
+    if menu:
+        return False
+    if any(row.startswith('esc to cancel') and
+           (AGY_MODE.match(row) or AGY_MODE_ONLY.fullmatch(row)) for row in tail[1:]):
+        return True
+    # While a tool is running, Antigravity can show its activity between
+    # two rules below the editor instead of the spinner or cancel hint.
+    return (len(tail) >= 4 and BORDER.fullmatch(tail[2]) is not None
+            and AGY_TOOL_RUNNING.fullmatch(tail[1]) is not None)
+
+
 def _hermes_compact_hint(styled, draft):
     # The busy prompt itself may be italic. Check the style at the first
     # character of the placeholder, after any reset between glyph and text.
@@ -397,8 +426,8 @@ class ScreenParser:
 
     prompt = PROMPT
     hermes_ghost = HERMES_GHOST
-    box_edge = staticmethod(str.strip)
-    dsh_header = staticmethod(str.rstrip)
+    box_edge = staticmethod(_box_edge)
+    dsh_header = staticmethod(_box_edge)
     dsh_command_menu = DSH_COMMAND_MENU
     agy_scroll_marker = AGY_SCROLL_MARKER
     colorless_scroll = False

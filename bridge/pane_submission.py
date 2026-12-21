@@ -153,12 +153,12 @@ AGY_WORKING = _core.AGY_WORKING
 # The spinner row names the current step: a fixed label, the running tool, or
 # the model's thought title cut at the pane width. After the first second of a
 # step, agy appends the elapsed time.
-AGY_SPINNER = re.compile(r'^[\u2800-\u28ff]\s+\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?:\d+m )?\d+s)?$')
+AGY_SPINNER = _core.AGY_SPINNER
 # Normalization requires agy's actual column-0 layout (1-2 spaces after the
 # braille glyph) so indented transcript or arbitrary braille lines stay literal.
 AGY_SPINNER_ROW = _core.AGY_SPINNER_ROW
 AGY_SPINNER_NORMALIZED = _core.AGY_SPINNER_NORMALIZED
-AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
+AGY_TOOL_RUNNING = _core.AGY_TOOL_RUNNING
 CODEX_WORK_LABEL = r'[^\s()\n·•][^()\n·•]{0,159}'
 CODEX_WORK_CLOCK = r'\((?:\d{1,16}h )?(?:[0-5]?\dm )?[0-5]?\ds • esc to interrupt\)'
 CODEX_PASTE = _core.CODEX_PASTE
@@ -795,18 +795,7 @@ def wrapped_claude_foreground(identity):
     return None
 
 
-def _agy_running(above, tail, *, menu):
-    if any(AGY_SPINNER.fullmatch(row.strip()) for row in above[-3:]):
-        return True
-    if menu:
-        return False
-    if any(row.startswith('esc to cancel') and
-           (AGY_MODE.match(row) or AGY_MODE_ONLY.fullmatch(row)) for row in tail[1:]):
-        return True
-    # While a tool is running, Antigravity can show its activity between
-    # two rules below the editor instead of the spinner or cancel hint.
-    return (len(tail) >= 4 and BORDER.fullmatch(tail[2]) is not None
-            and AGY_TOOL_RUNNING.fullmatch(tail[1]) is not None)
+_agy_running = _core.agy_running
 
 
 def _claude_running(lines, plain, start, tail, *, pasted_draft, pane_width):
