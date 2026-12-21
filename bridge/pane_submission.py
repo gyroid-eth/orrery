@@ -138,6 +138,7 @@ AGY_WORKING = re.compile(r'^[\u2800-\u28ff]\s+Working(?:…|\.\.\.)$')
 # the model's thought title cut at the pane width. After the first second of a
 # step, agy appends the elapsed time.
 AGY_SPINNER = re.compile(r'^[\u2800-\u28ff]\s+\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?:\d+m )?\d+s)?$')
+AGY_SPINNER_NORMALIZED = '\x00agy-spinner\x00'
 AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
 CODEX_WORK_LABEL = r'[^\s()\n·•][^()\n·•]{0,159}'
 CODEX_WORK_CLOCK = r'\((?:\d{1,16}h )?(?:[0-5]?\dm )?[0-5]?\ds • esc to interrupt\)'
@@ -938,6 +939,10 @@ def _agy_slash_menu(lines, plain, start, cursor):
     if first >= len(plain) or not BORDER.fullmatch(plain[first - 1].strip()):
         return SlashMenu(False)
     screen = [row.rstrip() for row in plain]
+    spinners = [index for index in range(max(0, start - 3), start)
+                if AGY_SPINNER.fullmatch(plain[index].strip())]
+    if len(spinners) == 1:
+        screen[spinners[0]] = AGY_SPINNER_NORMALIZED
     stop = min(len(plain), cursor + 20)
     footer = next((index for index in range(first, stop)
                    if screen[index].strip() == AGY_COMMAND_HELP), None)
@@ -1553,7 +1558,8 @@ def mismatched_command(observed, text, *, operator=False):
 
 def _navigation_menu(view):
     if (view is not None and (view.command_ends_at_cursor or view.editor == 'hermes' and view.command_after_separator)
-            and not (view.waiting or view.running or view.scrolled or view.draft_continues or view.mcp_preparing)
+            and not (view.waiting or (view.running and not (view.editor == 'agy' and view.has_output_generation))
+                     or view.scrolled or view.draft_continues or view.mcp_preparing)
             and view.command_menu and view.command_menu.screen and view.command_menu.selected_index is not None):
         return view.command_menu
     return None
@@ -1862,14 +1868,15 @@ def agy_spinner_screen(lines, aligned, cursor):
     """Normalize only the spinner immediately above the active composer.
 
     The aligned capture locates the composer; -J capture preserves real trailing
-    spaces. Map the spinner by its ordinal among Working lines in both captures.
-    Leave other rows unchanged. Return no retry screen for approval chrome
-    or an ambiguous composer frame.
+    spaces. Map the spinner by its ordinal among AGY_SPINNER lines in both
+    captures and replace it with AGY_SPINNER_NORMALIZED. Leave other rows
+    unchanged. Return no retry screen for approval chrome or an ambiguous
+    composer frame.
     """
     from question_screen import question_candidate
 
     def working(row):
-        return bool(AGY_WORKING.fullmatch(SGR.sub('', row).strip()))
+        return bool(AGY_SPINNER.fullmatch(SGR.sub('', row).strip()))
 
     plain = [SGR.sub('', row).rstrip() for row in aligned]
     starts = [i for i in range(min(cursor + 1, len(plain)))
@@ -1894,8 +1901,7 @@ def agy_spinner_screen(lines, aligned, cursor):
     if len(exact) != sum(working(row) for row in aligned) or ordinal >= len(exact):
         return lines
     result = list(lines)
-    index = exact[ordinal]
-    result[index] = re.sub(r'[\u2800-\u28ff]', '\u2800', result[index], count=1)
+    result[exact[ordinal]] = AGY_SPINNER_NORMALIZED
     return result
 
 

@@ -3199,3 +3199,197 @@ async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     assert replies[-1]['reason'] == 'pane-not-attached'
     assert [entry['status'] for entry in replies] == ['unknown', 'accepted', 'accepted', 'refused', 'refused']
     assert calls == [('%1', 'Check timeout first', 'steer')]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('case', [
+    'slash-running-elapsed',
+    'slash-shimmer-to-command',
+    'slash-with-tip-line',
+    'slash-navigate-and-enter',
+    'slash-navigate-refused-once',
+    'slash-navigate-selection-changed',
+    'slash-direct-menu-changed',
+    'slash-local-race-before-key',
+    'slash-refused-twice',
+    'plain-running-command',
+])
+async def test_antigravity_working_submits_slash_and_plain_across_spinner_updates(monkeypatch, tmp_path, case):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
+
+    border = '─' * 60
+    is_plain = case == 'plain-running-command'
+    text = 'Check status' if is_plain else '/log'
+    needs_nav = case in ('slash-navigate-and-enter', 'slash-navigate-refused-once', 'slash-navigate-selection-changed')
+    with_tip = case == 'slash-with-tip-line'
+    local_race = case == 'slash-local-race-before-key'
+
+    initial_spinner = {
+        'slash-shimmer-to-command': '⣷  \x1b[90mGene\x1b[94mratin\x1b[90mg...\x1b[39m',
+        'slash-with-tip-line': '⣾  Generating...',
+        'slash-local-race-before-key': '⣷  Generating...',
+    }.get(case, '⣯  Running command... 3s')
+    next_spinner = {
+        'slash-running-elapsed': '⡿  Running command... 4s',
+        'slash-shimmer-to-command': '⣯  Running command... 1s',
+        'slash-with-tip-line': '⡿  Running command... 2s',
+        'slash-local-race-before-key': '⣯  Running command... 2s',
+        'plain-running-command': '⣷  Generating...',
+    }.get(case, '⡿  Running command... 4s')
+
+    def snapshot(spinner, draft, *, selected=None):
+        prefix = [spinner, *(['└ Tip: To disable tips, toggle Show Tips in /settings.'] if with_tip else [])]
+        menu = []
+        if selected is not None:
+            menu = [
+                f'{">" if selected == 0 else " "} /logout  Log out',
+                f'{">" if selected == 1 else " "} /log     Record a session',
+                '',
+                '  ↑/↓ Navigate · enter Select · tab Complete',
+            ]
+        cursor = len(prefix) + 1
+        return {
+            'meta': [str(cursor), '0', str(2 + len(draft)), '1', 'agy'],
+            'lines': [*prefix, border, '> ' + draft, border, *menu, 'esc to cancel  plan · Fixture'],
+        }
+
+    empty = snapshot(initial_spinner, '')
+    draft_selected = 1 if (not is_plain and not needs_nav) else (0 if needs_nav else None)
+    stage = empty
+    spinner_index = 0
+    spinners = [initial_spinner, next_spinner, '⣟  Loading...']
+    generation = 10
+    keys = []
+    local_raced = False
+    paste_count = 0
+
+    def advance_spinner():
+        nonlocal spinner_index, generation
+        spinner_index = min(spinner_index + 1, len(spinners) - 1)
+        generation += 1
+        stage['lines'][0] = spinners[spinner_index]
+
+    def drain():
+        nonlocal local_raced
+        if local_race and not local_raced and stage_has_draft():
+            local_raced = True
+            advance_spinner()
+            bridge._handle_line(b'%output %1 redraw')
+
+    def stage_has_draft():
+        return pending_if_shell
+
+    pending_if_shell = False
+    monkeypatch.setattr(bridge, '_read_ready', drain)
+
+    async def write(data, *, before_first=None):
+        nonlocal stage, generation, paste_count, pending_if_shell
+        args = shlex.split(data.decode())
+        pending_if_shell = args[0] == 'if-shell'
+        if before_first is not None:
+            before_first()
+        pending_if_shell = False
+        rows = []
+        if args[0] == 'display-message':
+            rows = [native_meta(stage, generation=str(generation))]
+        elif args[0] == 'capture-pane':
+            rows = list(stage['lines'])
+        elif args[0] == 'load-buffer':
+            assert Path(args[-1]).read_text() == text
+        elif args[0] == 'paste-buffer':
+            paste_count += 1
+            stage = snapshot(spinners[spinner_index], text, selected=draft_selected)
+        elif args[0] == 'if-shell':
+            key = fixture_key(args)
+            keys.append(key)
+            if case == 'slash-navigate-refused-once' and key == 'Down' and keys.count('Down') == 1:
+                advance_spinner()
+                bridge._approval_revisions['%1'] = generation
+                rows = [submission.KEY_REFUSED]
+            elif case == 'slash-navigate-and-enter' and key == 'Down':
+                advance_spinner()
+                stage = snapshot(spinners[spinner_index], text, selected=1)
+            elif case == 'slash-navigate-selection-changed' and key == 'Down':
+                advance_spinner()
+                stage = snapshot(spinners[spinner_index], text, selected=1)
+            elif case == 'slash-navigate-selection-changed' and key == 'C-m':
+                advance_spinner()
+                bridge._approval_revisions['%1'] = generation
+                stage = snapshot(spinners[spinner_index], text, selected=0)
+                rows = [submission.KEY_REFUSED]
+            elif case == 'slash-direct-menu-changed' and key == 'C-m':
+                advance_spinner()
+                bridge._approval_revisions['%1'] = generation
+                stage = snapshot(spinners[spinner_index], text, selected=0)
+                rows = [submission.KEY_REFUSED]
+            elif case == 'slash-refused-twice' and key == 'C-m':
+                advance_spinner()
+                bridge._approval_revisions['%1'] = generation
+                rows = [submission.KEY_REFUSED]
+            elif key == 'Down':
+                stage = snapshot(spinners[spinner_index], text, selected=1)
+            elif key == 'C-m' and not local_race and keys.count('C-m') == 1:
+                advance_spinner()
+                bridge._approval_revisions['%1'] = generation
+                rows = [submission.KEY_REFUSED]
+            else:
+                stage = snapshot(spinners[spinner_index], '')
+        else:
+            pytest.fail(f'unexpected tmux command: {args}')
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    result = await bridge.submit_prompt('%1', text, diagnostics=diagnostics)
+    assert paste_count == 1
+    if case in ('slash-navigate-selection-changed', 'slash-direct-menu-changed'):
+        assert result == 'unknown' and diagnostics == {'reason': 'screen-changed-before-key'}
+        assert keys.count('C-m') == 1
+    elif case == 'slash-refused-twice':
+        assert result == 'unknown' and diagnostics == {'reason': 'screen-changed-before-key'}
+        assert keys == ['C-m', 'C-m']
+    elif case == 'slash-navigate-and-enter':
+        assert result == 'accepted' and not diagnostics
+        assert keys == ['Down', 'C-m', 'C-m']
+    elif case == 'slash-navigate-refused-once':
+        assert result == 'accepted' and not diagnostics
+        assert keys == ['Down', 'Down', 'C-m', 'C-m']
+    elif local_race:
+        assert result == 'accepted' and not diagnostics
+        assert local_raced and keys == ['C-m']
+    else:
+        assert result == 'accepted' and not diagnostics
+        assert keys == ['C-m', 'C-m']
+
+
+@pytest.mark.parametrize('provider', ['dsh', 'hermes', 'agy-no-generation'])
+def test_other_providers_still_block_slash_menu_navigation_while_running(provider):
+    if provider == 'dsh':
+        snapshot = json.loads(json.dumps(next(
+            c['view'] for c in SKILL_PROMPTS['dsh']['cases'] if c['case'] == 'log')))
+        snapshot['lines'].append('esc to interrupt')
+        view = submission.frame(native_meta(snapshot, generation='10'), snapshot['lines'], '%1')
+    elif provider == 'hermes':
+        snapshot = next(c['view'] for c in SKILL_PROMPTS['hermes']['cases'] if c['case'] == 'log')
+        view = replace(submission.frame(native_meta(snapshot, generation='10'), snapshot['lines'], '%1'),
+                       running=True)
+    else:
+        border = '─' * 60
+        snapshot = {
+            'meta': ['2', '0', '6', '1', 'agy'],
+            'lines': ['⣯  Running command... 3s', border, '> /log', border,
+                      '> /logout  Log out', '  /log     Record a session',
+                      '  ↑/↓ Navigate · enter Select · tab Complete', 'esc to cancel  plan · Fixture'],
+        }
+        view = submission.frame(native_meta(snapshot, generation=''), snapshot['lines'], '%1')
+    assert view.running is True
+    assert view.selected is True
+    assert view.command_menu is not None and view.command_menu.selected_index == 0
+    assert submission.slash_navigation_key(view, '/log') is None
+
