@@ -122,6 +122,8 @@ const peerEdgeSubjects=new Map();
 let peerSeenDeliveredIds=null;
 let peerConnectedMachines=null;
 let peerMachinesWithHistory=null;
+let peerSeenIdsByMachine=null;
+let peerPageStartedAt=Math.floor(Date.now()/1000)*1000;
 
 function svgEl(tag,attrs={}){
   const el=document.createElementNS(SVG_NS,tag);
@@ -1908,6 +1910,8 @@ function resetPeerDeliveryTracking(){
   peerSeenDeliveredIds=null;
   peerConnectedMachines=null;
   peerMachinesWithHistory=null;
+  peerSeenIdsByMachine=null;
+  peerPageStartedAt=Math.floor(Date.now()/1000)*1000;
 }
 function activatePeerAgent(agent,machine){
   const fixture=peerFixture();
@@ -6145,30 +6149,49 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null,remoteMa
   const previous=peerSeenDeliveredIds;
   const previousMachines=peerConnectedMachines;
   const historyMachines=peerMachinesWithHistory;
+  const prevIdsByMachine=peerSeenIdsByMachine;
   const nextHistoryMachines=historyMachines?new Set(historyMachines):new Set();
+  const currentIdsByMachine=new Map();
   const delivered=peerSeenDeliveredIds=new Set();
+  const now=Date.now();
   if(remoteMachines)peerConnectedMachines=new Set(remoteMachines);
   const returning=mid=>Boolean(remoteMachines&&previousMachines&&historyMachines&&mid&&
     !previousMachines.has(mid)&&historyMachines.has(mid));
+  const recordMachineId=(mid,id)=>{
+    if(!mid)return;
+    nextHistoryMachines.add(mid);
+    let set=currentIdsByMachine.get(mid);
+    if(!set)currentIdsByMachine.set(mid,set=new Set());
+    set.add(id);
+  };
+  const wasSeenForMachine=(mid,id)=>Boolean(mid&&prevIdsByMachine?.get(mid)?.has(id));
+  const isStaleFirstHistory=(mid,sentAt)=>Boolean(mid&&(!historyMachines||!historyMachines.has(mid))&&
+    sentAt!==null&&(sentAt<peerPageStartedAt||now-sentAt>=MAIL_EDGE_LIFETIME));
   for(const msg of messages||[]){
     if(!fixture.countsInGraph(msg))continue;
     delivered.add(msg.id);
     const senderMid=peerPartyMachineId(msg.sender_party);
-    if(senderMid)nextHistoryMachines.add(senderMid);
+    recordMachineId(senderMid,msg.id);
+    let seenForAnyMachine=wasSeenForMachine(senderMid,msg.id);
     for(const rec of msg.recipients||[]){
       const recMid=peerPartyMachineId(rec);
-      if(recMid)nextHistoryMachines.add(recMid);
+      recordMachineId(recMid,msg.id);
+      if(wasSeenForMachine(recMid,msg.id))seenForAnyMachine=true;
     }
-    if(!animate||!previous||previous.has(msg.id)||document.hidden)continue;
-    // Baseline only when a machine with prior delivered history returns after
-    // being absent. A machine returning with its very first history still
-    // animates, and a real new delivery bundled into a reconnect is suppressed.
-    if(returning(senderMid))continue;
+    if(!animate||!previous||previous.has(msg.id)||seenForAnyMachine||document.hidden)continue;
+    const sentAt=timestampMs(msg.delivered_at||msg.ts||msg.created_ts||msg.created_at);
+    // Baseline when a machine with prior delivered history returns after being
+    // absent, or when a machine's very first delivered snapshot carries rows
+    // older than this page load / edge window. Messages without timestamps or
+    // arriving after load still animate, and a history-bearing reconnect
+    // suppresses new deliveries bundled in the same snapshot.
+    if(returning(senderMid)||isStaleFirstHistory(senderMid,sentAt))continue;
     // Telemetry already animates incoming Mail from the local Mail poll.
     if(telemetryNodeNames&&msg.sender_party?.isLocal!==true)continue;
     const fromKey=fixture.partyKey(msg.sender_party||msg);
     for(const rec of msg.recipients||[]){
-      if(returning(peerPartyMachineId(rec)))continue;
+      const recMid=peerPartyMachineId(rec);
+      if(returning(recMid)||isStaleFirstHistory(recMid,sentAt))continue;
       if(telemetryNodeNames&&rec.isLocal!==false)continue;
       const toKey=fixture.partyKey(rec.party||rec);
       for(const surface of motionSurfaces()){
@@ -6178,6 +6201,27 @@ function playNewPeerDeliveries(messages,fixture,telemetryNodeNames=null,remoteMa
       }
     }
   }
+  const nextIdsByMachine=new Map();
+  if(remoteMachines){
+    for(const mid of remoteMachines){
+      const current=currentIdsByMachine.get(mid);
+      const prev=prevIdsByMachine?.get(mid);
+      if(!current&&!prev)continue;
+      // Retain previously seen IDs across full or partial message-list drops
+      // while this machine remains connected; drop them once it disconnects.
+      const merged=new Set(prev);
+      if(current)for(const id of current)merged.add(id);
+      const cap=Math.max(1000,current?current.size:0);
+      if(current&&merged.size>cap){
+        for(const id of merged){
+          if(merged.size<=cap)break;
+          if(!current.has(id))merged.delete(id);
+        }
+      }
+      nextIdsByMachine.set(mid,merged);
+    }
+  }
+  peerSeenIdsByMachine=nextIdsByMachine;
   peerMachinesWithHistory=nextHistoryMachines;
 }
 function drawnMailDeliveryPath(surface,fromName,toName){
