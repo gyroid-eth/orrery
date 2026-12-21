@@ -22,6 +22,16 @@
   const setup=el('Setup');
   let live=null;
   const auto=el('Auto');
+  const sensitivityKey='oc-voice-sensitivity',sensitivity=el('Sensitivity');
+  function setSensitivity(value){
+    // The next clip reads this value. Never reset a pending detection.
+    sensitivity.value=value==='low'||value==='high'?value:'standard';
+  }
+  try{setSensitivity(localStorage.getItem(sensitivityKey));}catch{setSensitivity('standard');}
+  sensitivity.onchange=()=>{
+    setSensitivity(sensitivity.value);
+    try{localStorage.setItem(sensitivityKey,sensitivity.value);}catch{}
+  };
   const machineKey='oc-voice-machine',machine=el('Machine'),availability=el('Availability');
   const modelKey='oc-voice-model',modelSelect=el('Model'),modelHelp=el('ModelHelp');
   const modelHelpLocal='Auto uses Kanaria for JA and Whisper otherwise. Kanaria runs on CPU for JA only; EN and Auto use Whisper.';
@@ -119,6 +129,7 @@
     void refreshMachines();
   };
   window.addEventListener('storage',event=>{
+    if(event.key===sensitivityKey||event.key===null)setSensitivity(event.newValue);
     if(event.key===machineKey||event.key===null){
       switchMachine(event.newValue||'');
       if(document.getElementById('settingsPopover')?.matches?.(':popover-open'))void refreshMachines();
@@ -277,6 +288,7 @@
     el('Status').toggleAttribute('data-long',state.length>9);
     el('Caption').textContent=OrreryDemo.mask(text);
     speaking=state==='Speaking';
+    el('ManualStop').hidden=!speaking||live?.aec!==false;
     play.hidden=!!live?.talk||speaking||!live?.ready;
     dock.toggleAttribute('data-speaking',speaking);
     const label=speaking?'Interrupt reply':state==='Listening'?'Stop listening':'Stop voice';
@@ -554,7 +566,7 @@
       display('Speaking');
       source.start();
       playbackMeter(session,source);
-      session.node.port.postMessage({generation:session.generation,mode:session.aec?'monitor':'peak',clip:++speech.clip});
+      session.node.port.postMessage({generation:session.generation,mode:session.aec?'monitor':'peak',sensitivity:sensitivity.value,clip:++speech.clip});
     }catch{
       if(session.speech===speech&&live===session)fallback(session,'Playback unavailable · Dictation');
     }

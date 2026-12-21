@@ -47,6 +47,8 @@ Converse では空の入力欄が折りたたまれます。文字を打つに�
 
 読み上げ中は波形を押すか **Esc** でも遮れます。ブラウザのエコー除去が有効と確認できた場合は、声でも割り込めます。確実に次の質問を伝えるには、手動で遮り、Listening に戻ってから話してください。
 
+声で割り込むときの感度は **Settings → Voice → Interruption sensitivity** で選びます。初期値は **Standard** です。小さな声で遮りたいときは **High**、話していないのに再生が止まるときは **Low** を選びます。設定はブラウザごとに保存され、再生中に変更すると次の音声クリップから反映されます。
+
 導入前に見送るには **Cancel**、導入の進捗が出てから中断するには **■** を押します。再開するにはマイクからやり直します。
 
 ## 別の機械で音声を処理する
@@ -54,8 +56,8 @@ Converse では空の入力欄が折りたたまれます。文字を打つに�
 たとえば、手元の PC で話し、GPU のある PC に認識と読み上げを任せられます。**Voice machine** が変えるのは音声の処理先です。依頼を送るエージェントは入力欄で選びます。
 
 1. 両方の cockpit、手元の Telemetry dashboard、処理先の Peer Mail を音声中継に対応した版に更新します。既存の Peer Mail 接続を使うので追加ポートやスマホアクセスの設定は不要です。
-2. 処理先で **Settings → Orrery → Voice machine → This machine** を選び、上の手順でマイクと、必要ならスピーカーの初回導入を済ませます。音声を閉じ、cockpit は起動したままにします。
-3. 手元の **Settings → Orrery → Voice machine** でペアリング済みの処理先を選びます。認識用のプロファイルと **Speech**（読み上げ）の導入表示を確認し、マイクを押します。
+2. 処理先で **Settings → Voice → Voice machine → This machine** を選び、上の手順でマイクと、必要ならスピーカーの初回導入を済ませます。音声を閉じ、cockpit は起動したままにします。
+3. 手元の **Settings → Voice → Voice machine** でペアリング済みの処理先を選びます。認識用のプロファイルと **Speech**（読み上げ）の導入表示を確認し、マイクを押します。
 
 切り替えると現在の音声は終了します。選択はブラウザごとに保存されます。別の機械への自動導入や手元への自動切り替えはありません。手元で処理するには既定の **This machine** を選び直します。
 
@@ -63,7 +65,7 @@ Converse では空の入力欄が折りたたまれます。文字を打つに�
 
 1. 先に cockpit で認識と読み上げを導入し、デスクトップの音声を閉じます。[スマホから HTTPS で接続](mobile.md)し、Reader で相手の会話を開きます。
 2. **マイク** をタップして使用を許可します。**Starting** が **Ready** に変わったら話せます。最初は Dictation で、文字が下書きに入ります。
-3. 会話するには **吹き出し** をタップします。**確認画面はありません。** Converse と Ready を確認して話すと、そのまま送信されます。**Voice details** の − / ＋ で読み上げ速度を 0.5〜2.0 倍に調整できます。
+3. 会話するには **吹き出し** をタップします。**確認画面はありません。** Converse と Ready を確認して話すと、そのまま送信されます。**Voice details** の − / ＋ で読み上げ速度を 0.5〜2.0 倍に調整できます。エコー除去を確認できる端末では、**Voice details → Interruption sensitivity** で割り込みの感度も選べます。
 4. 再生中は **マイク** で返事を遮り、**■** で音声を終了します。ページを非表示にしても終了します。
 
 ## 困ったとき
@@ -142,7 +144,7 @@ This machine では導入前や利用中に ⓘ で保存先と固定版を確�
 
 全プロファイル（MLX・CUDA・CPU-Light）で、既定（`Auto`）のまま言語を **JA** にすると Kanaria（q8・`sherpa-onnx`）を専用環境 `venv-Kanaria-*`（約 350 MB）で動かします。英語の略語はカタカナ、数字は漢数字になります。**EN** と **Auto** は各プロファイルの Whisper のままで、切替は次の独立発話から反映されます（未完文の 1.5 秒結合中は元の言語を維持）。Kanaria が未導入なら初回 **JA** 時に導入確認（約 350 MB、`Skip & use Whisper` で辞退可・記録して再通知を抑止）が出て、欠損・不正・失敗した場合は取得を試みず各プロファイルの Whisper に自動で戻ります。
 
-**Settings → Orrery → Voice recognition model** で `Auto`（既定）／`Whisper`／`Kanaria (JA)` を選べます（ブラウザに保存、This machine のみ有効。別機械では無効化され Auto）。Whisper に戻したい場合は `Whisper` を選びます。
+**Settings → Voice → Voice recognition model** で `Auto`（既定）／`Whisper`／`Kanaria (JA)` を選べます（ブラウザに保存、This machine のみ有効。別機械では無効化され Auto）。Whisper に戻したい場合は `Whisper` を選びます。
 
 Python 3.14 以降は `numpy==2.3.5` を使用します。Apple Silicon は MLX、Linux・WSL2 の NVIDIA GPU（4 GB 以上）は CUDA、それ以外は CPU-Light です。WSL2 の場合は Windows ブラウザにマイクを許可します。CUDA ライブラリのパスは音声プロセスだけに設定します。
 

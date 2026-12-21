@@ -1180,6 +1180,7 @@
   #voiceAuto svg,#voicePlay svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7}
   #voiceDock button[hidden]{display:none}
   #voiceCaption{text-align:center;color:var(--ink);font:18px/1.4 var(--serif);max-height:4.2em;overflow:auto;overflow-wrap:anywhere}
+  #voiceManualStop{order:2;flex:1 0 100%;text-align:center;color:var(--ink-dim);font-size:12px}
   #voiceCaption:empty{display:none}
   #voiceWave{display:block;width:90px;height:28px;min-width:32px}
   @container(max-width:610px){
@@ -2382,6 +2383,8 @@
                       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1" fill="currentColor"/></svg>
                     </button>
                   </div>
+                  <div id="voiceManualStop" hidden role="status"
+                       title="Echo cancellation could not be verified. Click the waveform or press Escape to stop playback.">Voice interruption unavailable · Press Esc to stop</div>
                   <div id="voiceCaption" aria-live="polite"></div>
                 </div>
                 <div id="voiceDetails" hidden>
@@ -2707,28 +2710,20 @@
         </label>
       </div>
     </section>
-    <section data-settings-block="orrery" data-settings-label="Orrery" aria-labelledby="orrerySettingsTitle">
-      <div class="settings-section-title" id="orrerySettingsTitle">Orrery</div>
+    <section data-settings-block="voice" data-settings-label="Voice" aria-labelledby="voiceSettingsTitle">
+      <div class="settings-section-title" id="voiceSettingsTitle">Voice</div>
       <div class="settings-row">
-        <label class="settings-toggle-row" for="contextRotationEnabled">
+        <label class="settings-toggle-row" for="voiceSensitivity">
           <span class="settings-toggle-copy">
-            <span class="settings-row-name">Context rotation dry run</span>
-            <span class="settings-help">Preview a handoff for eligible managed child agents.</span>
+            <span class="settings-row-name">Interruption sensitivity</span>
+            <span class="settings-help">Choose High to interrupt with a softer voice. Choose Low if playback pauses on its own.</span>
           </span>
-          <span class="settings-switch"><input id="contextRotationEnabled" type="checkbox"></span>
+          <select class="settings-select" id="voiceSensitivity">
+            <option value="low">Low</option>
+            <option value="standard" selected>Standard</option>
+            <option value="high">High</option>
+          </select>
         </label>
-      </div>
-      <div class="settings-row">
-        <label class="settings-toggle-row" for="contextRotationThreshold">
-          <span class="settings-row-name">Context rotation threshold (%)</span>
-          <input id="contextRotationThreshold" class="settings-select" type="number"
-                 min="70" max="95" step="1" value="80" required disabled>
-        </label>
-        <div id="contextRotationResults" hidden>
-          <div id="contextRotationStatus" class="settings-help" role="status"></div>
-          <div id="contextRotationCandidates"></div>
-          <div id="contextRotationPacket" aria-live="polite"></div>
-        </div>
       </div>
       <div class="settings-row">
         <label class="settings-toggle-row" for="voiceMachine">
@@ -2754,6 +2749,30 @@
             <option value="kanaria">Kanaria (JA)</option>
           </select>
         </label>
+      </div>
+    </section>
+    <section data-settings-block="orrery" data-settings-label="Orrery" aria-labelledby="orrerySettingsTitle">
+      <div class="settings-section-title" id="orrerySettingsTitle">Orrery</div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="contextRotationEnabled">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Context rotation dry run</span>
+            <span class="settings-help">Preview a handoff for eligible managed child agents.</span>
+          </span>
+          <span class="settings-switch"><input id="contextRotationEnabled" type="checkbox"></span>
+        </label>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="contextRotationThreshold">
+          <span class="settings-row-name">Context rotation threshold (%)</span>
+          <input id="contextRotationThreshold" class="settings-select" type="number"
+                 min="70" max="95" step="1" value="80" required disabled>
+        </label>
+        <div id="contextRotationResults" hidden>
+          <div id="contextRotationStatus" class="settings-help" role="status"></div>
+          <div id="contextRotationCandidates"></div>
+          <div id="contextRotationPacket" aria-live="polite"></div>
+        </div>
       </div>
       <div id="peerPreviewSettings"></div>
       <div id="peerMachinesSettings" data-settings-rows-host="peer-machines" hidden></div>
