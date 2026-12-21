@@ -142,7 +142,7 @@ CODEX_SLASH_SELECTION = _core.CODEX_SLASH_SELECTION
 SLASH_CONTINUATION = _core.SLASH_CONTINUATION
 REVERSE_VIDEO = _core.REVERSE_VIDEO
 CODEX_PICKER_BACKGROUND = _core.CODEX_PICKER_BACKGROUND
-DSH_COMMAND_MENU = re.compile(r'^\s*╭─ commands · (\d+) items? ─+╮(?: +[▴▾])?$')
+DSH_COMMAND_MENU = _core.DSH_COMMAND_MENU
 DSH_COMMAND_ROW = _core.DSH_COMMAND_ROW
 HERMES_BOX_COMMAND = _core.HERMES_BOX_COMMAND
 AGY_COMMAND_ROW = _core.AGY_COMMAND_ROW
@@ -860,7 +860,6 @@ def _make_frame(*args, command_menu=None, **kwargs):
 class _CockpitParser(_core.ScreenParser):
     prompt = PROMPT
     hermes_ghost = HERMES_GHOST
-    dsh_command_menu = DSH_COMMAND_MENU
     agy_scroll_marker = AGY_SCROLL_MARKER
 
     def __init__(self, *, steer, pane_width, agy_completion, steer_question_blocked):
@@ -906,7 +905,7 @@ class _CockpitParser(_core.ScreenParser):
             chrome = '\n'.join([*above, *tail])
             blocked = (self.steer_question_blocked is None or self.steer_question_blocked(chrome) is not False
                        or STEER_OVERLAY.search(chrome)
-                       or (editor == 'dsh' and any(DSH_COMMAND_MENU.fullmatch(row) for row in above)))
+                       or (editor == 'dsh' and any(DSH_COMMAND_MENU.fullmatch(_core._box_edge(row)) for row in above)))
             if editor == 'codex':
                 blocked = blocked or any(re.search(r'\b(?:plan mode|plan generation)\b', row, re.I)
                                          for row in [*activity, *tail])
