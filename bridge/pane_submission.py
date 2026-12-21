@@ -873,9 +873,6 @@ class _CockpitParser(_core.ScreenParser):
     hermes_ghost = HERMES_GHOST
     dsh_command_menu = DSH_COMMAND_MENU
     agy_scroll_marker = AGY_SCROLL_MARKER
-    box_edge = staticmethod(str.strip)
-    dsh_header = staticmethod(str.rstrip)
-    colorless_scroll = False
 
     def __init__(self, *, steer, pane_width, agy_completion, steer_question_blocked):
         super().__init__(_make_frame, normalize_agy_spinner=True, steer=steer, agy_completion=agy_completion)
@@ -1050,7 +1047,7 @@ class SubmissionConfirmation:
 
 
 def _navigation_menu(view):
-    return _core._navigation_menu(view, allow_running_agy_nav=True)
+    return _core._navigation_menu(view, allow_running_agy_nav=False)
 
 
 def slash_navigation_key(view, text, *, operator=False, navigating=False):

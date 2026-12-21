@@ -168,6 +168,36 @@ jobs:
           overwrite: true
           retention-days: 7
 
+  upstream-pane-core:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            bridge/pane_submission_core.py
+            scripts/sync_pane_submission_core.py
+            .github/workflows/tests.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check out the latest Telemetry pane submission core
+        uses: actions/checkout@v4
+        with:
+          repository: gyroid-eth/orrery-telemetry
+          ref: master
+          sparse-checkout: bin/lib/pane_submission_core.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+          path: .telemetry-pane-core-master
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check for upstream pane submission changes
+        run: |
+          mv .telemetry-pane-core-master "$RUNNER_TEMP/telemetry-pane-core-master"
+          python scripts/sync_pane_submission_core.py --check-upstream "$RUNNER_TEMP/telemetry-pane-core-master"
+
   supplemental:
     needs: scope
     runs-on: ubuntu-latest
@@ -229,22 +259,6 @@ jobs:
           python-version: "3.12"
           cache: ${{ needs.scope.outputs.scope != 'docs' && 'pip' || '' }}
           cache-dependency-path: bridge/requirements.txt
-
-      - name: Check out the latest Telemetry pane submission core
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        uses: actions/checkout@v4
-        with:
-          repository: gyroid-eth/orrery-telemetry
-          ref: master
-          sparse-checkout: bin/lib/pane_submission_core.py
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-          path: .telemetry-pane-core-master
-      - name: Check for upstream pane submission changes
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: |
-          mv .telemetry-pane-core-master "$RUNNER_TEMP/telemetry-pane-core-master"
-          python scripts/sync_pane_submission_core.py --check-upstream "$RUNNER_TEMP/telemetry-pane-core-master"
 
       - uses: actions/setup-node@v4
         if: needs.scope.outputs.scope != 'docs'
