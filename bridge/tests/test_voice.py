@@ -187,10 +187,10 @@ print(json.dumps(dict(ready="CPU-Light")))
 if sys.argv[1]=="1": time.sleep(30)
 for line in sys.stdin.buffer:
     generation,length,language,voiced=line.split()
-    assert (language, int(voiced)) in ((b"ja", 3), (b"en", 1550), (b"en", 14959))
+    assert (language, int(voiced)) in ((b"ja", 3), (b"en", 1550), (b"en", 14949))
     generation=int(generation)
     onset=b"o"*640 if int(voiced)==3 else b""
-    assert sys.stdin.buffer.read(int(length))==onset+bytes((int(voiced)+40)*640)
+    assert sys.stdin.buffer.read(int(length))==onset+bytes((int(voiced)+50)*640)
     if generation == 4:
         time.sleep(1.4)
     print(json.dumps(dict(text="hello", generation=generation)))
@@ -226,7 +226,7 @@ for line in sys.stdin.buffer:
             await ws.send_bytes(bytes([1])*641)
             await ws.send_str("playback")
             await ws.send_bytes(bytes([1])*641)
-            for _ in range(40):
+            for _ in range(50):
                 await ws.send_bytes(bytes(641))
             await ws.send_str("playback_end")
             await ws.send_bytes(bytes([0])+bytes([1])*640)
@@ -237,14 +237,14 @@ for line in sys.stdin.buffer:
             await ws.send_str("language:en")
             for _ in range(2):
                 await ws.send_bytes(bytes([1]) + bytes(640))
-            for _ in range(40):
+            for _ in range(50):
                 await ws.send_bytes(bytes(641))
             assert await ws.receive_json() == {"generation": 3, "text": "hello"}
             # Send 31 seconds, then the largest complete turn through the real pipe.
-            for count in (1550, 14959):
+            for count in (1550, 14949):
                 for _ in range(count):
                     await ws.send_bytes(bytes([1]) + bytes(640))
-                for _ in range(40):
+                for _ in range(50):
                     await ws.send_bytes(bytes(641))
                 assert await asyncio.wait_for(ws.receive_json(), 10) == {"generation": 3, "text": "hello"}
             # Generation 4 computes longer than the pipe drain deadline. Generation 5
@@ -253,7 +253,7 @@ for line in sys.stdin.buffer:
                 await ws.send_str("barge_in")
                 for _ in range(1550):
                     await ws.send_bytes(bytes([1]) + bytes(640))
-                for _ in range(40):
+                for _ in range(50):
                     await ws.send_bytes(bytes(641))
             assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 5, "text": "hello"}
             await ws.close()
@@ -265,7 +265,7 @@ for line in sys.stdin.buffer:
             assert "ready" in await ws.receive_json()
             for _ in range(1400):
                 await ws.send_bytes(bytes([1])+bytes(640))
-            for _ in range(40):
+            for _ in range(50):
                 await ws.send_bytes(bytes(641))
             await asyncio.wait_for(children[1].wait(), 2)
             await ws.close()
@@ -1412,7 +1412,7 @@ def frames(turns, speech, silence):
 def test_join_keeps_original_language(late):
     turns = voice_gateway.Turns()
     turns.language = "ja"
-    assert frames(turns, 6, 40).startswith(b"0 29440 ja 6\n")
+    assert frames(turns, 6, 50).startswith(b"0 35840 ja 6\n")
     turns.language = "en"
     if late:
         assert frames(turns, 0, 10) is None
@@ -1422,20 +1422,20 @@ def test_join_keeps_original_language(late):
     if not late:
         assert frames(turns, 0, 10) is None
         assert frames(turns, 5, 0) is None
-    assert frames(turns, 0, 40).startswith(b"0 64640 ja 11\n")
+    assert frames(turns, 0, 50).startswith(b"0 77440 ja 11\n")
     turns.resolve({"generation": 0, "text": "あとね、この UI"})
     assert turns.advance()["text"] == "あとね、この UI"
-    assert frames(turns, 4, 40).startswith(b"0 28160 en 4\n")
+    assert frames(turns, 4, 50).startswith(b"0 34560 en 4\n")
 
 
 @pytest.mark.parametrize("text", ["はい", "いいえ", "OK", "と", "こんにちは", "その", "私が", "これの", "次は", "続けて"])
 def test_short_answers_and_grace(text):
     turns = voice_gateway.Turns()
-    assert frames(turns, 2, 40) is None
-    assert frames(turns, 4, 40)
+    assert frames(turns, 2, 50) is None
+    assert frames(turns, 4, 50)
     turns.resolve({"generation": 0, "text": text})
     if text in ("その", "私が", "これの", "次は", "続けて"):
-        assert frames(turns, 0, 34) is None
+        assert frames(turns, 0, 24) is None
         turns.add(False, bytes(640))
     assert turns.advance()["text"] == text
 
@@ -1484,12 +1484,12 @@ def test_punctuated_endings(suffix):
 def test_audio_limit(length, join):
     turns = voice_gateway.Turns()
     if join:
-        assert frames(turns, 60, 40)
-        assert frames(turns, length - 140, 40) is None
+        assert frames(turns, 60, 50)
+        assert frames(turns, length - 160, 50) is None
         turns.resolve({"generation": 0, "text": "あとね、この。"})
         result = turns.advance()
     else:
-        result = frames(turns, length - 40, 40)
+        result = frames(turns, length - 50, 50)
     if length < 15000:
         assert result.startswith(b"0 9599360 ")
         turns.resolve({"generation": 0, "text": "complete"})
@@ -1497,33 +1497,33 @@ def test_audio_limit(length, join):
     else:
         assert result == {"generation": 0, "too_long": True}
     assert turns.advance() is None
-    assert frames(turns, 4, 40).startswith(b"0 28160 ")
+    assert frames(turns, 4, 50).startswith(b"0 34560 ")
 
 
 def test_overflow_swallows_tail_until_pause():
     turns = voice_gateway.Turns()
     assert frames(turns, 15000, 0)["too_long"]
-    assert frames(turns, 100, 39) is None
-    assert frames(turns, 50, 40) is None
-    assert frames(turns, 5, 40).startswith(b"0 28800 ")
+    assert frames(turns, 100, 49) is None
+    assert frames(turns, 50, 50) is None
+    assert frames(turns, 5, 50).startswith(b"0 35200 ")
 
 
 def test_overflow_discards_late_result_before_next_turn():
     turns = voice_gateway.Turns()
-    assert frames(turns, 14959, 40)
+    assert frames(turns, 14949, 50)
     assert frames(turns, 0, 1)["too_long"]
-    assert frames(turns, 5, 40) is None
+    assert frames(turns, 5, 50) is None
     turns.resolve({"generation": 0, "text": "partial"})
-    assert turns.advance().startswith(b"0 28800 ")
+    assert turns.advance().startswith(b"0 35200 ")
     turns.resolve({"generation": 0, "text": "next"})
     assert turns.advance()["text"] == "next"
 
 
 def test_reset_keeps_worker_busy_until_obsolete_result_arrives():
     turns = voice_gateway.Turns()
-    assert frames(turns, 1550, 40).startswith(b"0 ")
+    assert frames(turns, 1550, 50).startswith(b"0 ")
     turns.reset()
-    assert frames(turns, 14959, 40) is None
+    assert frames(turns, 14949, 50) is None
     turns.resolve({"generation": 0, "text": "obsolete"})
     assert turns.advance().startswith(b"1 9599360 ")
     turns.resolve({"generation": 1, "text": "current"})
@@ -4103,7 +4103,7 @@ for line in sys.stdin.buffer:
                 await ws.send_str("language:auto")
             for _ in range(3):
                 await ws.send_bytes(b"\x01" + bytes(640))
-            for _ in range(40):
+            for _ in range(50):
                 await ws.send_bytes(bytes(641))
             assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 0, "text": expected_initial}
 
@@ -4111,7 +4111,7 @@ for line in sys.stdin.buffer:
                 await ws.send_str("language:en")
                 for _ in range(3):
                     await ws.send_bytes(b"\x01" + bytes(640))
-                for _ in range(40):
+                for _ in range(50):
                     await ws.send_bytes(bytes(641))
                 assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 0, "text": "en"}
 
@@ -4158,7 +4158,7 @@ for line in sys.stdin.buffer:
             assert await ws.receive_json() == {"ready": "CPU-Light"}
             for _ in range(3):
                 await ws.send_bytes(b"\x01" + bytes(640))
-            for _ in range(40):
+            for _ in range(50):
                 await ws.send_bytes(bytes(641))
             assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 0, "text": "ja"}
             await ws.close()

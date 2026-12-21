@@ -46,7 +46,7 @@ async def _kill_process(process):
 
 
 # Count incoming 20 ms frames, never wake a timer to commit a partial.
-END = 40
+END = 50
 GRACE = 75
 MAX_BYTES = 300 * 16_000 * 2  # Five minutes of mono PCM16.
 MIN_VOICED = 3
