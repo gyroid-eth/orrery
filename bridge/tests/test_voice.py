@@ -4186,3 +4186,115 @@ def test_voice_ui_prefs_changed_listener():
     assert.equal(selected,'auto');
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])
+
+
+@pytest.fixture
+def fake_mlx_recognizer(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    class FakeSamples:
+        def astype(self, dtype):
+            return self
+
+        def __truediv__(self, value):
+            return self
+
+        def any(self):
+            return True
+
+    monkeypatch.setattr(voice_profiles, "ROOT", tmp_path)
+    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(
+        frombuffer=lambda *a, **kw: FakeSamples(), float32=float))
+    monkeypatch.setitem(sys.modules, "mlx_whisper", SimpleNamespace(
+        transcribe=lambda *a, **kw: {"segments": [{"text": "こんにちは", "no_speech_prob": 0.0}]}))
+    return tmp_path
+
+
+def test_voice_capture_off_unless_private_dir(fake_mlx_recognizer):
+    import stat
+
+    transcribe = voice_profiles.recognizer("MLX", "whisper")
+    pcm = b"\x01\x00" * 160
+    cap = fake_mlx_recognizer / "capture"
+    assert transcribe(pcm, "ja", 20) == "こんにちは"
+    assert not cap.exists()
+
+    cap.mkdir(mode=0o755)
+    cap.chmod(0o755)
+    assert transcribe(pcm, "ja", 20) == "こんにちは"
+    assert stat.S_IMODE(cap.lstat().st_mode) == 0o755
+    assert list(cap.iterdir()) == []
+
+    cap.rmdir()
+    real = fake_mlx_recognizer / "real"
+    real.mkdir(mode=0o700)
+    real.chmod(0o700)
+    cap.symlink_to(real)
+    assert transcribe(pcm, "ja", 20) == "こんにちは"
+    assert list(real.iterdir()) == []
+
+
+def test_voice_capture_saves_private_wav_json_and_prunes(fake_mlx_recognizer, monkeypatch):
+    import os
+    import stat
+    import wave
+
+    cap = fake_mlx_recognizer / "capture"
+    cap.mkdir(mode=0o700)
+    cap.chmod(0o700)
+    keep_json = cap / "keep.json"
+    keep_wav = cap / "keep.wav"
+    keep_json.write_text("user", encoding="utf-8")
+    keep_wav.write_bytes(b"user")
+
+    old_umask = os.umask(0o022)
+    try:
+        transcribe = voice_profiles.recognizer("MLX", "whisper")
+        pcm = b"\x01\x02" * 800
+        assert transcribe(pcm, "ja", 20) == "こんにちは"
+        captured_json = sorted(p for p in cap.glob("*.json") if p != keep_json)
+        captured_wav = sorted(p for p in cap.glob("*.wav") if p != keep_wav)
+        assert len(captured_json) == 1 and len(captured_wav) == 1
+        assert stat.S_IMODE(captured_json[0].lstat().st_mode) == 0o600
+        assert stat.S_IMODE(captured_wav[0].lstat().st_mode) == 0o600
+        with wave.open(str(captured_wav[0]), "rb") as wav:
+            assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, 16000)
+            assert wav.readframes(wav.getnframes()) == pcm
+        meta = json.loads(captured_json[0].read_text(encoding="utf-8"))
+        assert meta["profile"] == "MLX"
+        assert meta["engine"] == "whisper"
+        assert meta["model"] == voice_profiles.MANIFEST["MLX"][0]
+        assert meta["host"] == voice_profiles.platform.node()
+        assert meta["platform"] == f"{voice_profiles.platform.system()} {voice_profiles.platform.machine()}"
+        assert meta["language"] == "ja"
+        assert meta["requested_language"] == "ja"
+        assert meta["voiced"] == 20
+        assert meta["initial_prompt"] == voice_profiles.TECH_TERMS_JA
+        assert meta["bytes"] == len(pcm)
+        assert meta["duration_s"] == 0.05
+        assert meta["text"] == "こんにちは"
+        assert datetime.fromisoformat(meta["timestamp"]).tzinfo == timezone.utc
+
+        transcribe(pcm, "auto", 20)
+        auto_meta = json.loads(sorted(p for p in cap.glob("*.json") if p != keep_json)[-1].read_text(encoding="utf-8"))
+        assert auto_meta["language"] is None
+        assert auto_meta["requested_language"] == "auto"
+        assert auto_meta["initial_prompt"] is None
+
+        monkeypatch.setattr(voice_profiles, "kanaria_helper", lambda: (lambda p: "カナリア"))
+        assert voice_profiles.recognizer("MLX", "auto")(pcm, "ja", 20) == "カナリア"
+        kanaria_meta = json.loads(sorted(p for p in cap.glob("*.json") if p != keep_json)[-1].read_text(encoding="utf-8"))
+        assert kanaria_meta["engine"] == "kanaria"
+        assert kanaria_meta["model"] == voice_profiles.MANIFEST[voice_profiles.KANARIA][0]
+        assert kanaria_meta["initial_prompt"] is None
+
+        for _ in range(voice_profiles.CAPTURE_LIMIT + 5):
+            transcribe(b"\x03\x00" * 160, "en", 15)
+        kept_json = sorted(p for p in cap.glob("*.json") if p != keep_json)
+        kept_wav = sorted(p for p in cap.glob("*.wav") if p != keep_wav)
+        assert len(kept_json) == voice_profiles.CAPTURE_LIMIT
+        assert len(kept_wav) == voice_profiles.CAPTURE_LIMIT
+        assert keep_json.read_text(encoding="utf-8") == "user"
+        assert keep_wav.read_bytes() == b"user"
+    finally:
+        os.umask(old_umask)
