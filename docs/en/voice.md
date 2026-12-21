@@ -27,7 +27,7 @@ If recognition picks the wrong language, change **Auto** (automatic detection) i
 3. At **Listening**, ask a question and pause. After sending, **Thinking** means you’re waiting for a reply and **Speaking** means it’s playing. Read the full text in Reader.
 4. You can keep talking during **Thinking**. To go back to drafts, click the **pen**. This stops playback and pending reads and turns off both Auto-send and the speaker.
 
-While the agent works, Converse tries [Current turn](steer.md). If unavailable or refused, Converse holds the follow-up until the agent is waiting for input and sends it normally. If delivery is uncertain, Converse checks history without automatically resending. You can keep talking during that check. Closing voice or changing modes or recipients discards unsent speech.
+While the agent works, Converse tries [Current turn](steer.md). If steering is unavailable or refused, Converse combines follow-ups while the agent is working. It finishes playing the earlier reply before sending normally. After two minutes on hold, the message expires and you’ll see **Not sent · Check terminal**. If delivery is uncertain, Converse checks history without automatically resending. You can keep talking during that check. Closing voice or changing modes or recipients discards unsent speech.
 
 Converse folds the empty editor. Click the **keyboard** (Type a message) to type. The editor stays open while you have a draft or attachment.
 
@@ -68,7 +68,7 @@ Switching computers ends the current voice session. Each browser remembers its s
 1. Set up recognition and playback in cockpit first, then close desktop voice. [Connect your phone over HTTPS](mobile.md) and open the conversation in Reader.
 2. Tap the **microphone** and grant access. When **Starting** changes to **Ready**, speak. You start in Dictation, which adds text to your draft.
 3. Tap the **speech bubble** for conversation. **There is no confirmation screen.** Once you see Converse and Ready, what you say is sent automatically. Use − / + in **Voice details** to adjust reply speed from 0.5× to 2.0×. If the browser confirms echo cancellation is active, you can also adjust **Voice details → Interruption sensitivity**.
-4. During playback, tap the **microphone** to interrupt. Tap **■** to end voice. Hiding the page also ends the session.
+4. Keep talking during **Thinking**. If a send fails, you can speak again at **Ready**. During playback, tap the **microphone** to interrupt. Tap **■** to end voice. Hiding the page also ends the session.
 
 ## Troubleshooting
 

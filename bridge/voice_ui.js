@@ -624,6 +624,8 @@
   }
 
   function cancelDelivery(session){
+    session.outbox?.controller.abort();
+    session.outbox=null;
     const delivery=session.pending;
     session.pending=null;
     delivery?.abort();
@@ -680,6 +682,7 @@
   const VOICE_INTERRUPTED='Previous spoken reply was interrupted; treat any unplayed part as unheard.';
   const FOLLOW_UP_TIMEOUT_MS=90000;
   const POST_MATCH_TIMEOUT_MS=180000;
+  const HOLD_TIMEOUT_MS=120000;
   const MAX_HISTORY_RESYNCS=3;
   const MAX_TURN_LOG=200;
   const validBindingId=value=>typeof value==='string'&&/^[a-f0-9]{24}$/.test(value);
@@ -873,6 +876,7 @@
         if(performance.now()>=deadline)return;
         const page=await pollHistoryPage(session,controller.signal,after,state);
         if(!active()||performance.now()>=deadline)return;
+        controller.checked=!page.has_newer;
         after=page.after;
         const {answers,newHuman}=consumeTurnEvents(page.events,state);
         if(!active())return;
@@ -950,26 +954,25 @@
       display('Listening');
       return;
     }
-    const previous=session.pending;
-    if(previous&&!session.talk){display('Still waiting · Repeat after reply');return;}
+    if(!session.talk&&(session.pending||session.outbox)){display('Still waiting · Repeat after reply');return;}
     const target=session.target,name=target.session;
     const vocabulary=target.remote?remoteVocabulary(target.remote):composerVocabulary(name);
-    // Serialize submissions, but a long history poll must never block speech.
-    if(previous&&!previous.awaitingReply){
-      previous.next=(previous.next?previous.next+' ':'')+text;
-      display('Thinking','Holding follow-up');
-      return;
-    }
     if((promptBusy&&!session.talk)||pendingAgentAction(name)||readerApproval?.question(target)||
        !vocabulary.program||/^[!/$>]|[\x00-\x1f]/u.test(text)||inspectPrompt(text,vocabulary)){
       if(session.talk)fallback(session,'Use text for this turn');
       else display('Use text for this turn');
       return;
     }
-    previous?.abort();
-    cancelFollowUp(session);
-    const delivery=session.pending=new AbortController();
-    const active=()=>session.pending===delivery&&valid(session);
+    if(session.outbox){
+      session.outbox.text+=(session.outbox.text?' ':'')+text;
+      return;
+    }
+    // One buffer per recipient. Playback and the existing history reader stay
+    // independent of the next submission until the terminal takes it.
+    if(session.pending)session.pending.hasContinuation=true;
+    const box=session.outbox={text,controller:new AbortController()};
+    const {signal}=box.controller;
+    const active=()=>session.outbox===box&&valid(session);
     display('Sending',text);
     try{
       if(!target.remote&&!session.reader){
@@ -977,76 +980,97 @@
         if(!active())return;
         session.reader=new OrreryConversationSource.Source();
       }
-      const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8):'';
-      if(marker)text+=voiceTagSuffix(session,marker);
-      let initialPage,uncertain=false;
-      // A new transcript can beat the first roster update after submission.
-      let deferred=!!previous||session.talk&&(promptBusy||agentWorking(session));
-      const settleUntil=previous&&!agentWorking(session)?performance.now()+2500:0;
-      let attempted=false;
-      while(active()){
-        const steer=session.talk&&!attempted&&!promptBusy&&agentWorking(session)&&
-          STEER_PROGRAMS.has(vocabulary.program)&&nativeQueueText(text)&&
-          voiceAgent(session)?.agy_steer_available!==false;
-        if(deferred&&!steer){
-          display('Thinking','Waiting to send follow-up');
-          const agent=voiceAgent(session);
-          if(performance.now()<settleUntil||agent?.running!==true||agent.act_state!=='wait'||
-             promptBusy||pendingAgentAction(name)||readerApproval?.question(target)){
-            await abortableDelay(350,delivery.signal);
+      while(active()&&box.text){
+        const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8):'';
+        const suffix=marker?voiceTagSuffix(session,marker):'';
+        const deadline=performance.now()+HOLD_TIMEOUT_MS;
+        let deferred=!!session.pending||session.talk&&(promptBusy||agentWorking(session));
+        let attempted=false,retries=0,draining=null;
+        while(active()){
+          if(performance.now()>=deadline){
+            display('Listening','Not sent · Check terminal');
+            return;
+          }
+          const working=session.talk&&agentWorking(session);
+          const steer=working&&!attempted&&!promptBusy&&STEER_PROGRAMS.has(vocabulary.program)&&
+            nativeQueueText(box.text+suffix)&&voiceAgent(session)?.agy_steer_available!==false;
+          deferred||=working;
+          // Let the previous reader catch up once after work ends. If it
+          // starts playback, wait for every clip before submitting normally.
+          const reader=session.pending||session.followUp;
+          if(working)draining=null;
+          else if(deferred&&reader&&reader!==draining){
+            draining=reader;
+            reader.checked=false;
+          }
+          if(session.speech||promptBusy||(!steer&&(working||reader&&reader===draining&&!reader.checked))){
+            if(!session.speech)display('Thinking','Waiting to send follow-up');
+            await abortableDelay(350,signal);
             continue;
           }
+          const initialPage=await historyPage(session,signal);
+          if(!active())return;
+          const ready=()=>active()&&!session.speech&&(!session.talk||steer===agentWorking(session))&&
+            !pendingAgentAction(name)&&!readerApproval?.question(target)&&performance.now()<deadline;
+          if(pendingAgentAction(name)||readerApproval?.question(target))throw Error('Terminal changed');
+          if(promptBusy||!ready()){
+            await abortableDelay(350,signal);
+            continue;
+          }
+          const body=box.text;
+          box.text='';
+          const result=await submitVoice(session,body+suffix,vocabulary,signal,ready,steer);
+          if(!active())return;
+          const uncertain=result?.status==='unknown';
+          if(result?.status==='accepted'||steer&&uncertain){
+            session.pending?.abort();
+            cancelFollowUp(session);
+            if(session.talk){session.guided=true;session.interrupted=false;}
+            void watchVoiceReply(session,initialPage,body+suffix,marker,deferred,uncertain);
+            break;
+          }
+          const busy=['busy','input_busy','editor-not-ready'].includes(result?.reason);
+          if(result?.status==='refused'&&result.reason!=='editor-not-empty'&&
+             (steer||session.talk&&(agentWorking(session)||session.speech||deferred&&busy&&retries++<2))){
+            box.text=body+(box.text?' '+box.text:'');
+            attempted=true;
+            deferred=true;
+            await abortableDelay(350,signal);
+            continue;
+          }
+          return deliveryFailed(session,result?.status,result?.reason);
         }
-        // Re-read the cursor after waiting. Never play the previous answer.
-        initialPage=await historyPage(session,delivery.signal);
-        if(!active())return;
-        if(session.talk&&!steer&&agentWorking(session)){deferred=true;continue;}
-        if(promptBusy){
-          if(session.talk){deferred=true;continue;}
-          throw Error('Busy');
-        }
-        const ready=()=>active()&&(!session.talk||(steer?agentWorking(session):
-          deferred?voiceAgent(session)?.act_state==='wait':!agentWorking(session)))&&
-          !pendingAgentAction(name)&&!readerApproval?.question(target);
-        const result=await submitVoice(session,text,vocabulary,delivery.signal,ready,steer);
-        if(!active())return;
-        if(result?.status==='accepted')break;
-        if(steer&&result?.status==='unknown'){
-          // The key may have reached the pane. Match our unique tag in history
-          // and keep accepting speech, without repeating an uncertain command.
-          uncertain=true;
-          break;
-        }
-        if(result?.status==='refused'&&(steer||session.talk&&agentWorking(session)||
-           deferred&&['busy','input_busy','editor-not-ready','editor-not-empty'].includes(result.reason))){
-          attempted=true;
-          deferred=true;
-          await abortableDelay(350,delivery.signal);
-          continue;
-        }
-        return deliveryFailed(session,result?.status,result?.reason);
       }
-      if(!active())return;
+    }catch{
+      if(active()){
+        if(session.talk)fallback(session);
+        else display('Check Reader · Use text');
+      }
+    }finally{
+      if(session.outbox===box)session.outbox=null;
+    }
+  }
+
+  async function watchVoiceReply(session,initialPage,text,marker,deferred,uncertain){
+    const target=session.target;
+    const delivery=session.pending=new AbortController();
+    const active=()=>session.pending===delivery&&valid(session);
+    try{
       let {after}=initialPage;
-      if(session.talk){
-        session.guided=true;
-        session.interrupted=false;
-      }
-      delivery.awaitingReply=true;
-      if(delivery.next)return;
-      display(session.talk?'Thinking':'Waiting',uncertain?'Checking delivery · Keep talking':'');
+      if(!session.speech)display(session.talk?'Thinking':'Waiting',uncertain?'Checking delivery · Keep talking':'');
       const claudeConverse=session.talk&&!target.remote&&
         initialPage.provider==='claude'&&validBindingId(initialPage.binding_id);
       const state={marker,text,matched:false,activeTurnId:null,turnId:null,seenIds:new Set(),
         sawTool:false,stepTurnOpen:false,turnEnded:false,hasResponded:false,mismatch:false,
         bindingId:claudeConverse?initialPage.binding_id:null,provider:initialPage.provider??null,
         resyncs:0,turnLog:claudeConverse?[]:null,turnLogOverflow:false};
-      const matchDeadline=marker?performance.now()+30000:Infinity;
+      const started=performance.now();
       let postMatchDeadline=Infinity,delay=300;
       const checkDeadline=()=>{
         const now=performance.now();
-        if(!state.matched&&marker&&now>=matchDeadline){
-          if(uncertain||deferred)return true;
+        const matchTimeout=deferred||delivery.hasContinuation?POST_MATCH_TIMEOUT_MS:30000;
+        if(!state.matched&&marker&&now-started>=matchTimeout){
+          if(uncertain||deferred||delivery.hasContinuation)return true;
           throw Error('Voice turn missing');
         }
         return state.matched&&marker&&now>=postMatchDeadline;
@@ -1057,6 +1081,7 @@
         if(!active())return;
         if(checkDeadline()){display('Listening',!state.matched?'Check terminal · Not confirmed':'');return;}
         after=page.after;
+        delivery.checked=!page.has_newer;
         const wasMatched=state.matched;
         const {answers,newHuman,progress}=consumeTurnEvents(page.events,state);
         if(state.mismatch||newHuman){display('Listening');return;}
@@ -1080,14 +1105,7 @@
         else display('Check Reader · Use text');
       }
     }finally{
-      if(session.pending===delivery){
-        if(delivery.next&&valid(session)){
-          const next=delivery.next;
-          delivery.awaitingReply=true;
-          void deliver(session,next);
-        }
-        if(session.pending===delivery)session.pending=null;
-      }
+      if(session.pending===delivery)session.pending=null;
     }
   }
 

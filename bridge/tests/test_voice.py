@@ -1930,6 +1930,7 @@ def test_converse_guidance_and_continuation(program, remote):
     global.sendPreparedPrompt=async(records,text,compose,valid,entries,explicit,quote,steer)=>{
       modes.push(steer?'steer':'normal');
       sentTexts.push(text);
+      if(outcome==='draft')return [{status:'refused',reason:'editor-not-empty'}];
       if(steer&&outcome==='refused')return [{status:'refused',reason:'steer-unavailable'}];
       if(sentTexts.length===1&&text.startsWith('Refused'))return [{status:'refused',reason:'editor-not-empty'}];
       if(pages[0]?.[0]?.role==='user'&&pages[0][0].text==='')pages[0][0].text=text;
@@ -1952,6 +1953,7 @@ def test_converse_guidance_and_continuation(program, remote):
       if(url.endsWith('/commit')){
         sentTexts.push(preparedText);
         modes.push(preparedMode||'normal');
+        if(outcome==='draft')return response({state:'refused',error:'editor-not-empty',ok:false});
         if(preparedMode&&outcome==='refused')return response({state:'refused',error:'steer-unavailable',ok:false});
         if(failFirstRemote&&preparedText.startsWith('Refused')){
           failFirstRemote=false;
@@ -1964,6 +1966,7 @@ def test_converse_guidance_and_continuation(program, remote):
       assert.ok(url.endsWith('/peer-relay/peer/view/conversation?name=Fixture'));
       if(!readyToServePages||!pages.length)return response({ok:true,agent:'Fixture',events:remoteHistory});
       const next=pages.shift();
+      if(next?.[0]?.id==='uaccepted')now+=45000;
       if(next?.throwOmitted)return response({ok:true,agent:'Fixture',omitted:true,events:remoteHistory});
       remoteHistory.push(...next);
       return response({ok:true,agent:'Fixture',events:remoteHistory});
@@ -1972,6 +1975,7 @@ def test_converse_guidance_and_continuation(program, remote):
       if(!after)return {after:'c0',events:[]};
       if(!pages.length)return {after:'c'+(++cursorSeq),events:[]};
       const next=pages.shift();
+      if(next?.[0]?.id==='uaccepted')now+=45000;
       if(next.throwOmitted)return {after:'c'+(++cursorSeq),omitted:true,events:[]};
       return {after:'c'+(++cursorSeq),events:next};
     };
@@ -2139,6 +2143,8 @@ def test_converse_guidance_and_continuation(program, remote):
         assert.ok(!ws.sent.some(s=>s.includes('Too late.')));
 
         if(program==='codex'){
+          const pause=ms=>new Promise(r=>setTimeout(r,ms));
+          const finish=async()=>{await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();await tick();};
           for(const scenario of ['accepted','unknown','refused','unsupported']){
             outcome=scenario;
             if(scenario==='unsupported')STEER_PROGRAMS.clear();
@@ -2146,25 +2152,52 @@ def test_converse_guidance_and_continuation(program, remote):
             pages=[];
             emit({generation:gen,text:'First part'});
             await tick();
-            const start=modes.length;
+            const first=sentTexts.at(-1),start=modes.length;
             agent.act_state='work';
-            readyToServePages=false;
-            pages=[[{id:'u'+scenario,kind:'text',role:'user',text:''},
-                    {id:'a'+scenario,kind:'text',role:'assistant',text:'Answer '+scenario}]];
+            const held=['refused','unsupported'].includes(scenario);
+            const second=[{id:'u'+scenario,kind:'text',role:'user',text:''},
+                          {id:'a'+scenario,kind:'text',role:'assistant',text:'Answer '+scenario}];
+            if(!held){readyToServePages=false;pages=[second];}
             emit({generation:gen,text:'Second part'});
             await tick();
             assert.deepEqual(modes.slice(start),scenario==='unsupported'?[]:['steer']);
-            agent.act_state='wait';
-            now+=3000;
-            if(['refused','unsupported'].includes(scenario)){
-              await new Promise(r=>setTimeout(r,400));
+            if(held){
+              if(scenario==='unsupported')emit({generation:gen,text:'and more'});
+              pages=[[{id:'first'+scenario,kind:'text',role:'user',text:first},
+                      {id:'old'+scenario,kind:'text',role:'assistant',text:'First answer'}]];
+              agent.act_state=scenario==='unsupported'?'unknown':'wait';
+              await pause(450);
+              assert.equal(ws.sent.at(-1),'tts:say:Preston:First answer');
+              assert.deepEqual(modes.slice(start),scenario==='unsupported'?[]:['steer']);
+              readyToServePages=false;
+              pages=[second];
+              await finish();
+              await pause(400);
               assert.deepEqual(modes.slice(start),scenario==='unsupported'?['normal']:['steer','normal']);
               if(scenario==='refused')assert.equal(sentTexts.at(-1),sentTexts.at(-2));
             }
-            assert.ok(sentTexts.at(-1).startsWith('Second part [Voice '));
+            agent.act_state='wait';
+            const prefix=scenario==='unsupported'?'Second part and more':'Second part';
+            assert.ok(sentTexts.at(-1).startsWith(prefix+' [Voice '));
             assert.equal(ws.sent.at(-1),'tts:say:Preston:Answer '+scenario);
-            await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();await tick();
+            await finish();
           }
+          const count=modes.length;
+          agent.act_state='work';
+          emit({generation:gen,text:'Expired'});
+          await tick();
+          now+=121000;
+          await pause(400);
+          assert.equal(modes.length,count);
+          assert.equal(get('voiceCaption').textContent,'Not sent · Check terminal');
+          STEER_PROGRAMS.add('codex');
+          outcome='draft';
+          emit({generation:gen,text:'Draft blocked'});
+          await pause(450);
+          assert.equal(modes.length,count+1);
+          assert.equal(get('voiceCaption').textContent,'Check terminal draft');
+          agent.act_state='wait';
+          outcome='accepted';
         }
 
         // Omitted history during followUp falls back safely to Dictation.
