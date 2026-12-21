@@ -7253,6 +7253,8 @@ STICKER_TRACE_RESULTS = {
     "close-invoke": ("accepted", "error", "unmatched", "deferred", "removed", "retry"),
     "scan-invoke": ("accepted",),
     "reconcile-error": ("error",),
+    "emit-begin": (),
+    "emit-done": ("ok", "error"),
 }
 STICKER_WS_TYPES = frozenset({
     "sticker-sync", "sticker-trace",
@@ -7654,6 +7656,9 @@ class StickerBridge:
         fields = dict(peer=_peer_tag(peer))
         if isinstance(result, str) and result in STICKER_TRACE_RESULTS[stage]:
             fields["result"] = result
+        ms = payload.get("ms")
+        if type(ms) is int and 0 <= ms <= 600000:
+            fields["ms"] = ms
         _sticker_trace("cockpit-" + stage, key, **fields)
 
     def mark_closed(self, key):
@@ -7696,17 +7701,21 @@ class StickerBridge:
         return "unknown"
 
     async def sync_request(self, peer, payload):
+        started = time.monotonic()
         try:
             raw = payload.get("sync")
             action = payload.get("action")
             operation_id = payload.get("operation_id")
             if action != "check" and (not isinstance(operation_id, str) or not re.fullmatch(
                     r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", operation_id)):
+                _sticker_trace("sync-dropped", None, peer=_peer_tag(peer), reason="invalid-operation-id")
                 return
             if not isinstance(raw, str) or len(raw) > 512 or action not in ("check", "reply", "dismiss"):
+                _sticker_trace("sync-dropped", None, peer=_peer_tag(peer), reason="invalid-shape")
                 return
             metadata = json.loads(raw, object_pairs_hook=_unique_fields)
             if not _sync_metadata(metadata):
+                _sticker_trace("sync-dropped", None, peer=_peer_tag(peer), reason="invalid-metadata")
                 return
             if self._mains != {peer}:
                 _sticker_trace("sync-refused", metadata["key"], peer=_peer_tag(peer), mains=len(self._mains))
@@ -7714,17 +7723,27 @@ class StickerBridge:
             # The Mac helper confirms a bridge delivery through its native
             # socket. Reuse only the still-active, already checked display.
             active = self._active
-            if (action == "check" and active and active.peer is peer and active.sync == metadata
-                    and _canonical(metadata["key"]) not in self._resolved):
+            fast = bool(action == "check" and active and active.peer is peer and active.sync == metadata
+                        and _canonical(metadata["key"]) not in self._resolved)
+            if fast:
                 status = "pending"
             else:
                 status = await self.sync(action, metadata, operation_id)
-            if status != "pending":  # Periodic rechecks of open cards stay quiet.
+            elapsed_ms = round((time.monotonic() - started) * 1000)
+            if fast:
                 _sticker_trace("sync-request", metadata["key"], peer=_peer_tag(peer),
-                               action=action, status=status)
+                               action=action, status=status, result="fast", ms=elapsed_ms)
+            elif status != "pending":  # Periodic rechecks of open cards stay quiet.
+                _sticker_trace("sync-request", metadata["key"], peer=_peer_tag(peer),
+                               action=action, status=status, ms=elapsed_ms)
             if peer in self._mains:
                 await peer.send_json(dict(type="sticker-sync-result", ticket=payload.get("ticket"), status=status))
-        except (ValueError, RecursionError, ConnectionError):
+            else:
+                _sticker_trace("sync-dropped", metadata["key"], peer=_peer_tag(peer),
+                               reason="main-gone", ms=elapsed_ms)
+        except (ValueError, RecursionError, ConnectionError) as error:
+            _sticker_trace("sync-dropped", None, peer=_peer_tag(peer),
+                           reason=type(error).__name__, ms=round((time.monotonic() - started) * 1000))
             return
 
     async def handle_ws(self, peer: WebSocketPeer, payload: dict) -> None:
@@ -7743,6 +7762,9 @@ class StickerBridge:
                 task = asyncio.create_task(self.sync_request(peer, payload))
                 self._sync_tasks.add(task)
                 task.add_done_callback(self._sync_tasks.discard)
+            else:
+                _sticker_trace("sync-dropped", None, peer=_peer_tag(peer),
+                               reason="task-limit", tasks=len(self._sync_tasks))
             return
         if kind == "sticker-probe-result":
             if not self._probe or payload.get("nonce") != self._probe[0]:

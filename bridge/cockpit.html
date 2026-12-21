@@ -7683,7 +7683,17 @@ if(soloSession){
         if(Object.hasOwn(request,'sync'))result={status:await stickerSync(request.action,request.sync,request.operation_id)};
         else result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);
       }catch{}
-      await tauriEvents.emit(ack,result);
+      const traceKey=Object.hasOwn(request,'sync')&&typeof request.sync==='string'?
+        /"key":(\{[^{}]*\})/.exec(request.sync)?.[1]:null;
+      const emitAt=traceKey?Date.now():0;
+      if(traceKey)stickerTrace('emit-begin',traceKey);
+      try{
+        await tauriEvents.emit(ack,result);
+        if(traceKey)stickerTrace('emit-done',traceKey,'ok',Math.max(0,Date.now()-emitAt));
+      }catch(error){
+        if(traceKey)stickerTrace('emit-done',traceKey,'error',Math.max(0,Date.now()-emitAt));
+        throw error;
+      }
     };
     tauriEvents.listen('orrery://sticker-reader',event=>openStickerReader(event.payload))
       .catch(()=>{/* The desktop app may not support sticker navigation. */});
@@ -17879,10 +17889,13 @@ function stickerSync(action,sync,operation_id){
   });
 }
 // One backend log line per desktop close step; never card text.
-function stickerTrace(stage,key,result){
+function stickerTrace(stage,key,result,ms){
   try{
-    if(socket&&socket.readyState===WebSocket.OPEN)
-      socket.send(JSON.stringify({type:'sticker-trace',stage,key,result}));
+    if(socket&&socket.readyState===WebSocket.OPEN){
+      const frame={type:'sticker-trace',stage,key,result};
+      if(Number.isInteger(ms)&&ms>=0&&ms<=600000)frame.ms=ms;
+      socket.send(JSON.stringify(frame));
+    }
   }catch{}
 }
 async function closeSyncedSticker(key){
