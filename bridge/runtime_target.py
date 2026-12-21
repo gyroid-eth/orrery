@@ -10,6 +10,7 @@ import copy
 import os
 import hashlib
 import json
+import logging
 from pathlib import Path
 import re
 import runpy
@@ -23,9 +24,21 @@ import time
 # At most one roster interval; destructive operations never reuse a proof.
 PANE_PROOF_SECONDS = 5.0
 
+logger = logging.getLogger('orrery.runtime_target')
+
+
+def _safe_error_text(exc: BaseException) -> str:
+    if isinstance(exc, KeyError):
+        key = str(exc.args[0]) if exc.args else ''
+        return f'KeyError({key!r})' if key and re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', key) else 'KeyError'
+    return type(exc).__name__
+
 
 class TargetRefused(RuntimeError):
-    pass
+    def __init__(self, code: str, detail: str | None = None):
+        super().__init__(code)
+        self.code = code
+        self.detail = detail
 
 
 STARTUP_KEYS = ('AGENTSTACK_RUNTIME_MODE', 'AGENTSTACK_FRESH_CLIENT_CONTEXT',
@@ -476,6 +489,11 @@ class FreshPaneBoundary:
 class LegacyTargetBoundary:
     """One frozen endpoint per consumer, with bounded pane proofs and fresh destructive admission."""
 
+    _REQUIRED_SHARED_KEYS = (
+        'legacy_transport', 'legacy_admission', 'result_schema', 'check_pinned_transport',
+        'global_proofs', 'installed_hints', 'panes', 'REASONS', 'TargetError',
+    )
+
     def __init__(self, binary, *, home=None, environ=None):
         self.binary = binary
         self._pin_lock = threading.RLock()  # ephemeral consumer pin, no lock file
@@ -490,25 +508,34 @@ class LegacyTargetBoundary:
         self.validate = None
         self._settings_stamp = None
         self._settings_hint = False
+        self.helper_error: str | None = None
+        self._logged_errors: set[str] = set()
         module = self.home / 'bin/lib/runtime_tmux.py'
         if module.exists() or module.is_symlink():
             try:
                 info = module.lstat()
                 if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                         or info.st_mode & 0o022 or module.resolve() != module):
-                    raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE')
+                    raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE',
+                                        detail='runtime_tmux failed safety check')
                 shared = runpy.run_path(str(module))
                 if (shared.get('CONTRACT') != 'orrery-tmux-target-v1'
                         or not {'legacy-transport', 'legacy-target-admission', 'legacy-window-target-admission'} <= set(shared.get('CAPABILITIES', []))):
-                    raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE')
+                    raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE',
+                                        detail='incompatible runtime_tmux contract or capabilities')
                 validator = runpy.run_path(str(module.with_name('schema_contract.py')))
                 self.validate = validator['validate_schema']
-                for key in ('legacy_transport', 'legacy_admission', 'result_schema', 'check_pinned_transport', 'global_proofs', 'REASONS', 'TargetError'):
-                    if key not in shared:
-                        raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE')
+                missing = [key for key in self._REQUIRED_SHARED_KEYS if key not in shared]
+                if missing:
+                    raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE',
+                                        detail=f"missing shared helper keys: {', '.join(missing)}")
                 self.shared = shared
-            except (Exception, SystemExit):
+            except (Exception, SystemExit) as exc:
                 self.shared = None
+                self._note_helper_error(
+                    exc.detail if isinstance(exc, TargetRefused) and exc.detail
+                    else f'runtime_tmux load failed: {_safe_error_text(exc)}'
+                )
         if self.shared is not None:
             try:
                 self.transport = self.shared['legacy_transport'](binary=binary, environ=self.environment)
@@ -611,6 +638,13 @@ class LegacyTargetBoundary:
                 if pinned_pid is not None and server_pid != pinned_pid:
                     self.tmux_restarted = True
 
+    def _note_helper_error(self, detail: str, *, preserve: bool = False) -> None:
+        if not (preserve and self.helper_error):
+            self.helper_error = detail
+        if detail not in self._logged_errors and len(self._logged_errors) < 32:
+            self._logged_errors.add(detail)
+            logger.warning('LegacyTargetBoundary helper unavailable: %s', detail)
+
     def _installed_hint(self):
         """Reuse the installed literal reader; never execute env.sh or parse it twice."""
         if self.shared is not None:
@@ -619,8 +653,9 @@ class LegacyTargetBoundary:
                 return (values.get('AGENTSTACK_RUNTIME_MODE','legacy') not in ('','legacy')
                         or bool(values.get('AGENTSTACK_GLOBAL_SERVER_CONFIG'))
                         or bool(values.get('AGENTSTACK_CLIENT_CONFIG')))
-            except (Exception, SystemExit):
-                return True
+            except (Exception, SystemExit) as exc:
+                self._note_helper_error(f'installed_hints failed: {_safe_error_text(exc)}')
+                raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE', detail=self.helper_error) from exc
         path = self.home / 'env.sh'
         if not path.exists() and not path.is_symlink():
             return False
@@ -635,6 +670,7 @@ class LegacyTargetBoundary:
                     or info.st_uid != os.getuid() or reader_info.st_uid != os.getuid()
                     or info.st_mode & 0o022 or reader_info.st_mode & 0o022
                     or path.resolve() != path or reader.resolve() != reader):
+                self._note_helper_error('env.sh or project-context.sh failed safety check', preserve=True)
                 return True
             result = subprocess.run(['/bin/bash', '-c',
                 '. "$1"; for key in AGENTSTACK_RUNTIME_MODE AGENTSTACK_GLOBAL_SERVER_CONFIG AGENTSTACK_CLIENT_CONFIG; do '
@@ -642,6 +678,7 @@ class LegacyTargetBoundary:
                 'runtime-target-settings', str(reader), str(path)],
                 capture_output=True, text=True, timeout=5, env=self.env())
             if result.returncode:
+                self._note_helper_error(f'env.sh literal reader exited {result.returncode}', preserve=True)
                 return True
             values = {}
             for line in result.stdout.splitlines():
@@ -649,9 +686,11 @@ class LegacyTargetBoundary:
                     continue
                 tokens = shlex.split(line)
                 if len(tokens) != 2 or tokens[0] != 'export' or '=' not in tokens[1]:
+                    self._note_helper_error('env.sh literal reader returned invalid export syntax', preserve=True)
                     return True
                 name, value = tokens[1].split('=', 1)
                 if name in values:
+                    self._note_helper_error(f'env.sh literal reader returned duplicate key: {name}', preserve=True)
                     return True
                 values[name] = value
             hint = (values.get('AGENTSTACK_RUNTIME_MODE', 'legacy') not in ('', 'legacy')
@@ -659,10 +698,12 @@ class LegacyTargetBoundary:
                     or bool(values.get('AGENTSTACK_CLIENT_CONFIG')))
             after = path.lstat()
             if stamp != (after.st_dev, after.st_ino, after.st_mtime_ns, after.st_size):
+                self._note_helper_error('env.sh changed during literal read', preserve=True)
                 return True
             self._settings_stamp, self._settings_hint = stamp, hint
             return hint
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            self._note_helper_error(f'env.sh literal read failed: {_safe_error_text(exc)}', preserve=True)
             return True
 
     def global_hint(self):
@@ -688,7 +729,7 @@ class LegacyTargetBoundary:
 
     def _fallback_admit(self):
         if self.global_hint():
-            raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE')
+            raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE', detail=self.helper_error)
 
     def _helper_failure(self, exc):
         # Only the shared helper defines domain refusals. Broken/old helpers
@@ -697,15 +738,16 @@ class LegacyTargetBoundary:
             reason = str(exc)
             if self.shared['REASONS'].get(reason) in ('target', 'transport'):
                 raise TargetRefused(reason) from exc
+        self._note_helper_error(f'shared helper failed: {_safe_error_text(exc)}')
         if self.global_hint():
-            raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE') from exc
+            raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE', detail=self.helper_error) from exc
 
     def allow_new_session(self):
         # No target exists yet. Establish placement completeness before the
         # atomic tmux new-session; never create first and discover uncertainty.
         if self.shared is None:
             if self.global_hint():
-                raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE')
+                raise TargetRefused('GLOBAL_TARGET_HELPER_UNAVAILABLE', detail=self.helper_error)
             return
         try:
             self.shared['global_proofs'](self.home)
