@@ -4,7 +4,7 @@
 
 [Previous: Troubleshooting](troubleshooting.md) · [Back to README](../../README.en.md) · [Next: Implementation architecture](ARCHITECTURE.md)
 
-This document summarizes how ORRERY handles tmux, Codex App, the network, local data, and portrait images. Route and internal implementation details are in [Implementation architecture](ARCHITECTURE.md), and the visual specification is in [Design language](DESIGN.md).
+This document summarizes how ORRERY handles tmux, Codex App, the network, local data, and portrait images. For a single-screen overview across both repositories, multi-machine hosts, and external connectors, see the [System architecture map](SYSTEM_MAP.md); route and internal implementation details are in [Implementation architecture](ARCHITECTURE.md), and the visual specification is in [Design language](DESIGN.md).
 
 ORRERY is made of two screens: the cockpit, which operates terminals, and Telemetry, the dashboard and agent-graph screen. The cockpit can embed the Telemetry screen. Agents run in tmux, are visible from both screens, and talk through Mail.
 
@@ -78,6 +78,7 @@ If you use your own portraits, set a directory outside the repository, and do no
 
 ## Related documents
 
+- [System architecture map](SYSTEM_MAP.md)
 - [Install](install.md)
 - [Configuration](configuration.md)
 - [Usage](usage.md)

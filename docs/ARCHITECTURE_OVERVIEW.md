@@ -4,7 +4,7 @@
 
 [前: トラブルシューティング](troubleshooting.md) · [README に戻る](../README.md) · [次: 実装アーキテクチャ](ARCHITECTURE.md)
 
-この文書は、ORRERY が tmux・Codex App・network・手元のデータ・肖像画像をどう扱うかをまとめます。route と内部実装の詳細は[実装アーキテクチャ](ARCHITECTURE.md)、視覚仕様は[デザイン言語](DESIGN.md)にあります。
+この文書は、ORRERY が tmux・Codex App・network・手元のデータ・肖像画像をどう扱うかをまとめます。両リポジトリ・複数台・外部連携を 1 枚で見渡す入口は[全体アーキテクチャ地図](SYSTEM_MAP.md)、route と内部実装の詳細は[実装アーキテクチャ](ARCHITECTURE.md)、視覚仕様は[デザイン言語](DESIGN.md)にあります。
 
 ORRERY は、terminal を操作する画面の cockpit と、dashboard と agent graph の画面の Telemetry の 2 つでできています。cockpit は Telemetry の画面を埋め込めます。agent は tmux の中で動き、どちらの画面からも見え、Mail で話します。
 
@@ -78,6 +78,7 @@ source asset の URL、SHA-1、revision、作者、license は `assets/portraits
 
 ## 関連文書
 
+- [全体アーキテクチャ地図](SYSTEM_MAP.md)
 - [インストール](install.md)
 - [設定](configuration.md)
 - [使い方](usage.md)

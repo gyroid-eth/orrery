@@ -1,6 +1,6 @@
 # ORRERY ドキュメント索引
 
-[English](en/README.md) · [README](../README.md) · [クイックスタート](../README.md#始める) · [画面一覧](cockpit-map.md) · [トラブルシューティング](troubleshooting.md)
+[English](en/README.md) · [README](../README.md) · [クイックスタート](../README.md#始める) · [全体構成地図](SYSTEM_MAP.md) · [画面一覧](cockpit-map.md) · [トラブルシューティング](troubleshooting.md)
 
 > **初めて操作を覚えるときは**: 画面内の **Your first flight → Help map → Full tour** から始めると最短です（Cockpit の `Settings → Getting started` からいつでも開けます）。このページは導入・各機能の詳しい手順・連携設定・トラブル対処をまとめて探すための目次です。
 
@@ -71,6 +71,7 @@
 
 ## 設計・開発者向け
 
+- [全体アーキテクチャ地図](SYSTEM_MAP.md) — `orrery` と `orrery-telemetry`・複数台・外部連携を 1 枚で見渡す入口（ポート・主要フロー・既存文書へのリンク）
 - [アーキテクチャ概要](ARCHITECTURE_OVERVIEW.md) — `tmux`・Codex App・network・履歴と肖像画像の境界
 - [実装アーキテクチャ](ARCHITECTURE.md) — backend の HTTP/WebSocket、`tmux` 制御、Mail 連携の実装責務
 - [Composer Steer のホスト側プロトコル](composer-steer.md) — Desktop / Mobile の送信契約、ハーネス別キーと安全条件
