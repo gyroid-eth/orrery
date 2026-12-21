@@ -339,6 +339,183 @@ def test_telemetry_animates_outgoing_peer_mail_on_delivery(telemetry_browser, de
     assert result["replacement"] == 1
 
 
+def test_peer_delivery_tracking_handles_no_edges_reconnect_and_partial_peer_return():
+    """Verify both Network and Telemetry modes via Node against the real JS helpers."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    orrery_js = BRIDGE / "orrery_view.js"
+    effects_js = BRIDGE / "mail_graph_effects.js"
+    fixture_js = BRIDGE / "peer_fixture.js"
+    source = orrery_js.read_text(encoding="utf-8")
+
+    # Guard the wiring in renderPeerMini so depth filtering cannot drop a connected peer.
+    assert "clearPeerMiniState();\n    // Record the unfiltered snapshot" in source
+    assert "playNewPeerDeliveries(composed.messages,fixture,null,peerRemoteMachineIds(composed),{animate:false});" in source
+    assert "playNewPeerDeliveries(composed.messages,fixture,null,peerRemoteMachineIds(composed));" in source
+    assert "peerSeenDeliveredIds=new Set();" not in source.split("function playNewPeerDeliveries")[0]
+
+    def grab(start: str, end: str) -> str:
+        i = source.index(start)
+        j = source.index(end, i)
+        return source[i:j]
+
+    extracted = "\n".join([
+        grab("function clearPeerMiniState(){", "function activatePeerAgent("),
+        grab("function peerPartyMachineId(", "function drawnMailDeliveryPath("),
+    ])
+
+    script = f"""
+      const F = require({json.dumps(str(fixture_js))});
+      const E = require({json.dumps(str(effects_js))});
+      const PG = E.peerGraph;
+      const mailEffects = E;
+      const document = {{ hidden: false }};
+      const replay = null;
+      const miniMotion = {{}};
+      const miniSvg = {{ classList: {{ remove() {{}} }}, dataset: {{}} }};
+      const peerEdgeSubjects = new Map();
+      let peerSelectedPartyKey = '', peerLastLayout = null;
+      let peerSeenDeliveredIds = null, peerConnectedMachines = null, peerMachinesWithHistory = null;
+      let fired = [];
+      const motionSurfaces = () => [miniMotion];
+      const peerFixture = () => F;
+      const showMailDelivery = (_surface, from, to, msg) => {{
+        fired.push({{ id: msg.id, from, to }});
+        return true;
+      }};
+      {extracted}
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const recentSec = nowSec - 5;
+      const party = (id, aid, name, isLocal) => ({{
+        party: {{ v: 1, mail_instance_id: id, agent_id: aid }},
+        party_key: `v1:${{id}}:${{aid}}`, name, machine_id: id, isLocal, shareable: true,
+        running: true, act_state: 'wait',
+      }});
+      const mac = party('mac', '1', 'ProOpus', true);
+      const wslA = party('wsl-a', '10', 'AgentA', false);
+      const wslB = party('wsl-b', '20', 'AgentB', false);
+      const msg = (id, sender, rec, ts = recentSec) => ({{
+        id, sender_party: sender, recipients: [rec], shareable: true,
+        delivery_state: 'delivered', resolution_state: 'resolved',
+        subject: id, created_ts: ts, delivered_at: ts,
+      }});
+      const makeSnap = (remotes, messages) => ({{
+        configured: true,
+        synthetic: false,
+        machines: [
+          {{ id: 'mac', name: 'Mac', isLocal: true, shareable: true }},
+          ...remotes.map(r => ({{ id: r.machine_id, name: r.machine_id, isLocal: false, shareable: true }})),
+        ],
+        agents: [mac, ...remotes],
+        messages,
+      }});
+
+      function step(mode, raw) {{
+        fired = [];
+        const composed = PG.composePeerGraphSnapshot(raw, {{ agents: [mac], focusName: 'ProOpus' }}, F);
+        if (mode === 'network') {{
+          const filtered = PG.filterPeerGraphByDepth(composed, mac.party_key, 2, F);
+          const model = PG.buildPeerGraphModel(filtered, F);
+          const hasRemote = model.agents.some(a => a && a.isLocal === false);
+          if (!hasRemote && raw.synthetic === false) {{
+            clearPeerMiniState();
+            playNewPeerDeliveries(composed.messages, F, null, peerRemoteMachineIds(composed), {{ animate: false }});
+          }} else {{
+            playNewPeerDeliveries(composed.messages, F, null, peerRemoteMachineIds(composed));
+          }}
+        }} else {{
+          const nodes = composed.agents.map(a => ({{ name: a.name, party_key: a.party_key }}));
+          playTelemetryPeerDeliveries({{
+            peerMessages: composed.messages,
+            peerRemoteMachines: peerRemoteMachineIds(composed),
+            nodes,
+          }});
+        }}
+        return fired.map(x => x.id);
+      }}
+
+      function runScenarios(mode) {{
+        resetPeerDeliveryTracking();
+        // 1. Connected peer with no edges yet -> first delivery must animate (1).
+        const noEdge0 = step(mode, makeSnap([wslA], []));
+        const noEdgeFirst = step(mode, makeSnap([wslA], [msg('first', mac, wslA)]));
+
+        // 2. Recent history (5s old) -> disconnect -> reconnect -> next new delivery: 0, 0, 0, 1.
+        resetPeerDeliveryTracking();
+        const hist0 = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA)]));
+        const histDisc = step(mode, makeSnap([], []));
+        const histBack = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA)]));
+        const histNext = step(mode, makeSnap([wslA], [msg('h1', mac, wslA), msg('h2', mac, wslA), msg('h3', mac, wslA)]));
+
+        // 3. First-ever appearance of a remote machine animates as before (offline boot is out of scope).
+        resetPeerDeliveryTracking();
+        const boot0 = step(mode, makeSnap([], []));
+        const bootConn = step(mode, makeSnap([wslA], [msg('b1', mac, wslA)]));
+        const bootNext = step(mode, makeSnap([wslA], [msg('b1', mac, wslA), msg('b2', mac, wslA)]));
+
+        // 4. Multi-peer: only wsl-a drops & returns while wsl-b gets a new delivery in the same snapshot.
+        resetPeerDeliveryTracking();
+        step(mode, makeSnap([wslA, wslB], [msg('a1', mac, wslA), msg('b1', mac, wslB)]));
+        step(mode, makeSnap([wslB], [msg('b1', mac, wslB)]));
+        const partialReturn = step(mode, makeSnap([wslA, wslB], [
+          msg('a1', mac, wslA), msg('a-new-same-snap', mac, wslA),
+          msg('b1', mac, wslB), msg('b-new', mac, wslB),
+        ]));
+
+        // 5. No artificial 6-comet cap, no 90s clock-skew cutoff, and no 1000-ID eviction replay.
+        resetPeerDeliveryTracking();
+        step(mode, makeSnap([wslA], []));
+        const burst8 = step(mode, makeSnap([wslA], Array.from({{ length: 8 }}, (_, i) => msg(`burst-${{i}}`, mac, wslA))));
+        const skew95 = step(mode, makeSnap([wslA], [msg('skew', mac, wslA, nowSec - 95)]));
+        const big = Array.from({{ length: 1001 }}, (_, i) => msg(`big-${{i}}`, mac, wslA));
+        resetPeerDeliveryTracking();
+        step(mode, makeSnap([wslA], big));
+        const bigRepeat = step(mode, makeSnap([wslA], big));
+
+        // 6. Display clearPeerMiniState() preserves delivery tracking; resetPeerDeliveryTracking() clears it.
+        resetPeerDeliveryTracking();
+        step(mode, makeSnap([wslA], [msg('keep-1', mac, wslA)]));
+        clearPeerMiniState();
+        const afterDisplayClear = step(mode, makeSnap([wslA], [msg('keep-1', mac, wslA)]));
+        const freshAfterDisplayClear = step(mode, makeSnap([wslA], [msg('keep-1', mac, wslA), msg('keep-2', mac, wslA)]));
+
+        return {{
+          noEdge: [noEdge0.length, noEdgeFirst.length],
+          history: [hist0.length, histDisc.length, histBack.length, histNext.length],
+          offlineBoot: [boot0.length, bootConn.length, bootNext.length],
+          partialReturn,
+          burst8: burst8.length,
+          skew95: skew95.length,
+          bigRepeat: bigRepeat.length,
+          afterDisplayClear: [afterDisplayClear.length, freshAfterDisplayClear.length],
+        }};
+      }}
+
+      console.log(JSON.stringify({{
+        network: runScenarios('network'),
+        telemetry: runScenarios('telemetry'),
+      }}));
+    """
+
+    res = subprocess.run([node, "-e", script], text=True, capture_output=True, timeout=20)
+    assert res.returncode == 0, res.stderr
+    data = json.loads(res.stdout)
+    expected = {
+        "noEdge": [0, 1],
+        "history": [0, 0, 0, 1],
+        "offlineBoot": [0, 1, 1],
+        "partialReturn": ["b-new"],
+        "burst8": 8,
+        "skew95": 1,
+        "bigRepeat": 0,
+        "afterDisplayClear": [0, 1],
+    }
+    assert data["network"] == expected
+    assert data["telemetry"] == expected
+
+
 def test_telemetry_arrival_subject_shows_and_clears_on_a_node_without_a_role(telemetry_browser):
     """A roleless node gets the same temporary caption below its name."""
     result = telemetry_browser.eval(

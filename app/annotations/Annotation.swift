@@ -120,6 +120,7 @@ struct Note: Codable {
     var marks: [Mark]?
     var eventID: String?
     var eventTime: String?
+    var created: Int64?
     var sync: StickerSync?
 }
 

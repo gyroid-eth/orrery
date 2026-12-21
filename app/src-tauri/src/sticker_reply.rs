@@ -96,6 +96,20 @@ fn request(bytes: &[u8]) -> Option<(String, Value)> {
     Some((format!("sticker-ack-{nonce}"), v))
 }
 
+fn trace_sync(tag: &str, action: &str, stage: &str, result: &str, ms: u128) {
+    eprintln!(
+        "[orrery sticker] {}",
+        serde_json::json!({
+            "stage": stage,
+            "key": Value::Null,
+            "tag": tag,
+            "action": action,
+            "result": result,
+            "ms": ms,
+        })
+    );
+}
+
 fn handle(app: &AppHandle, mut stream: UnixStream) -> Option<()> {
     stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
     let mut bytes = Vec::new();
@@ -104,6 +118,17 @@ fn handle(app: &AppHandle, mut stream: UnixStream) -> Option<()> {
         return None;
     }
     let (ack, body) = request(&bytes)?;
+    let sync_trace = body.get("sync").is_some().then(|| {
+        let action = body["action"].as_str().unwrap_or("").to_owned();
+        let tag: String = ack
+            .strip_prefix("sticker-ack-")
+            .unwrap_or("")
+            .chars()
+            .take(8)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        (tag, action, std::time::Instant::now())
+    });
     let main = app.get_webview_window("main")?;
     if main.url().ok()?.as_str() != super::BACKEND_URL {
         return None;
@@ -115,12 +140,50 @@ fn handle(app: &AppHandle, mut stream: UnixStream) -> Option<()> {
     // No event listener accepts drafts. Only the checked native stream can
     // invoke this entry point. Serialize the entire object as a JSON literal.
     let script = format!("window.orreryStickerRequest?.({body},'{ack}')");
-    let result = main
-        .eval(&script)
-        .ok()
-        .and_then(|_| rx.recv_timeout(Duration::from_secs(30)).ok());
+    let eval_result = main.eval(&script);
+    let result = match eval_result {
+        Ok(()) => {
+            if let Some((ref tag, ref action, started)) = sync_trace {
+                trace_sync(tag, action, "reply-eval", "ok", started.elapsed().as_millis());
+            }
+            match rx.recv_timeout(Duration::from_secs(30)) {
+                Ok(payload) => {
+                    if let Some((ref tag, ref action, started)) = sync_trace {
+                        trace_sync(tag, action, "reply-recv", "ok", started.elapsed().as_millis());
+                    }
+                    Some(payload)
+                }
+                Err(err) => {
+                    if let Some((ref tag, ref action, started)) = sync_trace {
+                        let reason = match err {
+                            mpsc::RecvTimeoutError::Timeout => "timeout",
+                            mpsc::RecvTimeoutError::Disconnected => "disconnected",
+                        };
+                        trace_sync(tag, action, "reply-recv", reason, started.elapsed().as_millis());
+                    }
+                    None
+                }
+            }
+        }
+        Err(_) => {
+            if let Some((ref tag, ref action, started)) = sync_trace {
+                trace_sync(tag, action, "reply-eval", "err", started.elapsed().as_millis());
+            }
+            None
+        }
+    };
     app.unlisten(listener);
-    stream.write_all(result?.as_bytes()).ok()
+    let written = stream.write_all(result?.as_bytes());
+    if let Some((ref tag, ref action, started)) = sync_trace {
+        trace_sync(
+            tag,
+            action,
+            "reply-write",
+            if written.is_ok() { "ok" } else { "err" },
+            started.elapsed().as_millis(),
+        );
+    }
+    written.ok()
 }
 
 pub fn start(app: &AppHandle, dir: &Path) -> io::Result<()> {

@@ -243,6 +243,8 @@ Click the microphone in the composer to **talk directly with any agent—Claude 
 - **Voice conversation with every model and paired machine**: Unlike single-vendor voice assistants, Converse works across all five supported harnesses—including local LLMs and agents running on paired remote machines.
 - **Interrupt naturally by speaking (live barge-in)**: Speak over an agent's spoken reply to stop playback immediately and send your interruption from the very first word (when browser echo cancellation is unavailable, click the waveform or press `Esc` to interrupt).
 - **Japanese and English speech** runs locally by default with Whisper for recognition, chibi-tts for Japanese playback and Phonon for English. Selecting another Voice machine sends microphone audio and original reply text to that computer.
+- **Voice chat from Reader on a phone or iPad**: With recognition and playback set up in cockpit, the same Dictation and Converse work from Reader on a phone or iPad.
+- **Talk from a CPU-only machine using a GPU PC**: Select a GPU computer as the Voice machine, and even a CPU-only laptop can talk using that computer's GPU for transcription and playback. Voice is relayed over the existing Peer Mail authentication, with no extra ports.
 - **Unobtrusive voice UI (`02 Fold`)**: While in Converse mode, the composer folds down cleanly and expands the moment you start typing or attach files. Reader hides raw voice tags and marks spoken turns with a subtle microphone badge.
 
 **Examples in practice:**
@@ -269,11 +271,9 @@ No Claude or ChatGPT subscription is required—you can start with **OpenCode Go
 | --- | --- |
 | [Cua Driver](docs/en/computer-use.md) | With **View**, agents can see your screen. With **Control**, they can also click and type. |
 | [ego lite](docs/en/screen-and-browser-setup.md) | Give agents a dedicated browser with separate profiles for signed-in and signed-out browsing. |
-| [Chrome / Chromium](docs/en/delegation.md#the-default-browser-for-dsh-and-hermes) | Use **Temporary Chrome** to check sites in a temporary profile without your usual cookies. |
-| [Chrome / Brave / Edge](docs/en/dashboard.md#browser) | Allow **My Browser** to connect to your everyday browser so agents can use sites where you're already signed in. |
 | [Tailscale](docs/en/mobile.md) | Check agents' progress and send instructions from your phone while away from your computer. |
 
-For **Temporary Chrome** on Windows, install Node.js and either Chrome or Chromium inside WSL2. Install Cua Driver, ego lite, and the browser you use for **My Browser** on Windows itself.
+On Windows, install Cua Driver and ego lite on the Windows side.
 
 ---
 

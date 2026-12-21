@@ -118,6 +118,8 @@ def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path, peer_id):
 
             # Browser-origin and wrong-key requests never reach the display path.
             body = signed_body(descriptor)
+            del body["mac"]
+            body = sign(descriptor, dict(body, created=1797809100))
             async with client.post("/telemetry/sticker/display", json=body,
                                    headers={"Origin": "http://127.0.0.1:8791"}) as resp:
                 assert resp.status == 403
@@ -137,6 +139,7 @@ def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path, peer_id):
                     if event:
                         break
                 assert event["request"] == "req-1"
+                assert event["created"] == 1797809100
                 assert event["sender"] == {"name": "Example", "id": 12, "instance": "instance-1"}
                 assert not {"seconds", "expiresAt"} & set(event)
                 await app[ob.STICKER_BRIDGE_KEY].handle_ws(peer, {
@@ -361,6 +364,23 @@ if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))
 
 
+def test_windows_sticker_creation_label():
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("requires Node.js")
+    source = (Path(__file__).parents[2] / "app/sticker-win/stickers.js").read_text()
+    start = source.index("function stickerCreatedLabel(")
+    subprocess.run(["node", "-e", source[start:source.index("function updateCardHeading(", start)] + """
+        const assert = require('node:assert/strict');
+        assert.equal(stickerCreatedLabel(1797809100), '12/21 08:25');
+        assert.equal(stickerCreatedLabel(0), '');
+        assert.equal(stickerCreatedLabel(undefined), '');
+        assert.equal(stickerCreatedLabel(null), '');
+    """], check=True)
+
+
 def test_cockpit_sticker_delivery_and_reply(monkeypatch):
     import shutil
     import subprocess
@@ -432,7 +452,7 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(sent.at(-1).type,'sticker-show-failed');
   // Normal display captures the pin at presentation and acks with the Mail id.
   await receiveStickerDisplay({request:'r1',nonce:nonce('b'),
-    sender:{name:'Example',id:12,instance:'instance-a'},question:'Question?',detail:'Detail',seconds:600});
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Question?',detail:'Detail',created:1797809100,seconds:600});
   assert.equal(replyCalls[0].session,'Example');
   assert.equal(replyCalls[0].pin,undefined);
   const show=lastShow();
@@ -444,7 +464,7 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(show.face,'face-Example');
   const eventTime=show.items[0].eventTime;
   assert.equal(new Date(eventTime).toISOString(),eventTime);
-  assert.deepEqual(show.items,[{id:iid('b'),text:'Question?',detail:'Detail',eventID:'sticker:moment:v1',eventTime}]);
+  assert.deepEqual(show.items,[{id:iid('b'),text:'Question?',detail:'Detail',created:1797809100,eventID:'sticker:moment:v1',eventTime}]);
   assert.deepEqual(sent.at(-1),{type:'sticker-shown',request:'r1',nonce:nonce('b')});
   // Reply uses the display-scoped id and the pinned destination; attachments
   // are refused and keep the draft.

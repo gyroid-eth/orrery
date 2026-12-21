@@ -4,9 +4,9 @@ import pytest
 import pane_submission as submission
 
 
-def frame(rows, *, command="zsh", cursor=0):
+def frame(rows, *, command="zsh", cursor=0, column=2):
     metadata = "\t".join(["/tmp/fixture.sock", "100", "%1", "200",
-                          str(cursor), "0", "2", "1", command])
+                          str(cursor), "0", str(column), "1", command])
     return submission.frame(metadata, rows, "%1")
 
 
@@ -59,3 +59,20 @@ def test_antigravity_without_a_mode_prefix_can_show_other_model_families():
     rule = "─" * 46
     observed = frame([rule, "> ", rule, "Alternative model · low"], command="agy", cursor=1)
     assert observed.editor == "agy" and observed.empty
+
+
+@pytest.mark.parametrize(('suffix', 'reported', 'ready'), [
+    ('', 16, True),
+    ('\n', 16, True),
+    ('\n', 17, False),
+    ('\n\n', 17, True),
+    ('\n\n', 16, False),
+])
+def test_antigravity_collapsed_paste_does_not_count_a_phantom_trailing_line(suffix, reported, ready):
+    text = '\n'.join(f'架空の回帰試験 {index}' for index in range(16)) + suffix
+    draft = f'> [Pasted text #2 +{reported} lines]'
+    rule = '─' * 60
+    observed = frame([rule, draft, rule, 'auto · Gemini 4 Neon · high'],
+                     command='agy', cursor=1, column=len(draft))
+    assert observed.editor == 'agy' and not observed.scrolled and observed.paste_chars is None
+    assert submission.ready(observed, text, operator=True) is ready

@@ -62,7 +62,11 @@ struct Tests {
     static func syncIdentity() throws {
         let raw = #"{"display":0,"items":[{"id":"a","forwardedFrom":"Agent@lab","text":"Review?","sync":{"key":{"origin_instance":"sample","sender_id":9223372036854775807,"request_id":"original"},"revision":9223372036854775807}}]}"#
         let note = try Request.parse(Data(raw.utf8),stickers:true).items[0]
-        let copy = try JSONDecoder().decode(Note.self,from:JSONEncoder().encode(note))
+        try check(StickerCard.creationLabel(note.created) == nil,"legacy sticker acquired a date")
+        var dated = note
+        dated.created = 1797809100
+        let copy = try JSONDecoder().decode(Note.self,from:JSONEncoder().encode(dated))
+        try check(StickerCard.creationLabel(copy.created) == "12/21 08:25","expected JST creation time")
         try check(copy.sync?.revision == Int64.max && copy.sync?.key.sender_id == Int64.max,"lost sync precision")
         try check(copy.sync?.key.request_id == "original","replaced origin request with display ID")
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -243,6 +243,8 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 - **どのモデル・別マシンのエージェントとも音声会話**: 特定のチャットサービスに限らず、手元や別コンピューターで動く Local LLM を含む全 5 ハーネスのエージェントと、自然な会話テンポでそのままやり取りできます。
 - **話の途中で声だけで割り込める（発話バージイン）**: エージェントの読み上げ中でも、普段どおり声で被せて話しかけるだけで即座に再生を止め、割り込んだ発話の冒頭からそのまま次のターンとして届けます（ブラウザーでエコー除去を有効化できない環境では波形クリック・`Esc` で即時停止）。
 - **日英の音声認識と読み上げ**：既定では手元で Whisper と日本語の chibi-tts・英語の Phonon が動きます。Voice machine で別の機械を選ぶと、マイク音声と読み上げる返信の原文をその機械に送ります。
+- **スマホ・iPad の Reader でも同じ音声会話**: cockpit で認識と読み上げを導入しておけば、スマホや iPad の Reader から同じ Dictation と Converse で話せます。
+- **GPU のある別 PC で CPU だけでも会話**: Voice machine で GPU のある別の PC を選べば、GPU を持たない CPU だけのノート PC などでも、その PC の GPU で文字起こしと読み上げをして会話できます。音声は既存の Peer Mail の認証で中継され、追加のポートは要りません。
 - **会話の邪魔にならない UI（02 Fold）**: Converse 中は入力欄をスリムに畳み、キーボードを打ち始めたりファイルを添付したりした瞬間だけ展開します。Reader 側も内部タグを隠し、吹き出し右端の小さなマイク印だけで音声発話を見分けられます。
 
 **たとえばこんな使い方:**
@@ -269,11 +271,9 @@ Claude / ChatGPT の契約アカウントがなくても、**OpenCode Go・DeepS
 | --- | --- |
 | [Cua Driver](docs/computer-use.md) | **View** でエージェントに画面を見せ、**Control** でクリックや文字入力も許可できます。 |
 | [ego lite](docs/screen-and-browser-setup.md) | エージェント専用のブラウザーで、ログインの有無に応じてプロファイルを使い分けられます。 |
-| [Chrome / Chromium](docs/delegation.md#dshhermes-の既定ブラウザー) | **Temporary Chrome** では、普段の Cookie を引き継がない一時プロファイルでサイトを確認できます。 |
-| [Chrome / Brave / Edge](docs/dashboard.md#browser) | **My Browser** で普段のブラウザーへの接続を許可すると、エージェントがログイン済みのサイトを操作できます。 |
 | [Tailscale](docs/mobile.md) | 外出先でもスマホからエージェントの進捗を確認し、指示を送れます。 |
 
-Windows で **Temporary Chrome** を使う場合は、Node.js とブラウザー（Chrome または Chromium）を WSL2 内に入れます。Cua Driver、ego lite、**My Browser** で使うブラウザーは Windows 側に入れます。
+Windows では、Cua Driver と ego lite を Windows 側に入れます。
 
 ---
 
