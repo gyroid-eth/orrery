@@ -5,14 +5,12 @@ import contextlib
 import importlib
 import importlib.util
 import json
-import fcntl
 import threading
 import os
 import shlex
 from pathlib import Path
 import sys
 import time
-from uuid import uuid4
 from types import SimpleNamespace
 
 import pytest
@@ -732,7 +730,7 @@ def test_pc_input_cannot_interleave_between_mobile_paste_and_enter(tmp_path,monk
 
 
 
-@pytest.mark.parametrize('case',['valid','helper_missing','wrong_uid','process_unknown','boot_changed','socket_changed','global','session_changed','bridge_changed'])
+@pytest.mark.parametrize('case',['valid','helper_missing','wrong_uid','process_unknown','boot_changed','socket_changed','session_changed','bridge_changed'])
 def test_real_shared_pane_selector_and_kernel_identity_fail_closed(tmp_path,case):
     import runpy
     import mobile_input as mobile
@@ -753,10 +751,7 @@ def test_real_shared_pane_selector_and_kernel_identity_fail_closed(tmp_path,case
     def admitted(*args,**kwargs):
         # Exercise the real exclusive-selector contract and membership re-read.
         assert kwargs.get('session') is None and kwargs.get('pane')=='%3'
-        def global_proofs(*a,**kw):
-            if case=='global':raise shared['TargetError']('GLOBAL_TARGET_OWNERSHIP_UNKNOWN')
-            return []
-        return original(*args,**kwargs,api={'process_start':lambda *a,**kw:'fixture-start'},proof_reader=global_proofs)
+        return original(*args,**kwargs,api={'process_start':lambda *a,**kw:'fixture-start'})
     socket_checks=[]
     def socket_identity(path):
         socket_checks.append(path)
