@@ -52,7 +52,7 @@ def test_classifies_raw_changes(diff, expected):
     b"CREDITS.md", b"docs/en/install.md", b"unexpected\nname.md",
     b"bridge/control_server.py", b"bridge/mobile_attachment_store.py", b"bridge/backend_lifecycle.py",
     b"bridge/mobile_file.py", b"bridge/mobile_image.py", b"bridge/control_client_guard.py",
-    b"bridge/tests/test_fresh_targets.py", b"bridge/tests/test_mobile_input.py",
+    b"bridge/tests/test_mobile_input.py",
 ])
 def test_unknown_or_shared_path_runs_everything(path):
     assert classify(record(path))[0] == "all"

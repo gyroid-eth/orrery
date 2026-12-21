@@ -288,17 +288,6 @@ def test_relative_probe_refuses_unknown_moved_and_replaced_panes(pane_probe):
     assert probe("docs/note.md").status == 404
 
 
-def test_relative_probe_follows_the_fresh_wire_handle(pane_probe):
-    probe, bridge, _, manager = pane_probe
-    target = object.__new__(ob.FreshPaneBoundary)
-    target.pane_id, target.wire_pane = "%1", "fresh-fixture-1"
-    bridge.config.tmux_bin = target
-    manager.states["fresh-fixture"] = manager.states.pop("Fixture")
-    assert probe("docs/note.md", pane="%1").status == 404
-    response = probe("docs/note.md", pane=target.wire_pane)
-    assert response.status == 200
-
-
 def test_relative_probe_does_not_guess_missing_or_shortened_paths(pane_probe, monkeypatch):
     probe, _, cwd, _ = pane_probe
     path = cwd["%1"] / "docs/note.md"

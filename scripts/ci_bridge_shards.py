@@ -16,7 +16,6 @@ FILE_WEIGHTS = {
     "tests/test_prompt_submission_e2e.py": 1160,
     "tests/test_conversation_unchanged.py": 411,
     "tests/test_demo_mode_browser.py": 340,
-    "tests/test_fresh_targets.py": 295,
     "tests/test_prompt_input.py": 273,
     "tests/test_update_sh.py": 270,
     "tests/test_start_cockpit_telemetry.py": 251,

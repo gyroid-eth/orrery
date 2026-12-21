@@ -23,7 +23,6 @@ CONVERSATION = ("history_session_id", "harness_kind", "parent_state", "project_k
                 "permission_managed_launch", "mail_instance_id", "mail_agent_id")
 TARGET = (*CONVERSATION, "created", "running", "category", "program", "session_action_revision",
           "computer_use", "browser_use", "browser_mode", "permission_batch", "approval_mode")
-FRESH_PERMISSION_REASON = "Permission changes are unavailable in fresh mode"
 WAIT_SECONDS = 30
 WAIT_STEP = 1.5
 LAUNCH_PROOF_API = 60
@@ -80,7 +79,7 @@ def permission_key(action):
     return "browser_use" if action.startswith("browser_") else action
 
 
-def setting(row, key, *, fresh=False, legacy_api=0):
+def setting(row, key, *, legacy_api=0):
     control = (row.get("permission_controls") or {}).get(key) or {}
     effect = "restart" if row.get("running") is True else "resume"
     raw = control.get("value", row.get(key))
@@ -99,9 +98,7 @@ def setting(row, key, *, fresh=False, legacy_api=0):
         value = value if value in BROWSER else "off" if raw is False else "on" if raw is True else None
         options = tuple(mode for mode in BROWSER if mode in (control.get("options") or ()))
     reason = ""
-    if fresh:
-        reason = FRESH_PERMISSION_REASON
-    elif key == "approval_mode" and (not control or value is None or row.get("approval_mode") != value
+    if key == "approval_mode" and (not control or value is None or row.get("approval_mode") != value
                                      or row.get("harness_kind") != "dsh"):
         reason = "Native approval mode unavailable"
     elif control:
@@ -133,19 +130,17 @@ def start(row):
     return revision if isinstance(revision, str) and REVISION.fullmatch(revision) else None
 
 
-def exitable(row, fresh):
+def exitable(row):
     if row["name"].startswith(("warm-", "pending-")) or row.get("surface") == "codex-app":
         return False
-    if fresh:
-        return row.get("running") is True and row.get("retired") is not True
     return row.get("category") in {"agent", "finished"}
 
 
-def resume_control(row, fresh):
+def resume_control(row):
     category = row.get("category")
     if row.get("running") is not False or category not in {"gone", "retired", "finished"}:
         return False, ""
-    if fresh or row.get("resume_capability") not in {"ready", "verification_required"}:
+    if row.get("resume_capability") not in {"ready", "verification_required"}:
         return False, "Resume is unavailable for this conversation"
     history = row.get("history_session_id")
     if row.get("history_binding") != "bound" or not isinstance(history, str) or not history.strip():
@@ -184,10 +179,9 @@ def action_outcome_pending(status, result, *, path):
 
 
 class SessionActions:
-    def __init__(self, dashboard, *, fresh=False, announce_restart=None, on_session_change=None,
+    def __init__(self, dashboard, *, announce_restart=None, on_session_change=None,
                  audit=None):
         self.dashboard = dashboard
-        self.fresh = fresh
         self.announce_restart = announce_restart
         self.on_session_change = on_session_change
         self.audit = audit
@@ -245,8 +239,7 @@ class SessionActions:
                 answer = await self.dashboard("/api/agents", timeout=12)
         else:
             answer = await self.dashboard("/api/agents", timeout=12)
-        candidates = [row for row in answer["agents"] if row.get("name") == name
-                      and (not self.fresh or all(row.get(k) == v for k, v in (ref or {}).items()))]
+        candidates = [row for row in answer["agents"] if row.get("name") == name]
         if len(candidates) > 1:
             raise Refused("This session could not be uniquely verified")
         row = candidates[0] if candidates else None
@@ -256,7 +249,7 @@ class SessionActions:
         for retry in (False, True):
             try:
                 row = await self.row(name, ref, live=live)
-                if row is None and live and not self.fresh:
+                if row is None and live:
                     row = await self.row(name, ref)
                 if row:
                     return row
@@ -291,7 +284,7 @@ class SessionActions:
         while (remaining := deadline - time.monotonic()) > 0:
             try:
                 row = await asyncio.wait_for(self.row(original["name"], ref, live=not permission), remaining)
-                if row is None and not permission and not self.fresh:
+                if row is None and not permission:
                     # Live scope omits legacy finished terminals. Confirm the
                     # disappearance before treating an Exit as complete.
                     row = await asyncio.wait_for(self.row(original["name"], ref),
@@ -315,15 +308,13 @@ class SessionActions:
                     ):
                         raise Refused("The stopped terminal changed", stage="wait")
                     return row
-            elif row is None or row.get("running") is False and (
-                self.fresh or row.get("category") != "finished"
-            ):
+            elif row is None or row.get("running") is False and row.get("category") != "finished":
                 return row
             await asyncio.sleep(min(WAIT_STEP, max(0, deadline - time.monotonic())))
         raise Refused("Exit was requested; the roster did not confirm that the session stopped", stage="wait", pending=True)
 
     async def _stop(self, original, ref, authorized, *, history=None, permission=False, wait=True):
-        payload = {"session": original["name"], **(ref if self.fresh else {}), **_write_fields(start(original))}
+        payload = {"session": original["name"], **_write_fields(start(original))}
         if history is not None:
             payload["history_session_id"] = history
         await self._write(authorized, "/api/exit", payload, stage="exit")
@@ -343,7 +334,7 @@ class SessionActions:
         use_browser_preflight = (personal_browser is not None or (
             api >= 72 and changes.get("browser_mode") == "personal" and row.get("browser_mode") == "personal"))
         for action, value in changes.items():
-            current = setting(row, permission_key(action), fresh=self.fresh, legacy_api=api)
+            current = setting(row, permission_key(action), legacy_api=api)
             check_browser = use_browser_preflight and action == "browser_mode"
             if not check_browser and value in (current.get("unavailable") or {}):
                 raise Refused(current["unavailable"][value])
@@ -468,11 +459,11 @@ class SessionActions:
             if type(row.get("running")) is bool:
                 before = (start(row), row["running"])
             if action == "exit":
-                if not exitable(row, self.fresh):
+                if not exitable(row):
                     raise Refused("Exit is unavailable for this session")
                 if not start(row) and await self._requires_launch_proof():
                     raise Refused("This launch could not be verified")
-                ref = {key:row[key] for key in REF} if self.fresh else {}
+                ref = {}
                 self.active[name] = "exiting"
                 await self._stop(row, ref, authorized, history=history, wait=wait_for_exit)
                 result = dict(ok=True, result="exited" if wait_for_exit else "sent", stopped=wait_for_exit)
@@ -486,7 +477,7 @@ class SessionActions:
                 result = dict(ok=True, result="effort", value=changed.get("value"),
                               pending=changed.get("pending") is True)
             elif action == "resume":
-                can_resume, reason = resume_control(row, self.fresh)
+                can_resume, reason = resume_control(row)
                 if not can_resume:
                     raise Refused(reason or "This session is no longer stopped")
                 version = await self.dashboard("/api/version", timeout=5)
@@ -504,7 +495,7 @@ class SessionActions:
             else:
                 changes = value if action == "permissions" else {action: value}
                 if original is not None and any(
-                    setting(original, key, fresh=self.fresh) != setting(row, key, fresh=self.fresh)
+                    setting(original, key) != setting(row, key)
                     for key in map(permission_key, changes)
                 ):
                     raise Refused("The permission changed. Refresh to continue")
@@ -676,10 +667,6 @@ async def desktop_exit(request):
             raise ValueError("Invalid Exit history")
         if "expected_start" in body and not (isinstance(expected, str) and REVISION.fullmatch(expected)):
             raise ValueError("Invalid launch proof")
-        if name is None and service.fresh and ref:
-            answer = await service.dashboard("/api/agents", timeout=12)
-            matches = [row["name"] for row in answer["agents"] if all(row.get(k) == v for k, v in ref.items())]
-            name = matches[0] if len(matches) == 1 else None
         if not isinstance(name, str) or NAME.fullmatch(name) is None:
             raise ValueError("Invalid session name")
     except (ValueError, TypeError, ClientError, OSError, TimeoutError, KeyError) as error:

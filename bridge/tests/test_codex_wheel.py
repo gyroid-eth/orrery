@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from control_server import CommandResult, ControlConfig, TmuxControlBridge, parse_pane_line
 from orrery_backend import SessionBridgeManager, SessionState
-from runtime_target import FreshPaneBoundary, TargetRefused
+from runtime_target import TargetRefused
 
 
 def wheel_source():
@@ -245,51 +245,4 @@ def test_unified_backend_delivers_pages_only_to_an_attached_pane(tmp_path):
         await manager.handle_message(peer, {'probe'}, packet)
         assert peer.messages == []
         assert bridge.inputs == [('%1', '\x1b[5~')]
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize('condition', ['valid', 'detached', 'raw-pane', 'wrong-agent', 'no-proof', 'expired', 'mouse-on'])
-def test_fresh_backend_pages_keep_wire_identity_and_input_proof(tmp_path, condition):
-    async def scenario():
-        target = object.__new__(FreshPaneBoundary)
-        target.pane_id = '%1'
-        target.wire_pane = 'fresh-wheel-1'
-        target.ref = {'mail_instance_id': '0' * 32, 'mail_agent_id': 1}
-        bridge = Bridge(CommandResult(ok=True, lines=[
-            'codex\t1\t0\t0\t' + ('1' if condition == 'mouse-on' else '0')]))
-        bridge.config = ControlConfig('127.0.0.1', 0, 'probe', target)
-        bridge.master_fd = 123  # All writes are captured below; no OS fd.
-        writes = []
-        checks = []
-
-        async def write(data):
-            writes.append(shlex.split(data.decode()))
-
-        async def check():
-            checks.append('input-proof')
-            if condition == 'expired':
-                raise TargetRefused('FRESH_TARGET_PROOF_EXPIRED')
-
-        proof = SimpleNamespace(target=target, purpose='input', closed=False, check=check)
-        peer = Peer()
-        bridge._fresh_peer_proofs = {} if condition == 'no-proof' else {peer: (proof, None)}
-        # Exercise the real input proof/lock/encoding, after the fake mode read.
-        bridge._write_master = write
-        bridge.send_input = TmuxControlBridge.send_input.__get__(bridge)
-        manager = SessionBridgeManager('tmux', history_dir=tmp_path)
-        manager.states['probe'] = SessionState(bridge=bridge)
-        packet = {'type': 'codex-page', 'paneId': target.wire_pane, 'direction': 'down', 'count': 1}
-        if condition == 'raw-pane':
-            packet['paneId'] = '%1'
-        if condition == 'wrong-agent':
-            packet['mail_agent_id'] = 2
-        attached = set() if condition == 'detached' else {'probe'}
-        if condition in {'wrong-agent', 'no-proof', 'expired'}:
-            with pytest.raises(TargetRefused):
-                await manager.handle_message(peer, attached, packet)
-        else:
-            await manager.handle_message(peer, attached, packet)
-        assert writes == ([['send-keys', '-t', '%1', '-H', '1b', '5b', '36', '7e']]
-                          if condition == 'valid' else [])
-        assert checks == (['input-proof'] if condition in {'valid', 'expired'} else [])
     asyncio.run(scenario())

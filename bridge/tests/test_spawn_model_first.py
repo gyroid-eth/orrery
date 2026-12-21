@@ -115,12 +115,10 @@ def test_proxied_catalog_mode_comes_from_the_runtime_boundary():
         def get(self, *_args, **_kwargs):
             return Response()
 
-    fresh = object.__new__(ob.FreshTargetBoundary)
-    for boundary, mode in [(object(), 'legacy'), (fresh, 'fresh')]:
-        body, status, _ = asyncio.run(ob.fetch_proxied(
-            Session(), '/telemetry/spawn-catalog', 'http://fixture.invalid', boundary))
-        assert status == 200
-        assert json.loads(body)['runtime_mode'] == mode
+    body, status, _ = asyncio.run(ob.fetch_proxied(
+        Session(), '/telemetry/spawn-catalog', 'http://fixture.invalid', object()))
+    assert status == 200
+    assert json.loads(body)['runtime_mode'] == 'legacy'
 
 
 def test_model_capabilities_override_provider_and_empty_means_unavailable():

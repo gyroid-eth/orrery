@@ -55,21 +55,21 @@ def dashboard_for(original):
     return dashboard, writes
 
 
-async def desktop(body, *, fresh, audit=None):
+async def desktop(body, *, audit=None):
     original = row("codex")
     dashboard, writes = dashboard_for(original)
     app = web.Application()
-    app[ACTIONS_KEY] = SessionActions(dashboard, fresh=fresh, audit=audit)
+    app[ACTIONS_KEY] = SessionActions(dashboard, audit=audit)
     app.router.add_post("/api/exit", desktop_exit)
     async with TestClient(TestServer(app)) as client:
         response = await client.post("/api/exit", json=body)
         return response.status, await response.json(), writes
 
 
-async def phone(*, fresh, program="codex"):
+async def phone(*, program="codex"):
     original = row(program)
     dashboard, writes = dashboard_for(original)
-    actions = SessionActions(dashboard, fresh=fresh)
+    actions = SessionActions(dashboard)
     mobile = MobileSessions(actions, lambda: True)
     view = await mobile.request(
         dict(action="view", name="FixtureAgent", mail_instance_id=MAIL_INSTANCE,
@@ -98,15 +98,14 @@ def test_the_exit_identity_still_refuses_other_shapes(value):
 
 
 @pytest.mark.parametrize("program", HARNESSES)
-@pytest.mark.parametrize("fresh", [False, True], ids=["legacy", "fresh"])
 @pytest.mark.parametrize("entry", ["roster", "embedded"])
-def test_both_cockpit_entries_reach_exit_for_every_harness(program, fresh, entry):
+def test_both_cockpit_entries_reach_exit_for_every_harness(program, entry):
     async def run():
         original = row(program)
         dashboard, writes = dashboard_for(original)
         audit = []
         app = web.Application()
-        app[ACTIONS_KEY] = SessionActions(dashboard, fresh=fresh, audit=lambda *args: audit.append(args))
+        app[ACTIONS_KEY] = SessionActions(dashboard, audit=lambda *args: audit.append(args))
         app.router.add_post("/api/exit", desktop_exit)
         # Both entries send the same sessionExitBody: the embedded dashboard's
         # own {session} plus the identity merged by observeNetworkExits.
@@ -118,22 +117,16 @@ def test_both_cockpit_entries_reach_exit_for_every_harness(program, fresh, entry
         assert response.status == 200 and answer["ok"] is True
         assert [path for path, _ in writes] == ["/api/exit"]
         assert writes[0][1]["session"] == "FixtureAgent"
-        if fresh:
-            assert writes[0][1]["mail_instance_id"] == MAIL_INSTANCE
-            assert writes[0][1]["mail_agent_id"] == MAIL_AGENT_ID
         assert audit == [("exit", "FixtureAgent", "accepted", None)]
     asyncio.run(run())
 
 
 @pytest.mark.parametrize("program", HARNESSES)
-@pytest.mark.parametrize("fresh", [False, True], ids=["legacy", "fresh"])
-def test_the_phone_reader_reaches_exit_for_every_harness(program, fresh):
-    result, writes = asyncio.run(phone(fresh=fresh, program=program))
+def test_the_phone_reader_reaches_exit_for_every_harness(program):
+    result, writes = asyncio.run(phone(program=program))
     assert result["ok"] is True and result["result"] == "exited"
     assert [path for path, _ in writes] == ["/api/exit"]
     assert writes[0][1]["session"] == "FixtureAgent"
-    if fresh:
-        assert writes[0][1]["mail_instance_id"] == MAIL_INSTANCE
 
 
 def test_antigravity_noninteractive_finished_row_is_still_exitable():
@@ -172,7 +165,7 @@ def test_a_refused_exit_reaches_the_audit_line_with_its_reason(capsys):
     async def run():
         status, body, writes = await desktop(
             {"session": "FixtureAgent", "mail_instance_id": "not-an-instance",
-             "mail_agent_id": MAIL_AGENT_ID}, fresh=False, audit=log_agent_action)
+             "mail_agent_id": MAIL_AGENT_ID}, audit=log_agent_action)
         assert status == 409 and body["error"] == "Invalid Mail identity"
         assert writes == []
     asyncio.run(run())
