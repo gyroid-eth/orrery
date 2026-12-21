@@ -526,6 +526,7 @@ def test_direct_toggles_and_startup_cleanup(stall):
         global.readerApproval=global.readerReply=null;
         global.composerVocabulary=global.remoteVocabulary=()=>({program});
         global.promptInput={value:'draft',dispatchEvent(){}};
+        global.pushPromptHistory=()=>{};
         global.remoteRelayErrorMessage=code=>code;
         global.currentAgentNamed=()=>({running:true,program,provider:'local'});
         const instance=(route==='party'||route==='legacy_instance'||route==='legacy_instance_demo')
@@ -1878,6 +1879,9 @@ def test_converse_guidance_and_continuation(program, remote):
     global.sameSteerTarget=()=>true;
     global.composerVocabulary=global.remoteVocabulary=()=>({program});
     global.promptInput={value:'',dispatchEvent(){}};
+    const recovered=[];
+    global.pushPromptHistory=text=>recovered.push(text);
+    global.promptFiles={entries:[],pending:false};
     global.remoteRelayErrorMessage=code=>code;
     global.peerSnapshotPending=false;
     global.peerSnapshotCurrent=true;
@@ -1924,12 +1928,13 @@ def test_converse_guidance_and_continuation(program, remote):
     const remoteHistory=[{id:'anchor',kind:'text',role:'assistant',text:'old'}];
     const response=(payload,status=200)=>({ok:status===200,status,json:async()=>payload});
     const modes=[];
-    let outcome='accepted',preparedMode;
+    let outcome='accepted',preparedMode,releaseDraft;
     global.STEER_PROGRAMS=new Set(['codex']);
     global.nativeQueueText=()=>true;
     global.sendPreparedPrompt=async(records,text,compose,valid,entries,explicit,quote,steer)=>{
       modes.push(steer?'steer':'normal');
       sentTexts.push(text);
+      if(outcome==='draft')await new Promise(resolve=>{releaseDraft=resolve});
       if(outcome==='draft')return [{status:'refused',reason:'editor-not-empty'}];
       if(steer&&outcome==='refused')return [{status:'refused',reason:'steer-unavailable'}];
       if(sentTexts.length===1&&text.startsWith('Refused'))return [{status:'refused',reason:'editor-not-empty'}];
@@ -1953,6 +1958,7 @@ def test_converse_guidance_and_continuation(program, remote):
       if(url.endsWith('/commit')){
         sentTexts.push(preparedText);
         modes.push(preparedMode||'normal');
+        if(outcome==='draft')await new Promise(resolve=>{releaseDraft=resolve});
         if(outcome==='draft')return response({state:'refused',error:'editor-not-empty',ok:false});
         if(preparedMode&&outcome==='refused')return response({state:'refused',error:'steer-unavailable',ok:false});
         if(failFirstRemote&&preparedText.startsWith('Refused')){
@@ -2004,6 +2010,8 @@ def test_converse_guidance_and_continuation(program, remote):
         emit({generation:gen,text:'Refused'});
         await tick();
         assert.ok(sentTexts.at(-1).includes('Converse mode:'));
+        assert.equal(promptInput.value,'Refused');
+        promptInput.value='';
 
         // 1) Initial turn: two-stage filler + tool -> final answer (separated by tool delay).
         readyToServePages=false;
@@ -2168,6 +2176,10 @@ def test_converse_guidance_and_continuation(program, remote):
               agent.act_state=scenario==='unsupported'?'unknown':'wait';
               await pause(450);
               assert.equal(ws.sent.at(-1),'tts:say:Preston:First answer');
+              // A long first answer must not consume the hold budget.
+              now+=121000;
+              await pause(400);
+              assert.equal(promptInput.value,'');
               assert.deepEqual(modes.slice(start),scenario==='unsupported'?[]:['steer']);
               readyToServePages=false;
               pages=[second];
@@ -2190,12 +2202,26 @@ def test_converse_guidance_and_continuation(program, remote):
           await pause(400);
           assert.equal(modes.length,count);
           assert.equal(get('voiceCaption').textContent,'Not sent · Check terminal');
+          assert.equal(promptInput.value,'Expired');
+          promptInput.value='';
           STEER_PROGRAMS.add('codex');
           outcome='draft';
           emit({generation:gen,text:'Draft blocked'});
+          await tick();
+          emit({generation:gen,text:'while sending'});
+          releaseDraft();
           await pause(450);
           assert.equal(modes.length,count+1);
           assert.equal(get('voiceCaption').textContent,'Check terminal draft');
+          assert.equal(promptInput.value,'Draft blocked while sending');
+          promptInput.value='Typed draft';
+          emit({generation:gen,text:'Next'});
+          await tick();
+          emit({generation:gen,text:'part'});
+          releaseDraft();
+          await tick();
+          assert.equal(promptInput.value,'Typed draft');
+          assert.deepEqual(recovered,['Next part']);
           agent.act_state='wait';
           outcome='accepted';
         }
