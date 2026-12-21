@@ -150,12 +150,14 @@ def model(profile):
     return target
 
 
-TECH_TERMS = "UI, PR, merge, ORRERY"
+TECH_TERMS = "こんにちは。PR を merge して、UI を確認します。ORRERY の画面です。"
+TECH_TERMS_EN = "UI, PR, merge, ORRERY"
 
 
 def recognition_options(language, voiced):
+    prompt = TECH_TERMS_EN if language == "en" else TECH_TERMS
     return {"language": None if language == "auto" else language,
-            "initial_prompt": TECH_TERMS if voiced >= 12 else None}
+            "initial_prompt": prompt if voiced >= 12 else None}
 
 
 def transcript(segments, voiced):
