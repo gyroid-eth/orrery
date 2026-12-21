@@ -3369,7 +3369,7 @@ def test_gateway_press_during_uninstalled_check(monkeypatch):
     asyncio.run(asyncio.wait_for(run(), timeout=8))
 
 
-@pytest.mark.parametrize("state", ["prompt", "declined", "installed", "english"])
+@pytest.mark.parametrize("state", ["prompt", "declined", "installed", "english", "cuda", "no_standby"])
 def test_cpu_light_ja_kanaria_prompt_bypasses_standby(tmp_path, monkeypatch, state):
     async def run():
         import voice_peer
@@ -3377,9 +3377,12 @@ def test_cpu_light_ja_kanaria_prompt_bypasses_standby(tmp_path, monkeypatch, sta
         root = tmp_path / "voice"
         root.mkdir(mode=0o700)
         monkeypatch.setattr(voice_profiles, "ROOT", root)
-        monkeypatch.setattr(voice_profiles, "detect", lambda: "CPU-Light")
+        profile = "CUDA" if state == "cuda" else "CPU-Light"
+        detect_calls = []
+        monkeypatch.setattr(voice_profiles, "detect",
+                            lambda: (detect_calls.append(1) or profile))
         monkeypatch.setattr(voice_peer, "installed",
-                            lambda: {"profile": "CPU-Light", "recognition": True, "speech": False})
+                            lambda: {"profile": profile, "recognition": True, "speech": False})
         if state == "declined":
             (root / ".kanaria-declined").touch()
         elif state == "installed":
@@ -3403,15 +3406,15 @@ def test_cpu_light_ja_kanaria_prompt_bypasses_standby(tmp_path, monkeypatch, sta
         async def fixture(*cmd, **kwargs):
             cmds.append(cmd)
             if "--remote" in cmd:
-                script = """
+                script = f"""
 import json, sys
-print(json.dumps({"details": {"profile": "CPU-Light"}}), flush=True)
-print(json.dumps({"ready": "CPU-Light", "standby": True}), flush=True)
+print(json.dumps({{"details": {{"profile": {profile!r}}}}}), flush=True)
+print(json.dumps({{"ready": {profile!r}, "standby": True}}), flush=True)
 for line in sys.stdin.buffer:
     if line == b"warm\\n":
-        print(json.dumps({"warmed": "CPU-Light"}), flush=True)
+        print(json.dumps({{"warmed": {profile!r}}}), flush=True)
     elif line == b"unload\\n":
-        print(json.dumps({"unloaded": "CPU-Light"}), flush=True)
+        print(json.dumps({{"unloaded": {profile!r}}}), flush=True)
     elif line == b"quit\\n":
         break
 """
@@ -3424,25 +3427,29 @@ for line in sys.stdin.buffer:
         monkeypatch.setattr(asyncio, "create_subprocess_exec", fixture)
         async with TestClient(TestServer(app)) as client:
             headers = {"Origin": str(client.make_url("/")).rstrip("/")}
-            await gateway.warm()
-            assert len(children) == 1 and gateway._standby is not None
-            standby_pid = gateway._standby[0].pid
+            standby_pid = None
+            if state != "no_standby":
+                await gateway.warm()
+                assert len(children) == 1 and gateway._standby is not None
+                standby_pid = gateway._standby[0].pid
+            detect_calls.clear()
 
             lang = "en" if state == "english" else "ja"
             ticket = await (await client.post("/voice/session", headers=headers)).json()
             ws = await client.ws_connect(f"/voice/ws?language={lang}", headers=headers)
             await ws.send_str(ticket["ticket"])
-            if state == "prompt":
+            if state in ("prompt", "no_standby"):
                 ev = await asyncio.wait_for(ws.receive_json(), 2)
                 assert ev == {"install": "350 MB", "optional": True}
-                assert len(children) == 2
-                assert "--remote" not in cmds[1] and "--language" in cmds[1] and "ja" in cmds[1]
-                assert gateway._standby is not None and gateway._standby[0].pid == standby_pid
+                assert "--remote" not in cmds[-1] and "--language" in cmds[-1] and "ja" in cmds[-1]
+                if standby_pid is not None:
+                    assert len(children) == 2
+                    assert gateway._standby is not None and gateway._standby[0].pid == standby_pid
                 await ws.close()
-                await asyncio.wait_for(children[1].wait(), 2)
+                await asyncio.wait_for(children[-1].wait(), 2)
             else:
                 assert "details" in await ws.receive_json()
-                assert await ws.receive_json() == {"ready": "CPU-Light"}
+                assert await ws.receive_json() == {"ready": profile}
                 assert len(children) == 1
                 await ws.close()
                 for _ in range(100):
@@ -3450,6 +3457,7 @@ for line in sys.stdin.buffer:
                         break
                     await asyncio.sleep(0.01)
                 assert gateway._standby is not None and gateway._standby[0].pid == standby_pid
+            assert detect_calls == []
         for child in children:
             await asyncio.wait_for(child.wait(), 2)
 
