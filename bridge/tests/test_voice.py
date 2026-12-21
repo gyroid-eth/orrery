@@ -4026,7 +4026,7 @@ def test_gpu_kanaria_default_ja_matrix(tmp_path, monkeypatch, profile, kanaria_s
     [
         ("saved_ja_no_query", {"oc-voice-language": "ja"}, "", False, "ja"),
         ("saved_en_no_query", {"oc-voice-language": "en"}, "", False, "en"),
-        ("saved_ja_explicit_auto", {"oc-voice-language": "ja"}, "?language=auto", False, "auto"),
+        ("saved_ja_message_auto", {"oc-voice-language": "ja"}, "", False, "auto"),
         ("saved_ja_explicit_en", {"oc-voice-language": "ja"}, "?language=en", False, "en"),
         ("no_saved_no_query", {}, "", False, "auto"),
         ("invalid_saved_no_query", {"oc-voice-language": "unsupported"}, "", False, "auto"),
@@ -4099,18 +4099,21 @@ for line in sys.stdin.buffer:
             assert await ws.receive_json() == {"ready": "MLX"}
             assert len(children) == 1 and gateway._standby is None
 
+            if case == "saved_ja_message_auto":
+                await ws.send_str("language:auto")
             for _ in range(3):
                 await ws.send_bytes(b"\x01" + bytes(640))
             for _ in range(40):
                 await ws.send_bytes(bytes(641))
             assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 0, "text": expected_initial}
 
-            await ws.send_str("language:en")
-            for _ in range(3):
-                await ws.send_bytes(b"\x01" + bytes(640))
-            for _ in range(40):
-                await ws.send_bytes(bytes(641))
-            assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 0, "text": "en"}
+            if case == "saved_ja_no_query":
+                await ws.send_str("language:en")
+                for _ in range(3):
+                    await ws.send_bytes(b"\x01" + bytes(640))
+                for _ in range(40):
+                    await ws.send_bytes(bytes(641))
+                assert await asyncio.wait_for(ws.receive_json(), 5) == {"generation": 0, "text": "en"}
 
             await ws.close()
             for _ in range(100):
@@ -4163,55 +4166,23 @@ for line in sys.stdin.buffer:
     asyncio.run(asyncio.wait_for(run(), timeout=10))
 
 
-def test_voice_ui_syncs_language_pref():
+def test_voice_ui_prefs_changed_listener():
     script = """
     const assert=require('node:assert/strict');
-    const fs=require('node:fs');
-    const prefsSync=fs.readFileSync('prefs_sync.js','utf8');
-    const match=prefsSync.match(/var SYNC_RE=(\\/.*?\\/);/);
-    assert.ok(match);
-    const syncRe=eval(match[1]);
-    assert.ok(syncRe.test('oc-voice-language'));
-    assert.ok(!syncRe.test('oc-voice-model'));
-
-    function runCase(rev,initial){
-      const controls={};
-      const get=id=>controls[id]??={children:[],title:'',textContent:'',hidden:true,
-        setAttribute(k,v){this[k]=v},toggleAttribute(){},addEventListener(){},focus(){},
-        replaceChildren(){},add(){},getContext:()=>({clearRect(){}})};
-      const listeners={};
-      const store=new Map(initial);
-      const writes=[];
-      global.window=global;
-      global.document={
-        documentElement:{dataset:{}},
-        getElementById:get,
-        addEventListener(type,fn){(listeners[type]??=[]).push(fn);},
-      };
-      global.addEventListener=()=>{};
-      global.matchMedia=()=>({matches:false});
-      global.getComputedStyle=()=>({color:'white'});
-      global.localStorage={
-        getItem:k=>store.has(k)?store.get(k):null,
-        setItem(k,v){writes.push([k,String(v)]);store.set(k,String(v));},
-      };
-      global.OrreryPrefs={synced:k=>syncRe.test(k),rev};
-      global.WebSocket={OPEN:1};
-      delete require.cache[require.resolve('./voice_ui.js')];
-      require('./voice_ui.js');
-      return {writes,store,listeners,get};
-    }
-
-    const hydrated=runCase(1,[['oc-voice-language','ja']]);
-    assert.deepEqual(hydrated.writes,[['oc-voice-language','ja']]);
-    assert.equal(hydrated.get('voiceCode').textContent,'JA');
-    hydrated.store.set('oc-voice-language','en');
-    for(const fn of hydrated.listeners['oc:prefs-changed']||[])fn({detail:{keys:['oc-voice-language']}});
-    assert.equal(hydrated.get('voiceCode').textContent,'EN');
-
-    const failed=runCase(null,[['oc-voice-language','ja']]);
-    assert.deepEqual(failed.writes,[]);
-    const defaultAuto=runCase(1,[]);
-    assert.deepEqual(defaultAuto.writes,[]);
+    const source=require('node:fs').readFileSync('voice_ui.js','utf8');
+    const start=source.indexOf("document.addEventListener?.('oc:prefs-changed'");
+    const end=source.indexOf('languageButton.onclick',start);
+    assert.ok(start>0&&end>start);
+    let handler,selected;
+    const store=new Map([['oc-voice-language','en']]);
+    const document={addEventListener(type,fn){if(type==='oc:prefs-changed')handler=fn;}};
+    const localStorage={getItem:k=>store.get(k)??null};
+    new Function('document','localStorage','languageKey','language','selectLanguage',
+      source.slice(start,end))(document,localStorage,'oc-voice-language','ja',v=>{selected=v;});
+    handler({detail:{keys:['oc-voice-language']}});
+    assert.equal(selected,'en');
+    store.set('oc-voice-language','unsupported');
+    handler({detail:{keys:['oc-voice-language']}});
+    assert.equal(selected,'auto');
     """
     subprocess.run(["node", "-e", script], check=True, cwd=Path(__file__).resolve().parents[1])

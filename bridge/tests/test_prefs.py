@@ -28,6 +28,11 @@ def test_whitelist_keeps_preferences_and_drops_drafts_and_histories():
     assert ob.prefs_key_ok("oc-split-ratio-3-row")
     assert ob.prefs_key_ok("oc-voice-language")
     assert not ob.prefs_key_ok("oc-voice-model")
+    import re
+    prefs_sync = (Path(__file__).resolve().parents[1] / "prefs_sync.js").read_text(encoding="utf-8")
+    sync_re = re.search(r"var SYNC_RE=/(.*?)/;", prefs_sync)
+    assert sync_re and re.search(sync_re.group(1), "oc-voice-language")
+    assert not re.search(sync_re.group(1), "oc-voice-model")
     assert not ob.prefs_key_ok("oc-button-style")  # retired with the style switch
     assert ob.prefs_key_ok("orrery.color-theme.v1")
     assert ob.prefs_key_ok("agentstack.theme-profile.v1.state")
