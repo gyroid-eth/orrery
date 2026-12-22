@@ -28,6 +28,7 @@ KANARIA = "Kanaria"
 KANARIA_LICENSE = "Apache-2.0 (ModernBERT-Ja-70M: MIT)"
 PROFILES = ("MLX", "CPU-Light", "CUDA")
 MODEL_CHOICES = ("auto", "whisper", "kanaria")
+WARM_COMMANDS = {b"warm\n": "auto", **{f"warm {name}\n".encode(): name for name in MODEL_CHOICES[1:]}}
 MANIFEST = {
     "MLX": ("mlx-community/whisper-large-v3-turbo", "a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb", {
         "config.json": (268, "6ac9a52a28f70a2e5681c250a470eca6e9c8cc3e"),
@@ -543,6 +544,10 @@ def recognizer(profile, model_choice="auto"):
         recent = None
         load()
 
+    def select(choice):
+        nonlocal model_choice
+        model_choice = choice
+
     def unload_all():
         nonlocal kanaria, recent
         recent = None
@@ -551,6 +556,7 @@ def recognizer(profile, model_choice="auto"):
         kanaria = None
         unload()
 
+    transcribe.select = select
     transcribe.load = start_session
     transcribe.unload = unload_all
     return transcribe
@@ -746,7 +752,9 @@ def worker(profile, model_choice="auto"):
         transcribe = recognizer(profile, model_choice)
         emit(ready=profile, standby=True)
         while line := sys.stdin.buffer.readline():
-            if line == b"warm\n":
+            if line in WARM_COMMANDS:
+                # Every session states its model, so a reused worker cannot keep the last one.
+                transcribe.select(WARM_COMMANDS[line])
                 try:
                     current = _verified_snapshot(profile)
                 except (OSError, UnsafeCache):

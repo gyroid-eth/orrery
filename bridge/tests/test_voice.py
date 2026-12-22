@@ -1530,7 +1530,8 @@ def auto_language(request, monkeypatch, tmp_path):
         calls.clear()
         return transcribe(tone(*[.1] * 25), language, voiced)
 
-    return SimpleNamespace(say=say, calls=calls, transcribe=transcribe, root=tmp_path)
+    return SimpleNamespace(say=say, calls=calls, transcribe=transcribe, root=tmp_path,
+                           profile=profile, turn=turn)
 
 
 THANKS = {"en": ("Thank you.", -.75), "ja": ("ありがとう", -.53)}
@@ -1586,6 +1587,37 @@ def test_auto_follows_a_long_switch_and_forgets_at_session_start(auto_language):
         restart()
         assert auto_language.say("en", .36, THANKS) == "Thank you."
         assert len(auto_language.calls) == 1
+
+
+@pytest.mark.parametrize("command", [b"warm\n", b"warm whisper\n"])
+def test_reused_worker_forgets_the_language_between_sessions(
+        auto_language, tmp_path, monkeypatch, capsys, command):
+    _setup_worker_fixture(tmp_path, monkeypatch, auto_language.profile)
+    pcm = tone(*[.1] * 25)
+    session = [
+        (command, None),
+        (b"0 %d auto 130\n" % len(pcm), LONG_JA[:3]),
+        (b"0 %d auto 23\n" % len(pcm), ("en", .36, THANKS)),
+    ]
+    # The second session starts with a brief turn, without an unload between.
+    script = iter([*session, session[0], session[2], (b"quit\n", None)])
+
+    class Stdin:
+        def readline(self):
+            line, turn = next(script)
+            if turn:
+                auto_language.turn.update(zip(("detected", "probability", "decodes"), turn))
+            return line
+
+        def read(self, length):
+            assert length == len(pcm)
+            return pcm
+
+    monkeypatch.setattr(sys, "stdin", type("S", (), {"buffer": Stdin()})())
+    voice_profiles.worker(auto_language.profile)
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [e["text"] for e in events if "text" in e] == [LONG_JA[2]["ja"][0], "ありがとう", "Thank you."]
+    assert sum("warmed" in e for e in events) == 2
 
 
 def test_fixed_language_neither_retries_nor_sets_the_reference(auto_language):
@@ -3487,6 +3519,26 @@ def test_worker_standby_warm_unload_all_profiles(tmp_path, monkeypatch, capsys, 
         assert events[0][1:] == ("cpu", "int8")
 
 
+@pytest.mark.parametrize("profile", ["MLX", "CUDA", "CPU-Light"])
+def test_worker_model_follows_each_session(tmp_path, monkeypatch, capsys, profile):
+    _setup_worker_fixture(tmp_path, monkeypatch, profile)
+    _mock_recognizer_modules(monkeypatch, profile, [])
+    monkeypatch.setattr(voice_profiles, "kanaria_helper", lambda: (lambda pcm: "kanaria"))
+
+    class Samples:
+        astype = __truediv__ = lambda self, _: self
+        any = lambda self: True
+
+    monkeypatch.setattr(sys.modules["numpy"], "frombuffer", lambda *a, **kw: Samples(), raising=False)
+    turn = b"0 2 ja 20\n\1\1"
+    script = b"".join(command + turn + b"unload\n" for command in (
+        b"warm whisper\n", b"warm\n", b"warm whisper\n", b"warm kanaria\n", b"warm\n")) + b"quit\n"
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(script)))
+    voice_profiles.worker(profile)
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [line["text"] for line in lines if "text" in line] == ["ok", "kanaria", "ok", "kanaria", "kanaria"]
+
+
 def test_gateway_standby_reuse_race_cancel_idle_and_isolation(monkeypatch):
     async def run():
         gateway = voice_gateway.Gateway(orrery_backend.request_from_own_page,
@@ -3519,7 +3571,7 @@ elif behavior == "hang_warm":
     time.sleep(10)
 print(json.dumps(dict(ready=prof, standby=True)), flush=True)
 for line in sys.stdin.buffer:
-    if line == b"warm\\n":
+    if line.startswith(b"warm"):
         if behavior == "stale":
             print(json.dumps(dict(stale=prof)), flush=True)
             break
@@ -3612,7 +3664,35 @@ for line in sys.stdin.buffer:
             await wait_standby()
             monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 1800)
 
-            # Explicit CPU-Light and model!=auto leave standby untouched, track active, and kill on close.
+            # Whisper shares the standby. Each session states its model, so Auto never inherits it.
+            for query, command in (("?model=whisper&language=ja", b"warm whisper\n"), ("", b"warm\n")):
+                shared, spawned = gateway._standby[0], len(children)
+                writes, write = [], shared.stdin.write
+                monkeypatch.setattr(shared.stdin, "write", lambda data: (writes.append(data), write(data))[1])
+                ws_shared = await open_ws(query)
+                assert "details" in await ws_shared.receive_json()
+                assert await ws_shared.receive_json() == {"ready": "MLX"}
+                await ws_shared.close()
+                await wait_standby()
+                monkeypatch.setattr(shared.stdin, "write", write)
+                assert writes == [command, b"unload\n"]
+                assert gateway._standby[0] is shared and len(children) == spawned
+
+            # Without a standby, a worker launched for Whisper is replaced by a general one.
+            gateway._standby = None
+            await _kill_if_alive(shared)
+            gateway._warm_task = None
+            ws_whisper = await open_ws("?model=whisper")
+            assert "details" in await ws_whisper.receive_json()
+            assert await ws_whisper.receive_json() == {"ready": "MLX"}
+            whisper_proc = children[-1]
+            await ws_whisper.close()
+            await asyncio.wait_for(whisper_proc.wait(), 2)
+            await wait_standby()
+            drop_standby = gateway._standby[0]
+            assert drop_standby is not whisper_proc
+
+            # Explicit CPU-Light and Kanaria leave standby untouched, track active, and kill on close.
             ws_cpu = await open_ws("?profile=CPU-Light")
             assert "details" in await ws_cpu.receive_json()
             assert await ws_cpu.receive_json() == {"ready": "CPU-Light"}

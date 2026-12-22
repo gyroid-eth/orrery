@@ -445,8 +445,10 @@ class Gateway:
                     saved_lang = await asyncio.to_thread(self._saved_language)
                     if saved_lang in ("ja", "en"):
                         kwargs["default_language"] = saved_lang
-                allow_standby = model_choice == "auto"
-                if allow_standby and lang_choice == "ja":
+                # Whisper needs nothing beyond the standby's profile. An explicit
+                # Kanaria choice may still have to offer its own installation.
+                allow_standby = model_choice in ("auto", "whisper")
+                if model_choice == "auto" and lang_choice == "ja":
                     standby_profile = self._standby[1] if self._standby is not None else None
                     if standby_profile is None:
                         allow_standby = False
@@ -516,7 +518,7 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
                     return
                 warm_sent = True
                 try:
-                    process.stdin.write(b"warm\n")
+                    process.stdin.write(b"warm\n" if model == "auto" else f"warm {model}\n".encode())
                     await asyncio.wait_for(process.stdin.drain(), DRAIN_SECONDS)
                 except BaseException:
                     drain_failed = True
@@ -785,7 +787,10 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
     finally:
         if process is not None:
             parked = False
-            can_park = (use_standby and supports_standby and not failed and not drain_failed
+            # A worker launched for one model has details for that model only. Replace it
+            # with a general standby instead of parking it.
+            can_park = (use_standby and (standby is not None or model == "auto")
+                        and supports_standby and not failed and not drain_failed
                         and not stale and not turns.worker_busy and process.returncode is None)
             if can_park:
                 parked = await gateway.park_standby(process, profile, details)
