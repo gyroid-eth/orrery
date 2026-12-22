@@ -2,7 +2,7 @@
 
 [日本語](../SYSTEM_MAP.md) · [ORRERY Cockpit (`gyroid-eth/orrery`)](https://github.com/gyroid-eth/orrery) · [ORRERY Telemetry (`gyroid-eth/orrery-telemetry`)](https://github.com/gyroid-eth/orrery-telemetry)
 
-> **Start here (humans & agents)**: ORRERY is a local-first multi-agent runtime split across two repositories: **cockpit** (`orrery`: desktop/browser terminal UI & bridge) and **Telemetry** (`orrery-telemetry`: control API, bundled Mail, hooks, peer sync, mobile & external connectors). This map gives a single-glance overview across both repositories, multi-machine hosts, and external bridges (reflecting the current architecture after removing unused `fresh`/`global` prototypes).
+> **Start here (humans & agents)**: ORRERY is a local-first multi-agent runtime split across two repositories: **cockpit** (`orrery`: desktop/browser terminal UI & bridge) and **Telemetry** (`orrery-telemetry`: control API, bundled Mail, hooks, peer sync, mobile & external connectors). This map gives a single-glance overview across both repositories, multi-machine hosts, and external bridges.
 
 ---
 
@@ -33,7 +33,7 @@ flowchart LR
   Tauri -- "HTTP + WS /ws (:8791, sticker-display/sync)" --> Cockpit
   Tauri -- "Tauri desktop only: Unix socket / Tauri IPC" --> StickWin
   Mail -- "POST /telemetry/sticker/display (HMAC)" --> Cockpit
-  Cockpit -- "tmux -CC / pane_submission" --> Agents
+  Cockpit -- "tmux -CC / pane_submission (+ core)" --> Agents
   Cockpit -- "HTTP proxy (:8770)" --> Dash
   Cockpit -- "RO SQLite + HMAC sticker sync (:18765)" --> Mail
   Dash -- "spawn / MCP / RO SQLite" --> Mail
@@ -87,10 +87,10 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | **Unified Cockpit Backend** | aiohttp origin for UI, WS tmux bridge, Telemetry proxy, RO Mail rail, Voice, stickers, mobile terminal adapter | `bridge/orrery_backend.py` | macOS, Linux/WSL2 | Listen `:8791` | Telemetry `:8770`, Mail SQLite/HTTP `:18765`, `tmux -CC` |
 | **Cockpit Web UI** | xterm.js terminal, roster, mini-orrery/Planetarium, Mail rail, Composer/Steer, embedded Telemetry iframe (`/network/?embed=1`) | `bridge/cockpit.html`, `bridge/*_view.js`, `orrery_view.js`, `mail_view.js`, `peer_agents.js` | All OS (browser / Tauri) | Same-origin `:8791` + WS `/ws` | `orrery_backend.py` |
-| **tmux Control Plumbing** | `tmux -CC` parser, `pyte` recorder (30s flush), safe pane input protocol | `bridge/control_server.py`, `control_client_guard.py`, `pane_submission.py` | macOS, Linux/WSL2 | Internal pipes inside `orrery_backend.py` | Default `tmux` server |
+| **tmux Control Plumbing** | `tmux -CC` parser, `pyte` recorder (30s flush), safe pane input protocol (`pane_submission_core.py` is a pinned copy of Telemetry's stdlib core, synced via `scripts/sync_pane_submission_core.py`) | `bridge/control_server.py`, `control_client_guard.py`, `pane_submission.py`, `pane_submission_core.py` | macOS, Linux/WSL2 | Internal pipes inside `orrery_backend.py` | Default `tmux` server |
 | **Desktop Shell (Tauri v2)** | Native window, global hotkey, sidecar/WSL launcher, OS notifications, sticker host | `app/src-tauri/src/{lib.rs,backend_sidecar.rs,windows_backend.rs,wsl-backend.sh}` | macOS, Windows | `http://127.0.0.1:8791/cockpit.html` | `orrery_backend.py`, sticker helpers |
 | **Desktop Stickers** | Floating sticker cards & reply editor (native Swift/AppKit on macOS; WebView on Windows) | macOS: `app/annotations/*.swift`, `sticker_{link,reply}.rs` / Win: `app/sticker-win/`, `sticker_win*.rs`, `sticker_model.rs` | macOS / Windows | macOS: Unix sockets / Win: Tauri IPC + `:8791/sticker-win/*` | Tauri main window, `orrery_backend.py` (`StickerBridge`) |
-| **Voice Bridge** | Disposable STT/TTS worker subprocesses (Dictation / Converse) & peer voice WS relay | `bridge/voice_{gateway,peer,profiles,setup,tts}.py`, `voice_{ui,worklet}.js` | macOS, Linux/WSL2 | `:8791` (`/voice/{session,ws,status}`) | Browser WebAudio, local STT/TTS, `:8770` peer relay |
+| **Voice Bridge** | Pre-warmed lightweight standby STT worker (`_standby` / `acquire_standby` for instant Dictation / Converse startup), TTS & peer voice WS relay | `bridge/voice_{gateway,peer,profiles,setup,tts}.py`, `voice_{ui,worklet}.js` | macOS, Linux/WSL2 | `:8791` (`/voice/{session,ws,status}`) | Browser WebAudio, local STT/TTS, `:8770` peer relay |
 | **Reader & Mobile Adapter** | Read-only harness transcript reader/previewer & mobile terminal adapter (`orrery-mobile-pane-v1`) | `bridge/conversation_*.py`, `bridge/mobile_*.py`, `phone_settings.js` | macOS, Linux/WSL2 | `:8791` (`/telemetry/conversation/*`, `/_mobile/terminal/*`) | Local transcripts, `agentstack-mobile`, `tmux` |
 
 ### B. Telemetry Core (`gyroid-eth/orrery-telemetry`)
@@ -101,8 +101,8 @@ flowchart LR
 | **Bundled ORRERY Mail** | FastMCP HTTP server, SQLite store, signal writer, auth catalog, file reservations, sticker sync | `packages/agentstack_mail/src/agentstack_mail/{app,storage,config,service,single_scope,reservation_paths}.py` | macOS, Linux/WSL2, Win(dev) | Listen `:18765` | SQLite (`storage.sqlite3`), `signals/`, Peer Mail, Cockpit sticker bridge |
 | **Peer Mail & Pairing** | Cross-machine mTLS delivery, live roster sync, remote spawn, generic relay, pairing CLI | `packages/agentstack_mail/.../peer_mail{,_https,_pair,_cli}.py`, `bin/agentstack-peer-mail` | macOS, Linux/WSL2 | Listen `:18766` (mTLS) | Remote `:18766`, local Mail, Dashboard `:8770`, Mobile Relay `:8781` |
 | **Stickers & Sync** | `sticker-v1` validation/delivery, cross-host close-ack retry loop, token-safe CLI | `packages/agentstack_mail/.../{peer_stickers,sticker_sync}.py`, `dashboard/mobile_stickers.py`, `bin/agentstack-sticker` | macOS, Linux/WSL2, Win | `:18765/telemetry/sticker/sync` (HMAC) | `orrery-annotate`, `:8791/telemetry/sticker/display`, Dashboard `:8770` |
-| **Launchers, Hooks & Safety** | Child launch/resume, worktree setup, pinned tmux consumer, pane input, signal watcher, reservation guard | `bin/agent-start*`, `bin/agentstack-*`, `bin/lib/{runtime_tmux,legacy_consumer,pane_submission}.py`, `hooks/{spawn_child,watch_agent_mail_signals,check-file-reservation}.sh` | macOS, Linux/WSL2 | Mail `:18765`, Dashboard `:8770` | `tmux`, Mail MCP, Dashboard, `scripts/lib/fresh_instance_scope.py` |
-| **Installer & Bundled Skills** | Setup/update/diagnostics (`install.sh`, `doctor.sh`, `selftest.py`) and standard skills (`delegate`/`log`/`sticker`) | `scripts/{install,doctor}.sh`, `scripts/selftest.py`, `scripts/windows/*`, `skills/*` | macOS, Linux/WSL2, Win(dev) | Mail `:18765`, Dashboard `:8770` | `launchd` / `systemd`, `env.sh`, Mail/Dashboard services |
+| **Launchers, Hooks & Safety** | Child launch/resume, worktree setup, pinned tmux consumer, pane input, signal watcher, reservation guard | `bin/agent-start*`, `bin/agentstack-*`, `bin/lib/{runtime_tmux,legacy_consumer,pane_submission,pane_submission_core}.py`, `hooks/{spawn_child,watch_agent_mail_signals,check-file-reservation}.sh` | macOS, Linux/WSL2 | Mail `:18765`, Dashboard `:8770` | `tmux`, Mail MCP, Dashboard |
+| **Installer & Bundled Skills** | Setup/update/diagnostics (`install.sh`, `doctor.sh`, `selftest.py`) and standard skills (`delegate`/`log`/`sticker`) | `scripts/{install,doctor}.sh`, `scripts/lib/fresh_instance_scope.py`, `scripts/selftest.py`, `scripts/windows/*`, `skills/*` | macOS, Linux/WSL2, Win(dev) | Mail `:18765`, Dashboard `:8770` | `launchd` / `systemd`, `env.sh`, Mail/Dashboard services |
 
 ### C. External Connectors & Agent Harnesses (`gyroid-eth/orrery-telemetry`)
 
@@ -208,7 +208,7 @@ sequenceDiagram
   participant User as Operator (Desktop / Phone)
   participant MRelay as Mobile Relay (:8781)
   participant Cockpit as Cockpit (:8791)
-  participant Sub as pane_submission.py + runtime_tmux
+  participant Sub as pane_submission.py + pane_submission_core.py + runtime_tmux
   participant Tmux as Child tmux Pane
 
   alt Local Desktop Cockpit
@@ -223,7 +223,7 @@ sequenceDiagram
   end
 ```
 
-*(Sending to a child on a remote peer traverses `Cockpit :8791` -> `Dashboard :8770 /api/peer-relay/{machine}/view/terminal/*` -> Peer mTLS `:18766 /v1/relay/...` -> remote `Mobile Relay :8781` -> remote `Cockpit :8791`.)*
+*(`pane_submission_core.py` is the shared stdlib core owned by Telemetry and pinned in Cockpit via `scripts/sync_pane_submission_core.py`. Sending to a child on a remote peer traverses `Cockpit :8791` -> `Dashboard :8770 /api/peer-relay/{machine}/view/terminal/*` -> Peer mTLS `:18766 /v1/relay/...` -> remote `Mobile Relay :8781` -> remote `Cockpit :8791`.)*
 
 ### Flow 5: Cross-Machine Mail (Peer Mail & Relay)
 
@@ -269,21 +269,19 @@ This map intentionally omits implementation details covered by existing per-topi
 
 Observed during code verification; no changes were made here so architectural cleanup can be decided holistically:
 
-1. **Cross-repo duplicate (`pane_submission.py`)**: `orrery/bridge/pane_submission.py` (2,178 LOC) duplicates `orrery-telemetry/bin/lib/pane_submission.py`, risking drift whenever a harness prompt or keybinding changes.
-2. **Monolithic hubs & mixed `/api/*` ownership**: `orrery-telemetry/dashboard/server.py` (20,771 LOC), `orrery/bridge/cockpit.html` (19,878 LOC), and `orrery/bridge/orrery_backend.py` (8,648 LOC) concentrate many subsystems. In cockpit, `POST /api/exit` is intercepted, audited, and fenced before forwarding to `:8770` (`orrery_backend.py:8591-8592`, `bridge/session_actions.py:664-700`), while `proxy_dashboard_passthrough` also intercepts `/api/browser-prefs` and fences `/api/{jump,kill,exit,reactivate}`.
-3. **Dual Mail read path & dual UI parsing**: Cockpit reads Mail SQLite directly (RO) for the Mail rail (`orrery_backend.py:6617`) while polling `:8770/api/messages-since` for comets; it also embeds `:8770` in an iframe while re-implementing roster/graph polling (requiring explicit `pollGraph` pause when the iframe is open, `cockpit.html:12063-12064`).
-4. **Mobile Relay (`:8781`) split routing & Peer Mail coupling**: Phone input/steer/voice/history and `spawn-catalog` go `:8781 -> :8791` (cockpit), while roster/stickers/`POST /api/spawn` go `:8781 -> :8770` (Dashboard). `peer_mail.py:1656-1677` forwards non-dashboard peer relay traffic through local `:8781` by synthesizing `Tailscale-User-Login`, coupling Peer Mail to Mobile Relay config. Two steer headers (`X-Orrery-Steer` and `X-ORRERY-Mobile-Steer`) coexist.
-5. **Shared plumbing hosted inside `integrations/codex_app/`**: `integrations/codex_app/plugin/scripts/run-mcp.sh` is the shared bound Mail stdio proxy for Codex CLI, Antigravity, persistent launchers, and `dsh`/Hermes (via `hooks/harness_child.py:443`), and `daemon_runtime.py` is reused by `agentstack-daemon` and `bundled_messages.py`.
-6. **Overlapping send stacks & naming in `integrations/chatgpt_mcp/`**:
+1. **Monolithic hubs & mixed `/api/*` ownership**: `orrery-telemetry/dashboard/server.py` (20,771 LOC), `orrery/bridge/cockpit.html` (19,882 LOC), and `orrery/bridge/orrery_backend.py` (8,224 LOC) concentrate many subsystems. In cockpit, `POST /api/exit` is intercepted, audited, and fenced before forwarding to `:8770` (`orrery_backend.py:8167`, `bridge/session_actions.py:654-686`), while `proxy_dashboard_passthrough` (`orrery_backend.py:3998-4040`) intercepts `/api/browser-prefs` (`:4014-4015`) and fences `/api/{jump,kill,exit,reactivate}` (`:4027-4037`).
+2. **Dual Mail read path & dual UI parsing**: Cockpit reads Mail SQLite directly (RO) for the Mail rail (`orrery_backend.py:6267-6270`, `mail_connection()`) while polling `:8770/api/messages-since` for comets; it also embeds `:8770` in an iframe while re-implementing roster/graph polling (requiring explicit `pollGraph` pause when the iframe is open, `cockpit.html:12064-12065`).
+3. **Mobile Relay (`:8781`) split routing & Peer Mail coupling**: Phone input/steer/voice/history and `spawn-catalog` go `:8781 -> :8791` (cockpit), while roster/stickers/`POST /api/spawn` go `:8781 -> :8770` (Dashboard). `packages/agentstack_mail/src/agentstack_mail/peer_mail.py:1659-1685` forwards non-dashboard peer relay traffic through local `:8781` by synthesizing `Tailscale-User-Login`, coupling Peer Mail to Mobile Relay config. Two steer headers (`X-Orrery-Steer` and `X-ORRERY-Mobile-Steer`) coexist.
+4. **Shared plumbing hosted inside `integrations/codex_app/`**: `integrations/codex_app/plugin/scripts/run-mcp.sh` is the shared bound Mail stdio proxy for Codex CLI, Antigravity, persistent launchers, and `dsh`/Hermes (via `hooks/harness_child.py:443`), and `integrations/codex_app/src/agentstack_codex_app/daemon_runtime.py` is reused by `agentstack-daemon` and `bundled_messages.py`.
+5. **Overlapping send stacks & naming in `integrations/chatgpt_mcp/`**:
    - Meta `Muse` runs on `dot_server.py` with `ORRERY_DOT_*` env vars, `{"error":"dot_paused"}`, and `dot_notify.py`.
-   - `bundled_server.py` (`orrery_message_preview/commit/status` + `DaemonRuntime` + `fresh-message/ledger.sqlite3`) coexists with `dot_tools.py` (`orrery_send_message` + `DotRuntime`).
-   - Within the same package, `server.py:67-69` and `model.py:20` still retain `ORRERY_MCP_MODE=fresh` branches while `dot_binding.py:302-305` and `dot_tools.py:51-53` explicitly reject `fresh`/`global`.
-7. **Two separate desktop sticker UIs**: macOS uses native Swift/AppKit (`app/annotations/` + Unix sockets) while Windows uses Tauri WebView (`app/sticker-win/`), sharing only `sticker_model.rs`.
-8. **Port & service naming drift**:
+   - `bundled_server.py` (`orrery_message_preview/commit/status` + `DaemonRuntime` + `message_state.py:56` `fresh-message/ledger.sqlite3`) coexists with `dot_tools.py` (`orrery_send_message` + `DotRuntime`).
+6. **Two separate desktop sticker UIs**: macOS uses native Swift/AppKit (`app/annotations/` + Unix sockets) while Windows uses Tauri WebView (`app/sticker-win/`), sharing only `sticker_model.rs`.
+7. **Port & service naming drift**:
    - `dashboard/server.py:206` and `dashboard/graph_data.py:34` (which also duplicate `_listener_mail_db()`) retain a legacy `8765` fallback when `AGENTSTACK_MCP_URL` omits a port (untriggered with the default `:18765` URL, but contradicting `contract.py:212-217`).
    - `docs/dot-commander.en.md:58` and `docs/muse-connector.en.md:60` correctly warn against colliding with live ports (`8765`, `8770`, `8781`, `8791`, `18765`) and use `8793` as an example, but do not label which service owns each port or mention `DEFAULT_PORT = 8792` (`server.py:23`).
    - Service labels split between `org.orrery.mail` (macOS) / `agentstack-mail.service` (Linux) vs `org.agentstack.*` for Dashboard and Mobile Relay.
-9. **Unused / gated remnants awaiting keep-or-retire decisions**:
-   - `orrery`: the deprecated standalone `:8780` CLI entrypoint of `bridge/control_server.py` (the library module itself remains actively imported by `orrery_backend.py`), and root static prototype `index.html`.
-   - `orrery-telemetry`: `integrations/hermes/telegram/` (gated behind `fresh_client_dir`), test/internal-only `storage_origin_*.py` and `namespace_{contract,delivery,migration}.py`, candidate adapters in `reservation_clients.py` not wired into active legacy hooks/default proxy (lazily referenced by `codex_app/mcp_server.py:199` and `hooks/reservation-common.sh:114`), dead fixture helpers in `schema_contract.py`, `# Global preparation context` in `bin/lib/instruction_templates.json:6`, and stale env refs in `scripts/windows/codex_launcher.py:648` / `scripts/dashboard-demo.py:996`.
-10. **Cross-repo documentation drift**: `orrery/docs/ARCHITECTURE.md`'s route table omits live `/voice/*`, `/telemetry/sticker/*`, `/sticker-win/*`, and `/_mobile/terminal/*` routes; `orrery-telemetry/docs/` still carries 18 pairs (36 files) of redirect stubs and 9 JA-only docs (including `docs/local-http-security.md`, which still mentions global-mode operator capability).
+8. **Unused / gated remnants awaiting keep-or-retire decisions**:
+   - `orrery`: the deprecated standalone `:8780` CLI entrypoint of `bridge/control_server.py` (`DEFAULT_PORT = 8780`; the library module itself remains actively imported by `orrery_backend.py`), and root static prototype `index.html`.
+   - `orrery-telemetry`: `integrations/hermes/telegram/` (gated behind `fresh_client_dir` in `integrations/hermes/thin_config.py:290,366`), test/internal-only `storage_origin_*.py` and `namespace_{contract,delivery,migration}.py`, candidate adapters in `reservation_clients.py` not wired into active legacy hooks/default proxy (lazily referenced by `integrations/codex_app/src/agentstack_codex_app/mcp_server.py:199` and `hooks/reservation-common.sh:114`), dead fixture helpers in `packages/agentstack_mail/src/agentstack_mail/schema_contract.py` (`:84,300,305`), and stale env refs in `scripts/windows/codex_launcher.py:642-675` (`AGENTSTACK_CLIENT_CONFIG`) and `scripts/dashboard-demo.py:996,1004` (`AGENTSTACK_CLIENT_CONFIG`, `AGENTSTACK_GLOBAL_SERVER_CONFIG`, `AGENTSTACK_RUNTIME_MODE`).
+9. **Cross-repo documentation drift**: `orrery/docs/ARCHITECTURE.md`'s route table omits live `/voice/*`, `/telemetry/sticker/*`, `/sticker-win/*`, and `/_mobile/terminal/*` routes; `orrery-telemetry/docs/` still carries 18 pairs (36 files) of redirect stubs and 8 JA-only docs (including `docs/local-http-security.md:5`, which still mentions `global mode`).

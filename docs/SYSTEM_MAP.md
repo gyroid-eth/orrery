@@ -2,7 +2,7 @@
 
 [English](en/SYSTEM_MAP.md) · [ORRERY 本体 (`gyroid-eth/orrery`)](https://github.com/gyroid-eth/orrery) · [ORRERY Telemetry (`gyroid-eth/orrery-telemetry`)](https://github.com/gyroid-eth/orrery-telemetry)
 
-> **最初に読む人・agent へ**: ORRERY は **cockpit（操作画面・端末ブリッジ: `orrery`）** と **Telemetry（制御 API・Mail・フック・外部連携: `orrery-telemetry`）** の 2 つのリポジトリで成り立つマルチエージェント運用基盤です。この地図は両リポジトリ・複数台構成・外部連携を 1 枚で見渡すための入口です（未使用試作 `fresh`/`global` 削除後の現行構成を反映）。
+> **最初に読む人・agent へ**: ORRERY は **cockpit（操作画面・端末ブリッジ: `orrery`）** と **Telemetry（制御 API・Mail・フック・外部連携: `orrery-telemetry`）** の 2 つのリポジトリで成り立つマルチエージェント運用基盤です。この地図は両リポジトリ・複数台構成・外部連携を 1 枚で見渡すための入口です。
 
 ---
 
@@ -33,7 +33,7 @@ flowchart LR
   Tauri -- "HTTP + WS /ws (:8791, sticker-display/sync)" --> Cockpit
   Tauri -- "Tauri デスクトップのみ: Unix socket / Tauri IPC" --> StickWin
   Mail -- "POST /telemetry/sticker/display (HMAC)" --> Cockpit
-  Cockpit -- "tmux -CC / pane_submission" --> Agents
+  Cockpit -- "tmux -CC / pane_submission (+ core)" --> Agents
   Cockpit -- "HTTP proxy (:8770)" --> Dash
   Cockpit -- "RO SQLite + HMAC sticker sync (:18765)" --> Mail
   Dash -- "spawn / MCP / RO SQLite" --> Mail
@@ -87,10 +87,10 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | **Unified Cockpit Backend** | UI 配信・WS tmux 制御・Telemetry プロキシ・RO Mail 閲覧・音声/付箋/モバイル端末アダプタ | `bridge/orrery_backend.py` | macOS, Linux/WSL2 | Listen `:8791` | Telemetry `:8770`, Mail SQLite/HTTP `:18765`, `tmux -CC` |
 | **Cockpit Web UI** | xterm.js 端末・名簿・ミニ惑星図・Mail レール・Composer/Steer・Telemetry 埋め込み (`/network/?embed=1`) | `bridge/cockpit.html`, `bridge/*_view.js`, `orrery_view.js`, `mail_view.js`, `peer_agents.js` | 全 OS（ブラウザ / Tauri） | 同オリジン `:8791` + WS `/ws` | `orrery_backend.py` |
-| **tmux Control Plumbing** | `tmux -CC` パーサ・`pyte` 録画（30 秒 flush）・入力安全送信プロトコル | `bridge/control_server.py`, `control_client_guard.py`, `pane_submission.py` | macOS, Linux/WSL2 | 内部パイプ（`orrery_backend.py` 内包） | デフォルト `tmux` サーバー |
+| **tmux Control Plumbing** | `tmux -CC` パーサ・`pyte` 録画（30 秒 flush）・入力安全送信プロトコル（`pane_submission_core.py` は Telemetry stdlib コアの固定コピー、`scripts/sync_pane_submission_core.py` で同期） | `bridge/control_server.py`, `control_client_guard.py`, `pane_submission.py`, `pane_submission_core.py` | macOS, Linux/WSL2 | 内部パイプ（`orrery_backend.py` 内包） | デフォルト `tmux` サーバー |
 | **Desktop Shell (Tauri v2)** | ネイティブ窓・ホットキー・sidecar/WSL 起動・OS 通知・付箋ホスト | `app/src-tauri/src/{lib.rs,backend_sidecar.rs,windows_backend.rs,wsl-backend.sh}` | macOS, Windows | `http://127.0.0.1:8791/cockpit.html` | `orrery_backend.py`, 付箋ヘルパー |
 | **Desktop Stickers** | 画面常駐の付箋カード・返信エディタ（macOS は Swift/AppKit、Windows は WebView） | macOS: `app/annotations/*.swift`, `sticker_{link,reply}.rs` / Win: `app/sticker-win/`, `sticker_win*.rs`, `sticker_model.rs` | macOS / Windows | macOS: Unix socket / Win: Tauri IPC + `:8791/sticker-win/*` | Tauri 主窓, `orrery_backend.py` (`StickerBridge`) |
-| **Voice Bridge** | 使い捨て STT/TTS ワーカー管理（Dictation / Converse）と Peer 音声 WS 中継 | `bridge/voice_{gateway,peer,profiles,setup,tts}.py`, `voice_{ui,worklet}.js` | macOS, Linux/WSL2 | `:8791` (`/voice/{session,ws,status}`) | ブラウザ WebAudio, ローカル STT/TTS, `:8770` peer relay |
+| **Voice Bridge** | 軽量待機 STT ワーカーの事前起動・常駐（`_standby` / `acquire_standby` による Dictation / Converse の即時開始）と TTS・Peer 音声 WS 中継 | `bridge/voice_{gateway,peer,profiles,setup,tts}.py`, `voice_{ui,worklet}.js` | macOS, Linux/WSL2 | `:8791` (`/voice/{session,ws,status}`) | ブラウザ WebAudio, ローカル STT/TTS, `:8770` peer relay |
 | **Reader / Mobile Adapter** | 各ハーネス会話ログの RO 閲覧・プレビューとスマホ向け端末入力 (`orrery-mobile-pane-v1`) | `bridge/conversation_*.py`, `bridge/mobile_*.py`, `phone_settings.js` | macOS, Linux/WSL2 | `:8791` (`/telemetry/conversation/*`, `/_mobile/terminal/*`) | ローカル会話ログ, `agentstack-mobile`, `tmux` |
 
 ### B. Telemetry コア (`gyroid-eth/orrery-telemetry`)
@@ -101,8 +101,8 @@ flowchart LR
 | **Bundled ORRERY Mail** | FastMCP HTTP サーバー・SQLite 永続化・signal 発行・認可・ファイル予約・付箋同期 | `packages/agentstack_mail/src/agentstack_mail/{app,storage,config,service,single_scope,reservation_paths}.py` | macOS, Linux/WSL2, Win(dev) | Listen `:18765` | SQLite (`storage.sqlite3`), `signals/`, Peer Mail, Cockpit 付箋ブリッジ |
 | **Peer Mail & Pairing** | マシン間 mTLS 配送・名簿取得・リモート spawn・汎用 relay・ペアリング CLI | `packages/agentstack_mail/.../peer_mail{,_https,_pair,_cli}.py`, `bin/agentstack-peer-mail` | macOS, Linux/WSL2 | Listen `:18766` (mTLS) | 対向 `:18766`, ローカル Mail・Dashboard `:8770`・Mobile Relay `:8781` |
 | **Stickers & Sync** | `sticker-v1` 検証・配送・クロスホスト close-ack 再送ループ・token 安全 CLI | `packages/agentstack_mail/.../{peer_stickers,sticker_sync}.py`, `dashboard/mobile_stickers.py`, `bin/agentstack-sticker` | macOS, Linux/WSL2, Win | `:18765/telemetry/sticker/sync` (HMAC) | `orrery-annotate`, `:8791/telemetry/sticker/display`, Dashboard `:8770` |
-| **Launchers, Hooks & Safety** | 子起動・再開・worktree・tmux ソケット保護・pane 入力・signal 監視・予約ガード | `bin/agent-start*`, `bin/agentstack-*`, `bin/lib/{runtime_tmux,legacy_consumer,pane_submission}.py`, `hooks/{spawn_child,watch_agent_mail_signals,check-file-reservation}.sh` | macOS, Linux/WSL2 | Mail `:18765`, Dashboard `:8770` | `tmux`, Mail MCP, Dashboard, `scripts/lib/fresh_instance_scope.py` |
-| **Installer & Bundled Skills** | 導入/更新/診断 (`install.sh`, `doctor.sh`, `selftest.py`) と標準スキル (`delegate`/`log`/`sticker`) | `scripts/{install,doctor}.sh`, `scripts/selftest.py`, `scripts/windows/*`, `skills/*` | macOS, Linux/WSL2, Win(dev) | Mail `:18765`, Dashboard `:8770` | `launchd` / `systemd`, `env.sh`, Mail/Dashboard サービス |
+| **Launchers, Hooks & Safety** | 子起動・再開・worktree・tmux ソケット保護・pane 入力・signal 監視・予約ガード | `bin/agent-start*`, `bin/agentstack-*`, `bin/lib/{runtime_tmux,legacy_consumer,pane_submission,pane_submission_core}.py`, `hooks/{spawn_child,watch_agent_mail_signals,check-file-reservation}.sh` | macOS, Linux/WSL2 | Mail `:18765`, Dashboard `:8770` | `tmux`, Mail MCP, Dashboard |
+| **Installer & Bundled Skills** | 導入/更新/診断 (`install.sh`, `doctor.sh`, `selftest.py`) と標準スキル (`delegate`/`log`/`sticker`) | `scripts/{install,doctor}.sh`, `scripts/lib/fresh_instance_scope.py`, `scripts/selftest.py`, `scripts/windows/*`, `skills/*` | macOS, Linux/WSL2, Win(dev) | Mail `:18765`, Dashboard `:8770` | `launchd` / `systemd`, `env.sh`, Mail/Dashboard サービス |
 
 ### C. 外部連携・ハーネス (`gyroid-eth/orrery-telemetry`)
 
@@ -208,7 +208,7 @@ sequenceDiagram
   participant User as 操作者 (Desktop / Phone)
   participant MRelay as Mobile Relay (:8781)
   participant Cockpit as Cockpit (:8791)
-  participant Sub as pane_submission.py + runtime_tmux
+  participant Sub as pane_submission.py + pane_submission_core.py + runtime_tmux
   participant Tmux as 子 agent tmux pane
 
   alt ローカル Desktop Cockpit
@@ -223,7 +223,7 @@ sequenceDiagram
   end
 ```
 
-*(別マシンの子への送信は `Cockpit :8791` → `Dashboard :8770 /api/peer-relay/{machine}/view/terminal/*` → Peer mTLS `:18766 /v1/relay/...` → 対向 `Mobile Relay :8781` → 対向 `Cockpit :8791` の経路を通る。)*
+*(`pane_submission_core.py` は Telemetry が所有し Cockpit 側へ固定コピーしている共有 stdlib コア。別マシンの子への送信は `Cockpit :8791` → `Dashboard :8770 /api/peer-relay/{machine}/view/terminal/*` → Peer mTLS `:18766 /v1/relay/...` → 対向 `Mobile Relay :8781` → 対向 `Cockpit :8791` の経路を通る。)*
 
 ### フロー 5: 機械をまたぐ Mail（Peer Mail とリレー）
 
@@ -269,21 +269,19 @@ sequenceDiagram
 
 以下は地図作成時のコード照合で見つかった構造上の候補です（変更は行っておらず、整理するかどうかの判断材料です）。
 
-1. **リポジトリ間の重複実装（`pane_submission.py`）**: `orrery/bridge/pane_submission.py`（2,178 行）と `orrery-telemetry/bin/lib/pane_submission.py` に同一プロトコルの実装が二重化しており、ハーネスごとのプロンプト変更時にドリフトしやすい。
-2. **巨大モノリスと `/api/*` 境界の混在**: `orrery-telemetry/dashboard/server.py`（20,771 行）、`orrery/bridge/cockpit.html`（19,878 行）、`orrery/bridge/orrery_backend.py`（8,648 行）に責務が集中。また Cockpit は `POST /api/exit` を先に捕捉・監査・フェンスした上で `:8770` へ転送し（`orrery_backend.py:8591-8592`, `bridge/session_actions.py:664-700`）、他の `/api/*` も `proxy_dashboard_passthrough` 内で `/api/browser-prefs` や `/api/{jump,kill,exit,reactivate}` を部分的に横取りしている。
-3. **Mail 読み取りと UI 状態の二重経路**: Cockpit は Mail レール用に Mail SQLite を直接 RO で開きつつ（`orrery_backend.py:6617`）、コメット用に `:8770/api/messages-since` もポーリングする。また `:8770` の UI を iframe 埋め込みしつつ独自の名簿・グラフ描画も持つため、iframe 表示時に `pollGraph` を明示停止している（`cockpit.html:12063-12064`）。
-4. **Mobile Relay (`:8781`) の二股ルーティングと Peer Mail 結合**: スマホ入力・音声・履歴・spawn-catalog は `:8781 → :8791`（Cockpit）、名簿・付箋・`POST /api/spawn` は `:8781 → :8770`（Dashboard）と経路が分裂。さらに `peer_mail.py:1656-1677` が非 Dashboard リレーでローカル `:8781` に `Tailscale-User-Login` ヘッダーを合成して転送しており、Peer Mail が Mobile Relay 設定に結合している。Steer ヘッダーも `X-Orrery-Steer` と `X-ORRERY-Mobile-Steer` の 2 系統がある。
-5. **`integrations/codex_app/` に置かれた共有基盤**: `integrations/codex_app/plugin/scripts/run-mcp.sh` は Codex CLI・Antigravity・常駐ランチャーや、`hooks/harness_child.py:443` 経由の `dsh`・Hermes 全般の共通 bound MCP プロキシとして使われており、`daemon_runtime.py` も `agentstack-daemon` や `bundled_messages.py` から再利用されている（置き場所と実際の責務範囲がずれている）。
-6. **`integrations/chatgpt_mcp/` 内の命名と送信経路の重なり**:
+1. **巨大モノリスと `/api/*` 境界の混在**: `orrery-telemetry/dashboard/server.py`（20,771 行）、`orrery/bridge/cockpit.html`（19,882 行）、`orrery/bridge/orrery_backend.py`（8,224 行）に責務が集中。また Cockpit は `POST /api/exit` を先に捕捉・監査・フェンスした上で `:8770` へ転送し（`orrery_backend.py:8167`, `bridge/session_actions.py:654-686`）、`proxy_dashboard_passthrough`（`orrery_backend.py:3998-4040`）も `/api/browser-prefs`（`:4014-4015`）を横取りし `/api/{jump,kill,exit,reactivate}`（`:4027-4037`）をフェンスしている。
+2. **Mail 読み取りと UI 状態の二重経路**: Cockpit は Mail レール用に Mail SQLite を直接 RO で開きつつ（`orrery_backend.py:6267-6270` の `mail_connection()`）、コメット用に `:8770/api/messages-since` もポーリングする。また `:8770` の UI を iframe 埋め込みしつつ独自の名簿・グラフ描画も持つため、iframe 表示時に `pollGraph` を明示停止している（`cockpit.html:12064-12065`）。
+3. **Mobile Relay (`:8781`) の二股ルーティングと Peer Mail 結合**: スマホ入力・音声・履歴・spawn-catalog は `:8781 → :8791`（Cockpit）、名簿・付箋・`POST /api/spawn` は `:8781 → :8770`（Dashboard）と経路が分裂。さらに `packages/agentstack_mail/src/agentstack_mail/peer_mail.py:1659-1685` が非 Dashboard リレーでローカル `:8781` に `Tailscale-User-Login` ヘッダーを合成して転送しており、Peer Mail が Mobile Relay 設定に結合している。Steer ヘッダーも `X-Orrery-Steer` と `X-ORRERY-Mobile-Steer` の 2 系統がある。
+4. **`integrations/codex_app/` に置かれた共有基盤**: `integrations/codex_app/plugin/scripts/run-mcp.sh` は Codex CLI・Antigravity・常駐ランチャーや、`hooks/harness_child.py:443` 経由の `dsh`・Hermes 全般の共通 bound MCP プロキシとして使われており、`integrations/codex_app/src/agentstack_codex_app/daemon_runtime.py` も `agentstack-daemon` や `bundled_messages.py` から再利用されている（置き場所と実際の責務範囲がずれている）。
+5. **`integrations/chatgpt_mcp/` 内の命名と送信経路の重なり**:
    - Meta `Muse` は `dot_server.py`・`ORRERY_DOT_*` 環境変数・`{"error":"dot_paused"}`・`dot_notify.py` をそのまま共有しており、コード上の名前が `dot` に寄っている。
-   - `bundled_server.py`（`orrery_message_preview/commit/status` + `DaemonRuntime` + `fresh-message/ledger.sqlite3`）と `dot_tools.py`（`orrery_send_message` + `DotRuntime`）の 2 つの送信機構が並存。
-   - 同一パッケージ内で `server.py:67-69`・`model.py:20` が `ORRERY_MCP_MODE=fresh` 互換を残す一方、`dot_binding.py:302-305`・`dot_tools.py:51-53` は `fresh`/`global` を明示拒否している。
-7. **デスクトップ付箋 UI の 2 系統**: macOS は Swift/AppKit (`app/annotations/` + Unix socket)、Windows は Tauri WebView (`app/sticker-win/`) と実装が分かれており、共有しているのは `sticker_model.rs` のみ。
-8. **ポート番号・サービス名のドリフト**:
+   - `bundled_server.py`（`orrery_message_preview/commit/status` + `DaemonRuntime` + `message_state.py:56` の `fresh-message/ledger.sqlite3`）と `dot_tools.py`（`orrery_send_message` + `DotRuntime`）の 2 つの送信機構が並存。
+6. **デスクトップ付箋 UI の 2 系統**: macOS は Swift/AppKit (`app/annotations/` + Unix socket)、Windows は Tauri WebView (`app/sticker-win/`) と実装が分かれており、共有しているのは `sticker_model.rs` のみ。
+7. **ポート番号・サービス名のドリフト**:
    - `dashboard/server.py:206` と `dashboard/graph_data.py:34` の `_listener_mail_db()`（処理自体も重複）が、`AGENTSTACK_MCP_URL` にポート未指定の場合のフォールバックに旧 `8765` を残している（既定 URL 文字列自体は `:18765` を含むため通常は発動しないが、`contract.py:212-217` では `8765` フォールバック禁止と明記）。
    - `docs/dot-commander.en.md:58`・`docs/muse-connector.en.md:60` は live ポート群（`8765`, `8770`, `8781`, `8791`, `18765`）との衝突回避を正しく案内し例として `8793` を使うが、各ポートの所有者や `server.py:23` の `DEFAULT_PORT = 8792` の記載がなく初見では迷いやすい。
    - サービス名が Mail は `org.orrery.mail`（macOS）/ `agentstack-mail.service`（Linux）、Dashboard と Mobile Relay は `org.agentstack.*` と混在。
-9. **未使用・試作名残の候補（存廃判断待ち）**:
-   - `orrery`: `bridge/control_server.py` の非推奨な単体 `:8780` CLI エントリポイント（モジュール本体は `orrery_backend.py` から現役 import 中）、ルートの静的プロトタイプ `index.html`。
-   - `orrery-telemetry`: `fresh_client_dir` で実質無効化された `integrations/hermes/telegram/`、テスト・内部参照のみの `storage_origin_*.py`・`namespace_{contract,delivery,migration}.py`、現行 legacy hooks・既定プロキシには接続されていない候補アダプタ `reservation_clients.py`（`codex_app/mcp_server.py:199`・`hooks/reservation-common.sh:114` から遅延参照）、`schema_contract.py` の削除済み fixture 参照ヘルパー、`bin/lib/instruction_templates.json:6` の `# Global preparation context`、`scripts/windows/codex_launcher.py:648` 等の旧環境変数参照。
-10. **2 リポジトリ間のドキュメントドリフト**: `orrery/docs/ARCHITECTURE.md` の route 表に稼働中の `/voice/*`・`/telemetry/sticker/*`・`/sticker-win/*`・`/_mobile/terminal/*` が未記載。`orrery-telemetry/docs/` には 18 対（36 ファイル）のリダイレクトスタブと 9 件の JA のみ文書が残存（うち `docs/local-http-security.md` にも旧 global mode の文言が残る）。
+8. **未使用・試作名残の候補（存廃判断待ち）**:
+   - `orrery`: `bridge/control_server.py` の非推奨な単体 `:8780` CLI エントリポイント（`DEFAULT_PORT = 8780`、モジュール本体は `orrery_backend.py` から現役 import 中）、ルートの静的プロトタイプ `index.html`。
+   - `orrery-telemetry`: `fresh_client_dir`（`integrations/hermes/thin_config.py:290,366`）で実質無効化された `integrations/hermes/telegram/`、テスト・内部参照のみの `storage_origin_*.py`・`namespace_{contract,delivery,migration}.py`、現行 legacy hooks・既定プロキシには接続されていない候補アダプタ `reservation_clients.py`（`integrations/codex_app/src/agentstack_codex_app/mcp_server.py:199`・`hooks/reservation-common.sh:114` から遅延参照）、`packages/agentstack_mail/src/agentstack_mail/schema_contract.py`（`:84,300,305`）の削除済み fixture 参照ヘルパー、`scripts/windows/codex_launcher.py:642-675`（`AGENTSTACK_CLIENT_CONFIG`）と `scripts/dashboard-demo.py:996,1004`（`AGENTSTACK_CLIENT_CONFIG`・`AGENTSTACK_GLOBAL_SERVER_CONFIG`・`AGENTSTACK_RUNTIME_MODE`）の旧環境変数参照。
+9. **2 リポジトリ間のドキュメントドリフト**: `orrery/docs/ARCHITECTURE.md` の route 表に稼働中の `/voice/*`・`/telemetry/sticker/*`・`/sticker-win/*`・`/_mobile/terminal/*` が未記載。`orrery-telemetry/docs/` には 18 対（36 ファイル）のリダイレクトスタブと 8 件の JA のみ文書が残存（うち `docs/local-http-security.md:5` にも旧 `global mode` の文言が残る）。
