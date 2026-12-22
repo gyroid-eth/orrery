@@ -113,6 +113,7 @@
   const warningIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 9v5m0 3v.1"/></svg>';
   const retryIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>';
   const referenceIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 18 16.5 7.5m-9 0h9v9"/></svg>';
+  const stickerIcon='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5h11v7.5L10 13.5H2.5z"/><path d="M9.5 13.5V9.5h4"/></svg>';
   const referenceClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const missingReference='The quoted message is not in the loaded part of this conversation.';
   let closeActiveNotice=null;
@@ -472,6 +473,7 @@
     function paintSubmissionExpansion(){
       for(const row of pendingEl.children){
         const text=row.querySelector('.conversation-submission-text'),more=row.querySelector('.conversation-submission-more');
+        if(!text||!more)continue;
         const expanded=row.classList.contains('submission-expanded');
         if(!expanded)row._expandable=text.scrollHeight>text.clientHeight+1;
         if(!row._expandable&&document.activeElement===more)keepReaderFocus(more);
@@ -487,7 +489,7 @@
     }
     function showRecordedBroadcast(row,count){
       if(!row?.classList.contains('conversation-human')||count<2)return;
-      const content=row.querySelector(':scope > .conversation-reference-body')||row;
+      const content=row.querySelector(':scope > .conversation-reference-body, :scope > .conversation-sticker-detail')||row;
       const text=content.querySelector(':scope > .conversation-text');
       if(text)showBroadcast(content,count,text);
     }
@@ -520,11 +522,81 @@
       const attachmentOnly=displayText!==wireText&&parse?.(wireText);
       return {reference:attachmentOnly||null,body:attachmentOnly?'':displayText};
     }
+    function parseSticker(text){
+      if(typeof text!=='string'||!text.startsWith('[Sticker] '))return null;
+      const normalized=text.replace(/\r\n?/g,'\n');
+      const sep=normalized.indexOf('\n\n');
+      if(sep===-1)return null;
+      const question=normalized.slice(10,sep);
+      const answer=normalized.slice(sep+2);
+      if(!question.trim()||question.includes('\n'))return null;
+      return {question,answer};
+    }
+    function stickerContent(wireText,displayText=wireText,hasImages=false){
+      const sticker=parseSticker(displayText);
+      if(sticker&&(sticker.answer.trim()||hasImages))return {sticker,body:sticker.answer};
+      if(displayText!==wireText){
+        const attachmentOnly=parseSticker(wireText);
+        if(attachmentOnly&&(attachmentOnly.answer.trim()||hasImages))return {sticker:attachmentOnly,body:'',stickerAttachmentOnly:true};
+      }
+      return null;
+    }
+    function stickerTextUnits(text){
+      let units=0;
+      for(const ch of text)units+=ch.charCodeAt(0)>0x7f?2:1;
+      return units;
+    }
+    function stickerAutoOpen(body,hasAttachments=false){
+      if(hasAttachments)return true;
+      if(!body)return false;
+      return body.includes('\n')||/`{3,}|~{3,}/.test(body)||stickerTextUnits(body)>56;
+    }
+    function stickerSummaryAnswer(body,hasAttachments){
+      const oneLine=body.replace(/\s+/gu,' ').trim();
+      return oneLine||(hasAttachments?'Attachment':'');
+    }
+    function paintStickerRow(article,sticker,body,{hasAttachments=false,textEl}){
+      const open=stickerAutoOpen(body,hasAttachments);
+      const summary=stickerSummaryAnswer(body,hasAttachments);
+      const hasCode=/(?:^|\n)[ \t]*(?:`{3,}|~{3,})/.test(body);
+      article.classList.add('conversation-sticker-reply');
+      article.dataset.open=String(open);
+      const toggle=document.createElement('button');
+      toggle.type='button';toggle.className='conversation-sticker-toggle';
+      toggle.setAttribute('aria-expanded',String(open));
+      const full=sticker.question+(body?'\n\n'+body:hasAttachments?'\n\nAttachment':'');
+      toggle.title=full;
+      toggle.setAttribute('aria-label','Sticker reply. '+sticker.question+(summary?' Answer: '+summary:''));
+      const icon=document.createElement('span');icon.className='conversation-sticker-icon';icon.innerHTML=stickerIcon;icon.setAttribute('aria-hidden','true');
+      const q=document.createElement('span');q.className='conversation-sticker-question';q.textContent=sticker.question;
+      const a=document.createElement('span');a.className='conversation-sticker-answer';a.textContent=summary;
+      toggle.append(icon,q,a);
+      const detail=document.createElement('div');
+      detail.className='conversation-sticker-detail';
+      detail.id='conversation-sticker-'+(++toolSerial)+'-'+Math.random().toString(36).slice(2);
+      detail.hidden=!open;
+      toggle.setAttribute('aria-controls',detail.id);
+      if(hasCode)textEl.classList.add('conversation-sticker-code');
+      detail.append(textEl);
+      toggle.addEventListener('click',()=>{
+        const next=detail.hidden;
+        if(!next)keepReaderFocus(detail);
+        detail.hidden=!next;
+        article.dataset.open=String(next);
+        toggle.setAttribute('aria-expanded',String(next));
+      });
+      article.append(toggle,detail);
+      return detail;
+    }
     const VOICE_TAG=/ \[Voice [a-f0-9]{8} · Reply briefly in spoken language\.(?: Converse mode: reply in 1-3 spoken sentences of plain text with no markdown, lists, symbols, or code, using natural spoken phrasing such as katakana for English terms in Japanese\. Before searching or running tools, say a short phrase like "Let me check\." in the user's language first so the user does not wait in silence\.)?(?: Previous spoken reply was interrupted; treat any unplayed part as unheard\.)?\]$/;
     // Presentation only. Receipt reconciliation and voice matching need the wire text.
-    function humanPresentation(wire,shown){
+    function humanPresentation(wire,shown,hasImages=false){
       const result=referenceContent(wire,shown);
       const {body,reference}=result;
+      if(!reference){
+        const sticker=stickerContent(wire,shown,hasImages);
+        if(sticker)return {reference:null,...sticker};
+      }
       const tag=VOICE_TAG.exec(body);
       if(!tag||!tag.index||(!reference&&shown.startsWith('Reference: ')))return result;
       const clean=body.slice(0,tag.index);
@@ -554,8 +626,9 @@
       content.append(button);
     }
     function submissionPreview(detail){
-      const {reference,body,voice}=humanPresentation(detail.text,typeof detail.displayText==='string'?detail.displayText:detail.text);
-      return {reference,voice,preview:body.slice(0,1000)+(body.length>1000?'…':'')};
+      const hasImages=Boolean(detail.attachments?.some(entry=>entry?.kind==='image'));
+      const {reference,sticker,body,voice}=humanPresentation(detail.text,typeof detail.displayText==='string'?detail.displayText:detail.text,hasImages);
+      return {reference,sticker,voice,preview:body.slice(0,1000)+(body.length>1000?'…':'')};
     }
     function paintQueueAction(row,item){
       const previous=row.querySelector('.conversation-queue-promote');
@@ -616,21 +689,30 @@
               wash=document.createElement('div');wash.className='conversation-reference-body';
               row.append(referenceCard(item.reference),wash);
             }
-            const text=document.createElement('p');text.className='conversation-text conversation-submission-text';
+            const text=document.createElement(item.sticker?'div':'p');
+            text.className=item.sticker?'conversation-text':'conversation-text conversation-submission-text';
             if(root.OrreryConversationMarkdown)root.OrreryConversationMarkdown.renderText(item.preview,text);else text.textContent=item.preview;
-            text.addEventListener('focusin',event=>{
-              if(row.classList.contains('submission-expanded'))return;
-              changeTail(()=>{row.classList.add('submission-expanded');paintSubmissionExpansion();},false);
-              event.target.scrollIntoView({block:'nearest'});remember(true);
-            });
-            const more=document.createElement('button');more.type='button';more.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-more';more.hidden=true;more.innerHTML=root.OrreryIcons?.markup('chevron-down')||'';
-            more.addEventListener('click',()=>changeTail(()=>{row.classList.toggle('submission-expanded');paintSubmissionExpansion();},false));
+            if(!item.sticker){
+              text.addEventListener('focusin',event=>{
+                if(row.classList.contains('submission-expanded'))return;
+                changeTail(()=>{row.classList.add('submission-expanded');paintSubmissionExpansion();},false);
+                event.target.scrollIntoView({block:'nearest'});remember(true);
+              });
+            }
             const label=document.createElement('div');label.className='conversation-byline';
             label.innerHTML='<span class="conversation-submission-mark" aria-hidden="true"></span><span class="conversation-submission-state"></span><span class="conversation-submission-recipient"></span>';
             const note=document.createElement('div');note.className='conversation-submission-note';
-            wash.append(text,more);
-            if(item.voice)markVoice(row,wash,item.at);
-            addSubmissionAttachments(row,wash,item.attachments);wash.append(label,note);
+            if(item.sticker){
+              const detail=paintStickerRow(row,item.sticker,item.preview,{hasAttachments:Boolean(item.attachments?.length),textEl:text});
+              addSubmissionAttachments(row,detail,item.attachments);
+              row.append(label,note);
+            }else{
+              const more=document.createElement('button');more.type='button';more.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-more';more.hidden=true;more.innerHTML=root.OrreryIcons?.markup('chevron-down')||'';
+              more.addEventListener('click',()=>changeTail(()=>{row.classList.toggle('submission-expanded');paintSubmissionExpansion();},false));
+              wash.append(text,more);
+              if(item.voice)markVoice(row,wash,item.at);
+              addSubmissionAttachments(row,wash,item.attachments);wash.append(label,note);
+            }
           }
           const elapsed=Date.now()-item.at,state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
             item.unmatched?'unmatched':elapsed>=60000?'late':'awaiting';
@@ -1544,9 +1626,10 @@
       const human=user&&!parent;
       if(human)humanBubble(article);
       const markers=human?splitImageMarkers(event,shownText):{body:shownText,prefix:[],suffix:''};
+      const hasImages=human&&(event.input_images===true||markers.prefix.length>0||Boolean(markers.suffix));
       const wireBody=event.input_display_text===undefined?markers.body:splitImageMarkers(event).body;
-      const {reference:ref,body,voice}=human&&!event.truncated
-        ?humanPresentation(wireBody,markers.body):{reference:null,body:markers.body};
+      const {reference:ref,sticker,body,voice,stickerAttachmentOnly}=human&&!event.truncated
+        ?humanPresentation(wireBody,markers.body,hasImages):{reference:null,sticker:null,body:markers.body};
       let content=article;
       if(ref){
         article.classList.add('conversation-has-reference');
@@ -1598,7 +1681,8 @@
           if(markers.suffix)marker(markers.suffix,'all');
           if(!body&&(markers.prefix.length||markers.suffix))text.classList.add('conversation-image-only');
         }
-        content.appendChild(text);
+        if(sticker)paintStickerRow(article,sticker,body,{hasAttachments:hasImages||Boolean(stickerAttachmentOnly),textEl:text});
+        else content.appendChild(text);
       }
       if(live)return article;
       if(voice)markVoice(article,content,event.ts);
@@ -2317,7 +2401,7 @@
       if(!opened||!enabled||detail?.name!==agent||attempt&&!pending){if(pending)renderSubmissions();return;}
       if(typeof detail.text==='string'&&typeof detail.id==='string'&&!submissions.some(item=>item.id===detail.id)){
         const text=normalizePrompt(detail.text);
-        const presentation=pending?{reference:pending.reference,voice:pending.voice,preview:pending.preview}:submissionPreview(detail);
+        const presentation=pending?{reference:pending.reference,sticker:pending.sticker,voice:pending.voice,preview:pending.preview}:submissionPreview(detail);
         submissions.push({id:detail.id,attemptId:pending?attempt:null,name:agent,at:Number.isFinite(detail.submittedAt)?detail.submittedAt:Date.now(),
           text:text.slice(0,65536),raw:detail.text.length<=65536?detail.text:null,
           length:text.length,matchable:text.length<=65536,attachments:pending?.attachments,...presentation,
