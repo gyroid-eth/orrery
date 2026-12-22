@@ -160,7 +160,7 @@ This machine では導入前や利用中に ⓘ で保存先と固定版を確�
 
 **Settings → Voice → Voice recognition model** で `Auto`（既定）／`Whisper`／`Kanaria (JA)` を選べます（ブラウザに保存、This machine のみ有効。別機械では無効化され Auto）。Whisper に戻したい場合は `Whisper` を選びます。
 
-「ユーアイ」「エルエルエム」のようにカタカナで書かれた略語は、「UI」「LLM」に直します。対象は UI、LLM、WSL、GPU、CPU、URL、API、CLI、MCP、CSS、TTS、PDF です。
+「ユーアイ」「エルエルエム」のようにカタカナで書かれた略語は、「UI」「LLM」に直します。対象は UI、LLM、WSL、GPU、CPU、URL、API、CLI、MCP、CSS、TTS、PDF、SNS です。
 
 Kanaria が書いた「三千九十」のような数は、「3090」に直します。千の位があり、その下にも位が続く数だけが対象です。「三千」や、万より大きい数はそのままです。
 

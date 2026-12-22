@@ -126,7 +126,7 @@ SPELLED = {
     "ユーアイ": "UI", "エルエルエム": "LLM", "ダブリューエスエル": "WSL", "ダブルエスエル": "WSL",
     "ジーピーユー": "GPU", "シーピーユー": "CPU", "ユーアールエル": "URL", "エーピーアイ": "API",
     "シーエルアイ": "CLI", "エムシーピー": "MCP", "シーエスエス": "CSS", "ティーティーエス": "TTS",
-    "ピーディーエフ": "PDF",
+    "ピーディーエフ": "PDF", "エスエヌエス": "SNS",
 }
 # Kanaria joins words, as in ローカルエルエルエム, so the long ones match anywhere.
 # ユーアイ is short: ジーユーアイ (GUI), ユーアイディー (UID), ユーアイコン and

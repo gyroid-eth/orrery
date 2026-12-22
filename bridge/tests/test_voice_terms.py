@@ -146,6 +146,7 @@ def test_whisper_text_keeps_its_numbers(fake_mlx_recognizer, monkeypatch):
     ("ローカルエルエルエムサーバー", "ローカルLLMサーバー"), ("ユーアイデザインとユーアイコンポーネント", "UIデザインとUIコンポーネント"),
     ("ジーユーアイ", "ジーユーアイ"), ("ユーアイディー", "ユーアイディー"), ("ユーアイコンを押す", "ユーアイコンを押す"),
     ("ブイエルエルエム", "ブイエルエルエム"),
+    ("広報のエスエヌエスに載せます", "広報のSNSに載せます"),
 ])
 def test_spelled_acronyms(text, fixed):
     assert voice_terms.spelled(text) == fixed

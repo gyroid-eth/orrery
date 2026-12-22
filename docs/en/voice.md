@@ -160,7 +160,7 @@ On all profiles (MLX, CUDA and CPU-Light), the default (`Auto`) model uses Kanar
 
 In **Settings → Voice → Voice recognition model**, choose `Auto` (default), `Whisper` or `Kanaria (JA)` (saved per browser, This machine only; disabled on remote peers, which use Auto). Choose `Whisper` to keep using Whisper for **JA** as well.
 
-Acronyms spelled in katakana, such as ユーアイ, are written as "UI". This covers UI, LLM, WSL, GPU, CPU, URL, API, CLI, MCP, CSS, TTS and PDF.
+Acronyms spelled in katakana, such as ユーアイ, are written as "UI". This covers UI, LLM, WSL, GPU, CPU, URL, API, CLI, MCP, CSS, TTS, PDF and SNS.
 
 A number that Kanaria writes as 三千九十 becomes 3090. This covers only numbers with thousands and something below them. Round numbers such as 三千, and numbers with 万 or above, stay as they are.
 
