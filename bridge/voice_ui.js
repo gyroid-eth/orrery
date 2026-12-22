@@ -310,6 +310,7 @@
     #voiceTo rect{fill:currentColor;transform:scaleY(0);transform-box:fill-box;transform-origin:bottom}
     #voiceDock[data-converse] #voiceTo[data-on],#voiceTo[data-on] svg{color:var(--amber)}
     #voiceTo[data-on] rect{transform:scaleY(.7)}
+    #voiceTo[data-unsent]::after{content:'…';font:600 15px/20px var(--rail-sans);color:var(--amber)}
     .voice-name{position:relative;display:block;min-width:0;height:20px;overflow:hidden;font:500 13px/20px var(--rail-sans)}
     .voice-name b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .voice-name .out{position:absolute;inset:0;text-overflow:clip}
@@ -362,7 +363,9 @@
     // The speaker's name comes first, so a narrow line shows fewer faces.
     const room=!now||seatWidth>250?3:seatWidth>150?1:0;
     const shown=room&&waiting.length===room+1&&seatWidth>210?room+1:room;
-    return {to,now,talking,waiting,shown,same:to===activeSession(),quiet:!!now||/^(Listening|Idle|Speaking|)$/.test(el('Status').textContent)};
+    // Words that a terminal has not taken yet. A normal send is faster than this.
+    const unsent=follow?[...follow.lanes.values()].filter(lane=>lane.outbox&&performance.now()-lane.outbox.since>1500).map(lane=>lane.name):[];
+    return {to,now,talking,waiting,unsent,shown,same:to===activeSession(),quiet:!!now||/^(Listening|Idle|Speaking|)$/.test(el('Status').textContent)};
   }
 
   function openAgent(key){
@@ -396,12 +399,14 @@
     const next=floorState(session),key=JSON.stringify(next),last=floor;
     if(key===last?.key)return;
     floor={...next,key};
-    const {to,now,talking,waiting,shown,same,quiet}=next;
+    const {to,now,talking,waiting,unsent,shown,same,quiet}=next;
     const label=name=>OrreryDemo.mask(remoteTabs.get(name)?.name??name);
     const box=node=>node.getBoundingClientRect();
     dock.toggleAttribute('data-same',same);
     dock.toggleAttribute('data-quiet',quiet);
-    const own=to?'You are talking to '+label(to):'No agent. Your words stay in the editor';
+    const own=(to?'You are talking to '+label(to):'No agent. Your words stay in the editor')+
+      (unsent.length?'. Waiting to send to '+unsent.map(label).join(', '):'');
+    el('To').toggleAttribute('data-unsent',!!unsent.length);
     el('To').title=own;
     el('To').setAttribute('aria-label',own);
     el('To').toggleAttribute('data-on',talking);
@@ -1436,7 +1441,7 @@
     // One buffer per recipient. Playback and the existing history reader stay
     // independent of the next submission until the terminal takes it.
     if(session.pending)session.pending.hasContinuation=true;
-    const box=session.outbox={text,controller:new AbortController()};
+    const box=session.outbox={text,since:performance.now(),controller:new AbortController()};
     const {signal}=box.controller;
     const active=()=>session.outbox===box&&valid(session);
     show(session,'Sending',text);
@@ -1453,7 +1458,10 @@
         const totalDeadline=performance.now()+MAX_TOTAL_HOLD_MS;
         const expired=()=>holdClock(session)>=deadline||performance.now()>=totalDeadline;
         let deferred=!!session.pending||session.talk&&(promptBusy||agentWorking(session));
-        let attempted=false,retries=0,clashes=0,draining=null;
+        let attempted=false,retryAt=0,retries=0,clashes=0,draining=null;
+        // While following, another agent may be read aloud for minutes, and one
+        // reply starts right after the last. Playback never holds words back.
+        const reading=()=>!session.lane&&session.speech;
         while(active()){
           if(expired()){
             // A missing TTS end must not pin either the outbox or capture.
@@ -1463,11 +1471,11 @@
             return;
           }
           const working=session.talk&&agentWorking(session);
-          const direct=working&&!attempted&&!promptBusy&&STEER_PROGRAMS.has(vocabulary.program)&&
+          const direct=working&&(!attempted||session.lane&&performance.now()>=retryAt)&&!promptBusy&&STEER_PROGRAMS.has(vocabulary.program)&&
             nativeQueueText(box.text+suffix)&&voiceAgent(session)?.agy_steer_available!==false;
-          // Only the pane in front can join a running turn. Others get a normal
-          // send, which the agent's own terminal queues.
-          const queue=direct&&session.lane&&session.follow.current!==session;
+          // Only the pane in front can join a running turn. Others, and a turn
+          // that refused, get a normal send, which the agent's own terminal queues.
+          const queue=direct&&session.lane&&(attempted||session.follow.current!==session);
           const steer=direct&&!queue;
           deferred||=working;
           // Let the previous reader catch up once after work ends. If it
@@ -1478,14 +1486,14 @@
             draining=reader;
             reader.checked=false;
           }
-          if(session.speech||promptBusy||(!direct&&(working||reader&&reader===draining&&!reader.checked))){
+          if(reading()||promptBusy||(!direct&&(working||reader&&reader===draining&&!reader.checked))){
             if(!session.speech)show(session,'Thinking','Waiting to send follow-up');
             await abortableDelay(350,signal);
             continue;
           }
           const initialPage=await historyPage(session,signal);
           if(!active())return;
-          const ready=()=>active()&&!session.speech&&(!session.talk||direct===agentWorking(session))&&
+          const ready=()=>active()&&!reading()&&(!session.talk||direct===agentWorking(session))&&
             !pendingAgentAction(name)&&!readerApproval?.question(target)&&!expired();
           if(pendingAgentAction(name)||readerApproval?.question(target))throw Error('Terminal changed');
           if(promptBusy||!ready()){
@@ -1522,6 +1530,7 @@
           if(result?.status==='refused'&&result.reason!=='editor-not-empty'&&
              (direct||session.talk&&(agentWorking(session)||session.speech||deferred&&busy&&retries++<2))){
             attempted=true;
+            retryAt=performance.now()+2000;
             deferred=true;
             await abortableDelay(350,signal);
             continue;

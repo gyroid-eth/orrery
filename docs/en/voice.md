@@ -158,7 +158,7 @@ Acronyms spelled in katakana, such as ユーアイ, are written as "UI". This co
 
 A number that Kanaria writes as 三千九十 becomes 3090. This covers only numbers with thousands and something below them. Round numbers such as 三千, and numbers with 万 or above, stay as they are.
 
-In Converse the composer shows both sides: the agent who gets your words on the left, and the agent who is speaking on the right. The microphone on the left turns amber while you talk. A speaking agent appears in green with its picture, name and waves, and agents waiting to be read line up at the right end. Click a picture or name on the right to open that pane.
+In Converse the composer shows both sides: the agent who gets your words on the left, and the agent who is speaking on the right. The microphone on the left turns amber while you talk. A speaking agent appears in green with its picture, name and waves, and agents waiting to be read line up at the right end. Click a picture or name on the right to open that pane. Your words are sent even while a reply is being read. A "…" beside the name on the left means that a terminal cannot take them yet.
 
 If you press **Enter** right after speaking in Dictation, the prompt waits for your last words and is then sent once. `Finishing` appears meanwhile. The draft stays unsent if recognition takes more than 6 seconds, if the recipient changes or if you edit the text. Without new speech, Enter sends at once.
 
