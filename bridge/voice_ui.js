@@ -894,6 +894,8 @@
     else if(!front&&/^(Not sent|Check|Use text)/.test(text))showToast(OrreryDemo.mask(session.name)+' · '+text,true);
   }
 
+  // Read aloud after the agent's name before a Japanese reply. Never shown.
+  const SPOKEN_NAME_END_JA='です。';
   const japanese=text=>/[\u3040-\u30ff\u3400-\u9fff]/.test(text);
 
   // Read every reply in order, but never start while the person is talking.
@@ -905,7 +907,7 @@
     if(!reply)return;
     const {lane,text}=reply;
     if(!valid(lane))return;
-    const intro=follow.spoken===lane?'':lane.name+(japanese(text)?'です。':'. ');
+    const intro=follow.spoken===lane?'':lane.name+(japanese(text)?SPOKEN_NAME_END_JA:'. ');
     follow.spoken=lane;
     readAloud(lane,intro+text);
     if(session.speech)session.speech.lane=lane;
