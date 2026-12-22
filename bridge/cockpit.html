@@ -8908,6 +8908,7 @@ function isBulkSelectablePeer(agent){
   const raw=agent.raw||agent;
   const remote=agent.isLocal===false||raw.isLocal===false||Boolean(agent.partyKey||raw.party_key);
   return Boolean(remote&&agent.shareable!==false&&raw.shareable!==false&&
+    agent.lifecycle!=='persistent'&&raw.lifecycle!=='persistent'&&
     !raw.retired&&raw.category!=='retired'&&raw.category!=='warmup');
 }
 function isBulkPeerExitEligible(agent){
