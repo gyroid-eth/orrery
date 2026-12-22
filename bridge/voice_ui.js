@@ -794,7 +794,7 @@
 
   // Converse can follow the center pane. Each agent has a lane with its
   // own delivery and reply reader. Microphone, socket and playback stay shared.
-  const followKey='oc-voice-follow-pane',FOLLOW_DEFAULT=false;
+  const followKey='oc-voice-follow-pane',FOLLOW_DEFAULT=true;
   const LANE_KEYS=new Set(['lane','name','target','recipient','revision','outbox','pending','followUp',
     'followUpState','guided','interrupted','reader']);
   const LANE_TIMEOUT_MS=600000;
@@ -803,8 +803,9 @@
     try{
       const saved=localStorage.getItem(followKey);
       if(saved!==null)return saved==='1';
-      // A trial version kept its plan under another name. Both plans mean on.
-      if(/^[ab]$/.test(localStorage.getItem('oc-voice-follow')??''))return true;
+      // A trial version kept its choice under another name: a plan, or empty for off.
+      const trial=localStorage.getItem('oc-voice-follow');
+      if(trial!==null)return /^[ab]$/.test(trial);
     }catch{}
     return FOLLOW_DEFAULT;
   }

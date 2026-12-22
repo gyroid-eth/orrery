@@ -335,13 +335,50 @@ def test_dictation_can_take_over_while_a_reply_is_read():
     """)
 
 
-def test_off_by_default():
+def test_turned_off_keeps_one_agent():
     run("off", """
       say();quiet();
       assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
       front='SunnyEuler';say(1);
       assert.equal(get('voiceDict')['aria-pressed'],'true');
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_each_agent_gets_the_guidance_once():
+    run("guidance", """
+      const texts=[],send=sendPreparedPrompt;
+      global.sendPreparedPrompt=(targets,text)=>{texts.push([targets[0].name,text.includes('Converse mode:')]);return send(targets,text)};
+      say();quiet(60);front='SunnyEuler';say();quiet();
+      recognize('One.','Two.').forEach(emit);await settle(80);
+      say();quiet();recognize('Three.').forEach(emit);await settle(80);
+      assert.deepEqual(texts.sort(),[['QuietCurie',true],['SunnyEuler',false],['SunnyEuler',true]]);
+    """)
+
+
+def test_an_agent_on_another_machine_is_not_followed():
+    run("remote agent", """
+      click('Dict');await settle();
+      const tab={name:'FarFermi',machine:'peer',key:'FarFermi@peer',agent:{name:'FarFermi',running:true,program:'claude',agent_id:9,peer_id:'peer'}};
+      global.peerAgentId=id=>id;global.voicePeerIdentity=()=>({mail_instance_id:'a'});
+      global.activeRemoteTab=()=>tab;remoteTabs.set(tab.key,tab);
+      click('Talk');emit({tts:'ready',epoch:generation()});await settle();
+      assert.equal(get('voiceTalk')['aria-pressed'],'true');
+      const from=ws.sent.length;say();quiet();
+      assert.ok(!ws.sent.slice(from).some(s=>typeof s==='string'&&s.startsWith('mark:')));
+      assert.equal(get('voiceTo').title,'You are talking to FarFermi');
+      // It keeps this agent, so another pane ends the conversation.
+      global.activeRemoteTab=()=>null;front='SunnyEuler';say(1);
+      assert.equal(get('voiceDict')['aria-pressed'],'true');
     """, "{}")
+
+
+def test_voice_on_another_machine_is_not_followed():
+    run("remote voice", """
+      assert.equal(get('voiceTalk')['aria-pressed'],'true');
+      say();quiet();
+      assert.ok(ws.sent.some(s=>typeof s==='number'));
+      assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
+    """, '{"oc-voice-machine":"peer"}')
 
 
 def test_gateway_adds_nothing_without_a_mark():
@@ -388,10 +425,11 @@ def test_the_same_recipient_splits_as_without_one(pause):
 
 
 @pytest.mark.parametrize("saved, follows", [
-    ("{}", "false"), ('{"oc-voice-follow-pane":"0"}', "false"), ('{"oc-voice-follow-pane":"1"}', "true"),
-    # Both plans of the trial version mean on, until the person chooses.
+    ("{}", "true"), ('{"oc-voice-follow-pane":"0"}', "false"), ('{"oc-voice-follow-pane":"1"}', "true"),
+    # Both plans of the trial version mean on and its empty value means off, until the person chooses.
     ('{"oc-voice-follow":"a"}', "true"), ('{"oc-voice-follow":"b"}', "true"), ('{"oc-voice-follow":""}', "false"),
     ('{"oc-voice-follow":"b","oc-voice-follow-pane":"0"}', "false"),
+    ('{"oc-voice-follow":"","oc-voice-follow-pane":"1"}', "true"),
 ])
 def test_following_is_a_setting(saved, follows):
     run("setting", """

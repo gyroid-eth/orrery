@@ -2104,7 +2104,7 @@ def test_converse_guidance_and_continuation(program, remote):
     let now=0;
     global.performance={now:()=>now};
     global.showToast=()=>{};
-    global.localStorage={getItem:()=>null,setItem(){}};
+    global.localStorage={getItem:k=>k==='oc-voice-follow-pane'?'0':null,setItem(){}};
     global.crypto??=require('node:crypto').webcrypto;
     global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
     global.OrreryConversationSource={Source:class{}};
@@ -2966,7 +2966,7 @@ def test_converse_claude_atomic_rewrite_resyncs_and_fails_closed_on_bounds():
     global.getComputedStyle=()=>({color:'white'});
     global.performance={now:()=>0};
     global.showToast=()=>{};
-    global.localStorage={getItem:()=>null,setItem(){}};
+    global.localStorage={getItem:k=>k==='oc-voice-follow-pane'?'0':null,setItem(){}};
     global.crypto??=require('node:crypto').webcrypto;
     global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
     global.OrreryConversationSource={Source:class{}};

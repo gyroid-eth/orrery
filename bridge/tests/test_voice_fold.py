@@ -197,6 +197,8 @@ def test_fold_controls(cockpit):
 
 def test_voice_footer(cockpit):
     js, wait, client, _, _ = cockpit
+    # The fixture has no gateway to say which speech a transcript belongs to.
+    js("localStorage.setItem('oc-voice-follow-pane','0')")
     start_voice(cockpit)
     js("loadCockpitAsset('script','src','conversation_source.js')")
     js("""sameSteerTarget=()=>true;
