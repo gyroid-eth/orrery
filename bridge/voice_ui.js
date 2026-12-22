@@ -536,7 +536,58 @@
     ctx.stroke();
   }
 
+  // Enter during Dictation can arrive before the last words do. The gateway
+  // ends the speech at once and reports when everything heard is in the draft.
+  const HOLD_MS=6000;
+  const draftPlace=()=>JSON.stringify([activeSession(),promptRecipientRevision,promptRecipients.names,captureComposerTarget()?.incarnation]);
+
+  function holdPrompt(opts){
+    const session=live;
+    if(session?.held)return true;
+    if(!opts.fromEnter&&Object.keys(opts).length)return false;
+    // Without new speech, Enter sends as fast as it always did.
+    if(!session?.ready||!session.finish||!session.unsettled||session.talk||session.target||session.speech||
+       session.confirming||session.preparing||promptBusy||promptFiles.pending||session.ws.readyState!==WebSocket.OPEN)return false;
+    session.held={opts,place:draftPlace(),timer:setTimeout(()=>dropHeld(session,'Recognition is slow'),HOLD_MS)};
+    session.ws.send('finish');
+    display('Finishing');
+    return true;
+  }
+
+  function takeHeld(session){
+    const held=session?.held;
+    if(!held)return null;
+    clearTimeout(held.timer);
+    session.held=null;
+    if(live===session&&!session.talk)display('Listening');
+    return held;
+  }
+
+  function dropHeld(session,reason){
+    if(takeHeld(session))showToast('Not sent · '+reason,true);
+  }
+
+  function finished(session){
+    session.unsettled=false;
+    session.sounds=0;
+    const held=takeHeld(session);
+    if(!held)return;
+    if(held.place!==draftPlace())showToast('Not sent · Recipient changed',true);
+    else sendNow(held.opts);
+  }
+
+  let sendNow=null;
+  if(typeof sendPrompt==='function'){
+    sendNow=sendPrompt;
+    sendPrompt=(opts={})=>holdPrompt(opts)?undefined:sendNow(opts);
+    // Only a person's own edit fires this. Added speech does not.
+    promptInput.addEventListener?.('beforeinput',()=>dropHeld(live,'You kept editing'));
+  }
+
   function boundary(session,event,captured=false){
+    dropHeld(session,'Voice mode changed');
+    session.unsettled=false;
+    session.sounds=0;
     const generation=++session.generation;
     // The gateway forgets unfinished speech here.
     if(session.follow)session.follow.hearing=null;
@@ -600,6 +651,7 @@
     dismiss();
     const session=live;
     if(!session)return;
+    dropHeld(session,'Voice closed');
     live=null;
     setMenu(false);
     infoButton.hidden=true;
@@ -1364,7 +1416,7 @@
       const space=/[a-z0-9]$/i.test(draft)&&/^[a-z0-9]/i.test(text);
       promptInput.value=draft+(space?' ':'')+text;
       promptInput.dispatchEvent(new Event('input',{bubbles:true}));
-      show(session,'Listening');
+      show(session,session.held?'Finishing':'Listening');
       return;
     }
     if(!session.talk&&(session.pending||session.outbox)){show(session,'Still waiting · Repeat after reply');return;}
@@ -1548,7 +1600,7 @@
   }
 
   async function begin(cpu=false){
-    const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,levels:new Float32Array(22)};
+    const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,sounds:0,levels:new Float32Array(22)};
     start.setAttribute('aria-pressed','true');
     start.title='Close voice';
     start.setAttribute('aria-label',start.title);
@@ -1581,7 +1633,7 @@
       const response=await fetch('/voice/session',{method:'POST',headers:{'Content-Type':'application/json'},
         body:'{}',signal:session.abort.signal});
       if(!response.ok)throw Error();
-      const {ticket}=await response.json();
+      const {ticket,finish}=await response.json();
       if(typeof ticket!=='string'||!ticket)throw Error();
       if(!valid(session))return;
       stage='worklet';
@@ -1592,6 +1644,7 @@
       if(modelChoice!=='auto')params.set('model',modelChoice);
       if(language!=='auto')params.set('language',language);
       const query=params.toString();
+      session.finish=finish===true;
       const ws=session.ws=new WebSocket(session.machine?voiceURL(session.machine,'ws'):
         'ws://'+location.host+'/voice/ws'+(query?'?'+query:''));
       function unavailable(reason){
@@ -1673,7 +1726,8 @@
             paintFloor(session);
             pumpReplies(session);
           }
-          else if(event.too_long)display('Listening','Too long. Please repeat in shorter phrases.');
+          else if(event.finished)finished(session);
+          else if(event.too_long)dropHeld(session,'Too long'),display('Listening','Too long. Please repeat in shorter phrases.');
           else if(event.text&&session.follow)followText(session,event);
           else if(event.text)void deliver(session,event.text);
         }
@@ -1713,6 +1767,7 @@
           if(session.voiced>=3)session.voicedAt=performance.now();
           paintFloor(session);
         }
+        if(!session.unsettled&&new Uint8Array(data.pcm)[0]&&++session.sounds>=3)session.unsettled=true;
         ws.send(data.pcm);
         meter(session,data.level);
       };

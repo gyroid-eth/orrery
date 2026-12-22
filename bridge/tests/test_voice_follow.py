@@ -94,7 +94,7 @@ let node;
 global.AudioWorkletNode=class{constructor(){node=this}port={postMessage(){}};connect(){}disconnect(){}};
 const track={stop(){},getSettings:()=>({echoCancellation:true})};
 Object.defineProperty(global,'navigator',{value:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})}}});
-global.fetch=async()=>({ok:true,json:async()=>({ticket:'sample'})});
+global.fetch=async()=>({ok:true,json:async()=>({ticket:'sample',finish:true})});
 global.WebSocket=class{static OPEN=1;readyState=1;bufferedAmount=0;sent=[];constructor(){ws=this}
   send(s){this.sent.push(typeof s==='string'?s:new Uint8Array(s)[0])}close(){}};
 const pages={};
@@ -117,6 +117,8 @@ global.sendPreparedPrompt=async([record],text)=>{
   return [{status:outcome}];
 };
 let answers={},outcome='accepted';
+const submitted=[];
+global.sendPrompt=opts=>{submitted.push([front,promptInput.value]);promptInput.value=''};
 require('./voice_ui.js');
 const click=name=>get('voice'+name).onclick({stopPropagation(){}});
 const settle=(ms=40)=>new Promise(r=>realTimeout(r,ms));

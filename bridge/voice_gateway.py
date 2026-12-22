@@ -132,6 +132,8 @@ class Turns:
         self.generation = 0
         self.lead = deque(maxlen=10)
         self.queue = deque()
+        # The last turn that a client wants settled before it sends its draft.
+        self.finishing = None
         # Reset invalidates the result, but the worker cannot read again until it replies.
         self.worker_busy = False
 
@@ -139,6 +141,13 @@ class Turns:
         self.generation += 1
         self.lead.clear()
         self.queue.clear()
+        self.finishing = None
+
+    def finish(self):
+        """End the current speech now, without the pause that normally ends it."""
+        for turn in self.queue:
+            turn.quiet = GRACE
+        self.finishing = self.queue[-1] if self.queue else object()
 
     def add(self, voiced, frame):
         tail = self.queue[-1] if self.queue else None
@@ -195,7 +204,10 @@ class Turns:
             self.queue[0].result = event["text"]
 
     def advance(self):
-        while self.queue:
+        while self.queue or self.finishing is not None:
+            if self.finishing is not None and not any(turn is self.finishing for turn in self.queue):
+                self.finishing = None
+                return {"generation": self.generation, "finished": True}
             turn = self.queue[0]
             if turn.overflow:
                 if not turn.warned:
@@ -494,7 +506,7 @@ class Gateway:
             raise web.HTTPTooManyRequests()
         key = secrets.token_urlsafe(32)
         self.tickets[key] = (origin, now + 15)
-        return web.json_response({"ticket": key}, headers={"Cache-Control": "no-store"})
+        return web.json_response({"ticket": key, "finish": True}, headers={"Cache-Control": "no-store"})
 
     async def connect(self, request, *, relay_url=None):
         import voice_peer
@@ -854,6 +866,9 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
                         turns.language = message.data.split(":")[1]
                     elif message.data.startswith("mark:") and message.data[5:].isdecimal() and len(message.data) < 15:
                         turns.mark = int(message.data[5:])
+                    elif message.data == "finish":
+                        turns.finish()
+                        await flush()
                     elif message.data.startswith("metrics:"):
                         if not summaries_due or not log_playback(message.data):
                             return False
