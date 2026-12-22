@@ -662,14 +662,18 @@ def test_direct_toggles_and_startup_cleanup(stall):
             ['refused','editor-not-ready','Not sent · Check terminal'],
             ['network',null,'Check terminal · Not confirmed']
           ]){
-            const expected=attempts+1;
+            // Only a full terminal editor is tried again, for about three seconds.
+            const clash=reason==='editor-not-empty',expected=attempts+(clash?7:1);
+            const timer=global.setTimeout;
+            if(clash)global.setTimeout=f=>setImmediate(f);
             global.sendPreparedPrompt=async()=>{
               attempts++;
               if(status==='network')throw new TypeError('Failed to fetch');
               return [{status,reason}];
             };
             emit({generation:1,text:'Pending'});
-            await new Promise(setImmediate);
+            for(let i=0;i<(clash?60:1);i++)await new Promise(setImmediate);
+            global.setTimeout=timer;
             assert.equal(attempts,expected);
             assert.equal(get('voiceTalk')['aria-pressed'],'true');
             assert.equal(get('voiceStatus').textContent,'Listening');
@@ -2161,16 +2165,21 @@ def test_converse_guidance_and_continuation(program, remote):
     const remoteHistory=[{id:'anchor',kind:'text',role:'assistant',text:'old'}];
     const response=(payload,status=200)=>({ok:status===200,status,json:async()=>payload});
     const modes=[];
-    let outcome='accepted',preparedMode,releaseDraft;
+    let outcome='accepted',preparedMode,releaseDraft,heldDraft=false,clashes=0;
+    // A full terminal editor is tried again every half second. Do not wait for it here.
+    const timer=setTimeout;
+    global.setTimeout=(f,ms)=>ms===500?setImmediate(f):timer(f,ms);
+    const holdDraft=async()=>{if(!heldDraft){heldDraft=true;await new Promise(resolve=>{releaseDraft=resolve});}};
     global.STEER_PROGRAMS=new Set(['codex']);
     global.nativeQueueText=()=>true;
     global.sendPreparedPrompt=async(records,text,compose,valid,entries,explicit,quote,steer)=>{
       modes.push(steer?'steer':'normal');
       sentTexts.push(text);
-      if(outcome==='draft')await new Promise(resolve=>{releaseDraft=resolve});
+      if(outcome==='draft')await holdDraft();
       if(outcome==='draft')return [{status:'refused',reason:'editor-not-empty'}];
+      if(outcome==='clash'&&++clashes<3)return [{status:'refused',reason:'editor-not-empty'}];
       if(steer&&outcome==='refused')return [{status:'refused',reason:'steer-unavailable'}];
-      if(sentTexts.length===1&&text.startsWith('Refused'))return [{status:'refused',reason:'editor-not-empty'}];
+      if(text.startsWith('Refused'))return [{status:'refused',reason:'editor-not-empty'}];
       if(pages[0]?.[0]?.role==='user'&&pages[0][0].text==='')pages[0][0].text=text;
       readyToServePages=true;
       return [{status:steer?outcome:'accepted'}];
@@ -2191,8 +2200,9 @@ def test_converse_guidance_and_continuation(program, remote):
       if(url.endsWith('/commit')){
         sentTexts.push(preparedText);
         modes.push(preparedMode||'normal');
-        if(outcome==='draft')await new Promise(resolve=>{releaseDraft=resolve});
+        if(outcome==='draft')await holdDraft();
         if(outcome==='draft')return response({state:'refused',error:'editor-not-empty',ok:false});
+        if(outcome==='clash'&&++clashes<3)return response({state:'refused',error:'editor-not-empty',ok:false});
         if(preparedMode&&outcome==='refused')return response({state:'refused',error:'steer-unavailable',ok:false});
         if(failFirstRemote&&preparedText.startsWith('Refused')){
           failFirstRemote=false;
@@ -2241,7 +2251,7 @@ def test_converse_guidance_and_continuation(program, remote):
 
         // 0) Refused send must keep initial guidance for the next accepted send.
         emit({generation:gen,text:'Refused'});
-        await tick();
+        await tick(80);
         assert.ok(sentTexts.at(-1).includes('Converse mode:'));
         assert.equal(promptInput.value,'Refused');
         promptInput.value='';
@@ -2459,17 +2469,31 @@ def test_converse_guidance_and_continuation(program, remote):
           emit({generation:gen,text:'while sending'});
           releaseDraft();
           await pause(450);
-          assert.equal(modes.length,count+1);
+          assert.equal(modes.length,count+7);
           assert.equal(get('voiceCaption').textContent,'Check terminal draft');
           assert.equal(promptInput.value,'Draft blocked while sending');
           promptInput.value='Typed draft';
+          heldDraft=false;
           emit({generation:gen,text:'Next'});
           await tick();
           emit({generation:gen,text:'part'});
           releaseDraft();
-          await tick();
+          await tick(80);
           assert.equal(promptInput.value,'Typed draft');
           assert.deepEqual(recovered,['Next part']);
+          // A notice that leaves the editor in time does not cost the user a turn.
+          promptInput.value='';
+          agent.act_state='wait';
+          readyToServePages=false;
+          pages=[[{id:'uclash',kind:'text',role:'user',text:''},{id:'aclash',kind:'text',role:'assistant',text:'Forgotten.'}]];
+          const from=sentTexts.length;
+          outcome='clash';
+          emit({generation:gen,text:'Forget that'});
+          await tick(80);
+          assert.deepEqual(sentTexts.slice(from).map(text=>text.split(' [Voice ')[0]),Array(3).fill('Forget that'));
+          assert.equal(promptInput.value,'');
+          assert.equal(ws.sent.at(-1),'tts:say:Preston:Forgotten.');
+          await finish();
           agent.act_state='wait';
           outcome='accepted';
         }
