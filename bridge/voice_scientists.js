@@ -95,7 +95,7 @@
     toggle.checked = on;
     toggle.disabled = busy;
     const count = info.voices.length;
-    help.textContent = 'Agents named after a scientist speak Japanese in that voice. '
+    help.textContent = 'Agents named after a scientist speak Japanese in an invented, synthetic voice assigned to that name. '
       + count + (count === 1 ? ' voice, ' : ' voices, ') + (info.size / 1e6).toFixed(1) + ' MB'
       + (info.version ? ', version ' + info.version : '') + '.'
       + (info.installed ? '' : ' Turning this on downloads them from ' + info.source + '.');

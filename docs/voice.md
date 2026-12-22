@@ -133,7 +133,7 @@ Node.js は MIT と同梱の各ライセンスに従います。日英合計は�
 
 **科学者の声（任意、日本語だけ）** を入れると、`BoldDarwin` のように名前の末尾が科学者の姓のエージェントは、その科学者用の声で日本語を話します。声のない姓、英語、Demo は上の割り当てのままです。モデルがない、変わっている、合成に失敗したときも、上の声で話します。モデルが用意されていると、**設定 → Voice → Scientist voices** に出ます。スイッチを入れる前に、人数、容量、版、入手元を確かめられます。入れると顔が並び、押すとその声で決まった 1 文が鳴ります。このときマイクは開きません。音声入力の間は鳴らしません。薄い顔には、まだ声がありません。下の段の「Give to an agent…」で、その声を好きなエージェントに割り当てられます。自分で割り当てた声は、名前による割り当てより優先し、× で自動に戻せます。割り当ては、この機械のエージェントだけに効きます。モデルが壊れたときは、スイッチをもう一度入れると入れ直します。スイッチを切ると、全員が上の声に戻ります。
 
-公開版のモデルはまだありません。手元のモデルを試すときは、`~/.orrery/voice_scientists.json` に `{"file": "/path/model.gguf", "size": 3100000, "sha256": "…", "voices": {"Darwin": "darwin"}}` と書き、`python3 bridge/voice_scientists.py install` を実行します。容量と SHA-256 が合ったときだけ `~/.cache/orrery/voice/scientists-*` に入ります。次に読み上げを始めたときから使います。
+公開版のモデルは 50 人分で約 3.2 MB です。GitHub Release の [voices-scientists-v1](https://github.com/gyroid-eth/orrery/releases/tag/voices-scientists-v1) から、スイッチを入れたときに 1 回だけ取得します。モデルの横に、断り書き `NOTICE.txt` と Apache-2.0 の全文 `LICENSE.txt` も置きます。手元の別のモデルを試すときは、`~/.orrery/voice_scientists.json` に `{"file": "/path/model.gguf", "size": 3100000, "sha256": "…", "voices": {"Darwin": "darwin"}}` と書き、`python3 bridge/voice_scientists.py install` を実行します。容量と SHA-256 が合ったときだけ `~/.cache/orrery/voice/scientists-*` に入ります。次に読み上げを始めたときから使います。
 
 この音声は Qwen3-TTS で作った架空の合成音声をもとにしています。実在の科学者の声を再現したものではなく、本人や遺族、関係者の承認や推薦を示すものでもありません。
 

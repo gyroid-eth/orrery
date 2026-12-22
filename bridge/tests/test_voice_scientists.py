@@ -36,6 +36,7 @@ def test_install_then_use(home):
     assert scientists.names() == ["Curie", "Darwin"]
     assert scientists.find("Darwin") == (path, "darwin") and scientists.find("Koch") is None
     assert "架空の合成音声" in (path.parent / "NOTICE.txt").read_text()
+    assert "END OF TERMS AND CONDITIONS" in (path.parent / "LICENSE.txt").read_text()
     assert scientists.install(cache) == path  # Nothing is fetched again.
 
 
@@ -113,6 +114,13 @@ def test_an_invalid_local_model_keeps_the_usual_voices(home, changes):
     with pytest.raises((ValueError, OSError)):
         scientists.install(cache)
     assert scientists.names() == []
+
+
+def test_every_portrait_has_one_voice():
+    portraits = Path(__file__).resolve().parents[2] / "assets" / "portraits_px"
+    assert scientists.SCIENTISTS == sorted(path.stem for path in portraits.glob("*.png"))
+    assert scientists.PACK is None or scientists.PACK["voices"] == {
+        name: name.lower() for name in scientists.SCIENTISTS}
 
 
 def test_no_model_is_offered_yet(home, monkeypatch):

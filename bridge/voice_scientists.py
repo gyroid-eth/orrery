@@ -21,24 +21,36 @@ try:
 except ImportError:  # The command line needs no web server.
     web = None
 
-# The published model: url, size, sha256, version, and {"Curie": "curie", ...},
-# the voice in the model for each surname. A new model changes only this.
+# Everyone the published model speaks for. Its voices are the names in lower case.
+SCIENTISTS = """
+    Archimedes Arrhenius Bell Bohr Boltzmann Bose Copernicus Curie Darwin
+    Dirac Edison Einstein Euler Fabre Faraday Fermi Feynman Franklin Galileo
+    Gauss Goodall Guericke Hooke Hopper Hubble Kepler Koch Lamarr Langmuir
+    Lavoisier Leeuwenhoek Linnaeus Lovelace Maxwell Mendel Mendeleev Newton
+    Noether Ostwald Pascal Pasteur Pauling Planck Ramanujan Somerville Tesla
+    Turing Vesalius Watt Yukawa
+""".split()
+# The published model: {"url": ..., "size": ..., "sha256": ..., "version": ...,
+# "voices": {name: name.lower() for name in SCIENTISTS}}. A new model changes only this.
 PACK = None
 # A model file on this machine instead, for trying one before it is published:
 # {"file": "/path/model.gguf", "size": 1, "sha256": "...", "voices": {...}}
 USER_FILE = Path("~/.orrery/voice_scientists.json")
 MAX_BYTES = 64_000_000
 MODEL = "voices.gguf"
+LICENSE = Path(__file__).with_name("vendor") / "chibi-tts" / "LICENSE"
 NOTICE = """\
 この音声はQwen3-TTSで作った架空の合成音声をもとにしています。実在の科学者の声を再現したものではなく、
 本人や遺族、関係者の承認や推薦を示すものでもありません。
 
 These voices are invented. They were made from synthetic speech by Qwen3-TTS. They do not reproduce the
-voices of the real scientists, and no scientist, family or estate has approved or endorsed them.
+voices of the real scientists. No endorsement by the scientists, their families or estates is implied.
 
-The model is chibi-tts (https://github.com/simulacra-inc/chibi-tts) with voices added.
-chibi-tts and Qwen3-TTS are licensed under the Apache License, Version 2.0:
-https://www.apache.org/licenses/LICENSE-2.0
+This model is a changed version of chibi-tts (https://github.com/simulacra-inc/chibi-tts). ORRERY
+fine-tuned chibi-tts on synthetic speech, calibrated phase noise for the added voices, and exported
+an int4 GGUF. The speech was made with Qwen3-TTS (https://github.com/QwenLM/Qwen3-TTS).
+chibi-tts and Qwen3-TTS are licensed under the Apache License, Version 2.0. LICENSE.txt beside the
+installed model has its full text, also at https://www.apache.org/licenses/LICENSE-2.0
 """
 _checked = {}
 
@@ -75,21 +87,22 @@ def installed(cache, data):
         with cache.checked_file(path) as src:
             cache.verify(src, (data["size"], data["sha256"]))
         with suppress(OSError):
-            _write_notice(target)
+            _write_terms(target)
         _checked[target] = state
     return path
 
 
-def _write_notice(target):
-    """Keep the words of this version beside the model. They never decide whether it is used."""
-    path = target / "NOTICE.txt"
-    with suppress(OSError, UnicodeError):
-        if path.read_text(encoding="utf-8") == NOTICE:
-            return
-    fd, name = tempfile.mkstemp(dir=target, prefix="NOTICE-")  # Private, like the model.
-    with os.fdopen(fd, "w", encoding="utf-8") as dest:
-        dest.write(NOTICE)
-    os.replace(name, path)
+def _write_terms(target):
+    """Keep this version's notice and license beside the model. They never decide whether it is used."""
+    for file, text in (("NOTICE.txt", NOTICE), ("LICENSE.txt", LICENSE.read_text(encoding="utf-8"))):
+        path = target / file
+        with suppress(OSError, UnicodeError):
+            if path.read_text(encoding="utf-8") == text:
+                continue
+        fd, name = tempfile.mkstemp(dir=target, prefix=path.stem + "-")  # Private, like the model.
+        with os.fdopen(fd, "w", encoding="utf-8") as dest:
+            dest.write(text)
+        os.replace(name, path)
 
 
 def _open(data):
@@ -119,7 +132,7 @@ def install(cache):
             with _open(data) as src, (staging / MODEL).open("xb") as dest:
                 os.fchmod(dest.fileno(), 0o600)
                 cache.verify(src, (data["size"], data["sha256"]), dest)
-            _write_notice(staging)
+            _write_terms(staging)
             if target.is_symlink():
                 target.unlink()
             elif os.path.lexists(target):
