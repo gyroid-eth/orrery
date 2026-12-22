@@ -10188,7 +10188,7 @@ async function pollDesktopNotify(){
           void loadDesktopNotify(event.agent);
       }
       const label=event.kind==='finished'?'Work finished':event.state==='ask'?'Approval requested':'Reply needed';
-      const name=window.OrreryDemo?.on?'An agent':event.agent;
+      const name=window.OrreryDemo?.mask(event.agent)??event.agent;
       api.sendNotification({id:nextDesktopNotifyId(),title:label,body:name,extra:{agent:event.agent}});
     }
   }catch(_){}
@@ -18853,7 +18853,7 @@ function sendPrompt(opts={}){
   if(promptBusy||promptFiles.pending)return;
   const draft=promptInput.value;
   const entries=promptFiles.entries;
-  const instant=opts.fromEnter&&!heldPrompt&&!OrreryDemo.on&&!entries.length&&!readerReply?.hasReference&&
+  const instant=opts.fromEnter&&!heldPrompt&&!entries.length&&!readerReply?.hasReference&&
     !selectedSteerTarget&&draft.trim()&&!/^[\x2f!$>]/u.test(draft.trim())&&
     promptRecipients.names.length<=1&&!promptRecipients.hasRemote()&&(promptRecipients.names.length||!activeRemoteTab());
   if(!draft.trim()&&!entries.length)return;
