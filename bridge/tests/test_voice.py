@@ -3771,9 +3771,12 @@ for line in sys.stdin.buffer:
 
             # Deadline-boundary press: warm() times out cleanly, kills hung process, fallback launches once.
             mode["behavior"] = "hang_warm"
-            monkeypatch.setattr(voice_gateway, "WARM_TIMEOUT_SECONDS", 0.25)
+            monkeypatch.setattr(voice_gateway, "WARM_TIMEOUT_SECONDS", 1)
             gateway.schedule_warm()
-            await asyncio.sleep(0.05)
+            # A busy computer can take longer than a fixed sleep to start the worker.
+            while gateway._warm_progress is None:
+                assert not gateway._warm_task.done()
+                await asyncio.sleep(0.01)
             ws_edge = await open_ws()
             assert "details" in await ws_edge.receive_json()
             assert "progress" in await ws_edge.receive_json()
