@@ -16,6 +16,7 @@ def open_voice(cockpit, status=STATUS):
     js("""localStorage.removeItem('oc-voice-own');localStorage.removeItem('oc-voice-scientists');
     window.offered=%s;window.asked=[];window.installAnswer=200;window.sampleAnswer=200;window.sounds=[];
     window.AudioContext=class{
+      audioWorklet={addModule:()=>new Promise(()=>{})};async close(){}
       async resume(){} async decodeAudioData(){return {}} get destination(){return 0}
       createBufferSource(){const s={connect(){},start(){sounds.push('start')},stop(){sounds.push('stop')}};window.sound=s;return s}
     };
@@ -61,6 +62,16 @@ def test_hear_a_voice_and_give_it_to_an_agent(cockpit):  # noqa: F811
     assert js("OrreryPrefs.synced('oc-voice-own')&&OrreryPrefs.synced('oc-voice-scientists')")
     js("scientistUsing.querySelector('button').click()")
     assert js("OrreryVoices.choice('CalmEuler')") is None
+
+    # The microphone must not hear a sample.
+    js("sound.onended();sounds.length=0;scientistPlay.click()")
+    wait("sounds.length===1")
+    js("navigator.mediaDevices.getUserMedia=()=>new Promise(()=>{});voiceStart.click()")
+    assert js("sounds") == ["start", "stop"] and js("OrreryVoices.listening()")
+    js("scientistPlay.click()")
+    assert js("scientistStatus.textContent") == "Stop voice input to hear this voice."
+    js("voiceStart.click()")
+    assert not js("OrreryVoices.listening()")
 
     # A scientist without a voice is explained, not played.
     before = js("asked.length")

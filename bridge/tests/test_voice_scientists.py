@@ -51,21 +51,37 @@ def test_failed_install_leaves_nothing(home, monkeypatch, answer):
     assert scientists.names() == [] and not list(cache.ROOT.glob("scientists-*"))
 
 
-@pytest.mark.parametrize("change", ["model", "notice", "extra", "link"])
-def test_a_changed_model_is_not_used(home, change):
+@pytest.mark.parametrize("change", ["model", "missing", "link", "folder"])
+def test_a_changed_model_is_not_used_until_it_is_installed_again(home, monkeypatch, change):
     path = scientists.install(cache)
     assert scientists.find("Curie")
     if change == "model":
         path.write_bytes(MODEL[::-1])
-    elif change == "notice":
-        (path.parent / "NOTICE.txt").write_text("real voices")
-    elif change == "extra":
-        (path.parent / "more").write_text("")
-        scientists._checked.clear()  # The next start of the backend.
-    else:
+    elif change == "missing":
+        path.unlink()
+    elif change == "link":
         path.rename(home / "elsewhere")
         path.symlink_to(home / "elsewhere")
+    else:
+        path.parent.rename(home / "elsewhere")
+        path.parent.symlink_to(home / "elsewhere")
     assert scientists.find("Curie") is None and scientists.names() == []
+    monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(b"wrong"))
+    with pytest.raises(cache.UnsafeCache):
+        scientists.install(cache)
+    assert scientists.names() == [] and not list(cache.ROOT.glob("*.partial"))
+    monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(MODEL))
+    assert scientists.install(cache) == path and path.read_bytes() == MODEL and not path.parent.is_symlink()
+    assert scientists.find("Curie") == (path, "curie") and not list(cache.ROOT.glob("*.partial"))
+
+
+def test_new_words_in_the_notice_keep_the_voices(home, monkeypatch):
+    path = scientists.install(cache)
+    monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: pytest.fail("fetched"))
+    monkeypatch.setattr(scientists, "NOTICE", "The next version says it differently.")
+    scientists._checked.clear()  # The next start of the backend.
+    assert scientists.find("Curie") == (path, "curie")
+    assert (path.parent / "NOTICE.txt").read_text() == "The next version says it differently."
 
 
 def own(home, **changes):
@@ -167,13 +183,16 @@ def test_a_chosen_voice_comes_before_the_name():
     const have=['Curie','Darwin'],out=[];
     store['oc-voice-own']=JSON.stringify([['BoldDarwin','Curie'],['helper','Darwin'],['CalmCurie','Euler'],[1,2],'x']);
     out.push(pick('BoldDarwin',have),pick('helper',have),pick('CalmCurie',have),pick('QuietDarwin',have));
+    store['oc-voice-own']=JSON.stringify([['CalmEuler','Curie'],['BoldDarwin','Curie']]);
+    out.push(pick('CalmEuler',have),pick('CalmEuler@peer',have),pick('BoldDarwin@peer',have),pick('CalmEuler',have,true));
     store['oc-voice-scientists']='off';out.push(pick('BoldDarwin',have));
     store['oc-voice-scientists']='on';store['oc-voice-own']='broken';out.push(pick('BoldDarwin',have));
     console.log(JSON.stringify(out))
     """
     done = subprocess.run(["node", "-e", script, str(Path(tts.__file__).with_name("voice_ui.js"))],
                           capture_output=True, text=True, check=True)
-    assert json.loads(done.stdout) == ["Edwin+Curie", "Preston+Darwin", "Hadley", "Edwin+Darwin", "Edwin", "Edwin+Darwin"]
+    assert json.loads(done.stdout) == ["Edwin+Curie", "Preston+Darwin", "Hadley", "Edwin+Darwin",
+                                       "Preston+Curie", "Preston", "Edwin+Darwin", "Preston", "Edwin", "Edwin+Darwin"]
 
 
 def pages(home, scenario):
@@ -200,7 +219,7 @@ def test_settings_page_installs_and_plays_a_sample(home, monkeypatch):
 
     async def scenario(client):
         before = await (await client.get("/voice/scientists")).json()
-        assert before["available"] and not before["installed"] and before["size"] == len(MODEL)
+        assert "path" not in before and before["available"] and not before["installed"] and before["size"] == len(MODEL)
         assert (await client.post("/voice/scientists/sample", json={"name": "Curie"})).status == 404
         after = await (await client.post("/voice/scientists/install", json={})).json()
         assert after["installed"] and after["voices"] == ["Curie", "Darwin"] and "Qwen3-TTS" in after["notice"]

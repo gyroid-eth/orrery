@@ -12,11 +12,11 @@
 
   // The English speaker, and the scientist when the speaking machine has that
   // Japanese voice. An older machine names none, and would refuse the longer key.
-  function speakerFor(session,scientists){
+  function speakerFor(session,scientists,remote=session.includes('@')){
     if(OrreryDemo.on)return 'Preston';
     const name=session.split('@',1)[0];
     const speaker=speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
-    const scientist=scientistsOff()?null:scientistOf(name,scientists);
+    const scientist=scientistsOff()?null:scientistOf(name,scientists,remote);
     return scientist?speaker+'+'+scientist:speaker;
   }
 
@@ -29,8 +29,9 @@
     }catch{return [];}
   }
   function ownVoice(name){return ownVoices().find(([agent])=>agent===name)?.[1]??null;}
-  function scientistOf(name,scientists){
-    const wanted=ownVoice(name)??speakers.find(([suffix])=>name.endsWith(suffix))?.[0];
+  // The choice is for an agent on this machine. Another may have one of the same name.
+  function scientistOf(name,scientists,remote=false){
+    const wanted=(remote?null:ownVoice(name))??speakers.find(([suffix])=>name.endsWith(suffix))?.[0];
     return wanted&&Array.isArray(scientists)&&scientists.includes(wanted)?wanted:null;
   }
   function chooseVoice(name,scientist){
@@ -44,12 +45,13 @@
   const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Close'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const setup=el('Setup');
-  let live=null;
+  let live=null,beforeListening=()=>{};
   globalThis.OrreryVoices=Object.freeze({
     names:speakers.map(([name])=>name).sort(),
     voiceOf:scientistOf,choice:ownVoice,choose:chooseVoice,off:scientistsOff,
     turnOff(off){try{localStorage.setItem(offKey,off?'off':'on');}catch{}},
-    listening:()=>Boolean(live)
+    listening:()=>Boolean(live),
+    beforeListening(stop){beforeListening=stop;}
   });
   const auto=el('Auto');
   const sensitivityKey='oc-voice-sensitivity',sensitivity=el('Sensitivity');
@@ -1179,7 +1181,7 @@
     const queue=session.speech?.queue;
     session.speech={clip:0,since:session.speech?.since??performance.now(),queue:Array.isArray(queue)?queue:[]};
     boundary(session,'playback');
-    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session,session.scientists)+':'+speechExcerpt(text));
+    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session,session.scientists,Boolean(session.target.remote))+':'+speechExcerpt(text));
     paintFloor();
   }
 
@@ -1761,6 +1763,7 @@
   }
 
   async function begin(cpu=false){
+    beforeListening();
     const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,sounds:0,levels:new Float32Array(22)};
     start.setAttribute('aria-pressed','true');
     describe(start,'Close voice');

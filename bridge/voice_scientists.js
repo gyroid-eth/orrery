@@ -125,6 +125,7 @@
     show();
   }
 
+  voices.beforeListening(stop);
   toggle.onchange = async () => {
     status.textContent = '';
     if (info.installed) { voices.turnOff(!toggle.checked); show(); return; }

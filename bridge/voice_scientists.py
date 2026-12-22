@@ -4,7 +4,7 @@ One small model holds all of them. Without it, or when anything about it is
 wrong, every agent keeps the voice it always had.
 """
 import asyncio
-import io
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
@@ -61,25 +61,35 @@ def folder(root, data):
     return root / ("scientists-" + data["sha256"][:12])
 
 
-def _state(target):
-    """Everything that changes when somebody replaces a file."""
-    return [(info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size)
-            for info in (path.lstat() for path in (target, target / MODEL, target / "NOTICE.txt"))]
-
-
 def installed(cache, data):
     """The verified model file, or None when there is none. Raise if it changed."""
     target = folder(cache.ROOT, data)
     if not os.path.lexists(target):
         return None
-    state = _state(target)
+    cache.check_entry(target.lstat(), directory=True)
+    path = target / MODEL
+    info = path.lstat()
+    # Everything that changes when somebody replaces the file.
+    state = info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size
     if _checked.get(target) != state:
-        notice = NOTICE.encode()
-        cache.validate(target, data["sha256"], {
-            MODEL: (data["size"], data["sha256"]),
-            "NOTICE.txt": (len(notice), cache.hashlib.sha256(notice).hexdigest())})
+        with cache.checked_file(path) as src:
+            cache.verify(src, (data["size"], data["sha256"]))
+        with suppress(OSError):
+            _write_notice(target)
         _checked[target] = state
-    return target / MODEL
+    return path
+
+
+def _write_notice(target):
+    """Keep the words of this version beside the model. They never decide whether it is used."""
+    path = target / "NOTICE.txt"
+    with suppress(OSError, UnicodeError):
+        if path.read_text(encoding="utf-8") == NOTICE:
+            return
+    fd, name = tempfile.mkstemp(dir=target, prefix="NOTICE-")  # Private, like the model.
+    with os.fdopen(fd, "w", encoding="utf-8") as dest:
+        dest.write(NOTICE)
+    os.replace(name, path)
 
 
 def _open(data):
@@ -98,25 +108,26 @@ def install(cache):
     if data is None:
         raise ValueError("No scientist voices to install")
     with cache.installation_lock():
-        if installed(cache, data) is None:
-            staging = Path(tempfile.mkdtemp(dir=cache.ROOT, prefix="scientists-", suffix=".partial"))
-            try:
-                with _open(data) as src:
-                    _write(cache, staging / MODEL, src, (data["size"], data["sha256"]))
-                for name, text in (("NOTICE.txt", NOTICE), (".revision", data["sha256"])):
-                    raw = text.encode()
-                    _write(cache, staging / name, io.BytesIO(raw), (len(raw), cache.hashlib.sha256(raw).hexdigest()))
-                staging.rename(folder(cache.ROOT, data))
-            except BaseException:
-                shutil.rmtree(staging, ignore_errors=True)
-                raise
+        try:
+            if path := installed(cache, data):
+                return path
+        except (OSError, cache.UnsafeCache):
+            pass  # Damaged. The new copy takes its place once it is complete.
+        target = folder(cache.ROOT, data)
+        staging = Path(tempfile.mkdtemp(dir=cache.ROOT, prefix="scientists-", suffix=".partial"))
+        try:
+            with _open(data) as src, (staging / MODEL).open("xb") as dest:
+                os.fchmod(dest.fileno(), 0o600)
+                cache.verify(src, (data["size"], data["sha256"]), dest)
+            _write_notice(staging)
+            if target.is_symlink():
+                target.unlink()
+            elif os.path.lexists(target):
+                shutil.rmtree(target)
+            staging.rename(target)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
         return installed(cache, data)
-
-
-def _write(cache, path, src, entry):
-    with path.open("xb") as dest:
-        os.fchmod(dest.fileno(), 0o600)
-        cache.verify(src, entry, dest)
 
 
 def _usable():
@@ -143,7 +154,6 @@ def find(scientist):
 
 def status():
     """What the settings page shows. A broken pack is the same as none."""
-    import voice_profiles as cache
     try:
         data = pack()
     except Exception as error:
@@ -152,8 +162,7 @@ def status():
     result = {"available": bool(data), "installed": bool(names()), "notice": NOTICE}
     if data:
         result.update(size=data["size"], version=data.get("version", ""), voices=sorted(data["voices"]),
-                      source=data.get("url") or "A model file on this machine",
-                      path=str(folder(cache.ROOT, data)))
+                      source=data.get("url") or "A model file on this machine")
     return result
 
 
@@ -240,7 +249,7 @@ def main(arguments):
         print(install(cache))
     elif arguments == ["status"]:
         data = pack()
-        print(json.dumps({"available": bool(data), "installed": bool(data and installed(cache, data)),
+        print(json.dumps({"available": bool(data), "installed": bool(names()),
                           "voices": sorted(data["voices"]) if data else []}))
     else:
         raise SystemExit("usage: voice_scientists.py install|status")
