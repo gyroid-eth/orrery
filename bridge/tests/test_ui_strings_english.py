@@ -145,8 +145,16 @@ ALLOWED = {
     "cockpit_full_tour.js": re.compile(r"\bconst SHIRITORI_PROMPT="),
     # RELAY_JAPANESE: words stripped from Japanese relay text, never shown.
     "roster_descriptor.js": re.compile(r"^\d+: ('[^']*',)+$"),
-    # Speech for a Japanese voice, never shown.
-    "voice_ui.js": re.compile(r"^\d+: const SPOKEN_NAME_END_JA='です。';$"),
+    "voice_ui.js": re.compile(
+        r"^\d+: (?:"
+        + "|".join(map(re.escape, (
+            # Speech for a Japanese voice, never shown.
+            "const SPOKEN_NAME_END_JA='です。';",
+            # For a person who speaks Japanese while another language is chosen.
+            "ja:['日本語に聞こえます','日本語に聞こえます。画面で切り替えられます。'],",
+        )))
+        + r")$"
+    ),
     # Exact native Hermes and dsh terminal cues, never cockpit copy.
     "reader_approval.js": re.compile(
         r"^\d+: (?:"

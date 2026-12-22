@@ -1451,6 +1451,14 @@
     }
   }
 
+  // The person's words that an agent takes while it works do not end its turn:
+  // the reply that follows still answers the speech. A sticker's answer never
+  // starts another conversation. Only one more spoken question takes over.
+  function joinsTurn(event,state){
+    if(/ \[Voice [a-f0-9]{8} · /.test(event.text))return false;
+    return event.text.startsWith('[Sticker] ')||!state.turnEnded&&Boolean(event.queue_delivery||event.queue_attachment||state.stepTurnOpen);
+  }
+
   function consumeTurnEvents(events,state){
     const answers=[];
     let newHuman=false,progress=false;
@@ -1460,8 +1468,7 @@
         if(state.seenIds.size<2048)state.seenIds.add(event.id);
       }
       const wasMatched=state.matched;
-      if(wasMatched&&state.turnLog&&!state.turnLogOverflow&&
-         !(event.kind==='text'&&!event.queued_notice&&event.role==='user')){
+      if(wasMatched&&state.turnLog&&!state.turnLogOverflow){
         if(state.turnLog.length<MAX_TURN_LOG)state.turnLog.push(turnEventKey(event));
         else state.turnLogOverflow=true;
       }
@@ -1471,7 +1478,7 @@
       }
       if(state.turnEnded){
         // After a turn ends on the same page, scan only for an intervening human prompt.
-        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'){
+        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'&&!joinsTurn(event,state)){
           newHuman=true;break;
         }
         continue;
@@ -1507,7 +1514,10 @@
       if(event.kind!=='text'||event.queued_notice)continue;
       if(event.role==='user'){
         if(state.marker){
-          if(state.matched){newHuman=true;break;}
+          if(state.matched){
+            if(joinsTurn(event,state)){progress=true;continue;}
+            newHuman=true;break;
+          }
           if(!event.text.includes(state.marker))continue;
           if(event.text!==state.text){state.mismatch=true;return {answers,newHuman,progress};}
         }else if(state.matched||event.text.trim()!==state.text)throw Error('Turn changed');
