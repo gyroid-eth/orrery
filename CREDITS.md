@@ -241,7 +241,7 @@ Each listed output is cropped, grayscale-converted, auto-contrasted, and resized
 - Source SHA-1: `d4176b416b42e097c152714d7990970e4c0ba053`
 - License: Public domain
 - Artist: James S. Davis
-- Credit: This image was released by the United States Navy with the ID DN-SC-84-05971 (next). This tag does not indicate the copyright status of the attached work. A normal copyright tag is still required. See Commons:Licensing. العربية ∙ বাংলা ∙ Bahasa Indonesia ∙ Bahaso Jambi ∙ Deutsch ∙ Deutsch (Sie-Form) ∙ English ∙ español ∙ euskara ∙ فارسی ∙ français ∙ italiano ∙ 日本語 ∙ 한국어 ∙ македонски ∙ മലയാളം ∙ Plattdüütsch ∙ Nederlands ∙ polski ∙ پښتو ∙ português ∙ русский ∙ slovenščina ∙ svenska ∙ Türkçe ∙ українська ∙ 简体中文 ∙ 繁體中文 ∙ +/−
+- Credit: This image was released by the United States Navy with the ID DN-SC-84-05971 (next). This tag does not indicate the copyright status of the attached work. A normal copyright tag is still required.
 - Changes: crop; grayscale; autocontrast; resize to 256 px and 64 px PNG.
 
 ## Hubble

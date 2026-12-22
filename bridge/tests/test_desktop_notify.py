@@ -116,8 +116,10 @@ def test_epoch_reset_and_numeric_ids_prevent_replay_and_collisions():
       allowed=false;
       await pollDesktopNotify();
       allowed=true;
+      window.OrreryDemo={on:true,mask:text=>text.replace('Fixture','*')};
       await pollDesktopNotify();
       assert.deepEqual(sent.map(n=>n.id),[32,33,34]);
+      assert.equal(sent[2].body,'*Agent'); // Demo hides the chosen words only.
       assert.deepEqual(writes.map(([,id])=>id),['32','33','34']);
       assert.equal(prompts,0);
       assert.match(urls[3], /epoch=b{32}&after=0$/);

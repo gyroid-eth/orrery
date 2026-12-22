@@ -366,3 +366,23 @@ def test_start_does_not_arm_stop_before_first_words(cockpit, key, code):
     assert js("!voiceDock.hidden")
     js("emit({generation:window.generation??0,text:'First words'})")
     wait("promptInput.value==='First words'")
+
+
+def test_a_language_notice_adds_no_row_in_converse(cockpit):
+    js, wait = open_agents_fixture(cockpit, {"Example": "codex"})
+    js("openFixtureAgent('Example');finishAgentAttach('Example',1)")
+    rows = js("""document.fonts.ready.then(()=>{
+      const $=id=>document.getElementById(id),foot=document.querySelector('.prompt-footer'),line=$('voiceLine');
+      $('voiceDock').hidden=$('voiceSession').hidden=false;$('voiceDock').toggleAttribute('data-converse',true);
+      $('voiceStatus').textContent='Thinking';$('voiceSoundsSwitch').textContent='JA';
+      const size=()=>[line.getBoundingClientRect().height,foot.getBoundingClientRect().height,line.scrollWidth-line.clientWidth];
+      return ['',600,420,345,318].flatMap(width=>['日本語に聞こえます','Sounds like English'].map(text=>{
+        foot.style.width=width?width+'px':'';$('voiceSoundsText').textContent=text;
+        $('voiceSounds').hidden=$('voiceSoundsSwitch').hidden=true;const before=size();
+        $('voiceSounds').hidden=$('voiceSoundsSwitch').hidden=false;
+        const status=$('voiceStatus').getBoundingClientRect(),note=$('voiceSounds').getBoundingClientRect();
+        return {width,before,after:size(),under:note.top>=status.bottom-1&&Math.abs(note.left-status.left)<2};
+      }));
+    })""")
+    for row in rows:
+        assert row["after"] == row["before"] and row["after"][2] == 0 and row["under"], row

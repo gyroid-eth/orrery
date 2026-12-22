@@ -38,7 +38,7 @@ const assert=require('node:assert/strict');
 const {spawnSync}=require('node:child_process');
 const [,scenario,stored,python,gateway]=process.argv;
 const controls={};
-const get=id=>controls[id]??={children:[],style:{},after(){},before(x){controls[x.id]=x},append(){},replaceChildren(){},
+const get=id=>controls[id]??={children:[],style:{},dataset:{},after(){},before(x){controls[x.id]=x},append(){},replaceChildren(){},
   focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(k,on){this[k]=on},insertAdjacentHTML(){},
   querySelector:()=>null,querySelectorAll:()=>[],addEventListener(k,f){this['on'+k]=f},getBoundingClientRect:()=>({x:0,width:20}),getContext:()=>({clearRect(){}})};
 let ws,now=100000;
@@ -333,6 +333,39 @@ def test_dictation_can_take_over_while_a_reply_is_read():
       assert.equal(get('voiceDict')['aria-pressed'],'true');
       assert.equal(get('voiceDock')['data-converse'],false);
     """)
+
+
+@pytest.mark.parametrize("saved", ['{"oc-voice-language":"en"}', '{"oc-voice-language":"en","oc-voice-follow-pane":"0"}'])
+def test_another_language_is_noted_once_and_never_switched(saved):
+    run("language", """
+      answers={QuietCurie:['Build passed.']};
+      const shown=()=>get('voiceSounds').hidden===false&&get('voiceSoundsText').textContent;
+      const languages=()=>ws.sent.filter(s=>/^language:/.test(s)).length,before=languages();
+      const turn=async(text,note)=>{say();quiet();emit({generation:generation(),text,...marks(),...note});await settle(80);quiet();
+        for(let i=0;i<4;i++){tick();await settle(5);finish();}};
+      const marks=()=>{const m=ws.sent.filter(s=>/^mark:/.test(s)).at(-1);return m?{mark:+m.slice(5)}:{}};
+      assert.ok(!shown());
+      await turn('One',{sounds:'ja'});
+      assert.equal(shown(),'日本語に聞こえます');
+      assert.equal(get('voiceSoundsSwitch').textContent,'JA');
+      assert.equal(get('voiceSoundsSwitch').hidden,false);
+      // Only the reply is read. The next words take the notice away for good.
+      assert.equal(spoken().length,1);assert.ok(spoken()[0].endsWith('Build passed.'));
+      await turn('Two',{sounds:'ja'});
+      assert.ok(!shown());assert.equal(get('voiceSoundsSwitch').hidden,true);
+      assert.equal(spoken().length,2);assert.equal(languages(),before);
+      emit({generation:generation(),text:'',unheard:true});
+      assert.equal(get('voiceCaption').textContent,'Could not make that out. Please repeat.');
+    """, saved)
+
+
+def test_the_warning_switches_when_the_person_asks():
+    run("language", """
+      emit({generation:generation(),text:'',sounds:'ja'});
+      get('voiceSoundsSwitch').onclick();
+      assert.equal(ws.sent.at(-1),'language:ja');assert.equal(saved.get('oc-voice-language'),'ja');
+      assert.equal(get('voiceSounds').hidden,true);
+    """, '{"oc-voice-language":"en"}')
 
 
 def test_turned_off_keeps_one_agent():

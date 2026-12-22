@@ -24,6 +24,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | コンピューターの CPU・メモリー・ディスクの余裕を知りたい | `LEFT` pill の左の輪を見る。クリックでコンピューターごとの値と agent のブラウザー | [コンピューターの負荷](#コンピューターの負荷) |
 | terminal の過去出力から末尾へ戻りたい | `↓ BOTTOM`、`Cmd+↓`、または active な session label / pane tab を再クリック | [Terminal](#terminal) |
 | agent を新しく起動したい | `+ NEW AGENT` で engine、directory、task を指定 | [NEW AGENT](#new-agent) |
+| 似た仕事をしている agent を探したい | Mini Graph の **Planetarium** で顔をドラッグする | [似た仕事の agent を探す](inspect-mini-graph.md#似た仕事の-agent-を探す) |
 | 動いている agent の reasoning effort を途中で変えたい | 左 roster や Mini Graph の詳細カード（スマホは Reader 見出しタップ）の **Effort** スライダーをドラッグして離す | [Effort を途中で変える](#effort-を途中で変える) |
 | agent 間の会話を読みたい | 右 mail rail の card を開く。二者間を追う場合は Planetarium（TELEMETRY）の NETWORK edge をクリック | [ORRERY Mail](#orrery-mail)・[TELEMETRY](#telemetry) |
 | spawn の親子関係と最近の通信を見たい | mini-orrery を見る。ORRERY Mail 見出し右上の `...` の `Full screen` で今の表示を全画面に、`Telemetry` でネットワーク図の Planetarium を開く | [Mini-orrery](#mini-orrery)・[Planetarium](#planetarium) |
@@ -239,7 +240,7 @@ Select mode では eligible な live agent を複数選び、ORRERY Telemetry �
 
 `Esc` で Select mode を抜けます。
 
-別のコンピューターの agent も選べます。**Message** はその agent へ送り、**Exit** は止めてよいかを相手のコンピューターが決めます。**Reboot** は手元の agent だけです。
+別のコンピューターの agent も選べます（常駐の agent は選べません）。**Message** はその agent へ送り、**Exit** は止めてよいかを相手のコンピューターが決めます。**Reboot** は手元の agent だけです。
 
 これは agent process へ終了を依頼する変更操作です。mail の読み取りや UI filter とは異なり、実行前に対象を再確認してください。ORRERY Telemetry dashboard が不達の場合は利用できません。
 
@@ -265,7 +266,7 @@ Codex の現在の端末表示から compact 中と確認できる間は、Reade
 
 agent の発言は Markdown の見出し・太字・箇条書き・引用・inline code などを描きます。コードの塊は横にスクロールでき、**Copy** で改行や空白を含む中身をコピーできます。生の HTML は文字のまま表示し、Markdown の画像を取りには行きません。人が打った本文は文字のままです。表も横にスクロールでき、**Copy Markdown** で元の表をコピーできます。
 
-Claude の `!` の記録は **SHELL** と表示し、続くコマンドと出力を1つのまとまりにします。長い出力は短く表示し、**Show all** で開けます。slash command もコマンドと出力の塊として表示します。文字参照は認識した記録の中だけで戻し、コマンドもコピーできます。background task などの system 通知は、人の発言と区別した短い1行で表示し、押すと記録の詳細を開閉できます。Claude・Codex の compact の記録も **Context compacted** の1行になり、記録に読める要約がある場合は開いて読めます。セッションが変わったときは前の表示を消し、**New session** と表示して自動で読み直します。変化が続く場合は通常の間隔で確認し、Retry は不要です。
+Claude の `!` の記録は **SHELL** と表示し、続くコマンドと出力を1つのまとまりにします。長い出力は短く表示し、**Show all** で開けます。slash command もコマンドと出力の塊として表示します。文字参照は認識した記録の中だけで戻し、コマンドもコピーできます。background task などの system 通知は、人の発言と区別した短い1行で表示し、押すと記録の詳細を開閉できます。失敗の通知は色と太字で示します。付箋への返事も、質問と答えを並べた1行になり、押すと全文を開閉できます（長い答えや添付のある返事は、開いた状態で出ます）。Claude・Codex の compact の記録も **Context compacted** の1行になり、記録に読める要約がある場合は開いて読めます。セッションが変わったときは前の表示を消し、**New session** と表示して自動で読み直します。変化が続く場合は通常の間隔で確認し、Retry は不要です。
 
 記録に file の参照や編集要求の差分があれば、file チップや差分を表示します。Claude の SendUserFile で渡された file と、agent が ORRERY Mail の `show_files` で見せた file や画像も、チップから preview できます（Claude・Codex・dsh・Hermes のどれでも同じです）。チップを押すと現在の text や画像を preview できます。`.md` は見出し・表・箇条書き・code などを描いた形で開き、**Source** で元の文字に切り替えられます（生の HTML は文字のまま出し、画像は読みに行かず、リンクは http(s) と mailto だけを新しい tab で開きます）。記録された差分と現在の file は別物です。**Reveal in file manager** を押すと Finder や Explorer で選択します。
 
@@ -561,7 +562,7 @@ mini-orrery（Mini graph）は、右の pane の上に、稼働中の agent と�
 | **Focus** | 開いている agent と、親子と Mail の線で **Network depth**（1〜3 hop）以内につながる agent |
 | **Planetarium**（既定） | ORRERY Telemetry の network 図と同じ描き方で、Focus と同じ範囲の agent |
 
-**Planetarium** で agent をドラッグすると、その agent につながる線が強調され、直接つながっていない agent は薄くなります。離すと元に戻ります。全画面でも同じです。
+**Planetarium** で agent をドラッグすると、その agent につながる線が強調され、似た仕事の agent ほど顔が明るく残ります。離すと元に戻ります（[似た仕事の agent を探す](inspect-mini-graph.md#似た仕事の-agent-を探す)）。全画面でも同じです。
 
 最初は **Planetarium** で表示します。**...** の **Mini graph view** で選んだ View はこの browser に保存され、次に開いたときも同じ View で表示します。
 
@@ -600,7 +601,7 @@ ORRERY Mail 見出し右上の **...**（Graph and mail tools）には次の項�
 | **Maximum halo width**・**Node size**・**Name text size** など線と node の見た目 | Focus | 線の光の幅と濃さ、線の太さと最低の濃さ、node と名前の大きさ、輪の間隔 |
 | **Show role** | すべて | node の下に役割を出すか |
 | **Role text size** | すべて | 役割の文字の大きさ（70〜160%、既定 90%） |
-| network 図の配置 | Planetarium | ORRERY Telemetry の network 図の配置の設定 |
+| **Graph physics** | Planetarium | ORRERY Telemetry の network 図の配置の設定。似た仕事を引き寄せる力（**Work similarity**）と、ドラッグ中の数値（**Show similarity while dragging**）もここです |
 
 ### 色・輪・印の読み方
 

@@ -13,8 +13,9 @@
   // The English speaker, and the scientist when the speaking machine has that
   // Japanese voice. An older machine names none, and would refuse the longer key.
   function speakerFor(session,scientists,remote=session.includes('@')){
-    if(OrreryDemo.on)return 'Preston';
     const name=session.split('@',1)[0];
+    // Demo mode shows agent names. A name it hides must not be heard either.
+    if(OrreryDemo.mask(name)!==name)return 'Preston';
     const speaker=speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
     const scientist=scientistsOff()?null:scientistOf(name,scientists,remote);
     return scientist?speaker+'+'+scientist:speaker;
@@ -224,11 +225,11 @@
     labelPicker();
     if(on){
       stop.append(status,wave);
-      picker.before(stop);
+      picker.before(stop,el('Sounds'),el('SoundsSwitch'));
       details.prepend(modes,playback,auto,infoButton,options);
     }else{
       line.prepend(modes,wave);
-      state.append(status,infoButton);
+      state.append(status,el('Sounds'),el('SoundsSwitch'),infoButton);
       picker.before(playback);
       picker.append(options);
       line.append(auto,stop);
@@ -244,7 +245,29 @@
     labelPicker();
     for(const button of options.children)button.setAttribute('aria-pressed',String(button.dataset.language===value));
     if(live?.ws?.readyState===WebSocket.OPEN)live.ws.send('language:'+value);
+    hideSounds();
   }
+  function chooseLanguage(value){
+    selectLanguage(value);
+    try{localStorage.setItem(languageKey,language);}catch{}
+  }
+
+  // Written for the person who used the language, so in that language.
+  const SOUNDS={ja:'日本語に聞こえます',en:'Sounds like English'};
+  function hideSounds(){el('Sounds').hidden=el('SoundsSwitch').hidden=true;}
+  // Show it once in a conversation, until the person's next words. Only the
+  // person switches the language.
+  function noteLanguage(session,code){
+    if(!SOUNDS[code]||session.languageNoted||language===code)return;
+    session.languageNoted=true;
+    const button=el('SoundsSwitch');
+    el('SoundsText').textContent=SOUNDS[code];
+    el('SoundsText').lang=button.dataset.language=code;
+    button.textContent=code.toUpperCase();
+    describe(button,code==='ja'?'Japanese':'English');
+    el('Sounds').hidden=button.hidden=false;
+  }
+  el('SoundsSwitch').onclick=()=>chooseLanguage(el('SoundsSwitch').dataset.language);
   selectLanguage(language);
   if(language!=='auto'&&window.OrreryPrefs?.synced?.(languageKey)&&window.OrreryPrefs.rev!==null){
     try{localStorage.setItem(languageKey,language);}catch{}
@@ -262,8 +285,7 @@
   options.onclick=event=>{
     const button=event.target?.closest?.('#voiceOptions button[data-language]');
     if(button){
-      selectLanguage(button.dataset.language);
-      try{localStorage.setItem(languageKey,language);}catch{}
+      chooseLanguage(button.dataset.language);
       setMenu(false,true);
     }
   };
@@ -853,6 +875,7 @@
     const restoreFocus=bar&&dock.contains(document.activeElement);
     dropHeld(session,'Voice closed');
     live=null;
+    hideSounds();
     setMenu(false);
     infoButton.hidden=true;
     infoButton.setAttribute('aria-expanded','false');
@@ -1137,9 +1160,10 @@
       case 'end':
         if(event.generation!==session.generation||!session.speech)return;
         if(session.speech.queue?.length){
-          const next=session.speech.queue.shift();
-          if(!valid(session))return;
-          readAloud(session,next);
+          const next=session.speech.queue.shift(),lane=session.speech.lane;
+          if(!valid(lane??session))return;
+          readAloud(lane??session,next);
+          if(lane&&session.speech)session.speech.lane=lane;
           return;
         }
         const spoken=session.speech.lane;
@@ -1204,10 +1228,11 @@
     if(!valid(session))return;
     session.ws.send('reply');
     if(!session.playback||session.preparing){display('Listening');return;}
-    const queue=session.speech?.queue;
-    session.speech={clip:0,since:session.speech?.since??performance.now(),queue:Array.isArray(queue)?queue:[]};
+    const queue=Array.isArray(session.speech?.queue)?session.speech.queue:[];
+    const speaker=speakerFor(session.target.remote?.name??session.target.session,session.scientists,Boolean(session.target.remote));
+    session.speech={clip:0,since:session.speech?.since??performance.now(),queue};
     boundary(session,'playback');
-    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session,session.scientists,Boolean(session.target.remote))+':'+speechExcerpt(text));
+    session.ws.send('tts:say:'+speaker+':'+speechExcerpt(text));
     paintFloor();
   }
 
@@ -1415,6 +1440,14 @@
     }
   }
 
+  // The person's words that an agent takes while it works do not end its turn:
+  // the reply that follows still answers the speech. A sticker's answer never
+  // starts another conversation. Only one more spoken question takes over.
+  function joinsTurn(event,state){
+    if(/ \[Voice [a-f0-9]{8} · /.test(event.text))return false;
+    return event.text.startsWith('[Sticker] ')||!state.turnEnded&&Boolean(event.queue_delivery||event.queue_attachment||state.stepTurnOpen);
+  }
+
   function consumeTurnEvents(events,state){
     const answers=[];
     let newHuman=false,progress=false;
@@ -1424,8 +1457,7 @@
         if(state.seenIds.size<2048)state.seenIds.add(event.id);
       }
       const wasMatched=state.matched;
-      if(wasMatched&&state.turnLog&&!state.turnLogOverflow&&
-         !(event.kind==='text'&&!event.queued_notice&&event.role==='user')){
+      if(wasMatched&&state.turnLog&&!state.turnLogOverflow){
         if(state.turnLog.length<MAX_TURN_LOG)state.turnLog.push(turnEventKey(event));
         else state.turnLogOverflow=true;
       }
@@ -1435,7 +1467,7 @@
       }
       if(state.turnEnded){
         // After a turn ends on the same page, scan only for an intervening human prompt.
-        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'){
+        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'&&!joinsTurn(event,state)){
           newHuman=true;break;
         }
         continue;
@@ -1471,7 +1503,10 @@
       if(event.kind!=='text'||event.queued_notice)continue;
       if(event.role==='user'){
         if(state.marker){
-          if(state.matched){newHuman=true;break;}
+          if(state.matched){
+            if(joinsTurn(event,state)){progress=true;continue;}
+            newHuman=true;break;
+          }
           if(!event.text.includes(state.marker))continue;
           if(event.text!==state.text){state.mismatch=true;return {answers,newHuman,progress};}
         }else if(state.matched||event.text.trim()!==state.text)throw Error('Turn changed');
@@ -1915,12 +1950,15 @@
           }else display('Listening');
         }
         if(session.ready&&!session.preparing&&event.generation===session.generation){
+          if(event.text?.trim())hideSounds();
+          if(event.sounds)noteLanguage(session,event.sounds);
           if(session.follow&&event.hearing!==undefined){
             session.follow.hearing=event.hearing;
             paintFloor(session);
             pumpReplies(session);
           }
           else if(event.finished)finished(session);
+          else if(event.unheard)display('Listening','Could not make that out. Please repeat.');
           else if(event.too_long)dropHeld(session,'Too long'),display('Listening','Too long. Please repeat in shorter phrases.');
           else if(event.text&&session.follow)followText(session,event);
           else if(event.text)void deliver(session,event.text);

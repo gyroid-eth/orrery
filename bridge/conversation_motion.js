@@ -433,7 +433,7 @@
       write,visiblePrefix,revealReply,revealMail,flyPrompt,promptPosition,acknowledge,enhanceCopies,
       keepReplyInView,followingReply:()=>followingRecorded,finishRecorded,stopReply,stop,
       stopFollowing(){following=followingRecorded=false;heightAnimation?.cancel();},
-      prompt:element=>root.OrreryDemo?.on?null:animate(element,promptFrames),
+      prompt:element=>animate(element,promptFrames),
       dispose(){stop();reduced.removeEventListener('change',preferenceChanged);},
     };
   }

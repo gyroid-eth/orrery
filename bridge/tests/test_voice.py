@@ -23,7 +23,7 @@ def test_persona_voices():
     script = """
     const assert=require('node:assert/strict');
     const source=require('node:fs').readFileSync('voice_ui.js','utf8');
-    const OrreryDemo={on:false};
+    const OrreryDemo={on:false,mask:name=>name};
     const resolve=new Function('OrreryDemo',source.slice(source.indexOf('const speakers='),
       source.indexOf('const el='))+';return speakerFor')(OrreryDemo);
     const groups={
@@ -38,9 +38,12 @@ def test_persona_voices():
         OrreryDemo.on=false;
         assert.equal(resolve('Example'+name+'@Curie'),key);
         OrreryDemo.on=true;
-        assert.equal(resolve('Example'+name),'Preston');
+        assert.equal(resolve('Example'+name),key);
       }
     }
+    OrreryDemo.mask=name=>name.replace('Hidden','***');
+    assert.equal(resolve('HiddenCurie'),'Preston');
+    assert.equal(resolve('ExampleCurie'),'Hadley');
     OrreryDemo.on=false;
     assert.equal(resolve('Custom@Tesla'),'Preston');
     """
@@ -1535,7 +1538,9 @@ def auto_language(request, monkeypatch, tmp_path):
             monkeypatch.setitem(sys.modules, name, module)
     else:
         monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(
-            WhisperModel=lambda *a, **kw: SimpleNamespace(transcribe=decode)))
+            WhisperModel=lambda *a, **kw: SimpleNamespace(
+                transcribe=decode,
+                detect_language=lambda samples: (turn["detected"], turn["probability"], []))))
     transcribe = voice_profiles.recognizer(profile, "whisper")
 
     def say(detected, probability, decodes, voiced=23, language="auto"):
@@ -1640,6 +1645,75 @@ def test_fixed_language_neither_retries_nor_sets_the_reference(auto_language):
     auto_language.say(*LONG_JA)
     assert auto_language.say("en", .36, THANKS, language="en") == "Thank you."
     assert auto_language.calls == [("en", None)]
+
+
+JA_WORDS, EN_WORDS = "今の画面を確認してください", "Please open the second window"
+
+
+@pytest.mark.parametrize("language, detected, probability, decodes, voiced, expected, note, calls", [
+    # Lost words come back. Whisper often takes unclear Japanese for a third language.
+    ("en", "ja", .95, {"en": ("Oh", -2.6), "ja": (JA_WORDS, -.24)}, 300, JA_WORDS, {"sounds": "ja"}, "en0 ja0"),
+    ("en", "is", .9, {"en": ("Oh", -1.9), "ja": (JA_WORDS, -.7)}, 260, JA_WORDS, {"sounds": "ja"}, "en0 ja0"),
+    # Too unclear in both: nothing is sent, and the person hears about it.
+    ("en", "is", .86, {"en": ("Oh", -3.0), "ja": ("それは", -.84)}, 79, "", {"unheard": True}, "en0 ja0 en"),
+    ("en", "is", .86, {"en": ("Oh", -3.0), "ja": ("Oh no", -.3)}, 79, "", {"unheard": True}, "en0 ja0 en"),
+    # Noise sounds like English. It never gets a chance to become Japanese.
+    ("en", "en", .5, {"en": ("Oh", -1.4), "ja": (JA_WORDS, -.3)}, 250, "", {"unheard": True}, "en0 en"),
+    ("en", "ja", .9, {"en": ("Oh", -1.4), "ja": (JA_WORDS, -.3)}, 49, "", {}, "en"),
+    # Whisper may write the Japanese by itself.
+    ("en", "ja", 1.0, {"en": (JA_WORDS, -.3)}, 130, JA_WORDS, {"sounds": "ja"}, "en0"),
+    # Ordinary sentences are heard once.
+    ("en", "en", 1.0, {"en": (EN_WORDS, -.68)}, 130, EN_WORDS, {}, "en0"),
+    ("ja", "ja", 1.0, {"ja": (JA_WORDS, -.9)}, 130, JA_WORDS, {}, "ja0"),
+    # A loanword or an unsure guess is no English.
+    ("ja", "en", .97, {"ja": ("サンフランシスコ", -.4), "en": ("San Francisco", -.2)}, 60, "サンフランシスコ", {}, "ja0 en0"),
+    ("ja", "en", .7, {"ja": ("了解", -.4), "en": (EN_WORDS, -.2)}, 60, "了解", {}, "ja0"),
+])
+def test_speech_in_the_other_language(
+        auto_language, language, detected, probability, decodes, voiced, expected, note, calls):
+    if auto_language.profile == "CPU-Light" and language == "ja":
+        calls = "ja0"  # Whisper is slow there, and the words are not lost.
+    assert auto_language.say(detected, probability, decodes, voiced, language) == expected
+    assert auto_language.transcribe.note == note
+    assert [name + ("0" if temperature == 0.0 else "") for name, temperature in auto_language.calls] == calls.split()
+
+
+def test_unsure_words_become_the_other_language(auto_language):
+    turn = ("ja", .89, {"en": ("Oh, hey there now", -.91), "ja": (JA_WORDS, -.4)}, 93, "en")
+    slow = auto_language.profile == "CPU-Light"
+    assert auto_language.say(*turn) == ("Oh, hey there now" if slow else JA_WORDS)
+    japanese = ("en", .99, {"ja": ("プリーズオープン", -.5), "en": (EN_WORDS, -.3)}, 130, "ja")
+    assert auto_language.say(*japanese) == ("プリーズオープン" if slow else EN_WORDS)
+    assert auto_language.transcribe.note == ({} if slow else {"sounds": "en"})
+
+
+def test_english_that_kanaria_wrote_as_japanese(auto_language, monkeypatch):
+    if auto_language.profile == "CPU-Light":
+        pytest.skip("Whisper is too slow there")
+    numpy = sys.modules["numpy"]
+    samples = type(numpy.frombuffer())
+    monkeypatch.setattr(samples, "any", lambda self: True, raising=False)
+    monkeypatch.setattr(voice_profiles, "kanaria_helper", lambda: lambda pcm: written[0])
+    auto_language.transcribe.select("auto")
+    written = ["プリーズオープン"]
+    decodes = {"en": (EN_WORDS, -.3)}
+    assert auto_language.say("en", .99, decodes, 130, "ja") == EN_WORDS
+    assert auto_language.transcribe.note == {"sounds": "en"}
+    written[0] = JA_WORDS
+    assert auto_language.say("en", .99, decodes, 130, "ja") == JA_WORDS
+    assert auto_language.transcribe.note == {} and auto_language.calls == []
+
+
+def test_a_note_reaches_the_client_with_or_without_words():
+    turns = voice_gateway.Turns()
+    for text, note in ((JA_WORDS, {"sounds": "ja"}), ("", {"unheard": True}), ("OK", {})):
+        assert frames(turns, 60, 80)
+        turns.resolve({"generation": 0, "text": text, "capture": "x", **note})
+        assert turns.advance() == {"generation": 0, "text": text, **note}
+    # Dropped noise stays silent.
+    assert frames(turns, 60, 80)
+    turns.resolve({"generation": 0, "text": ""})
+    assert turns.advance() is None
 
 
 def test_auto_capture_records_the_language_decision(auto_language):
@@ -2387,6 +2461,36 @@ def test_converse_guidance_and_continuation(program, remote):
         await new Promise(r=>setTimeout(r,350));
         await tick();
         assert.ok(!ws.sent.some(s=>s.includes('Reply to typed.')));
+
+        // A sticker's answer, or words the agent takes while it works, do not end the reply.
+        const joins=[{text:'[Sticker] Yes'},{text:'Also this',queue_delivery:'d1'},{text:'Also this',queue_attachment:true}];
+        for(const [n,extra] of joins.entries())for(const early of [true,false]){
+          const id='join'+n+early,joined={id:id+'j',kind:'text',role:'user',...extra};
+          readyToServePages=false;
+          pages=[
+            [{id:id+'u',kind:'text',role:'user',text:''},...(early?[joined]:[]),{id:id+'a',kind:'text',role:'assistant',text:'First '+id},{id:id+'t',kind:'tool',role:'assistant',text:'Bash'}],
+            [...(early?[]:[joined]),{id:id+'b',kind:'text',role:'assistant',text:'After '+id}]
+          ];
+          emit({generation:gen,text:'Joined'});
+          await tick();
+          await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();
+          await new Promise(r=>setTimeout(r,350));
+          await tick();
+          for(const word of ['First ','After '])assert.equal(ws.sent.filter(s=>s.includes(word+id)).length,1,word+id);
+          await audio(gen+1);source.onended();emit({tts:'end',generation:gen});nextGen();
+        }
+        // Another spoken question takes over, even when it joins the turn.
+        readyToServePages=false;
+        pages=[
+          [{id:'uv',kind:'text',role:'user',text:''},{id:'av',kind:'text',role:'assistant',text:'Before speech.'},{id:'tv',kind:'tool',role:'assistant',text:'Bash'}],
+          [{id:'uv2',kind:'text',role:'user',queue_delivery:'d2',text:'Other [Voice 0123abcd · Reply briefly.]'},{id:'av2',kind:'text',role:'assistant',text:'Reply to other speech.'}]
+        ];
+        emit({generation:gen,text:'Other speech'});
+        await tick();
+        await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.ok(!ws.sent.some(s=>s.includes('Reply to other speech.')));
 
         // Timeout test: followUp stops when performance.now exceeds 90s.
         readyToServePages=false;

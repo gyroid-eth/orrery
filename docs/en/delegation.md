@@ -214,7 +214,12 @@ You can choose a child's tools when you start it, for example `/delegate "<task>
 | `screen:<read\|operate>:<server>` | Copies the user's screen server (such as Windows-MCP on WSL) into the strict config | Enables that server in the child's `config.toml` |
 | `mcp:<server>` | Copies the user's server definition into the strict config (no tool approved) | Enables that server in the child's `config.toml` (no tool approved) |
 | `mcp:<server>:all` | The same, and approves every tool the table knows | The same, and approves every tool the table knows, tool by tool |
+| `claude-extras` | Restores the Claude Code tools left out by default (see below) | Unavailable (Claude only) |
 | `chrome-extension` | Unavailable | Enables `chrome@openai-bundled` when configured in `config.toml`. Combining it with `orrery-screen` is allowed on macOS and rejected on non-macOS |
+
+### Tools left out for Claude children
+
+To shorten what they read at startup, Claude children start without **Workflow**, the **Artifact** tools, **ScheduleWakeup**, **ReportFindings** and **ListAgents**. When a task needs them, add `--tools claude-extras` (`"tools": {"claude_extras": true}` in `/api/spawn`). A resumed child keeps the choice made at launch. Agents started without a parent, such as from NEW AGENT, keep all of these tools.
 
 ### The default browser for dsh and Hermes
 

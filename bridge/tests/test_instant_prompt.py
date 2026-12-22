@@ -52,6 +52,7 @@ def controls(cockpit):
     return js, wait, client
 
 
+@pytest.mark.parametrize('cockpit', [False, 'reply-demo'], indirect=True)
 def test_refusal_after_changing_panes_keeps_each_draft_separate(cockpit):
     js, wait, _ = controls(cockpit)
     js("reviewEnter('First fixture text')")

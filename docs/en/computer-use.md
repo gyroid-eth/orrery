@@ -176,6 +176,7 @@ This local command requires shell execution on the Mac. It does not use Skydive 
 When an agent needs a decision, it sends a desktop sticker so you can answer on your own schedule. Stickers stay visible until you reply or click ×, letting you step away and work through accumulated questions when you return. They appear above other apps on both **Mac** and **Windows**, never steal focus, and pass clicks outside the cards through to the app underneath.
 
 - **Windows**: Questions sent by WSL agents via ORRERY Mail’s `send_sticker` appear in floating desktop windows only when the Windows ORRERY app is running and the sender is verified. When the app isn't running, you get a regular notification.
+- **Automatic**: When an agent without a parent stays on a confirmation screen for four minutes or more, ORRERY shows one sticker ([notices for human input](dashboard.md#status-alerts-and-actions)). Replying to it does not approve anything.
 - **Mac**: In addition to `send_sticker`, local agents can also send stickers with the bundled `orrery-annotate stickers` command.
 
 Stickers delivered directly by Peer Mail show the sender as agent@computer (plus “via Peer Mail” on Mac). The question stays in Reader on the sending computer. On both Mac and Windows, these stickers disable local Reader and file actions so they cannot select a local agent with the same name.

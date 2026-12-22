@@ -34,6 +34,7 @@ def test_prompt_flies_from_real_composer_with_structured_pending_reference(cockp
         js("""readerReply.add({agent:'ReviewFixture',role:'assistant',eventId:'old',text:'Fixture Person checked the labels.',
           ts:'2026-11-24T01:00:00Z',isCurrent:()=>true});""")
     js("promptInput.value=draft;void sendPrompt()")
+    wait("wire.length===1")
     assert js("wire[0].origin.width>0 && Number.isFinite(wire[0].origin.top)")
     assert js("sendFrames.length")==1
     [flight] = js("sendFrames")
@@ -56,6 +57,33 @@ def test_prompt_flies_from_real_composer_with_structured_pending_reference(cockp
     assert js("sendFrames.length===2 && sendFrames[1].duration<610")
     assert js("packets.filter(p=>p.type==='submit-prompt').map(p=>p.data)")==js("[wire[0].text]")
     assert js("packets.filter(p=>p.type==='input')")==[]
+
+
+@pytest.mark.parametrize('cockpit', [False, 'reply-demo'], indirect=True)
+def test_a_prompt_from_elsewhere_moves_the_same_in_demo(cockpit):
+    js, wait, client = prepare(cockpit)
+    client.call('Emulation.setEmulatedMedia', features=[{'name':'prefers-reduced-motion','value':'no-preference'}])
+    js("""
+      window.arrivals=[];window.painted=[];
+      const animate=Element.prototype.animate;
+      Element.prototype.animate=function(frames,options){
+        if(this.matches('.conversation-human[data-event-id=new]')){
+          arrivals.push(options.duration);
+          const row=this;let left=4;
+          const look=()=>{painted.push(row.textContent);if(--left)requestAnimationFrame(look);};
+          requestAnimationFrame(look);
+        }
+        return animate.call(this,frames,options);
+      };
+      newRecord.text='Typed in the terminal for Fixture Person.';turnDone=true;conversationView.refresh();
+    """)
+    wait("painted.length===4")
+    assert js("arrivals.length")==1
+    shown=js("painted")
+    if js("OrreryDemo.on"):
+        assert all('Fixture Person' not in text and '*' in text for text in shown)
+    else:
+        assert all('Fixture Person' in text for text in shown)
 
 
 @pytest.mark.parametrize('reduced', [False, True])

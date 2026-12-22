@@ -216,7 +216,12 @@ scripts/canary-embed-task.sh --models opus,sonnet,haiku --places vault,outside -
 | `screen:<read\|operate>:<server>` | 利用者の画面系 server（WSL の Windows-MCP など）を strict の設定に写します | 子の `config.toml` でその server を有効にします |
 | `mcp:<server>` | 利用者の server の定義を strict の設定に写します（tool は承認しない） | 子の `config.toml` でその server を有効にします（tool は承認しない） |
 | `mcp:<server>:all` | 上に加えて、表で分かる全 tool を承認します | 上に加えて、表で分かる全 tool を tool ごとに承認します |
+| `claude-extras` | 省いてある Claude Code の道具（下記）を戻します | 使えません（Claude 専用） |
 | `chrome-extension` | 使えません | `config.toml` で設定済みの `chrome@openai-bundled` を有効にします。macOS では `orrery-screen` と併用でき、非 macOS では併用を拒否します |
+
+### Claude の子で省いている道具
+
+Claude の子は、起動時に読む説明を減らすため、**Workflow**・**Artifact 関連**・**ScheduleWakeup**・**ReportFindings**・**ListAgents** を使えない状態で起動します。その道具が要る仕事では、`--tools claude-extras`（`/api/spawn` では `"tools": {"claude_extras": true}`）で戻します。再開した後も、起動時の選択が続きます。親のいない起動（NEW AGENT など）では省きません。
 
 <a id="dshhermes-の既定ブラウザ"></a>
 

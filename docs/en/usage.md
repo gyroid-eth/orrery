@@ -24,6 +24,7 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | See how much CPU, memory and disk your computers have left | Look at the ring to the left of the `LEFT` pill. Click it for each computer and the agents' browsers | [Machine load](#machine-load) |
 | Go back to the end of the terminal from past output | `↓ BOTTOM`, `Cmd+↓`, or click the active session label / pane tab again | [Terminal](#terminal) |
 | Start a new agent | `+ NEW AGENT`, then choose the engine, directory, and task | [NEW AGENT](#new-agent) |
+| Find agents doing similar work | Drag a face in the Mini Graph’s **Planetarium** view | [Find agents doing similar work](inspect-mini-graph.md#find-agents-doing-similar-work) |
 | Change a running agent’s reasoning effort mid-session | Drag and release the **Effort** slider in the roster or Mini Graph detail card (or tap the Reader header on a phone) | [Change reasoning effort while running](#change-reasoning-effort-while-running) |
 | Read the conversation between agents | Open a card in the right mail rail. To follow two agents, click an edge in the Planetarium (TELEMETRY) NETWORK | [ORRERY Mail](#orrery-mail) · [TELEMETRY](#telemetry) |
 | See the spawn parent–child relationships and recent traffic | Look at the mini-orrery. In the ORRERY Mail `...` menu, use `Full screen` to enlarge the current view, or `Telemetry` to open the Planetarium network | [Mini-orrery](#mini-orrery) · [Planetarium](#planetarium) |
@@ -237,7 +238,7 @@ In Select mode you choose multiple eligible live agents, and ORRERY sends reques
 
 `Esc` leaves Select mode.
 
-Agents on another computer can be selected too. **Message** sends to that agent, and for **Exit** the other computer decides whether the agent may stop. **Reboot** works only on agents on this computer.
+Agents on another computer can be selected too, except persistent ones. **Message** sends to that agent, and for **Exit** the other computer decides whether the agent may stop. **Reboot** works only on agents on this computer.
 
 This is a state-changing operation that asks the agent processes to exit. Unlike reading mail or applying a UI filter, re-check the targets before running it. It is unavailable when the ORRERY Telemetry dashboard is unreachable.
 
@@ -263,7 +264,7 @@ Reader always confirms the agent's record binding with the telemetry dashboard b
 
 Assistant messages render Markdown headings, bold text, lists, quotes and inline code. Code blocks scroll horizontally; **Copy** copies their contents, including whitespace and newlines. Raw HTML stays text and Markdown images are never fetched. Human prose stays literal text. Tables also scroll horizontally; **Copy Markdown** copies the original table.
 
-Claude’s `!` records appear under **SHELL**, with adjacent command and output records grouped together. Long output is shortened; **Show all** expands it. Slash-command records also appear as command and output blocks. Character references are decoded only inside recognized records, and commands can be copied. System notices, such as background tasks, appear as a short line distinct from human messages; select one to expand or collapse its recorded details. Claude and Codex compaction records also appear as **Context compacted**; expand one to read its summary when the provider recorded readable text. A session change clears the previous display, briefly shows **New session**, and reloads automatically. Repeated changes return to the normal polling interval without requiring Retry.
+Claude’s `!` records appear under **SHELL**, with adjacent command and output records grouped together. Long output is shortened; **Show all** expands it. Slash-command records also appear as command and output blocks. Character references are decoded only inside recognized records, and commands can be copied. System notices, such as background tasks, appear as a short line distinct from human messages; select one to expand or collapse its recorded details. Failures stand out in color and bold. A reply to a sticker is also one line, with the question and your answer; select it for the full text (long answers and replies with attachments start open). Claude and Codex compaction records also appear as **Context compacted**; expand one to read its summary when the provider recorded readable text. A session change clears the previous display, briefly shows **New session**, and reloads automatically. Repeated changes return to the normal polling interval without requiring Retry.
 
 When records contain file references or edit-request diffs, the reader shows file chips and diffs. Files delivered with Claude’s SendUserFile, and files or images an agent shows with ORRERY Mail’s `show_files` (Claude, Codex, dsh or Hermes), also have chips for preview. Select a chip to preview the current text or image. A `.md` file opens drawn as a document (headings, tables, lists, code and more); **Source** switches to its original text. Raw HTML stays text, images are never fetched, and only http(s) and mailto links open, in a new tab. A recorded diff and the current file are distinct. **Reveal in file manager** selects the file in Finder or Explorer when pressed.
 
@@ -557,7 +558,7 @@ The mini-orrery (Mini graph) sits at the top of the right pane and shows live ag
 | **Focus** | The agent you have open, and the agents within **Network depth** (1–3 hops) of it through parent–child and Mail links |
 | **Planetarium** (default) | The same agents as Focus, drawn like the ORRERY Telemetry network |
 
-In **Planetarium**, drag an agent to highlight its connections and dim agents outside its immediate neighborhood. Release to restore the graph. This also works in full screen.
+In **Planetarium**, drag an agent to highlight its connections. Agents doing similar work keep brighter faces. Release to restore the graph ([Find agents doing similar work](inspect-mini-graph.md#find-agents-doing-similar-work)). This also works in full screen.
 
 The Mini graph starts in **Planetarium**. The view you choose with **Mini graph view** in the **...** menu is saved in this browser and used the next time you open it.
 
@@ -596,7 +597,7 @@ The Mini graph starts in **Planetarium**. The view you choose with **Mini graph 
 | Line and node appearance, such as **Maximum halo width**, **Node size** and **Name text size** | Focus | Halo width and opacity, line width and minimum opacity, node and name size, ring spacing |
 | **Show role** | All | Whether roles appear under nodes |
 | **Role text size** | All | Size of the role text (70–160%, 90% by default) |
-| Network layout | Planetarium | The layout settings of the ORRERY Telemetry network |
+| **Graph physics** | Planetarium | The layout settings of the ORRERY Telemetry network, including the pull between similar work (**Work similarity**) and scores during a drag (**Show similarity while dragging**) |
 
 ### Reading colors, rings and marks
 

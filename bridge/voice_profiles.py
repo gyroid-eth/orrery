@@ -311,6 +311,8 @@ def annotate_capture(stem, **extra):
 # Whisper's own failure threshold. A lower score survives only when every
 # fallback temperature failed, so the text is a random sample.
 MIN_LOGPROB = -1.0
+# Whisper's other one: such text repeats itself.
+MAX_COMPRESSION = 2.4
 # Fewer voiced 20 ms frames than this is a very short sound (under 240 ms).
 SHORT_VOICED = 12
 # Under half a second that never gets this loud is a faint tone, not a reply.
@@ -396,6 +398,31 @@ def confidence(segments):
     """The weakest segment score, or -inf when nothing was decoded."""
     return min((float("-inf") if segment["avg_logprob"] is None else segment["avg_logprob"]
                 for segment in segments), default=float("-inf"))
+
+
+# Below this a sentence set to one language may be in the other. Measured English
+# scored -0.68 or more, and Japanese forced into English -0.91 or less. A second
+# listen in the other language has to reach it too, or its words are wrong.
+UNSURE = -0.8
+# Real English scored 0.88-1.0 here.
+SURE_ENGLISH = 0.85
+
+
+def japanese_share(text):
+    letters = [c for c in text if c.isalnum()]
+    return sum("\u3040" <= c <= "\u30ff" or "\u3400" <= c <= "\u9fff" for c in letters) / max(1, len(letters))
+
+
+def other_language(language, text, voiced, score=None):
+    """The other language when a sentence may be in it, or None. Costs no listening."""
+    if voiced < BRIEF_VOICED:
+        return None
+    if language == "en" and score is not None and score < UNSURE:
+        return "ja"
+    # Every measured Japanese sentence had hiragana. English heard as Japanese had none.
+    if language == "ja" and not re.search("[\u3040-\u309f]", text):
+        return "en"
+    return None
 
 
 def use_kanaria(profile, model_choice, language):
@@ -499,20 +526,23 @@ def recognizer(profile, model_choice="auto"):
             gc.collect()
             mx.clear_cache()
 
+        def identify(samples):
+            import mlx.core as mx
+            from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
+            from mlx_whisper.transcribe import ModelHolder
+            load()
+            whisper = ModelHolder.model
+            mel = log_mel_spectrogram(samples, n_mels=whisper.dims.n_mels, padding=N_SAMPLES)
+            _, scores = whisper.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16))
+            language = max(scores, key=scores.get)
+            return language, scores[language]
+
         def recognize(samples, options, score=False):
             probability = None
             if score:
                 # transcribe() hides the probability. Passing the language on
                 # skips its own detection, so this adds no encoder pass.
-                import mlx.core as mx
-                from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
-                from mlx_whisper.transcribe import ModelHolder
-                load()
-                whisper = ModelHolder.model
-                mel = log_mel_spectrogram(samples, n_mels=whisper.dims.n_mels, padding=N_SAMPLES)
-                _, scores = whisper.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16))
-                language = max(scores, key=scores.get)
-                probability = scores[language]
+                language, probability = identify(samples)
                 options = dict(options, language=language)
             result = mlx_whisper.transcribe(samples, path_or_hf_repo=str(ROOT / profile), **options)
             return result["segments"], result["language"], probability
@@ -529,6 +559,10 @@ def recognizer(profile, model_choice="auto"):
         def unload():
             holder[0] = None
             gc.collect()
+
+        def identify(samples):
+            load()
+            return holder[0].detect_language(samples)[:2]
 
         def recognize(samples, options, score=False):
             load()
@@ -561,9 +595,38 @@ def recognizer(profile, model_choice="auto"):
         return result, {"recheck": {"words": words, "heard": heard, "used": result != text,
                                     "seconds": round(time.monotonic() - started, 3)}}
 
+    def try_other(samples, language, text, voiced, score=None):
+        """Listen once more when a sentence is probably not in the chosen language.
+
+        Return the better text or None, and what the capture should record.
+        """
+        other = other_language(language, text, voiced, score)
+        # Whisper on a CPU is slow. There, only words that would be lost are worth the wait.
+        if other is None or (text and profile == "CPU-Light"):
+            return None, {}
+        started = time.monotonic()
+        try:
+            detected, probability = identify(samples)
+            # Whisper often takes unclear Japanese for a third language, but noise for English.
+            if detected == language or other == "en" and (detected != "en" or probability < SURE_ENGLISH):
+                return None, {}
+            # One greedy pass bounds the added delay.
+            segments = decoded(recognize(
+                samples, dict(recognition_options(other, voiced), temperature=0.0))[0])
+            found, _ = transcript(segments, voiced)
+            # A name or a loanword is not a sentence in English.
+            fits = japanese_share(found) >= 0.5 if other == "ja" else len(found.split()) >= 3
+            used = bool(found) and fits and confidence(segments) >= UNSURE
+        except Exception as error:
+            print(f"voice: the other language failed: {type(error).__name__}", file=sys.stderr)
+            return None, {}
+        return found if used else None, {"other_language": {
+            "language": other, "detected": detected, "probability": probability, "used": used,
+            "score": confidence(segments), "seconds": round(time.monotonic() - started, 3)}}
+
     def transcribe(pcm, language, voiced):
         nonlocal kanaria, recent
-        transcribe.capture = None
+        transcribe.capture, transcribe.note = None, {}
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
         noise = "click" if click(pcm, voiced) else "faint" if faint(pcm, voiced) else None
         if use_kanaria(profile, model_choice, language) and kanaria is not False:
@@ -583,8 +646,13 @@ def recognizer(profile, model_choice="auto"):
                 # Missing, corrupt or failing Kanaria falls back to the profile's Whisper model.
                 kanaria = False
             else:
-                result, extra = listen_again(text, samples, language, voiced)
-                result = voice_terms.spelled(voice_terms.digits(result))
+                result, extra = try_other(samples, language, text, voiced)
+                if result is None:
+                    result, checked = listen_again(text, samples, language, voiced)
+                    result = voice_terms.spelled(voice_terms.digits(result))
+                    extra |= checked
+                else:
+                    transcribe.note = {"sounds": "en"}
                 if result != text:
                     # "text" in a capture stays what Kanaria wrote.
                     extra["corrected_text"] = result
@@ -600,7 +668,11 @@ def recognizer(profile, model_choice="auto"):
         else:
             brief = voiced < BRIEF_VOICED
             score = language == "auto" and brief and recent is not None
-            found, detected, probability = recognize(samples, options, score)
+            # With a chosen language, look at the first pass before Whisper's
+            # retries. They take seconds and cannot help words in another one.
+            first = language != "auto" and not brief
+            found, detected, probability = recognize(
+                samples, dict(options, temperature=0.0) if first else options, score)
             segments = decoded(found)
             text, dropped = transcript(segments, voiced)
             if language == "auto":
@@ -617,6 +689,21 @@ def recognizer(profile, model_choice="auto"):
                         segments, text, dropped = retry, retry_text, retry_dropped
                 elif not brief and text:
                     recent = detected
+            else:
+                failed = confidence(segments) < MIN_LOGPROB or any(
+                    (segment["compression_ratio"] or 0) > MAX_COMPRESSION for segment in segments)
+                found, extra = try_other(samples, language, text, voiced,
+                                         float("-inf") if failed else confidence(segments))
+                if found is None and first and failed and segments:
+                    segments = decoded(recognize(samples, options)[0])
+                    text, dropped = transcript(segments, voiced)
+                if found is not None:
+                    text, dropped = found, []
+                    transcribe.note = {"sounds": "en" if language == "ja" else "ja"}
+                elif language == "en" and not brief and japanese_share(text) >= 0.5:
+                    transcribe.note = {"sounds": "ja"}  # Whisper wrote the Japanese anyway.
+            if not text and not brief and "low_confidence" in dropped:
+                transcribe.note = {"unheard": True}
         transcribe.capture = _save_capture(
             pcm, language, voiced, options, text, engine="whisper", profile=profile,
             dropped=dropped, segments=segments, **extra)
@@ -825,7 +912,8 @@ def _handle_turn(line, transcribe):
     pcm = sys.stdin.buffer.read(int(length))
     text = transcribe(pcm, language, int(voiced))
     capture = getattr(transcribe, "capture", None)
-    emit(generation=int(generation), text=text, **({"capture": capture} if capture else {}))
+    emit(generation=int(generation), text=text, **({"capture": capture} if capture else {}),
+         **getattr(transcribe, "note", {}))
 
 
 def worker(profile, model_choice="auto"):

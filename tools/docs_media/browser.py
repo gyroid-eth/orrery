@@ -16,7 +16,7 @@ from websockets.sync.client import connect
 
 class CDP:
     def __init__(self, address):
-        self.socket = connect(address, max_size=32 * 1024 * 1024, open_timeout=6)
+        self.socket = connect(address, max_size=32 * 1024 * 1024, open_timeout=6, ping_interval=None)
         self.sequence = itertools.count(1)
 
     def call(self, method, timeout=12, **params):

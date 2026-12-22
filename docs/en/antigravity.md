@@ -211,8 +211,8 @@ The dashboard checks launch requirements before registering with ORRERY Mail.
   Spawn and `dry_run` also check the catalog beforehand: when `AGENTSTACK_GEMINI_MODELS` is set or catalog discovery succeeds, any unlisted model is rejected with `model not allowed for provider gemini: <model>` (formal `gemini-*` IDs pass through to the CLI only when the catalog cannot be read).
 
 The model card displays each Gemini family once (for example, `gemini-4-neon`
-and `gemini-4-argon`). In the automatically generated list, `gemini-4-neon-high`
-is the default when available.
+and `gemini-4-argon`). The default is the first candidate, in the
+order `agy models` returns them.
 The current model list determines the effort choices for each family.
 Before registration, Dashboard resolves the selected effort to the corresponding CLI model:
 `low` → `gemini-4-neon-low`, `medium` → `gemini-4-neon-medium`, and
