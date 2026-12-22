@@ -11,7 +11,7 @@
     .sort(([a],[b])=>b.length-a.length);
 
   // The English speaker, and the scientist when the speaking machine has that
-  // Japanese voice. An older machine names none, and would refuse the longer key.
+  // voice in any language. An older machine names none, and would refuse the longer key.
   function speakerFor(session,scientists,remote=session.includes('@')){
     const name=session.split('@',1)[0];
     // Demo mode shows agent names. A name it hides must not be heard either.

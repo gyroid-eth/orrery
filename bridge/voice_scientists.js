@@ -5,11 +5,12 @@
   const el = id => document.getElementById('scientist' + id);
   const row = el('Row'), toggle = el('Voices'), help = el('Help'), body = el('Body');
   const faces = el('Faces'), now = el('Now'), using = el('Using'), give = el('Give'), play = el('Play');
-  const status = el('Status');
+  const status = el('Status'), languages = el('Languages');
   const voices = globalThis.OrreryVoices;
-  let info = null, chosen = null, context = null, source = null, request = 0, busy = false;
+  let info = null, chosen = null, context = null, source = null, request = 0;
+  const downloading = new Set(), failed = new Map();
 
-  const has = name => Boolean(info?.installed && info.voices.includes(name));
+  const has = name => Boolean(info?.ready.includes(name));
   const face = name => '/telemetry/portrait?v=4&style=pixel&name=' + encodeURIComponent(name);
   const agents = () => (typeof currentAgents === 'undefined' ? [] : currentAgents)
     .filter(agent => agent?.running && agent.name).map(agent => agent.name);
@@ -64,7 +65,7 @@
       using.textContent = 'No voice yet. Agents with this name keep the usual voice.';
       return;
     }
-    const mine = all.filter(name => voices.voiceOf(name, info.voices) === chosen);
+    const mine = all.filter(name => voices.voiceOf(name, info.ready) === chosen);
     for (const name of mine) {
       const chip = document.createElement('span');
       chip.className = 'scientist-agent';
@@ -88,21 +89,61 @@
     give.disabled = !others.length;
   }
 
+  function showLanguage(offer) {
+    const {language, installed} = offer, wait = downloading.has(language);
+    const line = document.createElement('div'), copy = document.createElement('span'), about = document.createElement('span');
+    line.className = 'scientist-language';
+    line.dataset.language = language;
+    copy.append(language);
+    about.className = 'settings-help';
+    about.textContent = failed.get(language) || offer.count + (offer.count === 1 ? ' voice, ' : ' voices, ')
+      + (offer.size / 1e6).toFixed(1) + ' MB' + (offer.version ? ', version ' + offer.version : '') + '.'
+      + (wait ? ' Downloading…' : installed ? '' : ' From ' + offer.source);
+    copy.append(about);
+    line.append(copy);
+    if (installed) {
+      line.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" role="img" aria-label="Installed"><title>Installed</title><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>');
+      return line;
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.disabled = wait;
+    button.title = 'Download ' + language + ' voices';
+    button.setAttribute('aria-label', button.title);
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>';
+    button.onclick = () => void download(language);
+    line.append(button);
+    return line;
+  }
+
+  async function download(language) {
+    downloading.add(language);
+    failed.delete(language);
+    show();
+    try {
+      info = await ask('/install', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({language})});
+      voices.turnOff(false);
+    } catch (error) {
+      failed.set(language, error?.message || 'Not installed. Your agents keep their usual voices.');
+    }
+    downloading.delete(language);
+    show();
+  }
+
   function show() {
-    row.hidden = !info?.available;
-    if (!info?.available) { body.hidden = true; return; }
-    const on = info.installed && !voices.off();
+    row.hidden = !info?.languages.length;
+    if (row.hidden) { body.hidden = true; return; }
+    const on = info.ready.length > 0 && !voices.off();
     toggle.checked = on;
-    toggle.disabled = busy;
-    const count = info.voices.length;
-    help.textContent = 'Agents named after a scientist speak Japanese in an invented, synthetic voice assigned to that name. '
-      + count + (count === 1 ? ' voice, ' : ' voices, ') + (info.size / 1e6).toFixed(1) + ' MB'
-      + (info.version ? ', version ' + info.version : '') + '.'
-      + (info.installed ? '' : ' Turning this on downloads them from ' + info.source + '.');
+    toggle.disabled = !info.ready.length;
+    help.textContent = 'Agents named after a scientist speak in an invented, synthetic voice assigned to that name. '
+      + (info.ready.length ? 'A language without a download keeps the usual voices.' : 'Download the languages you use.');
+    languages.replaceChildren(...info.languages.map(showLanguage));
     el('Notice').textContent = info.notice;
     body.hidden = !on;
     if (!on) { stop(); return; }
-    if (!has(chosen)) chosen = chosen || info.voices[0];
+    chosen ||= info.ready[0];
     for (const button of faces.children) {
       const name = button.dataset.name;
       button.toggleAttribute('data-silent', !has(name));
@@ -126,22 +167,7 @@
   }
 
   voices.beforeListening(stop);
-  toggle.onchange = async () => {
-    status.textContent = '';
-    if (info.installed) { voices.turnOff(!toggle.checked); show(); return; }
-    busy = true;
-    status.textContent = 'Downloading…';
-    toggle.disabled = true;
-    try {
-      info = await ask('/install', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
-      voices.turnOff(false);
-      status.textContent = '';
-    } catch (error) {
-      status.textContent = error?.message || 'Not installed. Your agents keep their usual voices.';
-    }
-    busy = false;
-    show();
-  };
+  toggle.onchange = () => { status.textContent = ''; voices.turnOff(!toggle.checked); show(); };
   give.onchange = () => {
     if (give.value) voices.choose(give.value, chosen);
     showNow();

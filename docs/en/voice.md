@@ -82,17 +82,17 @@ To adjust how loudly you need to speak to interrupt a reply, open **Settings →
 
 To decline installation, click **Cancel**. Once progress appears, click the **microphone** (**■** in Converse) to interrupt setup. Click the microphone to try again.
 
-## Use the scientist voices (optional, Japanese only)
+## Use the scientist voices (optional)
 
-An agent whose name ends in a scientist's surname, such as `BoldDarwin`, can speak Japanese in a voice made for that scientist. All 50 voices take about 3.2 MB.
+An agent whose name ends in a scientist's surname, such as `BoldDarwin`, can speak in a voice made for that scientist. Each language is a separate download with 50 voices: about 3.2 MB for Japanese and 42 MB for English.
 
-![Scientist voices in Settings, Voice: after you pick a face, the agents using that voice and a menu to give it to another agent appear below](../images/guides/scientist-voices.png)
+![Scientist voices in Settings, Voice: each language has its own download button. After you pick a face, the agents using that voice and a menu to give it to another agent appear below](../images/guides/scientist-voices.png)
 
-1. Turn on **Settings → Voice → Scientist voices**. The number of voices, size, version and source are shown before you do.
-2. Click a face to hear one fixed sentence in that voice.
+1. In **Settings → Voice → Scientist voices**, click the download button of each language you use, **Japanese** or **English**. The number of voices, size, version and source are shown before you do. One language is enough.
+2. Click a face to hear one fixed sentence in that voice, in each downloaded language.
 3. To give the voice to another agent, choose it under **Give to an agent…** below the faces. × returns to the automatic voice.
 
-These are invented synthetic voices. They do not reproduce the real scientists. Turning the switch off returns every agent to its usual voice. For the exact rules, see the playback models section under Technical details below.
+These are invented synthetic voices. They do not reproduce the real scientists. A language you have not downloaded keeps the usual voices. Turning the switch off returns every agent to its usual voice. For the exact rules, see the playback models section under Technical details below.
 
 ## Process speech on another computer
 
@@ -172,16 +172,19 @@ Node.js uses MIT and the licenses bundled with the distribution. Both languages 
 
 The longest matching scientist surname at the end of the recipient name selects the voice, ignoring any @ suffix. Edwin, Preston and Easton map to **yamato** in Japanese. Hadley and Harper map to **mio**. Unknown names use yamato and Preston. Demo keeps the same voices, except that an agent whose name it hides uses yamato and Preston. The gateway skips code blocks, passes each sentence through standard input and prepares one sentence ahead during playback. Sentences containing Japanese use 24 kHz mono audio.
 
-With the optional **scientist voices** (Japanese only), an agent whose name ends in a scientist's surname, such as `BoldDarwin`, speaks Japanese in the voice made for that scientist. Surnames without a voice and English keep the voices above. So does every agent when the model is missing or changed, or when it fails to speak. When a model is available, **Settings → Voice → Scientist voices** offers it, and shows the number of voices, size, version and source before you turn it on. Then click a face to hear one fixed sentence in that voice. This never opens the microphone, and nothing plays during voice input. A faded face has no voice yet. **Give to an agent…** below the faces assigns the voice to any running agent. Your choice comes before the agent's name; × returns to the automatic voice. It applies only to agents on this machine. If the model gets damaged, turn the switch on again to reinstall it. Turning the switch off returns every agent to the voices above.
+With the optional **scientist voices**, an agent whose name ends in a scientist's surname, such as `BoldDarwin`, speaks each downloaded language in the voice made for that scientist. Surnames without a voice and languages you have not downloaded keep the voices above. So does every agent when the model is missing or changed, or when it fails to speak. An update never downloads another language by itself. When a model is available, **Settings → Voice → Scientist voices** offers it, and shows the number of voices, size, version and source of each language before you download it. Then click a face to hear one fixed sentence in that voice, in each downloaded language. This never opens the microphone, and nothing plays during voice input. A faded face has no voice yet. **Give to an agent…** below the faces assigns the voice to any running agent. Your choice comes before the agent's name; × returns to the automatic voice. It applies only to agents on this machine. If a model gets damaged, its download button comes back. Click it to reinstall the model. Turning the switch off returns every agent to the voices above.
 
-The published model holds 50 voices in about 3.2 MB. It is downloaded once, when you turn the switch on, from the GitHub release [voices-scientists-v1](https://github.com/gyroid-eth/orrery/releases/tag/voices-scientists-v1). `NOTICE.txt` and the full Apache-2.0 text, `LICENSE.txt`, are kept beside it. To try another model on this machine, write `{"file": "/path/model.gguf", "size": 3100000, "sha256": "…", "voices": {"Darwin": "darwin"}}` in `~/.orrery/voice_scientists.json` and run `python3 bridge/voice_scientists.py install`. It is copied to `~/.cache/orrery/voice/scientists-*` only if its size and SHA-256 match, and is used the next time speech starts.
+The published Japanese model holds 50 voices in about 3.2 MB. It is downloaded once, when you click its download button, from the GitHub release [voices-scientists-v1](https://github.com/gyroid-eth/orrery/releases/tag/voices-scientists-v1). `NOTICE.txt` and the full Apache-2.0 text, `LICENSE.txt`, are kept beside it. To try another model on this machine, write `{"file": "/path/model.gguf", "size": 3100000, "sha256": "…", "voices": {"Darwin": "darwin"}}` in `~/.orrery/voice_scientists.json` and run `python3 bridge/voice_scientists.py install`. It is copied to `~/.cache/orrery/voice/scientists-*` only if its size and SHA-256 match, and is used the next time speech starts.
 
 These voices are invented and come from synthetic speech made with Qwen3-TTS. They do not reproduce the voices of the real scientists, and no endorsement by the scientists, their families or estates is implied.
+
+The English model and its 50 voices (about 42 MB) come from the GitHub release [voices-scientists-en-v1](https://github.com/gyroid-eth/orrery/releases/tag/voices-scientists-en-v1). They go to `~/.cache/orrery/voice/scientists-en-*` only if the size and SHA-256 match. This model has trouble with digits and long sentences, so ORRERY writes numbers out as words and reads sentences of more than 40 words in parts. It is Pocket TTS by Kyutai (`english_18m_2026-10`, CC BY 4.0). ORRERY stores it in half precision, leaves out the parts that copy a voice from a recording, and adds a voice for each scientist. `NOTICE.txt` beside the model gives the source, the changes and the uses that Kyutai prohibits.
 
 Close voice before removing folders under `~/.cache/orrery/voice/`.
 
 - **Legacy files only** — Remove the `irodori`, `irodori-speaker-v1`, `irodori-speaker-v2-*` and `speech-<platform>-0.2.0` folders shown as Installed under ⓘ. Upgrades leave them in place. If only the old voices are installed, the cockpit prompts you to install the new Japanese voices.
 - **Current playback** — Remove `chibi-tts`, `chibi-yomi`, `chibi-runtime-0.2.0`, `node-v22.23.4-<platform>`, `Phonon`, the five English voice folders named above and the listed `venv-Phonon-*` folder. You can keep the speech recognition model and environment.
+- **English scientist voices only** — Remove `scientists-en-*`. English returns to its usual voices.
 
 </details>
 

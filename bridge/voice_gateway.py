@@ -765,7 +765,7 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
                 root = Path.home() / ".cache" / "orrery" / "voice"
                 deadline = loop.time() + IDLE_SECONDS
                 import voice_scientists
-                scientists = await asyncio.to_thread(voice_scientists.names)
+                scientists = await asyncio.to_thread(voice_scientists.speakers)
                 # "marks": a client may send "mark:" and then gets "hearing".
                 await ws.send_json({"tts": "ready", "epoch": epoch, "scientists": scientists, "marks": True})
 

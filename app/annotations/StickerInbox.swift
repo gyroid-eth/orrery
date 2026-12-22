@@ -189,6 +189,7 @@ final class PendingStickers {
         let agent: String?
         let provider: String?
         var route: String?
+        var terminal: String?
         var unconfirmed: Bool?
     }
 
