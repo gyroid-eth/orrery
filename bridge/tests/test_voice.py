@@ -1453,8 +1453,9 @@ def test_language_and_noise(monkeypatch, tmp_path, profile):
         calls.append(kwargs)
         segments = [dict(text="UI", no_speech_prob=.95), dict(text="と", no_speech_prob=.1)]
         if profile == "MLX":
-            return {"segments": segments}
-        return [SimpleNamespace(**s) for s in segments], None
+            return {"segments": segments, "language": "ja"}
+        return ([SimpleNamespace(**s) for s in segments],
+                SimpleNamespace(language="ja", language_probability=1.0))
 
     fake = SimpleNamespace(transcribe=decode)
     monkeypatch.setitem(sys.modules, "mlx_whisper", fake)
@@ -1473,6 +1474,139 @@ def test_language_and_noise(monkeypatch, tmp_path, profile):
             else None  # Auto must not pass an English-only prompt that biases language detection.
         )
         assert calls[-1]["initial_prompt"] == expected
+
+
+@pytest.fixture(params=["MLX", "CUDA", "CPU-Light"])
+def auto_language(request, monkeypatch, tmp_path):
+    """Drive one recognizer with scripted detection and per-language decodes."""
+    import types
+    from types import SimpleNamespace
+
+    profile = request.param
+    monkeypatch.setattr(voice_profiles, "ROOT", tmp_path)
+    turn, calls = {}, []
+
+    def decode(samples, language=None, **kwargs):
+        calls.append((language, kwargs.get("temperature")))
+        used = language or turn["detected"]
+        text, logprob = turn["decodes"][used]
+        segment = dict(text=text, no_speech_prob=0.0, avg_logprob=logprob)
+        if profile == "MLX":
+            return {"segments": [segment], "language": used}
+        return iter([SimpleNamespace(**segment)]), SimpleNamespace(
+            language=used, language_probability=turn["probability"])
+
+    class Samples:
+        def astype(self, dtype):
+            return self
+
+        __truediv__ = astype
+
+    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(
+        frombuffer=lambda *a, **kw: Samples(), float32=float))
+    if profile == "MLX":
+        whisper = SimpleNamespace(
+            dims=SimpleNamespace(n_mels=128), parameters=lambda: {},
+            detect_language=lambda mel: (None, {turn["detected"]: turn["probability"], "xx": 0.01}))
+        core = SimpleNamespace(float16="fp16", eval=lambda _: None, clear_cache=lambda: None)
+        package = types.ModuleType("mlx_whisper")
+        package.transcribe = decode
+        for name, module in {
+            "mlx": SimpleNamespace(core=core), "mlx.core": core, "mlx_whisper": package,
+            "mlx_whisper.transcribe": SimpleNamespace(
+                ModelHolder=SimpleNamespace(model=whisper, get_model=lambda *a: None)),
+            "mlx_whisper.audio": SimpleNamespace(
+                N_FRAMES=3000, N_SAMPLES=480000, pad_or_trim=lambda mel, *a, **kw: mel,
+                log_mel_spectrogram=lambda *a, **kw: Samples()),
+        }.items():
+            monkeypatch.setitem(sys.modules, name, module)
+    else:
+        monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(
+            WhisperModel=lambda *a, **kw: SimpleNamespace(transcribe=decode)))
+    transcribe = voice_profiles.recognizer(profile, "whisper")
+
+    def say(detected, probability, decodes, voiced=23, language="auto"):
+        turn.update(detected=detected, probability=probability, decodes=decodes)
+        calls.clear()
+        return transcribe(tone(*[.1] * 25), language, voiced)
+
+    return SimpleNamespace(say=say, calls=calls, transcribe=transcribe, root=tmp_path)
+
+
+THANKS = {"en": ("Thank you.", -.75), "ja": ("ありがとう", -.53)}
+LONG_JA = ("ja", .99, {"ja": ("今の画面を確認してください", -.3)}, 130)
+
+
+def test_auto_brief_turn_uses_recent_language_when_it_fits_better(auto_language):
+    # A first brief turn has nothing to compare with.
+    assert auto_language.say("en", .36, THANKS) == "Thank you."
+    assert len(auto_language.calls) == 1
+    auto_language.say(*LONG_JA)
+    assert auto_language.say("en", .36, THANKS) == "ありがとう"
+    assert auto_language.calls[-1] == ("ja", 0.0)  # One greedy pass only.
+    assert len(auto_language.calls) == 2
+    # Brief turns never replace the reference, however sure they look.
+    assert auto_language.say("en", .98, {"en": ("Right?", -.6)}) == "Right?"
+    assert auto_language.say("en", .36, THANKS) == "ありがとう"
+
+
+@pytest.mark.parametrize("detected, probability, decodes, voiced, expected, passes", [
+    # Sure detection: no second decode, even if the other language scores well.
+    ("en", .65, THANKS, 23, "Thank you.", 1),
+    # Unsure, but English fits better.
+    ("en", .4, {"en": ("Stop.", -.43), "ja": ("ストック", -.71)}, 15, "Stop.", 2),
+    # A near tie goes to the recent language only when detection was a guess.
+    ("ta", .24, {"ta": ("அடிகதோ", -.55), "ja": ("ありがとう", -.59)}, 23, "ありがとう", 2),
+    ("ta", .24, {"ta": ("அடிகதோ", -.55), "ja": ("ありがとう", -.70)}, 23, "அடிகதோ", 2),
+    ("en", .51, {"en": ("Yeah.", -.576), "ja": ("や", -.58)}, 17, "Yeah.", 2),
+    # The other language gives no usable text.
+    ("en", .4, {"en": ("Stop.", -.9), "ja": ("すとっぷ", -1.7)}, 15, "Stop.", 2),
+    ("en", .4, {"en": ("Oh", -.9), "ja": ("ご視聴ありがとうございました", -.2)}, 5, "Oh", 2),
+    # A dropped sound does not get a second chance to become a sentence.
+    ("en", .4, {"en": ("Mmm", -1.9), "ja": ("うん", -.2)}, 15, "", 1),
+    # Long turns keep Whisper's own choice.
+    ("en", .4, THANKS, 50, "Thank you.", 1),
+    ("ja", .3, {"ja": ("うん", -.5)}, 12, "うん", 1),
+])
+def test_auto_weighs_the_detected_and_recent_language(
+        auto_language, detected, probability, decodes, voiced, expected, passes):
+    auto_language.say(*LONG_JA)
+    assert auto_language.say(detected, probability, decodes, voiced) == expected
+    assert len(auto_language.calls) == passes
+
+
+def test_auto_follows_a_long_switch_and_forgets_at_session_start(auto_language):
+    auto_language.say(*LONG_JA)
+    auto_language.say("en", .98, {"en": ("Now I have switched to English", -.3)}, 99)
+    assert auto_language.say("en", .36, THANKS) == "Thank you."
+    assert len(auto_language.calls) == 1
+
+    for restart in (auto_language.transcribe.load, auto_language.transcribe.unload):
+        auto_language.say(*LONG_JA)
+        restart()
+        assert auto_language.say("en", .36, THANKS) == "Thank you."
+        assert len(auto_language.calls) == 1
+
+
+def test_fixed_language_neither_retries_nor_sets_the_reference(auto_language):
+    auto_language.say(*LONG_JA, language="ja")
+    assert auto_language.say("en", .36, THANKS) == "Thank you."
+    assert len(auto_language.calls) == 1
+    auto_language.say(*LONG_JA)
+    assert auto_language.say("en", .36, THANKS, language="en") == "Thank you."
+    assert auto_language.calls == [("en", None)]
+
+
+def test_auto_capture_records_the_language_decision(auto_language):
+    capture = auto_language.root / "capture"
+    capture.mkdir(mode=0o700)
+    auto_language.say(*LONG_JA)
+    auto_language.say("en", .36, THANKS)
+    meta = json.loads(sorted(capture.glob("*.json"))[-1].read_text(encoding="utf-8"))
+    assert meta["text"] == meta["segments"][0]["text"] == "ありがとう"
+    assert (meta["detected_language"], meta["language_probability"]) == ("en", .36)
+    assert (meta["retry"]["language"], meta["retry"]["used"]) == ("ja", True)
+    assert meta["retry"]["segments"][0]["text"] == "Thank you."
 
 
 @pytest.mark.parametrize("suffix", ["", "。", ".", "．"])
@@ -3266,7 +3400,7 @@ def _mock_recognizer_modules(monkeypatch, profile, events):
         mlx_transcribe.ModelHolder = holder
         mlx_whisper = types.ModuleType("mlx_whisper")
         mlx_whisper.transcribe = lambda samples, path_or_hf_repo, **kw: {
-            "segments": [{"text": "ok", "no_speech_prob": 0.0}]}
+            "segments": [{"text": "ok", "no_speech_prob": 0.0}], "language": "en"}
         monkeypatch.setitem(sys.modules, "mlx", mlx_pkg)
         monkeypatch.setitem(sys.modules, "mlx.core", mlx_core)
         monkeypatch.setitem(sys.modules, "mlx_whisper", mlx_whisper)
@@ -3277,7 +3411,7 @@ def _mock_recognizer_modules(monkeypatch, profile, events):
                 events.append(("load", device, compute_type))
 
             def transcribe(self, samples, **kw):
-                return [types.SimpleNamespace(text="ok", no_speech_prob=0.0)], None
+                return [types.SimpleNamespace(text="ok", no_speech_prob=0.0)], types.SimpleNamespace(language="ja", language_probability=1.0)
 
         fw = types.ModuleType("faster_whisper")
         fw.WhisperModel = FakeModel
@@ -3831,7 +3965,7 @@ def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
 
         def transcribe(self, samples, **kwargs):
             calls.append(("whisper", kwargs.get("language")))
-            return [fake_seg], None
+            return [fake_seg], types.SimpleNamespace(language="ja", language_probability=1.0)
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeWhisper))
     transcribe_missing = voice_profiles.recognizer("CPU-Light", "auto")
@@ -3914,7 +4048,8 @@ def test_voice_model_matrix(tmp_path, monkeypatch, profile, choice, language):
     if profile == "MLX":
         monkeypatch.setitem(sys.modules, "mlx_whisper", types.SimpleNamespace(
             transcribe=lambda *a, **kw: (calls.append(("whisper", kw.get("language")))
-                                         or {"segments": [{"text": "whisper", "no_speech_prob": 0.0}]})))
+                                         or {"segments": [{"text": "whisper", "no_speech_prob": 0.0}],
+                                             "language": "ja"})))
     else:
         class FakeWhisper:
             def __init__(self, *args, **kwargs):
@@ -3922,7 +4057,7 @@ def test_voice_model_matrix(tmp_path, monkeypatch, profile, choice, language):
 
             def transcribe(self, samples, **kwargs):
                 calls.append(("whisper", kwargs.get("language")))
-                return [types.SimpleNamespace(text="whisper", no_speech_prob=0.0)], None
+                return [types.SimpleNamespace(text="whisper", no_speech_prob=0.0)], types.SimpleNamespace(language="ja", language_probability=1.0)
 
         monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeWhisper))
 
@@ -4371,7 +4506,8 @@ def fake_mlx_recognizer(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(
         frombuffer=lambda *a, **kw: FakeSamples(), float32=float))
     monkeypatch.setitem(sys.modules, "mlx_whisper", SimpleNamespace(
-        transcribe=lambda *a, **kw: {"segments": [{"text": "こんにちは", "no_speech_prob": 0.0}]}))
+        transcribe=lambda *a, **kw: {
+            "segments": [{"text": "こんにちは", "no_speech_prob": 0.0}], "language": "ja"}))
     return tmp_path
 
 

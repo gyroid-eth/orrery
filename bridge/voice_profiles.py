@@ -332,6 +332,23 @@ def transcript(segments, voiced):
     return text, dropped
 
 
+# Language detection is unreliable under one second of voice. Short Japanese
+# replies scored 0.24-0.60 for a wrong language. Clear short English scored
+# 0.77 or more, and noisy English that a retry would spoil scored 0.65-0.69.
+BRIEF_VOICED = 50
+SURE_LANGUAGE = 0.6
+# Below this the detected language is a guess (CUDA heard "ありがとう" as Tamil
+# at 0.24), so a near tie goes to the recent language.
+GUESSED_LANGUAGE = 0.3
+NEAR_TIE = 0.1
+
+
+def confidence(segments):
+    """The weakest segment score, or -inf when nothing was decoded."""
+    return min((float("-inf") if segment["avg_logprob"] is None else segment["avg_logprob"]
+                for segment in segments), default=float("-inf"))
+
+
 def use_kanaria(profile, model_choice, language):
     return language == "ja" and model_choice != "whisper"
 
@@ -433,9 +450,23 @@ def recognizer(profile, model_choice="auto"):
             gc.collect()
             mx.clear_cache()
 
-        def recognize(samples, options):
+        def recognize(samples, options, score=False):
+            probability = None
+            if score:
+                # transcribe() hides the probability. Passing the language on
+                # skips its own detection, so this adds no encoder pass.
+                import mlx.core as mx
+                from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
+                from mlx_whisper.transcribe import ModelHolder
+                load()
+                whisper = ModelHolder.model
+                mel = log_mel_spectrogram(samples, n_mels=whisper.dims.n_mels, padding=N_SAMPLES)
+                _, scores = whisper.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16))
+                language = max(scores, key=scores.get)
+                probability = scores[language]
+                options = dict(options, language=language)
             result = mlx_whisper.transcribe(samples, path_or_hf_repo=str(ROOT / profile), **options)
-            return result["segments"]
+            return result["segments"], result["language"], probability
     else:
         from faster_whisper import WhisperModel
         gpu = profile == "CUDA"
@@ -450,16 +481,18 @@ def recognizer(profile, model_choice="auto"):
             holder[0] = None
             gc.collect()
 
-        def recognize(samples, options):
+        def recognize(samples, options, score=False):
             load()
-            segments, _ = holder[0].transcribe(samples, beam_size=1, vad_filter=True,
-                                               vad_parameters={"min_speech_duration_ms": 60}, **options)
-            return segments
+            segments, info = holder[0].transcribe(samples, beam_size=1, vad_filter=True,
+                                                  vad_parameters={"min_speech_duration_ms": 60}, **options)
+            return segments, info.language, info.language_probability
 
     kanaria = None
+    # Language of the last long Auto turn in this session.
+    recent = None
 
     def transcribe(pcm, language, voiced):
-        nonlocal kanaria
+        nonlocal kanaria, recent
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
         if use_kanaria(profile, model_choice, language) and kanaria is not False:
             if not samples.any():
@@ -476,24 +509,49 @@ def recognizer(profile, model_choice="auto"):
                               text, engine="kanaria", profile=profile)
                 return text
         options = recognition_options(language, voiced)
+        extra = {}
         if faint(pcm, voiced):
             # Skip decoding too: retries on noise would delay the next real turn.
             segments, text, dropped = [], "", ["faint"]
         else:
-            segments = decoded(recognize(samples, options))
+            brief = voiced < BRIEF_VOICED
+            score = language == "auto" and brief and recent is not None
+            found, detected, probability = recognize(samples, options, score)
+            segments = decoded(found)
             text, dropped = transcript(segments, voiced)
+            if language == "auto":
+                extra = {"detected_language": detected, "language_probability": probability}
+                if score and text and detected != recent and probability < SURE_LANGUAGE:
+                    # Let the audio decide: the recent language has to fit
+                    # better, or about as well as a mere guess. One greedy pass bounds the added delay.
+                    retry = decoded(recognize(samples, dict(options, language=recent, temperature=0.0))[0])
+                    retry_text, retry_dropped = transcript(retry, voiced)
+                    margin = NEAR_TIE if probability < GUESSED_LANGUAGE else 0.0
+                    use_retry = bool(retry_text) and confidence(retry) + margin > confidence(segments)
+                    extra["retry"] = {"language": recent, "used": use_retry, "segments": segments if use_retry else retry}
+                    if use_retry:
+                        segments, text, dropped = retry, retry_text, retry_dropped
+                elif not brief and text:
+                    recent = detected
         _save_capture(pcm, language, voiced, options, text, engine="whisper", profile=profile,
-                      dropped=dropped, segments=segments)
+                      dropped=dropped, segments=segments, **extra)
         return text
 
+    def start_session():
+        # The gateway sends "warm" once per session, also to a reused worker.
+        nonlocal recent
+        recent = None
+        load()
+
     def unload_all():
-        nonlocal kanaria
+        nonlocal kanaria, recent
+        recent = None
         if callable(getattr(kanaria, "close", None)):
             kanaria.close()
         kanaria = None
         unload()
 
-    transcribe.load = load
+    transcribe.load = start_session
     transcribe.unload = unload_all
     return transcribe
 

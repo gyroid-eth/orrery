@@ -16,6 +16,8 @@
 
 If recognition picks the wrong language, change **Auto** (automatic detection) in the composer to **JA** (Japanese) or **EN** (English). Changes while speaking apply to the next utterance. The selection is synced with cockpit preferences and also used as the default for phone dictation when no language is specified (**Auto** if unset).
 
+When **Auto** is unsure about a reply with under a second of speech, it also tries the language of your last longer utterance in the same voice session and keeps the better fit. If your first utterance is short, there is no earlier language to compare, so it may still pick the wrong one.
+
 ## Hear replies aloud
 
 **Automatic sending includes recognition errors and nearby conversations.** Demo masks only the screen. Anyone nearby can hear the original reply, so use headphones if needed.
