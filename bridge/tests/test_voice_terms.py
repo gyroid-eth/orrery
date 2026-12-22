@@ -154,3 +154,40 @@ def test_spelled_acronyms(text, fixed):
 def test_a_spelled_acronym_needs_no_second_listen(fake_mlx_recognizer, monkeypatch):
     result, calls, meta = run(monkeypatch, fake_mlx_recognizer, "x", text="三千九十のユーアイ")
     assert result == meta["corrected_text"] == "3090のUI" and calls == []
+
+
+@pytest.mark.parametrize("text, fixed", [
+    ("古才類似度を計算する", "コサイン類似度を計算する"), ("二つの湖際類似度", "二つのコサイン類似度"),
+    ("コサイ類似度とコサイン類似度", "コサイン類似度とコサイン類似度"),
+    # Other similarities, and the same sounds elsewhere.
+    ("文字列類似度と画像類似度", None), ("国際類似度調査", None), ("最類似度", None),
+    ("個祭りの準備", None), ("小細工をしない", None), ("古細菌の類似度", None),
+])
+def test_cosine_similarity(text, fixed):
+    assert voice_terms.spelled(text) == (fixed or text)
+
+
+def own(home, terms):
+    path = home / ".orrery" / "voice_terms.json"
+    path.write_text(json.dumps(terms))
+    path.chmod(0o600)
+    return voice_terms.load()
+
+
+def test_own_terms_may_be_japanese(home):
+    terms = own(home, {"ノード": ["濃度"], "細胞骨格": ["再訪骨格"], "微小管": ["微小感"], "ノ": ["脳"], "語 句": ["ゴク"], "・": ["てん"]})
+    assert {*terms} - {*voice_terms.TERMS} == {"ノード", "細胞骨格", "微小管"}
+
+
+@pytest.mark.parametrize("text, heard, fixed", [
+    ("赤い濃度を消す", "赤いノードを消す。", "赤いノードを消す"),
+    ("濃度の濃度を測る", "ノードの濃度を測る", None),  # Both were said, so nobody knows which is which.
+    ("塩の濃度を測る", "塩の濃度を測る", None),
+    ("濃度を測る", "アノードを測る", None),
+    # A misheard word that is also a part of the term.
+    ("ノードを消す", "ノードを消す", None), ("ノーを消す", "ノードを消す", "ノードを消す"),
+])
+def test_own_terms_need_whisper(home, text, heard, fixed):
+    terms = own(home, {"ノード": ["濃度", "ノー"]})
+    assert bool(voice_terms.suspicious(text, terms)) == (text != "ノードを消す")
+    assert voice_terms.confirm(text, heard, terms) == (fixed or text)
