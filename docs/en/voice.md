@@ -164,6 +164,8 @@ Converse follows the center pane: changing panes changes who you talk to, and re
 
 If you press **Enter** right after speaking in Dictation, the prompt waits for your last words and is then sent once. `Finishing` appears meanwhile. The draft stays unsent if recognition takes more than 6 seconds, if the recipient changes or if you edit the text. Without new speech, Enter sends at once.
 
+Once dictated text is in the prompt, **Enter** sends it even while the terminal, the Reader or the agent list is selected. Enter keeps its usual meaning if you click or type in the terminal after the text arrives, while another field such as a search box is selected, or while a dialog or menu is open. Speaking again lets Enter send once more.
+
 Kanaria can mistake an acronym for an ordinary Japanese word, such as 友愛 or 祝い for "UI". On MLX and CUDA, only sentences with such a word go to Whisper for a second listen. If Whisper hears the acronym, that word alone is corrected. Kanaria's text stays when Whisper hears the same word, when the two sentences differ a lot, or when Whisper fails. In tests on Apple Silicon, a second listen added 0.6 to 2 seconds.
 
 Characters that only sound like コサイ, directly before 類似度 (similarity), become コサイン (cosine).

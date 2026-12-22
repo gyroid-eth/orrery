@@ -611,6 +611,48 @@
     promptInput.addEventListener?.('beforeinput',()=>dropHeld(live,'You kept editing'));
   }
 
+  // Dictated text can arrive while the focus is elsewhere, and the focus stays
+  // there. The next plain Enter sends it, as if pressed in the editor. Using a
+  // terminal or another field after the text arrived gives Enter back to it.
+  let dictated=null;
+  const TERMINALS='.xterm,.remote-terminal-output';
+  const FIELDS='input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+  const DIALOGS='.overlay,dialog,[popover],[role="dialog"],[role="menu"],[role="listbox"],.sendguard,.prompt-send-menu';
+
+  function dictatedPointer(event){
+    if(!dictated||event.target===promptInput)return;
+    if(event.target?.closest?.(TERMINALS+','+FIELDS+','+DIALOGS+',.reader-approval'))dictated=null;
+    else dictated.pointer=event.target;
+  }
+
+  function dictatedKey(event){
+    if(!dictated)return false;
+    const {target,key}=event;
+    // Once it is sent, what the person types next is not dictation.
+    if(target===promptInput){
+      if(key==='Enter'||!promptInput.value)dictated=null;
+      return false;
+    }
+    if(event.metaKey||['Shift','Control','Alt','Meta','CapsLock'].includes(key))return false;
+    if(!live||live.talk||live.target||live.startupTarget||!promptInput.value.trim()||!promptInput.getClientRects().length){
+      dictated=null;
+      return false;
+    }
+    const page=!target||target===document.body||target===document.documentElement||target===document;
+    if(key!=='Enter'||event.shiftKey||event.ctrlKey||event.altKey||event.isComposing||event.keyCode===229){
+      if(!page&&!target.closest?.('.conversation-panel'))dictated=null;
+      return false;
+    }
+    if(event.repeat||document.querySelector('.overlay.on'))return false;
+    if(!page&&!target.closest(TERMINALS)&&(target.closest(FIELDS+','+DIALOGS)||
+       // A control that took the focus since then is asking for this Enter.
+       target!==dictated.focus&&!target.contains(dictated.pointer??null)))return false;
+    event.preventDefault();event.stopImmediatePropagation();
+    promptInput.focus({preventScroll:true});
+    promptInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));
+    return true;
+  }
+
   function boundary(session,event,captured=false){
     dropHeld(session,'Voice mode changed');
     session.unsettled=false;
@@ -1419,6 +1461,7 @@
       const space=/[a-z0-9]$/i.test(draft)&&/^[a-z0-9]/i.test(text);
       promptInput.value=draft+(space?' ':'')+text;
       promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+      dictated={focus:document.activeElement};
       show(session,session.held?'Finishing':'Listening');
       return;
     }
@@ -1839,7 +1882,9 @@
     else close();
   };
   dock.onclick=event=>{if(live&&!event.target?.closest?.('#voicePicker,#voiceDetails,#voiceInfo,#voiceNow,#voiceNext'))interrupt(live);};
+  window.addEventListener('pointerdown',dictatedPointer,true);
   window.addEventListener('keydown',event=>{
+    if(dictatedKey(event))return;
     if(event.key==='Escape'&&event.target?.closest?.('.conversation-voice-source[aria-expanded=true]'))return;
     if(event.key==='Escape'&&(event.isComposing||event.keyCode===229||
        (event.target&&event.target===promptInput&&promptComposing)))return;
