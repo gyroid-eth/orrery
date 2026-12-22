@@ -32,3 +32,53 @@ def test_older_notification_without_origin_and_system_reminder(tmp_path):
     assert [e['role'] for e in events] == ['system', 'system']
     assert events[1]['text'] == 'System notice'
     assert events[1]['system_detail'] == 'Generated reminder'
+
+
+def queued_records(text, *, human=False):
+    mode, origin = ('prompt', 'human') if human else ('task-notification', 'task-notification')
+    base = dict(sessionId='fixture-session', timestamp='2026-11-04T07:00:00Z')
+    receipt = dict(base, type='queue-operation', content=text)
+    return [dict(receipt, operation='enqueue'),
+            dict(receipt, operation='remove', reason='absorbed_mid_turn',
+                 deliveryId='delivery', commandUuid='source'),
+            dict(base, type='attachment', attachment=dict(
+                type='queued_command', commandMode=mode, origin=dict(kind=origin),
+                prompt=text, delivery_id='delivery', source_uuid='source'))]
+
+
+def test_mid_turn_notice_has_one_canonical_event_and_a_replaceable_receipt(tmp_path):
+    path = tmp_path / 'fixture.jsonl'
+    records = queued_records(NOTICE)
+    path.write_bytes(line(claude('assistant', '')) + b''.join(map(line, records)))
+    result = page(row(path, 'claude-code'))
+    event, = result['events']
+    receipt, = result['queue_events']
+    assert receipt['queue_fallback'] and event['queue_attachment']
+    assert receipt['queue_delivery'] == event['queue_delivery']
+    for item in (event, receipt):
+        assert item['kind'] == item['role'] == 'system'
+        assert item['text'] == 'Background task completed · check'
+        assert 'Status: completed' in item['system_detail']
+        assert '<task-notification>' not in str(item)
+    assert page(row(path, 'claude-code'), after=receipt['cursor_after'])['events'] == [event]
+
+
+def test_failed_notice_and_human_literals_while_working(tmp_path):
+    path = tmp_path / 'fixture.jsonl'
+    failed = NOTICE.replace('completed', 'failed')
+    path.write_bytes(line(claude('assistant', '')) + b''.join(map(line, queued_records(failed))))
+    result = page(row(path, 'claude-code'))
+    for item in result['events'] + result['queue_events']:
+        assert item['task_failed'] and item['text'] == 'Background task failed · check'
+    for text in ('Continue please', '<task-notification> is a tag', NOTICE):
+        records = queued_records(text, human=True)
+        for record in records[:2]:
+            record['origin'] = dict(kind='human')
+        path.write_bytes(line(claude('assistant', '')) + b''.join(map(line, records)))
+        result = page(row(path, 'claude-code'))
+        event, = result['events']
+        enqueue, receipt = result['queue_events']
+        assert enqueue['kind'] == 'queue_enqueue'
+        assert receipt['role'] == event['role'] == 'user'
+        assert receipt['text'] == event['text'] == text
+        assert receipt['queue_delivery'] == event['queue_delivery']

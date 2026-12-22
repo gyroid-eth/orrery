@@ -1522,6 +1522,7 @@
       if(event.step_turn){article.hidden=true;return article;}
       if(event.kind==='system'){
         const toggle=document.createElement('button');toggle.type='button';toggle.className='conversation-system-toggle';toggle.setAttribute('aria-expanded','false');
+        if(event.task_failed===true)toggle.classList.add('is-failed');
         const arrow=document.createElement('span');arrow.className='conversation-tool-arrow';arrow.innerHTML=root.OrreryIcons?.markup('chevron-right')||'▸';arrow.setAttribute('aria-hidden','true');
         const label=document.createElement('span');label.textContent=event.text;toggle.append(arrow,label);
         const detail=document.createElement('div');detail.className='conversation-system-detail';detail.hidden=true;
