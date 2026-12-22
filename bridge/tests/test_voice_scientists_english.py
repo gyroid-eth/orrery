@@ -61,7 +61,8 @@ def publish(home, monkeypatch, files=FILES, extra=None):
     monkeypatch.setattr(voice_files.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(raw))
 
 
-def test_nothing_is_offered_before_it_is_published(home):
+def test_nothing_is_offered_before_it_is_published(home, monkeypatch):
+    monkeypatch.setattr(english, "PACK", None)
     assert english.pack() is None and english.find("Darwin") is None
     with pytest.raises(ValueError):
         english.install(cache)

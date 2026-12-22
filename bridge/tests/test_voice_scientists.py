@@ -25,6 +25,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(cache, "ROOT", tmp_path / "voice")
     monkeypatch.setattr(scientists, "PACK", PACK)
+    monkeypatch.setattr(scientists.english, "PACK", None)
     monkeypatch.setattr(scientists, "_checked", {})
     monkeypatch.setattr(voice_files.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(MODEL))
     return tmp_path
@@ -117,11 +118,12 @@ def test_an_invalid_local_model_keeps_the_usual_voices(home, changes):
     assert scientists.names() == []
 
 
-def test_every_portrait_has_one_voice():
+def test_every_portrait_has_one_voice(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
     portraits = Path(__file__).resolve().parents[2] / "assets" / "portraits_px"
     assert scientists.SCIENTISTS == sorted(path.stem for path in portraits.glob("*.png"))
-    assert scientists.PACK is None or scientists.PACK["voices"] == {
-        name: name.lower() for name in scientists.SCIENTISTS}
+    assert scientists.PACK["voices"] == {name: name.lower() for name in scientists.SCIENTISTS}
+    assert scientists.english.pack()["voices"] == scientists.SCIENTISTS
 
 
 def test_no_model_is_offered_yet(home, monkeypatch):

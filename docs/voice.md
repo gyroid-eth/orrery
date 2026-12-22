@@ -178,7 +178,7 @@ Node.js は MIT と同梱の各ライセンスに従います。日英合計は�
 
 この音声は Qwen3-TTS で作った架空の合成音声をもとにしています。実在の科学者の声を再現したものではなく、本人や遺族、関係者の承認や推薦を示すものでもありません。
 
-英語の 50 人分のモデルと声（約 42 MB）は、容量と SHA-256 が合ったときだけ `~/.cache/orrery/voice/scientists-en-*` に入ります。このモデルは数字と長い文が苦手なため、数字は英単語に直し、40 語を超える文は区切って読みます。モデルは Kyutai の Pocket TTS（`english_18m_2026-10`、CC BY 4.0）です。値を半分の精度で保存し、録音から声を写し取る部分を外し、科学者ごとの声を足しました。出典、変更点、Kyutai が禁じている使い方は、モデルの横の `NOTICE.txt` にあります。
+英語の 50 人分のモデルと声（約 42 MB）は、GitHub Release の [voices-scientists-en-v1](https://github.com/gyroid-eth/orrery/releases/tag/voices-scientists-en-v1) から取得します。容量と SHA-256 が合ったときだけ `~/.cache/orrery/voice/scientists-en-*` に入ります。このモデルは数字と長い文が苦手なため、数字は英単語に直し、40 語を超える文は区切って読みます。モデルは Kyutai の Pocket TTS（`english_18m_2026-10`、CC BY 4.0）です。値を半分の精度で保存し、録音から声を写し取る部分を外し、科学者ごとの声を足しました。出典、変更点、Kyutai が禁じている使い方は、モデルの横の `NOTICE.txt` にあります。
 
 削除する前に音声を終了してください。`~/.cache/orrery/voice/` 内で、目的に合わせて次のフォルダだけを削除します。
 

@@ -15,6 +15,7 @@ import tempfile
 import wave
 
 import voice_files
+from voice_files import SCIENTISTS
 import voice_scientists_english as english
 
 try:
@@ -22,15 +23,6 @@ try:
 except ImportError:  # The command line needs no web server.
     web = None
 
-# Everyone the published model speaks for. Its voices are the names in lower case.
-SCIENTISTS = """
-    Archimedes Arrhenius Bell Bohr Boltzmann Bose Copernicus Curie Darwin
-    Dirac Edison Einstein Euler Fabre Faraday Fermi Feynman Franklin Galileo
-    Gauss Goodall Guericke Hooke Hopper Hubble Kepler Koch Lamarr Langmuir
-    Lavoisier Leeuwenhoek Linnaeus Lovelace Maxwell Mendel Mendeleev Newton
-    Noether Ostwald Pascal Pasteur Pauling Planck Ramanujan Somerville Tesla
-    Turing Vesalius Watt Yukawa
-""".split()
 # The published model. A new model changes only this.
 PACK = {
     "url": "https://github.com/gyroid-eth/orrery/releases/download/voices-scientists-v1/voices.gguf",

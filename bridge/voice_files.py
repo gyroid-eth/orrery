@@ -9,6 +9,15 @@ import tempfile
 import urllib.request
 
 MAX_JSON_BYTES = 64_000
+# Everyone the published models speak for.
+SCIENTISTS = """
+    Archimedes Arrhenius Bell Bohr Boltzmann Bose Copernicus Curie Darwin
+    Dirac Edison Einstein Euler Fabre Faraday Fermi Feynman Franklin Galileo
+    Gauss Goodall Guericke Hooke Hopper Hubble Kepler Koch Lamarr Langmuir
+    Lavoisier Leeuwenhoek Linnaeus Lovelace Maxwell Mendel Mendeleev Newton
+    Noether Ostwald Pascal Pasteur Pauling Planck Ramanujan Somerville Tesla
+    Turing Vesalius Watt Yukawa
+""".split()
 
 
 def check(path, directory=False):

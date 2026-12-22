@@ -178,7 +178,7 @@ The published Japanese model holds 50 voices in about 3.2 MB. It is downloaded o
 
 These voices are invented and come from synthetic speech made with Qwen3-TTS. They do not reproduce the voices of the real scientists, and no endorsement by the scientists, their families or estates is implied.
 
-The English model and its 50 voices (about 42 MB) go to `~/.cache/orrery/voice/scientists-en-*` only if the size and SHA-256 match. This model has trouble with digits and long sentences, so ORRERY writes numbers out as words and reads sentences of more than 40 words in parts. It is Pocket TTS by Kyutai (`english_18m_2026-10`, CC BY 4.0). ORRERY stores it in half precision, leaves out the parts that copy a voice from a recording, and adds a voice for each scientist. `NOTICE.txt` beside the model gives the source, the changes and the uses that Kyutai prohibits.
+The English model and its 50 voices (about 42 MB) come from the GitHub release [voices-scientists-en-v1](https://github.com/gyroid-eth/orrery/releases/tag/voices-scientists-en-v1). They go to `~/.cache/orrery/voice/scientists-en-*` only if the size and SHA-256 match. This model has trouble with digits and long sentences, so ORRERY writes numbers out as words and reads sentences of more than 40 words in parts. It is Pocket TTS by Kyutai (`english_18m_2026-10`, CC BY 4.0). ORRERY stores it in half precision, leaves out the parts that copy a voice from a recording, and adds a voice for each scientist. `NOTICE.txt` beside the model gives the source, the changes and the uses that Kyutai prohibits.
 
 Close voice before removing folders under `~/.cache/orrery/voice/`.
 

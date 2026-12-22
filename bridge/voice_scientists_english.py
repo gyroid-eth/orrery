@@ -14,9 +14,15 @@ import tempfile
 
 import voice_files
 
-# The published archive: url, size, sha256, tree, version and voices. A new one
-# changes only this. Nothing is offered until it is published.
-PACK = None
+# The published archive. A new one changes only this.
+PACK = {
+    "url": "https://github.com/gyroid-eth/orrery/releases/download/voices-scientists-en-v1/scientists-en-v1.tar",
+    "size": 42_342_400,
+    "sha256": "6cdd9b5f40505a2cf13c67047afbd81b98a69bd96693ba43a18926e24a5b4704",
+    "tree": "76ed09b3a6206591ae21c7b3989d1b378e62c6e90dd99e17b931a1c39ea4bca8",
+    "version": "1.0.0",
+    "voices": voice_files.SCIENTISTS,
+}
 # An archive on this machine instead: {"file": "/path/english.tar", "size": 1, ...}
 USER_FILE = Path("~/.orrery/voice_scientists_english.json")
 MAX_BYTES = 128_000_000
