@@ -150,9 +150,11 @@ On This machine, click ⓘ before installation or during use to check locations 
 | CPU-Light | `Systran/faster-whisper-small` · `536b0662742c02347bc0e980a01041f333bce120` | 0.486 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6` |
 | Kanaria (JA) | `Parakeet-Inc/kanaria` · `3aa46a13011f357e7acb029e1ab0b4fa0986036a` | 0.287 GB | Apache-2.0 (ModernBERT-Ja-70M: MIT) | `sherpa-onnx==2.0.4`, `numpy==2.2.6` |
 
-On all profiles (MLX, CUDA and CPU-Light), the default (`Auto`) model uses Kanaria (q8, `sherpa-onnx`) in a private `venv-Kanaria-*` environment (about 350 MB) whenever the recognition language is **JA**. English acronyms are written in katakana and numbers in kanji numerals. **EN** and **Auto** continue to use each profile’s Whisper model, and switching applies from the next utterance (a 1.5 s continuation keeps the original language). On the first **JA** turn without Kanaria, setup offers an optional install (about 350 MB; **Skip & use Whisper** declines and remembers the choice). If Kanaria is missing, invalid or fails, recognition falls back immediately to the profile’s Whisper model without downloading.
+On all profiles (MLX, CUDA and CPU-Light), the default (`Auto`) model uses Kanaria (q8, `sherpa-onnx`) in a private `venv-Kanaria-*` environment (about 350 MB) whenever the recognition language is **JA**. Most English acronyms are written in katakana and numbers in kanji numerals. **EN** and **Auto** continue to use each profile’s Whisper model, and switching applies from the next utterance (a 1.5 s continuation keeps the original language). On the first **JA** turn without Kanaria, setup offers an optional install (about 350 MB; **Skip & use Whisper** declines and remembers the choice). If Kanaria is missing, invalid or fails, recognition falls back immediately to the profile’s Whisper model without downloading.
 
 In **Settings → Voice → Voice recognition model**, choose `Auto` (default), `Whisper` or `Kanaria (JA)` (saved per browser, This machine only; disabled on remote peers, which use Auto). Choose `Whisper` to keep using Whisper for **JA** as well.
+
+Acronyms spelled in katakana, such as ユーアイ, are written as "UI". This covers UI, LLM, WSL, GPU, CPU, URL, API, CLI, MCP, CSS, TTS and PDF.
 
 A number that Kanaria writes as 三千九十 becomes 3090. This covers only numbers with thousands and something below them. Round numbers such as 三千, and numbers with 万 or above, stay as they are.
 

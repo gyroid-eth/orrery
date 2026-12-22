@@ -137,3 +137,20 @@ def test_whisper_text_keeps_its_numbers(fake_mlx_recognizer, monkeypatch):
     monkeypatch.setattr(sys.modules["mlx_whisper"], "transcribe", lambda *_args, **_options: {
         "segments": [{"text": "三千九十です", "no_speech_prob": 0.0}], "language": "ja"})
     assert voice_profiles.recognizer("MLX", "whisper")(PCM, "ja", 60) == "三千九十です"
+
+
+@pytest.mark.parametrize("text, fixed", [
+    ("右上のユーアイを隠す", "右上のUIを隠す"), ("ダブルエスエルを再起動", "WSLを再起動"),
+    ("ユーアールエルとエーピーアイ", "URLとAPI"), ("軽いエルエルエム", "軽いLLM"),
+    ("ユーアイランドに行く", "ユーアイランドに行く"), ("自己ピーアールとシーアイ", "自己ピーアールとシーアイ"),
+    ("ローカルエルエルエムサーバー", "ローカルLLMサーバー"), ("ユーアイデザインとユーアイコンポーネント", "UIデザインとUIコンポーネント"),
+    ("ジーユーアイ", "ジーユーアイ"), ("ユーアイディー", "ユーアイディー"), ("ユーアイコンを押す", "ユーアイコンを押す"),
+    ("ブイエルエルエム", "ブイエルエルエム"),
+])
+def test_spelled_acronyms(text, fixed):
+    assert voice_terms.spelled(text) == fixed
+
+
+def test_a_spelled_acronym_needs_no_second_listen(fake_mlx_recognizer, monkeypatch):
+    result, calls, meta = run(monkeypatch, fake_mlx_recognizer, "x", text="三千九十のユーアイ")
+    assert result == meta["corrected_text"] == "3090のUI" and calls == []

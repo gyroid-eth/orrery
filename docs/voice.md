@@ -150,9 +150,11 @@ This machine では導入前や利用中に ⓘ で保存先と固定版を確�
 | CPU-Light | `Systran/faster-whisper-small` · `536b0662742c02347bc0e980a01041f333bce120` | 0.486 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6` |
 | Kanaria (JA) | `Parakeet-Inc/kanaria` · `3aa46a13011f357e7acb029e1ab0b4fa0986036a` | 0.287 GB | Apache-2.0 (ModernBERT-Ja-70M: MIT) | `sherpa-onnx==2.0.4`, `numpy==2.2.6` |
 
-全プロファイル（MLX・CUDA・CPU-Light）で、既定（`Auto`）のまま言語を **JA** にすると Kanaria（q8・`sherpa-onnx`）を専用環境 `venv-Kanaria-*`（約 350 MB）で動かします。英語の略語はカタカナ、数字は漢数字になります。**EN** と **Auto** は各プロファイルの Whisper のままで、切替は次の独立発話から反映されます（未完文の 1.5 秒結合中は元の言語を維持）。Kanaria が未導入なら初回 **JA** 時に導入確認（約 350 MB、`Skip & use Whisper` で辞退可・記録して再通知を抑止）が出て、欠損・不正・失敗した場合は取得を試みず各プロファイルの Whisper に自動で戻ります。
+全プロファイル（MLX・CUDA・CPU-Light）で、既定（`Auto`）のまま言語を **JA** にすると Kanaria（q8・`sherpa-onnx`）を専用環境 `venv-Kanaria-*`（約 350 MB）で動かします。英語の略語の多くはカタカナ、数字は漢数字になります。**EN** と **Auto** は各プロファイルの Whisper のままで、切替は次の独立発話から反映されます（未完文の 1.5 秒結合中は元の言語を維持）。Kanaria が未導入なら初回 **JA** 時に導入確認（約 350 MB、`Skip & use Whisper` で辞退可・記録して再通知を抑止）が出て、欠損・不正・失敗した場合は取得を試みず各プロファイルの Whisper に自動で戻ります。
 
 **Settings → Voice → Voice recognition model** で `Auto`（既定）／`Whisper`／`Kanaria (JA)` を選べます（ブラウザに保存、This machine のみ有効。別機械では無効化され Auto）。Whisper に戻したい場合は `Whisper` を選びます。
+
+「ユーアイ」「エルエルエム」のようにカタカナで書かれた略語は、「UI」「LLM」に直します。対象は UI、LLM、WSL、GPU、CPU、URL、API、CLI、MCP、CSS、TTS、PDF です。
 
 Kanaria が書いた「三千九十」のような数は、「3090」に直します。千の位があり、その下にも位が続く数だけが対象です。「三千」や、万より大きい数はそのままです。
 

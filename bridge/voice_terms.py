@@ -1,4 +1,4 @@
-"""Fixes for what Kanaria writes: misheard acronyms and model numbers. Text only, no model.
+"""Fixes for what Kanaria writes: acronyms and model numbers. Text only, no model.
 
 A suspicious word alone proves nothing, because people do say 祝い and 用意.
 Whisper hears the same audio again and has to confirm the acronym.
@@ -106,3 +106,25 @@ def digits(text):
         return str(1000 * _DIGIT.get(thousands, 1) + (100 * _DIGIT.get(hundreds, 1) if has_hundreds else 0)
                    + (10 * _DIGIT.get(tens, 1) if has_tens else 0) + _DIGIT.get(ones, 0))
     return _THOUSANDS.sub(number, text)
+
+
+# Acronyms spelled out in katakana. No ordinary word sounds like these, so they
+# need no second listen. ピーアール, シーアイ and エーアイ are left out: the first
+# is also an ordinary word, and the others are short enough to be part of names.
+SPELLED = {
+    "ユーアイ": "UI", "エルエルエム": "LLM", "ダブリューエスエル": "WSL", "ダブルエスエル": "WSL",
+    "ジーピーユー": "GPU", "シーピーユー": "CPU", "ユーアールエル": "URL", "エーピーアイ": "API",
+    "シーエルアイ": "CLI", "エムシーピー": "MCP", "シーエスエス": "CSS", "ティーティーエス": "TTS",
+    "ピーディーエフ": "PDF",
+}
+# Kanaria joins words, as in ローカルエルエルエム, so the long ones match anywhere.
+# ユーアイ is short: ジーユーアイ (GUI), ユーアイディー (UID), ユーアイコン and
+# ユーアイランド are something else. So is ブイエルエルエム (vLLM).
+_SPELLED = re.compile(
+    "(?<![ァ-ヴー])ユーアイ(?!ディ|ラ|コン(?![ポテト]))|(?<!ブイ)エルエルエム|"
+    + "|".join(word for word in SPELLED if word not in ("ユーアイ", "エルエルエム")))
+
+
+def spelled(text):
+    """Write acronyms that Kanaria spelled out in katakana."""
+    return _SPELLED.sub(lambda match: SPELLED[match.group()], text)

@@ -584,7 +584,7 @@ def recognizer(profile, model_choice="auto"):
                 kanaria = False
             else:
                 result, extra = listen_again(text, samples, language, voiced)
-                result = voice_terms.digits(result)
+                result = voice_terms.spelled(voice_terms.digits(result))
                 if result != text:
                     # "text" in a capture stays what Kanaria wrote.
                     extra["corrected_text"] = result
