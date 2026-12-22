@@ -8,6 +8,7 @@
   "permissions": [
     "allow-sticker-registration-token",
     "allow-sticker-sync",
+    "allow-sticker-answer",
     "allow-sticker-show"
   ],
   "remote": {

@@ -7848,7 +7848,9 @@ if(soloSession){
       const emitAt=traceKey?Date.now():0;
       if(traceKey)stickerTrace('emit-begin',traceKey);
       try{
-        await tauriEvents.emit(ack,result);
+        // An app without sticker_answer listens for an event, which it can miss.
+        try{await appInvoke()('sticker_answer',{ack,result});}
+        catch{await tauriEvents.emit(ack,result);}
         if(traceKey)stickerTrace('emit-done',traceKey,'ok',Math.max(0,Date.now()-emitAt));
       }catch(error){
         if(traceKey)stickerTrace('emit-done',traceKey,'error',Math.max(0,Date.now()-emitAt));
