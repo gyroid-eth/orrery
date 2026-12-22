@@ -312,10 +312,10 @@ MIN_LOGPROB = -1.0
 # Fewer voiced 20 ms frames than this is a very short sound (under 240 ms).
 SHORT_VOICED = 12
 # Under half a second that never gets this loud is a faint tone, not a reply.
-# The microphone marks a frame as voiced above 0.018. Measured noise peaked at
-# 0.030 and the quietest real reply at 0.084, so the line favors speech.
+# The microphone marks a frame as voiced above 0.018. Measured room noise peaked at
+# 0.054 and the quietest real reply at 0.084.
 FAINT_VOICED = 25
-FAINT_PEAK = 0.04
+FAINT_PEAK = 0.06
 
 
 def faint(pcm, voiced):
@@ -542,15 +542,15 @@ def recognizer(profile, model_choice="auto"):
         nonlocal kanaria, recent
         transcribe.capture = None
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
-        short = click(pcm, voiced)
+        noise = "click" if click(pcm, voiced) else "faint" if faint(pcm, voiced) else None
         if use_kanaria(profile, model_choice, language) and kanaria is not False:
             if not samples.any():
                 return ""
-            if short:
-                # Kanaria turns a click into a word such as "うん".
+            if noise:
+                # Kanaria turns noise into words such as "うん".
                 transcribe.capture = _save_capture(
                     pcm, language, voiced, {"language": "ja", "initial_prompt": None},
-                    "", engine="kanaria", profile=profile, dropped=["click"])
+                    "", engine="kanaria", profile=profile, dropped=[noise])
                 return ""
             try:
                 if kanaria is None:
@@ -566,9 +566,9 @@ def recognizer(profile, model_choice="auto"):
                 return text
         options = recognition_options(language, voiced)
         extra = {}
-        if short or faint(pcm, voiced):
+        if noise:
             # Skip decoding too: retries on noise would delay the next real turn.
-            segments, text, dropped = [], "", ["click" if short else "faint"]
+            segments, text, dropped = [], "", [noise]
         else:
             brief = voiced < BRIEF_VOICED
             score = language == "auto" and brief and recent is not None

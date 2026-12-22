@@ -1722,7 +1722,8 @@ def tone(*peaks):
 @pytest.mark.parametrize("pcm, voiced, expected", [
     (tone(*[.023] * 22), 22, True),
     (tone(0, .030, .025, 0), 13, True),
-    (tone(0, .025, .042, .025, 0), 3, False),  # One louder frame is enough.
+    (tone(0, *[.03] * 6, .054, .03, 0), 9, True),  # The loudest room noise.
+    (tone(0, .025, .062, .025, 0), 3, False),  # One louder frame is enough.
     (tone(*[.084] * 10), 10, False),
     (tone(*[.030] * 25), 25, False),  # A longer quiet utterance is always recognized.
     (b"", 5, False),
@@ -4698,21 +4699,23 @@ def test_voice_capture_saves_private_wav_json_and_prunes(fake_mlx_recognizer, mo
         assert kanaria_meta["model"] == voice_profiles.MANIFEST[voice_profiles.KANARIA][0]
         assert kanaria_meta["initial_prompt"] is None
 
-        # A click reaches no model, but its recording and the reason remain.
+        # Noise reaches no model, but its recording and the reason remain.
         def unused(*_args, **_kwargs):
-            raise AssertionError("a click must not be recognized")
+            raise AssertionError("noise must not be recognized")
 
         click = tone(0, .4, .1, .03, 0, 0, .3, .05, 0)
+        room = tone(0, *[.03] * 6, .054, .03, 0)
         with monkeypatch.context() as patch:
             patch.setattr(voice_profiles, "kanaria_helper", lambda: unused)
             patch.setattr(sys.modules["mlx_whisper"], "transcribe", unused)
-            for engine in ("kanaria", "whisper"):
+            for engine, sound, voiced, reason in (("kanaria", click, 5, "click"), ("whisper", click, 5, "click"),
+                                                  ("kanaria", room, 9, "faint"), ("whisper", room, 9, "faint")):
                 worker = voice_profiles.recognizer("MLX", engine)
-                assert worker(click, "ja", 5) == ""
+                assert worker(sound, "ja", voiced) == ""
                 newest = sorted(p for p in cap.glob("*.json") if p != keep_json)[-1]
-                click_meta = json.loads(newest.read_text(encoding="utf-8"))
-                assert (click_meta["engine"], click_meta["text"], click_meta["dropped"]) == (engine, "", ["click"])
-                assert newest.with_suffix(".wav").stat().st_size > len(click)
+                noise_meta = json.loads(newest.read_text(encoding="utf-8"))
+                assert (noise_meta["engine"], noise_meta["text"], noise_meta["dropped"]) == (engine, "", [reason])
+                assert newest.with_suffix(".wav").stat().st_size > len(sound)
                 assert worker.capture == newest.stem
 
         for _ in range(voice_profiles.CAPTURE_LIMIT + 5):
