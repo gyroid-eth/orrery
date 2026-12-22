@@ -174,7 +174,7 @@ API 53 では macOS の **Computer use** で Off／View／Control を選べま�
   spawn と `dry_run` の前にもカタログを確認し、`AGENTSTACK_GEMINI_MODELS` 指定時またはカタログ発見成功時は一覧外のモデルを `model not allowed for provider gemini: <model>` で拒否します（カタログを読めない場合のみ正式な `gemini-*` ID を CLI へ渡します）。
 
 モデル欄には `gemini-4-neon` や `gemini-4-argon` など、モデルの系統ごとに1項目を表示します。
-自動で用意した候補に `gemini-4-neon-high` がある場合は、それが既定です。系統ごとに、現在の一覧にある
+既定は候補の先頭で、`agy models` が返した順のとおりです。系統ごとに、現在の一覧にある
 モデルで利用可能な Effort を選べます。
 
 登録前に、Dashboard は選んだ Effort を対応するモデル ID に解決します。たとえば

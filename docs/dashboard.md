@@ -31,9 +31,11 @@ NETWORK は選択中の time window 外にある node を表示しないこと�
 
 ### 人の操作待ちを親へ通知（legacy）
 
-Claude、Codex CLI、dsh、Hermes、Antigravity の tmux 子が、対応する承認、フォルダー信頼、ログイン・初期設定、利用統計の同意、モデル選択、更新の確認画面で20秒以上待っていると、dashboard からその子の親へ ORRERY Mail が届きます。子の既存の Mail 資格を使い、本文には自動通知であることと画面種別を記します。引用は画面の固定文言に限ります。ブラウザーを閉じていても動作します。
+Claude、Codex CLI、dsh、Hermes、Antigravity の tmux 子が、対応する承認、フォルダー信頼、ログイン・初期設定、利用統計の同意、モデル選択、更新の確認画面で20秒以上（承認と質問は120秒以上）待っていると、dashboard からその子の親へ ORRERY Mail が届きます。子の既存の Mail 資格を使い、本文には自動通知であることと画面種別を記します。引用は画面の固定文言に限ります。ブラウザーを閉じていても動作します。
 
 同じ画面の通知は1回です。通常の作業や入力欄に戻ったことを確認すると、次の停止を通知できます。`AGENTSTACK_RUNTIME_DIR/human-waits.json` に送信の試行を記録するため、dashboard の再起動時や Mail の応答が不明なときも再送を避けます。親子関係と子の Mail 資格を確認してから送信します。
+
+親のいない agent が確認画面で4分以上止まったときは、付箋を1枚出します。**付箋に返信しても許可にはなりません。** 端末か ORRERY の画面で答えると、付箋は自動で閉じます（[詳しい条件](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)）。
 
 ### Provider 停止の自動通知（legacy）
 
@@ -291,7 +293,7 @@ scientist rail の `available` は bare surname ではなく、134 adjective の
 - provider tab（server の catalog から作られ、設定済みの環境では OpenCode Go / DeepSeek / Local も並びます）
 - provider ごとの model card と用途 guide
 - Claude はカタログに応じて Sonnet・Opus・Haiku・Fable を選べます
-- Codex の既定は起動対象 CLI が 0.159.0 以上なら `gpt-6.1-sol`、古い版なら `gpt-6-sol`（版不明なら新鮮な catalog で判定）。旧世代は `gpt-6-sol` など正式 ID で指定できます
+- Codex の既定は、設定も許可リストもなければ、Codex CLI のモデル一覧（cache）の公開候補の先頭です。一覧を使えないときや CLI が 0.159.0 より古いときの決まりは [Codex model catalog](telemetry-configuration.md#codex-model-catalog) にあります。旧世代は `gpt-6-sol` など正式 ID で指定できます
 - Codex の effort 候補は model catalog の `model_efforts` / `model_effort_defaults` に従います。明示 effort の最終可否は Codex CLI が判定します
 - OpenCode Go は Go から model 一覧を取得して選びます。既定は DeepSeek V4.1 Flash で、起動には有料の会話 model が必要なため、無料の model と会話用でない model は理由つきで選べません。harness は dsh か Hermes です。接続先ごとの `allowed_workspaces` の外では起動できず、中継を通る接続では Computer use と Browser の既定が Off です
 - DeepSeek / Local は設定済み catalog の Model と Harness（dsh / Hermes）から選びます。model を選んで利用可能な harness を指定し、利用不可の項目は「Coming soon」と表示され、選択できません。Helper と Effort は選んだ model / harness の能力に従います。[設定手順](telemetry-install.md)と[API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md)も参照してください。

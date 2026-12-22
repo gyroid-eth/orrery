@@ -9,7 +9,9 @@
 Use Claude Code, Codex, Gemini, DeepSeek, OpenCode Go, and local LLMs through the CLIs you already run—collaborating directly over ORRERY Mail with no relay server, watched and operated from one screen.<br>
 Claude Code, Codex, dsh, Hermes or Antigravity can each run as a top-level orchestrator and [hand work to child agents](docs/en/delegation.md#start-a-top-level-orchestrator-and-its-children).
 
-[日本語](README.md) · [90s Video (JA / visual walkthrough)](https://youtu.be/hqcrfper85Y) · [Gallery](#orrery-at-a-glance) · [Feature details](#feature-details) · [Agents & OS](#supported-agents--platforms) · [Get started](#get-started) · [Guides](docs/en/README.md#choose-a-task)
+[日本語](README.md) · [90s Video (JA / visual walkthrough)](https://youtu.be/hqcrfper85Y)
+· [Video gallery](https://gyroid-eth.github.io/orrery/?lang=en)
+· [Gallery](#orrery-at-a-glance) · [Feature details](#feature-details) · [Agents & OS](#supported-agents--platforms) · [Get started](#get-started) · [Guides](docs/en/README.md#choose-a-task)
 
 </div>
 
@@ -27,6 +29,8 @@ Claude Code, Codex, dsh, Hermes or Antigravity can each run as a top-level orche
   <a href="https://youtu.be/hqcrfper85Y"><img src="https://i.ytimg.com/vi/hqcrfper85Y/hqdefault.jpg" width="480" alt="“Orrery” introductory video on YouTube"></a><br>
   <em>90-second overview (Japanese, with visual diagrams): see how workflows change when AI agents talk directly to each other—across PCs, from a phone, and with desktop stickers you can answer on the spot or when you return.</em>
 </p>
+
+<p align="center">Watch the introduction videos, including the 50 scientist voices, in the <a href="https://gyroid-eth.github.io/orrery/?lang=en">video gallery</a>.</p>
 
 ---
 
@@ -77,8 +81,8 @@ Click any image to open it full size.
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="Start the mic in Dictation, switch in one click to Converse with 02 Fold, talk with a local Qwen LLM and Claude Code, and interrupt mid-reply with voice barge-in"></a><br>
-      <strong>9. Voice conversation with any model or local LLM (Dictation &amp; Converse)</strong> — Switch in one click to fully local spoken chat and interrupt mid-reply just by speaking.
+      <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="Start Dictation with the microphone, switch to Converse with the speech bubble in the gear menu and talk. Changing the center pane changes who hears you"></a><br>
+      <strong>9. Voice conversation with any model or local LLM (Dictation &amp; Converse)</strong> — Start with the microphone, switch to Converse from the gear and talk fully locally with the agent in view. Interrupt mid-reply just by speaking.
     </td>
     <td width="50%" valign="top"></td>
   </tr>
@@ -238,11 +242,13 @@ See [OpenAI dot Commander](https://github.com/gyroid-eth/orrery-telemetry/blob/m
 <details>
 <summary><strong>9. Talk naturally with any AI model or local LLM—with live barge-in (Dictation &amp; Converse)</strong></summary>
 
-Click the microphone in the composer to **talk directly with any agent—Claude Code, Codex, Gemini, DeepSeek, OpenCode Go, or your own local LLM.** Switch with one click—even while models are loading—between **Dictation** (voice-to-draft, with optional Auto-send and read-aloud) and **Converse** (continuous hands-free voice conversation). [Watch demo](docs/images/guides/voice-converse.gif)
+**Talk directly with any agent—Claude Code, Codex, Gemini, DeepSeek, OpenCode Go, or your own local LLM.** Click the microphone in the composer to start **Dictation** (voice-to-draft, with optional Auto-send and read-aloud). The gear to its right switches to **Converse** (continuous hands-free voice conversation). [Watch demo](docs/images/guides/voice-converse.gif)
 
 - **Voice conversation with every model and paired machine**: Unlike single-vendor voice assistants, Converse works across all five supported harnesses—including local LLMs and agents running on paired remote machines.
-- **Interrupt naturally by speaking (live barge-in)**: Speak over an agent's spoken reply to stop playback immediately and send your interruption from the very first word (when browser echo cancellation is unavailable, click the waveform or press `Esc` to interrupt).
+- **Interrupt naturally by speaking (live barge-in)**: Speak over an agent's spoken reply to stop playback immediately and send your interruption from the very first word (when browser echo cancellation is unavailable, press `Esc` to interrupt).
 - **Japanese and English speech** runs locally by default. Japanese is recognized with Kanaria (ORRERY asks once before the ~350 MB download the first time you speak Japanese) and English with Whisper. Playback uses chibi-tts for Japanese and Phonon for English. Switch Japanese recognition back to Whisper in Settings → Voice. Selecting another Voice machine sends microphone audio and original reply text to that computer.
+- **Talk to the agent in view**: Converse follows the center pane, and reads replies from other panes in order, each after the agent’s name.
+- **50 scientist voices (optional, Japanese only)**: Agents with names such as `BoldDarwin` each speak in their own invented synthetic voice ([how to turn them on](docs/en/voice.md#use-the-scientist-voices-optional-japanese-only)).
 - **Voice chat from Reader on a phone or iPad**: With recognition and playback set up in cockpit, the same Dictation and Converse work from Reader on a phone or iPad.
 - **Talk from a CPU-only machine using a GPU PC**: Select a GPU computer as the Voice machine, and even a CPU-only laptop can talk using that computer's GPU for transcription and playback. Voice is relayed over the existing Peer Mail authentication, with no extra ports.
 - **Unobtrusive voice UI (`02 Fold`)**: While in Converse mode, the composer folds down cleanly and expands the moment you start typing or attach files. Reader hides raw voice tags and marks spoken turns with a subtle microphone badge.

@@ -165,7 +165,7 @@ Tap the **bell** in an agent's Reader, then **Enable on this phone** and allow C
 <details>
 <summary>Demo mode, Web Push transport, storage, and delivery limits</summary>
 
-Notifications continue in Demo, but message previews are hidden immediately before publication regardless of this phone’s setting. Names follow the phone display’s host-name and extra-word masking rules. The bell still allows enabling and changing alert types; **Message previews** is temporarily shown off and disabled. Its saved value is retained and restored when Demo is off. Switching Demo on or off does not reset baselines or pending alerts.
+Notifications continue in Demo, but message previews are hidden immediately before publication regardless of this phone’s setting. Names follow the phone display’s host-name and extra-word masking rules. The bell still allows enabling and changing alert types; so does **Message previews**, which reads “Not shown while Demo is on.” Your choice takes effect when Demo is off. Switching Demo on or off does not reset baselines or pending alerts.
 
 **Disable on this phone** removes the server subscription before unsubscribing the browser. Use the bell to enable it again. After a denied permission, allow ORRERY notifications in Chrome's site settings. This version targets Android Chrome; iOS/Safari is outside its scope.
 

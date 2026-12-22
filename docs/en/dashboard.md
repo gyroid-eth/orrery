@@ -31,9 +31,11 @@ NETWORK may omit nodes outside its selected time window. Absence from the curren
 
 ### Parent notifications for human input (legacy)
 
-When a Claude, Codex CLI, dsh, Hermes, or Antigravity tmux child stays on a recognized approval, folder trust, sign-in or setup, usage consent, model selection, or update screen for at least 20 seconds, the dashboard sends ORRERY Mail to its parent. The notice uses the child's existing Mail identity, identifies itself as automatic, and names the screen type. It quotes only fixed labels from the screen. This works with the browser closed.
+When a Claude, Codex CLI, dsh, Hermes, or Antigravity tmux child stays on a recognized approval, folder trust, sign-in or setup, usage consent, model selection, or update screen for at least 20 seconds (120 seconds for approvals and questions), the dashboard sends ORRERY Mail to its parent. The notice uses the child's existing Mail identity, identifies itself as automatic, and names the screen type. It quotes only fixed labels from the screen. This works with the browser closed.
 
 Each screen is reported once. After the dashboard sees normal work or the ordinary input editor again, it can report the next stop. `AGENTSTACK_RUNTIME_DIR/human-waits.json` records send attempts across dashboard restarts and prevents resends when Mail acceptance is uncertain. The worker verifies the parent and the child's Mail credential before sending.
+
+When an agent without a parent stays on a confirmation screen for four minutes or more, one sticker appears. **Replying to that sticker does not approve anything.** Answer in the terminal or in ORRERY, and the sticker closes by itself ([exact conditions](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md)).
 
 ### Provider-stop notifications (legacy)
 
@@ -294,7 +296,7 @@ Scientist-rail `available` means that at least one pairing with the 134 adjectiv
 - provider tabs built from the server catalog; configured environments also list OpenCode Go / DeepSeek / Local
 - model cards and usage guidance per provider
 - Claude: Sonnet, Opus, Haiku, and Fable when offered by the catalog
-- Codex defaults to `gpt-6.1-sol` when the selected CLI is 0.159.0 or later (fresh catalog evidence is used if its version is unknown), otherwise `gpt-6-sol`; prior generations remain available through formal IDs such as `gpt-6-sol`
+- With no configured default and no allowlist, Codex defaults to the first model that the Codex CLI’s cached list shows publicly. [Codex model catalog](telemetry-configuration.md#codex-model-catalog) covers an unusable list or a CLI older than 0.159.0; prior generations remain available through formal IDs such as `gpt-6-sol`
 - Codex effort choices follow `model_efforts` / `model_effort_defaults`; Codex CLI makes the final decision for an explicit effort
 - OpenCode Go picks a model from the list Go returns. The default is DeepSeek V4.1 Flash; launches require a paid chat model, so free models and models not meant for chat cannot be selected and show the reason. Its harness is dsh or Hermes. A launch is refused outside the connection's `allowed_workspaces`, and on a connection through the relay, Computer use and Browser default to Off
 - DeepSeek / Local show Model and Harness (dsh / Hermes) choices from the configured catalog. Select a model, then an available harness; unavailable choices are disabled and labeled “Coming soon”. Helper and Effort follow that model and harness's capabilities. See the [setup guide](telemetry-install.md) and [API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md).

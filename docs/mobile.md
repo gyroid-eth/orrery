@@ -167,7 +167,7 @@ Tailscaleを接続し、Android ChromeでreaderのHTTPSのServeアドレスを�
 <details>
 <summary>Demo mode・Web Push 経路・保存先・配信上限の詳細仕様</summary>
 
-Demo mode中も通知を送りますが、端末の設定にかかわらず本文のプレビューは送信直前に隠し、種類だけを表示します。名前はスマホ画面と同じ規則で、ホスト名や追加の伏せる単語に一致した部分だけを隠します。ベルでは有効化と通知種類の変更ができ、**Message previews**は一時的にオフ表示で操作できません。保存済みの値は変えず、Demoを切ると元に戻ります。Demoのオン・オフだけではbaselineや送信待ちを捨てません。
+Demo mode中も通知を送りますが、端末の設定にかかわらず本文のプレビューは送信直前に隠し、種類だけを表示します。名前はスマホ画面と同じ規則で、ホスト名や追加の伏せる単語に一致した部分だけを隠します。ベルでは有効化と通知種類の変更ができ、**Message previews**もDemo中に変えられます（「Not shown while Demo is on.」と出て、Demoを切ると選んだ値が効きます）。Demoのオン・オフだけではbaselineや送信待ちを捨てません。
 
 **Disable on this phone**はサーバーの購読を消してからブラウザーの購読を解除します。再有効化には同じベルを使います。Chromeで拒否した場合はChromeのsite settingsでORRERYの通知を許可し直します。最初の対象はAndroid Chromeです。iOS/Safariはこの版の対象外です。
 
