@@ -154,3 +154,71 @@ def test_spelled_acronyms(text, fixed):
 def test_a_spelled_acronym_needs_no_second_listen(fake_mlx_recognizer, monkeypatch):
     result, calls, meta = run(monkeypatch, fake_mlx_recognizer, "x", text="三千九十のユーアイ")
     assert result == meta["corrected_text"] == "3090のUI" and calls == []
+
+
+@pytest.mark.parametrize("text, fixed", [
+    ("古才類似度を計算する", "コサイン類似度を計算する"), ("二つの湖際類似度", "二つのコサイン類似度"),
+    ("コサイ類似度とコサイン類似度", "コサイン類似度とコサイン類似度"),
+    # Other similarities, and the same sounds elsewhere.
+    ("文字列類似度と画像類似度", None), ("国際類似度調査", None), ("最類似度", None),
+    ("個祭りの準備", None), ("小細工をしない", None), ("古細菌の類似度", None),
+])
+def test_cosine_similarity(text, fixed):
+    assert voice_terms.spelled(text) == (fixed or text)
+
+
+@pytest.mark.parametrize("text, fixed", [
+    ("プロムタボックスを広げる", "プロンプトボックスを広げる"), ("青いプロンプボックス", "青いプロンプトボックス"),
+    ("プロンプトボックスとプロムトボックス", "プロンプトボックスとプロンプトボックス"),
+    ("プロントボックスを買う", None), ("プロムのボックス席", None), ("プロンプトとボックス", None), ("プロのボックス", None),
+    ("音声ディキテーションを開く", "音声ディクテーションを開く"), ("ディクテションとデクテーション", "ディクテーションとディクテーション"),
+    ("ディクテーション", None), ("インディケーション", None), ("アディクション", None), ("デコレーション", None),
+])
+def test_garbled_terms(text, fixed):
+    assert voice_terms.spelled(text) == (fixed or text)
+
+
+@pytest.mark.parametrize("text, fixed", [
+    ("ホレリーの画面", "ORRERYの画面"), ("このホリリーとオレリを比べる", "このORRERYとORRERYを比べる"), ("オラリーで開く", "ORRERYで開く"),
+    ("オレリー・ルブランの絵", None), ("オレリーさんに会う", None), ("オレリアンの町", None), ("カオレリー", None),
+    ("オーラリーの服", None), ("ウェリーを待つ", None), ("オーレリーの歌", None),
+])
+def test_orrery(text, fixed):
+    assert voice_terms.spelled(text) == (fixed or text)
+
+
+@pytest.mark.parametrize("text, fixed", [
+    ("オーパス四十八で書く", "オーパス4.8で書く"), ("sonet 四十六", "sonet 4.6"), ("ソネット四十八から五十五に替える", "ソネット4.8から5.5に替える"),
+    ("Opus 56とハイク45", "Opus 5.6とハイク4.5"), ("opus56", "opus5.6"),
+    ("オーパス四十八回目", None), ("オーパスを四十八個", None), ("四十八のオーパス", None), ("オーパス五十", None),
+    ("オーパス百四十八", None), ("オーパス5.6", None), ("オーパス560", None), ("ハイク五十五六", None),
+    ("Opus 5.6と五十五人", None), ("駅まで五十六", None),
+])
+def test_model_versions(text, fixed):
+    assert voice_terms.spelled(text) == (fixed or text)
+
+
+def own(home, terms):
+    path = home / ".orrery" / "voice_terms.json"
+    path.write_text(json.dumps(terms))
+    path.chmod(0o600)
+    return voice_terms.load()
+
+
+def test_own_terms_may_be_japanese(home):
+    terms = own(home, {"ノード": ["濃度"], "細胞骨格": ["再訪骨格"], "微小管": ["微小感"], "ノ": ["脳"], "語 句": ["ゴク"], "・": ["てん"]})
+    assert {*terms} - {*voice_terms.TERMS} == {"ノード", "細胞骨格", "微小管"}
+
+
+@pytest.mark.parametrize("text, heard, fixed", [
+    ("赤い濃度を消す", "赤いノードを消す。", "赤いノードを消す"),
+    ("濃度の濃度を測る", "ノードの濃度を測る", None),  # Both were said, so nobody knows which is which.
+    ("塩の濃度を測る", "塩の濃度を測る", None),
+    ("濃度を測る", "アノードを測る", None),
+    # A misheard word that is also a part of the term.
+    ("ノードを消す", "ノードを消す", None), ("ノーを消す", "ノードを消す", "ノードを消す"),
+])
+def test_own_terms_need_whisper(home, text, heard, fixed):
+    terms = own(home, {"ノード": ["濃度", "ノー"]})
+    assert bool(voice_terms.suspicious(text, terms)) == (text != "ノードを消す")
+    assert voice_terms.confirm(text, heard, terms) == (fixed or text)

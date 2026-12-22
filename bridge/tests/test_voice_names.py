@@ -92,6 +92,16 @@ def test_word_list_never_hides_a_name():
     assert not readings & voice_names.KATAKANA_WORDS
 
 
+@pytest.mark.parametrize("heard, fixed", [
+    ("サニー0点フックに聞いて", "SunnyLeeuwenhoekに聞いて"), ("サニー・零点フック", "SunnyLeeuwenhoek"),
+    # No such agent, no first half, two agents that sound alike, and an ordinary phrase.
+    ("レッド0点フック", None), ("0点フックに聞いて", None), ("ロイヤル0点フック", None), ("サニー10点フック", None),
+])
+def test_leeuwenhoek_heard_as_zero_points(heard, fixed):
+    names = ["SunnyLeeuwenhoek", "RoyalLeeuwenhoek", "LoyalLeeuwenhoek", "RedHooke"]
+    assert voice_names.correct(heard, names)[0] == (fixed or heard)
+
+
 def test_sounds():
     for kana, sounds in (("ウィティ", "witi"), ("レウェンフク", "reweNhuku"), ("フィ", "hi"), ("キュリ", "kyuri"), ("ジェ", "ze")):
         assert voice_names._sounds(kana) == sounds

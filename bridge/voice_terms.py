@@ -1,7 +1,7 @@
-"""Fixes for what Kanaria writes: acronyms and model numbers. Text only, no model.
+"""Fixes for what Kanaria writes: acronyms, terms and model numbers. Text only, no model.
 
 A suspicious word alone proves nothing, because people do say 祝い and 用意.
-Whisper hears the same audio again and has to confirm the acronym.
+Whisper hears the same audio again and has to confirm the acronym or term.
 """
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -25,7 +25,8 @@ USER_FILE = Path("~/.orrery/voice_terms.json")
 MAX_WORDS = 200
 # Below this the two results are different sentences, such as an invented one.
 SAME_SENTENCE = 0.5
-_WRITTEN = re.compile(r"[A-Za-z][A-Za-z0-9.+#-]{0,31}")
+# A term of the user is an acronym, or a Japanese word of two characters or more.
+_WRITTEN = re.compile(r"[A-Za-z][A-Za-z0-9.+#-]{0,31}|(?=.*[ぁ-ゖァ-ヺ一-鿿])[\w・.+#-]{2,32}")
 _SKIPPED = re.compile(r"[\W_]+|えっと|あの|その|なんか")
 
 
@@ -61,26 +62,36 @@ def _any(words):
     return re.compile("|".join(map(_pattern, sorted(words, key=len, reverse=True))), re.IGNORECASE)
 
 
-def _outside_ordinary(pattern, text):
-    certain = [match.span() for match in ORDINARY.finditer(text)]
+def _whole(written):
+    """A term in Whisper's text. ノード inside アノード is another word."""
+    start = "(?<![ァ-ヺー])" if re.match("[ァ-ヺ]", written) else ""
+    end = "(?![ァ-ヺー])" if re.search("[ァ-ヺー]$", written) else ""
+    return re.compile(start + _pattern(written) + end, re.IGNORECASE)
+
+
+def _misheard(written, words, text):
+    """Matches of the words, except in certain phrases and in the term itself."""
+    pattern = _any(words)
+    certain = [match.span() for known in (ORDINARY, _whole(written)) for match in known.finditer(text)]
     return [match for match in pattern.finditer(text)
             if not any(start < match.end() and match.start() < end for start, end in certain)]
 
 
 def suspicious(text, terms):
-    """Words in Kanaria's text that may be a misheard acronym."""
-    return [match.group() for words in terms.values() for match in _outside_ordinary(_any(words), text)]
+    """Words in Kanaria's text that may be a misheard acronym or term."""
+    return [match.group() for written, words in terms.items() for match in _misheard(written, words, text)]
 
 
 def confirm(text, heard, terms):
-    """Put in the acronyms that Whisper heard. Everything else stays as Kanaria wrote it."""
+    """Put in the acronyms and terms that Whisper heard. Everything else stays as Kanaria wrote it."""
     result = text
     for written, words in terms.items():
-        if not _any([written]).search(heard):
+        rest, found = _whole(written).subn(" ", heard)
+        if not found:
             continue
-        for match in reversed(_outside_ordinary(_any(words), result)):
+        for match in reversed(_misheard(written, words, result)):
             # Whisper wrote the word too, so it was really said.
-            if not _any([match.group()]).search(heard):
+            if not _any([match.group()]).search(rest):
                 result = result[:match.start()] + written + result[match.end():]
     plain = [_SKIPPED.sub("", sentence).casefold() for sentence in (result, heard)]
     alike = SequenceMatcher(None, *plain, autojunk=False).ratio()
@@ -125,6 +136,30 @@ _SPELLED = re.compile(
     + "|".join(word for word in SPELLED if word not in ("ユーアイ", "エルエルエム")))
 
 
+# Kanaria writes the コサイ of コサイン類似度 with any characters of that sound.
+# No word that ends in こさい comes before 類似度, so this needs no second listen.
+_COSINE = re.compile("(?:[個古故固湖戸呼小子庫孤己誇虎鼓枯雇]|コ)(?:[才歳際最催祭再細菜妻采彩済裁載西斎災砕栽採債宰]|サイ)ン?(?=類似度)")
+
+# These are no words themselves. プロントボックス could be a name, so it stays.
+_PROMPT_BOX = re.compile("(?<![ァ-ヺー])プロ(?:[ンム]プ[タト]?|ム[タト]|ンタ)ボックス")
+_DICTATION = re.compile("(?:ディキテー?|デクテー?|ディクテ)ション")
+
+# How Kanaria writes ORRERY. オーラリー is a brand, オーレリー is a person and
+# ウェリー ends other words, so they stay. So does a name such as オレリー・ルブラン.
+_ORRERY = re.compile("(?<![ァ-ヺー])(?:ホレリー|ホリリー|オレリー?|オラリー)(?!さん|氏|[ァ-ヺー・])")
+# The version after a model: オーパス四十八 is Opus 4.8. A counter after the
+# number, as in 四十八回, makes it an ordinary number.
+_TENS = "(?:[三四五六七八九]十[一二三四五六七八九]|(?<![0-9])[3-9][1-9](?![0-9.,]))(?![〇一二三四五六七八九十百千万億個回人本件枚台番度点分秒時日月年円歳行文字%])"
+_VERSIONS = re.compile(f"(?:オーパス|ソネット|ハイク|フェイブル|Opus|Sonn?et|Haiku|Fable) ?{_TENS}(?:(?:から|より|と|か|や){_TENS})*", re.IGNORECASE)
+
+
+def _version(match):
+    tens, ones = (str(_DIGIT[char]) if char in _DIGIT else char for char in match.group().replace("十", ""))
+    return f"{tens}.{ones}"
+
+
 def spelled(text):
-    """Write acronyms that Kanaria spelled out in katakana."""
-    return _SPELLED.sub(lambda match: SPELLED[match.group()], text)
+    """Write acronyms that Kanaria spelled out in katakana, and terms that it garbled."""
+    text = _DICTATION.sub("ディクテーション", _PROMPT_BOX.sub("プロンプトボックス", text))
+    text = _VERSIONS.sub(lambda match: re.sub(_TENS, _version, match.group()), _ORRERY.sub("ORRERY", text))
+    return _COSINE.sub("コサイン", _SPELLED.sub(lambda match: SPELLED[match.group()], text))

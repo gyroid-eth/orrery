@@ -2738,6 +2738,15 @@
         </label>
       </div>
       <div class="settings-row">
+        <label class="settings-toggle-row" for="voiceFollow">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Converse follows the pane</span>
+            <span class="settings-help">Talk to the agent in the center pane and hear every reply in order. Only for agents on This machine.</span>
+          </span>
+          <span class="settings-switch"><input id="voiceFollow" type="checkbox"></span>
+        </label>
+      </div>
+      <div class="settings-row">
         <label class="settings-toggle-row" for="voiceModel">
           <span class="settings-toggle-copy">
             <span class="settings-row-name">Voice recognition model</span>
@@ -8899,6 +8908,7 @@ function isBulkSelectablePeer(agent){
   const raw=agent.raw||agent;
   const remote=agent.isLocal===false||raw.isLocal===false||Boolean(agent.partyKey||raw.party_key);
   return Boolean(remote&&agent.shareable!==false&&raw.shareable!==false&&
+    agent.lifecycle!=='persistent'&&raw.lifecycle!=='persistent'&&
     !raw.retired&&raw.category!=='retired'&&raw.category!=='warmup');
 }
 function isBulkPeerExitEligible(agent){
@@ -8972,6 +8982,7 @@ function configureReaderAgentButton(button,name,options){
     if(button.ariaLabel!==label)button.ariaLabel=label;
     button._remoteAgentTarget=remoteAgent;
     button._remoteAgentFallback=options?.fallbackParty||null;
+    button._stoppedMailTarget=null;
     if(!button._remoteAgentClickBound){
       button._remoteAgentClickBound=true;
       button.onclick=event=>{
@@ -8982,39 +8993,64 @@ function configureReaderAgentButton(button,name,options){
     }
     return;
   }
-  if(options?.isRemote===true||options?.party?.isLocal===false||button?.dataset?.peerRemote==='1'){
-    if(button.type!=='button')button.type='button';
-    if(button.classList.contains('reader-agent-link'))button.classList.remove('reader-agent-link');
-    if(!button.disabled)button.disabled=true;
-    button._remoteAgentClickBound=false;
-    if(button.onclick!==null)button.onclick=null;
-    return;
-  }
-  const known=Boolean(name&&(!soloSession||name===soloSession)&&currentAgentNamed(name)&&!agentHasNoTerminal(name));
+  const remote=Boolean(options?.isRemote===true||options?.party?.isLocal===false||button?.dataset?.peerRemote==='1');
+  const present=!remote&&Boolean(name&&currentAgentNamed(name));
+  const known=present&&(!soloSession||name===soloSession)&&!agentHasNoTerminal(name);
   let enabled=false;
   try{enabled=localStorage.getItem('oc-term-conversation-enabled')!=='0';}catch(_){}
   if(button.type!=='button')button.type='button';
+  if(known&&enabled){
+    if(!button.classList.contains('reader-agent-link'))button.classList.add('reader-agent-link');
+    if(button.disabled)button.disabled=false;
+    if(button.dataset.agentName!==name)button.dataset.agentName=name;
+    const label=options?.formatLabel?.(false)??('Open '+name+' Reader');
+    const nextTitle=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+    if(button.title!==nextTitle)button.title=nextTitle;
+    if(button.ariaLabel!==label)button.ariaLabel=label;
+    button._remoteAgentTarget=null;
+    button._remoteAgentFallback=null;
+    button._stoppedMailTarget=null;
+    if(button._remoteAgentClickBound||!button.onclick){
+      button._remoteAgentClickBound=false;
+      button.onclick=event=>{
+        event.stopPropagation();
+        const target=button.dataset.agentName;
+        selectAgent(target);
+        if(activeSession()===target)conversationView.open(target);
+        else jumpToSessionTarget(target,{reader:true});
+      };
+    }
+    return;
+  }
+  const targetName=typeof name==='string'?name.trim():'';
+  const mailFallback=!soloSession&&Boolean(targetName)&&!targetName.startsWith('recorded ');
+  button._remoteAgentClickBound=false;
+  button._remoteAgentTarget=null;
+  button._remoteAgentFallback=null;
+  if(!mailFallback){
+    if(button.classList.contains('reader-agent-link'))button.classList.remove('reader-agent-link');
+    if(!button.disabled)button.disabled=true;
+    button._stoppedMailTarget=null;
+    if(button.onclick!==null)button.onclick=null;
+    return;
+  }
   if(!button.classList.contains('reader-agent-link'))button.classList.add('reader-agent-link');
-  const nextDisabled=!known||!enabled;
-  if(button.disabled!==nextDisabled)button.disabled=nextDisabled;
-  if(button.dataset.agentName!==name)button.dataset.agentName=name;
-  const customLabel=options?.formatLabel?.(nextDisabled);
-  const label=customLabel??(nextDisabled?name:'Open '+name+' Reader');
+  if(button.disabled)button.disabled=false;
+  if(button.dataset.agentName!==targetName)button.dataset.agentName=targetName;
+  const host=targetName.split('@')[1]||options?.party?.machineId;
+  const machine=host&&findMachineInSnapshot(currentPeerSnapshotForPortrait(),host);
+  const unknown=(remote||host)&&(!machine||remoteMachineRecordFor(null,machine).offline);
+  const label=targetName+(present||unknown?' · Open Mail':' · Not running · Open Mail');
   const nextTitle=[label,button.dataset.delivery].filter(Boolean).join(' · ');
   if(button.title!==nextTitle)button.title=nextTitle;
-  if(nextDisabled&&customLabel==null){
-    if(button.hasAttribute('aria-label'))button.removeAttribute('aria-label');
-  }else if(button.ariaLabel!==label)button.ariaLabel=label;
-  if(button._remoteAgentClickBound||!button.onclick){
-    button._remoteAgentClickBound=false;
-    button.onclick=event=>{
-      event.stopPropagation();
-      const target=button.dataset.agentName;
-      selectAgent(target);
-      if(activeSession()===target)conversationView.open(target);
-      else jumpToSessionTarget(target,{reader:true});
-    };
-  }
+  if(button.ariaLabel!==label)button.ariaLabel=label;
+  button._stoppedMailTarget=targetName;
+  button.onclick=event=>{
+    event.stopPropagation();
+    const target=button._stoppedMailTarget;
+    if(!target)return;
+    document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:target,openMail:true}}));
+  };
 }
 function paintSplitRoles(agents){
   agents.forEach(agent=>{
@@ -17301,11 +17337,11 @@ function requestComposerInput(target,message,onLate=null){
     catch(_){dispatchFailed('unknown');}
   });
 }
-function recipientRefusal(agent){
+function recipientRefusal(agent,{allowPersistent=false}={}){
   if(!agent?.name)return 'Agent unavailable';
   const action=pendingAgentAction(agent.name);
   if(action)return action;
-  if(agent.lifecycle==='persistent'||agent.category==='warmup')return 'This agent is managed separately';
+  if((!allowPersistent&&agent.lifecycle==='persistent')||agent.category==='warmup')return 'This agent is managed separately';
   if(/^codex-app/.test(String(agent.harness||agent.program||agent.cmd||''))||agentHasNoTerminal(agent.name))
     return 'This agent has no terminal input';
   if(!isBulkAgentRunning(agent))return 'Agent is stopped';
@@ -17316,7 +17352,7 @@ function recipientRefusal(agent){
 function sameRecipient(record,target=null){
   if(record.singlePane)return Boolean(record.target)&&targetProgram(record.name)===record.vocabulary.program;
   const agent=currentAgentNamed(record.name);
-  const stable=!recipientRefusal(agent)&&targetProgram(record.name)===record.vocabulary.program&&
+  const stable=!recipientRefusal(agent,{allowPersistent:record.sticker===true})&&targetProgram(record.name)===record.vocabulary.program&&
     ['mail_instance_id','mail_agent_id','created'].every(key=>record[key]===agent[key]);
   return stable&&(!target||['mail_instance_id','mail_agent_id'].every(key=>
     target.pane.meta[key]==null||record[key]===target.pane.meta[key]));
@@ -17688,7 +17724,7 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
   if(rosterMailScope!=='instance'||soloSession||!agent||agent.name!==name||remoteTabs.has(name))
     return {status:'unavailable'};
   const {mail_instance_id,mail_agent_id,created}=agent;
-  const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent)&&
+  const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent,{allowPersistent:true})&&
     (created||(mail_instance_id&&Number.isSafeInteger(mail_agent_id)));
   const vocabulary=composerVocabulary(name);
   // The existing roster identifies a single pane even with no tab open.
@@ -17746,7 +17782,7 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
        typeof f.sourceVersion!=='string'||!/^-?[0-9]{1,20}(?::[0-9]{1,20}){4}$/.test(f.sourceVersion))||
      /[\x00-\x08\x0b-\x1f\x7f]/u.test(text)||inspectPrompt(text,vocabulary))return {status:'invalid'};
   const entries=files.map(({path,sourceVersion})=>({path,sourceVersion,name:path.split('/').pop(),kind:'file'}));
-  const record={name,mail_instance_id,mail_agent_id,created,vocabulary,draft:text,target};
+  const record={name,mail_instance_id,mail_agent_id,created,vocabulary,draft:text,target,sticker:true};
   let approval=false;
   const valid=current=>{
     approval=waiting(current);
@@ -18059,7 +18095,7 @@ async function stickerDisplayRequest(record,agent,sender){
     provider:provider&&provider.asset?provider.asset:undefined,
     title:displayName,
     items:[item],
-    replyReady:true,
+    replyReady:Boolean(record.pin),
     replyRoute:record.route,
     attachmentsEnabled:false,
   };
@@ -18938,6 +18974,8 @@ const promptCard=OrreryPromptComposer.mount({
     const names=promptRecipients.names;
     const changing=names.length?names.every(name=>pendingAgentAction(name)):Boolean(!remote&&pendingAgentAction(pane?.session||pendingStageSession));
     const pending=promptBusy||promptFiles.pending||changing;
+    // A cleared composer forgets dictation even when no input event fires.
+    if(!promptInput.value)promptInput.spokenDraft=null;
     refreshVoiceFold?.();
     const {sendTitle,steerBlocked}=refreshPromptSendOptions(pending);
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session||remote?.key,

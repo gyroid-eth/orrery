@@ -1391,7 +1391,15 @@ function setPanelMailLinks(value){
   }}));
 }
 function panelPhysicsParameters(){
-  if(typeof OC.telemetryPhysicsParameters==='function')return OC.telemetryPhysicsParameters();
+  if(typeof OC.telemetryPhysicsParameters==='function'){
+    const params=OC.telemetryPhysicsParameters();
+    if(!window.OrreryNetworkCore?.workSimilarity)return params;
+    return params.concat([
+      {key:'SIM',label:'Work similarity',min:0,max:2,step:.01,default:0},
+      {key:'SIM_SHOW',label:'Show similarity while dragging',min:0,max:1,step:1,default:0},
+      {key:'SIM_MIN',label:'Minimum score',min:0,max:1,step:.01,default:.10},
+    ]);
+  }
   const core=window.OrreryNetworkCore;
   const defs=core&&core.defaults&&typeof core.defaults==='object'?core.defaults:null;
   return telemetryParameterList(core).map(p=>{
@@ -1415,6 +1423,8 @@ function panelHasMultipleMachines(){
   return false;
 }
 function panelFormatPhysicsValue(param,value){
+  if(param.key==='SIM_SHOW')return '';
+  if(param.key==='SIM'||param.key==='SIM_MIN')return Number(value).toFixed(2);
   if(typeof OC.formatTelemetryParamValue==='function')return OC.formatTelemetryParamValue(param,value);
   const core=window.OrreryNetworkCore;
   if(core&&core.tuning&&typeof core.tuning.format==='function'){
@@ -1480,8 +1490,12 @@ function syncTelemetryPhysicsPanel({forceValues=false}={}){
       }else if(row.dataset.multimachineParam!==undefined){
         delete row.dataset.multimachineParam;
       }
-      const rowHidden=Boolean(p.multiMachine&&!multi);
+      const rowHidden=Boolean(p.multiMachine&&!multi||p.key==='SIM_MIN'&&!values.SIM_SHOW);
       if(row.hidden!==rowHidden)row.hidden=rowHidden;
+      if(p.key==='SIM_SHOW'){
+        row.querySelector('input').checked=!!values.SIM_SHOW;
+        continue;
+      }
       const input=row.querySelector('input[type="range"]');
       if(!forceValues&&document.activeElement===input)continue;
       const output=row.querySelector('output');
@@ -1508,6 +1522,7 @@ function syncTelemetryPhysicsPanel({forceValues=false}={}){
     const paramRow=document.createElement('div');
     paramRow.className='telemetry-physics-param';
     paramRow.dataset.paramKey=p.key;
+    if(p.key==='SIM_MIN')paramRow.hidden=!values.SIM_SHOW;
     if(p.multiMachine){
       paramRow.dataset.multimachineParam='1';
       paramRow.hidden=!multi;
@@ -1520,6 +1535,12 @@ function syncTelemetryPhysicsPanel({forceValues=false}={}){
     output.htmlFor=inputId;output.textContent=panelFormatPhysicsValue(p,values[p.key]);
     pHead.append(label,output);
     const input=document.createElement('input');
+    if(p.key==='SIM_SHOW'){
+      input.id=inputId;input.type='checkbox';input.checked=!!values.SIM_SHOW;
+      input.onchange=()=>commitPanelPhysicsParam(p.key,Number(input.checked));
+      pHead.append(input);paramRow.append(pHead);list.appendChild(paramRow);
+      continue;
+    }
     input.type='range';input.id=inputId;input.className='settings-range telemetry-physics-range';
     input.min=String(p.min);input.max=String(p.max);input.step=String(p.step);
     input.value=String(values[p.key]);
@@ -3178,12 +3199,18 @@ function resizePlanetariumFrame(previousSize,resolveContacts=false){
 }
 function syncTelemetryParams({wake=false,params=null}={}){
   const core=window.OrreryNetworkCore;
+  const previous=telemetrySim.params;
   const prevNsize=telemetrySim.nsize;
   const prevLwMul=telemetrySim.lwMul;
   telemetrySim.params=resolveTelemetryNetParams(core,params);
   telemetrySim.nsize=telemetryNodeSize(telemetrySim.params,core);
   telemetrySim.lwMul=telemetryWidthMultiplier(telemetrySim.params,core);
   if(!wake||!telemetrySim.mounted||miniMode!=='telemetry')return;
+  if(previous&&prevNsize===telemetrySim.nsize&&prevLwMul===telemetrySim.lwMul&&
+     (previous.SIM_SHOW!==telemetrySim.params.SIM_SHOW||previous.SIM_MIN!==telemetrySim.params.SIM_MIN)&&
+     Object.keys(telemetrySim.params).every(k=>
+      k==='SIM_SHOW'||k==='SIM_MIN'||previous[k]===telemetrySim.params[k]))return;
+  if(telemetrySim.params.SIM)refreshMiniSimilarity();
   if(telemetrySim.nsize!==prevNsize){
     const oldK=telemetrySim.view.k;
     resizePlanetariumFrame(prevNsize);
@@ -4136,7 +4163,30 @@ function activateTelemetryNode(name){
 }
 // Share the network stylesheet's focus state with mobile. The keyed groups
 // survive graph refreshes, but links and detached labels can be replaced.
+function refreshMiniSimilarity(drag=null){
+  const sim=telemetrySim;
+  if(!window.OrreryNetworkCore?.workSimilarity||replay?.active())return;
+  const work=sim.work??=window.OrreryNetworkCore.workSimilarity();
+  work.refresh(async()=>{
+    const response=await fetch('/telemetry/graph?days=1&similarity=only',{cache:'no-store'});
+    if(!response.ok)throw Error(response.status);
+    return (await response.json()).similarity;
+  },()=>{
+    if(sim.mounted&&miniMode==='telemetry'&&sim.params.SIM){
+      if(motionIsReduced()){syncTelemetryParams({wake:true});return;}
+      sim.simCool=1;sim.settledFrames=0;scheduleTelemetryTick();
+    }
+  }).then(()=>{
+    if(drag&&drag===sim.drag&&drag.moved&&sim.mounted){
+      if(work.highlight(sim.gEls,drag.name,sim.params.SIM_SHOW,sim.params.SIM_MIN)){
+        for(const {anchor} of miniMotion.ringSprites?.values()||[])anchor.classList.remove('drag-muted');
+      }
+    }
+  });
+}
 function syncTelemetryDragFocus(name){
+  if(name)refreshMiniSimilarity(telemetrySim.drag);
+  else telemetrySim.work?.clear();
   const {edge,badge,node}=telemetrySim.gEls;
   const adjacent=new Set(name?[name]:[]);
   const incident=(s,t)=>Boolean(name)&&(s===name||t===name);
@@ -4328,6 +4378,7 @@ function runTelemetryPhysicsStep(){
     spacing=Math.max(spacing,50*nodeScale);
     params={...params,KR:params.KR*Math.max(1,(telemetrySim.nsize/frame.baseSize)**2)};
   }
+  if(params.SIM&&!replay?.active())telemetrySim.work?.pull(telemetrySim.gmap,params.SIM);
   const move=core.step(
     telemetrySim.gmap,telemetrySim.gedges,telemetrySim.gspawn,
     telemetrySim.simDims,params,telemetrySim.simCool,
@@ -4535,6 +4586,7 @@ function renderTelemetryMini({recenter=false}={}){
   const layoutUnchanged=!topologyChanged&&layoutKey===telemetrySim.layoutKey&&Boolean(telemetrySim.gEls?.node);
   telemetrySim.layoutKey=layoutKey;
   telemetrySim.gmap=nextMap;
+  if(telemetrySim.params.SIM)refreshMiniSimilarity();
   if(topologyChanged&&telemetrySim.sizeFrame)resizePlanetariumFrame(telemetrySim.nsize);
   telemetrySim.gedges=nextEdges;
   telemetrySim.gspawn=nextSpawn;

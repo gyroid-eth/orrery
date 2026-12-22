@@ -1,0 +1,445 @@
+"""Prototype: Converse follows the center pane. The recipient of speech must never be wrong."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import voice_gateway  # noqa: E402
+
+# Replays what the page sent through the gateway's real turn logic.
+GATEWAY = """
+import json, sys
+sys.path.insert(0, "bridge" if __import__("os").path.isdir("bridge") else ".")
+from voice_gateway import Turns
+log, texts = json.load(sys.stdin)
+turns, events = Turns(), []
+def advance():
+    while (item := turns.advance()):
+        if isinstance(item, dict):
+            events.append(item)
+        else:
+            turns.resolve({"generation": turns.generation, "text": texts.pop(0)})
+for entry in log:
+    if isinstance(entry, int):
+        turns.add(bool(entry), bytes(640))
+        advance()
+    elif entry.startswith("mark:"):
+        turns.mark = int(entry[5:])
+    elif entry in ("playback", "barge_in", "playback_end"):
+        turns.reset()
+print(json.dumps(events))
+"""
+
+HARNESS = """
+const assert=require('node:assert/strict');
+const {spawnSync}=require('node:child_process');
+const [,scenario,stored,python,gateway]=process.argv;
+const controls={};
+const get=id=>controls[id]??={children:[],style:{},after(){},before(x){controls[x.id]=x},append(){},replaceChildren(){},
+  focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(k,on){this[k]=on},insertAdjacentHTML(){},
+  querySelector:()=>null,querySelectorAll:()=>[],addEventListener(k,f){this['on'+k]=f},getBoundingClientRect:()=>({x:0,width:20}),getContext:()=>({clearRect(){}})};
+let ws,now=100000;
+global.window=global;
+Object.defineProperty(performance,'now',{value:()=>now});
+global.document={hidden:true,documentElement:{dataset:{}},getElementById:get,createElement:()=>({style:{},append(){},setAttribute(){},toggleAttribute(){}}),createTextNode:t=>t};
+global.location={host:'fixture'};
+global.addEventListener=()=>{};
+global.matchMedia=()=>({matches:true});
+global.getComputedStyle=()=>({color:'white'});
+const ticks=[],realInterval=setInterval;
+global.setInterval=f=>{ticks.push(f);return ticks.length};
+global.clearInterval=()=>{};
+const toasts=[];
+global.showToast=m=>toasts.push(m);
+const saved=new Map(Object.entries(JSON.parse(stored)));
+global.localStorage={getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)};
+global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
+global.loadCockpitAsset=async()=>{};
+global.promptRecipients={names:[],hasRemote:()=>false};
+global.promptRecipientRevision=0;
+global.activeRemoteTab=()=>null;
+global.promptBusy=false;
+global.pendingAgentAction=global.inspectPrompt=()=>false;
+global.readerApproval=global.readerReply=null;
+global.composerVocabulary=()=>({program:'claude'});
+global.STEER_PROGRAMS=new Set(['claude']);
+global.nativeQueueText=()=>true;
+global.promptInput={value:'',dispatchEvent(){}};
+global.promptFiles={entries:[]};
+global.pushPromptHistory=()=>{};
+const agents={},panes={};
+for(const name of ['QuietCurie','SunnyEuler','BoldBohr']){
+  agents[name]={running:true,program:'claude',provider:'anthropic',act_state:'wait'};
+  panes[name]={session:name};
+}
+let front='QuietCurie';
+global.activeSession=()=>front;
+global.remoteTabs=new Map();
+global.conversationAvatar=name=>({name,getBoundingClientRect:()=>({x:0,width:20})});
+const jumps=[];
+global.jumpToAgent=name=>{jumps.push(name);front=name};
+global.captureComposerTarget=(id=front)=>panes[id]?{paneId:id,pane:panes[id],session:id,socket:1,incarnation:'i'}:null;
+global.currentAgentNamed=name=>agents[name]??null;
+global.sameSteerTarget=(a,b)=>Boolean(a&&b&&a.pane===b.pane&&a.session===b.session);
+global.AudioContext=class{
+  currentTime=1;destination={};
+  audioWorklet={addModule:async()=>{}};
+  createMediaStreamSource(){return {connect(){}}}
+  async resume(){} async close(){}
+};
+let node;
+global.AudioWorkletNode=class{constructor(){node=this}port={postMessage(){}};connect(){}disconnect(){}};
+const track={stop(){},getSettings:()=>({echoCancellation:true})};
+Object.defineProperty(global,'navigator',{value:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})}}});
+global.fetch=async()=>({ok:true,json:async()=>({ticket:'sample',finish:true})});
+global.WebSocket=class{static OPEN=1;readyState=1;bufferedAmount=0;sent=[];constructor(){ws=this}
+  send(s){this.sent.push(typeof s==='string'?s:new Uint8Array(s)[0])}close(){}};
+const pages={};
+global.OrreryConversationSource={Source:class{
+  async read(name,{after}){
+    if(!after)return {after:'c0',events:[]};
+    const events=pages[name]?.shift();
+    if(!events)await new Promise(r=>realTimeout(r,5));
+    return {after:'c1',events:events??[]};
+  }}};
+const realTimeout=setTimeout;
+global.setTimeout=(f,ms)=>realTimeout(f,ms>1000?ms:Math.min(ms,5));
+const sent=[];
+global.sendPreparedPrompt=async([record],text)=>{
+  sent.push([record.name,record.target.session,text.split(' [Voice ')[0]]);
+  if(answers[record.name]){
+    pages[record.name]=[[{id:'u'+sent.length,kind:'text',role:'user',text},
+      ...answers[record.name].map((text,i)=>({id:'a'+sent.length+i,kind:'text',role:'assistant',text}))]];
+  }
+  return [{status:outcome}];
+};
+let answers={},outcome='accepted';
+const submitted=[];
+global.sendPrompt=opts=>{submitted.push([front,promptInput.value]);promptInput.value=''};
+require('./voice_ui.js');
+const click=name=>get('voice'+name).onclick({stopPropagation(){}});
+const settle=(ms=40)=>new Promise(r=>realTimeout(r,ms));
+let generation=()=>ws.sent.filter(s=>['playback','barge_in','playback_end'].includes(s)).length;
+const emit=event=>ws.onmessage({data:JSON.stringify(event)});
+const frames=(n,voiced)=>{for(let i=0;i<n;i++){
+  const pcm=new ArrayBuffer(641);new Uint8Array(pcm)[0]=voiced;
+  node.port.onmessage({data:{pcm,level:0,generation:generation()}});now+=20;}};
+const say=(n=30)=>frames(n,1),quiet=(n=80)=>frames(n,0);
+let from=0;
+const recognize=(...texts)=>{
+  const log=ws.sent.slice(from).filter(s=>typeof s==='number'||/^(mark:|playback|barge_in)/.test(s));
+  const prior=ws.sent.slice(0,from).filter(s=>typeof s!=='number'&&/^(mark:|playback|barge_in)/.test(s));
+  from=ws.sent.length;
+  const run=spawnSync(python,['-c',gateway],{input:JSON.stringify([[...prior,...log],texts]),encoding:'utf8'});
+  assert.equal(run.status,0,run.stderr);
+  return JSON.parse(run.stdout);
+};
+const spoken=()=>ws.sent.filter(s=>typeof s==='string'&&s.startsWith('tts:say:')).map(s=>s.slice(s.indexOf(':',8)+1));
+const tick=()=>{now+=2000;ticks.forEach(f=>f())};
+const finish=()=>{emit({tts:'end',generation:generation()});};
+(async()=>{
+  get('voiceSetup').hidden=true;
+  click('Start');
+  await settle();
+  emit({ready:'MLX'});
+  click('Talk');
+  emit({tts:'ready',epoch:generation()});
+  const who=()=>sent.map(([name,session,text])=>{assert.equal(name,session);return [name,text]});
+  %s
+  process.exit(0);
+})().catch(error=>{console.error(error);process.exit(1)});
+"""
+
+SCENARIOS = {
+    "switched while talking": """
+      say(20);front='SunnyEuler';say(20);quiet();
+      recognize('Check the build').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','Check the build']]);
+      assert.equal(get('voiceTo').title,'You are talking to SunnyEuler');
+    """,
+    "switched while waiting for the text": """
+      say();quiet();const events=recognize('Check the build');
+      front='SunnyEuler';quiet(5);
+      events.forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','Check the build']]);
+    """,
+    "unfinished speech joined": """
+      say();quiet(55);say();quiet();front='SunnyEuler';quiet(5);
+      recognize('あとね、この','あとね、この画面').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','あとね、この画面']]);
+    """,
+    "unfinished speech is not joined across agents": """
+      say();quiet(55);front='SunnyEuler';say();quiet();
+      recognize('あとね、この','画面を見て').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','あとね、この'],['SunnyEuler','画面を見て']]);
+    """,
+    "switched after a short pause": """
+      for(const [i,pause] of [15,30,45].entries()){
+        front='QuietCurie';quiet(80);say();quiet(5);front='SunnyEuler';quiet(pause-5);say();quiet();
+        recognize('One.','Two.').forEach(emit);await settle();
+        // Agents are sent to independently, so only the pairs are fixed, not the order.
+        assert.deepEqual(who().slice(2*i).sort(),[['QuietCurie','One.'],['SunnyEuler','Two.']]);
+      }
+    """,
+    "click between two agents": """
+      say();quiet(20);frames(3,1);front='SunnyEuler';quiet(10);say();quiet();
+      recognize('One.','Two.').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','One.'],['SunnyEuler','Two.']]);
+    """,
+    "click without speech": """
+      say();quiet(20);front='SunnyEuler';frames(3,1);quiet();
+      recognize('One.').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','One.']]);
+    """,
+    "no real pause": """
+      say();front='SunnyEuler';quiet(5);say();quiet();
+      recognize('One.').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','One.']]);
+    """,
+    "pause without a switch": """
+      say();quiet(45);say();quiet();
+      recognize('One.').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','One.']]);
+    """,
+    "switched twice": """
+      say();quiet(60);front='SunnyEuler';say();quiet(60);front='BoldBohr';say();quiet();
+      front='QuietCurie';quiet(5);
+      recognize('One.','Two.','Three.').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','One.'],['SunnyEuler','Two.'],['BoldBohr','Three.']]);
+    """,
+    "switched twice while talking": """
+      say(20);front='SunnyEuler';say(5);front='BoldBohr';say(20);quiet();
+      recognize('Check the build').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','Check the build']]);
+    """,
+    "click of the switch": """
+      frames(3,1);quiet(8);front='SunnyEuler';say();quiet();
+      recognize('Check the build').forEach(emit);await settle();
+      assert.deepEqual(who(),[['SunnyEuler','Check the build']]);
+    """,
+    "no agent in front": """
+      front='nobody';say();quiet();
+      recognize('Keep this').forEach(emit);await settle();
+      assert.deepEqual(who(),[]);assert.equal(promptInput.value,'Keep this');
+    """,
+    "agent gone": """
+      say();quiet();const events=recognize('Keep this');
+      front='SunnyEuler';agents.QuietCurie.running=false;
+      events.forEach(emit);await settle();
+      assert.deepEqual(who(),[]);assert.equal(promptInput.value,'Keep this');
+      say();quiet();recognize('Still here').forEach(emit);await settle();
+      assert.deepEqual(who(),[['SunnyEuler','Still here']]);
+    """,
+    "refused send": """
+      outcome='refused';say();quiet();recognize('Keep this').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Keep this');
+      outcome='accepted';promptInput.value='';say();quiet();recognize('Again').forEach(emit);await settle();
+      assert.deepEqual(who().at(-1),['QuietCurie','Again']);
+    """,
+}
+
+
+def run(scenario, body, saved='{"oc-voice-follow-pane":"1"}'):
+    result = subprocess.run(["node", "-e", HARNESS.replace("%s", body), scenario, saved, sys.executable, GATEWAY],
+                            cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS)
+def test_speech_goes_to_the_pane_it_began_in(scenario):
+    run(scenario, SCENARIOS[scenario])
+
+
+TWO = """
+  answers={QuietCurie:['Old part.','Build passed.'],SunnyEuler:['Tests passed.']};
+  agents.QuietCurie.act_state='wait';
+  say();quiet(60);front='SunnyEuler';say();quiet();
+  const events=recognize('One.','Two.');
+  emit({generation:generation(),hearing:1});
+  events.forEach(emit);await settle();
+  // Nobody starts to read while the person is still being heard.
+  tick();assert.deepEqual(spoken(),[]);
+  emit({generation:generation(),hearing:null});
+  const mine=[];
+  for(let i=0;i<6;i++){tick();await settle(5);finish();}
+"""
+
+
+def test_every_reply_is_read_with_the_name_of_its_agent():
+    run("b", TWO + """
+      // Replies of two agents may arrive in either order. Each change of agent is named.
+      const all=spoken().join(' | ');
+      assert.ok(['SunnyEuler. Tests passed. | QuietCurie. Old part. | Build passed.',
+        'QuietCurie. Old part. | Build passed. | SunnyEuler. Tests passed.',
+        'QuietCurie. Old part. | SunnyEuler. Tests passed. | QuietCurie. Build passed.'].includes(all),all);
+    """)
+
+
+
+FLOOR = """
+      const to=()=>get('voiceTo').title.replace('You are talking to ',''),talking=()=>get('voiceTo')['data-on'];
+      const now=()=>get('voiceNow').hidden?'':get('voiceNow').title.replace(' is speaking. Click to open','');
+"""
+
+
+def test_the_composer_names_both_sides():
+    run("b", FLOOR + """
+      quiet(1);
+      assert.deepEqual([to(),now(),talking()],['QuietCurie','',false]);
+      // The destination stays until the words that began in the old pane end.
+      emit({generation:generation(),hearing:1});front='SunnyEuler';quiet(1);
+      assert.deepEqual([to(),talking()],['QuietCurie',true]);
+      emit({generation:generation(),hearing:null});quiet(1);
+      assert.deepEqual([to(),talking()],['SunnyEuler',false]);
+      front='QuietCurie';
+    """ + TWO + """
+      assert.equal(spoken().length,3);
+      assert.deepEqual([to(),now()],['SunnyEuler','']);
+    """)
+
+
+def test_the_speaker_is_the_voice_being_read():
+    run("b", FLOOR + """
+      answers={QuietCurie:['Build passed.'],SunnyEuler:['Tests passed.']};
+      say();quiet();front='SunnyEuler';say();quiet();
+      recognize('Check the build','Check the tests').forEach(emit);await settle();
+      const heard=[];
+      for(let i=0;i<2;i++){
+        tick();await settle(5);
+        const text=spoken().at(-1);
+        assert.ok(text.startsWith(now()+'. '),text+' / '+now());
+        // The speaker changes nothing about where the words go.
+        assert.deepEqual([to(),talking()],['SunnyEuler',false]);
+        heard.push(now());
+        if(i)get('voiceDock').onclick({target:null});else finish();
+      }
+      assert.deepEqual(heard.sort(),['QuietCurie','SunnyEuler']);
+      // Interrupted: the voice is gone from the line at once.
+      assert.equal(now(),'');
+    """)
+
+
+
+def test_dictation_can_take_over_while_a_reply_is_read():
+    run("b", FLOOR + """
+      answers={QuietCurie:['Build passed.']};
+      say();quiet();recognize('Check the build').forEach(emit);await settle();
+      tick();await settle(5);
+      assert.equal(now(),'QuietCurie');
+      click('Dict');
+      assert.equal(get('voiceDict')['aria-pressed'],'true');
+      assert.equal(get('voiceDock')['data-converse'],false);
+    """)
+
+
+def test_turned_off_keeps_one_agent():
+    run("off", """
+      say();quiet();
+      assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
+      front='SunnyEuler';say(1);
+      assert.equal(get('voiceDict')['aria-pressed'],'true');
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_each_agent_gets_the_guidance_once():
+    run("guidance", """
+      const texts=[],send=sendPreparedPrompt;
+      global.sendPreparedPrompt=(targets,text)=>{texts.push([targets[0].name,text.includes('Converse mode:')]);return send(targets,text)};
+      say();quiet(60);front='SunnyEuler';say();quiet();
+      recognize('One.','Two.').forEach(emit);await settle(80);
+      say();quiet();recognize('Three.').forEach(emit);await settle(80);
+      assert.deepEqual(texts.sort(),[['QuietCurie',true],['SunnyEuler',false],['SunnyEuler',true]]);
+    """)
+
+
+def test_an_agent_on_another_machine_is_not_followed():
+    run("remote agent", """
+      click('Dict');await settle();
+      const tab={name:'FarFermi',machine:'peer',key:'FarFermi@peer',agent:{name:'FarFermi',running:true,program:'claude',agent_id:9,peer_id:'peer'}};
+      global.peerAgentId=id=>id;global.voicePeerIdentity=()=>({mail_instance_id:'a'});
+      global.activeRemoteTab=()=>tab;remoteTabs.set(tab.key,tab);
+      click('Talk');emit({tts:'ready',epoch:generation()});await settle();
+      assert.equal(get('voiceTalk')['aria-pressed'],'true');
+      const from=ws.sent.length;say();quiet();
+      assert.ok(!ws.sent.slice(from).some(s=>typeof s==='string'&&s.startsWith('mark:')));
+      assert.equal(get('voiceTo').title,'You are talking to FarFermi');
+      // It keeps this agent, so another pane ends the conversation.
+      global.activeRemoteTab=()=>null;front='SunnyEuler';say(1);
+      assert.equal(get('voiceDict')['aria-pressed'],'true');
+    """, "{}")
+
+
+def test_voice_on_another_machine_is_not_followed():
+    run("remote voice", """
+      assert.equal(get('voiceTalk')['aria-pressed'],'true');
+      say();quiet();
+      assert.ok(ws.sent.some(s=>typeof s==='number'));
+      assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
+    """, '{"oc-voice-machine":"peer"}')
+
+
+def test_gateway_adds_nothing_without_a_mark():
+    turns = voice_gateway.Turns()
+    for _ in range(30):
+        turns.add(True, bytes(640))
+    for _ in range(80):
+        turns.add(False, bytes(640))
+    assert turns.advance() and turns.hearing is None
+    turns.resolve({"generation": 0, "text": "hello"})
+    assert turns.advance() == {"generation": 0, "text": "hello"}
+
+
+def speak(turns, *spans):
+    """Feed numbered frames. Return the frames the recognizer got, turn by turn."""
+    count, heard = 0, []
+    for voiced, frames, mark in spans:
+        turns.mark = mark
+        for _ in range(frames):
+            turns.add(voiced, count.to_bytes(4, "big") + bytes(636))
+            count += 1
+            while item := turns.advance():
+                if not isinstance(item, dict):
+                    pcm = item.partition(b"\n")[2]
+                    heard.append([int.from_bytes(pcm[i:i + 4], "big") for i in range(0, len(pcm), 640)])
+                    turns.resolve({"generation": 0, "text": "done"})
+    return heard
+
+
+@pytest.mark.parametrize("pause", [15, 30, 45])
+def test_a_split_loses_no_sound(pause):
+    first, second = speak(voice_gateway.Turns(), (True, 30, 1), (False, pause, 1), (True, 30, 2), (False, 80, 2))
+    start = 30 + pause
+    assert first == list(range(start - 10))
+    # The second turn begins 0.2 s before its first sound and misses nothing.
+    assert second[:41] == list(range(start - 10, start + 31))
+
+
+@pytest.mark.parametrize("pause", [5, 15, 45, 60])
+def test_the_same_recipient_splits_as_without_one(pause):
+    spans = [(True, 30), (False, pause), (True, 2), (False, 8), (True, 30), (False, 80)]
+    assert speak(voice_gateway.Turns(), *[(*s, None) for s in spans]) \
+        == speak(voice_gateway.Turns(), *[(*s, 7) for s in spans])
+
+
+@pytest.mark.parametrize("saved, follows", [
+    ("{}", "true"), ('{"oc-voice-follow-pane":"0"}', "false"), ('{"oc-voice-follow-pane":"1"}', "true"),
+    # Both plans of the trial version mean on and its empty value means off, until the person chooses.
+    ('{"oc-voice-follow":"a"}', "true"), ('{"oc-voice-follow":"b"}', "true"), ('{"oc-voice-follow":""}', "false"),
+    ('{"oc-voice-follow":"b","oc-voice-follow-pane":"0"}', "false"),
+    ('{"oc-voice-follow":"","oc-voice-follow-pane":"1"}', "true"),
+])
+def test_following_is_a_setting(saved, follows):
+    run("setting", """
+      const toggle=get('voiceFollow');
+      assert.equal(toggle.checked,%s);
+      say();assert.equal(ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')),toggle.checked);
+      const talking=()=>get('voiceTalk')['aria-pressed'];
+      assert.equal(talking(),'true');
+      // Turning it off ends a conversation that follows the pane, and is saved.
+      const followed=toggle.checked;
+      toggle.checked=false;toggle.onchange();
+      assert.deepEqual([talking(),saved.get('oc-voice-follow-pane')],[followed?'false':'true','0']);
+    """ % follows, saved)

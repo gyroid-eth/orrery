@@ -52,6 +52,11 @@ END = 50
 GRACE = 75
 MAX_BYTES = 300 * 16_000 * 2  # Five minutes of mono PCM16.
 MIN_VOICED = 3
+# A new recipient takes over after a pause of 0.3 s, once 0.12 s of sound shows
+# that somebody is speaking. Sounds are apart after 0.1 s of quiet.
+SWITCH_PAUSE = 15
+SWITCH_VOICED = 6
+SOUND_GAP = 5
 # Seconds before the agent roster is refreshed, and before an old one is ignored.
 NAMES_FRESH = 60
 NAMES_EXPIRE = 300
@@ -106,6 +111,12 @@ class Turn:
     quiet: int = 0
     submitted: bool = False
     result: str | None = None
+    # Used only while the client names a recipient for its speech.
+    mark: int | None = None
+    heard: bool = False  # Real speech so far, not only a click.
+    burst: int = 0  # Voiced frames in the current sound.
+    burst_at: int = 0  # Its first byte.
+    pause: int = 0  # Frames since real speech, before and during a new sound.
 
     overflow: bool = False
     warned: bool = False
@@ -116,9 +127,13 @@ class Turns:
 
     def __init__(self):
         self.language = "auto"
+        # The client's current recipient. A turn keeps the one its speech began with.
+        self.mark = None
         self.generation = 0
         self.lead = deque(maxlen=10)
         self.queue = deque()
+        # The last turn that a client wants settled before it sends its draft.
+        self.finishing = None
         # Reset invalidates the result, but the worker cannot read again until it replies.
         self.worker_busy = False
 
@@ -126,6 +141,13 @@ class Turns:
         self.generation += 1
         self.lead.clear()
         self.queue.clear()
+        self.finishing = None
+
+    def finish(self):
+        """End the current speech now, without the pause that normally ends it."""
+        for turn in self.queue:
+            turn.quiet = GRACE
+        self.finishing = self.queue[-1] if self.queue else object()
 
     def add(self, voiced, frame):
         tail = self.queue[-1] if self.queue else None
@@ -135,9 +157,11 @@ class Turns:
                 return
             if len(self.queue) >= 8:
                 raise BufferError("Voice recognizer stalled")
-            tail = Turn(self.language, bytearray(b"".join(self.lead)))
+            tail = Turn(self.language, bytearray(b"".join(self.lead)), mark=self.mark)
             self.lead.clear()
             self.queue.append(tail)
+        if self.mark is not None:
+            tail = self._follow(tail, voiced, len(frame))
         if not tail.overflow:
             tail.audio.extend(frame)
             if len(tail.audio) >= MAX_BYTES:
@@ -146,13 +170,44 @@ class Turns:
         tail.voiced += int(voiced)
         tail.quiet = 0 if voiced else tail.quiet + 1
 
+    def _follow(self, tail, voiced, size):
+        """Settle whose speech this frame is. May split off a turn for a new recipient."""
+        if voiced:
+            if not tail.burst:
+                tail.burst_at = len(tail.audio)
+            tail.burst += 1
+        elif tail.quiet + 1 >= SOUND_GAP:
+            tail.burst = 0
+        if voiced and not tail.heard:
+            tail.mark = self.mark  # Only a click so far, such as the pane switch itself.
+        if tail.burst < SWITCH_VOICED:
+            tail.pause += 1
+            return tail
+        if tail.heard and tail.pause >= SWITCH_PAUSE and tail.mark != self.mark and not tail.overflow:
+            if len(self.queue) >= 8:
+                raise BufferError("Voice recognizer stalled")
+            # Keep the usual lead before the first sound, taken from the pause.
+            cut = tail.burst_at - self.lead.maxlen * size
+            new = Turn(self.language, tail.audio[cut:], tail.burst - 1, mark=self.mark,
+                       burst=tail.burst, burst_at=tail.burst_at - cut)
+            del tail.audio[cut:]
+            tail.voiced -= new.voiced
+            tail.quiet = GRACE
+            self.queue.append(new)
+            tail = new
+        tail.heard, tail.pause = True, 0
+        return tail
+
     def resolve(self, event):
         self.worker_busy = False
         if event["generation"] == self.generation and self.queue:
             self.queue[0].result = event["text"]
 
     def advance(self):
-        while self.queue:
+        while self.queue or self.finishing is not None:
+            if self.finishing is not None and not any(turn is self.finishing for turn in self.queue):
+                self.finishing = None
+                return {"generation": self.generation, "finished": True}
             turn = self.queue[0]
             if turn.overflow:
                 if not turn.warned:
@@ -183,19 +238,29 @@ class Turns:
                 following = self.queue[1]
                 if following.voiced < MIN_VOICED and following.quiet < END:
                     return
-                if following.voiced >= MIN_VOICED:
+                if following.mark is not None and not following.heard and following.quiet < END:
+                    return  # Its recipient is not settled yet.
+                if following.voiced >= MIN_VOICED and following.mark == turn.mark:
                     self.queue.popleft()
                     if following.overflow or len(turn.audio) + len(following.audio) >= MAX_BYTES:
                         following.overflow = True
                         following.audio.clear()
                         continue
+                    following.burst_at += len(turn.audio)
+                    following.heard = following.heard or turn.heard
                     following.audio = turn.audio + following.audio
                     following.language = turn.language
                     following.voiced += turn.voiced
                     continue
             self.queue.popleft()
             if turn.result:
-                return {"generation": self.generation, "text": turn.result}
+                event = {"generation": self.generation, "text": turn.result}
+                return event if turn.mark is None else dict(event, mark=turn.mark)
+
+    @property
+    def hearing(self):
+        """The mark of the latest speech that is being heard or recognized."""
+        return next((turn.mark for turn in reversed(self.queue) if turn.voiced >= MIN_VOICED), None)
 
 
 class Gateway:
@@ -441,7 +506,7 @@ class Gateway:
             raise web.HTTPTooManyRequests()
         key = secrets.token_urlsafe(32)
         self.tickets[key] = (origin, now + 15)
-        return web.json_response({"ticket": key}, headers={"Cache-Control": "no-store"})
+        return web.json_response({"ticket": key, "finish": True}, headers={"Cache-Control": "no-store"})
 
     async def connect(self, request, *, relay_url=None):
         import voice_peer
@@ -560,6 +625,7 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
         if initial_language in ("ja", "en", "auto"):
             turns.language = initial_language
         sending = asyncio.Lock()
+        heard = None
 
         async def send_warm():
             nonlocal warm_sent, drain_failed
@@ -582,7 +648,7 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
             await send_warm()
 
         async def flush():
-            nonlocal drain_failed
+            nonlocal drain_failed, heard
             async with sending:
                 while item := turns.advance():
                     if isinstance(item, dict):
@@ -594,6 +660,9 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
                         except BaseException:
                             drain_failed = True
                             raise
+                if turns.hearing != heard:
+                    heard = turns.hearing
+                    await ws.send_json({"generation": turns.generation, "hearing": heard})
 
         async def results():
             nonlocal ready, deadline, awaiting_install, details, profile, supports_standby, failed, stale
@@ -761,7 +830,7 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
             paused = False
 
             async def handle(message):
-                nonlocal deadline, awaiting_install, speech_task, summaries_due, paused
+                nonlocal deadline, awaiting_install, speech_task, summaries_due, paused, heard
                 if message.type == WSMsgType.TEXT:
                     if remote and message.data in ("install", "tts:install"):
                         return False
@@ -789,11 +858,17 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
                     elif message.data in ("playback", "barge_in", "playback_end"):
                         paused = message.data == "playback"
                         turns.reset()
+                        heard = None
                         await cancel_synthesis()
                         if not speech_input.empty():
                             speech_input.get_nowait()
                     elif message.data in ("language:ja", "language:en", "language:auto"):
                         turns.language = message.data.split(":")[1]
+                    elif message.data.startswith("mark:") and message.data[5:].isdecimal() and len(message.data) < 15:
+                        turns.mark = int(message.data[5:])
+                    elif message.data == "finish":
+                        turns.finish()
+                        await flush()
                     elif message.data.startswith("metrics:"):
                         if not summaries_due or not log_playback(message.data):
                             return False

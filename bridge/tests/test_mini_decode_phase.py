@@ -37,7 +37,9 @@ out.push(draw('A','0.50s',8062.5,true,2));
 pruneMiniRingPhases(phases,new Set(['A']));
 process.stdout.write(JSON.stringify({out,remaining:[...phases.keys()]}));
 '''
-    result = subprocess.run(['node', '-e', script], capture_output=True, text=True, check=True, timeout=10)
+    # The extracted helpers can exceed Linux's per-argument limit.
+    result = subprocess.run(['node', '-'], input=script, capture_output=True,
+                            text=True, check=True, timeout=10)
     result = json.loads(result.stdout)
     out = result['out']
     assert out[0]['state']['durationMs'] == 2800
