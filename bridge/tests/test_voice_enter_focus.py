@@ -73,7 +73,8 @@ def test_enter_in_the_terminal_sends_dictated_text(cockpit, monkeypatch, program
     assert js("[keys,document.activeElement===promptInput]") == [[], True]
 
 
-@pytest.mark.parametrize("focus", ["voiceDict", ROW, "document.body", "reader"])
+# The microphone stays in the footer while the Dictation mode key lives in the closed picker.
+@pytest.mark.parametrize("focus", ["voiceClose", ROW, "document.body", "reader"])
 def test_enter_elsewhere_sends_dictated_text(cockpit, monkeypatch, focus):
     js, wait, client, say = dictate(cockpit, monkeypatch)
     if focus == "reader":
@@ -120,7 +121,7 @@ def test_enter_stays_with_a_terminal_used_after_the_text(cockpit, monkeypatch, a
 
 def test_enter_stays_with_a_control_that_took_the_focus(cockpit, monkeypatch):
     js, wait, client, say = dictate(cockpit, monkeypatch)
-    js("window.ask=document.createElement('button');ask.onclick=()=>keys.push('ask');document.body.append(ask);voiceDict.focus()")
+    js("window.ask=document.createElement('button');ask.onclick=()=>keys.push('ask');document.body.append(ask);voiceClose.focus()")
     say()
     js("ask.focus()")
     press(client)
@@ -147,7 +148,7 @@ def test_enter_is_unchanged_without_dictated_text(cockpit, monkeypatch):
 
 def test_a_conversion_and_a_held_enter_do_not_send(cockpit, monkeypatch):
     js, wait, client, say = dictate(cockpit, monkeypatch)
-    js("voiceDict.focus()")
+    js("voiceClose.focus()")
     say()
     js("""for(const more of [{isComposing:true},{keyCode:229},{repeat:true}])
       document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,...more}))""")

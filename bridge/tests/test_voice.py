@@ -970,6 +970,8 @@ def test_direct_toggles_and_startup_cleanup(stall):
         assert.ok(!reads[1].signal.aborted);
         await speak(8,'third');
         caption('Still waiting · Repeat after reply');
+        for(const key of ['title','aria-label'])
+          assert.equal(get('voiceClose')[key],'Stop voice · Still waiting · Repeat after reply');
         assert.deepEqual(sent,['first','second']);
         reads[1].resolve(reply('second'));
         await new Promise(setImmediate);

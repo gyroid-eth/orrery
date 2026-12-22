@@ -1202,6 +1202,62 @@
   @container(max-width:318px){
     #voiceLine{flex-wrap:wrap}
   }
+  /* Dictation keeps the same footer height. The picker opens over the card,
+     so opening it doesn't resize the terminal or move the send button. */
+  #voiceLanguage [data-icon],#voiceClose .voice-mic{display:none}
+  #voiceDock[data-dictation] #voiceLine{order:0;flex:1 1 0;margin:0;padding:0;border:0;flex-wrap:nowrap}
+  #voiceDock[data-dictation] #voiceState,#voiceDock[data-dictation] #voiceLanguage>:not([data-icon]),
+  #voiceDock[data-dictation] #voiceClose>svg:not(.voice-mic){display:none}
+  #voiceDock[data-dictation] #voiceClose{display:flex;gap:8px;min-width:0;width:auto;padding:0 10px;
+    border-color:transparent;color:var(--amber);font:13px var(--rail-sans);margin-right:auto}
+  #voiceDock[data-dictation] #voiceClose .voice-mic{display:block;flex:none;width:16px;height:16px;
+    fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:1.7}
+  #voiceDock[data-dictation] #voiceStatus{width:auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #voiceDock[data-dictation] #voiceWave{min-width:0;width:68px;flex:0 10 68px}
+  #voiceDock[data-dictation] #voiceLine:has(#voiceStatus[data-long]) #voiceWave{display:none}
+  #voiceDock[data-dictation] #voiceStatus:not([data-long]){flex:none}
+  #voiceDock[data-dictation] #voiceLanguage{min-width:30px;padding:0;justify-content:center;
+    background:none;border-color:transparent;color:var(--ink-dim)}
+  #voiceDock[data-dictation] #voiceLanguage:is(:hover,[aria-expanded=true]){color:var(--amber);background:var(--prompt-soft)}
+  #voiceDock[data-dictation] #voiceLanguage [data-icon]{display:flex}
+  #voiceDock[data-dictation] #voiceLanguage svg{width:16px;height:16px}
+  #voiceDock[data-dictation] #voiceDetails:not([hidden]){
+    display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
+    position:absolute;z-index:6;right:0;bottom:calc(100% + 8px);width:min(264px,100%);
+    max-height:60vh;overflow:auto;
+    padding:10px;border-radius:12px;border:1px solid var(--prompt-strong);
+    background:var(--elev);color:var(--ink);box-shadow:0 8px 22px #0006}
+  #voiceDetails #voiceOptions{position:static;order:1;flex:1 0 100%;padding:0;
+    background:none;border:0;box-shadow:none;animation:none}
+  #voiceDetails #voiceInfo{width:30px;justify-content:center}
+  #voiceDetails #voiceProfile{display:none}
+  #voiceDetails #voiceFacts{order:2;flex:1 0 100%;min-width:0}
+  .prompt-footer:has(#voiceDock[data-dictation]) .prompt-meta{flex:0 1 auto;max-width:32%}
+  @container(max-width:420px){
+    #voiceDock[data-dictation] #voiceClose{padding:0 5px;gap:4px;font-size:11px}
+    #voiceDock[data-dictation] #voiceWave{width:32px;flex-basis:32px}
+    #voiceDock[data-dictation] #voiceLanguage{min-width:24px}
+    #voiceDock[data-dictation] #voiceLine:has(>#voiceAuto) #voiceWave{display:none}
+  }
+  @container(max-width:340px){
+    .prompt-footer:has(#voiceDock[data-dictation]) .prompt-meta{max-width:28%}
+    .prompt-footer:has(#voiceDock[data-dictation] #voiceLine>#voiceAuto) .prompt-ava{display:none}
+    #voiceDock[data-dictation] #voiceLine{gap:2px}
+  }
+  /* Keep a draft anchored on narrow panes too. Give the speaker and
+     waiting queue their full row whenever Converse needs it. */
+  @container(min-width:306px) and (max-width:610px){
+    #voiceDock[data-converse][data-same][data-quiet]:not([data-folded]):has(#voiceNow[hidden] + #voiceNext:empty) #voiceLine{
+      order:0;flex:1 1 0;min-width:154px;gap:2px;flex-wrap:nowrap}
+    #voiceDock[data-converse][data-same]:not([data-folded]) #voiceTo{max-width:32%;padding-right:4px;gap:4px}
+  }
+  @container(min-width:306px) and (max-width:420px){
+    /* Reserve the controls before sharing the rest with the recipient name. */
+    #voiceDock[data-converse][data-same][data-quiet]:not([data-folded]):has(#voiceNow[hidden] + #voiceNext:empty) #voiceLine{min-width:128px}
+    #voiceDock[data-converse][data-same][data-quiet]:not([data-folded]) #voiceTo{flex:1 1 62px}
+    #voiceDock[data-converse][data-same]:not([data-folded]) #voiceLanguage svg{display:none}
+    #voiceDock[data-converse][data-same]:not([data-folded]) #voiceLanguage{min-width:31px;padding:0 2px}
+  }
   #voiceStart svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
   .termstage{position:absolute;left:0;right:0;top:40px;bottom:var(--prompt-height);z-index:1}
   /* Keep the browser draft separate from the shared terminal input. */
@@ -1230,6 +1286,7 @@
   .prompt-ava-ini{display:inline-grid;place-items:center;width:21px;height:21px;border-radius:50%;flex:none;
     background:#24282f;color:var(--ink,#ece5d6);font-family:var(--serif);font-size:11px;font-weight:600;line-height:1;
     border:1px solid var(--hair)}
+  html[data-color-theme="light"] .prompt-ava-ini{background:var(--panel-2)}
   .prompt-ava-ini[hidden]{display:none}
   #promptInput{display:block;resize:none;width:100%;height:32px;overflow:auto;
     border:0;border-radius:4px;background:transparent;color:var(--ink);padding:0 1px;
@@ -2334,7 +2391,7 @@
               </span>
               <input id="promptFilePicker" type="file" multiple hidden>
               <button class="oc-btn oc-btn--quiet oc-btn--s prompt-clip" id="promptClip" type="button" title="Attach files" aria-label="Attach files" data-icon="paperclip"></button>
-              <button id="voiceStart" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Start voice" aria-label="Start voice" aria-pressed="false">
+              <button id="voiceStart" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Start voice input" aria-label="Start voice input" aria-pressed="false">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3"/></svg>
               </button>
               <div id="voiceDock" hidden>
@@ -2346,29 +2403,29 @@
                 <div id="voiceSession">
                   <div id="voiceLine">
                     <div id="voiceModes" role="group" aria-label="Voice mode">
-                      <button id="voiceDict" type="button" title="Dictation" aria-label="Dictation" aria-pressed="true">
+                      <button id="voiceDict" type="button" title="Dictate into the message box" aria-label="Dictate into the message box" aria-pressed="true">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13M3 10h9M3 15h5M11 20l1-4 8-8 3 3-8 8z"/></svg>
                       </button>
-                      <button id="voiceTalk" type="button" title="Converse · Send and speak replies" aria-label="Converse · Send and speak replies" aria-pressed="false">
+                      <button id="voiceTalk" type="button" title="Converse: send speech and hear replies" aria-label="Converse: send speech and hear replies" aria-pressed="false">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h15v9H8l-5 4zM11 17h5l5 4V9"/></svg>
                       </button>
                     </div>
                     <canvas id="voiceWave" width="180" height="56" aria-hidden="true"></canvas>
                     <div id="voiceState">
                       <span id="voiceStatus" role="status"></span>
-                      <button id="voiceInfo" type="button" title="Model and package details" aria-label="Model and package details" aria-controls="voiceDetails" aria-expanded="false" hidden>
+                      <button id="voiceInfo" type="button" title="Voice model and package details" aria-label="Voice model and package details" aria-controls="voiceDetails" aria-expanded="false" hidden>
                         <span id="voiceProfile"></span>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 10v7M12 6v2"/></svg>
                       </button>
                     </div>
                     <div id="voicePlayback">
-                      <button id="voicePlay" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Read original replies aloud, including in Demo" aria-label="Read original replies aloud, including in Demo" aria-pressed="false">
+                      <button id="voicePlay" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Read agent replies aloud: Off" aria-label="Read agent replies aloud: Off" aria-pressed="false">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM15 8q4 4 0 8M18 5q7 7 0 14"/></svg>
                       </button>
                     </div>
                     <div id="voicePicker">
                       <button id="voiceLanguage" type="button" aria-controls="voiceOptions" aria-expanded="false">
-                        <span id="voiceCode"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+                        <span data-icon="settings" aria-hidden="true"></span><span id="voiceCode"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
                       </button>
                       <div id="voiceOptions" hidden role="group" aria-label="Transcription language">
                         <button type="button" data-language="ja" title="Japanese" aria-label="Japanese">JA · Japanese</button>
@@ -2376,7 +2433,7 @@
                         <button type="button" data-language="auto" title="Detect language" aria-label="Automatic detection">Auto</button>
                       </div>
                     </div>
-                    <button id="voiceAuto" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Auto-send" aria-label="Auto-send" aria-pressed="false">
+                    <button id="voiceAuto" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Send dictated text automatically: Off" aria-label="Send dictated text automatically: Off" aria-pressed="false">
                       <svg viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 2 13h6l-2 9 8-12H8zM15 12h7m-4-4 4 4-4 4"/></svg>
                     </button>
                     <button id="voiceClose" type="button" class="oc-btn oc-btn--primary oc-btn--l" title="Stop listening" aria-label="Stop listening">
@@ -2407,8 +2464,8 @@
               </button>
             </div>
             <div class="prompt-send-menu" id="promptSendMenu" role="group" aria-label="Send options" hidden>
-              <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendQueue" type="button" title="Queue" aria-label="Queue"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
-              <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendCurrent" type="button" title="Current turn" aria-label="Current turn"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 3-8 11h6l-2 7 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
+              <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendQueue" type="button" title="Queue for the next turn" aria-label="Queue for the next turn"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+              <button class="oc-btn oc-btn--quiet oc-btn--s" id="promptSendCurrent" type="button" title="Send to the current turn" aria-label="Send to the current turn"><svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 3-8 11h6l-2 7 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>
             </div>
           </div>
           <div class="slashmenu" id="slashMenu" hidden></div>
