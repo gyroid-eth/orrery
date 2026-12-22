@@ -141,7 +141,14 @@ function recipientNames(message){
   return [...new Set(message.recipients.map(recipient=>recipient.name))];
 }
 function includesAgent(message,name){
-  return message.sender===name||message.recipients.some(r=>r.name===name);
+  if(message.sender===name||message.recipients.some(r=>r.name===name))return true;
+  const at=typeof name==='string'?name.indexOf('@'):-1;
+  if(at<=0||at>=name.length-1)return false;
+  const base=name.slice(0,at),machine=name.slice(at+1).trim().toLowerCase();
+  const matchParty=party=>party&&text(party.name).replace(/@[^@\s]+$/,'')===base&&
+    [party.machine_slug,party.peer_label,party.machine_name,party.machine_id,party.mail_instance_id]
+      .some(value=>typeof value==='string'&&value.trim().toLowerCase()===machine);
+  return Boolean(matchParty(message.senderParty)||message.recipients.some(matchParty));
 }
 /* ── mail pair matching helpers ─────────────────────────────────────────
    A graph edge knows both party keys; a direct Mail record carries only the
@@ -1005,18 +1012,24 @@ async function loadAgentMail(agent,limit=40){
   }
   await requestedAgents.get(key);
 }
-async function selectMailFilter(agent,{requireExisting=false}={}){
+async function selectMailFilter(agent,{requireExisting=false,openMail=false}={}){
   const request=++filterRequest,next=text(agent);
+  if(openMail){
+    waitingOnly=false;
+    setFilterOpen(false);
+    if(phoneMedia.matches&&!mailPhoneOpen())setMailPhone(true,{focus:false});
+  }
   const known=()=>[...byId.values()].some(m=>includesAgent(m,next));
   const missing=next&&!known();
   if(missing&&requireExisting)await loadAgentMail(next);
   if(request!==filterRequest||(requireExisting&&!known()))return false;
-  if(activeFilter!==next||activePair||activePairParties||activePeerParty||attentionOnly){
+  if(openMail||activeFilter!==next||activePair||activePairParties||activePeerParty||attentionOnly){
     activeFilter=next;
     activePair=null;
     activePairParties=null;
     activePeerParty=null;
     attentionOnly=false;
+    if(openMail&&listEl)listEl.scrollTop=0;
     renderMail({animate:true});
   }
   if(missing&&!requireExisting)await loadAgentMail(next);
@@ -2170,7 +2183,7 @@ document.addEventListener('oc:filter-agent',event=>{
   const party=event.detail?.party;
   if(party&&peerEnabled()&&openPeerMail(party))return;
   clearedAgent='';
-  selectMailFilter(event.detail?.agent);
+  selectMailFilter(event.detail?.agent,{openMail:event.detail?.openMail===true});
 });
 document.addEventListener('oc:peer-open-mail',event=>{openPeerMail(event.detail?.party);});
 document.addEventListener('oc:peer-compose-mail',()=>{if(mailPhoneOpen())setMailPhone(false,{focus:false});});

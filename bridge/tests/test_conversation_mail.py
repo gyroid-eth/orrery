@@ -516,12 +516,12 @@ document.getElementById('out').textContent = JSON.stringify({{
         for key in ('remoteSender', 'remoteRecip'):
             btn = view[key]
             assert btn['tag'] == 'BUTTON', (theme_name, key, btn)
-            assert btn['disabled'] is True and btn['hasReaderClass'] is False, (theme_name, key, btn)
+            assert btn['disabled'] is False and btn['hasReaderClass'] is True, (theme_name, key, btn)
             assert btn['appearance'] == 'none', (theme_name, key, btn)
             assert btn['bg'] == 'rgba(0, 0, 0, 0)', (theme_name, key, btn)
             assert btn['borderWidth'] == '0px' and btn['borderStyle'] == 'none', (theme_name, key, btn)
             assert btn['paddingTop'] == '0px' and btn['paddingLeft'] == '0px' and btn['marginTop'] == '0px', (theme_name, key, btn)
-            assert btn['opacity'] == '1' and btn['cursor'] == 'default', (theme_name, key, btn)
+            assert btn['opacity'] == '1' and btn['cursor'] == 'pointer', (theme_name, key, btn)
         assert view['remoteSender']['fontWeight'] == view['localSender']['fontWeight'], (theme_name, view)
         assert view['remoteSender']['fontSize'] == view['localSender']['fontSize'], (theme_name, view)
         assert view['remoteSender']['color'] == view['localSender']['color'], (theme_name, view)
