@@ -10,10 +10,13 @@
   ].flatMap(([key,names])=>names.split(' ').map(name=>[name,key]))
     .sort(([a],[b])=>b.length-a.length);
 
-  function speakerFor(session){
+  // The English speaker, and the scientist when the speaking machine has that
+  // Japanese voice. An older machine names none, and would refuse the longer key.
+  function speakerFor(session,scientists){
     if(OrreryDemo.on)return 'Preston';
     const name=session.split('@',1)[0];
-    return speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
+    const [scientist,speaker]=speakers.find(([suffix])=>name.endsWith(suffix))??[null,'Preston'];
+    return scientist&&Array.isArray(scientists)&&scientists.includes(scientist)?speaker+'+'+scientist:speaker;
   }
 
   const el=id=>document.getElementById('voice'+id);
@@ -1011,7 +1014,7 @@
     if(!session.playback||event.epoch!==undefined&&event.epoch!==session.epoch)return;
     switch(event.tts){
       case 'install':showSetup('Install JA / EN voices · ~300–400 MB · includes Node.js');break;
-      case 'ready':session.preparing=false;display('Listening');break;
+      case 'ready':session.preparing=false;session.scientists=event.scientists;display('Listening');break;
       case 'failed':fallback(session,session.machine?'Peer speech unavailable · Dictation':'Local speech unavailable · Dictation');break;
       case 'end':
         if(event.generation!==session.generation||!session.speech)return;
@@ -1086,7 +1089,7 @@
     const queue=session.speech?.queue;
     session.speech={clip:0,since:session.speech?.since??performance.now(),queue:Array.isArray(queue)?queue:[]};
     boundary(session,'playback');
-    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+speechExcerpt(text));
+    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session,session.scientists)+':'+speechExcerpt(text));
     paintFloor();
   }
 
