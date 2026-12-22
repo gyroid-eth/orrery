@@ -15,15 +15,42 @@
   function speakerFor(session,scientists){
     if(OrreryDemo.on)return 'Preston';
     const name=session.split('@',1)[0];
-    const [scientist,speaker]=speakers.find(([suffix])=>name.endsWith(suffix))??[null,'Preston'];
-    return scientist&&Array.isArray(scientists)&&scientists.includes(scientist)?speaker+'+'+scientist:speaker;
+    const speaker=speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
+    const scientist=scientistsOff()?null:scientistOf(name,scientists);
+    return scientist?speaker+'+'+scientist:speaker;
   }
+
+  // The voice that a person chose for an agent comes before the one in its name.
+  const offKey='oc-voice-scientists',ownKey='oc-voice-own',MAX_OWN=200;
+  function ownVoices(){
+    try{
+      const saved=JSON.parse(localStorage.getItem(ownKey));
+      return Array.isArray(saved)?saved.filter(row=>Array.isArray(row)&&row.length===2&&row.every(v=>typeof v==='string')):[];
+    }catch{return [];}
+  }
+  function ownVoice(name){return ownVoices().find(([agent])=>agent===name)?.[1]??null;}
+  function scientistOf(name,scientists){
+    const wanted=ownVoice(name)??speakers.find(([suffix])=>name.endsWith(suffix))?.[0];
+    return wanted&&Array.isArray(scientists)&&scientists.includes(wanted)?wanted:null;
+  }
+  function chooseVoice(name,scientist){
+    const rest=ownVoices().filter(([agent])=>agent!==name);
+    if(scientist)rest.push([name,scientist]);
+    try{localStorage.setItem(ownKey,JSON.stringify(rest.slice(-MAX_OWN)));}catch{}
+  }
+  function scientistsOff(){try{return localStorage.getItem(offKey)==='off';}catch{return false;}}
 
   const el=id=>document.getElementById('voice'+id);
   const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Close'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const setup=el('Setup');
   let live=null;
+  globalThis.OrreryVoices=Object.freeze({
+    names:speakers.map(([name])=>name).sort(),
+    voiceOf:scientistOf,choice:ownVoice,choose:chooseVoice,off:scientistsOff,
+    turnOff(off){try{localStorage.setItem(offKey,off?'off':'on');}catch{}},
+    listening:()=>Boolean(live)
+  });
   const auto=el('Auto');
   const sensitivityKey='oc-voice-sensitivity',sensitivity=el('Sensitivity');
   function setSensitivity(value){

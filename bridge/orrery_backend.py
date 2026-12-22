@@ -972,7 +972,7 @@ BACKEND_COMMIT = _checkout_commit()
 # app window and browser tabs. Drafts, histories and caches stay per window.
 # Mirrors SYNC_RE in bridge/prefs_sync.js.
 PREFS_KEY_RE = re.compile(
-    r"^(oc-(term-|mini-|split-|pinned-|settings-)|oc-mail-(view|layout-v1)$|oc-voice-language$|orrery\.(color-theme|spawn-advanced)"
+    r"^(oc-(term-|mini-|split-|pinned-|settings-)|oc-mail-(view|layout-v1)$|oc-voice-(language|scientists|own)$|orrery\.(color-theme|spawn-advanced)"
     r"|orrery\.demo\.shared\.v1$|agentstack\.theme-profile\.v1\.state$|agentdash\.(netparams|netctl|holdMs))"
 )
 PREFS_MAX_VALUE = 16 * 1024
@@ -7868,7 +7868,7 @@ async def json_writes_only(request: web.Request, handler):
 
 
 PUBLIC_FILES = {"/" + name: name for name in (
-    "voice_ui.js", "voice_worklet.js",
+    "voice_ui.js", "voice_scientists.js", "voice_worklet.js",
     "cockpit.html", "tour.html", "orbit.svg", "orbit-light.svg",
     "planetarium_replay.js", "planetarium_replay.css", "orrery_view.css", "mail_graph_effects.css", "mail_view.css", "goo_menu.css", "spawn_picker.css", "theme_light.css", "fonts.css",
     "tooltip.css",

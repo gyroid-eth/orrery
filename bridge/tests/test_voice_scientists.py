@@ -158,6 +158,24 @@ def test_browser_names_the_scientist_only_when_the_machine_has_the_voice():
     assert json.loads(done.stdout) == ["Edwin+Darwin", "Edwin+Darwin", "Edwin", "Edwin", "Preston", "Preston", "Preston"]
 
 
+def test_a_chosen_voice_comes_before_the_name():
+    script = """
+    const source=require('fs').readFileSync(process.argv[1],'utf8');
+    const store={},localStorage={getItem:key=>store[key]??null};
+    const pick=new Function('OrreryDemo','localStorage',source.slice(source.indexOf('const speakers='),
+      source.indexOf('const el='))+';return speakerFor')({on:false},localStorage);
+    const have=['Curie','Darwin'],out=[];
+    store['oc-voice-own']=JSON.stringify([['BoldDarwin','Curie'],['helper','Darwin'],['CalmCurie','Euler'],[1,2],'x']);
+    out.push(pick('BoldDarwin',have),pick('helper',have),pick('CalmCurie',have),pick('QuietDarwin',have));
+    store['oc-voice-scientists']='off';out.push(pick('BoldDarwin',have));
+    store['oc-voice-scientists']='on';store['oc-voice-own']='broken';out.push(pick('BoldDarwin',have));
+    console.log(JSON.stringify(out))
+    """
+    done = subprocess.run(["node", "-e", script, str(Path(tts.__file__).with_name("voice_ui.js"))],
+                          capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == ["Edwin+Curie", "Preston+Darwin", "Hadley", "Edwin+Darwin", "Edwin", "Edwin+Darwin"]
+
+
 def pages(home, scenario):
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer

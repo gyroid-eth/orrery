@@ -261,7 +261,7 @@ def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
     assert counts == {"text-size": 4, "appearance": 9, "browser": 2, "phone": 0, "usage": 0,
-                      "protected-folders": 1, "terminal": 3, "voice": 4, "orrery": 2, "connections": 0, "experimental": 1}
+                      "protected-folders": 1, "terminal": 3, "voice": 5, "orrery": 2, "connections": 0, "experimental": 1}
 
 
 @pytest.mark.parametrize("cockpit", [False, "reply-demo"], indirect=True)

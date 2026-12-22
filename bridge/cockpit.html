@@ -1849,6 +1849,38 @@
   .settings-select:focus-visible{border-color:rgb(var(--theme-accent-rgb) / .45);outline:none}
   .settings-select:disabled{opacity:.45;cursor:not-allowed}
   #voiceMachine,#voiceModel{flex-shrink:0;max-width:50%}
+  #scientistFaces{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:3px}
+  #scientistFaces button{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:4px 0 3px;
+    border:1px solid transparent;border-radius:7px;background:none;color:var(--ink-dim);font:inherit;font-size:9px;cursor:pointer}
+  #scientistFaces img,#scientistFace{display:block;border-radius:5px;image-rendering:pixelated}
+  #scientistFaces button:hover{background:var(--hair-2);color:var(--ink)}
+  #scientistFaces button[aria-pressed="true"]{border-color:var(--amber);color:var(--ink);background:rgb(var(--theme-accent-rgb) / .1)}
+  #scientistFaces button[data-silent]>*{opacity:.32}
+  #scientistFaces button:focus-visible,#scientistPlay:focus-visible,.scientist-agent button:focus-visible{outline:1px solid var(--amber);outline-offset:1px}
+  #scientistNow:not([hidden]){display:flex;align-items:center;gap:12px;margin-top:10px;padding:10px 0;border-top:1px solid var(--hair);
+    position:sticky;bottom:0;background:var(--panel)}
+  #scientistFace{flex:none}
+  .scientist-copy{flex:1 1 0;min-width:0}
+  #scientistUsing{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+  .scientist-agent{display:inline-flex;align-items:center;gap:3px;min-width:0;overflow-wrap:anywhere;padding:1px 6px;border:1px solid var(--hair);border-radius:6px}
+  .scientist-agent[data-own]{color:var(--amber);border-color:rgb(var(--theme-accent-rgb) / .45)}
+  .scientist-agent button{display:grid;place-items:center;width:16px;height:16px;padding:0;border:0;border-radius:4px;background:none;color:inherit;cursor:pointer}
+  .scientist-agent svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+  #scientistGive{flex:0 1 136px;width:136px;min-width:0}
+  #scientistPlay{flex:none;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:8px;background:none;color:var(--amber);cursor:pointer}
+  #scientistPlay[hidden],#scientistGive[hidden]{display:none}
+  #scientistPlay:hover{background:var(--hair-2)}
+  #scientistPlay svg{width:24px;height:24px;fill:currentColor}
+  #scientistPlay .scientist-wave{display:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+  #scientistPlay[data-playing] .scientist-idle{display:none}
+  #scientistPlay[data-playing] .scientist-wave{display:block}
+  #scientistRow summary{cursor:pointer}
+  #scientistNotice{white-space:pre-line;overflow-wrap:anywhere;margin:8px 0 0}
+  #scientistStatus:empty{display:none}
+  @media(max-width:640px){
+    #scientistNow:not([hidden]){flex-wrap:wrap}
+    #scientistGive{order:1;flex:1 0 100%}
+  }
   #contextRotationThreshold{width:6em;min-width:0}
   #contextRotationCandidates{display:flex;flex-wrap:wrap;gap:6px}
   #contextRotationPacket{color:var(--ink);font-size:11.5px;overflow-wrap:anywhere}
@@ -2813,6 +2845,35 @@
           </select>
         </label>
       </div>
+      <div class="settings-row" id="scientistRow" hidden>
+        <label class="settings-toggle-row" for="scientistVoices">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Scientist voices</span>
+            <span class="settings-help" id="scientistHelp"></span>
+          </span>
+          <span class="settings-switch"><input id="scientistVoices" type="checkbox"></span>
+        </label>
+        <div id="scientistBody" hidden>
+          <div id="scientistFaces" role="group" aria-label="Scientist voices"></div>
+          <div id="scientistNow" hidden>
+            <img id="scientistFace" width="44" height="44" alt="">
+            <div class="scientist-copy">
+              <span class="settings-row-name" id="scientistName"></span>
+              <div class="settings-help" id="scientistUsing"></div>
+            </div>
+            <select class="settings-select" id="scientistGive" title="Give this voice to an agent" aria-label="Give this voice to an agent"></select>
+            <button id="scientistPlay" type="button">
+              <svg class="scientist-idle" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+              <svg class="scientist-wave" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4M9 7v10M13 9v6M17 5v14M21 10v4"/></svg>
+            </button>
+          </div>
+        </div>
+        <span class="settings-help" id="scientistStatus" role="status"></span>
+        <details class="settings-help">
+          <summary>Invented voices. They do not reproduce the real scientists.</summary>
+          <p id="scientistNotice"></p>
+        </details>
+      </div>
     </section>
     <section data-settings-block="orrery" data-settings-label="Orrery" aria-labelledby="orrerySettingsTitle">
       <div class="settings-section-title" id="orrerySettingsTitle">Orrery</div>
@@ -3038,6 +3099,7 @@
 <script src="exit_dust.js"></script>
 <script src="prompt_composer.js"></script>
 <script defer src="voice_ui.js"></script>
+<script defer src="voice_scientists.js"></script>
 <script src="prompt_recipients.js"></script>
 <script src="prompt_attachments.js"></script>
 <script>
