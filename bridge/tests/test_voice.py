@@ -2462,6 +2462,36 @@ def test_converse_guidance_and_continuation(program, remote):
         await tick();
         assert.ok(!ws.sent.some(s=>s.includes('Reply to typed.')));
 
+        // A sticker's answer, or words the agent takes while it works, do not end the reply.
+        const joins=[{text:'[Sticker] Yes'},{text:'Also this',queue_delivery:'d1'},{text:'Also this',queue_attachment:true}];
+        for(const [n,extra] of joins.entries())for(const early of [true,false]){
+          const id='join'+n+early,joined={id:id+'j',kind:'text',role:'user',...extra};
+          readyToServePages=false;
+          pages=[
+            [{id:id+'u',kind:'text',role:'user',text:''},...(early?[joined]:[]),{id:id+'a',kind:'text',role:'assistant',text:'First '+id},{id:id+'t',kind:'tool',role:'assistant',text:'Bash'}],
+            [...(early?[]:[joined]),{id:id+'b',kind:'text',role:'assistant',text:'After '+id}]
+          ];
+          emit({generation:gen,text:'Joined'});
+          await tick();
+          await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();
+          await new Promise(r=>setTimeout(r,350));
+          await tick();
+          for(const word of ['First ','After '])assert.equal(ws.sent.filter(s=>s.includes(word+id)).length,1,word+id);
+          await audio(gen+1);source.onended();emit({tts:'end',generation:gen});nextGen();
+        }
+        // Another spoken question takes over, even when it joins the turn.
+        readyToServePages=false;
+        pages=[
+          [{id:'uv',kind:'text',role:'user',text:''},{id:'av',kind:'text',role:'assistant',text:'Before speech.'},{id:'tv',kind:'tool',role:'assistant',text:'Bash'}],
+          [{id:'uv2',kind:'text',role:'user',queue_delivery:'d2',text:'Other [Voice 0123abcd · Reply briefly.]'},{id:'av2',kind:'text',role:'assistant',text:'Reply to other speech.'}]
+        ];
+        emit({generation:gen,text:'Other speech'});
+        await tick();
+        await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();
+        await new Promise(r=>setTimeout(r,350));
+        await tick();
+        assert.ok(!ws.sent.some(s=>s.includes('Reply to other speech.')));
+
         // Timeout test: followUp stops when performance.now exceeds 90s.
         readyToServePages=false;
         pages=[
