@@ -156,6 +156,7 @@ def claude_text(text, role, ts, item, *, queued=False):
         start += len(name) + 2
         end = body.find('</' + name + '>', start)
         return html.unescape(body[start:end]).strip() if end >= 0 else ''
+    status = None
     if body.startswith('<task-notification>') or origin == 'task-notification':
         status = field('status')
         title = {'completed': 'Background task completed', 'failed': 'Background task failed',
@@ -171,19 +172,26 @@ def claude_text(text, role, ts, item, *, queued=False):
     else:
         title = 'System notice'
         detail = field('system-reminder') or body
-    return dict(kind='system', role='system', text=title, ts=ts,
-                system_detail=detail[:MAX_TEXT], truncated=len(text)>MAX_TEXT)
+    event = dict(kind='system', role='system', text=title, ts=ts,
+                 system_detail=detail[:MAX_TEXT], truncated=len(text)>MAX_TEXT)
+    if status == 'failed':
+        event['task_failed'] = True
+    return event
 
 
-def claude_queued_prompt(item):
-    if item.get('type')!='attachment':
+def claude_queued_prompt(item, *, include_notices=False):
+    if item.get('type') != 'attachment':
         return None
-    queued=item.get('attachment')
-    # Queue operations also cover ordinary turns. Only consumed human prompts
-    # belong in the timeline or in the native input-image preview.
-    if (isinstance(queued,dict) and queued.get('type')=='queued_command'
-            and queued.get('commandMode')=='prompt' and not queued.get('isMeta')
-            and isinstance(queued.get('origin'),dict) and queued['origin'].get('kind')=='human'):
+    queued = item.get('attachment')
+    if (not isinstance(queued, dict) or queued.get('type') != 'queued_command'
+            or queued.get('isMeta') or not isinstance(queued.get('origin'), dict)):
+        return None
+    mode, origin = queued.get('commandMode'), queued['origin'].get('kind')
+    if mode == 'prompt' and origin == 'human':
+        return queued
+    # Notices share delivery IDs with remove receipts, but must never be
+    # used as the source of an input image or other user attachment.
+    if include_notices and mode == origin == 'task-notification' and isinstance(queued.get('prompt'), str):
         return queued
     return None
 
@@ -201,9 +209,24 @@ def claude_queue_operation(item, sid):
         return None
     if operation == 'popAll' and content is None:
         return dict(kind='queue_withdraw', text='', ts=ts[:128])
-    text = claude_pasted_text(blocks_text(content))
+    raw = blocks_text(content)
+    text = claude_pasted_text(raw)
     if not text.strip() or len(text) > MAX_TEXT:
         return None
+    # The queue has no origin on older CLIs. A paste or a mention of the
+    # opening tag is not a notification. Never match a notice to a typed send.
+    body = raw.strip()
+    origin = item.get('origin')
+    marked = isinstance(origin, dict) and origin.get('kind') in ('task-notification', 'system')
+    wrapped = any(body.startswith('<' + tag + '>') and body.endswith('</' + tag + '>')
+                  for tag in ('task-notification', 'system-reminder'))
+    notice = None
+    if marked or wrapped or item.get('promptSource') == 'system':
+        projected = claude_text(raw, 'user', ts[:128], item)
+        if projected['kind'] == 'system':
+            if operation != 'remove' or item.get('reason') != 'absorbed_mid_turn':
+                return None
+            notice = projected
     if operation == 'enqueue':
         return dict(kind='queue_enqueue', text=text, ts=ts[:128])
     if operation in ('popOne', 'popAll') or (operation == 'remove' and item.get('reason') != 'absorbed_mid_turn'):
@@ -211,8 +234,8 @@ def claude_queue_operation(item, sid):
     if operation == 'remove':
         delivery = claude_queue_id(item.get('deliveryId') or item.get('commandUuid'))
         if delivery:
-            return dict(kind='text', role='user', text=text, ts=ts[:128], step_boundary=True,
-                        queue_delivery=delivery, queue_fallback=True)
+            event = notice or dict(kind='text', role='user', text=text, ts=ts[:128])
+            return dict(event, step_boundary=True, queue_delivery=delivery, queue_fallback=True)
     return None
 
 
@@ -337,7 +360,7 @@ def normalize(item,p,sid):
         if (item.get('sessionId')!=sid or item.get('isSidechain') or
                 item.get('isMeta') and not (item.get('type')=='user' and item.get('isCompactSummary') is True)):return []
         role=item.get('type');message=item.get('message')
-        queued=claude_queued_prompt(item)
+        queued=claude_queued_prompt(item, include_notices=True)
         if role=='attachment':
             if queued is None:
                 return []
@@ -801,7 +824,7 @@ class Reader:
         entries=[]
         def located(event,loc,next_loc,item):
             row=dict(event,id=':'.join(map(str,loc)),cursor_before=self.cursor(loc),cursor_after=self.cursor(next_loc))
-            if self.provider == 'claude' and (queued := claude_queued_prompt(item)):
+            if self.provider == 'claude' and (queued := claude_queued_prompt(item, include_notices=True)):
                 delivery = claude_queue_id(queued.get('delivery_id') or queued.get('source_uuid'))
                 row.update(queue_attachment=True, queue_delivery=delivery)
             aliases=row.pop('input_image_blocks',())
