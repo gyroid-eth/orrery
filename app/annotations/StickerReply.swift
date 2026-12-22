@@ -120,7 +120,7 @@ final class StickerReplies {
 
     // Use the same executable-checked socket as replies. Never send a draft
     // or a display name as part of a ledger operation.
-    static func sync(_ metadata:StickerSync, _ action:String, operation:String? = nil) -> String {
+    static func sync(_ metadata:StickerSync, _ action:String, operation:String? = nil, seconds:Int = 10) -> String {
         guard metadata.valid, let path = StickerLink.receiver(),
               let encoded = try? JSONEncoder().encode(metadata),
               let raw = String(data:encoded,encoding:.utf8) else { return "unknown" }
@@ -130,7 +130,7 @@ final class StickerReplies {
         guard let data = try? JSONEncoder().encode(fields) else { return "unknown" }
         let tag = syncKeyTag(metadata.key)
         return request((path as NSString).deletingPathExtension + ".reply",data,
-                       seconds:action == "check" ? 5 : 10,
+                       seconds:seconds,
                        trace:(tag:tag,action:action))["status"] ?? "unknown"
     }
 

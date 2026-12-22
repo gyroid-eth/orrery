@@ -16,6 +16,7 @@ import tempfile
 import urllib.request
 
 import voice_names
+import voice_scientists
 import voice_setup as setup
 
 MODELS = {
@@ -230,7 +231,14 @@ console.log(JSON.stringify({type: "end"}));
 """
 
 
+def valid_key(key):
+    """An English speaker, and maybe a scientist for Japanese: Edwin or Edwin+Darwin."""
+    speaker, plus, scientist = key.partition("+")
+    return speaker in VOICES and (not plus or re.fullmatch("[A-Za-z]{2,32}", scientist) is not None)
+
+
 def speech_request(root, snapshot, sentence, key="Preston"):
+    key, _, scientist = key.partition("+")
     japanese_voice = VOICES[key]
     english = not re.search(r"[\u3040-\u30ff\u3400-\u9fff]", sentence)
     # Only the last snapshot entry describes the Phonon Python environment.
@@ -244,8 +252,11 @@ def speech_request(root, snapshot, sentence, key="Preston"):
         return args, (json.dumps({"text": sentence, "voice": key}) + "\n").encode()
     sentence = voice_names.spoken(sentence)  # Only the voice sees the readings.
     yomi = root / "chibi-yomi"
+    model = root / "chibi-tts" / "chibi-tts-int4.gguf"
+    if scientist and (found := voice_scientists.find(scientist)):
+        model, japanese_voice = found
     args = [root / NODE / "node", "--input-type=module", "-e", JAPANESE_WORKER, root / BIN,
-            yomi / "chibi-yomi-int4.gguf", yomi / "words.tsv", root / "chibi-tts" / "chibi-tts-int4.gguf"]
+            yomi / "chibi-yomi-int4.gguf", yomi / "words.tsv", model]
     return args, (json.dumps({"text": sentence, "voice": japanese_voice}) + "\n").encode()
 
 
@@ -289,8 +300,15 @@ async def exchange(child, body):
 
 
 async def synthesize(root, cwd, snapshot, sentence, key="Preston"):
-    request = await asyncio.to_thread(speech_request, root, snapshot, sentence, key)
-    return await run_worker(cwd, *request)
+    try:
+        request = await asyncio.to_thread(speech_request, root, snapshot, sentence, key)
+        return await run_worker(cwd, *request)
+    except Exception as error:
+        speaker, _, scientist = key.partition("+")
+        if not scientist:
+            raise
+        print(f"voice: {scientist} could not speak: {type(error).__name__}", file=sys.stderr)
+        return await synthesize(root, cwd, snapshot, sentence, speaker)
 
 
 async def run_worker(cwd, args, body):

@@ -111,7 +111,7 @@ final class StickerStack: NSObject {
     private var closedKeys = Set<StickerSync.Key>()
     private var invalidated = [StickerSync.Key:UUID]()
     var recheckEvery: TimeInterval = 30
-    var checkStatus: (StickerSync) -> String = { StickerReplies.sync($0,"check") }
+    var checkStatus: (StickerSync,Int) -> String = { StickerReplies.sync($0,"check",seconds:$1) }
     private var recheckTimer: Timer?
     private var rechecking = 0
     private let checks = DispatchQueue(label:"orrery.stickers.check",qos:.userInitiated)
@@ -736,7 +736,9 @@ final class StickerStack: NSObject {
         let ask = checkStatus
         queue.async { [weak self] in
             let started = DispatchTime.now().uptimeNanoseconds
-            let status = ask(sync)
+            // The app waits 3 seconds for a new card. Give up sooner, so the
+            // sender hears that nothing was shown.
+            let status = ask(sync,restoring ? 5 : 2)
             let ms = (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
             if (status != "pending" && status != "closed") || ms >= 1000 {
                 let tag = StickerReplies.syncKeyTag(sync.key)

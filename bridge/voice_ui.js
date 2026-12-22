@@ -10,17 +10,49 @@
   ].flatMap(([key,names])=>names.split(' ').map(name=>[name,key]))
     .sort(([a],[b])=>b.length-a.length);
 
-  function speakerFor(session){
+  // The English speaker, and the scientist when the speaking machine has that
+  // Japanese voice. An older machine names none, and would refuse the longer key.
+  function speakerFor(session,scientists,remote=session.includes('@')){
     if(OrreryDemo.on)return 'Preston';
     const name=session.split('@',1)[0];
-    return speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
+    const speaker=speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
+    const scientist=scientistsOff()?null:scientistOf(name,scientists,remote);
+    return scientist?speaker+'+'+scientist:speaker;
   }
+
+  // The voice that a person chose for an agent comes before the one in its name.
+  const offKey='oc-voice-scientists',ownKey='oc-voice-own',MAX_OWN=200;
+  function ownVoices(){
+    try{
+      const saved=JSON.parse(localStorage.getItem(ownKey));
+      return Array.isArray(saved)?saved.filter(row=>Array.isArray(row)&&row.length===2&&row.every(v=>typeof v==='string')):[];
+    }catch{return [];}
+  }
+  function ownVoice(name){return ownVoices().find(([agent])=>agent===name)?.[1]??null;}
+  // The choice is for an agent on this machine. Another may have one of the same name.
+  function scientistOf(name,scientists,remote=false){
+    const wanted=(remote?null:ownVoice(name))??speakers.find(([suffix])=>name.endsWith(suffix))?.[0];
+    return wanted&&Array.isArray(scientists)&&scientists.includes(wanted)?wanted:null;
+  }
+  function chooseVoice(name,scientist){
+    const rest=ownVoices().filter(([agent])=>agent!==name);
+    if(scientist)rest.push([name,scientist]);
+    try{localStorage.setItem(ownKey,JSON.stringify(rest.slice(-MAX_OWN)));}catch{}
+  }
+  function scientistsOff(){try{return localStorage.getItem(offKey)==='off';}catch{return false;}}
 
   const el=id=>document.getElementById('voice'+id);
   const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Close'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const setup=el('Setup');
-  let live=null;
+  let live=null,beforeListening=()=>{};
+  globalThis.OrreryVoices=Object.freeze({
+    names:speakers.map(([name])=>name).sort(),
+    voiceOf:scientistOf,choice:ownVoice,choose:chooseVoice,off:scientistsOff,
+    turnOff(off){try{localStorage.setItem(offKey,off?'off':'on');}catch{}},
+    listening:()=>Boolean(live),
+    beforeListening(stop){beforeListening=stop;}
+  });
   const auto=el('Auto');
   const sensitivityKey='oc-voice-sensitivity',sensitivity=el('Sensitivity');
   function setSensitivity(value){
@@ -144,19 +176,72 @@
     if(saved==='ja'||saved==='en')language=saved;
   }catch{}
 
+  const details=el('Details'),facts=el('Facts');
+  let dictating=false;
+  function describe(button,label){
+    button.title=label;
+    button.setAttribute('aria-label',label);
+    button.setAttribute('data-tip',label);
+    if(button.hasAttribute?.('aria-describedby'))window.OrreryTooltip?.show(button);
+  }
+  function toggleVoice(button,on){
+    button.setAttribute('aria-pressed',String(on));
+    describe(button,(button===play?'Read agent replies aloud: ':'Send dictated text automatically: ')+(on?'On':'Off'));
+    if(dictating&&button===auto){
+      if(on)picker.before(auto);
+      else infoButton.before(auto);
+    }
+  }
+  function labelPicker(){
+    describe(languageButton,dictating?'Voice options':'Dictation language: '+({ja:'Japanese',en:'English',auto:'Auto'})[language]);
+  }
   function setMenu(visible,focus=false){
     options.hidden=!visible;
     languageButton.setAttribute('aria-expanded',String(visible));
-    if(visible)options.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    if(dictating){
+      details.hidden=!visible;
+      facts.hidden=true;
+      infoButton.setAttribute('aria-expanded','false');
+    }
+    if(visible)(dictating?el('Dict'):options.querySelector('[aria-pressed=true]')).focus({preventScroll:true});
     else if(focus)languageButton.focus({preventScroll:true});
+  }
+
+  // Move the existing controls, never clone their state or event handlers.
+  // Setup and Converse keep their original details and language pickers.
+  function dictationLayout(on){
+    if(!bar||on===dictating)return;
+    const focused=document.activeElement;
+    setMenu(false);
+    dictating=on;
+    dock.toggleAttribute('data-dictation',on);
+    const line=el('Line'),state=el('State'),modes=el('Modes'),playback=el('Playback'),status=el('Status');
+    details.hidden=true;
+    facts.hidden=on;
+    infoButton.setAttribute('aria-expanded','false');
+    infoButton.setAttribute('aria-controls',on?'voiceFacts':'voiceDetails');
+    languageButton.setAttribute('aria-controls',on?'voiceDetails':'voiceOptions');
+    labelPicker();
+    if(on){
+      stop.append(status,wave);
+      picker.before(stop);
+      details.prepend(modes,playback,auto,infoButton,options);
+    }else{
+      line.prepend(modes,wave);
+      state.append(status,infoButton);
+      picker.before(playback);
+      picker.append(options);
+      line.append(auto,stop);
+    }
+    if(focused===el('Talk')||focused===el('Dict'))(on?languageButton:el('Talk')).focus({preventScroll:true});
+    promptCard.refresh();
   }
 
   function selectLanguage(value){
     language=value;
     const code=value==='auto'?'Auto':value.toUpperCase();
     el('Code').textContent=code;
-    languageButton.title='Transcription language: '+code;
-    languageButton.setAttribute('aria-label',languageButton.title);
+    labelPicker();
     for(const button of options.children)button.setAttribute('aria-pressed',String(button.dataset.language===value));
     if(live?.ws?.readyState===WebSocket.OPEN)live.ws.send('language:'+value);
   }
@@ -182,18 +267,22 @@
       setMenu(false,true);
     }
   };
+  function outsideMenu(target){
+    return !picker.contains(target)&&!(dictating&&details.contains(target));
+  }
   window.addEventListener('pointerdown',event=>{
-    if(!options.hidden&&!picker.contains(event.target))setMenu(false);
+    if(!options.hidden&&outsideMenu(event.target))setMenu(false);
   },true);
-  picker.onfocusout=event=>{if(event.relatedTarget&&!picker.contains(event.relatedTarget))setMenu(false);};
+  dock.onfocusout=event=>{
+    if(!options.hidden&&event.relatedTarget&&outsideMenu(event.relatedTarget))setMenu(false);
+  };
   infoButton.onclick=()=>{
-    const details=el('Details');
-    details.hidden=!details.hidden;
-    infoButton.setAttribute('aria-expanded',String(!details.hidden));
+    const panel=dictating?facts:details;
+    panel.hidden=!panel.hidden;
+    infoButton.setAttribute('aria-expanded',String(!panel.hidden));
   };
 
   function showDetails(info){
-    const facts=el('Facts');
     facts.replaceChildren();
     const size=(info.size/1e9).toFixed(3);
     const sections=[
@@ -225,6 +314,7 @@
   }
 
   function showSetup(note){
+    dictationLayout(false);
     setMenu(false);
     el('Proceed').hidden=false;
     if(live)el('Note').after(infoButton);
@@ -243,6 +333,7 @@
     setup.hidden=true;
     el('Session').hidden=false;
     dock.hidden=!live;
+    dictationLayout(!!live&&!live.talk&&!live.startupTarget);
   }
 
   el('Cancel').onclick=()=>{
@@ -521,10 +612,7 @@
     dock.toggleAttribute('data-speaking',speaking);
     paintFloor();
     const label=speaking?'Interrupt reply':state==='Listening'?'Stop listening':'Stop voice';
-    stop.title=label;
-    stop.setAttribute('aria-label',label);
-    stop.setAttribute('data-tip',label);
-    if(stop.hasAttribute?.('aria-describedby'))window.OrreryTooltip?.show(stop);
+    describe(stop,state.length>9?label+' · '+state:label);
   }
 
   function meter(session,level){
@@ -762,6 +850,7 @@
     dismiss();
     const session=live;
     if(!session)return;
+    const restoreFocus=bar&&dock.contains(document.activeElement);
     dropHeld(session,'Voice closed');
     live=null;
     setMenu(false);
@@ -778,10 +867,10 @@
     session.context?.close().catch(()=>{});
     session.ws?.close();
     dock.hidden=true;
+    if(restoreFocus)start.focus({preventScroll:true});
     display('');
     start.setAttribute('aria-pressed','false');
-    start.title='Start voice';
-    start.setAttribute('aria-label',start.title);
+    describe(start,'Start voice input');
     if(reason)showToast(reason,true);
   }
 
@@ -800,6 +889,11 @@
   }
 
   const fold=el('Fold'),bar=dock.closest?.('.promptbar');
+  if(bar){
+    const mic=start.querySelector('svg').cloneNode(true);
+    mic.classList.add('voice-mic');
+    stop.prepend(mic);
+  }
   let watchReference;
   function syncFold(){
     const empty=!promptInput.value&&!promptFiles.entries.length&&!promptFiles.pending&&
@@ -845,12 +939,13 @@
     dock.toggleAttribute('data-converse',talk);
     if(!talk)floor=null;
     if(session)session.quiet=false;
+    dictationLayout(!!session&&!talk);
     setFoldMode(talk);
     el('Dict').setAttribute('aria-pressed',String(!talk));
     el('Talk').setAttribute('aria-pressed',String(talk));
     auto.hidden=talk;
-    auto.setAttribute('aria-pressed','false');
-    play.setAttribute('aria-pressed','false');
+    toggleVoice(auto,false);
+    toggleVoice(play,false);
     if(session){
       session.color=getComputedStyle(dock).color;
       if(session.levels.at(-1))meter(session,0);
@@ -1037,7 +1132,7 @@
     if(!session.playback||event.epoch!==undefined&&event.epoch!==session.epoch)return;
     switch(event.tts){
       case 'install':showSetup('Install JA / EN voices · ~300–400 MB · includes Node.js');break;
-      case 'ready':session.preparing=false;display('Listening');break;
+      case 'ready':session.preparing=false;session.scientists=event.scientists;display('Listening');break;
       case 'failed':fallback(session,session.machine?'Peer speech unavailable · Dictation':'Local speech unavailable · Dictation');break;
       case 'end':
         if(event.generation!==session.generation||!session.speech)return;
@@ -1112,7 +1207,7 @@
     const queue=session.speech?.queue;
     session.speech={clip:0,since:session.speech?.since??performance.now(),queue:Array.isArray(queue)?queue:[]};
     boundary(session,'playback');
-    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+speechExcerpt(text));
+    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session,session.scientists,Boolean(session.target.remote))+':'+speechExcerpt(text));
     paintFloor();
   }
 
@@ -1698,12 +1793,13 @@
   }
 
   async function begin(cpu=false){
+    beforeListening();
     const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,sounds:0,levels:new Float32Array(22)};
     start.setAttribute('aria-pressed','true');
-    start.title='Close voice';
-    start.setAttribute('aria-label',start.title);
+    describe(start,'Close voice');
     wave.getContext('2d').clearRect(0,0,wave.width,wave.height);
     dock.hidden=false;
+    dictationLayout(true);
     el('Profile').textContent='';
     display('Starting');
     let stage='startup';
@@ -1890,7 +1986,7 @@
     else boundary(session,'barge_in');
     session.playback=session.preparing=on;
     session.epoch=session.generation;
-    play.setAttribute('aria-pressed',String(on));
+    toggleVoice(play,on);
     session.ws.send(on?'tts:on':'tts:off');
     display(on?'Idle':'Listening');
   }
@@ -1910,7 +2006,8 @@
     if(session.target){
       cancelDelivery(session);
       session.target=null;
-      auto.setAttribute('aria-pressed','false');
+      toggleVoice(auto,false);
+      if(dictating)languageButton.focus({preventScroll:true});
       if(session.speech)interrupt(session);
       else{
         boundary(session,'barge_in');
@@ -1923,7 +2020,8 @@
     // Keep draft audio and late transcripts out of Auto-send.
     boundary(session,'barge_in');
     Object.assign(session,{target,recipient:recipient(target),revision:promptRecipientRevision});
-    auto.setAttribute('aria-pressed','true');
+    toggleVoice(auto,true);
+    if(dictating)setMenu(false,true);
   };
   stop.onclick=event=>{
     event.stopPropagation();
@@ -1933,6 +2031,7 @@
   dock.onclick=event=>{if(live&&!event.target?.closest?.('#voicePicker,#voiceDetails,#voiceInfo,#voiceNow,#voiceNext'))interrupt(live);};
   window.addEventListener('pointerdown',dictatedPointer,true);
   window.addEventListener('keydown',event=>{
+    if(dictating&&event.key==='Enter'&&event.target?.closest?.('#voiceDetails,#voicePicker,#voiceAuto'))return;
     if(dictatedKey(event))return;
     if(event.key==='Escape'&&event.target?.closest?.('.conversation-voice-source[aria-expanded=true]'))return;
     if(event.key==='Escape'&&(event.isComposing||event.keyCode===229||
