@@ -558,12 +558,8 @@ def recognizer(profile, model_choice="auto"):
         except Exception as error:
             print(f"voice: the second listen failed: {type(error).__name__}", file=sys.stderr)
             return text, {}
-        # "text" in a capture stays what Kanaria wrote.
-        extra = {"recheck": {"words": words, "heard": heard, "used": result != text,
-                             "seconds": round(time.monotonic() - started, 3)}}
-        if result != text:
-            extra["corrected_text"] = result
-        return result, extra
+        return result, {"recheck": {"words": words, "heard": heard, "used": result != text,
+                                    "seconds": round(time.monotonic() - started, 3)}}
 
     def transcribe(pcm, language, voiced):
         nonlocal kanaria, recent
@@ -588,6 +584,10 @@ def recognizer(profile, model_choice="auto"):
                 kanaria = False
             else:
                 result, extra = listen_again(text, samples, language, voiced)
+                result = voice_terms.digits(result)
+                if result != text:
+                    # "text" in a capture stays what Kanaria wrote.
+                    extra["corrected_text"] = result
                 transcribe.capture = _save_capture(
                     pcm, language, voiced, {"language": "ja", "initial_prompt": None},
                     text, engine="kanaria", profile=profile, **extra)

@@ -1,4 +1,4 @@
-"""Acronyms that Kanaria writes as ordinary words. Text only, no model.
+"""Fixes for what Kanaria writes: misheard acronyms and model numbers. Text only, no model.
 
 A suspicious word alone proves nothing, because people do say 祝い and 用意.
 Whisper hears the same audio again and has to confirm the acronym.
@@ -85,3 +85,24 @@ def confirm(text, heard, terms):
     plain = [_SKIPPED.sub("", sentence).casefold() for sentence in (result, heard)]
     alike = SequenceMatcher(None, *plain, autojunk=False).ratio()
     return result if alike >= SAME_SENTENCE else text
+
+
+_KANJI = "〇一二三四五六七八九十百千万億"
+_DIGIT = {kanji: value for value, kanji in enumerate("〇一二三四五六七八九")}
+# A whole number with thousands and something below, such as 三千九十 for 3090.
+# Round numbers, 万 and above, and ranges such as 三千四、五百 stay in kanji.
+# So do numbers of two characters, because of words such as 千一夜.
+_THOUSANDS = re.compile(
+    f"(?<![{_KANJI}])(?<![{_KANJI}][、・])"
+    "(?=..[一二三四五六七八九十百])"
+    "([二三四五六七八九]?)千(?:([二三四五六七八九]?)(百))?(?:([二三四五六七八九]?)(十))?([一二三四五六七八九]?)"
+    f"(?![{_KANJI}])(?![、・][{_KANJI}])")
+
+
+def digits(text):
+    """Write four-digit numbers such as model numbers in digits."""
+    def number(match):
+        thousands, hundreds, has_hundreds, tens, has_tens, ones = match.groups()
+        return str(1000 * _DIGIT.get(thousands, 1) + (100 * _DIGIT.get(hundreds, 1) if has_hundreds else 0)
+                   + (10 * _DIGIT.get(tens, 1) if has_tens else 0) + _DIGIT.get(ones, 0))
+    return _THOUSANDS.sub(number, text)

@@ -105,3 +105,35 @@ def test_failure_keeps_kanaria(fake_mlx_recognizer, monkeypatch):
 def test_ordinary_sentence_is_heard_once(fake_mlx_recognizer, monkeypatch):
     result, calls, meta = run(monkeypatch, fake_mlx_recognizer, "x", text="次の作業に進んで")
     assert result == "次の作業に進んで" and calls == [] and "recheck" not in meta
+
+
+@pytest.mark.parametrize("text, fixed", [
+    ("型番は三千九十", "型番は3090"), ("三千六十と八千七百七十番", "3060と8770番"),
+    ("二千二十六年に千五百円", "2026年に1500円"), ("三千百十一", "3111"), ("千九百", "1900"), ("三千四", "3004"),
+])
+def test_model_numbers_become_digits(text, fixed):
+    assert voice_terms.digits(text) == fixed
+
+
+@pytest.mark.parametrize("text", [
+    "四十五万三千九十を選ぶ", "三千四、五百人", "四、五千百円", "二、三千人", "三千人", "千葉と万一", "千一夜", "千十", "一つ", "二、三日",
+    "一騎当千", "海千山千", "千差万別", "八百屋", "五十人", "三千九十万", "四千五千"])
+def test_other_numbers_and_words_stay(text):
+    assert voice_terms.digits(text) == text
+
+
+def test_a_number_alone_needs_no_second_listen(fake_mlx_recognizer, monkeypatch):
+    result, calls, meta = run(monkeypatch, fake_mlx_recognizer, "x", text="型番は三千九十")
+    assert result == meta["corrected_text"] == "型番は3090"
+    assert calls == [] and "recheck" not in meta
+
+
+def test_a_number_and_an_acronym_are_both_corrected(fake_mlx_recognizer, monkeypatch):
+    result, _, meta = run(monkeypatch, fake_mlx_recognizer, "3090のUIの色を直す", text="三千九十の祝いの色を直す")
+    assert result == meta["corrected_text"] == "3090のUIの色を直す"
+
+
+def test_whisper_text_keeps_its_numbers(fake_mlx_recognizer, monkeypatch):
+    monkeypatch.setattr(sys.modules["mlx_whisper"], "transcribe", lambda *_args, **_options: {
+        "segments": [{"text": "三千九十です", "no_speech_prob": 0.0}], "language": "ja"})
+    assert voice_profiles.recognizer("MLX", "whisper")(PCM, "ja", 60) == "三千九十です"
