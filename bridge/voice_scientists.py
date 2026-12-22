@@ -30,9 +30,14 @@ SCIENTISTS = """
     Noether Ostwald Pascal Pasteur Pauling Planck Ramanujan Somerville Tesla
     Turing Vesalius Watt Yukawa
 """.split()
-# The published model: {"url": ..., "size": ..., "sha256": ..., "version": ...,
-# "voices": {name: name.lower() for name in SCIENTISTS}}. A new model changes only this.
-PACK = None
+# The published model. A new model changes only this.
+PACK = {
+    "url": "https://github.com/gyroid-eth/orrery/releases/download/voices-scientists-v1/voices.gguf",
+    "size": 3_178_112,
+    "sha256": "9cefa4c5ce9611ff96f9ccbd1dd873534da03a0b449e9323edf1c07b223808aa",
+    "version": "1.0.0",
+    "voices": {name: name.lower() for name in SCIENTISTS},
+}
 # A model file on this machine instead, for trying one before it is published:
 # {"file": "/path/model.gguf", "size": 1, "sha256": "...", "voices": {...}}
 USER_FILE = Path("~/.orrery/voice_scientists.json")
