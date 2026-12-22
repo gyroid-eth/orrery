@@ -156,3 +156,89 @@ def test_browser_names_the_scientist_only_when_the_machine_has_the_voice():
     done = subprocess.run(["node", "-e", script, str(Path(tts.__file__).with_name("voice_ui.js"))],
                           capture_output=True, text=True, check=True)
     assert json.loads(done.stdout) == ["Edwin+Darwin", "Edwin+Darwin", "Edwin", "Edwin", "Preston", "Preston", "Preston"]
+
+
+def pages(home, scenario):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def run():
+        app = web.Application()
+        scientists.Pages().add_to(app.router)
+        async with TestClient(TestServer(app)) as client:
+            await scenario(client)
+    asyncio.run(run())
+
+
+def test_settings_page_installs_and_plays_a_sample(home, monkeypatch):
+    said = []
+
+    async def worker(cwd, args, body):
+        said.append((args[-1].name, json.loads(body)))
+        return b"RIFF"
+    monkeypatch.setattr(tts, "prepare", lambda cache, install: [1])
+    monkeypatch.setattr(tts, "speech_snapshot", lambda *_: [])
+    monkeypatch.setattr(tts, "run_worker", worker)
+
+    async def scenario(client):
+        before = await (await client.get("/voice/scientists")).json()
+        assert before["available"] and not before["installed"] and before["size"] == len(MODEL)
+        assert (await client.post("/voice/scientists/sample", json={"name": "Curie"})).status == 404
+        after = await (await client.post("/voice/scientists/install", json={})).json()
+        assert after["installed"] and after["voices"] == ["Curie", "Darwin"] and "Qwen3-TTS" in after["notice"]
+        answer = await client.post("/voice/scientists/sample", json={"name": "Curie", "text": "ignored"})
+        assert answer.content_type == "audio/wav" and await answer.read() == b"RIFF"
+        assert said == [("voices.gguf", {"text": scientists.SAMPLE, "voice": "curie"})]
+        for body in ({}, [], {"name": ["Curie"]}, {"name": "../Curie"}):
+            assert (await client.post("/voice/scientists/sample", json=body)).status in (400, 404)
+    pages(home, scenario)
+
+
+def test_settings_page_says_why_nothing_plays(home, monkeypatch):
+    async def scenario(client):
+        monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(b"wrong"))
+        answer = await client.post("/voice/scientists/install", json={})
+        assert answer.status == 502 and "usual voices" in (await answer.json())["error"]
+        scientists._checked.clear()
+        monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(MODEL))
+        assert (await client.post("/voice/scientists/install", json={})).status == 200
+        monkeypatch.setattr(tts, "prepare", lambda cache, install: None)
+        answer = await client.post("/voice/scientists/sample", json={"name": "Curie"})
+        assert answer.status == 409 and "Converse" in (await answer.json())["error"]
+    pages(home, scenario)
+
+
+def test_the_last_sample_stops_the_one_before(home, monkeypatch):
+    scientists.install(cache)
+    waiting = []
+
+    async def speak(self, name):
+        if name == "Curie":
+            waiting.append(name)
+            await asyncio.sleep(30)
+        return b"RIFF"
+    monkeypatch.setattr(scientists.Pages, "_speak", speak)
+
+    async def scenario(client):
+        first = asyncio.create_task(client.post("/voice/scientists/sample", json={"name": "Curie"}))
+        while not waiting:
+            await asyncio.sleep(0.01)
+        assert (await client.post("/voice/scientists/sample", json={"name": "Darwin"})).status == 200
+        assert (await asyncio.wait_for(first, 2)).status == 409
+    pages(home, scenario)
+
+
+def test_only_the_cockpit_may_ask(home, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    import orrery_backend
+    monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: pytest.fail("fetched"))
+
+    async def run():
+        async with TestClient(TestServer(orrery_backend.create_app())) as client:
+            assert (await (await client.get("/voice/scientists")).json())["available"]
+            other = {"Origin": "https://invalid.example"}
+            assert (await client.get("/voice/scientists", headers=other)).status == 403
+            for action in ("install", "sample"):
+                assert (await client.post("/voice/scientists/" + action, json={}, headers=other)).status == 403
+                assert (await client.post("/voice/scientists/" + action, data="{}")).status == 415
+    asyncio.run(run())

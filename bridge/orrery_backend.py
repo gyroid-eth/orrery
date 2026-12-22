@@ -8176,6 +8176,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/portrait", proxy_dashboard_passthrough)
     app.router.add_post("/voice/session", voice.issue)
     app.router.add_get("/voice/ws", voice.connect)
+    import voice_scientists
+    voice_scientists.Pages().add_to(app.router)
     app.router.add_get("/ws", websocket_handler)
     app.router.add_get("/telemetry/assets/deepseek.svg", serve_dsh_asset)
     for path in PUBLIC_FILES:

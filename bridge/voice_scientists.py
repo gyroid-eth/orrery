@@ -3,6 +3,7 @@
 One small model holds all of them. Without it, or when anything about it is
 wrong, every agent keeps the voice it always had.
 """
+import asyncio
 import io
 import json
 import os
@@ -14,6 +15,11 @@ import tempfile
 import urllib.request
 
 import voice_files
+
+try:
+    from aiohttp import web
+except ImportError:  # The command line needs no web server.
+    web = None
 
 # The published model: url, size, sha256, version, and {"Curie": "curie", ...},
 # the voice in the model for each surname. A new model changes only this.
@@ -133,6 +139,99 @@ def find(scientist):
     """The model file and the voice in it, or None."""
     path, voices = _usable()
     return (path, voices[scientist]) if scientist in voices else None
+
+
+def status():
+    """What the settings page shows. A broken pack is the same as none."""
+    import voice_profiles as cache
+    try:
+        data = pack()
+    except Exception as error:
+        print(f"voice: the scientist voices are not offered: {type(error).__name__}", file=sys.stderr)
+        data = None
+    result = {"available": bool(data), "installed": bool(names()), "notice": NOTICE}
+    if data:
+        result.update(size=data["size"], version=data.get("version", ""), voices=sorted(data["voices"]),
+                      source=data.get("url") or "A model file on this machine",
+                      path=str(folder(cache.ROOT, data)))
+    return result
+
+
+SAMPLE = "作業が終わりました。次は何をしましょうか。"
+
+
+class Pages:
+    """The settings page's own way to the voices. It never opens the microphone."""
+
+    def __init__(self):
+        self._installing = self._playing = self._snapshot = None
+
+    async def status(self, request):
+        return self._answer(await asyncio.to_thread(status))
+
+    def _answer(self, data, code=200):
+        return web.json_response(data, status=code, headers={"Cache-Control": "no-store"})
+
+    async def install(self, request):
+        import voice_profiles as cache
+        if self._installing is None or self._installing.done():
+            self._installing = asyncio.create_task(asyncio.to_thread(install, cache))
+        try:
+            # A closed page does not stop the installation. A second click joins it.
+            await asyncio.shield(self._installing)
+        except Exception as error:
+            print(f"voice: installing the scientist voices failed: {type(error).__name__}", file=sys.stderr)
+            return self._answer({"error": "Not installed. Your agents keep their usual voices."}, 502)
+        return self._answer(await asyncio.to_thread(status))
+
+    async def sample(self, request):
+        """One fixed sentence in one voice. The page chooses only whose."""
+        try:
+            name = (await request.json())["name"]
+        except (ValueError, KeyError, TypeError):
+            return self._answer({"error": "Unknown voice"}, 400)
+        if name not in await asyncio.to_thread(names):
+            return self._answer({"error": "Unknown voice"}, 404)
+        if self._playing:
+            self._playing.cancel()  # Only the last face that was clicked speaks.
+        task = self._playing = asyncio.create_task(self._speak(name))
+        try:
+            audio = await task
+        except asyncio.CancelledError:
+            if self._playing is task:
+                raise
+            return self._answer({"error": "Another voice was chosen"}, 409)
+        except Exception as error:
+            self._snapshot = None
+            print(f"voice: the sample failed: {type(error).__name__}", file=sys.stderr)
+            return self._answer({"error": "Could not play this voice"}, 502)
+        if audio is None:
+            return self._answer({"error": "Turn on Converse once to install speech"}, 409)
+        return web.Response(body=audio, content_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+    async def _speak(self, name):
+        import voice_profiles as cache
+        import voice_tts
+        if self._snapshot is None:
+            # The full check, once. Every sample still notices a replaced file.
+            self._snapshot = await asyncio.to_thread(voice_tts.prepare, cache, False)
+        if self._snapshot is None:
+            return None
+        found = await asyncio.to_thread(find, name)
+        if found is None:
+            raise ValueError("The voice is gone")
+        with tempfile.TemporaryDirectory(prefix="voice-") as cwd:
+            # No fallback here: the usual voice must not pass for this one.
+            args, body = await asyncio.to_thread(
+                voice_tts.speech_request, cache.ROOT, self._snapshot, SAMPLE, "Preston+" + name)
+            if args[-1] != found[0]:
+                raise ValueError("The voice is gone")
+            return await voice_tts.run_worker(cwd, args, body)
+
+    def add_to(self, router):
+        router.add_get("/voice/scientists", self.status, allow_head=False)
+        router.add_post("/voice/scientists/install", self.install)
+        router.add_post("/voice/scientists/sample", self.sample)
 
 
 def main(arguments):
