@@ -265,12 +265,30 @@ fn sticker_sync(app: AppHandle, window: WebviewWindow, action: String, key: Opti
     Ok(())
 }
 
+// The page's answer to one request from the native sticker helper.
+#[cfg(not(windows))]
+#[tauri::command]
+fn sticker_answer(window: WebviewWindow, ack: String, result: serde_json::Value) -> Result<(), String> {
+    if window.label() != "main" || window.url().map_err(|e| e.to_string())?.as_str() != BACKEND_URL {
+        return Err("main cockpit required".into());
+    }
+    #[cfg(target_os = "macos")]
+    sticker_reply::answer(&ack, result.to_string());
+    #[cfg(not(target_os = "macos"))]
+    let _ = (ack, result);
+    Ok(())
+}
+
+// The helper exits with this after reporting that it showed nothing.
+#[cfg(target_os = "macos")]
+const STICKER_NOT_SHOWN: i32 = 3;
+
 // Wait for the short-lived launcher, not the lifetime of the AppKit panels.
 // One kernel wait per display. Never block on an inherited pipe after exit.
 #[cfg(target_os = "macos")]
 fn sticker_helper_ack(mut child: std::process::Child, input: &[u8]) -> Option<serde_json::Value> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    let ready = (|| -> std::io::Result<bool> {
+    let ready = (|| -> std::io::Result<Option<i32>> {
         // SAFETY: a successful kqueue returns a new descriptor owned here.
         let fd = unsafe { libc::kqueue() };
         if fd < 0 {
@@ -297,9 +315,12 @@ fn sticker_helper_ack(mut child: std::process::Child, input: &[u8]) -> Option<se
         // SAFETY: one initialized change and one writable event slot. Check
         // actual process status even if exit raced registration or EV_ERROR.
         unsafe { libc::kevent(queue.as_raw_fd(), &watch, 1, event.as_mut_ptr(), 1, &limit) };
-        Ok(child.try_wait()?.is_some_and(|status| status.success()))
+        Ok(child.try_wait()?.and_then(|status| status.code()))
     })();
-    if !matches!(ready, Ok(true)) {
+    if matches!(ready, Ok(Some(STICKER_NOT_SHOWN))) {
+        return Some(serde_json::json!({"status":"display_failed"}));
+    }
+    if !matches!(ready, Ok(Some(0))) {
         let _ = child.kill();
         let _ = child.wait();
         return None;
@@ -337,6 +358,9 @@ async fn sticker_show(window: WebviewWindow, request: serde_json::Value) -> Opti
             let Some(ack) = sticker_helper_ack(child, input.to_string().as_bytes()) else {
                 return Some(serde_json::json!({"status":"unconfirmed"}));
             };
+            if ack["status"] == "display_failed" {
+                return Some(ack);
+            }
             (ack["status"] == "shown" && ack["ids"] == serde_json::json!([display.request_id])).then_some(ack)
         }).await.ok().flatten()
     }
@@ -1316,6 +1340,7 @@ pub fn run() {
         tour_window_exists,
         sticker_registration_token,
         sticker_sync,
+        sticker_answer,
         sticker_show
     ]);
     builder
@@ -1326,6 +1351,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sticker_helper_separates_not_shown_from_unknown() {
+        use std::process::{Command, Stdio};
+        let run = |script: &str| sticker_helper_ack(Command::new("/bin/sh").args(["-c", script])
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap(), b"{}")
+            .map(|ack| ack["status"].as_str().unwrap().to_owned());
+        assert_eq!(run(r#"cat >/dev/null; echo '{"status":"shown"}'"#).as_deref(), Some("shown"));
+        assert_eq!(run("cat >/dev/null; exit 3").as_deref(), Some("display_failed"));
+        assert_eq!(run("cat >/dev/null; exit 1"), None);
+    }
 
     #[test]
     fn embedded_wsl_script_uses_lf_and_bash_input_strips_carriage_returns() {

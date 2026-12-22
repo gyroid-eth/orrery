@@ -59,7 +59,8 @@ func launch(_ mode: String, wait:Bool = false) throws {
         emit(value)
     } else {
         emit(value, to: .standardError)
-        exit(1)
+        // The app reads 3 as "nothing was shown". No answer at all stays uncertain.
+        exit(value["status"] as? String == "error" ? 3 : 1)
     }
 }
 
@@ -189,7 +190,8 @@ final class Presenter: NSObject, NSApplicationDelegate {
                         received = true
                         try FileHandle.standardOutput.write(contentsOf:data)
                     }
-                    guard received else { throw AnnotationError("No sticker acknowledgement") }
+                    // The open list may still show it, so this is not a failure to show.
+                    guard received else { exit(1) }
                     exit(0)
                 }
                 // A close hint must never start a display or replay unrelated cards.

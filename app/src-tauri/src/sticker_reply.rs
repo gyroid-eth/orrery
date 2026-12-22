@@ -1,10 +1,11 @@
 //! Reply traffic is separate from the navigation-only datagram. Only the
 //! bundled native editor may submit a draft, and only to the main cockpit.
+use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -110,6 +111,23 @@ fn trace_sync(tag: &str, action: &str, stage: &str, result: &str, ms: u128) {
     );
 }
 
+// Tauri queues a new event listener while its table is busy and drops any
+// event that arrives first. Two requests from one helper start together, so
+// a new card's answer was sometimes lost. Register each request here instead.
+static WAITING: Mutex<BTreeMap<String, mpsc::Sender<String>>> = Mutex::new(BTreeMap::new());
+
+fn waiting() -> MutexGuard<'static, BTreeMap<String, mpsc::Sender<String>>> {
+    WAITING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A late or repeated answer has no request left and is ignored.
+pub fn answer(ack: &str, result: String) {
+    let sender = waiting().remove(ack);
+    if let Some(sender) = sender {
+        let _ = sender.send(result);
+    }
+}
+
 fn handle(app: &AppHandle, mut stream: UnixStream) -> Option<()> {
     stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
     let mut bytes = Vec::new();
@@ -134,6 +152,8 @@ fn handle(app: &AppHandle, mut stream: UnixStream) -> Option<()> {
         return None;
     }
     let (tx, rx) = mpsc::channel();
+    waiting().insert(ack.clone(), tx.clone());
+    // A cockpit older than the sticker_answer command replies with an event.
     let listener = app.once(ack.clone(), move |event| {
         let _ = tx.send(event.payload().to_owned());
     });
@@ -173,6 +193,7 @@ fn handle(app: &AppHandle, mut stream: UnixStream) -> Option<()> {
         }
     };
     app.unlisten(listener);
+    waiting().remove(&ack);
     let written = stream.write_all(result?.as_bytes());
     if let Some((ref tag, ref action, started)) = sync_trace {
         trace_sync(
@@ -287,6 +308,28 @@ mod tests {
         std::fs::remove_dir(dir).unwrap();
         assert!(from_editor(&socket, &std::env::current_exe().unwrap()));
         assert!(!from_editor(&socket, Path::new("/Applications/other")));
+    }
+
+    #[test]
+    fn simultaneous_requests_all_get_their_own_answer() {
+        for round in 0..500 {
+            let start = std::sync::Barrier::new(4);
+            std::thread::scope(|scope| {
+                for n in 0..4 {
+                    let start = &start;
+                    scope.spawn(move || {
+                        let ack = format!("test-{round}-{n}");
+                        let (tx, rx) = mpsc::channel();
+                        start.wait();
+                        waiting().insert(ack.clone(), tx);
+                        answer(&ack, ack.clone());
+                        assert_eq!(rx.try_recv().as_ref(), Ok(&ack));
+                        answer(&ack, "late".into());
+                        assert!(rx.try_recv().is_err());
+                    });
+                }
+            });
+        }
     }
 
     #[test]

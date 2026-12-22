@@ -119,7 +119,7 @@ struct Tests {
         func list(_ store:PendingStickers) throws -> StickerStack {
             let stack = try StickerStack(items:[],agent:nil,screen:screen,store:store)
             stack.recheckEvery = 0.05
-            stack.checkStatus = { _ in ledger.check() }
+            stack.checkStatus = { _,_ in ledger.check() }
             return stack
         }
         do {

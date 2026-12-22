@@ -15,6 +15,32 @@ class StickerReply(unittest.TestCase):
     def test_sender_and_draft_are_pinned_across_upload(self):
         self.check_reply("normal")
 
+    def test_helper_answer_uses_the_command_and_old_apps_get_the_event(self):
+        page = (Path(__file__).parents[1] / "cockpit.html").read_text(encoding="utf-8")
+        start = page.index("    window.orreryStickerRequest=async")
+        source = page[start:page.index("    tauriEvents.listen('orrery://sticker-reader'", start)]
+        subprocess.run(["node", "-e", r"""
+const assert=require('assert/strict');
+const window={},calls=[];
+let app='new';
+const tauriEvents={emit:async(...args)=>{calls.push(['event',...args]);}};
+const appInvoke=()=>app==='none'?null:async(name,args)=>{
+  if(app==='old')throw Error('Command sticker_answer not found');
+  calls.push([name,args]);
+};
+const stickerTrace=()=>{},stickerSync=async()=>'pending';
+""" + source + r"""
+(async()=>{
+  const ack='sticker-ack-'+'a'.repeat(32),result={status:'pending'};
+  const ask=async kind=>{app=kind;calls.length=0;
+    await window.orreryStickerRequest({action:'check',sync:'{}'},ack);return calls;};
+  assert.deepEqual(await ask('new'),[['sticker_answer',{ack,result}]]);
+  for(const kind of ['old','none'])assert.deepEqual(await ask(kind),[['event',ack,result]]);
+  calls.length=0;await window.orreryStickerRequest({action:'check',sync:'{}'},'other');
+  assert.deepEqual(calls,[]);
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""], check=True, timeout=15)
+
     def test_demo_ready_and_pinned_reply(self):
         self.check_reply("demo")
 
