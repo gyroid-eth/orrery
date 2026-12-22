@@ -1,6 +1,56 @@
 import AppKit
 import CryptoKit
 
+// The terminal that held the sender's name when its sticker arrived, read once
+// from tmux without the app. A creation time alone proves nothing: an older
+// session can take over the name later. The tmux session ID never moves.
+enum StickerTerminal {
+    static let programs = ["/opt/homebrew/bin/tmux","/usr/local/bin/tmux","/opt/local/bin/tmux","/usr/bin/tmux"]
+    static let format = "#{session_name}|#{session_id}|#{session_created}|#{pane_id}"
+    static var find: (String, @escaping (String?) -> Void) -> Void = { agent, done in
+        DispatchQueue.global(qos:.userInitiated).async {
+            let found = read(agent)
+            DispatchQueue.main.async { done(found) }
+        }
+    }
+
+    static func read(_ agent:String, arguments:[String] = []) -> String? {
+        guard let program = programs.first(where:FileManager.default.isExecutableFile) else { return nil }
+        let task = Process(), pipe = Pipe()
+        task.executableURL = URL(fileURLWithPath:program)
+        task.arguments = arguments + ["list-panes","-a","-F",format]
+        // The list may have been started inside another tmux server.
+        task.environment = ProcessInfo.processInfo.environment.filter { $0.key != "TMUX" }
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        guard (try? task.run()) != nil else { return nil }
+        let limit = DispatchWorkItem { task.terminate() }
+        DispatchQueue.global().asyncAfter(deadline:.now()+2,execute:limit)
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        limit.cancel()
+        guard task.terminationStatus == 0 else { return nil }
+        return parse(String(decoding:data,as:UTF8.self),agent)
+    }
+
+    // A split session has no single destination, as in the cockpit.
+    static func parse(_ listing:String, _ agent:String) -> String? {
+        let rows = listing.split(separator:"\n").filter { $0.hasPrefix(agent + "|") }
+        guard rows.count == 1, rows[0].split(separator:"|").count == 4 else { return nil }
+        return String(rows[0])
+    }
+
+    // route: name, Mail instance, Mail ID, created, program, pane, session, created
+    static func matches(_ terminal:String?, _ route:String) -> Bool {
+        guard let terminal,
+              let fields = try? JSONSerialization.jsonObject(with:Data(route.utf8)) as? [Any], fields.count == 8,
+              let name = fields[0] as? String, let created = fields[3] as? Int, let start = fields[7] as? Int,
+              let pane = fields[5] as? String, let session = fields[6] as? String else { return false }
+        return start == created && terminal == "\(name)|\(session)|\(created)|\(pane)"
+    }
+}
+
 // Each batch pins its local agent on the first successful lookup.
 // Only the editor can supply text or file paths. No fields in a Note
 // can populate an answer or press Send.
@@ -10,6 +60,8 @@ final class StickerReplies {
     private(set) var route: String?
     private let restored: Bool
     private var attempted = false
+    private var refused = false
+    var terminal: String?
     var unverified: Bool { (restored || attempted) && !ready }
     let peerRequest: String?
     let peerQuestion: String?
@@ -34,10 +86,21 @@ final class StickerReplies {
         self.route = route
     }
 
+    // Say what the person can do about it, not only that it failed.
+    var blocked: String? {
+        guard !ready else { return nil }
+        guard restored || attempted else { return "Replies unavailable" }
+        guard !refused, route != nil || terminal != nil else { return "Sender unconfirmed. Answer in its terminal." }
+        if socketPath != nil { return "Checking the sender…" }
+        return receiver() == nil ? "Open ORRERY, then click here to reply" : "Sender not ready. Click here to retry."
+    }
+
+    // Only when a person opens the card or clicks its editor.
     func retryIfNeeded() {
         // A path is retained during lookup and after binding. Never re-pin a draft.
-        guard restored, route != nil, socketPath == nil, !needsCutover else { return }
-        bind(receiver())
+        guard peerRequest == nil, restored || attempted, route != nil || terminal != nil,
+              socketPath == nil, !needsCutover, let path = receiver() else { return }
+        lookup(path,late:true)
     }
 
     func bind(_ path:String?) {
@@ -45,15 +108,21 @@ final class StickerReplies {
         guard socketPath == nil, restored ? route != nil : !attempted else { return }
         attempted = true
         guard let path else { return }
+        lookup(path,late:restored)
+    }
+
+    private func lookup(_ path:String, late:Bool) {
         let destination = (path as NSString).deletingPathExtension + ".reply"
         socketPath = destination
+        refused = false
         exchange(destination, destinationFields) { [weak self] response in
             guard let self else { return }
             self.needsCutover = response["status"] == "cutover"
             guard response["status"] == "ready", let key = response["pin"],
                   let route = response["route"], !route.isEmpty,
                   key == route || key.hasPrefix(route + ":"),
-                  !self.restored || self.route == route else {
+                  !late || self.sender(route) else {
+                self.refused = response["status"] == "ready"
                 self.socketPath = nil
                 self.updated?(nil)
                 return
@@ -62,6 +131,11 @@ final class StickerReplies {
             self.pin = key
             self.updated?(response["face"].flatMap { Data(base64Encoded:$0) }.flatMap(NSImage.init(data:)))
         }
+    }
+
+    // A name looked up after delivery may belong to another agent by now.
+    private func sender(_ current:String) -> Bool {
+        route.map { $0 == current } ?? StickerTerminal.matches(terminal,current)
     }
 
     func send(_ question:String, text:String, files:[[String:String]], completion:@escaping (String)->Void) {
@@ -186,6 +260,11 @@ final class StickerReplies {
 
 final class ReplyText: NSTextView {
     var submit: (() -> Void)?
+    var clicked: (() -> Void)?
+    override func mouseDown(with event:NSEvent) {
+        clicked?()
+        super.mouseDown(with:event)
+    }
     // Keep the actual text storage for editing, IME, copy and submit.
     var displayText: String { StickerMask.shared.text(string,draft:true) }
     override func draw(_ dirtyRect:NSRect) {
@@ -253,6 +332,12 @@ final class StickerReply: NSView, NSTextViewDelegate {
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
     override func mouseDown(with event:NSEvent) {
         if !locked { window?.makeFirstResponder(input) }
+        retry()
+    }
+    func retry() {
+        guard !locked, !channel.ready else { return }
+        channel.retryIfNeeded()
+        refresh()
     }
     override func mouseUp(with event:NSEvent) {}
 
@@ -299,6 +384,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         attach.invoke = { [weak self] in self?.chooseFiles() }
         send.invoke = { [weak self] in self?.submit() }
         input.submit = send.invoke
+        input.clicked = { [weak self] in self?.retry() }
         refresh()
     }
     required init?(coder:NSCoder) { nil }
@@ -373,7 +459,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         }
         let ready = channel.ready && !locked && !picking && (!selectedFiles.isEmpty || !input.string.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
         status.isHidden = channel.ready && message == nil
-        messageText = message ?? (channel.unverified ? "Original recipient unverified" : channel.ready ? "" : "Replies unavailable")
+        messageText = message ?? channel.blocked ?? ""
         status.stringValue = StickerMask.shared.text(messageText)
         status.textColor = Ink.gold.color
         status.toolTip = status.stringValue
