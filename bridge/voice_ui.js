@@ -574,18 +574,24 @@
 
   // The composer is shared. Its own Enter must also respect the original
   // destination after a terminal click has cancelled the global shortcut.
-  let spokenDraft=null;
+  // A reconnect does not change the recipient. Keep the stricter draftPlace
+  // check for a send that is already waiting for recognition.
+  const voicePlace=()=>({session:activeSession(),revision:promptRecipientRevision});
+  function claimDraft(){
+    if(promptInput.spokenDraft)promptInput.spokenDraft=voicePlace();
+    if(live?.speechPlace)live.speechPlace=voicePlace();
+  }
   function holdPrompt(opts){
     const session=live;
     if(session?.held)return true;
     if(!opts.fromEnter&&Object.keys(opts).length)return false;
-    const place=(promptInput.value&&spokenDraft)||session?.speechPlace;
-    if(opts.fromEnter&&place&&place!==draftPlace()){
+    const place=(promptInput.value&&promptInput.spokenDraft)||session?.speechPlace;
+    if(opts.fromEnter&&place&&place.revision===promptRecipientRevision&&place.session!==activeSession()){
       showToast('Not sent · Recipient changed',true);
       return true;
     }
     if(!canHold(session))return false;
-    session.held={opts,place:draftPlace(),timer:setTimeout(()=>dropHeld(session,'Recognition is slow'),HOLD_MS)};
+    session.held={opts,place:draftPlace(),recipient:voicePlace(),timer:setTimeout(()=>dropHeld(session,'Recognition is slow'),HOLD_MS)};
     session.ws.send('finish');
     display('Finishing');
     return true;
@@ -621,7 +627,7 @@
     sendPrompt=(opts={})=>holdPrompt(opts)?undefined:sendNow(opts);
     // Only a person's own edit fires this. Added speech does not.
     promptInput.addEventListener?.('beforeinput',()=>{
-      if(!promptInput.value)spokenDraft=null;
+      claimDraft();
       dropHeld(live,'You kept editing');
     });
   }
@@ -641,7 +647,7 @@
     if(voiced<3)return;
     if(!dictated&&!session.held&&canHold(session)){
       // Keep the original destination even if focus changes before transcription.
-      session.speechPlace??=draftPlace();
+      session.speechPlace??=voicePlace();
       dictated={focus:document.activeElement,wordless:true,place:session.speechPlace};
     }
     if(dictated?.wordless)dictated.at=performance.now();
@@ -649,7 +655,8 @@
 
   function dictatedPointer(event){
     used=performance.now();
-    if(!dictated||event.target===promptInput)return;
+    if(event.target===promptInput){claimDraft();return;}
+    if(!dictated)return;
     if(event.target?.closest?.(TERMINALS+','+FIELDS+','+DIALOGS))dictated=null;
     else dictated.pointer=event.target;
   }
@@ -664,7 +671,9 @@
       return false;
     }
     if(event.metaKey||['Shift','Control','Alt','Meta','CapsLock'].includes(key))return false;
-    if(!live||live.talk||live.target||live.startupTarget||dictated.place!==draftPlace()||(dictated.wordless?!canHold(live)||performance.now()-dictated.at>HOLD_MS:!promptInput.value.trim())||!promptInput.getClientRects().length){
+    if(!live||live.talk||live.target||live.startupTarget||
+       dictated.place.session!==activeSession()||dictated.place.revision!==promptRecipientRevision||
+       (dictated.wordless?!canHold(live)||performance.now()-dictated.at>HOLD_MS:!promptInput.value.trim())||!promptInput.getClientRects().length){
       dictated=null;
       return false;
     }
@@ -1497,8 +1506,8 @@
       // Text that Enter already waits for needs no second Enter.
       if(session.held)session.held.wordless=false;
       if(sendNow){
-        spokenDraft=(draft&&spokenDraft)||session.held?.place||session.speechPlace||draftPlace();
-        if(!session.held)dictated={focus:document.activeElement,place:spokenDraft};
+        promptInput.spokenDraft=(draft&&promptInput.spokenDraft)||session.held?.recipient||session.speechPlace||voicePlace();
+        if(!session.held)dictated={focus:document.activeElement,place:promptInput.spokenDraft};
       }
       session.speechPlace=null;
       show(session,session.held?'Finishing':'Listening');

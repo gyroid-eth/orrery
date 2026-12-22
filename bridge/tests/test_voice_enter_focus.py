@@ -13,7 +13,7 @@ ROW = "rosterEl.querySelector('[data-agent=\"Example\"]')"
 
 
 def press(client, key="Enter", **more):
-    code = {"Enter": 13, "Tab": 9, "ArrowDown": 40}.get(key, ord(key[0].upper()))
+    code = {"Enter": 13, "Tab": 9, "ArrowUp": 38, "ArrowDown": 40}.get(key, ord(key[0].upper()))
     text = {"Enter": "\r"}.get(key, key if len(key) == 1 else "")
     client.call("Input.dispatchKeyEvent", type="keyDown", key=key, windowsVirtualKeyCode=code,
                 **({"text": text} if text else {}), **more)
@@ -290,3 +290,46 @@ def test_enter_keeps_reader_approval(cockpit, monkeypatch):
     say()
     press(client)
     assert js("[sent,keys,promptInput.value]") == [[], ["approve"], "Run the tests"]
+
+
+@pytest.mark.parametrize("intent", ["click", "edit", "recipient", "close-click", "reconnect"])
+def test_explicit_editor_intent_after_dictation(cockpit, monkeypatch, intent):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    say()
+    if intent == "reconnect":
+        js("captureComposerTarget=()=>({session:'Example',incarnation:'new'});document.activeElement.blur()")
+    else:
+        js("openFixtureAgent('Other');finishAgentAttach('Other',2)")
+        wait("activeSession()==='Other'")
+        if intent == "close-click":
+            js("voiceClose.click()")
+        if intent.endswith("click"):
+            click(client, js, "promptInput")
+        else:
+            js("promptInput.focus()")
+            if intent == "edit":
+                client.call("Input.insertText", text="!")
+            else:
+                js("promptRecipients.set(['Other']);promptInput.focus()")
+        assert js("document.activeElement===promptInput")
+    press(client)
+    assert js("sent") == ["Run the tests!" if intent == "edit" else "Run the tests"]
+
+
+@pytest.mark.parametrize("history", [True, False])
+def test_sent_dictation_does_not_bind_the_next_draft(cockpit, monkeypatch, history):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    say()
+    js("promptInput.focus()")
+    press(client)
+    assert js("sent") == ["Run the tests"]
+    js("openFixtureAgent('Other');finishAgentAttach('Other',2)")
+    wait("activeSession()==='Other'")
+    js("promptInput.focus()")
+    if history:
+        js("pushPromptHistory('Run the tests')")
+        press(client, "ArrowUp", code="ArrowUp")
+    else:
+        js("promptInput.value='New draft';promptCard.refresh()")
+    press(client)
+    assert js("sent") == ["Run the tests", "Run the tests" if history else "New draft"]
