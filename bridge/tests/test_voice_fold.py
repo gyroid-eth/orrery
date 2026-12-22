@@ -231,12 +231,14 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup();
     def check_stop(label):
         assert js("""[voiceClose.title,voiceClose.getAttribute('aria-label'),
             OrreryTooltip.resolveLabel(voiceClose)]""") == [label] * 3
-        assert js("voiceClose.offsetWidth>0&&voiceClose.querySelector('rect')!==null")
+        assert js("""voiceClose.offsetWidth>0&&
+            (voiceDock.hasAttribute('data-converse')?voiceClose.querySelector('rect'):voiceClose.querySelector('.voice-mic')).getBoundingClientRect().width>0""")
 
     check_stop("Stop listening")
-    assert js("hasBars()&&voiceWave.offsetWidth===90&&voicePlay.offsetWidth>0&&voiceAuto.offsetWidth>0")
+    assert js("hasBars()&&voiceWave.offsetWidth>0&&voiceClose.contains(voiceWave)&&voiceDetails.hidden")
+    assert js("voicePlay.offsetWidth===0&&voiceAuto.offsetWidth===0&&voiceLanguage.offsetWidth>0")
     assert js("promptTarget.scrollWidth>promptTarget.clientWidth")
-    stop_left = js("voiceClose.getBoundingClientRect().left")
+    send_left = js("promptSend.getBoundingClientRect().left")
     height = js("bar.offsetHeight")
     assert js("voiceLine.closest('.prompt-footer')&&voiceLine.offsetTop===promptSend.offsetTop")
     width = js("promptInput.offsetWidth")
@@ -246,13 +248,16 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup();
     js("pulse(.2)")
     assert not js("hasBars()")
     client.call("Emulation.setEmulatedMedia", features=[])
+    js("voiceLanguage.click()")
+    assert js("!voiceDetails.hidden&&voicePlay.offsetWidth>0&&voiceAuto.offsetWidth>0")
+    assert js("bar.offsetHeight") == height
     js("voiceAuto.click()")
-    assert js("voiceAuto.getAttribute('aria-pressed')==='true'")
+    assert js("voiceAuto.getAttribute('aria-pressed')==='true'&&voiceDetails.hidden&&voiceAuto.offsetWidth>0")
     js("voiceAuto.click()")
     assert js("voiceAuto.getAttribute('aria-pressed')==='false'")
     js("voiceLanguage.click();voiceOptions.querySelector('[data-language=en]').click()")
     assert js("voiceCode.textContent==='EN'&&voiceOptions.hidden")
-    js("voiceLanguage.click();voiceOptions.querySelector('[data-language=auto]').click();voiceTalk.click()")
+    js("voiceLanguage.click();voiceOptions.querySelector('[data-language=auto]').click();voiceLanguage.click();voiceTalk.click()")
     wait("voiceDock.hasAttribute('data-folded')&&voiceStatus.textContent==='Listening'")
     js("Promise.all(card.getAnimations({subtree:true}).map(a=>a.finished)).then(()=>true)")
     # Converse names both sides in place of the waveform and the status word.
@@ -263,7 +268,8 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup();
     positions = js("footerGeometry()")
     assert js("[voiceWave,document.querySelector('.prompt-meta')].every(el=>el.offsetWidth===0)&&voiceStatus.offsetWidth===1")
     assert js("voiceTo.title.startsWith('You are talking to ')&&voiceNow.hidden&&voiceNext.children.length===0")
-    assert js("voiceClose.getBoundingClientRect().left") == stop_left
+    # When folded, the editor key takes the send position.
+    assert js("voiceFold.getBoundingClientRect().left") == send_left
     assert all(width > 0 for _, _, width in positions)
     assert max(y for _, y, _ in positions) - min(y for _, y, _ in positions) <= 1
     assert js("voiceCode.textContent==='Auto'")
@@ -283,16 +289,62 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup();
     wait("voiceNow.hidden")
     check_stop("Stop listening")
     js("voiceDict.click()")
-    assert js("voiceTo.offsetWidth===0&&voiceSeat.offsetWidth===0&&voiceWave.offsetWidth===90")
-    for size in (680, 450, 390, 340):
+    assert js("voiceTo.offsetWidth===0&&voiceSeat.offsetWidth===0&&voiceWave.offsetWidth>0")
+    for size in (680, 450, 390, 382, 340):
         js(f"bar.style.width='{size}px'")
-        assert js("""[voiceModes,voiceWave,voiceState,voicePlayback,voicePicker,voiceAuto,voiceClose]
+        assert js("""[voiceClose,voicePicker]
           .every((el,i,list)=>{
             const r=el.getBoundingClientRect(),prev=list[i-1]?.getBoundingClientRect();
             return r.width>0&&r.right<=voiceLine.getBoundingClientRect().right&&
               (!prev||prev.right<=r.left||prev.bottom<=r.top);
           })"""), size
+        assert js("voiceStatus.offsetWidth>0&&voiceLine.offsetTop+voiceLine.offsetHeight/2===promptSend.offsetTop+promptSend.offsetHeight/2"), size
     js("bar.style.width='';voiceClose.click()")
     assert js("voiceDock.hidden&&voiceStart.offsetWidth>0")
     assert js("promptInput.offsetWidth") == width
     assert js("bar.offsetHeight") == height
+
+
+def test_dictation_picker_keyboard_and_errors(cockpit):
+    js, wait, client, _, _ = cockpit
+    start_voice(cockpit)
+    js("""window.bar=promptInput.closest('.promptbar');bar.style.width='382px';
+      emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup()""")
+    wait("voiceStatus.textContent==='Listening'")
+    assert js("voiceStatus.offsetWidth>0&&voiceClose.contains(voiceStatus)")
+    assert js("voiceLanguage.getAttribute('aria-label')==='Voice options'")
+    assert js("voicePlay.getAttribute('aria-label')==='Read agent replies aloud: Off'")
+
+    def key(name, code):
+        client.call("Input.dispatchKeyEvent", type="keyDown", key=name, windowsVirtualKeyCode=code, text="\r" if code == 13 else "")
+        client.call("Input.dispatchKeyEvent", type="keyUp", key=name, windowsVirtualKeyCode=code)
+
+    js("voiceLanguage.focus()")
+    key("Enter", 13)
+    assert js("!voiceDetails.hidden&&document.activeElement===voiceDict")
+    key("Tab", 9)
+    assert js("document.activeElement===voiceTalk")
+    key("Tab", 9)
+    assert js("document.activeElement===voicePlay")
+    key("Enter", 13)
+    assert js("voicePlay.getAttribute('aria-label')==='Read agent replies aloud: On'")
+    key("Escape", 27)
+    assert js("document.activeElement===voiceLanguage&&voiceDetails.hidden&&!voiceDock.hidden")
+    js("voiceLanguage.click();voiceInfo.click()")
+    assert js("voiceFacts.offsetHeight>0&&voiceFacts.innerText.includes('even in Demo')")
+    js("voiceAuto.click()")
+    assert js("voiceDetails.hidden&&voiceAuto.offsetWidth>0&&voiceAuto.getAttribute('aria-pressed')==='true'")
+    js("""voiceAuto.click();promptInput.value='A long draft '.repeat(12);
+      promptInput.dispatchEvent(new Event('input'))""")
+    wait("promptInput.clientHeight>60")
+    js("Promise.all(bar.getAnimations({subtree:true}).map(a=>a.finished)).then(()=>true)")
+    wait("!promptCard.resizing&&promptInput.clientHeight>=promptInput.scrollHeight")
+    js("""window.anchor=()=>[promptInput.offsetWidth, promptSend.offsetLeft, promptSend.offsetTop, bar.offsetHeight]""")
+    before = js("anchor()")
+    js("voiceLanguage.click();voiceTalk.click()")
+    wait("voiceDock.hasAttribute('data-converse')&&voiceStatus.textContent==='Listening'")
+    assert js("anchor()") == before
+    js("voiceDict.click()")
+    assert js("anchor()") == before
+    js("emit({error:'Microphone test failure'})")
+    assert js("voiceDock.hidden&&voiceStart.offsetWidth>0&&document.querySelector('.toast.error').innerText.includes('Microphone test failure')")
