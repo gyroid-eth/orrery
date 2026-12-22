@@ -8984,11 +8984,12 @@ function configureReaderAgentButton(button,name,options){
     return;
   }
   const remote=Boolean(options?.isRemote===true||options?.party?.isLocal===false||button?.dataset?.peerRemote==='1');
-  const known=!remote&&Boolean(name&&(!soloSession||name===soloSession)&&currentAgentNamed(name)&&!agentHasNoTerminal(name));
+  const present=!remote&&Boolean(name&&currentAgentNamed(name));
+  const known=present&&(!soloSession||name===soloSession)&&!agentHasNoTerminal(name);
   let enabled=false;
   try{enabled=localStorage.getItem('oc-term-conversation-enabled')!=='0';}catch(_){}
   if(button.type!=='button')button.type='button';
-  if(!remote&&known&&enabled){
+  if(known&&enabled){
     if(!button.classList.contains('reader-agent-link'))button.classList.add('reader-agent-link');
     if(button.disabled)button.disabled=false;
     if(button.dataset.agentName!==name)button.dataset.agentName=name;
@@ -9026,7 +9027,7 @@ function configureReaderAgentButton(button,name,options){
   if(!button.classList.contains('reader-agent-link'))button.classList.add('reader-agent-link');
   if(button.disabled)button.disabled=false;
   if(button.dataset.agentName!==targetName)button.dataset.agentName=targetName;
-  const label=targetName+' · Not running · Open Mail';
+  const label=targetName+(present?' · Open Mail':' · Not running · Open Mail');
   const nextTitle=[label,button.dataset.delivery].filter(Boolean).join(' · ');
   if(button.title!==nextTitle)button.title=nextTitle;
   if(button.ariaLabel!==label)button.ariaLabel=label;

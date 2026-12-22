@@ -123,3 +123,32 @@ def test_ended_local_and_remote_mail_links_open_mail_and_keep_live_behavior(cock
         "aria": "LiveRemote@wsl · Open pane",
     }
     assert js("navCalls") == [["remote", "LiveRemote"]]
+
+    # 4. Running local agent without Reader/terminal omits "Not running"
+    no_term = js("""(()=>{
+      const orig=agentHasNoTerminal;
+      agentHasNoTerminal=n=>n==='LiveLocal'||orig(n);
+      const b=document.createElement('button');
+      configureReaderAgentButton(b,'LiveLocal');
+      agentHasNoTerminal=orig;
+      return {disabled:b.disabled,title:b.title,aria:b.getAttribute('aria-label')};
+    })()""")
+    assert no_term == {
+        "disabled": False,
+        "title": "LiveLocal · Open Mail",
+        "aria": "LiveLocal · Open Mail",
+    }
+
+    # 5. Live local agent with Reader disabled also omits "Not running"
+    reader_off = js("""(()=>{
+      localStorage.setItem('oc-term-conversation-enabled','0');
+      const b=document.createElement('button');
+      configureReaderAgentButton(b,'LiveLocal');
+      localStorage.removeItem('oc-term-conversation-enabled');
+      return {disabled:b.disabled,title:b.title,aria:b.getAttribute('aria-label')};
+    })()""")
+    assert reader_off == {
+        "disabled": False,
+        "title": "LiveLocal · Open Mail",
+        "aria": "LiveLocal · Open Mail",
+    }
