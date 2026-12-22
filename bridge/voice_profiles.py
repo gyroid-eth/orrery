@@ -15,12 +15,14 @@ import shutil
 import signal
 import stat
 import tempfile
+import time
 import subprocess
 import sys
 import urllib.request
 import wave
 
 import voice_setup as setup
+import voice_terms
 import voice_tts
 
 ROOT = Path.home() / ".cache" / "orrery" / "voice"
@@ -538,6 +540,31 @@ def recognizer(profile, model_choice="auto"):
     # Language of the last long Auto turn in this session.
     recent = None
 
+    def listen_again(text, samples, language, voiced):
+        """Let Whisper check a sentence where Kanaria may have misheard an acronym."""
+        # Whisper small on a CPU is too slow and was not measured for this.
+        if profile == "CPU-Light":
+            return text, {}
+        try:
+            terms = voice_terms.load()
+            words = voice_terms.suspicious(text, terms)
+            if not words:
+                return text, {}
+            started = time.monotonic()
+            # One greedy pass, without the retries that could delay the reply.
+            found = recognize(samples, dict(recognition_options(language, voiced), temperature=0.0))[0]
+            heard, _ = transcript(decoded(found), voiced)
+            result = voice_terms.confirm(text, heard, terms)
+        except Exception as error:
+            print(f"voice: the second listen failed: {type(error).__name__}", file=sys.stderr)
+            return text, {}
+        # "text" in a capture stays what Kanaria wrote.
+        extra = {"recheck": {"words": words, "heard": heard, "used": result != text,
+                             "seconds": round(time.monotonic() - started, 3)}}
+        if result != text:
+            extra["corrected_text"] = result
+        return result, extra
+
     def transcribe(pcm, language, voiced):
         nonlocal kanaria, recent
         transcribe.capture = None
@@ -560,10 +587,11 @@ def recognizer(profile, model_choice="auto"):
                 # Missing, corrupt or failing Kanaria falls back to the profile's Whisper model.
                 kanaria = False
             else:
+                result, extra = listen_again(text, samples, language, voiced)
                 transcribe.capture = _save_capture(
                     pcm, language, voiced, {"language": "ja", "initial_prompt": None},
-                    text, engine="kanaria", profile=profile)
-                return text
+                    text, engine="kanaria", profile=profile, **extra)
+                return result
         options = recognition_options(language, voiced)
         extra = {}
         if noise:

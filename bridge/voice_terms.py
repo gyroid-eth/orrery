@@ -1,0 +1,87 @@
+"""Acronyms that Kanaria writes as ordinary words. Text only, no model.
+
+A suspicious word alone proves nothing, because people do say 祝い and 用意.
+Whisper hears the same audio again and has to confirm the acronym.
+"""
+from difflib import SequenceMatcher
+from pathlib import Path
+import re
+
+import voice_files
+
+# The written form, and what Kanaria wrote when somebody said it. The part
+# before "|" has to come first and stays: エレン alone is a person's name.
+TERMS = {
+    "UI": ["友愛", "祝い", "用意", "ユーエ"],
+    "LLM": ["lm", "エルエルム", "エルエレム", "エルエレムm", "ローカル|エレン"],
+}
+# Phrases where the ordinary word is certain. Whisper turned 友愛の精神 into
+# "UI の精神" in every test, so these are never sent for a second opinion.
+ORDINARY = re.compile(
+    "友愛の?(?:精神|心|情|念|絆|思想|理念|気持ち)"
+    "|[お御]祝い|祝い(?:金|酒|膳|返し|事|ごと|の(?:席|品|会|言葉|花))"
+    "|[ご御]用意|用意(?:し|す|さ|せ|周到)")
+USER_FILE = Path("~/.orrery/voice_terms.json")
+MAX_WORDS = 200
+# Below this the two results are different sentences, such as an invented one.
+SAME_SENTENCE = 0.5
+_WRITTEN = re.compile(r"[A-Za-z][A-Za-z0-9.+#-]{0,31}")
+_SKIPPED = re.compile(r"[\W_]+|えっと|あの|その|なんか")
+
+
+def load():
+    """The built-in words and the user's own. A broken file adds nothing."""
+    terms = {written: list(words) for written, words in TERMS.items()}
+    try:
+        own = voice_files.table(USER_FILE.expanduser())
+    except (OSError, ValueError, RuntimeError):
+        return terms
+    count = 0
+    for written, words in own.items():
+        if not _WRITTEN.fullmatch(written) or not isinstance(words, list):
+            continue
+        for word in words:
+            if isinstance(word, str) and "|" not in word and 2 <= len(word.strip()) <= 20 and count < MAX_WORDS:
+                terms.setdefault(written, []).append(word.strip())
+                count += 1
+    return terms
+
+
+def _pattern(word):
+    """Latin words match whole, because "lm" is also inside "film"."""
+    before, _, word = word.rpartition("|")
+    if before:
+        return f"(?<={re.escape(before)}){re.escape(word)}"
+    start = "(?<![A-Za-z0-9])" if re.match("[A-Za-z0-9]", word) else ""
+    end = "(?![A-Za-z0-9])" if re.search("[A-Za-z0-9]$", word) else ""
+    return start + re.escape(word) + end
+
+
+def _any(words):
+    return re.compile("|".join(map(_pattern, sorted(words, key=len, reverse=True))), re.IGNORECASE)
+
+
+def _outside_ordinary(pattern, text):
+    certain = [match.span() for match in ORDINARY.finditer(text)]
+    return [match for match in pattern.finditer(text)
+            if not any(start < match.end() and match.start() < end for start, end in certain)]
+
+
+def suspicious(text, terms):
+    """Words in Kanaria's text that may be a misheard acronym."""
+    return [match.group() for words in terms.values() for match in _outside_ordinary(_any(words), text)]
+
+
+def confirm(text, heard, terms):
+    """Put in the acronyms that Whisper heard. Everything else stays as Kanaria wrote it."""
+    result = text
+    for written, words in terms.items():
+        if not _any([written]).search(heard):
+            continue
+        for match in reversed(_outside_ordinary(_any(words), result)):
+            # Whisper wrote the word too, so it was really said.
+            if not _any([match.group()]).search(heard):
+                result = result[:match.start()] + written + result[match.end():]
+    plain = [_SKIPPED.sub("", sentence).casefold() for sentence in (result, heard)]
+    alike = SequenceMatcher(None, *plain, autojunk=False).ratio()
+    return result if alike >= SAME_SENTENCE else text

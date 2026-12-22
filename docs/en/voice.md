@@ -154,6 +154,10 @@ On all profiles (MLX, CUDA and CPU-Light), the default (`Auto`) model uses Kanar
 
 In **Settings → Voice → Voice recognition model**, choose `Auto` (default), `Whisper` or `Kanaria (JA)` (saved per browser, This machine only; disabled on remote peers, which use Auto). Choose `Whisper` to keep using Whisper for **JA** as well.
 
+Kanaria can mistake an acronym for an ordinary Japanese word, such as 友愛 or 祝い for "UI". On MLX and CUDA, only sentences with such a word go to Whisper for a second listen. If Whisper hears the acronym, that word alone is corrected. Kanaria's text stays when Whisper hears the same word, when the two sentences differ a lot, or when Whisper fails. In tests on Apple Silicon, a second listen added 0.6 to 2 seconds.
+
+To add words, write the correct form and what was heard in `~/.orrery/voice_terms.json` on the machine that recognizes speech, for example `{"CI": ["試合"]}`. It applies from the next utterance. Adding a common word triggers a second listen every time you say it. The file must be your own, and others must not be able to write to it.
+
 Python 3.14 and later use `numpy==2.3.5`. Apple Silicon selects MLX. Linux or WSL2 with an NVIDIA GPU of at least 4 GB selects CUDA. Other systems use CPU-Light. On WSL2 grant microphone access to the Windows browser. CUDA library paths apply only to the voice process.
 
 ### Preinstall and remove
