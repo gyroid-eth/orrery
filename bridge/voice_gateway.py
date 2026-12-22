@@ -52,6 +52,11 @@ END = 50
 GRACE = 75
 MAX_BYTES = 300 * 16_000 * 2  # Five minutes of mono PCM16.
 MIN_VOICED = 3
+# A new recipient takes over after a pause of 0.3 s, once 0.12 s of sound shows
+# that somebody is speaking. Sounds are apart after 0.1 s of quiet.
+SWITCH_PAUSE = 15
+SWITCH_VOICED = 6
+SOUND_GAP = 5
 # Seconds before the agent roster is refreshed, and before an old one is ignored.
 NAMES_FRESH = 60
 NAMES_EXPIRE = 300
@@ -106,7 +111,12 @@ class Turn:
     quiet: int = 0
     submitted: bool = False
     result: str | None = None
+    # Used only while the client names a recipient for its speech.
     mark: int | None = None
+    heard: bool = False  # Real speech so far, not only a click.
+    burst: int = 0  # Voiced frames in the current sound.
+    burst_at: int = 0  # Its first byte.
+    pause: int = 0  # Frames since real speech, before and during a new sound.
 
     overflow: bool = False
     warned: bool = False
@@ -141,8 +151,8 @@ class Turns:
             tail = Turn(self.language, bytearray(b"".join(self.lead)), mark=self.mark)
             self.lead.clear()
             self.queue.append(tail)
-        if voiced and tail.voiced < 10 and tail.quiet >= 5:
-            tail.mark = self.mark  # Only a click so far, such as the pane switch itself.
+        if self.mark is not None:
+            tail = self._follow(tail, voiced, len(frame))
         if not tail.overflow:
             tail.audio.extend(frame)
             if len(tail.audio) >= MAX_BYTES:
@@ -150,6 +160,34 @@ class Turns:
                 tail.audio.clear()
         tail.voiced += int(voiced)
         tail.quiet = 0 if voiced else tail.quiet + 1
+
+    def _follow(self, tail, voiced, size):
+        """Settle whose speech this frame is. May split off a turn for a new recipient."""
+        if voiced:
+            if not tail.burst:
+                tail.burst_at = len(tail.audio)
+            tail.burst += 1
+        elif tail.quiet + 1 >= SOUND_GAP:
+            tail.burst = 0
+        if voiced and not tail.heard:
+            tail.mark = self.mark  # Only a click so far, such as the pane switch itself.
+        if tail.burst < SWITCH_VOICED:
+            tail.pause += 1
+            return tail
+        if tail.heard and tail.pause >= SWITCH_PAUSE and tail.mark != self.mark and not tail.overflow:
+            if len(self.queue) >= 8:
+                raise BufferError("Voice recognizer stalled")
+            # Keep the usual lead before the first sound, taken from the pause.
+            cut = tail.burst_at - self.lead.maxlen * size
+            new = Turn(self.language, tail.audio[cut:], tail.burst - 1, mark=self.mark,
+                       burst=tail.burst, burst_at=tail.burst_at - cut)
+            del tail.audio[cut:]
+            tail.voiced -= new.voiced
+            tail.quiet = GRACE
+            self.queue.append(new)
+            tail = new
+        tail.heard, tail.pause = True, 0
+        return tail
 
     def resolve(self, event):
         self.worker_busy = False
@@ -188,15 +226,18 @@ class Turns:
                 following = self.queue[1]
                 if following.voiced < MIN_VOICED and following.quiet < END:
                     return
-                if following.voiced >= MIN_VOICED:
+                if following.mark is not None and not following.heard and following.quiet < END:
+                    return  # Its recipient is not settled yet.
+                if following.voiced >= MIN_VOICED and following.mark == turn.mark:
                     self.queue.popleft()
                     if following.overflow or len(turn.audio) + len(following.audio) >= MAX_BYTES:
                         following.overflow = True
                         following.audio.clear()
                         continue
+                    following.burst_at += len(turn.audio)
+                    following.heard = following.heard or turn.heard
                     following.audio = turn.audio + following.audio
                     following.language = turn.language
-                    following.mark = turn.mark
                     following.voiced += turn.voiced
                     continue
             self.queue.popleft()
@@ -206,8 +247,8 @@ class Turns:
 
     @property
     def hearing(self):
-        """The mark of speech that is being heard or recognized."""
-        return next((turn.mark for turn in self.queue if turn.voiced >= MIN_VOICED), None)
+        """The mark of the latest speech that is being heard or recognized."""
+        return next((turn.mark for turn in reversed(self.queue) if turn.voiced >= MIN_VOICED), None)
 
 
 class Gateway:

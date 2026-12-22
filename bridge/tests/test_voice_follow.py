@@ -159,9 +159,42 @@ SCENARIOS = {
       assert.deepEqual(who(),[['QuietCurie','Check the build']]);
     """,
     "unfinished speech joined": """
-      say();quiet(55);front='SunnyEuler';say();quiet();
+      say();quiet(55);say();quiet();front='SunnyEuler';quiet(5);
       recognize('あとね、この','あとね、この画面').forEach(emit);await settle();
       assert.deepEqual(who(),[['QuietCurie','あとね、この画面']]);
+    """,
+    "unfinished speech is not joined across agents": """
+      say();quiet(55);front='SunnyEuler';say();quiet();
+      recognize('あとね、この','画面を見て').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','あとね、この'],['SunnyEuler','画面を見て']]);
+    """,
+    "switched after a short pause": """
+      for(const [i,pause] of [15,30,45].entries()){
+        front='QuietCurie';quiet(80);say();quiet(5);front='SunnyEuler';quiet(pause-5);say();quiet();
+        recognize('One.','Two.').forEach(emit);await settle();
+        // Agents are sent to independently, so only the pairs are fixed, not the order.
+        assert.deepEqual(who().slice(2*i).sort(),[['QuietCurie','One.'],['SunnyEuler','Two.']]);
+      }
+    """,
+    "click between two agents": """
+      say();quiet(20);frames(3,1);front='SunnyEuler';quiet(10);say();quiet();
+      recognize('One.','Two.').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','One.'],['SunnyEuler','Two.']]);
+    """,
+    "click without speech": """
+      say();quiet(20);front='SunnyEuler';frames(3,1);quiet();
+      recognize('One.').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','One.']]);
+    """,
+    "no real pause": """
+      say();front='SunnyEuler';quiet(5);say();quiet();
+      recognize('One.').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','One.']]);
+    """,
+    "pause without a switch": """
+      say();quiet(45);say();quiet();
+      recognize('One.').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','One.']]);
     """,
     "switched twice": """
       say();quiet(60);front='SunnyEuler';say();quiet(60);front='BoldBohr';say();quiet();
@@ -267,3 +300,35 @@ def test_gateway_adds_nothing_without_a_mark():
     assert turns.advance() and turns.hearing is None
     turns.resolve({"generation": 0, "text": "hello"})
     assert turns.advance() == {"generation": 0, "text": "hello"}
+
+
+def speak(turns, *spans):
+    """Feed numbered frames. Return the frames the recognizer got, turn by turn."""
+    count, heard = 0, []
+    for voiced, frames, mark in spans:
+        turns.mark = mark
+        for _ in range(frames):
+            turns.add(voiced, count.to_bytes(4, "big") + bytes(636))
+            count += 1
+            while item := turns.advance():
+                if not isinstance(item, dict):
+                    pcm = item.partition(b"\n")[2]
+                    heard.append([int.from_bytes(pcm[i:i + 4], "big") for i in range(0, len(pcm), 640)])
+                    turns.resolve({"generation": 0, "text": "done"})
+    return heard
+
+
+@pytest.mark.parametrize("pause", [15, 30, 45])
+def test_a_split_loses_no_sound(pause):
+    first, second = speak(voice_gateway.Turns(), (True, 30, 1), (False, pause, 1), (True, 30, 2), (False, 80, 2))
+    start = 30 + pause
+    assert first == list(range(start - 10))
+    # The second turn begins 0.2 s before its first sound and misses nothing.
+    assert second[:41] == list(range(start - 10, start + 31))
+
+
+@pytest.mark.parametrize("pause", [5, 15, 45, 60])
+def test_the_same_recipient_splits_as_without_one(pause):
+    spans = [(True, 30), (False, pause), (True, 2), (False, 8), (True, 30), (False, 80)]
+    assert speak(voice_gateway.Turns(), *[(*s, None) for s in spans]) \
+        == speak(voice_gateway.Turns(), *[(*s, 7) for s in spans])
