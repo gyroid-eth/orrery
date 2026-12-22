@@ -17333,11 +17333,11 @@ function requestComposerInput(target,message,onLate=null){
     catch(_){dispatchFailed('unknown');}
   });
 }
-function recipientRefusal(agent){
+function recipientRefusal(agent,{allowPersistent=false}={}){
   if(!agent?.name)return 'Agent unavailable';
   const action=pendingAgentAction(agent.name);
   if(action)return action;
-  if(agent.lifecycle==='persistent'||agent.category==='warmup')return 'This agent is managed separately';
+  if((!allowPersistent&&agent.lifecycle==='persistent')||agent.category==='warmup')return 'This agent is managed separately';
   if(/^codex-app/.test(String(agent.harness||agent.program||agent.cmd||''))||agentHasNoTerminal(agent.name))
     return 'This agent has no terminal input';
   if(!isBulkAgentRunning(agent))return 'Agent is stopped';
@@ -17348,7 +17348,7 @@ function recipientRefusal(agent){
 function sameRecipient(record,target=null){
   if(record.singlePane)return Boolean(record.target)&&targetProgram(record.name)===record.vocabulary.program;
   const agent=currentAgentNamed(record.name);
-  const stable=!recipientRefusal(agent)&&targetProgram(record.name)===record.vocabulary.program&&
+  const stable=!recipientRefusal(agent,{allowPersistent:record.sticker===true})&&targetProgram(record.name)===record.vocabulary.program&&
     ['mail_instance_id','mail_agent_id','created'].every(key=>record[key]===agent[key]);
   return stable&&(!target||['mail_instance_id','mail_agent_id'].every(key=>
     target.pane.meta[key]==null||record[key]===target.pane.meta[key]));
@@ -17720,7 +17720,7 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
   if(rosterMailScope!=='instance'||soloSession||!agent||agent.name!==name||remoteTabs.has(name))
     return {status:'unavailable'};
   const {mail_instance_id,mail_agent_id,created}=agent;
-  const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent)&&
+  const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent,{allowPersistent:true})&&
     (created||(mail_instance_id&&Number.isSafeInteger(mail_agent_id)));
   const vocabulary=composerVocabulary(name);
   // The existing roster identifies a single pane even with no tab open.
@@ -17778,7 +17778,7 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
        typeof f.sourceVersion!=='string'||!/^-?[0-9]{1,20}(?::[0-9]{1,20}){4}$/.test(f.sourceVersion))||
      /[\x00-\x08\x0b-\x1f\x7f]/u.test(text)||inspectPrompt(text,vocabulary))return {status:'invalid'};
   const entries=files.map(({path,sourceVersion})=>({path,sourceVersion,name:path.split('/').pop(),kind:'file'}));
-  const record={name,mail_instance_id,mail_agent_id,created,vocabulary,draft:text,target};
+  const record={name,mail_instance_id,mail_agent_id,created,vocabulary,draft:text,target,sticker:true};
   let approval=false;
   const valid=current=>{
     approval=waiting(current);
@@ -18091,7 +18091,7 @@ async function stickerDisplayRequest(record,agent,sender){
     provider:provider&&provider.asset?provider.asset:undefined,
     title:displayName,
     items:[item],
-    replyReady:true,
+    replyReady:Boolean(record.pin),
     replyRoute:record.route,
     attachmentsEnabled:false,
   };
