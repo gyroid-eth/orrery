@@ -24,7 +24,9 @@ struct Tests {
             }
             try validate()
             try syncIdentity()
+            StickerTerminal.find = { _,_ in }
             try restartReply()
+            try lateReply()
             try persistence()
             // Simulate a list owner exiting after shown, before our closed.
             let stream = Pipe()
@@ -44,6 +46,98 @@ struct Tests {
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)
+        }
+    }
+
+    // The app was closed when the sticker arrived and was opened afterwards.
+    static func lateReply() throws {
+        let format = { (sid:String,created:Int,pane:String) in "Agent|\(sid)|\(created)|\(pane)" }
+        let route = #"["Agent","mail",7,100,"claude","%2","$2",100]"#
+        let listing = "Agent2|$1|90|%1\n" + format("$2",100,"%2") + "\nOther|$3|80|%3\n"
+        let seen = StickerTerminal.parse(listing,"Agent")
+        try check(seen == format("$2",100,"%2"),"terminal not found")
+        try check(StickerTerminal.parse(listing,"Missing") == nil &&
+                  StickerTerminal.parse(listing + format("$2",100,"%9"),"Agent") == nil,"guessed a terminal")
+        func arrived(_ terminal:String?, _ current:String) -> StickerReplies {
+            let channel = StickerReplies("Agent")
+            channel.receiver = { nil }
+            channel.exchange = { _,_,_ in preconditionFailure("asked a closed app") }
+            channel.bind(nil)
+            channel.terminal = terminal
+            channel.retryIfNeeded()
+            channel.exchange = { _,request,done in
+                precondition(request.count == 1 && request["text"] == nil)
+                done(["status":"ready","pin":current + ":x","route":current])
+            }
+            return channel
+        }
+        let late = arrived(seen,route)
+        try check(late.blocked == "Open ORRERY, then click here to reply","closed app not explained")
+        late.receiver = { "/fixture/2.sock" }
+        try check(!late.ready,"bound before a person asked")
+        late.retryIfNeeded()
+        try check(late.ready && late.route == route && late.blocked == nil,"the sender itself was refused")
+        // Same name, but renamed, recreated, moved, or not confirmed by tmux.
+        for other in [#"["Agent","mail",7,90,"claude","%1","$1",90]"#, #"["Agent","mail",7,200,"claude","%4","$4",200]"#,
+                      #"["Agent","mail",7,100,"claude","%2","$5",100]"#, #"["Agent","mail",7,100,"claude","%5","$2",100]"#,
+                      #"["Other","mail",7,100,"claude","%2","$2",100]"#, #"["Agent","mail",7,100,"claude","fresh-a",null,null]"#,
+                      #"["Agent","mail",7,100,"claude","%2","$2",101]"#, "Agent"] {
+            let channel = arrived(seen,other)
+            channel.receiver = { "/fixture/2.sock" }
+            channel.retryIfNeeded()
+            try check(!channel.ready && channel.route == nil && channel.blocked == "Sender unconfirmed. Answer in its terminal.",
+                      "reply bound to another terminal: " + other)
+            channel.send("question",text:"draft",files:[]) { precondition($0 == "unavailable") }
+        }
+        // The app was running, but its cockpit could not answer at arrival.
+        let starting = StickerReplies("Agent")
+        starting.receiver = { "/fixture/2.sock" }
+        var status = "unavailable", asked = 0
+        starting.exchange = { _,_,done in
+            asked += 1
+            done(status == "ready" ? ["status":status,"pin":route + ":x","route":route] : ["status":status])
+        }
+        starting.bind("/fixture/2.sock")
+        starting.terminal = seen
+        try check(starting.blocked == "Sender not ready. Click here to retry." && asked == 1,"no retry offered")
+        starting.retryIfNeeded()
+        status = "ready"
+        starting.retryIfNeeded()
+        starting.retryIfNeeded()
+        try check(starting.ready && asked == 3,"failed first lookup stayed final")
+        let unknown = arrived(nil,route)
+        unknown.receiver = { "/fixture/2.sock" }
+        unknown.exchange = { _,_,_ in preconditionFailure("looked up without a terminal") }
+        unknown.retryIfNeeded()
+        try check(unknown.blocked == "Sender unconfirmed. Answer in its terminal.","no way forward")
+
+        // Through the card: closed app, restart of the list, then a click on the editor.
+        guard let screen = NSScreen.screens.first else { throw AnnotationError("No attached display") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sticker-late-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let store = try PendingStickers(display:42,root:root)
+        StickerTerminal.find = { agent,done in done(agent == "Agent" ? seen : nil) }
+        defer { StickerTerminal.find = { _,_ in } }
+        for restart in [false,true] {
+            var stack = try StickerStack(items:[Note(id:"late\(restart)",text:"Proceed?",x:0,y:0)],agent:"Agent",screen:screen,store:store)
+            let id = "late\(restart)"
+            stack.channels[id]!.receiver = { nil }
+            stack.channels[id]!.bind(nil)
+            if restart { stack = try StickerStack(items:[],agent:nil,screen:screen,store:store) }
+            let channel = stack.channels[id]!, view = stack.cards[id]!.contentView as! StickerView
+            channel.receiver = { nil }
+            view.onClick?()
+            stack.stopTransition()
+            let editor = view.card!.reply!
+            editor.input.string = "Yes"
+            editor.refresh()
+            try check(!editor.send.isEnabled,"sent while the app was closed")
+            channel.receiver = { "/fixture/2.sock" }
+            channel.exchange = { _,_,done in done(["status":"ready","pin":route + ":x","route":route]) }
+            editor.input.clicked?()
+            try check(editor.send.isEnabled && editor.input.string == "Yes","still no reply after opening the app")
+            let saved = try store.load()
+            try check(saved.first { $0.note.id == id }?.route == route,"late route not kept")
         }
     }
 

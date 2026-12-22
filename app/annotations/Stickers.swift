@@ -218,6 +218,7 @@ final class StickerStack: NSObject {
         } else {
             channel = batch.contains { $0.forwardedFrom == nil } ? StickerReplies(agent, restored:restoring != nil, route:restoring?.route) : nil
         }
+        channel?.terminal = restoring?.terminal
         let receiver = restoring == nil ? StickerLink.receiver() : nil
         readerAvailable = receiver != nil
         // Each delivery has its own Reader moment, even when it joins an older list.
@@ -245,12 +246,7 @@ final class StickerStack: NSObject {
         }
         channel?.updated = { [weak self, weak channel] face in
             guard let self, let channel else { return }
-            if channel.peerRequest == nil, let store = self.store, let route = channel.route, restoring == nil {
-                for index in self.pending.indices where self.channels[self.pending[index].note.id] === channel {
-                    self.pending[index].route = route
-                }
-                self.checkpoint(store)
-            }
+            if let route = channel.route { self.record(channel,\.route,route) }
             for id in ids {
                 guard self.channels[id] === channel, let model = self.models[id] else { continue }
                 if channel.peerRequest != nil {
@@ -316,6 +312,14 @@ final class StickerStack: NSObject {
         arrange()
         redrawLabels()
         if header.isVisible { channel?.bind(receiver) }
+        if let sender, let channel {
+            StickerTerminal.find(sender) { [weak self, weak channel] terminal in
+                guard let self, let channel, let terminal else { return }
+                channel.terminal = terminal
+                self.record(channel,\.terminal,terminal)
+                for id in ids where !channel.ready { self.models[id]?.reply?.refresh() }
+            }
+        }
         return ids
     }
     @objc private func redrawLabels() {
@@ -602,7 +606,7 @@ final class StickerStack: NSObject {
         selected = next
         if next != nil {
             installEditor(id,model)
-            if model.reply?.locked != true { channels[id]?.retryIfNeeded() }
+            model.reply?.retry()
             model.actions[0].setReaderAvailable(StickerLink.receiver() != nil, relay:model.forwarded, peer:senders[id] == nil)
         }
         let changed = [old,next].compactMap { $0 }
@@ -705,6 +709,13 @@ final class StickerStack: NSObject {
     @objc private func dismiss(_ sender:NSButton) {
         if let id = sender.identifier?.rawValue { removeCard(id) }
     }
+    private func record(_ channel:StickerReplies, _ field:WritableKeyPath<PendingStickers.Entry,String?>, _ value:String) {
+        guard channel.peerRequest == nil, let store else { return }
+        let rows = pending.indices.filter { channels[pending[$0].note.id] === channel && pending[$0][keyPath:field] != value }
+        for index in rows { pending[index][keyPath:field] = value }
+        if !rows.isEmpty { checkpoint(store) }
+    }
+
     private func checkpoint(_ store:PendingStickers) {
         do { try store.save(pending) }
         catch { NSLog("Could not update pending stickers") }
