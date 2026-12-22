@@ -348,12 +348,12 @@ def test_another_language_is_noted_once_and_never_switched(saved):
       await turn('One',{sounds:'ja'});
       assert.equal(shown(),'日本語に聞こえます');
       assert.equal(get('voiceSoundsSwitch').textContent,'JA');
-      // The warning comes first, then the whole reply.
-      assert.equal(spoken()[0],'日本語に聞こえます。画面で切り替えられます。');
-      assert.ok(spoken()[1].endsWith('Build passed.'));assert.equal(spoken().length,2);
-      get('voiceSoundsClose').onclick();assert.ok(!shown());
+      assert.equal(get('voiceSoundsSwitch').hidden,false);
+      // Only the reply is read. The next words take the notice away for good.
+      assert.equal(spoken().length,1);assert.ok(spoken()[0].endsWith('Build passed.'));
       await turn('Two',{sounds:'ja'});
-      assert.ok(!shown());assert.equal(spoken().length,3);assert.equal(languages(),before);
+      assert.ok(!shown());assert.equal(get('voiceSoundsSwitch').hidden,true);
+      assert.equal(spoken().length,2);assert.equal(languages(),before);
       emit({generation:generation(),text:'',unheard:true});
       assert.equal(get('voiceCaption').textContent,'Could not make that out. Please repeat.');
     """, saved)

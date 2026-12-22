@@ -151,7 +151,7 @@ ALLOWED = {
             # Speech for a Japanese voice, never shown.
             "const SPOKEN_NAME_END_JA='です。';",
             # For a person who speaks Japanese while another language is chosen.
-            "ja:['日本語に聞こえます','日本語に聞こえます。画面で切り替えられます。'],",
+            "const SOUNDS={ja:'日本語に聞こえます',en:'Sounds like English'};",
         )))
         + r")$"
     ),

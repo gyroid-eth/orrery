@@ -225,11 +225,11 @@
     labelPicker();
     if(on){
       stop.append(status,wave);
-      picker.before(stop);
+      picker.before(stop,el('Sounds'),el('SoundsSwitch'));
       details.prepend(modes,playback,auto,infoButton,options);
     }else{
       line.prepend(modes,wave);
-      state.append(status,infoButton);
+      state.append(status,el('Sounds'),el('SoundsSwitch'),infoButton);
       picker.before(playback);
       picker.append(options);
       line.append(auto,stop);
@@ -252,30 +252,22 @@
     try{localStorage.setItem(languageKey,language);}catch{}
   }
 
-  // Written and spoken for the person who used the language, so in that language.
-  const SOUNDS={
-    ja:['日本語に聞こえます','日本語に聞こえます。画面で切り替えられます。'],
-    en:['Sounds like English','This sounds like English. You can switch on the screen.']
-  };
-  function hideSounds(){
-    el('Sounds').hidden=true;
-    if(live)live.tell='';
-  }
-  // Say it once in a conversation, on the screen and before the next reply.
-  // Only the person switches the language.
+  // Written for the person who used the language, so in that language.
+  const SOUNDS={ja:'日本語に聞こえます',en:'Sounds like English'};
+  function hideSounds(){el('Sounds').hidden=el('SoundsSwitch').hidden=true;}
+  // Show it once in a conversation, until the person's next words. Only the
+  // person switches the language.
   function noteLanguage(session,code){
     if(!SOUNDS[code]||session.languageNoted||language===code)return;
     session.languageNoted=true;
-    const [text,spoken]=SOUNDS[code],button=el('SoundsSwitch');
-    el('SoundsText').textContent=text;
+    const button=el('SoundsSwitch');
+    el('SoundsText').textContent=SOUNDS[code];
     el('SoundsText').lang=button.dataset.language=code;
     button.textContent=code.toUpperCase();
     describe(button,code==='ja'?'Japanese':'English');
-    el('Sounds').hidden=false;
-    if(session.talk||session.follow)session.tell=spoken;
+    el('Sounds').hidden=button.hidden=false;
   }
   el('SoundsSwitch').onclick=()=>chooseLanguage(el('SoundsSwitch').dataset.language);
-  el('SoundsClose').onclick=hideSounds;
   selectLanguage(language);
   if(language!=='auto'&&window.OrreryPrefs?.synced?.(languageKey)&&window.OrreryPrefs.rev!==null){
     try{localStorage.setItem(languageKey,language);}catch{}
@@ -1237,11 +1229,7 @@
     session.ws.send('reply');
     if(!session.playback||session.preparing){display('Listening');return;}
     const queue=Array.isArray(session.speech?.queue)?session.speech.queue:[];
-    let speaker=speakerFor(session.target.remote?.name??session.target.session,session.scientists,Boolean(session.target.remote));
-    if(live.tell){
-      queue.unshift(text);
-      text=live.tell;speaker='Preston';live.tell='';
-    }
+    const speaker=speakerFor(session.target.remote?.name??session.target.session,session.scientists,Boolean(session.target.remote));
     session.speech={clip:0,since:session.speech?.since??performance.now(),queue};
     boundary(session,'playback');
     session.ws.send('tts:say:'+speaker+':'+speechExcerpt(text));
@@ -1962,6 +1950,7 @@
           }else display('Listening');
         }
         if(session.ready&&!session.preparing&&event.generation===session.generation){
+          if(event.text?.trim())hideSounds();
           if(event.sounds)noteLanguage(session,event.sounds);
           if(session.follow&&event.hearing!==undefined){
             session.follow.hearing=event.hearing;
