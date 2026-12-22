@@ -140,15 +140,18 @@ function chronological(a,b){
 function recipientNames(message){
   return [...new Set(message.recipients.map(recipient=>recipient.name))];
 }
-function includesAgent(message,name){
-  if(message.sender===name||message.recipients.some(r=>r.name===name))return true;
+function partyMatchesQualifiedName(party,name){
   const at=typeof name==='string'?name.indexOf('@'):-1;
-  if(at<=0||at>=name.length-1)return false;
+  if(at<=0||at>=name.length-1||!party)return false;
   const base=name.slice(0,at),machine=name.slice(at+1).trim().toLowerCase();
-  const matchParty=party=>party&&text(party.name).replace(/@[^@\s]+$/,'')===base&&
+  return text(party.name).replace(/@[^@\s]+$/,'')===base&&
     [party.machine_slug,party.peer_label,party.machine_name,party.machine_id,party.mail_instance_id]
       .some(value=>typeof value==='string'&&value.trim().toLowerCase()===machine);
-  return Boolean(matchParty(message.senderParty)||message.recipients.some(matchParty));
+}
+function includesAgent(message,name){
+  if(message.sender===name||message.recipients.some(r=>r.name===name))return true;
+  return Boolean(partyMatchesQualifiedName(message.senderParty,name)||
+    message.recipients.some(recipient=>partyMatchesQualifiedName(recipient,name)));
 }
 /* ── mail pair matching helpers ─────────────────────────────────────────
    A graph edge knows both party keys; a direct Mail record carries only the
@@ -2232,6 +2235,10 @@ document.addEventListener('oc:focus-agent',event=>{
   const name=event.detail?.name;
   // A pane can finish attaching after its roster selection was cleared.
   if(activePair||activePairParties||name===clearedAgent)return;
+  if(activePeerParty){
+    const party=peerPartyByKey(activePeerParty.key)||activePeerParty.party;
+    if(party&&partyMatchesQualifiedName(party.name?party:{...party,name:activePeerParty.name},name))return;
+  }
   clearedAgent='';
   selectMailFilter(name,{requireExisting:true});
 });
