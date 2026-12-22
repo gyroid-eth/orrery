@@ -27,7 +27,7 @@ def click(client, js, element):
 
 
 def dictate(cockpit, monkeypatch, program="codex", text="Run the tests"):
-    """Start Dictation with the real terminal and composer. Only the send itself is recorded."""
+    """Start Dictation with the real terminal and composer. The send stops once it is recorded."""
     js, wait, client, _, _ = cockpit
     opened = open_agents_fixture
 
@@ -35,18 +35,20 @@ def dictate(cockpit, monkeypatch, program="codex", text="Run the tests"):
         # The Reader would cover the terminal.
         select_default_view(js, "terminal")
         result = opened(page, {"Example": program}, **options)
-        # Voice wraps the send while it loads, so this stand-in must be there first.
         js("""window.sent=[];window.keys=[];
-          const wrapped=sendPrompt;
-          promptSent=opts=>{sent.push([promptInput.value,!!opts?.fromEnter]);promptInput.value='';promptCard.refresh()};""")
+          // Every send asks who it is for. Record it there and stop.
+          addresseesFor=draft=>{sent.push(draft);promptInput.value='';promptCard.refresh();throw 'recorded'};
+          addEventListener('error',event=>{if(event.error==='recorded')event.preventDefault()});
+          // This gateway can say when the last words are in.
+          const json=Response.json.bind(Response);
+          Response.json=(value,...rest)=>json(value.ticket?{...value,finish:true}:value,...rest);""")
         return result
 
     monkeypatch.setattr(fold, "open_agents_fixture", open_fixture)
     fold.start_voice(cockpit)
     js("finishStartup()")
     wait("voiceStatus.textContent==='Listening'")
-    js("""sendPrompt=opts=>promptSent(opts);
-      // A terminal takes the focus only after its first picture.
+    js("""// A terminal takes the focus only after its first picture.
       endPaneSnapshot(panes.get(activeId));
       panes.get(activeId).term.onData(data=>keys.push(data))""")
     wait(f"getComputedStyle({TERMINAL}).visibility==='visible'")
@@ -65,7 +67,7 @@ def test_enter_in_the_terminal_sends_dictated_text(cockpit, monkeypatch, program
     # The text alone does not move the focus.
     assert js(f"document.activeElement==={TERMINAL}")
     press(client)
-    assert js("[sent,keys]") == [[["Run the tests", True]], []]
+    assert js("[sent,keys]") == [["Run the tests"], []]
     # A second Enter must not reach the terminal by accident.
     press(client)
     assert js("[keys,document.activeElement===promptInput]") == [[], True]
@@ -84,7 +86,7 @@ def test_enter_elsewhere_sends_dictated_text(cockpit, monkeypatch, focus):
     assert js("document.activeElement===" + focus)
     say()
     press(client)
-    assert js("sent") == [["Run the tests", True]]
+    assert js("sent") == ["Run the tests"]
 
 
 def test_enter_stays_with_another_field(cockpit, monkeypatch):
@@ -158,5 +160,94 @@ def test_enter_is_unchanged_in_converse_and_after_voice_ends(cockpit, monkeypatc
     say()
     js(mode + ".click()")
     js(TERMINAL + ".focus()")
+    press(client)
+    assert js("[sent,keys]") == [[], ["\r"]]
+
+
+def speak(js, sound=1, frames=4):
+    """Audio frames as the capture worklet sends them, before any text."""
+    js(f"""(()=>{{for(let i=0;i<{frames};i++)
+      capture.onmessage({{data:{{generation:window.generation??0,pcm:new Uint8Array([{sound},0]).buffer,level:.1}}}})}})()""")
+
+
+def finish(js):
+    js("try{emit({generation:window.generation??0,finished:true})}catch(error){if(error!=='recorded')throw error}")
+
+
+def test_enter_in_the_terminal_waits_for_the_words(cockpit, monkeypatch):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    js(TERMINAL + ".focus()")
+    speak(js)
+    press(client)
+    assert js("[sent,keys,voiceStatus.textContent]") == [[], [], "Finishing"]
+    # Neither does a second Enter reach the terminal or send twice.
+    press(client)
+    say()
+    finish(js)
+    assert js("[sent,keys]") == [["Run the tests"], []]
+    # Text that Enter already waited for leaves nothing behind.
+    js("promptInput.value='typed later';" + TERMINAL + ".focus()")
+    press(client)
+    assert js("[sent.length,keys]") == [1, ["\r"]]
+
+
+def test_enter_without_words_says_so_and_keeps_the_draft(cockpit, monkeypatch):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    js("window.toasts=[];const shown=showToast;showToast=(text,...more)=>{toasts.push(text);shown(text,...more)};"
+       "promptInput.value='typed';" + TERMINAL + ".focus()")
+    speak(js)
+    press(client)
+    finish(js)
+    assert js("[sent,keys,promptInput.value,toasts]") == [[], [], "typed", ["Not sent · No words heard"]]
+
+
+@pytest.mark.parametrize("act", ["click", "type", "enter"])
+def test_enter_stays_with_a_terminal_used_after_the_speech(cockpit, monkeypatch, act):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    js(TERMINAL + ".focus()")
+    if act != "enter":
+        speak(js)
+    if act == "click":
+        click(client, js, "panes.get(activeId).term.element")
+    else:
+        press(client, "Enter" if act == "enter" else "ArrowDown")
+    # The sound of the key or the click is no speech.
+    speak(js)
+    js("keys.length=0;" + TERMINAL + ".focus()")
+    press(client)
+    assert js("[sent,keys,voiceStatus.textContent]") == [[], ["\r"], "Listening"]
+
+
+@pytest.mark.parametrize("sound, frames, later", [(0, 9, 0), (1, 2, 0), (1, 4, 7000)])
+def test_silence_a_short_noise_and_old_speech_leave_enter_alone(cockpit, monkeypatch, sound, frames, later):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    js(TERMINAL + ".focus()")
+    speak(js, sound, frames)
+    js(f"const now=performance.now.bind(performance);performance.now=()=>now()+{later}")
+    press(client)
+    assert js("[sent,keys]") == [[], ["\r"]]
+
+
+def test_speech_after_a_pause_takes_enter_again(cockpit, monkeypatch):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    js(TERMINAL + ".focus()")
+    press(client, "ArrowDown")
+    js("keys.length=0;const now=performance.now.bind(performance);performance.now=()=>now()+1500")
+    speak(js)
+    press(client)
+    assert js("[keys,voiceStatus.textContent]") == [[], "Finishing"]
+
+
+@pytest.mark.parametrize("sound, frames", [(0, 9), (1, 2)])
+def test_silence_and_a_short_noise_after_earlier_speech_leave_enter_alone(cockpit, monkeypatch, sound, frames):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    js(TERMINAL + ".focus()")
+    speak(js)
+    say()
+    press(client, "ArrowDown")
+    # The microphone never pauses, so frames also arrive right after the key.
+    speak(js, 0, 1)
+    js("keys.length=0;const now=performance.now.bind(performance);performance.now=()=>now()+1500")
+    speak(js, sound, frames)
     press(client)
     assert js("[sent,keys]") == [[], ["\r"]]

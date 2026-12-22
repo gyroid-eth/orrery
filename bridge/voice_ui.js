@@ -568,13 +568,15 @@
   const HOLD_MS=6000;
   const draftPlace=()=>JSON.stringify([activeSession(),promptRecipientRevision,promptRecipients.names,captureComposerTarget()?.incarnation]);
 
+  // Without new speech, Enter sends as fast as it always did.
+  const canHold=session=>!!(session?.ready&&session.finish&&session.unsettled&&!session.talk&&!session.target&&!session.speech&&
+    !session.confirming&&!session.preparing&&!promptBusy&&!promptFiles.pending&&session.ws.readyState===WebSocket.OPEN);
+
   function holdPrompt(opts){
     const session=live;
     if(session?.held)return true;
     if(!opts.fromEnter&&Object.keys(opts).length)return false;
-    // Without new speech, Enter sends as fast as it always did.
-    if(!session?.ready||!session.finish||!session.unsettled||session.talk||session.target||session.speech||
-       session.confirming||session.preparing||promptBusy||promptFiles.pending||session.ws.readyState!==WebSocket.OPEN)return false;
+    if(!canHold(session))return false;
     session.held={opts,place:draftPlace(),timer:setTimeout(()=>dropHeld(session,'Recognition is slow'),HOLD_MS)};
     session.ws.send('finish');
     display('Finishing');
@@ -600,6 +602,7 @@
     const held=takeHeld(session);
     if(!held)return;
     if(held.place!==draftPlace())showToast('Not sent · Recipient changed',true);
+    else if(held.wordless)showToast('Not sent · No words heard',true);
     else sendNow(held.opts);
   }
 
@@ -613,19 +616,30 @@
 
   // Dictated text can arrive while the focus is elsewhere, and the focus stays
   // there. The next plain Enter sends it, as if pressed in the editor. Using a
-  // terminal or another field after the text arrived gives Enter back to it.
-  let dictated=null;
+  // terminal or another field after the speech gives Enter back to it.
+  let dictated=null,used=-Infinity,voiced=0;
   const TERMINALS='.xterm,.remote-terminal-output';
   const FIELDS='input,textarea,select,[contenteditable]:not([contenteditable="false"])';
   const DIALOGS='.overlay,dialog,[popover],[role="dialog"],[role="menu"],[role="listbox"],.sendguard,.prompt-send-menu';
 
+  // Speech counts before its text arrives: Enter then waits for the words. The
+  // sound of typing, or of a click, does not take Enter from the terminal.
+  function speechHeard(session,sound){
+    voiced=sound&&performance.now()-used>1000?voiced+1:0;
+    if(voiced<3)return;
+    if(!dictated&&!session.held&&canHold(session))dictated={focus:document.activeElement,wordless:true};
+    if(dictated?.wordless)dictated.at=performance.now();
+  }
+
   function dictatedPointer(event){
+    used=performance.now();
     if(!dictated||event.target===promptInput)return;
     if(event.target?.closest?.(TERMINALS+','+FIELDS+','+DIALOGS+',.reader-approval'))dictated=null;
     else dictated.pointer=event.target;
   }
 
   function dictatedKey(event){
+    used=performance.now();
     if(!dictated)return false;
     const {target,key}=event;
     // Once it is sent, what the person types next is not dictation.
@@ -634,7 +648,7 @@
       return false;
     }
     if(event.metaKey||['Shift','Control','Alt','Meta','CapsLock'].includes(key))return false;
-    if(!live||live.talk||live.target||live.startupTarget||!promptInput.value.trim()||!promptInput.getClientRects().length){
+    if(!live||live.talk||live.target||live.startupTarget||(dictated.wordless?!canHold(live)||performance.now()-dictated.at>HOLD_MS:!promptInput.value.trim())||!promptInput.getClientRects().length){
       dictated=null;
       return false;
     }
@@ -648,8 +662,10 @@
        // A control that took the focus since then is asking for this Enter.
        target!==dictated.focus&&!target.contains(dictated.pointer??null)))return false;
     event.preventDefault();event.stopImmediatePropagation();
+    const {wordless}=dictated;
     promptInput.focus({preventScroll:true});
     promptInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));
+    if(live?.held)live.held.wordless=wordless;
     return true;
   }
 
@@ -1461,7 +1477,9 @@
       const space=/[a-z0-9]$/i.test(draft)&&/^[a-z0-9]/i.test(text);
       promptInput.value=draft+(space?' ':'')+text;
       promptInput.dispatchEvent(new Event('input',{bubbles:true}));
-      dictated={focus:document.activeElement};
+      // Text that Enter already waits for needs no second Enter.
+      if(session.held)session.held.wordless=false;
+      else dictated={focus:document.activeElement};
       show(session,session.held?'Finishing':'Listening');
       return;
     }
@@ -1818,6 +1836,7 @@
           paintFloor(session);
         }
         if(!session.unsettled&&new Uint8Array(data.pcm)[0]&&++session.sounds>=3)session.unsettled=true;
+        speechHeard(session,new Uint8Array(data.pcm)[0]);
         ws.send(data.pcm);
         meter(session,data.level);
       };
