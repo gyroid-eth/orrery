@@ -23,7 +23,7 @@ def test_persona_voices():
     script = """
     const assert=require('node:assert/strict');
     const source=require('node:fs').readFileSync('voice_ui.js','utf8');
-    const OrreryDemo={on:false};
+    const OrreryDemo={on:false,mask:name=>name};
     const resolve=new Function('OrreryDemo',source.slice(source.indexOf('const speakers='),
       source.indexOf('const el='))+';return speakerFor')(OrreryDemo);
     const groups={
@@ -38,9 +38,12 @@ def test_persona_voices():
         OrreryDemo.on=false;
         assert.equal(resolve('Example'+name+'@Curie'),key);
         OrreryDemo.on=true;
-        assert.equal(resolve('Example'+name),'Preston');
+        assert.equal(resolve('Example'+name),key);
       }
     }
+    OrreryDemo.mask=name=>name.replace('Hidden','***');
+    assert.equal(resolve('HiddenCurie'),'Preston');
+    assert.equal(resolve('ExampleCurie'),'Hadley');
     OrreryDemo.on=false;
     assert.equal(resolve('Custom@Tesla'),'Preston');
     """

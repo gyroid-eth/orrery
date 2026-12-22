@@ -13,8 +13,9 @@
   // The English speaker, and the scientist when the speaking machine has that
   // Japanese voice. An older machine names none, and would refuse the longer key.
   function speakerFor(session,scientists,remote=session.includes('@')){
-    if(OrreryDemo.on)return 'Preston';
     const name=session.split('@',1)[0];
+    // Demo mode shows agent names. A name it hides must not be heard either.
+    if(OrreryDemo.mask(name)!==name)return 'Preston';
     const speaker=speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
     const scientist=scientistsOff()?null:scientistOf(name,scientists,remote);
     return scientist?speaker+'+'+scientist:speaker;
