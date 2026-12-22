@@ -1182,6 +1182,7 @@
   #voiceCaption{text-align:center;color:var(--ink);font:18px/1.4 var(--serif);max-height:4.2em;overflow:auto;overflow-wrap:anywhere}
   #voiceManualStop{order:2;flex:1 0 100%;text-align:center;color:var(--ink-dim);font-size:12px}
   #voiceCaption:empty{display:none}
+  #voiceSounds:not([hidden]){order:2;flex:1 0 100%;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--ink)}
   #voiceWave{display:block;width:90px;height:28px;min-width:32px}
   @container(max-width:610px){
     #voiceLine{order:1;flex:1 0 100%;border:0;padding:0;gap:4px}
@@ -2474,6 +2475,13 @@
                   </div>
                   <div id="voiceManualStop" hidden role="status"
                        title="Echo cancellation could not be verified. Click the waveform or press Escape to stop playback.">Voice interruption unavailable · Press Esc to stop</div>
+                  <div id="voiceSounds" hidden>
+                    <span id="voiceSoundsText" role="status"></span>
+                    <button id="voiceSoundsSwitch" type="button" class="oc-btn oc-btn--l"></button>
+                    <button id="voiceSoundsClose" type="button" class="oc-btn oc-btn--quiet oc-btn--l" title="Dismiss" aria-label="Dismiss">
+                      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>
+                    </button>
+                  </div>
                   <div id="voiceCaption" aria-live="polite"></div>
                 </div>
                 <div id="voiceDetails" hidden>
