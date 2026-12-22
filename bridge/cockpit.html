@@ -9023,7 +9023,7 @@ function configureReaderAgentButton(button,name,options){
     return;
   }
   const targetName=typeof name==='string'?name.trim():'';
-  const mailFallback=Boolean(targetName)&&!targetName.startsWith('recorded ');
+  const mailFallback=!soloSession&&Boolean(targetName)&&!targetName.startsWith('recorded ');
   button._remoteAgentClickBound=false;
   button._remoteAgentTarget=null;
   button._remoteAgentFallback=null;
@@ -9037,7 +9037,10 @@ function configureReaderAgentButton(button,name,options){
   if(!button.classList.contains('reader-agent-link'))button.classList.add('reader-agent-link');
   if(button.disabled)button.disabled=false;
   if(button.dataset.agentName!==targetName)button.dataset.agentName=targetName;
-  const label=targetName+(present?' · Open Mail':' · Not running · Open Mail');
+  const host=targetName.split('@')[1]||options?.party?.machineId;
+  const machine=host&&findMachineInSnapshot(currentPeerSnapshotForPortrait(),host);
+  const unknown=(remote||host)&&(!machine||remoteMachineRecordFor(null,machine).offline);
+  const label=targetName+(present||unknown?' · Open Mail':' · Not running · Open Mail');
   const nextTitle=[label,button.dataset.delivery].filter(Boolean).join(' · ');
   if(button.title!==nextTitle)button.title=nextTitle;
   if(button.ariaLabel!==label)button.ariaLabel=label;

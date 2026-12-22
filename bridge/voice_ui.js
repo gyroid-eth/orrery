@@ -572,10 +572,18 @@
   const canHold=session=>!!(session?.ready&&session.finish&&session.unsettled&&!session.talk&&!session.target&&!session.speech&&
     !session.confirming&&!session.preparing&&!promptBusy&&!promptFiles.pending&&session.ws.readyState===WebSocket.OPEN);
 
+  // The composer is shared. Its own Enter must also respect the original
+  // destination after a terminal click has cancelled the global shortcut.
+  let spokenDraft=null;
   function holdPrompt(opts){
     const session=live;
     if(session?.held)return true;
     if(!opts.fromEnter&&Object.keys(opts).length)return false;
+    const place=(promptInput.value&&spokenDraft)||session?.speechPlace;
+    if(opts.fromEnter&&place&&place!==draftPlace()){
+      showToast('Not sent · Recipient changed',true);
+      return true;
+    }
     if(!canHold(session))return false;
     session.held={opts,place:draftPlace(),timer:setTimeout(()=>dropHeld(session,'Recognition is slow'),HOLD_MS)};
     session.ws.send('finish');
@@ -598,6 +606,7 @@
 
   function finished(session){
     session.unsettled=false;
+    session.speechPlace=null;
     session.sounds=0;
     const held=takeHeld(session);
     if(!held)return;
@@ -611,7 +620,10 @@
     sendNow=sendPrompt;
     sendPrompt=(opts={})=>holdPrompt(opts)?undefined:sendNow(opts);
     // Only a person's own edit fires this. Added speech does not.
-    promptInput.addEventListener?.('beforeinput',()=>dropHeld(live,'You kept editing'));
+    promptInput.addEventListener?.('beforeinput',()=>{
+      if(!promptInput.value)spokenDraft=null;
+      dropHeld(live,'You kept editing');
+    });
   }
 
   // Dictated text can arrive while the focus is elsewhere, and the focus stays
@@ -620,21 +632,25 @@
   let dictated=null,used=-Infinity,voiced=0;
   const TERMINALS='.xterm,.remote-terminal-output';
   const FIELDS='input,textarea,select,[contenteditable]:not([contenteditable="false"])';
-  const DIALOGS='.overlay,dialog,[popover],[role="dialog"],[role="menu"],[role="listbox"],.sendguard,.prompt-send-menu';
+  const DIALOGS='.overlay,dialog,[popover],[role="dialog"],[role="menu"],[role="listbox"],.sendguard,.prompt-send-menu,.reader-approval';
 
   // Speech counts before its text arrives: Enter then waits for the words. The
   // sound of typing, or of a click, does not take Enter from the terminal.
   function speechHeard(session,sound){
     voiced=sound&&performance.now()-used>1000?voiced+1:0;
     if(voiced<3)return;
-    if(!dictated&&!session.held&&canHold(session))dictated={focus:document.activeElement,wordless:true};
+    if(!dictated&&!session.held&&canHold(session)){
+      // Keep the original destination even if focus changes before transcription.
+      session.speechPlace??=draftPlace();
+      dictated={focus:document.activeElement,wordless:true,place:session.speechPlace};
+    }
     if(dictated?.wordless)dictated.at=performance.now();
   }
 
   function dictatedPointer(event){
     used=performance.now();
     if(!dictated||event.target===promptInput)return;
-    if(event.target?.closest?.(TERMINALS+','+FIELDS+','+DIALOGS+',.reader-approval'))dictated=null;
+    if(event.target?.closest?.(TERMINALS+','+FIELDS+','+DIALOGS))dictated=null;
     else dictated.pointer=event.target;
   }
 
@@ -648,7 +664,7 @@
       return false;
     }
     if(event.metaKey||['Shift','Control','Alt','Meta','CapsLock'].includes(key))return false;
-    if(!live||live.talk||live.target||live.startupTarget||(dictated.wordless?!canHold(live)||performance.now()-dictated.at>HOLD_MS:!promptInput.value.trim())||!promptInput.getClientRects().length){
+    if(!live||live.talk||live.target||live.startupTarget||dictated.place!==draftPlace()||(dictated.wordless?!canHold(live)||performance.now()-dictated.at>HOLD_MS:!promptInput.value.trim())||!promptInput.getClientRects().length){
       dictated=null;
       return false;
     }
@@ -672,6 +688,7 @@
   function boundary(session,event,captured=false){
     dropHeld(session,'Voice mode changed');
     session.unsettled=false;
+    session.speechPlace=null;
     session.sounds=0;
     const generation=++session.generation;
     // The gateway forgets unfinished speech here.
@@ -1479,7 +1496,11 @@
       promptInput.dispatchEvent(new Event('input',{bubbles:true}));
       // Text that Enter already waits for needs no second Enter.
       if(session.held)session.held.wordless=false;
-      else dictated={focus:document.activeElement};
+      if(sendNow){
+        spokenDraft=(draft&&spokenDraft)||session.held?.place||session.speechPlace||draftPlace();
+        if(!session.held)dictated={focus:document.activeElement,place:spokenDraft};
+      }
+      session.speechPlace=null;
       show(session,session.held?'Finishing':'Listening');
       return;
     }

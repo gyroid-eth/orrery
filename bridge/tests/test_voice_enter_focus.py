@@ -34,7 +34,7 @@ def dictate(cockpit, monkeypatch, program="codex", text="Run the tests"):
     def open_fixture(page, _programs, **options):
         # The Reader would cover the terminal.
         select_default_view(js, "terminal")
-        result = opened(page, {"Example": program}, **options)
+        result = opened(page, {"Example": program, "Other": program}, **options)
         js("""window.sent=[];window.keys=[];
           // Every send asks who it is for. Record it there and stop.
           addresseesFor=draft=>{sent.push(draft);promptInput.value='';promptCard.refresh();throw 'recorded'};
@@ -251,3 +251,42 @@ def test_silence_and_a_short_noise_after_earlier_speech_leave_enter_alone(cockpi
     speak(js, sound, frames)
     press(client)
     assert js("[sent,keys]") == [[], ["\r"]]
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+@pytest.mark.parametrize("pending", [False, True])
+def test_enter_after_recipient_switch(cockpit, monkeypatch, terminal, pending):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    if pending:
+        speak(js)
+    else:
+        say()
+    js("""openFixtureAgent('Other');finishAgentAttach('Other',2);
+        endPaneSnapshot(panes.get(activeId));panes.get(activeId).term.onData(data=>keys.push(data))""")
+    wait(f"activeSession()==='Other'&&getComputedStyle({TERMINAL}).visibility==='visible'")
+    js(TERMINAL + ".focus()" if terminal else "document.activeElement.blur()")
+    assert js("document.activeElement===" + (TERMINAL if terminal else "document.body"))
+    press(client)
+    assert js("[sent,keys,voiceStatus.textContent]") == [[], ["\r"] if terminal else [], "Listening"]
+    if pending:
+        say()
+        # Attaching the new terminal may focus it asynchronously.
+        js(TERMINAL + ".focus()" if terminal else "document.activeElement.blur()")
+        press(client)
+        assert js('[sent,keys]') == [[], ['\r', '\r'] if terminal else []]
+    js("promptInput.focus()")
+    press(client)
+    assert js("sent") == []
+    js("openFixtureAgent('Example');finishAgentAttach('Example',1)")
+    wait("activeSession()==='Example'")
+    assert js("promptInput.value") == "Run the tests"
+
+
+def test_enter_keeps_reader_approval(cockpit, monkeypatch):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    js("""const box=document.createElement('div');box.className='reader-approval';
+        const approve=document.createElement('button');box.append(approve);document.body.append(box);
+        approve.onclick=()=>keys.push('approve');approve.focus()""")
+    say()
+    press(client)
+    assert js("[sent,keys,promptInput.value]") == [[], ["approve"], "Run the tests"]

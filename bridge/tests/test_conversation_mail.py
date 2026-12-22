@@ -430,6 +430,9 @@ const conversationView = {{ open() {{}} }};
 const jumpToSessionTarget = () => {{}};
 // No peer agent matches these names, so they keep the unlinked remote style.
 const peerAgentForDisplayName = () => null;
+const currentPeerSnapshotForPortrait = () => window.OrreryPeerFixture.getSnapshot();
+const findMachineInSnapshot = (snap, slug) => snap.machines.find(m => m.slug === slug);
+const remoteMachineRecordFor = () => ({{offline: false}});
 {configure_fn}
 window.OrreryPeerFixture = {{
   getSnapshot: () => ({{

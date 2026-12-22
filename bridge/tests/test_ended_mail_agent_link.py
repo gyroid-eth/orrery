@@ -152,3 +152,26 @@ def test_ended_local_and_remote_mail_links_open_mail_and_keep_live_behavior(cock
         "title": "LiveLocal · Open Mail",
         "aria": "LiveLocal · Open Mail",
     }
+
+
+def test_solo_has_no_mail_fallback(cockpit):
+    js, wait, client, _, _ = cockpit
+    client.call('Page.navigate', url=js("location.origin+'/cockpit.html?solo=1&session=Example'"))
+    wait("typeof configureReaderAgentButton==='function'&&soloSession==='Example'")
+    assert js("""(()=>{
+        const b=document.createElement('button');
+        configureReaderAgentButton(b,'EndedLocal');
+        return b.disabled&&!b.onclick&&!b.title.includes('Open Mail');
+    })()""")
+
+
+def test_disconnected_peer_does_not_claim_agent_ended(cockpit):
+    js, _ = _setup(cockpit)
+    assert js("""(()=>{
+        const snap=OrreryPeerFixture.getSnapshot();
+        snap.machines[1].connection={state:'unreachable'};
+        OrreryPeerFixture.peekSnapshot=()=>snap;
+        const b=document.createElement('button');
+        configureReaderAgentButton(b,'EndedRemote@wsl');
+        return [b.disabled,b.title,b.getAttribute('aria-label')];
+    })()""") == [False, 'EndedRemote@wsl · Open Mail', 'EndedRemote@wsl · Open Mail']
