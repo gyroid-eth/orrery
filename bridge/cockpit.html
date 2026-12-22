@@ -8981,6 +8981,7 @@ function configureReaderAgentButton(button,name,options){
     if(button.ariaLabel!==label)button.ariaLabel=label;
     button._remoteAgentTarget=remoteAgent;
     button._remoteAgentFallback=options?.fallbackParty||null;
+    button._stoppedMailTarget=null;
     if(!button._remoteAgentClickBound){
       button._remoteAgentClickBound=true;
       button.onclick=event=>{
@@ -8991,39 +8992,61 @@ function configureReaderAgentButton(button,name,options){
     }
     return;
   }
-  if(options?.isRemote===true||options?.party?.isLocal===false||button?.dataset?.peerRemote==='1'){
-    if(button.type!=='button')button.type='button';
-    if(button.classList.contains('reader-agent-link'))button.classList.remove('reader-agent-link');
-    if(!button.disabled)button.disabled=true;
-    button._remoteAgentClickBound=false;
-    if(button.onclick!==null)button.onclick=null;
-    return;
-  }
-  const known=Boolean(name&&(!soloSession||name===soloSession)&&currentAgentNamed(name)&&!agentHasNoTerminal(name));
+  const remote=Boolean(options?.isRemote===true||options?.party?.isLocal===false||button?.dataset?.peerRemote==='1');
+  const present=!remote&&Boolean(name&&currentAgentNamed(name));
+  const known=present&&(!soloSession||name===soloSession)&&!agentHasNoTerminal(name);
   let enabled=false;
   try{enabled=localStorage.getItem('oc-term-conversation-enabled')!=='0';}catch(_){}
   if(button.type!=='button')button.type='button';
+  if(known&&enabled){
+    if(!button.classList.contains('reader-agent-link'))button.classList.add('reader-agent-link');
+    if(button.disabled)button.disabled=false;
+    if(button.dataset.agentName!==name)button.dataset.agentName=name;
+    const label=options?.formatLabel?.(false)??('Open '+name+' Reader');
+    const nextTitle=[label,button.dataset.delivery].filter(Boolean).join(' · ');
+    if(button.title!==nextTitle)button.title=nextTitle;
+    if(button.ariaLabel!==label)button.ariaLabel=label;
+    button._remoteAgentTarget=null;
+    button._remoteAgentFallback=null;
+    button._stoppedMailTarget=null;
+    if(button._remoteAgentClickBound||!button.onclick){
+      button._remoteAgentClickBound=false;
+      button.onclick=event=>{
+        event.stopPropagation();
+        const target=button.dataset.agentName;
+        selectAgent(target);
+        if(activeSession()===target)conversationView.open(target);
+        else jumpToSessionTarget(target,{reader:true});
+      };
+    }
+    return;
+  }
+  const targetName=typeof name==='string'?name.trim():'';
+  const mailFallback=Boolean(targetName)&&!targetName.startsWith('recorded ');
+  button._remoteAgentClickBound=false;
+  button._remoteAgentTarget=null;
+  button._remoteAgentFallback=null;
+  if(!mailFallback){
+    if(button.classList.contains('reader-agent-link'))button.classList.remove('reader-agent-link');
+    if(!button.disabled)button.disabled=true;
+    button._stoppedMailTarget=null;
+    if(button.onclick!==null)button.onclick=null;
+    return;
+  }
   if(!button.classList.contains('reader-agent-link'))button.classList.add('reader-agent-link');
-  const nextDisabled=!known||!enabled;
-  if(button.disabled!==nextDisabled)button.disabled=nextDisabled;
-  if(button.dataset.agentName!==name)button.dataset.agentName=name;
-  const customLabel=options?.formatLabel?.(nextDisabled);
-  const label=customLabel??(nextDisabled?name:'Open '+name+' Reader');
+  if(button.disabled)button.disabled=false;
+  if(button.dataset.agentName!==targetName)button.dataset.agentName=targetName;
+  const label=targetName+(present?' · Open Mail':' · Not running · Open Mail');
   const nextTitle=[label,button.dataset.delivery].filter(Boolean).join(' · ');
   if(button.title!==nextTitle)button.title=nextTitle;
-  if(nextDisabled&&customLabel==null){
-    if(button.hasAttribute('aria-label'))button.removeAttribute('aria-label');
-  }else if(button.ariaLabel!==label)button.ariaLabel=label;
-  if(button._remoteAgentClickBound||!button.onclick){
-    button._remoteAgentClickBound=false;
-    button.onclick=event=>{
-      event.stopPropagation();
-      const target=button.dataset.agentName;
-      selectAgent(target);
-      if(activeSession()===target)conversationView.open(target);
-      else jumpToSessionTarget(target,{reader:true});
-    };
-  }
+  if(button.ariaLabel!==label)button.ariaLabel=label;
+  button._stoppedMailTarget=targetName;
+  button.onclick=event=>{
+    event.stopPropagation();
+    const target=button._stoppedMailTarget;
+    if(!target)return;
+    document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:target,openMail:true}}));
+  };
 }
 function paintSplitRoles(agents){
   agents.forEach(agent=>{
