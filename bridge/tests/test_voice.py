@@ -1731,6 +1731,20 @@ def test_only_short_and_faint_sounds_are_skipped(pcm, voiced, expected):
     assert voice_profiles.faint(pcm, voiced) is expected
 
 
+@pytest.mark.parametrize("pcm, voiced, expected", [
+    (tone(0, .081, .032, .018, .006, 0), 3, True),  # One click.
+    (tone(0, .4, .1, .03, 0, 0, .3, .05, .02, .02, 0), 7, True),  # Several clicks in a row.
+    (tone(0, .1, .1, .1, .1, 0), 4, True),
+    (tone(0, .1, .1, .1, .1, .1, 0), 5, False),  # 100 ms may be a word.
+    (tone(0, .03, .16, .15, .15, .10, .08, .04, 0), 7, False),  # The shortest real "はい".
+    (tone(0, *[.02] * 5, 0), 5, False),  # A soft voice counts too.
+    (tone(*([.03] * 4 + [0]) * 3), 12, False),  # Longer broken speech is always recognized.
+    (b"", 3, False),
+])
+def test_only_clicks_are_skipped(pcm, voiced, expected):
+    assert voice_profiles.click(pcm, voiced) is expected
+
+
 def test_failed_whisper_segment_keeps_its_neighbours():
     segments = voice_profiles.decoded([
         dict(text="確認して", avg_logprob=-0.2), dict(text=" тысячYA", avg_logprob=-3.5),
@@ -4671,7 +4685,7 @@ def test_voice_capture_saves_private_wav_json_and_prunes(fake_mlx_recognizer, mo
         assert (faint_meta["text"], faint_meta["dropped"], faint_meta["segments"]) == ("", ["faint"], [])
 
         # A dropped turn keeps its discarded text and scores for diagnosis.
-        assert transcribe(pcm, "ja", 3) == ""
+        assert transcribe(tone(*[.2] * 5), "ja", 3) == ""
         noise_meta = json.loads(sorted(p for p in cap.glob("*.json") if p != keep_json)[-1].read_text(encoding="utf-8"))
         assert noise_meta["text"] == ""
         assert noise_meta["dropped"] == ["too_fast"]
@@ -4683,6 +4697,23 @@ def test_voice_capture_saves_private_wav_json_and_prunes(fake_mlx_recognizer, mo
         assert kanaria_meta["engine"] == "kanaria"
         assert kanaria_meta["model"] == voice_profiles.MANIFEST[voice_profiles.KANARIA][0]
         assert kanaria_meta["initial_prompt"] is None
+
+        # A click reaches no model, but its recording and the reason remain.
+        def unused(*_args, **_kwargs):
+            raise AssertionError("a click must not be recognized")
+
+        click = tone(0, .4, .1, .03, 0, 0, .3, .05, 0)
+        with monkeypatch.context() as patch:
+            patch.setattr(voice_profiles, "kanaria_helper", lambda: unused)
+            patch.setattr(sys.modules["mlx_whisper"], "transcribe", unused)
+            for engine in ("kanaria", "whisper"):
+                worker = voice_profiles.recognizer("MLX", engine)
+                assert worker(click, "ja", 5) == ""
+                newest = sorted(p for p in cap.glob("*.json") if p != keep_json)[-1]
+                click_meta = json.loads(newest.read_text(encoding="utf-8"))
+                assert (click_meta["engine"], click_meta["text"], click_meta["dropped"]) == (engine, "", ["click"])
+                assert newest.with_suffix(".wav").stat().st_size > len(click)
+                assert worker.capture == newest.stem
 
         for _ in range(voice_profiles.CAPTURE_LIMIT + 5):
             transcribe(b"\x03\x00" * 160, "en", 15)

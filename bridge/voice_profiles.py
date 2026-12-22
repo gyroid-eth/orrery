@@ -322,10 +322,33 @@ def faint(pcm, voiced):
     """Whether a short sound stays below FAINT_PEAK in every 20 ms frame."""
     if voiced >= FAINT_VOICED:
         return False
+    energies, limit = _energies(pcm), 320 * (FAINT_PEAK * 32768) ** 2
+    return bool(energies) and all(energy < limit for energy in energies)
+
+
+# The level above which the microphone marks a 20 ms frame as voiced.
+VOICED_LEVEL = 0.018
+# Clicks and taps stay loud for 40-80 ms, sometimes several in a row. The
+# shortest real reply, "はい", lasted 140 ms, so the line favors speech.
+STEADY_FRAMES = 5
+
+
+def _energies(pcm):
     samples = array("h", pcm[:len(pcm) // 640 * 640])
-    limit = 320 * (FAINT_PEAK * 32768) ** 2
-    return bool(samples) and all(
-        sum(x * x for x in samples[i:i + 320]) < limit for i in range(0, len(samples), 320))
+    return [sum(x * x for x in samples[i:i + 320]) for i in range(0, len(samples), 320)]
+
+
+def click(pcm, voiced):
+    """Whether a very short sound never stays voiced for STEADY_FRAMES in a row."""
+    energies = _energies(pcm)
+    if voiced >= SHORT_VOICED or not energies:
+        return False
+    limit, run = 320 * (VOICED_LEVEL * 32768) ** 2, 0
+    for energy in energies:
+        run = run + 1 if energy > limit else 0
+        if run >= STEADY_FRAMES:
+            return False
+    return True
 
 
 def decoded(segments):
@@ -519,8 +542,15 @@ def recognizer(profile, model_choice="auto"):
         nonlocal kanaria, recent
         transcribe.capture = None
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        short = click(pcm, voiced)
         if use_kanaria(profile, model_choice, language) and kanaria is not False:
             if not samples.any():
+                return ""
+            if short:
+                # Kanaria turns a click into a word such as "うん".
+                transcribe.capture = _save_capture(
+                    pcm, language, voiced, {"language": "ja", "initial_prompt": None},
+                    "", engine="kanaria", profile=profile, dropped=["click"])
                 return ""
             try:
                 if kanaria is None:
@@ -536,9 +566,9 @@ def recognizer(profile, model_choice="auto"):
                 return text
         options = recognition_options(language, voiced)
         extra = {}
-        if faint(pcm, voiced):
+        if short or faint(pcm, voiced):
             # Skip decoding too: retries on noise would delay the next real turn.
-            segments, text, dropped = [], "", ["faint"]
+            segments, text, dropped = [], "", ["click" if short else "faint"]
         else:
             brief = voiced < BRIEF_VOICED
             score = language == "auto" and brief and recent is not None
