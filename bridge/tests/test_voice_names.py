@@ -59,6 +59,44 @@ def test_two_o_sounds_run_together(monkeypatch):
     assert voice_names.correct(ordinary, live) == (ordinary, [])
 
 
+@pytest.mark.parametrize("heard, name", [
+    ("サニードーデンフック", "SunnyLeeuwenhoek"), ("サミーローウェンフック", "SunnyLeeuwenhoek"),
+    ("サニーゴペルミクス", "SunnyCopernicus"), ("サイレントネンデレーエブ", "SilentMendeleev"),
+    ("クワイエットダマヌシャン", "QuietRamanujan"), ("ブライトアルギメテス", "BrightArchimedes"),
+])
+def test_long_names_may_differ_more(heard, name):
+    live = [*LIVE, name]
+    assert voice_names.correct(heard + "に聞いて", live) == (name + "に聞いて", [[heard, name]])
+    assert voice_names.correct(heard, LIVE) == (heard, [])
+
+
+def test_long_names_need_a_clear_lead():
+    heard = "サミーローウェンフック"
+    assert voice_names.correct(heard, ["SunnyLeeuwenhoek", "SunnyEuler"])[1]
+    assert voice_names.correct(heard, ["SunnyLeeuwenhoek", "PeachLeeuwenhoek"]) == (heard, [])
+
+
+@pytest.mark.parametrize("text, name", [
+    ("ゴールドメダル", "GoldMendel"), ("クラウドモデル", "CloudyMendel"), ("ホワイトバランス", "WhitePlanck"),
+    ("ヘクトパスカル", "DeftPascal"), ("エメラルドグリーン", "EmeraldDarwin"), ("アラン・チューリング", "GreenTuring"),
+    ("ホワイトハウス", "WhiteGauss"), ("アクアポリン", "AquaPauling"), ("オリーブオイル", "OliveEuler"),
+    ("インフラストラクチャー", "SunnyLeeuwenhoek"),
+])
+def test_ordinary_long_words_are_not_names(text, name):
+    assert voice_names.correct(text, [name]) == (text, [])
+
+
+def test_word_list_never_hides_a_name():
+    readings = {voice_names._kana(a + b) for first, a_ in voice_names.FIRST.items() for last, b_ in voice_names.LAST.items()
+                if voice_names._parts(first + last) for a in a_ for b in b_}
+    assert not readings & voice_names.KATAKANA_WORDS
+
+
+def test_sounds():
+    for kana, sounds in (("ウィティ", "witi"), ("レウェンフク", "reweNhuku"), ("フィ", "hi"), ("キュリ", "kyuri"), ("ジェ", "ze")):
+        assert voice_names._sounds(kana) == sounds
+
+
 def test_near_matches_edit_distance_one():
     for a, b, expected in (("abc", "abc", True), ("abc", "abd", True), ("abc", "ab", True), ("bc", "abc", True),
                            ("abc", "acb", False), ("abc", "a", False), ("abcd", "abxy", False)):

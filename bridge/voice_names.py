@@ -52,6 +52,15 @@ WORDS = frozenset("""
     robot rockbell sagerose silverbelly silverbill snowbell whitebelly whitebill whitenose
     wildbore windable wingable winnable
 """.split())
+# The same for katakana, found by comparing 39,000 words with every possible
+# name. Compounds in モデル are too many to list.
+KATAKANA_WORDS = """
+    アクアポリン アクアリウス イントラムロス エメラルドグリーン オリーブオイル カインドネス キロニュートン
+    クラウディア クラウドフォルダ クールダウン グラフポーリング グランドプラン グレースリング グレンデル
+    クリースベクトル コールドフォーミング ゴールドメダル サイレントストール サンディスク スプライス スプライト
+    スプリットリング フラグポーリング ブライトネス ブライトフィールド フレッシュペア ヘクトパスカル ホワイトハウス
+    ホワイトバランス ホワイトベリー ホワイトペーパー ホワイトボード ミスティック メガニュートン ロイヤルパープル
+"""
 _ENDS_IN_O = tuple("オコソトノホモヨロヲゴゾドボポョ")
 _TOKEN = re.compile(r"[A-Za-z]+|[ァ-ヴー]+")
 _GAP = re.compile(r"[ \u3000・]?")
@@ -85,6 +94,71 @@ def _near(a, b):
     return a[i + (len(a) >= len(b)):] == b[i + (len(b) >= len(a)):]
 
 
+_SOUNDS = {kana: consonant + vowel for consonant, row in {
+    "": "アイウエオ", "k": "カキクケコ", "s": "サシスセソ", "t": "タチツテト", "n": "ナニヌネノ", "h": "ハヒフヘホ",
+    "m": "マミムメモ", "r": "ラリルレロ", "g": "ガギグゲゴ", "z": "ザジズゼゾ", "d": "ダヂヅデド", "b": "バビブベボ",
+    "p": "パピプペポ"}.items() for kana, vowel in zip(row, "aiueo")} | {
+    "ヤ": "ya", "ユ": "yu", "ヨ": "yo", "ワ": "wa", "ヲ": "o", "ン": "N"}
+_SMALL = dict(zip("ァィゥェォャュョ", ("a", "i", "u", "e", "o", "ya", "yu", "yo")))
+_ALIKE = {frozenset(pair) for pair in "wb bp bm rd td kg sz hp hw zd nm Nm Nn rw yi".split()}
+# A long name may differ in this share of its sounds. Shorter names and a
+# wider share would turn many ordinary words into names.
+LONG_SOUNDS, FAR, LEAD = 13, 0.155, 0.1
+
+
+def _sounds(kana):
+    """Consonants and vowels of normalized katakana, one letter each."""
+    out = ""
+    for char in kana:
+        if char in _SMALL:
+            # ウィ is wi, フィ is hi, ティ is ti, キュ is kyu.
+            glide = out.endswith("u") and (len(out) < 2 or out[-2] in "aiueoN") and char in "ァィゥェォ"
+            out = out[:-1] + ("w" if glide else "") + _SMALL[char]
+        else:
+            out += _SOUNDS.get(char, "")
+    return out
+
+
+def _distance(a, b):
+    """Edit distance in which two vowels, or two similar consonants, differ by a half."""
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        previous, row = row, [i]
+        for j, y in enumerate(b, 1):
+            alike = x in "aiueo" and y in "aiueo" or frozenset((x, y)) in _ALIKE
+            row.append(min(previous[j] + 1, row[-1] + 1, previous[j - 1] + (0 if x == y else .5 if alike else 1)))
+    return row[-1]
+
+
+KATAKANA_WORDS = frozenset(map(_kana, KATAKANA_WORDS.split()))
+
+
+@lru_cache(maxsize=4)
+def _name_sounds(names):
+    return [(_sounds(_kana(first + last)), name) for name in names if (parts := _parts(name))
+            for first in FIRST[parts[0]] for last in LAST[parts[1]]]
+
+
+def _long_name(heard, names):
+    """The one long name that sounds like the heard word, well ahead of any other."""
+    word = _sounds(_kana(heard))
+    if len(word) < LONG_SOUNDS * (1 - FAR) or heard.endswith("モデル"):
+        return None
+    scores = {}
+    for sounds, name in _name_sounds(names):
+        # The difference in length alone is a lower bound.
+        score = abs(len(word) - len(sounds)) / len(sounds)
+        if score <= FAR + LEAD:
+            score = _distance(word, sounds) / len(sounds)
+        if score <= FAR + LEAD and score < scores.get(name, (9,))[0]:
+            scores[name] = score, len(sounds)
+    if not scores:
+        return None
+    (score, length), name = min((value, name) for name, value in scores.items())
+    alone = all(other == name or value[0] - score >= LEAD for other, value in scores.items())
+    return name if length >= LONG_SOUNDS and score <= FAR and alone else None
+
+
 @lru_cache(maxsize=4)
 def _index(names):
     spellings, shorter, joined = defaultdict(set), defaultdict(set), defaultdict(set)
@@ -113,7 +187,7 @@ def _match(heard, names, spellings, shorter, joined):
     latin = re.sub(r"[^A-Za-z]", "", heard).lower()
     kana = re.sub(r"[A-Za-z]", "", _kana(heard))
     word = latin or kana
-    if latin and kana or len(word) < 5:
+    if latin and kana or len(word) < 5 or word in KATAKANA_WORDS:
         return None
     separated = _SEPARATOR.search(heard)
     if latin:
@@ -127,6 +201,8 @@ def _match(heard, names, spellings, shorter, joined):
         if len(spelling) >= 6 and _near(word, spelling):
             close |= spellings[spelling]
     found = exact or close
+    if not found and kana and not separated:
+        return _long_name(heard, names)
     if len(found) != 1:
         return None
     name, = found
