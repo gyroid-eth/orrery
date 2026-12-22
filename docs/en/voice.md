@@ -168,7 +168,7 @@ Once dictated text is in the prompt, **Enter** sends it even while the terminal,
 
 Kanaria can mistake an acronym for an ordinary Japanese word, such as 友愛 or 祝い for "UI". On MLX and CUDA, only sentences with such a word go to Whisper for a second listen. If Whisper hears the acronym, that word alone is corrected. Kanaria's text stays when Whisper hears the same word, when the two sentences differ a lot, or when Whisper fails. In tests on Apple Silicon, a second listen added 0.6 to 2 seconds.
 
-Characters that only sound like コサイ, directly before 類似度 (similarity), become コサイン (cosine). Garbled forms such as プロムタボックス become プロンプトボックス (prompt box), and ディキテーション becomes ディクテーション (dictation).
+Characters that only sound like コサイ, directly before 類似度 (similarity), become コサイン (cosine). Garbled forms such as プロムタボックス become プロンプトボックス (prompt box), and ディキテーション becomes ディクテーション (dictation). ホレリー, オレリー and similar forms become ORRERY. A two-digit number directly after a model name is written as its version: オーパス四十八 becomes オーパス4.8.
 
 To add words, write the correct form and what was heard in `~/.orrery/voice_terms.json` on the machine that recognizes speech, for example `{"CI": ["試合"], "ノード": ["濃度"]}`. The correct form may be an acronym, or a Japanese word of two characters or more. It applies from the next utterance. Adding a common word triggers a second listen every time you say it. The file must be your own, and others must not be able to write to it.
 
