@@ -1252,7 +1252,9 @@
     #voiceDock[data-converse][data-same]:not([data-folded]) #voiceTo{max-width:32%;padding-right:4px;gap:4px}
   }
   @container(min-width:306px) and (max-width:420px){
-    #voiceDock[data-converse][data-same]:not([data-folded]) #voiceFace{display:none}
+    /* Reserve the controls before sharing the rest with the recipient name. */
+    #voiceDock[data-converse][data-same][data-quiet]:not([data-folded]):has(#voiceNow[hidden] + #voiceNext:empty) #voiceLine{min-width:128px}
+    #voiceDock[data-converse][data-same][data-quiet]:not([data-folded]) #voiceTo{flex:1 1 62px}
     #voiceDock[data-converse][data-same]:not([data-folded]) #voiceLanguage svg{display:none}
     #voiceDock[data-converse][data-same]:not([data-folded]) #voiceLanguage{min-width:31px;padding:0 2px}
   }
@@ -1284,6 +1286,7 @@
   .prompt-ava-ini{display:inline-grid;place-items:center;width:21px;height:21px;border-radius:50%;flex:none;
     background:#24282f;color:var(--ink,#ece5d6);font-family:var(--serif);font-size:11px;font-weight:600;line-height:1;
     border:1px solid var(--hair)}
+  html[data-color-theme="light"] .prompt-ava-ini{background:var(--panel-2)}
   .prompt-ava-ini[hidden]{display:none}
   #promptInput{display:block;resize:none;width:100%;height:32px;overflow:auto;
     border:0;border-radius:4px;background:transparent;color:var(--ink);padding:0 1px;
@@ -17154,8 +17157,7 @@ function refreshPromptSendOptions(pending){
   promptSendOptions.setAttribute('aria-disabled',String(optionsDisabled));
   promptSendOptions.toggleAttribute('data-current-turn',Boolean(selectedSteerTarget));
   promptSendOptions.toggleAttribute('data-pending',promptSteerPending);
-  const dictating=document.getElementById('voiceDock').hasAttribute('data-dictation');
-  const label=promptSteerPending?'Sending to current turn':unavailable||(dictating?'Send options: Queue or current turn':toggle||selectedSteerTarget?
+  const label=promptSteerPending?'Sending to current turn':unavailable||(toggle||selectedSteerTarget?
     `Send options (${selectedSteerTarget?'Current turn':'Queue'})`:'Send options');
   if(promptSendOptions.dataset.tip!==label){
     promptSendOptions.title=label;

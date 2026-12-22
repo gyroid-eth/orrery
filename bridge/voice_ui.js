@@ -580,7 +580,7 @@
     dock.toggleAttribute('data-speaking',speaking);
     paintFloor();
     const label=speaking?'Interrupt reply':state==='Listening'?'Stop listening':'Stop voice';
-    describe(stop,label);
+    describe(stop,state.length>9?label+' · '+state:label);
   }
 
   function meter(session,level){
@@ -1735,10 +1735,8 @@
     start.setAttribute('aria-pressed','true');
     describe(start,'Close voice');
     wave.getContext('2d').clearRect(0,0,wave.width,wave.height);
-    const fromStart=document.activeElement===start;
     dock.hidden=false;
     dictationLayout(true);
-    if(fromStart)stop.focus({preventScroll:true});
     el('Profile').textContent='';
     display('Starting');
     let stage='startup';
