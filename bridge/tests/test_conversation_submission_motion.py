@@ -34,6 +34,7 @@ def test_prompt_flies_from_real_composer_with_structured_pending_reference(cockp
         js("""readerReply.add({agent:'ReviewFixture',role:'assistant',eventId:'old',text:'Fixture Person checked the labels.',
           ts:'2026-11-24T01:00:00Z',isCurrent:()=>true});""")
     js("promptInput.value=draft;void sendPrompt()")
+    wait("wire.length===1")
     assert js("wire[0].origin.width>0 && Number.isFinite(wire[0].origin.top)")
     assert js("sendFrames.length")==1
     [flight] = js("sendFrames")
