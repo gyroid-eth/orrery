@@ -16,6 +16,7 @@ import voice_peer
 @pytest.fixture
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("AGENTSTACK_HOME", raising=False)  # An agent's shell names the live install.
     monkeypatch.setattr(orrery_backend.SpawnCatalogCache, "refresh", lambda self: None)
     monkeypatch.setattr(orrery_backend, "DASHBOARD_URL", "http://127.0.0.1:1")
     return tmp_path

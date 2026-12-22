@@ -2104,7 +2104,7 @@ def test_converse_guidance_and_continuation(program, remote):
     let now=0;
     global.performance={now:()=>now};
     global.showToast=()=>{};
-    global.localStorage={getItem:()=>null,setItem(){}};
+    global.localStorage={getItem:k=>k==='oc-voice-follow-pane'?'0':null,setItem(){}};
     global.crypto??=require('node:crypto').webcrypto;
     global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
     global.OrreryConversationSource={Source:class{}};
@@ -2966,7 +2966,7 @@ def test_converse_claude_atomic_rewrite_resyncs_and_fails_closed_on_bounds():
     global.getComputedStyle=()=>({color:'white'});
     global.performance={now:()=>0};
     global.showToast=()=>{};
-    global.localStorage={getItem:()=>null,setItem(){}};
+    global.localStorage={getItem:k=>k==='oc-voice-follow-pane'?'0':null,setItem(){}};
     global.crypto??=require('node:crypto').webcrypto;
     global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
     global.OrreryConversationSource={Source:class{}};
@@ -3771,9 +3771,12 @@ for line in sys.stdin.buffer:
 
             # Deadline-boundary press: warm() times out cleanly, kills hung process, fallback launches once.
             mode["behavior"] = "hang_warm"
-            monkeypatch.setattr(voice_gateway, "WARM_TIMEOUT_SECONDS", 0.25)
+            monkeypatch.setattr(voice_gateway, "WARM_TIMEOUT_SECONDS", 1)
             gateway.schedule_warm()
-            await asyncio.sleep(0.05)
+            # A busy computer can take longer than a fixed sleep to start the worker.
+            while gateway._warm_progress is None:
+                assert not gateway._warm_task.done()
+                await asyncio.sleep(0.01)
             ws_edge = await open_ws()
             assert "details" in await ws_edge.receive_json()
             assert "progress" in await ws_edge.receive_json()
