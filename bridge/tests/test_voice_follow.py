@@ -36,7 +36,7 @@ print(json.dumps(events))
 HARNESS = """
 const assert=require('node:assert/strict');
 const {spawnSync}=require('node:child_process');
-const [,scenario,plan,python,gateway]=process.argv;
+const [,scenario,stored,python,gateway]=process.argv;
 const controls={};
 const get=id=>controls[id]??={children:[],style:{},after(){},before(x){controls[x.id]=x},append(){},replaceChildren(){},
   focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(k,on){this[k]=on},insertAdjacentHTML(){},
@@ -54,7 +54,7 @@ global.setInterval=f=>{ticks.push(f);return ticks.length};
 global.clearInterval=()=>{};
 const toasts=[];
 global.showToast=m=>toasts.push(m);
-const saved=new Map(plan?[['oc-voice-follow',plan]]:[]);
+const saved=new Map(Object.entries(JSON.parse(stored)));
 global.localStorage={getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)};
 global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
 global.loadCockpitAsset=async()=>{};
@@ -242,16 +242,15 @@ SCENARIOS = {
 }
 
 
-def run(scenario, body, plan):
-    result = subprocess.run(["node", "-e", HARNESS.replace("%s", body), scenario, plan, sys.executable, GATEWAY],
+def run(scenario, body, saved='{"oc-voice-follow-pane":"1"}'):
+    result = subprocess.run(["node", "-e", HARNESS.replace("%s", body), scenario, saved, sys.executable, GATEWAY],
                             cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("plan", ["a", "b"])
 @pytest.mark.parametrize("scenario", SCENARIOS)
-def test_speech_goes_to_the_pane_it_began_in(scenario, plan):
-    run(scenario, SCENARIOS[scenario], plan)
+def test_speech_goes_to_the_pane_it_began_in(scenario):
+    run(scenario, SCENARIOS[scenario])
 
 
 TWO = """
@@ -269,24 +268,14 @@ TWO = """
 """
 
 
-def test_plan_a_reads_the_front_pane_and_announces_the_others():
-    run("a", TWO + """
-      assert.deepEqual(spoken().sort(),['QuietCurie replied.','SunnyEuler. Tests passed.']);
-      front='QuietCurie';
-      for(let i=0;i<4;i++){tick();await settle(5);finish();}
-      // Back in that pane, only the last missed reply is read, once.
-      assert.deepEqual(spoken().slice(2),['QuietCurie. Build passed.']);
-    """, "a")
-
-
-def test_plan_b_reads_everyone_with_names():
+def test_every_reply_is_read_with_the_name_of_its_agent():
     run("b", TWO + """
       // Replies of two agents may arrive in either order. Each change of agent is named.
       const all=spoken().join(' | ');
       assert.ok(['SunnyEuler. Tests passed. | QuietCurie. Old part. | Build passed.',
         'QuietCurie. Old part. | Build passed. | SunnyEuler. Tests passed.',
         'QuietCurie. Old part. | SunnyEuler. Tests passed. | QuietCurie. Build passed.'].includes(all),all);
-    """, "b")
+    """)
 
 
 
@@ -309,7 +298,7 @@ def test_the_composer_names_both_sides():
     """ + TWO + """
       assert.equal(spoken().length,3);
       assert.deepEqual([to(),now()],['SunnyEuler','']);
-    """, "b")
+    """)
 
 
 def test_the_speaker_is_the_voice_being_read():
@@ -330,7 +319,7 @@ def test_the_speaker_is_the_voice_being_read():
       assert.deepEqual(heard.sort(),['QuietCurie','SunnyEuler']);
       // Interrupted: the voice is gone from the line at once.
       assert.equal(now(),'');
-    """, "b")
+    """)
 
 
 
@@ -343,7 +332,7 @@ def test_dictation_can_take_over_while_a_reply_is_read():
       click('Dict');
       assert.equal(get('voiceDict')['aria-pressed'],'true');
       assert.equal(get('voiceDock')['data-converse'],false);
-    """, "b")
+    """)
 
 
 def test_off_by_default():
@@ -352,7 +341,7 @@ def test_off_by_default():
       assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
       front='SunnyEuler';say(1);
       assert.equal(get('voiceDict')['aria-pressed'],'true');
-    """, "")
+    """, "{}")
 
 
 def test_gateway_adds_nothing_without_a_mark():
@@ -396,3 +385,23 @@ def test_the_same_recipient_splits_as_without_one(pause):
     spans = [(True, 30), (False, pause), (True, 2), (False, 8), (True, 30), (False, 80)]
     assert speak(voice_gateway.Turns(), *[(*s, None) for s in spans]) \
         == speak(voice_gateway.Turns(), *[(*s, 7) for s in spans])
+
+
+@pytest.mark.parametrize("saved, follows", [
+    ("{}", "false"), ('{"oc-voice-follow-pane":"0"}', "false"), ('{"oc-voice-follow-pane":"1"}', "true"),
+    # Both plans of the trial version mean on, until the person chooses.
+    ('{"oc-voice-follow":"a"}', "true"), ('{"oc-voice-follow":"b"}', "true"), ('{"oc-voice-follow":""}', "false"),
+    ('{"oc-voice-follow":"b","oc-voice-follow-pane":"0"}', "false"),
+])
+def test_following_is_a_setting(saved, follows):
+    run("setting", """
+      const toggle=get('voiceFollow');
+      assert.equal(toggle.checked,%s);
+      say();assert.equal(ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')),toggle.checked);
+      const talking=()=>get('voiceTalk')['aria-pressed'];
+      assert.equal(talking(),'true');
+      // Turning it off ends a conversation that follows the pane, and is saved.
+      const followed=toggle.checked;
+      toggle.checked=false;toggle.onchange();
+      assert.deepEqual([talking(),saved.get('oc-voice-follow-pane')],[followed?'false':'true','0']);
+    """ % follows, saved)

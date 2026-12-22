@@ -648,7 +648,7 @@
   function stopSpeech(session,{captured=false,markInterrupted=false}={}){
     const spoken=session.speech?.lane;
     if(session.lane&&spoken!==session){cancelFollowUp(session);return false;}
-    if(spoken&&!session.speech.notice){
+    if(spoken){
       cancelFollowUp(spoken);
       if(markInterrupted)spoken.interrupted=true;
       // Following has already ended when Dictation takes over a voice.
@@ -786,29 +786,32 @@
     if(session.playback)session.ws.send('tts:off');
     Object.assign(session,{target,talk:!!target,epoch:session.generation,preparing:!!target,playback:!!target,
       guided:false,interrupted:false,recipient:target&&recipient(target),revision:promptRecipientRevision});
-    if(target&&!target.remote&&!session.machine&&followPlan())startFollow(session);
+    if(target&&!target.remote&&!session.machine&&followsPane())startFollow(session);
     paintMode(session);
     display(target?'Idle':'Listening');
     if(target)session.ws.send('tts:on');
   }
 
-  // Prototype: Converse follows the center pane. Each agent has a lane with its
+  // Converse can follow the center pane. Each agent has a lane with its
   // own delivery and reply reader. Microphone, socket and playback stay shared.
-  const followKey='oc-voice-follow';
+  const followKey='oc-voice-follow-pane',FOLLOW_DEFAULT=false;
   const LANE_KEYS=new Set(['lane','name','target','recipient','revision','outbox','pending','followUp',
     'followUpState','guided','interrupted','reader']);
   const LANE_TIMEOUT_MS=600000;
 
-  function followPlan(){
+  function followsPane(){
     try{
-      const plan=localStorage.getItem(followKey);
-      return plan==='a'||plan==='b'?plan:'';
-    }catch{return '';}
+      const saved=localStorage.getItem(followKey);
+      if(saved!==null)return saved==='1';
+      // A trial version kept its plan under another name. Both plans mean on.
+      if(/^[ab]$/.test(localStorage.getItem('oc-voice-follow')??''))return true;
+    }catch{}
+    return FOLLOW_DEFAULT;
   }
 
   function startFollow(session){
     session.target=session.recipient=null;
-    session.follow={lanes:new Map(),marks:new Map(),mark:0,current:undefined,replies:[],noticed:new Set(),
+    session.follow={lanes:new Map(),marks:new Map(),mark:0,current:undefined,replies:[],
       spoken:null,hearing:null,voiced:0,voicedAt:-Infinity,timer:0};
     syncLane(session);
     session.follow.timer=setInterval(()=>{
@@ -846,7 +849,6 @@
     const follow=live?.follow;
     if(!follow||follow.lanes.get(lane.name)!==lane)return;
     follow.lanes.delete(lane.name);
-    follow.noticed.delete(lane);
     follow.replies=follow.replies.filter(reply=>reply.lane!==lane);
     if(follow.current===lane)follow.current=undefined;
     keepDraft(lane.name,lane.outbox?.text);
@@ -893,59 +895,30 @@
 
   const japanese=text=>/[\u3040-\u30ff\u3400-\u9fff]/.test(text);
 
-  // Plan A reads the current pane and only announces the others. Plan B reads
-  // everyone in order. Neither starts while the person is talking.
+  // Read every reply in order, but never start while the person is talking.
   function pumpReplies(session){
     const follow=session.follow;
     if(!follow||session.speech||session.preparing||session.confirming||follow.hearing!==null||
        performance.now()-follow.voicedAt<1200)return;
-    const say=(lane,text)=>{
-      if(!valid(lane))return;
-      readAloud(lane,text);
-      if(session.speech)session.speech.lane=lane;
-      paintFloor(session);
-    };
-    const read=(lane,text)=>{
-      const intro=follow.spoken===lane?'':lane.name+(japanese(text)?'です。':'. ');
-      follow.spoken=lane;
-      say(lane,intro+text);
-    };
-    if(followPlan()!=='a'){
-      const reply=follow.replies.shift();
-      if(reply){follow.noticed.delete(reply.lane);read(reply.lane,reply.text);}
-      return;
-    }
-    const lane=follow.current,own=follow.replies.filter(reply=>reply.lane===lane);
-    if(lane&&own.length){
-      const missed=follow.noticed.delete(lane),reply=missed?own.at(-1):own[0];
-      follow.replies=follow.replies.filter(other=>missed?other.lane!==lane:other!==reply);
-      read(lane,reply.text);
-      return;
-    }
-    const waiting=follow.replies.find(reply=>reply.lane!==lane&&!follow.noticed.has(reply.lane));
-    if(!waiting)return;
-    follow.noticed.add(waiting.lane);
-    follow.spoken=null;
-    say(waiting.lane,waiting.lane.name+(japanese(waiting.text)?'から返事が来ています。':' replied.'));
-    if(session.speech)session.speech.notice=true;
+    const reply=follow.replies.shift();
+    if(!reply)return;
+    const {lane,text}=reply;
+    if(!valid(lane))return;
+    const intro=follow.spoken===lane?'':lane.name+(japanese(text)?'です。':'. ');
+    follow.spoken=lane;
+    readAloud(lane,intro+text);
+    if(session.speech)session.speech.lane=lane;
+    paintFloor(session);
   }
 
-  function followSetting(){
-    const row=sensitivity.closest?.('.settings-row');
-    if(!row?.after)return;
-    const copy=row.cloneNode(true),select=copy.querySelector('select');
-    copy.querySelector('label').htmlFor=select.id='voiceFollow';
-    copy.querySelector('.settings-row-name').textContent='Converse follows the pane (trial)';
-    copy.querySelector('.settings-help').textContent='A reads the agent in the center pane and announces the others. B reads every reply in order. Local agents on This machine only.';
-    select.replaceChildren(new Option('Off',''),new Option('A · Announce others','a'),new Option('B · Read everyone','b'));
-    select.value=followPlan();
-    select.onchange=()=>{
-      try{localStorage.setItem(followKey,select.value);}catch{}
-      if(live?.follow&&!select.value)fallback(live,'Following off · Dictation');
+  const followToggle=el('Follow');
+  if(followToggle){
+    followToggle.checked=followsPane();
+    followToggle.onchange=()=>{
+      try{localStorage.setItem(followKey,followToggle.checked?'1':'0');}catch{}
+      if(live?.follow&&!followToggle.checked)fallback(live,'Following off · Dictation');
     };
-    row.after(copy);
   }
-  followSetting();
 
   function fallback(session,note='Check Reader · Dictation'){
     if(session.lane){

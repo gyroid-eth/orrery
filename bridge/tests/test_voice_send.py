@@ -27,7 +27,7 @@ def test_words_do_not_wait_for_replies_being_read(name):
       // The replies are still read to the end, and nothing is sent twice.
       for(let i=0;i<4;i++){finish();tick();await settle(5);}
       assert.deepEqual([spoken().length,sent.length],[3,2]);
-    """ % (name, name), "b")
+    """ % (name, name))
 
 
 @pytest.mark.parametrize("front", ["true", "false"])
@@ -45,7 +45,7 @@ def test_a_refusal_during_work_is_tried_again_before_the_work_ends(front):
       for(let i=0;i<5;i++){now+=1000;await settle(10);}
       assert.deepEqual(tries.map(x=>x[0]),['SunnyEuler','SunnyEuler']);
       assert.deepEqual(tries[1],['SunnyEuler','queue']);
-    """ % front, "b")
+    """ % front)
 
 
 def test_words_that_wait_are_visible_and_go_once_the_work_ends():
@@ -60,7 +60,7 @@ def test_words_that_wait_are_visible_and_go_once_the_work_ends():
       assert.deepEqual([title(),marked(),sent.length],['You are talking to QuietCurie. Waiting to send to QuietCurie',true,0]);
       agents.QuietCurie.act_state='wait';await settle();tick();
       assert.deepEqual([who(),marked()],[[['QuietCurie','New words']],false]);
-    """, "b")
+    """)
 
 
 def test_the_next_speakers_are_shown_while_one_is_read():
@@ -74,7 +74,7 @@ def test_the_next_speakers_are_shown_while_one_is_read():
       assert.deepEqual([get('voiceNow').value,next],['QuietCurie',[['+2','SunnyEuler speaks next, BoldBohr speaks next']]]);
       finish();tick();await settle(5);
       assert.deepEqual([get('voiceNow').value,next],['SunnyEuler',[['+1','BoldBohr speaks next']]]);
-    """, "b")
+    """)
 
 
 AWAITED = """
@@ -103,4 +103,4 @@ def test_an_agent_is_awaited_until_it_replies_or_stops(end):
       await settle();tick();await settle();
       // A narrow line names the rest in one title while somebody is read aloud.
       assert.match(next.join('|'),/^(Waiting for QuietCurie to reply. Click to open|QuietCurie has not replied yet)$/);
-    """ % end, "b")
+    """ % end)

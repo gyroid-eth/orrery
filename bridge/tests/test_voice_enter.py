@@ -76,7 +76,7 @@ ENTER = """
 
 
 def enter(body):
-    run("enter", "let base=generation()+1;" + ENTER + body, "")
+    run("enter", "let base=generation()+1;" + ENTER + body, "{}")
 
 
 def test_enter_waits_for_the_last_words_and_sends_once():
