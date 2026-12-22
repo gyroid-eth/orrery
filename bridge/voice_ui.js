@@ -199,7 +199,7 @@
     const sections=[
       ['JA / EN transcription · '+info.profile,info.repo+' · '+size+' GB · '+info.license],
       ['Hugging Face revision',info.revision],
-      ...(info.japanese?[['JA transcription · '+info.profile,
+      ...(info.japanese&&(destination||modelChoice!=='whisper')?[['JA transcription · '+info.profile,
         info.japanese.repo+' · '+(info.japanese.size/1e9).toFixed(3)+' GB · '+info.japanese.license+'\n'+info.japanese.revision+'\n'+info.japanese.model
         +(info.japanese.packages?'\n'+info.japanese.packages.join(' · '):'')
         +(info.japanese.venv?'\n'+info.japanese.venv:'')]]:[]),
