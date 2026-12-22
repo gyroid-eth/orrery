@@ -4168,7 +4168,7 @@ function refreshMiniSimilarity(drag=null){
   if(!window.OrreryNetworkCore?.workSimilarity||replay?.active())return;
   const work=sim.work??=window.OrreryNetworkCore.workSimilarity();
   work.refresh(async()=>{
-    const response=await fetch('/telemetry/graph?days=1&similarity=1',{cache:'no-store'});
+    const response=await fetch('/telemetry/graph?days=1&similarity=only',{cache:'no-store'});
     if(!response.ok)throw Error(response.status);
     return (await response.json()).similarity;
   },()=>{

@@ -32,7 +32,7 @@ const window={OrreryNetworkCore:{}},replay=null,miniMode='telemetry';
 assert.deepEqual(panelPhysicsParameters(),[]);
 let calls=0,shows=0;
 const fetch=async path=>{
-  calls++;assert.match(path,/similarity=1/);
+  calls++;assert.equal(path,"/telemetry/graph?days=1&similarity=only");
   return {ok:true,json:async()=>({similarity:{pairs:[]}})};
 };
 window.OrreryNetworkCore.workSimilarity=()=>({
