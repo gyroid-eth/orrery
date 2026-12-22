@@ -8135,8 +8135,10 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/peer-style", proxy_peer_style)
     app.router.add_post("/telemetry/peer-style", proxy_peer_style)
     from voice_gateway import Gateway
+    async def live_agent_names():
+        return [item["session"] for item in await shared_session_list(app[TMUX_BIN_KEY])]
     voice = Gateway(request_from_own_page, app[BACKEND_ACTIVITY_KEY].prepare_websocket,
-                    read_prefs=read_prefs)
+                    read_prefs=read_prefs, live_names=live_agent_names)
     if prewarm_voice:
         app.on_startup.append(voice.start_warm)
     app.on_shutdown.append(voice.close)

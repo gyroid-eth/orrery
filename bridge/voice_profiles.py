@@ -1,5 +1,6 @@
 """Optional offline speech recognizer. Run this file with 'install' to prefetch."""
 import argparse
+from array import array
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -14,12 +15,14 @@ import shutil
 import signal
 import stat
 import tempfile
+import time
 import subprocess
 import sys
 import urllib.request
 import wave
 
 import voice_setup as setup
+import voice_terms
 import voice_tts
 
 ROOT = Path.home() / ".cache" / "orrery" / "voice"
@@ -276,8 +279,31 @@ def _save_capture(pcm, language, voiced, options, text, *, engine, profile, **ex
                     os.unlink(f"{old}{ext}", dir_fd=dir_fd)
                 except FileNotFoundError:
                     pass
+        return stem
     except OSError:
         return
+    finally:
+        os.close(dir_fd)
+
+
+def annotate_capture(stem, **extra):
+    """Add fields to a saved capture. The recognizer's own text stays in "text"."""
+    if not _CAPTURE_NAME.fullmatch(stem):
+        return
+    dir_fd = capture_dir()
+    if dir_fd is None:
+        return
+    name, staging = f"{stem}.json", f".{stem}.partial"
+    try:
+        with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd), "rb") as src:
+            meta = json.load(src)
+        _write_private(dir_fd, staging, json.dumps(meta | extra, ensure_ascii=False, indent=2).encode("utf-8"))
+        os.replace(staging, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except (OSError, ValueError, TypeError):
+        try:
+            os.unlink(staging, dir_fd=dir_fd)
+        except OSError:
+            pass
     finally:
         os.close(dir_fd)
 
@@ -287,6 +313,44 @@ def _save_capture(pcm, language, voiced, options, text, *, engine, profile, **ex
 MIN_LOGPROB = -1.0
 # Fewer voiced 20 ms frames than this is a very short sound (under 240 ms).
 SHORT_VOICED = 12
+# Under half a second that never gets this loud is a faint tone, not a reply.
+# The microphone marks a frame as voiced above 0.018. Measured room noise peaked at
+# 0.054 and the quietest real reply at 0.084.
+FAINT_VOICED = 25
+FAINT_PEAK = 0.06
+
+
+def faint(pcm, voiced):
+    """Whether a short sound stays below FAINT_PEAK in every 20 ms frame."""
+    if voiced >= FAINT_VOICED:
+        return False
+    energies, limit = _energies(pcm), 320 * (FAINT_PEAK * 32768) ** 2
+    return bool(energies) and all(energy < limit for energy in energies)
+
+
+# The level above which the microphone marks a 20 ms frame as voiced.
+VOICED_LEVEL = 0.018
+# Clicks and taps stay loud for 40-80 ms, sometimes several in a row. The
+# shortest real reply, "はい", lasted 140 ms, so the line favors speech.
+STEADY_FRAMES = 5
+
+
+def _energies(pcm):
+    samples = array("h", pcm[:len(pcm) // 640 * 640])
+    return [sum(x * x for x in samples[i:i + 320]) for i in range(0, len(samples), 320)]
+
+
+def click(pcm, voiced):
+    """Whether a very short sound never stays voiced for STEADY_FRAMES in a row."""
+    energies = _energies(pcm)
+    if voiced >= SHORT_VOICED or not energies:
+        return False
+    limit, run = 320 * (VOICED_LEVEL * 32768) ** 2, 0
+    for energy in energies:
+        run = run + 1 if energy > limit else 0
+        if run >= STEADY_FRAMES:
+            return False
+    return True
 
 
 def decoded(segments):
@@ -315,6 +379,23 @@ def transcript(segments, voiced):
         dropped.append("too_fast")
         text = ""
     return text, dropped
+
+
+# Language detection is unreliable under one second of voice. Short Japanese
+# replies scored 0.24-0.60 for a wrong language. Clear short English scored
+# 0.77 or more, and noisy English that a retry would spoil scored 0.65-0.69.
+BRIEF_VOICED = 50
+SURE_LANGUAGE = 0.6
+# Below this the detected language is a guess (CUDA heard "ありがとう" as Tamil
+# at 0.24), so a near tie goes to the recent language.
+GUESSED_LANGUAGE = 0.3
+NEAR_TIE = 0.1
+
+
+def confidence(segments):
+    """The weakest segment score, or -inf when nothing was decoded."""
+    return min((float("-inf") if segment["avg_logprob"] is None else segment["avg_logprob"]
+                for segment in segments), default=float("-inf"))
 
 
 def use_kanaria(profile, model_choice, language):
@@ -418,9 +499,23 @@ def recognizer(profile, model_choice="auto"):
             gc.collect()
             mx.clear_cache()
 
-        def recognize(samples, options):
+        def recognize(samples, options, score=False):
+            probability = None
+            if score:
+                # transcribe() hides the probability. Passing the language on
+                # skips its own detection, so this adds no encoder pass.
+                import mlx.core as mx
+                from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
+                from mlx_whisper.transcribe import ModelHolder
+                load()
+                whisper = ModelHolder.model
+                mel = log_mel_spectrogram(samples, n_mels=whisper.dims.n_mels, padding=N_SAMPLES)
+                _, scores = whisper.detect_language(pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16))
+                language = max(scores, key=scores.get)
+                probability = scores[language]
+                options = dict(options, language=language)
             result = mlx_whisper.transcribe(samples, path_or_hf_repo=str(ROOT / profile), **options)
-            return result["segments"]
+            return result["segments"], result["language"], probability
     else:
         from faster_whisper import WhisperModel
         gpu = profile == "CUDA"
@@ -435,19 +530,50 @@ def recognizer(profile, model_choice="auto"):
             holder[0] = None
             gc.collect()
 
-        def recognize(samples, options):
+        def recognize(samples, options, score=False):
             load()
-            segments, _ = holder[0].transcribe(samples, beam_size=1, vad_filter=True,
-                                               vad_parameters={"min_speech_duration_ms": 60}, **options)
-            return segments
+            segments, info = holder[0].transcribe(samples, beam_size=1, vad_filter=True,
+                                                  vad_parameters={"min_speech_duration_ms": 60}, **options)
+            return segments, info.language, info.language_probability
 
     kanaria = None
+    # Language of the last long Auto turn in this session.
+    recent = None
+
+    def listen_again(text, samples, language, voiced):
+        """Let Whisper check a sentence where Kanaria may have misheard an acronym."""
+        # Whisper small on a CPU is too slow and was not measured for this.
+        if profile == "CPU-Light":
+            return text, {}
+        try:
+            terms = voice_terms.load()
+            words = voice_terms.suspicious(text, terms)
+            if not words:
+                return text, {}
+            started = time.monotonic()
+            # One greedy pass, without the retries that could delay the reply.
+            found = recognize(samples, dict(recognition_options(language, voiced), temperature=0.0))[0]
+            heard, _ = transcript(decoded(found), voiced)
+            result = voice_terms.confirm(text, heard, terms)
+        except Exception as error:
+            print(f"voice: the second listen failed: {type(error).__name__}", file=sys.stderr)
+            return text, {}
+        return result, {"recheck": {"words": words, "heard": heard, "used": result != text,
+                                    "seconds": round(time.monotonic() - started, 3)}}
 
     def transcribe(pcm, language, voiced):
-        nonlocal kanaria
+        nonlocal kanaria, recent
+        transcribe.capture = None
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+        noise = "click" if click(pcm, voiced) else "faint" if faint(pcm, voiced) else None
         if use_kanaria(profile, model_choice, language) and kanaria is not False:
             if not samples.any():
+                return ""
+            if noise:
+                # Kanaria turns noise into words such as "うん".
+                transcribe.capture = _save_capture(
+                    pcm, language, voiced, {"language": "ja", "initial_prompt": None},
+                    "", engine="kanaria", profile=profile, dropped=[noise])
                 return ""
             try:
                 if kanaria is None:
@@ -457,29 +583,65 @@ def recognizer(profile, model_choice="auto"):
                 # Missing, corrupt or failing Kanaria falls back to the profile's Whisper model.
                 kanaria = False
             else:
-                _save_capture(pcm, language, voiced, {"language": "ja", "initial_prompt": None},
-                              text, engine="kanaria", profile=profile)
-                return text
+                result, extra = listen_again(text, samples, language, voiced)
+                result = voice_terms.spelled(voice_terms.digits(result))
+                if result != text:
+                    # "text" in a capture stays what Kanaria wrote.
+                    extra["corrected_text"] = result
+                transcribe.capture = _save_capture(
+                    pcm, language, voiced, {"language": "ja", "initial_prompt": None},
+                    text, engine="kanaria", profile=profile, **extra)
+                return result
         options = recognition_options(language, voiced)
-        segments = decoded(recognize(samples, options))
-        text, dropped = transcript(segments, voiced)
-        _save_capture(pcm, language, voiced, options, text, engine="whisper", profile=profile,
-                      dropped=dropped, segments=segments)
+        extra = {}
+        if noise:
+            # Skip decoding too: retries on noise would delay the next real turn.
+            segments, text, dropped = [], "", [noise]
+        else:
+            brief = voiced < BRIEF_VOICED
+            score = language == "auto" and brief and recent is not None
+            found, detected, probability = recognize(samples, options, score)
+            segments = decoded(found)
+            text, dropped = transcript(segments, voiced)
+            if language == "auto":
+                extra = {"detected_language": detected, "language_probability": probability}
+                if score and text and detected != recent and probability < SURE_LANGUAGE:
+                    # Let the audio decide: the recent language has to fit
+                    # better, or about as well as a mere guess. One greedy pass bounds the added delay.
+                    retry = decoded(recognize(samples, dict(options, language=recent, temperature=0.0))[0])
+                    retry_text, retry_dropped = transcript(retry, voiced)
+                    margin = NEAR_TIE if probability < GUESSED_LANGUAGE else 0.0
+                    use_retry = bool(retry_text) and confidence(retry) + margin > confidence(segments)
+                    extra["retry"] = {"language": recent, "used": use_retry, "segments": segments if use_retry else retry}
+                    if use_retry:
+                        segments, text, dropped = retry, retry_text, retry_dropped
+                elif not brief and text:
+                    recent = detected
+        transcribe.capture = _save_capture(
+            pcm, language, voiced, options, text, engine="whisper", profile=profile,
+            dropped=dropped, segments=segments, **extra)
         return text
+
+    def start_session():
+        # The gateway sends "warm" once per session, also to a reused worker.
+        nonlocal recent
+        recent = None
+        load()
 
     def select(choice):
         nonlocal model_choice
         model_choice = choice
 
     def unload_all():
-        nonlocal kanaria
+        nonlocal kanaria, recent
+        recent = None
         if callable(getattr(kanaria, "close", None)):
             kanaria.close()
         kanaria = None
         unload()
 
     transcribe.select = select
-    transcribe.load = load
+    transcribe.load = start_session
     transcribe.unload = unload_all
     return transcribe
 
@@ -661,7 +823,9 @@ def _verified_snapshot(profile):
 def _handle_turn(line, transcribe):
     generation, length, language, voiced = line.decode("ascii").split()
     pcm = sys.stdin.buffer.read(int(length))
-    emit(generation=int(generation), text=transcribe(pcm, language, int(voiced)))
+    text = transcribe(pcm, language, int(voiced))
+    capture = getattr(transcribe, "capture", None)
+    emit(generation=int(generation), text=text, **({"capture": capture} if capture else {}))
 
 
 def worker(profile, model_choice="auto"):

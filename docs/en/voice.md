@@ -16,6 +16,8 @@
 
 If recognition picks the wrong language, change **Auto** (automatic detection) in the composer to **JA** (Japanese) or **EN** (English). Changes while speaking apply to the next utterance. The selection is synced with cockpit preferences and also used as the default for phone dictation when no language is specified (**Auto** if unset).
 
+When **Auto** is unsure about a reply with under a second of speech, it also tries the language of your last longer utterance in the same voice session and keeps the better fit. If your first utterance is short, there is no earlier language to compare, so it may still pick the wrong one.
+
 ## Hear replies aloud
 
 **Automatic sending includes recognition errors and nearby conversations.** Demo masks only the screen. Anyone nearby can hear the original reply, so use headphones if needed.
@@ -93,7 +95,9 @@ This machine processes speech on the cockpit host. Like typed drafts, dictated d
 
 Only the chosen peer receives microphone audio (16 kHz mono PCM16 with a speech flag), language, original reply text for playback, speaker selection and control signals for playback, interruptions and waiting for replies. The connection uses mutual TLS with Peer Mail certificates. Transcripts, WAV audio and status come back. Demo still uses original text. The speaking computer keeps recipient selection, consent, reply matching and interruption decisions. Delivery to agents is unchanged.
 
-Whisper can invent sentences from noise. Text with very low recognition confidence, or far too much text for the length of the sound, is dropped without a notice and listening continues. If something you said is missing, repeat it a little louder.
+Whisper can invent sentences from noise. Text with very low recognition confidence, or far too much text for the length of the sound, is dropped without a notice and listening continues. No recognition model receives clicks, key presses, and other sounds that never last 0.1 seconds, or quiet sounds shorter than half a second, so a soft, short reply can be lost on a microphone with low sensitivity. If something you said is missing, repeat it a little louder.
+
+When a transcript slightly misspells the name of a running agent, the name is corrected before the text is used (for example, "ask Sunny Euler" becomes "ask SunnyEuler"). This applies to dictation and Converse with every recognition model. It covers names in the form ORRERY generates, and names that join a common word and a model name, such as `MiniOpus`, when at most one letter differs. A long name written in katakana, such as `SunnyLeeuwenhoek`, may differ in two or three letters if it sounds alike and no other agent has a similar name. A name stays as heard when two agents fit, when it is an ordinary English word, or when a model name is written with a space, as in "Mini Opus". The names come from the agents running on the machine that receives the audio and are read in the background. Until they have been read, the transcript is used unchanged, without waiting.
 
 A pause of about 1.0 seconds ends an utterance. For unfinished Japanese phrases such as “あとね、この”, recognition waits up to 1.5 seconds of total silence and joins any continuation.
 
@@ -146,9 +150,17 @@ On This machine, click ⓘ before installation or during use to check locations 
 | CPU-Light | `Systran/faster-whisper-small` · `536b0662742c02347bc0e980a01041f333bce120` | 0.486 GB | MIT | `faster-whisper==1.2.1`, `numpy==2.2.6` |
 | Kanaria (JA) | `Parakeet-Inc/kanaria` · `3aa46a13011f357e7acb029e1ab0b4fa0986036a` | 0.287 GB | Apache-2.0 (ModernBERT-Ja-70M: MIT) | `sherpa-onnx==2.0.4`, `numpy==2.2.6` |
 
-On all profiles (MLX, CUDA and CPU-Light), the default (`Auto`) model uses Kanaria (q8, `sherpa-onnx`) in a private `venv-Kanaria-*` environment (about 350 MB) whenever the recognition language is **JA**. English acronyms are written in katakana and numbers in kanji numerals. **EN** and **Auto** continue to use each profile’s Whisper model, and switching applies from the next utterance (a 1.5 s continuation keeps the original language). On the first **JA** turn without Kanaria, setup offers an optional install (about 350 MB; **Skip & use Whisper** declines and remembers the choice). If Kanaria is missing, invalid or fails, recognition falls back immediately to the profile’s Whisper model without downloading.
+On all profiles (MLX, CUDA and CPU-Light), the default (`Auto`) model uses Kanaria (q8, `sherpa-onnx`) in a private `venv-Kanaria-*` environment (about 350 MB) whenever the recognition language is **JA**. Most English acronyms are written in katakana and numbers in kanji numerals. **EN** and **Auto** continue to use each profile’s Whisper model, and switching applies from the next utterance (a 1.5 s continuation keeps the original language). On the first **JA** turn without Kanaria, setup offers an optional install (about 350 MB; **Skip & use Whisper** declines and remembers the choice). If Kanaria is missing, invalid or fails, recognition falls back immediately to the profile’s Whisper model without downloading.
 
 In **Settings → Voice → Voice recognition model**, choose `Auto` (default), `Whisper` or `Kanaria (JA)` (saved per browser, This machine only; disabled on remote peers, which use Auto). Choose `Whisper` to keep using Whisper for **JA** as well.
+
+Acronyms spelled in katakana, such as ユーアイ, are written as "UI". This covers UI, LLM, WSL, GPU, CPU, URL, API, CLI, MCP, CSS, TTS and PDF.
+
+A number that Kanaria writes as 三千九十 becomes 3090. This covers only numbers with thousands and something below them. Round numbers such as 三千, and numbers with 万 or above, stay as they are.
+
+Kanaria can mistake an acronym for an ordinary Japanese word, such as 友愛 or 祝い for "UI". On MLX and CUDA, only sentences with such a word go to Whisper for a second listen. If Whisper hears the acronym, that word alone is corrected. Kanaria's text stays when Whisper hears the same word, when the two sentences differ a lot, or when Whisper fails. In tests on Apple Silicon, a second listen added 0.6 to 2 seconds.
+
+To add words, write the correct form and what was heard in `~/.orrery/voice_terms.json` on the machine that recognizes speech, for example `{"CI": ["試合"]}`. It applies from the next utterance. Adding a common word triggers a second listen every time you say it. The file must be your own, and others must not be able to write to it.
 
 Python 3.14 and later use `numpy==2.3.5`. Apple Silicon selects MLX. Linux or WSL2 with an NVIDIA GPU of at least 4 GB selects CUDA. Other systems use CPU-Light. On WSL2 grant microphone access to the Windows browser. CUDA library paths apply only to the voice process.
 
