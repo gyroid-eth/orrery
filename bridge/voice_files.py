@@ -1,7 +1,12 @@
-"""Read the voice settings that a user keeps in ~/.orrery."""
+"""Read the voice settings that a user keeps in ~/.orrery, and install the voices they or a release name."""
+from contextlib import suppress
 import json
 import os
+from pathlib import Path
+import shutil
 import stat
+import tempfile
+import urllib.request
 
 MAX_JSON_BYTES = 64_000
 
@@ -28,3 +33,46 @@ def table(path, required=False):
         if required:
             raise
         return {}
+
+
+def _open(data):
+    if "file" not in data:
+        if not data["url"].startswith("https://"):
+            raise ValueError("Expected an https address")
+        return urllib.request.urlopen(data["url"], timeout=45)
+    path = Path(data["file"])
+    check(path)
+    return path.open("rb")
+
+
+def install(cache, module):
+    """Fetch what the module's pack names, check it, and only then put it in place."""
+    data = module.pack()
+    if data is None:
+        raise ValueError("No scientist voices to install")
+
+    def current():
+        with suppress(OSError, cache.UnsafeCache, cache.setup.UnsafeEnvironment):
+            return module.installed(cache, data)
+        return None  # Damaged. The new copy takes its place once it is complete.
+
+    with cache.installation_lock():
+        if path := current():
+            return path
+    # Speech and recognition wait for the lock too, so it is not held during the download.
+    target = module.folder(cache.ROOT, data)
+    staging = Path(tempfile.mkdtemp(dir=cache.ROOT, prefix=target.name + "-", suffix=".partial"))
+    try:
+        with _open(data) as src:
+            module.unpack(cache, data, src, staging)
+        with cache.installation_lock():
+            if path := current():
+                return path
+            if target.is_symlink():
+                target.unlink()
+            elif os.path.lexists(target):
+                shutil.rmtree(target)
+            staging.rename(target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return module.installed(cache, data)

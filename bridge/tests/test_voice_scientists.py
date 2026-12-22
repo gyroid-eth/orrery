@@ -10,6 +10,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import voice_files  # noqa: E402
 import voice_profiles as cache  # noqa: E402
 import voice_scientists as scientists  # noqa: E402
 import voice_tts as tts  # noqa: E402
@@ -25,7 +26,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(cache, "ROOT", tmp_path / "voice")
     monkeypatch.setattr(scientists, "PACK", PACK)
     monkeypatch.setattr(scientists, "_checked", {})
-    monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(MODEL))
+    monkeypatch.setattr(voice_files.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(MODEL))
     return tmp_path
 
 
@@ -46,7 +47,7 @@ def test_failed_install_leaves_nothing(home, monkeypatch, answer):
         if isinstance(answer, Exception):
             raise answer
         return io.BytesIO(answer)
-    monkeypatch.setattr(scientists.urllib.request, "urlopen", fetch)
+    monkeypatch.setattr(voice_files.urllib.request, "urlopen", fetch)
     with pytest.raises((OSError, cache.UnsafeCache)):
         scientists.install(cache)
     assert scientists.names() == [] and not list(cache.ROOT.glob("scientists-*"))
@@ -67,18 +68,18 @@ def test_a_changed_model_is_not_used_until_it_is_installed_again(home, monkeypat
         path.parent.rename(home / "elsewhere")
         path.parent.symlink_to(home / "elsewhere")
     assert scientists.find("Curie") is None and scientists.names() == []
-    monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(b"wrong"))
+    monkeypatch.setattr(voice_files.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(b"wrong"))
     with pytest.raises(cache.UnsafeCache):
         scientists.install(cache)
     assert scientists.names() == [] and not list(cache.ROOT.glob("*.partial"))
-    monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(MODEL))
+    monkeypatch.setattr(voice_files.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(MODEL))
     assert scientists.install(cache) == path and path.read_bytes() == MODEL and not path.parent.is_symlink()
     assert scientists.find("Curie") == (path, "curie") and not list(cache.ROOT.glob("*.partial"))
 
 
 def test_new_words_in_the_notice_keep_the_voices(home, monkeypatch):
     path = scientists.install(cache)
-    monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: pytest.fail("fetched"))
+    monkeypatch.setattr(voice_files.urllib.request, "urlopen", lambda *_, **__: pytest.fail("fetched"))
     monkeypatch.setattr(scientists, "NOTICE", "The next version says it differently.")
     scientists._checked.clear()  # The next start of the backend.
     assert scientists.find("Curie") == (path, "curie")
@@ -243,11 +244,11 @@ def test_settings_page_installs_and_plays_a_sample(home, monkeypatch):
 
 def test_settings_page_says_why_nothing_plays(home, monkeypatch):
     async def scenario(client):
-        monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(b"wrong"))
+        monkeypatch.setattr(voice_files.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(b"wrong"))
         answer = await client.post("/voice/scientists/install", json={"language": "Japanese"})
         assert answer.status == 502 and "usual voices" in (await answer.json())["error"]
         scientists._checked.clear()
-        monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(MODEL))
+        monkeypatch.setattr(voice_files.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(MODEL))
         assert (await client.post("/voice/scientists/install", json={"language": "Japanese"})).status == 200
         monkeypatch.setattr(tts, "prepare", lambda cache, install: None)
         answer = await client.post("/voice/scientists/sample", json={"name": "Curie"})
@@ -278,7 +279,7 @@ def test_the_last_sample_stops_the_one_before(home, monkeypatch):
 def test_only_the_cockpit_may_ask(home, monkeypatch):
     from aiohttp.test_utils import TestClient, TestServer
     import orrery_backend
-    monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: pytest.fail("fetched"))
+    monkeypatch.setattr(voice_files.urllib.request, "urlopen", lambda *_, **__: pytest.fail("fetched"))
 
     async def run():
         async with TestClient(TestServer(orrery_backend.create_app())) as client:

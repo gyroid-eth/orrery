@@ -4,8 +4,6 @@ One small model and one short file for each voice, read by the English runtime
 that Converse already has. Without them, or when anything about them is wrong,
 English keeps the voice it always had.
 """
-from contextlib import suppress
-import json
 import os
 from pathlib import Path
 import re
@@ -13,7 +11,6 @@ import shutil
 import sys
 import tarfile
 import tempfile
-import urllib.request
 
 import voice_files
 
@@ -24,15 +21,7 @@ PACK = None
 USER_FILE = Path("~/.orrery/voice_scientists_english.json")
 MAX_BYTES = 128_000_000
 MODEL_FILES = ("NOTICE.txt", "config.json", "model.safetensors", "tokenizer.json")
-# NOTICE.txt in the archive. It stays beside the installed model.
-INVENTED = """\
-この音声はQwen3-TTSで作った架空の合成音声をもとにしています。実在の科学者の声を再現したものではなく、
-本人や遺族、関係者の承認や推薦を示すものでもありません。
-
-These voices are invented. They were made from synthetic speech by Qwen3-TTS. They do not reproduce the
-voices of the real scientists. No endorsement by the scientists, their families or estates is implied.
-
-"""
+# NOTICE.txt in the archive says the same, below the notice that Japanese has.
 SOURCES = """\
 The speech model is english_18m_2026-10 from Pocket TTS by Kyutai (https://huggingface.co/kyutai/pocket-tts,
 revision 64d365c78d353ddeadadf12dd2a2baaeeb7ae602), licensed under CC BY 4.0
@@ -49,7 +38,6 @@ Training data: Kyutai says that it trained its small models on HiFi-TTS-2, publi
 (https://kyutai.org/blog/2026-10-20-pocket-tts-small). ORRERY has not confirmed the data behind the larger
 model that taught them, or behind the audio codec.
 """
-NOTICE = INVENTED + SOURCES
 _checked = {}
 
 # The model reads digits wrongly ("250" as "twenty fifty"), but reads words well.
@@ -160,72 +148,26 @@ def installed(cache, data):
     return target
 
 
-def _voice(path):
-    """The values in one voice file, and how many bytes the first frame has."""
-    raw = path.read_bytes()
-    start = 8 + int.from_bytes(raw[:8], "little")
-    entry = json.loads(raw[8:start])["emb"]
-    if entry["dtype"] != "F16" or len(entry["shape"]) != 3 or entry["shape"][0] != 1:
-        raise ValueError("Unexpected voice file")
-    return raw[start:], entry["shape"][2] * 2
-
-
-def _check_starts(staging, data):
-    """Every voice begins with the same start mark. Without it the speech does not stop."""
-    marks = set()
-    for name in data["voices"]:
-        values, width = _voice(staging / f"{name}.safetensors")
-        marks.add(values[:width])
-    if len(marks) != 1 or not any(marks.pop()):
-        raise ValueError("A voice has no start mark")
-
-
-def _open(data):
-    if "file" not in data:
-        if not data["url"].startswith("https://"):
-            raise ValueError("Expected an https address")
-        return urllib.request.urlopen(data["url"], timeout=45)
-    path = Path(data["file"])
-    voice_files.check(path)
-    return path.open("rb")
+def unpack(cache, data, src, staging):
+    with tempfile.TemporaryFile(dir=staging.parent) as archive:
+        cache.verify(src, (data["size"], data["sha256"]), archive)
+        archive.seek(0)
+        with tarfile.open(fileobj=archive, mode="r:") as tar:
+            members = tar.getmembers()
+            if len(members) != len(_files(data)) or {m.name for m in members} != _files(data):
+                raise ValueError("Unexpected files")
+            for member in members:
+                if not member.isfile():
+                    raise ValueError("Unexpected files")
+                with tar.extractfile(member) as raw, (staging / member.name).open("xb") as dest:
+                    os.fchmod(dest.fileno(), 0o600)
+                    shutil.copyfileobj(raw, dest)
+    if cache.setup.tree_hash(staging).hex() != data["tree"]:
+        raise cache.UnsafeCache("Unexpected files")
 
 
 def install(cache):
-    """Fetch the archive, check it, and only then put its files in place."""
-    data = pack()
-    if data is None:
-        raise ValueError("No English scientist voices to install")
-    with cache.installation_lock():
-        with suppress(OSError, cache.UnsafeCache, cache.setup.UnsafeEnvironment):
-            if path := installed(cache, data):
-                return path
-        target = folder(cache.ROOT, data)
-        staging = Path(tempfile.mkdtemp(dir=cache.ROOT, prefix="scientists-en-", suffix=".partial"))
-        try:
-            with _open(data) as src, tempfile.TemporaryFile(dir=cache.ROOT) as archive:
-                cache.verify(src, (data["size"], data["sha256"]), archive)
-                archive.seek(0)
-                with tarfile.open(fileobj=archive, mode="r:") as tar:
-                    members = tar.getmembers()
-                    if len(members) != len(_files(data)) or {m.name for m in members} != _files(data):
-                        raise ValueError("Unexpected files")
-                    for member in members:
-                        if not member.isfile():
-                            raise ValueError("Unexpected files")
-                        with tar.extractfile(member) as raw, (staging / member.name).open("xb") as dest:
-                            os.fchmod(dest.fileno(), 0o600)
-                            shutil.copyfileobj(raw, dest)
-            _check_starts(staging, data)
-            if cache.setup.tree_hash(staging).hex() != data["tree"]:
-                raise cache.UnsafeCache("Unexpected files")
-            if target.is_symlink():
-                target.unlink()
-            elif os.path.lexists(target):
-                shutil.rmtree(target)
-            staging.rename(target)
-        finally:
-            shutil.rmtree(staging, ignore_errors=True)
-        return installed(cache, data)
+    return voice_files.install(cache, sys.modules[__name__])
 
 
 def _usable():

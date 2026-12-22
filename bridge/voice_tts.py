@@ -170,13 +170,19 @@ def speech_snapshot(root, english=True):
     return files + [(setup.tree_hash(env, metadata_only=True).hex(),)]
 
 
+JAPANESE = r"[\u3040-\u30ff\u3400-\u9fff]"
+
+
 def sentences(text):
     text = re.sub(r"(?s)(```|~~~).*?(?:\1|$)|`[^`]*`", " ", text)
     text = re.sub(r"!?\[([^\]]+)\]\([^)]+\)|https?://\S+", r"\1", text)
     text = re.sub(r"[*_#~>|\[\]`]", "", text)
     for part in re.split(r"(?<=[。！？!?])|(?<=\.)\s+|\n+", text):
-        for i in range(0, len(part), 180):
-            sentence = part[i:i+180].strip()
+        while part:
+            cut = 180
+            if len(part) > cut and not re.search(JAPANESE, part):  # Not inside a word, at a comma if possible.
+                cut = part.rfind(", ", 90, cut) + 1 or part.rfind(" ", 90, cut + 1) + 1 or cut
+            sentence, part = part[:cut].strip(), part[cut:]
             if any(c.isalnum() for c in sentence):
                 yield sentence
 
@@ -243,7 +249,7 @@ def valid_key(key):
 def speech_request(root, snapshot, sentence, key="Preston"):
     key, _, scientist = key.partition("+")
     japanese_voice = VOICES[key]
-    english = not re.search(r"[\u3040-\u30ff\u3400-\u9fff]", sentence)
+    english = not re.search(JAPANESE, sentence)
     # Only the last snapshot entry describes the Phonon Python environment.
     expected = snapshot if english else snapshot[:-1]
     if speech_snapshot(root, english) != expected:

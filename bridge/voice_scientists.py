@@ -10,10 +10,8 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import sys
 import tempfile
-import urllib.request
 import wave
 
 import voice_files
@@ -113,42 +111,15 @@ def _write_terms(target):
         os.replace(name, path)
 
 
-def _open(data):
-    if "file" not in data:
-        if not data["url"].startswith("https://"):
-            raise ValueError("Expected an https address")
-        return urllib.request.urlopen(data["url"], timeout=45)
-    path = Path(data["file"])
-    voice_files.check(path)
-    return path.open("rb")
+def unpack(cache, data, src, staging):
+    with (staging / MODEL).open("xb") as dest:
+        os.fchmod(dest.fileno(), 0o600)
+        cache.verify(src, (data["size"], data["sha256"]), dest)
+    _write_terms(staging)
 
 
 def install(cache):
-    """Fetch the model, check it, and only then put it in place."""
-    data = pack()
-    if data is None:
-        raise ValueError("No scientist voices to install")
-    with cache.installation_lock():
-        try:
-            if path := installed(cache, data):
-                return path
-        except (OSError, cache.UnsafeCache):
-            pass  # Damaged. The new copy takes its place once it is complete.
-        target = folder(cache.ROOT, data)
-        staging = Path(tempfile.mkdtemp(dir=cache.ROOT, prefix="scientists-", suffix=".partial"))
-        try:
-            with _open(data) as src, (staging / MODEL).open("xb") as dest:
-                os.fchmod(dest.fileno(), 0o600)
-                cache.verify(src, (data["size"], data["sha256"]), dest)
-            _write_terms(staging)
-            if target.is_symlink():
-                target.unlink()
-            elif os.path.lexists(target):
-                shutil.rmtree(target)
-            staging.rename(target)
-        finally:
-            shutil.rmtree(staging, ignore_errors=True)
-        return installed(cache, data)
+    return voice_files.install(cache, sys.modules[__name__])
 
 
 def _usable():

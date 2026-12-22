@@ -5,12 +5,14 @@ import json
 from pathlib import Path
 import sys
 import tarfile
+import threading
 import wave
 
 import pytest
 from test_voice_scientists import PACK as JAPANESE, MODEL, pages
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import voice_files  # noqa: E402
 import voice_profiles as cache  # noqa: E402
 import voice_scientists as japanese  # noqa: E402
 import voice_scientists_english as english  # noqa: E402
@@ -20,13 +22,8 @@ RULES = {}
 exec(english.SPELL, RULES)
 
 
-def voice(mark=b"\1\2\3\4", rest=b"\5\6\7\0"):
-    head = json.dumps({"emb": {"dtype": "F16", "shape": [1, 2, 2], "data_offsets": [0, 8]}}).encode()
-    return len(head).to_bytes(8, "little") + head + mark + rest
-
-
-FILES = {"NOTICE.txt": english.NOTICE.encode(), "config.json": b"{}", "model.safetensors": b"model", "tokenizer.json": b"[]",
-         "Curie.safetensors": voice(), "Darwin.safetensors": voice(rest=b"\7\6\5\0")}
+FILES = {"NOTICE.txt": b"terms", "config.json": b"{}", "model.safetensors": b"model", "tokenizer.json": b"[]",
+         "Curie.safetensors": b"curie", "Darwin.safetensors": b"darwin"}
 
 
 def pack(tmp_path, files, extra=None):
@@ -61,7 +58,7 @@ def home(tmp_path, monkeypatch):
 def publish(home, monkeypatch, files=FILES, extra=None):
     raw, data = pack(home, files, extra)
     monkeypatch.setattr(english, "PACK", data)
-    monkeypatch.setattr(english.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(raw))
+    monkeypatch.setattr(voice_files.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(raw))
 
 
 def test_nothing_is_offered_before_it_is_published(home):
@@ -76,18 +73,16 @@ def test_install_then_use(home, monkeypatch):
     path = english.install(cache)
     assert {p.name: p.read_bytes() for p in path.iterdir()} == FILES
     assert english.find("Darwin") == (path, path / "Darwin.safetensors") and english.find("Koch") is None
-    monkeypatch.setattr(english.urllib.request, "urlopen", None)
+    monkeypatch.setattr(voice_files.urllib.request, "urlopen", None)
     assert english.install(cache) == path  # Nothing is fetched again.
 
 
 @pytest.mark.parametrize("files, extra", [
     ({**FILES, "more.txt": b""}, None),
     ({k: v for k, v in FILES.items() if k != "Darwin.safetensors"}, None),
-    ({**FILES, "Darwin.safetensors": voice(mark=b"\4\3\2\1")}, None),
-    ({**FILES, "Curie.safetensors": voice(mark=bytes(4)), "Darwin.safetensors": voice(mark=bytes(4))}, None),
     (FILES, tarfile.TarInfo("../outside")),
     (FILES, tarfile.TarInfo("config.json")),
-], ids=["extra", "missing", "start mark", "no start mark", "outside", "twice"])
+], ids=["extra", "missing", "outside", "twice"])
 def test_a_wrong_archive_leaves_nothing(home, monkeypatch, files, extra):
     publish(home, monkeypatch, files, extra)
     with pytest.raises((ValueError, cache.UnsafeCache)):
@@ -100,7 +95,7 @@ def test_changed_files_are_not_used_until_they_are_installed_again(home, monkeyp
     publish(home, monkeypatch)
     path = english.install(cache)
     if change == "voice":
-        (path / "Darwin.safetensors").write_bytes(voice(rest=b"\0\0\0\1"))
+        (path / "Darwin.safetensors").write_bytes(b"another")
     elif change == "missing":
         (path / "Darwin.safetensors").unlink()
     else:
@@ -170,6 +165,20 @@ def sound(frames):
     return out.getvalue()
 
 
+def test_speech_does_not_wait_for_a_download(home, monkeypatch):
+    raw, data = pack(home, FILES)
+    monkeypatch.setattr(english, "PACK", data)
+
+    def fetch(*_, **__):
+        with cache.installation_lock():  # As speech does. This would never return if the download held the lock.
+            return io.BytesIO(raw)
+    monkeypatch.setattr(voice_files.urllib.request, "urlopen", fetch)
+    done = threading.Thread(target=english.install, args=(cache,), daemon=True)
+    done.start()
+    done.join(10)
+    assert not done.is_alive() and english.names() == ["Curie", "Darwin"] and not list(cache.ROOT.glob("*.partial"))
+
+
 @pytest.mark.parametrize("first, second", [("Japanese", "English"), ("English", "Japanese")])
 def test_each_language_is_downloaded_only_when_asked(home, monkeypatch, first, second):
     raw, data = pack(home, FILES)
@@ -181,7 +190,7 @@ def test_each_language_is_downloaded_only_when_asked(home, monkeypatch, first, s
     def fetch(url, **_):
         fetched.append(url)
         return io.BytesIO(online[url])
-    monkeypatch.setattr(english.urllib.request, "urlopen", fetch)
+    monkeypatch.setattr(voice_files.urllib.request, "urlopen", fetch)
     address = {"Japanese": JAPANESE["url"], "English": data["url"]}
     spoken = []
 
@@ -221,3 +230,13 @@ def test_each_language_is_downloaded_only_when_asked(home, monkeypatch, first, s
         with wave.open(io.BytesIO(await answer.read())) as wav:
             assert wav.getnframes() == 20 and spoken == list(japanese.SAMPLES.values())
     pages(home, scenario)
+
+
+def test_long_text_is_not_cut_inside_a_word():
+    text = "The second half of this sentence has no comma at all because it only lists " + "remaining sentences " * 12
+    parts = list(tts.sentences(text))
+    assert len(parts) > 1 and " ".join(parts) == text.strip() and all(len(p) <= 180 for p in parts)
+    listed = "One " * 30 + "two, " + "three " * 30
+    assert next(tts.sentences(listed)).endswith("two,")
+    japanese = "Mail の返事, " * 40
+    assert list(tts.sentences(japanese)) == [japanese[i:i + 180].strip() for i in range(0, len(japanese), 180)]
