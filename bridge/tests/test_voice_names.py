@@ -1,0 +1,155 @@
+import asyncio
+import json
+from pathlib import Path
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import voice_gateway  # noqa: E402
+import voice_names  # noqa: E402
+import voice_profiles  # noqa: E402
+
+LIVE = ["SunnyEuler", "QuietCurie", "MiniOpus", "MiniSonnet", "AshBell", "BlueBell", "AmberNoether", "web", "BuildRunner"]
+
+
+@pytest.mark.parametrize("heard, fixed", [
+    ("Sunny Euler に聞いて", "SunnyEuler に聞いて"),
+    ("SunnyEular に聞いて", "SunnyEuler に聞いて"),
+    ("サニーオイラーに聞いて", "SunnyEuler に聞いて".replace(" ", "")),
+    ("サニー・オイラに聞いて", "SunnyEulerに聞いて"),
+    ("クワイエットキュリーとミニオーパスに伝えて", "QuietCurieとMiniOpusに伝えて"),
+    ("ask MiniOps now", "ask MiniOpus now"),
+])
+def test_near_miss_becomes_the_live_name(heard, fixed):
+    text, changes = voice_names.correct(heard, LIVE)
+    assert text == fixed and changes
+    # Already correct text stays as it is.
+    assert voice_names.correct(text, LIVE) == (text, [])
+
+
+@pytest.mark.parametrize("text", [
+    "", "普通の日本語の文です。", "プロセスを確認して", "オーパスの新しい版",
+    "Mini Opus と Mini Sonnet を比べて", "ミニ オーパスを使って",  # The model, not the agent.
+    "open a shell", "the bluebells and a robot", "Props を渡す", "the terminal", "present",
+    "BuildRuner を実行", "web",  # Custom names are not in the tables.
+])
+def test_ordinary_text_is_untouched(text):
+    assert voice_names.correct(text, LIVE) == (text, [])
+
+
+def test_ambiguous_name_and_absent_agent_are_untouched():
+    text = "ロイヤルオイラーに聞いて"
+    assert voice_names.correct(text, ["RoyalEuler"])[0] == "RoyalEulerに聞いて"
+    assert voice_names.correct(text, ["RoyalEuler", "LoyalEuler"]) == (text, [])
+    assert voice_names.correct(text, []) == (text, [])
+    assert voice_names.correct(text, LIVE) == (text, [])
+
+
+def test_near_matches_edit_distance_one():
+    for a, b, expected in (("abc", "abc", True), ("abc", "abd", True), ("abc", "ab", True), ("bc", "abc", True),
+                           ("abc", "acb", False), ("abc", "a", False), ("abcd", "abxy", False)):
+        assert voice_names._near(a, b) is voice_names._near(b, a) is expected
+
+
+def text_event(**extra):
+    return {"generation": 0, "text": "サニーオイラーに聞いて", **extra}
+
+
+def test_gateway_never_waits_for_the_roster_and_expires_it(monkeypatch):
+    async def run():
+        release, calls = asyncio.Event(), []
+
+        async def live_names():
+            calls.append(1)
+            await release.wait()
+            return LIVE
+
+        gateway = voice_gateway.Gateway(None, None, live_names=live_names)
+        assert calls == []  # Nothing is fetched before voice is used.
+        for _ in range(50):
+            gateway.refresh_names()
+        await asyncio.sleep(0)
+        event = text_event()
+        started = time.monotonic()
+        gateway.correct_names(event)  # The first roster is still on its way.
+        assert time.monotonic() - started < .1
+        assert event == text_event() and calls == [1]
+        release.set()
+        await gateway._names_task
+        gateway.correct_names(event)
+        assert event["text"] == "SunnyEulerに聞いて"
+        gateway.refresh_names()
+        assert calls == [1]  # Still fresh.
+        gateway._names_at -= voice_gateway.NAMES_EXPIRE + 1
+        event = text_event()
+        gateway.correct_names(event)
+        assert event == text_event()
+
+    asyncio.run(run())
+
+
+def test_gateway_failure_passes_text_through(monkeypatch):
+    async def run():
+        async def broken():
+            raise OSError
+
+        gateway = voice_gateway.Gateway(None, None, live_names=broken)
+        gateway.refresh_names()
+        await gateway._names_task
+        event = text_event(capture="x")
+        gateway.correct_names(event)
+        assert event == text_event()
+        gateway.refresh_names()
+        assert gateway._names_task.done()  # A failure is not retried on every frame.
+
+        gateway._names, gateway._names_at = frozenset(LIVE), time.monotonic()
+        monkeypatch.setattr(voice_names, "correct", lambda *a: 1 / 0)
+        gateway.correct_names(event)
+        assert event == text_event()
+
+    asyncio.run(run())
+
+
+def test_capture_keeps_the_heard_text_beside_the_corrected_one(monkeypatch, tmp_path):
+    monkeypatch.setattr(voice_profiles, "ROOT", tmp_path)
+    capture = tmp_path / "capture"
+    capture.mkdir(mode=0o700)
+    stem = voice_profiles._save_capture(
+        bytes(640), "ja", 20, {}, "サニーオイラーに聞いて", engine="kanaria", profile="MLX")
+
+    async def run():
+        gateway = voice_gateway.Gateway(None, None)
+        gateway._names, gateway._names_at = frozenset(LIVE), time.monotonic()
+        event = text_event(capture=stem)
+        gateway.correct_names(event)
+        assert event == {"generation": 0, "text": "SunnyEulerに聞いて"}
+        await asyncio.gather(*gateway._annotations)
+
+    asyncio.run(run())
+    path = capture / f"{stem}.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    assert meta["text"] == "サニーオイラーに聞いて"
+    assert meta["corrected_text"] == "SunnyEulerに聞いて"
+    assert meta["corrected_names"] == [["サニーオイラー", "SunnyEuler"]]
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert sorted(p.suffix for p in capture.iterdir()) == [".json", ".wav"]
+    voice_profiles.annotate_capture("../escape", corrected_text="x")
+    voice_profiles.annotate_capture("20260101T000000_000000Z-1-000001", corrected_text="x")
+    assert len(list(capture.iterdir())) == 2
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_worker_names_its_capture_only_when_saved(monkeypatch, tmp_path, capsys, saved):
+    import io
+    from types import SimpleNamespace
+
+    def transcribe(pcm, language, voiced):
+        transcribe.capture = "stem" if saved else None
+        return "x"
+
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(bytes(4))))
+    voice_profiles._handle_turn(b"0 4 ja 20\n", transcribe)
+    event = json.loads(capsys.readouterr().out)
+    assert event == {"generation": 0, "text": "x", **({"capture": "stem"} if saved else {})}

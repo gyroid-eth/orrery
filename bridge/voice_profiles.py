@@ -277,8 +277,31 @@ def _save_capture(pcm, language, voiced, options, text, *, engine, profile, **ex
                     os.unlink(f"{old}{ext}", dir_fd=dir_fd)
                 except FileNotFoundError:
                     pass
+        return stem
     except OSError:
         return
+    finally:
+        os.close(dir_fd)
+
+
+def annotate_capture(stem, **extra):
+    """Add fields to a saved capture. The recognizer's own text stays in "text"."""
+    if not _CAPTURE_NAME.fullmatch(stem):
+        return
+    dir_fd = capture_dir()
+    if dir_fd is None:
+        return
+    name, staging = f"{stem}.json", f".{stem}.partial"
+    try:
+        with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd), "rb") as src:
+            meta = json.load(src)
+        _write_private(dir_fd, staging, json.dumps(meta | extra, ensure_ascii=False, indent=2).encode("utf-8"))
+        os.replace(staging, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except (OSError, ValueError, TypeError):
+        try:
+            os.unlink(staging, dir_fd=dir_fd)
+        except OSError:
+            pass
     finally:
         os.close(dir_fd)
 
@@ -494,6 +517,7 @@ def recognizer(profile, model_choice="auto"):
 
     def transcribe(pcm, language, voiced):
         nonlocal kanaria, recent
+        transcribe.capture = None
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
         if use_kanaria(profile, model_choice, language) and kanaria is not False:
             if not samples.any():
@@ -506,8 +530,9 @@ def recognizer(profile, model_choice="auto"):
                 # Missing, corrupt or failing Kanaria falls back to the profile's Whisper model.
                 kanaria = False
             else:
-                _save_capture(pcm, language, voiced, {"language": "ja", "initial_prompt": None},
-                              text, engine="kanaria", profile=profile)
+                transcribe.capture = _save_capture(
+                    pcm, language, voiced, {"language": "ja", "initial_prompt": None},
+                    text, engine="kanaria", profile=profile)
                 return text
         options = recognition_options(language, voiced)
         extra = {}
@@ -534,8 +559,9 @@ def recognizer(profile, model_choice="auto"):
                         segments, text, dropped = retry, retry_text, retry_dropped
                 elif not brief and text:
                     recent = detected
-        _save_capture(pcm, language, voiced, options, text, engine="whisper", profile=profile,
-                      dropped=dropped, segments=segments, **extra)
+        transcribe.capture = _save_capture(
+            pcm, language, voiced, options, text, engine="whisper", profile=profile,
+            dropped=dropped, segments=segments, **extra)
         return text
 
     def start_session():
@@ -739,7 +765,9 @@ def _verified_snapshot(profile):
 def _handle_turn(line, transcribe):
     generation, length, language, voiced = line.decode("ascii").split()
     pcm = sys.stdin.buffer.read(int(length))
-    emit(generation=int(generation), text=transcribe(pcm, language, int(voiced)))
+    text = transcribe(pcm, language, int(voiced))
+    capture = getattr(transcribe, "capture", None)
+    emit(generation=int(generation), text=text, **({"capture": capture} if capture else {}))
 
 
 def worker(profile, model_choice="auto"):
