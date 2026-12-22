@@ -178,6 +178,26 @@ def test_garbled_terms(text, fixed):
     assert voice_terms.spelled(text) == (fixed or text)
 
 
+@pytest.mark.parametrize("text, fixed", [
+    ("ホレリーの画面", "ORRERYの画面"), ("このホリリーとオレリを比べる", "このORRERYとORRERYを比べる"), ("オラリーで開く", "ORRERYで開く"),
+    ("オレリー・ルブランの絵", None), ("オレリーさんに会う", None), ("オレリアンの町", None), ("カオレリー", None),
+    ("オーラリーの服", None), ("ウェリーを待つ", None), ("オーレリーの歌", None),
+])
+def test_orrery(text, fixed):
+    assert voice_terms.spelled(text) == (fixed or text)
+
+
+@pytest.mark.parametrize("text, fixed", [
+    ("オーパス四十八で書く", "オーパス4.8で書く"), ("sonet 四十六", "sonet 4.6"), ("ソネット四十八から五十五に替える", "ソネット4.8から5.5に替える"),
+    ("Opus 56とハイク45", "Opus 5.6とハイク4.5"), ("opus56", "opus5.6"),
+    ("オーパス四十八回目", None), ("オーパスを四十八個", None), ("四十八のオーパス", None), ("オーパス五十", None),
+    ("オーパス百四十八", None), ("オーパス5.6", None), ("オーパス560", None), ("ハイク五十五六", None),
+    ("Opus 5.6と五十五人", None), ("駅まで五十六", None),
+])
+def test_model_versions(text, fixed):
+    assert voice_terms.spelled(text) == (fixed or text)
+
+
 def own(home, terms):
     path = home / ".orrery" / "voice_terms.json"
     path.write_text(json.dumps(terms))

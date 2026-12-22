@@ -144,8 +144,22 @@ _COSINE = re.compile("(?:[個古故固湖戸呼小子庫孤己誇虎鼓枯雇]|�
 _PROMPT_BOX = re.compile("(?<![ァ-ヺー])プロ(?:[ンム]プ[タト]?|ム[タト]|ンタ)ボックス")
 _DICTATION = re.compile("(?:ディキテー?|デクテー?|ディクテ)ション")
 
+# How Kanaria writes ORRERY. オーラリー is a brand, オーレリー is a person and
+# ウェリー ends other words, so they stay. So does a name such as オレリー・ルブラン.
+_ORRERY = re.compile("(?<![ァ-ヺー])(?:ホレリー|ホリリー|オレリー?|オラリー)(?!さん|氏|[ァ-ヺー・])")
+# The version after a model: オーパス四十八 is Opus 4.8. A counter after the
+# number, as in 四十八回, makes it an ordinary number.
+_TENS = "(?:[三四五六七八九]十[一二三四五六七八九]|(?<![0-9])[3-9][1-9](?![0-9.,]))(?![〇一二三四五六七八九十百千万億個回人本件枚台番度点分秒時日月年円歳行文字%])"
+_VERSIONS = re.compile(f"(?:オーパス|ソネット|ハイク|フェイブル|Opus|Sonn?et|Haiku|Fable) ?{_TENS}(?:(?:から|より|と|か|や){_TENS})*", re.IGNORECASE)
+
+
+def _version(match):
+    tens, ones = (str(_DIGIT[char]) if char in _DIGIT else char for char in match.group().replace("十", ""))
+    return f"{tens}.{ones}"
+
 
 def spelled(text):
     """Write acronyms that Kanaria spelled out in katakana, and terms that it garbled."""
     text = _DICTATION.sub("ディクテーション", _PROMPT_BOX.sub("プロンプトボックス", text))
+    text = _VERSIONS.sub(lambda match: re.sub(_TENS, _version, match.group()), _ORRERY.sub("ORRERY", text))
     return _COSINE.sub("コサイン", _SPELLED.sub(lambda match: SPELLED[match.group()], text))

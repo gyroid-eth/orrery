@@ -64,6 +64,8 @@ KATAKANA_WORDS = """
 _ENDS_IN_O = tuple("オコソトノホモヨロヲゴゾドボポョ")
 _TOKEN = re.compile(r"[A-Za-z]+|[ァ-ヴー]+")
 _GAP = re.compile(r"[ \u3000・]?")
+# Kanaria hears the レーウェン of レーウェンフック as れいてん and writes 0点.
+_ZERO_POINT = "[ \u3000・]?(?:[0０零〇]|ゼロ|レイ)点フック"
 _SEPARATOR = re.compile(r"[ \u3000・]")
 
 
@@ -237,6 +239,13 @@ def correct(text, names):
                 break
             spans.append((start, tokens[j][1]))
     changes = []
+    for first, readings in FIRST.items():
+        # "0点フック" alone may be anything. After the first half of one live name it is that name.
+        found = {name for name in names if name.endswith("Leeuwenhoek") and (parts := _parts(name))
+                 and set(FIRST[parts[0]]) & set(readings)}
+        if len(found) == 1 and first + "Leeuwenhoek" in found:
+            pattern = f"(?<![ァ-ヴー])(?:{'|'.join(readings)}){_ZERO_POINT}(?![ァ-ヴー])"
+            changes += [(*match.span(), *found) for match in re.finditer(pattern, text)]
     # Longest first, so a whole name wins over one of its parts.
     for start, end in sorted(spans, key=lambda span: span[0] - span[1]):
         if all(end <= a or start >= b for a, b, _ in changes):
