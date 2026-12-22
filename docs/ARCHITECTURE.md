@@ -60,6 +60,14 @@ browser が session を選ぶまで pane attach は遅延します。recorder co
 | `GET /telemetry/clipboard/files`・`POST /telemetry/clipboard/attachments`・`POST /telemetry/prompt-attachment` | クリップボード・プロンプト添付ファイル |
 | `GET /telemetry/context-rotation/preview` | Context rotation dry run の引継ぎスナップショット |
 | `GET` / `PUT /telemetry/mobile`・`/telemetry/protected-folders/*` | スマホ設定（`agentstack-mobile`）と保護フォルダー設定 |
+| `GET /voice/status` | loopback の Peer Mail bridge からのみ受け付ける音声導入状態の WebSocket 応答（`X-Orrery-Voice: 1` と `Sec-WebSocket-Protocol` 必須、`allow_head=False`。peer 中継は `GET /telemetry/peer-relay/{machine}/voice/{action}`、`action` は `ws` または `status`） |
+| `POST /voice/session` | `/voice/ws` 用の単回利用 ticket を発行（strict same-origin、TTL 15 秒、上限 32 件、`Cache-Control: no-store`） |
+| `GET /voice/ws` | 音声セッション WebSocket（同一オリジンは ticket 認証、loopback の Peer Mail bridge からは `X-Orrery-Voice: 1` と `Sec-WebSocket-Protocol` 認証） |
+| `POST /telemetry/sticker/display` | ORRERY Mail から届く HMAC-SHA256 署名付き付箋表示・probe・close（`sticker-sync-v1`）を検証し、登録済み desktop main window へ `/ws` 経由で配信（loopback・非ブラウザ限定） |
+| `POST /telemetry/sticker/main-token` | desktop main window の `sticker-register` WS ハンドシェイク用トークンを発行（TTL 60 秒、上限 8 件、loopback・非ブラウザ限定） |
+| `POST /telemetry/sticker/sync` *(外向き: Mail 側 route)* | `orrery_backend.py` がホストする route ではなく、`_mail_sync()` が WS `/ws` の `sticker-sync`（返信・閉じる操作）を HMAC-SHA256 署名付きでローカル ORRERY Mail（既定 `http://127.0.0.1:18765/telemetry/sticker/sync`、`AGENTSTACK_MCP_URL` / `MCP_URL` / `env.sh` 準拠）へ送信 |
+| `GET /sticker-win/{tail:.*}` | Windows WebView 付箋用 `app/sticker-win/` 配下の静的ファイル配信（symlink・traversal・バックスラッシュ拒否、空または末尾 `/` は `index.html`） |
+| `POST /_mobile/terminal/{operation}` | `orrery-mobile-pane-v1` の有限 loopback 契約（`bridge/mobile_input.py`。router 登録は `*` だが `admitted()` が `127.0.0.1`・`POST`・厳密な `Host`/`Origin`/`X-ORRERY-Mobile-Contract`/`Content-Type: application/json`・転送ヘッダー無しを強制）。`{operation}` は `capability` / `targets` / `preview` / `prepare` / `commit` / `cancel` / `status` / `image` / `file` / `session` / `keys` / `interrupt` / `queue` |
 | `* /network` | ORRERY Telemetry dashboard root embed |
 | `* /network/<tail>` | ORRERY Telemetry dashboard root 配下の passthrough |
 | `* /api/<tail>` | ORRERY Telemetry API passthrough |

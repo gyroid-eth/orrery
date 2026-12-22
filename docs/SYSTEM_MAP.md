@@ -63,8 +63,9 @@ flowchart LR
 | **`18766`** | `peer_mail_https.py` | `orrery-telemetry` | マシン間 Peer Mail mTLS 受信（明示 IP: Tailscale / LAN / `127.0.0.1`） |
 | **`8781`** | `dashboard/mobile_relay.py` | `orrery-telemetry` | スマホ向けリレー（Tailscale Serve `:9443` の裏。`:8770` と `:8791` へ振り分け） |
 | **`9443`** | Tailscale Serve（外部前段） | 運用設定 | スマホブラウザ向け HTTPS 終端（`https://<host>.ts.net:9443` → `127.0.0.1:8781`） |
-| **`8792`** | `integrations/chatgpt_mcp` | `orrery-telemetry` | ChatGPT read-only / bundled / OpenAI `dot` / Meta `Muse` MCP サーバー |
-| *(旧/非本番)* | `8765` / `8780` / `8803` | 両 repo | `8765`: 旧 Mail 衝突ガード専用、`8780`: 非推奨単体 `control_server.py`、`8803`: CI モック |
+| **`8792`** | `integrations/chatgpt_mcp` (`server.py`, `DEFAULT_PORT = 8792`) | `orrery-telemetry` | ChatGPT read-only / bundled / OpenAI `dot` / Meta `Muse` MCP サーバー |
+| **`8765`** | `agentstack_mail` (既存導入) | `orrery-telemetry` | 新規導入は `18765` が既定。既存導入は明示的な `8765`（例: `http://127.0.0.1:8765/mcp`）で継続稼働 |
+| *(CI / テスト)* | `8780` / `8803` | `orrery` | `8780`: `bridge/control_server.py` 単体 CLI（CI `bridge-e2e` の `bridge/tests/e2e_bridge.py` が現役使用）、`8803`: CI モック |
 
 ---
 
@@ -281,7 +282,8 @@ sequenceDiagram
    - `dashboard/server.py:206` と `dashboard/graph_data.py:34` の `_listener_mail_db()`（処理自体も重複）が、`AGENTSTACK_MCP_URL` にポート未指定の場合のフォールバックに旧 `8765` を残している（既定 URL 文字列自体は `:18765` を含むため通常は発動しないが、`contract.py:212-217` では `8765` フォールバック禁止と明記）。
    - `docs/dot-commander.en.md:58`・`docs/muse-connector.en.md:60` は live ポート群（`8765`, `8770`, `8781`, `8791`, `18765`）との衝突回避を正しく案内し例として `8793` を使うが、各ポートの所有者や `server.py:23` の `DEFAULT_PORT = 8792` の記載がなく初見では迷いやすい。
    - サービス名が Mail は `org.orrery.mail`（macOS）/ `agentstack-mail.service`（Linux）、Dashboard と Mobile Relay は `org.agentstack.*` と混在。
-8. **未使用・試作名残の候補（存廃判断待ち）**:
-   - `orrery`: `bridge/control_server.py` の非推奨な単体 `:8780` CLI エントリポイント（`DEFAULT_PORT = 8780`、モジュール本体は `orrery_backend.py` から現役 import 中）、ルートの静的プロトタイプ `index.html`。
-   - `orrery-telemetry`: `fresh_client_dir`（`integrations/hermes/thin_config.py:290,366`）で実質無効化された `integrations/hermes/telegram/`、テスト・内部参照のみの `storage_origin_*.py`・`namespace_{contract,delivery,migration}.py`、現行 legacy hooks・既定プロキシには接続されていない候補アダプタ `reservation_clients.py`（`integrations/codex_app/src/agentstack_codex_app/mcp_server.py:199`・`hooks/reservation-common.sh:114` から遅延参照）、`packages/agentstack_mail/src/agentstack_mail/schema_contract.py`（`:84,300,305`）の削除済み fixture 参照ヘルパー、`scripts/windows/codex_launcher.py:642-675`（`AGENTSTACK_CLIENT_CONFIG`）と `scripts/dashboard-demo.py:996,1004`（`AGENTSTACK_CLIENT_CONFIG`・`AGENTSTACK_GLOBAL_SERVER_CONFIG`・`AGENTSTACK_RUNTIME_MODE`）の旧環境変数参照。
-9. **2 リポジトリ間のドキュメントドリフト**: `orrery/docs/ARCHITECTURE.md` の route 表に稼働中の `/voice/*`・`/telemetry/sticker/*`・`/sticker-win/*`・`/_mobile/terminal/*` が未記載。`orrery-telemetry/docs/` には 18 対（36 ファイル）のリダイレクトスタブと 8 件の JA のみ文書が残存（うち `docs/local-http-security.md:5` にも旧 `global mode` の文言が残る）。
+8. **現役確認済みと未使用・試作名残の候補（存廃判断待ち）**:
+   - `orrery`（現役・保持確認済み）: `bridge/control_server.py` の単体 `:8780` CLI（`DEFAULT_PORT = 8780`）は CI `bridge-e2e` の `bridge/tests/e2e_bridge.py` で現役使用中（モジュール本体も `orrery_backend.py` から import 中。保持・文書化済み）。ルート `index.html` も現役・保持確認済み（未使用の残骸ではない）。
+   - `orrery-telemetry`（現役・保持確認済み）: `integrations/hermes/telegram/`、`packages/agentstack_mail/src/agentstack_mail/schema_contract.py`、`bin/lib/instruction_templates.json` は現役・保持確認済み（未使用の残骸ではない）。
+   - `orrery-telemetry`（存廃判断待ち）: テスト・内部参照のみの `storage_origin_*.py`・`namespace_{contract,delivery,migration}.py`、現行 legacy hooks・既定プロキシには接続されていない候補アダプタ `reservation_clients.py`（`integrations/codex_app/src/agentstack_codex_app/mcp_server.py:199`・`hooks/reservation-common.sh:114` から遅延参照）、`scripts/windows/codex_launcher.py:642-675`（`AGENTSTACK_CLIENT_CONFIG`）と `scripts/dashboard-demo.py:996,1004`（`AGENTSTACK_CLIENT_CONFIG`・`AGENTSTACK_GLOBAL_SERVER_CONFIG`・`AGENTSTACK_RUNTIME_MODE`）の旧環境変数参照。
+9. **2 リポジトリ間のドキュメントドリフト**: `orrery/docs/ARCHITECTURE.md`（および `en/ARCHITECTURE.md`）の route 表は稼働中の `/voice/*`・`/telemetry/sticker/*`・`/sticker-win/*`・`/_mobile/terminal/*` と同期済み。`orrery-telemetry/docs/` には 18 対（36 ファイル）のリダイレクトスタブと 8 件の JA のみ文書が残存（うち `docs/local-http-security.md:5` にも旧 `global mode` の文言が残る）。

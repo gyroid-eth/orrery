@@ -3,6 +3,7 @@
 The original standalone PTY and control-mode browser prototypes have been
 retired in favor of the unified backend and cockpit. `control_server.py`
 remains as the shared tmux control plumbing used by the backend and v1 smoke test.
+Its standalone CLI startup (`:8780`) is used by e2e tests (`bridge/tests/e2e_bridge.py`), while the production cockpit imports `control_server` as a library from `orrery_backend.py`.
 
 The normal-screen terminal has a visible, draggable native scrollbar on
 `.xterm-viewport`. Its thumb reflects that viewport's available scrollback
