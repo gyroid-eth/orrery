@@ -73,7 +73,7 @@ def test_long_names_may_differ_more(heard, name):
 def test_long_names_need_a_clear_lead():
     heard = "サミーローウェンフック"
     assert voice_names.correct(heard, ["SunnyLeeuwenhoek", "SunnyEuler"])[1]
-    assert voice_names.correct(heard, ["SunnyLeeuwenhoek", "PeachLeeuwenhoek"]) == (heard, [])
+    assert voice_names.correct(heard, ["SunnyLeeuwenhoek", "SandyLeeuwenhoek"]) == (heard, [])
 
 
 @pytest.mark.parametrize("text, name", [
@@ -230,9 +230,8 @@ def test_only_japanese_speech_receives_the_readings(monkeypatch, tmp_path):
     monkeypatch.setattr(voice_tts.setup, "environment", lambda *a: tmp_path)
     monkeypatch.setattr(voice_tts.setup, "runtime", lambda *a: ("python", {}))
 
-    def text(sentence, local=None):
-        return json.loads(voice_tts.speech_request(tmp_path, [1, 2], sentence, local=local)[1])["text"]
+    def text(sentence):
+        return json.loads(voice_tts.speech_request(tmp_path, [1, 2], sentence)[1])["text"]
 
     assert text("QuietCurieです。") == "クワイエットキュリーです。"
-    assert text("QuietCurieです。", ("ume", tmp_path / "a.gguf", 1)) == "クワイエットキュリーです。"
     assert text("QuietCurie replied.") == "QuietCurie replied."

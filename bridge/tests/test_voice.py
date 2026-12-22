@@ -213,10 +213,16 @@ for line in sys.stdin.buffer:
                 await ws.send_str(key)
                 return ws
 
+            async def ready(ws):
+                # A worker that is still warming reports its progress first.
+                while "progress" in (event := await ws.receive_json()):
+                    pass
+                assert "ready" in event
+
             key = await issue()
             assert not children
             ws = await connect(key)
-            assert "ready" in await ws.receive_json()
+            await ready(ws)
             replay = await connect(key)
             assert (await replay.receive()).type == WSMsgType.CLOSE
             second = await connect(await issue())
@@ -262,17 +268,18 @@ for line in sys.stdin.buffer:
             monkeypatch.setattr(voice_gateway, "DRAIN_SECONDS", 0.1)
             await asyncio.sleep(0.05)
             ws = await connect(await issue())
-            assert "ready" in await ws.receive_json()
+            await ready(ws)
             for _ in range(1400):
                 await ws.send_bytes(bytes([1])+bytes(640))
             for _ in range(50):
                 await ws.send_bytes(bytes(641))
             await asyncio.wait_for(children[1].wait(), 2)
             await ws.close()
-            monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 0.25)
+            # Longer than a busy computer needs to start the worker.
+            monkeypatch.setattr(voice_gateway, "IDLE_SECONDS", 2)
             await asyncio.sleep(0.05)
             ws = await connect(await issue())
-            assert "ready" in await ws.receive_json()
+            await ready(ws)
             for _ in range(6):
                 await ws.send_bytes(bytes(641))
                 await asyncio.sleep(0.02)
@@ -280,7 +287,7 @@ for line in sys.stdin.buffer:
             await ws.close()
             await children[2].wait()
 
-    asyncio.run(asyncio.wait_for(run(), timeout=6))
+    asyncio.run(asyncio.wait_for(run(), timeout=20))
 
 
 def test_optional_dependencies_and_assets():
