@@ -140,7 +140,12 @@ _SPELLED = re.compile(
 # No word that ends in こさい comes before 類似度, so this needs no second listen.
 _COSINE = re.compile("(?:[個古故固湖戸呼小子庫孤己誇虎鼓枯雇]|コ)(?:[才歳際最催祭再細菜妻采彩済裁載西斎災砕栽採債宰]|サイ)ン?(?=類似度)")
 
+# These are no words themselves. プロントボックス could be a name, so it stays.
+_PROMPT_BOX = re.compile("(?<![ァ-ヺー])プロ(?:[ンム]プ[タト]?|ム[タト]|ンタ)ボックス")
+_DICTATION = re.compile("(?:ディキテー?|デクテー?|ディクテ)ション")
+
 
 def spelled(text):
-    """Write acronyms that Kanaria spelled out in katakana, and コサイン類似度."""
+    """Write acronyms that Kanaria spelled out in katakana, and terms that it garbled."""
+    text = _DICTATION.sub("ディクテーション", _PROMPT_BOX.sub("プロンプトボックス", text))
     return _COSINE.sub("コサイン", _SPELLED.sub(lambda match: SPELLED[match.group()], text))

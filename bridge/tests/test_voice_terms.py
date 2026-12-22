@@ -167,6 +167,17 @@ def test_cosine_similarity(text, fixed):
     assert voice_terms.spelled(text) == (fixed or text)
 
 
+@pytest.mark.parametrize("text, fixed", [
+    ("プロムタボックスを広げる", "プロンプトボックスを広げる"), ("青いプロンプボックス", "青いプロンプトボックス"),
+    ("プロンプトボックスとプロムトボックス", "プロンプトボックスとプロンプトボックス"),
+    ("プロントボックスを買う", None), ("プロムのボックス席", None), ("プロンプトとボックス", None), ("プロのボックス", None),
+    ("音声ディキテーションを開く", "音声ディクテーションを開く"), ("ディクテションとデクテーション", "ディクテーションとディクテーション"),
+    ("ディクテーション", None), ("インディケーション", None), ("アディクション", None), ("デコレーション", None),
+])
+def test_garbled_terms(text, fixed):
+    assert voice_terms.spelled(text) == (fixed or text)
+
+
 def own(home, terms):
     path = home / ".orrery" / "voice_terms.json"
     path.write_text(json.dumps(terms))
