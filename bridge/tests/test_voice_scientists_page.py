@@ -5,8 +5,15 @@ import pytest
 
 from test_conversation_review_regressions import cockpit, open_agents_fixture  # noqa: F401
 
-STATUS = {"available": True, "installed": True, "size": 3_107_872, "version": "7", "source": "https://example.invalid/voices",
-          "voices": ["Curie", "Darwin"], "notice": "These voices are invented.", "path": "/fixture"}
+def offer(language, installed, size):
+    return {"language": language, "installed": installed, "count": 2, "size": size, "version": "7",
+            "source": "https://example.invalid/" + language}
+
+
+STATUS = {"languages": [offer("Japanese", True, 3_107_872), offer("English", False, 42_342_400)],
+          "voices": ["Curie", "Darwin"], "ready": ["Curie", "Darwin"], "notice": "These voices are invented."}
+NOTHING = dict(STATUS, ready=[], languages=[dict(o, installed=False) for o in STATUS["languages"]])
+LINE = "document.querySelector('[data-language=%s]')"
 CLICK = "document.querySelector('#scientistFaces [data-name=%s]').click()"
 
 
@@ -28,7 +35,8 @@ def open_voice(cockpit, status=STATUS):
       asked.push([action,JSON.parse(options.body)]);
       if(action==='/install'){
         if(installAnswer!==200)return Response.json({error:'Not installed. Your agents keep their usual voices.'},{status:installAnswer});
-        offered={...offered,installed:true};return Response.json(offered);
+        const {language}=JSON.parse(options.body);
+        offered={...offered,ready:offered.voices,languages:offered.languages.map(o=>o.language===language?{...o,installed:true}:o)};return Response.json(offered);
       }
       return sampleAnswer===200?new Response(new ArrayBuffer(8)):Response.json({error:'Could not play this voice'},{status:sampleAnswer});
     };
@@ -39,7 +47,7 @@ def open_voice(cockpit, status=STATUS):
 def test_hear_a_voice_and_give_it_to_an_agent(cockpit):  # noqa: F811
     js, wait = open_voice(cockpit)
     wait("!scientistBody.hidden")
-    assert "2 voices, 3.1 MB, version 7." in js("scientistHelp.textContent")
+    assert "2 voices, 3.1 MB, version 7." in js(LINE % "Japanese" + ".textContent")
     assert js("document.querySelectorAll('#scientistFaces button').length") == 50
     assert js("document.querySelectorAll('#scientistFaces button:not([data-silent])').length") == 2
     js(CLICK % "Darwin")
@@ -85,24 +93,27 @@ def test_hear_a_voice_and_give_it_to_an_agent(cockpit):  # noqa: F811
     assert js("!scientistBody.hidden&&!OrreryVoices.off()") and js("asked.length") == before
 
 
-def test_install_failure_then_success(cockpit):  # noqa: F811
-    js, wait = open_voice(cockpit, dict(STATUS, installed=False))
+def test_each_language_has_its_own_download(cockpit):  # noqa: F811
+    js, wait = open_voice(cockpit, NOTHING)
     wait("!scientistRow.hidden")
-    assert js("!scientistVoices.checked&&scientistBody.hidden")
-    assert "downloads them from https://example.invalid/voices" in js("scientistHelp.textContent")
-    js("installAnswer=502;scientistVoices.click()")
-    wait("scientistStatus.textContent.startsWith('Not installed')")
-    assert js("!scientistVoices.checked&&!scientistVoices.disabled&&scientistBody.hidden")
-    js("installAnswer=200;scientistVoices.click()")
+    assert js("!scientistVoices.checked&&scientistVoices.disabled&&scientistBody.hidden")
+    text = js(LINE % "English" + ".textContent")
+    assert "42.3 MB" in text and "https://example.invalid/English" in text
+    js("installAnswer=502;" + LINE % "English" + ".querySelector('button').click()")
+    wait(LINE % "English" + ".textContent.includes('Not installed')")
+    assert js("scientistVoices.disabled&&scientistBody.hidden") and "3.1 MB" in js(LINE % "Japanese" + ".textContent")
+    js("installAnswer=200;" + LINE % "English" + ".querySelector('button').click()")
     wait("!scientistBody.hidden")
-    assert js("scientistVoices.checked&&scientistStatus.textContent===''")
+    assert js("asked") == [["/install", {"language": "English"}]] * 2
+    assert js("scientistVoices.checked") and js("!" + LINE % "English" + ".querySelector('button')")
+    assert js("Boolean(" + LINE % "Japanese" + ".querySelector('button'))")
     js("sampleAnswer=502;" + CLICK % "Curie")
     wait("scientistStatus.textContent==='Could not play this voice'")
     assert not js("scientistPlay.hasAttribute('data-playing')||sounds.length")
 
 
 def test_nothing_is_offered_without_a_model(cockpit):  # noqa: F811
-    js, wait = open_voice(cockpit, {"available": False, "installed": False, "notice": ""})
+    js, wait = open_voice(cockpit, {"languages": [], "voices": [], "ready": [], "notice": ""})
     wait("scientistRow.hidden")
     assert js("scientistBody.hidden&&scientistRow.offsetHeight===0")
 

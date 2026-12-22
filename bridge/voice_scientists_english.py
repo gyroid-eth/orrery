@@ -25,13 +25,15 @@ USER_FILE = Path("~/.orrery/voice_scientists_english.json")
 MAX_BYTES = 128_000_000
 MODEL_FILES = ("NOTICE.txt", "config.json", "model.safetensors", "tokenizer.json")
 # NOTICE.txt in the archive. It stays beside the installed model.
-NOTICE = """\
+INVENTED = """\
 この音声はQwen3-TTSで作った架空の合成音声をもとにしています。実在の科学者の声を再現したものではなく、
 本人や遺族、関係者の承認や推薦を示すものでもありません。
 
 These voices are invented. They were made from synthetic speech by Qwen3-TTS. They do not reproduce the
 voices of the real scientists. No endorsement by the scientists, their families or estates is implied.
 
+"""
+SOURCES = """\
 The speech model is english_18m_2026-10 from Pocket TTS by Kyutai (https://huggingface.co/kyutai/pocket-tts,
 revision 64d365c78d353ddeadadf12dd2a2baaeeb7ae602), licensed under CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/). It comes without warranties. Kyutai does not endorse ORRERY.
@@ -47,6 +49,7 @@ Training data: Kyutai says that it trained its small models on HiFi-TTS-2, publi
 (https://kyutai.org/blog/2026-10-20-pocket-tts-small). ORRERY has not confirmed the data behind the larger
 model that taught them, or behind the audio codec.
 """
+NOTICE = INVENTED + SOURCES
 _checked = {}
 
 # The model reads digits wrongly ("250" as "twenty fifty"), but reads words well.
@@ -225,18 +228,26 @@ def install(cache):
         return installed(cache, data)
 
 
-def find(scientist):
-    """The model folder and the voice file, or None."""
+def _usable():
     import voice_profiles as cache
     try:
         data = pack()
-        if not data or scientist not in data["voices"]:
-            return None
-        path = installed(cache, data)
-        return path and (path, path / f"{scientist}.safetensors")
+        path = data and installed(cache, data)
+        return (path, data["voices"]) if path else (None, [])
     except Exception as error:
         print(f"voice: the English scientist voices are not used: {type(error).__name__}", file=sys.stderr)
-        return None
+        return None, []
+
+
+def names():
+    """Scientists that have an English voice on this machine now."""
+    return sorted(_usable()[1])
+
+
+def find(scientist):
+    """The model folder and the voice file, or None."""
+    path, voices = _usable()
+    return (path, path / f"{scientist}.safetensors") if scientist in voices else None
 
 
 if __name__ == "__main__":

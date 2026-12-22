@@ -5,11 +5,14 @@ import json
 from pathlib import Path
 import sys
 import tarfile
+import wave
 
 import pytest
+from test_voice_scientists import PACK as JAPANESE, MODEL, pages
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import voice_profiles as cache  # noqa: E402
+import voice_scientists as japanese  # noqa: E402
 import voice_scientists_english as english  # noqa: E402
 import voice_tts as tts  # noqa: E402
 
@@ -157,3 +160,64 @@ def test_long_sentences_are_read_in_parts():
     assert sizes("word " * 40) == [40] and sizes("word " * 41) == [20, 21]
     assert sizes("word " * 24 + "word, " + "word " * 30) == [25, 30]  # At the comma near the middle.
     assert max(sizes("word " * 300)) <= 40 and max(sizes("a, " * 41 + "b " * 90)) <= 40
+
+
+def sound(frames):
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setparams((1, 2, 24000, 0, "NONE", ""))
+        wav.writeframes(b"\1\0" * frames)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("first, second", [("Japanese", "English"), ("English", "Japanese")])
+def test_each_language_is_downloaded_only_when_asked(home, monkeypatch, first, second):
+    raw, data = pack(home, FILES)
+    monkeypatch.setattr(english, "PACK", data)
+    monkeypatch.setattr(japanese, "PACK", JAPANESE)
+    monkeypatch.setattr(japanese, "_checked", {})
+    fetched, online = [], {data["url"]: raw, JAPANESE["url"]: MODEL}
+
+    def fetch(url, **_):
+        fetched.append(url)
+        return io.BytesIO(online[url])
+    monkeypatch.setattr(english.urllib.request, "urlopen", fetch)
+    address = {"Japanese": JAPANESE["url"], "English": data["url"]}
+    spoken = []
+
+    async def worker(cwd, args, body):
+        spoken.append(json.loads(body)["text"])
+        return sound(10)
+    monkeypatch.setattr(tts, "prepare", lambda *_: [1, 2])
+    monkeypatch.setattr(tts, "speech_snapshot", lambda root, english=True: [1, 2] if english else [1])
+    monkeypatch.setattr(tts.setup, "environment", lambda *_: home)
+    monkeypatch.setattr(tts.setup, "runtime", lambda *_: ("python", {}))
+    monkeypatch.setattr(tts, "run_worker", worker)
+
+    async def scenario(client):
+        async def ready():
+            state = await (await client.get("/voice/scientists")).json()
+            return [offer["language"] for offer in state["languages"] if offer["installed"]], state["ready"]
+        everyone = ["Curie", "Darwin"]
+        for body in ({}, [], {"language": "French"}, {"language": []}):
+            assert (await client.post("/voice/scientists/install", json=body)).status == 400
+        assert await ready() == ([], []) and fetched == []
+        assert (await client.post("/voice/scientists/install", json={"language": first})).status == 200
+        # An update, the settings page, a sample and a reply all leave the other language where it is.
+        assert await ready() == ([first], everyone) and japanese.speakers() == everyone
+        assert (await client.post("/voice/scientists/sample", json={"name": "Darwin"})).status == 200
+        assert spoken == [japanese.SAMPLES[first]]
+        assert {"Japanese": japanese, "English": english}[second].find("Darwin") is None
+        assert fetched == [address[first]]
+        good = online[address[second]]
+        online[address[second]] = b"wrong"
+        assert (await client.post("/voice/scientists/install", json={"language": second})).status == 502
+        assert await ready() == ([first], everyone)
+        online[address[second]] = good
+        assert (await client.post("/voice/scientists/install", json={"language": second})).status == 200
+        assert await ready() == (["Japanese", "English"], everyone)
+        spoken.clear()
+        answer = await client.post("/voice/scientists/sample", json={"name": "Darwin"})
+        with wave.open(io.BytesIO(await answer.read())) as wav:
+            assert wav.getnframes() == 20 and spoken == list(japanese.SAMPLES.values())
+    pages(home, scenario)

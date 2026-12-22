@@ -1876,6 +1876,15 @@
   .settings-select:focus-visible{border-color:rgb(var(--theme-accent-rgb) / .45);outline:none}
   .settings-select:disabled{opacity:.45;cursor:not-allowed}
   #voiceMachine,#voiceModel{flex-shrink:0;max-width:50%}
+  .scientist-language{display:flex;align-items:center;gap:12px;padding:6px 0;font-size:11.5px}
+  .scientist-language>span{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+  .scientist-language .settings-help{display:block}
+  .scientist-language button{flex:none;display:grid;place-items:center;width:34px;height:34px;padding:0;border:1px solid var(--hair);border-radius:8px;background:none;color:var(--amber);cursor:pointer}
+  .scientist-language button:hover{background:var(--hair-2)}
+  .scientist-language button:focus-visible{outline:1px solid var(--amber);outline-offset:1px}
+  .scientist-language button:disabled{opacity:.45;cursor:progress}
+  .scientist-language svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .scientist-language>svg{margin:0 7px;color:var(--ink-dim)}
   #scientistFaces{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:3px}
   #scientistFaces button{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:4px 0 3px;
     border:1px solid transparent;border-radius:7px;background:none;color:var(--ink-dim);font:inherit;font-size:9px;cursor:pointer}
@@ -2884,6 +2893,7 @@
           </span>
           <span class="settings-switch"><input id="scientistVoices" type="checkbox"></span>
         </label>
+        <div id="scientistLanguages"></div>
         <div id="scientistBody" hidden>
           <div id="scientistFaces" role="group" aria-label="Scientist voices"></div>
           <div id="scientistNow" hidden>

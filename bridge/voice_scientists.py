@@ -1,10 +1,11 @@
-"""Optional Japanese voices for agents named after scientists.
+"""Optional Japanese voices for agents named after scientists, and the settings page for every language.
 
 One small model holds all of them. Without it, or when anything about it is
 wrong, every agent keeps the voice it always had.
 """
 import asyncio
 from contextlib import suppress
+import io
 import json
 import os
 from pathlib import Path
@@ -13,8 +14,10 @@ import shutil
 import sys
 import tempfile
 import urllib.request
+import wave
 
 import voice_files
+import voice_scientists_english as english
 
 try:
     from aiohttp import web
@@ -160,8 +163,13 @@ def _usable():
 
 
 def names():
-    """Scientists that have a voice on this machine now."""
+    """Scientists that have a Japanese voice on this machine now."""
     return sorted(_usable()[1])
+
+
+def speakers():
+    """Scientists that have a voice in any language on this machine now."""
+    return sorted({*names(), *english.names()})
 
 
 def find(scientist):
@@ -172,26 +180,46 @@ def find(scientist):
 
 def status():
     """What the settings page shows. A broken pack is the same as none."""
-    try:
-        data = pack()
-    except Exception as error:
-        print(f"voice: the scientist voices are not offered: {type(error).__name__}", file=sys.stderr)
-        data = None
-    result = {"available": bool(data), "installed": bool(names()), "notice": NOTICE}
-    if data:
-        result.update(size=data["size"], version=data.get("version", ""), voices=sorted(data["voices"]),
-                      source=data.get("url") or "A model file on this machine")
-    return result
+    offers, voices, notice = [], set(), NOTICE
+    for language, module in LANGUAGES.items():
+        try:
+            data = module.pack()
+        except Exception as error:
+            print(f"voice: the {language} scientist voices are not offered: {type(error).__name__}", file=sys.stderr)
+            continue
+        if data:
+            voices.update(data["voices"])
+            offers.append({"language": language, "installed": bool(module.names()), "count": len(data["voices"]),
+                           "size": data["size"], "version": data.get("version", ""),
+                           "source": data.get("url") or "A model file on this machine"})
+            if module is english:
+                notice += "\nEnglish\n" + english.SOURCES
+    return {"languages": offers, "voices": sorted(voices), "ready": speakers(), "notice": notice}
 
 
-SAMPLE = "作業が終わりました。次は何をしましょうか。"
+LANGUAGES = {"Japanese": sys.modules[__name__], "English": english}
+SAMPLES = {"Japanese": "作業が終わりました。次は何をしましょうか。", "English": "The work is done. What should I do next?"}
+
+
+def _joined(sounds):
+    """One sound after another."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as joined:
+        for sound in sounds:
+            with wave.open(io.BytesIO(sound)) as part:
+                if not joined.getnframes():
+                    joined.setparams(part.getparams())
+                elif part.getframerate() != joined.getframerate():
+                    raise ValueError("The languages use different rates")
+                joined.writeframes(part.readframes(part.getnframes()))
+    return out.getvalue()
 
 
 class Pages:
     """The settings page's own way to the voices. It never opens the microphone."""
 
     def __init__(self):
-        self._installing = self._playing = self._snapshot = None
+        self._installing, self._playing, self._snapshot = {}, None, None
 
     async def status(self, request):
         return self._answer(await asyncio.to_thread(status))
@@ -200,24 +228,30 @@ class Pages:
         return web.json_response(data, status=code, headers={"Cache-Control": "no-store"})
 
     async def install(self, request):
+        """Only the language that was asked for. The other one stays as it is."""
         import voice_profiles as cache
-        if self._installing is None or self._installing.done():
-            self._installing = asyncio.create_task(asyncio.to_thread(install, cache))
+        try:
+            language = (await request.json())["language"]
+            module = LANGUAGES[language]
+        except (ValueError, KeyError, TypeError):
+            return self._answer({"error": "Unknown language"}, 400)
+        if language not in self._installing or self._installing[language].done():
+            self._installing[language] = asyncio.create_task(asyncio.to_thread(module.install, cache))
         try:
             # A closed page does not stop the installation. A second click joins it.
-            await asyncio.shield(self._installing)
+            await asyncio.shield(self._installing[language])
         except Exception as error:
-            print(f"voice: installing the scientist voices failed: {type(error).__name__}", file=sys.stderr)
+            print(f"voice: installing the {language} scientist voices failed: {type(error).__name__}", file=sys.stderr)
             return self._answer({"error": "Not installed. Your agents keep their usual voices."}, 502)
         return self._answer(await asyncio.to_thread(status))
 
     async def sample(self, request):
-        """One fixed sentence in one voice. The page chooses only whose."""
+        """One fixed sentence in one voice, in each installed language. The page chooses only whose."""
         try:
             name = (await request.json())["name"]
         except (ValueError, KeyError, TypeError):
             return self._answer({"error": "Unknown voice"}, 400)
-        if name not in await asyncio.to_thread(names):
+        if name not in await asyncio.to_thread(speakers):
             return self._answer({"error": "Unknown voice"}, 404)
         if self._playing:
             self._playing.cancel()  # Only the last face that was clicked speaks.
@@ -244,16 +278,21 @@ class Pages:
             self._snapshot = await asyncio.to_thread(voice_tts.prepare, cache, False)
         if self._snapshot is None:
             return None
-        found = await asyncio.to_thread(find, name)
-        if found is None:
+        sounds = []
+        for language, module in LANGUAGES.items():
+            found = await asyncio.to_thread(module.find, name)
+            if found is None:
+                continue
+            with tempfile.TemporaryDirectory(prefix="voice-") as cwd:
+                # No fallback here: the usual voice must not pass for this one.
+                args, body = await asyncio.to_thread(
+                    voice_tts.speech_request, cache.ROOT, self._snapshot, SAMPLES[language], "Preston+" + name)
+                if found[0] not in args:
+                    raise ValueError("The voice is gone")
+                sounds.append(await voice_tts.run_worker(cwd, args, body))
+        if not sounds:
             raise ValueError("The voice is gone")
-        with tempfile.TemporaryDirectory(prefix="voice-") as cwd:
-            # No fallback here: the usual voice must not pass for this one.
-            args, body = await asyncio.to_thread(
-                voice_tts.speech_request, cache.ROOT, self._snapshot, SAMPLE, "Preston+" + name)
-            if args[-1] != found[0]:
-                raise ValueError("The voice is gone")
-            return await voice_tts.run_worker(cwd, args, body)
+        return sounds[0] if len(sounds) == 1 else _joined(sounds)
 
     def add_to(self, router):
         router.add_get("/voice/scientists", self.status, allow_head=False)

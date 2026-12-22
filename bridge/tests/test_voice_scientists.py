@@ -228,13 +228,14 @@ def test_settings_page_installs_and_plays_a_sample(home, monkeypatch):
 
     async def scenario(client):
         before = await (await client.get("/voice/scientists")).json()
-        assert "path" not in before and before["available"] and not before["installed"] and before["size"] == len(MODEL)
+        assert before["ready"] == [] and before["languages"] == [{"language": "Japanese", "installed": False, "count": 2,
+                                                                "size": len(MODEL), "version": "1", "source": PACK["url"]}]
         assert (await client.post("/voice/scientists/sample", json={"name": "Curie"})).status == 404
-        after = await (await client.post("/voice/scientists/install", json={})).json()
-        assert after["installed"] and after["voices"] == ["Curie", "Darwin"] and "Qwen3-TTS" in after["notice"]
+        after = await (await client.post("/voice/scientists/install", json={"language": "Japanese"})).json()
+        assert after["languages"][0]["installed"] and after["ready"] == ["Curie", "Darwin"] and "Qwen3-TTS" in after["notice"]
         answer = await client.post("/voice/scientists/sample", json={"name": "Curie", "text": "ignored"})
         assert answer.content_type == "audio/wav" and await answer.read() == b"RIFF"
-        assert said == [("voices.gguf", {"text": scientists.SAMPLE, "voice": "curie"})]
+        assert said == [("voices.gguf", {"text": scientists.SAMPLES["Japanese"], "voice": "curie"})]
         for body in ({}, [], {"name": ["Curie"]}, {"name": "../Curie"}):
             assert (await client.post("/voice/scientists/sample", json=body)).status in (400, 404)
     pages(home, scenario)
@@ -243,11 +244,11 @@ def test_settings_page_installs_and_plays_a_sample(home, monkeypatch):
 def test_settings_page_says_why_nothing_plays(home, monkeypatch):
     async def scenario(client):
         monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(b"wrong"))
-        answer = await client.post("/voice/scientists/install", json={})
+        answer = await client.post("/voice/scientists/install", json={"language": "Japanese"})
         assert answer.status == 502 and "usual voices" in (await answer.json())["error"]
         scientists._checked.clear()
         monkeypatch.setattr(scientists.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(MODEL))
-        assert (await client.post("/voice/scientists/install", json={})).status == 200
+        assert (await client.post("/voice/scientists/install", json={"language": "Japanese"})).status == 200
         monkeypatch.setattr(tts, "prepare", lambda cache, install: None)
         answer = await client.post("/voice/scientists/sample", json={"name": "Curie"})
         assert answer.status == 409 and "Converse" in (await answer.json())["error"]
@@ -281,7 +282,7 @@ def test_only_the_cockpit_may_ask(home, monkeypatch):
 
     async def run():
         async with TestClient(TestServer(orrery_backend.create_app())) as client:
-            assert (await (await client.get("/voice/scientists")).json())["available"]
+            assert (await (await client.get("/voice/scientists")).json())["languages"]
             other = {"Origin": "https://invalid.example"}
             assert (await client.get("/voice/scientists", headers=other)).status == 403
             for action in ("install", "sample"):

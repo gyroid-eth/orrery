@@ -55,8 +55,10 @@ FAKE_VOICE = """
   const nextFetch=window.fetch;
   window.fetch=async(url,...rest)=>{
     const address=new URL(String(url?.url??url),location.href);
-    if(address.pathname==='/voice/scientists')return Response.json({available:true,installed:true,size:3178112,
-      version:'1.0.0',voices:OrreryVoices.names,notice:'',path:'/demo'});
+    if(address.pathname==='/voice/scientists')return Response.json({languages:[
+      {language:'Japanese',installed:true,count:50,size:3178112,version:'1',source:''},
+      {language:'English',installed:true,count:50,size:42342400,version:'1',source:''}],
+      voices:OrreryVoices.names,ready:OrreryVoices.names,notice:''});
     if(address.pathname==='/voice/scientists/sample')return new Response(new ArrayBuffer(8));
     if(address.pathname==='/voice/session')return Response.json({ticket:'fixture'});
     if(address.pathname==='/telemetry/conversation'&&talks[address.searchParams.get('agent')]){
