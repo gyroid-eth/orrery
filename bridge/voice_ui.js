@@ -10,17 +10,49 @@
   ].flatMap(([key,names])=>names.split(' ').map(name=>[name,key]))
     .sort(([a],[b])=>b.length-a.length);
 
-  function speakerFor(session){
+  // The English speaker, and the scientist when the speaking machine has that
+  // Japanese voice. An older machine names none, and would refuse the longer key.
+  function speakerFor(session,scientists,remote=session.includes('@')){
     if(OrreryDemo.on)return 'Preston';
     const name=session.split('@',1)[0];
-    return speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
+    const speaker=speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
+    const scientist=scientistsOff()?null:scientistOf(name,scientists,remote);
+    return scientist?speaker+'+'+scientist:speaker;
   }
+
+  // The voice that a person chose for an agent comes before the one in its name.
+  const offKey='oc-voice-scientists',ownKey='oc-voice-own',MAX_OWN=200;
+  function ownVoices(){
+    try{
+      const saved=JSON.parse(localStorage.getItem(ownKey));
+      return Array.isArray(saved)?saved.filter(row=>Array.isArray(row)&&row.length===2&&row.every(v=>typeof v==='string')):[];
+    }catch{return [];}
+  }
+  function ownVoice(name){return ownVoices().find(([agent])=>agent===name)?.[1]??null;}
+  // The choice is for an agent on this machine. Another may have one of the same name.
+  function scientistOf(name,scientists,remote=false){
+    const wanted=(remote?null:ownVoice(name))??speakers.find(([suffix])=>name.endsWith(suffix))?.[0];
+    return wanted&&Array.isArray(scientists)&&scientists.includes(wanted)?wanted:null;
+  }
+  function chooseVoice(name,scientist){
+    const rest=ownVoices().filter(([agent])=>agent!==name);
+    if(scientist)rest.push([name,scientist]);
+    try{localStorage.setItem(ownKey,JSON.stringify(rest.slice(-MAX_OWN)));}catch{}
+  }
+  function scientistsOff(){try{return localStorage.getItem(offKey)==='off';}catch{return false;}}
 
   const el=id=>document.getElementById('voice'+id);
   const start=el('Start'),dock=el('Dock'),play=el('Play'),stop=el('Close'),wave=el('Wave');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const setup=el('Setup');
-  let live=null;
+  let live=null,beforeListening=()=>{};
+  globalThis.OrreryVoices=Object.freeze({
+    names:speakers.map(([name])=>name).sort(),
+    voiceOf:scientistOf,choice:ownVoice,choose:chooseVoice,off:scientistsOff,
+    turnOff(off){try{localStorage.setItem(offKey,off?'off':'on');}catch{}},
+    listening:()=>Boolean(live),
+    beforeListening(stop){beforeListening=stop;}
+  });
   const auto=el('Auto');
   const sensitivityKey='oc-voice-sensitivity',sensitivity=el('Sensitivity');
   function setSensitivity(value){
@@ -1100,7 +1132,7 @@
     if(!session.playback||event.epoch!==undefined&&event.epoch!==session.epoch)return;
     switch(event.tts){
       case 'install':showSetup('Install JA / EN voices · ~300–400 MB · includes Node.js');break;
-      case 'ready':session.preparing=false;display('Listening');break;
+      case 'ready':session.preparing=false;session.scientists=event.scientists;display('Listening');break;
       case 'failed':fallback(session,session.machine?'Peer speech unavailable · Dictation':'Local speech unavailable · Dictation');break;
       case 'end':
         if(event.generation!==session.generation||!session.speech)return;
@@ -1175,7 +1207,7 @@
     const queue=session.speech?.queue;
     session.speech={clip:0,since:session.speech?.since??performance.now(),queue:Array.isArray(queue)?queue:[]};
     boundary(session,'playback');
-    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session)+':'+speechExcerpt(text));
+    session.ws.send('tts:say:'+speakerFor(session.target.remote?.name??session.target.session,session.scientists,Boolean(session.target.remote))+':'+speechExcerpt(text));
     paintFloor();
   }
 
@@ -1761,6 +1793,7 @@
   }
 
   async function begin(cpu=false){
+    beforeListening();
     const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,sounds:0,levels:new Float32Array(22)};
     start.setAttribute('aria-pressed','true');
     describe(start,'Close voice');

@@ -131,6 +131,12 @@ Node.js uses MIT and the licenses bundled with the distribution. Both languages 
 
 The longest matching scientist surname at the end of the recipient name selects the voice, ignoring any @ suffix. Edwin, Preston and Easton map to **yamato** in Japanese. Hadley and Harper map to **mio**. Unknown names and Demo use yamato and Preston. The gateway skips code blocks, passes each sentence through standard input and prepares one sentence ahead during playback. Sentences containing Japanese use 24 kHz mono audio.
 
+With the optional **scientist voices** (Japanese only), an agent whose name ends in a scientist's surname, such as `BoldDarwin`, speaks Japanese in the voice made for that scientist. Surnames without a voice, English and Demo keep the voices above. So does every agent when the model is missing or changed, or when it fails to speak. When a model is available, **Settings → Voice → Scientist voices** offers it, and shows the number of voices, size, version and source before you turn it on. Then click a face to hear one fixed sentence in that voice. This never opens the microphone, and nothing plays during voice input. A faded face has no voice yet. **Give to an agent…** below the faces assigns the voice to any running agent. Your choice comes before the agent's name; × returns to the automatic voice. It applies only to agents on this machine. If the model gets damaged, turn the switch on again to reinstall it. Turning the switch off returns every agent to the voices above.
+
+There is no published model yet. To try a model on this machine, write `{"file": "/path/model.gguf", "size": 3100000, "sha256": "…", "voices": {"Darwin": "darwin"}}` in `~/.orrery/voice_scientists.json` and run `python3 bridge/voice_scientists.py install`. It is copied to `~/.cache/orrery/voice/scientists-*` only if its size and SHA-256 match, and is used the next time speech starts.
+
+These voices are invented and come from synthetic speech made with Qwen3-TTS. They do not reproduce the voices of the real scientists, and no scientist, family or estate has approved or endorsed them.
+
 Close voice before removing folders under `~/.cache/orrery/voice/`.
 
 - **Legacy files only** — Remove the `irodori`, `irodori-speaker-v1`, `irodori-speaker-v2-*` and `speech-<platform>-0.2.0` folders shown as Installed under ⓘ. Upgrades leave them in place. If only the old voices are installed, the cockpit prompts you to install the new Japanese voices.
