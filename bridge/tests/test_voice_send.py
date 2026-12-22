@@ -71,7 +71,36 @@ def test_the_next_speakers_are_shown_while_one_is_read():
       emit({generation:generation(),hearing:1});
       for(const name in answers){front=name;say();quiet();recognize('Go').forEach(emit);await settle();}
       emit({generation:generation(),hearing:null});tick();await settle(5);
-      assert.deepEqual([get('voiceNow').value,next],['QuietCurie',[['+2','SunnyEuler, BoldBohr']]]);
+      assert.deepEqual([get('voiceNow').value,next],['QuietCurie',[['+2','SunnyEuler speaks next, BoldBohr speaks next']]]);
       finish();tick();await settle(5);
-      assert.deepEqual([get('voiceNow').value,next],['SunnyEuler',[['+1','BoldBohr']]]);
+      assert.deepEqual([get('voiceNow').value,next],['SunnyEuler',[['+1','BoldBohr speaks next']]]);
     """, "b")
+
+
+AWAITED = """
+  let next=[];get('voiceNext').replaceChildren=(...x)=>{next=x.map(y=>y.title)};
+  const ask=async name=>{front=name;say();quiet();recognize('Go').forEach(emit);await settle();};
+  await ask('QuietCurie');agents.QuietCurie.act_state='work';await ask('SunnyEuler');tick();
+  assert.deepEqual(next,['Waiting for QuietCurie to reply. Click to open','Waiting for SunnyEuler to reply. Click to open']);
+"""
+
+
+@pytest.mark.parametrize("end", [
+    # A reply, a new question typed by the person, and an agent that stopped.
+    "pages.SunnyEuler=[[asked,{id:'a',kind:'text',role:'assistant',text:'Done.'}]];",
+    "pages.SunnyEuler=[[asked,{id:'b',kind:'text',role:'user',text:'typed'}]];",
+    "agents.SunnyEuler.running=false;",
+    # Idle for 30 seconds without a reply. The other one still works.
+    "for(let i=0;i<16;i++)tick();",
+])
+def test_an_agent_is_awaited_until_it_replies_or_stops(end):
+    run("awaited", """
+      const texts={},plain=global.sendPreparedPrompt;
+      global.sendPreparedPrompt=(records,text,...rest)=>{texts[records[0].name]=text;return plain(records,text,...rest)};
+    """ + AWAITED + """
+      const asked={id:'u',kind:'text',role:'user',text:texts.SunnyEuler};
+      %s
+      await settle();tick();await settle();
+      // A narrow line names the rest in one title while somebody is read aloud.
+      assert.match(next.join('|'),/^(Waiting for QuietCurie to reply. Click to open|QuietCurie has not replied yet)$/);
+    """ % end, "b")

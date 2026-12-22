@@ -323,6 +323,11 @@
     #voiceBars{display:flex;align-items:center;gap:2px;flex:none;width:20px;height:16px}
     #voiceNext{display:flex;align-items:center;flex:none;margin:0 2px 0 auto}
     #voiceNext button{display:grid;place-items:center;width:25px;height:32px;padding:0}
+    #voiceNext button[data-awaited]{position:relative}
+    #voiceNext button[data-awaited] .medal{opacity:.5}
+    #voiceNext button[data-awaited] .medal .face{box-shadow:none;outline:1px dashed var(--ink-dim);outline-offset:1px}
+    #voiceNext button[data-awaited]::after{content:'···';position:absolute;right:0;bottom:2px;padding:0 2px;border-radius:5px;
+      background:var(--prompt-soft);color:var(--ink);font:700 9px/9px var(--rail-sans)}
     #voiceNext>span{font-size:11px;color:var(--ink-dim);padding:0 5px 0 3px}
     :is(#voiceTo,#voiceSeat) .medal{position:relative;flex:none;display:block;width:21px;height:21px;margin:0}
     :is(#voiceTo,#voiceSeat) .medal .face{font-size:11px;box-shadow:0 0 0 1px var(--hair)}
@@ -353,6 +358,19 @@
     if(window.ResizeObserver)new ResizeObserver(([entry])=>{seatWidth=entry.contentRect.width;requestAnimationFrame(()=>paintFloor());}).observe(el('Seat'));
   }
 
+  // Agents who were asked by voice and have not answered. The reply reader
+  // clears "pending" on an answer, the end of the turn, a stopped agent or a
+  // timeout. An agent that went idle without any of these leaves after 30 s.
+  function awaitedReplies(follow){
+    const now=performance.now();
+    return [...follow.lanes.values()].filter(lane=>{
+      const asked=lane.pending;
+      if(!asked)return false;
+      if(agentWorking(lane)){asked.idleAt=null;return true;}
+      return now-(asked.idleAt??=now)<30000;
+    }).map(lane=>lane.name);
+  }
+
   // Everything here is a session key. Only the labels are names.
   function floorState(session){
     const follow=session.follow,target=(session.target?session:session.startupTarget)?.target;
@@ -360,12 +378,13 @@
     const now=session.speech?session.speech.lane?.name??to:'';
     const waiting=follow?[...new Set(follow.replies.map(reply=>reply.lane.name))].filter(name=>name!==now):[];
     const talking=!now&&(follow?follow.hearing!==null:performance.now()-(session.voicedAt??-Infinity)<700);
+    const awaited=follow?awaitedReplies(follow).filter(name=>name!==now&&!waiting.includes(name)):[];
     // The speaker's name comes first, so a narrow line shows fewer faces.
     const room=!now||seatWidth>250?3:seatWidth>150?1:0;
-    const shown=room&&waiting.length===room+1&&seatWidth>210?room+1:room;
+    const shown=room&&waiting.length+awaited.length===room+1&&seatWidth>210?room+1:room;
     // Words that a terminal has not taken yet. A normal send is faster than this.
     const unsent=follow?[...follow.lanes.values()].filter(lane=>lane.outbox&&performance.now()-lane.outbox.since>1500).map(lane=>lane.name):[];
-    return {to,now,talking,waiting,unsent,shown,same:to===activeSession(),quiet:!!now||/^(Listening|Idle|Speaking|)$/.test(el('Status').textContent)};
+    return {to,now,talking,waiting,awaited,unsent,shown,same:to===activeSession(),quiet:!!now||/^(Listening|Idle|Speaking|)$/.test(el('Status').textContent)};
   }
 
   function openAgent(key){
@@ -399,7 +418,7 @@
     const next=floorState(session),key=JSON.stringify(next),last=floor;
     if(key===last?.key)return;
     floor={...next,key};
-    const {to,now,talking,waiting,unsent,shown,same,quiet}=next;
+    const {to,now,talking,waiting,awaited,unsent,shown,same,quiet}=next;
     const label=name=>OrreryDemo.mask(remoteTabs.get(name)?.name??name);
     const box=node=>node.getBoundingClientRect();
     dock.toggleAttribute('data-same',same);
@@ -441,19 +460,22 @@
       if(fade)fade.onfinish=hide;else hide();
     }
 
-    const faces=waiting.slice(0,shown).map(name=>{
+    const queue=[...waiting,...awaited];
+    const faces=queue.slice(0,shown).map((name,i)=>{
+      const pending=i>=waiting.length;
       const button=document.createElement('button');
       button.type='button';
       button.value=name;
-      button.title=label(name)+' speaks next. Click to open';
+      button.title=pending?'Waiting for '+label(name)+' to reply. Click to open':label(name)+' speaks next. Click to open';
+      button.toggleAttribute('data-awaited',pending);
       button.setAttribute('aria-label',button.title);
       button.append(conversationAvatar(name,''));
       return button;
     });
-    if(waiting.length>shown){
+    if(queue.length>shown){
       const more=document.createElement('span');
-      more.textContent='+'+(waiting.length-shown);
-      more.title=waiting.slice(shown).map(label).join(', ');
+      more.textContent='+'+(queue.length-shown);
+      more.title=queue.slice(shown).map((name,i)=>label(name)+(shown+i<waiting.length?' speaks next':' has not replied yet')).join(', ');
       faces.push(more);
     }
     // Keep a focused face in place while others come and go.

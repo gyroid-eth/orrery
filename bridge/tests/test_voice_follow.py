@@ -44,7 +44,7 @@ const get=id=>controls[id]??={children:[],style:{},after(){},before(x){controls[
 let ws,now=100000;
 global.window=global;
 Object.defineProperty(performance,'now',{value:()=>now});
-global.document={hidden:true,documentElement:{dataset:{}},getElementById:get,createElement:()=>({style:{},append(){},setAttribute(){}}),createTextNode:t=>t};
+global.document={hidden:true,documentElement:{dataset:{}},getElementById:get,createElement:()=>({style:{},append(){},setAttribute(){},toggleAttribute(){}}),createTextNode:t=>t};
 global.location={host:'fixture'};
 global.addEventListener=()=>{};
 global.matchMedia=()=>({matches:true});
