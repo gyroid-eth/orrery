@@ -158,6 +158,8 @@ Acronyms spelled in katakana, such as ユーアイ, are written as "UI". This co
 
 A number that Kanaria writes as 三千九十 becomes 3090. This covers only numbers with thousands and something below them. Round numbers such as 三千, and numbers with 万 or above, stay as they are.
 
+In Converse the composer shows both sides: the agent who gets your words on the left, and the agent who is speaking on the right. The microphone on the left turns amber while you talk. A speaking agent appears in green with its picture, name and waves, and agents waiting to be read line up at the right end. Click a picture or name on the right to open that pane.
+
 Kanaria can mistake an acronym for an ordinary Japanese word, such as 友愛 or 祝い for "UI". On MLX and CUDA, only sentences with such a word go to Whisper for a second listen. If Whisper hears the acronym, that word alone is corrected. Kanaria's text stays when Whisper hears the same word, when the two sentences differ a lot, or when Whisper fails. In tests on Apple Silicon, a second listen added 0.6 to 2 seconds.
 
 To add words, write the correct form and what was heard in `~/.orrery/voice_terms.json` on the machine that recognizes speech, for example `{"CI": ["試合"]}`. It applies from the next utterance. Adding a common word triggers a second listen every time you say it. The file must be your own, and others must not be able to write to it.

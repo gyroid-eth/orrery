@@ -120,7 +120,7 @@ window.AudioWorkletNode=class{
   connect(){} disconnect(){}
 };
 Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>({
-  getTracks:()=>[],getAudioTracks:()=>[{}]})}});
+  getTracks:()=>[],getAudioTracks:()=>[{getSettings:()=>({echoCancellation:true})}]})}});
 const nativeFetch=window.fetch;
 window.fetch=(u,...args)=>u==='/voice/session'?Promise.resolve(Response.json({ticket:'fixture'})):nativeFetch(u,...args);
 const NativeSocket=window.WebSocket;
@@ -253,7 +253,14 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup();
     js("voiceLanguage.click();voiceOptions.querySelector('[data-language=auto]').click();voiceTalk.click()")
     wait("voiceDock.hasAttribute('data-folded')&&voiceStatus.textContent==='Listening'")
     js("Promise.all(card.getAnimations({subtree:true}).map(a=>a.finished)).then(()=>true)")
+    # Converse names both sides in place of the waveform and the status word.
+    js("""window.footerGeometry=()=>[voiceDict,voiceTalk,voiceLanguage,voiceClose,voiceTo,promptClip,voiceFold].map(el=>{
+        const r=el.getBoundingClientRect();
+        return [r.left,r.top+r.height/2,r.width];
+      })""")
     positions = js("footerGeometry()")
+    assert js("[voiceWave,document.querySelector('.prompt-meta')].every(el=>el.offsetWidth===0)&&voiceStatus.offsetWidth===1")
+    assert js("voiceTo.title.startsWith('You are talking to ')&&voiceNow.hidden&&voiceNext.children.length===0")
     assert js("voiceClose.getBoundingClientRect().left") == stop_left
     assert all(width > 0 for _, _, width in positions)
     assert max(y for _, y, _ in positions) - min(y for _, y, _ in positions) <= 1
@@ -264,15 +271,17 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup();
     assert js("footerGeometry()") == positions
     check_stop("Stop voice")
     js("reply()")
-    wait("voiceStatus.textContent==='Speaking'&&voiceClose.offsetWidth>0&&hasBars()")
+    wait("voiceStatus.textContent==='Speaking'&&voiceClose.offsetWidth>0&&voiceNow.offsetWidth>0")
+    assert js("voiceNow.title.endsWith(' is speaking. Click to open')&&voiceNowName.innerText.length>0")
     assert js("footerGeometry()") == positions
     check_stop("Interrupt reply")
     js("voiceClose.click()")
     wait("interrupted&&!voiceDock.hidden&&voiceStatus.textContent==='Listening'")
     assert js("footerGeometry()") == positions
-    assert not js("hasBars()")
+    wait("voiceNow.hidden")
     check_stop("Stop listening")
     js("voiceDict.click()")
+    assert js("voiceTo.offsetWidth===0&&voiceSeat.offsetWidth===0&&voiceWave.offsetWidth===90")
     for size in (680, 450, 390, 340):
         js(f"bar.style.width='{size}px'")
         assert js("""[voiceModes,voiceWave,voiceState,voicePlayback,voicePicker,voiceAuto,voiceClose]

@@ -39,11 +39,12 @@ const {spawnSync}=require('node:child_process');
 const [,scenario,plan,python,gateway]=process.argv;
 const controls={};
 const get=id=>controls[id]??={children:[],style:{},after(){},before(x){controls[x.id]=x},append(){},replaceChildren(){},
-  focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},getContext:()=>({clearRect(){}})};
+  focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(k,on){this[k]=on},insertAdjacentHTML(){},
+  querySelector:()=>null,querySelectorAll:()=>[],addEventListener(k,f){this['on'+k]=f},getBoundingClientRect:()=>({x:0,width:20}),getContext:()=>({clearRect(){}})};
 let ws,now=100000;
 global.window=global;
 Object.defineProperty(performance,'now',{value:()=>now});
-global.document={hidden:true,documentElement:{dataset:{}},getElementById:get,createElement:()=>({style:{},append(){}}),createTextNode:t=>t};
+global.document={hidden:true,documentElement:{dataset:{}},getElementById:get,createElement:()=>({style:{},append(){},setAttribute(){}}),createTextNode:t=>t};
 global.location={host:'fixture'};
 global.addEventListener=()=>{};
 global.matchMedia=()=>({matches:true});
@@ -75,6 +76,11 @@ for(const name of ['QuietCurie','SunnyEuler','BoldBohr']){
   panes[name]={session:name};
 }
 let front='QuietCurie';
+global.activeSession=()=>front;
+global.remoteTabs=new Map();
+global.conversationAvatar=name=>({name,getBoundingClientRect:()=>({x:0,width:20})});
+const jumps=[];
+global.jumpToAgent=name=>{jumps.push(name);front=name};
 global.captureComposerTarget=(id=front)=>panes[id]?{paneId:id,pane:panes[id],session:id,socket:1,incarnation:'i'}:null;
 global.currentAgentNamed=name=>agents[name]??null;
 global.sameSteerTarget=(a,b)=>Boolean(a&&b&&a.pane===b.pane&&a.session===b.session);
@@ -150,7 +156,7 @@ SCENARIOS = {
       say(20);front='SunnyEuler';say(20);quiet();
       recognize('Check the build').forEach(emit);await settle();
       assert.deepEqual(who(),[['QuietCurie','Check the build']]);
-      assert.equal(get('voiceRecipient').textContent,'→ SunnyEuler');
+      assert.equal(get('voiceTo').title,'You are talking to SunnyEuler');
     """,
     "switched while waiting for the text": """
       say();quiet();const events=recognize('Check the build');
@@ -281,11 +287,67 @@ def test_plan_b_reads_everyone_with_names():
     """, "b")
 
 
+
+FLOOR = """
+      const to=()=>get('voiceTo').title.replace('You are talking to ',''),talking=()=>get('voiceTo')['data-on'];
+      const now=()=>get('voiceNow').hidden?'':get('voiceNow').title.replace(' is speaking. Click to open','');
+"""
+
+
+def test_the_composer_names_both_sides():
+    run("b", FLOOR + """
+      quiet(1);
+      assert.deepEqual([to(),now(),talking()],['QuietCurie','',false]);
+      // The destination stays until the words that began in the old pane end.
+      emit({generation:generation(),hearing:1});front='SunnyEuler';quiet(1);
+      assert.deepEqual([to(),talking()],['QuietCurie',true]);
+      emit({generation:generation(),hearing:null});quiet(1);
+      assert.deepEqual([to(),talking()],['SunnyEuler',false]);
+      front='QuietCurie';
+    """ + TWO + """
+      assert.equal(spoken().length,3);
+      assert.deepEqual([to(),now()],['SunnyEuler','']);
+    """, "b")
+
+
+def test_the_speaker_is_the_voice_being_read():
+    run("b", FLOOR + """
+      answers={QuietCurie:['Build passed.'],SunnyEuler:['Tests passed.']};
+      say();quiet();front='SunnyEuler';say();quiet();
+      recognize('Check the build','Check the tests').forEach(emit);await settle();
+      const heard=[];
+      for(let i=0;i<2;i++){
+        tick();await settle(5);
+        const text=spoken().at(-1);
+        assert.ok(text.startsWith(now()+'. '),text+' / '+now());
+        // The speaker changes nothing about where the words go.
+        assert.deepEqual([to(),talking()],['SunnyEuler',false]);
+        heard.push(now());
+        if(i)get('voiceDock').onclick({target:null});else finish();
+      }
+      assert.deepEqual(heard.sort(),['QuietCurie','SunnyEuler']);
+      // Interrupted: the voice is gone from the line at once.
+      assert.equal(now(),'');
+    """, "b")
+
+
+
+def test_dictation_can_take_over_while_a_reply_is_read():
+    run("b", FLOOR + """
+      answers={QuietCurie:['Build passed.']};
+      say();quiet();recognize('Check the build').forEach(emit);await settle();
+      tick();await settle(5);
+      assert.equal(now(),'QuietCurie');
+      click('Dict');
+      assert.equal(get('voiceDict')['aria-pressed'],'true');
+      assert.equal(get('voiceDock')['data-converse'],false);
+    """, "b")
+
+
 def test_off_by_default():
     run("off", """
       say();quiet();
       assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
-      assert.equal(controls.voiceRecipient,undefined);
       front='SunnyEuler';say(1);
       assert.equal(get('voiceDict')['aria-pressed'],'true');
     """, "")
