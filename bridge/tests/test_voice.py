@@ -1548,6 +1548,23 @@ def test_whisper_hallucinations_do_not_use_a_phrase_list(text, logprob, voiced, 
     assert voice_profiles.transcript(segments, voiced) == ("" if dropped else text, dropped)
 
 
+def tone(*peaks):
+    """20 ms square-wave frames with the given RMS levels."""
+    return b"".join(int(peak * 32768).to_bytes(2, "little", signed=True) * 320 for peak in peaks)
+
+
+@pytest.mark.parametrize("pcm, voiced, expected", [
+    (tone(*[.023] * 22), 22, True),
+    (tone(0, .030, .025, 0), 13, True),
+    (tone(0, .025, .042, .025, 0), 3, False),  # One louder frame is enough.
+    (tone(*[.084] * 10), 10, False),
+    (tone(*[.030] * 25), 25, False),  # A longer quiet utterance is always recognized.
+    (b"", 5, False),
+])
+def test_only_short_and_faint_sounds_are_skipped(pcm, voiced, expected):
+    assert voice_profiles.faint(pcm, voiced) is expected
+
+
 def test_failed_whisper_segment_keeps_its_neighbours():
     segments = voice_profiles.decoded([
         dict(text="確認して", avg_logprob=-0.2), dict(text=" тысячYA", avg_logprob=-3.5),
@@ -3818,7 +3835,7 @@ def test_cpu_light_kanaria_switch_and_fallback(tmp_path, monkeypatch):
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeWhisper))
     transcribe_missing = voice_profiles.recognizer("CPU-Light", "auto")
-    pcm = (b"\x01\x00" * 1600)
+    pcm = (b"\x01\x10" * 1600)
     assert transcribe_missing(pcm, "ja", 20) == "whisper"
     assert calls == [("whisper", "ja")]
 
@@ -3912,7 +3929,7 @@ def test_voice_model_matrix(tmp_path, monkeypatch, profile, choice, language):
     monkeypatch.setattr(voice_profiles, "kanaria_helper",
                         lambda: (lambda p: (calls.append(("kanaria-helper", "ja")) or "kanaria")))
     transcribe = voice_profiles.recognizer(profile, choice)
-    result = transcribe(b"\x01\x00" * 1600, language, 20)
+    result = transcribe(b"\x01\x10" * 1600, language, 20)
     if expected_kanaria:
         assert result == "kanaria"
         assert calls == [("kanaria-helper", "ja")]
@@ -4398,7 +4415,7 @@ def test_voice_capture_saves_private_wav_json_and_prunes(fake_mlx_recognizer, mo
     old_umask = os.umask(0o022)
     try:
         transcribe = voice_profiles.recognizer("MLX", "whisper")
-        pcm = b"\x01\x02" * 800
+        pcm = b"\x01\x10" * 800
         assert transcribe(pcm, "ja", 20) == "こんにちは"
         captured_json = sorted(p for p in cap.glob("*.json") if p != keep_json)
         captured_wav = sorted(p for p in cap.glob("*.wav") if p != keep_wav)
@@ -4431,6 +4448,11 @@ def test_voice_capture_saves_private_wav_json_and_prunes(fake_mlx_recognizer, mo
 
         assert auto_meta["dropped"] == []
         assert auto_meta["segments"][0]["text"] == "こんにちは"
+
+        # A faint sound is never decoded, but the recording and the reason remain.
+        assert transcribe(tone(*[.025] * 20), "auto", 20) == ""
+        faint_meta = json.loads(sorted(p for p in cap.glob("*.json") if p != keep_json)[-1].read_text(encoding="utf-8"))
+        assert (faint_meta["text"], faint_meta["dropped"], faint_meta["segments"]) == ("", ["faint"], [])
 
         # A dropped turn keeps its discarded text and scores for diagnosis.
         assert transcribe(pcm, "ja", 3) == ""

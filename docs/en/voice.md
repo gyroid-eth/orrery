@@ -93,7 +93,7 @@ This machine processes speech on the cockpit host. Like typed drafts, dictated d
 
 Only the chosen peer receives microphone audio (16 kHz mono PCM16 with a speech flag), language, original reply text for playback, speaker selection and control signals for playback, interruptions and waiting for replies. The connection uses mutual TLS with Peer Mail certificates. Transcripts, WAV audio and status come back. Demo still uses original text. The speaking computer keeps recipient selection, consent, reply matching and interruption decisions. Delivery to agents is unchanged.
 
-Whisper can invent sentences from noise. Text with very low recognition confidence, or far too much text for the length of the sound, is dropped without a notice and listening continues. If something you said is missing, repeat it a little louder.
+Whisper can invent sentences from noise. Text with very low recognition confidence, or far too much text for the length of the sound, is dropped without a notice and listening continues. Very quiet sounds shorter than half a second are not recognized either, so a soft, short reply can be lost on a microphone with low sensitivity. If something you said is missing, repeat it a little louder.
 
 A pause of about 1.0 seconds ends an utterance. For unfinished Japanese phrases such as “あとね、この”, recognition waits up to 1.5 seconds of total silence and joins any continuation.
 

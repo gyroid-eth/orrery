@@ -1,5 +1,6 @@
 """Optional offline speech recognizer. Run this file with 'install' to prefetch."""
 import argparse
+from array import array
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -286,6 +287,21 @@ def _save_capture(pcm, language, voiced, options, text, *, engine, profile, **ex
 MIN_LOGPROB = -1.0
 # Fewer voiced 20 ms frames than this is a very short sound (under 240 ms).
 SHORT_VOICED = 12
+# Under half a second that never gets this loud is a faint tone, not a reply.
+# The microphone marks a frame as voiced above 0.018. Measured noise peaked at
+# 0.030 and the quietest real reply at 0.084, so the line favors speech.
+FAINT_VOICED = 25
+FAINT_PEAK = 0.04
+
+
+def faint(pcm, voiced):
+    """Whether a short sound stays below FAINT_PEAK in every 20 ms frame."""
+    if voiced >= FAINT_VOICED:
+        return False
+    samples = array("h", pcm[:len(pcm) // 640 * 640])
+    limit = 320 * (FAINT_PEAK * 32768) ** 2
+    return bool(samples) and all(
+        sum(x * x for x in samples[i:i + 320]) < limit for i in range(0, len(samples), 320))
 
 
 def decoded(segments):
@@ -460,8 +476,12 @@ def recognizer(profile, model_choice="auto"):
                               text, engine="kanaria", profile=profile)
                 return text
         options = recognition_options(language, voiced)
-        segments = decoded(recognize(samples, options))
-        text, dropped = transcript(segments, voiced)
+        if faint(pcm, voiced):
+            # Skip decoding too: retries on noise would delay the next real turn.
+            segments, text, dropped = [], "", ["faint"]
+        else:
+            segments = decoded(recognize(samples, options))
+            text, dropped = transcript(segments, voiced)
         _save_capture(pcm, language, voiced, options, text, engine="whisper", profile=profile,
                       dropped=dropped, segments=segments)
         return text
