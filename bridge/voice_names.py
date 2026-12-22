@@ -52,6 +52,7 @@ WORDS = frozenset("""
     robot rockbell sagerose silverbelly silverbill snowbell whitebelly whitebill whitenose
     wildbore windable wingable winnable
 """.split())
+_ENDS_IN_O = tuple("オコソトノホモヨロヲゴゾドボポョ")
 _TOKEN = re.compile(r"[A-Za-z]+|[ァ-ヴー]+")
 _GAP = re.compile(r"[ \u3000・]?")
 _SEPARATOR = re.compile(r"[ \u3000・]")
@@ -86,7 +87,7 @@ def _near(a, b):
 
 @lru_cache(maxsize=4)
 def _index(names):
-    spellings, shorter = defaultdict(set), defaultdict(set)
+    spellings, shorter, joined = defaultdict(set), defaultdict(set), defaultdict(set)
     for name in names:
         parts = _parts(name)
         if parts:
@@ -94,15 +95,21 @@ def _index(names):
             for first in FIRST[parts[0]]:
                 for last in LAST[parts[1]]:
                     spellings[_kana(first + last)].add(name)
+                    if first.endswith(_ENDS_IN_O) and last.startswith("オ"):
+                        # Two o sounds run together, so only one is heard.
+                        # Often too short for a near match, so only this exact form counts.
+                        joined[first + last[1:]].add(name)
     for spelling in spellings:
         for form in _shorter(spelling):
             shorter[form].add(spelling)
-    return spellings, shorter
+    return spellings, shorter, joined
 
 
-def _match(heard, names, spellings, shorter):
+def _match(heard, names, spellings, shorter, joined):
     if heard in names:
         return None
+    if len(joined.get(heard, ())) == 1:
+        return next(iter(joined[heard]))
     latin = re.sub(r"[^A-Za-z]", "", heard).lower()
     kana = re.sub(r"[A-Za-z]", "", _kana(heard))
     word = latin or kana
@@ -129,7 +136,7 @@ def _match(heard, names, spellings, shorter):
 def correct(text, names):
     """Return the text and [heard, name] pairs. Ambiguous or ordinary words stay."""
     names = frozenset(names)
-    spellings, shorter = _index(names)
+    spellings, shorter, joined = _index(names)
     if not spellings:
         return text, []
     tokens = [match.span() for match in _TOKEN.finditer(text)]
@@ -144,7 +151,7 @@ def correct(text, names):
     # Longest first, so a whole name wins over one of its parts.
     for start, end in sorted(spans, key=lambda span: span[0] - span[1]):
         if all(end <= a or start >= b for a, b, _ in changes):
-            if name := _match(text[start:end], names, spellings, shorter):
+            if name := _match(text[start:end], names, spellings, shorter, joined):
                 changes.append((start, end, name))
     pairs = []
     for start, end, name in sorted(changes, reverse=True):

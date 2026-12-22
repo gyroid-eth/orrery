@@ -47,6 +47,18 @@ def test_ambiguous_name_and_absent_agent_are_untouched():
     assert voice_names.correct(text, LIVE) == (text, [])
 
 
+def test_two_o_sounds_run_together(monkeypatch):
+    # An invented first word, as short as the shortest real one.
+    monkeypatch.setitem(voice_names.FIRST, "Neo", ["ネオ"])
+    monkeypatch.setattr(voice_names, "GENERIC", voice_names.GENERIC | {"Neo"})
+    live = ["NeoOpus", "SunnyEuler"]
+    for heard in ("ネオーパス", "ネオプス", "ネオオーパス"):
+        assert voice_names.correct(heard + "に送って", live)[0] == live[0] + "に送って"
+        assert voice_names.correct(heard, ["SunnyEuler"]) == (heard, [])
+    ordinary = "ネオパス ネオン ネオンサイン ネオプレン ネオーパスワード オーパス"
+    assert voice_names.correct(ordinary, live) == (ordinary, [])
+
+
 def test_near_matches_edit_distance_one():
     for a, b, expected in (("abc", "abc", True), ("abc", "abd", True), ("abc", "ab", True), ("bc", "abc", True),
                            ("abc", "acb", False), ("abc", "a", False), ("abcd", "abxy", False)):
