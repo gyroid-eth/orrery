@@ -86,7 +86,7 @@ To decline installation, click **Cancel**. Once progress appears, click the **mi
 
 An agent whose name ends in a scientist's surname, such as `BoldDarwin`, can speak in a voice made for that scientist. Each language is a separate download with 50 voices: about 3.2 MB for Japanese and 42 MB for English.
 
-![Scientist voices in Settings, Voice: after you pick a face, the agents using that voice and a menu to give it to another agent appear below](../images/guides/scientist-voices.png)
+![Scientist voices in Settings, Voice: each language has its own download button. After you pick a face, the agents using that voice and a menu to give it to another agent appear below](../images/guides/scientist-voices.png)
 
 1. In **Settings → Voice → Scientist voices**, click the download button of each language you use, **Japanese** or **English**. The number of voices, size, version and source are shown before you do. One language is enough.
 2. Click a face to hear one fixed sentence in that voice, in each downloaded language.

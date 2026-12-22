@@ -86,7 +86,7 @@ Converse では空の入力欄が折りたたまれます。文字を打つに�
 
 `BoldDarwin` のように名前が科学者の姓で終わるエージェントに、その科学者用の声で話させられます。声は言語ごとに取得します。50 人分で、日本語は約 3.2 MB、英語は約 42 MB です。
 
-![Settings の Voice にある Scientist voices。顔の一覧から 1 人を選ぶと、その声を使うエージェントと、声を割り当てる欄が下に出る](images/guides/scientist-voices.png)
+![Settings の Voice にある Scientist voices。言語ごとの取得ボタンの下に顔が並ぶ。顔の一覧から 1 人を選ぶと、その声を使うエージェントと、声を割り当てる欄が下に出る](images/guides/scientist-voices.png)
 
 1. **Settings → Voice → Scientist voices** で、使う言語（**Japanese**、**English**）の取得ボタンを押します。人数、容量、版、入手元は、押す前に読めます。片方だけでも使えます。
 2. 顔を押すと、取得した言語ごとに、その声で決まった 1 文が鳴ります。

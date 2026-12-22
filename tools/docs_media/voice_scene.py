@@ -56,8 +56,9 @@ FAKE_VOICE = """
   window.fetch=async(url,...rest)=>{
     const address=new URL(String(url?.url??url),location.href);
     if(address.pathname==='/voice/scientists')return Response.json({languages:[
-      {language:'Japanese',installed:true,count:50,size:3178112,version:'1',source:''},
-      {language:'English',installed:true,count:50,size:42342400,version:'1',source:''}],
+      {language:'Japanese',installed:false,count:50,size:3178112,version:'1.0.0',
+        source:'https://github.com/gyroid-eth/orrery/releases/download/voices-scientists-v1/voices.gguf'},
+      {language:'English',installed:true,count:50,size:42342400,version:'1.0.0',source:''}],
       voices:OrreryVoices.names,ready:OrreryVoices.names,notice:''});
     if(address.pathname==='/voice/scientists/sample')return new Response(new ArrayBuffer(8));
     if(address.pathname==='/voice/session')return Response.json({ticket:'fixture'});
