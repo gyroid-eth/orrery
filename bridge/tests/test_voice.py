@@ -1442,9 +1442,11 @@ def test_short_answers_and_grace(text):
 
 
 @pytest.mark.parametrize("profile", ["MLX", "CUDA", "CPU-Light"])
-def test_language_and_noise(monkeypatch, profile):
+def test_language_and_noise(monkeypatch, tmp_path, profile):
     from types import SimpleNamespace
 
+    # Never write fake turns into a developer's real diagnostic captures.
+    monkeypatch.setattr(voice_profiles, "ROOT", tmp_path)
     calls = []
 
     def decode(samples, **kwargs):
@@ -1518,6 +1520,39 @@ def test_overflow_discards_late_result_before_next_turn():
     assert turns.advance().startswith(b"0 35200 ")
     turns.resolve({"generation": 0, "text": "next"})
     assert turns.advance()["text"] == "next"
+
+
+@pytest.mark.parametrize("text, logprob, voiced, dropped", [
+    # Noise: every fallback temperature failed, whatever the length.
+    ("Von", -4.1, 49, ["low_confidence"]),
+    ("peu", -1.9, 5, ["low_confidence"]),
+    # Noise: a confident sentence from a sound far too short to hold it.
+    ("ご視聴ありがとうございました", -0.3, 4, ["too_fast"]),
+    ("Oops.", -0.9, 3, ["too_fast"]),
+    # Real speech, including the same phrase at a possible speed.
+    ("ご視聴ありがとうございました", -0.3, 60, []),
+    ("ありがとうございました", -0.9, 12, []),
+    ("Thank you.", -0.6, 18, []),
+    ("はい。", -0.7, 3, []),
+    ("OK!", -0.88, 3, []),
+    ("オート", -0.65, 10, []),
+    ("ライト", -0.96, 13, []),
+    ("はい", -1.0, 3, []),
+])
+@pytest.mark.parametrize("as_dict", [True, False])
+def test_whisper_hallucinations_do_not_use_a_phrase_list(text, logprob, voiced, dropped, as_dict):
+    from types import SimpleNamespace
+
+    raw = dict(text=text, no_speech_prob=0.0, avg_logprob=logprob)
+    segments = voice_profiles.decoded(iter([raw if as_dict else SimpleNamespace(**raw)]))
+    assert voice_profiles.transcript(segments, voiced) == ("" if dropped else text, dropped)
+
+
+def test_failed_whisper_segment_keeps_its_neighbours():
+    segments = voice_profiles.decoded([
+        dict(text="確認して", avg_logprob=-0.2), dict(text=" тысячYA", avg_logprob=-3.5),
+        dict(text="ください", avg_logprob=-0.4)])
+    assert voice_profiles.transcript(segments, 90) == ("確認してください", ["low_confidence"])
 
 
 def test_reset_keeps_worker_busy_until_obsolete_result_arrives():
@@ -4393,6 +4428,16 @@ def test_voice_capture_saves_private_wav_json_and_prunes(fake_mlx_recognizer, mo
         assert auto_meta["language"] is None
         assert auto_meta["requested_language"] == "auto"
         assert auto_meta["initial_prompt"] is None
+
+        assert auto_meta["dropped"] == []
+        assert auto_meta["segments"][0]["text"] == "こんにちは"
+
+        # A dropped turn keeps its discarded text and scores for diagnosis.
+        assert transcribe(pcm, "ja", 3) == ""
+        noise_meta = json.loads(sorted(p for p in cap.glob("*.json") if p != keep_json)[-1].read_text(encoding="utf-8"))
+        assert noise_meta["text"] == ""
+        assert noise_meta["dropped"] == ["too_fast"]
+        assert noise_meta["segments"][0]["text"] == "こんにちは"
 
         monkeypatch.setattr(voice_profiles, "kanaria_helper", lambda: (lambda p: "カナリア"))
         assert voice_profiles.recognizer("MLX", "auto")(pcm, "ja", 20) == "カナリア"

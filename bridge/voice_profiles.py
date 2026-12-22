@@ -217,7 +217,7 @@ def _write_private(dir_fd, name, data):
             os.close(fd)
 
 
-def _save_capture(pcm, language, voiced, options, text, *, engine, profile):
+def _save_capture(pcm, language, voiced, options, text, *, engine, profile, **extra):
     dir_fd = capture_dir()
     if dir_fd is None:
         return
@@ -244,6 +244,7 @@ def _save_capture(pcm, language, voiced, options, text, *, engine, profile):
             "duration_s": round(len(pcm) / 32000, 3),
             "bytes": len(pcm),
             "text": text,
+            **extra,
         }
         payload = json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8")
         for _ in range(100):
@@ -280,17 +281,39 @@ def _save_capture(pcm, language, voiced, options, text, *, engine, profile):
         os.close(dir_fd)
 
 
+# Whisper's own failure threshold. A lower score survives only when every
+# fallback temperature failed, so the text is a random sample.
+MIN_LOGPROB = -1.0
+# Fewer voiced 20 ms frames than this is a very short sound (under 240 ms).
+SHORT_VOICED = 12
+
+
+def decoded(segments):
+    """Normalize MLX dicts and faster-whisper objects, which may be a generator."""
+    names = ("text", "no_speech_prob", "avg_logprob", "compression_ratio", "temperature")
+    return [{name: segment.get(name) if isinstance(segment, dict) else getattr(segment, name, None)
+             for name in names} for segment in segments]
+
+
 def transcript(segments, voiced):
-    parts = []
+    """Return the text to keep and the reasons for anything dropped."""
+    parts, dropped = [], []
     for segment in segments:
-        if isinstance(segment, dict):
-            text, probability = segment["text"], segment.get("no_speech_prob")
+        silence, logprob = segment["no_speech_prob"], segment["avg_logprob"]
+        # The turbo models report almost zero here, even for noise.
+        if silence is not None and silence >= (0.55 if voiced < SHORT_VOICED else 0.8):
+            dropped.append("no_speech")
+        elif logprob is not None and logprob < MIN_LOGPROB:
+            dropped.append("low_confidence")
         else:
-            text, probability = segment.text, segment.no_speech_prob
-        if probability is not None and probability >= (0.55 if voiced < 12 else 0.8):
-            continue
-        parts.append(text)
-    return "".join(parts).strip()
+            parts.append(segment["text"])
+    text = "".join(parts).strip()
+    # Nobody speaks 50 characters a second. "はい" in 3 frames stays, while a
+    # sentence from a click goes, without a list of banned phrases.
+    if voiced < SHORT_VOICED and sum(map(str.isalnum, text)) > voiced:
+        dropped.append("too_fast")
+        text = ""
+    return text, dropped
 
 
 def use_kanaria(profile, model_choice, language):
@@ -437,8 +460,10 @@ def recognizer(profile, model_choice="auto"):
                               text, engine="kanaria", profile=profile)
                 return text
         options = recognition_options(language, voiced)
-        text = transcript(recognize(samples, options), voiced)
-        _save_capture(pcm, language, voiced, options, text, engine="whisper", profile=profile)
+        segments = decoded(recognize(samples, options))
+        text, dropped = transcript(segments, voiced)
+        _save_capture(pcm, language, voiced, options, text, engine="whisper", profile=profile,
+                      dropped=dropped, segments=segments)
         return text
 
     def unload_all():
