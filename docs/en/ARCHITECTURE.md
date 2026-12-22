@@ -60,6 +60,14 @@ Pane attach is deferred until the browser selects a session. A recorder connecti
 | `GET /telemetry/clipboard/files`, `POST /telemetry/clipboard/attachments`, `POST /telemetry/prompt-attachment` | Clipboard and prompt file attachments |
 | `GET /telemetry/context-rotation/preview` | Context rotation dry run handoff snapshot |
 | `GET` / `PUT /telemetry/mobile`, `/telemetry/protected-folders/*` | Mobile settings (`agentstack-mobile`) and protected folder settings |
+| `GET /voice/status` | WebSocket voice installation status check, accepted only from the loopback Peer Mail bridge (`X-Orrery-Voice: 1` and `Sec-WebSocket-Protocol` required, `allow_head=False`; peer relay uses `GET /telemetry/peer-relay/{machine}/voice/{action}`, where `action` is `ws` or `status`) |
+| `POST /voice/session` | Issue a single-use ticket for `/voice/ws` (strict same-origin, 15s TTL, max 32 pending, `Cache-Control: no-store`) |
+| `GET /voice/ws` | Voice session WebSocket (ticket-authenticated for own page, or `X-Orrery-Voice: 1` + `Sec-WebSocket-Protocol` from the loopback Peer Mail bridge) |
+| `POST /telemetry/sticker/display` | Verify HMAC-SHA256-signed sticker display / probe / close (`sticker-sync-v1`) requests from ORRERY Mail and deliver to registered desktop main window(s) over `/ws` (loopback, non-browser only) |
+| `POST /telemetry/sticker/main-token` | Mint a short-lived registration token for the desktop main window's `sticker-register` WS handshake (60s TTL, max 8, loopback, non-browser only) |
+| `POST /telemetry/sticker/sync` *(outbound to Mail)* | Not hosted by `orrery_backend.py`; `_mail_sync()` forwards HMAC-SHA256-signed `sticker-sync` (reply/close) events from WS `/ws` to local ORRERY Mail (default `http://127.0.0.1:18765/telemetry/sticker/sync`, or configured `AGENTSTACK_MCP_URL` / `MCP_URL` / `env.sh`) |
+| `GET /sticker-win/{tail:.*}` | Serve static files under `app/sticker-win/` for Windows WebView stickers (rejects symlinks, traversal, and backslashes; empty or trailing `/` maps to `index.html`) |
+| `POST /_mobile/terminal/{operation}` | Finite loopback contract `orrery-mobile-pane-v1` (`bridge/mobile_input.py`; registered with `*` on the router, but `admitted()` enforces `127.0.0.1`, `POST`, strict `Host`/`Origin`/`X-ORRERY-Mobile-Contract`/`Content-Type: application/json`, and no forwarding headers). Allowed `{operation}` values: `capability`, `targets`, `preview`, `prepare`, `commit`, `cancel`, `status`, `image`, `file`, `session`, `keys`, `interrupt`, `queue` |
 | `* /network` | Embed of the ORRERY Telemetry dashboard root |
 | `* /network/<tail>` | Passthrough under the ORRERY Telemetry dashboard root |
 | `* /api/<tail>` | ORRERY Telemetry API passthrough |
