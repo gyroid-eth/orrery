@@ -15,6 +15,7 @@ import tarfile
 import tempfile
 import urllib.request
 
+import voice_names
 import voice_setup as setup
 
 MODELS = {
@@ -241,6 +242,7 @@ def speech_request(root, snapshot, sentence, key="Preston"):
         voice = root / key / next(iter(MODELS[key][2]))
         args = [python, "-I", "-B", "-c", ENGLISH_WORKER, root / "Phonon", voice]
         return args, (json.dumps({"text": sentence, "voice": key}) + "\n").encode()
+    sentence = voice_names.spoken(sentence)  # Only the voice sees the readings.
     yomi = root / "chibi-yomi"
     args = [root / NODE / "node", "--input-type=module", "-e", JAPANESE_WORKER, root / BIN,
             yomi / "chibi-yomi-int4.gguf", yomi / "words.tsv", root / "chibi-tts" / "chibi-tts-int4.gguf"]

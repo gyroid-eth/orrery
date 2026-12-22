@@ -165,3 +165,36 @@ def test_worker_names_its_capture_only_when_saved(monkeypatch, tmp_path, capsys,
     voice_profiles._handle_turn(b"0 4 ja 20\n", transcribe)
     event = json.loads(capsys.readouterr().out)
     assert event == {"generation": 0, "text": "x", **({"capture": "stem"} if saved else {})}
+
+
+@pytest.mark.parametrize("written, read", [
+    ("QuietCurieです。", "クワイエットキュリーです。"),
+    ("BoldPlanckから返事が来ています。", "ボールドプランクから返事が来ています。"),
+    ("MiniOpusとAirSonnetに聞く", "ミニオーパスとエアソネットに聞く"),  # The first of several readings.
+    ("QuietCurie、SunnyEuler。", "クワイエットキュリー、サニーオイラー。"),
+])
+def test_names_are_read_in_katakana(written, read):
+    assert voice_names.spoken(written) == read
+
+
+@pytest.mark.parametrize("text", [
+    "GitHubのPullRequestを見る", "BuildRunnerは動いています", "MiniCurieは名前ではない",
+    "Quiet Curieの本", "quietcurieの変数", "MyQuietCurieFactoryのクラス", "QuietCurie2の版", "",
+])
+def test_other_words_keep_their_spelling_when_read(text):
+    assert voice_names.spoken(text) == text
+
+
+def test_only_japanese_speech_receives_the_readings(monkeypatch, tmp_path):
+    import voice_tts
+
+    monkeypatch.setattr(voice_tts, "speech_snapshot", lambda root, english=True: [1, 2] if english else [1])
+    monkeypatch.setattr(voice_tts.setup, "environment", lambda *a: tmp_path)
+    monkeypatch.setattr(voice_tts.setup, "runtime", lambda *a: ("python", {}))
+
+    def text(sentence, local=None):
+        return json.loads(voice_tts.speech_request(tmp_path, [1, 2], sentence, local=local)[1])["text"]
+
+    assert text("QuietCurieです。") == "クワイエットキュリーです。"
+    assert text("QuietCurieです。", ("ume", tmp_path / "a.gguf", 1)) == "クワイエットキュリーです。"
+    assert text("QuietCurie replied.") == "QuietCurie replied."

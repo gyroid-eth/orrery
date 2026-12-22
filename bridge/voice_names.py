@@ -1,4 +1,4 @@
-"""Rewrite a misheard live agent name in a transcript. Text only, no model."""
+"""Agent names in speech: fix misheard ones and give their readings. Text only, no model."""
 from collections import defaultdict
 from functools import lru_cache
 import re
@@ -131,6 +131,19 @@ def _match(heard, names, spellings, shorter, joined):
         return None
     name, = found
     return None if separated and _parts(name)[1] in MODELS else name
+
+
+_NAME = re.compile(r"(?<![A-Za-z0-9_])(?:[A-Z][a-z]+){2}(?![A-Za-z0-9_])")
+
+
+def spoken(text):
+    """Replace agent names with katakana. Left in Latin letters, they are read
+    word by word, with a pause after some of them."""
+    def reading(match):
+        parts = _parts(match.group())
+        return FIRST[parts[0]][0] + LAST[parts[1]][0] if parts else match.group()
+
+    return _NAME.sub(reading, text)
 
 
 def correct(text, names):
