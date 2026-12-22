@@ -1,0 +1,21 @@
+:root{--bg:#07080b;--ink:#ece5d6;--sun:#f2b65a;--edge:clamp(20px,3.4vw,52px)}
+*{margin:0;box-sizing:border-box}html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:400 15px/1.6 "Zen Kaku Gothic New",sans-serif;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}a{color:inherit}:focus-visible{outline:3px solid #fff;outline-offset:4px;border-radius:6px}
+header{position:fixed;z-index:20;inset:0 0 auto;display:flex;align-items:center;gap:26px;padding:26px var(--edge)}
+.logo{font:500 25px Fraunces,serif;letter-spacing:.06em;margin-right:auto;text-decoration:none}.logo b{font-weight:500;color:var(--sun)}
+.lang{white-space:nowrap;padding:8px 4px;opacity:.8}.lang:hover{opacity:1}.get{display:flex;gap:9px;align-items:center;white-space:nowrap;text-decoration:none;background:var(--sun);color:#14100a;font-weight:500;padding:9px 18px;border-radius:99px}.get:hover{background:#ffcb7c}.get svg{width:19px}
+.film{position:fixed;inset:0;overflow:hidden;background:var(--bg)}.film video{position:absolute;top:0;right:0;width:min(82vw,146vh);aspect-ratio:16/9;object-fit:cover}
+.film:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--bg) max(18vw,calc(100vw - 146vh)),#07080b00 calc(max(18vw,100vw - 146vh) + 20vw)),linear-gradient(#07080b77,#07080b00 14%,#07080b00 min(48vh,30vw),#07080bd8 min(74vh,43vw),var(--bg) min(82vh,46vw))}
+.film.up video{width:auto;height:112vh;aspect-ratio:9/16;right:14vw}.film.up:after{background:linear-gradient(90deg,var(--bg) calc(86vw - 63vh),#07080b00 calc(86vw - 54vh),#07080b00 calc(86vw - 9vh),var(--bg) 86vw),linear-gradient(#07080b77,#07080b00 14%,#07080b00 46%,#07080be0 70%,var(--bg) 80%)}
+#sky{position:fixed;inset:0;z-index:5;width:100%;height:100%;pointer-events:none}
+#words{position:fixed;z-index:8;left:var(--edge);right:20px;bottom:clamp(210px,33vh,300px);pointer-events:none;transition:opacity .3s,transform .5s cubic-bezier(.2,.8,.2,1)}#words.off{opacity:0;transform:translateX(-26px)}
+h1{font:600 clamp(30px,4.3vw,70px)/1.28 "Shippori Mincho",serif;letter-spacing:.02em;max-width:9.5em;text-wrap:balance;word-break:auto-phrase;text-shadow:0 2px 40px var(--bg)}#words p{font-size:17px;opacity:.82;margin-top:8px}
+:lang(en) h1{font-family:Fraunces,serif;font-weight:500;letter-spacing:0;max-width:10.5em}
+.pl{position:fixed;z-index:10;left:0;top:0;width:104px;height:104px;margin:-52px 0 0 -52px;border-radius:50%!important;overflow:hidden;background:#111 center/cover;box-shadow:0 0 0 2px #ece5d666,0 10px 40px #000a;will-change:transform}.pl:hover{box-shadow:0 0 0 3px var(--sun)}
+.pl i{position:absolute;inset:0;display:grid;place-items:center;background:var(--sun);opacity:0;transition:opacity .35s}.pl.on i{opacity:1}.pl svg{width:46px;color:#14100a;margin-left:6px}
+.nm{position:fixed;z-index:9;left:0;top:0;white-space:nowrap;font-size:14px;pointer-events:none}
+dialog{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:#000;color:#111}dialog>div,dialog iframe,dialog video{width:100%;height:100%;border:0;display:block}dialog>a[hidden]{display:none}dialog>a{right:calc(max(16px,env(safe-area-inset-right)) + 60px)!important}dialog>button,dialog>a{position:absolute;right:max(16px,env(safe-area-inset-right));top:max(16px,env(safe-area-inset-top));width:48px;height:48px;border-radius:50%;background:var(--ink);display:grid;place-items:center}dialog svg{width:24px}
+noscript{position:fixed;inset:120px 24px auto;font-size:20px}
+@media(orientation:portrait){header{gap:14px;padding:max(16px,env(safe-area-inset-top)) 18px 16px}.get{padding:8px 14px;font-size:14px}.nm{display:none}.pl{width:84px;height:84px;margin:-42px 0 0 -42px}
+.film video{width:100vw;top:14vh}.film.up video{width:100vw;height:auto;right:0;top:0}.film:after{background:linear-gradient(#07080b00 34vh,#07080b99 52vh,var(--bg) 72vh)}.film.up:after{background:linear-gradient(#07080bcc,#07080b00 14vh,#07080b00 38vh,#07080be6 56vh,var(--bg) 66vh)}}
+@media(max-height:560px) and (orientation:landscape){#words{bottom:150px}h1{font-size:28px}#words p{font-size:14px}header{padding-top:14px}.pl{width:76px;height:76px;margin:-38px 0 0 -38px}.nm{display:none}}
