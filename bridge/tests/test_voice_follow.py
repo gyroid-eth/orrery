@@ -1,0 +1,269 @@
+"""Prototype: Converse follows the center pane. The recipient of speech must never be wrong."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import voice_gateway  # noqa: E402
+
+# Replays what the page sent through the gateway's real turn logic.
+GATEWAY = """
+import json, sys
+sys.path.insert(0, "bridge" if __import__("os").path.isdir("bridge") else ".")
+from voice_gateway import Turns
+log, texts = json.load(sys.stdin)
+turns, events = Turns(), []
+def advance():
+    while (item := turns.advance()):
+        if isinstance(item, dict):
+            events.append(item)
+        else:
+            turns.resolve({"generation": turns.generation, "text": texts.pop(0)})
+for entry in log:
+    if isinstance(entry, int):
+        turns.add(bool(entry), bytes(640))
+        advance()
+    elif entry.startswith("mark:"):
+        turns.mark = int(entry[5:])
+    elif entry in ("playback", "barge_in", "playback_end"):
+        turns.reset()
+print(json.dumps(events))
+"""
+
+HARNESS = """
+const assert=require('node:assert/strict');
+const {spawnSync}=require('node:child_process');
+const [,scenario,plan,python,gateway]=process.argv;
+const controls={};
+const get=id=>controls[id]??={children:[],style:{},after(){},before(x){controls[x.id]=x},append(){},replaceChildren(){},
+  focus(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},getContext:()=>({clearRect(){}})};
+let ws,now=100000;
+global.window=global;
+Object.defineProperty(performance,'now',{value:()=>now});
+global.document={hidden:true,documentElement:{dataset:{}},getElementById:get,createElement:()=>({style:{},append(){}}),createTextNode:t=>t};
+global.location={host:'fixture'};
+global.addEventListener=()=>{};
+global.matchMedia=()=>({matches:true});
+global.getComputedStyle=()=>({color:'white'});
+const ticks=[],realInterval=setInterval;
+global.setInterval=f=>{ticks.push(f);return ticks.length};
+global.clearInterval=()=>{};
+const toasts=[];
+global.showToast=m=>toasts.push(m);
+const saved=new Map(plan?[['oc-voice-follow',plan]]:[]);
+global.localStorage={getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)};
+global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
+global.loadCockpitAsset=async()=>{};
+global.promptRecipients={names:[],hasRemote:()=>false};
+global.promptRecipientRevision=0;
+global.activeRemoteTab=()=>null;
+global.promptBusy=false;
+global.pendingAgentAction=global.inspectPrompt=()=>false;
+global.readerApproval=global.readerReply=null;
+global.composerVocabulary=()=>({program:'claude'});
+global.STEER_PROGRAMS=new Set(['claude']);
+global.nativeQueueText=()=>true;
+global.promptInput={value:'',dispatchEvent(){}};
+global.promptFiles={entries:[]};
+global.pushPromptHistory=()=>{};
+const agents={},panes={};
+for(const name of ['QuietCurie','SunnyEuler','BoldBohr']){
+  agents[name]={running:true,program:'claude',provider:'anthropic',act_state:'wait'};
+  panes[name]={session:name};
+}
+let front='QuietCurie';
+global.captureComposerTarget=(id=front)=>panes[id]?{paneId:id,pane:panes[id],session:id,socket:1,incarnation:'i'}:null;
+global.currentAgentNamed=name=>agents[name]??null;
+global.sameSteerTarget=(a,b)=>Boolean(a&&b&&a.pane===b.pane&&a.session===b.session);
+global.AudioContext=class{
+  currentTime=1;destination={};
+  audioWorklet={addModule:async()=>{}};
+  createMediaStreamSource(){return {connect(){}}}
+  async resume(){} async close(){}
+};
+let node;
+global.AudioWorkletNode=class{constructor(){node=this}port={postMessage(){}};connect(){}disconnect(){}};
+const track={stop(){},getSettings:()=>({echoCancellation:true})};
+Object.defineProperty(global,'navigator',{value:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})}}});
+global.fetch=async()=>({ok:true,json:async()=>({ticket:'sample'})});
+global.WebSocket=class{static OPEN=1;readyState=1;bufferedAmount=0;sent=[];constructor(){ws=this}
+  send(s){this.sent.push(typeof s==='string'?s:new Uint8Array(s)[0])}close(){}};
+const pages={};
+global.OrreryConversationSource={Source:class{
+  async read(name,{after}){
+    if(!after)return {after:'c0',events:[]};
+    const events=pages[name]?.shift();
+    if(!events)await new Promise(r=>realTimeout(r,5));
+    return {after:'c1',events:events??[]};
+  }}};
+const realTimeout=setTimeout;
+global.setTimeout=(f,ms)=>realTimeout(f,ms>1000?ms:Math.min(ms,5));
+const sent=[];
+global.sendPreparedPrompt=async([record],text)=>{
+  sent.push([record.name,record.target.session,text.split(' [Voice ')[0]]);
+  if(answers[record.name]){
+    pages[record.name]=[[{id:'u'+sent.length,kind:'text',role:'user',text},
+      ...answers[record.name].map((text,i)=>({id:'a'+sent.length+i,kind:'text',role:'assistant',text}))]];
+  }
+  return [{status:outcome}];
+};
+let answers={},outcome='accepted';
+require('./voice_ui.js');
+const click=name=>get('voice'+name).onclick({stopPropagation(){}});
+const settle=(ms=40)=>new Promise(r=>realTimeout(r,ms));
+let generation=()=>ws.sent.filter(s=>['playback','barge_in','playback_end'].includes(s)).length;
+const emit=event=>ws.onmessage({data:JSON.stringify(event)});
+const frames=(n,voiced)=>{for(let i=0;i<n;i++){
+  const pcm=new ArrayBuffer(641);new Uint8Array(pcm)[0]=voiced;
+  node.port.onmessage({data:{pcm,level:0,generation:generation()}});now+=20;}};
+const say=(n=30)=>frames(n,1),quiet=(n=80)=>frames(n,0);
+let from=0;
+const recognize=(...texts)=>{
+  const log=ws.sent.slice(from).filter(s=>typeof s==='number'||/^(mark:|playback|barge_in)/.test(s));
+  const prior=ws.sent.slice(0,from).filter(s=>typeof s!=='number'&&/^(mark:|playback|barge_in)/.test(s));
+  from=ws.sent.length;
+  const run=spawnSync(python,['-c',gateway],{input:JSON.stringify([[...prior,...log],texts]),encoding:'utf8'});
+  assert.equal(run.status,0,run.stderr);
+  return JSON.parse(run.stdout);
+};
+const spoken=()=>ws.sent.filter(s=>typeof s==='string'&&s.startsWith('tts:say:')).map(s=>s.slice(s.indexOf(':',8)+1));
+const tick=()=>{now+=2000;ticks.forEach(f=>f())};
+const finish=()=>{emit({tts:'end',generation:generation()});};
+(async()=>{
+  get('voiceSetup').hidden=true;
+  click('Start');
+  await settle();
+  emit({ready:'MLX'});
+  click('Talk');
+  emit({tts:'ready',epoch:generation()});
+  const who=()=>sent.map(([name,session,text])=>{assert.equal(name,session);return [name,text]});
+  %s
+  process.exit(0);
+})().catch(error=>{console.error(error);process.exit(1)});
+"""
+
+SCENARIOS = {
+    "switched while talking": """
+      say(20);front='SunnyEuler';say(20);quiet();
+      recognize('Check the build').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','Check the build']]);
+      assert.equal(get('voiceRecipient').textContent,'→ SunnyEuler');
+    """,
+    "switched while waiting for the text": """
+      say();quiet();const events=recognize('Check the build');
+      front='SunnyEuler';quiet(5);
+      events.forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','Check the build']]);
+    """,
+    "unfinished speech joined": """
+      say();quiet(55);front='SunnyEuler';say();quiet();
+      recognize('あとね、この','あとね、この画面').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','あとね、この画面']]);
+    """,
+    "switched twice": """
+      say();quiet(60);front='SunnyEuler';say();quiet(60);front='BoldBohr';say();quiet();
+      front='QuietCurie';quiet(5);
+      recognize('One.','Two.','Three.').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','One.'],['SunnyEuler','Two.'],['BoldBohr','Three.']]);
+    """,
+    "switched twice while talking": """
+      say(20);front='SunnyEuler';say(5);front='BoldBohr';say(20);quiet();
+      recognize('Check the build').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','Check the build']]);
+    """,
+    "click of the switch": """
+      frames(3,1);quiet(8);front='SunnyEuler';say();quiet();
+      recognize('Check the build').forEach(emit);await settle();
+      assert.deepEqual(who(),[['SunnyEuler','Check the build']]);
+    """,
+    "no agent in front": """
+      front='nobody';say();quiet();
+      recognize('Keep this').forEach(emit);await settle();
+      assert.deepEqual(who(),[]);assert.equal(promptInput.value,'Keep this');
+    """,
+    "agent gone": """
+      say();quiet();const events=recognize('Keep this');
+      front='SunnyEuler';agents.QuietCurie.running=false;
+      events.forEach(emit);await settle();
+      assert.deepEqual(who(),[]);assert.equal(promptInput.value,'Keep this');
+      say();quiet();recognize('Still here').forEach(emit);await settle();
+      assert.deepEqual(who(),[['SunnyEuler','Still here']]);
+    """,
+    "refused send": """
+      outcome='refused';say();quiet();recognize('Keep this').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Keep this');
+      outcome='accepted';promptInput.value='';say();quiet();recognize('Again').forEach(emit);await settle();
+      assert.deepEqual(who().at(-1),['QuietCurie','Again']);
+    """,
+}
+
+
+def run(scenario, body, plan):
+    result = subprocess.run(["node", "-e", HARNESS.replace("%s", body), scenario, plan, sys.executable, GATEWAY],
+                            cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("plan", ["a", "b"])
+@pytest.mark.parametrize("scenario", SCENARIOS)
+def test_speech_goes_to_the_pane_it_began_in(scenario, plan):
+    run(scenario, SCENARIOS[scenario], plan)
+
+
+TWO = """
+  answers={QuietCurie:['Old part.','Build passed.'],SunnyEuler:['Tests passed.']};
+  agents.QuietCurie.act_state='wait';
+  say();quiet(60);front='SunnyEuler';say();quiet();
+  const events=recognize('One.','Two.');
+  emit({generation:generation(),hearing:1});
+  events.forEach(emit);await settle();
+  // Nobody starts to read while the person is still being heard.
+  tick();assert.deepEqual(spoken(),[]);
+  emit({generation:generation(),hearing:null});
+  const mine=[];
+  for(let i=0;i<6;i++){tick();await settle(5);finish();}
+"""
+
+
+def test_plan_a_reads_the_front_pane_and_announces_the_others():
+    run("a", TWO + """
+      assert.deepEqual(spoken().sort(),['QuietCurie replied.','SunnyEuler. Tests passed.']);
+      front='QuietCurie';
+      for(let i=0;i<4;i++){tick();await settle(5);finish();}
+      // Back in that pane, only the last missed reply is read, once.
+      assert.deepEqual(spoken().slice(2),['QuietCurie. Build passed.']);
+    """, "a")
+
+
+def test_plan_b_reads_everyone_with_names():
+    run("b", TWO + """
+      // Replies of two agents may arrive in either order. Each change of agent is named.
+      const all=spoken().join(' | ');
+      assert.ok(['SunnyEuler. Tests passed. | QuietCurie. Old part. | Build passed.',
+        'QuietCurie. Old part. | Build passed. | SunnyEuler. Tests passed.',
+        'QuietCurie. Old part. | SunnyEuler. Tests passed. | QuietCurie. Build passed.'].includes(all),all);
+    """, "b")
+
+
+def test_off_by_default():
+    run("off", """
+      say();quiet();
+      assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
+      assert.equal(controls.voiceRecipient,undefined);
+      front='SunnyEuler';say(1);
+      assert.equal(get('voiceDict')['aria-pressed'],'true');
+    """, "")
+
+
+def test_gateway_adds_nothing_without_a_mark():
+    turns = voice_gateway.Turns()
+    for _ in range(30):
+        turns.add(True, bytes(640))
+    for _ in range(80):
+        turns.add(False, bytes(640))
+    assert turns.advance() and turns.hearing is None
+    turns.resolve({"generation": 0, "text": "hello"})
+    assert turns.advance() == {"generation": 0, "text": "hello"}

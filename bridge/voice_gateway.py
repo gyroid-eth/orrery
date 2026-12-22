@@ -106,6 +106,7 @@ class Turn:
     quiet: int = 0
     submitted: bool = False
     result: str | None = None
+    mark: int | None = None
 
     overflow: bool = False
     warned: bool = False
@@ -116,6 +117,8 @@ class Turns:
 
     def __init__(self):
         self.language = "auto"
+        # The client's current recipient. A turn keeps the one its speech began with.
+        self.mark = None
         self.generation = 0
         self.lead = deque(maxlen=10)
         self.queue = deque()
@@ -135,9 +138,11 @@ class Turns:
                 return
             if len(self.queue) >= 8:
                 raise BufferError("Voice recognizer stalled")
-            tail = Turn(self.language, bytearray(b"".join(self.lead)))
+            tail = Turn(self.language, bytearray(b"".join(self.lead)), mark=self.mark)
             self.lead.clear()
             self.queue.append(tail)
+        if voiced and tail.voiced < 10 and tail.quiet >= 5:
+            tail.mark = self.mark  # Only a click so far, such as the pane switch itself.
         if not tail.overflow:
             tail.audio.extend(frame)
             if len(tail.audio) >= MAX_BYTES:
@@ -191,11 +196,18 @@ class Turns:
                         continue
                     following.audio = turn.audio + following.audio
                     following.language = turn.language
+                    following.mark = turn.mark
                     following.voiced += turn.voiced
                     continue
             self.queue.popleft()
             if turn.result:
-                return {"generation": self.generation, "text": turn.result}
+                event = {"generation": self.generation, "text": turn.result}
+                return event if turn.mark is None else dict(event, mark=turn.mark)
+
+    @property
+    def hearing(self):
+        """The mark of speech that is being heard or recognized."""
+        return next((turn.mark for turn in self.queue if turn.voiced >= MIN_VOICED), None)
 
 
 class Gateway:
@@ -560,6 +572,7 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
         if initial_language in ("ja", "en", "auto"):
             turns.language = initial_language
         sending = asyncio.Lock()
+        heard = None
 
         async def send_warm():
             nonlocal warm_sent, drain_failed
@@ -582,7 +595,7 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
             await send_warm()
 
         async def flush():
-            nonlocal drain_failed
+            nonlocal drain_failed, heard
             async with sending:
                 while item := turns.advance():
                     if isinstance(item, dict):
@@ -594,6 +607,9 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
                         except BaseException:
                             drain_failed = True
                             raise
+                if turns.hearing != heard:
+                    heard = turns.hearing
+                    await ws.send_json({"generation": turns.generation, "hearing": heard})
 
         async def results():
             nonlocal ready, deadline, awaiting_install, details, profile, supports_standby, failed, stale
@@ -761,7 +777,7 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
             paused = False
 
             async def handle(message):
-                nonlocal deadline, awaiting_install, speech_task, summaries_due, paused
+                nonlocal deadline, awaiting_install, speech_task, summaries_due, paused, heard
                 if message.type == WSMsgType.TEXT:
                     if remote and message.data in ("install", "tts:install"):
                         return False
@@ -789,11 +805,14 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
                     elif message.data in ("playback", "barge_in", "playback_end"):
                         paused = message.data == "playback"
                         turns.reset()
+                        heard = None
                         await cancel_synthesis()
                         if not speech_input.empty():
                             speech_input.get_nowait()
                     elif message.data in ("language:ja", "language:en", "language:auto"):
                         turns.language = message.data.split(":")[1]
+                    elif message.data.startswith("mark:") and message.data[5:].isdecimal() and len(message.data) < 15:
+                        turns.mark = int(message.data[5:])
                     elif message.data.startswith("metrics:"):
                         if not summaries_due or not log_playback(message.data):
                             return False
