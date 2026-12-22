@@ -17,6 +17,7 @@ import urllib.request
 
 import voice_names
 import voice_scientists
+import voice_scientists_english
 import voice_setup as setup
 
 MODELS = {
@@ -189,12 +190,14 @@ import ptts
 request = json.loads(sys.stdin.buffer.readline())
 tts = ptts.TTS(sys.argv[1], lang="en", device="cpu", quant="q8_0")
 voice = request["voice"]
-if voice not in ("Preston", "Edwin", "Easton", "Hadley", "Harper"):
-    raise ValueError("Unknown voice")
 tts.add_voice(voice, sys.argv[2])
-with tts.stream(request["text"], voice=voice) as stream:
-    print(json.dumps(dict(type="ready", model=dict(sample_rate=stream.sample_rate))))
-    for chunk in stream:
+texts = [request["text"]]
+if len(sys.argv) > 3:  # A model that needs help with digits and long sentences. See voice_scientists_english.
+    exec(sys.argv[3])
+    texts = pieces(spell(ptts.normalize(prepare(texts[0]), lang="en")))
+print(json.dumps(dict(type="ready", model=dict(sample_rate=tts.sample_rate))))
+for text in texts:
+    for chunk in tts.stream(text, voice=voice):
         pcm = (np.clip(chunk, -1, 1) * 32767).astype("<i2").tobytes()
         for i in range(0, len(pcm), 96000):
             data = base64.b64encode(pcm[i:i+96000]).decode()
@@ -232,7 +235,7 @@ console.log(JSON.stringify({type: "end"}));
 
 
 def valid_key(key):
-    """An English speaker, and maybe a scientist for Japanese: Edwin or Edwin+Darwin."""
+    """An English speaker, and maybe a scientist: Edwin or Edwin+Darwin."""
     speaker, plus, scientist = key.partition("+")
     return speaker in VOICES and (not plus or re.fullmatch("[A-Za-z]{2,32}", scientist) is not None)
 
@@ -247,6 +250,9 @@ def speech_request(root, snapshot, sentence, key="Preston"):
         raise setup.UnsafeEnvironment("Speech files changed")
     if english:
         python, _ = setup.runtime(setup.environment(root, "Phonon"), "Phonon")
+        if scientist and (found := voice_scientists_english.find(scientist)):
+            args = [python, "-I", "-B", "-c", ENGLISH_WORKER, *found, voice_scientists_english.SPELL]
+            return args, (json.dumps({"text": sentence, "voice": scientist}) + "\n").encode()
         voice = root / key / next(iter(MODELS[key][2]))
         args = [python, "-I", "-B", "-c", ENGLISH_WORKER, root / "Phonon", voice]
         return args, (json.dumps({"text": sentence, "voice": key}) + "\n").encode()

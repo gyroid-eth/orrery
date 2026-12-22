@@ -178,10 +178,15 @@ The published model holds 50 voices in about 3.2 MB. It is downloaded once, when
 
 These voices are invented and come from synthetic speech made with Qwen3-TTS. They do not reproduce the voices of the real scientists, and no endorsement by the scientists, their families or estates is implied.
 
+The optional **English scientist voices** add to the Japanese ones. Install those and English playback first, then run `python3 bridge/voice_scientists_english.py install`. It downloads the model and all 50 voices once (about 42 MB) and puts them in `~/.cache/orrery/voice/scientists-en-*` only if the size and SHA-256 match. They share the switch and the choice of voices with Japanese. When the model is missing or changed, agents keep the English voices above. This model misreads digits, so ORRERY writes numbers out as words before it speaks.
+
+The English model is Pocket TTS by Kyutai (`english_18m_2026-10`, CC BY 4.0). ORRERY stores it in half precision, leaves out the parts that copy a voice from a recording, and adds a voice for each scientist. `NOTICE.txt` beside the model gives the source, the changes and the uses that Kyutai prohibits.
+
 Close voice before removing folders under `~/.cache/orrery/voice/`.
 
 - **Legacy files only** — Remove the `irodori`, `irodori-speaker-v1`, `irodori-speaker-v2-*` and `speech-<platform>-0.2.0` folders shown as Installed under ⓘ. Upgrades leave them in place. If only the old voices are installed, the cockpit prompts you to install the new Japanese voices.
 - **Current playback** — Remove `chibi-tts`, `chibi-yomi`, `chibi-runtime-0.2.0`, `node-v22.23.4-<platform>`, `Phonon`, the five English voice folders named above and the listed `venv-Phonon-*` folder. You can keep the speech recognition model and environment.
+- **English scientist voices only** — Remove `scientists-en-*`. English returns to its usual voices.
 
 </details>
 
