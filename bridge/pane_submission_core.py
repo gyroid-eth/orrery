@@ -553,8 +553,10 @@ class ScreenParser:
             matches.append(re.match(SLASH_NAME.pattern + r'(?=[ \t]|$)', row.strip()))
         if not lower_rule and (not matches or not matches[0]):
             return SlashMenu(False)
-        # Native themes vary the highlight colors. A multi-row picker is
-        # ambiguous without a proven highlight, so leave it in the terminal.
+        # Keep the lower list distinct from the boxed picker above the input.
+        # A styled continuation or overlay is not proof of a command list.
+        if len(matches) > 1 and all(matches):
+            return SlashMenu(True, candidates=tuple(match[0] for match in matches))
         return SlashMenu(True, matches[0][0] if len(matches) == 1 and matches[0] else None)
 
     def _hermes_running(self, lines, plain, start, *, steer=False):
@@ -926,6 +928,12 @@ def completion_problem(observed, text, *, operator=False):
     if menu and menu.candidates and menu.candidates.count(command) != 1:
         return 'completion-mismatch'
     if observed.selected_command is None:
+        # Hermes Enter submits the current buffer. Tab applies the highlight.
+        # Require a known, unambiguous command, never infer a longer completion.
+        if (observed.editor == 'hermes' and menu and menu.candidates and not menu.screen
+                and command == text and command.casefold() not in SENSITIVE_SLASH_COMMANDS
+                and observed.command_ends_at_cursor and not (observed.scrolled or observed.draft_continues)):
+            return None
         return 'completion-unverified'
     if command != observed.selected_command:
         return 'completion-mismatch'
@@ -1086,8 +1094,8 @@ def ready(observed, text, *, legacy_ready, clipped_matches, dsh_preview_check,
         return (not observed.selected and observed.draft == skill and observed.command_after_separator
                 and not (observed.scrolled or observed.draft_continues))
     if command is not None or observed.selected:
-        return (command is not None and command != '/' and command == observed.draft == observed.selected_command
-                and not mismatched_command(observed, text, operator=operator))
+        return (command is not None and command != '/' and command == observed.draft
+                and completion_problem(observed, text, operator=operator) is None)
     if getattr(observed, 'bash_mode', False):
         # The shell-mode marker is not part of Claude's editor draft.
         if not text.startswith('!') or not text[1:].strip():
