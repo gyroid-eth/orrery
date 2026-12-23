@@ -573,3 +573,39 @@ def test_only_the_keyboard_draws_a_focus_ring_on_a_node(browser):
                      windowsVirtualKeyCode=9, modifiers=modifiers)
     name, outline = cdp.eval(focused)
     assert name == "Alpha" and outline != "none", (name, outline)
+
+
+def test_faded_portraits_do_not_show_the_initials_beneath_them(browser):
+    cdp, base = browser
+    _open(cdp, base)
+    names = ["Alpha", "Beta", "Gamma"]
+    _show_agents(cdp, [
+        {"name": name, "provider": "openai", "running": True, "act_state": "wait", "annot": {"role": ""}}
+        for name in names
+    ])
+    cdp.eval("""(() => {
+      const real = window.fetch;
+      const similarity = {version: '1', eligible: %s, pairs: [['Alpha', 'Beta', .3]]};
+      window.fetch = (url, options) => String(url).includes('similarity=only')
+        ? Promise.resolve(new Response(JSON.stringify({similarity}), {status: 200}))
+        : real(url, options);
+      return true;
+    })()""" % json.dumps(names))
+    faces = """(() => Object.fromEntries(%s.map(name => {
+      const node = document.querySelector(`[data-telemetry-node="${name}"]`);
+      return [name, [Number(getComputedStyle(node.querySelector('.pimg')).opacity),
+        getComputedStyle(node.querySelector('.mini-initial')).visibility]];
+    })))()""" % json.dumps(names)
+    center = _node_center(cdp, "Alpha")
+    _drag(cdp, center)
+    try:
+        deadline = time.time() + 5
+        while (shown := cdp.eval(faces))["Gamma"][0] == 1 and time.time() < deadline:
+            time.sleep(0.05)
+        assert shown["Gamma"][0] < 0.5, shown
+        assert {visibility for _, visibility in shown.values()} == {"hidden"}, shown
+        cdp.eval("document.querySelector('[data-telemetry-node=\"Gamma\"] .pimg').classList.add('failed')")
+        assert cdp.eval(faces)["Gamma"][1] == "visible"
+    finally:
+        _release(cdp, center)
+    assert {visibility for _, visibility in cdp.eval(faces).values()} == {"visible"}

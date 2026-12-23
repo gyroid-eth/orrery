@@ -70,6 +70,9 @@
 /* Browsers draw their default focus ring on SVG elements for a mouse press too.
    Keep it for the keyboard only. */
 #orrery.telemetry-physics .node:focus:not(:focus-visible){outline:none}
+/* A drag that shows similar work fades only the portrait, so the fallback initials
+   beneath it would show through. A portrait that failed to load keeps them. */
+#orrery.telemetry-physics.focus .mini-initial:has(+ .mini-portrait:not(.failed)){visibility:hidden}
 .miniorrery.telemetry-network{
   background:radial-gradient(ellipse at center,rgb(var(--theme-accent-rgb) / .055),transparent 62%);
 }
