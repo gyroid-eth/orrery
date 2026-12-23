@@ -30,6 +30,42 @@ def prepare(cockpit,provider='codex',split=False):
     return js,wait,client
 
 
+@pytest.mark.parametrize('text', ['はい', '試験です。'+'Sample text '*15+'ok'])
+@pytest.mark.parametrize('mode', ['click', 'instant', 'edited', 'addressed'])
+def test_new_user_record_resolves_unconfirmed_send(cockpit,text,mode):
+    js,wait,_=prepare(cockpit)
+    if mode=='instant':
+        from test_instant_prompt import SETUP
+        js(SETUP)
+    if mode=='addressed':
+        js("currentAgents[0].running=true;promptRecipients.set(['ReviewFixture'])")
+    js("""sentText=oldRecord.text=newRecord.text="""+json.dumps(text)+""";
+        window.attempts=0;
+        window.send=p=>{
+          if(p.type==='submit-prompt')queueMicrotask(()=>handle({type:'input-ack',
+            paneId:p.paneId,id:p.inputAck,status:++attempts===1?'unknown':'accepted'}));
+          return true;
+        };
+        promptInput.value=sentText;sendPrompt({fromEnter:"""+json.dumps(mode=='instant')+"""})""")
+    wait('!promptBusy')
+    assert js('!promptUnconfirmed.hidden'),js('[attempts,toastEl.textContent,promptRecipients.names,promptInput.value,unconfirmedSend?.names]')
+    if mode=='instant':
+        assert js('!!heldPrompt')
+    js("newRecord.id='stale';newRecord.ts=oldRecord.ts;turnDone=true;conversationView.refresh()")
+    wait("reader.querySelector('[data-event-id=stale]')!==null")
+    assert js('promptInput.value===sentText&&!promptUnconfirmed.hidden')
+    if mode=='edited':
+        js("promptInput.value+='次';promptInput.dispatchEvent(new Event('input'))")
+    js("newRecord={...newRecord,id:'new',ts:new Date(clock+10000).toISOString()};conversationView.refresh()")
+    wait("reader.querySelector('[data-event-id=new]')!==null")
+    if mode=='edited':
+        assert js("promptInput.value===sentText+'次'&&promptUnconfirmed.hidden")
+        return
+    assert js("promptUnconfirmed.hidden&&promptInput.value===''")
+    js('promptInput.value=sentText;sendPrompt()')
+    wait('attempts===2&&!promptBusy')
+
+
 @pytest.mark.parametrize('provider',['codex','claude','dsh','hermes','antigravity'])
 def test_queued_turn_keeps_receipt_until_exact_new_user_record(cockpit,provider):
     js,wait,client=prepare(cockpit,provider)
