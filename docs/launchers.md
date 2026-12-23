@@ -267,7 +267,7 @@ Codex・dsh・Hermes・Antigravity の管理された再開では、保存した
 
 従来の dashboard 経路では、管理付きの親なしセッションを `workspace-write` で起動・再開するときに承認引数を省略し、Codex の承認設定に従います。直接起動した親なしセッションを dashboard が top-level の経路で `workspace-write` に再開するときは、`AGENTSTACK_CODEX_CHILD_APPROVAL` を渡します。親なしの Full Access では、どちらの dashboard 経路も `never` を渡します。
 
-従来の経路で **Temporary Chrome** を選ぶと、ORRERY が認識する Chrome DevTools のツールが個別に承認されます。[子の sandbox と承認設定](telemetry-configuration.md#child-spawn)
+従来の経路で **Temporary** を選ぶと、ORRERY が認識する Chrome DevTools のツールが個別に承認されます。[子の sandbox と承認設定](telemetry-configuration.md#child-spawn)
 
 dashboard の Codex resume も installer が配る同じ `agentstack-codex-bootstrap` を必ず source し、reserved identity を再登録して fresh resume launch を作ってから `codex resume` を exec します。個人用 `~/.codex/bin` wrapper には依存せず、bootstrap / prepare が失敗すれば resume 自体を開始しません。親なしの再開でも unretire を呼びます。
 

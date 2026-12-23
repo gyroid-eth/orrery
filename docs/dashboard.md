@@ -322,7 +322,7 @@ ORRERY のフォルダ選択画面では、パンくずで検索の起点を選�
 
 ### Browser
 
-**Browser** には、この起動で使えるものだけが並びます（Use default・Off・Temporary Chrome・My Browser・ego lite）。右の **Browser Settings ↗** で設定を開きます。
+**Browser** には、この起動で使えるものだけが並びます（Use default・Off・Temporary・My Browser・ego lite）。右の **Browser Settings ↗** で設定を開きます。
 
 - **My Browser**（後ろにブラウザー名が付く）: Settings の Browser で選んだ普段のブラウザー（Chrome が既定。Brave・Edge も選べます）に DevTools MCP でつなぎます。macOS と WSL2 の通常運用で使えます。接続の許可はブラウザー上で人が出します。会話を再開するときも、起動時に選んだブラウザーを使います
 - **ego lite · No sign-in** / **ego lite · Sign in**: Settings の **ego lite profiles** で登録した、ログインなし／ありの profile を使います。起動の前に、その profile が動いている ego lite にあるかを確かめ、無ければ起動しません。使えないときは、理由が Browser の下に 1 行出ます。WSL2 の条件は [WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う) にあります

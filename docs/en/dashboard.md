@@ -326,7 +326,7 @@ In the ORRERY folder picker, the breadcrumbs set the scope for a name search. Wi
 
 ### Browser
 
-**Browser** lists only the choices this launch can use (Use default, Off, Temporary Chrome, My Browser, ego lite). **Browser Settings ↗** on the right opens the settings.
+**Browser** lists only the choices this launch can use (Use default, Off, Temporary, My Browser, ego lite). **Browser Settings ↗** on the right opens the settings.
 
 - **My Browser** (followed by the browser's name): connects through DevTools MCP to the everyday browser chosen under Browser in Settings (Chrome by default; Brave and Edge are also available). It works in normal operation on macOS and WSL2. A person allows the connection in the browser. A resumed conversation uses the browser chosen at launch
 - **ego lite · No sign-in** / **ego lite · Sign in**: uses the public or sign-in profile registered under **ego lite profiles** in Settings. Before the launch, the launcher checks that the profile exists in the running ego lite and does not start without it. When ego lite cannot be used, one line under Browser gives the reason. See [ego lite for children on WSL2](launchers.md#ego-lite-for-children-on-wsl2) for the WSL2 conditions

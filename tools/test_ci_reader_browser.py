@@ -21,9 +21,9 @@ def write_report(path, cases=CASES, *, outcome=None):
     ElementTree.ElementTree(suite).write(path)
 
 
-def test_reader_report_accepts_all_forty_cases_in_any_order(tmp_path):
-    assert len(set(CASES)) == len(CASES) == 40
-    assert len({classname for classname, _ in CASES}) == 20
+def test_reader_report_accepts_all_forty_four_cases_in_any_order(tmp_path):
+    assert len(set(CASES)) == len(CASES) == 44
+    assert len({classname for classname, _ in CASES}) == 21
     report = tmp_path / "reader-browser.xml"
     write_report(report, reversed(CASES))
     verify_report(report)

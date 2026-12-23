@@ -25,7 +25,7 @@ ROUTES = (
     ("opencode-go", "hermes", "hermes"),
     ("local-fixture", "opencode", "opencode"),
 )
-BROWSER = {"off": "Off", "temporary": "Temporary Chrome", "personal": "My Browser", "ego": "ego lite"}
+BROWSER = {"off": "Off", "temporary": "Temporary", "personal": "My Browser", "ego": "ego lite"}
 COMPUTER = {"off": "Off", "view": "View", "control": "Control"}
 OFF_TITLE = (
     "Off. This status covers only tools provided by ORRERY. "
