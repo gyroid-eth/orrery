@@ -178,7 +178,11 @@ def run_editor(harness, state, width, entered):
                 after += [f'\x1b[48;5;237m{selected}  Fixture command\x1b[0m']
         else:
             if queued:
-                before += [f'▸ {queued}', '  ⎿ Sending to agent...']
+                before[:0] = [f'▸ {queued}', '  ⎿ Sending to agent...']
+            if state == 'spinner':
+                # Keep the live row beside the composer even after a full
+                # repaint. Earlier submissions belong above it, not between.
+                before[-2] = '⠁ Working…'
             before += [border]
             prompt = '> '
             after = [border]
@@ -252,7 +256,8 @@ def run_editor(harness, state, width, entered):
             period = .05 if state == 'spinner' else .02
             while not select.select([0], [], [], max(0, next_tick - time.monotonic()))[0]:
                 tick += 1
-                os.write(1, f'\x1b7\x1b[H{chr(0x2801 + tick % 10)} Working…\x1b8'.encode())
+                row = 3 if queued else 1
+                os.write(1, f'\x1b7\x1b[{row};1H{chr(0x2801 + tick % 10)} Working…\x1b8'.encode())
                 next_tick = max(next_tick + period, time.monotonic())
         return os.read(0, 1)
 
@@ -618,8 +623,9 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                         window = bridge.panes[pane].window_id
                         fd = bridge.master_fd
                         original_write = bridge._write_master
-                        raced = False
                         allowed = spinner_event in ('client', 'server')
+                        races = 0
+                        race_limit = 2 if allowed else 1
 
                         def change_screen(label):
                             entered.with_suffix('.change').write_text(label)
@@ -644,9 +650,9 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                                 assert time.monotonic() < deadline
 
                         async def write(payload, *, before_first=None):
-                            nonlocal raced
-                            if not raced and before_first is not None and b'C-m' in payload:
-                                raced = True
+                            nonlocal races
+                            if races < race_limit and before_first is not None and b'C-m' in payload:
+                                races += 1
                                 if spinner_event == 'membership':
                                     def move_after_check():
                                         before_first()
@@ -696,7 +702,7 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             ack = await receive(ws, 'input-ack')
                             if not allowed:
                                 assert ack['status'] in ('refused', 'unknown'), ack
-                                assert raced == (spinner_event != 'existing')
+                                assert races == (0 if spinner_event == 'existing' else 1)
                                 if spinner_event == 'existing':
                                     assert ack['status'] == 'refused'
                                     assert (await get_view()).draft == 'Existing fixture draft'
@@ -705,7 +711,10 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             assert ack['status'] == 'accepted', ack
                             assert time.monotonic() - start < 3
                             assert bridge.master_fd == fd and not bridge._closed
-                        assert raced
+                            assert races == race_limit
+                            if index == 0:
+                                # Race again with the previous submission visible.
+                                races = 0
                         assert entered.read_text().splitlines() == [json.dumps(f'Spinner test message {i}') for i in range(10)]
                         async with client.post(server.make_url('/telemetry/prompt-attachment'), json=dict(
                             session='Fixture', paneId=pane, incarnation=reset['incarnation'],

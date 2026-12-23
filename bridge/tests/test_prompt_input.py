@@ -3277,6 +3277,9 @@ async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     'slash-local-race-before-key',
     'slash-refused-twice',
     'plain-running-command',
+    'plain-refused-then-unknown',
+    'plain-refused-then-edited',
+    'plain-always-refused',
 ])
 async def test_antigravity_working_submits_slash_and_plain_across_spinner_updates(monkeypatch, tmp_path, case):
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
@@ -3290,7 +3293,7 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     history = case.startswith('history-')
     case = case.removeprefix('history-')
     border = '─' * (80 if history else 60)
-    is_plain = case == 'plain-running-command'
+    is_plain = case.startswith('plain-')
     text = 'Check status' if is_plain else ('/mod' if history else '/log')
     needs_nav = case in (
         'slash-navigate-and-enter', 'slash-navigate-refused-once',
@@ -3419,6 +3422,15 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
                 advance_spinner()
                 bridge._approval_revisions['%1'] = generation
                 rows = [submission.KEY_REFUSED]
+            elif is_plain and case != 'plain-running-command':
+                if len(keys) == 3 and case == 'plain-refused-then-unknown':
+                    # Enter could have reached the editor. Never issue another.
+                    return composer_reply(bridge, args, [], ok=False)
+                advance_spinner()
+                bridge._approval_revisions['%1'] = generation
+                if len(keys) == 2 and case == 'plain-refused-then-edited':
+                    stage['lines'][2] = '> New draft'
+                rows = [submission.KEY_REFUSED]
             elif key == 'Down':
                 stage = snapshot(spinners[spinner_index], text, selected=1)
             elif key == 'C-m' and not local_race and keys.count('C-m') == 1:
@@ -3435,7 +3447,10 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     diagnostics = {}
     result = await bridge.submit_prompt('%1', text, diagnostics=diagnostics)
     assert paste_count == 1
-    if case in ('slash-navigate-selection-changed', 'slash-direct-menu-changed'):
+    if is_plain and case != 'plain-running-command':
+        attempts = {'plain-refused-then-unknown': 3, 'plain-refused-then-edited': 2, 'plain-always-refused': 5}
+        assert result == 'unknown' and keys == ['C-m'] * attempts[case]
+    elif case in ('slash-navigate-selection-changed', 'slash-direct-menu-changed'):
         assert result == 'unknown' and diagnostics == {'reason': 'screen-changed-before-key'}
         assert keys.count('C-m') == 1
     elif case == 'slash-refused-twice':

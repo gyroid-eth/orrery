@@ -1949,6 +1949,9 @@ class TmuxControlBridge:
         class ScreenChangedBeforeKey(KeyNotSent):
             pass
 
+        class RedrawBeforeWrite(ScreenChangedBeforeKey):
+            pass
+
         def check_stream():
             remaining = deadline - time.monotonic()
             if (self.master_fd is None or self._closed or remaining <= 0
@@ -2234,7 +2237,7 @@ class TmuxControlBridge:
                 except TargetRefused:
                     raise KeyNotSent('pane-changed') from None
                 if self._buffer or generation != self._approval_generation(pane_id):
-                    raise ScreenChangedBeforeKey('screen-changed-before-key')
+                    raise RedrawBeforeWrite('screen-changed-before-key')
                 if key == 'C-m' or mode == 'queue' and key == 'Tab':
                     if receipt:
                         receipt.last = None
@@ -2298,13 +2301,43 @@ class TmuxControlBridge:
                 screen_lines = await capture_retry_screen(metadata, observation[2])
             try:
                 await begin_observed_key(view, submit_key(view), observation)
-            except ScreenChangedBeforeKey:
+            except RedrawBeforeWrite:
                 if strict_mobile:
                     raise KeyNotSent('screen-changed-before-key') from None
+                if retry_agy and repeated_redraws(view, screen_lines):
+                    return view, screen_lines, False
                 # No key was sent. Require a fresh, matching screen and keep
                 # both the local revision check and tmux's server-side guard.
-                return await retry_key(view, submit_key(view), screen_lines, observation), None
-            return view, screen_lines if retry_agy else None
+                return await retry_key(view, submit_key(view), screen_lines, observation), None, True
+            return view, screen_lines if retry_agy else None, True
+
+        def repeated_redraws(view, lines):
+            return (mobile_admission is None and mode is None and not view.selected
+                    and submission.AGY_SPINNER_NORMALIZED in lines and submission.plain_steer_text(text))
+
+        async def finish_submit_key(view, lines, started, observation):
+            nonlocal enter_attempted
+            result = await complete_command() if started else None
+            if lines is None:
+                return view, result
+            # Only unsent keys can retry: no bytes written locally, or tmux
+            # explicitly ran its refusal branch. Never retry an uncertain ACK.
+            retries = 4 if repeated_redraws(view, lines) else 1
+            for attempt in range(retries):
+                if result is not None:
+                    if not result.ok or result.overflow or result.lines != [submission.KEY_REFUSED]:
+                        break
+                    enter_attempted = False
+                try:
+                    async with authorized():
+                        view = await retry_key(view, submit_key(view), lines, observation)
+                except RedrawBeforeWrite:
+                    if attempt + 1 == retries:
+                        raise
+                    result = None
+                    continue
+                result = await complete_command()
+            return view, result
 
         @contextlib.asynccontextmanager
         async def authorized():
@@ -2775,7 +2808,7 @@ class TmuxControlBridge:
                                     if confirmed and time.monotonic() < deadline:
                                         problem = None
                                         try:
-                                            entered_from, retry_screen = await begin_submit_key(
+                                            entered_from, retry_screen, started = await begin_submit_key(
                                                 view, metadata, observation, lines)
                                         except ScreenChangedBeforeKey:
                                             if not redraw_may_retry(view):
@@ -2826,15 +2859,8 @@ class TmuxControlBridge:
                                 previous = None
                                 continue
                             if entered_from is not None:
-                                result = await complete_command()
-                                if result.ok and not result.overflow and result.lines == [submission.KEY_REFUSED]:
-                                    enter_attempted = False
-                                if (result.ok and not result.overflow and result.lines == [submission.KEY_REFUSED]
-                                        and retry_screen is not None):
-                                    # The conditional ran its refusal branch, so no Enter was sent.
-                                    async with authorized():
-                                        entered_from = await retry_key(entered_from, submit_key(entered_from), retry_screen, observation)
-                                    result = await complete_command()
+                                entered_from, result = await finish_submit_key(
+                                    entered_from, retry_screen, started, observation)
                                 if not result.ok or result.overflow:
                                     return outcome('unknown', 'enter-unconfirmed')
                                 if result.lines == [submission.KEY_REFUSED]:
