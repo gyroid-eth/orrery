@@ -19419,17 +19419,20 @@ function slashQuery(){
   return {start:match[1].length,end:start+tail.length,prefix:match[2],word:match[3].toLowerCase()};
 }
 function closeSlashMenu(){if(!slashMenu.hidden)slashMenu.hidden=true;if(slashItems.length)slashItems=[];slashIndex=0;}
-function updateSlashMenu(request=true){
+function updateSlashMenu(request=true,typing=false){
   const q=slashQuery(),context=composerVocabulary();
   if(!q||!q.word&&document.activeElement!==promptInput){closeSlashMenu();return;}
   if(request)loadSkills(context);
   const skillsList=catalogFor(context).items.filter(item=>q.prefix!=='$'||item.kind!=='builtin');
   const lower=q.word;
-  const starts=skillsList.filter(s=>s.name.toLowerCase().startsWith(lower));
+  // What was typed in full comes first: `/log` must not preselect /logout.
+  const typed=promptInput.value.slice(q.start,q.end);
+  const rank=s=>insertionToken(s,context)===typed?2:s.name.toLowerCase()===lower?1:0;
+  const starts=skillsList.filter(s=>s.name.toLowerCase().startsWith(lower)).sort((a,b)=>rank(b)-rank(a));
   const contains=skillsList.filter(s=>!s.name.toLowerCase().startsWith(lower)&&s.name.toLowerCase().includes(lower));
   slashItems=[...starts,...contains].slice(0,8);
   if(!slashItems.length){closeSlashMenu();return;}
-  slashIndex=Math.min(slashIndex,slashItems.length-1);
+  slashIndex=typing&&rank(slashItems[0])?0:Math.min(slashIndex,slashItems.length-1);
   slashMenu.innerHTML='';
   slashItems.forEach((s,i)=>{
     const it=document.createElement('div');
@@ -19444,6 +19447,11 @@ function updateSlashMenu(request=true){
     slashMenu.appendChild(it);
   });
   slashMenu.hidden=false;
+}
+/* The selected row is already typed in full, so there is nothing to complete. */
+function slashAlreadyTyped(){
+  const item=slashItems[slashIndex],q=slashQuery();
+  return Boolean(item&&q&&promptInput.value.slice(q.start,q.end)===insertionToken(item,composerVocabulary()));
 }
 function applySlash(i){
   const item=slashItems[i];
@@ -19460,7 +19468,7 @@ promptInput.addEventListener('input',()=>{
   promptDraftRevision++;
   markPageTyping();
   histIndex=-1;hideSendGuard();saveDraft();
-  if(promptRecipients.update())closeSlashMenu();else updateSlashMenu();
+  if(promptRecipients.update())closeSlashMenu();else updateSlashMenu(true,true);
 });
 promptInput.addEventListener('focus',()=>{loadSkills();updateSlashMenu(false);});
 promptInput.addEventListener('blur',closeSlashMenu);
@@ -19498,7 +19506,8 @@ promptInput.addEventListener('keydown',e=>{
     updateSlashMenu();return;
   }
   if(menuOpen&&(e.key==='Tab'||e.key==='Enter')&&!imeActive){
-    e.preventDefault();applySlash(slashIndex);return;
+    if(!sendKey||!slashAlreadyTyped()){e.preventDefault();applySlash(slashIndex);return;}
+    closeSlashMenu();
   }
   if(e.key==='ArrowUp'&&!imeActive){
     // recall history only from the first line (multiline cursor moves stay native)

@@ -1461,3 +1461,106 @@ def test_steer_menu_aligns_above_draft_and_respects_reduced_motion(cockpit):
     client.call('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'reduce'}])
     js("promptSendOptions.click()")
     assert js("getComputedStyle(promptSendMenu).animationName") == 'none'
+
+
+SLASH_PROGRAMS = {'claude': '/', 'codex': '$', 'agy': '/', 'dsh': '/', 'hermes': '/'}
+
+
+def slash_composer(cockpit, program):
+    """A synthetic pane whose catalog lists /logout before the skill `log`."""
+    js, wait, client = terminal(cockpit)
+    js("""((program,prefix)=>{
+      currentAgents=[{name:'ReviewFixture',running:true,program}];rosterAnnotationEpoch++;
+      const base=window.fetch;
+      window.fetch=(url,options)=>new URL(url,location.href).pathname==='/telemetry/skills'
+        ?Promise.resolve(Response.json({prefix,skills:[{name:'logout',kind:'builtin'},{name:'model',kind:'builtin'},{name:'log',kind:'skill'}]}))
+        :base(url,options);
+      skillCatalogs.clear();skillRequests.clear();
+      window.sent=()=>packets.filter(packet=>packet.type==='submit-prompt').map(packet=>packet.data);
+      promptInput.value='';promptInput.focus();loadSkills();
+    })(%s,%s)""" % (json.dumps(program), json.dumps(SLASH_PROGRAMS[program])))
+    wait("skillCatalogs.size>0&&!skillRequests.size")
+
+    def key(name, code):
+        extra = {'text': '\r'} if name == 'Enter' else {}
+        client.call('Input.dispatchKeyEvent', type='keyDown', key=name, code=name, windowsVirtualKeyCode=code, **extra)
+        client.call('Input.dispatchKeyEvent', type='keyUp', key=name, code=name, windowsVirtualKeyCode=code)
+
+    def write(text):
+        js("promptInput.value='';promptInput.dispatchEvent(new Event('input'))")
+        for char in text:
+            client.call('Input.insertText', text=char)
+        assert js('promptInput.value') == text
+
+    return js, wait, client, key, write
+
+
+SELECTED = "slashMenu.hidden?null:slashMenu.querySelector('.sm-it.sel .sm-name').textContent"
+
+
+@pytest.mark.parametrize('program', SLASH_PROGRAMS)
+def test_enter_sends_a_command_that_is_already_typed_in_full(cockpit, program):
+    js, wait, _, key, write = slash_composer(cockpit, program)
+    command = SLASH_PROGRAMS[program] + 'log'
+    write(command)
+    assert js(SELECTED) == command
+    key('Enter', 13)
+    wait('sent().length===1')
+    assert js('sent()') == [command]
+    assert js('slashMenu.hidden')
+
+
+@pytest.mark.parametrize('program', ['claude', 'codex'])
+def test_enter_still_completes_a_partial_command_first(cockpit, program):
+    js, wait, _, key, write = slash_composer(cockpit, program)
+    write('/mod')
+    key('Enter', 13)
+    assert js('promptInput.value') == '/model '
+    assert js('sent()') == []
+    key('Enter', 13)
+    wait('sent().length===1')
+    assert js('sent()[0].trim()') == '/model'
+
+
+def test_an_arrow_choice_wins_over_the_typed_command(cockpit):
+    js, _, _, key, write = slash_composer(cockpit, 'claude')
+    write('/log')
+    key('ArrowDown', 40)
+    assert js(SELECTED) == '/logout'
+    key('Enter', 13)
+    assert js('promptInput.value') == '/logout '
+    assert js('sent()') == []
+    # Sending it still stops at the confirmation for destructive commands.
+    key('Enter', 13)
+    assert js('!sendGuard.hidden') and js('sent()') == []
+
+
+def test_an_earlier_arrow_choice_does_not_follow_a_command_typed_in_full(cockpit):
+    js, wait, _, key, write = slash_composer(cockpit, 'claude')
+    write('/lo')
+    key('ArrowDown', 40)
+    js("document.execCommand('insertText',false,'g')")
+    assert js(SELECTED) == '/log'
+    key('Enter', 13)
+    wait('sent().length===1')
+    assert js('sent()') == ['/log']
+
+
+def test_the_wrong_sigil_is_corrected_instead_of_sent(cockpit):
+    js, _, _, key, write = slash_composer(cockpit, 'codex')
+    write('/log')
+    assert js(SELECTED) == '$log'
+    key('Enter', 13)
+    assert js('promptInput.value') == '$log ' and js('sent()') == []
+
+
+def test_tab_completes_and_the_ime_enter_sends_nothing(cockpit):
+    js, _, _, key, write = slash_composer(cockpit, 'claude')
+    write('/log')
+    js("promptInput.dispatchEvent(new CompositionEvent('compositionstart'))")
+    key('Enter', 13)
+    js("promptInput.dispatchEvent(new CompositionEvent('compositionend'))")
+    assert js('sent()') == [] and js('promptInput.value') == '/log'
+    time.sleep(.1)
+    key('Tab', 9)
+    assert js('promptInput.value') == '/log ' and js('sent()') == []
