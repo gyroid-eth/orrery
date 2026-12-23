@@ -127,7 +127,7 @@ class CommandResult:
 @dataclass
 class SnapshotOutput:
     existing_view: bool
-    captured_panes: set[str] = field(default_factory=set)
+    captured_panes: dict[str, PaneInfo] = field(default_factory=dict)
     publishing: bool = False
     pending: deque[tuple[str, str]] = field(default_factory=deque)
     buffered_bytes: int = 0
@@ -1378,8 +1378,8 @@ class TmuxControlBridge:
                     recorder = self._pane_recorders.get(pane_id)
                     live_history = recorder.history_lines() if recorder is not None else []
                     history = (self._restored_history.get(pane_id, []) + live_history)[-SNAPSHOT_HISTORY_LINES:]
-                if snapshot is not None:
-                    snapshot.captured_panes.add(pane_id)
+                if snapshot is not None and pane is not None:
+                    snapshot.captured_panes[pane_id] = pane
 
             result = await self.send_command(
                 ["capture-pane", "-p", "-t", pane_id], observe_pane=pane_id, on_ack=checkpoint,
@@ -1393,6 +1393,8 @@ class TmuxControlBridge:
                 return None
             delay = CAPTURE_RETRY_DELAYS[min(attempt, len(CAPTURE_RETRY_DELAYS) - 1)]
             await asyncio.sleep(min(delay, remaining))
+            if snapshot is not None:
+                pane = self.panes.get(pane_id, pane)
             attempt += 1
         if pane is None:
             text = "\r\n".join(result.lines).rstrip()
@@ -1455,11 +1457,14 @@ class TmuxControlBridge:
                 if self._closed:
                     raise RuntimeError("terminal view changed during capture")
                 current_panes = sorted(self.panes.values(), key=pane_key)
-                if panes != current_panes:
-                    same_panes = [(p.pane_id, p.window_id, p.session_id) for p in panes] == [
-                        (p.pane_id, p.window_id, p.session_id) for p in current_panes
-                    ]
-                    if same_panes and time.monotonic() < deadline:
+                if [(p.pane_id, p.window_id, p.session_id) for p in panes] != [
+                    (p.pane_id, p.window_id, p.session_id) for p in current_panes
+                ]:
+                    raise RuntimeError("terminal view changed during capture")
+                # Compare the layout used by each successful attempt, since
+                # a resize during backoff is already reflected in its replay.
+                if [snapshot.captured_panes.get(p.pane_id, p) for p in panes] != current_panes:
+                    if time.monotonic() < deadline:
                         # Nothing has been published yet; drop partial capture
                         # bookkeeping so the next pass reads the updated panes.
                         snapshot.captured_panes.clear()
@@ -1478,7 +1483,7 @@ class TmuxControlBridge:
                     "session": self.config.session,
                     "incarnation": self._incarnation,
                     **({"sessionCreated": self._session_created} if self._session_created is not None else {}),
-                    "panes": [pane.to_json() for pane in panes],
+                    "panes": [pane.to_json() for pane in current_panes],
                 },
             )
             for pane, capture in captures:

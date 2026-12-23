@@ -819,6 +819,40 @@ def test_send_snapshot_retries_on_same_pane_metadata_change_and_clears_stale_buf
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("moved", [False, True])
+def test_snapshot_uses_the_size_of_the_settled_attempt_at_deadline(monkeypatch, moved):
+    """A resize during backoff must not invalidate a later stable capture."""
+    import control_server
+
+    bridge = _RevisionedBridge(mismatches_before_match=1)
+    clock = 0.0
+    events = []
+
+    async def resize(delay):
+        nonlocal clock
+        clock = control_server.CAPTURE_RETRY_BUDGET
+        bridge.panes[PANE.pane_id] = replace(PANE, height=5, session_id="$2" if moved else PANE.session_id)
+
+    class Peer:
+        async def send(self, data):
+            events.append(json.loads(data))
+
+    monkeypatch.setattr(time, "monotonic", lambda: clock)
+    monkeypatch.setattr(asyncio, "sleep", resize)
+    peer = Peer()
+    bridge.clients.add(peer)
+    if moved:
+        with pytest.raises(RuntimeError, match="terminal view changed during capture"):
+            asyncio.run(bridge.send_snapshot(peer))
+        assert not events
+        return
+    asyncio.run(bridge.send_snapshot(peer))
+    assert bridge.attempts == 2
+    assert [event["type"] for event in events] == ["reset", "output"]
+    assert events[0]["panes"][0]["height"] == 5
+    assert events[1]["data"] == "settled-2\r\n\r\n\r\n\r\n\x1b[4A\r"
+
+
 def test_capture_pane_stops_retrying_on_snapshot_overflow_or_close(monkeypatch):
     """Overflow and bridge close abort retries immediately without sleeping."""
     from control_server import SnapshotOutput, SnapshotOutputOverflow
