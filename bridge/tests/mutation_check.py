@@ -59,14 +59,14 @@ MUTANTS: list[tuple[str, Path, str, str]] = [
     (
         "stick: follow is never reasserted",
         COCKPIT,
-        "  if(!p._readerScrolled){try{p.term.scrollToBottom();}catch(_){}}",
+        "  if(!p._readerScrolled&&buffer.viewportY!==buffer.baseY){try{p.term.scrollToBottom();}catch(_){}}",
         "",
     ),
     (
         "stick: follow is reasserted even after a gesture",
         COCKPIT,
-        "  if(!p._readerScrolled){try{p.term.scrollToBottom();}catch(_){}}",
-        "  {try{p.term.scrollToBottom();}catch(_){}}",
+        "  if(!p._readerScrolled&&buffer.viewportY!==buffer.baseY){try{p.term.scrollToBottom();}catch(_){}}",
+        "  if(buffer.viewportY!==buffer.baseY){try{p.term.scrollToBottom();}catch(_){}}",
     ),
     (
         "gesture: intent is assumed instead of sampled",
@@ -154,10 +154,10 @@ MUTANTS: list[tuple[str, Path, str, str]] = [
         "    hostAtBottom:Boolean(",
     ),
     (
-        "begin: the write-owned window can time out",
+        "begin: a missing write callback leaves the window open forever",
         COCKPIT,
-        "beginPaneSnapshot(pane,{timeout:false})",
-        "beginPaneSnapshot(pane)",
+        "msg.snapshot?beginPaneSnapshot(pane):null",
+        "msg.snapshot?beginPaneSnapshot(pane,{timeout:false}):null",
     ),
     (
         "begin: the speculative window never times out",
@@ -174,14 +174,14 @@ MUTANTS: list[tuple[str, Path, str, str]] = [
     (
         "end: a replaced pane is reached through its id",
         COCKPIT,
-        "  landPaneOnBottom(pane);\n}",
-        "  jumpPaneToBottom(pane.meta.paneId,{focus:false});\n}",
+        "    landPaneOnBottom(pane);\n  }finally{",
+        "    jumpPaneToBottom(pane.meta.paneId,{focus:false});\n  }finally{",
     ),
     (
         "write: live output closes the window",
         COCKPIT,
-        "    if(token!==null)endPaneSnapshot(pane,token);\n    else stickFollowHost(pane);",
-        "    endPaneSnapshot(pane,token);stickFollowHost(pane);",
+        "      if(token!==null)endPaneSnapshot(pane,token);\n      else stickFollowHost(pane);",
+        "      endPaneSnapshot(pane,token);stickFollowHost(pane);",
     ),
     (
         "handle: the output case bypasses writePaneOutput",
@@ -204,14 +204,14 @@ MUTANTS: list[tuple[str, Path, str, str]] = [
     (
         "backend: the attach marker is commented out",
         CONTROL,
-        '                        "snapshot": True,',
-        '                        # "snapshot": True,',
+        '                    {"type": "output", "paneId": pane.pane_id, "data": capture, "snapshot": True},',
+        '                    {"type": "output", "paneId": pane.pane_id, "data": capture},  # "snapshot": True',
     ),
     (
         "backend: live output is marked as a replay",
         CONTROL,
-        '            {"type": "output", "paneId": pane_id, "data": data}',
-        '            {"type": "output", "paneId": pane_id, "data": data, "snapshot": True}',
+        '            {"type": "output", "paneId": pane_id, "data": data, "_output_chunks":',
+        '            {"type": "output", "paneId": pane_id, "data": data, "snapshot": True, "_output_chunks":',
     ),
 ]
 
@@ -244,7 +244,8 @@ def main() -> int:
                 print(f"STALE   {name} (anchor no longer in {path.name})")
                 survivors.append(name)
                 continue
-            target.write_text(source.replace(before, after, 1), encoding="utf-8")
+            # Mutate both the immediate and the queued output paths.
+            target.write_text(source.replace(before, after), encoding="utf-8")
             caught = _suite_fails(sources)
             target.write_text(source, encoding="utf-8")
             print(f"{'caught ' if caught else 'SURVIVED'} {name}")
