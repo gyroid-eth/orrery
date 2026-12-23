@@ -491,7 +491,7 @@ def parse_agy_question(text):
 CLAUDE_ANSWER = 'Type something else'
 CLAUDE_ROW = re.compile(r'^  (❯| ) [1-9]\. (\[[ ✔]\] )?(.+)$')
 CLAUDE_FOOTER = re.compile(r'(?:↑/↓ to navigate · )?(?:←/→ to switch · )?enter to (?:submit|confirm)'
-                           r'( · ctrl\+g to edit in .+)? · esc to cancel')
+                           r'(?: · ctrl\+g to edit in .+)? · esc to cancel')
 
 
 def claude_written_answer(text):
@@ -521,23 +521,25 @@ def claude_written_answer(text):
     action = 'enter to confirm' in footer[0] and re.fullmatch(r'  (❯| )    (?:Next|Submit)', rows[-1])
     if action:
         rows.pop()
+    # The footer names an external editor only where one is installed.
+    editing = not (action and action[1] == '❯')
     # Written rows are indented further than any option number.
     start = next((i for i in range(len(rows) - 1, -1, -1) if CLAUDE_ROW.match(rows[i])), None)
-    if start is None and not cut or bool(action and action[1] == '❯') == bool(footer[1]):
+    if start is None and not cut or ('enter to confirm' in footer[0]) != bool(action):
         return None
     draft, indent = rows, ' ' * (11 if action else 7)
     if start is not None:
         row = CLAUDE_ROW.match(rows[start])
-        if (row[1] == '❯') != bool(footer[1]) or bool(row[2]) != bool(action):
+        if (row[1] == '❯') != editing or bool(row[2]) != bool(action):
             return None
         draft = [indent + row[3]] + rows[start + 1:]
         if row[3] == CLAUDE_ANSWER and len(draft) == 1 and (
-                not footer[1] and row[2] != '[✔] ' or re.search(r'\x1b\[(?:0;)?2m', raw[start])):
+                not editing and row[2] != '[✔] ' or re.search(r'\x1b\[(?:0;)?2m', raw[start])):
             draft = []
     if any(row and not row.startswith(indent) for row in draft):
         return None
     return dict(draft='\n'.join(row[len(indent):] for row in draft), whole=start is not None, cut=cut,
-                editing=bool(footer[1]), start=start, end=start is not None and start + len(draft or [0]))
+                editing=editing, start=start, end=start is not None and start + len(draft or [0]))
 
 
 def parse_ask_user_question(text, harness):
@@ -589,7 +591,7 @@ def parse_ask_user_question(text, harness):
         if action:
             multiple, on_action = True, action[1] == '❯'
             end -= 1
-        key = r'enter to (?:submit|confirm) · ctrl\+g to edit in .+' if written and written['editing'] else \
+        key = r'enter to (?:submit|confirm)(?: · ctrl\+g to edit in .+)?' if written and written['editing'] else \
             'enter to confirm' if on_action else 'space to toggle' if multiple else 'enter to select'
         if len(hints) != 1 or not re.fullmatch(
                 r'(?:↑/↓ to navigate · )?(?:←/→ to switch · )?' + key + r' · esc to cancel', footer):

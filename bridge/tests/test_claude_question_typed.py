@@ -32,7 +32,7 @@ class Claude(Bridge):
         super().__init__(tmp_path)
         self.command, self.multiple, self.height = 'claude', multiple, height
         self.cursor, self.draft, self.marks, self.sent = cursor, draft, set(marks), []
-        self.body, self.after_paste = 'どの果物？', None
+        self.body, self.after_paste, self.editor = 'どの果物？', None, ' · ctrl+g to edit in Vim'
 
     @property
     def screen(self):
@@ -49,7 +49,7 @@ class Claude(Bridge):
             rows += [(indent + line).rstrip() for line in lines[1:]]
         if self.multiple:
             rows.append(f"  {'❯' if self.cursor == 3 else ' '}    Submit")
-        key = ('enter to confirm' if self.multiple else 'enter to submit') + ' · ctrl+g to edit in Vim'
+        key = ('enter to confirm' if self.multiple else 'enter to submit') + self.editor
         if self.cursor != 2:
             key = ('enter to confirm' if self.cursor == 3 else
                    'space to toggle' if self.multiple else 'enter to select')
@@ -108,9 +108,21 @@ def test_written_answer_arrives_once_and_unchanged(tmp_path, text, multiple, cur
     assert claude.sent == [(text, [] if not multiple else [0] if cursor == 2 else [1])]
 
 
+@pytest.mark.parametrize('text', ['もも', LONG])
+@pytest.mark.parametrize('multiple,cursor', [(False, 0), (False, 2), (True, 0), (True, 2)])
+def test_an_answer_is_sent_when_no_external_editor_is_installed(tmp_path, text, multiple, cursor):
+    claude = Claude(tmp_path, multiple=multiple, cursor=cursor)
+    claude.editor = ''
+    _, result = answer(claude, 0 if cursor == 2 else [2, 3] if multiple else 3, text)
+    assert result['state'] == 'sent', result
+    assert claude.sent == [(text, [1] if multiple and cursor == 0 else [])]
+
+
+@pytest.mark.parametrize('editor', ['', ' · ctrl+g to edit in Vim'])
 @pytest.mark.parametrize('multiple,cursor', [(False, 2), (True, 2), (True, 3)])
-def test_a_draft_written_in_the_terminal_is_never_replaced(tmp_path, multiple, cursor):
+def test_a_draft_written_in_the_terminal_is_never_replaced(tmp_path, multiple, cursor, editor):
     claude = Claude(tmp_path, multiple=multiple, cursor=cursor, draft='書きかけ')
+    claude.editor = editor
     view, result = answer(claude, 0 if cursor == 2 else [1, 3], 'もも')
     assert not view['draft_empty'] and result['state'] == 'refused'
     assert claude.writes == [] and claude.draft == '書きかけ'
