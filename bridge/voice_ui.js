@@ -1303,7 +1303,7 @@
         throw Error('Ambiguous history');
       const cursor=after?ids.indexOf(after):-1;
       if(after&&cursor<0)throw Error('Lost history');
-      return {after:ids.at(-1)||null,events:events.slice(cursor+1)};
+      return {provider:page.provider,after:ids.at(-1)||null,events:events.slice(cursor+1)};
     }
     const page=await session.reader.read(session.target.session,{after,wait:12,signal});
     if(!page.after||page.reset||page.omitted||page.events?.some(e=>e.omitted||e.kind==='omitted'))
@@ -1443,9 +1443,13 @@
   // The person's words that an agent takes while it works do not end its turn:
   // the reply that follows still answers the speech. A sticker's answer never
   // starts another conversation. Only one more spoken question takes over.
+  // dsh, Hermes and Antigravity record neither a turn nor a mark on such words.
+  // There, words right after a tool, before the reply to it, came during work.
+  // The phone decides the same way (voiceReply in orrery-telemetry).
   function joinsTurn(event,state){
     if(/ \[Voice [a-f0-9]{8} · /.test(event.text))return false;
-    return event.text.startsWith('[Sticker] ')||!state.turnEnded&&Boolean(event.queue_delivery||event.queue_attachment||state.stepTurnOpen);
+    return event.text.startsWith('[Sticker] ')||!state.turnEnded&&Boolean(event.queue_delivery||event.queue_attachment||
+      event.joined||state.stepTurnOpen||state.afterTool&&['dsh','hermes','antigravity'].includes(state.provider));
   }
 
   function consumeTurnEvents(events,state){
@@ -1463,6 +1467,7 @@
       }
       if(event.kind==='mail'){
         if(!state.marker)throw Error('Turn changed');
+        if(event.role==='assistant')state.afterTool=true;
         continue;
       }
       if(state.turnEnded){
@@ -1498,6 +1503,8 @@
         }
       }
       if(state.matched&&(event.kind==='tool'||event.kind==='tool_result')){
+        // The relay shows a system notice as a tool with a boundary.
+        if(!event.step_boundary)state.afterTool=true;
         state.sawTool=true;progress=true;continue;
       }
       if(event.kind!=='text'||event.queued_notice)continue;
@@ -1510,14 +1517,14 @@
           if(!event.text.includes(state.marker))continue;
           if(event.text!==state.text){state.mismatch=true;return {answers,newHuman,progress};}
         }else if(state.matched||event.text.trim()!==state.text)throw Error('Turn changed');
-        state.matched=true;
+        state.matched=true;state.afterTool=false;
         state.turnId=state.activeTurnId;
         state.stepTurnOpen=state.activeTurnId!==null;
         progress=true;
       }else if(state.matched&&event.role==='assistant'&&event.variant!=='update'&&event.text.trim()){
         if(state.marker){
           answers.push(event.text.trim());
-          state.sawTool=false;
+          state.sawTool=state.afterTool=false;
           state.hasResponded=true;
         }else{
           answers[0]=event.text.trim();

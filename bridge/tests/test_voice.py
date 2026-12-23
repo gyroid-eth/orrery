@@ -2296,15 +2296,15 @@ def test_converse_guidance_and_continuation(program, remote):
         return response({state:preparedMode?outcome:'accepted',mode:preparedMode,ok:true});
       }
       assert.ok(url.endsWith('/peer-relay/peer/view/conversation?name=Fixture'));
-      if(!readyToServePages||!pages.length)return response({ok:true,agent:'Fixture',events:remoteHistory});
+      if(!readyToServePages||!pages.length)return response({ok:true,agent:'Fixture',provider:program,events:remoteHistory});
       const next=pages.shift();
       if(next?.[0]?.id==='uaccepted')now+=45000;
       if(next?.throwOmitted)return response({ok:true,agent:'Fixture',omitted:true,events:remoteHistory});
       remoteHistory.push(...next);
-      return response({ok:true,agent:'Fixture',events:remoteHistory});
+      return response({ok:true,agent:'Fixture',provider:program,events:remoteHistory});
     };
     OrreryConversationSource.Source.prototype.read=async(name,{after})=>{
-      if(!after)return {after:'c0',events:[]};
+      if(!after)return {provider:program,after:'c0',events:[]};
       if(!pages.length)return {after:'c'+(++cursorSeq),events:[]};
       const next=pages.shift();
       if(next?.[0]?.id==='uaccepted')now+=45000;
@@ -2448,10 +2448,11 @@ def test_converse_guidance_and_continuation(program, remote):
         await tick();
         assert.ok(!ws.sent.some(s=>s.includes('Never after esc.')));
 
+        const unmarked=['dsh','hermes','antigravity'].includes(program);
         // 6) New human input during followUp stops reading; omitted falls back to Dictation; timeout exits cleanly.
         readyToServePages=false;
         pages=[
-          [{id:'u6',kind:'text',role:'user',text:''},{id:'a10',kind:'text',role:'assistant',text:'One moment.'},{id:'t6',kind:'tool',role:'assistant',text:'Bash'}],
+          [{id:'u6',kind:'text',role:'user',text:''},{id:'a10',kind:'text',role:'assistant',text:'One moment.'},...(unmarked?[]:[{id:'t6',kind:'tool',role:'assistant',text:'Bash'}])],
           [{id:'u_other',kind:'text',role:'user',text:'Manual typed prompt'},{id:'a11',kind:'text',role:'assistant',text:'Reply to typed.'}]
         ];
         emit({generation:gen,text:'After esc'});
@@ -2479,6 +2480,30 @@ def test_converse_guidance_and_continuation(program, remote):
           for(const word of ['First ','After '])assert.equal(ws.sent.filter(s=>s.includes(word+id)).length,1,word+id);
           await audio(gen+1);source.onended();emit({tts:'end',generation:gen});nextGen();
         }
+        // The relay marks a remote Claude's words. dsh, Hermes and Antigravity mark
+        // none: there, words right after a tool came while the agent worked.
+        const typed=async(id,before,extra={})=>{
+          readyToServePages=false;
+          pages=[
+            [{id:id+'u',kind:'text',role:'user',text:''},{id:id+'a',kind:'text',role:'assistant',text:'First '+id},...before],
+            [{id:id+'j',kind:'text',role:'user',text:'Also this',...extra},{id:id+'b',kind:'text',role:'assistant',text:'After '+id}]
+          ];
+          emit({generation:gen,text:'Typed'});
+          await tick();
+          agent.act_state='work';
+          await audio(nextGen());source.onended();emit({tts:'end',generation:gen});nextGen();
+          await new Promise(r=>setTimeout(r,350));
+          await tick();
+          const heard=ws.sent.some(s=>s.includes('After '+id));
+          agent.act_state='wait';
+          if(heard){await audio(gen+1);source.onended();emit({tts:'end',generation:gen});nextGen();}
+          return heard;
+        };
+        const used={id:'used',kind:'tool',role:'assistant',text:'Bash'};
+        assert.equal(await typed('mark',[{...used,id:'mt'}],{joined:true}),true,'marked');
+        assert.equal(await typed('tool',[{...used,id:'tt'}]),unmarked,'after a tool');
+        assert.equal(await typed('done',[]),false,'after the reply');
+        assert.equal(await typed('note',[{...used,id:'nt',text:'Context compacted',step_boundary:true}]),false,'after a notice');
         // Another spoken question takes over, even when it joins the turn.
         readyToServePages=false;
         pages=[
