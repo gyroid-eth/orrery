@@ -5734,6 +5734,20 @@ function markReaderScroll(pane,{assume=false}={}){
     }
   });
 }
+let heldPaneMouseupBound=false;
+function bindHeldPaneRelease(){
+  if(heldPaneMouseupBound)return;
+  heldPaneMouseupBound=true;
+  const release=()=>panes.forEach(p=>{
+    if(!p._readerHeld)return;
+    p._readerHeld=false;
+    markReaderScroll(p,{assume:true});
+  });
+  // Capture on window so a drag released outside the pane still ends the hold,
+  // and bind once so recreating panes never stacks listeners.
+  window.addEventListener('mouseup',release,{capture:true,passive:true});
+  window.addEventListener('blur',release,{passive:true});
+}
 function landPaneOnBottom(pane){
   if(!pane)return;
   pane._followStick=true;pane._xtermAtBottom=true;pane._readerScrolled=false;
@@ -6443,11 +6457,10 @@ function createPane(session,meta,{render=true,readerOwner=Symbol()}={}){
     markReaderScroll(paneRec,{assume:isReaderScrollKey(event)});
   },{capture:true,passive:true});
   host.addEventListener('mousedown',event=>{
+    if(event.button===0)paneRec._readerHeld=true;
     markReaderScroll(paneRec,{assume:eventTargetsXtermScrollbar(event)});
   },{passive:true});
-  // A scrollbar drag moves the view after the mousedown, so where it started
-  // is not where it ends.
-  host.addEventListener('mouseup',()=>{markReaderScroll(paneRec);},{passive:true});
+  bindHeldPaneRelease();
   const viewport=host.querySelector('.xterm-viewport');
   if(viewport)viewport.addEventListener('scroll',()=>{
     if(paneRec._renderPaused)return;
@@ -7106,7 +7119,7 @@ function stickFollowPane(p){
    relandAfterBufferReset) but "did the reader put it where it is", tracked
    from real gestures and their outcome in markReaderScroll. */
 function stickFollowHost(p){
-  if(!p||p._followStick===false)return;
+  if(!p||p._followStick===false||p._readerHeld)return;
   // Only follow mode scrolls the host. A claimed pane still follows in xterm.
   if(!p._renderPaused&&p.host.classList.contains('follow'))p.host.scrollTop=p.host.scrollHeight;
   // xterm follows its own output only while it believes the view sits at the

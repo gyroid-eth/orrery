@@ -664,15 +664,23 @@ def test_reader_gestures_are_wired_to_the_pane():
     index = source.index("host.addEventListener('scroll'")
     window = source[index : index + 1200]
     # keydown matters as much as the pointer events: xterm handles
-    # Shift+PageUp itself, with no pointer event to observe. mouseup matters
-    # because a scrollbar drag ends somewhere else than it began.
-    for gesture in ("wheel", "touchmove", "mousedown", "keydown", "mouseup"):
+    # Shift+PageUp itself, with no pointer event to observe. Release is bound
+    # once on window so dragging outside the host still ends _readerHeld.
+    for gesture in ("wheel", "touchmove", "mousedown", "keydown"):
         assert gesture in window, f"{gesture} is not marking reader intent"
-    assert "markReaderScroll(paneRec)" in window
-    # The two gestures that can be known to be scrolling say so immediately,
-    # instead of leaving the reader unprotected until the sample lands.
+    assert "paneRec._readerHeld=true" in window
+    assert "bindHeldPaneRelease()" in window
     assert "assume:isReaderScrollKey(event)" in window
     assert "assume:eventTargetsXtermScrollbar(event)" in window
+    release_start = source.index("function bindHeldPaneRelease()")
+    release_window = source[release_start : release_start + 500]
+    assert "if(heldPaneMouseupBound)return;" in release_window
+    assert "window.addEventListener('mouseup',release,{capture:true,passive:true});" in release_window
+    assert "p._readerHeld=false;" in release_window
+    assert "markReaderScroll(p,{assume:true});" in release_window
+    stick_start = source.index("function stickFollowHost(p){")
+    stick_window = source[stick_start : stick_start + 120]
+    assert "p._readerHeld" in stick_window
 
 
 def _output_messages() -> dict[str, list[dict]]:
