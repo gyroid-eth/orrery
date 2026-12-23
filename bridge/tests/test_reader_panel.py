@@ -7,6 +7,11 @@ from test_conversation_review_regressions import cockpit, stable_roster, wait_re
 from test_split_pane_headers import setup
 
 
+def open_remote_in_the_shipped_view(js):
+    """Nobody has chosen a view: a remote agent opens in the full width Reader by itself."""
+    js("localStorage.removeItem('oc-term-default-view')")
+
+
 def opened(cockpit):
     js, wait, client, requests, enable = cockpit
     stable_roster(js)
@@ -86,6 +91,7 @@ def test_status_and_retry_stay_available(cockpit, code):
 def test_remote_reader_uses_local_binding_guidance(cockpit, code, relay_reason, roster_binding,
                                                   roster_reason, expected_reason):
     js, wait, _ = opened(cockpit)
+    open_remote_in_the_shipped_view(js)
     payload = json.dumps(dict(ok=False, error=code, reason_code=relay_reason))
     agent = json.dumps(dict(name='RemoteFixture', program='codex', history_binding=roster_binding,
                             history_binding_reason_code=roster_reason))
@@ -110,6 +116,7 @@ def test_remote_reader_uses_local_binding_guidance(cockpit, code, relay_reason, 
 @pytest.mark.parametrize('act_state', ['wait', 'work'])
 def test_unread_failure_hides_activity_and_keeps_error_during_retry(cockpit, act_state):
     js, wait, _ = opened(cockpit)
+    open_remote_in_the_shipped_view(js)
     payload = json.dumps(dict(ok=False, error='history_unconfirmed', reason_code='hook_not_observed'))
     agent = json.dumps(dict(name='RemoteFixture', program='codex', running=True, act_state=act_state,
                             history_binding='unconfirmed', history_binding_reason_code='hook_not_observed'))

@@ -3,6 +3,7 @@ import time
 
 import pytest
 
+from page_reload import reload_page
 from test_cockpit_tour import tour_browser
 
 
@@ -360,8 +361,7 @@ def test_saved_hidden_graph_starts_hidden_and_can_be_shown(tour_browser):
     client, evaluate = tour_browser
     client.call('Page.addScriptToEvaluateOnNewDocument',
                 source="localStorage.setItem('oc-mini-mail-graph','0')")
-    client.call('Page.reload', ignoreCache=True)
-    assert wait(evaluate, "Boolean(window.OrreryGoo&&window.OrreryMail)")
+    reload_page(client, 'window.OrreryGoo&&window.OrreryMail')
     assert wait(evaluate, "document.getElementById('orrery').hasAttribute('hidden')")
     open_goo(evaluate)
     assert evaluate("""[...document.querySelectorAll('.goo-bubble:not([hidden])')]
