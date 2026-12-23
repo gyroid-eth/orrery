@@ -877,7 +877,7 @@
     }
     // The record of a send can arrive before its receipt. It takes the place of
     // the sending row at once; showing both would draw the prompt twice.
-    function landEarlyRecords(additions){
+    function landEarlyRecords(additions,origins){
       const landings=[];
       for(const event of sending.size?additions:[]){
         if(event.role!=='user'||event.kind!=='text'||event.truncated)continue;
@@ -890,12 +890,12 @@
         if(!record)continue;
         item.recorded=true;
         const row=[...pendingEl.children].find(row=>row.dataset.submissionId===item.id);
-        landings.push([record,row&&motion?.promptPosition(row)]);
+        landings.push([record,origins.get(row)]);
       }
       if(landings.length)renderSubmissions({preserve:false});
       return landings;
     }
-    function reconcileSubmissions(incoming,direction,sequence,replayed=null){
+    function reconcileSubmissions(incoming,direction,sequence,replayed=null,origins=null){
       const landings=[];
       if(coalescingRecord&&Date.now()-coalescingRecord.at>COALESCING_MS)coalescingRecord=null;
       if(!submissions.length&&!coalescingRecord&&
@@ -1043,7 +1043,7 @@
           }
           rememberCoalescingRecord(event,body,ts,matched,appended.length,isRecent(receipt));
           const pending=[...pendingEl.children].find(row=>row.dataset.submissionId===receipt.id);
-          const flight=pending&&motion?.promptPosition(pending);
+          const flight=pending&&(origins?origins.get(pending):motion?.promptPosition(pending));
           if(record&&flight)landings.push([record,flight]);
           if(receipt.broadcastCount>1){
             broadcasted.set(key,receipt.broadcastCount);
@@ -2063,6 +2063,8 @@
         const previousRecords=resynchronizing&&!resyncClaude?new Map(previousRows.map(event=>[recordKey(event),event])):events;
         const previousRecord=event=>resyncClaude?matchedPrior.get(event):previousRecords.get(resynchronizing?recordKey(event):event.id);
         const additions=incoming.filter(event=>!previousRecord(event));
+        // Where each sending row is painted now: a new record above it moves it.
+        const origins=new Map([...pendingEl.children].map(row=>[row,motion?.promptPosition(row)]));
         const prefix=resynchronizing?((resyncClaude&&nativeFileId(invalidCursor)!==nativeFileId(page.after))?[]:recoveryPrefix(previousRows,incoming)):[];
         const snapshot=resynchronizing?[...prefix,...incoming]:nativeSnapshot?incoming.slice(-200):null;
         if(!nativeSnapshot&&direction==='newer'&&!atBottom){
@@ -2229,8 +2231,8 @@
         updateReferenceCards();
         for(const key of tablePositions.keys())if(!events.has(JSON.parse(key)[0]))tablePositions.delete(key);
         if(!unchangedSnapshot)restoreTables();
-        const early=direction==='newer'?landEarlyRecords(additions):[];
-        const landings=[...early.filter(([,flight])=>flight),...reconcileSubmissions(records,direction,sequence,replayed)];
+        const early=direction==='newer'?landEarlyRecords(additions,origins):[];
+        const landings=[...early.filter(([,flight])=>flight),...reconcileSubmissions(records,direction,sequence,replayed,origins)];
         for(const [article,key] of arrivingPrompts)if(!matchedSubmissions.has(key)&&!early.some(([row])=>row===article))motion?.prompt(article);
         for(const {article,prefix} of arrivingReplies)motion?.revealReply(article.querySelector('.conversation-text'),prefix);
         for(const article of arrivingMail)motion?.revealMail(article);
@@ -2250,7 +2252,6 @@
         }
         else if(direction==='older')restoreAnchor(saved,Math.max(0,oldTop+scroll.scrollHeight-oldHeight));
         else{restoreAnchor(saved,oldTop);newCount+=added;}
-        for(const [row,flight] of landings)motion?.flyPrompt(row,flight,flight.remaining);
         modeMessage(mode==='snapshot'?page.notice||'Recent provider snapshot.':
           nativeSnapshot?(page.limited||trimmed?'Fresh · limited recent snapshot; earlier history and tools need telemetry support.':'Fresh · recent snapshot (up to 200 messages).'):
           page.notice||'');
@@ -2260,6 +2261,8 @@
           paused?'Updates paused':trimmed&&!nativeSnapshot?'Older released':page.skipped_large_record?'Record skipped':'');
         position();if(direction!=='older')remember(true);
         paintLiveText();
+        // Last: hiding the Latest button above also removes the padding under the rows.
+        for(const [row,flight] of landings)motion?.flyPrompt(row,flight,flight.remaining);
         if(direction!=='older')last.rows=added;
         return true;
       }catch(error){

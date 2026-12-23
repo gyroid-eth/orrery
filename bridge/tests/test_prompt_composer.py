@@ -954,7 +954,9 @@ def test_reader_shows_selected_attachments_before_and_after_recording(cockpit,tm
     if variant=='quoted-early-record':
         read_record()
         wait("reader.querySelector('.conversation-event .conversation-inline-image img')?.naturalWidth===320")
-        assert js("attachmentBubble.isConnected&&attachmentBubble.dataset.state==='sending'")
+        # The record takes the place of the sending row before the receipt.
+        assert js("!attachmentBubble.isConnected&&!reader.querySelector('.conversation-submission')")
+        assert js("promptBusy")
         js('finishAttachmentSend()')
     else:
         js('finishAttachmentSend()')

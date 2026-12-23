@@ -129,6 +129,42 @@ def test_a_record_that_lands_during_the_flight_continues_it(cockpit):
     assert 0 < duration < 610
 
 
+@pytest.mark.parametrize('provider', ['claude', 'hermes'])
+@pytest.mark.parametrize('receipt_first', [False, True])
+@pytest.mark.parametrize('at', [120, 500])
+def test_the_record_starts_where_the_sending_row_was_painted(cockpit, provider, receipt_first, at):
+    """In flight and almost at rest: the place on screen never jumps."""
+    js, wait, client = prepare_early_record(cockpit, provider)
+    if receipt_first:
+        js("finishPrompt('accepted')")
+        wait("receipts.length===1")
+    js("""
+      window.painted=row=>{const box=row.getBoundingClientRect();return [box.top,box.right];};
+      const [flight]=rows()[0].getAnimations();
+      flight.pause();flight.currentTime=%s;flight.updatePlaybackRate(.0001);flight.play();
+      const animate=Element.prototype.animate;
+      Element.prototype.animate=function(frames,options){
+        const animation=animate.call(this,frames,options);
+        if(this.matches('[data-event-id=new]'))animation.pause();
+        return animation;
+      };
+    """ % at)
+    js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+    # Measure as the page is handed over; the Reader may scroll before that.
+    js("""const readPage=OrreryConversationSource.Source.prototype.read;
+      OrreryConversationSource.Source.prototype.read=async function(...args){
+        const result=await readPage.apply(this,args);
+        if(!reader.querySelector('[data-event-id=new]'))window.before=painted(rows()[0]);
+        return result;
+      };
+      page=[newRecord];conversationView.refresh();""")
+    wait(f"Boolean({dom_row('new')})")
+    js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+    before, after = js("[before,painted(rows()[0])]")
+    assert js("rows()[0]===" + dom_row('new'))
+    assert after == pytest.approx(before, abs=2)
+
+
 @pytest.mark.parametrize('change', ["text:'Another prompt'", "ts:new Date(clock-5000).toISOString()"])
 def test_another_record_during_a_send_leaves_the_sending_row(cockpit, change):
     js, wait, client = prepare_early_record(cockpit)
