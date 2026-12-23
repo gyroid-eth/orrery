@@ -18107,7 +18107,10 @@ function stickerSync(action,sync,operation_id){
       stickerChecks.delete(ticket);
       const result=target===socket?status:'unknown';
       if(result==='pending')watchSticker(sync);
-      else if(result==='closed'&&action!=='check')unwatchSticker(sync);
+      else if(result==='closed'&&action!=='check'){
+        unwatchSticker(sync);
+        stickerRetryDelay=STICKER_RETRY_MS;
+      }else if(result==='unknown'&&action!=='check')retryStickerReceipts();
       resolve(result);
     };
     const timer=setTimeout(()=>done('unknown'),9500);
@@ -18115,6 +18118,30 @@ function stickerSync(action,sync,operation_id){
     try{target.send(JSON.stringify({type:'sticker-sync',ticket,action,sync,operation_id}));}
     catch{done('unknown');}
   });
+}
+// The app keeps a reply or × until its Mail records it. When that report fails,
+// ask the app to send it again, ever more rarely while the machine is away. A
+// report holds no reply text and keeps its operation ID, so nothing arrives twice.
+// A new connection sends all of them anyway (reconcileStickers).
+const STICKER_RETRY_MS=30000;
+let stickerRetryTimer=null,stickerRetryDelay=STICKER_RETRY_MS;
+function retryStickerReceipts(){
+  if(stickerRetryTimer!==null)return;
+  stickerRetryTimer=setTimeout(async()=>{
+    stickerRetryTimer=null;
+    const target=socket,invoke=appInvoke();
+    if(!invoke||!target||target.readyState!==WebSocket.OPEN)return;
+    try{await invoke('sticker_sync',{action:'receipts',key:null});}
+    catch{
+      // On a Mac the sticker list holds them, and a scan makes it send them.
+      try{await invoke('sticker_sync',{action:'scan',key:null});}catch{}
+      return;
+    }
+    attemptedStickerReceipts.delete(target);
+    await flushStickerReceipts();
+  },stickerRetryDelay);
+  stickerRetryTimer?.unref?.();
+  stickerRetryDelay=Math.min(stickerRetryDelay*2,30*60*1000);
 }
 // One backend log line per desktop close step; never card text.
 function stickerTrace(stage,key,result,ms){

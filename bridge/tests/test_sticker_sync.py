@@ -495,6 +495,77 @@ closeNative=async id=>{attempts++;throw Error('receipt storage unavailable')};
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="requires Node.js")
+@pytest.mark.parametrize("platform", ["windows", "mac"])
+def test_a_failed_report_is_sent_again(platform):
+    html = (BRIDGE / "cockpit.html").read_text()
+    code = html[html.index("const stickerChecks="):html.index("async function registerStickerMain(")]
+    code += html[html.index("const attemptedStickerReceipts="):html.index("function readRemoteEntryBase64(")]
+    subprocess.run(["node","-e",code+r"""
+const assert=require('node:assert/strict'), crypto=require('node:crypto');
+const mac=process.argv[1]==='mac',WebSocket={OPEN:1},stickerRecords=new Map(),sent=[],commands=[];
+const sync='{"key":{"origin_instance":"example","sender_id":7,"request_id":"a"},"revision":1}';
+// A virtual clock. The page's own 9.5 s answer limit is not under test.
+let now=0,serial=0;const timers=new Map();
+globalThis.setTimeout=(f,ms)=>{timers.set(++serial,{at:now+ms,f});return serial;};
+globalThis.clearTimeout=id=>timers.delete(id);
+globalThis.addEventListener=()=>{};
+const settle=()=>new Promise(setImmediate);
+async function pass(ms){
+  for(const end=now+ms;;){
+    await settle();
+    const next=[...timers].filter(t=>t[1].at<=end).sort((a,b)=>a[1].at-b[1].at)[0];
+    if(!next){now=end;return;}
+    timers.delete(next[0]);now=next[1].at;await next[1].f();
+  }
+}
+let status='unknown',receipts=[];
+const connect=()=>({readyState:1,send(raw){
+  const m=JSON.parse(raw);
+  if(m.type==='sticker-trace')return;
+  assert.deepEqual(Object.keys(m).sort(),['action','operation_id','sync','ticket','type']);
+  sent.push([now,m.operation_id]);stickerChecks.get(m.ticket)(status);
+}});
+let socket=connect();
+function stickerReplyRecord(){return null;}
+// The Mac's list holds the receipts and reports each one through the page.
+const macReports=async()=>{for(const r of [...receipts])
+  if(await stickerSync(r.action,r.sync,r.operation_id)==='closed')receipts=receipts.filter(x=>x!==r);};
+function appInvoke(){return async(command,args)=>{
+  assert.equal(command,'sticker_sync');commands.push(args.action);
+  if(args.action==='scan'){if(mac){void macReports();return null;}return [];}
+  if(mac)throw Error('invalid sticker action');
+  if(args.action==='receipts')return receipts.slice();
+  if(args.action==='ack')receipts=receipts.filter(r=>r.operation_id!==args.key);
+};}
+const answer=()=>{receipts.push({action:'reply',sync,operation_id:crypto.randomUUID()});
+  return mac?macReports():receiveStickerClosed({reason:'sync'});};
+(async()=>{
+  // Nothing is left over: no timer and no work.
+  status='closed';await answer();await pass(3600e3);
+  assert.equal(sent.length,1);assert.equal(timers.size,0);commands.length=0;
+  // Mail restarts: the report goes out half a minute later, once.
+  status='unknown';await answer();assert.equal(sent.length,2);
+  status='closed';await pass(29e3);assert.equal(sent.length,2);
+  await pass(2e3);assert.equal(sent.length,3);assert.equal(sent[1][1],sent[2][1]);
+  assert.equal(receipts.length,0);await pass(3600e3);assert.equal(sent.length,3);assert.equal(timers.size,0);
+  // The other machine sleeps for ten hours: few attempts, one timer.
+  status='unknown';sent.length=0;await answer();const start=now;
+  await pass(10*3600e3);
+  assert.ok(sent.length>=20&&sent.length<=30,String(sent.length));assert.equal(timers.size,1);
+  assert.equal(new Set(sent.map(x=>x[1])).size,1);
+  assert.deepEqual(sent.slice(0,4).map(x=>(x[0]-start)/1000),[0,30,90,210]);
+  // It wakes: the report arrives within half an hour, and the next failure starts at 30 s again.
+  status='closed';await pass(1800e3);assert.equal(receipts.length,0);assert.equal(timers.size,0);
+  status='unknown';sent.length=0;await answer();await pass(31e3);assert.equal(sent.length,2);
+  // While disconnected nothing is sent. The next connection sends it.
+  socket.readyState=3;await pass(3600e3);assert.equal(sent.length,2);assert.equal(timers.size,0);
+  status='closed';socket=connect();await reconcileStickers(socket);await settle();
+  assert.equal(sent.length,3);assert.equal(receipts.length,0);assert.equal(timers.size,0);
+})().catch(e=>{console.error(e);process.exit(1)});
+""", platform], check=True)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="requires Node.js")
 def test_cockpit_reconnect_and_native_actions():
     html = (BRIDGE / "cockpit.html").read_text()
     code = html[html.index("const stickerChecks="):html.index("async function registerStickerMain(")]
