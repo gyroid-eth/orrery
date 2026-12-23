@@ -298,6 +298,30 @@ def test_agy_spinner_retry_rejects_a_prompt_inside_a_paste():
     assert submission.agy_spinner_screen(rows, rows, 4, text=text) is None
 
 
+def test_agy_spinner_retry_matches_the_entire_wrapped_draft_after_history():
+    border = '─' * 80
+    text = 'Reply ok only. ' + ('Sample text for the wrap test. ' * 6).rstrip()
+    rows = ['─' * 60, '> ok', '⣽ Generating...', border,
+            '> Reply ok only. Sample text for the wrap test. Sample text for the wrap test.',
+            '  Sample text for the wrap test. Sample text for the wrap test. Sample text',
+            '  for the wrap test. Sample text for the wrap test.', border, 'accept-edits']
+    before = submission.agy_spinner_screen(rows, rows, 6, text=text)
+    rows[2] = '⣷ Generating...'
+    assert before is not None and before == submission.agy_spinner_screen(rows, rows, 6, text=text)
+    assert submission.agy_spinner_screen(rows, rows, 6, text=text + '!') is None
+    assert submission.agy_spinner_screen(rows, rows, 6, text=text.replace(' Sample', '\nSample')) is None
+
+
+def test_agy_spinner_retry_preserves_spaces_inside_mixed_language_rows():
+    border = '─' * 80
+    text = '道具は使わず、ok とだけ答えてください。 Test ' + 'これは長い文章の折り返しを確かめるための無害な入力です。' * 2
+    head, body = text.rsplit(' ', 1)
+    rows = ['─' * 60, '> ok', '⣽ Generating...', border, '> ' + head,
+            '  ' + body[:39], '  ' + body[39:], border, 'accept-edits']
+    assert submission.agy_spinner_screen(rows, rows, 6, text=text) is not None
+    assert submission.agy_spinner_screen(rows, rows, 6, text=text.replace('ok ', 'ok')) is None
+
+
 def test_agy_old_tmux_requires_verified_tab_before_enter():
     view = submission.frame(native_meta(AGY_LOG_TARGET, generation=''), AGY_LOG_TARGET['lines'], '%1')
     assert submission.picker_key(view, '/log') == 'Tab'

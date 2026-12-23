@@ -1213,10 +1213,15 @@ def agy_spinner_screen(lines, aligned, cursor, *, text=None, has_question_screen
     starts = [i for i in range(min(cursor + 1, len(plain)))
               if (i == 0 or BORDER.fullmatch(plain[i - 1].strip()))
               and (prompt := PROMPT.match(plain[i])) and prompt[2] == '>']
-    # Past turns also have a rule and ">". Ignore them only when the cursor
-    # row shows the entire literal input. A multiline paste can mimic a prompt.
-    if starts and starts[-1] == cursor and text and plain[cursor] == '> ' + text:
-        starts = [cursor]
+    # Past turns also have a rule and ">". Only join indented wraps of the
+    # entire literal input. A multiline paste can mimic another prompt.
+    if len(starts) > 1 and text and cursor < len(plain):
+        rows = plain[starts[-1]:cursor + 1]
+        if all(row.startswith('  ') and row.strip() for row in rows[1:]):
+            parts = [rows[0], *(row[2:] for row in rows[1:])]
+            # Only a wrap boundary can consume a space, independently on each row.
+            if re.fullmatch(' ?'.join(map(re.escape, parts)), '> ' + text):
+                starts = starts[-1:]
     if len(starts) != 1 or starts[0] == 0:
         return None
     start = starts[0]
