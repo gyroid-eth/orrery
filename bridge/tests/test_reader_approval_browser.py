@@ -317,7 +317,8 @@ def test_claude_once_is_four_and_stale_click_sends_nothing(approval_browser):
     js("handle=realHandle;heldApproval.forEach(handle)")
     wait("document.querySelector('.reader-approval-summary').textContent.includes('OTHER.json')")
     js("document.querySelector('.reader-approval-toggle').click()")
-    wait("document.activeElement.matches('.reader-approval-choice.is-once:not(:disabled)')")
+    # Opened while the card was re-checking, so no choice has focus yet.
+    wait("(b=>b&&!b.disabled&&(b.focus(),document.activeElement===b))(document.querySelector('.reader-approval-choice.is-once'))")
     enter(client)
     wait("document.querySelector('.reader-approval').textContent.includes('Prompt closed')")
     assert json.loads(pane.result.read_text())['selected']==4
@@ -358,10 +359,15 @@ def test_identical_next_prompt_can_be_answered_again(approval_browser):
 
 def test_ack_does_not_enable_repeat_and_timeout_keeps_terminal_link(approval_browser):
     js,wait,client,pane,_=approval_browser
+    # Open and answer after the re-check of this redraw: it disables the choices.
+    before=js('approvalTrace.length')
     pane.change(MCP,stay=True)
+    wait(f'approvalTrace.length>{before}')
     js("document.querySelector('.reader-approval-toggle').click()")
     enter(client)
     wait("document.querySelector('.reader-approval-main-title').textContent.startsWith('Response sent')")
+    deadline=time.monotonic()+12
+    while not pane.keys.exists() and time.monotonic()<deadline:time.sleep(.03)
     first=pane.keys.read_text()
     assert js("document.querySelectorAll('.reader-approval-choice').length")==0
     enter(client)
@@ -490,7 +496,8 @@ def test_unsent_preflight_can_be_reviewed_again_in_reader(approval_browser):
     assert js("document.querySelector('.reader-approval-toggle').getAttribute('aria-expanded')")=='false'
     bridge.approval_keys_locked=original
     js("document.querySelector('.reader-approval-toggle').click()")
-    wait("document.activeElement.matches('.reader-approval-choice.is-once:not(:disabled)')")
+    # Opened while the card was re-checking, so no choice has focus yet.
+    wait("(b=>b&&!b.disabled&&(b.focus(),document.activeElement===b))(document.querySelector('.reader-approval-choice.is-once'))")
     enter(client)
     wait("document.querySelector('.reader-approval-main-title').textContent==='Prompt closed'")
     assert json.loads(pane.result.read_text())==dict(selected=1,key='\r')
