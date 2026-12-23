@@ -90,7 +90,9 @@ def test_continuing_state_returns_after_the_jump_notice_expires(cockpit, theme, 
         wait("document.querySelector('.conversation-toolbar').title.includes('skipped')")
     js("OrreryConversationSource.Source.prototype.read=()=>new Promise(()=>{});0")
     before = js("document.querySelector('.conversation-toolbar').title")
-    js("document.querySelectorAll('.conversation-text')[5].focus();packets.length=0")
+    # A pane still drawing its snapshot answers "Terminal changed". Hold it there:
+    # the fixture pane's own snapshot expires 4 s after it was made.
+    js("beginPaneSnapshot(panes.get('%901'),{timeout:false});document.querySelectorAll('.conversation-text')[5].focus();packets.length=0")
     for kind in ['keyDown', 'keyUp']:
         client.call('Input.dispatchKeyEvent', type=kind, key='Enter', code='Enter', windowsVirtualKeyCode=13, **({'text':'\r'} if kind=='keyDown' else {}))
     wait("document.querySelector('.conversation-toolbar').title.includes('Terminal changed')")
@@ -174,6 +176,7 @@ def test_outside_header_dismisses_dialog_and_only_one_menu_opens(cockpit, theme,
     wait("document.querySelector('.conversation-notice-menu:not([hidden])')!==null")
     pointer_click(js,client,other+' .scl-name')
     assert js("document.querySelectorAll('.conversation-notice-menu:not([hidden])').length") == 0
+    # Only the other pane can read now. If this one recovered at its next poll, its notice would be gone.
     js("""window.failedRead=OrreryConversationSource.Source.prototype.read;
       OrreryConversationSource.Source.prototype.read=async name=>name==='ReviewFixture'?failedRead():
         ({...noticePayload,provider:'hermes',mode:'snapshot',notice:'Other provider snapshot.'})""")

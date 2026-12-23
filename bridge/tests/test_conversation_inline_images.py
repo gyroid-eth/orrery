@@ -104,8 +104,9 @@ def test_shown_image_is_outside_tools_and_opens_existing_preview(cockpit):
 
 def test_only_nearby_thumbnails_load_and_requests_and_blobs_are_bounded(cockpit):
     events = []
+    # Each gap is taller than the Reader plus its 200 px loading margin, in every view.
     for i in range(20):
-        events += [shown(str(i), ref=f'{i:032d}'), message('gap'+str(i), '説明。\n'*45)]
+        events += [shown(str(i), ref=f'{i:032d}'), message('gap'+str(i), '説明。\n'*60)]
     js, wait, _ = prepare(cockpit, events, delayed=True)
     assert js('inlineCalls.length') == 0
     js("document.querySelector('.conversation-scroll').dispatchEvent(new Event('pointerdown'));document.querySelector('[data-inline-for=\"19\"]').scrollIntoView()")

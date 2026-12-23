@@ -25,6 +25,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from tools.theme_axis_browser_test import _WebSocket
+from page_reload import reload_page
 
 CDP = os.environ.get('ORRERY_CDP_URL')
 NAMES = ['AlphaNode', 'BetaNode', 'GammaNode', 'DeltaNode', 'EpsilonNode', 'ZetaNode']
@@ -260,8 +261,7 @@ def test_agents_switch_remembers_machine_and_orders_cross_machine_teams(cockpit)
     assert not js("document.querySelector('[data-peer-party-key=\"v1:peer-air:32\"]').classList.contains('folded-out')")
     js("""document.querySelector('.agent[data-agent=AlphaNode] .roster-fold').click()""")
 
-    js.client.call('Page.reload')
-    wait("document.querySelectorAll('#roster > [data-peer-team-row]').length === 5")
+    reload_page(js.client, "document.querySelectorAll('#roster > [data-peer-team-row]').length === 5")
     assert js("document.querySelector('[data-roster-grouping=team]').dataset.icon") == 'users'
     assert js("document.querySelector('[data-roster-grouping=team]').ariaLabel") == \
         'Grouped by team. Switch to grouping by machine.'
@@ -371,8 +371,7 @@ def test_classes_the_poll_does_not_own_survive_it(cockpit):
 def test_running_agent_with_missing_activity_has_unknown_graph_label(cockpit):
     js, wait, state = cockpit
     state['agents'][1]['act_state'] = None
-    js.client.call('Page.reload')
-    wait("""Boolean(document.querySelector('#orrery [data-agent="BetaNode"]:not(.is-working)'))""")
+    reload_page(js.client, """Boolean(document.querySelector('#orrery [data-agent="BetaNode"]:not(.is-working)'))""")
     assert js("""(()=>{
       const node=document.querySelector('#orrery [data-agent="BetaNode"]');
       return [node.getAttribute('aria-label').split(', ').at(-1),
