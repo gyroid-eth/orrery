@@ -1197,7 +1197,7 @@ def observed_key_command(pane, view, key, *, repeat=None):
                                       repeat=repeat, repeat_flag=True)
 
 
-def agy_spinner_screen(lines, aligned, cursor, *, has_question_screen=_DEFAULT):
+def agy_spinner_screen(lines, aligned, cursor, *, text=None, has_question_screen=_DEFAULT):
     """Normalize only the spinner immediately above the active composer.
 
     The aligned capture locates the composer; -J capture preserves real trailing
@@ -1213,8 +1213,10 @@ def agy_spinner_screen(lines, aligned, cursor, *, has_question_screen=_DEFAULT):
     starts = [i for i in range(min(cursor + 1, len(plain)))
               if (i == 0 or BORDER.fullmatch(plain[i - 1].strip()))
               and (prompt := PROMPT.match(plain[i])) and prompt[2] == '>']
-    # A pasted rule and prompt can look like a second composer. Neither its
-    # apparent start nor a clipped prompt without its upper rule is reliable.
+    # Past turns also have a rule and ">". Ignore them only when the cursor
+    # row shows the entire literal input. A multiline paste can mimic a prompt.
+    if starts and starts[-1] == cursor and text and plain[cursor] == '> ' + text:
+        starts = [cursor]
     if len(starts) != 1 or starts[0] == 0:
         return None
     start = starts[0]

@@ -2083,7 +2083,7 @@ class TmuxControlBridge:
                     }
                     if len(fields) > 6 and fields[6].isdigit():
                         last_input_state['cursor_column'] = int(fields[6])
-                lines = submission.agy_spinner_screen(exact.lines, screen.lines, cursor) if exact is not None else None
+                lines = submission.agy_spinner_screen(exact.lines, screen.lines, cursor, text=text) if exact is not None else None
                 return view, meta.lines[0], current.revision, lines
             return None, None, None, None
 

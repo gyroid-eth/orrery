@@ -291,6 +291,13 @@ SUBMISSION_CASES.extend(
 )
 
 
+def test_agy_spinner_retry_rejects_a_prompt_inside_a_paste():
+    border = '─' * 80
+    text = f'Note\n⡿ Loading...\n{border}\n> /mod'
+    rows = [border, '> Note', '⡿ Loading...', border, '> /mod', border, 'plan']
+    assert submission.agy_spinner_screen(rows, rows, 4, text=text) is None
+
+
 def test_agy_old_tmux_requires_verified_tab_before_enter():
     view = submission.frame(native_meta(AGY_LOG_TARGET, generation=''), AGY_LOG_TARGET['lines'], '%1')
     assert submission.picker_key(view, '/log') == 'Tab'
@@ -3236,6 +3243,9 @@ async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     'slash-shimmer-to-command',
     'slash-with-tip-line',
     'slash-navigate-and-enter',
+    'history-slash-navigate-and-enter',
+    'history-slash-navigate-refused-once',
+    'history-slash-navigate-selection-changed',
     'slash-navigate-refused-once',
     'slash-navigate-refused-twice',
     'slash-navigate-selection-changed',
@@ -3253,9 +3263,11 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     monkeypatch.setattr(submission, 'POLL', .001)
     monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
 
-    border = '─' * 60
+    history = case.startswith('history-')
+    case = case.removeprefix('history-')
+    border = '─' * (80 if history else 60)
     is_plain = case == 'plain-running-command'
-    text = 'Check status' if is_plain else '/log'
+    text = 'Check status' if is_plain else ('/mod' if history else '/log')
     needs_nav = case in (
         'slash-navigate-and-enter', 'slash-navigate-refused-once',
         'slash-navigate-refused-twice', 'slash-navigate-selection-changed',
@@ -3277,6 +3289,18 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     }.get(case, '⡿  Running command... 4s')
 
     def snapshot(spinner, draft, *, selected=None):
+        if history:
+            # agy 1.6.2: a previous turn sits above the spinner during Down → Enter.
+            menu = [] if selected is None else [
+                f'{">" if selected == 0 else " "} /model  Set a model, or run a single prompt on another model',
+                f'{">" if selected == 1 else " "} /mod    Test skill. Reply with the single word ok and do nothing else.',
+                '', '  ↑/↓ Navigate · enter Select · tab Complete',
+            ]
+            return {
+                'meta': ['6', '0', str(2 + len(draft)), '1', 'python3'],
+                'lines': ['  ok', '', '─' * 60, '> /mod', spinner, border, '> ' + draft, border,
+                          *menu, 'accept-edits · Gemini Helium (Low) · low'],
+            }
         prefix = [spinner, *(['└ Tip: To disable tips, toggle Show Tips in /settings.'] if with_tip else [])]
         menu = []
         if selected is not None:
@@ -3297,6 +3321,8 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     stage = empty
     spinner_index = 0
     spinners = [initial_spinner, next_spinner, '⣟  Loading...']
+    if history:
+        spinners = ['⣟ Loading...', '⡿ Loading...', '⢿ Loading...']
     generation = 10
     keys = []
     local_raced = False
@@ -3306,7 +3332,7 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
         nonlocal spinner_index, generation
         spinner_index = min(spinner_index + 1, len(spinners) - 1)
         generation += 1
-        stage['lines'][0] = spinners[spinner_index]
+        stage['lines'][4 if history else 0] = spinners[spinner_index]
 
     def drain():
         nonlocal local_raced
