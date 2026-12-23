@@ -113,6 +113,8 @@ def cockpit(request):
         bootstrap += "localStorage.setItem('oc-term-conversation-enabled','0');"
     if preference == 'reply-demo':
         bootstrap += f"Object.entries({json.dumps(demo_prefs)}).forEach(([k,v])=>localStorage.setItem(k,v));"
+    # Also runs in iframes (the PDF preview), which share this storage: clear it from the top page only.
+    bootstrap = "if(window===window.top){" + bootstrap + "}"
     storage_bootstrap = client.call("Page.addScriptToEvaluateOnNewDocument", source=bootstrap)
     def js(expression):
         result = client.call("Runtime.evaluate", expression=expression, returnByValue=True, awaitPromise=True)
