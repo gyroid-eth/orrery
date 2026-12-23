@@ -78,6 +78,8 @@ def test_current_claude_question(title, controls, border):
                                 dict(id=2, label='青', description='寒色'),
                                 dict(id=3, label='Type something else', input=True)]
     assert value['selected'] == 1 and value['control'] == controls
+    history = "We discussed whether to approve a permission request.\n"
+    assert parse_screen(history + panel, '2.1.357', 'claude') == value
     for quoted in (panel + '\n❯ New task', '~~~text\n' + panel + '\n~~~', '~~~text\n' + panel,
                    panel.replace('❯ ', '  '), panel.replace('Ask ', 'Example ')):
         result = parse_screen(quoted, 'claude', 'claude')

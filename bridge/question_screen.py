@@ -541,8 +541,8 @@ def parse_ask_user_question(text, harness):
         return None
     if modern and sum(row.lstrip().startswith(('```', '~~~')) for row in rows[:frame]) % 2:
         return None
-    if re.search(r'(?i)do you want to|permission|allow the|approve|authorize',
-                 ' '.join(rows[:frame])):
+    if not modern and re.search(r'(?i)do you want to|permission|allow the|approve|authorize',
+                                ' '.join(rows[:frame])):
         return None
     last = next((i for i in range(end - 1, -1, -1) if NUMBERED_ROW.fullmatch(rows[i])), None)
     if last is None:
