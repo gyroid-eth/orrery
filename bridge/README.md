@@ -81,7 +81,7 @@ check. Native metadata must match the bound session. Provider reasoning and raw
 tool arguments/results are omitted. Calls show names; results show completion
 or failure summaries. Messages are shortened beyond 64 Ki characters.
 
-- **Codex:** existing byte cursor behavior and protected fresh projection remain.
+- **Codex:** existing byte cursor behavior remains.
 - **Claude:** complete JSONL record/block cursors; native `sessionId` is checked.
   Non-empty thinking blocks on assistant records with `thinkingDisplay: "updates"`
   appear as text events with `variant: "update"`. Other thinking blocks and
@@ -110,12 +110,7 @@ before/after SQLite connect and after reading. A same-UID process can hide a ful
 restored ABA inside connect; this local reader does not defend against a process
 that already has direct access to the original provider database.
 
-In explicit fresh mode the same endpoint uses the existing protected dashboard
-history route and its public text projection, with the bound I/A and current
-target rechecked. This mode replaces a recent snapshot of up to 200 text messages,
-labels upstream truncation, and does not offer older pages or tool summaries. Full cursor
-support there requires extending Telemetry's protected history API rather than
-opening raw transcript paths in cockpit. Data acquisition lives in
+Data acquisition lives in
 `conversation_history.py` / `conversation_readers.py` / `conversation_source.js`, and presentation in
 `conversation_view.js` / `conversation_view.css`; the view's optional
 `renderEvent(event, defaultRenderer)` adapter allows future reference/preview UI.
@@ -171,8 +166,7 @@ recorded text, not authenticated delivery evidence; send requests say delivery
 is unconfirmed. Body text is capped at 64 Ki characters each / 128 Ki per tool
 record, at most eight sends. Preview and missing-body notices direct the reader
 to Mail. No Mail API/DB access, inbox/ack consumption, attachment loading or new
-send API is added. Fresh can classify notifications in its protected text
-projection; outgoing tools still need a protected tool projection there.
+send API is added.
 
 Unbound/stale responses carry the dashboard reason code to the source module,
 which renders a short next action (new child, wait/retry, or Codex plugin/hooks
@@ -267,10 +261,9 @@ Settings buttons retain keyboard focus during background fit/poll updates.
 `conversation_artifacts.py` provides a bounded inert projection;
 `conversation_preview.py` issues process-local opaque references;
 `conversation_source.js` handles requests; `conversation_preview.js` is the
-replaceable renderer/outlet. No Markdown/HTML is executed and no referenced URL
-is fetched. Fresh retains its protected recent-text view: its current API has
-no structured tool projection, so chips/diffs/preview require a future
-Telemetry API extension, not local transcript discovery.
+replaceable renderer/outlet. No Markdown/HTML is executed and the
+backend fetches no referenced URL. The browser loads http(s) images in an opened
+Markdown document from their own URLs without a referrer.
 
 `GET /telemetry/conversation/preview?ref=<id>` and JSON
 `POST /telemetry/conversation/reveal` with only `{"ref":"<id>"}` accept no path.
@@ -336,8 +329,8 @@ to fit 8192 pixels per side, 16 million pixels per frame and 8 MiB on desktop
 no name-based hiding or content redaction: the owner decides. Nothing is
 indexed or stored to disk by these modules.
 
-The reader retains at most 800 events / 2 MiB of serialized event data (fresh:
-at most 200). Legacy releases older events while following the bottom; Load
+The reader retains at most 800 events / 2 MiB of serialized event data.
+It releases older events while following the bottom; Load
 earlier reads them again with per-event cursors. At the limit while reading,
 updates pause without moving the reading position; scrolling back to the bottom
 or selecting Latest reloads the newest window and resumes. Loading older pages may release newer ones and pause updates
@@ -400,8 +393,6 @@ are recorded in [CREDITS](../CREDITS.md). Write requests use `application/json`.
   screen), and the mini-orrery clusters agents by lineage with a line drawn on
   each parent→child spawn edge. (Colour is reserved for lineage by convention;
   state is shown by motion, not colour.)
-
-The same-name active-pane jump and direct tmux inventory/Mail descriptions above are legacy behavior. With explicit `AGENTSTACK_RUNTIME_MODE=fresh`, the selected I/A resolves through the existing dashboard's protected host to its current native receipt and fixed pane. Opaque handles and history stay target-specific. Mail reads use finite APIs at the fixed dashboard upstream, without old project/SQLite fallback. See [fresh settings](../docs/en/configuration.md#explicit-fresh-settings-cutover-preparation) and [target protection](../docs/en/runtime-target.md#explicit-fresh-current-targets-and-expiry). Saved settings and private Mail/dashboard/Cockpit startup/shutdown are covered. Real OS managers/Finder GUI, real providers/installations and attended cutover remain unaccepted. Retired reactivation/resume and App GUI foregrounding are outside this cutover scope and remain unavailable.
 
 The unified backend keeps browser traffic same-origin:
 
