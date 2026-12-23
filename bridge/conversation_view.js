@@ -1156,7 +1156,7 @@
       menuCopy.textContent=full;
       if(focused===menuRetry&&retry.hidden&&opened)scroll.focus({preventScroll:true});
       menuRetry.hidden=retry.hidden;
-      if(!noticeMenu.hidden&&(notices.hidden||!menuAnchor?.getClientRects().length))closeNotice({focus:true});
+      if(!noticeMenu.hidden&&(notices.hidden||!menuAnchor?.getClientRects().length))closeNotice();
       if([modeInfo,noticeToggle].includes(focused)&&!focused.getClientRects().length&&opened){
         (noticeToggle.getClientRects().length?noticeToggle:scroll).focus({preventScroll:true});
       }
@@ -2486,7 +2486,7 @@
         if(opened&&enabled&&paused&&movedDown&&nearBottom())resumePaused();
       }
     },{passive:true});
-    listen(window,'resize',()=>{closeNotice({focus:true});paintStatus();layoutChanged();});
+    listen(window,'resize',()=>{closeNotice();paintStatus();layoutChanged();});
     const layoutObserver=new ResizeObserver(layoutChanged);
     layoutObserver.observe(panel);
     // Latest changes the scroll padding. Observe the viewport size so the
