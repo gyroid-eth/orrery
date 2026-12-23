@@ -516,6 +516,7 @@ class InputCoordinator:
                 if time.monotonic()>=deadline or not valid():
                     raise InputRefused('input_target_changed')
             admit.before_admission=before_admission
+            admit.registration = descriptor['ref']
         return admit
 
     async def _read(self,row,deadline):

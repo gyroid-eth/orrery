@@ -4,6 +4,7 @@ Standard library only. Clients decode their own metadata, provide a ScreenParser
 subclass for their Frame and editor policies, and own all submission side effects.
 """
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -1180,3 +1181,92 @@ def observed_key_command(pane, view, key, *, key_state, legacy_allowed, repeat=1
     # Literal input can still check the other fields on older tmux versions.
     return ['if-shell', '-F', '-t', pane, f'#{{==:{key_state},{view.key_state}}}',
             ' '.join(args), f'display-message -p {KEY_REFUSED}']
+
+
+def _digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _complete(view):
+    return (view and view.draft and not (view.waiting or view.scrolled or view.draft_continues
+            or view.dsh_clipped or view.redrawing or view.mcp_preparing
+            or getattr(view, 'bottom_clipped', False) or getattr(view, 'compacting', False)
+            or getattr(view, 'bash_mode', False) or getattr(view, 'recovery_shell', False)))
+
+
+def _surface(view):
+    # Wrap indentation and line boundaries change when the terminal resizes.
+    return _digest(''.join(view.draft.split()))
+
+
+class DraftReceipt:
+    """One private, atomic receipt per pane. All writers hold try_lock."""
+    def __init__(self, path, data):
+        self.path, self.data = path, data
+
+    @classmethod
+    def start(cls, view, target, text, *, registration=None, notice=None):
+        if not target or not view.editor or not text:
+            return None
+        try:
+            root = Path(os.environ.get('AGENTSTACK_RUNTIME_DIR') or Path.home()/'.agentstack/runtime')
+            directory = root/'draft-recovery-v1'
+            directory.mkdir(mode=0o700, exist_ok=True)
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                return None
+            path = directory/(_digest(f'{view.server}:{view.pane}')+'.json')
+            receipt = cls(path, dict(target=target, editor=view.editor, registration=registration,
+                          command=view.foreground_command, notice=notice, since=time.time(), tries=1))
+            receipt.save()
+            return receipt
+        except (OSError, RuntimeError, ValueError):
+            return None  # Optional on older installations without a runtime.
+
+    def save(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False, mode='w') as f:
+            json.dump(self.data, f)
+        try:
+            os.replace(f.name, self.path)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+    def discard(self, expected):
+        if self.path.read_bytes() == expected:
+            self.path.unlink()
+
+    def observe(self, view, text):
+        # A matching last read matters after an unconfirmed Enter. An empty
+        # editor followed by history recall isn't evidence of a failed key.
+        self.last = view
+        if ('shown' in self.data or not _complete(view) or text.lstrip().startswith(('/', '!', '$'))
+                or view.editor != self.data['editor'] or view.foreground_command != self.data['command']):
+            return
+        if ready(view, text, operator=not self.data['notice'], legacy_ready=lambda *a, **k: None,
+                 clipped_matches=lambda *a, **k: False, dsh_preview_check=True, wrapped_capsule=True):
+            self.data.update(shown=_digest(view.draft), surface=_surface(view))
+
+    def finish(self, attempted, accepted=False):
+        try:
+            if accepted:
+                self.path.unlink(missing_ok=True)
+            else:
+                last = getattr(self, 'last', None)
+                if attempted and not (_complete(last) and _surface(last) == self.data.get('surface')):
+                    self.data.pop('shown', None)
+                self.data.update(tries=int(attempted), due=time.time()+10)
+                self.save()
+        except OSError:
+            pass
+
+    def matches(self, view):
+        d = self.data
+        return bool(_complete(view) and view.has_output_generation and view.editor == d['editor']
+                    and view.foreground_command == d['command'] and isinstance(d.get('shown'), str)
+                    and re.fullmatch('[0-9a-f]{64}', d['shown'])
+                    and _surface(view) == d.get('surface') and not view.selected
+                    and not (view.command_menu and view.command_menu.present)
+                    and not view.draft.lstrip().startswith(('/', '!', '$'))
+                    and not (d['notice'] and view.codex_queue_hint)
+                    and view.allows_paste(view.draft, operator=not d['notice']))
