@@ -30,6 +30,28 @@ def prepare(cockpit,provider='codex',split=False):
     return js,wait,client
 
 
+def test_delayed_first_record_does_not_clear_second_unconfirmed_send(cockpit):
+    js,wait,_=prepare(cockpit)
+    js("""sentText='はい';promptInput.value=sentText;sendPrompt()""")
+    wait('receipts.length===1&&!promptBusy')
+    js("""clock+=1000;
+        window.send=p=>{
+          if(p.type==='submit-prompt')queueMicrotask(()=>handle({type:'input-ack',
+            paneId:p.paneId,id:p.inputAck,status:'unknown'}));
+          return true;
+        };
+        promptInput.value=sentText;sendPrompt()""")
+    wait('!promptBusy&&!promptUnconfirmed.hidden')
+    js("""newRecord={...newRecord,text:sentText,ts:new Date(clock+1000).toISOString()};
+        turnDone=true;conversationView.refresh()""")
+    wait("reader.querySelector('[data-event-id=new]')!==null")
+    assert js("!reader.querySelector('.conversation-submission')")
+    assert js("!promptUnconfirmed.hidden&&promptInput.value===sentText")
+    js("newRecord={...newRecord,id:'second',ts:new Date(clock+2000).toISOString()};conversationView.refresh()")
+    wait("reader.querySelector('[data-event-id=second]')!==null")
+    assert js("promptUnconfirmed.hidden&&promptInput.value===''")
+
+
 @pytest.mark.parametrize('text', ['はい', '試験です。'+'Sample text '*15+'ok'])
 @pytest.mark.parametrize('mode', ['click', 'instant', 'edited', 'addressed'])
 def test_new_user_record_resolves_unconfirmed_send(cockpit,text,mode):
