@@ -468,16 +468,19 @@ def test_a_repaint_that_clears_the_buffer_lands_the_pane_again():
     assert result["ydisp"] == 966, result
 
 
-def test_live_output_reasserts_the_bottom_until_a_gesture_says_otherwise():
+@pytest.mark.parametrize("follow", [False, True])
+def test_live_output_reasserts_the_bottom_until_a_gesture_says_otherwise(follow):
     """xterm's own follow cannot be trusted through a repaint, and a scroll
     event cannot tell a clamp from a reader. A gesture and its outcome can."""
     result = _run(
         """
         const p=makePane('pane-1');panes.set('pane-1',p);
+        p.host.classList.contains=()=>""" + json.dumps(follow) + """;
         p.buf.baseY=500;p.buf.viewportY=500;
         scrolledUp(p,200);                    // a clamp, no gesture
         stickFollowHost(p);
         const recovered=atBottom(p);
+        p.buf.viewportY=p.buf.baseY;
         markReaderScroll(p,{assume:true});    // a real wheel event
         scrolledUp(p,200);
         flushFrames();                        // the outcome is sampled

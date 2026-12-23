@@ -7106,16 +7106,17 @@ function stickFollowPane(p){
    relandAfterBufferReset) but "did the reader put it where it is", tracked
    from real gestures and their outcome in markReaderScroll. */
 function stickFollowHost(p){
-  if(!p||!p.host.classList.contains('follow'))return;
-  if(p._followStick===false)return;
-  if(!p._renderPaused)p.host.scrollTop=p.host.scrollHeight;
+  if(!p||p._followStick===false)return;
+  // Only follow mode scrolls the host. A claimed pane still follows in xterm.
+  if(!p._renderPaused&&p.host.classList.contains('follow'))p.host.scrollTop=p.host.scrollHeight;
   // xterm follows its own output only while it believes the view sits at the
   // bottom, and under a heavy repaint that belief is wrong: the buffer shrinks
   // and grows, the browser clamps the viewport, and a late scroll event reads
   // as "the reader moved". Reassert unless a real gesture said otherwise.
   // (Reasserting on EVERY write is what made scrolling up impossible in the
   // 2026-07-30 report; the gesture flag is what separates the two.)
-  if(!p._readerScrolled){try{p.term.scrollToBottom();}catch(_){}}
+  const buffer=p.term.buffer.active;
+  if(!p._readerScrolled&&buffer.viewportY!==buffer.baseY){try{p.term.scrollToBottom();}catch(_){}}
 }
 function resizePaneToFollow(p){
   if(!p||sessionClaimed(claimedSessions,p.session))return false;
