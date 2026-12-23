@@ -1480,6 +1480,10 @@
       onCoverageChange?.();
       if(!presented||!opened)return;
       viewport();restoreTables();
+      // Moving the panel between hosts resets scrollTop. Restore the saved
+      // character before the first paint, so layout never samples that reset
+      // as a recent user scroll. Later input still wins the normal reflow.
+      if(changed)restoreReading(true);
       const rect=screen.getBoundingClientRect(),resized=rect.width!==lastWidth||rect.height!==lastHeight;
       if(changed||resized)layoutChanged();
       if(focus&&lastFocused&&(document.activeElement===document.body||noticeMenu.hidden&&noticeMenu.contains(document.activeElement))){
