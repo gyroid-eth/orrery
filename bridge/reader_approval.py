@@ -641,7 +641,7 @@ class ApprovalCoordinator:
     @staticmethod
     def _ready(token, parsed):
         result = dict(state='ready', token=token, **{k: v for k, v in parsed.items()
-                                                   if k not in {'draft', '_record_current'}})
+                                                   if k not in {'draft', '_record_current', '_submit'}})
         if parsed['kind'] == 'question':
             result['draft_empty'] = not parsed['draft']
         return result
@@ -841,6 +841,18 @@ class ApprovalCoordinator:
 
         wrote = False
         try:
+            if question.get('_submit'):
+                # Move first, then verify the entire summary and focused row
+                # before committing either Submit answers or Cancel.
+                if keys[:-1]:
+                    await write(keys[:-1])
+                    await wait_for(lambda view: view['selected'] == choice)
+                    if check is not None and not await check():
+                        raise RuntimeError('question target changed')
+                if await observe() != dict(question, selected=choice, default=choice):
+                    raise RuntimeError('answers changed before confirmation')
+                await self.bridge.approval_keys_locked(pane, ['Enter'])
+                return
             if keys:
                 await write(keys)
             if question['multiple'] and question['mode'] == 'choice':
@@ -942,6 +954,8 @@ class ApprovalCoordinator:
                         if hermes:
                             return self._hermes_changed(pane)
                         await self._view(pane, owner, snapshot)
+                        if original.get('_submit'):
+                            return dict(state='unknown', message='Answers changed — check terminal')
                         return dict(state='changed', message='Approval changed — review again')
                     if not parsed:
                         return dict(state='refused', message='Response not sent — panel changed')

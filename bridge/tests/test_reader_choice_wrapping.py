@@ -116,6 +116,59 @@ def test_claude_multiple_confirms_only_on_action_row(tmp_path, button, changed):
     asyncio.run(run())
 
 
+SUBMIT = """────────────────────────────────────────
+  Ask  好きな果物 ✔   朝食 ✔   Submit
+
+  好きな果物:  りんご, ぶどう
+  朝食:        ごはん
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"""
+
+
+@pytest.mark.parametrize('choice,changed', [(1, None), (2, None), (1, 'before'), (1, 'during'), (2, 'during')])
+def test_claude_submit_answers(tmp_path, choice, changed):
+    async def run():
+        b = Bridge(tmp_path)
+        b.screen, b.command = SUBMIT, 'claude'
+        coordinator = _choice_coordinator(b)
+        view = await coordinator.inspect('%1', 'peer')
+        assert '_submit' not in view
+        assert view['body'].splitlines() == ['好きな果物:  りんご, ぶどう', '朝食:        ごはん']
+        assert [c['label'] for c in view['choices']] == ['Submit answers', 'Cancel']
+
+        async def write(pane, keys):
+            b.writes.append(keys)
+            if keys == ['Down']:
+                b.screen = b.screen.replace('❯ 1.', '  1.').replace('    2.', '  ❯ 2.')
+
+        async def check():
+            if changed == 'during' and (choice == 1 or b.writes):
+                b.screen = b.screen.replace('ごはん', 'パン')
+            return True
+
+        b.approval_keys_locked = write
+        if changed == 'before':
+            b.screen = b.screen.replace('りんご', '桃')
+        result = await coordinator.answer('%1', 'peer', view['token'], choice, 'fixture', check=check)
+        assert result['state'] == ('unknown' if changed else 'sent')
+        assert b.writes == ([['Down']] if choice == 2 else []) + ([] if changed else [['Enter']])
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('screen', [
+    SUBMIT.replace('朝食 ✔', '朝食').replace('ごはん', 'Not answered'),
+    SUBMIT.replace('  朝食:        ごはん\n', ''), SUBMIT.replace('ぶどう', 'ぶ…'),
+    SUBMIT.split('\n', 2)[2], SUBMIT + '\n❯ New task', '~~~text\n' + SUBMIT,
+    SUBMIT + '\n' + fixture('reader_permission_bash.txt'),
+])
+def test_claude_incomplete_or_quoted_confirmation_is_not_a_question(screen):
+    view = parse_screen(screen, 'claude')
+    assert not view or view['kind'] != 'question'
+
+
 def test_claude_write_in_cannot_fall_back_to_a_plain_choice():
     panel = ("────────────\n  Ask · 色\n\n  Which color?\n    1. Red\n"
              "    2. Blue\n  ❯ 3. Type something else\n  enter to confirm · esc to cancel")

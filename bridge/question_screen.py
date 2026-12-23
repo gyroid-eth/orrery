@@ -641,7 +641,24 @@ def parse_ask_user_question(text, harness):
     prefix = (len(rows[first]) - len(rows[first].lstrip(' '))
               + (2 if first_match[1] else 0))
     prompt, details = _checkbox_prompt(rows, first), []
-    if modern:
+    submit = modern and [item['label'] for item in choices] == ['Submit answers', 'Cancel']
+    if submit:
+        # Match every checked tab to a complete answer, in order. Never
+        # infer missing rows from a clipped or wrapped confirmation.
+        answers = rows[frame + 2:first - 1]
+        if (multiple or rows[frame + 1] or rows[first - 1] or not 2 <= len(answers) <= 4
+                or any(block['extras'] for block in blocks)):
+            return None
+        titles = []
+        for row in answers:
+            answer = re.fullmatch(r'  (\S.*?): +(\S.*)', row)
+            if not answer or answer[2] == 'Not answered':
+                return None
+            titles.append(answer[1] + ' ✔')
+        if rows[frame] != '  Ask  ' + '   '.join(titles) + '   Submit':
+            return None
+        prompt = '\n'.join(row.strip() for row in answers)
+    elif modern:
         if (choices[-1]['label'] != 'Type something else' or choices[-1].get('checked')
                 or (not on_action and selected[0] == count)):
             return None
@@ -677,10 +694,13 @@ def parse_ask_user_question(text, harness):
     if (len(prompt) > 1000 or any(len(detail) > 300 for detail in details)
             or any(c in prompt for c in ('…', '...'))):
         return None
-    return dict(kind='question', harness=harness, mode='choice', body=prompt,
-                context='\n'.join(details) or None, choices=choices,
-                selected=selected[0], position=0, count=1, multiple=multiple,
-                draft='', control=' '.join(hints))
+    result = dict(kind='question', harness=harness, mode='choice', body=prompt,
+                  context='\n'.join(details) or None, choices=choices,
+                  selected=selected[0], position=0, count=1, multiple=multiple,
+                  draft='', control=' '.join(hints))
+    if submit:
+        result['_submit'] = True
+    return result
 
 
 def parse_numbered_choice(text, harness):
@@ -732,7 +752,7 @@ def parse_numbered_choice(text, harness):
         return None
     labels = [match[3].strip() for match in options]
     # A partial Ask panel must never make its write-in row a plain button.
-    if harness == 'claude' and labels[-1] == 'Type something else':
+    if harness == 'claude' and (labels[-1] == 'Type something else' or labels == ['Submit answers', 'Cancel']):
         return None
     if any(not label or len(label) > 200 or '…' in label or '│' in label for label in labels):
         return None
