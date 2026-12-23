@@ -77,6 +77,7 @@ class Element {
 
 const noop = () => {};
 const document = {
+  dispatchEvent(event) { assert.equal(event.type, 'oc:prompt-recorded'); return true; },
   createElement: () => new Element(),
   createDocumentFragment: () => Object.assign(new Element(), {fragment: true}),
   activeElement: null,
@@ -88,6 +89,7 @@ let now = start, timerId = 0;
 const timers = new Map();
 const context = vm.createContext({
   assert, root, window: root, document, scroll, pendingEl, source: {}, AbortController,
+  CustomEvent: class { constructor(type, {detail}) { this.type = type; this.detail = detail; } },
   opened: true, presented: true, enabled: true, providerLabel: 'Antigravity', mode: 'cursor',
   Date: class extends Date { static now() { return now; } },
   setTimeout(callback, delay) {

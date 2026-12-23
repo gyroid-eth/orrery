@@ -31,7 +31,7 @@ def test_a_slow_opener_is_left_running_rather_than_blocking(monkeypatch):
 
 
 def test_reveal_reports_the_opener_failure(monkeypatch, tmp_path):
-    def failing(argv):
+    def failing(argv, *, trust_exit_status=True, confirm=False):
         raise OSError("open exited 1: no window server")
 
     monkeypatch.setattr(ob, "run_opener", failing)

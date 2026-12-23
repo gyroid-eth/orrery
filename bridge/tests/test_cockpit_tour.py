@@ -313,7 +313,8 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "const promptSteerFallbackSend=noticeEl(),promptSteerFallbackDismiss=noticeEl();"
                 "function composerVocabulary(){return {program:'claude'};}"
                 # Only the tour step counts here; the receipt events are for the Reader.
-                "const document={getElementById:()=>({}),dispatchEvent:e=>{if(e.type==='oc:tour-action')events.push(e.detail.id);}};"
+                "const document={getElementById:()=>({}),addEventListener(){},"
+                "dispatchEvent:e=>{if(e.type==='oc:tour-action')events.push(e.detail.id);}};"
                 "class CustomEvent{constructor(type,v){this.type=type;this.detail=v.detail;}}"
                 "function send(p){if(socket.readyState!==WebSocket.OPEN)return false;packet=p;return true;}"
                 f"function inspectPrompt(){{return {'{}' if guarded else 'null'};}}"
