@@ -659,7 +659,7 @@ def _editor_process(editor, pid, executable, executable_path=''):
                 return True
         except OSError:
             pass
-    node = executable in {'node', 'nodejs', 'mainthread'}
+    node = executable in {'node', 'nodejs', 'mainthread', 'node-mainthread'}
     python = re.fullmatch(r'python(?:\d+(?:\.\d+)*)?', executable)
     claude_version = editor == 'claude' and re.fullmatch(r'\d+\.\d+\.\d+', executable)
     if not (node or claude_version or editor == 'agy' or editor == 'hermes' and python):
