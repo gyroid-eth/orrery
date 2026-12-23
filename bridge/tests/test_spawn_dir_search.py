@@ -47,7 +47,7 @@ def build_tree(tmp_path):
 
 
 def use_roots(monkeypatch, *roots):
-    import orrery_backend as ob
+    import folder_search as ob
 
     monkeypatch.setenv("AGENTSTACK_SPAWN_ROOTS", os.pathsep.join(map(str, roots)))
     monkeypatch.delenv("AGENTSTACK_SPAWN_DIRS", raising=False)
@@ -71,7 +71,7 @@ def names(result):
 
 
 def test_outside_the_work_roots_only_the_displayed_level_is_matched(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     use_roots(monkeypatch, home / "Work")
@@ -86,7 +86,7 @@ def test_outside_the_work_roots_only_the_displayed_level_is_matched(tmp_path, mo
 
 def test_a_search_outside_the_work_roots_opens_only_the_displayed_folder(tmp_path, monkeypatch):
     """The review's case: searching home must not scandir Documents, Downloads or Pictures."""
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     for name in ("Documents", "Downloads", "Pictures"):
@@ -106,7 +106,7 @@ def test_a_search_outside_the_work_roots_opens_only_the_displayed_folder(tmp_pat
 
 
 def test_inside_a_work_root_the_search_recurses(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     use_roots(monkeypatch, home / "Work")
@@ -120,7 +120,7 @@ def test_inside_a_work_root_the_search_recurses(tmp_path, monkeypatch):
 
 
 def test_spawn_dirs_presets_are_work_roots_too(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     monkeypatch.delenv("AGENTSTACK_SPAWN_ROOTS", raising=False)
@@ -133,7 +133,7 @@ def test_spawn_dirs_presets_are_work_roots_too(tmp_path, monkeypatch):
 
 
 def test_search_matches_case_insensitively_and_ranks_the_prefix_first(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     use_roots(monkeypatch, home / "Work")
@@ -145,7 +145,7 @@ def test_search_matches_case_insensitively_and_ranks_the_prefix_first(tmp_path, 
 
 
 def test_search_skips_hidden_build_package_and_symlinked_folders(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     use_roots(monkeypatch, home / "Work")
@@ -160,7 +160,7 @@ def test_search_skips_hidden_build_package_and_symlinked_folders(tmp_path, monke
 
 
 def test_search_skips_unreadable_folders_and_keeps_answering(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     if os.geteuid() == 0:
         pytest.skip("root ignores folder permissions")
@@ -179,7 +179,7 @@ def test_search_skips_unreadable_folders_and_keeps_answering(tmp_path, monkeypat
 
 
 def test_search_is_depth_bounded_and_answers_not_found_instead_of_failing(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     use_roots(monkeypatch, home / "Work")
@@ -192,7 +192,7 @@ def test_search_is_depth_bounded_and_answers_not_found_instead_of_failing(tmp_pa
 
 
 def test_the_single_level_search_also_stops_at_the_time_limit(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     outside = home / "Shared"
@@ -215,7 +215,7 @@ def test_the_single_level_search_also_stops_at_the_time_limit(tmp_path, monkeypa
 
 
 def test_the_single_level_search_also_stops_at_the_entry_cap(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     outside = home / "Shared"
@@ -231,7 +231,7 @@ def test_the_single_level_search_also_stops_at_the_entry_cap(tmp_path, monkeypat
 
 
 def test_a_folder_inside_a_package_is_matched_one_level_only(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     work = home / "Work"
@@ -247,7 +247,7 @@ def test_a_folder_inside_a_package_is_matched_one_level_only(tmp_path, monkeypat
 
 
 def test_search_does_not_cross_a_volume_boundary(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     work = home / "Work"
@@ -267,7 +267,7 @@ def test_search_does_not_cross_a_volume_boundary(tmp_path, monkeypatch):
 
 
 def test_a_work_root_on_another_volume_is_matched_one_level_only(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     work = home / "Work"
@@ -286,7 +286,7 @@ def test_a_work_root_on_another_volume_is_matched_one_level_only(tmp_path, monke
 
 
 def test_cloud_provider_folders_are_never_walked():
-    import orrery_backend as ob
+    import folder_search as ob
 
     assert ob._dir_search_cloud("/Users/example/Library/Mobile Documents/com~apple~CloudDocs/Notes")
     assert ob._dir_search_cloud("/Users/example/Library/CloudStorage/OneDrive/Notes")
@@ -294,7 +294,7 @@ def test_cloud_provider_folders_are_never_walked():
 
 
 def test_the_time_limit_applies_to_every_entry(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     work = home / "Work"
@@ -320,7 +320,7 @@ def test_the_time_limit_applies_to_every_entry(tmp_path, monkeypatch):
 
 
 def test_a_slow_scan_of_one_root_does_not_delay_another(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     first, second = home / "Work", home / "OSS" / "orrery-telemetry"
@@ -351,7 +351,7 @@ def test_a_slow_scan_of_one_root_does_not_delay_another(tmp_path, monkeypatch):
 
 
 def test_searches_of_the_same_folder_share_one_scan(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     work = home / "Work"
@@ -385,7 +385,7 @@ def test_searches_of_the_same_folder_share_one_scan(tmp_path, monkeypatch):
 
 
 def test_concurrent_requests_join_one_scan_before_a_thread_is_spent(tmp_path, monkeypatch):
-    import orrery_backend as ob
+    import folder_search as ob
 
     home = build_tree(tmp_path)
     work = home / "Work"
