@@ -1945,13 +1945,19 @@ def test_steer_recognizes_working_chrome_from_managed_terminals(editor, activity
     assert view.editor == editor and view.running
 
 
+def codex_status(row):
+    """Style one status row as Codex draws it: the elapsed time is dim."""
+    return re.sub(r'\(([^()•]+ • )esc( to interrupt\).*)', '\x1b[2m(\\1\x1b[0;1mesc\x1b[0;2m\\2\x1b[0m', row)
+
+
 # Codex 0.177.4 status layout, with anonymized work labels and derived suffix variants.
-CODEX_DYNAMIC_SPINNERS = [
+CODEX_QUOTED_SPINNERS = [
     '• Reviewing changes (17s • esc to interrupt)',
     '◦ Refining delegation naming filter (22m 53s • esc to interrupt) · 1 background terminal running · /ps to v…',
     '• Reviewing changes (17s • esc to interrupt) · 1 background terminal running · /ps to…',
     '• Checking the current changes (1m 12s • esc to interrupt) · 2 background terminals running · /ps to view · /stop to close',
 ]
+CODEX_DYNAMIC_SPINNERS = [codex_status(row) for row in CODEX_QUOTED_SPINNERS]
 
 
 @pytest.mark.parametrize('activity', CODEX_DYNAMIC_SPINNERS)
@@ -1966,13 +1972,13 @@ def test_codex_dynamic_status_is_work_for_normal_and_steer_capture(activity, tip
 
 
 @pytest.mark.parametrize('activity,after', [
-    ('  ' + CODEX_DYNAMIC_SPINNERS[0], ''),
-    (CODEX_DYNAMIC_SPINNERS[0], '• Finished.'),
-    (CODEX_DYNAMIC_SPINNERS[0], '  The completed command returned successfully.'),
-    (CODEX_DYNAMIC_SPINNERS[0].replace('(17s', '(999s'), ''),
-    (CODEX_DYNAMIC_SPINNERS[0].replace(' • esc to interrupt', ''), ''),
-    (CODEX_DYNAMIC_SPINNERS[0].replace('interrupt)', 'interrupt your task)'), ''),
-    (CODEX_DYNAMIC_SPINNERS[1].replace('/ps to v…', '/ps to invented…'), ''),
+    ('  ' + CODEX_QUOTED_SPINNERS[0], ''),
+    (CODEX_QUOTED_SPINNERS[0], '• Finished.'),
+    (CODEX_QUOTED_SPINNERS[0], '  The completed command returned successfully.'),
+    (CODEX_QUOTED_SPINNERS[0].replace('(17s', '(999s'), ''),
+    (CODEX_QUOTED_SPINNERS[0].replace(' • esc to interrupt', ''), ''),
+    (CODEX_QUOTED_SPINNERS[0].replace('interrupt)', 'interrupt your task)'), ''),
+    (CODEX_QUOTED_SPINNERS[1].replace('/ps to v…', '/ps to invented…'), ''),
     ('• Compacting context (12s • esc to interrupt)', ''),
 ])
 def test_codex_dynamic_work_does_not_authorize_steer_from_history_or_compaction(activity, after):
@@ -1981,8 +1987,31 @@ def test_codex_dynamic_work_does_not_authorize_steer_from_history_or_compaction(
     normal = submission.frame(native_meta(screen), screen['lines'], '%1')
     assert normal.running == activity.startswith('• Compacting context ')
     screen['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
-    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
-    assert not view.running
+    for row in (activity, codex_status(activity)):
+        screen['lines'][0] = row
+        assert not submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
+
+
+@pytest.mark.parametrize('status', [
+    '• Reconnecting... 3/5 (1s • esc to interrupt)', '◦ Reconnecting to server… (25h 02m 03s • esc to interrupt)',
+    '• Starting MCP servers (1/3): alpha, beta (2s • esc to interrupt)', '• Working (3s • esc to interrupt)'])
+@pytest.mark.parametrize('details', [
+    [], ['  └ Unexpected status 503: url: ws://127.0.0.1/v1/', '    responses, request id: sample']])
+def test_codex_status_row_is_work_but_a_quote_of_it_is_not(status, details):
+    def running(row):
+        screen = steer_screen('codex', active=False)
+        rows = [row, *details, '']
+        screen['lines'][:1] = rows
+        screen['meta'][0] = str(len(rows) + 1)
+        return submission.frame(native_meta(screen), screen['lines'], '%1').running
+
+    assert running(codex_status(status))
+    # An answer: Codex dims only its bullet. Its later lines are indented.
+    assert not running('\x1b[2m• \x1b[0m' + status[2:])
+    assert not running('  ' + status)
+    assert not running('  ' + codex_status(status))
+    assert not running(re.sub(r'\([\dhms ]+ •', '(ctrl c •', codex_status(status)))
+    assert not running('\x1b[2m• \x1b[0mThe screen showed ' + status[2:])
 
 
 CODEX_PENDING = ('• Messages to be submitted after next tool call '

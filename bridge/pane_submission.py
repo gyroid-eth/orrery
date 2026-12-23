@@ -164,11 +164,15 @@ CODEX_WORK_CLOCK = r'\((?:\d{1,16}h )?(?:[0-5]?\dm )?[0-5]?\ds • esc to interr
 CODEX_PASTE = _core.CODEX_PASTE
 CODEX_PASTE_STYLE = _core.CODEX_PASTE_STYLE
 CODEX_QUEUE_HINT = _core.CODEX_QUEUE_HINT
-CODEX_FIXED_WORKING = re.compile(r'^• (?:Working|Compacting context) \(.*\besc to interrupt\b')
 CODEX_WORKING = re.compile(
     r'^[•◦] (?P<label>' + CODEX_WORK_LABEL + ') ' + CODEX_WORK_CLOCK
     + r'(?: · [1-9]\d* background terminals? running'
     r'(?: · /ps to(?:…| (?:view(?: · /stop to close)?|(?:v(?:i(?:e(?:w)?)?)?)?…)))?)?$')
+# Any label, wherever the row is above the editor: "Working", a reasoning heading,
+# "Reconnecting... 3/5", an MCP server list.
+CODEX_STATUS_ROW = re.compile(
+    r'^[•◦] (?P<label>\S.{0,159}?) \((?:\d+h )?(?:\d+m )?\d+s • esc to interrupt(?:\)(?: · .*)?)?…?$')
+CODEX_DIM_CLOCK = re.compile(r'\x1b\[(?:\d+;)*2m\((?:\d+h )?(?:\d+m )?\d+s • ')
 CODEX_USAGE_WARNING = re.compile(
     r' *⚠ (?:5h|daily|weekly|monthly|annual|(?:secondary )?usage)'
     r'(?: limit: (?:only )?| )(?:100|[1-9]?\d|<1)% left(?: · /status)?')
@@ -894,7 +898,7 @@ class _CockpitParser(_core.ScreenParser):
             or (composer.hermes_busy and self._hermes_running(lines, plain, start, steer=steer))
             or (editor == 'claude' and _claude_running(
                 lines, plain, start, tail, pasted_draft=bool(steer and composer.framed and draft), pane_width=pane_width))
-            or (editor == 'codex' and _codex_running(activity, steer=steer))
+            or (editor == 'codex' and _codex_running(activity, lines[max(0, start - 16):start], steer=steer))
             or (editor == 'dsh' and 'esc to interrupt' in tail[1:])
             or (editor == 'agy' and _agy_running(above, tail, menu=composer.menu))
         )
@@ -984,31 +988,39 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
     return parser.parse(fields, lines, pane)
 
 
-def _codex_running(rows, *, steer=False):
-    # Native queues can separate fixed status lines from the editor.
-    # Keep the existing interrupt check, but never extend it to Steer or arbitrary labels.
-    if not steer and any(CODEX_FIXED_WORKING.match(row.strip()) for row in rows):
-        return True
-    rows = [row.rstrip() for row in rows if row.strip() and not CODEX_USAGE_WARNING.fullmatch(row.rstrip())]
-    if rows and BORDER.fullmatch(rows[-1]):
+def _codex_status(pattern, row, line):
+    """Codex draws the elapsed time dim. An answer that quotes such a row does not."""
+    match = pattern.fullmatch(row)
+    return match if match and (CODEX_DIM_CLOCK.search(line)
+                               or '\x1b' not in line and match['label'] in ('Working', 'Compacting context')) else None
+
+
+def _codex_running(rows, lines, *, steer=False):
+    # Native queues and a wrapped error can separate the status row from the
+    # editor. Steer keeps its stricter, adjacent proof below.
+    if not steer:
+        return any(_codex_status(CODEX_STATUS_ROW, row.rstrip(), line) for row, line in zip(rows, lines))
+    rows = [(row.rstrip(), line) for row, line in zip(rows, lines)
+            if row.strip() and not CODEX_USAGE_WARNING.fullmatch(row.rstrip())]
+    if rows and BORDER.fullmatch(rows[-1][0]):
         rows.pop()
     # Enter during automatic compaction steers. Manual /compact automatically
     # submits the first message as a new turn when compaction finishes.
-    if steer and rows and rows[-1].startswith('  ↳ '):
-        while rows and rows[-1].startswith('  ↳ '):
+    if rows and rows[-1][0].startswith('  ↳ '):
+        while rows and rows[-1][0].startswith('  ↳ '):
             rows.pop()
-        if not rows or rows.pop() != (
+        if not rows or rows.pop()[0] != (
                 '• Messages to be submitted after next tool call '
                 '(press esc to interrupt and send immediately)'):
             return False
-    if steer and rows and rows[-1] == '  └ Making room to continue.':
+    if rows and rows[-1][0] == '  └ Making room to continue.':
         rows.pop()
-        match = CODEX_WORKING.fullmatch(rows[-1]) if rows else None
+        match = _codex_status(CODEX_WORKING, *rows[-1]) if rows else None
         return bool(match and match['label'] == 'Compacting context')
-    if rows and rows[-1].startswith('  └ Tip: '):
+    if rows and rows[-1][0].startswith('  └ Tip: '):
         rows.pop()
-    match = CODEX_WORKING.fullmatch(rows[-1]) if rows else None
-    return bool(match and not (steer and re.match(r'Compacting context\b', match['label'])))
+    match = _codex_status(CODEX_WORKING, *rows[-1]) if rows else None
+    return bool(match and not re.match(r'Compacting context\b', match['label']))
 
 
 # Cockpit callers can override SUBMISSION_CLEAR_GRACE independently of the core.
