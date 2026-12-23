@@ -668,7 +668,7 @@
       const flights=[];
       const paint=()=>{
         const existing=new Map([...pendingEl.children].map(row=>[row.dataset.receiptKey,row]));
-        const items=[...submissions,...sending.values()].sort((a,b)=>a.at-b.at);let next=Infinity,previous=null;
+        const items=[...submissions,...[...sending.values()].filter(item=>!item.recorded)].sort((a,b)=>a.at-b.at);let next=Infinity,previous=null;
         const receiptKey=item=>JSON.stringify([item.attemptId?'attempt':'sent',item.attemptId||item.id]);
         const retained=new Set(items.map(receiptKey));
         // Remove stale siblings before ordering rows that still own focus.
@@ -874,6 +874,26 @@
         if(!sameReference(sent,record)||sent.reply!==record.reply)return;
       }
       coalescingRecord={key:recordKey(event),body,ts,at:matched.at(-1).at};
+    }
+    // The record of a send can arrive before its receipt. It takes the place of
+    // the sending row at once; showing both would draw the prompt twice.
+    function landEarlyRecords(additions){
+      const landings=[];
+      for(const event of sending.size?additions:[]){
+        if(event.role!=='user'||event.kind!=='text'||event.truncated)continue;
+        const key=recordKey(event),text=normalizePrompt(event.text),ts=Date.parse(event.ts);
+        // Some records carry whole seconds; a peer's clock is not comparable.
+        const sameTime=item=>!Number.isFinite(ts)||getContext()?.isRemote===true||ts>=Math.floor(item.at/1000)*1000&&(ts>=item.at||ts%1000===0);
+        const item=[...sending.values()].find(item=>item.matchable&&!item.recorded&&!item.known.has(key)&&sameTime(item)&&
+          ([text,imagePromptText(event)].includes(normalizePrompt(item.raw))||root.OrreryConversationReply?.matches?.(item.raw,event.text)));
+        const record=item&&rawRows().find(row=>row.dataset.eventId===event.id);
+        if(!record)continue;
+        item.recorded=true;
+        const row=[...pendingEl.children].find(row=>row.dataset.submissionId===item.id);
+        landings.push([record,row&&motion?.promptPosition(row)]);
+      }
+      if(landings.length)renderSubmissions({preserve:false});
+      return landings;
     }
     function reconcileSubmissions(incoming,direction,sequence,replayed=null){
       const landings=[];
@@ -2209,8 +2229,9 @@
         updateReferenceCards();
         for(const key of tablePositions.keys())if(!events.has(JSON.parse(key)[0]))tablePositions.delete(key);
         if(!unchangedSnapshot)restoreTables();
-        const landings=reconcileSubmissions(records,direction,sequence,replayed);
-        for(const [article,key] of arrivingPrompts)if(!matchedSubmissions.has(key))motion?.prompt(article);
+        const early=direction==='newer'?landEarlyRecords(additions):[];
+        const landings=[...early.filter(([,flight])=>flight),...reconcileSubmissions(records,direction,sequence,replayed)];
+        for(const [article,key] of arrivingPrompts)if(!matchedSubmissions.has(key)&&!early.some(([row])=>row===article))motion?.prompt(article);
         for(const {article,prefix} of arrivingReplies)motion?.revealReply(article.querySelector('.conversation-text'),prefix);
         for(const article of arrivingMail)motion?.revealMail(article);
         empty.hidden=events.size>0||submissions.length>0||Boolean(liveRow);empty.textContent='No conversation messages in this portion yet.';
