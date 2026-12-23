@@ -127,7 +127,7 @@ def test_preview_change_discards_body_and_prepared_send_is_once(tmp_path):
 
 
 
-@pytest.mark.parametrize('other',[False,True,'multiple'])
+@pytest.mark.parametrize('other',[False,True,'multiple','lines'])
 def test_mobile_question_uses_verified_preview_and_confirmed_answer(tmp_path,other):
     import mobile_input as mobile
     from test_reader_approval import hermes_question
@@ -172,12 +172,17 @@ def test_mobile_question_uses_verified_preview_and_confirmed_answer(tmp_path,oth
                   text='Summary · Detailed' if other=='multiple' else 'Custom answer' if other else 'Summary')
         with pytest.raises(mobile.InputRefused):
             await coordinator.request('prepare',args)
+        if other=='lines':
+            args['text']='first\nsecond'
+            with pytest.raises(mobile.InputRefused,match='input_text_invalid'):
+                await coordinator.request('prepare',dict(args,question={'token':token,'choice':2}))
+            question['harness']='claude'
         selected=[1,2] if other=='multiple' else 2 if other else 1
         prepared=await coordinator.request('prepare',dict(args,question={'token':token,'choice':selected}))
         commit=dict(scope,intent=prepared['intent'],confirmation=prepared['confirmation'])
         assert (await coordinator.request('commit',commit))['state']=='accepted'
         assert (await coordinator.request('commit',commit))['state']=='accepted'
-        assert calls[1:]==[(selected,'Custom answer' if other is True else None)]
+        assert calls[1:]==[(selected,'first\nsecond' if other=='lines' else 'Custom answer' if other is True else None)]
         coordinator.close()
     asyncio.run(scenario())
 

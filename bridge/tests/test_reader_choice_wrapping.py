@@ -76,7 +76,7 @@ def test_current_claude_question(title, controls, border):
     assert value['kind'] == 'question' and value['body'] == 'どの色？'
     assert value['choices'] == [dict(id=1, label='赤', description='暖色'),
                                 dict(id=2, label='青', description='寒色'),
-                                dict(id=3, label='Type something else', input=True)]
+                                dict(id=3, label='Type something else', other=True)]
     assert value['selected'] == 1 and value['control'] == controls
     history = "We discussed whether to approve a permission request.\n"
     assert parse_screen(history + panel, '2.1.357', 'claude') == value
@@ -103,7 +103,7 @@ def test_claude_multiple_confirms_only_on_action_row(tmp_path, button, changed):
         b.screen, b.command = panel, 'claude'
         coordinator = _choice_coordinator(b)
         view = await coordinator.inspect('%1', 'peer')
-        assert view['multiple'] and view['choices'][-1]['input']
+        assert view['multiple'] and view['choices'][-1]['other']
 
         async def write(pane, keys):
             b.writes.append(keys)
