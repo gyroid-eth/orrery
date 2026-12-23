@@ -79,6 +79,11 @@ PANE_STATE_FORMAT = "\t".join(
     ["#{cursor_x}", "#{cursor_y}"] + [f"#{{{flag}}}" for flag in PANE_MODE_SEQUENCES]
 )
 CONTROL_REPLY_GRACE = 0.75
+# Share one wall-clock retry budget across all panes in a snapshot so brief
+# redraws/resizes recover without blowing up failure latency under heavy load
+# or adding waits per pane.
+CAPTURE_RETRY_BUDGET = 0.7
+CAPTURE_RETRY_DELAYS = (0.02, 0.05, 0.1, 0.2, 0.3)
 
 
 if sys.platform == "darwin":
@@ -1334,11 +1339,22 @@ class TmuxControlBridge:
                             }
                         )
 
-    async def capture_pane(self, pane_id: str, *, snapshot: SnapshotOutput | None = None) -> str | None:
+    async def capture_pane(
+        self,
+        pane_id: str,
+        *,
+        snapshot: SnapshotOutput | None = None,
+        deadline: float | None = None,
+    ) -> str | None:
         """Read cursor/modes and screen from the same observed pane revision."""
         pane = self.panes.get(pane_id)
         history: list[str] = []
-        for _ in range(3):
+        if deadline is None:
+            deadline = time.monotonic() + CAPTURE_RETRY_BUDGET
+        attempt = 0
+        while True:
+            if self._closed or (snapshot is not None and snapshot.overflow):
+                return None
             state = (await self.send_command(
                 ["display-message", "-p", "-t", pane_id, PANE_STATE_FORMAT],
                 observe_pane=pane_id,
@@ -1372,8 +1388,12 @@ class TmuxControlBridge:
                 return None
             if revision is None or revision == result.revision:
                 break
-        else:
-            return None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or self._closed or (snapshot is not None and snapshot.overflow):
+                return None
+            delay = CAPTURE_RETRY_DELAYS[min(attempt, len(CAPTURE_RETRY_DELAYS) - 1)]
+            await asyncio.sleep(min(delay, remaining))
+            attempt += 1
         if pane is None:
             text = "\r\n".join(result.lines).rstrip()
             return f"{text}\r\n" if text else ""
@@ -1417,18 +1437,37 @@ class TmuxControlBridge:
             raise RuntimeError("terminal snapshot already in progress")
         snapshot = SnapshotOutput(websocket in self._snapshot_delivered)
         self._snapshot_output[websocket] = snapshot
+        deadline = time.monotonic() + CAPTURE_RETRY_BUDGET
         captures = []
         try:
-            panes = sorted(self.panes.values(), key=pane_key)
-            for pane in panes:
-                capture = await self.capture_pane(pane.pane_id, snapshot=snapshot)
-                if capture is None:
-                    raise RuntimeError("terminal screen capture failed")
-                captures.append((pane, capture))
-            if snapshot.overflow:
-                raise SnapshotOutputOverflow()
-            if self._closed or panes != sorted(self.panes.values(), key=pane_key):
-                raise RuntimeError("terminal view changed during capture")
+            while True:
+                panes = sorted(self.panes.values(), key=pane_key)
+                captures = []
+                for pane in panes:
+                    capture = await self.capture_pane(pane.pane_id, snapshot=snapshot, deadline=deadline)
+                    if capture is None:
+                        if snapshot.overflow:
+                            raise SnapshotOutputOverflow()
+                        raise RuntimeError("terminal screen capture failed")
+                    captures.append((pane, capture))
+                if snapshot.overflow:
+                    raise SnapshotOutputOverflow()
+                if self._closed:
+                    raise RuntimeError("terminal view changed during capture")
+                current_panes = sorted(self.panes.values(), key=pane_key)
+                if panes != current_panes:
+                    same_panes = [(p.pane_id, p.window_id, p.session_id) for p in panes] == [
+                        (p.pane_id, p.window_id, p.session_id) for p in current_panes
+                    ]
+                    if same_panes and time.monotonic() < deadline:
+                        # Nothing has been published yet; drop partial capture
+                        # bookkeeping so the next pass reads the updated panes.
+                        snapshot.captured_panes.clear()
+                        snapshot.pending.clear()
+                        snapshot.buffered_bytes = 0
+                        continue
+                    raise RuntimeError("terminal view changed during capture")
+                break
             # Keep existing viewers live while gathering. From reset onward
             # the peer receives only the snapshot and its ordered continuation.
             snapshot.publishing = True

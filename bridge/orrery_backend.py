@@ -7506,7 +7506,16 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
                 except Exception as exc:
                     session = payload.get("session")
                     overflow = isinstance(exc, SnapshotOutputOverflow)
-                    reason = str(exc) if overflow or isinstance(exc, TargetRefused) else f"request failed: {type(exc).__name__}"
+                    reason = (
+                        str(exc) if overflow or isinstance(exc, TargetRefused)
+                        else f"request failed: {type(exc).__name__} ({exc})"
+                        if isinstance(exc, RuntimeError) and str(exc) in {
+                            "terminal screen capture failed",
+                            "terminal view changed during capture",
+                            "terminal snapshot already in progress",
+                        }
+                        else f"request failed: {type(exc).__name__}"
+                    )
                     if payload.get('type') == 'attach':
                         log_agent_action('attach', session, 'refused', reason)
                     await send_error(peer, session if isinstance(session, str) else None, reason,
