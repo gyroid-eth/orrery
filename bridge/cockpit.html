@@ -9867,7 +9867,7 @@ function nativeApprovalHTML(detail){
       '<button type="button" data-cancel-access>Cancel</button> <button type="button" data-confirm-access>Confirm</button>':'')+'</div>';
 }
 const AGENT_DETAIL_COMPUTER=new Map([['off','Off'],['view','View'],['control','Control']]);
-const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Browser'],['ego','ego lite']]);
+const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary'],['personal','My Browser'],['ego','ego lite']]);
 const AGENT_DETAIL_BROWSER_SHORT=new Map([['temporary','Temp']]);
 /* A refused permission change stays on the card until the next attempt. A
    working agent turns the restart down, and the toast alone disappears before
@@ -14545,7 +14545,11 @@ const spawnBrowserUse=document.getElementById('spawnBrowserUse');
 const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
-const spawnBrowserLabels=Object.fromEntries(AGENT_DETAIL_BROWSER);
+const spawnBrowserLabels={...Object.fromEntries(AGENT_DETAIL_BROWSER),temporary:'Temporary Chrome'};
+function spawnTemporaryLabel(catalog,route){
+  const name=route?.temporary_browser_name??catalog?.browser?.temporary_browser_name;
+  return typeof name==='string'&&name.trim()?'Temporary '+name:spawnBrowserLabels.temporary;
+}
 const cockpitBrowserNames=Object.freeze({chrome:'Google Chrome',brave:'Brave Browser',edge:'Microsoft Edge'});
 function isCockpitBrowserId(id){
   return typeof id==='string'&&Object.hasOwn(cockpitBrowserNames,id);
@@ -15627,7 +15631,9 @@ function paintSpawnBrowser(modes){
     'My Browser is unavailable for this launch.';
   const managed=spawnManagedBrowser();
   const personalLabel=managed?'My Browser · '+cockpitBrowserNames[managed.id]:'My Browser';
-  const title=!modes.length?'Unavailable':spawnBrowserMode==='personal'?personalLabel:spawnBrowserLabels[spawnBrowserMode];
+  const temporaryLabel=spawnToolsRemote()?spawnTemporaryLabel(spawnRemoteCatalog,spawnChoiceRoute())
+    :spawnTemporaryLabel(spawnCatalog);
+  const title=!modes.length?'Unavailable':spawnBrowserMode==='personal'?personalLabel:spawnBrowserMode==='temporary'?temporaryLabel:spawnBrowserLabels[spawnBrowserMode];
   const statusHint=spawnBrowserMode==='personal'?personalBrowserReason(status):'';
   spawnBrowserUse.title='Browser: '+title+(statusHint?'. '+statusHint:modes.length<spawnBrowserChoices.length?'. '+limited:'');
   spawnBrowserUse.setAttribute('aria-label',spawnBrowserUse.title);
@@ -15637,6 +15643,7 @@ function paintSpawnBrowser(modes){
     button.hidden=!modes.includes(mode)&&!why;
     button.disabled=mode==='personal'&&status?.unavailable===true||Boolean(why);
     if(mode==='personal')button.textContent=personalLabel;
+    if(mode==='temporary')button.textContent=temporaryLabel;
     button.title=mode==='personal'?personalBrowserReason(status):why;
     paintSpawnModeReason(button,spawnToolsRemote()&&button.disabled&&!button.hidden?button.title:'');
     button.setAttribute('aria-pressed',String(!button.hidden&&mode===spawnBrowserMode));
