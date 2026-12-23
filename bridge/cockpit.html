@@ -17381,11 +17381,17 @@ function hideUnconfirmedSend(){
   unconfirmedSend=null;promptUnconfirmed.hidden=true;
   promptUnconfirmed.title='';promptUnconfirmed.removeAttribute('aria-label');
 }
-function markUnconfirmedSend(text,records,steerTarget,entries=[],held=null){
+document.addEventListener('oc:prompt-recorded',({detail})=>{
+  const pending=unconfirmedSend;
+  if(!pending?.receipt?.matches(detail))return;
+  if(pending.held)clearHeldPrompt(pending.held,true);
+  else if(!clearDeliveredDraft(detail.name,pending.text,pending.ownsDraft))hideUnconfirmedSend();
+});
+function markUnconfirmedSend(text,records,steerTarget,entries=[],held=null,receipt=null,ownsDraft=null){
   if(!held)for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
   // A late answer may already have proven delivery and emptied the composer.
   if(!held&&text.trim()&&promptInput.value.trim()!==text.trim())return;
-  unconfirmedSend={text,steerTarget,entries,held,names:records.map(record=>record.name)};
+  unconfirmedSend={text,steerTarget,entries,held,receipt,ownsDraft,names:records.map(record=>record.name)};
   // The toast already names the recipient; the composer keeps one word and
   // puts the sentence behind hover, like the refusal label next to it.
   const detail=`The prompt may already be in the terminal of ${unconfirmedSend.names.join(', ')}. `+
@@ -17637,6 +17643,7 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
   const onPresented=bar?()=>bar.classList.add('reader-send-pending'):null;
   notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width},onPresented});
   return {
+    matches:record=>record.name===target.session&&record.at>submittedAt&&record.text===text,
     cancel:()=>{release();notify('oc:prompt-send-cancelled');},
     publish:(count,queueAction=null)=>{
       release();
@@ -17695,7 +17702,7 @@ function holdPromptForSend(text,{session:name,paneId,tmuxSessionId,tmuxSessionCr
     }
     if(!restoreHeldPrompt(held))toastEl.textContent+=' · ↑ recalls it';
     if(result?.status==='refused')clearHeldPrompt(held);
-    else{reportPromptOutcome(name,'delivery-unconfirmed');markUnconfirmedSend(text,[held],null,[],held);}
+    else{reportPromptOutcome(name,'delivery-unconfirmed');markUnconfirmedSend(text,[held],null,[],held,result?.receipt);}
   });
   return true;
 }
@@ -17867,7 +17874,8 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       if(manageDraft&&sent.length)pushPromptHistory(draft);
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
-      if(manageDraft&&unknown.length)markUnconfirmedSend(draft,unknown,steerTarget);
+      if(manageDraft&&unknown.length)markUnconfirmedSend(draft,unknown,steerTarget,[],null,
+        records.length===1&&!steerTarget?unknown[0].receipt:null,ownsDraft);
       if((manageDraft||options.pendingPrompt)&&refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
     }else if(manageDraft){
       hideUnconfirmedSend();hideRefusalNotice();
@@ -18966,7 +18974,7 @@ function sendPrompt(opts={}){
   const fixture=globalThis.OrreryPeerFixture;
   const synthetic=remoteParties.length>0&&!fixture?.isLiveMode?.();
   const mixed=remoteParties.length>0&&localParties.length>0;
-  if(heldPrompt&&draft.trim()===heldPrompt.text.trim())markUnconfirmedSend(heldPrompt.text,[heldPrompt],null,[],heldPrompt);
+  if(heldPrompt&&heldPrompt!==unconfirmedSend?.held&&draft.trim()===heldPrompt.text.trim())markUnconfirmedSend(heldPrompt.text,[heldPrompt],null,[],heldPrompt);
   if(unconfirmedSend&&draft.trim()===unconfirmedSend.text.trim()&&
     (draft.trim()||(entries.length===unconfirmedSend.entries?.length&&
       entries.every((entry,index)=>entry===unconfirmedSend.entries[index])))){
