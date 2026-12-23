@@ -148,14 +148,25 @@
     if(text[begin-1]==='<'&&!(value.indexOf('/',1)>0||/\.[A-Za-z0-9]+$/.test(value)))return null;
     return {end,last,path:value.length>1&&value.length<=SPAN&&!/[\x00-\x1f\x7f]/.test(value)?value:null};
   }
+  // A path inside another URI (file:///home/資料/tmp/x) names a different file.
+  // From `://`, returns where that URI ends; the text itself is left alone.
+  const URI_END=/[\s"<>`|\u3001\u3002\uff0c\uff0e]/;
+  function uriTail(text,colon){
+    if(!text.startsWith('://',colon)||!/[a-z0-9+.-]/i.test(text[colon-1]||''))return colon;
+    let end=colon+3;while(end<text.length&&!URI_END.test(text[end]))end++;
+    return end;
+  }
   function pathNode(path,label){
     const node=el('span');node.dataset.pathCandidate=path;node.textContent=label??path;
     if(label!==undefined)node.dataset.pathLabel='true';return node;
   }
   function renderText(text,host){
-    const start=/https?:\/\/|~\/|\//gi;let match,from=0;
+    const start=/https?:\/\/|:\/\/|~\/|\//gi;let match,from=0,uriEnd=0;
     while((match=start.exec(text))){
-      const begin=match.index,url=bareUrl(text,begin)||barePath(text,begin);if(!url)continue;
+      const begin=match.index;
+      if(match[0]==='://'){if(begin>=uriEnd)uriEnd=uriTail(text,begin);continue;}
+      if(begin<uriEnd&&!/^h/i.test(match[0]))continue;
+      const url=bareUrl(text,begin)||barePath(text,begin);if(!url)continue;
       const {end,last,href,path}=url;start.lastIndex=end;
       if(!href&&!path)continue;
       if(begin>from)host.appendChild(document.createTextNode(text.slice(from,begin)));
@@ -294,7 +305,7 @@
   }
   function inline(text,host,depth=0,inLink=false,options={}){
     const {media,wikiLink,relativeLink}=options;
-    let plain='';
+    let plain='',uriEnd=0;
     // Next `]`, next newline, the `]` whose target already failed, and the
     // next closing run per backtick count: each found once per position.
     let close=-2,newline=-2,failed=-1;const runs=new Map();
@@ -332,7 +343,8 @@
         else{flush();const node=anchor(m.href);node.textContent=text.slice(i,m.last);host.appendChild(node);plain=text.slice(m.last,m.end);}
         i=m.end;continue;
       }
-      if((ch==='/'||ch==='~')&&(m=barePath(text,i))){
+      if(ch===':'&&i>=uriEnd)uriEnd=uriTail(text,i);
+      if((ch==='/'||ch==='~')&&i>=uriEnd&&(m=barePath(text,i))){
         if(inLink||!m.path)plain+=text.slice(i,m.end);
         else{flush();host.appendChild(pathNode(m.path));plain=text.slice(m.last,m.end);}
         i=m.end;continue;
