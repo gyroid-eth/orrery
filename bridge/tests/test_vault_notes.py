@@ -77,6 +77,46 @@ def test_the_vault_list_comes_from_obsidian_and_may_be_missing_or_broken(home):
     assert vault_notes.vaults('mac', [home.root / 'absent.json', broken]) == []
 
 
+def test_windows_vault_lists_are_reached_without_walking_each_profile(home, monkeypatch):
+    users = home.root / 'Users'
+    listed = registry(users / 'alex/AppData/Roaming/obsidian/obsidian.json', '/mnt/c/Notes')
+    (users / 'Public').mkdir()
+    (users / 'desktop.ini').write_text('x', encoding='utf-8')
+    monkeypatch.setattr(vault_notes, 'WINDOWS_USERS', users)
+    opened = []
+    for name in ('listdir', 'scandir'):
+        real = getattr(vault_notes.os, name)
+        monkeypatch.setattr(vault_notes.os, name, lambda path, real=real: opened.append(path) or real(path))
+    files = vault_notes.registries('wsl')
+    assert listed in files and [str(path) for path in opened] == [str(users)]
+    monkeypatch.setattr(vault_notes, 'registries', lambda kind: files)
+    assert vault_notes.vaults('mac') == [(Path('/mnt/c/Notes'), '/mnt/c/Notes')]
+
+
+def test_a_computer_without_the_windows_folder_has_no_vault_list(home, monkeypatch):
+    monkeypatch.setattr(vault_notes, 'WINDOWS_USERS', home.root / 'absent')
+    assert vault_notes.registries('wsl') == []
+
+
+def test_only_a_missing_note_makes_the_path_check_read_the_vault_list(home, monkeypatch):
+    looked = []
+    monkeypatch.setattr(vault_notes, 'vaults', lambda kind: looked.append(kind) or home.known)
+
+    def probe(*texts):
+        async def body():
+            return {'texts': list(texts)}
+        response = asyncio.run(backend.probe_conversation_paths(SimpleNamespace(query={}, json=body)))
+        return json.loads(response.body)['paths']
+
+    here = str(home.vault / '日誌' / NAME)
+    assert probe(here, '/gone/plot.py')[1] is None and not looked
+    away = f'/Users/alex/Research Vault/日誌/{NAME}'
+    assert probe(here, away)[1] == {'shown': away, 'note': away} and len(looked) == 1
+    upper = '/Users/alex/Research Vault/README.MD'
+    (home.vault / 'README.MD').write_text('x', encoding='utf-8')
+    assert probe(upper)[0]['note'] == upper
+
+
 def test_a_path_in_prose_ends_at_the_note(home):
     path = f'/Users/alex/Research Vault/日誌/{NAME}'
     assert vault_notes.note_in_text(path + 'を見てください。', home.known) == path

@@ -3781,7 +3781,8 @@ async def probe_conversation_paths(request: web.Request) -> web.Response:
             # `vault`: the text came from another computer, so its paths only
             # mean something here as notes of a vault with the same name.
             results=[None if payload.get('vault') else probe_reader_path(text) for text in texts]
-            known=vault_notes.vaults(host_kind()) if None in results else []
+            missing_note=any(found is None and '.md' in text.lower() for found,text in zip(results,texts))
+            known=vault_notes.vaults(host_kind()) if missing_note else []
             for index,text in enumerate(texts):
                 if known and results[index] is None and (note:=vault_notes.note_in_text(text,known)):
                     results[index]={'shown':note,'note':note}

@@ -15,6 +15,7 @@ import unicodedata
 from urllib.parse import quote
 
 MAX_REGISTRY = 1 << 20
+WINDOWS_USERS = Path('/mnt/c/Users')
 
 
 def registries(kind, home=None):
@@ -22,7 +23,11 @@ def registries(kind, home=None):
     if kind == 'mac':
         return [home / 'Library/Application Support/obsidian/obsidian.json']
     if kind == 'wsl':  # Obsidian runs on the Windows side.
-        return sorted(Path('/mnt/c/Users').glob('*/AppData/Roaming/obsidian/obsidian.json'))
+        # Not a glob: over /mnt/c that took about 0.2 s, this takes about 10 ms.
+        try:
+            return [user / 'AppData/Roaming/obsidian/obsidian.json' for user in sorted(WINDOWS_USERS.iterdir())]
+        except OSError:
+            return []
     return [Path(os.environ.get('XDG_CONFIG_HOME') or home / '.config') / 'obsidian/obsidian.json']
 
 
