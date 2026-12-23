@@ -67,6 +67,9 @@
 #orrery.telemetry-physics.focus,#orrery.telemetry-physics.focus .node{cursor:grabbing}
 #orrery.telemetry-physics.focus .edge-hit{pointer-events:none}
 .telemetry-ring-anchor.drag-muted{opacity:.26}
+/* Browsers draw their default focus ring on SVG elements for a mouse press too.
+   Keep it for the keyboard only. */
+#orrery.telemetry-physics .node:focus:not(:focus-visible){outline:none}
 .miniorrery.telemetry-network{
   background:radial-gradient(ellipse at center,rgb(var(--theme-accent-rgb) / .055),transparent 62%);
 }

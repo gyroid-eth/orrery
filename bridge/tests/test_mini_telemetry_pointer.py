@@ -536,3 +536,40 @@ def test_ring_click_still_works_with_portrait_hit_targets(browser):
     _click(cdp, ring["x"], ring["y"])
     filters = cdp.eval("window.__filters")
     assert filters == ["Alpha", "Alpha"], filters
+
+
+def _drag(cdp, center):
+    cdp.call("Input.dispatchMouseEvent", type="mousePressed", x=center["x"], y=center["y"],
+             button="left", buttons=1, clickCount=1)
+    cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=center["x"] + 20, y=center["y"] + 12,
+             button="left", buttons=1)
+
+
+def _release(cdp, center):
+    cdp.call("Input.dispatchMouseEvent", type="mouseReleased", x=center["x"] + 20, y=center["y"] + 12,
+             button="left", buttons=0, clickCount=1)
+
+
+def test_only_the_keyboard_draws_a_focus_ring_on_a_node(browser):
+    cdp, base = browser
+    _open(cdp, base)
+    _show_agents(cdp, [
+        {"name": name, "provider": "openai", "running": True, "act_state": "wait", "annot": {"role": ""}}
+        for name in ("Alpha", "Beta")
+    ])
+    focused = """(() => {
+      const node = document.activeElement;
+      return [node.dataset.telemetryNode || null, getComputedStyle(node).outlineStyle];
+    })()"""
+    center = _node_center(cdp, "Alpha")
+    _drag(cdp, center)
+    dragged = cdp.eval(focused)
+    _release(cdp, center)
+    assert dragged == ["Alpha", "none"], dragged
+
+    for modifiers in (0, 8):  # Tab away from the node, then Shift+Tab back to it.
+        for kind in ("keyDown", "keyUp"):
+            cdp.call("Input.dispatchKeyEvent", type=kind, key="Tab", code="Tab",
+                     windowsVirtualKeyCode=9, modifiers=modifiers)
+    name, outline = cdp.eval(focused)
+    assert name == "Alpha" and outline != "none", (name, outline)
