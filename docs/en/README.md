@@ -81,10 +81,9 @@ Short task-focused guides for daily work. Use the numbered [Cockpit map](cockpit
 <details>
 <summary>Design notes & experimental cutover drafts (internal)</summary>
 
-- [Legacy/fresh tmux target protection](runtime-target.md) — Pinned endpoints, fresh selected I/A, expiry, gaps, and shutdown
+- [tmux target protection](runtime-target.md) — Pinned endpoints, checks before each operation, and expiry
 - [Context rotation dry run](DESIGN_context_rotation.md) — Cockpit settings, candidate admission, handoff previews, and the Telemetry evidence contract
 - [Roster findability design (discussion draft)](DESIGN_roster_findability.md) — Historical measurements and proposals (distinct from current operating guides)
-- [Telemetry fresh migration, shutdown and recovery](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.en.md) — Fixture coverage vs production acceptance notes (experimental cutover candidate)
 
 </details>
 

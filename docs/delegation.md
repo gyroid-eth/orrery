@@ -231,9 +231,9 @@ Claude の子は、起動時に読む説明を減らすため、**Workflow**・*
 
 dsh・Hermes で `--tools mcp:chrome-devtools` を指定すると、同じ Codex の Chrome MCP 定義を使います。Codex に定義がなければ Claude のユーザーまたは起動フォルダの定義を使います。スマホの Browser もこの選択を使います。Chrome の接続許可は引き続き人が応答します。
 
-New Agent の Browser は Off、Temporary Chrome、My Browser、ego lite の 4 択です。Temporary Chrome は子専用の一時プロファイルを使い、Chrome を閉じると削除されます。My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使い、Claude Code（従来拡張を使う場合）は Claude in Chrome、対応ハーネスでは Chrome DevTools の `--autoConnect` を使います。ego lite は **Settings → Browser** の **ego lite profiles** で登録した公開用・ログイン用 profile を使います。初回接続の許可を求められたら、ブラウザー上で応答するまでブラウザー操作が待機します。Antigravity ではグローバルの Chrome MCP が有効だと子の設定で置き換えられないため選択肢を表示しません。
+New Agent の Browser は Off、Temporary、My Browser、ego lite の 4 択です。Temporary は子専用の一時プロファイルを使い、ブラウザーを閉じると削除されます。Chrome・Chromium・Brave・Edge・Vivaldiの順に探し、最初に見つかったブラウザーを使います。選択肢には「Temporary Brave」のように、実際に開くブラウザーの名前が付きます。ブラウザーを固定する方法は [Hooks の説明](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.md) にあります（`AGENTSTACK_TEMPORARY_BROWSER_EXECUTABLE`）。My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使い、Claude Code（従来拡張を使う場合）は Claude in Chrome、対応ハーネスでは Chrome DevTools の `--autoConnect` を使います。ego lite は **Settings → Browser** の **ego lite profiles** で登録した公開用・ログイン用 profile を使います。初回接続の許可を求められたら、ブラウザー上で応答するまでブラウザー操作が待機します。Antigravity ではグローバルの Chrome MCP が有効だと子の設定で置き換えられないため選択肢を表示しません。
 
-WSL の Temporary Chrome には、WSL 内で実行できる Chrome または Chromium と Node.js が必要です。x86-64 の Ubuntu では、公式の Chrome の `.deb` をダウンロードし、そのファイルのあるフォルダで次を実行します。 [Google Chrome の導入手順](https://support.google.com/chrome/answer/95346)
+WSL の Temporary には、WSL 内で実行できる Chromium 系のブラウザー（Chrome・Chromium・Brave・Edge・Vivaldi）と Node.js が必要です。Windows 側のブラウザーは使えません。Chrome を入れる場合、x86-64 の Ubuntu では公式の `.deb` をダウンロードし、そのファイルのあるフォルダで次を実行します。 [Google Chrome の導入手順](https://support.google.com/chrome/answer/95346)
 
 ```bash
 sudo apt install ./google-chrome-stable_current_amd64.deb
@@ -383,7 +383,7 @@ WSL から起動した Windows のプロセスは、その WSL が動く Windows
 | Hermes | 親なし（Use setting）は Hermes 側の設定を継承。親付き子は `AGENTSTACK_CHILD_SANDBOX=off` で local terminal | `workspace-write`（親付きは `AGENTSTACK_CHILD_SANDBOX=on`） | `danger-full-access` / local terminal | 下の節を参照 |
 | Antigravity CLI（親なし） | `~/.gemini/antigravity-cli/settings.json` を継承 | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on`（Dashboard は `--mode auto --sandbox`、`agent-start-gemini` は `--sandbox`） | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off`（`accept-edits`＋`command(*)`） | 下の節を参照 |
 
-- **Hermes の既定と `fresh` モード**: `AGENTSTACK_CHILD_SANDBOX` を参照するのは親付き子（`parent_agent` あり）のみです。親なし Hermes（Use setting）は Hermes 自身の設定を継承し、`local` を強制しません。`fresh` モードでは `hermes_permission` を `FRESH_SPAWN_FIELDS_INVALID` で拒否し、UI でも選択肢を隠します。
+- **Hermes の既定**: `AGENTSTACK_CHILD_SANDBOX` を参照するのは親付き子（`parent_agent` あり）のみです。親なし Hermes（Use setting）は Hermes 自身の設定を継承し、`local` を強制しません。
 - **Antigravity の優先順**: Dashboard の親なし起動では `AGENTSTACK_CHILD_SANDBOX=on` が `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` より優先します。シェルの `agent-start-gemini` は `AGENTSTACK_CHILD_SANDBOX` を参照しません。
 - **ツールの見え方**: Claude は `--disallowed-tools`、Codex は `enabled_tools` で対象外のツールを隠します。Antigravity（`agy`）は ORRERY が許可追加のみを行うため、道具を絞っても一覧には全ツールが表示されます（自動承認外のツールを呼ぶときは `agy` の権限確認に従います）。
 
@@ -401,11 +401,11 @@ NEW AGENT の画面（または CLI・API の `--tools`）から起動する age
 
 | Harness | Mac | Windows（WSL2） |
 |---|---|---|
-| Claude Code | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite |
-| Codex CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite |
-| dsh | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite |
-| Hermes | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite（※4） |
-| Antigravity CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary Chrome・My Browser・ego lite（※3） | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary Chrome・My Browser（※2）・ego lite（※3） |
+| Claude Code | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary・My Browser（※2）・ego lite |
+| Codex CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary・My Browser（※2）・ego lite |
+| dsh | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary・My Browser（※2）・ego lite |
+| Hermes | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary・My Browser・ego lite | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary・My Browser（※2）・ego lite（※4） |
+| Antigravity CLI | **画面**: Off・View・Control<br>**ブラウザー**: Off・Temporary・My Browser・ego lite（※3） | **画面**: Off・View・Control（※1）<br>**ブラウザー**: Off・Temporary・My Browser（※2）・ego lite（※3） |
 
 - ※1 **Windows（WSL2）の画面操作**: Windows 側で Cua Driver の daemon が対話ログオンで動き、WSL から Windows の exe（`cua-driver.exe`）を呼べることが前提です。満たさないときは Off だけが出ます（[準備](computer-use.md#driver-setup)）。
 - ※2 **Windows（WSL2）の My Browser**: Windows 側で **Settings → Browser** で選んだブラウザー（Chrome・Brave・Edge）がリモートデバッグ有効で動いているときだけ選べます（[つながらないとき](troubleshooting.md#my-chrome-unavailable)）。
@@ -416,7 +416,7 @@ NEW AGENT の画面（または CLI・API の `--tools`）から起動する age
 
 - **画面操作（Computer use）**: Off（道具なし）・View（確認）・Control（操作）の 3 段です。上流は Cua Driver（macOS は `cua-driver mcp`、Windows＋WSL は Windows 側の `cua-driver.exe`、Linux も対応）です。準備と権限変更の詳細は [Computer use](computer-use.md) を参照してください。
 - **ブラウザー（Browser）**: NEW AGENT にはその起動で使える選択肢が並びます。
-  - **Temporary Chrome**: 子専用の一時プロファイルで開き、閉じると消えます（WSL では WSL 内の Chrome／Chromium と Node.js が必要です。[dsh・Hermes の既定ブラウザー](#dshhermes-の既定ブラウザー)）。
+  - **Temporary**: 子専用の一時プロファイルで開き、閉じると消えます（WSL では WSL 内の Chromium 系ブラウザーと Node.js が必要です。[dsh・Hermes の既定ブラウザー](#dshhermes-の既定ブラウザー)）。
   - **My Browser**: **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）につなぎます（[Dashboard の Browser](dashboard.md#browser)・[つながらないとき](troubleshooting.md#my-chrome-unavailable)）。
   - **ego lite**: 公開用（No sign-in）またはログイン用（Sign in）の profile を使います。WSL2 の各 harness で使う条件は [WSL2 の子で ego lite を使う](launchers.md#wsl2-の子で-ego-lite-を使う) を参照してください（[NEW AGENT で選ぶ](computer-use.md#new-agent)）。
 

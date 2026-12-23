@@ -4,7 +4,7 @@ With a healthy shared helper, cockpit pins one legacy endpoint and uses an expli
 
 When a new server appears on the default socket, cockpit stops the old control clients, verifies the same endpoint again, and reconnects open tabs. Input resumes once the new connection is ready. If cockpit starts with the server absent, it pins the first server to appear at the same endpoint. A cockpit launched with an inherited `TMUX` keeps its original socket and server pin.
 
-This protects legacy consumers. Global dedicated terminals, WebSocket references, and pane windows belong to a later change. It does not enable new global launches. Pure legacy operations and the existing split/close restriction on auxiliary sessions remain.
+This protects legacy consumers. Pure legacy operations and the existing split/close restriction on auxiliary sessions remain.
 
 ## Behavior by placement
 
@@ -18,7 +18,7 @@ This protects legacy consumers. Global dedicated terminals, WebSocket references
 
 Telemetry's `bin/lib/runtime_tmux.py` and `runtime_tmux_contract.json` own membership checks, schemas and reasons. Cockpit stores no socket registry or ownership ledger. Only missing-helper placement admission lives in `bridge/runtime_target.py`. The existing literal reader reads `env.sh` without executing it.
 
-The existing WS/HTTP error path displays refusal reasons. Read `agentstack-runtime-client tmux-diagnostics`, then `agentstack-ui-client status` for the relevant existing config. Repair the root/config, verify `global_complete=true`, and retry. Do not remove a running root or pending intent to bypass a refusal.
+The existing WS/HTTP error path displays refusal reasons. Do not remove a running root or pending intent to bypass a refusal.
 
 Directly starting an older consumer inside a dedicated pane with its inherited `TMUX` is unsupported. Update both Telemetry and cockpit before enabling dedicated launches. Custom legacy endpoints require startup socket/server proof. Windows Terminal receives the same Linux distro and absolute socket as argv; the socket is never converted to a Windows path.
 
@@ -48,13 +48,3 @@ The shared helper loads code namespaces once per process. Literal settings resul
 Without a usable helper and with no global hints, the old bare tmux command and inherited environment are preserved; the consumer does not duplicate socket/PID pinning. The presence of env.sh alone does not refuse a legacy installation: its existing literal reader still supplies negative admission. With unknown placement, attached pane capture/refresh also stops after proof expiry, while the roster remains readable. Repair and reconnect.
 
 `@window` and `refresh-client -C @window:WxH` use the shared reader to admit every current pane in that actual window, never the bridge's original session. Window operations do not reuse the five-second proof. A window moved into a global session is refused even during disconnect restoration; its dimensions and unresolved claim are preserved.
-
-## Explicit fresh current targets and expiry
-
-Separate from the legacy/global boundary above, fresh selects I/A through the protected host, then current/native and the fixed socket/session/pane/PID birth. The host lives in the existing dashboard; Cockpit gains no credentials or DB reader. Display names or active/last panes cannot replace the target. It uses opaque pane handles and target-specific history. See [settings](configuration.md#explicit-fresh-settings-cutover-preparation) and [Telemetry's guide](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.en.md).
-
-PC input, each peer's output and the recorder have independent proofs. Each lasts at most five seconds from full-check start, with an independent single-flight refresh about two seconds before expiry. Idle timers also incur full-check load; close/failure cancels them. Immediately before each effect, the same control connection checks fixed socket/session/pane/PID membership, deadline, generation and connection. Expiry, failure, observed replacement or disconnect stops it; late refresh cannot revive an old target. Unobserved credential/current/context/epoch/birth changes or a host stopping while its inode remains may take up to five seconds plus the check-to-effect race to be detected. This applies to input, display and history and is not immediate revocation.
-
-Output keeps each peer's order/send lock and never borrows another peer's proof. A sink limit/refusal displays a gap for that session, clears attached state and permits reattach. Old-generation notices cannot affect a new attach; notice-send failure closes that WebSocket. Recorder gaps are logged separately to stderr; other peers/bridges continue.
-
-R4, window/resize, resume/exit and ended cleanup retain full admission. Only ended, peer-free owned consumers stop normally; all clients are observed again and remaining clients cause refusal. Human terminals are not excluded or forcibly detached; kill targets only the verified pane. Inspect saved unknown/partial outcomes rather than automatically resending. Retired reactivation and App GUI foregrounding remain unconnected.

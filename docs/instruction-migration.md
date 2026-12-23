@@ -22,7 +22,7 @@ block は ORRERY Mail tool があるときだけ従います。参加材料は�
 <a id="legacy-blocks"></a>
 ## 古い block が残っているとき
 
-異なる版の block を二重に読むと指示が食い違うことがあります。検出は cwd から親の CLAUDE.md / AGENTS.md に限定し、sibling や HOME 全体を探しません。ORRERY に参加する Claude Code の SessionStart は対象ファイル、警告の種類、確認手順を表示します。重複した block の片付け command と詳しい照合結果は、その作業フォルダーで `agentstack-doctor` を実行すると確認できます。global dashboard はこのページの日英両方へリンクします。cockpit の案内は後続です。
+異なる版の block を二重に読むと指示が食い違うことがあります。検出は cwd から親の CLAUDE.md / AGENTS.md に限定し、sibling や HOME 全体を探しません。ORRERY に参加する Claude Code の SessionStart は対象ファイル、警告の種類、確認手順を表示します。重複した block の片付け command と詳しい照合結果は、その作業フォルダーで `agentstack-doctor` を実行すると確認できます。
 
 更新時は、更新前の `env.sh` の project key と現在の key のフォルダも候補にします。新しい指示は現在の key で描画し、旧 block の一致証明には実際に一致した旧 key を記録します。過去に使った全フォルダの一覧は保存していないため、自動の広域探索はしません。それらの作業フォルダで doctor を実行するか、明示 `--path` で確認してください。
 
@@ -78,14 +78,9 @@ receipt は `<install>/backups/instruction-migration/<provider>/<target hash>/re
 <a id="custom-provider-home"></a>
 ## 子と専用 provider HOME
 
-旧 Codex 子の AGENTS symlink は元 user file を読むだけで、子から書き換えません。global の固定 provider HOME は明示 operator configure が共通 renderer で marker を設置します。通常 launch は読むだけで、不足・古い版は `INSTRUCTION_PROVIDER_CONFIG_REQUIRED` です。
+旧 Codex 子の AGENTS symlink は元 user file を読むだけで、子から書き換えません。
 
-```sh
-agentstack-runtime-client instruction-configure operator claude
-agentstack-runtime-client instruction-configure operator codex
-```
-
-この生成物は user file の移行 receipt を持ちません。Claude settings や Codex trust の設定はそれぞれ既存の明示 configure を使います。Codex の trust 承認をこの操作で省略できません。HOME を変えた未完了 receipt は `INSTRUCTION_HOME_CHANGED` で止めます。元の HOME に戻して resume してください。
+HOME を変えた未完了 receipt は `INSTRUCTION_HOME_CHANGED` で止めます。元の HOME に戻して resume してください。
 
 <a id="uninstall"></a>
 ## 撤去と backup
@@ -101,7 +96,5 @@ purge は current と history の全 receipt に記録した source を照合し
 自動検出した marker の無い file は移行 source ではないため、hardlink でも変更せず飛ばします。target と明示 `--path`、marker を含む source の hardlink 拒否は維持します。
 
 purge は current/history を同じ receipt reader で schema・kind・canonical plan hash まで検証します。不一致は `INSTRUCTION_PLAN_CHANGED` で削除前に停止し、ledger と backup を保持します。検証済みの receipt を復元してから再試行してください。hash を手で書き換えて回避しないでください。
-
-隔離 global dashboard の案内は、同じ検出 engine と finding を使います。固定 provider HOME と session record の cwd が確認できない場合は unknown と表示し、dashboard の利用者 HOME から推測しません。起動時に記録するのは候補の path・block hash・版だけです。現在の disk が片付いていても、以前の候補が変わった session には再起動を案内します。実際の指示の読込みを証明する表示ではありません。[画面での確認と Dismiss](dashboard.md#global-mail-view)を参照してください。
 
 検出結果の cleanup command は `env HOME=... CLAUDE_CONFIG_DIR=... CODEX_HOME=... AGENTSTACK_HOME=...` などを含み、検出と同じ利用者 target と ledger を使います。隔離 provider の案内を通常の terminal へ貼るときも、この env を省かないでください。対象の現行 block が未設置なら、別 HOME の block で代用せず `INSTRUCTION_TARGET_REQUIRES_SETUP` で拒否します。

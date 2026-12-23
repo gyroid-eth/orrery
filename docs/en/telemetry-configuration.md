@@ -18,37 +18,6 @@ Its file mode is `0600`. The installer writes supported settings into the servic
 
 On macOS, `~/.agentstack/dashboard/agentctl.sh restart` also renders the selected mode/config into the dashboard plist and reinstalls the job through the same path as `start`, even when settings are unchanged. The supervised-background restart procedure is unchanged.
 
-## Explicit fresh settings (cutover preparation)
-
-This is separate from legacy DB/project settings. Follow the [fresh guide](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.en.md) for ordering and human steps. Keep the default mode and never invent values to enable it.
-
-| Setting | Explicit fresh use |
-|---|---|
-| `AGENTSTACK_RUNTIME_MODE=fresh` | Pin only the launched process to fresh |
-| `AGENTSTACK_FRESH_CLIENT_CONTEXT` | Exact protected context returned by prepare; do not combine with old `AGENTSTACK_CLIENT_CONFIG`/`AGENTSTACK_GLOBAL_SERVER_CONFIG` |
-| `AGENTSTACK_HOME` / `AGENTSTACK_PYTHON` | Matching installation and approved interpreter able to use its Mail module |
-| `AGENTSTACK_FRESH_DASHBOARD_SOCKET` | Prepared and verified private tmux socket for dashboard automatic children |
-| `AGENTSTACK_SPAWN_ROOTS` / `AGENTSTACK_SPAWN_DIRS` | Allowed work folders; use existing explicit managed-manifest/provider-binary settings |
-
-Cockpit uses the same host/UID/context, a health-derived `ORRERY_FRESH_MAIL_INSTANCE_ID` and fixed `ORRERY_DASHBOARD_URL`. The dashboard's private host IPC must be ready first; no new daemon is created. With prepared context/socket references explicitly selected, the installer saves the same config/I and paths to env.sh, the manifest and dashboard services, preserving that selection on ordinary updates. The watcher removes the client-context key and uses the same config. Mail runs the fresh CLI through the existing owned runner/lock. This does not create a root, register owners, migrate credentials or approve hook trust. The selected Python must already provide the matching Mail module. Default keep requires both ownership and health; explicitly updating fresh Mail requires a normal owned stop before rerunning --update-mail. Real-environment normal-startup acceptance is separate. Use the [shutdown/recovery steps](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.en.md#8-recover-by-procedure-after-a-failure) for restarts and DB recovery.
-
-### Save prepared fresh references for normal startup
-
-Use the same Python/installation/context/socket already verified in the [fresh guide](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.en.md). Read the dry run from the source checkout; after the attended installation decision, remove only `--dry-run` from the same arguments. This does not register owners, migrate credentials or approve trust. Ordinary updates retain the saved selection. Stop/restart Mail and dashboard through `agentstack-mailctl`/`dashboard/agentctl.sh` in the same installation. Explicitly updating running fresh Mail requires its normal owned stop first.
-
-```sh
-orrery_source='/absolute/path/to/orrery-telemetry-source'
-orrery_python='/absolute/path/to/approved/python-with-matching-mail'
-orrery_install='/absolute/path/to/matching/orrery-install'
-orrery_context='/absolute/path/to/prepared/context.json'
-orrery_socket='/absolute/path/to/verified-private-tmux.sock'
-env AGENTSTACK_RUNTIME_MODE=fresh AGENTSTACK_CLIENT_CONFIG= AGENTSTACK_GLOBAL_SERVER_CONFIG= \
-  AGENTSTACK_HOME="$orrery_install" AGENTSTACK_PYTHON="$orrery_python" \
-  AGENTSTACK_FRESH_CLIENT_CONTEXT="$orrery_context" \
-  AGENTSTACK_FRESH_DASHBOARD_SOCKET="$orrery_socket" \
-  "$orrery_source/scripts/install.sh" --dry-run
-```
-
 ## Dashboard service logs and restarts
 
 | Environment variable | Default | Purpose |
@@ -86,7 +55,7 @@ The installer saves and preserves these values across routine updates.
 | `AGENTSTACK_PORTRAITS_DIR` | unset | Private PNG overlay directory |
 | `AGENTSTACK_CUSTOM_PORTRAITS` | unset | Agent-name → portrait-key JSON |
 | `AGENTSTACK_SPAWN_SCRIPT` | `$AGENTSTACK_HOOKS_DIR/spawn_child.sh` | NEW AGENT launcher |
-| `AGENTSTACK_SPAWN_DIRS` | `[project key, "~"]` (`~` in fresh mode) | `:`-separated spawn-directory presets |
+| `AGENTSTACK_SPAWN_DIRS` | `[project key, "~"]` | `:`-separated spawn-directory presets |
 | `AGENTSTACK_SPAWN_ROOTS` | `$HOME` | `:`-separated roots allowed for directory typeahead |
 | `AGENTSTACK_CLAUDE_MODELS` | unset | `,`-separated explicit dashboard Claude model override |
 | `AGENTSTACK_CODEX_MODELS` | `unset` | `,`-separated dashboard Codex model allowlist |
@@ -121,7 +90,7 @@ Origins cannot contain a path, credentials, query, fragment or wildcard. The ins
 
 The dashboard never infers trusted authorities from `AGENTSTACK_BIND_HOST=0.0.0.0`, network interfaces, `Forwarded` or `X-Forwarded-*`. If a proxy terminates HTTPS, explicitly configure the HTTPS origin and make its upstream `Host` and the browser's `Origin` correspond to that same origin. A POST cannot use a different Host's origin even when that origin is separately allowed.
 
-This is not authentication. The dashboard has no login, and anyone able to send an allowed Host can use its controls. Keep access within a trusted LAN / VPN. Isolated global mode retains its capability authentication and public static resource rules.
+This is not authentication. The dashboard has no login, and anyone able to send an allowed Host can use its controls. Keep access within a trusted LAN / VPN.
 
 ## Without a project key (mainly legacy `project scope`)
 
@@ -270,7 +239,7 @@ Before cutover, finish work or release active reservations. Older relative reser
 | `AGENTSTACK_CODEX_BIN` | `codex` resolved in the operator's shell at install time that answers `--version` (under WSL, a Windows install under `/mnt/<drive>/` is skipped; `--codex-bin` to override) | Codex CLI. The dashboard runs under launchd / systemd with the minimal PATH, so a codex under nvm / nodebrew / `~/.npm-global` is reachable only through this value |
 | `AGENTSTACK_CODEX_MODEL` | launcher / bootstrap default | Codex registration model |
 | `AGENTSTACK_CODEX_SANDBOX` | `workspace-write` | Sandbox for `agent-start-codex` and standalone Codex. The legacy dashboard route selects between `workspace-write` and `danger-full-access`. The legacy `agent-start-codex` launcher also supports `read-only`. Parented children use `AGENTSTACK_CHILD_SANDBOX` |
-| `AGENTSTACK_CODEX_APPROVAL` | `on-request` | `--ask-for-approval` for `agent-start-codex` and Codex in explicit fresh mode. Legacy child launches and resumes use `AGENTSTACK_CODEX_CHILD_APPROVAL` |
+| `AGENTSTACK_CODEX_APPROVAL` | `on-request` | `--ask-for-approval` for `agent-start-codex`. Legacy child launches and resumes use `AGENTSTACK_CODEX_CHILD_APPROVAL` |
 | `AGENTSTACK_VAULT` | unset | Additional writable `--add-dir` passed to Codex |
 | `AGENTSTACK_MCP_URL` | `http://127.0.0.1:18765/mcp` | Registration / hook endpoint |
 | `AGENTSTACK_CONTACT_POLICY` | `open` | Contact policy after registration. Set to `skip` for the server default |
@@ -284,7 +253,7 @@ The legacy launchers (`agent-start`, `agent-start-codex`, `agent-start-gemini`) 
 
 The canonical `AGENTSTACK_TCC_DIRS` syntax is colon-separated so paths may contain spaces. Legacy whitespace-separated values without a colon are also interpreted for compatibility.
 
-To enable Full Access for legacy standalone Codex, set `export AGENTSTACK_CODEX_SANDBOX=danger-full-access` in the installed `~/.agentstack/env.sh`. A normal reinstall preserves the setting, and legacy standalone launches and resumes use `never` for approval in this mode. To enable Full Access for standalone Codex in explicit fresh mode, pass `AGENTSTACK_CODEX_SANDBOX=danger-full-access` in the launch process environment. Explicit fresh mode uses `AGENTSTACK_CODEX_APPROVAL`, which defaults to `on-request`. In Full Access mode, Codex can write and delete files wherever the OS permits and run `git push` to authenticated remotes.
+To enable Full Access for legacy standalone Codex, set `export AGENTSTACK_CODEX_SANDBOX=danger-full-access` in the installed `~/.agentstack/env.sh`. A normal reinstall preserves the setting, and legacy standalone launches and resumes use `never` for approval in this mode. In Full Access mode, Codex can write and delete files wherever the OS permits and run `git push` to authenticated remotes.
 
 `AGENTSTACK_RESERVED_IDENTITY`, proxy-token paths, child tokens, and similar values are internal values set per session by the spawner. Do not set them manually for a top-level launcher.
 
@@ -311,7 +280,7 @@ These variables change `spawn_child.sh` and `agentstack-preregister-child` behav
 | `AGENTSTACK_CHILD_RESUME_RETENTION_DAYS` | `30` | Days to retain resume state / credentials for normally completed Claude / Codex children. Persist with installer `--child-resume-retention-days DAYS`; `0` restores full deletion during cleanup |
 | `AGENTSTACK_WSL_ANCHOR` | `1` | WSL with the legacy dashboard. Holds a hidden `wsl.exe` while an agent runs or starts, or while the dashboard is visible. Releases after 60 idle seconds. Windows configuration is read-only. Set to `0` to disable. Persist with installer `--no-wsl-anchor` / `--wsl-anchor` |
 
-The child sandbox setting applies when a new process starts, including on supported resumes. Legacy launches check `AGENTSTACK_CHILD_SANDBOX` in the environment first, then the saved value in the installed `env.sh`, then the default `off`. Parented Codex in explicit fresh mode reads `AGENTSTACK_CHILD_SANDBOX` from the launch process environment and defaults to `off`. With `off`, commands run with the OS user's permissions. Mail registration, file reservation checks, and provider approval rules still apply.
+The child sandbox setting applies when a new process starts, including on supported resumes. Legacy launches check `AGENTSTACK_CHILD_SANDBOX` in the environment first, then the saved value in the installed `env.sh`, then the default `off`. With `off`, commands run with the OS user's permissions. Mail registration, file reservation checks, and provider approval rules still apply.
 
 | Provider | `off` (default) | `on` |
 | --- | --- | --- |
@@ -321,7 +290,7 @@ The child sandbox setting applies when a new process starts, including on suppor
 | dsh | Ignores `AGENTSTACK_CHILD_SANDBOX`; defaults to `workspace-write` | Ignores `AGENTSTACK_CHILD_SANDBOX`; defaults to `workspace-write` |
 | Hermes | Uses the local terminal backend | Uses the backend configured in Hermes. Isolation requires a backend such as Docker |
 
-Legacy parented Codex launches and resumes use `AGENTSTACK_CODEX_CHILD_APPROVAL` with either sandbox setting. Parented Codex in explicit fresh mode uses `AGENTSTACK_CODEX_APPROVAL` from the launch process environment. [Approval by launch and resume route](launchers.md#codex-specific-startup)
+Legacy parented Codex launches and resumes use `AGENTSTACK_CODEX_CHILD_APPROVAL` with either sandbox setting. [Approval by launch and resume route](launchers.md#codex-specific-startup)
 
 With `workspace-write`, legacy Codex children receive additional writable roots that exist on disk, including the project, `AGENTSTACK_SPAWN_DIRS` / `AGENTSTACK_SPAWN_ROOTS`, install directory, `AGENTSTACK_WORKTREE_ROOT`, `~/.claude`, `~/.codex`, child-specific `CODEX_HOME`, and `AGENTSTACK_CODEX_ADD_DIRS`. Set these dashboard service values through the installer. The config overlay applies through `spawn_child.sh` on macOS and Linux, including WSL2.
 

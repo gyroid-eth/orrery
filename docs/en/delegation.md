@@ -227,9 +227,9 @@ With `base=default`, native children inherit the enabled `chrome-devtools` serve
 
 Explicit `--tools mcp:chrome-devtools` on dsh or Hermes uses the same Codex Chrome MCP definition. If Codex has no browser definition, it uses the Claude user or launch-folder definition. The phone Browser control uses this selection. A person still answers Chrome’s connection prompt.
 
-New Agent offers Off, Temporary Chrome, My Browser, and ego lite. Temporary Chrome uses a temporary profile for the child that is removed when Chrome closes. My Browser uses the browser selected in **Settings → Browser** (Chrome, Brave, or Edge) via Chrome DevTools `--autoConnect` (or Claude in Chrome when using the legacy Claude extension). ego lite uses a public or login profile registered under **ego lite profiles** in **Settings → Browser**. If the browser asks for connection permission on the first connection, browser actions wait until you respond in the browser. Antigravity hides the choices when its global Chrome MCP is enabled because workspace settings cannot replace it.
+New Agent offers Off, Temporary, My Browser, and ego lite. Temporary uses a temporary profile for the child that is removed when the browser closes. It looks for Chrome, Chromium, Brave, Edge, and Vivaldi in that order and uses the first one it finds. The choice shows the browser that will open, such as "Temporary Brave". To pin a browser, see `AGENTSTACK_TEMPORARY_BROWSER_EXECUTABLE` in the [hooks guide](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.en.md). My Browser uses the browser selected in **Settings → Browser** (Chrome, Brave, or Edge) via Chrome DevTools `--autoConnect` (or Claude in Chrome when using the legacy Claude extension). ego lite uses a public or login profile registered under **ego lite profiles** in **Settings → Browser**. If the browser asks for connection permission on the first connection, browser actions wait until you respond in the browser. Antigravity hides the choices when its global Chrome MCP is enabled because workspace settings cannot replace it.
 
-Temporary Chrome on WSL needs Node.js and a Linux installation of Chrome or Chromium inside WSL. On x86-64 Ubuntu, download the official Chrome `.deb` package and run the following command from the folder containing it. [Google Chrome installation instructions](https://support.google.com/chrome/answer/95346)
+Temporary on WSL needs Node.js and a Linux installation of a Chromium-based browser (Chrome, Chromium, Brave, Edge, or Vivaldi) inside WSL. It cannot use a Windows browser. To install Chrome on x86-64 Ubuntu, download the official Chrome `.deb` package and run the following command from the folder containing it. [Google Chrome installation instructions](https://support.google.com/chrome/answer/95346)
 
 ```bash
 sudo apt install ./google-chrome-stable_current_amd64.deb
@@ -379,7 +379,7 @@ Tool selections can change on resume. The operator can change the existing scree
 | Hermes | Standalone ("Use setting") inherits Hermes config; parented children use local terminal under `AGENTSTACK_CHILD_SANDBOX=off` | `workspace-write` (`AGENTSTACK_CHILD_SANDBOX=on` for parented children) | `danger-full-access` / local terminal | See next section |
 | Antigravity CLI (standalone) | Inherits `~/.gemini/antigravity-cli/settings.json` | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on` (`--mode auto --sandbox` from Dashboard; `--sandbox` from `agent-start-gemini`) | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` (`accept-edits` + `command(*)`) | See next section |
 
-- **Hermes defaults and `fresh` mode**: Only parented children (`parent_agent` set) read `AGENTSTACK_CHILD_SANDBOX`. Standalone Hermes ("Use setting") inherits Hermes's own configured backend without forcing `local`. In `fresh` mode, `hermes_permission` is rejected with `FRESH_SPAWN_FIELDS_INVALID` and hidden in the UI.
+- **Hermes defaults**: Only parented children (`parent_agent` set) read `AGENTSTACK_CHILD_SANDBOX`. Standalone Hermes ("Use setting") inherits Hermes's own configured backend without forcing `local`.
 - **Antigravity precedence**: For Dashboard standalone launches, `AGENTSTACK_CHILD_SANDBOX=on` overrides `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off`. Shell `agent-start-gemini` never reads `AGENTSTACK_CHILD_SANDBOX`.
 - **Tool visibility**: Claude hides excluded tools with `--disallowed-tools` and Codex with `enabled_tools`. Antigravity (`agy`) still lists all tools even when filtered because ORRERY adds allow rules rather than hiding tools; invoking an unapproved tool follows `agy`'s own permission prompt.
 
@@ -395,11 +395,11 @@ Agents launched from NEW AGENT (or with `--tools` through the CLI or API) can re
 
 | Harness | Mac | Windows (WSL2) |
 |---|---|---|
-| Claude Code | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite |
-| Codex CLI | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite |
-| dsh | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite |
-| Hermes | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite (\*4) |
-| Antigravity CLI | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary Chrome, My Browser, ego lite (\*3) | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary Chrome, My Browser (\*2), ego lite (\*3) |
+| Claude Code | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary, My Browser (\*2), ego lite |
+| Codex CLI | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary, My Browser (\*2), ego lite |
+| dsh | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary, My Browser (\*2), ego lite |
+| Hermes | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary, My Browser, ego lite | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary, My Browser (\*2), ego lite (\*4) |
+| Antigravity CLI | **Screen**: Off, View, Control<br>**Browser**: Off, Temporary, My Browser, ego lite (\*3) | **Screen**: Off, View, Control (\*1)<br>**Browser**: Off, Temporary, My Browser (\*2), ego lite (\*3) |
 
 - \*1 **Computer use on Windows (WSL2)**: requires the Cua Driver daemon running in an interactive Windows login session and WSL able to run Windows executables (`cua-driver.exe` via WSL interop). Otherwise only Off appears ([Setup](computer-use.md#driver-setup)).
 - \*2 **My Browser on Windows (WSL2)**: available only while the browser chosen in **Settings → Browser** (Chrome, Brave, or Edge) is running on Windows with remote debugging enabled ([troubleshooting My Browser](troubleshooting.md#my-chrome-unavailable)).
@@ -410,7 +410,7 @@ Overview of each option:
 
 - **Computer use**: three modes—Off (no screen tools), View (inspect), and Control (inspect and interact)—backed by Cua Driver (`cua-driver mcp` on macOS, Windows `cua-driver.exe` on Windows + WSL, and Linux). See [Computer use](computer-use.md) for setup and runtime permission changes.
 - **Browser**: NEW AGENT shows the choices available for that launch.
-  - **Temporary Chrome**: uses a temporary profile for the child that is removed when Chrome closes (on WSL, requires Linux Chrome or Chromium and Node.js inside WSL; see [The default browser for dsh and Hermes](#the-default-browser-for-dsh-and-hermes)).
+  - **Temporary**: uses a temporary profile for the child that is removed when the browser closes (on WSL, requires a Linux Chromium-based browser and Node.js inside WSL; see [The default browser for dsh and Hermes](#the-default-browser-for-dsh-and-hermes)).
   - **My Browser**: connects to your everyday browser (Chrome, Brave, or Edge) selected in **Settings → Browser** ([Browser in Dashboard](dashboard.md#browser), [troubleshooting My Browser](troubleshooting.md#my-chrome-unavailable)).
   - **ego lite**: uses a public (**No sign-in**) or login (**Sign in**) profile. See [ego lite for children on WSL2](launchers.md#ego-lite-for-children-on-wsl2) for harness-specific WSL2 requirements ([Choose in NEW AGENT](computer-use.md#new-agent)).
 

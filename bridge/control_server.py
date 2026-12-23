@@ -1892,6 +1892,8 @@ class TmuxControlBridge:
         import pane_submission as submission
 
         wrote = paste_acknowledged = enter_attempted = False
+        receipt = None
+        accepted = False
         before = last_view = None
         last_input_state = None
 
@@ -2070,6 +2072,8 @@ class TmuxControlBridge:
                 if submission.needs_wrapped_editor(view, text):
                     view = await asyncio.to_thread(submission.confirm_wrapped_editor, view)
                 last_view = view
+                if receipt:
+                    receipt.observe(view, text)
                 fields = meta.lines[0].split('\t')
                 cursor = int(fields[4])
                 if view is not None:
@@ -2232,6 +2236,8 @@ class TmuxControlBridge:
                 if self._buffer or generation != self._approval_generation(pane_id):
                     raise ScreenChangedBeforeKey('screen-changed-before-key')
                 if key == 'C-m' or mode == 'queue' and key == 'Tab':
+                    if receipt:
+                        receipt.last = None
                     enter_attempted = True
 
             try:
@@ -2661,6 +2667,13 @@ class TmuxControlBridge:
                         wrote = False
                         return outcome('refused', 'steer-state-changed')
                     paste_acknowledged = True
+                    if normal_prompt and self._session_created and before.key_state:
+                        sid = before.key_state.split(':')[3]
+                        target_id = (f'{before.server}|{sid}|{self.config.session}|'
+                                     f'{self._session_created}|{pane_id}|{before.process}')
+                        registration = getattr(mobile_admission, 'registration', None)
+                        receipt = submission._core.DraftReceipt.start(before, target_id, text,
+                                                                       registration=registration)
                     loaded = False
 
                 # Wait for the editor to render the same draft on consecutive
@@ -2851,12 +2864,15 @@ class TmuxControlBridge:
                 confirmation = submission.SubmissionConfirmation(entered_from, text)
                 while time.monotonic() < deadline:
                     view = await capture()
+                    if receipt:
+                        receipt.last = view
                     if view is None:
                         confirmation = submission.SubmissionConfirmation(entered_from, text)
                     else:
                         if view.identity != before.identity:
                             return outcome('unknown', 'pane-changed')
                         if confirmation.accepted(view):
+                            accepted = True
                             return 'accepted'
                     await asyncio.sleep(submission.POLL)
                 return outcome('unknown', 'enter-unconfirmed')
@@ -2893,6 +2909,8 @@ class TmuxControlBridge:
                     self._abort_mobile_stream()
                 finally:
                     if lock is not None:
+                        if receipt:
+                            receipt.finish(enter_attempted, accepted)
                         if record and enter_attempted:
                             # Enter may have taken the draft: never resume it.
                             with contextlib.suppress(OSError):
@@ -3030,6 +3048,7 @@ class TmuxControlBridge:
             except InputRefused as exc:
                 raise TargetRefused('input_target_changed') from exc
         authorize.strict_reverify = getattr(admission, 'before_admission', None) is not None
+        authorize.registration = getattr(admission, 'registration', None)
 
         def renew_deadline(*, draft_matched=False):
             # Allow a slow redraw after paste and save time for re-admission,

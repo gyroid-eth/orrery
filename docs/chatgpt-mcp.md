@@ -1,18 +1,16 @@
 # ORRERY ChatGPT MCP（読み取り専用・任意導入）
 
-upstream Issue #395 の第1段階です。公開ツールは `orrery_status`、`orrery_list_agents`、`orrery_get_agent` の3個だけです。spawn・追加指示・Mail送信・OAuth・常駐化は実装しません。通常のinstaller・サービスの起動設定・UI・hook・Mail操作は変えません。Dashboardの呼び出しは `GET /api/version`、freshの `GET /api/agents`、legacyの `GET /api/agents?days=30` だけです。
+upstream Issue #395 の第1段階です。公開ツールは `orrery_status`、`orrery_list_agents`、`orrery_get_agent` の3個だけです。spawn・追加指示・Mail送信・OAuth・常駐化は実装しません。通常のinstaller・サービスの起動設定・UI・hook・Mail操作は変えません。Dashboardの呼び出しは `GET /api/version`、`GET /api/agents?days=30` だけです。
 
 ## 互換性と公開範囲
 
-Python 3.11以上と、明示した `ORRERY_MCP_MODE=legacy` または `fresh` が必要です。対応する世代と範囲の組み合わせは [Dashboard API の対応表](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#get-apiversion)を確認してください。世代番号と応答の形を両方検証します。方式は番号から推測せず、legacyはruntime_modeのない契約、freshはruntime_mode=freshとinstance/capabilityの契約を必要とします。未知の世代、global、方式不一致は一覧を読む前、または待受を開く前に拒否します。
+Python 3.11以上と、明示した `ORRERY_MCP_MODE=legacy` が必要です。対応する世代と範囲の組み合わせは [Dashboard API の対応表](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#get-apiversion)を確認してください。世代番号と応答の形を両方検証します。未知の世代や方式の不一致は一覧を読む前、または待受を開く前に拒否します。
 
 legacy の project モードでは `ORRERY_MCP_PROJECT_KEY` に、Dashboardが使用しているproject keyを1つ、完全一致で指定します。外部MCP引数からは変更できません。応答全体のproject_keyと設定を照合し、各行のproject_keyも一致するものだけを返します。従来APIには行の所属情報がないため、API 37で読み取り用の所属fieldを追加しています。旧APIを推測で通すことはせず、アダプターが対応する API 世代の Dashboard が必要です。Dashboardの導入・更新は通常の手順で別途行い、アダプターから実サービスを切り替えません。
 
 project モードの一覧・個別取得・status件数は同じ範囲です。categoryはagent・finished・gone・retired、tmux行は経過日数を問わず、tmuxのない履歴登録は最終活動が直近30日以内です。別projectにも同名登録がある曖昧なtmux行、未登録・所属未確認の行、warmup・infra等は公開しません。30日より古くtmuxもない登録は個別取得でも対象外です。「登録された全員」という意味ではありません。`scope` にproject key・期間・category・未確認行の除外方針を返します。project keyがパスの場合はその文字列も公開されるため、接続前に確認してください。
 
 legacy の instance モードでは `ORRERY_MCP_PROJECT_KEY` を外します。バージョンと一覧の Mail instance ID が一致すると、直近30日分の履歴と年齢制限なしの tmux 行を読み取れます。Mail ID 指定の取得は一意の登録に限ります。未登録の tmux 行は ID なし・観測状態不明で表示します。
-
-freshでは、接続したDashboardの同一Mail instanceの台帳全体を公開します。project単位や宛先許可リストによる絞り込みではありません。退役済みと未観測を含み、旧履歴DBの30日制限はありません。freshでORRERY_MCP_PROJECT_KEYが残っていれば、無視せず設定エラーにします。scopeにinstanceと範囲を示し、mail_instance_id（32桁の小文字hex）、正の数値mail_agent_id、capability、未観測状態を保持します。未観測はrunning=nullのままです。running_only=trueだけが、停止と未観測を一覧から除きます。
 
 ## 公開するfield
 
@@ -38,11 +36,11 @@ python3 -m orrery_chatgpt_mcp check
 python3 -m orrery_chatgpt_mcp serve
 ```
 
-fresh では `ORRERY_MCP_MODE=fresh` にします。legacy の instance モードと fresh では `unset ORRERY_MCP_PROJECT_KEY` を実行します。checkが表示するAPI・scope・件数を確認します。serveは互換性を検証してから127.0.0.1だけで待ち受けます。停止はそのターミナルのCtrl+Cです。既存エージェントの停止やMail再起動は行いません。
+instance モードでは `unset ORRERY_MCP_PROJECT_KEY` を実行します。checkが表示するAPI・scope・件数を確認します。serveは互換性を検証してから127.0.0.1だけで待ち受けます。停止はそのターミナルのCtrl+Cです。既存エージェントの停止やMail再起動は行いません。
 
 telemetry を更新したら、更新済みの checkout で `serve` を再起動してください。
 
-「読み取り専用」は、MCPにORRERY設定変更・エージェント登録・spawn・Mail送信の操作を公開しない、というAPI上の意味です。freshの `GET /api/agents` は、既存のDashboard実装からMailの `owner_transaction`（`write=True` / `BEGIN IMMEDIATE`）を通り、DBの読み取り専用transactionではありません。この経路は本アダプター導入前からの挙動で変更しておらず、DBへの書き込みが一切ないことや、書き込み用ロックを取らないことを保証する意味ではありません。
+「読み取り専用」は、MCPにORRERY設定変更・エージェント登録・spawn・Mail送信の操作を公開しない、というAPI上の意味です。
 
 アダプターの既定ポートは **8792** です。cockpit は既定で 8791 を使います。`ORRERY_MCP_PORT` を指定するとその値を優先します。使用中なら、空いている別のポートを指定し、ペアリングで表示するローカル URL と Tunnel の転送先に同じポートを使ってください。
 

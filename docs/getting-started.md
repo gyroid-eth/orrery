@@ -54,8 +54,7 @@ API 起動は legacy mode です。macOS の Keychain と Linux の明示した 
 | ORRERY Mail | agent 同士がメッセージを送り合い、名前と file の予約を管理する同梱の小さなサーバー |
 | dashboard | ブラウザーで開く画面。全 agent の状態、親子関係、メッセージの往来を表示します |
 | project key | agent たちに作業させる project フォルダの絶対パス。「どの project の agent か」を区別する鍵です |
-| skill | agent に「こういう頼まれ方をしたらこの手順で動け」と教える手順書。`/delegate` のように先頭に slash を付けて呼びます。このツールは `/delegate` と `/log` の 2 つを同梱します（[手順の説明](launchers.md#skills2件と-file-reservation)） |
-
+| skill | agent に「こういう頼まれ方をしたらこの手順で動け」と教える手順書。`/delegate` のように先頭に slash を付けて呼びます。このツールは `/delegate`・`/log`・`/sticker` の 3 つを同梱します（[手順の説明](launchers.md#skills2件と-file-reservation)） |
 
 ## Telemetry 単独の導入と確認
 

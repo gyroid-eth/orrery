@@ -4674,7 +4674,9 @@ terminalAutoShrinkToggle.addEventListener('change',()=>{
 /* The backend stamps every response with its boot id. When it changes, the
    page this window is running was served by a previous backend: reload so the
    app window and a fresh browser tab always show the same cockpit. The
-   composer draft survives in localStorage; open tabs are restored once. */
+   composer draft survives in localStorage; open tabs are restored once.
+   Attachments and a Reader quote live only in this page, so the reload waits
+   for them: every roster poll sees the new boot id and asks again. */
 let backendBoot=null;
 let backendRestarting=false;
 const backendTabStateKey='oc-backend-tabs-v1';
@@ -4732,14 +4734,19 @@ function restoreBackendTabs(firstList){
   }
 }
 function reloadCockpit(){
+  const files=typeof promptFiles!=='undefined'&&(promptFiles.entries.length||promptFiles.pending);
+  if(files||typeof readerReply!=='undefined'&&readerReply?.hasReference){
+    showBackendUpdate('waiting',`Cockpit updated · reloads after you send or remove the ${files?'attachment':'quote'}`);
+    return false;
+  }
   saveBackendTabs();
   document.dispatchEvent(new Event('oc:backend-reload'));
   location.reload();
+  return true;
 }
 function noteBackendBoot(id){
   if(!id)return;
-  if(backendBoot===null){backendBoot=id;return;}
-  if(id!==backendBoot){backendBoot=id;if(!backendRestarting)reloadCockpit();}
+  if(backendBoot===null||id!==backendBoot&&!backendRestarting&&reloadCockpit())backendBoot=id;
 }
 /* a preference changed in another window (prefs_sync.js): apply it here too */
 document.addEventListener('oc:prefs-changed',event=>{
@@ -7962,6 +7969,7 @@ function handle(msg){
   }
   switch(msg.type){
     case 'sticker-probe':receiveStickerProbe(msg);break;
+    case 'sticker-register-rejected':retryStickerMain(socket);break;
     case 'sticker-display':receiveStickerDisplay(msg);break;
     case 'sticker-registered':reconcileStickers(socket);break;
     case 'sticker-sync-result':stickerChecks.get(msg.ticket)?.(msg.status);break;
@@ -9867,7 +9875,7 @@ function nativeApprovalHTML(detail){
       '<button type="button" data-cancel-access>Cancel</button> <button type="button" data-confirm-access>Confirm</button>':'')+'</div>';
 }
 const AGENT_DETAIL_COMPUTER=new Map([['off','Off'],['view','View'],['control','Control']]);
-const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary Chrome'],['personal','My Browser'],['ego','ego lite']]);
+const AGENT_DETAIL_BROWSER=new Map([['off','Off'],['temporary','Temporary'],['personal','My Browser'],['ego','ego lite']]);
 const AGENT_DETAIL_BROWSER_SHORT=new Map([['temporary','Temp']]);
 /* A refused permission change stays on the card until the next attempt. A
    working agent turns the restart down, and the toast alone disappears before
@@ -14545,7 +14553,11 @@ const spawnBrowserUse=document.getElementById('spawnBrowserUse');
 const spawnComputerMenu=document.getElementById('spawnComputerMenu');
 const spawnBrowserMenu=document.getElementById('spawnBrowserMenu');
 const spawnComputerLabels={off:'Off',view:'View',control:'Control'};
-const spawnBrowserLabels=Object.fromEntries(AGENT_DETAIL_BROWSER);
+const spawnBrowserLabels={...Object.fromEntries(AGENT_DETAIL_BROWSER),temporary:'Temporary Chrome'};
+function spawnTemporaryLabel(catalog,route){
+  const name=route?.temporary_browser_name??catalog?.browser?.temporary_browser_name;
+  return typeof name==='string'&&name.trim()?'Temporary '+name:spawnBrowserLabels.temporary;
+}
 const cockpitBrowserNames=Object.freeze({chrome:'Google Chrome',brave:'Brave Browser',edge:'Microsoft Edge'});
 function isCockpitBrowserId(id){
   return typeof id==='string'&&Object.hasOwn(cockpitBrowserNames,id);
@@ -15627,7 +15639,9 @@ function paintSpawnBrowser(modes){
     'My Browser is unavailable for this launch.';
   const managed=spawnManagedBrowser();
   const personalLabel=managed?'My Browser · '+cockpitBrowserNames[managed.id]:'My Browser';
-  const title=!modes.length?'Unavailable':spawnBrowserMode==='personal'?personalLabel:spawnBrowserLabels[spawnBrowserMode];
+  const temporaryLabel=spawnToolsRemote()?spawnTemporaryLabel(spawnRemoteCatalog,spawnChoiceRoute())
+    :spawnTemporaryLabel(spawnCatalog);
+  const title=!modes.length?'Unavailable':spawnBrowserMode==='personal'?personalLabel:spawnBrowserMode==='temporary'?temporaryLabel:spawnBrowserLabels[spawnBrowserMode];
   const statusHint=spawnBrowserMode==='personal'?personalBrowserReason(status):'';
   spawnBrowserUse.title='Browser: '+title+(statusHint?'. '+statusHint:modes.length<spawnBrowserChoices.length?'. '+limited:'');
   spawnBrowserUse.setAttribute('aria-label',spawnBrowserUse.title);
@@ -15637,6 +15651,7 @@ function paintSpawnBrowser(modes){
     button.hidden=!modes.includes(mode)&&!why;
     button.disabled=mode==='personal'&&status?.unavailable===true||Boolean(why);
     if(mode==='personal')button.textContent=personalLabel;
+    if(mode==='temporary')button.textContent=temporaryLabel;
     button.title=mode==='personal'?personalBrowserReason(status):why;
     paintSpawnModeReason(button,spawnToolsRemote()&&button.disabled&&!button.hidden?button.title:'');
     button.setAttribute('aria-pressed',String(!button.hidden&&mode===spawnBrowserMode));
@@ -17366,11 +17381,17 @@ function hideUnconfirmedSend(){
   unconfirmedSend=null;promptUnconfirmed.hidden=true;
   promptUnconfirmed.title='';promptUnconfirmed.removeAttribute('aria-label');
 }
-function markUnconfirmedSend(text,records,steerTarget,entries=[],held=null){
+document.addEventListener('oc:prompt-recorded',({detail})=>{
+  const pending=unconfirmedSend;
+  if(!pending?.receipt?.matches(detail))return;
+  if(pending.held)clearHeldPrompt(pending.held,true);
+  else if(!clearDeliveredDraft(detail.name,pending.text,pending.ownsDraft))hideUnconfirmedSend();
+});
+function markUnconfirmedSend(text,records,steerTarget,entries=[],held=null,receipt=null,ownsDraft=null){
   if(!held)for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
   // A late answer may already have proven delivery and emptied the composer.
   if(!held&&text.trim()&&promptInput.value.trim()!==text.trim())return;
-  unconfirmedSend={text,steerTarget,entries,held,names:records.map(record=>record.name)};
+  unconfirmedSend={text,steerTarget,entries,held,receipt,ownsDraft,names:records.map(record=>record.name)};
   // The toast already names the recipient; the composer keeps one word and
   // puts the sentence behind hover, like the refusal label next to it.
   const detail=`The prompt may already be in the terminal of ${unconfirmedSend.names.join(', ')}. `+
@@ -17622,6 +17643,7 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
   const onPresented=bar?()=>bar.classList.add('reader-send-pending'):null;
   notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width},onPresented});
   return {
+    matches:record=>record.name===target.session&&record.at>submittedAt&&record.text===text,
     cancel:()=>{release();notify('oc:prompt-send-cancelled');},
     publish:(count,queueAction=null)=>{
       release();
@@ -17680,7 +17702,7 @@ function holdPromptForSend(text,{session:name,paneId,tmuxSessionId,tmuxSessionCr
     }
     if(!restoreHeldPrompt(held))toastEl.textContent+=' · ↑ recalls it';
     if(result?.status==='refused')clearHeldPrompt(held);
-    else{reportPromptOutcome(name,'delivery-unconfirmed');markUnconfirmedSend(text,[held],null,[],held);}
+    else{reportPromptOutcome(name,'delivery-unconfirmed');markUnconfirmedSend(text,[held],null,[],held,result?.receipt);}
   });
   return true;
 }
@@ -17852,7 +17874,8 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       if(manageDraft&&sent.length)pushPromptHistory(draft);
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
-      if(manageDraft&&unknown.length)markUnconfirmedSend(draft,unknown,steerTarget);
+      if(manageDraft&&unknown.length)markUnconfirmedSend(draft,unknown,steerTarget,[],null,
+        records.length===1&&!steerTarget?unknown[0].receipt:null,ownsDraft);
       if((manageDraft||options.pendingPrompt)&&refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
     }else if(manageDraft){
       hideUnconfirmedSend();hideRefusalNotice();
@@ -18216,6 +18239,14 @@ async function reconcileStickers(target){
       else if(status==='pending'&&!closedStickerKeys.has(key))await invoke('sticker_sync',{action:'restore',key});
     }
   }catch{stickerTrace('reconcile-error',undefined,'error');} // Older native shells lack this.
+}
+/* The app can hand over a token left from before a backend restart. The refusal
+   uses it up, so one more try gets a fresh one. Once per connection. */
+const stickerMainRetried=new WeakSet();
+function retryStickerMain(target){
+  if(!target||stickerMainRetried.has(target))return;
+  stickerMainRetried.add(target);
+  void registerStickerMain(target);
 }
 async function registerStickerMain(target){
   const invoke=appInvoke();
@@ -18943,7 +18974,7 @@ function sendPrompt(opts={}){
   const fixture=globalThis.OrreryPeerFixture;
   const synthetic=remoteParties.length>0&&!fixture?.isLiveMode?.();
   const mixed=remoteParties.length>0&&localParties.length>0;
-  if(heldPrompt&&draft.trim()===heldPrompt.text.trim())markUnconfirmedSend(heldPrompt.text,[heldPrompt],null,[],heldPrompt);
+  if(heldPrompt&&heldPrompt!==unconfirmedSend?.held&&draft.trim()===heldPrompt.text.trim())markUnconfirmedSend(heldPrompt.text,[heldPrompt],null,[],heldPrompt);
   if(unconfirmedSend&&draft.trim()===unconfirmedSend.text.trim()&&
     (draft.trim()||(entries.length===unconfirmedSend.entries?.length&&
       entries.every((entry,index)=>entry===unconfirmedSend.entries[index])))){

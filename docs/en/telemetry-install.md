@@ -107,7 +107,7 @@ This document is for people installing ORRERY Telemetry (this repository) for th
 
 The installer also installs `bin/agentstack-resume`, used by the [stopped-child tool change procedure](delegation.md#resume-a-stopped-child-with-different-tools).
 
-Run the installer from a complete repository checkout or source archive. `packages/agentstack_mail/src/agentstack_mail/schema_contract.py` and `packages/agentstack_mail/fixtures/global-server-s2a.json` are canonical inputs installed beside the runtime client, including dashboard-only installs. Missing inputs stop installation before deployment with `missing runtime client contract` and the missing file. Normal clones, the one-line installer and WSL installation obtain the whole repository.
+Run the installer from a complete repository checkout or source archive. Canonical inputs such as `packages/agentstack_mail/src/agentstack_mail/schema_contract.py` are required, including for dashboard-only installs. Missing inputs stop installation before deployment with `missing runtime client contract` and the missing file. Normal clones, the one-line installer and WSL installation obtain the whole repository.
 
 ## Supported environment
 
@@ -154,7 +154,7 @@ When changes are needed, the installer has up to four confirmation points: Claud
 The installer places:
 
 - the dashboard, launchers, hooks, skills, bundled ORRERY Mail, `env.sh`, `VERSION`, and `install-state.json` under `~/.agentstack/`
-- `~/.claude/skills/{delegate,log}`, `${CODEX_HOME:-~/.codex}/skills/{delegate,log}`, and `${AGENTSTACK_GEMINI_SKILLS_DIR:-~/.gemini/config/skills}/{delegate,log}`, as symlinks into `~/.agentstack/skills/`
+- `~/.claude/skills/{delegate,log,sticker}`, `${CODEX_HOME:-~/.codex}/skills/{delegate,log,sticker}`, and `${AGENTSTACK_GEMINI_SKILLS_DIR:-~/.gemini/config/skills}/{delegate,log,sticker}` (symlinks into `~/.agentstack/skills/` for Claude Code and Codex, copies of `SKILL.md` for Antigravity)
 - The default resident components are the dashboard (port 8770), the ORRERY Mail autostart (fresh-install default `http://127.0.0.1:18765/mcp`), and the Mail watcher. The installer uses launchd on macOS or a systemd user manager on Linux when available. The dashboard uses supervised background mode if registration is unavailable. If the installer reuses an existing Mail service, the listener can differ from the default autostart job. See [ORRERY Mail service](#orrery-mail-service-handling).
 
 `env.sh` uses mode `0600` and contains no token. Shell dotfiles are not changed.
@@ -182,7 +182,7 @@ agent-start /path/to/your-project
 agent-start-codex /path/to/your-project
 ```
 
-`agent-start` creates a tmux session with the same name as the ORRERY Mail identity. Dashboard jumps, mail notifications, and token recovery are joined by this name. In the launched Claude Code session, invoke skills with a leading slash, as in `/delegate`. In Codex, invoke `$delegate` (or `$log` for logs), or select the skill with `/skills`. See [Skills and file reservations](launchers.md#skills-2-and-file-reservations) for the first child launch.
+`agent-start` creates a tmux session with the same name as the ORRERY Mail identity. Dashboard jumps, mail notifications, and token recovery are joined by this name. In the launched Claude Code session, invoke skills with a leading slash, as in `/delegate`. In Codex, invoke `$delegate` (or `$log` for logs), or select the skill with `/skills`. See [Skills and file reservations](launchers.md#skills-and-file-reservations) for the first child launch.
 
 ## Installing on Windows (WSL2)
 
@@ -307,15 +307,15 @@ The skills the installer places (`~/.agentstack/skills` and the `~/.claude/skill
 
 The installer parses and merges structure rather than performing simple string replacement so that reinstall and uninstall do not sweep up user settings.
 
-`skillsDirectories` is not a Claude Code setting, and the installer does not add a new value. Canonical skill payloads remain in `~/.agentstack/skills/<name>`, with absolute symlinks from Claude Code's standard path at `~/.claude/skills/<name>`, Codex's `${CODEX_HOME:-$HOME/.codex}/skills/<name>`, and Antigravity / Gemini's `${AGENTSTACK_GEMINI_SKILLS_DIR:-$HOME/.gemini/config/skills}/<name>`.
+`skillsDirectories` is not a Claude Code setting, and the installer does not add a new value. Canonical skill payloads remain in `~/.agentstack/skills/<name>`, with absolute symlinks from Claude Code's standard path at `~/.claude/skills/<name>` and Codex's `${CODEX_HOME:-$HOME/.codex}/skills/<name>`. Antigravity gets a copy of `SKILL.md` in `${AGENTSTACK_GEMINI_SKILLS_DIR:-$HOME/.gemini/config/skills}/<name>`.
 
 ```text
 ~/.claude/skills/delegate        -> ~/.agentstack/skills/delegate
 ~/.claude/skills/log             -> ~/.agentstack/skills/log
+~/.claude/skills/sticker         -> ~/.agentstack/skills/sticker
 ~/.codex/skills/delegate         -> ~/.agentstack/skills/delegate
 ~/.codex/skills/log              -> ~/.agentstack/skills/log
-~/.gemini/config/skills/delegate -> ~/.agentstack/skills/delegate
-~/.gemini/config/skills/log      -> ~/.agentstack/skills/log
+~/.codex/skills/sticker          -> ~/.agentstack/skills/sticker
 ```
 
 An existing symlink to the same ORRERY Telemetry payload is reused and recorded as owned in the manifest. Because the link becomes invalid with the payload, it is removed on uninstall. An existing same-name file, directory, or symlink to another target is preserved with a warning and is not recorded as owned. Uninstall compares the manifest path with the actual symlink target and removes only an owned symlink that points to the ORRERY Telemetry payload. A path replaced by the user with a file or directory, or a retargeted symlink, remains.
@@ -600,7 +600,7 @@ The installer does not automatically switch back to the third-party version. If 
 
 ## Optional mobile reader
 
-Normal installation and updates leave the mobile reader off and do not start a listener or Serve. To configure a dedicated, view-only route for the owner’s designated phone, follow [mobile setup](mobile.md). It uses legacy Telemetry API 30 or later; global mode is unsupported. Mail content opens only after authentication and a tap on one event. Device policy, real Serve and phone acceptance are separate operator steps.
+Normal installation and updates leave the mobile reader off and do not start a listener or Serve. To configure a dedicated, view-only route for the owner’s designated phone, follow [mobile setup](mobile.md). It uses legacy Telemetry API 30 or later. Mail content opens only after authentication and a tap on one event. Device policy, real Serve and phone acceptance are separate operator steps.
 
 ## Related documentation
 
@@ -616,7 +616,3 @@ Normal installation and updates leave the mobile reader off and do not start a l
 [Dedicated bindings and notifications](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/daemon-agents.en.md) use a fixed local source release, not a newly installed general launcher. They require a Mail build advertising its UUID in HTTP health. Do not impersonate a Claude/Codex profile; live Mail updates, identity creation and deployment require separate operator approval.
 
 For reusable Codex plugin installation units, hook-approval handoff, and isolated tests, see [Codex plugin lifecycle (Japanese)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/codex-plugin-lifecycle.md). Wiring it into the main installer is a separate change.
-
-For preparing an isolated global client, see [global child client](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-child-client.en.md). Legacy mode remains the default.
-
-For explicit isolated launch, delivery and operator recovery, see [global delivery client](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.en.md). Legacy remains the default.

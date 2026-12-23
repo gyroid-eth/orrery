@@ -36,6 +36,48 @@ def test_headers_have_only_owner_actions_and_keep_other_focus(cockpit,count):
     assert js("document.querySelectorAll('.split-cell:not([data-session=ReviewFixture]) .conversation-panel:not([hidden])').length")==0
 
 
+@pytest.mark.parametrize('mode', ['reader','reader-full'])
+@pytest.mark.parametrize('addressed', [False,True])
+def test_mouse_closing_other_reader_moves_focus_and_preserves_draft(cockpit,mode,addressed):
+    cockpit[0]("localStorage.setItem('oc-term-default-view',"+json.dumps(mode)+")")
+    js,wait,client=setup(cockpit,2)
+    js("""clearTimeout(reconnectTimer);scheduleReconnect=()=>{};
+      currentAgents.forEach(a=>a.running=true);focusSplitSession('ReviewFixture');
+      window.rightToggle=document.querySelector('.split-cell[data-session=OtherFixture] .split-history-toggle');
+      promptInput.value='Draft from the left';promptInput.dispatchEvent(new Event('input'));""")
+    if addressed:
+        js("promptRecipients.set(['ReviewFixture'])")
+    wait("rightToggle.getAttribute('aria-expanded')==='true'")
+    point=js("(()=>{const r=rightToggle.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()")
+    for action in ('mousePressed','mouseReleased'):
+        client.call('Input.dispatchMouseEvent',type=action,button='left',clickCount=1,**point)
+    wait("rightToggle.getAttribute('aria-expanded')==='false'&&stageFitFrame===null")
+    assert js("[activeSession(),promptTarget.textContent,document.querySelector('.split-cell.focused').dataset.session]")==['OtherFixture']*3
+    assert js("promptInput.value")=='Draft from the left'
+    if addressed:
+        assert js("promptRecipients.names")==['ReviewFixture']
+    else:
+        js("focusSplitSession('ReviewFixture')")
+    js("sendPrompt()")
+    wait("!promptBusy")
+    assert js("packets.filter(p=>p.type==='submit-prompt').map(p=>[p.paneId,p.data])")==[['%901','Draft from the left']]
+
+
+@pytest.mark.parametrize('action', ['disable','exit'])
+def test_automatic_reader_close_does_not_select_another_pane(cockpit,action):
+    js,wait,_=setup(cockpit,2)
+    js("""focusSplitSession('ReviewFixture');window.focusChanges=[];
+      document.addEventListener('oc:focus-agent',e=>focusChanges.push(e.detail.name));
+      replaceSplitSessions(['OtherFixture','ReviewFixture']);renderStage()""")
+    if action=='exit':
+        js("forgetSession('OtherFixture')")
+    else:
+        js("conversationEnabled.checked=false;conversationEnabled.dispatchEvent(new Event('change'))")
+    wait("!document.querySelector('.split-cell[data-session=OtherFixture] .split-history-toggle')")
+    assert js("[activeSession(),promptTarget.textContent]")==['ReviewFixture']*2
+    assert js("focusChanges")==[]
+
+
 def test_header_keyboard_enter_space_and_focus_survive_fit(cockpit):
     js,wait,client=setup(cockpit,2)
     js("document.querySelector('.split-cell[data-session=ReviewFixture] .split-pane-window').focus();packets.length=0;queueStageFit(activeId)")

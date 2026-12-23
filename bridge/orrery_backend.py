@@ -1062,6 +1062,15 @@ def read_prefs(path: Path = PREFS_PATH) -> dict[str, str]:
     return {k: v for k, v in prefs.items() if prefs_key_ok(k) and isinstance(v, str)}
 
 
+def read_removed_prefs(path: Path = PREFS_PATH) -> list[str]:
+    """Keys someone set back to the default, so other windows drop theirs too."""
+    try:
+        removed = json.loads(path.read_text(encoding="utf-8")).get("removed")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [key for key in removed if prefs_key_ok(key)] if isinstance(removed, list) else []
+
+
 def merge_prefs(current: dict[str, str], body: object) -> dict[str, str]:
     """Apply a ``{"set": {...}, "remove": [...]}`` request. Unknown keys and
     non-string values are ignored rather than rejected, so an older or newer
@@ -1087,7 +1096,8 @@ def merge_prefs(current: dict[str, str], body: object) -> dict[str, str]:
 def write_prefs(prefs: dict[str, str], path: Path = PREFS_PATH) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps({"version": 1, "prefs": prefs}, ensure_ascii=False, indent=2, sort_keys=True),
+    removed = sorted({*read_removed_prefs(path), *read_prefs(path)} - set(prefs))[:PREFS_MAX_KEYS]
+    tmp.write_text(json.dumps({"version": 1, "prefs": prefs, "removed": removed}, ensure_ascii=False, indent=2, sort_keys=True),
                    encoding="utf-8")
     os.replace(tmp, path)
     return prefs_rev(path)
@@ -1101,7 +1111,7 @@ def prefs_rev(path: Path = PREFS_PATH) -> int:
 
 
 def prefs_response(path: Path = PREFS_PATH) -> web.Response:
-    return web.json_response({"rev": prefs_rev(path), "prefs": read_prefs(path)},
+    return web.json_response({"rev": prefs_rev(path), "prefs": read_prefs(path), "removed": read_removed_prefs(path)},
                              headers={"Cache-Control": "no-store"})
 
 

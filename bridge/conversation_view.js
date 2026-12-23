@@ -2233,6 +2233,16 @@
         if(!unchangedSnapshot)restoreTables();
         const early=direction==='newer'?landEarlyRecords(additions,origins):[];
         const landings=[...early.filter(([,flight])=>flight),...reconcileSubmissions(records,direction,sequence,replayed,origins)];
+        // A queued send may be timestamped after a later identical attempt.
+        // Give accepted receipts first claim and leave ambiguous records alone.
+        if(direction==='newer'&&!getContext()?.isRemote){
+          for(const event of additions){
+            if(event.role!=='user'||event.kind!=='text'||event.truncated)continue;
+            const key=recordKey(event);
+            if(!replayed.has(key)&&!matchedSubmissions.has(key)&&!submissions.some(item=>item.raw===event.text))
+              document.dispatchEvent(new CustomEvent('oc:prompt-recorded',{detail:{name:agent,text:event.text,at:Date.parse(event.ts)}}));
+          }
+        }
         for(const [article,key] of arrivingPrompts)if(!matchedSubmissions.has(key)&&!early.some(([row])=>row===article))motion?.prompt(article);
         for(const {article,prefix} of arrivingReplies)motion?.revealReply(article.querySelector('.conversation-text'),prefix);
         for(const article of arrivingMail)motion?.revealMail(article);
@@ -2360,7 +2370,9 @@
     listen(setting,'change',()=>{try{localStorage.setItem(KEY,setting.checked?'1':'0');}catch(_){}preference();});
     listen(document,'oc:prefs-changed',preference);
     listen(window,'storage',event=>{if(event.key===KEY)preference();});
-    if(bindToggle)listen(toggle,'click',()=>opened?close():open());
+    if(bindToggle)listen(toggle,'click',()=>{
+      if(opened){onActivate();close();}else open();
+    });
     listen(expandButton,'click',event=>{event.stopPropagation();onActivate();if(fullWidth)preview?.close();expand(!fullWidth);});
     for(const type of ['pointerdown','mousedown'])listen(expandButton,type,event=>event.stopPropagation());
     listen(expandButton,'keydown',event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();close();}});

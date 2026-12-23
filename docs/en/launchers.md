@@ -198,8 +198,6 @@ AGENTSTACK_PROJECT_KEY=/path/to/project \
   ~/.agentstack/bin/agentstack-reregister "$AGENT_NAME"
 ```
 
-In an explicit global context, exit 3 means `observed` without refreshing registration; pass program/model and rerun the helper.
-
 The helper reads the owner token from runtime state and restores the identity with the same name. Do not create a different name when same-name registration fails. A different name separates the inbox, thread, reservations, and audit history.
 
 `agentstack-reregister` consumes an existing token; it does not issue one. For a parentless bot that never passed through a launcher, an initial claim of a `server-null` row, or explicit recovery after the exact `stage=local-token reason=credential-unavailable` diagnostic, an operator—not the model—follows [Persistent-agent enrollment and startup](persistent-agents.md). Ordinary restarts do not repeat enrollment.
@@ -242,7 +240,7 @@ On macOS, use Computer use in NEW AGENT or choose `--tools screen:read` (View), 
 
 ego lite is one of the browser choices for a child. macOS uses the ego lite CLI; WSL2 uses ego lite on Windows. On WSL2, enable WSL interop, then install and open ego lite on Windows. Register a public (no sign-in) or a sign-in profile in the dashboard Settings. Choose **ego lite** and the sign-in choice in NEW AGENT or on the phone. In the API, set `tools.browser_mode` to `"ego"` and pass `tools.browser_profile` or `tools.browser_auth`. Before the launch, the launcher checks that the selected profile exists in the running ego lite.
 
-WSL2 supports managed launches in legacy mode only. Unmanaged, fresh, and global launches are refused. A child whose sandbox blocks Windows interop also does not start, and the reason is shown.
+WSL2 supports managed launches only. Unmanaged launches are refused. A child whose sandbox blocks Windows interop also does not start, and the reason is shown.
 
 - Claude Code: standalone, or a parented child with `AGENTSTACK_CHILD_SANDBOX=off`. A resume cannot use it, so start a new child
 - Codex: available on managed launches and resumes
@@ -269,9 +267,7 @@ Legacy parented Codex launches and resumes read `AGENTSTACK_CHILD_SANDBOX` from 
 
 The legacy dashboard omits the approval flag when starting or resuming a managed standalone session in `workspace-write`, so Codex's approval settings apply. When the dashboard resumes a directly launched standalone session through its top-level route in `workspace-write`, it passes `AGENTSTACK_CODEX_CHILD_APPROVAL`. Both standalone dashboard routes pass `never` in Full Access mode.
 
-Explicit fresh mode reads the launch process environment. Standalone sandboxing uses `AGENTSTACK_CODEX_SANDBOX` (default `workspace-write`), and parented sandboxing uses `AGENTSTACK_CHILD_SANDBOX` (default `off`). Both use `AGENTSTACK_CODEX_APPROVAL`, which defaults to `on-request`.
-
-Selecting **Temporary Chrome** on the legacy route individually approves the Chrome DevTools tools ORRERY recognizes. [Child sandbox and approval settings](telemetry-configuration.md#child-spawn)
+Selecting **Temporary** on the legacy route individually approves the Chrome DevTools tools ORRERY recognizes. [Child sandbox and approval settings](telemetry-configuration.md#child-spawn)
 
 Dashboard Codex resume also always sources the same installer-distributed `agentstack-codex-bootstrap`, re-registers the reserved identity, and creates a fresh resume launch before it execs `codex resume`. It does not depend on a personal wrapper under `~/.codex/bin`; a bootstrap, prepare, or unretire failure prevents resume from starting. Top-level resumes also call unretire.
 
@@ -303,12 +299,14 @@ tmux send-keys -t "$session" C-m
 
 Codex may not treat the `Enter` keysym as submission, so the watcher uses `C-m`. It avoids accidental injection into a bare shell and runs tmux calls in workers with timeouts.
 
-## Skills (2) and file reservations
+<a id="skills-2-and-file-reservations"></a>
+## Skills and file reservations
 
 The installer places the following skills in the canonical `~/.agentstack/skills` directory and creates absolute symlinks from Claude Code's standard discovery path, `~/.claude/skills/<name>`, to each canonical copy.
 
 - [`/delegate`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/skills/delegate/SKILL.md): declare and reserve resources, then launch and monitor a Claude / Codex child with an optional model and worktree
 - [`/log`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/skills/log/SKILL.md): organize session decisions, changes, verification, and next actions into a reusable Markdown log
+- [`/sticker`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/skills/sticker/SKILL.md): answer a question both in chat and on a desktop sticker
 
 A Claude Code session that was open before installation does not discover the newly added skills. Run `/exit` once and relaunch with `agent-start <project>` from a new terminal.
 

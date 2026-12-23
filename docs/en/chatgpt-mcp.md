@@ -1,18 +1,16 @@
 # Optional ORRERY MCP adapter (read only)
 
-Phase 1 of upstream Issue #395 exposes exactly orrery_status, orrery_list_agents and orrery_get_agent. There is no spawning, messaging, OAuth or service installation. The regular installer, service startup configuration, UI, hooks and Mail operations are unchanged. Dashboard calls are limited to GET /api/version, fresh GET /api/agents, and legacy GET /api/agents?days=30.
+Phase 1 of upstream Issue #395 exposes exactly orrery_status, orrery_list_agents and orrery_get_agent. There is no spawning, messaging, OAuth or service installation. The regular installer, service startup configuration, UI, hooks and Mail operations are unchanged. Dashboard calls are limited to GET /api/version and GET /api/agents?days=30.
 
 ## Compatibility and exposed scope
 
-Python 3.11+ and explicit ORRERY_MCP_MODE=legacy or fresh are required. See the [Dashboard API compatibility table](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#get-apiversion) for supported combinations. Both generation and payload shape are checked. Generations never determine mode: legacy must omit runtime_mode; fresh must report runtime_mode=fresh with instance identity and capabilities. Unknown generations, global and mismatches fail closed before reading a roster or opening the listener.
+Python 3.11+ and explicit ORRERY_MCP_MODE=legacy are required. See the [Dashboard API compatibility table](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#get-apiversion) for supported combinations. Both generation and payload shape are checked. Unknown generations and mode mismatches fail closed before reading a roster or opening the listener.
 
 Legacy project mode requires one local ORRERY_MCP_PROJECT_KEY, exactly matching the actual Dashboard project key; MCP callers cannot change it. Both the roster's top-level project_key and each exposed row's project_key must match. Older Dashboard APIs do not identify each row's project; API 37 adds this read-only metadata. Old legacy payloads are refused rather than guessed. Use a Dashboard API generation the adapter supports, installed through the normal procedure; this adapter never changes running services.
 
 In project mode, list, get and status counts share the same scope: agent, finished, gone and retired categories in the selected project. Tmux rows have no age cutoff; registrations without tmux must have last activity within 30 days. Ambiguous cross-project names, unregistered/unverified live rows, warmups and infrastructure sessions are excluded. Registrations older than 30 days without tmux are outside get's scope too. This does not mean every registered agent. Each result includes scope with the project key, window, categories and omission policy. A project key may itself be a filesystem path and is deliberately exposed in scope; review it before connecting.
 
 For legacy instance mode, unset `ORRERY_MCP_PROJECT_KEY`. When version and roster report the same Mail instance ID, the adapter reads 30 days of history and tmux rows of any age. ID lookups require a unique registered agent. Unregistered tmux rows have no Mail agent ID and show an unknown observation state.
-
-Fresh exposes the entire roster of the Dashboard's Mail instance, including retired and unobserved agents. It is not filtered by project or recipient allowlist, nor by the legacy 30-day history cutoff. A leftover ORRERY_MCP_PROJECT_KEY is an error, not silently ignored. Scope states the instance-wide coverage. Results retain the 32-lowercase-hex mail_instance_id, positive numeric mail_agent_id, capabilities and observation state. Unobserved running remains null. Only running_only=true filters stopped and unobserved rows.
 
 ## Public fields
 
@@ -38,11 +36,11 @@ python3 -m orrery_chatgpt_mcp check
 python3 -m orrery_chatgpt_mcp serve
 ```
 
-For a fresh Dashboard, set `ORRERY_MCP_MODE=fresh`. For legacy instance mode and fresh mode, unset `ORRERY_MCP_PROJECT_KEY`. Review check's API, scope and counts. Serve validates compatibility before binding only 127.0.0.1. Stop that foreground process with Ctrl+C. There is no agent shutdown or Mail restart.
+For instance mode, unset `ORRERY_MCP_PROJECT_KEY`. Review check's API, scope and counts. Serve validates compatibility before binding only 127.0.0.1. Stop that foreground process with Ctrl+C. There is no agent shutdown or Mail restart.
 
 After updating telemetry, restart `serve` from the updated checkout.
 
-Here, read-only describes the MCP API: it exposes no ORRERY configuration changes, agent registration, spawning or Mail sending operations. In fresh mode, the existing Dashboard GET /api/agents path uses Mail's owner_transaction (write=True / BEGIN IMMEDIATE), not a database read-only transaction. This pre-existing path is unchanged; read-only does not promise zero database writes or the absence of a write lock.
+Here, read-only describes the MCP API: it exposes no ORRERY configuration changes, agent registration, spawning or Mail sending operations.
 
 The adapter defaults to **8792**. The cockpit defaults to 8791. An explicit `ORRERY_MCP_PORT` takes precedence. If the port is in use, choose another free port and use the same port in the pairing URL and the tunnel target.
 

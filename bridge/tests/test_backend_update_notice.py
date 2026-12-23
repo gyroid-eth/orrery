@@ -1,8 +1,13 @@
+import base64
+import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
+
+from test_prompt_composer import cockpit, terminal  # noqa: F401
 
 
 def test_backend_update_waits_once_reports_failure_and_reconnects():
@@ -282,3 +287,31 @@ eval(slice('const backendTabStateKey=', 'function reloadCockpit()')+
 """
     result = subprocess.run([node, "-e", script, str(html), case], capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize('kept, words', [
+    ("promptFiles.add([new File(['a,b'],'result.csv',{type:'text/csv'})])", 'attachment'),
+    ("""readerReply.add({agent:'ReviewFixture',role:'user',eventId:'old',
+        text:'Earlier message',isCurrent:()=>true})""", 'quote'),
+])
+def test_an_attachment_or_quote_holds_the_reload_until_it_is_gone(cockpit, kept, words):
+    js, wait, client = terminal(cockpit)
+    wait('readerReply!==null')
+    js("window.samePage=true;promptInput.value='Please check';saveDraft();noteBackendBoot('boot-1')")
+    js(kept)
+    js("noteBackendBoot('boot-2');noteBackendBoot('boot-2')")
+    time.sleep(.3)
+    assert js('window.samePage===true')
+    assert js("[backendUpdate.hidden,backendUpdate.dataset.state,backendUpdateText.textContent]") == [
+        False, 'waiting', f'Cockpit updated · reloads after you send or remove the {words}']
+    if shots := os.environ.get('ORRERY_SHOTS'):
+        shot = client.call('Page.captureScreenshot', format='png')
+        Path(shots, f'reload-held-{words}.png').write_bytes(base64.b64decode(shot['data']))
+    js("promptFiles.clear();readerReply.clear();noteBackendBoot('boot-2')")
+    wait('window.samePage===undefined')
+
+
+def test_a_text_draft_alone_reloads_at_once(cockpit):
+    js, wait, _ = terminal(cockpit)
+    js("window.samePage=true;promptInput.value='Text only';saveDraft();noteBackendBoot('boot-1');noteBackendBoot('boot-2')")
+    wait('window.samePage===undefined')

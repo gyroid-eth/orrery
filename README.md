@@ -180,7 +180,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 
 - **5 つのハーネスすべてで画面操作とブラウザーを途中切替（自動再起動で文脈を保持）**: エージェントの詳細から **Computer use**（`Off` / `View` / `Control`）と **Browser** を切り替えられます。自動で再起動され、検証済みの会話履歴を保ったまま戻ります（常駐ボットや Codex App など一部経路、および WSL2 上の Claude Code での ego lite 再開を除く）。
 - **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)（止めずにその場で切替）**: 簡単な確認は軽く、難所だけ深く考えたいときに、**エージェントを止めず（再起動なし）**に effort を上げ下げできます（Claude Code・Codex・Antigravity・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
-- **用途で選べる 3 種類のブラウザー**: Cookie を引き継がない一時プロファイルの **Temporary Chrome**、普段のブラウザーにつなぐ **My Browser**（macOS も Windows も Chrome・Brave・Edge）、エージェント専用の **ego lite** から選べます。Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser で使うブラウザー（Chrome・Brave・Edge）は Windows 側に入れます（Temporary Chrome のみ WSL2 側）。
+- **用途で選べる 3 種類のブラウザー**: Cookie を引き継がない一時プロファイルの **Temporary**（Chrome・Chromium・Brave・Edge・Vivaldi）、普段のブラウザーにつなぐ **My Browser**（macOS も Windows も Chrome・Brave・Edge）、エージェント専用の **ego lite** から選べます。Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser で使うブラウザー（Chrome・Brave・Edge）は Windows 側に入れます（Temporary のみ WSL2 側）。
 
 ![権限の変更を確認すると、同じノードに Restarting と表示され、再開すると役割名に戻る](docs/images/guides/mini-graph-restart.gif)
 

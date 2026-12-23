@@ -42,9 +42,9 @@ ORRERY を入れたあとに、**Cua Driver** と **ego lite** を用意して�
 | Cua Driver | Windows（WSL の中には入れない） |
 | ego lite | Windows（WSL の中には入れない） |
 | My Browser に使うブラウザー | Windows のふだんのブラウザー（Chrome・Brave・Edge） |
-| Temporary Chrome に使う Chrome | WSL の中（Linux 版の Chrome か Chromium） |
+| Temporary に使うブラウザー | WSL の中（Linux 版のChrome・Chromium・Brave・Edge・Vivaldiのどれか） |
 
-ORRERY と agent は WSL の中で動き、Windows の Cua Driver・ego lite・My Browser で使うブラウザーを WSL から呼び出します。Temporary Chrome を使う場合は、NEW AGENT の Browser に出る案内または [WSL の Temporary Chrome の入れ方](delegation.md#dshhermes-の既定ブラウザー) に従って WSL の中に入れます。
+ORRERY と agent は WSL の中で動き、Windows の Cua Driver・ego lite・My Browser で使うブラウザーを WSL から呼び出します。Temporary を使う場合は、NEW AGENT の Browser に出る案内または [WSL の Temporary に使うブラウザーの入れ方](delegation.md#dshhermes-の既定ブラウザー) に従って WSL の中に入れます。
 
 ### 1. Cua Driver を Windows 側に入れて daemon を動かす
 

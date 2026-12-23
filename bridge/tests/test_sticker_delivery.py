@@ -16,6 +16,8 @@ BRIDGE = Path(__file__).resolve().parents[1]
 if str(BRIDGE) not in sys.path:
     sys.path.insert(0, str(BRIDGE))
 
+from test_conversation_review_regressions import cockpit  # noqa: E402,F401
+
 
 @pytest.fixture(autouse=True)
 def isolated_mail(monkeypatch):
@@ -1036,3 +1038,22 @@ async function fetch(url,opts){
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
     subprocess.run(["node", "-e", script], check=True, timeout=10)
+
+
+def test_a_refused_registration_is_tried_once_more_with_a_fresh_token(cockpit):
+    js, wait, *_ = cockpit
+    wait("typeof registerStickerMain==='function'&&typeof handle==='function'")
+    js("""clearTimeout(reconnectTimer);scheduleReconnect=()=>{};window.sent=[];window.tokens=0;
+      window.fake=()=>({readyState:WebSocket.OPEN,send(raw){sent.push(JSON.parse(raw));},close(){}});
+      appInvoke=()=>async name=>name==='sticker_registration_token'?{boot:'boot-1',token:'token-'+(++tokens)}:null;
+      socket=fake();void registerStickerMain(socket);""")
+    wait('sent.length===1')
+    js("handle({type:'sticker-register-rejected',reason:'invalid'})")
+    wait('sent.length===2')
+    assert js('sent.map(m=>[m.type,m.token])') == [['sticker-register', 'token-1'], ['sticker-register', 'token-2']]
+    # A backend that keeps refusing is not asked again on this connection.
+    js("handle({type:'sticker-register-rejected',reason:'invalid'})")
+    time.sleep(.2)
+    assert js('sent.length') == 2
+    js("socket=fake();handle({type:'sticker-register-rejected',reason:'invalid'})")
+    wait('sent.length===3')

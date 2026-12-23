@@ -45,9 +45,9 @@ cockpitはターミナルを並べて操作する画面、Telemetryはagentの�
 
 **キーを保存・参照せずに使うLocal構成は、現在のORRERYでは非対応です。** 両harnessともOSに保存したキーへの参照が必要です。キー不要のサーバーへ仮のキーを設定して済ませず、対応する認証付きの接続先を用意してから、このガイドへ進んでください。
 
-**動作確認の範囲：** API起動はmacOSとLinux/Ubuntu WSLの通常の接続方式（`legacy` mode。`global` mode ではない方）に実装されています。WindowsネイティブのAPI起動は対象外です。実Ubuntu WSLでは、OpenCode Go×dshについてSecret Service参照と実キーを用いた子の起動、作業実行、ORRERY Mailの往復、終了までを確認済みです。残りの組合せ（OpenCode Go×Hermes、DeepSeek×dsh/Hermes、Local×dsh/Hermes）については、標準設定例からの新規導入・実接続・Mail往復・終了/再開の通し確認は未確認です。WSLでは引き続き、鍵束・表示・サービスの同ユーザー接続をOS側で準備する必要があります。候補が表示されることと、キー保存・実接続・Mail・終了/再開が成功することは別です。
+**動作確認の範囲：** API起動はmacOSとLinux/Ubuntu WSLの通常の接続方式に実装されています。WindowsネイティブのAPI起動は対象外です。実Ubuntu WSLでは、OpenCode Go×dshについてSecret Service参照と実キーを用いた子の起動、作業実行、ORRERY Mailの往復、終了までを確認済みです。残りの組合せ（OpenCode Go×Hermes、DeepSeek×dsh/Hermes、Local×dsh/Hermes）については、標準設定例からの新規導入・実接続・Mail往復・終了/再開の通し確認は未確認です。WSLでは引き続き、鍵束・表示・サービスの同ユーザー接続をOS側で準備する必要があります。候補が表示されることと、キー保存・実接続・Mail・終了/再開が成功することは別です。
 
-Claude Code/Codexの既存ログインとは別の設定です。API起動は現在、ORRERY Mailに通常の接続方式を使う[対応組合せ](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md)に限られます。`global` modeは別のMail接続方式で、このガイドの対象外です。どちらか不明ならagentに確認し、設定を無断で切り替えないでください。
+Claude Code/Codexの既存ログインとは別の設定です。API起動は現在、ORRERY Mailに通常の接続方式を使う[対応組合せ](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/managed-catalog.md)に限られます。
 
 ## 2. dsh・Hermesを追加する
 

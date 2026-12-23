@@ -47,7 +47,7 @@ Retry detection requires an unambiguous overlap with the previous stop's history
 
 Parentless sessions get a marker alone. Unverified parents or owner credentials retain the marker. If a send times out with an uncertain acceptance, it is not retried: `delivery_unknown` / `MAIL UNCONFIRMED` remains visible. During transport failures this prioritizes avoiding duplicates over guaranteeing delivery.
 
-Only the confirmed Codex capacity message is supported, either bare or with remote compaction's `Error running remote compact task: ` prefix. Unknown prefixes and other compaction errors are excluded. Historical/quoted errors, busy or approval screens, and unknown provider errors do not trigger a notice. Codex App, headless, and **global mode are not supported yet**.
+Only the confirmed Codex capacity message is supported, either bare or with remote compaction's `Error running remote compact task: ` prefix. Unknown prefixes and other compaction errors are excluded. Historical/quoted errors, busy or approval screens, and unknown provider errors do not trigger a notice. Codex App and headless agents are not supported yet.
 
 Detection also handles Codex's own line wrapping of the fixed error text. A single newline is allowed only between its known words; blank lines and unrelated output are never joined.
 
@@ -160,7 +160,7 @@ The detail panel displays the backend's `resume_capability`. When a finished Cla
 - terminal open / focus
 - two-step-confirmation EXIT for a running agent; `/api/exit` itself also accepts finished agents
 - KILL / soft retirement for finished / gone agents with no attached tmux client
-- the `effort` row of a running agent: move the slider to change its reasoning effort without stopping it; the next request uses the new value. This works for Claude Code, Codex, Antigravity, dsh, and Hermes, but not in fresh / global mode. A model with no selectable effort shows `This model has no selectable effort.`, and a launch that cannot change it shows `This harness uses its launch effort only.` See [Change reasoning effort while running](usage.md#change-reasoning-effort-while-running) for how each harness applies it
+- the `effort` row of a running agent: move the slider to change its reasoning effort without stopping it; the next request uses the new value. This works for Claude Code, Codex, Antigravity, dsh, and Hermes. A model with no selectable effort shows `This model has no selectable effort.`, and a launch that cannot change it shows `This harness uses its launch effort only.` See [Change reasoning effort while running](usage.md#change-reasoning-effort-while-running) for how each harness applies it
 
 KILL eligibility is not based only on frontend appearance; the server rechecks the `build_agents()` category. The UI hides KILL for a session with an attached client, and even a direct API call gets a hard `refusing to kill (detach first)` refusal.
 
@@ -302,7 +302,7 @@ Scientist-rail `available` means that at least one pairing with the 134 adjectiv
 - DeepSeek / Local show Model and Harness (dsh / Hermes) choices from the configured catalog. Select a model, then an available harness; unavailable choices are disabled and labeled “Coming soon”. Helper and Effort follow that model and harness's capabilities. See the [setup guide](telemetry-install.md) and [API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md).
 - DeepSeek, Local, and OpenCode Go models can also use the effort levels declared in the connection settings (manifest): `efforts` / `default_effort`, or `model_efforts` / `model_effort_defaults` per model. A level that is not declared is refused before it reaches the server. Without a choice, the harness default applies
 - Choosing dsh shows **dsh approvals**. **Workspace** (the default) asks before going outside the workspace. **Auto review** (experimental) starts when you run `/permission auto` in dsh; the review adds model requests, and approved tools run outside the dsh sandbox. **Full access** removes the dsh sandbox and approval prompts, so tools run with your OS user permissions (the screen shows a warning). A managed resume restores the choice
-- Choosing Hermes shows **Hermes permissions**. **Use setting** (the default) follows `AGENTSTACK_CHILD_SANDBOX` for a parented child and Hermes's own default for a standalone one. **Workspace** keeps Hermes's workspace terminal backend and its normal approvals. **Full access** uses the local terminal, so tools run with your OS user permissions. The choice is saved and kept on resume. Fresh mode does not show it
+- Choosing Hermes shows **Hermes permissions**. **Use setting** (the default) follows `AGENTSTACK_CHILD_SANDBOX` for a parented child and Hermes's own default for a standalone one. **Workspace** keeps Hermes's workspace terminal backend and its normal approvals. **Full access** uses the local terminal, so tools run with your OS user permissions. The choice is saved and kept on resume
 
 The server uses the provider / model / effort allowlist for both catalog and validation.
 
@@ -326,7 +326,7 @@ In the ORRERY folder picker, the breadcrumbs set the scope for a name search. Wi
 
 ### Browser
 
-**Browser** lists only the choices this launch can use (Use default, Off, Temporary Chrome, My Browser, ego lite). **Browser Settings ↗** on the right opens the settings.
+**Browser** lists only the choices this launch can use (Use default, Off, Temporary, My Browser, ego lite). **Browser Settings ↗** on the right opens the settings.
 
 - **My Browser** (followed by the browser's name): connects through DevTools MCP to the everyday browser chosen under Browser in Settings (Chrome by default; Brave and Edge are also available). It works in normal operation on macOS and WSL2. A person allows the connection in the browser. A resumed conversation uses the browser chosen at launch
 - **ego lite · No sign-in** / **ego lite · Sign in**: uses the public or sign-in profile registered under **ego lite profiles** in Settings. Before the launch, the launcher checks that the profile exists in the running ego lite and does not start without it. When ego lite cannot be used, one line under Browser gives the reason. See [ego lite for children on WSL2](launchers.md#ego-lite-for-children-on-wsl2) for the WSL2 conditions
@@ -456,59 +456,3 @@ The public [agentstack-demo.pages.dev](https://agentstack-demo.pages.dev/) runs 
 - [API reference](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md)
 - [Configuration](telemetry-configuration.md)
 - [Troubleshooting](telemetry-troubleshooting.md)
-
-<a id="global-mail-view"></a>
-## Mail in isolated global mode
-
-Legacy mode remains the default. The global dashboard requires an isolated global server and operator capability. Follow [unlock and Lock](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.en.md#operator-ui-access); never paste an agent owner token. The page checks its screen capability.
-
-Choose a numeric identity in `View as`, then open a NETWORK edge. Mail visible to that viewpoint appears in the existing right drawer. Replies link by `reply_to` message ID; indentation stays bounded even for long chains. Bodies are literal text, never executable HTML. Unavailable earlier Mail gets a short notice without exposing hidden IDs, bodies or recipients. `Load more visible mail` passes through the server’s keyset cursor.
-
-Save `?view=net&view_as_agent_id=ID&message_id=ID`. Old numeric `thread_id` links resolve a visible origin. Old labels retain separate source groups, never inferred replies or subject joins. Conflicting old/new IDs are refused.
-
-Old instructions produce a short English notice with `Details: English / 日本語`. Cleanup only copies a command; nothing is deleted automatically. Dismiss hides that exact finding for this page session. Settings still shows it; changes to path, block hash, version or state bring it back. Findings refresh every 60 seconds and on explicit inspection. Embedded pages defer the notice to their host. See [legacy block migration](instruction-migration.md#legacy-blocks). Session-start candidate observations do not prove what instructions the running session loaded.
-
-MAIL shows delivery `signal.status`, separately from server readiness. A red delivery state does not disable requests the server can accept. The roster does not infer process activity; unverified session activity is shown as unavailable.
-
-NEW AGENT uses fixed client slots. Existing names offer resume of the same identity without issuing credentials. Missing configuration or trust returns an explicit operator action. Recent work folders retain ten entries and consume the old scalar once. Work folders are not Mail scopes. The browser uses existing `AGENTSTACK_SPAWN_ROOTS`; deliverables use only explicit `AGENTSTACK_DELIVERABLE_ROOTS`. Unset deliverable roots yield an empty result, with no cwd/project fallback.
-
-Legacy screens and routes are retained. Cockpit’s global bridge and right-pane integration follow separately. A new dashboard with an old cockpit keeps the cockpit’s legacy display and does not infer global screen capabilities.
-
-Registration recovery buttons follow status `next_operations`: replay/finalize/configure continue the same slot and intent; Resume is for an existing launch. Registration replay and abandon compare the displayed pending digest. Lock aborts in-flight fetches and invalidates delayed bodies and tab capability handoffs. A fresh tab accepts only its matching request within 500ms; after Lock it requires explicit Unlock. If browser storage is denied, `BROWSER_SESSION_STORAGE_UNAVAILABLE` indicates memory-only access and reload requires input again.
-
-Instruction checks select local contexts by identity, then verify only matching slots. The slot's `wrapper_root` is the sole installation provenance. Agents without a proven Claude/Codex provider slot show `PROVIDER_HOME_UNPROVEN` in Settings only, without repeated conversation notices. Copied cleanup commands explicitly carry the same HOME, provider HOME and installation environment used for detection; never remove a block by dropping those assignments.
-
-Lock also resets drawer participants, count and accessibility state. The configure-provider button is available only for instruction block setup. Codex trust approval and daemon execution configuration link to the English/Japanese CLI steps; an absent profile is reported as `PERSISTENT_EXECUTION_REQUIRED`.
-
-<a id="global-runtime-observation"></a>
-### Activity in the global network
-
-When `global_runtime_observation=1` is advertised, the network reads working / waiting, context use and parent/child colours from existing private client roots and owner verification through the management socket. Legacy rendering and default installation remain unchanged. Observation never registers agents, creates files or opens Mail SQLite directly.
-
-Readers take the existing operation mutex with a shared nonblocking lock. A busy writer, mismatched owner/generation/binding or uncertain PID/start/pane proof makes only that agent `ACTIVITY UNKNOWN`. The entire request has a five-second deadline. The volatile pane cache lasts at most 4.5 seconds and is invalidated by owner, binding or live-slot changes. Concurrent live sessions show `MULTIPLE SESSIONS`, without merging activity or context. Ended history does not hide a current session.
-
-Codex App snapshots and Desktop session metadata do not prove that the provider is currently alive. App activity and context remain **unknown / null**. Bridge, wake and snapshot writers are unchanged. Parent relationships use existing typed child-state and verified owners, never names or Mail traffic.
-
-Shared browser controllers own capability, Lock, Mail display and registration recovery. Lock invalidates outstanding requests and image object URLs. Extensions granted access to the page can read sessionStorage: use a trusted browser profile. Lock clears the page session, rather than revoking the server capability.
-
-NETWORK shows the same activity without a Mail viewpoint. Confirmed absence is NOT RUNNING; unavailable evidence is ACTIVITY UNKNOWN. Parent/child colours describe direct relationships, so a retired ancestor does not hide a grandchild’s direct parent.
-
-<a id="global-runtime-proof"></a>
-### Checking supported capabilities
-
-Prepare an isolated server/dashboard in a temporary HOME, then explicitly configure the existing [operator capability](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.en.md#operator-ui-access):
-
-```sh
-AGENTSTACK_HOME="$TEST_HOME/agentstack" \
-AGENTSTACK_GLOBAL_SERVER_CONFIG="$TEST_CONFIG" \
-ORRERY_DASHBOARD_URL="http://127.0.0.1:$TEST_PORT" \
-agentstack-http-operator probe --service telemetry
-```
-
-The capability is read internally and never placed in arguments, URLs or output. Inspect `binding`, `telemetry_api` and `capabilities`. With 6r alone, `cockpit_ready=false` and `cutover_ready=false` are expected. After cockpit integration, use `--service cockpit` with its existing `PORT` environment variable. No persisted cockpit port file or configuration key is added. PR7 activation is a separate gate; a successful probe does not activate global mode.
-
-Verification uses synthetic work / wait, context 0 / 42 / 100, standalone, parent/child, multiple sessions, a busy writer and App unknown. No real provider binary is required. Actual PID/start/tmux proof uses a dedicated test socket, never the live dashboard, Mail or tmux.
-
-Use `127.0.0.1` for the probe origin, matching the CLI default and these examples. `localhost` is a different Origin and is not interchangeable. The probe never uses environment HTTP proxies.
-
-If observation alone fails, that refresh falls back to `ACTIVITY UNKNOWN` for all agents; Unlock, Mail, and registration remain available. Authentication refusal (403) still locks the page. Each observation HTTP request enumerates the roster and client roots once and reuses them for IDs and parent checks. More than 200 IDs requires another enumeration per request. There is no persistent cache, and the 15-second refresh interval is unchanged.

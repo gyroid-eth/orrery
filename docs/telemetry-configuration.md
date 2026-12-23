@@ -18,37 +18,6 @@
 
 macOS の dashboard は `~/.agentstack/dashboard/agentctl.sh restart` でも、起動時に選ばれた mode/config を `start` と同じ処理で plist に描画して job を再設置します。設定に変化が無くても再設置します。supervised-background の再起動手順は従来どおりです。
 
-## 明示freshの設定（切替準備）
-
-以下はlegacyのDB/project設定とは別の入口です。正確な順序と本人の段は[fresh手順](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.md)を使います。既定modeは維持し、値を推測して有効化しません。
-
-| 設定 | 明示freshでの用途 |
-|---|---|
-| `AGENTSTACK_RUNTIME_MODE=fresh` | 起動するprocessだけをfreshへ固定 |
-| `AGENTSTACK_FRESH_CLIENT_CONTEXT` | prepareで返された正確な保護context。旧`AGENTSTACK_CLIENT_CONFIG`/`AGENTSTACK_GLOBAL_SERVER_CONFIG`と併用しない |
-| `AGENTSTACK_HOME` / `AGENTSTACK_PYTHON` | 対応する配布先とMail moduleを使える承認済みinterpreter |
-| `AGENTSTACK_FRESH_DASHBOARD_SOCKET` | dashboardの自動子起動用に準備・確認した私有tmux socket |
-| `AGENTSTACK_SPAWN_ROOTS` / `AGENTSTACK_SPAWN_DIRS` | 許可する作業folder。managed manifest/provider binaryは既存の明示設定を使う |
-
-Cockpitは同host/UID・同contextに加え、health由来の`ORRERY_FRESH_MAIL_INSTANCE_ID`と固定`ORRERY_DASHBOARD_URL`を使います。dashboardのprivate host IPCが先に必要です。新daemonは作りません。準備済みのcontext/socketを明示したinstallerは、同じconfig/Iと参照pathだけをenv.sh・manifest・dashboardサービスへ保存し、通常updateでも選択を保持します。watcherは本人contextのkeyを除去して同configを使います。Mailは既存の所有runner/lockを使うfresh CLIへ接続します。未準備のroot作成・登録・資格移行やhook trustは行いません。指定Pythonには対応Mail moduleが必要です。稼働Mailの既定keepは所有とhealthの両確認が必要で、freshの明示--update-mailは所有Mailを正常停止してから再実行します。通常起動の実環境受入は別段です。再起動・DB復旧は[fresh手順の停止復旧](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.md#8-失敗したら手順で戻す)へ。
-
-### 準備済みfreshを通常起動へ保存する
-
-[fresh手順](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.md)で既に確認した同じPython/配布先/context/socketを使います。source checkoutでdry-runを読み、本人在席の導入判断後に同じ引数から`--dry-run`だけを外します。新規登録・資格移行・trust承認は行いません。保存後の通常再更新は選択を保持し、Mail/dashboardの停止・再開は同じ配布先の`agentstack-mailctl`/`dashboard/agentctl.sh`を使います。稼働fresh Mailの明示更新は、所有Mailを正常停止してから行います。
-
-```sh
-orrery_source='/absolute/path/to/orrery-telemetry-source'
-orrery_python='/absolute/path/to/approved/python-with-matching-mail'
-orrery_install='/absolute/path/to/matching/orrery-install'
-orrery_context='/absolute/path/to/prepared/context.json'
-orrery_socket='/absolute/path/to/verified-private-tmux.sock'
-env AGENTSTACK_RUNTIME_MODE=fresh AGENTSTACK_CLIENT_CONFIG= AGENTSTACK_GLOBAL_SERVER_CONFIG= \
-  AGENTSTACK_HOME="$orrery_install" AGENTSTACK_PYTHON="$orrery_python" \
-  AGENTSTACK_FRESH_CLIENT_CONTEXT="$orrery_context" \
-  AGENTSTACK_FRESH_DASHBOARD_SOCKET="$orrery_socket" \
-  "$orrery_source/scripts/install.sh" --dry-run
-```
-
 ## Dashboard service の log と再起動
 
 | 環境変数 | 既定値 | 用途 |
@@ -86,7 +55,7 @@ installer はこれらの値を保存し、通常の更新で引き継ぎます�
 | `AGENTSTACK_PORTRAITS_DIR` | 未設定 | private PNG overlay directory |
 | `AGENTSTACK_CUSTOM_PORTRAITS` | 未設定 | agent name → portrait key JSON |
 | `AGENTSTACK_SPAWN_SCRIPT` | `$AGENTSTACK_HOOKS_DIR/spawn_child.sh` | NEW AGENT launcher |
-| `AGENTSTACK_SPAWN_DIRS` | `[project key, "~"]`（fresh mode では `~`） | `:` 区切りの spawn directory preset |
+| `AGENTSTACK_SPAWN_DIRS` | `[project key, "~"]` | `:` 区切りの spawn directory preset |
 | `AGENTSTACK_SPAWN_ROOTS` | `$HOME` | `:` 区切りの directory typeahead 許可 root |
 | `AGENTSTACK_CLAUDE_MODELS` | 未設定 | `,` 区切りの dashboard Claude model 明示 override |
 | `AGENTSTACK_CODEX_MODELS` | `unset` | `,` 区切りの dashboard Codex model allow-list |
@@ -128,7 +97,7 @@ origin にパス・認証情報・query・fragment・wildcard は書けません
 
 `AGENTSTACK_BIND_HOST=0.0.0.0`、実 interface、`Forwarded` / `X-Forwarded-*` から許可先を推測しません。HTTPS を proxy で終端する場合も、利用する HTTPS origin を明示し、upstream の `Host` と browser の `Origin` がその同じ origin に対応するようにしてください。別途許可した origin でも、異なる `Host` の POST は通りません。
 
-これは認証機能ではありません。dashboard にはログインがなく、許可した Host を送れる相手は操作できます。公開範囲は信頼できる LAN / VPN に限定してください。isolated global mode の capability 認証と公開 static resource の扱いは変わりません。
+これは認証機能ではありません。dashboard にはログインがなく、許可した Host を送れる相手は操作できます。公開範囲は信頼できる LAN / VPN に限定してください。
 
 ## Project key がない場合（主に古い方式・project scope）
 
@@ -293,7 +262,7 @@ cutover 前に作業を完了するか active reservation を解放してくだ�
 | `AGENTSTACK_CODEX_BIN` | install 時に operator の shell で解決した、`--version` に答える `codex`（WSL では `/mnt/<drive>/` 配下の Windows 版を除く。`--codex-bin` で明示可） | Codex CLI。dashboard は launchd / systemd の最小 PATH で動くので、nvm / nodebrew / `~/.npm-global` の codex はこの値で届く |
 | `AGENTSTACK_CODEX_MODEL` | launcher / bootstrap の既定 | Codex 登録 model |
 | `AGENTSTACK_CODEX_SANDBOX` | `workspace-write` | `agent-start-codex` と親なしの Codex の sandbox。従来の dashboard 経路は `workspace-write` と `danger-full-access` を選べる。従来の `agent-start-codex` は `read-only` も指定可。親付きの子は `AGENTSTACK_CHILD_SANDBOX` を使う |
-| `AGENTSTACK_CODEX_APPROVAL` | `on-request` | `agent-start-codex` と明示 fresh 経路の Codex の `--ask-for-approval`。従来の子の起動と再開には `AGENTSTACK_CODEX_CHILD_APPROVAL` が適用される |
+| `AGENTSTACK_CODEX_APPROVAL` | `on-request` | `agent-start-codex` の `--ask-for-approval`。従来の子の起動と再開には `AGENTSTACK_CODEX_CHILD_APPROVAL` が適用される |
 | `AGENTSTACK_VAULT` | 未設定 | Codex へ追加する writable `--add-dir` |
 | `AGENTSTACK_MCP_URL` | `http://127.0.0.1:18765/mcp` | registration / hook endpoint |
 | `AGENTSTACK_CONTACT_POLICY` | `open` | 登録後の contact policy。`skip` で server default |
@@ -312,7 +281,7 @@ namespace を使います。この分離は namespace の選択を変えず、in
 
 `AGENTSTACK_TCC_DIRS` は空白を含む path も保持できる `:` 区切りが正本です。colon を含まない旧 whitespace 区切りも legacy compatibility として解釈します。
 
-従来の親なし Codex で Full Access を使うには、`~/.agentstack/env.sh` に `export AGENTSTACK_CODEX_SANDBOX=danger-full-access` を設定します。通常の再インストールでもこの値を引き継ぎ、従来の親なし起動・再開では承認が `never` になります。明示 fresh 経路で親なし Codex を Full Access にするには、起動プロセスの環境に `AGENTSTACK_CODEX_SANDBOX=danger-full-access` を渡します。明示 fresh の承認は `AGENTSTACK_CODEX_APPROVAL`（既定 `on-request`）で決まります。Full Access では OS が許す場所への書き込みや削除、認証済みのリモートへの `git push` が可能になります。
+従来の親なし Codex で Full Access を使うには、`~/.agentstack/env.sh` に `export AGENTSTACK_CODEX_SANDBOX=danger-full-access` を設定します。通常の再インストールでもこの値を引き継ぎ、従来の親なし起動・再開では承認が `never` になります。Full Access では OS が許す場所への書き込みや削除、認証済みのリモートへの `git push` が可能になります。
 
 `AGENTSTACK_RESERVED_IDENTITY`、proxy token path、child token などは spawner が session ごとに設定する内部値です。top-level launcher へ手動で設定しないでください。
 
@@ -339,7 +308,7 @@ namespace を使います。この分離は namespace の選択を変えず、in
 | `AGENTSTACK_CHILD_RESUME_RETENTION_DAYS` | `30` | 正常終了した Claude / Codex child の再開用 state / credential を保持する日数。installer の `--child-resume-retention-days DAYS` で永続化。`0` は従来どおり cleanup 時に全削除 |
 | `AGENTSTACK_WSL_ANCHOR` | `1` | WSL の従来モード用。agent の稼働・起動中や dashboard の表示中に隠れた `wsl.exe` で保持し、無活動が60秒続くと手放す。Windows の設定は読み取りのみ。 `0` で無効。installer の `--no-wsl-anchor` / `--wsl-anchor` で永続化 |
 
-子の sandbox 設定は、新規起動と対応する再開で新しいプロセスに適用されます。従来の起動は環境の `AGENTSTACK_CHILD_SANDBOX`、インストール済みの `env.sh` の保存値、既定の `off` の順で参照します。明示 fresh の親付き Codex は起動プロセスの環境から `AGENTSTACK_CHILD_SANDBOX` を読み、未設定なら `off` を使います。`off` ではコマンドは OS ユーザーの権限で実行されます。Mail の登録、ファイル予約の確認、provider の承認ルールは引き続き適用されます。
+子の sandbox 設定は、新規起動と対応する再開で新しいプロセスに適用されます。従来の起動は環境の `AGENTSTACK_CHILD_SANDBOX`、インストール済みの `env.sh` の保存値、既定の `off` の順で参照します。`off` ではコマンドは OS ユーザーの権限で実行されます。Mail の登録、ファイル予約の確認、provider の承認ルールは引き続き適用されます。
 
 | Provider | `off`（既定） | `on` |
 | --- | --- | --- |
@@ -349,7 +318,7 @@ namespace を使います。この分離は namespace の選択を変えず、in
 | dsh | `AGENTSTACK_CHILD_SANDBOX` 非参照。既定は `workspace-write` | `AGENTSTACK_CHILD_SANDBOX` 非参照。既定は `workspace-write` |
 | Hermes | local terminal backend を使う | Hermes 側の terminal backend に従う。隔離には Docker などの backend の設定が必要 |
 
-従来の親付き Codex の起動・再開では、どちらの sandbox 設定でも `AGENTSTACK_CODEX_CHILD_APPROVAL` を使います。明示 fresh の親付き Codex は起動プロセスの `AGENTSTACK_CODEX_APPROVAL` を使います。[起動・再開経路ごとの承認設定](launchers.md#codex-固有の起動)
+従来の親付き Codex の起動・再開では、どちらの sandbox 設定でも `AGENTSTACK_CODEX_CHILD_APPROVAL` を使います。[起動・再開経路ごとの承認設定](launchers.md#codex-固有の起動)
 
 従来の Codex child が `workspace-write` を使うときは、project、`AGENTSTACK_SPAWN_DIRS` / `AGENTSTACK_SPAWN_ROOTS`、install dir、`AGENTSTACK_WORKTREE_ROOT`、`~/.claude`、`~/.codex`、child 専用 `CODEX_HOME`、`AGENTSTACK_CODEX_ADD_DIRS` など、実在するディレクトリを追加の書き込み先として渡します。dashboard service の設定値は installer に渡してください。config overlay は macOS と Linux（WSL2 を含む）で `spawn_child.sh` を経由して適用されます。
 

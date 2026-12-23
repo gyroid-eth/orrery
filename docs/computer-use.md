@@ -17,7 +17,7 @@ macOS および legacy モードの WSL2 の dashboard の NEW AGENT では、Cl
 | View | アプリ・窓の一覧と画面状態の読み取り |
 | Control | View に加え、クリック・入力などの操作 |
 
-cockpit とスマホの NEW AGENT では、**Browser** から、利用できる Off・Temporary Chrome・My Browser・ego lite を別に選びます。Temporary Chrome は一時プロファイル、My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使います。ego lite は、ログインしない公開用 profile か、ログイン用 profile を選んで使います。profile は **Settings → Browser** の **ego lite profiles** で登録します。ego lite は、macOS では ego lite の CLI を入れます。WSL2 では Windows 側に ego lite を入れ、WSL interop を有効にします（[WSL2 の子で ego lite を使う](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/launchers.md#wsl2-の子で-ego-lite-を使う)）。使えないときは NEW AGENT に理由が 1 行出ます。ブラウザー側で接続許可を求められたら、人がブラウザー上で応答します。[ブラウザーの準備と許可](delegation.md#ブラウザーと-computer-use-何が届くか人がやること)
+cockpit とスマホの NEW AGENT では、**Browser** から、利用できる Off・Temporary・My Browser・ego lite を別に選びます。Temporary は一時プロファイル、My Browser は **Settings → Browser** で選んだ普段のブラウザー（Chrome・Brave・Edge）を使います。ego lite は、ログインしない公開用 profile か、ログイン用 profile を選んで使います。profile は **Settings → Browser** の **ego lite profiles** で登録します。ego lite は、macOS では ego lite の CLI を入れます。WSL2 では Windows 側に ego lite を入れ、WSL interop を有効にします（[WSL2 の子で ego lite を使う](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/launchers.md#wsl2-の子で-ego-lite-を使う)）。使えないときは NEW AGENT に理由が 1 行出ます。ブラウザー側で接続許可を求められたら、人がブラウザー上で応答します。[ブラウザーの準備と許可](delegation.md#ブラウザーと-computer-use-何が届くか人がやること)
 
 macOS では親の欄を空にして Antigravity を起動できます。この起動でも Computer use と、対応画面での Browser を選べます。Git が必要なのは Isolation を選ぶ場合です。Antigravity の画面の道具は、選択した段に応じて、そのセッションだけ個別に許可されます。既存の Ask・Deny が優先されます。有効なグローバル Chrome MCP があると Browser の選択肢は表示されません。[Antigravity の導入と起動](antigravity.md#dashboard-new-agent)
 
@@ -40,7 +40,7 @@ Claude を会話だけで再開するときも、`/api/jump` に同じ `tools` �
 
 1. [配布元の Cua Driver 0.55.0](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.55.0) から対象 OS の artifact を選び、配布元の SHA256 と署名を照合します。
 2. OS に応じてユーザーの対話セッションを準備します。
-3. Operator capability は install が作ります。install の最後に作れなかったと表示されたときだけ、`agentstack-http-operator configure` を手で実行します。すでに作成済みならその値を使います。 [operator の設定](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.md#operator-ui-access)
+3. Operator capability は install が作ります。install の最後に作れなかったと表示されたときだけ、`agentstack-http-operator configure` を手で実行します。すでに作成済みならその値を使います。
 4. Relay を実行する Python で `python -I -m agentstack_mail.screen_mcp --help` が通ることを確認します。必要なら `AGENTSTACK_SCREEN_PYTHON` に対象の Python の絶対パスを指定します。dashboard から起動・resume する場合は dashboard の実行環境に設定を渡します。
 
 | OS | 上流の起動と前提 |

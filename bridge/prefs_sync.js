@@ -13,6 +13,8 @@
  *   others : GET every few seconds; a key that changed elsewhere is written
  *            to localStorage and announced as `oc:prefs-changed` so the live
  *            appliers (mini view, theme, font) can pick it up without a reload
+ *   retry  : a change stays listed in localStorage until the backend has it;
+ *            until then no GET overwrites it, and each poll sends it again
  *
  * Drafts, histories and caches are deliberately not synced: they are per
  * window by nature. The backend enforces the same whitelist.
@@ -33,7 +35,14 @@
   var store;
   try{store=window.localStorage;store.getItem('oc-prefs-probe');}catch(_){return;} /* storage blocked: nothing to sync */
   var rawSet=Storage.prototype.setItem,rawRemove=Storage.prototype.removeItem;
-  var rev=null,pending={},flushTimer=null,applying=false,inflight=Promise.resolve(null);
+  var UNSENT='oc-prefs-unsent';
+  var rev=null,flushTimer=null,applying=false,inflight=Promise.resolve(null);
+  function unsent(){
+    try{var keys=JSON.parse(store.getItem(UNSENT)||'[]');return Array.isArray(keys)?keys.filter(synced):[];}catch(_){return [];}
+  }
+  function setUnsent(keys){
+    try{if(keys.length)rawSet.call(store,UNSENT,JSON.stringify(keys));else rawRemove.call(store,UNSENT);}catch(_){/* storage full */}
+  }
 
   function request(method,body,sync,done){
     var xhr=new XMLHttpRequest();
@@ -53,14 +62,20 @@
 
   function applyRemote(data,announce){
     if(!data||typeof data.prefs!=='object'||data.prefs===null)return;
-    var changed=[];
+    var changed=[],waiting=unsent();
     applying=true;
     try{
       Object.keys(data.prefs).forEach(function(key){
-        if(!synced(key))return;
+        if(!synced(key)||waiting.indexOf(key)>=0)return;
         var value=data.prefs[key];
         if(typeof value!=='string')return;
         if(store.getItem(key)!==value){rawSet.call(store,key,value);changed.push(key);}
+      });
+      /* Named by the backend, never guessed from a missing key: a lost prefs
+         file must not reset every window. */
+      (Array.isArray(data.removed)?data.removed:[]).forEach(function(key){
+        if(!synced(key)||waiting.indexOf(key)>=0||store.getItem(key)===null)return;
+        rawRemove.call(store,key);changed.push(key);
       });
     }finally{applying=false;}
     rev=data.rev;
@@ -84,31 +99,40 @@
   function flush(){
     if(flushTimer)clearTimeout(flushTimer);
     flushTimer=null;
-    var batch=pending;pending={};
-    if(!Object.keys(batch).length)return inflight;
-    var set={},remove=[];
-    Object.keys(batch).forEach(function(key){
-      if(batch[key]===null)remove.push(key);else set[key]=batch[key];
-    });
-    inflight=inflight.then(function(){return new Promise(function(resolve){
-      request('PUT',{set:set,remove:remove},false,function(data){if(data)rev=data.rev;resolve(data);});
+    if(!unsent().length)return inflight;
+    inflight=inflight.then(function(last){return new Promise(function(resolve){
+      var set={},remove=[],sent={};
+      unsent().forEach(function(key){
+        var value=sent[key]=store.getItem(key);
+        if(value===null)remove.push(key);else set[key]=value;
+      });
+      if(!Object.keys(sent).length)return resolve(last); // the save before this one took them all
+      request('PUT',{set:set,remove:remove},false,function(data){
+        if(data){
+          rev=data.rev;
+          // A value changed while this was on its way is still unsent.
+          setUnsent(unsent().filter(function(key){return !(key in sent)||store.getItem(key)!==sent[key];}));
+        }
+        resolve(data);
+      });
     });});
     return inflight;
   }
-  function queue(key,value){
+  function queue(key){
     if(applying||!synced(key))return;
-    pending[key]=value;
+    var keys=unsent();
+    if(keys.indexOf(key)<0)setUnsent(keys.concat(key));
     if(flushTimer)clearTimeout(flushTimer);
     flushTimer=setTimeout(flush,250);
   }
 
   Storage.prototype.setItem=function(key,value){
     rawSet.call(this,key,value);
-    if(this===store)queue(key,String(value));
+    if(this===store)queue(key);
   };
   Storage.prototype.removeItem=function(key){
     rawRemove.call(this,key);
-    if(this===store)queue(key,null);
+    if(this===store)queue(key);
   };
 
   /* Hydrate before the rest of the page runs. A synchronous same-origin GET
@@ -177,8 +201,10 @@
     rawSet.call(store,MINI_DEFAULTS_MARKER,'2026-12-10');
   }
 
+  flush(); // what the last page could not send
   function poll(){
     if(document.hidden)return;
+    if(!flushTimer)flush();
     request('GET',undefined,false,function(data){
       if(!data||data.rev===rev)return;
       applyRemote(data,true);

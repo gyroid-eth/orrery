@@ -223,13 +223,15 @@ def test_thumbnail_checks_source_pixel_limit_before_resizing():
                 store.raster(source.getvalue(),thumbnail=True)
 
 
-def test_oversized_pixels_and_expiring_bounded_reference_store(tmp_path):
+def test_oversized_pixels_and_bounded_reference_store(tmp_path):
     Image.new('RGB',(100,100)).save(tmp_path/'plot.png')
     store,row,event=setup(tmp_path,call('view_image',{'path':'plot.png'}),max_pixels=99)
     with pytest.raises(PreviewUnavailable): preview(store,row,event)
-    now=[1.0]
-    store,row,event=setup(tmp_path,call('view_image',{'path':'plot.png'}),clock=lambda:now[0],ttl=5,max_refs=1)
-    now[0]=7
+    store,row,event=setup(tmp_path,call('view_image',{'path':'plot.png'}),max_refs=1)
+    assert preview(store,row,event)['kind']=='image'
+    first=event['references'][0]['id']
+    store.refs['newer']=dict(key='newer');store.by_key['newer']='newer';store.prune()
+    assert list(store.refs)==['newer'] and store.by_key=={'newer':'newer'} and first not in store.refs
     with pytest.raises(PreviewUnavailable): preview(store,row,event)
 
 

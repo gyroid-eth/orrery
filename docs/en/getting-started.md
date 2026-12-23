@@ -54,8 +54,7 @@ These six terms help you read this standalone procedure and the reference guides
 | ORRERY Mail | The small bundled server through which agents message each other and that manages names and file reservations. |
 | dashboard | The page you open in a browser. It shows every agent's state, the parent-child tree, and the messages going back and forth. |
 | project key | The absolute path of the project folder the agents work on. It is the key that tells which project an agent belongs to. |
-| skill | A playbook that tells an agent "when asked like this, follow these steps". You call one with a leading slash, as in `/delegate`. This tool ships two: `/delegate` and `/log` ([playbook details](launchers.md#skills-2-and-file-reservations)). |
-
+| skill | A playbook that tells an agent "when asked like this, follow these steps". You call one with a leading slash, as in `/delegate`. This tool ships three: `/delegate`, `/log`, and `/sticker` ([playbook details](launchers.md#skills-2-and-file-reservations)). |
 
 ## Standalone installation and verification
 
