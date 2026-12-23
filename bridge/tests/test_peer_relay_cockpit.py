@@ -22,6 +22,7 @@ if str(BRIDGE.parent) not in sys.path:
     sys.path.insert(0, str(BRIDGE.parent))
 
 from tools.browser_startup import chrome_command, find_chrome
+from cdp_client import _MiniCDP
 
 NODE = shutil.which("node")
 CHROMIUM = find_chrome()
@@ -454,38 +455,6 @@ def test_minigraph_remote_click_invokes_open_remote_tab_with_mail_fallback():
     assert ["remote_tab", "Beta", "host-b"] in calls
     assert ["mail", "Beta"] in calls
     assert not any(c[0] == "jump" for c in calls)
-
-
-class _MiniCDP:
-    def __init__(self, ws_url: str):
-        import websockets.sync.client as ws_sync
-        self.ws = ws_sync.connect(ws_url, max_size=16 * 1024 * 1024)
-        self.seq = 0
-
-    def call(self, method: str, **params):
-        self.seq += 1
-        req_id = self.seq
-        self.ws.send(json.dumps({"id": req_id, "method": method, "params": params}))
-        while True:
-            msg = json.loads(self.ws.recv(timeout=15))
-            if msg.get("id") == req_id:
-                if "error" in msg:
-                    raise RuntimeError(f"CDP {method} failed: {msg['error']}")
-                return msg.get("result", {})
-
-    def eval(self, expression: str):
-        res = self.call(
-            "Runtime.evaluate",
-            expression=expression,
-            awaitPromise=True,
-            returnByValue=True,
-        )
-        if "exceptionDetails" in res:
-            raise RuntimeError(f"JS exception: {res['exceptionDetails']}")
-        return res.get("result", {}).get("value")
-
-    def close(self):
-        self.ws.close()
 
 
 @pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
