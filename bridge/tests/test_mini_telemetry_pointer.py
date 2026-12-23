@@ -536,3 +536,76 @@ def test_ring_click_still_works_with_portrait_hit_targets(browser):
     _click(cdp, ring["x"], ring["y"])
     filters = cdp.eval("window.__filters")
     assert filters == ["Alpha", "Alpha"], filters
+
+
+def _drag(cdp, center):
+    cdp.call("Input.dispatchMouseEvent", type="mousePressed", x=center["x"], y=center["y"],
+             button="left", buttons=1, clickCount=1)
+    cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=center["x"] + 20, y=center["y"] + 12,
+             button="left", buttons=1)
+
+
+def _release(cdp, center):
+    cdp.call("Input.dispatchMouseEvent", type="mouseReleased", x=center["x"] + 20, y=center["y"] + 12,
+             button="left", buttons=0, clickCount=1)
+
+
+def test_only_the_keyboard_draws_a_focus_ring_on_a_node(browser):
+    cdp, base = browser
+    _open(cdp, base)
+    _show_agents(cdp, [
+        {"name": name, "provider": "openai", "running": True, "act_state": "wait", "annot": {"role": ""}}
+        for name in ("Alpha", "Beta")
+    ])
+    focused = """(() => {
+      const node = document.activeElement;
+      return [node.dataset.telemetryNode || null, getComputedStyle(node).outlineStyle];
+    })()"""
+    center = _node_center(cdp, "Alpha")
+    _drag(cdp, center)
+    dragged = cdp.eval(focused)
+    _release(cdp, center)
+    assert dragged == ["Alpha", "none"], dragged
+
+    for modifiers in (0, 8):  # Tab away from the node, then Shift+Tab back to it.
+        for kind in ("keyDown", "keyUp"):
+            cdp.call("Input.dispatchKeyEvent", type=kind, key="Tab", code="Tab",
+                     windowsVirtualKeyCode=9, modifiers=modifiers)
+    name, outline = cdp.eval(focused)
+    assert name == "Alpha" and outline != "none", (name, outline)
+
+
+def test_faded_portraits_do_not_show_the_initials_beneath_them(browser):
+    cdp, base = browser
+    _open(cdp, base)
+    names = ["Alpha", "Beta", "Gamma"]
+    _show_agents(cdp, [
+        {"name": name, "provider": "openai", "running": True, "act_state": "wait", "annot": {"role": ""}}
+        for name in names
+    ])
+    cdp.eval("""(() => {
+      const real = window.fetch;
+      const similarity = {version: '1', eligible: %s, pairs: [['Alpha', 'Beta', .3]]};
+      window.fetch = (url, options) => String(url).includes('similarity=only')
+        ? Promise.resolve(new Response(JSON.stringify({similarity}), {status: 200}))
+        : real(url, options);
+      return true;
+    })()""" % json.dumps(names))
+    faces = """(() => Object.fromEntries(%s.map(name => {
+      const node = document.querySelector(`[data-telemetry-node="${name}"]`);
+      return [name, [Number(getComputedStyle(node.querySelector('.pimg')).opacity),
+        getComputedStyle(node.querySelector('.mini-initial')).visibility]];
+    })))()""" % json.dumps(names)
+    center = _node_center(cdp, "Alpha")
+    _drag(cdp, center)
+    try:
+        deadline = time.time() + 5
+        while (shown := cdp.eval(faces))["Gamma"][0] == 1 and time.time() < deadline:
+            time.sleep(0.05)
+        assert shown["Gamma"][0] < 0.5, shown
+        assert {visibility for _, visibility in shown.values()} == {"hidden"}, shown
+        cdp.eval("document.querySelector('[data-telemetry-node=\"Gamma\"] .pimg').classList.add('failed')")
+        assert cdp.eval(faces)["Gamma"][1] == "visible"
+    finally:
+        _release(cdp, center)
+    assert {visibility for _, visibility in cdp.eval(faces).values()} == {"visible"}

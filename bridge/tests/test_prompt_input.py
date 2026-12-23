@@ -47,11 +47,11 @@ def fixture_key(args):
     return shlex.split(args[5])[-1] if args[0] == 'if-shell' else args[-1]
 
 
-def composer_reply(bridge, args, rows, *, revision=None):
+def composer_reply(bridge, args, rows, *, revision=None, ok=True):
     for response in ([[], rows] if args[0] == 'if-shell' else [rows]):
         pending = bridge._pending_blocks.popleft()
         bridge._bounded_blocks.pop(pending)
-        pending.set_result(control.CommandResult(ok=True, lines=response, revision=revision))
+        pending.set_result(control.CommandResult(ok=ok if response is rows else True, lines=response, revision=revision))
 
 
 @pytest.mark.asyncio
@@ -289,6 +289,37 @@ SUBMISSION_CASES.extend(
                  id=f'agy-tab-{name}')
     for name, text, view, keys, moves, accepted in AGY_TAB_CASES
 )
+
+
+def test_agy_spinner_retry_rejects_a_prompt_inside_a_paste():
+    border = '─' * 80
+    text = f'Note\n⡿ Loading...\n{border}\n> /mod'
+    rows = [border, '> Note', '⡿ Loading...', border, '> /mod', border, 'plan']
+    assert submission.agy_spinner_screen(rows, rows, 4, text=text) is None
+
+
+def test_agy_spinner_retry_matches_the_entire_wrapped_draft_after_history():
+    border = '─' * 80
+    text = 'Reply ok only. ' + ('Sample text for the wrap test. ' * 6).rstrip()
+    rows = ['─' * 60, '> ok', '⣽ Generating...', border,
+            '> Reply ok only. Sample text for the wrap test. Sample text for the wrap test.',
+            '  Sample text for the wrap test. Sample text for the wrap test. Sample text',
+            '  for the wrap test. Sample text for the wrap test.', border, 'accept-edits']
+    before = submission.agy_spinner_screen(rows, rows, 6, text=text)
+    rows[2] = '⣷ Generating...'
+    assert before is not None and before == submission.agy_spinner_screen(rows, rows, 6, text=text)
+    assert submission.agy_spinner_screen(rows, rows, 6, text=text + '!') is None
+    assert submission.agy_spinner_screen(rows, rows, 6, text=text.replace(' Sample', '\nSample')) is None
+
+
+def test_agy_spinner_retry_preserves_spaces_inside_mixed_language_rows():
+    border = '─' * 80
+    text = '道具は使わず、ok とだけ答えてください。 Test ' + 'これは長い文章の折り返しを確かめるための無害な入力です。' * 2
+    head, body = text.rsplit(' ', 1)
+    rows = ['─' * 60, '> ok', '⣽ Generating...', border, '> ' + head,
+            '  ' + body[:39], '  ' + body[39:], border, 'accept-edits']
+    assert submission.agy_spinner_screen(rows, rows, 6, text=text) is not None
+    assert submission.agy_spinner_screen(rows, rows, 6, text=text.replace('ok ', 'ok')) is None
 
 
 def test_agy_old_tmux_requires_verified_tab_before_enter():
@@ -1945,13 +1976,19 @@ def test_steer_recognizes_working_chrome_from_managed_terminals(editor, activity
     assert view.editor == editor and view.running
 
 
+def codex_status(row):
+    """Style one status row as Codex draws it: the elapsed time is dim."""
+    return re.sub(r'\(([^()•]+ • )esc( to interrupt\).*)', '\x1b[2m(\\1\x1b[0;1mesc\x1b[0;2m\\2\x1b[0m', row)
+
+
 # Codex 0.177.4 status layout, with anonymized work labels and derived suffix variants.
-CODEX_DYNAMIC_SPINNERS = [
+CODEX_QUOTED_SPINNERS = [
     '• Reviewing changes (17s • esc to interrupt)',
     '◦ Refining delegation naming filter (22m 53s • esc to interrupt) · 1 background terminal running · /ps to v…',
     '• Reviewing changes (17s • esc to interrupt) · 1 background terminal running · /ps to…',
     '• Checking the current changes (1m 12s • esc to interrupt) · 2 background terminals running · /ps to view · /stop to close',
 ]
+CODEX_DYNAMIC_SPINNERS = [codex_status(row) for row in CODEX_QUOTED_SPINNERS]
 
 
 @pytest.mark.parametrize('activity', CODEX_DYNAMIC_SPINNERS)
@@ -1966,13 +2003,13 @@ def test_codex_dynamic_status_is_work_for_normal_and_steer_capture(activity, tip
 
 
 @pytest.mark.parametrize('activity,after', [
-    ('  ' + CODEX_DYNAMIC_SPINNERS[0], ''),
-    (CODEX_DYNAMIC_SPINNERS[0], '• Finished.'),
-    (CODEX_DYNAMIC_SPINNERS[0], '  The completed command returned successfully.'),
-    (CODEX_DYNAMIC_SPINNERS[0].replace('(17s', '(999s'), ''),
-    (CODEX_DYNAMIC_SPINNERS[0].replace(' • esc to interrupt', ''), ''),
-    (CODEX_DYNAMIC_SPINNERS[0].replace('interrupt)', 'interrupt your task)'), ''),
-    (CODEX_DYNAMIC_SPINNERS[1].replace('/ps to v…', '/ps to invented…'), ''),
+    ('  ' + CODEX_QUOTED_SPINNERS[0], ''),
+    (CODEX_QUOTED_SPINNERS[0], '• Finished.'),
+    (CODEX_QUOTED_SPINNERS[0], '  The completed command returned successfully.'),
+    (CODEX_QUOTED_SPINNERS[0].replace('(17s', '(999s'), ''),
+    (CODEX_QUOTED_SPINNERS[0].replace(' • esc to interrupt', ''), ''),
+    (CODEX_QUOTED_SPINNERS[0].replace('interrupt)', 'interrupt your task)'), ''),
+    (CODEX_QUOTED_SPINNERS[1].replace('/ps to v…', '/ps to invented…'), ''),
     ('• Compacting context (12s • esc to interrupt)', ''),
 ])
 def test_codex_dynamic_work_does_not_authorize_steer_from_history_or_compaction(activity, after):
@@ -1981,8 +2018,31 @@ def test_codex_dynamic_work_does_not_authorize_steer_from_history_or_compaction(
     normal = submission.frame(native_meta(screen), screen['lines'], '%1')
     assert normal.running == activity.startswith('• Compacting context ')
     screen['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
-    view = submission.frame(native_meta(screen), screen['lines'], '%1', steer=True)
-    assert not view.running
+    for row in (activity, codex_status(activity)):
+        screen['lines'][0] = row
+        assert not submission.frame(native_meta(screen), screen['lines'], '%1', steer=True).running
+
+
+@pytest.mark.parametrize('status', [
+    '• Reconnecting... 3/5 (1s • esc to interrupt)', '◦ Reconnecting to server… (25h 02m 03s • esc to interrupt)',
+    '• Starting MCP servers (1/3): alpha, beta (2s • esc to interrupt)', '• Working (3s • esc to interrupt)'])
+@pytest.mark.parametrize('details', [
+    [], ['  └ Unexpected status 503: url: ws://127.0.0.1/v1/', '    responses, request id: sample']])
+def test_codex_status_row_is_work_but_a_quote_of_it_is_not(status, details):
+    def running(row):
+        screen = steer_screen('codex', active=False)
+        rows = [row, *details, '']
+        screen['lines'][:1] = rows
+        screen['meta'][0] = str(len(rows) + 1)
+        return submission.frame(native_meta(screen), screen['lines'], '%1').running
+
+    assert running(codex_status(status))
+    # An answer: Codex dims only its bullet. Its later lines are indented.
+    assert not running('\x1b[2m• \x1b[0m' + status[2:])
+    assert not running('  ' + status)
+    assert not running('  ' + codex_status(status))
+    assert not running(re.sub(r'\([\dhms ]+ •', '(ctrl c •', codex_status(status)))
+    assert not running('\x1b[2m• \x1b[0mThe screen showed ' + status[2:])
 
 
 CODEX_PENDING = ('• Messages to be submitted after next tool call '
@@ -3207,6 +3267,9 @@ async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     'slash-shimmer-to-command',
     'slash-with-tip-line',
     'slash-navigate-and-enter',
+    'history-slash-navigate-and-enter',
+    'history-slash-navigate-refused-once',
+    'history-slash-navigate-selection-changed',
     'slash-navigate-refused-once',
     'slash-navigate-refused-twice',
     'slash-navigate-selection-changed',
@@ -3224,9 +3287,11 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     monkeypatch.setattr(submission, 'POLL', .001)
     monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
 
-    border = '─' * 60
+    history = case.startswith('history-')
+    case = case.removeprefix('history-')
+    border = '─' * (80 if history else 60)
     is_plain = case == 'plain-running-command'
-    text = 'Check status' if is_plain else '/log'
+    text = 'Check status' if is_plain else ('/mod' if history else '/log')
     needs_nav = case in (
         'slash-navigate-and-enter', 'slash-navigate-refused-once',
         'slash-navigate-refused-twice', 'slash-navigate-selection-changed',
@@ -3248,6 +3313,18 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     }.get(case, '⡿  Running command... 4s')
 
     def snapshot(spinner, draft, *, selected=None):
+        if history:
+            # agy 1.6.2: a previous turn sits above the spinner during Down → Enter.
+            menu = [] if selected is None else [
+                f'{">" if selected == 0 else " "} /model  Set a model, or run a single prompt on another model',
+                f'{">" if selected == 1 else " "} /mod    Test skill. Reply with the single word ok and do nothing else.',
+                '', '  ↑/↓ Navigate · enter Select · tab Complete',
+            ]
+            return {
+                'meta': ['6', '0', str(2 + len(draft)), '1', 'python3'],
+                'lines': ['  ok', '', '─' * 60, '> /mod', spinner, border, '> ' + draft, border,
+                          *menu, 'accept-edits · Gemini Helium (Low) · low'],
+            }
         prefix = [spinner, *(['└ Tip: To disable tips, toggle Show Tips in /settings.'] if with_tip else [])]
         menu = []
         if selected is not None:
@@ -3268,6 +3345,8 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     stage = empty
     spinner_index = 0
     spinners = [initial_spinner, next_spinner, '⣟  Loading...']
+    if history:
+        spinners = ['⣟ Loading...', '⡿ Loading...', '⢿ Loading...']
     generation = 10
     keys = []
     local_raced = False
@@ -3277,7 +3356,7 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
         nonlocal spinner_index, generation
         spinner_index = min(spinner_index + 1, len(spinners) - 1)
         generation += 1
-        stage['lines'][0] = spinners[spinner_index]
+        stage['lines'][4 if history else 0] = spinners[spinner_index]
 
     def drain():
         nonlocal local_raced
@@ -3406,8 +3485,12 @@ def test_other_providers_still_block_slash_menu_navigation_while_running(provide
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('text', ['/log', 'Check status'])
-async def test_agy_strict_mobile_does_not_retry_on_key_refused(monkeypatch, tmp_path, text):
+@pytest.mark.parametrize('text', ['/mod', 'Check status'])
+@pytest.mark.parametrize('case', ['success', 'reregistered', 'expired', 'unknown', 'twice'])
+async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_path, text, case):
+    from contextlib import nullcontext
+    from mobile_input import InputCoordinator
+
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
                                                             history_dir=tmp_path))
     bridge.master_fd = 100
@@ -3420,8 +3503,9 @@ async def test_agy_strict_mobile_does_not_retry_on_key_refused(monkeypatch, tmp_
     border = '─' * 60
     is_slash = text.startswith('/')
 
-    def snapshot(spinner, draft):
-        menu = (['> /log     Record a session', '', '  ↑/↓ Navigate · enter Select · tab Complete']
+    def snapshot(spinner, draft, moved=False):
+        menu = ([(' ' if moved else '>') + ' /model  Set model',
+                 ('>' if moved else ' ') + ' /mod    Test skill', '', '  ↑/↓ Navigate · enter Select · tab Complete']
                 if (is_slash and draft) else [])
         return {
             'meta': ['2', '0', str(2 + len(draft)), '1', 'agy'],
@@ -3433,17 +3517,21 @@ async def test_agy_strict_mobile_does_not_retry_on_key_refused(monkeypatch, tmp_
     keys = []
     paste_count = 0
 
-    class StrictMobileAdmission:
-        strict_reverify = True
+    bridge.panes['%1'] = SimpleNamespace(height=24)
+    descriptor = dict(name='Fixture', ref=17, bridge=bridge, session='Fixture',
+                      pane_id='%1', incarnation=bridge._incarnation)
+    registry = {'Fixture': 17}
+    checks, delivered = [], []
 
-        def __call__(self, _deadline):
-            return self
+    async def verify(name, ref):
+        checks.append(registry[name])
+        return registry[name] == ref
 
-        async def __aenter__(self):
-            return None
+    def valid():
+        return not (keys and case == 'expired')
 
-        async def __aexit__(self, *_exc):
-            return False
+    resolver = SimpleNamespace(admission=lambda row, deadline: nullcontext(row))
+    coordinator = InputCoordinator(resolver, None, verify_instance_target=verify)
 
     async def write(data, *, before_first=None):
         nonlocal stage, generation, paste_count
@@ -3464,18 +3552,37 @@ async def test_agy_strict_mobile_does_not_retry_on_key_refused(monkeypatch, tmp_
             keys.append(fixture_key(args))
             generation += 1
             bridge._approval_revisions['%1'] = generation
-            stage = snapshot('⡿  Running command... 4s', text)
-            rows = [submission.KEY_REFUSED]
+            if len(keys) == 1 or case == 'twice':
+                stage = snapshot('⡿  Running command... 4s', text)
+                if case == 'reregistered':
+                    registry['Fixture'] = 18  # Same name, pane and bridge, different recipient.
+                if case == 'unknown':
+                    return composer_reply(bridge, args, [], ok=False)
+                rows = [submission.KEY_REFUSED]
+            else:
+                delivered.append(keys[-1])
+                stage = snapshot('⡿  Running command... 4s', text if keys[-1] == 'Down' else '', moved=True)
         else:
             pytest.fail(f'unexpected tmux command: {args}')
         composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
 
     monkeypatch.setattr(bridge, '_write_master', write)
     diagnostics = {}
-    result = await bridge._composer_effect(
-        '%1', text, mobile_admission=StrictMobileAdmission(), diagnostics=diagnostics)
+    result = await bridge.send_confirmed_input(
+        '%1', text, admission=coordinator._admission(descriptor, valid), valid=valid,
+        claim=lambda: True, diagnostics=diagnostics)
     assert paste_count == 1
-    assert keys == ['C-m']
-    assert result == 'drafted'
-    assert diagnostics == {'paste_attempted': True, 'reason': 'screen-changed-before-key'}
+    first = 'Down' if is_slash else 'C-m'
+    if case == 'success':
+        assert result == 'accepted'
+        assert delivered == (['Down', 'C-m'] if is_slash else ['C-m'])
+        assert keys == [first, *delivered]
+    else:
+        assert delivered == []
+        assert keys == [first] * (2 if case == 'twice' else 1)
+        if case == 'reregistered':
+            assert checks[-1] == 18 and diagnostics['reason'] == 'input_target_changed'
+        if case == 'twice':
+            assert diagnostics['reason'] == 'screen-changed-before-key'
+        assert result == ('drafted' if case == 'twice' and not is_slash else 'unknown')
 

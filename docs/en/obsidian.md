@@ -59,7 +59,7 @@ Phone Reader uses the same Markdown and document renderer as desktop. Properties
 
 ### When to use the Obsidian app
 
-Reader is for viewing. Use the Obsidian app when you need to edit and save notes, expand embedded Markdown notes (`![[Other note]]` does not transclude inline and shows `Preview unavailable`; use a `[[Other note]]` link to open it instead), or render LaTeX math, Mermaid diagrams, Dataview queries, and Kanban boards.
+Reader is for viewing. Use the Obsidian app when you need to edit and save notes, expand embedded Markdown notes (`![[Other note]]` does not transclude inline and shows `Preview unavailable`; use a `[[Other note]]` link to open it instead), or render LaTeX math, Mermaid diagrams, Dataview queries, and Kanban boards. When the note is in a vault that Obsidian on this computer knows, the icon beside its file chip opens it in a new Obsidian tab. For paths in the text and in Mail, the icon appears when you point at them. Settings > Obsidian turns it off.
 
 ## Getting started
 

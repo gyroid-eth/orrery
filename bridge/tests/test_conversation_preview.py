@@ -52,6 +52,15 @@ def test_os_tmp_image_alias_gets_a_reference(tmp_path):
         assert preview(store,row,event)['kind']=='image'
 
 
+@pytest.mark.parametrize('tool',['mcp__orrery_mail__show_files','Read'])
+def test_only_a_previewable_note_says_where_it_is(tmp_path,tool):
+    for name in ('note.md','plot.py'):(tmp_path/name).write_text('x',encoding='utf-8')
+    for name,where in (('note.md',str(tmp_path/'note.md')),('plot.py',None)):
+        arguments={'paths':[name]} if tool!='Read' else {'file_path':str(tmp_path/name)}
+        _,_,event=setup(tmp_path,call(tool,arguments))
+        assert [ref.get('file') for ref in event['references']]==[where]
+
+
 def test_user_symlink_under_tmp_is_still_denied(tmp_path):
     """OS の別名の先にある利用者の symlink は許可しない。"""
     with tempfile.TemporaryDirectory(dir='/tmp') as folder:

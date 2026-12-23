@@ -617,6 +617,7 @@
           chip.appendChild(fileLabel('span','',ref.label));
           chip.title=source.openHtml&&ref.format==='html'?'Open in browser':'Preview current '+(ref.kind==='image'?'image':'file');chip.dataset.refId=ref.id;chips.appendChild(chip);
           chip.setAttribute('aria-pressed',String(selected?.id===ref.id));
+          root.OrreryVaultNotes?.mark(chip,ref.file);
         }
         if(chips.childElementCount){
           const body=article.querySelector(':scope > .conversation-reference-body')||article;

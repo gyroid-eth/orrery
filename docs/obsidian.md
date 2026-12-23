@@ -59,7 +59,7 @@ Reader の返事に付いたファイルチップ（agent が編集・参照し�
 
 ### Obsidian 本体を使う場面
 
-Reader は閲覧用です。ノートの編集や保存、別ノートの本文展開（`![[別ノート]]` は本文展開せず `Preview unavailable` となるため、`[[別ノート]]` のリンクで開いて読みます）、および数式（LaTeX）・Mermaid 図・Dataview・Kanban などのプラグイン描画が必要なときは Obsidian 本体を併用してください。
+Reader は閲覧用です。ノートの編集や保存、別ノートの本文展開（`![[別ノート]]` は本文展開せず `Preview unavailable` となるため、`[[別ノート]]` のリンクで開いて読みます）、および数式（LaTeX）・Mermaid 図・Dataview・Kanban などのプラグイン描画が必要なときは Obsidian 本体を併用してください。この PC の Obsidian にある vault のノートなら、ファイルチップの横のアイコンで、Obsidian の新しいタブに開けます。本文と Mail のパスでは、指したときにアイコンが出ます。Settings の Obsidian で消せます。
 
 ## 始め方
 

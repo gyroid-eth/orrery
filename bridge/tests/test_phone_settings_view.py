@@ -51,6 +51,7 @@ global.window=global;
 RUN = r"""
 global.fetch=async(_,init)=>{
   if(global.HANG&&init.method==='GET')return new Promise(()=>{});
+  if(global.REFUSE)return {json:async()=>({ok:false,error:REFUSE})};
   if(init.method==='PUT'){const body=JSON.parse(init.body);PUTS.push(body);
     for(const k of ['access','send','owner_login','public_origin'])if(k in body)STATE.settings[k]=body[k];
     if(body.policy_reviewed)STATE.settings.policy_reviewed_at='2026-11-05T01:02:03Z';}
@@ -65,6 +66,7 @@ require(SCRIPT);
   for(const step of STEPS){
     const all=byId.phoneSettings.all();
     if(step==='~hang'){global.HANG=true;continue;}
+    if(step.startsWith('~refuse:')){global.REFUSE=step.slice(8);continue;}
     if(step[0]==='!'){eval('STATE.'+step.slice(1));continue;}
     if(step==='@open'){byId.settingsPopover.listeners.toggle({newState:'open'});await tick();continue;}
     if(step[0]==='='){const [id,...v]=step.slice(1).split('=');all.find(n=>n.id===id).value=v.join('=');continue;}
@@ -181,6 +183,30 @@ def test_first_setup_in_demo_mode_offers_no_fields_to_fill():
 def test_editing_owner_after_review_says_the_review_is_asked_again():
     view = draw(state(), steps=("Change owner or address",))
     assert "step 4 again" in view["text"]
+
+
+GENERIC = "Phone access is unavailable right now."
+
+
+@pytest.mark.parametrize("code, words", [
+    ("systemd_failed", "journalctl --user -u org.agentstack.mobile-relay.service"),
+    ("systemd_unavailable", "systemctl --user show-environment"),
+    ("systemd_unit_conflict", "changed outside Settings"),
+    ("systemd_path_invalid", "character systemd cannot use"),
+    ("mobile_settings_busy", "Try again in a moment"),
+    ("mobile_lock_unavailable", "mobile.lock"),
+    ("mobile_push_runtime_invalid", "--with-mobile-push"),
+])
+def test_every_refusal_of_agentstack_mobile_says_why(code, words):
+    """A press that failed, and a panel that could not be read at all."""
+    pressed = draw(state(), steps=("~refuse:" + code, "#phoneAccess"))["text"]
+    opened = draw({"ok": False, "error": code})["text"]
+    for page in (pressed, opened):
+        assert words in page and GENERIC not in page
+
+
+def test_an_unknown_refusal_keeps_the_general_message():
+    assert GENERIC in draw({"ok": False, "error": "not_in_the_list"})["text"]
 
 
 # --- the line under the Phone access switch --------------------------------

@@ -96,6 +96,27 @@ def test_candidates_keep_spaces_balanced_brackets_and_tilde_without_url_parts():
 
 
 @pytest.mark.parametrize('document', [False, True])
+@pytest.mark.parametrize('folder', ['資料', '資料（旧）', '【済】', 'a-', 'a_', 'a.', 'a(1)', "a'", 'a!', '資料~'])
+@pytest.mark.parametrize('template', ['{uri}', '見て: {uri}。', '`{uri}`', '[report]({uri})', '**{uri}**', '```\n{uri}\n```'])
+def test_a_path_inside_another_uri_is_not_a_candidate(document, folder, template):
+    """The tail /tmp/report.md of such a URI would open a different file."""
+    for scheme in ('file://', 'FILE://', 'ftp://example.com'):
+        text = template.format(uri=scheme+'/fixture/'+folder+'/tmp/report.md')
+        assert candidates(text, document)['values'] == []
+
+
+@pytest.mark.parametrize('document', [False, True])
+def test_text_after_another_uri_keeps_its_links(document):
+    for text, value in [
+        ('file:///fixture/資料/a.md、/fixture/b.md', '/fixture/b.md'),
+        ('file:///fixture/a.md /fixture/c.md', '/fixture/c.md'),
+        ('資料: /fixture/d.md', '/fixture/d.md'),
+    ]:
+        assert candidates(text, document) == {'values': [value], 'text': text}
+    assert 'href="https://example.com/a"' in html('file:///fixture/資料/、https://example.com/a')
+
+
+@pytest.mark.parametrize('document', [False, True])
 @pytest.mark.parametrize('path', ['/fixture/A B/report(1).md', '~/資料/画像.png'])
 @pytest.mark.parametrize('template', ['<{path}>', '[file](<{path}>)', '[file](<{path}> "title")'])
 def test_angle_wrapped_paths_keep_only_destination_as_candidate(document, path, template):

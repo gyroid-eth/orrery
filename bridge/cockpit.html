@@ -2800,6 +2800,23 @@
         <div class="settings-help" id="protectedFoldersResult" role="status" hidden></div>
       </div>
     </section>
+    <template id="obsidianSettings">
+      <section data-settings-block="obsidian" data-settings-label="Obsidian" aria-labelledby="obsidianSettingsTitle">
+        <div class="settings-section-title" id="obsidianSettingsTitle">Obsidian</div>
+        <div class="settings-row">
+          <label class="settings-toggle-row" for="obsidianButton">
+            <span class="settings-toggle-copy">
+              <span class="settings-row-name">Obsidian button on file chips</span>
+              <span class="settings-help">A click on the chip still opens the preview.</span>
+            </span>
+            <select class="settings-select" id="obsidianButton">
+              <option value="on">Vault notes</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+        </div>
+      </section>
+    </template>
     <section data-settings-block="terminal" data-settings-label="Terminal" aria-labelledby="terminalSettingsTitle">
       <div class="settings-block-head">
         <div class="settings-section-title" id="terminalSettingsTitle">Terminal</div>
@@ -14399,7 +14416,10 @@ function renderSpawnDirPath(){
   const label=document.getElementById('spawnDirSelected');
   const path=spawnDirPath.replace(/\/+$/,'')||(spawnDirPath?'/':'');
   const demo=globalThis.OrreryDemo?.on&&Boolean(path);
-  label.textContent=demo?'Workspace':path&&path===spawnDirHome?'~':path.split('/').at(-1)||path||'Folder';
+  // Another machine names its own home. Its path says nothing about this one's.
+  const remote=typeof spawnRemoteMode==='function'&&spawnRemoteMode();
+  const home=remote?remoteSpawnDirectory()?.label==='~':path===spawnDirHome;
+  label.textContent=demo?'Workspace':path&&home?'~':path.split('/').at(-1)||path||'Folder';
   spawnDirButton.title=demo?'Workspace':spawnDirPath||'Folder';
   spawnDirButton.setAttribute('aria-label',demo?'Workspace':spawnDirPath?'Folder: '+spawnDirPath:'Folder');
 }
@@ -16167,7 +16187,8 @@ function renderEfforts(p){
   }});
 }
 function renderDirs(){
-  if(!spawnDirPath){
+  // A restored draft has a folder, but the page may not know the home folder yet.
+  if(!spawnDirPath||!spawnDirHome){
     const preset=(spawnCatalog.dirs||[]).find(dir=>dir.exists!==false);
     browseDir(preset?.path||'~',false,true);
   }
@@ -16195,7 +16216,8 @@ async function browseDir(path,confirm=false,initial=false){
   if(!stillCurrent())return;
   spawnDirHome=typeof payload.home==='string'?payload.home:(path==='~'?payload.path:spawnDirHome);
   if(initial){
-    if(!spawnDirPath){spawnDirPath=payload.path;renderSpawnDirPath();updateSpawnAvailability();}
+    if(!spawnDirPath){spawnDirPath=payload.path;updateSpawnAvailability();}
+    renderSpawnDirPath();
     return;
   }
   if(confirm){chooseSpawnDir(payload.path);return;}
@@ -18107,7 +18129,10 @@ function stickerSync(action,sync,operation_id){
       stickerChecks.delete(ticket);
       const result=target===socket?status:'unknown';
       if(result==='pending')watchSticker(sync);
-      else if(result==='closed'&&action!=='check')unwatchSticker(sync);
+      else if(result==='closed'&&action!=='check'){
+        unwatchSticker(sync);
+        stickerRetryDelay=STICKER_RETRY_MS;
+      }else if(result==='unknown'&&action!=='check')retryStickerReceipts();
       resolve(result);
     };
     const timer=setTimeout(()=>done('unknown'),9500);
@@ -18115,6 +18140,30 @@ function stickerSync(action,sync,operation_id){
     try{target.send(JSON.stringify({type:'sticker-sync',ticket,action,sync,operation_id}));}
     catch{done('unknown');}
   });
+}
+// The app keeps a reply or × until its Mail records it. When that report fails,
+// ask the app to send it again, ever more rarely while the machine is away. A
+// report holds no reply text and keeps its operation ID, so nothing arrives twice.
+// A new connection sends all of them anyway (reconcileStickers).
+const STICKER_RETRY_MS=30000;
+let stickerRetryTimer=null,stickerRetryDelay=STICKER_RETRY_MS;
+function retryStickerReceipts(){
+  if(stickerRetryTimer!==null)return;
+  stickerRetryTimer=setTimeout(async()=>{
+    stickerRetryTimer=null;
+    const target=socket,invoke=appInvoke();
+    if(!invoke||!target||target.readyState!==WebSocket.OPEN)return;
+    try{await invoke('sticker_sync',{action:'receipts',key:null});}
+    catch{
+      // On a Mac the sticker list holds them, and a scan makes it send them.
+      try{await invoke('sticker_sync',{action:'scan',key:null});}catch{}
+      return;
+    }
+    attemptedStickerReceipts.delete(target);
+    await flushStickerReceipts();
+  },stickerRetryDelay);
+  stickerRetryTimer?.unref?.();
+  stickerRetryDelay=Math.min(stickerRetryDelay*2,30*60*1000);
 }
 // One backend log line per desktop close step; never card text.
 function stickerTrace(stage,key,result,ms){
@@ -19387,17 +19436,20 @@ function slashQuery(){
   return {start:match[1].length,end:start+tail.length,prefix:match[2],word:match[3].toLowerCase()};
 }
 function closeSlashMenu(){if(!slashMenu.hidden)slashMenu.hidden=true;if(slashItems.length)slashItems=[];slashIndex=0;}
-function updateSlashMenu(request=true){
+function updateSlashMenu(request=true,typing=false){
   const q=slashQuery(),context=composerVocabulary();
   if(!q||!q.word&&document.activeElement!==promptInput){closeSlashMenu();return;}
   if(request)loadSkills(context);
   const skillsList=catalogFor(context).items.filter(item=>q.prefix!=='$'||item.kind!=='builtin');
   const lower=q.word;
-  const starts=skillsList.filter(s=>s.name.toLowerCase().startsWith(lower));
+  // What was typed in full comes first: `/log` must not preselect /logout.
+  const typed=promptInput.value.slice(q.start,q.end);
+  const rank=s=>insertionToken(s,context)===typed?2:s.name.toLowerCase()===lower?1:0;
+  const starts=skillsList.filter(s=>s.name.toLowerCase().startsWith(lower)).sort((a,b)=>rank(b)-rank(a));
   const contains=skillsList.filter(s=>!s.name.toLowerCase().startsWith(lower)&&s.name.toLowerCase().includes(lower));
   slashItems=[...starts,...contains].slice(0,8);
   if(!slashItems.length){closeSlashMenu();return;}
-  slashIndex=Math.min(slashIndex,slashItems.length-1);
+  slashIndex=typing&&rank(slashItems[0])?0:Math.min(slashIndex,slashItems.length-1);
   slashMenu.innerHTML='';
   slashItems.forEach((s,i)=>{
     const it=document.createElement('div');
@@ -19412,6 +19464,11 @@ function updateSlashMenu(request=true){
     slashMenu.appendChild(it);
   });
   slashMenu.hidden=false;
+}
+/* The selected row is already typed in full, so there is nothing to complete. */
+function slashAlreadyTyped(){
+  const item=slashItems[slashIndex],q=slashQuery();
+  return Boolean(item&&q&&promptInput.value.slice(q.start,q.end)===insertionToken(item,composerVocabulary()));
 }
 function applySlash(i){
   const item=slashItems[i];
@@ -19428,7 +19485,7 @@ promptInput.addEventListener('input',()=>{
   promptDraftRevision++;
   markPageTyping();
   histIndex=-1;hideSendGuard();saveDraft();
-  if(promptRecipients.update())closeSlashMenu();else updateSlashMenu();
+  if(promptRecipients.update())closeSlashMenu();else updateSlashMenu(true,true);
 });
 promptInput.addEventListener('focus',()=>{loadSkills();updateSlashMenu(false);});
 promptInput.addEventListener('blur',closeSlashMenu);
@@ -19466,7 +19523,8 @@ promptInput.addEventListener('keydown',e=>{
     updateSlashMenu();return;
   }
   if(menuOpen&&(e.key==='Tab'||e.key==='Enter')&&!imeActive){
-    e.preventDefault();applySlash(slashIndex);return;
+    if(!sendKey||!slashAlreadyTyped()){e.preventDefault();applySlash(slashIndex);return;}
+    closeSlashMenu();
   }
   if(e.key==='ArrowUp'&&!imeActive){
     // recall history only from the first line (multiline cursor moves stay native)
@@ -19724,6 +19782,7 @@ const openMailFilePreview=(()=>{
   };
 })();
 </script>
+<script src="vault_notes.js"></script>
 <script src="mail_graph_effects.js"></script>
 <script src="lineage_view.js"></script>
 <script src="orrery_view.js"></script>
@@ -19877,8 +19936,7 @@ const conversationView=(()=>{
           return payload;
         },
         async probePaths(texts,options){
-          if(activeRemoteSourceTab())return [];
-          return baseSource.probePaths(texts,options);
+          return baseSource.probePaths(texts,activeRemoteSourceTab()?{...options,vault:true}:options);
         },
         async pathPreview(path,options){
           if(activeRemoteSourceTab())throw new Error('Local path preview is unavailable for remote agents.');

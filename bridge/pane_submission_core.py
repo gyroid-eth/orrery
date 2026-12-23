@@ -91,6 +91,7 @@ SLASH_NAME = re.compile(r'/[\w.:-]+')
 CODEX_SKILL_NAME = r'[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)*'
 CODEX_SKILL_TOKEN = re.compile(r'\$' + CODEX_SKILL_NAME)
 CODEX_SKILL_ROW = re.compile(r'^(?:([›»]) | {2})(' + CODEX_SKILL_NAME + r')[ \t]{2,}\[Skill\](?:[ \t]|$)')
+CODEX_MENTION_ROW = re.compile(r'^  \S.*?  (?P<tag>\[[^\[\]]+\])(?:[ \t]|$)')
 CODEX_INSERT_HINTS = ('enter/tab insert · esc close', 'enter insert · esc close')
 SENSITIVE_SLASH_COMMANDS = ('/login', '/logout', '/clear', '/exit', '/quit', '/new')
 SLASH_OPTION = re.compile(r'^[ \t]{2,}' + SLASH_NAME.pattern + r'(?=[ \t]|$)')
@@ -210,14 +211,29 @@ def _codex_skill_menu(lines, plain, start):
     if plain[hint].strip().lower() not in CODEX_INSERT_HINTS:
         return SlashMenu(True, inserts_skill=True) if CODEX_SKILL_ROW.match(plain[hint]) else SlashMenu(False)
     candidates, selected = [], []
+    title_column = None
     for index in range(hint - 1, floor - 1, -1):
         if not plain[index].strip():
-            if candidates:
+            if candidates or title_column is not None:
                 break
             continue
         match = CODEX_SKILL_ROW.match(plain[index])
-        if not match:
-            break
+        # Codex mixes skills, apps and plugins, including provider-specific tags.
+        # Cross unselected titles only in the same column as the selected [Skill].
+        # Include the bracket because _row_width strips trailing padding.
+        if not match or title_column is not None:
+            if match:
+                tag = plain[index].index('[Skill]')
+            elif title := CODEX_MENTION_ROW.match(plain[index]):
+                tag = title.start('tag')
+            else:
+                break
+            column = _row_width(plain[index][:tag + 1])
+            if title_column is not None and column != title_column:
+                return SlashMenu(True, inserts_skill=True)
+            title_column = column
+            if not match:
+                continue
         if match[1]:
             highlight = lines[index].split(match[1], 1)[0]
             if not (REVERSE_VIDEO.search(highlight) or CODEX_PICKER_BACKGROUND.search(highlight)):

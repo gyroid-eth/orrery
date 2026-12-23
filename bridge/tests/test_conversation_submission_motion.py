@@ -59,6 +59,120 @@ def test_prompt_flies_from_real_composer_with_structured_pending_reference(cockp
     assert js("packets.filter(p=>p.type==='input')")==[]
 
 
+def prepare_early_record(cockpit, provider='codex', motion='no-preference'):
+    """A conversation longer than the Reader whose sends wait for finishPrompt()."""
+    js, wait, client = prepare(cockpit, provider)
+    client.call('Emulation.setEmulatedMedia', features=[{'name':'prefers-reduced-motion','value':motion}])
+    js("""
+      window.filler=Array.from({length:30},(_,i)=>({id:'fill'+i,kind:'text',role:'assistant',
+        text:'Generated earlier line '+i,ts:new Date(clock-9000+i).toISOString()}));
+      window.page=[];const read=OrreryConversationSource.Source.prototype.read;
+      OrreryConversationSource.Source.prototype.read=async function(...args){
+        const result=await read.apply(this,args);
+        return {...result,events:[oldRecord,...filler,...page]};
+      };
+      conversationView.refresh();
+    """)
+    wait("reader.querySelector('[data-event-id=fill29]')!==null")
+    js("""
+      window.scroller=reader.querySelector('.conversation-scroll');scroller.scrollTop=scroller.scrollHeight;
+      window.rows=()=>[...reader.querySelectorAll('.conversation-submission,.conversation-human[data-event-id=new]')]
+        .filter(row=>row.getClientRects().length);
+      const place=node=>{let y=0;for(;node;node=node.offsetParent)y+=node.offsetTop;return y;};
+      // Laid-out places: a flight moves the paint, not the row's place.
+      window.inView=row=>{const top=place(row)-scroller.scrollTop,start=place(scroller);
+        return top>=start-1&&top+row.offsetHeight<=start+scroller.clientHeight+1;};
+      window.frames=[];window.watching=true;
+      const look=()=>{const shown=rows();if(frames.length||shown.length)
+          frames.push({count:shown.length,seen:shown.some(inView),opacity:Math.min(...shown.map(row=>+getComputedStyle(row).opacity))});
+        if(watching)requestAnimationFrame(look);};
+      requestAnimationFrame(look);
+      window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt')
+          window.finishPrompt=status=>handle({type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status});
+        return true;
+      };
+      promptInput.value=sentText;void sendPrompt();
+    """)
+    wait("Boolean(window.finishPrompt)&&rows().length===1")
+    return js, wait, client
+
+
+@pytest.mark.parametrize('provider', ['codex', 'claude', 'dsh', 'hermes', 'antigravity'])
+@pytest.mark.parametrize('outcome', ['accepted', 'refused'])
+def test_a_record_before_the_receipt_takes_the_place_of_the_sending_row(cockpit, provider, outcome):
+    js, wait, client = prepare_early_record(cockpit, provider)
+    wait("rows()[0].getAnimations().every(animation=>animation.playState==='finished')")
+    js("window.settled=frames.length;page=[newRecord];conversationView.refresh()")
+    wait(f"Boolean({dom_row('new')})")
+    wait("frames.length>settled+20")
+    js("window.acked=frames.length;finishPrompt(%s)" % json.dumps(outcome))
+    if outcome == 'accepted':
+        wait("receipts.length===1")
+    wait("frames.length>acked+40")
+    js("watching=false")
+    # One row in every painted frame, inside the Reader, and never faded in again.
+    assert js("[...new Set(frames.map(frame=>frame.count))]") == [1]
+    assert js("frames.every(frame=>frame.seen)")
+    assert js("Math.min(...frames.slice(settled).map(frame=>frame.opacity))") == 1
+    assert js("rows()[0]===" + dom_row('new'))
+
+
+def test_a_record_that_lands_during_the_flight_continues_it(cockpit):
+    js, wait, client = prepare_early_record(cockpit)
+    js("""const flight=rows()[0].getAnimations()[0];flight.currentTime=120;flight.updatePlaybackRate(.05);
+      page=[newRecord];conversationView.refresh();""")
+    wait(f"Boolean({dom_row('new')})")
+    assert js("rows().length") == 1
+    [duration] = js(f"{dom_row('new')}.getAnimations().map(a=>a.effect.getTiming().duration)")
+    assert 0 < duration < 610
+
+
+@pytest.mark.parametrize('provider', ['claude', 'hermes'])
+@pytest.mark.parametrize('receipt_first', [False, True])
+@pytest.mark.parametrize('at', [120, 500])
+def test_the_record_starts_where_the_sending_row_was_painted(cockpit, provider, receipt_first, at):
+    """In flight and almost at rest: the place on screen never jumps."""
+    js, wait, client = prepare_early_record(cockpit, provider)
+    if receipt_first:
+        js("finishPrompt('accepted')")
+        wait("receipts.length===1")
+    js("""
+      window.painted=row=>{const box=row.getBoundingClientRect();return [box.top,box.right];};
+      const [flight]=rows()[0].getAnimations();
+      flight.pause();flight.currentTime=%s;flight.updatePlaybackRate(.0001);flight.play();
+      const animate=Element.prototype.animate;
+      Element.prototype.animate=function(frames,options){
+        const animation=animate.call(this,frames,options);
+        if(this.matches('[data-event-id=new]'))animation.pause();
+        return animation;
+      };
+    """ % at)
+    js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+    # Measure as the page is handed over; the Reader may scroll before that.
+    js("""const readPage=OrreryConversationSource.Source.prototype.read;
+      OrreryConversationSource.Source.prototype.read=async function(...args){
+        const result=await readPage.apply(this,args);
+        if(!reader.querySelector('[data-event-id=new]'))window.before=painted(rows()[0]);
+        return result;
+      };
+      page=[newRecord];conversationView.refresh();""")
+    wait(f"Boolean({dom_row('new')})")
+    js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+    before, after = js("[before,painted(rows()[0])]")
+    assert js("rows()[0]===" + dom_row('new'))
+    assert after == pytest.approx(before, abs=2)
+
+
+@pytest.mark.parametrize('change', ["text:'Another prompt'", "ts:new Date(clock-5000).toISOString()"])
+def test_another_record_during_a_send_leaves_the_sending_row(cockpit, change):
+    js, wait, client = prepare_early_record(cockpit)
+    js("page=[{...newRecord,%s}];conversationView.refresh()" % change)
+    wait(f"Boolean({dom_row('new')})")
+    assert js("reader.querySelectorAll('.conversation-submission[data-state=sending]').length") == 1
+
+
 @pytest.mark.parametrize('cockpit', [False, 'reply-demo'], indirect=True)
 def test_a_prompt_from_elsewhere_moves_the_same_in_demo(cockpit):
     js, wait, client = prepare(cockpit)

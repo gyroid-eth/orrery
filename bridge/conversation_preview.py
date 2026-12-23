@@ -806,6 +806,7 @@ class ReferenceStore:
                 self.refs.move_to_end(ref)
                 reference=dict(id=ref,label=path.name[:160],kind='image' if path.suffix.lower() in IMAGE_EXT else 'file')
                 if path.suffix.lower()=='.html':reference['format']='html'
+                if path.suffix.lower()=='.md':reference['file']=str(path)
                 if step_image:event['step']=dict(step,image=reference)
                 else:refs.append(reference)
             self.prune()
