@@ -272,6 +272,7 @@ class Frame(_core.FrameProperties):
     steer_wrap_rows: tuple[str, ...] = ()
     # Rows of a scrolled Antigravity draft: those hidden above and those shown.
     draft_rows: int | None = None
+    agy_queued_spinner: bool = False
 
 
 def plain_steer_text(text):
@@ -802,6 +803,20 @@ def wrapped_claude_foreground(identity):
 _agy_running = _core.agy_running
 
 
+def _agy_queued_spinner(plain, start):
+    """Recognize only spinner, optional Tip, contiguous queue, upper rule."""
+    i = start - 2
+    while i >= 0 and plain[i].lstrip().startswith('▸ '):
+        i -= 1
+    if i == start - 2:
+        return None
+    if i >= 0 and plain[i].lstrip().startswith('└ Tip: '):
+        i -= 1
+    if i >= 0 and _core.spinner_index(plain, i + 1) == i:
+        return i
+    return None
+
+
 def _claude_running(lines, plain, start, tail, *, pasted_draft, pane_width):
     if any(CLAUDE_INTERRUPT_HINT in row
            or (row.endswith('…') and (hint_start := row.rfind(' · esc')) >= 0
@@ -935,6 +950,7 @@ class _CockpitParser(_core.ScreenParser):
         # agy counts hidden rows separately from the visible rows through the caret.
         draft_rows = int(composer.scroll_marker[1]) + len(body) if composer.scroll_marker else None
         return dict(running=running, bash_mode=glyph == '!', steer_editor=bool(steer_editor),
+                    agy_queued_spinner=editor == 'agy' and _agy_queued_spinner(plain, start) is not None,
                     steer_draft_visible=steer_draft_visible, native_queue_ready=bool(native_queue_ready),
                     queued_prompt=pending_prompt, steer_wrap_rows=steer_wrap_rows, draft_rows=draft_rows)
 
@@ -1229,12 +1245,17 @@ def agy_spinner_screen(lines, aligned, cursor, *, text=None, has_question_screen
     if (lower != plain[start - 1].strip()
             or any(BORDER.fullmatch(row.strip()) for row in plain[start:cursor + 1])):
         return None
-    chrome = '\n'.join([*plain[max(0, start - 7):start], *plain[cursor + 1:]])
+    # Keep every queued line in the comparison, including its exact spaces.
+    # A long queue must not push an approval above the question check.
+    spinner = _agy_queued_spinner(plain, start)
+    top = start if spinner is None else spinner
+    chrome = '\n'.join([*plain[max(0, top - 7):start], *plain[cursor + 1:]])
     if has_question_screen is _DEFAULT:
         has_question_screen = _has_question_screen
     if has_question_screen is None or has_question_screen(chrome) is not False:
         return None
-    spinner = _core.spinner_index(plain, start)
+    if spinner is None:
+        spinner = _core.spinner_index(plain, start)
     if spinner is None:
         return lines
     ordinal = sum(working(row) for row in aligned[:spinner])

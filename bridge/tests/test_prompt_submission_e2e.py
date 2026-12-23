@@ -126,7 +126,7 @@ def run_editor(harness, state, width, entered):
     busy = state in BUSY_STATES
     agy_candidates = (('/log', '/logout', '/changelog') if state == 'slash-candidate-up'
                       else ('/logout', '/log', '/changelog'))
-    queued = ''
+    queued = []
     static_line = None
 
     def show(text='', *, agy_log_selected=False):
@@ -177,12 +177,13 @@ def run_editor(harness, state, width, entered):
             if selected:
                 after += [f'\x1b[48;5;237m{selected}  Fixture command\x1b[0m']
         else:
-            if queued:
-                before[:0] = [f'▸ {queued}', '  ⎿ Sending to agent...']
             if state == 'spinner':
-                # Keep the live row beside the composer even after a full
-                # repaint. Earlier submissions belong above it, not between.
-                before[-2] = '⠁ Working…'
+                before = ['⠁ Working…']
+                # Exercise one and two pending messages, then a tip with one.
+                if len(queued) == 3:
+                    before.append('└ Tip: To disable tips, toggle Show Tips in /settings.')
+                visible = queued[-1:] if len(queued) == 3 else queued[-2:]
+                before.extend(f'▸ {item} (alt+m to send immediately)' for item in visible)
             before += [border]
             prompt = '> '
             after = [border]
@@ -199,7 +200,10 @@ def run_editor(harness, state, width, entered):
                 after += [f'> {selected}  Fixture command', '↑/↓ Navigate · enter Select · tab Complete']
             if state == 'slash-candidate-model' and text == '/model ':
                 hint = '\x1b[90m[model]\x1b[39m'
-            after += ['esc to cancel  plan · Fixture' if busy else '  plan · Fixture']
+            if queued:
+                after += ['Press up to edit queued messages          Fixture · low']
+            else:
+                after += ['esc to cancel  plan · Fixture' if busy else '  plan · Fixture']
         if state == 'narrow-mail':
             draft, column = notice_rows(harness, prompt, text, width)
             if harness == 'hermes' and width < 60:
@@ -256,8 +260,7 @@ def run_editor(harness, state, width, entered):
             period = .05 if state == 'spinner' else .02
             while not select.select([0], [], [], max(0, next_tick - time.monotonic()))[0]:
                 tick += 1
-                row = 3 if queued else 1
-                os.write(1, f'\x1b7\x1b[{row};1H{chr(0x2801 + tick % 10)} Working…\x1b8'.encode())
+                os.write(1, f'\x1b7\x1b[H{chr(0x2801 + tick % 10)} Working…\x1b8'.encode())
                 next_tick = max(next_tick + period, time.monotonic())
         return os.read(0, 1)
 
@@ -305,7 +308,7 @@ def run_editor(harness, state, width, entered):
         with entered.open('a') as output:
             output.write(json.dumps(draft) + '\n')
         if state == 'spinner':
-            queued = draft
+            queued.append(draft)
         modal_command = '/model' if state == 'wrong-modal' else draft
         if modal := SLASH_VIEWS.get((harness, modal_command)):
             os.write(1, ('\x1b[?2004l\x1b[2J\x1b[H' + '\r\n'.join(modal)).encode())
@@ -712,8 +715,8 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             assert time.monotonic() - start < 3
                             assert bridge.master_fd == fd and not bridge._closed
                             assert races == race_limit
-                            if index == 0:
-                                # Race again with the previous submission visible.
+                            if index < 3:
+                                # Force the same races for each queue layout.
                                 races = 0
                         assert entered.read_text().splitlines() == [json.dumps(f'Spinner test message {i}') for i in range(10)]
                         async with client.post(server.make_url('/telemetry/prompt-attachment'), json=dict(
