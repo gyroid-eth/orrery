@@ -220,9 +220,9 @@ def test_markdown_reference_expires_on_binding_alias_and_record_changes(tmp_path
     with pytest.raises(PreviewUnavailable, match='reference_expired'):
         store.read(ref, bound)
     transcript.write_bytes(saved)
-    clock[0] = 3
-    with pytest.raises(PreviewUnavailable, match='reference_expired'):
-        store.read(ref, bound)
+    # Time alone does not end it: the Reader may still show the row.
+    clock[0] = 86400
+    assert store.read(ref, bound)['kind'] == 'image'
 
 
 @pytest.mark.parametrize('assistant_reference', [markdown, str])

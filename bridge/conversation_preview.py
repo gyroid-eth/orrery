@@ -406,7 +406,7 @@ def media_signature(info):
 
 
 class ReferenceStore:
-    def __init__(self,*,image_roots=(),workspace_roots=(),ttl=900,max_refs=4096,clock=time.monotonic,max_pixels=MAX_INPUT_PIXELS):
+    def __init__(self,*,image_roots=(),workspace_roots=(),ttl=900,max_refs=16384,clock=time.monotonic,max_pixels=MAX_INPUT_PIXELS):
         self.image_roots=tuple(root for value in image_roots if (root:=root_path(value)))
         self.workspace_roots=tuple(root for value in workspace_roots if (root:=root_path(value)))
         self.ttl,self.max_refs,self.clock,self.max_pixels=ttl,max_refs,clock,max_pixels
@@ -426,12 +426,11 @@ class ReferenceStore:
             while len(self.uploads)>1024:self.uploads.popitem(last=False)
 
     def prune(self):
-        now=self.clock()
-        for key,value in list(self.refs.items()):
-            if value['expires']<=now:self.refs.pop(key)
-        while len(self.refs)>self.max_refs:self.refs.popitem(last=False)
-        if len(self.by_key)>len(self.refs):
-            self.by_key={value['key']:ref for ref,value in self.refs.items()}
+        # Bounded by count, not by time: a Reader keeps its rows for as long as
+        # it is open. Every read checks the agent, record and file again.
+        while len(self.refs)>self.max_refs:
+            _,oldest=self.refs.popitem(last=False)
+            self.by_key.pop(oldest['key'],None)
 
     def policy(self,value,cwd,*,shown=False,show_files=False,document_media=False):
         if (not isinstance(value,str) or re.search(r'[\x00-\x1f\x7f]|://|^~',value)
@@ -750,8 +749,7 @@ class ReferenceStore:
                 ref=self.by_key.get(key)
                 if ref not in self.refs or self.refs[ref]['key']!=key:ref=secrets.token_urlsafe(24)
                 self.by_key[key]=ref
-                self.refs[ref]=dict(key=key,row=owner,inode=inode,step=(kind,event_id,call,digests),
-                                    expires=self.clock()+self.ttl)
+                self.refs[ref]=dict(key=key,row=owner,inode=inode,step=(kind,event_id,call,digests))
                 self.refs.move_to_end(ref)
                 fields['diff_ref' if kind=='step_diff' else 'detail_ref']=ref
                 event['step']=dict(event['step'],**fields)
@@ -802,7 +800,7 @@ class ReferenceStore:
                 if ref not in self.refs or self.refs[ref]['key']!=key:ref=secrets.token_urlsafe(24)
                 self.by_key[key]=ref
                 self.refs[ref]=dict(key=key,row=binding(row),inode=identity(stream),offset=offset,digest=digest,
-                                    index=index,step_image=step_image,expires=self.clock()+self.ttl)
+                                    index=index,step_image=step_image)
                 self.refs.move_to_end(ref)
                 reference=dict(id=ref,label=path.name[:160],kind='image' if path.suffix.lower() in IMAGE_EXT else 'file')
                 if path.suffix.lower()=='.html':reference['format']='html'
@@ -877,7 +875,7 @@ class ReferenceStore:
                 if ref not in self.refs or self.refs[ref]['key']!=key:ref=secrets.token_urlsafe(24)
                 self.by_key[key]=ref
                 self.refs[ref]=dict(key=key,row=owner,inode=inode,offset=offset,digest=digest,
-                                    markdown_image=target,expires=self.clock()+self.ttl)
+                                    markdown_image=target)
                 self.refs.move_to_end(ref)
                 if path.suffix.lower() in VIDEO_EXT:
                     event.setdefault('references',[]).append(dict(id=ref,label=path.name[:160],kind='file',target=target))
@@ -921,7 +919,7 @@ class ReferenceStore:
                 extension=attachment['extension']
                 label=attachment['label'] or f"Attachment {index+1}"+('.'+extension if extension else '')
                 self.refs[ref]=dict(key=key,row=binding(row),inode=identity(stream),offset=offset,
-                                    digest=digest,attachment=attachment,label=label,expires=self.clock()+self.ttl)
+                                    digest=digest,attachment=attachment,label=label)
                 self.refs.move_to_end(ref)
                 projected=dict(id=ref,label=label,kind=attachment['kind'])
                 if attachment['kind']=='image':projected['input_image']=True
@@ -941,7 +939,7 @@ class ReferenceStore:
                 if ref not in self.refs or self.refs[ref]['key']!=key:ref=secrets.token_urlsafe(24)
                 self.by_key[key]=ref
                 self.refs[ref]=dict(key=key,row=binding(row),inode=identity(stream),offset=event['id'] if hasattr(stream,'provider') and stream.provider!='codex' else int(event['id']),
-                                    digest=digest,index=index,input_image=True,expires=self.clock()+self.ttl)
+                                    digest=digest,index=index,input_image=True)
                 self.refs.move_to_end(ref)
                 projected=dict(id=ref,label=f'Input image {index+1}.png',kind='image',input_image=True)
                 if 'slot' in image:projected['input_image_slot']=image['slot']

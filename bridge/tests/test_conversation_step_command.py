@@ -195,3 +195,18 @@ def test_detail_endpoint_returns_only_the_requested_command_and_checks_reference
             await runner.cleanup()
 
     asyncio.run(main())
+
+
+def test_an_old_step_still_opens_after_the_reader_was_away_for_hours(tmp_path):
+    now = [0.0]
+    row = bound(tmp_path, 'claude', claude_records('SHELL_OUTPUT'))
+    store = ReferenceStore(clock=lambda: now[0])
+    with open_reader(row) as stream:
+        page = stream.read_page()
+        store.decorate_all(row, stream, page['events'])
+    ref = page['events'][-1]['step']['detail_ref']
+    now[0] = 8 * 3600.0  # a hidden window does not poll at all
+    assert store.owner(ref) == row['name']
+    assert store.read_step_command(ref, row)
+    with pytest.raises(PreviewUnavailable, match='reference_expired'):
+        store.read_step_command(ref, dict(row, history_session_id='another-session'))
