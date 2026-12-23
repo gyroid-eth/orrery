@@ -7969,6 +7969,7 @@ function handle(msg){
   }
   switch(msg.type){
     case 'sticker-probe':receiveStickerProbe(msg);break;
+    case 'sticker-register-rejected':retryStickerMain(socket);break;
     case 'sticker-display':receiveStickerDisplay(msg);break;
     case 'sticker-registered':reconcileStickers(socket);break;
     case 'sticker-sync-result':stickerChecks.get(msg.ticket)?.(msg.status);break;
@@ -18223,6 +18224,14 @@ async function reconcileStickers(target){
       else if(status==='pending'&&!closedStickerKeys.has(key))await invoke('sticker_sync',{action:'restore',key});
     }
   }catch{stickerTrace('reconcile-error',undefined,'error');} // Older native shells lack this.
+}
+/* The app can hand over a token left from before a backend restart. The refusal
+   uses it up, so one more try gets a fresh one. Once per connection. */
+const stickerMainRetried=new WeakSet();
+function retryStickerMain(target){
+  if(!target||stickerMainRetried.has(target))return;
+  stickerMainRetried.add(target);
+  void registerStickerMain(target);
 }
 async function registerStickerMain(target){
   const invoke=appInvoke();
