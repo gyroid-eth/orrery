@@ -16,7 +16,7 @@
 | **2. Cockpit からオンにする** | 初回設定時のみ **Demo mode** をオフ → **Settings → Phone** で **Phone access** を押し、owner / address を確認して **Confirm and turn on** → `tailscale serve --https=9443 http://127.0.0.1:8781` を実行して **Check again**（WSL2 は [WSL2 手順](#wsl2でphone-accessを使う)）→ Tailscale 管理画面で `tcp:9443` に到達できる人と端末（ポリシー）を自分で確認してから **I reviewed the policy** を押す（[詳しい手順](#cockpitのsettingsからオンにする)） |
 | **3. スマホで開く** | スマホのブラウザーで `https://<コンピューターのTailscale名>:9443/` を開く。任意で [ホーム画面にインストール](#ホーム画面にインストールする) や [Android Chrome 通知](#スマホへ通知するandroid-chrome任意) を追加 |
 
-> 同じコンピューターの legacy Telemetry（API 30 以上）へ接続します（global mode には未対応）。Cockpit を使わず手で設定する場合は [エージェントに設定を頼む](#エージェントに設定を頼む) または [手動で有効にする](#手動で有効にする) へ、Windows（WSL2）の場合は [WSL2 で Phone access を使う](#wsl2でphone-accessを使う) へ進んでください。
+> 同じコンピューターの legacy Telemetry（API 30 以上）へ接続します。Cockpit を使わず手で設定する場合は [エージェントに設定を頼む](#エージェントに設定を頼む) または [手動で有効にする](#手動で有効にする) へ、Windows（WSL2）の場合は [WSL2 で Phone access を使う](#wsl2でphone-accessを使う) へ進んでください。
 
 ---
 
@@ -171,7 +171,7 @@ Demo mode中も通知を送りますが、端末の設定にかかわらず本�
 
 **Disable on this phone**はサーバーの購読を消してからブラウザーの購読を解除します。再有効化には同じベルを使います。Chromeで拒否した場合はChromeのsite settingsでORRERYの通知を許可し直します。最初の対象はAndroid Chromeです。iOS/Safariはこの版の対象外です。
 
-送信はMacからGoogleのPush serviceへの外向きHTTPSで行います。本文は標準Web Pushの暗号化を使いますが、Googleには配送先と時刻等のmetadata、およびVAPIDの連絡先として設定済みowner loginのメールアドレスが渡ります（メール形式のloginが必要です）。Funnelや公開の着信口は追加しません。通知を押すと同じoriginを開き、Readerの起動完了と最新名簿を待って、そのagentを開きます。Freshでは名簿のMail identityも入力先へ渡します。本文を受け取るたびにTailscale内の会話を取得する仕組みではありません。Reader閲覧にはTailscaleと起きているMacが必要です。
+送信はMacからGoogleのPush serviceへの外向きHTTPSで行います。本文は標準Web Pushの暗号化を使いますが、Googleには配送先と時刻等のmetadata、およびVAPIDの連絡先として設定済みowner loginのメールアドレスが渡ります（メール形式のloginが必要です）。Funnelや公開の着信口は追加しません。通知を押すと同じoriginを開き、Readerの起動完了と最新名簿を待って、そのagentを開きます。本文を受け取るたびにTailscale内の会話を取得する仕組みではありません。Reader閲覧にはTailscaleと起きているMacが必要です。
 
 鍵・購読・送信済みの印は `~/.agentstack/runtime/mobile-push/` に0700/0600で保存し、VAPID鍵は有効化時に1回だけ作ります。endpointと鍵はログへ出しません。Demo状態が不明・未対応の場合や、切断・unknownでは送信せず、初回起動や30秒を超える観測中断からの復帰はbaselineだけを取り直します。取得や送信の途中で30秒を超えて中断した場合も、その観測と未送信の通知を捨てます。Macのsleep中は新しい通知を送れません。履歴は1巡8件まで取得し、作業開始・完了確認・質問previewを共通の最終取得試行時刻が古い順に回します。取得の失敗も時刻を更新し、取り切れなかった作業開始の履歴は作業中の次巡へ持ち越します。画面を閉じてもrelayが5秒間隔で観測しますが、観測間の短い作業や、記録が取れないターンの完了通知は届かないことがあります。
 
@@ -305,11 +305,11 @@ tailscale serve --https=9443 http://127.0.0.1:8781
 
 | 段 | 誰が | 何をする |
 |---|---|---|
-| 1 | agent | TelemetryがlegacyではAPI31以上、freshではAPI34の対応版であることと、ORRERYのpane adapter版・現在のbackendの起動方法/管理元を確認する |
+| 1 | agent | TelemetryがAPI31以上であることと、ORRERYのpane adapter版・現在のbackendの起動方法/管理元を確認する |
 | 2 | **本人** | アクセス範囲を確認する。推奨の端末制限を採用した場合は、使う端末の許可と除外端末の拒否を確認する。再起動で一時的に接続が切れることを了承する |
 | 3 | agent | 下のJSON項目だけを既存`~/.orrery/config.json`へ追加・更新し、ほかの項目を残す。file modeは`0600`を推奨 |
 | 4 | agent | 同定した通常の手順でbackendを停止・再起動する。稼働中の再利用だけでは反映されない。二重起動・一括killをせず、管理元が不明なら止まって報告する |
-| 5 | agent | 下のcapability確認でlegacyは`api:31`、freshは`api:34`、本人opt-in後の`enabled:true`を確かめる。この操作はpane取得や入力送信をしない |
+| 5 | agent | 下のcapability確認で`api:31`以上と、本人opt-in後の`enabled:true`を確かめる。この操作はpane取得や入力送信をしない |
 | 6 | agent | readerの既存起動例へ`--enable-terminal --phone-policy-reviewed --cockpit-port 8791`を足す。先に同じflagで`--check`し、既存readerをその管理手順で再起動する |
 | 7 | **本人** | スマホ・タブレットでTerminalを開き、対象paneと表示を確認する。試す入力は毎回Reviewで全文を確認してから送る |
 
@@ -336,7 +336,7 @@ PY
 
 `enabled:false`やエラーの場合は有効化済みとせず、版・設定・管理元を確認します。readerの`--check`は形式検査だけで、policyや実端末の受入ではありません。どちらかの有効化が無い、版が合わない、既存target guardやOS確認が失敗した場合はUnavailableになります。
 
-Graphのagent、検索結果の名前、ActivityのStatus行・要確認行・Mail詳細のFrom/ToにあるReaderアイコンから同じsheetを開きます。Graphの下に選択agent用の別カードは出しません。Mail本文を開く操作はそのままです。複数paneなら自分で選び、不明な対応を名前から補いません。legacyの対象はPCの既存managerが扱う同じtransport内で、既存保護が許すpaneです。agentの種類や現在の表示期間は起動許可には使わず、別socket/global対象へ迂回しません。paneのsessionは現在のmetadata project外にある場合もあります。freshは下の明示I/Aの手順を使います。
+Graphのagent、検索結果の名前、ActivityのStatus行・要確認行・Mail詳細のFrom/ToにあるReaderアイコンから同じsheetを開きます。Graphの下に選択agent用の別カードは出しません。Mail本文を開く操作はそのままです。複数paneなら自分で選び、不明な対応を名前から補いません。legacyの対象はPCの既存managerが扱う同じtransport内で、既存保護が許すpaneです。agentの種類や現在の表示期間は起動許可には使わず、別socket/global対象へ迂回しません。paneのsessionは現在のmetadata project外にある場合もあります。
 
 稼働中の対応 agent には、送信ボタンの横のメニューから **Queue** か **Current turn** を選べます。**Current turn** は、今のターンに 1 行の平文を割り込ませます。選べないときは、メニューに理由が出ます（[作業中の割込指示](steer.md)）。作業中の Codex CLI・dsh・Antigravity CLI に **Queue** で送った待ちの吹き出しには稲妻が付き、押すとその prompt を今の turn に入れます（[待っている吹き出しから割り込む](steer.md#待っている吹き出しから割り込む)）。
 
@@ -386,7 +386,7 @@ Reader の権限アイコンを押すと、会話を残したまま **Session co
 
 両方を変更できる場合は、同じ画面で Computer use と Browser use を選び、**Restart** を1回押して反映します。片方だけを選んでも同じ手順です。停止済みのエージェントには **Resume** が表示されます。
 
-権限変更は legacy の対応するエージェントで使えます。fresh では起動中の対象を確認できた場合に **Exit agent** を使えます。権限の項目には fresh で変更できない理由を表示します。権限変更のための Exit が済んでから **Send from phone** をオフにした場合は、停止したことと再開を見送ったことを表示します。
+権限変更は対応するエージェントで使えます。権限変更のための Exit が済んでから **Send from phone** をオフにした場合は、停止したことと再開を見送ったことを表示します。
 
 起動の識別子は Telemetry API 60 で追加されました。Cockpit は `session_action_revision` capability を確認してから識別子を要求します。
 
@@ -447,12 +447,6 @@ tailscale serve --https=9443 off
 上の例以外のflagを付けた場合は、[元と同じflagでoff](https://tailscale.com/docs/reference/tailscale-cli/serve)を実行してください。`serve reset`は他の設定も消すため使いません。現在のServe設定を保存しておいた内容と比較し、この手順で追加した専用設定だけが消えたことを確認します。policyを戻す必要がある場合も今回の変更部分だけを管理者が戻し、無関係な許可を上書きしません。reader停止でメモリ内のsnapshotと観測Status履歴は消えます。通常のTelemetryとMailは停止しません。
 
 認証・経路・取得fieldの詳細は[API](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#スマホ閲覧用api-30)を参照してください。
-
-### 明示freshで使う場合
-
-[fresh手順](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.md)で同じhost/UID/contextと新Iを確認し、dashboardを先に、対応Cockpit backendを後に起動します。通常service/Finderは保存済みfresh参照の共通loaderを使いますが、実環境での起動・表示受入は別段です。API34の表示だけで本番切替しません。本人opt-inは同じく既定offです。
-
-freshでは選択したI/Aから現在のnative/socket/paneへ解決し、PC managerが既に管理する同じbridgeだけを使います。表示名、最後のpane、旧project/DBへfallbackしません。choice→preview→確認→一回送信→statusまで同じI/Aと対象を保持します。previewは3秒、貼付は5秒、確定送信は6.5秒（`COMMIT_TIMEOUT`）の有限待機で、timeout/unknownを自動再送しません。通常の30秒確認期限・4KiB本文上限とread/ACK分離は維持します。実スマホ・実provider/trust・導入の受入は別に残ります。
 
 ### Agent step の詳細
 

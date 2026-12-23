@@ -16,7 +16,7 @@ The mobile reader is an English, dark-first (light/dark toggleable) interface ov
 | **2. Turn it on in Cockpit** | Turn **Demo mode** off once for initial setup → open **Settings → Phone**, toggle **Phone access**, check owner & address, and press **Confirm and turn on** → run `tailscale serve --https=9443 http://127.0.0.1:8781` and press **Check again** (on WSL2, see [WSL2 steps](#use-phone-access-on-wsl2)) → review in the Tailscale admin console who and which devices can reach `tcp:9443`, then press **I reviewed the policy** ([full steps](#turn-it-on-from-cockpit-settings)) |
 | **3. Open on your phone** | Open `https://<this computer's Tailscale name>:9443/` in your phone browser. Optionally [install on the home screen](#install-on-the-home-screen) or add [Android Chrome notifications](#phone-notifications-optional-android-chrome) |
 
-> Connects to legacy Telemetry (API 30 or later) on the same computer (global mode is not supported). To set up without Cockpit, jump to [Ask your agent to set it up](#ask-your-agent-to-set-it-up) or [Enable manually](#enable-manually). On Windows with WSL2, follow [Use Phone access on WSL2](#use-phone-access-on-wsl2).
+> Connects to legacy Telemetry (API 30 or later) on the same computer. To set up without Cockpit, jump to [Ask your agent to set it up](#ask-your-agent-to-set-it-up) or [Enable manually](#enable-manually). On Windows with WSL2, follow [Use Phone access on WSL2](#use-phone-access-on-wsl2).
 
 ---
 
@@ -169,7 +169,7 @@ Notifications continue in Demo, but message previews are hidden immediately befo
 
 **Disable on this phone** removes the server subscription before unsubscribing the browser. Use the bell to enable it again. After a denied permission, allow ORRERY notifications in Chrome's site settings. This version targets Android Chrome; iOS/Safari is outside its scope.
 
-The Mac publishes over outbound HTTPS to Google's Push service using standard Web Push payload encryption. Google still receives delivery metadata and the configured owner's login email as the VAPID contact (an email-form login is required). No Funnel or public inbound endpoint is added. Clicking a notification opens the same origin and waits for Reader startup and a fresh roster before opening that agent. Fresh also passes the roster’s Mail identity to the input target. Receipt does not fetch conversation history through Tailscale; reading still needs Tailscale and an awake Mac.
+The Mac publishes over outbound HTTPS to Google's Push service using standard Web Push payload encryption. Google still receives delivery metadata and the configured owner's login email as the VAPID contact (an email-form login is required). No Funnel or public inbound endpoint is added. Clicking a notification opens the same origin and waits for Reader startup and a fresh roster before opening that agent. Receipt does not fetch conversation history through Tailscale; reading still needs Tailscale and an awake Mac.
 
 Keys, subscriptions and sent markers live in `~/.agentstack/runtime/mobile-push/` with directory mode 0700 and file mode 0600. The VAPID key is created once on enable; endpoints and keys are not logged. Unknown or unsupported Demo status, disconnected and unknown agent states do not publish. Startup and recovery after a gap longer than 30 seconds only establish a baseline. An interruption longer than 30 seconds during a read or publication also discards that observation and its unsent notifications. No new notifications are sent while the Mac sleeps. History reads are limited to eight per pass. Work-start baselines, completion checks and question previews share one oldest-attempt-first order, updated even on failed reads. Uncollected baselines carry over while work continues. The relay observes every five seconds even with the page closed; short work between observations and turns without readable records may be missed.
 
@@ -303,11 +303,11 @@ You can also give this section to your agent. It should stop at your steps and p
 
 | Step | Who | What |
 |---|---|---|
-| 1 | agent | Confirm Telemetry API 31 or later for legacy, a matching API34 version for fresh, the ORRERY pane adapter, and the current backend's launch method and manager |
+| 1 | agent | Confirm Telemetry API 31 or later, the ORRERY pane adapter, and the current backend's launch method and manager |
 | 2 | **you** | Review access. If you chose device restrictions, check allowed operating devices and refusal from excluded ones. Agree to the temporary disconnection during restart |
 | 3 | agent | Add or update only the JSON field below in the existing `~/.orrery/config.json`, preserving other fields. File mode `0600` is recommended |
 | 4 | agent | Explicitly stop and restart the backend through the identified launch procedure. Reusing a running process does not apply the setting. Do not start a duplicate or use blanket kills; stop and report an unknown manager |
-| 5 | agent | Use the capability check below to confirm `api:31` for legacy or `api:34` for fresh, and `enabled:true` after human opt-in. It captures no pane and sends no input |
+| 5 | agent | Use the capability check below to confirm `api:31` or later and `enabled:true` after human opt-in. It captures no pane and sends no input |
 | 6 | agent | Add `--enable-terminal --phone-policy-reviewed --cockpit-port 8791` to the reader's existing launch example. Run `--check` with the same flags first, then restart the existing reader through its current manager |
 | 7 | **you** | Open Terminal on your phone or tablet, check the selected pane and display, and review the exact text before every test send |
 
@@ -334,7 +334,7 @@ PY
 
 Do not treat `enabled:false` or an error as successful activation; check the version, settings and process manager. Reader `--check` validates syntax, not policy or device acceptance. Missing opt-ins, incompatible versions, existing target protection or unavailable OS identity checks leave Terminal unavailable.
 
-Tap a Graph agent or a search result name to open the same sheet. The Reader icons on Status rows, attention rows, and Mail-detail From/To entries open the same sheet. There is no separate selected-agent card below Graph. Mail-detail actions remain. Choose a pane when several exist; an unknown mapping is never guessed from the label. In legacy, only panes already handled by the PC manager on the same transport and admitted by its protection are eligible. Agent type and the displayed time period are not authorization. No other socket or global target is used as a fallback. A pane's session may be outside the current metadata project. For fresh, use the explicit I/A procedure below.
+Tap a Graph agent or a search result name to open the same sheet. The Reader icons on Status rows, attention rows, and Mail-detail From/To entries open the same sheet. There is no separate selected-agent card below Graph. Mail-detail actions remain. Choose a pane when several exist; an unknown mapping is never guessed from the label. In legacy, only panes already handled by the PC manager on the same transport and admitted by its protection are eligible. Agent type and the displayed time period are not authorization. No other socket or global target is used as a fallback. A pane's session may be outside the current metadata project.
 
 For a supported working agent, the menu beside the send button offers **Queue** or **Current turn**. **Current turn** adds one line of plain text to the turn in progress. When it cannot be chosen, the menu shows why ([Mid-turn Steer](steer.md)). A waiting bubble sent with **Queue** to a working Codex CLI, dsh or Antigravity CLI agent gets a lightning button; press it to move that prompt into the current turn ([Steer a waiting bubble](steer.md#steer-a-waiting-bubble)).
 
@@ -384,7 +384,7 @@ With **Send from phone** enabled, tap the permission icons to open **Session con
 
 When both settings are available, choose one or both in the same sheet and tap **Restart** once to apply them. For a stopped agent, the button reads **Resume**.
 
-Permission changes are available for eligible agents in legacy mode. In fresh mode, **Exit agent** is available when Cockpit can verify the running launch. The permission rows explain why changes are disabled in fresh mode. If you turn off **Send from phone** after the session exits during a permission change, Reader reports that the session stopped and that it skipped resume.
+Permission changes are available for eligible agents. If you turn off **Send from phone** after the session exits during a permission change, Reader reports that the session stopped and that it skipped resume.
 
 Telemetry API 60 introduces launch identifiers. Cockpit requires an identifier when Telemetry advertises the `session_action_revision` capability.
 
@@ -445,12 +445,6 @@ tailscale serve --https=9443 off
 If you used additional flags, [repeat the original flags with off](https://tailscale.com/docs/reference/tailscale-cli/serve). Do not use `serve reset`, which removes unrelated entries. Compare the remaining Serve configuration with the saved output and confirm that only the dedicated entry was removed. If a policy rollback is needed, have the administrator revert only this change. Stopping the reader clears its in-memory snapshot and observed status history; it does not stop Telemetry or Mail.
 
 See the [API contract](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#mobile-reader-api-30) for authentication, routes and projected fields.
-
-### Explicit fresh use
-
-Follow the [fresh guide](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.en.md) to verify the same host/UID/context and new I. Start the dashboard before the matching Cockpit backend. Ordinary service/Finder startup uses the shared loader for saved fresh references, while real-environment startup/display acceptance remains separate; API34 alone does not authorize production cutover. Human opt-in stays off by default.
-
-Fresh resolves the selected I/A to its current native/socket/pane and uses only the same bridge already managed by the PC manager. It never falls back through a display name, last pane or old project/DB. Choice, preview, confirmation, one send and status retain the same I/A and target. Preview waits at most 3 seconds, paste waits 5 seconds, and confirmed submission waits up to 6.5 seconds (`COMMIT_TIMEOUT`); timeout/unknown is not automatically resent. The normal 30-second confirmation, 4 KiB body limit and read/ACK separation remain. Real phone/provider/trust and installation acceptance are separate.
 
 ### Agent step details
 

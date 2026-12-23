@@ -189,11 +189,11 @@ By default the cockpit uses port 8791, Telemetry uses 8770, and a new Mail insta
 | --- | --- |
 | `~/.claude/settings.json` | ORRERY's hooks. In permissions: allowing Mail's tools, denying Mail's delete tools, and letting agents read the skill folder (`~/.agentstack/skills`) without editing it |
 | `~/.claude.json` | the ORRERY Mail server (`orrery-mail`) |
-| `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/config/skills` | links to ORRERY's skills (`delegate`, `log`) |
+| `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/config/skills` | ORRERY's skills (`delegate`, `log`, `sticker`): copies for Antigravity, links for the others |
 | `~/.codex/AGENTS.md` | ORRERY's instructions (only the block between markers) |
 | `~/.codex/config.toml` | the Codex plugin and its hook approvals (only if you do [Install the Codex plugin](#install-the-codex-plugin-if-you-use-codex)) |
 | `$CLAUDE_CONFIG_DIR/CLAUDE.md` (default `~/.claude/CLAUDE.md`) | ORRERY's Claude user instructions (marked block) |
-| `~/.gemini/config/mcp_config.json`, `~/.gemini/config/AGENTS.md`, `~/.gemini/config/skills/` | Antigravity `orrery-mail` MCP registration, ORRERY's marked user-instructions block, and links to `delegate` and `log` skills |
+| `~/.gemini/config/mcp_config.json`, `~/.gemini/config/AGENTS.md`, `~/.gemini/config/skills/` | Antigravity `orrery-mail` MCP registration, ORRERY's marked user-instructions block, and copies of the `delegate`, `log`, and `sticker` skills |
 | Mac: `~/Library/LaunchAgents` / Ubuntu: `~/.config/systemd/user` | entries that run Telemetry, Mail, and the Mail watcher in the background (the cockpit is not registered here; it runs in its own tmux server, `tmux -L orrery-cockpit`) |
 
 By default, Claude and Codex user settings live in the home directory of the operating system where setup runs. For WSL2 that is the Ubuntu home. If you override the settings locations, review those paths before approval. ORRERY leaves shell dotfiles alone. The cockpit and Mail bind to `127.0.0.1` by default. [Instruction migration](instruction-migration.md)
@@ -617,7 +617,7 @@ To build the installer yourself, follow the [Windows build steps](../../app/READ
 
 - On WSL2, the backend runs in Linux and opens in the Windows desktop app or a Windows browser. See the [requirements table](#requirements) for the verification status of the shared install, cockpit controls, and API/keyring setup
 - The "open in a window" button in the cockpit opens a Windows Terminal (`wt.exe`) tab instead of Ghostty on a Mac. If you do not have Windows Terminal, install it from the Microsoft Store
-- Files and images can be pasted when WSL can read the Windows clipboard. The backend needs `powershell.exe` and `wslpath`, and must run in WSL within your logged-in Windows desktop. A backend started over SSH may not have access to that clipboard. See [pasting steps and error messages](usage.md#pasting-files-and-images-on-wsl)
+- Attach files and images by pasting them into the composer, dropping them on it, or choosing them with the paperclip button. If pasting does not work, see [pasting steps and error messages](usage.md#pasting-files-and-images-on-wsl)
 - Shortcuts such as `Cmd+K` become `Alt+K` and so on. For the list of differences, see ["Differences on Windows (WSL2)" in Usage](usage.md#differences-on-windows-wsl2)
 
 ---
@@ -875,7 +875,7 @@ Add `--project-key` to the install line. To change it later, run the same line a
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash -s -- --project-key ~/my-project
 ```
 
-**To have agents work on an Obsidian vault**, pass the vault's path as `--project-key` (for example `--project-key ~/Documents/MyVault`). See [instruction migration](instruction-migration.md) for user-scoped instructions. **On WSL2, keep the work folder inside the Ubuntu home.** If you pass a Windows-side folder (`/mnt/c/…`) as `--project-key`, the one-line installer stops without changing anything. Do not make a Windows-side vault the work folder: keep the work folder in the Ubuntu home and hand agents the `/mnt/c/…` path to work on, as the [research set](research-set.md) does.
+**To have agents work on an Obsidian vault**, pass the vault's path as `--project-key` (for example `--project-key ~/Documents/MyVault`). See [instruction migration](instruction-migration.md) for user-scoped instructions. **On WSL2, we recommend a work folder inside the Ubuntu home.** A vault you open in Obsidian on Windows can be passed to `--project-key` by its Windows-side path (`/mnt/c/…`), as the [research set](research-set.md) does. Folders under `/mnt/c` are slower and handle file permissions differently. ORRERY itself (the cockpit and Telemetry sources) must stay in the Ubuntu home. If you try to put it on the Windows side, the installer stops without changing anything.
 
 - If an old working folder still contains a managed block, review [instruction migration](instruction-migration.md#legacy-blocks).
 - Fresh **instance scope** installs share one Mail roster across the machine. In a legacy project-scope install, Mail is scoped per project, so EXIT and restart agents started before changing the work folder.

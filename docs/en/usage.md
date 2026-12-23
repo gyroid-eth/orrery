@@ -18,7 +18,7 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | Open an agent's terminal and give instructions | Open the session from the roster or the palette, then send from the composer | [Terminal](#terminal) · [Prompt composer](#prompt-composer) |
 | Watch several agents at once | Hold `Cmd` / `Ctrl` and click a roster tile / session label / pane tab | [Split](#split) |
 | Take one terminal out of the cockpit and view it in another window | Drag a session label over the terminal to float it. Drag it out of the cockpit (or to its edge) to make it a standalone window. The `↗ WINDOW` in the pane header also opens it | [Standalone window](#standalone-window) |
-| Open a URL or path an agent printed / hand a local file to an agent | Click a URL or path in the terminal / paste a file copied in Finder into the composer | [Open from and hand to the terminal](#open-from-and-hand-to-the-terminal) |
+| Open a URL or path an agent printed / hand a local file to an agent | Click a URL or path in the terminal / paste or drop a file on the composer, or choose it with the paperclip button | [Open from and hand to the terminal](#open-from-and-hand-to-the-terminal) |
 | Use a light color scheme | Settings › Color theme, `Light` (or `System`) | [Color theme (light mode)](#color-theme-light-mode) |
 | See how much of the Claude / Codex quota is left | Look at the `LEFT` pill in the header. Click it for the remaining amount per window | [Usage (remaining quota)](#usage-remaining-quota) |
 | See how much CPU, memory and disk your computers have left | Look at the ring to the left of the `LEFT` pill. Click it for each computer and the agents' browsers | [Machine load](#machine-load) |
@@ -64,7 +64,7 @@ The following are available in the implementation, but have no permanent on-scre
 | Composer `Esc` interrupt, `↑` / `↓` history, skill suggestions with `/` or `$`, image paste | Only a short hint above the composer | [Prompt composer](#prompt-composer) |
 | The send guard that stops built-ins that end a session, and mixed-up symbols, before sending | Appears only when you send such input | [Send guard](#send-guard) |
 | Click a URL in the terminal to open a browser; click a path to open Finder / Explorer | Only an underline appears when the mouse is over it | [Open from and hand to the terminal](#open-from-and-hand-to-the-terminal) |
-| Pasting a file copied in Finder into the composer inserts its absolute path (there is no drag & drop) | Only a toast after pasting | [Open from and hand to the terminal](#open-from-and-hand-to-the-terminal) |
+| Pasting or dropping a file or image on the composer attaches it | The paperclip button (**Attach files**) and the list of attachments | [Open from and hand to the terminal](#open-from-and-hand-to-the-terminal) |
 | Click the `LEFT` pill for the remaining amount and reset per window, and the reason when it cannot be read | The pill shows only the smallest % | [Usage (remaining quota)](#usage-remaining-quota) |
 | Color theme (Dark / Light / System) in Settings | Not visible until you open Settings | [Color theme (light mode)](#color-theme-light-mode) |
 | The `×` on a Split cell's name tag removes only that session | Appears only when the mouse is over the name tag | [Split](#split) |
@@ -266,7 +266,7 @@ Assistant messages render Markdown headings, bold text, lists, quotes and inline
 
 Claude’s `!` records appear under **SHELL**, with adjacent command and output records grouped together. Long output is shortened; **Show all** expands it. Slash-command records also appear as command and output blocks. Character references are decoded only inside recognized records, and commands can be copied. System notices, such as background tasks, appear as a short line distinct from human messages; select one to expand or collapse its recorded details. Failures stand out in color and bold. A reply to a sticker is also one line, with the question and your answer; select it for the full text (long answers and replies with attachments start open). Claude and Codex compaction records also appear as **Context compacted**; expand one to read its summary when the provider recorded readable text. A session change clears the previous display, briefly shows **New session**, and reloads automatically. Repeated changes return to the normal polling interval without requiring Retry.
 
-When records contain file references or edit-request diffs, the reader shows file chips and diffs. Files delivered with Claude’s SendUserFile, and files or images an agent shows with ORRERY Mail’s `show_files` (Claude, Codex, dsh or Hermes), also have chips for preview. Select a chip to preview the current text or image. A `.md` file opens drawn as a document (headings, tables, lists, code and more); **Source** switches to its original text. Raw HTML stays text, images are never fetched, and only http(s) and mailto links open, in a new tab. A recorded diff and the current file are distinct. **Reveal in file manager** selects the file in Finder or Explorer when pressed.
+When records contain file references or edit-request diffs, the reader shows file chips and diffs. Files delivered with Claude’s SendUserFile, and files or images an agent shows with ORRERY Mail’s `show_files` (Claude, Codex, dsh or Hermes), also have chips for preview. Select a chip to preview the current text or image. A `.md` file opens drawn as a document (headings, tables, lists, code and more); **Source** switches to its original text. Raw HTML stays text. Images with http(s) URLs in the document are loaded from those URLs without sending a referrer. Only http(s) and mailto links open, in a new tab. A recorded diff and the current file are distinct. **Reveal in file manager** selects the file in Finder or Explorer when pressed.
 
 Select a message or tool text to search for it in the same pane's retained terminal text. The reader moves to the line only for a unique match; it shows a notice and stays put if there is no match, more than one match, or the search limit is reached. Text selection, copying, and file chips retain their own actions.
 
@@ -274,7 +274,7 @@ Recorded ORRERY Mail notifications and send requests appear as cards with direct
 
 When history is unavailable, the panel shows a reason and next step. Shortly after launch or before the first message, wait and retry; for an old conversation or an unverified binding, open a newly launched child. If Codex recording was not observed, enable the ORRERY plugin, review its hooks in `/hooks`, and start a new process. For disabled recording or a write failure, check the provider's recording settings or storage permissions. The panel also identifies older dashboards, unsupported formats, and missing dsh dependencies.
 
-Legacy mode reads Codex and bound Claude Code, dsh, Hermes, and Antigravity records. Claude, Codex, and dsh offer older pages. dsh shows a recorded append timeline; Hermes shows a recent snapshot of the active bound segment (up to 200 events), excluding segments before compaction. Fresh mode uses the protected API's recent text snapshot (up to 200 messages, subject to size limits) and does not offer older pages or tool summaries. If updates pause at the retention limit, scrolling back to the bottom reloads the newest messages and resumes following. **↓ (Latest)** also resumes them. Alternate-screen frames no longer retained by the terminal cannot be restored. See [operation and limits](../../bridge/README.md).
+Legacy mode reads Codex and bound Claude Code, dsh, Hermes, and Antigravity records. Claude, Codex, and dsh offer older pages. dsh shows a recorded append timeline; Hermes shows a recent snapshot of the active bound segment (up to 200 events), excluding segments before compaction. If updates pause at the retention limit, scrolling back to the bottom reloads the newest messages and resumes following. **↓ (Latest)** also resumes them. Alternate-screen frames no longer retained by the terminal cannot be restored. See [operation and limits](../../bridge/README.md).
 
 ### Approvals in Reader
 
@@ -338,16 +338,16 @@ Every line (at most 4 KiB UTF-8) requires Review→Send once. Review fixes the p
 
 ## Open from and hand to the terminal
 
-URLs and file paths that an agent printed in the terminal can be opened with a click. Conversely, you can hand a local file to an agent just by pasting it.
+URLs and file paths that an agent printed in the terminal can be opened with a click. Conversely, you can hand a local file to an agent by attaching it in the composer.
 
 - **Click a URL**: opens in the default browser (`https://` and `http://` only)
 - **Click a path**: an absolute path such as `/…` or `~/…` is shown in Finder (Explorer on Windows). A file is shown selected, and a folder is opened. Paths with spaces are also made links automatically up to the part that exists. A single word such as `/compact` or a relative path does not become a link
-- **Paste a file**: copy a file in Finder (`Cmd+C`) and press `Cmd+V` in the composer, and the file's **absolute path** is inserted at the cursor. Multiple files are separated by spaces, and paths containing spaces or quotes are wrapped in `'…'`. `path → composer` (or `N paths → composer` for several) is shown. Add "read this file" and send, and the agent receives the file
-- **Paste an image**: when you paste image data that is not a file, such as a screenshot, the cockpit sends `Ctrl+V` to the agent's terminal instead of the composer, and the CLI itself reads the image (`image → <agent>` is shown). On Windows, the image is saved as a PNG and its path is inserted into the composer
+- **Attach a file or image**: paste it into the composer (`Cmd+V` on Mac, `Ctrl+V` on Windows), drag and drop it onto the composer, or choose it with the paperclip button (**Attach files**). All three work the same way. You can attach up to 5 files at a time, each up to 50 MiB
+- **Check before sending**: attachments are listed in the composer by name, with a thumbnail for images, and **×** removes one. Add a message such as "read this file" and send. The cockpit copies the files to `.orrery-input-files/` (images to `.orrery-input-images/`) in the agent's working folder and adds their locations to your message
 
-You **cannot drag & drop** files or images into the cockpit. Use pasting.
+Drop files on the composer itself. Dropping them on a terminal or Reader does not attach them.
 
-On Windows (WSL2), URLs open in the Windows default browser and paths open in Explorer. Both work when the backend was started from the desktop, such as from Windows Terminal (no window appears for a backend started over ssh). Pasting files and images also works. For how it works on WSL (a file copied in File Explorer is converted to a WSL path and inserted; a screenshot is saved as a PNG and its path is inserted), see [Pasting files and images on WSL](#pasting-files-and-images-on-wsl).
+On Windows (WSL2), URLs open in the Windows default browser and paths open in Explorer. Both work when the backend was started from the desktop, such as from Windows Terminal (no window appears for a backend started over ssh). Attaching files and images also works. If pasting does not work, see [Pasting files and images on WSL](#pasting-files-and-images-on-wsl).
 
 ## Split
 
@@ -434,8 +434,7 @@ The composer pastes into the target pane and checks that the input is ready befo
 | `Shift+Enter` | New line |
 | `Esc` or the stop button (■) | Request an interrupt for the selected agent |
 | `↑` / `↓` | Send history of up to 50 entries |
-| File paste | Put the path of the copied file into the composer (a path containing spaces is wrapped in quotes) |
-| Image paste | Mac: forward a literal `Ctrl+V` to the TUI. Windows: save the image as a PNG and put its path into the composer |
+| Paste or drop a file or image | Attach it in the composer (up to 5, each up to 50 MiB) |
 
 There is a guard that prevents accidental sending on Enter during IME composition. The send history is also stored in `localStorage`.
 
@@ -774,30 +773,23 @@ When you run the backend in WSL2 and open it in a Windows-side browser, the cock
 | Open a terminal outside | `GHOSTTY` (a Ghostty window) | `WIN TERMINAL` (attaches to the same tmux session in a new tab of Windows Terminal `wt.exe`) |
 | Click a URL in a pane | The default browser | The Windows default browser (`wslview`, or `explorer.exe` if that is missing) |
 | Click a path in a pane | Finder | Explorer (`explorer.exe`; the path is converted to Windows format with `wslpath`) |
-| Pasting files | The path of a file copied in Finder | The path of a file copied in File Explorer (converted to a WSL path such as `/mnt/c/...` and inserted) |
-| Pasting images | The TUI reads it from the Mac clipboard (`Ctrl+V` is forwarded) | The image, such as a screenshot, is saved as a PNG and its path is inserted |
+| Pasting files | Attached. If the browser does not supply the file, the cockpit reads the Mac clipboard | Attached. If the browser does not supply the file, use the paperclip button or drop it |
 | Standalone window | An ORRERY.app window (a popup in a browser) | A popup in the Windows browser (popups must be allowed) |
 
 `Cmd` corresponds to the Windows key on Windows, which the OS uses, and `Ctrl+K` / `Ctrl+1`–`9` are used by the browser, so WSL uses `Alt`. `Alt+K` / `Alt+1`–`9` are received by the cockpit even when the terminal has focus, and are not sent to the agent.
 
-When `WIN TERMINAL` cannot be pressed, hovering over the button shows the reason (`wt.exe` is not on PATH, `WSL_DISTRO_NAME` is missing, and so on). If Windows Terminal is not installed, get it from the Microsoft Store. While the backend has not yet returned its environment, file / image pasting is held back so that a paste success is not shown by mistake.
+When `WIN TERMINAL` cannot be pressed, hovering over the button shows the reason (`wt.exe` is not on PATH, `WSL_DISTRO_NAME` is missing, and so on). If Windows Terminal is not installed, get it from the Microsoft Store.
 
 ### Pasting files and images on WSL
 
-The WSL backend reads the Windows clipboard with `powershell.exe` (Windows PowerShell).
+Press `Ctrl+V` in the composer to attach the file or image that the Windows browser (or the ORRERY app) supplies. Screenshots work the same way.
 
-- Copy a file in File Explorer and press `Ctrl+V` in the composer, and the path of that file is inserted. A Windows path (`C:\Users\...`) is converted to a WSL path (`/mnt/c/Users/...`) with `wslpath -u`. Japanese file names are inserted as they are.
-- If some of several files cannot be converted to a WSL path (for example a network path such as `\\server\share`), only the ones that could be converted are inserted, and the names of the rest are shown at the bottom right of the screen.
-- When you paste a screenshot (`Win+Shift+S` and so on), the image is saved as a PNG in `/tmp/orrery-clipboard-<uid>/` and its path is inserted. The agent can read the image at that path. The folder and the images are given permissions readable only by you (0700 / 0600). You can change the location with the environment variable `ORRERY_CLIPBOARD_DIR` (an absolute path). The newest 50 images are kept, and older ones are deleted.
-- PowerShell is started for every paste, so you may wait a little before the path is inserted.
-
-When pasting does not work, the reason is shown at the bottom right of the screen.
+When pasting does not work, the reason is shown at the bottom right of the screen. Choose the file with the paperclip button (**Attach files**) or drop it on the composer.
 
 | Message | Meaning |
 | --- | --- |
-| `... cannot reach powershell.exe` | WSL cannot call a Windows program (for example interop is disabled). `file_paste` in `/telemetry/platform` becomes `false` |
-| `clipboard reader failed (clipboard_no_session)` | The PowerShell started from the backend is running in a Windows session with no desktop (session 0). This can happen when the backend is started from outside the logged-in screen, such as over ssh. Restart the backend from WSL inside the logged-in screen, such as Windows Terminal |
-| `clipboard reader failed (clipboard_unreadable)` | PowerShell could not read the clipboard (the reason appears in the backend log), the image could not be saved, or none of the copied files could be converted to a WSL path |
+| `The browser did not provide a clipboard file. Use the attachment picker or drop the file.` | The browser did not hand over a clipboard file |
+| `Could not identify the clipboard host. Try again or use the attachment picker.` | The cockpit has not identified its environment yet. Wait a moment and paste again |
 
 ## How Codex App is handled
 

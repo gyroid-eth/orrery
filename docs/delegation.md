@@ -383,7 +383,7 @@ WSL から起動した Windows のプロセスは、その WSL が動く Windows
 | Hermes | 親なし（Use setting）は Hermes 側の設定を継承。親付き子は `AGENTSTACK_CHILD_SANDBOX=off` で local terminal | `workspace-write`（親付きは `AGENTSTACK_CHILD_SANDBOX=on`） | `danger-full-access` / local terminal | 下の節を参照 |
 | Antigravity CLI（親なし） | `~/.gemini/antigravity-cli/settings.json` を継承 | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on`（Dashboard は `--mode auto --sandbox`、`agent-start-gemini` は `--sandbox`） | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off`（`accept-edits`＋`command(*)`） | 下の節を参照 |
 
-- **Hermes の既定と `fresh` モード**: `AGENTSTACK_CHILD_SANDBOX` を参照するのは親付き子（`parent_agent` あり）のみです。親なし Hermes（Use setting）は Hermes 自身の設定を継承し、`local` を強制しません。`fresh` モードでは `hermes_permission` を `FRESH_SPAWN_FIELDS_INVALID` で拒否し、UI でも選択肢を隠します。
+- **Hermes の既定**: `AGENTSTACK_CHILD_SANDBOX` を参照するのは親付き子（`parent_agent` あり）のみです。親なし Hermes（Use setting）は Hermes 自身の設定を継承し、`local` を強制しません。
 - **Antigravity の優先順**: Dashboard の親なし起動では `AGENTSTACK_CHILD_SANDBOX=on` が `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` より優先します。シェルの `agent-start-gemini` は `AGENTSTACK_CHILD_SANDBOX` を参照しません。
 - **ツールの見え方**: Claude は `--disallowed-tools`、Codex は `enabled_tools` で対象外のツールを隠します。Antigravity（`agy`）は ORRERY が許可追加のみを行うため、道具を絞っても一覧には全ツールが表示されます（自動承認外のツールを呼ぶときは `agy` の権限確認に従います）。
 

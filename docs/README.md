@@ -81,10 +81,9 @@
 <details>
 <summary>設計メモ・実験的切替候補（内部資料）</summary>
 
-- [legacy/fresh tmux 対象の保護](runtime-target.md) — 固定接続先、fresh の選択 I/A・期限・gap と停止
+- [tmux 対象の保護](runtime-target.md) — 固定接続先、操作直前の照合、期限
 - [コンテキスト交代の dry run](DESIGN_context_rotation.md) — Cockpit の設定、候補の条件、引継ぎプレビュー、Telemetry の根拠データ契約
 - [Roster findability 設計メモ（discussion draft）](DESIGN_roster_findability.md) — 過去の計測と設計案（現行操作の手順書とは区別して参照）
-- [Telemetry の fresh 移行・停止復旧](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/fresh-global-update.md) — 限定 fixture 確認と本番受入の分離メモ（未受入・切替候補）
 
 </details>
 

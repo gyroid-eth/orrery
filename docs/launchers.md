@@ -198,8 +198,6 @@ AGENTSTACK_PROJECT_KEY=/path/to/project \
   ~/.agentstack/bin/agentstack-reregister "$AGENT_NAME"
 ```
 
-明示 global context の exit 3 は `observed`（登録は未更新）です。program/model を指定して helper を再実行してください。
-
 helper は owner token を runtime state から読み、同名 identity を復元します。同名登録に失敗しても別名を作らないでください。別名は inbox、thread、reservation、監査履歴を分断します。
 
 `agentstack-reregister` は既存 token を使う helper であり、token を新規発行しません。launcher を一度も通らない parentless bot、`server-null` row の初回 claim、または exact `stage=local-token reason=credential-unavailable` からの明示 recovery は、モデルではなく operator が [常駐 agent の enrollment と起動](persistent-agents.md) に従って行います。通常の再起動では enrollment を繰り返しません。
@@ -242,7 +240,7 @@ macOS の子は NEW AGENT の Computer use、または `--tools screen:read`（V
 
 ego lite は子のブラウザーの選択肢の 1 つです。macOS では ego lite の CLI を、WSL2 では Windows の ego lite を使います。WSL2 では WSL interop を有効にし、Windows に ego lite を入れて起動しておきます。dashboard の Settings で、ログインなしかログインありの profile を登録します。NEW AGENT かスマホで **ego lite** とログインの有無を選びます。API では `tools.browser_mode` に `"ego"` を指定し、`tools.browser_profile` か `tools.browser_auth` を渡します。起動の前に、選んだ profile が動いている ego lite にあるかを確かめます。
 
-WSL2 で使えるのは legacy mode の管理された起動だけです。管理外・fresh・global の起動は断ります。子の sandbox が Windows interop を止める設定でも、理由を表示して起動しません。
+WSL2 で使えるのは管理された起動だけです。管理外の起動は断ります。子の sandbox が Windows interop を止める設定でも、理由を表示して起動しません。
 
 - Claude Code: 親なし、または `AGENTSTACK_CHILD_SANDBOX=off` の親付きの子。再開では使えないので、新しく起動します
 - Codex: 管理された起動と再開で使えます
@@ -268,8 +266,6 @@ Codex・dsh・Hermes・Antigravity の管理された再開では、保存した
 従来の親付き Codex child の起動と再開は、環境の `AGENTSTACK_CHILD_SANDBOX` を優先し、未指定なら `env.sh` の保存値を参照します。既定の `off` では `danger-full-access`、`on` では `workspace-write` を使います。installer の `--child-sandbox on` で `on` を保存できます。どちらも `AGENTSTACK_CODEX_CHILD_APPROVAL`（既定 `never`）を使います。
 
 従来の dashboard 経路では、管理付きの親なしセッションを `workspace-write` で起動・再開するときに承認引数を省略し、Codex の承認設定に従います。直接起動した親なしセッションを dashboard が top-level の経路で `workspace-write` に再開するときは、`AGENTSTACK_CODEX_CHILD_APPROVAL` を渡します。親なしの Full Access では、どちらの dashboard 経路も `never` を渡します。
-
-明示 fresh 経路は起動プロセスの環境を読みます。親なしの sandbox は `AGENTSTACK_CODEX_SANDBOX`（既定 `workspace-write`）、親付きは `AGENTSTACK_CHILD_SANDBOX`（既定 `off`）で決まり、承認はどちらも `AGENTSTACK_CODEX_APPROVAL`（既定 `on-request`）で決まります。
 
 従来の経路で **Temporary Chrome** を選ぶと、ORRERY が認識する Chrome DevTools のツールが個別に承認されます。[子の sandbox と承認設定](telemetry-configuration.md#child-spawn)
 
@@ -305,12 +301,14 @@ tmux send-keys -t "$session" C-m
 
 Codex では `Enter` keysym が submit にならない場合があるため `C-m` を使います。watcher は bare shell への誤注入を避け、tmux call を timeout 付き worker で実行します。
 
-## Skills（2件）と file reservation
+<a id="skills2件と-file-reservation"></a>
+## Skills と file reservation
 
 installer は次の skill を正本の `~/.agentstack/skills` へ配置し、Claude Code の標準 discovery path `~/.claude/skills/<name>` から各正本への絶対 symlink を作ります。
 
 - [`/delegate`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/skills/delegate/SKILL.md): resource を宣言・予約し、Claude / Codex child、任意 model、worktree を起動して監視
 - [`/log`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/skills/log/SKILL.md): session の決定、変更、検証、次 action を再利用できる Markdown log に整理
+- [`/sticker`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/skills/sticker/SKILL.md): 質問への答えを、会話とデスクトップの付箋の両方に出す
 
 install 前から開いていた Claude Code session は追加された skill を認識しません。一度 `/exit` し、新しい terminal から `agent-start <project>` で起動し直してください。
 

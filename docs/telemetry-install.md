@@ -108,7 +108,7 @@ Hermes の新しい子は project と canonical 名ごとの安定した独立 H
 
 installer は `bin/agentstack-resume` も配置します。停止した子の道具を変更する [resume の手順](delegation.md#停止した子の道具を変更して-resume-する)で使います。
 
-installer は完全な repository checkout または source archive から実行してください。`packages/agentstack_mail/src/agentstack_mail/schema_contract.py` と `packages/agentstack_mail/fixtures/global-server-s2a.json` は runtime client と一緒に配置する正本なので、dashboard-only でも必要です。不足時は配備前に `missing runtime client contract` と不足ファイルを表示して停止します。通常の clone・1 行 install・WSL の導入では repository 全体を取得します。
+installer は完全な repository checkout または source archive から実行してください。`packages/agentstack_mail/src/agentstack_mail/schema_contract.py` などの正本は、dashboard-only でも必要です。不足時は配備前に `missing runtime client contract` と不足ファイルを表示して停止します。通常の clone・1 行 install・WSL の導入では repository 全体を取得します。
 
 ## 動作環境
 
@@ -155,7 +155,7 @@ installer は変更がある場合に、Claude の MCP 登録と settings、Code
 installer が置くもの:
 
 - `~/.agentstack/` に dashboard、launcher、hook、skill、同梱の ORRERY Mail、`env.sh`、`VERSION`、`install-state.json`
-- `~/.claude/skills/{delegate,log}`、`${CODEX_HOME:-~/.codex}/skills/{delegate,log}`、`${AGENTSTACK_GEMINI_SKILLS_DIR:-~/.gemini/config/skills}/{delegate,log}`（`~/.agentstack/skills/` への symlink）
+- `~/.claude/skills/{delegate,log,sticker}`、`${CODEX_HOME:-~/.codex}/skills/{delegate,log,sticker}`、`${AGENTSTACK_GEMINI_SKILLS_DIR:-~/.gemini/config/skills}/{delegate,log,sticker}`（Claude Code と Codex は `~/.agentstack/skills/` への symlink、Antigravity は `SKILL.md` の写し）
 - 既定の常駐構成は dashboard（port 8770）、ORRERY Mail の自動起動（新規の既定 `http://127.0.0.1:18765/mcp`）、Mail watcher です。対応する環境では launchd（macOS）または systemd user（Linux）に登録します。dashboard は登録できない場合、supervised background mode で動きます。既存 Mail を再利用する場合、実際の listener は既定の自動起動 job と異なることがあります。[Mail service の扱い](#orrery-mail-service-の扱い)
 
 `env.sh` は mode `0600` で、token は書き込みません。shell の dotfile は変更しません。
@@ -183,7 +183,7 @@ agent-start /path/to/your-project
 agent-start-codex /path/to/your-project
 ```
 
-`agent-start` は ORRERY Mail の identity と同名の tmux session を作ります。dashboard の jump、mail 通知、token 復旧はこの名前で結びつきます。起動した Claude Code では `/delegate` のように先頭の slash を付けて skill を呼びます。Codex では `$delegate`（ログは `$log`）または `/skills` で選択します。初回の child 起動は [Skills と file reservation](launchers.md#skills2件と-file-reservation) を参照してください。
+`agent-start` は ORRERY Mail の identity と同名の tmux session を作ります。dashboard の jump、mail 通知、token 復旧はこの名前で結びつきます。起動した Claude Code では `/delegate` のように先頭の slash を付けて skill を呼びます。Codex では `$delegate`（ログは `$log`）または `/skills` で選択します。初回の child 起動は [Skills と file reservation](launchers.md#skills-と-file-reservation) を参照してください。
 
 ## Windows（WSL2）で入れる
 
@@ -308,15 +308,15 @@ installer が置いた skill（`~/.agentstack/skills` と、そこを指す `~/.
 
 単純な文字列置換ではなく構造を読んで merge するのは、再インストールと uninstall でユーザー設定を巻き込まないためです。
 
-`skillsDirectories` は Claude Code の setting ではなく、installer は新しい値を追加しません。skill payload の正本は `~/.agentstack/skills/<name>` のままにし、Claude Code が標準で読む `~/.claude/skills/<name>`、Codex の `${CODEX_HOME:-$HOME/.codex}/skills/<name>`、Antigravity / Gemini の `${AGENTSTACK_GEMINI_SKILLS_DIR:-$HOME/.gemini/config/skills}/<name>` へ絶対 symlink を作ります。
+`skillsDirectories` は Claude Code の setting ではなく、installer は新しい値を追加しません。skill payload の正本は `~/.agentstack/skills/<name>` のままにし、Claude Code が標準で読む `~/.claude/skills/<name>`、Codex の `${CODEX_HOME:-$HOME/.codex}/skills/<name>` へ絶対 symlink を作ります。Antigravity には `${AGENTSTACK_GEMINI_SKILLS_DIR:-$HOME/.gemini/config/skills}/<name>` に `SKILL.md` の写しを置きます。
 
 ```text
 ~/.claude/skills/delegate        -> ~/.agentstack/skills/delegate
 ~/.claude/skills/log             -> ~/.agentstack/skills/log
+~/.claude/skills/sticker         -> ~/.agentstack/skills/sticker
 ~/.codex/skills/delegate         -> ~/.agentstack/skills/delegate
 ~/.codex/skills/log              -> ~/.agentstack/skills/log
-~/.gemini/config/skills/delegate -> ~/.agentstack/skills/delegate
-~/.gemini/config/skills/log      -> ~/.agentstack/skills/log
+~/.codex/skills/sticker          -> ~/.agentstack/skills/sticker
 ```
 
 同じ ORRERY Telemetry payload を指す symlink がすでにある場合は再利用し、manifest に所有登録します。この link は payload と一緒に無効になるため、uninstall では削除対象です。同名の file、directory、または別 target の symlink がある場合は warning を出して保持し、所有登録しません。uninstall は manifest の path と実際の symlink target を照合し、所有登録された、ORRERY Telemetry payload を指す symlink だけを削除します。利用者が file や directory に置き換えた path、または retarget した symlink は残します。
@@ -602,7 +602,7 @@ installer は third-party 版への自動切替を行いません。必要なら
 
 ## スマホ閲覧用画面（任意）
 
-通常のinstall・更新では既定オフのままで、待受もServeも開始しません。本人の指定スマホ向けに閲覧専用の経路を用意する場合は[スマホ用の設定手順](mobile.md)へ進んでください。legacy Telemetry API 30以上を使い、global modeは未対応です。Mail本文は認証後の1件タップで開きます。実効端末policy・実Serve・本人スマホの受入は別の運用手順です。
+通常のinstall・更新では既定オフのままで、待受もServeも開始しません。本人の指定スマホ向けに閲覧専用の経路を用意する場合は[スマホ用の設定手順](mobile.md)へ進んでください。legacy Telemetry API 30以上を使います。Mail本文は認証後の1件タップで開きます。実効端末policy・実Serve・本人スマホの受入は別の運用手順です。
 
 ## 関連文書
 
@@ -618,7 +618,3 @@ installer は third-party 版への自動切替を行いません。必要なら
 [専用bindingと通知](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/daemon-agents.md) は固定source releaseから実行するlocal entryで、一般installerの配備対象にはまだ加えていません。HTTP healthのMail UUID対応buildが必要です。通常のClaude/Codex profileにdaemonを偽装せず、live Mail更新・identity作成・配備は別のoperator承認を経てください。
 
 Codex の専用 installer の再利用単位・hook 承認の引渡し・隔離試験は [Codex plugin 導入処理の再利用](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/codex-plugin-lifecycle.md) を参照してください。本体 install への接続は別の変更です。
-
-隔離 global client の準備は [global child client](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-child-client.md) を参照してください。既定の旧運用は維持します。
-
-明示的な隔離起動・配送と operator の復旧は [global delivery client](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/global-delivery-client.md) を参照してください。既定は旧 mode のままです。

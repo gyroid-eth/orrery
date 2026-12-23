@@ -379,7 +379,7 @@ Tool selections can change on resume. The operator can change the existing scree
 | Hermes | Standalone ("Use setting") inherits Hermes config; parented children use local terminal under `AGENTSTACK_CHILD_SANDBOX=off` | `workspace-write` (`AGENTSTACK_CHILD_SANDBOX=on` for parented children) | `danger-full-access` / local terminal | See next section |
 | Antigravity CLI (standalone) | Inherits `~/.gemini/antigravity-cli/settings.json` | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=on` (`--mode auto --sandbox` from Dashboard; `--sandbox` from `agent-start-gemini`) | `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off` (`accept-edits` + `command(*)`) | See next section |
 
-- **Hermes defaults and `fresh` mode**: Only parented children (`parent_agent` set) read `AGENTSTACK_CHILD_SANDBOX`. Standalone Hermes ("Use setting") inherits Hermes's own configured backend without forcing `local`. In `fresh` mode, `hermes_permission` is rejected with `FRESH_SPAWN_FIELDS_INVALID` and hidden in the UI.
+- **Hermes defaults**: Only parented children (`parent_agent` set) read `AGENTSTACK_CHILD_SANDBOX`. Standalone Hermes ("Use setting") inherits Hermes's own configured backend without forcing `local`.
 - **Antigravity precedence**: For Dashboard standalone launches, `AGENTSTACK_CHILD_SANDBOX=on` overrides `AGENTSTACK_GEMINI_STANDALONE_SANDBOX=off`. Shell `agent-start-gemini` never reads `AGENTSTACK_CHILD_SANDBOX`.
 - **Tool visibility**: Claude hides excluded tools with `--disallowed-tools` and Codex with `enabled_tools`. Antigravity (`agy`) still lists all tools even when filtered because ORRERY adds allow rules rather than hiding tools; invoking an unapproved tool follows `agy`'s own permission prompt.
 

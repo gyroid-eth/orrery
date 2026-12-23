@@ -18,7 +18,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | agent の terminal を開いて指示したい | roster / palette から session を開き、composer で送信 | [Terminal](#terminal)・[Prompt composer](#prompt-composer) |
 | 複数 agent を同時に見たい | `Cmd` / `Ctrl` を押しながら roster tile / session label / pane tab をクリック | [Split](#split) |
 | 一つの terminal を cockpit から出して、別の窓で見たい | session label を terminal の上へ drag すると浮く。cockpit の外（または端）へ drag すると独立の窓になる。pane header の `↗ WINDOW` でも開ける | [独立の窓](#独立の窓) |
-| agent が出した URL やパスを開きたい／手元のファイルを agent に渡したい | ターミナルの URL・パスをクリック／Finder でコピーしたファイルを composer に貼る | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
+| agent が出した URL やパスを開きたい／手元のファイルを agent に渡したい | ターミナルの URL・パスをクリック／ファイルを composer に貼る・drop する、またはクリップの button で選ぶ | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
 | 画面を明るい配色にしたい | Settings › Color theme で `Light`（または `System`） | [配色テーマ（light mode）](#配色テーマlight-mode) |
 | Claude / Codex の利用枠の残りを知りたい | header の `LEFT` pill を見る。クリックで window ごとの残量 | [Usage（残量表示）](#usage残量表示) |
 | コンピューターの CPU・メモリー・ディスクの余裕を知りたい | `LEFT` pill の左の輪を見る。クリックでコンピューターごとの値と agent のブラウザー | [コンピューターの負荷](#コンピューターの負荷) |
@@ -64,7 +64,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | composer の `Esc` interrupt、`↑` / `↓` history、`/` か `$` で skill 候補、画像 paste | composer 上部の短い hint のみ | [Prompt composer](#prompt-composer) |
 | session を終える built-in や記号の取り違えを、送信前に止める送信ガード | 該当する入力を送ったときだけ出る | [送信ガード](#送信ガード) |
 | ターミナルの URL をクリックで browser、パスをクリックで Finder／エクスプローラー | mouse を乗せると下線が出るだけ | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
-| Finder でコピーしたファイルを composer に貼ると絶対パスが入る（drag & drop は無い） | 貼ったあとの toast のみ | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
+| ファイルや画像を composer に貼る・drop すると添付になる | クリップの button（**Attach files**）と、添付後の一覧 | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
 | `LEFT` pill のクリックで window ごとの残量と reset、取れないときの理由 | pill には最小の % だけ | [Usage（残量表示）](#usage残量表示) |
 | Settings の Color theme（Dark / Light / System） | Settings を開くまで見えない | [配色テーマ（light mode）](#配色テーマlight-mode) |
 | Split の cell の名札の `×` で、その session だけを外す | 名札に mouse を乗せたときだけ出る | [Split](#split) |
@@ -268,7 +268,7 @@ agent の発言は Markdown の見出し・太字・箇条書き・引用・inli
 
 Claude の `!` の記録は **SHELL** と表示し、続くコマンドと出力を1つのまとまりにします。長い出力は短く表示し、**Show all** で開けます。slash command もコマンドと出力の塊として表示します。文字参照は認識した記録の中だけで戻し、コマンドもコピーできます。background task などの system 通知は、人の発言と区別した短い1行で表示し、押すと記録の詳細を開閉できます。失敗の通知は色と太字で示します。付箋への返事も、質問と答えを並べた1行になり、押すと全文を開閉できます（長い答えや添付のある返事は、開いた状態で出ます）。Claude・Codex の compact の記録も **Context compacted** の1行になり、記録に読める要約がある場合は開いて読めます。セッションが変わったときは前の表示を消し、**New session** と表示して自動で読み直します。変化が続く場合は通常の間隔で確認し、Retry は不要です。
 
-記録に file の参照や編集要求の差分があれば、file チップや差分を表示します。Claude の SendUserFile で渡された file と、agent が ORRERY Mail の `show_files` で見せた file や画像も、チップから preview できます（Claude・Codex・dsh・Hermes のどれでも同じです）。チップを押すと現在の text や画像を preview できます。`.md` は見出し・表・箇条書き・code などを描いた形で開き、**Source** で元の文字に切り替えられます（生の HTML は文字のまま出し、画像は読みに行かず、リンクは http(s) と mailto だけを新しい tab で開きます）。記録された差分と現在の file は別物です。**Reveal in file manager** を押すと Finder や Explorer で選択します。
+記録に file の参照や編集要求の差分があれば、file チップや差分を表示します。Claude の SendUserFile で渡された file と、agent が ORRERY Mail の `show_files` で見せた file や画像も、チップから preview できます（Claude・Codex・dsh・Hermes のどれでも同じです）。チップを押すと現在の text や画像を preview できます。`.md` は見出し・表・箇条書き・code などを描いた形で開き、**Source** で元の文字に切り替えられます（生の HTML は文字のまま出します。文書の中の http(s) の画像は、その URL から読み込んで表示し、参照元は送りません。リンクは http(s) と mailto だけを新しい tab で開きます）。記録された差分と現在の file は別物です。**Reveal in file manager** を押すと Finder や Explorer で選択します。
 
 発言や tool の本文を押すと、同じ pane の端末に残る文字列を探し、一意に一致した場合だけその行へ移ります。見つからない、複数一致する、または検索上限に達した場合は移動せずに知らせます。文字の選択・コピーや file チップはそれぞれの操作のままです。
 
@@ -276,7 +276,7 @@ Claude の `!` の記録は **SHELL** と表示し、続くコマンドと出力
 
 表示できない場合は、パネルに理由と次の操作が表示されます。起動直後や最初の発言前なら少し待って再試行し、古い会話や紐付けを確認できない場合は新しい子を開いてください。Codex の記録が観測されない場合は ORRERY plugin を有効にして `/hooks` で確認し、新しく起動します。記録が無効・書き込み不可の場合は provider の記録設定や保存先を確認します。古い dashboard、未対応の形式、dsh の依存関係不足なども画面に案内されます。
 
-legacy では Codex と、紐付けを確認した Claude Code・dsh・Hermes・Antigravity を読めます。Claude・Codex・dsh は過去ページを読めます。dsh は記録された append の時系列、Hermes は現在の bound segment の直近 snapshot（最大200件）で、圧縮前の segment は含みません。fresh は保護された API の直近の本文 snapshot（最大200件、量の制限あり）で、過去ページと tool の要約には未対応です。保持上限で更新が止まったときは、一番下までスクロールすると最新を読み直して追随を再開します。**↓（最新へ）** でも再開できます。端末から消えた代替画面の描画は復元できません。[操作と上限の詳細](../bridge/README.md)
+legacy では Codex と、紐付けを確認した Claude Code・dsh・Hermes・Antigravity を読めます。Claude・Codex・dsh は過去ページを読めます。dsh は記録された append の時系列、Hermes は現在の bound segment の直近 snapshot（最大200件）で、圧縮前の segment は含みません。保持上限で更新が止まったときは、一番下までスクロールすると最新を読み直して追随を再開します。**↓（最新へ）** でも再開できます。端末から消えた代替画面の描画は復元できません。[操作と上限の詳細](../bridge/README.md)
 
 ### Reader で承認する
 
@@ -342,16 +342,16 @@ backend は起動時に live tmux session ごとに recorder connection を一�
 
 ## ターミナルから開く・ターミナルに渡す
 
-agent がターミナルに出した URL やファイルのパスは、そのままクリックで開けます。逆に、手元のファイルは貼り付けるだけで agent に渡せます。
+agent がターミナルに出した URL やファイルのパスは、そのままクリックで開けます。逆に、手元のファイルは composer に添付して agent に渡せます。
 
 - **URL をクリック**: 既定の browser で開きます（`https://` と `http://` だけ）
 - **パスをクリック**: `/…` や `~/…` の絶対パスは、Finder（Windows ではエクスプローラー）で表示します。ファイルは選択した状態で、フォルダは開いた状態になります。空白を含むパスも、実在する範囲まで自動でリンクにします。`/compact` のような 1 語や相対パスはリンクになりません
-- **ファイルを貼る**: Finder でファイルをコピーし（`Cmd+C`）、composer で `Cmd+V` を押すと、カーソルの位置にファイルの**絶対パス**が入ります。複数ならスペースで区切り、空白や引用符を含むパスは `'…'` で囲みます。`path → composer`（複数なら `N paths → composer`）と出ます。「このファイルを読んで」と書き足して送れば、agent にファイルを渡せます
-- **画像を貼る**: スクリーンショットなど、ファイルではない画像のデータを貼ると、composer ではなく agent のターミナルに `Ctrl+V` を送り、CLI 自身に画像を読ませます（`image → <agent>` と出る）。Windows では、画像を PNG に保存してそのパスを composer に入れます
+- **ファイルや画像を添付する**: composer に貼る（Mac は `Cmd+V`、Windows は `Ctrl+V`）、composer の上に drag & drop する、クリップの button（**Attach files**）で選ぶ、のどれでも同じです。1 回に 5 個まで、それぞれ 50 MiB までです
+- **送る前に確かめる**: 添付は composer に名前（画像は縮小表示）で並び、**×** で 1 つずつ外せます。「このファイルを読んで」のように書き足して送ると、agent の作業 folder の `.orrery-input-files/`（画像は `.orrery-input-images/`）に写し、その場所を本文に添えて渡します
 
-ファイルや画像を cockpit に **drag & drop することはできません**。貼り付けを使います。
+drop できるのは composer の上だけです。端末や Reader の上では添付になりません。
 
-Windows（WSL2）では、URL は Windows の既定の browser、パスはエクスプローラーで開きます。どちらも、backend を Windows Terminal などデスクトップから起動したときに有効です（ssh 経由で起動した backend では窓が出ません）。ファイルや画像の貼り付けも使えます。WSL での仕組み（エクスプローラーでコピーしたファイルは WSL のパスに直して入る、スクリーンショットは PNG に保存してそのパスが入る）は [WSL でのファイル・画像の貼り付け](#wsl-でのファイル画像の貼り付け) を見てください。
+Windows（WSL2）では、URL は Windows の既定の browser、パスはエクスプローラーで開きます。どちらも、backend を Windows Terminal などデスクトップから起動したときに有効です（ssh 経由で起動した backend では窓が出ません）。ファイルや画像の添付も使えます。貼り付けられないときは [WSL でのファイル・画像の貼り付け](#wsl-でのファイル画像の貼り付け) を見てください。
 
 ## Split
 
@@ -438,8 +438,7 @@ composer は対象の pane に入力を貼り付け、送信できる状態を�
 | `Shift+Enter` | 改行 |
 | `Esc`／停止ボタン（■） | 選択した agent に中断を要求 |
 | `↑` / `↓` | 最大50件の送信履歴 |
-| ファイル paste | コピーしたファイルのパスを composer に入れる（空白を含むパスは引用符で囲む） |
-| 画像 paste | Mac: literal `Ctrl+V` を TUI へ転送。Windows: 画像を PNG として保存し、そのパスを composer に入れる |
+| ファイル・画像の paste／drop | composer の添付になる（5 個まで、それぞれ 50 MiB まで） |
 
 IME composition 中の Enter は誤送信を避ける guard があります。送信履歴も `localStorage` に保存されます。
 
@@ -778,30 +777,23 @@ WSL2 で backend を動かし、Windows 側の browser で開くと、cockpit �
 | terminal を外で開く | `GHOSTTY`（Ghostty の窓） | `WIN TERMINAL`（Windows Terminal `wt.exe` の新しい tab で、同じ tmux session に attach） |
 | pane 内の URL をクリック | 既定の browser | Windows の既定 browser（`wslview`、無ければ `explorer.exe`） |
 | pane 内のパスをクリック | Finder | エクスプローラー（`explorer.exe`。パスは `wslpath` で Windows 形式に直す） |
-| ファイルの貼り付け | Finder でコピーしたファイルのパス | エクスプローラーでコピーしたファイルのパス（`/mnt/c/...` など WSL のパスに直して入れる） |
-| 画像の貼り付け | TUI が Mac のクリップボードから読む（`Ctrl+V` を転送） | スクリーンショットなどの画像を PNG で保存し、そのパスを入れる |
+| ファイルの貼り付け | 添付になる。browser がファイルを渡さないときは、cockpit が Mac のクリップボードから読む | 添付になる。browser がファイルを渡さないときは、クリップの button か drop を使う |
 | 独立の窓 | ORRERY.app の窓（browser なら popup） | Windows の browser の popup（popup の許可が要る） |
 
 `Cmd` は Windows では Windows キーにあたり OS が使うため、`Ctrl+K` / `Ctrl+1`〜`9` は browser が使うため、WSL では `Alt` にしています。`Alt+K` / `Alt+1`〜`9` は terminal に focus があっても cockpit が受け取り、agent には送りません。
 
-`WIN TERMINAL` が押せないときは、button に mouse を乗せると理由が出ます（`wt.exe` が PATH に無い、`WSL_DISTRO_NAME` が無い、など）。Windows Terminal が無い場合は Microsoft Store から入れます。backend が動作環境をまだ返していない間は、誤って貼り付け成功と表示しないよう、ファイル・画像の貼り付けを保留します。
+`WIN TERMINAL` が押せないときは、button に mouse を乗せると理由が出ます（`wt.exe` が PATH に無い、`WSL_DISTRO_NAME` が無い、など）。Windows Terminal が無い場合は Microsoft Store から入れます。
 
 ### WSL でのファイル・画像の貼り付け
 
-WSL の backend は、Windows のクリップボードを `powershell.exe`（Windows PowerShell）で読みます。
+composer で `Ctrl+V` を押すと、Windows の browser（または ORRERY のアプリ）が渡したファイルや画像を添付します。スクリーンショットも同じです。
 
-- エクスプローラーでファイルをコピーし、composer で `Ctrl+V` を押すと、そのファイルのパスが入ります。Windows のパス（`C:\Users\...`）は `wslpath -u` で WSL のパス（`/mnt/c/Users/...`）に直します。日本語のファイル名もそのまま入ります。
-- 複数のファイルのうち WSL のパスに直せないもの（`\\server\share` のようなネットワーク上のパスなど）があると、直せたものだけを入れ、残りは画面の右下に名前を出します。
-- スクリーンショット（`Win+Shift+S` など）を貼ると、画像を PNG として `/tmp/orrery-clipboard-<uid>/` に保存し、そのパスを入れます。agent はそのパスの画像を読めます。保存先のフォルダと画像は本人だけが読める権限（0700 / 0600）にします。保存先は環境変数 `ORRERY_CLIPBOARD_DIR`（絶対パス）で変えられます。新しいものから50枚を残し、それより古いものは消します。
-- 貼り付けのたびに PowerShell を起動するため、パスが入るまで少し待つことがあります。
-
-使えないときは、画面の右下に理由が出ます。
+貼り付けられないときは、画面の右下に理由が出ます。クリップの button（**Attach files**）で選ぶか、composer に drop してください。
 
 | 表示 | 意味 |
 | --- | --- |
-| `... cannot reach powershell.exe` | WSL から Windows の program を呼べない（interop が無効、など）。`/telemetry/platform` の `file_paste` が `false` になる |
-| `clipboard reader failed (clipboard_no_session)` | backend から起動した PowerShell が、Windows のデスクトップの無い session（session 0）で動いている。ssh など、Windows にログインした画面の外から backend を起動すると起こりうる。Windows Terminal など、ログインした画面の中の WSL で backend を起動し直す |
-| `clipboard reader failed (clipboard_unreadable)` | PowerShell がクリップボードを読めなかった（理由は backend の log に出る）、画像を保存できなかった、またはコピーしたファイルのどれも WSL のパスに直せなかった |
+| `The browser did not provide a clipboard file. Use the attachment picker or drop the file.` | browser がクリップボードのファイルを渡さなかった |
+| `Could not identify the clipboard host. Try again or use the attachment picker.` | cockpit が動作環境をまだ確かめられていない。少し待ってからもう一度貼る |
 
 ## Codex App の扱い
 

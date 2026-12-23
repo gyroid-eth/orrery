@@ -191,11 +191,11 @@ OpenCode Go・DeepSeek/Localだけを使う場合、ClaudeやChatGPTへのログ
 | --- | --- |
 | `~/.claude/settings.json` | ORRERY の hook。permissions に、Mail の道具の許可、Mail の削除系の道具の禁止、skill の folder（`~/.agentstack/skills`）を読む許可と、そこを編集しない設定 |
 | `~/.claude.json` | ORRERY Mail の server（`orrery-mail`）の登録 |
-| `~/.claude/skills`・`~/.codex/skills`・`~/.gemini/config/skills` | ORRERY の skill（`delegate`・`log`）へのリンク |
+| `~/.claude/skills`・`~/.codex/skills`・`~/.gemini/config/skills` | ORRERY の skill（`delegate`・`log`・`sticker`）。Antigravity には写しを置き、ほかはリンクにします |
 | `~/.codex/AGENTS.md` | ORRERY の指示（marker で囲んだ block だけ） |
 | `~/.codex/config.toml` | Codex の plugin と、その hook の承認（[Codex の plugin を入れる](#codex-の-plugin-を入れるcodex-を使う人)をしたときだけ） |
 | `$CLAUDE_CONFIG_DIR/CLAUDE.md`（既定 `~/.claude/CLAUDE.md`） | Claude の利用者単位の ORRERY 指示（marker 内の block） |
-| `~/.gemini/config/mcp_config.json`・`~/.gemini/config/AGENTS.md`・`~/.gemini/config/skills/` | Antigravity 用の `orrery-mail` MCP 登録、利用者単位の ORRERY 指示（marker 内の block）、`delegate`・`log` skill へのリンク |
+| `~/.gemini/config/mcp_config.json`・`~/.gemini/config/AGENTS.md`・`~/.gemini/config/skills/` | Antigravity 用の `orrery-mail` MCP 登録、利用者単位の ORRERY 指示（marker 内の block）、`delegate`・`log`・`sticker` skill の写し |
 | Mac: `~/Library/LaunchAgents`／Ubuntu: `~/.config/systemd/user` | Telemetry・Mail・Mail watcher を裏で動かす登録（cockpit はここに登録せず、専用の tmux server `tmux -L orrery-cockpit` で動きます） |
 
 既定の保存先では Claude と Codex の利用者設定を各 OS の home に置きます。WSL2 では Ubuntu の側です。設定の保存先を変更している場合は、承認前に表示される path を確認します。ORRERY はシェルの dotfile を変更しません。画面と Mail は既定で `127.0.0.1` で待ち受けます。[指示の移行](instruction-migration.md)
@@ -621,7 +621,7 @@ cockpit を更新するときは、WSL2 側で共通の更新手順を実行し�
 
 - WSL2 では、Linux 側の backend を Windows のアプリやブラウザーで開きます。共通導入・cockpit 固有の操作・API と鍵束では確認状況が異なります。[動作環境の表](#動作環境)を参照してください
 - cockpit の中の「窓を開く」ボタンは、Mac の Ghostty の代わりに Windows Terminal（`wt.exe`）のタブを開きます。Windows Terminal が無ければ Microsoft Store から入れます
-- ファイルや画像は、Windowsのクリップボードを読めるWSL環境で貼り付けられます。backendから`powershell.exe`と`wslpath`が使え、WindowsにログインしたデスクトップのWSLで起動していることが前提です。SSHなどからの起動ではデスクトップのクリップボードを読めない場合があります。[貼り付けの手順とエラーの見方](usage.md#wsl-でのファイル画像の貼り付け)を参照してください
+- ファイルや画像は、composer に貼る・drop する・クリップの button で選ぶ、のどれでも添付できます。貼り付けられないときは[貼り付けの手順とエラーの見方](usage.md#wsl-でのファイル画像の貼り付け)を参照してください
 - `Cmd+K` などの shortcut は `Alt+K` などに変わります。違いの一覧は [使い方の「Windows（WSL2）での違い」](usage.md#windowswsl2での違い) を参照してください
 
 ---
@@ -879,7 +879,7 @@ install の 1 行に `--project-key` を足します。後から変えるとき�
 curl -fsSL https://raw.githubusercontent.com/gyroid-eth/orrery/master/scripts/get.sh | bash -s -- --project-key ~/my-project
 ```
 
-**Obsidian の vault を agent に扱わせたいとき**は、`--project-key` に vault の path を渡します（例: `--project-key ~/Documents/MyVault`）。利用者単位の指示は [指示の移行](instruction-migration.md) を参照してください。**WSL2 では、作業 folder は Ubuntu の home の中に置きます。** Windows 側の folder（`/mnt/c/…`）を `--project-key` に渡すと、1 行の installer は何も変えずに止まります。Windows 側の vault は作業 folder にせず、作業 folder を Ubuntu の home に置いたまま、agent に `/mnt/c/…` の path を渡して扱わせます（[研究セット](research-set.md)がこの形です）。
+**Obsidian の vault を agent に扱わせたいとき**は、`--project-key` に vault の path を渡します（例: `--project-key ~/Documents/MyVault`）。利用者単位の指示は [指示の移行](instruction-migration.md) を参照してください。**WSL2 では、作業 folder は Ubuntu の home の中を勧めます。** Windows の Obsidian で開く vault は、Windows 側の path（`/mnt/c/…`）のまま `--project-key` に渡せます（[研究セット](research-set.md)がこの形です）。ただし `/mnt/c` の下は遅く、file の権限の扱いも違います。ORRERY 自体（cockpit と Telemetry の source）は Ubuntu の home に置きます。Windows 側に置こうとすると、installer は何も変えずに止まります。
 
 - 旧版の作業フォルダーに指示の block があれば、[指示の移行](instruction-migration.md#legacy-blocks)で確認します。
 - 新規導入の **instance scope** では 1 台共通の Mail 名簿を使います。既存の project scope の環境では Mail が project 単位のため、作業 folder を変える前に起動していた agent は EXIT して起動し直してください。

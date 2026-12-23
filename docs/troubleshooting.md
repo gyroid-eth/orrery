@@ -215,7 +215,7 @@ git -C <repo> rev-parse HEAD
 bridge/.venv/bin/python bridge/backend_lifecycle.py status 8791 '{"runtime_mode":"legacy"}'
 ```
 
-`runtime` 引数は `/telemetry/health` の `runtime` と同じ JSON です。fresh では `mail_instance_id` なども付くので、そのまま渡します。
+`runtime` 引数は `/telemetry/health` の `runtime` と同じ JSON です。そのまま渡します。
 
 直し方: ORRERY.app の cockpit は 15 秒ごと（ウィンドウが隠れている間は 60 秒ごと）に版を確かめ、古ければ cockpit の操作（送信・終了・権限の再起動など）が終わるのを待って backend を停止し、新しい backend を起動します。自動で試すのは版ごとに 1 回だけで、`spent` になった後は自動では再試行しません。失敗すると `Backend is out of date · <理由>` と **Restart backend** ボタンが出るので、それを押すと手動でやり直せます。ブラウザーで開いた cockpit にはこの確認もボタンもないため、ORRERY.app を終了して開き直すか、古い backend を止めて新しい checkout から起動し直します（[backend が起動しない](#backend-が起動しない)）。
 
