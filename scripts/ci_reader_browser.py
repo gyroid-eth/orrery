@@ -20,6 +20,7 @@ TEST_IDS = (
     "tests/test_prompt_composer.py::test_session_and_account_commands_require_confirmation",
     "tests/test_reader_approval_browser.py::test_numbered_choice_dialog_opens_with_buttons_and_answers",
     "tests/test_reader_approval_browser.py::test_stale_reader_command_cannot_confirm_the_replacement[codex]",
+    "tests/test_reader_approval_focus.py::test_a_redraw_keeps_the_picked_choice[after-click-without-focus]",
     "tests/test_roster_bulk_reboot.py::test_cancel_and_disabled_permissions_send_no_actions",
     "tests/test_roster_bulk_reboot.py::test_permission_restart_checks_current_conversation_before_exit",
     "tests/test_roster_bulk_reboot.py::test_permission_restarts_only_after_the_same_conversation_is_stopped",
