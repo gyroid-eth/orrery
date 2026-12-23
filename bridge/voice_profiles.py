@@ -404,8 +404,9 @@ def confidence(segments):
 # scored -0.68 or more, and Japanese forced into English -0.91 or less. A second
 # listen in the other language has to reach it too, or its words are wrong.
 UNSURE = -0.8
-# Accented English scored 0.59 or more here, and spoken Japanese 0.24 or less. Noise
-# reaches 0.8, but at 0.4 and below it also turned into confident nonsense.
+# Accented English scored 0.59 or more here, and Japanese heard as a sentence 0.24 or
+# less. Japanese clips with almost no words reached 0.59 and noise 0.8, so the words
+# heard in English have to pass as well.
 LIKELY_ENGLISH = 0.5
 # English heard as Japanese is katakana with at most a few hiragana (0.15 measured).
 # Japanese made of kanji or loanwords can be as low, so the sound decides.
@@ -620,7 +621,8 @@ def recognizer(profile, model_choice="auto"):
             found, _ = transcript(segments, voiced)
             # A name or a loanword is not a sentence in English.
             fits = japanese_share(found) >= 0.5 if other == "ja" else len(found.split()) >= 3
-            used = bool(found) and fits and confidence(segments) >= UNSURE
+            repeats = any((segment["compression_ratio"] or 0) > MAX_COMPRESSION for segment in segments)
+            used = bool(found) and fits and not repeats and confidence(segments) >= UNSURE
         except Exception as error:
             print(f"voice: the other language failed: {type(error).__name__}", file=sys.stderr)
             return None, {}
