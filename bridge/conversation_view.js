@@ -425,11 +425,16 @@
       const speaking=state==='work'&&!hidden;
       workingByline.hidden=!speaking;
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
-      if(activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:''))return;
+      const nextTitle=(state==='stalled'?(current.stall_reason||'Stalled'):label)+(elapsed?' · '+elapsed:'');
+      const sameBody=activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:'');
+      if(sameBody){
+        if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
+        return;
+      }
       activityEl.hidden=hidden;activityEl.dataset.state=state;
       if(activityLabel.textContent!==label)activityLabel.textContent=label;
       activityTime.textContent=elapsed?'· '+elapsed:'';
-      activityEl.title=(state==='stalled'?(current.stall_reason||'Stalled'):label)+(elapsed?' · '+elapsed:'');
+      if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
       if(maintainPosition&&opened&&presented){
         reserveTail(current);
         if(atBottom)scroll.scrollTop=scroll.scrollHeight;

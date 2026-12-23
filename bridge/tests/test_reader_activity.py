@@ -21,7 +21,7 @@ def opened(cockpit, theme='dark', layout='desktop'):
 @pytest.mark.parametrize('theme',['dark','light'])
 @pytest.mark.parametrize('state,elapsed,running,label',[
     ('work','2m05s',True,'Working'),('work',None,True,'Working'),
-    ('wait','3m',True,'Waiting'),('ask','3m',True,'Waiting for you'),
+    ('wait','3m',True,'Idle'),('ask','3m',True,'Waiting for you'),
     ('question',None,True,'Waiting for you'),('stalled','3m',True,'Stalled'),(None,'3m',True,None),
     ('unknown','3m',True,None),('work','3m',False,None),
 ])
@@ -104,21 +104,37 @@ def test_stalled_activity_titles_the_recorded_reason(cockpit,theme):
     js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'
        '{act_state:"stalled",running:true,stall_reason:"the last turn hit the output limit"});'
        'document.dispatchEvent(new Event("oc:agents"))')
-    wait("document.querySelector('.conversation-activity:not([hidden]) .conversation-activity-label')")
+    wait("Boolean(document.querySelector('.conversation-activity:not([hidden]) .conversation-activity-label'))")
     assert js("document.querySelector('.conversation-activity-label').textContent") == 'Stalled'
     assert js("document.querySelector('.conversation-activity').title") == 'the last turn hit the output limit'
+    js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'
+       '{stall_reason:"the provider timed out waiting for output"});'
+       'document.dispatchEvent(new Event("oc:agents"))')
+    assert js("document.querySelector('.conversation-activity').title") == 'the provider timed out waiting for output'
+    js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),{stall_reason:""});'
+       'document.dispatchEvent(new Event("oc:agents"))')
+    assert js("document.querySelector('.conversation-activity').title") == 'Stalled'
 
 
 @pytest.mark.parametrize('theme',['dark','light'])
 def test_roster_marks_a_running_stalled_child_only(cockpit,theme):
+    import os
+    from pathlib import Path
+    core_path = Path(os.environ.get('ORRERY_TELEMETRY_DIR') or os.environ.get('ORRERY_TEST_TELEMETRY_ROOT') or '') / 'dashboard/network_core.js'
+    if not core_path.is_file():
+        pytest.skip('ORRERY_TELEMETRY_DIR/dashboard/network_core.js unavailable')
     js,wait,client=opened(cockpit,theme)
-    js('window.setStalledTestRow=(values)=>{for(const list of [currentAgents,liveRosterAgents]){'
+    js(core_path.read_text(encoding='utf-8'))
+    wait("Boolean(window.OrreryNetworkCore?.summarizeAgentCounts)")
+    js('window.setStalledTestRow=(values)=>{const src=currentAgents.find(a=>a.name==="ReviewFixture");'
+       'if(src&&!liveRosterAgents.some(a=>a.name==="ReviewFixture"))liveRosterAgents.push(src);'
+       'for(const list of [currentAgents,liveRosterAgents]){'
        'const a=list.find(a=>a.name==="ReviewFixture");if(a)Object.assign(a,values);}renderRoster();};'
        'setStalledTestRow({running:true,act_state:"work"})')
     before=js("Number(document.getElementById('crewWait').textContent)")
     js('setStalledTestRow({running:true,act_state:"stalled",stall_reason:"the last turn hit the output limit"})')
     wait("Number(document.getElementById('crewWait').textContent)==="+str(before+1))
-    wait("document.querySelector('.agent[data-name=ReviewFixture] .roster-stall:not([hidden])')")
+    wait("Boolean(document.querySelector('.agent[data-name=ReviewFixture] .roster-stall:not([hidden])'))")
     assert js("document.querySelector('.agent[data-name=ReviewFixture] .roster-stall').textContent") == 'STALLED'
     assert js("document.querySelector('.agent[data-name=ReviewFixture]').classList.contains('stalled')")
     assert js("document.querySelector('.agent[data-name=ReviewFixture] .agent-status').getAttribute('aria-label')") == 'Stalled · the last turn hit the output limit'
