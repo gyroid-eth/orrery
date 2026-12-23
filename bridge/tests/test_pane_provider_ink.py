@@ -18,7 +18,7 @@ LOGO="modelHead.querySelector('.pane-avatar .provider-badge .provider-logo')"
 def test_provider_artwork_has_a_consistent_visible_extent(cockpit,layout,theme,width):
     js,wait,client=prepare(cockpit,layout)
     client.call('Emulation.setDeviceMetricsOverride',width=width,height=844,deviceScaleFactor=1,mobile=False)
-    js('OrreryColorTheme.setPreference('+json.dumps(theme)+')')
+    js('OrreryColorTheme.setPreference('+json.dumps(theme)+');window.AGENTSTACK_DSH_ENABLED=true')
     for provider,program,model in CASES:
         paint(js,dict(provider=provider,program=program,model=model,model_raw=model.lower(),running=True,act_state='wait'))
         wait("(()=>{const img="+LOGO+";return img?.complete&&img.naturalWidth>0})()")
@@ -30,6 +30,10 @@ def test_provider_artwork_has_a_consistent_visible_extent(cockpit,layout,theme,w
           let l=256,t=256,right=-1,bottom=-1;for(let y=0;y<256;y++)for(let x=0;x<256;x++)if(data[(y*256+x)*4+3]>=32){l=Math.min(l,x);t=Math.min(t,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
           return {extent:Math.max((right-l+1)*r.width/256,(bottom-t+1)*r.height/256),slot:r.width};})()""")
         assert ink['slot']-1.5<=ink['extent']<=ink['slot']+.5,(provider,model,ink)
+    js('window.AGENTSTACK_DSH_ENABLED=false')
+    paint(js,dict(provider='local',program='hermes',model='DeepSeek V4',model_raw='deepseek v4',running=True,act_state='wait'))
+    assert not js("!!modelHead.querySelector('.pane-avatar .provider-badge .provider-logo[src]')")
+    assert js("getComputedStyle(modelHead.querySelector('.pane-avatar .provider-badge svg')).display")!='none'
     paint(js,dict(provider='local',program='hermes',model='Custom model',model_raw='custom-model'))
     assert not js("!!modelHead.querySelector('.pane-avatar .provider-badge .provider-logo[src]')")
     assert js("getComputedStyle(modelHead.querySelector('.pane-avatar .provider-badge svg')).display")!='none'

@@ -788,19 +788,22 @@ def test_confirmed_bulk_exit_marks_each_agent_until_disappearance_or_failure(ros
       setActive('%141');
       const exitFetch=window.fetch;
       window.fetch=async (url,opts)=>{
-        if(url==='/api/exit'&&JSON.parse(opts.body).session==='CopperFixture')
-          await new Promise(resolve=>{window.allowBulkExit=resolve;});
+        if(url==='/api/exit'){
+          const target=JSON.parse(opts.body).session;
+          if(target==='CopperFixture')await new Promise(resolve=>{window.allowBulkExit=resolve;});
+          if(target==='IndigoFixture')await new Promise(resolve=>{window.allowRefusedExit=resolve;});
+        }
         return exitFetch(url,opts);
       };
       tiles.get('CopperFixture').click();tiles.get('IndigoFixture').click();rosterBulkExit.click();
     """)
     assert js("pendingAgentExits.size") == 0
     js("rosterBulkExit.click()")
-    wait("typeof allowBulkExit==='function'")
+    wait("typeof allowBulkExit==='function'&&typeof allowRefusedExit==='function'")
     assert js("Array.from(pendingAgentExits.keys())") == ['CopperFixture', 'IndigoFixture']
     assert js("stageEl.querySelector('.terminal-action-notice').ariaLabel") == 'Exiting CopperFixture…'
     assert js("tiles.get('IndigoFixture').querySelector('.cname.terminal-action-wave').textContent") == 'Exiting IndigoFixture…'
-    js("allowBulkExit()")
+    js("allowRefusedExit();allowBulkExit()")
     wait("toastEl.textContent.includes('Exit was refused')")
     assert js("Array.from(pendingAgentExits.keys())") == ['CopperFixture']
     assert js("!tiles.get('IndigoFixture').querySelector('.terminal-action-wave')")

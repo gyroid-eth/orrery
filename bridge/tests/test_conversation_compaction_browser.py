@@ -43,7 +43,9 @@ def test_compaction_is_one_expandable_system_row_beside_a_human_prompt(cockpit, 
         js("document.querySelector('.conversation-older').click()")
     wait("document.querySelectorAll('.conversation-event').length===4")
     assert js("document.querySelectorAll('.conversation-event:not([hidden])').length") == 2
-    assert js("document.querySelector('.conversation-system-toggle').textContent") == '▸Context compacted'
+    assert js("document.querySelector('.conversation-system-toggle').textContent") == 'Context compacted'
+    assert js("document.querySelector('.conversation-system-toggle .conversation-tool-arrow svg')!==null")
+    assert js("document.querySelector('.conversation-system-toggle .conversation-tool-arrow').getAttribute('aria-hidden')") == 'true'
     assert js("[...document.querySelectorAll('.conversation-human')].map(e=>e.getAttribute('aria-label'))") == ['You']
     assert js("document.querySelector('.conversation-system-detail').hidden")
     assert js("document.querySelectorAll('.conversation-code').length") == 0

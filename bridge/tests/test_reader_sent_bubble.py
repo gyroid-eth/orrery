@@ -21,9 +21,15 @@ def test_sent_prompt_uses_wash_and_promotes_only_after_enter(cockpit,theme,split
     if split:client.call('Emulation.setDeviceMetricsOverride',width=390,height=844,deviceScaleFactor=1,mobile=False)
     send(js,wait)
     style=js("""(()=>{const el=reader.querySelector('.conversation-submission'),s=getComputedStyle(el);
-      return {border:s.borderTopStyle, fill:s.backgroundImage, name:el.getAttribute('aria-label')};
+      const probe=document.createElement('span');probe.style.background='var(--panel-2)';document.body.append(probe);
+      const panel2=getComputedStyle(probe).backgroundColor;probe.remove();
+      return {border:s.borderTopStyle,borderRight:s.borderRightWidth,bg:s.backgroundColor,panel2,fill:s.backgroundImage,name:el.getAttribute('aria-label')};
     })()""")
-    assert style['border']=='none' and style['fill'].startswith('linear-gradient(') and style['name']=='You'
+    assert style['border']=='none' and style['name']=='You'
+    if theme=='dark':
+        assert style['fill'].startswith('linear-gradient(')
+    else:
+        assert style['bg']==style['panel2'] and style['borderRight']=='2px', style
     assert js("reader.querySelector('.conversation-submission-note').hidden")
     js('clock+=60001;receiptTimers.forEach(f=>f())')
     assert js("reader.querySelector('.conversation-submission').dataset.state") == 'late'
@@ -182,7 +188,7 @@ def test_focusing_a_link_in_clamped_text_exposes_it(cockpit):
     wait("!reader.querySelector('.conversation-submission-more').hidden")
     js("window.bubbleLink=reader.querySelector('.conversation-submission a');bubbleLink.focus()")
     assert js("reader.querySelector('.conversation-submission').classList.contains('submission-expanded')")
-    assert js("(()=>{const l=bubbleLink.getBoundingClientRect(),s=reader.querySelector('.conversation-scroll').getBoundingClientRect();return l.top>=s.top&&l.bottom<=s.bottom})()")
+    wait("(()=>{const l=bubbleLink.getBoundingClientRect(),s=reader.querySelector('.conversation-scroll').getBoundingClientRect();return l.top>=s.top&&l.bottom<=s.bottom})()")
     assert js('document.activeElement===bubbleLink')
 
 

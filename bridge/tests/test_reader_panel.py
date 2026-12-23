@@ -33,8 +33,26 @@ def test_reader_header_icons_toggle_and_full_width(cockpit, theme):
     assert js('document.querySelector(".screen").classList.contains("conversation-full")')
     assert js('document.querySelector(".scr-head .conversation-expand").getAttribute("aria-pressed")') == 'true'
     assert js('document.querySelector(".scr-head .conversation-expand").getAttribute("aria-label")') == 'Restore side panel'
-    js('document.querySelector(".scr-head .conversation-expand").focus()')
-    assert js('getComputedStyle(document.activeElement).outlineStyle') != 'none'
+    focus = js("""(async()=>{
+      const el=document.querySelector('.scr-head .conversation-expand');
+      const snap=()=>{const s=getComputedStyle(el);return {outlineStyle:s.outlineStyle,outlineWidth:parseFloat(s.outlineWidth),outlineColor:s.outlineColor,boxShadow:s.boxShadow};};
+      const settle=()=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})));
+      el.blur();await settle();const before=snap();
+      el.focus();await settle();const after=snap();
+      return {active:document.activeElement===el,before,after};
+    })()""")
+    before, after = focus['before'], focus['after']
+    outline_changed = (
+        after['outlineStyle'] != 'none'
+        and after['outlineWidth'] >= 1
+        and (
+            after['outlineStyle'] != before['outlineStyle']
+            or after['outlineWidth'] != before['outlineWidth']
+            or after['outlineColor'] != before['outlineColor']
+        )
+    )
+    shadow_changed = after['boxShadow'] != before['boxShadow'] and after['boxShadow'] != 'none'
+    assert focus['active'] and (outline_changed or shadow_changed), focus
     js('queueStageFit(activeId)')
     time.sleep(.2)
     assert js('document.activeElement.classList.contains("conversation-expand")')
@@ -55,7 +73,7 @@ def test_latest_shows_only_when_reading_earlier_and_keeps_the_tail_clear(cockpit
     wait('document.querySelector(".conversation-bottom").hidden')
     js('''{const s=document.querySelector('.conversation-scroll');s.dispatchEvent(new WheelEvent('wheel'));s.scrollTop=0;s.dispatchEvent(new Event('scroll'));}''')
     wait('!document.querySelector(".conversation-bottom").hidden')
-    assert js("parseFloat(getComputedStyle(document.querySelector('.conversation-scroll')).paddingRight)") == 18
+    assert js("parseFloat(getComputedStyle(document.querySelector('.conversation-scroll')).paddingRight)") == 28
     assert js("parseFloat(getComputedStyle(document.querySelector('.conversation-scroll')).paddingBottom)") >= 42
     assert js("getComputedStyle(document.querySelector('.conversation-latest')).backgroundColor") == js("getComputedStyle(document.querySelector('.conversation-panel')).backgroundColor")
     assert js('document.querySelector(".conversation-latest").getAttribute("aria-label").startsWith("Latest")')

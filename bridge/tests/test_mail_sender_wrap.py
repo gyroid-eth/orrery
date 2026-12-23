@@ -45,9 +45,9 @@ def test_mail_route_and_time_share_line_at_each_rail_size(cockpit, width, size):
         size:getComputedStyle(line).fontSize,
       }];
     }))""")
-    assert routes['Multiple']['sender'] == [sender, sender, 'ellipsis', 'nowrap', True]
-    assert routes['Single']['recipient'] == [recipient, recipient, 'ellipsis', 'nowrap', True]
-    assert routes['Multiple']['recipient'][:4] == [RECIPIENTS[0], RECIPIENTS[0], 'ellipsis', 'nowrap']
+    assert routes['Multiple']['sender'] == [sender, sender + ' · Not running · Open Mail', 'ellipsis', 'nowrap', True]
+    assert routes['Single']['recipient'] == [recipient, recipient + ' · Not running · Open Mail', 'ellipsis', 'nowrap', True]
+    assert routes['Multiple']['recipient'][:4] == [RECIPIENTS[0], RECIPIENTS[0] + ' · Not running · Open Mail', 'ellipsis', 'nowrap']
     assert routes['Multiple']['more'] == ['+2', 'Other recipients: ' + ', '.join(RECIPIENTS[1:])]
     assert routes['Single']['more'] is None
     for route in routes.values():

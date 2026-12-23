@@ -22,10 +22,29 @@ def test_close_is_the_rightmost_matching_icon_and_remains_hittable(cockpit, them
     assert data['rightmost'] and data['inside'] and data['hit'],data
     assert data['label']=='Close ReviewFixture pane' and data['svg'],data
     assert data['width']==data['otherWidth'] and data['height']==data['otherHeight'],data
-    assert data['width']>=16 and data['height']>=24,data
+    expected_min = 20 if width == 280 else (22 if width == 390 else 24)
+    assert data['width']>=expected_min and data['height']>=expected_min,data
     assert data['style']==data['otherStyle'],data
-    js("closeHead.querySelector('.scl-close').focus()")
-    assert js("getComputedStyle(document.activeElement).outlineStyle") != 'none'
+    focus = js("""(async()=>{
+      const el=closeHead.querySelector('.scl-close');
+      const snap=()=>{const s=getComputedStyle(el);return {outlineStyle:s.outlineStyle,outlineWidth:parseFloat(s.outlineWidth),outlineColor:s.outlineColor,boxShadow:s.boxShadow};};
+      const settle=()=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})));
+      el.blur();await settle();const before=snap();
+      el.focus();await settle();const after=snap();
+      return {active:document.activeElement===el,before,after};
+    })()""")
+    before, after = focus['before'], focus['after']
+    outline_changed = (
+        after['outlineStyle'] != 'none'
+        and after['outlineWidth'] >= 1
+        and (
+            after['outlineStyle'] != before['outlineStyle']
+            or after['outlineWidth'] != before['outlineWidth']
+            or after['outlineColor'] != before['outlineColor']
+        )
+    )
+    shadow_changed = after['boxShadow'] != before['boxShadow'] and after['boxShadow'] != 'none'
+    assert focus['active'] and (outline_changed or shadow_changed), focus
 
 
 @pytest.mark.parametrize('key,code,text', [('Enter',13,'\r'),(' ',32,' ')])

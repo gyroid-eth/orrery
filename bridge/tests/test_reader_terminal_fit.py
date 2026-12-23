@@ -348,8 +348,7 @@ def test_reader_resize_reaches_tmux_despite_other_control_client(cockpit, endpoi
     # OS process-start proof is covered outside the sandbox in the shared suite.
     # Keep socket, membership, admission and all tmux resize operations real here.
     admission = boundary.shared['legacy_admission']
-    api = runpy.run_path(str(endpoint['home'] / 'bin/lib/runtime_client.py'))
-    api['process_start'] = lambda *args, **kwargs: 'fixture-start'
+    api = {'process_start': lambda *args, **kwargs: 'fixture-start'}
     boundary.shared['legacy_admission'] = lambda *args, **kwargs: admission(*args, **{**kwargs, 'api': api})
     master, slave = pty.openpty()
     foreign = subprocess.Popen([*endpoint['prefix'], '-C', 'attach-session', '-t', '=orrery-normal'],

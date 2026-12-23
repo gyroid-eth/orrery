@@ -214,11 +214,14 @@ def test_files_from_separate_steps_pack_and_wrap_below_the_heading(cockpit):
 def test_append_keeps_existing_row_selection_and_earlier_pair_fills_without_duplicate(cockpit):
     rows=events('claude')
     js,wait,client=prepare(cockpit,'claude',rows=rows)
-    js("""document.querySelector('.conversation-steps-toggle').click();
-      window.firstStep=document.querySelector('.conversation-step');
+    js("document.querySelector('.conversation-steps-toggle').click();")
+    wait("document.querySelector('.conversation-steps-expansion').getBoundingClientRect().height>0&&"
+         "document.querySelector('.conversation-steps-expansion').getAnimations().every(a=>a.playState!=='running')")
+    js("""window.firstStep=document.querySelector('.conversation-step');
       window.selectedText=firstStep.querySelector('.conversation-step-target').firstChild;
       const range=document.createRange();range.selectNodeContents(selectedText);
       getSelection().removeAllRanges();getSelection().addRange(range);""")
+    assert js("getSelection().toString()")=='review-notes.py'
     more=claude_events([c('assistant',[dict(type='tool_use',id='two',name='Bash',input={'command':'pytest'})]),
         c('user',[dict(type='tool_result',tool_use_id='two')])])
     for i,event in enumerate(more):event['id']='more-'+str(i)
@@ -376,19 +379,35 @@ def test_generic_active_tool_fold_has_one_owner(cockpit,provider,mode):
        ';conversationView.open()')
     wait("Boolean(document.querySelector('[data-event-id=prompt]'))")
     js('stepsPage.events.push('+json.dumps(call)+');conversationView.refresh()')
-    wait("document.querySelector('.conversation-steps:not([hidden]) .conversation-steps-count')?.textContent==='1 step'")
-    assert js("document.querySelectorAll('.conversation-tool-group').length")==1  # Earlier history.
-    js("window.activeToolCard=document.querySelector('.conversation-steps:not([hidden])');")
+    recorded = provider in ('dsh', 'hermes', 'antigravity')
+    active_sel = ".conversation-steps:not([hidden])"
+    wait("Boolean([...document.querySelectorAll(" + json.dumps(active_sel) + ")].find(e=>e.querySelector('.conversation-steps-count')?.textContent==='1 step'))")
+    if recorded:
+        assert js("document.querySelectorAll('.conversation-tool-group').length")==0
+        assert js("document.querySelectorAll('.conversation-steps:not([hidden])').length")==2  # Earlier history + active.
+        assert js("document.querySelector('.conversation-steps:not([hidden]) .conversation-steps-count').textContent")=='1 tool call'
+    else:
+        assert js("document.querySelectorAll('.conversation-tool-group').length")==1  # Earlier history.
+    js("window.activeToolCard=[...document.querySelectorAll('.conversation-steps:not([hidden])')].at(-1);")
     if result:
         js('stepsPage.events.push('+json.dumps(result)+');conversationView.refresh()')
         wait("Boolean(document.querySelector('[data-event-id=result]'))")
-        assert js("activeToolCard===document.querySelector('.conversation-steps:not([hidden])')")
+        assert js("activeToolCard===[...document.querySelectorAll('.conversation-steps:not([hidden])')].at(-1)")
         assert js("activeToolCard.querySelector('.conversation-steps-count').textContent")=='1 step'
-        assert js("document.querySelectorAll('.conversation-tool-group').length")==1
+        if recorded:
+            assert js("document.querySelectorAll('.conversation-tool-group').length")==0
+            assert js("document.querySelectorAll('.conversation-steps:not([hidden])').length")==2
+        else:
+            assert js("document.querySelectorAll('.conversation-tool-group').length")==1
     js("currentAgents[0].act_state='wait';document.dispatchEvent(new CustomEvent('oc:agents'))")
-    wait("document.querySelectorAll('.conversation-tool-group').length===2")
-    assert js("!activeToolCard.isConnected")
-    assert js("Array.from(document.querySelectorAll('.conversation-tool-count')).map(n=>n.textContent)")==['1 tool call','1 tool call']
+    if recorded:
+        wait("Array.from(document.querySelectorAll('.conversation-steps:not([hidden]) .conversation-steps-count')).every(n=>n.textContent==='1 tool call')")
+        assert js("document.querySelectorAll('.conversation-tool-group').length")==0
+        assert js("Array.from(document.querySelectorAll('.conversation-steps:not([hidden]) .conversation-steps-count')).map(n=>n.textContent)")==['1 tool call','1 tool call']
+    else:
+        wait("document.querySelectorAll('.conversation-tool-group').length===2")
+        assert js("!activeToolCard.isConnected")
+        assert js("Array.from(document.querySelectorAll('.conversation-tool-count')).map(n=>n.textContent)")==['1 tool call','1 tool call']
 
 
 @pytest.mark.parametrize('theme',['light','dark'])

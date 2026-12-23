@@ -128,7 +128,7 @@ def test_thread_load_keeps_scroll_and_focus_during_live_arrival(cockpit):
 
 def test_timeline_orders_requests_and_shares_both_kinds_of_reply_link(cockpit):
     js, wait, _ = prepare(cockpit, recipient=False)
-    assert js("OrreryMail.state().timeline") is False
+    assert js("OrreryMail.state().timeline") is True
     js("""emitFixtureMail([feedMessages[2],
       {id:120,sender:'LeadNode',recipients:['BuildNode','WatchNode'],subject:'Run both checks',ts:2000000006},
       {id:121,sender:'WatchNode',recipients:['LeadNode'],subject:'Watch report',ts:2000000007,body_md:'Report one'},

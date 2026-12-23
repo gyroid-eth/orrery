@@ -109,7 +109,7 @@ def test_header_fits_with_four_providers_and_both_statuses(tour_browser, width):
       setLink('closed','disconnected');needChip.hidden=false;needCount.textContent='2';
       const header=document.querySelector('.cockpit-header'),r=header.getBoundingClientRect();
       const nodes=[...header.querySelectorAll('.brand,.topstat, .header-actions button, .usage-pill .up-p, .clock')]
-        .filter(node=>!node.hidden);
+        .filter(node=>!node.closest('[hidden]'));
       const boxes=nodes.map(node=>[node.id||node.className,node.getBoundingClientRect()]);
       const outside=boxes.filter(([,b])=>!b.width||!b.height||b.left<r.left||b.right>r.right||b.top<r.top||b.bottom>r.bottom)
         .map(([name])=>name);

@@ -32,6 +32,7 @@ def prepare(cockpit):
         has_older:false,events:name==='ReviewFixture'?navigationRows:[{id:'destination',kind:'text',
           role:'assistant',text:'Generated Reader for '+name}]});
       conversationView.open();
+      if(OrreryMail.state().timeline)OrreryMail.toggleOrder();
       document.dispatchEvent(new CustomEvent('oc:mail',{detail:{messages:[{id:501,sender:'BuildFixture',
         recipients:['ReviewFixture','AuditFixture','UnknownFixture'],subject:'Generated rail subject',
         ts:2000000000,body_md:'Generated rail body'}]}}));""")
@@ -78,7 +79,8 @@ def test_center_mail_people_and_parent_byline_open_their_reader(cockpit, selecto
     js, wait, client = prepare(cockpit)
     js("document.querySelector('.conversation-mail-subject').click()")
     assert js("document.querySelector('[data-event-id=received] details').open")
-    assert js("document.querySelector('[data-event-id=sent] [data-peer-name=UnknownFixture]').disabled")
+    assert not js("document.querySelector('[data-event-id=sent] [data-peer-name=UnknownFixture]').disabled")
+    assert js("document.querySelector('[data-event-id=sent] [data-peer-name=UnknownFixture]').title") == 'UnknownFixture · Not running · Open Mail'
     activate(js, client, selector, action)
     assert js("document.querySelector('[data-event-id=received] details').open")
     assert not js("document.querySelector('[data-event-id=sent] details').open")

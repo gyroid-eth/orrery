@@ -29,8 +29,13 @@ def test_following_tail_has_a_small_bottom_gap(cockpit, theme, view, tail):
     assert js("reader.querySelector('.conversation-bottom').hidden")
     gap = js("""(()=>{const last=reader.querySelector('.conversation-activity:not([hidden])')||
       reader.querySelector('.conversation-event:last-child');
-      return readerScroll.getBoundingClientRect().bottom-last.getBoundingClientRect().bottom})()""")
-    assert 0 <= gap <= 16, gap
+      const pad=parseFloat(getComputedStyle(readerScroll).paddingBottom);
+      const margin=parseFloat(getComputedStyle(last).marginBottom);
+      return {gap:readerScroll.getBoundingClientRect().bottom-last.getBoundingClientRect().bottom,pad,margin}})()""")
+    expected_margin = 10 if tail == 'message' else 0
+    assert gap['pad'] == 18 and gap['margin'] == expected_margin, gap
+    assert abs(gap['gap'] - (gap['pad'] + gap['margin'])) <= 1.5, gap
+    assert 0 <= gap['gap'] < 56, gap
     assert js('readerScroll.scrollHeight-readerScroll.clientHeight-readerScroll.scrollTop') <= 1
 
 
