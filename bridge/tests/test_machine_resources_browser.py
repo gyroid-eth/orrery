@@ -269,8 +269,11 @@ def test_old_api_keeps_trigger_hidden(cockpit):
     telemetry, page, url = cockpit
     telemetry.capable = False
     navigate_cockpit(page, url)
+    # A read that hits its own time limit before it is sent also leaves an entry,
+    # with status 0. Only an answered read says that the page knows the old API.
     page.wait(f"location.href === {json.dumps(url)} && document.readyState !== 'loading' && "
-              "performance.getEntriesByName(new URL('/api/version', location.href).href).length", timeout=90)
+              "performance.getEntriesByName(new URL('/api/version', location.href).href)"
+              ".some(entry => entry.responseStatus === 200)", timeout=90)
     assert telemetry.version_reads
     assert page.js(f"getComputedStyle(document.querySelector('{TRIGGER}')).display") == "none"
     assert telemetry.resource_reads == 0
