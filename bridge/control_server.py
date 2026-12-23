@@ -2789,7 +2789,8 @@ class TmuxControlBridge:
                             if selection_key is not None:
                                 result = await complete_command()
                                 if (result.ok and not result.overflow and result.lines == [submission.KEY_REFUSED]
-                                        and retry_selection is not None and not strict_mobile):
+                                        and retry_selection is not None):
+                                    # Re-enter admission so a mobile recipient is verified again.
                                     async with authorized():
                                         view = await retry_key(view, selection_key, retry_selection, observation)
                                     result = await complete_command()
@@ -2816,7 +2817,7 @@ class TmuxControlBridge:
                                 if result.ok and not result.overflow and result.lines == [submission.KEY_REFUSED]:
                                     enter_attempted = False
                                 if (result.ok and not result.overflow and result.lines == [submission.KEY_REFUSED]
-                                        and retry_screen is not None and not strict_mobile):
+                                        and retry_screen is not None):
                                     # The conditional ran its refusal branch, so no Enter was sent.
                                     async with authorized():
                                         entered_from = await retry_key(entered_from, submit_key(entered_from), retry_screen, observation)

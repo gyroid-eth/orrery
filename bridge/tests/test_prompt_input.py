@@ -47,11 +47,11 @@ def fixture_key(args):
     return shlex.split(args[5])[-1] if args[0] == 'if-shell' else args[-1]
 
 
-def composer_reply(bridge, args, rows, *, revision=None):
+def composer_reply(bridge, args, rows, *, revision=None, ok=True):
     for response in ([[], rows] if args[0] == 'if-shell' else [rows]):
         pending = bridge._pending_blocks.popleft()
         bridge._bounded_blocks.pop(pending)
-        pending.set_result(control.CommandResult(ok=True, lines=response, revision=revision))
+        pending.set_result(control.CommandResult(ok=ok if response is rows else True, lines=response, revision=revision))
 
 
 @pytest.mark.asyncio
@@ -3485,8 +3485,12 @@ def test_other_providers_still_block_slash_menu_navigation_while_running(provide
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('text', ['/log', 'Check status'])
-async def test_agy_strict_mobile_does_not_retry_on_key_refused(monkeypatch, tmp_path, text):
+@pytest.mark.parametrize('text', ['/mod', 'Check status'])
+@pytest.mark.parametrize('case', ['success', 'reregistered', 'expired', 'unknown', 'twice'])
+async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_path, text, case):
+    from contextlib import nullcontext
+    from mobile_input import InputCoordinator
+
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
                                                             history_dir=tmp_path))
     bridge.master_fd = 100
@@ -3499,8 +3503,9 @@ async def test_agy_strict_mobile_does_not_retry_on_key_refused(monkeypatch, tmp_
     border = '─' * 60
     is_slash = text.startswith('/')
 
-    def snapshot(spinner, draft):
-        menu = (['> /log     Record a session', '', '  ↑/↓ Navigate · enter Select · tab Complete']
+    def snapshot(spinner, draft, moved=False):
+        menu = ([(' ' if moved else '>') + ' /model  Set model',
+                 ('>' if moved else ' ') + ' /mod    Test skill', '', '  ↑/↓ Navigate · enter Select · tab Complete']
                 if (is_slash and draft) else [])
         return {
             'meta': ['2', '0', str(2 + len(draft)), '1', 'agy'],
@@ -3512,17 +3517,21 @@ async def test_agy_strict_mobile_does_not_retry_on_key_refused(monkeypatch, tmp_
     keys = []
     paste_count = 0
 
-    class StrictMobileAdmission:
-        strict_reverify = True
+    bridge.panes['%1'] = SimpleNamespace(height=24)
+    descriptor = dict(name='Fixture', ref=17, bridge=bridge, session='Fixture',
+                      pane_id='%1', incarnation=bridge._incarnation)
+    registry = {'Fixture': 17}
+    checks, delivered = [], []
 
-        def __call__(self, _deadline):
-            return self
+    async def verify(name, ref):
+        checks.append(registry[name])
+        return registry[name] == ref
 
-        async def __aenter__(self):
-            return None
+    def valid():
+        return not (keys and case == 'expired')
 
-        async def __aexit__(self, *_exc):
-            return False
+    resolver = SimpleNamespace(admission=lambda row, deadline: nullcontext(row))
+    coordinator = InputCoordinator(resolver, None, verify_instance_target=verify)
 
     async def write(data, *, before_first=None):
         nonlocal stage, generation, paste_count
@@ -3543,18 +3552,37 @@ async def test_agy_strict_mobile_does_not_retry_on_key_refused(monkeypatch, tmp_
             keys.append(fixture_key(args))
             generation += 1
             bridge._approval_revisions['%1'] = generation
-            stage = snapshot('⡿  Running command... 4s', text)
-            rows = [submission.KEY_REFUSED]
+            if len(keys) == 1 or case == 'twice':
+                stage = snapshot('⡿  Running command... 4s', text)
+                if case == 'reregistered':
+                    registry['Fixture'] = 18  # Same name, pane and bridge, different recipient.
+                if case == 'unknown':
+                    return composer_reply(bridge, args, [], ok=False)
+                rows = [submission.KEY_REFUSED]
+            else:
+                delivered.append(keys[-1])
+                stage = snapshot('⡿  Running command... 4s', text if keys[-1] == 'Down' else '', moved=True)
         else:
             pytest.fail(f'unexpected tmux command: {args}')
         composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
 
     monkeypatch.setattr(bridge, '_write_master', write)
     diagnostics = {}
-    result = await bridge._composer_effect(
-        '%1', text, mobile_admission=StrictMobileAdmission(), diagnostics=diagnostics)
+    result = await bridge.send_confirmed_input(
+        '%1', text, admission=coordinator._admission(descriptor, valid), valid=valid,
+        claim=lambda: True, diagnostics=diagnostics)
     assert paste_count == 1
-    assert keys == ['C-m']
-    assert result == 'drafted'
-    assert diagnostics == {'paste_attempted': True, 'reason': 'screen-changed-before-key'}
+    first = 'Down' if is_slash else 'C-m'
+    if case == 'success':
+        assert result == 'accepted'
+        assert delivered == (['Down', 'C-m'] if is_slash else ['C-m'])
+        assert keys == [first, *delivered]
+    else:
+        assert delivered == []
+        assert keys == [first] * (2 if case == 'twice' else 1)
+        if case == 'reregistered':
+            assert checks[-1] == 18 and diagnostics['reason'] == 'input_target_changed'
+        if case == 'twice':
+            assert diagnostics['reason'] == 'screen-changed-before-key'
+        assert result == ('drafted' if case == 'twice' and not is_slash else 'unknown')
 
