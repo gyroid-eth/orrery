@@ -312,13 +312,33 @@ def test_legacy_limit_pauses_updates_while_reading_and_latest_reloads(cockpit):
     for n in range(2, 5):
         js("document.querySelector('.conversation-scroll').scrollTop=1e9;conversationView.refresh()")
         wait("document.querySelectorAll('.conversation-event').length===" + str(n * 200))
-    js("document.querySelector('.conversation-scroll').scrollTop=110;conversationView.refresh()")
+    # A person scrolls up: the wheel ends the restore that is still pending.
+    js("""(()=>{const s=document.querySelector('.conversation-scroll');s.dispatchEvent(new WheelEvent('wheel'));
+      s.scrollTop=110;s.dispatchEvent(new Event('scroll'));conversationView.refresh()})()""")
     wait("document.querySelector('.conversation-latest').getAttribute('aria-label').includes('resume')")
     assert js("document.querySelectorAll('.conversation-event').length") == 800
     assert js("document.querySelector('.conversation-scroll').scrollTop") == 110
     js("document.querySelector('.conversation-latest').click()")
     wait("document.querySelectorAll('.conversation-event').length===200")
     assert not js("document.querySelector('.conversation-latest').getAttribute('aria-label').includes('resume')")
+
+
+@pytest.mark.parametrize('gap', [0, 20, 45])
+def test_following_the_newest_reply_survives_growth_while_a_layout_is_pending(cockpit, gap):
+    # Growth after the Reader pinned the tail must not be read as a person's new position.
+    js, wait, client, requests, enable = cockpit
+    enable(mode='cursor', count=80, text_size=400)
+    js("""window.followed=document.querySelector('.conversation-scroll');followed.scrollTop=1e9;
+      followed.dispatchEvent(new Event('scroll'))""")
+    time.sleep(.4)
+    left = js("""(async()=>{const row=[...followed.querySelectorAll('.conversation-event')].at(-1);
+      const grow=height=>{const part=document.createElement('div');part.style.height=height+'px';row.append(part);};
+      const sleep=ms=>new Promise(done=>setTimeout(done,ms)),frame=()=>new Promise(requestAnimationFrame);
+      for(let i=0;i<6;i++){grow(120);await frame();followed.scrollTop=followed.scrollHeight;grow(400);await sleep(""" + str(gap) + """);}
+      await sleep(500);return followed.scrollHeight-followed.clientHeight-followed.scrollTop})()""")
+    assert left < 45, left
+
+
 def test_auto_reload_after_history_change_resets_retention_accounting(cockpit):
  js,wait,client,requests,enable=cockpit
  enable(mode='cursor',count=80,text_size=40000)
@@ -958,12 +978,15 @@ def test_submit_in_split_follows_only_original_history_after_focus_moves(cockpit
     js("document.querySelectorAll('.split-history-toggle').forEach(button=>button.click())")
     wait("[...document.querySelectorAll('.split-cell')].every(cell=>cell.querySelectorAll('.conversation-event').length===80)")
     time.sleep(.2)
-    js("""document.querySelectorAll('.split-cell .conversation-scroll').forEach(s=>s.scrollTop=120);
+    js("""document.querySelectorAll('.split-cell .conversation-scroll').forEach(s=>{
+        s.dispatchEvent(new WheelEvent('wheel'));s.scrollTop=120;s.dispatchEvent(new Event('scroll'));
+      });
       focusSplitSession('ReviewFixture');packets.length=0;promptInput.value='Generated split send';sendPrompt();
       document.querySelectorAll('.split-cell .conversation-scroll')[1].dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));""")
     assert js('activeSession()') == 'OtherFixture'
     wait("packets.filter(p=>p.type==='submit-prompt').length===1")
-    assert js("packets.filter(p=>p.type==='input').map(p=>p.paneId)") == ['%901','%901']
+    assert js("packets.filter(p=>p.type==='submit-prompt').map(p=>[p.paneId,p.data])") == [['%901', 'Generated split send']]
+    assert js("packets.filter(p=>p.type==='input')") == []
     assert js("(()=>{const s=document.querySelectorAll('.split-cell .conversation-scroll')[0];return s.scrollHeight-s.clientHeight-s.scrollTop<45})()")
     assert js("document.querySelectorAll('.split-cell .conversation-scroll')[1].scrollTop") == 120
 
