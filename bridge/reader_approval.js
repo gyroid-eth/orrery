@@ -83,6 +83,16 @@
     // These controls own their keys and must never focus the terminal beneath.
     for(const kind of ['pointerdown','mousedown','keydown','keyup'])bar.addEventListener(kind,event=>event.stopPropagation());
     function active(){return getPane();}
+    // Requests whose choices have been shown, opened by the card or the operator.
+    const shownRequests=new Set();
+    // What the operator reads before answering. Focus and clicks hold only for this.
+    const contentKey=data=>JSON.stringify([data.token,data.kind,data.title,data.body,data.question,
+      (data.choices||[]).map(choice=>[choice.id,choice.label,choice.description])]);
+    // A click on the card itself drops the remembered choice.
+    bar.addEventListener('pointerdown',event=>{
+      const row=active()&&rows.get(active());
+      if(row&&!event.target.closest('[data-choice]'))row.focus=null;
+    },true);
     function record(p){
       let row=rows.get(p);
       if(!row){row={pane:p,state:'none',wait:null,open:false,seen:'',candidate:false,pending:null,dirty:false,data:{},timer:null,closeTimer:null};rows.set(p,row);}
@@ -121,9 +131,22 @@
       const pending=blockingRequest(row);
       const data=row.data,signature=[row,row.state,row.open,data.token,data.message,data.logWarning,row.notice,pending?.id,selection(row).join(',')];
       if(painted&&signature.every((v,i)=>v===painted[i]))return;
+      // Remember only a choice the operator had focused on this card. The bar
+      // itself holds focus while a re-check disables the choices.
+      const focused=document.activeElement;
+      if(!hadFocus||painted?.[0]!==row)row.focus=null;
+      else if(focused!==bar)row.focus=focused.dataset.choice?{choice:focused.dataset.choice,content:row.shown}:null;
       painted=signature;
-      const focusedChoice=document.activeElement?.dataset?.choice;
-      if(focusedChoice)row.focusChoice=focusedChoice;
+      const content=row.shown=contentKey(data);
+      if(row.focus&&row.focus.content!==content)row.focus=null;
+      // Showing the choices uses up the one default focus of this request,
+      // even while a re-check keeps them disabled.
+      if(row.open&&row.state==='ready')shownRequests.add(content);
+      const unchanged=()=>{
+        if(contentKey(row.data)===content)return true;
+        root.showToast?.('The approval changed. Review it again.',true);
+        return false;
+      };
       const copy=requestCopy(data);
       const waiting=data.kind==='question'?'Waiting for your answer':'Approval needed';
       const summaryTitle=data.kind==='question'&&pending?'Checking the question. Please wait.':row.notice||waiting;
@@ -163,10 +186,12 @@
           const on=row.selection.has(choice.id);
           button.setAttribute('aria-pressed',String(on));key.textContent=on?'✓':'○';
           button.onclick=()=>{
+            if(!unchanged())return;
             if(on)row.selection.delete(choice.id);else row.selection.add(choice.id);
             paint();if(choice.other&&!on)focusPrompt?.();
           };
         }else button.onclick=()=>{
+          if(!unchanged())return;
           if(choice.other)focusPrompt?.();
           else{row.focusAfterSend=Boolean(choice.tell);answer(row,choice.id);}
         };
@@ -176,20 +201,24 @@
         const submit=document.createElement('button');submit.type='button';submit.className='oc-btn oc-btn--primary oc-btn--s oc-btn--auto oc-btn--text reader-approval-choice';
         const other=data.choices.find(choice=>choice.other);
         submit.textContent='Submit choices';submit.disabled=Boolean(pending)||!row.selection.size||row.selection.has(other?.id);
-        submit.onclick=()=>answer(row,selection(row));choices.append(submit);
+        submit.onclick=()=>{if(unchanged())answer(row,selection(row));};choices.append(submit);
       }
       status.textContent=data.logWarning?'Response log could not be saved.':'';
       terminal.hidden=row.state==='ready'||row.state==='sending'||row.state==='closed';
       if(hadFocus){
-        const target=row.open&&row.state==='ready'&&!pending?choices.querySelector(row.wantDefaultFocus?'.is-once':'[data-choice="'+row.focusChoice+'"]'):null;
-        if(target){target.focus({preventScroll:true});row.wantDefaultFocus=false;}else focusBar();
+        // A redraw never moves focus to a choice the operator did not have.
+        const target=row.open&&row.state==='ready'&&!pending&&row.focus?choices.querySelector('[data-choice="'+row.focus.choice+'"]'):null;
+        if(target)target.focus({preventScroll:true});else focusBar();
       }
     }
     toggle.onclick=()=>{
       const row=active()&&rows.get(active());if(!row)return;
-      row.open=!row.open;row.wantDefaultFocus=row.open;paint();
+      const first=!shownRequests.has(contentKey(row.data));
+      row.open=!row.open;paint();
       if(row.open&&row.state==='refused'&&row.data.retryable)transmit(row,{type:'approval-inspect'});
-      if(row.open&&row.state==='ready')choices.querySelector('.is-once')?.focus({preventScroll:true});
+      // The default choice gets focus once, when the operator first opens it.
+      const once=first&&row.open&&row.state==='ready'?choices.querySelector('.is-once:not(:disabled)'):null;
+      if(once)once.focus({preventScroll:true});
       else toggle.focus({preventScroll:true});
     };
     function recoverCheck(row){
@@ -301,7 +330,7 @@
       clearTimeout(row.timer);row.pending=null;
       const previous=row.state;
       if(message.state==='ready'&&message.token!==row.data.token){
-        row.open=message.kind==='question'||message.kind==='permission';row.wantDefaultFocus=false;row.data={};
+        row.open=message.kind==='question'||message.kind==='permission';row.data={};
         row.selection=new Set((message.choices||[]).filter(choice=>choice.checked).map(choice=>choice.id));
       }
       row.state=message.state==='none'&&['sent','closed'].includes(previous)?'closed':message.state==='none'&&previous==='unknown'?'unknown':message.state;
