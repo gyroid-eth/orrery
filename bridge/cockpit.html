@@ -14399,7 +14399,10 @@ function renderSpawnDirPath(){
   const label=document.getElementById('spawnDirSelected');
   const path=spawnDirPath.replace(/\/+$/,'')||(spawnDirPath?'/':'');
   const demo=globalThis.OrreryDemo?.on&&Boolean(path);
-  label.textContent=demo?'Workspace':path&&path===spawnDirHome?'~':path.split('/').at(-1)||path||'Folder';
+  // Another machine names its own home. Its path says nothing about this one's.
+  const remote=typeof spawnRemoteMode==='function'&&spawnRemoteMode();
+  const home=remote?remoteSpawnDirectory()?.label==='~':path===spawnDirHome;
+  label.textContent=demo?'Workspace':path&&home?'~':path.split('/').at(-1)||path||'Folder';
   spawnDirButton.title=demo?'Workspace':spawnDirPath||'Folder';
   spawnDirButton.setAttribute('aria-label',demo?'Workspace':spawnDirPath?'Folder: '+spawnDirPath:'Folder');
 }
@@ -16167,7 +16170,8 @@ function renderEfforts(p){
   }});
 }
 function renderDirs(){
-  if(!spawnDirPath){
+  // A restored draft has a folder, but the page may not know the home folder yet.
+  if(!spawnDirPath||!spawnDirHome){
     const preset=(spawnCatalog.dirs||[]).find(dir=>dir.exists!==false);
     browseDir(preset?.path||'~',false,true);
   }
@@ -16195,7 +16199,8 @@ async function browseDir(path,confirm=false,initial=false){
   if(!stillCurrent())return;
   spawnDirHome=typeof payload.home==='string'?payload.home:(path==='~'?payload.path:spawnDirHome);
   if(initial){
-    if(!spawnDirPath){spawnDirPath=payload.path;renderSpawnDirPath();updateSpawnAvailability();}
+    if(!spawnDirPath){spawnDirPath=payload.path;updateSpawnAvailability();}
+    renderSpawnDirPath();
     return;
   }
   if(confirm){chooseSpawnDir(payload.path);return;}

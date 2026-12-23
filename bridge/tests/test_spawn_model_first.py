@@ -1257,6 +1257,35 @@ def test_folder_browser_reports_the_canonical_home(monkeypatch, tmp_path):
     assert result['path'] == str(folder.resolve())
 
 
+def test_home_folder_of_a_draft_and_of_another_machine(tour_browser):
+    client,evaluate=tour_browser
+    result=evaluate('''(async()=>{
+      const home='/home/fixture',label=document.getElementById('spawnDirSelected'),asked=[];
+      const original=window.fetch;
+      window.fetch=async url=>({ok:true,json:async()=>{asked.push(url);return {path:home+'/work',home,dirs:[]};}});
+      const saved=[spawnCatalog,spawnMachineSlug,spawnRemoteCatalog,spawnRemoteDir];
+      const restore=async dir=>{
+        spawnDirHome='';spawnDirPath=dir;renderSpawnDirPath();renderDirs();
+        await new Promise(resolve=>setTimeout(resolve,50));
+        return [label.textContent,spawnDirPath];
+      };
+      try{
+        spawnCatalog={providers:[],dirs:[]};
+        const draftHome=await restore(home),draftWork=await restore(home+'/notes');
+        const before=asked.length;renderDirs();const again=asked.length-before;
+        // Its home differs from this one, and this one's path is an ordinary folder there.
+        spawnMachineSlug='beta';spawnRemoteCatalog={directories:[{path:'/Users/other',label:'~'},{path:home,label:'fixture'}]};
+        const remote=[0,1].map(index=>{spawnRemoteDir=index;
+          spawnDirPath=remoteSpawnDirectory().path;renderSpawnDirPath();return label.textContent;});
+        return {draftHome,draftWork,again,remote};
+      }finally{
+        window.fetch=original;[spawnCatalog,spawnMachineSlug,spawnRemoteCatalog,spawnRemoteDir]=saved;
+      }
+    })()''')
+    assert result == dict(draftHome=['~','/home/fixture'], draftWork=['notes','/home/fixture/notes'],
+                          again=0, remote=['~','fixture'])
+
+
 @pytest.mark.parametrize('width', [1600, 390])
 def test_long_folder_only_compresses_the_folder_chip(tour_browser, width):
     client,evaluate=tour_browser
