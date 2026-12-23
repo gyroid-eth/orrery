@@ -2370,7 +2370,9 @@
     listen(setting,'change',()=>{try{localStorage.setItem(KEY,setting.checked?'1':'0');}catch(_){}preference();});
     listen(document,'oc:prefs-changed',preference);
     listen(window,'storage',event=>{if(event.key===KEY)preference();});
-    if(bindToggle)listen(toggle,'click',()=>opened?close():open());
+    if(bindToggle)listen(toggle,'click',()=>{
+      if(opened){onActivate();close();}else open();
+    });
     listen(expandButton,'click',event=>{event.stopPropagation();onActivate();if(fullWidth)preview?.close();expand(!fullWidth);});
     for(const type of ['pointerdown','mousedown'])listen(expandButton,type,event=>event.stopPropagation());
     listen(expandButton,'keydown',event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();close();}});

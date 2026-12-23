@@ -123,6 +123,9 @@ def test_split_receipt_stays_on_sent_pane_when_focus_moves(cockpit):
     assert js("document.querySelectorAll('.split-cell[data-session=OtherFixture] .conversation-submission').length")==0
     assert js('promptTarget.textContent')=='OtherFixture'
     assert js("packets.filter(p=>p.type==='submit-prompt').map(p=>p.paneId)")==['%901']
+    js("promptInput.value='Next on right';sendPrompt()")
+    wait('receipts.length===2')
+    assert js("packets.filter(p=>p.type==='submit-prompt').map(p=>p.paneId)")==['%901','%902']
 
 
 @pytest.mark.parametrize('failure',['disconnected','refused','removed','guard'])
