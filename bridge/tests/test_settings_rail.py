@@ -165,7 +165,9 @@ def test_the_sheet_has_the_blocks_in_a_rail_and_a_stage():
     assert 'id="settingsFindEmpty"' in markup
     assert "<script src=\"settings_rail.js\"></script>" in COCKPIT.read_text(encoding="utf-8")
     assert list(static_blocks()) == ["text-size", "appearance", "browser", "phone", "usage",
-                                     "protected-folders", "terminal", "voice", "orrery", "connections", "experimental"]
+                                     "protected-folders", "obsidian", "terminal", "voice", "orrery", "connections", "experimental"]
+    # Obsidian stays in a <template> until this computer is known to have it.
+    assert re.search(r'<template id="obsidianSettings">\s*<section data-settings-block="obsidian"', markup)
     # Getting started is mounted by the tour script, into the same body.
     tour = TOUR.read_text(encoding="utf-8")
     assert "section.dataset.settingsBlock='getting-started'" in tour
@@ -261,7 +263,7 @@ def test_every_row_is_still_on_the_settings_stage():
     counts = {block: len(re.findall(r'class="settings-row"', part))
               for block, part in static_blocks().items()}
     assert counts == {"text-size": 4, "appearance": 9, "browser": 2, "phone": 0, "usage": 0,
-                      "protected-folders": 1, "terminal": 3, "voice": 5, "orrery": 2, "connections": 0, "experimental": 1}
+                      "protected-folders": 1, "obsidian": 1, "terminal": 3, "voice": 5, "orrery": 2, "connections": 0, "experimental": 1}
 
 
 @pytest.mark.parametrize("cockpit", [False, "reply-demo"], indirect=True)

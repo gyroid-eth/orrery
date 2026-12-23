@@ -181,6 +181,13 @@
     function apply(node,result){
       if(!host.contains(node))return;
       const text=node.dataset.pathCandidate,label=node.dataset.pathLabel;
+      if(result?.note&&!label&&text.startsWith(result.shown)){
+        // Written on another computer: still plain text, with this computer's copy one step away.
+        const note=el('span','vault-note-text'),rest=document.createDocumentFragment();
+        note.tabIndex=0;note.dataset.demoPath='';note.textContent=result.shown;
+        renderText(text.slice(result.shown.length),rest);node.replaceWith(note,rest);
+        root.OrreryVaultNotes?.mark(note,result.note,{inline:true});return;
+      }
       if(!result||typeof result.shown!=='string'||!text.startsWith(result.shown)||!result.path?.startsWith('/')||
           /[\x00-\x1f\x7f]/.test(result.path)||label&&result.shown!==text){
         // Keep text-node identity: demo mode retains the original copy text there.
@@ -193,6 +200,7 @@
       const remainder=document.createDocumentFragment();
       renderText(label?'':text.slice(result.shown.length),remainder);
       node.replaceWith(link,remainder);
+      root.OrreryVaultNotes?.mark(link,result.path,{inline:true});
     }
     async function pump(){
       if(running||closed)return;running=true;

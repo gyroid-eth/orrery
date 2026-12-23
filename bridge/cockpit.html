@@ -2800,6 +2800,23 @@
         <div class="settings-help" id="protectedFoldersResult" role="status" hidden></div>
       </div>
     </section>
+    <template id="obsidianSettings">
+      <section data-settings-block="obsidian" data-settings-label="Obsidian" aria-labelledby="obsidianSettingsTitle">
+        <div class="settings-section-title" id="obsidianSettingsTitle">Obsidian</div>
+        <div class="settings-row">
+          <label class="settings-toggle-row" for="obsidianButton">
+            <span class="settings-toggle-copy">
+              <span class="settings-row-name">Obsidian button on file chips</span>
+              <span class="settings-help">A click on the chip still opens the preview.</span>
+            </span>
+            <select class="settings-select" id="obsidianButton">
+              <option value="on">Vault notes</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+        </div>
+      </section>
+    </template>
     <section data-settings-block="terminal" data-settings-label="Terminal" aria-labelledby="terminalSettingsTitle">
       <div class="settings-block-head">
         <div class="settings-section-title" id="terminalSettingsTitle">Terminal</div>
@@ -19765,6 +19782,7 @@ const openMailFilePreview=(()=>{
   };
 })();
 </script>
+<script src="vault_notes.js"></script>
 <script src="mail_graph_effects.js"></script>
 <script src="lineage_view.js"></script>
 <script src="orrery_view.js"></script>
@@ -19918,8 +19936,7 @@ const conversationView=(()=>{
           return payload;
         },
         async probePaths(texts,options){
-          if(activeRemoteSourceTab())return [];
-          return baseSource.probePaths(texts,options);
+          return baseSource.probePaths(texts,activeRemoteSourceTab()?{...options,vault:true}:options);
         },
         async pathPreview(path,options){
           if(activeRemoteSourceTab())throw new Error('Local path preview is unavailable for remote agents.');

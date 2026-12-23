@@ -1,0 +1,115 @@
+"""Which notes get an Obsidian button, and what opens. Nothing here starts Obsidian."""
+import asyncio
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import orrery_backend as backend
+import vault_notes
+
+NAME = '実験 #3 & 100%?.md'
+
+
+@pytest.fixture
+def home(tmp_path):
+    vault = tmp_path / 'Sync/Research Vault'
+    (vault / '日誌').mkdir(parents=True)
+    (vault / '日誌' / NAME).write_text('note', encoding='utf-8')
+    (tmp_path / 'Downloads').mkdir()
+    (tmp_path / 'Downloads/loose.md').write_text('loose', encoding='utf-8')
+    return SimpleNamespace(root=tmp_path, vault=vault, known=[(vault, str(vault))])
+
+
+def registry(path, *vaults):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'vaults': {str(i): {'path': str(v)} for i, v in enumerate(vaults)}}), encoding='utf-8')
+    return path
+
+
+def test_a_note_opens_in_a_new_tab_with_its_whole_name_encoded(home):
+    url = vault_notes.note_url(vault_notes.find_note(str(home.vault / '日誌' / NAME), home.known))
+    assert parse_qs(urlsplit(url).query) == {'path': [str(home.vault / '日誌' / NAME)], 'paneType': ['tab']}
+    assert not urlsplit(url).fragment
+
+
+def test_a_note_from_another_computer_is_found_by_the_vault_name(home):
+    found = vault_notes.find_note(f'/Users/alex/Notes/Research Vault/日誌/{NAME}', home.known)
+    assert found[0] == home.vault and str(found[2]) == f'日誌/{NAME}'
+
+
+@pytest.mark.parametrize('path', [
+    '/Users/alex/Notes/Research Vault/日誌/not-synced.md',
+    '/Users/alex/Other Vault/日誌/' + NAME,
+    '/Users/alex/Research Vault/../Research Vault/日誌/' + NAME,
+    'Research Vault/日誌/' + NAME, '/Users/alex/Research Vault/日誌', '', None, '/a\x00.md',
+])
+def test_a_note_that_cannot_open_here_is_not_offered(home, path):
+    assert vault_notes.find_note(path, home.known) is None
+
+
+def test_a_local_file_outside_every_vault_is_not_offered(home):
+    assert vault_notes.find_note(str(home.root / 'Downloads/loose.md'), home.known) is None
+    copy = home.root / 'backup/Research Vault/日誌' / NAME
+    copy.parent.mkdir(parents=True)
+    copy.write_text('old copy', encoding='utf-8')
+    assert vault_notes.find_note(str(copy), home.known) is None
+
+
+def test_two_vaults_with_the_same_name_offer_nothing_for_another_computer(home):
+    twin = home.root / 'Elsewhere/Research Vault'
+    twin.mkdir(parents=True)
+    known = [*home.known, (twin, str(twin))]
+    assert vault_notes.find_note(f'/Users/alex/Research Vault/日誌/{NAME}', known) is None
+    assert vault_notes.find_note(str(home.vault / '日誌' / NAME), known)
+
+
+def test_the_vault_list_comes_from_obsidian_and_may_be_missing_or_broken(home):
+    good = registry(home.root / 'obsidian.json', home.vault)
+    broken = home.root / 'broken.json'
+    broken.write_text('{"vaults": [1]}', encoding='utf-8')
+    assert vault_notes.vaults('mac', [good]) == home.known
+    assert vault_notes.vaults('mac', [home.root / 'absent.json', broken]) == []
+
+
+def test_a_path_in_prose_ends_at_the_note(home):
+    path = f'/Users/alex/Research Vault/日誌/{NAME}'
+    assert vault_notes.note_in_text(path + 'を見てください。', home.known) == path
+    assert vault_notes.note_in_text(path + ' and /other.md', home.known) == path
+    assert vault_notes.note_in_text('/Users/alex/a.md', home.known) is None
+
+
+def test_windows_vault_paths_map_to_wsl_and_back(monkeypatch):
+    monkeypatch.setenv('WSL_DISTRO_NAME', 'Ubuntu')
+    assert vault_notes.local_root('C:\\Notes\\My Vault', 'wsl') == Path('/mnt/c/Notes/My Vault')
+    assert vault_notes.local_root('\\\\wsl.localhost\\Ubuntu\\home\\alex\\Vault', 'wsl') == Path('/home/alex/Vault')
+    assert vault_notes.local_root('\\\\wsl$\\Debian\\home\\alex\\Vault', 'wsl') is None
+    url = vault_notes.note_url((None, 'C:\\Notes\\My Vault', Path('sub/a b.md')))
+    assert parse_qs(urlsplit(url).query)['path'] == ['C:\\Notes\\My Vault\\sub\\a b.md']
+
+
+def call(payload):
+    async def body():
+        return payload
+    response = asyncio.run(backend.obsidian(SimpleNamespace(json=body)))
+    return response.status, json.loads(response.body)
+
+
+def test_the_endpoint_answers_in_one_batch_and_opens_only_vault_notes(home, monkeypatch):
+    opened = []
+    monkeypatch.setattr(vault_notes, 'vaults', lambda kind: home.known)
+    monkeypatch.setattr(backend, 'launch_url', lambda url, **options: opened.append((url, options)))
+    note, loose = str(home.vault / '日誌' / NAME), str(home.root / 'Downloads/loose.md')
+    assert call({'paths': [note, loose, '/x.md']}) == (200, {'ok': True, 'available': True, 'notes': [True, False, False]})
+    assert call({'open': loose})[0] == 404 and not opened
+    assert call({'open': note})[0] == 200
+    assert opened == [(vault_notes.note_url(vault_notes.find_note(note, home.known)), {'use_wslview': False})]
+    for bad in ({}, [], {'paths': 'x'}, {'paths': ['/a.md'] * 201}, {'paths': [], 'open': note}):
+        assert call(bad)[0] == 400
+    monkeypatch.setattr(vault_notes, 'vaults', lambda kind: [])
+    assert call({'paths': [note]})[1] == {'ok': True, 'available': False, 'notes': [False]}

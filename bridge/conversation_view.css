@@ -152,6 +152,17 @@
 .conversation-files{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px}
 .conversation-panel .conversation-file{font-size:calc(var(--conversation-text-size) * 9 / 13)}
 .conversation-file{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;text-transform:none}
+.vault-note-pair{display:inline-flex;align-items:stretch;max-width:100%}
+.vault-note-pair>.conversation-file{min-width:0}
+.vault-note-open{display:inline-flex;align-items:center;justify-content:center;width:24px;padding:0;border:0;border-radius:5px;background:none;color:var(--ink-dim);opacity:.6;cursor:pointer;user-select:none}
+.vault-note-open svg{width:14px;height:14px;flex:none}
+.vault-note-open:hover,.vault-note-open:focus-visible{opacity:1;color:var(--ink);background:var(--hair)}
+.vault-note-open:focus-visible{outline:1px solid var(--amber);outline-offset:-1px}
+/* Absolute with no offsets: it sits right after the link without taking room.
+   The delay lets the pointer travel from the link to the button. */
+.vault-note-inline{position:absolute;z-index:2;height:1.6em;opacity:1;color:var(--ink);background:var(--panel-2);box-shadow:0 0 0 1px var(--hair);visibility:hidden;transition:visibility 0s .3s}
+:is(a,.vault-note-text):is(:hover,:focus-visible)+.vault-note-inline,.vault-note-inline:hover,.vault-note-inline:focus-visible{visibility:visible;transition-delay:0s}
+.vault-notes-off .vault-note-open{display:none}
 .conversation-diff{margin-top:10px;border:1px solid var(--hair);border-radius:6px;overflow:hidden}
 .conversation-diff-summary{padding:9px;cursor:pointer;font:calc(var(--conversation-text-size) * 10 / 13)/1.6 var(--mono);color:var(--ink-dim)}
 .conversation-diff-code{font:calc(var(--conversation-text-size) * 11 / 13)/1.65 var(--mono);tab-size:2;overflow:auto;max-height:340px;margin:0;padding:8px 0;background:var(--panel-2)}
