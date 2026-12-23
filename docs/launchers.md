@@ -271,7 +271,7 @@ Codex・dsh・Hermes・Antigravity の管理された再開では、保存した
 
 明示 fresh 経路は起動プロセスの環境を読みます。親なしの sandbox は `AGENTSTACK_CODEX_SANDBOX`（既定 `workspace-write`）、親付きは `AGENTSTACK_CHILD_SANDBOX`（既定 `off`）で決まり、承認はどちらも `AGENTSTACK_CODEX_APPROVAL`（既定 `on-request`）で決まります。
 
-従来の経路で **Temporary Chrome** を選ぶと、ORRERY が認識する Chrome DevTools のツールが個別に承認されます。[子の sandbox と承認設定](telemetry-configuration.md#child-spawn)
+従来の経路で **Temporary** を選ぶと、ORRERY が認識する Chrome DevTools のツールが個別に承認されます。[子の sandbox と承認設定](telemetry-configuration.md#child-spawn)
 
 dashboard の Codex resume も installer が配る同じ `agentstack-codex-bootstrap` を必ず source し、reserved identity を再登録して fresh resume launch を作ってから `codex resume` を exec します。個人用 `~/.codex/bin` wrapper には依存せず、bootstrap / prepare が失敗すれば resume 自体を開始しません。親なしの再開でも unretire を呼びます。
 

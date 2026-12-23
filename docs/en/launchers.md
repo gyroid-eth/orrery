@@ -271,7 +271,7 @@ The legacy dashboard omits the approval flag when starting or resuming a managed
 
 Explicit fresh mode reads the launch process environment. Standalone sandboxing uses `AGENTSTACK_CODEX_SANDBOX` (default `workspace-write`), and parented sandboxing uses `AGENTSTACK_CHILD_SANDBOX` (default `off`). Both use `AGENTSTACK_CODEX_APPROVAL`, which defaults to `on-request`.
 
-Selecting **Temporary Chrome** on the legacy route individually approves the Chrome DevTools tools ORRERY recognizes. [Child sandbox and approval settings](telemetry-configuration.md#child-spawn)
+Selecting **Temporary** on the legacy route individually approves the Chrome DevTools tools ORRERY recognizes. [Child sandbox and approval settings](telemetry-configuration.md#child-spawn)
 
 Dashboard Codex resume also always sources the same installer-distributed `agentstack-codex-bootstrap`, re-registers the reserved identity, and creates a fresh resume launch before it execs `codex resume`. It does not depend on a personal wrapper under `~/.codex/bin`; a bootstrap, prepare, or unretire failure prevents resume from starting. Top-level resumes also call unretire.
 
