@@ -404,8 +404,12 @@ def confidence(segments):
 # scored -0.68 or more, and Japanese forced into English -0.91 or less. A second
 # listen in the other language has to reach it too, or its words are wrong.
 UNSURE = -0.8
-# Real English scored 0.88-1.0 here.
-SURE_ENGLISH = 0.85
+# Accented English scored 0.59 or more here, and spoken Japanese 0.24 or less. Noise
+# reaches 0.8, but at 0.4 and below it also turned into confident nonsense.
+LIKELY_ENGLISH = 0.5
+# English heard as Japanese is katakana with at most a few hiragana (0.15 measured).
+# Japanese made of kanji or loanwords can be as low, so the sound decides.
+FEW_HIRAGANA = 0.2
 
 
 def japanese_share(text):
@@ -419,8 +423,8 @@ def other_language(language, text, voiced, score=None):
         return None
     if language == "en" and score is not None and score < UNSURE:
         return "ja"
-    # Every measured Japanese sentence had hiragana. English heard as Japanese had none.
-    if language == "ja" and not re.search("[\u3040-\u309f]", text):
+    letters = [c for c in text if c.isalnum()]
+    if language == "ja" and sum("\u3040" <= c <= "\u309f" for c in letters) <= FEW_HIRAGANA * len(letters):
         return "en"
     return None
 
@@ -608,7 +612,7 @@ def recognizer(profile, model_choice="auto"):
         try:
             detected, probability = identify(samples)
             # Whisper often takes unclear Japanese for a third language, but noise for English.
-            if detected == language or other == "en" and (detected != "en" or probability < SURE_ENGLISH):
+            if detected == language or other == "en" and (detected != "en" or probability < LIKELY_ENGLISH):
                 return None, {}
             # One greedy pass bounds the added delay.
             segments = decoded(recognize(
