@@ -752,7 +752,8 @@ def parse_numbered_choice(text, harness):
         return None
     labels = [match[3].strip() for match in options]
     # A partial Ask panel must never make its write-in row a plain button.
-    if harness == 'claude' and (labels[-1] == 'Type something else' or labels == ['Submit answers', 'Cancel']):
+    if harness == 'claude' and (labels[-1] == 'Type something else' or
+                                labels == ['Submit answers', 'Cancel'] and any(row.startswith('  Ask ') for row in rows)):
         return None
     if any(not label or len(label) > 200 or '…' in label or '│' in label for label in labels):
         return None

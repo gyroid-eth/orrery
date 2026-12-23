@@ -153,7 +153,7 @@ def test_claude_submit_answers(tmp_path, choice, changed):
         if changed == 'before':
             b.screen = b.screen.replace('りんご', '桃')
         result = await coordinator.answer('%1', 'peer', view['token'], choice, 'fixture', check=check)
-        assert result['state'] == ('unknown' if changed else 'sent')
+        assert result['state'] == {None: 'sent', 'before': 'changed', 'during': 'unknown'}[changed]
         assert b.writes == ([['Down']] if choice == 2 else []) + ([] if changed else [['Enter']])
     asyncio.run(run())
 
@@ -167,6 +167,13 @@ def test_claude_submit_answers(tmp_path, choice, changed):
 def test_claude_incomplete_or_quoted_confirmation_is_not_a_question(screen):
     view = parse_screen(screen, 'claude')
     assert not view or view['kind'] != 'question'
+
+
+def test_claude_legacy_submit_menu_without_ask_tabs():
+    menu = 'Ready to submit your answers?\n  ❯ 1. Submit answers\n    2. Cancel'
+    assert parse_screen(menu, 'claude')['kind'] == 'question'
+    clipped = parse_screen('  Ask  Fruit ✔   Breakfast ✔   Submit\n' + menu, 'claude')
+    assert not clipped or clipped['kind'] != 'question'
 
 
 def test_claude_write_in_cannot_fall_back_to_a_plain_choice():

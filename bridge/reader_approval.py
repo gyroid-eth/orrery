@@ -954,8 +954,6 @@ class ApprovalCoordinator:
                         if hermes:
                             return self._hermes_changed(pane)
                         await self._view(pane, owner, snapshot)
-                        if original.get('_submit'):
-                            return dict(state='unknown', message='Answers changed — check terminal')
                         return dict(state='changed', message='Approval changed — review again')
                     if not parsed:
                         return dict(state='refused', message='Response not sent — panel changed')
