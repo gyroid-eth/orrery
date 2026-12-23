@@ -102,7 +102,7 @@ MUTANTS: list[tuple[str, Path, str, str]] = [
     (
         "gesture: a drag is not re-sampled when it ends",
         COCKPIT,
-        "  host.addEventListener('mouseup',()=>{markReaderScroll(paneRec);},{passive:true});",
+        "  bindHeldPaneRelease();",
         "",
     ),
     (
