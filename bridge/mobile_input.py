@@ -25,6 +25,9 @@ from terminal_display import clean_terminal_text, mask_terminal_text, terminal_d
 CONTRACT='orrery-mobile-pane-v1'
 RECEIPT_HEADER='X-ORRERY-Mobile-Receipt'
 RECEIPT_OPERATIONS=frozenset({'commit','cancel','status'})
+QUEUE_REFUSALS=frozenset({'editor-not-empty','editor-not-ready','editor-changed','editor-shell-mode',
+    'input-not-found','input_target_changed','input_busy','input_unavailable','pane-locked','pane-changed',
+    'antigravity-mcp-preparing','paste-unavailable','terminal-unavailable','terminal-timed-out'})
 # Leave half a second for the response on the relay's seven-second connection.
 COMMIT_TIMEOUT=6.5
 APPROVAL_KINDS = ('permission', 'command', 'mcp')
@@ -749,7 +752,12 @@ class InputCoordinator:
                                valid=valid, claim=claim,
                                deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
                 if operation == 'queue':
-                    outcome = await row['bridge'].send_confirmed_input(row['pane_id'], payload['text'], mode=action, **options)
+                    diagnostics = {}
+                    outcome = await row['bridge'].send_confirmed_input(row['pane_id'], payload['text'], mode=action,
+                                                                      diagnostics=diagnostics, **options)
+                    if action == 'queue' and outcome == 'refused':
+                        reason = diagnostics.get('reason')
+                        return self._reply(state=outcome, error=reason if reason in QUEUE_REFUSALS else 'input_unavailable')
                     return self._reply(state=outcome)
                 outcome=await row['bridge'].send_confirmed_interrupt(row['pane_id'], **options)
             finally:self.busy.discard(busy)
@@ -1154,6 +1162,9 @@ def install_routes(app,coordinator):
             if viewport_capability:options['viewport_capability']=True
             if instance_identity_capability:options['instance_identity_capability']=True
             value=await coordinator.request(operation,payload,**options)
+            # Older relays require exactly contract, epoch and state for queue.
+            if operation=='queue' and request.headers.getall('X-ORRERY-Mobile-Queue-Reason',[])!=['1']:
+                value.pop('error',None)
             if operation in RECEIPT_OPERATIONS and not receipt:
                 # Older relays validate an exact response schema. Preserve
                 # their safe unknown state for a verified, unsubmitted draft.

@@ -1407,6 +1407,61 @@ def test_mobile_approval_requires_complete_body_and_reason(tmp_path, harness, bo
 
 
 
+@pytest.mark.parametrize('feature', [None, '1'])
+@pytest.mark.parametrize('state,reason', [
+    ('refused', 'editor-not-empty'), ('refused', 'unlisted-diagnostic'),
+    ('accepted', None), ('drafted', 'screen-changed-before-key'), ('unknown', 'editor-not-empty'),
+])
+def test_queue_reasons_only_for_negotiated_refusals(tmp_path, feature, state, reason):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    import mobile_input as mobile
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path)
+        calls = []
+
+        class Resolver:
+            def read(self, *_):
+                return dict(session=bridge.config.session, pane_id='%3', incarnation=bridge._incarnation,
+                            width=80, height=24)
+
+        async def get_bridge(name):
+            return bridge
+
+        async def capture(*args, **kwargs):
+            return SimpleNamespace(lines=['Fixture editor'])
+
+        async def send(pane, text, *, diagnostics, mode, **kwargs):
+            calls.append((mode, text))
+            diagnostics.update(reason=reason, input_state='private')
+            return state
+
+        bridge.capture_mobile_preview = capture
+        bridge.send_confirmed_input = send
+        coordinator = mobile.InputCoordinator(Resolver(), get_bridge, enabled=True)
+        app = web.Application()
+        mobile.install_routes(app, coordinator)
+        scope = dict(contract=mobile.CONTRACT, epoch=coordinator.epoch, owner='fixture@example.invalid',
+                     reader_epoch='b' * 32)
+        targets = await coordinator.request('targets', dict(scope, name=bridge.config.session))
+        choice = targets['targets'][0]['choice']
+        preview = await coordinator.request('preview', dict(scope, choice=choice))
+        payload = dict(scope, action='queue', choice=choice, revision=preview['target']['revision'], text='Example')
+        async with TestClient(TestServer(app, host='127.0.0.1')) as client:
+            headers = {'Origin': f'http://127.0.0.1:{client.server.port}', 'X-ORRERY-Mobile-Contract': mobile.CONTRACT}
+            if feature:
+                headers['X-ORRERY-Mobile-Queue-Reason'] = feature
+            async with client.post('/_mobile/terminal/queue', json=payload, headers=headers) as response:
+                expected = dict(contract=mobile.CONTRACT, epoch=coordinator.epoch, state=state)
+                if feature and state == 'refused':
+                    expected['error'] = 'editor-not-empty' if reason == 'editor-not-empty' else 'input_unavailable'
+                assert await response.json() == expected
+        assert calls == [('queue', 'Example')]
+
+    asyncio.run(scenario())
+
+
 def test_steer_mobile_http_capability_pins_review_mode_and_commits_once(tmp_path):
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer

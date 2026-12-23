@@ -480,7 +480,7 @@ class FixturePaneResolver:
         assert view is not None and view.pane == pane_id
         return dict(session=bridge.config.session, pane_id=pane_id, incarnation=bridge._incarnation,
                     identity=[str(view.socket), view.server, view.pane, view.process],
-                    height=bridge.panes[pane_id].height)
+                    height=bridge.panes[pane_id].height, width=bridge.panes[pane_id].width)
 
     @contextlib.contextmanager
     def admission(self, row, deadline):

@@ -41,14 +41,14 @@ def remote_editor(tmp_path, busy):
         entered = tmp_path / 'entered.jsonl'
         editor_file = Path(__file__).with_name('test_prompt_submission_e2e.py')
         harness, state = ('agy', 'busy') if busy else ('claude', 'remote-terminal')
-        editor = shlex.join([sys.executable, str(editor_file), harness, state, '100', str(entered)])
+        editor = shlex.join([sys.executable, str(editor_file), harness, state, '82', str(entered)])
         env = {key: os.environ[key] for key in ('PATH', 'LANG', 'USER', 'LOGNAME') if key in os.environ}
         env.update(HOME=str(home), PYTHONPATH=str(editor_file.parents[1]), LC_CTYPE='C.UTF-8', PYTHONDONTWRITEBYTECODE='1')
 
         def call(*args):
             return subprocess.run([*argv, *args], cwd=home, env=env, text=True, capture_output=True, timeout=5)
 
-        result = call('new-session', '-d', '-s', 'Fixture', '-x', '100', '-y', '32', editor)
+        result = call('new-session', '-d', '-s', 'Fixture', '-x', '82', '-y', '27', editor)
         assert result.returncode == 0, result.stderr
         try:
             yield backend.LegacyTargetBoundary(str(wrapper), home=home, environ=env), call, entered
@@ -115,10 +115,13 @@ def exercise_browser(url, tmp_path, previous_html, busy):
             camera.wait(f"document.querySelector('{output_selector}')?.textContent.includes('Second line')")
             camera.key('Enter')
             camera.wait("toastEl.textContent.includes('Delivery unconfirmed for Fixture@node-b')")
+            # Dismiss the earlier uncertain receipt so only the new send can raise it.
+            camera.click('#promptUnconfirmedDismiss')
             camera.js("promptInput.select()")
             camera.input('#promptInput', 'Another draft')
             camera.key('Enter')
             camera.wait("toastEl.textContent.includes('terminal message box already contains a draft')")
+            assert camera.js("promptInput.value==='Another draft' && promptUnconfirmed.hidden && !promptRefusal.hidden")
             return
         for value in ("a", ";", "-", "'", "日", 'Tab', 'Backspace', 'Enter'):
             key(value)
@@ -178,7 +181,7 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
     previous_html = os.environ.get('ORRERY_TEST_PREVIOUS_COCKPIT') if not busy else None
     machine = 'node-b'
     relay_requests = []
-    commit_receipts = []
+    receipts = []
     if busy:
         original_key = pane_submission.observed_key_command
 
@@ -234,9 +237,10 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
                         async with client.request(request.method, f'http://127.0.0.1:{dashboard_port}{request.rel_url}',
                                                   data=body or None, headers=headers) as response:
                             data = await response.read()
-                            if request.path.endswith('/commit'):
+                            if request.path.endswith('/commit') or (
+                                    request.path.endswith('/queue') and json.loads(body)['action'] == 'queue'):
                                 receipt = json.loads(data)
-                                commit_receipts.append((receipt.get('state'), receipt.get('error')))
+                                receipts.append((request.path.rsplit('/', 1)[-1], receipt.get('state'), receipt.get('error')))
                             return web.Response(status=response.status, body=data,
                                                 content_type=response.content_type)
 
@@ -263,7 +267,8 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
         if busy:
             assert not entered.exists()
             assert 'Second line' in call('capture-pane', '-p').stdout
-            assert commit_receipts == [('drafted', 'screen-changed-before-key'), ('refused', 'editor-not-empty')]
+            assert receipts == [('commit', 'drafted', 'screen-changed-before-key'),
+                                ('queue', 'refused', 'editor-not-empty')]
             return
 
     assert [json.loads(line) for line in entered.read_text().splitlines()] == [
@@ -272,4 +277,4 @@ async def test_remote_terminal_reaches_peer_pane(tmp_path, monkeypatch, busy):
     ]
     assert [body['text'] for path, body in relay_requests if path.endswith('/prepare')] == ['First line\nSecond line']
     assert sum(path.endswith('/commit') for path, _ in relay_requests) == 1
-    assert commit_receipts == [('accepted', None)]
+    assert receipts == [('commit', 'accepted', None)]
