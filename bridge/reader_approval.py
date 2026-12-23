@@ -788,7 +788,7 @@ class ApprovalCoordinator:
                 return [str(option['id']) for option in question['choices']
                         if option['checked'] != (option['id'] in wanted)]
             return [str(choice)]
-        if question['harness'] in ('dsh', 'agy'):
+        if question['harness'] in ('dsh', 'agy') or question['harness'] == 'claude' and question['multiple']:
             if question['multiple']:
                 keys = []
                 focus = question['selected']
@@ -797,6 +797,10 @@ class ApprovalCoordinator:
                     if not option.get('other') and option['checked'] != (option_id in choice):
                         keys.extend(cls._move(focus, option_id) + ['Space'])
                         focus = option_id
+                # Enter on a Claude option toggles it. Move to Next/Submit
+                # and verify the cursor there before committing below.
+                if question['harness'] == 'claude':
+                    keys.extend(cls._move(focus, len(question['choices']) + 1))
                 return keys
             if raw is not None and question['harness'] == 'dsh':
                 return ['Tab']
@@ -843,6 +847,7 @@ class ApprovalCoordinator:
                 wanted = {option['id'] for option in question['choices']
                           if option['id'] in choice and (question['harness'] == 'hermes' or not option.get('other'))}
                 current = await wait_for(lambda view: view['mode'] == 'choice' and view['multiple'] and
+                                         (view['harness'] != 'claude' or view['selected'] == len(view['choices']) + 1) and
                                          {option['id'] for option in view['choices'] if option['checked']} == wanted)
                 commit = ['Enter']
                 if raw is not None:

@@ -491,10 +491,8 @@ def parse_agy_question(text):
 def parse_ask_user_question(text, harness):
     """Read only the framed Claude AskUserQuestion panel.
 
-    Entry is narrow: a frame rule immediately above a checkbox title, both
-    "Enter to select" and "Esc to cancel" in the footer, the write-in and
-    chat rows present, and no permission wording above the frame. Long labels
-    and their descriptions may wrap inside that frame.
+    Older panels have a checkbox title and a chat row. Current panels have
+    an Ask title, a final write-in row and sometimes a separate action row.
     """
     if harness not in ('hermes', 'codex', 'dsh', 'agy', 'claude'):
         return None
@@ -510,6 +508,15 @@ def parse_ask_user_question(text, harness):
         rows.pop()
     if not rows:
         return None
+    frame = next((i for i in range(len(rows) - 1, 0, -1)
+                  if NUMBERED_RULE.fullmatch(rows[i - 1]) and
+                  (CHECKBOX.match(rows[i].strip()) or harness == 'claude' and rows[i].startswith('  Ask '))), None)
+    if frame is None:
+        return None
+    modern = rows[frame].startswith('  Ask ')
+    multiple = on_action = False
+    if modern and re.fullmatch(r'─{8,}(?: .+ ─+)?', rows[-1]):
+        rows.pop()
     join_wrapped_hint(rows)
     end = len(rows)
     hints = []
@@ -517,13 +524,22 @@ def parse_ask_user_question(text, harness):
         if end and NUMBERED_HINT.fullmatch(rows[end - 1]):
             hints.insert(0, rows[end - 1].strip())
             end -= 1
-    frame = next((i for i in range(len(rows) - 1)
-                  if NUMBERED_RULE.fullmatch(rows[i])
-                  and CHECKBOX.match(rows[i + 1].strip())), None)
-    if frame is None or 'Chat about this' not in plain or 'Type something.' not in plain:
-        return None
     footer = rows[-1].strip().lower()
-    if 'enter to select' not in footer or 'esc to cancel' not in footer:
+    if modern:
+        while end and not rows[end - 1]:
+            end -= 1
+        action = end and re.fullmatch(r'  (❯| )    (Next|Submit)', rows[end - 1])
+        if action:
+            multiple, on_action = True, action[1] == '❯'
+            end -= 1
+        key = 'enter to confirm' if on_action else 'space to toggle' if multiple else 'enter to select'
+        if len(hints) != 1 or not re.fullmatch(
+                r'(?:↑/↓ to navigate · )?(?:←/→ to switch · )?' + key + r' · esc to cancel', footer):
+            return None
+    elif ('Chat about this' not in plain or 'Type something.' not in plain
+          or 'enter to select' not in footer or 'esc to cancel' not in footer):
+        return None
+    if modern and sum(row.lstrip().startswith(('```', '~~~')) for row in rows[:frame]) % 2:
         return None
     if re.search(r'(?i)do you want to|permission|allow the|approve|authorize',
                  ' '.join(rows[:frame])):
@@ -574,6 +590,8 @@ def parse_ask_user_question(text, harness):
     if len(widths) != 1:
         return None
     selected = [int(block['match'][2]) for block in blocks if block['match'][1]]
+    if on_action:
+        selected.append(count + 1)
     if len(selected) != 1:
         return None
     rule_width = max((len(row) for row in rows[first:end] if NUMBERED_RULE.fullmatch(row)),
@@ -603,12 +621,17 @@ def parse_ask_user_question(text, harness):
         if not label or len(label) > 200 or '│' in label or any(c in label for c in ('…', '...')):
             return None
         item = dict(id=len(choices) + 1, label=label)
+        if multiple:
+            box = re.fullmatch(r'\[([ ✔])\] (.+)', label)
+            if not box:
+                return None
+            item.update(checked=box[1] == '✔', label=box[2])
         if description:
             if (len(description) > 300 or '│' in description
                     or any(c in description for c in ('…', '...'))):
                 return None
             item['description'] = description
-        if label in ('Type something.', 'Type something'):
+        if label in ('Type something.', 'Type something') or modern and item['label'] == 'Type something else':
             item['input'] = True
         choices.append(item)
     # The prompt sits above the rows, past the dialog's indented detail lines
@@ -618,6 +641,14 @@ def parse_ask_user_question(text, harness):
     prefix = (len(rows[first]) - len(rows[first].lstrip(' '))
               + (2 if first_match[1] else 0))
     prompt, details = _checkbox_prompt(rows, first), []
+    if modern:
+        if (choices[-1]['label'] != 'Type something else' or choices[-1].get('checked')
+                or (not on_action and selected[0] == count)):
+            return None
+        start = next((i for i in range(frame + 1, first) if not rows[i]), first)
+        prompt = _join_prompt([row.strip() for row in rows[start:first] if row.strip()])
+        if not prompt:
+            return None
     if prompt is None:
         prompt_index, blanks = first - 1, 0
         while prompt_index >= 0 and len(details) < 4:
@@ -648,7 +679,7 @@ def parse_ask_user_question(text, harness):
         return None
     return dict(kind='question', harness=harness, mode='choice', body=prompt,
                 context='\n'.join(details) or None, choices=choices,
-                selected=selected[0], position=0, count=1, multiple=False,
+                selected=selected[0], position=0, count=1, multiple=multiple,
                 draft='', control=' '.join(hints))
 
 
@@ -700,6 +731,9 @@ def parse_numbered_choice(text, harness):
     if len(selected) != 1:
         return None
     labels = [match[3].strip() for match in options]
+    # A partial Ask panel must never make its write-in row a plain button.
+    if harness == 'claude' and labels[-1] == 'Type something else':
+        return None
     if any(not label or len(label) > 200 or '…' in label or '│' in label for label in labels):
         return None
     # The prompt sits above the rows, past the dialog's indented detail lines
@@ -902,6 +936,7 @@ def agy_approval_candidate(text):
 def question_candidate(text):
     text = SGR.sub('', text)
     return (any(cue in text for cue in PANEL_CUES)
+            or ('Type something else' in text and bool(re.search(r'(?m)^  ❯    (?:Next|Submit) *$', text)))
             or bool(re.search(r'(?m)^ {0,6}[›❯>] ?[1-9]\. \S', text))
             or agy_approval_candidate(text)
             or hermes_approval_locale(text.splitlines()) is not None)
