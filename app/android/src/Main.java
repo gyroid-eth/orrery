@@ -334,6 +334,8 @@ public class Main extends Activity {
         answered = SystemClock.elapsedRealtime();
         boolean on = trusted() && ("1".equals(value) || visible && "2".equals(value));
         if (on && !talking && !asked && visible) {
+            // The page waits for the answer about the microphone. A service that starts before it ends at once, and the conversation with it.
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
             // Without a notification there is no way to stop it, so it does not continue.
             if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) return;
             asked = true;
