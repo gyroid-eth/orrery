@@ -415,7 +415,7 @@
       if(process.hidden===compacting)process.hidden=!compacting;
       const phaseTime=compacting&&typeof current.reader_phase_elapsed==='string'?current.reader_phase_elapsed:'';
       if(processTime.textContent!==phaseTime)processTime.textContent=phaseTime;
-      const state=opened&&presented&&current.running===true&&['work','wait','ask','question','stalled'].includes(current.act_state)?
+      const state=opened&&presented&&current.running===true&&!current.switching&&['work','wait','ask','question','stalled'].includes(current.act_state)?
         (current.act_state==='ask'?'question':current.act_state):'';
       const label=state==='work'?'Working':state==='wait'?'Idle':state==='stalled'?'Stalled':state?'Waiting for you':'';
       const elapsed=state==='work'&&typeof current.work_disp==='string'?current.work_disp.trim():'';
@@ -2000,6 +2000,7 @@
     }
     async function load(direction='initial',op=null){
       if(!opened||!presented||!enabled||busy||!agent||paused&&direction==='newer'){endOp(op);return;}
+      if(direction!=='older'&&(getContext()||{}).switching){endOp(op);plan(pollMs);return;} // Nothing to read until it is open again.
       const token=generation,name=agent,started=Date.now();
       let pollAgain=true,reloadDelay=null;
       if(document.activeElement===retry)scroll.focus({preventScroll:true});
@@ -2316,7 +2317,7 @@
         waiting.delete(holder);
         if(token!==generation)return;
         holding=false;
-        if(error.name==='AbortError')return;
+        if(error.name==='AbortError'||(getContext()||{}).switching)return;
         if(direction!=='older')lastReplyPoll=null;
         if(automaticOpening&&READER_UNAVAILABLE.has(error.code)){
           close({focus:false});return;

@@ -108,6 +108,7 @@
       empty:key=>Boolean(pending(key))&&!working(agentOf(key)),
       // A message sent while it is closing or starting would be lost, so that stays in the draft too.
       holds:key=>switches.get(key)?.stage==='switching'||switches.get(key)?.stage==='next'&&!asking(agentOf(key)),
+      switching:key=>switches.get(key)?.stage==='switching'||Boolean(phases[key]),
       busy:key=>switches.get(key)?.stage==='switching'||Boolean(switches.get(key)?.queued),
       send(key,text){
         const state=pending(key);if(!state)return false;

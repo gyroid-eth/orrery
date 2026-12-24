@@ -102,6 +102,64 @@ def test_picker_leaves_the_new_agent_draft_alone(page):
     assert js("spawnTask.value==='A new agent task'&&!spawnOverlay.classList.contains('spawn-switching')")
 
 
+@pytest.mark.parametrize("started", [True, False], ids=["switched", "returned"])
+def test_conversation_stays_while_the_terminal_closes_and_opens_again(page, started):
+    js, wait = page
+    js("""window.NAME=activeSession();window.packets=[];window.send=frame=>{packets.push(frame);return true};
+      window.reset=(session,pane,incarnation)=>handle({type:'reset',session,incarnation,panes:[{paneId:pane,windowId:'@1',width:80,height:24,active:true}]});
+      reset(NAME,'%1','old');setActive('%1');conversationView.open();window.away=false;
+      {const read=OrreryConversationSource.Source.prototype.read;OrreryConversationSource.Source.prototype.read=async(...args)=>{
+        if(away)throw Object.assign(new Error('Agent unavailable'),{code:'agent_unavailable'});return read(...args);};}
+      window.shown=()=>{const panel=document.querySelector('.conversation-panel:not([hidden])');return Boolean(panel?.querySelector('[data-event-id=old]'));};0""")
+    wait("shown()")
+    js("pick()")
+    js("type('Next step');sendPrompt();0")
+    wait("S.length===2")
+    js("""away=true;const doing={active:{[NAME]:'restarting'},switching:{[NAME]:true},outcomes:{}};
+      observeSharedSessionActions(doing,new Map(liveRosterAgents.map(agent=>[agent.name,agent])));modelSwitch.observe(doing);
+      handle({type:'close',session:NAME,paneId:'%1'});handle({type:'sessions',sessions:[]});
+      handle({type:'status',state:'closed',session:NAME,sessionGone:true,incarnation:'old'});conversationView.refresh();0""")
+    seen = "[shown(),/^Switching to gpt-6.2-sol/.test(said()),document.querySelector('.conversation-panel:not([hidden]) .conversation-activity').hidden]"
+    time.sleep(1.5)
+    assert js(seen) == [True, True, True]
+    js("reset('OtherFixture','%2','other');setActive('%2');0")
+    assert js("activeSession()") == "OtherFixture"
+    js("focusSession(NAME);0")
+    time.sleep(.5)
+    assert js(seen) == [True, True, True]
+    js("finish(%s);0" % ("{ok:true,changes:[]}" if started else "{ok:false,error:'It is back on its earlier conversation'}"))
+    js("""away=false;const done={active:{},outcomes:{[NAME]:{phase:'restarting',result:%s}}};
+      observeSharedSessionActions(done,new Map(liveRosterAgents.map(agent=>[agent.name,agent])));modelSwitch.observe(done);handle({type:'sessions',sessions:[NAME,'OtherFixture']});0""" % ("'restarted'" if started else "null"))
+    wait("packets.some(frame=>frame.type==='attach'&&frame.session===NAME)")
+    assert js("shown()")
+    js("reset(NAME,'%3','new');handle({type:'output',session:NAME,paneId:'%3',snapshot:true,data:'> '});0")
+    opened = time.monotonic()
+    wait("shown()")
+    assert time.monotonic() - opened < 3  # It reads at once, not at the next poll four seconds later.
+    assert js("activeId==='%3'&&!panes.has('%1')")
+    assert js("promptInput.value") == ("" if started else "Next step")
+
+
+def test_conversation_of_an_agent_on_another_machine_stays_too(page):
+    js, wait = page
+    js("""window.away=false;{const real=window.fetch;window.fetch=async(url,...args)=>{
+        if(!String(url).includes('/view/conversation'))return real(url,...args);
+        return away?new Response('{"ok":false,"error":"agent_unavailable"}',{status:404}):Response.json({ok:true,after:'end',events:[oldRecord]});};}
+      acquireRemoteTerminalSession=async()=>({epoch:'e'});
+      postPeerSession=async(machine,{action,value})=>action==='view'?{ticket:'t'}:value.check_only?answer:(S.push(value),new Promise(done=>{window.finish=done}));
+      openRemoteAgentTab({name:'FarFixture',program:'claude-code',model:'claude-opus-5-5',running:true,isLocal:false,act_state:'wait',history_binding:'bound'},{slug:'peer-fixture',name:'Peer Fixture'});
+      conversationView.open();window.shown=()=>Boolean(document.querySelector('.conversation-panel:not([hidden]) [data-event-id=old]'));0""")
+    wait("activeRemoteSession!==null&&shown()")
+    js("pick()")
+    js("type('Next step');sendPrompt();0")
+    wait("S.length===1")
+    js("away=true;conversationView.refresh();0")
+    time.sleep(1.5)
+    assert js("[shown(),/^Switching to gpt-6.2-sol/.test(said())]") == [True, True]
+    js("away=false;finish({ok:true,changes:[]})")
+    wait("said()===''&&shown()")
+
+
 def test_picker_starts_on_the_current_model_and_use_stays_in_place(page):
     js, wait = page
     js("""const row=(id,more)=>({id,display_name:id,efforts:['low','high'],...more}),harness=id=>[{id,available:true,default:true}];

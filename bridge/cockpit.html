@@ -6667,13 +6667,15 @@ function closeSessionPanes(session,deferFocus=false,{render=true}={}){
   }
   return lostActive;
 }
+// The terminal of an agent that changes its model closes for a while. What it said stays on the screen until the new one opens.
+const keepsView=session=>{const restart=permissionRestarts.get(session);return restart?.held?!restart.attached:modelSwitch.switching(session);};
 function forgetSession(session,{removeGroup=true,preserveAction=false}={}){
   const restart=preserveAction&&permissionRestarts.get(session);
   const exiting=preserveAction&&pendingAgentExits.has(session);
   attachedSessions.delete(session);requestedSessions.delete(session);
   if(restart?.keepTab||exiting){
-    if(restart?.keepTab)restart.waiting=true;
-    if(closeSessionPanes(session,true)){
+    if(restart?.keepTab){restart.waiting=true;restart.held||=keepsView(session);}
+    if(!restart?.held&&closeSessionPanes(session,true)){
       paintPendingSession(session);
       renderStage();
     }
@@ -6793,6 +6795,7 @@ function resetSession(msg){
   }else if(!sameLaunch||group.sessionId!==sessionId){
     delete group.reloadReaderOpen;
   }
+  if(restart?.held)group.reloadReaderOpen=conversationView.openState(session);
   group.sessionId=sessionId;
   // A reset replaces the terminal objects in one turn. An intermediate stage
   // event would dispose the Reader and lose its pending send receipt.
@@ -6825,7 +6828,7 @@ function resetSession(msg){
       if(reader)conversationView.open(session,reader);
     }
   }
-  else if(restart?.attached)renderStage();
+  else if(restart?.attached&&!(restart.held&&wasActive))renderStage();
   else if(wasSplitFocus)focusSplitSession(session);
   else if(!splitVisible&&(wasActive||pendingStageSession===session||
     ((restore?restoreFocus:activeId===null)&&!paneWindowSelection&&!pendingStageSession))){
@@ -10955,7 +10958,8 @@ function paintActionText(node,text,active){
   node.replaceChildren(...letters);
 }
 function paintTerminalAction(host,session){
-  const action=pendingAgentAction(session);
+  const kept=paneIdForSession(session)&&(permissionRestarts.get(session)?.held||keepsView(session)); // The composer tells it.
+  const action=!kept&&pendingAgentAction(session);
   let notice=host.querySelector(':scope > .terminal-action-notice');
   host.toggleAttribute('data-terminal-action',Boolean(action));
   if(!action){notice?.remove();return;}
@@ -10995,6 +10999,7 @@ function finishPermissionRestart(session,{failed=false}={}){
     setGroupState(session,'closed');
     noteBackendClosed(session);
     removeSplitSessionState(session);
+    if(restart.held)closeSessionPanes(session);
   }
   if(restoreFocus){
     if(failed||!paneIdForSession(session))focusStageFallback();
@@ -12123,7 +12128,7 @@ function beginSharedPermissionRestart(name,operation=null){
 function finishSharedPermissionRestart(name,operation,result){
   const restart=permissionRestarts.get(name);
   if(!restart?.shared||restart.accepted||restart.operation&&restart.operation!==operation)return;
-  if(result==='restarted'){
+  if(result==='restarted'||restart.held){ // A model that cannot start brings the earlier conversation back.
     restart.accepted=true;
     permissionRefusals.delete(permissionRefusalKey(restart.original));
     reconnectPermissionRestartTab(name,restart);
@@ -20384,13 +20389,13 @@ const conversationView=(()=>{
         getContext:(selected)=>{const name=selected||activeSession(),remote=remoteTabs.get(name);
           if(remote){
             const raw=remote.agent||{};
-            return {...raw,name:remote.key,baseName:remote.name,program:remoteProgramFor(remote),
+            return {...raw,switching:keepsView(name),name:remote.key,baseName:remote.name,program:remoteProgramFor(remote),
               terminalPaneId:'remote:'+remote.key,isRemote:true,machine:remote.machine,
               machineName:remote.machineName,machineGlyph:remote.machineGlyph,
               machineTone:remote.machineTone,machineColor:remote.machineColor};
           }
           const paneId=paneIdForSession(name);
-          return {...(currentAgents.find(a=>a.name===name)||{name}),terminalPaneId:paneId,...readerActivity.current(panes.get(paneId))};},
+          return {...(currentAgents.find(a=>a.name===name)||{name}),switching:keepsView(name),terminalPaneId:paneId,...readerActivity.current(panes.get(paneId))};},
         getSlots:()=>splitVisible?splitSessions.map(name=>({name,host:splitCells.get(name),controlHost:splitCells.get(name)?._actions})).filter(slot=>slot.host?.isConnected):[],
         getOwner:name=>remoteTabs.has(name)?'remote:'+name:panes.get(paneIdForSession(name))?.readerOwner,
         activate:name=>focusSplitSession(name),
