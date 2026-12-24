@@ -14801,6 +14801,8 @@ function pickRemoteSpawnRoute(){
   const efforts=Array.isArray(route?.efforts)?route.efforts:[];
   spawnRemoteEffort=Number.isInteger(remoteSpawnModel()?.url_index)&&!route?.effort_required
     ?null:efforts.includes(route?.default_effort)?route.default_effort:(efforts[0]??null);
+  const start=switchEffort(remoteSpawnModel()?.model);
+  if(efforts.includes(start))spawnRemoteEffort=start;
 }
 function remoteSpawnDirectory(){return spawnRemoteCatalog?.directories?.[spawnRemoteDir]||null;}
 function renderRemoteSpawnHarnesses(){
@@ -16297,8 +16299,15 @@ function effectiveSpawnEffort(provider,model){
   const info=effortsForModel(provider,model);
   return resolveSpawnEffort(info.efforts,selEffort,info.fallback);
 }
+// The agent's own model starts on the effort it has now, any other model on that model's default.
+function switchEffort(model){
+  if(!spawnSwitch||spawnSwitch.effortModel===model)return undefined;
+  spawnSwitch.effortModel=model;
+  return model===spawnSwitch.model?spawnSwitch.effort:null;
+}
 function renderEfforts(p){
-  const {efforts,fallback}=effortsForModel(p,selModel);
+  const {efforts,fallback}=effortsForModel(p,selModel),start=switchEffort(selModel);
+  if(start!==undefined)selEffort=start;
   effortRow.hidden=!efforts;
   // A provider that requires an effort but reports a default starts on that
   // detent; an older catalog without one still waits for an explicit choice.
@@ -16742,7 +16751,7 @@ function openModelSwitch(session,chip){
   if(!agent||spawnOverlay.classList.contains('on'))return;
   if(modelSwitch.busy(session)){showToast('Take back the waiting message, or let the switch finish, before choosing again',true);return;}
   const remote=remoteTabs.get(session);
-  spawnSwitch={session,model:agent.model_id,family:remote?'':switchAgentFamily(agent)};
+  spawnSwitch={session,model:agent.model_id,effort:agent.effort,family:remote?'':switchAgentFamily(agent)};
   openSpawnModal({restoreFocus:promptInput});
   spawnOverlay.classList.add('spawn-switching');spawnOverlay.setAttribute('aria-label','Switch model');
   document.getElementById('spawnSwitchFoot').hidden=false;

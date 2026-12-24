@@ -296,6 +296,30 @@ def test_picker_opens_on_every_providers_tab_dot_and_choice(page):
     assert js("S[1].provider==='epyc'&&S[1].model==='local-dsh-model'") is True
 
 
+@pytest.mark.parametrize("now, shown", [("low", "low"), ("default", None), ("ultra", None), (None, None)])
+def test_picker_starts_on_the_effort_the_agent_has_now(page, now, shown):
+    js, wait = page
+    js(ALL_FAMILIES_CATALOG)
+    js(f"""Object.assign(currentAgentNamed(activeSession()),{{history_session_id:'fixture-history',
+      provider:'anthropic',locality:'cloud',model_id:'claude-model-2',effort:{json.dumps(now)}}});
+      openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+    wait("selModel==='claude-model-2'")
+    assert js("selEffort") == shown
+    for model, effort in (("claude-model-3", None), ("claude-model-2", shown)):
+        js(f"document.querySelector('#modelChoices input[value={model}]').click();0")
+        assert js("[selModel,selEffort]") == [model, effort]
+    js("selEffort=null;renderProviderTabs();0")  # The person went back to the default, and the list was drawn again.
+    assert js("[selModel,selEffort,'effort' in switchChoice().value]") == ["claude-model-2", None, False]
+
+
+def test_picker_starts_on_the_effort_of_an_agent_on_another_machine(page):
+    js, _ = page
+    assert js("""(()=>{const row=model=>({model,harnesses:[{id:'claude-code',default:true,default_effort:'high',efforts:['low','high']}]});
+      spawnRemoteCatalog={models:[row('one'),row('two')]};spawnSwitch={session:'x',model:'one',effort:'low',family:''};
+      const picked=[0,1,0].map(index=>{spawnRemoteModel=index;pickRemoteSpawnRoute();return spawnRemoteEffort;});
+      spawnSwitch=spawnRemoteCatalog=null;return picked;})()""") == ["low", "high", "low"]
+
+
 def test_missing_provider_waits_unselected_until_it_arrives_and_respects_user_tab(page):
     js, wait = page
     # 1) Stale cache has only Claude while the agent is Local.
