@@ -17650,7 +17650,7 @@ async function recoverComposerTarget(record,previous,connection,stillValid){
     target.incarnation&&socket===connection&&
     stillValid(target)&&sameRecipient(record,target)?target:null;
 }
-function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=false){
+function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=false,readReply=null){
   const submittedAt=Date.now();
   const attemptId=submittedAt+':attempt:'+(++promptAttemptSequence);
   const notify=(type,detail={})=>document.dispatchEvent(new CustomEvent(type,{detail:{attemptId,name:target.session,...detail}}));
@@ -17660,12 +17660,13 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
   // receipt is visible, display that copy instead of duplicating the input.
   const release=()=>bar?.classList.remove('reader-send-pending');
   const onPresented=bar?()=>bar.classList.add('reader-send-pending'):null;
+  const read=readReply?.(text);
   notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width},onPresented});
   return {
     matches:record=>record.name===target.session&&record.at>submittedAt&&record.text===text,
-    cancel:()=>{release();notify('oc:prompt-send-cancelled');},
+    cancel:()=>{release();read?.(false);notify('oc:prompt-send-cancelled');},
     publish:(count,queueAction=null)=>{
-      release();
+      release();read?.(true);
       document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'talk',name:target.session}}));
       notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count,queueAction});
     },
@@ -17795,6 +17796,8 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
             continue;
           }
         }
+        const reading=!options.voice&&!options.sticker&&globalThis.OrreryVoices?.typed?.(target.session);
+        const readReply=reading?await reading:null;
         if(!valid()){
           logUnroutedPrompt(record.name,'target-changed');
           problem='Terminal or recipient changed';
@@ -17812,7 +17815,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(documentQuote&&!formatted){problem='The quote and input do not fit';continue;}
         const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
-        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1&&!options.pendingPrompt);
+        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1&&!options.pendingPrompt,readReply);
         const onLate=late=>{
           if(options.sticker){
             if(late.status==='accepted'||late.status==='sent')options.onStickerAccepted?.();
@@ -18711,8 +18714,10 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       const refusal=remoteTextRefusal(bodyText);
       if(refusal)throw Object.assign(new Error(refusal),{code:'input_text_invalid'});
     }
+    const reading=!identity&&!stickerGuard&&globalThis.OrreryVoices?.typed?.(tab.key);
+    const readReply=reading?await reading:null;
     if(stillValid&&!stillValid())throw Error('Recipient changed');
-    receipt=trackPrompt({session:tab.key},bodyText,displayText,entries,true);
+    receipt=trackPrompt({session:tab.key},bodyText,displayText,entries,true,readReply);
     const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
     const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
     const jsonHeaders={'Content-Type':'application/json',...steerHeaders};

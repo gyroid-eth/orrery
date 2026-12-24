@@ -52,7 +52,7 @@
     voiceOf:scientistOf,choice:ownVoice,choose:chooseVoice,off:scientistsOff,
     turnOff(off){try{localStorage.setItem(offKey,off?'off':'on');}catch{}},
     listening:()=>Boolean(live),
-    beforeListening(stop){beforeListening=stop;}
+    beforeListening(stop){beforeListening=stop;},typed:typedPrompt
   });
   const auto=el('Auto');
   const sensitivityKey='oc-voice-sensitivity',sensitivity=el('Sensitivity');
@@ -903,7 +903,9 @@
     if(!session.target)return true;
     const current=selected(session.talk);
     if(!current||(!session.target.remote&&!sameSteerTarget(session.target,current))||
-       session.recipient!==recipient(current)||session.revision!==promptRecipientRevision){
+       session.recipient!==recipient(current)||
+       // A send by hand clears the picked recipient. Converse only needs the same one.
+       !session.talk&&session.revision!==promptRecipientRevision){
       if(session.talk){fallback(session,'Recipient changed · Dictation');return false;}
       close('Voice closed · Recipient changed');
       return false;
@@ -998,7 +1000,7 @@
   // own delivery and reply reader. Microphone, socket and playback stay shared.
   const followKey='oc-voice-follow-pane',FOLLOW_DEFAULT=true;
   const LANE_KEYS=new Set(['lane','name','target','recipient','revision','outbox','pending','followUp',
-    'followUpState','guided','interrupted','reader']);
+    'followUpState','guided','interrupted','reader','typed']);
   const LANE_TIMEOUT_MS=600000;
 
   function followsPane(){
@@ -1375,7 +1377,10 @@
   }
 
   function keepFollowing(session,state){
-    return !!(state&&(state.sawTool||state.stepTurnOpen||agentWorking(session)||session.speech));
+    if(!state)return false;
+    if(agentWorking(session)||session.speech)state.quietAt=performance.now();
+    return !!(state.sawTool||state.stepTurnOpen||agentWorking(session)||session.speech||
+      (state.awaiting||state.typed?.length)&&performance.now()-state.quietAt<POST_MATCH_TIMEOUT_MS);
   }
 
   function abortableDelay(ms,signal){
@@ -1452,6 +1457,57 @@
       event.joined||state.stepTurnOpen||state.afterTool&&['dsh','hermes','antigravity'].includes(state.provider));
   }
 
+  // Claude and dsh can put image numbers before the words in their record.
+  const plainPrompt=text=>(globalThis.OrreryConversationMarkdown?.submissionText(text)??text)
+    .replace(/^(?:\s*\[Image #\d+\])+/u,'').split('\n')
+    .map(line=>line.replace(/\s+/gu,' ').trim()).filter(Boolean).join('\n');
+  // A message sent by hand goes on with the reading instead of ending it. An
+  // agent can take several as one: look for whole lines, and for each once.
+  function typedTurn(event,state){
+    if(!state.typed?.length)return false;
+    let text='\n'+plainPrompt(event.text)+'\n';
+    const left=state.typed.filter(typed=>{
+      const at=text.indexOf('\n'+typed.text+'\n');
+      if(at>=0)text=text.slice(0,at+1)+text.slice(at+typed.text.length+1);
+      return at<0;
+    });
+    if(left.length===state.typed.length)return false;
+    state.typed.splice(0,Infinity,...left);
+    if(state.matched)state.awaiting=true;
+    if(state.turnEnded)Object.assign(state,{turnEnded:false,turnId:null,hasResponded:false,afterTool:false});
+    return true;
+  }
+
+  // Call before a send by hand. In Converse with this agent, call the result
+  // with the text as it goes out, and what that returns with whether the
+  // terminal took it. Then its replies are read aloud.
+  function typedPrompt(name){
+    if(live?.follow)syncLane(live);
+    const session=live?.follow?live.follow.current:live;
+    if(!session?.talk||!valid(session)||session.target.session!==name)return null;
+    return (async()=>{
+      await loadReader(session);
+      const {after,provider}=await historyPage(session,AbortSignal.timeout(1500));
+      return text=>{
+        // The record can show the message before the terminal's answer comes.
+        const typed={text:plainPrompt(text)},all=session.typed??=[];
+        all.push(typed);
+        if(session.followUpState)session.followUpState.quietAt=performance.now();
+        return accepted=>{
+          const at=all.indexOf(typed);
+          if(!accepted){if(at>=0)all.splice(at,1);return;}
+          // A reader that is already at work meets the message itself.
+          if(!session.talk||!valid(session)||session.pending||at<0&&!session.followUp)return;
+          const state=session.followUp&&session.followUpState||{marker:'typed',matched:true,turnEnded:true,
+            activeTurnId:null,turnId:null,seenIds:new Set(),provider,after};
+          Object.assign(state,{typed:all,quietAt:performance.now()});
+          if(!session.speech)show(session,'Thinking');
+          void followTurn(session,state.after,state);
+        };
+      };
+    })().catch(()=>null);
+  }
+
   function consumeTurnEvents(events,state){
     const answers=[];
     let newHuman=false,progress=false;
@@ -1472,7 +1528,7 @@
       }
       if(state.turnEnded){
         // After a turn ends on the same page, scan only for an intervening human prompt.
-        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'&&!joinsTurn(event,state)){
+        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'&&!typedTurn(event,state)&&!joinsTurn(event,state)){
           newHuman=true;break;
         }
         continue;
@@ -1487,7 +1543,7 @@
           continue;
         }
         if(phase==='start'){
-          if(state.turnId===null&&!state.hasResponded&&!state.sawTool&&!answers.length){
+          if(state.turnId===null&&!state.hasResponded&&!state.sawTool&&(state.marker||!answers.length)){
             state.turnId=turnId;state.stepTurnOpen=true;progress=true;continue;
           }
           if(turnId===true||state.turnId===true||turnId!==state.turnId){
@@ -1511,11 +1567,12 @@
       if(event.role==='user'){
         if(state.marker){
           if(state.matched){
-            if(joinsTurn(event,state)){progress=true;continue;}
+            if(typedTurn(event,state)||joinsTurn(event,state)){progress=true;continue;}
             newHuman=true;break;
           }
-          if(!event.text.includes(state.marker))continue;
-          if(event.text!==state.text){state.mismatch=true;return {answers,newHuman,progress};}
+          if(!event.text.includes(state.marker)){typedTurn(event,state);continue;}
+          // Taken together with a message sent by hand, it is still the same speech.
+          if(!typedTurn(event,state)&&event.text!==state.text){state.mismatch=true;return {answers,newHuman,progress};}
         }else if(state.matched||event.text.trim()!==state.text)throw Error('Turn changed');
         state.matched=true;state.afterTool=false;
         state.turnId=state.activeTurnId;
@@ -1524,7 +1581,7 @@
       }else if(state.matched&&event.role==='assistant'&&event.variant!=='update'&&event.text.trim()){
         if(state.marker){
           answers.push(event.text.trim());
-          state.sawTool=state.afterTool=false;
+          state.sawTool=state.afterTool=state.awaiting=false;
           state.hasResponded=true;
         }else{
           answers[0]=event.text.trim();
@@ -1541,7 +1598,7 @@
     session.followUp=controller;
     session.followUpState=state;
     const active=()=>session.followUp===controller&&!session.pending&&valid(session)&&session.talk;
-    const limit=session.lane?LANE_TIMEOUT_MS:FOLLOW_UP_TIMEOUT_MS;
+    const limit=session.lane||state.typed?.length?LANE_TIMEOUT_MS:FOLLOW_UP_TIMEOUT_MS;
     const deadline=performance.now()+limit;
     const timeout=setTimeout(()=>controller.abort(),limit);
     let delay=300;
@@ -1551,7 +1608,8 @@
         const page=await pollHistoryPage(session,controller.signal,after,state);
         if(!active()||performance.now()>=deadline)return;
         controller.checked=!page.has_newer;
-        after=page.after;
+        after=state.after=page.after;
+        if(page.events.length)state.quietAt=performance.now();
         const {answers,newHuman}=consumeTurnEvents(page.events,state);
         if(!active())return;
         if(newHuman){
@@ -1559,19 +1617,20 @@
           return;
         }
         if(answers.length)readQueue(session,answers);
-        if(!active()||state.turnEnded)return;
+        if(!active()||state.turnEnded&&!state.typed?.length)return;
         if(!page.has_newer){
-          if(!keepFollowing(session,state))return;
+          if(!keepFollowing(session,state)){state.typed?.splice(0);return;}
           if(page.events.length)delay=300;
           await abortableDelay(delay,controller.signal);
           if(session.target?.remote)delay=Math.min(2400,delay*2);
         }
       }
     }catch(error){
-      if(active()&&!controller.signal.aborted&&error?.name!=='AbortError')fallback(session);
+      if(active()&&!controller.signal.aborted&&error?.name!=='AbortError'&&state.marker!=='typed')fallback(session);
     }finally{
       clearTimeout(timeout);
       if(session.followUp===controller){
+        if(active()&&!session.speech&&(state.marker==='typed'||state.awaiting))show(session,'Listening');
         session.followUp=null;
         session.followUpState=null;
       }
@@ -1633,6 +1692,12 @@
 
   const EDITOR_RETRIES=6;
 
+  async function loadReader(session){
+    if(session.target.remote||session.reader)return;
+    await loadCockpitAsset('script','src','conversation_source.js');
+    session.reader??=new OrreryConversationSource.Source();
+  }
+
   async function deliver(session,text){
     if(!valid(session))return;
     if(!session.target){
@@ -1672,11 +1737,8 @@
     const active=()=>session.outbox===box&&valid(session);
     show(session,'Sending',text);
     try{
-      if(!target.remote&&!session.reader){
-        await loadCockpitAsset('script','src','conversation_source.js');
-        if(!active())return;
-        session.reader=new OrreryConversationSource.Source();
-      }
+      await loadReader(session);
+      if(!active())return;
       while(active()&&box.text){
         const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8):'';
         const suffix=marker?voiceTagSuffix(session,marker):'';
@@ -1788,7 +1850,7 @@
       const state={marker,text,matched:false,activeTurnId:null,turnId:null,seenIds:new Set(),
         sawTool:false,stepTurnOpen:false,turnEnded:false,hasResponded:false,mismatch:false,
         bindingId:claudeConverse?initialPage.binding_id:null,provider:initialPage.provider??null,
-        resyncs:0,turnLog:claudeConverse?[]:null,turnLogOverflow:false};
+        resyncs:0,turnLog:claudeConverse?[]:null,turnLogOverflow:false,typed:session.typed??=[]};
       const started=performance.now();
       let postMatchDeadline=Infinity,delay=300;
       const checkDeadline=()=>{
@@ -1805,7 +1867,7 @@
         const page=await pollHistoryPage(session,delivery.signal,after,state);
         if(!active())return;
         if(checkDeadline()){show(session,'Listening',!state.matched?'Check terminal · Not confirmed':'');return;}
-        after=page.after;
+        after=state.after=page.after;
         delivery.checked=!page.has_newer;
         const wasMatched=state.matched;
         const {answers,newHuman,progress}=consumeTurnEvents(page.events,state);
@@ -1814,10 +1876,10 @@
         if(answers.length){
           if(session.pending===delivery)session.pending=null;
           readQueue(session,answers);
-          if(session.talk&&!state.turnEnded)void followTurn(session,after,state);
+          if(session.talk&&(!state.turnEnded||state.typed.length))void followTurn(session,after,state);
           return;
         }
-        if(state.turnEnded){show(session,'Listening');return;}
+        if(state.turnEnded&&!state.typed.length){show(session,'Listening');return;}
         if(!page.has_newer){
           if(page.events.length)delay=300;
           await abortableDelay(delay,delivery.signal);
