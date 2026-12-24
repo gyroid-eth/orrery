@@ -464,6 +464,29 @@ struct Tests {
         empty.ok.invoke?()
         try check(submissions == ["OK"] && empty.locked, "OK must be sent once, as a reply")
         try check(empty.ok.frame.maxX < empty.attach.frame.minX && empty.send.frame.maxX <= empty.bounds.width, "OK overlaps the field")
+
+        submissions = []
+        let room = NSRect(x:0,y:0,width:366,height:52)
+        let one = StickerReply(frame:room,channel:replies,question:"Question",pick:StickerPick("Pick one: Merge | Wait"))
+        try check(one.ok.isHidden && one.choices.map(\.word) == ["Merge","Wait"] && one.also.isHidden &&
+                  one.frame.height == 140 && one.choices[1].frame.maxY == 88, "choices and field must be one sheet")
+        one.input.string = "after 18:00"
+        one.refresh()
+        try check(!one.also.isHidden && one.frame.height == 164, "a note must say it goes along")
+        one.choices[0].invoke?()
+        one.choices[1].invoke?()
+        try check(submissions == ["Merge\n\nafter 18:00"] && one.locked && one.picked == ["Merge"] && one.input.string == "after 18:00",
+                  "one choice must be sent once with the note")
+
+        submissions = []
+        let any = StickerReply(frame:room,channel:replies,question:"Question",pick:StickerPick("Pick any: Tests | Docs | Mac app"))
+        try check(!any.send.isEnabled && !any.hasDraft, "nothing chosen yet")
+        for index in [2,1,0,1] { any.choices[index].invoke?() }
+        try check(submissions.isEmpty && any.hasDraft && any.send.isEnabled && any.send.count == 2 &&
+                  any.send.frame.maxX <= any.bounds.width && any.attach.frame.maxX < any.send.frame.minX, "several choices wait for the arrow")
+        any.submit()
+        any.submit()
+        try check(submissions == ["Tests\nMac app"] && any.locked, "several choices must be sent once, in order")
     }
 
     static func validate() throws {
@@ -639,6 +662,12 @@ struct Tests {
         items[0].detail = "Check /example/report then reply. `$ echo 'Agent' /example/report`"
         try check(StickerCard.splitDetail("$ sw_vers -productVersion").1 == "sw_vers -productVersion",
                   "bare prompt")
+        struct Case: Decodable { let detail: String; let many: Bool?; let before: String?; let list: [String]? }
+        let cases = try JSONDecoder().decode([Case].self,from:Data(contentsOf:root.appendingPathComponent("bridge/tests/fixtures/sticker_choices.json")))
+        for item in cases {
+            let pick = StickerPick(item.detail)
+            try check(pick?.list == item.list && pick?.many == item.many && pick?.before == item.before, "choices in " + item.detail)
+        }
         for plain in ["Use `README.md`", "Cost $ 5", "Check `$ echo ok` first", "Run `$ `", "$  "] {
             try check(StickerCard.splitDetail(plain).0 == plain, "ordinary detail became a command")
         }
@@ -853,6 +882,14 @@ struct Tests {
         try check(other.subtitle == "ExampleNewton@lab  ↪︎ via Agent" &&
                   other.card!.face.logo == nil, "misattributed relay")
         let longRelay = String(repeating:"W", count:32)
+        var offered = items[1]
+        offered.detail = "Ready for review. Pick one: Merge | Wait"
+        let remote = StickerCard(note:offered,width:330,face:other.card!.face,agent:"Agent")
+        let wholeHeight = remote.replyY
+        try check(remote.choices == nil && remote.detail?.string == offered.detail, "a card without a reply must show the words")
+        remote.peerEditor = true
+        try check(remote.choices?.list == ["Merge","Wait"] && remote.detail?.string == "Ready for review." && remote.replyY <= wholeHeight,
+                  "a verified peer card must offer its choices")
         let narrow = StickerCard(note:items[1],width:330,face:other.card!.face,agent:longRelay)
         try check(narrow.sender == "ExampleNewton@lab\n↪︎ via " + longRelay &&
                   narrow.questionY > 38 && narrow.collapsed > second.frame.height, "truncated relay")

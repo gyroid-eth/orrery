@@ -136,7 +136,109 @@ struct CardSpring {
     }
 }
 
+// The answers a sender offers at the end of a detail.
+struct StickerPick: Equatable {
+    let many: Bool
+    let list: [String]
+    let before: String
+    private static let rule = try? NSRegularExpression(pattern:#"^(?:(.*)\s)?Pick (one|any):\s*(\S.*)$"#,options:.caseInsensitive)
+
+    // "Pick one: A | B" or "Pick any: A | B" with 2 to 6 answers. Anything else stays text.
+    // Same as app/sticker-win/stickers.js and the phone: bridge/tests/fixtures/sticker_choices.json.
+    init?(_ detail:String?) {
+        guard let detail, !detail.hasSuffix("…") else { return nil }
+        let whole = detail as NSString
+        guard let found = Self.rule?.firstMatch(in:detail,range:NSRange(location:0,length:whole.length)) else { return nil }
+        let words = whole.substring(with:found.range(at:3))
+            .split(omittingEmptySubsequences:false,whereSeparator:{ $0 == "|" || $0 == "｜" })
+            .map { $0.trimmingCharacters(in:.whitespaces) }
+        guard (2...6).contains(words.count), !words.contains(""), Set(words).count == words.count else { return nil }
+        let lead = found.range(at:1)
+        many = whole.substring(with:found.range(at:2)).lowercased() == "any"
+        list = words
+        before = lead.location == NSNotFound ? "" : whole.substring(with:lead).trimmingCharacters(in:.whitespaces)
+    }
+}
+
+// One line of the sheet above the reply field. The sheet paints its background, so the corners stay round.
+final class StickerChoice: NSButton {
+    static let amber = NSColor(srgbRed:0.95,green:0.714,blue:0.353,alpha:1)
+    private static let dark = NSColor(srgbRed:0.063,green:0.071,blue:0.086,alpha:1)
+    let word: String
+    private let many: Bool
+    var chosen = false
+    var sent = false
+    var invoke: (() -> Void)?
+    var wash: NSColor? {
+        if sent && chosen { return Self.amber }
+        return isHighlighted && isEnabled ? Self.amber.withAlphaComponent(0.24) : nil
+    }
+    init(_ word:String, many:Bool) {
+        self.word = word
+        self.many = many
+        super.init(frame:.zero)
+        title = word
+        isBordered = false
+        refusesFirstResponder = true
+        target = self
+        action = #selector(pressAction)
+        if many { setAccessibilityRole(.checkBox) }
+        refreshLabel()
+    }
+    required init?(coder:NSCoder) { nil }
+    @objc private func pressAction() { invoke?() }
+    override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+    override func highlight(_ flag:Bool) {
+        super.highlight(flag)
+        superview?.needsDisplay = true
+    }
+    func refreshLabel() {
+        setAccessibilityLabel(StickerMask.shared.text(word))
+        if many { setAccessibilityValue(chosen ? 1 : 0) }
+        needsDisplay = true
+    }
+    private func text(_ string:String, bold:Bool) -> NSAttributedString {
+        NSAttributedString(string:string,attributes:[
+            .font:NSFont.systemFont(ofSize:14,weight:bold ? .semibold : .medium),
+            .foregroundColor:sent && chosen ? Self.dark : NSColor.white.withAlphaComponent(sent ? 0.4 : 1)])
+    }
+    // Leaves 14 points on each side, and the mark with its gap.
+    private func lines(_ string:NSAttributedString, _ width:CGFloat) -> CGFloat {
+        ceil(string.boundingRect(with:NSSize(width:width-59,height:4096),options:[.usesLineFragmentOrigin,.usesFontLeading]).height)
+    }
+    func height(for width:CGFloat) -> CGFloat { max(44,lines(text(word,bold:true),width)+20) }
+    override func draw(_ dirtyRect:NSRect) {
+        let shown = text(StickerMask.shared.text(word),bold:chosen)
+        let h = lines(shown,bounds.width)
+        shown.draw(with:NSRect(x:14,y:(bounds.height-h)/2,width:bounds.width-59,height:h),options:[.usesLineFragmentOrigin,.usesFontLeading])
+        let box = NSRect(x:bounds.width-34,y:round(bounds.midY)-10,width:20,height:20)
+        let tint = sent && chosen ? Self.dark : Self.amber.withAlphaComponent(sent ? 0.4 : 1)
+        if many && !(sent && chosen) {
+            let frame = NSBezierPath(roundedRect:box.insetBy(dx:0.75,dy:0.75),xRadius:5.25,yRadius:5.25)
+            frame.lineWidth = 1.5
+            tint.setStroke()
+            frame.stroke()
+            if chosen { tint.setFill(); frame.fill() }
+        }
+        if many && !chosen { return }
+        let mark = NSBezierPath()
+        func point(_ x:CGFloat, _ y:CGFloat) -> NSPoint { NSPoint(x:box.minX+x,y:box.minY+y) }
+        if chosen && (many || sent) {
+            mark.move(to:point(5,10.5)); mark.line(to:point(8.5,14)); mark.line(to:point(15,6.5))
+        } else {
+            mark.move(to:point(10,16)); mark.line(to:point(10,4.5))
+            mark.move(to:point(5.5,9)); mark.line(to:point(10,4.5)); mark.line(to:point(14.5,9))
+        }
+        mark.lineWidth = 1.8
+        mark.lineCapStyle = .round
+        mark.lineJoinStyle = .round
+        (many ? Self.dark : tint).setStroke()
+        mark.stroke()
+    }
+}
+
 final class StickerAction: NSButton {
+    var count = 0 { didSet { if count != oldValue { needsDisplay = true } } }
     var primary = false
     var isSend = false
     var isOK = false
@@ -189,14 +291,20 @@ final class StickerAction: NSButton {
         if let glyph, let ctx = NSGraphicsContext.current?.cgContext {
             let tint = isSend && isEnabled ? amber : NSColor(white:1,alpha:isEnabled ? 0.74 : 0.34)
             if isSend || isHighlighted {
-                let circle = NSBezierPath(ovalIn:bounds.insetBy(dx:0.5,dy:0.5))
+                let radius = min(bounds.width,bounds.height)/2-0.5
+                let circle = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:radius,yRadius:radius)
                 tint.withAlphaComponent(isHighlighted ? 0.28 : (isEnabled ? 0.18 : 0.06)).setFill()
                 circle.fill()
                 tint.withAlphaComponent(isEnabled ? 0.50 : 0.13).setStroke()
                 circle.stroke()
             }
             let size = glyph.size
-            let box = NSRect(x:round(bounds.midX-size.width/2),y:round(bounds.midY-size.height/2),
+            // How many choices the arrow sends.
+            let number = count > 0 ? NSAttributedString(string:String(count),attributes:[
+                .font:NSFont.systemFont(ofSize:14,weight:.semibold),.foregroundColor:tint]) : nil
+            let lead = number.map { ceil($0.size().width)+4 } ?? 0
+            number?.draw(at:NSPoint(x:round(bounds.midX-(size.width+lead)/2),y:round(bounds.midY-(number?.size().height ?? 0)/2)))
+            let box = NSRect(x:round(bounds.midX-size.width/2+lead/2),y:round(bounds.midY-size.height/2),
                              width:size.width,height:size.height)
             ctx.beginTransparencyLayer(auxiliaryInfo:nil)
             glyph.draw(in:box,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,hints:nil)
@@ -286,15 +394,28 @@ final class StickerCard {
     let questionY: CGFloat
     let forwarded: Bool
     let question: NSAttributedString
-    let detail: NSAttributedString?
-    private let detailHeight: CGFloat
+    private(set) var detail: NSAttributedString?
+    private var detailHeight: CGFloat
+    private let pick: StickerPick?
+    private let shorter: (text:NSAttributedString?,height:CGFloat)
     private let command: NSAttributedString?
     private let codeBox: NSRect
     private(set) var labels = [StickerText]()
     let collapsed: CGFloat
     let headingWidth: CGFloat
-    var peerEditor = false
-    let replyY: CGFloat
+    // A card from another computer offers its choices once a reply can be sent. Until then they are plain text.
+    var peerEditor = false {
+        didSet {
+            guard peerEditor, !oldValue, forwarded, pick != nil else { return }
+            let shift = shorter.height-detailHeight
+            detail = shorter.text
+            detailHeight = shorter.height
+            replyY += shift
+            for button in actions { button.setFrameOrigin(NSPoint(x:button.frame.minX,y:button.frame.minY+shift)) }
+        }
+    }
+    var choices: StickerPick? { forwarded && !peerEditor ? nil : pick }
+    private(set) var replyY: CGFloat
     var extra: CGFloat { replyY - collapsed + (forwarded && !peerEditor ? 0 : reply?.frame.height ?? StickerReply.minimum) + 12 }
     var maximumExtra: CGFloat { extra + (forwarded && !peerEditor ? 0 : StickerReply.maximum - StickerReply.minimum) }
     let actions: [StickerAction]
@@ -351,8 +472,12 @@ final class StickerCard {
         headingWidth = width - (forwarded ? 112 : 144)
         questionY = max(38, height(name,headingWidth)+16)
         question = text(note.text,15,1)
-        let (description,code) = Self.splitDetail(note.detail)
-        detail = description.map { text($0,14,0.82) }
+        let offer = StickerPick(note.detail)
+        let before = offer.flatMap { $0.before.isEmpty ? nil : text($0.before,14,0.82) }
+        shorter = (before,before.map { height($0,width-36)+14 } ?? 0)
+        let (description,code) = Self.splitDetail(forwarded ? note.detail : offer?.before ?? note.detail)
+        pick = forwarded && code != nil ? nil : offer
+        detail = description.flatMap { $0.isEmpty ? nil : text($0,14,0.82) }
         collapsed = max(80, height(question,width-112)+questionY+17)
         detailHeight = detail.map { height($0,width-36)+14 } ?? 0
         var rowY = collapsed+detailHeight+11
