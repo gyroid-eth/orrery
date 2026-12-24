@@ -162,3 +162,28 @@ def test_the_answer_belongs_to_the_question_on_screen_at_enter(asked, after):
     assert answers == ([('Which report?', OTHER[harness], 'my own words')] if after == 'same' else [])
     assert js('promptInput.value') == ('' if after == 'same' else 'my own words')
     assert not pane.keys.exists()
+
+
+@pytest.mark.parametrize('asked,after', [*((name, 'same') for name in QUESTIONS),
+                                         ('claude', 'closed'), ('claude', 'replaced')], indirect=['asked'])
+def test_a_terminal_read_as_blank_once_is_checked_again(asked, after, monkeypatch):
+    """A resize can clear the terminal for a moment. A question that really closed gets no answer."""
+    js, wait, _, gate, answers, screen, harness, send = asked
+    capture, blank = ApprovalCoordinator._capture, []
+
+    async def cleared(self, pane):
+        snapshot = await capture(self, pane)
+        if gate.is_set() and not blank:
+            blank.append(True)
+            snapshot['text'] = ''
+        return snapshot
+
+    monkeypatch.setattr(ApprovalCoordinator, '_capture', cleared)
+    seen = js('approvalTrace.length')
+    send({'same': 'Working 2s\n' + screen, 'closed': 'Response received',
+          'replaced': screen.replace('Which report?', 'Which place?')}[after])
+    gate.set()
+    wait('!promptBusy')
+    assert blank and js(f"approvalTrace.slice({seen}).some(m=>m.state==='none')")
+    assert answers == ([('Which report?', OTHER[harness], 'my own words')] if after == 'same' else [])
+    assert js('promptInput.value') == ('' if after == 'same' else 'my own words')

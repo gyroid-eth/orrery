@@ -236,7 +236,7 @@
     function settleHeld(row){
       const held=row.held;
       if(!held||row.pending)return;
-      if((['unavailable','changed'].includes(row.state)||(row.state==='terminal'&&!row.data.kind))&&held.checks-->0){
+      if((['unavailable','changed','none'].includes(row.state)||(row.state==='terminal'&&!row.data.kind))&&held.checks-->0){
         transmit(row,{type:'approval-inspect'});return;
       }
       row.held=null;
