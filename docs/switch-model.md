@@ -4,9 +4,9 @@
 
 稼働中の agent を、名前・親・ORRERY Mail・作業フォルダーを保ったまま、別のモデルやプロバイダー（Claude Code・Codex・Antigravity・dsh・Hermes）へ切り替えられます。cockpit と Telemetry の両方を対応版に更新して使います。
 
-![会話の上部のモデル名から別のモデルを選び、次の文を送ると、前の会話が残ったまま新しいモデルが続ける](images/guides/switch-model.gif)
+![会話の上のモデル名から別のプロバイダーを選び、入力欄の上の Next の予告を確かめて送ると、前の会話の下に新しいモデルの返事が続く](images/guides/switch-model.gif)
 
-この動画では、待つ時間は縮めています。
+*待つ時間は縮めています。*
 
 ## PC（Cockpit）で替える
 
@@ -20,16 +20,16 @@
 
 ## スマホで替える
 
-![スマホでモデルを選び、次の文を送ると、前の会話の下に新しいモデルの返事が続く](images/guides/switch-model-phone.gif)
-
-この動画でも、待つ時間は縮めています。
-
 Cockpit の **Settings → Phone** で **Phone access** と **Send from phone** がオンのときに使えます（スマホの実機で替える動きはまだ確かめていません）。
 
 1. スマホの Reader で稼働中の agent を開き、見出し下のモデル行をタップして詳細シートを開きます。
 2. モデル名のボタン（`›`、`Switch model`）を押します（利用枠が切れたときは、入力欄の上の `Usage limit reached` 横の **`Switch model`** からも開けます）。
 3. 切り替え先を選んで **`Use`** を押すと、入力欄の上に **`Next`** の予告行が出ます。やめるには `↩`（`Keep <元のモデル>`）を押します。
 4. 次の文を送ると切り替わります（空のまま送ると止まった所から再開）。
+
+<img src="images/guides/switch-model-phone.gif" width="300" alt="スマホの Reader で見出し下のモデル名から別のプロバイダーを選び、Next の予告を確かめて送ると、前の会話の下に新しいモデルの返事が続く">
+
+*待つ時間は縮めています。*
 
 ## よく使う場面
 

@@ -4,9 +4,9 @@
 
 Move a running agent to another model or provider (Claude Code, Codex, Antigravity, dsh, or Hermes) while keeping the same name, parent, ORRERY Mail identity, and working folder. Update both cockpit and Telemetry to use this feature.
 
-![Pick another model from the name above the conversation and send the next message; the earlier conversation stays and the new model goes on](../images/guides/switch-model.en.gif)
+![Pick another provider from the header model name, check the Next preview above the composer, and send to see the new model reply directly beneath the earlier conversation](../images/guides/switch-model.en.gif)
 
-The wait is shortened in this clip.
+*The wait is shortened.*
 
 ## Switch on Desktop (Cockpit)
 
@@ -20,16 +20,16 @@ The wait is shortened in this clip.
 
 ## Switch on your phone
 
-![Pick a model on the phone and send the next message; the new model's reply follows the earlier conversation](../images/guides/switch-model-phone.en.gif)
-
-The wait is shortened in this clip too.
-
 Requires **Phone access** and **Send from phone** in Cockpit **Settings → Phone** (switching on a physical phone has not yet been confirmed).
 
 1. Open a running agent in the phone Reader and tap the model line under the heading to open the detail sheet.
 2. Tap the model button (`›`, `Switch model`)—or tap **`Switch model`** next to `Usage limit reached` above the composer when quota runs out.
 3. Choose the target model and effort, then tap **`Use`** to display the **`Next`** preview row above the composer (tap `↩` [`Keep <current model>`] to cancel).
 4. Send your next message to switch (send empty to continue from where it stopped).
+
+<img src="../images/guides/switch-model-phone.en.gif" width="300" alt="In the phone Reader, pick another provider from the model line under the heading, check the Next preview, and send to see the new model continue beneath the earlier conversation">
+
+*The wait is shortened.*
 
 ## Common situations
 
