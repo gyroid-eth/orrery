@@ -12200,7 +12200,8 @@ function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=fals
     const retired=agent.retired===true||agent.state==='retired'||
       agent.category==='retired'||agent.category==='gone';
     if(agent.running===null&&agent.terminal!==false&&!retired){
-      if(previous)next.push(carry(previous));
+      // A window opened during a switch has not seen the agent before.
+      if(previous||agent.switching)next.push(carry(previous||agent));
       continue;
     }
     next.push(agent);
