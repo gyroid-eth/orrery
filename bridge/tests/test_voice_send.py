@@ -48,6 +48,34 @@ def test_a_refusal_during_work_is_tried_again_before_the_work_ends(front):
     """ % front)
 
 
+@pytest.mark.parametrize("front", ["true", "false"])
+@pytest.mark.parametrize("reason", ["steer-unavailable", "steer-state-changed"])
+def test_busy_hermes_waits_for_idle_before_one_normal_send(front, reason):
+    run("refused", """
+      Object.assign(agents.SunnyEuler,{program:'hermes',act_state:'work'});
+      global.composerVocabulary=name=>({program:agents[name].program});
+      STEER_PROGRAMS.add('hermes');
+      const normal=[];
+      let attempts=0;
+      global.sendPreparedPrompt=async([record],text,a,b,c,d,e,steer)=>{
+        if(steer){
+          attempts++;
+          if(!%s){front='QuietCurie';quiet(1);}
+          return [{status:'refused',reason:'%s'}];
+        }
+        normal.push([record.name,text.split(' [Voice ')[0]]);
+        return [{status:'accepted'}];
+      };
+      front='SunnyEuler';say();quiet();recognize('New words').forEach(emit);await settle();
+      for(let i=0;i<5;i++){now+=1000;await settle(10);}
+      assert.equal(attempts,1);
+      assert.deepEqual(normal,[]);
+      agents.SunnyEuler.act_state='wait';
+      for(let i=0;i<5;i++){now+=1000;await settle(10);}
+      assert.deepEqual(normal,[['SunnyEuler','New words']]);
+    """ % (front, reason))
+
+
 def test_words_that_wait_are_visible_and_go_once_the_work_ends():
     run("wait", """
       const title=()=>get('voiceTo').title,marked=()=>get('voiceTo')['data-unsent'];
