@@ -154,9 +154,9 @@ Tailscaleを接続し、Android ChromeでreaderのHTTPSのServeアドレスを�
 
 ## スマホへ通知する（Android Chrome・任意）
 
-通知は既定でオフです。Phone accessの本人確認とpolicy確認を済ませた後、正規installerでoptional依存を用意します。まず `bash scripts/install.sh --with-mobile-push --dry-run` で計画を確認し、同じinstall先への `--with-mobile-push` 付きinstallを通常の承認手順で実行します。通常のinstallにはこの依存を追加しません。productionのPythonへ手でpipを実行しないでください。
+通知は既定でオフです。SettingsでPhone accessをオンにすると、通知の部品（約11 MB）を裏で取り、専用のPythonに入れます。用意ができるとphone jobが1回だけつなぎ直ります。既にPhone accessがオンなら、ORRERY Telemetryの更新の時に用意します。Phone accessがオフなら、installでも更新でも取りません。
 
-既にPhone accessを使っている場合は、`printf '%s\n' '{"access":true}' | agentstack-mobile apply` で同じ設定を再適用します。これにより管理対象の通知用Pythonをphone jobが選びます。依存だけを用意しても、通知の許可や購読は作られません。手動でrelayを起動する場合は、optional依存の入ったPythonと `--enable-push`、確認済みのhistory設定が必要です。
+部品を取れない時も、Phone accessとinstallはそのまま続きます。ベルに「Notifications are not ready on this computer.」と出たら、コンピューターのネット接続を確かめ、SettingsでPhone accessをオフにしてからオンにします。記録は `~/.agentstack/logs/mobile-push.log` にあります。先に入れておくなら `bash scripts/install.sh --with-mobile-push` も使えます。部品を用意しても、通知の許可や購読は作られません。手動でrelayを起動する場合は、部品の入ったPythonと `--enable-push`、確認済みのhistory設定が必要です。
 
 スマホのReaderの上の**ベル**を押し、**Enable on this phone**を押してChromeの許可を与えます。許可を求めるのはこの操作だけです。設定は端末ごとに保存します。
 

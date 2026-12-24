@@ -277,7 +277,7 @@ Windows では WSL2 の Ubuntu の中に入れます。Ubuntu の中は Linux �
 --child-resume-retention-days DAYS  正常終了した Claude / Codex child の再開用 credential 保持日数（既定 30、0 で全削除）
 --no-wsl-anchor         WSL（従来 dashboard）の自動保持を無効化して env.sh に保存
 --wsl-anchor            WSL（従来 dashboard）の自動保持を有効に戻して env.sh に保存
---with-mobile-push      スマホ通知の任意依存を準備（許可取得や配信は行わない）
+--with-mobile-push      スマホ通知の部品を今入れる（Phone access をオンにすれば自動で入る）
 --scope-migration-preflight  scope 切替の受入判定 JSON を表示して install せずに終了
 --retire-legacy-mail    付録参照（以前の MCP Agent Mail を退役させる）
 --mail auto|update|keep 稼働中の ORRERY Mail をどうするか（既定 keep。--update-mail / --keep-mail はその別名）

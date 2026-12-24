@@ -152,9 +152,9 @@ Regenerate the committed icons from `dashboard/assets/orbit.svg` with `python3 s
 
 ## Phone notifications (optional, Android Chrome)
 
-Notifications are off by default. Complete Phone access's owner and policy review, then prepare the optional dependencies through the regular installer. Review `bash scripts/install.sh --with-mobile-push --dry-run`, then use `--with-mobile-push` for the same installation with its normal approval steps. Ordinary installation does not install these dependencies. Do not pip-install into production Python by hand.
+Notifications are off by default. Turning Phone access on in Settings downloads the notification parts (about 11 MB) in the background into their own Python. The phone job reconnects once when they are ready. If Phone access is already on, an ORRERY Telemetry update prepares them. While Phone access is off, neither installing nor updating downloads them.
 
-For an existing phone job, reapply its settings with `printf '%s\n' '{"access":true}' | agentstack-mobile apply`. The job then selects the managed notification Python. Preparing dependencies creates no browser permission or subscription. A manually launched relay needs that optional Python, `--enable-push`, and reviewed history settings.
+If the parts cannot be downloaded, Phone access and the installation carry on. When the bell says “Notifications are not ready on this computer.”, check the computer's internet connection, then turn Phone access off and on in Settings. The log is `~/.agentstack/logs/mobile-push.log`. To get the parts ahead of time, run `bash scripts/install.sh --with-mobile-push`. Preparing them creates no browser permission or subscription. A manually launched relay needs the Python that has the parts, `--enable-push`, and reviewed history settings.
 
 Tap the **bell** in an agent's Reader, then **Enable on this phone** and allow Chrome's notification prompt. Only that explicit action requests permission. Settings belong to this phone:
 

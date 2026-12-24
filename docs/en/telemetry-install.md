@@ -276,7 +276,7 @@ See the [consent contract](instruction-migration.md#consent) for confirmation co
 --child-resume-retention-days DAYS  Days to keep normal-finished Claude / Codex child resume credentials (default 30; 0 deletes all)
 --no-wsl-anchor         WSL (legacy dashboard): turn off the automatic hold and save in env.sh
 --wsl-anchor            WSL (legacy dashboard): restore the automatic hold and save in env.sh
---with-mobile-push      Prepare optional phone notification dependencies (no permission or delivery)
+--with-mobile-push      Get the phone notification parts now (Phone access gets them by itself)
 --scope-migration-preflight  Print JSON scope-cutover admission and exit before installing
 --retire-legacy-mail    see the appendix (retire a previous MCP Agent Mail)
 --mail auto|update|keep what to do with a running ORRERY Mail (default keep; --update-mail / --keep-mail are aliases)
