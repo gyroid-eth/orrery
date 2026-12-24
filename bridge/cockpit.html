@@ -1083,6 +1083,26 @@
   .pane-heading-copy{display:flex;align-items:center;gap:6px;flex:1;min-width:16px;overflow:hidden}
   .pane-heading-copy .name,.split-pane-headers .split-cell-label .pane-heading-copy .scl-name{flex:0 0 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .pane-model{flex:0 1 auto;min-width:0;max-width:24ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-dim);font:12px var(--mono);letter-spacing:normal}
+  .scr-head .pane-heading{flex-basis:auto}
+  .pane-model[data-switch]{max-width:none;cursor:pointer}
+  .pane-model[data-switch]:is(:hover,:focus-visible),.agent-detail-model[data-switch]:is(:hover,:focus-visible){color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+  .pane-model:not([data-title=""])::after{content:' → ' attr(data-title);color:var(--amber)}
+  .pane-model[data-switch][data-title=""]::after,.agent-detail-model[data-switch]::after{content:'';display:inline-block;width:5px;height:5px;margin:0 3px 3px 7px;
+    border:solid var(--ink-dim);border-width:0 1.4px 1.4px 0;transform:rotate(45deg)}
+  .switch-line{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;min-width:0;padding-bottom:6px;color:var(--ink-dim);font:12px var(--rail-sans)}
+  .switch-line[hidden]{display:none}
+  .switch-who{display:inline-flex;align-items:center;gap:5px;flex:none;color:var(--ink);font:12px var(--mono)}
+  .switch-who img,.switch-who svg{width:14px;height:14px}
+  .switch-say{min-width:0;overflow-wrap:anywhere}
+  .switch-kept,.switch-warning{flex:none}
+  .switch-warning{color:var(--amber)}
+  .switch-action{flex:none;display:inline-flex;align-items:center;padding:4px;border:0;border-radius:6px;background:none;color:var(--ink-dim);font:inherit;cursor:pointer}
+  .switch-action:last-child{margin-left:auto}
+  .switch-action:is(:hover,:focus-visible){color:var(--ink);background:var(--panel-2)}
+  .switch-choose,.switch-line .switch-choose:last-child{margin-left:0;padding:4px 9px;border:1px solid var(--hair);color:var(--amber)}
+  .switch-spin{flex:none;width:11px;height:11px;border:1.5px solid var(--hair);border-top-color:var(--amber);border-radius:50%;animation:switch-spin 1s linear infinite}
+  @keyframes switch-spin{to{transform:rotate(1turn)}}
+  @media(prefers-reduced-motion:reduce){.switch-spin{animation:none}}
   .pane-model::before{content:'·';margin-right:6px;color:var(--ink-faint)}
   .pane-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;width:16px;height:16px}
   .pane-avatar > .conversation-avatar.medal{width:16px;height:16px;margin:0}
@@ -3128,6 +3148,7 @@
           <select class="spawn-helper" id="spawnHelper" aria-label="Helper model" title="Helper model"><option value="same">Same as main</option></select>
         </div>
         <div id="effortRow" hidden><div id="effortChoices"></div></div>
+        <div id="spawnSwitchFoot" hidden><span></span><button type="button" class="oc-btn oc-btn--primary oc-btn--m oc-btn--auto oc-btn--text" id="spawnSwitchUse" disabled>Use</button></div>
       </div>
     </section>
     <section class="spawn-sheet" id="spawnDirSheet" aria-label="Folder" hidden>
@@ -3161,6 +3182,7 @@
 <script src="prompt_spring.js"></script>
 <script src="exit_dust.js"></script>
 <script src="prompt_composer.js"></script>
+<script src="model_switch.js"></script>
 <script defer src="voice_ui.js"></script>
 <script defer src="voice_scientists.js"></script>
 <script src="prompt_recipients.js"></script>
@@ -8909,8 +8931,25 @@ function paintPaneHeading(heading,session,status,active=false){
     setAttr(slot,'role','img');
   }
   const label=paneHeadingModel(agent);
-  setHidden(model,!label.text);setText(model,label.text);setAttr(model,'title',label.title);
+  setHidden(model,!label.text);setText(model,label.text);
+  const switchable=Boolean(switchableAgent(session));
+  model.toggleAttribute('data-switch',switchable);model.dataset.title=modelSwitch.next(session);
+  if(switchable){setAttr(model,'role','button');model.tabIndex=0;}else{model.removeAttribute('role');model.removeAttribute('tabindex');}
+  setAttr(model,'title',(switchable?'Switch model · ':'')+label.title);
+  if(heading.contains(scrName))modelSwitch.paint();
 }
+/* The roster row of an agent that can continue on another model, here or on another machine. */
+function switchableAgent(session){
+  const remote=remoteTabs.get(session),agent=remote?remote.agent:currentAgentNamed(session);
+  return agent?.running===true&&(remote?!remote.machineOffline:agent.history_session_id)?agent:null;
+}
+for(const type of ['click','keydown','pointerdown'])document.querySelector('.screen').addEventListener(type,event=>{
+  const chip=event.target.closest('.pane-model[data-switch]'),session=chip?.closest('.split-cell')?.dataset.session;
+  if(!chip||type==='keydown'&&!['Enter',' '].includes(event.key))return;
+  event.stopPropagation();if(type==='pointerdown')return; // A split heading starts a drag here.
+  event.preventDefault();if(session)focusSplitSession(session);
+  openModelSwitch(session||activeSession(),chip);
+},true);
 function refreshPaneHeadings(){
   sessionGroups.forEach((group,session)=>paintSessionTabAvatar(group,session));
   splitCells.forEach((cell,session)=>{
@@ -9411,7 +9450,7 @@ async function postBulkAgentAction(action,body,headers={}){
       if(Number.isFinite(delay)&&delay>0)error.retryAfterMs=delay;
     }
     error.resumeConfirmationPending=result?.resume_confirmation_pending===true;
-    error.stage=result?.stage;
+    error.stage=result?.stage;error.seen=result?.count_only===true&&result.seen;
     throw error;
   }
   return result;
@@ -9521,7 +9560,7 @@ function postPeerSession(machine,body){
     const payload=await response.json().catch(()=>null);
     if(!response.ok||payload?.ok===false){
       const error=new Error(payload?.error||`HTTP ${response.status}`);
-      error.status=response.status;error.code=payload?.error;
+      error.status=response.status;error.code=payload?.error;error.seen=payload?.count_only===true&&payload.seen;
       throw error;
     }
     return payload;
@@ -10305,7 +10344,8 @@ function agentDetailHTML(detail,mini=false){
     `<span class="agent-detail-pending-action" title="${esc(detail.pendingAction+' '+detail.name+'…')}">${esc(detail.pendingAction)}</span>`:'';
   const name=`<div class="agent-detail-name" id="agentDetailName">${esc(detail.name)}${action}</div>`;
   const identity=group('identity',text('role','Role',detail.role)+lineage);
-  const model=text('model','Model',detail.model,'Model');
+  const model=text('model','Model',detail.model,'Model')
+    .replace('<span class="agent-detail-value agent-detail-model">',match=>switchableAgent(detail.name)?'<span class="agent-detail-value agent-detail-model" data-switch role="button" tabindex="0" title="Switch model">':match);
   const harness=text('harness','Harness',detail.harness,'Harness');
   const directory=text('directory','Working directory',detail.directory,'Folder');
   if(mini){
@@ -10784,6 +10824,13 @@ agentDetail.addEventListener('click',event=>{
   if(accepted)void changeAgentPermission(a,'approval_mode',review.mode,false,true);
 });
 permissionConfirm.addEventListener('keydown',event=>event.stopPropagation());
+for(const type of ['click','keydown'])agentDetail.addEventListener(type,event=>{
+  const name=detailAnchor?.dataset.agent;
+  if(!event.target.closest('[data-switch]')||!name||type==='keydown'&&!['Enter',' '].includes(event.key))return;
+  event.preventDefault();jumpToAgent(name);
+  setTimeout(()=>openModelSwitch(name,[...document.querySelectorAll('.pane-model')].find(chip=>chip.getClientRects().length&&
+    (chip.closest('.split-cell')?.dataset.session||name)===name)||promptInput));
+});
 agentDetail.addEventListener('click',event=>{
   const notify=event.target.closest('[data-desktop-notify]');
   if(notify){
@@ -12236,6 +12283,7 @@ async function pollAgents(){
       }else action.departed=false;
     });
     if(completed.length)finishAgentExits(completed);else renderRoster();
+    modelSwitch.observe(d.session_actions);
     for(const [name,restart] of acceptedRestarts){
       if(permissionRestarts.get(name)!==restart)continue;
       const row=liveByName.get(name);
@@ -14339,7 +14387,7 @@ const spawnModelButton=document.getElementById('spawnModelButton');
 const spawnNameSheet=document.getElementById('spawnNameSheet');
 const spawnModelSheet=document.getElementById('spawnModelSheet');
 let spawnAttempt=null,spawnFormRevision=0,toastTimer=null,spawnLastFocus=null,spawnProblem='';
-let spawnOpenSheet=null,spawnOpenChip=null;
+let spawnOpenSheet=null,spawnOpenChip=null,spawnSwitch=null;
 const spawnReducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const spawnSheetAnimations=new WeakMap();
 
@@ -14389,6 +14437,7 @@ function morphSpawnSheet(sheet,chip,opening){
 }
 function dismissSpawnSheet(restoreFocus=false){
   if(!spawnOpenSheet)return;
+  if(spawnSwitch){closeSpawnModal();return;}
   const sheet=spawnOpenSheet,chip=spawnOpenChip;
   if(sheet===spawnDirSheet){
     ++spawnDirBrowseEpoch;++spawnDirSearchEpoch;clearTimeout(spawnDirSearchTimer);
@@ -14815,7 +14864,7 @@ function renderRemoteSpawnForm(refreshModels=true){
   if(!efforts.length)spawnRemoteEffort=null;
   if(efforts.length){
     if(!efforts.includes(spawnRemoteEffort))pickRemoteSpawnRoute();
-    EffortSlider.mount(effortChoices,{levels:efforts,value:spawnRemoteEffort,
+    EffortSlider.mount(effortChoices,{levels:efforts,value:spawnRemoteEffort,named:Boolean(spawnSwitch),
       fallback:efforts.includes(route.default_effort)?route.default_effort:null,
       onChange:value=>{spawnRemoteEffort=value;renderSpawnModelChip();updateSpawnAvailability();saveSpawnDraft();}});
   }
@@ -14823,7 +14872,7 @@ function renderRemoteSpawnForm(refreshModels=true){
   if(dir){spawnDirPath=dir.path;renderSpawnDirPath();}
   renderRemoteSpawnTools();
   renderSpawnModelChip();
-  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnModelButton);
+  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnOpenChip);
 }
 function applySpawnToolRoute(computerModes,modes,computerOn,relayed,browserDefault='off'){
   const remote=spawnToolsRemote();
@@ -15909,7 +15958,7 @@ function renderHarnesses(){
   spawnHelper.disabled=!hasHelpers;document.getElementById('spawnHelperField').hidden=!hasHelpers;
   if([...spawnHelper.options].some(o=>o.value===previous))spawnHelper.value=previous;
   renderSpawnTools();renderEfforts(p);renderSpawnModelChip();updateSpawnAvailability();
-  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnModelButton);
+  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnOpenChip);
 }
 function compactSpawnModelLabel(name){
   const label=name.split('/').at(-1).trim()||name;
@@ -15969,6 +16018,7 @@ function spawnWorkspaceDenied(provider){
   return spawnWorkspaceCheck.allowed===false;
 }
 function updateSpawnAvailability(){
+  if(spawnSwitch)paintSwitchChoice();
   if(typeof spawnRemoteMode==='function'&&spawnRemoteMode()){
     const busy=spawnFormIsBusy();
     const model=remoteSpawnModel(),route=remoteSpawnRoute(),dir=remoteSpawnDirectory();
@@ -16041,7 +16091,7 @@ spawnModelSearch.addEventListener('input',()=>{
     try{spawnViewerStorage?.setItem(SPAWN_SEARCH_STORAGE_KEY,spawnModelSearch.value);}catch(_){}
     renderLocalModels();
   }else renderModels();
-  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnModelButton);
+  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnOpenChip);
 });
 spawnTask.addEventListener('input',()=>{
   sizeSpawnTask();updateSpawnAvailability();saveSpawnDraft();
@@ -16222,7 +16272,7 @@ function renderEfforts(p){
   // detent; an older catalog without one still waits for an explicit choice.
   if(!efforts||!efforts.includes(selEffort))
     selEffort=p?.capabilities?.effort_required===true&&efforts?.includes(fallback)?fallback:null;
-  EffortSlider.mount(effortChoices,{levels:efforts,value:selEffort,fallback:efforts?.includes(fallback)?fallback:null,onChange:value=>{
+  EffortSlider.mount(effortChoices,{levels:efforts,value:selEffort,named:Boolean(spawnSwitch),fallback:efforts?.includes(fallback)?fallback:null,onChange:value=>{
     selEffort=value;spawnProblem='';renderSpawnModelChip();updateSpawnAvailability();saveSpawnDraft();
   }});
 }
@@ -16484,7 +16534,7 @@ function retainFailedSpawnDraft(draft){
   if(!drafts.includes(draft))writeSpawnDraft(JSON.stringify([...drafts,draft]),SPAWN_FAILED_DRAFTS_KEY);
 }
 function saveSpawnDraft(){
-  if(!spawnOverlay.classList.contains('on')||spawnFormIsBusy())return;
+  if(!spawnOverlay.classList.contains('on')||spawnFormIsBusy()||spawnSwitch)return;
   // While another machine is selected, the draft keeps this machine's choices.
   const selection=(spawnToolsRemote()&&spawnLocalChoices?.selection)||spawnDraftSelection();
   // Keep only editable draft fields in this viewer's storage.
@@ -16598,7 +16648,7 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
   spawnNameButton.hidden=false;spawnTools.hidden=false;spawnMachineButton.hidden=true;
   providerTabs.hidden=false;
   loadSpawnMachines();
-  prepareSpawnForm(recoverSpawnDraft(),task);
+  prepareSpawnForm(spawnSwitch?null:recoverSpawnDraft(),task);
   updateSpawnAvailability();
   const origin=spawnAnchor(from);
   spawnLauncher.style.setProperty('--spawn-origin-x',(origin.x-spawnLauncher.offsetLeft)+'px');
@@ -16619,7 +16669,50 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
     if(spawnOverlay.classList.contains('on')&&!spawnOpenSheet)spawnTask.focus({preventScroll:true});
   });
 }
+/* The same model sheet, opened for an agent that is already running. Only Use keeps the choice,
+   and the New agent draft is neither read nor written. */
+function switchChoice(){
+  if(spawnRemoteMode()){
+    const model=remoteSpawnModel(),route=remoteSpawnRoute();
+    if(!model||!route||route.launch_blocked||route.effort_required&&!spawnRemoteEffort)return null;
+    return {family:remoteModelFamily(model),label:model.label||model.model,value:{provider:model.provider,model:model.model,harness:route.id,
+      ...(spawnRemoteEffort?{effort:spawnRemoteEffort}:{}),...(Number.isInteger(model.url_index)?{url_index:model.url_index}:{})}};
+  }
+  const provider=providerById(selProvider),model=selectedSpawnModel();
+  if(!model||!SpawnPicker.harnesses(provider,model).some(h=>h.id===selHarness&&h.available)||spawnExplicitEffortMissing(provider,selModel))return null;
+  const payload=spawnPayloadFromForm();
+  return {family:selFamily,label:model.display_name||model.id,value:Object.fromEntries(['provider','harness','model','effort','url_index']
+    .filter(key=>payload[key]!==undefined).map(key=>[key,payload[key]]))};
+}
+function paintSwitchChoice(){
+  const usage=usageData?.providers.find(p=>p.provider==={gemini:'antigravity',deepseek:'dsh'}[selFamily]||p.provider===selFamily);
+  const left=!spawnRemoteMode()&&usage&&usageBinding(usage),foot=document.getElementById('spawnSwitchFoot');
+  foot.firstElementChild.textContent=left?Math.round(left.remaining_percent)+'% left':'';
+  foot.lastElementChild.disabled=!switchChoice();
+}
+function openModelSwitch(session,chip){
+  const agent=switchableAgent(session);
+  if(!agent||spawnOverlay.classList.contains('on'))return;
+  if(modelSwitch.busy(session)){showToast('Take back the waiting message, or let the switch finish, before choosing again',true);return;}
+  const remote=remoteTabs.get(session);
+  spawnSwitch={session};
+  openSpawnModal({restoreFocus:promptInput});
+  spawnOverlay.classList.add('spawn-switching');spawnOverlay.setAttribute('aria-label','Switch model');
+  document.getElementById('spawnSwitchFoot').hidden=false;
+  if(remote)chooseSpawnMachine(remote.machine);
+  else selFamily=rosterIsLocal(agent)?'local':{openai:'codex',anthropic:'claude',google:'gemini'}[agent.provider]||agent.provider;
+  toggleSpawnSheet(spawnModelSheet,chip,providerTabs);
+}
+document.getElementById('spawnSwitchUse').addEventListener('click',()=>{
+  const choice=switchChoice(),{session}=spawnSwitch;
+  if(!choice)return;
+  closeSpawnModal();void modelSwitch.choose(session,choice);
+});
 function closeSpawnModal(){
+  if(spawnSwitch){
+    spawnSwitch=null;spawnOverlay.classList.remove('spawn-switching');spawnOverlay.setAttribute('aria-label','New agent');
+    document.getElementById('spawnSwitchFoot').hidden=true;
+  }
   resetSpawnWorkspaceCheck();
   if(spawnComputerMenu.matches(':popover-open'))spawnComputerMenu.hidePopover();
   if(spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
@@ -19056,10 +19149,11 @@ function sendPrompt(opts={}){
   if(promptBusy||promptFiles.pending)return;
   const draft=promptInput.value;
   const entries=promptFiles.entries;
+  const switching=!promptRecipients.names.length&&!promptRecipients.hasRemote()&&modelSwitch.holds(activeSession())&&(draft.trim()||modelSwitch.empty(activeSession()));
   const instant=opts.fromEnter&&!heldPrompt&&!entries.length&&!readerReply?.hasReference&&
     !selectedSteerTarget&&draft.trim()&&!/^[\x2f!$>]/u.test(draft.trim())&&
     promptRecipients.names.length<=1&&!promptRecipients.hasRemote()&&(promptRecipients.names.length||!activeRemoteTab());
-  if(!draft.trim()&&!entries.length)return;
+  if(!draft.trim()&&!entries.length&&!switching)return;
   const parties=promptRecipients&&typeof promptRecipients.selectedParties==='function'
     ?promptRecipients.selectedParties():[];
   const remoteParties=parties.filter(party=>party&&party.isLocal===false);
@@ -19075,6 +19169,13 @@ function sendPrompt(opts={}){
     // would deliver the same prompt twice; make that a deliberate choice.
     promptUnconfirmed.hidden=false;
     showToast(`Delivery unconfirmed for ${unconfirmedSend.names.join(', ')} — check the terminal before sending it again`,true);
+    return;
+  }
+  if(switching){
+    if(entries.length){showToast('Files cannot go with a model switch. Send them after it.',true);return;}
+    const quote=readerReply?.document,quoted=quote?OrreryConversationDocument.formatQuote(quote,draft)?.prefix:readerReply?.compose('')||'';
+    if(quoted===undefined){showToast('The quote and input do not fit',true);return;}
+    if(modelSwitch.send(activeSession(),draft.trim()&&quoted+draft))clearSentDraft(draft,{recordHistory:false});
     return;
   }
   if(opts.confirmedSynthetic&&!synthetic)return;
@@ -19297,6 +19398,34 @@ nativePromptWebview?.onDragDropEvent(({payload})=>{
   if(over&&payload.type==='drop')promptFiles.addPaths(payload.paths);
 }).catch(()=>{/* Browser drag events remain available. */});
 let refreshVoiceFold;
+const modelSwitch=OrreryModelSwitch.mount({
+  host:document.querySelector('.prompt-card'),input:promptInput,active:activeSession,
+  agentOf:key=>remoteTabs.get(key)?.agent||currentAgentNamed(key),
+  mark:family=>{const asset=spawnFamilies.find(item=>item.id===family)?.asset;return asset?spawnBrand(asset):spawnIcon('local');},
+  open:openModelSwitch,remember:pushPromptHistory,
+  track:(session,text)=>trackPrompt({session},text),
+  restore:(text,unconfirmed)=>{
+    promptInput.value=[text,promptInput.value].filter(Boolean).join('\n\n');saveDraft();
+    if(unconfirmed)markUnconfirmedSend(promptInput.value,[{name:unconfirmed}]);
+  },
+  onChange:()=>{refreshPaneHeadings();promptCard.refresh();},
+  post:async(session,value,label)=>{
+    const tab=remoteTabs.get(session);
+    if(!tab)return postBulkAgentAction('session-action',{session,action:'switch',value,api:await loadPermissionApi(),expected:{}});
+    const {epoch}=await acquireRemoteTerminalSession(tab);
+    const view=await postPeerSession(tab.machine,{epoch,action:'view',name:tab.name});
+    if(!view.ticket)throw new Error(view.error||'This agent cannot switch from here');
+    try{return await postPeerSession(tab.machine,{epoch,action:'switch',ticket:view.ticket,value});}
+    catch(error){
+      if(value.check_only||error.status!==504&&error.code!=='peer_relay_timeout')throw error;
+      // The relay gives up before that machine does. Its roster shows the model, never whether the message arrived.
+      const now=()=>(remoteTabs.get(session)||tab).agent?.model,from=now();
+      for(const end=Date.now()+240000;Date.now()<end&&now()===from;)await new Promise(done=>setTimeout(done,2000));
+      if(!value.message&&[value.model,label].includes(now()))return {};
+      throw Object.assign(new Error(`Could not confirm the switch on ${tab.machineName}. Check the agent before sending again.`),{unconfirmed:true});
+    }
+  },
+});
 const promptCard=OrreryPromptComposer.mount({
   input:promptInput,button:promptSendBtn,
   getDestination:()=>{
@@ -19312,7 +19441,7 @@ const promptCard=OrreryPromptComposer.mount({
     const {sendTitle,steerBlocked}=refreshPromptSendOptions(pending);
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session||remote?.key,
       count:names.length,explicit:names.length>0,pending:pending||steerBlocked,sendTitle,
-      hasFiles:promptFiles.entries.length>0,
+      hasFiles:promptFiles.entries.length>0,continuing:names.length===0&&modelSwitch.empty(activeSession()),
       working:agent?.running===true&&agent.act_state==='work'};
   },
   submit:()=>sendPrompt(),interrupt:sendInterrupt,onHeightSettled:scheduleFit,

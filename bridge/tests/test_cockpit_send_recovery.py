@@ -574,7 +574,8 @@ def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch(draft):
     const promptInput={value:draft};
     const attachment={name:'notes.txt',kind:'file'};
     const promptFiles={pending:false,entries:[attachment]};
-    const promptRecipients={selectedParties:()=>[],names:[],visibility:'hidden'};
+    const promptRecipients={selectedParties:()=>[],names:[],hasRemote:()=>false,visibility:'hidden'};
+    const activeSession=()=>'Alpha@host-b',modelSwitch={holds:()=>false};
     globalThis.OrreryPeerFixture={isLiveMode:()=>false};
     let unconfirmedSend=null;
     const promptUnconfirmed={hidden:true,setAttribute:none},promptUnconfirmedMsg={},readerReply=null;

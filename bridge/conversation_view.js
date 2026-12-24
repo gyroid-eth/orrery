@@ -1252,6 +1252,22 @@
       restoreTables();scroll.scrollTop+=group.button.getBoundingClientRect().top-top;
       position();remember(true);
     }
+    // Where the agent went on with another model: a line above the first message on the new one.
+    function markSwitches(){
+      eventsEl.querySelectorAll(':scope>.conversation-switched').forEach(line=>line.remove());
+      const list=[...events.values()],owner=event=>/^past\.([^.]+)\./.exec(event.id)?.[1]||'';
+      if(!list.some(owner))return;
+      const rows=new Map(rawRows().map(row=>[row.dataset.eventId,row]));
+      const model=(from,step)=>{
+        for(let at=from,own=owner(list[from]);list[at]&&owner(list[at])===own;at+=step)if(list[at].model)return list[at].model;
+        return '';
+      };
+      list.forEach((event,index)=>{
+        const row=rows.get(event.id);if(!row||!index||owner(list[index-1])===owner(event))return;
+        const from=model(index-1,-1),to=model(index,1)||(owner(event)?'':(getContext()||{}).model);if(!from||!to)return;
+        const line=document.createElement('div');line.className='conversation-switched';line.textContent=from+' → '+to;row.before(line);
+      });
+    }
     function regroupTools(focused=toolGroups.find(group=>group.button===document.activeElement)){
       const rows=rawRows();
       const stepRows=stepView?.sync({events:[...events.values()],provider:providerLabel,mode,rows,
@@ -2245,6 +2261,7 @@
         }
         const trimmed=trim(direction!=='older');earlier.hidden=!hasOlder;
         if(!unchangedSnapshot)regroupTools(focusedGroup);
+        markSwitches();
         paintActivity(getContext()||{},false);
         updateReferenceCards();
         for(const key of tablePositions.keys())if(!events.has(JSON.parse(key)[0]))tablePositions.delete(key);
@@ -2292,6 +2309,8 @@
         // Last: hiding the Latest button above also removes the padding under the rows.
         for(const [row,flight] of landings)motion?.flyPrompt(row,flight,flight.remaining);
         if(direction!=='older')last.rows=added;
+        // After a model switch the page ends where the earlier conversation does. Keep it in view.
+        if(direction==='initial'&&/^past\.[^.]+\.$/.test(before||''))void loadEarlier();
         return true;
       }catch(error){
         waiting.delete(holder);

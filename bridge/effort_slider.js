@@ -1,7 +1,7 @@
 /* Keep the catalog default separate from an explicit detent, even when they
    share a position. That distinction is required by some launch routes. */
 window.EffortSlider={
-  mount(host,{levels,value,fallback,onChange,onCommit,disabled=false,reason='',compact=false}){
+  mount(host,{levels,value,fallback,onChange,onCommit,disabled=false,reason='',compact=false,named=false}){
     host.replaceChildren();
     const choices=[...new Set((levels||[]).filter(v=>typeof v==='string'&&v))];
     if(!choices.length)return;
@@ -29,7 +29,7 @@ window.EffortSlider={
     const thumb=element('span','effort-thumb');
     track.append(element('span','effort-track'),element('span','effort-progress'),...ticks,thumb,output,input);
     control.append(track,reset);
-    const compactWord=compact?element('span','effort-compact-word'):null;
+    const compactWord=compact||named?element('span','effort-compact-word'):null;
     if(compactWord){control.append(compactWord);}
     host.append(control);
     function paint(){
@@ -37,8 +37,8 @@ window.EffortSlider={
       input.value=index<0?Math.floor(choices.length/2):index;
       input.setAttribute('aria-valuetext',selected===null?(fallback?'Default ('+fallback+')':'Default'):selected);
       output.textContent=input.getAttribute('aria-valuetext');
-      if(compactWord)compactWord.textContent=selected===null?(fallback?'default':'default'):selected;
-      track.style.setProperty('--effort-pos',(index<0?50:position(index))+'%');
+      if(compactWord)compactWord.textContent=named?output.textContent:selected===null?'default':selected;
+      track.style.setProperty('--effort-pos',(index<0&&!named?50:position(Number(input.value)))+'%');
       track.style.setProperty('--effort-fill',(index<0?0:position(index))+'%');
       ticks.forEach((tick,i)=>tick.classList.toggle('on',i<=index));
       reset.disabled=selected===null||disabled;

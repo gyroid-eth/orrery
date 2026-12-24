@@ -1,0 +1,236 @@
+"""Continuing an agent on another model: nothing changes before the next message, and no text is lost."""
+import asyncio
+import json
+from pathlib import Path
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_conversation_submissions import cockpit, prepare  # noqa: F401,E402
+from test_split_pane_headers import setup  # noqa: E402
+from test_switch_provider import ACTIONS_KEY, NAME, agent, desktop_action, test_utils, web  # noqa: F401,E402
+
+SETUP = """window.S=[];window.answer={ok:true,result:'checked',seen:'s1',kept:32,total:41,changes:[{code:'reservations',count:2},{code:'no_approval'}]};
+  {const real=window.fetch;window.fetch=async(url,...args)=>{
+    if(String(url)==='/api/version')return new Response('{"api":80,"runtime_mode":"legacy"}');
+    if(String(url)!=='/telemetry/session-action')return real(url,...args);
+    const {value,expected}=JSON.parse(args[0].body);S.push(value);window.EXPECTED=expected;
+    if(value.check_only)return new Response(JSON.stringify(answer));
+    return new Promise((done,lost)=>{window.lose=()=>lost(new TypeError('Failed to fetch'));window.finish=r=>done(new Response(JSON.stringify(r),{status:r.ok?200:409}))});}}
+  window.act=state=>{Object.assign(currentAgents.find(a=>a.name===activeSession()),{running:true,act_state:state,model:'claude-opus-5-5'});modelSwitch.observe({});};
+  window.said=()=>{const line=document.querySelector('.switch-line');return line.hidden?'':line.innerText.replace(/\\s+/g,' ')};
+  window.pick=()=>modelSwitch.choose(activeSession(),{label:'gpt-6.2-sol',family:'codex',value:{provider:'codex',model:'gpt-6.2-sol'}});
+  window.type=text=>{promptInput.value=text;promptInput.dispatchEvent(new Event('input',{bubbles:true}));};
+  act('wait');0"""
+
+
+@pytest.fixture
+def page(cockpit):  # noqa: F811
+    js, wait, _ = prepare(cockpit, "claude")
+    js(SETUP)
+    return js, wait
+
+
+def test_choice_waits_for_the_message_and_a_failure_gives_the_text_back(page):
+    js, wait = page
+    js("pick()")
+    assert js("said()") == ("Next gpt-6.2-sol Last 32 of 41 messages go to OpenAI "
+                            "Releases 2 file reservations No approval prompts")
+    assert js("S.map(value=>value.check_only)") == [True]
+    js("type('Next step');sendPrompt();0")
+    wait("S.length===2")
+    assert js("S[1]") == {"provider": "codex", "model": "gpt-6.2-sol", "message": "Next step", "seen": "s1"}
+    assert js("EXPECTED") == {}
+    assert js("promptInput.value===''&&/^Switching to gpt-6.2-sol, 0:0/.test(said())")
+    js("type('One more thing');sendPrompt();0")
+    assert js("S.length===2&&promptInput.value==='One more thing'")
+    js("finish({ok:false,error:'It is back on its earlier conversation'})")
+    wait("said()==='It is back on its earlier conversation'")
+    assert js("promptInput.value") == "Next step\n\nOne more thing"
+
+
+def test_message_sent_during_a_reply_switches_once_when_it_ends(page):
+    js, wait = page
+    js("act('work');pick()")
+    js("type('After that');sendPrompt();0")
+    assert js("said()").startswith("Next gpt-6.2-sol After this reply, last 32 of 41")
+    assert js("S.length") == 1
+    js("act('wait');act('wait')")
+    wait("S.length===2")
+    js("finish({ok:true,changes:[]})")
+    wait("said()===''")
+    assert js("S.length===2&&S[1].message==='After that'&&promptInput.value===''")
+
+
+def test_undo_returns_a_waiting_message_and_an_empty_send_continues(page):
+    js, wait = page
+    js("act('work');pick()")
+    js("type('Keep me');sendPrompt();document.querySelector('.switch-action').click()")
+    assert js("said()===''&&promptInput.value==='Keep me'&&S.length===1")
+    js("type('');act('wait');pick()")
+    wait("promptInput.placeholder==='Continue'&&!promptSendBtn.disabled")
+    js("promptSendBtn.click()")
+    wait("S.length===3")
+    assert js("'message' in S[2]") is False
+
+
+def test_a_message_that_may_not_have_arrived_stays(page):
+    js, wait = page
+    js("pick()")
+    js("type('Did it arrive');sendPrompt();0")
+    wait("S.length===2")
+    js("finish({ok:true,changes:[{code:'message_unconfirmed'}]})")
+    wait("said().startsWith('Now on gpt-6.2-sol, but')")
+    assert js("promptInput.value") == "Did it arrive"
+
+
+def test_picker_leaves_the_new_agent_draft_alone(page):
+    js, wait = page
+    js("""openSpawnModal();spawnTask.value='A new agent task';spawnTask.dispatchEvent(new Event('input',{bubbles:true}));closeSpawnModal();
+       currentAgentNamed(activeSession()).history_session_id='fixture-history';
+       openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'))""")
+    assert js("[spawnOverlay.className,spawnModelSheet.hidden,document.getElementById('spawnSwitchUse').disabled]") == ["overlay on spawn-switching", False, True]
+    # Without a known default the thumb still rests on a level, and the row says that none was chosen.
+    js("EffortSlider.mount(effortChoices,{levels:['low','medium','high','max'],named:true,onChange(){}});effortRow.hidden=false")
+    assert js("""(()=>{const at=node=>node.style.getPropertyValue('--effort-pos'),orbit=effortChoices.querySelector('.effort-orbit');
+      return [[...orbit.querySelectorAll('.effort-stop')].some(stop=>at(stop)===at(orbit)),effortChoices.querySelector('.effort-compact-word').textContent]})()""") == [True, "Default"]
+    js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}))")
+    assert js("!spawnOverlay.classList.contains('on')&&said()===''&&S.length===0")
+    js("openSpawnModal()")
+    assert js("spawnTask.value==='A new agent task'&&!spawnOverlay.classList.contains('spawn-switching')")
+
+
+@pytest.mark.parametrize("cockpit", ["reply-demo"], indirect=True)
+def test_boundary_names_both_models_and_demo_masks_them(cockpit):  # noqa: F811
+    js, wait, _ = prepare(cockpit, "codex")
+    js("""window.row=(id,role,model)=>({id,kind:'text',role,model,text:id,ts:'2026-01-01T00:00:00Z'});
+      OrreryConversationSource.Source.prototype.read=async(agent,{before})=>({agent,provider:'codex',mode:'cursor',has_newer:false,
+        events:before?[row('past.1.0','user'),row('past.1.1','assistant','Fixture Person')]:[row('7:0','user'),row('7:1','assistant','gpt-6.2-sol')],
+        before:before?null:'past.1.',after:'7:1',has_older:!before});
+      conversationView.close();conversationView.open();0""")
+    line = "document.querySelector('.conversation-switched')"
+    wait(f"{line}!==null&&!{line}.textContent.includes('Fixture Person')")
+    assert js(f"document.querySelectorAll('.conversation-switched').length===1&&{line}.nextElementSibling.dataset.eventId") == "7:0"
+    assert js(f"{line}.textContent").endswith(" → gpt-6.2-sol")
+
+
+def test_split_heading_switches_its_own_agent(cockpit):  # noqa: F811
+    js, _, client = setup(cockpit, 2)
+    js("currentAgents.forEach(agent=>Object.assign(agent,{running:true,model:'gpt-6.2-sol',history_session_id:'fixture'}));refreshPaneHeadings()")
+    x, y = js("""(()=>{const r=document.querySelector('.split-cell[data-session=ReviewFixture] .pane-model').getBoundingClientRect();
+      return [r.left+r.width/2,r.top+r.height/2]})()""")
+    for action in ("mousePressed", "mouseReleased"):
+        client.call("Input.dispatchMouseEvent", type=action, button="left", clickCount=1, x=x, y=y)
+    assert js("[activeSession(),spawnSwitch?.session]") == ["ReviewFixture"] * 2
+
+
+def test_a_longer_conversation_is_sent_once_more_and_anything_else_stops(page):
+    js, wait = page
+    js("pick()")
+    js("type('Next step');sendPrompt();0")
+    wait("S.length===2")
+    js("finish({ok:false,error:'More messages now',count_only:true,seen:'s2'})")
+    wait("S.length===3")
+    assert js("[S[2].seen,S[2].message,said().startsWith('Switching to')]") == ["s2", "Next step", True]
+    js("finish({ok:false,error:'More messages again',count_only:true,seen:'s3'})")
+    wait("said()==='More messages again'")
+    assert js("S.length===3&&promptInput.value==='Next step'")
+    js("document.querySelector('.switch-action').click();pick()")
+    js("sendPrompt();0")
+    wait("S.length===5")
+    js("finish({ok:false,error:'The session changed. Refresh to continue'})")
+    wait("said()==='The session changed. Refresh to continue'")
+    assert js("S.length===5&&promptInput.value==='Next step'")
+
+
+def test_a_waiting_message_is_not_replaced_by_choosing_again(page):
+    js, wait = page
+    js("currentAgentNamed(activeSession()).history_session_id='fixture-history';act('work');pick()")
+    js("type('After that');sendPrompt();openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'))")
+    assert js("spawnOverlay.classList.contains('on')") is False
+    js("act('question')")
+    assert js("S.length") == 1
+    js("act('wait')")
+    wait("S.length===2")
+    assert js("S[1].message") == "After that"
+
+
+def test_an_answer_to_a_question_is_not_a_switch(page):
+    js, _ = page
+    js("pick()")
+    js("act('question')")
+    assert js("[modelSwitch.holds(activeSession()),modelSwitch.empty(activeSession())]") == [False, False]
+    js("type('Option A');sendPrompt();0")
+    assert js("S.length") == 1
+
+
+def test_a_reload_returns_each_message_to_its_own_agent(page):
+    js, _ = page
+    js("act('work');pick()")
+    js("type('Mine');sendPrompt();window.dispatchEvent(new PageTransitionEvent('pagehide'))")
+    js("""window.who='Someone';window.GOT=[];window.again=OrreryModelSwitch.mount({host:document.createElement('div'),input:promptInput,active:()=>who,
+      agentOf:currentAgentNamed,restore:(text,key)=>GOT.push([text,key]),onChange(){}});again.paint()""")
+    assert js("GOT") == []
+    js("who=activeSession();again.paint();again.paint()")
+    assert js("GOT.length===1&&GOT[0][0]==='Mine'&&GOT[0][1]===who&&S.length===1&&sessionStorage.getItem('oc-switch-reloaded')===null")
+
+
+def test_a_lost_answer_keeps_the_text_and_asks_before_sending_it_again(page):
+    js, wait = page
+    js("pick()")
+    js("type('Next step');sendPrompt();0")
+    wait("S.length===2")
+    js("lose()")
+    wait("promptInput.value==='Next step'&&!promptUnconfirmed.hidden")
+    js("document.querySelector('.switch-action').click();sendPrompt()")
+    assert js("S.length===2&&promptInput.value==='Next step'&&!promptUnconfirmed.hidden")
+    js("pick()")
+    js("sendPrompt();0")
+    assert js("new Promise(done=>setTimeout(()=>done(S.filter(value=>value.message).length),300))") == 1
+    js("promptUnconfirmedAgain.click()")
+    wait("S.filter(value=>value.message).length===2")
+
+
+def test_what_changes_stays_readable_in_a_narrow_pane(page):
+    js, wait = page
+    js("answer.changes.push({code:'no_sandbox'});document.querySelector('.prompt-card').style.width='430px';pick()")
+    wait("said().includes('No sandbox')")
+    assert js("""(()=>{const card=document.querySelector('.prompt-card').getBoundingClientRect();
+      return [...document.querySelectorAll('.switch-line>*')].every(node=>{const r=node.getBoundingClientRect();
+        return r.width>10&&r.right<=card.right&&node.scrollWidth<=node.clientWidth+1})})()""") is True
+
+
+def test_the_real_endpoint_takes_what_the_page_sends(page, agent):  # noqa: F811
+    """The answers above are made up. Here every request of the page goes through desktop_action."""
+    js, wait = page
+    js("""{const real=window.fetch;window.OUT=[];window.fetch=(url,...args)=>String(url)!=='/telemetry/session-action'?real(url,...args)
+      :new Promise(done=>OUT.push({body:args[0].body,done:(status,text)=>done(new Response(text,{status}))}))}""")
+
+    def relay():
+        deadline = time.monotonic() + 5
+        while not js("OUT.length") and time.monotonic() < deadline:
+            time.sleep(.03)
+        body = {**json.loads(js("OUT[0].body")), "session": NAME}
+
+        async def post():
+            app = web.Application()
+            app[ACTIONS_KEY] = agent.actions
+            app.router.add_post("/telemetry/session-action", desktop_action)
+            async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+                answer = await client.post("/telemetry/session-action", json=body)
+                return answer.status, await answer.text()
+        status, text = asyncio.run(post())
+        js(f"OUT.shift().done({status},{json.dumps(text)});0")
+        return status, body["value"]
+
+    assert agent.row()["session_action_revision"]
+    js("void pick()")
+    assert relay()[0] == 200
+    wait("said().includes('No approval prompts')")
+    js("type('Next step');sendPrompt();0")
+    status, value = relay()
+    assert status == 200 and value["seen"] and value["message"] == "Next step"
+    wait("said()===''")
+    assert [path for path, _ in agent.writes()][-1] == "/api/switch" and "Next step" in agent.writes()[-1][1]["task"]

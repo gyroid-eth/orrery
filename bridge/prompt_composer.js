@@ -85,10 +85,10 @@
       animate();
     }
     function refresh(){
-      const {label,working,sendTitle,hasFiles=false,explicit=false,pending=false,count=0}=getDestination();
-      const drafted=Boolean(input.value.trim())||hasFiles;
+      const {label,working,sendTitle,hasFiles=false,explicit=false,pending=false,count=0,continuing=false}=getDestination();
+      const drafted=Boolean(input.value.trim())||hasFiles||continuing;
       stopping=Boolean(working&&!drafted&&!explicit&&!pending);
-      const placeholder=label?`Message ${label}`:'Write a message';
+      const placeholder=continuing?'Continue':label?`Message ${label}`:'Write a message';
       if(input.placeholder!==placeholder)input.placeholder=placeholder;
       const title=stopping?'Stop agent (Esc)':count>1?`Send to ${count} agents`:sendTitle||'Send message';
       if(button.title!==title){button.title=title;button.setAttribute('aria-label',title);}

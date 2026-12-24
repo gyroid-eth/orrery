@@ -14,7 +14,7 @@ ESCAPE = re.search(r"^function esc\(s\).*", SOURCE, re.MULTILINE).group()
 
 def render(agent, home="/home/fixture", api=45, mini=False):
     script = (
-        ESCAPE + "\nconst AGENT_DETAIL_HARNESSES=" + RENDERER
+        ESCAPE + "\nconst switchableAgent=()=>null;const AGENT_DETAIL_HARNESSES=" + RENDERER
         + f"process.stdout.write(agentDetailHTML(agentDetailModel({json.dumps(agent)}, {json.dumps(home)}, [], {api})"
         + (", true" if mini else "") + "));"
     )

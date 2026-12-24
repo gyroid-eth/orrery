@@ -570,3 +570,6 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
   .conversation-voice-source[aria-expanded=true]::after{animation:voice-detail-in 150ms ease-out}
   @keyframes voice-detail-in{from{opacity:0;transform:translateY(4px)}}
 }
+
+.conversation-switched{margin:18px 0 14px;padding-top:10px;border-top:1px solid var(--hair);
+  color:var(--ink-dim);font:12px var(--mono);text-align:center}

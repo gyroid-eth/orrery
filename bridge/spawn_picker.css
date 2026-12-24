@@ -333,3 +333,13 @@ html[data-color-theme="light"] .spawn-brand.mono {filter:invert(.82) sepia(.2)}
   }
   #spawnForm .spawn-launcher {transform:none;transition:opacity .12s ease!important}
 }
+
+/* The model sheet alone, for an agent that is already running. */
+#spawnOverlay.spawn-switching {font-family:var(--rail-sans)}
+#spawnOverlay.spawn-switching::before {opacity:0}
+#spawnOverlay.spawn-switching .spawn-launcher {visibility:hidden}
+#spawnOverlay.spawn-switching .spawn-sheet {visibility:visible}
+#spawnOverlay.spawn-switching .effort-value {display:none}
+#spawnOverlay .effort-compact-word {flex:none;min-width:98px;font-size:12px;color:var(--ink-dim)}
+#spawnSwitchFoot {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:12px;color:var(--ink-dim)}
+#spawnSwitchUse:not(:disabled) {color:var(--amber)}

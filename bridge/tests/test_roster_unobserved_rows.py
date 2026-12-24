@@ -53,6 +53,7 @@ function prepareRosterRow(agent){return agent;}
 function refreshAgentActionDisplay(){}
 function renderRoster(){currentAgents=liveRosterAgents;}
 function finishAgentExits(){}
+const modelSwitch={observe(){}};
 function maybeFinishPermissionRestart(){}
 let answer=null;
 async function fetch(){

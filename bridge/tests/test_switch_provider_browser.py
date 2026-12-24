@@ -23,8 +23,7 @@ def test_earlier_provider_rows_stay_when_a_snapshot_is_repeated(cockpit):  # noq
     texts = 'Array.from(reader.querySelectorAll(".conversation-event")).map(row=>row.innerText.match(/(old|new) provider \\d/)?.[0])'
     js("const f0=window.fetch;window.fetch=(u,...a)=>String(u).startsWith('/telemetry/agents')?new Promise(()=>{}):f0(u,...a);0")
     js('conversationView.close();' + HARNESS + ';conversationView.open();0')
-    wait('reader.querySelectorAll(".conversation-event").length===1&&!reader.querySelector(".conversation-older").hidden')
-    js("reader.querySelector('.conversation-older').click();0")
+    # The earlier conversation comes back on its own.
     wait('reader.querySelectorAll(".conversation-event").length===3')
     js('S.newest=2;conversationView.refresh();0')
     wait('reader.innerText.includes("new provider 1")')
