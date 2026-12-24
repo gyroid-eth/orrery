@@ -296,6 +296,109 @@ def test_picker_opens_on_every_providers_tab_dot_and_choice(page):
     assert js("S[1].provider==='epyc'&&S[1].model==='local-dsh-model'") is True
 
 
+def test_missing_provider_waits_unselected_until_it_arrives_and_respects_user_tab(page):
+    js, wait = page
+    # 1) Stale cache has only Claude while the agent is Local.
+    js("""window.__hits=0;window.__replies=[];
+      window.fetch=(real=>async(url,...args)=>String(url)!=='/telemetry/spawn-catalog'?real(url,...args):
+        new Promise(resolve=>window.__replies.push(body=>resolve(new Response(JSON.stringify(body))))))(window.fetch);
+      window.__claudeOnly={dirs:[],naming:{adjectives:[],scientists:[],taken:[]},providers:[
+        {id:'claude',label:'Claude',models:[{id:'claude-only',display_name:'claude-only',default:true,efforts:['low','high'],
+          harnesses:[{id:'claude-code',available:true,default:true}]}]}]};
+      window.__withLocal={...window.__claudeOnly,providers:[...window.__claudeOnly.providers,
+        {id:'epyc',label:'EPYC',dynamic_models:true,locality:'local',models:[
+          {id:'local-dsh-model',display_name:'local-dsh-model',url_index:0,url_key:'a'.repeat(64),
+            harnesses:[{id:'dsh',available:true,default:true}]}]}]};
+      Object.assign(currentAgentNamed(activeSession()),{history_session_id:'fixture-history',
+        provider:'anthropic',locality:'cloud',model_id:'claude-only'});
+      openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+    wait("window.__replies.length===1")
+    js("window.__replies.shift()(window.__claudeOnly);0")
+    wait("!spawnModelSheet.hidden&&selModel==='claude-only'")
+    js("closeSpawnModal();0")
+
+    # Now open for a Local agent while cached catalog only contains Claude.
+    js("""Object.assign(currentAgentNamed(activeSession()),{history_session_id:'fixture-history',
+      provider:'local',locality:'local',program:'dsh',model_id:'local-dsh-model'});
+      openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+    wait("window.__replies.length===1&&!spawnModelSheet.hidden")
+    before = js("""({tab:document.querySelector('#providerTabs button[aria-pressed="true"]')?.dataset.family||null,
+      selFamily,selModel,choice:switchChoice(),useDisabled:document.getElementById('spawnSwitchUse').disabled})""")
+    assert before == {"tab": "local", "selFamily": "local", "selModel": None, "choice": None, "useDisabled": True}, before
+    # When Local arrives, it selects Local and enables Use for Local.
+    js("window.__replies.shift()(window.__withLocal);0")
+    wait("selModel==='local-dsh-model'&&!document.getElementById('spawnSwitchUse').disabled")
+    after = js("""({tab:document.querySelector('#providerTabs button[aria-pressed="true"]')?.dataset.family||null,
+      checked:document.querySelector('#modelChoices input[name="spawnModel"]:checked')?.value||null,
+      provider:switchChoice()?.value?.provider||null,model:switchChoice()?.value?.model||null})""")
+    assert after == {"tab": "local", "checked": "local-dsh-model", "provider": "epyc", "model": "local-dsh-model"}, after
+    js("closeSpawnModal();0")
+
+    # 2) Repeated failures (unavailable) before recovery must not fall back to Claude.
+    js("""spawnCatalogLoader.invalidate();spawnCatalogSignature=null;
+      openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+    wait("window.__replies.length===1")
+    js("window.__replies.shift()({ok:false});0")
+    wait("spawnCatalog.unavailable===true||spawnCatalog.loading===true")
+    js("spawnCatalog={providers:[],dirs:[],naming:{adjectives:[],scientists:[],taken:[]},stale:false,loading:false,unavailable:true};spawnCatalogSignature=null;renderProviderTabs();0")
+    unavail = js("({selFamily,selModel,choice:switchChoice(),useDisabled:document.getElementById('spawnSwitchUse').disabled})")
+    assert unavail == {"selFamily": "local", "selModel": None, "choice": None, "useDisabled": True}, unavail
+    js("closeSpawnModal();0")
+
+    # 3) If the user explicitly picks another tab while Local is missing, keep the user's choice when Local arrives.
+    js("""spawnCatalogLoader.invalidate();spawnCatalogSignature=null;
+      openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+    wait("window.__replies.length===1")
+    js("window.__replies.shift()(window.__claudeOnly);0")
+    wait("document.querySelector('#providerTabs [data-family=claude]')&&!document.querySelector('#providerTabs [data-family=claude]').disabled")
+    js("document.querySelector('#providerTabs [data-family=claude]').click();0")
+    wait("selFamily==='claude'&&selModel==='claude-only'")
+    js("spawnCatalog={...window.__withLocal,stale:false,loading:false,unavailable:false};spawnCatalogSignature=null;renderProviderTabs(true);0")
+    assert js("({selFamily,provider:switchChoice()?.value?.provider||null,model:switchChoice()?.value?.model||null})") == {
+        "selFamily": "claude", "provider": "claude", "model": "claude-only"}
+
+
+def test_saved_local_search_does_not_hide_switch_choice_and_filtered_out_disables_use(page):
+    js, wait = page
+    js(ALL_FAMILIES_CATALOG)
+    js("""localStorage.setItem(SPAWN_SEARCH_STORAGE_KEY,'hermes');
+      Object.assign(currentAgentNamed(activeSession()),{history_session_id:'fixture-history',
+        provider:'local',locality:'local',program:'dsh',model_id:'local-dsh-model'});
+      openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+    wait("window.__catalogHits===1&&!spawnModelSheet.hidden")
+    time.sleep(0.08)
+    opened = js("""({search:spawnModelSearch.value,
+      checked:document.querySelector('#modelChoices input[name="spawnModel"]:checked')?.value||null,
+      provider:switchChoice()?.value?.provider||null,model:switchChoice()?.value?.model||null,
+      useDisabled:document.getElementById('spawnSwitchUse').disabled})""")
+    assert opened == {"search": "", "checked": "local-dsh-model", "provider": "epyc", "model": "local-dsh-model", "useDisabled": False}, opened
+
+    # Typing a query that hides the selected row disables Use (never sends a hidden model) and keeps New agent's saved search.
+    js("spawnModelSearch.value='hermes';spawnModelSearch.dispatchEvent(new Event('input',{bubbles:true}));0")
+    hidden = js("""({checked:document.querySelector('#modelChoices input[name="spawnModel"]:checked')?.value||null,
+      choice:switchChoice(),useDisabled:document.getElementById('spawnSwitchUse').disabled,
+      visible:[...document.querySelectorAll('#modelChoices input[name="spawnModel"]')].map(i=>i.value)})""")
+    assert hidden == {"checked": None, "choice": None, "useDisabled": True, "visible": ["local-hermes-model"]}, hidden
+
+    # Picking the visible row re-enables Use for that exact visible row.
+    js("document.querySelector('#modelChoices input[value=\"local-hermes-model\"]').click();0")
+    picked = js("""({checked:document.querySelector('#modelChoices input[name="spawnModel"]:checked')?.value||null,
+      provider:switchChoice()?.value?.provider||null,model:switchChoice()?.value?.model||null,
+      useDisabled:document.getElementById('spawnSwitchUse').disabled})""")
+    assert picked == {"checked": "local-hermes-model", "provider": "epyc", "model": "local-hermes-model", "useDisabled": False}, picked
+
+    # Switching away and back to Local in switch mode does not resurrect the saved search, and New agent still keeps it.
+    js("spawnModelSearch.value='nomatch';spawnModelSearch.dispatchEvent(new Event('input',{bubbles:true}));0")
+    assert js("switchChoice()===null&&document.getElementById('spawnSwitchUse').disabled===true") is True
+    js("document.querySelector('#providerTabs [data-family=claude]').click();document.querySelector('#providerTabs [data-family=local]').click();0")
+    assert js("spawnModelSearch.value") == ""
+    js("closeSpawnModal();0")
+    js("localStorage.setItem(SPAWN_SEARCH_STORAGE_KEY,'hermes');openSpawnModal();0")
+    wait("spawnOverlay.classList.contains('on')&&window.__catalogHits>=2")
+    js("document.querySelector('#providerTabs [data-family=local]').click();0")
+    assert js("spawnModelSearch.value") == "hermes"
+
+
 @pytest.mark.parametrize("cockpit", ["reply-demo"], indirect=True)
 def test_boundary_names_both_models_and_demo_masks_them(cockpit):  # noqa: F811
     js, wait, _ = prepare(cockpit, "codex")

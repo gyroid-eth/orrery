@@ -15540,12 +15540,13 @@ function renderProviderTabs(keepChoice=false){
     families.push({id:entry.family,label:entry.provider.label||entry.family});
   }
   localFamilyLast(families);
-  if((!selFamily||!hasFamily(selFamily))&&!(spawnSwitch?.family&&spawnCatalog.loading&&!providers.length))
-    selFamily=(families.find(f=>hasFamily(f.id))||families[0]).id;
+  if(!selFamily||!hasFamily(selFamily))
+    selFamily=spawnSwitch?.family||(families.find(f=>hasFamily(f.id))||families[0]).id;
   drawProviderTabs(families,selFamily,id=>{
+    if(spawnSwitch)spawnSwitch.family='';
     selFamily=id;selProvider=null;selModel=null;selUrlIndex=null;selUrlKey=null;
     selEffort=null;selHarness=null;spawnToolsRoute=null;spawnProblem='';spawnChooseAgain=false;
-    if(id!=='local')spawnModelSearch.value='';
+    if(id!=='local'||spawnSwitch)spawnModelSearch.value='';
     else restoreSpawnModelSearch();
     renderProviderTabs();
     saveSpawnDraft();
@@ -16118,9 +16119,10 @@ function updateSpawnAvailability(){
 spawnModelSearch.addEventListener('input',()=>{
   if(spawnRemoteMode())renderRemoteModels(true);
   else if(selFamily==='local'){
-    try{spawnViewerStorage?.setItem(SPAWN_SEARCH_STORAGE_KEY,spawnModelSearch.value);}catch(_){}
+    if(!spawnSwitch)try{spawnViewerStorage?.setItem(SPAWN_SEARCH_STORAGE_KEY,spawnModelSearch.value);}catch(_){}
     renderLocalModels();
   }else renderModels();
+  if(spawnSwitch)paintSwitchChoice();
   if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnOpenChip);
 });
 spawnTask.addEventListener('input',()=>{
@@ -16679,7 +16681,7 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
   providerTabs.hidden=false;
   loadSpawnMachines();
   prepareSpawnForm(spawnSwitch?null:recoverSpawnDraft(),task);
-  if(spawnSwitch?.family){selFamily=spawnSwitch.family;if(selFamily==='local')restoreSpawnModelSearch();}
+  if(spawnSwitch?.family)selFamily=spawnSwitch.family;
   updateSpawnAvailability();
   const origin=spawnAnchor(from);
   spawnLauncher.style.setProperty('--spawn-origin-x',(origin.x-spawnLauncher.offsetLeft)+'px');
@@ -16694,7 +16696,7 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
   loadSpawnCatalog().then(()=>{
     spawnLoads?.forget();
     if(spawnRemoteMode()||!spawnOverlay.classList.contains('on')||revision!==spawnFormRevision)return;
-    if(selFamily==='local'){restoreSpawnModelSearch();renderLocalModels();}
+    if(selFamily==='local'){if(!spawnSwitch)restoreSpawnModelSearch();renderLocalModels();}
     updateNameCard();
   });
   requestAnimationFrame(()=>{
@@ -16711,7 +16713,10 @@ function switchChoice(){
       ...(spawnRemoteEffort?{effort:spawnRemoteEffort}:{}),...(Number.isInteger(model.url_index)?{url_index:model.url_index}:{})}};
   }
   const provider=providerById(selProvider),model=selectedSpawnModel();
-  if(!model||!SpawnPicker.harnesses(provider,model).some(h=>h.id===selHarness&&h.available)||spawnExplicitEffortMissing(provider,selModel))return null;
+  const checked=modelChoices.querySelector('input[name="spawnModel"]:checked');
+  const shown=Boolean(checked&&checked.value===selModel&&
+    (selFamily!=='local'||(checked.dataset.connection===selProvider&&checked.dataset.urlIndex===String(selUrlIndex??''))));
+  if(!model||!shown||!SpawnPicker.harnesses(provider,model).some(h=>h.id===selHarness&&h.available)||spawnExplicitEffortMissing(provider,selModel))return null;
   const payload=spawnPayloadFromForm();
   return {family:selFamily,label:model.display_name||model.id,value:Object.fromEntries(['provider','harness','model','effort','url_index']
     .filter(key=>payload[key]!==undefined).map(key=>[key,payload[key]]))};
