@@ -98,6 +98,7 @@ def slow_roster(calls, *, running=True, everyone=False):
 def short_wait(monkeypatch):
     monkeypatch.setattr("session_actions.WAIT_SECONDS", 0.2)
     monkeypatch.setattr("session_actions.WAIT_STEP", 0.01)
+    monkeypatch.setattr("session_actions.SETTLE_SECONDS", 0.2)
 
 
 @pytest.mark.parametrize("everyone", [False, True], ids=["one-row", "older-telemetry"])
@@ -117,6 +118,86 @@ def test_permission_change_resumes_the_agent_while_the_whole_roster_is_slow(shor
         assert result["ok"] and result["result"] == "restarted", result
         assert [path for path in calls if path.startswith(("/api/exit", "/api/jump"))] == [
             "/api/jump:check", "/api/exit", "/api/jump"]
+    asyncio.run(run())
+
+
+UNFINISHED = "The resume configuration or Mail restoration could not be completed safely."
+
+
+def closing_roster(calls, then, *, harness="claude", early=3):
+    """Telemetry that says a just retired agent cannot be resumed, `early` times, and then `then`."""
+    reads = 0
+
+    async def dashboard(path, payload=None, *, timeout):
+        nonlocal reads
+        if path == "/api/version":
+            return {"api": 85, "session_action_revision": True}
+        if path != ROW:
+            calls.append(path + ":check" if payload.get("check_only") else path)
+            return {"ok": True, "action": "validated" if payload.get("check_only") else "resumed", "tools_changed": True}
+        if "/api/exit" not in calls:
+            return {"agents": [dict(roster_row(harness), permission_batch=True)]}
+        reads += 1
+        row = dict(roster_row(harness, running=False), category="retired", permission_batch=True)
+        if reads > early:
+            return {"agents": [then(row)]}
+        return {"agents": [refused(row)]}
+    return dashboard
+
+
+def refused(row):
+    controls = {key: {**control, "can_change": False, "action": None, "change_reason": UNFINISHED}
+                for key, control in row["permission_controls"].items()}
+    return {key: value for key, value in {**row, "permission_controls": controls}.items() if key != "permission_batch"}
+
+
+@pytest.mark.parametrize("harness", ["claude", "codex", "antigravity", "dsh", "hermes"])
+@pytest.mark.parametrize("action,value", [
+    ("computer_use", "view"), ("permissions", {"computer_use": "view", "browser_mode": "temporary"})])
+def test_permission_change_waits_until_a_retired_agent_can_be_resumed(short_wait, harness, action, value):
+    async def run():
+        calls = []
+        actions = SessionActions(closing_roster(calls, lambda row: row, harness=harness))
+        result = await actions.run(NAME, action, value, api=85)
+        assert result["ok"] and result["result"] == "restarted", result
+        assert calls == ["/api/jump:check", "/api/exit", "/api/jump"]
+    asyncio.run(run())
+
+
+def test_permission_change_still_refuses_an_agent_that_cannot_be_resumed(short_wait):
+    async def run():
+        calls = []
+        result = await SessionActions(closing_roster(calls, refused)).run(NAME, "computer_use", "view", api=85)
+        assert result == dict(ok=False, error=UNFINISHED, stage="resume", stopped=True, resume_confirmation_pending=False)
+        assert calls == ["/api/jump:check", "/api/exit"]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change", [
+    {"running": True, "category": "agent", "session_action_revision": "c" * 64},
+    {"history_session_id": "another-history"}, {"mail_agent_id": 7}], ids=["launch", "conversation", "identity"])
+def test_permission_change_leaves_an_agent_that_changed_while_it_waited(short_wait, change):
+    async def run():
+        calls = []
+        result = await SessionActions(closing_roster(calls, lambda row: {**row, **change})).run(
+            NAME, "computer_use", "view", api=85)
+        assert not result["ok"] and "changed" in result["error"], result
+        assert calls == ["/api/jump:check", "/api/exit"]
+    asyncio.run(run())
+
+
+def test_permission_change_does_not_resume_after_the_phone_is_turned_off(short_wait):
+    async def run():
+        calls, allowed = [], True
+
+        def revoke(row):
+            nonlocal allowed
+            allowed = False
+            return row
+        result = await SessionActions(closing_roster(calls, revoke)).run(
+            NAME, "computer_use", "view", api=85, authorized=lambda: allowed)
+        assert result["stopped"] is True and "turned off" in result["error"], result
+        assert calls == ["/api/jump:check", "/api/exit"]
     asyncio.run(run())
 
 

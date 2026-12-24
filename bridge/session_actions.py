@@ -32,6 +32,7 @@ STOP_UNCONFIRMED = ("Exit was sent, but the stop could not be confirmed. "
                     "The agent may already be stopped. If it is, use Resume to continue.")
 WAIT_SECONDS = 30
 WAIT_STEP = 1.5
+SETTLE_SECONDS = 15  # Telemetry may repeat an early answer about a stopped agent for 10 seconds.
 ROOM = 0.8  # A reopened conversation leaves this much of the new model's window for new work.
 LAUNCH_PROOF_API = 60
 EGO_PERMISSION_API = 84
@@ -411,6 +412,13 @@ class SessionActions:
             # trigger any pane/session close frames on that same socket.
             await self._announce(name, operation, "starting")
             stopped = await self._stop(row, ref, authorized, history=history if checked_restart else None, permission=True)
+            # The agent is retired before its clean-up has saved what a resume needs. Until then
+            # Telemetry answers that it cannot be resumed, so read the row again before refusing.
+            settled = time.monotonic() + SETTLE_SECONDS
+            while (authorized() and time.monotonic() < settled
+                   and any(setting(stopped, permission_key(action), legacy_api=api)["effect"] != "resume" for action in changes)):
+                await asyncio.sleep(WAIT_STEP)
+                stopped = await self._wait_stopped(row, ref, True)
             if not authorized():
                 raise Refused("Resume skipped because Send from phone was turned off",
                               stage="resume", stopped=True)
