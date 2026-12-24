@@ -436,7 +436,7 @@ final class StickerCard {
     }
     var choices: StickerPick? { forwarded && !peerEditor ? nil : pick }
     private(set) var replyY: CGFloat
-    var extra: CGFloat { replyY - collapsed + (forwarded && !peerEditor ? 0 : reply?.frame.height ?? StickerReply.minimum) + 12 }
+    var extra: CGFloat { replyY - collapsed + (forwarded && !peerEditor ? 0 : reply?.frame.height ?? StickerReply.minimum) + (reply?.pick == nil ? 12 : 2) }
     var maximumExtra: CGFloat { extra + (forwarded && !peerEditor ? 0 : StickerReply.maximum - StickerReply.minimum) }
     let actions: [StickerAction]
     // Beside the file of this Mac. It shows once the cockpit finds the file in an Obsidian vault.

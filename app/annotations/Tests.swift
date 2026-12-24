@@ -469,17 +469,18 @@ struct Tests {
         let room = NSRect(x:0,y:0,width:366,height:52)
         let one = StickerReply(frame:room,channel:replies,question:"Question",pick:StickerPick("Pick one: Merge | Wait"))
         try check(one.ok.isHidden && one.choices.map(\.word) == ["Merge","Wait"] && one.also.isHidden &&
-                  one.frame.height == 140 && one.choices[1].frame.maxY == 88, "choices and field must be one sheet")
+                  one.frame.height == 160 && one.choices[1].frame.maxY == 88, "choices and field must be one sheet")
         one.input.string = "after 18:00"
         one.refresh()
-        try check(!one.also.isHidden && one.frame.height == 164, "a note must say it goes along")
+        try check(!one.also.isHidden && one.frame.height == 184, "a note must say it goes along")
         one.choices[0].invoke?()
         one.choices[1].invoke?()
+        try check(one.frame.height == 184, "sending changed the height")
         try check(submissions == ["Merge\n\nafter 18:00"] && one.locked && one.picked == ["Merge"] && one.input.string == "after 18:00",
                   "one choice must be sent once with the note")
 
         one.refresh("Couldn’t send. Draft kept.")
-        try check(one.choices.map(\.frame.minY) == [0,44] && one.frame.height == 160, "a failure moved the choices")
+        try check(one.choices.map(\.frame.minY) == [0,44] && one.frame.height == 184, "a failure moved the choices")
 
         submissions = []
         let any = StickerReply(frame:room,channel:replies,question:"Question",pick:StickerPick("Pick any: Tests | Docs | Mac app"))

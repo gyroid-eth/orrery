@@ -318,7 +318,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     // OK sits left of the field, apart from the arrow.
     private let lead: CGFloat
     // With choices, they and the field are one sheet, and OK steps aside.
-    private let pick: StickerPick?
+    let pick: StickerPick?
     private(set) var choices = [StickerChoice]()
     private(set) var picked = Set<String>()
     let also = NSTextField(labelWithString:"")
@@ -450,9 +450,10 @@ final class StickerReply: NSView, NSTextViewDelegate {
         return words.joined(separator:"\n") + (note.isEmpty ? "" : "\n\n" + note)
     }
 
-    // The status line goes above a field, but below a sheet: a failure must not move the choices under the pointer.
+    // The status line goes above a field. Below a sheet its room is always there: a failure must not move the choices under
+    // the pointer, nor the whole sticker when it stands on the bottom of the screen.
     private var above: CGFloat { status.isHidden || pick != nil ? 0 : 20 }
-    private var below: CGFloat { status.isHidden || pick == nil ? 0 : 20 }
+    private var below: CGFloat { pick == nil ? 0 : 20 }
 
     override func draw(_ dirtyRect:NSRect) {
         if channel.needsCutover { return }
@@ -557,7 +558,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
             status.textColor = Ink.gold.color
             redrawLabels()
             status.setFrameOrigin(.zero)
-            setFrameSize(NSSize(width:bounds.width,height:status.frame.height))
+            setFrameSize(NSSize(width:bounds.width,height:status.frame.height + (pick == nil ? 0 : 10)))
             resized?()
             return
         }
@@ -570,7 +571,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
             choice.isEnabled = channel.ready && !locked && !picking
             choice.refreshLabel()
         }
-        also.isHidden = pick == nil || many || locked || !written
+        also.isHidden = pick == nil || many || !written
         also.stringValue = StickerMask.shared.text("Sends with your note")
         send.count = many ? picked.count : 0
         send.hint = send.count > 0 ? "Send \(send.count) choice\(send.count > 1 ? "s" : "") (Return or ⌘↵)" : "Send reply (Return or ⌘↵)"
