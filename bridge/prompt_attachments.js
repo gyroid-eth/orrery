@@ -184,7 +184,7 @@
         if(gen===clearGen){pending=false;onChange();}
       }
     }
-    return {add,addPaths,clear,paste,get pending(){return pending;},get entries(){return entries.slice();}};
+    return {add,addPaths,clear,paste,get choosing(){return pickerGen!==null;},get pending(){return pending;},get entries(){return entries.slice();}};
   }
   async function upload(target,entries){
     const paths=[];
