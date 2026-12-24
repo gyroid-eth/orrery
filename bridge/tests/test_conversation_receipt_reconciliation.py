@@ -547,6 +547,9 @@ promptEvents.get('oc:prompt-sending')({detail: {...attempt, startedAt: at}});
 advance(50);
 const text = same ? second : 'A different conversation turn';
 events.set('E1', userEvent('E1', text, 150));
+// As on the page: a new record is drawn and takes the sending row's place before it is matched.
+timeline.append(draw(events.get('E1')));
+landEarlyRecords([events.get('E1')], new Map());
 record('E1', text, 150);
 promptEvents.get('oc:prompt-submitted')({detail: {...attempt, id: 'second', submittedAt: at, broadcastCount: 1}});
 assert.deepEqual(Array.from(pendingEl.children, row => row.dataset.submissionId), same ? ['first'] : ['first', 'second']);

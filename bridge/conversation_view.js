@@ -913,7 +913,7 @@
           ([text,imagePromptText(event)].includes(normalizePrompt(item.raw))||root.OrreryConversationReply?.matches?.(item.raw,event.text)));
         const record=item&&rawRows().find(row=>row.dataset.eventId===event.id);
         if(!record)continue;
-        item.recorded=true;
+        item.recorded=key;
         const row=[...pendingEl.children].find(row=>row.dataset.submissionId===item.id);
         landings.push([record,origins.get(row)]);
       }
@@ -1088,22 +1088,9 @@
           // A new user record exists, but we cannot assert which send it is.
           // Keep the receipt without claiming that no record has arrived.
           eligible[0].unmatched=true;
-          // A later attachment or text block can carry the matching text.
-          // Keep a full, first-seen cursor record available when its exact
-          // Antigravity send is still waiting for its submission acknowledgement.
-          const pendingMatches=appendOnly&&direction==='newer'&&!remoteRead&&providerLabel==='Antigravity'&&
-            !event.queue_delivery&&!event.queue_attachment&&!event.queue_fallback&&
-            !replayed?.has(key)&&
-            Boolean(body)&&Number.isFinite(ts)?[...sending.values()].filter(item=>
-              item.matchable&&item.raw&&!item.attachments?.length&&!item.withdrawn&&!item.known.has(key)&&
-              (ts>=item.at||coarseSameSecond(item))&&normalizePrompt(item.raw)===text):[];
-          const owner=pendingMatches.length===1&&sequence>=pendingMatches[0].nextRead?pendingMatches[0]:null;
-          if(owner){
-            // A same-second send that began during the read is still a possible
-            // competitor. Only a unique send with a fresh read may reserve the
-            // row, and another receipt must not claim it on its own ACK.
-            for(const item of [...submissions,...sending.values()])if(item!==owner)item.known.add(key);
-          }else if(!event.queue_delivery)matchedSubmissions.add(key);
+          // A later attachment or text block can carry the matching text, and a
+          // record standing in for a newer send still has to meet its receipt.
+          if(!event.queue_delivery&&![...sending.values()].some(item=>item.recorded===key))matchedSubmissions.add(key);
         }
       }
       if(repairedRows)updateReferenceCards();
