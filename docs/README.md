@@ -47,7 +47,7 @@
 
 | カテゴリ | ガイド | 内容 |
 | --- | --- | --- |
-| **スマホ・タブレット** | [スマホで見る・指示を送る](mobile.md) | Tailscale 経由で外出先から状況確認・承認待ち通知・確認付き送信を行う |
+| **スマホ・タブレット** | [スマホで見る・指示を送る](mobile.md)・[Android アプリ](android.md) | Tailscale 経由で外出先から状況確認・承認待ち通知・確認付き送信を行う |
 | **権限・画面操作** | [画面を見て操作する](computer-use.md) | agent に画面操作（View / Control）を渡す手順と安全条件 |
 | **Gemini（Antigravity）** | [Gemini を使う](antigravity.md) | Antigravity / Gemini ハーネスのセットアップと運用 |
 | **OpenCode Go / DeepSeek / Local LLM** | [OpenCode Go・DeepSeek・Local LLM を設定する](native-setup.md) | Claude Code・Codex・Gemini の導入・ログイン不要。`dsh` / `Hermes` 経由の接続設定と認証キー管理 |

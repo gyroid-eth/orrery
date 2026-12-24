@@ -14,7 +14,7 @@ The mobile reader is an English, dark-first (light/dark toggleable) interface ov
 | --- | --- |
 | **1. Prerequisites (once)** | Sign in to Tailscale on both your phone and computer with the same account, and enable **MagicDNS** and **HTTPS Certificates** on the Tailscale admin DNS page ([details](#before-you-start-you-once)) |
 | **2. Turn it on in Cockpit** | Turn **Demo mode** off once for initial setup → open **Settings → Phone**, toggle **Phone access**, check owner & address, and press **Confirm and turn on** → run `tailscale serve --https=9443 http://127.0.0.1:8781` and press **Check again** (on WSL2, see [WSL2 steps](#use-phone-access-on-wsl2)) → review in the Tailscale admin console who and which devices can reach `tcp:9443`, then press **I reviewed the policy** ([full steps](#turn-it-on-from-cockpit-settings)) |
-| **3. Open on your phone** | Open `https://<this computer's Tailscale name>:9443/` in your phone browser. Optionally [install on the home screen](#install-on-the-home-screen) or add [Android Chrome notifications](#phone-notifications-optional-android-chrome) |
+| **3. Open on your phone** | Open `https://<this computer's Tailscale name>:9443/` in your phone browser, or use the [Android app](android.md). Optionally [install on the home screen](#install-on-the-home-screen) or add [Android Chrome notifications](#phone-notifications-optional-android-chrome) |
 
 > Connects to legacy Telemetry (API 30 or later) on the same computer. To set up without Cockpit, jump to [Ask your agent to set it up](#ask-your-agent-to-set-it-up) or [Enable manually](#enable-manually). On Windows with WSL2, follow [Use Phone access on WSL2](#use-phone-access-on-wsl2).
 

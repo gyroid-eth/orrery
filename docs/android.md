@@ -1,0 +1,65 @@
+# Android アプリで使う
+
+[English](en/android.md) · [README](../README.md) · [ドキュメント索引](README.md) · [スマホで状況を見る](mobile.md)
+
+ORRERY の Android アプリは、[スマホの画面](mobile.md)をそのまま開きます。ブラウザーと違うのは次の 4 つです。
+
+- 画面を消しても、声の会話が続きます。
+- つながらない時に、原因と次にやる事を出します。
+- 返事が要る時に、通知が届きます。
+- 新しい版が出ると、1 度だけ知らせます。自動では入れません。
+
+必要な物は、Android 12 以上のスマホと、[Phone access をオン](mobile.md#cockpitのsettingsからオンにする)にしたパソコンです。通知には Google Play 開発者サービスも要ります。
+
+## 入れる
+
+1. スマホで [最新の版の ORRERY-Android.apk](https://github.com/gyroid-eth/orrery/releases/latest/download/ORRERY-Android.apk) を開き、download します。
+2. download した file を開きます。初めての時は、ブラウザーからアプリを入れてよいかを Android が聞くので、許可します。後で設定から戻せます。
+3. **ORRERY** を開きます。
+
+## つなぐ
+
+画面の案内のとおりに進めます。
+
+1. **Connect to your computer**: Tailscale が無い時は **Get Tailscale**、切れている時は **Open Tailscale** を押します。パソコンと同じ account で sign in します。
+2. **Scan your computer's code**: パソコンの Cockpit で **Settings → Phone** を開くと、設定が済んでいれば **Android app** に QR コードが出ます。**Scan code** で読みます。初めての時は、読み取りの準備に 1 分ほどかかる事があります。**Type the address** で、同じ画面の Address を打つ事もできます。
+3. **Connected**: **Turn on notifications** を押すと、返事が要る時に通知が届きます。後からは、会話の上のベルで変えられます。
+
+別のパソコンにつなぐ時は、アプリの icon を長く押して **Another computer** を選びます。
+
+## つながらない時
+
+| 画面の文 | やる事 |
+| --- | --- |
+| Tailscale is off on this phone | Tailscale をオンにします。画面は自動で先へ進みます |
+| Not in this phone's Tailscale | パソコンと同じ account で Tailscale に sign in し直します |
+| No answer from the computer | パソコンを起こし、そちらの Tailscale がオンかを見ます |
+| Phone access is off | Cockpit の **Settings → Phone** で **Phone access** をオンにします |
+| Another Tailscale account | **Settings → Phone** の Owner と同じ account を使います |
+| The secure connection failed | スマホの日付と、Tailscale の **HTTPS Certificates** を見ます |
+
+## 通知
+
+パソコンの側に、通知の部品が要ります。**Your computer can't send notifications yet** と出た時は、[スマホへ通知する](mobile.md#スマホへ通知するandroid-chrome任意)の最初の 2 段落のとおりに用意してください。
+
+通知は、パソコンから Google を通ってスマホに届きます。中身は暗号化されていて、開けるのはこのスマホだけです。Google に分かるのは、届け先と時刻、大きさ、連絡先（Owner の mail address）です。別の端末で答えても、出ている通知は残ります。
+
+スマホの設定で ORRERY を「強制停止」すると、次に開くまで通知は届きません。
+
+## 新しい版
+
+1 日に 1 度、GitHub に新しい版があるかだけを見ます。スマホやパソコンの事は送りません。**Download** を押し、file を開くと上書きで入ります。設定は残ります。
+
+## 試作の「ORRERY 試作」や、ブラウザーから移る
+
+1. 上の手順でこのアプリを入れて、つなぎます。試作のアプリと並べて使えます。
+2. Chrome で通知をオンにしていた時は、Chrome で会話のベルを開き、**Disable on this phone** を押します。そのままだと同じ通知が 2 つ届きます。
+3. 声の会話と通知を 1 度ずつ確かめてから、「ORRERY 試作」を消します。icon「ORRERY 記録」も一緒に消えます。
+
+## スマホに残る物
+
+残るのは、パソコンの住所と、通知の鍵と宛先です。backup には入りません。会話の文と agent の名前は残しません。通知の欄に出ている物は、消すまで残ります。
+
+## 自分で作る
+
+source は [`app/android/`](../app/android/README.md) にあります。

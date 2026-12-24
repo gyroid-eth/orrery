@@ -1,0 +1,65 @@
+# Use the Android app
+
+[日本語](../android.md) · [README](../../README.en.md) · [Docs index](README.md) · [Read Telemetry on your phone](mobile.md)
+
+The ORRERY app for Android opens the [phone page](mobile.md) as it is. It adds four things to a browser:
+
+- A voice conversation goes on while the screen is off.
+- When it cannot connect, it says why and what to do next.
+- You get a notification when an agent needs your reply.
+- It tells you once when a new version is out. It never installs one by itself.
+
+You need a phone with Android 12 or later, and a computer with [Phone access on](mobile.md#turn-it-on-from-cockpit-settings). Notifications also need Google Play services.
+
+## Install
+
+1. On the phone, open [the newest ORRERY-Android.apk](https://github.com/gyroid-eth/orrery/releases/latest/download/ORRERY-Android.apk) to download it.
+2. Open the downloaded file. The first time, Android asks whether your browser may install apps. Allow it; you can take that back in the phone's settings later.
+3. Open **ORRERY**.
+
+## Connect
+
+The app guides you:
+
+1. **Connect to your computer**: press **Get Tailscale** if it is missing, or **Open Tailscale** if it is off. Sign in with the same account as the computer.
+2. **Scan your computer's code**: in Cockpit on the computer, open **Settings → Phone**. Once the setup is finished, **Android app** shows a QR code. Press **Scan code**. The first scan can take a minute to get ready. You can also press **Type the address** and type the Address shown there.
+3. **Connected**: press **Turn on notifications** to hear when an agent needs your reply. Later, the bell above a conversation changes this.
+
+To use another computer, hold the app's icon and choose **Another computer**.
+
+## When it does not connect
+
+| The screen says | What to do |
+| --- | --- |
+| Tailscale is off on this phone | Turn Tailscale on. The screen goes on by itself |
+| Not in this phone's Tailscale | Sign in to Tailscale with the same account as the computer |
+| No answer from the computer | Wake the computer, and check that Tailscale is on there |
+| Phone access is off | In Cockpit, turn on **Settings → Phone → Phone access** |
+| Another Tailscale account | Use the account shown as Owner in **Settings → Phone** |
+| The secure connection failed | Check the phone's date, and **HTTPS Certificates** in Tailscale |
+
+## Notifications
+
+The computer needs its notification part. If the app says **Your computer can't send notifications yet**, follow the first two paragraphs of [Phone notifications](mobile.md#phone-notifications-optional-android-chrome).
+
+Notifications go from the computer through Google to the phone. They are encrypted, and only this phone can open them. Google sees where and when they go, how large they are, and the contact address (the Owner's email). A notification stays on the phone when you answer on another device.
+
+After you "Force stop" ORRERY in the phone's settings, notifications wait until you open it again.
+
+## New versions
+
+Once a day the app looks on GitHub for a newer version, and sends nothing about your phone or computer. Press **Download** and open the file to update. Your settings stay.
+
+## Move from the trial app or a browser
+
+1. Install and connect this app as above. It works next to the trial app.
+2. If you had notifications on in Chrome, open the bell of a conversation in Chrome and press **Disable on this phone**. Otherwise each notification comes twice.
+3. Try one voice conversation and one notification, then uninstall the trial app. Its second icon goes with it.
+
+## What stays on the phone
+
+The computer's address, and the keys and address for notifications. They are not part of a backup. The app keeps no conversation text and no agent names. Notifications already shown stay until you clear them.
+
+## Build it yourself
+
+The source is in [`app/android/`](../../app/android/README.md).
