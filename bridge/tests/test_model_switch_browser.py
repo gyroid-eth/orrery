@@ -102,6 +102,27 @@ def test_picker_leaves_the_new_agent_draft_alone(page):
     assert js("spawnTask.value==='A new agent task'&&!spawnOverlay.classList.contains('spawn-switching')")
 
 
+def test_picker_starts_on_the_current_model_and_use_stays_in_place(page):
+    js, wait = page
+    js("""const row=(id,more)=>({id,display_name:id,efforts:['low','high'],...more}),harness=id=>[{id,available:true,default:true}];
+      window.fetch=(real=>async(url,...args)=>String(url)!=='/telemetry/spawn-catalog'?real(url,...args):new Response(JSON.stringify({dirs:[],
+        naming:{adjectives:[],scientists:[],taken:[]},providers:[
+        {id:'claude',label:'Claude',models:[row('claude-opus-5-6',{default:true}),row('claude-haiku-5-5')].map(m=>({...m,harnesses:harness('claude-code')}))},
+        {id:'codex',label:'Codex',models:[...Array(9)].map((_,i)=>row('gpt-6.'+i,{default:!i,harnesses:harness('codex-cli')}))},
+        {id:'epyc',label:'EPYC',dynamic_models:true,locality:'local',models:[row('model-one',{url_index:0,url_key:'a'.repeat(64),harnesses:harness('dsh')})]}]})))(window.fetch);
+      Object.assign(currentAgentNamed(activeSession()),{history_session_id:'fixture-history',provider:'anthropic',model_id:'claude-haiku-5-5'});
+      openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+    wait("selModel")
+    assert js("selModel") == "claude-haiku-5-5"
+    js("window.useTop=()=>Math.round(document.getElementById('spawnSwitchUse').getBoundingClientRect().top)")
+    seen = []
+    for family in ("claude", "codex", "local", "claude"):
+        js(f"document.querySelector('#providerTabs [data-family={family}]').click();0")
+        seen.append(js("[selFamily,selModel,useTop()]"))
+    assert [item[:2] for item in seen] == [["claude", "claude-haiku-5-5"], ["codex", "gpt-6.0"], ["local", "model-one"], ["claude", "claude-haiku-5-5"]]
+    assert len({item[2] for item in seen}) == 1, seen
+
+
 @pytest.mark.parametrize("cockpit", ["reply-demo"], indirect=True)
 def test_boundary_names_both_models_and_demo_masks_them(cockpit):  # noqa: F811
     js, wait, _ = prepare(cockpit, "codex")
