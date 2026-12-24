@@ -328,6 +328,7 @@ def test_agy_spinner_retry_matches_the_entire_wrapped_draft_after_history():
     before = submission.agy_spinner_screen(rows, rows, 6, text=text)
     rows[2] = '⣷ Generating...'
     assert before is not None and before == submission.agy_spinner_screen(rows, rows, 6, text=text)
+    assert submission.agy_spinner_screen(rows, rows, 6, text=text + ' ') == before
     assert submission.agy_spinner_screen(rows, rows, 6, text=text + '!') is None
     assert submission.agy_spinner_screen(rows, rows, 6, text=text.replace(' Sample', '\nSample')) is None
 
@@ -2385,6 +2386,7 @@ def test_agy_queue_with_mode_footer(tip):
     tail = [rule, 'auto · Test · high']
     rows = ['⣯ Working...', *tip, '▸ Check this (alt+m to send immediately)', rule]
     assert submission.queued_prompt('agy', rows, tail) == 'Check this'
+    assert submission.queued_prompt('agy', [row.replace('this', 'this ') for row in rows], tail) == 'Check this'
     assert submission.queued_prompt('agy', rows[:-1], tail) is None
     assert submission.queued_prompt('agy', [*rows[:-2], '▸ First', *rows[-2:]], tail) is None
     assert submission.queued_prompt('agy', rows, [rule, 'Unrelated']) is None

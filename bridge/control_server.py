@@ -1971,6 +1971,12 @@ class TmuxControlBridge:
         native = mode in submission.QUEUE_MODES
         if mode is not None and (not (steer or native) or not submission.plain_steer_text(text)):
             return outcome('refused', 'invalid-steer-input')
+        one_line = submission.plain_steer_text(text)
+        # A last word such as @name or :smile can open a completion that takes
+        # Enter and rewrites the prompt. A space ends it.
+        if (text and mode in (None, 'queue') and not text.lstrip().startswith(('/', '$', '!'))
+                and set('@$:\\') & set(re.split(r'\s', text)[-1])):
+            text += ' '
         target = self.config.tmux_bin
         ordinary_deadline = deadline is None
         if ordinary_deadline:
@@ -2092,7 +2098,7 @@ class TmuxControlBridge:
             return (not steer and bool(text) and view is not None
                     and view.editor == 'agy' and view.has_output_generation
                     and (view.running or (view.agy_queued_spinner and mobile_admission is None
-                                          and mode is None and submission.plain_steer_text(text))))
+                                          and mode is None and one_line)))
 
         async def capture_with_metadata(*, preserve_spaces=False):
             nonlocal last_view, last_input_state
@@ -2365,7 +2371,7 @@ class TmuxControlBridge:
 
         def repeated_redraws(view, lines):
             return (mobile_admission is None and mode is None and not view.selected
-                    and submission.AGY_SPINNER_NORMALIZED in lines and submission.plain_steer_text(text))
+                    and submission.AGY_SPINNER_NORMALIZED in lines and one_line)
 
         async def finish_submit_key(view, lines, observation):
             nonlocal enter_attempted

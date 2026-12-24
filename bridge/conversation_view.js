@@ -800,7 +800,8 @@
       const [{receipt,text}]=matches;
       return {receipt,event:{...event,kind:'text',text,mail:[{...mail,body:body.slice(0,-text.length).trimEnd()}],queued_notice:undefined}};
     }
-    const lineText=text=>text.replace(/\r\n?/g,'\n');
+    // A send can end with an added space that the agent's record may keep.
+    const lineText=text=>text.replace(/\r\n?/g,'\n').replace(/ +(\n|$)/g,'$1');
     const distinctPlain=body=>body.replace(/\s/gu,'').length>=8;
     function coalescingText(event){
       if(event.role!=='user'||event.kind!=='text'||event.truncated||event.queued_notice||event.mail?.length

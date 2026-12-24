@@ -330,11 +330,12 @@ assert.equal(pendingEl.children.length, 0);
 """)
 
 
-def test_plain_coalesced_record_confirms_two_consecutive_antigravity_sends():
-    run_reader("""
+@pytest.mark.parametrize("end", ["", " "])
+def test_plain_coalesced_record_confirms_two_consecutive_antigravity_sends(end):
+    run_reader(f"const end = {end!r};" + """
 send('first', 'This is the first message', 20);
 send('second', 'This is the follow-up', 100);
-record('E1', 'This is the first message\\nThis is the follow-up', 150);
+record('E1', 'This is the first message' + end + '\\nThis is the follow-up' + end, 150);
 assert.equal(pendingEl.children.length, 0);
 """)
 

@@ -325,7 +325,7 @@ def queued_prompt(editor, above, tail):
         if (len(rows) > 1 and AGY_SPINNER.fullmatch(rows[-2])
                 and rows[-1].startswith('▸ ') and rows[-1].endswith(hint)
                 and (mode_footer or any(row.startswith(CLAUDE_QUEUE_HINT) for row in tail[1:]))):
-            text = rows[-1][2:-len(hint)]
+            text = rows[-1][2:-len(hint)].rstrip()
             if not text.endswith(('…', '...')):
                 return text
         return None
@@ -1264,7 +1264,7 @@ def agy_spinner_screen(lines, aligned, cursor, *, text=None, has_question_screen
         if all(row.startswith('  ') and row.strip() for row in rows[1:]):
             parts = [rows[0], *(row[2:] for row in rows[1:])]
             # Only a wrap boundary can consume a space, independently on each row.
-            if re.fullmatch(' ?'.join(map(re.escape, parts)), '> ' + text):
+            if re.fullmatch(' ?'.join(map(re.escape, parts)), '> ' + text.rstrip()):
                 starts = starts[-1:]
     if len(starts) != 1 or starts[0] == 0:
         return None
