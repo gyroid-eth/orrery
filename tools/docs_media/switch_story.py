@@ -32,8 +32,9 @@ STORIES = {
 class Switch:
     """One agent's conversation: `answer` finishes the table, a switch ends the old part and the new model replies."""
 
-    def __init__(self, language, rows, *, answered=False):
+    def __init__(self, language, rows, *, answered=False, opening=1.3, thinking=.9):
         self.story, self.rows, self.reply_at = STORIES[language], rows, None
+        self.opening, self.thinking = opening, thinking
         begin = time.time() - 240
         self.old = [self.line("ask", "user", self.story["ask"], begin),
                     self.line("plan", "assistant", self.story["plan"], begin + 20, OLD)]
@@ -88,6 +89,8 @@ class Switch:
                     before="past.1." if self.new and not after else None)
 
     def phone_page(self, agent, token):
+        if self.starting:
+            return dict(ok=False, error="history_unconfirmed")
         events = self.past() if token else self.latest()
         return dict(ok=True, agent=agent, provider="codex" if self.new else "claude", limited=False, tail_only=False,
                     events=events, older="a" * 32 if self.new and not token else None)
@@ -106,8 +109,8 @@ class Switch:
                            history_session_id="fixture-after-switch")
             if "harness" in row:
                 row["harness"] = "codex"
-        await asyncio.sleep(1.3)
+        await asyncio.sleep(self.opening)
         self.starting = False
         self.new.append(self.line("next", "user", value.get("message") or self.story["next"]))
-        self.reply_at = time.time() + .9
+        self.reply_at = time.time() + self.thinking
         return dict(ok=True, changes=[])

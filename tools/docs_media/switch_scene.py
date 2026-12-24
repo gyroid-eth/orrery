@@ -184,7 +184,11 @@ def save_switch_phone(camera, destination, url, language):
     film.drain(.3)
     film.tap("#terminal-review")
     film.until(f"{SAY}.includes('Switching to')")
-    film.until(f"!{SAY}")
+    film.drain(1.6)
+    # The line between the models comes first, then the reply below it.
+    film.leave_out(lambda: (film.until(f"!{SAY}", 15), film.js("void OrreryMobileAgents.refresh()"),
+                            film.until("document.querySelector('.conversation-switched')", 20)))
+    film.drain(1.2)
     film.leave_out(lambda: says(film, "#conversation *", story["reply"].split("\n")[0], 20))
     film.js("void OrreryMobileAgents.refresh()")
     film.until(f"document.querySelector('.reader-summary').textContent.includes('{NEW}')")

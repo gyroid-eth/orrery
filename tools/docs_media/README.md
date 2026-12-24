@@ -175,9 +175,10 @@ python3 tools/docs_media/refresh.py \
 The pages are the real cockpit and phone page. The conversation and the switch in `switch_story.py`
 are made up and follow the order of a real one: the agent closes, the list shows the new model, then
 a new record begins and the earlier conversation is a page of its own. No agent starts. The switch
-takes about two seconds here and the wait for the reply is left out, so say in the text beside the
+takes about two seconds here, or seven on the phone, which reads the record every five seconds and has
+to see it closed once. The longer waits are left out, so say in the text beside the
 clip that the wait is shortened.
 
 Review the moment of the change: the earlier table must stay in view, the line between the models
-must name both, and the first and last close views must differ only in the model. A clip over 3 MB
+must name both, Japanese table text must not turn into boxes (Chrome needs a Japanese font), and the first and last close views must differ only in the model. A clip over 3 MB
 gets fewer frames, then fewer colors, then a smaller picture.

@@ -1697,7 +1697,8 @@ if args.switch:
     from dashboard.mobile_spawn import MobileSpawn
     phone_agents[0].update(harness="claude", computer_use="off", computer_use_source="launch",
                            browser_use=False, browser_use_source="launch")
-    phone_switch = Switch(args.switch, phone_agents[:1], answered=True)
+    # The phone reads the record every five seconds and has to see it closed once, as in a real switch.
+    phone_switch = Switch(args.switch, phone_agents[:1], answered=True, opening=6.5, thinking=4)
     # The phone lists only models with a known way to start them.
     phone_catalog = MobileSpawn(lambda: dict(catalog, providers=[
         {"harnesses": [dict(id=row["program"], label=row["label"], available=True, default=True)], **row}
