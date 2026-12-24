@@ -261,7 +261,8 @@ public class Main extends Activity {
     private void enabled(String result) {
         if (setup != null) setup.note(switch (result) {
             case "on" -> "Notifications are on. The bell in a conversation changes them.";
-            case "unavailable" -> "Your computer can’t send notifications yet. The guide says how to add them.";
+            case "preparing" -> "Your computer is getting notifications ready. This takes a moment…";
+            case "unavailable" -> "Notifications aren’t ready on your computer. Check its internet connection, then turn Phone access off and on in Cockpit.";
             case "empty" -> "No agent is running yet. Later, tap the bell in a conversation.";
             default -> "That didn’t work. Later, tap the bell in a conversation.";
         });

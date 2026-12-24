@@ -21,7 +21,13 @@ async function post(what,value){
 }
 /* "Turn on notifications" of the first screen: questions and approvals of every agent. The bell has the rest. */
 async function enable(){
- if(!(await post('')).available)return 'unavailable';
+ let now=await post('');
+ // The computer may still be fetching its notification part, and then its reader restarts once.
+ for(let i=0;i<90&&now.reason==='push_preparing';i++){
+  if(!i)call('enabled','preparing');
+  await new Promise(r=>setTimeout(r,2000));now=await post('').catch(()=>now);
+ }
+ if(!now.available)return 'unavailable';
  let agent;
  for(let i=0;i<40&&!agent;i++){agent=window.OrreryMobileIdentity?.roster()?.find(a=>!a.retired&&!a.isRemote)?.name;if(!agent)await new Promise(r=>setTimeout(r,500));}
  if(!agent)return 'empty';

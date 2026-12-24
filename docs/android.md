@@ -40,7 +40,7 @@ ORRERY の Android アプリは、[スマホの画面](mobile.md)をそのまま
 
 ## 通知
 
-パソコンの側に、通知の部品が要ります。**Your computer can't send notifications yet** と出た時は、[スマホへ通知する](mobile.md#スマホへ通知するandroid-chrome任意)の最初の 2 段落のとおりに用意してください。
+パソコンで Phone access をオンにすると、通知の部品も一緒に入ります。**Notifications aren’t ready on your computer** と出た時は、パソコンの ORRERY を新しくし、ネットにつながっているかを見て、Cockpit の **Settings → Phone** で **Phone access** を切って入れ直してください。
 
 通知は、パソコンから Google を通ってスマホに届きます。中身は暗号化されていて、開けるのはこのスマホだけです。Google に分かるのは、届け先と時刻、大きさ、連絡先（Owner の mail address）です。別の端末で答えても、出ている通知は残ります。
 

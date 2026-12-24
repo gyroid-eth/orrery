@@ -40,7 +40,7 @@ To use another computer, hold the app's icon and choose **Another computer**.
 
 ## Notifications
 
-The computer needs its notification part. If the app says **Your computer can't send notifications yet**, follow the first two paragraphs of [Phone notifications](mobile.md#phone-notifications-optional-android-chrome).
+Turning on Phone access also adds the notification part to the computer. If the app says **Notifications aren’t ready on your computer**, update ORRERY there, check its internet connection, then turn **Settings → Phone → Phone access** off and on in Cockpit.
 
 Notifications go from the computer through Google to the phone. They are encrypted, and only this phone can open them. Google sees where and when they go, how large they are, and the contact address (the Owner's email). A notification stays on the phone when you answer on another device.
 
