@@ -62,6 +62,25 @@ def test_a_peer_stickers_file(cockpit):  # noqa: F811
         ask(True, "row.file.label='plan.md';preview=()=>Response.json({ok:true,kind:'text',label:'plan.md',text:'# Next step\\n\\n- One\\n- Two'})")
         Path(SHOT, 'peer-file.png').write_bytes(base64.b64decode(cockpit[2].call('Page.captureScreenshot')['data']))
 
+    # Two presses: the file of the last one stays, also when the first is slower to arrive.
+    assert js("""(async()=>{
+      const file=text=>Response.json({ok:true,kind:'text',label:text,text:'# '+text});
+      let slow;row.file.label='slow.md';preview=()=>new Promise(done=>slow=()=>done(file('Slow')));
+      const first=ask(true);while(!slow)await new Promise(done=>setTimeout(done,5));
+      row.file.label='last.md';preview=()=>file('Last');
+      const last=await ask(true);windowEvents.length=0;slow();
+      return [last.status,(await first).status,windowEvents,
+        document.querySelector('.mail-file-panel .conversation-preview-markdown h1').textContent,
+        document.querySelector('.mail-file-panel .conversation-preview-title').textContent];
+    })()""") == ['opened', 'opened', [], 'Last', 'last.md']
+    # A failure of this page does not blame the other computer.
+    assert js("""(async()=>{
+      preview=()=>Response.json({ok:true,kind:'text',label:'plan.md',text:'Plan'});
+      const real=loadCockpitMarkdown;loadCockpitMarkdown=async()=>{throw Error('fixture')};
+      try{return await ask(true);}finally{loadCockpitMarkdown=real;}
+    })()""") == {'status': 'failed', 'reason': 'Couldn’t open the file'}
+    assert ask(True, "preview=()=>{throw new TypeError('offline')}") == {'status': 'failed', 'reason': 'Computer offline'}
+
     for code, reason in [('preview_not_found', 'File not found'), ('preview_too_large', 'File too large'),
                          ('preview_not_text', 'Can’t preview this file type'),
                          ('preview_expired', 'No longer available'), ('other', 'Couldn’t open the file')]:

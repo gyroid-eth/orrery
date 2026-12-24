@@ -18235,15 +18235,19 @@ const STICKER_FILE_REASONS={peer_relay_unavailable:'Computer offline',mobile_rel
   preview_not_found:'File not found',preview_too_large:'File too large',preview_text_too_large:'File too large',
   preview_type_denied:'Can’t preview this file type',preview_not_text:'Can’t preview this file type',
   preview_expired:'No longer available'};
+let stickerFilePress=0;
 async function peerStickerFile({attachment,peerSender,open}){
+  const press=open?++stickerFilePress:0,isCurrent=()=>press===stickerFilePress;
   const [name,label]=peerSender.split('@'),revision=/"revision":([0-9]{1,18})\b/.exec(attachment)?.[1];
   const origin=/"origin_instance":"([A-Za-z0-9_-]+)"/.exec(attachment)?.[1];
   const none=code=>({status:open?'failed':'none',reason:STICKER_FILE_REASONS[code]||'Couldn’t open the file'});
   if(!label||!revision||!origin)return none();
   const get=async(path,wait)=>{
-    const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(label.toLowerCase())+'/view/'+path,
-      {cache:'no-store',signal:AbortSignal.timeout(wait)});
-    return {...await response.json(),found:response.ok};
+    try{
+      const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(label.toLowerCase())+'/view/'+path,
+        {cache:'no-store',signal:AbortSignal.timeout(wait)});
+      return {...await response.json(),found:response.ok};
+    }catch{return {error:'peer_relay_unavailable'};}
   };
   try{
     const page=await get('stickers?before='+(BigInt(revision)+1n),9000);
@@ -18260,10 +18264,11 @@ async function peerStickerFile({attachment,peerSender,open}){
     if(data.ok!==true)return none(data.error);
     if(!['image','text'].includes(data.kind))return none('preview_type_denied'); // As on the phone.
     if(data.kind==='image')data.mime||='image/png';
-    await openStickerFilePreview(file.label,data);
-    await showPeerReaderWindow();
+    // A slow file must not cover the one pressed after it.
+    await openStickerFilePreview(file.label,data,isCurrent);
+    if(isCurrent())await showPeerReaderWindow();
     return {status:'opened'};
-  }catch{return open?none('peer_relay_unavailable'):{status:'offline'};}
+  }catch{return none();}
 }
 async function macPeerStickerReply(p){
   const record=stickerRecords.get(p.requestId);
@@ -20081,9 +20086,9 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
       const data=await source.mailPathPreview(path,{signal:options.signal});
       await show({path,label:data.label||path.split('/').pop()},data,{...options,source});
     },
-    async openStickerFilePreview(label,data){
+    async openStickerFilePreview(label,data,isCurrent){
       await loadCockpitMarkdown();
-      await show({sticker:data.truncated?'Showing the start of the file.':'',label},data,{source:new OrreryConversationSource.Source()});
+      await show({sticker:data.truncated?'Showing the start of the file.':'',label},data,{isCurrent,source:new OrreryConversationSource.Source()});
     },
   };
 })();

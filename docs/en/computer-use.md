@@ -179,7 +179,7 @@ When an agent needs a decision, it sends a desktop sticker so you can answer on 
 - **Automatic**: When an agent without a parent stays on a confirmation screen for four minutes or more, ORRERY shows one sticker ([notices for human input](dashboard.md#status-alerts-and-actions)). Replying to it does not approve anything.
 - **Mac**: In addition to `send_sticker`, local agents can also send stickers with the bundled `orrery-annotate stickers` command.
 
-Stickers delivered directly by Peer Mail show the sender as agent@computer (plus “via Peer Mail” on Mac). The question stays in Reader on the sending computer. On both Mac and Windows, these stickers disable local Reader and file actions so they cannot select a local agent with the same name.
+Stickers delivered directly by Peer Mail show the sender as agent@computer (plus “via Peer Mail” on Mac). The question stays in Reader on the sending computer. `Reader ↗` opens the conversation on that computer, and the file name beside it opens an attached image or document in the cockpit preview. Attachments open only while the sticker is unanswered, the sending computer is joined with full access and phone access is on there.
 
 On Mac, a local agent with an existing `AGENT_NAME` can group 1–8 questions in one `stickers` command. Omit `x`, `y` and `marks`. Each card takes the height of its wrapped text.
 
