@@ -809,7 +809,7 @@ class InputCoordinator:
                         if want_history:fields_['history']=bool((history_size or 0)>0)
                         if sized:fields_['alternate']=bool(alternate)
                         value=self._reply(**fields_)
-                        row['question']=None
+                        shown,row['question']=row.get('question'),None
                         if self.approval_for and (question_candidate(text) or dsh_approval_candidate(text)):
                             owner=row.setdefault('question_owner',object())
                             refreshed = row['question_refresh'] = asyncio.Event()
@@ -818,6 +818,9 @@ class InputCoordinator:
                             finally:
                                 row.pop('question_refresh', None)
                                 refreshed.set()
+                            if (question.get('state') in ('terminal','unavailable') and not question.get('kind')
+                                    and shown and shown['kind']=='question'):
+                                question=shown  # Half drawn. The answer is still checked against the live screen.
                             if question.get('state')=='ready' and question.get('kind')=='question':
                                 row['question']=question
                                 value['question']={k:question[k] for k in

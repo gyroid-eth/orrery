@@ -92,7 +92,7 @@ def test_an_answer_never_goes_to_the_question_that_replaced_it(asked):
 
 @pytest.mark.parametrize('asked', list(QUESTIONS), indirect=True)
 def test_a_half_drawn_question_during_the_check_does_not_lose_the_answer(asked, monkeypatch):
-    """The check can read a frame without the choices. The question then gets a new token."""
+    """The check can read a frame without the choices. The question keeps its token."""
     js, wait, pane, gate, answers, screen, harness, send = asked
     old, capture, partial = js('approvalTrace.at(-1).token'), ApprovalCoordinator._capture, []
 
@@ -108,7 +108,7 @@ def test_a_half_drawn_question_during_the_check_does_not_lose_the_answer(asked, 
     gate.set()
     wait("promptInput.value===''||document.querySelector('.toast.on.error')!==null")
     assert partial and answers == [('Which report?', OTHER[harness], 'my own words')]
-    assert js('approvalTrace.findLast(m=>m.token).token') != old
+    assert js('approvalTrace.findLast(m=>m.token).token') == old
 
 
 @pytest.mark.parametrize('asked', ['claude'], indirect=True)
@@ -121,7 +121,7 @@ def test_a_redraw_the_browser_has_not_seen_is_checked_before_sending(asked, swap
         snapshot = await capture(self, pane)
         if swapped:
             snapshot['text'] = snapshot['text'].replace('Which report?', 'Which place?')
-        elif not changed:
+        elif len(changed) < 2:
             changed.append(True)
             snapshot['text'] = 'Would you like to run'
         return snapshot

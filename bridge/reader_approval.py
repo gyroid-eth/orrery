@@ -700,6 +700,7 @@ class ApprovalCoordinator:
         if parsed is None:
             parsed, failed = await self._permission(pane, snapshot)
         digest = self._digest(snapshot, parsed)
+        shown = row
         if row is None or row['digest'] != digest:
             row = dict(digest=digest, snapshot=snapshot, used=False, result=None)
             self.screens[pane] = row
@@ -720,6 +721,10 @@ class ApprovalCoordinator:
             candidate = re.search(r'Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads', text)
             candidate = candidate or question_candidate(text)
             if candidate:
+                # A half-drawn screen neither closes nor replaces the question.
+                # Its token stays; every answer reads the live screen again.
+                if shown and not shown['used'] and shown.get('parsed', {}).get('kind') == 'question':
+                    self.screens[pane] = shown
                 command = snapshot['command']
                 harness = snapshot.get('harness') or command
                 return dict(state='terminal', message='Approval needs terminal review',
@@ -987,6 +992,10 @@ class ApprovalCoordinator:
                         return dict(state='unavailable', message='Pane unavailable')
                     snapshot = await self._capture(pane)
                     parsed = self._parse(snapshot)
+                    if parsed is None and original['kind'] == 'question':
+                        await asyncio.sleep(.1)  # Perhaps half drawn: read once more.
+                        snapshot = await self._capture(pane)
+                        parsed = self._parse(snapshot)
                     if parsed is None:
                         parsed, _ = await self._permission(pane, snapshot)
                     if self._digest(snapshot, parsed) != row['digest']:
