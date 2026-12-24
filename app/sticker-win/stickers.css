@@ -74,6 +74,10 @@ body {
   cursor: pointer;
 }
 
+.sticker-header.is-compact.is-dragging {
+  cursor: grabbing;
+}
+
 .sticker-grip {
   position: absolute;
   left: 14px;

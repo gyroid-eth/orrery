@@ -1291,6 +1291,8 @@
     emit({ type: 'gather' });
   }
 
+  let pressedTab = false; // The last press in the header began on the folded tab.
+
   function attachHeaderInteractions(headerEl) {
     let down = null;
     let startHeader = null;
@@ -1299,7 +1301,9 @@
 
     headerEl.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      if (e.target.closest('button')) return;
+      pressedTab = state.folded;
+      // Folded, the whole tab is one button and one handle.
+      if (!state.folded && e.target.closest('button')) return;
       down = { x: e.screenX, y: e.screenY };
       lastClient = { x: e.screenX, y: e.screenY };
       startHeader = { ...state.headerPos };
@@ -1313,16 +1317,14 @@
       const dy = e.screenY - down.y;
       if (!moving && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
         moving = true;
-        if (!state.folded) {
-          headerEl.classList.add('is-dragging');
-          emit({ type: 'drag_state', kind: 'header', dragging: true });
-        }
+        headerEl.classList.add('is-dragging');
+        emit({ type: 'drag_state', kind: 'header', dragging: true });
       }
-      if (!moving || state.folded) return;
+      if (!moving) return;
       const stepDx = e.screenX - lastClient.x;
       const stepDy = e.screenY - lastClient.y;
       lastClient = { x: e.screenX, y: e.screenY };
-      if (workArea()) {
+      if (workArea() && !state.folded) {
         arrangeStack({ x: startHeader.x + dx, y: startHeader.y + dy });
         applyPositionsToDom();
       } else {
@@ -1338,13 +1340,11 @@
       headerEl.classList.remove('is-dragging');
       try { headerEl.releasePointerCapture(e.pointerId); } catch (_) {}
       if (wasMoving) {
-        if (!state.folded) {
-          emit({ type: 'drag_state', kind: 'header', dragging: false });
-          if (workArea()) {
-            emitLayoutIfChanged();
-          } else {
-            emit({ type: 'move_window', dx: 0, dy: 0, ended: true });
-          }
+        emit({ type: 'drag_state', kind: 'header', dragging: false });
+        if (workArea() && !state.folded) {
+          emitLayoutIfChanged();
+        } else {
+          emit({ type: 'move_window', dx: 0, dy: 0, ended: true });
         }
       } else {
         if (state.folded) toggleFold();
@@ -1625,6 +1625,7 @@
     const foldBtn = headerEl.querySelector('.sticker-fold-btn');
     foldBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (pressedTab && e.detail) return; // The header already took this press.
       toggleFold();
     });
     attachHeaderInteractions(headerEl);

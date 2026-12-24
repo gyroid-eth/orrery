@@ -438,3 +438,50 @@ def test_native_dismiss_waits_for_durable_removal(cockpit):
     js("S.setReplyStatus('b','unknown');S.setReplyStatus('b','accepted')")
     wait("S.getSnapshot().orderedIds.length===0")
     assert js("removals.length") == 2
+
+
+def test_a_folded_stack_is_dragged_or_opened_from_anywhere_on_it(cockpit):
+    js, _, client, *_ = cockpit
+    js("document.body.innerHTML='<div id=sticker-root></div>'")
+    js("document.head.insertAdjacentHTML('beforeend','<style>'+%s+'</style>')"
+       % json.dumps((BRIDGE.parent / "app/sticker-win/stickers.css").read_text(encoding="utf-8")))
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    js("""window.sent=[];OrreryStickers.onEvent=event=>sent.push(event);
+      OrreryStickers.render({oneList:true,items:[{id:'a',agent:'Example',text:'Start?'}]});
+      window.folded=()=>document.querySelector('.sticker-header').classList.contains('is-compact');
+      window.at=name=>{const r=document.querySelector(name).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]};""")
+
+    def mouse(kind, x, y):
+        client.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left",
+                    buttons=int(kind != "mouseReleased"), clickCount=1)
+
+    def drag(name, *steps):
+        x, y = js("at(%s)" % json.dumps(name))
+        js("sent.length=0")
+        mouse("mousePressed", x, y)
+        for dx, dy in steps:
+            mouse("mouseMoved", x + dx, y + dy)
+        dx, dy = steps[-1] if steps else (0, 0)
+        mouse("mouseReleased", x + dx, y + dy)
+        js("new Promise(done=>setTimeout(done,60))")
+        return js("sent.filter(event=>event.type==='move_window').reduce((sum,e)=>[sum[0]+e.dx,sum[1]+e.dy],[0,0])")
+
+    icon, number = ".sticker-fold-btn", ".sticker-header-title"
+    drag(icon)
+    assert js("folded()") is True
+    for name in (icon, number):
+        assert drag(name, (20, 10), (60, 30)) == [60, 30], name
+        assert js("folded()") is True and js("sent.at(-1)") == {"type": "move_window", "dx": 0, "dy": 0, "ended": True}
+        # A press that hardly moves opens it, once, and the button folds it again.
+        assert drag(name, (2, 2)) == [0, 0]
+        assert js("folded()") is False and js("sent.filter(e=>e.type==='fold').length") == 1
+        drag(icon)
+        assert js("folded()") is True
+    # The keyboard presses the button itself.
+    js("document.querySelector('.sticker-fold-btn').click()")
+    assert js("folded()") is False
+    # Without a mask Demo keeps it folded. It still moves.
+    js("OrreryStickers.applyDemo({active:true,blocked:true})")
+    assert js("folded()") is True and drag(icon, (20, 10), (60, 30)) == [60, 30]
+    drag(icon)
+    assert js("folded()") is True
