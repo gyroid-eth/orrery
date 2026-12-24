@@ -177,9 +177,10 @@
   }
 
   // A detail that ends with "Pick one: A | B" or "Pick any: A | B" offers 2 to 6 answers. Anything else stays text.
+  // No space is needed after a sentence, but "Toothpick one:" and a quoted form stay text.
   // Same as the phone's stickers.js and StickerCard.choices: bridge/tests/fixtures/sticker_choices.json.
   function choices(detail) {
-    const m = /^(?:(.*)\s)?Pick (one|any):\s*(\S.*)$/i.exec(detail || '');
+    const m = /^(.*[^A-Za-z0-9_\/`"'“‘「『（(\[\-])?Pick (one|any)[:：]\s*(\S.*)$/i.exec(detail || '');
     const list = m ? m[3].split(/[|｜]/).map((x) => x.trim()) : [];
     if (list.length < 2 || list.length > 6 || /…$/.test(detail) || list.includes('') || new Set(list).size < list.length) return null;
     return { many: m[2].toLowerCase() === 'any', list, before: (m[1] || '').trim() };
