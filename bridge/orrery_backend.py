@@ -69,7 +69,8 @@ from usage_probe import (
     provider_from_quota_payload,
 )
 from conversation_history import (HistoryUnavailable, UnchangedPolls, bound_agent, bound_signature, conversation_binding, open_reader)
-from conversation_mail import received as recorded_mail
+from conversation_readers import provider as provider_of
+import past_conversations
 from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path, media_signature, open_file
 from conversation_document_media import MEDIA_MIME, media_header_matches
 from conversation_markdown_images import IMAGE_EXT, may_have_image_targets
@@ -377,7 +378,7 @@ def peer_relay_timeout(method: str, tail: str) -> int:
         return 5
     return (
         PEER_RELAY_SPAWN_TIMEOUT_SECONDS
-        if method == "POST" and tail == "view/spawn"
+        if method == "POST" and tail in {"view/spawn", "view/terminal/session"}
         else PEER_RELAY_TIMEOUT_SECONDS
     )
 
@@ -3366,6 +3367,10 @@ async def conversation_same_session(name, cursor, polls, stats):
 
 async def conversation_full_read(request, name, query, cursor, limit, polls, stats, bound_row):
     """One dashboard-checked read: (reply body, no new content for this session)."""
+    if (query.get('before') or '').startswith('past.'):
+        row=await bound_row()
+        page=await asyncio.to_thread(past_conversations.older_page,row.get('past_conversations',[]),query['before'],limit)
+        return dict(page,events=[past_conversations.recorded(event) for event in page['events']],provider=provider_of(row)),False
     # A binding the dashboard confirmed after a read within REVALIDATE
     # seconds stands in for the check before this read. The check after the
     # read is never skipped, and nothing read is published before it passes;
@@ -3441,8 +3446,9 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
     if polls is not None:
         polls.remember_row(name,current,inode,checked)
         polls.remember(name,current,result,signature,checked,digest,provider=provider,fingerprint=fingerprint)
-    for index,event in enumerate(result['events']):
-        event=recorded_mail(event);result['events'][index]=event
+    result['events']=[past_conversations.recorded(event) for event in result['events']]
+    if cursor is None and not result.get('has_older') and not result.get('limited') and current.get('past_conversations'):
+        result.update(has_older=True,before=f"past.{current['past_conversations'][-1]['id']}.")  # Held on another provider.
     empty=(cursor is not None and query.get('before') is None and not result['events'] and not result.get('queue_events')
            and not result.get('has_newer'))
     return dict(result,provider=provider),empty

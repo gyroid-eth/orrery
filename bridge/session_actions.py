@@ -10,6 +10,9 @@ import time
 
 from aiohttp import ClientConnectorError, ClientError, ClientTimeout, web
 
+import past_conversations
+from conversation_readers import HistoryUnavailable
+
 APPROVAL = ("workspace-write", "auto-review", "danger-full-access")
 COMPUTER = ("off", "view", "control")
 BROWSER = ("off", "temporary", "personal", "ego")
@@ -25,6 +28,7 @@ TARGET = (*CONVERSATION, "created", "running", "category", "program", "session_a
           "computer_use", "browser_use", "browser_mode", "permission_batch", "approval_mode")
 WAIT_SECONDS = 30
 WAIT_STEP = 1.5
+SWITCH_CLOSE_SECONDS = 60
 LAUNCH_PROOF_API = 60
 EGO_PERMISSION_API = 84
 EGO_UPDATE = "Update Telemetry to API 84 or later to switch to ego lite"
@@ -55,6 +59,15 @@ def message(value):
     return " ".join(value.split())[:500] if isinstance(value, str) else ""
 
 
+SWITCH = {"provider", "harness", "model", "effort", "url_index", "url_key", "dsh_approval_mode"}
+
+
+def valid_switch(value):
+    return (isinstance(value, dict) and set(value) <= SWITCH | {"message", "check_only"}
+            and all(isinstance(value.get(key), str) and value[key] for key in ("provider", "model"))
+            and isinstance(value.get("message", ""), str) and type(value.get("check_only", False)) is bool)
+
+
 EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
 
 
@@ -63,6 +76,8 @@ def valid_action(action, value):
         return value is None
     if action == "effort":
         return value is None or (isinstance(value, str) and EFFORT.fullmatch(value) is not None)
+    if action == "switch":
+        return valid_switch(value)
     if action == "approval_mode":
         return value in APPROVAL
     if action == "computer_use":
@@ -188,11 +203,13 @@ class SessionActions:
         self._forwarded_changes = Counter()
         self.restart_ids = {}
         self.recent = {}
+        self.switching = {}
 
     def progress(self):
         now = time.monotonic()
         self.recent = {name:item for name,item in self.recent.items() if item[0] > now}
-        return dict(active=dict(self.active), outcomes={name:item[1] for name,item in self.recent.items()})
+        return dict(active=dict(self.active), outcomes={name:item[1] for name,item in self.recent.items()},
+                    **({"switching": dict(self.switching)} if self.switching else {}))
 
     def changing_sessions(self):
         return self.active.keys() | self._forwarded_changes.keys()
@@ -429,6 +446,36 @@ class SessionActions:
                           stopped=effect == "restart")
         return dict(ok=True, result="restarted" if effect == "restart" else "resumed", warning=message(result.get("warning")))
 
+    async def _switch(self, row, value, authorized):
+        """Close the agent and continue it under the same name on another provider."""
+        name, history = row["name"], row.get("history_session_id")
+        if not history or row.get("history_binding") != "bound":
+            raise Refused("No verified conversation")
+        launch = {"session": name, "history_session_id": history, **{key: value[key] for key in SWITCH & set(value)}}
+        checked = await self._write(authorized, "/api/switch", {**launch, "check_only": True}, stage="check")
+
+        def first_message():
+            return past_conversations.first_message(name, [*checked["past"], row], value.get("message", ""), checked["window"])
+        *_, kept, total = await asyncio.to_thread(first_message)  # An unreadable conversation stops here, before anything closes.
+        if value.get("check_only"):
+            return dict(ok=True, result="checked", kept=kept, total=total, changes=checked["changes"])
+        self.active[name], self.switching[name] = "restarting", "closing"
+        operation = self.restart_ids[name] = secrets.token_hex(12)
+        await self._announce(name, operation, "starting")
+        deadline = time.monotonic() + SWITCH_CLOSE_SECONDS
+        while row.get("running") is True:
+            try:
+                await self._stop(row, None, authorized, history=history, wait=False)
+                break
+            except Refused as error:  # It may be finishing a reply or retrying a request.
+                if error.pending or "is working" not in str(error) or time.monotonic() > deadline:
+                    raise
+                await asyncio.sleep(WAIT_STEP)
+        task, past, kept, total = await asyncio.to_thread(first_message)
+        self.switching[name] = "starting"
+        result = await self._write(authorized, "/api/switch", {**launch, "task": task, "past": past}, stage="switch", timeout=200)
+        return dict(ok=True, result="restarted", kept=kept, total=total, changes=result["changes"])
+
     async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
                   authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None,
                   wait_for_exit=True, confirmed=False, ego=None):
@@ -438,7 +485,7 @@ class SessionActions:
         before = result = None
         try:
             before = self._notify_session_change(name)
-            row = await self._require_row(name, ref, live=action in {"exit", "effort"})
+            row = await self._require_row(name, ref, live=action in {"exit", "effort", "switch"})
             if original is not None and not same(original, row, TARGET):
                 raise Refused("The session changed. Refresh to continue")
             if action == "approval_mode" and (original is not None or not valid_action(action, value)
@@ -466,6 +513,8 @@ class SessionActions:
                 self.active[name] = "exiting"
                 await self._stop(row, ref, authorized, history=history, wait=wait_for_exit)
                 result = dict(ok=True, result="exited" if wait_for_exit else "sent", stopped=wait_for_exit)
+            elif action == "switch":
+                result = await self._switch(row, value, authorized)
             elif action == "effort":
                 # A per-request change: no stop, no restart, no resume.
                 if row.get("effort_live") is not True:
@@ -509,13 +558,14 @@ class SessionActions:
             if isinstance(error, EffortRateLimited):
                 result["_retry_after"] = error.retry_after
             return result
-        except (OSError, ClientError, TimeoutError, KeyError, TypeError, ValueError):
+        except (OSError, ClientError, TimeoutError, KeyError, TypeError, ValueError, HistoryUnavailable):
             if action == "exit" and self.audit is not None:
                 self.audit("exit", name, "refused", "Could not verify the session in Telemetry")
             return dict(ok=False, error="Could not verify the session in Telemetry", stage="check")
         finally:
             phase = self.active[name]
             operation = self.restart_ids.pop(name, None)
+            self.switching.pop(name, None)
             try:
                 if phase in ("exiting", "restarting"):
                     self.progress()
@@ -579,7 +629,7 @@ def _desktop_ref(body):
 
 
 async def _body(request):
-    if request.content_length is None or not 0 < request.content_length <= 4096:
+    if request.content_length is None or not 0 < request.content_length <= 65536:
         raise ValueError("Invalid session action request")
     value = await request.json()
     if not isinstance(value, dict):
@@ -645,7 +695,7 @@ async def desktop_action(request):
     except (ValueError, TypeError) as error:
         return _http_result(dict(ok=False, error=message(str(error))))
     return _http_result(await request.app[ACTIONS_KEY].run(
-        name, action, value, desktop_expected=expected, api=api,
+        name, action, value, desktop_expected=expected if expected or action != "switch" else None, api=api,
         **({"ego": ego} if ego else {}),
         **({"confirmed": True} if body.get("confirmed") else {}),
         **({"personal_browser": browser} if browser else {})))

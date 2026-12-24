@@ -2084,7 +2084,7 @@
         // Where each sending row is painted now: a new record above it moves it.
         const origins=new Map([...pendingEl.children].map(row=>[row,motion?.promptPosition(row)]));
         const prefix=resynchronizing?((resyncClaude&&nativeFileId(invalidCursor)!==nativeFileId(page.after))?[]:recoveryPrefix(previousRows,incoming)):[];
-        const snapshot=resynchronizing?[...prefix,...incoming]:nativeSnapshot?incoming.slice(-200):null;
+        const snapshot=resynchronizing?[...prefix,...incoming]:nativeSnapshot?[...previousRows.filter(event=>event.id.startsWith('past.')),...incoming.slice(-200)]:null;
         if(!nativeSnapshot&&direction==='newer'&&!atBottom){
           const count=resynchronizing?snapshot.length:events.size+additions.length-superseded.length;
           const replacedBytes=superseded.reduce((n,event)=>n+byteSize(event),0);
