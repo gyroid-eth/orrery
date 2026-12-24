@@ -906,7 +906,8 @@ const instance='""" + instance + r"""';
 const machine={peer_id:'Lab',id:'peer-Lab',mail_instance_id:instance,slug:'lab',isLocal:false,
   connection:{state:'connected',directory_stale:false}};
 const agent={name:'Example',peer_id:'Lab',machine_id:machine.id,mail_instance_id:instance,isLocal:false,agent_id:'3',running:true};
-const soloSession=false,peerSnapshotPending=false,peerSnapshotCurrent=true,remoteTabs=new Map();
+const soloSession=false,remoteTabs=new Map();
+let peerSnapshotPending=0,peerSnapshotCurrent=true,peerSnapshotSettled=false;
 const peerLatestSnapshot={configured:true,machines:[machine],agents:[agent]};
 const window={OrreryPeerFixture:{isEnabled:()=>true}};
 const remoteTabKeyOf=()=> 'Example@lab',remoteMachineRecordFor=()=>({offline:false});
@@ -992,8 +993,21 @@ async function fetch(url,opts){
   assert.equal(await submit(),'unavailable');
   disconnect=false;
   machine.connection.state='connected';
+  // During a poll the page still holds the old roster. A sender that restarted
+  // under the same name is refused by what its own computer reports.
+  peerSnapshotPending=1;peerSnapshotCurrent=false;peerSnapshotSettled=true;
+  targetId=4;
+  assert.equal(await submit(),'unavailable');
+  targetId=3;
+  revision='replacement';
+  assert.equal(await submit(),'changed');
+  revision='first';
+  drift='prepare';
+  assert.equal(await submit(),'refused');
+  drift='';
   assert.equal(commits,0);
   assert.equal(await submit(),'accepted');
+  peerSnapshotPending=0;peerSnapshotCurrent=true;
   assert.equal(prepared,'[Sticker] Original?\n\nOne\nTwo');
   assert.equal(await submit(),'unavailable');
   assert.equal(commits,1);
@@ -1038,6 +1052,71 @@ async function fetch(url,opts){
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
     subprocess.run(["node", "-e", script], check=True, timeout=10)
+
+
+def test_peer_sticker_pin_survives_a_roster_poll_and_a_slow_relay():
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("requires Node.js")
+    html = (BRIDGE / "cockpit.html").read_text(encoding="utf-8")
+
+    def part(start, end):
+        pos = html.index(start)
+        return html[pos:html.index(end, pos)]
+
+    code = (part("function peerStickerTarget(", "async function openPeerStickerReader(")
+            + part("function peerStickerRoute(", "const stickerMaskOff="))
+    subprocess.run(["node", "-e", r"""
+const assert=require('node:assert/strict');
+const instance='a'.repeat(32);
+const machine={peer_id:'Lab',id:'peer-Lab',mail_instance_id:instance,slug:'lab',isLocal:false,
+  connection:{state:'connected',directory_stale:false}};
+const agent={name:'Example',peer_id:'Lab',machine_id:machine.id,mail_instance_id:instance,isLocal:false,agent_id:3,running:true};
+const soloSession=false,remoteTabs=new Map(),toasts=[];
+let peerSnapshotPending=1,peerSnapshotCurrent=false,peerSnapshotSettled=true;
+const peerLatestSnapshot={configured:true,machines:[machine],agents:[agent]};
+const window={OrreryPeerFixture:{isEnabled:()=>true}};
+const remoteTabKeyOf=()=>'Example@lab',remoteMachineRecordFor=()=>({offline:false}),programForRecord=()=>'codex';
+const showToast=text=>toasts.push(text);
+let now=0,tries=0,failures=0,code='';
+Date.now=()=>now;
+globalThis.setTimeout=(fn,ms)=>{now+=ms;queueMicrotask(fn);};
+AbortSignal.timeout=ms=>{assert.ok(ms<30000);return 'signal';};
+async function acquireRemoteTerminalSession(tab,steer,signal,options){
+  tries++;assert.equal(signal,'signal');assert.equal(options.signedAgentId,3);
+  if(failures-->0)throw Object.assign(Error('relay'),{code});
+  return {mode:'mobile_input',epoch:'epoch',revision:'first'};
+}
+""" + code + r"""
+const record={requestId:'r',peerSender:'Example@Lab',question:'Q?',verifiedPeer:true,senderId:3,syncOrigin:instance};
+stickerRecords.set('r',record);
+const pin=()=>{now=tries=0;return awaitPeerStickerPin(record);};
+(async()=>{
+  // A roster poll in flight neither hides the editor nor weakens Reader's check.
+  assert.ok((await pin()).pin);assert.equal(tries,1);
+  assert.match(peerStickerTarget({peerSender:'Example@Lab'}).error,/updating/);
+  // A roster that was not current before the poll is still refused.
+  peerSnapshotSettled=false;assert.equal(peerStickerRoute('Example@Lab',3),null);peerSnapshotSettled=true;
+  // A slow relay is asked again.
+  failures=3;assert.ok((await pin()).pin);assert.equal(tries,4);
+  assert.deepEqual(toasts,[]);
+  // Another agent or another Mail instance never gets a pin, and it ends in time.
+  agent.agent_id=4;assert.equal(await pin(),null);assert.equal(tries,0);assert.ok(now<=25500);agent.agent_id=3;
+  agent.mail_instance_id=machine.mail_instance_id='b'.repeat(32);
+  assert.equal(await pin(),null);assert.equal(tries,0);
+  agent.mail_instance_id=machine.mail_instance_id=instance;
+  assert.match(toasts.at(-1),/could not be verified.*phone stickers/);
+  // A computer that forbids input is not asked repeatedly.
+  failures=1;code='input_disabled';assert.equal(await pin(),null);assert.equal(tries,1);
+  assert.match(toasts.at(-1),/input is off/);
+  assert.equal(toasts.length,3);
+  // A closed card stops the retries without a message.
+  stickerRecords.clear();failures=9;code='';assert.equal(await pin(),null);assert.equal(tries,1);
+  assert.equal(toasts.length,3);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""], check=True, timeout=10)
 
 
 def test_a_refused_registration_is_tried_once_more_with_a_fresh_token(cockpit):
