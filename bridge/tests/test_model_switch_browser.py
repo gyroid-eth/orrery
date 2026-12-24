@@ -591,3 +591,15 @@ def test_the_real_endpoint_takes_what_the_page_sends(page, agent):  # noqa: F811
     assert status == 200 and value["seen"] and value["message"] == "Next step"
     wait("said()===''")
     assert [path for path, _ in agent.writes()][-1] == "/api/switch" and "Next step" in agent.writes()[-1][1]["task"]
+
+
+def test_an_earlier_unconfirmed_mark_does_not_stay_on_a_switch(page):
+    js, wait = page
+    js("promptInput.value='Earlier';markUnconfirmedSend('Earlier',[{name:activeSession()}]);pick()")
+    assert js("promptUnconfirmed.hidden") is False
+    js("type('Next step');sendPrompt();0")
+    wait("S.length===2")
+    during = js("promptUnconfirmed.hidden")
+    js("finish({ok:false,error:'It is back on its earlier conversation'})")
+    wait("said()==='It is back on its earlier conversation'")
+    assert [during, js("promptUnconfirmed.hidden"), js("promptInput.value")] == [True, True, "Next step"]

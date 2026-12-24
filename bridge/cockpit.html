@@ -19285,7 +19285,7 @@ function sendPrompt(opts={}){
     if(entries.length){showToast('Files cannot go with a model switch. Send them after it.',true);return;}
     const quote=readerReply?.document,quoted=quote?OrreryConversationDocument.formatQuote(quote,draft)?.prefix:readerReply?.compose('')||'';
     if(quoted===undefined){showToast('The quote and input do not fit',true);return;}
-    if(modelSwitch.send(activeSession(),draft.trim()&&quoted+draft))clearSentDraft(draft,{recordHistory:false});
+    if(modelSwitch.send(activeSession(),draft.trim()&&quoted+draft)){hideUnconfirmedSend();clearSentDraft(draft,{recordHistory:false});}
     return;
   }
   if(opts.confirmedSynthetic&&!synthetic)return;
