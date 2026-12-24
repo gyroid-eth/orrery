@@ -89,7 +89,7 @@ def agent(tmp_path, monkeypatch):
 
     class World:
         running, exits, calls, switched = True, [{"ok": True}], [], {"ok": True}
-        same, window, context, changes = False, 200_000, {}, [{"code": "no_approval"}]
+        same, window, context, changes, server = False, 200_000, {}, [{"code": "no_approval"}], {}
 
         def row(self):
             return {**roster_row(running=self.running), **record, **self.context}
@@ -102,7 +102,7 @@ def agent(tmp_path, monkeypatch):
                 return {"api": 90, "session_action_revision": True}
             self.calls.append((path, payload))
             if payload.get("check_only"):
-                return {"ok": True, "changes": self.changes, "past": [], "window": self.window, "same": self.same,
+                return {"ok": True, "changes": self.changes, "server": self.server, "past": [], "window": self.window, "same": self.same,
                         "held": 1_000_000 if payload.get("held") else None}
             if path == "/api/exit":
                 answer = self.exits.pop(0)
@@ -207,6 +207,13 @@ def test_only_a_grown_conversation_may_go_on_with_what_the_refusal_returns(agent
     assert done["ok"] and (done["kept"], done["total"], done["whole"]) == (3, 3, fits)
 
 
+def test_the_server_that_the_check_chose_is_the_one_it_starts_on(agent):
+    agent.server = {"url_index": 1, "url_key": "b" * 64}
+    assert switch(agent, {"provider": "epyc", "harness": "dsh", "model": "next"})["ok"]
+    assert [{key: body.get(key) for key in agent.server} for path, body in agent.writes() if path == "/api/switch"] == [
+        {"url_index": None, "url_key": None}, agent.server]
+
+
 def test_a_message_that_may_not_have_arrived_is_reported(agent):
     agent.same, agent.context, agent.switched = True, {"ctx_used": 1, "ctx_window_tokens": 1000}, {"ok": True, "arrived": False}
     result = switch(agent, {**TARGET, "message": "next part"})
@@ -221,10 +228,11 @@ def test_a_refusal_is_returned_as_it_is_and_nothing_starts(agent, error):
     assert [path for path, _ in agent.writes()] == ["/api/switch", "/api/exit"]
 
 
-def test_a_failed_start_says_where_the_agent_is_now(agent):
-    agent.switched = {"ok": False, "error": f"no model. {NAME} is back on its earlier conversation"}
+@pytest.mark.parametrize("stopped, place", [(False, f"{NAME} is back on"), (True, f"Resume {NAME} to return to")])
+def test_a_failed_start_says_where_the_agent_is_now(agent, stopped, place):
+    agent.switched = {"ok": False, "stopped": stopped, "error": f"no model. {place} its earlier conversation"}
     result = switch(agent, TARGET)
-    assert not result["ok"] and result["error"].endswith("is back on its earlier conversation")
+    assert not result["ok"] and result["stopped"] is stopped and result["error"] == f"no model. {place} its earlier conversation"
     assert "switching" not in agent.actions.progress()
 
 

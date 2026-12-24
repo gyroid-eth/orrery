@@ -285,7 +285,7 @@ class SessionActions:
                           stage=stage, pending=not isinstance(error, ClientConnectorError)
                           and payload.get("check_only") is not True) from None
         if result.get("ok") is not True:
-            raise Refused(message(result.get("error")) or "Telemetry refused the action", stage=stage,
+            raise Refused(message(result.get("error")) or "Telemetry refused the action", stage=stage, stopped=result.get("stopped") is True,
                           pending=payload.get("check_only") is not True
                           and result.get("resume_confirmation_pending") is True)
         return result
@@ -471,7 +471,7 @@ class SessionActions:
         words = ({"whole": True, "task": value.get("message") or past_conversations.CONTINUE} if whole
                  else {"task": task, "past": past})
         self.switching[name] = "starting"
-        result = await self._write(authorized, "/api/switch", {**launch, **words}, stage="switch", timeout=200)
+        result = await self._write(authorized, "/api/switch", {**launch, **checked.get("server", {}), **words}, stage="switch", timeout=200)
         if result.get("arrived") is False:
             answer["changes"] = [*answer["changes"], {"code": "message_unconfirmed"}]
         return dict(answer, result="restarted")
