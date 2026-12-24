@@ -27,4 +27,4 @@
 3. 宛先が 2 体以上になると表示される切り替えメニューで、**Visible recipients**（To / Cc 相当）か **Hidden recipients**（Bcc 相当）を選びます。**Visible recipients** で通常のメッセージを送ると、各 agent にほかの宛先名と ORRERY Mail で連絡できる案内が付きます。宛先名を伏せる場合は **Hidden recipients** を選びます。
 4. 指示を入力して送信します。送信後の表示で、届いた宛先と確認が必要な宛先を確かめられます。
 
-[English](en/manage-agents.md) · [画面一覧](cockpit-map.md) · [一覧と選択の詳細](usage.md#roster)
+[English](en/manage-agents.md) · [画面一覧](cockpit-map.md) · [一覧と選択の詳細](usage.md#roster) · [モデルやプロバイダーを途中で替える](usage.md#モデルやプロバイダーを途中で替える) · [過去の会話を探す `orrery-find`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.md#過去の会話を探す-orrery-find)

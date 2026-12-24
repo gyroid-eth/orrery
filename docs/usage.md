@@ -309,6 +309,15 @@ harness ごとの対応は次のとおりです。
   - **`Hermes`**（対応段を持つモデル）: 端末へ `/reasoning <level>` を送って次のリクエストから反映します（Hermes は現在値を報告しないため、スライダーは既定値から表示されます）。
 - **変更できない場合**: 選べる段が無いモデルでは `This model has no selectable effort.`、能力が未報告のモデルでは未報告の理由、途中変更に対応しない起動や harness では **`This harness uses its launch effort only.`** と表示され、スライダーは無効（起動時の effort のまま）になります。
 
+## モデルやプロバイダーを途中で替える
+
+同じ名前・親・ORRERY Mail・作業フォルダーを保ったまま、稼働中のエージェントを別のモデルやプロバイダー（Claude Code・Codex・Antigravity・dsh・Hermes）へ切り替えられます（cockpit と Telemetry の両方を対応版に更新してください。常駐エージェントや会話記録を確かめられないエージェントは対象外です）。
+
+- **開く場所**: 会話の上部にあるモデル名（`Switch model`）、左の **Agents** 一覧・**Mini Graph** の詳細カードのモデル名、または利用枠の上限に達したときに入力欄の上へ出る `Usage limit reached` の横の **`Switch model`** を押します。
+- **選んで予告を確認する**: New agent と同じモデル一覧が現在のプロバイダー・モデル・effort を選んだ状態で開きます。切り替え先を選んで **`Use`** を押すと、入力欄の上に **`Next`** の 1 行が出ます。渡るメッセージ数（`All N messages go to …` / `Last N of M messages go to …`）や変化（**`No approval prompts`**・**`No sandbox`**・`Releases N file reservation(s)`・`Fewer tools`）を確認できます。取り消すには右端の戻すボタン（`Keep <元のモデル>`）を押します。
+- **切り替える**: そのまま次の文を送ると切り替わります（空のまま送ると止まった所から再開、作業中に送ると `After this reply, …` と表示して返答終了後に切り替え）。切り替え中は `Switching to <モデル>, 0:00` と進み具合を表示し、失敗したときは元の会話へ戻して入力文を保持します。
+- **引き継ぎの範囲**: 同じハーネス内の別モデルで会話が新しいモデルの窓に収まるときは会話全体を残し、それ以外は最初の指示と直近のやり取りから収まる範囲を抜粋して渡します（鍵らしい文字列は `[hidden]` に伏せます）。切り替えた後も Reader をさかのぼって前の会話を読めます。CLI からの実行や詳しい契約は [別のプロバイダーで続ける（Telemetry API）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#別のプロバイダーで続ける) を参照してください。
+
 ## Terminal
 
 terminal は `xterm.js` を使い、ORRERY backend の `/ws` と tmux control mode を介して pane を操作します。

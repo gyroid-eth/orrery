@@ -307,6 +307,15 @@ You can raise or lower a running local agent’s reasoning effort mid-session wi
   - **`Hermes`** (models with selectable effort): Sends `/reasoning <level>` to the terminal so it applies from the next request (Hermes does not report its current value, so the slider starts at the default).
 - **When it cannot be changed**: Cards distinguish models with no selectable effort (`This model has no selectable effort.`), models whose capability is not reported, and launch-only harnesses or older launches (**`This harness uses its launch effort only.`**); in those cases the slider stays disabled on the launch effort.
 
+## Switch models and providers mid-conversation
+
+You can move a running agent to another model or provider (across Claude Code, Codex, Antigravity, dsh, and Hermes) while keeping the same name, parent, ORRERY Mail identity, and working folder. Both cockpit and Telemetry must be updated; persistent agents and agents without a verified conversation record cannot be switched.
+
+- **Where to open it**: Click the model name in the conversation header (`Switch model`), the model name in an **Agents** or **Mini Graph** detail card, or **`Switch model`** next to `Usage limit reached` above the composer when quota runs out.
+- **Pick and review the preview**: The New agent model picker opens on the current provider, model, and effort. Pick a target and click **`Use`** to show a **`Next`** preview row above the composer listing how many messages will carry over (`All N messages go to …` or `Last N of M messages go to …`) and any changes (**`No approval prompts`**, **`No sandbox`**, `Releases N file reservation(s)`, or `Fewer tools`). Click the undo button (`Keep <current model>`) to cancel.
+- **Apply the switch**: Send your next message to switch (send empty to resume where the agent stopped, or send while it is working to queue `After this reply, …` until the turn finishes). While switching, the row shows `Switching to <model>, 0:00`; if launching fails, ORRERY reopens the original conversation and restores your draft.
+- **What carries over**: Switching models inside the same harness keeps the full conversation when it fits in the new context window; otherwise ORRERY passes the first message and newest turns that fit, masking key-like strings as `[hidden]`. Reader still scrolls back into turns from before the switch. For CLI usage (`agentstack-resume --provider`) and full API details, see [Continue on another provider (Telemetry API)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#continue-on-another-provider).
+
 ## Terminal
 
 The terminal uses `xterm.js` and operates panes through the ORRERY backend's `/ws` and tmux control mode.

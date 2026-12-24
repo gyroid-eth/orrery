@@ -81,7 +81,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="マイクから Dictation を始め、歯車の吹き出しで Converse に切り替えて話す。中央のペインを替えると話す相手も替わる"></a><br>
+      <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="マイクから Dictation を始め、歯車の受話器で Converse に切り替えて話す。中央のペインを替えると話す相手も替わる"></a><br>
       <strong>9. どのモデル・Local LLM とも音声会話（Dictation &amp; Converse）</strong> — マイクから始めて歯車で Converse に切り替えると、完全ローカルで会話できます。見ているペインの相手と話し、読み上げの途中でも声だけで割り込めます。
     </td>
     <td width="50%" valign="top"></td>
@@ -122,7 +122,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
 Mac・Windows・Linux のように[コンピューターをペアリング](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md)すると（Mac 2 台・Windows 1 台の 3 台構成・全 6 方向で実機確認済み）、それぞれのコンピューターで動く各プロバイダーのエージェントが、左の **Agents** 一覧・右の **Mini Graph**・全画面 **Planetarium** に、コンピューターごとの色と**星雲**でまとまって並びます。ペアリングしていれば自動で表示され、単機運用のときは従来の単機画面のまま使えます。
 
 - **手元と同じ画面で操作**: 一覧・グラフでの状態確認、**`REMOTE`** タブでの Reader と生ターミナル（直接の入力・改行を含む送信・Split view での並列表示）、Select でのまとめ選択、Mail の差出人の名前からその pane を開くこと、一覧からの終了（Exit。相手のコンピューターが一回限りの許可を出してから止めます）まで、手元のエージェントと同じ画面で行えます。
-- **コンピューターをまたぐ自律連携（Peer Mail）**: ペアにしたコンピューターの相手は、エージェントが普段の **ORRERY Mail** ツール（`send_message` / `reply_message`）の宛先に `Name@machine` と書くだけでそのまま届き、相手の受信通知で自動起床します。通信は相互 TLS（証明書ピン留め）で保護され、相手が停止しているときはキューに溜めず即エラーを返します。
+- **コンピューターをまたぐ自律連携（Peer Mail）**: ペアにしたコンピューターの相手は、エージェントが普段の **ORRERY Mail** ツール（`send_message` / `reply_message`）の宛先に `Name@machine` と書くだけでそのまま届き、相手の受信通知で自動起床します。通信は相互 TLS（証明書ピン留め）で保護され、相手が停止しているときはキューに溜めず即エラーを返します。操作までは任せない相手とは、相手ごとに「メールだけ」でもつなげます（[「メールだけ」でつなぐ](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md#mail-only)）。
 - **[複数のコンピューターの負荷確認とブラウザー終了](docs/usage.md#コンピューターの負荷)**: 画面上部の輪が、つないでいる全コンピューターの中で一番使われている資源（CPU・Memory・Disk / Temp）を 1 つ表示し、50% で黄・80% で赤になります。押すとコンピューターごとの CPU・GPU（取得できるとき）・Memory と Disk の空き（飽和していれば `Saturated`）に加えて、どのエージェントがどの headless / 自動操作ブラウザーを開いているか（エージェント名・種類・起動からの時間・メモリ）が一覧で分かります。閉じてよいブラウザーは閉じるボタンを 2 回押して閉じられ、別のコンピューターのブラウザーも同じ一覧から終了できます。
 
 **たとえばこんな使い方:**
@@ -179,6 +179,7 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても、Mac でも Windows でも、会話の途中から画面操作・ブラウザー権限・reasoning effort を同じ操作で切り替えられます。調査やコード読解は権限 `Off` のまま進め、UI 確認や操作が必要な場面だけ `View` / `Control` やブラウザーを渡して終わったら戻せます。
 
 - **5 つのハーネスすべてで画面操作とブラウザーを途中切替（自動再起動で文脈を保持）**: エージェントの詳細から **Computer use**（`Off` / `View` / `Control`）と **Browser** を切り替えられます。自動で再起動され、検証済みの会話履歴を保ったまま戻ります（常駐ボットや Codex App など一部経路、および WSL2 上の Claude Code での ego lite 再開を除く）。
+- **[モデルやプロバイダーの途中切替](docs/usage.md#モデルやプロバイダーを途中で替える)**: 名前・親・ORRERY Mail・作業フォルダーを保ったまま、会話の上部や詳細カードのモデル名、または利用枠上限の `Switch model` から別モデル・別プロバイダーへ切り替えられます（同じハーネス内で収まれば会話全体を残し、別ハーネスでは抜粋して引き継ぎます）。
 - **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)（止めずにその場で切替）**: 簡単な確認は軽く、難所だけ深く考えたいときに、**エージェントを止めず（再起動なし）**に effort を上げ下げできます（Claude Code・Codex・Antigravity・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
 - **用途で選べる 3 種類のブラウザー**: Cookie を引き継がない一時プロファイルの **Temporary**（Chrome・Chromium・Brave・Edge・Vivaldi）、普段のブラウザーにつなぐ **My Browser**（macOS も Windows も Chrome・Brave・Edge）、エージェント専用の **ego lite** から選べます。Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser で使うブラウザー（Chrome・Brave・Edge）は Windows 側に入れます（Temporary のみ WSL2 側）。
 
@@ -209,8 +210,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 
 エージェント同士が連携して長く自律的に働く間、ORRERY の画面を見ていないこともよくあります。これまでは人間の側から「今どうなってる？」と聞きに行く必要がありました。付箋なら判断が要るときにエージェント側から届き、返すか `×` で閉じるまで消えません。離席や外出から戻ったときや、朝起きたときに判断待ちが並んで見渡せ、まとめて片づけられます。別の作業中も入力を奪わず前面に出て気づかせてくれるため、その場のやり取りにも使え、**Mac** でも **Windows** でも利用できます。[デモを見る](docs/images/guides/desktop-stickers.gif)
 
-- **返すまで消えずに待つ**: 付箋はほかのアプリの前面を奪わず、時間切れやスリープ、画面・操作スペースの切り替えでは消えません。顔をドラッグして並べ替えたり切り離してまとめたりでき、見出し右端のボタンで画面端の件数バッジに畳めます（バッジを押せば元の位置と下書きが戻ります）。畳んだり `×` で閉じたりしても、回答や承認にはなりません（承認は Reader で行います）。
-- **都合のよい時にその場で返す**: 戻ったときに付箋を開いて入力し、Mac は `⌘Return`、Windows は `Ctrl+Enter`（または送信ボタン。日本語入力の確定の Enter では送られません）で元のエージェントへ直接送れます。ORRERY で担当のタブを閉じていても、画面共有時に名前や本文を隠す **Demo モード**のままでも返信できます。Mac ではクリップからファイル添付もできます（Windows の付箋では添付は無効）。以前の Mail をお使いの場合、返信（Mac では添付も）には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
+- **返すまで消えずに待つ**: 付箋はほかのアプリの前面を奪わず、時間切れやスリープ、画面・操作スペースの切り替えでは消えません。顔をドラッグして並べ替えたり切り離してまとめたりでき、見出し右端のボタンで画面端の件数バッジに畳めます（バッジ自体も好きな場所へドラッグでき、押せば元の位置と下書きが戻ります）。畳んだり `×` で閉じたりしても、回答や承認にはなりません（承認は Reader で行います）。
+- **都合のよい時にその場で返す**: 戻ったときに付箋を開いて入力し、Mac は `⌘Return`、Windows は `Ctrl+Enter`（または送信ボタン。日本語入力の確定の Enter では送られません）で元のエージェントへ直接送れます。選択肢（`Pick one:` / `Pick any:`）ボタンやワンタップの **OK** にも対応し、ORRERY で担当のタブを閉じていても、画面共有時に名前や本文を隠す **Demo モード**のままでも返信できます。Mac ではクリップからファイル添付もできます（Windows の付箋では添付は無効）。以前の Mail をお使いの場合、返信（Mac では添付も）には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
 - **こちらからの質問も付箋で受け取る**: ORRERY の入力欄で `/sticker`（Codex は `$sticker`）を選び、質問を続けます。結論が付箋に届き、詳しい回答は会話に残ります。
 
 Windows では、Windows 版 ORRERY アプリが起動していて送り主を確かめられた場合だけ付箋が出ます（起動していないときは通常の通知になります）。[Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) で別のコンピューターから届く付箋にも、Mac と Windows でその場で返信でき、添付の画像や文書も開けます（[添付を開ける条件](docs/computer-use.md#判断待ちの質問を付箋にまとめる)）。
@@ -248,8 +249,8 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 - **話の途中で声だけで割り込める（発話バージイン）**: エージェントの読み上げ中でも、普段どおり声で被せて話しかけるだけで即座に再生を止め、割り込んだ発話の冒頭からそのまま次のターンとして届けます（ブラウザーでエコー除去を有効化できない環境では `Esc` で即時停止）。
 - **日英の音声認識と読み上げ**：既定では手元で動きます。聞き取りは日本語が Kanaria（初めて日本語で話すときに約 350 MB の導入を 1 回だけ確認）、英語が Whisper です。読み上げは日本語が chibi-tts、英語が Phonon です。Settings → Voice で日本語の聞き取りを Whisper に戻せます。Voice machine で別の機械を選ぶと、マイク音声と読み上げる返信の原文をその機械に送ります。
 - **見ているペインの相手と話す**: Converse の相手は中央のペインに付いて替わり、ほかのペインの返事も、名前を付けて順に読み上げます。
-- **科学者 50 人の声（任意）**: `BoldDarwin` のような名前のエージェントが、それぞれ違う架空の合成音声で話します（[入れ方](docs/voice.md#科学者の声を使う任意)）。
-- **スマホ・iPad の Reader でも同じ音声会話**: cockpit で認識と読み上げを導入しておけば、スマホや iPad の Reader から同じ Dictation と Converse で話せます。
+- **科学者 50 人の声（任意・日英）**: `BoldDarwin` のような名前のエージェントが、日本語・英語それぞれ違う架空の合成音声で話します（言語ごとに個別取得、[入れ方](docs/voice.md#科学者の声を使う任意)）。
+- **スマホ・iPad の Reader でも同じ音声会話**: cockpit で認識と読み上げを導入しておけば、スマホや iPad の Reader から Dictation と電話形の Converse（`Call`）で話せます。
 - **GPU のある別 PC で CPU だけでも会話**: Voice machine で GPU のある別の PC を選べば、GPU を持たない CPU だけのノート PC などでも、その PC の GPU で文字起こしと読み上げをして会話できます。音声は既存の Peer Mail の認証で中継され、追加のポートは要りません。
 - **会話の邪魔にならない UI（02 Fold）**: Converse 中は入力欄をスリムに畳み、キーボードを打ち始めたりファイルを添付したりした瞬間だけ展開します。Reader 側も内部タグを隠し、吹き出し右端の小さなマイク印だけで音声発話を見分けられます。
 
@@ -320,6 +321,7 @@ ORRERY は 2 つの repository で構成されています。この repository �
 画面のどこに何があるかは [画面一覧](docs/cockpit-map.md) に番号つきで整理しています。
 
 - [目的別のガイド](docs/README.md#目的から選ぶ)
+- [過去の会話を横断検索する（`orrery-find`）](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.md#過去の会話を探す-orrery-find)
 - [画面一覧（番号つきマップ）](docs/cockpit-map.md)
 - [導入・更新・アンインストール](docs/install.md)
 - [設定と保存されるデータ](docs/configuration.md)

@@ -34,7 +34,8 @@ Short task-focused guides for daily work. Use the numbered [Cockpit map](cockpit
 | Prevent parallel agents from colliding on the same file | [File reservations](file-reservations.md) |
 | Read clean turns, tables, and referenced files in Reader | [Follow work and open files in Reader](read-a-file.md) |
 | Open incoming ORRERY Mail and follow conversations | [Read incoming ORRERY Mail](read-mail.md) |
-| Switch permissions or live Effort in Mini Graph and restart with history intact | [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md) · [Change reasoning effort while running](usage.md#change-reasoning-effort-while-running) |
+| Switch permissions, live Effort, or model/provider while keeping context | [Inspect an agent or watch it restart in Mini Graph](inspect-mini-graph.md) · [Change reasoning effort while running](usage.md#change-reasoning-effort-while-running) · [Switch models and providers mid-conversation](usage.md#switch-models-and-providers-mid-conversation) |
+| Search past conversations across all five harnesses | [Find past conversations with `orrery-find`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.en.md#find-past-conversations-with-orrery-find) |
 | Check remaining 5h / 7d usage allowance and reset times | [Check your usage allowance](check-usage.md) |
 | Inspect status, history, and agent family trees in Telemetry | [Explore the agent family tree](trace-agent-family.md) · [Inspect status and history in Telemetry (guide)](dashboard.md) |
 | Customize color theme, terminal font size, and Mini Graph | [Adjust the cockpit appearance](adjust-cockpit.md) |
