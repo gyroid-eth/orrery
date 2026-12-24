@@ -1111,6 +1111,7 @@ def test_only_the_latest_proved_queue_receipt_can_promote(cockpit):
         js(f"promptInput.value={json.dumps(draft)};promptInput.dispatchEvent(new Event('input'));promptSendBtn.click()")
         wait(f"!promptBusy&&document.querySelector('{button}')?.closest('article').textContent.includes({json.dumps(draft)})")
     assert js(f"document.querySelectorAll('{button}').length") == 1
+    assert js("Array.from(document.querySelectorAll('.conversation-submission-state'),s=>s.textContent)") == ['Queued', 'Queued']
     js(f"document.querySelector('{button}').click()")
     wait(f"!document.querySelector('{button}')")
     assert js("packets.filter(p=>p.mode==='promote').map(p=>p.data)") == ['Queued second']
@@ -1338,7 +1339,49 @@ def test_steer_options_explain_attachments_and_reference_reply(cockpit):
     wait("promptSendOptions.ariaDisabled==='false'")
 
 
-def test_steer_refusal_names_the_condition_and_offers_one_click_queue(cockpit):
+@pytest.mark.parametrize('program', ['codex', 'dsh', 'antigravity-cli', 'claude', 'hermes'])
+def test_steer_falls_back_only_before_paste(cockpit, program):
+    js, wait, _ = steer_terminal(cockpit)
+    js(f"currentAgents[0].program={json.dumps(program)}")
+    js("""document.dispatchEvent(new Event('oc:agents'));
+      window.send=p=>{
+        packets.push(p);
+        if(p.inputAck)queueMicrotask(()=>handle({type:'input-ack',paneId:p.paneId,id:p.inputAck,
+          ...(p.type==='steer-prompt'?{status:'refused',reason:'steer-unavailable',detail:'editor-missing'}:{status:'accepted'})}));
+        return true;
+      };
+      promptInput.value='Check the example';promptInput.dispatchEvent(new Event('input'));
+      promptSendOptions.click();promptSendCurrent.click();""")
+    wait('!promptBusy')
+    native = program not in ('claude', 'hermes')
+    assert js("packets.filter(p=>p.inputAck&&p.mode!=='queue-status').map(p=>[p.type,p.mode,p.data])") == [
+        ['steer-prompt', None, 'Check the example'],
+        ['submit-prompt', 'queue' if native else None, 'Check the example']]
+    assert js("!promptInput.value && toastEl.textContent.includes('Queued for after this turn')")
+
+
+@pytest.mark.parametrize('program', ['codex', 'dsh', 'antigravity-cli', 'claude', 'hermes'])
+@pytest.mark.parametrize('reason,attempts', [('steer-unavailable', 2), ('steer-state-changed', 1),
+                                             ('steer-draft-unconfirmed', 1)])
+def test_steer_queue_refusal_keeps_draft_and_stops(cockpit, reason, attempts, program):
+    js, wait, _ = steer_terminal(cockpit)
+    js(f"window.failure={json.dumps(reason)};currentAgents[0].program={json.dumps(program)};document.dispatchEvent(new Event('oc:agents'))")
+    js("""window.send=p=>{
+        packets.push(p);
+        if(p.inputAck)queueMicrotask(()=>handle({type:'input-ack',paneId:p.paneId,id:p.inputAck,
+          status:'refused',reason:p.type==='steer-prompt'?failure:'editor-not-empty',detail:'editor-missing'}));
+        return true;
+      };
+      promptInput.value='  Preserve this draft  ';promptInput.dispatchEvent(new Event('input'));
+      promptSendOptions.click();promptSendCurrent.click();""")
+    wait('!promptBusy')
+    assert js("packets.filter(p=>p.inputAck).length") == attempts
+    assert js("promptInput.value") == '  Preserve this draft  '
+    if attempts == 2:
+        assert js("!promptRefusal.hidden&&promptSteerFallback.hidden")
+
+
+def test_ended_turn_sends_normally_once(cockpit):
     js, wait, _ = steer_terminal(cockpit)
     js("""window.replyToSteer=()=>{};
       window.send=packet=>{
@@ -1359,12 +1402,9 @@ def test_steer_refusal_names_the_condition_and_offers_one_click_queue(cockpit):
     js('replyToSteer()')
     wait('!promptBusy')
     assert js("packets.find(p=>p.type==='steer-prompt').data") == 'Investigate the guard'
-    assert js("promptInput.value===' Investigate the guard '")
-    assert js("!promptSteerFallback.hidden && promptSteerFallbackMsg.textContent.includes('the terminal does not confirm an active turn that can accept this message')")
-    assert js('packets.filter(p=>p.inputAck).map(p=>p.type)') == ['steer-prompt']
-    js('promptSteerFallbackSend.click()')
-    wait("!promptBusy&&packets.some(p=>p.type==='submit-prompt')")
-    assert js("packets.find(p=>p.type==='submit-prompt').data") == ' Investigate the guard '
+    assert js('packets.filter(p=>p.inputAck).map(p=>[p.type,p.mode])') == [
+        ['steer-prompt', None], ['submit-prompt', None]]
+    assert js("packets.find(p=>p.type==='submit-prompt').data") == 'Investigate the guard'
     assert js("promptSteerFallback.hidden&&promptInput.value===''")
 
 
@@ -1402,7 +1442,7 @@ def test_steer_queue_retry_keeps_attachments(cockpit):
         packets.push(packet);
         if(packet.type==='steer-prompt')window.replyToSteer=()=>handle({
           type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'refused',
-          reason:'steer-unavailable',detail:'turn-ended'
+          reason:'steer-state-changed'
         });
         else if(packet.type==='submit-prompt')queueMicrotask(()=>handle({
           type:'input-ack',paneId:packet.paneId,id:packet.inputAck,status:'accepted'

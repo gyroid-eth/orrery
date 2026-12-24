@@ -652,7 +652,7 @@
         button.disabled=true;
         await inspection;
         const status=await Promise.resolve().then(()=>item.queueAction('promote')).catch(()=>'unknown');
-        item.queueAction=null;renderSubmissions();
+        item.queueAction=null;item.queueHint=item.queueProved=false;renderSubmissions();
         document.dispatchEvent(new CustomEvent('oc:queued-prompt-promoted',{detail:status}));
       };
       row.querySelector('.conversation-byline').appendChild(button);
@@ -662,7 +662,14 @@
           inspection=Promise.resolve().then(()=>item.queueAction('queue-status')).catch(()=>'unknown');
           const status=await inspection;
           inspection=null;
-          if(button.isConnected&&!button.disabled)button.hidden=status!=='accepted';
+          if(button.isConnected&&!button.disabled){
+            button.hidden=status!=='accepted';
+            item.queueProved=!button.hidden;
+            item.queueHint=button.hidden;
+            const state=row.querySelector('.conversation-submission-state');
+            const text=item.queueHint?'Queued · check in Terminal':'Queued';
+            if(state&&['queued','awaiting'].includes(row.dataset.state)&&state.textContent!==text)state.textContent=text;
+          }
         }
         if(button.isConnected&&!button.disabled)setTimeout(inspect,2000);
       }
@@ -729,6 +736,8 @@
           paintQueueAction(row,item);
           if(!item.sending)showBroadcast(label,item.broadcastCount||0);
           const copy={mark:state==='sending'?'◌':state==='unmatched'?'ⓘ':'✓',state:item.sending?status:'Sent · '+status,recipient:' → '+item.name};
+          if((item.queueHint||item.queueProved)&&['queued','awaiting'].includes(state))
+            copy.state=item.queueHint?'Queued · check in Terminal':'Queued';
           for(const [part,value] of Object.entries(copy)){
             const span=label.querySelector('.conversation-submission-'+part);if(span.textContent!==value)span.textContent=value;
           }
@@ -2453,7 +2462,7 @@
           length:text.length,matchable:text.length<=65536,attachments:pending?.attachments,...presentation,
           known:pending?pending.known:new Set(observedIds),uncertain:new Set(),
           nextRead:pending?pending.nextRead:readSequence+1,queuedAt:pending?.queuedAt,withdrawn:pending?.withdrawn,
-          broadcastCount:detail.broadcastCount,queueAction:detail.queueAction});
+          broadcastCount:detail.broadcastCount,queueAction:detail.queueAction,queueHint:detail.queueHint});
         if(pending){
           let landings;
           changeTail(()=>{landings=reconcileSubmissions(receiptHistory(attempt),'newer',readSequence,observedIds);});

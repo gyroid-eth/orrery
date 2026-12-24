@@ -1681,7 +1681,7 @@
         return {status:'accepted',text:result.bodyText};
       }
       if(result.committed&&(result.lost||result.drafted||result.refused)){
-        return {status:result.drafted?'drafted':result.lost?'unknown':'refused',reason:result.code};
+        return {status:result.drafted?'drafted':result.lost?'unknown':'refused',reason:result.code,fallback:result.fallback};
       }
       if(!result.committed)return {status:steer||!ready()?'refused':'unsubmitted',problem:entries.length&&result.message};
       throw Error('Relay refused');
@@ -1855,7 +1855,8 @@
             return;
           }
           const busy=['busy','input_busy','editor-not-ready'].includes(result?.reason);
-          if(result?.status==='refused'&&result.reason!=='editor-not-empty'&&
+          if(result?.status==='refused'&&result.fallback==null&&
+             !['editor-not-empty','steer-state-changed','steer-draft-unconfirmed'].includes(result.reason)&&
              (direct||session.talk&&(agentWorking(session)||session.speech||deferred&&busy&&retries++<2))){
             attempted=true;
             retryAt=performance.now()+2000;

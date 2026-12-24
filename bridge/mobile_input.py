@@ -1065,6 +1065,8 @@ class InputCoordinator:
             if outcome not in {'accepted','refused','drafted','unknown'}:
                 outcome='unknown'
             reason=None if outcome=='accepted' else diagnostics.get('reason') or 'terminal-unavailable'
+            if mode=='steer' and outcome=='refused' and reason=='steer-unavailable' and diagnostics.get('detail')=='turn-ended':
+                reason='steer-turn-ended'
         except InputRefused as error:
             outcome='unknown' if claimed else 'refused'
             reason=str(error)

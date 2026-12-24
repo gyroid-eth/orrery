@@ -186,6 +186,33 @@ def test_attachment_loss_retries_queue_only(steer):
     check_send_receipt('refused' if steer else 'accepted', attachment_loss=True, steer=steer)
 
 
+def test_remote_steer_only_queues_after_matching_pre_paste_refusal():
+    run_node(functions('remoteQueueRequest', 'relayRemotePrompt',
+                       constants=('NATIVE_QUEUE_PROGRAMS','QUEUED_AFTER_STEER')) + r"""
+    const trackPrompt=()=>({cancel(){}}),remoteRelayErrorMessage=code=>code,showToast=()=>{};
+    const session={mode:'mobile_input',epoch:'e',choice:'c',revision:'r'};
+    const target={choice:'c',revision:'r'};
+    const proof={epoch:'e',intent:'i',mode:'steer',target,state:'refused',error:'steer-unavailable'};
+    (async()=>{
+      for(const change of [{},{state:'unknown'},{intent:'other'},{target:{...target,revision:'new'}},
+                           {error:'steer-state-changed'},{error:'steer-draft-unconfirmed'}]){
+        const calls=[];
+        global.fetch=async(url,opts)=>{
+          const op=url.split('/').pop();
+          calls.push(op);
+          if(op==='queue')assert.deepEqual(JSON.parse(opts.body),{action:'queue',choice:'c',revision:'r',epoch:'e',text:'Draft'});
+          return {ok:true,json:async()=>op==='prepare'?{intent:'i'}:op==='commit'?{...proof,...change}:{epoch:'e',state:'accepted'}};
+        };
+        const result=await relayRemotePrompt({key:'Fixture',machine:'peer'},{
+          draft:'Draft',wantsSteer:true,session,validateLines:false,vocabulary:{program:'codex'},stillValid:()=>true});
+        const safe=Object.keys(change).length===0;
+        assert.equal(result.ok,safe);
+        assert.deepEqual(calls,safe?['prepare','commit','queue']:['prepare','commit']);
+      }
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+    """)
+
+
 @pytest.mark.parametrize(('status', 'state'), [
     (200, 'accepted'), (200, 'unknown'), (200, 'expired'), (200, 'drafted'), (503, 'unknown'), (503, 'refused'),
     (0, 'connection-lost'), (503, 'body-lost'),

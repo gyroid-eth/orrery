@@ -17077,6 +17077,7 @@ const composerSendBehavior=document.getElementById('composerSendBehavior');
 const COMPOSER_SEND_BEHAVIOR_KEY='oc-settings-composer-send';
 const STEER_PROGRAMS=new Set(['agy','claude','codex','dsh','hermes']);
 const NATIVE_QUEUE_PROGRAMS=new Set(['agy','codex','dsh']);
+const QUEUED_AFTER_STEER="Couldn't interrupt · Queued for after this turn";
 let composerSendMode='one-shot',selectedSteerTarget=null,promptSteerPending=false;
 let promptSendMenuBinding=null;
 const slashMenu=document.getElementById('slashMenu');
@@ -17670,10 +17671,10 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
   return {
     matches:record=>record.name===target.session&&record.at>submittedAt&&record.text===text,
     cancel:()=>{release();read?.(false);notify('oc:prompt-send-cancelled');},
-    publish:(count,queueAction=null)=>{
+    publish:(count,queueAction=null,queueHint=false)=>{
       release();read?.(true);
       document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'talk',name:target.session}}));
-      notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count,queueAction});
+      notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count,queueAction,queueHint});
     },
   };
 }
@@ -17758,9 +17759,11 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     release=await beginBackendOperation(records.length>1?'batch send':'send');
     for(const record of records){
       let status='refused',reason=null,detail=null,receipt=null,problem='',originalPath=false,queueAction=null;
+      let fallback=null,queueHint=false;
       try{
         let target=await resolveComposerTarget(record,connection);
-        const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target)&&
+        const sameTarget=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target);
+        const valid=()=>sameTarget()&&
           (!steerTarget||sameSteerTarget(steerTarget,target)&&sameSteerTarget(steerTarget,
             availableSteerTarget(undefined,options.voice?record.draft:undefined)));
         if(!target){
@@ -17838,9 +17841,22 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           clearDeliveredDraft(record.name,draft,ownsDraft);
         };
         const message={type:steerTarget?'steer-prompt':'submit-prompt',data:text};
-        if(!options.converse&&!steerTarget&&records.length===1&&NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program)
-          &&currentAgentNamed(target.session)?.act_state==='work'&&nativeQueueText(text))message.mode='queue';
+        const native=NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program);
+        if(!options.converse&&!steerTarget&&records.length===1&&native&&currentAgentNamed(target.session)?.act_state==='work'){
+          if(nativeQueueText(text))message.mode='queue';
+          else queueHint=!entries.length&&!text.startsWith('/');
+        }
         let reply=await requestComposerInput(target,message,onLate);
+        // Only this refusal is issued before the paste. A state change can
+        // also be reported after a paste, even after clearing the draft.
+        if(steerTarget&&reply.status==='refused'&&reply.reason==='steer-unavailable'&&reply.detail&&
+           (reply.detail==='turn-ended'?sameTarget()&&sameSteerTarget(steerTarget,captureComposerTarget(target.paneId)):valid())&&
+           (!manageDraft||ownsDraft())&&!pendingAgentAction(target.session)&&!readerApproval?.question(target)){
+          fallback=reply.detail!=='turn-ended';
+          message.type='submit-prompt';
+          if(fallback&&native)message.mode='queue';
+          reply=await requestComposerInput(target,message,onLate);
+        }
         if(!options.sticker&&!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
           const recovered=await recoverComposerTarget(record,target,connection,stillValid);
           if(recovered&&recovered.pane.meta.sessionId===target.tmuxSessionId){
@@ -17872,7 +17888,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         }
       }finally{
         if(status!=='accepted')receipt?.cancel();
-        results.push({...record,status,reason,detail,steer:Boolean(steerTarget),receipt,problem,originalPath,queueAction});
+        results.push({...record,status,reason,detail,steer:Boolean(steerTarget)&&fallback===null,receipt,problem,originalPath,queueAction,fallback,queueHint});
         releaseComposerTarget(record.name,connection);
       }
     }
@@ -17881,12 +17897,12 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     const unknown=results.filter(result=>result.status==='unknown');
     const names=entries=>entries.map(record=>record.problem?record.name+' ('+record.problem+')':record.name).join(', ');
     const summary=[
-      sent.length?(steerTarget?'Terminal accepted for ':'Sent to ')+names(sent):'',
+      sent[0]?.fallback?QUEUED_AFTER_STEER:sent.length?(steerTarget?'Terminal accepted for ':'Sent to ')+names(sent):'',
       sent.some(result=>result.originalPath)?'Original file path sent (over 50 MiB)':'',
       refused.length?'Not sent to '+names(refused):'',
       unknown.length?'Delivery unconfirmed for '+names(unknown):'',
     ].filter(Boolean).join(' · ');
-    if(!options.quiet){
+    if(!options.quiet||sent[0]?.fallback){
       showToast(summary,Boolean(refused.length||unknown.length),7000);
       if(summary.length>70)toastEl.classList.add('multiline');
     }
@@ -17909,7 +17925,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       hideUnconfirmedSend();hideRefusalNotice();
       if(manageDraft&&ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
     }
-    sent.forEach(({receipt,queueAction})=>receipt?.publish(sent.length,queueAction));
+    sent.forEach(({receipt,queueAction,queueHint})=>receipt?.publish(sent.length,queueAction,queueHint));
     // The tour's multi-send step waits for every intended recipient to accept.
     if(records.length>=2)
       document.dispatchEvent(new CustomEvent('oc:multi-send',
@@ -18700,7 +18716,7 @@ function remoteQueueRequest(base,session,action,text){
 }
 async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
-  let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null;
+  let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null,fallback=null;
   try{
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     if(identity&&(active.mode!=='mobile_input'||active.identity!==identity||!active.epoch||!active.revision||
@@ -18731,9 +18747,11 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       &&tab.agent?.act_state==='work'&&nativeQueueText(bodyText);
     const capability=queueCandidate&&await remoteQueueRequest(base,active,'capability')
       .then(result=>result.ok?result.json():null).catch(()=>null);
-    if(capability?.native_queue===true){
+    let reviewedIntent=null;
+    async function queue(){
       committed=true;
       response=await remoteQueueRequest(base,active,'queue',bodyText);
+      if(!NATIVE_QUEUE_PROGRAMS.has(vocab.program))return;
       let queueSession=active;
       queueAction=async action=>{
         try{
@@ -18744,6 +18762,9 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
           return (await result.json()).state;
         }catch(_){return 'unknown';}
       };
+    }
+    if(capability?.native_queue===true){
+      await queue();
     }else if(active.mode==='mobile_input'){
       const prepRes=await fetch(base+'/view/terminal/prepare',{
         method:'POST',headers:jsonHeaders,cache:'no-store',
@@ -18768,6 +18789,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
         const code=prepPayload?.error||(prepRes.status===503?'mobile_relay_unavailable':'prepare_failed');
         throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab,prepPayload)),{code,status:prepRes.status});
       }else{
+        reviewedIntent=prepPayload.intent;
         committed=true;
         response=await fetch(base+'/view/terminal/commit',{
           method:'POST',headers:jsonHeaders,cache:'no-store',
@@ -18786,9 +18808,20 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       if(error instanceof SyntaxError)return null;
       throw error;
     });
+    // Legacy direct replies have no intent or target proof. Never resend them.
+    if(wantsSteer&&reviewedIntent&&response.ok&&payload?.state==='refused'&&payload.mode==='steer'&&
+       payload.epoch===active.epoch&&payload.intent===reviewedIntent&&payload.target?.choice===active.choice&&
+       payload.target.revision===active.revision&&['steer-unavailable','steer-turn-ended'].includes(payload.error)&&
+       (!identity||matchesPeerTarget(tab,active,payload.target))&&stillValid?.()){
+      fallback=payload.error!=='steer-turn-ended';
+      await queue();
+      payload=await response.json();
+      if(payload?.epoch!==active.epoch)throw Error('Peer receipt changed');
+      if(!fallback)queueAction=null;
+    }
     responseReceived=true;
     const state=payload?.state;
-    if(identity&&wantsSteer&&state==='accepted'&&payload.mode!=='steer')
+    if(identity&&wantsSteer&&state==='accepted'&&payload.mode!=='steer'&&fallback===null)
       throw Object.assign(Error('Peer mode unconfirmed'),{uncertain:true});
     if(!response.ok||payload?.ok===false||state!=='accepted'){
       const code=payload?.error||state||(response.status===503?'mobile_relay_unavailable':'refused');
@@ -18802,13 +18835,14 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       throw Object.assign(new Error(message),
         {code,status:response.status,refused,uncertain,drafted});
     }
-    return {ok:true,session:active,receipt,bodyText,displayText,queueAction};
+    if(fallback)showToast(QUEUED_AFTER_STEER);
+    return {ok:true,session:active,receipt,bodyText,displayText,queueAction,fallback};
   }catch(error){
     receipt?.cancel();
     const lost=committed&&(!responseReceived||error?.uncertain===true);
     return {ok:false,error,message:error?.message||String(error||'Could not send.'),
       code:error?.code||'remote_send_failed',status:error?.status,refused:error?.refused===true,
-      committed,lost,drafted:error?.drafted===true};
+      committed,lost,drafted:error?.drafted===true,fallback};
   }
 }
 async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,bypassGuard}){
@@ -18836,13 +18870,14 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
   promptRecipients.close();closeSlashMenu();hideRefusalNotice();
   try{
     const result=await relayRemotePrompt(tab,{draft,entries,wantsSteer,documentQuote,vocabulary:vocab,
-      referencePrefix:readerReply?.compose('')||'',validateLines:false,allowQueue:true});
+      referencePrefix:readerReply?.compose('')||'',validateLines:false,allowQueue:true,
+      stillValid:wantsSteer?()=>ownsDraft()&&activeRemoteTab()===tab:null});
     if(!result.ok)throw Object.assign(result.error instanceof Error?result.error:new Error(result.message),result);
     setRemoteTabStatus(tab,'remote','');
     hideUnconfirmedSend();hideRefusalNotice();
     if(ownsDraft()){clearSentDraft(draft);}
     result.receipt.publish(1,result.queueAction);
-    showToast((wantsSteer?'Terminal accepted for ':'Sent to ')+tab.key);
+    if(!result.fallback)showToast((wantsSteer?'Terminal accepted for ':'Sent to ')+tab.key);
     void conversationView.refresh();
     refreshRemoteTerminal(tab);
   }catch(error){
@@ -18858,7 +18893,7 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
       showToast(msg,true,7000);
       // Only a definite refusal still on the same remote tab and draft offers
       // the Queue retry; a lost response may already have been delivered.
-      const canQueue=wantsSteer&&(!error?.committed||error?.refused===true)&&ownsDraft();
+      const canQueue=wantsSteer&&error?.fallback==null&&(!error?.committed||error?.refused===true)&&ownsDraft();
       const label=['peer_relay_timeout','terminal-timed-out'].includes(code)?'input timed out':
         ['peer_relay_unavailable','mobile_relay_unavailable'].includes(code)?'relay unavailable':
         REMOTE_RELAY_CODE_REASONS[code]||'remote send failed';
