@@ -149,6 +149,7 @@ SWITCHED = """window.NAME=activeSession();window.send=frame=>true;window.phase='
     asked.push([phase,before||null,after||null]);await new Promise(done=>setTimeout(done,60));
     const page=(events,more)=>({agent:name,provider:phase==='before'?'claude':PROVIDER,mode:'cursor',events,before:null,after:phase+':'+events.length,has_older:false,...more});
     if(phase==='pending')throw Object.assign(new Error('Not recorded yet'),{code:'history_pending'});
+    if(phase==='changed')throw Object.assign(new Error('Another record'),{code:'history_changed'});
     if(phase==='before')return page(after?[]:first,after?{after}:{});
     if(before==='past.k.')return page(first.map(event=>({...event,id:'past.k.'+event.id,cursor_before:'past.k.'+event.id})));
     if(before)return page([],{before:'past.k.',has_older:true});
@@ -232,16 +233,23 @@ def test_another_launch_under_the_name_never_gets_the_earlier_conversation(page)
     js, wait = page
     begin_switch(page, 4)
     js("cancelAnimationFrame(watching);0")
+    js("""{const real=window.fetch;window.fetch=(url,...args)=>String(url).startsWith('/telemetry/agents')  // Only roster() changes the list.
+      ?Promise.resolve(new Response('{}',{status:503})):real(url,...args);}0""")
     js("phase='pending';roster(doing,{history_session_id:'new',transcript_path:'/tmp/new',model:'gpt-6.2-sol'});finish({ok:true,changes:[]});0")
     time.sleep(.3)
     js("handle({type:'sessions',sessions:[NAME]});reset('%3','new');handle({type:'output',session:NAME,paneId:'%3',snapshot:true,data:'> '});0")
     wait("asked.some(([when])=>when==='pending')")
     time.sleep(.3)
     assert len(js("rows()")) == 4 and "Not recorded yet" in js("document.querySelector('.conversation-status').textContent")
-    js("{const real=performance.now.bind(performance);performance.now=()=>real()+90000;}conversationView.refresh();0")
+    js("clearTimeout(permissionRestarts.get(NAME)?.timer);{const real=performance.now.bind(performance);performance.now=()=>real()+90000;}conversationView.refresh();0")
     time.sleep(.5)
     assert len(js("rows()")) == 4  # Only slow.
-    js("roster({active:{},outcomes:{}},{created:currentAgents.find(a=>a.name===NAME).created+90,history_session_id:'another'});0")
+    # A read that began before the reader heard of the other launch does not tie the rows to it.
+    js("""currentAgents.find(a=>a.name===NAME).created=(currentAgents.find(a=>a.name===NAME).created||0)+90;
+      phase='changed';asked=[];conversationView.refresh();0""")
+    wait("asked.length")
+    time.sleep(.3)
+    js("phase='pending';roster({active:{},outcomes:{}},{history_session_id:'another'});0")
     time.sleep(.3)
     assert js("rows()") == []
 

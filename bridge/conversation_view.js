@@ -1801,7 +1801,7 @@
     // While the agent changes its model, what it said stays on the screen until its new record can be shown below it.
     let leftAt=-Infinity,carried=false,launch;
     const leaving=()=>events.size>0&&performance.now()-leftAt<30000;
-    const carry=()=>{carried=true;launch=(getContext()||{}).created;before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;};
+    const carry=()=>{if(!carried||leaving())launch=(getContext()||{}).created;carried=true;before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;};
     // Load earlier gives way to the end of this pane's held poll and
     // releases other panes' held polls while the request runs.
     function cancelEarlier(){
