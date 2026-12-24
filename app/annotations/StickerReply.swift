@@ -307,6 +307,9 @@ final class StickerReply: NSView, NSTextViewDelegate {
     // Three rows of files, up to ~four lines of text, and a delivery status.
     static let maximum: CGFloat = minimum + 100 + 60 + 20
     let input = ReplyText()
+    // OK sits left of the field, apart from the arrow.
+    static let lead: CGFloat = 56
+    let ok = StickerAction("OK")
     let send = StickerAction("Send reply")
     let attach = StickerAction("Attach files")
     private(set) var removeButtons = [StickerAction]()
@@ -351,7 +354,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         status.lineBreakMode = .byTruncatingMiddle
         addSubview(status)
         addSubview(files)
-        let scroll = NSScrollView(frame:NSRect(x:41,y:16,width:w-88,height:20))
+        let scroll = NSScrollView(frame:NSRect(x:Self.lead+41,y:16,width:w-Self.lead-88,height:20))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -380,7 +383,18 @@ final class StickerReply: NSView, NSTextViewDelegate {
         attach.symbol("paperclip", help:"Attach up to five files")
         send.symbol("arrow.up", help:"Send reply (Return or ⌘↵)")
         send.setAccessibilityLabel(StickerMask.shared.text("Send reply to " + channel.agent))
-        for button in [attach,send] { addSubview(button) }
+        ok.isOK = true
+        ok.hint = "Reply OK"
+        ok.setAccessibilityLabel(StickerMask.shared.text("Reply OK to " + channel.agent))
+        for button in [ok,attach,send] { addSubview(button) }
+        ok.invoke = { [weak self] in
+            // A double click may have opened this card, or answered the one before.
+            let event = NSApp?.currentEvent
+            guard let self, self.ok.isEnabled, event?.type != .leftMouseUp || event?.clickCount == 1 else { return }
+            self.input.string = "OK"
+            self.refresh()
+            self.submit()
+        }
         attach.invoke = { [weak self] in self?.chooseFiles() }
         send.invoke = { [weak self] in self?.submit() }
         input.submit = send.invoke
@@ -392,14 +406,14 @@ final class StickerReply: NSView, NSTextViewDelegate {
     override func draw(_ dirtyRect:NSRect) {
         if channel.needsCutover { return }
         let inset: CGFloat = status.isHidden ? 0 : 20
-        let rect = NSRect(x:0.5,y:inset+0.5,width:bounds.width-1,height:bounds.height-1-inset)
+        let rect = NSRect(x:Self.lead+0.5,y:inset+0.5,width:bounds.width-Self.lead-1,height:bounds.height-1-inset)
         let box = NSBezierPath(roundedRect:rect,xRadius:23,yRadius:23)
         NSColor(srgbRed:0.092,green:0.123,blue:0.168,alpha:1).setFill()
         box.fill()
         NSColor.white.withAlphaComponent(0.17).setStroke()
         box.stroke()
         if input.string.isEmpty && !locked, let font = input.font {
-            (StickerMask.shared.text("Write a reply") as NSString).draw(at:NSPoint(x:46,y:bounds.height-35),
+            (StickerMask.shared.text("Write a reply") as NSString).draw(at:NSPoint(x:Self.lead+46,y:bounds.height-35),
                 withAttributes:[.font:font, .foregroundColor:NSColor.white.withAlphaComponent(0.5)])
         }
     }
@@ -414,10 +428,11 @@ final class StickerReply: NSView, NSTextViewDelegate {
         let h = Self.minimum + offset + lines - 20
         let resizedEditor = h != frame.height
         if resizedEditor { setFrameSize(NSSize(width:bounds.width,height:h)) }
-        files.setFrameOrigin(NSPoint(x:14,y:top+11))
-        attach.frame = NSRect(x:5,y:h-45,width:38,height:38)
+        files.setFrameOrigin(NSPoint(x:Self.lead+14,y:top+11))
+        ok.frame = NSRect(x:0,y:h-Self.minimum,width:48,height:Self.minimum)
+        attach.frame = NSRect(x:Self.lead+5,y:h-45,width:38,height:38)
         send.frame = NSRect(x:bounds.width-45,y:h-45,width:38,height:38)
-        let frame = NSRect(x:41,y:offset+16,width:bounds.width-88,height:lines)
+        let frame = NSRect(x:Self.lead+41,y:offset+16,width:bounds.width-Self.lead-88,height:lines)
         if scroll.frame != frame {
             scroll.frame = frame
             input.scrollRangeToVisible(input.selectedRange())
@@ -433,6 +448,8 @@ final class StickerReply: NSView, NSTextViewDelegate {
         input.toolTip = mask.text("Return or ⌘↵ to send. Shift+Return for a new line.")
         attach.refreshHint()
         send.refreshHint()
+        ok.refreshHint()
+        ok.setAccessibilityLabel(mask.text("Reply OK to " + channel.agent))
         input.setAccessibilityLabel(mask.text("Reply to " + channel.agent))
         send.setAccessibilityLabel(mask.text("Send reply to " + channel.agent))
         status.stringValue = mask.text(messageText)
@@ -449,6 +466,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
             input.isEditable = false
             attach.isEnabled = false
             send.isEnabled = false
+            ok.isEnabled = false
             for view in subviews { view.isHidden = view !== status }
             messageText = "Run the Mail cutover to enable replies."
             status.textColor = Ink.gold.color
@@ -464,6 +482,8 @@ final class StickerReply: NSView, NSTextViewDelegate {
         status.textColor = Ink.gold.color
         status.toolTip = status.stringValue
         send.isEnabled = ready
+        // Only an empty reply can become OK, so written words and chosen files never mix with it.
+        ok.isEnabled = channel.ready && !locked && !picking && input.string.isEmpty && selectedFiles.isEmpty
         attach.isHidden = channel.peerRequest != nil
         attach.isEnabled = !attach.isHidden && !locked && !picking && selectedFiles.count < 5
         for button in removeButtons { button.isEnabled = !locked && !picking }
@@ -507,7 +527,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     private func updateFiles() {
         files.subviews.forEach { $0.removeFromSuperview() }
         removeButtons.removeAll()
-        let width = bounds.width-28
+        let width = bounds.width-Self.lead-28
         let paths = self.paths
         let rows = (paths.count+1)/2
         files.setFrameSize(NSSize(width:width,height:CGFloat(max(0,rows*32-6))))

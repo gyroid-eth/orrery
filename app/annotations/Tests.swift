@@ -450,6 +450,20 @@ struct Tests {
         enter()
         try check(probes == 2 && submissions == ["Draft"] && editor.locked,
                   "unconfirmed submission must prevent duplicate delivery")
+
+        submissions = []
+        let empty = StickerReply(frame:NSRect(x:0,y:0,width:366,height:160),channel:replies,question:"Question")
+        try check(empty.ok.isEnabled && !empty.send.isEnabled, "OK must answer an empty reply")
+        empty.input.string = "Draft"
+        empty.refresh()
+        empty.ok.invoke?()
+        try check(!empty.ok.isEnabled && submissions.isEmpty && empty.input.string == "Draft", "OK touched a written reply")
+        empty.input.string = ""
+        empty.refresh()
+        empty.ok.invoke?()
+        empty.ok.invoke?()
+        try check(submissions == ["OK"] && empty.locked, "OK must be sent once, as a reply")
+        try check(empty.ok.frame.maxX < empty.attach.frame.minX && empty.send.frame.maxX <= empty.bounds.width, "OK overlaps the field")
     }
 
     static func validate() throws {

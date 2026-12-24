@@ -139,6 +139,7 @@ struct CardSpring {
 final class StickerAction: NSButton {
     var primary = false
     var isSend = false
+    var isOK = false
     private var glyph: NSImage?
     var hint: String? { didSet { refreshHint() } }
     func refreshHint() { toolTip = hint.map { StickerMask.shared.text($0) } }
@@ -173,6 +174,18 @@ final class StickerAction: NSButton {
     }
     override func draw(_ dirtyRect: NSRect) {
         let amber = NSColor(srgbRed:0.95,green:0.714,blue:0.353,alpha:1)
+        if isOK {
+            let tint = isEnabled ? amber : NSColor(white:1,alpha:0.34)
+            let box = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:23,yRadius:23)
+            tint.withAlphaComponent(isHighlighted ? 0.28 : (isEnabled ? 0.18 : 0.06)).setFill()
+            box.fill()
+            tint.withAlphaComponent(isEnabled ? 0.50 : 0.13).setStroke()
+            box.stroke()
+            let text = NSAttributedString(string:title,attributes:[.font:NSFont.systemFont(ofSize:14,weight:.semibold),.foregroundColor:tint])
+            let size = text.size()
+            text.draw(at:NSPoint(x:bounds.midX-size.width/2,y:bounds.midY-size.height/2))
+            return
+        }
         if let glyph, let ctx = NSGraphicsContext.current?.cgContext {
             let tint = isSend && isEnabled ? amber : NSColor(white:1,alpha:isEnabled ? 0.74 : 0.34)
             if isSend || isHighlighted {
