@@ -1807,7 +1807,8 @@
             draining=reader;
             reader.checked=false;
           }
-          if(reading()||promptBusy||inFront(session)&&(promptFiles.choosing||promptFiles.pending)||(!direct&&(working||reader&&reader===draining&&!reader.checked))){
+          // A busy Hermes may interpret normal Enter as an interrupt.
+          if(reading()||promptBusy||queue&&vocabulary.program==='hermes'||inFront(session)&&(promptFiles.choosing||promptFiles.pending)||(!direct&&(working||reader&&reader===draining&&!reader.checked))){
             if(!session.speech)show(session,'Thinking','Waiting to send follow-up');
             await abortableDelay(350,signal);
             continue;
@@ -1856,7 +1857,7 @@
           }
           const busy=['busy','input_busy','editor-not-ready'].includes(result?.reason);
           if(result?.status==='refused'&&result.fallback==null&&
-             !['editor-not-empty','steer-state-changed','steer-draft-unconfirmed'].includes(result.reason)&&
+             !['editor-not-empty','steer-draft-unconfirmed'].includes(result.reason)&&
              (direct||session.talk&&(agentWorking(session)||session.speech||deferred&&busy&&retries++<2))){
             attempted=true;
             retryAt=performance.now()+2000;

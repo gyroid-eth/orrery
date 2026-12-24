@@ -2418,6 +2418,7 @@ async def test_host_steer_clears_its_draft_if_the_turn_ends_before_enter(monkeyp
     result, diagnostics, writes, _ = await run_steer_fixture(
         monkeypatch, tmp_path, 'codex', '', 'turn-ended-after-paste')
     assert result == 'refused', diagnostics
+    assert diagnostics['reason'] == 'steer-state-changed'
     assert writes == ['paste-buffer', 'BSpace']
 
 

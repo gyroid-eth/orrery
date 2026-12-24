@@ -2275,7 +2275,7 @@ def test_converse_guidance_and_continuation(program, remote):
       if(outcome==='draft')await holdDraft();
       if(outcome==='draft')return [{status:'refused',reason:'editor-not-empty'}];
       if(outcome==='clash'&&++clashes<3)return [{status:'refused',reason:'editor-not-empty'}];
-      if(steer&&outcome==='refused')return [{status:'refused',reason:'steer-unavailable'}];
+      if(steer&&outcome==='refused')return [{status:'refused',reason:'steer-state-changed'}];
       if(text.startsWith('Refused'))return [{status:'refused',reason:'editor-not-empty'}];
       if(pages[0]?.[0]?.role==='user'&&pages[0][0].text==='')pages[0][0].text=text;
       readyToServePages=true;
@@ -2300,7 +2300,7 @@ def test_converse_guidance_and_continuation(program, remote):
         if(outcome==='draft')await holdDraft();
         if(outcome==='draft')return response({state:'refused',error:'editor-not-empty',ok:false});
         if(outcome==='clash'&&++clashes<3)return response({state:'refused',error:'editor-not-empty',ok:false});
-        if(preparedMode&&outcome==='refused')return response({state:'refused',error:'steer-unavailable',ok:false});
+        if(preparedMode&&outcome==='refused')return response({state:'refused',error:'steer-state-changed',ok:false});
         if(failFirstRemote&&preparedText.startsWith('Refused')){
           failFirstRemote=false;
           return response({state:'refused',error:'input_busy',ok:false});

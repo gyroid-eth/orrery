@@ -1353,11 +1353,16 @@ def test_steer_falls_back_only_before_paste(cockpit, program):
       promptInput.value='Check the example';promptInput.dispatchEvent(new Event('input'));
       promptSendOptions.click();promptSendCurrent.click();""")
     wait('!promptBusy')
-    native = program not in ('claude', 'hermes')
+    if program == 'hermes':
+        assert js("packets.filter(p=>p.inputAck).map(p=>p.type)") == ['steer-prompt']
+        assert js("promptInput.value") == 'Check the example'
+        return
+    native = program != 'claude'
     assert js("packets.filter(p=>p.inputAck&&p.mode!=='queue-status').map(p=>[p.type,p.mode,p.data])") == [
         ['steer-prompt', None, 'Check the example'],
         ['submit-prompt', 'queue' if native else None, 'Check the example']]
-    assert js("!promptInput.value && toastEl.textContent.includes('Queued for after this turn')")
+    assert js("!promptInput.value && toastEl.textContent.includes('Queued')")
+    assert js("toastEl.textContent.includes('after this turn')") == native
 
 
 @pytest.mark.parametrize('program', ['codex', 'dsh', 'antigravity-cli', 'claude', 'hermes'])
@@ -1375,14 +1380,18 @@ def test_steer_queue_refusal_keeps_draft_and_stops(cockpit, reason, attempts, pr
       promptInput.value='  Preserve this draft  ';promptInput.dispatchEvent(new Event('input'));
       promptSendOptions.click();promptSendCurrent.click();""")
     wait('!promptBusy')
+    if program == 'hermes':
+        attempts = 1
     assert js("packets.filter(p=>p.inputAck).length") == attempts
     assert js("promptInput.value") == '  Preserve this draft  '
     if attempts == 2:
         assert js("!promptRefusal.hidden&&promptSteerFallback.hidden")
 
 
-def test_ended_turn_sends_normally_once(cockpit):
+@pytest.mark.parametrize('program', ['codex', 'hermes'])
+def test_ended_turn_sends_normally_once(cockpit, program):
     js, wait, _ = steer_terminal(cockpit)
+    js(f"currentAgents[0].program={json.dumps(program)};document.dispatchEvent(new Event('oc:agents'))")
     js("""window.replyToSteer=()=>{};
       window.send=packet=>{
         packets.push(packet);

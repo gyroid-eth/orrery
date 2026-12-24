@@ -188,13 +188,13 @@ def test_attachment_loss_retries_queue_only(steer):
 
 def test_remote_steer_only_queues_after_matching_pre_paste_refusal():
     run_node(functions('remoteQueueRequest', 'relayRemotePrompt',
-                       constants=('NATIVE_QUEUE_PROGRAMS','QUEUED_AFTER_STEER')) + r"""
+                       constants=('NATIVE_QUEUE_PROGRAMS','queuedAfterSteer')) + r"""
     const trackPrompt=()=>({cancel(){}}),remoteRelayErrorMessage=code=>code,showToast=()=>{};
     const session={mode:'mobile_input',epoch:'e',choice:'c',revision:'r'};
     const target={choice:'c',revision:'r'};
     const proof={epoch:'e',intent:'i',mode:'steer',target,state:'refused',error:'steer-unavailable'};
     (async()=>{
-      for(const change of [{},{state:'unknown'},{intent:'other'},{target:{...target,revision:'new'}},
+      for(const program of ['codex','hermes'])for(const change of [{},{error:'steer-turn-ended'},{state:'unknown'},{intent:'other'},{target:{...target,revision:'new'}},
                            {error:'steer-state-changed'},{error:'steer-draft-unconfirmed'}]){
         const calls=[];
         global.fetch=async(url,opts)=>{
@@ -204,8 +204,8 @@ def test_remote_steer_only_queues_after_matching_pre_paste_refusal():
           return {ok:true,json:async()=>op==='prepare'?{intent:'i'}:op==='commit'?{...proof,...change}:{epoch:'e',state:'accepted'}};
         };
         const result=await relayRemotePrompt({key:'Fixture',machine:'peer'},{
-          draft:'Draft',wantsSteer:true,session,validateLines:false,vocabulary:{program:'codex'},stillValid:()=>true});
-        const safe=Object.keys(change).length===0;
+          draft:'Draft',wantsSteer:true,session,validateLines:false,vocabulary:{program},stillValid:()=>true});
+        const safe=change.error==='steer-turn-ended'||program!=='hermes'&&Object.keys(change).length===0;
         assert.equal(result.ok,safe);
         assert.deepEqual(calls,safe?['prepare','commit','queue']:['prepare','commit']);
       }

@@ -17077,7 +17077,7 @@ const composerSendBehavior=document.getElementById('composerSendBehavior');
 const COMPOSER_SEND_BEHAVIOR_KEY='oc-settings-composer-send';
 const STEER_PROGRAMS=new Set(['agy','claude','codex','dsh','hermes']);
 const NATIVE_QUEUE_PROGRAMS=new Set(['agy','codex','dsh']);
-const QUEUED_AFTER_STEER="Couldn't interrupt · Queued for after this turn";
+const queuedAfterSteer=program=>"Couldn't interrupt · Queued"+(program==='claude'?'':' for after this turn');
 let composerSendMode='one-shot',selectedSteerTarget=null,promptSteerPending=false;
 let promptSendMenuBinding=null;
 const slashMenu=document.getElementById('slashMenu');
@@ -17850,6 +17850,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         // Only this refusal is issued before the paste. A state change can
         // also be reported after a paste, even after clearing the draft.
         if(steerTarget&&reply.status==='refused'&&reply.reason==='steer-unavailable'&&reply.detail&&
+           (record.vocabulary.program!=='hermes'||reply.detail==='turn-ended')&&
            (reply.detail==='turn-ended'?sameTarget()&&sameSteerTarget(steerTarget,captureComposerTarget(target.paneId)):valid())&&
            (!manageDraft||ownsDraft())&&!pendingAgentAction(target.session)&&!readerApproval?.question(target)){
           fallback=reply.detail!=='turn-ended';
@@ -17897,7 +17898,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     const unknown=results.filter(result=>result.status==='unknown');
     const names=entries=>entries.map(record=>record.problem?record.name+' ('+record.problem+')':record.name).join(', ');
     const summary=[
-      sent[0]?.fallback?QUEUED_AFTER_STEER:sent.length?(steerTarget?'Terminal accepted for ':'Sent to ')+names(sent):'',
+      sent[0]?.fallback?queuedAfterSteer(sent[0].vocabulary.program):sent.length?(steerTarget?'Terminal accepted for ':'Sent to ')+names(sent):'',
       sent.some(result=>result.originalPath)?'Original file path sent (over 50 MiB)':'',
       refused.length?'Not sent to '+names(refused):'',
       unknown.length?'Delivery unconfirmed for '+names(unknown):'',
@@ -18812,6 +18813,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
     if(wantsSteer&&reviewedIntent&&response.ok&&payload?.state==='refused'&&payload.mode==='steer'&&
        payload.epoch===active.epoch&&payload.intent===reviewedIntent&&payload.target?.choice===active.choice&&
        payload.target.revision===active.revision&&['steer-unavailable','steer-turn-ended'].includes(payload.error)&&
+       (vocab.program!=='hermes'||payload.error==='steer-turn-ended')&&
        (!identity||matchesPeerTarget(tab,active,payload.target))&&stillValid?.()){
       fallback=payload.error!=='steer-turn-ended';
       await queue();
@@ -18835,7 +18837,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       throw Object.assign(new Error(message),
         {code,status:response.status,refused,uncertain,drafted});
     }
-    if(fallback)showToast(QUEUED_AFTER_STEER);
+    if(fallback)showToast(queuedAfterSteer(vocab.program));
     return {ok:true,session:active,receipt,bodyText,displayText,queueAction,fallback};
   }catch(error){
     receipt?.cancel();
