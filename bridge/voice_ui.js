@@ -1846,6 +1846,21 @@
     display('Starting');
     let stage='startup';
     try{
+      const timeout=()=>unavailable('Voice startup timed out · Retry or install models first');
+      const microphone=async()=>{
+        stage='microphone';
+        const stream=await navigator.mediaDevices.getUserMedia({audio:{
+          echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+        if(!valid(session)){stream.getTracks().forEach(t=>t.stop());return false;}
+        session.stream=stream;
+        session.deadline=setTimeout(timeout,15000);
+        return true;
+      };
+      // Android gives sound the volume for media, or for calls while a microphone is open.
+      // It decides when the output opens. Open it second there, or a later reopening changes the loudness.
+      const second=/Android/.test(navigator.userAgent);
+      if(second&&!await microphone())return;
+      stage='startup';
       const context=session.context=new (window.AudioContext||window.webkitAudioContext)();
       await context.resume();
       await OrreryDemo.ready;
@@ -1854,13 +1869,8 @@
       stage='worklet';
       await context.audioWorklet.addModule('/voice_worklet.js');
       if(!valid(session))return;
-      stage='microphone';
-      const stream=await navigator.mediaDevices.getUserMedia({audio:{
-        echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-      if(!valid(session)){stream.getTracks().forEach(t=>t.stop());return;}
-      session.stream=stream;
-      const timeout=()=>unavailable('Voice startup timed out · Retry or install models first');
-      session.deadline=setTimeout(timeout,15000);
+      if(!second&&!await microphone())return;
+      const stream=session.stream;
       const track=stream.getAudioTracks()[0];
       try{session.aec=track.getSettings?.()?.echoCancellation===true;}
       catch{session.aec=false;}
