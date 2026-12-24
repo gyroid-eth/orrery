@@ -251,6 +251,26 @@ final class StickerAction: NSButton {
                                            weight:isSend ? .semibold : .regular))
         hint = help
     }
+    // The mark the cockpit draws beside a vault note: GEM in bridge/vault_notes.js, on a grid of 16.
+    func gem() {
+        glyph = NSImage(size:NSSize(width:16,height:16),flipped:true) { _ in
+            let lines: [[(CGFloat,CGFloat)]] = [
+                [(9.6,1.6),(5,4.6),(4.4,8.8),(2.6,11),(6.2,14.4),(11.2,14.6),(13.4,10.2),(12.2,6.8),(9.6,1.6)],
+                [(9.6,1.6),(8.8,6),(12.2,6.8)],[(8.8,6),(4.4,8.8)],[(8.8,6),(6.2,14.4)]]
+            NSColor.white.setStroke()
+            for line in lines {
+                let path = NSBezierPath()
+                path.lineWidth = 1.4
+                path.lineCapStyle = .round
+                path.lineJoinStyle = .round
+                path.move(to:NSPoint(x:line[0].0,y:line[0].1))
+                for (x,y) in line.dropFirst() { path.line(to:NSPoint(x:x,y:y)) }
+                path.stroke()
+            }
+            return true
+        }
+        hint = title
+    }
     var invoke: (() -> Void)?
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     init(_ name: String) {
@@ -419,6 +439,19 @@ final class StickerCard {
     var extra: CGFloat { replyY - collapsed + (forwarded && !peerEditor ? 0 : reply?.frame.height ?? StickerReply.minimum) + 12 }
     var maximumExtra: CGFloat { extra + (forwarded && !peerEditor ? 0 : StickerReply.maximum - StickerReply.minimum) }
     let actions: [StickerAction]
+    // Beside the file of this Mac. It shows once the cockpit finds the file in an Obsidian vault.
+    let vault: StickerAction?
+    var inVault = false {
+        didSet {
+            guard let vault, inVault != oldValue else { return }
+            actions[1].setFrameSize(NSSize(width:vault.frame.maxX-18-(inVault ? 38 : 0),height:32))
+            showVault()
+        }
+    }
+    func showVault() {
+        vault?.isHidden = !inVault || reveal == 0
+        vault?.alphaValue = reveal
+    }
     var reply: StickerReply?
     var expanded = false
     var reveal: CGFloat = 0
@@ -495,12 +528,19 @@ final class StickerCard {
             reader.frame = NSRect(x:width-66,y:4,width:32,height:32)
             reader.symbol("book",help:"Open Reader")
         }
-        var buttons = [reader]
+        var buttons = [reader], gem: StickerAction?
         if let path = note.file {
             let button = StickerAction((path as NSString).lastPathComponent + "  ↗")
             button.hint = "Show in Finder"
             button.frame = NSRect(x:18,y:rowY,width:width-36,height:32)
             buttons.append(button)
+            if !forwarded, path.lowercased().hasSuffix(".md") {
+                let open = StickerAction("Open in Obsidian")
+                open.gem()
+                open.frame = NSRect(x:width-50,y:rowY,width:32,height:32)
+                open.isHidden = true
+                gem = open
+            }
         }
         if command != nil {
             let button = StickerAction("Copy command")
@@ -509,6 +549,7 @@ final class StickerCard {
         }
         replyY = rowY + (forwarded ? 32 : note.file == nil ? 0 : 42)
         actions = buttons
+        vault = gem
         for button in buttons { button.isHidden = true }
     }
 

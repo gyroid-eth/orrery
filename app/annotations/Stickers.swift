@@ -135,6 +135,7 @@ final class StickerStack: NSObject {
     var report: (([String:Any]) -> Void)?
     var end: (() -> Void)?
     var openReader: (String?,Note) -> Bool = StickerLink.open
+    var askVault: (String,Bool,@escaping (String)->Void) -> Void = { StickerReplies.note($0,open:$1,completion:$2) }
     var revealFile: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     private(set) var selected: String?
     private var models = [String:StickerCard]()
@@ -303,6 +304,10 @@ final class StickerStack: NSObject {
             model.actions[0].invoke = { [weak self] in self?.open(item) }
             if let path = item.file {
                 model.actions[1].invoke = { [weak self] in self?.reveal(path, item:item) }
+                if let vault = model.vault {
+                    vault.invoke = { [weak self] in self?.vault(path,item.id,open:true) }
+                    view.addSubview(vault)
+                }
             }
         }
         anchored = (lifted ?? selected).map(visibleIDs.contains) ?? false
@@ -347,7 +352,7 @@ final class StickerStack: NSObject {
             view.toolTip = mask.text(model.forwarded ? "Sender and provider reported by " + (senders[item.id] ?? "Peer Mail") :
                 "Drag up or down to reorder, sideways to separate. Drop near a card to snap.")
             view.needsDisplay = true
-            for action in model.actions {
+            for action in model.actions + [model.vault].compactMap({ $0 }) {
                 action.refreshHint()
                 action.setAccessibilityLabel(mask.text(action.title))
                 action.needsDisplay = true
@@ -579,6 +584,16 @@ final class StickerStack: NSObject {
         }
     }
 
+    // The card never waits for the answer: the button appears when it comes.
+    private func vault(_ path:String, _ id:String, open:Bool) {
+        askVault(path,open) { [weak self] status in
+            guard let self, let model = self.models[id] else { return }
+            if !open { model.inVault = status == "here"; return }
+            if status != "opened" { (self.cards[id]?.contentView as? StickerView)?.subtitle = "Couldn’t open Obsidian" }
+            self.report?(["status":status == "opened" ? "obsidian_opened" : "obsidian_unavailable","id":id])
+        }
+    }
+
     private func installEditor(_ id:String, _ model:StickerCard) {
         if model.reply == nil, (!model.forwarded || model.peerEditor), let replies = channels[id], let view = cards[id]?.contentView {
             let frame = NSRect(x:18,y:model.replyY,width:width-36,height:StickerReply.minimum)
@@ -608,6 +623,7 @@ final class StickerStack: NSObject {
         if next != nil {
             installEditor(id,model)
             model.reply?.retry()
+            if model.vault != nil, let path = items.first(where:{ $0.id == id })?.file { vault(path,id,open:false) }
             model.actions[0].setReaderAvailable(StickerLink.receiver() != nil, relay:model.forwarded, peer:senders[id] == nil)
         }
         let changed = [old,next].compactMap { $0 }
@@ -621,6 +637,7 @@ final class StickerStack: NSObject {
                 card.updateSelection(in:view)
             }
             for action in card.actions { action.isHidden = true }
+            card.vault?.isHidden = true
         }
         report?(["status":next == nil ? "collapsed" : "expanded","id":id])
         guard header.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
@@ -685,6 +702,7 @@ final class StickerStack: NSObject {
                 button.isHidden = card.reveal == 0
                 button.alphaValue = card.reveal
             }
+            card.showVault()
             panel.contentView?.needsDisplay = true
         }
         if !below.isEmpty {

@@ -7923,6 +7923,7 @@ if(soloSession){
       let result={status:'unknown'};
       try{
         if(Object.hasOwn(request,'sync'))result={status:await stickerSync(request.action,request.sync,request.operation_id)};
+        else if(Object.hasOwn(request,'note'))result={status:await OrreryVaultNotes.sticker(request.note,request.open)};
         else result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);
       }catch{}
       const traceKey=Object.hasOwn(request,'sync')&&typeof request.sync==='string'?

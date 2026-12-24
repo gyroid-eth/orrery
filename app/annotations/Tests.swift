@@ -692,6 +692,11 @@ struct Tests {
         stack.channels["one"]?.bind("/fixture/22.sock")
         var revealed: URL?
         stack.revealFile = { revealed = $0 }
+        var vaultAsked = [String](), vaultAnswer = "none"
+        stack.askVault = { path, open, done in
+            vaultAsked.append((open ? "open " : "look ") + path)
+            done(open ? "opened" : vaultAnswer)
+        }
         defer { stack.finish("test") }
         var opened = [String](), closed = 0
         stack.openReader = { agent, note in
@@ -893,6 +898,19 @@ struct Tests {
         offering.peerEditor = true
         try check(offering.choices?.list == ["Merge","Wait"] && offering.detail?.string == "Ready for review." && offering.replyY <= wholeHeight,
                   "a verified peer card must offer its choices")
+        var noted = items[0]
+        noted.file = "/fixture/vault/会議 メモ.md"
+        let inVault = StickerCard(note:noted,width:330,face:other.card!.face,agent:"Agent")
+        let fileButton = inVault.actions[1], gem = inVault.vault!
+        inVault.reveal = 1
+        inVault.showVault()
+        try check(gem.isHidden && fileButton.frame.width == 294, "Obsidian must wait for the cockpit's answer")
+        inVault.inVault = true
+        try check(!gem.isHidden && fileButton.frame.maxX < gem.frame.minX && gem.frame.maxX == 312 && gem.toolTip == "Open in Obsidian", "Obsidian sits beside the file")
+        inVault.inVault = false
+        try check(gem.isHidden && fileButton.frame.width == 294, "without a vault the file has the whole row")
+        noted.file = "/fixture/vault/picture.png"
+        try check(StickerCard(note:noted,width:330,face:other.card!.face,agent:"Agent").vault == nil, "only notes have a vault")
         let narrow = StickerCard(note:items[1],width:330,face:other.card!.face,agent:longRelay)
         try check(narrow.sender == "ExampleNewton@lab\n↪︎ via " + longRelay &&
                   narrow.questionY > 38 && narrow.collapsed > second.frame.height, "truncated relay")

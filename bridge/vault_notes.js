@@ -65,10 +65,17 @@
       document.documentElement.classList.toggle('vault-notes-off',select.value==='off');
     });
   }
+  /* For the sticker helper on the Mac, which cannot read the setting: say whether
+     the button belongs beside this note, or open the note. */
+  async function sticker(path,open){
+    if(available===false||!wanted())return 'none';
+    if(open)return post({open:path}).then(()=>'opened',()=>'failed');
+    return (await post({paths:[path]})).notes?.[0]===true?'here':'none';
+  }
   // Without Obsidian on this computer, neither the buttons nor the setting exist.
   const ready=post({paths:[]}).then(data=>{available=data.available===true;}).catch(()=>{available=false;}).then(()=>{
     if(!available){waiting.clear();return;}
     mountSetting();if(waiting.size&&!timer)timer=setTimeout(ask,0);
   });
-  root.OrreryVaultNotes=Object.freeze({mark,ready});
+  root.OrreryVaultNotes=Object.freeze({mark,sticker,ready});
 })(window);

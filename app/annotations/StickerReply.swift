@@ -208,6 +208,14 @@ final class StickerReplies {
                        trace:(tag:tag,action:action))["status"] ?? "unknown"
     }
 
+    // Whether a vault on this Mac holds the note, or open it there. The cockpit knows the vaults and the setting.
+    static func note(_ file:String, open:Bool, completion:@escaping (String)->Void) {
+        guard let path = StickerLink.receiver() else { completion("unavailable"); return }
+        exchangeRequest((path as NSString).deletingPathExtension + ".reply",["note":file,"open":open]) {
+            completion($0["status"] ?? "unknown")
+        }
+    }
+
     private static func request(_ path:String, _ data:Data, seconds:Int = 32,
                                 trace:(tag:String,action:String)? = nil) -> [String:String] {
         let started = DispatchTime.now().uptimeNanoseconds

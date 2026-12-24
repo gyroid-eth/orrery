@@ -48,6 +48,17 @@ fn request(bytes: &[u8]) -> Option<(String, Value)> {
         super::sticker_model::parse_sync(sync.as_str()?)?;
         return Some((format!("sticker-ack-{nonce}"), v));
     }
+    // Asks whether an Obsidian vault here holds a sticker's file, or opens it there.
+    if let Some(note) = v.get("note") {
+        let path = note.as_str()?;
+        v["open"].as_bool()?;
+        if v.as_object()?.len() != 2 || path.len() > 4096 || !path.starts_with('/')
+            || !path.to_ascii_lowercase().ends_with(".md") || path.chars().any(char::is_control)
+        {
+            return None;
+        }
+        return Some((format!("sticker-ack-{nonce}"), v));
+    }
     if let Some(peer) = v.get("peerSender") {
         let id = v.get("requestId")?.as_str()?.strip_prefix('s')?;
         if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit())
@@ -346,6 +357,12 @@ mod tests {
         assert!(valid(&peer));
         peer["files"] = serde_json::json!(["sample"]);
         assert!(!valid(&peer));
+        let mut note = serde_json::json!({"nonce":data["nonce"],"note":"/vault/会議 メモ.md","open":false});
+        assert!(valid(&note));
+        note["note"] = "/vault/picture.png".into();
+        assert!(!valid(&note));
+        note["note"] = "obsidian://open.md".into();
+        assert!(!valid(&note));
         assert!(valid(&data));
         data["files"] = serde_json::json!([{"path":"/tmp/a b","sourceVersion":"1:2:3:4:5"}]);
         data["pin"] = "key".into();
