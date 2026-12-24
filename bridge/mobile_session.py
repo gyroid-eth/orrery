@@ -113,7 +113,7 @@ class MobileSessions:
                                              **({"ego": ego} if ego else {}),
                                              **({"personal_browser": browser} if browser else {}))
             return {key:value for key,value in outcome.items()
-                    if key in {"ok", "result", "error", "warning", "stopped", "value", "pending", "kept", "total", "changes"}}
+                    if key in {"ok", "result", "error", "warning", "stopped", "value", "pending", "kept", "total", "changes", "whole", "seen", "count_only"}}
 
         ref = {key:payload[key] for key in REF if key in payload}
         try:

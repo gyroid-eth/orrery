@@ -45,6 +45,12 @@ def test_the_first_and_the_newest_messages_are_carried_within_the_share(tmp_path
     assert f"{kept} of 400 messages." in text and f"orrery-find\" WORD --agent {NAME}" in text
 
 
+def test_a_long_first_message_does_not_keep_the_newest_out(tmp_path):
+    row = conversation(tmp_path, ["z" * 25_000, *(f"message {index:03}" for index in range(1, 20))])
+    made = past.first_message(NAME, [row], "next", None)
+    assert made[2:] == (19, 20) and "message 001" in whole(made) and "message 019" in whole(made) and "19 of 20" in whole(made)
+
+
 def test_a_small_or_unknown_window_gets_less_and_none_gets_more_than_one_argument_holds(tmp_path):
     row = conversation(tmp_path, ["y" * 900 for _ in range(1000)])
     sizes = [len(whole(past.first_message(NAME, [row], "", window)).encode()) for window in (None, 200_000, 2_000_000)]
@@ -81,10 +87,11 @@ def agent(tmp_path, monkeypatch):
     record = conversation(tmp_path, ["first task", "done"])
 
     class World:
-        running, exits, calls, switched = True, [{"ok": True}], [], {"ok": True, "changes": [{"code": "no_approval"}]}
+        running, exits, calls, switched = True, [{"ok": True}], [], {"ok": True}
+        same, window, context, changes = False, 200_000, {}, [{"code": "no_approval"}]
 
         def row(self):
-            return {**roster_row(running=self.running), **record}
+            return {**roster_row(running=self.running), **record, **self.context}
 
         async def dashboard(self, path, payload=None, *, timeout):
             if path.startswith("/api/agents"):
@@ -94,7 +101,8 @@ def agent(tmp_path, monkeypatch):
                 return {"api": 90, "session_action_revision": True}
             self.calls.append((path, payload))
             if payload.get("check_only"):
-                return {"ok": True, "changes": [{"code": "no_approval"}], "past": [], "window": 200_000}
+                return {"ok": True, "changes": self.changes, "past": [], "window": self.window, "same": self.same,
+                        "held": 1_000_000 if payload.get("held") else None}
             if path == "/api/exit":
                 answer = self.exits.pop(0)
                 self.running = not answer["ok"]
@@ -110,32 +118,111 @@ def agent(tmp_path, monkeypatch):
     return world
 
 
+def switch(agent, value):
+    """What the screens and the command do: look, then ask for exactly what was seen."""
+    seen = asyncio.run(agent.actions.run(NAME, "switch", {**value, "check_only": True}))["seen"]
+    agent.calls.clear()
+    return asyncio.run(agent.actions.run(NAME, "switch", {**value, "seen": seen}))
+
+
 def test_looking_first_changes_nothing(agent):
     result = asyncio.run(agent.actions.run(NAME, "switch", {**TARGET, "check_only": True}))
-    assert result == {"ok": True, "result": "checked", "kept": 2, "total": 2, "changes": [{"code": "no_approval"}]}
+    assert len(result.pop("seen")) == 32
+    assert result == {"ok": True, "result": "checked", "kept": 2, "total": 2, "changes": [{"code": "no_approval"}], "whole": False}
     assert [payload.get("check_only") for _, payload in agent.writes()] == [True] and agent.actions.progress()["outcomes"] == {}
 
 
-def test_a_working_agent_is_closed_when_it_can_be_and_the_roster_is_not_waited_for(agent):
-    agent.exits = [{"ok": False, "error": "The agent is working. Wait for it"}, {"ok": True}]
-    result = asyncio.run(agent.actions.run(NAME, "switch", {**TARGET, "message": "next part"}))
+def test_an_agent_is_closed_without_an_interruption_and_the_roster_is_not_waited_for(agent):
+    result = switch(agent, {**TARGET, "message": "next part"})
     assert result["ok"] and (result["kept"], result["total"]) == (2, 2)
-    assert [path for path, _ in agent.writes()] == ["/api/switch", "/api/exit", "/api/exit", "/api/switch"]
+    assert [path for path, _ in agent.writes()] == ["/api/switch", "/api/exit", "/api/switch"]
+    assert agent.writes()[1][1]["interrupt"] is False
     assert "roster" not in agent.calls[agent.calls.index(agent.writes()[1]):]
     sent = agent.writes()[-1][1]
     assert "next part" in sent["task"] and "first task" in sent["past"][0] and sent["model"] == "model-one"
 
 
-def test_another_refusal_is_returned_as_it_is_and_nothing_starts(agent):
-    agent.exits = [{"ok": False, "error": "Clear the agent input first"}]
-    result = asyncio.run(agent.actions.run(NAME, "switch", TARGET))
-    assert not result["ok"] and result["error"] == "Clear the agent input first" and agent.running
+@pytest.mark.parametrize("same, window, context, whole", [
+    (True, 1_000_000, {"ctx_used": 30, "ctx_window_tokens": 1_000_000}, True),
+    (True, 1_000_000, {"ctx_used": 30, "ctx_window_tokens": None, "model_id": "known"}, True),
+    (True, 200_000, {"ctx_used": 30, "ctx_window_tokens": 1_000_000}, False),  # Too long for the next model.
+    (True, 1_000_000, {"ctx_used": 80, "ctx_window_tokens": 1_000_000}, False),
+    (True, 1_000_000, {"ctx_used": None, "ctx_window_tokens": 1_000_000}, False),  # Not known.
+    (True, 1_000_000, {"ctx_used": 30, "ctx_window_tokens": None, "model_id": None}, False),
+    (True, None, {"ctx_used": 1, "ctx_window_tokens": 1_000_000}, False),
+    (False, 1_000_000, {"ctx_used": 1, "ctx_window_tokens": 1_000_000}, False)])
+def test_the_answer_before_sending_and_the_change_itself_take_the_same_way(agent, same, window, context, whole):
+    agent.same, agent.window, agent.context = same, window, context
+    agent.changes = [{"code": "tools"}, {"code": "reservations", "count": 1}]
+    look = asyncio.run(agent.actions.run(NAME, "switch", {**TARGET, "message": "next part", "check_only": True}))
+    done = asyncio.run(agent.actions.run(NAME, "switch", {**TARGET, "message": "next part", "seen": look["seen"]}))
+    assert look["whole"] is whole and {**look, "result": "restarted"} == done
+    assert ({"code": "tools"} in look["changes"]) is not whole  # A resume keeps its tools.
+    sent = agent.writes()[-1][1]
+    assert (sent.get("whole"), sent["task"] == "next part", "past" in sent) == ((True, True, False) if whole else (None, False, True))
+
+
+@pytest.mark.parametrize("what", ["nothing", "conversation", "launch", "target", "effort", "reservation", "whole", "missing"])
+def test_anything_else_than_the_person_saw_closes_nothing(agent, tmp_path, what):
+    agent.same, agent.context = True, {"ctx_used": 90, "ctx_window_tokens": 200_000, "session_action_revision": "a" * 64}
+    seen = asyncio.run(agent.actions.run(NAME, "switch", {**TARGET, "check_only": True}))["seen"]
+    value = {**TARGET, "seen": seen}
+    if what == "missing":
+        del value["seen"]
+    elif what == "conversation":
+        other = conversation(tmp_path, ["first task", "done"])
+        agent.context |= {"transcript_path": other["transcript_path"], "history_session_id": other["history_session_id"]}
+    elif what == "launch":
+        agent.context["session_action_revision"] = "b" * 64
+    elif what in ("target", "effort"):
+        value |= {"model": "model-two"} if what == "target" else {"effort": "high"}
+    elif what == "reservation":
+        agent.changes = [*agent.changes, {"code": "reservations", "count": 2}]
+    elif what == "whole":
+        agent.context["ctx_used"] = 10
+    agent.calls.clear()
+    result = asyncio.run(agent.actions.run(NAME, "switch", value))
+    if what == "nothing":
+        assert result["ok"] and result["seen"] == seen
+    else:
+        assert not result["ok"] and "Check again" in result["error"] and result["stage"] == "check" and agent.running
+        assert "count_only" not in result and "seen" not in result
+        assert [path for path, _ in agent.writes()] == ["/api/switch"]
+
+
+@pytest.mark.parametrize("fits", [True, False])
+def test_only_a_grown_conversation_may_go_on_with_what_the_refusal_returns(agent, tmp_path, fits):
+    """The agent finished the reply that the person was waiting for."""
+    agent.same, agent.context = fits, {"ctx_used": 1, "ctx_window_tokens": 1000, "session_action_revision": "a" * 64}
+    record = Path(agent.row()["transcript_path"])
+    seen = asyncio.run(agent.actions.run(NAME, "switch", {**TARGET, "check_only": True}))["seen"]
+    with record.open("a") as out:
+        out.write(json.dumps({**json.loads(record.read_text().splitlines()[-1]), "uuid": str(uuid.uuid4())}) + "\n")
+    agent.calls.clear()
+    refused = asyncio.run(agent.actions.run(NAME, "switch", {**TARGET, "seen": seen}))
+    assert not refused["ok"] and refused["count_only"] is True and refused["seen"] != seen and agent.running
+    assert [path for path, _ in agent.writes()] == ["/api/switch"]
+    done = asyncio.run(agent.actions.run(NAME, "switch", {**TARGET, "seen": refused["seen"]}))
+    assert done["ok"] and (done["kept"], done["total"], done["whole"]) == (3, 3, fits)
+
+
+def test_a_message_that_may_not_have_arrived_is_reported(agent):
+    agent.same, agent.context, agent.switched = True, {"ctx_used": 1, "ctx_window_tokens": 1000}, {"ok": True, "arrived": False}
+    result = switch(agent, {**TARGET, "message": "next part"})
+    assert result["ok"] and result["changes"] == [{"code": "no_approval"}, {"code": "message_unconfirmed"}]
+
+
+@pytest.mark.parametrize("error", ["Clear the agent input first", "The agent is working. Wait for its input prompt"])
+def test_a_refusal_is_returned_as_it_is_and_nothing_starts(agent, error):
+    agent.exits = [{"ok": False, "error": error}]
+    result = switch(agent, TARGET)
+    assert not result["ok"] and result["error"] == error and agent.running
     assert [path for path, _ in agent.writes()] == ["/api/switch", "/api/exit"]
 
 
 def test_a_failed_start_says_where_the_agent_is_now(agent):
     agent.switched = {"ok": False, "error": f"no model. {NAME} is back on its earlier conversation"}
-    result = asyncio.run(agent.actions.run(NAME, "switch", TARGET))
+    result = switch(agent, TARGET)
     assert not result["ok"] and result["error"].endswith("is back on its earlier conversation")
     assert "switching" not in agent.actions.progress()
 
@@ -145,21 +232,34 @@ def test_looking_from_the_phone_keeps_the_ticket(agent):
         phone = MobileSessions(agent.actions, lambda: True)
         ticket = (await phone.request({"action": "view", "name": NAME}, SCOPE))["ticket"]
         look = await phone.request({"action": "switch", "ticket": ticket, "value": {**TARGET, "check_only": True}}, SCOPE)
-        done = await phone.request({"action": "switch", "ticket": ticket, "value": TARGET}, SCOPE)
-        again = await phone.request({"action": "switch", "ticket": ticket, "value": TARGET}, SCOPE)
+        value = {**TARGET, "seen": look["seen"]}
+        done = await phone.request({"action": "switch", "ticket": ticket, "value": value}, SCOPE)
+        again = await phone.request({"action": "switch", "ticket": ticket, "value": value}, SCOPE)
         return look, done, again
     look, done, again = asyncio.run(run())
     assert look["result"] == "checked" and look["kept"] == 2 and done["ok"] and not again["ok"]
 
 
-@pytest.mark.parametrize("action, value, accepted", [("switch", TARGET, True), ("computer_use", "control", False)])
-def test_only_a_switch_may_leave_out_what_the_screen_showed(agent, action, value, accepted):
+def test_the_phone_is_told_that_only_the_count_changed(agent):
+    async def run():
+        phone = MobileSessions(agent.actions, lambda: True)
+        ticket = (await phone.request({"action": "view", "name": NAME}, SCOPE))["ticket"]
+        look = await phone.request({"action": "switch", "ticket": ticket, "value": {**TARGET, "check_only": True}}, SCOPE)
+        stale = look["seen"][:16] + "0" * 16
+        return look, await phone.request({"action": "switch", "ticket": ticket, "value": {**TARGET, "seen": stale}}, SCOPE)
+    look, refused = asyncio.run(run())
+    assert refused["count_only"] is True and refused["seen"] == look["seen"] and agent.running
+
+
+@pytest.mark.parametrize("action, value, status, writes", [
+    ("switch", {**TARGET, "check_only": True}, 200, 1), ("switch", TARGET, 409, 1), ("computer_use", "control", 409, 0)])
+def test_only_a_switch_may_leave_out_what_the_screen_showed(agent, action, value, status, writes):
+    agent.context = {"session_action_revision": "a" * 64}
     async def run():
         app = web.Application()
         app[ACTIONS_KEY] = agent.actions
         app.router.add_post("/telemetry/session-action", desktop_action)
         async with test_utils.TestClient(test_utils.TestServer(app)) as client:
-            answer = await client.post("/telemetry/session-action", json={
-                "session": NAME, "action": action, "value": value, "api": 60, "expected": {}})
-            return await answer.json()
-    assert asyncio.run(run())["ok"] is accepted and bool(agent.writes()) is accepted
+            return (await client.post("/telemetry/session-action", json={
+                "session": NAME, "action": action, "value": value, "api": 60, "expected": {}})).status
+    assert asyncio.run(run()) == status and len(agent.writes()) == writes and agent.running

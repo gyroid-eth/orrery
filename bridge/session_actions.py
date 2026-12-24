@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from contextlib import contextmanager
+import hashlib
 import re
 import secrets
 import time
@@ -28,7 +29,7 @@ TARGET = (*CONVERSATION, "created", "running", "category", "program", "session_a
           "computer_use", "browser_use", "browser_mode", "permission_batch", "approval_mode")
 WAIT_SECONDS = 30
 WAIT_STEP = 1.5
-SWITCH_CLOSE_SECONDS = 60
+ROOM = 0.8  # A reopened conversation leaves this much of the new model's window for new work.
 LAUNCH_PROOF_API = 60
 EGO_PERMISSION_API = 84
 EGO_UPDATE = "Update Telemetry to API 84 or later to switch to ego lite"
@@ -60,14 +61,6 @@ def message(value):
 
 
 SWITCH = {"provider", "harness", "model", "effort", "url_index", "url_key", "dsh_approval_mode"}
-
-
-def valid_switch(value):
-    return (isinstance(value, dict) and set(value) <= SWITCH | {"message", "check_only"}
-            and all(isinstance(value.get(key), str) and value[key] for key in ("provider", "model"))
-            and isinstance(value.get("message", ""), str) and type(value.get("check_only", False)) is bool)
-
-
 EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
 
 
@@ -77,7 +70,9 @@ def valid_action(action, value):
     if action == "effort":
         return value is None or (isinstance(value, str) and EFFORT.fullmatch(value) is not None)
     if action == "switch":
-        return valid_switch(value)
+        return (isinstance(value, dict) and set(value) <= SWITCH | {"message", "check_only", "seen"}
+                and all(isinstance(value.get(key), str) and value[key] for key in ("provider", "model"))
+                and all(isinstance(value.get(key, ""), str) for key in ("message", "seen")) and type(value.get("check_only", False)) is bool)
     if action == "approval_mode":
         return value in APPROVAL
     if action == "computer_use":
@@ -329,8 +324,8 @@ class SessionActions:
             await asyncio.sleep(min(WAIT_STEP, max(0, deadline - time.monotonic())))
         raise Refused("Exit was requested; the roster did not confirm that the session stopped", stage="wait", pending=True)
 
-    async def _stop(self, original, ref, authorized, *, history=None, permission=False, wait=True):
-        payload = {"session": original["name"], **_write_fields(start(original))}
+    async def _stop(self, original, ref, authorized, *, history=None, permission=False, wait=True, interrupt=True):
+        payload = {"session": original["name"], **_write_fields(start(original)), **({} if interrupt else {"interrupt": False})}
         if history is not None:
             payload["history_session_id"] = history
         await self._write(authorized, "/api/exit", payload, stage="exit")
@@ -452,29 +447,34 @@ class SessionActions:
         if not history or row.get("history_binding") != "bound":
             raise Refused("No verified conversation")
         launch = {"session": name, "history_session_id": history, **{key: value[key] for key in SWITCH & set(value)}}
-        checked = await self._write(authorized, "/api/switch", {**launch, "check_only": True}, stage="check")
-
-        def first_message():
-            return past_conversations.first_message(name, [*checked["past"], row], value.get("message", ""), checked["window"])
-        *_, kept, total = await asyncio.to_thread(first_message)  # An unreadable conversation stops here, before anything closes.
+        checked = await self._write(authorized, "/api/switch", {**launch, "check_only": True, "held": row.get("model_id")}, stage="check")
+        task, past, kept, total = await asyncio.to_thread(  # An unreadable conversation stops here, before anything closes.
+            past_conversations.first_message, name, [*checked["past"], row], value.get("message", ""), checked["window"])
+        used, size = row.get("ctx_used"), row.get("ctx_window_tokens") or checked["held"]  # Not known: only part of it goes along.
+        whole = bool(checked["same"] and checked["window"] and size and used is not None
+                     and (used + 1) / 100 * size <= ROOM * checked["window"])
+        answer = dict(ok=True, kept=total or kept if whole else kept, total=total, whole=whole,
+                      changes=[item for item in checked["changes"] if not whole or item["code"] != "tools"])  # A resume keeps its tools.
+        # Stands for all that the person was shown. Its first half leaves out only how many messages go along.
+        answer["seen"] = "".join(hashlib.sha256(repr(shown).encode()).hexdigest()[:16] for shown in (
+            [sorted(launch.items()), start(row), whole, answer["changes"]], [answer["kept"], total]))
         if value.get("check_only"):
-            return dict(ok=True, result="checked", kept=kept, total=total, changes=checked["changes"])
+            return dict(answer, result="checked")
+        if (seen := value.get("seen", "")) != answer["seen"]:  # Nothing is closed yet.
+            return dict(ok=False, error="The agent or what would change is different now. Check again before switching", stage="check",
+                        **({"count_only": True, "seen": answer["seen"]} if seen[:16] == answer["seen"][:16] else {}))
         self.active[name], self.switching[name] = "restarting", "closing"
         operation = self.restart_ids[name] = secrets.token_hex(12)
         await self._announce(name, operation, "starting")
-        deadline = time.monotonic() + SWITCH_CLOSE_SECONDS
-        while row.get("running") is True:
-            try:
-                await self._stop(row, None, authorized, history=history, wait=False)
-                break
-            except Refused as error:  # It may be finishing a reply or retrying a request.
-                if error.pending or "is working" not in str(error) or time.monotonic() > deadline:
-                    raise
-                await asyncio.sleep(WAIT_STEP)
-        task, past, kept, total = await asyncio.to_thread(first_message)
+        if row.get("running") is True:
+            await self._stop(row, None, authorized, history=history, wait=False, interrupt=False)
+        words = ({"whole": True, "task": value.get("message") or past_conversations.CONTINUE} if whole
+                 else {"task": task, "past": past})
         self.switching[name] = "starting"
-        result = await self._write(authorized, "/api/switch", {**launch, "task": task, "past": past}, stage="switch", timeout=200)
-        return dict(ok=True, result="restarted", kept=kept, total=total, changes=result["changes"])
+        result = await self._write(authorized, "/api/switch", {**launch, **words}, stage="switch", timeout=200)
+        if result.get("arrived") is False:
+            answer["changes"] = [*answer["changes"], {"code": "message_unconfirmed"}]
+        return dict(answer, result="restarted")
 
     async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
                   authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None,
