@@ -11065,7 +11065,7 @@ async function changeAgentPermission(original,key,value,sameValue=false,confirme
   permissionRefusals.delete(permissionRefusalKey(original));
   permissionChangeBusy=true;updateRosterBulkUI();
   const label=OrreryDemo.mask(name),restart=original.running===true;
-  const tab=restart?{original,keepTab:sessionGroups.has(name),incarnation:sessionGroups.get(name)?.incarnation}:null;
+  const tab=restart?{original,keepTab:sessionGroups.has(name),incarnation:sessionGroups.get(name)?.incarnation,place:activityOf(original)}:null;
   if(tab){permissionRestarts.set(name,tab);refreshAgentActionDisplay(name);}
   if(detailAnchor)showAgentDetail(detailAnchor);
   let stage='check';
@@ -11565,7 +11565,8 @@ function serverActivity(a){
    the server forgets on restart, the browser only knows what it was open
    for. Take whichever saw activity last. */
 function activityOf(a){
-  return Math.max(lastActivity[a.name]||0,serverActivity(a));
+  // A row stays where it is while its agent changes the model.
+  return permissionRestarts.get(a.name)?.place??Math.max(lastActivity[a.name]||0,serverActivity(a));
 }
 
 const railMotionPreference=matchMedia('(prefers-reduced-motion: reduce)');
@@ -12128,7 +12129,7 @@ function beginSharedPermissionRestart(name,operation=null){
   const original=currentAgentNamed(name)||existing?.original||(group&&{name,category:'agent',running:true});
   if(!original)return;
   permissionRestarts.set(name,{original,keepTab:!!group,incarnation:group?.incarnation,
-    shared:true,operation,startedAt:performance.now()});
+    shared:true,operation,startedAt:performance.now(),place:activityOf(original)});
   refreshAgentActionDisplay(name);
 }
 function finishSharedPermissionRestart(name,operation,result){

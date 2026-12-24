@@ -613,6 +613,7 @@ const detailAnchor=null;
 const beginBackendOperation=async()=>()=>{};
 const loadPermissionApi=async()=>72;
 const currentAgentNamed=()=>({name:'A',running:true});
+const activityOf=()=>0;
 const samePermissionConversation=()=>true;
 const fetchBrowserSettings=async()=>({});
 const isCockpitBrowserId=()=>true;

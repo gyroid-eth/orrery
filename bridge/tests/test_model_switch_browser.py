@@ -214,6 +214,20 @@ def test_the_earlier_conversation_never_leaves_the_screen(page, provider, lead):
         assert len(js("rows()")) == 6
 
 
+def test_the_row_stays_in_its_place_in_the_list_while_the_agent_switches(page):
+    js, wait = page
+    js("""window.NAME=activeSession();window.fetch=()=>new Promise(()=>{});
+      window.mine={...currentAgentNamed(NAME),name:NAME,running:true,category:'agent'};window.other={...mine,name:'OtherFixture',history_session_id:'other'};
+      window.list=(...rows)=>{liveRosterAgents=rows;renderRoster();return [...document.querySelectorAll('.agent:not(.spawn-pending)')].map(row=>row.dataset.agent||row.dataset.name||row.querySelector('.cname')?.textContent).filter(Boolean)};
+      lastActivity[NAME]=1000;lastActivity.OtherFixture=2000;mine.last_active=other.last_active=0;mine.observed_active=other.observed_active=0;mine.mail_active=other.mail_active=0;0""")
+    before = js("list(mine,other)")
+    assert before == ["OtherFixture", js("NAME")]
+    js("observeSharedSessionActions({active:{[NAME]:'restarting'},outcomes:{}},new Map());lastActivity[NAME]=9000;0")
+    assert js("list(mine,other)") == js("list(other)") == before
+    js("finishPermissionRestart(NAME);0")
+    assert js("list(mine,other)") == before[::-1]  # Then the usual order again.
+
+
 def test_a_person_who_reads_further_up_stays_there(page):
     js, wait = page
     begin_switch(page, 40)
