@@ -52,7 +52,7 @@
     voiceOf:scientistOf,choice:ownVoice,choose:chooseVoice,off:scientistsOff,
     turnOff(off){try{localStorage.setItem(offKey,off?'off':'on');}catch{}},
     listening:()=>Boolean(live),
-    beforeListening(stop){beforeListening=stop;}
+    beforeListening(stop){beforeListening=stop;},typed:typedPrompt
   });
   const auto=el('Auto');
   const sensitivityKey='oc-voice-sensitivity',sensitivity=el('Sensitivity');
@@ -903,7 +903,9 @@
     if(!session.target)return true;
     const current=selected(session.talk);
     if(!current||(!session.target.remote&&!sameSteerTarget(session.target,current))||
-       session.recipient!==recipient(current)||session.revision!==promptRecipientRevision){
+       session.recipient!==recipient(current)||
+       // A send by hand clears the picked recipient. Converse only needs the same one.
+       !session.talk&&session.revision!==promptRecipientRevision){
       if(session.talk){fallback(session,'Recipient changed · Dictation');return false;}
       close('Voice closed · Recipient changed');
       return false;
@@ -998,7 +1000,7 @@
   // own delivery and reply reader. Microphone, socket and playback stay shared.
   const followKey='oc-voice-follow-pane',FOLLOW_DEFAULT=true;
   const LANE_KEYS=new Set(['lane','name','target','recipient','revision','outbox','pending','followUp',
-    'followUpState','guided','interrupted','reader']);
+    'followUpState','guided','interrupted','reader','typed','leftImages']);
   const LANE_TIMEOUT_MS=600000;
 
   function followsPane(){
@@ -1014,7 +1016,7 @@
 
   function startFollow(session){
     session.target=session.recipient=null;
-    session.follow={lanes:new Map(),marks:new Map(),mark:0,current:undefined,replies:[],
+    session.follow={lanes:new Map(),marks:new Map(),asides:new Set(),mark:0,current:undefined,replies:[],
       spoken:null,hearing:null,voiced:0,voicedAt:-Infinity,timer:0};
     syncLane(session);
     session.follow.timer=setInterval(()=>{
@@ -1073,18 +1075,35 @@
   function syncLane(session){
     const follow=session.follow,target=selected(true);
     const lane=target&&!target.remote&&recipient(target)?laneFor(session,target):null;
-    if(lane!==follow.current){
-      follow.current=lane;
+    const choosing=!!promptFiles.choosing;
+    if(lane!==follow.current||choosing!==follow.choosing){
+      // Its words that are still on their way may be about these images.
+      if(lane!==follow.current&&follow.current)follow.current.leftImages=promptFiles.entries.length>0;
+      follow.current=lane;follow.choosing=choosing;
       follow.marks.set(++follow.mark,lane);
+      if(choosing)follow.asides.add(follow.mark);
       if(follow.marks.size>200)follow.marks.delete(follow.marks.keys().next().value);
       session.ws.send('mark:'+follow.mark);
     }
     paintFloor(session);
   }
 
+  // Words said while a file is being chosen may be for someone nearby. They
+  // wait in the editor, even when they are recognized after that.
+  const ASIDE_MARK=1e9;
+  function markAside(session){
+    const choosing=!!promptFiles.choosing;
+    if(!session.talk||!session.marks||choosing===!!session.choosing)return;
+    session.choosing=choosing;
+    session.ws.send('mark:'+(choosing?ASIDE_MARK:0));
+  }
+
+  // Attachments in the editor go with words for the agent in front.
+  const inFront=session=>session.talk&&(!session.lane||session.follow.current===session);
+
   function followText(session,event){
     const lane=session.follow.marks.get(event.mark);
-    if(lane&&valid(lane))void deliver(lane,event.text);
+    if(lane&&valid(lane)&&!promptFiles.choosing&&!session.follow.asides.has(event.mark))void deliver(lane,event.text);
     else keepDraft(lane?.name,event.text);
   }
 
@@ -1155,7 +1174,7 @@
     if(!session.playback||event.epoch!==undefined&&event.epoch!==session.epoch)return;
     switch(event.tts){
       case 'install':showSetup('Install JA / EN voices · ~300–400 MB · includes Node.js');break;
-      case 'ready':session.preparing=false;session.scientists=event.scientists;display('Listening');break;
+      case 'ready':session.preparing=false;session.scientists=event.scientists;session.marks=event.marks===true;display('Listening');break;
       case 'failed':fallback(session,session.machine?'Peer speech unavailable · Dictation':'Local speech unavailable · Dictation');break;
       case 'end':
         if(event.generation!==session.generation||!session.speech)return;
@@ -1375,7 +1394,10 @@
   }
 
   function keepFollowing(session,state){
-    return !!(state&&(state.sawTool||state.stepTurnOpen||agentWorking(session)||session.speech));
+    if(!state)return false;
+    if(agentWorking(session)||session.speech)state.quietAt=performance.now();
+    return !!(state.sawTool||state.stepTurnOpen||agentWorking(session)||session.speech||
+      (state.awaiting||state.typed?.length)&&performance.now()-state.quietAt<POST_MATCH_TIMEOUT_MS);
   }
 
   function abortableDelay(ms,signal){
@@ -1411,7 +1433,7 @@
       const matches=[];
       for(let i=0;i<events.length;i++){
         const event=events[i];
-        if(event?.kind==='text'&&!event.queued_notice&&event.role==='user'&&event.text===state.text){
+        if(event?.kind==='text'&&!event.queued_notice&&event.role==='user'&&holdsPrompt(event.text,state.text)){
           matches.push(i);
         }
       }
@@ -1452,6 +1474,58 @@
       event.joined||state.stepTurnOpen||state.afterTool&&['dsh','hermes','antigravity'].includes(state.provider));
   }
 
+  // Claude and dsh can put image numbers before the words in their record.
+  const plainPrompt=text=>(globalThis.OrreryConversationMarkdown?.submissionText(text)??text)
+    .replace(/^(?:\s*\[Image #\d+\])+/u,'').split('\n')
+    .map(line=>line.replace(/\s+/gu,' ').trim()).filter(Boolean).join('\n');
+  const holdsPrompt=(text,own)=>('\n'+plainPrompt(text)+'\n').includes('\n'+plainPrompt(own)+'\n');
+  // A message sent by hand goes on with the reading instead of ending it. An
+  // agent can take several as one: look for whole lines, and for each once.
+  function typedTurn(event,state){
+    if(!state.typed?.length)return false;
+    let text='\n'+plainPrompt(event.text)+'\n';
+    const left=state.typed.filter(typed=>{
+      const at=text.indexOf('\n'+typed.text+'\n');
+      if(at>=0)text=text.slice(0,at+1)+text.slice(at+typed.text.length+1);
+      return at<0;
+    });
+    if(left.length===state.typed.length)return false;
+    state.typed.splice(0,Infinity,...left);
+    if(state.matched)state.awaiting=true;
+    if(state.turnEnded)Object.assign(state,{turnEnded:false,turnId:null,hasResponded:false,afterTool:false});
+    return true;
+  }
+
+  // Call before a send by hand. In Converse with this agent, call the result
+  // with the text as it goes out, and what that returns with whether the
+  // terminal took it. Then its replies are read aloud.
+  function typedPrompt(name){
+    if(live?.follow)syncLane(live);
+    const session=live?.follow?live.follow.current:live;
+    if(!session?.talk||!valid(session)||session.target.session!==name)return null;
+    return (async()=>{
+      await loadReader(session);
+      const {after,provider}=await historyPage(session,AbortSignal.timeout(1500));
+      return text=>{
+        // The record can show the message before the terminal's answer comes.
+        const typed={text:plainPrompt(text)},all=session.typed??=[];
+        all.push(typed);
+        if(session.followUpState)session.followUpState.quietAt=performance.now();
+        return accepted=>{
+          const at=all.indexOf(typed);
+          if(!accepted){if(at>=0)all.splice(at,1);return;}
+          // A reader that is already at work meets the message itself.
+          if(!session.talk||!valid(session)||session.pending||at<0&&!session.followUp)return;
+          const state=session.followUp&&session.followUpState||{marker:'typed',matched:true,turnEnded:true,
+            activeTurnId:null,turnId:null,seenIds:new Set(),provider,after};
+          Object.assign(state,{typed:all,quietAt:performance.now()});
+          if(!session.speech)show(session,'Thinking');
+          void followTurn(session,state.after,state);
+        };
+      };
+    })().catch(()=>null);
+  }
+
   function consumeTurnEvents(events,state){
     const answers=[];
     let newHuman=false,progress=false;
@@ -1472,7 +1546,7 @@
       }
       if(state.turnEnded){
         // After a turn ends on the same page, scan only for an intervening human prompt.
-        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'&&!joinsTurn(event,state)){
+        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'&&!typedTurn(event,state)&&!joinsTurn(event,state)&&!state.typed?.length){
           newHuman=true;break;
         }
         continue;
@@ -1487,7 +1561,7 @@
           continue;
         }
         if(phase==='start'){
-          if(state.turnId===null&&!state.hasResponded&&!state.sawTool&&!answers.length){
+          if(state.turnId===null&&!state.hasResponded&&!state.sawTool&&(state.marker||!answers.length)){
             state.turnId=turnId;state.stepTurnOpen=true;progress=true;continue;
           }
           if(turnId===true||state.turnId===true||turnId!==state.turnId){
@@ -1511,11 +1585,15 @@
       if(event.role==='user'){
         if(state.marker){
           if(state.matched){
-            if(joinsTurn(event,state)){progress=true;continue;}
+            if(typedTurn(event,state)||joinsTurn(event,state)){progress=true;continue;}
+            // Skip a message from elsewhere, and its reply, up to our own.
+            if(state.typed?.length){state.turnEnded=true;state.stepTurnOpen=state.sawTool=false;continue;}
             newHuman=true;break;
           }
-          if(!event.text.includes(state.marker))continue;
-          if(event.text!==state.text){state.mismatch=true;return {answers,newHuman,progress};}
+          if(!event.text.includes(state.marker)){typedTurn(event,state);continue;}
+          typedTurn(event,state);
+          // The agent can take it together with another message, or note an image after it.
+          if(!holdsPrompt(event.text,state.text)){state.mismatch=true;return {answers,newHuman,progress};}
         }else if(state.matched||event.text.trim()!==state.text)throw Error('Turn changed');
         state.matched=true;state.afterTool=false;
         state.turnId=state.activeTurnId;
@@ -1524,7 +1602,7 @@
       }else if(state.matched&&event.role==='assistant'&&event.variant!=='update'&&event.text.trim()){
         if(state.marker){
           answers.push(event.text.trim());
-          state.sawTool=state.afterTool=false;
+          state.sawTool=state.afterTool=state.awaiting=false;
           state.hasResponded=true;
         }else{
           answers[0]=event.text.trim();
@@ -1541,7 +1619,7 @@
     session.followUp=controller;
     session.followUpState=state;
     const active=()=>session.followUp===controller&&!session.pending&&valid(session)&&session.talk;
-    const limit=session.lane?LANE_TIMEOUT_MS:FOLLOW_UP_TIMEOUT_MS;
+    const limit=session.lane||state.typed?.length?LANE_TIMEOUT_MS:FOLLOW_UP_TIMEOUT_MS;
     const deadline=performance.now()+limit;
     const timeout=setTimeout(()=>controller.abort(),limit);
     let delay=300;
@@ -1551,7 +1629,8 @@
         const page=await pollHistoryPage(session,controller.signal,after,state);
         if(!active()||performance.now()>=deadline)return;
         controller.checked=!page.has_newer;
-        after=page.after;
+        after=state.after=page.after;
+        if(page.events.length)state.quietAt=performance.now();
         const {answers,newHuman}=consumeTurnEvents(page.events,state);
         if(!active())return;
         if(newHuman){
@@ -1559,26 +1638,27 @@
           return;
         }
         if(answers.length)readQueue(session,answers);
-        if(!active()||state.turnEnded)return;
+        if(!active()||state.turnEnded&&!state.typed?.length)return;
         if(!page.has_newer){
-          if(!keepFollowing(session,state))return;
+          if(!keepFollowing(session,state)){state.typed?.splice(0);return;}
           if(page.events.length)delay=300;
           await abortableDelay(delay,controller.signal);
           if(session.target?.remote)delay=Math.min(2400,delay*2);
         }
       }
     }catch(error){
-      if(active()&&!controller.signal.aborted&&error?.name!=='AbortError')fallback(session);
+      if(active()&&!controller.signal.aborted&&error?.name!=='AbortError'&&state.marker!=='typed')fallback(session);
     }finally{
       clearTimeout(timeout);
       if(session.followUp===controller){
+        if(active()&&!session.speech&&(state.marker==='typed'||state.awaiting))show(session,'Listening');
         session.followUp=null;
         session.followUpState=null;
       }
     }
   }
 
-  async function submitVoice(session,text,vocabulary,signal,ready,steer,queue=false){
+  async function submitVoice(session,text,vocabulary,signal,ready,steer,queue=false,entries=[]){
     const target=session.target,name=target.session;
     if(target.remote){
       const tab=target.remote;
@@ -1594,23 +1674,26 @@
       }
       if(!ready()||steer&&relay.cap?.steer!==true)return {status:'refused'};
       const result=await relayRemotePrompt(tab,{draft:text,vocabulary,session:relay,
-        stillValid:ready,identity,wantsSteer:steer});
+        stillValid:ready,identity,wantsSteer:steer,entries});
       if(result.ok){
+        if(entries.length)promptFiles.drop(entries);
         result.receipt?.publish(1,result.queueAction);
-        return {status:'accepted'};
+        return {status:'accepted',text:result.bodyText};
       }
       if(result.committed&&(result.lost||result.drafted||result.refused)){
         return {status:result.drafted?'drafted':result.lost?'unknown':'refused',reason:result.code};
       }
-      if(!result.committed)return {status:steer||!ready()?'refused':'unsubmitted'};
+      if(!result.committed)return {status:steer||!ready()?'refused':'unsubmitted',problem:entries.length&&result.message};
       throw Error('Relay refused');
     }
     const record={name,target,vocabulary,draft:text,singlePane:true};
     try{
-      const [result]=await sendPreparedPrompt([record],text,value=>value,
-        current=>ready()&&sameSteerTarget(current,target),[],false,null,steer?target:null,
+      let sent;
+      const [result]=await sendPreparedPrompt([record],text,value=>{sent??=value;return value;},
+        current=>ready()&&sameSteerTarget(current,target),entries,false,null,steer?target:null,
         {voice:true,converse:session.talk&&!queue,manageDraft:false,quiet:true});
-      return result;
+      if(result?.status==='accepted'&&entries.length)promptFiles.drop(entries);
+      return result&&{...result,text:sent??text};
     }catch(error){
       if(!session.talk||!(error instanceof TypeError||['NetworkError','TimeoutError'].includes(error.name)))throw error;
       return {status:'unknown'};
@@ -1621,7 +1704,7 @@
     if(!session.talk||!box.text)return;
     const text=box.text;
     box.text='';
-    if(session.lane){keepDraft(session.name,text);return;}
+    if(session.lane||inFront(session)&&promptFiles.entries.length){keepDraft(session.target.session,text);return;}
     if(promptInput.value||readerReply?.hasReference||promptFiles.entries.length||promptFiles.pending){
       pushPromptHistory(text);
       showToast('Unsent speech saved · ↑ recalls it',true);
@@ -1632,6 +1715,12 @@
   }
 
   const EDITOR_RETRIES=6;
+
+  async function loadReader(session){
+    if(session.target.remote||session.reader)return;
+    await loadCockpitAsset('script','src','conversation_source.js');
+    session.reader??=new OrreryConversationSource.Source();
+  }
 
   async function deliver(session,text){
     if(!valid(session))return;
@@ -1672,11 +1761,8 @@
     const active=()=>session.outbox===box&&valid(session);
     show(session,'Sending',text);
     try{
-      if(!target.remote&&!session.reader){
-        await loadCockpitAsset('script','src','conversation_source.js');
-        if(!active())return;
-        session.reader=new OrreryConversationSource.Source();
-      }
+      await loadReader(session);
+      if(!active())return;
       while(active()&&box.text){
         const marker=session.talk?'[Voice '+crypto.randomUUID().slice(0,8):'';
         const suffix=marker?voiceTagSuffix(session,marker):'';
@@ -1697,7 +1783,16 @@
             return;
           }
           const working=session.talk&&agentWorking(session);
-          const direct=working&&(!attempted||session.lane&&performance.now()>=retryAt)&&!promptBusy&&STEER_PROGRAMS.has(vocabulary.program)&&
+          const attached=()=>inFront(session)?promptFiles.entries:[];
+          const entries=attached();
+          if(session.lane&&!inFront(session)&&session.leftImages||
+             entries.length&&(promptInput.value.trim()||readerReply?.hasReference)){
+            // The images would go to another agent, or belong to another draft.
+            keepDraft(name,box.text);
+            show(session,'Listening');
+            return;
+          }
+          const direct=working&&!entries.length&&(!attempted||session.lane&&performance.now()>=retryAt)&&!promptBusy&&STEER_PROGRAMS.has(vocabulary.program)&&
             nativeQueueText(box.text+suffix)&&voiceAgent(session)?.agy_steer_available!==false;
           // Only the pane in front can join a running turn. Others, and a turn
           // that refused, get a normal send, which the agent's own terminal queues.
@@ -1712,14 +1807,14 @@
             draining=reader;
             reader.checked=false;
           }
-          if(reading()||promptBusy||(!direct&&(working||reader&&reader===draining&&!reader.checked))){
+          if(reading()||promptBusy||inFront(session)&&(promptFiles.choosing||promptFiles.pending)||(!direct&&(working||reader&&reader===draining&&!reader.checked))){
             if(!session.speech)show(session,'Thinking','Waiting to send follow-up');
             await abortableDelay(350,signal);
             continue;
           }
           const initialPage=await historyPage(session,signal);
           if(!active())return;
-          const ready=()=>active()&&!reading()&&(!session.talk||direct===agentWorking(session))&&
+          const ready=()=>active()&&!reading()&&attached().length===entries.length&&attached().every((entry,i)=>entry===entries[i])&&(!session.talk||direct===agentWorking(session))&&
             !pendingAgentAction(name)&&!readerApproval?.question(target)&&!expired();
           if(pendingAgentAction(name)||readerApproval?.question(target))throw Error('Terminal changed');
           if(promptBusy||!ready()){
@@ -1728,7 +1823,7 @@
           }
           const body=box.text;
           box.text='';
-          const result=await submitVoice(session,body+suffix,vocabulary,signal,ready,steer,queue);
+          const result=await submitVoice(session,body+suffix,vocabulary,signal,ready,steer,queue,entries);
           if(!active()){
             if(session.lane&&['refused','unsubmitted'].includes(result?.status))keepDraft(name,body);
             return;
@@ -1738,7 +1833,7 @@
             session.pending?.abort();
             cancelFollowUp(session);
             if(session.talk){session.guided=true;session.interrupted=false;}
-            void watchVoiceReply(session,initialPage,body+suffix,marker,deferred,uncertain);
+            void watchVoiceReply(session,initialPage,(result.text??body+suffix).trim(),marker,deferred,uncertain);
             break;
           }
           // An unknown receipt may already have reached the terminal.
@@ -1751,6 +1846,13 @@
           if(session.talk&&result?.status==='refused'&&result.reason==='editor-not-empty'&&clashes++<EDITOR_RETRIES){
             await abortableDelay(500,signal);
             continue;
+          }
+          if(entries.length&&!result?.reason&&['refused','unsubmitted'].includes(result?.status)){
+            // A file could not be saved. The person decides what to send.
+            if(result.problem)showToast(result.problem,true);
+            recoverSpeech(session,box);
+            show(session,'Listening');
+            return;
           }
           const busy=['busy','input_busy','editor-not-ready'].includes(result?.reason);
           if(result?.status==='refused'&&result.reason!=='editor-not-empty'&&
@@ -1788,7 +1890,7 @@
       const state={marker,text,matched:false,activeTurnId:null,turnId:null,seenIds:new Set(),
         sawTool:false,stepTurnOpen:false,turnEnded:false,hasResponded:false,mismatch:false,
         bindingId:claudeConverse?initialPage.binding_id:null,provider:initialPage.provider??null,
-        resyncs:0,turnLog:claudeConverse?[]:null,turnLogOverflow:false};
+        resyncs:0,turnLog:claudeConverse?[]:null,turnLogOverflow:false,typed:session.typed??=[]};
       const started=performance.now();
       let postMatchDeadline=Infinity,delay=300;
       const checkDeadline=()=>{
@@ -1805,7 +1907,7 @@
         const page=await pollHistoryPage(session,delivery.signal,after,state);
         if(!active())return;
         if(checkDeadline()){show(session,'Listening',!state.matched?'Check terminal · Not confirmed':'');return;}
-        after=page.after;
+        after=state.after=page.after;
         delivery.checked=!page.has_newer;
         const wasMatched=state.matched;
         const {answers,newHuman,progress}=consumeTurnEvents(page.events,state);
@@ -1814,10 +1916,10 @@
         if(answers.length){
           if(session.pending===delivery)session.pending=null;
           readQueue(session,answers);
-          if(session.talk&&!state.turnEnded)void followTurn(session,after,state);
+          if(session.talk&&(!state.turnEnded||state.typed.length))void followTurn(session,after,state);
           return;
         }
-        if(state.turnEnded){show(session,'Listening');return;}
+        if(state.turnEnded&&!state.typed.length){show(session,'Listening');return;}
         if(!page.has_newer){
           if(page.events.length)delay=300;
           await abortableDelay(delay,delivery.signal);
@@ -1846,6 +1948,21 @@
     display('Starting');
     let stage='startup';
     try{
+      const timeout=()=>unavailable('Voice startup timed out · Retry or install models first');
+      const microphone=async()=>{
+        stage='microphone';
+        const stream=await navigator.mediaDevices.getUserMedia({audio:{
+          echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+        if(!valid(session)){stream.getTracks().forEach(t=>t.stop());return false;}
+        session.stream=stream;
+        session.deadline=setTimeout(timeout,15000);
+        return true;
+      };
+      // Android gives sound the volume for media, or for calls while a microphone is open.
+      // It decides when the output opens. Open it second there, or a later reopening changes the loudness.
+      const second=/Android/.test(navigator.userAgent);
+      if(second&&!await microphone())return;
+      stage='startup';
       const context=session.context=new (window.AudioContext||window.webkitAudioContext)();
       await context.resume();
       await OrreryDemo.ready;
@@ -1854,13 +1971,8 @@
       stage='worklet';
       await context.audioWorklet.addModule('/voice_worklet.js');
       if(!valid(session))return;
-      stage='microphone';
-      const stream=await navigator.mediaDevices.getUserMedia({audio:{
-        echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-      if(!valid(session)){stream.getTracks().forEach(t=>t.stop());return;}
-      session.stream=stream;
-      const timeout=()=>unavailable('Voice startup timed out · Retry or install models first');
-      session.deadline=setTimeout(timeout,15000);
+      if(!second&&!await microphone())return;
+      const stream=session.stream;
       const track=stream.getAudioTracks()[0];
       try{session.aec=track.getSettings?.()?.echoCancellation===true;}
       catch{session.aec=false;}
@@ -1968,6 +2080,7 @@
           else if(event.unheard)display('Listening','Could not make that out. Please repeat.');
           else if(event.too_long)dropHeld(session,'Too long'),display('Listening','Too long. Please repeat in shorter phrases.');
           else if(event.text&&session.follow)followText(session,event);
+          else if(event.text&&session.talk&&(promptFiles.choosing||event.mark===ASIDE_MARK))keepDraft(session.target?.session,event.text);
           else if(event.text)void deliver(session,event.text);
         }
       };
@@ -1983,7 +2096,8 @@
         }
         if(session.preparing||data.generation!==session.generation)return;
         // Barge-in audio belongs to the pane that was in front at its onset.
-        if(session.follow&&!data.preRoll)syncLane(session);
+        if(session.follow){if(!data.preRoll)syncLane(session);}
+        else markAside(session);
         if(data.detected){
           if(session.aec&&session.speech?.source&&session.speech.clip===data.clip)interrupt(session,true);
           return;

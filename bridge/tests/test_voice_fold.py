@@ -99,6 +99,21 @@ def test_voice_display(cockpit, request):
         assert "Fixture Person quoted" in js("copyRow('[data-event-id=\"2\"]')")
 
 
+def test_voice_display_with_an_image(cockpit):
+    js, wait = open_agents_fixture(cockpit, {"Example": "codex"})
+    upload = "\n\n./.orrery-input-images/" + "a" * 32 + ".png"
+    texts = {"1": ("What is this?" + TAG, ""), "2": ("And this?" + GUIDANCE_TAG, "\n[image attachment]")}
+    events = [dict(id=key, kind="text", role="user", text=text + upload + mark, input_display_text=text + mark,
+                   input_images=True, **(dict(input_image_marker="suffix", input_image_count=1) if mark else {}), ts="2026-01-01T10:42:00Z")
+              for key, (text, mark) in texts.items()]
+    js("""OrreryConversationSource.Source.prototype.read=async()=>({
+        mode:'cursor',after:'end',events:""" + json.dumps(events) + """});
+        openFixtureAgent('Example');finishAgentAttach('Example',1);conversationView.open()""")
+    wait("document.querySelectorAll('.conversation-event').length>=2")
+    assert js("document.querySelectorAll('.conversation-voice-source').length") == 2
+    assert js("Array.from(document.querySelectorAll('.conversation-event')).every(el=>!el.textContent.includes('[Voice'))")
+
+
 def start_voice(cockpit, *, focus_start=False):
     js, wait, _, _, _ = cockpit
     open_agents_fixture(cockpit, {"Example": "codex"}, reader_enabled=False)
@@ -386,3 +401,32 @@ def test_a_language_notice_adds_no_row_in_converse(cockpit):
     })""")
     for row in rows:
         assert row["after"] == row["before"] and row["after"][2] == 0 and row["under"], row
+
+
+def test_words_while_a_photo_is_being_chosen(cockpit):
+    js, wait, _, _, _ = cockpit
+    # The fixture has no gateway to say which speech a transcript belongs to.
+    js("localStorage.setItem('oc-voice-follow-pane','0')")
+    start_voice(cockpit)
+    js("voiceTalk.click()")
+    js("""sameSteerTarget=()=>true;composerVocabulary=()=>({program:'codex'});window.sends=[];
+sendPreparedPrompt=async(records,text,compose,valid,entries)=>{sends.push([text.split(' [Voice ')[0],entries.length]);promptFiles.addPaths(['/fixture/late.txt']);return [{status:'accepted'}]};
+window.OrreryConversationSource.Source.prototype.read=async()=>({after:'start',events:[]});
+promptFilePicker.click=()=>{};window.speak=text=>emit({generation:window.generation??0,text});
+emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup()""")
+    wait("voiceStatus.textContent==='Listening'")
+    for close in ("promptFilePicker.dispatchEvent(new Event('cancel'))", """{
+        const data=new DataTransfer();data.items.add(new File(['image'],'a.png',{type:'image/png'}));
+        promptFilePicker.files=data.files;promptFilePicker.dispatchEvent(new Event('change'))}"""):
+        js("promptClip.click()")
+        js("speak('Someone nearby')")
+        wait("promptInput.value==='Someone nearby'")
+        assert js("sends.length") == 0
+        js(close)
+        js("promptInput.value='';promptInput.dispatchEvent(new Event('input'))")
+    assert js("promptFiles.entries.length") == 1
+    js("speak('What is this?')")
+    wait("sends.length===1")
+    assert js("sends") == [["What is this?", 1]]
+    wait("promptFiles.entries.length===1")
+    assert js("promptFiles.entries[0].name") == "late.txt"

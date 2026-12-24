@@ -43,6 +43,14 @@ def test_direct_fixture_chromium_flags(platform, tmp_path):
     assert ("--disable-dev-shm-usage" in command[1:-1]) == (platform == "linux")
 
 
+def test_explicit_browser_bin_beats_path_but_not_chrome_override(monkeypatch):
+    monkeypatch.delenv("ORRERY_CHROME", raising=False)
+    monkeypatch.setenv("ORRERY_TEST_BROWSER_BIN", "/fixture/test-browser")
+    assert browser.find_chrome() == "/fixture/test-browser"
+    monkeypatch.setenv("ORRERY_CHROME", "/fixture/chrome")
+    assert browser.find_chrome() == "/fixture/chrome"
+
+
 def test_first_start_can_take_over_ten_seconds_before_a_page_is_ready(clock, monkeypatch, tmp_path):
     page = {"type": "page", "webSocketDebuggerUrl": "ws://fixture/page"}
 
@@ -125,6 +133,40 @@ def test_running_chromium_without_a_debuggable_page_hits_the_deadline(clock, mon
     with pytest.raises(RuntimeError, match=r"still running at deadline.*\nchrome.log tail:\nfixture stderr"):
         browser.wait_for_page(process(), 1234, log)
     assert clock[0] == deadline
+
+
+@pytest.mark.parametrize("outcome", ["recovered", "hung", "answered"])
+def test_direct_retry_shares_deadline_and_stops_before_relaunch(clock, monkeypatch, tmp_path, outcome):
+    launches, stopped = [], []
+
+    def launch(command, profile, **streams):
+        assert launches == stopped
+        launches.append(Path(profile))
+        assert f"--user-data-dir={profile}" in command
+        if len(launches) == 2:
+            assert clock[0] == 12 and Path(profile) != tmp_path
+            assert "--remote-debugging-port=0" in command
+            (Path(profile) / "DevToolsActivePort").write_text("4567\n/devtools/browser/example\n")
+        proc = process()
+        proc.stop = lambda: stopped.append(Path(profile))
+        return proc
+
+    def probe(port, *_):
+        if port == 4567 and outcome == "recovered":
+            return [{"type": "page", "webSocketDebuggerUrl": "ws://fixture/page"}]
+        if outcome == "answered":
+            return []
+        raise TimeoutError()
+
+    monkeypatch.setattr(browser, "_BrowserProcess", launch)
+    monkeypatch.setattr(browser, "_probe", probe)
+    command = browser.chrome_command("fixture", tmp_path, 1234)
+    with pytest.raises(RuntimeError, match="test failure" if outcome == "recovered" else "still running"):
+        with browser.chrome_page(command, tmp_path, 1234):
+            raise RuntimeError("test failure")
+    assert len(launches) == (1 if outcome == "answered" else 2)
+    assert launches == stopped and not any(p.exists() for p in launches[1:])
+    assert clock[0] == (12 if outcome == "recovered" else 20)
 
 
 def test_direct_fixture_reaps_the_failed_browser(monkeypatch, tmp_path):

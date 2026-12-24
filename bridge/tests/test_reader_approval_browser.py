@@ -753,6 +753,39 @@ def test_wrapped_choice_shows_descriptions_and_typed_row(approval_browser):
     assert js("document.querySelectorAll('.reader-approval-choice-input button').length") == 0
 
 
+@pytest.mark.parametrize('approval_browser', ['normal', 'demo'], indirect=True)
+@pytest.mark.parametrize('multiple', [False, True])
+def test_claude_question_takes_a_written_answer_from_the_message_field(approval_browser, multiple, monkeypatch):
+    from reader_approval import ApprovalCoordinator
+    js, wait, client, pane, _ = approval_browser
+    answers = []
+
+    async def answer(self, pane, owner, token, choice, operation, *, text=None, **_):
+        answers.append((choice, text))
+        return dict(state='sent', message='Response sent')
+
+    monkeypatch.setattr(ApprovalCoordinator, 'answer', answer)
+    box = '[ ] ' if multiple else ''
+    pane.change(f"────────────────────\n  Ask · Fruit\n\n  Let Claude use which fruit?\n  ❯ 1. {box}Apple\n    2. {box}Grape\n"
+                f"    3. {box}Type something else\n" + ('       Submit\n' if multiple else '') +
+                f"\n  ↑/↓ to navigate · {'space to toggle' if multiple else 'enter to select'} · esc to cancel")
+    choice = "document.querySelector('.reader-approval-choice[data-choice=\"%d\"]')"
+    wait(choice % 3 + '?.disabled===false')
+    assert js("document.querySelectorAll('.reader-approval-choice-input').length") == 0
+    if multiple:
+        js(choice % 1 + '.click()')
+    js(choice % 3 + '.click()')
+    wait("document.activeElement===promptInput")
+    client.call('Input.insertText', text='first line\n2 行目')
+    if folder := os.environ.get('ORRERY_SHOT_DIR'):
+        shot = client.call('Page.captureScreenshot', format='png')['data']
+        demo = js("document.documentElement.dataset.demo==='on'")
+        (Path(folder) / f'reader-{multiple}-{demo}.png').write_bytes(base64.b64decode(shot))
+    js("sendPrompt()")
+    wait("document.querySelector('.reader-approval-main-title')?.textContent.includes('sent')||promptInput.value===''")
+    assert answers == [([1, 3] if multiple else 3, 'first line\n2 行目')]
+
+
 def test_cancel_only_menu_sends_escape(approval_browser):
     js, wait, _, pane, _ = approval_browser
     pane.change(fixture('reader_choice_60.txt').replace(

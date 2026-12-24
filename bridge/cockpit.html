@@ -6916,24 +6916,25 @@ async function showPeerReaderWindow(){
   const win=window.__TAURI__?.window?.getCurrentWindow?.();
   if(win)try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
 }
-function peerStickerTarget(target){
+function peerStickerTarget(target,refreshing=false){
   const fail=error=>({error});
   const match=typeof target.peerSender==='string'&&/^([A-Za-z0-9_-]{1,32})@([A-Za-z0-9_.:-]{1,80})$/.exec(target.peerSender);
   if(!match||['.','..'].includes(match[2])||Object.keys(target).length!==1)return fail('Invalid peer sender.');
   const [,name,label]=match;
-  return verifiedPeerRoster(name,label);
+  return verifiedPeerRoster(name,label,refreshing);
 }
 function peerAgentId(value){
   if(typeof value==='string'&&/^[1-9][0-9]*$/.test(value))value=Number(value);
   return Number.isSafeInteger(value)&&value>0?value:null;
 }
-function verifiedPeerRoster(name,label){
+// refreshing: keep trusting a roster that was current until this poll began.
+function verifiedPeerRoster(name,label,refreshing=false){
   const fail=error=>({error});
   if(typeof name!=='string'||!/^[A-Za-z0-9_-]{1,32}$/.test(name)||typeof label!=='string'||
      !/^[A-Za-z0-9_.:-]{1,80}$/.test(label)||label==='.'||label==='..')return fail('Invalid peer sender.');
   const snap=peerLatestSnapshot;
-  if(peerSnapshotPending)return fail('Peer roster is updating. Try again.');
-  if(!peerSnapshotCurrent||!snap?.configured||snap.synthetic||!window.OrreryPeerFixture?.isEnabled()||
+  if(peerSnapshotPending&&!refreshing)return fail('Peer roster is updating. Try again.');
+  if(!(peerSnapshotCurrent||(peerSnapshotPending&&peerSnapshotSettled))||!snap?.configured||snap.synthetic||!window.OrreryPeerFixture?.isEnabled()||
      !Array.isArray(snap.machines)||!Array.isArray(snap.agents))return fail('Peer roster unavailable.');
   // Relay routing ignores case, but the verified sender must match the configured ID exactly.
   const slug=label.toLowerCase();
@@ -12795,7 +12796,7 @@ if(typeof document!=='undefined')document.getElementById?.('settingsPopover')?.a
     window.OrreryRail?.ensureTelemetryCore?.();
   }
 });
-let lastPeerSnapshotRaw='',peerSnapshotPending=0,peerSnapshotCurrent=false;
+let lastPeerSnapshotRaw='',peerSnapshotPending=0,peerSnapshotCurrent=false,peerSnapshotSettled=false;
 async function pollPeerSnapshot({force=false}={}){
   const fixture=window.OrreryPeerFixture;
   if(!fixture)return;
@@ -12810,6 +12811,7 @@ async function pollPeerSnapshot({force=false}={}){
     renderCrewCounts();
     return;
   }
+  if(!peerSnapshotPending)peerSnapshotSettled=peerSnapshotCurrent;
   peerSnapshotPending++;
   peerSnapshotCurrent=false;
   try{
@@ -14895,6 +14897,8 @@ function renderRemoteSpawnDirs(){
 }
 function remoteSpawnCatalogProblem(response,data){
   if(!response.ok){
+    const reason=typeof data?.reason==='string'?data.reason.replace(/\s+/gu,' ').trim().slice(0,240):'';
+    if(reason)return reason;
     switch(data?.error){
       case 'mobile_relay_unavailable':return 'Remote launch relay is not configured or running. Check Phone access on that machine.';
       case 'launch_disabled':return 'Send from phone is disabled or that machine is running an outdated version of Telemetry.';
@@ -14976,7 +14980,8 @@ async function submitRemoteSpawn(){
     let response=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     let result=await response.json().catch(()=>null);
     // A refused choice carries that machine's sentence; the code alone stays for older machines.
-    if(!response.ok||!result)throw new Error(result?.reason||result?.error||`HTTP ${response.status}`);
+    const reason=typeof result?.reason==='string'?result.reason.replace(/\s+/gu,' ').trim().slice(0,240):'';
+    if(!response.ok||!result)throw new Error(reason||result?.error||`HTTP ${response.status}`);
     if(result.state==='launching'&&result.name){
       spawnRemoteBusyText='Starting '+result.name+'…';updateSpawnAvailability();
       result=await watchRemoteSpawn(base,receipt);
@@ -17645,7 +17650,7 @@ async function recoverComposerTarget(record,previous,connection,stillValid){
     target.incarnation&&socket===connection&&
     stillValid(target)&&sameRecipient(record,target)?target:null;
 }
-function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=false){
+function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=false,readReply=null){
   const submittedAt=Date.now();
   const attemptId=submittedAt+':attempt:'+(++promptAttemptSequence);
   const notify=(type,detail={})=>document.dispatchEvent(new CustomEvent(type,{detail:{attemptId,name:target.session,...detail}}));
@@ -17655,12 +17660,13 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
   // receipt is visible, display that copy instead of duplicating the input.
   const release=()=>bar?.classList.remove('reader-send-pending');
   const onPresented=bar?()=>bar.classList.add('reader-send-pending'):null;
+  const read=readReply?.(text);
   notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width},onPresented});
   return {
     matches:record=>record.name===target.session&&record.at>submittedAt&&record.text===text,
-    cancel:()=>{release();notify('oc:prompt-send-cancelled');},
+    cancel:()=>{release();read?.(false);notify('oc:prompt-send-cancelled');},
     publish:(count,queueAction=null)=>{
-      release();
+      release();read?.(true);
       document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'talk',name:target.session}}));
       notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count,queueAction});
     },
@@ -17790,6 +17796,8 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
             continue;
           }
         }
+        const reading=!options.voice&&!options.sticker&&globalThis.OrreryVoices?.typed?.(target.session);
+        const readReply=reading?await reading:null;
         if(!valid()){
           logUnroutedPrompt(record.name,'target-changed');
           problem='Terminal or recipient changed';
@@ -17807,7 +17815,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(documentQuote&&!formatted){problem='The quote and input do not fit';continue;}
         const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
         if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
-        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1&&!options.pendingPrompt);
+        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1&&!options.pendingPrompt,readReply);
         const onLate=late=>{
           if(options.sticker){
             if(late.status==='accepted'||late.status==='sent')options.onStickerAccepted?.();
@@ -18020,7 +18028,7 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
 // a locally forwarded note, or a name-only terminal commit.
 function peerStickerRoute(sender,senderId){
   if(!Number.isSafeInteger(senderId)||senderId<=0)return null;
-  const {error,key,agent,machine,id}=peerStickerTarget({peerSender:sender});
+  const {error,key,agent,machine,id}=peerStickerTarget({peerSender:sender},true);
   if(error||soloSession||!agent)return null;
   const aid=agent.agent_id??agent.mail_agent_id;
   const matches=value=>value===senderId||value===String(senderId);
@@ -18034,14 +18042,40 @@ function peerStickerRoute(sender,senderId){
 function validMailInstanceId(value){
   return typeof value==='string'&&/^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(value);
 }
-async function peerStickerPin(sender,senderId,origin){
+async function peerStickerPin(sender,senderId,origin,signal=undefined){
   const route=peerStickerRoute(sender,senderId);
   if(!route||(origin!==undefined&&route.tab.agent.mail_instance_id!==origin))return null;
-  const session=await acquireRemoteTerminalSession(route.tab,false,undefined,{signedAgentId:senderId});
+  const session=await acquireRemoteTerminalSession(route.tab,false,signal,{signedAgentId:senderId});
   if(session.mode!=='mobile_input'||typeof session.epoch!=='string'||!session.epoch||
      typeof session.revision!=='string'||!session.revision||
      peerStickerRoute(sender,senderId)?.identity!==route.identity)return null;
   return {...route,session,pin:JSON.stringify([route.identity,session.epoch,session.revision])};
+}
+// The roster or relay is often briefly behind when a sticker arrives. The Mac
+// app waits 30 seconds for this answer and never asks again, so stop before that.
+const PEER_STICKER_PIN_MS=24000,PEER_STICKER_PIN_GAP_MS=1500,peerStickerNoAccess=new Set();
+async function awaitPeerStickerPin(record){
+  if(!(record.senderId>0))return null;
+  const signal=AbortSignal.timeout(PEER_STICKER_PIN_MS),until=Date.now()+PEER_STICKER_PIN_MS;
+  let reason='';
+  do{
+    try{
+      const route=await peerStickerPin(record.peerSender,record.senderId,record.syncOrigin,signal);
+      if(route)return {identity:route.identity,pin:route.pin};
+      reason='';
+    }catch(error){
+      if(!signal.aborted)reason=error?.code; // Keep the cause when time runs out.
+      if(reason==='input_disabled')break;
+    }
+    await new Promise(resolve=>setTimeout(resolve,PEER_STICKER_PIN_GAP_MS));
+    if(stickerRecords.get(record.requestId)!==record)return null; // The card is gone.
+  }while(Date.now()<until);
+  const peer=record.peerSender.split('@')[1],noAccess=reason==='mobile_relay_unavailable';
+  if(noAccess&&peerStickerNoAccess.size===peerStickerNoAccess.add(peer).size)return null; // Say it once per computer.
+  showToast(noAccess?'Replies need Phone access on the sending computer. Answer in Reader.':
+    (reason==='input_disabled'?'Terminal input is off on the sending computer.':'The sticker’s sender could not be verified.')+
+    ' Answer in Reader or phone stickers.',true,8000);
+  return null;
 }
 async function sendPeerSticker(record,text,files){
   if(files.length||!text.trim()||remoteTextRefusal(text))return 'invalid';
@@ -18399,8 +18433,7 @@ async function receiveStickerDisplay(msg){
     record.syncOrigin=msg.syncOrigin;
     record.peerSender=msg.sender.name+'@'+msg.sender.peer_label;
     // Pin in parallel with display so relay latency cannot delay the shown ACK.
-    record.peerPin=peerStickerPin(record.peerSender,record.senderId,record.syncOrigin)
-      .then(route=>route&&({identity:route.identity,pin:route.pin})).catch(()=>null);
+    record.peerPin=awaitPeerStickerPin(record).catch(()=>null);
   }
   if(local){
     try{
@@ -18681,8 +18714,10 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       const refusal=remoteTextRefusal(bodyText);
       if(refusal)throw Object.assign(new Error(refusal),{code:'input_text_invalid'});
     }
+    const reading=!identity&&!stickerGuard&&globalThis.OrreryVoices?.typed?.(tab.key);
+    const readReply=reading?await reading:null;
     if(stillValid&&!stillValid())throw Error('Recipient changed');
-    receipt=trackPrompt({session:tab.key},bodyText,displayText,entries,true);
+    receipt=trackPrompt({session:tab.key},bodyText,displayText,entries,true,readReply);
     const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
     const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
     const jsonHeaders={'Content-Type':'application/json',...steerHeaders};

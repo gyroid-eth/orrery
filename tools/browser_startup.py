@@ -14,6 +14,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 DEFAULT_TIMEOUT = 20
@@ -62,7 +63,7 @@ URL = re.compile(r"""(?i)\b(?:https?|wss?)://[^\s"'<>]+""")
 
 
 def find_chrome() -> str | None:
-    configured = os.environ.get("ORRERY_CHROME")
+    configured = os.environ.get("ORRERY_CHROME") or os.environ.get("ORRERY_TEST_BROWSER_BIN")
     if configured:
         return configured
     home = Path.home()
@@ -171,21 +172,32 @@ def _page(port, deadline):
     tabs = _probe(port, "/json", deadline)
     if isinstance(tabs, list):
         return next((tab for tab in tabs if isinstance(tab, dict) and tab.get("type") == "page"
-                     and tab.get("webSocketDebuggerUrl")), None)
-    return None
+                     and tab.get("webSocketDebuggerUrl")), False)
+    return False
 
 
-def _wait(probe, port, running, timeout):
-    deadline = time.monotonic() + timeout
+class _StartupStall(Exception):
+    """The launcher is still alive but CDP has never answered."""
+
+
+def _wait(probe, port, running, timeout, *, retry=False):
+    start = time.monotonic()
+    deadline = start + timeout
+    # Short overrides leave too little time for cleanup and a second launch.
+    limit = start + min(12, timeout * .6) if retry and timeout >= 4 else deadline
     while running():
         now = time.monotonic()
         if now >= deadline:
             break
+        if now >= limit:
+            raise _StartupStall
         with contextlib.suppress(OSError, ValueError, http.client.HTTPException):
-            result = probe(port, min(deadline, now + 1))
+            result = probe(port, min(limit, now + 1))
+            if result is not None:  # Even an empty tab list is a CDP response.
+                limit = deadline
             if result and time.monotonic() <= deadline and running():
                 return result
-        time.sleep(max(0, min(.1, deadline - time.monotonic())))
+        time.sleep(max(0, min(.1, limit - time.monotonic())))
     return None
 
 
@@ -241,11 +253,11 @@ def _assigned_page(profile, deadline):
     return _page(port, deadline)
 
 
-def wait_for_page(process, port, log_path, *, timeout=None):
+def wait_for_page(process, port, log_path, *, timeout=None, retry=False):
     timeout = startup_timeout() if timeout is None else timeout
     started = time.monotonic()
     probe = _page if port else lambda _port, deadline: _assigned_page(Path(log_path).parent, deadline)
-    page = _wait(probe, port, lambda: process.poll() is None, timeout)
+    page = _wait(probe, port, lambda: process.poll() is None, timeout, retry=retry)
     if page is not None:
         return page
     code = process.poll()
@@ -387,8 +399,7 @@ class _BrowserProcess:
 
 
 @contextlib.contextmanager
-def chrome_page(command, profile, port):
-    timeout = startup_timeout()
+def _launch_page(command, profile, port):
     log_path = Path(profile) / "chrome.log"
     if port == 0 and os.path.lexists(Path(profile) / "DevToolsActivePort"):
         raise RuntimeError("Chromium automatic port requires a fresh profile")
@@ -398,9 +409,35 @@ def chrome_page(command, profile, port):
         except OSError as exc:
             raise RuntimeError(f"Could not launch Chromium (errno {exc.errno})") from None
         try:
-            yield wait_for_page(process, port, log_path, timeout=timeout)
+            yield process, log_path
         finally:
             process.stop()
+
+
+@contextlib.contextmanager
+def chrome_page(command, profile, port, *, max_timeout=math.inf):
+    timeout = min(startup_timeout(), max_timeout)
+    profile_arg = f"--user-data-dir={profile}"
+    port_arg = f"--remote-debugging-port={port}"
+    with _launch_page(command, profile, port) as (process, log):
+        if profile_arg not in command or port_arg not in command:
+            # A custom launcher cannot safely be redirected to a fresh profile.
+            yield wait_for_page(process, port, log, timeout=timeout)
+            return
+        deadline = time.monotonic() + timeout
+        try:
+            page = wait_for_page(process, port, log, timeout=timeout, retry=True)
+        except _StartupStall:
+            pass
+        else:
+            yield page
+            return
+    # Only retry after stop() verified the original session is gone.
+    with tempfile.TemporaryDirectory(prefix="orrery-retry-") as fresh:
+        replacements = {profile_arg: f"--user-data-dir={fresh}", port_arg: "--remote-debugging-port=0"}
+        retry = [replacements.get(arg, arg) for arg in command]
+        with _launch_page(retry, fresh, 0) as (process, log):
+            yield wait_for_page(process, 0, log, timeout=deadline - time.monotonic())
 
 
 def _record_supervisor_start(path, deadline, cancelled):
@@ -500,7 +537,7 @@ def main(command, *args):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            if port not in PROTECTED_PORTS:
+            if port not in PROTECTED_PORTS and str(port) not in args:
                 print(port)
                 return 0
         return 1
@@ -539,17 +576,20 @@ def main(command, *args):
         except (OSError, ValueError, http.client.HTTPException):
             return 1
     if command == "wait":
-        supervisor, session_file, deadline = args[1:]
+        supervisor, session_file, deadline = args[1:4]
 
         def running():
             sid = _read_session(session_file)
             return _pid_running(supervisor) and (sid is None or _pid_running(sid))
 
         def ready(port, deadline):
-            return _read_session(session_file) is not None and _version(port, deadline)
+            return _version(port, deadline) if _read_session(session_file) is not None else None
 
-        if _wait(ready, port, running, float(deadline) - time.monotonic()):
-            return 0
+        try:
+            if _wait(ready, port, running, float(deadline) - time.monotonic(), retry=args[4:] == ("retry",)):
+                return 0
+        except _StartupStall:
+            return 4
         return 1 if running() else 3
     raise ValueError("unknown CDP helper command")
 

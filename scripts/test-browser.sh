@@ -222,6 +222,9 @@ stop_browser() {
         else
             exit_code=$?
         fi
+        if [ "${1:-}" = retry ] && [ ! -f "$CLEANUP_OK_FILE" ]; then
+            die "cannot verify cleanup before retrying browser startup"
+        fi
     elif [ -f "$SUPERVISOR_PID_FILE" ]; then
         # Only the verified supervisor can signal the session it created.
         # This works even after the launcher exits or loses its profile lock.
@@ -357,7 +360,7 @@ start_browser() {
         fi
         chmod 700 "$STATE_ROOT" "$STATE" 2>/dev/null || :
     fi
-    port=$(python3 "$CDP_HELPER" free-port) || die "could not reserve a loopback port"
+    port=$(python3 "$CDP_HELPER" free-port "${2:-}") || die "could not reserve a loopback port"
     bin=$(find_browser) || exit 1
     profile=$(mktemp -d "$STATE_ROOT/profile.XXXXXX") || die "could not create a temporary profile"
     # Record the profile first: if this shell dies before launching, the next
@@ -365,12 +368,18 @@ start_browser() {
     printf '%s\n' "$profile" > "$PROFILE_FILE"
     printf '%s\n' "$bin" > "$BIN_FILE"
     printf '%s\n' "$port" > "$PORT_FILE"
-    deadline=$(python3 "$CDP_HELPER" deadline "$timeout") || exit $?
+    if [ -n "${1:-}" ]; then
+        deadline=$1
+        retry=done
+    else
+        deadline=$(python3 "$CDP_HELPER" deadline "$timeout") || exit $?
+        retry=retry
+    fi
     trap 'START_INTERRUPTED=yes' INT TERM
     launch_browser "$bin" "$port" "$profile" "$deadline"
     trap interrupted INT TERM
     if [ "$START_INTERRUPTED" = yes ]; then interrupted; fi
-    python3 "$CDP_HELPER" wait "$port" "$IMMEDIATE_PID" "$LAUNCH_SESSION_FILE" "$deadline" &
+    python3 "$CDP_HELPER" wait "$port" "$IMMEDIATE_PID" "$LAUNCH_SESSION_FILE" "$deadline" "$retry" &
     CDP_WAITER_PID=$!
     if wait "$CDP_WAITER_PID"; then
         result=0
@@ -383,6 +392,14 @@ start_browser() {
             adopt_owner "$profile" || start_failed "browser did not write a SingletonLock for a live owner"
             trap - INT TERM
             printf 'ORRERY_TEST_CDP_URL=http://127.0.0.1:%s\n' "$port"
+            ;;
+        4)
+            trap 'START_INTERRUPTED=yes' INT TERM
+            printf '%s\n' 'test-browser: no CDP response yet, retrying within the original deadline' >&2
+            stop_browser retry || exit 1
+            IMMEDIATE_PID=""
+            if [ "$START_INTERRUPTED" = yes ]; then exit 1; fi
+            start_browser "$deadline" "$port"
             ;;
         3) start_failed "browser exited before CDP was ready" exited ;;
         1) start_failed "timed out after ${timeout}s waiting for CDP on loopback port $port" ;;

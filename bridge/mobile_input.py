@@ -922,7 +922,8 @@ class InputCoordinator:
                     row['proof']=proof;row['expires']=self.clock()+30
                     return value
                 finally:self.previews.discard(preview_key)
-            validate_text(payload['text'], allow_newline=not steer and 'question' not in payload)
+            validate_text(payload['text'], allow_newline=not steer and (
+                'question' not in payload or (row.get('question') or {}).get('harness') == 'claude'))
             answer=None
             if steer and (row.get('question') is not None or row.get('question_refresh') is not None):
                 raise InputRefused('input_target_changed')
