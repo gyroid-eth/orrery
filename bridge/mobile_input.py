@@ -776,10 +776,10 @@ class InputCoordinator:
                 deadline=time.monotonic()+3
                 proof=await self._read(row,deadline)
                 previous=row['proof']
-                if sized and previous is not None:
-                    # A viewer that sends its size changes the grid itself;
-                    # the pane, its process and the session must still match.
-                    previous=dict(previous,height=proof['height'],width=proof['width'])
+                if previous is not None:
+                    # A resize alone does not retire the choice. The pane, its
+                    # process and the session must still match.
+                    previous=dict(previous,**{k:proof[k] for k in ('height','width') if k in proof})
                 if (not self.enabled or self.clock()>=row['expires'] or self.choices.get(key) is not row
                         or previous is not None and previous!=proof):raise InputRefused('input_target_changed')
                 target=dict(row['target'],revision=revision(proof))
