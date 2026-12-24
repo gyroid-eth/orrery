@@ -19674,7 +19674,11 @@ promptUnconfirmedAgain.addEventListener('click',()=>{
     if(!sameHeldDestination(held)||promptInput.value&&promptInput.value!==held.text){showToast(`Select ${held.name} and recall the draft before retrying.`,true);return;}
     clearHeldPrompt(held);promptInput.value=held.text;saveDraft();sendPrompt({fromEnter:true});return;
   }
-  const text=unconfirmedSend?.text,expectedSteerTarget=unconfirmedSend?.steerTarget;
+  const {names=[],text,steerTarget:expectedSteerTarget}=unconfirmedSend||{};
+  // Without chosen recipients the composer follows the open pane, and that may be another agent by now.
+  const parties=promptRecipients.selectedParties();
+  const to=parties.length?parties.map(party=>party.isLocal===false?remoteTabKeyOf(party):party.name):[activeSession()];
+  if(!names.every(name=>to.includes(name))){showToast(`Select ${names.join(', ')} before sending again.`,true);return;}
   hideUnconfirmedSend();
   if(text&&!promptInput.value.trim())promptInput.value=text;
   saveDraft();

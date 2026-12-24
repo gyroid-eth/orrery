@@ -273,6 +273,66 @@ def test_an_unconfirmed_send_is_marked_and_cannot_go_out_twice(cockpit):
     assert js('promptUnconfirmed.hidden')
 
 
+TWO_AGENTS = """currentAgents.push({name:'OtherFixture',running:true,program:'codex'});
+      createPane('OtherFixture',{paneId:'%902',windowId:'@902',width:80,height:20});setActive('%901');
+      window.answers=['unknown'];window.send=packet=>{
+        packets.push(packet);
+        if(packet.type==='submit-prompt')queueMicrotask(()=>handle({type:'input-ack',paneId:packet.paneId,
+          id:packet.inputAck,status:answers.shift()||'accepted'}));
+        return true;
+      };packets.length=0;promptInput.value='Generated unconfirmed prompt';"""
+SUBMITTED = "packets.filter(packet=>packet.type==='submit-prompt').map(packet=>packet.paneId)"
+
+
+@pytest.mark.parametrize('change', ['switched', 'closed'])
+def test_send_again_does_not_reach_the_agent_shown_meanwhile(cockpit, change):
+    """Without chosen recipients the composer follows the open pane."""
+    js, wait, _ = terminal(cockpit)
+    js(TWO_AGENTS + 'sendPrompt()')
+    wait('!promptBusy&&!promptUnconfirmed.hidden')
+    js("setActive('%902')" if change == 'switched' else
+       "handle({type:'close',session:'ReviewFixture',paneId:'%901'})")
+    wait("activeSession()==='OtherFixture'")
+    js('promptUnconfirmedAgain.click()')
+    time.sleep(.3)
+    assert js(SUBMITTED) == ['%901']
+    assert js('[promptInput.value,promptUnconfirmed.hidden,toastEl.textContent]') == [
+        'Generated unconfirmed prompt', False, 'Select ReviewFixture before sending again.']
+    if change == 'switched':
+        js("setActive('%901');promptUnconfirmedAgain.click()")
+    else:
+        # Dismissed, the draft is an ordinary one for the agent on screen.
+        js('promptUnconfirmedDismiss.click();sendPrompt()')
+    wait("!promptBusy&&promptInput.value===''")
+    assert js(SUBMITTED) == ['%901', '%901' if change == 'switched' else '%902']
+
+
+def test_send_again_does_not_move_a_prompt_for_another_machine_to_a_local_agent(cockpit):
+    js, wait, _ = terminal(cockpit)
+    js(TWO_AGENTS + """window.commits=0;const baseFetch=window.fetch;
+      window.fetch=(url,options)=>String(url).endsWith('/view/terminal/commit')?
+        Promise.resolve(Response.json({ok:true,state:commits++?'accepted':'unknown'})):baseFetch(url,options);
+      window.openPeer=()=>openRemoteAgentTab({name:'PeerFixture',program:'codex',running:true},{slug:'node-b',name:'node-b'});
+      openPeer();sendPrompt()""")
+    wait('!promptBusy&&!promptUnconfirmed.hidden')
+    js("setActive('%901');promptUnconfirmedAgain.click()")
+    time.sleep(.3)
+    assert js(f'[commits,{SUBMITTED}]') == [1, []]
+    assert js('toastEl.textContent') == 'Select PeerFixture@node-b before sending again.'
+    js('openPeer();promptUnconfirmedAgain.click()')
+    wait("!promptBusy&&promptInput.value===''")
+    assert js(f'[commits,{SUBMITTED}]') == [2, []]
+
+
+def test_send_again_still_reaches_every_chosen_recipient_left(cockpit):
+    js, wait, _ = terminal(cockpit)
+    js(TWO_AGENTS + """answers.push('refused');promptRecipients.set(['ReviewFixture','OtherFixture']);sendPrompt()""")
+    wait('!promptBusy&&!promptUnconfirmed.hidden')
+    js('promptUnconfirmedAgain.click()')
+    wait("!promptBusy&&promptInput.value===''")
+    assert js(SUBMITTED) == ['%901', '%902'] * 2
+
+
 def test_a_slow_ack_still_clears_the_draft_it_proved_was_delivered(cockpit):
     """A backend answer that lands after the cockpit's own receipt deadline."""
     js, wait, _ = terminal(cockpit)
