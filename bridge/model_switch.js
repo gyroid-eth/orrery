@@ -111,7 +111,12 @@
     }catch{/* storage unavailable */}
     return {
       paint,choose,
-      next:key=>{const state=switches.get(key);return state&&state.stage!=='failed'&&!state.done?state.label:'';},
+      next(key){
+        const state=switches.get(key),stage=state?.stage;
+        // The list can name the new model before the switch is over.
+        const now=stage==='switching'&&(agentOf(key)?.model||'this model')!==state.from;
+        return state&&stage!=='failed'&&!state.done&&!now?state.label:'';
+      },
       // Without a new message it continues where it stopped.
       empty:key=>Boolean(pending(key))&&!working(agentOf(key)),
       // A message sent while it is closing or starting would be lost, so that stays in the draft too.

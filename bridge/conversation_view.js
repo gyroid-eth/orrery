@@ -1275,7 +1275,8 @@
       };
       list.forEach((event,index)=>{
         const row=rows.get(event.id);if(!row||!index||owner(list[index-1])===owner(event))return;
-        const from=model(index-1,-1),to=model(index,1)||(owner(event)?'':(getContext()||{}).model);if(!from||!to)return;
+        const from=model(index-1,-1),known=model(index,1),to=known||(owner(event)?'':(getContext()||{}).model);
+        if(!from||!to||!known&&to===from)return; // The list can still name the earlier model.
         const line=document.createElement('div');line.className='conversation-switched';line.textContent=from+' → '+to;row.before(line);
       });
     }

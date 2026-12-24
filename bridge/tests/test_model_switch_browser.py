@@ -183,9 +183,10 @@ def end_switch(page):
     js, wait = page
     js("phase='pending';roster(doing,{history_session_id:'new',transcript_path:'/tmp/new',model:'gpt-6.2-sol'});0")
     time.sleep(.3)
+    assert js("modelSwitch.next(NAME)") == ""  # The list has the new model already, and the heading takes it from there.
     js("finish({ok:true,changes:[]});0")
     time.sleep(.3)
-    assert js("modelSwitch.next(NAME)") == ""  # The heading has the new model already.
+    assert js("modelSwitch.next(NAME)") == ""
     js("roster(doing,{},performance.now()-1000);handle({type:'sessions',sessions:[NAME]});reset('%3','new');handle({type:'output',session:NAME,paneId:'%3',snapshot:true,data:'> '});0")
     time.sleep(.3)
     assert js("permissionRestarts.get(NAME)?.accepted") is True
@@ -617,6 +618,13 @@ def test_boundary_names_both_models_and_demo_masks_them(cockpit):  # noqa: F811
     wait(f"{line}!==null&&!{line}.textContent.includes('Fixture Person')")
     assert js(f"document.querySelectorAll('.conversation-switched').length===1&&{line}.nextElementSibling.dataset.eventId") == "7:0"
     assert js(f"{line}.textContent").endswith(" → gpt-6.2-sol")
+    # Before the first reply on the new model, the list can still name the earlier one.
+    js("""{const read=OrreryConversationSource.Source.prototype.read,model=currentAgentNamed(activeSession()).model='same-model';
+      OrreryConversationSource.Source.prototype.read=async(agent,at)=>{const page=await read(agent,at);
+        return {...page,events:page.events.map(event=>({...event,model:event.id==='past.1.1'?model:undefined}))}}}
+      conversationView.close();conversationView.open();0""")
+    wait("document.querySelectorAll('.conversation-panel [data-event-id]').length===4")
+    assert js(f"{line}===null")
 
 
 def test_split_heading_switches_its_own_agent(cockpit):  # noqa: F811
