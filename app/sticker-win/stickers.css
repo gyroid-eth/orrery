@@ -682,6 +682,135 @@ body {
   border-color: rgba(242, 182, 90, 0.72);
 }
 
+/* The choices and the field are one sheet, divided only by lines. */
+.sticker-reply-sheet {
+  overflow: hidden;
+  border: 1px solid rgba(242, 182, 90, 0.50);
+  border-radius: 15px;
+  background: rgba(242, 182, 90, 0.06);
+}
+
+.sticker-reply-sheet[hidden],
+.sticker-also[hidden] {
+  display: none;
+}
+
+.sticker-reply-sheet .sticker-reply-box {
+  display: flow-root;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.sticker-choice {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 14px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 11px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.13);
+  background: none;
+  color: #ffffff;
+  font: 500 14px/1.4 var(--font-sans);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.sticker-choice span {
+  min-width: 0;
+}
+
+.sticker-choice i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--sticker-amber);
+}
+
+.sticker-choice svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sticker-choice:hover:not(:disabled) {
+  background: rgba(242, 182, 90, 0.12);
+}
+
+.sticker-choice:focus-visible {
+  outline: 2px solid rgba(242, 182, 90, 0.65);
+  outline-offset: -3px;
+}
+
+.sticker-choice:active:not(:disabled) {
+  background: rgba(242, 182, 90, 0.24);
+}
+
+.sticker-choice:disabled {
+  cursor: default;
+}
+
+.is-many .sticker-choice i {
+  box-sizing: border-box;
+  border: 1.5px solid var(--sticker-amber);
+  border-radius: 6px;
+  transition: background-color 0.12s;
+}
+
+.is-many .sticker-choice:not(.is-chosen) svg {
+  opacity: 0;
+}
+
+.is-many .is-chosen i {
+  background: var(--sticker-amber);
+  color: #101216;
+}
+
+.sticker-choice.is-chosen span {
+  font-weight: 600;
+}
+
+.is-sent .sticker-choice:not(.is-chosen) {
+  opacity: 0.4;
+}
+
+.is-sent .sticker-choice.is-chosen {
+  background: var(--sticker-amber);
+  color: #101216;
+}
+
+.is-sent .is-chosen i {
+  border-color: transparent;
+  color: #101216;
+}
+
+.sticker-also {
+  padding: 10px 14px 0;
+  background: var(--sticker-reply-bg);
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.sticker-send-btn.has-picks {
+  border-radius: 19px;
+  display: flex;
+  width: 54px;
+  align-items: center;
+  justify-content: center;
+}
+
+.sticker-send-btn.has-picks::before {
+  content: attr(data-picks);
+  margin-right: 4px;
+  font: 600 14px var(--font-sans);
+}
+
 /* Apart from the arrow, on the other side of the field. */
 .sticker-ok-btn {
   position: absolute;

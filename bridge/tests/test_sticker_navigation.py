@@ -338,6 +338,63 @@ def test_ok_sends_one_ordinary_reply(cockpit):
     })()""") == {"double": 0, "draft": [True, "Draft", 0], "sending": [True, "OK"], "sent": [["a", "OK"]],
                  "kept": "OK", "retry": True}
 
+
+def test_only_the_written_form_becomes_choices(cockpit):
+    js, *_ = cockpit
+    js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    cases = json.loads((BRIDGE / "tests/fixtures/sticker_choices.json").read_text(encoding="utf-8"))
+    for case in cases:
+        want = None if case["list"] is None else {key: case[key] for key in ("many", "list", "before")}
+        assert js("OrreryStickers.choices(%s)" % json.dumps(case["detail"])) == want, case["detail"]
+
+
+def test_choices_answer_like_a_written_reply(cockpit):
+    js, wait, *_ = cockpit
+    js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    assert js("""(()=>{
+      const S=OrreryStickers,sent=[];
+      S.onEvent=ev=>{if(ev.type==='reply')sent.push(ev.text)};
+      S.render({oneList:true,items:[
+        {id:'one',text:'Merge?',agent:'Example',detail:'Tests passed. Pick one: Merge | Wait'},
+        {id:'any',text:'Which?',agent:'Example',detail:'Pick any: Tests | Docs | Mac app'},
+        {id:'far',text:'Merge?',agent:'Peer Mail',forwardedFrom:'Example@lab',detail:'Pick one: Merge | Wait'}]});
+      const part=(id,q)=>document.querySelector(`[data-id="${id}"] ${q}`),all=(id,q)=>[...document.querySelectorAll(`[data-id="${id}"] ${q}`)];
+      const type=(id,text)=>{const f=part(id,'textarea');f.value=text;f.dispatchEvent(new Event('input'))};
+      const click=(el,detail=1)=>el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail}));
+      const out={};
+      S.toggleExpand('one');
+      let [merge,later]=all('one','.sticker-choice');
+      out.shown=[part('one','.sticker-detail').textContent,part('one','.sticker-ok-btn'),merge.textContent,later.textContent];
+      click(merge,2);
+      type('one','after 18:00');out.also=!part('one','.sticker-also').hidden;
+      click(merge);click(later);
+      out.locked=[merge.disabled,merge.classList.contains('is-chosen'),later.classList.contains('is-chosen'),part('one','textarea').value];
+      S.setReplyStatus('one','unavailable');
+      out.again=[merge.disabled,merge.classList.contains('is-chosen'),part('one','textarea').value];
+      click(later);S.setReplyStatus('one','unknown');out.unknown=all('one','.sticker-choice').every(e=>e.disabled);
+      S.toggleExpand('any');
+      const any=all('any','.sticker-choice'),arrow=part('any','.sticker-send-btn');
+      out.empty=arrow.disabled;
+      for(const n of [2,1,0,1])click(any[n]);
+      out.count=[arrow.dataset.picks,any.map(e=>e.getAttribute('aria-checked')).join(),arrow.title.startsWith('Send 2 choices')];
+      S.render({oneList:true,selected:'any',items:[{id:'any',text:'Which?',agent:'Example',detail:'Pick any: Tests | Docs | Mac app'},
+        {id:'far',text:'Merge?',agent:'Peer Mail',forwardedFrom:'Example@lab',verifiedPeer:true,detail:'Pick one: Merge | Wait'}]});
+      out.kept=all('any','.is-chosen').length;
+      click(part('any','.sticker-send-btn'));click(part('any','.sticker-send-btn'));
+      out.far=[part('far','.sticker-detail').textContent,all('far','.sticker-choice').length];
+      S.enablePeerReply('far');
+      out.farReady=[part('far','.sticker-detail'),all('far','.sticker-choice').length];
+      return {...out,sent};
+    })()""") == {
+        "shown": ["Tests passed.", None, "Merge", "Wait"], "also": True,
+        "locked": [True, True, False, "after 18:00"], "again": [False, False, "after 18:00"], "unknown": True,
+        "empty": True, "count": ["2", "true,false,true", True], "kept": 2,
+        "far": ["Pick one: Merge | Wait", 0], "farReady": [None, 2],
+        "sent": ["Merge\n\nafter 18:00", "Wait\n\nafter 18:00", "Tests\nMac app"]}
+
+
 def test_native_dismiss_waits_for_durable_removal(cockpit):
     js, wait, *_ = cockpit
     js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")

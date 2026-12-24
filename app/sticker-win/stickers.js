@@ -176,6 +176,15 @@
     return (capitals.length > 1 ? capitals : base).slice(0, 2).toUpperCase();
   }
 
+  // A detail that ends with "Pick one: A | B" or "Pick any: A | B" offers 2 to 6 answers. Anything else stays text.
+  // Same as the phone's stickers.js and StickerCard.choices: bridge/tests/fixtures/sticker_choices.json.
+  function choices(detail) {
+    const m = /^(?:(.*)\s)?Pick (one|any):\s*(\S.*)$/i.exec(detail || '');
+    const list = m ? m[3].split(/[|｜]/).map((x) => x.trim()) : [];
+    if (list.length < 2 || list.length > 6 || /…$/.test(detail) || list.includes('') || new Set(list).size < list.length) return null;
+    return { many: m[2].toLowerCase() === 'any', list, before: (m[1] || '').trim() };
+  }
+
   // Exact match to StickerCard.splitDetail in StickerCard.swift L263-276.
   function splitDetail(detail) {
     if (typeof detail !== 'string' || !detail.length) return { description: null, command: null };
@@ -369,6 +378,7 @@
     if (!rt) {
       rt = {
         draft: '',
+        picked: new Set(),
         files: [],
         picking: false,
         locked: false,
@@ -535,7 +545,7 @@
     for (const item of state.items) {
       if (item.forwardedFrom && !item.verifiedPeer) continue;
       const rt = getRuntime(item.id);
-      if (rt.draft.length > 0 || rt.files.length > 0 || rt.picking) {
+      if (rt.draft.length > 0 || rt.files.length > 0 || rt.picking || (rt.picked.size > 0 && rt.sendState !== 'accepted')) {
         has = true;
         break;
       }
@@ -891,7 +901,7 @@
     if (replyEl) {
       replyEl.style.top = `${rowY}px`;
       const statusEl = replyEl.querySelector('.sticker-reply-status');
-      const boxEl = replyEl.querySelector('.sticker-reply-box');
+      const boxEl = replyEl.querySelector('.sticker-reply-sheet') || replyEl.querySelector('.sticker-reply-box');
       const textarea = replyEl.querySelector('.sticker-reply-textarea');
       const maskEl = replyEl.querySelector('.sticker-field-mask');
       if (item.needsCutover) {
@@ -988,7 +998,7 @@
       statusEl.hidden = false;
       statusEl.textContent = maskText('Run the Mail cutover to enable replies.');
       statusEl.title = statusEl.textContent;
-      okBtn.hidden = true;
+      if (okBtn) okBtn.hidden = true;
       return;
     }
 
@@ -1042,16 +1052,36 @@
       syncFieldMask(textarea, maskEl);
     }
 
-    const canSend = replyReady && !rt.locked && !rt.picking && (rt.files.length > 0 || rt.draft.trim().length > 0);
+    const options = replyEl.querySelectorAll('.sticker-choice');
+    const many = options.length > 0 && options[0].getAttribute('role') === 'checkbox';
+    options.forEach((el) => {
+      const on = rt.picked.has(el.__choice);
+      el.disabled = !replyReady || rt.locked || rt.picking;
+      el.classList.toggle('is-chosen', on);
+      if (many) el.setAttribute('aria-checked', String(on));
+      else el.lastChild.innerHTML = rt.locked && on ? ICONS.check : ICONS.arrowUp;
+    });
+    if (options.length) {
+      options[0].parentNode.classList.toggle('is-sent', rt.locked && rt.picked.size > 0);
+      replyEl.querySelector('.sticker-also').hidden = many || rt.locked || !(rt.draft.trim() || rt.files.length);
+    }
+    const picks = many ? rt.picked.size : 0;
+
+    const canSend = replyReady && !rt.locked && !rt.picking && (rt.files.length > 0 || rt.draft.trim().length > 0 || picks > 0);
     if (sendBtn) {
       sendBtn.disabled = !canSend;
-      sendBtn.title = maskText(`Send reply (${sendShortcutHint()})`);
-      sendBtn.setAttribute('aria-label', maskText(`Send reply to ${shownAgentName(item)}`));
+      const what = picks ? `Send ${picks} choice${picks > 1 ? 's' : ''}` : 'Send reply';
+      sendBtn.title = maskText(`${what} (${sendShortcutHint()})`);
+      sendBtn.setAttribute('aria-label', maskText(`${what} to ${shownAgentName(item)}`));
+      sendBtn.classList.toggle('has-picks', picks > 0);
+      sendBtn.dataset.picks = picks || '';
     }
     // Only an empty reply can become OK, so written words and chosen files never mix with it.
-    okBtn.disabled = !replyReady || rt.locked || rt.picking || rt.files.length > 0 || rt.draft.length > 0;
-    okBtn.title = maskText('Reply OK');
-    okBtn.setAttribute('aria-label', maskText(`Reply OK to ${shownAgentName(item)}`));
+    if (okBtn) {
+      okBtn.disabled = !replyReady || rt.locked || rt.picking || rt.files.length > 0 || rt.draft.length > 0;
+      okBtn.title = maskText('Reply OK');
+      okBtn.setAttribute('aria-label', maskText(`Reply OK to ${shownAgentName(item)}`));
+    }
     if (attachBtn) {
       const canAttach = (item.attachmentsEnabled ?? state.attachmentsEnabled) && !rt.locked && !rt.picking && rt.files.length < 5;
       attachBtn.disabled = !canAttach;
@@ -1060,13 +1090,17 @@
     }
   }
 
-  function submitReply(cardEl, item) {
+  function submitReply(cardEl, item, word) {
     const rt = getRuntime(item.id);
     if (rt.locked || rt.picking || state.selected !== item.id || state.folded || item.needsCutover) return;
     if (item.replyReady === false) return;
-    const text = rt.draft;
+    // Chosen words go first, one to a line, then what was written.
+    const pick = choices(item.detail);
+    const chosen = pick ? pick.list.filter((x) => (pick.many ? rt.picked.has(x) : x === word)) : [];
+    const text = chosen.length ? [chosen.join('\n'), rt.draft.trim()].filter(Boolean).join('\n\n') : rt.draft;
     if (rt.files.length === 0 && text.trim().length === 0) return;
 
+    if (word) rt.picked = new Set([word]);
     rt.locked = true;
     rt.sendState = 'sending';
     rt.sendStatus = 'Sending…';
@@ -1588,7 +1622,9 @@
     const faceUrl = faceBlocked || neutralIdentity ? null : supplied || resolvePortraitFile(sender);
     const logoUrl = resolveProviderLogo(maker);
     const initials = computeInitials(displayAgent);
-    const { description, command } = splitDetail(item.detail);
+    const canReply = !forwarded || Boolean(item.verifiedPeer && item.replyReady);
+    const pick = canReply && !item.needsCutover ? choices(item.detail) : null;
+    const { description, command } = splitDetail(pick ? pick.before : item.detail);
 
     const cardEl = document.createElement('div');
     cardEl.className = 'sticker-panel sticker-card';
@@ -1801,7 +1837,7 @@
       bodyEl.appendChild(fileBtn);
     }
 
-    if (!forwarded || (item.verifiedPeer && item.replyReady)) {
+    if (canReply) {
       const replyEl = document.createElement('div');
       replyEl.className = 'sticker-reply';
       replyEl.innerHTML = `
@@ -1821,6 +1857,46 @@
       const maskEl = replyEl.querySelector('.sticker-field-mask');
       const attachBtn = replyEl.querySelector('.sticker-attach-btn');
       const sendBtn = replyEl.querySelector('.sticker-send-btn');
+
+      if (pick) {
+        // The choices and the field are one sheet. OK would be one more answer, so it steps aside.
+        const boxEl = replyEl.querySelector('.sticker-reply-box');
+        const sheetEl = document.createElement('div');
+        sheetEl.className = 'sticker-reply-sheet';
+        const listEl = document.createElement('div');
+        listEl.className = 'sticker-choices' + (pick.many ? ' is-many' : '');
+        listEl.setAttribute('role', 'group');
+        listEl.setAttribute('aria-label', maskText(pick.many ? 'Pick any' : 'Pick one'));
+        for (const word of pick.list) {
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.className = 'sticker-choice';
+          el.__choice = word;
+          if (pick.many) el.setAttribute('role', 'checkbox');
+          el.innerHTML = `<span></span><i>${pick.many ? ICONS.check : ICONS.arrowUp}</i>`;
+          el.firstChild.textContent = maskText(word);
+          el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            // A finger on the line above the field means the field.
+            if (word === pick.list[pick.list.length - 1] && (e.pointerType === 'touch' || e.pointerType === 'pen')
+              && e.clientY > el.getBoundingClientRect().bottom - 10) return textarea.focus();
+            if (!pick.many) {
+              if (e.detail < 2) submitReply(cardEl, item, word); // A double click may have opened this card.
+              return;
+            }
+            if (!rt.picked.delete(word)) rt.picked.add(word);
+            refreshReplyDom(cardEl, item);
+            checkHasDraft();
+          });
+          listEl.appendChild(el);
+        }
+        const alsoEl = document.createElement('div');
+        alsoEl.className = 'sticker-also';
+        alsoEl.textContent = maskText('Sends with your note');
+        boxEl.before(sheetEl);
+        sheetEl.append(listEl, alsoEl, boxEl);
+        replyEl.querySelector('.sticker-ok-btn').remove();
+      }
 
       let composing = false;
       textarea.addEventListener('compositionstart', () => { composing = true; });
@@ -1872,7 +1948,7 @@
         emit({ type: 'pick_files', id: item.id });
       });
 
-      replyEl.querySelector('.sticker-ok-btn').addEventListener('click', (e) => {
+      replyEl.querySelector('.sticker-ok-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
         if (e.detail > 1 || rt.draft || rt.files.length) return; // A double click may have opened this card, or answered the one before.
         rt.draft = 'OK';
@@ -1888,7 +1964,7 @@
     }
 
     cardEl.appendChild(bodyEl);
-    if (!forwarded || (item.verifiedPeer && item.replyReady)) refreshReplyDom(cardEl, item);
+    if (canReply) refreshReplyDom(cardEl, item);
     attachCardInteractions(cardEl, item);
     return cardEl;
   }
@@ -2036,6 +2112,7 @@
       rt.sendStatus = 'Run the Mail cutover to enable replies.';
     } else {
       rt.locked = false;
+      if (!choices(item.detail)?.many) rt.picked.clear();
       rt.sendState = 'error';
       rt.sendStatus = customMessage || SEND_REASONS[status] || 'Couldn’t send. Draft kept.';
     }
@@ -2367,6 +2444,7 @@
     dismissCard,
     getSnapshot,
     splitDetail,
+    choices,
     resolvePortraitFile,
     resolveProviderLogo,
     get onEvent() { return eventHandler; },
