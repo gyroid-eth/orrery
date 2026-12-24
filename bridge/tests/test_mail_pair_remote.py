@@ -200,3 +200,108 @@ def test_reselecting_the_same_edge_refetches_new_remote_mail(cockpit):
     assert len(result["requests"]) == 2
     assert result["requests"][0] == result["requests"][1]
     assert "Remote batch 1" in result["text"] and "Remote batch 2" in result["text"]
+
+
+def test_singleton_auto_peer_threads_still_infer_replies():
+    if not NODE:
+        pytest.skip("node is not installed")
+    script = r"""
+const fs = require('fs');
+const source = fs.readFileSync(process.argv[1], 'utf8');
+const start = source.indexOf('function directRecipients(');
+const end = source.indexOf('function assignmentHasAttention(', start);
+if (start < 0 || end < 0) throw new Error('assignments block is missing');
+const text = value => value == null ? '' : String(value);
+const activePair = null, activePairParties = null;
+const chronological = (a, b) => (a.ts - b.ts) || String(a.id).localeCompare(String(b.id));
+const matchesMailPair = () => true;
+const byId = new Map();
+eval(source.slice(start, end));
+
+function run(items) {
+  byId.clear();
+  for (const item of items) {
+    byId.set(item.key, {
+      id: item.key, key: item.key, ts: item.ts, sender: item.sender,
+      recipients: [{name: item.to, kind: 'to'}],
+      subject: item.subject || item.key, excerpt: '', importance: 'normal',
+      thread: item.thread || null, body_md: '',
+    });
+  }
+  return assignments().map(a => ({
+    request: a.request.key,
+    thread: a.thread,
+    replies: a.replies.map(m => m.key),
+    inferred: a.inferred.map(m => m.key),
+    followups: a.followups.map(m => m.key),
+  }));
+}
+
+console.log(JSON.stringify({
+  // Two new cross-machine messages (distinct singleton auto thread IDs) infer a reply.
+  autoLocal: run([
+    {key: '1', ts: 10, sender: 'Alpha', to: 'Beta@node-b', thread: 'peer-0123456789abcdef'},
+    {key: '2', ts: 20, sender: 'Beta@node-b', to: 'Alpha', thread: 'peer-fedcba9876543210'},
+  ]),
+  // Relayed remote copies carry "<machine>:" before "peer-<16 hex>".
+  autoRelayed: run([
+    {key: 'pair:node-b:1', ts: 10, sender: 'Alpha@node-a', to: 'Beta', thread: 'node-b:peer-0123456789abcdef'},
+    {key: 'pair:node-b:2', ts: 20, sender: 'Beta', to: 'Alpha@node-a', thread: 'node-b:peer-fedcba9876543210'},
+  ]),
+  // Mixed: one auto-threaded request and one unthreaded answer.
+  autoMixed: run([
+    {key: '1', ts: 10, sender: 'Alpha', to: 'Beta@node-b', thread: 'peer-0123456789abcdef'},
+    {key: '2', ts: 20, sender: 'Beta@node-b', to: 'Alpha', thread: null},
+  ]),
+  // Explicit reply sharing an auto thread (2+ messages) stays explicit, never inferred.
+  sharedAuto: run([
+    {key: '1', ts: 10, sender: 'Alpha', to: 'Beta@node-b', thread: 'peer-0123456789abcdef'},
+    {key: '2', ts: 20, sender: 'Beta@node-b', to: 'Alpha', thread: 'peer-0123456789abcdef'},
+  ]),
+  // Shared relayed auto thread stays explicit.
+  sharedRelayed: run([
+    {key: 'pair:node-b:1', ts: 10, sender: 'Alpha@node-a', to: 'Beta', thread: 'node-b:peer-0123456789abcdef'},
+    {key: 'pair:node-b:2', ts: 20, sender: 'Beta', to: 'Alpha@node-a', thread: 'node-b:peer-0123456789abcdef'},
+  ]),
+  // Manual thread IDs stay separate even when singleton.
+  manual: run([
+    {key: '1', ts: 10, sender: 'Alpha', to: 'Beta@node-b', thread: 'custom-topic'},
+    {key: '2', ts: 20, sender: 'Beta@node-b', to: 'Alpha', thread: 'peer-short'},
+  ]),
+  // Local unthreaded Mail keeps the exact same inference behavior.
+  unthreadedLocal: run([
+    {key: '1', ts: 10, sender: 'Alpha', to: 'Beta', thread: null},
+    {key: '2', ts: 20, sender: 'Beta', to: 'Alpha', thread: null},
+  ]),
+}));
+"""
+    result = subprocess.run([NODE, "-e", script, str(MAIL)], text=True,
+                            capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["autoLocal"] == [{
+        "request": "1", "thread": "peer-0123456789abcdef",
+        "replies": [], "inferred": ["2"], "followups": [],
+    }]
+    assert data["autoRelayed"] == [{
+        "request": "pair:node-b:1", "thread": "node-b:peer-0123456789abcdef",
+        "replies": [], "inferred": ["pair:node-b:2"], "followups": [],
+    }]
+    assert data["autoMixed"] == [{
+        "request": "1", "thread": "peer-0123456789abcdef",
+        "replies": [], "inferred": ["2"], "followups": [],
+    }]
+    assert data["sharedAuto"] == [{
+        "request": "1", "thread": "peer-0123456789abcdef",
+        "replies": ["2"], "inferred": [], "followups": [],
+    }]
+    assert data["sharedRelayed"] == [{
+        "request": "pair:node-b:1", "thread": "node-b:peer-0123456789abcdef",
+        "replies": ["pair:node-b:2"], "inferred": [], "followups": [],
+    }]
+    assert [row["request"] for row in data["manual"]] == ["2", "1"]
+    assert all(row["inferred"] == [] and row["replies"] == [] for row in data["manual"])
+    assert data["unthreadedLocal"] == [{
+        "request": "1", "thread": None,
+        "replies": [], "inferred": ["2"], "followups": [],
+    }]

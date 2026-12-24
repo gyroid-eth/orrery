@@ -788,6 +788,7 @@ function hasMailboxRow(message){
   const row=byId.get(recipient.isLocal?id:'pair:'+machine+':'+id);
   return row&&row.recipients.some(r=>r.name===recipient.name);
 }
+const AUTO_PEER_THREAD=/^(?:[^:\s]+:)?peer-[0-9a-f]{16}$/;
 function assignments(){
   const messages=[...byId.values()].filter(m=>matchesMailPair(m)&&!hasMailboxRow(m)).sort(chronological);
   const threads=new Map(),explicit=new Map(),pending=new Map(),result=[];
@@ -802,7 +803,13 @@ function assignments(){
     explicit.get(id).push(assignment);
     result.push(assignment);
   };
-  for(const [thread,items] of threads)collectThreadAssignments(thread,items,remember);
+  // An auto-assigned peer thread ID with only one message carries no link yet;
+  // let it participate in directional reply inference like an unthreaded note.
+  const isSingletonAutoThread=thread=>AUTO_PEER_THREAD.test(thread)&&threads.get(thread)?.length===1;
+  for(const [thread,items] of threads){
+    if(isSingletonAutoThread(thread))continue;
+    collectThreadAssignments(thread,items,remember);
+  }
 
   const awaitReply=assignment=>{
     if(!expectsReply(assignment)||assignment.replies.length)return;
@@ -812,7 +819,8 @@ function assignments(){
   };
   for(const message of messages){
     const known=explicit.get(message.key);
-    if(message.thread||known){
+    const threaded=Boolean(message.thread)&&!isSingletonAutoThread(message.thread);
+    if(threaded||known){
       known?.forEach(awaitReply);
       continue;
     }
