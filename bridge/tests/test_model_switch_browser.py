@@ -181,6 +181,121 @@ def test_picker_starts_on_the_current_model_and_use_stays_in_place(page):
     assert len({item[2] for item in seen}) == 1, seen
 
 
+ALL_FAMILIES_CATALOG = """const row=(id,more)=>({id,display_name:id,efforts:['low','high'],...more}),
+  harness=(id,more)=>([{id,available:true,default:true,...more}]);
+window.__catalogHits=0;
+window.__catalog={dirs:[],naming:{adjectives:[],scientists:[],taken:[]},providers:[
+  {id:'claude',label:'Claude',models:[...Array(8)].map((_,i)=>row('claude-model-'+i,{default:!i,harnesses:harness('claude-code')}))},
+  {id:'codex',label:'Codex',models:[row('gpt-6.0',{default:true,harnesses:harness('codex-cli')}),row('gpt-6.1',{harnesses:harness('codex-cli')})]},
+  {id:'gemini',label:'Antigravity',efforts:['low','high'],models:[...Array(8)].map((_,i)=>row('gemini-model-'+i+'-high',{default:!i,harnesses:harness('gemini')}))},
+  {id:'opencode-go',label:'OpenCode Go',models:[row('go-model-1',{default:true,harnesses:harness('opencode-go')})]},
+  {id:'deepseek',label:'DeepSeek',models:[row('deepseek-v4',{default:true,harnesses:harness('dsh')})]},
+  {id:'epyc',label:'EPYC',dynamic_models:true,locality:'local',models:[
+    row('local-dsh-model',{url_index:0,url_key:'a'.repeat(64),harnesses:harness('dsh')}),
+    row('local-hermes-model',{url_index:1,url_key:'b'.repeat(64),harnesses:harness('hermes')})]}]};
+window.fetch=(real=>async(url,...args)=>String(url)!=='/telemetry/spawn-catalog'?real(url,...args):
+  (window.__catalogHits++,new Response(JSON.stringify(window.__catalog))))(window.fetch);0"""
+
+
+def test_switch_search_field_stays_one_line_and_space_goes_below(cockpit):  # noqa: F811
+    js, wait, client = prepare(cockpit, "claude")
+    client.call("Emulation.setDeviceMetricsOverride", width=993, height=575, deviceScaleFactor=1, mobile=False)
+    js(SETUP)
+    js(ALL_FAMILIES_CATALOG)
+    cases = [
+        ("anthropic", "cloud", "claude-model-0", "claude"),
+        ("google", "cloud", "gemini-model-0-high", "gemini"),
+        ("local", "local", "local-dsh-model", "local"),
+    ]
+    heights = {}
+    for provider, locality, model_id, family in cases:
+        js(f"""Object.assign(currentAgentNamed(activeSession()),{{history_session_id:'fixture-history',
+          provider:{json.dumps(provider)},locality:{json.dumps(locality)},model_id:{json.dumps(model_id)}}});
+          openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+        wait(f"!spawnModelSheet.hidden&&!spawnModelSearchField.hidden&&document.querySelector('#providerTabs [aria-pressed=true]')?.dataset.family==={json.dumps(family)}")
+        time.sleep(0.15)
+        info = js("""(()=>{
+          const search=spawnModelSearchField.getBoundingClientRect();
+          const scroll=document.querySelector('.spawn-model-scroll').getBoundingClientRect();
+          const foot=document.getElementById('spawnSwitchFoot').getBoundingClientRect();
+          const sheet=document.querySelector('#spawnModelSheet .spawn-sheet-in').getBoundingClientRect();
+          return {searchH:Math.round(search.height),scrollBottom:Math.round(scroll.bottom),
+            footTop:Math.round(foot.top),sheetH:Math.round(sheet.height)};
+        })()""")
+        heights[family] = info
+        js("closeSpawnModal();0")
+    assert all(38 <= info["searchH"] <= 42 for info in heights.values()), heights
+    # The extra space in the 2-row Local sheet sits between the rows and the footer, not inside the search field.
+    assert heights["local"]["footTop"] - heights["local"]["scrollBottom"] >= 100, heights
+
+
+def test_picker_opens_on_every_providers_tab_dot_and_choice(page):
+    js, wait = page
+    js(ALL_FAMILIES_CATALOG)
+    # Prime the catalog cache with a Claude agent first (matching switching an agent from Claude).
+    js("""Object.assign(currentAgentNamed(activeSession()),{history_session_id:'fixture-history',
+      provider:'anthropic',locality:'cloud',model_id:'claude-model-0'});
+      openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+    wait("window.__catalogHits===1&&selModel==='claude-model-0'&&!spawnModelSheet.hidden")
+    js("closeSpawnModal();0")
+
+    cases = [
+        ("local", "local", "dsh", "local-dsh-model", "local", "epyc"),
+        ("local", "local", "hermes", "local-hermes-model", "local", "epyc"),
+        ("dsh", "local", "dsh", "local-dsh-model", "local", "epyc"),
+        ("anthropic", "cloud", "claude-code", "claude-model-2", "claude", "claude"),
+        ("claude-code", "cloud", "claude-code", "claude-model-3", "claude", "claude"),
+        ("openai", "cloud", "codex-cli", "gpt-6.1", "codex", "codex"),
+        ("codex-cli", "cloud", "codex-cli", "gpt-6.0", "codex", "codex"),
+        ("google", "cloud", "gemini", "gemini-model-2-high", "gemini", "gemini"),
+        ("antigravity", "cloud", "gemini", "gemini-model-1-high", "gemini", "gemini"),
+        ("opencode-go", "cloud", "opencode-go", "go-model-1", "opencode-go", "opencode-go"),
+        ("deepseek", "cloud", "dsh", "deepseek-v4", "deepseek", "deepseek"),
+        ("dsh", "cloud", "dsh", "deepseek-v4", "deepseek", "deepseek"),
+    ]
+    seen = []
+    for idx, (provider, locality, program, model_id, expected_family, expected_provider) in enumerate(cases):
+        hits_before = js("window.__catalogHits")
+        js(f"""Object.assign(currentAgentNamed(activeSession()),{{history_session_id:'fixture-history',
+          provider:{json.dumps(provider)},locality:{json.dumps(locality)},program:{json.dumps(program)},model_id:{json.dumps(model_id)}}});
+          openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+        wait(f"window.__catalogHits>{hits_before}&&!spawnModelSheet.hidden")
+        time.sleep(0.08)
+        state = js("""(()=>{
+          const pressed=document.querySelector('#providerTabs button[aria-pressed="true"]');
+          const checked=document.querySelector('#modelChoices input[name="spawnModel"]:checked');
+          const markerMatch=Boolean(pressed&&!spawnProviderMarker.hidden&&
+            spawnProviderMarker.style.width===pressed.offsetWidth+'px'&&
+            spawnProviderMarker.style.transform===`translateX(${pressed.offsetLeft}px)`);
+          const choice=switchChoice();
+          return {tab:pressed?.dataset.family||null,checked:checked?.value||null,
+            markerMatch,family:choice?.family||null,provider:choice?.value?.provider||null,model:choice?.value?.model||null};
+        })()""")
+        seen.append((provider, locality, program, state))
+        assert state == {
+            "tab": expected_family,
+            "checked": model_id,
+            "markerMatch": True,
+            "family": expected_family,
+            "provider": expected_provider,
+            "model": model_id,
+        }, (idx, provider, locality, program, state)
+        js("closeSpawnModal();0")
+
+    # Verify the selected provider matches what is actually submitted on cold load too.
+    js("""spawnCatalogLoader.invalidate();spawnCatalogSignature=null;
+      Object.assign(currentAgentNamed(activeSession()),{history_session_id:'fixture-history',
+        provider:'local',locality:'local',program:'dsh',model_id:'local-dsh-model'});
+      openModelSwitch(activeSession(),document.querySelector('.scr-head .pane-heading'));0""")
+    wait("!spawnModelSheet.hidden&&document.querySelector('#providerTabs button[aria-pressed=\"true\"]')?.dataset.family==='local'&&selModel==='local-dsh-model'")
+    js("document.getElementById('spawnSwitchUse').click();0")
+    wait("S.length===1")
+    assert js("S[0].provider==='epyc'&&S[0].model==='local-dsh-model'") is True
+    js("type('go');sendPrompt();0")
+    wait("S.length===2")
+    assert js("S[1].provider==='epyc'&&S[1].model==='local-dsh-model'") is True
+
+
 @pytest.mark.parametrize("cockpit", ["reply-demo"], indirect=True)
 def test_boundary_names_both_models_and_demo_masks_them(cockpit):  # noqa: F811
     js, wait, _ = prepare(cockpit, "codex")

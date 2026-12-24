@@ -172,7 +172,7 @@ html[data-color-theme="light"] #spawnOverlay {
 }
 .spawn-search:focus-within {box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--amber) 60%,transparent)}
 #spawnForm .spawn-search input {width:100%;min-width:0;border:0;outline:0;background:none;color:var(--ink);font:inherit}
-#spawnModelSearchField {margin-top:8px}
+#spawnModelSearchField {margin-top:8px;flex:none}
 .spawn-segment {
   position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;
   padding:3px;background:var(--spawn-control-surface);border-radius:11px;
