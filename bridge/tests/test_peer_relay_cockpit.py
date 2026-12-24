@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,12 @@ from cdp_client import _MiniCDP
 
 NODE = shutil.which("node")
 CHROMIUM = find_chrome()
+
+
+def _free_port() -> int:  # Shared with the parity and remote terminal tests.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatch):
