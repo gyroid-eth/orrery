@@ -478,6 +478,9 @@ struct Tests {
         try check(submissions == ["Merge\n\nafter 18:00"] && one.locked && one.picked == ["Merge"] && one.input.string == "after 18:00",
                   "one choice must be sent once with the note")
 
+        one.refresh("Couldn’t send. Draft kept.")
+        try check(one.choices.map(\.frame.minY) == [0,44] && one.frame.height == 160, "a failure moved the choices")
+
         submissions = []
         let any = StickerReply(frame:room,channel:replies,question:"Question",pick:StickerPick("Pick any: Tests | Docs | Mac app"))
         try check(!any.send.isEnabled && !any.hasDraft, "nothing chosen yet")

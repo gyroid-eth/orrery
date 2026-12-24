@@ -442,10 +442,14 @@ final class StickerReply: NSView, NSTextViewDelegate {
         return words.joined(separator:"\n") + (note.isEmpty ? "" : "\n\n" + note)
     }
 
+    // The status line goes above a field, but below a sheet: a failure must not move the choices under the pointer.
+    private var above: CGFloat { status.isHidden || pick != nil ? 0 : 20 }
+    private var below: CGFloat { status.isHidden || pick == nil ? 0 : 20 }
+
     override func draw(_ dirtyRect:NSRect) {
         if channel.needsCutover { return }
-        let inset: CGFloat = status.isHidden ? 0 : 20
-        let rect = NSRect(x:lead+0.5,y:inset+0.5,width:bounds.width-lead-1,height:bounds.height-1-inset)
+        let inset = above
+        let rect = NSRect(x:lead+0.5,y:inset+0.5,width:bounds.width-lead-1,height:bounds.height-1-inset-below)
         let radius: CGFloat = pick == nil ? 23 : 15
         let box = NSBezierPath(roundedRect:rect,xRadius:radius,yRadius:radius)
         let field = NSColor(srgbRed:0.092,green:0.123,blue:0.168,alpha:1)
@@ -459,7 +463,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
             StickerChoice.amber.withAlphaComponent(0.06).setFill()
             rect.fill(using:.sourceOver)
             field.setFill()
-            NSRect(x:0,y:fieldTop,width:bounds.width,height:bounds.height-fieldTop).fill()
+            NSRect(x:0,y:fieldTop,width:bounds.width,height:bounds.height-below-fieldTop).fill()
             for choice in choices {
                 if let wash = choice.wash { wash.setFill(); choice.frame.fill(using:.sourceOver) }
                 NSColor.white.withAlphaComponent(0.13).setFill()
@@ -470,7 +474,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         }
         box.stroke()
         if input.string.isEmpty && !locked, let font = input.font {
-            (StickerMask.shared.text("Write a reply") as NSString).draw(at:NSPoint(x:lead+46,y:bounds.height-35),
+            (StickerMask.shared.text("Write a reply") as NSString).draw(at:NSPoint(x:lead+46,y:bounds.height-below-35),
                 withAttributes:[.font:font, .foregroundColor:NSColor.white.withAlphaComponent(0.5)])
         }
     }
@@ -480,7 +484,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         layout.ensureLayout(for:text)
         let end = max(layout.usedRect(for:text).maxY,layout.extraLineFragmentRect.maxY)
         let lines = min(80,max(20,ceil(end)))
-        var top:CGFloat = status.isHidden ? 0 : 20
+        var top = above
         for choice in choices {
             let tall = choice.height(for:bounds.width)
             choice.frame = NSRect(x:0,y:top,width:bounds.width,height:tall)
@@ -494,8 +498,9 @@ final class StickerReply: NSView, NSTextViewDelegate {
         let wide: CGFloat = send.count > 0 ? 54 : 38
         let offset = top + (selectedFiles.isEmpty ? 0 : files.frame.height + 10)
         let h = Self.minimum + offset + lines - 20
-        let resizedEditor = h != frame.height
-        if resizedEditor { setFrameSize(NSSize(width:bounds.width,height:h)) }
+        let resizedEditor = h+below != frame.height
+        if resizedEditor { setFrameSize(NSSize(width:bounds.width,height:h+below)) }
+        if pick != nil { status.setFrameOrigin(NSPoint(x:0,y:h+2)) }
         files.setFrameOrigin(NSPoint(x:lead+14,y:top+11))
         ok.frame = NSRect(x:0,y:h-Self.minimum,width:48,height:Self.minimum)
         attach.frame = NSRect(x:lead+5,y:h-45,width:38,height:38)
@@ -543,6 +548,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
             messageText = "Run the Mail cutover to enable replies."
             status.textColor = Ink.gold.color
             redrawLabels()
+            status.setFrameOrigin(.zero)
             setFrameSize(NSSize(width:bounds.width,height:status.frame.height))
             resized?()
             return
