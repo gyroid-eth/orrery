@@ -690,6 +690,11 @@ body {
   background: rgba(242, 182, 90, 0.06);
 }
 
+.sticker-reply-sheet + .sticker-reply-status {
+  position: static;
+  margin-top: 2px;
+}
+
 .sticker-reply-sheet[hidden],
 .sticker-also[hidden] {
   display: none;

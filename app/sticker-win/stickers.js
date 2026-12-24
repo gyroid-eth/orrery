@@ -641,7 +641,20 @@
     }
   }
 
+  // Where the open card's answers are on screen. A click just after they moved was aimed at what was there before.
+  function noteMove(from = state.pressSpot) {
+    const y = state.positions.get(state.selected)?.y;
+    const spot = { id: state.selected, y: y == null ? null : y - root.scrollTop };
+    if (from?.id === spot.id && Math.abs(from.y - spot.y) > 2) state.movedAt = performance.now();
+    state.pressSpot = spot;
+  }
+
+  function steady(e) {
+    return !e.detail || !(performance.now() - state.movedAt < 450);
+  }
+
   function applyPositionsToDom() {
+    noteMove();
     const area = workArea();
     let offsetX = 0;
     let offsetY = 0;
@@ -911,7 +924,8 @@
       } else {
         boxEl.hidden = false;
         const statusShown = !statusEl.hidden;
-        boxEl.style.marginTop = statusShown ? '20px' : '0px';
+        // Below a sheet, so a failure never moves the choices under a finger.
+        boxEl.style.marginTop = statusShown && !boxEl.classList.contains('sticker-reply-sheet') ? '20px' : '0px';
         if (textarea) {
           textarea.style.height = '20px';
           const linesH = Math.min(80, Math.max(20, Math.ceil(textarea.scrollHeight)));
@@ -1881,7 +1895,7 @@
             if (word === pick.list[pick.list.length - 1] && (e.pointerType === 'touch' || e.pointerType === 'pen')
               && e.clientY > el.getBoundingClientRect().bottom - 10) return textarea.focus();
             if (!pick.many) {
-              if (e.detail < 2) submitReply(cardEl, item, word); // A double click may have opened this card.
+              if (e.detail < 2 && steady(e)) submitReply(cardEl, item, word); // A double click may have opened this card.
               return;
             }
             if (!rt.picked.delete(word)) rt.picked.add(word);
@@ -1895,6 +1909,7 @@
         alsoEl.textContent = maskText('Sends with your note');
         boxEl.before(sheetEl);
         sheetEl.append(listEl, alsoEl, boxEl);
+        sheetEl.after(replyEl.querySelector('.sticker-reply-status'));
         replyEl.querySelector('.sticker-ok-btn').remove();
       }
 
@@ -1950,7 +1965,7 @@
 
       replyEl.querySelector('.sticker-ok-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (e.detail > 1 || rt.draft || rt.files.length) return; // A double click may have opened this card, or answered the one before.
+        if (e.detail > 1 || !steady(e) || rt.draft || rt.files.length) return; // A double click may have opened this card, or answered the one before.
         rt.draft = 'OK';
         submitReply(cardEl, item);
         if (!rt.locked) rt.draft = '';
@@ -2203,6 +2218,7 @@
     const anchor = state.selected || (root.scrollTop > 0 && state.items[0]?.id);
     const oldY = state.positions.get(anchor)?.y;
     const scroll = root.scrollTop;
+    const { pressSpot, movedAt } = state;
     state.items.unshift(...fresh);
     // Keep live editors, selection, files and pending reply callbacks intact.
     const header = root.querySelector('.sticker-header');
@@ -2226,6 +2242,8 @@
     }
     const newY = state.positions.get(anchor)?.y;
     root.scrollTop = oldY != null && newY != null ? scroll + newY - oldY : 0;
+    state.movedAt = movedAt;  // Judge by where the card came to rest.
+    noteMove(pressSpot);
     emitLayoutIfChanged(false, true, batch.requestId);
   }
 
