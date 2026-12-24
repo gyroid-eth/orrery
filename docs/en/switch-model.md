@@ -22,7 +22,7 @@ Requires **Phone access** and **Send from phone** in Cockpit **Settings → Phon
 
 1. Open a running agent in the phone Reader and tap the model line under the heading to open the detail sheet.
 2. Tap the model button (`›`, `Switch model`)—or tap **`Switch model`** next to `Usage limit reached` above the composer when quota runs out.
-3. Choose the target model and effort to display the **`Next`** preview row above the composer (tap `↩` [`Keep <current model>`] to cancel).
+3. Choose the target model and effort, then tap **`Use`** to display the **`Next`** preview row above the composer (tap `↩` [`Keep <current model>`] to cancel).
 4. Send your next message to switch (send empty to continue from where it stopped).
 
 ## Common situations
@@ -41,9 +41,11 @@ Requires **Phone access** and **Send from phone** in Cockpit **Settings → Phon
 | **Reader history** | Continuous | Reader still scrolls back into turns from before the switch |
 | **Reasoning effort** | Chosen effort carried over | Opens with the selected effort (or the new model's default) |
 | **Tool outputs** | Part of the resumed session | Not included in excerpts (the new model re-reads files or other Mail it needs), except the first Mail (task) from the agent's parent, which is carried over unless it is too long |
-| **Launch tools (screen / browser)** | Kept | Tools unsupported on the target are dropped (`Fewer tools` shown in preview) |
+| **Launch tools (screen / browser)** | Kept | If the target cannot use one of them, all the tools chosen at launch are dropped (`Fewer tools` shown in preview) |
 | **File reservations** | Active reservations are released (`Releases N file reservation(s)` shown in preview) | Same |
 | **Mail arriving during the switch** | Delivered by normal notification | Unread Mail count is noted to the new model so it can call `fetch_inbox` |
+
+The left column applies when the conversation fits within 80%. If it does not, or its length or the window is unknown, a model-only change follows the right column too.
 
 ## Approval/sandbox warnings and ineligible agents
 
@@ -56,17 +58,18 @@ When protections change on the target model, the preview row after **`Use`** fla
 | **`No approval prompts`** | The target acts without asking you first (for Claude Code, whether it prompts depends on that computer's Claude Code settings) |
 | **`No sandbox`** | The target can reach files outside its working folder |
 | `Releases N file reservation(s)` | N held file reservations will be released |
-| `Fewer tools` | Some tools attached to the original launch are unavailable on the target |
+| `Fewer tools` | The tools chosen at launch are not carried over |
 
-Switching an agent that had approvals or a sandbox onto `dsh` automatically launches `dsh` in Workspace mode (`workspace-write`). If the agent's state or the list of changes differs by the time you send, ORRERY stops without closing the agent and asks you to check again.
+Switching an agent that had approvals, a sandbox, or both onto `dsh` automatically launches `dsh` in Workspace mode (`workspace-write`). If the agent's state or the list of changes differs by the time you send, ORRERY stops without closing the agent and asks you to check again.
 
 ### Agents that cannot be switched
 
 | Agent | Behavior |
 | --- | --- |
-| **Stopped agents** | Not eligible for mid-conversation switch. Use `agentstack-resume <name> --model <model>` to resume on another model |
+| **Stopped agents** | Cannot switch from the screens. Use `agentstack-resume <name> --model <model>` for another model on the same harness, and add `--provider <provider>` for another provider (plus `--harness` for dsh and Hermes) |
 | **Persistent agents (`persistent`) & terminal-less agents** | Cannot switch (including external Hermes gateways outside `tmux`) |
 | **Agents without a verified record or Mail registration** | Cannot switch (refused with `No verified conversation` or similar) |
+| **Agents with a half-written message in the terminal** | Refused without closing. Send or clear that text first |
 | **Agents with another action in progress** | Wait until start, restart, exit, or another switch finishes |
 | **Agents on an offline paired computer** | Wait until the computer reconnects |
 
