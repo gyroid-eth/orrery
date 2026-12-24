@@ -742,6 +742,10 @@ struct Tests {
         }
         editor.bind("/fixture/1.sock")
         try check(verifiedView.card!.reply?.attach.isHidden == true,"peer attachments exposed")
+        let peerCard = verifiedView.card!, peerReply = verifiedView.card!.reply!
+        try check(peerReply.input.enclosingScrollView!.frame.minX == (peerReply.pick == nil ? 65 : 9),
+                  "the words must take the place of the missing paperclip")
+        try check(peerCard.replyY-peerCard.actions[0].frame.maxY == 10,"the reply touches the Reader button")
         try check(editor.peerRequest == verified.id && editor.peerQuestion == verified.text,"missing peer probe")
         editor.send("?",text:"Yes",files:[["path":"sample"]]) { status in
             precondition(status == "invalid")

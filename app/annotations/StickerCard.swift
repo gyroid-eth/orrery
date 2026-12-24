@@ -437,7 +437,7 @@ final class StickerCard {
     }
     var choices: StickerPick? { forwarded && !peerEditor ? nil : pick }
     private(set) var replyY: CGFloat
-    var extra: CGFloat { replyY - collapsed + (forwarded && !peerEditor ? 0 : reply?.frame.height ?? StickerReply.minimum) + (reply?.pick == nil ? 12 : 2) }
+    var extra: CGFloat { replyY - collapsed + (forwarded && !peerEditor ? 0 : reply?.frame.height ?? StickerReply.minimum) + (reply?.pick == nil ? 12 : 2) - (forwarded && !peerEditor ? 10 : 0) }
     var maximumExtra: CGFloat { extra + (forwarded && !peerEditor ? 0 : StickerReply.maximum - StickerReply.minimum) }
     let actions: [StickerAction]
     // Beside the file of this Mac. It shows once the cockpit finds the file in an Obsidian vault.
@@ -548,7 +548,7 @@ final class StickerCard {
             button.frame = NSRect(x:codeBox.maxX-38,y:codeBox.minY+5,width:34,height:34)
             buttons.append(button)
         }
-        replyY = rowY + (forwarded ? 32 : note.file == nil ? 0 : 42)
+        replyY = rowY + (forwarded || note.file != nil ? 42 : 0)
         actions = buttons
         vault = gem
         for button in buttons { button.isHidden = true }

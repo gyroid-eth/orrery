@@ -317,6 +317,8 @@ final class StickerReply: NSView, NSTextViewDelegate {
     let input = ReplyText()
     // OK sits left of the field, apart from the arrow.
     private let lead: CGFloat
+    // The words start beside the paperclip, or in its place where files cannot go.
+    var words: CGFloat { lead + (channel.peerRequest == nil ? 41 : 9) }
     // With choices, they and the field are one sheet, and OK steps aside.
     let pick: StickerPick?
     private(set) var choices = [StickerChoice]()
@@ -370,7 +372,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         status.lineBreakMode = .byTruncatingMiddle
         addSubview(status)
         addSubview(files)
-        let scroll = NSScrollView(frame:NSRect(x:lead+41,y:16,width:w-lead-88,height:20))
+        let scroll = NSScrollView(frame:NSRect(x:words,y:16,width:w-words-47,height:20))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -483,7 +485,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         }
         box.stroke()
         if input.string.isEmpty && !locked, let font = input.font {
-            (StickerMask.shared.text("Write a reply") as NSString).draw(at:NSPoint(x:lead+46,y:bounds.height-below-35),
+            (StickerMask.shared.text("Write a reply") as NSString).draw(at:NSPoint(x:words+5,y:bounds.height-below-35),
                 withAttributes:[.font:font, .foregroundColor:NSColor.white.withAlphaComponent(0.5)])
         }
     }
@@ -514,7 +516,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         ok.frame = NSRect(x:0,y:h-Self.minimum,width:48,height:Self.minimum)
         attach.frame = NSRect(x:lead+5,y:h-45,width:38,height:38)
         send.frame = NSRect(x:bounds.width-7-wide,y:h-45,width:wide,height:38)
-        let frame = NSRect(x:lead+41,y:offset+16,width:bounds.width-lead-50-wide,height:lines)
+        let frame = NSRect(x:words,y:offset+16,width:bounds.width-words-9-wide,height:lines)
         if scroll.frame != frame {
             scroll.frame = frame
             input.scrollRangeToVisible(input.selectedRange())
