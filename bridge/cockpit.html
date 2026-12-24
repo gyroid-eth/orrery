@@ -6767,7 +6767,7 @@ function resetSession(msg){
       }
       return;
     }
-    restart.attached=true;
+    restart.attached=true;modelSwitch.paint();
   }
   const active=activeSession();
   const wasActive=active===session;
@@ -6796,7 +6796,7 @@ function resetSession(msg){
   }else if(!sameLaunch||group.sessionId!==sessionId){
     delete group.reloadReaderOpen;
   }
-  if(restart?.held)group.reloadReaderOpen=conversationView.openState(session);
+  const heldReader=restart?.held&&(previous.get(selected)||[...previous.values()][0])?.readerOwner;
   group.sessionId=sessionId;
   // A reset replaces the terminal objects in one turn. An intermediate stage
   // event would dispose the Reader and lose its pending send receipt.
@@ -6812,7 +6812,7 @@ function resetSession(msg){
   snapshotPanes.forEach(meta=>{
     const old=previous.get(meta?.paneId);
     const same=sameLaunch&&old&&/^\$[0-9]+$/.test(old.meta.sessionId)&&old.meta.sessionId===meta.sessionId;
-    createPane(session,meta,{render:false,readerOwner:same?old.readerOwner:undefined});
+    createPane(session,meta,{render:false,readerOwner:same?old.readerOwner:heldReader||undefined});
     if(same&&meta.paneId===selected)selectedPaneBySession.set(session,selected);
     if(same&&meta.paneId===previousActive)activeId=previousActive;
   });
@@ -12222,6 +12222,7 @@ let rosterMailScope=null;
 async function pollAgents(){
   const annotationEpoch=rosterAnnotationEpoch;
   // A poll already in flight when Resume returned can still describe the old launch.
+  const asked=performance.now();
   const acceptedRestarts=[...permissionRestarts].filter(([,restart])=>restart.accepted);
   const finishedExits=new Set();
   pendingAgentExits.forEach(action=>{
@@ -12303,7 +12304,7 @@ async function pollAgents(){
       }else action.departed=false;
     });
     if(completed.length)finishAgentExits(completed);else renderRoster();
-    modelSwitch.observe(d.session_actions);
+    modelSwitch.observe(d.session_actions,asked);
     for(const [name,restart] of acceptedRestarts){
       if(permissionRestarts.get(name)!==restart)continue;
       const row=liveByName.get(name);
@@ -19524,6 +19525,8 @@ const modelSwitch=OrreryModelSwitch.mount({
     if(unconfirmed)markUnconfirmedSend(promptInput.value,[{name:unconfirmed}]);
   },
   onChange:()=>{refreshPaneHeadings();promptCard.refresh();},
+  opening:session=>{const restart=permissionRestarts.get(session);return Boolean(restart?.keepTab&&!restart.attached);},
+  opened:session=>finishSharedPermissionRestart(session,permissionRestarts.get(session)?.operation,'restarted'),
   post:async(session,value,label)=>{
     const tab=remoteTabs.get(session);
     if(!tab)return postBulkAgentAction('session-action',{session,action:'switch',value,api:await loadPermissionApi(),expected:{}});

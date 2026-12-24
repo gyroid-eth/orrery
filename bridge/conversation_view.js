@@ -1797,6 +1797,10 @@
     // What the last answer said, for plan().
     const initialPoll={hold:false,slot:false,refused:false,rows:0,catchUp:false,failed:false,bindingId:null};
     let last={...initialPoll};
+    // While the agent changes its model, what it said stays on the screen until its new record can be shown below it.
+    let leftAt=-Infinity,carried=false;
+    const leaving=()=>events.size>0&&performance.now()-leftAt<30000;
+    const carry=()=>{carried=true;before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;};
     // Load earlier gives way to the end of this pane's held poll and
     // releases other panes' held polls while the request runs.
     function cancelEarlier(){
@@ -1991,6 +1995,7 @@
       }
       return findReadingEvent(page.events,saved)?page:latest;
     }
+    const isPast=event=>event.id.startsWith('past.');
     function recoveryPrefix(previous,incoming){
       const replayed=new Map(incoming.map(event=>[recordKey(event),event.id]));
       // Keep the old pagination boundary only when the windows overlap at
@@ -2010,6 +2015,7 @@
     }
     async function load(direction='initial',op=null){
       if(!opened||!presented||!enabled||busy||!agent||paused&&direction==='newer'){endOp(op);return;}
+      if(carried)direction='initial';
       if(direction!=='older'&&(getContext()||{}).switching){endOp(op);plan(pollMs);return;} // Nothing to read until it is open again.
       const token=generation,name=agent,started=Date.now();
       let pollAgain=true,reloadDelay=null;
@@ -2030,10 +2036,24 @@
       }
       try{
         let savedPosition=null;
-        const scrollAt=lastUserScrollAt;
+        let scrollAt=lastUserScrollAt;
         if(direction==='initial')savedPosition=events.size?readingPosition():pendingPosition||storedReading();
         let {page,sequence}=await readConversationPage(name,options,direction,token);
         if(savedPosition&&token===generation)page=await readToPosition(name,page,savedPosition,options.signal,token);
+        if(carried&&token===generation){
+          if(page.has_older&&!page.events.some(event=>event.id?.startsWith('past.')))try{
+            const older=await readOlder(name,{signal:options.signal,before:page.before},token);
+            page={...page,events:[...older.events,...page.events],before:older.before,has_older:older.has_older};
+          }catch(error){if(error.name==='AbortError')throw error;} // Load earlier can still read it.
+          if(token===generation&&opened&&enabled){
+            savedPosition=readingPosition();scrollAt=lastUserScrollAt;carried=false;
+            clear({keepSubmissions:true});
+            // The new record counts its places from the start again.
+            observedIds.clear();matchedSubmissions.clear();broadcasted.clear();
+            for(const item of [...submissions,...sending.values()]){item.known.clear();item.uncertain.clear();}
+            for(const event of page.events)if(event.id?.startsWith('past.'))observedIds.add(recordKey(event));
+          }
+        }
         waiting.delete(holder);
         if(token!==generation||!opened||!enabled)return;
         const resynchronizing=invalidCursor!==null&&direction!=='older';
@@ -2110,8 +2130,10 @@
         const additions=incoming.filter(event=>!previousRecord(event));
         // Where each sending row is painted now: a new record above it moves it.
         const origins=new Map([...pendingEl.children].map(row=>[row,motion?.promptPosition(row)]));
-        const prefix=resynchronizing?((resyncClaude&&nativeFileId(invalidCursor)!==nativeFileId(page.after))?[]:recoveryPrefix(previousRows,incoming)):[];
-        const snapshot=resynchronizing?[...prefix,...incoming]:nativeSnapshot?[...previousRows.filter(event=>event.id.startsWith('past.')),...incoming.slice(-200)]:null;
+        const prefix=resynchronizing?((resyncClaude&&nativeFileId(invalidCursor)!==nativeFileId(page.after))?[]:recoveryPrefix(previousRows.filter(event=>!isPast(event)),incoming)):[];
+        // Conversations from before a model switch stay above a record that was read again up to its start.
+        if(resynchronizing&&(prefix.length||page.has_older!==true||page.before?.startsWith('past.')))prefix.unshift(...previousRows.filter(isPast));
+        const snapshot=resynchronizing?[...prefix,...incoming]:nativeSnapshot?[...(direction==='initial'?incoming:previousRows).filter(isPast),...incoming.filter(event=>!isPast(event)).slice(-200)]:null;
         if(!nativeSnapshot&&direction==='newer'&&!atBottom){
           const count=resynchronizing?snapshot.length:events.size+additions.length-superseded.length;
           const replacedBytes=superseded.reduce((n,event)=>n+byteSize(event),0);
@@ -2333,7 +2355,8 @@
           close({focus:false});return;
         }
         last.failed=true;
-        if(error.code==='history_changed'){
+        if(error.code==='history_changed'&&(carried||leaving())){carry();reloadDelay=pollMs/4;}
+        else if(error.code==='history_changed'){
           // One short retry for a changed binding; repeated changes use the
           // normal poll interval instead of spinning on an unsettled session.
           clear();empty.textContent='New session';message('New session','New session',true);
@@ -2343,7 +2366,7 @@
         }else{
           pollAgain=error.code!=='record_too_large'&&!READER_UNAVAILABLE.has(error.code);
           retry.hidden=false;message(error.message,'Read failed');
-          if(BINDING_ERRORS.includes(error.code)){
+          if(BINDING_ERRORS.includes(error.code)&&!carried){
             // Never retain content from a stale, unbound or different native session.
             clear({keepSubmissions:error.code==='history_pending'});retry.hidden=false;empty.hidden=false;
             empty.textContent=error.message;
@@ -2370,14 +2393,18 @@
       for(const heading of panel.querySelectorAll('.conversation-speaker'))root.OrreryConversationSpeaker?.paint(heading,
         {name:agent,model:heading.dataset.recordedModel,harness:heading.dataset.harness,context:current,renderAvatar,configureAgentButton});
       if(screen.classList.contains('split-cell')&&!screen.classList.contains('focused'))motion?.finishRecorded();
-      if(name===agent&&key===contextKey){paintTail(current);return;}
+      if(name===agent&&current.switching)leftAt=performance.now();
+      if(name===agent&&(key===contextKey||current.switching&&events.size)){paintTail(current);return;}
       readContext(current);
     }
     function readContext(current,op=null){
       const key=fingerprint(current),sameBinding=key===contextKey,name=String(current.name||''),sameAgent=name===agent;
       if(!sameBinding)loadWatch.stop();
+      const keep=sameAgent&&events.size>0&&(carried||!sameBinding&&leaving());
       stop();last={...initialPoll};agent=name;contextKey=key;
-      clear({keepSubmissions:sameBinding,keepReading:sameAgent});boundContext={...current};
+      if(keep)carry();
+      else{carried=false;clear({keepSubmissions:sameBinding,keepReading:sameAgent});}
+      boundContext={...current};
       paintActivity(current);
       panel.setAttribute('aria-label',agent?'Reader for '+agent:'Reader');message('');
       if(!agent){empty.textContent='Select an agent pane to read its conversation.';message('No agent selected');endOp(op);return;}
@@ -2505,6 +2532,7 @@
         screen.classList.add('conversation-just-submitted');clearTimeout(flashTimer);
         flashTimer=setTimeout(()=>{flashTimer=0;screen.classList.remove('conversation-just-submitted');},1800);
       }
+      if((carried||(getContext()||{}).switching)&&!nearBottom())return; // Sent when the switch began, and the person reads further up since.
       if(!presented){followPending=true;return;}
       preview?.close();
       // Finish the in-flight page first; an older page may trim the newest

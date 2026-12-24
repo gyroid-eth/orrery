@@ -3409,6 +3409,10 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
         provider=reader.provider
         stats['full_reads']+=1  # every read_page call, including one that fails
         result=await asyncio.to_thread(reader.read_page,before=query.get('before'),after=cursor,limit=limit)
+        if row.get('past_conversations') and cursor is None and result.get('has_older') and len(result['events'])<limit:
+            # Most records open with lines that are no message. Nothing older than those is an earlier message.
+            first=await asyncio.to_thread(reader.read_page,before=result['before'],limit=1)
+            result['has_older']=bool(first['events'] or first.get('queue_events') or first['has_older'])
         # Hermes: the digest of the very rows this page shows, from the same
         # scan (no second query; within the reader's SQLite time budget).
         fingerprint=reader.last_fingerprint if polls is not None else None

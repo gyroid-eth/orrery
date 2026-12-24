@@ -15,8 +15,8 @@
     return kept?`${count} ${kept===1&&(total===null||total===1)?'goes':'go'} to ${place}`:`Your next message goes to ${place}`;
   }
   /* active() is the shown agent's key; agentOf(key) its roster row; post(key,value) asks its machine. */
-  function mount({host,input,active,agentOf,post,mark,open,track,restore,remember,onChange:changed}){
-    const switches=new Map();
+  function mount({host,input,active,agentOf,post,mark,open,track,restore,remember,onChange:changed,opening=()=>false,opened=()=>{}}){
+    const switches=new Map(),ended=new Map(); // ended: when each switch was over, as an older roster answer still tells of it.
     const line=document.createElement('div');
     line.className='switch-line';line.hidden=true;line.setAttribute('role','status');host.prepend(line);
     let phases={},drawn='',timer=0;
@@ -31,7 +31,13 @@
       if(LOSS[code])return part('switch-warning',LOSS[code],code==='no_approval'?'It acts without asking you first':'It can reach files outside its folder');
       return part('switch-kept',code==='reservations'?`Releases ${count} file reservation${count===1?'':'s'}`:'Fewer tools');
     };
+    // It has switched, and the line stays until its terminal is there again.
+    function settle(key){
+      if(!switches.get(key)?.done||opening(key))return;
+      switches.delete(key);changed();
+    }
     function paint(){
+      settle(active());
       const key=active(),state=switches.get(key),agent=agentOf(key),phase=phases[key];
       clearTimeout(timer);
       if(state?.text){restore(state.text,state.unconfirmed&&key);state.text='';}
@@ -83,7 +89,9 @@
       try{
         const {changes=[]}=await go(state.seen).catch(error=>{if(error.seen)return go(error.seen);throw error;}); // Only the count grew.
         if(changes.some(item=>item.code==='message_unconfirmed'))throw Object.assign(new Error(`Now on ${state.label}, but your message may not have arrived. Check before sending it again.`),{unconfirmed:true});
-        receipt?.publish(1);switches.delete(key);
+        receipt?.publish(1);opened(key);
+        ended.set(key,performance.now());delete phases[key];
+        Object.assign(state,{done:true,sending:''});settle(key);
       }catch(error){
         receipt?.cancel();
         Object.assign(state,{stage:'failed',error:error.message,text,sending:'',unconfirmed:error.unconfirmed||error instanceof TypeError});
@@ -103,7 +111,7 @@
     }catch{/* storage unavailable */}
     return {
       paint,choose,
-      next:key=>{const state=switches.get(key);return state&&state.stage!=='failed'?state.label:'';},
+      next:key=>{const state=switches.get(key);return state&&state.stage!=='failed'&&!state.done?state.label:'';},
       // Without a new message it continues where it stopped.
       empty:key=>Boolean(pending(key))&&!working(agentOf(key)),
       // A message sent while it is closing or starting would be lost, so that stays in the draft too.
@@ -116,8 +124,9 @@
         if(working(agentOf(key))){state.queued=text;changed();}else void start(key,text);
         return true;
       },
-      observe(progress){
-        phases=progress?.switching||{};
+      observe(progress,asked=Infinity){
+        phases=Object.fromEntries(Object.entries(progress?.switching||{}).filter(([key])=>!(ended.get(key)>asked)));
+        for(const key of [...switches.keys()])settle(key);
         for(const [key,state] of switches)if(state.queued&&agentOf(key)&&!working(agentOf(key)))void start(key,state.queued);
         paint();
       },

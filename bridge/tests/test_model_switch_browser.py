@@ -140,6 +140,94 @@ def test_conversation_stays_while_the_terminal_closes_and_opens_again(page, star
     assert js("promptInput.value") == ("" if started else "Next step")
 
 
+SWITCHED = """window.NAME=activeSession();window.send=frame=>true;window.phase='before';window.asked=[];
+  window.reset=(pane,incarnation)=>handle({type:'reset',session:NAME,incarnation,panes:[{paneId:pane,windowId:'@1',width:80,height:24,active:true}]});
+  window.said1=(id,role,text,at,more)=>({id,kind:'text',role,text,ts:new Date(clock+at).toISOString(),model:'claude-opus-5-5',...more});
+  window.first=[...Array(OLD)].map((_,n)=>said1(`${n*100}:0:0`,n%2?'assistant':'user','Earlier '+n+' word'.repeat(n%2?60:3),n*1000-900000));
+  window.second=[said1('0:0:0','user','Next step',4000,{model:undefined,step_index:1}),said1('300:0:0','assistant','A new answer',9000,{model:'gpt-6.2-sol',step_index:2})];
+  OrreryConversationSource.Source.prototype.read=async(name,{before,after}={})=>{
+    asked.push([phase,before||null,after||null]);await new Promise(done=>setTimeout(done,60));
+    const page=(events,more)=>({agent:name,provider:phase==='before'?'claude':PROVIDER,mode:'cursor',events,before:null,after:phase+':'+events.length,has_older:false,...more});
+    if(phase==='pending')throw Object.assign(new Error('Not recorded yet'),{code:'history_pending'});
+    if(phase==='before')return page(after?[]:first,after?{after}:{});
+    if(before==='past.k.')return page(first.map(event=>({...event,id:'past.k.'+event.id,cursor_before:'past.k.'+event.id})));
+    if(before)return page([],{before:'past.k.',has_older:true});
+    if(after&&phase==='rewritten'){phase='again';throw Object.assign(new Error('Moved'),{code:'invalid_cursor'});}
+    if(after)return page([],{after});
+    return page(second,{before:LEAD&&phase!=='again'?'0:lead':'past.k.',has_older:true,after:phase+':end'});};
+  reset('%1','old');setActive('%1');conversationView.open();
+  window.panel=()=>document.querySelector('.conversation-panel:not([hidden])');
+  window.rows=()=>[...(panel()?.querySelectorAll('[data-event-id]')||[])].filter(row=>row.getClientRects().length).map(row=>row.querySelector('.conversation-text')?.textContent.trim()||'');
+  window.scroller=()=>panel().querySelector('.conversation-scroll');
+  window.roster=(doing,change={},asked)=>{Object.assign(currentAgents.find(a=>a.name===NAME),change);
+    observeSharedSessionActions(doing,new Map(liveRosterAgents.map(agent=>[agent.name,agent])));document.dispatchEvent(new CustomEvent('oc:agents'));modelSwitch.observe(doing,asked);};
+  window.frames=[];window.watch=()=>{const seen=JSON.stringify([rows().some(text=>text.startsWith('Earlier '+(OLD-1))),said().replace(/, \\d+:\\d+$/,'')]);
+    if(frames.at(-1)!==seen)frames.push(seen);window.watching=requestAnimationFrame(watch);};0"""
+
+
+def begin_switch(page, old, provider="antigravity", lead=False):
+    js, wait = page
+    js(f"window.OLD={old};window.PROVIDER='{provider}';window.LEAD={json.dumps(lead)};" + SWITCHED)
+    js("conversationView.refresh()")
+    wait(f"rows().some(text=>text.startsWith('Earlier {old - 1}'))")
+    js("pick()")
+    js("type('Next step');sendPrompt();watch();0")
+    wait("S.length===2")
+    js("""window.doing={active:{[NAME]:'restarting'},switching:{[NAME]:'closing'},outcomes:{}};roster(doing);
+      handle({type:'close',session:NAME,paneId:'%1'});handle({type:'sessions',sessions:[]});
+      handle({type:'status',state:'closed',session:NAME,sessionGone:true,incarnation:'old'});0""")
+
+
+def end_switch(page):
+    js, wait = page
+    js("phase='pending';roster(doing,{history_session_id:'new',transcript_path:'/tmp/new',model:'gpt-6.2-sol'});0")
+    time.sleep(.3)
+    js("finish({ok:true,changes:[]});0")
+    time.sleep(.3)
+    assert js("modelSwitch.next(NAME)") == ""  # The heading has the new model already.
+    js("roster(doing,{},performance.now()-1000);handle({type:'sessions',sessions:[NAME]});reset('%3','new');handle({type:'output',session:NAME,paneId:'%3',snapshot:true,data:'> '});0")
+    time.sleep(.3)
+    assert js("permissionRestarts.get(NAME)?.accepted") is True
+    js("phase='after';conversationView.refresh();0")
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "antigravity", "dsh"])
+@pytest.mark.parametrize("lead", [False, True], ids=["plain", "lead-lines"])
+def test_the_earlier_conversation_never_leaves_the_screen(page, provider, lead):
+    js, wait = page
+    begin_switch(page, 4, provider, lead)
+    end_switch(page)
+    wait("rows().includes('A new answer')")
+    time.sleep(.3)
+    js("cancelAnimationFrame(watching);0")
+    # One line for the whole wait, then none, with the conversation there in every frame.
+    assert [json.loads(frame) for frame in js("frames")] == [[True, "Switching to gpt-6.2-sol"], [True, ""]]
+    assert [text.split(" word")[0] for text in js("rows()")] == ["Earlier 0", "Earlier 1", "Earlier 2", "Earlier 3", "Next step", "A new answer"]
+    assert js("panel().querySelectorAll('.conversation-submission').length") == 0
+    assert js("panel().querySelector('.conversation-switched').textContent") == "claude-opus-5-5 → gpt-6.2-sol"
+    # Read again from its start: a record that moved keeps what was above it.
+    if provider == "antigravity":
+        js("phase='rewritten';conversationView.refresh();0")
+        wait("phase==='again'")
+        time.sleep(.3)
+        assert len(js("rows()")) == 6
+
+
+def test_a_person_who_reads_further_up_stays_there(page):
+    js, wait = page
+    begin_switch(page, 40)
+    js("scroller().dispatchEvent(new WheelEvent('wheel',{deltaY:-100,bubbles:true}));scroller().scrollTop=scroller().scrollHeight/3;0")
+    time.sleep(.5)
+    place = """(()=>{const top=scroller().getBoundingClientRect().top;const row=[...panel().querySelectorAll('[data-event-id]')].find(row=>row.getBoundingClientRect().bottom>top+1);
+      return [row.querySelector('.conversation-text').textContent.trim().split(' word')[0],Math.round(row.getBoundingClientRect().top-top)]})()"""
+    before = js(place)
+    end_switch(page)
+    wait("rows().includes('A new answer')")
+    time.sleep(.5)
+    after = js(place)
+    assert after[0] == before[0] and abs(after[1] - before[1]) <= 2, (before, after)
+
+
 def test_conversation_of_an_agent_on_another_machine_stays_too(page):
     js, wait = page
     js("""window.away=false;{const real=window.fetch;window.fetch=async(url,...args)=>{

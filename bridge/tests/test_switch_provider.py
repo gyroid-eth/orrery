@@ -142,6 +142,23 @@ def test_the_reader_pages_through_every_earlier_conversation(tmp_path):
         past.older_page(rows, "past.9.", 2)
 
 
+@pytest.mark.parametrize("count, limit, reached", [(3, 80, True), (0, 80, True), (3, 2, False)])
+def test_the_first_page_leads_to_the_earlier_conversation_past_lines_that_are_no_message(tmp_path, count, limit, reached):
+    """Nothing older than these lines is a message, so the reader can bring the earlier conversation back at once."""
+    import orrery_backend as backend
+    row = conversation(tmp_path, [f"m{index}" for index in range(count)], past_conversations=[{"id": "k"}])
+    body = Path(row["transcript_path"]).read_text()
+    Path(row["transcript_path"]).write_text('{"type":"mode","mode":"default"}\n' * 2 + (body or json.dumps(
+        {"type": "user", "isMeta": True, "sessionId": row["history_session_id"], "message": {"role": "user", "content": "x"}}) + "\n"))
+    async def bound(*_):
+        return row
+
+    class Request:
+        app, query = {}, {"agent": NAME}
+    page, _ = asyncio.run(backend.conversation_full_read(Request, NAME, Request.query, None, limit, None, {"full_reads": 0}, bound))
+    assert (page["before"] == "past.k.") is reached and page["has_older"] is True and len(page["events"]) == min(count, limit)
+
+
 @pytest.fixture
 def agent(tmp_path, monkeypatch):
     monkeypatch.setattr(session_actions, "WAIT_STEP", 0)
