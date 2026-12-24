@@ -371,6 +371,11 @@ public class Main extends Activity {
         }, 2000);
     }
 
+    /** Earphones came or went. The page looks which are left, and stops when the last ones are gone. A second notice changes nothing. */
+    void plugged() {
+        if (web != null && talking && trusted()) web.evaluateJavascript("navigator.mediaDevices?.dispatchEvent(new Event('devicechange'))", null);
+    }
+
     /** Ends the page itself, and with it the microphone. */
     private void drop() {
         stopService(new Intent(this, Talk.class));
