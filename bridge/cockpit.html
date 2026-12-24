@@ -9730,6 +9730,11 @@ function remoteNeedsYouCount(){
   const snap=currentCrewPeerSnapshot();
   if(!snap||!Array.isArray(snap.agents))return 0;
   let need=0;
+  for(const m of snap.machines||[]){
+    const c=m.connection;
+    if(m.isLocal===false&&m.shareable!==false&&c?.state==='connected'&&c.directory_stale)
+      need+=c.last_counts?.need||0;
+  }
   for(const agent of snap.agents){
     // The snapshot also carries this machine's own rows (qualified_name
     // Name@slug); the live roster already counted those above.

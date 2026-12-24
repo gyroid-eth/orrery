@@ -35,6 +35,8 @@ def _extract_cockpit_functions() -> str:
         "isBulkAgentRunning",
         "isBulkSelectablePeer",
         "isBulkPeerExitEligible",
+        "remoteNeedsYouCount",
+        "remoteAgentNeedsYou",
         "paintBulkPeerState",
         "bulkMessagePlan",
         "toggleBulkPeer",
@@ -230,6 +232,25 @@ SNAPSHOT_BASE = {
 
 @unittest.skipIf(NODE is None, "node is not installed")
 class BulkPeerPersistentTest(unittest.TestCase):
+    def test_busy_counts_do_not_enable_bulk_exit_or_reboot(self):
+        out = _run_node(f"""
+          const snapshot={json.dumps(SNAPSHOT_BASE)};
+          globalThis.currentCrewPeerSnapshot=()=>snapshot;
+          const machine=snapshot.machines[1];
+          machine.connection={{state:'connected',directory_stale:true,last_counts:{{working:1,waiting:2,need:1}}}};
+          snapshot.agents=snapshot.agents.filter(a=>['BetaWorker','BetaLegacy','BetaNullLifecycle'].includes(a.name));
+          for(const a of snapshot.agents)Object.assign(a,{{directory_stale:true,running:false,act_state:'unknown'}});
+          F.setLiveSnapshot(snapshot);
+          const model=A.buildModel(F,{{localAgents:[]}},{{enabled:true}});
+          const group=model.machineGroups[0];
+          out.header=[group.workingCount,group.needCount];
+          out.rows=model.remoteAgents.map(a=>[A.presenceInfo(a.raw).key,isBulkPeerExitEligible(a),isBulkPeerExitEligible(a.raw)]);
+          out.total=remoteNeedsYouCount();
+        """)
+        self.assertEqual(out["rows"], [["offline", False, False]] * 3)
+        self.assertEqual(out["header"], [1, 1])
+        self.assertEqual(out["total"], 1)
+
     def test_persistent_peer_excluded_in_both_row_and_snapshot_shapes(self):
         out = _run_node(f"""
           F.setEnabled(true);

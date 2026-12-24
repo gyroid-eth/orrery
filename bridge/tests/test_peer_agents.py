@@ -789,6 +789,19 @@ try {
     })) : [];
     document.body.setAttribute('data-tree-metrics', JSON.stringify(rows));
   }
+  if (params.has('busy')) {
+    const snap = OrreryPeerFixture.snapshot();
+    const conn = snap.machines.find(m => m.id === 'inst-beta').connection;
+    const states = [1, 0, null].map(working => {
+      conn.last_counts = working === null ? undefined : {working, waiting:2, need:1};
+      OrreryPeerFixture.setLiveSnapshot(snap);
+      window.__renderer.render({localAgents, rosterEl: roster, beforeNode: past});
+      const group = roster.querySelector('[data-peer-machine-group][data-peer-machine-id="inst-beta"]');
+      return [!!group.querySelector('[data-peer-machine-issue="stale"]'), group.dataset.peerNeedCount,
+              group.querySelector('[data-peer-working-count]')?.dataset.peerWorkingCount || '0'];
+    });
+    document.body.dataset.busy = JSON.stringify(states);
+  }
   if (params.get('measure_stale_shift') === '1') {
     const LONG = {
       lead: 'CoordinatorWithAVeryLongAgentName',
@@ -983,6 +996,13 @@ def by_attr(node: DomNode, name: str, value: str | None = None):
 
 def has_class(node: DomNode, name: str):
     return name in (node.attrs.get("class") or "").split()
+
+
+@pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")
+def test_busy_peer_header_until_display_counts_expire(tmp_path):
+    doc = parse_html(dump_dom(tmp_path, "?peer_preview=1&live=1&busy"))
+    states = json.loads(by_attr(doc, "data-busy")[0].attrs["data-busy"])
+    assert states == [[False, "1", "1"], [False, "1", "0"], [True, "0", "0"]]
 
 
 @pytest.mark.skipif(not CHROME, reason="set ORRERY_CHROME or install chromium")

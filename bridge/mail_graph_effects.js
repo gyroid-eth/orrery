@@ -1729,7 +1729,7 @@ function computeMachineCloud(machine,nodes,cloudStyle,options={}){
   let statusHint='';
   if(connState==='offline'){
     statusHint=connLabel||'Offline';
-  }else if(conn&&conn.directory_stale){
+  }else if(conn&&conn.directory_stale&&!(connState==='connected'&&conn.last_counts)){
     statusHint='Directory stale';
   }else if(connState==='degraded'){
     statusHint=connLabel||'Waiting for contact';

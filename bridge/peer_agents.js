@@ -761,6 +761,12 @@
     return { key: 'unknown', glyph: '?', text: 'Address unknown', aria: 'Address unknown' };
   }
 
+  // Only the display can reuse counts. The roster and its recipients stay stale.
+  function lastCounts(machine){
+    var conn = machine && machine.connection;
+    return conn && conn.state === 'connected' && conn.directory_stale && conn.last_counts || null;
+  }
+
   function directoryInfo(stale){
     if(!stale) return null;
     return { key: 'stale', glyph: '\u21BB', text: 'Directory stale', aria: 'Directory listing is stale' };
@@ -995,8 +1001,8 @@
         agents: groupAgents,
         unpinnedAgents: orderedUnpinned,
         totalCount: groupAgents.length,
-        workingCount: workingCount,
-        needCount: needCount,
+        workingCount: lastCounts(mMeta.raw)?.working ?? workingCount,
+        needCount: lastCounts(mMeta.raw)?.need ?? needCount,
         synthetic: mMeta.synthetic && groupAgents.every(function(a){ return a.synthetic !== false; }),
       });
     }
@@ -1385,7 +1391,7 @@
       ? { key: 'offline', label: 'Machine offline' }
       : agent.addressStatus === 'expired'
         ? { key: 'expired', label: 'Address expired' }
-        : agent.directoryStale
+        : agent.directoryStale && !lastCounts(agent.machineRaw)
           ? { key: 'stale', label: 'Directory listing is stale' }
           : null;
     if(issue)medal.appendChild(createAlertIcon(doc, 'peer-issue-icon', 'data-peer-issue', issue.key, issue.label));
@@ -1611,7 +1617,7 @@
 
     var machineIssue = group.machineOffline
       ? { key: 'offline', label: 'Machine offline' }
-      : group.directoryStale
+      : group.directoryStale && !lastCounts(group.raw)
         ? { key: 'stale', label: 'Directory listing is stale' }
         : null;
     // Reserve the header indicator's width too, so the counts/chevron do not
@@ -1747,7 +1753,7 @@
       group.glyph,
       group.toneToken,
       group.machineOffline ? '1' : '0',
-      group.directoryStale ? '1' : '0',
+      group.directoryStale && !lastCounts(group.raw) ? '1' : '0',
       String(group.totalCount),
       String(group.workingCount),
       String(group.needCount || 0),
@@ -1882,7 +1888,7 @@
       agent.actState || '',
       presence.key,
       agent.addressStatus,
-      agent.directoryStale ? '1' : '0',
+      agent.directoryStale ? (lastCounts(agent.machineRaw) ? 'busy' : '1') : '0',
       agent.parentAgent || '',
       raw.synthetic === false ? '0' : '1',
       JSON.stringify([raw.computer_use, raw.browser_use, raw.browser_mode, raw.permission_controls, raw.permission_batch]),
@@ -1900,7 +1906,7 @@
       group.glyph,
       group.toneToken,
       group.machineOffline ? '1' : '0',
-      group.directoryStale ? '1' : '0',
+      group.directoryStale && !lastCounts(group.raw) ? '1' : '0',
       String(group.totalCount),
       String(group.workingCount),
       String(group.needCount || 0),
