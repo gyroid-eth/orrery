@@ -62,9 +62,9 @@ def test_navigation_stops_before_provider():
 def test_terminal_less_name_is_text():
     source = (BRIDGE / "cockpit.html").read_text()
     esc = next(line for line in source.splitlines() if line.startswith("function esc("))
-    end = source.index(" runs in the Codex App")
+    end = source.index("there is no terminal to attach to.")
     start = source.rindex("stageEmpty.innerHTML=", 0, end)
-    code = esc + """\nconst name="O'Neil<demo>",stageEmpty={};\n"""
+    code = esc + """\nconst name="O'Neil<demo>",stageEmpty={},currentAgentNamed=()=>({});\n"""
     code += source[start:source.index(";", end) + 1]
     code += "\nconsole.log(stageEmpty.innerHTML)"
     output = subprocess.check_output(["node", "-e", code], text=True, timeout=10)
