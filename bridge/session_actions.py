@@ -8,6 +8,7 @@ import hashlib
 import re
 import secrets
 import time
+from urllib.parse import quote
 
 from aiohttp import ClientConnectorError, ClientError, ClientTimeout, web
 
@@ -27,6 +28,8 @@ CONVERSATION = ("history_session_id", "harness_kind", "parent_state", "project_k
                 "permission_managed_launch", "mail_instance_id", "mail_agent_id")
 TARGET = (*CONVERSATION, "created", "running", "category", "program", "session_action_revision",
           "computer_use", "browser_use", "browser_mode", "permission_batch", "approval_mode")
+STOP_UNCONFIRMED = ("Exit was sent, but the stop could not be confirmed. "
+                    "The agent may already be stopped. If it is, use Resume to continue.")
 WAIT_SECONDS = 30
 WAIT_STEP = 1.5
 ROOM = 0.8  # A reopened conversation leaves this much of the new model's window for new work.
@@ -241,15 +244,17 @@ class SessionActions:
                                              operation=operation, state=state, result=result))
 
     async def row(self, name, ref=None, *, live=False):
+        # Only this agent's row. Older Telemetry ignores the name and returns everyone.
+        one = "/api/agents?name=" + quote(name, safe="")
         if live:
             try:
                 answer = await self.dashboard("/api/agents?scope=live", timeout=12)
                 if not isinstance(answer, dict) or not isinstance(answer.get("agents"), list):
                     raise ValueError("Invalid roster")
             except (ClientError, ValueError, TypeError, KeyError, AttributeError):
-                answer = await self.dashboard("/api/agents", timeout=12)
+                answer = await self.dashboard(one, timeout=12)
         else:
-            answer = await self.dashboard("/api/agents", timeout=12)
+            answer = await self.dashboard(one, timeout=12)
         candidates = [row for row in answer["agents"] if row.get("name") == name]
         if len(candidates) > 1:
             raise Refused("This session could not be uniquely verified")
@@ -322,7 +327,7 @@ class SessionActions:
             elif row is None or row.get("running") is False and row.get("category") != "finished":
                 return row
             await asyncio.sleep(min(WAIT_STEP, max(0, deadline - time.monotonic())))
-        raise Refused("Exit was requested; the roster did not confirm that the session stopped", stage="wait", pending=True)
+        raise Refused(STOP_UNCONFIRMED, stage="wait", pending=True)
 
     async def _stop(self, original, ref, authorized, *, history=None, permission=False, wait=True, interrupt=True):
         payload = {"session": original["name"], **_write_fields(start(original)), **({} if interrupt else {"interrupt": False})}
@@ -731,6 +736,6 @@ async def desktop_exit(request):
                                wait_for_exit=history is not None or request.headers.get("Prefer") != "respond-async",
                                desktop_expected={"session_action_revision":expected} if expected else None)
     # The desktop already keeps the row/tab while waiting and reports a slow roster.
-    if result.get("stage") == "wait" and result["error"].startswith("Exit was requested;"):
+    if result.get("stage") == "wait" and result["error"] == STOP_UNCONFIRMED:
         return _http_result(dict(ok=True, session=name, stopped=False))
     return _http_result({**result, "session":name})

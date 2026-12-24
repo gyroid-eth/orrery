@@ -43,7 +43,7 @@ def dashboard_for(original):
     writes = []
 
     async def dashboard(path, payload=None, *, timeout):
-        if path in ("/api/agents", "/api/agents?scope=live"):
+        if path in ("/api/agents?name=FixtureAgent", "/api/agents?scope=live"):
             gone = any(one == "/api/exit" for one, _ in writes)
             return {"agents": [{**original, "running": False, "category": "gone"}
                                if gone else original]}
@@ -205,7 +205,7 @@ def test_desktop_exit_delivery_and_stop_are_distinct(prefer, stale, busy):
             assert len(calls) == 2 and result["result"] == "sent" and result["stopped"] is False
             assert changes[-1]["pending"] is True
         else:
-            assert calls[2:] == ["/api/agents?scope=live", "/api/agents"]
+            assert calls[2:] == ["/api/agents?scope=live", "/api/agents?name=FixtureAgent"]
             assert result["result"] == "exited" and result["stopped"] is True
     asyncio.run(run())
 

@@ -4,9 +4,9 @@ import json
 import pytest
 from aiohttp import test_utils, web
 
-from test_mobile_session import LAUNCH, NAME, SCOPE, roster_row
+from test_mobile_session import LAUNCH, NAME, ROW, SCOPE, roster_row
 from mobile_session import MobileSessions
-from session_actions import SessionActions, _http_result, dashboard_request
+from session_actions import ACTIONS_KEY, STOP_UNCONFIRMED, SessionActions, _http_result, dashboard_request, desktop_exit
 
 
 def test_live_lookup_and_unsupported_scope_fallback():
@@ -30,7 +30,7 @@ def test_live_lookup_and_unsupported_scope_fallback():
         calls.clear()
         actions.dashboard = older
         assert await actions.row(NAME, {}, live=True) == row
-        assert calls == ["/api/agents?scope=live", "/api/agents"]
+        assert calls == ["/api/agents?scope=live", ROW]
     asyncio.run(run())
 
 
@@ -48,8 +48,96 @@ def test_legacy_exit_polls_live_and_confirms_finished_in_full_roster(monkeypatch
             return {"agents": [finished if calls.count(path) == 1 else gone]}
         result = await SessionActions(dashboard)._wait_stopped(original, {}, False)
         assert result == gone
-        assert calls == ["/api/agents?scope=live"] * 3 + ["/api/agents"] + [
-            "/api/agents?scope=live", "/api/agents"]
+        assert calls == ["/api/agents?scope=live"] * 3 + [ROW] + [
+            "/api/agents?scope=live", ROW]
+    asyncio.run(run())
+
+
+def slow_roster(calls, *, running=True, everyone=False):
+    """Telemetry where a read of the whole roster never answers in time, and one agent's row does."""
+    async def dashboard(path, payload=None, *, timeout):
+        nonlocal running
+        calls.append(path if payload is None or not payload.get("check_only") else path + ":check")
+        row = dict(roster_row(running=running), resume_capability="ready")
+        if path == "/api/agents?scope=live":
+            return {"scope": "live", "agents": [row] if running else []}
+        if path == ROW:
+            others = [dict(row, name=other, running=True, category="agent") for other in ("Another", NAME + "2")]
+            return {"agents": [*others, row] if everyone else [row], **({} if everyone else {"name": NAME})}
+        if path == "/api/version":
+            return {"api": 85, "session_action_revision": True, "resume_target_proof": True}
+        if path == "/api/exit":
+            running = False
+            return {"ok": True, "actions": ["exit-sent"]}
+        if path == "/api/jump":
+            return {"ok": True, "action": "validated" if payload.get("check_only") else "resumed", "tools_changed": True}
+        assert path == "/api/agents"
+        raise TimeoutError
+    return dashboard
+
+
+@pytest.fixture
+def short_wait(monkeypatch):
+    monkeypatch.setattr("session_actions.WAIT_SECONDS", 0.2)
+    monkeypatch.setattr("session_actions.WAIT_STEP", 0.01)
+
+
+@pytest.mark.parametrize("everyone", [False, True], ids=["one-row", "older-telemetry"])
+@pytest.mark.parametrize("phone", [False, True])
+def test_permission_change_resumes_the_agent_while_the_whole_roster_is_slow(short_wait, phone, everyone):
+    async def run():
+        calls = []
+        actions = SessionActions(slow_roster(calls, everyone=everyone))
+        if phone:
+            mobile = MobileSessions(actions, lambda: True)
+            view = await mobile.request(dict(action="view", name=NAME), SCOPE)
+            assert view["ok"], view
+            result = await mobile.request(dict(action="computer_use", value="view", ticket=view["ticket"]), SCOPE)
+        else:
+            result = await actions.run(NAME, "computer_use", "view", api=85,
+                                       desktop_expected={"session_action_revision": LAUNCH})
+        assert result["ok"] and result["result"] == "restarted", result
+        assert [path for path in calls if path.startswith(("/api/exit", "/api/jump"))] == [
+            "/api/jump:check", "/api/exit", "/api/jump"]
+    asyncio.run(run())
+
+
+def test_reboot_gets_its_confirmed_stop_while_the_whole_roster_is_slow(short_wait):
+    async def run():
+        app = web.Application()
+        app[ACTIONS_KEY] = SessionActions(slow_roster([]))
+        app.router.add_post("/api/exit", desktop_exit)
+        async with test_utils.TestClient(test_utils.TestServer(app)) as client:
+            response = await client.post("/api/exit", json={"session": NAME, "expected_start": LAUNCH})
+            result = await response.json()
+        assert result["ok"] and result["stopped"] is True  # Reboot resumes only after this.
+    asyncio.run(run())
+
+
+def test_phone_exits_and_resumes_while_the_whole_roster_is_slow(short_wait):
+    async def run():
+        mobile = MobileSessions(SessionActions(slow_roster([])), lambda: True)
+        view = await mobile.request(dict(action="view", name=NAME), SCOPE)
+        assert (await mobile.request(dict(action="exit", ticket=view["ticket"]), SCOPE))["result"] == "exited"
+        view = await mobile.request(dict(action="view", name=NAME, resume=True), SCOPE)
+        assert (await mobile.request(dict(action="resume", ticket=view["ticket"]), SCOPE))["result"] == "resumed"
+    asyncio.run(run())
+
+
+def test_an_unconfirmed_stop_says_that_resume_brings_the_agent_back(short_wait):
+    async def run():
+        telemetry, sent = slow_roster([]), False
+
+        async def dashboard(path, payload=None, *, timeout):
+            nonlocal sent
+            if sent and path.startswith("/api/agents"):
+                raise TimeoutError
+            sent = sent or path == "/api/exit"
+            return await telemetry(path, payload, timeout=timeout)
+
+        result = await SessionActions(dashboard).run(NAME, "computer_use", "view", api=85)
+        assert not result["ok"] and result["stage"] == "wait" and result["error"] == STOP_UNCONFIRMED
+        assert "may already be stopped" in STOP_UNCONFIRMED and "use Resume" in STOP_UNCONFIRMED
     asyncio.run(run())
 
 
@@ -64,7 +152,7 @@ def test_api_61_requires_launch_proof_only_with_the_session_capability(advertise
                 return {"api": 61, **(
                     {"session_action_revision": True} if advertised else {}
                 )}
-            if path in ("/api/agents", "/api/agents?scope=live"):
+            if path in (ROW, "/api/agents?scope=live"):
                 row = roster_row(running=not any(path == "/api/exit" for path, _ in writes))
                 row.pop("session_action_revision", None)
                 return {"agents": [row]}
@@ -97,7 +185,7 @@ def test_desktop_and_phone_share_exclusion_and_progress(first):
         writes = []
 
         async def dashboard(path, payload=None, *, timeout):
-            if path in ("/api/agents", "/api/agents?scope=live"):
+            if path in (ROW, "/api/agents?scope=live"):
                 return {"agents":[roster_row(running=not allow_exit.is_set())]}
             writes.append((path, payload))
             assert path == "/api/exit"
@@ -142,7 +230,7 @@ def test_desktop_restart_announcement_is_queued_before_phone_can_stop_the_pane()
                 await allow_announcement.wait()
 
         async def dashboard(path, payload=None, *, timeout):
-            if path in ("/api/agents", "/api/agents?scope=live"):
+            if path in (ROW, "/api/agents?scope=live"):
                 return {"agents":[roster_row(running="/api/exit" not in writes)]}
             writes.append(path)
             if path == "/api/exit":
@@ -171,7 +259,7 @@ def test_effort_is_one_live_write_without_stopping_or_resuming():
         row = dict(roster_row(running=True), effort_live=True)
 
         async def dashboard(path, payload=None, *, timeout):
-            if path in ("/api/agents", "/api/agents?scope=live"):
+            if path in (ROW, "/api/agents?scope=live"):
                 return {"agents": [row]}
             writes.append((path, payload))
             return {"ok": True, "result": "effort", "value": payload["effort"],
@@ -230,7 +318,7 @@ def test_approval_review_precedes_exit_and_resumes_exact_history(mode):
         previous = "workspace-write" if mode == "danger-full-access" else "danger-full-access"
         writes = []
         async def dashboard(path, payload=None, *, timeout):
-            if path == "/api/agents":
+            if path == ROW:
                 live = "/api/exit" not in writes
                 row = roster_row("dsh", running=live)
                 row["approval_mode"] = previous
@@ -283,7 +371,7 @@ def test_ego_restart(auth, profile, api, accepted, mobile, batch):
         async def dashboard(path, payload=None, *, timeout):
             if path == "/api/version":
                 return {"api": api}
-            if path == "/api/agents":
+            if path == ROW:
                 row = roster_row(running=len(writes) < 2, options=("off", "ego"))
                 return {"agents": [{**row, "permission_batch": True}]}
             writes.append((path, payload))

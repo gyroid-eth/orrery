@@ -203,7 +203,7 @@ def test_managed_browser_restart_keeps_the_same_id_before_and_after_exit(browser
 
         async def dashboard(path, payload=None, *, timeout):
             nonlocal exited
-            if path == "/api/agents":
+            if path == f"/api/agents?name={NAME}":
                 return {"agents": [stopped if exited else active]}
             if path == "/api/exit":
                 exited = True
