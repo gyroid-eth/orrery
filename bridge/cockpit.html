@@ -14801,7 +14801,7 @@ function chooseSpawnMachine(slug){
 function remoteSpawnModel(){return spawnRemoteCatalog?.models?.[spawnRemoteModel]||null;}
 function remoteSpawnRoute(){
   const routes=Array.isArray(remoteSpawnModel()?.harnesses)?remoteSpawnModel().harnesses:[];
-  return routes.find(item=>item.id===spawnRemoteRoute)||routes.find(item=>item.default)||routes[0]||null;
+  return routes.find(item=>item.id===spawnSwitch?.harness)||routes.find(item=>item.id===spawnRemoteRoute)||routes.find(item=>item.default)||routes[0]||null;
 }
 function pickRemoteSpawnRoute(){
   const route=remoteSpawnRoute();
@@ -14832,6 +14832,7 @@ function renderRemoteSpawnHarnesses(){
     button.title=label.textContent;
     button.addEventListener('click',()=>{
       if(spawnFormIsBusy()||remoteSpawnRoute()?.id===route.id)return;
+      if(spawnSwitch)spawnSwitch.harness=route.id;
       spawnRemoteRoute=route.id;pickRemoteSpawnRoute();spawnProblem='';
       renderRemoteSpawnForm(false);updateSpawnAvailability();saveSpawnDraft();
       spawnHarnesses.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
@@ -15959,7 +15960,7 @@ function renderHarnesses(){
   const p=providerById(selProvider),model=selectedSpawnModel();
   spawnHarnesses.replaceChildren(spawnHarnessMarker);
   const choices=p&&model?SpawnPicker.harnesses(p,model):[];
-  if(!choices.some(h=>h.id===selHarness&&h.available))selHarness=(choices.find(h=>h.default&&h.available)||choices.find(h=>h.available)||{}).id||null;
+  if(!choices.some(h=>h.id===selHarness&&h.available))selHarness=(choices.find(h=>h.available&&h.id===spawnSwitch?.harness)||choices.find(h=>h.default&&h.available)||choices.find(h=>h.available)||{}).id||null;
   spawnHarnesses.hidden=choices.length<2;
   const localNotice=spawnLocalRuntimeNotice(p,model);
   const guide=localNotice?SpawnPicker.setupGuide({id:'dsh'}):
@@ -15984,6 +15985,7 @@ function renderHarnesses(){
     button.title=h.available?h.label:`${h.label}: ${SpawnPicker.unavailableReason(h)}`;
     button.addEventListener('click',()=>{
       if(selHarness===h.id)return;
+      if(spawnSwitch)spawnSwitch.harness=h.id;
       selHarness=h.id;spawnToolsRoute=null;spawnProblem='';renderHarnesses();
       saveSpawnDraft();
       spawnHarnesses.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
@@ -16759,7 +16761,7 @@ function openModelSwitch(session,chip){
   if(!agent||spawnOverlay.classList.contains('on'))return;
   if(modelSwitch.busy(session)){showToast('Take back the waiting message, or let the switch finish, before choosing again',true);return;}
   const remote=remoteTabs.get(session);
-  spawnSwitch={session,remote:Boolean(remote),model:agent.model_id,effort:agent.effort,family:remote?'':switchAgentFamily(agent)};
+  spawnSwitch={session,remote:Boolean(remote),model:agent.model_id,effort:agent.effort,harness:SpawnPicker.harnessKey(agent.harness_kind||agent.program),family:remote?'':switchAgentFamily(agent)};
   openSpawnModal({restoreFocus:promptInput});
   spawnOverlay.classList.add('spawn-switching');spawnOverlay.setAttribute('aria-label','Switch model');
   document.getElementById('spawnSwitchFoot').hidden=false;

@@ -467,6 +467,55 @@ def test_picker_starts_on_the_effort_of_an_agent_on_another_machine(page):
     assert js(chosen) == ["claude-model-0", "low"]
 
 
+TWO_HARNESSES = """const both=[{id:'dsh',label:'dsh',available:true,default:true,efforts:[]},{id:'hermes',label:'Hermes',available:true,efforts:[]}],
+  models=[['deepseek-a',both],['deepseek-b',both],['deepseek-c',[both[0],{...both[1],available:false}]]];"""
+
+
+@pytest.mark.parametrize("far", [False, True])
+def test_picker_starts_on_the_harness_the_agent_runs_on(page, far):
+    js, wait = page
+    js("{" + TWO_HARNESSES + """const real=window.fetch;window.fetch=async(url,...args)=>String(url)==='/telemetry/spawn-catalog'?
+        Response.json({dirs:[],naming:{adjectives:[],scientists:[],taken:[]},providers:[{id:'deepseek',label:'DeepSeek',models:models.map(([id,harnesses],i)=>({id,display_name:id,default:!i,harnesses}))}]}):
+        String(url).includes('/view/spawn')?Response.json({ok:true,machine:'peer-fixture',configurable:true,launch_choices:1,
+          models:models.map(([model,harnesses],i)=>({provider:'deepseek',model,label:model,default:!i,harnesses:harnesses.filter(h=>h.available)})),
+          directories:[{path:'/tmp/work',label:'work',exists:true}]}):real(url,...args);
+      loadSpawnMachines=async()=>{};acquireRemoteTerminalSession=async()=>({epoch:'e'});}0""")
+    row = "{provider:'deepseek',locality:'cloud',model:'deepseek-b',model_id:'deepseek-b',effort:null,history_session_id:'fixture-history'}"
+    if far:
+        js(f"""openRemoteAgentTab({{...{row},name:'FarFixture',harness_kind:'hermes',program:'hermes',running:true,isLocal:false,act_state:'wait',
+          history_binding:'bound'}},{{slug:'peer-fixture',name:'Peer Fixture'}});0""")
+        wait("activeRemoteSession!==null&&remoteTabs.has(activeRemoteSession)")
+    session = "activeRemoteSession" if far else "activeSession()"
+
+    def opened(harness):
+        js(f"Object.assign({"remoteTabs.get(activeRemoteSession).agent" if far else "currentAgentNamed(activeSession())"},{{...{row},running:true,harness_kind:'{harness}',program:'{harness}'}});"
+           f"openModelSwitch({session},document.querySelector('.scr-head .pane-heading'));0")
+        wait("!spawnModelSheet.hidden&&switchChoice()!==null&&switchChoice().value.model==='deepseek-b'")
+
+    def choose(index):
+        js(f"document.querySelectorAll('#modelChoices input')[{index}].click();0")
+    chosen = "[switchChoice().value.model,switchChoice().value.harness,spawnHarnesses.querySelector('[aria-pressed=true]')?.dataset.harness]"
+    opened("hermes")
+    assert js(chosen) == ["deepseek-b", "hermes", "hermes"]
+    choose(0)
+    assert js(chosen) == ["deepseek-a", "hermes", "hermes"]
+    choose(2)  # Hermes cannot run this one.
+    assert js(chosen)[:2] == ["deepseek-c", "dsh"]
+    choose(1)
+    assert js(chosen) == ["deepseek-b", "hermes", "hermes"]
+    js("spawnHarnesses.querySelector('[data-harness=dsh]').click();0")
+    choose(0)
+    assert js(chosen) == ["deepseek-a", "dsh", "dsh"]  # What the person picked stays.
+    js("closeSpawnModal();0")
+    opened("dsh")
+    assert js(chosen) == ["deepseek-b", "dsh", "dsh"]
+    js("closeSpawnModal();0")
+    opened("hermes")
+    js("closeSpawnModal();openSpawnModal();0")
+    wait("selModel==='deepseek-a'")
+    assert js("selHarness") == "dsh"  # A new agent still starts on the default.
+
+
 def test_missing_provider_waits_unselected_until_it_arrives_and_respects_user_tab(page):
     js, wait = page
     # 1) Stale cache has only Claude while the agent is Local.
