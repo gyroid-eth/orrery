@@ -514,6 +514,28 @@ body {
   width: auto;
 }
 
+.sticker-file-btn:has(+ .sticker-vault-btn:not([hidden])) {
+  right: 56px;
+}
+
+.sticker-vault-btn {
+  right: 18px;
+  left: auto;
+  width: 32px;
+  padding: 0;
+}
+
+.sticker-vault-btn svg {
+  width: 16px;
+  height: 16px;
+  margin: 8px auto;
+  display: block;
+}
+
+.sticker-vault-btn[hidden] {
+  display: none;
+}
+
 .sticker-attachment-btn {
   left: 144px;
   right: 18px;

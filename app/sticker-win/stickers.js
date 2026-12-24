@@ -97,6 +97,9 @@
       '<rect x="4" y="6.2" width="10" height="8" rx="1.6" stroke="currentColor" stroke-width="1.4"/><path d="M6 4h6M5 2h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'),
     book: svgEl('0 0 20 18', 19, 17,
       '<path d="M10 4.5C8.5 3.3 6.2 2.8 3 3.1v11c3.2-.3 5.5.2 7 1.4 1.5-1.2 3.8-1.7 7-1.4v-11c-3.2-.3-5.5.2-7 1.4z" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/><path d="M10 4.5v11" stroke="currentColor" stroke-width="1.35"/>'),
+    // GEM in bridge/vault_notes.js
+    gem: svgEl('0 0 16 16', 16, 16,
+      '<g stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M9.6 1.6 5 4.6l-.6 4.2L2.6 11l3.6 3.4 5 .2 2.2-4.4-1.2-3.4z"/><path d="M9.6 1.6 8.8 6l3.4.8M8.8 6 4.4 8.8M8.8 6l-2.6 8.4"/></g>'),
     close: svgEl('0 0 14 14', 12, 12,
       '<path d="M3 3l8 8M11 3l-8 8" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>'),
     chevron: (up) => svgEl('0 0 14 10', 14, 10,
@@ -908,6 +911,8 @@
     const fileBtn = cardEl.querySelector('.sticker-file-btn');
     if (fileBtn) {
       fileBtn.style.top = `${rowY}px`;
+      const vaultBtn = cardEl.querySelector('.sticker-vault-btn');
+      if (vaultBtn) vaultBtn.style.top = `${rowY}px`;
       rowY += 42;
     }
 
@@ -1168,6 +1173,7 @@
     const changed = [oldId, nextId].filter(Boolean);
     emit({ type: 'collapse', id, expanded: nextId === id, selected: nextId });
     if (nextId && state.items.find((it) => it.id === nextId)?.forwardedFrom) emit({ type: 'attachment', id: nextId, open: false });
+    if (nextId && isNote(state.items.find((it) => it.id === nextId)?.file)) emit({ type: 'vault_note', id: nextId, open: false });
     startTransition(changed);
   }
 
@@ -1866,6 +1872,20 @@
         emit({ type: 'reveal_file', id: item.id, path: item.file });
       });
       bodyEl.appendChild(fileBtn);
+      if (isNote(item.file)) {
+        const vaultBtn = document.createElement('button');
+        vaultBtn.type = 'button';
+        vaultBtn.className = 'sticker-pill-btn sticker-vault-btn';
+        vaultBtn.title = 'Open in Obsidian';
+        vaultBtn.setAttribute('aria-label', vaultBtn.title);
+        vaultBtn.innerHTML = ICONS.gem;
+        vaultBtn.hidden = !getRuntime(item.id).inVault;
+        vaultBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          emit({ type: 'vault_note', id: item.id, open: true });
+        });
+        bodyEl.appendChild(vaultBtn);
+      }
     }
 
     if (canReply) {
@@ -2205,6 +2225,16 @@
     applyPositionsToDom();
   }
 
+  function isNote(path) { return /\.md$/i.test(path || ''); }
+
+  // The cockpit looked for the note in the vaults of this computer, or tried to open it.
+  function setVaultNote(id, open, answer) {
+    if (open) return setFileUnavailable(id, answer.status === 'opened' ? null : 'Couldn’t open in Obsidian');
+    getRuntime(id).inVault = answer.status === 'here';
+    const button = root.querySelector(`.sticker-card[data-id="${CSS.escape(id)}"] .sticker-vault-btn`);
+    if (button) button.hidden = answer.status !== 'here';
+  }
+
   function showAttachment(button, item) {
     button.hidden = !item.attachmentName;
     button.textContent = maskText(`${item.attachmentName}  ↗`);
@@ -2472,9 +2502,18 @@
           invoke('sticker_ui', { action: 'move_window', payload: { dx: ev.dx, dy: ev.dy, ended: Boolean(ev.ended) } }).catch(() => {});
           break;
         case 'reveal_file':
-          Promise.resolve(invoke('sticker_ui', { action: 'reveal_file', payload: { id: ev.id } }))
-            .then((ok) => { if (ok === false) setFileUnavailable(ev.id); })
-            .catch(() => setFileUnavailable(ev.id));
+          // The cockpit runs beside the file and knows its Windows path. An older app gives no file here.
+          Promise.resolve(invoke('sticker_ui', { action: 'attachment', payload: { id: ev.id } })).catch(() => null)
+            .then((sticker) => sticker?.file ? askCockpit(sticker, 'explorer')
+              : invoke('sticker_ui', { action: 'reveal_file', payload: { id: ev.id } }).then((ok) => ({ status: ok === false ? 'failed' : 'opened' })))
+            .catch(() => ({ status: 'failed' }))
+            .then((answer) => setFileUnavailable(ev.id, answer.status === 'opened' ? null : answer.reason || undefined));
+          break;
+        case 'vault_note':
+          Promise.resolve(invoke('sticker_ui', { action: 'attachment', payload: { id: ev.id } }))
+            .then((sticker) => askCockpit(sticker?.file ? sticker : null, ev.open))
+            .catch(() => ({ status: 'failed' }))
+            .then((answer) => setVaultNote(ev.id, ev.open, answer));
           break;
         case 'attachment':
           Promise.resolve(invoke('sticker_ui', { action: 'attachment', payload: { id: ev.id } }))

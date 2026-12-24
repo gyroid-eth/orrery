@@ -1768,8 +1768,11 @@ impl StickerStore {
             .clone()
     }
 
-    /// Which ledger row a card from another computer shows. The cockpit reads its file.
+    /// The file of a card, or which ledger row a card from another computer shows. The cockpit opens it.
     pub fn attachment(&self, label: &str, id: &str) -> Option<Value> {
+        if let Some(file) = self.item_file(label, id) {
+            return Some(serde_json::json!({"file": file}));
+        }
         let session = self.sessions.get(label)?;
         let sync = session.routes.get(id)?.request.sync.as_ref()?;
         let peer = session.item(id)?.forwarded_from.as_ref()?;
@@ -2030,7 +2033,7 @@ mod tests {
         assert_eq!(window, &label);
         assert_eq!(id, "r2:0");
         assert_eq!(sync["key"], key);
-        assert!(store.attachment(window, id).is_none(), "a card of this computer");
+        assert_eq!(store.attachment(window, id), Some(json!({"file":"/example/report"})), "a card of this computer");
         assert_eq!(store.close(window, Some(id)), CloseOutcome::RequestClosed { request_id:"q1".into() });
         assert!(store.synced_cards().is_empty());
         assert_eq!(store.session(window).unwrap().items[0].id, "q1");

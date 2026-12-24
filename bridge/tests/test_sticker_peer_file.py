@@ -157,3 +157,65 @@ def test_the_windows_card_names_the_file_and_says_why(cockpit):  # noqa: F811
     js("OrreryStickers.toggleExpand('near')")
     js('new Promise(done=>setTimeout(done,60))')
     assert js("!document.querySelector('[data-id=near] .sticker-attachment-btn')") and js('asked.length') == count
+
+
+def test_a_windows_card_shows_its_file_and_opens_its_note(cockpit):  # noqa: F811
+    js, wait = open_agents_fixture(cockpit, {'Example': 'codex'})
+    root = Path(__file__).resolve().parents[2] / 'app/sticker-win'
+    js("""window.posts=[];window.inVault=true;window.revealed=200;window.opened=true;
+      const real=window.fetch;
+      window.fetch=async(url,options)=>{
+        if(String(url)!=='/telemetry/reveal-path')return real(url,options);
+        posts.push(JSON.parse(options.body));return Response.json({ok:revealed===200},{status:revealed});};
+      window.OrreryVaultNotes={sticker:async(path,open)=>{posts.push([path,open]);return open?opened?'opened':'failed':inVault?'here':'none';}};
+      // The same code as the page of the cockpit, without the app.
+      window.desk=new BroadcastChannel('orrery-sticker-file');
+      desk.onmessage=async({data})=>{if(data.ask)desk.postMessage({answer:data.ask,result:await localStickerFile(data.request)});};""")
+    js("""window.native=[];window.older=false;const paths={note:'/home/me/図 1/plan.md',page:'/mnt/c/work/page.html'};
+      window.__TAURI__={core:{invoke:async(cmd,{action,payload}={})=>{
+        if(cmd!=='sticker_ui')return null;native.push(action);
+        return action==='attachment'?older?null:{file:paths[payload.id]}:action==='reveal_file'?false:null;}}};
+      history.replaceState(null,'','/sticker-win/index.html');document.body.innerHTML='<div id=sticker-root></div>';
+      document.head.insertAdjacentHTML('beforeend','<style>'+%s+'</style>');""" % json.dumps((root / 'stickers.css').read_text(encoding='utf-8')))
+    js((root / 'stickers.js').read_text(encoding='utf-8'))
+    js("""OrreryStickers.render({oneList:true,items:Object.entries(paths).map(([id,file])=>({id,file,agent:'Example',text:'Review?'}))});
+      window.part=(id,name)=>document.querySelector(`[data-id=${id}] .sticker-${name}`);
+      window.said=id=>part(id,'subtitle-override')?.textContent??null;posts.length=0;OrreryStickers.toggleExpand('note')""")
+    wait("!part('note','vault-btn').hidden")
+    js('new Promise(done=>setTimeout(done,700))')
+    file, gem = js("['file-btn','vault-btn'].map(q=>{const r=part('note',q).getBoundingClientRect();return [r.left,r.right,r.top,r.height]})")
+    assert gem[0] - file[1] == 6 and gem[2:] == file[2:]
+    if SHOT := os.environ.get('SHOT'):
+        Path(SHOT, 'win-file.png').write_bytes(base64.b64decode(cockpit[2].call('Page.captureScreenshot')['data']))
+    js("part('note','vault-btn').click()")
+    wait('posts.length===2')
+    js("part('note','file-btn').click()")
+    wait('posts.length===3')
+    note = '/home/me/図 1/plan.md'
+    assert js('posts') == [[note, False], [note, True], {'path': note, 'literal': True, 'reveal': True}]
+    js("opened=false;part('note','vault-btn').click()")
+    wait("said('note')==='Couldn’t open in Obsidian'")
+    js("revealed=404;part('note','file-btn').click()")
+    wait("said('note')==='File not found'")
+    js("inVault=false;OrreryStickers.toggleExpand('note');OrreryStickers.toggleExpand('note')")
+    wait("part('note','vault-btn').hidden")
+    assert js("part('page','vault-btn')") is None
+    # An app from before this gives no file: its own way to Explorer is used.
+    js("older=true;posts.length=0;native.length=0;part('page','file-btn').click()")
+    wait("said('page')==='Local file unavailable'")
+    assert js('native') == ['attachment', 'reveal_file'] and js('posts') == []
+
+
+def test_a_sticker_shows_a_page_in_its_folder(monkeypatch, tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+    import orrery_backend as backend
+    page, calls = tmp_path / 'page.html', []
+    page.write_text('x')
+    monkeypatch.setattr(backend, 'reveal_in_finder', lambda path: calls.append(('folder', path)) or 'file')
+    monkeypatch.setattr(backend, 'open_pane_path', lambda path: calls.append(('browser', path)) or 'html')
+    for extra in ({}, {'reveal': True}):
+        async def body():
+            return {'path': str(page), 'literal': True, **extra}
+        assert asyncio.run(backend.reveal_path(SimpleNamespace(json=body))).status == 200
+    assert calls == [('browser', page), ('folder', page)]
