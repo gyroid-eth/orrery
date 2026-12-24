@@ -14895,6 +14895,8 @@ function renderRemoteSpawnDirs(){
 }
 function remoteSpawnCatalogProblem(response,data){
   if(!response.ok){
+    const reason=typeof data?.reason==='string'?data.reason.replace(/\s+/gu,' ').trim().slice(0,240):'';
+    if(reason)return reason;
     switch(data?.error){
       case 'mobile_relay_unavailable':return 'Remote launch relay is not configured or running. Check Phone access on that machine.';
       case 'launch_disabled':return 'Send from phone is disabled or that machine is running an outdated version of Telemetry.';
@@ -14976,7 +14978,8 @@ async function submitRemoteSpawn(){
     let response=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     let result=await response.json().catch(()=>null);
     // A refused choice carries that machine's sentence; the code alone stays for older machines.
-    if(!response.ok||!result)throw new Error(result?.reason||result?.error||`HTTP ${response.status}`);
+    const reason=typeof result?.reason==='string'?result.reason.replace(/\s+/gu,' ').trim().slice(0,240):'';
+    if(!response.ok||!result)throw new Error(reason||result?.error||`HTTP ${response.status}`);
     if(result.state==='launching'&&result.name){
       spawnRemoteBusyText='Starting '+result.name+'…';updateSpawnAvailability();
       result=await watchRemoteSpawn(base,receipt);
