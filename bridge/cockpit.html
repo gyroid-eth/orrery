@@ -1150,6 +1150,10 @@
     width:30px;height:30px;border-radius:8px;padding:0;cursor:pointer}
   #voiceModes svg{width:17px;height:17px;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.7;fill:none}
   #voiceModes button[aria-pressed=true]{color:var(--amber);background:rgb(var(--theme-accent-rgb)/.12)}
+  /* In Converse the button hangs up, except while it interrupts a reply. */
+  #voiceClose .voice-hangup{display:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+  #voiceDock[data-converse]:not([data-speaking]) #voiceClose .voice-hangup{display:block}
+  #voiceDock[data-converse]:not([data-speaking]) #voiceClose svg:has(~.voice-hangup){display:none}
   #voiceDock[data-converse]{color:#8ce0cc}
   html[data-color-theme="light"] #voiceDock[data-converse]{color:#116757}
   #voiceDock[data-converse] #voiceTalk{color:inherit;background:#8ce0cc22}
@@ -2472,7 +2476,7 @@
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13M3 10h9M3 15h5M11 20l1-4 8-8 3 3-8 8z"/></svg>
                       </button>
                       <button id="voiceTalk" type="button" title="Converse: send speech and hear replies" aria-label="Converse: send speech and hear replies" aria-pressed="false">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h15v9H8l-5 4zM11 17h5l5 4V9"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3 4 5c-.6 8 7 15.6 15 15l2-3-5-4-3 2.2A13 13 0 0 1 8.8 11L11 8Z"/></svg>
                       </button>
                     </div>
                     <canvas id="voiceWave" width="180" height="56" aria-hidden="true"></canvas>
@@ -2507,6 +2511,7 @@
                     </button>
                     <button id="voiceClose" type="button" class="oc-btn oc-btn--primary oc-btn--l" title="Stop listening" aria-label="Stop listening">
                       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1" fill="currentColor"/></svg>
+                      <svg class="voice-hangup" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14.6C3 9.7 7 7.2 12 7.2s9 2.5 9 7.4v1A1.4 1.4 0 0 1 19.6 17h-2.7a1.4 1.4 0 0 1-1.4-1.1L15 13.6a9.5 9.5 0 0 0-6 0l-.5 2.3A1.4 1.4 0 0 1 7.1 17H4.4A1.4 1.4 0 0 1 3 15.6Z"/></svg>
                     </button>
                   </div>
                   <div id="voiceManualStop" hidden role="status"
