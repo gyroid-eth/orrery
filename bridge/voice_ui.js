@@ -1000,7 +1000,7 @@
   // own delivery and reply reader. Microphone, socket and playback stay shared.
   const followKey='oc-voice-follow-pane',FOLLOW_DEFAULT=true;
   const LANE_KEYS=new Set(['lane','name','target','recipient','revision','outbox','pending','followUp',
-    'followUpState','guided','interrupted','reader','typed']);
+    'followUpState','guided','interrupted','reader','typed','leftImages']);
   const LANE_TIMEOUT_MS=600000;
 
   function followsPane(){
@@ -1077,6 +1077,8 @@
     const lane=target&&!target.remote&&recipient(target)?laneFor(session,target):null;
     const choosing=!!promptFiles.choosing;
     if(lane!==follow.current||choosing!==follow.choosing){
+      // Its words that are still on their way may be about these images.
+      if(lane!==follow.current&&follow.current)follow.current.leftImages=promptFiles.entries.length>0;
       follow.current=lane;follow.choosing=choosing;
       follow.marks.set(++follow.mark,lane);
       if(choosing)follow.asides.add(follow.mark);
@@ -1544,7 +1546,7 @@
       }
       if(state.turnEnded){
         // After a turn ends on the same page, scan only for an intervening human prompt.
-        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'&&!typedTurn(event,state)&&!joinsTurn(event,state)){
+        if(event.kind==='text'&&!event.queued_notice&&event.role==='user'&&!typedTurn(event,state)&&!joinsTurn(event,state)&&!state.typed?.length){
           newHuman=true;break;
         }
         continue;
@@ -1584,6 +1586,8 @@
         if(state.marker){
           if(state.matched){
             if(typedTurn(event,state)||joinsTurn(event,state)){progress=true;continue;}
+            // Skip a message from elsewhere, and its reply, up to our own.
+            if(state.typed?.length){state.turnEnded=true;state.stepTurnOpen=state.sawTool=false;continue;}
             newHuman=true;break;
           }
           if(!event.text.includes(state.marker)){typedTurn(event,state);continue;}
@@ -1672,7 +1676,7 @@
       const result=await relayRemotePrompt(tab,{draft:text,vocabulary,session:relay,
         stillValid:ready,identity,wantsSteer:steer,entries});
       if(result.ok){
-        if(entries.length)promptFiles.clear();
+        if(entries.length)promptFiles.drop(entries);
         result.receipt?.publish(1,result.queueAction);
         return {status:'accepted',text:result.bodyText};
       }
@@ -1688,7 +1692,7 @@
       const [result]=await sendPreparedPrompt([record],text,value=>{sent??=value;return value;},
         current=>ready()&&sameSteerTarget(current,target),entries,false,null,steer?target:null,
         {voice:true,converse:session.talk&&!queue,manageDraft:false,quiet:true});
-      if(result?.status==='accepted'&&entries.length)promptFiles.clear();
+      if(result?.status==='accepted'&&entries.length)promptFiles.drop(entries);
       return result&&{...result,text:sent??text};
     }catch(error){
       if(!session.talk||!(error instanceof TypeError||['NetworkError','TimeoutError'].includes(error.name)))throw error;
@@ -1781,8 +1785,9 @@
           const working=session.talk&&agentWorking(session);
           const attached=()=>inFront(session)?promptFiles.entries:[];
           const entries=attached();
-          if(entries.length&&(promptInput.value.trim()||readerReply?.hasReference)){
-            // Another draft is being written around them.
+          if(session.lane&&!inFront(session)&&session.leftImages||
+             entries.length&&(promptInput.value.trim()||readerReply?.hasReference)){
+            // The images would go to another agent, or belong to another draft.
             keepDraft(name,box.text);
             show(session,'Listening');
             return;

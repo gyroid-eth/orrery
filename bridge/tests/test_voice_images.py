@@ -7,7 +7,8 @@ IMAGES = """
   let failing='';
   const uploads=[],toasts=[];
   global.showToast=text=>toasts.push(text);
-  global.promptFiles={entries:[],choosing:false,pending:false,clear(){this.entries=[]}};
+  global.promptFiles={entries:[],choosing:false,pending:false,clear(){this.entries=[]},
+    drop(sent){this.entries=this.entries.filter(entry=>!sent.includes(entry))}};
   const attach=(...names)=>{promptFiles.entries=names.map(name=>({name}))};
   // The composer reads the sent text first, then the text that Reader shows.
   global.sendPreparedPrompt=async(records,draft,compose,guard,entries,explicit,quote,steer,options)=>{
@@ -86,6 +87,28 @@ def test_nothing_is_lost_when_an_image_cannot_be_saved(saved):
       failing='';outcome='unknown';promptInput.value='';await talk('Look at this');
       assert.equal(uploads.length,1);assert.equal(promptFiles.entries.length,1);
     """, saved)
+
+
+@pytest.mark.parametrize("late", ["false", "true"], ids=["waiting for the work", "not recognized yet"])
+def test_images_do_not_go_to_another_agent_after_a_switch(late):
+    images("""
+      const late=%s;
+      attach('a.png');if(!late)agents.QuietCurie.act_state='work';
+      say();quiet();const events=recognize('What is this?');
+      if(!late){events.forEach(emit);await settle(60);}
+      front='SunnyEuler';quiet(5);tick();
+      if(late)events.forEach(emit);
+      await settle(60);agents.QuietCurie.act_state='wait';await settle(60);
+      assert.deepEqual(who(),[]);
+      assert.equal(promptInput.value,'What is this?');assert.equal(promptFiles.entries.length,1);
+      await talk('Check the build');
+      assert.deepEqual(who(),[]);assert.equal(promptFiles.entries.length,1);
+      // Without images, words still reach the agent that they were said to.
+      promptFiles.clear();promptInput.value='';
+      say();quiet();const more=recognize('Run it');front='BoldBohr';quiet(5);
+      more.forEach(emit);await settle();
+      assert.deepEqual(who(),[['SunnyEuler','Run it']]);
+    """ % late)
 
 
 def test_images_go_only_to_the_agent_in_front():

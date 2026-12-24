@@ -410,7 +410,7 @@ def test_words_while_a_photo_is_being_chosen(cockpit):
     start_voice(cockpit)
     js("voiceTalk.click()")
     js("""sameSteerTarget=()=>true;composerVocabulary=()=>({program:'codex'});window.sends=[];
-sendPreparedPrompt=async(records,text,compose,valid,entries)=>{sends.push([text.split(' [Voice ')[0],entries.length]);return [{status:'accepted'}]};
+sendPreparedPrompt=async(records,text,compose,valid,entries)=>{sends.push([text.split(' [Voice ')[0],entries.length]);promptFiles.addPaths(['/fixture/late.txt']);return [{status:'accepted'}]};
 window.OrreryConversationSource.Source.prototype.read=async()=>({after:'start',events:[]});
 promptFilePicker.click=()=>{};window.speak=text=>emit({generation:window.generation??0,text});
 emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup()""")
@@ -428,4 +428,5 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup()""")
     js("speak('What is this?')")
     wait("sends.length===1")
     assert js("sends") == [["What is this?", 1]]
-    wait("promptFiles.entries.length===0")
+    wait("promptFiles.entries.length===1")
+    assert js("promptFiles.entries[0].name") == "late.txt"

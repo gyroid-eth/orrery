@@ -109,6 +109,24 @@ def test_the_record_can_be_ahead_of_the_terminal(saved):
     """, saved)
 
 
+@pytest.mark.parametrize("program,steps", PROGRAMS)
+@pytest.mark.parametrize("saved", FOLLOW.values(), ids=FOLLOW)
+def test_a_message_from_someone_else_can_come_first(saved, program, steps):
+    by_hand("""
+      await byHand('Look at this');
+      page(turn('From elsewhere','Quiet.'));await settle();tick();
+      page(turn('Look at this','A cat.'));await hear();
+      assert.deepEqual(replies(),['A cat.']);
+      // The same while an earlier reply is still being read.
+      say();quiet();recognize('How is it?').forEach(emit);await settle();
+      page(turn(asked[0],'Good.'));tick();await settle(8);tick();await settle(8);
+      assert.equal(replies().at(-1),'Good.');
+      await byHand('And this');
+      page(turn('Elsewhere again','Quiet.'));await settle();page(turn('And this','A dog.'));await hear(10);
+      assert.deepEqual(replies(),['A cat.','Good.','A dog.']);
+    """, saved, program, steps)
+
+
 def test_only_the_agent_of_the_conversation_and_only_in_converse():
     by_hand("""
       assert.equal(OrreryVoices.typed('SunnyEuler'),null);

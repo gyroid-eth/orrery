@@ -2670,13 +2670,17 @@ def test_converse_guidance_and_continuation(program, remote):
           const read=await OrreryVoices.typed('Fixture');read('Look at this')(true);readyToServePages=true;
         }
         await tick();heard('A cat.');await done();
-        promptFiles.entries=[{name:'a.png',kind:'image'}];promptFiles.clear=()=>{promptFiles.entries=[]};
+        promptFiles.entries=[{name:'a.png',kind:'image'}];promptFiles.drop=sent=>{promptFiles.entries=promptFiles.entries.filter(entry=>!sent.includes(entry))};
+        // A file that is added while the others are on their way stays.
+        const late={name:'late.png',kind:'image'},deliver=global.fetch;
+        if(remote)global.fetch=(url,opts)=>{if(url.endsWith('/commit'))promptFiles.entries=[...promptFiles.entries,late];return deliver(url,opts)};
         const words=text=>[{id:'uimage',kind:'text',role:'user',text:text+'\\n[image attachment]'},{id:'aimage',kind:'text',role:'assistant',text:'It is black.'}];
         readyToServePages=false;pages=[];
         emit({generation:gen,text:'Which colour?'});
         await tick(80);
         assert.match(sentTexts.at(-1),/^Which colour\\? \\[Voice [^\\n]+\\]\\n\\n@?\\.\\/a\\.png ?$/);
-        assert.equal(promptFiles.entries.length,0);
+        assert.deepEqual(promptFiles.entries,remote?[late]:[]);
+        global.fetch=deliver;promptFiles.entries=[];
         pages=[words(sentTexts.at(-1).trim())];
         await new Promise(r=>setTimeout(r,350));await tick();
         heard('It is black.');await done();
