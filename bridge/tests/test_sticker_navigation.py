@@ -317,6 +317,27 @@ def test_peer_sticker_reader(cockpit):
                  [{"epoch": "epoch", "name": "Example", "mail_instance_id": "abcdef01-2345-4678-9abc-def012345678", "mail_agent_id": 2}], True]
 
 
+
+def test_ok_sends_one_ordinary_reply(cockpit):
+    js, wait, *_ = cockpit
+    js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    assert js("""(()=>{
+      const S=OrreryStickers,sent=[];
+      S.onEvent=ev=>{if(ev.type==='reply')sent.push([ev.id,ev.text])};
+      S.render({oneList:true,items:['a','b'].map(id=>({id,text:'Start?',agent:'Example'}))});
+      S.toggleExpand('a');
+      const part=q=>document.querySelector('[data-id="a"] '+q),ok=part('.sticker-ok-btn'),field=part('textarea');
+      const click=detail=>ok.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail}));
+      click(2);const double=sent.length;
+      const type=text=>{field.value=text;field.dispatchEvent(new Event('input'))};
+      type('Draft');ok.click();const draft=[ok.disabled,field.value,sent.length];
+      type('');click(1);click(1);const sending=[ok.disabled,field.value];
+      S.setReplyStatus('a','unavailable');
+      return {double,draft,sending,sent,kept:field.value,retry:!part('.sticker-send-btn').disabled};
+    })()""") == {"double": 0, "draft": [True, "Draft", 0], "sending": [True, "OK"], "sent": [["a", "OK"]],
+                 "kept": "OK", "retry": True}
+
 def test_native_dismiss_waits_for_durable_removal(cockpit):
     js, wait, *_ = cockpit
     js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")

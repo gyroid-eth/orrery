@@ -542,7 +542,7 @@ body {
 
 .sticker-reply-box {
   position: relative;
-  width: 100%;
+  margin-left: 56px;
   min-height: 52px;
   border-radius: 23px;
   background: var(--sticker-reply-bg);
@@ -682,8 +682,40 @@ body {
   border-color: rgba(242, 182, 90, 0.72);
 }
 
+/* Apart from the arrow, on the other side of the field. */
+.sticker-ok-btn {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 48px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid rgba(242, 182, 90, 0.50);
+  border-radius: 23px;
+  background: rgba(242, 182, 90, 0.18);
+  color: var(--sticker-amber);
+  font: 600 14px var(--font-sans);
+  cursor: pointer;
+}
+
+.sticker-ok-btn:hover:not(:disabled) {
+  background: rgba(242, 182, 90, 0.28);
+}
+
+.sticker-ok-btn:disabled {
+  border-color: rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.34);
+  cursor: default;
+}
+
+.sticker-ok-btn[hidden] {
+  display: none;
+}
+
 /* Focus visibility for keyboard accessibility */
 .sticker-icon-btn:focus-visible,
+.sticker-ok-btn:focus-visible,
 .sticker-close-btn:focus-visible,
 .sticker-pill-btn:focus-visible {
   box-shadow: 0 0 0 2px rgba(242, 182, 90, 0.65);

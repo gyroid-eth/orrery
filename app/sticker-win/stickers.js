@@ -978,6 +978,7 @@
     const maskEl = replyEl.querySelector('.sticker-field-mask');
     const attachBtn = replyEl.querySelector('.sticker-attach-btn');
     const sendBtn = replyEl.querySelector('.sticker-send-btn');
+    const okBtn = replyEl.querySelector('.sticker-ok-btn');
 
     const replyReady = item.replyReady !== false;
     const needsCutover = Boolean(item.needsCutover);
@@ -987,6 +988,7 @@
       statusEl.hidden = false;
       statusEl.textContent = maskText('Run the Mail cutover to enable replies.');
       statusEl.title = statusEl.textContent;
+      okBtn.hidden = true;
       return;
     }
 
@@ -1046,6 +1048,10 @@
       sendBtn.title = maskText(`Send reply (${sendShortcutHint()})`);
       sendBtn.setAttribute('aria-label', maskText(`Send reply to ${shownAgentName(item)}`));
     }
+    // Only an empty reply can become OK, so written words and chosen files never mix with it.
+    okBtn.disabled = !replyReady || rt.locked || rt.picking || rt.files.length > 0 || rt.draft.length > 0;
+    okBtn.title = maskText('Reply OK');
+    okBtn.setAttribute('aria-label', maskText(`Reply OK to ${shownAgentName(item)}`));
     if (attachBtn) {
       const canAttach = (item.attachmentsEnabled ?? state.attachmentsEnabled) && !rt.locked && !rt.picking && rt.files.length < 5;
       attachBtn.disabled = !canAttach;
@@ -1800,6 +1806,7 @@
       replyEl.className = 'sticker-reply';
       replyEl.innerHTML = `
         <div class="sticker-reply-status" hidden></div>
+        <button type="button" class="sticker-ok-btn">OK</button>
         <div class="sticker-reply-box">
           <div class="sticker-reply-files" hidden></div>
           <div class="sticker-reply-input-wrap">
@@ -1865,6 +1872,13 @@
         emit({ type: 'pick_files', id: item.id });
       });
 
+      replyEl.querySelector('.sticker-ok-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (e.detail > 1 || rt.draft || rt.files.length) return; // A double click may have opened this card, or answered the one before.
+        rt.draft = 'OK';
+        submitReply(cardEl, item);
+        if (!rt.locked) rt.draft = '';
+      });
       sendBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         submitReply(cardEl, item);
