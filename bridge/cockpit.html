@@ -16306,7 +16306,7 @@ function switchEffort(model){
   return model===spawnSwitch.model?spawnSwitch.effort:null;
 }
 function renderEfforts(p){
-  const {efforts,fallback}=effortsForModel(p,selModel),start=switchEffort(selModel);
+  const {efforts,fallback}=effortsForModel(p,selModel),start=spawnSwitch?.remote?undefined:switchEffort(selModel);
   if(start!==undefined)selEffort=start;
   effortRow.hidden=!efforts;
   // A provider that requires an effort but reports a default starts on that
@@ -16751,7 +16751,7 @@ function openModelSwitch(session,chip){
   if(!agent||spawnOverlay.classList.contains('on'))return;
   if(modelSwitch.busy(session)){showToast('Take back the waiting message, or let the switch finish, before choosing again',true);return;}
   const remote=remoteTabs.get(session);
-  spawnSwitch={session,model:agent.model_id,effort:agent.effort,family:remote?'':switchAgentFamily(agent)};
+  spawnSwitch={session,remote:Boolean(remote),model:agent.model_id,effort:agent.effort,family:remote?'':switchAgentFamily(agent)};
   openSpawnModal({restoreFocus:promptInput});
   spawnOverlay.classList.add('spawn-switching');spawnOverlay.setAttribute('aria-label','Switch model');
   document.getElementById('spawnSwitchFoot').hidden=false;

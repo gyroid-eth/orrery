@@ -313,11 +313,29 @@ def test_picker_starts_on_the_effort_the_agent_has_now(page, now, shown):
 
 
 def test_picker_starts_on_the_effort_of_an_agent_on_another_machine(page):
-    js, _ = page
-    assert js("""(()=>{const row=model=>({model,harnesses:[{id:'claude-code',default:true,default_effort:'high',efforts:['low','high']}]});
-      spawnRemoteCatalog={models:[row('one'),row('two')]};spawnSwitch={session:'x',model:'one',effort:'low',family:''};
-      const picked=[0,1,0].map(index=>{spawnRemoteModel=index;pickRemoteSpawnRoute();return spawnRemoteEffort;});
-      spawnSwitch=spawnRemoteCatalog=null;return picked;})()""") == ["low", "high", "low"]
+    """This machine's list is drawn first and can name the same model. It must not use up the starting effort."""
+    js, wait = page
+    js(ALL_FAMILIES_CATALOG)
+    js("openSpawnModal();0")
+    wait("selModel==='claude-model-0'")
+    js("closeSpawnModal();0")
+    js("""const far=model=>({provider:'claude',model,label:model,default:model==='claude-model-0',
+        harnesses:[{id:'claude-code',label:'Claude Code',available:true,default:true,default_effort:'high',efforts:['low','high']}]});
+      loadSpawnMachines=async()=>{};acquireRemoteTerminalSession=async()=>({epoch:'e'});
+      {const real=window.fetch;window.fetch=async(url,...args)=>String(url).includes('/view/spawn')?
+        Response.json({ok:true,machine:'peer-fixture',configurable:true,launch_choices:1,models:[far('claude-model-0'),far('claude-model-1')],
+          directories:[{path:'/tmp/work',label:'work',exists:true}]}):real(url,...args);}
+      openRemoteAgentTab({name:'FarFixture',program:'claude-code',provider:'anthropic',model:'claude-model-0',model_id:'claude-model-0',effort:'low',
+        running:true,isLocal:false,act_state:'wait',history_binding:'bound'},{slug:'peer-fixture',name:'Peer Fixture'});0""")
+    wait("activeRemoteSession!==null&&remoteTabs.has(activeRemoteSession)")
+    js("openModelSwitch(activeRemoteSession,document.querySelector('.scr-head .pane-heading'));0")
+    wait("spawnRemoteCatalog!==null&&!spawnModelSheet.hidden")
+    chosen = "[switchChoice().value.model,switchChoice().value.effort]"
+    assert js(chosen) == ["claude-model-0", "low"]
+    js("document.querySelector('#modelChoices input[value=\"1\"]').click();0")
+    assert js(chosen) == ["claude-model-1", "high"]
+    js("document.querySelector('#modelChoices input[value=\"0\"]').click();0")
+    assert js(chosen) == ["claude-model-0", "low"]
 
 
 def test_missing_provider_waits_unselected_until_it_arrives_and_respects_user_tab(page):
