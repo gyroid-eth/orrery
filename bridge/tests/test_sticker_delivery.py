@@ -546,6 +546,16 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
     assert.ok(!JSON.stringify([wide.title,wide.items]).includes(instance));
     assert.equal(replyCalls.length,beforeWide);
     receiveStickerClosed({requestId:iid('d'),id:iid('d'),reason:'dismissed'});
+    // The file is not shown. The card says so when the words leave room for it.
+    for(const [words,shown] of [['Pick one: A | B','This sticker cannot open its file. Pick one: A | B'],
+        [null,'This sticker cannot open its file.'],['Pick one: '+'a'.repeat(196)+' | B',null]]){
+      await receiveStickerDisplay({request:'wide',nonce:nonce('d'),sync:'{"key":'+key+',"revision":1}',syncKey:key,
+        sender:{name:'Example',id,instance},question:'Review?',detail:words,file:'/work/plan.md'});
+      const item=lastShow().items[0];
+      assert.equal('file' in item,false);
+      assert.equal(item.detail,shown??words);
+      receiveStickerClosed({requestId:iid('d'),id:iid('d'),reason:'dismissed'});
+    }
   }
   OrreryDemo.on=true;
   // If the identity cannot be loaded, Demo falls back to pre-masked text.

@@ -18609,6 +18609,11 @@ async function receiveStickerDisplay(msg){
     neutral:!verifiedPeer&&Boolean(wideId||msg.sync)&&!local,
     verifiedPeer,agent:msg.sender.name,question:msg.question,detail:msg.detail||'',file:msg.file,pin:null,portrait:'',local,
     receivedAt:new Date().toISOString()};
+  if(msg.file&&!local){
+    // The app shows no file for a sender it cannot check. Say so, but never at the cost of the words or choices.
+    const detail=['This sticker cannot open its file.',record.detail].filter(Boolean).join(' ');
+    if(detail.length<=240)record.detail=detail;
+  }
   if(verifiedPeer){
     record.senderId=msg.sender.id;
     record.syncOrigin=msg.syncOrigin;
