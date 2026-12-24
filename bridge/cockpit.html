@@ -14473,6 +14473,7 @@ function toggleSpawnSheet(sheet,chip,focus){
   positionSpawnSheet(sheet,chip);
   morphSpawnSheet(sheet,chip,true);
   focus?.focus({preventScroll:true});
+  void paintSpawnLoads('open');
 }
 window.addEventListener('resize',()=>{
   if(spawnOpenSheet)positionSpawnSheet(spawnOpenSheet,spawnOpenChip);
@@ -15573,6 +15574,14 @@ function restoreSpawnModelSearch(){
   try{spawnModelSearch.value=spawnViewerStorage?.getItem(SPAWN_SEARCH_STORAGE_KEY)||'';}
   catch(_){spawnModelSearch.value='';}
 }
+let spawnLoads=null;
+/* Only while the Local list is on screen; the other lists have no data-load rows. */
+async function paintSpawnLoads(call='paint'){
+  if(spawnOpenSheet!==spawnModelSheet||!modelChoices.querySelector('[data-load]'))return;
+  await loadCockpitAsset('script','src','model_load.js').catch(()=>{});
+  spawnLoads||=window.OrreryModelLoad?.list(modelChoices,async()=>(await fetch('/telemetry/model-load',{cache:'no-store'})).json());
+  spawnLoads?.[call]();
+}
 function renderLocalModels(){
   const entries=SpawnPicker.entries(spawnCatalog).filter(e=>e.family==='local');
   const query=spawnModelSearch.value.trim().toLowerCase();
@@ -15599,6 +15608,10 @@ function renderLocalModels(){
     const note=document.createElement('span');note.className='model-choice-note';note.textContent=SpawnPicker.metadata(entry.provider,entry.model);
     label.title=[entry.model.id,note.textContent,input.disabled?'Unavailable':entry.model.model_state==='unloaded'?'Loads on first request':'',
       SpawnPicker.value(entry.provider,entry.model,'vision')===true?'Vision':''].filter(Boolean).join(' · ');
+    if(Number.isInteger(entry.model.url_index)){
+      label.dataset.load=JSON.stringify([entry.provider.id,entry.model.url_index,entry.model.id]);
+      label.dataset.unloaded=entry.model.model_state==='unloaded'?'1':'';
+    }
     label.append(input,name,note);modelChoices.append(label);
   };
   sorted.forEach(add);
@@ -15607,6 +15620,7 @@ function renderLocalModels(){
     empty.textContent=query?'No models found. Try another name.':'No local models available.';
     modelChoices.append(empty);
   }
+  void paintSpawnLoads();
 }
 function selectedSpawnModel(){const p=providerById(selProvider);return p&&(p.models||[]).find(m=>m.id===selModel&&(!Number.isInteger(m.url_index)||m.url_index===selUrlIndex)&&(!m.url_key||m.url_key===selUrlKey))||null;}
 /* With another machine selected, the tool chips read that machine's harness
@@ -16676,6 +16690,7 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
   spawnCatalogSignature=null;
   const revision=spawnFormRevision;
   loadSpawnCatalog().then(()=>{
+    spawnLoads?.forget();
     if(spawnRemoteMode()||!spawnOverlay.classList.contains('on')||revision!==spawnFormRevision)return;
     if(selFamily==='local'){restoreSpawnModelSearch();renderLocalModels();}
     updateNameCard();
@@ -20172,6 +20187,7 @@ const conversationView=(()=>{
       await asset('script','src','conversation_speaker.js');
       await asset('script','src','conversation_terminal.js');
       await asset('script','src','conversation_motion.js');
+      await asset('script','src','model_load.js');
       await asset('script','src','conversation_view.js');
       await asset('script','src','conversation_reply.js');
       await asset('script','src','reader_activity.js');
@@ -20402,7 +20418,8 @@ const conversationView=(()=>{
               machineTone:remote.machineTone,machineColor:remote.machineColor};
           }
           const paneId=paneIdForSession(name);
-          return {...(currentAgents.find(a=>a.name===name)||{name}),switching:keepsView(name),terminalPaneId:paneId,...readerActivity.current(panes.get(paneId))};},
+          const agent=currentAgents.find(a=>a.name===name)||{name};
+          return {...agent,localModel:rosterIsLocal(agent),switching:keepsView(name),terminalPaneId:paneId,...readerActivity.current(panes.get(paneId))};},
         getSlots:()=>splitVisible?splitSessions.map(name=>({name,host:splitCells.get(name),controlHost:splitCells.get(name)?._actions})).filter(slot=>slot.host?.isConnected):[],
         getOwner:name=>remoteTabs.has(name)?'remote:'+name:panes.get(paneIdForSession(name))?.readerOwner,
         activate:name=>focusSplitSession(name),

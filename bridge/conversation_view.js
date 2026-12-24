@@ -403,6 +403,11 @@
       scheduleTailRelease(current);
       pinFollowingTail();
     }
+    let waitingForModel=false;
+    const loadWatch=root.OrreryModelLoad?.watch({
+      read:async()=>{const r=await fetch('/telemetry/model-load?name='+encodeURIComponent(agent),{cache:'no-store'});return r.ok?r.json():{supported:false};},
+      active:()=>waitingForModel&&opened&&presented&&!document.hidden,paint:()=>paintActivity(),
+    })||{load:null,kick(){},stop(){}};
     function paintActivity(current=getContext()||{},maintainPosition=true){
       if(opened&&events.size&&stepView?.needsSync(current)){
         // Regroup and repaint as one change: the state between them is never shown.
@@ -417,16 +422,21 @@
       if(processTime.textContent!==phaseTime)processTime.textContent=phaseTime;
       const state=opened&&presented&&current.running===true&&!current.switching&&['work','wait','ask','question','stalled'].includes(current.act_state)?
         (current.act_state==='ask'?'question':current.act_state):'';
-      const label=state==='work'?'Working':state==='wait'?'Idle':state==='stalled'?'Stalled':state?'Waiting for you':'';
-      const elapsed=state==='work'&&typeof current.work_disp==='string'?current.work_disp.trim():'';
+      let label=state==='work'?'Working':state==='wait'?'Idle':state==='stalled'?'Stalled':state?'Waiting for you':'';
+      let elapsed=state==='work'&&typeof current.work_disp==='string'?current.work_disp.trim():'';
       activityEl.classList.toggle('activity-paused',document.hidden||!presented||!opened);
       panel.classList.toggle('conversation-inactive',document.hidden||!presented||!opened);
       const hidden=!state||compacting||stepActivity||state==='work'&&Boolean(liveRow)||!events.size&&(!mode||last.failed)&&['work','wait'].includes(state);
       const speaking=state==='work'&&!hidden;
+      waitingForModel=speaking&&!current.isRemote&&current.localModel===true&&['dsh','hermes'].includes(current.program);
+      loadWatch.kick();
+      const load=loadWatch.load,mark=load?.mark,shownMark=workingByline.querySelector('.load-orbit');
+      if(load){label=root.OrreryModelLoad.label(load);elapsed=root.OrreryModelLoad.time(load);}
+      if(shownMark!==mark){shownMark?.remove();if(mark)workingByline.append(mark);}
       workingByline.hidden=!speaking;
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
       const nextTitle=(state==='stalled'?(current.stall_reason||'Stalled'):label)+(elapsed?' · '+elapsed:'');
-      const sameBody=activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:'');
+      const sameBody=activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:'')&&activityLabel.textContent===label;
       if(sameBody){
         if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
         return;
@@ -2365,6 +2375,7 @@
     }
     function readContext(current,op=null){
       const key=fingerprint(current),sameBinding=key===contextKey,name=String(current.name||''),sameAgent=name===agent;
+      if(!sameBinding)loadWatch.stop();
       stop();last={...initialPoll};agent=name;contextKey=key;
       clear({keepSubmissions:sameBinding,keepReading:sameAgent});boundContext={...current};
       paintActivity(current);
