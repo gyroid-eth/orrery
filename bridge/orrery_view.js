@@ -1836,12 +1836,17 @@ function installMiniZoom(){
   miniViewport.addEventListener('gesturestart',event=>{
     if(miniAppearancePanel?.contains(event.target))return;
     event.preventDefault();
-    gestureZoom=miniZoom;
+    gestureZoom=miniMode==='telemetry'&&telemetrySim.mounted?telemetrySim.view.k:miniZoom;
   },{passive:false});
   miniViewport.addEventListener('gesturechange',event=>{
     if(miniAppearancePanel?.contains(event.target))return;
     event.preventDefault();
-    if(gestureZoom!==null&&Number.isFinite(event.scale))setMiniZoom(gestureZoom*event.scale,event.clientX,event.clientY);
+    if(gestureZoom===null||!Number.isFinite(event.scale))return;
+    const next=gestureZoom*event.scale;
+    // Planetarium has its own camera. A resized SVG is undone by the next redraw.
+    if(miniMode==='telemetry'&&telemetrySim.mounted)
+      zoomTelemetryView(next/telemetrySim.view.k,event.clientX,event.clientY);
+    else setMiniZoom(next,event.clientX,event.clientY);
   },{passive:false});
   miniViewport.addEventListener('gestureend',()=>{gestureZoom=null;});
 }
@@ -4129,7 +4134,8 @@ function zoomTelemetryView(factor,clientX,clientY){
   const py=Number.isFinite(clientY)?clientY-bounds.top:bounds.height/2;
   const oldK=telemetrySim.view.k;
   const minK=Math.max(0.18,(telemetrySim.fitK||1)*0.6);
-  const maxK=Math.max(2.5,(telemetrySim.fitK||1)*MINI_MAX_ZOOM);
+  // applyTelemetryViewBox draws at most 4. A larger scale here would move the place under the pointer.
+  const maxK=Math.min(4,Math.max(2.5,(telemetrySim.fitK||1)*MINI_MAX_ZOOM));
   const nextK=Math.max(minK,Math.min(maxK,oldK*factor));
   if(Math.abs(nextK-oldK)<1e-4)return;
   const wx=telemetrySim.view.vx+px/oldK;
