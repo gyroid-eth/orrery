@@ -289,6 +289,8 @@ def _codex_queued_prompt(above):
     rows = [row.rstrip(' ') for row in above]
     while rows and not rows[-1]:
         rows.pop()
+    if rows and BORDER.fullmatch(rows[-1]):
+        rows.pop()
     if not rows or rows[-1] not in hints or header not in rows:
         return None
     start = len(rows) - 1 - rows[::-1].index(header)
@@ -313,11 +315,16 @@ def queued_prompt(editor, above, tail):
     rows = [row.strip() for row in above if row.strip()]
     if editor == 'agy':
         hint = ' (alt+m to send immediately)'
-        if rows and BORDER.fullmatch(rows[-1]):
+        framed = rows and BORDER.fullmatch(rows[-1])
+        if framed:
             rows.pop()
+        # 1.6.4 shows the Alt+M hint on the item but only the mode below.
+        mode_footer = (framed and len(tail) >= 2 and BORDER.fullmatch(tail[0]) and AGY_MODE.match(tail[1]))
+        if len(rows) > 2 and rows[-2].startswith('└ Tip: '):
+            rows.pop(-2)
         if (len(rows) > 1 and AGY_SPINNER.fullmatch(rows[-2])
                 and rows[-1].startswith('▸ ') and rows[-1].endswith(hint)
-                and any(row.startswith(CLAUDE_QUEUE_HINT) for row in tail[1:])):
+                and (mode_footer or any(row.startswith(CLAUDE_QUEUE_HINT) for row in tail[1:]))):
             text = rows[-1][2:-len(hint)]
             if not text.endswith(('…', '...')):
                 return text
@@ -390,10 +397,11 @@ def steer_process(view, *, allow_unlinked_agy=False):
     root = observer.process(view.process, terminal=True, **process_kwargs)
     if not root or root['uid'] != os.getuid() or not root['tty'] or root['foreground'] <= 0:
         return None
-    executable = Path(root['executable']).name.lower()
+    image = _image_for_match(view.process, root['executable'])
+    executable = Path(image).name.lower()
     if root['group'] == root['foreground'] and (
             _steer_agy_process(root, allow_unlinked_agy=allow_unlinked) if native_agy else
-            _editor_process(view.editor, view.process, executable, root['executable'])):
+            _editor_process(view.editor, view.process, executable, image)):
         child = root
     else:
         # macOS ps can take longer than the editor's redraw interval. Linux
@@ -628,12 +636,26 @@ def _darwin_foreground_editors(root, editor, observer, *, allow_unlinked_agy=Fal
     return matches
 
 
-def _native_agy(path):
-    return Path(path).name.lower() in {'agy', 'agy.exe'}
+def _image_for_match(pid, path):
+    # Linux appends this marker to /proc/PID/exe. Don't trust a literal
+    # filename ending in it, or change the raw path used for revalidation.
+    if sys.platform == 'linux' and path.endswith(' (deleted)'):
+        try:
+            if os.stat(f'/proc/{pid}/exe').st_nlink == 0:
+                return path.removesuffix(' (deleted)')
+        except OSError:
+            pass
+    return path
+
+
+def _native_agy(path, comm=''):
+    name = Path(path).name.lower()
+    return (name in {'agy', 'agy.exe'}
+            or (comm == 'agy' and re.fullmatch(r'agy\.[0-9]+\.old', name) is not None))
 
 
 def _steer_agy_process(entry, *, allow_unlinked_agy=False):
-    if _native_agy(entry['executable']):
+    if _native_agy(_image_for_match(entry['pid'], entry['executable']), entry.get('comm')):
         return True
     # After an in-place macOS binary update, proc_pidpath returns ENOENT
     # (executable == ''). Allow steer only when explicitly opted in for Darwin
@@ -656,7 +678,7 @@ def _editor_process(editor, pid, executable, executable_path=''):
         return True
     if editor == 'agy' and sys.platform == 'linux':
         try:
-            if os.readlink(f'/proc/{pid}/exe').endswith('/agy'):
+            if _image_for_match(pid, os.readlink(f'/proc/{pid}/exe')).endswith('/agy'):
                 return True
         except OSError:
             pass
@@ -669,7 +691,8 @@ def _editor_process(editor, pid, executable, executable_path=''):
         # A version-named binary is Claude only when the kernel path proves it
         # came from Claude's own versions directory. argv[0] is not proof:
         # this result decides whether keys go to the pane.
-        return _claude_version_path(executable_path or _process_executable(pid), executable)
+        image = executable_path or _image_for_match(pid, _process_executable(pid))
+        return _claude_version_path(image, executable)
     argv = _process_argv(pid)
     if editor == 'agy':
         if argv and argv[0].endswith('/agy'):
@@ -738,7 +761,7 @@ def _foreground_editors(pane_pid, editor, *, terminal=None, native_agy=False):
             continue
         # Steer requires native Antigravity. Classify each candidate using
         # proc_pidpath on macOS or /proc/<pid>/exe on Linux and WSL.
-        is_editor = (_native_agy(_process_executable(pid)) if native_agy else
+        is_editor = (_native_agy(_image_for_match(pid, _process_executable(pid)), executable) if native_agy else
                      _editor_process(editor, pid, executable))
         if is_editor and _editor_has_terminal_input(pid, tty):
             yield pid
@@ -1016,6 +1039,11 @@ def _codex_running(rows, lines, *, steer=False):
     # editor. Steer keeps its stricter, adjacent proof below.
     if not steer:
         return any(_codex_status(CODEX_STATUS_ROW, row.rstrip(), line) for row, line in zip(rows, lines))
+    # A proved queue separates the clock from the editor. Direct Steer
+    # remains blocked by the queue header in frame_fields.
+    if _codex_queued_prompt(rows):
+        start = max(i for i, row in enumerate(rows) if row.rstrip(' ') == '• Queued follow-up inputs')
+        rows, lines = rows[:start], lines[:start]
     rows = [(row.rstrip(), line) for row, line in zip(rows, lines)
             if row.strip() and not CODEX_USAGE_WARNING.fullmatch(row.rstrip())]
     if rows and BORDER.fullmatch(rows[-1][0]):

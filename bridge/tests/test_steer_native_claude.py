@@ -40,7 +40,7 @@ def launcher(monkeypatch):
     }
     def process(_, pid, terminal=False):
         if pid == EDITOR_PID:
-            return dict(info[pid], executable=state.editor_executable)
+            return dict(info[pid], executable=state.editor_executable, comm=state.editor_comm)
         return info.get(pid)
 
     monkeypatch.setattr(submission, '_process_columns',
@@ -51,6 +51,43 @@ def launcher(monkeypatch):
     monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda *_: True)
     monkeypatch.setattr(submission, '_process_executable', lambda pid: state.editor_executable)
     return state
+
+
+@pytest.mark.parametrize('platform', ['linux', 'darwin'])
+@pytest.mark.parametrize('name,comm,accepted', [
+    ('agy.123456789.old', 'agy', True),
+    ('agy.123456789.old', 'python', False),
+    ('agy.123.old.js', 'agy', False),
+    ('agy.x.old', 'agy', False),
+    ('agy.old', 'agy', False),
+])
+def test_updated_agy_behind_shell(monkeypatch, launcher, platform, name, comm, accepted):
+    monkeypatch.setattr(submission.sys, 'platform', platform)
+    launcher.editor_comm = comm
+    launcher.editor_executable = '/opt/bin/' + name
+    process = submission.steer_process(replace(launcher_view(), editor='agy'))
+    assert process == ((EDITOR_PID, 'editor-birth', 'shell-birth', launcher.editor_executable)
+                       if accepted else None)
+
+
+@pytest.mark.parametrize('editor,image,script', [
+    ('agy', '/bin/agy', ''),
+    ('claude', NATIVE_CLAUDE, ''),
+    ('codex', '/bin/codex', ''),
+    ('dsh', '/bin/node', '/bin/dsh'),
+    ('hermes', '/bin/python3.14', '/bin/hermes'),
+])
+def test_deleted_direct_editor_keeps_raw_identity(monkeypatch, editor, image, script):
+    monkeypatch.setattr(submission.sys, 'platform', 'linux')
+    path = image + ' (deleted)'
+    entry = dict(pid=SHELL_PID, uid=os.getuid(), tty=TTY, group=SHELL_PID,
+                 foreground=SHELL_PID, executable=path, birth='now')
+    monkeypatch.setattr(mobile_input.OSObserver, 'process', lambda *a, **kw: entry)
+    monkeypatch.setattr(submission, '_process_argv', lambda _: [image, script])
+    monkeypatch.setattr(submission, '_process_columns', lambda *_: '')
+    monkeypatch.setattr(submission, 'os', SimpleNamespace(getuid=os.getuid, stat=lambda _: SimpleNamespace(st_nlink=0)))
+    assert submission.steer_process(replace(launcher_view(), editor=editor)) == (
+        SHELL_PID, 'now', 'now', path)
 
 
 def test_version_named_claude_behind_the_launcher_shell_is_the_editor(launcher):

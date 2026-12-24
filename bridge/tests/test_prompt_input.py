@@ -2325,6 +2325,25 @@ def test_codex_0172_multiline_capture_cannot_prove_the_last_item(width):
     assert submission.queued_prompt('codex', rows[max(0, composer - 16):composer], []) is None
 
 
+def test_codex_queue_with_upper_rule_keeps_working_proof():
+    rows = ['• Working (2s • esc to interrupt)', '• Queued follow-up inputs',
+            '  ↳ First', '  ↳ Second', '    shift+← edit last queued message', '─' * 64]
+    assert submission.queued_prompt('codex', rows, []) == 'Second'
+    assert submission._codex_running(rows, rows, steer=True)
+    assert not submission._codex_running(rows[1:], rows[1:], steer=True)
+
+
+@pytest.mark.parametrize('tip', [[], ['└ Tip: Shortcut']])
+def test_agy_queue_with_mode_footer(tip):
+    rule = '─' * 64
+    tail = [rule, 'auto · Test · high']
+    rows = ['⣯ Working...', *tip, '▸ Check this (alt+m to send immediately)', rule]
+    assert submission.queued_prompt('agy', rows, tail) == 'Check this'
+    assert submission.queued_prompt('agy', rows[:-1], tail) is None
+    assert submission.queued_prompt('agy', [*rows[:-2], '▸ First', *rows[-2:]], tail) is None
+    assert submission.queued_prompt('agy', rows, [rule, 'Unrelated']) is None
+
+
 def test_codex_queue_can_prove_single_line_after_multiline_item():
     rows = ['• Queued follow-up inputs', '  ↳ First line', '    Second line',
             '  ↳ Check this', '    shift+← edit last queued message', '']
