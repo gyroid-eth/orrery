@@ -382,7 +382,7 @@ Terminalだけを戻す場合は共有設定を`false`にするか項目を除�
 
 Reader の見出しの下の 1 行に、model の表示名・harness・effort の目盛りが出ます。押すと、model id・context の使用量・Computer use と Browser use の今の値を開きます。この行を長押しすると model id をコピーします。
 
-**モデルやプロバイダーの途中切替**: **Send from phone** が有効なとき、詳細シート内のモデル名（`›`、`Switch model`）または利用枠上限時に出る `Usage limit reached` の横の **`Switch model`** から、New agent と同じ一覧で別のモデル・プロバイダーを選べます。選ぶと入力欄の上に **`Next`** の予告行（渡るメッセージ数や **`No approval prompts`**・**`No sandbox`** などの変化）が出て、次の送信で切り替わります（`↩`〔`Keep <元のモデル>`〕で取り消し可。空のまま送ると止まった所から再開、作業中に送ると返答終了後に切り替え。スマホ実機での切り替え動作はまだ確かめていません）。詳しくは [モデルやプロバイダーを途中で替える](usage.md#モデルやプロバイダーを途中で替える) を参照してください。
+**モデルやプロバイダーの途中切替**: **Send from phone** が有効なとき、詳細シート内のモデル名（`›`、`Switch model`）や利用枠上限時の **`Switch model`** から別モデルへ切り替えられます（スマホ実機での切り替えは未確認）。手順と条件は [会話の途中でモデルやプロバイダーを替える（スマホ）](switch-model.md#スマホで替える) を参照してください。
 
 Reader の権限アイコンを押すと、会話を残したまま **Session controls** が開きます。**Send from phone** が有効なときに操作でき、Computer use と Browser use の現在値、デスクトップと同じ選択肢、**Unknown** の理由が表示されます。権限変更は確認後に同じ会話を再開し、**Restarting…** と結果を表示します。**Exit agent** も確認後に実行し、停止を確認できたか表示します。
 

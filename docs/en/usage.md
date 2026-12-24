@@ -309,12 +309,9 @@ You can raise or lower a running local agent’s reasoning effort mid-session wi
 
 ## Switch models and providers mid-conversation
 
-You can move a running agent to another model or provider (across Claude Code, Codex, Antigravity, dsh, and Hermes) while keeping the same name, parent, ORRERY Mail identity, and working folder. Both cockpit and Telemetry must be updated; persistent agents and agents without a verified conversation record cannot be switched.
+Move a running agent to another model or provider while keeping its name, parent, ORRERY Mail identity, and working folder. Open the picker from the header or detail-card model name—or **`Switch model`** on a usage limit—check the `Next` preview row, and send your next message to switch.
 
-- **Where to open it**: Click the model name in the conversation header (`Switch model`), the model name in an **Agents** or **Mini Graph** detail card, or **`Switch model`** next to `Usage limit reached` above the composer when quota runs out.
-- **Pick and review the preview**: The New agent model picker opens on the current provider, model, and effort. Pick a target and click **`Use`** to show a **`Next`** preview row above the composer listing how many messages will carry over (`All N messages go to …` or `Last N of M messages go to …`) and any changes (**`No approval prompts`**, **`No sandbox`**, `Releases N file reservation(s)`, or `Fewer tools`). Click the undo button (`Keep <current model>`) to cancel.
-- **Apply the switch**: Send your next message to switch (send empty to resume where the agent stopped, or send while it is working to queue `After this reply, …` until the turn finishes). While switching, the row shows `Switching to <model>, 0:00`; if launching fails, ORRERY reopens the original conversation and restores your draft.
-- **What carries over**: Switching models inside the same harness keeps the full conversation when it fits in the new context window; otherwise ORRERY passes the first message and newest turns that fit, masking key-like strings as `[hidden]`. Reader still scrolls back into turns from before the switch. For CLI usage (`agentstack-resume --provider`) and full API details, see [Continue on another provider (Telemetry API)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#continue-on-another-provider).
+See [Switch models and providers mid-conversation](switch-model.md) for step-by-step instructions, what carries over, and which agents cannot switch.
 
 ## Terminal
 

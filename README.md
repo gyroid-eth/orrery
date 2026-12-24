@@ -179,7 +179,7 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても、Mac でも Windows でも、会話の途中から画面操作・ブラウザー権限・reasoning effort を同じ操作で切り替えられます。調査やコード読解は権限 `Off` のまま進め、UI 確認や操作が必要な場面だけ `View` / `Control` やブラウザーを渡して終わったら戻せます。
 
 - **5 つのハーネスすべてで画面操作とブラウザーを途中切替（自動再起動で文脈を保持）**: エージェントの詳細から **Computer use**（`Off` / `View` / `Control`）と **Browser** を切り替えられます。自動で再起動され、検証済みの会話履歴を保ったまま戻ります（常駐ボットや Codex App など一部経路、および WSL2 上の Claude Code での ego lite 再開を除く）。
-- **[モデルやプロバイダーの途中切替](docs/usage.md#モデルやプロバイダーを途中で替える)**: 名前・親・ORRERY Mail・作業フォルダーを保ったまま、会話の上部や詳細カードのモデル名、または利用枠上限の `Switch model` から別モデル・別プロバイダーへ切り替えられます（同じハーネス内で収まれば会話全体を残し、別ハーネスでは抜粋して引き継ぎます）。
+- **[モデルやプロバイダーの途中切替](docs/switch-model.md)**: 名前・親・ORRERY Mail・作業フォルダーを保ったまま、会話の上部や詳細カードのモデル名、または利用枠上限の `Switch model` から別モデル・別プロバイダーへ切り替えられます（同じハーネス・同じプロバイダーで収まれば会話全体を残し、それ以外は抜粋して引き継ぎます）。
 - **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)（止めずにその場で切替）**: 簡単な確認は軽く、難所だけ深く考えたいときに、**エージェントを止めず（再起動なし）**に effort を上げ下げできます（Claude Code・Codex・Antigravity・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
 - **用途で選べる 3 種類のブラウザー**: Cookie を引き継がない一時プロファイルの **Temporary**（Chrome・Chromium・Brave・Edge・Vivaldi）、普段のブラウザーにつなぐ **My Browser**（macOS も Windows も Chrome・Brave・Edge）、エージェント専用の **ego lite** から選べます。Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser で使うブラウザー（Chrome・Brave・Edge）は Windows 側に入れます（Temporary のみ WSL2 側）。
 
@@ -211,7 +211,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 エージェント同士が連携して長く自律的に働く間、ORRERY の画面を見ていないこともよくあります。これまでは人間の側から「今どうなってる？」と聞きに行く必要がありました。付箋なら判断が要るときにエージェント側から届き、返すか `×` で閉じるまで消えません。離席や外出から戻ったときや、朝起きたときに判断待ちが並んで見渡せ、まとめて片づけられます。別の作業中も入力を奪わず前面に出て気づかせてくれるため、その場のやり取りにも使え、**Mac** でも **Windows** でも利用できます。[デモを見る](docs/images/guides/desktop-stickers.gif)
 
 - **返すまで消えずに待つ**: 付箋はほかのアプリの前面を奪わず、時間切れやスリープ、画面・操作スペースの切り替えでは消えません。顔をドラッグして並べ替えたり切り離してまとめたりでき、見出し右端のボタンで画面端の件数バッジに畳めます（バッジ自体も好きな場所へドラッグでき、押せば元の位置と下書きが戻ります）。畳んだり `×` で閉じたりしても、回答や承認にはなりません（承認は Reader で行います）。
-- **都合のよい時にその場で返す**: 戻ったときに付箋を開いて入力し、Mac は `⌘Return`、Windows は `Ctrl+Enter`（または送信ボタン。日本語入力の確定の Enter では送られません）で元のエージェントへ直接送れます。選択肢（`Pick one:` / `Pick any:`）ボタンやワンタップの **OK** にも対応し、ORRERY で担当のタブを閉じていても、画面共有時に名前や本文を隠す **Demo モード**のままでも返信できます。Mac ではクリップからファイル添付もできます（Windows の付箋では添付は無効）。以前の Mail をお使いの場合、返信（Mac では添付も）には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
+- **都合のよい時にその場で返す**: 戻ったときに付箋を開いて入力し、`Return` / `Enter`（または送信ボタン。日本語入力の確定の Enter では送られません）で元のエージェントへ直接送れます。選択肢（`Pick one:` / `Pick any:`）ボタンやワンタップの **OK** にも対応し、ORRERY で担当のタブを閉じていても、画面共有時に名前や本文を隠す **Demo モード**のままでも返信できます。Mac ではクリップからファイル添付もできます（Windows の付箋では添付は無効）。以前の Mail をお使いの場合、返信（Mac では添付も）には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
 - **こちらからの質問も付箋で受け取る**: ORRERY の入力欄で `/sticker`（Codex は `$sticker`）を選び、質問を続けます。結論が付箋に届き、詳しい回答は会話に残ります。
 
 Windows では、Windows 版 ORRERY アプリが起動していて送り主を確かめられた場合だけ付箋が出ます（起動していないときは通常の通知になります）。[Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) で別のコンピューターから届く付箋にも、Mac と Windows でその場で返信でき、添付の画像や文書も開けます（[添付を開ける条件](docs/computer-use.md#判断待ちの質問を付箋にまとめる)）。

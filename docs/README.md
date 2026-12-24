@@ -34,7 +34,7 @@
 | 複数 agent の同時編集による衝突を防ぐ（File Reservations） | [ファイル予約（File Reservations）](file-reservations.md) |
 | Reader で会話・表・参照ファイルを読みやすく見る | [Reader で作業と参照ファイルを見る](read-a-file.md) |
 | 届いた ORRERY Mail を開いてやり取りを追う | [届いた ORRERY Mail を読む](read-mail.md) |
-| Mini Graph で権限・Effort・モデルを切り替え、会話を保って続ける | [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md) · [Effort を途中で変える](usage.md#effort-を途中で変える) · [モデルやプロバイダーを途中で替える](usage.md#モデルやプロバイダーを途中で替える) |
+| Mini Graph で権限・Effort・モデルを切り替え、会話を保って続ける | [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md) · [Effort を途中で変える](usage.md#effort-を途中で変える) · [会話の途中でモデルやプロバイダーを替える](switch-model.md) |
 | 過去の 5 ハーネスの会話を横断して探す | [過去の会話を探す `orrery-find`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.md#過去の会話を探す-orrery-find) |
 | 利用枠（5h / 7d）の残りとリセット時刻を見る | [利用枠の残りとリセット時刻を見る](check-usage.md) |
 | Telemetry の画面で状態・履歴・親子関係を調べる | [agent の親子関係をたどる](trace-agent-family.md) · [Telemetry の画面で状態と履歴を調べる](dashboard.md) |

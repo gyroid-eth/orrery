@@ -1,0 +1,73 @@
+# Switch models and providers mid-conversation
+
+[日本語](../switch-model.md) · [README](../../README.en.md) · [Documentation index](README.md) · [Usage](usage.md) · [Use ORRERY on a phone](mobile.md)
+
+Move a running agent to another model or provider (Claude Code, Codex, Antigravity, dsh, or Hermes) while keeping the same name, parent, ORRERY Mail identity, and working folder. Update both cockpit and Telemetry to use this feature.
+
+<!-- Switching GIF placeholder -->
+
+## Switch on Desktop (Cockpit)
+
+1. Open a running agent and click one of the following:
+   - The model name in the conversation header (`Switch model`)
+   - The model name in an **Agents** list or **Mini Graph** detail card
+   - **`Switch model`** next to `Usage limit reached` above the composer when quota runs out
+2. The New agent model picker opens on the current provider, model, and effort. Pick a target and click **`Use`**.
+3. A **`Next`** preview row appears above the composer showing how many messages will carry over (`All N messages go to …` or `Last N of M messages go to …`) and any changes to approvals, sandbox, or tools. Click the undo button (`Keep <current model>`) to cancel.
+4. Send your next message to switch (send empty to continue from where the agent stopped). While switching, the row shows `Switching to <model>, 0:00`<!-- Typical duration to be added after tuning -->.
+
+## Switch on your phone
+
+Requires **Phone access** and **Send from phone** in Cockpit **Settings → Phone** (switching on a physical phone has not yet been confirmed).
+
+1. Open a running agent in the phone Reader and tap the model line under the heading to open the detail sheet.
+2. Tap the model button (`›`, `Switch model`)—or tap **`Switch model`** next to `Usage limit reached` above the composer when quota runs out.
+3. Choose the target model and effort to display the **`Next`** preview row above the composer (tap `↩` [`Keep <current model>`] to cancel).
+4. Send your next message to switch (send empty to continue from where it stopped).
+
+## Common situations
+
+- **When usage limits are reached**: `Usage limit reached` and **`Switch model`** appear above the composer. You can switch directly to another model or provider without exiting first (switching from an agent that hit a live usage limit has not yet been confirmed).
+- **Sending while the agent is replying**: If you send while the `Next` preview is active and the agent is busy, the row changes to `After this reply, …`. ORRERY lets the current reply finish without interrupting it and switches automatically afterward. Clicking `Keep <current model>` before the switch starts puts your message back in the draft.
+- **If the switch fails**: If launching the new model fails, or the agent closes right after opening, ORRERY leaves the earlier record untouched, reopens the original conversation, and keeps your text. If it cannot reopen, it asks you to Resume. If it says your message may not have arrived, check the conversation before sending again. If the page reloads mid-switch, your draft returns too. Check the terminal or Reader before sending again to avoid duplicates.
+- **Demo mode**: Demo hides configured words on screen only. Switching works the same way while Demo is on.
+
+## What carries over and what does not
+
+| Item | Same harness and provider, another model | Anything else |
+| --- | --- | --- |
+| **Name, parent, Mail, working folder** | Preserved | Preserved |
+| **Conversation text** | Full conversation kept if it fits within 80% of the new model's context window | Excerpt of the first message and newest turns, up to 20% of the new window (90 KB at most; key-like strings masked as `[hidden]`; inspect older turns with `orrery-find --agent <name>`) |
+| **Reader history** | Continuous | Reader still scrolls back into turns from before the switch |
+| **Reasoning effort** | Chosen effort carried over | Opens with the selected effort (or the new model's default) |
+| **Tool outputs** | Part of the resumed session | Not included in excerpts (the new model re-reads files or other Mail it needs), except the first Mail (task) from the agent's parent, which is carried over unless it is too long |
+| **Launch tools (screen / browser)** | Kept | Tools unsupported on the target are dropped (`Fewer tools` shown in preview) |
+| **File reservations** | Active reservations are released (`Releases N file reservation(s)` shown in preview) | Same |
+| **Mail arriving during the switch** | Delivered by normal notification | Unread Mail count is noted to the new model so it can call `fetch_inbox` |
+
+## Approval/sandbox warnings and ineligible agents
+
+### What changes appear in the preview row
+
+When protections change on the target model, the preview row after **`Use`** flags them explicitly:
+
+| Preview badge | Meaning |
+| --- | --- |
+| **`No approval prompts`** | The target acts without asking you first (for Claude Code, whether it prompts depends on that computer's Claude Code settings) |
+| **`No sandbox`** | The target can reach files outside its working folder |
+| `Releases N file reservation(s)` | N held file reservations will be released |
+| `Fewer tools` | Some tools attached to the original launch are unavailable on the target |
+
+Switching an agent that had approvals or a sandbox onto `dsh` automatically launches `dsh` in Workspace mode (`workspace-write`). If the agent's state or the list of changes differs by the time you send, ORRERY stops without closing the agent and asks you to check again.
+
+### Agents that cannot be switched
+
+| Agent | Behavior |
+| --- | --- |
+| **Stopped agents** | Not eligible for mid-conversation switch. Use `agentstack-resume <name> --model <model>` to resume on another model |
+| **Persistent agents (`persistent`) & terminal-less agents** | Cannot switch (including external Hermes gateways outside `tmux`) |
+| **Agents without a verified record or Mail registration** | Cannot switch (refused with `No verified conversation` or similar) |
+| **Agents with another action in progress** | Wait until start, restart, exit, or another switch finishes |
+| **Agents on an offline paired computer** | Wait until the computer reconnects |
+
+For CLI usage (`agentstack-resume <name> --provider <provider> --model <model>`, `--check-only`) and full API details, see [Continue on another provider (Telemetry API)](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#continue-on-another-provider).
