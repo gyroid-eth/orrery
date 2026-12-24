@@ -188,6 +188,9 @@
     for(const type of ['pointerdown','mousedown'])button.addEventListener(type,event=>event.preventDefault(),{signal});
     button.addEventListener('click',event=>{
       event.stopPropagation();
+      // The press can come before the frame that reads the end of the selection.
+      // A press that cleared the selection still quotes the passage read before it.
+      if(root.getSelection()?.isCollapsed===false){root.cancelAnimationFrame(frame);inspect();}
       if(selected&&canReply())reply(selected,()=>{root.getSelection()?.removeAllRanges();hide();});
     },{signal});
     root.document.addEventListener('selectionchange',plan,{signal});
