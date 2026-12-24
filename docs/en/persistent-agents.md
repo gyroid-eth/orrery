@@ -306,6 +306,25 @@ Per-message progress is persisted in `headless-mail-replies.sqlite3` inside `sta
 
 The dashboard API returns display carrier `surface` and profile `interaction` separately and labels headless rows `BRIDGE · HEADLESS`. Liveness matches the runtime manifest's PID along with the launched `AGENTSTACK_PERSISTENT_PROFILE` and `AGENTSTACK_PERSISTENT_RUNTIME_MANIFEST` paths. A bridge found in the foreground pane's process tree of the identically named tmux session shows ONLINE; a bridge without a matching pane also shows ONLINE when its Mail registration ID matches (without OPEN or EXIT). Kill and retirement of a verified bridge are refused; tmux protection applies to the foreground pane, so a bridge in a background pane is not protected from session Kill.
 
+## Show a Hermes gateway that runs outside tmux
+
+A Hermes gateway that runs in another window, as a service, or on Windows outside WSL can still appear as one agent in the roster and the Planetarium. Add its Mail name, already registered as `hermes`, and its `HERMES_HOME` to `~/.agentstack/hermes-gateways.json`.
+
+```json
+{"BlueLake": "/path/to/hermes-home"}
+```
+
+Telemetry only reads `gateway_state.json` every 30 seconds. It writes nothing to `HERMES_HOME`, and never reads `.env`, keys or conversations. Changes to the settings need no restart.
+
+| Status | Meaning |
+|---|---|
+| Waiting / Working | The gateway is running. It is Working while it prepares a reply |
+| Stalled | The gateway is running, but a connection such as Telegram is down. The reason names the connection and its state |
+| Offline | The gateway stopped, or has not updated its state for 3 minutes |
+| Status unknown | The state file cannot be read |
+
+There is no terminal, so input, Exit, model switching and interrupting are not offered. The conversation is not shown either.
+
 ## Restarting
 
 Manual enrollment happens once during initial migration or explicit recovery. During an ordinary machine or bot restart, do not call `claim` or `recover`; start the wrapper and let it validate the saved credential.

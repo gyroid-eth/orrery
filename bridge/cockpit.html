@@ -6930,13 +6930,13 @@ function showOfflineHint(name){
   clearTimeout(tile._offlineTimer);
   tile._offlineTimer=setTimeout(()=>tile.classList.remove('offline-hint'),900);
 }
-/* Agents whose runtime lives outside tmux (Codex App) are observable in
+/* Agents whose runtime lives outside tmux (Codex App, a gateway) are observable in
    telemetry but can never be attached to.  Read that from the agent record
    rather than from tmux's silence, which cannot tell "not yet" from "never". */
 function agentHasNoTerminal(name){
   const rec=(Array.isArray(currentAgents)?currentAgents:[]).find(a=>a&&a.name===name);
   if(!rec)return false;
-  return /^codex-app/.test(String(rec.cmd||''));
+  return /^codex-app/.test(String(rec.cmd||''))||rec.terminal===false&&!availableSessions.has(name);
 }
 function stickerDestinationAvailable(name){
   return typeof name==='string'&&/^[A-Za-z0-9_-]{1,32}$/.test(name)&&!remoteTabs.has(name)&&
@@ -7092,7 +7092,7 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
     scrBadge.title=scrBadge.ariaLabel='no terminal';
     paintPaneHeading(scrName.closest('.pane-heading'),name,'no terminal');
     stageEmpty.innerHTML=
-      '<b>'+esc(name)+'</b> runs in the Codex App —<br>there is no terminal to attach to.'+
+      '<b>'+esc(name)+'</b> runs '+(currentAgentNamed(name)?.terminal===false?'outside ORRERY':'in the Codex App')+' —<br>there is no terminal to attach to.'+
       '<br><span style="opacity:.6">visible in telemetry only</span>';
     // The composer keys off activeId, so sending is already refused here, but
     // leaving the old session in the target line still reads as a live aim at
@@ -11215,7 +11215,7 @@ function paintTile(el,a){
   el.classList.toggle('stalled',a.running&&a.act_state==='stalled');
   el.classList.toggle('sel',a.name===selectedAgent);
   const label=action?`${action} ${OrreryDemo.mask(a.name)}…`:'';
-  const status=label||starting||(!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
+  const status=label||starting||(a.running===null?'Status unknown':!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
   const stall=el.querySelector('.roster-stall');
   setHidden(stall,!(a.running&&a.act_state==='stalled'));
   setTitle(stall,a.stall_reason||'Stalled');
@@ -12194,7 +12194,7 @@ function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=fals
     // gone and must fall out of the live list.
     const retired=agent.retired===true||agent.state==='retired'||
       agent.category==='retired'||agent.category==='gone';
-    if(agent.running===null&&!retired){
+    if(agent.running===null&&agent.terminal!==false&&!retired){
       if(previous)next.push(carry(previous));
       continue;
     }
