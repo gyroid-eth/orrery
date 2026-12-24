@@ -12,6 +12,7 @@ Run from bridge/: ``python -m pytest tests/test_phone_settings_view.py``.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -59,7 +60,7 @@ global.fetch=async(_,init)=>{
 };
 const tick=()=>new Promise(r=>setTimeout(r,5));
 global.navigator={clipboard:{writeText(){}}};
-require(SCRIPT);
+require(SCRIPT.replace('phone_settings','phone_qr'));require(SCRIPT);
 (async()=>{
   await window.OrreryPhoneSettings.refresh();
   const missing=[];
@@ -78,6 +79,7 @@ require(SCRIPT);
   const order=root.all().map(n=>n.id||(n.className==='phone-note'?'note':'')).filter(Boolean);
   const note=root.all().find(n=>n.className==='phone-note');
   console.log(JSON.stringify({missing,badge:byId.phoneBadge.textContent,text:root.textContent,fields:root.values(),inputs,
+    code:root.all().filter(n=>n.className==='phone-qr').map(n=>n.src).join(),
     order,note:note?note.textContent:null,events:EVENTS,puts:PUTS,reloads:global.RELOADS||[]}));
 })();
 """
@@ -343,3 +345,32 @@ def test_desktop_history_is_on_unless_this_browser_chose_off(stored, expected):
     value = json.loads(done.stdout)
     assert value["on"] is expected
     assert value["stored"] == ("1" if stored is None else stored)
+
+
+def test_the_android_code_holds_the_address_and_needs_a_finished_setup():
+    view = draw(state())
+    assert "tap Scan code" in view["text"]
+    assert view["code"].startswith("data:image/svg+xml,") and "http" not in view["code"].replace("http%3A%2F%2Fwww.w3.org", "")
+    for unfinished in (state(settings={"policy_reviewed_at": None}), state(settings={"access": False}),
+                       state(settings={"owner_login": "", "public_origin": ""}), state(tailscale={"serve": "missing"}), state(relay={"job": "absent", "manual": True})):
+        assert draw(unfinished)["code"] == ""
+
+
+def test_demo_mode_covers_the_android_code_until_it_is_asked_for():
+    covered = draw(state(), demo=True)
+    assert covered["code"] == "" and "Show code" in covered["text"]
+    assert draw(state(), demo=True, steps=("Show code",))["code"] == draw(state())["code"]
+    assert draw(state(), demo=True, steps=("Show code", "@open"))["code"] == ""
+
+
+@pytest.mark.parametrize("text,digest", [
+    ("https://my-computer.example.ts.net:9443", "40296bc05adf471e"),
+    ("https://" + "a" * 63 + ".tail-example.ts.net:9443", "39daea0d7d9fe3f0"),
+    ("a" * 107, None),
+])
+def test_the_code_is_the_one_that_readers_read(text, digest):
+    # Each was read back with OpenCV when it was recorded.
+    script = "require(process.argv[1]);const m=OrreryPhoneQr.matrix(process.argv[2]);console.log(m&&m.map(r=>r.map(Number).join('')).join())"
+    done = subprocess.run([NODE, "-e", script, str(ROOT / "phone_qr.js"), text], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert (done.stdout.strip() == "null") if digest is None else hashlib.sha256(done.stdout.strip().encode()).hexdigest()[:16] == digest

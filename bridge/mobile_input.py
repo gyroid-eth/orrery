@@ -776,10 +776,10 @@ class InputCoordinator:
                 deadline=time.monotonic()+3
                 proof=await self._read(row,deadline)
                 previous=row['proof']
-                if sized and previous is not None:
-                    # A viewer that sends its size changes the grid itself;
-                    # the pane, its process and the session must still match.
-                    previous=dict(previous,height=proof['height'],width=proof['width'])
+                if previous is not None:
+                    # A resize alone does not retire the choice. The pane, its
+                    # process and the session must still match.
+                    previous=dict(previous,**{k:proof[k] for k in ('height','width') if k in proof})
                 if (not self.enabled or self.clock()>=row['expires'] or self.choices.get(key) is not row
                         or previous is not None and previous!=proof):raise InputRefused('input_target_changed')
                 target=dict(row['target'],revision=revision(proof))
@@ -809,7 +809,7 @@ class InputCoordinator:
                         if want_history:fields_['history']=bool((history_size or 0)>0)
                         if sized:fields_['alternate']=bool(alternate)
                         value=self._reply(**fields_)
-                        row['question']=None
+                        shown,row['question']=row.get('question'),None
                         if self.approval_for and (question_candidate(text) or dsh_approval_candidate(text)):
                             owner=row.setdefault('question_owner',object())
                             refreshed = row['question_refresh'] = asyncio.Event()
@@ -818,6 +818,9 @@ class InputCoordinator:
                             finally:
                                 row.pop('question_refresh', None)
                                 refreshed.set()
+                            if (question.get('state') in ('terminal','unavailable') and not question.get('kind')
+                                    and shown and shown['kind']=='question' and not shown.get('half')):
+                                question=dict(shown,half=True)  # Half drawn: keep it once. Sending reads the live screen.
                             if question.get('state')=='ready' and question.get('kind')=='question':
                                 row['question']=question
                                 value['question']={k:question[k] for k in
@@ -1062,6 +1065,8 @@ class InputCoordinator:
             if outcome not in {'accepted','refused','drafted','unknown'}:
                 outcome='unknown'
             reason=None if outcome=='accepted' else diagnostics.get('reason') or 'terminal-unavailable'
+            if mode=='steer' and outcome=='refused' and reason=='steer-unavailable' and diagnostics.get('detail')=='turn-ended':
+                reason='steer-turn-ended'
         except InputRefused as error:
             outcome='unknown' if claimed else 'refused'
             reason=str(error)

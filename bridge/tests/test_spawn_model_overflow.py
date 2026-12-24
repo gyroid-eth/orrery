@@ -71,6 +71,7 @@ BLOCKS = (
     r"function resolveSpawnEffort\(levels,value,fallback\)\{.*?\n\}\n",
     r"function spawnExplicitEffortMissing\(provider,model\)\{.*?\n\}\n",
     r"function effectiveSpawnEffort\(provider,model\)\{.*?\n\}\n",
+    r"function switchEffort\(model\)\{.*?\n\}\n",
     r"function renderEfforts\(p\)\{.*?\n\}\n",
 )
 
@@ -91,7 +92,7 @@ let effortOptions={levels:[]};
 const EffortSlider={mount:(host,options)=>{
   effortOptions=options;host.replaceChildren();
 }};
-let selProvider='claude',selModel=null,selEffort=null,selHarness=null,spawnCatalog;
+let selProvider='claude',selModel=null,selEffort=null,selHarness=null,spawnCatalog,spawnSwitch=null;
 let spawnChooseAgain=false;
 function providerById(id){return spawnCatalog.providers.find(p=>p.id===id);}
 function names(el){return el.children.filter(c=>c.tag==='label')

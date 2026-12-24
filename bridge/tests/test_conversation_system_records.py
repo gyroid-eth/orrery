@@ -17,6 +17,25 @@ def test_harness_notification_has_a_compact_system_projection(tmp_path):
     assert 'generated-task' not in str(event) and 'generated-call' not in str(event)
 
 
+HAND_BACK = '<agent-message from="fixture">\n[Subagent hand-back]\nGenerated result\n</agent-message>'
+
+
+def test_peer_hand_back_never_enters_queue_or_history(tmp_path):
+    path = tmp_path / 'fixture.jsonl'
+    records = queued_records(HAND_BACK)
+    records[-1]['attachment'].update(commandMode='prompt', isMeta=True, origin={'kind': 'peer'})
+    path.write_bytes(line(claude('user', 'Start')))
+    for record in records:
+        with path.open('ab') as stream:
+            stream.write(line(record))
+        result = page(row(path, 'claude-code'))
+        assert not result.get('queue_events')
+        assert [e['text'] for e in result['events']] == ['Start']
+    with path.open('ab') as stream:
+        stream.write(line(claude('assistant', 'Done')))
+    assert [e['text'] for e in page(row(path, 'claude-code'))['events']] == ['Start', 'Done']
+
+
 def test_human_origin_wins_over_a_tag_and_plain_user_is_unchanged(tmp_path):
     path = tmp_path / 'fixture.jsonl'
     path.write_bytes(line(claude('user', NOTICE, origin={'kind': 'human'})) + line(claude('user', '**literal**')))
@@ -70,7 +89,7 @@ def test_failed_notice_and_human_literals_while_working(tmp_path):
     result = page(row(path, 'claude-code'))
     for item in result['events'] + result['queue_events']:
         assert item['task_failed'] and item['text'] == 'Background task failed · check'
-    for text in ('Continue please', '<task-notification> is a tag', NOTICE):
+    for text in ('Continue please', '<task-notification> is a tag', NOTICE, HAND_BACK):
         records = queued_records(text, human=True)
         for record in records[:2]:
             record['origin'] = dict(kind='human')
@@ -81,4 +100,15 @@ def test_failed_notice_and_human_literals_while_working(tmp_path):
         assert enqueue['kind'] == 'queue_enqueue'
         assert receipt['role'] == event['role'] == 'user'
         assert receipt['text'] == event['text'] == text
+        assert receipt['queue_delivery'] == event['queue_delivery']
+
+
+def test_unmarked_queue_keeps_questions_about_hand_backs(tmp_path):
+    path = tmp_path / 'fixture.jsonl'
+    for text in ('Explain ' + HAND_BACK, HAND_BACK + ' Why?', HAND_BACK.replace('[Subagent hand-back]', 'Example')):
+        path.write_bytes(line(claude('assistant', '')) + b''.join(map(line, queued_records(text, human=True))))
+        result = page(row(path, 'claude-code'))
+        enqueue, receipt = result['queue_events']
+        event, = result['events']
+        assert enqueue['text'] == receipt['text'] == event['text'] == text
         assert receipt['queue_delivery'] == event['queue_delivery']

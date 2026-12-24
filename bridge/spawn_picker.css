@@ -172,7 +172,7 @@ html[data-color-theme="light"] #spawnOverlay {
 }
 .spawn-search:focus-within {box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--amber) 60%,transparent)}
 #spawnForm .spawn-search input {width:100%;min-width:0;border:0;outline:0;background:none;color:var(--ink);font:inherit}
-#spawnModelSearchField {margin-top:8px}
+#spawnModelSearchField {margin-top:8px;flex:none}
 .spawn-segment {
   position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;
   padding:3px;background:var(--spawn-control-surface);border-radius:11px;
@@ -333,3 +333,16 @@ html[data-color-theme="light"] .spawn-brand.mono {filter:invert(.82) sepia(.2)}
   }
   #spawnForm .spawn-launcher {transform:none;transition:opacity .12s ease!important}
 }
+
+/* The model sheet alone, for an agent that is already running. */
+#spawnOverlay.spawn-switching {font-family:var(--rail-sans)}
+#spawnOverlay.spawn-switching::before {opacity:0}
+#spawnOverlay.spawn-switching .spawn-launcher {visibility:hidden}
+#spawnOverlay.spawn-switching .spawn-sheet {visibility:visible}
+#spawnOverlay.spawn-switching .effort-value {display:none}
+/* Use stays where it is when another provider has fewer rows. */
+#spawnOverlay.spawn-switching #spawnModelSheet .spawn-sheet-in {display:flex;flex-direction:column;box-sizing:border-box;height:min(440px,var(--spawn-sheet-height,60vh))}
+#spawnOverlay.spawn-switching .spawn-model-scroll {min-height:0}
+#spawnOverlay .effort-compact-word {flex:none;min-width:98px;font-size:12px;color:var(--ink-dim)}
+#spawnSwitchFoot {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:10px;font-size:12px;color:var(--ink-dim)}
+#spawnSwitchUse:not(:disabled) {color:var(--amber)}

@@ -13,7 +13,7 @@ import voice_files
 # before "|" has to come first and stays: エレン alone is a person's name.
 TERMS = {
     "UI": ["友愛", "祝い", "用意", "ユーエ"],
-    "LLM": ["lm", "エルエルム", "エルエレム", "エルエレムm", "ローカル|エレン"],
+    "LLM": ["lm", "エルエルム", "エルエレム", "エルエレムm", "ローカル|エレン", "ローカル|エレム"],
 }
 # Phrases where the ordinary word is certain. Whisper turned 友愛の精神 into
 # "UI の精神" in every test, so these are never sent for a second opinion.

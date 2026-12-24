@@ -403,6 +403,11 @@
       scheduleTailRelease(current);
       pinFollowingTail();
     }
+    let waitingForModel=false;
+    const loadWatch=root.OrreryModelLoad?.watch({
+      read:async()=>{const r=await fetch('/telemetry/model-load?name='+encodeURIComponent(agent),{cache:'no-store'});return r.ok?r.json():{supported:false};},
+      active:()=>waitingForModel&&opened&&presented&&!document.hidden,paint:()=>paintActivity(),
+    })||{load:null,kick(){},stop(){}};
     function paintActivity(current=getContext()||{},maintainPosition=true){
       if(opened&&events.size&&stepView?.needsSync(current)){
         // Regroup and repaint as one change: the state between them is never shown.
@@ -415,18 +420,23 @@
       if(process.hidden===compacting)process.hidden=!compacting;
       const phaseTime=compacting&&typeof current.reader_phase_elapsed==='string'?current.reader_phase_elapsed:'';
       if(processTime.textContent!==phaseTime)processTime.textContent=phaseTime;
-      const state=opened&&presented&&current.running===true&&['work','wait','ask','question','stalled'].includes(current.act_state)?
+      const state=opened&&presented&&current.running===true&&!current.switching&&['work','wait','ask','question','stalled'].includes(current.act_state)?
         (current.act_state==='ask'?'question':current.act_state):'';
-      const label=state==='work'?'Working':state==='wait'?'Idle':state==='stalled'?'Stalled':state?'Waiting for you':'';
-      const elapsed=state==='work'&&typeof current.work_disp==='string'?current.work_disp.trim():'';
+      let label=state==='work'?'Working':state==='wait'?'Idle':state==='stalled'?'Stalled':state?'Waiting for you':'';
+      let elapsed=state==='work'&&typeof current.work_disp==='string'?current.work_disp.trim():'';
       activityEl.classList.toggle('activity-paused',document.hidden||!presented||!opened);
       panel.classList.toggle('conversation-inactive',document.hidden||!presented||!opened);
       const hidden=!state||compacting||stepActivity||state==='work'&&Boolean(liveRow)||!events.size&&(!mode||last.failed)&&['work','wait'].includes(state);
       const speaking=state==='work'&&!hidden;
+      waitingForModel=speaking&&!current.isRemote&&current.localModel===true&&['dsh','hermes'].includes(current.program);
+      loadWatch.kick();
+      const load=loadWatch.load,mark=load?.mark,shownMark=workingByline.querySelector('.load-orbit');
+      if(load){label=root.OrreryModelLoad.label(load);elapsed=root.OrreryModelLoad.time(load);}
+      if(shownMark!==mark){shownMark?.remove();if(mark)workingByline.append(mark);}
       workingByline.hidden=!speaking;
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
       const nextTitle=(state==='stalled'?(current.stall_reason||'Stalled'):label)+(elapsed?' · '+elapsed:'');
-      const sameBody=activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:'');
+      const sameBody=activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:'')&&activityLabel.textContent===label;
       if(sameBody){
         if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
         return;
@@ -652,7 +662,7 @@
         button.disabled=true;
         await inspection;
         const status=await Promise.resolve().then(()=>item.queueAction('promote')).catch(()=>'unknown');
-        item.queueAction=null;renderSubmissions();
+        item.queueAction=null;item.queueHint=item.queueProved=false;renderSubmissions();
         document.dispatchEvent(new CustomEvent('oc:queued-prompt-promoted',{detail:status}));
       };
       row.querySelector('.conversation-byline').appendChild(button);
@@ -662,7 +672,14 @@
           inspection=Promise.resolve().then(()=>item.queueAction('queue-status')).catch(()=>'unknown');
           const status=await inspection;
           inspection=null;
-          if(button.isConnected&&!button.disabled)button.hidden=status!=='accepted';
+          if(button.isConnected&&!button.disabled){
+            button.hidden=status!=='accepted';
+            item.queueProved=!button.hidden;
+            item.queueHint=button.hidden;
+            const state=row.querySelector('.conversation-submission-state');
+            const text=item.queueHint?'Queued · check in Terminal':'Queued';
+            if(state&&['queued','awaiting'].includes(row.dataset.state)&&state.textContent!==text)state.textContent=text;
+          }
         }
         if(button.isConnected&&!button.disabled)setTimeout(inspect,2000);
       }
@@ -729,6 +746,8 @@
           paintQueueAction(row,item);
           if(!item.sending)showBroadcast(label,item.broadcastCount||0);
           const copy={mark:state==='sending'?'◌':state==='unmatched'?'ⓘ':'✓',state:item.sending?status:'Sent · '+status,recipient:' → '+item.name};
+          if((item.queueHint||item.queueProved)&&['queued','awaiting'].includes(state))
+            copy.state=item.queueHint?'Queued · check in Terminal':'Queued';
           for(const [part,value] of Object.entries(copy)){
             const span=label.querySelector('.conversation-submission-'+part);if(span.textContent!==value)span.textContent=value;
           }
@@ -781,7 +800,8 @@
       const [{receipt,text}]=matches;
       return {receipt,event:{...event,kind:'text',text,mail:[{...mail,body:body.slice(0,-text.length).trimEnd()}],queued_notice:undefined}};
     }
-    const lineText=text=>text.replace(/\r\n?/g,'\n');
+    // A send can end with an added space that the agent's record may keep.
+    const lineText=text=>text.replace(/\r\n?/g,'\n').replace(/ +(\n|$)/g,'$1');
     const distinctPlain=body=>body.replace(/\s/gu,'').length>=8;
     function coalescingText(event){
       if(event.role!=='user'||event.kind!=='text'||event.truncated||event.queued_notice||event.mail?.length
@@ -1242,6 +1262,23 @@
       for(const row of group.rows){if(!open)keepReaderFocus(row);row.hidden=!open;}
       restoreTables();scroll.scrollTop+=group.button.getBoundingClientRect().top-top;
       position();remember(true);
+    }
+    // Where the agent went on with another model: a line above the first message on the new one.
+    function markSwitches(){
+      eventsEl.querySelectorAll(':scope>.conversation-switched').forEach(line=>line.remove());
+      const list=[...events.values()],owner=event=>/^past\.([^.]+)\./.exec(event.id)?.[1]||'';
+      if(!list.some(owner))return;
+      const rows=new Map(rawRows().map(row=>[row.dataset.eventId,row]));
+      const model=(from,step)=>{
+        for(let at=from,own=owner(list[from]);list[at]&&owner(list[at])===own;at+=step)if(list[at].model)return list[at].model;
+        return '';
+      };
+      list.forEach((event,index)=>{
+        const row=rows.get(event.id);if(!row||!index||owner(list[index-1])===owner(event))return;
+        const from=model(index-1,-1),known=model(index,1),to=known||(owner(event)?'':(getContext()||{}).model);
+        if(!from||!to||!known&&to===from)return; // The list can still name the earlier model.
+        const line=document.createElement('div');line.className='conversation-switched';line.textContent=from+' → '+to;row.before(line);
+      });
     }
     function regroupTools(focused=toolGroups.find(group=>group.button===document.activeElement)){
       const rows=rawRows();
@@ -1762,6 +1799,10 @@
     // What the last answer said, for plan().
     const initialPoll={hold:false,slot:false,refused:false,rows:0,catchUp:false,failed:false,bindingId:null};
     let last={...initialPoll};
+    // While the agent changes its model, what it said stays on the screen until its new record can be shown below it.
+    let leftAt=-Infinity,carried=false,launch;
+    const leaving=()=>events.size>0&&performance.now()-leftAt<30000;
+    const carry=()=>{if(!carried||leaving())launch=(getContext()||{}).created;carried=true;before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;};
     // Load earlier gives way to the end of this pane's held poll and
     // releases other panes' held polls while the request runs.
     function cancelEarlier(){
@@ -1956,6 +1997,7 @@
       }
       return findReadingEvent(page.events,saved)?page:latest;
     }
+    const isPast=event=>event.id.startsWith('past.');
     function recoveryPrefix(previous,incoming){
       const replayed=new Map(incoming.map(event=>[recordKey(event),event.id]));
       // Keep the old pagination boundary only when the windows overlap at
@@ -1975,6 +2017,8 @@
     }
     async function load(direction='initial',op=null){
       if(!opened||!presented||!enabled||busy||!agent||paused&&direction==='newer'){endOp(op);return;}
+      if(carried)direction='initial';
+      if(direction!=='older'&&(getContext()||{}).switching){endOp(op);plan(pollMs);return;} // Nothing to read until it is open again.
       const token=generation,name=agent,started=Date.now();
       let pollAgain=true,reloadDelay=null;
       if(document.activeElement===retry)scroll.focus({preventScroll:true});
@@ -1994,10 +2038,24 @@
       }
       try{
         let savedPosition=null;
-        const scrollAt=lastUserScrollAt;
+        let scrollAt=lastUserScrollAt;
         if(direction==='initial')savedPosition=events.size?readingPosition():pendingPosition||storedReading();
         let {page,sequence}=await readConversationPage(name,options,direction,token);
         if(savedPosition&&token===generation)page=await readToPosition(name,page,savedPosition,options.signal,token);
+        if(carried&&token===generation){
+          if(page.has_older&&!page.events.some(event=>event.id?.startsWith('past.')))try{
+            const older=await readOlder(name,{signal:options.signal,before:page.before},token);
+            page={...page,events:[...older.events,...page.events],before:older.before,has_older:older.has_older};
+          }catch(error){if(error.name==='AbortError')throw error;} // Load earlier can still read it.
+          if(token===generation&&opened&&enabled){
+            savedPosition=readingPosition();scrollAt=lastUserScrollAt;carried=false;
+            clear({keepSubmissions:true});
+            // The new record counts its places from the start again.
+            observedIds.clear();matchedSubmissions.clear();broadcasted.clear();
+            for(const item of [...submissions,...sending.values()]){item.known.clear();item.uncertain.clear();}
+            for(const event of page.events)if(event.id?.startsWith('past.'))observedIds.add(recordKey(event));
+          }
+        }
         waiting.delete(holder);
         if(token!==generation||!opened||!enabled)return;
         const resynchronizing=invalidCursor!==null&&direction!=='older';
@@ -2074,8 +2132,10 @@
         const additions=incoming.filter(event=>!previousRecord(event));
         // Where each sending row is painted now: a new record above it moves it.
         const origins=new Map([...pendingEl.children].map(row=>[row,motion?.promptPosition(row)]));
-        const prefix=resynchronizing?((resyncClaude&&nativeFileId(invalidCursor)!==nativeFileId(page.after))?[]:recoveryPrefix(previousRows,incoming)):[];
-        const snapshot=resynchronizing?[...prefix,...incoming]:nativeSnapshot?incoming.slice(-200):null;
+        const prefix=resynchronizing?((resyncClaude&&nativeFileId(invalidCursor)!==nativeFileId(page.after))?[]:recoveryPrefix(previousRows.filter(event=>!isPast(event)),incoming)):[];
+        // Conversations from before a model switch stay above a record that was read again up to its start.
+        if(resynchronizing&&(prefix.length||page.has_older!==true||page.before?.startsWith('past.')))prefix.unshift(...previousRows.filter(isPast));
+        const snapshot=resynchronizing?[...prefix,...incoming]:nativeSnapshot?[...(direction==='initial'?incoming:previousRows).filter(isPast),...incoming.filter(event=>!isPast(event)).slice(-200)]:null;
         if(!nativeSnapshot&&direction==='newer'&&!atBottom){
           const count=resynchronizing?snapshot.length:events.size+additions.length-superseded.length;
           const replacedBytes=superseded.reduce((n,event)=>n+byteSize(event),0);
@@ -2236,6 +2296,7 @@
         }
         const trimmed=trim(direction!=='older');earlier.hidden=!hasOlder;
         if(!unchangedSnapshot)regroupTools(focusedGroup);
+        markSwitches();
         paintActivity(getContext()||{},false);
         updateReferenceCards();
         for(const key of tablePositions.keys())if(!events.has(JSON.parse(key)[0]))tablePositions.delete(key);
@@ -2283,18 +2344,21 @@
         // Last: hiding the Latest button above also removes the padding under the rows.
         for(const [row,flight] of landings)motion?.flyPrompt(row,flight,flight.remaining);
         if(direction!=='older')last.rows=added;
+        // After a model switch the page ends where the earlier conversation does. Keep it in view.
+        if(direction==='initial'&&/^past\.[^.]+\.$/.test(before||''))void loadEarlier();
         return true;
       }catch(error){
         waiting.delete(holder);
         if(token!==generation)return;
         holding=false;
-        if(error.name==='AbortError')return;
+        if(error.name==='AbortError'||(getContext()||{}).switching)return;
         if(direction!=='older')lastReplyPoll=null;
         if(automaticOpening&&READER_UNAVAILABLE.has(error.code)){
           close({focus:false});return;
         }
         last.failed=true;
-        if(error.code==='history_changed'){
+        if(error.code==='history_changed'&&(carried||leaving())){carry();reloadDelay=pollMs/4;}
+        else if(error.code==='history_changed'){
           // One short retry for a changed binding; repeated changes use the
           // normal poll interval instead of spinning on an unsettled session.
           clear();empty.textContent='New session';message('New session','New session',true);
@@ -2302,9 +2366,9 @@
           if(!sessionReloadAttempted){sessionReloadAttempted=true;reloadDelay=250;}
           position();
         }else{
-          pollAgain=error.code!=='record_too_large'&&!READER_UNAVAILABLE.has(error.code);
+          pollAgain=carried||error.code!=='record_too_large'&&!READER_UNAVAILABLE.has(error.code);
           retry.hidden=false;message(error.message,'Read failed');
-          if(BINDING_ERRORS.includes(error.code)){
+          if(BINDING_ERRORS.includes(error.code)&&!carried){
             // Never retain content from a stale, unbound or different native session.
             clear({keepSubmissions:error.code==='history_pending'});retry.hidden=false;empty.hidden=false;
             empty.textContent=error.message;
@@ -2331,13 +2395,19 @@
       for(const heading of panel.querySelectorAll('.conversation-speaker'))root.OrreryConversationSpeaker?.paint(heading,
         {name:agent,model:heading.dataset.recordedModel,harness:heading.dataset.harness,context:current,renderAvatar,configureAgentButton});
       if(screen.classList.contains('split-cell')&&!screen.classList.contains('focused'))motion?.finishRecorded();
-      if(name===agent&&key===contextKey){paintTail(current);return;}
+      if(name===agent&&current.switching)leftAt=performance.now();
+      if(name===agent&&(key===contextKey||current.switching&&events.size)){paintTail(current);return;}
       readContext(current);
     }
     function readContext(current,op=null){
       const key=fingerprint(current),sameBinding=key===contextKey,name=String(current.name||''),sameAgent=name===agent;
+      if(!sameBinding)loadWatch.stop();
+      // A slow record may take its time, but another launch under this name is another conversation.
+      const keep=sameAgent&&(leaving()?carried||!sameBinding:carried&&events.size>0&&current.created===launch);
       stop();last={...initialPoll};agent=name;contextKey=key;
-      clear({keepSubmissions:sameBinding,keepReading:sameAgent});boundContext={...current};
+      if(keep)carry();
+      else{carried=false;clear({keepSubmissions:sameBinding,keepReading:sameAgent});}
+      boundContext={...current};
       paintActivity(current);
       panel.setAttribute('aria-label',agent?'Reader for '+agent:'Reader');message('');
       if(!agent){empty.textContent='Select an agent pane to read its conversation.';message('No agent selected');endOp(op);return;}
@@ -2453,7 +2523,7 @@
           length:text.length,matchable:text.length<=65536,attachments:pending?.attachments,...presentation,
           known:pending?pending.known:new Set(observedIds),uncertain:new Set(),
           nextRead:pending?pending.nextRead:readSequence+1,queuedAt:pending?.queuedAt,withdrawn:pending?.withdrawn,
-          broadcastCount:detail.broadcastCount,queueAction:detail.queueAction});
+          broadcastCount:detail.broadcastCount,queueAction:detail.queueAction,queueHint:detail.queueHint});
         if(pending){
           let landings;
           changeTail(()=>{landings=reconcileSubmissions(receiptHistory(attempt),'newer',readSequence,observedIds);});
@@ -2465,6 +2535,7 @@
         screen.classList.add('conversation-just-submitted');clearTimeout(flashTimer);
         flashTimer=setTimeout(()=>{flashTimer=0;screen.classList.remove('conversation-just-submitted');},1800);
       }
+      if((carried||(getContext()||{}).switching)&&!nearBottom())return; // Sent when the switch began, and the person reads further up since.
       if(!presented){followPending=true;return;}
       preview?.close();
       // Finish the in-flight page first; an older page may trim the newest

@@ -69,7 +69,8 @@ from usage_probe import (
     provider_from_quota_payload,
 )
 from conversation_history import (HistoryUnavailable, UnchangedPolls, bound_agent, bound_signature, conversation_binding, open_reader)
-from conversation_mail import received as recorded_mail
+from conversation_readers import provider as provider_of
+import past_conversations
 from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path, media_signature, open_file
 from conversation_document_media import MEDIA_MIME, media_header_matches
 from conversation_markdown_images import IMAGE_EXT, may_have_image_targets
@@ -315,6 +316,7 @@ PROXY_ROUTES = {
     "/telemetry/messages": ("/api/messages-since", ("since", "limit")),
     "/telemetry/graph": ("/api/graph", ("all", "days", "spawn_only", "similarity")),
     SPAWN_CATALOG_ROUTE: ("/api/spawn-names", ()),
+    "/telemetry/model-load": ("/api/model-load", ("name",)),
     "/telemetry/connections": ("/api/connections", ()),
     "/telemetry/spawn-workspace": ("/api/spawn-workspace", ("provider", "dir")),
     "/telemetry/suggest-name": ("/api/suggest-name", ("scientist", "choices")),
@@ -334,6 +336,7 @@ PEER_RELAY_GET_TAILS = frozenset({
     "view/message",
     "view/history",
     "view/conversation",
+    "view/stickers",
     "view/conversation/preview",
     "view/conversation/document-media",
     "view/conversation/diff",
@@ -377,7 +380,7 @@ def peer_relay_timeout(method: str, tail: str) -> int:
         return 5
     return (
         PEER_RELAY_SPAWN_TIMEOUT_SECONDS
-        if method == "POST" and tail == "view/spawn"
+        if method == "POST" and tail in {"view/spawn", "view/terminal/session"}
         else PEER_RELAY_TIMEOUT_SECONDS
     )
 
@@ -3366,6 +3369,10 @@ async def conversation_same_session(name, cursor, polls, stats):
 
 async def conversation_full_read(request, name, query, cursor, limit, polls, stats, bound_row):
     """One dashboard-checked read: (reply body, no new content for this session)."""
+    if (query.get('before') or '').startswith('past.'):
+        row=await bound_row()
+        page=await asyncio.to_thread(past_conversations.older_page,row.get('past_conversations',[]),query['before'],limit)
+        return dict(page,events=[past_conversations.recorded(event) for event in page['events']],provider=provider_of(row)),False
     # A binding the dashboard confirmed after a read within REVALIDATE
     # seconds stands in for the check before this read. The check after the
     # read is never skipped, and nothing read is published before it passes;
@@ -3402,6 +3409,10 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
         provider=reader.provider
         stats['full_reads']+=1  # every read_page call, including one that fails
         result=await asyncio.to_thread(reader.read_page,before=query.get('before'),after=cursor,limit=limit)
+        if row.get('past_conversations') and cursor is None and result.get('has_older') and len(result['events'])<limit:
+            # Most records open with lines that are no message. Nothing older than those is an earlier message.
+            first=await asyncio.to_thread(reader.read_page,before=result['before'],limit=1)
+            result['has_older']=bool(first['events'] or first.get('queue_events') or first['has_older'])
         # Hermes: the digest of the very rows this page shows, from the same
         # scan (no second query; within the reader's SQLite time budget).
         fingerprint=reader.last_fingerprint if polls is not None else None
@@ -3441,8 +3452,9 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
     if polls is not None:
         polls.remember_row(name,current,inode,checked)
         polls.remember(name,current,result,signature,checked,digest,provider=provider,fingerprint=fingerprint)
-    for index,event in enumerate(result['events']):
-        event=recorded_mail(event);result['events'][index]=event
+    result['events']=[past_conversations.recorded(event) for event in result['events']]
+    if cursor is None and not result.get('has_older') and not result.get('limited') and current.get('past_conversations'):
+        result.update(has_older=True,before=f"past.{current['past_conversations'][-1]['id']}.")  # Held on another provider.
     empty=(cursor is not None and query.get('before') is None and not result['events'] and not result.get('queue_events')
            and not result.get('has_newer'))
     return dict(result,provider=provider),empty
@@ -5885,9 +5897,11 @@ async def reveal_path(request: web.Request) -> web.Response:
             status=409,
         )
     path = matches[0]
-    manager = "the browser" if regular_html(path) else FILE_MANAGER_NAMES.get(host_kind(), "the file manager")
+    # A sticker's button promises the folder, also for a page.
+    reveal = payload.get("reveal") is True
+    manager = "the browser" if not reveal and regular_html(path) else FILE_MANAGER_NAMES.get(host_kind(), "the file manager")
     try:
-        kind = await asyncio.to_thread(open_pane_path, path)
+        kind = await asyncio.to_thread(reveal_in_finder if reveal else open_pane_path, path)
     except RevealUnavailable as exc:
         # The cockpit shows `show` for the person to open by hand.
         return web.json_response(
@@ -7220,8 +7234,9 @@ class StickerBridge:
             "question": body["question"],
             "detail": body["detail"],
         }
-        if "created" in body:
-            event["created"] = body["created"]
+        for key in ("created", "file"):
+            if key in body:
+                event[key] = body[key]
         if metadata:
             # Keep both Int64 fields out of JavaScript's floating-point JSON decoder.
             event["sync"] = _canonical(metadata)
@@ -7283,6 +7298,16 @@ async def sticker_main_token(request: web.Request) -> web.Response:
     return web.json_response(bridge.mint_token())
 
 
+def _sticker_file(path) -> bool:
+    """The rule of `valid_file_path` in the app, which refuses the whole sticker over a path."""
+    if (not _sticker_plain(path, 1024) or not path.startswith("/")
+            or len(path.encode("utf-8", "surrogatepass")) > 1024
+            or any(0x7f <= ord(ch) < 0xa0 or 0xd800 <= ord(ch) < 0xe000 for ch in path)):
+        return False
+    parts = path.split("/")[1:]
+    return parts[0].lower() not in ("", "volumes", "network", "net") and not {".", ".."} & set(parts)
+
+
 async def sticker_display(request: web.Request) -> web.Response:
     bridge = request.app[STICKER_BRIDGE_KEY]
     if _sticker_browser_request(request) or not _sticker_loopback_peer(request):
@@ -7311,6 +7336,10 @@ async def sticker_display(request: web.Request) -> web.Response:
             if type(body["created"]) is not int or not 0 < body["created"] <= 253402300799:
                 return web.json_response({"status": "invalid"})
             fields.add("created")
+        if "file" in body:
+            if not _sticker_file(body["file"]):
+                return web.json_response({"status": "invalid"})
+            fields.add("file")
         if "sync" in body:
             if not _sync_metadata(body["sync"]):
                 return web.json_response({"status": "invalid"})
@@ -7388,7 +7417,7 @@ async def sticker_display(request: web.Request) -> web.Response:
             or any(ord(ch) < 32 or ord(ch) == 127 for ch in sender["instance"])):
         return web.json_response({"status": "invalid"})
     if "peer_label" in sender and (
-            sender["instance"]
+            sender["instance"] or "file" in body
             or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sender["name"])
             or not isinstance(sender["peer_label"], str)
             or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", sender["peer_label"])):
@@ -7661,16 +7690,16 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "tooltip.css",
     "cockpit_tour.css", "telemetry_light.css", "button_language.css",
     "button_language.js", "icons.js",
-    "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_settings.js", "settings_rail.js",
+    "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_qr.js", "phone_settings.js", "settings_rail.js",
     "protected_folders.js", "context_rotation.js",
     "machine_resources.js", "machine_resources.css",
     "theme_core.js", "theme_controller.js", "local_model_makers.js", "roster_descriptor.js", "roster_history.js", "roster_edit.js", "demo_mask.js",
     "demo_mode.js", "peer_fixture.js", "peer_agents.js", "orrery_view.js", "lineage_view.js", "mail_graph_effects.js", "mail_view.js", "goo_menu.js", "cockpit_tour.js",
-    "cockpit_full_tour.js", "telemetry_light.js", "prompt_spring.js", "exit_dust.js", "prompt_composer.js", "prompt_recipients.js", "prompt_attachments.js",
+    "cockpit_full_tour.js", "telemetry_light.js", "prompt_spring.js", "exit_dust.js", "prompt_composer.js", "model_switch.js", "prompt_recipients.js", "prompt_attachments.js",
     "tooltip.js", "vault_notes.js",
     "conversation_source.js", "conversation_view.js", "conversation_view.css", "conversation_preview.js", "conversation_reply.js",
     "conversation_motion.js",
-    "conversation_steps.js", "conversation_steps.css",
+    "conversation_steps.js", "conversation_steps.css", "model_load.js",
     "conversation_mail.js", "conversation_speaker.js", "conversation_terminal.js", "conversation_markdown.js", "conversation_document.js",
     "conversation_document_quote.js",
     "reader_approval.js", "reader_approval.css", "reader_activity.js",
@@ -7923,6 +7952,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/spawn-workspace", proxy_dashboard)
     app.router.add_get("/telemetry/suggest-name", proxy_dashboard)
     app.router.add_get("/telemetry/spawn-status", proxy_dashboard)
+    app.router.add_get("/telemetry/model-load", proxy_dashboard)
     app.router.add_get("/telemetry/peer-snapshot", proxy_dashboard)
     app.router.add_get("/telemetry/peer-style", proxy_peer_style)
     app.router.add_post("/telemetry/peer-style", proxy_peer_style)

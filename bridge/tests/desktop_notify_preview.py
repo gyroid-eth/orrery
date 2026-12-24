@@ -12,7 +12,7 @@ def preview_html(*, light=False, blocked=False):
     css = source.split('<style>', 1)[1].split('</style>', 1)[0]
     root = re.search(r':root\s*\{[^}]*\}', css)[0]
     card_css = '.agent-detail{' + css.split('  .agent-detail{', 1)[1].split('  /* ── terminal', 1)[0]
-    renderer = ('const AGENT_DETAIL_HARNESSES=' + source.split('const AGENT_DETAIL_HARNESSES=', 1)[1]
+    renderer = ('const switchableAgent=()=>null;const AGENT_DETAIL_HARNESSES=' + source.split('const AGENT_DETAIL_HARNESSES=', 1)[1]
                 .split('function positionAgentDetail(', 1)[0])
     escape = re.search(r'^function esc\(s\).*', source, re.MULTILINE)[0]
     core = (BRIDGE / 'theme_core.js').read_text()

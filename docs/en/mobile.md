@@ -14,7 +14,7 @@ The mobile reader is an English, dark-first (light/dark toggleable) interface ov
 | --- | --- |
 | **1. Prerequisites (once)** | Sign in to Tailscale on both your phone and computer with the same account, and enable **MagicDNS** and **HTTPS Certificates** on the Tailscale admin DNS page ([details](#before-you-start-you-once)) |
 | **2. Turn it on in Cockpit** | Turn **Demo mode** off once for initial setup → open **Settings → Phone**, toggle **Phone access**, check owner & address, and press **Confirm and turn on** → run `tailscale serve --https=9443 http://127.0.0.1:8781` and press **Check again** (on WSL2, see [WSL2 steps](#use-phone-access-on-wsl2)) → review in the Tailscale admin console who and which devices can reach `tcp:9443`, then press **I reviewed the policy** ([full steps](#turn-it-on-from-cockpit-settings)) |
-| **3. Open on your phone** | Open `https://<this computer's Tailscale name>:9443/` in your phone browser. Optionally [install on the home screen](#install-on-the-home-screen) or add [Android Chrome notifications](#phone-notifications-optional-android-chrome) |
+| **3. Open on your phone** | Open `https://<this computer's Tailscale name>:9443/` in your phone browser, or use the [Android app](android.md). Optionally [install on the home screen](#install-on-the-home-screen) or add [Android Chrome notifications](#phone-notifications-optional-android-chrome) |
 
 > Connects to legacy Telemetry (API 30 or later) on the same computer. To set up without Cockpit, jump to [Ask your agent to set it up](#ask-your-agent-to-set-it-up) or [Enable manually](#enable-manually). On Windows with WSL2, follow [Use Phone access on WSL2](#use-phone-access-on-wsl2).
 
@@ -152,9 +152,9 @@ Regenerate the committed icons from `dashboard/assets/orbit.svg` with `python3 s
 
 ## Phone notifications (optional, Android Chrome)
 
-Notifications are off by default. Complete Phone access's owner and policy review, then prepare the optional dependencies through the regular installer. Review `bash scripts/install.sh --with-mobile-push --dry-run`, then use `--with-mobile-push` for the same installation with its normal approval steps. Ordinary installation does not install these dependencies. Do not pip-install into production Python by hand.
+Notifications are off by default. Turning Phone access on in Settings downloads the notification parts (about 11 MB) in the background into their own Python. The phone job reconnects once when they are ready. If Phone access is already on, an ORRERY Telemetry update prepares them. While Phone access is off, neither installing nor updating downloads them.
 
-For an existing phone job, reapply its settings with `printf '%s\n' '{"access":true}' | agentstack-mobile apply`. The job then selects the managed notification Python. Preparing dependencies creates no browser permission or subscription. A manually launched relay needs that optional Python, `--enable-push`, and reviewed history settings.
+If the parts cannot be downloaded, Phone access and the installation carry on. When the bell says “Notifications are not ready on this computer.”, check the computer's internet connection, then turn Phone access off and on in Settings. The log is `~/.agentstack/logs/mobile-push.log`. To get the parts ahead of time, run `bash scripts/install.sh --with-mobile-push`. Preparing them creates no browser permission or subscription. A manually launched relay needs the Python that has the parts, `--enable-push`, and reviewed history settings.
 
 Tap the **bell** in an agent's Reader, then **Enable on this phone** and allow Chrome's notification prompt. Only that explicit action requests permission. Settings belong to this phone:
 
@@ -379,6 +379,8 @@ To disable only Terminal, set the shared field to `false` or remove it, also rem
 ## Follow an agent's work in Reader
 
 The line under the Reader heading shows the model's display name, the harness, and an effort scale. Tap it to open the model id, context use, and the current Computer use and Browser use. Long-press this line to copy the model id.
+
+**Switch models or providers mid-conversation**: With **Send from phone** enabled, tap the model button (`›`, `Switch model`) in that detail sheet—or **`Switch model`** on a usage limit—to switch models (not yet confirmed on a physical phone). See [Switch models and providers mid-conversation (phone)](switch-model.md#switch-on-your-phone).
 
 With **Send from phone** enabled, tap the permission icons to open **Session controls** over the conversation. The sheet shows the same Computer use and Browser use choices as the desktop, along with the reason when a setting is **Unknown**. Confirm a change to see **Restarting…** and the result as the same conversation resumes. **Exit agent** also asks for confirmation and reports whether the session stopped.
 

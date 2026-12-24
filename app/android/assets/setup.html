@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'self';font-src 'self';media-src blob: mediastream:">
+<title>ORRERY</title>
+<style>
+@font-face{font-family:Fraunces;src:url(fraunces.woff2);font-weight:400 600}
+@font-face{font-family:Plex;src:url(plex-400.woff2);font-weight:400}
+@font-face{font-family:Plex;src:url(plex-600.woff2);font-weight:500 600}
+:root{color-scheme:dark light;--bg:#0b0d11;--ink:#ece5d6;--dim:#9a9384;--hair:rgba(236,229,214,.13);--fill:#f2b65a;--link:#f2b65a;--ok:#7bd0b4;--bad:#d87863;--ring:#6e695f}
+@media(prefers-color-scheme:light){:root{--bg:#f8f6f1;--ink:#25231f;--dim:#615e55;--hair:rgba(37,35,31,.22);--link:#895c00;--ok:#2c7a63;--bad:#a6060e;--ring:#a49e90}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Plex,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+main{min-height:100%;max-width:440px;margin:auto;padding:10px 22px 22px;display:flex;flex-direction:column}
+h1{white-space:pre-line;font:500 27px/1.2 Fraunces,Georgia,serif;margin-bottom:12px;overflow-wrap:anywhere}
+#orbit{width:100%;max-width:348px;margin:4px auto 18px;flex:0 1 auto;min-height:120px}
+#orbit *{vector-effect:none}
+.ring{fill:none;stroke:var(--ring);stroke-width:5;stroke-linecap:round;transition:stroke .3s}
+.faint{opacity:.28;stroke-width:4}
+.hole{fill:var(--bg)}
+.sun{fill:var(--bg);stroke:var(--ring);stroke-width:3;transition:fill .3s .25s,stroke .3s .25s}
+.pc{fill:none;stroke:var(--ring);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.phone{transform:translate(290px,72px)}
+.phone .moon{fill:var(--fill)}.phone rect{fill:none;stroke:#0b0d11;stroke-width:2}
+.cut{display:none}.cut circle{fill:var(--bg)}.cut path{stroke:var(--bad);stroke-width:4;stroke-linecap:round}
+[data-link=off] .main-ring{stroke-dasharray:3 13}[data-link=off] .phone{transform:translate(318px,34px)}
+[data-link=cut] .cut{display:block}
+[data-link=on] .main-ring{stroke:var(--ink)}[data-link=on] .sun{fill:var(--fill);stroke:var(--fill)}[data-link=on] .pc{stroke:#0b0d11}
+/* The one motion: the phone falls into its orbit, and gives once. */
+[data-link=on] .phone{transform:translate(256px,168px);animation:land .7s cubic-bezier(.3,0,.2,1)}
+@keyframes land{0%{transform:translate(290px,72px)}45%{transform:translate(301px,112px)}85%{transform:translate(250px,173px)}100%{transform:translate(256px,168px)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.row{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--hair)}
+.row svg{width:22px;height:22px;flex:none;margin-top:1px;fill:none;stroke:var(--dim);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.row.ok svg{stroke:var(--ok)}.row.bad svg{stroke:var(--bad)}.row.later{opacity:.65}
+.row b{display:block;font-weight:500;overflow-wrap:anywhere}.row span{display:block;color:var(--dim);font-size:14px}
+button{font:inherit;color:inherit;border:0;background:none;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.link{color:var(--link);font-size:14px;min-height:44px;margin:-6px 0 -10px;text-align:left}
+#space{flex:1;min-height:14px}
+#note{color:var(--dim);font-size:15px}
+#go,#other{width:100%;border-radius:10px;font-weight:600;margin-top:12px}
+#go{min-height:50px;background:var(--fill);color:#25231f}#other{min-height:46px;margin-top:4px;font-weight:500}
+#go:active{filter:brightness(.92)}
+input{width:100%;height:50px;margin-top:8px;padding:0 14px;border:1px solid var(--ring);border-radius:10px;background:none;color:var(--ink);font:16px Plex,system-ui,sans-serif}
+#scan{position:fixed;inset:0;background:#000;color:#ece5d6;display:flex;flex-direction:column;justify-content:flex-end}
+#scan video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#frame{position:absolute;left:50%;top:38%;width:min(66vw,270px);aspect-ratio:1;transform:translate(-50%,-50%);--c:#ece5d6;
+background:linear-gradient(var(--c) 0 0) 0 0/34px 4px,linear-gradient(var(--c) 0 0) 0 0/4px 34px,linear-gradient(var(--c) 0 0) 100% 0/34px 4px,linear-gradient(var(--c) 0 0) 100% 0/4px 34px,linear-gradient(var(--c) 0 0) 0 100%/34px 4px,linear-gradient(var(--c) 0 0) 0 100%/4px 34px,linear-gradient(var(--c) 0 0) 100% 100%/34px 4px,linear-gradient(var(--c) 0 0) 100% 100%/4px 34px;background-repeat:no-repeat}
+#scan div:last-child{position:relative;padding:22px 22px 20px;background:rgba(11,13,17,.86);text-align:center}
+#scan button{display:block;width:100%;min-height:46px;font-weight:500}
+@media(max-height:560px){#orbit{display:none}}
+</style>
+</head>
+<body>
+<main>
+<svg id="orbit" viewBox="0 0 348 236" data-link="off" aria-hidden="true">
+<ellipse class="ring main-ring" cx="174" cy="118" rx="126" ry="62" transform="rotate(-20 174 118)"/>
+<ellipse class="ring faint" cx="174" cy="118" rx="126" ry="62" transform="rotate(56 174 118)"/>
+<circle class="hole" cx="174" cy="118" r="44"/><circle class="sun" cx="174" cy="118" r="33"/>
+<path class="pc" d="M160 108h28v18h-28zM156 131h36"/>
+<g class="cut"><circle cx="246" cy="62" r="15"/><path d="M240 56l12 12M252 56l-12 12"/></g>
+<g class="phone"><circle class="hole" r="24"/><circle class="moon" r="17"/><rect x="-5" y="-9" width="10" height="18" rx="2.5"/></g>
+</svg>
+<h1 id="title" tabindex="-1"></h1>
+<div id="rows"></div>
+<form id="form" hidden><input id="address" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Address" placeholder="my-computer.example.ts.net"></form>
+<div id="space"></div>
+<p id="note" role="status"></p>
+<button id="go" type="button"></button>
+<button id="other" type="button"></button>
+</main>
+<div id="scan" hidden><video muted playsinline></video><div id="frame"></div>
+<div><p id="scan-note" role="status"></p><button id="scan-type" type="button">Type the address</button><button id="scan-close" type="button">Cancel</button></div></div>
+<script src="setup.js"></script>
+</body>
+</html>

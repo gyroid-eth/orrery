@@ -309,6 +309,12 @@ harness ごとの対応は次のとおりです。
   - **`Hermes`**（対応段を持つモデル）: 端末へ `/reasoning <level>` を送って次のリクエストから反映します（Hermes は現在値を報告しないため、スライダーは既定値から表示されます）。
 - **変更できない場合**: 選べる段が無いモデルでは `This model has no selectable effort.`、能力が未報告のモデルでは未報告の理由、途中変更に対応しない起動や harness では **`This harness uses its launch effort only.`** と表示され、スライダーは無効（起動時の effort のまま）になります。
 
+## モデルやプロバイダーを途中で替える
+
+稼働中の agent を、名前・親・ORRERY Mail・作業フォルダーを保ったまま別のモデルやプロバイダーへ切り替えられます。会話の上部や詳細カードのモデル名、または利用枠上限の **`Switch model`** から選び、`Next` の予告を確かめて次の送信で切り替えます。
+
+詳しい手順・引き継がれる内容・替えられない agent の条件は [会話の途中でモデルやプロバイダーを替える](switch-model.md) を参照してください。
+
 ## Terminal
 
 terminal は `xterm.js` を使い、ORRERY backend の `/ws` と tmux control mode を介して pane を操作します。

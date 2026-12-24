@@ -180,12 +180,13 @@ class Recorder:
                 raise RuntimeError(f"The scene did not reach: {condition}")
             self.drain(.08)
 
-    def start(self):
+    def start(self, format="jpeg"):
         width, height = self.camera.size
-        self.call("Page.startScreencast", format="jpeg", quality=92, maxWidth=width, maxHeight=height, everyNthFrame=1)
+        self.call("Page.startScreencast", format=format, quality=92, maxWidth=width, maxHeight=height, everyNthFrame=1)
 
     def stop(self):
         self.call("Page.stopScreencast")
+        self.ended = time.monotonic()
 
     def look(self, area, ease=.45):
         """From now on, frame this area of the page: (left, top, width) in CSS pixels."""
@@ -223,9 +224,12 @@ class Recorder:
         self.drain(.09)
         self.press("mouseReleased")
 
+    def mark(self, image, x, y, pressed, zoom):
+        draw_pointer(image, x, y, pressed, zoom)
+
     def pictures(self, size, *, step=.1):
         """Sample the recording, frame each picture, and draw the pointer that headless Chrome leaves out."""
-        begin, end = self.shots[0][0], time.monotonic()
+        begin, end = self.shots[0][0], self.ended
         result, index, clock = [], 0, begin
         while clock < end:
             while index + 1 < len(self.frames) and self.frames[index + 1][0] <= clock:
@@ -250,8 +254,8 @@ class Recorder:
                 image = image.resize(size, Image.Resampling.LANCZOS, box=(left, top, left + width, top + height))
                 if pointer and clock - pointer[0][0] < 1.6:
                     zoom = size[0] / width * ratio
-                    draw_pointer(image, *((p * ratio - o) * size[0] / width for p, o in zip(pointer[0][1], (left, top))),
-                                 pointer[0][2], min(1.5, max(1, zoom)))
+                    self.mark(image, *((p * ratio - o) * size[0] / width for p, o in zip(pointer[0][1], (left, top))),
+                              pointer[0][2], min(1.5, max(1, zoom)))
                 result.append([key, image, step])
             clock += step
         return [(image, round(hold * 1000)) for _, image, hold in result]

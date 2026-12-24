@@ -302,6 +302,7 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "const pendingAgentExits=new Map(),OrreryDemo={mask:text=>text};"
                 "const promptFiles={entries:[],clear(){}};"
                 "const promptRecipients={names:[],visibility:'visible',hasRemote:()=>false,close(){},set(){}};"
+                "const modelSwitch={holds:()=>false};"
                 "const promptCard={refresh(){}};const targetProgram=()=> 'claude';"
                 "function activeRemoteTab(){return null;}"
                 # The composer's notice elements: sendPrompt reads them on every send.

@@ -41,7 +41,7 @@ def valid(payload):
                 and (not fields or fields == REF and isinstance(payload["mail_instance_id"], str)
                      and MAIL_INSTANCE.fullmatch(payload["mail_instance_id"]) is not None
                      and type(payload["mail_agent_id"]) is int and payload["mail_agent_id"] > 0))
-    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort"):
+    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort", "switch"):
         return False
     fields = {"action", "ticket"} | ({"value"} if action not in {"exit", "resume"} else set())
     try:
@@ -81,7 +81,9 @@ class MobileSessions:
             ticket = self.tickets.get(payload["ticket"])
             if ticket is None or ticket[1] != scope:
                 return dict(ok=False, error="These controls expired. Refresh to continue")
-            expiry, _, row, ref, managed_at_review, saved_at_review, can_resume = self.tickets.pop(payload["ticket"])
+            expiry, _, row, ref, managed_at_review, saved_at_review, can_resume = ticket
+            if not (action == "switch" and payload["value"].get("check_only")):  # Asking what would change uses nothing up.
+                del self.tickets[payload["ticket"]]
             if time.monotonic() >= expiry or (managed_at_review, saved_at_review) != (managed_send, saved):
                 return dict(ok=False, error="These controls expired. Refresh to continue")
             if action == "resume" and not can_resume:
@@ -111,7 +113,7 @@ class MobileSessions:
                                              **({"ego": ego} if ego else {}),
                                              **({"personal_browser": browser} if browser else {}))
             return {key:value for key,value in outcome.items()
-                    if key in {"ok", "result", "error", "warning", "stopped", "value", "pending"}}
+                    if key in {"ok", "result", "error", "warning", "stopped", "value", "pending", "kept", "total", "changes", "whole", "seen", "count_only"}}
 
         ref = {key:payload[key] for key in REF if key in payload}
         try:

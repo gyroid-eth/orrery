@@ -49,6 +49,32 @@ jobs:
             ORRERY-mac-*.zip
             SHA256SUMS
 
+  # Unsigned. The owner signs it on their own Mac with app/android/sign.sh and adds it to the release.
+  build-android:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build the Android app twice and compare
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0' 'platforms;android-35' > /dev/null
+          version=dev
+          if [[ $GITHUB_REF_TYPE == tag ]]; then version=$GITHUB_REF_NAME; fi
+          app/android/build.sh "$version"
+          mv app/android/out/ORRERY-Android-unsigned.apk first.apk
+          app/android/build.sh "$version"
+          cmp first.apk app/android/out/ORRERY-Android-unsigned.apk
+          app/android/test.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ORRERY-Android-unsigned
+          path: app/android/out/ORRERY-Android-unsigned.apk
+          if-no-files-found: error
+
   build-windows:
     runs-on: windows-latest
     permissions:

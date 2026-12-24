@@ -34,6 +34,10 @@ def test_dismiss_keeps_focus_before_removing_its_button(cockpit, activation):
     wait_reading_layout(js)
     js("packets.length=0;reader.querySelector('.conversation-submission-dismiss').focus()")
     if activation == 'pointer':
+        # The bubble is still moving into place; click where the button comes to rest.
+        js("window.rest={}")
+        wait("(()=>{const top=reader.querySelector('.conversation-submission-dismiss').getBoundingClientRect().top,now=performance.now();"
+             "if(rest.top!==top)rest={top,since:now};return now-rest.since>150})()")
         point = js("(()=>{const b=reader.querySelector('.conversation-submission-dismiss');b.scrollIntoView({block:'nearest'});const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
         for kind in ['mousePressed', 'mouseReleased']:
             client.call('Input.dispatchMouseEvent', type=kind, button='left', clickCount=1, **point)

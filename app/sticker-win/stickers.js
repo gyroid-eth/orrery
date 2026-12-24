@@ -97,6 +97,9 @@
       '<rect x="4" y="6.2" width="10" height="8" rx="1.6" stroke="currentColor" stroke-width="1.4"/><path d="M6 4h6M5 2h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'),
     book: svgEl('0 0 20 18', 19, 17,
       '<path d="M10 4.5C8.5 3.3 6.2 2.8 3 3.1v11c3.2-.3 5.5.2 7 1.4 1.5-1.2 3.8-1.7 7-1.4v-11c-3.2-.3-5.5.2-7 1.4z" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/><path d="M10 4.5v11" stroke="currentColor" stroke-width="1.35"/>'),
+    // GEM in bridge/vault_notes.js
+    gem: svgEl('0 0 16 16', 16, 16,
+      '<g stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M9.6 1.6 5 4.6l-.6 4.2L2.6 11l3.6 3.4 5 .2 2.2-4.4-1.2-3.4z"/><path d="M9.6 1.6 8.8 6l3.4.8M8.8 6 4.4 8.8M8.8 6l-2.6 8.4"/></g>'),
     close: svgEl('0 0 14 14', 12, 12,
       '<path d="M3 3l8 8M11 3l-8 8" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>'),
     chevron: (up) => svgEl('0 0 14 10', 14, 10,
@@ -174,6 +177,16 @@
     const base = stripPeerSuffix(agentName) || '?';
     const capitals = base.replace(/[^A-Z]/g, '');
     return (capitals.length > 1 ? capitals : base).slice(0, 2).toUpperCase();
+  }
+
+  // A detail that ends with "Pick one: A | B" or "Pick any: A | B" offers 2 to 6 answers. Anything else stays text.
+  // No space is needed after a sentence, but "Toothpick one:" and a quoted form stay text.
+  // Same as the phone's stickers.js and StickerCard.choices: bridge/tests/fixtures/sticker_choices.json.
+  function choices(detail) {
+    const m = /^(.*[^A-Za-z0-9_*\/`"'“‘「『（(\[\-])?Pick (one|any)[:：]\s*(\S.*)$/i.exec(detail || '');
+    const list = m ? m[3].split(/[|｜]/).map((x) => x.trim()) : [];
+    if (list.length < 2 || list.length > 6 || /…$/.test(detail) || list.includes('') || new Set(list).size < list.length) return null;
+    return { many: m[2].toLowerCase() === 'any', list, before: (m[1] || '').trim() };
   }
 
   // Exact match to StickerCard.splitDetail in StickerCard.swift L263-276.
@@ -369,6 +382,7 @@
     if (!rt) {
       rt = {
         draft: '',
+        picked: new Set(),
         files: [],
         picking: false,
         locked: false,
@@ -535,7 +549,7 @@
     for (const item of state.items) {
       if (item.forwardedFrom && !item.verifiedPeer) continue;
       const rt = getRuntime(item.id);
-      if (rt.draft.length > 0 || rt.files.length > 0 || rt.picking) {
+      if (rt.draft.length > 0 || rt.files.length > 0 || rt.picking || (rt.picked.size > 0 && rt.sendState !== 'accepted')) {
         has = true;
         break;
       }
@@ -631,7 +645,20 @@
     }
   }
 
+  // Where the open card's answers are on screen. A click just after they moved was aimed at what was there before.
+  function noteMove(from = state.pressSpot) {
+    const y = state.positions.get(state.selected)?.y;
+    const spot = { id: state.selected, y: y == null ? null : y - root.scrollTop };
+    if (from?.id === spot.id && Math.abs(from.y - spot.y) > 2) state.movedAt = performance.now();
+    state.pressSpot = spot;
+  }
+
+  function steady(e) {
+    return !e.detail || !(performance.now() - state.movedAt < 450);
+  }
+
   function applyPositionsToDom() {
+    noteMove();
     const area = workArea();
     let offsetX = 0;
     let offsetY = 0;
@@ -877,12 +904,15 @@
     const relayBtn = cardEl.querySelector('.sticker-relay-btn');
     if (relayBtn) {
       relayBtn.style.top = `${rowY}px`;
-      rowY += 32;
+      cardEl.querySelector('.sticker-attachment-btn').style.top = `${rowY}px`;
+      rowY += cardEl.querySelector('.sticker-reply') ? 42 : 32;
     }
 
     const fileBtn = cardEl.querySelector('.sticker-file-btn');
     if (fileBtn) {
       fileBtn.style.top = `${rowY}px`;
+      const vaultBtn = cardEl.querySelector('.sticker-vault-btn');
+      if (vaultBtn) vaultBtn.style.top = `${rowY}px`;
       rowY += 42;
     }
 
@@ -891,7 +921,7 @@
     if (replyEl) {
       replyEl.style.top = `${rowY}px`;
       const statusEl = replyEl.querySelector('.sticker-reply-status');
-      const boxEl = replyEl.querySelector('.sticker-reply-box');
+      const boxEl = replyEl.querySelector('.sticker-reply-sheet') || replyEl.querySelector('.sticker-reply-box');
       const textarea = replyEl.querySelector('.sticker-reply-textarea');
       const maskEl = replyEl.querySelector('.sticker-field-mask');
       if (item.needsCutover) {
@@ -901,14 +931,17 @@
       } else {
         boxEl.hidden = false;
         const statusShown = !statusEl.hidden;
-        boxEl.style.marginTop = statusShown ? '20px' : '0px';
+        // Below a sheet its room is always there: a failure must not move the choices under a finger,
+        // nor the whole window when it stands on the bottom of the screen.
+        const sheet = boxEl.classList.contains('sticker-reply-sheet');
+        boxEl.style.marginTop = statusShown && !sheet ? '20px' : '0px';
         if (textarea) {
           textarea.style.height = '20px';
           const linesH = Math.min(80, Math.max(20, Math.ceil(textarea.scrollHeight)));
           textarea.style.height = `${linesH}px`;
           if (maskEl) syncFieldMask(textarea, maskEl);
         }
-        replyHeight = (statusShown ? 20 : 0) + Math.ceil(boxEl.getBoundingClientRect().height || 52);
+        replyHeight = (sheet ? 10 : statusShown ? 20 : 0) + Math.ceil(boxEl.getBoundingClientRect().height || 52);
       }
     }
 
@@ -978,6 +1011,7 @@
     const maskEl = replyEl.querySelector('.sticker-field-mask');
     const attachBtn = replyEl.querySelector('.sticker-attach-btn');
     const sendBtn = replyEl.querySelector('.sticker-send-btn');
+    const okBtn = replyEl.querySelector('.sticker-ok-btn');
 
     const replyReady = item.replyReady !== false;
     const needsCutover = Boolean(item.needsCutover);
@@ -987,6 +1021,7 @@
       statusEl.hidden = false;
       statusEl.textContent = maskText('Run the Mail cutover to enable replies.');
       statusEl.title = statusEl.textContent;
+      if (okBtn) okBtn.hidden = true;
       return;
     }
 
@@ -1040,11 +1075,35 @@
       syncFieldMask(textarea, maskEl);
     }
 
-    const canSend = replyReady && !rt.locked && !rt.picking && (rt.files.length > 0 || rt.draft.trim().length > 0);
+    const options = replyEl.querySelectorAll('.sticker-choice');
+    const many = options.length > 0 && options[0].getAttribute('role') === 'checkbox';
+    options.forEach((el) => {
+      const on = rt.picked.has(el.__choice);
+      el.disabled = !replyReady || rt.locked || rt.picking;
+      el.classList.toggle('is-chosen', on);
+      if (many) el.setAttribute('aria-checked', String(on));
+      else el.lastChild.innerHTML = rt.locked && on ? ICONS.check : ICONS.arrowUp;
+    });
+    if (options.length) {
+      options[0].parentNode.classList.toggle('is-sent', rt.locked && rt.picked.size > 0);
+      replyEl.querySelector('.sticker-also').hidden = many || !(rt.draft.trim() || rt.files.length);
+    }
+    const picks = many ? rt.picked.size : 0;
+
+    const canSend = replyReady && !rt.locked && !rt.picking && (rt.files.length > 0 || rt.draft.trim().length > 0 || picks > 0);
     if (sendBtn) {
       sendBtn.disabled = !canSend;
-      sendBtn.title = maskText(`Send reply (${sendShortcutHint()})`);
-      sendBtn.setAttribute('aria-label', maskText(`Send reply to ${shownAgentName(item)}`));
+      const what = picks ? `Send ${picks} choice${picks > 1 ? 's' : ''}` : 'Send reply';
+      sendBtn.title = maskText(`${what} (${sendShortcutHint()})`);
+      sendBtn.setAttribute('aria-label', maskText(`${what} to ${shownAgentName(item)}`));
+      sendBtn.classList.toggle('has-picks', picks > 0);
+      sendBtn.dataset.picks = picks || '';
+    }
+    // Only an empty reply can become OK, so written words and chosen files never mix with it.
+    if (okBtn) {
+      okBtn.disabled = !replyReady || rt.locked || rt.picking || rt.files.length > 0 || rt.draft.length > 0;
+      okBtn.title = maskText('Reply OK');
+      okBtn.setAttribute('aria-label', maskText(`Reply OK to ${shownAgentName(item)}`));
     }
     if (attachBtn) {
       const canAttach = (item.attachmentsEnabled ?? state.attachmentsEnabled) && !rt.locked && !rt.picking && rt.files.length < 5;
@@ -1054,13 +1113,17 @@
     }
   }
 
-  function submitReply(cardEl, item) {
+  function submitReply(cardEl, item, word) {
     const rt = getRuntime(item.id);
     if (rt.locked || rt.picking || state.selected !== item.id || state.folded || item.needsCutover) return;
     if (item.replyReady === false) return;
-    const text = rt.draft;
+    // Chosen words go first, one to a line, then what was written.
+    const pick = choices(item.detail);
+    const chosen = pick ? pick.list.filter((x) => (pick.many ? rt.picked.has(x) : x === word)) : [];
+    const text = chosen.length ? [chosen.join('\n'), rt.draft.trim()].filter(Boolean).join('\n\n') : rt.draft;
     if (rt.files.length === 0 && text.trim().length === 0) return;
 
+    if (word) rt.picked = new Set([word]);
     rt.locked = true;
     rt.sendState = 'sending';
     rt.sendStatus = 'Sending…';
@@ -1109,6 +1172,8 @@
 
     const changed = [oldId, nextId].filter(Boolean);
     emit({ type: 'collapse', id, expanded: nextId === id, selected: nextId });
+    if (nextId && state.items.find((it) => it.id === nextId)?.forwardedFrom) emit({ type: 'attachment', id: nextId, open: false });
+    if (nextId && isNote(state.items.find((it) => it.id === nextId)?.file)) emit({ type: 'vault_note', id: nextId, open: false });
     startTransition(changed);
   }
 
@@ -1226,6 +1291,8 @@
     emit({ type: 'gather' });
   }
 
+  let pressedTab = false; // The last press in the header began on the folded tab.
+
   function attachHeaderInteractions(headerEl) {
     let down = null;
     let startHeader = null;
@@ -1234,7 +1301,9 @@
 
     headerEl.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      if (e.target.closest('button')) return;
+      pressedTab = state.folded;
+      // Folded, the whole tab is one button and one handle.
+      if (!state.folded && e.target.closest('button')) return;
       down = { x: e.screenX, y: e.screenY };
       lastClient = { x: e.screenX, y: e.screenY };
       startHeader = { ...state.headerPos };
@@ -1248,16 +1317,14 @@
       const dy = e.screenY - down.y;
       if (!moving && Math.hypot(dx, dy) >= DRAG_THRESHOLD) {
         moving = true;
-        if (!state.folded) {
-          headerEl.classList.add('is-dragging');
-          emit({ type: 'drag_state', kind: 'header', dragging: true });
-        }
+        headerEl.classList.add('is-dragging');
+        emit({ type: 'drag_state', kind: 'header', dragging: true });
       }
-      if (!moving || state.folded) return;
+      if (!moving) return;
       const stepDx = e.screenX - lastClient.x;
       const stepDy = e.screenY - lastClient.y;
       lastClient = { x: e.screenX, y: e.screenY };
-      if (workArea()) {
+      if (workArea() && !state.folded) {
         arrangeStack({ x: startHeader.x + dx, y: startHeader.y + dy });
         applyPositionsToDom();
       } else {
@@ -1273,13 +1340,11 @@
       headerEl.classList.remove('is-dragging');
       try { headerEl.releasePointerCapture(e.pointerId); } catch (_) {}
       if (wasMoving) {
-        if (!state.folded) {
-          emit({ type: 'drag_state', kind: 'header', dragging: false });
-          if (workArea()) {
-            emitLayoutIfChanged();
-          } else {
-            emit({ type: 'move_window', dx: 0, dy: 0, ended: true });
-          }
+        emit({ type: 'drag_state', kind: 'header', dragging: false });
+        if (workArea() && !state.folded) {
+          emitLayoutIfChanged();
+        } else {
+          emit({ type: 'move_window', dx: 0, dy: 0, ended: true });
         }
       } else {
         if (state.folded) toggleFold();
@@ -1560,6 +1625,7 @@
     const foldBtn = headerEl.querySelector('.sticker-fold-btn');
     foldBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (pressedTab && e.detail) return; // The header already took this press.
       toggleFold();
     });
     attachHeaderInteractions(headerEl);
@@ -1582,7 +1648,9 @@
     const faceUrl = faceBlocked || neutralIdentity ? null : supplied || resolvePortraitFile(sender);
     const logoUrl = resolveProviderLogo(maker);
     const initials = computeInitials(displayAgent);
-    const { description, command } = splitDetail(item.detail);
+    const canReply = !forwarded || Boolean(item.verifiedPeer && item.replyReady);
+    const pick = canReply && !item.needsCutover ? choices(item.detail) : null;
+    const { description, command } = splitDetail(pick ? pick.before : item.detail);
 
     const cardEl = document.createElement('div');
     cardEl.className = 'sticker-panel sticker-card';
@@ -1778,6 +1846,18 @@
       }
       relayBtn.setAttribute('aria-label', relayBtn.textContent);
       bodyEl.appendChild(relayBtn);
+
+      const attachmentBtn = document.createElement('button');
+      attachmentBtn.type = 'button';
+      attachmentBtn.className = 'sticker-pill-btn sticker-attachment-btn';
+      attachmentBtn.title = maskText('Open the file in ORRERY');
+      attachmentBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setFileUnavailable(item.id, 'Opening…');
+        emit({ type: 'attachment', id: item.id, open: true });
+      });
+      bodyEl.appendChild(attachmentBtn);
+      showAttachment(attachmentBtn, item);
     }
 
     if (item.file) {
@@ -1793,13 +1873,28 @@
         emit({ type: 'reveal_file', id: item.id, path: item.file });
       });
       bodyEl.appendChild(fileBtn);
+      if (isNote(item.file)) {
+        const vaultBtn = document.createElement('button');
+        vaultBtn.type = 'button';
+        vaultBtn.className = 'sticker-pill-btn sticker-vault-btn';
+        vaultBtn.title = 'Open in Obsidian';
+        vaultBtn.setAttribute('aria-label', vaultBtn.title);
+        vaultBtn.innerHTML = ICONS.gem;
+        vaultBtn.hidden = !getRuntime(item.id).inVault;
+        vaultBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          emit({ type: 'vault_note', id: item.id, open: true });
+        });
+        bodyEl.appendChild(vaultBtn);
+      }
     }
 
-    if (!forwarded || (item.verifiedPeer && item.replyReady)) {
+    if (canReply) {
       const replyEl = document.createElement('div');
       replyEl.className = 'sticker-reply';
       replyEl.innerHTML = `
         <div class="sticker-reply-status" hidden></div>
+        <button type="button" class="sticker-ok-btn">OK</button>
         <div class="sticker-reply-box">
           <div class="sticker-reply-files" hidden></div>
           <div class="sticker-reply-input-wrap">
@@ -1814,6 +1909,47 @@
       const maskEl = replyEl.querySelector('.sticker-field-mask');
       const attachBtn = replyEl.querySelector('.sticker-attach-btn');
       const sendBtn = replyEl.querySelector('.sticker-send-btn');
+
+      if (pick) {
+        // The choices and the field are one sheet. OK would be one more answer, so it steps aside.
+        const boxEl = replyEl.querySelector('.sticker-reply-box');
+        const sheetEl = document.createElement('div');
+        sheetEl.className = 'sticker-reply-sheet';
+        const listEl = document.createElement('div');
+        listEl.className = 'sticker-choices' + (pick.many ? ' is-many' : '');
+        listEl.setAttribute('role', 'group');
+        listEl.setAttribute('aria-label', maskText(pick.many ? 'Pick any' : 'Pick one'));
+        for (const word of pick.list) {
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.className = 'sticker-choice';
+          el.__choice = word;
+          if (pick.many) el.setAttribute('role', 'checkbox');
+          el.innerHTML = `<span></span><i>${pick.many ? ICONS.check : ICONS.arrowUp}</i>`;
+          el.firstChild.textContent = maskText(word);
+          el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            // A finger on the line above the field means the field.
+            if (word === pick.list[pick.list.length - 1] && (e.pointerType === 'touch' || e.pointerType === 'pen')
+              && e.clientY > el.getBoundingClientRect().bottom - 10) return textarea.focus();
+            if (!pick.many) {
+              if (e.detail < 2 && steady(e)) submitReply(cardEl, item, word); // A double click may have opened this card.
+              return;
+            }
+            if (!rt.picked.delete(word)) rt.picked.add(word);
+            refreshReplyDom(cardEl, item);
+            checkHasDraft();
+          });
+          listEl.appendChild(el);
+        }
+        const alsoEl = document.createElement('div');
+        alsoEl.className = 'sticker-also';
+        alsoEl.textContent = maskText('Sends with your note');
+        boxEl.before(sheetEl);
+        sheetEl.append(listEl, alsoEl, boxEl);
+        sheetEl.after(replyEl.querySelector('.sticker-reply-status'));
+        replyEl.querySelector('.sticker-ok-btn').remove();
+      }
 
       let composing = false;
       textarea.addEventListener('compositionstart', () => { composing = true; });
@@ -1855,8 +1991,10 @@
         }
       });
 
-      if (forwarded) attachBtn.style.display = 'none';
-      else attachBtn.addEventListener('click', (e) => {
+      if (forwarded) {
+        attachBtn.style.display = 'none';
+        replyEl.querySelector('.sticker-reply-input-wrap').style.marginLeft = '14px'; // The words take its place.
+      } else attachBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (rt.locked || rt.picking || rt.files.length >= 5) return;
         rt.picking = true;
@@ -1865,6 +2003,13 @@
         emit({ type: 'pick_files', id: item.id });
       });
 
+      replyEl.querySelector('.sticker-ok-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (e.detail > 1 || !steady(e) || rt.draft || rt.files.length) return; // A double click may have opened this card, or answered the one before.
+        rt.draft = 'OK';
+        submitReply(cardEl, item);
+        if (!rt.locked) rt.draft = '';
+      });
       sendBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         submitReply(cardEl, item);
@@ -1874,7 +2019,7 @@
     }
 
     cardEl.appendChild(bodyEl);
-    if (!forwarded || (item.verifiedPeer && item.replyReady)) refreshReplyDom(cardEl, item);
+    if (canReply) refreshReplyDom(cardEl, item);
     attachCardInteractions(cardEl, item);
     return cardEl;
   }
@@ -2022,6 +2167,7 @@
       rt.sendStatus = 'Run the Mail cutover to enable replies.';
     } else {
       rt.locked = false;
+      if (!choices(item.detail)?.many) rt.picked.clear();
       rt.sendState = 'error';
       rt.sendStatus = customMessage || SEND_REASONS[status] || 'Couldn’t send. Draft kept.';
     }
@@ -2074,10 +2220,42 @@
     const cardEl = root.querySelector(`.sticker-card[data-id="${CSS.escape(id)}"]`);
     if (!item || !cardEl) return;
     const rt = getRuntime(id);
-    rt.subtitleOverride = message || 'Local file unavailable';
+    rt.subtitleOverride = message === undefined ? 'Local file unavailable' : message;
     updateCardHeading(cardEl, item);
     measureCardMetrics(cardEl, item);
     applyPositionsToDom();
+  }
+
+  function isNote(path) { return /\.md$/i.test(path || ''); }
+
+  // The cockpit looked for the note in the vaults of this computer, or tried to open it.
+  function setVaultNote(id, open, answer) {
+    if (open) return setFileUnavailable(id, answer.status === 'opened' ? null : 'Couldn’t open in Obsidian');
+    getRuntime(id).inVault = answer.status === 'here';
+    const button = root.querySelector(`.sticker-card[data-id="${CSS.escape(id)}"] .sticker-vault-btn`);
+    if (button) button.hidden = answer.status !== 'here';
+  }
+
+  function showAttachment(button, item) {
+    button.hidden = !item.attachmentName;
+    button.textContent = maskText(`${item.attachmentName}  ↗`);
+    button.setAttribute('aria-label', button.textContent);
+  }
+
+  // The cockpit found the file of a card from another computer, or tried to open it.
+  function setAttachment(id, open, answer) {
+    const item = state.items.find((it) => it.id === id);
+    const cardEl = root.querySelector(`.sticker-card[data-id="${CSS.escape(id)}"]`);
+    if (!item || !cardEl) return;
+    if (open) {
+      setFileUnavailable(id, answer.status === 'opened' ? null : answer.reason || 'Couldn’t open the file');
+      return;
+    }
+    // When the other computer cannot be asked, its notice still tells of a file. A press then says why.
+    const told = /［添付はスマホの付箋|\[Open the attachment in phone stickers/.test(item.detail || '');
+    item.attachmentName = answer.status === 'here' ? answer.name : answer.status === 'offline' && told ? 'Attachment' : null;
+    const button = cardEl.querySelector('.sticker-attachment-btn');
+    if (button) showAttachment(button, item);
   }
 
   function enablePeerReply(id) {
@@ -2112,6 +2290,7 @@
     const anchor = state.selected || (root.scrollTop > 0 && state.items[0]?.id);
     const oldY = state.positions.get(anchor)?.y;
     const scroll = root.scrollTop;
+    const { pressSpot, movedAt } = state;
     state.items.unshift(...fresh);
     // Keep live editors, selection, files and pending reply callbacks intact.
     const header = root.querySelector('.sticker-header');
@@ -2135,6 +2314,8 @@
     }
     const newY = state.positions.get(anchor)?.y;
     root.scrollTop = oldY != null && newY != null ? scroll + newY - oldY : 0;
+    state.movedAt = movedAt;  // Judge by where the card came to rest.
+    noteMove(pressSpot);
     emitLayoutIfChanged(false, true, batch.requestId);
   }
 
@@ -2257,6 +2438,20 @@
     };
   }
 
+  // The cockpit page of the same app answers. Only the native side knows which sticker this is.
+  async function askCockpit(sticker, open) {
+    if (!sticker) return { status: 'none' };
+    const channel = new BroadcastChannel('orrery-sticker-file');
+    const nonce = crypto.randomUUID();
+    try {
+      return await new Promise((resolve) => {
+        channel.onmessage = ({ data }) => { if (data?.answer === nonce) resolve(data.result); };
+        setTimeout(() => resolve({ status: 'unknown', reason: 'Couldn’t reach the cockpit' }), 32000);
+        channel.postMessage({ ask: nonce, request: { ...sticker, open } });
+      });
+    } finally { channel.close(); }
+  }
+
   function bindTauri() {
     const invoke = global.__TAURI__ && global.__TAURI__.core && global.__TAURI__.core.invoke;
     if (typeof invoke !== 'function') return false;
@@ -2308,9 +2503,24 @@
           invoke('sticker_ui', { action: 'move_window', payload: { dx: ev.dx, dy: ev.dy, ended: Boolean(ev.ended) } }).catch(() => {});
           break;
         case 'reveal_file':
-          Promise.resolve(invoke('sticker_ui', { action: 'reveal_file', payload: { id: ev.id } }))
-            .then((ok) => { if (ok === false) setFileUnavailable(ev.id); })
-            .catch(() => setFileUnavailable(ev.id));
+          // The cockpit runs beside the file and knows its Windows path. An older app gives no file here.
+          Promise.resolve(invoke('sticker_ui', { action: 'attachment', payload: { id: ev.id } })).catch(() => null)
+            .then((sticker) => sticker?.file ? askCockpit(sticker, 'explorer')
+              : invoke('sticker_ui', { action: 'reveal_file', payload: { id: ev.id } }).then((ok) => ({ status: ok === false ? 'failed' : 'opened' })))
+            .catch(() => ({ status: 'failed' }))
+            .then((answer) => setFileUnavailable(ev.id, answer.status === 'opened' ? null : answer.reason || undefined));
+          break;
+        case 'vault_note':
+          Promise.resolve(invoke('sticker_ui', { action: 'attachment', payload: { id: ev.id } }))
+            .then((sticker) => askCockpit(sticker?.file ? sticker : null, ev.open))
+            .catch(() => ({ status: 'failed' }))
+            .then((answer) => setVaultNote(ev.id, ev.open, answer));
+          break;
+        case 'attachment':
+          Promise.resolve(invoke('sticker_ui', { action: 'attachment', payload: { id: ev.id } }))
+            .then((sticker) => askCockpit(sticker, ev.open))
+            .catch(() => ({ status: 'failed' }))
+            .then((answer) => setAttachment(ev.id, ev.open, answer));
           break;
         case 'pick_files':
           Promise.resolve(invoke('sticker_ui', { action: 'pick_files', payload: { id: ev.id } }))
@@ -2353,6 +2563,7 @@
     dismissCard,
     getSnapshot,
     splitDetail,
+    choices,
     resolvePortraitFile,
     resolveProviderLogo,
     get onEvent() { return eventHandler; },

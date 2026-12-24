@@ -157,3 +157,28 @@ voice model runs and nothing is recorded. `mini-similarity.gif` turns on
 browser has no pointer, so the script draws one into the clips. Mini settles a
 little differently each time: check that no face leaves the frame, and keep each
 GIF within 2 MB.
+
+## Switching the model in a conversation
+
+Use `--group switch` for four files in `cockpit/docs/images/guides/`: `switch-model.gif` and
+`switch-model-phone.gif`, each also as `.en.gif`. `--switch-scene cockpit` or `phone` captures one
+surface. Pillow is enough. `--guide-board` is not needed.
+
+```sh
+python3 tools/docs_media/refresh.py \
+  --cockpit-source /path/to/orrery-checkout \
+  --telemetry-source /path/to/orrery-telemetry-checkout \
+  --output /path/to/captures \
+  --group switch
+```
+
+The pages are the real cockpit and phone page. The conversation and the switch in `switch_story.py`
+are made up and follow the order of a real one: the agent closes, the list shows the new model, then
+a new record begins and the earlier conversation is a page of its own. No agent starts. The switch
+takes about two seconds here, or seven on the phone, which reads the record every five seconds and has
+to see it closed once. The longer waits are left out, so say in the text beside the
+clip that the wait is shortened.
+
+Review the moment of the change: the earlier table must stay in view, the line between the models
+must name both, Japanese table text must not turn into boxes (Chrome needs a Japanese font), and the first and last close views must differ only in the model. A clip over 3 MB
+gets fewer frames, then fewer colors, then a smaller picture.

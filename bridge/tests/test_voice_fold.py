@@ -250,7 +250,7 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup();
         assert js("""[voiceClose.title,voiceClose.getAttribute('aria-label'),
             OrreryTooltip.resolveLabel(voiceClose)]""") == [label] * 3
         assert js("""voiceClose.offsetWidth>0&&
-            (voiceDock.hasAttribute('data-converse')?voiceClose.querySelector('rect'):voiceClose.querySelector('.voice-mic')).getBoundingClientRect().width>0""")
+            (voiceDock.hasAttribute('data-converse')?voiceClose.querySelector(voiceDock.hasAttribute('data-speaking')?'rect':'.voice-hangup'):voiceClose.querySelector('.voice-mic')).getBoundingClientRect().width>0""")
 
     check_stop("Stop listening")
     assert js("hasBars()&&voiceWave.offsetWidth>0&&voiceClose.contains(voiceWave)&&voiceDetails.hidden")

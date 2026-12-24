@@ -1,0 +1,221 @@
+"""The file of a sticker from another computer, on the real cockpit page."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+
+from test_conversation_review_regressions import cockpit, open_agents_fixture  # noqa: F401
+
+ORIGIN = 'lab-instance'
+LEDGER = hashlib.sha256(ORIGIN.encode()).hexdigest()[:32]
+REQUEST = {'peerSender': 'Example@Lab', 'attachment': json.dumps(
+    {'key': {'origin_instance': ORIGIN, 'sender_id': 7, 'request_id': 'one'}, 'revision': 9007199254740993},
+    separators=(',', ':'))}
+PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+
+def test_the_relay_offers_one_sticker_and_no_answer():
+    import orrery_backend as backend
+    assert 'view/stickers' in backend.PEER_RELAY_GET_TAILS
+    assert not any('sticker' in tail for tail in backend.PEER_RELAY_POST_TAILS)
+
+
+def test_a_peer_stickers_file(cockpit):  # noqa: F811
+    js, wait = open_agents_fixture(cockpit, {'Example': 'codex'})
+    js("""window.reads=[];window.windowEvents=[];
+      window.__TAURI__={window:{getCurrentWindow:()=>({unminimize(){},show:()=>windowEvents.push('show'),setFocus(){}})}};
+      window.row={origin_instance:%s,revision:1,name:'Example',file:{label:'plan.md',ref:'3'.repeat(32)}};
+      window.list=()=>Response.json({items:[row]});
+      window.preview=()=>Response.json({ok:true,kind:'text',mime:'text/plain',label:'plan.md',text:'# Next step'});
+      const real=window.fetch;
+      window.fetch=async(url,...rest)=>{
+        if(!String(url).startsWith('/telemetry/peer-relay/lab/'))return real(url,...rest);
+        reads.push(url);return url.includes('/view/stickers?')?list():preview();
+      };
+      window.ask=async open=>{reads.length=0;return peerStickerFile({...%s,open});};
+    """ % (json.dumps(LEDGER), json.dumps(REQUEST)))
+
+    def ask(open_, setup=''):
+        return js('(async()=>{%s;return ask(%s)})()' % (setup, json.dumps(open_)))
+
+    # The card opens: the name alone. No precision is lost in the number.
+    assert ask(False) == {'status': 'here', 'name': 'plan.md'}
+    assert js('reads') == ['/telemetry/peer-relay/lab/view/stickers?before=9007199254740994']
+    # A press: the content, as a document, in front.
+    assert ask(True) == {'status': 'opened'}
+    assert js('reads.length') == 2 and js('reads[1]').endswith('?name=Example&ref=' + '3' * 32)
+    assert js("document.querySelector('.mail-file-panel .conversation-preview-markdown h1')?.textContent") == 'Next step'
+    assert js("document.querySelector('.mail-file-panel .conversation-preview-title')?.textContent") == 'plan.md'
+    assert js("!document.querySelector('.mail-file-panel .conversation-preview-notice').textContent") is True
+    assert js("!document.querySelector('.mail-file-panel .conversation-reveal')") is True
+    assert js('windowEvents') == ['show']
+    ask(True, "const whole=preview;preview=()=>whole().json().then(data=>Response.json({...data,truncated:true}))")
+    assert js("document.querySelector('.mail-file-panel .conversation-preview-notice').textContent") == 'Showing the start of the file.'
+    # A picture replaces it.
+    assert ask(True, "row.file.label='chart.png';preview=()=>Response.json({ok:true,kind:'image',width:1,height:1,data:%s})"
+               % json.dumps(PNG)) == {'status': 'opened'}
+    wait("document.querySelector('.mail-file-panel .conversation-preview-image')?.naturalWidth===1")
+    assert ask(True, "preview=()=>Response.json({ok:true,kind:'pdf',media_ref:'4'.repeat(32)})") == {
+        'status': 'failed', 'reason': 'Can’t preview this file type'}
+    if SHOT := os.environ.get('SHOT'):
+        ask(True, "row.file.label='plan.md';preview=()=>Response.json({ok:true,kind:'text',label:'plan.md',text:'# Next step\\n\\n- One\\n- Two'})")
+        Path(SHOT, 'peer-file.png').write_bytes(base64.b64decode(cockpit[2].call('Page.captureScreenshot')['data']))
+
+    # Two presses: the file of the last one stays, also when the first is slower to arrive.
+    assert js("""(async()=>{
+      const file=text=>Response.json({ok:true,kind:'text',label:text,text:'# '+text});
+      let slow;row.file.label='slow.md';preview=()=>new Promise(done=>slow=()=>done(file('Slow')));
+      const first=ask(true);while(!slow)await new Promise(done=>setTimeout(done,5));
+      row.file.label='last.md';preview=()=>file('Last');
+      const last=await ask(true);windowEvents.length=0;slow();
+      return [last.status,(await first).status,windowEvents,
+        document.querySelector('.mail-file-panel .conversation-preview-markdown h1').textContent,
+        document.querySelector('.mail-file-panel .conversation-preview-title').textContent];
+    })()""") == ['opened', 'opened', [], 'Last', 'last.md']
+    # A failure of this page does not blame the other computer.
+    assert js("""(async()=>{
+      preview=()=>Response.json({ok:true,kind:'text',label:'plan.md',text:'Plan'});
+      const real=loadCockpitMarkdown;loadCockpitMarkdown=async()=>{throw Error('fixture')};
+      try{return await ask(true);}finally{loadCockpitMarkdown=real;}
+    })()""") == {'status': 'failed', 'reason': 'Couldn’t open the file'}
+    assert ask(True, "preview=()=>{throw new TypeError('offline')}") == {'status': 'failed', 'reason': 'Computer offline'}
+
+    for code, reason in [('preview_not_found', 'File not found'), ('preview_too_large', 'File too large'),
+                         ('preview_not_text', 'Can’t preview this file type'),
+                         ('preview_expired', 'No longer available'), ('other', 'Couldn’t open the file')]:
+        assert ask(True, "preview=()=>Response.json({ok:false,error:%s})" % json.dumps(code)) == {
+            'status': 'failed', 'reason': reason}
+    # Answered, without a file, of another agent or of another ledger: no button, and a late press says so.
+    for change in ("list=()=>Response.json({items:[]})", "list=()=>Response.json({items:[{...row,file:null}]})",
+                   "list=()=>Response.json({items:[{...row,name:'Other'}]})",
+                   "list=()=>Response.json({items:[{...row,origin_instance:'0'.repeat(32)}]})"):
+        assert ask(False, change)['status'] == 'none'
+        assert ask(True) == {'status': 'failed', 'reason': 'No longer available'}
+        assert js('reads.length') == 1
+    for code, status, reason in [('peer_relay_unavailable', 503, 'Computer offline'),
+                                 ('mobile_relay_unavailable', 503, 'Phone access is off there')]:
+        assert ask(False, "list=()=>Response.json({ok:false,error:%s},{status:%d})" % (json.dumps(code), status)) == {
+            'status': 'offline'}
+        assert ask(True) == {'status': 'failed', 'reason': reason}
+    # An older dashboard, or a computer joined as Mail only.
+    for code in ('request_denied', 'mail_only', 'not_found'):
+        assert ask(False, "list=()=>Response.json({ok:false,error:%s},{status:403})" % json.dumps(code))['status'] == 'none'
+    assert ask(False, "list=()=>{throw new TypeError('offline')}") == {'status': 'offline'}
+
+
+def test_the_windows_card_names_the_file_and_says_why(cockpit):  # noqa: F811
+    js, wait, *_ = cockpit
+    root = Path(__file__).resolve().parents[2] / 'app/sticker-win'
+    # stickers.js talks to the app only when served from its own path.
+    js("history.replaceState(null,'','/sticker-win/index.html');document.body.innerHTML='<div id=sticker-root></div>';document.head.insertAdjacentHTML('beforeend','<style>'+%s+'</style>')"
+       % json.dumps((root / 'stickers.css').read_text(encoding='utf-8')))
+    js("""window.native=[];window.asked=[];window.answers=[];
+      window.__TAURI__={core:{invoke:async(cmd,args)=>{
+        if(cmd!=='sticker_ui'||args.action!=='attachment')return null;
+        native.push(args.payload.id);return %s;}}};
+      window.desk=new BroadcastChannel('orrery-sticker-file');
+      desk.onmessage=({data})=>{if(!data.ask)return;asked.push(data.request);desk.postMessage({answer:data.ask,result:answers.shift()});};"""
+       % json.dumps(REQUEST))
+    js((root / 'stickers.js').read_text(encoding='utf-8'))
+    js("""OrreryStickers.render({oneList:true,items:[
+        {id:'far',agent:'Peer Mail',text:'Review?',forwardedFrom:'Example@Lab',verifiedPeer:true,replyReady:true,readerAvailable:true,
+         detail:'［添付はスマホの付箋でも開けます］ 見本です。'},
+        {id:'near',agent:'Example',text:'Start?'}]});
+      window.card=()=>document.querySelector('[data-id=far]');window.file=()=>card().querySelector('.sticker-attachment-btn');
+      window.reopen=answer=>{if(OrreryStickers.getSnapshot().selected==='far')OrreryStickers.toggleExpand('far');
+        answers.push(answer);const before=asked.length;OrreryStickers.toggleExpand('far');return before;};""")
+
+    def reopen(answer):
+        before = js('reopen(%s)' % json.dumps(answer))
+        wait('asked.length===%d&&!answers.length' % (before + 1))
+        js('new Promise(done=>setTimeout(done,60))')
+
+    assert js('file().hidden') is True
+    reopen({'status': 'none'})
+    assert js('file().hidden') is True
+    reopen({'status': 'offline'})
+    assert js('[file().hidden,file().textContent]') == [False, 'Attachment  ↗']
+    reopen({'status': 'here', 'name': '図 1.png'})
+    assert js('[file().hidden,file().textContent]') == [False, '図 1.png  ↗']
+    assert js('asked.every(request=>request.open===false)') is True
+    wait("OrreryStickers.getSnapshot().selected==='far'")
+    js('new Promise(done=>setTimeout(done,700))')
+    reader, name, reply = js("""['.sticker-relay-btn','.sticker-attachment-btn','.sticker-reply'].map(q=>{
+      const r=card().querySelector(q).getBoundingClientRect();return [r.left,r.right,r.top,r.bottom]})""")
+    assert reader[2] == name[2] and reader[1] < name[0] and reply[2] - reader[3] == 10
+    assert js("card().querySelector('textarea').getBoundingClientRect().left-card().querySelector('.sticker-reply-box').getBoundingClientRect().left") < 20
+    for answer, text in [({'status': 'failed', 'reason': 'Computer offline'}, 'Computer offline'), ({'status': 'opened'}, None)]:
+        assert js("answers.push(%s);file().click();card().querySelector('.sticker-subtitle-override').textContent"
+                  % json.dumps(answer)) == 'Opening…'
+        wait("(card().querySelector('.sticker-subtitle-override')?.textContent??null)===%s" % json.dumps(text))
+    assert js('asked.at(-1)') == {**REQUEST, 'open': True} and set(js('native')) == {'far'}
+    if SHOT := os.environ.get('SHOT'):
+        Path(SHOT, 'win-peer-file.png').write_bytes(base64.b64decode(cockpit[2].call('Page.captureScreenshot')['data']))
+    # A card of this computer has no such button and asks nothing.
+    count = js('asked.length')
+    js("OrreryStickers.toggleExpand('near')")
+    js('new Promise(done=>setTimeout(done,60))')
+    assert js("!document.querySelector('[data-id=near] .sticker-attachment-btn')") and js('asked.length') == count
+
+
+def test_a_windows_card_shows_its_file_and_opens_its_note(cockpit):  # noqa: F811
+    js, wait = open_agents_fixture(cockpit, {'Example': 'codex'})
+    root = Path(__file__).resolve().parents[2] / 'app/sticker-win'
+    js("""window.posts=[];window.inVault=true;window.revealed=200;window.opened=true;
+      const real=window.fetch;
+      window.fetch=async(url,options)=>{
+        if(String(url)!=='/telemetry/reveal-path')return real(url,options);
+        posts.push(JSON.parse(options.body));return Response.json({ok:revealed===200},{status:revealed});};
+      window.OrreryVaultNotes={sticker:async(path,open)=>{posts.push([path,open]);return open?opened?'opened':'failed':inVault?'here':'none';}};
+      // The same code as the page of the cockpit, without the app.
+      window.desk=new BroadcastChannel('orrery-sticker-file');
+      desk.onmessage=async({data})=>{if(data.ask)desk.postMessage({answer:data.ask,result:await localStickerFile(data.request)});};""")
+    js("""window.native=[];window.older=false;const paths={note:'/home/me/図 1/plan.md',page:'/mnt/c/work/page.html'};
+      window.__TAURI__={core:{invoke:async(cmd,{action,payload}={})=>{
+        if(cmd!=='sticker_ui')return null;native.push(action);
+        return action==='attachment'?older?null:{file:paths[payload.id]}:action==='reveal_file'?false:null;}}};
+      history.replaceState(null,'','/sticker-win/index.html');document.body.innerHTML='<div id=sticker-root></div>';
+      document.head.insertAdjacentHTML('beforeend','<style>'+%s+'</style>');""" % json.dumps((root / 'stickers.css').read_text(encoding='utf-8')))
+    js((root / 'stickers.js').read_text(encoding='utf-8'))
+    js("""OrreryStickers.render({oneList:true,items:Object.entries(paths).map(([id,file])=>({id,file,agent:'Example',text:'Review?'}))});
+      window.part=(id,name)=>document.querySelector(`[data-id=${id}] .sticker-${name}`);
+      window.said=id=>part(id,'subtitle-override')?.textContent??null;posts.length=0;OrreryStickers.toggleExpand('note')""")
+    wait("!part('note','vault-btn').hidden")
+    js('new Promise(done=>setTimeout(done,700))')
+    file, gem = js("['file-btn','vault-btn'].map(q=>{const r=part('note',q).getBoundingClientRect();return [r.left,r.right,r.top,r.height]})")
+    assert gem[0] - file[1] == 6 and gem[2:] == file[2:]
+    if SHOT := os.environ.get('SHOT'):
+        Path(SHOT, 'win-file.png').write_bytes(base64.b64decode(cockpit[2].call('Page.captureScreenshot')['data']))
+    js("part('note','vault-btn').click()")
+    wait('posts.length===2')
+    js("part('note','file-btn').click()")
+    wait('posts.length===3')
+    note = '/home/me/図 1/plan.md'
+    assert js('posts') == [[note, False], [note, True], {'path': note, 'literal': True, 'reveal': True}]
+    js("opened=false;part('note','vault-btn').click()")
+    wait("said('note')==='Couldn’t open in Obsidian'")
+    js("revealed=404;part('note','file-btn').click()")
+    wait("said('note')==='File not found'")
+    js("inVault=false;OrreryStickers.toggleExpand('note');OrreryStickers.toggleExpand('note')")
+    wait("part('note','vault-btn').hidden")
+    assert js("part('page','vault-btn')") is None
+    # An app from before this gives no file: its own way to Explorer is used.
+    js("older=true;posts.length=0;native.length=0;part('page','file-btn').click()")
+    wait("said('page')==='Local file unavailable'")
+    assert js('native') == ['attachment', 'reveal_file'] and js('posts') == []
+
+
+def test_a_sticker_shows_a_page_in_its_folder(monkeypatch, tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+    import orrery_backend as backend
+    page, calls = tmp_path / 'page.html', []
+    page.write_text('x')
+    monkeypatch.setattr(backend, 'reveal_in_finder', lambda path: calls.append(('folder', path)) or 'file')
+    monkeypatch.setattr(backend, 'open_pane_path', lambda path: calls.append(('browser', path)) or 'html')
+    for extra in ({}, {'reveal': True}):
+        async def body():
+            return {'path': str(page), 'literal': True, **extra}
+        assert asyncio.run(backend.reveal_path(SimpleNamespace(json=body))).status == 200
+    assert calls == [('browser', page), ('folder', page)]

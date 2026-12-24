@@ -1083,6 +1083,26 @@
   .pane-heading-copy{display:flex;align-items:center;gap:6px;flex:1;min-width:16px;overflow:hidden}
   .pane-heading-copy .name,.split-pane-headers .split-cell-label .pane-heading-copy .scl-name{flex:0 0 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .pane-model{flex:0 1 auto;min-width:0;max-width:24ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-dim);font:12px var(--mono);letter-spacing:normal}
+  .scr-head .pane-heading{flex-basis:auto}
+  .pane-model[data-switch]{max-width:none;cursor:pointer}
+  .pane-model[data-switch]:is(:hover,:focus-visible),.agent-detail-model[data-switch]:is(:hover,:focus-visible){color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+  .pane-model:not([data-title=""])::after{content:' → ' attr(data-title);color:var(--amber)}
+  .pane-model[data-switch][data-title=""]::after,.agent-detail-model[data-switch]::after{content:'';display:inline-block;width:5px;height:5px;margin:0 3px 3px 7px;
+    border:solid var(--ink-dim);border-width:0 1.4px 1.4px 0;transform:rotate(45deg)}
+  .switch-line{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;min-width:0;padding-bottom:6px;color:var(--ink-dim);font:12px var(--rail-sans)}
+  .switch-line[hidden]{display:none}
+  .switch-who{display:inline-flex;align-items:center;gap:5px;flex:none;color:var(--ink);font:12px var(--mono)}
+  .switch-who img,.switch-who svg{width:14px;height:14px}
+  .switch-say{min-width:0;overflow-wrap:anywhere}
+  .switch-kept,.switch-warning{flex:none}
+  .switch-warning{color:var(--amber)}
+  .switch-action{flex:none;display:inline-flex;align-items:center;padding:4px;border:0;border-radius:6px;background:none;color:var(--ink-dim);font:inherit;cursor:pointer}
+  .switch-action:last-child{margin-left:auto}
+  .switch-action:is(:hover,:focus-visible){color:var(--ink);background:var(--panel-2)}
+  .switch-choose,.switch-line .switch-choose:last-child{margin-left:0;padding:4px 9px;border:1px solid var(--hair);color:var(--amber)}
+  .switch-spin{flex:none;width:11px;height:11px;border:1.5px solid var(--hair);border-top-color:var(--amber);border-radius:50%;animation:switch-spin 1s linear infinite}
+  @keyframes switch-spin{to{transform:rotate(1turn)}}
+  @media(prefers-reduced-motion:reduce){.switch-spin{animation:none}}
   .pane-model::before{content:'·';margin-right:6px;color:var(--ink-faint)}
   .pane-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;width:16px;height:16px}
   .pane-avatar > .conversation-avatar.medal{width:16px;height:16px;margin:0}
@@ -1150,6 +1170,10 @@
     width:30px;height:30px;border-radius:8px;padding:0;cursor:pointer}
   #voiceModes svg{width:17px;height:17px;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.7;fill:none}
   #voiceModes button[aria-pressed=true]{color:var(--amber);background:rgb(var(--theme-accent-rgb)/.12)}
+  /* In Converse the button hangs up, except while it interrupts a reply. */
+  #voiceClose .voice-hangup{display:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+  #voiceDock[data-converse]:not([data-speaking]) #voiceClose .voice-hangup{display:block}
+  #voiceDock[data-converse]:not([data-speaking]) #voiceClose svg:has(~.voice-hangup){display:none}
   #voiceDock[data-converse]{color:#8ce0cc}
   html[data-color-theme="light"] #voiceDock[data-converse]{color:#116757}
   #voiceDock[data-converse] #voiceTalk{color:inherit;background:#8ce0cc22}
@@ -1967,6 +1991,7 @@
   .settings-switch input:disabled{opacity:.35;cursor:not-allowed}
   .phone-lines{display:flex;flex-direction:column;gap:6px}
   .phone-line{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:baseline;color:var(--ink-dim);font-size:9.5px;line-height:1.45}
+  .phone-qr{display:block;width:156px;height:156px;margin-top:9px;border-radius:6px}
   .phone-line .dot{font-size:9px;color:var(--ink-faint)}
   .phone-line.ok .dot{color:var(--ln-local)}
   .phone-line.warn .dot{color:var(--amber)}
@@ -2472,7 +2497,7 @@
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13M3 10h9M3 15h5M11 20l1-4 8-8 3 3-8 8z"/></svg>
                       </button>
                       <button id="voiceTalk" type="button" title="Converse: send speech and hear replies" aria-label="Converse: send speech and hear replies" aria-pressed="false">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h15v9H8l-5 4zM11 17h5l5 4V9"/></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3 4 5c-.6 8 7 15.6 15 15l2-3-5-4-3 2.2A13 13 0 0 1 8.8 11L11 8Z"/></svg>
                       </button>
                     </div>
                     <canvas id="voiceWave" width="180" height="56" aria-hidden="true"></canvas>
@@ -2507,6 +2532,7 @@
                     </button>
                     <button id="voiceClose" type="button" class="oc-btn oc-btn--primary oc-btn--l" title="Stop listening" aria-label="Stop listening">
                       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1" fill="currentColor"/></svg>
+                      <svg class="voice-hangup" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14.6C3 9.7 7 7.2 12 7.2s9 2.5 9 7.4v1A1.4 1.4 0 0 1 19.6 17h-2.7a1.4 1.4 0 0 1-1.4-1.1L15 13.6a9.5 9.5 0 0 0-6 0l-.5 2.3A1.4 1.4 0 0 1 7.1 17H4.4A1.4 1.4 0 0 1 3 15.6Z"/></svg>
                     </button>
                   </div>
                   <div id="voiceManualStop" hidden role="status"
@@ -3123,6 +3149,7 @@
           <select class="spawn-helper" id="spawnHelper" aria-label="Helper model" title="Helper model"><option value="same">Same as main</option></select>
         </div>
         <div id="effortRow" hidden><div id="effortChoices"></div></div>
+        <div id="spawnSwitchFoot" hidden><span></span><button type="button" class="oc-btn oc-btn--primary oc-btn--m oc-btn--auto oc-btn--text" id="spawnSwitchUse" disabled>Use</button></div>
       </div>
     </section>
     <section class="spawn-sheet" id="spawnDirSheet" aria-label="Folder" hidden>
@@ -3156,6 +3183,7 @@
 <script src="prompt_spring.js"></script>
 <script src="exit_dust.js"></script>
 <script src="prompt_composer.js"></script>
+<script src="model_switch.js"></script>
 <script defer src="voice_ui.js"></script>
 <script defer src="voice_scientists.js"></script>
 <script src="prompt_recipients.js"></script>
@@ -6640,13 +6668,15 @@ function closeSessionPanes(session,deferFocus=false,{render=true}={}){
   }
   return lostActive;
 }
+// The terminal of an agent that changes its model closes for a while. What it said stays on the screen until the new one opens.
+const keepsView=session=>{const restart=permissionRestarts.get(session);return restart?.held?!restart.attached:modelSwitch.switching(session);};
 function forgetSession(session,{removeGroup=true,preserveAction=false}={}){
   const restart=preserveAction&&permissionRestarts.get(session);
   const exiting=preserveAction&&pendingAgentExits.has(session);
   attachedSessions.delete(session);requestedSessions.delete(session);
   if(restart?.keepTab||exiting){
-    if(restart?.keepTab)restart.waiting=true;
-    if(closeSessionPanes(session,true)){
+    if(restart?.keepTab){restart.waiting=true;restart.held||=keepsView(session);}
+    if(!restart?.held&&closeSessionPanes(session,true)){
       paintPendingSession(session);
       renderStage();
     }
@@ -6737,7 +6767,7 @@ function resetSession(msg){
       }
       return;
     }
-    restart.attached=true;
+    restart.attached=true;modelSwitch.paint();
   }
   const active=activeSession();
   const wasActive=active===session;
@@ -6766,6 +6796,7 @@ function resetSession(msg){
   }else if(!sameLaunch||group.sessionId!==sessionId){
     delete group.reloadReaderOpen;
   }
+  const heldReader=restart?.held&&(previous.get(selected)||[...previous.values()][0])?.readerOwner;
   group.sessionId=sessionId;
   // A reset replaces the terminal objects in one turn. An intermediate stage
   // event would dispose the Reader and lose its pending send receipt.
@@ -6781,7 +6812,7 @@ function resetSession(msg){
   snapshotPanes.forEach(meta=>{
     const old=previous.get(meta?.paneId);
     const same=sameLaunch&&old&&/^\$[0-9]+$/.test(old.meta.sessionId)&&old.meta.sessionId===meta.sessionId;
-    createPane(session,meta,{render:false,readerOwner:same?old.readerOwner:undefined});
+    createPane(session,meta,{render:false,readerOwner:same?old.readerOwner:heldReader||undefined});
     if(same&&meta.paneId===selected)selectedPaneBySession.set(session,selected);
     if(same&&meta.paneId===previousActive)activeId=previousActive;
   });
@@ -6798,7 +6829,7 @@ function resetSession(msg){
       if(reader)conversationView.open(session,reader);
     }
   }
-  else if(restart?.attached)renderStage();
+  else if(restart?.attached&&!(restart.held&&wasActive))renderStage();
   else if(wasSplitFocus)focusSplitSession(session);
   else if(!splitVisible&&(wasActive||pendingStageSession===session||
     ((restore?restoreFocus:activeId===null)&&!paneWindowSelection&&!pendingStageSession))){
@@ -6899,13 +6930,13 @@ function showOfflineHint(name){
   clearTimeout(tile._offlineTimer);
   tile._offlineTimer=setTimeout(()=>tile.classList.remove('offline-hint'),900);
 }
-/* Agents whose runtime lives outside tmux (Codex App) are observable in
+/* Agents whose runtime lives outside tmux (Codex App, a gateway) are observable in
    telemetry but can never be attached to.  Read that from the agent record
    rather than from tmux's silence, which cannot tell "not yet" from "never". */
 function agentHasNoTerminal(name){
   const rec=(Array.isArray(currentAgents)?currentAgents:[]).find(a=>a&&a.name===name);
   if(!rec)return false;
-  return /^codex-app/.test(String(rec.cmd||''));
+  return /^codex-app/.test(String(rec.cmd||''))||rec.terminal===false&&!availableSessions.has(name);
 }
 function stickerDestinationAvailable(name){
   return typeof name==='string'&&/^[A-Za-z0-9_-]{1,32}$/.test(name)&&!remoteTabs.has(name)&&
@@ -7061,7 +7092,7 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
     scrBadge.title=scrBadge.ariaLabel='no terminal';
     paintPaneHeading(scrName.closest('.pane-heading'),name,'no terminal');
     stageEmpty.innerHTML=
-      '<b>'+esc(name)+'</b> runs in the Codex App —<br>there is no terminal to attach to.'+
+      '<b>'+esc(name)+'</b> runs '+(currentAgentNamed(name)?.terminal===false?'outside ORRERY':'in the Codex App')+' —<br>there is no terminal to attach to.'+
       '<br><span style="opacity:.6">visible in telemetry only</span>';
     // The composer keys off activeId, so sending is already refused here, but
     // leaving the old session in the target line still reads as a live aim at
@@ -7918,6 +7949,8 @@ if(soloSession){
       let result={status:'unknown'};
       try{
         if(Object.hasOwn(request,'sync'))result={status:await stickerSync(request.action,request.sync,request.operation_id)};
+        else if(Object.hasOwn(request,'attachment'))result=await peerStickerFile(request);
+        else if(Object.hasOwn(request,'note'))result={status:await OrreryVaultNotes.sticker(request.note,request.open)};
         else result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);
       }catch{}
       const traceKey=Object.hasOwn(request,'sync')&&typeof request.sync==='string'?
@@ -7933,6 +7966,14 @@ if(soloSession){
         if(traceKey)stickerTrace('emit-done',traceKey,'error',Math.max(0,Date.now()-emitAt));
         throw error;
       }
+    };
+    // On Windows a sticker is a page of this cockpit. It asks here with what the app told it.
+    const files=window.BroadcastChannel?new BroadcastChannel('orrery-sticker-file'):{};
+    files.onmessage=async({data})=>{
+      if(typeof data?.ask!=='string')return;
+      const ask=Object.hasOwn(data.request,'file')?localStickerFile:peerStickerFile;
+      const result=await ask(data.request).catch(()=>({status:'failed'}));
+      files.postMessage({answer:data.ask,result});
     };
     tauriEvents.listen('orrery://sticker-reader',event=>openStickerReader(event.payload))
       .catch(()=>{/* The desktop app may not support sticker navigation. */});
@@ -8903,8 +8944,25 @@ function paintPaneHeading(heading,session,status,active=false){
     setAttr(slot,'role','img');
   }
   const label=paneHeadingModel(agent);
-  setHidden(model,!label.text);setText(model,label.text);setAttr(model,'title',label.title);
+  setHidden(model,!label.text);setText(model,label.text);
+  const switchable=Boolean(switchableAgent(session));
+  model.toggleAttribute('data-switch',switchable);model.dataset.title=modelSwitch.next(session);
+  if(switchable){setAttr(model,'role','button');model.tabIndex=0;}else{model.removeAttribute('role');model.removeAttribute('tabindex');}
+  setAttr(model,'title',(switchable?'Switch model · ':'')+label.title);
+  if(heading.contains(scrName))modelSwitch.paint();
 }
+/* The roster row of an agent that can continue on another model, here or on another machine. */
+function switchableAgent(session){
+  const remote=remoteTabs.get(session),agent=remote?remote.agent:currentAgentNamed(session);
+  return agent?.running===true&&(remote?!remote.machineOffline:agent.history_session_id)?agent:null;
+}
+for(const type of ['click','keydown','pointerdown'])document.querySelector('.screen').addEventListener(type,event=>{
+  const chip=event.target.closest('.pane-model[data-switch]'),session=chip?.closest('.split-cell')?.dataset.session;
+  if(!chip||type==='keydown'&&!['Enter',' '].includes(event.key))return;
+  event.stopPropagation();if(type==='pointerdown')return; // A split heading starts a drag here.
+  event.preventDefault();if(session)focusSplitSession(session);
+  openModelSwitch(session||activeSession(),chip);
+},true);
 function refreshPaneHeadings(){
   sessionGroups.forEach((group,session)=>paintSessionTabAvatar(group,session));
   splitCells.forEach((cell,session)=>{
@@ -9405,7 +9463,7 @@ async function postBulkAgentAction(action,body,headers={}){
       if(Number.isFinite(delay)&&delay>0)error.retryAfterMs=delay;
     }
     error.resumeConfirmationPending=result?.resume_confirmation_pending===true;
-    error.stage=result?.stage;
+    error.stage=result?.stage;error.seen=result?.count_only===true&&result.seen;
     throw error;
   }
   return result;
@@ -9515,7 +9573,7 @@ function postPeerSession(machine,body){
     const payload=await response.json().catch(()=>null);
     if(!response.ok||payload?.ok===false){
       const error=new Error(payload?.error||`HTTP ${response.status}`);
-      error.status=response.status;error.code=payload?.error;
+      error.status=response.status;error.code=payload?.error;error.seen=payload?.count_only===true&&payload.seen;
       throw error;
     }
     return payload;
@@ -9672,6 +9730,11 @@ function remoteNeedsYouCount(){
   const snap=currentCrewPeerSnapshot();
   if(!snap||!Array.isArray(snap.agents))return 0;
   let need=0;
+  for(const m of snap.machines||[]){
+    const c=m.connection;
+    if(m.isLocal===false&&m.shareable!==false&&c?.state==='connected'&&c.directory_stale)
+      need+=c.last_counts?.need||0;
+  }
   for(const agent of snap.agents){
     // The snapshot also carries this machine's own rows (qualified_name
     // Name@slug); the live roster already counted those above.
@@ -10299,7 +10362,8 @@ function agentDetailHTML(detail,mini=false){
     `<span class="agent-detail-pending-action" title="${esc(detail.pendingAction+' '+detail.name+'…')}">${esc(detail.pendingAction)}</span>`:'';
   const name=`<div class="agent-detail-name" id="agentDetailName">${esc(detail.name)}${action}</div>`;
   const identity=group('identity',text('role','Role',detail.role)+lineage);
-  const model=text('model','Model',detail.model,'Model');
+  const model=text('model','Model',detail.model,'Model')
+    .replace('<span class="agent-detail-value agent-detail-model">',match=>switchableAgent(detail.name)?'<span class="agent-detail-value agent-detail-model" data-switch role="button" tabindex="0" title="Switch model">':match);
   const harness=text('harness','Harness',detail.harness,'Harness');
   const directory=text('directory','Working directory',detail.directory,'Folder');
   if(mini){
@@ -10778,6 +10842,13 @@ agentDetail.addEventListener('click',event=>{
   if(accepted)void changeAgentPermission(a,'approval_mode',review.mode,false,true);
 });
 permissionConfirm.addEventListener('keydown',event=>event.stopPropagation());
+for(const type of ['click','keydown'])agentDetail.addEventListener(type,event=>{
+  const name=detailAnchor?.dataset.agent;
+  if(!event.target.closest('[data-switch]')||!name||type==='keydown'&&!['Enter',' '].includes(event.key))return;
+  event.preventDefault();jumpToAgent(name);
+  setTimeout(()=>openModelSwitch(name,[...document.querySelectorAll('.pane-model')].find(chip=>chip.getClientRects().length&&
+    (chip.closest('.split-cell')?.dataset.session||name)===name)||promptInput));
+});
 agentDetail.addEventListener('click',event=>{
   const notify=event.target.closest('[data-desktop-notify]');
   if(notify){
@@ -10893,7 +10964,8 @@ function paintActionText(node,text,active){
   node.replaceChildren(...letters);
 }
 function paintTerminalAction(host,session){
-  const action=pendingAgentAction(session);
+  const kept=paneIdForSession(session)&&(permissionRestarts.get(session)?.held||keepsView(session)); // The composer tells it.
+  const action=!kept&&pendingAgentAction(session);
   let notice=host.querySelector(':scope > .terminal-action-notice');
   host.toggleAttribute('data-terminal-action',Boolean(action));
   if(!action){notice?.remove();return;}
@@ -10933,6 +11005,7 @@ function finishPermissionRestart(session,{failed=false}={}){
     setGroupState(session,'closed');
     noteBackendClosed(session);
     removeSplitSessionState(session);
+    if(restart.held)closeSessionPanes(session);
   }
   if(restoreFocus){
     if(failed||!paneIdForSession(session))focusStageFallback();
@@ -10992,7 +11065,7 @@ async function changeAgentPermission(original,key,value,sameValue=false,confirme
   permissionRefusals.delete(permissionRefusalKey(original));
   permissionChangeBusy=true;updateRosterBulkUI();
   const label=OrreryDemo.mask(name),restart=original.running===true;
-  const tab=restart?{original,keepTab:sessionGroups.has(name),incarnation:sessionGroups.get(name)?.incarnation}:null;
+  const tab=restart?{original,keepTab:sessionGroups.has(name),incarnation:sessionGroups.get(name)?.incarnation,place:activityOf(original)}:null;
   if(tab){permissionRestarts.set(name,tab);refreshAgentActionDisplay(name);}
   if(detailAnchor)showAgentDetail(detailAnchor);
   let stage='check';
@@ -11147,7 +11220,7 @@ function paintTile(el,a){
   el.classList.toggle('stalled',a.running&&a.act_state==='stalled');
   el.classList.toggle('sel',a.name===selectedAgent);
   const label=action?`${action} ${OrreryDemo.mask(a.name)}…`:'';
-  const status=label||starting||(!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
+  const status=label||starting||(a.running===null?'Status unknown':!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
   const stall=el.querySelector('.roster-stall');
   setHidden(stall,!(a.running&&a.act_state==='stalled'));
   setTitle(stall,a.stall_reason||'Stalled');
@@ -11492,7 +11565,8 @@ function serverActivity(a){
    the server forgets on restart, the browser only knows what it was open
    for. Take whichever saw activity last. */
 function activityOf(a){
-  return Math.max(lastActivity[a.name]||0,serverActivity(a));
+  // A row stays where it is while its agent changes the model.
+  return permissionRestarts.get(a.name)?.place??Math.max(lastActivity[a.name]||0,serverActivity(a));
 }
 
 const railMotionPreference=matchMedia('(prefers-reduced-motion: reduce)');
@@ -12055,13 +12129,13 @@ function beginSharedPermissionRestart(name,operation=null){
   const original=currentAgentNamed(name)||existing?.original||(group&&{name,category:'agent',running:true});
   if(!original)return;
   permissionRestarts.set(name,{original,keepTab:!!group,incarnation:group?.incarnation,
-    shared:true,operation,startedAt:performance.now()});
+    shared:true,operation,startedAt:performance.now(),place:activityOf(original)});
   refreshAgentActionDisplay(name);
 }
 function finishSharedPermissionRestart(name,operation,result){
   const restart=permissionRestarts.get(name);
   if(!restart?.shared||restart.accepted||restart.operation&&restart.operation!==operation)return;
-  if(result==='restarted'){
+  if(result==='restarted'||restart.held){ // A model that cannot start brings the earlier conversation back.
     restart.accepted=true;
     permissionRefusals.delete(permissionRefusalKey(restart.original));
     reconnectPermissionRestartTab(name,restart);
@@ -12126,8 +12200,9 @@ function reconcileIncompleteRoster(incoming,{incomplete=false,pendingLaunch=fals
     // gone and must fall out of the live list.
     const retired=agent.retired===true||agent.state==='retired'||
       agent.category==='retired'||agent.category==='gone';
-    if(agent.running===null&&!retired){
-      if(previous)next.push(carry(previous));
+    if(agent.running===null&&agent.terminal!==false&&!retired){
+      // A window opened during a switch has not seen the agent before.
+      if(previous||agent.switching)next.push(carry(previous||agent));
       continue;
     }
     next.push(agent);
@@ -12149,6 +12224,7 @@ let rosterMailScope=null;
 async function pollAgents(){
   const annotationEpoch=rosterAnnotationEpoch;
   // A poll already in flight when Resume returned can still describe the old launch.
+  const asked=performance.now();
   const acceptedRestarts=[...permissionRestarts].filter(([,restart])=>restart.accepted);
   const finishedExits=new Set();
   pendingAgentExits.forEach(action=>{
@@ -12230,6 +12306,7 @@ async function pollAgents(){
       }else action.departed=false;
     });
     if(completed.length)finishAgentExits(completed);else renderRoster();
+    modelSwitch.observe(d.session_actions,asked);
     for(const [name,restart] of acceptedRestarts){
       if(permissionRestarts.get(name)!==restart)continue;
       const row=liveByName.get(name);
@@ -14333,7 +14410,7 @@ const spawnModelButton=document.getElementById('spawnModelButton');
 const spawnNameSheet=document.getElementById('spawnNameSheet');
 const spawnModelSheet=document.getElementById('spawnModelSheet');
 let spawnAttempt=null,spawnFormRevision=0,toastTimer=null,spawnLastFocus=null,spawnProblem='';
-let spawnOpenSheet=null,spawnOpenChip=null;
+let spawnOpenSheet=null,spawnOpenChip=null,spawnSwitch=null;
 const spawnReducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const spawnSheetAnimations=new WeakMap();
 
@@ -14383,6 +14460,7 @@ function morphSpawnSheet(sheet,chip,opening){
 }
 function dismissSpawnSheet(restoreFocus=false){
   if(!spawnOpenSheet)return;
+  if(spawnSwitch){closeSpawnModal();return;}
   const sheet=spawnOpenSheet,chip=spawnOpenChip;
   if(sheet===spawnDirSheet){
     ++spawnDirBrowseEpoch;++spawnDirSearchEpoch;clearTimeout(spawnDirSearchTimer);
@@ -14403,6 +14481,7 @@ function toggleSpawnSheet(sheet,chip,focus){
   positionSpawnSheet(sheet,chip);
   morphSpawnSheet(sheet,chip,true);
   focus?.focus({preventScroll:true});
+  void paintSpawnLoads('open');
 }
 window.addEventListener('resize',()=>{
   if(spawnOpenSheet)positionSpawnSheet(spawnOpenSheet,spawnOpenChip);
@@ -14722,7 +14801,7 @@ function chooseSpawnMachine(slug){
 function remoteSpawnModel(){return spawnRemoteCatalog?.models?.[spawnRemoteModel]||null;}
 function remoteSpawnRoute(){
   const routes=Array.isArray(remoteSpawnModel()?.harnesses)?remoteSpawnModel().harnesses:[];
-  return routes.find(item=>item.id===spawnRemoteRoute)||routes.find(item=>item.default)||routes[0]||null;
+  return routes.find(item=>item.id===spawnSwitch?.harness)||routes.find(item=>item.id===spawnRemoteRoute)||routes.find(item=>item.default)||routes[0]||null;
 }
 function pickRemoteSpawnRoute(){
   const route=remoteSpawnRoute();
@@ -14730,6 +14809,8 @@ function pickRemoteSpawnRoute(){
   const efforts=Array.isArray(route?.efforts)?route.efforts:[];
   spawnRemoteEffort=Number.isInteger(remoteSpawnModel()?.url_index)&&!route?.effort_required
     ?null:efforts.includes(route?.default_effort)?route.default_effort:(efforts[0]??null);
+  const start=switchEffort(remoteSpawnModel()?.model);
+  if(efforts.includes(start))spawnRemoteEffort=start;
 }
 function remoteSpawnDirectory(){return spawnRemoteCatalog?.directories?.[spawnRemoteDir]||null;}
 function renderRemoteSpawnHarnesses(){
@@ -14751,6 +14832,7 @@ function renderRemoteSpawnHarnesses(){
     button.title=label.textContent;
     button.addEventListener('click',()=>{
       if(spawnFormIsBusy()||remoteSpawnRoute()?.id===route.id)return;
+      if(spawnSwitch)spawnSwitch.harness=route.id;
       spawnRemoteRoute=route.id;pickRemoteSpawnRoute();spawnProblem='';
       renderRemoteSpawnForm(false);updateSpawnAvailability();saveSpawnDraft();
       spawnHarnesses.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
@@ -14809,7 +14891,7 @@ function renderRemoteSpawnForm(refreshModels=true){
   if(!efforts.length)spawnRemoteEffort=null;
   if(efforts.length){
     if(!efforts.includes(spawnRemoteEffort))pickRemoteSpawnRoute();
-    EffortSlider.mount(effortChoices,{levels:efforts,value:spawnRemoteEffort,
+    EffortSlider.mount(effortChoices,{levels:efforts,value:spawnRemoteEffort,named:Boolean(spawnSwitch),
       fallback:efforts.includes(route.default_effort)?route.default_effort:null,
       onChange:value=>{spawnRemoteEffort=value;renderSpawnModelChip();updateSpawnAvailability();saveSpawnDraft();}});
   }
@@ -14817,7 +14899,7 @@ function renderRemoteSpawnForm(refreshModels=true){
   if(dir){spawnDirPath=dir.path;renderSpawnDirPath();}
   renderRemoteSpawnTools();
   renderSpawnModelChip();
-  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnModelButton);
+  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnOpenChip);
 }
 function applySpawnToolRoute(computerModes,modes,computerOn,relayed,browserDefault='off'){
   const remote=spawnToolsRemote();
@@ -14929,7 +15011,7 @@ async function loadRemoteSpawnCatalog(){
     if(problem)throw new Error(problem);
     if(stale())return;
     spawnRemoteCatalog=data;
-    spawnRemoteModel=Math.max(0,data.models.findIndex(model=>model.default));
+    spawnRemoteModel=Math.max(0,data.models.findIndex(data.models.some(row=>row.model===spawnSwitch?.model)?row=>row.model===spawnSwitch.model:row=>row.default));
     spawnRemoteRoute=null;pickRemoteSpawnRoute();
     spawnRemoteDir=Math.max(0,data.directories.findIndex(dir=>dir.exists!==false));
     spawnRemoteBusyText='';spawnProblem='';
@@ -15469,11 +15551,13 @@ function renderProviderTabs(keepChoice=false){
     families.push({id:entry.family,label:entry.provider.label||entry.family});
   }
   localFamilyLast(families);
-  if(!selFamily||!hasFamily(selFamily))selFamily=(families.find(f=>hasFamily(f.id))||families[0]).id;
+  if(!selFamily||!hasFamily(selFamily))
+    selFamily=spawnSwitch?.family||(families.find(f=>hasFamily(f.id))||families[0]).id;
   drawProviderTabs(families,selFamily,id=>{
+    if(spawnSwitch)spawnSwitch.family='';
     selFamily=id;selProvider=null;selModel=null;selUrlIndex=null;selUrlKey=null;
     selEffort=null;selHarness=null;spawnToolsRoute=null;spawnProblem='';spawnChooseAgain=false;
-    if(id!=='local')spawnModelSearch.value='';
+    if(id!=='local'||spawnSwitch)spawnModelSearch.value='';
     else restoreSpawnModelSearch();
     renderProviderTabs();
     saveSpawnDraft();
@@ -15491,7 +15575,7 @@ function renderProviderTabs(keepChoice=false){
     // A background refresh must not switch the route of a prepared launch.
     spawnChooseAgain=true;selected=null;
   }
-  if(!selected&&!hadDynamicSelection&&!spawnChooseAgain)selected=choices.find(e=>e.model.default&&SpawnPicker.harnesses(e.provider,e.model).some(h=>h.available))||choices.find(e=>SpawnPicker.harnesses(e.provider,e.model).some(h=>h.available))||choices.find(e=>!e.provider.dynamic_models);
+  if(!selected&&!hadDynamicSelection&&!spawnChooseAgain)selected=choices.find(e=>e.model.id===spawnSwitch?.model&&SpawnPicker.harnesses(e.provider,e.model).some(h=>h.available))||choices.find(e=>e.model.default&&SpawnPicker.harnesses(e.provider,e.model).some(h=>h.available))||choices.find(e=>SpawnPicker.harnesses(e.provider,e.model).some(h=>h.available))||choices.find(e=>!e.provider.dynamic_models);
   selProvider=selected?selected.provider.id:(providers.find(p=>SpawnPicker.family(p,{})===selFamily)||{}).id||null;
   selModel=selected?selected.model.id:null;
   selUrlIndex=selected&&Number.isInteger(selected.model.url_index)?selected.model.url_index:hadDynamicSelection?selUrlIndex:null;
@@ -15502,6 +15586,14 @@ function renderProviderTabs(keepChoice=false){
 function restoreSpawnModelSearch(){
   try{spawnModelSearch.value=spawnViewerStorage?.getItem(SPAWN_SEARCH_STORAGE_KEY)||'';}
   catch(_){spawnModelSearch.value='';}
+}
+let spawnLoads=null;
+/* Only while the Local list is on screen; the other lists have no data-load rows. */
+async function paintSpawnLoads(call='paint'){
+  if(spawnOpenSheet!==spawnModelSheet||!modelChoices.querySelector('[data-load]'))return;
+  await loadCockpitAsset('script','src','model_load.js').catch(()=>{});
+  spawnLoads||=window.OrreryModelLoad?.list(modelChoices,async()=>(await fetch('/telemetry/model-load',{cache:'no-store'})).json());
+  spawnLoads?.[call]();
 }
 function renderLocalModels(){
   const entries=SpawnPicker.entries(spawnCatalog).filter(e=>e.family==='local');
@@ -15529,6 +15621,10 @@ function renderLocalModels(){
     const note=document.createElement('span');note.className='model-choice-note';note.textContent=SpawnPicker.metadata(entry.provider,entry.model);
     label.title=[entry.model.id,note.textContent,input.disabled?'Unavailable':entry.model.model_state==='unloaded'?'Loads on first request':'',
       SpawnPicker.value(entry.provider,entry.model,'vision')===true?'Vision':''].filter(Boolean).join(' · ');
+    if(Number.isInteger(entry.model.url_index)){
+      label.dataset.load=JSON.stringify([entry.provider.id,entry.model.url_index,entry.model.id]);
+      label.dataset.unloaded=entry.model.model_state==='unloaded'?'1':'';
+    }
     label.append(input,name,note);modelChoices.append(label);
   };
   sorted.forEach(add);
@@ -15537,6 +15633,7 @@ function renderLocalModels(){
     empty.textContent=query?'No models found. Try another name.':'No local models available.';
     modelChoices.append(empty);
   }
+  void paintSpawnLoads();
 }
 function selectedSpawnModel(){const p=providerById(selProvider);return p&&(p.models||[]).find(m=>m.id===selModel&&(!Number.isInteger(m.url_index)||m.url_index===selUrlIndex)&&(!m.url_key||m.url_key===selUrlKey))||null;}
 /* With another machine selected, the tool chips read that machine's harness
@@ -15863,7 +15960,7 @@ function renderHarnesses(){
   const p=providerById(selProvider),model=selectedSpawnModel();
   spawnHarnesses.replaceChildren(spawnHarnessMarker);
   const choices=p&&model?SpawnPicker.harnesses(p,model):[];
-  if(!choices.some(h=>h.id===selHarness&&h.available))selHarness=(choices.find(h=>h.default&&h.available)||choices.find(h=>h.available)||{}).id||null;
+  if(!choices.some(h=>h.id===selHarness&&h.available))selHarness=(choices.find(h=>h.available&&h.id===spawnSwitch?.harness)||choices.find(h=>h.default&&h.available)||choices.find(h=>h.available)||{}).id||null;
   spawnHarnesses.hidden=choices.length<2;
   const localNotice=spawnLocalRuntimeNotice(p,model);
   const guide=localNotice?SpawnPicker.setupGuide({id:'dsh'}):
@@ -15888,6 +15985,7 @@ function renderHarnesses(){
     button.title=h.available?h.label:`${h.label}: ${SpawnPicker.unavailableReason(h)}`;
     button.addEventListener('click',()=>{
       if(selHarness===h.id)return;
+      if(spawnSwitch)spawnSwitch.harness=h.id;
       selHarness=h.id;spawnToolsRoute=null;spawnProblem='';renderHarnesses();
       saveSpawnDraft();
       spawnHarnesses.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
@@ -15903,7 +16001,7 @@ function renderHarnesses(){
   spawnHelper.disabled=!hasHelpers;document.getElementById('spawnHelperField').hidden=!hasHelpers;
   if([...spawnHelper.options].some(o=>o.value===previous))spawnHelper.value=previous;
   renderSpawnTools();renderEfforts(p);renderSpawnModelChip();updateSpawnAvailability();
-  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnModelButton);
+  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnOpenChip);
 }
 function compactSpawnModelLabel(name){
   const label=name.split('/').at(-1).trim()||name;
@@ -15963,6 +16061,7 @@ function spawnWorkspaceDenied(provider){
   return spawnWorkspaceCheck.allowed===false;
 }
 function updateSpawnAvailability(){
+  if(spawnSwitch)paintSwitchChoice();
   if(typeof spawnRemoteMode==='function'&&spawnRemoteMode()){
     const busy=spawnFormIsBusy();
     const model=remoteSpawnModel(),route=remoteSpawnRoute(),dir=remoteSpawnDirectory();
@@ -16032,10 +16131,11 @@ function updateSpawnAvailability(){
 spawnModelSearch.addEventListener('input',()=>{
   if(spawnRemoteMode())renderRemoteModels(true);
   else if(selFamily==='local'){
-    try{spawnViewerStorage?.setItem(SPAWN_SEARCH_STORAGE_KEY,spawnModelSearch.value);}catch(_){}
+    if(!spawnSwitch)try{spawnViewerStorage?.setItem(SPAWN_SEARCH_STORAGE_KEY,spawnModelSearch.value);}catch(_){}
     renderLocalModels();
   }else renderModels();
-  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnModelButton);
+  if(spawnSwitch)paintSwitchChoice();
+  if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnOpenChip);
 });
 spawnTask.addEventListener('input',()=>{
   sizeSpawnTask();updateSpawnAvailability();saveSpawnDraft();
@@ -16209,14 +16309,21 @@ function effectiveSpawnEffort(provider,model){
   const info=effortsForModel(provider,model);
   return resolveSpawnEffort(info.efforts,selEffort,info.fallback);
 }
+// The agent's own model starts on the effort it has now, any other model on that model's default.
+function switchEffort(model){
+  if(!spawnSwitch||spawnSwitch.effortModel===model)return undefined;
+  spawnSwitch.effortModel=model;
+  return model===spawnSwitch.model?spawnSwitch.effort:null;
+}
 function renderEfforts(p){
-  const {efforts,fallback}=effortsForModel(p,selModel);
+  const {efforts,fallback}=effortsForModel(p,selModel),start=spawnSwitch?.remote?undefined:switchEffort(selModel);
+  if(start!==undefined)selEffort=start;
   effortRow.hidden=!efforts;
   // A provider that requires an effort but reports a default starts on that
   // detent; an older catalog without one still waits for an explicit choice.
   if(!efforts||!efforts.includes(selEffort))
     selEffort=p?.capabilities?.effort_required===true&&efforts?.includes(fallback)?fallback:null;
-  EffortSlider.mount(effortChoices,{levels:efforts,value:selEffort,fallback:efforts?.includes(fallback)?fallback:null,onChange:value=>{
+  EffortSlider.mount(effortChoices,{levels:efforts,value:selEffort,named:Boolean(spawnSwitch),fallback:efforts?.includes(fallback)?fallback:null,onChange:value=>{
     selEffort=value;spawnProblem='';renderSpawnModelChip();updateSpawnAvailability();saveSpawnDraft();
   }});
 }
@@ -16478,7 +16585,7 @@ function retainFailedSpawnDraft(draft){
   if(!drafts.includes(draft))writeSpawnDraft(JSON.stringify([...drafts,draft]),SPAWN_FAILED_DRAFTS_KEY);
 }
 function saveSpawnDraft(){
-  if(!spawnOverlay.classList.contains('on')||spawnFormIsBusy())return;
+  if(!spawnOverlay.classList.contains('on')||spawnFormIsBusy()||spawnSwitch)return;
   // While another machine is selected, the draft keeps this machine's choices.
   const selection=(spawnToolsRemote()&&spawnLocalChoices?.selection)||spawnDraftSelection();
   // Keep only editable draft fields in this viewer's storage.
@@ -16592,7 +16699,8 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
   spawnNameButton.hidden=false;spawnTools.hidden=false;spawnMachineButton.hidden=true;
   providerTabs.hidden=false;
   loadSpawnMachines();
-  prepareSpawnForm(recoverSpawnDraft(),task);
+  prepareSpawnForm(spawnSwitch?null:recoverSpawnDraft(),task);
+  if(spawnSwitch?.family)selFamily=spawnSwitch.family;
   updateSpawnAvailability();
   const origin=spawnAnchor(from);
   spawnLauncher.style.setProperty('--spawn-origin-x',(origin.x-spawnLauncher.offsetLeft)+'px');
@@ -16605,15 +16713,72 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
   spawnCatalogSignature=null;
   const revision=spawnFormRevision;
   loadSpawnCatalog().then(()=>{
+    spawnLoads?.forget();
     if(spawnRemoteMode()||!spawnOverlay.classList.contains('on')||revision!==spawnFormRevision)return;
-    if(selFamily==='local'){restoreSpawnModelSearch();renderLocalModels();}
+    if(selFamily==='local'){if(!spawnSwitch)restoreSpawnModelSearch();renderLocalModels();}
     updateNameCard();
   });
   requestAnimationFrame(()=>{
     if(spawnOverlay.classList.contains('on')&&!spawnOpenSheet)spawnTask.focus({preventScroll:true});
   });
 }
+/* The same model sheet, opened for an agent that is already running. Only Use keeps the choice,
+   and the New agent draft is neither read nor written. */
+function switchChoice(){
+  const checked=modelChoices.querySelector('input[name="spawnModel"]:checked');
+  if(!checked)return null;
+  if(spawnRemoteMode()){
+    if(checked.value!==String(spawnRemoteModel))return null;
+    const model=remoteSpawnModel(),route=remoteSpawnRoute();
+    if(!model||!route||route.launch_blocked||route.effort_required&&!spawnRemoteEffort)return null;
+    return {family:remoteModelFamily(model),label:model.label||model.model,value:{provider:model.provider,model:model.model,harness:route.id,
+      ...(spawnRemoteEffort?{effort:spawnRemoteEffort}:{}),...(Number.isInteger(model.url_index)?{url_index:model.url_index}:{})}};
+  }
+  const provider=providerById(selProvider),model=selectedSpawnModel();
+  const shown=checked.value===selModel&&
+    (selFamily!=='local'||(checked.dataset.connection===selProvider&&checked.dataset.urlIndex===String(selUrlIndex??'')));
+  if(!model||!shown||!SpawnPicker.harnesses(provider,model).some(h=>h.id===selHarness&&h.available)||spawnExplicitEffortMissing(provider,selModel))return null;
+  const payload=spawnPayloadFromForm();
+  return {family:selFamily,label:model.display_name||model.id,value:Object.fromEntries(['provider','harness','model','effort','url_index']
+    .filter(key=>payload[key]!==undefined).map(key=>[key,payload[key]]))};
+}
+function paintSwitchChoice(){
+  const usage=usageData?.providers.find(p=>p.provider==={gemini:'antigravity',deepseek:'dsh'}[selFamily]||p.provider===selFamily);
+  const left=!spawnRemoteMode()&&usage&&usageBinding(usage),foot=document.getElementById('spawnSwitchFoot');
+  foot.firstElementChild.textContent=left?Math.round(left.remaining_percent)+'% left':'';
+  foot.lastElementChild.disabled=!switchChoice();
+}
+function switchAgentFamily(agent){
+  if(rosterIsLocal(agent))return 'local';
+  const provider=String(agent.provider||'').trim().toLowerCase();
+  return ({openai:'codex',codex:'codex','codex-cli':'codex',
+    anthropic:'claude',claude:'claude','claude-code':'claude',
+    google:'gemini',gemini:'gemini',antigravity:'gemini',
+    dsh:'deepseek','dsh-tui':'deepseek'})[provider]||provider;
+}
+function openModelSwitch(session,chip){
+  const agent=switchableAgent(session);
+  if(!agent||spawnOverlay.classList.contains('on'))return;
+  if(modelSwitch.busy(session)){showToast('Take back the waiting message, or let the switch finish, before choosing again',true);return;}
+  const remote=remoteTabs.get(session);
+  spawnSwitch={session,remote:Boolean(remote),model:agent.model_id,effort:agent.effort,harness:SpawnPicker.harnessKey(agent.harness_kind||agent.program),family:remote?'':switchAgentFamily(agent)};
+  openSpawnModal({restoreFocus:promptInput});
+  spawnOverlay.classList.add('spawn-switching');spawnOverlay.setAttribute('aria-label','Switch model');
+  document.getElementById('spawnSwitchFoot').hidden=false;
+  if(remote)chooseSpawnMachine(remote.machine);
+  toggleSpawnSheet(spawnModelSheet,chip,providerTabs);
+  if(!remote)moveSpawnMarker(providerTabs,spawnProviderMarker);
+}
+document.getElementById('spawnSwitchUse').addEventListener('click',()=>{
+  const choice=switchChoice(),{session}=spawnSwitch;
+  if(!choice)return;
+  closeSpawnModal();void modelSwitch.choose(session,choice);
+});
 function closeSpawnModal(){
+  if(spawnSwitch){
+    spawnSwitch=null;spawnOverlay.classList.remove('spawn-switching');spawnOverlay.setAttribute('aria-label','New agent');
+    document.getElementById('spawnSwitchFoot').hidden=true;
+  }
   resetSpawnWorkspaceCheck();
   if(spawnComputerMenu.matches(':popover-open'))spawnComputerMenu.hidePopover();
   if(spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
@@ -17072,6 +17237,7 @@ const composerSendBehavior=document.getElementById('composerSendBehavior');
 const COMPOSER_SEND_BEHAVIOR_KEY='oc-settings-composer-send';
 const STEER_PROGRAMS=new Set(['agy','claude','codex','dsh','hermes']);
 const NATIVE_QUEUE_PROGRAMS=new Set(['agy','codex','dsh']);
+const queuedAfterSteer=program=>"Couldn't interrupt · Queued"+(program==='claude'?'':' for after this turn');
 let composerSendMode='one-shot',selectedSteerTarget=null,promptSteerPending=false;
 let promptSendMenuBinding=null;
 const slashMenu=document.getElementById('slashMenu');
@@ -17665,10 +17831,10 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
   return {
     matches:record=>record.name===target.session&&record.at>submittedAt&&record.text===text,
     cancel:()=>{release();read?.(false);notify('oc:prompt-send-cancelled');},
-    publish:(count,queueAction=null)=>{
+    publish:(count,queueAction=null,queueHint=false)=>{
       release();read?.(true);
       document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'talk',name:target.session}}));
-      notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count,queueAction});
+      notify('oc:prompt-submitted',{text,displayText,submittedAt,id:submittedAt+':'+(++promptSubmissionSequence),broadcastCount:count,queueAction,queueHint});
     },
   };
 }
@@ -17747,15 +17913,17 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   };
   promptBusy=true;promptSteerPending=Boolean(steerTarget);promptInput.readOnly=!options.pendingPrompt;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
   hideRefusalNotice();
-  const results=[];
+  const results=[],asked=readerApproval?.asked?.();
   let release;
   try{
     release=await beginBackendOperation(records.length>1?'batch send':'send');
     for(const record of records){
       let status='refused',reason=null,detail=null,receipt=null,problem='',originalPath=false,queueAction=null;
+      let fallback=null,queueHint=false;
       try{
         let target=await resolveComposerTarget(record,connection);
-        const valid=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target)&&
+        const sameTarget=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target);
+        const valid=()=>sameTarget()&&
           (!steerTarget||sameSteerTarget(steerTarget,target)&&sameSteerTarget(steerTarget,
             availableSteerTarget(undefined,options.voice?record.draft:undefined)));
         if(!target){
@@ -17769,11 +17937,12 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           problem=steerTarget?'Current turn is no longer available':'Terminal or recipient changed';
           continue;
         }
-        if(readerApproval?.question(target)){
+        const answering=asked?.paneId===target.paneId&&asked.session===target.session;
+        if(answering||readerApproval?.question(target)){
           if(options.voice||options.sticker){problem='Use Reader for approvals';continue;}
           if(options.pendingPrompt){problem='Terminal changed';continue;}
           if(documentQuote){problem='Remove the document quote before answering this question';continue;}
-          if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(target,record.draft);
+          if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(answering?asked:null,record.draft);
           else{
             logUnroutedPrompt(record.name,'question-with-other-recipients');
             problem='Answer this question without attachments or other recipients';
@@ -17832,9 +18001,23 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           clearDeliveredDraft(record.name,draft,ownsDraft);
         };
         const message={type:steerTarget?'steer-prompt':'submit-prompt',data:text};
-        if(!options.converse&&!steerTarget&&records.length===1&&NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program)
-          &&currentAgentNamed(target.session)?.act_state==='work'&&nativeQueueText(text))message.mode='queue';
+        const native=NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program);
+        if(!options.converse&&!steerTarget&&records.length===1&&native&&currentAgentNamed(target.session)?.act_state==='work'){
+          if(nativeQueueText(text))message.mode='queue';
+          else queueHint=!entries.length&&!text.startsWith('/');
+        }
         let reply=await requestComposerInput(target,message,onLate);
+        // Only this refusal is issued before the paste. A state change can
+        // also be reported after a paste, even after clearing the draft.
+        if(steerTarget&&reply.status==='refused'&&reply.reason==='steer-unavailable'&&reply.detail&&
+           (record.vocabulary.program!=='hermes'||reply.detail==='turn-ended')&&
+           (reply.detail==='turn-ended'?sameTarget()&&sameSteerTarget(steerTarget,captureComposerTarget(target.paneId)):valid())&&
+           (!manageDraft||ownsDraft())&&!pendingAgentAction(target.session)&&!readerApproval?.question(target)){
+          fallback=reply.detail!=='turn-ended';
+          message.type='submit-prompt';
+          if(fallback&&native)message.mode='queue';
+          reply=await requestComposerInput(target,message,onLate);
+        }
         if(!options.sticker&&!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
           const recovered=await recoverComposerTarget(record,target,connection,stillValid);
           if(recovered&&recovered.pane.meta.sessionId===target.tmuxSessionId){
@@ -17866,7 +18049,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         }
       }finally{
         if(status!=='accepted')receipt?.cancel();
-        results.push({...record,status,reason,detail,steer:Boolean(steerTarget),receipt,problem,originalPath,queueAction});
+        results.push({...record,status,reason,detail,steer:Boolean(steerTarget)&&fallback===null,receipt,problem,originalPath,queueAction,fallback,queueHint});
         releaseComposerTarget(record.name,connection);
       }
     }
@@ -17875,12 +18058,12 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
     const unknown=results.filter(result=>result.status==='unknown');
     const names=entries=>entries.map(record=>record.problem?record.name+' ('+record.problem+')':record.name).join(', ');
     const summary=[
-      sent.length?(steerTarget?'Terminal accepted for ':'Sent to ')+names(sent):'',
+      sent[0]?.fallback?queuedAfterSteer(sent[0].vocabulary.program):sent.length?(steerTarget?'Terminal accepted for ':'Sent to ')+names(sent):'',
       sent.some(result=>result.originalPath)?'Original file path sent (over 50 MiB)':'',
       refused.length?'Not sent to '+names(refused):'',
       unknown.length?'Delivery unconfirmed for '+names(unknown):'',
     ].filter(Boolean).join(' · ');
-    if(!options.quiet){
+    if(!options.quiet||sent[0]?.fallback){
       showToast(summary,Boolean(refused.length||unknown.length),7000);
       if(summary.length>70)toastEl.classList.add('multiline');
     }
@@ -17903,7 +18086,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       hideUnconfirmedSend();hideRefusalNotice();
       if(manageDraft&&ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
     }
-    sent.forEach(({receipt,queueAction})=>receipt?.publish(sent.length,queueAction));
+    sent.forEach(({receipt,queueAction,queueHint})=>receipt?.publish(sent.length,queueAction,queueHint));
     // The tour's multi-send step waits for every intended recipient to accept.
     if(records.length>=2)
       document.dispatchEvent(new CustomEvent('oc:multi-send',
@@ -18103,6 +18286,54 @@ async function sendPeerSticker(record,text,files){
     if(result.lost||result.drafted){record.finished=true;return 'unknown';}
     return 'refused';
   }finally{record.sending=false;}
+}
+// A Windows sticker of this computer: show its file in Explorer, or its note in Obsidian.
+async function localStickerFile({file,open}){
+  if(open!=='explorer')return {status:await OrreryVaultNotes.sticker(file,open)};
+  const response=await fetch('/telemetry/reveal-path',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({path:file,literal:true,reveal:true})});
+  return response.ok?{status:'opened'}:{status:'failed',reason:response.status===404?'File not found':''};
+}
+// The file of a sticker from another computer, by the route that phone stickers use. Its name is
+// read when the card opens, its content only on a press. An answered sticker opens nothing.
+const STICKER_FILE_REASONS={peer_relay_unavailable:'Computer offline',mobile_relay_unavailable:'Phone access is off there',
+  preview_not_found:'File not found',preview_too_large:'File too large',preview_text_too_large:'File too large',
+  preview_type_denied:'Can’t preview this file type',preview_not_text:'Can’t preview this file type',
+  preview_expired:'No longer available'};
+let stickerFilePress=0;
+async function peerStickerFile({attachment,peerSender,open}){
+  const press=open?++stickerFilePress:0,isCurrent=()=>press===stickerFilePress;
+  const [name,label]=peerSender.split('@'),revision=/"revision":([0-9]{1,18})\b/.exec(attachment)?.[1];
+  const origin=/"origin_instance":"([A-Za-z0-9_-]+)"/.exec(attachment)?.[1];
+  const none=code=>({status:open?'failed':'none',reason:STICKER_FILE_REASONS[code]||'Couldn’t open the file'});
+  if(!label||!revision||!origin)return none();
+  const get=async(path,wait)=>{
+    try{
+      const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(label.toLowerCase())+'/view/'+path,
+        {cache:'no-store',signal:AbortSignal.timeout(wait)});
+      return {...await response.json(),found:response.ok};
+    }catch{return {error:'peer_relay_unavailable'};}
+  };
+  try{
+    const page=await get('stickers?before='+(BigInt(revision)+1n),9000);
+    if(!page.found){
+      const away=['peer_relay_unavailable','mobile_relay_unavailable'].includes(page.error);
+      return away&&!open?{status:'offline'}:none(page.error);
+    }
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(origin));
+    const instance=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('').slice(0,32);
+    const file=page.items?.find(row=>row.origin_instance===instance&&row.name===name)?.file;
+    if(typeof file?.label!=='string'||!file.ref)return none('preview_expired');
+    if(!open)return {status:'here',name:file.label};
+    const data=await get('conversation/preview?'+new URLSearchParams({name,ref:file.ref}),19000);
+    if(data.ok!==true)return none(data.error);
+    if(!['image','text'].includes(data.kind))return none('preview_type_denied'); // As on the phone.
+    if(data.kind==='image')data.mime||='image/png';
+    // A slow file must not cover the one pressed after it.
+    await openStickerFilePreview(file.label,data,isCurrent);
+    if(isCurrent())await showPeerReaderWindow();
+    return {status:'opened'};
+  }catch{return none();}
 }
 async function macPeerStickerReply(p){
   const record=stickerRecords.get(p.requestId);
@@ -18375,6 +18606,7 @@ async function stickerDisplayRequest(record,agent,sender){
   const item={id:record.requestId,eventID:'sticker:moment:v1',eventTime:record.receivedAt,
     text:demo&&!canMask?maskText(record.question):record.question};
   if(record.detail)item.detail=demo&&!canMask?maskText(record.detail):record.detail;
+  if(record.file)item.file=record.file;
   const displayName=maskText(agent?.name||record.agent);
   const request={
     requestId:record.requestId,
@@ -18426,8 +18658,13 @@ async function receiveStickerDisplay(msg){
   // sender's sticker when both happen to use the same request id.
   const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
     neutral:!verifiedPeer&&Boolean(wideId||msg.sync)&&!local,
-    verifiedPeer,agent:msg.sender.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
+    verifiedPeer,agent:msg.sender.name,question:msg.question,detail:msg.detail||'',file:msg.file,pin:null,portrait:'',local,
     receivedAt:new Date().toISOString()};
+  if(msg.file&&!local){
+    // The app shows no file for a sender it cannot check. Say so, but never at the cost of the words or choices.
+    const detail=['This sticker cannot open its file.',record.detail].filter(Boolean).join(' ');
+    if(detail.length<=240)record.detail=detail;
+  }
   if(verifiedPeer){
     record.senderId=msg.sender.id;
     record.syncOrigin=msg.syncOrigin;
@@ -18694,7 +18931,7 @@ function remoteQueueRequest(base,session,action,text){
 }
 async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
-  let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null;
+  let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null,fallback=null;
   try{
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     if(identity&&(active.mode!=='mobile_input'||active.identity!==identity||!active.epoch||!active.revision||
@@ -18725,9 +18962,11 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       &&tab.agent?.act_state==='work'&&nativeQueueText(bodyText);
     const capability=queueCandidate&&await remoteQueueRequest(base,active,'capability')
       .then(result=>result.ok?result.json():null).catch(()=>null);
-    if(capability?.native_queue===true){
+    let reviewedIntent=null;
+    async function queue(){
       committed=true;
       response=await remoteQueueRequest(base,active,'queue',bodyText);
+      if(!NATIVE_QUEUE_PROGRAMS.has(vocab.program))return;
       let queueSession=active;
       queueAction=async action=>{
         try{
@@ -18738,6 +18977,9 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
           return (await result.json()).state;
         }catch(_){return 'unknown';}
       };
+    }
+    if(capability?.native_queue===true){
+      await queue();
     }else if(active.mode==='mobile_input'){
       const prepRes=await fetch(base+'/view/terminal/prepare',{
         method:'POST',headers:jsonHeaders,cache:'no-store',
@@ -18762,6 +19004,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
         const code=prepPayload?.error||(prepRes.status===503?'mobile_relay_unavailable':'prepare_failed');
         throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab,prepPayload)),{code,status:prepRes.status});
       }else{
+        reviewedIntent=prepPayload.intent;
         committed=true;
         response=await fetch(base+'/view/terminal/commit',{
           method:'POST',headers:jsonHeaders,cache:'no-store',
@@ -18780,9 +19023,21 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       if(error instanceof SyntaxError)return null;
       throw error;
     });
+    // Legacy direct replies have no intent or target proof. Never resend them.
+    if(wantsSteer&&reviewedIntent&&response.ok&&payload?.state==='refused'&&payload.mode==='steer'&&
+       payload.epoch===active.epoch&&payload.intent===reviewedIntent&&payload.target?.choice===active.choice&&
+       payload.target.revision===active.revision&&['steer-unavailable','steer-turn-ended'].includes(payload.error)&&
+       (vocab.program!=='hermes'||payload.error==='steer-turn-ended')&&
+       (!identity||matchesPeerTarget(tab,active,payload.target))&&stillValid?.()){
+      fallback=payload.error!=='steer-turn-ended';
+      await queue();
+      payload=await response.json();
+      if(payload?.epoch!==active.epoch)throw Error('Peer receipt changed');
+      if(!fallback)queueAction=null;
+    }
     responseReceived=true;
     const state=payload?.state;
-    if(identity&&wantsSteer&&state==='accepted'&&payload.mode!=='steer')
+    if(identity&&wantsSteer&&state==='accepted'&&payload.mode!=='steer'&&fallback===null)
       throw Object.assign(Error('Peer mode unconfirmed'),{uncertain:true});
     if(!response.ok||payload?.ok===false||state!=='accepted'){
       const code=payload?.error||state||(response.status===503?'mobile_relay_unavailable':'refused');
@@ -18796,13 +19051,14 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       throw Object.assign(new Error(message),
         {code,status:response.status,refused,uncertain,drafted});
     }
-    return {ok:true,session:active,receipt,bodyText,displayText,queueAction};
+    if(fallback)showToast(queuedAfterSteer(vocab.program));
+    return {ok:true,session:active,receipt,bodyText,displayText,queueAction,fallback};
   }catch(error){
     receipt?.cancel();
     const lost=committed&&(!responseReceived||error?.uncertain===true);
     return {ok:false,error,message:error?.message||String(error||'Could not send.'),
       code:error?.code||'remote_send_failed',status:error?.status,refused:error?.refused===true,
-      committed,lost,drafted:error?.drafted===true};
+      committed,lost,drafted:error?.drafted===true,fallback};
   }
 }
 async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,bypassGuard}){
@@ -18830,13 +19086,14 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
   promptRecipients.close();closeSlashMenu();hideRefusalNotice();
   try{
     const result=await relayRemotePrompt(tab,{draft,entries,wantsSteer,documentQuote,vocabulary:vocab,
-      referencePrefix:readerReply?.compose('')||'',validateLines:false,allowQueue:true});
+      referencePrefix:readerReply?.compose('')||'',validateLines:false,allowQueue:true,
+      stillValid:wantsSteer?()=>ownsDraft()&&activeRemoteTab()===tab:null});
     if(!result.ok)throw Object.assign(result.error instanceof Error?result.error:new Error(result.message),result);
     setRemoteTabStatus(tab,'remote','');
     hideUnconfirmedSend();hideRefusalNotice();
     if(ownsDraft()){clearSentDraft(draft);}
     result.receipt.publish(1,result.queueAction);
-    showToast((wantsSteer?'Terminal accepted for ':'Sent to ')+tab.key);
+    if(!result.fallback)showToast((wantsSteer?'Terminal accepted for ':'Sent to ')+tab.key);
     void conversationView.refresh();
     refreshRemoteTerminal(tab);
   }catch(error){
@@ -18852,7 +19109,7 @@ async function sendRemoteTabPrompt(tab,{draft,entries,wantsSteer,documentQuote,b
       showToast(msg,true,7000);
       // Only a definite refusal still on the same remote tab and draft offers
       // the Queue retry; a lost response may already have been delivered.
-      const canQueue=wantsSteer&&(!error?.committed||error?.refused===true)&&ownsDraft();
+      const canQueue=wantsSteer&&error?.fallback==null&&(!error?.committed||error?.refused===true)&&ownsDraft();
       const label=['peer_relay_timeout','terminal-timed-out'].includes(code)?'input timed out':
         ['peer_relay_unavailable','mobile_relay_unavailable'].includes(code)?'relay unavailable':
         REMOTE_RELAY_CODE_REASONS[code]||'remote send failed';
@@ -19012,10 +19269,11 @@ function sendPrompt(opts={}){
   if(promptBusy||promptFiles.pending)return;
   const draft=promptInput.value;
   const entries=promptFiles.entries;
+  const switching=!promptRecipients.names.length&&!promptRecipients.hasRemote()&&modelSwitch.holds(activeSession())&&(draft.trim()||modelSwitch.empty(activeSession()));
   const instant=opts.fromEnter&&!heldPrompt&&!entries.length&&!readerReply?.hasReference&&
     !selectedSteerTarget&&draft.trim()&&!/^[\x2f!$>]/u.test(draft.trim())&&
     promptRecipients.names.length<=1&&!promptRecipients.hasRemote()&&(promptRecipients.names.length||!activeRemoteTab());
-  if(!draft.trim()&&!entries.length)return;
+  if(!draft.trim()&&!entries.length&&!switching)return;
   const parties=promptRecipients&&typeof promptRecipients.selectedParties==='function'
     ?promptRecipients.selectedParties():[];
   const remoteParties=parties.filter(party=>party&&party.isLocal===false);
@@ -19031,6 +19289,13 @@ function sendPrompt(opts={}){
     // would deliver the same prompt twice; make that a deliberate choice.
     promptUnconfirmed.hidden=false;
     showToast(`Delivery unconfirmed for ${unconfirmedSend.names.join(', ')} — check the terminal before sending it again`,true);
+    return;
+  }
+  if(switching){
+    if(entries.length){showToast('Files cannot go with a model switch. Send them after it.',true);return;}
+    const quote=readerReply?.document,quoted=quote?OrreryConversationDocument.formatQuote(quote,draft)?.prefix:readerReply?.compose('')||'';
+    if(quoted===undefined){showToast('The quote and input do not fit',true);return;}
+    if(modelSwitch.send(activeSession(),draft.trim()&&quoted+draft)){hideUnconfirmedSend();clearSentDraft(draft,{recordHistory:false});}
     return;
   }
   if(opts.confirmedSynthetic&&!synthetic)return;
@@ -19253,6 +19518,36 @@ nativePromptWebview?.onDragDropEvent(({payload})=>{
   if(over&&payload.type==='drop')promptFiles.addPaths(payload.paths);
 }).catch(()=>{/* Browser drag events remain available. */});
 let refreshVoiceFold;
+const modelSwitch=OrreryModelSwitch.mount({
+  host:document.querySelector('.prompt-card'),input:promptInput,active:activeSession,
+  agentOf:key=>remoteTabs.get(key)?.agent||currentAgentNamed(key),
+  mark:family=>{const asset=spawnFamilies.find(item=>item.id===family)?.asset;return asset?spawnBrand(asset):spawnIcon('local');},
+  open:openModelSwitch,remember:pushPromptHistory,
+  track:(session,text)=>trackPrompt({session},text),
+  restore:(text,unconfirmed)=>{
+    promptInput.value=[text,promptInput.value].filter(Boolean).join('\n\n');saveDraft();
+    if(unconfirmed)markUnconfirmedSend(promptInput.value,[{name:unconfirmed}]);
+  },
+  onChange:()=>{refreshPaneHeadings();promptCard.refresh();},
+  opening:session=>{const restart=permissionRestarts.get(session);return Boolean(restart?.keepTab&&!restart.attached);},
+  opened:session=>finishSharedPermissionRestart(session,permissionRestarts.get(session)?.operation,'restarted'),
+  post:async(session,value,label)=>{
+    const tab=remoteTabs.get(session);
+    if(!tab)return postBulkAgentAction('session-action',{session,action:'switch',value,api:await loadPermissionApi(),expected:{}});
+    const {epoch}=await acquireRemoteTerminalSession(tab);
+    const view=await postPeerSession(tab.machine,{epoch,action:'view',name:tab.name});
+    if(!view.ticket)throw new Error(view.error||'This agent cannot switch from here');
+    try{return await postPeerSession(tab.machine,{epoch,action:'switch',ticket:view.ticket,value});}
+    catch(error){
+      if(value.check_only||error.status!==504&&error.code!=='peer_relay_timeout')throw error;
+      // The relay gives up before that machine does. Its roster shows the model, never whether the message arrived.
+      const now=()=>(remoteTabs.get(session)||tab).agent?.model,from=now();
+      for(const end=Date.now()+240000;Date.now()<end&&now()===from;)await new Promise(done=>setTimeout(done,2000));
+      if(!value.message&&[value.model,label].includes(now()))return {};
+      throw Object.assign(new Error(`Could not confirm the switch on ${tab.machineName}. Check the agent before sending again.`),{unconfirmed:true});
+    }
+  },
+});
 const promptCard=OrreryPromptComposer.mount({
   input:promptInput,button:promptSendBtn,
   getDestination:()=>{
@@ -19268,7 +19563,7 @@ const promptCard=OrreryPromptComposer.mount({
     const {sendTitle,steerBlocked}=refreshPromptSendOptions(pending);
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session||remote?.key,
       count:names.length,explicit:names.length>0,pending:pending||steerBlocked,sendTitle,
-      hasFiles:promptFiles.entries.length>0,
+      hasFiles:promptFiles.entries.length>0,continuing:names.length===0&&modelSwitch.empty(activeSession()),
       working:agent?.running===true&&agent.act_state==='work'};
   },
   submit:()=>sendPrompt(),interrupt:sendInterrupt,onHeightSettled:scheduleFit,
@@ -19833,13 +20128,9 @@ function loadCockpitMarkdown(){
     loadCockpitAsset('script','src','conversation_document_quote.js'),
     loadCockpitAsset('script','src','conversation_document.js')]);
 }
-const openMailFilePreview=(()=>{
+const {openMailFilePreview,openStickerFilePreview}=(()=>{
   let viewer=null,panel=null,returnFocus=null;
-  return async (path,{signal,isCurrent,opener})=>{
-    await loadCockpitMarkdown();
-    if(!isCurrent())return;
-    const source=new OrreryConversationSource.Source();
-    const data=await source.mailPathPreview(path,{signal});
+  async function show(ref,data,{source,signal,isCurrent=()=>true,opener=null}){
     await loadCockpitAsset('script','src','conversation_preview.js');
     if(!isCurrent())return;
     if(!viewer){
@@ -19856,9 +20147,22 @@ const openMailFilePreview=(()=>{
     if(viewer.selected)viewer.close();
     returnFocus=opener;panel.hidden=false;viewer.setVisible(true);
     const abort=()=>viewer.close();
-    signal.addEventListener('abort',abort,{once:true});
-    try{await viewer.open({path,label:data.label||path.split('/').pop()},{saved:{data}});}
-    finally{signal.removeEventListener('abort',abort);}
+    signal?.addEventListener('abort',abort,{once:true});
+    try{await viewer.open(ref,{saved:{data}});}
+    finally{signal?.removeEventListener('abort',abort);}
+  }
+  return {
+    async openMailFilePreview(path,options){
+      await loadCockpitMarkdown();
+      if(!options.isCurrent())return;
+      const source=new OrreryConversationSource.Source();
+      const data=await source.mailPathPreview(path,{signal:options.signal});
+      await show({path,label:data.label||path.split('/').pop()},data,{...options,source});
+    },
+    async openStickerFilePreview(label,data,isCurrent){
+      await loadCockpitMarkdown();
+      await show({sticker:data.truncated?'Showing the start of the file.':'',label},data,{isCurrent,source:new OrreryConversationSource.Source()});
+    },
   };
 })();
 </script>
@@ -19871,6 +20175,7 @@ const openMailFilePreview=(()=>{
 <script src="goo_menu.js"></script>
 <script src="cockpit_tour.js"></script>
 <script src="cockpit_full_tour.js"></script>
+<script src="phone_qr.js"></script>
 <script src="phone_settings.js"></script>
 <script src="protected_folders.js"></script>
 <script src="tooltip.js"></script>
@@ -19920,6 +20225,7 @@ const conversationView=(()=>{
       await asset('script','src','conversation_speaker.js');
       await asset('script','src','conversation_terminal.js');
       await asset('script','src','conversation_motion.js');
+      await asset('script','src','model_load.js');
       await asset('script','src','conversation_view.js');
       await asset('script','src','conversation_reply.js');
       await asset('script','src','reader_activity.js');
@@ -20144,13 +20450,14 @@ const conversationView=(()=>{
         getContext:(selected)=>{const name=selected||activeSession(),remote=remoteTabs.get(name);
           if(remote){
             const raw=remote.agent||{};
-            return {...raw,name:remote.key,baseName:remote.name,program:remoteProgramFor(remote),
+            return {...raw,switching:keepsView(name),name:remote.key,baseName:remote.name,program:remoteProgramFor(remote),
               terminalPaneId:'remote:'+remote.key,isRemote:true,machine:remote.machine,
               machineName:remote.machineName,machineGlyph:remote.machineGlyph,
               machineTone:remote.machineTone,machineColor:remote.machineColor};
           }
           const paneId=paneIdForSession(name);
-          return {...(currentAgents.find(a=>a.name===name)||{name}),terminalPaneId:paneId,...readerActivity.current(panes.get(paneId))};},
+          const agent=currentAgents.find(a=>a.name===name)||{name};
+          return {...agent,localModel:rosterIsLocal(agent),switching:keepsView(name),terminalPaneId:paneId,...readerActivity.current(panes.get(paneId))};},
         getSlots:()=>splitVisible?splitSessions.map(name=>({name,host:splitCells.get(name),controlHost:splitCells.get(name)?._actions})).filter(slot=>slot.host?.isConnected):[],
         getOwner:name=>remoteTabs.has(name)?'remote:'+name:panes.get(paneIdForSession(name))?.readerOwner,
         activate:name=>focusSplitSession(name),

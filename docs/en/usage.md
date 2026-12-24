@@ -307,6 +307,12 @@ You can raise or lower a running local agent’s reasoning effort mid-session wi
   - **`Hermes`** (models with selectable effort): Sends `/reasoning <level>` to the terminal so it applies from the next request (Hermes does not report its current value, so the slider starts at the default).
 - **When it cannot be changed**: Cards distinguish models with no selectable effort (`This model has no selectable effort.`), models whose capability is not reported, and launch-only harnesses or older launches (**`This harness uses its launch effort only.`**); in those cases the slider stays disabled on the launch effort.
 
+## Switch models and providers mid-conversation
+
+Move a running agent to another model or provider while keeping its name, parent, ORRERY Mail identity, and working folder. Open the picker from the header or detail-card model name—or **`Switch model`** on a usage limit—check the `Next` preview row, and send your next message to switch.
+
+See [Switch models and providers mid-conversation](switch-model.md) for step-by-step instructions, what carries over, and which agents cannot switch.
+
 ## Terminal
 
 The terminal uses `xterm.js` and operates panes through the ORRERY backend's `/ws` and tmux control mode.

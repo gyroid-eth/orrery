@@ -14,7 +14,7 @@
 | --- | --- |
 | **1. 前提（初回のみ）** | スマホと PC を同じ Tailscale アカウントでサインインし、Tailscale 管理画面の DNS で **MagicDNS** と **HTTPS Certificates** を有効にする（[前提詳細](#始める前に本人1回)） |
 | **2. Cockpit からオンにする** | 初回設定時のみ **Demo mode** をオフ → **Settings → Phone** で **Phone access** を押し、owner / address を確認して **Confirm and turn on** → `tailscale serve --https=9443 http://127.0.0.1:8781` を実行して **Check again**（WSL2 は [WSL2 手順](#wsl2でphone-accessを使う)）→ Tailscale 管理画面で `tcp:9443` に到達できる人と端末（ポリシー）を自分で確認してから **I reviewed the policy** を押す（[詳しい手順](#cockpitのsettingsからオンにする)） |
-| **3. スマホで開く** | スマホのブラウザーで `https://<コンピューターのTailscale名>:9443/` を開く。任意で [ホーム画面にインストール](#ホーム画面にインストールする) や [Android Chrome 通知](#スマホへ通知するandroid-chrome任意) を追加 |
+| **3. スマホで開く** | スマホのブラウザーで `https://<コンピューターのTailscale名>:9443/` を開く。Android では [アプリ](android.md)でも開けます。任意で [ホーム画面にインストール](#ホーム画面にインストールする) や [Android Chrome 通知](#スマホへ通知するandroid-chrome任意) を追加 |
 
 > 同じコンピューターの legacy Telemetry（API 30 以上）へ接続します。Cockpit を使わず手で設定する場合は [エージェントに設定を頼む](#エージェントに設定を頼む) または [手動で有効にする](#手動で有効にする) へ、Windows（WSL2）の場合は [WSL2 で Phone access を使う](#wsl2でphone-accessを使う) へ進んでください。
 
@@ -154,9 +154,9 @@ Tailscaleを接続し、Android ChromeでreaderのHTTPSのServeアドレスを�
 
 ## スマホへ通知する（Android Chrome・任意）
 
-通知は既定でオフです。Phone accessの本人確認とpolicy確認を済ませた後、正規installerでoptional依存を用意します。まず `bash scripts/install.sh --with-mobile-push --dry-run` で計画を確認し、同じinstall先への `--with-mobile-push` 付きinstallを通常の承認手順で実行します。通常のinstallにはこの依存を追加しません。productionのPythonへ手でpipを実行しないでください。
+通知は既定でオフです。SettingsでPhone accessをオンにすると、通知の部品（約11 MB）を裏で取り、専用のPythonに入れます。用意ができるとphone jobが1回だけつなぎ直ります。既にPhone accessがオンなら、ORRERY Telemetryの更新の時に用意します。Phone accessがオフなら、installでも更新でも取りません。
 
-既にPhone accessを使っている場合は、`printf '%s\n' '{"access":true}' | agentstack-mobile apply` で同じ設定を再適用します。これにより管理対象の通知用Pythonをphone jobが選びます。依存だけを用意しても、通知の許可や購読は作られません。手動でrelayを起動する場合は、optional依存の入ったPythonと `--enable-push`、確認済みのhistory設定が必要です。
+部品を取れない時も、Phone accessとinstallはそのまま続きます。ベルに「Notifications are not ready on this computer.」と出たら、コンピューターのネット接続を確かめ、SettingsでPhone accessをオフにしてからオンにします。記録は `~/.agentstack/logs/mobile-push.log` にあります。先に入れておくなら `bash scripts/install.sh --with-mobile-push` も使えます。部品を用意しても、通知の許可や購読は作られません。手動でrelayを起動する場合は、部品の入ったPythonと `--enable-push`、確認済みのhistory設定が必要です。
 
 スマホのReaderの上の**ベル**を押し、**Enable on this phone**を押してChromeの許可を与えます。許可を求めるのはこの操作だけです。設定は端末ごとに保存します。
 
@@ -381,6 +381,8 @@ Terminalだけを戻す場合は共有設定を`false`にするか項目を除�
 ## スマホの Reader で agent の作業を見る
 
 Reader の見出しの下の 1 行に、model の表示名・harness・effort の目盛りが出ます。押すと、model id・context の使用量・Computer use と Browser use の今の値を開きます。この行を長押しすると model id をコピーします。
+
+**モデルやプロバイダーの途中切替**: **Send from phone** が有効なとき、詳細シート内のモデル名（`›`、`Switch model`）や利用枠上限時の **`Switch model`** から別モデルへ切り替えられます（スマホ実機での切り替えは未確認）。手順と条件は [会話の途中でモデルやプロバイダーを替える（スマホ）](switch-model.md#スマホで替える) を参照してください。
 
 Reader の権限アイコンを押すと、会話を残したまま **Session controls** が開きます。**Send from phone** が有効なときに操作でき、Computer use と Browser use の現在値、デスクトップと同じ選択肢、**Unknown** の理由が表示されます。権限変更は確認後に同じ会話を再開し、**Restarting…** と結果を表示します。**Exit agent** も確認後に実行し、停止を確認できたか表示します。
 

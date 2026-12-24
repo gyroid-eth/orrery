@@ -92,7 +92,7 @@ flowchart LR
 | **Desktop Shell (Tauri v2)** | ネイティブ窓・ホットキー・sidecar/WSL 起動・OS 通知・付箋ホスト | `app/src-tauri/src/{lib.rs,backend_sidecar.rs,windows_backend.rs,wsl-backend.sh}` | macOS, Windows | `http://127.0.0.1:8791/cockpit.html` | `orrery_backend.py`, 付箋ヘルパー |
 | **Desktop Stickers** | 画面常駐の付箋カード・返信エディタ（macOS は Swift/AppKit、Windows は WebView） | macOS: `app/annotations/*.swift`, `sticker_{link,reply}.rs` / Win: `app/sticker-win/`, `sticker_win*.rs`, `sticker_model.rs` | macOS / Windows | macOS: Unix socket / Win: Tauri IPC + `:8791/sticker-win/*` | Tauri 主窓, `orrery_backend.py` (`StickerBridge`) |
 | **Voice Bridge** | 軽量待機 STT ワーカーの事前起動・常駐（`_standby` / `acquire_standby` による Dictation / Converse の即時開始）と TTS・Peer 音声 WS 中継 | `bridge/voice_{gateway,peer,profiles,setup,tts}.py`, `voice_{ui,worklet}.js` | macOS, Linux/WSL2 | `:8791` (`/voice/{session,ws,status}`) | ブラウザ WebAudio, ローカル STT/TTS, `:8770` peer relay |
-| **Reader / Mobile Adapter** | 各ハーネス会話ログの RO 閲覧・プレビューとスマホ向け端末入力 (`orrery-mobile-pane-v1`) | `bridge/conversation_*.py`, `bridge/mobile_*.py`, `phone_settings.js` | macOS, Linux/WSL2 | `:8791` (`/telemetry/conversation/*`, `/_mobile/terminal/*`) | ローカル会話ログ, `agentstack-mobile`, `tmux` |
+| **Reader / Mobile Adapter** | 各ハーネス会話ログの RO 閲覧・プレビューとスマホ向け端末入力 (`orrery-mobile-pane-v1`) | `bridge/conversation_*.py`, `bridge/mobile_*.py`, `phone_settings.js`, `phone_qr.js` | macOS, Linux/WSL2 | `:8791` (`/telemetry/conversation/*`, `/_mobile/terminal/*`) | ローカル会話ログ, `agentstack-mobile`, `tmux` |
 
 ### B. Telemetry コア (`gyroid-eth/orrery-telemetry`)
 

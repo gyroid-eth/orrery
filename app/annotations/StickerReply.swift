@@ -208,6 +208,22 @@ final class StickerReplies {
                        trace:(tag:tag,action:action))["status"] ?? "unknown"
     }
 
+    // Whether a vault on this Mac holds the note, or open it there. The cockpit knows the vaults and the setting.
+    static func note(_ file:String, open:Bool, completion:@escaping (String)->Void) {
+        guard let path = StickerLink.receiver() else { completion("unavailable"); return }
+        exchangeRequest((path as NSString).deletingPathExtension + ".reply",["note":file,"open":open]) {
+            completion($0["status"] ?? "unknown")
+        }
+    }
+
+    // The file of a sticker from another computer. The cockpit finds its name, or shows it there.
+    static func attachment(_ note:Note, open:Bool, completion:@escaping Completion) {
+        guard let path = StickerLink.receiver(), let peer = note.forwardedFrom, let sync = note.sync,
+              let raw = try? JSONEncoder().encode(sync) else { completion(["status":"none"]); return }
+        exchangeRequest((path as NSString).deletingPathExtension + ".reply",
+                        ["attachment":String(decoding:raw,as:UTF8.self),"peerSender":peer,"open":open],completion)
+    }
+
     private static func request(_ path:String, _ data:Data, seconds:Int = 32,
                                 trace:(tag:String,action:String)? = nil) -> [String:String] {
         let started = DispatchTime.now().uptimeNanoseconds
@@ -307,6 +323,17 @@ final class StickerReply: NSView, NSTextViewDelegate {
     // Three rows of files, up to ~four lines of text, and a delivery status.
     static let maximum: CGFloat = minimum + 100 + 60 + 20
     let input = ReplyText()
+    // OK sits left of the field, apart from the arrow.
+    private let lead: CGFloat
+    // The words start beside the paperclip, or in its place where files cannot go.
+    var words: CGFloat { lead + (channel.peerRequest == nil ? 41 : 9) }
+    // With choices, they and the field are one sheet, and OK steps aside.
+    let pick: StickerPick?
+    private(set) var choices = [StickerChoice]()
+    private(set) var picked = Set<String>()
+    let also = NSTextField(labelWithString:"")
+    private var fieldTop: CGFloat = 0
+    let ok = StickerAction("OK")
     let send = StickerAction("Send reply")
     let attach = StickerAction("Attach files")
     private(set) var removeButtons = [StickerAction]()
@@ -325,7 +352,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
     var accepted: (() -> Void)?
     var resized: (() -> Void)?
-    var hasDraft: Bool { !input.string.isEmpty || !selectedFiles.isEmpty || picking }
+    var hasDraft: Bool { !input.string.isEmpty || !selectedFiles.isEmpty || picking || !picked.isEmpty }
     private var picking = false
     override var isFlipped: Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
@@ -341,7 +368,9 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
     override func mouseUp(with event:NSEvent) {}
 
-    init(frame:NSRect, channel:StickerReplies, question:String) {
+    init(frame:NSRect, channel:StickerReplies, question:String, pick:StickerPick? = nil) {
+        self.pick = pick
+        lead = pick == nil ? 56 : 0
         self.channel = channel
         self.question = question
         super.init(frame:frame)
@@ -351,7 +380,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         status.lineBreakMode = .byTruncatingMiddle
         addSubview(status)
         addSubview(files)
-        let scroll = NSScrollView(frame:NSRect(x:41,y:16,width:w-88,height:20))
+        let scroll = NSScrollView(frame:NSRect(x:words,y:16,width:w-words-47,height:20))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -380,7 +409,29 @@ final class StickerReply: NSView, NSTextViewDelegate {
         attach.symbol("paperclip", help:"Attach up to five files")
         send.symbol("arrow.up", help:"Send reply (Return or ⌘↵)")
         send.setAccessibilityLabel(StickerMask.shared.text("Send reply to " + channel.agent))
-        for button in [attach,send] { addSubview(button) }
+        ok.isOK = true
+        ok.hint = "Reply OK"
+        ok.setAccessibilityLabel(StickerMask.shared.text("Reply OK to " + channel.agent))
+        for button in [ok,attach,send] { addSubview(button) }
+        ok.isHidden = pick != nil
+        also.font = .systemFont(ofSize:12)
+        also.textColor = .white
+        also.isHidden = true
+        addSubview(also)
+        for word in pick?.list ?? [] {
+            let choice = StickerChoice(word,many:pick?.many == true)
+            choice.invoke = { [weak self] in self?.choose(word) }
+            choices.append(choice)
+            addSubview(choice)
+        }
+        ok.invoke = { [weak self] in
+            // A double click may have opened this card, or answered the one before.
+            let event = NSApp?.currentEvent
+            guard let self, self.ok.isEnabled, event?.type != .leftMouseUp || event?.clickCount == 1 else { return }
+            self.input.string = "OK"
+            self.refresh()
+            self.submit()
+        }
         attach.invoke = { [weak self] in self?.chooseFiles() }
         send.invoke = { [weak self] in self?.submit() }
         input.submit = send.invoke
@@ -389,17 +440,60 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
     required init?(coder:NSCoder) { nil }
 
+    private func choose(_ word:String) {
+        guard let pick, !locked, !picking, channel.ready else { return }
+        if pick.many {
+            if picked.remove(word) == nil { picked.insert(word) }
+            refresh()
+            return
+        }
+        // A double click may have opened this card, or answered the one before.
+        let event = NSApp?.currentEvent
+        guard event?.type != .leftMouseUp || event?.clickCount == 1 else { return }
+        submit(word)
+    }
+    // Chosen words go first, one to a line, then what was written.
+    private var answer: String {
+        let words = pick?.list.filter(picked.contains) ?? []
+        if words.isEmpty { return input.string }
+        let note = input.string.trimmingCharacters(in:.whitespacesAndNewlines)
+        return words.joined(separator:"\n") + (note.isEmpty ? "" : "\n\n" + note)
+    }
+
+    // The status line goes above a field. Below a sheet its room is always there: a failure must not move the choices under
+    // the pointer, nor the whole sticker when it stands on the bottom of the screen.
+    private var above: CGFloat { status.isHidden || pick != nil ? 0 : 20 }
+    private var below: CGFloat { pick == nil ? 0 : 20 }
+
     override func draw(_ dirtyRect:NSRect) {
         if channel.needsCutover { return }
-        let inset: CGFloat = status.isHidden ? 0 : 20
-        let rect = NSRect(x:0.5,y:inset+0.5,width:bounds.width-1,height:bounds.height-1-inset)
-        let box = NSBezierPath(roundedRect:rect,xRadius:23,yRadius:23)
-        NSColor(srgbRed:0.092,green:0.123,blue:0.168,alpha:1).setFill()
-        box.fill()
-        NSColor.white.withAlphaComponent(0.17).setStroke()
+        let inset = above
+        let rect = NSRect(x:lead+0.5,y:inset+0.5,width:bounds.width-lead-1,height:bounds.height-1-inset-below)
+        let radius: CGFloat = pick == nil ? 23 : 15
+        let box = NSBezierPath(roundedRect:rect,xRadius:radius,yRadius:radius)
+        let field = NSColor(srgbRed:0.092,green:0.123,blue:0.168,alpha:1)
+        if pick == nil {
+            field.setFill()
+            box.fill()
+            NSColor.white.withAlphaComponent(0.17).setStroke()
+        } else {
+            NSGraphicsContext.saveGraphicsState()
+            box.addClip()
+            StickerChoice.amber.withAlphaComponent(0.06).setFill()
+            rect.fill(using:.sourceOver)
+            field.setFill()
+            NSRect(x:0,y:fieldTop,width:bounds.width,height:bounds.height-below-fieldTop).fill()
+            for choice in choices {
+                if let wash = choice.wash { wash.setFill(); choice.frame.fill(using:.sourceOver) }
+                NSColor.white.withAlphaComponent(0.13).setFill()
+                NSRect(x:0,y:choice.frame.maxY-1,width:bounds.width,height:1).fill(using:.sourceOver)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            StickerChoice.amber.withAlphaComponent(0.50).setStroke()
+        }
         box.stroke()
         if input.string.isEmpty && !locked, let font = input.font {
-            (StickerMask.shared.text("Write a reply") as NSString).draw(at:NSPoint(x:46,y:bounds.height-35),
+            (StickerMask.shared.text("Write a reply") as NSString).draw(at:NSPoint(x:words+5,y:bounds.height-below-35),
                 withAttributes:[.font:font, .foregroundColor:NSColor.white.withAlphaComponent(0.5)])
         }
     }
@@ -409,15 +503,28 @@ final class StickerReply: NSView, NSTextViewDelegate {
         layout.ensureLayout(for:text)
         let end = max(layout.usedRect(for:text).maxY,layout.extraLineFragmentRect.maxY)
         let lines = min(80,max(20,ceil(end)))
-        let top:CGFloat = status.isHidden ? 0 : 20
+        var top = above
+        for choice in choices {
+            let tall = choice.height(for:bounds.width)
+            choice.frame = NSRect(x:0,y:top,width:bounds.width,height:tall)
+            top += tall
+        }
+        fieldTop = top
+        if !also.isHidden {
+            also.frame = NSRect(x:12,y:top+8,width:bounds.width-24,height:16)
+            top += 24
+        }
+        let wide: CGFloat = send.count > 0 ? 54 : 38
         let offset = top + (selectedFiles.isEmpty ? 0 : files.frame.height + 10)
         let h = Self.minimum + offset + lines - 20
-        let resizedEditor = h != frame.height
-        if resizedEditor { setFrameSize(NSSize(width:bounds.width,height:h)) }
-        files.setFrameOrigin(NSPoint(x:14,y:top+11))
-        attach.frame = NSRect(x:5,y:h-45,width:38,height:38)
-        send.frame = NSRect(x:bounds.width-45,y:h-45,width:38,height:38)
-        let frame = NSRect(x:41,y:offset+16,width:bounds.width-88,height:lines)
+        let resizedEditor = h+below != frame.height
+        if resizedEditor { setFrameSize(NSSize(width:bounds.width,height:h+below)) }
+        if pick != nil { status.setFrameOrigin(NSPoint(x:0,y:h+2)) }
+        files.setFrameOrigin(NSPoint(x:lead+14,y:top+11))
+        ok.frame = NSRect(x:0,y:h-Self.minimum,width:48,height:Self.minimum)
+        attach.frame = NSRect(x:lead+5,y:h-45,width:38,height:38)
+        send.frame = NSRect(x:bounds.width-7-wide,y:h-45,width:wide,height:38)
+        let frame = NSRect(x:words,y:offset+16,width:bounds.width-words-9-wide,height:lines)
         if scroll.frame != frame {
             scroll.frame = frame
             input.scrollRangeToVisible(input.selectedRange())
@@ -433,8 +540,13 @@ final class StickerReply: NSView, NSTextViewDelegate {
         input.toolTip = mask.text("Return or ⌘↵ to send. Shift+Return for a new line.")
         attach.refreshHint()
         send.refreshHint()
+        ok.refreshHint()
+        ok.setAccessibilityLabel(mask.text("Reply OK to " + channel.agent))
         input.setAccessibilityLabel(mask.text("Reply to " + channel.agent))
-        send.setAccessibilityLabel(mask.text("Send reply to " + channel.agent))
+        let what = send.count > 0 ? "Send \(send.count) choice\(send.count > 1 ? "s" : "")" : "Send reply"
+        send.setAccessibilityLabel(mask.text(what + " to " + channel.agent))
+        also.stringValue = mask.text("Sends with your note")
+        choices.forEach { $0.refreshLabel() }
         status.stringValue = mask.text(messageText)
         status.toolTip = status.stringValue
         if !selectedFiles.isEmpty { updateFiles() }
@@ -449,21 +561,38 @@ final class StickerReply: NSView, NSTextViewDelegate {
             input.isEditable = false
             attach.isEnabled = false
             send.isEnabled = false
+            ok.isEnabled = false
+            choices.forEach { $0.isEnabled = false }
             for view in subviews { view.isHidden = view !== status }
             messageText = "Run the Mail cutover to enable replies."
             status.textColor = Ink.gold.color
             redrawLabels()
-            setFrameSize(NSSize(width:bounds.width,height:status.frame.height))
+            status.setFrameOrigin(.zero)
+            setFrameSize(NSSize(width:bounds.width,height:status.frame.height + (pick == nil ? 0 : 10)))
             resized?()
             return
         }
-        let ready = channel.ready && !locked && !picking && (!selectedFiles.isEmpty || !input.string.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+        let written = !selectedFiles.isEmpty || !input.string.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        let many = pick?.many == true
+        let ready = channel.ready && !locked && !picking && (written || many && !picked.isEmpty)
+        for choice in choices {
+            choice.chosen = picked.contains(choice.word)
+            choice.sent = locked && !picked.isEmpty
+            choice.isEnabled = channel.ready && !locked && !picking
+            choice.refreshLabel()
+        }
+        also.isHidden = pick == nil || many || !written
+        also.stringValue = StickerMask.shared.text("Sends with your note")
+        send.count = many ? picked.count : 0
+        send.hint = send.count > 0 ? "Send \(send.count) choice\(send.count > 1 ? "s" : "") (Return or ⌘↵)" : "Send reply (Return or ⌘↵)"
         status.isHidden = channel.ready && message == nil
         messageText = message ?? channel.blocked ?? ""
         status.stringValue = StickerMask.shared.text(messageText)
         status.textColor = Ink.gold.color
         status.toolTip = status.stringValue
         send.isEnabled = ready
+        // Only an empty reply can become OK, so written words and chosen files never mix with it.
+        ok.isEnabled = channel.ready && !locked && !picking && input.string.isEmpty && selectedFiles.isEmpty
         attach.isHidden = channel.peerRequest != nil
         attach.isEnabled = !attach.isHidden && !locked && !picking && selectedFiles.count < 5
         for button in removeButtons { button.isEnabled = !locked && !picking }
@@ -507,7 +636,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     private func updateFiles() {
         files.subviews.forEach { $0.removeFromSuperview() }
         removeButtons.removeAll()
-        let width = bounds.width-28
+        let width = bounds.width-lead-28
         let paths = self.paths
         let rows = (paths.count+1)/2
         files.setFrameSize(NSSize(width:width,height:CGFloat(max(0,rows*32-6))))
@@ -544,24 +673,27 @@ final class StickerReply: NSView, NSTextViewDelegate {
         }
     }
 
-    func submit() {
-        guard !locked, !picking, !isHidden, !input.hasMarkedText(), send.isEnabled else { return }
+    func submit(_ word:String? = nil) {
+        guard !locked, !picking, !isHidden, !input.hasMarkedText(), word != nil || send.isEnabled else { return }
         guard persistLock?(true) != false else {
             refresh("Could not save. Reply not sent.")
             return
         }
         locked = true
+        if let word { picked = [word] }
         refresh("Sending…")
-        channel.send(question,text:input.string,files:selectedFiles) { [weak self] status in
+        channel.send(question,text:answer,files:selectedFiles) { [weak self] status in
             guard let self else { return }
             switch status {
             case "accepted":
                 self.input.string = ""
                 self.selectedFiles = []
+                self.picked = []
                 self.accepted?()
             case "refused", "busy", "approval", "changed", "invalid", "unavailable", "cutover":
                 guard self.persistLock?(false) != false else { self.unconfirmed(); return }
                 self.locked = false
+                if self.pick?.many != true { self.picked = [] }
                 let reasons = ["busy":"Another message is being sent", "approval":"Review approval in Reader",
                                "changed":"Recipient changed. Check Reader.", "invalid":"Check the reply and files"]
                 self.refresh(reasons[status] ?? "Couldn’t send. Draft kept.")

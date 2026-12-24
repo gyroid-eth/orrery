@@ -34,7 +34,8 @@
 | 複数 agent の同時編集による衝突を防ぐ（File Reservations） | [ファイル予約（File Reservations）](file-reservations.md) |
 | Reader で会話・表・参照ファイルを読みやすく見る | [Reader で作業と参照ファイルを見る](read-a-file.md) |
 | 届いた ORRERY Mail を開いてやり取りを追う | [届いた ORRERY Mail を読む](read-mail.md) |
-| Mini Graph で権限や Effort を切り替え、会話を保って再起動する | [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md) · [Effort を途中で変える](usage.md#effort-を途中で変える) |
+| Mini Graph で権限・Effort・モデルを切り替え、会話を保って続ける | [Mini Graph で agent の詳細と再起動を見る](inspect-mini-graph.md) · [Effort を途中で変える](usage.md#effort-を途中で変える) · [会話の途中でモデルやプロバイダーを替える](switch-model.md) |
+| 過去の 5 ハーネスの会話を横断して探す | [過去の会話を探す `orrery-find`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/hooks.md#過去の会話を探す-orrery-find) |
 | 利用枠（5h / 7d）の残りとリセット時刻を見る | [利用枠の残りとリセット時刻を見る](check-usage.md) |
 | Telemetry の画面で状態・履歴・親子関係を調べる | [agent の親子関係をたどる](trace-agent-family.md) · [Telemetry の画面で状態と履歴を調べる](dashboard.md) |
 | 配色や文字サイズなど Cockpit の見た目を整える | [cockpit の見た目を調整する](adjust-cockpit.md) |
@@ -47,7 +48,7 @@
 
 | カテゴリ | ガイド | 内容 |
 | --- | --- | --- |
-| **スマホ・タブレット** | [スマホで見る・指示を送る](mobile.md) | Tailscale 経由で外出先から状況確認・承認待ち通知・確認付き送信を行う |
+| **スマホ・タブレット** | [スマホで見る・指示を送る](mobile.md)・[Android アプリ](android.md) | Tailscale 経由で外出先から状況確認・承認待ち通知・確認付き送信を行う |
 | **権限・画面操作** | [画面を見て操作する](computer-use.md) | agent に画面操作（View / Control）を渡す手順と安全条件 |
 | **Gemini（Antigravity）** | [Gemini を使う](antigravity.md) | Antigravity / Gemini ハーネスのセットアップと運用 |
 | **OpenCode Go / DeepSeek / Local LLM** | [OpenCode Go・DeepSeek・Local LLM を設定する](native-setup.md) | Claude Code・Codex・Gemini の導入・ログイン不要。`dsh` / `Hermes` 経由の接続設定と認証キー管理 |

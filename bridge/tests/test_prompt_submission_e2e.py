@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 import select
 import shlex
@@ -255,6 +256,10 @@ def run_editor(harness, state, width, entered):
 
     def read_input():
         nonlocal next_tick, tick
+        if state == 'repaint':
+            # An idle Antigravity draws the same screen again and again.
+            while not select.select([0], [], [], .02)[0]:
+                os.write(1, b'\x1b7\x1b[H\x1b8')
         if state in ('spinner', 'working'):
             # A working turn redraws its status line without pause.
             period = .05 if state == 'spinner' else .02
@@ -304,7 +309,14 @@ def run_editor(harness, state, width, entered):
                 draft = '/logout'
             show(draft + ' ')
             submit_key = read_input()
-        assert submit_key == b'\r'
+        assert submit_key == (b'\t' if busy and harness in ('codex', 'dsh') and entered.with_suffix('.queue').exists() else b'\r')
+        if re.search(r'(?:^|\s)(?:@|\$|:)\S*$', draft):
+            # An open file, skill or emoji list takes Enter and replaces the word.
+            draft = draft.rsplit(None, 1)[0] + ' picked '
+            show(draft)
+            assert read_input() == submit_key
+        # Real CLIs drop the spaces after a prompt.
+        draft = draft.rstrip(' ')
         with entered.open('a') as output:
             output.write(json.dumps(draft) + '\n')
         if state == 'spinner':
@@ -331,6 +343,14 @@ async def receive(ws, kind):
 @pytest.mark.parametrize('width', [80, 110])
 async def test_prompt_submission_routes(monkeypatch, harness, state, width):
     await check_routes(monkeypatch, harness, state, width)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('harness', COMMANDS)
+@pytest.mark.parametrize('state', ['idle', 'busy'])
+async def test_a_completion_at_the_end_of_a_prompt_does_not_take_enter(monkeypatch, harness, state):
+    await check_routes(monkeypatch, harness, state, 110, prompts=(
+        'Ask @MemberB', 'Write to @', 'Pay in $', 'Thanks :smile', 'First line.\nAsk @MemberB'))
 
 
 @pytest.mark.asyncio
@@ -395,6 +415,12 @@ async def test_sends_to_a_pane_that_never_stops_redrawing(monkeypatch, harness, 
     if not counter:
         hide_tmux_output_generation(monkeypatch)  # tmux 3.6 has no such format
     await check_routes(monkeypatch, harness, 'working', 100, mobile=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('text', [PLAIN, '/help'], ids=['text', 'slash'])
+async def test_sends_to_an_idle_antigravity_that_repaints_before_enter(monkeypatch, text):
+    await check_routes(monkeypatch, 'agy', 'repaint', 110, repaint_text=text)
 
 
 @pytest.mark.asyncio
@@ -500,7 +526,7 @@ class FixturePaneResolver:
 
 async def check_routes(monkeypatch, harness, state, width, *, rejected=None, legacy=None, mobile=False,
                        notices=(), preparing=False, race=None, picker_without_generation=None, hermes_retry=None,
-                       delayed_command=None, spinner_event=None):
+                       delayed_command=None, spinner_event=None, repaint_text=None, prompts=None):
     tmux = shutil.which('tmux')
     if tmux is None:
         pytest.skip('tmux unavailable')
@@ -758,6 +784,34 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                         assert results == [('accepted', None)] * len(expected), results
                         assert [json.loads(line) for line in entered.read_text().splitlines()] == expected
                         return
+                    if repaint_text is not None:
+                        if not generation:
+                            pytest.skip('tmux pane output generation unavailable')
+                        bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
+                        original_write = bridge._write_master
+                        probe = ('display-message', '-p', '-t', pane, '#{pane_output_generation}')
+                        keys = []
+
+                        async def write(payload, *, before_first=None):
+                            if before_first is None or b'C-m' not in payload:
+                                return await original_write(payload, before_first=before_first)
+                            keys.append(payload)
+
+                            def check_then_repaint():
+                                before_first()
+                                if len(keys) <= 2:
+                                    previous, end = call(*probe).stdout, time.monotonic() + 1
+                                    while call(*probe).stdout == previous:
+                                        assert time.monotonic() < end, 'fixture did not repaint'
+
+                            await original_write(payload, before_first=check_then_repaint)
+
+                        monkeypatch.setattr(bridge, '_write_master', write)
+                        diagnostics = {}
+                        assert await bridge.submit_prompt(pane, repaint_text, diagnostics=diagnostics) == 'accepted', diagnostics
+                        assert len(keys) >= 3  # A natural repaint can add one more.
+                        assert [json.loads(line) for line in entered.read_text().splitlines()] == [repaint_text]
+                        return
                     if hermes_retry is not None:
                         bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
                         original_write = bridge._write_master
@@ -973,7 +1027,7 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                                 sent = await phone('commit', **receipt)
                             assert sent['state'] == 'accepted', (harness, sent)
                             assert await phone('commit', **receipt) == sent
-                            seen.append(text)
+                            seen.append(text.rstrip())
                             assert [json.loads(line) for line in entered.read_text().splitlines()] == seen
                             assert (await get_view()).empty
 
@@ -991,11 +1045,13 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                         assert (await get_view()).empty
                         return
 
-                    routes = ('cockpit',) if rejected else ('cockpit', 'watcher')
+                    routes = ('cockpit',) if rejected or prompts else ('cockpit', 'watcher')
                     for route in routes:
                         texts = (rejected[0],) if rejected else (*COMMANDS[harness], PLAIN)
                         if notices:
                             texts = tuple(notice_text(size) for size in notices)
+                        if prompts:
+                            texts = prompts
                         if state == 'wrong-modal':
                             texts = ('/help',)
                         if state == 'slash-candidate':
@@ -1024,9 +1080,15 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                                 expected = 'paste-unavailable' if route == 'cockpit' else 'refused'
 
                             if route == 'cockpit':
-                                await ws.send_json(dict(type='submit-prompt', paneId=pane, session='Fixture',
-                                                        incarnation=reset['incarnation'], inputAck='1:1', data=text))
+                                queue = bool(prompts) and state == 'busy' and harness in ('codex', 'dsh') and '\n' not in text
+                                if queue:
+                                    entered.with_suffix('.queue').touch()
+                                await ws.send_json(dict(type='submit-prompt', paneId=pane, session='Fixture', data=text,
+                                                        incarnation=reset['incarnation'],
+                                                        **(dict(mode='queue', inputAck=f'2:{len(seen)}') if queue
+                                                           else dict(inputAck='1:1'))))
                                 status = (await receive(ws, 'input-ack'))['status']
+                                entered.with_suffix('.queue').unlink(missing_ok=True)
                             else:
                                 status = await asyncio.to_thread(submission.submit, call, lambda: True, pane, text)
 

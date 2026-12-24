@@ -107,7 +107,7 @@ const context = vm.createContext({
   showRecordedBroadcast: noop, updateReferenceCards: noop, paintSubmissionExpansion: noop,
   referenceCard: () => new Element(), changeTail: paint => paint(), reserveTail: () => {},
   submissionUrls: new Map(), broadcasted: new Map(), motion: null,
-  timeline, eventsEl: timeline, events: new Map(), byteSize: event => event.text.length,
+  markSwitches: noop, timeline, eventsEl: timeline, events: new Map(), byteSize: event => event.text.length,
   earlier: new Element(), retry: new Element(), empty: new Element(),
   waiting: new Set(), toolGroups: [], tablePositions: new Map(), BINDING_ERRORS: [], READER_UNAVAILABLE: new Set(),
   WAIT_SECONDS: 25, MAX_WAITING: 4, MAX_EVENTS: 500, MAX_BYTES: 100000,
@@ -140,7 +140,7 @@ vm.runInContext(
   'let generation = 1, before = null, after = null, invalidCursor = null, readSequence = 0;\n' +
   'let paused = false, busy = false, controller, holding, automaticOpening, sessionReloadAttempted;\n' +
   'let lastReplyPoll = null, last = {}, hasOlder = false, readError, newCount = 0;\n' +
-  'let lastUserScrollAt = 0, pendingPosition = null;\n' +
+  'let lastUserScrollAt = 0, pendingPosition = null, carried = false;\nconst leaving = () => false;\n' +
   'let liveSample = null, seenLiveText = "", liveRow = null, tableMutating, followPending, pendingAction;\n' +
   'const sending = new Map(), matchedSubmissions = new Set(), observedIds = new Set(), observed = observedIds;\n' +
   section('    const normalizePrompt=', '    const activityEl=') +
@@ -330,11 +330,12 @@ assert.equal(pendingEl.children.length, 0);
 """)
 
 
-def test_plain_coalesced_record_confirms_two_consecutive_antigravity_sends():
-    run_reader("""
+@pytest.mark.parametrize("end", ["", " "])
+def test_plain_coalesced_record_confirms_two_consecutive_antigravity_sends(end):
+    run_reader(f"const end = {end!r};" + """
 send('first', 'This is the first message', 20);
 send('second', 'This is the follow-up', 100);
-record('E1', 'This is the first message\\nThis is the follow-up', 150);
+record('E1', 'This is the first message' + end + '\\nThis is the follow-up' + end, 150);
 assert.equal(pendingEl.children.length, 0);
 """)
 

@@ -986,6 +986,10 @@ pub struct StickerSession {
     pub stack_width: f64,
     pub css_scale: f64,
     pub unfolded_origin: Option<(f64, f64)>,
+    /// Where the person left the folded header. It is kept as it was put, also while a display is away.
+    pub folded_origin: Option<(f64, f64)>,
+    /// The folded header was dragged, so the stack opens there and not where it was folded.
+    pub folded_moved: bool,
     pub items: Vec<StickerItem>,
     pub files: HashMap<String, Vec<PickedFile>>,
     pub sending: HashSet<String>,
@@ -1277,6 +1281,8 @@ impl StickerStore {
             stack_width: bounds.width,
             css_scale: 1.0,
             unfolded_origin: None,
+            folded_origin: None,
+            folded_moved: false,
             items: Vec::new(),
             files: HashMap::new(),
             sending: HashSet::new(),
@@ -1401,7 +1407,15 @@ impl StickerStore {
             let dy = number("deltaY").unwrap_or(0.0) * k;
             let (mut x, mut y) = (session.bounds.x + dx, session.bounds.y + dy);
             if was_folded && !folded && !explicit_origin {
-                if let Some((saved_x, saved_y)) = saved_origin {
+                let tab = session.bounds;
+                if session.folded_moved {
+                    // Open away from the closer side of the screen.
+                    let center = tab.x + tab.width / 2.0;
+                    let left = monitor_for(monitors, center, tab.y + tab.height / 2.0)
+                        .map_or(true, |m| center < m.work.x + m.work.width / 2.0);
+                    x = if left { tab.x } else { tab.right() - width };
+                    y = tab.y;
+                } else if let Some((saved_x, saved_y)) = saved_origin {
                     x = saved_x;
                     y = saved_y;
                 }
@@ -1445,7 +1459,9 @@ impl StickerStore {
             bounds.height = height;
             bounds = clamp_to_work(bounds, monitors);
         }
-        if folded {
+        if let (true, Some((x, y))) = (folded, session.folded_origin) {
+            bounds = clamp_to_work(Rect { x, y, ..bounds }, monitors);
+        } else if folded {
             // Match the Mac stack: a folded header parks on the closer side of
             // the work area in 46 CSS px rows, avoiding other folded headers,
             // and unfolding returns to the previous origin.
@@ -1506,6 +1522,7 @@ impl StickerStore {
             }
         } else {
             session.unfolded_origin = Some((bounds.x, bounds.y));
+            session.folded_moved = false;
         }
         let rects = parse_region_rects(
             object.get("rects"),
@@ -1552,9 +1569,14 @@ impl StickerStore {
             y: session.bounds.y + dy * k,
             ..session.bounds
         };
-        session.bounds = clamp_to_work(base, monitors);
+        let from = std::mem::replace(&mut session.bounds, clamp_to_work(base, monitors));
+        let moved = (session.bounds.x - from.x, session.bounds.y - from.y);
         if session.stack_width > 100.0 {
             session.unfolded_origin = Some((session.bounds.x, session.bounds.y));
+            session.folded_origin = session.folded_origin.map(|(x, y)| (x + moved.0, y + moved.1));
+        } else if moved != (0.0, 0.0) {
+            session.folded_origin = Some((session.bounds.x, session.bounds.y));
+            session.folded_moved = true;
         }
         Some(session.bounds)
     }
@@ -1599,7 +1621,11 @@ impl StickerStore {
             let Some(session) = self.sessions.get_mut(&label) else {
                 continue;
             };
-            let refitted = refit_avoiding_overlap(session.bounds, monitors, &placed);
+            let from = match session.folded_origin {
+                Some((x, y)) if session.stack_width <= 100.0 => Rect { x, y, ..session.bounds },
+                _ => session.bounds,
+            };
+            let refitted = refit_avoiding_overlap(from, monitors, &placed);
             session.bounds = refitted;
             if session.stack_width > 100.0 {
                 session.unfolded_origin = Some((refitted.x, refitted.y));
@@ -1766,6 +1792,17 @@ impl StickerStore {
             .item(id)?
             .file
             .clone()
+    }
+
+    /// The file of a card, or which ledger row a card from another computer shows. The cockpit opens it.
+    pub fn attachment(&self, label: &str, id: &str) -> Option<Value> {
+        if let Some(file) = self.item_file(label, id) {
+            return Some(serde_json::json!({"file": file}));
+        }
+        let session = self.sessions.get(label)?;
+        let sync = session.routes.get(id)?.request.sync.as_ref()?;
+        let peer = session.item(id)?.forwarded_from.as_ref()?;
+        Some(serde_json::json!({"attachment": sync.to_string(), "peerSender": peer}))
     }
 }
 
@@ -2022,6 +2059,7 @@ mod tests {
         assert_eq!(window, &label);
         assert_eq!(id, "r2:0");
         assert_eq!(sync["key"], key);
+        assert_eq!(store.attachment(window, id), Some(json!({"file":"/example/report"})), "a card of this computer");
         assert_eq!(store.close(window, Some(id)), CloseOutcome::RequestClosed { request_id:"q1".into() });
         assert!(store.synced_cards().is_empty());
         assert_eq!(store.session(window).unwrap().items[0].id, "q1");
@@ -2107,12 +2145,17 @@ mod tests {
         assert!(validate_request(&value).is_err());
         let verified = validate_request(&json!({
             "requestId": "peer-2", "verifiedPeer": true, "replyReady": false,
+            "sync": json!({"key":{"origin_instance":"desk","request_id":"one","sender_id":7},"revision":3}).to_string(),
             "items": [{"id": "peer-2", "text": "Review?", "forwardedFrom": "Peer@lab"}]
         })).unwrap();
         let url = store.session(&label).unwrap().url.clone();
         store.begin_show(verified, url, &monitors).unwrap();
         let key = store.session(&label).unwrap().local_id("peer-2", "peer-2").unwrap();
         assert_eq!(store.destination(&label, &key).unwrap().to_json(), json!({"peerSender":"Peer@lab"}));
+        let file = store.attachment(&label, &key).unwrap();
+        assert_eq!(file["peerSender"], "Peer@lab");
+        assert!(file["attachment"].as_str().unwrap().contains("\"revision\":3"));
+        assert!(store.attachment(&label, "missing").is_none());
         assert!(store.begin_reply(&label, &key, "Hello").is_err());
         assert!(store.enable_peer_reply("peer-1").is_none());
         assert_eq!(store.enable_peer_reply("peer-2"), Some((label.clone(), key.clone())));
@@ -2361,6 +2404,64 @@ mod tests {
         assert_eq!(restored.x, open.x);
         assert_eq!(restored.y, open.y);
         assert_eq!(bounds.width, 402.0);
+    }
+
+    #[test]
+    fn a_dragged_folded_header_stays_and_opens_where_it_was_left() {
+        let mut store = StickerStore::new();
+        let monitors = monitors();
+        let work = monitors[0].work;
+        let req = validate_request(&request("req-1", "Proceed?")).unwrap();
+        let BeginShow::Created { label, .. } = store
+            .begin_show(req, "http://127.0.0.1:8791/sticker-win/index.html".to_owned(), &monitors)
+            .unwrap()
+        else { panic!("expected created") };
+        let size = |store: &mut StickerStore, width: f64, height: f64, screens: &[Monitor]| {
+            let ResizeOutcome::Applied { bounds, .. } = store.resize(
+                &label, &json!({"width": width, "height": height, "rects": []}), screens,
+            ) else { panic!("expected applied") };
+            bounds
+        };
+        // Put the folded header at a place, from wherever it is.
+        let put = |store: &mut StickerStore, x: f64, y: f64| {
+            let from = store.session(&label).unwrap().bounds;
+            store.move_window(&label, x - from.x, y - from.y, &monitors).unwrap()
+        };
+        store.mark_shown(&label);
+        size(&mut store, 402.0, 200.0, &monitors);
+        size(&mut store, 92.0, 42.0, &monitors);
+        let left = put(&mut store, 300.0, 200.0);
+        assert_eq!((left.x, left.y), (300.0, 200.0), "it does not snap to a side");
+        assert_eq!(size(&mut store, 92.0, 42.0, &monitors).x, 300.0, "a new sticker leaves it there");
+        // On the left half it opens to the right, on the right half to the left.
+        let open = size(&mut store, 402.0, 200.0, &monitors);
+        assert_eq!((open.x, open.y), (300.0, 200.0));
+        assert_eq!(size(&mut store, 92.0, 42.0, &monitors).x, 300.0);
+        let right = put(&mut store, 1500.0, 200.0);
+        let open = size(&mut store, 402.0, 200.0, &monitors);
+        assert_eq!((open.right(), open.y), (right.right(), 200.0));
+        // Folded again, it is where it was left. Unmoved, it opens where the stack was.
+        assert_eq!(size(&mut store, 92.0, 42.0, &monitors).x, 1500.0);
+        assert_eq!(size(&mut store, 402.0, 200.0, &monitors).x, open.x);
+        // Moving the open stack takes that place along.
+        store.move_window(&label, -100.0, 50.0, &monitors).unwrap();
+        let folded = size(&mut store, 92.0, 42.0, &monitors);
+        assert_eq!((folded.x, folded.y), (1400.0, 250.0));
+        // In a corner the stack stays on the screen, and the place is still the corner.
+        put(&mut store, 9000.0, 9000.0);
+        let corner = store.session(&label).unwrap().bounds;
+        assert_eq!((corner.right(), corner.bottom()), (work.right(), work.bottom()));
+        let open = size(&mut store, 402.0, 500.0, &monitors);
+        assert_eq!((open.right(), open.bottom()), (work.right(), work.bottom()));
+        assert_eq!(size(&mut store, 92.0, 42.0, &monitors), corner);
+        // On a smaller display it is in view, and it returns with the display.
+        let mut small = monitors[0].clone();
+        small.width = 1280.0;
+        small.height = 720.0;
+        small.work = Rect { x: 0.0, y: 0.0, width: 1280.0, height: 680.0 };
+        let shown = store.refit_all(&[small.clone()])[0].1;
+        assert!(shown.right() <= 1280.0 && shown.bottom() <= 680.0);
+        assert_eq!(store.refit_all(&monitors)[0].1, corner);
     }
 
     #[test]

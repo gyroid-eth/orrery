@@ -196,3 +196,25 @@ def test_the_setting_hides_the_buttons_and_is_absent_without_obsidian(cockpit, v
     js, wait, client = reader(cockpit, served, [chips('a', vault / 'n1.md')])
     time.sleep(.3)
     assert js("document.querySelectorAll('.vault-note-open,[data-settings-block=obsidian]').length") == 0
+
+
+def test_a_sticker_asks_with_the_same_rules_and_setting(cockpit, vault, served):
+    js, wait, _ = reader(cockpit, served, [])
+    note = str(vault / '日誌 12.md')
+
+    def sticker(path, opening=False):
+        return js(f'OrreryVaultNotes.sticker({json.dumps(path)},{json.dumps(opening)})')
+    assert sticker(note) == 'here'
+    assert [sticker(str(vault.parent / 'loose.md')), sticker(str(vault / 'gone.md'))] == ['none', 'none']
+    assert served[1] == []
+    assert sticker(note, True) == 'opened' and served[1] == [vault_notes.note_url((vault, str(vault), Path('日誌 12.md')))]
+    assert sticker(str(vault.parent / 'loose.md'), True) == 'failed' and len(served[1]) == 1
+    asked = len(served[2])
+    js("localStorage.setItem('orrery.obsidian-button.v1','off')")
+    assert sticker(note) == 'none' and len(served[2]) == asked
+
+
+def test_without_obsidian_a_sticker_has_no_button(cockpit, served, monkeypatch):
+    monkeypatch.setattr(vault_notes, 'vaults', lambda kind: [])
+    js, *_ = reader(cockpit, served, [])
+    assert js("OrreryVaultNotes.sticker('/fixture/a.md',false)") == 'none'

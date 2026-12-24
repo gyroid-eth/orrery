@@ -1047,6 +1047,7 @@ def test_peer_relay_spawn_allowlist_and_timeout():
     assert ob._validate_peer_relay_target(request("POST", "view/spawn/dirs")) is None
     assert ob._validate_peer_relay_target(request("GET", "view/spawn-extra")) is None
     assert ob.peer_relay_timeout("POST", "view/spawn") == 100
+    assert ob.peer_relay_timeout("POST", "view/terminal/session") == 100
     assert ob.peer_relay_timeout("GET", "view/spawn") == 35
     assert ob.peer_relay_timeout("POST", "view/spawn/status") == 35
     assert ob.peer_relay_timeout("POST", "view/terminal/commit") == 35

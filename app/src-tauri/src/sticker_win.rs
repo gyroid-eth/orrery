@@ -934,6 +934,10 @@ pub fn sticker_ui(
             };
             Ok(json!(sticker_win32::reveal_in_explorer(&path).is_ok()))
         }
+        "attachment" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or("");
+            Ok(json!(lock(&state.inner.store)?.attachment(&label, id)))
+        }
         "pick_files" => {
             // Attachments are disabled by the delivery side for this release;
             // the paperclip does not emit this event while disabled.

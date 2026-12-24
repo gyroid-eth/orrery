@@ -306,6 +306,41 @@ message ID ごとの処理は `state_dir` の `headless-mail-replies.sqlite3` �
 
 dashboard の API は表示媒体の `surface` と profile の `interaction` を別々に返し、headless の行に `BRIDGE · HEADLESS` を表示します。生存の確認には runtime manifest の PID と、起動時の `AGENTSTACK_PERSISTENT_PROFILE` および `AGENTSTACK_PERSISTENT_RUNTIME_MANIFEST` の path の一致を使います。同名 tmux session の前面 pane のプロセスツリー内で確認できた bridge は ONLINE になります。同名 pane が無い bridge も、Mail 登録 ID が一致すれば ONLINE になり、OPEN・EXIT は利用できません。確認済みの bridge に対する Kill と、該当する Mail 登録の退役は拒否されます。tmux の確認対象は前面 pane で、前面でない pane の bridge は session の Kill から保護されません。
 
+## tmux の外で動く Hermes の gateway を名簿に出す
+
+Hermes の gateway を別の窓、別の service、WSL の外の Windows などで動かしている場合も、名簿と Planetarium に 1 体の agent として出せます。Mail に `hermes` として登録済みの名前と、その gateway の `HERMES_HOME` を `~/.agentstack/hermes-gateways.json` に書きます。
+
+```json
+{"BlueLake": "/path/to/hermes-home"}
+```
+
+Telemetry は 30 秒ごとに `gateway_state.json` を読むだけで、`HERMES_HOME` には何も書きません。`.env`、鍵、会話は読みません。設定の変更に再起動は要りません。
+
+| 表示 | 意味 |
+|---|---|
+| Waiting / Working | gateway が動いている。返事を作っている間は Working |
+| Stalled | gateway は動いているが、Telegram などの接続が切れている。理由に接続の名前と状態が出る |
+| Offline | 止まったか、状態の更新が 3 分以上ない |
+| Status unknown | 状態の file を読めない |
+
+端末は無いので、入力、Exit、モデルの切り替え、割り込みは出ません。会話の中身も表示しません。
+
+### 新しい Mail で起こす
+
+Hermes の webhook を使うと、Mail が届いた時に gateway の agent が自分で動き始めます。gateway の `platforms.webhook` に `signature: generic` の route を作り、同じ鍵を自分だけが読める file（`chmod 600`）に置いて、設定をこの形にします。
+
+```json
+{"BlueLake": {
+  "home": "/path/to/hermes-home",
+  "wake_url": "http://127.0.0.1:8644/webhooks/mail",
+  "key_file": "~/.agentstack/runtime/bluelake-wake.key"
+}}
+```
+
+- 送るのは Mail の番号・差出人・題だけです（`message_id`・`sender`・`subject`）。本文は agent が `fetch_inbox` で読みます。route の prompt には、その番号の Mail だけを扱うと書いてください
+- `wake_url` は同じ PC の中（`127.0.0.1`）だけです。ORRERY が WSL、gateway が Windows にある時は `"wake_via": "windows"` を足すと、Windows の `curl.exe` から送ります
+- gateway が止まっている間は通知を残し、30 秒以上あけて送り直します。止まっていた間に route の `rate_limit` を超える数がたまると、最初の `fetch_inbox` で残りの通知が消え、返事が漏れることがあります。Mail は受信箱に残ります
+
 ## 再起動
 
 手動 enrollment は初回または明示 recovery の一度だけです。通常の machine / bot 再起動では `claim` / `recover` を呼ばず、保存済み credential を wrapper が検証してそのまま起動します。

@@ -28,6 +28,11 @@ final class StickerView: NSView {
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: header && !compact ? .openHand : .pointingHand)
     }
+    // The folded stack is one handle. Its icon must not swallow a drag.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return header && compact && hit != nil ? self : hit
+    }
 
     func begin(_ point: NSPoint) {
         down = point
@@ -97,6 +102,9 @@ final class StickerStack: NSObject {
     let header: NSPanel
     let fold = StickerAction("Fold all questions")
     private var unfolded: NSRect?
+    // Where a person put the folded stack. Until then it folds to the nearest edge.
+    private var placed: NSPoint?
+    private var carried = false
     private(set) var cards: [String:NSPanel] = [:]
     private(set) var detached = Set<String>()
     // Only detached stacks have links. Pulling a lower card peels it off
@@ -135,6 +143,8 @@ final class StickerStack: NSObject {
     var report: (([String:Any]) -> Void)?
     var end: (() -> Void)?
     var openReader: (String?,Note) -> Bool = StickerLink.open
+    var askVault: (String,Bool,@escaping (String)->Void) -> Void = { StickerReplies.note($0,open:$1,completion:$2) }
+    var askAttachment: (Note,Bool,@escaping StickerReplies.Completion) -> Void = { StickerReplies.attachment($0,open:$1,completion:$2) }
     var revealFile: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     private(set) var selected: String?
     private var models = [String:StickerCard]()
@@ -165,8 +175,20 @@ final class StickerStack: NSObject {
         bar.addSubview(fold)
         fold.invoke = { [weak self] in self?.toggleFold() }
         bar.onMove = { [weak self] origin, _, _ in
-            guard let self, self.unfolded == nil else { return }
-            self.arrange(at: NSPoint(x:origin.x,y:origin.y+self.header.frame.height))
+            guard let self else { return }
+            let before = self.header.frame
+            if self.unfolded != nil {
+                let frame = Self.clamp(NSRect(origin:origin,size:before.size),to:self.visible)
+                self.header.setFrameOrigin(frame.origin)
+                self.placed = frame.origin
+                self.carried = true
+                return
+            }
+            self.arrange(at: NSPoint(x:origin.x,y:origin.y+before.height))
+            // Its folded place follows the stack that a person moves, not one that makes room.
+            if let place = self.placed {
+                self.placed = NSPoint(x:place.x+self.header.frame.minX-before.minX,y:place.y+self.header.frame.minY-before.minY)
+            }
         }
         bar.onClick = { [weak self] in
             guard let self else { return }
@@ -253,6 +275,7 @@ final class StickerStack: NSObject {
                     guard channel.ready else { continue }
                     model.peerEditor = true
                     if self.selected == id {
+                        if model.reply == nil, let view = self.cards[id]?.contentView { model.updateSelection(in:view) }
                         self.installEditor(id,model)
                         self.stopTransition()
                         self.apply([id],progress:1,opacity:1)
@@ -300,8 +323,16 @@ final class StickerStack: NSObject {
             view.addSubview(close)
             for action in model.actions { view.addSubview(action) }
             model.actions[0].invoke = { [weak self] in self?.open(item) }
+            if let attachment = model.attachment {
+                attachment.invoke = { [weak self] in self?.attachment(item,open:true) }
+                view.addSubview(attachment)
+            }
             if let path = item.file {
                 model.actions[1].invoke = { [weak self] in self?.reveal(path, item:item) }
+                if let vault = model.vault {
+                    vault.invoke = { [weak self] in self?.vault(path,item.id,open:true) }
+                    view.addSubview(vault)
+                }
             }
         }
         anchored = (lifted ?? selected).map(visibleIDs.contains) ?? false
@@ -346,7 +377,7 @@ final class StickerStack: NSObject {
             view.toolTip = mask.text(model.forwarded ? "Sender and provider reported by " + (senders[item.id] ?? "Peer Mail") :
                 "Drag up or down to reorder, sideways to separate. Drop near a card to snap.")
             view.needsDisplay = true
-            for action in model.actions {
+            for action in model.actions + [model.vault,model.attachment].compactMap({ $0 }) {
                 action.refreshHint()
                 action.setAccessibilityLabel(mask.text(action.title))
                 action.needsDisplay = true
@@ -388,17 +419,30 @@ final class StickerStack: NSObject {
         fold.needsDisplay = true
     }
 
+    private static func clamp(_ frame:NSRect, to bounds:NSRect) -> NSRect {
+        var result = frame
+        result.origin.x = max(bounds.minX,min(frame.minX,bounds.maxX-frame.width))
+        result.origin.y = min(bounds.maxY-frame.height,max(frame.minY,bounds.minY))
+        return result
+    }
     private func foldedFrame() -> NSRect {
-        NSRect(x:header.frame.midX < visible.midX ? visible.minX : visible.maxX-92,
-               y:header.frame.minY,width:92,height:42)
+        if let placed { return Self.clamp(NSRect(origin:placed,size:NSSize(width:92,height:42)),to:visible) }
+        return NSRect(x:header.frame.midX < visible.midX ? visible.minX : visible.maxX-92,
+                      y:header.frame.minY,width:92,height:42)
     }
     private func toggleFold() {
         if unfolded != nil && StickerMask.shared.blocked { return }
         guard !finished, !cards.values.contains(where:{ $0.attachedSheet != nil }) else { return }
         stopTransition()
         // Reuse the header. Hiding panels keeps positions and drafts.
-        if let frame = unfolded {
+        if var frame = unfolded {
+            if carried {
+                // Open away from the nearer side. arrange() keeps the cards on the screen.
+                let slot = header.frame
+                frame.origin = NSPoint(x:slot.midX < visible.midX ? slot.minX : slot.maxX-width,y:slot.minY)
+            }
             unfolded = nil
+            carried = false
             header.setFrame(frame,display:false)
             configureHeader()
             arrange()
@@ -578,10 +622,38 @@ final class StickerStack: NSObject {
         }
     }
 
+    // The card never waits for the answer: the button appears when it comes.
+    private func vault(_ path:String, _ id:String, open:Bool) {
+        askVault(path,open) { [weak self] status in
+            guard let self, let model = self.models[id] else { return }
+            if !open { model.inVault = status == "here"; return }
+            if status != "opened" { (self.cards[id]?.contentView as? StickerView)?.subtitle = "Couldn’t open Obsidian" }
+            self.report?(["status":status == "opened" ? "obsidian_opened" : "obsidian_unavailable","id":id])
+        }
+    }
+
+    private func attachment(_ item:Note, open:Bool) {
+        let id = item.id
+        if open { (cards[id]?.contentView as? StickerView)?.subtitle = "Opening…" }
+        askAttachment(item,open) { [weak self] answer in
+            guard let self, let model = self.models[id] else { return }
+            let status = answer["status"]
+            if open {
+                (self.cards[id]?.contentView as? StickerView)?.subtitle =
+                    status == "opened" ? model.sender : answer["reason"] ?? "Couldn’t open the file"
+                self.report?(["status":status == "opened" ? "attachment_opened" : "attachment_unavailable","id":id])
+                return
+            }
+            // When the other computer cannot be asked, its notice still tells of a file. A press then says why.
+            let told = ["［添付はスマホの付箋","[Open the attachment in phone stickers"].contains { item.detail?.contains($0) == true }
+            model.offer(status == "here" ? answer["name"] : status == "offline" && told ? "Attachment" : nil)
+        }
+    }
+
     private func installEditor(_ id:String, _ model:StickerCard) {
         if model.reply == nil, (!model.forwarded || model.peerEditor), let replies = channels[id], let view = cards[id]?.contentView {
             let frame = NSRect(x:18,y:model.replyY,width:width-36,height:StickerReply.minimum)
-            let editor = StickerReply(frame:frame,channel:replies,question:model.question.string)
+            let editor = StickerReply(frame:frame,channel:replies,question:model.question.string,pick:model.choices)
             editor.persistLock = { [weak self] locked in self?.setLock(id,locked) ?? false }
             if pending.contains(where:{ $0.note.id == id && $0.unconfirmed == true }) {
                 editor.unconfirmed()
@@ -607,6 +679,8 @@ final class StickerStack: NSObject {
         if next != nil {
             installEditor(id,model)
             model.reply?.retry()
+            if model.vault != nil, let path = items.first(where:{ $0.id == id })?.file { vault(path,id,open:false) }
+            if model.attachment != nil, let item = items.first(where:{ $0.id == id }) { attachment(item,open:false) }
             model.actions[0].setReaderAvailable(StickerLink.receiver() != nil, relay:model.forwarded, peer:senders[id] == nil)
         }
         let changed = [old,next].compactMap { $0 }
@@ -620,6 +694,8 @@ final class StickerStack: NSObject {
                 card.updateSelection(in:view)
             }
             for action in card.actions { action.isHidden = true }
+            card.vault?.isHidden = true
+            card.attachment?.isHidden = true
         }
         report?(["status":next == nil ? "collapsed" : "expanded","id":id])
         guard header.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
@@ -684,6 +760,7 @@ final class StickerStack: NSObject {
                 button.isHidden = card.reveal == 0
                 button.alphaValue = card.reveal
             }
+            card.showVault()
             panel.contentView?.needsDisplay = true
         }
         if !below.isEmpty {
@@ -913,25 +990,19 @@ final class StickerStack: NSObject {
         func area(for frame:NSRect) -> NSRect {
             areas.first { $0.contains(NSPoint(x:frame.midX,y:frame.midY)) } ?? fallback
         }
-        func clamp(_ frame:NSRect, to bounds:NSRect) -> NSRect {
-            var result = frame
-            result.origin.x = max(bounds.minX,min(frame.minX,bounds.maxX-frame.width))
-            result.origin.y = min(bounds.maxY-frame.height,max(frame.minY,bounds.minY))
-            return result
-        }
         let previous = visible
         visible = NSScreen.screens.first {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == displayNumber
         }?.visibleFrame.insetBy(dx:8,dy:8) ?? area(for:header.frame)
         if let saved = unfolded {
-            unfolded = clamp(saved,to:visible)
-            let slot = previous != visible ? foldedFrame() : nil
-            header.setFrame(slot ?? clamp(header.frame,to:visible),display:false)
+            unfolded = Self.clamp(saved,to:visible)
+            let slot = placed != nil || previous != visible ? foldedFrame() : nil
+            header.setFrame(slot ?? Self.clamp(header.frame,to:visible),display:false)
         }
         arrange()
         for id in detached {
             guard let panel = cards[id] else { continue }
-            let frame = clamp(panel.frame,to:area(for:panel.frame))
+            let frame = Self.clamp(panel.frame,to:area(for:panel.frame))
             if frame != panel.frame {
                 below[id] = nil
                 if let parent = below.first(where:{ $0.value == id })?.key { below[parent] = nil }

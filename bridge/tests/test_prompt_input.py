@@ -328,6 +328,7 @@ def test_agy_spinner_retry_matches_the_entire_wrapped_draft_after_history():
     before = submission.agy_spinner_screen(rows, rows, 6, text=text)
     rows[2] = '⣷ Generating...'
     assert before is not None and before == submission.agy_spinner_screen(rows, rows, 6, text=text)
+    assert submission.agy_spinner_screen(rows, rows, 6, text=text + ' ') == before
     assert submission.agy_spinner_screen(rows, rows, 6, text=text + '!') is None
     assert submission.agy_spinner_screen(rows, rows, 6, text=text.replace(' Sample', '\nSample')) is None
 
@@ -832,6 +833,52 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
     else:
         assert result == 'accepted' and not diagnostics
         assert ',11:' in attempts[1]
+
+
+@pytest.mark.asyncio
+async def test_claude_still_sends_a_paste_that_folds_after_enter_was_refused(monkeypatch, tmp_path):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
+    text, border = 'First line\nSecond line\nThird line', '─' * 60
+
+    def snapshot(*rows):
+        return {'meta': [str(len(rows)), '0', str(len(rows[-1])), '1', 'claude'],
+                'lines': [border, *rows, border, '  ? for shortcuts']}
+
+    empty = stage = snapshot('❯ ')
+    generation, keys, pastes = '10', [], []
+
+    async def write(data, *, before_first=None):
+        nonlocal stage, generation
+        if before_first is not None:
+            before_first()
+        args = shlex.split(data.decode())
+        rows = []
+        if args[0] == 'display-message':
+            rows = [native_meta(stage, generation=generation)]
+        elif args[0] == 'capture-pane':
+            rows = stage['lines']
+        elif args[0] == 'paste-buffer':
+            pastes.append(args)
+            stage = snapshot('❯ First line', '  Second line', '  Third line')
+        elif args[0] == 'if-shell':
+            keys.append(fixture_key(args))
+            if len(keys) == 1:
+                stage, generation, rows = snapshot('❯ [Pasted text #1 +2 lines]'), '11', [submission.KEY_REFUSED]
+            else:
+                stage = empty
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    assert await bridge.submit_prompt('%1', text, diagnostics=diagnostics) == 'accepted', diagnostics
+    assert keys == ['C-m', 'C-m'] and len(pastes) == 1
 
 
 @pytest.mark.asyncio
@@ -2325,6 +2372,26 @@ def test_codex_0172_multiline_capture_cannot_prove_the_last_item(width):
     assert submission.queued_prompt('codex', rows[max(0, composer - 16):composer], []) is None
 
 
+def test_codex_queue_with_upper_rule_keeps_working_proof():
+    rows = ['• Working (2s • esc to interrupt)', '• Queued follow-up inputs',
+            '  ↳ First', '  ↳ Second', '    shift+← edit last queued message', '─' * 64]
+    assert submission.queued_prompt('codex', rows, []) == 'Second'
+    assert submission._codex_running(rows, rows, steer=True)
+    assert not submission._codex_running(rows[1:], rows[1:], steer=True)
+
+
+@pytest.mark.parametrize('tip', [[], ['└ Tip: Shortcut']])
+def test_agy_queue_with_mode_footer(tip):
+    rule = '─' * 64
+    tail = [rule, 'auto · Test · high']
+    rows = ['⣯ Working...', *tip, '▸ Check this (alt+m to send immediately)', rule]
+    assert submission.queued_prompt('agy', rows, tail) == 'Check this'
+    assert submission.queued_prompt('agy', [row.replace('this', 'this ') for row in rows], tail) == 'Check this'
+    assert submission.queued_prompt('agy', rows[:-1], tail) is None
+    assert submission.queued_prompt('agy', [*rows[:-2], '▸ First', *rows[-2:]], tail) is None
+    assert submission.queued_prompt('agy', rows, [rule, 'Unrelated']) is None
+
+
 def test_codex_queue_can_prove_single_line_after_multiline_item():
     rows = ['• Queued follow-up inputs', '  ↳ First line', '    Second line',
             '  ↳ Check this', '    shift+← edit last queued message', '']
@@ -2399,6 +2466,7 @@ async def test_host_steer_clears_its_draft_if_the_turn_ends_before_enter(monkeyp
     result, diagnostics, writes, _ = await run_steer_fixture(
         monkeypatch, tmp_path, 'codex', '', 'turn-ended-after-paste')
     assert result == 'refused', diagnostics
+    assert diagnostics['reason'] == 'steer-state-changed'
     assert writes == ['paste-buffer', 'BSpace']
 
 

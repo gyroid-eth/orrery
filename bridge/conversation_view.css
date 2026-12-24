@@ -329,7 +329,11 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-activity{display:flex;align-items:center;gap:8px;height:32px;margin:8px auto 0;max-width:960px;white-space:nowrap;font:calc(var(--conversation-text-size) * 11 / 13)/1.6 var(--mono);color:#75c8b1}
 .conversation-activity[data-state="work"]:not([hidden]){display:flex;align-items:center;gap:8px;height:32px;min-width:0;margin-top:8px;font:calc(var(--conversation-text-size) * 12 / 13)/1.6 var(--rail-sans)}
 .conversation-tail-room[hidden]{display:none}
-.conversation-working-byline{flex:0 1 auto;min-width:0;margin:0}
+.conversation-working-byline{flex:0 1 auto;min-width:0;margin:0;position:relative;isolation:isolate}
+.conversation-working-byline .conversation-avatar{position:relative;z-index:1}
+.conversation-working-byline .load-orbit{position:absolute;left:-8px;top:50%;width:38px;height:20px;margin-top:-10px;pointer-events:none;--line:1.7;--star:5.4}
+.conversation-working-byline:has(.load-orbit) .conversation-avatar.medal{margin-right:7px}
+.conversation-working-byline .load-orbit .front{z-index:2}
 .conversation-activity[data-state="work"] .conversation-activity-mark{display:none}
 .conversation-activity[data-state="wait"]{color:var(--ink-dim)}
 .conversation-activity[data-state="question"]{color:var(--theme-status-alert,#d2685e)}
@@ -570,3 +574,6 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
   .conversation-voice-source[aria-expanded=true]::after{animation:voice-detail-in 150ms ease-out}
   @keyframes voice-detail-in{from{opacity:0;transform:translateY(4px)}}
 }
+
+.conversation-switched{margin:18px 0 14px;padding-top:10px;border-top:1px solid var(--hair);
+  color:var(--ink-dim);font:12px var(--mono);text-align:center}

@@ -450,6 +450,47 @@ struct Tests {
         enter()
         try check(probes == 2 && submissions == ["Draft"] && editor.locked,
                   "unconfirmed submission must prevent duplicate delivery")
+
+        submissions = []
+        let empty = StickerReply(frame:NSRect(x:0,y:0,width:366,height:160),channel:replies,question:"Question")
+        try check(empty.ok.isEnabled && !empty.send.isEnabled, "OK must answer an empty reply")
+        empty.input.string = "Draft"
+        empty.refresh()
+        empty.ok.invoke?()
+        try check(!empty.ok.isEnabled && submissions.isEmpty && empty.input.string == "Draft", "OK touched a written reply")
+        empty.input.string = ""
+        empty.refresh()
+        empty.ok.invoke?()
+        empty.ok.invoke?()
+        try check(submissions == ["OK"] && empty.locked, "OK must be sent once, as a reply")
+        try check(empty.ok.frame.maxX < empty.attach.frame.minX && empty.send.frame.maxX <= empty.bounds.width, "OK overlaps the field")
+
+        submissions = []
+        let room = NSRect(x:0,y:0,width:366,height:52)
+        let one = StickerReply(frame:room,channel:replies,question:"Question",pick:StickerPick("Pick one: Merge | Wait"))
+        try check(one.ok.isHidden && one.choices.map(\.word) == ["Merge","Wait"] && one.also.isHidden &&
+                  one.frame.height == 160 && one.choices[1].frame.maxY == 88, "choices and field must be one sheet")
+        one.input.string = "after 18:00"
+        one.refresh()
+        try check(!one.also.isHidden && one.frame.height == 184, "a note must say it goes along")
+        one.choices[0].invoke?()
+        one.choices[1].invoke?()
+        try check(one.frame.height == 184, "sending changed the height")
+        try check(submissions == ["Merge\n\nafter 18:00"] && one.locked && one.picked == ["Merge"] && one.input.string == "after 18:00",
+                  "one choice must be sent once with the note")
+
+        one.refresh("Couldn’t send. Draft kept.")
+        try check(one.choices.map(\.frame.minY) == [0,44] && one.frame.height == 184, "a failure moved the choices")
+
+        submissions = []
+        let any = StickerReply(frame:room,channel:replies,question:"Question",pick:StickerPick("Pick any: Tests | Docs | Mac app"))
+        try check(!any.send.isEnabled && !any.hasDraft, "nothing chosen yet")
+        for index in [2,1,0,1] { any.choices[index].invoke?() }
+        try check(submissions.isEmpty && any.hasDraft && any.send.isEnabled && any.send.count == 2 &&
+                  any.send.frame.maxX <= any.bounds.width && any.attach.frame.maxX < any.send.frame.minX, "several choices wait for the arrow")
+        any.submit()
+        any.submit()
+        try check(submissions == ["Tests\nMac app"] && any.locked, "several choices must be sent once, in order")
     }
 
     static func validate() throws {
@@ -625,6 +666,12 @@ struct Tests {
         items[0].detail = "Check /example/report then reply. `$ echo 'Agent' /example/report`"
         try check(StickerCard.splitDetail("$ sw_vers -productVersion").1 == "sw_vers -productVersion",
                   "bare prompt")
+        struct Case: Decodable { let detail: String; let many: Bool?; let before: String?; let list: [String]? }
+        let cases = try JSONDecoder().decode([Case].self,from:Data(contentsOf:root.appendingPathComponent("bridge/tests/fixtures/sticker_choices.json")))
+        for item in cases {
+            let pick = StickerPick(item.detail)
+            try check(pick?.list == item.list && pick?.many == item.many && pick?.before == item.before, "choices in " + item.detail)
+        }
         for plain in ["Use `README.md`", "Cost $ 5", "Check `$ echo ok` first", "Run `$ `", "$  "] {
             try check(StickerCard.splitDetail(plain).0 == plain, "ordinary detail became a command")
         }
@@ -646,6 +693,11 @@ struct Tests {
         stack.channels["one"]?.bind("/fixture/22.sock")
         var revealed: URL?
         stack.revealFile = { revealed = $0 }
+        var vaultAsked = [String](), vaultAnswer = "none"
+        stack.askVault = { path, open, done in
+            vaultAsked.append((open ? "open " : "look ") + path)
+            done(open ? "opened" : vaultAnswer)
+        }
         defer { stack.finish("test") }
         var opened = [String](), closed = 0
         stack.openReader = { agent, note in
@@ -690,11 +742,80 @@ struct Tests {
         }
         editor.bind("/fixture/1.sock")
         try check(verifiedView.card!.reply?.attach.isHidden == true,"peer attachments exposed")
+        let peerCard = verifiedView.card!, peerReply = verifiedView.card!.reply!
+        try check(peerReply.input.enclosingScrollView!.frame.minX == (peerReply.pick == nil ? 65 : 9),
+                  "the words must take the place of the missing paperclip")
+        try check(peerCard.replyY-peerCard.actions[0].frame.maxY == 10,"the reply touches the Reader button")
         try check(editor.peerRequest == verified.id && editor.peerQuestion == verified.text,"missing peer probe")
+        try check(peerCard.attachment == nil,"a card without a ledger key cannot have a file to open")
+        var shared = items[1]
+        shared.id = "s" + String(repeating:"b",count:32)
+        shared.detail = "［添付はスマホの付箋でも開けます］ 見本です。"
+        shared.sync = StickerSync(key:.init(origin_instance:"lab",sender_id:7,request_id:"one"),revision:3)
+        var asked = [Bool](), answer = ["status":"none"]
+        peerStack.askAttachment = { note,open,done in
+            precondition(note.id == shared.id)
+            asked.append(open)
+            done(open ? ["status":"failed","reason":"Computer offline"] : answer)
+        }
+        try peerStack.prepend([shared],agent:nil,checked:shared.sync)
+        let sharedView = peerStack.cards[shared.id]!.contentView as! StickerView
+        let sharedCard = sharedView.card!, fileAction = sharedCard.attachment!
+        func reopen(_ next:[String:String]) {
+            if peerStack.selected == shared.id { sharedView.onClick?() }
+            answer = next
+            sharedView.onClick?()
+            peerStack.stopTransition()
+        }
+        reopen(["status":"none"])
+        try check(fileAction.isHidden,"a button without a file")
+        reopen(["status":"offline"])
+        try check(!fileAction.isHidden && fileAction.title == "Attachment  ↗","an unreachable computer must not hide the file")
+        reopen(["status":"here","name":"図 1.png"])
+        try check(!fileAction.isHidden && fileAction.title == "図 1.png  ↗" && !asked.contains(true) &&
+                  fileAction.frame.minY == sharedCard.actions[0].frame.minY &&
+                  fileAction.frame.minX > sharedCard.actions[0].frame.maxX,"the file sits beside Reader and waits for a press")
+        fileAction.invoke?()
+        try check(asked.last == true && sharedView.subtitle == "Computer offline","a failure must say why")
         editor.send("?",text:"Yes",files:[["path":"sample"]]) { status in
             precondition(status == "invalid")
         }
         peerStack.finish("test")
+        let loose = try StickerStack(items:[items[0],items[2]],agent:"Agent",screen:screen)
+        let chip = loose.header, handle = chip.contentView as! StickerView
+        let area = screen.visibleFrame.insetBy(dx:8,dy:8), home = chip.frame
+        loose.fold.performClick(nil)
+        let edge = chip.frame
+        try check(edge.maxX == area.maxX && edge.minY == home.minY,"an unmoved stack folds to the nearest edge")
+        drag(handle,0,0)
+        try check(!handle.compact && chip.frame == home,"an unmoved stack opens where it was")
+        loose.fold.performClick(nil)
+        try check(handle.hitTest(handle.convert(NSPoint(x:20,y:20),to:nil)) === handle,"the icon blocks a drag of the folded stack")
+        drag(handle,area.minX+60-edge.minX,-40)
+        let left = chip.frame
+        try check(handle.compact && left == NSRect(x:area.minX+60,y:edge.minY-40,width:92,height:42),
+                  "a folded stack must stay where it is dropped, still folded")
+        NotificationCenter.default.post(name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        try check(chip.frame == left,"a display change moved the folded stack")
+        drag(handle,0,0)
+        try check(!handle.compact && chip.frame.minX == left.minX && chip.frame.maxY == left.maxY,"on the left it opens to the right")
+        drag(handle,30,-20)
+        loose.fold.performClick(nil)
+        try check(chip.frame == left.offsetBy(dx:30,dy:-20),"the folded place must follow the moved stack")
+        drag(handle,area.width*2,-area.height*2)
+        let corner = chip.frame
+        try check(corner.maxX == area.maxX && corner.minY == area.minY,"a folded stack left the screen")
+        var arrival = items[0]
+        arrival.id = "arrival"
+        try loose.prepend([arrival],agent:"Agent")
+        try check(chip.frame == corner && handle.compact,"an arrival moved the folded stack")
+        drag(handle,0,0)
+        try check(chip.frame.maxX == area.maxX && area.contains(chip.frame) &&
+                  loose.visibleIDs.count == 3 && loose.visibleIDs.allSatisfy { area.contains(loose.cards[$0]!.frame) },
+                  "opened off the screen from a corner")
+        loose.fold.performClick(nil)
+        try check(chip.frame == corner,"making room must not move the folded place")
+        loose.finish("test")
         let timed = try StickerStack(items:[items[2]],agent:"Agent",screen:screen)
         var moments = [String](), readers = [String]()
         timed.openReader = { agent, note in
@@ -839,6 +960,27 @@ struct Tests {
         try check(other.subtitle == "ExampleNewton@lab  ↪︎ via Agent" &&
                   other.card!.face.logo == nil, "misattributed relay")
         let longRelay = String(repeating:"W", count:32)
+        var offered = items[1]
+        offered.detail = "Ready for review. Pick one: Merge | Wait"
+        let offering = StickerCard(note:offered,width:330,face:other.card!.face,agent:"Agent")
+        let wholeHeight = offering.replyY
+        try check(offering.choices == nil && offering.detail?.string == offered.detail, "a card without a reply must show the words")
+        offering.peerEditor = true
+        try check(offering.choices?.list == ["Merge","Wait"] && offering.detail?.string == "Ready for review." && offering.replyY <= wholeHeight,
+                  "a verified peer card must offer its choices")
+        var noted = items[0]
+        noted.file = "/fixture/vault/会議 メモ.md"
+        let inVault = StickerCard(note:noted,width:330,face:other.card!.face,agent:"Agent")
+        let fileButton = inVault.actions[1], gem = inVault.vault!
+        inVault.reveal = 1
+        inVault.showVault()
+        try check(gem.isHidden && fileButton.frame.width == 294, "Obsidian must wait for the cockpit's answer")
+        inVault.inVault = true
+        try check(!gem.isHidden && fileButton.frame.maxX < gem.frame.minX && gem.frame.maxX == 312 && gem.toolTip == "Open in Obsidian", "Obsidian sits beside the file")
+        inVault.inVault = false
+        try check(gem.isHidden && fileButton.frame.width == 294, "without a vault the file has the whole row")
+        noted.file = "/fixture/vault/picture.png"
+        try check(StickerCard(note:noted,width:330,face:other.card!.face,agent:"Agent").vault == nil, "only notes have a vault")
         let narrow = StickerCard(note:items[1],width:330,face:other.card!.face,agent:longRelay)
         try check(narrow.sender == "ExampleNewton@lab\n↪︎ via " + longRelay &&
                   narrow.questionY > 38 && narrow.collapsed > second.frame.height, "truncated relay")

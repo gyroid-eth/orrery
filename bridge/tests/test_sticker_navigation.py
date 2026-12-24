@@ -317,6 +317,107 @@ def test_peer_sticker_reader(cockpit):
                  [{"epoch": "epoch", "name": "Example", "mail_instance_id": "abcdef01-2345-4678-9abc-def012345678", "mail_agent_id": 2}], True]
 
 
+
+def test_ok_sends_one_ordinary_reply(cockpit):
+    js, wait, *_ = cockpit
+    js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    assert js("""(()=>{
+      const S=OrreryStickers,sent=[];
+      S.onEvent=ev=>{if(ev.type==='reply')sent.push([ev.id,ev.text])};
+      S.render({oneList:true,items:['a','b'].map(id=>({id,text:'Start?',agent:'Example'}))});
+      S.toggleExpand('a');
+      const part=q=>document.querySelector('[data-id="a"] '+q),ok=part('.sticker-ok-btn'),field=part('textarea');
+      const click=detail=>ok.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail}));
+      click(2);const double=sent.length;
+      const type=text=>{field.value=text;field.dispatchEvent(new Event('input'))};
+      type('Draft');ok.click();const draft=[ok.disabled,field.value,sent.length];
+      type('');click(1);click(1);const sending=[ok.disabled,field.value];
+      S.setReplyStatus('a','unavailable');
+      return {double,draft,sending,sent,kept:field.value,retry:!part('.sticker-send-btn').disabled};
+    })()""") == {"double": 0, "draft": [True, "Draft", 0], "sending": [True, "OK"], "sent": [["a", "OK"]],
+                 "kept": "OK", "retry": True}
+
+
+def test_only_the_written_form_becomes_choices(cockpit):
+    js, *_ = cockpit
+    js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    cases = json.loads((BRIDGE / "tests/fixtures/sticker_choices.json").read_text(encoding="utf-8"))
+    for case in cases:
+        want = None if case["list"] is None else {key: case[key] for key in ("many", "list", "before")}
+        assert js("OrreryStickers.choices(%s)" % json.dumps(case["detail"])) == want, case["detail"]
+
+
+def test_choices_answer_like_a_written_reply(cockpit):
+    js, wait, *_ = cockpit
+    js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    assert js("""(()=>{
+      const S=OrreryStickers,sent=[];
+      S.onEvent=ev=>{if(ev.type==='reply')sent.push(ev.text)};
+      S.render({oneList:true,items:[
+        {id:'one',text:'Merge?',agent:'Example',detail:'Tests passed. Pick one: Merge | Wait'},
+        {id:'any',text:'Which?',agent:'Example',detail:'Pick any: Tests | Docs | Mac app'},
+        {id:'far',text:'Merge?',agent:'Peer Mail',forwardedFrom:'Example@lab',detail:'Pick one: Merge | Wait'}]});
+      const part=(id,q)=>document.querySelector(`[data-id="${id}"] ${q}`),all=(id,q)=>[...document.querySelectorAll(`[data-id="${id}"] ${q}`)];
+      const type=(id,text)=>{const f=part(id,'textarea');f.value=text;f.dispatchEvent(new Event('input'))};
+      const click=(el,detail=1)=>el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail}));
+      const out={};
+      S.toggleExpand('one');
+      let [merge,later]=all('one','.sticker-choice');
+      out.shown=[part('one','.sticker-detail').textContent,part('one','.sticker-ok-btn'),merge.textContent,later.textContent];
+      click(merge,2);
+      type('one','after 18:00');out.also=!part('one','.sticker-also').hidden;
+      click(merge);click(later);
+      out.locked=[merge.disabled,merge.classList.contains('is-chosen'),later.classList.contains('is-chosen'),part('one','textarea').value];
+      S.setReplyStatus('one','unavailable');
+      out.again=[merge.disabled,merge.classList.contains('is-chosen'),part('one','textarea').value];
+      click(later);S.setReplyStatus('one','unknown');out.unknown=all('one','.sticker-choice').every(e=>e.disabled);
+      S.toggleExpand('any');
+      const any=all('any','.sticker-choice'),arrow=part('any','.sticker-send-btn');
+      out.empty=arrow.disabled;
+      for(const n of [2,1,0,1])click(any[n]);
+      out.count=[arrow.dataset.picks,any.map(e=>e.getAttribute('aria-checked')).join(),arrow.title.startsWith('Send 2 choices')];
+      S.render({oneList:true,selected:'any',items:[{id:'any',text:'Which?',agent:'Example',detail:'Pick any: Tests | Docs | Mac app'},
+        {id:'far',text:'Merge?',agent:'Peer Mail',forwardedFrom:'Example@lab',verifiedPeer:true,detail:'Pick one: Merge | Wait'}]});
+      out.kept=all('any','.is-chosen').length;
+      click(part('any','.sticker-send-btn'));click(part('any','.sticker-send-btn'));
+      out.far=[part('far','.sticker-detail').textContent,all('far','.sticker-choice').length];
+      S.enablePeerReply('far');
+      out.farReady=[part('far','.sticker-detail'),all('far','.sticker-choice').length];
+      return {...out,sent};
+    })()""") == {
+        "shown": ["Tests passed.", None, "Merge", "Wait"], "also": True,
+        "locked": [True, True, False, "after 18:00"], "again": [False, False, "after 18:00"], "unknown": True,
+        "empty": True, "count": ["2", "true,false,true", True], "kept": 2,
+        "far": ["Pick one: Merge | Wait", 0], "farReady": [None, 2],
+        "sent": ["Merge\n\nafter 18:00", "Wait\n\nafter 18:00", "Tests\nMac app"]}
+
+
+def test_choices_stay_under_the_pointer(cockpit):
+    js, wait, *_ = cockpit
+    css, code = ((BRIDGE.parent / "app/sticker-win" / name).read_text(encoding="utf-8") for name in ("stickers.css", "stickers.js"))
+    js("document.body.innerHTML='<style>'+%s+'</style><div id=sticker-root class=sticker-stage></div>'" % json.dumps(css))
+    js(code)
+    assert js("""(async()=>{
+      const S=OrreryStickers,sent=[],pause=ms=>new Promise(r=>setTimeout(r,ms));
+      S.onEvent=e=>{if(e.type==='reply')sent.push(e.text)};
+      S.render({oneList:true,items:[{id:'one',text:'Merge?',agent:'Example',detail:'Tests passed. Pick one: Merge | Wait'}]});
+      S.toggleExpand('one');await pause(900);
+      const all=()=>[...document.querySelectorAll('[data-id=one] .sticker-choice')],tops=()=>[...all().map(e=>Math.round(e.getBoundingClientRect().top)),document.querySelector('[data-id=one]').offsetHeight].join();
+      const press=n=>all()[n].dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
+      const out={},f=document.querySelector('[data-id=one] textarea');f.value='after 18:00';f.dispatchEvent(new Event('input'));await pause(300);
+      const before=tops(),status=document.querySelector('[data-id=one] .sticker-reply-status');
+      press(1);await pause(300);out.sending=tops()===before;S.setReplyStatus('one','busy');await pause(300);
+      out.failed=[status.textContent,tops()===before,status.getBoundingClientRect().top>all()[1].getBoundingClientRect().bottom];
+      press(1);await pause(100);out.sent=sent.slice();S.setReplyStatus('one','busy');await pause(500);
+      S.append({items:[{id:'new',text:'A new one?',agent:'Other'}]});await pause(30);
+      const moved=tops()!==before;press(1);out.early=moved?sent.length:2;
+      await pause(900);press(1);out.later=sent.length;
+      return out})()""") == {"sending": True, "failed": ["Another message is being sent", True, True], "sent": ["Wait\n\nafter 18:00"] * 2, "early": 2, "later": 3}
+
+
 def test_native_dismiss_waits_for_durable_removal(cockpit):
     js, wait, *_ = cockpit
     js("document.body.insertAdjacentHTML('beforeend','<div id=sticker-root></div>')")
@@ -337,3 +438,50 @@ def test_native_dismiss_waits_for_durable_removal(cockpit):
     js("S.setReplyStatus('b','unknown');S.setReplyStatus('b','accepted')")
     wait("S.getSnapshot().orderedIds.length===0")
     assert js("removals.length") == 2
+
+
+def test_a_folded_stack_is_dragged_or_opened_from_anywhere_on_it(cockpit):
+    js, _, client, *_ = cockpit
+    js("document.body.innerHTML='<div id=sticker-root></div>'")
+    js("document.head.insertAdjacentHTML('beforeend','<style>'+%s+'</style>')"
+       % json.dumps((BRIDGE.parent / "app/sticker-win/stickers.css").read_text(encoding="utf-8")))
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    js("""window.sent=[];OrreryStickers.onEvent=event=>sent.push(event);
+      OrreryStickers.render({oneList:true,items:[{id:'a',agent:'Example',text:'Start?'}]});
+      window.folded=()=>document.querySelector('.sticker-header').classList.contains('is-compact');
+      window.at=name=>{const r=document.querySelector(name).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]};""")
+
+    def mouse(kind, x, y):
+        client.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left",
+                    buttons=int(kind != "mouseReleased"), clickCount=1)
+
+    def drag(name, *steps):
+        x, y = js("at(%s)" % json.dumps(name))
+        js("sent.length=0")
+        mouse("mousePressed", x, y)
+        for dx, dy in steps:
+            mouse("mouseMoved", x + dx, y + dy)
+        dx, dy = steps[-1] if steps else (0, 0)
+        mouse("mouseReleased", x + dx, y + dy)
+        js("new Promise(done=>setTimeout(done,60))")
+        return js("sent.filter(event=>event.type==='move_window').reduce((sum,e)=>[sum[0]+e.dx,sum[1]+e.dy],[0,0])")
+
+    icon, number = ".sticker-fold-btn", ".sticker-header-title"
+    drag(icon)
+    assert js("folded()") is True
+    for name in (icon, number):
+        assert drag(name, (20, 10), (60, 30)) == [60, 30], name
+        assert js("folded()") is True and js("sent.at(-1)") == {"type": "move_window", "dx": 0, "dy": 0, "ended": True}
+        # A press that hardly moves opens it, once, and the button folds it again.
+        assert drag(name, (2, 2)) == [0, 0]
+        assert js("folded()") is False and js("sent.filter(e=>e.type==='fold').length") == 1
+        drag(icon)
+        assert js("folded()") is True
+    # The keyboard presses the button itself.
+    js("document.querySelector('.sticker-fold-btn').click()")
+    assert js("folded()") is False
+    # Without a mask Demo keeps it folded. It still moves.
+    js("OrreryStickers.applyDemo({active:true,blocked:true})")
+    assert js("folded()") is True and drag(icon, (20, 10), (60, 30)) == [60, 30]
+    drag(icon)
+    assert js("folded()") is True
