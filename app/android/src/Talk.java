@@ -25,12 +25,24 @@ public class Talk extends Service {
                         audio.setCommunicationDevice(device);
                         break;
                     }
-            if (Main.page != null) Main.page.plugged();
+            tell();
         }
-        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
-            if (Main.page != null) Main.page.plugged();
-        }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { tell(); }
     };
+
+    /** Whether earphones are there now. Outside call mode the sound also goes to those without a microphone. */
+    private void tell() {
+        boolean ears = false;
+        for (AudioDeviceInfo device : audio.getMode() == AudioManager.MODE_IN_COMMUNICATION
+                ? audio.getAvailableCommunicationDevices() : java.util.List.of(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)))
+            switch (device.getType()) {
+                case AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE,
+                     AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
+                     AudioDeviceInfo.TYPE_HEARING_AID -> ears = true;
+                default -> { }
+            }
+        if (Main.page != null) Main.page.plugged(ears);
+    }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         if (intent == null || STOP.equals(intent.getAction()) || Main.page == null) {
