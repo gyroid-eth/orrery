@@ -202,7 +202,7 @@
     if(manual){badge.className='phone-badge warn';badge.textContent='Manual';}
 
     var main=el('div','settings-row');
-    main.append(toggle('phoneAccess','Phone access','Read the cockpit from your phone over Tailscale: agents, Graph, Mail, Reader, files and images.',
+    main.append(toggle('phoneAccess','Phone access','Read the cockpit from your phone over Tailscale: agents, Graph, Mail, Reader, files and images. Turning it on downloads about 11 MB for phone notifications.',
       set.access,manual,function(on){
         if(on&&!named){
           var box=document.getElementById('phoneAccess');if(box)box.checked=false;
