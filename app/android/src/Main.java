@@ -552,12 +552,12 @@ public class Main extends Activity {
         if (!setup.reachable) main.postDelayed(late, 3000);  // Without Tailscale there is nothing to wait for.
     }
 
-    /** The computer answered. Is it ORRERY? */
+    /** The computer answered. Is it ORRERY? The relay adds a version to the address of the script. */
     private void came() {
         main.removeCallbacks(slow);
         main.removeCallbacks(late);
         Page mine = web;
-        web.evaluateJavascript("!!document.querySelector('script[src=\"/mobile.js\"]')", yes -> {
+        web.evaluateJavascript("!!document.querySelector('script[src=\"/mobile.js\"],script[src^=\"/mobile.js?\"]')", yes -> {
             if (mine != web || loaded) return;
             if (!"true".equals(yes)) { fail("other"); return; }
             loaded = true;
