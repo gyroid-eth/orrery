@@ -2332,6 +2332,12 @@ class TmuxControlBridge:
         def redraw_may_retry(view):
             # No key went out, and plain text opens no picker: the next loop
             # turn reads the draft again before another guarded Enter.
+            # An idle Antigravity repaints the same screen every two seconds.
+            # A picker we moved through keeps its single attempt, and the last
+            # second is left for reporting why nothing was sent.
+            if view.editor == 'agy':
+                return (navigated is None and view.has_output_generation and time.monotonic() < deadline - 1
+                        and not (view.running or view.agy_queued_spinner))
             return (view.editor in ('claude', 'codex') and not view.selected
                     and not text.lstrip().startswith(('/', '$')))
 
@@ -2759,6 +2765,7 @@ class TmuxControlBridge:
                 # observations. Some editors still treat a near-paste Enter as a newline.
                 draft_settle = time.monotonic() + submission.REDRAW_GRACE
                 previous = None
+                unsent = None
                 navigated = None
                 menu_wait = submission.SlashMenuWait(text, operator=True)
                 while time.monotonic() < deadline:
@@ -2822,6 +2829,9 @@ class TmuxControlBridge:
                             return outcome('unknown', 'pane-changed')
                         if is_ready or problem == 'completion-mismatch' or observed_key:
                             choice = (view.editor, view.draft, view.selected_command)
+                        if unsent is not None and choice not in (None, unsent):
+                            # Someone else changed the draft or the selection.
+                            return outcome('unknown', 'screen-changed-before-key')
                         if choice is not None and choice == previous:
                             if is_ready and renew_deadline is not None:
                                 deadline = renew_deadline(draft_matched=True)
@@ -2859,6 +2869,7 @@ class TmuxControlBridge:
                                         except ScreenChangedBeforeKey:
                                             if not redraw_may_retry(view):
                                                 raise
+                                            unsent = choice
                                     elif observed_key or submission.mismatched_command(view, text, operator=True):
                                         selection_key = submission.picker_key(
                                             view, text, operator=True, navigating=navigated is not None)
@@ -2912,6 +2923,7 @@ class TmuxControlBridge:
                                 if result.lines == [submission.KEY_REFUSED]:
                                     enter_attempted = False
                                     if redraw_may_retry(entered_from):
+                                        unsent = choice
                                         await asyncio.sleep(submission.POLL)
                                         continue
                                     if mobile_admission is not None:

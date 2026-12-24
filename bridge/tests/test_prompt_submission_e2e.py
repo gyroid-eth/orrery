@@ -255,6 +255,10 @@ def run_editor(harness, state, width, entered):
 
     def read_input():
         nonlocal next_tick, tick
+        if state == 'repaint':
+            # An idle Antigravity draws the same screen again and again.
+            while not select.select([0], [], [], .02)[0]:
+                os.write(1, b'\x1b7\x1b[H\x1b8')
         if state in ('spinner', 'working'):
             # A working turn redraws its status line without pause.
             period = .05 if state == 'spinner' else .02
@@ -398,6 +402,12 @@ async def test_sends_to_a_pane_that_never_stops_redrawing(monkeypatch, harness, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('text', [PLAIN, '/help'], ids=['text', 'slash'])
+async def test_sends_to_an_idle_antigravity_that_repaints_before_enter(monkeypatch, text):
+    await check_routes(monkeypatch, 'agy', 'repaint', 110, repaint_text=text)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('harness', COMMANDS)
 @pytest.mark.parametrize('width', [40, 46, 90])
 async def test_narrow_mail_submission(monkeypatch, harness, width):
@@ -500,7 +510,7 @@ class FixturePaneResolver:
 
 async def check_routes(monkeypatch, harness, state, width, *, rejected=None, legacy=None, mobile=False,
                        notices=(), preparing=False, race=None, picker_without_generation=None, hermes_retry=None,
-                       delayed_command=None, spinner_event=None):
+                       delayed_command=None, spinner_event=None, repaint_text=None):
     tmux = shutil.which('tmux')
     if tmux is None:
         pytest.skip('tmux unavailable')
@@ -757,6 +767,34 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             expected.append(text)
                         assert results == [('accepted', None)] * len(expected), results
                         assert [json.loads(line) for line in entered.read_text().splitlines()] == expected
+                        return
+                    if repaint_text is not None:
+                        if not generation:
+                            pytest.skip('tmux pane output generation unavailable')
+                        bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
+                        original_write = bridge._write_master
+                        probe = ('display-message', '-p', '-t', pane, '#{pane_output_generation}')
+                        keys = []
+
+                        async def write(payload, *, before_first=None):
+                            if before_first is None or b'C-m' not in payload:
+                                return await original_write(payload, before_first=before_first)
+                            keys.append(payload)
+
+                            def check_then_repaint():
+                                before_first()
+                                if len(keys) <= 2:
+                                    previous, end = call(*probe).stdout, time.monotonic() + 1
+                                    while call(*probe).stdout == previous:
+                                        assert time.monotonic() < end, 'fixture did not repaint'
+
+                            await original_write(payload, before_first=check_then_repaint)
+
+                        monkeypatch.setattr(bridge, '_write_master', write)
+                        diagnostics = {}
+                        assert await bridge.submit_prompt(pane, repaint_text, diagnostics=diagnostics) == 'accepted', diagnostics
+                        assert len(keys) >= 3  # A natural repaint can add one more.
+                        assert [json.loads(line) for line in entered.read_text().splitlines()] == [repaint_text]
                         return
                     if hermes_retry is not None:
                         bridge = app[backend.BRIDGE_MANAGER_KEY].states['Fixture'].bridge
