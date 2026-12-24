@@ -12,6 +12,37 @@ public class Talk extends Service {
     private AudioManager audio;
     private AudioFocusRequest focus;
     private PowerManager.WakeLock wake;
+    /** The web engine moves a conversation to wired earphones by itself. It hears of Bluetooth ones only with
+     *  a permission that this app does not ask for, and its older versions do not tell the page that any are gone. */
+    private final AudioDeviceCallback plugs = new AudioDeviceCallback() {
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) {
+            AudioDeviceInfo now = audio.getCommunicationDevice();
+            // Only while the engine holds the microphone: it chooses when it opens it, and takes the choice back when it closes it.
+            if (audio.getMode() == AudioManager.MODE_IN_COMMUNICATION && (now == null
+                    || now.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || now.getType() == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE))
+                for (AudioDeviceInfo device : audio.getAvailableCommunicationDevices())
+                    if (device.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || device.getType() == AudioDeviceInfo.TYPE_BLE_HEADSET) {
+                        audio.setCommunicationDevice(device);
+                        break;
+                    }
+            tell();
+        }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { tell(); }
+    };
+
+    /** Whether earphones are there now. Outside call mode the sound also goes to those without a microphone. */
+    private void tell() {
+        boolean ears = false;
+        for (AudioDeviceInfo device : audio.getMode() == AudioManager.MODE_IN_COMMUNICATION
+                ? audio.getAvailableCommunicationDevices() : java.util.List.of(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)))
+            switch (device.getType()) {
+                case AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE,
+                     AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
+                     AudioDeviceInfo.TYPE_HEARING_AID -> ears = true;
+                default -> { }
+            }
+        if (Main.page != null) Main.page.plugged(ears);
+    }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         if (intent == null || STOP.equals(intent.getAction()) || Main.page == null) {
@@ -48,6 +79,7 @@ public class Talk extends Service {
         wake = getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "orrery:talk");
         wake.acquire();
+        audio.registerAudioDeviceCallback(plugs, null);
         return true;
     }
 
@@ -76,6 +108,7 @@ public class Talk extends Service {
 
     @Override public void onDestroy() {
         if (Main.page != null) Main.page.talking(false);
+        if (audio != null) audio.unregisterAudioDeviceCallback(plugs);
         if (focus != null) audio.abandonAudioFocusRequest(focus);
         if (wake != null) wake.release();
     }

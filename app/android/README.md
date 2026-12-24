@@ -10,7 +10,7 @@ A thin frame around the phone page, with no library and no Gradle. For its use, 
 | `src/Push.java`, `src/Seal.java`, `assets/push.js` | Web Push for the page's own bell |
 | `src/News.java` | Looks for a newer release once a day |
 
-The app finds the page's voice buttons by their titles: `Converse`, `Start voice` and `Continue voice`. Renaming one stops conversations when the screen turns off, also in apps that are already installed.
+The app finds the page's voice buttons by their titles: `Converse`, `Start voice` and `Continue voice`. Renaming one stops conversations when the screen turns off, also in apps that are already installed. The same goes for the names of earphones that the page looks for (`Bluetooth headset`): without them, a conversation goes on through the loudspeaker when they are gone.
 
 ## Build
 
