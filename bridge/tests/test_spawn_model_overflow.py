@@ -71,6 +71,7 @@ BLOCKS = (
     r"function resolveSpawnEffort\(levels,value,fallback\)\{.*?\n\}\n",
     r"function spawnExplicitEffortMissing\(provider,model\)\{.*?\n\}\n",
     r"function effectiveSpawnEffort\(provider,model\)\{.*?\n\}\n",
+    r"function switchEffort\(model\)\{.*?\n\}\n",
     r"function renderEfforts\(p\)\{.*?\n\}\n",
 )
 
