@@ -4,7 +4,9 @@
 
 Move a running agent to another model or provider (Claude Code, Codex, Antigravity, dsh, or Hermes) while keeping the same name, parent, ORRERY Mail identity, and working folder. Update both cockpit and Telemetry to use this feature.
 
-<!-- Switching GIF placeholder -->
+![Pick another model from the name above the conversation and send the next message; the earlier conversation stays and the new model goes on](../images/guides/switch-model.en.gif)
+
+The wait is shortened in this clip.
 
 ## Switch on Desktop (Cockpit)
 
@@ -14,9 +16,13 @@ Move a running agent to another model or provider (Claude Code, Codex, Antigravi
    - **`Switch model`** next to `Usage limit reached` above the composer when quota runs out
 2. The New agent model picker opens on the current provider, model, and effort. Pick a target and click **`Use`**.
 3. A **`Next`** preview row appears above the composer showing how many messages will carry over (`All N messages go to …` or `Last N of M messages go to …`) and any changes to approvals, sandbox, or tools. Click the undo button (`Keep <current model>`) to cancel.
-4. Send your next message to switch (send empty to continue from where the agent stopped). While switching, the row shows `Switching to <model>, 0:00`<!-- Typical duration to be added after tuning -->.
+4. Send your next message to switch (send empty to continue from where the agent stopped). While switching, the row shows `Switching to <model>, 0:00`. Expect about 10 to 30 seconds from sending to seeing the reply, depending on the computer and the model.
 
 ## Switch on your phone
+
+![Pick a model on the phone and send the next message; the new model's reply follows the earlier conversation](../images/guides/switch-model-phone.en.gif)
+
+The wait is shortened in this clip too.
 
 Requires **Phone access** and **Send from phone** in Cockpit **Settings → Phone** (switching on a physical phone has not yet been confirmed).
 
