@@ -140,6 +140,7 @@ const recognize=(...texts)=>{
 const spoken=()=>ws.sent.filter(s=>typeof s==='string'&&s.startsWith('tts:say:')).map(s=>s.slice(s.indexOf(':',8)+1));
 const tick=()=>{now+=2000;ticks.forEach(f=>f())};
 const finish=()=>{emit({tts:'end',generation:generation()});};
+const enter=()=>sendPrompt({fromEnter:true});
 (async()=>{
   get('voiceSetup').hidden=true;
   click('Start');
@@ -224,12 +225,23 @@ SCENARIOS = {
       front='nobody';say();quiet();
       recognize('Keep this').forEach(emit);await settle();
       assert.deepEqual(who(),[]);assert.equal(promptInput.value,'Keep this');
+      front='SunnyEuler';enter();
+      assert.deepEqual([submitted,promptInput.value,toasts.at(-1)],[[],'Keep this','Not sent · Recipient changed']);
+      front='nobody';enter();
+      assert.deepEqual(submitted,[['nobody','Keep this']]);
+      // The next pane has no agent either, and keeps its own words.
+      front='another';say();quiet();
+      recognize('And this').forEach(emit);await settle();enter();
+      assert.deepEqual(submitted.at(-1),['another','And this']);
     """,
     "agent gone": """
       say();quiet();const events=recognize('Keep this');
       front='SunnyEuler';agents.QuietCurie.running=false;
       events.forEach(emit);await settle();
       assert.deepEqual(who(),[]);assert.equal(promptInput.value,'Keep this');
+      // Tab reaches the editor without a click or an edit.
+      enter();
+      assert.deepEqual([submitted,promptInput.value,toasts.at(-1)],[[],'Keep this','Not sent · Recipient changed']);
       say();quiet();recognize('Still here').forEach(emit);await settle();
       assert.deepEqual(who(),[['SunnyEuler','Still here']]);
     """,
@@ -377,6 +389,18 @@ def test_turned_off_keeps_one_agent():
     """, '{"oc-voice-follow-pane":"0"}')
 
 
+@pytest.mark.parametrize("follows", ["1", "0"])
+def test_words_one_agent_refused_are_not_sent_to_another(follows):
+    run("refused", """
+      outcome='refused';say();quiet();recognize('Keep this').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Keep this');
+      front='SunnyEuler';enter();
+      assert.deepEqual([submitted,promptInput.value,toasts.at(-1)],[[],'Keep this','Not sent · Recipient changed']);
+      front='QuietCurie';enter();
+      assert.deepEqual(submitted,[['QuietCurie','Keep this']]);
+    """, '{"oc-voice-follow-pane":"%s"}' % follows)
+
+
 def test_each_agent_gets_the_guidance_once():
     run("guidance", """
       const texts=[],send=sendPreparedPrompt;
@@ -402,6 +426,13 @@ def test_an_agent_on_another_machine_is_not_followed():
       // It keeps this agent, so another pane ends the conversation.
       global.activeRemoteTab=()=>null;front='SunnyEuler';say(1);
       assert.equal(get('voiceDict')['aria-pressed'],'true');
+      // Picked as the recipient, it needs no pane of its own to get the words that came back.
+      Object.assign(promptRecipients,{hasRemote:()=>true,selectedParties:()=>[{isLocal:false}]});
+      global.remoteTabForParty=()=>tab;
+      click('Talk');emit({tts:'ready',epoch:generation(),marks:true});await settle();
+      promptFiles.choosing=true;emit({generation:generation(),text:'Keep this'});
+      assert.equal(promptInput.value,'Keep this');enter();
+      assert.deepEqual(submitted,[['SunnyEuler','Keep this']]);
     """, "{}")
 
 
