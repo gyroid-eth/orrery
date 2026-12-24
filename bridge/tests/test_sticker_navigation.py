@@ -405,16 +405,17 @@ def test_choices_stay_under_the_pointer(cockpit):
       S.onEvent=e=>{if(e.type==='reply')sent.push(e.text)};
       S.render({oneList:true,items:[{id:'one',text:'Merge?',agent:'Example',detail:'Tests passed. Pick one: Merge | Wait'}]});
       S.toggleExpand('one');await pause(900);
-      const all=()=>[...document.querySelectorAll('[data-id=one] .sticker-choice')],tops=()=>all().map(e=>Math.round(e.getBoundingClientRect().top)).join();
+      const all=()=>[...document.querySelectorAll('[data-id=one] .sticker-choice')],tops=()=>[...all().map(e=>Math.round(e.getBoundingClientRect().top)),document.querySelector('[data-id=one]').offsetHeight].join();
       const press=n=>all()[n].dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
-      const out={},before=tops(),status=document.querySelector('[data-id=one] .sticker-reply-status');
-      press(1);await pause(300);S.setReplyStatus('one','busy');await pause(300);
+      const out={},f=document.querySelector('[data-id=one] textarea');f.value='after 18:00';f.dispatchEvent(new Event('input'));await pause(300);
+      const before=tops(),status=document.querySelector('[data-id=one] .sticker-reply-status');
+      press(1);await pause(300);out.sending=tops()===before;S.setReplyStatus('one','busy');await pause(300);
       out.failed=[status.textContent,tops()===before,status.getBoundingClientRect().top>all()[1].getBoundingClientRect().bottom];
       press(1);await pause(100);out.sent=sent.slice();S.setReplyStatus('one','busy');await pause(500);
       S.append({items:[{id:'new',text:'A new one?',agent:'Other'}]});await pause(30);
       const moved=tops()!==before;press(1);out.early=moved?sent.length:2;
       await pause(900);press(1);out.later=sent.length;
-      return out})()""") == {"failed": ["Another message is being sent", True, True], "sent": ["Wait", "Wait"], "early": 2, "later": 3}
+      return out})()""") == {"sending": True, "failed": ["Another message is being sent", True, True], "sent": ["Wait\n\nafter 18:00"] * 2, "early": 2, "later": 3}
 
 
 def test_native_dismiss_waits_for_durable_removal(cockpit):

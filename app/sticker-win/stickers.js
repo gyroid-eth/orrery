@@ -924,15 +924,17 @@
       } else {
         boxEl.hidden = false;
         const statusShown = !statusEl.hidden;
-        // Below a sheet, so a failure never moves the choices under a finger.
-        boxEl.style.marginTop = statusShown && !boxEl.classList.contains('sticker-reply-sheet') ? '20px' : '0px';
+        // Below a sheet its room is always there: a failure must not move the choices under a finger,
+        // nor the whole window when it stands on the bottom of the screen.
+        const sheet = boxEl.classList.contains('sticker-reply-sheet');
+        boxEl.style.marginTop = statusShown && !sheet ? '20px' : '0px';
         if (textarea) {
           textarea.style.height = '20px';
           const linesH = Math.min(80, Math.max(20, Math.ceil(textarea.scrollHeight)));
           textarea.style.height = `${linesH}px`;
           if (maskEl) syncFieldMask(textarea, maskEl);
         }
-        replyHeight = (statusShown ? 20 : 0) + Math.ceil(boxEl.getBoundingClientRect().height || 52);
+        replyHeight = (sheet ? 10 : statusShown ? 20 : 0) + Math.ceil(boxEl.getBoundingClientRect().height || 52);
       }
     }
 
@@ -1077,7 +1079,7 @@
     });
     if (options.length) {
       options[0].parentNode.classList.toggle('is-sent', rt.locked && rt.picked.size > 0);
-      replyEl.querySelector('.sticker-also').hidden = many || rt.locked || !(rt.draft.trim() || rt.files.length);
+      replyEl.querySelector('.sticker-also').hidden = many || !(rt.draft.trim() || rt.files.length);
     }
     const picks = many ? rt.picked.size : 0;
 
