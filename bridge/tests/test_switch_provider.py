@@ -81,10 +81,11 @@ def test_the_first_mail_from_the_parent_goes_along_inside_the_record(tmp_path):
     assert any("Count the files" in part for part in made[1])  # Telemetry hides what looks like a key in these parts.
 
 
-def test_a_first_mail_that_the_conversation_has_already_is_not_repeated(tmp_path):
-    row = conversation(tmp_path, ["Your task:\n" + REQUEST["body"], "done"])
-    made = past.first_message(NAME, [row], "next", 200_000, REQUEST)
-    assert made[2:] == (2, 2) and whole(made).count("Count the files") == 1
+@pytest.mark.parametrize("shown, body", [("Your task:\n", REQUEST["body"] * 4), ("The task\n", REQUEST["body"])])
+def test_a_first_mail_that_the_conversation_has_already_is_not_repeated(tmp_path, shown, body):
+    row = conversation(tmp_path, [shown + body, "done"])
+    made = past.first_message(NAME, [row], "next", 200_000, {**REQUEST, "body": body})
+    assert made[2:] == (2, 2) and whole(made).count(body) == 1
 
 
 def test_the_first_mail_stays_within_the_share_and_a_long_one_keeps_nothing_out(tmp_path):
@@ -94,6 +95,30 @@ def test_the_first_mail_stays_within_the_share_and_a_long_one_keeps_nothing_out(
     assert len(whole(made).encode()) <= 64_000 * past.SHARE * 3 + 1000 and made[3] == without[3] + 1
     long = past.first_message(NAME, [row], "next", 64_000, {**REQUEST, "body": "z" * 90_000})
     assert "zzz" not in whole(long) and long[2] == without[2]
+
+
+@pytest.mark.parametrize("read_all", [True, False])
+def test_the_message_that_has_the_first_mail_goes_along_from_the_middle(tmp_path, monkeypatch, read_all):
+    if not read_all:
+        monkeypatch.setattr(past, "READ_SECONDS", -1)
+    task = "Count the files and report. " * 5
+    row = conversation(tmp_path, [f"message {index:03} " + ("The task\n" + task if index == 210 else "x" * 500) for index in range(400)])
+    text, kept, total = whole(made := past.first_message(NAME, [row], "next", 64_000, {**REQUEST, "body": task})), *made[2:]
+    assert text.count(task.strip()) == 1 and "message 210" in text and "message 211" not in text and "message 399" in text
+    assert total == (400 if read_all else None) and kept == len(made[1]) - 1
+
+
+@pytest.mark.parametrize("size", [15_000, 19_000, 25_000, 37_500, 90_000])
+def test_a_long_first_mail_leaves_half_of_the_room_to_the_newest_messages(tmp_path, size):
+    row = conversation(tmp_path, [f"message {index:03} " + "x" * 500 for index in range(400)])
+    made = past.first_message(NAME, [row], "next", 64_000, {**REQUEST, "body": "z" * size})
+    assert "message 399" in whole(made) and made[2] > 30 and ("zzz" in whole(made)) == (size < 19_200)
+
+
+@pytest.mark.parametrize("body", ["", "go on"])
+def test_a_short_first_mail_is_not_mistaken_for_other_words(tmp_path, body):
+    row = conversation(tmp_path, ["Fetch your task", "ok", "now go on please", "done"])
+    assert "Fix the login page" in whole(past.first_message(NAME, [row], "", 200_000, {**REQUEST, "subject": "Fix the login page", "body": body}))
 
 
 def test_a_conversation_too_long_to_read_still_has_the_first_mail(tmp_path, monkeypatch):
