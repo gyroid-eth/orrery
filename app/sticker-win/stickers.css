@@ -514,6 +514,15 @@ body {
   width: auto;
 }
 
+.sticker-attachment-btn {
+  left: 144px;
+  right: 18px;
+}
+
+.sticker-attachment-btn[hidden] {
+  display: none;
+}
+
 /* Reply composer (StickerReply) */
 .sticker-reply {
   position: absolute;

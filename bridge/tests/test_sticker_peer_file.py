@@ -83,3 +83,58 @@ def test_a_peer_stickers_file(cockpit):  # noqa: F811
     for code in ('request_denied', 'mail_only', 'not_found'):
         assert ask(False, "list=()=>Response.json({ok:false,error:%s},{status:403})" % json.dumps(code))['status'] == 'none'
     assert ask(False, "list=()=>{throw new TypeError('offline')}") == {'status': 'offline'}
+
+
+def test_the_windows_card_names_the_file_and_says_why(cockpit):  # noqa: F811
+    js, wait, *_ = cockpit
+    root = Path(__file__).resolve().parents[2] / 'app/sticker-win'
+    # stickers.js talks to the app only when served from its own path.
+    js("history.replaceState(null,'','/sticker-win/index.html');document.body.innerHTML='<div id=sticker-root></div>';document.head.insertAdjacentHTML('beforeend','<style>'+%s+'</style>')"
+       % json.dumps((root / 'stickers.css').read_text(encoding='utf-8')))
+    js("""window.native=[];window.asked=[];window.answers=[];
+      window.__TAURI__={core:{invoke:async(cmd,args)=>{
+        if(cmd!=='sticker_ui'||args.action!=='attachment')return null;
+        native.push(args.payload.id);return %s;}}};
+      window.desk=new BroadcastChannel('orrery-sticker-file');
+      desk.onmessage=({data})=>{if(!data.ask)return;asked.push(data.request);desk.postMessage({answer:data.ask,result:answers.shift()});};"""
+       % json.dumps(REQUEST))
+    js((root / 'stickers.js').read_text(encoding='utf-8'))
+    js("""OrreryStickers.render({oneList:true,items:[
+        {id:'far',agent:'Peer Mail',text:'Review?',forwardedFrom:'Example@Lab',verifiedPeer:true,replyReady:true,readerAvailable:true,
+         detail:'［添付はスマホの付箋でも開けます］ 見本です。'},
+        {id:'near',agent:'Example',text:'Start?'}]});
+      window.card=()=>document.querySelector('[data-id=far]');window.file=()=>card().querySelector('.sticker-attachment-btn');
+      window.reopen=answer=>{if(OrreryStickers.getSnapshot().selected==='far')OrreryStickers.toggleExpand('far');
+        answers.push(answer);const before=asked.length;OrreryStickers.toggleExpand('far');return before;};""")
+
+    def reopen(answer):
+        before = js('reopen(%s)' % json.dumps(answer))
+        wait('asked.length===%d&&!answers.length' % (before + 1))
+        js('new Promise(done=>setTimeout(done,60))')
+
+    assert js('file().hidden') is True
+    reopen({'status': 'none'})
+    assert js('file().hidden') is True
+    reopen({'status': 'offline'})
+    assert js('[file().hidden,file().textContent]') == [False, 'Attachment  ↗']
+    reopen({'status': 'here', 'name': '図 1.png'})
+    assert js('[file().hidden,file().textContent]') == [False, '図 1.png  ↗']
+    assert js('asked.every(request=>request.open===false)') is True
+    wait("OrreryStickers.getSnapshot().selected==='far'")
+    js('new Promise(done=>setTimeout(done,700))')
+    reader, name, reply = js("""['.sticker-relay-btn','.sticker-attachment-btn','.sticker-reply'].map(q=>{
+      const r=card().querySelector(q).getBoundingClientRect();return [r.left,r.right,r.top,r.bottom]})""")
+    assert reader[2] == name[2] and reader[1] < name[0] and reply[2] - reader[3] == 10
+    assert js("card().querySelector('textarea').getBoundingClientRect().left-card().querySelector('.sticker-reply-box').getBoundingClientRect().left") < 20
+    for answer, text in [({'status': 'failed', 'reason': 'Computer offline'}, 'Computer offline'), ({'status': 'opened'}, None)]:
+        assert js("answers.push(%s);file().click();card().querySelector('.sticker-subtitle-override').textContent"
+                  % json.dumps(answer)) == 'Opening…'
+        wait("(card().querySelector('.sticker-subtitle-override')?.textContent??null)===%s" % json.dumps(text))
+    assert js('asked.at(-1)') == {**REQUEST, 'open': True} and set(js('native')) == {'far'}
+    if SHOT := os.environ.get('SHOT'):
+        Path(SHOT, 'win-peer-file.png').write_bytes(base64.b64decode(cockpit[2].call('Page.captureScreenshot')['data']))
+    # A card of this computer has no such button and asks nothing.
+    count = js('asked.length')
+    js("OrreryStickers.toggleExpand('near')")
+    js('new Promise(done=>setTimeout(done,60))')
+    assert js("!document.querySelector('[data-id=near] .sticker-attachment-btn')") and js('asked.length') == count

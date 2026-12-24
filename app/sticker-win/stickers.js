@@ -901,7 +901,8 @@
     const relayBtn = cardEl.querySelector('.sticker-relay-btn');
     if (relayBtn) {
       relayBtn.style.top = `${rowY}px`;
-      rowY += 32;
+      cardEl.querySelector('.sticker-attachment-btn').style.top = `${rowY}px`;
+      rowY += cardEl.querySelector('.sticker-reply') ? 42 : 32;
     }
 
     const fileBtn = cardEl.querySelector('.sticker-file-btn');
@@ -1166,6 +1167,7 @@
 
     const changed = [oldId, nextId].filter(Boolean);
     emit({ type: 'collapse', id, expanded: nextId === id, selected: nextId });
+    if (nextId && state.items.find((it) => it.id === nextId)?.forwardedFrom) emit({ type: 'attachment', id: nextId, open: false });
     startTransition(changed);
   }
 
@@ -1837,6 +1839,18 @@
       }
       relayBtn.setAttribute('aria-label', relayBtn.textContent);
       bodyEl.appendChild(relayBtn);
+
+      const attachmentBtn = document.createElement('button');
+      attachmentBtn.type = 'button';
+      attachmentBtn.className = 'sticker-pill-btn sticker-attachment-btn';
+      attachmentBtn.title = maskText('Open the file in ORRERY');
+      attachmentBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setFileUnavailable(item.id, 'Opening…');
+        emit({ type: 'attachment', id: item.id, open: true });
+      });
+      bodyEl.appendChild(attachmentBtn);
+      showAttachment(attachmentBtn, item);
     }
 
     if (item.file) {
@@ -1956,8 +1970,10 @@
         }
       });
 
-      if (forwarded) attachBtn.style.display = 'none';
-      else attachBtn.addEventListener('click', (e) => {
+      if (forwarded) {
+        attachBtn.style.display = 'none';
+        replyEl.querySelector('.sticker-reply-input-wrap').style.marginLeft = '14px'; // The words take its place.
+      } else attachBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (rt.locked || rt.picking || rt.files.length >= 5) return;
         rt.picking = true;
@@ -2183,10 +2199,32 @@
     const cardEl = root.querySelector(`.sticker-card[data-id="${CSS.escape(id)}"]`);
     if (!item || !cardEl) return;
     const rt = getRuntime(id);
-    rt.subtitleOverride = message || 'Local file unavailable';
+    rt.subtitleOverride = message === undefined ? 'Local file unavailable' : message;
     updateCardHeading(cardEl, item);
     measureCardMetrics(cardEl, item);
     applyPositionsToDom();
+  }
+
+  function showAttachment(button, item) {
+    button.hidden = !item.attachmentName;
+    button.textContent = maskText(`${item.attachmentName}  ↗`);
+    button.setAttribute('aria-label', button.textContent);
+  }
+
+  // The cockpit found the file of a card from another computer, or tried to open it.
+  function setAttachment(id, open, answer) {
+    const item = state.items.find((it) => it.id === id);
+    const cardEl = root.querySelector(`.sticker-card[data-id="${CSS.escape(id)}"]`);
+    if (!item || !cardEl) return;
+    if (open) {
+      setFileUnavailable(id, answer.status === 'opened' ? null : answer.reason || 'Couldn’t open the file');
+      return;
+    }
+    // When the other computer cannot be asked, its notice still tells of a file. A press then says why.
+    const told = /［添付はスマホの付箋|\[Open the attachment in phone stickers/.test(item.detail || '');
+    item.attachmentName = answer.status === 'here' ? answer.name : answer.status === 'offline' && told ? 'Attachment' : null;
+    const button = cardEl.querySelector('.sticker-attachment-btn');
+    if (button) showAttachment(button, item);
   }
 
   function enablePeerReply(id) {
@@ -2369,6 +2407,20 @@
     };
   }
 
+  // The cockpit page of the same app answers. Only the native side knows which sticker this is.
+  async function askCockpit(sticker, open) {
+    if (!sticker) return { status: 'none' };
+    const channel = new BroadcastChannel('orrery-sticker-file');
+    const nonce = crypto.randomUUID();
+    try {
+      return await new Promise((resolve) => {
+        channel.onmessage = ({ data }) => { if (data?.answer === nonce) resolve(data.result); };
+        setTimeout(() => resolve({ status: 'unknown', reason: 'Couldn’t reach the cockpit' }), 32000);
+        channel.postMessage({ ask: nonce, request: { ...sticker, open } });
+      });
+    } finally { channel.close(); }
+  }
+
   function bindTauri() {
     const invoke = global.__TAURI__ && global.__TAURI__.core && global.__TAURI__.core.invoke;
     if (typeof invoke !== 'function') return false;
@@ -2423,6 +2475,12 @@
           Promise.resolve(invoke('sticker_ui', { action: 'reveal_file', payload: { id: ev.id } }))
             .then((ok) => { if (ok === false) setFileUnavailable(ev.id); })
             .catch(() => setFileUnavailable(ev.id));
+          break;
+        case 'attachment':
+          Promise.resolve(invoke('sticker_ui', { action: 'attachment', payload: { id: ev.id } }))
+            .then((sticker) => askCockpit(sticker, ev.open))
+            .catch(() => ({ status: 'failed' }))
+            .then((answer) => setAttachment(ev.id, ev.open, answer));
           break;
         case 'pick_files':
           Promise.resolve(invoke('sticker_ui', { action: 'pick_files', payload: { id: ev.id } }))

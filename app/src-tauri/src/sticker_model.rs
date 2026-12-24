@@ -1767,6 +1767,14 @@ impl StickerStore {
             .file
             .clone()
     }
+
+    /// Which ledger row a card from another computer shows. The cockpit reads its file.
+    pub fn attachment(&self, label: &str, id: &str) -> Option<Value> {
+        let session = self.sessions.get(label)?;
+        let sync = session.routes.get(id)?.request.sync.as_ref()?;
+        let peer = session.item(id)?.forwarded_from.as_ref()?;
+        Some(serde_json::json!({"attachment": sync.to_string(), "peerSender": peer}))
+    }
 }
 
 /// Keyboard rule mirrored by `stickers.js`: Enter inserts a newline, and only
@@ -2022,6 +2030,7 @@ mod tests {
         assert_eq!(window, &label);
         assert_eq!(id, "r2:0");
         assert_eq!(sync["key"], key);
+        assert!(store.attachment(window, id).is_none(), "a card of this computer");
         assert_eq!(store.close(window, Some(id)), CloseOutcome::RequestClosed { request_id:"q1".into() });
         assert!(store.synced_cards().is_empty());
         assert_eq!(store.session(window).unwrap().items[0].id, "q1");
@@ -2107,12 +2116,17 @@ mod tests {
         assert!(validate_request(&value).is_err());
         let verified = validate_request(&json!({
             "requestId": "peer-2", "verifiedPeer": true, "replyReady": false,
+            "sync": json!({"key":{"origin_instance":"desk","request_id":"one","sender_id":7},"revision":3}).to_string(),
             "items": [{"id": "peer-2", "text": "Review?", "forwardedFrom": "Peer@lab"}]
         })).unwrap();
         let url = store.session(&label).unwrap().url.clone();
         store.begin_show(verified, url, &monitors).unwrap();
         let key = store.session(&label).unwrap().local_id("peer-2", "peer-2").unwrap();
         assert_eq!(store.destination(&label, &key).unwrap().to_json(), json!({"peerSender":"Peer@lab"}));
+        let file = store.attachment(&label, &key).unwrap();
+        assert_eq!(file["peerSender"], "Peer@lab");
+        assert!(file["attachment"].as_str().unwrap().contains("\"revision\":3"));
+        assert!(store.attachment(&label, "missing").is_none());
         assert!(store.begin_reply(&label, &key, "Hello").is_err());
         assert!(store.enable_peer_reply("peer-1").is_none());
         assert_eq!(store.enable_peer_reply("peer-2"), Some((label.clone(), key.clone())));

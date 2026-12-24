@@ -7963,6 +7963,13 @@ if(soloSession){
         throw error;
       }
     };
+    // On Windows a sticker is a page of this cockpit. It asks here with what the app told it.
+    const files=window.BroadcastChannel?new BroadcastChannel('orrery-sticker-file'):{};
+    files.onmessage=async({data})=>{
+      if(typeof data?.ask!=='string')return;
+      const result=await peerStickerFile(data.request).catch(()=>({status:'failed'}));
+      files.postMessage({answer:data.ask,result});
+    };
     tauriEvents.listen('orrery://sticker-reader',event=>openStickerReader(event.payload))
       .catch(()=>{/* The desktop app may not support sticker navigation. */});
     tauriEvents.listen('orrery://sticker-reply',event=>receiveStickerReply(event.payload))
