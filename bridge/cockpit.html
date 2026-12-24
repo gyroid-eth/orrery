@@ -16706,16 +16706,18 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
 /* The same model sheet, opened for an agent that is already running. Only Use keeps the choice,
    and the New agent draft is neither read nor written. */
 function switchChoice(){
+  const checked=modelChoices.querySelector('input[name="spawnModel"]:checked');
+  if(!checked)return null;
   if(spawnRemoteMode()){
+    if(checked.value!==String(spawnRemoteModel))return null;
     const model=remoteSpawnModel(),route=remoteSpawnRoute();
     if(!model||!route||route.launch_blocked||route.effort_required&&!spawnRemoteEffort)return null;
     return {family:remoteModelFamily(model),label:model.label||model.model,value:{provider:model.provider,model:model.model,harness:route.id,
       ...(spawnRemoteEffort?{effort:spawnRemoteEffort}:{}),...(Number.isInteger(model.url_index)?{url_index:model.url_index}:{})}};
   }
   const provider=providerById(selProvider),model=selectedSpawnModel();
-  const checked=modelChoices.querySelector('input[name="spawnModel"]:checked');
-  const shown=Boolean(checked&&checked.value===selModel&&
-    (selFamily!=='local'||(checked.dataset.connection===selProvider&&checked.dataset.urlIndex===String(selUrlIndex??''))));
+  const shown=checked.value===selModel&&
+    (selFamily!=='local'||(checked.dataset.connection===selProvider&&checked.dataset.urlIndex===String(selUrlIndex??'')));
   if(!model||!shown||!SpawnPicker.harnesses(provider,model).some(h=>h.id===selHarness&&h.available)||spawnExplicitEffortMissing(provider,selModel))return null;
   const payload=spawnPayloadFromForm();
   return {family:selFamily,label:model.display_name||model.id,value:Object.fromEntries(['provider','harness','model','effort','url_index']

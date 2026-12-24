@@ -393,10 +393,46 @@ def test_saved_local_search_does_not_hide_switch_choice_and_filtered_out_disable
     js("document.querySelector('#providerTabs [data-family=claude]').click();document.querySelector('#providerTabs [data-family=local]').click();0")
     assert js("spawnModelSearch.value") == ""
     js("closeSpawnModal();0")
-    js("localStorage.setItem(SPAWN_SEARCH_STORAGE_KEY,'hermes');openSpawnModal();0")
+    js("openSpawnModal();0")
     wait("spawnOverlay.classList.contains('on')&&window.__catalogHits>=2")
     js("document.querySelector('#providerTabs [data-family=local]').click();0")
     assert js("spawnModelSearch.value") == "hermes"
+
+
+def test_remote_search_hiding_selected_model_disables_use(page):
+    js, wait = page
+    js("""window.__remoteCatalog={ok:true,machine:'peer-fixture',configurable:true,launch_choices:1,models:[
+        {provider:'local',provider_label:'EPYC',locality:'local',model:'local-a',label:'Local A',url_index:0,default:true,
+          harnesses:[{id:'dsh',label:'dsh',available:true,default:true,efforts:[]}]},
+        {provider:'local',provider_label:'EPYC',locality:'local',model:'local-b',label:'Local B',url_index:1,
+          harnesses:[{id:'dsh',label:'dsh',available:true,default:true,efforts:[]}]}],
+      directories:[{path:'/tmp/work',label:'work',exists:true}]};
+      loadSpawnMachines=async()=>{};
+      acquireRemoteTerminalSession=async()=>({epoch:'e'});
+      {const real=window.fetch;window.fetch=async(url,...args)=>String(url).includes('/view/spawn')?
+        Response.json(window.__remoteCatalog):real(url,...args);}
+      openRemoteAgentTab({name:'FarFixture',program:'dsh',provider:'local',locality:'local',model:'local-a',model_id:'local-a',
+        running:true,isLocal:true,act_state:'wait',history_binding:'bound'},{slug:'peer-fixture',name:'Peer Fixture'});0""")
+    wait("activeRemoteSession!==null&&remoteTabs.has(activeRemoteSession)")
+    js("""openModelSwitch(activeRemoteSession,document.querySelector('.scr-head .pane-heading'));0""")
+    wait("!spawnModelSheet.hidden&&spawnRemoteCatalog!==null&&!spawnModelSearchField.hidden")
+    initial = js("""({checked:document.querySelector('#modelChoices input[name="spawnModel"]:checked')?.value||null,
+      model:switchChoice()?.value?.model||null,useDisabled:document.getElementById('spawnSwitchUse').disabled})""")
+    assert initial == {"checked": "0", "model": "local-a", "useDisabled": False}, initial
+
+    # Filtering to B hides A's row: Use must disable instead of sending hidden A.
+    js("spawnModelSearch.value='local-b';spawnModelSearch.dispatchEvent(new Event('input',{bubbles:true}));0")
+    hidden = js("""({checked:document.querySelector('#modelChoices input[name="spawnModel"]:checked')?.value||null,
+      choice:switchChoice(),useDisabled:document.getElementById('spawnSwitchUse').disabled,
+      visible:[...document.querySelectorAll('#modelChoices input[name="spawnModel"]')].map(i=>i.value)})""")
+    assert hidden == {"checked": None, "choice": None, "useDisabled": True, "visible": ["1"]}, hidden
+
+    # Picking visible B re-enables Use for B; clearing search shows B checked and still valid.
+    js("document.querySelector('#modelChoices input[value=\"1\"]').click();0")
+    picked = js("""({checked:document.querySelector('#modelChoices input[name="spawnModel"]:checked')?.value||null,
+      model:switchChoice()?.value?.model||null,urlIndex:switchChoice()?.value?.url_index,
+      useDisabled:document.getElementById('spawnSwitchUse').disabled})""")
+    assert picked == {"checked": "1", "model": "local-b", "urlIndex": 1, "useDisabled": False}, picked
 
 
 @pytest.mark.parametrize("cockpit", ["reply-demo"], indirect=True)
