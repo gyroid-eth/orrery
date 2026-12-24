@@ -136,13 +136,15 @@ def version(v: str | None, api=MIN_API) -> bytes:
 
 @functools.cache
 def agent_cli_stub() -> str:
-    """A folder with a do-nothing `claude`, put first on PATH: without an agent
-    CLI the script adds a note of its own, so the notes these tests count would
-    differ between a machine that runs agents and a CI runner. It lives outside
-    tmp_path, which some tests list file by file."""
+    """A folder with do-nothing `claude`, `wt.exe`, and `wslview` stubs put first
+    on PATH: without them the script adds machine/WSL-specific notes, so the
+    notes these tests count would differ between a developer machine, WSL, and
+    a CI runner. It lives outside tmp_path, which some tests list file by file."""
     folder = Path(tempfile.mkdtemp(prefix="orrery-agent-cli-"))
-    (folder / "claude").write_text("#!/bin/sh\nexit 0\n")
-    (folder / "claude").chmod(0o755)
+    for name in ("claude", "wt.exe", "wslview"):
+        stub = folder / name
+        stub.write_text("#!/bin/sh\nexit 0\n")
+        stub.chmod(0o755)
     return str(folder)
 
 
