@@ -141,7 +141,7 @@ struct StickerPick: Equatable {
     let many: Bool
     let list: [String]
     let before: String
-    private static let rule = try? NSRegularExpression(pattern:#"^(.*[^A-Za-z0-9_/`"'“‘「『（(\[\-])?Pick (one|any)[:：]\s*(\S.*)$"#,options:.caseInsensitive)
+    private static let rule = try? NSRegularExpression(pattern:#"^(.*[^A-Za-z0-9_*/`"'“‘「『（(\[\-])?Pick (one|any)[:：]\s*(\S.*)$"#,options:.caseInsensitive)
 
     // "Pick one: A | B" or "Pick any: A | B" with 2 to 6 answers. Anything else stays text.
     // No space is needed after a sentence, but "Toothpick one:" and a quoted form stay text.

@@ -14,6 +14,8 @@
  {"detail": "Toothpick one: A | B", "list": null},
  {"detail": "We cherry-pick one: A | B", "list": null},
  {"detail": "形は「Pick one: A | B」です", "list": null},
+ {"detail": "Tests passed. **Pick one:** Merge | Wait", "list": null},
+ {"detail": "**Pick one: Merge | Wait**", "list": null},
  {"detail": "Left: [ ] tests [ ] docs", "list": null},
  {"detail": "( ) a ( ) b", "list": null},
  {"detail": "$ cat a | grep b | wc", "list": null},
