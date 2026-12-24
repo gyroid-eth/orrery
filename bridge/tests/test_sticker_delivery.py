@@ -121,7 +121,13 @@ def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path, peer_id):
             # Browser-origin and wrong-key requests never reach the display path.
             body = signed_body(descriptor)
             del body["mac"]
-            body = sign(descriptor, dict(body, created=1797809100))
+            # A path the app would refuse the whole sticker for, or one from another computer.
+            peer_sender = {"name": "Example", "id": 12, "instance": "", "peer_label": "lab"}
+            for wrong in ({"file": "plan.md"}, {"file": "/work/../plan.md"}, {"file": "/net/plan.md"}, {"file": "//lab/plan.md"},
+                          {"file": "/" + "図" * 400}, {"file": "/a\u0085"}, {"file": "/work/plan.md", "sender": peer_sender, "nonce": "e" * 32}):
+                async with client.post("/telemetry/sticker/display", json=sign(descriptor, dict(body, **wrong))) as resp:
+                    assert (await resp.json()) == {"status": "invalid"}, wrong
+            body = sign(descriptor, dict(body, created=1797809100, file="/work/図 1/plan.md"))
             async with client.post("/telemetry/sticker/display", json=body,
                                    headers={"Origin": "http://127.0.0.1:8791"}) as resp:
                 assert resp.status == 403
@@ -141,7 +147,7 @@ def test_registration_descriptor_and_http_auth(monkeypatch, tmp_path, peer_id):
                     if event:
                         break
                 assert event["request"] == "req-1"
-                assert event["created"] == 1797809100
+                assert event["created"] == 1797809100 and event["file"] == "/work/図 1/plan.md"
                 assert event["sender"] == {"name": "Example", "id": 12, "instance": "instance-1"}
                 assert not {"seconds", "expiresAt"} & set(event)
                 await app[ob.STICKER_BRIDGE_KEY].handle_ws(peer, {
@@ -454,7 +460,7 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(sent.at(-1).type,'sticker-show-failed');
   // Normal display captures the pin at presentation and acks with the Mail id.
   await receiveStickerDisplay({request:'r1',nonce:nonce('b'),
-    sender:{name:'Example',id:12,instance:'instance-a'},question:'Question?',detail:'Detail',created:1797809100,seconds:600});
+    sender:{name:'Example',id:12,instance:'instance-a'},question:'Question?',detail:'Detail',created:1797809100,file:'/work/plan.md',seconds:600});
   assert.equal(replyCalls[0].session,'Example');
   assert.equal(replyCalls[0].pin,undefined);
   const show=lastShow();
@@ -466,7 +472,7 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   assert.equal(show.face,'face-Example');
   const eventTime=show.items[0].eventTime;
   assert.equal(new Date(eventTime).toISOString(),eventTime);
-  assert.deepEqual(show.items,[{id:iid('b'),text:'Question?',detail:'Detail',created:1797809100,eventID:'sticker:moment:v1',eventTime}]);
+  assert.deepEqual(show.items,[{id:iid('b'),text:'Question?',detail:'Detail',created:1797809100,file:'/work/plan.md',eventID:'sticker:moment:v1',eventTime}]);
   assert.deepEqual(sent.at(-1),{type:'sticker-shown',request:'r1',nonce:nonce('b')});
   // Reply uses the display-scoped id and the pinned destination; attachments
   // are refused and keep the draft.

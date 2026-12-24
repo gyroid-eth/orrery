@@ -5892,9 +5892,11 @@ async def reveal_path(request: web.Request) -> web.Response:
             status=409,
         )
     path = matches[0]
-    manager = "the browser" if regular_html(path) else FILE_MANAGER_NAMES.get(host_kind(), "the file manager")
+    # A sticker's button promises the folder, also for a page.
+    reveal = payload.get("reveal") is True
+    manager = "the browser" if not reveal and regular_html(path) else FILE_MANAGER_NAMES.get(host_kind(), "the file manager")
     try:
-        kind = await asyncio.to_thread(open_pane_path, path)
+        kind = await asyncio.to_thread(reveal_in_finder if reveal else open_pane_path, path)
     except RevealUnavailable as exc:
         # The cockpit shows `show` for the person to open by hand.
         return web.json_response(
@@ -7227,8 +7229,9 @@ class StickerBridge:
             "question": body["question"],
             "detail": body["detail"],
         }
-        if "created" in body:
-            event["created"] = body["created"]
+        for key in ("created", "file"):
+            if key in body:
+                event[key] = body[key]
         if metadata:
             # Keep both Int64 fields out of JavaScript's floating-point JSON decoder.
             event["sync"] = _canonical(metadata)
@@ -7290,6 +7293,16 @@ async def sticker_main_token(request: web.Request) -> web.Response:
     return web.json_response(bridge.mint_token())
 
 
+def _sticker_file(path) -> bool:
+    """The rule of `valid_file_path` in the app, which refuses the whole sticker over a path."""
+    if (not _sticker_plain(path, 1024) or not path.startswith("/")
+            or len(path.encode("utf-8", "surrogatepass")) > 1024
+            or any(0x7f <= ord(ch) < 0xa0 or 0xd800 <= ord(ch) < 0xe000 for ch in path)):
+        return False
+    parts = path.split("/")[1:]
+    return parts[0].lower() not in ("", "volumes", "network", "net") and not {".", ".."} & set(parts)
+
+
 async def sticker_display(request: web.Request) -> web.Response:
     bridge = request.app[STICKER_BRIDGE_KEY]
     if _sticker_browser_request(request) or not _sticker_loopback_peer(request):
@@ -7318,6 +7331,10 @@ async def sticker_display(request: web.Request) -> web.Response:
             if type(body["created"]) is not int or not 0 < body["created"] <= 253402300799:
                 return web.json_response({"status": "invalid"})
             fields.add("created")
+        if "file" in body:
+            if not _sticker_file(body["file"]):
+                return web.json_response({"status": "invalid"})
+            fields.add("file")
         if "sync" in body:
             if not _sync_metadata(body["sync"]):
                 return web.json_response({"status": "invalid"})
@@ -7395,7 +7412,7 @@ async def sticker_display(request: web.Request) -> web.Response:
             or any(ord(ch) < 32 or ord(ch) == 127 for ch in sender["instance"])):
         return web.json_response({"status": "invalid"})
     if "peer_label" in sender and (
-            sender["instance"]
+            sender["instance"] or "file" in body
             or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sender["name"])
             or not isinstance(sender["peer_label"], str)
             or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", sender["peer_label"])):

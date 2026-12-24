@@ -7967,7 +7967,8 @@ if(soloSession){
     const files=window.BroadcastChannel?new BroadcastChannel('orrery-sticker-file'):{};
     files.onmessage=async({data})=>{
       if(typeof data?.ask!=='string')return;
-      const result=await peerStickerFile(data.request).catch(()=>({status:'failed'}));
+      const ask=Object.hasOwn(data.request,'file')?localStickerFile:peerStickerFile;
+      const result=await ask(data.request).catch(()=>({status:'failed'}));
       files.postMessage({answer:data.ask,result});
     };
     tauriEvents.listen('orrery://sticker-reader',event=>openStickerReader(event.payload))
@@ -18229,6 +18230,13 @@ async function sendPeerSticker(record,text,files){
     return 'refused';
   }finally{record.sending=false;}
 }
+// A Windows sticker of this computer: show its file in Explorer, or its note in Obsidian.
+async function localStickerFile({file,open}){
+  if(open!=='explorer')return {status:await OrreryVaultNotes.sticker(file,open)};
+  const response=await fetch('/telemetry/reveal-path',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({path:file,literal:true,reveal:true})});
+  return response.ok?{status:'opened'}:{status:'failed',reason:response.status===404?'File not found':''};
+}
 // The file of a sticker from another computer, by the route that phone stickers use. Its name is
 // read when the card opens, its content only on a press. An answered sticker opens nothing.
 const STICKER_FILE_REASONS={peer_relay_unavailable:'Computer offline',mobile_relay_unavailable:'Phone access is off there',
@@ -18541,6 +18549,7 @@ async function stickerDisplayRequest(record,agent,sender){
   const item={id:record.requestId,eventID:'sticker:moment:v1',eventTime:record.receivedAt,
     text:demo&&!canMask?maskText(record.question):record.question};
   if(record.detail)item.detail=demo&&!canMask?maskText(record.detail):record.detail;
+  if(record.file)item.file=record.file;
   const displayName=maskText(agent?.name||record.agent);
   const request={
     requestId:record.requestId,
@@ -18592,7 +18601,7 @@ async function receiveStickerDisplay(msg){
   // sender's sticker when both happen to use the same request id.
   const record={id:internalId,requestId:internalId,mailRequest:requestId,nonce,
     neutral:!verifiedPeer&&Boolean(wideId||msg.sync)&&!local,
-    verifiedPeer,agent:msg.sender.name,question:msg.question,detail:msg.detail||'',pin:null,portrait:'',local,
+    verifiedPeer,agent:msg.sender.name,question:msg.question,detail:msg.detail||'',file:msg.file,pin:null,portrait:'',local,
     receivedAt:new Date().toISOString()};
   if(verifiedPeer){
     record.senderId=msg.sender.id;
