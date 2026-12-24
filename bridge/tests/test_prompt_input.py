@@ -835,6 +835,52 @@ async def test_antigravity_retries_enter_after_a_spinner_only_change(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_claude_still_sends_a_paste_that_folds_after_enter_was_refused(monkeypatch, tmp_path):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
+    text, border = 'First line\nSecond line\nThird line', '─' * 60
+
+    def snapshot(*rows):
+        return {'meta': [str(len(rows)), '0', str(len(rows[-1])), '1', 'claude'],
+                'lines': [border, *rows, border, '  ? for shortcuts']}
+
+    empty = stage = snapshot('❯ ')
+    generation, keys, pastes = '10', [], []
+
+    async def write(data, *, before_first=None):
+        nonlocal stage, generation
+        if before_first is not None:
+            before_first()
+        args = shlex.split(data.decode())
+        rows = []
+        if args[0] == 'display-message':
+            rows = [native_meta(stage, generation=generation)]
+        elif args[0] == 'capture-pane':
+            rows = stage['lines']
+        elif args[0] == 'paste-buffer':
+            pastes.append(args)
+            stage = snapshot('❯ First line', '  Second line', '  Third line')
+        elif args[0] == 'if-shell':
+            keys.append(fixture_key(args))
+            if len(keys) == 1:
+                stage, generation, rows = snapshot('❯ [Pasted text #1 +2 lines]'), '11', [submission.KEY_REFUSED]
+            else:
+                stage = empty
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    assert await bridge.submit_prompt('%1', text, diagnostics=diagnostics) == 'accepted', diagnostics
+    assert keys == ['C-m', 'C-m'] and len(pastes) == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('key', ['Down', 'C-m'])
 @pytest.mark.parametrize('race,reason', [
     ('output', 'screen-changed-before-key'), ('layout', 'screen-changed-before-key'),

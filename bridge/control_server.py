@@ -2829,7 +2829,7 @@ class TmuxControlBridge:
                             return outcome('unknown', 'pane-changed')
                         if is_ready or problem == 'completion-mismatch' or observed_key:
                             choice = (view.editor, view.draft, view.selected_command)
-                        if unsent is not None and choice not in (None, unsent):
+                        if unsent is not None and before.editor == 'agy' and choice not in (None, unsent):
                             # Someone else changed the draft or the selection.
                             return outcome('unknown', 'screen-changed-before-key')
                         if choice is not None and choice == previous:
