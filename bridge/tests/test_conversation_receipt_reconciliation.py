@@ -107,7 +107,7 @@ const context = vm.createContext({
   showRecordedBroadcast: noop, updateReferenceCards: noop, paintSubmissionExpansion: noop,
   referenceCard: () => new Element(), changeTail: paint => paint(), reserveTail: () => {},
   submissionUrls: new Map(), broadcasted: new Map(), motion: null,
-  timeline, eventsEl: timeline, events: new Map(), byteSize: event => event.text.length,
+  markSwitches: noop, timeline, eventsEl: timeline, events: new Map(), byteSize: event => event.text.length,
   earlier: new Element(), retry: new Element(), empty: new Element(),
   waiting: new Set(), toolGroups: [], tablePositions: new Map(), BINDING_ERRORS: [], READER_UNAVAILABLE: new Set(),
   WAIT_SECONDS: 25, MAX_WAITING: 4, MAX_EVENTS: 500, MAX_BYTES: 100000,
