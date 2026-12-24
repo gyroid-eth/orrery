@@ -140,7 +140,7 @@ vm.runInContext(
   'let generation = 1, before = null, after = null, invalidCursor = null, readSequence = 0;\n' +
   'let paused = false, busy = false, controller, holding, automaticOpening, sessionReloadAttempted;\n' +
   'let lastReplyPoll = null, last = {}, hasOlder = false, readError, newCount = 0;\n' +
-  'let lastUserScrollAt = 0, pendingPosition = null;\n' +
+  'let lastUserScrollAt = 0, pendingPosition = null, carried = false;\nconst leaving = () => false;\n' +
   'let liveSample = null, seenLiveText = "", liveRow = null, tableMutating, followPending, pendingAction;\n' +
   'const sending = new Map(), matchedSubmissions = new Set(), observedIds = new Set(), observed = observedIds;\n' +
   section('    const normalizePrompt=', '    const activityEl=') +
