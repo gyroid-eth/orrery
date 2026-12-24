@@ -884,11 +884,11 @@ struct Tests {
         let longRelay = String(repeating:"W", count:32)
         var offered = items[1]
         offered.detail = "Ready for review. Pick one: Merge | Wait"
-        let remote = StickerCard(note:offered,width:330,face:other.card!.face,agent:"Agent")
-        let wholeHeight = remote.replyY
-        try check(remote.choices == nil && remote.detail?.string == offered.detail, "a card without a reply must show the words")
-        remote.peerEditor = true
-        try check(remote.choices?.list == ["Merge","Wait"] && remote.detail?.string == "Ready for review." && remote.replyY <= wholeHeight,
+        let offering = StickerCard(note:offered,width:330,face:other.card!.face,agent:"Agent")
+        let wholeHeight = offering.replyY
+        try check(offering.choices == nil && offering.detail?.string == offered.detail, "a card without a reply must show the words")
+        offering.peerEditor = true
+        try check(offering.choices?.list == ["Merge","Wait"] && offering.detail?.string == "Ready for review." && offering.replyY <= wholeHeight,
                   "a verified peer card must offer its choices")
         let narrow = StickerCard(note:items[1],width:330,face:other.card!.face,agent:longRelay)
         try check(narrow.sender == "ExampleNewton@lab\n↪︎ via " + longRelay &&
