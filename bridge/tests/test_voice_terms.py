@@ -26,6 +26,7 @@ def home(monkeypatch, tmp_path):
     ("ローカルのlm一覧を開いて", "ローカルの LLM一覧を開いて", "ローカルのLLM一覧を開いて"),
     ("別のエルエレムmが側も試す", "別のLLM側も試す", "別のLLMが側も試す"),
     ("ローカルエレンを止める", "ローカルLLMを止める", "ローカルLLMを止める"),
+    ("ローカルエレムを試す", "ローカルLLMを試す", "ローカルLLMを試す"),
     # Whisper heard the ordinary word as well.
     ("会議の用意はできましたか", "会議の用意はできましたか?", None),
     ("祝いの曲をUIに流す", "祝いの曲をUIに流す", None),
@@ -42,7 +43,7 @@ def test_only_a_confirmed_word_changes(text, heard, fixed):
 
 @pytest.mark.parametrize("text", [
     "友愛の精神を大切にしたい", "友愛精神です", "誕生日のお祝いを買った", "祝い金を送る", "花を用意して",
-    "ご用意ください", "filmを見た", "エレンに聞いて", "こんにちは"])
+    "ご用意ください", "filmを見た", "エレンに聞いて", "エレムを試す", "こんにちは"])
 def test_certain_words_are_not_checked_again(text):
     terms = voice_terms.load()
     assert voice_terms.suspicious(text, terms) == []
