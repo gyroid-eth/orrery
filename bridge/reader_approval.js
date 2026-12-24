@@ -88,6 +88,9 @@
     // What the operator reads before answering. Focus and clicks hold only for this.
     const contentKey=data=>JSON.stringify([data.token,data.kind,data.title,data.body,data.question,
       (data.choices||[]).map(choice=>[choice.id,choice.label,choice.description])]);
+    // The same question under a new token. Wrapping may differ after a resize.
+    const questionKey=data=>JSON.stringify([data.harness,data.mode,data.multiple,data.context,data.position,data.count,
+      contentKey({...data,token:0}),(data.choices||[]).map(choice=>choice.checked)]).replace(/(?:\\)+n|\s/g,'');
     // A click on the card itself drops the remembered choice.
     bar.addEventListener('pointerdown',event=>{
       const row=active()&&rows.get(active());
@@ -227,7 +230,21 @@
       // every answer. Never retry a possibly delivered answer automatically.
       clearTimeout(row.timer);row.pending=null;row.dirty=false;
       row.notice='Couldn’t check the question. Try your choice again.';
-      paint();return true;
+      paint();settleHeld(row);return true;
+    }
+    // A written answer waits for the check and goes only to the question it was written for.
+    function settleHeld(row){
+      const held=row.held;
+      if(!held||row.pending)return;
+      if((['unavailable','changed'].includes(row.state)||(row.state==='terminal'&&!row.data.kind))&&held.checks-->0){
+        transmit(row,{type:'approval-inspect'});return;
+      }
+      row.held=null;
+      if(row.state!=='ready'||row.data.draft_empty===false||questionKey(row.data)!==held.key){held.resolve('refused');return;}
+      answer(row,held.choice,held.text,result=>{
+        // The bridge reports "changed" only before any key is written.
+        if(result==='refused'&&row.state==='changed')row.held=held;else held.resolve(result);
+      });
     }
     const dshQuestion=row=>row.data.kind==='question'&&row.data.harness==='dsh';
     function transmit(row,payload,resolve,background=false){
@@ -248,7 +265,7 @@
         row.data={...row.data,message:payload.type==='approval-answer'?'Outcome unknown — check terminal':'Pane unavailable'};
         if(row.state==='unknown'&&dshQuestion(row))root.showToast?.(row.data.message,true);
         dismissUnavailable(row);
-        resolve?.('unknown');paint();
+        resolve?.('unknown');paint();settleHeld(row);
       };
       try{
         const queued=send({...payload,paneId:row.pane.meta.paneId,session:row.pane.session,requestId:id});
@@ -258,7 +275,7 @@
       row.timer=setTimeout(()=>{if(row.pending?.id===id)failed();},6000);
     }
     function answer(row,choice,text,resolve){
-      if(row.state!=='ready'||blockingRequest(row)||active()!==row.pane){
+      if(row.state!=='ready'||blockingRequest(row)||row.held||active()!==row.pane){
         if(active()!==row.pane){
           refresh();
           root.showToast?.('The active agent changed. Open the original question to answer.',true);
@@ -277,14 +294,18 @@
       return row?.data.kind==='question'&&p.meta.paneId===target.paneId&&p.session===target.session
         &&!['none','closed'].includes(row.state)?row:null;
     }
-    function answerDraft(target,text){
-      const row=question(target);
-      if(!row)return null;
-      const other=row.data.choices?.find(option=>option.other)?.id;
-      const choice=row.data.mode==='other'?0:other;
-      if(choice===undefined||row.data.draft_empty===false)return Promise.resolve('refused');
-      const selected=row.data.multiple&&choice!==0?[...new Set([...selection(row),choice])].sort((a,b)=>a-b):choice;
-      return new Promise(resolve=>answer(row,selected,text,resolve));
+    // Taken at Enter: a check may replace the question while the send is prepared.
+    function asked(){
+      const p=active(),row=p&&question({paneId:p.meta.paneId,session:p.session});
+      if(!row||row.state==='sent')return null;
+      const choice=row.data.mode==='other'?0:row.data.choices?.find(option=>option.other)?.id;
+      return {row,paneId:p.meta.paneId,session:p.session,key:choice!==undefined&&row.data.draft_empty!==false&&questionKey(row.data),
+        choice:row.data.multiple&&choice!==0?[...new Set([...selection(row),choice])].sort((a,b)=>a-b):choice};
+    }
+    function answerDraft(from,text){
+      const row=from?.row;
+      if(!from?.key||rows.get(active())!==row||row.held||row.pending?.type==='approval-answer')return Promise.resolve('refused');
+      return new Promise(resolve=>{row.held={...from,text,resolve,checks:2};settleHeld(row);});
     }
     function observe(p,force=false,followUp=false){
       if(!p||!p.term||!p.host?.isConnected)return;
@@ -361,6 +382,7 @@
       }else if(row.state==='closed'&&!row.closeTimer){
         row.closeTimer=setTimeout(()=>{if(row.state==='closed'){dismiss(row);paint();}},closeDelayMs);
       }
+      settleHeld(row);
       // Check the current screen before changing the wait after a refused question answer.
       if(row.dirty||message.state==='changed'||recheckQuestion){
         // A redraw seen during the request has not been inspected yet.
@@ -370,7 +392,7 @@
     function forget(p){
       const row=rows.get(p);
       if(!row)return;
-      clearTimeout(row.timer);clearCloseTimer(row);row.pending?.resolve?.('unknown');
+      clearTimeout(row.timer);clearCloseTimer(row);row.pending?.resolve?.('unknown');row.held?.resolve('refused');
       setWait(row);rows.delete(p);paint();
     }
     function refresh(){paint();observe(active());}
@@ -378,6 +400,7 @@
       for(const row of rows.values()){
         if(row.state==='sending'&&dshQuestion(row))root.showToast?.('Connection lost. Outcome unknown — check terminal',true);
         clearTimeout(row.timer);clearCloseTimer(row);row.pending?.resolve?.('unknown');row.pending=null;
+        row.held?.resolve('refused');row.held=null;
         setWait(row);
         if(row.state==='none'||row.state==='closed'){row.state='none';row.open=false;row.data={};row.selection=new Set();continue;}
         row.state=row.state==='sending'?'unknown':'unavailable';
@@ -393,7 +416,7 @@
     });
     observer.observe(screen,{attributes:true,subtree:true,attributeFilter:['class','hidden']});
     for(const p of getPanes())observe(p);
-    return Object.freeze({observe,receive,forget,refresh,disconnected,question,answerDraft,waiting:()=>waits});
+    return Object.freeze({observe,receive,forget,refresh,disconnected,question,asked,answerDraft,waiting:()=>waits});
   }
   root.OrreryReaderApproval=Object.freeze({mount});
 })(window);

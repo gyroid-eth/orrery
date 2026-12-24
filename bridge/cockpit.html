@@ -17752,7 +17752,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   };
   promptBusy=true;promptSteerPending=Boolean(steerTarget);promptInput.readOnly=!options.pendingPrompt;clip.disabled=true;promptCard.refresh();promptRecipients.close();closeSlashMenu();
   hideRefusalNotice();
-  const results=[];
+  const results=[],asked=readerApproval?.asked?.();
   let release;
   try{
     release=await beginBackendOperation(records.length>1?'batch send':'send');
@@ -17774,11 +17774,12 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           problem=steerTarget?'Current turn is no longer available':'Terminal or recipient changed';
           continue;
         }
-        if(readerApproval?.question(target)){
+        const answering=asked?.paneId===target.paneId&&asked.session===target.session;
+        if(answering||readerApproval?.question(target)){
           if(options.voice||options.sticker){problem='Use Reader for approvals';continue;}
           if(options.pendingPrompt){problem='Terminal changed';continue;}
           if(documentQuote){problem='Remove the document quote before answering this question';continue;}
-          if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(target,record.draft);
+          if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(answering?asked:null,record.draft);
           else{
             logUnroutedPrompt(record.name,'question-with-other-recipients');
             problem='Answer this question without attachments or other recipients';
