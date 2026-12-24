@@ -643,6 +643,25 @@ def test_start_failure_keeps_the_browser_output(tool):
     assert not _state_dir(tool).exists()
 
 
+def test_start_retries_a_hung_browser_with_fresh_profile_and_port(tool):
+    first = tool["tmp"] / "first"
+    fake = Path(tool["env"]["ORRERY_TEST_BROWSER_BIN"])
+    fake.write_text(_FAKE_BROWSER.replace("class FakeHTTPServer", """
+if not os.path.exists(os.environ["FIRST_START"]):
+    with open(os.environ["FIRST_START"], "w") as out:
+        json.dump([os.getpid(), port, profile], out)
+    time.sleep(60)
+class FakeHTTPServer"""))
+    tool["env"].update(FIRST_START=str(first), ORRERY_TEST_CDP_TIMEOUT="5")
+    started = _run(tool, "start")
+    assert started.returncode == 0, started.stderr
+    pid, port, profile = json.loads(first.read_text())
+    assert _url(started) != port
+    assert not Path(profile).exists()
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
 def test_start_accepts_delayed_cdp_with_an_override(tool):
     tool["env"].update(FAKE_CHROME_DELAY="0.3", ORRERY_TEST_CDP_TIMEOUT="2")
     started = _run(tool, "start")

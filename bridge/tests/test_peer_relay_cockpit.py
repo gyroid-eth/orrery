@@ -5,12 +5,11 @@ import asyncio
 import base64
 import json
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
+from contextlib import ExitStack, closing
 from pathlib import Path
 
 import pytest
@@ -21,17 +20,11 @@ if str(BRIDGE) not in sys.path:
 if str(BRIDGE.parent) not in sys.path:
     sys.path.insert(0, str(BRIDGE.parent))
 
-from tools.browser_startup import chrome_command, find_chrome
+from tools.browser_startup import chrome_command, chrome_page, find_chrome
 from cdp_client import _MiniCDP
 
 NODE = shutil.which("node")
 CHROMIUM = find_chrome()
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
 
 
 def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatch):
@@ -771,31 +764,15 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
     assert ready_event.wait(timeout=10)
     base_url = f"http://127.0.0.1:{loop_holder['backend_port']}"
 
-    cdp_port = _free_port()
-    user_dir = tempfile.mkdtemp(prefix="orrery-peer-relay-chrome-")
-    proc = subprocess.Popen(
-        chrome_command(CHROMIUM, user_dir, cdp_port, window_size="1280,820"),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    ws_url = None
-    deadline = time.time() + 15
-    while time.time() < deadline:
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json", timeout=1) as resp:
-                targets = json.loads(resp.read().decode("utf-8"))
-                page = next((item for item in targets if item.get("type") == "page" and item.get("webSocketDebuggerUrl")), None)
-                if page:
-                    ws_url = page["webSocketDebuggerUrl"]
-                    break
-        except Exception:
-            time.sleep(0.15)
-    assert ws_url
-
-    cdp = _MiniCDP(ws_url)
-    cdp.call("Page.enable")
-    cdp.call("Runtime.enable")
-    try:
+    with ExitStack() as stack:
+        stack.callback(t.join, timeout=5)
+        stack.callback(loop_holder["loop"].call_soon_threadsafe, loop_holder["loop"].stop)
+        user_dir = stack.enter_context(tempfile.TemporaryDirectory(prefix="orrery-peer-relay-chrome-"))
+        command = chrome_command(CHROMIUM, user_dir, 0, window_size="1280,820")
+        page = stack.enter_context(chrome_page(command, user_dir, 0, max_timeout=15))
+        cdp = stack.enter_context(closing(_MiniCDP(page["webSocketDebuggerUrl"])))
+        cdp.call("Page.enable")
+        cdp.call("Runtime.enable")
         cdp.call("Page.navigate", url=f"{base_url}/cockpit.html?peer_preview=1")
         deadline = time.time() + 15
         while time.time() < deadline:
@@ -1041,16 +1018,6 @@ def test_cockpit_e2e_remote_tab_reader_terminal_commit_steer_attachments_and_off
         assert offline_res["noticeHidden"] is False
         assert "unavailable" in offline_res["noticeText"].lower()
         assert offline_res["badge"] == "offline"
-    finally:
-        cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        loop_holder["loop"].call_soon_threadsafe(loop_holder["loop"].stop)
-        t.join(timeout=5)
-        shutil.rmtree(user_dir, ignore_errors=True)
 
 
 def test_peer_relay_spawn_allowlist_and_timeout():
