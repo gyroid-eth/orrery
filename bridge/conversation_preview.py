@@ -49,6 +49,8 @@ MAX_IMAGE_PIXELS=16_000_000
 MAX_IMAGE=8*1024*1024
 MAX_GIF_FRAMES=300
 MAX_GIF_PIXELS=64_000_000
+# Decoding costs far less than scaling and encoding. Longer GIFs skip frames.
+MAX_GIF_DECODE_PIXELS=256_000_000
 VIDEO_EXT={ext for ext,mime in MEDIA_MIME.items() if mime.startswith('video/')}
 READER_MEDIA=IMAGE_EXT | VIDEO_EXT
 MAX_VIDEO=512*1024*1024
@@ -149,7 +151,7 @@ def gif_frame_count(data,max_pixels):
             count+=1
             has_delay=has_delay or delay>0
             delay=0
-            if count>MAX_GIF_FRAMES or (count>1 and count*area>MAX_GIF_PIXELS):
+            if count>MAX_GIF_FRAMES or (count>1 and (area>MAX_GIF_PIXELS//2 or count*area>MAX_GIF_DECODE_PIXELS)):
                 raise PreviewUnavailable('preview_too_large')
             pos+=9+palette_size(packed)
             if pos>=len(data) or not 2<=data[pos]<=8:raise PreviewUnavailable(invalid)
@@ -340,6 +342,19 @@ def attachment_trailer(text,cwd,uploads=None):
         if not attachment or attachment['kind']!=marker[1]:break
         attachments.append(attachment);remaining=remaining[:marker.start()]
     return (remaining,attachments[::-1]) if attachments else (text,[])
+
+
+def halve_frames(frames, durations):
+    """Drop every other frame and keep the length of the animation."""
+    return frames[::2],[min(65535,sum(durations[at:at+2])) for at in range(0,len(durations),2)]
+
+
+def shared_palette(frames):
+    """One palette for the whole animation: a quarter of the RGBA bytes."""
+    sheet=Image.new('RGB',(160,100*len(frames)))
+    for at,frame in enumerate(frames):sheet.paste(frame.resize((160,100),Image.Resampling.NEAREST),(0,100*at))
+    palette=sheet.quantize(256)
+    return [frame.convert('RGB').quantize(palette=palette,dither=Image.Dither.NONE) for frame in frames]
 
 
 def resize_to_pixels(image, limit):
@@ -1103,8 +1118,10 @@ class ReferenceStore:
     def animation(self,image,mobile,count):
         """Rebuild composited GIF frames as PNG for the existing phone relay."""
         limit=MOBILE_IMAGE_BYTES if mobile else MAX_IMAGE
+        # Above the pixel limit, scale and keep only every step-th frame.
+        step=-(-count*image.width*image.height//MAX_GIF_PIXELS)
         # Bound all retained RGBA frames together before Pillow copies them.
-        budget=MAX_IMAGE_PIXELS//count
+        budget=MAX_IMAGE_PIXELS//-(-count//step)
         frames=[];durations=[]
         loop=image.info.get('loop')
         width,height=image.size
@@ -1112,20 +1129,33 @@ class ReferenceStore:
             image.seek(index)
             if image.size!=(width,height):raise PreviewUnavailable('preview_type_denied')
             image.load()
+            duration=min(65535,image.info.get('duration',100))
+            if index%step:
+                durations[-1]=min(65535,durations[-1]+duration)
+                continue
             frame=image.convert('RGBA')
             frame.info.clear()
             frames.append(resize_to_pixels(frame,budget))
             del frame
-            durations.append(min(65535,image.info.get('duration',100)))
+            durations.append(duration)
         image.close()
-        # Retry once with room for RGBA, row filters and per-frame chunks.
-        for attempt in range(2):
-            if attempt:
-                frames=[resize_to_pixels(frame,limit//(6*count)) for frame in frames]
+        # Keep a readable size: first fewer colors, then half the frames. The last
+        # retry has room for RGBA, row filters and per-frame chunks.
+        attempts=['rgba','shrink']
+        if all(frame.getextrema()[3][0]==255 for frame in frames):
+            attempts=['rgba']*(step==1)+['palette']+['halve']*(len(frames)>8)+['shrink']
+        size=0
+        for attempt in attempts:
+            # Skip a retry that cannot save enough.
+            if size>limit*{'palette':8,'halve':2}.get(attempt,size):continue
+            if attempt=='halve':frames,durations=halve_frames(frames,durations)
+            if attempt=='shrink':frames=[resize_to_pixels(frame,limit//(6*len(frames))) for frame in frames]
+            shown=shared_palette(frames) if attempt in ('palette','halve') else frames
             output=io.BytesIO()
-            frames[0].save(output,format='PNG',save_all=True,append_images=frames[1:],
+            shown[0].save(output,format='PNG',save_all=True,append_images=shown[1:],
                            duration=durations,loop=1 if loop is None else loop+1 if loop else 0)
-            if output.tell()<=limit:break
+            size=output.tell()
+            if size<=limit:break
         else:raise PreviewUnavailable('preview_too_large')
         return dict(kind='image',mime='image/png',data=base64.b64encode(output.getvalue()).decode('ascii'),
                     width=frames[0].width,height=frames[0].height)
