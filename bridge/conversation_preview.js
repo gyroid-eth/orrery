@@ -493,7 +493,7 @@
         reply.addEventListener('pointerdown',event=>event.preventDefault());
         actions.insertBefore(reply,closeButton);
       }
-      const notice=create('div','conversation-preview-notice',ref.path||ref.media||ref.note?'':ref.input_image?'Recorded input image':'Current file · may differ from the recorded edit');
+      const notice=create('div','conversation-preview-notice',ref.sticker??(ref.path||ref.media||ref.note?'':ref.input_image?'Recorded input image':'Current file · may differ from the recorded edit'));
       const body=create('div','conversation-preview-content','Loading preview…');body.tabIndex=0;
       host.replaceChildren(head,notice,body);closeButton.focus();
       function addReveal(){

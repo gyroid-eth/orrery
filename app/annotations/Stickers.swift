@@ -136,6 +136,7 @@ final class StickerStack: NSObject {
     var end: (() -> Void)?
     var openReader: (String?,Note) -> Bool = StickerLink.open
     var askVault: (String,Bool,@escaping (String)->Void) -> Void = { StickerReplies.note($0,open:$1,completion:$2) }
+    var askAttachment: (Note,Bool,@escaping StickerReplies.Completion) -> Void = { StickerReplies.attachment($0,open:$1,completion:$2) }
     var revealFile: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     private(set) var selected: String?
     private var models = [String:StickerCard]()
@@ -302,6 +303,10 @@ final class StickerStack: NSObject {
             view.addSubview(close)
             for action in model.actions { view.addSubview(action) }
             model.actions[0].invoke = { [weak self] in self?.open(item) }
+            if let attachment = model.attachment {
+                attachment.invoke = { [weak self] in self?.attachment(item,open:true) }
+                view.addSubview(attachment)
+            }
             if let path = item.file {
                 model.actions[1].invoke = { [weak self] in self?.reveal(path, item:item) }
                 if let vault = model.vault {
@@ -352,7 +357,7 @@ final class StickerStack: NSObject {
             view.toolTip = mask.text(model.forwarded ? "Sender and provider reported by " + (senders[item.id] ?? "Peer Mail") :
                 "Drag up or down to reorder, sideways to separate. Drop near a card to snap.")
             view.needsDisplay = true
-            for action in model.actions + [model.vault].compactMap({ $0 }) {
+            for action in model.actions + [model.vault,model.attachment].compactMap({ $0 }) {
                 action.refreshHint()
                 action.setAccessibilityLabel(mask.text(action.title))
                 action.needsDisplay = true
@@ -594,6 +599,24 @@ final class StickerStack: NSObject {
         }
     }
 
+    private func attachment(_ item:Note, open:Bool) {
+        let id = item.id
+        if open { (cards[id]?.contentView as? StickerView)?.subtitle = "Opening…" }
+        askAttachment(item,open) { [weak self] answer in
+            guard let self, let model = self.models[id] else { return }
+            let status = answer["status"]
+            if open {
+                (self.cards[id]?.contentView as? StickerView)?.subtitle =
+                    status == "opened" ? model.sender : answer["reason"] ?? "Couldn’t open the file"
+                self.report?(["status":status == "opened" ? "attachment_opened" : "attachment_unavailable","id":id])
+                return
+            }
+            // When the other computer cannot be asked, its notice still tells of a file. A press then says why.
+            let told = ["［添付はスマホの付箋","[Open the attachment in phone stickers"].contains { item.detail?.contains($0) == true }
+            model.offer(status == "here" ? answer["name"] : status == "offline" && told ? "Attachment" : nil)
+        }
+    }
+
     private func installEditor(_ id:String, _ model:StickerCard) {
         if model.reply == nil, (!model.forwarded || model.peerEditor), let replies = channels[id], let view = cards[id]?.contentView {
             let frame = NSRect(x:18,y:model.replyY,width:width-36,height:StickerReply.minimum)
@@ -624,6 +647,7 @@ final class StickerStack: NSObject {
             installEditor(id,model)
             model.reply?.retry()
             if model.vault != nil, let path = items.first(where:{ $0.id == id })?.file { vault(path,id,open:false) }
+            if model.attachment != nil, let item = items.first(where:{ $0.id == id }) { attachment(item,open:false) }
             model.actions[0].setReaderAvailable(StickerLink.receiver() != nil, relay:model.forwarded, peer:senders[id] == nil)
         }
         let changed = [old,next].compactMap { $0 }
@@ -638,6 +662,7 @@ final class StickerStack: NSObject {
             }
             for action in card.actions { action.isHidden = true }
             card.vault?.isHidden = true
+            card.attachment?.isHidden = true
         }
         report?(["status":next == nil ? "collapsed" : "expanded","id":id])
         guard header.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {

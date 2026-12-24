@@ -335,6 +335,7 @@ PEER_RELAY_GET_TAILS = frozenset({
     "view/message",
     "view/history",
     "view/conversation",
+    "view/stickers",
     "view/conversation/preview",
     "view/conversation/document-media",
     "view/conversation/diff",

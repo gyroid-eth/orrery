@@ -59,6 +59,14 @@ fn request(bytes: &[u8]) -> Option<(String, Value)> {
         }
         return Some((format!("sticker-ack-{nonce}"), v));
     }
+    // Asks for the file of a sticker from another computer, or opens it in the cockpit.
+    if let Some(raw) = v.get("attachment") {
+        v["open"].as_bool()?;
+        super::sticker_model::parse_sync(raw.as_str()?)?;
+        return (v.as_object()?.len() == 3
+            && super::sticker_model::valid_peer_sender(v.get("peerSender")?.as_str()?))
+            .then(|| (format!("sticker-ack-{nonce}"), v));
+    }
     if let Some(peer) = v.get("peerSender") {
         let id = v.get("requestId")?.as_str()?.strip_prefix('s')?;
         if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit())
@@ -363,6 +371,11 @@ mod tests {
         assert!(!valid(&note));
         note["note"] = "obsidian://open.md".into();
         assert!(!valid(&note));
+        let mut file = serde_json::json!({"nonce":data["nonce"],"peerSender":"Agent@lab","open":true,
+            "attachment":r#"{"key":{"origin_instance":"lab","sender_id":7,"request_id":"one"},"revision":3}"#});
+        assert!(valid(&file));
+        file["path"] = "/tmp/example".into();
+        assert!(!valid(&file));
         assert!(valid(&data));
         data["files"] = serde_json::json!([{"path":"/tmp/a b","sourceVersion":"1:2:3:4:5"}]);
         data["pin"] = "key".into();

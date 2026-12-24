@@ -747,6 +747,36 @@ struct Tests {
                   "the words must take the place of the missing paperclip")
         try check(peerCard.replyY-peerCard.actions[0].frame.maxY == 10,"the reply touches the Reader button")
         try check(editor.peerRequest == verified.id && editor.peerQuestion == verified.text,"missing peer probe")
+        try check(peerCard.attachment == nil,"a card without a ledger key cannot have a file to open")
+        var shared = items[1]
+        shared.id = "s" + String(repeating:"b",count:32)
+        shared.detail = "［添付はスマホの付箋でも開けます］ 見本です。"
+        shared.sync = StickerSync(key:.init(origin_instance:"lab",sender_id:7,request_id:"one"),revision:3)
+        var asked = [Bool](), answer = ["status":"none"]
+        peerStack.askAttachment = { note,open,done in
+            precondition(note.id == shared.id)
+            asked.append(open)
+            done(open ? ["status":"failed","reason":"Computer offline"] : answer)
+        }
+        try peerStack.prepend([shared],agent:nil,checked:shared.sync)
+        let sharedView = peerStack.cards[shared.id]!.contentView as! StickerView
+        let sharedCard = sharedView.card!, fileAction = sharedCard.attachment!
+        func reopen(_ next:[String:String]) {
+            if peerStack.selected == shared.id { sharedView.onClick?() }
+            answer = next
+            sharedView.onClick?()
+            peerStack.stopTransition()
+        }
+        reopen(["status":"none"])
+        try check(fileAction.isHidden,"a button without a file")
+        reopen(["status":"offline"])
+        try check(!fileAction.isHidden && fileAction.title == "Attachment  ↗","an unreachable computer must not hide the file")
+        reopen(["status":"here","name":"図 1.png"])
+        try check(!fileAction.isHidden && fileAction.title == "図 1.png  ↗" && !asked.contains(true) &&
+                  fileAction.frame.minY == sharedCard.actions[0].frame.minY &&
+                  fileAction.frame.minX > sharedCard.actions[0].frame.maxX,"the file sits beside Reader and waits for a press")
+        fileAction.invoke?()
+        try check(asked.last == true && sharedView.subtitle == "Computer offline","a failure must say why")
         editor.send("?",text:"Yes",files:[["path":"sample"]]) { status in
             precondition(status == "invalid")
         }

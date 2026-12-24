@@ -432,7 +432,7 @@ final class StickerCard {
             detail = shorter.text
             detailHeight = shorter.height
             replyY += shift
-            for button in actions { button.setFrameOrigin(NSPoint(x:button.frame.minX,y:button.frame.minY+shift)) }
+            for button in actions + [attachment].compactMap({ $0 }) { button.setFrameOrigin(NSPoint(x:button.frame.minX,y:button.frame.minY+shift)) }
         }
     }
     var choices: StickerPick? { forwarded && !peerEditor ? nil : pick }
@@ -452,6 +452,19 @@ final class StickerCard {
     func showVault() {
         vault?.isHidden = !inVault || reveal == 0
         vault?.alphaValue = reveal
+        attachment?.isHidden = !offered || reveal == 0
+        attachment?.alphaValue = reveal
+    }
+    // Beside Reader on a card from another computer. It shows once the cockpit finds a file.
+    let attachment: StickerAction?
+    private var offered = false
+    func offer(_ name:String?) {
+        guard let attachment else { return }
+        offered = name != nil
+        if let name { attachment.title = name + "  ↗" }
+        attachment.setAccessibilityLabel(StickerMask.shared.text(attachment.title))
+        attachment.needsDisplay = true
+        showVault()
     }
     var reply: StickerReply?
     var expanded = false
@@ -551,6 +564,10 @@ final class StickerCard {
         replyY = rowY + (forwarded || note.file != nil ? 42 : 0)
         actions = buttons
         vault = gem
+        attachment = forwarded && note.sync != nil ? StickerAction("Attachment  ↗") : nil
+        attachment?.hint = "Open the file in ORRERY"
+        attachment?.frame = NSRect(x:144,y:rowY,width:width-162,height:32)
+        attachment?.isHidden = true
         for button in buttons { button.isHidden = true }
     }
 

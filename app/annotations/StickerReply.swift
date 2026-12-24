@@ -216,6 +216,14 @@ final class StickerReplies {
         }
     }
 
+    // The file of a sticker from another computer. The cockpit finds its name, or shows it there.
+    static func attachment(_ note:Note, open:Bool, completion:@escaping Completion) {
+        guard let path = StickerLink.receiver(), let peer = note.forwardedFrom, let sync = note.sync,
+              let raw = try? JSONEncoder().encode(sync) else { completion(["status":"none"]); return }
+        exchangeRequest((path as NSString).deletingPathExtension + ".reply",
+                        ["attachment":String(decoding:raw,as:UTF8.self),"peerSender":peer,"open":open],completion)
+    }
+
     private static func request(_ path:String, _ data:Data, seconds:Int = 32,
                                 trace:(tag:String,action:String)? = nil) -> [String:String] {
         let started = DispatchTime.now().uptimeNanoseconds

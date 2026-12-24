@@ -7945,6 +7945,7 @@ if(soloSession){
       let result={status:'unknown'};
       try{
         if(Object.hasOwn(request,'sync'))result={status:await stickerSync(request.action,request.sync,request.operation_id)};
+        else if(Object.hasOwn(request,'attachment'))result=await peerStickerFile(request);
         else if(Object.hasOwn(request,'note'))result={status:await OrreryVaultNotes.sticker(request.note,request.open)};
         else result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);
       }catch{}
@@ -18221,6 +18222,42 @@ async function sendPeerSticker(record,text,files){
     return 'refused';
   }finally{record.sending=false;}
 }
+// The file of a sticker from another computer, by the route that phone stickers use. Its name is
+// read when the card opens, its content only on a press. An answered sticker opens nothing.
+const STICKER_FILE_REASONS={peer_relay_unavailable:'Computer offline',mobile_relay_unavailable:'Phone access is off there',
+  preview_not_found:'File not found',preview_too_large:'File too large',preview_text_too_large:'File too large',
+  preview_type_denied:'Can’t preview this file type',preview_not_text:'Can’t preview this file type',
+  preview_expired:'No longer available'};
+async function peerStickerFile({attachment,peerSender,open}){
+  const [name,label]=peerSender.split('@'),revision=/"revision":([0-9]{1,18})\b/.exec(attachment)?.[1];
+  const origin=/"origin_instance":"([A-Za-z0-9_-]+)"/.exec(attachment)?.[1];
+  const none=code=>({status:open?'failed':'none',reason:STICKER_FILE_REASONS[code]||'Couldn’t open the file'});
+  if(!label||!revision||!origin)return none();
+  const get=async(path,wait)=>{
+    const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(label.toLowerCase())+'/view/'+path,
+      {cache:'no-store',signal:AbortSignal.timeout(wait)});
+    return {...await response.json(),found:response.ok};
+  };
+  try{
+    const page=await get('stickers?before='+(BigInt(revision)+1n),9000);
+    if(!page.found){
+      const away=['peer_relay_unavailable','mobile_relay_unavailable'].includes(page.error);
+      return away&&!open?{status:'offline'}:none(page.error);
+    }
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(origin));
+    const instance=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('').slice(0,32);
+    const file=page.items?.find(row=>row.origin_instance===instance&&row.name===name)?.file;
+    if(typeof file?.label!=='string'||!file.ref)return none('preview_expired');
+    if(!open)return {status:'here',name:file.label};
+    const data=await get('conversation/preview?'+new URLSearchParams({name,ref:file.ref}),19000);
+    if(data.ok!==true)return none(data.error);
+    if(!['image','text'].includes(data.kind))return none('preview_type_denied'); // As on the phone.
+    if(data.kind==='image')data.mime||='image/png';
+    await openStickerFilePreview(file.label,data);
+    await showPeerReaderWindow();
+    return {status:'opened'};
+  }catch{return open?none('peer_relay_unavailable'):{status:'offline'};}
+}
 async function macPeerStickerReply(p){
   const record=stickerRecords.get(p.requestId);
   if(!record?.verifiedPeer||!record.peerSender||record.peerSender!==p.peerSender||
@@ -20006,13 +20043,9 @@ function loadCockpitMarkdown(){
     loadCockpitAsset('script','src','conversation_document_quote.js'),
     loadCockpitAsset('script','src','conversation_document.js')]);
 }
-const openMailFilePreview=(()=>{
+const {openMailFilePreview,openStickerFilePreview}=(()=>{
   let viewer=null,panel=null,returnFocus=null;
-  return async (path,{signal,isCurrent,opener})=>{
-    await loadCockpitMarkdown();
-    if(!isCurrent())return;
-    const source=new OrreryConversationSource.Source();
-    const data=await source.mailPathPreview(path,{signal});
+  async function show(ref,data,{source,signal,isCurrent=()=>true,opener=null}){
     await loadCockpitAsset('script','src','conversation_preview.js');
     if(!isCurrent())return;
     if(!viewer){
@@ -20029,9 +20062,22 @@ const openMailFilePreview=(()=>{
     if(viewer.selected)viewer.close();
     returnFocus=opener;panel.hidden=false;viewer.setVisible(true);
     const abort=()=>viewer.close();
-    signal.addEventListener('abort',abort,{once:true});
-    try{await viewer.open({path,label:data.label||path.split('/').pop()},{saved:{data}});}
-    finally{signal.removeEventListener('abort',abort);}
+    signal?.addEventListener('abort',abort,{once:true});
+    try{await viewer.open(ref,{saved:{data}});}
+    finally{signal?.removeEventListener('abort',abort);}
+  }
+  return {
+    async openMailFilePreview(path,options){
+      await loadCockpitMarkdown();
+      if(!options.isCurrent())return;
+      const source=new OrreryConversationSource.Source();
+      const data=await source.mailPathPreview(path,{signal:options.signal});
+      await show({path,label:data.label||path.split('/').pop()},data,{...options,source});
+    },
+    async openStickerFilePreview(label,data){
+      await loadCockpitMarkdown();
+      await show({sticker:data.truncated?'Showing the start of the file.':'',label},data,{source:new OrreryConversationSource.Source()});
+    },
   };
 })();
 </script>
