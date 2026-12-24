@@ -324,7 +324,8 @@ class SessionActions:
                     ):
                         raise Refused("The stopped terminal changed", stage="wait")
                     return row
-            elif row is None or row.get("running") is False and row.get("category") != "finished":
+            # An idle row is a terminal that still closes after its agent was retired.
+            elif row is None or row.get("running") is False and row.get("category") not in {"finished", "idle"}:
                 return row
             await asyncio.sleep(min(WAIT_STEP, max(0, deadline - time.monotonic())))
         raise Refused(STOP_UNCONFIRMED, stage="wait", pending=True)

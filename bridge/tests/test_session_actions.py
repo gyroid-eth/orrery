@@ -53,6 +53,24 @@ def test_legacy_exit_polls_live_and_confirms_finished_in_full_roster(monkeypatch
     asyncio.run(run())
 
 
+def test_exit_is_confirmed_only_after_the_terminal_closes(monkeypatch):
+    """Telemetry shows a retired agent as an idle terminal until its clean-up ends."""
+    monkeypatch.setattr("session_actions.WAIT_STEP", 0)
+    async def run():
+        original = roster_row(running=True)
+        closing = {**original, "running": False, "category": "idle", "session_action_revision": None}
+        retired = {**closing, "category": "retired"}
+        for live in ([closing], []):  # Whether or not the live roster still has it.
+            reads = []
+            async def dashboard(path, payload=None, *, timeout):
+                reads.append(path)
+                if path.endswith("?scope=live"):
+                    return {"scope": "live", "agents": live if len(reads) < 6 else []}
+                return {"agents": [closing if len(reads) < 6 else retired]}
+            assert await SessionActions(dashboard)._wait_stopped(original, {}, False) == retired
+    asyncio.run(run())
+
+
 def slow_roster(calls, *, running=True, everyone=False):
     """Telemetry where a read of the whole roster never answers in time, and one agent's row does."""
     async def dashboard(path, payload=None, *, timeout):
