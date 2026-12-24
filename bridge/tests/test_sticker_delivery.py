@@ -1083,9 +1083,10 @@ const showToast=text=>toasts.push(text);
 let now=0,tries=0,failures=0,code='';
 Date.now=()=>now;
 globalThis.setTimeout=(fn,ms)=>{now+=ms;queueMicrotask(fn);};
-AbortSignal.timeout=ms=>{assert.ok(ms<30000);return 'signal';};
+const limit={aborted:false};
+AbortSignal.timeout=ms=>{assert.ok(ms<30000);return limit;};
 async function acquireRemoteTerminalSession(tab,steer,signal,options){
-  tries++;assert.equal(signal,'signal');assert.equal(options.signedAgentId,3);
+  tries++;assert.equal(signal,limit);assert.equal(options.signedAgentId,3);
   if(failures-->0)throw Object.assign(Error('relay'),{code});
   return {mode:'mobile_input',epoch:'epoch',revision:'first'};
 }
@@ -1112,6 +1113,11 @@ const pin=()=>{now=tries=0;return awaitPeerStickerPin(record);};
   failures=1;code='input_disabled';assert.equal(await pin(),null);assert.equal(tries,1);
   assert.match(toasts.at(-1),/input is off/);
   assert.equal(toasts.length,3);
+  // A computer without Phone access is retried, then named as the cause.
+  failures=99;code='mobile_relay_unavailable';assert.equal(await pin(),null);assert.ok(tries>1);
+  assert.equal(toasts.pop(),'Replies need Phone access on the sending computer. Answer in Reader.');
+  // Only once per computer.
+  failures=99;assert.equal(await pin(),null);assert.equal(toasts.length,3);
   // A closed card stops the retries without a message.
   stickerRecords.clear();failures=9;code='';assert.equal(await pin(),null);assert.equal(tries,1);
   assert.equal(toasts.length,3);

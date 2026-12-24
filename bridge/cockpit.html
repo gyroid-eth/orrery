@@ -18050,22 +18050,27 @@ async function peerStickerPin(sender,senderId,origin,signal=undefined){
 }
 // The roster or relay is often briefly behind when a sticker arrives. The Mac
 // app waits 30 seconds for this answer and never asks again, so stop before that.
-const PEER_STICKER_PIN_MS=24000,PEER_STICKER_PIN_GAP_MS=1500;
+const PEER_STICKER_PIN_MS=24000,PEER_STICKER_PIN_GAP_MS=1500,peerStickerNoAccess=new Set();
 async function awaitPeerStickerPin(record){
   if(!(record.senderId>0))return null;
   const signal=AbortSignal.timeout(PEER_STICKER_PIN_MS),until=Date.now()+PEER_STICKER_PIN_MS;
-  let disabled=false;
+  let reason='';
   do{
     try{
       const route=await peerStickerPin(record.peerSender,record.senderId,record.syncOrigin,signal);
       if(route)return {identity:route.identity,pin:route.pin};
+      reason='';
     }catch(error){
-      if(error?.code==='input_disabled'){disabled=true;break;}
+      if(!signal.aborted)reason=error?.code; // Keep the cause when time runs out.
+      if(reason==='input_disabled')break;
     }
     await new Promise(resolve=>setTimeout(resolve,PEER_STICKER_PIN_GAP_MS));
     if(stickerRecords.get(record.requestId)!==record)return null; // The card is gone.
   }while(Date.now()<until);
-  showToast((disabled?'Terminal input is off on the sending computer.':'The sticker’s sender could not be verified.')+
+  const peer=record.peerSender.split('@')[1],noAccess=reason==='mobile_relay_unavailable';
+  if(noAccess&&peerStickerNoAccess.size===peerStickerNoAccess.add(peer).size)return null; // Say it once per computer.
+  showToast(noAccess?'Replies need Phone access on the sending computer. Answer in Reader.':
+    (reason==='input_disabled'?'Terminal input is off on the sending computer.':'The sticker’s sender could not be verified.')+
     ' Answer in Reader or phone stickers.',true,8000);
   return null;
 }
