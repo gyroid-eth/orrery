@@ -1,0 +1,36 @@
+<!-- build.sh sets the version, and the app's real name (APP_ID) in place of this package. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="orrery.app">
+  <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="34"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE"/>
+  <uses-feature android:name="android.hardware.camera" android:required="false"/>
+  <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+  <queries>
+    <package android:name="com.tailscale.ipn"/>
+    <package android:name="com.google.android.gms"/>
+  </queries>
+  <application android:label="ORRERY" android:icon="@mipmap/icon" android:allowBackup="false"
+      android:theme="@style/App">
+    <activity android:name=".Main" android:exported="true" android:launchMode="singleTask"
+        android:windowSoftInputMode="adjustResize"
+        android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+    <service android:name=".Talk" android:exported="false" android:foregroundServiceType="microphone"/>
+    <!-- Only Google Play services holds this permission. -->
+    <receiver android:name=".Push" android:exported="true" android:permission="com.google.android.c2dm.permission.SEND">
+      <intent-filter><action android:name="com.google.android.c2dm.intent.RECEIVE"/></intent-filter>
+    </receiver>
+  </application>
+</manifest>
