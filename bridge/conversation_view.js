@@ -803,6 +803,9 @@
     // A send can end with an added space that the agent's record may keep.
     const lineText=text=>text.replace(/\r\n?/g,'\n').replace(/ +(\n|$)/g,'$1');
     const distinctPlain=body=>body.replace(/\s/gu,'').length>=8;
+    // A send held in the terminal's queue waits for the turn to end, however
+    // long that takes. Antigravity then records everything it held as one text.
+    const waitsInQueue=item=>Boolean(item.queueAction||item.queueHint);
     function coalescingText(event){
       if(event.role!=='user'||event.kind!=='text'||event.truncated||event.queued_notice||event.mail?.length
           ||event.input_image_count||event.input_images||event.references?.length)return '';
@@ -819,7 +822,7 @@
       for(let next=index;next<submissions.length;next++){
         const item=submissions[next],body=receiptBody(item);
         if(!accepts(item)||item.at<=previousAt||!body.trim()||body.startsWith('Reference: ')
-            ||plain&&!distinctPlain(body))return [];
+            ||plain&&!waitsInQueue(item)&&!distinctPlain(body))return [];
         group.push(item);
         if(remaining===body)return group;
         if(!remaining.startsWith(body+'\n'))return [];
@@ -840,14 +843,14 @@
       for(const [index,first] of submissions.entries()){
         if(!plausible.has(first))continue;
         const raw=receiptBody(first);
-        if(!raw||!record&&(raw.startsWith('Reference: ')||!distinctPlain(raw)))continue;
+        if(!raw||!record&&(raw.startsWith('Reference: ')||!waitsInQueue(first)&&!distinctPlain(raw)))continue;
         const sent=parse?.(raw);
         if(record&&!sameReference(sent,record))continue;
         const prefix=record?sent.reply:raw,text=record?record.reply:body;
         if(!text.startsWith(prefix+'\n'))continue;
         // A coalesced record can keep the first send's timestamp.
         const tail=matchingReceiptTail(index+1,text.slice(prefix.length+1),
-          item=>canJoin(item)&&item.at-first.at<=COALESCING_MS,{plain:!record,previousAt:first.at});
+          item=>canJoin(item)&&(waitsInQueue(item)||item.at-first.at<=COALESCING_MS),{plain:!record,previousAt:first.at});
         if(!tail.length)continue;
         if(match.length)return [];
         match=[first,...tail];
@@ -1057,7 +1060,7 @@
         }
         const isRecent=item=>(ts>=item.at||coarseSameSecond(item))&&ts-item.at<=COALESCING_MS;
         const matched=appended.length?appended:candidates.length?[candidates[0]]:
-          coalescedSubmissions(body,eligible,isRecent,item=>unseen(item)&&(ts>=item.at||sequence>=item.nextRead));
+          coalescedSubmissions(body,eligible,item=>waitsInQueue(item)||isRecent(item),item=>unseen(item)&&(ts>=item.at||sequence>=item.nextRead));
         if(matched.length){
           const receipt=matched[0];
           let record=rawRows().find(row=>row.dataset.eventId===event.id||

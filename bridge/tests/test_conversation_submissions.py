@@ -115,6 +115,23 @@ def test_queued_turn_keeps_receipt_until_exact_new_user_record(cockpit,provider)
     assert js("packets.filter(p=>p.type==='submit-prompt').map(p=>p.paneId)")==['%901']
 
 
+@pytest.mark.parametrize('second',['Then run every check again','はい','Then run every check again\nand send me the result'],
+                         ids=['line','short','two-lines'])
+def test_messages_queued_in_one_turn_share_the_record_antigravity_joins_them_in(cockpit,second):
+    js,wait,_=prepare(cockpit,'antigravity')
+    js("Object.assign(currentAgents[0],{program:'agy',running:true,act_state:'work'})")
+    first='Look at the failing check first'
+    for number,text in enumerate((first,second),1):
+        js(f"clock+=11000;promptInput.value={json.dumps(text)};void sendPrompt()")
+        wait(f"receipts.length==={number}&&!promptBusy")
+    assert js("receipts.map(receipt=>Boolean(receipt.queueAction||receipt.queueHint))")==[True,True]
+    # The turn ends 44 seconds after the second message.
+    js(f"clock+=44000;newRecord={{...newRecord,text:{json.dumps(first+chr(10)+second)},ts:new Date(clock).toISOString()}};"
+       "turnDone=true;conversationView.refresh()")
+    wait("reader.querySelector('[data-event-id=new]')!==null")
+    assert js("reader.querySelectorAll('.conversation-submission').length")==0
+
+
 def test_split_receipt_stays_on_sent_pane_when_focus_moves(cockpit):
     js,wait,client=prepare(cockpit,split=True)
     js("promptInput.value=sentText;sendPrompt();document.querySelector('.split-cell[data-session=OtherFixture] .split-history-toggle').click()")
