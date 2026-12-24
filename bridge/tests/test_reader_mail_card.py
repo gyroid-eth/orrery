@@ -301,3 +301,18 @@ def test_a_truncated_fetched_body_keeps_a_short_reminder(cockpit, body, truncate
     wait("mailReader.querySelector('.conversation-mail-notice').textContent.includes('Body shortened')")
     assert js("mailReader.querySelector('.conversation-mail-notice').hidden") is False
     assert js("mailReader.querySelector('.conversation-mail-text').textContent.length") == len(expected)
+
+
+def test_opening_a_card_in_a_narrow_split_does_not_cut_the_sender(cockpit):
+    js, wait, client, _ = prepare(cockpit, width=390, sender='FixtureSenderX')
+    js("currentAgents.push({name:'FixtureSenderX',provider:'openai',program:'codex'});document.dispatchEvent(new Event('oc:agents'))")
+    split_mail(js, wait)
+    wait("mailReader.querySelector('.conversation-mail-sender .conversation-avatar')!==null")
+    cut = "(()=>{const name=mailReader.querySelector('.conversation-mail-sender .conversation-mail-peer-name');return name.scrollWidth-name.clientWidth})()"
+    assert js(cut) == 0
+    js("mailReader.querySelector('summary').click()")
+    wait("mailReader.querySelector('.conversation-mail.is-threaded')!==null")
+    wait_reading_layout(js)
+    assert js(cut) == 0
+    assert js("""(()=>{const right=s=>mailReader.querySelector(s).getBoundingClientRect().right;
+      return right('.conversation-mail-sender')<=right('.conversation-mail-head')+.5})()""")

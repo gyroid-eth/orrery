@@ -291,7 +291,7 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-mail[open].is-threaded .conversation-mail-subject-row{margin-left:var(--mail-thread-inset)}
 .conversation-mail[open].is-threaded .conversation-mail-content{padding-left:var(--mail-thread-inset)}
 .conversation-mail[open].is-threaded .conversation-mail-route:not(.is-compact){padding-left:23px}
-.conversation-mail[open].is-threaded .conversation-mail-route:not(.is-compact) .conversation-mail-sender{margin-left:-23px}
+.conversation-mail[open].is-threaded .conversation-mail-route:not(.is-compact) .conversation-mail-sender{margin-left:-23px;max-width:calc(100% + 23px)}
 .conversation-mail+.conversation-mail{margin-top:8px}
 .conversation-mail-summary{cursor:pointer;padding:2px 0 7px;list-style:none}
 .conversation-mail-summary::-webkit-details-marker{display:none}
@@ -321,6 +321,7 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-mail-content{padding:0 0 2px 16px}
 .conversation-mail-notice{margin:0 0 9px;font:calc(var(--conversation-text-size) * 10 / 13)/1.7 var(--mono);color:var(--ink-dim)}
 .conversation-mail-text{margin:0;white-space:pre-wrap;font:calc(var(--conversation-text-size) * 12 / 13)/1.8 var(--mono);overflow-wrap:anywhere;tab-size:2}
+.conversation-mail .conversation-mail-text>:last-child{margin-bottom:0}
 .conversation-jumpable{cursor:pointer;outline-offset:3px}
 .conversation-jumpable:hover{background:rgb(var(--theme-ink-rgb) / .035)}
 
