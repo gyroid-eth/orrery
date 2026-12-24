@@ -487,7 +487,7 @@
   // Everything here is a session key. Only the labels are names.
   function floorState(session){
     const follow=session.follow,target=(session.target?session:session.startupTarget)?.target;
-    const to=follow?(follow.hearing===null?follow.current:follow.marks.get(follow.hearing))?.name??'':target?.session??'';
+    const to=follow?(follow.hearing===null?follow.current:follow.marks.get(follow.hearing)?.lane)?.name??'':target?.session??'';
     const now=session.speech?session.speech.lane?.name??to:'';
     const waiting=follow?[...new Set(follow.replies.map(reply=>reply.lane.name))].filter(name=>name!==now):[];
     const talking=!now&&(follow?follow.hearing!==null:performance.now()-(session.voicedAt??-Infinity)<700);
@@ -1061,26 +1061,28 @@
     showToast(OrreryDemo.mask(lane.name)+' · '+note,true);
   }
 
-  // Nothing said is lost. Unsent words wait in the editor for the person.
-  function keepDraft(name,text){
+  // Nothing said is lost. Unsent words wait in the editor for the person. Like
+  // dictated ones, they stay with the pane they were said at.
+  function keepDraft(name,text,at=name){
     if(!text)return;
     const draft=promptInput.value;
     promptInput.value=draft+(draft&&!/\s$/.test(draft)?' ':'')+text;
     promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+    if(sendNow)promptInput.spokenDraft=(draft&&promptInput.spokenDraft)||{session:at,revision:promptRecipientRevision};
     showToast('Not sent'+(name?' to '+OrreryDemo.mask(name):'')+' · Kept in the editor',true);
   }
 
   // Run before every microphone frame, so the gateway learns of a pane switch
   // ahead of the first sound that follows it.
   function syncLane(session){
-    const follow=session.follow,target=selected(true);
+    const follow=session.follow,target=selected(true),at=activeSession();
     const lane=target&&!target.remote&&recipient(target)?laneFor(session,target):null;
     const choosing=!!promptFiles.choosing;
-    if(lane!==follow.current||choosing!==follow.choosing){
+    if(lane!==follow.current||at!==follow.at||choosing!==follow.choosing){
       // Its words that are still on their way may be about these images.
       if(lane!==follow.current&&follow.current)follow.current.leftImages=promptFiles.entries.length>0;
-      follow.current=lane;follow.choosing=choosing;
-      follow.marks.set(++follow.mark,lane);
+      follow.current=lane;follow.at=at;follow.choosing=choosing;
+      follow.marks.set(++follow.mark,{lane,at});
       if(choosing)follow.asides.add(follow.mark);
       if(follow.marks.size>200)follow.marks.delete(follow.marks.keys().next().value);
       session.ws.send('mark:'+follow.mark);
@@ -1100,11 +1102,13 @@
 
   // Attachments in the editor go with words for the agent in front.
   const inFront=session=>session.talk&&(!session.lane||session.follow.current===session);
+  // A lane has its own pane. Any other conversation is with the pane in front.
+  const paneOf=session=>session.lane?session.name:activeSession();
 
   function followText(session,event){
-    const lane=session.follow.marks.get(event.mark);
+    const {lane,at}=session.follow.marks.get(event.mark)??{};
     if(lane&&valid(lane)&&!promptFiles.choosing&&!session.follow.asides.has(event.mark))void deliver(lane,event.text);
-    else keepDraft(lane?.name,event.text);
+    else keepDraft(lane?.name,event.text,at);
   }
 
   // Delivery states of agents in other panes must not replace the current one.
@@ -1704,13 +1708,14 @@
     if(!session.talk||!box.text)return;
     const text=box.text;
     box.text='';
-    if(session.lane||inFront(session)&&promptFiles.entries.length){keepDraft(session.target.session,text);return;}
+    if(session.lane||inFront(session)&&promptFiles.entries.length){keepDraft(session.target.session,text,paneOf(session));return;}
     if(promptInput.value||readerReply?.hasReference||promptFiles.entries.length||promptFiles.pending){
       pushPromptHistory(text);
       showToast('Unsent speech saved · ↑ recalls it',true);
     }else{
       promptInput.value=text;
       promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+      if(sendNow)promptInput.spokenDraft=voicePlace();
     }
   }
 
@@ -1788,7 +1793,7 @@
           if(session.lane&&!inFront(session)&&session.leftImages||
              entries.length&&(promptInput.value.trim()||readerReply?.hasReference)){
             // The images would go to another agent, or belong to another draft.
-            keepDraft(name,box.text);
+            keepDraft(name,box.text,paneOf(session));
             show(session,'Listening');
             return;
           }
@@ -2082,7 +2087,7 @@
           else if(event.unheard)display('Listening','Could not make that out. Please repeat.');
           else if(event.too_long)dropHeld(session,'Too long'),display('Listening','Too long. Please repeat in shorter phrases.');
           else if(event.text&&session.follow)followText(session,event);
-          else if(event.text&&session.talk&&(promptFiles.choosing||event.mark===ASIDE_MARK))keepDraft(session.target?.session,event.text);
+          else if(event.text&&session.talk&&(promptFiles.choosing||event.mark===ASIDE_MARK))keepDraft(session.target?.session,event.text,paneOf(session));
           else if(event.text)void deliver(session,event.text);
         }
       };

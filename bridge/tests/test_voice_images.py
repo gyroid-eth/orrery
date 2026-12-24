@@ -65,6 +65,18 @@ def test_words_said_while_choosing_stay_in_the_editor(saved):
 
 
 @pytest.mark.parametrize("saved", FOLLOW.values(), ids=FOLLOW)
+def test_words_said_while_choosing_are_not_sent_to_another_agent(saved):
+    images("""
+      emit({tts:'ready',epoch:generation(),marks:true});
+      promptFiles.choosing=true;await talk('Talk nearby');promptFiles.choosing=false;
+      front='SunnyEuler';enter();
+      assert.deepEqual([submitted,promptInput.value,toasts.at(-1)],[[],'Talk nearby','Not sent · Recipient changed']);
+      front='QuietCurie';enter();
+      assert.deepEqual(submitted,[['QuietCurie','Talk nearby']]);
+    """, saved)
+
+
+@pytest.mark.parametrize("saved", FOLLOW.values(), ids=FOLLOW)
 def test_words_wait_for_the_choice_and_for_the_end_of_the_work(saved):
     images("""
       agents.QuietCurie.act_state='work';attach('a.png');
