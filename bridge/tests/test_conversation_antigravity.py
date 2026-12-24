@@ -9,12 +9,14 @@ import pytest
 from PIL import Image
 
 import conversation_history as history
-from conversation_preview import ReferenceStore
+from conversation_preview import PreviewUnavailable, ReferenceStore
+from conversation_readers import agy_tool
 
 
 SID = "12345678-1234-4321-8421-123456789abc"
 STAMP = "2026-10-01T10:00:00Z"
 SHOW_FILES_TRANSCRIPT = Path(__file__).parent / "fixtures/antigravity-show-files.jsonl"
+ENCODED_TRANSCRIPT = SHOW_FILES_TRANSCRIPT.with_name("antigravity-show-files-encoded.jsonl")
 
 
 def step(index, kind, source, content=None, **fields):
@@ -126,6 +128,113 @@ def test_native_mcp_file_chip_uses_only_an_explicit_orrery_call(tmp_path, log, s
             assert result["kind"] == kind
             if kind == "text":
                 assert result["text"] == "# Fixture report\n"
+
+
+def decorated(row):
+    store = ReferenceStore()
+    with history.open_reader(row) as reader:
+        events = reader.read_page()["events"]
+        store.decorate_all(row, reader, events)
+    return store, events
+
+
+def test_json_encoded_arguments_show_the_same_files_and_read_image(tmp_path, log):
+    # Newer interactive records store every argument as JSON text.
+    path, row = log
+    for name in ("draft.png", "comparison.png", "unlisted.png"):
+        Image.new("RGB", (32, 16), "teal").save(tmp_path / name)
+    (tmp_path / "report.md").write_text("# Fixture report\n")
+    path.write_text(ENCODED_TRANSCRIPT.read_text().replace("/fixture", str(tmp_path.resolve())))
+    store, events = decorated(row)
+    read, shown = [event for event in events if event["kind"] == "tool"]
+    assert (read["text"], read["step"]["detail"]) == ("read_file", "draft.png")
+    assert read["step"]["image"]["label"] == "draft.png"
+    assert shown["text"] == "mcp__orrery_mail__show_files"
+    assert shown["step"]["detail"] == "report.md · comparison.png"
+    assert [ref["label"] for ref in shown["references"]] == ["report.md", "comparison.png"]
+    assert [store.read(ref["id"], row)["kind"] for ref in shown["references"]] == ["text", "image"]
+    # A path mentioned only in a result, or in a summary, grants nothing.
+    assert "unlisted" not in json.dumps(events) and "Sensitive" not in json.dumps(events)
+    assert not any(event.get("references") for event in events if event is not shown)
+
+
+def encoded_show(paths, server="orrery-mail", tool="show_files", encode=json.dumps):
+    return dict(name="call_mcp_tool", args=dict(
+        Arguments=encode(dict(paths=paths)), ServerName=encode(server), ToolName=encode(tool)))
+
+
+@pytest.mark.parametrize("change", [
+    "unrelated-server", "other-tool", "twice-encoded", "arguments-list", "arguments-text",
+    "arguments-broken", "paths-text", "server-list", "other-call-name",
+])
+def test_encoded_arguments_keep_the_existing_grant_checks(tmp_path, log, change):
+    path, row = log
+    image = str(tmp_path.resolve() / "private.png")
+    Image.new("RGB", (32, 16), "teal").save(image)
+    call = encoded_show([image])
+    args = call["args"]
+    if change == "unrelated-server": args["ServerName"] = json.dumps("unrelated")
+    elif change == "other-tool": args["ToolName"] = json.dumps("send_message")
+    elif change == "twice-encoded": call = encoded_show([image], encode=lambda v: json.dumps(json.dumps(v)))
+    elif change == "arguments-list": args["Arguments"] = json.dumps([dict(paths=[image])])
+    elif change == "arguments-text": args["Arguments"] = json.dumps(json.dumps(dict(paths=[image])))
+    elif change == "arguments-broken": args["Arguments"] = args["Arguments"][:-1]
+    elif change == "paths-text": args["Arguments"] = json.dumps(dict(paths=json.dumps([image])))
+    elif change == "server-list": args["ServerName"] = json.dumps(["orrery-mail"])
+    else: call["name"] = "run_command"
+    path.write_bytes(line(step(0, "PLANNER_RESPONSE", "MODEL", tool_calls=[call])))
+    _, events = decorated(row)
+    assert len(events) == 1 and not events[0].get("references") and "image" not in events[0].get("step", {})
+
+
+@pytest.mark.parametrize("encode", [lambda value: value, json.dumps], ids=["plain", "encoded"])
+def test_encoded_and_plain_paths_meet_the_same_restrictions(tmp_path, log, encode):
+    path, row = log
+    root = tmp_path.resolve()
+    Image.new("RGB", (32, 16), "teal").save(root / "real.png")
+    (root / "link.png").symlink_to(root / "real.png")
+    (root / "secret.key").write_text("fixture")
+    (root / "sub").mkdir()
+    paths = [str(root / "link.png"), str(root / "secret.key"), f"{root}/sub/../real.png",
+             "real.png", "~/real.png", f"file://{root}/real.png", json.dumps(str(root / "real.png"))]
+    calls = [encoded_show(paths, encode=encode)] + [
+        dict(name="read_file", args=dict(Path=encode(value))) for value in paths[:-1]]
+    path.write_bytes(line(step(0, "PLANNER_RESPONSE", "MODEL", tool_calls=calls)))
+    _, events = decorated(row)
+    assert len(events) == len(calls)
+    assert not any(event.get("references") or event["step"].get("image") for event in events)
+
+
+def test_a_reference_is_rechecked_against_the_encoded_record(tmp_path, log):
+    path, row = log
+    root = tmp_path.resolve()
+    for name in ("first.png", "other.png"):
+        Image.new("RGB", (32, 16), "teal").save(root / name)
+    record = lambda name: line(step(0, "PLANNER_RESPONSE", "MODEL", tool_calls=[encoded_show([str(root / name)])]))
+    path.write_bytes(record("first.png"))
+    store, events = decorated(row)
+    ref = events[0]["references"][0]["id"]
+    assert store.read(ref, row)["kind"] == "image"
+    path.write_bytes(record("other.png"))
+    with pytest.raises(PreviewUnavailable):
+        store.read(ref, row)
+
+
+@pytest.mark.parametrize("command", ["123", "true", "null", '"/fixture/tool" --flag', '"quoted"', '{"a": 1}'])
+def test_command_text_is_never_reinterpreted(command):
+    args = dict(CommandLine=command)
+    assert agy_tool(dict(name="run_command", args=args)) == ("run_command", dict(CommandLine=command))
+
+
+@pytest.mark.parametrize("value", ["123", "true", "/fixture/a.png", '"unfinished', "[1]"])
+def test_plain_text_fields_keep_their_text(value):
+    assert agy_tool(dict(name="read_file", args=dict(Path=value))) == ("read_file", dict(path=value))
+
+
+@pytest.mark.parametrize("name,key", [("read_file", "Path"), ("view_file", "AbsolutePath"), ("view_image", "path")])
+def test_file_reads_accept_encoded_paths(name, key):
+    assert agy_tool(dict(name=name, args={key: json.dumps("/fixture/日本 語.png")})) == (
+        name, dict(path="/fixture/日本 語.png"))
 
 
 def test_uses_existing_cursor_pages_and_keeps_content_boundaries(log):
