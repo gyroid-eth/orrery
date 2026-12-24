@@ -160,6 +160,8 @@ coverage (`complete`, `preview`, `unavailable`, `request`) and a truncation flag
 Only these named fields leave tool arguments; auth and raw results are omitted.
 Static literal calls inside Codex `functions.exec` are supported without eval;
 computed arguments and unrelated services remain ordinary tool summaries.
+The sentence that Telemetry adds for the agent to its first notice after a
+resume is left out of the card.
 
 `conversation_mail.js` renders collapsible text-only cards. A notification is
 recorded text, not authenticated delivery evidence; send requests say delivery
