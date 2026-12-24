@@ -25,7 +25,7 @@
   var badge=document.getElementById('phoneBadge');
   var popover=document.getElementById('settingsPopover');
   if(!root)return;
-  var state=null,busy=false,message='',editing=false,setupOpen=false,hint='';
+  var state=null,busy=false,message='',editing=false,setupOpen=false,hint='',codeShown=false;
   var MESSAGES={
     telemetry_missing:'Phone access needs ORRERY Telemetry: agentstack-mobile was not found.',
     identity_invalid:'Check the login and address: the address must be https://<name>.ts.net:9443.',
@@ -161,6 +161,20 @@
     }
     return box;
   }
+  /* The address as a code for the ORRERY app on Android. Demo mode covers it, as
+     it covers the address in words; one press still shows it. */
+  function appCode(address){
+    var row=el('div','settings-row phone-app');row.append(el('span','settings-row-name','Android app'));
+    row.append(el('span','settings-help','In the ORRERY app, tap Scan code. The code holds only the address.'));
+    var source=window.OrreryPhoneQr&&window.OrreryPhoneQr.image(address);
+    if(!source)return null;
+    if(demo()&&!codeShown){
+      var a=el('div','phone-actions');a.append(button('Show code',function(){codeShown=true;render();}));
+      row.append(el('span','settings-help','Hidden in demo mode, because it holds the address.'),a);return row;
+    }
+    var code=el('img','phone-qr');code.src=source;code.alt='Code with the address for the ORRERY app';row.append(code);
+    return row;
+  }
   function showStepTwo(){
     var two=document.getElementById('phoneStepOwner');
     if(two&&typeof two.scrollIntoView==='function')two.scrollIntoView({block:'center',behavior:'smooth'});
@@ -242,6 +256,7 @@
         var act=el('div','phone-actions');if(!demo())act.append(button('Change owner or address',function(){editing=true;setupOpen=true;render();}));act.append(button('Check again',refresh));status.append(act);
       }
       root.append(status);
+      if(named&&!editing&&!missing&&running&&!manual){var app=appCode(set.public_origin);if(app)root.append(app);}
     }
     if(editing&&!missing&&!demo()){var ed=el('div','settings-row');ed.append(el('span','settings-row-name','Owner and address'));var f=identityFields(s);ed.append(f.box);
       if(reviewed)ed.append(el('div','settings-help','Changing them asks you to confirm step 4 again.'));
@@ -253,6 +268,6 @@
     }
   }
 
-  if(popover)popover.addEventListener('toggle',function(event){if(event.newState==='open'){message='';hint='';setupOpen=false;refresh();}});
+  if(popover)popover.addEventListener('toggle',function(event){if(event.newState==='open'){message='';hint='';setupOpen=codeShown=false;refresh();}});
   window.OrreryPhoneSettings=Object.freeze({refresh:refresh});
 })();

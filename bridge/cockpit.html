@@ -1991,6 +1991,7 @@
   .settings-switch input:disabled{opacity:.35;cursor:not-allowed}
   .phone-lines{display:flex;flex-direction:column;gap:6px}
   .phone-line{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:baseline;color:var(--ink-dim);font-size:9.5px;line-height:1.45}
+  .phone-qr{display:block;width:156px;height:156px;margin-top:9px;border-radius:6px}
   .phone-line .dot{font-size:9px;color:var(--ink-faint)}
   .phone-line.ok .dot{color:var(--ln-local)}
   .phone-line.warn .dot{color:var(--amber)}
@@ -20116,6 +20117,7 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
 <script src="goo_menu.js"></script>
 <script src="cockpit_tour.js"></script>
 <script src="cockpit_full_tour.js"></script>
+<script src="phone_qr.js"></script>
 <script src="phone_settings.js"></script>
 <script src="protected_folders.js"></script>
 <script src="tooltip.js"></script>

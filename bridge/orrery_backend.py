@@ -7685,7 +7685,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "tooltip.css",
     "cockpit_tour.css", "telemetry_light.css", "button_language.css",
     "button_language.js", "icons.js",
-    "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_settings.js", "settings_rail.js",
+    "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_qr.js", "phone_settings.js", "settings_rail.js",
     "protected_folders.js", "context_rotation.js",
     "machine_resources.js", "machine_resources.css",
     "theme_core.js", "theme_controller.js", "local_model_makers.js", "roster_descriptor.js", "roster_history.js", "roster_edit.js", "demo_mask.js",
