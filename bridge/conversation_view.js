@@ -1798,9 +1798,9 @@
     const initialPoll={hold:false,slot:false,refused:false,rows:0,catchUp:false,failed:false,bindingId:null};
     let last={...initialPoll};
     // While the agent changes its model, what it said stays on the screen until its new record can be shown below it.
-    let leftAt=-Infinity,carried=false;
+    let leftAt=-Infinity,carried=false,launch;
     const leaving=()=>events.size>0&&performance.now()-leftAt<30000;
-    const carry=()=>{carried=true;before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;};
+    const carry=()=>{carried=true;launch=(getContext()||{}).created;before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;};
     // Load earlier gives way to the end of this pane's held poll and
     // releases other panes' held polls while the request runs.
     function cancelEarlier(){
@@ -2364,7 +2364,7 @@
           if(!sessionReloadAttempted){sessionReloadAttempted=true;reloadDelay=250;}
           position();
         }else{
-          pollAgain=error.code!=='record_too_large'&&!READER_UNAVAILABLE.has(error.code);
+          pollAgain=carried||error.code!=='record_too_large'&&!READER_UNAVAILABLE.has(error.code);
           retry.hidden=false;message(error.message,'Read failed');
           if(BINDING_ERRORS.includes(error.code)&&!carried){
             // Never retain content from a stale, unbound or different native session.
@@ -2400,7 +2400,8 @@
     function readContext(current,op=null){
       const key=fingerprint(current),sameBinding=key===contextKey,name=String(current.name||''),sameAgent=name===agent;
       if(!sameBinding)loadWatch.stop();
-      const keep=sameAgent&&events.size>0&&(carried||!sameBinding&&leaving());
+      // A slow record may take its time, but another launch under this name is another conversation.
+      const keep=sameAgent&&(leaving()?carried||!sameBinding:carried&&events.size>0&&current.created===launch);
       stop();last={...initialPoll};agent=name;contextKey=key;
       if(keep)carry();
       else{carried=false;clear({keepSubmissions:sameBinding,keepReading:sameAgent});}

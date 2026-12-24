@@ -228,6 +228,24 @@ def test_a_person_who_reads_further_up_stays_there(page):
     assert after[0] == before[0] and abs(after[1] - before[1]) <= 2, (before, after)
 
 
+def test_another_launch_under_the_name_never_gets_the_earlier_conversation(page):
+    js, wait = page
+    begin_switch(page, 4)
+    js("cancelAnimationFrame(watching);0")
+    js("phase='pending';roster(doing,{history_session_id:'new',transcript_path:'/tmp/new',model:'gpt-6.2-sol'});finish({ok:true,changes:[]});0")
+    time.sleep(.3)
+    js("handle({type:'sessions',sessions:[NAME]});reset('%3','new');handle({type:'output',session:NAME,paneId:'%3',snapshot:true,data:'> '});0")
+    wait("asked.some(([when])=>when==='pending')")
+    time.sleep(.3)
+    assert len(js("rows()")) == 4 and "Not recorded yet" in js("document.querySelector('.conversation-status').textContent")
+    js("{const real=performance.now.bind(performance);performance.now=()=>real()+90000;}conversationView.refresh();0")
+    time.sleep(.5)
+    assert len(js("rows()")) == 4  # Only slow.
+    js("roster({active:{},outcomes:{}},{created:currentAgents.find(a=>a.name===NAME).created+90,history_session_id:'another'});0")
+    time.sleep(.3)
+    assert js("rows()") == []
+
+
 def test_conversation_of_an_agent_on_another_machine_stays_too(page):
     js, wait = page
     js("""window.away=false;{const real=window.fetch;window.fetch=async(url,...args)=>{
