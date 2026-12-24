@@ -209,12 +209,12 @@ def test_dragging_selection_and_releasing_outside_host_stays_put(history_browser
     # Wait until xterm auto-scroll moves well off the bottom, then release outside host.
     assert wait(js, 'view().row<view().base-10')
     client.call('Input.dispatchMouseEvent', type='mouseMoved', x=cx, y=2, button='left', buttons=1)
-    before_release = js('view()')
     client.call('Input.dispatchMouseEvent', type='mouseReleased', x=cx, y=2,
                 button='left', buttons=0, clickCount=1)
+    released = js('view()')  # Auto-scroll can take one more step just before the release.
     js("writeHistory(p,'AFTER RELEASE\\r\\n')")
     after = js('view()')
-    assert after['row'] == before_release['row']
+    assert after['row'] == released['row']
     assert after['row'] < after['base'] - 10
 
 
