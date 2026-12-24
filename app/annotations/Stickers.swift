@@ -28,6 +28,11 @@ final class StickerView: NSView {
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: header && !compact ? .openHand : .pointingHand)
     }
+    // The folded stack is one handle. Its icon must not swallow a drag.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return header && compact && hit != nil ? self : hit
+    }
 
     func begin(_ point: NSPoint) {
         down = point
@@ -97,6 +102,9 @@ final class StickerStack: NSObject {
     let header: NSPanel
     let fold = StickerAction("Fold all questions")
     private var unfolded: NSRect?
+    // Where a person put the folded stack. Until then it folds to the nearest edge.
+    private var placed: NSPoint?
+    private var carried = false
     private(set) var cards: [String:NSPanel] = [:]
     private(set) var detached = Set<String>()
     // Only detached stacks have links. Pulling a lower card peels it off
@@ -167,8 +175,20 @@ final class StickerStack: NSObject {
         bar.addSubview(fold)
         fold.invoke = { [weak self] in self?.toggleFold() }
         bar.onMove = { [weak self] origin, _, _ in
-            guard let self, self.unfolded == nil else { return }
-            self.arrange(at: NSPoint(x:origin.x,y:origin.y+self.header.frame.height))
+            guard let self else { return }
+            let before = self.header.frame
+            if self.unfolded != nil {
+                let frame = Self.clamp(NSRect(origin:origin,size:before.size),to:self.visible)
+                self.header.setFrameOrigin(frame.origin)
+                self.placed = frame.origin
+                self.carried = true
+                return
+            }
+            self.arrange(at: NSPoint(x:origin.x,y:origin.y+before.height))
+            // Its folded place follows the stack that a person moves, not one that makes room.
+            if let place = self.placed {
+                self.placed = NSPoint(x:place.x+self.header.frame.minX-before.minX,y:place.y+self.header.frame.minY-before.minY)
+            }
         }
         bar.onClick = { [weak self] in
             guard let self else { return }
@@ -399,17 +419,30 @@ final class StickerStack: NSObject {
         fold.needsDisplay = true
     }
 
+    private static func clamp(_ frame:NSRect, to bounds:NSRect) -> NSRect {
+        var result = frame
+        result.origin.x = max(bounds.minX,min(frame.minX,bounds.maxX-frame.width))
+        result.origin.y = min(bounds.maxY-frame.height,max(frame.minY,bounds.minY))
+        return result
+    }
     private func foldedFrame() -> NSRect {
-        NSRect(x:header.frame.midX < visible.midX ? visible.minX : visible.maxX-92,
-               y:header.frame.minY,width:92,height:42)
+        if let placed { return Self.clamp(NSRect(origin:placed,size:NSSize(width:92,height:42)),to:visible) }
+        return NSRect(x:header.frame.midX < visible.midX ? visible.minX : visible.maxX-92,
+                      y:header.frame.minY,width:92,height:42)
     }
     private func toggleFold() {
         if unfolded != nil && StickerMask.shared.blocked { return }
         guard !finished, !cards.values.contains(where:{ $0.attachedSheet != nil }) else { return }
         stopTransition()
         // Reuse the header. Hiding panels keeps positions and drafts.
-        if let frame = unfolded {
+        if var frame = unfolded {
+            if carried {
+                // Open away from the nearer side. arrange() keeps the cards on the screen.
+                let slot = header.frame
+                frame.origin = NSPoint(x:slot.midX < visible.midX ? slot.minX : slot.maxX-width,y:slot.minY)
+            }
             unfolded = nil
+            carried = false
             header.setFrame(frame,display:false)
             configureHeader()
             arrange()
@@ -957,25 +990,19 @@ final class StickerStack: NSObject {
         func area(for frame:NSRect) -> NSRect {
             areas.first { $0.contains(NSPoint(x:frame.midX,y:frame.midY)) } ?? fallback
         }
-        func clamp(_ frame:NSRect, to bounds:NSRect) -> NSRect {
-            var result = frame
-            result.origin.x = max(bounds.minX,min(frame.minX,bounds.maxX-frame.width))
-            result.origin.y = min(bounds.maxY-frame.height,max(frame.minY,bounds.minY))
-            return result
-        }
         let previous = visible
         visible = NSScreen.screens.first {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber) == displayNumber
         }?.visibleFrame.insetBy(dx:8,dy:8) ?? area(for:header.frame)
         if let saved = unfolded {
-            unfolded = clamp(saved,to:visible)
-            let slot = previous != visible ? foldedFrame() : nil
-            header.setFrame(slot ?? clamp(header.frame,to:visible),display:false)
+            unfolded = Self.clamp(saved,to:visible)
+            let slot = placed != nil || previous != visible ? foldedFrame() : nil
+            header.setFrame(slot ?? Self.clamp(header.frame,to:visible),display:false)
         }
         arrange()
         for id in detached {
             guard let panel = cards[id] else { continue }
-            let frame = clamp(panel.frame,to:area(for:panel.frame))
+            let frame = Self.clamp(panel.frame,to:area(for:panel.frame))
             if frame != panel.frame {
                 below[id] = nil
                 if let parent = below.first(where:{ $0.value == id })?.key { below[parent] = nil }

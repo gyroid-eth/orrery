@@ -781,6 +781,41 @@ struct Tests {
             precondition(status == "invalid")
         }
         peerStack.finish("test")
+        let loose = try StickerStack(items:[items[0],items[2]],agent:"Agent",screen:screen)
+        let chip = loose.header, handle = chip.contentView as! StickerView
+        let area = screen.visibleFrame.insetBy(dx:8,dy:8), home = chip.frame
+        loose.fold.performClick(nil)
+        let edge = chip.frame
+        try check(edge.maxX == area.maxX && edge.minY == home.minY,"an unmoved stack folds to the nearest edge")
+        drag(handle,0,0)
+        try check(!handle.compact && chip.frame == home,"an unmoved stack opens where it was")
+        loose.fold.performClick(nil)
+        try check(handle.hitTest(handle.convert(NSPoint(x:20,y:20),to:nil)) === handle,"the icon blocks a drag of the folded stack")
+        drag(handle,area.minX+60-edge.minX,-40)
+        let left = chip.frame
+        try check(handle.compact && left == NSRect(x:area.minX+60,y:edge.minY-40,width:92,height:42),
+                  "a folded stack must stay where it is dropped, still folded")
+        NotificationCenter.default.post(name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        try check(chip.frame == left,"a display change moved the folded stack")
+        drag(handle,0,0)
+        try check(!handle.compact && chip.frame.minX == left.minX && chip.frame.maxY == left.maxY,"on the left it opens to the right")
+        drag(handle,30,-20)
+        loose.fold.performClick(nil)
+        try check(chip.frame == left.offsetBy(dx:30,dy:-20),"the folded place must follow the moved stack")
+        drag(handle,area.width*2,-area.height*2)
+        let corner = chip.frame
+        try check(corner.maxX == area.maxX && corner.minY == area.minY,"a folded stack left the screen")
+        var arrival = items[0]
+        arrival.id = "arrival"
+        try loose.prepend([arrival],agent:"Agent")
+        try check(chip.frame == corner && handle.compact,"an arrival moved the folded stack")
+        drag(handle,0,0)
+        try check(chip.frame.maxX == area.maxX && area.contains(chip.frame) &&
+                  loose.visibleIDs.count == 3 && loose.visibleIDs.allSatisfy { area.contains(loose.cards[$0]!.frame) },
+                  "opened off the screen from a corner")
+        loose.fold.performClick(nil)
+        try check(chip.frame == corner,"making room must not move the folded place")
+        loose.finish("test")
         let timed = try StickerStack(items:[items[2]],agent:"Agent",screen:screen)
         var moments = [String](), readers = [String]()
         timed.openReader = { agent, note in
