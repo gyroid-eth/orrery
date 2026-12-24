@@ -819,8 +819,8 @@ class InputCoordinator:
                                 row.pop('question_refresh', None)
                                 refreshed.set()
                             if (question.get('state') in ('terminal','unavailable') and not question.get('kind')
-                                    and shown and shown['kind']=='question'):
-                                question=shown  # Half drawn. The answer is still checked against the live screen.
+                                    and shown and shown['kind']=='question' and not shown.get('half')):
+                                question=dict(shown,half=True)  # Half drawn: keep it once. Sending reads the live screen.
                             if question.get('state')=='ready' and question.get('kind')=='question':
                                 row['question']=question
                                 value['question']={k:question[k] for k in

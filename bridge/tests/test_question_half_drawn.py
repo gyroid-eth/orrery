@@ -13,7 +13,7 @@ HALF = 'Would you like to run'
 
 
 @pytest.mark.parametrize('harness', list(QUESTIONS))
-@pytest.mark.parametrize('case', ['desktop-check', 'phone-check', 'at-send', 'after-review', 'replaced', 'closed', 'asked-again'])
+@pytest.mark.parametrize('case', ['desktop-check', 'phone-check', 'at-send', 'after-review', 'replaced', 'closed', 'asked-again', 'left-behind'])
 def test_a_phone_answer_survives_a_half_drawn_frame_but_not_another_question(tmp_path, monkeypatch, harness, case):
     async def run():
         bridge, screen, answers, half = Bridge(tmp_path), QUESTIONS[harness], [], []
@@ -67,6 +67,12 @@ def test_a_phone_answer_survives_a_half_drawn_frame_but_not_another_question(tmp
                 nonlocal shown
                 previous, shown = shown, await phone.request('preview', dict(scope, choice=target['choice']))
                 assert shown['question'] == previous['question']
+            elif case == 'left-behind':
+                # The question closed, but a numbered line someone sent still looks like a menu.
+                bridge.screen = 'Response received\n❯ 1. Update the note'
+                seen = ['question' in await phone.request('preview', dict(scope, choice=target['choice']))
+                        for _ in range(3)]
+                assert seen == [True, False, False]
             elif case == 'replaced':
                 bridge.screen = screen.replace('Which report?', 'Which place?')
             elif case in ('closed', 'asked-again'):
@@ -77,6 +83,12 @@ def test_a_phone_answer_survives_a_half_drawn_frame_but_not_another_question(tmp
 
         if case != 'after-review':
             await disturb()
+        if case == 'left-behind':
+            # An ordinary message is accepted again.
+            assert (await phone.request('prepare', dict(scope, choice=target['choice'], text='my own words',
+                                                        revision=shown['target']['revision'])))['state'] == 'prepared'
+            phone.close()
+            return
         prepared = await phone.request('prepare', dict(
             scope, choice=target['choice'], revision=shown['target']['revision'], text='my own words',
             question=dict(token=shown['question']['token'], choice=OTHER[harness])))
