@@ -425,11 +425,16 @@
       const speaking=state==='work'&&!hidden;
       workingByline.hidden=!speaking;
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
-      if(activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:''))return;
+      const nextTitle=(state==='stalled'?(current.stall_reason||'Stalled'):label)+(elapsed?' · '+elapsed:'');
+      const sameBody=activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:'');
+      if(sameBody){
+        if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
+        return;
+      }
       activityEl.hidden=hidden;activityEl.dataset.state=state;
       if(activityLabel.textContent!==label)activityLabel.textContent=label;
       activityTime.textContent=elapsed?'· '+elapsed:'';
-      activityEl.title=(state==='stalled'?(current.stall_reason||'Stalled'):label)+(elapsed?' · '+elapsed:'');
+      if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
       if(maintainPosition&&opened&&presented){
         reserveTail(current);
         if(atBottom)scroll.scrollTop=scroll.scrollHeight;
@@ -1156,7 +1161,7 @@
       menuCopy.textContent=full;
       if(focused===menuRetry&&retry.hidden&&opened)scroll.focus({preventScroll:true});
       menuRetry.hidden=retry.hidden;
-      if(!noticeMenu.hidden&&(notices.hidden||!menuAnchor?.getClientRects().length))closeNotice({focus:true});
+      if(!noticeMenu.hidden&&(notices.hidden||!menuAnchor?.getClientRects().length))closeNotice();
       if([modeInfo,noticeToggle].includes(focused)&&!focused.getClientRects().length&&opened){
         (noticeToggle.getClientRects().length?noticeToggle:scroll).focus({preventScroll:true});
       }
@@ -1480,6 +1485,10 @@
       onCoverageChange?.();
       if(!presented||!opened)return;
       viewport();restoreTables();
+      // Moving the panel between hosts resets scrollTop. Restore the saved
+      // character before the first paint, so layout never samples that reset
+      // as a recent user scroll. Later input still wins the normal reflow.
+      if(changed)restoreReading(true);
       const rect=screen.getBoundingClientRect(),resized=rect.width!==lastWidth||rect.height!==lastHeight;
       if(changed||resized)layoutChanged();
       if(focus&&lastFocused&&(document.activeElement===document.body||noticeMenu.hidden&&noticeMenu.contains(document.activeElement))){
@@ -2482,7 +2491,7 @@
         if(opened&&enabled&&paused&&movedDown&&nearBottom())resumePaused();
       }
     },{passive:true});
-    listen(window,'resize',()=>{closeNotice({focus:true});paintStatus();layoutChanged();});
+    listen(window,'resize',()=>{closeNotice();paintStatus();layoutChanged();});
     const layoutObserver=new ResizeObserver(layoutChanged);
     layoutObserver.observe(panel);
     // Latest changes the scroll padding. Observe the viewport size so the

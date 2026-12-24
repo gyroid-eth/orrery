@@ -432,6 +432,28 @@ def test_saved_words_are_masked_on_screen_and_copied_as_they_are():
         assert field == ["Kobo", "****"]
 
 
+@pytest.mark.parametrize("change,expected", [
+    ("{on:true,words:['Kobo','Maple']}", "**** and *****"),
+    ("{on:false,words:[]}", "Kobo and Maple"),
+], ids=["another-word", "off"])
+def test_text_put_away_during_a_change_comes_back_with_the_current_words(change, expected):
+    """The phone changes the words without a reload. An open file it keeps off the page must follow."""
+    with browser() as (go, js):
+        open_demo(go, js, "demo=1&mask=Kobo")
+        shown = js("""(async()=>{
+          const frame=()=>new Promise(r=>requestAnimationFrame(r));
+          const d=document.createElement('div');d.textContent=d.title=d.ariaLabel='Kobo and Maple';
+          document.body.append(d);await frame();
+          const first=d.textContent;d.remove();await frame();
+          OrreryDemo.refresh({identity:{users:['mira'],hosts:[]},...%s});
+          // Created after Demo's own observer: it sees what the browser would paint first.
+          let back;const seen=new Promise(r=>back=r);
+          new MutationObserver(()=>back([d.textContent,d.title,d.ariaLabel])).observe(document.body,{childList:true});
+          document.body.append(d);
+          return [first,...await seen];})()""" % change)
+        assert shown == ["**** and Maple"] + [expected] * 3
+
+
 def test_words_in_the_url_count_for_that_page_and_its_pane_windows():
     with browser() as (go, js):
         open_demo(go, js, "demo=1&mask=Kobo,%E3%83%9F%E3%83%A9%E3%83%8E")

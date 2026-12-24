@@ -404,8 +404,13 @@ def confidence(segments):
 # scored -0.68 or more, and Japanese forced into English -0.91 or less. A second
 # listen in the other language has to reach it too, or its words are wrong.
 UNSURE = -0.8
-# Real English scored 0.88-1.0 here.
-SURE_ENGLISH = 0.85
+# Most accented English scored 0.59 or more here. Some scored 0.16-0.45 and stays as
+# heard, because Japanese heard as a sentence reached 0.24. Japanese clips with almost
+# no words reached 0.59 and noise 0.8, so the words heard in English have to pass as well.
+LIKELY_ENGLISH = 0.5
+# English heard as Japanese is katakana with at most a few hiragana (0.15 measured).
+# Japanese made of kanji or loanwords can be as low, so the sound decides.
+FEW_HIRAGANA = 0.2
 
 
 def japanese_share(text):
@@ -419,8 +424,8 @@ def other_language(language, text, voiced, score=None):
         return None
     if language == "en" and score is not None and score < UNSURE:
         return "ja"
-    # Every measured Japanese sentence had hiragana. English heard as Japanese had none.
-    if language == "ja" and not re.search("[\u3040-\u309f]", text):
+    letters = [c for c in text if c.isalnum()]
+    if language == "ja" and sum("\u3040" <= c <= "\u309f" for c in letters) <= FEW_HIRAGANA * len(letters):
         return "en"
     return None
 
@@ -608,7 +613,7 @@ def recognizer(profile, model_choice="auto"):
         try:
             detected, probability = identify(samples)
             # Whisper often takes unclear Japanese for a third language, but noise for English.
-            if detected == language or other == "en" and (detected != "en" or probability < SURE_ENGLISH):
+            if detected == language or other == "en" and (detected != "en" or probability < LIKELY_ENGLISH):
                 return None, {}
             # One greedy pass bounds the added delay.
             segments = decoded(recognize(
@@ -616,7 +621,8 @@ def recognizer(profile, model_choice="auto"):
             found, _ = transcript(segments, voiced)
             # A name or a loanword is not a sentence in English.
             fits = japanese_share(found) >= 0.5 if other == "ja" else len(found.split()) >= 3
-            used = bool(found) and fits and confidence(segments) >= UNSURE
+            repeats = any((segment["compression_ratio"] or 0) > MAX_COMPRESSION for segment in segments)
+            used = bool(found) and fits and not repeats and confidence(segments) >= UNSURE
         except Exception as error:
             print(f"voice: the other language failed: {type(error).__name__}", file=sys.stderr)
             return None, {}

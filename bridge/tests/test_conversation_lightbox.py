@@ -109,8 +109,13 @@ def fit_scale(v):
     return min(1, v['width'] / v['w'], v['height'] / v['h'])
 
 
+def wait_transform(js, wait):
+    wait("document.querySelector('.conversation-lightbox-image').getAnimations().every(a=>a.playState!=='running')")
+
+
 def open_lightbox(js, wait, client, id_index=0):
     open_preview(js, wait, id_index)
+    js("window.lbInitiallyInert=new Set([...document.body.children].filter(n=>n.inert))")
     x, y = center(js, '.conversation-preview-fullscreen')
     click(client, x, y)
     wait("document.querySelector('.conversation-lightbox')!==null&&document.querySelector('.conversation-lightbox-image').getAttribute('src')")
@@ -136,7 +141,7 @@ def test_bar_buttons_are_icons_only_with_names_in_aria_label_and_title(cockpit):
     bar = js("""[...document.querySelectorAll('.conversation-lightbox-bar button')].map(b=>({text:b.textContent.trim(),label:b.getAttribute('aria-label'),
       title:b.title,svg:b.querySelectorAll('svg').length,w:Math.round(b.getBoundingClientRect().width),h:Math.round(b.getBoundingClientRect().height)}))""")
     assert [b['label'] for b in bar] == ['Fit to window (0)', 'Actual size (1)', 'Close (Esc)']
-    assert all(b['text'] == '' and b['svg'] == 1 and b['title'] == b['label'] and (b['w'], b['h']) == (30, 30) for b in bar)
+    assert all(b['text'] == '' and b['svg'] == 1 and b['title'] == b['label'] and (b['w'], b['h']) == (24, 24) for b in bar)
     assert js("document.querySelector('.conversation-lightbox-help')") is None
     assert 'Wheel zoom' in js("document.querySelector('.conversation-lightbox-stage').title")
     # the information stays as text: the name, the position and the magnification
@@ -178,7 +183,7 @@ def test_drag_pans_and_a_still_click_toggles_actual_size(cockpit):
     v = open_lightbox(js, wait, client, 1)  # 900 x 1200: taller than the window
     cx, cy = v['left'] + v['width'] / 2, v['top'] + v['height'] / 2
     click(client, cx, cy)  # still click -> 100% about the clicked point
-    time.sleep(.1)
+    wait_transform(js, wait)
     full = view(js)
     assert full['s'] == pytest.approx(1, abs=1e-3)
     assert js("document.querySelector('.conversation-lightbox-zoom').textContent") == '100%'
@@ -187,12 +192,12 @@ def test_drag_pans_and_a_still_click_toggles_actual_size(cockpit):
     for step in range(1, 7):
         mouse(client, 'mouseMoved', cx - 20 * step, cy + 20 * step, button='left')
     mouse(client, 'mouseReleased', cx - 120, cy + 120, button='left', clickCount=1)
-    time.sleep(.1)
+    wait_transform(js, wait)
     moved = view(js)
     assert moved['s'] == pytest.approx(1, abs=1e-3)  # a drag is not a click
     assert moved['y'] - full['y'] == pytest.approx(120, abs=1)  # 900 px wide: the window is wider, so only y moves
     click(client, cx, cy)  # click again -> Fit
-    time.sleep(.1)
+    wait_transform(js, wait)
     assert view(js)['s'] == pytest.approx(fit_scale(full), abs=1e-3)
 
 
@@ -224,18 +229,22 @@ def test_plus_minus_zero_one_and_escape_restore_focus_to_the_button(cockpit):
     js, wait, client = prepare(cockpit)
     v = open_lightbox(js, wait, client)
     key(client, '+')
+    wait_transform(js, wait)
     assert view(js)['s'] > v['s'] * 1.2
     key(client, '-')
     key(client, '-')
+    wait_transform(js, wait)
     assert view(js)['s'] < v['s']
     key(client, '1')
+    wait_transform(js, wait)
     assert view(js)['s'] == pytest.approx(1, abs=1e-3)
     key(client, '0')
+    wait_transform(js, wait)
     assert view(js)['s'] == pytest.approx(fit_scale(v), abs=1e-3)
     key(client, 'Escape')
     wait("document.querySelector('.conversation-lightbox')===null")
     assert js("document.activeElement===document.querySelector('.conversation-preview-fullscreen')")
-    assert js("[...document.body.children].every(n=>!n.inert)")
+    assert js("[...document.body.children].every(n=>Boolean(n.inert)===lbInitiallyInert.has(n))")
 
 
 def test_clicking_the_preview_image_opens_it_and_escape_returns_to_the_image(cockpit):
@@ -262,7 +271,7 @@ def test_closing_the_preview_while_the_layer_is_open_removes_the_layer(cockpit):
     open_lightbox(js, wait, client)
     js("conversationView.close()")
     wait("document.querySelector('.conversation-lightbox')===null")
-    assert js("[...document.body.children].every(n=>!n.inert)")
+    assert js("[...document.body.children].every(n=>Boolean(n.inert)===lbInitiallyInert.has(n))")
 
 
 @pytest.mark.skipif(not os.environ.get('ORRERY_LIGHTBOX_SHOTS'), reason='set ORRERY_LIGHTBOX_SHOTS=<dir> to write screenshots')

@@ -64,6 +64,125 @@ def test_permission_dialog_never_becomes_a_question(name):
         assert [choice['label'] for choice in value['choices']] == ['Cancel (Esc)']
 
 
+@pytest.mark.parametrize('title,controls,border', [
+    ('Ask · 色', '↑/↓ to navigate · enter to select · esc to cancel', '──────── fixture ─'),
+    ('Ask  色   数   Submit', '↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel', ''),
+    ('Ask  色   数\n   Submit', 'enter to select · esc to cancel', '────────'),
+])
+def test_current_claude_question(title, controls, border):
+    panel = (f"────────────\n  {title}\n\n  どの色？\n  ❯ 1. 赤\n       暖色\n"
+             f"    2. 青\n       寒色\n    3. Type something else\n\n  {controls}\n{border}")
+    value = parse_screen(panel, '2.1.357', 'claude')
+    assert value['kind'] == 'question' and value['body'] == 'どの色？'
+    assert value['choices'] == [dict(id=1, label='赤', description='暖色'),
+                                dict(id=2, label='青', description='寒色'),
+                                dict(id=3, label='Type something else', input=True)]
+    assert value['selected'] == 1 and value['control'] == controls
+    history = "We discussed whether to approve a permission request.\n"
+    assert parse_screen(history + panel, '2.1.357', 'claude') == value
+    for quoted in (panel + '\n❯ New task', '~~~text\n' + panel + '\n~~~', '~~~text\n' + panel,
+                   panel.replace('❯ ', '  '), panel.replace('Ask ', 'Example ')):
+        result = parse_screen(quoted, 'claude', 'claude')
+        assert not result or result['kind'] != 'question'
+
+
+@pytest.mark.parametrize("button,changed", [("Next", False), ("Submit", False), ("Next", True)])
+def test_claude_multiple_confirms_only_on_action_row(tmp_path, button, changed):
+    from question_screen import question_candidate
+    panel = ("────────────\n  Ask · 色\n\n  どの色？\n  ❯ 1. [ ] 赤\n"
+             "    2. [ ] 青\n    3. [ ] Type something else\n"
+             f"       {button}\n\n  space to toggle · esc to cancel")
+    confirmed = (panel.replace('❯ 1. [ ]', '  1. [✔]').replace('       '+button, '  ❯    '+button)
+                 .replace('space to toggle', '↑/↓ to navigate · enter to confirm'))
+
+    assert question_candidate(confirmed)
+    assert parse_screen(confirmed, 'claude')['selected'] == 4
+
+    async def run():
+        b = Bridge(tmp_path)
+        b.screen, b.command = panel, 'claude'
+        coordinator = _choice_coordinator(b)
+        view = await coordinator.inspect('%1', 'peer')
+        assert view['multiple'] and view['choices'][-1]['input']
+
+        async def write(pane, keys):
+            b.writes.append(keys)
+            b.screen = confirmed.replace('どの色', '別の質問') if changed else confirmed
+
+        b.approval_keys_locked = write
+        result = await coordinator.answer('%1', 'peer', view['token'], [1], 'fixture')
+        assert result['state'] == ('unknown' if changed else 'sent')
+        assert b.writes == [['Space', 'Down', 'Down', 'Down']] + ([] if changed else [['Enter']])
+    asyncio.run(run())
+
+
+SUBMIT = """────────────────────────────────────────
+  Ask  好きな果物 ✔   朝食 ✔   Submit
+
+  好きな果物:  りんご, ぶどう
+  朝食:        ごはん
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel"""
+
+
+@pytest.mark.parametrize('choice,changed', [(1, None), (2, None), (1, 'before'), (1, 'during'), (2, 'during')])
+def test_claude_submit_answers(tmp_path, choice, changed):
+    async def run():
+        b = Bridge(tmp_path)
+        b.screen, b.command = SUBMIT, 'claude'
+        coordinator = _choice_coordinator(b)
+        view = await coordinator.inspect('%1', 'peer')
+        assert '_submit' not in view
+        assert view['body'].splitlines() == ['好きな果物:  りんご, ぶどう', '朝食:        ごはん']
+        assert [c['label'] for c in view['choices']] == ['Submit answers', 'Cancel']
+
+        async def write(pane, keys):
+            b.writes.append(keys)
+            if keys == ['Down']:
+                b.screen = b.screen.replace('❯ 1.', '  1.').replace('    2.', '  ❯ 2.')
+
+        async def check():
+            if changed == 'during' and (choice == 1 or b.writes):
+                b.screen = b.screen.replace('ごはん', 'パン')
+            return True
+
+        b.approval_keys_locked = write
+        if changed == 'before':
+            b.screen = b.screen.replace('りんご', '桃')
+        result = await coordinator.answer('%1', 'peer', view['token'], choice, 'fixture', check=check)
+        assert result['state'] == {None: 'sent', 'before': 'changed', 'during': 'unknown'}[changed]
+        assert b.writes == ([['Down']] if choice == 2 else []) + ([] if changed else [['Enter']])
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('screen', [
+    SUBMIT.replace('朝食 ✔', '朝食').replace('ごはん', 'Not answered'),
+    SUBMIT.replace('  朝食:        ごはん\n', ''), SUBMIT.replace('ぶどう', 'ぶ…'),
+    SUBMIT.split('\n', 2)[2], SUBMIT + '\n❯ New task', '~~~text\n' + SUBMIT,
+    SUBMIT + '\n' + fixture('reader_permission_bash.txt'),
+])
+def test_claude_incomplete_or_quoted_confirmation_is_not_a_question(screen):
+    view = parse_screen(screen, 'claude')
+    assert not view or view['kind'] != 'question'
+
+
+def test_claude_legacy_submit_menu_without_ask_tabs():
+    menu = 'Ready to submit your answers?\n  ❯ 1. Submit answers\n    2. Cancel'
+    assert parse_screen(menu, 'claude')['kind'] == 'question'
+    clipped = parse_screen('  Ask  Fruit ✔   Breakfast ✔   Submit\n' + menu, 'claude')
+    assert not clipped or clipped['kind'] != 'question'
+
+
+def test_claude_write_in_cannot_fall_back_to_a_plain_choice():
+    panel = ("────────────\n  Ask · 色\n\n  Which color?\n    1. Red\n"
+             "    2. Blue\n  ❯ 3. Type something else\n  enter to confirm · esc to cancel")
+    result = parse_screen(panel, 'claude')
+    assert not result or result['kind'] != 'question'
+
+
 def test_permission_heading_without_rules_is_not_a_question():
     text = fixture('reader_permission_bash.txt').replace('╌' * 60 + '\n', '')
     value = parse_screen(text, '2.1.332', 'claude')

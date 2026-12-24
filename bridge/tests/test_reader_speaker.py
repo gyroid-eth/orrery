@@ -97,7 +97,7 @@ def test_speaker_name_recorded_model_and_roster_fallback(cockpit):
     assert js("speakerReader.querySelector('[data-event-id=second] .provider-badge img').getAttribute('src')")=='cockpit-assets/openai.svg'
     # Same portrait source/initial as the roster, and a failed portrait leaves the initial visible.
     js("tileFor(currentAgents[0])")
-    assert js("speakerReader.querySelector('.conversation-avatar .face img').getAttribute('src')===tiles.get('ReviewFixture').querySelector('.face img').getAttribute('src')")
+    assert js("speakerReader.querySelector('.conversation-avatar .face img').dataset.portraitPrimary===tiles.get('ReviewFixture').querySelector('.face img').dataset.portraitPrimary")
     assert js("speakerReader.querySelector('.conversation-avatar .ini').textContent===tiles.get('ReviewFixture').querySelector('.ini').textContent")
     wait("speakerReader.querySelector('.conversation-avatar .face img').style.display==='none'")
     js("window.keptText=speakerReader.querySelector('.conversation-text');const r=document.createRange();r.selectNodeContents(keptText);getSelection().removeAllRanges();getSelection().addRange(r);Object.assign(currentAgents[0],{model:'Updated roster model'});document.dispatchEvent(new Event('oc:agents'))")

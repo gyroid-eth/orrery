@@ -126,7 +126,7 @@ def run_editor(harness, state, width, entered):
     busy = state in BUSY_STATES
     agy_candidates = (('/log', '/logout', '/changelog') if state == 'slash-candidate-up'
                       else ('/logout', '/log', '/changelog'))
-    queued = ''
+    queued = []
     static_line = None
 
     def show(text='', *, agy_log_selected=False):
@@ -177,8 +177,13 @@ def run_editor(harness, state, width, entered):
             if selected:
                 after += [f'\x1b[48;5;237m{selected}  Fixture command\x1b[0m']
         else:
-            if queued:
-                before += [f'▸ {queued}', '  ⎿ Sending to agent...']
+            if state == 'spinner':
+                before = ['⠁ Working…']
+                # Exercise one and two pending messages, then a tip with one.
+                if len(queued) == 3:
+                    before.append('└ Tip: To disable tips, toggle Show Tips in /settings.')
+                visible = queued[-1:] if len(queued) == 3 else queued[-2:]
+                before.extend(f'▸ {item} (alt+m to send immediately)' for item in visible)
             before += [border]
             prompt = '> '
             after = [border]
@@ -195,7 +200,10 @@ def run_editor(harness, state, width, entered):
                 after += [f'> {selected}  Fixture command', '↑/↓ Navigate · enter Select · tab Complete']
             if state == 'slash-candidate-model' and text == '/model ':
                 hint = '\x1b[90m[model]\x1b[39m'
-            after += ['esc to cancel  plan · Fixture' if busy else '  plan · Fixture']
+            if queued:
+                after += ['Press up to edit queued messages          Fixture · low']
+            else:
+                after += ['esc to cancel  plan · Fixture' if busy else '  plan · Fixture']
         if state == 'narrow-mail':
             draft, column = notice_rows(harness, prompt, text, width)
             if harness == 'hermes' and width < 60:
@@ -300,7 +308,7 @@ def run_editor(harness, state, width, entered):
         with entered.open('a') as output:
             output.write(json.dumps(draft) + '\n')
         if state == 'spinner':
-            queued = draft
+            queued.append(draft)
         modal_command = '/model' if state == 'wrong-modal' else draft
         if modal := SLASH_VIEWS.get((harness, modal_command)):
             os.write(1, ('\x1b[?2004l\x1b[2J\x1b[H' + '\r\n'.join(modal)).encode())
@@ -480,7 +488,7 @@ class FixturePaneResolver:
         assert view is not None and view.pane == pane_id
         return dict(session=bridge.config.session, pane_id=pane_id, incarnation=bridge._incarnation,
                     identity=[str(view.socket), view.server, view.pane, view.process],
-                    height=bridge.panes[pane_id].height)
+                    height=bridge.panes[pane_id].height, width=bridge.panes[pane_id].width)
 
     @contextlib.contextmanager
     def admission(self, row, deadline):
@@ -618,8 +626,9 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                         window = bridge.panes[pane].window_id
                         fd = bridge.master_fd
                         original_write = bridge._write_master
-                        raced = False
                         allowed = spinner_event in ('client', 'server')
+                        races = 0
+                        race_limit = 2 if allowed else 1
 
                         def change_screen(label):
                             entered.with_suffix('.change').write_text(label)
@@ -644,9 +653,9 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                                 assert time.monotonic() < deadline
 
                         async def write(payload, *, before_first=None):
-                            nonlocal raced
-                            if not raced and before_first is not None and b'C-m' in payload:
-                                raced = True
+                            nonlocal races
+                            if races < race_limit and before_first is not None and b'C-m' in payload:
+                                races += 1
                                 if spinner_event == 'membership':
                                     def move_after_check():
                                         before_first()
@@ -696,7 +705,7 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             ack = await receive(ws, 'input-ack')
                             if not allowed:
                                 assert ack['status'] in ('refused', 'unknown'), ack
-                                assert raced == (spinner_event != 'existing')
+                                assert races == (0 if spinner_event == 'existing' else 1)
                                 if spinner_event == 'existing':
                                     assert ack['status'] == 'refused'
                                     assert (await get_view()).draft == 'Existing fixture draft'
@@ -705,7 +714,10 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             assert ack['status'] == 'accepted', ack
                             assert time.monotonic() - start < 3
                             assert bridge.master_fd == fd and not bridge._closed
-                        assert raced
+                            assert races == race_limit
+                            if index < 3:
+                                # Force the same races for each queue layout.
+                                races = 0
                         assert entered.read_text().splitlines() == [json.dumps(f'Spinner test message {i}') for i in range(10)]
                         async with client.post(server.make_url('/telemetry/prompt-attachment'), json=dict(
                             session='Fixture', paneId=pane, incarnation=reset['incarnation'],

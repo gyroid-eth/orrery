@@ -10,6 +10,8 @@ from test_split_pane_headers import setup
 OUT=Path(os.environ['ORRERY_SURVIVOR_CAPTURE_DIR']) if os.environ.get('ORRERY_SURVIVOR_CAPTURE_DIR') else None
 
 def prepare(cockpit,count):
+    # The fixture installs its transcript before opening each Reader by hand.
+    cockpit[0]("localStorage.setItem('oc-term-default-view','terminal')")
     js,wait,client=setup(cockpit,count)
     js(r"""window.sequenceReads=[];window.sequenceSent=false;
       const oldSend=window.send;window.send=p=>{if(p.type==='submit-prompt'&&p.data.includes('survivor prompt'))sequenceSent=true;return oldSend(p)};
@@ -53,6 +55,31 @@ def screenshot(js,client,name):
     shot=client.call('Page.captureScreenshot',format='png')
     (OUT/name).write_bytes(base64.b64decode(shot['data']))
 
+def test_wheel_then_close_neighbour_keeps_reading_from_first_frame(cockpit):
+    js,wait,client=prepare(cockpit,2)
+    name='ReviewFixture'
+    open_reader(js,wait,name)
+    full(js,name)
+    wait_reading_layout(js)
+    js("""window.scroller=sequencePanels.ReviewFixture.querySelector('.conversation-scroll');
+      scroller.scrollTop=scroller.scrollHeight;window.bottomTop=scroller.scrollTop""")
+    x,y=js("(()=>{const r=scroller.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
+    client.call('Input.dispatchMouseEvent',type='mouseWheel',x=x,y=y,deltaX=0,deltaY=-1800)
+    wait("scroller.scrollTop<bottomTop-100")
+    saved=anchor(js,name)
+    assert saved['scroll']>0
+    js("""window.frameTops=[];
+      document.querySelector('.split-cell[data-session=OtherFixture] .scl-close').click();
+      requestAnimationFrame(function record(){
+        frameTops.push(scroller.scrollTop);
+        if(sequencePanels.ReviewFixture.dataset.conversationLayout==='pending')requestAnimationFrame(record);
+      })""")
+    wait("frameTops.length>0")
+    wait_reading_layout(js)
+    assert anchor(js,name)['id']==saved['id']
+    assert min(js('frameTops'))>0
+
+
 def test_full_mail_past_close_other_send_then_split_and_close_owner(cockpit):
     js,wait,client=prepare(cockpit,2)
     name='ReviewFixture';open_reader(js,wait,name);full(js,name)
@@ -86,6 +113,8 @@ def test_preview_mail_close_reorder_resize_tabs_and_close_owner(cockpit):
     saved_c=place(js,c,c+'-text-7')
     close_other(js,'OtherFixture')
     js("replaceSplitSessions(['FourthFixture','ThirdFixture','ReviewFixture']);renderStage()")
+    # Check the resize separately from the preceding scroll and pane reorder.
+    wait_reading_layout(js)
     client.call('Emulation.setDeviceMetricsOverride',width=390,height=844,deviceScaleFactor=1,mobile=False)
     wait_reading_layout(js)
     assert js("sequencePanels.ReviewFixture.querySelector('.conversation-preview-text').textContent==='Synthetic retained preview'")

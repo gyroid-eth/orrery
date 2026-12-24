@@ -186,7 +186,7 @@
   }
 
   // ---------------------------------------------------------------- DOM text
-  const originals=new WeakMap(); // text node -> {original, masked}
+  const originals=new WeakMap(); // text node -> {original, masked, by: the masker used}
   const attributeOriginals=new WeakMap();
   let remasking=false;
   function maskText(node){
@@ -198,13 +198,14 @@
     const shown=node.nodeValue;
     if(!shown)return;
     const kept=originals.get(node);
-    // Our own write comes back through the observer: nothing to do.
-    if(!remasking&&kept&&kept.masked===shown)return;
+    // Our own write comes back through the observer: nothing to do. Text that was
+    // off the page during a refresh still has the earlier masker's words.
+    if(!remasking&&kept&&kept.masked===shown&&kept.by===api.project)return;
     const value=kept&&kept.masked===shown?kept.original:shown;
     const wholePath=node.parentElement?.hasAttribute('data-demo-path');
     const literalPath=node.parentElement?.getAttribute('data-demo-path-value');
     const {text:masked,ranges}=api.project(value,{wholePath,literalPath});
-    if(masked!==value){originals.set(node,{original:value,masked,ranges});node.nodeValue=masked;}
+    if(masked!==value){originals.set(node,{original:value,masked,ranges,by:api.project});node.nodeValue=masked;}
     else{originals.delete(node);if(node.nodeValue!==value)node.nodeValue=value;}
   }
   function maskAttributes(element){
@@ -267,7 +268,7 @@
       if(real!==masked){
         const offsets=ranges.filter(r=>r.start>=start&&r.end<=end).map(r=>(
           {from:r.from-from,to:r.to-from,start:r.start-start,end:r.end-start}));
-        originals.set(target,{original:real,masked,ranges:offsets});
+        originals.set(target,{original:real,masked,ranges:offsets,by:api.project});
       }else originals.delete(target);
       if(target.data!==masked)target.data=masked;
     }

@@ -500,9 +500,9 @@ def test_initial_snapshot_defers_pane_updates_without_stalling_existing_viewers(
             self.events.append(json.loads(data))
 
     class RefreshDuringCapture(FakeBridge):
-        async def capture_pane(self, pane_id, *, snapshot=None):
+        async def capture_pane(self, pane_id, *, snapshot=None, deadline=None):
             await self.broadcast({"type": "update", "pane": PANE.to_json()})
-            return await super().capture_pane(pane_id, snapshot=snapshot)
+            return await super().capture_pane(pane_id, snapshot=snapshot, deadline=deadline)
 
     async def scenario():
         bridge = RefreshDuringCapture(["screen"], "0\t0")
@@ -537,8 +537,8 @@ def test_initial_snapshot_rejects_a_topology_change_during_capture(change):
         armed = False
         changed = False
 
-        async def capture_pane(self, pane_id, *, snapshot=None):
-            capture = await super().capture_pane(pane_id, snapshot=snapshot)
+        async def capture_pane(self, pane_id, *, snapshot=None, deadline=None):
+            capture = await super().capture_pane(pane_id, snapshot=snapshot, deadline=deadline)
             if self.armed and not self.changed:
                 self.changed = True
                 if change == "add":
@@ -600,3 +600,304 @@ def test_initial_snapshot_delivers_a_pane_change_after_the_reset():
         assert bridge._snapshot_output == {}
 
     asyncio.run(scenario())
+
+
+# --- transient capture retries and stale tab error clearing (#9197) ----------
+
+
+class _RevisionedBridge(FakeBridge):
+    """Simulates a pane whose revision advances while redrawing or streaming."""
+
+    def __init__(self, mismatches_before_match: int | None, *, command: str = "codex",
+                 overflow_on_attempt: int | None = None, close_on_attempt: int | None = None) -> None:
+        super().__init__(["settled"], "0\t0")
+        self.panes = {PANE.pane_id: replace(PANE, current_command=command)}
+        self._mismatches = mismatches_before_match
+        self._overflow_on = overflow_on_attempt
+        self._close_on = close_on_attempt
+        self._snapshot_ref = None
+        self.attempts = 0
+        self.screens_seen: list[str] = []
+
+    async def send_command(self, args: list[str], **options: Any) -> CommandResult | None:
+        if args[0] == "display-message":
+            self.attempts += 1
+            return CommandResult(ok=True, lines=[self._state], revision=(1, self.attempts * 10))
+        if args[0] == "capture-pane":
+            attempt = self.attempts - 1
+            if self._overflow_on == attempt and self._snapshot_ref is not None:
+                self._snapshot_ref.overflow = True
+            if self._close_on == attempt:
+                self._closed = True
+            matched = self._mismatches is not None and attempt >= self._mismatches
+            rev = (1, self.attempts * 10) if matched else (1, self.attempts * 10 + 1)
+            line = f"settled-{self.attempts}" if matched else f"mid-redraw-{self.attempts}"
+            self.screens_seen.append(line)
+            result = CommandResult(ok=True, lines=[line, "", ""], revision=rev)
+            if matched and (observe := options.get("on_ack")):
+                observe(result)
+            return result
+        return await super().send_command(args, **options)
+
+
+def test_capture_pane_retries_with_backoff_during_resize_redraw(monkeypatch):
+    """A TUI redrawing after resize shifts revision across the first 3 reads.
+    capture_pane backs off, retries strictly by revision, and returns only the
+    matching settled screen (never a mismatched earlier capture)."""
+    clock = [100.0]
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+        clock[0] += delay
+
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    bridge = _RevisionedBridge(mismatches_before_match=3)
+    capture = asyncio.run(bridge.capture_pane(PANE.pane_id))
+    assert capture == "settled-4\r\n\r\n\x1b[2A\r"
+    assert bridge.attempts == 4
+    assert len(sleeps) == 3
+    assert all(delay > 0 for delay in sleeps)
+    assert sum(sleeps) < 1.0
+
+
+def test_capture_pane_survives_burst_output_and_gives_up_boundedly(monkeypatch):
+    """Brief burst output settles within the shared deadline; nonstop or slow
+    output stops at the budget instead of multiplying latency."""
+    import control_server
+
+    clock = [100.0]
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+        clock[0] += delay
+
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    burst = _RevisionedBridge(mismatches_before_match=5)
+    capture = asyncio.run(burst.capture_pane(PANE.pane_id))
+    assert capture == "settled-6\r\n\r\n\x1b[2A\r"
+    assert burst.attempts == 6
+    assert len(sleeps) == 5
+
+    # Nonstop fast mismatches stop at CAPTURE_RETRY_BUDGET.
+    clock[0] = 200.0
+    sleeps.clear()
+    nonstop = _RevisionedBridge(mismatches_before_match=None)
+
+    class Peer:
+        async def send(self, data):
+            raise AssertionError("must not publish a snapshot on failed capture")
+
+    nonstop.clients.add(Peer())
+    with pytest.raises(RuntimeError, match="terminal screen capture failed"):
+        asyncio.run(nonstop.send_snapshot(next(iter(nonstop.clients))))
+    assert sum(sleeps) == pytest.approx(control_server.CAPTURE_RETRY_BUDGET)
+    assert sum(sleeps) < 1.0
+
+    # Under heavy load where one round-trip already exceeds the budget, do not
+    # retry again or add more sleeps.
+    clock[0] = 300.0
+    sleeps.clear()
+
+    class SlowBurstBridge(_RevisionedBridge):
+        async def send_command(self, args: list[str], **options: Any) -> CommandResult | None:
+            if args[0] == "capture-pane":
+                clock[0] += 0.8
+            return await super().send_command(args, **options)
+
+    slow = SlowBurstBridge(mismatches_before_match=None)
+    slow_peer = Peer()
+    slow.clients.add(slow_peer)
+    with pytest.raises(RuntimeError, match="terminal screen capture failed"):
+        asyncio.run(slow.send_snapshot(slow_peer))
+    assert slow.attempts == 1
+    assert sleeps == []
+
+
+def test_send_snapshot_shares_deadline_across_panes(monkeypatch):
+    """Multiple panes share one deadline instead of adding waits per pane."""
+    import control_server
+
+    clock = [100.0]
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+        clock[0] += delay
+
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+
+    other = replace(PANE, pane_id="%2", pane_index="1")
+
+    class TwoPaneBridge(FakeBridge):
+        def __init__(self):
+            super().__init__(["ok"], "0\t0")
+            self.panes = {PANE.pane_id: PANE, other.pane_id: other}
+            self.calls = {PANE.pane_id: 0, other.pane_id: 0}
+
+        async def send_command(self, args: list[str], **options: Any) -> CommandResult | None:
+            pane_id = args[args.index("-t") + 1]
+            if args[0] == "display-message":
+                self.calls[pane_id] += 1
+                return CommandResult(ok=True, lines=[self._state], revision=(1, self.calls[pane_id]))
+            if args[0] == "capture-pane":
+                if pane_id == PANE.pane_id:
+                    clock[0] += 0.68  # consumes nearly the whole shared budget
+                    result = CommandResult(ok=True, lines=["p1", "", ""], revision=(1, self.calls[pane_id]))
+                    if observe := options.get("on_ack"):
+                        observe(result)
+                    return result
+                return CommandResult(ok=True, lines=["p2", "", ""], revision=(1, self.calls[pane_id] + 99))
+            return await super().send_command(args, **options)
+
+    class Peer:
+        async def send(self, data):
+            raise AssertionError("must not publish snapshot")
+
+    bridge = TwoPaneBridge()
+    peer = Peer()
+    bridge.clients.add(peer)
+    with pytest.raises(RuntimeError, match="terminal screen capture failed"):
+        asyncio.run(bridge.send_snapshot(peer))
+    assert sum(sleeps) <= control_server.CAPTURE_RETRY_BUDGET + 1e-9
+    assert bridge.calls[other.pane_id] <= 2
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"width": 40, "height": 10},
+        {"width": 40, "height": 10, "active": False, "window_name": "renamed",
+         "current_command": "node", "alternate_on": True, "mouse_tracking": True},
+    ],
+)
+def test_send_snapshot_retries_on_same_pane_metadata_change_and_clears_stale_buffer(changes):
+    """When the pane identities stay the same (only size or metadata like
+    active/window_name/current_command/mode changes) during capture, retry
+    within the same deadline, drop pre-retry buffered output, and publish the
+    updated PaneInfo."""
+    class Peer:
+        def __init__(self):
+            self.events = []
+
+        async def send(self, data):
+            self.events.append(json.loads(data))
+
+    class ChangeDuringCapture(FakeBridge):
+        changed = False
+
+        async def capture_pane(self, pane_id, *, snapshot=None, deadline=None):
+            capture = await super().capture_pane(pane_id, snapshot=snapshot, deadline=deadline)
+            if not self.changed:
+                self.changed = True
+                self.panes[pane_id] = replace(self.panes[pane_id], **changes)
+                self._record_and_broadcast(pane_id, "stale-before-retry")
+            return capture
+
+    async def scenario():
+        bridge = ChangeDuringCapture(["after-change"], "0\t0")
+        peer = Peer()
+        bridge.clients.add(peer)
+        await bridge.send_snapshot(peer)
+        assert peer.events[0]["type"] == "reset"
+        published = peer.events[0]["panes"][0]
+        if "width" in changes:
+            assert published["width"] == changes["width"]
+            assert published["height"] == changes["height"]
+        if "window_name" in changes:
+            assert published["windowName"] == changes["window_name"]
+            assert published["currentCommand"] == changes["current_command"]
+            assert published["active"] is changes["active"]
+            assert published["alternateOn"] is changes["alternate_on"]
+            assert published["mouseTracking"] is changes["mouse_tracking"]
+        assert all("stale-before-retry" not in ev.get("data", "") for ev in peer.events)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_snapshot_uses_the_size_of_the_settled_attempt_at_deadline(monkeypatch, moved):
+    """A resize during backoff must not invalidate a later stable capture."""
+    import control_server
+
+    bridge = _RevisionedBridge(mismatches_before_match=1)
+    clock = 0.0
+    events = []
+
+    async def resize(delay):
+        nonlocal clock
+        clock = control_server.CAPTURE_RETRY_BUDGET
+        bridge.panes[PANE.pane_id] = replace(PANE, height=5, session_id="$2" if moved else PANE.session_id)
+
+    class Peer:
+        async def send(self, data):
+            events.append(json.loads(data))
+
+    monkeypatch.setattr(time, "monotonic", lambda: clock)
+    monkeypatch.setattr(asyncio, "sleep", resize)
+    peer = Peer()
+    bridge.clients.add(peer)
+    if moved:
+        with pytest.raises(RuntimeError, match="terminal view changed during capture"):
+            asyncio.run(bridge.send_snapshot(peer))
+        assert not events
+        return
+    asyncio.run(bridge.send_snapshot(peer))
+    assert bridge.attempts == 2
+    assert [event["type"] for event in events] == ["reset", "output"]
+    assert events[0]["panes"][0]["height"] == 5
+    assert events[1]["data"] == "settled-2\r\n\r\n\r\n\r\n\x1b[4A\r"
+
+
+def test_capture_pane_stops_retrying_on_snapshot_overflow_or_close(monkeypatch):
+    """Overflow and bridge close abort retries immediately without sleeping."""
+    from control_server import SnapshotOutput, SnapshotOutputOverflow
+
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+
+    overflow_bridge = _RevisionedBridge(mismatches_before_match=None, overflow_on_attempt=0)
+
+    class Peer:
+        async def send(self, data):
+            raise AssertionError("must not send snapshot on overflow")
+
+    peer = Peer()
+    overflow_bridge.clients.add(peer)
+    orig_capture = overflow_bridge.capture_pane
+
+    async def attach_ref(pane_id, *, snapshot=None, deadline=None):
+        overflow_bridge._snapshot_ref = snapshot
+        return await orig_capture(pane_id, snapshot=snapshot, deadline=deadline)
+
+    overflow_bridge.capture_pane = attach_ref
+    with pytest.raises(SnapshotOutputOverflow):
+        asyncio.run(overflow_bridge.send_snapshot(peer))
+    assert overflow_bridge.attempts == 1
+    assert sleeps == []
+
+    closed_bridge = _RevisionedBridge(mismatches_before_match=None, close_on_attempt=0)
+    assert asyncio.run(closed_bridge.capture_pane(PANE.pane_id, snapshot=SnapshotOutput(False))) is None
+    assert closed_bridge.attempts == 1
+    assert sleeps == []
+
+
+def test_capture_pane_has_no_per_harness_difference(monkeypatch):
+    """All harnesses share the exact same tmux capture_pane retry path."""
+    async def fake_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    results = {
+        cmd: asyncio.run(_RevisionedBridge(mismatches_before_match=3, command=cmd).capture_pane(PANE.pane_id))
+        for cmd in ("claude", "codex", "gemini", "hermes", "dsh", "agy")
+    }
+    assert len(set(results.values())) == 1 and next(iter(results.values())) == "settled-4\r\n\r\n\x1b[2A\r"

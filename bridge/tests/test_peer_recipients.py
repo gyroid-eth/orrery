@@ -23,6 +23,7 @@ FIXTURE = BRIDGE / "peer_fixture.js"
 COCKPIT = BRIDGE / "cockpit.html"
 NODE = shutil.which("node")
 
+from page_reload import reload_page  # noqa: E402
 from test_conversation_review_regressions import cockpit, stable_roster  # noqa: E402
 
 
@@ -472,8 +473,7 @@ def test_local_draft_restore_never_resolves_to_remote_synthetic_candidate(cockpi
 
     # Reload the page while preview is ON and /telemetry/agents returns [] (currentAgents empty).
     client.call("Page.removeScriptToEvaluateOnNewDocument", identifier=js.storage_bootstrap)
-    client.call("Page.reload")
-    wait("document.readyState!=='loading'&&typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&OrreryPeerFixture.isEnabled()")
+    reload_page(client, "typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&OrreryPeerFixture.isEnabled()")
     restored = js("""({
       agentsCount: currentAgents.length,
       hasRemote: promptRecipients.hasRemote(),
@@ -1021,8 +1021,7 @@ def test_remote_draft_preserved_across_local_edit_and_mixed_recipient_restore(co
       promptInput.value = '';
       promptInput.dispatchEvent(new Event('input'));""")
     client.call("Page.removeScriptToEvaluateOnNewDocument", identifier=js.storage_bootstrap)
-    client.call("Page.reload")
-    wait("document.readyState!=='loading'&&typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&OrreryPeerFixture.isEnabled()")
+    reload_page(client, "typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&OrreryPeerFixture.isEnabled()")
     reloaded_a = js("""({
       draft: promptInput.value,
       hasRemote: promptRecipients.hasRemote(),
@@ -1084,8 +1083,7 @@ def test_remote_draft_preserved_across_local_edit_and_mixed_recipient_restore(co
     assert mixed_create["whileOff"]["peerDraft"]["text"] == "Mixed audience draft"
 
     # Reload while preview is OFF: mixed draft must NOT leak into the normal composer.
-    client.call("Page.reload")
-    wait("document.readyState!=='loading'&&typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&!OrreryPeerFixture.isEnabled()")
+    reload_page(client, "typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&!OrreryPeerFixture.isEnabled()")
     off_reload = js("""({
       enabled: OrreryPeerFixture.isEnabled(),
       draft: promptInput.value,
@@ -1124,8 +1122,7 @@ def test_remote_draft_preserved_across_local_edit_and_mixed_recipient_restore(co
     assert len(same_page_on["peerDraft"]["recipients"]) == 2
 
     # Reload while preview is ON: mixed recipients + text + replyContext + storage key still restore cleanly.
-    client.call("Page.reload")
-    wait("document.readyState!=='loading'&&typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&OrreryPeerFixture.isEnabled()")
+    reload_page(client, "typeof promptRecipients==='object'&&typeof OrreryPeerFixture==='object'&&OrreryPeerFixture.isEnabled()")
     on_reload = js("""({
       draft: promptInput.value,
       hasRemote: promptRecipients.hasRemote(),

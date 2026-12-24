@@ -15,7 +15,7 @@
   letter-spacing:.12em;text-transform:uppercase;margin-bottom:9px}
 .reader-approval-dot{width:5px;height:5px;border-radius:50%;background:currentColor;flex:none;user-select:none;-webkit-user-select:none}
 .reader-approval-kind{margin-left:auto;color:var(--ink-dim);letter-spacing:0;text-transform:none;text-align:right}
-.reader-approval-title{font:500 calc(var(--conversation-text-size) * 21 / 13)/1.25 var(--serif);margin:0 0 13px;letter-spacing:0}
+.reader-approval-title{font:500 calc(var(--conversation-text-size) * 21 / 13)/1.25 var(--serif);margin:0 0 13px;letter-spacing:0;white-space:pre-line}
 .reader-approval p{margin:0 0 12px;white-space:normal;overflow-wrap:anywhere}
 .reader-approval-label{font:calc(var(--conversation-text-size) * 9 / 13) var(--mono);letter-spacing:.08em;color:var(--ink-dim);text-transform:uppercase;margin-top:13px}
 .reader-approval-reason{font-size:calc(var(--conversation-text-size) * 11 / 13);line-height:1.8}

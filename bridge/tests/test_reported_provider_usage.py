@@ -442,7 +442,7 @@ def test_a_reported_window_label_is_rendered_as_text(tour_browser):
       title:document.querySelector('#usageDials .up-dial').title,
       images:[...document.querySelectorAll('#usageDials img')].map(e=>e.getAttribute('src')),
       executed:window.__usageInjected===true
-    }))()""") == {"title": name + " · 7d: 42% left", "images": ["assets/openai.svg"],
+    }))()""") == {"title": name + " · 7d: 42% left", "images": ["cockpit-assets/openai.svg"],
                    "executed": False}
 
 

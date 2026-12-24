@@ -397,7 +397,9 @@ def test_body_path_reply_cites_the_clicked_message(cockpit, filename):
 
 
 def test_path_in_preview_without_origin_has_no_reply_button(cockpit):
-    js, wait, _ = prepare(cockpit, [shown()])
+    event = shown()
+    event['references'][1]['label'] = 'report.txt'
+    js, wait, _ = prepare(cockpit, [event])
     payload = json.dumps(dict(kind='text', text='See /fixture/plot.png'))
     js('OrreryConversationSource.Source.prototype.reference=async()=>('+payload+');'+
        'OrreryConversationSource.Source.prototype.probePaths=async texts=>texts.map(path=>({shown:path,path}));'+
@@ -424,12 +426,14 @@ def test_browser_preview_prose_paths_and_screenshots(cockpit,tmp_path):
         time.sleep(.2)
         (output/(theme+'-preview.png')).write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
         js('document.querySelector(".conversation-preview-close").click()')
-    js('OrreryConversationSource.Source.prototype.reference=async()=>({kind:"text",text:"Image: '+text+'。\\n[home]('+home+')"});pathReader.panel.querySelector(".conversation-events").replaceChildren();pathEvents=[{id:"recorded",kind:"tool",role:"assistant",text:"read",references:[{id:"A".repeat(32),label:"preview.md",kind:"file"}]}];pathReader.refresh()')
+    js('OrreryConversationSource.Source.prototype.reference=async()=>({kind:"text",text:"Image: '+text+'。\\n[home]('+home+')"});pathReader.panel.querySelector(".conversation-events").replaceChildren();pathEvents=[{id:"recorded",kind:"tool",role:"assistant",text:"read",references:[{id:"A".repeat(32),label:"preview.md",kind:"file"}]}];pathProbes.length=0;pathReader.refresh()')
     wait('document.querySelector(".conversation-file")!==null')
     js('document.querySelector(".conversation-file").click()')
-    wait('document.querySelectorAll(".conversation-preview-markdown a[data-local-path]").length===2')
+    wait('document.querySelector(".conversation-preview-markdown")!==null')
+    assert js('document.querySelector(".conversation-preview-content").hasAttribute("data-scoped-document")')
+    assert js('document.querySelectorAll(".conversation-preview-markdown a[data-local-path]").length')==0
+    assert js('pathProbes.flat()')==[]
     assert js('document.querySelector(".conversation-preview-notice").textContent')=='Current file · may differ from the recorded edit'
-    assert js('document.querySelector(".conversation-preview-markdown a[data-local-path]").textContent')==text
     print('Path link screenshots:',output)
 
 

@@ -257,7 +257,10 @@ def test_cockpit_launch_uses_displayed_browser_and_settings_link(tour_browser):
         ]})));
         return oldFetch(url,options);
       };
+      const prevDemoOn=OrreryDemo.on,prevDemoMask=OrreryDemo.mask;
       OrreryDemo.on=true;
+      OrreryDemo.mask=OrreryDemoMask.create({users:['mira'],hosts:[],hideLocations:false}).mask;
+      try {
       openSpawnModal();
       await loadSpawnCatalog();
       selProvider='claude';selHarness='claude-code';selModel='claude-sonnet-5';
@@ -303,6 +306,10 @@ def test_cockpit_launch_uses_displayed_browser_and_settings_link(tour_browser):
       renderSpawnTools();updateSpawnAvailability();
       const legacy={payload:spawnToolOptions().tools,link:!spawnBrowserSettings.hidden};
       return {first,second,afterSave,afterReopen,refreshed,legacy};
+      } finally {
+        OrreryDemo.on=prevDemoOn;
+        OrreryDemo.mask=prevDemoMask;
+      }
     })()""")
     assert result["first"]["payload"] == {
         "browser_mode": "personal", "personal_browser": "brave", "mcp": ["cua-driver"],

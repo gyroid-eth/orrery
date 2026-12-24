@@ -457,7 +457,10 @@ def test_search_keeps_matching_rows_across_blocks(cockpit):
       .map(row=>row.querySelector('.settings-row-name').textContent)""") == [
         "Terminal font size", "Open agents in", "Selected pane actions", "Auto shrink in split",
         "Composer send options"]
-    assert js("document.querySelectorAll('.settings-rail-item.searching').length") == 8
+    assert js("[...document.querySelectorAll('.settings-rail-item:not(.searching)')].map(i=>i.dataset.block)") == [
+        "text-size", "appearance", "terminal"]
+    assert js("document.querySelectorAll('.settings-rail-item.searching').length") == (
+        js("document.querySelectorAll('.settings-rail-item').length") - 3)
 
     js("""(() => {const f=document.getElementById('settingsFind');
       f.value='zzzz';f.dispatchEvent(new Event('input',{bubbles:true}));})()""")

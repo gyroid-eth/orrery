@@ -40,7 +40,7 @@ def test_first_poll_after_opening_goes_at_once(cockpit):  # noqa: F811
     js("""window.reads=[];
       OrreryConversationSource.Source.prototype.read=function(name,options){
         reads.push({at:performance.now(),after:options.after??null,wait:options.wait??0});
-        if(options.after===undefined)return Promise.resolve({agent:name,provider:'claude',mode:'cursor',hold:true,events:[{id:'o1',kind:'text',role:'assistant',text:'opened',ts:new Date().toISOString(),cursor_before:'f:0',cursor_after:'f:1'}],before:'f:0',after:'f:1',has_older:false});
+        if(options.after==null)return Promise.resolve({agent:name,provider:'claude',mode:'cursor',hold:true,events:[{id:'o1',kind:'text',role:'assistant',text:'opened',ts:new Date().toISOString(),cursor_before:'f:0',cursor_after:'f:1'}],before:'f:0',after:'f:1',has_older:false});
         return new Promise(()=>{});  // the held poll
       };
       conversationView.close();conversationView.open();0;""")

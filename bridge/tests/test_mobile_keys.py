@@ -94,4 +94,4 @@ def test_key_names_match_the_telemetry_contract():
     source = (Path(root) / 'dashboard/mobile_input.py').read_text()
     match = re.search(r'^KEYS=(\{[^}]*\})', source, re.MULTILINE)
     assert match, 'telemetry KEYS declaration is missing'
-    assert set(ast.literal_eval(match[1])) == set(mobile.KEYS)
+    assert set(ast.literal_eval(match[1])) == set(mobile.KEYS) | set(mobile.WHEEL_KEYS)

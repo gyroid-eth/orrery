@@ -1505,8 +1505,10 @@ def auto_language(request, monkeypatch, tmp_path):
     def decode(samples, language=None, **kwargs):
         calls.append((language, kwargs.get("temperature")))
         used = language or turn["detected"]
-        text, logprob = turn["decodes"][used]
+        text, logprob, *ratio = turn["decodes"][used]
         segment = dict(text=text, no_speech_prob=0.0, avg_logprob=logprob)
+        if ratio:
+            segment["compression_ratio"] = ratio[0]
         if profile == "MLX":
             return {"segments": [segment], "language": used}
         return iter([SimpleNamespace(**segment)]), SimpleNamespace(
@@ -1667,7 +1669,13 @@ JA_WORDS, EN_WORDS = "今の画面を確認してください", "Please open the
     ("ja", "ja", 1.0, {"ja": (JA_WORDS, -.9)}, 130, JA_WORDS, {}, "ja0"),
     # A loanword or an unsure guess is no English.
     ("ja", "en", .97, {"ja": ("サンフランシスコ", -.4), "en": ("San Francisco", -.2)}, 60, "サンフランシスコ", {}, "ja0 en0"),
-    ("ja", "en", .7, {"ja": ("了解", -.4), "en": (EN_WORDS, -.2)}, 60, "了解", {}, "ja0"),
+    ("ja", "en", .45, {"ja": ("了解", -.4), "en": (EN_WORDS, -.2)}, 60, "了解", {}, "ja0"),
+    # Likely English still has to be heard clearly, and not as a repeated phrase.
+    ("ja", "en", .6, {"ja": ("了解", -.4), "en": (EN_WORDS, -.9)}, 60, "了解", {}, "ja0 en0"),
+    ("ja", "en", .6, {"ja": ("了解", -.4), "en": ("no " * 40, -.2, 9.0)}, 60, "了解", {}, "ja0 en0"),
+    # Japanese with little hiragana is checked, and stays when it sounds Japanese.
+    ("ja", "ja", 1.0, {"ja": ("次回会議資料最終確認の件", -.4), "en": (EN_WORDS, -.2)}, 130,
+     "次回会議資料最終確認の件", {}, "ja0"),
 ])
 def test_speech_in_the_other_language(
         auto_language, language, detected, probability, decodes, voiced, expected, note, calls):
@@ -1699,6 +1707,10 @@ def test_english_that_kanaria_wrote_as_japanese(auto_language, monkeypatch):
     decodes = {"en": (EN_WORDS, -.3)}
     assert auto_language.say("en", .99, decodes, 130, "ja") == EN_WORDS
     assert auto_language.transcribe.note == {"sounds": "en"}
+    # Accented English was detected at 0.59-0.66, and a few hiragana may slip in.
+    assert auto_language.say("en", .59, decodes, 130, "ja") == EN_WORDS
+    written[0] = "プリーズオープンザセカンドウィンドウです"
+    assert auto_language.say("en", .97, decodes, 130, "ja") == EN_WORDS
     written[0] = JA_WORDS
     assert auto_language.say("en", .99, decodes, 130, "ja") == JA_WORDS
     assert auto_language.transcribe.note == {} and auto_language.calls == []

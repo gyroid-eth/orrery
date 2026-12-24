@@ -45,7 +45,18 @@ def prepare(cockpit, text, previews, *, delayed=False, report=None, document_med
           return Promise.resolve(new Response(JSON.stringify({ok:true,paths})));
         }
         return originalFixtureFetch(url,options);
-      };''')
+      };
+      const _origPathRequest=OrreryConversationSource.Source.prototype.pathRequest;
+      OrreryConversationSource.Source.prototype.pathRequest=function(...args){
+        this.fetcher=window.fetch.bind(window);
+        return _origPathRequest.apply(this,args);
+      };
+      const _origDocumentMedia=OrreryConversationSource.Source.prototype.documentMedia;
+      OrreryConversationSource.Source.prototype.documentMedia=function(...args){
+        this.fetcher=window.fetch.bind(window);
+        return _origDocumentMedia.apply(this,args);
+      };
+    ''')
     enable(count=1)
     js('conversationView.close();window.fixtureText='+json.dumps(text)+''';
       OrreryConversationSource.Source.prototype.read=async()=>({provider:'codex',mode:'cursor',after:'tail',events:[{

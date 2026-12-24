@@ -152,3 +152,118 @@ def test_narrow_claimed_viewport_preserves_fit_and_wheel(history_browser):
         return before["cols"], before["rows"], before["scroll"] - js(read)["scroll"]
 
     assert measure("%901", narrow=True) == measure("%902", narrow=False)
+
+
+def _screen_rect(js):
+    return js("""(()=>{
+      const r=p.host.querySelector('.xterm-screen').getBoundingClientRect();
+      return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};
+    })()""")
+
+
+@pytest.mark.parametrize('claimed', [False, True], ids=['follow', 'claimed'])
+def test_dragging_selection_upward_stays_up_while_output_arrives(history_browser, claimed):
+    import time
+    js = history_browser
+    start(js, split=claimed, claimed=claimed)
+    before = js('view()')
+    assert before['row'] == before['base'] > 0
+    rect = _screen_rect(js)
+    cx = rect['left'] + 40
+    start_y = rect['bottom'] - 20
+    client = js.client
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=cx, y=start_y)
+    client.call('Input.dispatchMouseEvent', type='mousePressed', x=cx, y=start_y,
+                button='left', buttons=1, clickCount=1)
+    # Wait past one animation frame so mousedown's rAF sample runs while still at bottom.
+    js('settle()')
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=cx, y=rect['top'] - 25,
+                button='left', buttons=1)
+    rows = []
+    for step in range(1, 8):
+        time.sleep(0.08)
+        js(f"writeHistory(p,'LIVE {step}\\r\\n')")
+        cur = js('view()')
+        rows.append(cur['row'])
+    client.call('Input.dispatchMouseEvent', type='mouseReleased', x=cx, y=rect['top'] + 20,
+                button='left', buttons=0, clickCount=1)
+    js('settle()')
+    assert rows[-1] < before['base'] * 0.5, f'selection drag could not scroll up: rows={rows}, base={before["base"]}'
+    assert all(b <= a for a, b in zip(rows, rows[1:])), f'view jumped down during upward selection drag: {rows}'
+    assert js('p.term.getSelection().length') > 0
+
+
+@pytest.mark.parametrize('claimed', [False, True], ids=['follow', 'claimed'])
+def test_dragging_selection_and_releasing_outside_host_stays_put(history_browser, claimed):
+    js = history_browser
+    start(js, split=claimed, claimed=claimed)
+    rect = _screen_rect(js)
+    cx = rect['left'] + 40
+    start_y = rect['bottom'] - 20
+    client = js.client
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=cx, y=start_y)
+    client.call('Input.dispatchMouseEvent', type='mousePressed', x=cx, y=start_y,
+                button='left', buttons=1, clickCount=1)
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=cx, y=rect['top'] - 25,
+                button='left', buttons=1)
+    # Wait until xterm auto-scroll moves well off the bottom, then release outside host.
+    assert wait(js, 'view().row<view().base-10')
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=cx, y=2, button='left', buttons=1)
+    before_release = js('view()')
+    client.call('Input.dispatchMouseEvent', type='mouseReleased', x=cx, y=2,
+                button='left', buttons=0, clickCount=1)
+    js("writeHistory(p,'AFTER RELEASE\\r\\n')")
+    after = js('view()')
+    assert after['row'] == before_release['row']
+    assert after['row'] < after['base'] - 10
+
+
+@pytest.mark.parametrize('claimed', [False, True], ids=['follow', 'claimed'])
+def test_holding_scrollbar_thumb_does_not_snap_back_on_output(history_browser, claimed):
+    js = history_browser
+    start(js, split=claimed, claimed=claimed)
+    v = js('view()')
+    thumb = max(24, v['height'] ** 2 / v['total'])
+    travel = v['height'] - thumb
+    source = v['y'] + thumb / 2 + travel * v['top'] / (v['total'] - v['height'])
+    target = v['y'] + thumb / 2 + travel * 0.3
+    client = js.client
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=v['x'], y=source)
+    client.call('Input.dispatchMouseEvent', type='mousePressed', x=v['x'], y=source,
+                button='left', buttons=1, clickCount=1)
+    for step in range(1, 9):
+        client.call('Input.dispatchMouseEvent', type='mouseMoved', x=v['x'],
+                    y=source + (target - source) * step / 8, button='left', buttons=1)
+    js('settle()')
+    held = js('view()')
+    assert held['row'] < held['base'] * 0.6
+    # While still holding the thumb, emit several lines of output.
+    for i in range(5):
+        js(f"writeHistory(p,'HELD {i}\\r\\n')")
+        cur = js('view()')
+        assert cur['row'] == held['row'], f'thumb jumped while held on output {i}: {cur} vs {held}'
+    client.call('Input.dispatchMouseEvent', type='mouseReleased', x=v['x'], y=target,
+                button='left', buttons=0, clickCount=1)
+    js("writeHistory(p,'AFTER THUMB RELEASE\\r\\n')")
+    after = js('view()')
+    assert after['row'] == held['row']
+
+
+@pytest.mark.parametrize('claimed', [False, True], ids=['follow', 'claimed'])
+def test_plain_click_at_bottom_still_follows_output(history_browser, claimed):
+    js = history_browser
+    start(js, split=claimed, claimed=claimed)
+    rect = _screen_rect(js)
+    cx = rect['left'] + rect['width'] * 0.4
+    cy = rect['top'] + rect['height'] * 0.5
+    client = js.client
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=cx, y=cy)
+    client.call('Input.dispatchMouseEvent', type='mousePressed', x=cx, y=cy,
+                button='left', buttons=1, clickCount=1)
+    client.call('Input.dispatchMouseEvent', type='mouseReleased', x=cx, y=cy,
+                button='left', buttons=0, clickCount=1)
+    js('settle()')
+    js("writeHistory(p,'AFTER CLICK\\r\\n')")
+    after = js('view()')
+    assert after['row'] == after['base']
+    assert not after['reader']

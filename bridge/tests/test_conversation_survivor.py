@@ -8,6 +8,8 @@ from test_split_pane_headers import cockpit,setup
 
 
 def prepare(cockpit,count,mode):
+    # The fixture installs its transcript before opening each Reader by hand.
+    cockpit[0]("localStorage.setItem('oc-term-default-view','terminal')")
     js,wait,client=setup(cockpit,count)
     js("""window.owner='ReviewFixture';window.closedName="""+json.dumps(['ReviewFixture','OtherFixture','ThirdFixture','FourthFixture'][count-1])+""";
       window.survivorAborted={};window.survivorReads={};

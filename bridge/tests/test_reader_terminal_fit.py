@@ -160,10 +160,21 @@ def test_close_full_reader_preserves_terminal_scroll_after_live_output(cockpit, 
         assert js('fitTarget.host.scrollHeight===fitTarget.host.clientHeight')
         assert js('fitTarget._followStick') is False
     if scroll == 'returned':
-        js("""fitTarget.term.scrollPages(100);
-          fitViewport.scrollTop=fitViewport.scrollHeight;
-          fitViewport.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));""")
-        wait('!fitTarget._readerScrolled&&fitPosition().row===fitPosition().base&&fitPosition().viewportGap<=2')
+        # Drag the native thumb to the end of the track. A lone synthetic
+        # mouseup never starts a hold, so it cannot finish a reader gesture.
+        wait('fitPosition().viewportGap>2')
+        x, y, bottom = js("""(() => {
+          const v=fitViewport,r=v.getBoundingClientRect();
+          return [r.right-(v.offsetWidth-v.clientWidth)/2,
+            r.top+(v.scrollTop+v.clientHeight/2)*v.clientHeight/v.scrollHeight,r.bottom-1];
+        })()""")
+        client.call('Input.dispatchMouseEvent', type='mouseMoved', x=x, y=y)
+        client.call('Input.dispatchMouseEvent', type='mousePressed', x=x, y=y, button='left', buttons=1, clickCount=1)
+        for step in range(1, 9):
+            client.call('Input.dispatchMouseEvent', type='mouseMoved', x=x,
+                        y=y+(bottom-y)*step/8, button='left', buttons=1)
+        client.call('Input.dispatchMouseEvent', type='mouseReleased', x=x, y=bottom, button='left', clickCount=1)
+        wait('!fitTarget._readerScrolled&&fitTarget._followStick===true&&fitPosition().row===fitPosition().base&&fitPosition().viewportGap<=2')
     elif scroll == 'keyboard-returned':
         js('fitTarget.term.focus()')
         assert js("document.activeElement===fitTarget.term.textarea")
@@ -348,8 +359,7 @@ def test_reader_resize_reaches_tmux_despite_other_control_client(cockpit, endpoi
     # OS process-start proof is covered outside the sandbox in the shared suite.
     # Keep socket, membership, admission and all tmux resize operations real here.
     admission = boundary.shared['legacy_admission']
-    api = runpy.run_path(str(endpoint['home'] / 'bin/lib/runtime_client.py'))
-    api['process_start'] = lambda *args, **kwargs: 'fixture-start'
+    api = {'process_start': lambda *args, **kwargs: 'fixture-start'}
     boundary.shared['legacy_admission'] = lambda *args, **kwargs: admission(*args, **{**kwargs, 'api': api})
     master, slave = pty.openpty()
     foreign = subprocess.Popen([*endpoint['prefix'], '-C', 'attach-session', '-t', '=orrery-normal'],

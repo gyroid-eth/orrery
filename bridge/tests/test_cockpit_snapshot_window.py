@@ -468,16 +468,19 @@ def test_a_repaint_that_clears_the_buffer_lands_the_pane_again():
     assert result["ydisp"] == 966, result
 
 
-def test_live_output_reasserts_the_bottom_until_a_gesture_says_otherwise():
+@pytest.mark.parametrize("follow", [False, True])
+def test_live_output_reasserts_the_bottom_until_a_gesture_says_otherwise(follow):
     """xterm's own follow cannot be trusted through a repaint, and a scroll
     event cannot tell a clamp from a reader. A gesture and its outcome can."""
     result = _run(
         """
         const p=makePane('pane-1');panes.set('pane-1',p);
+        p.host.classList.contains=()=>""" + json.dumps(follow) + """;
         p.buf.baseY=500;p.buf.viewportY=500;
         scrolledUp(p,200);                    // a clamp, no gesture
         stickFollowHost(p);
         const recovered=atBottom(p);
+        p.buf.viewportY=p.buf.baseY;
         markReaderScroll(p,{assume:true});    // a real wheel event
         scrolledUp(p,200);
         flushFrames();                        // the outcome is sampled
@@ -661,15 +664,23 @@ def test_reader_gestures_are_wired_to_the_pane():
     index = source.index("host.addEventListener('scroll'")
     window = source[index : index + 1200]
     # keydown matters as much as the pointer events: xterm handles
-    # Shift+PageUp itself, with no pointer event to observe. mouseup matters
-    # because a scrollbar drag ends somewhere else than it began.
-    for gesture in ("wheel", "touchmove", "mousedown", "keydown", "mouseup"):
+    # Shift+PageUp itself, with no pointer event to observe. Release is bound
+    # once on window so dragging outside the host still ends _readerHeld.
+    for gesture in ("wheel", "touchmove", "mousedown", "keydown"):
         assert gesture in window, f"{gesture} is not marking reader intent"
-    assert "markReaderScroll(paneRec)" in window
-    # The two gestures that can be known to be scrolling say so immediately,
-    # instead of leaving the reader unprotected until the sample lands.
+    assert "paneRec._readerHeld=true" in window
+    assert "bindHeldPaneRelease()" in window
     assert "assume:isReaderScrollKey(event)" in window
     assert "assume:eventTargetsXtermScrollbar(event)" in window
+    release_start = source.index("function bindHeldPaneRelease()")
+    release_window = source[release_start : release_start + 500]
+    assert "if(heldPaneMouseupBound)return;" in release_window
+    assert "window.addEventListener('mouseup',release,{capture:true,passive:true});" in release_window
+    assert "p._readerHeld=false;" in release_window
+    assert "markReaderScroll(p,{assume:true});" in release_window
+    stick_start = source.index("function stickFollowHost(p){")
+    stick_window = source[stick_start : stick_start + 120]
+    assert "p._readerHeld" in stick_window
 
 
 def _output_messages() -> dict[str, list[dict]]:

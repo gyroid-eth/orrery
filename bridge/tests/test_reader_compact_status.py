@@ -90,7 +90,9 @@ def test_continuing_state_returns_after_the_jump_notice_expires(cockpit, theme, 
         wait("document.querySelector('.conversation-toolbar').title.includes('skipped')")
     js("OrreryConversationSource.Source.prototype.read=()=>new Promise(()=>{});0")
     before = js("document.querySelector('.conversation-toolbar').title")
-    js("document.querySelectorAll('.conversation-text')[5].focus();packets.length=0")
+    # A pane still drawing its snapshot answers "Terminal changed". Hold it there:
+    # the fixture pane's own snapshot expires 4 s after it was made.
+    js("beginPaneSnapshot(panes.get('%901'),{timeout:false});document.querySelectorAll('.conversation-text')[5].focus();packets.length=0")
     for kind in ['keyDown', 'keyUp']:
         client.call('Input.dispatchKeyEvent', type=kind, key='Enter', code='Enter', windowsVirtualKeyCode=13, **({'text':'\r'} if kind=='keyDown' else {}))
     wait("document.querySelector('.conversation-toolbar').title.includes('Terminal changed')")
@@ -165,6 +167,7 @@ def test_relocated_dialog_retry_focus_stays_in_reader_after_fit(cockpit, theme, 
 
 @pytest.mark.parametrize('theme', ['dark','light'])
 def test_outside_header_dismisses_dialog_and_only_one_menu_opens(cockpit, theme, tmp_path):
+    cockpit[0]("localStorage.setItem('oc-term-default-view','terminal')")
     js,wait,client=show(cockpit,theme,'split-phone','dsh')
     fail(js,wait)
     owner='.split-cell[data-session=ReviewFixture]'
@@ -173,17 +176,45 @@ def test_outside_header_dismisses_dialog_and_only_one_menu_opens(cockpit, theme,
     wait("document.querySelector('.conversation-notice-menu:not([hidden])')!==null")
     pointer_click(js,client,other+' .scl-name')
     assert js("document.querySelectorAll('.conversation-notice-menu:not([hidden])').length") == 0
-    js("OrreryConversationSource.Source.prototype.read=async()=>({...noticePayload,provider:'hermes',mode:'snapshot',notice:'Other provider snapshot.'})")
+    # Only the other pane can read now. If this one recovered at its next poll, its notice would be gone.
+    js("""window.failedRead=OrreryConversationSource.Source.prototype.read;
+      OrreryConversationSource.Source.prototype.read=async name=>name==='ReviewFixture'?failedRead():
+        ({...noticePayload,provider:'hermes',mode:'snapshot',notice:'Other provider snapshot.'})""")
     pointer_click(js,client,other+' .split-history-toggle')
     wait("document.querySelector('.split-cell[data-session=OtherFixture] .conversation-mode')?.title==='Other provider snapshot.'")
     pointer_click(js,client,other+' .conversation-mode')
     assert js("document.querySelectorAll('.conversation-notice-menu:not([hidden])').length") == 1
     assert js("document.querySelector('.conversation-notice-menu:not([hidden])').textContent.includes('Other provider snapshot.')")
     # Switching by keyboard has no outside pointerdown to dismiss the old menu.
-    js("document.querySelector('.split-cell[data-session=ReviewFixture] .conversation-notice-toggle').focus();packets.length=0")
+    js("""window.warningButton=readerHost.querySelector('.conversation-notice-toggle');
+      warningButton.focus();packets.length=0;renderStage()""")
+    wait("!document.querySelector('.conversation-notice-menu:not([hidden])')")
+    assert js("document.activeElement===warningButton && activeSession()==='ReviewFixture'")
     press_enter(client)
     assert js("document.querySelectorAll('.conversation-notice-menu:not([hidden])').length") == 1
     assert js("document.querySelector('.conversation-notice-menu:not([hidden])').textContent.includes('Generated read failure')")
     assert js("document.querySelector('.split-cell[data-session=OtherFixture] .conversation-mode').getAttribute('aria-expanded')") == 'false'
     assert js("packets.filter(p=>['input','codex-page'].includes(p.type))") == []
     dialog_screenshot(client,tmp_path,theme+'-single-dialog.png')
+
+
+@pytest.mark.parametrize('layout', ['phone', 'split-phone'])
+@pytest.mark.parametrize('composer', [True, False])
+def test_resize_closes_notice_and_preserves_focus(cockpit, layout, composer):
+    cockpit[0]("localStorage.setItem('oc-term-default-view','terminal')")
+    js,wait,client=show(cockpit,'dark',layout,'dsh')
+    fail(js,wait)
+    js("""window.triggerButton=readerHost.querySelector('.conversation-notice-toggle');
+      triggerButton.click()""")
+    if composer:
+        js("promptInput.focus()")
+        assert js("document.activeElement===promptInput")
+    else:
+        assert js("document.activeElement.classList.contains('conversation-menu-retry')")
+    assert js("triggerButton.getAttribute('aria-expanded')==='true'")
+    client.call('Emulation.setDeviceMetricsOverride',width=390,height=600,deviceScaleFactor=1,mobile=False)
+    wait("triggerButton.getAttribute('aria-expanded')==='false'")
+    if composer:
+        assert js("document.activeElement===promptInput")
+    else:
+        assert js("[triggerButton,readerScroll].includes(document.activeElement)"), js("document.activeElement.className")

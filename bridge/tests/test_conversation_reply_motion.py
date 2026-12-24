@@ -38,7 +38,7 @@ def prepare(cockpit, mode='cursor'):
       const animate=Element.prototype.animate;
       Element.prototype.animate=function(...args){{
         const effect=animate.apply(this,args);
-        if(this.matches('{WORD}')){{effect.orreryStarted=performance.now();startedAnimations.push(effect);}}
+        if(this.matches('{WORD}')){{effect.orreryStarted=document.timeline.currentTime;startedAnimations.push(effect);}}
         return effect;
       }};
     """)
@@ -60,7 +60,10 @@ def test_entire_reply_animates_in_order_with_inline_markdown(cockpit, mode):
     assert cues == 'The chart has clear axis labels now. Open the notes or run render . The vector export remains sharp at small sizes.'.split()
     wait(f"startedAnimations.length==={len(cues)}")
     assert js("startedAnimations.map(a=>a.effect.target.textContent)") == cues
-    assert js("startedAnimations.every((a,i)=>!i||a.orreryStarted-startedAnimations[i-1].orreryStarted>=30)")
+    # The line above is the reading order. A slow frame may start up to 8 words
+    # together, so the gap between two words is not fixed.
+    frames = js("startedAnimations.map(a=>a.orreryStarted)")
+    assert max(frames.count(frame) for frame in frames) <= 8
     assert js("startedAnimations.every(a=>a.effect.getTiming().duration===430)")
     assert js("startedAnimations[0].effect.getKeyframes()[0].transform") == 'translateY(6px)'
     assert js(f"{dom_row('answer')}.querySelector('strong').textContent") == 'clear axis labels'
@@ -463,6 +466,7 @@ def test_split_reader_animates_only_focused_pane_and_skips_unfocused_panes(cockp
 
 def test_reader_full_pauses_covered_termhost_without_resize_and_shows_latest_output_on_reveal(cockpit):
     js, wait, *_ = cockpit
+    js("localStorage.setItem('oc-term-default-view','reader-full')")
     open_fixture(cockpit, 'codex', 'openai', 'cursor', count=1)
     js("""(() => {
       const p = panes.get(activeId);

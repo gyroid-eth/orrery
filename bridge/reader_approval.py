@@ -641,7 +641,7 @@ class ApprovalCoordinator:
     @staticmethod
     def _ready(token, parsed):
         result = dict(state='ready', token=token, **{k: v for k, v in parsed.items()
-                                                   if k not in {'draft', '_record_current'}})
+                                                   if k not in {'draft', '_record_current', '_submit'}})
         if parsed['kind'] == 'question':
             result['draft_empty'] = not parsed['draft']
         return result
@@ -788,7 +788,7 @@ class ApprovalCoordinator:
                 return [str(option['id']) for option in question['choices']
                         if option['checked'] != (option['id'] in wanted)]
             return [str(choice)]
-        if question['harness'] in ('dsh', 'agy'):
+        if question['harness'] in ('dsh', 'agy') or question['harness'] == 'claude' and question['multiple']:
             if question['multiple']:
                 keys = []
                 focus = question['selected']
@@ -797,6 +797,10 @@ class ApprovalCoordinator:
                     if not option.get('other') and option['checked'] != (option_id in choice):
                         keys.extend(cls._move(focus, option_id) + ['Space'])
                         focus = option_id
+                # Enter on a Claude option toggles it. Move to Next/Submit
+                # and verify the cursor there before committing below.
+                if question['harness'] == 'claude':
+                    keys.extend(cls._move(focus, len(question['choices']) + 1))
                 return keys
             if raw is not None and question['harness'] == 'dsh':
                 return ['Tab']
@@ -837,12 +841,25 @@ class ApprovalCoordinator:
 
         wrote = False
         try:
+            if question.get('_submit'):
+                # Move first, then verify the entire summary and focused row
+                # before committing either Submit answers or Cancel.
+                if keys[:-1]:
+                    await write(keys[:-1])
+                    await wait_for(lambda view: view['selected'] == choice)
+                    if check is not None and not await check():
+                        raise RuntimeError('question target changed')
+                if await observe() != dict(question, selected=choice, default=choice):
+                    raise RuntimeError('answers changed before confirmation')
+                await self.bridge.approval_keys_locked(pane, ['Enter'])
+                return
             if keys:
                 await write(keys)
             if question['multiple'] and question['mode'] == 'choice':
                 wanted = {option['id'] for option in question['choices']
                           if option['id'] in choice and (question['harness'] == 'hermes' or not option.get('other'))}
                 current = await wait_for(lambda view: view['mode'] == 'choice' and view['multiple'] and
+                                         (view['harness'] != 'claude' or view['selected'] == len(view['choices']) + 1) and
                                          {option['id'] for option in view['choices'] if option['checked']} == wanted)
                 commit = ['Enter']
                 if raw is not None:

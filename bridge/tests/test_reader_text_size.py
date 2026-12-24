@@ -164,13 +164,13 @@ def test_grouped_font_sliders_are_independent_and_restore_after_reload(cockpit):
     controls = ['leftTextSize', 'readerTextSize', 'terminalFontSize', 'rightTextSize']
     keys = ['oc-term-left-text-size', KEY, 'oc-term-font', 'oc-term-right-text-size']
     selectors = [
-        '.roster-head .colhead-title',
+        '.roster-head',
         '[data-event-id=source] .conversation-text',
         '.termhost .xterm-rows',
         '.mail .mail-head',
     ]
     js("settingsBtn.click()")
-    assert js("""[...document.querySelectorAll('.settings-body section:first-child input[type=range]')]
+    assert js("""[...document.querySelectorAll('.settings-body section:first-of-type input[type=range]')]
       .map(input=>input.id)""") == controls
     assert js("settingsPopover.matches(':popover-open')")
     committed = sizes(js, selectors)
