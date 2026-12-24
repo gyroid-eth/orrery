@@ -287,9 +287,7 @@ def _codex_queued_prompt(above):
     item = '  ↳ '
     hints = ('    ⇧← edit last queued message', '    shift+← edit last queued message')
     rows = [row.rstrip(' ') for row in above]
-    while rows and not rows[-1]:
-        rows.pop()
-    if rows and BORDER.fullmatch(rows[-1]):
+    while rows and (not rows[-1] or BORDER.fullmatch(rows[-1])):
         rows.pop()
     if not rows or rows[-1] not in hints or header not in rows:
         return None

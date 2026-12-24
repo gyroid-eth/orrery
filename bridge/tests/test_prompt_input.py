@@ -3377,6 +3377,91 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
     return result, diagnostics, writes, pasted_text
 
 
+async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_turn=False):
+    """Promote a queued prompt in frames captured from Codex 0.180, one per state."""
+    frames = json.loads((Path(__file__).with_name('fixtures') / 'codex-0.180-promote.json').read_text(encoding='utf-8'))
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux', history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'TIMEOUT', .3)
+    state, keys, checks = 'queued', [], 0
+
+    def redraw():
+        bridge._approval_revisions['%1'] = bridge._approval_revisions.get('%1', 0) + 1
+
+    def process(_view, **_kwargs):
+        nonlocal checks
+        checks += 1
+        if redraw_every and checks % redraw_every == 0:
+            redraw()
+        return (202, 'fixture', 'root', 'codex')
+
+    monkeypatch.setattr(submission, 'steer_process', process)
+
+    def screen():
+        frame = frames[state]
+        lines = [row.replace('Check this', text) for row in frame['lines']]
+        y, mode, x, *rest = frame['meta']
+        if state == 'recalled':
+            x = str(2 + submission._row_width(text))
+            if end_turn:
+                lines = ['' if 'Working' in row else row for row in lines]
+        generation = bridge._approval_revisions.get('%1', 0)
+        meta = [y, mode, x, *rest, f'{generation}:100:%1:$1:@1:200:{y}:{x}:110:40:{mode}:0:0', '']
+        return dict(meta=meta, lines=lines)
+
+    async def write(data, *, before_first=None):
+        nonlocal state
+        args = shlex.split(data.decode())
+        if before_first is not None:
+            before_first()
+        if args[0] == 'if-shell':
+            args = shlex.split(args[5])
+            wrapper = bridge._pending_blocks.popleft()
+            bridge._bounded_blocks.pop(wrapper)
+            wrapper.set_result(control.CommandResult(ok=True, lines=[]))
+        rows, revision = [], bridge._approval_generation('%1')
+        if args[0] == 'display-message':
+            rows = [native_meta(screen())]
+        elif args[0] == 'capture-pane':
+            rows = screen()['lines']
+        else:
+            assert args[0] == 'send-keys'
+            keys.append(args[-1])
+            state = {'S-Left': 'recalled', 'C-m': 'sent'}[args[-1]]
+            redraw()
+        pending = bridge._pending_blocks.popleft()
+        bridge._bounded_blocks.pop(pending)
+        pending.set_result(control.CommandResult(ok=True, lines=rows, revision=revision))
+
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(bridge, '_write_master', write)
+    shown = await bridge.submit_prompt('%1', text, mode='queue-status')
+    assert not keys
+    return shown, await bridge.submit_prompt('%1', text, mode='promote'), keys
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('redraw_every', [0, 1])
+async def test_codex_promotes_a_queued_prompt_while_it_redraws(monkeypatch, tmp_path, redraw_every):
+    assert await run_codex_promote(monkeypatch, tmp_path, 'Check this', redraw_every=redraw_every) == (
+        'accepted', 'accepted', ['S-Left', 'C-m'])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('text', ['Ask @MemberB', 'Write to @', 'Pay in $', 'Use $skill'])
+async def test_codex_does_not_recall_a_prompt_that_opens_a_completion(monkeypatch, tmp_path, text):
+    assert await run_codex_promote(monkeypatch, tmp_path, text) == ('refused', 'refused', [])
+
+
+@pytest.mark.asyncio
+async def test_codex_sends_a_recalled_prompt_after_the_turn_ends(monkeypatch, tmp_path):
+    assert await run_codex_promote(monkeypatch, tmp_path, 'Check this', end_turn=True) == (
+        'accepted', 'accepted', ['S-Left', 'C-m'])
+
+
 @pytest.mark.asyncio
 async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     calls = []
