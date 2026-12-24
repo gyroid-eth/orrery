@@ -60,6 +60,7 @@ def test_a_small_or_unknown_window_gets_less_and_none_gets_more_than_one_argumen
 def test_a_second_switch_carries_every_message_once(tmp_path):
     first = conversation(tmp_path, ["original task", "done one"])
     carried = whole(past.first_message(NAME, [first], "second request", 200_000))
+    assert "messages.\nWhat your tools returned, such as a Mail you fetched, is not included." in carried  # All of them, and still not everything.
     second = conversation(tmp_path, ["wrapper from the launcher\n\n" + carried, "done two"])
     text, kept, total = whole(made := past.first_message(NAME, [first, second], "third request", 200_000)), *made[2:]
     assert (kept, total) == (4, 4)
