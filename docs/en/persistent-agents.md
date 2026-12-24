@@ -325,6 +325,22 @@ Telemetry only reads `gateway_state.json` every 30 seconds. It writes nothing to
 
 There is no terminal, so input, Exit, model switching and interrupting are not offered. The conversation is not shown either.
 
+### Wake it for new Mail
+
+With a Hermes webhook, the gateway's agent starts working by itself when Mail arrives. Create a route with `signature: generic` under the gateway's `platforms.webhook`, put the same key in a file only you can read (`chmod 600`), and use this form of the settings.
+
+```json
+{"BlueLake": {
+  "home": "/path/to/hermes-home",
+  "wake_url": "http://127.0.0.1:8644/webhooks/mail",
+  "key_file": "~/.agentstack/runtime/bluelake-wake.key"
+}}
+```
+
+- Only the Mail's id, sender and subject are sent (`message_id`, `sender`, `subject`). The agent reads the body with `fetch_inbox`. Tell the route's prompt to handle only the Mail with that id
+- `wake_url` must be on the same computer (`127.0.0.1`). When ORRERY runs in WSL and the gateway on Windows, add `"wake_via": "windows"` to send through the `curl.exe` of Windows
+- While the gateway is down, the notice is kept and sent again at least 30 seconds later. If more Mail than the route's `rate_limit` waited, the first `fetch_inbox` clears the remaining notices and a reply can be missed. The Mail stays in the inbox
+
 ## Restarting
 
 Manual enrollment happens once during initial migration or explicit recovery. During an ordinary machine or bot restart, do not call `claim` or `recover`; start the wrapper and let it validate the saved credential.
