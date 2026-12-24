@@ -23,7 +23,7 @@ The app guides you:
 
 1. **Connect to your computer**: press **Get Tailscale** if it is missing, or **Open Tailscale** if it is off. Sign in with the same account as the computer.
 2. **Scan your computer's code**: in Cockpit on the computer, open **Settings → Phone**. Once the setup is finished, **Android app** shows a QR code. Press **Scan code**. The first scan can take a minute to get ready. You can also press **Type the address** and type the Address shown there.
-3. **Connected**: press **Turn on notifications** to hear when an agent needs your reply. Later, the bell above a conversation changes this.
+3. **Connected to …**: check that the address is your computer's. Press **Turn on notifications** to hear when an agent needs your reply. Later, the bell above a conversation changes this.
 
 To use another computer, hold the app's icon and choose **Another computer**.
 
@@ -58,7 +58,7 @@ Once a day the app looks on GitHub for a newer version, and sends nothing about 
 
 ## What stays on the phone
 
-The computer's address, and the keys and address for notifications. They are not part of a backup. The app keeps no conversation text and no agent names. Notifications already shown stay until you clear them.
+The computer's address, and the keys and address for notifications. They are not part of a backup. The app keeps no conversation text and no agent names. A photo you take as an attachment stays in the phone's Pictures. Notifications already shown stay until you clear them.
 
 ## Build it yourself
 

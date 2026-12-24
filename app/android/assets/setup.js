@@ -34,11 +34,11 @@ const WHY={
 };
 
 function draw(){
- const s=state,name=s.name||'your computer',on=s.tailscale==='on';
+ const s=state,name=s.name||'your computer',short=name.split('.')[0],to=name===short?' ':'\n',on=s.tailscale==='on';
  let link='off',title,rows,go,other=null,note=s.note||'';
  const ts=on?['ok','Tailscale is on']:['now',...TAILSCALE[s.tailscale]];
- if(s.step==='connecting'){link='net';title='Connecting to '+name;rows=[ts,['now',name,'The first time can take a few seconds.']];go=null;other=['Cancel',()=>act('cancel')];}
- else if(s.step==='connected'){link='on';title='Connected to '+name;rows=[ts,['ok',name,'Your agents are ready.']];
+ if(s.step==='connecting'){link='net';title='Connecting to'+to+name;rows=[ts,['now',short,'The first time can take a few seconds.']];go=null;other=['Cancel',()=>act('cancel')];}
+ else if(s.step==='connected'){link='on';title='Connected to'+to+name;rows=[ts,['ok',short,'Your agents are ready.']];
   note=note||'Get a notification when an agent needs your reply.';
   go=s.note?['Show my agents',()=>act('done')]:['Turn on notifications',()=>act('notify')];other=s.note?null:['Not now',()=>act('done')];}
  else if(s.step==='failed'){const why=WHY[!on&&s.why!=='crash'?'tailscale':s.why]||WHY.silent,[head,line]=why(name);
@@ -46,7 +46,8 @@ function draw(){
  else if(!on){title='Connect to your computer';rows=[ts,['later','Your computer','Next: scan its code.']];go=fixTailscale();other=['What is Tailscale?',()=>act('about')];}
  else{link='net';title='Scan your computer’s code';rows=[ts,['now','Your computer','In Cockpit, open Settings, then Phone.',guide]];go=scan;other=type;}
  if(typing){title='Type the address';rows=[['now','It is in Cockpit','Open Settings, then Phone.',guide]];go=['Connect',submit];other=['Back',()=>{typing=false;state.note='';draw();}];}
- $('orbit').dataset.link=link;$('title').textContent=title;$('rows').replaceChildren(...rows.map(r=>row(...r)));
+ // All of a new address is shown, on its own line. A long one breaks at its dots.
+ $('orbit').dataset.link=link;$('title').replaceChildren(...title.split(/(?=\.)/).flatMap(part=>[document.createElement('wbr'),part]));$('rows').replaceChildren(...rows.map(r=>row(...r)));
  $('note').textContent=note;$('form').hidden=!typing;
  for(const [id,b]of[['go',go],['other',other]]){$(id).hidden=!b;if(b){$(id).textContent=b[0];$(id).onclick=b[1];}}
 }

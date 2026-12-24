@@ -23,7 +23,7 @@ ORRERY の Android アプリは、[スマホの画面](mobile.md)をそのまま
 
 1. **Connect to your computer**: Tailscale が無い時は **Get Tailscale**、切れている時は **Open Tailscale** を押します。パソコンと同じ account で sign in します。
 2. **Scan your computer's code**: パソコンの Cockpit で **Settings → Phone** を開くと、設定が済んでいれば **Android app** に QR コードが出ます。**Scan code** で読みます。初めての時は、読み取りの準備に 1 分ほどかかる事があります。**Type the address** で、同じ画面の Address を打つ事もできます。
-3. **Connected**: **Turn on notifications** を押すと、返事が要る時に通知が届きます。後からは、会話の上のベルで変えられます。
+3. **Connected to …**: 出た住所が自分のパソコンの物かを見ます。**Turn on notifications** を押すと、返事が要る時に通知が届きます。後からは、会話の上のベルで変えられます。
 
 別のパソコンにつなぐ時は、アプリの icon を長く押して **Another computer** を選びます。
 
@@ -58,7 +58,7 @@ ORRERY の Android アプリは、[スマホの画面](mobile.md)をそのまま
 
 ## スマホに残る物
 
-残るのは、パソコンの住所と、通知の鍵と宛先です。backup には入りません。会話の文と agent の名前は残しません。通知の欄に出ている物は、消すまで残ります。
+残るのは、パソコンの住所と、通知の鍵と宛先です。backup には入りません。会話の文と agent の名前は残しません。添付のためにカメラで撮った写真は、スマホの Pictures に残ります。通知の欄に出ている物は、消すまで残ります。
 
 ## 自分で作る
 

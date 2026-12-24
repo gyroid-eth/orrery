@@ -82,7 +82,7 @@ public class Main extends Activity {
     final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable again = this::watch, look = this::edges, slow = this::slow, late = () -> fail("silent");
     private Page web;
-    private String origin;  // The computer now. It is kept for the next start once it has answered.
+    private String origin;  // The computer now. It is kept, and trusted, once a person has gone on from "Connected to".
     private Setup setup;  // In front of the page while it is there.
     private FrameLayout stage;
     private boolean fresh, loaded;
@@ -117,13 +117,23 @@ public class Main extends Activity {
         String place = intent.getStringExtra("place");
         if ("other".equals(intent.getAction())) setup("start", "");
         else if (place != null && place.matches(PLACES) && kept() != null) {
-            if (web == null || !loaded) { origin = kept(); open(place); return; }
+            if (web == null || !loaded || !trusted()) { fresh = false; origin = kept(); open(place); return; }
             uncover();
             web.evaluateJavascript("location.hash=" + JSONObject.quote(place), null);  // Without a load: a conversation goes on.
         }
     }
 
     private String kept() { return getPreferences(MODE_PRIVATE).getString("origin", null); }
+
+    /** A code or an address alone gives a page nothing: no microphone, notifications or files. */
+    private boolean trusted() { return origin != null && origin.equals(kept()); }
+
+    private void trust() {
+        fresh = false;
+        if (trusted()) return;
+        Push.unsubscribe(this);  // It was for the computer before.
+        getPreferences(MODE_PRIVATE).edit().putString("origin", origin).apply();
+    }
 
     @Override protected void onStart() {
         super.onStart();
@@ -162,9 +172,9 @@ public class Main extends Activity {
         if (full != null) fullEnd.onCustomViewHidden();
         else if (setup != null) setup.back(() -> {
             if (setup == null) return;
-            if (web != null && loaded) uncover();
-            else if (setup.step().equals("connecting")) answered("cancel");
-            else if (setup.step().equals("start") && kept() != null) { origin = kept(); open(null); }
+            if (web != null && loaded && trusted()) uncover();
+            else if (setup.step().matches("connecting|connected")) answered("cancel");
+            else if (setup.step().equals("start") && kept() != null) { fresh = false; origin = kept(); open(null); }
             else moveTaskToBack(true);
         });
         else if (web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true);
@@ -180,7 +190,8 @@ public class Main extends Activity {
         String host = uri.getHost(), path = uri.getPath();
         if (!"https".equals(uri.getScheme()) || host == null || !host.matches("[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?") || !host.contains(".")
                 || uri.getUserInfo() != null || code && (uri.getPort() < 1 || path != null && path.length() > 1)) return null;
-        return "https://" + host.toLowerCase(java.util.Locale.ROOT) + ":" + (uri.getPort() < 1 ? 9443 : uri.getPort());
+        int port = uri.getPort() < 1 ? 9443 : uri.getPort();
+        return "https://" + host.toLowerCase(java.util.Locale.ROOT) + (port == 443 ? "" : ":" + port);  // As the page itself says it.
     }
 
     private void setup(String step, String why) {
@@ -190,7 +201,8 @@ public class Main extends Activity {
             setup.requestFocus();
         }
         String host = origin == null ? null : Uri.parse(origin).getHost();
-        setup.show(step, host == null ? "" : host.split("\\.")[0], why);
+        // All of a new address, for the person to look at. Later its first word is enough.
+        setup.show(step, host == null ? "" : trusted() || why.length() > 0 ? host.split("\\.")[0] : host, why);
         edges();
     }
 
@@ -217,8 +229,9 @@ public class Main extends Activity {
 
     void answered(String what) {
         switch (what) {
-            case "done" -> { uncover(); daily(); }
+            case "done" -> { trust(); uncover(); daily(); }
             case "notify" -> {
+                trust();
                 if (!Push.possible(this)) setup.note("Notifications need Google Play services, which this phone doesn’t have.");
                 else requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY);
             }
@@ -318,7 +331,7 @@ public class Main extends Activity {
 
     private void state(String value) {
         answered = SystemClock.elapsedRealtime();
-        boolean on = "1".equals(value) || visible && "2".equals(value);
+        boolean on = trusted() && ("1".equals(value) || visible && "2".equals(value));
         if (on && !talking && !asked && visible) {
             // Without a notification there is no way to stop it, so it does not continue.
             if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) return;
@@ -487,7 +500,7 @@ public class Main extends Activity {
             @Override public void onPermissionRequest(PermissionRequest request) { microphone(request); }
             @Override public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
                 if (!message.startsWith("orrery:")) return false;
-                if (view == web && ours(Uri.parse(url))) result.confirm(asked(message.substring(7), value)); else result.cancel();
+                if (view == web && trusted() && ours(Uri.parse(url))) result.confirm(asked(message.substring(7), value)); else result.cancel();
                 return true;
             }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result, FileChooserParams wanted) {
@@ -522,7 +535,7 @@ public class Main extends Activity {
                 getWindow().getInsetsController().show(WindowInsets.Type.systemBars());
             }
         });
-        web.setDownloadListener((url, agent, disposition, type, length) -> { if (url.startsWith("blob:")) save(50); });
+        web.setDownloadListener((url, agent, disposition, type, length) -> { if (trusted() && url.startsWith("blob:")) save(50); });
         stage.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
         if (setup != null) web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         web.clearCache(true);
@@ -547,12 +560,7 @@ public class Main extends Activity {
             if (mine != web || loaded) return;
             if (!"true".equals(yes)) { fail("other"); return; }
             loaded = true;
-            if (!origin.equals(kept())) {
-                Push.unsubscribe(this);  // It was for the computer before.
-                getPreferences(MODE_PRIVATE).edit().putString("origin", origin).apply();
-            }
             if (fresh) setup("connected", ""); else { uncover(); daily(); }
-            fresh = false;
         });
     }
 
@@ -690,7 +698,7 @@ public class Main extends Activity {
 
     private void microphone(PermissionRequest request) {
         String[] wanted = request.getResources();
-        if (!ours(request.getOrigin()) || wanted.length != 1
+        if (!trusted() || !ours(request.getOrigin()) || wanted.length != 1
                 || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(wanted[0]) || !visible && !talking) {
             request.deny();
         } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {

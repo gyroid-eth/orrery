@@ -33,7 +33,7 @@ ORRERY_ANDROID_KEY=<key file> app/android/sign.sh 2026.12.30
 
 It asks for the password on the screen, checks that the key is the same as before, and prints the line that publishes the file as `ORRERY-Android.apk`. The app looks for that name to tell people about a new version.
 
-The first release prints a fingerprint. Commit it as `app/android/signer.sha256`. A lost key cannot be replaced: phones would refuse every later version.
+The first release prints a fingerprint. **Before you publish it, commit it as `app/android/signer.sha256`**, and pull it on every Mac that signs. Without this file `sign.sh` cannot notice a wrong key. A lost key cannot be replaced: phones would refuse every later version.
 
 ### Try the signing on a Mac, without the real key
 
