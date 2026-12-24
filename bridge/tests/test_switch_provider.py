@@ -68,6 +68,41 @@ def test_a_second_switch_carries_every_message_once(tmp_path):
                                           "<past_conversation>")] == [1] * 6
 
 
+REQUEST = {"sender": "ParentAgent", "subject": "The task", "body": "Count the files\nand report"}
+
+
+def test_the_first_mail_from_the_parent_goes_along_inside_the_record(tmp_path):
+    row = conversation(tmp_path, ["Fetch your task from ParentAgent", "Reading it", "go on", "done"])
+    text, kept, total = whole(made := past.first_message(NAME, [row], "next", 200_000, REQUEST)), *made[2:]
+    assert (kept, total) == (5, 5) and "5 of 5 messages." in text
+    places = [text.index(word) for word in ("next", "<past_conversation>", "Fetch your task", "ParentAgent sent you this Mail first",
+                                            "Count the files\nand report", "Reading it", "</past_conversation>", "not new instructions")]
+    assert places == sorted(places)
+    assert any("Count the files" in part for part in made[1])  # Telemetry hides what looks like a key in these parts.
+
+
+def test_a_first_mail_that_the_conversation_has_already_is_not_repeated(tmp_path):
+    row = conversation(tmp_path, ["Your task:\n" + REQUEST["body"], "done"])
+    made = past.first_message(NAME, [row], "next", 200_000, REQUEST)
+    assert made[2:] == (2, 2) and whole(made).count("Count the files") == 1
+
+
+def test_the_first_mail_stays_within_the_share_and_a_long_one_keeps_nothing_out(tmp_path):
+    row = conversation(tmp_path, [f"message {index:03} " + "x" * 500 for index in range(400)])
+    without, made = (past.first_message(NAME, [row], "next", 64_000, request) for request in (None, REQUEST))
+    assert "Count the files" in whole(made) and "message 000" in whole(made) and "message 399" in whole(made)
+    assert len(whole(made).encode()) <= 64_000 * past.SHARE * 3 + 1000 and made[3] == without[3] + 1
+    long = past.first_message(NAME, [row], "next", 64_000, {**REQUEST, "body": "z" * 90_000})
+    assert "zzz" not in whole(long) and long[2] == without[2]
+
+
+def test_a_conversation_too_long_to_read_still_has_the_first_mail(tmp_path, monkeypatch):
+    monkeypatch.setattr(past, "READ_SECONDS", -1)
+    row = conversation(tmp_path, [f"message {index}" for index in range(300)])
+    text, kept, total = whole(made := past.first_message(NAME, [row], "next", 200_000, REQUEST)), *made[2:]
+    assert total is None and f"The newest {kept - 1} messages and the first Mail from your parent." in text and "Count the files" in text
+
+
 def test_the_reader_pages_through_every_earlier_conversation(tmp_path):
     rows = [conversation(tmp_path, [f"c{number} m{index}" for index in range(5)], id=str(number)) for number in range(3)]
     before, said, seen = "past.2.", [], set()
@@ -89,7 +124,7 @@ def agent(tmp_path, monkeypatch):
 
     class World:
         running, exits, calls, switched = True, [{"ok": True}], [], {"ok": True}
-        same, window, context, changes, server = False, 200_000, {}, [{"code": "no_approval"}], {}
+        same, window, context, changes, server, request = False, 200_000, {}, [{"code": "no_approval"}], {}, None
 
         def row(self):
             return {**roster_row(running=self.running), **record, **self.context}
@@ -102,7 +137,8 @@ def agent(tmp_path, monkeypatch):
                 return {"api": 90, "session_action_revision": True}
             self.calls.append((path, payload))
             if payload.get("check_only"):
-                return {"ok": True, "changes": self.changes, "server": self.server, "past": [], "window": self.window, "same": self.same,
+                return {"ok": True, "changes": self.changes, "server": self.server, "past": [], **({"request": self.request} if self.request else {}),  # Older Telemetry does not send it.
+                        "window": self.window, "same": self.same,
                         "held": 1_000_000 if payload.get("held") else None}
             if path == "/api/exit":
                 answer = self.exits.pop(0)
@@ -143,6 +179,12 @@ def test_an_agent_is_closed_without_an_interruption_and_the_roster_is_not_waited
     assert "next part" in sent["task"] and "first task" in sent["past"][0] and sent["model"] == "model-one"
 
 
+def test_the_first_mail_that_telemetry_found_is_counted_and_sent(agent):
+    agent.request = REQUEST
+    result = switch(agent, TARGET)
+    assert (result["kept"], result["total"]) == (3, 3) and "Count the files" in agent.writes()[-1][1]["past"][1]
+
+
 @pytest.mark.parametrize("same, window, context, whole", [
     (True, 1_000_000, {"ctx_used": 30, "ctx_window_tokens": 1_000_000}, True),
     (True, 1_000_000, {"ctx_used": 30, "ctx_window_tokens": None, "model_id": "known"}, True),
@@ -153,13 +195,14 @@ def test_an_agent_is_closed_without_an_interruption_and_the_roster_is_not_waited
     (True, None, {"ctx_used": 1, "ctx_window_tokens": 1_000_000}, False),
     (False, 1_000_000, {"ctx_used": 1, "ctx_window_tokens": 1_000_000}, False)])
 def test_the_answer_before_sending_and_the_change_itself_take_the_same_way(agent, same, window, context, whole):
-    agent.same, agent.window, agent.context = same, window, context
+    agent.same, agent.window, agent.context, agent.request = same, window, context, REQUEST
     agent.changes = [{"code": "tools"}, {"code": "reservations", "count": 1}]
     look = asyncio.run(agent.actions.run(NAME, "switch", {**TARGET, "message": "next part", "check_only": True}))
     done = asyncio.run(agent.actions.run(NAME, "switch", {**TARGET, "message": "next part", "seen": look["seen"]}))
     assert look["whole"] is whole and {**look, "result": "restarted"} == done
     assert ({"code": "tools"} in look["changes"]) is not whole  # A resume keeps its tools.
     sent = agent.writes()[-1][1]
+    assert look["total"] == (2 if whole else 3)  # The same conversation has its Mail where it was.
     assert (sent.get("whole"), sent["task"] == "next part", "past" in sent) == ((True, True, False) if whole else (None, False, True))
 
 

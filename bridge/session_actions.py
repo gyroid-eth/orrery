@@ -448,11 +448,11 @@ class SessionActions:
             raise Refused("No verified conversation")
         launch = {"session": name, "history_session_id": history, **{key: value[key] for key in SWITCH & set(value)}}
         checked = await self._write(authorized, "/api/switch", {**launch, "check_only": True, "held": row.get("model_id")}, stage="check")
-        task, past, kept, total = await asyncio.to_thread(  # An unreadable conversation stops here, before anything closes.
-            past_conversations.first_message, name, [*checked["past"], row], value.get("message", ""), checked["window"])
         used, size = row.get("ctx_used"), row.get("ctx_window_tokens") or checked["held"]  # Not known: only part of it goes along.
         whole = bool(checked["same"] and checked["window"] and size and used is not None
                      and (used + 1) / 100 * size <= ROOM * checked["window"])
+        task, past, kept, total = await asyncio.to_thread(  # An unreadable conversation stops here, before anything closes.
+            past_conversations.first_message, name, [*checked["past"], row], value.get("message", ""), checked["window"], None if whole else checked.get("request"))
         answer = dict(ok=True, kept=total or kept if whole else kept, total=total, whole=whole,
                       changes=[item for item in checked["changes"] if not whole or item["code"] != "tools"])  # A resume keeps its tools.
         # Stands for all that the person was shown. Its first half leaves out only how many messages go along.

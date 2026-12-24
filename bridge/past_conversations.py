@@ -39,10 +39,11 @@ def _said(event):
     return ""
 
 
-def first_message(name, rows, message, window):
+def first_message(name, rows, message, window, request=None):
     """(start of the text, the earlier messages, how many they are, all messages or None when too long to count).
 
-    ``rows`` are the agent's conversations, oldest first. The first message is kept, then the newest ones."""
+    ``rows`` are the agent's conversations, oldest first. The first message is kept, then the newest ones.
+    ``request`` is the first Mail from its parent, kept too unless one of these messages has it already."""
     said, complete, deadline = [], True, time.monotonic() + READ_SECONDS
     for row in reversed(rows):
         before = None
@@ -58,15 +59,19 @@ def first_message(name, rows, message, window):
             break
     # About three bytes a token holds for Japanese too. An unreported window counts as a small one.
     room = min(MAX_BYTES, int((window or 32_000) * SHARE * 3)) - len(message.encode())
-    keep = []
-    for index in ([0] if complete and said else []) + list(range(len(said) - 1, 0 if complete else -1, -1)):
+    keep, first = [], int(bool(complete and said))
+    if request and not any(request["body"].strip() in text for text in said):
+        said.insert(first, f"[{request['sender']} sent you this Mail first]\n{request['subject']}\n{request['body']}")
+        first += 1
+    for index in [*range(first), *range(len(said) - 1, first - 1, -1)]:
         size = len(said[index].encode()) + 2
         if size <= room:
             room -= size
             keep.append(index)
-        elif index:  # A long first message alone must not keep the newest ones out.
+        elif index >= first:  # A long first message alone must not keep the newest ones out.
             break
-    note = f"{len(keep)} of {len(said)} messages." if complete else f"The newest {len(keep)} messages."
+    note = f"{len(keep)} of {len(said)} messages." if complete else (
+        f"The newest {sum(index >= first for index in keep)} messages{' and the first Mail from your parent' if first and 0 in keep else ''}.")
     if not complete or len(keep) < len(said):
         find = os.path.expanduser(os.environ.get("AGENTSTACK_HOME") or "~/.agentstack") + "/bin/orrery-find"
         note += f' Find the others with: "{find}" WORD --agent {name} --since all'
