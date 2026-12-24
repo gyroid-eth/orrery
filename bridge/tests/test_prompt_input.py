@@ -3377,9 +3377,10 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
     return result, diagnostics, writes, pasted_text
 
 
-async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_turn=False):
-    """Promote a queued prompt in frames captured from Codex 0.180, one per state."""
-    frames = json.loads((Path(__file__).with_name('fixtures') / 'codex-0.180-promote.json').read_text(encoding='utf-8'))
+async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_turn=False, fixture='codex-0.180-promote.json',
+                            look_only=False):
+    """Promote a queued prompt in frames captured from Codex 0.180 (or dsh), one per state."""
+    frames = json.loads((Path(__file__).with_name('fixtures') / fixture).read_text(encoding='utf-8'))
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux', history_dir=tmp_path))
     bridge.master_fd = 100
     monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
@@ -3396,7 +3397,7 @@ async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_
         checks += 1
         if redraw_every and checks % redraw_every == 0:
             redraw()
-        return (202, 'fixture', 'root', 'codex')
+        return (202, 'fixture', 'root', fixture.split('-')[0])
 
     monkeypatch.setattr(submission, 'steer_process', process)
 
@@ -3440,6 +3441,8 @@ async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_
     monkeypatch.setattr(bridge, '_write_master', write)
     shown = await bridge.submit_prompt('%1', text, mode='queue-status')
     assert not keys
+    if look_only:
+        return shown, None, keys
     return shown, await bridge.submit_prompt('%1', text, mode='promote'), keys
 
 
@@ -3454,6 +3457,13 @@ async def test_codex_promotes_a_queued_prompt_while_it_redraws(monkeypatch, tmp_
 @pytest.mark.parametrize('text', ['Ask @MemberB', 'Write to @', 'Pay in $', 'Use $skill'])
 async def test_codex_does_not_recall_a_prompt_that_opens_a_completion(monkeypatch, tmp_path, text):
     assert await run_codex_promote(monkeypatch, tmp_path, text) == ('refused', 'refused', [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('text,shown', [('Check this', 'accepted'), ('Pay in $', 'accepted'), ('Ask @MemberB', 'refused')])
+async def test_dsh_offers_to_promote_only_a_prompt_without_a_completion(monkeypatch, tmp_path, text, shown):
+    result = await run_codex_promote(monkeypatch, tmp_path, text, fixture='dsh-promote.json', look_only=True)
+    assert result == (shown, None, [])
 
 
 @pytest.mark.asyncio

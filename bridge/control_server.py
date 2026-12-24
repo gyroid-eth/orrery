@@ -2598,10 +2598,10 @@ class TmuxControlBridge:
                 if before.mcp_preparing:
                     return outcome('refused', 'antigravity-mcp-preparing')
                 if mode in {'queue-status', 'promote'}:
-                    # Codex drops the space after a recalled prompt, so @name or
-                    # $skill opens a completion and the text stays unsent.
+                    # Codex and dsh drop the space after a recalled prompt, so @name (or
+                    # $skill in Codex) opens a completion and the text stays unsent.
                     if (before.queued_prompt != text or not before.empty
-                            or before.editor == 'codex' and set('@$') & set(re.split(r'\s', text)[-1])):
+                            or set({'codex': '@$', 'dsh': '@'}.get(before.editor, '')) & set(re.split(r'\s', text)[-1])):
                         return outcome('refused', 'native-queue-changed')
                     process = await asyncio.to_thread(submission.steer_process, before)
                     if process is None:
