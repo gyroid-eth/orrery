@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: gyroid-eth/orrery-telemetry
-          ref: bc3a222ca1df1869c8fef076c3276279667ff1f5
+          ref: c3a13fe06dd16a2c52fcc65432ae385f988db82d
           fetch-depth: 0
           path: .telemetry-contract
       - name: Place contract fixtures outside the cockpit checkout
@@ -227,7 +227,7 @@ jobs:
         if: needs.scope.outputs.scope != 'docs'
         with:
           repository: gyroid-eth/orrery-telemetry
-          ref: bc3a222ca1df1869c8fef076c3276279667ff1f5
+          ref: c3a13fe06dd16a2c52fcc65432ae385f988db82d
           fetch-depth: 0
           path: .telemetry-contract
       - name: Place contract fixtures outside the cockpit checkout
