@@ -126,6 +126,8 @@
 /* ── warm-paper light theme ────────────────────────────────────────────── */
 html[data-color-theme="light"] .oc-btn{color:var(--ink-dim)}
 html[data-color-theme="light"] .oc-btn:hover{color:var(--ink)}
+/* The two rules above outrank the shared selected key, which stays amber here too. */
+html[data-color-theme="light"] .oc-btn[aria-pressed="true"]{color:var(--amber)}
 
 /* ── reduced motion: switch at once, no press travel ───────────────────── */
 @media (prefers-reduced-motion: reduce){
