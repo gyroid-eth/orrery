@@ -336,7 +336,7 @@ The reason code (`input-not-found`, for example) is kept in the cockpit backend 
 
 | Started by | Log |
 | --- | --- |
-| ORRERY.app on macOS | `~/Library/Logs/ORRERY/backend.log` |
+| ORRERY.app on macOS | `~/Library/Logs/ORRERY/backend.log` (if it is over 5 MiB at startup, the earlier part moves to `backend.log.1`) |
 | ORRERY.app on Windows 11 + WSL2 | inside WSL2: `~/.local/state/orrery/windows-cockpit-8791.log` (`$XDG_STATE_HOME/orrery/` when that is set; 8791 is the port in use) |
 | `scripts/start-cockpit.sh` in a terminal | that terminal's own output |
 
