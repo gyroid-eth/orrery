@@ -548,6 +548,7 @@ When it is done, press `Ctrl-C` in the window running the cockpit, and run `./sc
 - Then the cockpit: `git pull --ff-only`.
 - Your previous settings are kept. The project key, dashboard port, Mail URL and so on are read from `~/.agentstack/env.sh`.
 - A value you have set in your current shell is used instead.
+- If you installed orrery-telemetry with `--dashboard-only` or `--scoped`, it is updated with the same option.
 - If you installed the Codex plugin, it is refreshed too.
 - At the end, it shows the orrery-telemetry version and the cockpit commit.
 - It stops with the reason, changing nothing, in any of these cases: uncommitted changes, untracked files the update would overwrite, a branch that cannot be fast-forwarded, or a remote it cannot reach.

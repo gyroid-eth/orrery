@@ -552,6 +552,7 @@ cockpit の folder で次を実行します。orrery-telemetry と cockpit が 1
 - 次に cockpit で `git pull --ff-only` を実行します。
 - 前回の設定はそのまま使います。project key、dashboard の port、Mail の URL などは `~/.agentstack/env.sh` から読みます。
 - いまの shell で設定している値があれば、そちらを使います。
+- orrery-telemetry を `--dashboard-only` か `--scoped` で入れていれば、同じ option で更新します。
 - Codex の plugin を入れていれば、その更新もします。
 - 最後に、orrery-telemetry の版と cockpit の commit を表示します。
 - 次のどれかにあたると、理由を表示して何も変えずに止まります。commit していない変更がある、更新で上書きされる未追跡のファイルがある、fast-forward できない、remote に届かない。
