@@ -4,6 +4,7 @@ Run from bridge/: ``python -m pytest tests/test_exit_after_turn.py``. The page
 tests need ``ORRERY_CDP_URL``.
 """
 import asyncio
+import json
 
 import pytest
 from aiohttp import web
@@ -154,7 +155,7 @@ def answer_exit(js, reply, status=200):
         exitBodies.push([JSON.parse(options.body),options.headers.Prefer||'']);
         return new Response(JSON.stringify(%s),{status:%d});
       };
-    """ % (__import__("json").dumps(reply), status))
+    """ % (json.dumps(reply), status))
 
 
 def show(js, state, *rows):
@@ -292,3 +293,60 @@ def test_demo_hides_the_name_and_keeps_the_words(roster):
     wait("exitBodies.length===1&&!rosterSelectMode")
     js("exitBooked('CopperFixture',beginAgentExit('CopperFixture'),{stop_now:'working'})")
     assert js("toastEl.textContent") == f"AGENT · {AGAIN}"
+
+
+def test_another_computers_agent_is_asked_the_same_way(roster):
+    js, wait, state = roster
+    js("""
+      window.sent=[];window.peerAnswers={};
+      acquireRemoteTerminalSession=async()=>({mode:'mobile_input',epoch:'e'.repeat(32)});
+      remoteTabForParty=()=>({key:'FarFixture@machine-b',machine:'machine-b',name:'FarFixture'});
+      remoteTabKeyOf=()=>'FarFixture@machine-b';
+      const other=window.fetch;
+      window.fetch=async(url,options)=>{
+        if(!String(url).includes('/view/terminal/session'))return other(url,options);
+        const body=JSON.parse(options.body);sent.push(body);
+        const [status,reply]=peerAnswers[body.action];
+        return new Response(JSON.stringify(reply),{status});
+      };
+      window.far={name:'FarFixture',running:true,act_state:'work'};
+      window.farRow=document.createElement('div');
+      farRow.innerHTML='<div class="cbody"><span class="roster-runtime"><span class="roster-model">Model</span></span></div>';
+      window.farLine=()=>{paintPeerExitNote(farRow,far);return [...farRow.querySelectorAll('.roster-runtime')].filter(e=>!e.hidden).map(e=>e.textContent).join('|')};
+      window.farExit=()=>exitPeerAgent(far).then(tab=>tab.booked?'booked':'closed',error=>error.message);
+    """)
+    view = lambda after=None: {"ok": True, "can_exit": True, "ticket": "t", **({"exit_after_turn": after} if after else {})}
+    answers = lambda v, reply, status=200: js("peerAnswers=" + json.dumps({"view": [200, v], "exit": [status, reply]}))
+    order = lambda: {key: value for key, value in js("sent.at(-1)").items() if key in ("after_turn", "stop_now")}
+    closed = {"ok": True, "result": "exited", "stopped": True}
+    booked = {"ok": True, "result": "booked", "stopped": False}
+
+    # An older computer is asked as before, and shows nothing new.
+    answers(view(), closed)
+    assert js("farExit()") == "closed" and order() == {} and js("farLine()") == "Model"
+    # It can wait but not be stopped: the row keeps saying only that.
+    answers(view("available"), booked)
+    assert js("farExit()") == "booked" and order() == {"after_turn": True} and js("farLine()") == TEXT
+    answers(view("booked"), booked)
+    assert js("farExit()") == "booked" and order() == {"after_turn": True}
+    # The second press stops it, and only after the row said so.
+    answers(view("working"), booked | {"stop_now": "working"})
+    assert js("farExit()") == "booked" and order() == {"after_turn": True} and js("farLine()") == AGAIN
+    answers(view("available"), booked | {"stop_now": "working"})  # Started again meanwhile: a first press.
+    assert js("farExit()") == "booked" and order() == {"after_turn": True}
+    js("far.act_state='ask'")
+    assert js("farLine()") == DECLINE
+    answers(view("waiting"), closed | {"interrupted": "waiting"})
+    assert js("farExit()") == "closed" and order() == {"after_turn": True, "stop_now": "waiting"}
+    assert js("farLine()") == "Model"
+    # An approval on the first press.
+    answers(view("available"), {"ok": False, "error": "It asks", "stopped": False, "stop_now": "waiting"})
+    assert js("farExit()") == DECLINE and js("farLine()") == DECLINE
+    # Reboot of another computer's agent never waits or stops a turn.
+    answers(view("waiting"), {"ok": True, "result": "exited", "stopped": False})
+    js("rebootPeerAgent(far).catch(()=>{})")
+    wait("sent.at(-1).action==='exit'")
+    assert order() == {}
+
+
+# ruff: noqa: E731
