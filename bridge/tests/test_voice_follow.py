@@ -68,9 +68,10 @@ global.readerApproval=global.readerReply=null;
 global.composerVocabulary=()=>({program:'claude'});
 global.STEER_PROGRAMS=new Set(['claude']);
 global.nativeQueueText=()=>true;
-global.promptInput={value:'',dispatchEvent(){}};
+const history=[];
+global.promptInput={value:'',listeners:{},dispatchEvent(){},addEventListener(k,f){this.listeners[k]=f}};
 global.promptFiles={entries:[]};
-global.pushPromptHistory=()=>{};
+global.pushPromptHistory=t=>history.push(t);
 const agents={},panes={};
 for(const name of ['QuietCurie','SunnyEuler','BoldBohr']){
   agents[name]={running:true,program:'claude',provider:'anthropic',act_state:'wait'};
@@ -440,6 +441,120 @@ def test_a_noise_on_an_older_gateway_does_not_stop_another_draft():
       say(10);front='SunnyEuler';promptInput.value='From the history';enter();
       assert.deepEqual(submitted,[['SunnyEuler','From the history']]);
     """)
+def test_dictation_in_another_pane_moves_previous_spoken_draft_to_history():
+    run("separate dictation drafts", """
+      click('Dict');
+      const dictate=(text)=>{say(10);quiet();emit({generation:generation(),text});emit({generation:generation(),finished:true});};
+      dictate('For A.');
+      assert.equal(promptInput.value,'For A.');
+      dictate('More.');
+      assert.deepEqual([promptInput.value,history],['For A.More.',[]]);
+      front='SunnyEuler';
+      dictate('For B.');
+      assert.equal(promptInput.value,'For B.');
+      assert.deepEqual(history,['For A.More.']);
+      await settle();
+      assert.equal(toasts.at(-1),'Previous draft saved · ↑ recalls it');
+      assert.ok(!/QuietCurie|SunnyEuler/.test(toasts.at(-1)));
+      enter();
+      assert.deepEqual(submitted,[['SunnyEuler','For B.']]);
+    """, "{}")
+
+
+@pytest.mark.parametrize("reason", ["edited", "typed", "attached", "pending", "reference"])
+def test_non_plain_draft_is_not_moved_by_dictation_in_another_pane(reason):
+    setup = {
+        "edited": "dictate('For A.');promptInput.value='For A. edit';promptInput.listeners.beforeinput();",
+        "typed": "promptInput.value='Typed';",
+        "attached": "dictate('For A.');promptFiles.entries.push({name:'a.png'});",
+        "pending": "dictate('For A.');promptFiles.pending=true;",
+        "reference": "dictate('For A.');global.readerReply={hasReference:true};",
+    }[reason]
+    block = "" if reason == "typed" else """
+      enter();
+      assert.deepEqual(submitted,[]);
+      assert.equal(toasts.at(-1),'Not sent · Recipient changed');
+    """
+    run("keep non-plain draft", """
+      click('Dict');
+      const dictate=(text)=>{say(10);quiet();emit({generation:generation(),text});emit({generation:generation(),finished:true});};
+      %s
+      front='SunnyEuler';
+      dictate('For B.');
+      assert.deepEqual(history,[]);
+      assert.ok(promptInput.value.includes('%s'));
+      assert.ok(promptInput.value.includes('For B.'));
+      %s
+    """ % (setup, "Typed" if reason == "typed" else "For A.", block), "{}")
+
+
+def test_converse_returned_words_from_another_pane_move_previous_spoken_draft_to_history():
+    run("separate converse drafts", """
+      outcome='refused';
+      say();quiet();recognize('Keep A').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Keep A');
+      front='SunnyEuler';
+      say();quiet();recognize('Keep B').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Keep B');
+      assert.deepEqual(history,['Keep A']);
+      assert.equal(toasts.at(-1),'Previous draft saved · ↑ recalls it');
+      assert.ok(!/QuietCurie|SunnyEuler/.test(toasts.at(-1)));
+      enter();
+      assert.deepEqual(submitted,[['SunnyEuler','Keep B']]);
+    """, "{}")
+
+
+def test_converse_returned_words_do_not_move_hand_edited_draft():
+    run("converse keeps edited draft", """
+      outcome='refused';
+      say();quiet();recognize('Keep A').forEach(emit);await settle(80);
+      promptInput.value='Keep A edit';promptInput.listeners.beforeinput();
+      front='SunnyEuler';
+      say();quiet();recognize('Keep B').forEach(emit);await settle(80);
+      assert.deepEqual(history,[]);
+      assert.equal(promptInput.value,'Keep A edit Keep B');
+      enter();
+      assert.deepEqual([submitted,toasts.at(-1)],[[],'Not sent · Recipient changed']);
+    """, "{}")
+
+
+def test_typed_draft_extended_by_speech_is_not_moved_in_another_pane():
+    run("typed plus speech stays", """
+      const base=generation()+1;
+      click('Dict');ws.sent.length=0;
+      generation=()=>base+ws.sent.filter(s=>['playback','barge_in','playback_end'].includes(s)).length;
+      const dictate=(text)=>{say(10);quiet();emit({generation:generation(),text});emit({generation:generation(),finished:true});};
+      promptInput.value='Typed';
+      dictate(' more.');
+      assert.equal(promptInput.value,'Typed more.');
+      front='SunnyEuler';
+      dictate('For B.');
+      assert.deepEqual(history,[]);
+      assert.ok(promptInput.value.includes('Typed more.'));
+      assert.ok(promptInput.value.includes('For B.'));
+      enter();
+      assert.deepEqual([submitted,toasts.at(-1)],[[],'Not sent · Recipient changed']);
+    """, "{}")
+
+
+def test_send_button_waiting_for_recognition_does_not_swap_and_send_another_draft():
+    run("send button waits safely", """
+      const base=generation()+1;
+      click('Dict');ws.sent.length=0;
+      generation=()=>base+ws.sent.filter(s=>['playback','barge_in','playback_end'].includes(s)).length;
+      const dictate=(text)=>{say(10);quiet();emit({generation:generation(),text});emit({generation:generation(),finished:true});};
+      dictate('For A.');
+      front='SunnyEuler';
+      say(10);
+      sendPrompt();
+      assert.equal(ws.sent.filter(s=>s==='finish').length,0);
+      assert.equal(toasts.at(-1),'Not sent · Recipient changed');
+      emit({generation:generation(),text:'For B.'});
+      emit({generation:generation(),finished:true});
+      assert.deepEqual(submitted,[]);
+      assert.equal(promptInput.value,'For B.');
+      assert.deepEqual(history,['For A.']);
+    """, "{}")
 
 
 def test_each_agent_gets_the_guidance_once():

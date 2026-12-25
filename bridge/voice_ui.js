@@ -690,8 +690,23 @@
   // check for a send that is already waiting for recognition.
   const voicePlace=()=>({session:activeSession(),revision:promptRecipientRevision});
   function claimDraft(){
-    if(promptInput.spokenDraft)promptInput.spokenDraft=voicePlace();
+    if(promptInput.spokenDraft)promptInput.spokenDraft={...promptInput.spokenDraft,...voicePlace()};
     if(live?.speechPlace)live.speechPlace=voicePlace();
+  }
+  // Words said to another agent start a new draft, and the earlier one goes to the
+  // history. A draft with files, or one the person typed or changed, stays in place.
+  function addSpoken(text,place,gap=''){
+    const draft=promptInput.value,spoken=draft&&promptInput.spokenDraft;
+    const moves=sendNow&&spoken&&!spoken.edited&&spoken.session!==place.session&&spoken.revision===place.revision&&
+      !promptFiles.entries.length&&!promptFiles.pending&&!readerReply?.hasReference;
+    if(moves){
+      pushPromptHistory(draft);
+      // After the notice about the words themselves.
+      queueMicrotask(()=>showToast('Previous draft saved · ↑ recalls it',true));
+    }
+    promptInput.value=(moves||!draft?'':draft+gap)+text;
+    promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+    if(sendNow)promptInput.spokenDraft=!moves&&spoken||(draft&&!moves?{...place,edited:true}:place);
   }
   function holdPrompt(opts){
     const session=live;
@@ -699,7 +714,7 @@
     if(!opts.fromEnter&&Object.keys(opts).length)return false;
     // An older gateway cannot make Enter wait, so words still to come do not matter here.
     const place=(promptInput.value&&promptInput.spokenDraft)||session?.finish&&session.speechPlace;
-    if(opts.fromEnter&&place&&place.revision===promptRecipientRevision&&place.session!==activeSession()){
+    if((opts.fromEnter||canHold(session))&&place&&place.revision===promptRecipientRevision&&place.session!==activeSession()){
       showToast('Not sent · Recipient changed',true);
       return true;
     }
@@ -741,6 +756,7 @@
     // Only a person's own edit fires this. Added speech does not.
     promptInput.addEventListener?.('beforeinput',()=>{
       claimDraft();
+      if(promptInput.spokenDraft)promptInput.spokenDraft.edited=true;
       dropHeld(live,'You kept editing');
     });
   }
@@ -1069,9 +1085,7 @@
   function keepDraft(name,text,at=name){
     if(!text)return;
     const draft=promptInput.value;
-    promptInput.value=draft+(draft&&!/\s$/.test(draft)?' ':'')+text;
-    promptInput.dispatchEvent(new Event('input',{bubbles:true}));
-    if(sendNow)promptInput.spokenDraft=(draft&&promptInput.spokenDraft)||{session:at,revision:promptRecipientRevision};
+    addSpoken(text,{session:at,revision:promptRecipientRevision},/\s$/.test(draft)?'':' ');
     showToast('Not sent'+(name?' to '+OrreryDemo.mask(name):'')+' · Kept in the editor',true);
   }
 
@@ -1735,14 +1749,10 @@
     if(!session.target){
       const draft=promptInput.value;
       const space=/[a-z0-9]$/i.test(draft)&&/^[a-z0-9]/i.test(text);
-      promptInput.value=draft+(space?' ':'')+text;
-      promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+      addSpoken(text,session.held?.recipient||session.speechPlace||voicePlace(),space?' ':'');
       // Text that Enter already waits for needs no second Enter.
       if(session.held)session.held.wordless=false;
-      if(sendNow){
-        promptInput.spokenDraft=(draft&&promptInput.spokenDraft)||session.held?.recipient||session.speechPlace||voicePlace();
-        if(!session.held)dictated={focus:document.activeElement,place:promptInput.spokenDraft};
-      }
+      if(sendNow&&!session.held)dictated={focus:document.activeElement,place:promptInput.spokenDraft};
       session.speechPlace=null;
       show(session,session.held?'Finishing':'Listening');
       return;
