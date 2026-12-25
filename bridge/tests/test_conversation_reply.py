@@ -399,15 +399,36 @@ def test_recorded_reference_uses_older_pages_in_same_conversation(cockpit, avail
         assert js('quoteReads.filter(([,cursor])=>cursor).length') == 1
 
 
-def test_document_preview_reserves_the_quote_gutter_only_for_a_live_selection(cockpit):
+def test_selecting_text_does_not_move_the_document(cockpit):
     js, wait, client = ready_document(cockpit)
+    # In this window, with short words that fill the line, the Quote button has no room beside the text.
+    client.call('Emulation.setDeviceMetricsOverride', width=1280, height=760, deviceScaleFactor=1, mobile=False)
+    js('fixtures[' + json.dumps(DOCUMENT_PATH) + '].text=' + json.dumps('# Rollout\n\n' + 'so it is as we do it ' * 30))
     js("document.querySelector('.conversation-text a[data-local-path]').click()")
     wait("Boolean(document.querySelector('.conversation-preview-markdown p'))")
-    metrics = """(()=>{const c=document.querySelector('.conversation-preview-content'),s=getComputedStyle(c);
-      return {quote:c.classList.contains('has-document-quote'),left:parseFloat(s.paddingLeft),right:parseFloat(s.paddingRight)};})()"""
-    assert js(metrics) == {'quote': False, 'left': 36.0, 'right': 36.0}
-    select_document(js, wait)
-    assert js(metrics)['quote'] is True
-    js('getSelection().removeAllRanges()')
-    wait("!document.querySelector('.conversation-preview-content').classList.contains('has-document-quote')")
-    assert js(metrics) == {'quote': False, 'left': 36.0, 'right': 36.0}
+    place = """(()=>{const r=document.querySelector('.conversation-preview-markdown').getBoundingClientRect(),
+      s=getComputedStyle(document.querySelector('.conversation-preview-content'));
+      return {left:r.left,width:r.width,height:r.height,margins:[parseFloat(s.paddingLeft),parseFloat(s.paddingRight)]};})()"""
+    before = js(place)
+    assert before['margins'] == [36.0, 36.0]
+    # Drag along the first line, from its second word to its end.
+    line = js("""(()=>{const node=document.querySelector('.conversation-preview-markdown p').firstChild,range=document.createRange();
+      const at=index=>{range.setStart(node,index);range.setEnd(node,index+1);return range.getBoundingClientRect();};
+      const first=at(3);let end=3;while(at(end+1).top<first.top+4)end++;while(node.data[end]===' ')end--;
+      return {text:node.data.slice(3,end+1),y:first.top+first.height/2,left:first.left+1,right:at(end).right};})()""")
+    def mouse(kind, x, buttons):
+        client.call('Input.dispatchMouseEvent', type=kind, x=x, y=line['y'], button='left', buttons=buttons, clickCount=1)
+    mouse('mousePressed', line['left'], 1)
+    for step in range(1, 9):
+        mouse('mouseMoved', line['left'] + (line['right'] - line['left']) * step / 8, 1)
+        js('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+    mouse('mouseReleased', line['right'], 0)
+    wait("Boolean(document.querySelector('.document-quote-button:not([hidden])'))")
+    assert js('getSelection().toString()') == line['text']
+    assert js(place) == before
+    assert js("""(()=>{const b=document.querySelector('.document-quote-button').getBoundingClientRect(),
+      v=document.querySelector('.conversation-preview-content').getBoundingClientRect();
+      return b.left>=v.left&&b.right<=v.right&&b.top>=v.top&&b.bottom<=v.bottom;})()""")
+    # The button lies over the end of the line; the text does not show through it.
+    assert js("document.querySelector('.document-quote-button').getBoundingClientRect().left") < line['right']
+    assert not js("/rgba|[/]/.test(getComputedStyle(document.querySelector('.document-quote-button')).backgroundColor)")
