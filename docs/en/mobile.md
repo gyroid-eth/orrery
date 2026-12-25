@@ -2,7 +2,9 @@
 
 [日本語](../mobile.md) · [README](../../README.en.md) · [Docs index](README.md) · [Installation](install.md) · [Standalone Telemetry install](telemetry-install.md) · [Configuration](configuration.md)
 
-![Choose an agent on your phone, read its work, and send a prompt](../images/guides/mobile.gif)
+![Open an agent’s conversation on a phone, answer its sticker with one tap, and add an instruction to the turn in progress](../images/guides/mobile.en.gif)
+
+*Waits are shortened.*
 
 The mobile reader is an English, dark-first (light/dark toggleable) interface over Tailscale for checking agents needing attention, Graph, Mail, and conversation history from anywhere, plus sending reviewed multi-line input. **Off by default** — ordinary installation and updates start neither a listener nor Tailscale Serve.
 
@@ -149,6 +151,16 @@ Add each computer from its own Serve address. The app name is **ORRERY · comput
 Installation keeps the same owner admission and live connection requirements. It does not store offline records (a notification-only service worker `/push-sw.js` is registered only when push notifications are enabled). Android Chrome's menu installation no longer requires a service worker ([Chrome's installation criteria](https://developer.chrome.com/blog/update-install-criteria)). The app keeps controls inside the device's safe areas. After updating, verify installation and background/foreground behavior on the actual phone.
 
 Regenerate the committed icons from `dashboard/assets/orbit.svg` with `python3 scripts/mobile_pwa_icons.py` (development tool: `rsvg-convert`).
+
+## Answer stickers on your phone
+
+When an agent sends a sticker that needs a decision, you can answer it from the phone Reader. This requires **Send from phone**.
+
+1. Tap the count at the bottom of Reader to open the newest sticker.
+2. Swipe left or right, or tap the arrows, to move between stickers. The list icon shows all of them.
+3. Tap a choice or **OK**, or type a reply and tap the up arrow. Use the paperclip to attach up to eight images or files.
+
+Tap a file name on a sticker to read it in place. Folding a sticker with the down arrow keeps it unanswered. × dismisses it without replying or approving anything. For unsent drafts and uncertain deliveries, see the [Telemetry guide](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.en.md#stickers-on-your-phone).
 
 ## Phone notifications (optional, Android Chrome)
 
@@ -380,7 +392,7 @@ To disable only Terminal, set the shared field to `false` or remove it, also rem
 
 The line under the Reader heading shows the model's display name, the harness, and an effort scale. Tap it to open the model id, context use, and the current Computer use and Browser use. Long-press this line to copy the model id.
 
-**Switch models or providers mid-conversation**: With **Send from phone** enabled, tap the model button (`›`, `Switch model`) in that detail sheet—or **`Switch model`** on a usage limit—to switch models (not yet confirmed on a physical phone). See [Switch models and providers mid-conversation (phone)](switch-model.md#switch-on-your-phone).
+**Switch models or providers mid-conversation**: With **Send from phone** enabled, tap the model button (`›`, `Switch model`) in that detail sheet—or **`Switch model`** on a usage limit—to switch models. See [Switch models and providers mid-conversation (phone)](switch-model.md#switch-on-your-phone).
 
 With **Send from phone** enabled, tap the permission icons to open **Session controls** over the conversation. The sheet shows the same Computer use and Browser use choices as the desktop, along with the reason when a setting is **Unknown**. Confirm a change to see **Restarting…** and the result as the same conversation resumes. **Exit agent** also asks for confirmation and reports whether the session stopped.
 

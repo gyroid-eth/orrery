@@ -2,7 +2,9 @@
 
 [English](en/mobile.md) · [README](../README.md) · [ドキュメント索引](README.md) · [インストール](install.md) · [Telemetry 単体導入](telemetry-install.md) · [設定](configuration.md)
 
-![スマホで agent を選び、作業を見て指示を送る](images/guides/mobile.gif)
+![スマホで agent の会話を開き、付箋の選択肢を押して返し、作業中の agent に Current turn で指示を足す](images/guides/mobile.gif)
+
+*待つ時間は縮めています。*
 
 スマホ用の閲覧・入力画面です（UI は英語、初回は dark 表示でライト切替可）。Tailscale 経由で外出先からも要確認の agent・Graph・Mail・会話の記録を確認でき、確認付きの複数行入力も送れます。**既定はオフ**で、通常の導入や更新では待受も Tailscale Serve も開始しません。
 
@@ -151,6 +153,16 @@ Tailscaleを接続し、Android ChromeでreaderのHTTPSのServeアドレスを�
 インストール後も、本人のアクセス条件と接続は必要です。記録のoffline保存は行いません（プッシュ通知を有効にした場合のみ通知専用の `/push-sw.js` を登録します）。Android Chromeのメニューからのインストールにservice workerは不要です（[Chrome公式の条件](https://developer.chrome.com/blog/update-install-criteria)）。操作は端末のsafe-area内に収めます。更新後のインストールと背景からの復帰は実機でも確かめてください。
 
 同梱のアイコンは `dashboard/assets/orbit.svg` から `python3 scripts/mobile_pwa_icons.py` で再生成します（開発用に `rsvg-convert` が必要）。
+
+## スマホで付箋に返す
+
+エージェントから届いた判断待ちの付箋に、スマホの Reader から返せます。**Send from phone** がオンのときに使えます。
+
+1. Reader 下部の件数を押すと、最新の付箋が開きます。
+2. 左右にスワイプするか、左右の矢印を押して、前後の付箋へ移ります。一覧のアイコンで全件を見られます。
+3. 選択肢のボタンか **OK** を押すか、文字を打って上矢印を押します。クリップから画像やファイルを 8 件まで添えられます。
+
+付箋に付いたファイルの名前を押すと、その場で中身を読めます。下矢印で畳んだ付箋は、未回答のまま残ります。× は破棄で、返信にも承認にもなりません。書きかけの文が残る時や、送れたか分からない時の扱いは [Telemetry の説明](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.md#スマホの付箋)にあります。
 
 ## スマホへ通知する（Android Chrome・任意）
 
@@ -382,7 +394,7 @@ Terminalだけを戻す場合は共有設定を`false`にするか項目を除�
 
 Reader の見出しの下の 1 行に、model の表示名・harness・effort の目盛りが出ます。押すと、model id・context の使用量・Computer use と Browser use の今の値を開きます。この行を長押しすると model id をコピーします。
 
-**モデルやプロバイダーの途中切替**: **Send from phone** が有効なとき、詳細シート内のモデル名（`›`、`Switch model`）や利用枠上限時の **`Switch model`** から別モデルへ切り替えられます（スマホ実機での切り替えは未確認）。手順と条件は [会話の途中でモデルやプロバイダーを替える（スマホ）](switch-model.md#スマホで替える) を参照してください。
+**モデルやプロバイダーの途中切替**: **Send from phone** が有効なとき、詳細シート内のモデル名（`›`、`Switch model`）や利用枠上限時の **`Switch model`** から別モデルへ切り替えられます。手順と条件は [会話の途中でモデルやプロバイダーを替える（スマホ）](switch-model.md#スマホで替える) を参照してください。
 
 Reader の権限アイコンを押すと、会話を残したまま **Session controls** が開きます。**Send from phone** が有効なときに操作でき、Computer use と Browser use の現在値、デスクトップと同じ選択肢、**Unknown** の理由が表示されます。権限変更は確認後に同じ会話を再開し、**Restarting…** と結果を表示します。**Exit agent** も確認後に実行し、停止を確認できたか表示します。
 

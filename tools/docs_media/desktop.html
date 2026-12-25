@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A made-up desktop. The stickers in front of it are the real page.</title>
+<link rel="stylesheet" href="/fonts.css">
+<style>
+ *{box-sizing:border-box;margin:0}
+ body{width:450px;height:800px;overflow:hidden;background:#0c0d10;color:#f3efe6;font-family:"IBM Plex Sans","Noto Sans JP","Yu Gothic",sans-serif}
+ header{height:112px;padding-top:24px;text-align:center;position:relative}
+ .caption{position:absolute;inset:24px 0 0;opacity:0;transform:translateY(6px);transition:opacity .3s,transform .3s}
+ .caption.on{opacity:1;transform:none;transition-delay:.15s}
+ h1{font-size:26px;font-weight:700;letter-spacing:.01em;line-height:36px}
+ header p{font-size:16px;line-height:26px;color:#b3aea2}
+ #desk{position:absolute;inset:112px 12px 22px;border-radius:16px;overflow:hidden;background:#3e3664;transition:background .7s}
+ #desk[data-time=night]{background:#141826}#desk[data-time=morning]{background:#a78468}
+ #app{position:absolute;left:14px;right:14px;bottom:16px;height:304px;border-radius:12px;background:#fbf7ee;color:#23262b;overflow:hidden;transition:filter .7s}
+ #desk[data-time=night] #app{filter:brightness(.32)}
+ #bar{height:32px;line-height:32px;text-align:center;font-size:13px;color:#696c70;border-bottom:1px solid #e6dfd2;position:relative}
+ #bar i{position:absolute;top:11px;width:10px;height:10px;border-radius:5px;background:#d8d0c1}#bar i:nth-child(1){left:14px}#bar i:nth-child(2){left:30px}#bar i:nth-child(3){left:46px}
+ h2{font-size:23px;margin:14px 20px 3px}#line{font-size:15px;margin:0 20px 12px;min-height:22px}
+ #line:after{content:"";display:inline-block;width:2px;height:16px;margin-left:2px;vertical-align:-2px;background:#d88a2d}
+ svg{display:block;width:358px;height:160px;margin:0 20px;border-radius:8px}
+ #clock{position:absolute;left:0;right:0;top:300px;text-align:center;font-size:21px;font-weight:600;color:#fff;opacity:0;transition:opacity .4s}
+ #clock.on{opacity:1}
+ iframe{position:absolute;left:12px;top:10px;width:402px;height:640px;border:0;background:transparent;transition:opacity .2s}iframe.gone{opacity:0}
+</style>
+<header></header>
+<div id="desk" data-time="day">
+ <div id="app"><div id="bar"><i></i><i></i><i></i><span></span></div><h2></h2><p id="line"></p>
+  <svg viewBox="0 0 358 160"><path fill="#fddcaf" d="M0 0h358v160H0z"/><circle cx="118" cy="46" r="21" fill="#fba254"/><path fill="#97a9aa" d="m0 78 70-34 62 26 74-46 70 38 82-28v126H0z"/><path fill="#547f83" d="m0 98 98-26 96 24 94-26 70 16v74H0z"/><path fill="#8fbab4" d="M0 116h358v44H0z"/><path fill="#264b57" d="M0 70l9 18 7-14 9 22 8-14 11 26 10-10 12 30H0zM358 116v44H190z"/></svg></div>
+ <div id="clock"></div>
+ <iframe src="/sticker-win/index.html" title="Stickers"></iframe>
+</div>
+<script>
+ const $=s=>document.querySelector(s);
+ window.setUp=story=>{
+  document.documentElement.lang=story.lang;$('#bar span').textContent=story.app;$('h2').textContent=story.title;
+  $('header').innerHTML='';
+  for(const [title,sub] of story.captions){const c=document.createElement('div');c.className='caption';
+   const h=document.createElement('h1'),p=document.createElement('p');h.textContent=title;p.textContent=sub;c.append(h,p);$('header').append(c)}
+  caption(0);
+ };
+ window.caption=n=>document.querySelectorAll('.caption').forEach((c,i)=>c.classList.toggle('on',i===n));
+ window.clock=(time,text)=>{$('#desk').dataset.time=time;if(text)$('#clock').textContent=text;$('#clock').classList.toggle('on',!!text)};
+ window.showStickers=on=>$('iframe').classList.toggle('gone',!on);
+ window.stickers=()=>$('iframe').contentWindow.OrreryStickers;
+</script>

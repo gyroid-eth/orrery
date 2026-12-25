@@ -269,16 +269,16 @@ def draw_pointer(image, x, y, pressed, zoom):
     pen.polygon([(x + a * zoom, y + b * zoom) for a, b in shape], fill="#ece5d6", outline="#0b0d11")
 
 
-def open_voice(camera, url):
+def open_voice(camera, url, talks=TALKS, replies=REPLIES):
     """Open the three-machine cockpit with the made-up microphone and conversations."""
     camera.scale = 2
     camera.resize(*VIEWPORT)
     camera.page.call("Page.addScriptToEvaluateOnNewDocument", source=(
-        f"window.demoTalks={json.dumps(TALKS)};window.demoReplies={json.dumps(REPLIES)};" + FAKE_VOICE))
+        f"window.demoTalks={json.dumps(talks)};window.demoReplies={json.dumps(replies)};" + FAKE_VOICE))
     open_machines(camera, url, 330)
-    for name, word in (("PatientFaraday", "shortcuts"), ("AmberCurie", "release")):
+    for name, rows in reversed(talks.items()):
         camera.click(f"#roster [data-name={name}]")
-        camera.wait(f"document.querySelector('.conversation-text')?.textContent.includes('{word}')")
+        camera.wait(f"[...document.querySelectorAll('.conversation-text')].some(e=>e.textContent.includes({json.dumps(rows[-1][1])}))")
         read_full(camera.js)
     camera.wait("document.querySelector('#voiceStart').offsetWidth>0")
     time.sleep(2)
@@ -289,59 +289,11 @@ def read_full(js):
     js("if(!document.querySelector('.screen').classList.contains('conversation-full'))document.querySelector('.conversation-expand').click()")
 
 
-def composer_view(camera, width):
+def composer_view(camera, width, size=SIZE):
     """A close view of the composer with the conversation above it."""
     left, top, right, bottom = camera.rect(".promptbar")
-    height = width * SIZE[1] / SIZE[0]
+    height = width * size[1] / size[0]
     return (left + right - width) / 2, bottom + 10 - height, width
-
-
-def save_voice(camera, gallery, url):
-    """Dictate, switch to Converse from the gear, then talk to whoever is in the center pane."""
-    open_voice(camera, url)
-    whole = (0, 0, VIEWPORT[0])
-    film = Recorder(camera)
-    film.start()
-    film.drain(.3)
-    film.look(whole)
-    film.drain(.7)
-    film.move(film.point("#voiceStart"), .6)
-    film.click("#voiceStart", .05)
-    film.until("voiceStatus.textContent==='Listening'")
-    near = composer_view(camera, 668)
-    film.look(near, .6)
-    film.js("void speak('Which checks are still open?',1.4)")
-    film.until("promptInput.value")
-    film.drain(.7)
-    film.click("#promptSend")
-    film.until("[...document.querySelectorAll('.conversation-text')].some(e=>e.textContent.includes('ten minutes'))")
-    film.drain(1)
-    film.click("#voiceLanguage")
-    film.until("!voiceDetails.hidden")
-    film.drain(.7)
-    film.move(film.point("#voiceTalk"), .4)
-    film.drain(.7)
-    film.click("#voiceTalk", .05)
-    film.until("voiceDock.hasAttribute('data-converse')")
-    film.drain(.7)
-    film.js("void speak('Who can help with the slow one?',1.5,true)")
-    film.until("voiceStatus.textContent==='Speaking'", 12)
-    film.until("voiceStatus.textContent!=='Speaking'")
-    film.drain(.3)
-    film.look((0, whole[1] + 60, 940), .5)
-    film.drain(.4)
-    film.click("#roster [data-name=PatientFaraday] .cname", .6)
-    film.until("voiceTo.title.includes('PatientFaraday')")
-    read_full(film.js)
-    film.drain(.35)
-    film.move((760, 330), .35)
-    film.look(composer_view(camera, 668), .5)
-    film.drain(.5)
-    film.js("void speak('Can you take the phone layout?',1.5,true)")
-    film.until("voiceStatus.textContent==='Speaking'", 12)
-    film.drain(1.9)
-    film.stop()
-    save_clip(gallery.root / GUIDES / "voice-converse.gif", film.pictures(SIZE))
 
 
 def save_voice_stills(camera, gallery, url):

@@ -131,22 +131,41 @@ Use `--group guides --guide-scene steer` for `steer-current-turn.png` and
 `steer-current-turn.gif`. The fixture acknowledges **Current turn** and
 echoes the instruction in the fictional terminal so the clip can show delivery.
 
-Run the same command with `--group readme-phone` for `mobile.gif` and
-`mobile-ipad.png`. This group can omit `--guide-board`. It uses the real
-Telemetry phone page at 390 px with the isolated relay fixture, then checks
-the side-by-side tablet layout at 820 px. Review the roster selection, typed
-characters, confirmation, and send receipt. The fixture has no Tailscale
-service and uses no real browser profile, agent process, or Mail.
+Run the same command with `--group readme-phone` for `mobile-ipad.png`, the
+side-by-side tablet layout at 820 px. This group can omit `--guide-board`.
+
+## The README's phone, sticker and call clips
+
+`--group readme` writes three clips. It needs no `ffmpeg` or `gifsicle`.
+`--language ja` or `en` picks the words, and the English files end in `.en.gif`.
+`--readme-scene` captures one of them.
+
+| `--readme-scene` | Files |
+| --- | --- |
+| `phone` | `mobile.gif`, `mobile.en.gif` |
+| `stickers` | `desktop-stickers.gif`, `desktop-stickers.en.gif` |
+| `call` | `voice-converse.gif`, `voice-converse.en.gif` |
+
+The phone page, the Windows sticker page and the cockpit are the real ones. The
+fixture has no Tailscale service, agent process or Mail; `readme_story.py` holds
+all the words. In `desktop.html` the notes app, the captions and the clock are
+drawn around the sticker page. The call uses a made-up microphone, speaker and
+speech service in the browser. The page's own code still decides when speaking
+over a reply stops it. The phone page starts a call only over HTTPS, so the
+fixture takes that one check out of the script it serves. The waits for the
+record are cut, and the text beside the clips says so.
+
+`save_clip` keeps each file under 1.9 MB and 64 million pixels over all frames,
+the most that the file preview opens. Look at every frame before copying a file.
 
 ## Voice and similar work
 
-Use `--group voice` with `--guide-board` for four files in
+Use `--group voice` with `--guide-board` for three files in
 `cockpit/docs/images/guides/`. Install `ffmpeg` and `gifsicle` first.
 `--voice-scene` captures one part.
 
 | `--voice-scene` | Files |
 | --- | --- |
-| `converse` | `voice-converse.gif` |
 | `stills` | `voice-options.png`, `scientist-voices.png` |
 | `similarity` | `mini-similarity.gif` |
 

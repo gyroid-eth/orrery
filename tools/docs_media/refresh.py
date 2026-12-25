@@ -20,14 +20,15 @@ from guide_scenes import (
     save_machine_mail, save_mini_graph_views, save_multi_send,
     save_permission_any_harness_guide, save_permission_guide,
 )
-from hero_scene import save_machine_hero, save_readme_phone, save_team_hero
+from hero_scene import save_machine_hero, save_readme_tablet, save_team_hero
 from PIL import Image, ImageDraw
+from readme_scene import save_call, save_phone_story, save_stickers
 from reader_scene import save_reader
 from scenes import (
     save_cockpit, save_dashboard, save_machine_planetarium, save_phone,
 )
 from switch_scene import save_switch, save_switch_phone
-from voice_scene import save_similarity, save_voice, save_voice_stills
+from voice_scene import save_similarity, save_voice_stills
 
 
 def snapshot(source, destination, commit=None):
@@ -68,7 +69,7 @@ def build_dashboard_bundle(root):
 
 @contextlib.contextmanager
 def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme_phone=False, machines=None,
-             permission_any_harness=False, switch=None):
+             permission_any_harness=False, switch=None, story=None, story_scene="phone"):
     command = [sys.executable, str(Path(__file__).with_name("fixture.py")), root]
     if guide_board is not None:
         command.extend(["--guide-board", guide_board])
@@ -82,6 +83,8 @@ def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme
         command.extend(["--machines", machines])
     if switch:
         command.extend(["--switch", switch])
+    if story:
+        command.extend(["--story", story, "--story-scene", story_scene])
     if permission_any_harness:
         command.append("--permission-any-harness")
     with subprocess.Popen(
@@ -142,7 +145,7 @@ def main():
         "--cdp", default=os.environ.get("ORRERY_CDP_URL", "http://127.0.0.1:9250")
     )
     parser.add_argument(
-        "--group", choices=("all", "cockpit", "dashboard", "phone", "guides", "hero", "reader", "permissions", "permissions-any-harness", "readme-phone", "machines", "voice", "switch"), default="all"
+        "--group", choices=("all", "cockpit", "dashboard", "phone", "guides", "hero", "reader", "permissions", "permissions-any-harness", "readme-phone", "readme", "machines", "voice", "switch"), default="all"
     )
     parser.add_argument(
         "--contact-sheet", type=Path, help="Optional contact sheet PNG path for --group permissions-any-harness"
@@ -158,10 +161,17 @@ def main():
     )
     parser.add_argument(
         "--voice-scene",
-        choices=("all", "converse", "stills", "similarity"),
+        choices=("all", "stills", "similarity"),
         default="all",
         help="Capture one voice or work-similarity scene (--group voice)",
     )
+    parser.add_argument(
+        "--readme-scene",
+        choices=("all", "phone", "stickers", "call"),
+        default="all",
+        help="Capture one README clip (--group readme)",
+    )
+    parser.add_argument("--language", choices=("ja", "en"), help="Capture one language (--group readme)")
     parser.add_argument(
         "--switch-scene",
         choices=("all", "cockpit", "phone"),
@@ -200,7 +210,7 @@ def main():
         if args.group == "readme-phone":
             with fixtures(root, readme_phone=True) as (_, phone):
                 with camera(args.cdp, (390, 844), phone=True) as browser:
-                    save_readme_phone(browser, args.output / "cockpit", phone)
+                    save_readme_tablet(browser, args.output / "cockpit", phone)
             return
         if args.group == "machines":
             scene = args.scene
@@ -228,12 +238,19 @@ def main():
                         save_machine_planetarium(browser, args.output / "cockpit", cockpit)
             return
         if args.group == "voice":
-            for scene, save_scene in (("converse", save_voice), ("stills", save_voice_stills),
-                                      ("similarity", save_similarity)):
+            for scene, save_scene in (("stills", save_voice_stills), ("similarity", save_similarity)):
                 if args.voice_scene in {"all", scene}:
                     with fixtures(root, guide_board=args.guide_board.resolve(), machines="en") as (cockpit, _):
                         with camera(args.cdp, (1280, 760)) as browser:
                             save_scene(browser, Gallery(args.output / "cockpit", GuideFrames(browser)), cockpit)
+            return
+        if args.group == "readme":
+            for language in (args.language,) if args.language else ("ja", "en"):
+                for scene, save_scene in (("phone", save_phone_story), ("stickers", save_stickers), ("call", save_call)):
+                    if args.readme_scene in {"all", scene}:
+                        with fixtures(root, machines=language, story=language,
+                                      story_scene="call" if scene == "call" else "phone") as urls:
+                            save_scene(args.cdp, args.output / "cockpit", urls, language)
             return
         if args.group == "switch":
             for language in ("ja", "en"):

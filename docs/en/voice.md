@@ -40,7 +40,9 @@ If you speak another language for a second or more with **JA** or **EN** selecte
 
 ### Keep talking with Converse
 
-![Switching from Dictation to Converse with the phone icon in the gear menu, then talking to the agent in another pane](../images/guides/voice-converse.gif)
+![Calling an agent from a phone, speaking over its reply to interrupt it and hanging up, then talking with it in Converse on a computer](../images/guides/voice-converse.en.gif)
+
+*First a call in [Reader on a phone](#talk-in-reader-on-your-phone), then Converse on a computer. Waits are shortened.*
 
 1. Select one running agent. If voice is closed, click the microphone. Open the **gear** and click the **phone icon**.
 2. The first time you use playback, click **Install & Start** to install Japanese and English voices together (about 300–400 MB including Node.js). Wait through **Loading models**.
@@ -110,7 +112,7 @@ Switching computers ends the current voice session. Each browser remembers its s
 2. When the composer is empty, **microphone (`Dictation`)** and **handset (`Call`)** sit beside it. Once you type, they move into the paperclip menu. Tap the microphone to dictate into your draft, or tap **`Call`** and grant microphone access to start Converse directly. **`Call`** has no confirmation screen: once it shows **Ready**, what you say is sent automatically.
 3. During a call, one row shows the agent’s face, status and call timer, level meter, a pen button to switch back to **`Dictation`**, the gear (**`Voice details`**), and the red handset (**`End call`**). **`Voice details`** holds recognition language, reply speed (0.5×–2.0×), and—when echo cancellation is on—**`Interruption`** sensitivity (`Low` / `Standard` / `High`); closing details keeps the call running.
 4. You can keep talking during **Thinking**, and you can also send typed text or attached images during a call (replies to those are read aloud too). Tap the agent’s face (`Interrupt playback`) to stop a spoken reply, or speak over it when echo cancellation is active (tapping the face to interrupt during a call has not yet been confirmed on a physical phone). Multi-part replies are read in full, in order. Tap **`End call`** to hang up.
-5. Converse keeps the screen on. Switching apps, turning the screen off, or briefly losing the connection shows **`Reconnecting`**; if a manual resume is needed, it shows **`Tap to continue`**, and tapping the agent’s face (**`Continue call`**) once resumes the call. Unexpected stops play a short tone/vibration and show **`Call ended`** with the reason. Unplugging headphones in Android Chrome pauses the call with **`Headset disconnected`**; tap the agent’s face to continue (not yet confirmed on a physical phone). Dictation ends when you leave the page.
+5. Converse keeps the screen on. Switching apps, turning the screen off, or briefly losing the connection shows **`Reconnecting`**; if a manual resume is needed, it shows **`Tap to continue`**, and tapping the agent’s face (**`Continue call`**) once resumes the call. Unexpected stops play a short tone/vibration and show **`Call ended`** with the reason. Unplugging headphones on Android pauses the call with **`Headset disconnected`**; tap the agent’s face to continue (confirmed on a physical phone in the [Android app](android.md), not yet in Chrome). Dictation ends when you leave the page.
 
 ## Troubleshooting
 
