@@ -313,7 +313,7 @@ def test_stale_descriptor_is_removed_only_after_binding_its_port(tmp_path, monke
                      encoding="utf-8")
     stale.chmod(0o600)
     monkeypatch.setenv("AGENTSTACK_HOME", str(home))
-    monkeypatch.setattr(ob.cockpit_service, "write_service_record", lambda: None)
+    monkeypatch.setattr(ob.cockpit_service, "write_service_record", lambda **_: None)
 
     def announce(port):
         app = web.Application()

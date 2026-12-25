@@ -221,13 +221,14 @@ header の `LEFT` pill の左の輪は、つないでいるコンピューター
 
 - **CPU**（コアあたりの load とコア数）、**GPU**（使用率を読めるときだけ）、**Memory** と **Disk**（または **Temp**）の空き
 - 飽和しているコンピューターの名前の横の `Saturated`（mouse を乗せると理由）
+- 動いている Telemetry か cockpit の版がこのコンピューターと違うときの `Different version`（mouse を乗せると両方の commit）。版が分からないときは出しません。そろえ方は[更新する](install.md#5-更新する)の詳しい説明にあります
 - agent が開いたブラウザー（headless・自動操作）の一覧。agent 名、種類、起動からの時間、メモリーが並びます。閉じてよいブラウザーには閉じるボタンが出ます。1 回押すと `Press the same button again to close the browser.` と出て、もう 1 回押すと閉じます。
 
 ![負荷の輪を押して開いた一覧。CPU・GPU・Memory・Disk と、agent が開いたブラウザー](images/guides/machine-resources-popover.png)
 
 値は 30 秒ごと（一覧を開いている間は 5 秒ごと）に読み直し、tab が隠れている間は読みません。1 回読めなかったときは前回の値を残して `Last reading` と示し、5 秒後に読み直します。2 回続けて読めないと輪は空になります。
 
-この表示には `/api/version` で `machine_resources: true` を返す ORRERY Telemetry が要ります。未対応の Telemetry では輪を出しません。別のコンピューターにも同じ対応が要り、読めないコンピューターは一覧に `Unavailable` と出ます。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
+この表示には `/api/version` で `machine_resources: true` を返す ORRERY Telemetry が要ります。未対応の Telemetry では輪を出しません。別のコンピューターにも同じ対応が要り、読めないコンピューターは一覧に `Unavailable` と出ます。版を比べるには、両方のコンピューターの Telemetry に、版を答える版が必要です。cockpit の版も比べるには、両方の cockpit にも必要です。輪を消すには **Settings → Appearance → Machine resources indicator** を切ります。独立の窓では出ません。
 
 ## Select と一括 EXIT
 

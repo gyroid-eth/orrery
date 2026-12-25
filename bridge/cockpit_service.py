@@ -22,7 +22,7 @@ def session_problem(environ=None):
     return sorted(key for key in keys if key in env
                   and (key != "CODEX_HOME" or child_codex_home(env[key])))
 
-def write_service_record(home=None, *, pid=None, clean=None, environ=None):
+def write_service_record(home=None, *, pid=None, clean=None, environ=None, commit=""):
     env = os.environ if environ is None else environ
     root = Path(os.path.expanduser(str(home or env.get("AGENTSTACK_HOME") or "~/.agentstack"))).absolute()
     runtime = root / "runtime"
@@ -32,6 +32,7 @@ def write_service_record(home=None, *, pid=None, clean=None, environ=None):
     payload = {"pid": int(pid if pid is not None else os.getpid())}
     if clean is None: clean = not session_problem(env)
     if clean: payload["installed_capabilities"] = {CAPABILITY: True}
+    if commit: payload["commit"] = commit  # Telemetry reports it to connected machines.
     target = root / RECORD
     try: descriptor, temporary = tempfile.mkstemp(prefix=".cockpit-service.", dir=str(runtime))
     except OSError: return None

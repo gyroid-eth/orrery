@@ -57,6 +57,27 @@ def test_health_still_reports_an_unreachable_dashboard():
     assert data["dashboard"] is False
 
 
+@pytest.mark.parametrize("commit", ["c" * 40, ""])
+@pytest.mark.parametrize("kind", ["checkout", "worktree", "unpacked in another checkout"])
+def test_the_service_record_names_the_commit_that_health_answers(tmp_path, monkeypatch, commit, kind):
+    """Telemetry reads the record; update.sh and setup.sh ask health. Only the
+    record goes to other machines, so it never names a checkout around this one."""
+    root = tmp_path / "cockpit"
+    root.mkdir()
+    if kind == "checkout":
+        (root / ".git").mkdir()
+    elif kind == "worktree":
+        (root / ".git").write_text("gitdir: elsewhere")
+    monkeypatch.setenv("AGENTSTACK_HOME", str(tmp_path))
+    monkeypatch.setattr(ob, "REPO_ROOT", root)
+    monkeypatch.setattr(ob, "BACKEND_COMMIT", commit)
+    ob._record_when_listening(web.Application())("listening")
+    record = json.loads((tmp_path / "runtime" / "cockpit-service.json").read_text())
+    assert json.loads(_health_with([]).body)["commit"] == commit
+    known = commit and kind != "unpacked in another checkout"
+    assert record.get("commit") == (commit if known else None)
+
+
 def test_connections_share_one_tmux_session_list(monkeypatch):
     calls: list[str] = []
 

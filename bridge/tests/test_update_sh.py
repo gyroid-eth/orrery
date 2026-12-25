@@ -11,6 +11,7 @@ reads or changes an installed stack.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import os
 import runpy
@@ -651,6 +652,137 @@ def test_negative_a_branch_with_nothing_to_pull_from(stack):
     result = stack.update()
     assert result.returncode == 1 and "cockpit" in result.stdout and "nothing to pull from" in result.stdout
     assert stack.calls() == []
+
+
+# ---------------------------------------------------------------- a chosen version
+
+def chosen(telemetry, cockpit):
+    return "--telemetry-commit", telemetry, "--cockpit-commit", cockpit
+
+
+def alike(seed: Path, *kinds: str) -> list[str]:
+    """Two new objects on top of the seed's commit whose numbers start with the same 7 digits."""
+    head, tree, blob = git(seed, "rev-parse", "HEAD", "HEAD^{tree}", "HEAD:VERSION").split()
+    files = subprocess.run(["git", "cat-file", "tree", tree], cwd=seed, check=True, capture_output=True).stdout
+
+    def body(kind, n):
+        if kind == "tree":
+            return files + b"100644 z%d\0" % n + bytes.fromhex(blob)
+        return f"tree {tree}\nparent {head}\nauthor t <t> 0 +0000\ncommitter t <t> 0 +0000\n\n{n}\n".encode()
+
+    seen = {}
+    for n in itertools.count():
+        for kind in kinds:
+            data = body(kind, n)
+            start = hashlib.sha1(f"{kind} {len(data)}\0".encode() + data).hexdigest()[:7]
+            pair = sorted([seen.setdefault(start, (kind, n)), (kind, n)])
+            if pair[0] != pair[1] and [k for k, _ in pair] == sorted(kinds):
+                return [subprocess.run(["git", "hash-object", "-w", "--stdin", "-t", k], input=body(k, m), cwd=seed,
+                                       check=True, capture_output=True).stdout.decode().strip() for k, m in pair]
+
+
+@pytest.mark.parametrize("digits", [40, 7])
+def test_positive_a_chosen_version_is_installed_instead_of_the_latest(stack, dashboard, digits):
+    old_cockpit = stack.head("cockpit")
+    telemetry, cockpit = stack.publish("telemetry"), stack.publish("cockpit")
+    # The latest versions are newer. A file in the way of only those is fine.
+    stack.publish("telemetry")
+    add_incoming(stack, "cockpit", "later.txt")
+    add_local(stack.cockpit, "later.txt")
+    result = stack.update(*chosen(telemetry[:digits], cockpit[:digits]), ORRERY_DASHBOARD_URL=dashboard)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [stack.head(n) for n in ("telemetry", "cockpit")] == [telemetry, cockpit]
+    assert stack.calls() == [f"install cockpit={old_cockpit}"]
+    assert result.stdout.count("1 new commit(s)") == 2
+    # Naming the running version again installs it again, as the latest does.
+    result = stack.update(*chosen(telemetry, cockpit), ORRERY_DASHBOARD_URL=dashboard)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [stack.head(n) for n in ("telemetry", "cockpit")] == [telemetry, cockpit]
+
+
+@pytest.mark.parametrize("other", ["a folder", "a tag"])
+def test_positive_a_short_number_means_the_commit_to_the_end(stack, dashboard, other):
+    """A folder's number can start with the same digits, and a tag can have them as its name."""
+    versions = []
+    for name in ("telemetry", "cockpit"):
+        seed = stack.tmp / f"{name}-seed"
+        if other == "a tag":
+            versions.append(stack.publish(name))
+            git(seed, "push", "-q", "origin", f"{stack.publish(name)}:refs/tags/{versions[-1][:7]}")
+        else:
+            commit, folder = alike(seed, "commit", "tree")
+            versions.append(commit)
+            latest = git(seed, "commit-tree", folder, "-p", commit, "-m", "later")
+            git(seed, "push", "-q", "origin", f"{latest}:refs/heads/master")
+    result = stack.update(*chosen(*(commit[:7] for commit in versions)), ORRERY_DASHBOARD_URL=dashboard)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [stack.head(n) for n in ("telemetry", "cockpit")] == versions
+
+
+@pytest.mark.parametrize("name", ["telemetry", "cockpit"])
+@pytest.mark.parametrize("case", ["older", "another branch", "local", "unknown", "a tag", "two commits"])
+def test_negative_a_chosen_version_outside_the_branch_or_older_changes_nothing(stack, name, case):
+    versions = {n: stack.publish(n) for n in ("telemetry", "cockpit")}
+    checkout, seed = getattr(stack, name), stack.tmp / f"{name}-seed"
+    reason = "on the branch it pulls from; nothing was updated."
+    if case == "older":
+        versions[name] = stack.head(name)
+        git(checkout, "pull", "-q", "--ff-only")
+        reason = f"cannot be fast-forwarded to {versions[name]}; nothing was updated."
+    elif case == "another branch":
+        git(seed, "commit", "-q", "--allow-empty", "-m", "not released")
+        git(seed, "push", "-q", "origin", "HEAD:next")
+        versions[name] = git(seed, "rev-parse", "HEAD")
+    elif case == "local":
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "local work")
+        versions[name] = stack.head(name)
+    elif case == "a tag":
+        versions[name] = "20261225"  # A date is also a possible number.
+        git(seed, "push", "-q", "origin", f"HEAD:refs/tags/{versions[name]}")
+    elif case == "two commits":
+        one, two = alike(seed, "commit", "commit")
+        both = git(seed, "commit-tree", "HEAD^{tree}", "-p", one, "-p", two, "-m", "both")
+        git(seed, "push", "-q", "origin", f"{both}:refs/heads/master")
+        versions[name] = one[:7]
+        reason = f"has more than one commit that starts with {one[:7]}; nothing was updated."
+    else:
+        versions[name] = "0" * 40
+    before = [stack.head(n) for n in ("telemetry", "cockpit")]
+    result = stack.update(*chosen(versions["telemetry"], versions["cockpit"]))
+    label = "orrery-telemetry" if name == "telemetry" else "cockpit"
+    assert result.returncode == 1
+    assert f"NG    {label} (" in result.stdout and reason in result.stdout
+    unchanged(stack, before)
+
+
+@pytest.mark.parametrize("args,message", [
+    (("--telemetry-commit", "a" * 40), "Use --telemetry-commit and --cockpit-commit together"),
+    (("--cockpit-commit", "a" * 40), "Use --telemetry-commit and --cockpit-commit together"),
+    (chosen("a" * 40, ""), "--cockpit-commit needs a commit"),
+    (chosen("", "a" * 40), "--telemetry-commit needs a commit"),
+    (chosen("master", "a" * 40), "--telemetry-commit needs a commit"),
+    (chosen("a" * 6, "a" * 40), "--telemetry-commit needs a commit"),
+    (("--telemetry-commit", "a" * 40, "--cockpit-commit"), "--cockpit-commit needs a commit"),
+])
+def test_negative_an_incomplete_choice_never_means_the_latest(stack, args, message):
+    before = [stack.head(n) for n in ("telemetry", "cockpit")]
+    stack.publish("telemetry")
+    stack.publish("cockpit")
+    result = stack.update(*args)
+    assert result.returncode == 2 and message in result.stderr
+    unchanged(stack, before)
+
+
+def test_positive_a_dry_run_names_the_chosen_version_and_changes_nothing(stack):
+    telemetry, cockpit = stack.publish("telemetry"), stack.publish("cockpit")
+    before = [(stack.head(n), stack.tracking(n)) for n in ("telemetry", "cockpit")]
+    result = stack.update("--dry-run", *chosen(telemetry, cockpit))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [(stack.head(n), stack.tracking(n)) for n in ("telemetry", "cockpit")] == before  # not even fetched
+    assert stack.calls() == []
+    for label, checkout, commit in (("orrery-telemetry", stack.telemetry, telemetry), ("cockpit", stack.cockpit, cockpit)):
+        assert f"{label} would be updated to {commit}" in result.stdout
+        assert f"run   git -C {checkout} merge --ff-only --quiet {commit}" in result.stdout
 
 
 def test_negative_unknown_option(stack):

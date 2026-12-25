@@ -83,6 +83,9 @@ html[data-color-theme="light"] .machine-resources-popover {
   font-weight: 500;
   white-space: nowrap;
 }
+.machine-resources-machine h2 span + span {
+  margin-left: 0;
+}
 .machine-resources-pressure {
   padding: 0 16px 12px;
   border-bottom: 1px solid var(--hair);

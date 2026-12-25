@@ -219,13 +219,14 @@ Select the ring to open a list for each computer:
 
 - **CPU** (load per core and core count), **GPU** (only when its use can be read), and free **Memory** and **Disk** (or **Temp**)
 - `Saturated` next to a saturated computer's name (hover for the reasons)
+- `Different version` when the Telemetry or cockpit running there differs from this computer (hover for the commits on both). Nothing is shown when a version is unknown. To match them, see the details in [Update](install.md#5-update)
 - The browsers agents opened (headless and automation), with the agent, kind, age and memory. A browser that may be closed has a close button. The first press shows `Press the same button again to close the browser.`, and a second press closes it.
 
 ![The list opened from the load ring, with CPU, GPU, Memory and Disk and the browsers agents opened](../images/guides/machine-resources-popover.png)
 
 Readings refresh every 30 seconds (every 5 seconds while the list is open) and pause while the tab is hidden. After one failed reading, the ring keeps the last value marked `Last reading` and retries in 5 seconds. After two failures in a row, the ring is empty.
 
-The indicator requires an ORRERY Telemetry whose `/api/version` returns `machine_resources: true`. Otherwise the ring stays hidden. Other computers need the same support; a computer that cannot be read shows `Unavailable` in the list. To hide the ring, turn off **Settings → Appearance → Machine resources indicator**. Standalone windows do not show it.
+The indicator requires an ORRERY Telemetry whose `/api/version` returns `machine_resources: true`. Otherwise the ring stays hidden. Other computers need the same support; a computer that cannot be read shows `Unavailable` in the list. Comparing versions requires a Telemetry on both computers that reports them. To compare the cockpits as well, both must be ones that report theirs. To hide the ring, turn off **Settings → Appearance → Machine resources indicator**. Standalone windows do not show it.
 
 ## Select and bulk EXIT
 
