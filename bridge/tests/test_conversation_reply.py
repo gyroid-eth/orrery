@@ -386,6 +386,28 @@ def test_recorded_mobile_reference_shows_the_quote_and_jumps_to_source(cockpit):
     wait(ORIGIN + '.classList.contains("conversation-reference-target")')
 
 
+def test_recorded_mobile_reference_with_newlines_and_pasted_document_quote(cockpit):
+    quote = 'The signed package is ready.'
+    body = 'First line\nSecond line | Reply: still reply'
+    text = ('Reference: ReviewFixture · assistant · 2026-11-01T04:00:00Z | Recorded message: source'
+            f' | Quote: {json.dumps(quote)} | Reply: {body}')
+    leading_nl = ('Reference: ReviewFixture · assistant · 2026-11-01T04:00:00Z | Recorded message: source'
+                  f' | Quote: {json.dumps(quote)} | Reply:\nSecond line only')
+    pasted = ('Reference: ReviewFixture · assistant | Recorded message: source | Quote: "said" | Reply: '
+              'my own words Reference: ReviewFixture · document | File: "/w/a.md" | Quote: "old q" | Reply: old')
+    js, _, client = prepare(cockpit, [message('source', quote), dict(message('reply', text), role='user'),
+                                      dict(message('leading', leading_nl.replace('\n', '\r\n')), role='user'),
+                                      dict(message('pasted', pasted), role='user')])
+    shot = os.environ.get('ORRERY_QUOTE_SHOT')
+    if shot:
+        Path(shot).parent.mkdir(parents=True, exist_ok=True)
+        Path(shot).write_bytes(base64.b64decode(client.call('Page.captureScreenshot', format='png')['data']))
+    assert js(CARD + '.querySelector(".conversation-reference-quote").textContent') == quote
+    assert js(CARD + '.nextElementSibling.querySelector(".conversation-text").textContent') == body
+    assert js('document.querySelector("[data-event-id=leading] .conversation-text").textContent') == '\nSecond line only'
+    assert js('document.querySelector("[data-event-id=pasted] .conversation-text").textContent').startswith('my own words Reference:')
+
+
 def test_recorded_document_quote_shows_the_passage_above_the_reply(cockpit):
     quote = 'Keep "quoted text" | Reply: inside the quote.\nSecond line.'
     body = 'Check again | Reply: this is still the reply.\nNext line.'
