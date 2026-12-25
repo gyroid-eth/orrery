@@ -19375,6 +19375,8 @@ function sendPrompt(opts={}){
   if(switching){
     if(entries.length){showToast('Files cannot go with a model switch. Send them after it.',true);return;}
     const quote=readerReply?.document,quoted=quote?OrreryConversationDocument.formatQuote(quote,draft)?.prefix:readerReply?.compose('')||'';
+    // A passage of a file goes only to the agent that showed it, also with a switch.
+    if(quote&&!readerReply.guard([activeSession()])(activeRemoteTab()?.replyTarget||captureComposerTarget()))return;
     if(quoted===undefined){showToast('The quote and input do not fit',true);return;}
     if(modelSwitch.send(activeSession(),draft.trim()&&quoted+draft)){hideUnconfirmedSend();clearSentDraft(draft,{recordHistory:false});}
     return;
