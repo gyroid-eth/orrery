@@ -374,10 +374,18 @@
       if(!(opened&&presented))return;
       if(current.act_state==='work'||current.running!==true||paused)stopTailRelease();
       if(tailReleased)return;
-      const top=scroll.scrollTop;
+      // Measuring takes the room away. Keep the scroll range meanwhile: cut
+      // short, it moves a reader near the end, and putting them back undoes
+      // what they have scrolled since.
+      const spare=tailRoom.hidden?0:tailRoom.offsetHeight+8;
+      if(spare)scroll.style.paddingBottom=parseFloat(getComputedStyle(scroll).paddingBottom)+spare+'px';
+      measureTail(current,spare);
+      if(spare)scroll.style.paddingBottom='';
+    }
+    function measureTail(current,spare){
       tailRoom.hidden=true;
       const row=current.running===true&&!paused?rawRows().findLast(child=>!child.hidden):null;
-      if(!row||scroll.scrollHeight<=scroll.clientHeight){heldTail=null;return;}
+      if(!row||scroll.scrollHeight-spare<=scroll.clientHeight){heldTail=null;return;}
       // The bottom padding grows while the Latest button shows; it is not content.
       const below=from=>scroll.scrollHeight-parseFloat(getComputedStyle(scroll).paddingBottom)-
         scroll.scrollTop+scroll.getBoundingClientRect().top-from.getBoundingClientRect().top;
@@ -394,7 +402,6 @@
         }
       }
       heldTail={row,height:below(row)};
-      scroll.scrollTop=top;
       if(tailRoom.hidden)stopTailRelease();else scheduleTailRelease(current);
     }
     function paintTail(current){
@@ -450,12 +457,12 @@
       if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
       if(maintainPosition&&opened&&presented){
         reserveTail(current);
-        if(atBottom)scroll.scrollTop=scroll.scrollHeight;
+        if(atBottom&&endGap()>1)scroll.scrollTop=scroll.scrollHeight;
         position();if(atBottom)remember(true);
       }
     }
     function changeTail(change,follow=true){
-      const atBottom=follow&&nearBottom(true),top=scroll.scrollTop,saved=anchor();
+      const atBottom=nearBottom(true)&&follow,top=scroll.scrollTop,saved=anchor();
       change();reserveTail();
       if(atBottom)scroll.scrollTop=scroll.scrollHeight;else restoreAnchor(saved,top);
       position();remember(true);
@@ -1161,7 +1168,22 @@
       return !paused&&!motion?.followingReply()&&lastPosition?.bottom===true&&
         (!userScrolling||performance.now()-lastUserScrollAt>=300);
     }
-    function nearBottom(keepFollow=false){return (keepFollow&&followingTail())||scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<45;}
+    // Scrolling up leaves the end, even when the reader stops close to it.
+    let leftEnd=false,markTop=0,markHeight=0;
+    const endGap=()=>scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop;
+    const markPlace=()=>{markTop=scroll.scrollTop;markHeight=scroll.scrollHeight;};
+    // Counts what the reader has scrolled since the last mark. Text added above
+    // moves the position down as well, but it makes the conversation longer.
+    function noteMove(){
+      const moved=scroll.scrollTop-markTop,longer=scroll.scrollHeight>markHeight;markPlace();
+      if(endGap()<=1||userScrolling&&moved>0&&!longer)leftEnd=false;
+      else if(userScrolling&&moved<0)leftEnd=true;
+    }
+    function nearBottom(keepFollow=false){
+      if(keepFollow&&followingTail())return true;
+      noteMove();
+      return endGap()<45&&!leftEnd;
+    }
     function pinFollowingTail(){
       if(!opened||!presented||!followingTail())return;
       const height=scroll.scrollHeight;
@@ -1169,9 +1191,10 @@
       scroll.scrollTop=height;position();
     }
     function position(){
-      const atBottom=nearBottom()||motion?.followingReply();
+      const atBottom=endGap()<45||motion?.followingReply();
       if(atBottom)newCount=0;
       el('.conversation-bottom').hidden=!events.size||atBottom&&!paused;
+      markPlace(); // What changed until now, the room for Latest included, is not a move of the reader.
       latest.title=paused?'Latest · resume':newCount?'Latest · '+newCount+' new messages':'Latest';
       latest.setAttribute('aria-label',latest.title);
       paintStatus();
@@ -2508,6 +2531,7 @@
         raw:matchable?detail.text:null,matchable,known:new Set(observedIds),nextRead:readSequence+1,
         at:Number.isFinite(detail.startedAt)?detail.startedAt:Date.now(),
         origin:detail.origin,attachments:detail.attachments,...submissionPreview(detail)});
+      leftEnd=false; // A message sent from just above the end is shown at once.
       renderSubmissions();empty.hidden=true;
       if(presented&&nearBottom())detail.onPresented?.();
     });
@@ -2563,7 +2587,7 @@
       const movedDown=top>previousScrollTop&&height>=previousScrollHeight;
       previousScrollTop=top;previousScrollHeight=height;
       if(!presented)return;
-      position();
+      noteMove();position();
       if(userScrolling){
         remember();
         if(opened&&enabled&&paused&&movedDown&&nearBottom())resumePaused();
