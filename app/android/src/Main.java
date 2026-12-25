@@ -359,6 +359,7 @@ public class Main extends Activity {
             return;
         }
         Page ended = web;
+        ended.evaluateJavascript("delete navigator.mediaDevices?.enumerateDevices", null);
         boolean left = pageLeft;
         pageLeft = false;
         if (!left) ended.evaluateJavascript(END, null);
@@ -371,9 +372,17 @@ public class Main extends Activity {
         }, 2000);
     }
 
+    /** Earphones came or went. The page stops when the last ones are gone, and asks the engine what is there: older ones
+     *  leave some out, so during a conversation the app answers. A second notice changes nothing. */
+    void plugged(boolean ears) {
+        if (web != null && talking && trusted()) web.evaluateJavascript("(m=>{if(!m)return;m.enumerateDevices=async()=>[{label:'"
+                + (ears ? "Bluetooth headset" : "Speakerphone") + "'}];m.dispatchEvent(new Event('devicechange'))})(navigator.mediaDevices)", null);
+    }
+
     /** Ends the page itself, and with it the microphone. */
     private void drop() {
         stopService(new Intent(this, Talk.class));
+        getSystemService(android.media.AudioManager.class).clearCommunicationDevice();  // The engine does it when it closes the microphone itself.
         fail("crash");
     }
 
