@@ -395,13 +395,9 @@ def test_recorded_mobile_reference_with_newlines_and_pasted_document_quote(cockp
                   f' | Quote: {json.dumps(quote)} | Reply:\nSecond line only')
     pasted = ('Reference: ReviewFixture · assistant | Recorded message: source | Quote: "said" | Reply: '
               'my own words Reference: ReviewFixture · document | File: "/w/a.md" | Quote: "old q" | Reply: old')
-    js, _, client = prepare(cockpit, [message('source', quote), dict(message('reply', text), role='user'),
-                                      dict(message('leading', leading_nl.replace('\n', '\r\n')), role='user'),
-                                      dict(message('pasted', pasted), role='user')])
-    shot = os.environ.get('ORRERY_QUOTE_SHOT')
-    if shot:
-        Path(shot).parent.mkdir(parents=True, exist_ok=True)
-        Path(shot).write_bytes(base64.b64decode(client.call('Page.captureScreenshot', format='png')['data']))
+    js, _, _ = prepare(cockpit, [message('source', quote), dict(message('reply', text), role='user'),
+                                 dict(message('leading', leading_nl.replace('\n', '\r\n')), role='user'),
+                                 dict(message('pasted', pasted), role='user')])
     assert js(CARD + '.querySelector(".conversation-reference-quote").textContent') == quote
     assert js(CARD + '.nextElementSibling.querySelector(".conversation-text").textContent') == body
     assert js('document.querySelector("[data-event-id=leading] .conversation-text").textContent') == '\nSecond line only'
@@ -442,7 +438,7 @@ def test_document_quote_link_opens_and_demo_hides_paths(cockpit):
         return dict(message(eid, text), role='user')
     doc = '# Rollout\n\n## Before switching\n\n' + quote
     result = dict(ok=True, kind='text', text=doc, document='D'*32, document_path=open_path)
-    js, wait, client = prepare_document(cockpit, f'[Rollout]({open_path})', {open_path: result}, report=open_path)
+    js, wait, _ = prepare_document(cockpit, f'[Rollout]({open_path})', {open_path: result}, report=open_path)
     events = [quote_msg('open', open_path), quote_msg('missing', missing_path), quote_msg('win', win_path)]
     js('window.quoteEvents=' + json.dumps(events) + ''';
       OrreryConversationSource.Source.prototype.read=async()=>({provider:'codex',mode:'cursor',after:'tail',events:quoteEvents});
@@ -464,10 +460,6 @@ def test_document_quote_link_opens_and_demo_hides_paths(cockpit):
     js("document.querySelector('[data-event-id=open] .conversation-reference-name a').click()")
     wait("document.querySelector('.conversation-preview-markdown')?.textContent.includes('Keep the original image')")
     js("document.querySelector('.conversation-preview-close, .document-preview-close')?.click()")
-    shots = os.environ.get('ORRERY_PR891_SHOTS')
-    if shots:
-        folder = Path(shots); folder.mkdir(parents=True, exist_ok=True)
-        (folder / 'pr891-after-light.png').write_bytes(base64.b64decode(client.call('Page.captureScreenshot', format='png')['data']))
     js("conversationView.close();conversationView.open()")
     wait("Boolean(document.querySelector('[data-event-id=open] .conversation-reference-name a[data-local-path]'))")
     # Demo mode with hideLocations masks file names and title paths, while keeping the link openable.
@@ -493,8 +485,6 @@ def test_document_quote_link_opens_and_demo_hides_paths(cockpit):
     assert 'notes.md' not in js("document.querySelector('[data-event-id=win] .conversation-reference-name').textContent")
     assert 'fixture' not in js("document.querySelector('[data-event-id=win] .conversation-reference-link').title")
     assert quote in js("document.querySelector('[data-event-id=open] .conversation-reference-link').title")
-    if shots:
-        (folder / 'pr891-after-demo.png').write_bytes(base64.b64decode(client.call('Page.captureScreenshot', format='png')['data']))
     js("document.querySelector('[data-event-id=open] .conversation-reference-name a').click()")
     wait("document.querySelector('.conversation-preview-markdown')?.textContent.includes('Keep the original image')")
     # Turning Demo off restores the original file names and titles.
