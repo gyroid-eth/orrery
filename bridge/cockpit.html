@@ -9505,6 +9505,20 @@ function exitError(name,action,message){
   if(clearAgentExit(name,action))
     showToast(`Exit failed for ${OrreryDemo.mask(name)} · ${OrreryDemo.mask(message)}`,true,9000);
 }
+const EXIT_AFTER_TURN='Closes when the work is done';
+// Telemetry closes the agent when its turn ends; until then it works and shows as usual.
+function exitBooked(name,action){
+  if(clearAgentExit(name,action))showToast(`${OrreryDemo.mask(name)} · ${EXIT_AFTER_TURN}`);
+  agentsPoll();
+}
+function noteLapsedExits(rows){
+  const before=new Map(liveRosterAgents.filter(agent=>agent.exit_after_turn).map(agent=>[agent.name,agent]));
+  for(const agent of rows){
+    if(before.get(agent.name)?.session_action_revision===agent.session_action_revision&&agent.running===true
+        &&before.has(agent.name)&&!agent.exit_after_turn&&!agent.rosterUnobserved)
+      showToast(`${OrreryDemo.mask(agent.name)} is still open · Exit was cancelled`,true,9000);
+  }
+}
 function waitForAgentToLeaveRoster(name,action){
   if(pendingAgentExits.get(name)!==action)return;
   action.accepted=true;
@@ -9560,7 +9574,8 @@ function observeNetworkExits(view,fetchInFrame){
       void action.settled.finally(release);
       const response=await fetchInFrame(input,options);
       const result=await response.clone().json().catch(()=>null);
-      if(response.ok&&result?.ok)waitForAgentToLeaveRoster(name,action);
+      if(response.ok&&result?.booked)exitBooked(name,action);
+      else if(response.ok&&result?.ok)waitForAgentToLeaveRoster(name,action);
       else exitError(name,action,result?.error||`HTTP ${response.status}`);
       return response;
     }catch(error){
@@ -9646,8 +9661,8 @@ async function runBulkExit(){
     for(const [name,action] of pending){
       try{
         if(!action)throw new Error('The agent is unavailable or already changing');
-        await postBulkAgentAction('exit',sessionExitBody(name,action.original),{Prefer:'respond-async'});
-        waitForAgentToLeaveRoster(name,action);
+        const result=await postBulkAgentAction('exit',sessionExitBody(name,action.original),{Prefer:'respond-async'});
+        if(result.booked)exitBooked(name,action);else waitForAgentToLeaveRoster(name,action);
         accepted+=1;
       }catch(error){
         if(action)clearAgentExit(name,action);
@@ -11219,7 +11234,7 @@ function tileFor(a){
 
 function paintTile(el,a){
   const action=pendingAgentAction(a.name);
-  const starting=pendingSpawnStatus.get(a.name);
+  const starting=pendingSpawnStatus.get(a.name),booked=a.running&&a.exit_after_turn?EXIT_AFTER_TURN:'';
   el.toggleAttribute('data-exiting',action==='Exiting');
   el.classList.toggle('working',a.running&&a.act_state==='work');
   el.classList.toggle('ask',a.running&&a.act_state==='ask');
@@ -11227,7 +11242,7 @@ function paintTile(el,a){
   el.classList.toggle('stalled',a.running&&a.act_state==='stalled');
   el.classList.toggle('sel',a.name===selectedAgent);
   const label=action?`${action} ${OrreryDemo.mask(a.name)}…`:'';
-  const status=label||starting||(a.running===null?'Status unknown':!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
+  const status=label||starting||booked||(a.running===null?'Status unknown':!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
   const stall=el.querySelector('.roster-stall');
   setHidden(stall,!(a.running&&a.act_state==='stalled'));
   setTitle(stall,a.stall_reason||'Stalled');
@@ -11246,7 +11261,7 @@ function paintTile(el,a){
   setText(role,value);
   setTitle(role,value);
   paintDecode(el,a);
-  paintRosterRuntime(el,a,action==='Restarting'?`${action}…`:starting);
+  paintRosterRuntime(el,a,action==='Restarting'?`${action}…`:starting||booked);
   paintPinnedTileState(el,a.name);
   paintBulkTileState(el,a);
 }
@@ -12300,6 +12315,7 @@ async function pollAgents(){
       // from that answer on, the list is the authority on who is still here.
       pendingLaunch:spawnLaunching&&!(spawnLaunchName&&
         d.agents.some(agent=>agent&&agent.name===spawnLaunchName))});
+    noteLapsedExits(rosterRows);
     liveRosterAgents=rosterRows.filter(a=>
       (a.running||a.category==='agent')&&a.category!=='warmup').map(prepareRosterRow);
     const liveByName=new Map(liveRosterAgents.map(agent=>[agent.name,agent]));

@@ -187,7 +187,8 @@ def test_desktop_exit_delivery_and_stop_are_distinct(prefer, stale, busy):
             calls.append(path)
             if payload is None:
                 return {"agents": [row()] if len(calls) == 1 else []}
-            assert payload == {"session": "FixtureAgent", "expected_start": LAUNCH}
+            assert payload == {"session": "FixtureAgent", "expected_start": LAUNCH,
+                               **({"after_turn": True} if prefer else {})}
             return {"ok": False, "error": "Working"} if busy else {"ok": True}
 
         app = web.Application()
