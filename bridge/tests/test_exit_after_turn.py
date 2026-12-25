@@ -81,11 +81,29 @@ def test_a_permission_change_and_an_older_telemetry_stay_as_they_were():
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("seen", ["working", "waiting"])
+def test_what_the_screen_said_reaches_telemetry_and_its_answer_comes_back(seen):
+    async def run():
+        actions, writes, _ = service({"ok": True, "actions": ["interrupted"], "interrupted": seen})
+        answer = await press(actions, {**identity(), "stop_now": seen}, Prefer="respond-async")
+        assert writes[0][1]["stop_now"] == seen and answer["interrupted"] == seen
+        actions, writes, _ = service({"ok": False, "error": "It asks", "error_code": "exit_waiting", "stop_now": "waiting"})
+        answer = await press(actions, identity(), Prefer="respond-async")
+        assert (answer["ok"], answer["error_code"], answer["stop_now"]) == (False, "exit_waiting", "waiting")
+        # Reboot can never stop a turn, and nothing else is a valid word.
+        actions, writes, _ = service({"ok": True})
+        await press(actions, {**identity(), "stop_now": seen})
+        assert "stop_now" not in writes[0][1] and "after_turn" not in writes[0][1]
+        actions, writes, _ = service({"ok": True})
+        assert not (await press(actions, {**identity(), "stop_now": True}, Prefer="respond-async"))["ok"] and not writes
+    asyncio.run(run())
+
+
 # ---- the page ----
 
 def answer_exit(js, reply, status=200):
     js("""
-      window.exitBodies=[];const sendOther=window.fetch;
+      window.exitBodies=[];window.sendOther??=window.fetch;
       window.fetch=async(url,options)=>{
         if(url!=='/api/exit')return sendOther(url,options);
         exitBodies.push([JSON.parse(options.body),options.headers.Prefer||'']);
@@ -135,11 +153,97 @@ def test_a_cancelled_request_is_told_once(roster):
     assert js("toastEl.textContent") == ""
 
 
+LINE = "tiles.get('CopperFixture').querySelector('.roster-runtime').firstElementChild.textContent"
+AGAIN = TEXT + " · Exit again to stop now"
+DECLINE = "Waiting for your answer. Exit again to decline it and close"
+PRESS = ("if(!rosterSelectMode)rosterSelectBtn.click();tiles.get('CopperFixture').click();"
+         "rosterBulkExit.click();rosterBulkExit.click()")
+
+
+def test_a_second_exit_stops_only_what_the_row_said(roster):
+    js, wait, state = roster
+    working = ACTIVE | {"act_state": "work", "session_action_revision": START}
+    asking = working | {"act_state": "ask"}
+    held = {"exit_after_turn": True, "exit_stop_now": True}
+    answer_exit(js, BOOKED | {"stop_now": "working"})
+    sent = "exitBodies.at(-1)[0].stop_now??null"
+
+    def exits(rows, count):
+        show(js, state, rows, TOP)
+        js(PRESS)
+        wait(f"exitBodies.length==={count}&&!rosterSelectMode")
+        return js(sent)
+
+    assert exits(working, 1) is None                      # the first press never stops a turn
+    assert exits(working | {"exit_after_turn": True}, 2) == "working"  # this page's own answer offered it
+    js("exitOffers.clear()")
+    assert exits(working | {"exit_after_turn": True}, 3) is None       # a harness that cannot be stopped
+    js("exitOffers.clear()")
+    show(js, state, working | held, TOP)
+    assert js(LINE) == AGAIN
+    assert exits(working | held, 4) == "working"
+    show(js, state, asking | held, TOP)
+    assert js(LINE) == DECLINE
+    # The narrow roster shows all of it: this press declines something.
+    assert js("(e=>e.scrollWidth<=e.clientWidth&&e.scrollHeight<=e.clientHeight+1)(%s)" % LINE.removesuffix(".textContent"))
+    assert exits(asking | held, 5) == "waiting"
+
+
+def test_a_message_back_in_the_input_is_told_once(roster):
+    js, wait, state = roster
+    working = ACTIVE | {"act_state": "work", "session_action_revision": START}
+    show(js, state, working | {"exit_after_turn": True, "exit_stop_now": True}, TOP)
+    back = "Stopped. Your message is back in the input. Send or clear it, then Exit"
+    answer_exit(js, {"ok": False, "error": back, "interrupted": "working"}, 409)
+    js(PRESS)
+    wait("exitBodies.length===1&&!rosterSelectMode")
+    show(js, state, working | {"act_state": "wait"}, TOP)
+    assert back in js("toastEl.textContent") and TEXT not in js("tiles.get('CopperFixture').textContent")
+
+
+def test_an_approval_is_declined_only_after_the_row_said_so(roster):
+    js, wait, state = roster
+    asking = ACTIVE | {"act_state": "ask", "session_action_revision": START}
+    show(js, state, asking, TOP)
+    assert DECLINE not in js("tiles.get('CopperFixture').textContent")
+    answer_exit(js, {"ok": False, "error": "x", "error_code": "exit_waiting", "stop_now": "waiting"}, 409)
+    js(PRESS)
+    wait("exitBodies.length===1&&!rosterSelectMode")
+    assert DECLINE in js("toastEl.textContent") and js("'stop_now' in exitBodies[0][0]") is False
+    show(js, state, asking, TOP)
+    assert js(LINE) == DECLINE
+    answer_exit(js, {"ok": True, "actions": ["exit-sent"], "interrupted": "waiting"})
+    js(PRESS)
+    wait("exitBodies.length===1&&!rosterSelectMode")
+    assert js("exitBodies[0][0].stop_now") == "waiting"
+    assert js("toastEl.textContent") == "BULK EXIT · 1 accepted · 1 declined a request"
+
+
+def test_an_answered_approval_and_a_new_launch_drop_the_offer(roster):
+    js, wait, state = roster
+    asking = ACTIVE | {"act_state": "ask", "session_action_revision": START}
+    offer = "exitOffers.set('CopperFixture',{original:currentAgentNamed('CopperFixture'),seen:'waiting',at:0})"
+    for after in (asking | {"act_state": "work"}, asking | {"session_action_revision": "b" * 64}):
+        show(js, state, asking, TOP)
+        js(offer)
+        show(js, state, after, TOP)
+        assert js("exitOffers.size") == 0
+
+
+def test_a_harness_that_cannot_be_stopped_asks_for_the_answer(roster):
+    js, wait, state = roster
+    answer_exit(js, {"ok": False, "error": "x", "error_code": "exit_waiting"}, 409)
+    js(PRESS)
+    wait("exitBodies.length===1&&!rosterSelectMode")
+    assert "Waiting for your answer. Answer it, then try Exit again" in js("toastEl.textContent")
+    assert js("exitOffers.size") == 0
+
+
 def test_demo_hides_the_name_and_keeps_the_words(roster):
     js, wait, state = roster
     js("OrreryDemo.mask=()=>'AGENT'")
     answer_exit(js, BOOKED)
     js("tiles.get('CopperFixture').click();rosterBulkExit.click();rosterBulkExit.click()")
     wait("exitBodies.length===1&&!rosterSelectMode")
-    js("exitBooked('CopperFixture',beginAgentExit('CopperFixture'))")
-    assert js("toastEl.textContent") == f"AGENT · {TEXT}"
+    js("exitBooked('CopperFixture',beginAgentExit('CopperFixture'),{stop_now:'working'})")
+    assert js("toastEl.textContent") == f"AGENT · {AGAIN}"
