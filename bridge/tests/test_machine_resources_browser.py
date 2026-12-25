@@ -500,6 +500,7 @@ def test_peer_sections_and_close_are_scoped_to_the_machine(cockpit):
     assert page.js(f"getComputedStyle(document.querySelector({json.dumps(PEER)})).getPropertyValue('--cloud-ink')").strip() == "#67a67d"
 
     local_close = '[data-resource-machine=""] ' + CLOSE
+    page.wait(f"document.querySelector({json.dumps(local_close)})", timeout=45)
     page.click(local_close)
     page.click(PEER_CLOSE)
     assert not telemetry.close_requests and not telemetry.peer_close_requests
