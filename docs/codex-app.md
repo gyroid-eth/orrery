@@ -17,6 +17,8 @@ Codex App 統合は、**Codex Desktop で動く root task / subagent** を ORRER
 | `agent-start-codex` で Codex CLI だけを使う | 不要。基本 installer の launcher と child MCP proxy だけで足ります |
 | Claude Code と dashboard だけを使う | 不要 |
 
+ORRERY が起動した Codex CLI の会話は、今は Codex アプリや、別の PC からの遠隔操作（`codex remote-control`）では開けません。続きは、ORRERY の画面かスマホから操作してください。
+
 ## できること
 
 - Codex Desktop の `SessionStart`、`SubagentStart`、`UserPromptSubmit`、`PostToolUse`、`Stop`、`SubagentStop` を Bridge へ送り、root / subagent ごとの runtime state を維持

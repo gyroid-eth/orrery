@@ -17,6 +17,8 @@ Codex App integration is an optional feature that associates **root tasks / suba
 | Use only Codex CLI through `agent-start-codex` | Unnecessary. The core installer's launcher and child MCP proxy are sufficient |
 | Use only Claude Code and the dashboard | Unnecessary |
 
+Conversations of Codex CLI sessions launched by ORRERY cannot currently be opened from the Codex app or from another computer through `codex remote-control`. Continue them from the ORRERY cockpit or the phone view.
+
 ## Capabilities
 
 - Send Codex Desktop `SessionStart`, `SubagentStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, and `SubagentStop` events to the Bridge and maintain per-root / per-subagent runtime state
