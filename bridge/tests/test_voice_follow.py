@@ -651,7 +651,7 @@ def test_a_call_goes_on_after_a_model_change(follows, before, after):
     ("the change failed", "switching.clear();delete busy.QuietCurie;"),
     ("Exit", "switching.clear();busy.QuietCurie='Exiting';"),
     ("the person looks elsewhere", "front='SunnyEuler';open({});"),
-    ("the person chose Dictation", "click('Talk');click('Dict');open({});"),
+    ("the person chose Dictation", "click('Dict');open({});"),
 ])
 def test_a_call_returns_only_to_the_same_agent(reason, change):
     run(reason, SWITCH + """
@@ -676,6 +676,15 @@ def test_a_call_waits_for_the_earphones_and_the_end_of_a_pause(before, meanwhile
       %s;open({});assert.ok(!talking());
       %s;quiet();assert.ok(talking());
     """ % (before, meanwhile, after), '{"oc-voice-follow-pane":"0"}')
+
+
+def test_a_second_model_change_soon_after_the_first_has_its_own_time():
+    run("two changes", SWITCH + """
+      start();await speak('First.');close();open({});assert.ok(talking());
+      now+=5000;start();await speak('Second.');close();now+=20000;open({});
+      assert.ok(talking());
+      assert.deepEqual([delivered,promptInput.value,history],[[],'First.',['Second.']]);
+    """, '{"oc-voice-follow-pane":"0"}')
 
 
 def test_a_plain_restart_still_ends_the_call():

@@ -1174,8 +1174,8 @@
     }
     // A model change closes the terminal for a while. Converse returns to the same agent after it.
     const name=!session.target?.remote&&session.target?.session,id=name&&mailIdentity(name);
-    const back=session.back?.id===id&&performance.now()<session.back?.until?session.back:
-      id&&typeof keepsView==='function'&&keepsView(name)?{name,id,earphones:session.earphones}:null;
+    const back=id&&typeof keepsView==='function'&&keepsView(name)?{name,id,earphones:session.earphones}:
+      session.back?.id===id&&performance.now()<session.back?.until?session.back:null;
     mode(session);
     session.back=back;
     display('Listening',back?'Changing model · Converse will continue':note);
@@ -1201,6 +1201,7 @@
 
   el('Dict').onclick=event=>{
     event.stopPropagation();
+    if(live)live.back=null;
     if(live?.talk||live?.startupTarget)mode(live);
   };
   el('Talk').onclick=event=>{
