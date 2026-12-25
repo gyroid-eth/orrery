@@ -622,8 +622,8 @@
         for(const ref of event.references.slice(0,24)){
           if(!ref||!/^[A-Za-z0-9_-]{32}$/.test(ref.id)||typeof ref.label!=='string')continue;
           // Desktop only opens agent show_files PDFs that carry pdf_location (trial #853);
-          // keep human-attached PDF chips and phone chips unaffected.
-          if(ref.kind==='file'&&/\.pdf$/i.test(ref.label)&&!ref.pdf_location&&!article.classList.contains('conversation-human'))continue;
+          // keep user-role attachments (including parent prompts) and phone chips unaffected.
+          if(ref.kind==='file'&&/\.pdf$/i.test(ref.label)&&!ref.pdf_location&&event.role!=='user')continue;
           if(event.input_images===true&&ref.input_image===true&&article.classList.contains('conversation-human'))continue;
           remember(ref);
           const chip=button('conversation-file',ref.kind==='image'?'▧ ':'▤ ',()=>open(ref));
