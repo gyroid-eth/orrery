@@ -290,6 +290,45 @@ function timeHtml(ts){
 }
 function titleFor(message){return message.subject||message.excerpt||'(No subject)';}
 
+/* Whether a Mail's notice appeared in the recipient's terminal, as Telemetry's watcher recorded it.
+   No record, an unconfirmed attempt and an older Telemetry (404) show nothing, so none of them
+   looks like "not delivered". It never says that the Mail was read. */
+let terminalCheckAt=0;
+async function readTerminalDelivery(messages=[...byId.values()]){
+  const settled=(message,name)=>['shown','no_session'].includes(message.terminal?.[name]?.state);
+  const ids=messages.filter(m=>/^\d+$/.test(m.key)&&!recipientNames(m).every(name=>settled(m,name)))
+    .sort(chronological).map(m=>m.key).slice(-500);
+  if(document.hidden||!ids.length)return;
+  const data=await fetchJson('/api/mail/terminal-delivery?ids='+ids.join(','));
+  let changed=false;
+  for(const [key,answer] of Object.entries(data?.deliveries||{})){
+    const message=byId.get(key),terminal={...message?.terminal,...answer}; // an older, empty answer can come last
+    if(!message||JSON.stringify(terminal)===JSON.stringify(message.terminal||{}))continue;
+    byId.set(key,{...message,terminal}); // a new object paints its row again
+    changed=true;
+  }
+  if(changed)renderMail();
+}
+/* Names the recipients who had no terminal and have not written back in the thread since, or says nothing.
+   Only their own Mail ends the warning, and a guessed link (possible reply) does not. */
+function undelivered(message,names){
+  const terminal=byId.get(message.key)?.terminal,thread=message.thread||message.key;
+  const wroteBack=name=>[...byId.values()].some(m=>m.thread===thread&&m.sender===name&&
+    recipientNames(m).includes(message.sender)&&chronological(m,message)>0);
+  const missing=names.filter(name=>terminal?.[name]?.state==='no_session'&&!wroteBack(name));
+  return missing.length?missing.join(', ')+' had no open terminal, so the notice did not appear.':'';
+}
+function undeliveredHtml(why){
+  return why&&'<span class="mail-terminal is-missing" title="'+E(why)+'">Not delivered</span>';
+}
+function shownHtml(message,names){
+  const terminal=byId.get(message.key)?.terminal;
+  if(!names.length||!names.every(name=>terminal?.[name]?.state==='shown'))return '';
+  const at=clock(Math.max(...names.map(name=>terminal[name].ts_unix)));
+  return '<span class="mail-terminal" title="'+E((at?'The notice appeared at '+at.short+'. ':'')+
+    'This does not mean the Mail was read.')+'">Shown in terminal</span>';
+}
+
 /* ── peer Mail presentation helpers ─────────────────────────────────────
    Kept free of layout state so the delivery-state contract can be exercised
    directly: icon (or fallback symbol) + border pattern + English label +
@@ -1333,15 +1372,17 @@ function paintRow(row,assignment){
   row.assignment=assignment;
   const {request,replies}=assignment;
   const latest=latestReply(assignment),received=Boolean(replies.length),awaitsReply=expectsReply(assignment);
+  const direct=assignmentRoute(assignment).recipients;
+  const missing=undelivered(request,direct.length?direct:recipientNames(request));
   if(row.request.markup&&request===previous.request&&latest===latestReply(previous)&&
-    received===Boolean(previous.replies.length)&&
+    received===Boolean(previous.replies.length)&&missing===row.missing&&
     sameItems(assignment.deliveries,previous.deliveries))return;
+  row.missing=missing;
   const state=!assignment.recipient?'No direct recipient':!awaitsReply?'Self-addressed notice':
     received?'Reply received':'Awaiting a reply';
   const sender=request.sender||'Unknown sender';
   const senderText=peerPartyText(sender,request.senderParty);
   const urgency=[request,latest].some(m=>m&&highImportance(m.importance));
-  const direct=assignmentRoute(assignment).recipients;
   const targets=direct.length?direct.map(name=>request.recipients.find(recipient=>
     recipient.name===name&&(!assignment.recipientParty||!recipient.party_key||
       recipient.party_key===assignment.recipientParty.party_key))||{name,kind:'to'}):request.recipients;
@@ -1352,10 +1393,10 @@ function paintRow(row,assignment){
     row.request.firstElementChild.setAttribute('aria-label',label);
     row.label=label;
   }
-  const title=action+'. '+state;
+  const title=action+'. '+state+(missing&&'. '+missing); // the button lies over the word
   if(row.request.title!==title)row.request.title=title;
   const parties=routePeople(request.sender,targets,true,request.senderParty);
-  const senderLine='<span class="mail-requester">'+parties+timeHtml(request.ts)+'</span>';
+  const senderLine='<span class="mail-requester">'+parties+timeHtml(request.ts)+'</span>'+undeliveredHtml(missing);
   const delivery=timeline?'<span class="mail-timeline-start">'+senderLine+
     (request.excerpt?'<span class="thread-excerpt">'+E(request.excerpt)+'</span>':'')+'</span>':senderLine;
   const status=peerDeliveryRow(peerStatusInfo(request),request);
@@ -1496,6 +1537,7 @@ function renderMail({animate=false,fresh=new Set()}={}){
     if(motion.matches)revealed.forEach(node=>node.classList.add('mail-arrival-still'));
     else OC.railRevealRows(revealed,listEl);
   }
+  if(drawer)paintDrawerTerminal();
   document.dispatchEvent(new CustomEvent('oc:mail-state',{detail:{
     filterActive:!filterSummary.hidden,filterOpen:!filterEl.hidden,timeline,
     peerEnabled:peerEnabled(),attentionOnly,attentionCount}}));
@@ -1509,6 +1551,9 @@ function ingest(list,{live=false}={}){
     mergeMessage(next);
   }
   renderMail({animate:fresh.size>0,fresh});
+  // The record follows a Mail within seconds: ask now for the Mail before it, and once more on a later roster tick.
+  terminalCheckAt=Date.now()+10000;
+  void readTerminalDelivery();
 }
 function rebuildPeerParties(snapshot){
   peerAgentsCache=Array.isArray(snapshot&&snapshot.agents)
@@ -1858,6 +1903,13 @@ function drawerLinkSource(assignment,message=null){
   return threaded?linkMark('Linked by thread','thread','drawer-link-source'):'';
 }
 
+// Kept out of the body's markup, so a word that comes later does not draw the text again.
+function paintDrawerTerminal(){
+  const {message,request,assignment}=drawer,shown=message||request||assignment.request,names=recipientNames(shown);
+  drawerBody.querySelector('.mail-terminal')?.remove();
+  drawerBody.querySelector('.drawer-route')?.insertAdjacentHTML('afterend',
+    undeliveredHtml(undelivered(shown,names))||shownHtml(shown,names));
+}
 function renderDrawer({initial=false}={}){
   const state=drawer;
   if(!state)return;
@@ -1875,6 +1927,8 @@ function renderDrawer({initial=false}={}){
     (state.failed?'<p class="drawer-empty" role="status">Could not load the full message. Reopen it to retry.</p>':'');
   const previousBody=paintedBody;
   paintPeerMarkup(drawerBody,body);
+  paintDrawerTerminal();
+  if(initial)void readTerminalDelivery([shown]);
   renderDrawerBody(shown);
   if(previousBody!==paintedBody)cancelPathPreview();
   drawerChain.hidden=Boolean(message||!entries.length);
@@ -2183,6 +2237,10 @@ document.addEventListener('oc:agents',event=>{
   }
   if(peerEnabled())syncPeerMail();
   refreshMailPeople();
+  if(terminalCheckAt&&Date.now()>=terminalCheckAt&&!document.hidden){
+    terminalCheckAt=0;
+    void readTerminalDelivery();
+  }
 });
 document.addEventListener('oc:prefs-changed',event=>{
   refreshMailPeople();
