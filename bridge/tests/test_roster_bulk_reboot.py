@@ -9,7 +9,7 @@ import threading
 import time
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -94,7 +94,12 @@ def roster(request, monkeypatch):
                     rows = history if state['finished_shell_present'] else [
                         row for row in history if row['name'] != STOPPED['name']
                     ]
-                    self.answer({'agents': [*live, *rows]})
+                    asked = parse_qs(path.query).get('name')
+                    state.setdefault('reads', []).append(asked[0] if asked else 'everyone')
+                    if asked and state.get('one_agent_fails'):
+                        self.answer({'error': 'dashboard slow'}, 502)
+                        return
+                    self.answer({'agents': [row for row in [*live, *rows] if not asked or row['name'] == asked[0]]})
                     return
                 status, rows = state['checks'].pop(0) if state['checks'] else (200, live)
                 state['trace'].append(('roster', status, [row['category'] for row in rows]))
@@ -136,7 +141,7 @@ def roster(request, monkeypatch):
                 nonlocal exited
                 if path == '/api/version':
                     return {'api': state['api']}
-                if path == '/api/agents':
+                if path == '/api/agents?name=' + body['session']:
                     if not body['expected']['running'] and not exited:
                         overrides = state.get('history_view_overrides', {})
                         return {'agents': live + [{**row, **overrides.get(row['name'], {})} for row in history]}
@@ -195,7 +200,7 @@ def roster(request, monkeypatch):
         # Keep the incidental roster poll out of the trace. Reboot's reads carry an abort signal.
         js("""const fixtureFetch=window.fetch;
             window.fetch=(url,options)=>{
-                if(url==='/telemetry/agents?scope=live'&&!options?.signal)return new Promise(()=>{});
+                if(url==='/telemetry/agents?scope=live'&&!options?.signal&&!window.fixturePollsAnswer)return new Promise(()=>{});
                 if(url==='/telemetry/agents'&&options?.signal&&permissionChangeBusy){
                     options={...options,headers:{'X-Fixture-Stop-Check':'1'}};
                 }
@@ -244,6 +249,21 @@ def test_select_shows_only_agents_with_bulk_checkboxes(roster):
     assert not js("tiles.has('BeaconFixture')")
     assert js("[...tiles.values()].every(tile=>tile.getAttribute('aria-disabled')==='false')")
     assert js("getComputedStyle(tiles.get('QuartzFixture').querySelector('.bulk-check')).opacity==='1'")
+
+
+def test_a_picked_box_stands_out_in_the_light_theme(roster):
+    """An unpicked box had the dark theme's fill, so it looked like the picked one."""
+    js, _, _ = roster
+    js("OrreryColorTheme.setPreference('light');"
+       "document.head.insertAdjacentHTML('beforeend','<style>.bulk-check{transition:none!important}</style>')")
+    fill = """name=>{const box=tiles.get(name).querySelector('.bulk-check');
+        const channels=getComputedStyle(box).backgroundColor.match(/[\\d.]+/g).map(Number);
+        return Math.min(...channels.slice(0,3))}"""
+    assert js(f"({fill})('CopperFixture')") > 200
+    js("tiles.get('CopperFixture').click()")
+    assert js("tiles.get('CopperFixture').classList.contains('bulk-selected')")
+    assert js(f"({fill})('CopperFixture')") < 100
+    assert js(f"({fill})('QuartzFixture')") > 200
 
 
 def test_history_read_from_search_cannot_join_selection_without_a_session(roster):
@@ -325,7 +345,7 @@ def test_a_timeout_and_resume_failure_each_get_a_line_and_do_not_stop_the_queue(
     assert state['trace'][1:] == [jump('QuartzFixture')]
     assert js("toastEl.textContent").splitlines() == [
         'Reboot · 0 succeeded · 2 failed',
-        'CopperFixture: The roster did not confirm that the session stopped',
+        'CopperFixture: Exit was sent, but the stop could not be confirmed. The agent may already be stopped. If it is, use Resume to continue.',
         'QuartzFixture: Resume unavailable Check session history',
     ]
 
@@ -517,7 +537,7 @@ def test_permission_exit_timeout_displays_progress_and_never_resumes(roster):
     js('permissionApply.click()')
     wait("permissionChangeBusy&&pendingAgentAction('CopperFixture')==='Restarting'")
     assert js('rosterBulkReboot.disabled')
-    wait("toastEl.textContent.includes('the roster did not confirm')")
+    wait("toastEl.textContent.includes('the stop could not be confirmed')")
     assert not js('permissionChangeBusy')
     assert all(entry[0] == 'roster' for entry in state['trace'][2:])
 
@@ -859,6 +879,7 @@ def test_bulk_exit_keeps_both_dust_sources_until_the_finished_shell_disappears(r
       setMiniViewMode('orrery');
       const nextFrame=window.requestAnimationFrame;
       window.requestAnimationFrame=callback=>callback.name==='animateDust'?0:nextFrame(callback);
+      window.fixturePollsAnswer=true;
       tiles.get('QuartzFixture').click();rosterBulkExit.click();rosterBulkExit.click();
     """)
     wait("!rosterSelectMode&&pendingAgentExits.get('QuartzFixture')?.accepted")
@@ -867,7 +888,14 @@ def test_bulk_exit_keeps_both_dust_sources_until_the_finished_shell_disappears(r
       !!document.querySelector('#orrery [data-agent=QuartzFixture]')&&!document.querySelector('canvas.exit-dust')""")
 
     state['finished_shell_present'] = False
+    state['one_agent_fails'] = True  # No answer is not a closed terminal.
     js('pollAgents()')
+    assert js("pendingAgentExits.has('QuartzFixture')&&tiles.has('QuartzFixture')")
+
+    state['one_agent_fails'] = False
+    state['reads'].clear()
+    js('pollAgents()')
+    assert set(state['reads']) == {'QuartzFixture'}
     assert js("""!pendingAgentExits.has('QuartzFixture')&&!tiles.has('QuartzFixture')&&
       !document.querySelector('#orrery [data-agent=QuartzFixture]')""")
     assert js("""[...document.querySelectorAll('canvas.exit-dust')].map(

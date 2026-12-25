@@ -84,12 +84,17 @@ const document = {
 };
 const root = {getSelection: () => null};
 const scroll = new Element(), pendingEl = new Element(), timeline = new Element();
+timeline.querySelectorAll = () => [];
+const promptEvents = new Map();
 const start = 1700000000000;
 let now = start, timerId = 0;
 const timers = new Map();
 const context = vm.createContext({
   assert, root, window: root, document, scroll, pendingEl, source: {}, AbortController,
   CustomEvent: class { constructor(type, {detail}) { this.type = type; this.detail = detail; } },
+  promptEvents, screen: {classList: {add: noop, remove: noop}}, queueMicrotask: noop,
+  listen(target, type, handler) { assert.equal(target, document); promptEvents.set(type, handler); },
+  followSubmitted: noop,
   opened: true, presented: true, enabled: true, providerLabel: 'Antigravity', mode: 'cursor',
   Date: class extends Date { static now() { return now; } },
   setTimeout(callback, delay) {
@@ -130,22 +135,25 @@ const context = vm.createContext({
   },
 });
 vm.runInContext(fs.readFileSync(path.join(bridge, 'conversation_reply.js'), 'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(bridge, 'conversation_source.js'), 'utf8'), context);
 function section(start, end) {
   const from = source.indexOf(start), to = source.indexOf(end, from);
   assert(from >= 0 && to > from);
   return source.slice(from, to);
 }
 vm.runInContext(
-  'let submissions = [], submissionTimer = 0, coalescingRecord = null, retainedBytes = 0;\n' +
+  'let submissions = [], submissionTimer = 0, flashTimer = 0, coalescingRecord = null, retainedBytes = 0;\n' +
+  'let contextKey = ""; const fingerprint = root.OrreryConversationSource.bindingIdentity;\n' +
   'let generation = 1, before = null, after = null, invalidCursor = null, readSequence = 0;\n' +
   'let paused = false, busy = false, controller, holding, automaticOpening, sessionReloadAttempted;\n' +
-  'let lastReplyPoll = null, last = {}, hasOlder = false, readError, newCount = 0;\n' +
+  'let lastReplyPoll = null, last = {}, hasOlder = false, limited = false, readError, newCount = 0;\n' +
   'let lastUserScrollAt = 0, pendingPosition = null, carried = false;\nconst leaving = () => false;\n' +
   'let liveSample = null, seenLiveText = "", liveRow = null, tableMutating, followPending, pendingAction;\n' +
   'const sending = new Map(), matchedSubmissions = new Set(), observedIds = new Set(), observed = observedIds;\n' +
   section('    const normalizePrompt=', '    const activityEl=') +
-  section('    function paintQueueAction(', '    function viewport(') +
+  section('    function referenceContent(', '    function viewport(') +
   section('    async function readOlder(', '    function context(') +
+  section("    listen(document,'oc:prompt-sending'", '    function userScroll(') +
   "function message(text, label) { if (label === 'Read failed') readError = text; }\n" +
   "async function loadPage(direction) {\n" +
   "  assert.equal(await load(direction), true, readError);\n" +
@@ -522,6 +530,29 @@ submissions[0].nextRead = held.nextRead;
 const history = typeof receiptHistory === 'function' ? receiptHistory(target) : [...events.values()];
 reconcileSubmissions(history, 'newer', 2);
 assert.equal(pendingEl.children.length, outcome === 'accepted' ? 0 : 1);
+""")
+
+
+@pytest.mark.parametrize("recorded", ["the send itself", "something else"])
+def test_record_before_ack_is_matched_beside_an_older_unrecorded_send(recorded):
+    run_reader(f"const same = {str(recorded == 'the send itself').lower()};" + """
+const second = 'This is the follow-up';
+const attempt = {name: 'Fixture', attemptId: 'attempt', text: second};
+advance(20);
+send('first', 'This is the first message', 20);
+advance(100);
+// Both notices carry the time SEND was pressed, as the composer sends them.
+const at = Date.now();
+promptEvents.get('oc:prompt-sending')({detail: {...attempt, startedAt: at}});
+advance(50);
+const text = same ? second : 'A different conversation turn';
+events.set('E1', userEvent('E1', text, 150));
+// As on the page: a new record is drawn and takes the sending row's place before it is matched.
+timeline.append(draw(events.get('E1')));
+landEarlyRecords([events.get('E1')], new Map());
+record('E1', text, 150);
+promptEvents.get('oc:prompt-submitted')({detail: {...attempt, id: 'second', submittedAt: at, broadcastCount: 1}});
+assert.deepEqual(Array.from(pendingEl.children, row => row.dataset.submissionId), same ? ['first'] : ['first', 'second']);
 """)
 
 

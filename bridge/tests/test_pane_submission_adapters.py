@@ -128,6 +128,6 @@ def test_unreadable_observer_data_cannot_prove_a_darwin_executable(monkeypatch, 
     ('other-mainthread', False),
 ])
 def test_editor_process_accepts_linux_node26_mainthread_name(monkeypatch, comm, expected):
-    monkeypatch.setattr(submission, '_process_argv',
+    monkeypatch.setattr(submission._core, 'process_argv',
                         lambda pid: ['node', '/fixture/node_modules/@deepseek-ai/dsh/lib/bin.js'])
     assert submission._editor_process('dsh', 200, comm) is expected

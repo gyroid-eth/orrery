@@ -21,6 +21,11 @@ UNAVAILABLE_MARKERS=('. Please call fetch_inbox to read it.',
 MARKERS=(('. Body (complete; no inbox fetch needed): ','complete'),('. Body preview: ','preview'),
          *((marker,'unavailable') for marker in UNAVAILABLE_MARKERS))
 NOTICE_END=re.compile('|'.join(map(re.escape, (*UNAVAILABLE_MARKERS,*PREVIEW_TRAILERS))))
+# Telemetry ends the first notice after a resume with this sentence for the agent.
+# It is not part of the Mail. A notice is one line; spaces may pad it.
+RESUMED=(' [ORRERY: you were closed and resumed. Your file reservations have ended; '
+         'reserve files again before you edit.]')
+RESUMED_LINE=re.compile(r'\A([^\r\n]*)'+re.escape(RESUMED)+r'(?=[^\S\r\n]*(?:[\r\n]|\Z))')
 REPLY_START=re.compile(r'Reference: [^\r\n·]+ · \S+(?: · '
     r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d))?\r?\n'
     r'Recorded message: \S+\r?\n(?:> [^\r\n]*\r?\n)+\r?\n(?=[\s\S]*\S)')
@@ -39,7 +44,7 @@ def received(event):
         text=text[len('<system-reminder>\n'):-len('\n</system-reminder>')]
     match=HEADER.match(text)
     if not match:return event
-    rest=text[match.end():]
+    rest=RESUMED_LINE.sub(r'\1',text[match.end():])
     found=[(rest.find(marker),marker,coverage) for marker,coverage in MARKERS if marker in rest]
     if not found:return event
     offset,marker,coverage=min(found)
@@ -87,7 +92,7 @@ def received_queued(event):
     if reference:
         ends.append((reference.start(),'complete'))
     for at,coverage in sorted(ends):
-        notice,reply=text[:at].rstrip(),text[at:].strip('\r\n')
+        notice,reply=text[:at].rstrip(),text[at:].removeprefix(RESUMED).strip('\r\n')
         if not reply.strip() or '\n' in notice or '\r' in notice:
             continue
         candidate=received(dict(event,text=notice))

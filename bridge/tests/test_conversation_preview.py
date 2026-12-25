@@ -484,6 +484,57 @@ def test_animation_retries_over_budget(tmp_path,monkeypatch):
         assert image.width<256 and image.n_frames==4 and image.info['duration']==120
 
 
+def animation_facts(data):
+    with Image.open(io.BytesIO(data)) as image:
+        total=0
+        for index in range(image.n_frames):
+            image.seek(index)
+            total+=image.info['duration']
+        return image.size,image.n_frames,round(total)
+
+
+@pytest.mark.parametrize('mobile',[False,True])
+def test_screen_recording_over_the_pixel_limit_plays_at_a_readable_size(mobile):
+    path=Path(__file__).resolve().parents[2]/'docs/images/guides/switch-model.gif'
+    assert animation_facts(path.read_bytes())==((1088,680),96,20200)
+    data=base64.b64decode(ReferenceStore().read_file(path,mobile=mobile)['data'])
+    (width,height),frames,total=animation_facts(data)
+    assert width>=700 and total==20200
+    # The phone relay refuses more than this.
+    assert len(data)<=MOBILE_IMAGE_BYTES and 24<=frames and frames*width*height<=16_000_000
+
+
+def recording(count,*,clear=False):
+    """Noisy enough to need a retry, in a few colors like a screen."""
+    rng=random.Random(7)
+    frames=[]
+    for _ in range(count):
+        frame=Image.frombytes('P',(200,100),bytes(rng.choices(range(4),k=20000)))
+        frame.putpalette([0,0,0,250,250,250,200,60,40,40,90,200])
+        if clear:frame.info['transparency']=2
+        frames.append(frame)
+    source=io.BytesIO()
+    options={'transparency':2,'disposal':2} if clear else {}
+    frames[0].save(source,'GIF',save_all=True,append_images=frames[1:],duration=120,loop=0,**options)
+    return source.getvalue()
+
+
+@pytest.mark.parametrize('limit,frames',[(170_000,20),(85_000,10)])
+def test_animation_over_the_byte_limit_keeps_its_size_and_length(monkeypatch,limit,frames):
+    monkeypatch.setattr('conversation_preview.MOBILE_IMAGE_BYTES',limit)
+    data=base64.b64decode(ReferenceStore().raster(recording(20),mobile=True)['data'])
+    assert len(data)<=limit
+    assert animation_facts(data)==((200,100),frames,2400)
+
+
+def test_transparent_animation_over_the_byte_limit_stays_transparent(monkeypatch):
+    monkeypatch.setattr('conversation_preview.MOBILE_IMAGE_BYTES',60_000)
+    data=base64.b64decode(ReferenceStore().raster(recording(10,clear=True),mobile=True)['data'])
+    assert len(data)<=60_000
+    with Image.open(io.BytesIO(data)) as image:
+        assert image.n_frames==10 and image.convert('RGBA').getextrema()[3][0]<255
+
+
 def test_large_markdown_image_scales_before_delivery(tmp_path):
     path=tmp_path/'large.png'
     Image.new('L',(4001,4000)).save(path,compress_level=0)
@@ -511,12 +562,15 @@ def hostile_gif(case):
         immediate=bytes.fromhex('21f9040000000000')
         return header+forever+immediate+frame+immediate+frame[:-3]+b'\x4c\x01\0;'
     if case=='area':
-        # Tiny deltas still require 65 full 1000x1000 composited canvases.
-        return header[:6]+bytes.fromhex('e803e803')+header[10:]+frame*65+b';'
+        # Tiny deltas still require 257 full 1000x1000 composited canvases.
+        return header[:6]+bytes.fromhex('e803e803')+header[10:]+frame*257+b';'
+    if case=='canvas':
+        # Two 6000x6000 canvases: few frames, but each one is held in full.
+        return header[:6]+bytes.fromhex('70177017')+header[10:]+frame*2+b';'
     raise AssertionError(case)
 
 
-@pytest.mark.parametrize('case',['screen','frames','lzw','loop','area','outside'])
+@pytest.mark.parametrize('case',['screen','frames','lzw','loop','area','canvas','outside'])
 def test_hostile_gif_refused_before_rgba(case):
     import subprocess
     # Isolate the decoder so a regression cannot hang the entire suite.
@@ -536,7 +590,7 @@ else:
 """
     run=subprocess.run([sys.executable,'-c',script],cwd=Path(__file__).resolve().parents[1],
                        input=hostile_gif(case),stdout=subprocess.PIPE,timeout=3,check=True)
-    expected=b'preview_too_large' if case in ('screen','frames','area') else b'preview_type_denied'
+    expected=b'preview_too_large' if case in ('screen','frames','area','canvas') else b'preview_type_denied'
     assert run.stdout.strip()==expected
 
 

@@ -115,6 +115,23 @@ def test_queued_turn_keeps_receipt_until_exact_new_user_record(cockpit,provider)
     assert js("packets.filter(p=>p.type==='submit-prompt').map(p=>p.paneId)")==['%901']
 
 
+@pytest.mark.parametrize('second',['Then run every check again','はい','Then run every check again\nand send me the result'],
+                         ids=['line','short','two-lines'])
+def test_messages_queued_in_one_turn_share_the_record_antigravity_joins_them_in(cockpit,second):
+    js,wait,_=prepare(cockpit,'antigravity')
+    js("Object.assign(currentAgents[0],{program:'agy',running:true,act_state:'work'})")
+    first='Look at the failing check first'
+    for number,text in enumerate((first,second),1):
+        js(f"clock+=11000;promptInput.value={json.dumps(text)};void sendPrompt()")
+        wait(f"receipts.length==={number}&&!promptBusy")
+    assert js("receipts.map(receipt=>Boolean(receipt.queueAction||receipt.queueHint))")==[True,True]
+    # The turn ends 44 seconds after the second message.
+    js(f"clock+=44000;newRecord={{...newRecord,text:{json.dumps(first+chr(10)+second)},ts:new Date(clock).toISOString()}};"
+       "turnDone=true;conversationView.refresh()")
+    wait("reader.querySelector('[data-event-id=new]')!==null")
+    assert js("reader.querySelectorAll('.conversation-submission').length")==0
+
+
 def test_split_receipt_stays_on_sent_pane_when_focus_moves(cockpit):
     js,wait,client=prepare(cockpit,split=True)
     js("promptInput.value=sentText;sendPrompt();document.querySelector('.split-cell[data-session=OtherFixture] .split-history-toggle').click()")
@@ -172,3 +189,57 @@ def test_inflight_new_page_can_reconcile_but_older_page_cannot(cockpit):
     js("OrreryConversationSource.Source.prototype.read=async()=>({events:[{...newRecord,id:'older-copy'}],after:'older'});reader.querySelector('.conversation-older').hidden=false;reader.querySelector('.conversation-older').click()")
     time.sleep(.1)
     assert js("reader.querySelectorAll('.conversation-submission').length")==1
+
+
+EARLY_RECORDS="""window.entries=[];
+  const readPage=OrreryConversationSource.Source.prototype.read;
+  OrreryConversationSource.Source.prototype.read=async function(...args){
+    const page=await readPage.apply(this,args);return {...page,events:[oldRecord,...entries]};};
+  window.finish=[];
+  window.send=p=>{packets.push(p);
+    if(p.type==='submit-prompt')finish.push(()=>handle({type:'input-ack',paneId:p.paneId,id:p.inputAck,status:'accepted'}));return true;};
+  window.typeIn=text=>{promptInput.value=text;promptInput.dispatchEvent(new Event('input'));void sendPrompt();};
+  window.record=(id,text)=>{entries.push({...newRecord,id,text,ts:new Date(clock+50).toISOString()});conversationView.refresh();};
+  // [recorded rows, waiting rows] that show this text
+  window.shown=text=>['.conversation-human[data-event-id]','.conversation-submission'].map(rows=>
+    [...reader.querySelectorAll(rows)].filter(row=>row.getClientRects().length&&row.textContent.includes(text)).length);"""
+
+
+def send_two(cockpit,provider,first,second):
+    """The first send has its receipt but no record; the second is still being sent."""
+    js,wait,_=prepare(cockpit,provider)
+    js(EARLY_RECORDS)
+    for number,text in enumerate((first,second),1):
+        js(f"clock+=3000;typeIn({json.dumps(text)})")
+        wait(f"finish.length==={number}")
+        if number==1:
+            js("finish[0]()")
+            wait("receipts.length===1&&!promptBusy")
+    return js,wait
+
+
+@pytest.mark.parametrize('provider',['codex','claude','antigravity'])
+def test_a_record_before_its_receipt_is_kept_for_its_own_send(cockpit,provider):
+    js,wait=send_two(cockpit,provider,'First without a record','Second with an early record')
+    js("record('second','Second with an early record')")
+    wait("shown('Second with').join()==='1,0'")
+    js("clock+=100;finish[1]()")
+    wait("receipts.length===2&&!promptBusy")
+    js("clock+=61000;receiptTimers.forEach(f=>f());conversationView.refresh()")
+    assert js("[shown('Second with'),shown('First without')]")==[[1,0],[0,1]]
+    # The first send still finds its own record when that comes last.
+    js("record('first','First without a record')")
+    wait("shown('First without').join()==='1,0'")
+    assert js("shown('Second with')")==[1,0]
+
+
+def test_one_record_never_stands_for_two_sends_of_the_same_text(cockpit):
+    js,wait=send_two(cockpit,'codex','The same text twice','The same text twice')
+    js("record('one','The same text twice')")
+    wait("shown('The same text')[0]===1")
+    js("clock+=100;finish[1]()")
+    wait("receipts.length===2&&!promptBusy")
+    js("conversationView.refresh()")
+    assert js("shown('The same text')")==[1,1]
+    js("record('two','The same text twice')")
+    wait("shown('The same text').join()==='2,0'")

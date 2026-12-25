@@ -681,14 +681,16 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                         async def write(payload, *, before_first=None):
                             nonlocal races
                             if races < race_limit and before_first is not None and b'C-m' in payload:
-                                races += 1
                                 if spinner_event == 'membership':
                                     def move_after_check():
-                                        before_first()
+                                        nonlocal races
+                                        before_first()  # A repaint can stop this key here. Then the next one moves.
+                                        races += 1
                                         moved = call('move-window', '-s', window, '-t', 'Other:')
                                         assert moved.returncode == 0, moved.stderr
                                     await original_write(payload, before_first=move_after_check)
                                     return
+                                races += 1
                                 if spinner_event == 'server':
                                     await original_write(payload, before_first=lambda: advance_server_generation(before_first))
                                     return

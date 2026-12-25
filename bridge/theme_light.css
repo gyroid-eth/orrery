@@ -38,6 +38,7 @@ html[data-color-theme="light"] .agent.sel{
   box-shadow:inset 2px 0 var(--theme-accent-edge),inset 5px 0 var(--theme-accent-fill);
 }
 html[data-color-theme="light"] .agent[data-roster-child]::before{border-color:var(--theme-border-control)}
+html[data-color-theme="light"] .bulk-check{border-color:var(--theme-border-control);background:var(--panel)}
 html[data-color-theme="light"] .rail-icon[aria-expanded="true"],
 html[data-color-theme="light"] .rail-icon[aria-pressed="true"],
 html[data-color-theme="light"] .mail-head .rail-icon[data-filtered]{

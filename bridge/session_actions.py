@@ -8,6 +8,7 @@ import hashlib
 import re
 import secrets
 import time
+from urllib.parse import quote
 
 from aiohttp import ClientConnectorError, ClientError, ClientTimeout, web
 
@@ -27,17 +28,28 @@ CONVERSATION = ("history_session_id", "harness_kind", "parent_state", "project_k
                 "permission_managed_launch", "mail_instance_id", "mail_agent_id")
 TARGET = (*CONVERSATION, "created", "running", "category", "program", "session_action_revision",
           "computer_use", "browser_use", "browser_mode", "permission_batch", "approval_mode")
+STOP_UNCONFIRMED = ("Exit was sent, but the stop could not be confirmed. "
+                    "The agent may already be stopped. If it is, use Resume to continue.")
 WAIT_SECONDS = 30
 WAIT_STEP = 1.5
+SETTLE_SECONDS = 15  # Telemetry may repeat an early answer about a stopped agent for 10 seconds.
+BOOKED = "booked"
+STOP_NOW = ("working", "waiting")
 ROOM = 0.8  # A reopened conversation leaves this much of the new model's window for new work.
 LAUNCH_PROOF_API = 60
 EGO_PERMISSION_API = 84
 EGO_UPDATE = "Update Telemetry to API 84 or later to switch to ego lite"
 
 
+def _offer(reply):
+    """What another Exit can stop at once, and what this one has just stopped."""
+    return {key: reply[key] for key in ("stop_now", "interrupted") if reply.get(key) in STOP_NOW}
+
+
 class Refused(ValueError):
-    def __init__(self, message, *, stage="check", stopped=False, pending=False):
+    def __init__(self, message, *, stage="check", stopped=False, pending=False, waiting=None):
         super().__init__(message)
+        self.waiting = waiting  # An approval or question is open: what another Exit would stop, if anything.
         self.stage, self.stopped, self.pending = stage, stopped, pending
         self.launch_before = None
 
@@ -241,15 +253,17 @@ class SessionActions:
                                              operation=operation, state=state, result=result))
 
     async def row(self, name, ref=None, *, live=False):
+        # Only this agent's row. Older Telemetry ignores the name and returns everyone.
+        one = "/api/agents?name=" + quote(name, safe="")
         if live:
             try:
                 answer = await self.dashboard("/api/agents?scope=live", timeout=12)
                 if not isinstance(answer, dict) or not isinstance(answer.get("agents"), list):
                     raise ValueError("Invalid roster")
             except (ClientError, ValueError, TypeError, KeyError, AttributeError):
-                answer = await self.dashboard("/api/agents", timeout=12)
+                answer = await self.dashboard(one, timeout=12)
         else:
-            answer = await self.dashboard("/api/agents", timeout=12)
+            answer = await self.dashboard(one, timeout=12)
         candidates = [row for row in answer["agents"] if row.get("name") == name]
         if len(candidates) > 1:
             raise Refused("This session could not be uniquely verified")
@@ -287,7 +301,9 @@ class SessionActions:
         if result.get("ok") is not True:
             raise Refused(message(result.get("error")) or "Telemetry refused the action", stage=stage, stopped=result.get("stopped") is True,
                           pending=payload.get("check_only") is not True
-                          and result.get("resume_confirmation_pending") is True)
+                          and result.get("resume_confirmation_pending") is True,
+                          waiting={"error_code": "exit_waiting", **_offer(result)}
+                          if result.get("error_code") == "exit_waiting" else None)
         return result
 
     async def _wait_stopped(self, original, ref, permission):
@@ -319,20 +335,33 @@ class SessionActions:
                     ):
                         raise Refused("The stopped terminal changed", stage="wait")
                     return row
-            elif row is None or row.get("running") is False and row.get("category") != "finished":
+            # An idle row is a terminal that still closes after its agent was retired.
+            elif row is None or row.get("running") is False and row.get("category") not in {"finished", "idle"}:
                 return row
             await asyncio.sleep(min(WAIT_STEP, max(0, deadline - time.monotonic())))
-        raise Refused("Exit was requested; the roster did not confirm that the session stopped", stage="wait", pending=True)
+        raise Refused(STOP_UNCONFIRMED, stage="wait", pending=True)
 
-    async def _stop(self, original, ref, authorized, *, history=None, permission=False, wait=True, interrupt=True):
+    async def _stop(self, original, ref, authorized, *, history=None, permission=False, wait=True, interrupt=True, after_turn=False, stop_now=None):
         payload = {"session": original["name"], **_write_fields(start(original)), **({} if interrupt else {"interrupt": False})}
         if history is not None:
             payload["history_session_id"] = history
-        await self._write(authorized, "/api/exit", payload, stage="exit")
+        if after_turn:
+            payload["after_turn"] = True
+            if stop_now:
+                payload["stop_now"] = stop_now
+        reply = await self._write(authorized, "/api/exit", payload, stage="exit")
+        if after_turn and reply.get("booked") is True:
+            # Telemetry closes it when the present turn ends. Nothing to wait for here.
+            if self.audit is not None:
+                self.audit("exit", original["name"], "accepted", "after-turn")
+            return {"result": BOOKED, "booked": True, "stopped": False, **_offer(reply)}
         if self.audit is not None:
             self.audit("exit", original["name"], "accepted" if wait else "sent", None)
         if wait:
-            return await self._wait_stopped(original, ref, permission)
+            gone = await self._wait_stopped(original, ref, permission)
+            if not after_turn:
+                return gone
+        return _offer(reply)
 
     async def _requires_launch_proof(self, version=None):
         if version is None:
@@ -405,6 +434,13 @@ class SessionActions:
             # trigger any pane/session close frames on that same socket.
             await self._announce(name, operation, "starting")
             stopped = await self._stop(row, ref, authorized, history=history if checked_restart else None, permission=True)
+            # The agent is retired before its clean-up has saved what a resume needs. Until then
+            # Telemetry answers that it cannot be resumed, so read the row again before refusing.
+            settled = time.monotonic() + SETTLE_SECONDS
+            while (authorized() and time.monotonic() < settled
+                   and any(setting(stopped, permission_key(action), legacy_api=api)["effect"] != "resume" for action in changes)):
+                await asyncio.sleep(WAIT_STEP)
+                stopped = await self._wait_stopped(row, ref, True)
             if not authorized():
                 raise Refused("Resume skipped because Send from phone was turned off",
                               stage="resume", stopped=True)
@@ -478,7 +514,7 @@ class SessionActions:
 
     async def run(self, name, action, value=None, *, ref=None, original=None, desktop_expected=None,
                   authorized=lambda:True, api=LAUNCH_PROOF_API, history=None, personal_browser=None,
-                  wait_for_exit=True, confirmed=False, ego=None):
+                  wait_for_exit=True, confirmed=False, ego=None, after_turn=False, stop_now=None):
         if name in self.active:
             return dict(ok=False, error="A session action is already running", stage="check")
         self.active[name] = "checking"
@@ -511,8 +547,11 @@ class SessionActions:
                     raise Refused("This launch could not be verified")
                 ref = {}
                 self.active[name] = "exiting"
-                await self._stop(row, ref, authorized, history=history, wait=wait_for_exit)
+                booked = await self._stop(row, ref, authorized, history=history, wait=wait_for_exit,
+                                          after_turn=after_turn, stop_now=stop_now)
                 result = dict(ok=True, result="exited" if wait_for_exit else "sent", stopped=wait_for_exit)
+                if after_turn and booked:
+                    result.update(booked)
             elif action == "switch":
                 result = await self._switch(row, value, authorized)
             elif action == "effort":
@@ -554,7 +593,7 @@ class SessionActions:
             if action == "exit" and error.stage == "check" and self.audit is not None:
                 self.audit("exit", name, "refused", str(error))
             result = dict(ok=False, error=str(error), stage=error.stage, stopped=error.stopped,
-                          resume_confirmation_pending=error.pending)
+                          resume_confirmation_pending=error.pending, **(error.waiting or {}))
             if isinstance(error, EffortRateLimited):
                 result["_retry_after"] = error.retry_after
             return result
@@ -710,7 +749,10 @@ async def desktop_exit(request):
         ref = _desktop_ref(body)
         expected = body.get("expected_start")
         history = body.get("history_session_id")
-        if set(body) - (REF | {"session", "expected_start", "history_session_id", "runtime_mode"}):
+        if set(body) - (REF | {"session", "expected_start", "history_session_id", "runtime_mode", "stop_now"}):
+            raise ValueError("Invalid Exit request")
+        stop_now = body.get("stop_now")
+        if "stop_now" in body and stop_now not in STOP_NOW:
             raise ValueError("Invalid Exit request")
         if history is not None and (not isinstance(history, str) or body.get("runtime_mode") not in (None, "legacy")):
             raise ValueError("Invalid Exit history")
@@ -727,10 +769,13 @@ async def desktop_exit(request):
         return _http_result(dict(ok=False, error=reason))
     # Without Prefer: respond-async (including Reboot), wait for a stop.
     # History-bound requests always wait, even with that preference.
-    result = await service.run(name, "exit", ref=ref, api=0, history=history,
-                               wait_for_exit=history is not None or request.headers.get("Prefer") != "respond-async",
+    # Only an Exit that does not wait may be left for the end of the turn:
+    # Reboot would otherwise find the agent running and never resume it.
+    waits = history is not None or request.headers.get("Prefer") != "respond-async"
+    result = await service.run(name, "exit", ref=ref, api=0, history=history, wait_for_exit=waits, after_turn=not waits,
+                               stop_now=None if waits else stop_now,
                                desktop_expected={"session_action_revision":expected} if expected else None)
     # The desktop already keeps the row/tab while waiting and reports a slow roster.
-    if result.get("stage") == "wait" and result["error"].startswith("Exit was requested;"):
+    if result.get("stage") == "wait" and result["error"] == STOP_UNCONFIRMED:
         return _http_result(dict(ok=True, session=name, stopped=False))
     return _http_result({**result, "session":name})

@@ -254,6 +254,22 @@ AGY_TOOL_NAME = re.compile(r'[A-Za-z0-9_.:-]{1,160}\Z')
 AGY_RESULT_HEADER = re.compile(r'\ACreated At: [^\n]+\nCompleted At: [^\n]+(?:\n|$)')
 
 
+def agy_field(args, key, kind=str):
+    """Read one argument; newer records store each value as JSON text.
+
+    Decode once, and only to the expected type. A plain value stays as it is.
+    """
+    value = args.get(key)
+    if isinstance(value, str) and value[:1] == ('"' if kind is str else '{'):
+        try:
+            decoded = json.loads(value)
+        except (ValueError, RecursionError):
+            return value
+        if isinstance(decoded, kind):
+            return decoded
+    return value
+
+
 def agy_tool(call):
     if not isinstance(call, dict):
         return None, None
@@ -261,14 +277,14 @@ def agy_tool(call):
     if not isinstance(name, str) or not AGY_TOOL_NAME.fullmatch(name):
         return None, None
     if name == 'call_mcp_tool' and isinstance(args, dict):
-        server, tool = args.get('ServerName'), args.get('ToolName')
+        server, tool = agy_field(args, 'ServerName'), agy_field(args, 'ToolName')
         if all(isinstance(value, str) and AGY_TOOL_NAME.fullmatch(value) for value in (server, tool)):
             prefix = 'mcp__' + server.replace('-', '_') if server in ('orrery-mail', 'agentstack') else 'mcp:' + server
-            return prefix + '__' + tool, args.get('Arguments')
+            return prefix + '__' + tool, agy_field(args, 'Arguments', dict)
     if name == 'read_file' and isinstance(args, dict):
-        return name, {'path': args.get('Path') or args.get('path')}
+        return name, {'path': agy_field(args, 'Path') or agy_field(args, 'path')}
     if name in {'view_file', 'view_image'} and isinstance(args, dict):
-        return name, {'path': args.get('AbsolutePath') or args.get('Path') or args.get('path')}
+        return name, {'path': agy_field(args, 'AbsolutePath') or agy_field(args, 'Path') or agy_field(args, 'path')}
     return name, args
 
 

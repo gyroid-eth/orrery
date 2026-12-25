@@ -79,7 +79,9 @@ def test_inline_image_uses_validated_png_and_opens_the_existing_preview(cockpit,
             '\n\n![Remote chart](https://fixture.invalid/never.png)'
             '\n\n<img src="https://fixture.invalid/raw.png" onerror="window.rawImageRan=true">')
     js, wait, _ = prepare(cockpit, text, {value: reply(value) for value in (path, missing, str(oversize))})
-    wait("document.querySelector('[data-markdown-image=\"Tall chart\"] img')?.naturalHeight>320&&previewPosts.length>=3")
+    # The picture stays hidden until it is decoded.
+    wait("(()=>{const image=document.querySelector('[data-markdown-image=\"Tall chart\"] img');"
+         "return image?.naturalHeight>320&&!image.hidden&&previewPosts.length>=3})()")
     assert js("""(()=>{const link=document.querySelector('[data-markdown-image="Tall chart"]'),image=link.querySelector('img');
       const rect=image.getBoundingClientRect(),body=link.closest('.conversation-text');
       return image.alt==='Tall chart'&&image.src.startsWith('blob:')&&
@@ -117,11 +119,13 @@ def test_local_images_in_markdown_file_preview_share_the_same_action(cockpit, tm
     js, wait, _ = prepare(cockpit, f'[Report]({report})', previews, report=report, document_media={'chart.png': reply(path)})
     wait("Boolean(document.querySelector('.conversation-text [data-local-path]'))")
     js("document.querySelector('.conversation-text [data-local-path]').click()")
-    wait("document.querySelector('.conversation-preview-markdown [data-document-embed] img')?.naturalWidth===640")
+    wait("(()=>{const image=document.querySelector('.conversation-preview-markdown [data-document-embed] img');"
+         "return image?.naturalWidth===640&&!image.hidden})()")
     wait("document.querySelector('[data-document-embed][title=\"missing.png\"]').textContent.includes('Not found')")
     assert js("""(()=>{const r=document.querySelector('[data-document-embed] img').getBoundingClientRect();
       return [r.width,r.height];})()""") == [300, 200]
-    assert js("performance.getEntriesByType('resource').every(entry=>!entry.name.startsWith('https://fixture.invalid/'))")
+    # An opened file shows web images too (#299). They load lazily, so that request may have left by now.
+    assert js("performance.getEntriesByType('resource').every(entry=>!entry.name.startsWith('https://fixture.invalid/')||entry.name==='https://fixture.invalid/never.png')")
     js("document.querySelector('.conversation-preview-markdown [data-document-embed] img').click()")
     wait("document.querySelector('.conversation-preview-image')?.naturalWidth===640")
     assert js('previewPosts.map(call=>call.payload.path)') == [report]

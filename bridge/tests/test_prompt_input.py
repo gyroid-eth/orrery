@@ -726,6 +726,78 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('case,load,draw,clear', [
+    ('desktop', 2, 3.5, .5), ('desktop', 0, 3, 3), ('refused', 0, 0, 0), ('deadline-given', 0, 3, 3),
+], ids=['slow-to-draw-the-paste', 'slow-to-take-enter', 'enter-always-refused', 'deadline-given'])
+async def test_a_slow_antigravity_has_time_to_show_the_paste_and_take_enter(
+        monkeypatch, tmp_path, case, load, draw, clear):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    clock = 100.0
+    monkeypatch.setattr(control, 'time', SimpleNamespace(monotonic=lambda: clock))
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'foreground_job', lambda view, editor: (view.process, 'fixture-birth'))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', 0)
+    text = '\n'.join(f'Fixture line {line}' for line in range(1, 22))
+    border = '─' * 80
+
+    def screen(draft):
+        return {'meta': ['1', '0', str(len('> ' + draft)), '1', 'agy'],
+                'lines': [border, '> ' + draft, border, 'auto · Fixture · high']}
+
+    empty, pasted = screen(''), screen('[Pasted text #1 +21 lines]')
+    shown = upcoming = empty
+    due = 0
+    sent = []
+
+    async def write(data, *, before_first=None):
+        nonlocal clock, shown, upcoming, due
+        if before_first is not None:
+            before_first()
+        clock += .05
+        assert clock < 130, 'the send never ended'
+        if clock >= due:
+            shown = upcoming
+        args = shlex.split(data.decode())
+        rows = []
+        if args[0] == 'display-message':
+            rows = [native_meta(shown, generation='10')]
+        elif args[0] == 'capture-pane':
+            rows = shown['lines']
+        elif args[0] == 'load-buffer':
+            assert Path(args[-1]).read_text() == text
+            clock += load
+        elif args[0] == 'paste-buffer':
+            sent.append('paste')
+            upcoming, due = pasted, clock + draw
+        else:
+            assert args[0] == 'if-shell'
+            sent.append(fixture_key(args))
+            if case == 'refused':
+                rows = [submission.KEY_REFUSED]
+            else:
+                upcoming, due = empty, clock + clear
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    if case == 'deadline-given':
+        assert await bridge._composer_effect('%1', text, deadline=105, diagnostics=diagnostics) == 'unknown'
+        assert clock < 105.5
+        return
+    result = await bridge.submit_prompt('%1', text, diagnostics=diagnostics)
+    if case == 'refused':
+        assert result == 'unknown' and diagnostics == {'reason': 'screen-changed-before-key'}
+        assert sent[0] == 'paste' and set(sent[1:]) == {'C-m'}
+    else:
+        assert (result, sent) == ('accepted', ['paste', 'C-m']) and not diagnostics
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('representation,change', [
     ('literal', None), ('collapsed', None), ('wrapped', None),
     ('collapsed', 'draft'), ('wrapped', 'trailing-space'),
@@ -1446,8 +1518,8 @@ def wrapped_process_table(comm, shell='bash'):
 
 def install_wrapped_process(monkeypatch, *, confirmed, shell='bash'):
     table = wrapped_process_table('claude' if confirmed else 'sleep', shell)
-    monkeypatch.setattr(submission, '_process_columns', lambda *args: table)
-    monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda pid, tty: True)
+    monkeypatch.setattr(submission._core, 'process_columns', lambda *args: table)
+    monkeypatch.setattr(submission._core, 'editor_has_terminal_input', lambda pid, tty: True)
 
 
 def test_wrapped_shell_shell_mode_needs_a_confirmed_foreground_editor():
@@ -2587,10 +2659,10 @@ def test_wrapped_agy_steer_counts_only_the_native_editor(monkeypatch, platform):
                     executable=paths[pid], birth=f'birth-{pid}')
 
     monkeypatch.setattr(submission.sys, 'platform', platform)
-    monkeypatch.setattr(submission, '_process_columns', lambda *_: processes)
+    monkeypatch.setattr(submission._core, 'process_columns', lambda *_: processes)
     monkeypatch.setattr(submission, '_darwin_child_pids',
                         lambda pid: {root: [editor], editor: [helper], helper: []}[pid])
-    monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda *_: True)
+    monkeypatch.setattr(submission._core, 'editor_has_terminal_input', lambda *_: True)
     monkeypatch.setattr(mobile_input.OSObserver, 'process', process)
     if platform == 'linux':
         monkeypatch.setattr(submission.os, 'readlink', lambda path: paths[int(path.split('/')[2])])
@@ -2664,7 +2736,7 @@ def _inject_darwin_proc_boundary(monkeypatch, procs, children):
     monkeypatch.setattr(mobile_input.sys, 'platform', 'darwin')
     monkeypatch.setattr(submission.sys, 'platform', 'darwin')
     monkeypatch.setattr(submission, '_darwin_child_pids', lambda pid: children.get(pid, []))
-    monkeypatch.setattr(submission, '_process_argv', lambda pid: procs[pid].get('argv', []))
+    monkeypatch.setattr(submission._core, 'process_argv', lambda pid: procs[pid].get('argv', []))
     return boot.decode()
 
 
@@ -3305,6 +3377,101 @@ async def run_steer_fixture(monkeypatch, tmp_path, editor, mode, failure=None, *
     return result, diagnostics, writes, pasted_text
 
 
+async def run_codex_promote(monkeypatch, tmp_path, text, *, redraw_every=0, end_turn=False, fixture='codex-0.180-promote.json',
+                            look_only=False):
+    """Promote a queued prompt in frames captured from Codex 0.180 (or dsh), one per state."""
+    frames = json.loads((Path(__file__).with_name('fixtures') / fixture).read_text(encoding='utf-8'))
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux', history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'TIMEOUT', .3)
+    state, keys, checks = 'queued', [], 0
+
+    def redraw():
+        bridge._approval_revisions['%1'] = bridge._approval_revisions.get('%1', 0) + 1
+
+    def process(_view, **_kwargs):
+        nonlocal checks
+        checks += 1
+        if redraw_every and checks % redraw_every == 0:
+            redraw()
+        return (202, 'fixture', 'root', fixture.split('-')[0])
+
+    monkeypatch.setattr(submission, 'steer_process', process)
+
+    def screen():
+        frame = frames[state]
+        lines = [row.replace('Check this', text) for row in frame['lines']]
+        y, mode, x, *rest = frame['meta']
+        if state == 'recalled':
+            x = str(2 + submission._row_width(text))
+            if end_turn:
+                lines = ['' if 'Working' in row else row for row in lines]
+        generation = bridge._approval_revisions.get('%1', 0)
+        meta = [y, mode, x, *rest, f'{generation}:100:%1:$1:@1:200:{y}:{x}:110:40:{mode}:0:0', '']
+        return dict(meta=meta, lines=lines)
+
+    async def write(data, *, before_first=None):
+        nonlocal state
+        args = shlex.split(data.decode())
+        if before_first is not None:
+            before_first()
+        if args[0] == 'if-shell':
+            args = shlex.split(args[5])
+            wrapper = bridge._pending_blocks.popleft()
+            bridge._bounded_blocks.pop(wrapper)
+            wrapper.set_result(control.CommandResult(ok=True, lines=[]))
+        rows, revision = [], bridge._approval_generation('%1')
+        if args[0] == 'display-message':
+            rows = [native_meta(screen())]
+        elif args[0] == 'capture-pane':
+            rows = screen()['lines']
+        else:
+            assert args[0] == 'send-keys'
+            keys.append(args[-1])
+            state = {'S-Left': 'recalled', 'C-m': 'sent'}[args[-1]]
+            redraw()
+        pending = bridge._pending_blocks.popleft()
+        bridge._bounded_blocks.pop(pending)
+        pending.set_result(control.CommandResult(ok=True, lines=rows, revision=revision))
+
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(bridge, '_write_master', write)
+    shown = await bridge.submit_prompt('%1', text, mode='queue-status')
+    assert not keys
+    if look_only:
+        return shown, None, keys
+    return shown, await bridge.submit_prompt('%1', text, mode='promote'), keys
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('redraw_every', [0, 1])
+async def test_codex_promotes_a_queued_prompt_while_it_redraws(monkeypatch, tmp_path, redraw_every):
+    assert await run_codex_promote(monkeypatch, tmp_path, 'Check this', redraw_every=redraw_every) == (
+        'accepted', 'accepted', ['S-Left', 'C-m'])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('text', ['Ask @MemberB', 'Write to @', 'Pay in $', 'Use $skill'])
+async def test_codex_does_not_recall_a_prompt_that_opens_a_completion(monkeypatch, tmp_path, text):
+    assert await run_codex_promote(monkeypatch, tmp_path, text) == ('refused', 'refused', [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('text,shown', [('Check this', 'accepted'), ('Pay in $', 'accepted'), ('Ask @MemberB', 'refused')])
+async def test_dsh_offers_to_promote_only_a_prompt_without_a_completion(monkeypatch, tmp_path, text, shown):
+    result = await run_codex_promote(monkeypatch, tmp_path, text, fixture='dsh-promote.json', look_only=True)
+    assert result == (shown, None, [])
+
+
+@pytest.mark.asyncio
+async def test_codex_sends_a_recalled_prompt_after_the_turn_ends(monkeypatch, tmp_path):
+    assert await run_codex_promote(monkeypatch, tmp_path, 'Check this', end_turn=True) == (
+        'accepted', 'accepted', ['S-Left', 'C-m'])
+
+
 @pytest.mark.asyncio
 async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     calls = []
@@ -3695,4 +3862,108 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
         if case == 'twice':
             assert diagnostics['reason'] == 'screen-changed-before-key'
         assert result == ('drafted' if case == 'twice' and not is_slash else 'unknown')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('variant', ['default', 'working', 'profile', 'tall', 'clipped'])
+async def test_cockpit_refuses_send_while_hermes_model_picker_is_open(monkeypatch, tmp_path, variant):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'foreground_job', lambda view, editor: (view.process, 'fixture-birth'))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', 0)
+
+    if variant == 'tall':
+        items = [f'│ {"❯ " if i == 0 else "  "}/cmd-{i:02d}  —  Description {i:<39} │' for i in range(44)]
+        panel = [
+            '╭─ ⚙ Command Palette ────────────────────────────────────────────────╮',
+            '│                                                                    │',
+            '│ 100 commands · ↑↓ navigate · Enter select · Esc cancel             │',
+            '│                                                                    │',
+            *items,
+            '│                                                                    │',
+            '╰────────────────────────────────────────────────────────────────────╯',
+            '', '',
+        ]
+    elif variant == 'clipped':
+        panel = [
+            '╭─ ⚙ Command Palette ────────────────────────────────────────────────╮',
+            '│                                                                    │',
+            '│ 100 commands · ↑↓ navigate · Enter select · Esc cancel             │',
+            '│                                                                    │',
+            '│ ❯ /model  —  Switch model                                          │',
+            '│     wrapped description line clipped before bottom border          │',
+        ]
+    else:
+        panel = [
+            '╭─ ⚙ Model Picker — Select Provider ─────────────────────────────────╮',
+            '│                                                                    │',
+            '│ Current: deepseek-flash on Custom endpoint                         │',
+            '│                                                                    │',
+            '│ ❯ custom-provider (2 models)  ← current                            │',
+            '│   Other provider (4 models)                                        │',
+            '│   Cancel                                                           │',
+            '│                                                                    │',
+            '╰────────────────────────────────────────────────────────────────────╯',
+            '', '',
+        ]
+    prompt_line = {
+        'working': '☤ ❯ \x1b[3mmsg=queue · /queue · /bg · /steer · Ctrl+C cancel\x1b[0m',
+        'profile': 'coder ❯ \x1b[3mTurn these notes into a to-do list\x1b[0m',
+    }.get(variant, '❯ \x1b[3mTurn these notes into a to-do list\x1b[0m')
+    cursor_col = {'working': '4', 'profile': '8'}.get(variant, '2')
+    picker_lines = [*panel, '─' * 80, prompt_line, '─' * 80]
+    cursor_row = str(len(picker_lines) - 2)
+    stage = {'meta': [cursor_row, '0', cursor_col, '1', 'python3.14'], 'lines': picker_lines}
+    writes = []
+
+    async def write(data, *, before_first=None):
+        if before_first is not None:
+            before_first()
+        args = shlex.split(data.decode())
+        if args[0] == 'display-message':
+            rows = [native_meta(stage, generation='10')]
+        elif args[0] == 'capture-pane':
+            rows = list(stage['lines'])
+        else:
+            writes.append(args[0])
+            rows = []
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    result = await bridge.submit_prompt('%1', 'do not confirm picker', diagnostics=diagnostics)
+    assert result == 'refused'
+    assert diagnostics['reason'] == 'editor-not-ready'
+    assert writes == []
+
+
+@pytest.mark.asyncio
+async def test_hermes_steer_works_when_80_col_title_clips_timer(monkeypatch, tmp_path):
+    status = ' ☤ deepseek-flash │ 0/1M │ [░░░░░░░░░░] 0% │ 1m │ .. ─ Synthetic task...'
+    rule = '─' * 80
+    hint = '☤ ❯ \x1b[3mmsg=interrupt · /queue · /bg · /steer · Ctrl+C cancel\x1b[0m'
+    working_lines = [status, rule, hint, rule]
+    working = {'meta': ['2', '0', '4', '1', 'python3.14', ''], 'lines': working_lines}
+    working['meta'].extend(['0:100:%1:$1:@1:200:2:4:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(working), working['lines'], '%1', steer=True)
+    assert view is not None and view.editor == 'hermes' and view.hermes_busy and view.running
+
+    # Idle prompt with the same clipped status line must stay non-running.
+    idle = {'meta': ['2', '0', '2', '1', 'python3.14', ''],
+            'lines': [status, rule, '❯ \x1b[3mTurn these notes into a to-do list\x1b[0m', rule]}
+    idle['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
+    idle_view = submission.frame(native_meta(idle), idle['lines'], '%1', steer=True)
+    assert idle_view is not None and idle_view.editor == 'hermes' and not idle_view.running
+
+    # Prose quoting a status bar above an idle composer must not read as working.
+    prose = {'meta': ['3', '0', '2', '1', 'python3.14', ''],
+             'lines': [' ☤ deepseek-flash │ 0/1M │ ⏱ 4s', status, rule, '❯ ', rule]}
+    prose['meta'].extend(['0:100:%1:$1:@1:200:3:2:80:24:0:0:0', ''])
+    prose_view = submission.frame(native_meta(prose), prose['lines'], '%1', steer=True)
+    assert prose_view is not None and not prose_view.running
 

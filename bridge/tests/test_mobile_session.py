@@ -15,6 +15,7 @@ NAME = "FixtureTuring"
 LAUNCH = "b" * 64
 SCOPE = ("owner@example.test", "a" * 32)
 
+ROW = "/api/agents?name=" + NAME
 
 def roster_row(harness="codex", *, running=True, options=("off", "temporary", "personal")):
     action = "restart" if running else "resume"
@@ -41,7 +42,7 @@ def roster_row(harness="codex", *, running=True, options=("off", "temporary", "p
 def test_desktop_roster_controls_supply_choices_and_observation(harness, options):
     async def run():
         async def dashboard(path, *, timeout):
-            assert path == "/api/agents"
+            assert path == ROW
             return {"agents":[{**roster_row(harness, options=options), "permission_batch":True}]}
         controls = MobileSessions(SessionActions(dashboard), lambda: True)
         view = dict(action="view", name=NAME)
@@ -70,7 +71,7 @@ def test_plain_resume_uses_the_desktop_jump_and_preserves_saved_permissions(harn
             row['session_action_revision'] = LAUNCH
         calls = []
         async def dashboard(path, payload=None, *, timeout):
-            if path == '/api/agents':
+            if path == ROW:
                 return {'agents':[row]}
             if path == '/api/version':
                 return {'resume_target_proof':True}
@@ -105,7 +106,7 @@ def test_plain_resume_refuses_stale_or_unsupported_review(case):
             row.update(program='antigravity', category='finished', session_action_revision=LAUNCH)
         writes = []
         async def dashboard(path, payload=None, *, timeout):
-            if path == '/api/agents':
+            if path == ROW:
                 return {'agents':[dict(row)]}
             if path == '/api/version':
                 return {'resume_target_proof':case != 'old_telemetry'}
@@ -150,7 +151,7 @@ def test_restart_sequence_and_failure_boundaries(case, combined):
             if path == "/api/version":
                 return {"api": 71}
             calls.append((path, payload))
-            if path == "/api/agents":
+            if path == ROW:
                 if any(route == "/api/exit" for route, _ in calls):
                     return {"agents":[stopped]}
                 if case == "invalidated" and len(calls) > 1:
@@ -179,12 +180,12 @@ def test_restart_sequence_and_failure_boundaries(case, combined):
         request = dict(session=NAME, open=False, open_terminal=False,
                        permission={"history_session_id":"fixture-history", **changes})
         stages = {
-            "different_scope": [], "invalidated": [("/api/agents", None)],
-            "unsupported_setting": [("/api/agents", None)],
-            "preflight_refused": [("/api/agents", None), ("/api/jump", {**request, "check_only":True, "expected_start":LAUNCH})],
+            "different_scope": [], "invalidated": [(ROW, None)],
+            "unsupported_setting": [(ROW, None)],
+            "preflight_refused": [(ROW, None), ("/api/jump", {**request, "check_only":True, "expected_start":LAUNCH})],
         }
         checked = stages["preflight_refused"]
-        exited = [*checked, ("/api/exit", {"session":NAME,"history_session_id":"fixture-history","expected_start":LAUNCH}), ("/api/agents", None)]
+        exited = [*checked, ("/api/exit", {"session":NAME,"history_session_id":"fixture-history","expected_start":LAUNCH}), (ROW, None)]
         stages.update(disabled_after_check=checked, changed_after_stop=exited, unavailable_after_stop=exited,
                       success=[*exited, ("/api/jump", {**request,"expected_start":"stopped"})], resume_refused=[*exited, ("/api/jump", {**request,"expected_start":"stopped"})])
         assert calls[1:] == stages[case]
@@ -204,7 +205,7 @@ def test_new_mobile_personal_selection_uses_settings_for_check_and_resume(combin
         original["permission_batch"] = stopped["permission_batch"] = True
         writes = []
         async def dashboard(path, payload=None, *, timeout):
-            if path == "/api/agents":
+            if path == ROW:
                 return {"agents": [stopped if any(route == "/api/exit" for route, _ in writes) else original]}
             if path == "/api/version":
                 return {"api": 72}
@@ -247,10 +248,10 @@ def test_exit_waits_for_the_roster(monkeypatch):
         view = await controls.request(dict(action="view", name=NAME), SCOPE)
         result = await controls.request(dict(action="exit", ticket=view["ticket"]), SCOPE)
         assert result == {"ok":True,"result":"exited","stopped":True}
-        assert calls == [("/api/agents", None), ("/api/agents?scope=live", None),
+        assert calls == [(ROW, None), ("/api/agents?scope=live", None),
                          ("/api/exit", dict(session=NAME, expected_start=LAUNCH)),
                          ("/api/agents?scope=live", None), ("/api/agents?scope=live", None),
-                         ("/api/agents", None)]
+                         (ROW, None)]
     asyncio.run(run())
 
 
@@ -296,7 +297,7 @@ def test_revocation_generation_survives_turning_send_back_on(point):
                 return {"ok":True, "action":"validated"}
             if path == "/api/exit":
                 return {"ok":True}
-            if path == "/api/agents":
+            if path == ROW:
                 if "/api/exit" in trace:
                     if point == "stop_confirmation":
                         entered.set()
@@ -355,7 +356,7 @@ def test_saved_send_revocation_reaches_an_already_accepted_request(tmp_path, ree
         async def dashboard(route, payload=None, *, timeout):
             if payload is not None:
                 writes.append(route)
-            if route == "/api/agents":
+            if route == ROW:
                 if "/api/exit" in writes:
                     admitted.set()
                     await proceed.wait()
@@ -400,7 +401,7 @@ def test_off_restart_is_a_same_value_permission_change():
         calls = []
         async def dashboard(path, payload=None, *, timeout):
             calls.append((path, payload))
-            if path == "/api/agents":
+            if path == ROW:
                 return {"agents":[stopped if any(route == "/api/exit" for route, _ in calls) else original]}
             if path == "/api/exit":
                 return {"ok": True}
@@ -465,7 +466,7 @@ def test_ordinary_mobile_ticket_cannot_change_dsh_approval():
         row["permission_controls"]["approval_mode"] = dict(
             value="workspace-write", options=["danger-full-access"], can_change=True, action="restart")
         async def dashboard(path, payload=None, *, timeout):
-            assert path == "/api/agents" and payload is None
+            assert path == ROW and payload is None
             return {"agents": [row]}
         sessions = MobileSessions(SessionActions(dashboard), lambda: True)
         view = await sessions.request(dict(action="view", name=NAME), SCOPE)

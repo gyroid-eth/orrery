@@ -336,7 +336,7 @@ composer は端末の入力を確かめてから Enter を送ります。送れ�
 
 | 起動のしかた | log |
 | --- | --- |
-| macOS の ORRERY.app | `~/Library/Logs/ORRERY/backend.log` |
+| macOS の ORRERY.app | `~/Library/Logs/ORRERY/backend.log`（起動時に 5 MiB を超えていれば、それまでの分を `backend.log.1` に移します） |
 | Windows 11 + WSL2 の ORRERY.app | WSL2 側の `~/.local/state/orrery/windows-cockpit-8791.log`（`XDG_STATE_HOME` を設定していれば `$XDG_STATE_HOME/orrery/`。8791 は使っている port） |
 | `scripts/start-cockpit.sh` を端末で実行 | その端末の表示 |
 

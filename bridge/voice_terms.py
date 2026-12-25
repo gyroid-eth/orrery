@@ -15,6 +15,14 @@ TERMS = {
     "UI": ["友愛", "祝い", "用意", "ユーエ"],
     "LLM": ["lm", "エルエルム", "エルエレム", "エルエレムm", "ローカル|エレン", "ローカル|エレム"],
 }
+# Kanaria turns LLM after ローカル into varied katakana such as エレーレム or エレウェブ.
+# Sometimes only the last letter is left, as in ローカルエレm or ローカルm.
+# Matching the katakana run lets Whisper confirm it; trailing words are kept in confirm().
+_LOCAL_LLM = re.compile(r"(?:(?<=ローカル)|(?<=ローカルの)|(?<=ローカル ))(?!エルエルエム)"
+    r"(?:(?:エレ|エル)[ァ-ヴー]*(?:[lm]{1,2}(?![a-z0-9]))?|m(?![a-z0-9]))", re.IGNORECASE)
+# Whisper has to hear it in the same place: LLM elsewhere in the sentence proves nothing about エルメス.
+_LOCAL_HEARD = re.compile(r"(?:ローカル|local)[の\s]*LLM", re.IGNORECASE)
+_LONGEST = 6  # a longer run also holds the next word, such as サーバー
 # Phrases where the ordinary word is certain. Whisper turned 友愛の精神 into
 # "UI の精神" in every test, so these are never sent for a second opinion.
 ORDINARY = re.compile(
@@ -73,8 +81,20 @@ def _misheard(written, words, text):
     """Matches of the words, except in certain phrases and in the term itself."""
     pattern = _any(words)
     certain = [match.span() for known in (ORDINARY, _whole(written)) for match in known.finditer(text)]
-    return [match for match in pattern.finditer(text)
+    found = list(pattern.finditer(text))
+    if written == "LLM":
+        for match in _LOCAL_LLM.finditer(text):
+            if not any(old.start() < match.end() and match.start() < old.end() for old in found):
+                found.append(match)
+        found.sort(key=lambda match: match.start())
+    return [match for match in found
             if not any(start < match.end() and match.start() < end for start, end in certain)]
+
+
+def _kept_tail(word, heard, written):
+    """Keep a trailing katakana word when Whisper wrote it right after the term."""
+    tails = re.findall(rf"{_whole(written).pattern} ?([ァ-ヴー]+)", heard, re.IGNORECASE)
+    return max((tail for tail in tails if len(word) > len(tail) and word.endswith(tail)), key=len, default="")
 
 
 def suspicious(text, terms):
@@ -92,7 +112,12 @@ def confirm(text, heard, terms):
         for match in reversed(_misheard(written, words, result)):
             # Whisper wrote the word too, so it was really said.
             if not _any([match.group()]).search(rest):
-                result = result[:match.start()] + written + result[match.end():]
+                tail = ""
+                if match.re is _LOCAL_LLM:
+                    tail = _kept_tail(match.group(), heard, written)
+                    if not _LOCAL_HEARD.search(heard) or len(match.group()) - len(tail) > _LONGEST:
+                        continue
+                result = result[:match.start()] + written + tail + result[match.end():]
     plain = [_SKIPPED.sub("", sentence).casefold() for sentence in (result, heard)]
     alike = SequenceMatcher(None, *plain, autojunk=False).ratio()
     return result if alike >= SAME_SENTENCE else text
@@ -146,7 +171,9 @@ _DICTATION = re.compile("(?:ディキテー?|デクテー?|ディクテ)ショ�
 
 # How Kanaria writes ORRERY. オーラリー is a brand, オーレリー is a person and
 # ウェリー ends other words, so they stay. So does a name such as オレリー・ルブラン.
-_ORRERY = re.compile("(?<![ァ-ヺー])(?:ホレリー|ホリリー|オレリー?|オラリー)(?!さん|氏|[ァ-ヺー・])")
+# コレリー is a composer, but nobody sends コレリーメール: that is ORRERY Mail.
+_ORRERY = re.compile("(?<![ァ-ヺー])(?:(?:ホレリー|ホリリー|オレリー?|オラリー)(?!さん|氏|[ァ-ヺー・])"
+                     "|(?:コレリー|ホレリー|ホリリー|オレリー?|オラリー)(?=メール(?![ァ-ヺー])))")
 # The version after a model: オーパス四十八 is Opus 4.8. A counter after the
 # number, as in 四十八回, makes it an ordinary number.
 _TENS = "(?:[三四五六七八九]十[一二三四五六七八九]|(?<![0-9])[3-9][1-9](?![0-9.,]))(?![〇一二三四五六七八九十百千万億個回人本件枚台番度点分秒時日月年円歳行文字%])"
