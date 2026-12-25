@@ -13,8 +13,11 @@ import voice_files
 # before "|" has to come first and stays: エレン alone is a person's name.
 TERMS = {
     "UI": ["友愛", "祝い", "用意", "ユーエ"],
-    "LLM": ["lm", "エルエルム", "エルエレム", "エルエレムm", "ローカル|エレン", "ローカル|エレム"],
+    "LLM": ["lm", "エルエルム", "エルエレム", "エルエレムm"],
 }
+# Kanaria turns LLM after ローカル into varied katakana such as エレーレム or エレウェブ.
+# Matching the katakana run lets Whisper confirm it; trailing words are kept in confirm().
+_LOCAL_LLM = re.compile(r"(?:(?<=ローカル)|(?<=ローカルの)|(?<=ローカル ))(?:エレ|エル)[ァ-ヴー]*")
 # Phrases where the ordinary word is certain. Whisper turned 友愛の精神 into
 # "UI の精神" in every test, so these are never sent for a second opinion.
 ORDINARY = re.compile(
@@ -73,8 +76,20 @@ def _misheard(written, words, text):
     """Matches of the words, except in certain phrases and in the term itself."""
     pattern = _any(words)
     certain = [match.span() for known in (ORDINARY, _whole(written)) for match in known.finditer(text)]
-    return [match for match in pattern.finditer(text)
+    found = list(pattern.finditer(text))
+    if written == "LLM":
+        for match in _LOCAL_LLM.finditer(text):
+            if not any(old.start() < match.end() and match.start() < old.end() for old in found):
+                found.append(match)
+        found.sort(key=lambda match: match.start())
+    return [match for match in found
             if not any(start < match.end() and match.start() < end for start, end in certain)]
+
+
+def _kept_tail(word, heard, written):
+    """Keep a trailing katakana word when Whisper wrote it right after the term."""
+    tails = re.findall(rf"{_whole(written).pattern} ?([ァ-ヴー]+)", heard, re.IGNORECASE)
+    return max((tail for tail in tails if len(word) > len(tail) and word.endswith(tail)), key=len, default="")
 
 
 def suspicious(text, terms):
@@ -92,7 +107,8 @@ def confirm(text, heard, terms):
         for match in reversed(_misheard(written, words, result)):
             # Whisper wrote the word too, so it was really said.
             if not _any([match.group()]).search(rest):
-                result = result[:match.start()] + written + result[match.end():]
+                tail = _kept_tail(match.group(), heard, written) if written == "LLM" else ""
+                result = result[:match.start()] + written + tail + result[match.end():]
     plain = [_SKIPPED.sub("", sentence).casefold() for sentence in (result, heard)]
     alike = SequenceMatcher(None, *plain, autojunk=False).ratio()
     return result if alike >= SAME_SENTENCE else text
