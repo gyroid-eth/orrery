@@ -121,7 +121,7 @@ unset operator_capability
 
 ## 一覧と応答
 
-`view` では `check_permissions`、`list_apps`、`list_windows`、`get_window_state` が使えます。`control` では、さらに `launch_app`、`click`、`type_text`、`press_key`、`hotkey`、`scroll`、`set_value`、`invoke_menu` が使えます。Mac では、窓を別の画面へ移す `move_window` も使えます。移す先の番号は `list_windows` の `displays` で分かります。どの権限でも `tools/list` は同じで、権限不足は個々の呼び出しで分かります。
+`view` では `check_permissions`、`list_apps`、`list_windows`、`get_window_state` が使えます。`control` では、さらに `launch_app`、`click`、`type_text`、`press_key`、`hotkey`、`scroll`、`set_value`、`invoke_menu` が使えます。Mac では、窓を別の画面へ移す `move_window` も使えます。移す先の番号は `list_windows` の `displays` で分かります。窓が別の Space にある時は、その Space を 1 回表示してから移します。仮想の画面を作るアプリを開いたり閉じたりすると、全画面で使っている別のアプリが前へ出る事があるので、人が作業している間は避けてください。どの権限でも `tools/list` は同じで、権限不足は個々の呼び出しで分かります。
 
 画像保存先など、宣言した schema にない引数は拒否します。窓の木は既定で最大250要素、深さ25、画像の長辺は最大1,280 pxです。各応答は MCP の JSON で最大2 MiB、テキストと構造化データは合計64 KiB、画像は合計1,638,400画素までです。木は行と要素の境界で切り、画像は上流の縮小結果をそのまま返して座標を維持します。上限を超えたブロックを外したときは結果に印が付きます。
 
