@@ -61,8 +61,9 @@ def test_a_peer_stickers_file(cockpit):  # noqa: F811
     assert ask(True, "row.file.label='chart.png';preview=()=>Response.json({ok:true,kind:'image',width:1,height:1,data:%s})"
                % json.dumps(PNG)) == {'status': 'opened'}
     wait("document.querySelector('.mail-file-panel .conversation-preview-image')?.naturalWidth===1")
-    assert ask(True, "preview=()=>Response.json({ok:true,kind:'pdf',media_ref:'4'.repeat(32)})") == {
-        'status': 'failed', 'reason': 'Can’t preview this file type'}
+    for kind in ("kind:'pdf'", "kind:'archive',media_ref:'4'.repeat(32)"):
+        assert ask(True, "preview=()=>Response.json({ok:true,%s})" % kind) == {
+            'status': 'failed', 'reason': 'Can’t preview this file type'}
     if SHOT := os.environ.get('SHOT'):
         ask(True, "row.file.label='plan.md';preview=()=>Response.json({ok:true,kind:'text',label:'plan.md',text:'# Next step\\n\\n- One\\n- Two'})")
         Path(SHOT, 'peer-file.png').write_bytes(base64.b64decode(cockpit[2].call('Page.captureScreenshot')['data']))
@@ -107,6 +108,72 @@ def test_a_peer_stickers_file(cockpit):  # noqa: F811
     for code in ('request_denied', 'mail_only', 'not_found'):
         assert ask(False, "list=()=>Response.json({ok:false,error:%s},{status:403})" % json.dumps(code))['status'] == 'none'
     assert ask(False, "list=()=>{throw new TypeError('offline')}") == {'status': 'offline'}
+
+
+def test_a_peer_stickers_pdf_and_video(cockpit):  # noqa: F811
+    js, wait = open_agents_fixture(cockpit, {'Example': 'codex'})
+    js("""window.reads=[];window.row={origin_instance:%s,revision:1,name:'Example',file:{label:'report.pdf',ref:'3'.repeat(32)}};
+      window.preview=(kind,mime,label)=>Response.json({ok:true,kind,mime,label,media_ref:'4'.repeat(32)});
+      window.byte=(mime,size)=>new Response('%%',{status:206,headers:{'Content-Type':mime,'Content-Range':'bytes 0-0/'+size}});
+      window.refuse=(error,status)=>Response.json({ok:false,error},{status});
+      const real=window.fetch;
+      window.fetch=async(url,options)=>{
+        if(!String(url).startsWith('/telemetry/peer-relay/lab/'))return real(url,options);
+        reads.push([url,options?.method||'GET',options?.headers?.Range||null]);
+        return url.includes('/view/stickers?')?Response.json({items:[row]}):url.includes('/preview?')?file():media();
+      };
+      window.ask=()=>{reads.length=0;return peerStickerFile({...%s,open:true});};
+      window.shown=q=>document.querySelector('.mail-file-panel '+q);
+    """ % (json.dumps(LEDGER), json.dumps(REQUEST)))
+
+    def ask(setup):
+        return js('(async()=>{%s;return ask()})()' % setup)
+
+    url = '/telemetry/peer-relay/lab/view/conversation/document-media?name=Example&ref=' + '4' * 32
+    for kind, mime, label, element in [('pdf', 'application/pdf', 'report.pdf', 'iframe.conversation-markdown-pdf'),
+                                       ('video', 'video/mp4', 'clip.mp4', 'video'),
+                                       ('video', 'video/quicktime', 'clip.mov', 'video'),
+                                       ('video', 'video/webm', 'clip.webm', 'video')]:
+        kind, mime, label = json.dumps(kind), json.dumps(mime), json.dumps(label)
+        assert ask('row.file.label=%s;file=()=>preview(%s,%s,%s);media=()=>byte(%s,16*1024*1024)'
+                   % (label, kind, mime, label, mime)) == {'status': 'opened'}
+        assert js("shown(%s).getAttribute('src')" % json.dumps(element)) == url
+        assert js("shown('.conversation-preview-title').textContent") == json.loads(label)
+        # The sticker asks for one byte. The rest is read only by the viewer.
+        assert js('reads.slice(2)') == [[url, 'GET', 'bytes=0-0']]
+    # A PDF has the full screen that a PDF of this computer has.
+    assert ask("row.file.label='report.pdf';file=()=>preview('pdf','application/pdf','report.pdf');media=()=>byte('application/pdf',9)") == {
+        'status': 'opened'}
+    js("shown('.conversation-preview-fullscreen').click()")
+    assert js("document.querySelector('dialog.conversation-pdf-fullscreen iframe').getAttribute('src')").endswith(url)
+    js("document.querySelector('dialog.conversation-pdf-fullscreen .conversation-preview-close').click();shown('.conversation-preview-close').click()")
+
+    # The sticker says why, and no empty window opens.
+    for answer, reason in [("byte('application/pdf',16*1024*1024+1)", 'File too large'),
+                           ("byte('text/html',9)", 'Can’t preview this file type'),
+                           ("refuse('preview_expired',410)", 'No longer available'),
+                           ("refuse('preview_too_large',400)", 'File too large'),
+                           ("refuse('peer_relay_unavailable',503)", 'Computer offline'),
+                           ("Promise.reject(new TypeError('offline'))", 'Computer offline'),
+                           ("new Response('',{status:502})", 'Couldn’t open the file')]:
+        assert ask('media=()=>' + answer) == {'status': 'failed', 'reason': reason}
+        assert js("document.querySelector('.mail-file-panel').hidden") is True
+    # An older computer there refuses the type, or takes the file for a long text.
+    for label, code, reason in [('report.pdf', 'preview_type_denied', 'Can’t preview this file type'),
+                                ('report.pdf', 'preview_text_too_large', 'Can’t preview this file type'),
+                                ('report.pdf', 'preview_too_large', 'File too large'),
+                                ('notes.txt', 'preview_text_too_large', 'File too large')]:
+        assert ask("row.file.label='%s';file=()=>refuse('%s',200)" % (label, code)) == {'status': 'failed', 'reason': reason}
+
+    # A slow PDF does not cover the file pressed after it.
+    assert js("""(async()=>{
+      let slow;file=()=>preview('pdf','application/pdf','report.pdf');
+      media=()=>new Promise(done=>slow=()=>done(byte('application/pdf',9)));
+      const first=ask();while(!slow)await new Promise(done=>setTimeout(done,5));
+      row.file.label='last.md';file=()=>Response.json({ok:true,kind:'text',label:'last.md',text:'# Last'});
+      const last=await ask();slow();
+      return [last.status,(await first).status,shown('h1').textContent,shown('iframe')===null];
+    })()""") == ['opened', 'opened', 'Last', True]
 
 
 def test_the_windows_card_names_the_file_and_says_why(cockpit):  # noqa: F811
