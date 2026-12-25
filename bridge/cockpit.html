@@ -13673,7 +13673,9 @@ function handleRemoteTerminalScroll(tab){
   const pre=tab.terminalPre,previous=tab.lastScrollTop;
   tab.lastScrollTop=pre.scrollTop;
   if(pre.scrollTop>previous&&pre.scrollHeight-pre.scrollTop-pre.clientHeight<2)leaveRemoteHistory(tab);
-  else if(pre.scrollTop<previous&&pre.scrollTop<=0)requestRemoteHistory(tab);
+  // Text that fits the box cannot be scrolled: it reached the top because the
+  // box grew. The wheel and PageUp still ask for older lines there.
+  else if(pre.scrollTop<previous&&pre.scrollTop<=0&&pre.scrollHeight>pre.clientHeight)requestRemoteHistory(tab);
 }
 function handleRemoteTerminalWheel(tab,event){
   if(!tab.viewport||!event.deltaY||event.ctrlKey||event.metaKey||event.shiftKey)return;
