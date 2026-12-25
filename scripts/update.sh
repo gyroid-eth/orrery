@@ -119,6 +119,15 @@ PY
 )"
 [ -n "$telemetry_root" ] || fail "${INSTALL_STATE} does not say where orrery-telemetry was installed from." \
   "Run ./scripts/install.sh once in your orrery-telemetry checkout, then run this again."
+# Without this option install.sh would turn a dashboard-only or scoped install
+# into the standard one.
+tier_option="$("$python_bin" - "$INSTALL_STATE" <<'PY' 2>/dev/null
+import json, sys
+tier = json.load(open(sys.argv[1], encoding="utf-8")).get("tier", "tier1")
+print({"tier0": "--dashboard-only", "tier1": "", "tier2": "--scoped"}[tier])
+PY
+)" || fail "${INSTALL_STATE} has an unknown installation tier; nothing was updated." \
+  "Run ./scripts/install.sh with the options you want in your orrery-telemetry checkout, then run this again."
 # Ask git, so a linked worktree (whose .git is a file) counts as a checkout.
 telemetry_top="$(git -C "$telemetry_root" rev-parse --show-toplevel 2>/dev/null || true)"
 if [ -z "$telemetry_top" ] || [ ! -x "${telemetry_root}/scripts/install.sh" ] \
@@ -371,16 +380,16 @@ telemetry_install() {
     # The Mail choice, in the form this install.sh understands.
     # (Read from the file, not by running it.)
     if grep -q -- '--mail auto|update|keep' ./scripts/install.sh 2>/dev/null; then
-      exec ./scripts/install.sh --mail "$mail_mode"
+      exec ./scripts/install.sh $tier_option --mail "$mail_mode"
     fi
     case "$mail_mode" in
-      update) exec ./scripts/install.sh --update-mail ;;
-      *) export AGENTSTACK_MAIL_UPDATE="$mail_mode"; exec ./scripts/install.sh ;;
+      update) exec ./scripts/install.sh $tier_option --update-mail ;;
+      *) export AGENTSTACK_MAIL_UPDATE="$mail_mode"; exec ./scripts/install.sh $tier_option ;;
     esac
   )
 }
-printf '  run   cd %s && ./scripts/install.sh --mail %s   (with the saved settings in %s/env.sh)\n' \
-  "$telemetry_root" "$mail_mode" "$AGENTSTACK_DIR"
+printf '  run   cd %s && ./scripts/install.sh %s--mail %s   (with the saved settings in %s/env.sh)\n' \
+  "$telemetry_root" "${tier_option:+$tier_option }" "$mail_mode" "$AGENTSTACK_DIR"
 if [ "$dry_run" != true ] && ! telemetry_install; then
   fail "orrery-telemetry's install.sh failed (see its output above); the cockpit was not updated." \
     "Fix what it reports, then run this again."

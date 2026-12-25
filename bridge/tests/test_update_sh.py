@@ -739,6 +739,41 @@ def test_positive_the_mail_choice_reaches_install_sh(stack, dashboard, args, new
     assert stack.install_env() == expected
 
 
+def record_tier(stack, tier):
+    (stack.agentstack / "install-state.json").write_text(
+        json.dumps({"repo_root": str(stack.telemetry), "tier": tier}))
+
+
+@pytest.mark.parametrize("tier,args,new,expected", [
+    ("tier0", (), True, "args=--dashboard-only --mail keep env=unset"),
+    ("tier1", (), True, "args=--mail keep env=unset"),
+    ("tier2", (), True, "args=--scoped --mail keep env=unset"),
+    ("tier0", (), False, "args=--dashboard-only env=keep"),
+    ("tier2", ("--mail", "update"), False, "args=--scoped --update-mail env=unset"),
+])
+def test_positive_an_update_keeps_the_way_telemetry_was_installed(stack, dashboard, tier, args, new, expected):
+    use_mail_installer(stack, new)
+    record_tier(stack, tier)
+    assert stack.update(*args, ORRERY_DASHBOARD_URL=dashboard).returncode == 0
+    assert stack.install_env() == expected
+
+
+def test_positive_a_dry_run_shows_the_way_telemetry_was_installed(stack):
+    record_tier(stack, "tier0")
+    assert "./scripts/install.sh --dashboard-only --mail keep " in stack.update("--dry-run").stdout
+
+
+@pytest.mark.parametrize("tier", ["tier9", None])
+def test_negative_an_unknown_tier_is_not_replaced_by_the_standard_install(stack, tier):
+    before = [stack.head(n) for n in ("telemetry", "cockpit")]
+    stack.publish("telemetry")
+    stack.publish("cockpit")
+    record_tier(stack, tier)
+    result = stack.update()
+    assert result.returncode == 1 and "unknown installation tier; nothing was updated." in result.stdout
+    unchanged(stack, before)
+
+
 def test_negative_an_unknown_mail_choice(stack):
     out = stack.update("--mail", "sometimes")
     assert out.returncode == 2 and "auto|update|keep" in out.stderr
