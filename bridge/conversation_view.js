@@ -746,8 +746,10 @@
               addSubmissionAttachments(row,wash,item.attachments);wash.append(label,note);
             }
           }
-          const elapsed=Date.now()-item.at,state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
-            item.unmatched?'unmatched':elapsed>=60000?'late':'awaiting';
+          // While updates are paused no record is read, so a send cannot turn out to be missing.
+          const elapsed=Date.now()-item.at,late=elapsed>=60000&&(!paused||row.dataset.state==='late');
+          const state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
+            item.unmatched?'unmatched':late?'late':'awaiting';
           const status=state==='sending'?'Sending…':state==='queued'?'Queued':
             state==='withdrawn'?'Removed from queue':
             state==='unmatched'?'Record not matched':state==='late'?'Not recorded yet':'Awaiting record';
@@ -774,7 +776,7 @@
           if(row!==after){keepReaderFocus(row);pendingEl.insertBefore(row,after);}
           if(fresh&&item.origin){flights.push([row,item.origin]);item.origin=null;}
           previous=row;
-          if(state==='awaiting')next=Math.min(next,60000-elapsed);
+          if(state==='awaiting'&&elapsed<60000)next=Math.min(next,60000-elapsed);
         }
         updateReferenceCards();
         paintSubmissionExpansion();
