@@ -916,7 +916,7 @@
           ([text,imagePromptText(event)].includes(normalizePrompt(item.raw))||root.OrreryConversationReply?.matches?.(item.raw,event.text)));
         const record=item&&rawRows().find(row=>row.dataset.eventId===event.id);
         if(!record)continue;
-        item.recorded=true;
+        item.recorded=key;
         const row=[...pendingEl.children].find(row=>row.dataset.submissionId===item.id);
         landings.push([record,origins.get(row)]);
       }
@@ -1091,8 +1091,9 @@
           // A new user record exists, but we cannot assert which send it is.
           // Keep the receipt without claiming that no record has arrived.
           eligible[0].unmatched=true;
-          // A later attachment or text block can carry the matching text.
-          if(!event.queue_delivery)matchedSubmissions.add(key);
+          // A later attachment or text block can carry the matching text, and a
+          // record standing in for a newer send still has to meet its receipt.
+          if(!event.queue_delivery&&![...sending.values()].some(item=>item.recorded===key))matchedSubmissions.add(key);
         }
       }
       if(repairedRows)updateReferenceCards();
