@@ -7909,7 +7909,9 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
         request=SimpleNamespace(app=app)
         try:
             row=await asyncio.wait_for(conversation_bound_row(request,choice['name']),3)
-            if choice['ref'] and any(row.get(k)!=v for k,v in choice['ref'].items()):return None
+            # The binding route names no Mail agent. The coordinator checks this one against the live
+            # roster before and after this read, so refuse here only a row that names another.
+            if choice['ref'] and any(k in row and row[k]!=v for k,v in choice['ref'].items()):return None
             with open_reader(row) as reader:
                 root=workspace(reader,allow_home=True)
                 if root is None:return None

@@ -13575,7 +13575,7 @@ function remoteRelayErrorMessage(code,status,tab,payload=null){
     if(payload?.state==='drafted'||payload?.state==='unknown')return known[0].toUpperCase()+known.slice(1)+'.';
     return `Remote relay on ${label} refused: ${known}.`;
   }
-  if(code==='mobile_relay_unavailable'||status===503)return `Remote relay on ${label} is unavailable (offline or disabled).`;
+  if(code==='mobile_relay_unavailable'||(!code&&status===503))return `Remote relay on ${label} is unavailable (offline or disabled).`;
   if(status===404||code==='agent_unavailable'||code==='not_found')return `Remote agent ${tab?.name||''} is unavailable on ${label}.`;
   if(status===502)return `Telemetry peer relay for ${label} is unreachable.`;
   if(code==='refused'&&payload?.state==='refused')
@@ -18946,6 +18946,23 @@ async function previewRemoteTerminalSession(tab,session,signal,{size=null,page=n
     alternate:size&&!page?pPayload.alternate===true:session.alternate,
     page:page&&pPayload.snapshot?pPayload:null};
 }
+// The other computer names what was wrong with the file. Say what to do about it.
+function remoteAttachmentRefusal(code,op,label){
+  const reason=String(code||'').startsWith(op+'_')?code.slice(op.length+1):'';
+  return ({
+    workspace_unavailable:`The agent’s folder on ${label} is unavailable. Reopen the agent and try again.`,
+    folder_unavailable:`The attachment folder on ${label} cannot be used. Check its permissions.`,
+    folder_full:`The attachment folder on ${label} is full. Move old files out of it.`,
+    save_failed:`${label} could not save it. Check its disk space and permissions.`,
+    too_large:op==='image'?'Choose an image up to 10 MiB.':'Choose a smaller file.',
+    pixels_too_large:'Choose an image up to 24 megapixels.',
+    format_unsupported:op==='image'?'Export it as a single-frame PNG, JPEG or WebP.':`Update the cockpit on ${label}.`,
+    format_invalid:'Rename it with a plain file extension.',
+    invalid:'It could not be read. Save a new copy.',
+    empty:'It is empty.',
+    decoder_unavailable:`Image support is missing on ${label}.`,
+  })[reason]||'';
+}
 async function uploadRemoteAttachments(tab,entries,session,signal=undefined){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   const paths=[];
@@ -18971,6 +18988,8 @@ async function uploadRemoteAttachments(tab,entries,session,signal=undefined){
     if(response.status===413||payload?.error==='payload_too_large')throw new Error(entry.name+' exceeds the remote upload size limit (12 MiB).');
     if(!response.ok||typeof payload?.path!=='string'){
       const code=payload?.error||(response.status===503?'mobile_relay_unavailable':'attachment_failed');
+      const refusal=remoteAttachmentRefusal(code,op,tab.machineName||tab.machine);
+      if(refusal)throw new Error(entry.name+': '+refusal);
       throw new Error(remoteRelayErrorMessage(code,response.status,tab,payload));
     }
     paths.push(payload.path);
