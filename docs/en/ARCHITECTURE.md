@@ -57,7 +57,7 @@ Pane attach is deferred until the browser selects a session. A recorder connecti
 | `GET` / `POST /telemetry/browser-prefs` | Browser settings proxy (My Browser and ego lite profiles) |
 | `GET /telemetry/connections`, `POST /telemetry/connection-efforts` | Connection list and per-model effort settings |
 | `GET /telemetry/peer-snapshot`, `GET` / `POST /telemetry/peer-style`, `GET` / `POST /telemetry/peer-relay/{machine}/{tail}` | Paired remote machine snapshots, display styles, and relay |
-| `GET /telemetry/clipboard/files`, `POST /telemetry/clipboard/attachments`, `POST /telemetry/prompt-attachment` | Clipboard and prompt file attachments |
+| `GET /telemetry/clipboard/files`, `POST /telemetry/clipboard/attachments`, `POST /telemetry/prompt-attachment`, `POST /telemetry/sticker-reply-file` | Clipboard and prompt file attachments |
 | `GET /telemetry/context-rotation/preview` | Context rotation dry run handoff snapshot |
 | `GET` / `PUT /telemetry/mobile`, `/telemetry/protected-folders/*` | Mobile settings (`agentstack-mobile`) and protected folder settings |
 | `GET /voice/status` | WebSocket voice installation status check, accepted only from the loopback Peer Mail bridge (`X-Orrery-Voice: 1` and `Sec-WebSocket-Protocol` required, `allow_head=False`; peer relay uses `GET /telemetry/peer-relay/{machine}/voice/{action}`, where `action` is `ws` or `status`) |

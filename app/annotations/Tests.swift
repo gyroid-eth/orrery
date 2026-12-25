@@ -780,6 +780,19 @@ struct Tests {
         editor.send("?",text:"Yes",files:[["path":"sample"]]) { status in
             precondition(status == "invalid")
         }
+        // A cockpit that can send files to the other computer says so with the pin.
+        let filing = StickerReplies("Example@lab",peer:verified)
+        filing.receiver = { "/fixture/1.sock" }
+        filing.exchange = { _,_,done in done(["status":"ready","pin":"proof","route":"proof","attachments":"1"]) }
+        filing.bind("/fixture/1.sock")
+        try check(filing.takesFiles,"the paperclip stays hidden")
+        var carried = 0, told = ""
+        filing.exchange = { _,fields,done in
+            carried = (fields["files"] as? [[String:String]])?.count ?? 0
+            done(["status":"refused","reason":"notes.txt is empty."])
+        }
+        filing.send("?",text:"Yes",files:[["path":"/tmp/notes.txt","sourceVersion":"1:2:0:4:5"]]) { told = $0 }
+        try check(carried == 1 && told == "refused" && filing.reason == "notes.txt is empty.","a refused file must say why")
         peerStack.finish("test")
         let loose = try StickerStack(items:[items[0],items[2]],agent:"Agent",screen:screen)
         let chip = loose.header, handle = chip.contentView as! StickerView

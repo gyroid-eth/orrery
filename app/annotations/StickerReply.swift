@@ -65,6 +65,10 @@ final class StickerReplies {
     var unverified: Bool { (restored || attempted) && !ready }
     let peerRequest: String?
     let peerQuestion: String?
+    // A cockpit that can send files to another computer says so with the pin.
+    private(set) var takesFiles: Bool
+    // Why the last reply was refused, in the cockpit's words.
+    private(set) var reason: String?
     private var destinationFields: [String:Any] {
         if let peerRequest, let peerQuestion {
             return ["peerSender":agent,"requestId":peerRequest,"question":peerQuestion]
@@ -81,6 +85,7 @@ final class StickerReplies {
     init(_ agent:String, restored:Bool = false, route:String? = nil, peer:Note? = nil) {
         self.peerRequest = peer?.id
         self.peerQuestion = peer?.text
+        self.takesFiles = peer == nil
         self.agent = agent
         self.restored = restored
         self.route = route
@@ -128,6 +133,7 @@ final class StickerReplies {
                 return
             }
             self.route = route
+            self.takesFiles = self.peerRequest == nil || response["attachments"] == "1"
             self.pin = key
             self.updated?(response["face"].flatMap { Data(base64Encoded:$0) }.flatMap(NSImage.init(data:)))
         }
@@ -139,7 +145,8 @@ final class StickerReplies {
     }
 
     func send(_ question:String, text:String, files:[[String:String]], completion:@escaping (String)->Void) {
-        guard peerRequest == nil || files.isEmpty else { completion("invalid"); return }
+        reason = nil
+        guard takesFiles || files.isEmpty else { completion("invalid"); return }
         guard let pin, let socketPath else { completion("unavailable"); return }
         guard let path = receiver() else { completion("unavailable"); return }
         let destination = (path as NSString).deletingPathExtension + ".reply"
@@ -149,7 +156,8 @@ final class StickerReplies {
             fields["text"] = text
             fields["files"] = files
             fields["question"] = peerQuestion ?? question
-            exchange(destination, fields) {
+            exchange(destination, fields) { [weak self] in
+                self?.reason = $0["reason"]
                 completion($0["status"] ?? "unknown")
             }
         }
@@ -326,7 +334,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     // OK sits left of the field, apart from the arrow.
     private let lead: CGFloat
     // The words start beside the paperclip, or in its place where files cannot go.
-    var words: CGFloat { lead + (channel.peerRequest == nil ? 41 : 9) }
+    var words: CGFloat { lead + (channel.takesFiles ? 41 : 9) }
     // With choices, they and the field are one sheet, and OK steps aside.
     let pick: StickerPick?
     private(set) var choices = [StickerChoice]()
@@ -593,7 +601,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         send.isEnabled = ready
         // Only an empty reply can become OK, so written words and chosen files never mix with it.
         ok.isEnabled = channel.ready && !locked && !picking && input.string.isEmpty && selectedFiles.isEmpty
-        attach.isHidden = channel.peerRequest != nil
+        attach.isHidden = !channel.takesFiles
         attach.isEnabled = !attach.isHidden && !locked && !picking && selectedFiles.count < 5
         for button in removeButtons { button.isEnabled = !locked && !picking }
         input.isEditable = !locked
@@ -602,7 +610,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
 
     private func chooseFiles() {
-        guard channel.peerRequest == nil, !locked, !picking, let window else { return }
+        guard channel.takesFiles, !locked, !picking, let window else { return }
         picking = true
         refresh()
         let panel = NSOpenPanel()
@@ -696,7 +704,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
                 if self.pick?.many != true { self.picked = [] }
                 let reasons = ["busy":"Another message is being sent", "approval":"Review approval in Reader",
                                "changed":"Recipient changed. Check Reader.", "invalid":"Check the reply and files"]
-                self.refresh(reasons[status] ?? "Couldn’t send. Draft kept.")
+                self.refresh(self.channel.reason ?? reasons[status] ?? "Couldn’t send. Draft kept.")
             case "screen-changed-before-key":
                 self.refresh("Key withheld. Check terminal draft.")
             default:

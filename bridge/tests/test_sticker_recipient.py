@@ -115,7 +115,7 @@ async def sending_computer(monkeypatch, harness):
                         await old.stop()
                         assert (await manager._ensure_bridge('Fixture')).bridge is not old
 
-                    yield SimpleNamespace(phone=phone, ask=ask, reconnect=reconnect,
+                    yield SimpleNamespace(phone=phone, ask=ask, origin=server.make_url('/'), reconnect=reconnect,
                                           coordinator=app[mobile_access.INPUT_KEY], scope=scope,
                                           bridge=lambda: manager.states['Fixture'].bridge)
 
@@ -129,7 +129,7 @@ async def sending_computer(monkeypatch, harness):
                         await asyncio.sleep(.025)
 
             await editor_ready()
-            yield SimpleNamespace(tmux=tmux, cockpit=cockpit, launch=launch, editor=editor, editor_ready=editor_ready,
+            yield SimpleNamespace(root=root, tmux=tmux, cockpit=cockpit, launch=launch, editor=editor, editor_ready=editor_ready,
                                   entered=lambda: [json.loads(line) for line in entered.read_text().splitlines()]
                                   if entered.exists() else [])
         finally:
@@ -228,8 +228,8 @@ def test_only_what_the_same_process_can_change_is_left_out(field, value, same):
 
 def test_the_log_says_why_an_answer_was_not_sent_without_its_words(capsys):
     page = COCKPIT.read_text(encoding='utf-8')
-    source = '\n'.join(re.search(rf'^async function {name}\(.*?^}}', page, re.M | re.S)[0]
-                       for name in ('sendPeerSticker', 'deliverPeerSticker'))
+    source = '\n'.join(re.search(rf'^(?:async )?function {name}\(.*?^}}', page, re.M | re.S)[0]
+                       for name in ('validStickerFiles', 'sendPeerSticker', 'deliverPeerSticker'))
     script = source + """
 const traces=[],stickerTrace=(stage,key,result)=>traces.push([stage,key,result]);
 const remoteTextRefusal=()=>'';let current;

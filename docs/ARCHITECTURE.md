@@ -57,7 +57,7 @@ browser が session を選ぶまで pane attach は遅延します。recorder co
 | `GET` / `POST /telemetry/browser-prefs` | ブラウザー設定（My Browser・ego lite profiles）のプロキシ |
 | `GET /telemetry/connections`・`POST /telemetry/connection-efforts` | 接続一覧とモデル別 effort 設定 |
 | `GET /telemetry/peer-snapshot`・`GET` / `POST /telemetry/peer-style`・`GET` / `POST /telemetry/peer-relay/{machine}/{tail}` | ペア接続した別マシンのスナップショット・表示設定・リレー |
-| `GET /telemetry/clipboard/files`・`POST /telemetry/clipboard/attachments`・`POST /telemetry/prompt-attachment` | クリップボード・プロンプト添付ファイル |
+| `GET /telemetry/clipboard/files`・`POST /telemetry/clipboard/attachments`・`POST /telemetry/prompt-attachment`・`POST /telemetry/sticker-reply-file` | クリップボード・プロンプト添付ファイル・ほかの PC の付箋への返信で選んだファイルの読み出し |
 | `GET /telemetry/context-rotation/preview` | Context rotation dry run の引継ぎスナップショット |
 | `GET` / `PUT /telemetry/mobile`・`/telemetry/protected-folders/*` | スマホ設定（`agentstack-mobile`）と保護フォルダー設定 |
 | `GET /voice/status` | loopback の Peer Mail bridge からのみ受け付ける音声導入状態の WebSocket 応答（`X-Orrery-Voice: 1` と `Sec-WebSocket-Protocol` 必須、`allow_head=False`。peer 中継は `GET /telemetry/peer-relay/{machine}/voice/{action}`、`action` は `ws` または `status`） |

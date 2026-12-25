@@ -18186,9 +18186,7 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
   if(waiting(target))return {status:'approval'};
   if(promptBusy||promptFiles.pending||heldPrompt)return {status:'busy'};
   if(typeof text!=='string'||typeof question!=='string'||!question.trim()||/[\r\n]/u.test(question)||
-     !Array.isArray(files)||files.length>5||(!text.trim()&&!files.length)||new Set(files.map(f=>f?.path)).size!==files.length||
-     files.some(f=>typeof f?.path!=='string'||!/^\/[^/\x00-\x1f\x7f-\x9f][^\x00-\x1f\x7f-\x9f]*$/u.test(f.path)||
-       typeof f.sourceVersion!=='string'||!/^-?[0-9]{1,20}(?::[0-9]{1,20}){4}$/.test(f.sourceVersion))||
+     (!text.trim()&&!files?.length)||!validStickerFiles(files)||
      /[\x00-\x08\x0b-\x1f\x7f]/u.test(text)||inspectPrompt(text,vocabulary))return {status:'invalid'};
   const entries=files.map(({path,sourceVersion})=>({path,sourceVersion,name:path.split('/').pop(),kind:'file'}));
   const record={name,mail_instance_id,mail_agent_id,created,vocabulary,draft:text,target,sticker:true};
@@ -18206,6 +18204,11 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
     return {status:'screen-changed-before-key'};
   if(approval)return {status:'approval'};
   return {status:result?.status||'unknown'};
+}
+function validStickerFiles(files){
+  return Array.isArray(files)&&files.length<=5&&new Set(files.map(f=>f?.path)).size===files.length&&
+    files.every(f=>typeof f?.path==='string'&&/^\/[^/\x00-\x1f\x7f-\x9f][^\x00-\x1f\x7f-\x9f]*$/u.test(f.path)&&
+      typeof f.sourceVersion==='string'&&/^-?[0-9]{1,20}(?::[0-9]{1,20}){4}$/.test(f.sourceVersion));
 }
 // Resolve only from the authenticated display. Never substitute a selected tab,
 // a locally forwarded note, or a name-only terminal commit.
@@ -18267,11 +18270,33 @@ async function sendPeerSticker(record,text,files){
   if(status!=='accepted')stickerTrace('peer-reply',record.syncKey,status);
   return status;
 }
+// The Mac app waits 30 seconds for the answer. Files must be there before that, or nothing is sent.
+const PEER_STICKER_FILES_MS=20000,PEER_UPLOAD_CHARS=12*1024*1024;
+async function peerStickerEntries(files,signal){
+  const entries=[];
+  for(const {path,sourceVersion} of files){
+    const name=path.split('/').pop(),size=Number(sourceVersion.split(':')[2]);
+    if(!size)throw Error(name+' is empty.');
+    if(Math.ceil(size/3)*4>PEER_UPLOAD_CHARS)throw Error(name+' exceeds the remote upload size limit (12 MiB).');
+    const response=await fetch('/telemetry/sticker-reply-file',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({path,sourceVersion}),cache:'no-store',signal});
+    if(!response.ok)throw Error(name+' could not be read. Attach it again.');
+    entries.push({file:new File([await response.blob()],name),name,...OrreryPromptAttachments.kindFor({name})});
+  }
+  return entries;
+}
 async function deliverPeerSticker(record,text,files){
-  if(files.length||!text.trim()||remoteTextRefusal(text))return 'invalid';
+  record.refusal='';
+  if((!text.trim()&&!files.length)||remoteTextRefusal(text)||!validStickerFiles(files))return 'invalid';
   if(record.sending)return 'busy';
   if(record.finished)return 'changed';
   record.sending=true;
+  const signal=files.length?AbortSignal.timeout(PEER_STICKER_FILES_MS):null;
+  // Say why the files did not go. The sticker keeps them and the words.
+  const refuse=message=>{
+    if(files.length)record.refusal=signal.aborted?'The files took too long. Nothing was sent.':message;
+    return 'refused';
+  };
   try{
     const original=await record.peerPin;
     if(!original)return 'unavailable';
@@ -18286,7 +18311,9 @@ async function deliverPeerSticker(record,text,files){
       peerStickerRoute(record.peerSender,record.senderId)?.identity===original.identity;
     if(!valid())return 'changed';
     if(current.tab.agent.act_state==='ask')return 'approval';
-    const result=await relayRemotePrompt(current.tab,{draft:text,session:current.session,
+    let entries;
+    try{entries=await peerStickerEntries(files,signal);}catch(error){return refuse(error.message);}
+    const result=await relayRemotePrompt(current.tab,{draft:text,session:current.session,entries,signal,
       referencePrefix:'[Sticker] '+record.question+'\n\n',stickerGuard:valid});
     if(result.ok){
       record.finished=true;
@@ -18294,7 +18321,7 @@ async function deliverPeerSticker(record,text,files){
       return 'accepted';
     }
     if(result.lost||result.drafted){record.finished=true;return 'unknown';}
-    return 'refused';
+    return refuse(result.message);
   }finally{record.sending=false;}
 }
 // A Windows sticker of this computer: show its file in Explorer, or its note in Obsidian.
@@ -18351,11 +18378,12 @@ async function macPeerStickerReply(p){
      (record.displayQuestion??record.question)!==p.question)return {status:'unavailable'};
   const original=await record.peerPin;
   if(!original)return {status:'unavailable'};
-  if(p.pin===undefined)return {status:'ready',pin:original.pin,route:original.pin};
+  // An app or cockpit without this field keeps the paperclip hidden.
+  if(p.pin===undefined)return {status:'ready',pin:original.pin,route:original.pin,attachments:'1'};
   if(p.pin!==original.pin)return {status:'changed'};
   const status=await sendPeerSticker(record,p.text,p.files);
   if(record.finished)forgetSticker(record.requestId);
-  return {status};
+  return {status,...(record.refusal?{reason:record.refusal}:{})};
 }
 const stickerRecords=new Map();
 // Native windows survive reconnects and reloads. Keep the original pin
@@ -18902,7 +18930,7 @@ async function previewRemoteTerminalSession(tab,session,signal,{size=null,page=n
     alternate:size&&!page?pPayload.alternate===true:session.alternate,
     page:page&&pPayload.snapshot?pPayload:null};
 }
-async function uploadRemoteAttachments(tab,entries,session){
+async function uploadRemoteAttachments(tab,entries,session,signal=undefined){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   const paths=[];
   for(const entry of entries){
@@ -18921,7 +18949,7 @@ async function uploadRemoteAttachments(tab,entries,session){
       method:'POST',
       headers:{'Content-Type':'application/json','X-ORRERY-Attachment-Label':encodeURIComponent(label)},
       body:JSON.stringify(body),
-      cache:'no-store',
+      cache:'no-store',signal,
     });
     const payload=await response.json().catch(()=>null);
     if(response.status===413||payload?.error==='payload_too_large')throw new Error(entry.name+' exceeds the remote upload size limit (12 MiB).');
@@ -18939,16 +18967,16 @@ function remoteQueueRequest(base,session,action,text){
   return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json'},
     cache:'no-store',body:JSON.stringify(body)});
 }
-async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null}={}){
+async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null,signal=null}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
   let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null,fallback=null;
   try{
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     if(identity&&(active.mode!=='mobile_input'||active.identity!==identity||!active.epoch||!active.revision||
        !stillValid||allowQueue||(wantsSteer&&active.cap?.steer!==true)))throw Error('Fresh terminal required');
-    if(stickerGuard&&(active.mode!=='mobile_input'||active.signedAgentId==null||entries.length||!stickerGuard()))
+    if(stickerGuard&&(active.mode!=='mobile_input'||active.signedAgentId==null||!stickerGuard()))
       throw new Error('Peer target changed.');
-    const paths=entries.length?await uploadRemoteAttachments(tab,entries,active):[];
+    const paths=entries.length?await uploadRemoteAttachments(tab,entries,active,signal??undefined):[];
     const claude=vocab.program==='claude';
     // Close Claude's @file picker before Enter, including absolute mobile paths.
     const references=paths.map(path=>(claude?'@':'')+path).join('\n')+(claude&&paths.length?' ':'');
@@ -18992,7 +19020,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       await queue();
     }else if(active.mode==='mobile_input'){
       const prepRes=await fetch(base+'/view/terminal/prepare',{
-        method:'POST',headers:jsonHeaders,cache:'no-store',
+        method:'POST',headers:jsonHeaders,cache:'no-store',signal:signal??undefined,
         body:JSON.stringify({epoch:active.epoch,choice:active.choice,revision:active.revision,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
       });
       const prepPayload=await prepRes.json().catch(()=>null);
@@ -19015,6 +19043,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
         throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab,prepPayload)),{code,status:prepRes.status});
       }else{
         reviewedIntent=prepPayload.intent;
+        signal?.throwIfAborted(); // Never commit after the sticker was told that nothing was sent.
         committed=true;
         response=await fetch(base+'/view/terminal/commit',{
           method:'POST',headers:jsonHeaders,cache:'no-store',

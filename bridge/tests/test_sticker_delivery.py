@@ -911,6 +911,7 @@ def test_peer_sticker_reply_pins_and_refusals(instance):
 
     code = "\n".join([
         part("function peerStickerTarget(", "async function openPeerStickerReader("),
+        part("function validStickerFiles(", "// Resolve only from the authenticated display."),
         part("function peerStickerRoute(", "const stickerMaskOff="),
         part("async function acquireRemoteTerminalSession(", "async function uploadRemoteAttachments("),
         part("async function relayRemotePrompt(", "async function sendRemoteTabPrompt("),

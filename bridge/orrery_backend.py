@@ -5726,15 +5726,12 @@ def attachment_source_version(info):
     return f'{info.st_dev}:{info.st_ino}:{info.st_size}:{seconds}:{nanos}'
 
 
-def stage_prompt_attachment_path(workspace, source, *, label=None, source_version=None):
-    """Copy a selected regular file within the desktop upload limit."""
-    from mobile_attachment_store import store, valid_extension
+def read_attachment_source(source, source_version=None):
+    """Read a selected regular file, or return None above the desktop upload limit."""
     from mobile_file import MAX_FILE_BYTES
-    from mobile_image import save_image_bytes
 
-    path = Path(source)
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        fd = os.open(source, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         with os.fdopen(fd, 'rb') as stream:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode):
@@ -5752,13 +5749,52 @@ def stage_prompt_attachment_path(workspace, source, *, label=None, source_versio
                 raise ValueError('attachment_source_unreadable')
     except OSError as error:
         raise ValueError('attachment_source_unreadable') from error
-    if len(raw) > MAX_FILE_BYTES:
+    return raw if len(raw) <= MAX_FILE_BYTES else None
+
+
+def stage_prompt_attachment_path(workspace, source, *, label=None, source_version=None):
+    """Copy a selected regular file within the desktop upload limit."""
+    from mobile_attachment_store import store, valid_extension
+    from mobile_image import save_image_bytes
+
+    path = Path(source)
+    raw = read_attachment_source(path, source_version)
+    if raw is None:
         return None
     extension = path.suffix.lower().lstrip('.')
     if extension in {'jpg', 'jpeg', 'png', 'webp'}:
         return save_image_bytes(workspace, raw, label=label or path.name)
     return store(workspace, 'file', extension if valid_extension('file', extension) else '',
                  raw, label=label or path.name)
+
+
+def valid_attachment_source(source):
+    return (isinstance(source, str) and len(source) <= 4096 and source.startswith('/')
+            and re.search(r'[\x00-\x1f\x7f-\x9f]', source) is None and '..' not in Path(source).parts)
+
+
+ATTACHMENT_SOURCE_VERSION = re.compile(r'-?[0-9]{1,20}(?::[0-9]{1,20}){4}')
+
+
+async def serve_sticker_reply_file(request: web.Request) -> web.Response:
+    """The bytes of a file chosen on a sticker, for the page to send to another computer."""
+    def refuse(error, status):
+        return web.json_response({'ok': False, 'error': error}, status=status, headers={'Cache-Control': 'no-store'})
+
+    try:
+        data = json.loads(await request.content.read(16385)) if (request.content_length or 16385) <= 16384 else None
+    except ValueError:
+        data = None
+    if (not isinstance(data, dict) or set(data) != {'path', 'sourceVersion'}
+            or not valid_attachment_source(data['path']) or not isinstance(data['sourceVersion'], str)
+            or not ATTACHMENT_SOURCE_VERSION.fullmatch(data['sourceVersion'])):
+        return refuse('attachment_source_invalid', 400)
+    try:
+        raw = await asyncio.to_thread(read_attachment_source, data['path'], data['sourceVersion'])
+    except ValueError as error:
+        return refuse(str(error), 422)
+    return web.Response(body=raw, content_type='application/octet-stream',
+                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
 
 
 async def serve_prompt_attachment(request: web.Request) -> web.Response:
@@ -5788,7 +5824,7 @@ async def serve_prompt_attachment(request: web.Request) -> web.Response:
     source = data.get('sourcePath')
     if kind == 'path' and 'sourceVersion' in data:
         version = data['sourceVersion']
-        if not isinstance(version, str) or not re.fullmatch(r'-?[0-9]{1,20}(?::[0-9]{1,20}){4}', version):
+        if not isinstance(version, str) or not ATTACHMENT_SOURCE_VERSION.fullmatch(version):
             return reject('attachment_source_invalid', 400)
         expected.add('sourceVersion')
     label = data.get('label')
@@ -5802,9 +5838,7 @@ async def serve_prompt_attachment(request: web.Request) -> web.Response:
             or not isinstance(instance, str) or not re.fullmatch(r'[a-f0-9]{32}', instance)
             or 'label' in data and (not isinstance(label, str) or len(label) > 256)):
         return reject('invalid_attachment_target', 400)
-    if kind == 'path' and (not isinstance(source, str) or len(source) > 4096
-                           or not source.startswith('/') or re.search(r'[\x00-\x1f\x7f-\x9f]', source)
-                           or '..' in Path(source).parts):
+    if kind == 'path' and not valid_attachment_source(source):
         return reject('attachment_source_invalid', 400)
 
     state = composer_pane_state(request.app, name, pane)
@@ -7984,6 +8018,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/telemetry/static/{name}", proxy_telemetry_static)
     app.router.add_get("/telemetry/skills", serve_skills)
     app.router.add_post("/telemetry/prompt-attachment", serve_prompt_attachment)
+    app.router.add_post("/telemetry/sticker-reply-file", serve_sticker_reply_file)
     app.router.add_post("/telemetry/prompt-routing-failure", log_unrouted_prompt)
     app.router.add_get("/telemetry/clipboard/files", serve_clipboard_files)
     app.router.add_post("/telemetry/clipboard/attachments", serve_clipboard_attachments)

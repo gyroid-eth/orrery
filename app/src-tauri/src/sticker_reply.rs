@@ -33,6 +33,26 @@ fn from_editor(socket: &UnixStream, editor: &Path) -> bool {
     len > 0 && buf[..len as usize] == *editor.as_os_str().as_encoded_bytes()
 }
 
+/// Up to five files that a person chose on the sticker.
+fn valid_files(files: &Value) -> bool {
+    files.as_array().is_some_and(|files| {
+        files.len() <= 5
+            && files.iter().all(|f| {
+                f.as_object().is_some_and(|o| o.len() == 2)
+                    && f["sourceVersion"].as_str().is_some_and(|s| {
+                        s.len() <= 120
+                            && s.split(':').count() == 5
+                            && s.split(':').all(|n| n.parse::<i128>().is_ok())
+                    })
+                    && f["path"].as_str().is_some_and(|p| {
+                        p.starts_with('/')
+                            && !p.starts_with("//")
+                            && !p.chars().any(char::is_control)
+                    })
+            })
+    })
+}
+
 fn request(bytes: &[u8]) -> Option<(String, Value)> {
     let mut v: Value = serde_json::from_slice(bytes).ok()?;
     let nonce = v.as_object_mut()?.remove("nonce")?.as_str()?.to_owned();
@@ -77,7 +97,7 @@ fn request(bytes: &[u8]) -> Option<(String, Value)> {
         }
         let size = v.as_object()?.len();
         if size != 3 && (size != 6 || v.get("pin")?.as_str()?.is_empty()
-            || v.get("text")?.as_str()?.len() > 32768 || !v.get("files")?.as_array()?.is_empty())
+            || v.get("text")?.as_str()?.len() > 32768 || !valid_files(v.get("files")?))
         {
             return None;
         }
@@ -94,22 +114,7 @@ fn request(bytes: &[u8]) -> Option<(String, Value)> {
         {
             return None;
         }
-        let files = v.get("files")?.as_array()?;
-        if files.len() > 5
-            || !files.iter().all(|f| {
-                f.as_object().is_some_and(|o| o.len() == 2)
-                    && f["sourceVersion"].as_str().is_some_and(|s| {
-                        s.len() <= 120
-                            && s.split(':').count() == 5
-                            && s.split(':').all(|n| n.parse::<i128>().is_ok())
-                    })
-                    && f["path"].as_str().is_some_and(|p| {
-                        p.starts_with('/')
-                            && !p.starts_with("//")
-                            && !p.chars().any(char::is_control)
-                    })
-            })
-        {
+        if !valid_files(v.get("files")?) {
             return None;
         }
     }
@@ -364,6 +369,11 @@ mod tests {
         peer["files"] = serde_json::json!([]);
         assert!(valid(&peer));
         peer["files"] = serde_json::json!(["sample"]);
+        assert!(!valid(&peer));
+        let file = serde_json::json!({"path":"/tmp/a b","sourceVersion":"1:2:3:4:5"});
+        peer["files"] = serde_json::json!([file]);
+        assert!(valid(&peer));
+        peer["files"] = serde_json::json!(vec![file; 6]);
         assert!(!valid(&peer));
         let mut note = serde_json::json!({"nonce":data["nonce"],"note":"/vault/会議 メモ.md","open":false});
         assert!(valid(&note));
