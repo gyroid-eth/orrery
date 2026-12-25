@@ -3450,6 +3450,9 @@ function ensureTelemetryCore(){
       await loadTelemetryScript(src);
     }
     if(!telemetryCoreAvailable())throw new Error('OrreryNetworkCore unavailable');
+    // Telemetry can start after this page: ask again for its stylesheet if the page could not load it.
+    const style=document.querySelector('link[href="/telemetry/static/network_graph.css"]');
+    if(style&&!style.sheet?.cssRules.length)style.replaceWith(style.cloneNode());
     telemetryCoreState='ready';
     if(typeof document!=='undefined'&&typeof CustomEvent==='function'){
       document.dispatchEvent(new CustomEvent('oc:telemetry-core-ready'));
