@@ -333,6 +333,61 @@ def test_native_queue_receipt_stays_queued_until_consumed(cockpit, tmp_path, mon
                   + json.dumps(text) + ")")
 
 
+def full_reader(cockpit):
+    """A Reader with all the rows it can hold: 760 from before a model switch and 40 of this session."""
+    js, wait, _client = prepare(cockpit, 'claude')
+    js("""conversationView.close();window.reads=0;window.file='a'.repeat(24);window.queue=[];
+      window.row=(id,text)=>({id,kind:'text',role:'assistant',text,ts:new Date(clock-60000).toISOString()});
+      window.past=Array.from({length:760},(_,i)=>row('past.1.'+i+':0','Generated earlier paragraph '+i));
+      window.rows=Array.from({length:40},(_,i)=>row(1000+i+':0','Generated paragraph '+i));
+      window.receipt=(id,kind)=>queue.push({id:id+':0',kind,role:'user',text:receipts[0].text,ts:new Date(clock+id).toISOString()});
+      window.states=()=>[...reader.querySelectorAll('.conversation-submission')].map(row=>row.dataset.state).join();
+      OrreryConversationSource.Source.prototype.read=async(name,{after})=>{
+        if(after&&!after.startsWith(file))throw Object.assign(new Error('changed'),{code:'history_changed'});
+        return {mode:'cursor',provider:'claude',binding_id:'c'.repeat(24),events:reads++?rows:[...past,...rows],queue_events:queue,
+          after:file+':'+(rows.length+queue.length)+':0:0',has_older:false}};
+      conversationView.open()""")
+    wait("reader.textContent.includes('Generated paragraph 39')")
+    return js, wait
+
+
+def pause_and_resume(js, wait, page):
+    """Further up, a page with one more row pauses updates. Latest resumes them 61 seconds later."""
+    js("""{const view=reader.querySelector('.conversation-scroll');view.dispatchEvent(new WheelEvent('wheel'));
+      view.scrollTop=110;view.dispatchEvent(new Event('scroll'))}""" + page + ";rows.push(row('2000:0','Generated progress'));conversationView.refresh()")
+    wait("reader.querySelector('.conversation-latest').title.includes('resume')")
+    assert not js("reader.textContent.includes('Generated progress')")
+    js("clock+=61000;reader.querySelector('.conversation-latest').click()")
+    wait("reader.textContent.includes('Generated progress')")
+
+
+@pytest.mark.parametrize('kind,state', [('queue_enqueue', 'queued'), ('queue_withdraw', 'withdrawn')])
+def test_a_queue_receipt_in_the_page_that_pauses_updates_counts_after_the_resume(cockpit, kind, state):
+    js, wait = full_reader(cockpit)
+    js("promptInput.value='Generated prompt for a busy agent';sendPrompt()")
+    wait("states()==='awaiting'")
+    if kind == 'queue_withdraw':
+        js("receipt(1040,'queue_enqueue');conversationView.refresh()")
+        wait("states()==='queued'")
+    pause_and_resume(js, wait, "receipt(1041,'" + kind + "')")
+    assert js('states()') == state
+
+
+@pytest.mark.parametrize('shift', [0, 42])
+def test_a_rewritten_history_that_pauses_updates_counts_no_queue_receipt_twice(cockpit, shift):
+    js, wait = full_reader(cockpit)
+    for count in (1, 2):
+        js("promptInput.value='Generated prompt sent twice';sendPrompt()")
+        wait(f'receipts.length==={count}&&!promptBusy')
+        js('clock+=1000')
+    js("receipt(1040,'queue_enqueue');receipt(1041,'queue_enqueue');receipt(1042,'queue_withdraw');conversationView.refresh()")
+    wait("states()==='withdrawn,queued'")
+    # The same session is now in another file, so its page holds the receipts again.
+    pause_and_resume(js, wait, "{const move=event=>({...event,id:parseInt(event.id)+" + str(shift) + """+':0'});
+      file='b'.repeat(24);rows=rows.map(move);queue=queue.map(move)}""")
+    assert js('states()') == 'withdrawn,queued'
+
+
 @pytest.mark.parametrize('combined',['none','notice-first','prompt-first','reference','quoted'])
 def test_consumed_native_record_reconciles_submission_in_real_view(cockpit, tmp_path, monkeypatch, combined):
     js, wait, _client = prepare(cockpit, 'claude')
