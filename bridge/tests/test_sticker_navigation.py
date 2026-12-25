@@ -485,3 +485,31 @@ def test_a_folded_stack_is_dragged_or_opened_from_anywhere_on_it(cockpit):
     assert js("folded()") is True and drag(icon, (20, 10), (60, 30)) == [60, 30]
     drag(icon)
     assert js("folded()") is True
+
+
+def test_human_wait_sticker_hides_ok_and_fills_row(cockpit):
+    js, *_ = cockpit
+    js("document.body.innerHTML='<div id=sticker-root></div>'")
+    js("document.head.insertAdjacentHTML('beforeend','<style>'+%s+'</style>')"
+       % json.dumps((BRIDGE.parent / "app/sticker-win/stickers.css").read_text(encoding="utf-8")))
+    js((BRIDGE.parent / "app/sticker-win/stickers.js").read_text(encoding="utf-8"))
+    js("""OrreryStickers.render({oneList:true,items:[
+        {id:'s00000000000000000000000000000001',agent:'Sample',text:'Approval pending in terminal.',replyReady:true,
+         sync:{key:{origin_instance:'lab',sender_id:1,request_id:'hw-0123456789abcdef'},revision:1}},
+        {id:'r2:0',agent:'Sample',text:'Forwarded wait.',forwardedFrom:'Sample@Lab',verifiedPeer:true,replyReady:true,
+         sync:{key:{origin_instance:'lab',sender_id:1,request_id:'hw-fedcba9876543210'},revision:2}},
+        {id:'s00000000000000000000000000000003',agent:'Sample',text:'Normal question?',replyReady:true,
+         sync:{key:{origin_instance:'lab',sender_id:1,request_id:'req-1'},revision:3}}
+      ]});""")
+    result = js("""(()=>{
+      const card=id=>document.querySelector('.sticker-card[data-id="'+id+'"]');
+      return ['s00000000000000000000000000000001','r2:0','s00000000000000000000000000000003'].map(id=>{
+        const c=card(id), ok=c.querySelector('.sticker-ok-btn'), box=c.querySelector('.sticker-reply-box');
+        return {id,hasOk:Boolean(ok),marginLeft:getComputedStyle(box).marginLeft};
+      });
+    })()""")
+    assert result == [
+        {"id": "s00000000000000000000000000000001", "hasOk": False, "marginLeft": "0px"},
+        {"id": "r2:0", "hasOk": False, "marginLeft": "0px"},
+        {"id": "s00000000000000000000000000000003", "hasOk": True, "marginLeft": "56px"},
+    ]

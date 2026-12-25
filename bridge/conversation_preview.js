@@ -592,7 +592,7 @@
         }else if((ref.note||data.media||data.media_ref)&&['pdf','video'].includes(data.kind)){
           const mediaToken=data.media||data.media_ref;
           const mediaRef=mediaToken?{media:mediaToken}:{...ref.note,wiki:ref.note.wiki!==false};
-          const media=await source.documentMedia(mediaRef,{signal:request.signal,metadata:true});
+          const media=saved?.media||await source.documentMedia(mediaRef,{signal:request.signal,metadata:true});
           if(token!==generation)return;
           if(media.mime!==data.mime)throw new Error('Unsupported preview response.');
           const pdf=data.kind==='pdf',name=data.label||ref.label;
@@ -623,7 +623,8 @@
           if(!ref||!/^[A-Za-z0-9_-]{32}$/.test(ref.id)||typeof ref.label!=='string')continue;
           // Desktop only opens agent show_files PDFs that carry pdf_location (trial #853);
           // keep user-role attachments (including parent prompts) and phone chips unaffected.
-          if(ref.kind==='file'&&/\.pdf$/i.test(ref.label)&&!ref.pdf_location&&event.role!=='user')continue;
+          // Another computer answers as it does its phone, which opens these PDFs.
+          if(ref.kind==='file'&&/\.pdf$/i.test(ref.label)&&!ref.pdf_location&&!ref.remote&&event.role!=='user')continue;
           if(event.input_images===true&&ref.input_image===true&&article.classList.contains('conversation-human'))continue;
           remember(ref);
           const chip=button('conversation-file',ref.kind==='image'?'▧ ':'▤ ',()=>open(ref));

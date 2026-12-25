@@ -26,7 +26,6 @@ Conversations of Codex CLI sessions launched by ORRERY cannot currently be opene
 - Use inbox, messaging, acknowledgement, file reservations, and sanitized runtime status through a session-bound MCP proxy
 - During an active turn, notify the agent of the pending-mail count as additional context after `PostToolUse`
 - For a `waiting` / `dormant` root task, detect an ORRERY Mail signal and perform a bounded cold wake with `codex exec resume`
-| Root task left open in the Codex app | The app holds the conversation, so it cannot be woken from outside and stays at `mail delayed`. Your next message there tells the agent how many messages are unread. To keep it from reading them, say so in that message |
 - Pass a sanitized snapshot to the dashboard provider and display Codex App runtime state plus an `open` action
 
 The Bridge accepts only sessions that match real transcripts with a `Codex Desktop` originator. Codex CLI transcripts, rows without transcripts, and hook payloads from other surfaces are deliberately ignored.
@@ -202,6 +201,7 @@ Delivery paths differ between an active turn and a stopped task.
 | --- | --- |
 | `working` | Do not start cold wake; mark it `pending` and report the count after the next `PostToolUse` |
 | root `waiting / dormant` | After two seconds of coalescing, acquire a delivery lease and run `codex exec resume` |
+| Root task left open in the Codex app | The app holds the conversation, so it cannot be woken from outside and stays at `mail delayed`. Your next message there tells the agent how many messages are unread. To keep it from reading them, say so in that message |
 | subagent | Do not cold-wake; report `subagent_cold_wake_unsupported`. Address durable work to the root task |
 | `blocked` | Do not retry automatically; repair the cause and explicitly requeue |
 

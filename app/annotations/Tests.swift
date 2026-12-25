@@ -466,6 +466,24 @@ struct Tests {
         try check(empty.ok.frame.maxX < empty.attach.frame.minX && empty.send.frame.maxX <= empty.bounds.width, "OK overlaps the field")
 
         submissions = []
+        let localWait = Note(id:"hw-0123456789abcdef",text:"Waiting",x:nil,y:nil)
+        let remoteWait = Note(id:"peer-display",text:"Waiting",x:nil,y:nil,forwardedFrom:"Agent@lab",
+                              sync:StickerSync(key:.init(origin_instance:"lab",sender_id:1,request_id:"hw-fedcba9876543210"),revision:1))
+        let normal = Note(id:"req-1",text:"Question",x:nil,y:nil)
+        let shortId = Note(id:"hw-short",text:"Question",x:nil,y:nil)
+        let upperId = Note(id:"hw-0123456789ABCDEF",text:"Question",x:nil,y:nil)
+        let face = StickerIdentity(agent:"Agent",provider:nil,assets:(portraits:[],marks:nil,photo:false),inferProvider:false)
+        try check(StickerCard(note:localWait,width:366,face:face,agent:"Agent").humanWait, "local hw sticker must suppress OK")
+        try check(StickerCard(note:remoteWait,width:366,face:face,agent:"Agent").humanWait, "remote hw sticker must suppress OK")
+        try check(!StickerCard(note:normal,width:366,face:face,agent:"Agent").humanWait &&
+                  !StickerCard(note:shortId,width:366,face:face,agent:"Agent").humanWait &&
+                  !StickerCard(note:upperId,width:366,face:face,agent:"Agent").humanWait, "only exact hw id suppresses OK")
+        let waitEditor = StickerReply(frame:NSRect(x:0,y:0,width:366,height:160),channel:replies,question:"Waiting",noOK:true)
+        waitEditor.ok.invoke?()
+        try check(waitEditor.ok.isHidden && !waitEditor.ok.isEnabled && submissions.isEmpty && waitEditor.attach.frame.minX < 10,
+                  "human-wait editor must hide OK and fill its space")
+
+        submissions = []
         let room = NSRect(x:0,y:0,width:366,height:52)
         let one = StickerReply(frame:room,channel:replies,question:"Question",pick:StickerPick("Pick one: Merge | Wait"))
         try check(one.ok.isHidden && one.choices.map(\.word) == ["Merge","Wait"] && one.also.isHidden &&

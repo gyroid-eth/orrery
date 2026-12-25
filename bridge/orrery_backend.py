@@ -950,7 +950,9 @@ def _record_when_listening(app):
         bridge = app.get(STICKER_BRIDGE_KEY)
         if bridge is not None:
             bridge.remove_stale_descriptor()
-        cockpit_service.write_service_record()
+        # Without a .git of its own, Git answers for a checkout around this folder.
+        own = (REPO_ROOT / ".git").exists()
+        cockpit_service.write_service_record(commit=BACKEND_COMMIT if own else "")
 
     return announce
 
@@ -3606,17 +3608,21 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
     try:
         payload=await request.json()
         mobile=request.query.getall('mobile',[])
-        if (set(request.query)-{'mobile'} or mobile not in ([],['1']) or not isinstance(payload,dict)
-                or set(payload)!=({'name','path'} if mobile else {'path'})):
+        if (set(request.query)-{'mobile'} or mobile not in ([],['1']) or not isinstance(payload,dict)):
             raise PreviewUnavailable('invalid_query')
         store=request.app.get(CONVERSATION_REFERENCES_KEY)
         options={'store':store} if store is not None else {}
         if mobile:
-            name=payload['name']
-            if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',name):
+            if set(payload)=={'name','path'}:
+                name=payload['name']
+                if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',name):
+                    raise PreviewUnavailable('invalid_query')
+                options['row']=await phone_document_row(request,name)
+            elif set(payload)!={'path'}:
                 raise PreviewUnavailable('invalid_query')
-            options['row']=await phone_document_row(request,name)
             options['mobile']=True
+        elif set(payload)!={'path'}:
+            raise PreviewUnavailable('invalid_query')
         result=await asyncio.to_thread(clicked_path,payload['path'],**options)
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:

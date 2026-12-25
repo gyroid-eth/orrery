@@ -42,6 +42,7 @@ class FakeTelemetry:
         self.peer_reply = (200, {"ok": True})
         self.peer_close_requests = []
         self.pressure_overrides = {}
+        self.commits = {}
         self.prefs = {}
         self.prefs_revision = 0
 
@@ -97,6 +98,8 @@ class FakeTelemetry:
         if pressure is None:
             return {"ok": False}, 503
         result["pressure"] = pressure
+        if machine in self.commits:
+            result["commits"] = self.commits[machine]
         return result, 200
 
 
@@ -521,6 +524,55 @@ def test_peer_sections_and_close_are_scoped_to_the_machine(cockpit):
     assert telemetry.peer_close_requests == [{"id": "fixture-browser-1"}] * 2
     assert page.js(f"Boolean(document.querySelector({json.dumps(local_close)}))")
     assert not page.js(f"Boolean(document.querySelector({json.dumps(PEER_CLOSE)}))")
+
+
+def test_a_different_version_is_marked_only_when_both_sides_report_it(cockpit):
+    telemetry, page, url = cockpit
+    telemetry.peers = True
+    old, new = "a1" * 20, "b2" * 20
+    here = {"telemetry": new, "cockpit": old}
+    telemetry.commits = {"local": here, "peer": {"telemetry": old, "cockpit": old}}
+    open_resources(page, url)
+    page.wait(f"document.querySelector({json.dumps(PEER_CLOSE)})", timeout=45)
+    notes = """(() => Object.fromEntries([...document.querySelectorAll('[data-resource-machine]')].map(section =>
+      [section.dataset.resourceMachine, [...section.querySelectorAll('h2 span')].map(note => [note.textContent, note.title])])))()"""
+
+    def peer_shows(expected, local=()):
+        page.js("document.dispatchEvent(new Event('visibilitychange'))")  # read again now
+        expected = {"": list(local), "fixture-peer": expected, "fixture-unavailable": [["Unavailable", ""]]}
+        page.wait(f"JSON.stringify({notes}) === JSON.stringify({json.dumps(expected)})", timeout=45)
+
+    def marked(there):
+        return ["Different version", f"Fixture Cedar · Telemetry b2b2b2b · Cockpit a1a1a1a\nFixture Pine · {there}"]
+
+    peer_shows([marked("Telemetry a1a1a1a · Cockpit a1a1a1a")])
+    telemetry.commits["peer"] = {"telemetry": new, "cockpit": new}
+    peer_shows([marked("Telemetry b2b2b2b · Cockpit b2b2b2b")])
+    # Only what both report is compared.
+    telemetry.commits["peer"] = {"telemetry": old}
+    peer_shows([marked("Telemetry a1a1a1a")])
+    for local, peer in ((here, here), (here, {"telemetry": new}), (here, None), (None, here),
+                        ({"telemetry": new}, {"cockpit": old})):
+        telemetry.commits = {name: value for name, value in (("local", local), ("peer", peer)) if value}
+        peer_shows([])
+        telemetry.commits = {"local": here, "peer": {"cockpit": new}}
+        peer_shows([marked("Cockpit b2b2b2b")])
+    # A machine that cannot be read is not called different.
+    telemetry.pressure_overrides = {"local": None}
+    peer_shows([], local=[["Unavailable", ""]])
+    # Next to Saturated, which stays at the right edge.
+    telemetry.pressure_overrides = {}
+    telemetry.peer_saturated = True
+    peer_shows([marked("Cockpit b2b2b2b"), ["Saturated", "load_per_core"]])
+    boxes = page.js(f"""(() => {{
+      const heading = document.querySelector({json.dumps(PEER + ' h2')});
+      const [name, version, saturated] = [...heading.children].map(item => item.getBoundingClientRect());
+      return {{ name: name.right, version: [version.left, version.right], saturated: saturated.left,
+               edge: heading.getBoundingClientRect().right - saturated.right }};
+    }})()""")
+    assert boxes["name"] < boxes["version"][0]
+    assert boxes["version"][1] + 8 == pytest.approx(boxes["saturated"], abs=1)
+    assert boxes["edge"] == pytest.approx(16, abs=1)
 
 
 def test_cpu_scale_matches_header_and_popover(cockpit):

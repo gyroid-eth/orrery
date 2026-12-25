@@ -103,10 +103,11 @@ def recorded_result(name, call_id, ts, *, failed):
     return event
 
 
-def blocks_text(content, *, block_limit=MAX_TEXT):
+def blocks_text(content):
     if isinstance(content,str):return content
     if not isinstance(content,list):return ''
-    return '\n'.join(b['text'][:block_limit] for b in content[:MAX_BLOCKS] if isinstance(b,dict)
+    # One character over the limit tells the caller that the text was cut, so no part is dropped before that.
+    return '\n'.join(b['text'][:MAX_TEXT+1] for b in content if isinstance(b,dict)
         and b.get('type')=='text' and isinstance(b.get('text'),str))[:MAX_TEXT+1]
 
 
@@ -390,7 +391,7 @@ def normalize(item,p,sid):
             item=dict(item,origin=queued['origin'],timestamp=queued.get('timestamp') or item.get('timestamp'))
         if role not in {'user','assistant'} or not isinstance(message,dict) or message.get('role')!=role:return []
         content=message.get('content');ts=str(item.get('timestamp') or '')[:128]
-        summary=blocks_text(content,block_limit=MAX_TEXT+1) if role=='user' and isinstance(content,list) else None
+        summary=blocks_text(content) if role=='user' and isinstance(content,list) else None
         if summary is not None and is_claude_summary(summary,item):
             add(0,claude_text(summary,role,ts,item));return out
         if isinstance(content,str):add(0,claude_text(content,role,ts,item,queued=queued is not None))

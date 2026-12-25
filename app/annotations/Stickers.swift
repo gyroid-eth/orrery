@@ -654,7 +654,7 @@ final class StickerStack: NSObject {
     private func installEditor(_ id:String, _ model:StickerCard) {
         if model.reply == nil, (!model.forwarded || model.peerEditor), let replies = channels[id], let view = cards[id]?.contentView {
             let frame = NSRect(x:18,y:model.replyY,width:width-36,height:StickerReply.minimum)
-            let editor = StickerReply(frame:frame,channel:replies,question:model.question.string,pick:model.choices)
+            let editor = StickerReply(frame:frame,channel:replies,question:model.question.string,pick:model.choices,noOK:model.humanWait)
             editor.persistLock = { [weak self] locked in self?.setLock(id,locked) ?? false }
             if pending.contains(where:{ $0.note.id == id && $0.unconfirmed == true }) {
                 editor.unconfirmed()

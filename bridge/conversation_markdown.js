@@ -195,7 +195,7 @@
       }
       const link=el('a');link.href='#';link.dataset.localPath=result.path;
       link.title='Open local path';
-      if(label)link.append(...node.childNodes);
+      if(label){if(node.hasAttribute('data-demo-path'))link.dataset.demoPath='';link.append(...node.childNodes);}
       else{link.dataset.demoPath='';link.textContent=result.shown;}
       const remainder=document.createDocumentFragment();
       renderText(label?'':text.slice(result.shown.length),remainder);
@@ -479,15 +479,17 @@
     const item=ITEM.exec(line);if(item&&line.slice(item[0].length).trim()&&(/^[-+*]$/.test(item[2])||/^1[.)]$/.test(item[2])))return true;
     return isDelimiter(cells(line),next===undefined||next.length>LONG_LINE?null:cells(next));
   }
+  const copyTimers=new WeakMap();
+  // The button says Copied for a moment; the motion layer animates that text.
+  async function copyWith(button,text){
+    clearTimeout(copyTimers.get(button));
+    try{await navigator.clipboard.writeText(text);button.textContent='Copied';}
+    catch(_){button.textContent='Copy unavailable';}
+    copyTimers.set(button,setTimeout(()=>{button.textContent='Copy';},1800));
+  }
   function copyButton(text){
     const button=el('button','cockpit-control conversation-code-copy');button.type='button';button.textContent='Copy';button.setAttribute('aria-label','Copy code');
-    let timer=0;
-    button.addEventListener('click',async event=>{
-      event.stopPropagation();clearTimeout(timer);
-      try{await navigator.clipboard.writeText(text);button.textContent='Copied';}
-      catch(_){button.textContent='Copy unavailable';}
-      timer=setTimeout(()=>{button.textContent='Copy';},1800);
-    });
+    button.addEventListener('click',event=>{event.stopPropagation();copyWith(button,text);});
     button.addEventListener('keydown',event=>event.stopPropagation());return button;
   }
   function codeBlock(text,cls='markdown-code',controls=false,language='',copyText=text){
@@ -772,5 +774,5 @@
     blocks(options.obsidian?stripObsidianComments(body):body,host,0,false,options);
     return host;
   }
-  root.OrreryConversationMarkdown=Object.freeze({parse,render,renderDocument,renderText,observePaths,renderCommand,submissionText,commandRecord});
+  root.OrreryConversationMarkdown=Object.freeze({parse,render,renderDocument,renderText,observePaths,renderCommand,submissionText,commandRecord,copyWith});
 })(typeof window==='undefined'?globalThis:window);

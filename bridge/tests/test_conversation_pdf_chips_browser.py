@@ -122,3 +122,27 @@ def test_desktop_pdf_chips_match_event_role(cockpit, tmp_path):
     assert not any('report.pdf' in c for c in agent_chips), agent_chips
     assert any('notes.md' in c for c in agent_chips), agent_chips
     assert any('viewer.pdf' in c for c in agent_853_chips), agent_853_chips
+
+
+def test_a_pdf_that_another_computers_agent_showed_opens(cockpit):
+    js, wait, _, _, enable = cockpit
+    stable_roster(js)
+    enable(count=1)
+    js("""localStorage.removeItem('oc-term-default-view');
+      const real=window.fetch;window.reads=[];
+      window.fetch=async(url,options)=>{
+        const start='/telemetry/peer-relay/peer-fixture/view/conversation';
+        if(!String(url).startsWith(start))return real(url,options);
+        const [path,query]=url.slice(start.length).split('?');reads.push([options?.method||'GET',path]);
+        if(path==='/preview')return Response.json({ok:true,kind:'pdf',mime:'application/pdf',label:'report.pdf',media_ref:'4'.repeat(32)});
+        if(path==='/document-media')return new Response(null,{headers:{'Content-Type':'application/pdf'}});
+        return Response.json({ok:true,after:'1',before:null,has_older:false,events:[
+          {id:'1',kind:'tool',role:'assistant',text:'mcp__orrery_mail__show_files',shown:true,
+           files:[{label:'report.pdf',kind:'file',ref:'3'.repeat(32)},{label:'gone.pdf',kind:'file'}]}]});
+      };
+      OC.peer.openRemoteAgentTab({name:'RemoteFixture',program:'codex',history_binding:'bound'},{slug:'peer-fixture',name:'Peer Fixture'});""")
+    wait("document.querySelector('[data-event-id=\"1\"] .conversation-file')!==null")
+    assert js("[...document.querySelectorAll('[data-event-id=\"1\"] .conversation-file')].map(e=>e.lastChild.textContent)") == ['report.pdf']
+    js("document.querySelector('[data-event-id=\"1\"] .conversation-file').click()")
+    wait("document.querySelector('.conversation-preview iframe.conversation-markdown-pdf')?.src.endsWith('/document-media?name=RemoteFixture&ref='+'4'.repeat(32))")
+    assert js("reads.filter(([,path])=>path)") == [['GET', '/preview'], ['HEAD', '/document-media']]

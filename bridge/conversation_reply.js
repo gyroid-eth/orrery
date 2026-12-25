@@ -4,8 +4,8 @@
   function parse(text){
     if(typeof text!=='string'||!text.startsWith('Reference: '))return null;
     const lines=text.replace(/\r\n?/g,'\n').split('\n');
-    // Mobile sends one line and escapes the quoted selection as a JSON string.
-    const oneLine=lines.length===1&&/^Reference: (.+?) \| Recorded message: (\S+) \| Quote: ("(?:[^"\\\x00-\x1f]|\\.)*") \| Reply: (.*)$/.exec(lines[0]);
+    // Mobile sends a single-line header with a JSON-escaped quote; its reply may contain newlines.
+    const oneLine=/^Reference: (.+?) \| Recorded message: (\S+) \| Quote: ("(?:[^"\\\x00-\x1f]|\\.)*") \| Reply:(?: (.*))?$/.exec(lines[0]);
     const fields=(oneLine?oneLine[1]:lines[0].slice(11)).split(' · '),[agent,role,ts]=fields;
     const id=oneLine?oneLine[2]:/^Recorded message: (\S+)$/.exec(lines[1]||'')?.[1];
     if(!id||!agent||agent.trim()!==agent||!/^\S+$/.test(role||'')||fields.length<2||fields.length>3)return null;
@@ -13,7 +13,7 @@
     let quote,reply;
     if(oneLine){
       try{quote=JSON.parse(oneLine[3]);}catch(_){return null;}
-      reply=oneLine[4];
+      reply=[oneLine[4]??'',...lines.slice(1)].join('\n');
     }else{
       let end=2;
       while(lines[end]?.startsWith('> '))end++;

@@ -26,5 +26,13 @@
     return result;
   }
 
-  root.OrreryDocumentQuote=Object.freeze({formatQuote});
+  // Reads a sent quote back for its bubble. quoteField leaves no bar in a field, so the first marker starts the reply.
+  function parseQuote(text){
+    const match=/^Reference: [^|\n]+? · document \| File: ("[^|]+")(?: \| Heading: "[^|]+")? \| Quote: ("[^|]+")(?: \(shortened\))? \| Reply:(?: ([^]*)|(\r?\n[^]*))?$/.exec(text);
+    const reply=match?.[3]??match?.[4]??'';
+    if(!reply.trim())return null;
+    try{return {path:JSON.parse(match[1]),quote:JSON.parse(match[2]),reply};}catch(_){return null;}
+  }
+
+  root.OrreryDocumentQuote=Object.freeze({formatQuote,parseQuote});
 })(typeof window==='undefined'?globalThis:window);

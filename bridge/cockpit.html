@@ -18476,6 +18476,7 @@ const STICKER_FILE_REASONS={peer_relay_unavailable:'Computer offline',mobile_rel
   preview_not_found:'File not found',preview_too_large:'File too large',preview_text_too_large:'File too large',
   preview_type_denied:'Can’t preview this file type',preview_not_text:'Can’t preview this file type',
   preview_expired:'No longer available'};
+const PEER_MEDIA_MAX_BYTES=16*1024*1024; // The most that the dashboard passes on in one answer.
 let stickerFilePress=0;
 async function peerStickerFile({attachment,peerSender,open}){
   const press=open?++stickerFilePress:0,isCurrent=()=>press===stickerFilePress;
@@ -18483,15 +18484,15 @@ async function peerStickerFile({attachment,peerSender,open}){
   const origin=/"origin_instance":"([A-Za-z0-9_-]+)"/.exec(attachment)?.[1];
   const none=code=>({status:open?'failed':'none',reason:STICKER_FILE_REASONS[code]||'Couldn’t open the file'});
   if(!label||!revision||!origin)return none();
-  const get=async(path,wait)=>{
+  const relay='/telemetry/peer-relay/'+encodeURIComponent(label.toLowerCase())+'/view/';
+  const get=async(path,signal)=>{
     try{
-      const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(label.toLowerCase())+'/view/'+path,
-        {cache:'no-store',signal:AbortSignal.timeout(wait)});
+      const response=await fetch(relay+path,{cache:'no-store',signal});
       return {...await response.json(),found:response.ok};
     }catch{return {error:'peer_relay_unavailable'};}
   };
   try{
-    const page=await get('stickers?before='+(BigInt(revision)+1n),9000);
+    const page=await get('stickers?before='+(BigInt(revision)+1n),AbortSignal.timeout(9000));
     if(!page.found){
       const away=['peer_relay_unavailable','mobile_relay_unavailable'].includes(page.error);
       return away&&!open?{status:'offline'}:none(page.error);
@@ -18505,12 +18506,24 @@ async function peerStickerFile({attachment,peerSender,open}){
       const note=await OrreryVaultNotes.named(file.note);
       return {status:'here',name:file.label,...note&&{note}};
     }
-    const data=await get('conversation/preview?'+new URLSearchParams({name,ref:file.ref}),19000);
+    const signal=AbortSignal.timeout(19000);
+    const data=await get('conversation/preview?'+new URLSearchParams({name,ref:file.ref}),signal);
+    // Without the sender's session, or on an older version, that computer reads a PDF or video as text.
+    if(data.error==='preview_text_too_large'&&/\.(pdf|mp4|mov|webm)$/i.test(file.label))return none('preview_type_denied');
     if(data.ok!==true)return none(data.error);
-    if(!['image','text'].includes(data.kind))return none('preview_type_denied'); // As on the phone.
+    let media=null;
+    if(['pdf','video'].includes(data.kind)&&typeof data.media_ref==='string'){
+      // One byte tells the size, or why the file can't be read, while the sticker can still say so.
+      const url=relay+'conversation/document-media?'+new URLSearchParams({name,ref:data.media_ref});
+      const response=await fetch(url,{cache:'no-store',signal,headers:{Range:'bytes=0-0'}}).catch(()=>null);
+      if(!response?.ok)return none(response?(await response.json().catch(()=>null))?.error:'peer_relay_unavailable');
+      if(Number(response.headers.get('Content-Range')?.split('/')[1])>PEER_MEDIA_MAX_BYTES)return none('preview_too_large');
+      media={url,mime:response.headers.get('Content-Type')};
+      if(media.mime!==data.mime)return none('preview_type_denied');
+    }else if(!['image','text'].includes(data.kind))return none('preview_type_denied');
     if(data.kind==='image')data.mime||='image/png';
     // A slow file must not cover the one pressed after it.
-    await openStickerFilePreview(file.label,data,isCurrent);
+    await openStickerFilePreview(file.label,data,media,isCurrent);
     if(isCurrent())await showPeerReaderWindow();
     return {status:'opened'};
   }catch{return none();}
@@ -20337,7 +20350,7 @@ function loadCockpitMarkdown(){
 }
 const {openMailFilePreview,openStickerFilePreview}=(()=>{
   let viewer=null,panel=null,returnFocus=null;
-  async function show(ref,data,{source,signal,isCurrent=()=>true,opener=null}){
+  async function show(ref,data,{source,signal,media=null,isCurrent=()=>true,opener=null}){
     await loadCockpitAsset('script','src','conversation_preview.js');
     if(!isCurrent())return;
     if(!viewer){
@@ -20355,7 +20368,7 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
     returnFocus=opener;panel.hidden=false;viewer.setVisible(true);
     const abort=()=>viewer.close();
     signal?.addEventListener('abort',abort,{once:true});
-    try{await viewer.open(ref,{saved:{data}});}
+    try{await viewer.open(ref,{saved:{data,media}});}
     finally{signal?.removeEventListener('abort',abort);}
   }
   return {
@@ -20366,9 +20379,9 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
       const data=await source.mailPathPreview(path,{signal:options.signal});
       await show({path,label:data.label||path.split('/').pop()},data,{...options,source});
     },
-    async openStickerFilePreview(label,data,isCurrent){
+    async openStickerFilePreview(label,data,media,isCurrent){
       await loadCockpitMarkdown();
-      await show({sticker:data.truncated?'Showing the start of the file.':'',label},data,{isCurrent,source:new OrreryConversationSource.Source()});
+      await show({sticker:data.truncated?'Showing the start of the file.':'',label},data,{media,isCurrent,source:new OrreryConversationSource.Source()});
     },
   };
 })();
@@ -20445,7 +20458,7 @@ const conversationView=(()=>{
         if(!ev||typeof ev!=='object')return ev;
         const out={...ev};
         if(Array.isArray(ev.files)&&!Array.isArray(ev.references)){
-          out.references=ev.files.map(f=>f&&typeof f==='object'?{...f,id:f.id||f.ref}:f);
+          out.references=ev.files.map(f=>f&&typeof f==='object'?{...f,id:f.id||f.ref,remote:true}:f);
         }
         if(ev.step&&typeof ev.step==='object'&&ev.step.image&&typeof ev.step.image==='object'&&!ev.step.image.id&&ev.step.image.ref){
           out.step={...ev.step,image:{...ev.step.image,id:ev.step.image.ref}};

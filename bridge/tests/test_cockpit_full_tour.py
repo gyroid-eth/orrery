@@ -35,6 +35,12 @@ def test_selected_order_and_exact_workshop_rules_are_present():
         assert requirement in result['prompt']
 
 
+def test_telemetry_steps_name_only_the_view_that_exists():
+    # Telemetry has one view, Network: no Deck to look for and nothing to switch to.
+    steps = run("console.log(JSON.stringify(tour.STEPS.map(s=>[s.id,s.title+' '+s.copy])));")
+    assert [i for i, words in steps if re.search(r'\bdeck\b|switch to network', words, re.I)] == []
+
+
 @pytest.mark.parametrize('program', ['claude-code', 'claude', None, 'unknown'])
 def test_claude_and_unknown_program_keep_the_original_prompt_bytes(program):
     result = run("console.log(JSON.stringify({prompt:tour.getShiritoriPrompt(PROGRAM),legacy:tour.SHIRITORI_PROMPT}));"

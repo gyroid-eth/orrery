@@ -70,6 +70,11 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
     assert packet['paneId']=='%901'
     assert packet['data']==edited
     wait("!promptBusy&&document.querySelector('.conversation-reply-reference').hidden")
+    sent="document.querySelector('.conversation-submission')"
+    wait(f"Boolean({sent}?.querySelector('.conversation-reference-name a[data-local-path]'))")
+    assert js(sent+".querySelector('.conversation-reference-name a')?.textContent")=='rollout.md'
+    assert js(sent+".querySelector('.conversation-reference-quote').textContent")==PASSAGE.replace('unchanged','intact')
+    assert js(sent+".querySelector('.conversation-submission-text').textContent")==DOCUMENT_REPLY
     assert js('JSON.parse(localStorage.getItem(PROMPT_HISTORY_KEY)).at(-1)')==DOCUMENT_REPLY
     assert not js('Object.values(localStorage).some(value=>value.includes('+json.dumps(path)+'))')
     if program=='codex':
@@ -379,6 +384,139 @@ def test_recorded_mobile_reference_shows_the_quote_and_jumps_to_source(cockpit):
     assert js(CARD + '.nextElementSibling.querySelector(".conversation-text").textContent') == body
     js(CARD + '.click()')
     wait(ORIGIN + '.classList.contains("conversation-reference-target")')
+
+
+def test_recorded_mobile_reference_with_newlines_and_pasted_document_quote(cockpit):
+    quote = 'The signed package is ready.'
+    body = 'First line\nSecond line | Reply: still reply'
+    text = ('Reference: ReviewFixture · assistant · 2026-11-01T04:00:00Z | Recorded message: source'
+            f' | Quote: {json.dumps(quote)} | Reply: {body}')
+    leading_nl = ('Reference: ReviewFixture · assistant · 2026-11-01T04:00:00Z | Recorded message: source'
+                  f' | Quote: {json.dumps(quote)} | Reply:\nSecond line only')
+    pasted = ('Reference: ReviewFixture · assistant | Recorded message: source | Quote: "said" | Reply: '
+              'my own words Reference: ReviewFixture · document | File: "/w/a.md" | Quote: "old q" | Reply: old')
+    js, _, _ = prepare(cockpit, [message('source', quote), dict(message('reply', text), role='user'),
+                                 dict(message('leading', leading_nl.replace('\n', '\r\n')), role='user'),
+                                 dict(message('pasted', pasted), role='user')])
+    assert js(CARD + '.querySelector(".conversation-reference-quote").textContent') == quote
+    assert js(CARD + '.nextElementSibling.querySelector(".conversation-text").textContent') == body
+    assert js('document.querySelector("[data-event-id=leading] .conversation-text").textContent') == '\nSecond line only'
+    assert js('document.querySelector("[data-event-id=pasted] .conversation-text").textContent').startswith('my own words Reference:')
+
+
+def test_recorded_document_quote_shows_the_passage_above_the_reply(cockpit):
+    quote = 'Keep "quoted text" | Reply: inside the quote.\nSecond line.'
+    body = 'Check again | Reply: this is still the reply.\nNext line.'
+    field = json.dumps(quote).replace('|', '\\u007c')
+    text = f'Reference: ReviewFixture · document | File: "{DOCUMENT_PATH}" | Heading: "Before switching" | Quote: {field} | Reply: {body}'
+    shortened = text.replace(' | Heading: "Before switching"', '').replace(' | Reply: Check', ' (shortened) | Reply: Check')
+    broken = text.replace('"Keep ', '"Keep \\q')
+    js, _, _ = prepare(cockpit, [dict(message(id, value), role='user') for id, value in
+                                 [('reply', text), ('shortened', shortened), ('broken', broken)]])
+    for id in ['reply', 'shortened']:
+        row = f'document.querySelector("[data-event-id={id}]")'
+        line = row + '.querySelector(":scope > .conversation-reference-link")'
+        assert js(line + '?.querySelector(".conversation-reference-name").textContent') == 'rollout.md'
+        assert js(line + '.querySelector(".conversation-reference-quote").textContent') == quote.splitlines()[0]
+        assert js(line + '.title') == DOCUMENT_PATH + '\n' + quote
+        assert js(row + '.querySelector(".conversation-text").textContent') == body
+        # The text does not say where the passage is, so the row itself is not a button.
+        assert js(line + '.matches("button,[tabindex],[role]")') is False
+        assert js(f'{line}.getBoundingClientRect().right === {row}.getBoundingClientRect().right')
+    assert js('document.querySelector("[data-event-id=broken] .conversation-text").textContent') == broken
+    assert js('document.querySelectorAll(".conversation-reference-link").length') == 2
+
+
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+def test_human_bubble_text_aligns_at_start_while_bubble_stays_right(cockpit, theme):
+    numbered = '1. First check\n2. Second longer check with English and 日本語\n3. Done'
+    quoted = ('Reference: ReviewFixture · assistant · 2026-11-01T04:00:00Z\n'
+              'Recorded message: source\n> The signed package is ready.\n\n1. OK\n2. Next step')
+    js, _, client = prepare(cockpit, [
+        message('source', 'The signed package is ready.'),
+        dict(message('short', '了解'), role='user'),
+        dict(message('list', numbered), role='user'),
+        dict(message('reply', quoted), role='user'),
+    ])
+    if theme == 'light':
+        js("""document.documentElement.dataset.colorTheme='light';
+          if(window.OrreryThemeCore?.deriveWarmPaperLightTheme)
+            Object.entries(OrreryThemeCore.deriveWarmPaperLightTheme().cssVariables).forEach(([k,v])=>document.documentElement.style.setProperty(k,v));""")
+    client.call('Emulation.setDeviceMetricsOverride', width=900, height=700, deviceScaleFactor=1, mobile=False)
+    assert js("getComputedStyle(document.querySelector('[data-event-id=short] .conversation-text')).textAlign") == 'start'
+    assert js("getComputedStyle(document.querySelector('[data-event-id=list] .conversation-text')).textAlign") == 'start'
+    assert js("getComputedStyle(document.querySelector('[data-event-id=reply] .conversation-reference-body .conversation-text')).textAlign") == 'start'
+    assert js("""(()=>{const list=document.querySelector('.conversation-events').getBoundingClientRect();
+      const rights=['short','list','reply'].map(id=>document.querySelector('[data-event-id='+id+']').getBoundingClientRect().right);
+      return rights[0]>list.left+list.width/2 && rights.every(r=>Math.abs(r-rights[0])<=1);})()""")
+
+
+def test_document_quote_link_opens_and_demo_hides_paths(cockpit):
+    open_path = DOCUMENT_PATH
+    missing_path = '/workspace/docs/missing.md'
+    win_path = 'C:\\Users\\fixture\\docs\\notes.md'
+    quote = 'Keep the original image pixels unchanged.'
+    body = 'Please check this passage.'
+    def quote_msg(eid, path):
+        text = f'Reference: ReviewFixture · document | File: {json.dumps(path)} | Heading: "Before switching" | Quote: "{quote}" | Reply: {body}'
+        return dict(message(eid, text), role='user')
+    doc = '# Rollout\n\n## Before switching\n\n' + quote
+    result = dict(ok=True, kind='text', text=doc, document='D'*32, document_path=open_path)
+    js, wait, _ = prepare_document(cockpit, f'[Rollout]({open_path})', {open_path: result}, report=open_path)
+    events = [quote_msg('open', open_path), quote_msg('missing', missing_path), quote_msg('win', win_path)]
+    js('window.quoteEvents=' + json.dumps(events) + ''';
+      OrreryConversationSource.Source.prototype.read=async()=>({provider:'codex',mode:'cursor',after:'tail',events:quoteEvents});
+      document.documentElement.dataset.colorTheme='light';
+      if(window.OrreryThemeCore?.deriveWarmPaperLightTheme){
+        Object.entries(OrreryThemeCore.deriveWarmPaperLightTheme().cssVariables).forEach(([k,v])=>document.documentElement.style.setProperty(k,v));
+      }
+      conversationView.close();conversationView.open();''')
+    wait("Boolean(document.querySelector('[data-event-id=open] .conversation-reference-name a[data-local-path]'))")
+    wait("Boolean(document.querySelector('[data-event-id=missing] .conversation-reference-name')) && !document.querySelector('[data-event-id=missing] [data-path-candidate]')")
+    wait("Boolean(document.querySelector('[data-event-id=win] .conversation-reference-name')) && !document.querySelector('[data-event-id=win] [data-path-candidate]')")
+    assert js("document.querySelector('[data-event-id=open] .conversation-reference-name a').textContent") == 'rollout.md'
+    assert js("document.querySelector('[data-event-id=open] .conversation-reference-link').title") == open_path + '\n' + quote
+    assert js("document.querySelector('[data-event-id=missing] .conversation-reference-name').textContent") == 'missing.md'
+    assert js("document.querySelector('[data-event-id=missing] .conversation-reference-name a')") is None
+    assert js("document.querySelector('[data-event-id=win] .conversation-reference-name').textContent") == 'notes.md'
+    assert js("document.querySelector('[data-event-id=win] .conversation-reference-name a')") is None
+    # Clicking the document name opens the preview; reopening keeps the link.
+    js("document.querySelector('[data-event-id=open] .conversation-reference-name a').click()")
+    wait("document.querySelector('.conversation-preview-markdown')?.textContent.includes('Keep the original image')")
+    js("document.querySelector('.conversation-preview-close, .document-preview-close')?.click()")
+    js("conversationView.close();conversationView.open()")
+    wait("Boolean(document.querySelector('[data-event-id=open] .conversation-reference-name a[data-local-path]'))")
+    # Demo mode with hideLocations masks file names and title paths, while keeping the link openable.
+    js("""localStorage.setItem('orrery.demo-mode.v1','1');
+      localStorage.setItem('orrery.demo-mask-locations.v1','1');
+      delete window.OrreryDemoBootstrap;
+      const _demoFetch=window.fetch;
+      window.fetch=(url,opts)=>url==='/telemetry/identity'
+        ?Promise.resolve(new Response(JSON.stringify({hosts:['fixture-host']})))
+        :_demoFetch(url,opts);
+      const _flush=window.OrreryPrefs?.flush;
+      window.OrreryPrefs={...(window.OrreryPrefs||{}),flush:async()=>({prefs:{'orrery.demo.shared.v1':localStorage.getItem('orrery.demo.shared.v1')}})};
+      if(typeof OrreryDemo?.refresh==='function'){
+        OrreryDemo.refresh({on:true,identity:{hosts:['fixture-host']},words:[]});
+      }else{
+        document.head.appendChild(Object.assign(document.createElement('script'),{src:'demo_mode.js'}));
+      }true""")
+    wait("OrreryDemo?.on&&OrreryDemo?.known&&!document.querySelector('[data-event-id=open] .conversation-reference-name').textContent.includes('rollout.md')")
+    assert 'rollout.md' not in js("document.querySelector('[data-event-id=open] .conversation-reference-name').textContent")
+    assert open_path not in js("document.querySelector('[data-event-id=open] .conversation-reference-link').title")
+    assert 'missing.md' not in js("document.querySelector('[data-event-id=missing] .conversation-reference-name').textContent")
+    assert missing_path not in js("document.querySelector('[data-event-id=missing] .conversation-reference-link').title")
+    assert 'notes.md' not in js("document.querySelector('[data-event-id=win] .conversation-reference-name').textContent")
+    assert 'fixture' not in js("document.querySelector('[data-event-id=win] .conversation-reference-link').title")
+    assert quote in js("document.querySelector('[data-event-id=open] .conversation-reference-link').title")
+    js("document.querySelector('[data-event-id=open] .conversation-reference-name a').click()")
+    wait("document.querySelector('.conversation-preview-markdown')?.textContent.includes('Keep the original image')")
+    # Turning Demo off restores the original file names and titles.
+    js("OrreryDemo.refresh({on:false,identity:{},words:[]});true")
+    wait("document.querySelector('[data-event-id=open] .conversation-reference-name').textContent==='rollout.md'")
+    assert js("document.querySelector('[data-event-id=open] .conversation-reference-link').title") == open_path + '\n' + quote
+    assert js("document.querySelector('[data-event-id=missing] .conversation-reference-name').textContent") == 'missing.md'
+    assert js("document.querySelector('[data-event-id=win] .conversation-reference-name').textContent") == 'notes.md'
 
 
 def test_malformed_and_truncated_references_stay_in_the_original_body(cockpit):

@@ -588,6 +588,10 @@ body {
   border: 1px solid var(--sticker-reply-border);
 }
 
+.sticker-reply.no-ok .sticker-reply-box {
+  margin-left: 0;
+}
+
 .sticker-reply-files {
   position: relative;
   display: flex;
