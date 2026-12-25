@@ -1,7 +1,9 @@
 """Go on with another model in the middle of a conversation, in the cockpit and on the phone."""
 
 import json
+import math
 import time
+from collections import Counter
 
 from PIL import Image, ImageDraw
 
@@ -13,33 +15,33 @@ LIMIT = 3_000_000
 SAY = "(document.querySelector('.switch-line:not([hidden])')?.innerText||'')"
 
 
-def shared_palette(pictures, colors, accents=40):
-    """One palette for the clip. The few saturated pixels get their own part, or the amber controls turn gray."""
-    sheet = Image.new("RGB", (320, 200 * len(pictures)))
-    for index, image in enumerate(pictures):
-        sheet.paste(image.resize((320, 200)), (0, 200 * index))
-    vivid = [pixel for pixel in sheet.getdata() if max(pixel) > 70 and max(pixel) - min(pixel) > 45]
-    base = sheet.quantize(colors=colors - accents, method=Image.Quantize.MEDIANCUT).getpalette()[:3 * (colors - accents)]
-    if vivid:
-        strip = Image.new("RGB", (len(vivid), 1))
-        strip.putdata(vivid)
-        base += strip.quantize(colors=accents, method=Image.Quantize.MEDIANCUT).getpalette()[:3 * accents]
-    palette = Image.new("P", (1, 1))
-    palette.putpalette(base)
-    return palette
+def shared_palette(pictures, colors):
+    """One palette for the clip. A color counts by the root of its pixels: the dark page is large,
+    and the few pixels of the amber controls and the white faces would turn gray."""
+    counts = Counter()
+    for image in pictures:
+        counts.update({color: count for count, color in image.getcolors(image.width * image.height)})
+    pixels = [color for color, count in counts.items() for _ in range(math.isqrt(count))]
+    strip = Image.new("RGB", (len(pixels), 1))
+    strip.putdata(pixels)
+    return strip.quantize(colors=colors, method=Image.Quantize.MEDIANCUT, kmeans=1)
 
 
-def save_clip(film, output, size):
-    """Write with Pillow alone. While the file is over the limit: fewer frames, then fewer colors, then a smaller picture."""
+def save_clip(film, output, size, limit=LIMIT, pixels=None):
+    """Write with Pillow alone. While the file is over a limit: fewer frames, then fewer colors, then a smaller picture."""
     output.parent.mkdir(parents=True, exist_ok=True)
     for step, colors, share in ((.1, 224, 1), (.14, 224, 1), (.2, 224, 1), (.2, 128, 1), (.2, 128, .85), (.2, 96, .85), (.2, 128, .75)):
         pictures = film.pictures(tuple(round(side * share) for side in size), step=step)
+        if pixels and len(pictures) * math.prod(pictures[0][0].size) > pixels:
+            continue
         palette = shared_palette([image for image, _ in pictures[:: max(1, len(pictures) // 24)]], colors)
         images = [image.quantize(palette=palette, dither=Image.Dither.NONE) for image, _ in pictures]
         images[0].save(output, save_all=True, append_images=images[1:], duration=[hold for _, hold in pictures],
                        disposal=1, loop=0, optimize=True)
-        if output.stat().st_size <= LIMIT:
+        if output.stat().st_size <= limit:
             break
+    else:
+        raise RuntimeError(f"{output.name} stays over its limit. Make the clip shorter.")
     seconds = sum(hold for _, hold in pictures) / 1000
     print(f"{output.name} {output.stat().st_size / 1e6:.2f} MB, {seconds:.1f} s, {len(pictures)} frames, "
           f"step {step}, {colors} colors, {images[0].size}", flush=True)

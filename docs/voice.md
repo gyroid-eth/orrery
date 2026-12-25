@@ -40,7 +40,9 @@
 
 ### 会話を続ける（Converse）
 
-![Dictation から歯車の受話器で Converse に切り替えて話し、別のペインの相手にも話しかける](images/guides/voice-converse.gif)
+![スマホの受話器で電話をかけ、読み上げの途中で話しかけて割り込み、電話を切る。続けて PC の Converse で話す](images/guides/voice-converse.gif)
+
+*前半は[スマホの Reader](#スマホの-reader-で話す)、後半は PC の Converse です。待つ時間は縮めています。*
 
 1. 稼働中のエージェントを 1 人選び、音声を閉じていればマイクを押します。**歯車** を開き、**受話器** を押します。
 2. 読み上げを初めて使うときは **Install & Start** で日英の音声をまとめて導入します（Node.js 込みで約 300〜400 MB）。**Loading models** の間は待ちます。

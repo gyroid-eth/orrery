@@ -65,13 +65,13 @@ Click any image to open it full size.
       <strong>5. Mid-turn screen, browser &amp; effort</strong> — Adjust Computer use, Browser mode, and reasoning effort mid-conversation on any harness.
     </td>
     <td width="50%" valign="top">
-      <div align="center"><a href="docs/images/guides/mobile.gif"><img src="docs/images/guides/mobile.gif" alt="Select an agent on a phone, read its work, and send an instruction" width="220"></a></div>
+      <div align="center"><a href="docs/images/guides/mobile.en.gif"><img src="docs/images/guides/mobile.en.gif" alt="Open an agent’s conversation on a phone, answer its sticker with one tap on a choice, and add an instruction to the turn in progress (waits are shortened)" width="220"></a></div>
       <strong>6. Phone control &amp; mid-turn Steer</strong> — Monitor, approve, and steer active agents over Tailscale from your phone or tablet. Answer stickers and switch models too, in any browser or the <a href="docs/en/android.md">Android app</a>.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/images/guides/desktop-stickers.en.gif"><img src="docs/images/guides/desktop-stickers.en.gif" alt="Reply to a sticker while working in another app, then answer one of the pending questions the next morning"></a><br>
+      <div align="center"><a href="docs/images/guides/desktop-stickers.en.gif"><img src="docs/images/guides/desktop-stickers.en.gif" alt="Answer a sticker with one click on a choice while writing in another app. Two that arrive at night are still there in the morning, and only the one answered with OK goes away" width="252"></a></div>
       <strong>7. Async stickers that come to you and wait</strong> — Instead of checking in to ask what needs a decision, agents send stickers that stay until you reply. Answer with one tap on a choice or <strong>OK</strong> (Mac, Windows &amp; phone).
     </td>
     <td width="50%" valign="top">
@@ -81,7 +81,7 @@ Click any image to open it full size.
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="Start Dictation with the microphone, switch to Converse with the phone icon in the gear menu and talk. Changing the center pane changes who hears you"></a><br>
+      <a href="docs/images/guides/voice-converse.en.gif"><img src="docs/images/guides/voice-converse.en.gif" alt="Call an agent from a phone, speak over its reply to interrupt it, and hang up. Then talk with it in Converse on a computer (waits are shortened)"></a><br>
       <strong>9. Voice conversation with any model or local LLM (Dictation &amp; Converse)</strong> — Start with the microphone, switch to Converse from the gear and talk fully locally with the agent in view. Interrupt mid-reply just by speaking. On a phone it works like a call, and the Android app keeps talking with the screen off. The 50 scientist voices speak Japanese and English.
     </td>
     <td width="50%" valign="top">
@@ -253,7 +253,7 @@ See [OpenAI dot Commander](https://github.com/gyroid-eth/orrery-telemetry/blob/m
 <details>
 <summary><strong>9. Talk naturally with any AI model or local LLM—with live barge-in (Dictation &amp; Converse)</strong></summary>
 
-**Talk directly with any agent—Claude Code, Codex, Gemini, DeepSeek, OpenCode Go, or your own local LLM.** Click the microphone in the composer to start **Dictation** (voice-to-draft, with optional Auto-send and read-aloud). The gear to its right switches to **Converse** (continuous hands-free voice conversation). [Watch demo](docs/images/guides/voice-converse.gif)
+**Talk directly with any agent—Claude Code, Codex, Gemini, DeepSeek, OpenCode Go, or your own local LLM.** Click the microphone in the composer to start **Dictation** (voice-to-draft, with optional Auto-send and read-aloud). The gear to its right switches to **Converse** (continuous hands-free voice conversation). [Watch demo](docs/images/guides/voice-converse.en.gif)
 
 - **Voice conversation with every model and paired machine**: Unlike single-vendor voice assistants, Converse works across all five supported harnesses—including local LLMs and agents running on paired remote machines.
 - **Interrupt naturally by speaking (live barge-in)**: Speak over an agent's spoken reply to stop playback immediately and send your interruption from the very first word (when browser echo cancellation is unavailable, press `Esc` to interrupt).

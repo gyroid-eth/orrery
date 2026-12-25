@@ -40,7 +40,9 @@ If you speak another language for a second or more with **JA** or **EN** selecte
 
 ### Keep talking with Converse
 
-![Switching from Dictation to Converse with the phone icon in the gear menu, then talking to the agent in another pane](../images/guides/voice-converse.gif)
+![Calling an agent from a phone, speaking over its reply to interrupt it and hanging up, then talking with it in Converse on a computer](../images/guides/voice-converse.en.gif)
+
+*First a call in [Reader on a phone](#talk-in-reader-on-your-phone), then Converse on a computer. Waits are shortened.*
 
 1. Select one running agent. If voice is closed, click the microphone. Open the **gear** and click the **phone icon**.
 2. The first time you use playback, click **Install & Start** to install Japanese and English voices together (about 300–400 MB including Node.js). Wait through **Loading models**.

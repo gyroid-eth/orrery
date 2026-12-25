@@ -65,13 +65,13 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
       <strong>5. 画面操作・ブラウザー・effort 切替</strong> — 5 ハーネスすべてで権限や思考の深さを会話の途中から変更。
     </td>
     <td width="50%" valign="top">
-      <div align="center"><a href="docs/images/guides/mobile.gif"><img src="docs/images/guides/mobile.gif" alt="スマホでエージェントを選び、作業を読み、指示を送る" width="220"></a></div>
+      <div align="center"><a href="docs/images/guides/mobile.gif"><img src="docs/images/guides/mobile.gif" alt="スマホでエージェントの会話を開き、付箋の選択肢を 1 回押して返し、作業中のエージェントに Current turn で指示を足す（待つ時間は縮めています）" width="220"></a></div>
       <strong>6. スマホから指揮 &amp; 割り込み（Steer）</strong> — 外出先から Tailscale 経由で確認・承認・途中からの軌道修正。付箋への返事やモデルの切り替えもでき、ブラウザーでも <a href="docs/android.md">Android アプリ</a>でも使えます。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <div align="center"><a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="翌朝、判断待ち一覧から3件に順番に返信し、別のアプリで作業中に届いた付箋にはその場で返信する" width="252"></a></div>
+      <div align="center"><a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="別のアプリで書いている途中に届いた付箋に、選択肢を 1 回押して返す。夜に届いた 2 枚は翌朝まで残り、OK を押した 1 枚だけが消える" width="252"></a></div>
       <strong>7. 判断が要るときに届き、都合のよい時に返せる付箋</strong> — こちらから様子を聞きに行かなくても、エージェントの側から届き、返すまで消えません。選択肢のボタンや <strong>OK</strong> を 1 回押すだけでも返せます（Mac・Windows・スマホ）。
     </td>
     <td width="50%" valign="top">
@@ -81,7 +81,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="マイクから Dictation を始め、歯車の受話器で Converse に切り替えて話す。中央のペインを替えると話す相手も替わる"></a><br>
+      <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="スマホの受話器でエージェントに電話をかけ、読み上げの途中で話しかけて割り込み、電話を切る。続けて PC の Converse でも話す（待つ時間は縮めています）"></a><br>
       <strong>9. どのモデル・Local LLM とも音声会話（Dictation &amp; Converse）</strong> — マイクから始めて歯車で Converse に切り替えると、完全ローカルで会話できます。読み上げの途中でも声だけで割り込めます。スマホからは電話の形でかけられ、Android アプリなら画面を消しても会話が続きます。科学者 50 人の声は日本語と英語で話します。
     </td>
     <td width="50%" valign="top">

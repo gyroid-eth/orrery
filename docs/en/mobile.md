@@ -2,7 +2,9 @@
 
 [日本語](../mobile.md) · [README](../../README.en.md) · [Docs index](README.md) · [Installation](install.md) · [Standalone Telemetry install](telemetry-install.md) · [Configuration](configuration.md)
 
-![Choose an agent on your phone, read its work, and send a prompt](../images/guides/mobile.gif)
+![Open an agent’s conversation on a phone, answer its sticker with one tap, and add an instruction to the turn in progress](../images/guides/mobile.en.gif)
+
+*Waits are shortened.*
 
 The mobile reader is an English, dark-first (light/dark toggleable) interface over Tailscale for checking agents needing attention, Graph, Mail, and conversation history from anywhere, plus sending reviewed multi-line input. **Off by default** — ordinary installation and updates start neither a listener nor Tailscale Serve.
 

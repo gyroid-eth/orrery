@@ -2,7 +2,9 @@
 
 [English](en/mobile.md) · [README](../README.md) · [ドキュメント索引](README.md) · [インストール](install.md) · [Telemetry 単体導入](telemetry-install.md) · [設定](configuration.md)
 
-![スマホで agent を選び、作業を見て指示を送る](images/guides/mobile.gif)
+![スマホで agent の会話を開き、付箋の選択肢を押して返し、作業中の agent に Current turn で指示を足す](images/guides/mobile.gif)
+
+*待つ時間は縮めています。*
 
 スマホ用の閲覧・入力画面です（UI は英語、初回は dark 表示でライト切替可）。Tailscale 経由で外出先からも要確認の agent・Graph・Mail・会話の記録を確認でき、確認付きの複数行入力も送れます。**既定はオフ**で、通常の導入や更新では待受も Tailscale Serve も開始しません。
 

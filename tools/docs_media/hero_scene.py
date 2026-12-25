@@ -154,42 +154,16 @@ def save_team_hero(camera, destination, url, language):
     print(f"README team GIF ({language}): {count} frames, {duration} ms, {size} bytes", flush=True)
 
 
-def save_readme_phone(camera, destination, url):
-    """Show a list entry, the conversation, and a confirmed phone send."""
-    roster_entry = '#attention [data-terminal-name="Turing"]'
+def save_readme_tablet(camera, destination, url):
+    """The phone page beside itself on a tablet."""
     camera.open(url + "/", """
       document.documentElement.dataset.demoSync==='ready' &&
       document.querySelector('#attention [data-terminal-name="Turing"]:not([disabled])')
     """)
     camera.js("document.fonts.ready")
-    gallery = Gallery(destination, GuideFrames(camera))
-    size = (390, 844)
-    frames = [(gallery.frame(size), 1500)]
-    camera.click(roster_entry)
-    camera.wait("document.querySelector('#terminal-sheet .conversation-mode')?.innerText.includes('release notes')")
-    field = "#terminal-sheet textarea"
-    camera.wait(f"!!document.querySelector('{field}')")
-    frames.append((gallery.frame(size), 2100))
-    for char in "次を教えて":
-        camera.input(field, char)
-        frames.append((gallery.frame(size), 120))
-    frames[-1] = frames[-1][0], 650
-    camera.click('#terminal-sheet button[aria-label="Review input"]')
-    camera.wait("document.getElementById('terminal-sheet').innerText.includes('Send once')")
-    frames.append((gallery.frame(size), 1450))
-    camera.js("""
-      [...document.querySelectorAll('#terminal-sheet button')]
-        .find(button=>button.textContent.trim()==='Send once').click()
-    """)
-    camera.wait("document.getElementById('terminal-sheet').innerText.includes('Received by terminal')")
-    frames.append((gallery.frame(size), 2150))
-    gallery.gif(GUIDES / "mobile.gif", frames)
-
-    camera.js("OrreryMobileTerminal.close()")
-    camera.wait("!document.getElementById('terminal-sheet').open")
     camera.resize(820, 1180)
     camera.wait("""
       innerWidth===820 && document.documentElement.scrollWidth===innerWidth &&
       !document.getElementById('activity').hidden && !document.getElementById('graph-panel').hidden
     """)
-    gallery.still(GUIDES / "mobile-ipad.png", (820, 1180))
+    Gallery(destination, GuideFrames(camera)).still(GUIDES / "mobile-ipad.png", (820, 1180))
