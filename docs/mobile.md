@@ -152,6 +152,16 @@ Tailscaleを接続し、Android ChromeでreaderのHTTPSのServeアドレスを�
 
 同梱のアイコンは `dashboard/assets/orbit.svg` から `python3 scripts/mobile_pwa_icons.py` で再生成します（開発用に `rsvg-convert` が必要）。
 
+## スマホで付箋に返す
+
+エージェントから届いた判断待ちの付箋に、スマホの Reader から返せます。**Send from phone** がオンのときに使えます。
+
+1. Reader 下部の件数を押すと、最新の付箋が開きます。
+2. 左右にスワイプするか、左右の矢印を押して、前後の付箋へ移ります。一覧のアイコンで全件を見られます。
+3. 選択肢のボタンか **OK** を押すか、文字を打って上矢印を押します。クリップから画像やファイルを 8 件まで添えられます。
+
+付箋に付いたファイルの名前を押すと、その場で中身を読めます。下矢印で畳んだ付箋は、未回答のまま残ります。× は破棄で、返信にも承認にもなりません。書きかけの文が残る時や、送れたか分からない時の扱いは [Telemetry の説明](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.md#スマホの付箋)にあります。
+
 ## スマホへ通知する（Android Chrome・任意）
 
 通知は既定でオフです。SettingsでPhone accessをオンにすると、通知の部品（約11 MB）を裏で取り、専用のPythonに入れます。用意ができるとphone jobが1回だけつなぎ直ります。既にPhone accessがオンなら、ORRERY Telemetryの更新の時に用意します。Phone accessがオフなら、installでも更新でも取りません。

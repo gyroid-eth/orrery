@@ -150,6 +150,16 @@ Installation keeps the same owner admission and live connection requirements. It
 
 Regenerate the committed icons from `dashboard/assets/orbit.svg` with `python3 scripts/mobile_pwa_icons.py` (development tool: `rsvg-convert`).
 
+## Answer stickers on your phone
+
+When an agent sends a sticker that needs a decision, you can answer it from the phone Reader. This requires **Send from phone**.
+
+1. Tap the count at the bottom of Reader to open the newest sticker.
+2. Swipe left or right, or tap the arrows, to move between stickers. The list icon shows all of them.
+3. Tap a choice or **OK**, or type a reply and tap the up arrow. Use the paperclip to attach up to eight images or files.
+
+Tap a file name on a sticker to read it in place. Folding a sticker with the down arrow keeps it unanswered. × dismisses it without replying or approving anything. For unsent drafts and uncertain deliveries, see the [Telemetry guide](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.en.md#stickers-on-your-phone).
+
 ## Phone notifications (optional, Android Chrome)
 
 Notifications are off by default. Turning Phone access on in Settings downloads the notification parts (about 11 MB) in the background into their own Python. The phone job reconnects once when they are ready. If Phone access is already on, an ORRERY Telemetry update prepares them. While Phone access is off, neither installing nor updating downloads them.

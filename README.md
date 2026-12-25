@@ -66,13 +66,13 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
     </td>
     <td width="50%" valign="top">
       <div align="center"><a href="docs/images/guides/mobile.gif"><img src="docs/images/guides/mobile.gif" alt="スマホでエージェントを選び、作業を読み、指示を送る" width="220"></a></div>
-      <strong>6. スマホから指揮 &amp; 割り込み（Steer）</strong> — 外出先から Tailscale 経由で確認・承認・途中からの軌道修正。
+      <strong>6. スマホから指揮 &amp; 割り込み（Steer）</strong> — 外出先から Tailscale 経由で確認・承認・途中からの軌道修正。付箋への返事やモデルの切り替えもでき、ブラウザーでも <a href="docs/android.md">Android アプリ</a>でも使えます。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <div align="center"><a href="docs/images/guides/desktop-stickers.gif"><img src="docs/images/guides/desktop-stickers.gif" alt="翌朝、判断待ち一覧から3件に順番に返信し、別のアプリで作業中に届いた付箋にはその場で返信する" width="252"></a></div>
-      <strong>7. 判断が要るときに届き、都合のよい時に返せる付箋</strong> — こちらから様子を聞きに行かなくても、エージェントの側から届き、返すまで消えません（Mac・Windows）。
+      <strong>7. 判断が要るときに届き、都合のよい時に返せる付箋</strong> — こちらから様子を聞きに行かなくても、エージェントの側から届き、返すまで消えません。選択肢のボタンや <strong>OK</strong> を 1 回押すだけでも返せます（Mac・Windows・スマホ）。
     </td>
     <td width="50%" valign="top">
       <div align="center"><a href="docs/images/guides/dot-commander.gif"><img src="docs/images/guides/dot-commander.gif" alt="dot から Studio に依頼し、Workstation と Cluster でリリース前の確認を行う様子" width="252"></a></div>
@@ -82,11 +82,11 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   <tr>
     <td width="50%" valign="top">
       <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="マイクから Dictation を始め、歯車の受話器で Converse に切り替えて話す。中央のペインを替えると話す相手も替わる"></a><br>
-      <strong>9. どのモデル・Local LLM とも音声会話（Dictation &amp; Converse）</strong> — マイクから始めて歯車で Converse に切り替えると、完全ローカルで会話できます。見ているペインの相手と話し、読み上げの途中でも声だけで割り込めます。
+      <strong>9. どのモデル・Local LLM とも音声会話（Dictation &amp; Converse）</strong> — マイクから始めて歯車で Converse に切り替えると、完全ローカルで会話できます。読み上げの途中でも声だけで割り込めます。スマホからは電話の形でかけられ、Android アプリなら画面を消しても会話が続きます。科学者 50 人の声は日本語と英語で話します。
     </td>
     <td width="50%" valign="top">
       <a href="docs/images/guides/switch-model.gif"><img src="docs/images/guides/switch-model.gif" alt="会話の上のモデル名から別のプロバイダーを選び、入力欄の上の Next の予告を確かめて送ると、前の会話の下に新しいモデルの返事が続く"></a><br>
-      <strong>10. 会話の途中でモデル・プロバイダーを切り替え</strong> — 名前・Mail・作業フォルダーを保ったまま、別の会社の AI や Local LLM に会話を引き継ぎます。何件渡るかは、送る前に分かります（<a href="docs/switch-model.md">使い方</a>）。
+      <strong>10. 会話の途中でモデル・プロバイダーを切り替え</strong> — 名前・Mail・作業フォルダーを保ったまま、別の会社の AI や Local LLM に続きを頼めます。渡るやり取りの件数は、送る前に分かります（<a href="docs/switch-model.md">使い方</a>）。
     </td>
   </tr>
 </table>
@@ -182,7 +182,7 @@ Mac・Windows・Linux のように[コンピューターをペアリング](http
 Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても、Mac でも Windows でも、会話の途中から画面操作・ブラウザー権限・reasoning effort を同じ操作で切り替えられます。調査やコード読解は権限 `Off` のまま進め、UI 確認や操作が必要な場面だけ `View` / `Control` やブラウザーを渡して終わったら戻せます。
 
 - **5 つのハーネスすべてで画面操作とブラウザーを途中切替（自動再起動で文脈を保持）**: エージェントの詳細から **Computer use**（`Off` / `View` / `Control`）と **Browser** を切り替えられます。自動で再起動され、検証済みの会話履歴を保ったまま戻ります（常駐ボットや Codex App など一部経路、および WSL2 上の Claude Code での ego lite 再開を除く）。
-- **[モデルやプロバイダーの途中切替](docs/switch-model.md)**: 名前・親・ORRERY Mail・作業フォルダーを保ったまま、会話の上部や詳細カードのモデル名、または利用枠上限の `Switch model` から別モデル・別プロバイダーへ切り替えられます（同じハーネス・同じプロバイダーで収まれば会話全体を残し、それ以外は抜粋して引き継ぎます）。
+- **モデルやプロバイダーの途中切替**: 下の「10」にまとめました（[使い方](docs/switch-model.md)）。
 - **[reasoning effort の途中変更](docs/usage.md#effort-を途中で変える)（止めずにその場で切替）**: 簡単な確認は軽く、難所だけ深く考えたいときに、**エージェントを止めず（再起動なし）**に effort を上げ下げできます（Claude Code・Codex・Antigravity・対応モデルの `dsh`・`Hermes` でデスクトップ / スマホ両対応）。
 - **用途で選べる 3 種類のブラウザー**: Cookie を引き継がない一時プロファイルの **Temporary**（Chrome・Chromium・Brave・Edge・Vivaldi）、普段のブラウザーにつなぐ **My Browser**（macOS も Windows も Chrome・Brave・Edge）、エージェント専用の **ego lite** から選べます。Windows では ORRERY とエージェントが WSL2 で動き、Cua Driver・ego lite・My Browser で使うブラウザー（Chrome・Brave・Edge）は Windows 側に入れます（Temporary のみ WSL2 側）。
 
@@ -195,26 +195,33 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 <details>
 <summary><strong>6. スマホから見守り、応答・Steer する</strong></summary>
 
-外出先やソファからでも、スマホ・タブレットのブラウザーでデスク上のエージェントたちを見守り、動かしたままにできます。
+外出先やソファからでも、デスク上のエージェントたちを見守り、動かしたままにできます。スマホやタブレットのブラウザーで開くか、Android なら専用アプリを使います。
 
 - 関係図とステータスから、誰が動いていて誰が承認待ちかを即確認
 - 通知から承認カードや質問カードを開いてその場で応答（外出中でも子が止まらない）
 - 作業ログや参照ファイル・Markdown を読み、完了を待たずに途中から割り込んで軌道修正（**Steer**）や停止を送信
+- 付箋を左右にスワイプしてめくり、選択肢のボタン・**OK**・文字で返す（画像やファイルも添付できます）
+- 会話の途中で、[別のモデルやプロバイダーへ切り替える](docs/switch-model.md#スマホで替える)
+- 受話器（**`Call`**）を押して、エージェントと[声で話す](docs/voice.md#スマホの-reader-で話す)
 - 接続は **Tailscale** 経由のプライベート通信のみで、自分のアカウントからだけアクセス可能
+
+**[Android アプリ](docs/android.md)**（Android 12 以上）は、パソコンの **Settings → Phone** の QR コードを読むとつながります。画面を消しても声の会話が続き、返事が要る時に通知が届きます。
 
 ![スマホの Reader で待ちの吹き出しの稲妻を押すと、端末が受け取る](docs/images/guides/queued-current-turn-mobile.gif)
 
-詳しくは [スマホから使う](docs/mobile.md) · [作業中の割り込みの指示（Steer）](docs/steer.md)。
+詳しくは [スマホから使う](docs/mobile.md) · [Android アプリ](docs/android.md) · [作業中の割り込みの指示（Steer）](docs/steer.md)。
 
 </details>
 
 <details>
 <summary><strong>7. 判断が要るときにエージェントから届き、都合のよい時に付箋で返す</strong></summary>
 
-エージェント同士が連携して長く自律的に働く間、ORRERY の画面を見ていないこともよくあります。これまでは人間の側から「今どうなってる？」と聞きに行く必要がありました。付箋なら判断が要るときにエージェント側から届き、返すか `×` で閉じるまで消えません。離席や外出から戻ったときや、朝起きたときに判断待ちが並んで見渡せ、まとめて片づけられます。別の作業中も入力を奪わず前面に出て気づかせてくれるため、その場のやり取りにも使え、**Mac** でも **Windows** でも利用できます。[デモを見る](docs/images/guides/desktop-stickers.gif)
+エージェント同士が連携して長く自律的に働く間、ORRERY の画面を見ていないこともよくあります。これまでは人間の側から「今どうなってる？」と聞きに行く必要がありました。付箋なら判断が要るときにエージェント側から届き、返すか `×` で閉じるまで消えません。離席や外出から戻ったときや、朝起きたときに判断待ちが並んで見渡せ、まとめて片づけられます。別の作業中も入力を奪わず前面に出て気づかせてくれるため、その場のやり取りにも使え、**Mac**・**Windows**・**スマホ**で返せます。[デモを見る](docs/images/guides/desktop-stickers.gif)
 
 - **返すまで消えずに待つ**: 付箋はほかのアプリの前面を奪わず、時間切れやスリープ、画面・操作スペースの切り替えでは消えません。顔をドラッグして並べ替えたり切り離してまとめたりでき、見出し右端のボタンで画面端の件数バッジに畳めます（バッジ自体も好きな場所へドラッグでき、押せば元の位置と下書きが戻ります）。畳んだり `×` で閉じたりしても、回答や承認にはなりません（承認は Reader で行います）。
-- **都合のよい時にその場で返す**: 戻ったときに付箋を開いて入力し、`Return` / `Enter`（または送信ボタン。日本語入力の確定の Enter では送られません）で元のエージェントへ直接送れます。選択肢（`Pick one:` / `Pick any:`）ボタンやワンタップの **OK** にも対応し、ORRERY で担当のタブを閉じていても、画面共有時に名前や本文を隠す **Demo モード**のままでも返信できます。Mac ではクリップからファイル添付もできます（Windows の付箋では添付は無効）。以前の Mail をお使いの場合、返信（Mac では添付も）には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
+- **都合のよい時にその場で返す**: 戻ったときに付箋を開いて入力し、`Return` / `Enter`（または送信ボタン。日本語入力の確定の Enter では送られません）で元のエージェントへ直接送れます。選択肢（`Pick one:` / `Pick any:`）ボタンやワンタップの **OK** にも対応し、ORRERY で担当のタブを閉じていても、画面共有時に名前や本文を隠す **Demo モード**のままでも返信できます。Mac とスマホではファイル添付もできます（Windows の付箋では添付は無効）。以前の Mail をお使いの場合、返信（Mac では添付も）には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
+- **スマホでも返す**: 外出中は、スマホの Reader で付箋を左右にスワイプしてめくり、同じボタンや文字で返せます（**Send from phone** が必要）。
+- **届いたファイルをその場で開く**: 付箋のファイル名を押すと開きます。Obsidian の vault にある `.md` には、**Open in Obsidian** も出ます（Mac・Windows）。
 - **こちらからの質問も付箋で受け取る**: ORRERY の入力欄で `/sticker`（Codex は `$sticker`）を選び、質問を続けます。結論が付箋に届き、詳しい回答は会話に残ります。
 
 Windows では、Windows 版 ORRERY アプリが起動していて送り主を確かめられた場合だけ付箋が出ます（起動していないときは通常の通知になります）。[Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) で別のコンピューターから届く付箋にも、Mac と Windows でその場で返信でき、添付の画像や文書も開けます（[添付を開ける条件](docs/computer-use.md#判断待ちの質問を付箋にまとめる)）。
@@ -250,18 +257,34 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 
 - **どのモデル・別マシンのエージェントとも音声会話**: 特定のチャットサービスに限らず、手元や別コンピューターで動く Local LLM を含む全 5 ハーネスのエージェントと、自然な会話テンポでそのままやり取りできます。
 - **話の途中で声だけで割り込める（発話バージイン）**: エージェントの読み上げ中でも、普段どおり声で被せて話しかけるだけで即座に再生を止め、割り込んだ発話の冒頭からそのまま次のターンとして届けます（ブラウザーでエコー除去を有効化できない環境では `Esc` で即時停止）。
-- **日英の音声認識と読み上げ**：既定では手元で動きます。聞き取りは日本語が Kanaria（初めて日本語で話すときに約 350 MB の導入を 1 回だけ確認）、英語が Whisper です。読み上げは日本語が chibi-tts、英語が Phonon です。Settings → Voice で日本語の聞き取りを Whisper に戻せます。Voice machine で別の機械を選ぶと、マイク音声と読み上げる返信の原文をその機械に送ります。
+- **日英の音声認識と読み上げ**：既定では手元で動きます。聞き取りは日本語が Kanaria（初めて日本語で話すときに約 350 MB の導入を 1 回だけ確認）、英語が Whisper です。読み上げは日本語が chibi-tts、英語が Phonon です。Settings → Voice で日本語の聞き取りを Whisper に戻せます。Voice machine で別の PC を選ぶと、マイク音声と読み上げる返信の原文をその PC に送ります。
 - **見ているペインの相手と話す**: Converse の相手は中央のペインに付いて替わり、ほかのペインの返事も、名前を付けて順に読み上げます。
 - **科学者 50 人の声（任意・日英）**: `BoldDarwin` のような名前のエージェントが、日本語・英語それぞれ違う架空の合成音声で話します（言語ごとに個別取得、[入れ方](docs/voice.md#科学者の声を使う任意)）。
-- **スマホ・iPad の Reader でも同じ音声会話**: cockpit で認識と読み上げを導入しておけば、スマホや iPad の Reader から Dictation と電話形の Converse（`Call`）で話せます。
+- **スマホから電話の形で話す**: cockpit で認識と読み上げを導入しておけば、スマホや iPad の Reader から Dictation と電話の形の Converse（`Call`）で話せます。通話中に文や画像も送れます。[Android アプリ](docs/android.md)なら、画面を消しても会話が続きます。
 - **GPU のある別 PC で CPU だけでも会話**: Voice machine で GPU のある別の PC を選べば、GPU を持たない CPU だけのノート PC などでも、その PC の GPU で文字起こしと読み上げをして会話できます。音声は既存の Peer Mail の認証で中継され、追加のポートは要りません。
-- **会話の邪魔にならない UI（02 Fold）**: Converse 中は入力欄をスリムに畳み、キーボードを打ち始めたりファイルを添付したりした瞬間だけ展開します。Reader 側も内部タグを隠し、吹き出し右端の小さなマイク印だけで音声発話を見分けられます。
+- **会話の邪魔にならない入力欄**: Converse 中は入力欄をスリムに畳み、キーボードを打ち始めたりファイルを添付したりした瞬間だけ展開します。Reader 側も内部タグを隠し、吹き出し右端の小さなマイク印だけで音声発話を見分けられます。
 
 **たとえばこんな使い方:**
 - **思考を止めずに壁打ち・方針決め**: 設計のアイデアを口頭で話しながら、エージェントが長く説明し始めたら「そこは B 案でいこう」と途中で割り込んで方向を絞り、決まった内容だけそのまま実装へ流す。
 - **手元の Local LLM とオフライン音声対話**: 外部クラウドへ出せないメモや資料を扱う Local LLM に対しても、完全ローカルの音声認識・音声合成のままハンズフリーで質問と深掘りを続ける。
 
 詳しくは [声で下書きを作る・エージェントと会話する](docs/voice.md) を参照してください。
+
+</details>
+
+<details>
+<summary><strong>10. 会話の途中で、別のモデルやプロバイダーに切り替える</strong></summary>
+
+使っているモデルの利用枠が切れたときも、別の得意な AI に任せたくなったときも、エージェントを作り直さずに切り替えられます。Claude Code・Codex・Antigravity・dsh・Hermes のどれからどれへも替えられ、名前・親・ORRERY Mail・作業フォルダーは変わりません。[デモを見る](docs/images/guides/switch-model.gif)
+
+- **モデル名から選ぶだけ**: 会話の上部や詳細カードのモデル名、または利用枠が切れたときに出る **`Switch model`** を押し、切り替え先を選んで **`Use`** を押します。
+- **送るまで替わらない**: 入力欄の上の **`Next`** の行に、渡るやり取りの件数と、操作の確認や sandbox の変化が出ます。次の文を送った時に替わり、それまでは取り消せます。
+- **渡る量は、切り替え先で変わる**: 同じハーネス・同じプロバイダーの中で、会話が新しいモデルに収まれば全体を残します。それ以外は、最初の指示と直近のやり取りを抜粋して渡します。前の会話は、替えた後も Reader でさかのぼって読めます。
+- **スマホからも同じ**: スマホの Reader でモデル名を押すと、同じ手順で替えられます。
+
+<img src="docs/images/guides/switch-model-phone.gif" width="260" alt="スマホの Reader でモデル名から別のプロバイダーを選び、Next の予告を確かめて送ると、前の会話の下に新しいモデルの返事が続く">
+
+詳しくは [会話の途中でモデルやプロバイダーを替える](docs/switch-model.md)。
 
 </details>
 
@@ -274,6 +297,7 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 | **CLI / ハーネス** | **Claude Code** · **Codex** · **[Gemini（Antigravity）](docs/antigravity.md)** · **[dsh / Hermes](docs/native-setup.md)**（OpenCode Go・DeepSeek・Local LLM） |
 | **モデル / 接続先** | Claude · OpenAI Codex · Gemini · DeepSeek · OpenCode Go · Local LLM（認証付き互換 API ほか — 詳細は [導入ガイド](docs/install.md)） |
 | **対応 OS** | **macOS** · **Windows**（導入時は WSL2 を利用） · **Linux**（Ubuntu 24.04 以降）（複数のコンピューターの連携は Mac 2 台・Windows 1 台の全 6 方向で実機確認済み） |
+| **スマホ・タブレット** | **ブラウザー**: どのスマホ・タブレットでも、アプリを入れずに使えます · **[Android アプリ](docs/android.md)**: Android 12 以上（画面を消した通話・通知）。どちらも、パソコン側の [Phone access](docs/mobile.md) と Tailscale が要ります。通知は Android だけです |
 
 Claude / ChatGPT の契約アカウントがなくても、**OpenCode Go・DeepSeek・Local LLM だけ**ですぐに始められます。
 
@@ -281,7 +305,7 @@ Claude / ChatGPT の契約アカウントがなくても、**OpenCode Go・DeepS
 | --- | --- |
 | [Cua Driver](docs/computer-use.md) | **View** でエージェントに画面を見せ、**Control** でクリックや文字入力も許可できます。 |
 | [ego lite](docs/screen-and-browser-setup.md) | エージェント専用のブラウザーで、ログインの有無に応じてプロファイルを使い分けられます。 |
-| [Tailscale](docs/mobile.md) | 外出先でもスマホからエージェントの進捗を確認し、指示を送れます。 |
+| [Tailscale](docs/mobile.md) | 外出先でもスマホの[ブラウザー](docs/mobile.md)や [Android アプリ](docs/android.md)からエージェントの進捗を確認し、指示を送れます。 |
 
 Windows では、Cua Driver と ego lite を Windows 側に入れます。
 
