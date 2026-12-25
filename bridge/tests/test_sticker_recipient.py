@@ -226,6 +226,30 @@ def test_only_what_the_same_process_can_change_is_left_out(field, value, same):
     assert (old == new) is same
 
 
+def test_the_log_says_why_an_answer_was_not_sent_without_its_words(capsys):
+    page = COCKPIT.read_text(encoding='utf-8')
+    source = '\n'.join(re.search(rf'^async function {name}\(.*?^}}', page, re.M | re.S)[0]
+                       for name in ('sendPeerSticker', 'deliverPeerSticker'))
+    script = source + """
+const traces=[],stickerTrace=(stage,key,result)=>traces.push([stage,key,result]);
+const remoteTextRefusal=()=>'';let current;
+const peerStickerPin=async()=>current;
+(async()=>{
+  const record={syncKey:'key',question:'Private?',peerPin:Promise.resolve({identity:'one',pin:'one-1'})};
+  for(current of [{identity:'one',pin:'one-2'},{identity:'two',pin:'two-1'},null])await sendPeerSticker(record,'Secret',[]);
+  console.log(JSON.stringify(traces));
+})();"""
+    done = subprocess.run(['node', '-e', script], text=True, capture_output=True, timeout=15, check=True)
+    traces = json.loads(done.stdout)
+    assert traces == [['peer-changed', 'key', 'process'], ['peer-reply', 'key', 'changed'],
+                      ['peer-changed', 'key', 'identity'], ['peer-reply', 'key', 'changed'],
+                      ['peer-reply', 'key', 'unavailable']]
+    for stage, _, result in [*traces, ['peer-reply', None, 'the words of the answer']]:
+        backend.StickerBridge.trace(SimpleNamespace(), object(), dict(stage=stage, key=None, result=result))
+    lines = [json.loads(line.split('] ', 1)[1]) for line in capsys.readouterr().err.splitlines()]
+    assert [line.get('result') for line in lines] == [result for *_, result in traces] + [None]
+
+
 def test_an_older_sending_computer_is_compared_as_before():
     import hashlib
     old = [hashlib.sha256(mobile_input.encode_json({**PROOF, 'height': height})).hexdigest() for height in (24, 24, 30)]

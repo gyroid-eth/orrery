@@ -928,6 +928,7 @@ const peerLatestSnapshot={configured:true,machines:[machine],agents:[agent]};
 const window={OrreryPeerFixture:{isEnabled:()=>true}};
 const remoteTabKeyOf=()=> 'Example@lab',remoteMachineRecordFor=()=>({offline:false});
 const programForRecord=()=> 'codex',trackPrompt=()=>({publish(){},cancel(){}});
+const stickerTrace=()=>{};
 const calls=[];
 let supported='fresh-managed-pane',targetId=3,drift='';
 let revision='first',legacy=false,ambiguous=false,disconnect=false,commits=0,prepared='';

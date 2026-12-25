@@ -18263,6 +18263,11 @@ async function awaitPeerStickerPin(record){
   return null;
 }
 async function sendPeerSticker(record,text,files){
+  const status=await deliverPeerSticker(record,text,files);
+  if(status!=='accepted')stickerTrace('peer-reply',record.syncKey,status);
+  return status;
+}
+async function deliverPeerSticker(record,text,files){
   if(files.length||!text.trim()||remoteTextRefusal(text))return 'invalid';
   if(record.sending)return 'busy';
   if(record.finished)return 'changed';
@@ -18273,7 +18278,10 @@ async function sendPeerSticker(record,text,files){
     let current;
     try{current=await peerStickerPin(record.peerSender,record.senderId,record.syncOrigin);}catch{return 'unavailable';}
     if(!current)return 'unavailable';
-    if(current.pin!==original.pin)return 'changed';
+    if(current.pin!==original.pin){
+      stickerTrace('peer-changed',record.syncKey,current.identity===original.identity?'process':'identity');
+      return 'changed';
+    }
     const valid=()=>stickerRecords.get(record.requestId)===record&&
       peerStickerRoute(record.peerSender,record.senderId)?.identity===original.identity;
     if(!valid())return 'changed';

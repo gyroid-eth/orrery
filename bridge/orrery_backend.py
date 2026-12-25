@@ -6628,6 +6628,9 @@ STICKER_TRACE_RESULTS = {
     "reconcile-error": ("error",),
     "emit-begin": (),
     "emit-done": ("ok", "error"),
+    # Why the answer to another computer's sticker was not sent, and what differed.
+    "peer-reply": ("invalid", "busy", "changed", "unavailable", "approval", "unknown", "refused"),
+    "peer-changed": ("identity", "process"),
 }
 STICKER_WS_TYPES = frozenset({
     "sticker-sync", "sticker-trace",
