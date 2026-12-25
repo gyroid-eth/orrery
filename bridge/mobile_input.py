@@ -132,7 +132,17 @@ def _approval_preview(approval, envelope):
             terminal['reason'] = visible_reason[:limit] + ellipsis
     return terminal
 
-def revision(value):return hashlib.sha256(encode_json(value)).hexdigest()
+def revision(value):
+    """64 hex digits: who the target is (32), then all of its present state (32).
+
+    Sends compare the whole value. A sticker waits for its answer, so it compares
+    the first half: the same process keeps it when its window is resized, the
+    bridge reconnects or the cockpit restarts."""
+    who={k:v for k,v in value.items() if k not in ('height','width','incarnation')}
+    for key in ('pane_birth','server_birth'):
+        # The last number on Linux is the inode of /proc/<pid>, not a birth.
+        if key in who:who[key]=re.sub(r'^(linux:.*):[0-9]+$',r'\1',who[key])
+    return ''.join(hashlib.sha256(encode_json(part)).hexdigest()[:32] for part in (who,value))
 
 def terminal_text(lines, *, max_lines=40, max_bytes=6144):
     if not isinstance(lines,list) or not all(isinstance(x,str) for x in lines):raise InputRefused('preview_unavailable')
