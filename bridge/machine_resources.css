@@ -11,6 +11,18 @@
 .machine-resources-trigger b:empty {
   display: none;
 }
+.machine-resources-trigger .up-meter {
+  overflow: visible;
+}
+.machine-resources-overflow-ring {
+  stroke: var(--usage-accent);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-dasharray: var(--resource-overflow, 0) 100;
+}
+.machine-resources-trigger .up-p:is(.none, :not([data-overflow])) .machine-resources-overflow-ring {
+  display: none;
+}
 
 .machine-resources-popover {
   --resources-width: min(566px, calc(100vw - 24px));
@@ -103,6 +115,23 @@ html[data-color-theme="light"] .machine-resources-popover {
   background: var(--ln-local);
 }
 .machine-resources-meter[data-saturated] i {
+  background: var(--theme-status-alert, #d2685e);
+}
+.machine-resources-meter[data-overflow] {
+  position: relative;
+  overflow: visible;
+}
+.machine-resources-meter[data-overflow]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 2px);
+  width: var(--resource-overflow, 0%);
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--ln-local);
+}
+.machine-resources-meter[data-overflow][data-saturated]::after {
   background: var(--theme-status-alert, #d2685e);
 }
 

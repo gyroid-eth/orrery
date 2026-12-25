@@ -204,7 +204,7 @@ Standalone windows ([Standalone window](#standalone-window)) do not fetch the re
 
 ## Machine load
 
-The ring to the left of the `LEFT` pill in the header shows the load of your connected computers. Across all of them, it picks the most used resource and shows its use as a ring and a percentage, with a letter for the resource. Hover it to see the computer, the resource and the value.
+The ring to the left of the `LEFT` pill in the header shows the load of your connected computers. Across all of them, it picks the most used resource and shows its use as a ring and value (load per core in `×` for CPU, percentage for the others), with a letter for the resource. For CPU, both the ring and the bar in the list fill at 1.0×, and load above 1.0× appears as a thin outer line that fills at 2.0×. Hover it to see the computer, the resource and the value.
 
 | Letter | Resource |
 | --- | --- |

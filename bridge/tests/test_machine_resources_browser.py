@@ -260,7 +260,7 @@ def test_resource_poll_renders_once_after_all_machines_reply(cockpit):
     assert page.js("resourceRound.panelRenders") == 0
 
     page.js("resourceRound.releasePeer()")
-    expected = 'Fixture Pine · CPU · 95% (load per core)'
+    expected = 'Fixture Pine · CPU · 0.9× (load per core)'
     page.wait(f"{label} === {json.dumps(expected)}", timeout=45)
     assert page.js("resourceRound.panelRenders") == 1
 
@@ -295,7 +295,7 @@ def test_open_panel_refreshes_pressure_and_marks_saturation(cockpit):
     telemetry.saturated = True
     page.wait(f"document.querySelector('{TRIGGER}').dataset.reading === 'saturated'", timeout=45)
     page.wait(f"{ring_color} !== {json.dumps(normal_color)}")
-    assert page.js(f"document.querySelector('{TRIGGER}').getAttribute('aria-label')").endswith(' · CPU · 260% (load per core)')
+    assert page.js(f"document.querySelector('{TRIGGER}').getAttribute('aria-label')").endswith(' · CPU · 2.6× (load per core)')
     assert '2.6×' in page.js(f"document.querySelector('{PANEL}').textContent")
 
 
@@ -317,7 +317,7 @@ def test_optional_gpu_is_only_shown_in_machine_pressures(cockpit):
     page.wait(f"({gpu_value})('fixture-peer') === '92%'", timeout=45)
     assert page.js(f"({gpu_value})('')") == '0%'
     assert page.js(f"document.querySelector('{TRIGGER}').getAttribute('aria-label')") == (
-        'Fixture Cedar · CPU · 64% (load per core)'
+        'Fixture Cedar · CPU · 0.6× (load per core)'
     )
 
     telemetry.pressure_overrides["local"] = local
@@ -371,13 +371,13 @@ def test_closed_meter_keeps_the_last_reading_through_one_retry(cockpit):
 
     fail_refresh()
     assert page.js(label) == f"{first} · Last reading"
-    assert page.js(f"document.querySelector('{TRIGGER} b').textContent") == '60%'
+    assert page.js(f"document.querySelector('{TRIGGER} b').textContent") == '0.6×'
     assert page.js(f"!document.querySelector('{PANEL}').matches(':popover-open')")
     telemetry.pressure_overrides = {"local": fixture_pressure(76, 40, 20)}
-    page.wait(f"{state} === 'normal' && {label}.includes('76%')", timeout=20)
+    page.wait(f"{state} === 'normal' && {label}.includes('0.8×')", timeout=20)
 
     fail_refresh()
-    assert page.js(f"document.querySelector('{TRIGGER} b').textContent") == '76%'
+    assert page.js(f"document.querySelector('{TRIGGER} b').textContent") == '0.8×'
     page.wait(f"{state} === 'unavailable'", timeout=20)
     assert page.js(f"document.querySelector('{TRIGGER} b').textContent") == ''
     assert page.js(label) == 'No machine resource readings available'
@@ -390,16 +390,16 @@ def test_resource_meter_ranks_all_readable_machine_metrics(cockpit):
     page.wait(f"document.querySelector({json.dumps(PEER_CLOSE)})", timeout=45)
     # Local and peer values are (CPU, Memory, Disk), expressed as percent used.
     cases = [
-        ("local CPU", (64, 42, 30), (25, 46, 34), False, "Fixture Cedar · CPU · 64% (load per core)", "C", 64, "warn"),
+        ("local CPU", (64, 42, 30), (25, 46, 34), False, "Fixture Cedar · CPU · 0.6× (load per core)", "C", 64, "warn"),
         ("peer memory", (52, 48, 25), (43, 76, 60), False, "Fixture Pine · Memory · 76%", "M", 76, "warn"),
         ("local Disk", (30, 46, 69), (42, 59, 67), False, "Fixture Cedar · Disk · 69% (/tmp filesystem)", "D", 69, "warn"),
-        ("CPU wins a three-way tie", (35, 88, 88), (88, 41, 70), False, "Fixture Pine · CPU · 88% (load per core)", "C", 88, "low"),
+        ("CPU wins a three-way tie", (35, 88, 88), (88, 41, 70), False, "Fixture Pine · CPU · 0.9× (load per core)", "C", 88, "low"),
         ("Memory wins the remaining tie", (35, 55, 77), (42, 77, 77), False, "Fixture Pine · Memory · 77%", "M", 77, "warn"),
         ("unreadable peer", (21, 37, 47), None, False, "Fixture Cedar · Disk · 47% (/tmp filesystem)", "D", 47, "ok"),
         ("unreadable local", None, (37, 68, 58), False, "Fixture Pine · Memory · 68%", "M", 68, "warn"),
-        ("readable zero", (0, 0, 0), None, False, "Fixture Cedar · CPU · 0% (load per core)", "C", 0, "ok"),
-        ("saturated below full", (35, 43, 52), (78, 47, 75), True, "Fixture Pine · CPU · 78% (load per core)", "C", 78, "low"),
-        ("load above full", (35, 43, 52), (128, 47, 75), True, "Fixture Pine · CPU · 128% (load per core)", "C", 100, "low"),
+        ("readable zero", (0, 0, 0), None, False, "Fixture Cedar · CPU · 0.0× (load per core)", "C", 0, "ok"),
+        ("saturated below full", (35, 43, 52), (78, 47, 75), True, "Fixture Pine · CPU · 0.8× (load per core)", "C", 78, "low"),
+        ("load above full", (35, 43, 52), (128, 47, 75), True, "Fixture Pine · CPU · 1.3× (load per core)", "C", 100, "low"),
         ("no readable machine", None, None, False, "No machine resource readings available", "", 0, "none"),
     ]
     for case, local, peer, saturated, label, letter, fill, tone in cases:
@@ -410,7 +410,8 @@ def test_resource_meter_ranks_all_readable_machine_metrics(cockpit):
         telemetry.peer_saturated = saturated
         expected_state = 'unavailable' if tone == 'none' else 'saturated' if saturated else 'normal'
         page.wait(f"document.querySelector('{TRIGGER}').getAttribute('aria-label') === {json.dumps(label)} && "
-                  f"document.querySelector('{TRIGGER}').dataset.reading === {json.dumps(expected_state)}", timeout=45)
+                  f"document.querySelector('{TRIGGER}').dataset.reading === {json.dumps(expected_state)} && "
+                  f"Number(document.querySelector('{TRIGGER} .up-p').style.getPropertyValue('--usage-left')) === {fill}", timeout=45)
         state = page.js(f"""(() => {{
           const trigger = document.querySelector('{TRIGGER}');
           const reading = trigger.querySelector('.up-p');
@@ -512,3 +513,116 @@ def test_peer_sections_and_close_are_scoped_to_the_machine(cockpit):
     assert telemetry.peer_close_requests == [{"id": "fixture-browser-1"}] * 2
     assert page.js(f"Boolean(document.querySelector({json.dumps(local_close)}))")
     assert not page.js(f"Boolean(document.querySelector({json.dumps(PEER_CLOSE)}))")
+
+
+def test_cpu_scale_matches_header_and_popover(cockpit):
+    telemetry, page, url = cockpit
+    telemetry.peers = True
+    open_resources(page, url)
+    page.wait(f"document.querySelector({json.dumps(PEER_CLOSE)})", timeout=45)
+
+    read_state = """(machine) => {
+      const trigger = document.querySelector('#machineResourcesBtn');
+      const slot = trigger.querySelector('.up-p');
+      const section = document.querySelector(`[data-resource-machine="${machine}"]`);
+      const cpuRow = section?.querySelector('.machine-resources-metric');
+      const meter = cpuRow?.querySelector('.machine-resources-meter');
+      return {
+        label: trigger.getAttribute('aria-label'),
+        title: trigger.title,
+        tip: trigger.dataset.tip,
+        reading: trigger.dataset.reading,
+        number: slot.querySelector('b').textContent,
+        fill: Number(slot.style.getPropertyValue('--usage-left')),
+        headerHasOverflow: slot.hasAttribute('data-overflow'),
+        headerOverflow: Number(slot.style.getPropertyValue('--resource-overflow') || 0),
+        tone: ['none', 'warn', 'low'].find(tone => slot.classList.contains(tone)) || 'ok',
+        barText: cpuRow?.lastElementChild.textContent ?? null,
+        barWidth: meter ? parseFloat(meter.querySelector('i').style.width) : null,
+        barSaturated: meter?.hasAttribute('data-saturated') ?? false,
+        barHasOverflow: meter?.hasAttribute('data-overflow') ?? false,
+        barOverflow: meter ? parseFloat(meter.style.getPropertyValue('--resource-overflow') || '0') : 0,
+      };
+    }"""
+
+    cases = [
+        ("0.4x", 40, 20, "0.4×", 40, 0, False, "ok", False),
+        ("1.0x", 100, 20, "1.0×", 100, 0, False, "low", False),
+        ("1.2x", 120, 20, "1.2×", 100, 20, True, "low", True),
+        ("2.0x", 200, 20, "2.0×", 100, 100, True, "low", True),
+        ("2.5x", 250, 20, "2.5×", 100, 100, True, "low", True),
+    ]
+    for name, load, mem, text, fill, overflow, has_overflow, tone, bar_sat in cases:
+        telemetry.pressure_overrides = {
+            "local": fixture_pressure(load, mem, 20),
+            "peer": fixture_pressure(20, 20, 20),
+        }
+        expected_label = f"Fixture Cedar · CPU · {text} (load per core)"
+        page.wait(f"document.querySelector('{TRIGGER}').getAttribute('aria-label') === {json.dumps(expected_label)}", timeout=45)
+        st = page.js(f"({read_state})('')")
+        assert st == {
+            "label": expected_label,
+            "title": expected_label,
+            "tip": expected_label,
+            "reading": "normal",
+            "number": text,
+            "fill": fill,
+            "headerHasOverflow": has_overflow,
+            "headerOverflow": pytest.approx(overflow),
+            "tone": tone,
+            "barText": f"{text} · 100 cores",
+            "barWidth": fill,
+            "barSaturated": bar_sat,
+            "barHasOverflow": has_overflow,
+            "barOverflow": pytest.approx(overflow),
+        }, name
+
+    # Peer is busiest with overflowing CPU load.
+    telemetry.pressure_overrides = {
+        "local": fixture_pressure(40, 20, 20),
+        "peer": fixture_pressure(120, 20, 20),
+    }
+    peer_label = "Fixture Pine · CPU · 1.2× (load per core)"
+    page.wait(f"document.querySelector('{TRIGGER}').getAttribute('aria-label') === {json.dumps(peer_label)}", timeout=45)
+    local_st = page.js(f"({read_state})('')")
+    peer_st = page.js(f"({read_state})('fixture-peer')")
+    assert local_st["barWidth"] == 40 and not local_st["barHasOverflow"] and not local_st["barSaturated"]
+    assert peer_st["number"] == "1.2×" and peer_st["fill"] == 100
+    assert peer_st["headerHasOverflow"] and peer_st["headerOverflow"] == pytest.approx(20)
+    assert peer_st["barWidth"] == 100 and peer_st["barHasOverflow"] and peer_st["barOverflow"] == pytest.approx(20)
+    assert peer_st["barSaturated"]
+
+    # Missing CPU values fall back cleanly to Memory in header and '—' in popover.
+    telemetry.pressure_overrides = {
+        "local": {
+            "cores": 100, "load1": None, "load_per_core": None,
+            "memory_available_bytes": 50_000_000_000, "memory_total_bytes": 100_000_000_000,
+            "tmp_free_bytes": 80_000_000_000, "tmp_total_bytes": 100_000_000_000,
+        },
+        "peer": None,
+    }
+    mem_label = "Fixture Cedar · Memory · 50%"
+    page.wait(f"document.querySelector('{TRIGGER}').getAttribute('aria-label') === {json.dumps(mem_label)}", timeout=45)
+    missing_st = page.js(f"({read_state})('')")
+    assert not missing_st["headerHasOverflow"] and missing_st["headerOverflow"] == 0
+    assert missing_st["barText"] == "— · 100 cores"
+    assert missing_st["barWidth"] == 0 and not missing_st["barHasOverflow"] and not missing_st["barSaturated"]
+
+    # Closed meter preserves overflow ring across one failed refresh (Last reading), then clears.
+    telemetry.pressure_overrides = {
+        "local": fixture_pressure(120, 20, 20),
+        "peer": None,
+    }
+    page.wait(f"document.querySelector('{TRIGGER}').getAttribute('aria-label') === 'Fixture Cedar · CPU · 1.2× (load per core)'", timeout=45)
+    page.js(f"document.querySelector('{PANEL}').hidePopover()")
+    telemetry.pressure_overrides = {"local": None, "peer": None}
+    page.js("document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait(f"document.querySelector('{TRIGGER}').dataset.reading === 'stale'", timeout=45)
+    stale_st = page.js(f"({read_state})('')")
+    assert stale_st["label"] == "Fixture Cedar · CPU · 1.2× (load per core) · Last reading"
+    assert stale_st["number"] == "1.2×" and stale_st["fill"] == 100
+    assert stale_st["headerHasOverflow"] and stale_st["headerOverflow"] == pytest.approx(20)
+    page.wait(f"document.querySelector('{TRIGGER}').dataset.reading === 'unavailable'", timeout=20)
+    unavail_st = page.js(f"({read_state})('')")
+    assert unavail_st["number"] == "" and not unavail_st["headerHasOverflow"] and unavail_st["headerOverflow"] == 0
+
