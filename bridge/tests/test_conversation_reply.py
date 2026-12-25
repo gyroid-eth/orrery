@@ -427,6 +427,30 @@ def test_recorded_document_quote_shows_the_passage_above_the_reply(cockpit):
     assert js('document.querySelectorAll(".conversation-reference-link").length') == 2
 
 
+@pytest.mark.parametrize('theme', ['dark', 'light'])
+def test_human_bubble_text_aligns_at_start_while_bubble_stays_right(cockpit, theme):
+    numbered = '1. First check\n2. Second longer check with English and 日本語\n3. Done'
+    quoted = ('Reference: ReviewFixture · assistant · 2026-11-01T04:00:00Z\n'
+              'Recorded message: source\n> The signed package is ready.\n\n1. OK\n2. Next step')
+    js, _, client = prepare(cockpit, [
+        message('source', 'The signed package is ready.'),
+        dict(message('short', '了解'), role='user'),
+        dict(message('list', numbered), role='user'),
+        dict(message('reply', quoted), role='user'),
+    ])
+    if theme == 'light':
+        js("""document.documentElement.dataset.colorTheme='light';
+          if(window.OrreryThemeCore?.deriveWarmPaperLightTheme)
+            Object.entries(OrreryThemeCore.deriveWarmPaperLightTheme().cssVariables).forEach(([k,v])=>document.documentElement.style.setProperty(k,v));""")
+    client.call('Emulation.setDeviceMetricsOverride', width=900, height=700, deviceScaleFactor=1, mobile=False)
+    assert js("getComputedStyle(document.querySelector('[data-event-id=short] .conversation-text')).textAlign") == 'start'
+    assert js("getComputedStyle(document.querySelector('[data-event-id=list] .conversation-text')).textAlign") == 'start'
+    assert js("getComputedStyle(document.querySelector('[data-event-id=reply] .conversation-reference-body .conversation-text')).textAlign") == 'start'
+    assert js("""(()=>{const list=document.querySelector('.conversation-events').getBoundingClientRect();
+      const rights=['short','list','reply'].map(id=>document.querySelector('[data-event-id='+id+']').getBoundingClientRect().right);
+      return rights[0]>list.left+list.width/2 && rights.every(r=>Math.abs(r-rights[0])<=1);})()""")
+
+
 def test_document_quote_link_opens_and_demo_hides_paths(cockpit):
     open_path = DOCUMENT_PATH
     missing_path = '/workspace/docs/missing.md'
