@@ -710,6 +710,8 @@ def test_websocket_registers_verified_main_and_disconnect_removes_descriptor(mon
             assert app[ob.STICKER_BRIDGE_KEY].main_count == 0
         app[ob.STICKER_BRIDGE_KEY].close()
 
+    asyncio.run(scenario())
+
 
 async def _wait_display(peer, request):
     for _ in range(100):
