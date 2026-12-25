@@ -180,6 +180,8 @@ def test_a_fresh_reading_does_not_say_when_it_was_read(tour_browser):
 def test_mixed_freshness_prefers_current_and_marks_historical_windows(tour_browser, theme, width):
     client, evaluate = tour_browser
     client.call('Emulation.setDeviceMetricsOverride', width=width, height=860, deviceScaleFactor=1, mobile=False)
+    # The dial counts up from its last value; read the value, not a frame of it.
+    client.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion', value='reduce')])
     evaluate(f"OrreryColorTheme.setPreference({json.dumps(theme)})")
     usage_dom(evaluate, payload(dict(provider='claude', status='ok', observed_at=200, buckets=[
         dict(id='five_hour', label='5h', remaining_percent=86, value_status='current', observed_at=200),
@@ -204,8 +206,14 @@ def test_mixed_freshness_prefers_current_and_marks_historical_windows(tour_brows
         fits:flags.every(flag=>flag.scrollWidth<=flag.clientWidth),
         neutral:getComputedStyle(bars[1].querySelector('b')).backgroundColor!==
           getComputedStyle(bars[0].querySelector('b')).backgroundColor};
+      const fable=usageData.providers.find(p=>p.provider==='claude').windows.find(w=>w.id==='model-fable');
+      fable.value_status='current';fable.remaining_percent=8;
+      renderUsagePill();renderUsagePopover();
+      reading.fableCurrent=[slot.querySelector('b').textContent,slot.title,pop.querySelector('.up-num').textContent];
       pop.hidePopover();return reading;
     })()""")
+    assert got['fableCurrent'][0] == '86%' and 'Fable' not in got['fableCurrent'][1]
+    assert got['fableCurrent'][2] == '8%'
     assert got['theme'] == theme and got['fits'] and got['neutral']
     assert got['pill'] == got['dial'] == '86%'
     assert got['bars'] == [['5h', '86%', '', True], ['Fable', '60%', 'Previous', True],
@@ -214,7 +222,7 @@ def test_mixed_freshness_prefers_current_and_marks_historical_windows(tour_brows
     assert 'previous value' in got['previousTitle'] and 'time-100' in got['previousTitle']
     assert 'reset' not in got['previousTitle'] and '0%' not in got['unknownTitle']
     assert 'current value unknown' in got['unknownTitle'] and 'time-80' in got['unknownTitle']
-    assert got['previousTitle'] in got['pillTitle'] and got['unknownTitle'] in got['pillTitle']
+    assert got['previousTitle'] not in got['pillTitle'] and got['unknownTitle'] in got['pillTitle']
 
 
 def test_only_previous_and_only_unknown_windows_are_distinct(tour_browser):

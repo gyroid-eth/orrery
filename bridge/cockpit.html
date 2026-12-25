@@ -8346,12 +8346,14 @@ function renderUsagePill(){
       if(!slot.hidden)values.push(name+' '+b.textContent+(stale?' ('+stale+')':''));
       continue;
     }
-    const bind=prov?usageBinding(prov):null;
+    const visible=prov?usageVisibleWindows(prov):[];
+    const claude=prov?.provider==='claude';
+    const windows=claude?visible.filter(w=>!/^(?:claude\s+)?fable\b/i.test(w.limit||w.label)):visible;
+    const bind=claude?usageBestWindow(windows.filter(w=>!w.extra)):prov?usageBinding(prov):null;
     const stale=prov?.status==='stale';
     const previous=!!bind&&usagePrevious(bind,stale);
     const countdown=bind?usageWindowCountdown(bind,stale):'';
-    const windows=prov?usageVisibleWindows(prov):[];
-    const unknown=windows.some(w=>!usageHasValue(w));
+    const unknown=(visible.length>0&&!windows.length)||windows.some(w=>!usageHasValue(w));
     slot.classList.toggle('previous',previous);
     const flag=slot.querySelector('.up-prev-label');
     if(previous&&!flag){
