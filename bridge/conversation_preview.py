@@ -86,10 +86,11 @@ def clicked_path(value, store=None, *, row=None, mobile=False):
     """Explicit local path click, independent of record grants."""
     original,path=resolve_clicked_path(value)
     try:
-        if mobile and store is not None and row is not None and path.suffix.lower() in MEDIA_MIME:
+        if mobile and store is not None and path.suffix.lower() in MEDIA_MIME:
             if original.suffix.lower()!=path.suffix.lower() and original.suffix.lower() not in MEDIA_MIME:
                 raise PreviewUnavailable('preview_type_denied')
-            result=store.grant_media(path,origin=PhonePathOrigin(binding(row),path,None))
+            origin=PhonePathOrigin(binding(row),path,None) if row is not None else None
+            result=store.grant_media(path,origin=origin,mobile=True)
             if original.resolve(strict=True)!=path:raise PreviewUnavailable('preview_changed')
             return result
         result=(store or ReferenceStore()).read_file(path,mobile=mobile)
@@ -644,10 +645,10 @@ class ReferenceStore:
             raise PreviewUnavailable('preview_type_denied')
         return self.grant_media(path,origin=context.origin)
 
-    def grant_media(self,path,*,origin=None):
+    def grant_media(self,path,*,origin=None,mobile=False):
         suffix=path.suffix.lower()
         with open_file(path) as (fd,info):
-            if suffix=='.pdf' and origin is not None and info.st_size>MAX_PDF:
+            if suffix=='.pdf' and (mobile or origin is not None) and info.st_size>MAX_PDF:
                 raise PreviewUnavailable('preview_too_large')
             if suffix in VIDEO_EXT and info.st_size>MAX_VIDEO:
                 raise PreviewUnavailable('preview_too_large')

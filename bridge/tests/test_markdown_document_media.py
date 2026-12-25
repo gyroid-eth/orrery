@@ -480,6 +480,76 @@ def test_mobile_clicked_pdf_streams_up_to_16mib_and_checks_binding(tmp_path):
         clicked_path(str(alias), store, row=row, mobile=True)
 
 
+def test_mobile_clicked_pdf_without_name_for_ended_sticker_enforces_limits(tmp_path):
+    from conversation_preview import MAX_PDF
+
+    pdf = tmp_path / 'ended.pdf'
+    pdf_bytes = b'%PDF-1.4\n%\xe2\xe3\xcf\xd3\n' + b'0' * 1024 + b'\n%%EOF\n'
+    pdf.write_bytes(pdf_bytes)
+
+    too_big = tmp_path / 'huge-ended.pdf'
+    too_big.write_bytes(b'%PDF-1.4\n' + b'0' * (MAX_PDF - 8))
+
+    video = tmp_path / 'ended.mp4'
+    video.write_bytes(b'\x00\x00\x00\x18ftypmp42' + b'\x00' * 32)
+
+    fake_pdf = tmp_path / 'fake.pdf'
+    fake_pdf.write_bytes(b'<html>not a pdf</html>')
+
+    alias = tmp_path / 'alias.txt'
+    alias.symlink_to(pdf)
+
+    note = tmp_path / 'note.txt'
+    note.write_text('hello ended sticker', encoding='utf-8')
+
+    store = ReferenceStore(workspace_roots=[tmp_path])
+
+    async def check():
+        app = web.Application(middlewares=[backend.own_page_only, backend.json_writes_only])
+        app[backend.CONVERSATION_REFERENCES_KEY] = store
+        app.router.add_post('/telemetry/conversation/path-image', backend.preview_clicked_path)
+        app.router.add_get('/telemetry/conversation/markdown-media', backend.preview_markdown_media)
+        async with TestClient(TestServer(app)) as client:
+            # Valid PDF without name returns media grant and streams Range cleanly.
+            async with client.post('/telemetry/conversation/path-image?mobile=1', json={'path': str(pdf)}) as r:
+                assert r.status == 200
+                data = await r.json()
+                assert data['ok'] is True and data['kind'] == 'pdf' and data['mime'] == 'application/pdf'
+                media = data['media']
+            async with client.get('/telemetry/conversation/markdown-media', params={'media': media},
+                                  headers={'Range': 'bytes=0-15'}) as r:
+                assert r.status == 206 and r.content_type == 'application/pdf'
+                assert await r.read() == pdf_bytes[:16]
+
+            # Valid video without name also returns media grant.
+            async with client.post('/telemetry/conversation/path-image?mobile=1', json={'path': str(video)}) as r:
+                assert r.status == 200
+                data = await r.json()
+                assert data['ok'] is True and data['kind'] == 'video' and data['mime'] == 'video/mp4'
+
+            # Text still works unchanged.
+            async with client.post('/telemetry/conversation/path-image?mobile=1', json={'path': str(note)}) as r:
+                assert r.status == 200
+                data = await r.json()
+                assert data['ok'] is True and data['kind'] == 'text' and data['text'] == 'hello ended sticker'
+
+            # >16 MiB PDF stays denied even when origin is None.
+            async with client.post('/telemetry/conversation/path-image?mobile=1', json={'path': str(too_big)}) as r:
+                assert r.status == 400 and (await r.json())['error'] == 'preview_too_large'
+
+            # Disguised / symlink mismatch stays denied.
+            for bad in (fake_pdf, alias):
+                async with client.post('/telemetry/conversation/path-image?mobile=1', json={'path': str(bad)}) as r:
+                    assert r.status == 400 and (await r.json())['error'] == 'preview_type_denied'
+
+            # Invalid payloads rejected with invalid_query.
+            for bad_payload in ({'path': str(pdf), 'extra': 1}, {'name': 'bad!', 'path': str(pdf)}, {'name': 'Vega'}):
+                async with client.post('/telemetry/conversation/path-image?mobile=1', json=bad_payload) as r:
+                    assert r.status == 400 and (await r.json())['error'] == 'invalid_query'
+
+    asyncio.run(check())
+
+
 def test_mobile_show_files_pdf_chip_streams_and_checks_binding(tmp_path):
     from conversation_preview import MAX_PDF
     pdf = tmp_path / 'shown.pdf'
