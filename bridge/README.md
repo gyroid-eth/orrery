@@ -225,6 +225,7 @@ history poll picks up the resulting conversation without resetting the reader.
 An open reader also shows a separate, in-memory **Sent → target · Awaiting record**
 receipt after the existing paste and Enter path succeeds. It stays visible until
 a matching new user record arrives; after 60 seconds its label becomes **Not recorded yet**.
+If the loaded messages do not reach back to when it was sent, after 60 seconds it says **Awaiting record · earlier messages not loaded** and **Dismiss** closes it.
 If Claude Code records the prompt in its queue, the receipt shows **Queued**
 while Claude is waiting to pick it up. A mid-turn pickup replaces the receipt
 with the recorded prompt at its place in the transcript.
