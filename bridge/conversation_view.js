@@ -539,12 +539,12 @@
       if(urls.length)submissionUrls.set(row,urls);
     }
     function referenceContent(wireText,displayText=wireText){
-      const parse=root.OrreryConversationReply?.parse;
-      const reference=parse?.(displayText);
+      const parse=text=>root.OrreryConversationReply?.parse(text)||root.OrreryDocumentQuote?.parseQuote(text);
+      const reference=parse(displayText);
       if(reference)return {reference,body:reference.reply};
       // A verified attachment can be the whole reply. Its display removes
       // the attachment path, so parse the full message to keep the quote card.
-      const attachmentOnly=displayText!==wireText&&parse?.(wireText);
+      const attachmentOnly=displayText!==wireText&&parse(wireText);
       return {reference:attachmentOnly||null,body:attachmentOnly?'':displayText};
     }
     function parseSticker(text){
@@ -1691,7 +1691,15 @@
         button?.removeAttribute('aria-busy');if(current())updateReferenceCards();
       }
     }
+    // A line like a quoted message, with nothing to jump to.
+    function referenceLine(name,text){
+      const line=document.createElement('div');line.className='conversation-reference-link';line.setAttribute('aria-disabled','true');line.title=name+'\n'+text;
+      const title=document.createElement('span');title.className='conversation-reference-name';title.textContent=name;
+      const quote=document.createElement('span');quote.className='conversation-reference-quote';quote.textContent=text.trimStart().split('\n',1)[0].trimEnd();
+      line.append(title,quote);return line;
+    }
     function referenceCard(ref){
+      if(ref.path)return referenceLine(ref.path.split('/').pop(),ref.quote);
       const button=document.createElement('button');button.type='button';button.className='conversation-reference-link';
       const at=ref.ts?referenceClock.format(Date.parse(ref.ts)):'';
       ref.label='quoted message from '+ref.agent+(at?' at '+at+' JST':'');
