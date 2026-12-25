@@ -2184,6 +2184,9 @@
           const replacedBytes=superseded.reduce((n,event)=>n+byteSize(event),0);
           const bytes=(resynchronizing?snapshot:additions).reduce((n,event)=>n+byteSize(event),resynchronizing?0:retainedBytes-replacedBytes);
           if(count>MAX_EVENTS||bytes>MAX_BYTES){
+            // This page is dropped and read again on resume: its queue receipts are not used yet.
+            // A recovery page repeats receipts that were used before, so all of them stay observed.
+            if(!resynchronizing)for(const event of page.queue_events||[])observedIds.delete(recordKey(event));
             paused=true;paintLiveText();message('Updates paused at reader limit. Scroll to the bottom or select Latest to resume.','Updates paused');position();return;
           }
         }
