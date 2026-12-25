@@ -13,11 +13,14 @@ import voice_files
 # before "|" has to come first and stays: エレン alone is a person's name.
 TERMS = {
     "UI": ["友愛", "祝い", "用意", "ユーエ"],
-    "LLM": ["lm", "エルエルム", "エルエレム", "エルエレムm"],
+    "LLM": ["lm", "エルエルム", "エルエレム", "エルエレムm", "ローカル|エレン", "ローカル|エレム"],
 }
 # Kanaria turns LLM after ローカル into varied katakana such as エレーレム or エレウェブ.
 # Matching the katakana run lets Whisper confirm it; trailing words are kept in confirm().
-_LOCAL_LLM = re.compile(r"(?:(?<=ローカル)|(?<=ローカルの)|(?<=ローカル ))(?:エレ|エル)[ァ-ヴー]*")
+_LOCAL_LLM = re.compile(r"(?:(?<=ローカル)|(?<=ローカルの)|(?<=ローカル ))(?!エルエルエム)(?:エレ|エル)[ァ-ヴー]*")
+# Whisper has to hear it in the same place: LLM elsewhere in the sentence proves nothing about エルメス.
+_LOCAL_HEARD = re.compile(r"(?:ローカル|local)[の\s]*LLM", re.IGNORECASE)
+_LONGEST = 6  # a longer run also holds the next word, such as サーバー
 # Phrases where the ordinary word is certain. Whisper turned 友愛の精神 into
 # "UI の精神" in every test, so these are never sent for a second opinion.
 ORDINARY = re.compile(
@@ -107,7 +110,11 @@ def confirm(text, heard, terms):
         for match in reversed(_misheard(written, words, result)):
             # Whisper wrote the word too, so it was really said.
             if not _any([match.group()]).search(rest):
-                tail = _kept_tail(match.group(), heard, written) if written == "LLM" else ""
+                tail = ""
+                if match.re is _LOCAL_LLM:
+                    tail = _kept_tail(match.group(), heard, written)
+                    if not _LOCAL_HEARD.search(heard) or len(match.group()) - len(tail) > _LONGEST:
+                        continue
                 result = result[:match.start()] + written + tail + result[match.end():]
     plain = [_SKIPPED.sub("", sentence).casefold() for sentence in (result, heard)]
     alike = SequenceMatcher(None, *plain, autojunk=False).ratio()
