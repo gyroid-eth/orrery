@@ -12,8 +12,8 @@ import sys
 
 UPSTREAM_REPO = "gyroid-eth/orrery-telemetry"
 UPSTREAM_PATH = "bin/lib/pane_submission_core.py"
-PINNED_COMMIT = "8ea8a4cec28cca7df352be9ed3bbe7b050eeb2a6"
-PINNED_SHA256 = "0e3897e48c5a96603787906f5dc490ca28c7db5719cf34bf5fb8002a64bfd175"
+PINNED_COMMIT = "28c355225503b1406204ff7783d452e268bc9761"
+PINNED_SHA256 = "c5a7b11c32abcac11e09cb98f1b179321cf09cdb2ad64b4ff417f6aa2b7aeec9"
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "bridge/pane_submission_core.py"

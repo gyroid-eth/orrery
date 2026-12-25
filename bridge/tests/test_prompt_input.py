@@ -3941,3 +3941,29 @@ async def test_cockpit_refuses_send_while_hermes_model_picker_is_open(monkeypatc
     assert diagnostics['reason'] == 'editor-not-ready'
     assert writes == []
 
+
+@pytest.mark.asyncio
+async def test_hermes_steer_works_when_80_col_title_clips_timer(monkeypatch, tmp_path):
+    status = ' ☤ deepseek-flash │ 0/1M │ [░░░░░░░░░░] 0% │ 1m │ .. ─ Synthetic task...'
+    rule = '─' * 80
+    hint = '☤ ❯ \x1b[3mmsg=interrupt · /queue · /bg · /steer · Ctrl+C cancel\x1b[0m'
+    working_lines = [status, rule, hint, rule]
+    working = {'meta': ['2', '0', '4', '1', 'python3.14', ''], 'lines': working_lines}
+    working['meta'].extend(['0:100:%1:$1:@1:200:2:4:80:24:0:0:0', ''])
+    view = submission.frame(native_meta(working), working['lines'], '%1', steer=True)
+    assert view is not None and view.editor == 'hermes' and view.hermes_busy and view.running
+
+    # Idle prompt with the same clipped status line must stay non-running.
+    idle = {'meta': ['2', '0', '2', '1', 'python3.14', ''],
+            'lines': [status, rule, '❯ \x1b[3mTurn these notes into a to-do list\x1b[0m', rule]}
+    idle['meta'].extend(['0:100:%1:$1:@1:200:2:2:80:24:0:0:0', ''])
+    idle_view = submission.frame(native_meta(idle), idle['lines'], '%1', steer=True)
+    assert idle_view is not None and idle_view.editor == 'hermes' and not idle_view.running
+
+    # Prose quoting a status bar above an idle composer must not read as working.
+    prose = {'meta': ['3', '0', '2', '1', 'python3.14', ''],
+             'lines': [' ☤ deepseek-flash │ 0/1M │ ⏱ 4s', status, rule, '❯ ', rule]}
+    prose['meta'].extend(['0:100:%1:$1:@1:200:3:2:80:24:0:0:0', ''])
+    prose_view = submission.frame(native_meta(prose), prose['lines'], '%1', steer=True)
+    assert prose_view is not None and not prose_view.running
+

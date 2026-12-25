@@ -611,14 +611,18 @@ class ScreenParser:
         return SlashMenu(True, matches[0][0] if len(matches) == 1 and matches[0] else None)
 
     def _hermes_running(self, lines, plain, start, *, steer=False):
-        index = self._hermes_status_before_rule(plain, start)
-        if index is None:
-            index = start - 2
+        status_index = self._hermes_status_before_rule(plain, start)
+        index = status_index if status_index is not None else start - 2
         if index < 0:
             return False
         if HERMES_STATUS.match(plain[index].strip()):
+            # Hermes hides ⏱/⏲ below 76 columns, when display.status_bar.fields
+            # omits prompt_elapsed, or when a right-aligned session title trims
+            # the bar at 80 columns. For steer, the live ☤ prompt plus its
+            # adjacent status bar (without the finished-turn ✓ marker) proves work.
             if (re.search(r'[│·] ⏱ ', plain[index])
-                    or steer and re.search(r'[│·] ⏲ (?:\d+m)?\d+s(?:\s|$)', plain[index])):
+                    or steer and status_index is not None
+                    and not re.search(r'[│·] ✓ ', plain[index])):
                 return True
             index -= 1
         # Hermes puts the live hint directly above its status bar and optional spacer.
