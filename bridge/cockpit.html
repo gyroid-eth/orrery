@@ -18289,7 +18289,7 @@ async function peerStickerEntries(files,signal){
   for(const {path,sourceVersion} of files){
     const name=path.split('/').pop(),size=Number(sourceVersion.split(':')[2]);
     if(!size)throw Error(name+' is empty.');
-    if(Math.ceil(size/3)*4>PEER_UPLOAD_CHARS)throw Error(name+' exceeds the remote upload size limit (12 MiB).');
+    if(Math.ceil(size/3)*4>PEER_UPLOAD_CHARS)throw Error(name+' is too large. Files for another computer must be under 9 MiB.');
     const response=await fetch('/telemetry/sticker-reply-file',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({path,sourceVersion}),cache:'no-store',signal});
     if(!response.ok)throw Error(name+' could not be read. Attach it again.');
@@ -18954,7 +18954,7 @@ function remoteAttachmentRefusal(code,op,label){
     folder_unavailable:`The attachment folder on ${label} cannot be used. Check its permissions.`,
     folder_full:`The attachment folder on ${label} is full. Move old files out of it.`,
     save_failed:`${label} could not save it. Check its disk space and permissions.`,
-    too_large:op==='image'?'Choose an image up to 10 MiB.':'Choose a smaller file.',
+    too_large:'Choose a file under 9 MiB.', // The relay takes 12 MiB, and base64 adds a third.
     pixels_too_large:'Choose an image up to 24 megapixels.',
     format_unsupported:op==='image'?'Export it as a single-frame PNG, JPEG or WebP.':`Update the cockpit on ${label}.`,
     format_invalid:'Rename it with a plain file extension.',
@@ -18985,7 +18985,7 @@ async function uploadRemoteAttachments(tab,entries,session,signal=undefined){
       cache:'no-store',signal,
     });
     const payload=await response.json().catch(()=>null);
-    if(response.status===413||payload?.error==='payload_too_large')throw new Error(entry.name+' exceeds the remote upload size limit (12 MiB).');
+    if(response.status===413||payload?.error==='payload_too_large')throw new Error(entry.name+' is too large. Files for another computer must be under 9 MiB.');
     if(!response.ok||typeof payload?.path!=='string'){
       const code=payload?.error||(response.status===503?'mobile_relay_unavailable':'attachment_failed');
       const refusal=remoteAttachmentRefusal(code,op,tab.machineName||tab.machine);

@@ -198,7 +198,7 @@ async def test_files_alone_are_an_answer(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize('twist,status,reason', [
     ('gone', 'refused', 'Peer target changed.'),
-    ('large', 'refused', 'note.txt exceeds the remote upload size limit (12 MiB).'),
+    ('large', 'refused', 'note.txt is too large. Files for another computer must be under 9 MiB.'),
     ('old', 'refused', 'Remote agent Fixture is unavailable on lab.'),
     ('unbound', 'refused', 'note.txt: The agent’s folder on lab is unavailable. Reopen the agent and try again.'),
     ('other', 'refused', 'note.txt: The agent’s folder on lab is unavailable. Reopen the agent and try again.'),
@@ -206,7 +206,7 @@ async def test_files_alone_are_an_answer(monkeypatch, tmp_path):
     ('slow', 'refused', 'The files took too long. Nothing was sent.'),
     ('empty', 'refused', 'note.txt is empty.'),
     ('edited', 'refused', 'note.txt could not be read. Attach it again.'),
-    ('huge', 'refused', 'note.txt exceeds the remote upload size limit (12 MiB).'),
+    ('huge', 'refused', 'note.txt is too large. Files for another computer must be under 9 MiB.'),
     ('invalid', 'invalid', None),
 ])
 async def test_a_refusal_says_why_and_nothing_arrives(monkeypatch, tmp_path, twist, status, reason):
@@ -277,7 +277,7 @@ globalThis.fetch=async()=>Response.json(answer,{status:503});
     assert done.returncode == 0, done.stderr
     offline = 'Remote relay on lab is unavailable (offline or disabled).'
     assert json.loads(done.stdout) == [
-        'one.png: Choose an image up to 10 MiB.', 'one.png: Export it as a single-frame PNG, JPEG or WebP.',
+        'one.png: Choose a file under 9 MiB.', 'one.png: Export it as a single-frame PNG, JPEG or WebP.',
         'one.png: The agent’s folder on lab is unavailable. Reopen the agent and try again.',
         'one.png: lab could not save it. Check its disk space and permissions.',
         'Remote relay error (file_strange).', offline, offline]
