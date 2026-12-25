@@ -516,6 +516,7 @@
   }
   .roster-runtime[hidden],.roster-context[hidden],.roster-model[hidden]{display:none}
   .roster-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  [data-exit-note] .roster-model{white-space:normal} /* What another Exit does must be readable before the press. */
   .roster-context{
     display:flex;align-items:center;flex:0 1 64px;min-width:42px;gap:5px;
     font-variant-numeric:tabular-nums;white-space:nowrap;
@@ -633,7 +634,7 @@
     radial-gradient(circle at 70% 85%, rgba(0,0,0,.3), transparent 50%);mix-blend-mode:soft-light}
   .cbody{min-width:0;display:flex;flex-direction:column;gap:3px}
   .crow1{display:flex;align-items:baseline;gap:8px}
-  .cname{font-family:var(--serif);font-size:calc(var(--left-text-size,13px) * 16 / 13);font-weight:500;letter-spacing:.01em;line-height:1;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cname{font-family:var(--serif);font-size:calc(var(--left-text-size,13px) * 16 / 13);font-weight:500;letter-spacing:.01em;line-height:1;padding-bottom:.18em;margin-bottom:-.18em;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .agent[data-exiting] .cname{font-size:var(--left-text-size,13px)}
   .pill{font-size:9.5px;letter-spacing:.07em;padding:2px 6px;border-radius:4px;border:1px solid var(--hair);color:var(--ink-dim);text-transform:uppercase;white-space:nowrap}
   .pill.eng-claude{color:var(--ln-local);border-color:rgb(var(--theme-local-rgb) / .3)}
@@ -9198,6 +9199,7 @@ function syncRemoteRosterSelection(){
     const key=row.getAttribute('data-peer-party-key')||'';
     row.classList.toggle('sel',Boolean(selectedRemotePartyKey&&key===selectedRemotePartyKey));
     paintBulkPeerState(row,peerRosterAgent(key));
+    paintPeerExitNote(row,peerRosterAgent(key));
   }
 }
 function selectAgent(name){
@@ -9364,19 +9366,22 @@ function bulkMessagePlan(){
 }
 function updateRosterBulkUI(){
   const count=bulkSelectedAgents.size+bulkSelectedPeers.size;
-  const exitCount=[...bulkSelectedAgents].filter(name=>{
-    const agent=currentAgentNamed(name);
-    return !pendingAgentAction(name)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent);
-  }).length+[...bulkSelectedPeers.values()].filter(agent=>isBulkPeerExitEligible(agent)).length;
+  const exits=[...bulkSelectedAgents].map(currentAgentNamed).filter(agent=>
+    agent&&!pendingAgentAction(agent.name)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent));
+  const peerExitRows=[...bulkSelectedPeers.values()].filter(agent=>isBulkPeerExitEligible(agent));
+  const exitCount=exits.length+peerExitRows.length;
+  // Counted by the functions that decide what each Exit sends.
+  const stops=exits.filter(agent=>exitStopNow(agent,true).stop_now).length+peerExitRows.filter(peerExitStop).length;
+  const confirmExit=stops?`Confirm Exit ${exitCount} · ${stops} stop now`:`Confirm Exit (${exitCount})`;
   const busy=Boolean(bulkActionBusy||permissionChangeBusy);
   const plan=bulkMessagePlan();
   setHidden(rosterBulkBar,count===0);
   setHidden(rosterSelectHint,count!==0);
   setText(rosterBulkCount,`${count} selected`);
   // Reserve the armed label's width before arming so the button cannot move.
-  rosterBulkExit.dataset.confirm=`Confirm Exit (${exitCount})`;
+  rosterBulkExit.dataset.confirm=confirmExit;
   setText(rosterBulkExitLabel,bulkActionBusy==='exit'?'Exiting…':
-    bulkActionArmed==='exit'?`Confirm Exit (${exitCount})`:'Exit');
+    bulkActionArmed==='exit'?confirmExit:'Exit');
   const rebootLabel=bulkActionBusy==='reboot'?'Rebooting…':
     bulkActionArmed==='reboot'?`Confirm Reboot (${count})`:'';
   setText(rosterBulkRebootLabel,bulkActionArmed==='reboot'?'Confirm':rebootLabel);
@@ -9468,6 +9473,7 @@ async function postBulkAgentAction(action,body,headers={}){
       if(Number.isFinite(delay)&&delay>0)error.retryAfterMs=delay;
     }
     error.resumeConfirmationPending=result?.resume_confirmation_pending===true;
+    error.exitWaiting=result?.error_code==='exit_waiting';error.stopNow=result?.stop_now;
     error.stage=result?.stage;error.seen=result?.count_only===true&&result.seen;
     throw error;
   }
@@ -9501,9 +9507,95 @@ function clearAgentExit(name,action,{repaint=true}={}){
   }
   return true;
 }
+function exitRefused(name){
+  const agent=liveRosterAgents.find(agent=>agent.name===name);
+  if(agent)agent.exit_after_turn=false;  // The answer already says why; do not report a cancelled Exit as well.
+}
 function exitError(name,action,message){
+  exitRefused(name);
   if(clearAgentExit(name,action))
     showToast(`Exit failed for ${OrreryDemo.mask(name)} · ${OrreryDemo.mask(message)}`,true,9000);
+}
+const EXIT_AFTER_TURN='Closes when the work is done';
+const EXIT_WAITING='Waiting for your answer';
+// Exit answers that let the next Exit stop the agent at once: name → {original, seen, at}.
+const exitOffers=new Map();
+function exitOffer(agent){
+  const offer=exitOffers.get(agent?.name);
+  return offer&&offer.original.session_action_revision===agent.session_action_revision?offer:null;
+}
+// The row says what another Exit does before anyone presses it, an approval included.
+function exitNote(agent,offer=exitOffer(agent)){
+  if(!agent?.running)return '';
+  const booked=agent.exit_after_turn||offer?.booked,again=agent.exit_stop_now||offer?.seen;
+  if(agent.act_state==='ask'||agent.act_state==='question'){
+    return again&&(booked||offer?.seen==='waiting')?`${EXIT_WAITING}. Exit again to decline it and close`:'';
+  }
+  return booked?EXIT_AFTER_TURN+(again?' · Exit again to stop now':''):'';
+}
+const exitSeen=text=>text.startsWith(EXIT_WAITING)?'waiting':text.includes('Exit again')?'working':'';
+// The other computer's rows do not carry the request, so this page remembers its own answers.
+const peerExits=new Map();
+function peerExitNote(key,agent){
+  const offer=peerExits.get(key),asks=agent?.act_state==='ask'||agent?.act_state==='question';
+  if(!offer)return '';
+  const age=Date.now()-offer.at;
+  if(agent&&agent.running===false||age>1800000||!offer.booked&&!asks&&age>10000){peerExits.delete(key);return '';}
+  return exitNote({running:Boolean(agent),act_state:agent?.act_state},offer);
+}
+function paintPeerExitNote(row,agent){
+  const text=agent&&peerExits.size?peerExitNote(remoteTabKeyOf(agent),agent.raw||agent):'',runtime=row.querySelector('.roster-runtime:not(.peer-exit-note)');
+  let line=row.querySelector('.peer-exit-note');
+  if(runtime)runtime.hidden=Boolean(text);
+  row.toggleAttribute('data-exit-note',Boolean(text));
+  if(!text){line?.remove();return;}
+  if(!line){
+    line=document.createElement('span');line.className='roster-runtime peer-exit-note';
+    line.append(document.createElement('span'));line.firstChild.className='roster-model';
+    row.querySelector('.cbody').append(line);
+  }
+  setText(line.firstChild,text);
+}
+// Only what this page showed can be stopped: its own answer, or the text of a visible row.
+function exitStopNow(agent,row=false){
+  const shown=row&&exitNote(currentAgentNamed(agent.name)||agent);
+  const seen=shown?exitSeen(shown):exitOffer(agent)?.seen;
+  return seen?{stop_now:seen}:{};
+}
+function rememberExitOffer(name,action,seen){
+  if(seen)exitOffers.set(name,{original:action.original,seen,at:Date.now()});else exitOffers.delete(name);
+}
+// Telemetry closes the agent when its turn ends; until then it works and shows as usual.
+function exitBooked(name,action,result){
+  rememberExitOffer(name,action,result.stop_now);
+  if(clearAgentExit(name,action))
+    showToast(`${OrreryDemo.mask(name)} · ${EXIT_AFTER_TURN}${result.stop_now?' · Exit again to stop now':''}`);
+  agentsPoll();
+}
+// A stopped turn is closing, even when Telemetry sends /exit a moment later.
+const exitWaits=result=>Boolean(result.booked&&!result.interrupted);
+function exitAccepted(name,action,result){
+  if(exitWaits(result)){exitBooked(name,action,result);return;}
+  exitOffers.delete(name);
+  if(result.interrupted==='waiting')showToast(`${OrreryDemo.mask(name)} · Declined the request. Closing`);
+  waitForAgentToLeaveRoster(name,action);
+}
+function exitWaiting(name,action,offered){
+  rememberExitOffer(name,action,offered);
+  return EXIT_WAITING+(offered?'. Exit again to decline it and close':'. Answer it, then try Exit again');
+}
+function noteLapsedExits(rows){
+  const present=new Map(rows.map(agent=>[agent.name,agent]));
+  for(const [name,offer] of exitOffers){
+    const agent=present.get(name),asks=agent?.act_state==='ask'||agent?.act_state==='question';
+    if(!exitOffer(agent)||Date.now()-offer.at>10000&&!(offer.seen==='waiting'?asks:agent.exit_after_turn))exitOffers.delete(name);
+  }
+  const before=new Map(liveRosterAgents.filter(agent=>agent.exit_after_turn).map(agent=>[agent.name,agent]));
+  for(const agent of rows){
+    if(before.get(agent.name)?.session_action_revision===agent.session_action_revision&&agent.running===true
+        &&before.has(agent.name)&&!agent.exit_after_turn&&!agent.rosterUnobserved)
+      showToast(`${OrreryDemo.mask(agent.name)} is still open · Exit was cancelled`,true,9000);
+  }
 }
 function waitForAgentToLeaveRoster(name,action){
   if(pendingAgentExits.get(name)!==action)return;
@@ -9554,14 +9646,15 @@ function observeNetworkExits(view,fetchInFrame){
     if(!action)return fetchInFrame(input,options);
     unresolved.set(action,name);
     const body=JSON.parse(options.body);
-    options={...options,headers:{...options.headers,Prefer:'respond-async'},body:JSON.stringify({...sessionExitBody(name,action.original),...body})};
+    options={...options,headers:{...options.headers,Prefer:'respond-async'},body:JSON.stringify({...sessionExitBody(name,action.original),...exitStopNow(action.original),...body})};
     try{
       const release=await beginBackendOperation('exit');
       void action.settled.finally(release);
       const response=await fetchInFrame(input,options);
       const result=await response.clone().json().catch(()=>null);
-      if(response.ok&&result?.ok)waitForAgentToLeaveRoster(name,action);
-      else exitError(name,action,result?.error||`HTTP ${response.status}`);
+      if(response.ok&&result?.ok)exitAccepted(name,action,result);
+      else exitError(name,action,result?.error_code==='exit_waiting'?exitWaiting(name,action,result.stop_now):
+        result?.error||`HTTP ${response.status}`);
       return response;
     }catch(error){
       exitError(name,action,String(error?.message||error));
@@ -9576,9 +9669,11 @@ function postPeerSession(machine,body){
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',
   }).then(async response=>{
     const payload=await response.json().catch(()=>null);
+    // This Cockpit has no Resume button for an agent that stopped on another computer.
+    if(typeof payload?.error==='string')payload.error=payload.error.replace('use Resume to continue','use Resume on that computer');
     if(!response.ok||payload?.ok===false){
       const error=new Error(payload?.error||`HTTP ${response.status}`);
-      error.status=response.status;error.code=payload?.error;error.seen=payload?.count_only===true&&payload.seen;
+      error.status=response.status;error.code=payload?.error;error.seen=payload?.count_only===true&&payload.seen;error.stopNow=payload?.stop_now;
       throw error;
     }
     return payload;
@@ -9587,6 +9682,7 @@ function postPeerSession(machine,body){
 /* Exiting a peer uses the same scoped, one-use session ticket as the phone:
    view first (can_exit), then exit with that ticket. The relay never receives
    a bare kill; the peer decides whether the session may be exited at all. */
+const peerExitStop=agent=>exitSeen(peerExitNote(remoteTabKeyOf(agent),agent.raw||agent));
 async function exitPeerAgent(agent){
   const tab=remoteTabForParty(agent);
   if(!tab.key||!tab.machine)throw new Error('The remote machine is unknown');
@@ -9596,7 +9692,19 @@ async function exitPeerAgent(agent){
   const view=await postPeerSession(tab.machine,{epoch:session.epoch,action:'view',name:tab.name});
   if(view.can_exit!==true||!view.ticket)
     throw new Error(view.error||'Exit is unavailable for this agent');
-  const result=await postPeerSession(tab.machine,{epoch:session.epoch,action:'exit',ticket:view.ticket});
+  // An older computer says nothing about the end of the turn, and is asked as before.
+  const after=view.exit_after_turn,seen=after&&peerExitStop(agent);
+  const result=await postPeerSession(tab.machine,{epoch:session.epoch,action:'exit',ticket:view.ticket,
+    ...(after?{after_turn:true}:{}),...(seen&&(seen==='waiting'||after!=='available')?{stop_now:seen}:{})}).catch(error=>{
+      if(!error.stopNow)throw error;
+      peerExits.set(tab.key,{booked:after!=='available',seen:error.stopNow,at:Date.now()});
+      throw new Error(EXIT_WAITING+'. Exit again to decline it and close');
+    });
+  peerExits.delete(tab.key);
+  if(result.ok===true&&result.result==='booked'){
+    peerExits.set(tab.key,{booked:true,seen:result.stop_now||'',at:Date.now()});
+    return {...tab,booked:true};
+  }
   if(result.ok!==true||result.stopped!==true)
     throw new Error(result.error||'The peer did not confirm the exit');
   return tab;
@@ -9637,17 +9745,21 @@ async function runBulkExit(){
     bulkActionBusy=null;updateRosterBulkUI();showToast(error.message,true);return;
   }
   const exits=names.map(name=>[name,beginAgentExit(name)]);
-  let accepted=0,failed=0;
+  let accepted=0,failed=0,later=0,declined=0;
   const failures=[];
   const pending=exits.values();
   async function worker(){
     for(const [name,action] of pending){
       try{
         if(!action)throw new Error('The agent is unavailable or already changing');
-        await postBulkAgentAction('exit',sessionExitBody(name,action.original),{Prefer:'respond-async'});
-        waitForAgentToLeaveRoster(name,action);
+        const result=await postBulkAgentAction('exit',
+          {...sessionExitBody(name,action.original),...exitStopNow(action.original,true)},{Prefer:'respond-async'});
+        exitAccepted(name,action,result);
+        if(exitWaits(result))later+=1;else if(result.interrupted==='waiting')declined+=1;
         accepted+=1;
       }catch(error){
+        if(error.exitWaiting)error.message=exitWaiting(name,action,error.stopNow);
+        exitRefused(name);
         if(action)clearAgentExit(name,action);
         failed+=1;failures.push(`${name}: ${String(error&&error.message||error)}`);
       }
@@ -9658,7 +9770,8 @@ async function runBulkExit(){
     const label=OrreryDemo.mask(peer.name)+'@'+OrreryDemo.mask(peer.machine_slug||peer.machine_name||'remote');
     try{
       const tab=await exitPeerAgent(peer);
-      if(tab?.key&&remoteTabs.has(tab.key))closeRemoteTab(tab.key);
+      if(tab.booked)later+=1;
+      else if(tab?.key&&remoteTabs.has(tab.key))closeRemoteTab(tab.key);
       accepted+=1;
     }catch(error){
       failed+=1;failures.push(`${label}: ${String(error&&error.message||error)}`);
@@ -9667,7 +9780,7 @@ async function runBulkExit(){
   if(peers.length)syncPeerAgentsRoster();
   if(failures.length)console.warn('bulk exit failures',failures);
   bulkActionBusy=null;setRosterSelectMode(false);
-  showToast(`BULK EXIT · ${accepted} accepted${failed?` · ${failed} failed — ${failures.join(' · ')}`:''}`,failed>0,failed?9000:4200);
+  showToast(`BULK EXIT · ${accepted} accepted${later?` · ${later} when the work is done`:''}${declined?` · ${declined} declined a request`:''}${failed?` · ${failed} failed — ${failures.join(' · ')}`:''}`,failed>0,failed?9000:4200);
   if(failures.length)toastEl.classList.add('multiline');
 }
 async function runBulkReboot(){
@@ -9692,7 +9805,7 @@ async function runBulkReboot(){
       if(agent&&!isBulkSelectableAgent(agent))throw new Error('agent is protected');
       if(isBulkAgentRunning(agent)){
         const exited=await postBulkAgentAction('exit',sessionExitBody(name,agent));
-        if(exited.stopped!==true)throw new Error('The roster did not confirm that the session stopped');
+        if(exited.stopped!==true)throw new Error('Exit was sent, but the stop could not be confirmed. The agent may already be stopped. If it is, use Resume to continue.');
       }
       // Current dashboards read `open`; keep the explicit terminal preference for both API forms.
       const result=await postBulkAgentAction('jump',{session:name,open_terminal:false,open:false});
@@ -11217,7 +11330,7 @@ function tileFor(a){
 
 function paintTile(el,a){
   const action=pendingAgentAction(a.name);
-  const starting=pendingSpawnStatus.get(a.name);
+  const starting=pendingSpawnStatus.get(a.name),booked=action?'':exitNote(a);
   el.toggleAttribute('data-exiting',action==='Exiting');
   el.classList.toggle('working',a.running&&a.act_state==='work');
   el.classList.toggle('ask',a.running&&a.act_state==='ask');
@@ -11225,7 +11338,8 @@ function paintTile(el,a){
   el.classList.toggle('stalled',a.running&&a.act_state==='stalled');
   el.classList.toggle('sel',a.name===selectedAgent);
   const label=action?`${action} ${OrreryDemo.mask(a.name)}…`:'';
-  const status=label||starting||(a.running===null?'Status unknown':!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
+  el.toggleAttribute('data-exit-note',Boolean(!label&&!starting&&booked));
+  const status=label||starting||booked||(a.running===null?'Status unknown':!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
   const stall=el.querySelector('.roster-stall');
   setHidden(stall,!(a.running&&a.act_state==='stalled'));
   setTitle(stall,a.stall_reason||'Stalled');
@@ -11244,7 +11358,7 @@ function paintTile(el,a){
   setText(role,value);
   setTitle(role,value);
   paintDecode(el,a);
-  paintRosterRuntime(el,a,action==='Restarting'?`${action}…`:starting);
+  paintRosterRuntime(el,a,action==='Restarting'?`${action}…`:starting||booked);
   paintPinnedTileState(el,a.name);
   paintBulkTileState(el,a);
 }
@@ -12231,16 +12345,22 @@ async function pollAgents(){
   // A poll already in flight when Resume returned can still describe the old launch.
   const asked=performance.now();
   const acceptedRestarts=[...permissionRestarts].filter(([,restart])=>restart.accepted);
-  const finishedExits=new Set();
-  pendingAgentExits.forEach(action=>{
-    if(action.original.category==='finished')finishedExits.add(action);
+  const finishedExits=new Map();
+  pendingAgentExits.forEach((action,name)=>{
+    if(action.original.category==='finished')finishedExits.set(name,action);
   });
   try{
     // only the live rows and the retired names: the full 30-day roster is
-    // ~30x larger, but a finished shell is already missing from the live list.
-    const response=await (finishedExits.size
-      ?fetch('/telemetry/agents',{cache:'no-store'})
-      :fetch('/telemetry/agents?scope=live',{cache:'no-store'}));
+    // ~30x larger. A finished shell is already missing from the live list, so
+    // ask for that one agent. Without an answer it still counts as open.
+    const closing=Promise.all([...finishedExits.keys()].map(async name=>{
+      try{
+        const answer=await fetch('/telemetry/agents?name='+encodeURIComponent(name),{cache:'no-store'});
+        const rows=answer.ok?(await answer.json())?.agents:null;
+        return !Array.isArray(rows)||rows.some(row=>row?.name===name&&row.category==='finished')?name:null;
+      }catch{return name;}
+    }));
+    const response=await fetch('/telemetry/agents?scope=live',{cache:'no-store'});
     noteBackendBoot(response.headers.get('X-Orrery-Boot'));
     // a 502/503 is no roster: keep the tiles. Slow is not offline: the backend
     // gave up after 6 s ("dashboard slow"), or the dashboard itself said it is
@@ -12253,9 +12373,10 @@ async function pollAgents(){
         rosterTag.hidden=false;rosterTag.textContent='dashboard slow';return false;}
       throw new Error(String(response.status));
     }
+    const finishedNames=new Set(await closing);
     const stateSig=[
       annotationEpoch,lineageParent.size,availableSessions.size,
-      pendingAgentExits.size,acceptedRestarts.length,finishedExits.size,
+      pendingAgentExits.size,acceptedRestarts.length,finishedExits.size,[...finishedNames].join(),
       spawnLaunching?1:0,rosterGrouping,needOnly?1:0,peerSnapshotRev,
       window.OrreryPeerFixture?.isEnabled?.()?1:0,pinnedAgents.size,
       rosterSelectMode?1:0,bulkSelectedPeers.size,rosterFilter?.value||'',
@@ -12291,18 +12412,17 @@ async function pollAgents(){
       // from that answer on, the list is the authority on who is still here.
       pendingLaunch:spawnLaunching&&!(spawnLaunchName&&
         d.agents.some(agent=>agent&&agent.name===spawnLaunchName))});
+    noteLapsedExits(rosterRows);
     liveRosterAgents=rosterRows.filter(a=>
       (a.running||a.category==='agent')&&a.category!=='warmup').map(prepareRosterRow);
     const liveByName=new Map(liveRosterAgents.map(agent=>[agent.name,agent]));
     observeSharedSessionActions(d.session_actions,liveByName);
-    const finishedNames=new Set(finishedExits.size
-      ?d.agents.filter(agent=>agent.category==='finished').map(agent=>agent.name):[]);
     const completed=[];
     pendingAgentExits.forEach((action,name)=>{
       const agent=liveByName.get(name);
       if(!agent){
         const finished=action.original.category==='finished';
-        if(finished&&!finishedExits.has(action))return;
+        if(finished&&finishedExits.get(name)!==action)return;
         action.departed=!finished||!finishedNames.has(name);
         if(action.departed&&action.accepted)completed.push([name,action]);
       }else if(action.original.created&&agent.created&&action.original.created!==agent.created){

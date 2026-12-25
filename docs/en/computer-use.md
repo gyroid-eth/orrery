@@ -121,7 +121,7 @@ A downgrade applies at the next permission check. Input already handed to the dr
 
 ## Tools and responses
 
-`view` allows `check_permissions`, `list_apps`, `list_windows`, and `get_window_state`. `control` adds `launch_app`, `click`, `type_text`, `press_key`, `hotkey`, `scroll`, `set_value`, and `invoke_menu`. All permissions see the same `tools/list`. Insufficient permission is reported on each call.
+`view` allows `check_permissions`, `list_apps`, `list_windows`, and `get_window_state`. `control` adds `launch_app`, `click`, `type_text`, `press_key`, `hotkey`, `scroll`, `set_value`, and `invoke_menu`. On macOS it also adds `move_window`, which moves a window to another display. `list_windows` returns the display IDs in `displays`. If the window is on another Space, show that Space once before moving it. Opening or closing an app that creates a virtual display can bring another full-screen app to the front, so avoid doing so while someone is working. All permissions see the same `tools/list`. Insufficient permission is reported on each call.
 
 The relay rejects arguments outside the declared schema, such as an image output path. A window tree defaults to 250 elements and 25 levels, and images have a maximum long edge of 1,280 px. Each MCP JSON response is limited to 2 MiB, with a combined 64 KiB for text and structured content and 1,638,400 pixels across images. Trees are shortened at line and element boundaries. The relay keeps the driver's resized images as-is to preserve coordinates. A result marks omitted blocks when a limit is reached.
 

@@ -17,6 +17,8 @@ Codex App 統合は、**Codex Desktop で動く root task / subagent** を ORRER
 | `agent-start-codex` で Codex CLI だけを使う | 不要。基本 installer の launcher と child MCP proxy だけで足ります |
 | Claude Code と dashboard だけを使う | 不要 |
 
+ORRERY が起動した Codex CLI の会話は、今は Codex アプリや、別の PC からの遠隔操作（`codex remote-control`）では開けません。続きは、ORRERY の画面かスマホから操作してください。
+
 ## できること
 
 - Codex Desktop の `SessionStart`、`SubagentStart`、`UserPromptSubmit`、`PostToolUse`、`Stop`、`SubagentStop` を Bridge へ送り、root / subagent ごとの runtime state を維持
@@ -132,6 +134,8 @@ CODEX_HOME="$HOME/.codex" \
 
 この経路は env、plist、service、install-state を再構成しません。**full installer の `--no-service` は純粋な plugin refresh の代用ではありません。** refresh 後は Codex の `/hooks` で AgentStack の hooks（lifecycle の 6 つと PreToolUse の 3 つ）を review・承認し、その後に新しい Codex process / thread で SessionStart の ID 対応を確認してください。既に起動中の子で SessionStart が再発火することは保証しません。
 
+**更新の後は、Codex アプリをいったん終了して開き直してください。** 開いたままの会話は、更新の前に始まった連携のプログラムを使い続けるので、直した所の一部が効きません。
+
 `--no-service` の install を前面で動かす場合は、生成された runner を実行します。
 
 ```bash
@@ -202,6 +206,7 @@ active turn と停止中の task では配送経路が異なります。
 | --- | --- |
 | `working` | cold wake は開始せず `pending` にし、次の `PostToolUse` で件数を通知 |
 | root の `waiting / dormant` | 2秒間 coalesce した後、delivery lease を取り `codex exec resume` |
+| Codex アプリで開いたままの root | アプリが会話を持っている間は外から起こせないので `mail delayed` のまま待つ。その会話に次の文を書くと、未読の件数を知らせる。読まないでほしい時は、文にそう書く |
 | subagent | cold wake せず `subagent_cold_wake_unsupported`。durable work は root task 宛てにする |
 | `blocked` | 自動 retry せず、原因を修復して明示的に requeue |
 

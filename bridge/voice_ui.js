@@ -690,8 +690,23 @@
   // check for a send that is already waiting for recognition.
   const voicePlace=()=>({session:activeSession(),revision:promptRecipientRevision});
   function claimDraft(){
-    if(promptInput.spokenDraft)promptInput.spokenDraft=voicePlace();
+    if(promptInput.spokenDraft)promptInput.spokenDraft={...promptInput.spokenDraft,...voicePlace()};
     if(live?.speechPlace)live.speechPlace=voicePlace();
+  }
+  // Words said to another agent start a new draft, and the earlier one goes to the
+  // history. A draft with files, or one the person typed or changed, stays in place.
+  function addSpoken(text,place,gap=''){
+    const draft=promptInput.value,spoken=draft&&promptInput.spokenDraft;
+    const moves=sendNow&&spoken&&!spoken.edited&&spoken.session!==place.session&&spoken.revision===place.revision&&
+      !promptFiles.entries.length&&!promptFiles.pending&&!readerReply?.hasReference;
+    if(moves){
+      pushPromptHistory(draft);
+      // After the notice about the words themselves.
+      queueMicrotask(()=>showToast('Previous draft saved · ↑ recalls it',true));
+    }
+    promptInput.value=(moves||!draft?'':draft+gap)+text;
+    promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+    if(sendNow)promptInput.spokenDraft=!moves&&spoken||(draft&&!moves?{...place,edited:true}:place);
   }
   function holdPrompt(opts){
     const session=live;
@@ -699,7 +714,7 @@
     if(!opts.fromEnter&&Object.keys(opts).length)return false;
     // An older gateway cannot make Enter wait, so words still to come do not matter here.
     const place=(promptInput.value&&promptInput.spokenDraft)||session?.finish&&session.speechPlace;
-    if(opts.fromEnter&&place&&place.revision===promptRecipientRevision&&place.session!==activeSession()){
+    if((opts.fromEnter||canHold(session))&&place&&place.revision===promptRecipientRevision&&place.session!==activeSession()){
       showToast('Not sent · Recipient changed',true);
       return true;
     }
@@ -727,6 +742,8 @@
     session.unsettled=false;
     session.speechPlace=null;
     session.sounds=0;
+    // Not an answer from before the latest words.
+    if(session.back?.asked)session.back.heard=session.back.asked=false;
     const held=takeHeld(session);
     if(!held)return;
     if(held.place!==draftPlace())showToast('Not sent · Recipient changed',true);
@@ -741,6 +758,7 @@
     // Only a person's own edit fires this. Added speech does not.
     promptInput.addEventListener?.('beforeinput',()=>{
       claimDraft();
+      if(promptInput.spokenDraft)promptInput.spokenDraft.edited=true;
       dropHeld(live,'You kept editing');
     });
   }
@@ -992,7 +1010,7 @@
     if(session.speech)interrupt(session);else boundary(session,'barge_in');
     if(session.playback)session.ws.send('tts:off');
     Object.assign(session,{target,talk:!!target,epoch:session.generation,preparing:!!target,playback:!!target,
-      guided:false,interrupted:false,recipient:target&&recipient(target),revision:promptRecipientRevision});
+      guided:false,interrupted:false,recipient:target&&recipient(target),revision:promptRecipientRevision,back:null});
     if(target&&!target.remote&&!session.machine&&followsPane())startFollow(session);
     paintMode(session);
     display(target?'Idle':'Listening');
@@ -1069,9 +1087,7 @@
   function keepDraft(name,text,at=name){
     if(!text)return;
     const draft=promptInput.value;
-    promptInput.value=draft+(draft&&!/\s$/.test(draft)?' ':'')+text;
-    promptInput.dispatchEvent(new Event('input',{bubbles:true}));
-    if(sendNow)promptInput.spokenDraft=(draft&&promptInput.spokenDraft)||{session:at,revision:promptRecipientRevision};
+    addSpoken(text,{session:at,revision:promptRecipientRevision},/\s$/.test(draft)?'':' ');
     showToast('Not sent'+(name?' to '+OrreryDemo.mask(name):'')+' · Kept in the editor',true);
   }
 
@@ -1105,8 +1121,9 @@
 
   // Attachments in the editor go with words for the agent in front.
   const inFront=session=>session.talk&&(!session.lane||session.follow.current===session);
-  // A lane has its own pane. Any other conversation is with the pane in front.
-  const paneOf=session=>session.lane?session.name:activeSession();
+  // Words for an agent on this computer belong to its own pane, even when another
+  // one has come to the front. A picked agent on another computer needs no pane.
+  const paneOf=session=>session.target&&!session.target.remote?session.target.session:activeSession();
 
   function followText(session,event){
     const {lane,at}=session.follow.marks.get(event.mark)??{};
@@ -1157,12 +1174,49 @@
       dropLane(session,note.replace(' · Dictation',''));
       return;
     }
+    // A model change closes the terminal for a while. Converse returns to the same agent after it.
+    const name=!session.target?.remote&&session.target?.session,id=name&&mailIdentity(name);
+    const back=id&&typeof keepsView==='function'&&keepsView(name)?{name,id,earphones:session.earphones}:
+      session.back?.id===id&&performance.now()<session.back?.until?session.back:null;
     mode(session);
-    display('Listening',note);
+    session.back=back;
+    display('Listening',back?'Changing model · Converse will continue':note);
+  }
+
+  const mailIdentity=name=>{
+    const agent=currentAgentNamed(name);
+    return agent?.mail_instance_id&&agent.mail_agent_id?agent.mail_instance_id+':'+agent.mail_agent_id:null;
+  };
+  // Longer than GRACE in voice_gateway.py: 20 ms frames.
+  const SPEECH_END_FRAMES=80;
+  // Runs before every microphone frame. Words said meanwhile stay in the editor.
+  function comeBack(session,pcm){
+    const back=session.back;
+    if(!back||!pcm||session.talk)return;
+    if(new Uint8Array(pcm)[0])Object.assign(back,{heard:true,asked:false,quiet:0});
+    else back.quiet=(back.quiet||0)+1;
+    if(session.paused||keepsView(back.name)||pendingAgentAction(back.name)||session.held)return;
+    // The roster can name the old model for a moment. A change that failed leaves Dictation on.
+    back.until??=performance.now()+15000;
+    const id=mailIdentity(back.name),at=activeSession(),target=selected(true);
+    // Without the earphones it was heard in, the next reply would come out of the speakers.
+    const ready=id&&target?.session===back.name&&recipient(target)&&!(back.earphones&&!session.earphones);
+    if(id&&id!==back.id||at&&at!==back.name||!ready&&performance.now()>back.until){session.back=null;return;}
+    if(!ready)return;
+    if(back.heard){
+      // Changing the mode drops speech that is still being recognized. After a pause
+      // that ends it anyway, ask the gateway to tell when its words are in the editor.
+      if(back.quiet<SPEECH_END_FRAMES||back.asked)return;
+      back.asked=true;
+      if(session.finish){session.ws.send('finish');return;}
+    }
+    mode(session,target);
+    session.back=back;
   }
 
   el('Dict').onclick=event=>{
     event.stopPropagation();
+    if(live)live.back=null;
     if(live?.talk||live?.startupTarget)mode(live);
   };
   el('Talk').onclick=event=>{
@@ -1305,6 +1359,7 @@
         cancelDelivery(lane);
       }
     }
+    if(!session.lane&&session.outbox)recoverSpeech(session,session.outbox,!!session.target?.remote);
     session.outbox?.controller.abort();
     session.outbox=null;
     const delivery=session.pending;
@@ -1707,18 +1762,18 @@
     }
   }
 
-  function recoverSpeech(session,box){
+  function recoverSpeech(session,box,toHistory=false){
     if(!session.talk||!box.text)return;
     const text=box.text;
     box.text='';
     if(session.lane||inFront(session)&&promptFiles.entries.length){keepDraft(session.target.session,text,paneOf(session));return;}
-    if(promptInput.value||readerReply?.hasReference||promptFiles.entries.length||promptFiles.pending){
+    if(toHistory||promptInput.value||readerReply?.hasReference||promptFiles.entries.length||promptFiles.pending){
       pushPromptHistory(text);
       showToast('Unsent speech saved · ↑ recalls it',true);
     }else{
       promptInput.value=text;
       promptInput.dispatchEvent(new Event('input',{bubbles:true}));
-      if(sendNow)promptInput.spokenDraft=voicePlace();
+      if(sendNow)promptInput.spokenDraft={session:paneOf(session),revision:promptRecipientRevision};
     }
   }
 
@@ -1735,14 +1790,10 @@
     if(!session.target){
       const draft=promptInput.value;
       const space=/[a-z0-9]$/i.test(draft)&&/^[a-z0-9]/i.test(text);
-      promptInput.value=draft+(space?' ':'')+text;
-      promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+      addSpoken(text,sendNow&&(session.held?.recipient||session.speechPlace||voicePlace()),space?' ':'');
       // Text that Enter already waits for needs no second Enter.
       if(session.held)session.held.wordless=false;
-      if(sendNow){
-        promptInput.spokenDraft=(draft&&promptInput.spokenDraft)||session.held?.recipient||session.speechPlace||voicePlace();
-        if(!session.held)dictated={focus:document.activeElement,place:promptInput.spokenDraft};
-      }
+      if(sendNow&&!session.held)dictated={focus:document.activeElement,place:promptInput.spokenDraft};
       session.speechPlace=null;
       show(session,session.held?'Finishing':'Listening');
       return;
@@ -1752,7 +1803,7 @@
     const vocabulary=target.remote?remoteVocabulary(target.remote):composerVocabulary(name);
     if((promptBusy&&!session.talk)||pendingAgentAction(name)||readerApproval?.question(target)||
        !vocabulary.program||/^[!/$>]|[\x00-\x1f]/u.test(text)||inspectPrompt(text,vocabulary)){
-      if(session.lane)keepDraft(name,text);
+      recoverSpeech(session,{text});
       if(session.talk)fallback(session,'Use text for this turn');
       else show(session,'Use text for this turn');
       return;
@@ -1834,7 +1885,10 @@
           box.text='';
           const result=await submitVoice(session,body+suffix,vocabulary,signal,ready,steer,queue,entries);
           if(!active()){
-            if(session.lane&&['refused','unsubmitted'].includes(result?.status))keepDraft(name,body);
+            if(['refused','unsubmitted'].includes(result?.status)){
+              if(target.remote)recoverSpeech({talk:true,target},{text:body},true);
+              else keepDraft(name,body);
+            }
             return;
           }
           const uncertain=result?.status==='unknown';
@@ -2095,7 +2149,9 @@
         }
       };
       node.port.onmessage=({data})=>{
-        if(!session.ready||ws.readyState!==WebSocket.OPEN||!valid(session))return;
+        if(!session.ready||ws.readyState!==WebSocket.OPEN)return;
+        comeBack(session,data.pcm);
+        if(!valid(session))return;
         // A final summary may arrive after the playback generation has ended.
         if(data.peak!==undefined){
           ws.send('metrics:'+JSON.stringify({

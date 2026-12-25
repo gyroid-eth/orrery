@@ -43,12 +43,12 @@ def launcher(monkeypatch):
             return dict(info[pid], executable=state.editor_executable, comm=state.editor_comm)
         return info.get(pid)
 
-    monkeypatch.setattr(submission, '_process_columns',
+    monkeypatch.setattr(submission._core, 'process_columns',
                         lambda *_: launcher_processes(comm=state.editor_comm))
     monkeypatch.setattr(submission, '_darwin_child_pids',
                         lambda pid: [EDITOR_PID] if pid == SHELL_PID else [])
     monkeypatch.setattr(mobile_input.OSObserver, 'process', process)
-    monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda *_: True)
+    monkeypatch.setattr(submission._core, 'editor_has_terminal_input', lambda *_: True)
     monkeypatch.setattr(submission, '_process_executable', lambda pid: state.editor_executable)
     return state
 
@@ -83,9 +83,11 @@ def test_deleted_direct_editor_keeps_raw_identity(monkeypatch, editor, image, sc
     entry = dict(pid=SHELL_PID, uid=os.getuid(), tty=TTY, group=SHELL_PID,
                  foreground=SHELL_PID, executable=path, birth='now')
     monkeypatch.setattr(mobile_input.OSObserver, 'process', lambda *a, **kw: entry)
-    monkeypatch.setattr(submission, '_process_argv', lambda _: [image, script])
-    monkeypatch.setattr(submission, '_process_columns', lambda *_: '')
-    monkeypatch.setattr(submission, 'os', SimpleNamespace(getuid=os.getuid, stat=lambda _: SimpleNamespace(st_nlink=0)))
+    monkeypatch.setattr(submission._core, 'process_argv', lambda _: [image, script])
+    monkeypatch.setattr(submission._core, 'process_columns', lambda *_: '')
+    fake_os = SimpleNamespace(getuid=os.getuid, stat=lambda _: SimpleNamespace(st_nlink=0))
+    monkeypatch.setattr(submission, 'os', fake_os)
+    monkeypatch.setattr(submission._core, 'os', fake_os)
     assert submission.steer_process(replace(launcher_view(), editor=editor)) == (
         SHELL_PID, 'now', 'now', path)
 
@@ -106,7 +108,7 @@ def test_version_named_binary_is_not_claude_without_claudes_versions_path(launch
 
 def test_argv_alone_does_not_prove_a_version_named_claude(monkeypatch):
     monkeypatch.setattr(submission, '_process_executable', lambda _: '')
-    monkeypatch.setattr(submission, '_process_argv', lambda _: [NATIVE_CLAUDE])
+    monkeypatch.setattr(submission._core, 'process_argv', lambda _: [NATIVE_CLAUDE])
     assert not submission._editor_process('claude', EDITOR_PID, '2.1.337')
 
 

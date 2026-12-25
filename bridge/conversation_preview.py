@@ -49,9 +49,13 @@ MAX_IMAGE_PIXELS=16_000_000
 MAX_IMAGE=8*1024*1024
 MAX_GIF_FRAMES=300
 MAX_GIF_PIXELS=64_000_000
+# Decoding costs far less than scaling and encoding. Longer GIFs skip frames.
+MAX_GIF_DECODE_PIXELS=256_000_000
 VIDEO_EXT={ext for ext,mime in MEDIA_MIME.items() if mime.startswith('video/')}
 READER_MEDIA=IMAGE_EXT | VIDEO_EXT
 MAX_VIDEO=512*1024*1024
+# Matches the 16 MiB peer-relay response limit and bounds phone memory/data.
+MAX_PDF=16*1024*1024
 # The phone relay independently checks these bounds on the PNG it publishes.
 MOBILE_IMAGE_BYTES=4*1024*1024
 MOBILE_IMAGE_PIXELS=8_000_000
@@ -82,6 +86,12 @@ def clicked_path(value, store=None, *, row=None, mobile=False):
     """Explicit local path click, independent of record grants."""
     original,path=resolve_clicked_path(value)
     try:
+        if mobile and store is not None and row is not None and path.suffix.lower() in MEDIA_MIME:
+            if original.suffix.lower()!=path.suffix.lower() and original.suffix.lower() not in MEDIA_MIME:
+                raise PreviewUnavailable('preview_type_denied')
+            result=store.grant_media(path,origin=PhonePathOrigin(binding(row),path,None))
+            if original.resolve(strict=True)!=path:raise PreviewUnavailable('preview_changed')
+            return result
         result=(store or ReferenceStore()).read_file(path,mobile=mobile)
         if original.resolve(strict=True)!=path:raise PreviewUnavailable('preview_changed')
         result.pop('notice',None)
@@ -149,7 +159,7 @@ def gif_frame_count(data,max_pixels):
             count+=1
             has_delay=has_delay or delay>0
             delay=0
-            if count>MAX_GIF_FRAMES or (count>1 and count*area>MAX_GIF_PIXELS):
+            if count>MAX_GIF_FRAMES or (count>1 and (area>MAX_GIF_PIXELS//2 or count*area>MAX_GIF_DECODE_PIXELS)):
                 raise PreviewUnavailable('preview_too_large')
             pos+=9+palette_size(packed)
             if pos>=len(data) or not 2<=data[pos]<=8:raise PreviewUnavailable(invalid)
@@ -342,6 +352,19 @@ def attachment_trailer(text,cwd,uploads=None):
     return (remaining,attachments[::-1]) if attachments else (text,[])
 
 
+def halve_frames(frames, durations):
+    """Drop every other frame and keep the length of the animation."""
+    return frames[::2],[min(65535,sum(durations[at:at+2])) for at in range(0,len(durations),2)]
+
+
+def shared_palette(frames):
+    """One palette for the whole animation: a quarter of the RGBA bytes."""
+    sheet=Image.new('RGB',(160,100*len(frames)))
+    for at,frame in enumerate(frames):sheet.paste(frame.resize((160,100),Image.Resampling.NEAREST),(0,100*at))
+    palette=sheet.quantize(256)
+    return [frame.convert('RGB').quantize(palette=palette,dither=Image.Dither.NONE) for frame in frames]
+
+
 def resize_to_pixels(image, limit):
     width,height=image.size
     scale=min(1,8192/max(width,height),(limit/(width*height))**0.5)
@@ -353,16 +376,16 @@ def resize_to_pixels(image, limit):
 
 @dataclass(frozen=True)
 class PhonePathOrigin:
-    """An explicit click has no transcript record. Recheck its binding and vault."""
+    """An explicit click has no transcript record. Recheck its binding and optional vault."""
     owner: tuple
     path: Path
-    vault: Path
+    vault: Path | None = None
 
     def verify(self,row):
         if row is None or binding(row)!=self.owner:
             raise PreviewUnavailable('reference_expired')
         with open_file(self.path):
-            if document_scope(self.path)[1]!=self.vault:
+            if self.vault is not None and document_scope(self.path)[1]!=self.vault:
                 raise PreviewUnavailable('reference_expired')
 
 
@@ -432,7 +455,7 @@ class ReferenceStore:
             _,oldest=self.refs.popitem(last=False)
             self.by_key.pop(oldest['key'],None)
 
-    def policy(self,value,cwd,*,shown=False,show_files=False,document_media=False):
+    def policy(self,value,cwd,*,shown=False,show_files=False,document_media=False,mobile=False):
         if (not isinstance(value,str) or re.search(r'[\x00-\x1f\x7f]|://|^~',value)
                 or '..' in Path(value).parts):raise PreviewUnavailable('preview_path_denied')
         if not os.path.isabs(value):
@@ -458,7 +481,7 @@ class ReferenceStore:
         # delivery calls grant their raster images, as before.
         if not allowed and is_image:allowed=shown or any(path.is_relative_to(root) for root in self.image_roots)
         if not allowed:raise PreviewUnavailable('preview_path_denied')
-        allowed_types=TEXT_EXT | (MEDIA_EXT if document_media else VIDEO_EXT)
+        allowed_types=TEXT_EXT | (MEDIA_EXT if document_media else VIDEO_EXT | ({'.pdf'} if show_files and mobile else set()))
         if not is_image and path.suffix.lower() not in allowed_types and path.name not in {'Makefile','Dockerfile','LICENSE'}:
             raise PreviewUnavailable('preview_type_denied')
         return path
@@ -624,6 +647,8 @@ class ReferenceStore:
     def grant_media(self,path,*,origin=None):
         suffix=path.suffix.lower()
         with open_file(path) as (fd,info):
+            if suffix=='.pdf' and origin is not None and info.st_size>MAX_PDF:
+                raise PreviewUnavailable('preview_too_large')
             if suffix in VIDEO_EXT and info.st_size>MAX_VIDEO:
                 raise PreviewUnavailable('preview_too_large')
             if not media_header_matches(suffix,os.pread(fd,64,0)):
@@ -792,7 +817,7 @@ class ReferenceStore:
                 try:
                     path=(self.available_step_image(value,cwd) if step_image else
                           self.policy(value,cwd,shown=value in projection['shown_paths'],
-                                      show_files=value in projection.get('show_files_paths',())))
+                                      show_files=value in projection.get('show_files_paths',()),mobile=True))
                     if path is None:continue
                 except (OSError,ValueError):continue
                 key=(binding(row),identity(stream),event['id'],digest,index,step_image,str(path))
@@ -1010,10 +1035,10 @@ class ReferenceStore:
                         options=dict(shown=value in projection['shown_paths'],
                                      show_files=value in projection.get('show_files_paths',()))
                     document_cwd=workspace(stream)
-                    path=self.policy(value,document_cwd,**options)
+                    path=self.policy(value,document_cwd,mobile=mobile,**options)
                     if str(path)!=entry['key'][-1]:raise PreviewUnavailable('reference_expired')
                     if html and path.suffix.lower()!='.html':raise PreviewUnavailable('preview_type_denied')
-                    if path.suffix.lower() in VIDEO_EXT:
+                    if path.suffix.lower() in VIDEO_EXT or (mobile and path.suffix.lower()=='.pdf'):
                         result=self.read_video(path,entry,mobile,thumbnail)
                     elif html and reveal:
                         with open_file(path):pass
@@ -1025,7 +1050,7 @@ class ReferenceStore:
                     if original.resolve(strict=True)!=path:raise PreviewUnavailable('reference_expired')
                 elif attachment:
                     if stored_attachment(path,cwd)!=attachment:raise PreviewUnavailable('reference_expired')
-                elif not entry.get('input_image') and self.policy(value,workspace(stream),**options)!=path:raise PreviewUnavailable('reference_expired')
+                elif not entry.get('input_image') and self.policy(value,workspace(stream),mobile=mobile,**options)!=path:raise PreviewUnavailable('reference_expired')
                 stream.assert_identity()
             if reveal:return path
             if html:return result
@@ -1103,8 +1128,10 @@ class ReferenceStore:
     def animation(self,image,mobile,count):
         """Rebuild composited GIF frames as PNG for the existing phone relay."""
         limit=MOBILE_IMAGE_BYTES if mobile else MAX_IMAGE
+        # Above the pixel limit, scale and keep only every step-th frame.
+        step=-(-count*image.width*image.height//MAX_GIF_PIXELS)
         # Bound all retained RGBA frames together before Pillow copies them.
-        budget=MAX_IMAGE_PIXELS//count
+        budget=MAX_IMAGE_PIXELS//-(-count//step)
         frames=[];durations=[]
         loop=image.info.get('loop')
         width,height=image.size
@@ -1112,20 +1139,33 @@ class ReferenceStore:
             image.seek(index)
             if image.size!=(width,height):raise PreviewUnavailable('preview_type_denied')
             image.load()
+            duration=min(65535,image.info.get('duration',100))
+            if index%step:
+                durations[-1]=min(65535,durations[-1]+duration)
+                continue
             frame=image.convert('RGBA')
             frame.info.clear()
             frames.append(resize_to_pixels(frame,budget))
             del frame
-            durations.append(min(65535,image.info.get('duration',100)))
+            durations.append(duration)
         image.close()
-        # Retry once with room for RGBA, row filters and per-frame chunks.
-        for attempt in range(2):
-            if attempt:
-                frames=[resize_to_pixels(frame,limit//(6*count)) for frame in frames]
+        # Keep a readable size: first fewer colors, then half the frames. The last
+        # retry has room for RGBA, row filters and per-frame chunks.
+        attempts=['rgba','shrink']
+        if all(frame.getextrema()[3][0]==255 for frame in frames):
+            attempts=['rgba']*(step==1)+['palette']+['halve']*(len(frames)>8)+['shrink']
+        size=0
+        for attempt in attempts:
+            # Skip a retry that cannot save enough.
+            if size>limit*{'palette':8,'halve':2}.get(attempt,size):continue
+            if attempt=='halve':frames,durations=halve_frames(frames,durations)
+            if attempt=='shrink':frames=[resize_to_pixels(frame,limit//(6*len(frames))) for frame in frames]
+            shown=shared_palette(frames) if attempt in ('palette','halve') else frames
             output=io.BytesIO()
-            frames[0].save(output,format='PNG',save_all=True,append_images=frames[1:],
+            shown[0].save(output,format='PNG',save_all=True,append_images=shown[1:],
                            duration=durations,loop=1 if loop is None else loop+1 if loop else 0)
-            if output.tell()<=limit:break
+            size=output.tell()
+            if size<=limit:break
         else:raise PreviewUnavailable('preview_too_large')
         return dict(kind='image',mime='image/png',data=base64.b64encode(output.getvalue()).decode('ascii'),
                     width=frames[0].width,height=frames[0].height)

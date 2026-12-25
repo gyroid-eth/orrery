@@ -18,6 +18,7 @@ import tempfile
 import time
 import subprocess
 import sys
+import unicodedata
 import urllib.request
 import wave
 
@@ -362,6 +363,17 @@ def decoded(segments):
              for name in names} for segment in segments]
 
 
+# Short breaths can be transcribed as just one of these words.
+BREATH_WORDS = frozenset({"ふ", "ふっ"})
+
+
+def breath(text):
+    """Whether the whole text, ignoring punctuation and spaces, is a short breath."""
+    normalized = unicodedata.normalize("NFC", text)
+    stripped = "".join(c for c in normalized if not c.isspace() and unicodedata.category(c)[0] not in ("P", "Z"))
+    return stripped in BREATH_WORDS
+
+
 def transcript(segments, voiced):
     """Return the text to keep and the reasons for anything dropped."""
     parts, dropped = [], []
@@ -379,6 +391,9 @@ def transcript(segments, voiced):
     # sentence from a click goes, without a list of banned phrases.
     if voiced < SHORT_VOICED and sum(map(str.isalnum, text)) > voiced:
         dropped.append("too_fast")
+        text = ""
+    elif breath(text):
+        dropped.append("breath")
         text = ""
     return text, dropped
 
@@ -652,6 +667,12 @@ def recognizer(profile, model_choice="auto"):
                 # Missing, corrupt or failing Kanaria falls back to the profile's Whisper model.
                 kanaria = False
             else:
+                if breath(text):
+                    # "text" in a capture stays what Kanaria wrote.
+                    transcribe.capture = _save_capture(
+                        pcm, language, voiced, {"language": "ja", "initial_prompt": None},
+                        text, engine="kanaria", profile=profile, corrected_text="", dropped=["breath"])
+                    return ""
                 result, extra = try_other(samples, language, text, voiced)
                 if result is None:
                     result, checked = listen_again(text, samples, language, voiced)
@@ -695,7 +716,7 @@ def recognizer(profile, model_choice="auto"):
                         segments, text, dropped = retry, retry_text, retry_dropped
                 elif not brief and text:
                     recent = detected
-            else:
+            elif "breath" not in dropped:
                 failed = confidence(segments) < MIN_LOGPROB or any(
                     (segment["compression_ratio"] or 0) > MAX_COMPRESSION for segment in segments)
                 found, extra = try_other(samples, language, text, voiced,
@@ -708,7 +729,7 @@ def recognizer(profile, model_choice="auto"):
                     transcribe.note = {"sounds": "en" if language == "ja" else "ja"}
                 elif language == "en" and not brief and japanese_share(text) >= 0.5:
                     transcribe.note = {"sounds": "ja"}  # Whisper wrote the Japanese anyway.
-            if not text and not brief and "low_confidence" in dropped:
+            if not text and not brief and "low_confidence" in dropped and "breath" not in dropped:
                 transcribe.note = {"unheard": True}
         transcribe.capture = _save_capture(
             pcm, language, voiced, options, text, engine="whisper", profile=profile,

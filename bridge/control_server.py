@@ -2494,15 +2494,20 @@ class TmuxControlBridge:
                         or view.selected or view.waiting or view.scrolled or view.mcp_preparing):
                     return False
                 if recalled:
-                    return view.running and view.draft == text and view.queued_prompt != text
+                    # The turn can end after the recall. Enter then starts a new one.
+                    return view.draft == text and view.queued_prompt != text
                 return view.empty and view.queued_prompt == text and (view.running or view.editor == 'agy')
 
             async def effect(key, *, recalled=False):
                 nonlocal claimed, wrote
                 for _ in range(3):
                     async with authorized():
+                        # Codex redraws every 33 ms while it works. Read the
+                        # screen last, so that the key can follow in time.
+                        if await asyncio.to_thread(submission.steer_process, before) != process:
+                            return 'refused'
                         view, _, generation, _ = await capture_with_metadata()
-                        if not matches(view, recalled=recalled) or await asyncio.to_thread(submission.steer_process, view) != process:
+                        if not matches(view, recalled=recalled):
                             return 'refused'
                         if mode == 'queue-status':
                             return 'accepted'
@@ -2593,7 +2598,10 @@ class TmuxControlBridge:
                 if before.mcp_preparing:
                     return outcome('refused', 'antigravity-mcp-preparing')
                 if mode in {'queue-status', 'promote'}:
-                    if before.queued_prompt != text or not before.empty:
+                    # Codex and dsh drop the space after a recalled prompt, so @name (or
+                    # $skill in Codex) opens a completion and the text stays unsent.
+                    if (before.queued_prompt != text or not before.empty
+                            or set({'codex': '@$', 'dsh': '@'}.get(before.editor, '')) & set(re.split(r'\s', text)[-1])):
                         return outcome('refused', 'native-queue-changed')
                     process = await asyncio.to_thread(submission.steer_process, before)
                     if process is None:

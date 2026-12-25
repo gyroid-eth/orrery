@@ -83,6 +83,18 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
         assert packet['paneId']=='%902' and packet['data']==DOCUMENT_REPLY
 
 
+@pytest.mark.parametrize('cleared',[False,True],ids=['kept','cleared-by-the-press'])
+def test_a_press_before_the_next_frame_quotes_the_whole_document_selection(cockpit,cleared):
+    js,wait,client=ready_document(cockpit)
+    select_document(js,wait)
+    js("window.passage=getSelection().getRangeAt(0).startContainer.firstChild;getSelection().setBaseAndExtent(passage,0,passage,8)")
+    js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+    # The selection grows and the button is pressed with no frame in between.
+    js("getSelection()."+('removeAllRanges()' if cleared else 'extend(passage,passage.length)')+
+       ";document.querySelector('.document-quote-button').click()")
+    assert js("document.querySelector('.conversation-reply-edit').value")==(PASSAGE[:8] if cleared else PASSAGE)
+
+
 def test_document_reply_uses_one_send_and_checks_commands_after_formatting(cockpit):
     js,wait,client=ready_document(cockpit)
     select_document(js,wait)

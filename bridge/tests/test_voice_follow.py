@@ -30,6 +30,9 @@ for entry in log:
         turns.mark = int(entry[5:])
     elif entry in ("playback", "barge_in", "playback_end"):
         turns.reset()
+    elif entry == "finish":
+        turns.finish()
+        advance()
 print(json.dumps(events))
 """
 
@@ -68,9 +71,10 @@ global.readerApproval=global.readerReply=null;
 global.composerVocabulary=()=>({program:'claude'});
 global.STEER_PROGRAMS=new Set(['claude']);
 global.nativeQueueText=()=>true;
-global.promptInput={value:'',dispatchEvent(){}};
+const history=[];
+global.promptInput={value:'',listeners:{},dispatchEvent(){},addEventListener(k,f){this.listeners[k]=f}};
 global.promptFiles={entries:[]};
-global.pushPromptHistory=()=>{};
+global.pushPromptHistory=t=>history.push(t);
 const agents={},panes={};
 for(const name of ['QuietCurie','SunnyEuler','BoldBohr']){
   agents[name]={running:true,program:'claude',provider:'anthropic',act_state:'wait'};
@@ -131,8 +135,8 @@ const frames=(n,voiced)=>{for(let i=0;i<n;i++){
 const say=(n=30)=>frames(n,1),quiet=(n=80)=>frames(n,0);
 let from=0;
 const recognize=(...texts)=>{
-  const log=ws.sent.slice(from).filter(s=>typeof s==='number'||/^(mark:|playback|barge_in)/.test(s));
-  const prior=ws.sent.slice(0,from).filter(s=>typeof s!=='number'&&/^(mark:|playback|barge_in)/.test(s));
+  const log=ws.sent.slice(from).filter(s=>typeof s==='number'||/^(mark:|playback|barge_in|finish$)/.test(s));
+  const prior=ws.sent.slice(0,from).filter(s=>typeof s!=='number'&&/^(mark:|playback|barge_in|finish$)/.test(s));
   from=ws.sent.length;
   const run=spawnSync(python,['-c',gateway],{input:JSON.stringify([[...prior,...log],texts]),encoding:'utf8'});
   assert.equal(run.status,0,run.stderr);
@@ -440,6 +444,331 @@ def test_a_noise_on_an_older_gateway_does_not_stop_another_draft():
       say(10);front='SunnyEuler';promptInput.value='From the history';enter();
       assert.deepEqual(submitted,[['SunnyEuler','From the history']]);
     """)
+def test_dictation_in_another_pane_moves_previous_spoken_draft_to_history():
+    run("separate dictation drafts", """
+      click('Dict');
+      const dictate=(text)=>{say(10);quiet();emit({generation:generation(),text});emit({generation:generation(),finished:true});};
+      dictate('For A.');
+      assert.equal(promptInput.value,'For A.');
+      dictate('More.');
+      assert.deepEqual([promptInput.value,history],['For A.More.',[]]);
+      front='SunnyEuler';
+      dictate('For B.');
+      assert.equal(promptInput.value,'For B.');
+      assert.deepEqual(history,['For A.More.']);
+      await settle();
+      assert.equal(toasts.at(-1),'Previous draft saved · ↑ recalls it');
+      assert.ok(!/QuietCurie|SunnyEuler/.test(toasts.at(-1)));
+      enter();
+      assert.deepEqual(submitted,[['SunnyEuler','For B.']]);
+    """, "{}")
+
+
+@pytest.mark.parametrize("reason", ["edited", "typed", "attached", "pending", "reference"])
+def test_non_plain_draft_is_not_moved_by_dictation_in_another_pane(reason):
+    setup = {
+        "edited": "dictate('For A.');promptInput.value='For A. edit';promptInput.listeners.beforeinput();",
+        "typed": "promptInput.value='Typed';",
+        "attached": "dictate('For A.');promptFiles.entries.push({name:'a.png'});",
+        "pending": "dictate('For A.');promptFiles.pending=true;",
+        "reference": "dictate('For A.');global.readerReply={hasReference:true};",
+    }[reason]
+    block = "" if reason == "typed" else """
+      enter();
+      assert.deepEqual(submitted,[]);
+      assert.equal(toasts.at(-1),'Not sent · Recipient changed');
+    """
+    run("keep non-plain draft", """
+      click('Dict');
+      const dictate=(text)=>{say(10);quiet();emit({generation:generation(),text});emit({generation:generation(),finished:true});};
+      %s
+      front='SunnyEuler';
+      dictate('For B.');
+      assert.deepEqual(history,[]);
+      assert.ok(promptInput.value.includes('%s'));
+      assert.ok(promptInput.value.includes('For B.'));
+      %s
+    """ % (setup, "Typed" if reason == "typed" else "For A.", block), "{}")
+
+
+def test_converse_returned_words_from_another_pane_move_previous_spoken_draft_to_history():
+    run("separate converse drafts", """
+      outcome='refused';
+      say();quiet();recognize('Keep A').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Keep A');
+      front='SunnyEuler';
+      say();quiet();recognize('Keep B').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Keep B');
+      assert.deepEqual(history,['Keep A']);
+      assert.equal(toasts.at(-1),'Previous draft saved · ↑ recalls it');
+      assert.ok(!/QuietCurie|SunnyEuler/.test(toasts.at(-1)));
+      enter();
+      assert.deepEqual(submitted,[['SunnyEuler','Keep B']]);
+    """, "{}")
+
+
+def test_converse_returned_words_do_not_move_hand_edited_draft():
+    run("converse keeps edited draft", """
+      outcome='refused';
+      say();quiet();recognize('Keep A').forEach(emit);await settle(80);
+      promptInput.value='Keep A edit';promptInput.listeners.beforeinput();
+      front='SunnyEuler';
+      say();quiet();recognize('Keep B').forEach(emit);await settle(80);
+      assert.deepEqual(history,[]);
+      assert.equal(promptInput.value,'Keep A edit Keep B');
+      enter();
+      assert.deepEqual([submitted,toasts.at(-1)],[[],'Not sent · Recipient changed']);
+    """, "{}")
+
+
+def test_typed_draft_extended_by_speech_is_not_moved_in_another_pane():
+    run("typed plus speech stays", """
+      const base=generation()+1;
+      click('Dict');ws.sent.length=0;
+      generation=()=>base+ws.sent.filter(s=>['playback','barge_in','playback_end'].includes(s)).length;
+      const dictate=(text)=>{say(10);quiet();emit({generation:generation(),text});emit({generation:generation(),finished:true});};
+      promptInput.value='Typed';
+      dictate(' more.');
+      assert.equal(promptInput.value,'Typed more.');
+      front='SunnyEuler';
+      dictate('For B.');
+      assert.deepEqual(history,[]);
+      assert.ok(promptInput.value.includes('Typed more.'));
+      assert.ok(promptInput.value.includes('For B.'));
+      enter();
+      assert.deepEqual([submitted,toasts.at(-1)],[[],'Not sent · Recipient changed']);
+    """, "{}")
+
+
+def test_send_button_waiting_for_recognition_does_not_swap_and_send_another_draft():
+    run("send button waits safely", """
+      const base=generation()+1;
+      click('Dict');ws.sent.length=0;
+      generation=()=>base+ws.sent.filter(s=>['playback','barge_in','playback_end'].includes(s)).length;
+      const dictate=(text)=>{say(10);quiet();emit({generation:generation(),text});emit({generation:generation(),finished:true});};
+      dictate('For A.');
+      front='SunnyEuler';
+      say(10);
+      sendPrompt();
+      assert.equal(ws.sent.filter(s=>s==='finish').length,0);
+      assert.equal(toasts.at(-1),'Not sent · Recipient changed');
+      emit({generation:generation(),text:'For B.'});
+      emit({generation:generation(),finished:true});
+      assert.deepEqual(submitted,[]);
+      assert.equal(promptInput.value,'For B.');
+      assert.deepEqual(history,['For A.']);
+    """, "{}")
+
+
+def test_single_agent_converse_keeps_words_it_cannot_send():
+    run("single converse keeps words", """
+      global.pendingAgentAction=()=>'Restarting';
+      say();quiet();recognize('Do not lose me').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Do not lose me');
+      assert.equal(get('voiceDict')['aria-pressed'],'true');
+      front='SunnyEuler';enter();
+      assert.deepEqual([submitted,toasts.at(-1)],[[],'Not sent · Recipient changed']);
+    """, '{"oc-voice-follow-pane":"0"}')
+    run("single converse saves words when editor busy", """
+      promptInput.value='Existing';
+      global.pendingAgentAction=()=>'Restarting';
+      say();quiet();recognize('Do not lose me').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Existing');
+      assert.deepEqual(history,['Do not lose me']);
+      assert.equal(toasts.at(-1),'Unsent speech saved · ↑ recalls it');
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+@pytest.mark.parametrize("leave", ["click('Dict');", "click('Close');", "panes.QuietCurie=null;tick();"])
+def test_words_waiting_for_the_agent_are_kept_when_the_call_ends(leave):
+    run("waiting words", """
+      agents.QuietCurie.act_state='work';global.STEER_PROGRAMS=new Set();
+      say();quiet();recognize('Still waiting.').forEach(emit);await settle();
+      assert.deepEqual([sent,promptInput.value],[[],'']);
+      %s await settle();
+      assert.deepEqual([sent,promptInput.value],[[],'Still waiting.']);
+    """ % leave, '{"oc-voice-follow-pane":"0"}')
+
+
+@pytest.mark.parametrize("status,kept", [
+    ("refused", "On its way."), ("unsubmitted", "On its way."), ("accepted", ""), ("unknown", ""),
+])
+def test_words_refused_after_the_call_ended_are_kept(status, kept):
+    run("refused late", """
+      let answer;global.sendPreparedPrompt=()=>new Promise(done=>{answer=done});
+      say();quiet();recognize('On its way.').forEach(emit);await settle(80);
+      assert.ok(answer);panes.QuietCurie=null;tick();
+      answer([{status:'%s'}]);await settle();
+      assert.equal(promptInput.value,'%s');
+    """ % (status, kept), '{"oc-voice-follow-pane":"0"}')
+
+
+@pytest.mark.parametrize("files,editor,saved", [("[]", "", ["Far away."]), ("[{}]", "Far away.", [])])
+def test_words_refused_late_by_another_computer_are_kept(files, editor, saved):
+    run("refused late by another computer", """
+      click('Dict');await settle();
+      const tab={name:'FarFermi',machine:'peer',key:'FarFermi@peer',agent:{name:'FarFermi',running:true,program:'claude',agent_id:9,peer_id:'peer'}};
+      global.peerAgentId=id=>id;global.voicePeerIdentity=()=>({mail_instance_id:'a'});
+      global.remoteVocabulary=()=>({program:'claude'});
+      global.activeRemoteTab=()=>tab;remoteTabs.set(tab.key,tab);front=tab.key;
+      let answer;global.acquireRemoteTerminalSession=async()=>({cap:{steer:true}});
+      global.relayRemotePrompt=()=>new Promise(done=>{answer=done});
+      global.fetch=async()=>({ok:true,json:async()=>({ok:true,agent:'FarFermi',provider:'claude',events:[]})});
+      click('Talk');emit({tts:'ready',epoch:generation()});await settle();
+      emit({generation:generation(),text:'Far away.'});await settle(80);
+      assert.ok(answer);promptFiles.entries=%s;click('Dict');
+      answer({ok:false,committed:false});await settle();
+      assert.deepEqual([promptInput.value,history],['%s',%s]);
+    """ % (files, editor, saved), "{}")
+
+
+SWITCH = """
+      const switching=new Set(),busy={};
+      global.keepsView=name=>switching.has(name);
+      global.pendingAgentAction=name=>busy[name]||'';
+      global.composerVocabulary=name=>({program:agents[name]?.program||''});
+      global.STEER_PROGRAMS=new Set(['claude','codex','antigravity','dsh','hermes']);
+      const delivered=[],original=sendPreparedPrompt;
+      global.sendPreparedPrompt=(records,text)=>{
+        delivered.push([records[0].target.incarnation,records[0].vocabulary.program,text.split(' [Voice ')[0]]);
+        return original(records,text);
+      };
+      let opened=0;
+      global.captureComposerTarget=(id=front)=>panes[id]?{paneId:id,pane:panes[id],session:id,socket:1,incarnation:'i'+opened}:null;
+      const curie=agents.QuietCurie;
+      Object.assign(curie,{mail_instance_id:'one',mail_agent_id:42});
+      const talking=()=>get('voiceTalk')['aria-pressed']==='true';
+      const speak=async words=>{say();quiet();recognize(words).forEach(emit);await settle(80);};
+      const start=()=>{switching.add('QuietCurie');busy.QuietCurie='Restarting';};
+      const close=()=>{curie.running=false;panes.QuietCurie=null;tick();quiet();};
+      const open=changes=>{opened=1;panes.QuietCurie={session:'QuietCurie'};Object.assign(curie,{running:true},changes);
+        switching.delete('QuietCurie');delete busy.QuietCurie;tick();quiet();emit({tts:'ready',epoch:generation()});};
+      click('Dict');click('Talk');emit({tts:'ready',epoch:generation()});await settle();
+"""
+
+
+@pytest.mark.parametrize("follows", ["1", "0"])
+@pytest.mark.parametrize("before,after", [
+    ("claude", "codex"), ("codex", "antigravity"), ("antigravity", "dsh"), ("dsh", "hermes"), ("hermes", "claude"),
+])
+def test_a_call_goes_on_after_a_model_change(follows, before, after):
+    run("model change", "agents.QuietCurie.program='%s';" % before + SWITCH + """
+      await speak('Before.');
+      assert.deepEqual(delivered,[['i0','%s','Before.']]);
+      start();await speak('Meanwhile.');close();
+      assert.equal(delivered.length,1);
+      assert.equal(promptInput.value,'Meanwhile.');
+      // The roster names the old model once more, and then the new one.
+      open({});open({program:'%s',provider:'other'});
+      assert.ok(talking());
+      await speak('After.');
+      assert.deepEqual(delivered.slice(1),[['i1','%s','After.']]);
+      assert.equal(promptInput.value,'Meanwhile.');
+    """ % (before, after, after), '{"oc-voice-follow-pane":"%s"}' % follows)
+
+
+@pytest.mark.parametrize("reason,change", [
+    ("another agent", "open({mail_agent_id:99});"),
+    ("another computer's agent", "open({mail_instance_id:'two'});"),
+    ("the change failed", "switching.clear();delete busy.QuietCurie;"),
+    ("Exit", "switching.clear();busy.QuietCurie='Exiting';"),
+    ("the person looks elsewhere", "front='SunnyEuler';open({});"),
+    ("the person chose Dictation", "click('Dict');open({});"),
+])
+def test_a_call_returns_only_to_the_same_agent(reason, change):
+    run(reason, SWITCH + """
+      start();await speak('Keep me.');close();
+      %s
+      for(let i=0;i<3;i++){quiet();now+=6000;}
+      assert.ok(!talking());
+      assert.deepEqual([delivered,promptInput.value],[[],'Keep me.']);
+    """ % change, '{"oc-voice-follow-pane":"0"}')
+
+
+@pytest.mark.parametrize("before,meanwhile,after", [
+    ("session.earphones=true", "session.earphones=false", "session.earphones=true"),
+    ("", "session.paused=true", "session.paused=null"),
+])
+def test_a_call_waits_for_the_earphones_and_the_end_of_a_pause(before, meanwhile, after):
+    run("no surprise from the speakers", """
+      let session;const assign=Object.assign;
+      Object.assign=(to,...more)=>{if(more[0]&&'talk' in more[0])session=to;return assign(to,...more)};
+    """ + SWITCH + """
+      %s;start();await speak('Meanwhile.');close();
+      %s;open({});assert.ok(!talking());
+      %s;quiet();assert.ok(talking());
+    """ % (before, meanwhile, after), '{"oc-voice-follow-pane":"0"}')
+
+
+def test_words_said_in_dictation_during_a_change_do_not_end_the_call():
+    run("words after the call fell back", SWITCH + """
+      start();await speak('First.');assert.ok(!talking());
+      say();close();
+      open({program:'codex'});
+      // Still speaking when the change is over, with a pause for breath: nothing is cut off or sent.
+      const asked=()=>ws.sent.filter(x=>x==='finish').length,before=asked();
+      say();quiet(60);say(20);assert.equal(asked(),before);
+      emit({generation:generation(),finished:true});quiet(5);  // The answer about the earlier words.
+      assert.ok(!talking());
+      quiet();quiet();assert.ok(!talking());  // The recognizer has not answered yet.
+      recognize('Second.','Third.','Fourth.').forEach(emit);await settle();quiet(3);
+      assert.ok(talking());
+      assert.deepEqual([delivered,promptInput.value],[[],'First.Second.Third.Fourth.']);
+      emit({tts:'ready',epoch:generation()});await speak('After.');
+      assert.deepEqual(delivered,[['i1','codex','After.']]);
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_dictation_chosen_after_speaking_during_a_change_stays():
+    run("dictation stays", SWITCH + """
+      start();await speak('First.');say();quiet();click('Dict');
+      recognize('Second.').forEach(emit);await settle();open({});
+      for(let i=0;i<4;i++){quiet();recognize().forEach(emit);await settle();}
+      assert.ok(!talking());
+      assert.deepEqual(delivered,[]);
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_a_second_model_change_soon_after_the_first_has_its_own_time():
+    run("two changes", SWITCH + """
+      start();await speak('First.');close();open({});assert.ok(talking());
+      now+=5000;start();await speak('Second.');close();now+=20000;open({});
+      assert.ok(talking());
+      assert.deepEqual([delivered,promptInput.value,history],[[],'First.',['Second.']]);
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_a_plain_restart_still_ends_the_call():
+    run("plain restart", SWITCH + """
+      busy.QuietCurie='Restarting';await speak('Keep me.');open({});
+      assert.ok(!talking());
+      assert.deepEqual([delivered,promptInput.value],[[],'Keep me.']);
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_words_waiting_for_an_agent_stay_with_it_when_another_pane_opens():
+    run("waiting words", """
+      agents.QuietCurie.act_state='work';global.STEER_PROGRAMS=new Set();
+      say();quiet();recognize('For Curie.').forEach(emit);await settle();
+      front='SunnyEuler';quiet();await settle();
+      assert.equal(promptInput.value,'For Curie.');
+      enter();
+      assert.deepEqual([sent,submitted,toasts.at(-1)],[[],[],'Not sent · Recipient changed']);
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_words_waiting_for_an_agent_on_another_computer_go_to_the_history():
+    run("waiting words for another computer", """
+      click('Dict');await settle();
+      const tab={name:'FarFermi',machine:'peer',key:'FarFermi@peer',agent:{name:'FarFermi',running:true,program:'claude',agent_id:9,peer_id:'peer',act_state:'work'}};
+      global.peerAgentId=id=>id;global.voicePeerIdentity=()=>({mail_instance_id:'a'});
+      global.remoteVocabulary=()=>({program:'claude'});
+      global.activeRemoteTab=()=>tab;remoteTabs.set(tab.key,tab);front=tab.key;
+      click('Talk');emit({tts:'ready',epoch:generation()});await settle();
+      global.promptBusy=true;emit({generation:generation(),text:'For the other computer.'});await settle();
+      global.activeRemoteTab=()=>null;front='SunnyEuler';say(1);
+      assert.deepEqual([promptInput.value,history],['',['For the other computer.']]);
+    """, "{}")
 
 
 def test_each_agent_gets_the_guidance_once():

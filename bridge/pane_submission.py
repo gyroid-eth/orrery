@@ -10,7 +10,6 @@ import importlib.util
 import os
 from pathlib import Path
 import re
-import shlex
 import stat
 import sys
 import time
@@ -170,9 +169,8 @@ CODEX_WORKING = re.compile(
     r'(?: · /ps to(?:…| (?:view(?: · /stop to close)?|(?:v(?:i(?:e(?:w)?)?)?)?…)))?)?$')
 # Any label, wherever the row is above the editor: "Working", a reasoning heading,
 # "Reconnecting... 3/5", an MCP server list.
-CODEX_STATUS_ROW = re.compile(
-    r'^[•◦] (?P<label>\S.{0,159}?) \((?:\d+h )?(?:\d+m )?\d+s • esc to interrupt(?:\)(?: · .*)?)?…?$')
-CODEX_DIM_CLOCK = re.compile(r'\x1b\[(?:\d+;)*2m\((?:\d+h )?(?:\d+m )?\d+s • ')
+CODEX_STATUS_ROW = _core.CODEX_STATUS_ROW
+CODEX_DIM_CLOCK = _core.CODEX_DIM_CLOCK
 CODEX_USAGE_WARNING = re.compile(
     r' *⚠ (?:5h|daily|weekly|monthly|annual|(?:secondary )?usage)'
     r'(?: limit: (?:only )?| )(?:100|[1-9]?\d|<1)% left(?: · /status)?')
@@ -287,9 +285,7 @@ def _codex_queued_prompt(above):
     item = '  ↳ '
     hints = ('    ⇧← edit last queued message', '    shift+← edit last queued message')
     rows = [row.rstrip(' ') for row in above]
-    while rows and not rows[-1]:
-        rows.pop()
-    if rows and BORDER.fullmatch(rows[-1]):
+    while rows and (not rows[-1] or BORDER.fullmatch(rows[-1])):
         rows.pop()
     if not rows or rows[-1] not in hints or header not in rows:
         return None
@@ -545,40 +541,10 @@ def needs_wrapped_editor(view, text):
             and CONTROL_BYTES.search(text) is not None and not MULTILINE_CONTROLS.search(text))
 
 
-def _process_columns(*args):
-    import subprocess
-
-    try:
-        result = subprocess.run(['ps', *args], capture_output=True, text=True, errors='replace',
-                                timeout=.5, check=True)
-    except (OSError, subprocess.SubprocessError):
-        return ''
-    return result.stdout
-
-
-def _process_argv(pid):
-    try:
-        if sys.platform == 'linux':
-            with open(f'/proc/{pid}/cmdline', 'rb') as source:
-                data = source.read(16384)
-            return [os.fsdecode(part) for part in data[:-1].split(b'\0')] if data.endswith(b'\0') else []
-        lexer = shlex.shlex(_process_columns('-ww', '-p', str(pid), '-o', 'args='), posix=True)
-    except OSError:
-        return []
-    lexer.whitespace_split = True
-    lexer.commenters = ''
-    # Only the launcher and its entry point identify the pane editor. ps
-    # does not quote arbitrary prompt text at the end of the original argv.
-    prefix = []
-    try:
-        for _ in range(3):
-            value = next(lexer, None)
-            if value is None:
-                break
-            prefix.append(value)
-    except ValueError:
-        pass
-    return prefix
+_process_columns = _core.process_columns
+_process_argv = _core.process_argv
+_image_for_match = _core.image_for_match
+_editor_has_terminal_input = _core.editor_has_terminal_input
 
 
 def _process_executable(pid):
@@ -636,18 +602,6 @@ def _darwin_foreground_editors(root, editor, observer, *, allow_unlinked_agy=Fal
     return matches
 
 
-def _image_for_match(pid, path):
-    # Linux appends this marker to /proc/PID/exe. Don't trust a literal
-    # filename ending in it, or change the raw path used for revalidation.
-    if sys.platform == 'linux' and path.endswith(' (deleted)'):
-        try:
-            if os.stat(f'/proc/{pid}/exe').st_nlink == 0:
-                return path.removesuffix(' (deleted)')
-        except OSError:
-            pass
-    return path
-
-
 def _native_agy(path, comm=''):
     name = Path(path).name.lower()
     return (name in {'agy', 'agy.exe'}
@@ -672,98 +626,22 @@ def _claude_version_path(path, executable):
 
 
 def _editor_process(editor, pid, executable, executable_path=''):
-    if executable in EDITOR_EXECUTABLES[editor]:
-        return True
-    if editor == 'codex' and re.fullmatch(r'codex-(?:aarch64|x86_64)-[\w-]+', executable):
-        return True
-    if editor == 'agy' and sys.platform == 'linux':
-        try:
-            if _image_for_match(pid, os.readlink(f'/proc/{pid}/exe')).endswith('/agy'):
-                return True
-        except OSError:
-            pass
-    node = executable in {'node', 'nodejs', 'mainthread', 'node-mainthread'}
-    python = re.fullmatch(r'python(?:\d+(?:\.\d+)*)?', executable)
-    claude_version = editor == 'claude' and re.fullmatch(r'\d+\.\d+\.\d+', executable)
-    if not (node or claude_version or editor == 'agy' or editor == 'hermes' and python):
-        return False
-    if claude_version:
+    def claude_version_match(target_pid, version):
         # A version-named binary is Claude only when the kernel path proves it
         # came from Claude's own versions directory. argv[0] is not proof:
         # this result decides whether keys go to the pane.
-        image = executable_path or _image_for_match(pid, _process_executable(pid))
-        return _claude_version_path(image, executable)
-    argv = _process_argv(pid)
-    if editor == 'agy':
-        if argv and argv[0].endswith('/agy'):
-            return True
-        if not node:
-            return False
-    if len(argv) < 2:
-        return False
-    script = argv[1]
-    if python:
-        return (argv[1:3] == ['-m', 'hermes_cli.main']
-                or script.endswith(('/bin/hermes', '/hermes_cli/main.py')))
-    return script.endswith({
-        'agy': ('/node_modules/@google/gemini-cli/dist/index.js', '/bin/gemini'),
-        'claude': ('/node_modules/@anthropic-ai/claude-code/cli.js', '/bin/claude'),
-        'codex': ('/node_modules/@openai/codex/bin/codex.js', '/bin/codex'),
-        'dsh': ('/node_modules/@deepseek-ai/dsh/lib/bin.js', '/bin/dsh'),
-        'hermes': (),
-    }[editor])
-
-
-def _editor_has_terminal_input(pid, terminal):
-    if sys.platform != 'linux':
-        return True
-    # A background child of a noninteractive shell can share its group, but
-    # Bash normally redirects that child's stdin away from the pane.
-    try:
-        stdin = os.stat(f'/proc/{pid}/fd/0')
-        tty = os.stat('/dev/' + terminal)
-    except OSError:
-        return False
-    return stat.S_ISCHR(stdin.st_mode) and stdin.st_rdev == tty.st_rdev
+        image = executable_path or _core.image_for_match(target_pid, _process_executable(target_pid))
+        return _claude_version_path(image, version)
+    return _core.editor_process(editor, pid, executable, claude_version_match=claude_version_match)
 
 
 def _foreground_editors(pane_pid, editor, *, terminal=None, native_agy=False):
-    # WSL can report the shell as the foreground group leader even while its
-    # agent is reading. Require that editor in this pane's live foreground group.
-    processes = {}
-    children = {}
-    for line in _process_columns('-axo', 'pid=,ppid=,pgid=,tpgid=,tty=,stat=,comm=').splitlines():
-        parts = line.split(None, 6)
-        if len(parts) != 7:
-            continue
-        try:
-            pid, parent, group, foreground = map(int, parts[:4])
-        except ValueError:
-            continue
-        tty, state, command = parts[4:]
-        processes[pid] = (group, foreground, tty, state, Path(command).name.lower())
-        children.setdefault(parent, []).append(pid)
-    if pane_pid not in processes:
-        return
-    _, foreground, tty, _, _ = processes[pane_pid]
-    if foreground <= 0 or tty == '?' or (terminal is not None and tty != terminal):
-        return
-    pending = children.get(pane_pid, [])[:]
-    seen = {pane_pid}
-    while pending:
-        pid = pending.pop()
-        if pid in seen:
-            continue
-        seen.add(pid)
-        pending.extend(children.get(pid, ()))
-        group, active, child_tty, state, executable = processes[pid]
-        if group != foreground or active != foreground or child_tty != tty or state[0] in 'TtXZ':
-            continue
+    for pid, tty, executable in _core.foreground_group_candidates(pane_pid, terminal=terminal):
         # Steer requires native Antigravity. Classify each candidate using
         # proc_pidpath on macOS or /proc/<pid>/exe on Linux and WSL.
-        is_editor = (_native_agy(_image_for_match(pid, _process_executable(pid)), executable) if native_agy else
+        is_editor = (_native_agy(_core.image_for_match(pid, _process_executable(pid)), executable) if native_agy else
                      _editor_process(editor, pid, executable))
-        if is_editor and _editor_has_terminal_input(pid, tty):
+        if is_editor and _core.editor_has_terminal_input(pid, tty):
             yield pid
 
 
@@ -807,7 +685,7 @@ def wrapped_claude_foreground(identity):
         return None
     if (not stat.S_ISCHR(tty.st_mode) or shell['tty'] != child['tty']
             or shell['tty'] != (tty.st_rdev & 0xffffffff)
-            or not _editor_has_terminal_input(child_pid, pane_tty.removeprefix('/dev/'))):
+            or not _core.editor_has_terminal_input(child_pid, pane_tty.removeprefix('/dev/'))):
         return None
 
     parent = child['ppid']
@@ -1027,18 +905,14 @@ def _frame(fields, lines, pane, *, steer=False, pane_width=0, agy_completion=Fal
     return parser.parse(fields, lines, pane)
 
 
-def _codex_status(pattern, row, line):
-    """Codex draws the elapsed time dim. An answer that quotes such a row does not."""
-    match = pattern.fullmatch(row)
-    return match if match and (CODEX_DIM_CLOCK.search(line)
-                               or '\x1b' not in line and match['label'] in ('Working', 'Compacting context')) else None
+_codex_status = _core.codex_status
 
 
 def _codex_running(rows, lines, *, steer=False):
     # Native queues and a wrapped error can separate the status row from the
     # editor. Steer keeps its stricter, adjacent proof below.
     if not steer:
-        return any(_codex_status(CODEX_STATUS_ROW, row.rstrip(), line) for row, line in zip(rows, lines))
+        return _core.codex_status_running(rows, lines)
     # A proved queue separates the clock from the editor. Direct Steer
     # remains blocked by the queue header in frame_fields.
     if _codex_queued_prompt(rows):

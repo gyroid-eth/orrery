@@ -7,7 +7,7 @@ import time
 
 from aiohttp import ClientError
 
-from session_actions import (EGO_FIELDS, INSTANCE, MAIL_INSTANCE, PERSONAL_BROWSERS, REF, Refused, ego_selection, exitable,
+from session_actions import (EGO_FIELDS, INSTANCE, MAIL_INSTANCE, PERSONAL_BROWSERS, REF, STOP_NOW, Refused, ego_selection, exitable,
                              resume_control, setting, start, valid_action)
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,95}\Z")
@@ -44,6 +44,10 @@ def valid(payload):
     if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort", "switch"):
         return False
     fields = {"action", "ticket"} | ({"value"} if action not in {"exit", "resume"} else set())
+    if action == "exit" and payload.get("after_turn") is True:
+        fields.add("after_turn")
+        if payload.get("stop_now") in STOP_NOW:
+            fields.add("stop_now")
     try:
         _, ego = _selection(payload)
         if action == "browser_mode":
@@ -65,7 +69,7 @@ class MobileSessions:
         self.generation += 1
         self.tickets.clear()
 
-    async def request(self, payload, scope, *, managed_send=False, permission_batch=False):
+    async def request(self, payload, scope, *, managed_send=False, permission_batch=False, exit_after_turn=False):
         generation = self.generation
         owner, _reader = scope
         saved = self.saved_generation(owner) if managed_send and self.saved_generation else None
@@ -110,10 +114,11 @@ class MobileSessions:
                         return dict(ok=False, error="Could not read My Browser settings")
             outcome = await self.actions.run(row["name"], action, value,
                                              ref=ref, original=row, authorized=authorized,
+                                             after_turn=payload.get("after_turn") is True, stop_now=payload.get("stop_now"),
                                              **({"ego": ego} if ego else {}),
                                              **({"personal_browser": browser} if browser else {}))
             return {key:value for key,value in outcome.items()
-                    if key in {"ok", "result", "error", "warning", "stopped", "value", "pending", "kept", "total", "changes", "whole", "seen", "count_only"}}
+                    if key in {"ok", "result", "error", "warning", "stopped", "value", "pending", "kept", "total", "changes", "whole", "seen", "count_only", "stop_now", "interrupted"}}
 
         ref = {key:payload[key] for key in REF if key in payload}
         try:
@@ -155,4 +160,9 @@ class MobileSessions:
                      managed_launch=row.get("permission_managed_launch") is True, **resume)
         if permission_batch and row.get("permission_batch") is True and all(control["action"] for control in controls.values()):
             reply["permission_batch"] = True
+        if exit_after_turn and can_exit:
+            # What one more Exit does: ask for the end of the turn, or stop what is there now.
+            asks = row.get("act_state") in ("ask", "question")
+            reply["exit_after_turn"] = ("available" if row.get("exit_after_turn") is not True else
+                                        "booked" if row.get("exit_stop_now") is not True else "waiting" if asks else "working")
         return reply
