@@ -2,6 +2,8 @@
 // yt is the YouTube id, or {ja, en}. A version without an id stays off the public page. This is the only place with ids.
 // m names the short loop m/<m>.mp4, its still m/<m>.jpg and the round button m/<m>_dot.jpg.
 export const VIDEOS=[
+ {ja:'どの\u00a0AI\u00a0に、電話する？',en:'Which AI will you call?',dja:'ローカルにも、フロンティアにも。2026 年 12 月、90 秒',den:'A local AI or a frontier AI. December 2026, 90 s, in Japanese',col:'#ff9a6b',
+  wide:{m:'orbit',yt:'v4hkRsytTf0'},tall:{m:'orbittall',yt:'h725yOVGUv8'}},
  {ja:'科学者 50 人の声と、話そう。',en:'Talk with the voices of 50 scientists.',dja:'2026 年 12 月、1 分 51 秒',den:'December 2026, 1 min 51 s, in Japanese',col:'#f2b65a',
   wide:{m:'wide',yt:'3cbUb0OyZQ8'},tall:{m:'tall',yt:'JnF6hwHhuUg'}},
  {ja:'90 秒でわかる ORRERY',en:'ORRERY in 90 seconds',dja:'2026 年 12 月 16 日、90 秒',den:'16 December 2026, 90 s, in Japanese',col:'#8f9df0',
