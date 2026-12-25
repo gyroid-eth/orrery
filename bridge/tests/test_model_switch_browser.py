@@ -64,6 +64,20 @@ def test_message_sent_during_a_reply_switches_once_when_it_ends(page):
     assert js("S.length===2&&S[1].message==='After that'&&promptInput.value===''")
 
 
+@pytest.mark.parametrize("switching", [False, True], ids=["reply-not-over", "switching"])
+def test_files_alone_do_not_go_to_the_model_being_left(page, switching):
+    js, wait = page
+    js("window.SENT=[];sendPreparedPrompt=async targets=>{SENT.push(targets.length);return []};act('%s');pick()"
+       % ("wait" if switching else "work"))
+    wait("said().startsWith('Next gpt-6.2-sol')")
+    if switching:
+        js("type('First');sendPrompt({fromSendButton:true});0")
+        wait("said().startsWith('Switching to gpt-6.2-sol')")
+    js("promptFiles.addPaths(['/fixture/notes.txt']);sendPrompt({fromSendButton:true});0")
+    assert js("toastEl.textContent") == "Files cannot go with a model switch. Send them after it."
+    assert js("[SENT.length,promptBusy,promptFiles.entries.length]") == [0, False, 1]
+
+
 def test_undo_returns_a_waiting_message_and_an_empty_send_continues(page):
     js, wait = page
     js("act('work');pick()")
