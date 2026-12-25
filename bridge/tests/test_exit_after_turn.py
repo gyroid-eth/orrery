@@ -387,5 +387,28 @@ def test_the_confirm_button_counts_what_it_stops_now(roster):
     wait("exitBodies.length===2&&peerSent.length===2&&!bulkActionBusy")
     assert js("[...exitBodies.map(([body])=>body),...peerSent].filter(body=>body.stop_now).length") == 3
 
+@pytest.mark.parametrize("reply", [
+    {"ok": True, "actions": ["exit-sent"], "interrupted": "working"},
+    BOOKED | {"stop_now": "working", "interrupted": "working"},  # Stopped, and Telemetry sends /exit a moment later.
+])
+def test_a_row_that_is_closing_asks_for_nothing_more(roster, reply):
+    js, wait, state = roster
+    held = ACTIVE | {"act_state": "work", "session_action_revision": START, "exit_after_turn": True, "exit_stop_now": True}
+    show(js, state, held, TOP)
+    assert js(LINE) == AGAIN
+    answer_exit(js, reply)
+    js(PRESS)
+    wait("exitBodies.length===1&&!rosterSelectMode")
+    assert js("exitBodies[0][0].stop_now") == "working"
+    assert js("toastEl.textContent") == "BULK EXIT · 1 accepted"
+    for state_shown in ("work", "ask", "question"):  # What the pane shows while it closes.
+        show(js, state, held | {"act_state": state_shown}, TOP)
+        text = js("tiles.get('CopperFixture').innerText")
+        assert "Exiting CopperFixture" in text and "Exit again" not in text and TEXT not in text
+    # It did not close: the row says again what another Exit does.
+    js("clearAgentExit('CopperFixture',pendingAgentExits.get('CopperFixture'))")
+    show(js, state, held, TOP)
+    assert js(LINE) == AGAIN
+
 
 # ruff: noqa: E731

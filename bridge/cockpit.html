@@ -9572,8 +9572,10 @@ function exitBooked(name,action,result){
     showToast(`${OrreryDemo.mask(name)} · ${EXIT_AFTER_TURN}${result.stop_now?' · Exit again to stop now':''}`);
   agentsPoll();
 }
+// A stopped turn is closing, even when Telemetry sends /exit a moment later.
+const exitWaits=result=>Boolean(result.booked&&!result.interrupted);
 function exitAccepted(name,action,result){
-  if(result.booked){exitBooked(name,action,result);return;}
+  if(exitWaits(result)){exitBooked(name,action,result);return;}
   exitOffers.delete(name);
   if(result.interrupted==='waiting')showToast(`${OrreryDemo.mask(name)} · Declined the request. Closing`);
   waitForAgentToLeaveRoster(name,action);
@@ -9753,7 +9755,7 @@ async function runBulkExit(){
         const result=await postBulkAgentAction('exit',
           {...sessionExitBody(name,action.original),...exitStopNow(action.original,true)},{Prefer:'respond-async'});
         exitAccepted(name,action,result);
-        if(result.booked)later+=1;else if(result.interrupted==='waiting')declined+=1;
+        if(exitWaits(result))later+=1;else if(result.interrupted==='waiting')declined+=1;
         accepted+=1;
       }catch(error){
         if(error.exitWaiting)error.message=exitWaiting(name,action,error.stopNow);
@@ -11328,7 +11330,7 @@ function tileFor(a){
 
 function paintTile(el,a){
   const action=pendingAgentAction(a.name);
-  const starting=pendingSpawnStatus.get(a.name),booked=exitNote(a);
+  const starting=pendingSpawnStatus.get(a.name),booked=action?'':exitNote(a);
   el.toggleAttribute('data-exiting',action==='Exiting');
   el.classList.toggle('working',a.running&&a.act_state==='work');
   el.classList.toggle('ask',a.running&&a.act_state==='ask');
