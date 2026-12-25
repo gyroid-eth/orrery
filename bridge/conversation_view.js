@@ -2653,8 +2653,9 @@
             target.host.classList.add('conversation-cell');const controls=target.controlHost||target.host;
             if(entry.control.parentElement!==controls)controls.insertBefore(entry.control,controls.firstChild);
           }
-          if(target.host===screen||!screen.classList.contains('split-pane-headers'))toggle.after(entry.expandControl);
-          else entry.control.after(entry.expandControl);
+          // Re-inserting a focused button drops its focus on every roster update.
+          const before=target.host===screen||!screen.classList.contains('split-pane-headers')?toggle:entry.control;
+          if(before.nextSibling!==entry.expandControl)before.after(entry.expandControl);
           entry.view.relocate(target.host,{visible:true,focus:name===selected,noticeAnchor:target.host===screen||!screen.classList.contains('split-pane-headers')?toggle:entry.control});entry.host=target.host;entry.visible=true;
           if(entry.initialViewPending){
             entry.initialViewPending=false;
