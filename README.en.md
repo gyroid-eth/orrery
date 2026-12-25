@@ -86,7 +86,7 @@ Click any image to open it full size.
     </td>
     <td width="50%" valign="top">
       <a href="docs/images/guides/switch-model.en.gif"><img src="docs/images/guides/switch-model.en.gif" alt="Choose another provider from the model name above the conversation, check the Next line above the composer and send; the new model’s reply continues below the earlier conversation"></a><br>
-      <strong>10. Switch models &amp; providers mid-conversation</strong> — Keep the agent’s name, Mail, and folder, and continue with another provider’s model or a local LLM. You see how many messages go along before you send (<a href="docs/en/switch-model.md">guide</a>).
+      <strong>10. Switch models &amp; providers mid-conversation</strong> — Keep the context, name, Mail, and folder, and continue with another provider’s model or a local LLM. You see how many messages go along before you send (<a href="docs/en/switch-model.md">guide</a>).
     </td>
   </tr>
 </table>

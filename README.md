@@ -86,7 +86,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
     </td>
     <td width="50%" valign="top">
       <a href="docs/images/guides/switch-model.gif"><img src="docs/images/guides/switch-model.gif" alt="会話の上のモデル名から別のプロバイダーを選び、入力欄の上の Next の予告を確かめて送ると、前の会話の下に新しいモデルの返事が続く"></a><br>
-      <strong>10. 会話の途中でモデル・プロバイダーを切り替え</strong> — 名前・Mail・作業フォルダーを保ったまま、別の会社の AI や Local LLM に続きを頼めます。渡るやり取りの件数は、送る前に分かります（<a href="docs/switch-model.md">使い方</a>）。
+      <strong>10. 会話の途中でモデル・プロバイダーを切り替え</strong> — コンテキスト・名前・Mail・作業フォルダーを保ったまま、別の会社の AI や Local LLM に続きを頼めます。渡るやり取りの件数は、送る前に分かります（<a href="docs/switch-model.md">使い方</a>）。
     </td>
   </tr>
 </table>
