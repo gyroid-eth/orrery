@@ -440,3 +440,61 @@ def test_document_media_route_validates_and_streams_native_files(vault, extensio
                 assert (image['kind'], image['mime'], image['width'], image['height']) == ('image', 'image/png', 20, 30)
 
     asyncio.run(check())
+
+
+def test_mobile_clicked_pdf_streams_up_to_16mib_and_checks_binding(tmp_path):
+    from conversation_preview import MAX_PDF
+
+    pdf = tmp_path / 'report-2p.pdf'
+    body = b'%PDF-1.4\n%\xe2\xe3\xcf\xd3\n'
+    pdf.write_bytes(body + b'0' * (2_215_357 - len(body) - 7) + b'\n%%EOF\n')
+
+    small_bin = tmp_path / 'small-bin.pdf'
+    small_bin.write_bytes(b'%PDF-1.4\n%\xe2\xe3\xcf\xd3\n%%EOF\n')
+
+    too_big = tmp_path / 'huge.pdf'
+    too_big.write_bytes(b'%PDF-1.4\n' + b'0' * (MAX_PDF - 8))
+
+    video = tmp_path / 'clip.mp4'
+    video.write_bytes(b'\x00\x00\x00\x18ftypmp42' + b'\x00' * 32)
+
+    alias = tmp_path / 'disguised.txt'
+    alias.symlink_to(pdf)
+
+    store, row, _ = setup(tmp_path, call('read_file', {'path': str(pdf)}))
+    other_row = dict(row, name='Beta', native_session_id='other-session')
+
+    result = clicked_path(str(pdf), store, row=row, mobile=True)
+    assert result['kind'] == 'pdf' and result['mime'] == 'application/pdf' and result['label'] == 'report-2p.pdf'
+    grant = store.open_phone_media(result['media'], row)
+    assert grant.path == pdf.resolve()
+    with pytest.raises(PreviewUnavailable, match='reference_expired'):
+        store.open_phone_media(result['media'], other_row)
+
+    assert clicked_path(str(small_bin), store, row=row, mobile=True)['kind'] == 'pdf'
+    assert clicked_path(str(video), store, row=row, mobile=True)['kind'] == 'video'
+
+    with pytest.raises(PreviewUnavailable, match='preview_too_large'):
+        clicked_path(str(too_big), store, row=row, mobile=True)
+    with pytest.raises(PreviewUnavailable, match='preview_type_denied'):
+        clicked_path(str(alias), store, row=row, mobile=True)
+
+
+def test_mobile_show_files_pdf_chip_streams_and_checks_binding(tmp_path):
+    from conversation_preview import MAX_PDF
+    pdf = tmp_path / 'shown.pdf'
+    pdf.write_bytes(b'%PDF-1.4\n%\xe2\xe3\xcf\xd3\n' + b'x' * 600_000 + b'\n%%EOF\n')
+    store, row, event = setup(tmp_path, call('mcp__orrery_mail__show_files', {'paths': [str(pdf)]}))
+    ref = event['references'][0]['id']
+    result = store.read(ref, row, mobile=True)
+    assert result['kind'] == 'pdf' and result['mime'] == 'application/pdf' and result['label'] == 'shown.pdf'
+    assert store.open_phone_media(result['media'], row).path == pdf.resolve()
+    other_row = dict(row, name='Other')
+    with pytest.raises(PreviewUnavailable, match='reference_expired'):
+        store.open_phone_media(result['media'], other_row)
+    with pytest.raises(PreviewUnavailable, match='preview_type_denied'):
+        store.read(ref, row, mobile=True, thumbnail=True)
+
+    pdf.write_bytes(b'%PDF-1.4\n' + b'0' * (MAX_PDF - 8))
+    with pytest.raises(PreviewUnavailable, match='preview_too_large'):
+        store.read(ref, row, mobile=True)

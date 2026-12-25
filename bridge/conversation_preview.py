@@ -54,6 +54,8 @@ MAX_GIF_DECODE_PIXELS=256_000_000
 VIDEO_EXT={ext for ext,mime in MEDIA_MIME.items() if mime.startswith('video/')}
 READER_MEDIA=IMAGE_EXT | VIDEO_EXT
 MAX_VIDEO=512*1024*1024
+# Matches the 16 MiB peer-relay response limit and bounds phone memory/data.
+MAX_PDF=16*1024*1024
 # The phone relay independently checks these bounds on the PNG it publishes.
 MOBILE_IMAGE_BYTES=4*1024*1024
 MOBILE_IMAGE_PIXELS=8_000_000
@@ -84,6 +86,12 @@ def clicked_path(value, store=None, *, row=None, mobile=False):
     """Explicit local path click, independent of record grants."""
     original,path=resolve_clicked_path(value)
     try:
+        if mobile and store is not None and row is not None and path.suffix.lower() in MEDIA_MIME:
+            if original.suffix.lower()!=path.suffix.lower() and original.suffix.lower() not in MEDIA_MIME:
+                raise PreviewUnavailable('preview_type_denied')
+            result=store.grant_media(path,origin=PhonePathOrigin(binding(row),path,None))
+            if original.resolve(strict=True)!=path:raise PreviewUnavailable('preview_changed')
+            return result
         result=(store or ReferenceStore()).read_file(path,mobile=mobile)
         if original.resolve(strict=True)!=path:raise PreviewUnavailable('preview_changed')
         result.pop('notice',None)
@@ -368,16 +376,16 @@ def resize_to_pixels(image, limit):
 
 @dataclass(frozen=True)
 class PhonePathOrigin:
-    """An explicit click has no transcript record. Recheck its binding and vault."""
+    """An explicit click has no transcript record. Recheck its binding and optional vault."""
     owner: tuple
     path: Path
-    vault: Path
+    vault: Path | None = None
 
     def verify(self,row):
         if row is None or binding(row)!=self.owner:
             raise PreviewUnavailable('reference_expired')
         with open_file(self.path):
-            if document_scope(self.path)[1]!=self.vault:
+            if self.vault is not None and document_scope(self.path)[1]!=self.vault:
                 raise PreviewUnavailable('reference_expired')
 
 
@@ -473,7 +481,7 @@ class ReferenceStore:
         # delivery calls grant their raster images, as before.
         if not allowed and is_image:allowed=shown or any(path.is_relative_to(root) for root in self.image_roots)
         if not allowed:raise PreviewUnavailable('preview_path_denied')
-        allowed_types=TEXT_EXT | (MEDIA_EXT if document_media else VIDEO_EXT)
+        allowed_types=TEXT_EXT | (MEDIA_EXT if document_media else VIDEO_EXT | ({'.pdf'} if show_files else set()))
         if not is_image and path.suffix.lower() not in allowed_types and path.name not in {'Makefile','Dockerfile','LICENSE'}:
             raise PreviewUnavailable('preview_type_denied')
         return path
@@ -639,6 +647,8 @@ class ReferenceStore:
     def grant_media(self,path,*,origin=None):
         suffix=path.suffix.lower()
         with open_file(path) as (fd,info):
+            if suffix=='.pdf' and origin is not None and info.st_size>MAX_PDF:
+                raise PreviewUnavailable('preview_too_large')
             if suffix in VIDEO_EXT and info.st_size>MAX_VIDEO:
                 raise PreviewUnavailable('preview_too_large')
             if not media_header_matches(suffix,os.pread(fd,64,0)):
@@ -1028,7 +1038,7 @@ class ReferenceStore:
                     path=self.policy(value,document_cwd,**options)
                     if str(path)!=entry['key'][-1]:raise PreviewUnavailable('reference_expired')
                     if html and path.suffix.lower()!='.html':raise PreviewUnavailable('preview_type_denied')
-                    if path.suffix.lower() in VIDEO_EXT:
+                    if path.suffix.lower() in VIDEO_EXT or (mobile and path.suffix.lower()=='.pdf'):
                         result=self.read_video(path,entry,mobile,thumbnail)
                     elif html and reveal:
                         with open_file(path):pass
