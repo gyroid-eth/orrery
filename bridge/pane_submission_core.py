@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import time
 from dataclasses import dataclass, replace
 from functools import partial
@@ -38,6 +39,11 @@ EDITOR_EXECUTABLES = {
     'dsh': {'dsh'},
     'hermes': {'hermes'},
 }
+# Codex puts free text here: "Working", a reasoning heading, "Reconnecting... 3/5",
+# an MCP server list. Only the elapsed time and the interrupt hint are fixed.
+CODEX_STATUS_ROW = re.compile(
+    r'^[•◦] (?P<label>\S.{0,159}?) \((?:\d+h )?(?:\d+m )?\d+s • esc to interrupt(?:\)(?: · .*)?)?…?$')
+CODEX_DIM_CLOCK = re.compile(r'\x1b\[(?:\d+;)*2m\((?:\d+h )?(?:\d+m )?\d+s • ')
 PROMPT = re.compile(r'^(\s*(?:(?:[⌸│☤]|[\w.-]+)\s+)?)([❯›»>⌘☤])(?:[ \u00a0]+|$)(.*)')
 BORDER = re.compile(r'^[╭╰]?[─━]{8,}[╮╯]?$')
 CLAUDE_NAMED_BORDER = re.compile(r'^[─━]{8,}[ \t]+\S(?:.*\S)?[ \t]+[─━]+$')
@@ -1278,3 +1284,151 @@ class DraftReceipt:
                     and not view.draft.lstrip().startswith(('/', '!', '$'))
                     and not (d['notice'] and view.codex_queue_hint)
                     and view.allows_paste(view.draft, operator=not d['notice']))
+
+
+def codex_status(pattern, row, line):
+    """Codex draws the elapsed time dim. An answer that quotes such a row does not."""
+    match = pattern.fullmatch(row)
+    return match if match and (CODEX_DIM_CLOCK.search(line)
+                               or '\x1b' not in line and match['label'] in ('Working', 'Compacting context')) else None
+
+
+def codex_status_running(rows, lines):
+    return any(codex_status(CODEX_STATUS_ROW, row.rstrip(), line) for row, line in zip(rows, lines))
+
+
+def process_columns(*args):
+    import subprocess
+
+    try:
+        result = subprocess.run(['ps', *args], capture_output=True, text=True, errors='replace',
+                                timeout=.5, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return result.stdout
+
+
+def process_argv(pid):
+    import shlex
+
+    try:
+        if sys.platform == 'linux':
+            with open(f'/proc/{pid}/cmdline', 'rb') as source:
+                data = source.read(16384)
+            return [os.fsdecode(part) for part in data[:-1].split(b'\0')] if data.endswith(b'\0') else []
+        lexer = shlex.shlex(process_columns('-ww', '-p', str(pid), '-o', 'args='), posix=True)
+    except OSError:
+        return []
+    lexer.whitespace_split = True
+    lexer.commenters = ''
+    # Only the launcher and its entry point identify the pane editor. ps
+    # does not quote arbitrary prompt text at the end of the original argv.
+    prefix = []
+    try:
+        for _ in range(3):
+            value = next(lexer, None)
+            if value is None:
+                break
+            prefix.append(value)
+    except ValueError:
+        pass
+    return prefix
+
+
+def image_for_match(pid, path):
+    # Linux appends this marker to /proc/PID/exe. Don't trust a literal
+    # filename ending in it, or change the raw path used for revalidation.
+    if sys.platform == 'linux' and path.endswith(' (deleted)'):
+        try:
+            if os.stat(f'/proc/{pid}/exe').st_nlink == 0:
+                return path.removesuffix(' (deleted)')
+        except OSError:
+            pass
+    return path
+
+
+def editor_process(editor, pid, executable, *, claude_version_match):
+    if executable in EDITOR_EXECUTABLES[editor]:
+        return True
+    if editor == 'codex' and re.fullmatch(r'codex-(?:aarch64|x86_64)-[\w-]+', executable):
+        return True
+    if editor == 'agy' and sys.platform == 'linux':
+        try:
+            if image_for_match(pid, os.readlink(f'/proc/{pid}/exe')).endswith('/agy'):
+                return True
+        except OSError:
+            pass
+    node = executable in {'node', 'nodejs', 'mainthread', 'node-mainthread'}
+    python = re.fullmatch(r'python(?:\d+(?:\.\d+)*)?', executable)
+    claude_version = editor == 'claude' and re.fullmatch(r'\d+\.\d+\.\d+', executable)
+    if not (node or claude_version or editor == 'agy' or editor == 'hermes' and python):
+        return False
+    if claude_version:
+        return bool(claude_version_match(pid, executable))
+    argv = process_argv(pid)
+    if editor == 'agy':
+        if argv and argv[0].endswith('/agy'):
+            return True
+        if not node:
+            return False
+    if len(argv) < 2:
+        return False
+    script = argv[1]
+    if python:
+        return (argv[1:3] == ['-m', 'hermes_cli.main']
+                or script.endswith(('/bin/hermes', '/hermes_cli/main.py')))
+    return script.endswith({
+        'agy': ('/node_modules/@google/gemini-cli/dist/index.js', '/bin/gemini'),
+        'claude': ('/node_modules/@anthropic-ai/claude-code/cli.js', '/bin/claude'),
+        'codex': ('/node_modules/@openai/codex/bin/codex.js', '/bin/codex'),
+        'dsh': ('/node_modules/@deepseek-ai/dsh/lib/bin.js', '/bin/dsh'),
+        'hermes': (),
+    }[editor])
+
+
+def editor_has_terminal_input(pid, terminal):
+    if sys.platform != 'linux':
+        return True
+    # A background child of a noninteractive shell can share its group, but
+    # Bash normally redirects that child's stdin away from the pane.
+    try:
+        stdin = os.stat(f'/proc/{pid}/fd/0')
+        tty = os.stat('/dev/' + terminal)
+    except OSError:
+        return False
+    return stat.S_ISCHR(stdin.st_mode) and stdin.st_rdev == tty.st_rdev
+
+
+def foreground_group_candidates(pane_pid, *, terminal=None):
+    # WSL can report the shell as the foreground group leader even while its
+    # agent is reading. Require that editor in this pane's live foreground group.
+    processes = {}
+    children = {}
+    for line in process_columns('-axo', 'pid=,ppid=,pgid=,tpgid=,tty=,stat=,comm=').splitlines():
+        parts = line.split(None, 6)
+        if len(parts) != 7:
+            continue
+        try:
+            pid, parent, group, foreground = map(int, parts[:4])
+        except ValueError:
+            continue
+        tty, state, command = parts[4:]
+        processes[pid] = (group, foreground, tty, state, Path(command).name.lower())
+        children.setdefault(parent, []).append(pid)
+    if pane_pid not in processes:
+        return
+    _, foreground, tty, _, _ = processes[pane_pid]
+    if foreground <= 0 or tty == '?' or (terminal is not None and tty != terminal):
+        return
+    pending = children.get(pane_pid, [])[:]
+    seen = {pane_pid}
+    while pending:
+        pid = pending.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        pending.extend(children.get(pid, ()))
+        group, active, child_tty, state, executable = processes[pid]
+        if group != foreground or active != foreground or child_tty != tty or state[0] in 'TtXZ':
+            continue
+        yield pid, tty, executable

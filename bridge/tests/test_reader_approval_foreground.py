@@ -50,8 +50,9 @@ def foreground(monkeypatch, tmp_path):
         return None
 
     monkeypatch.setattr(submission, 'sys', SimpleNamespace(platform='darwin'))
-    monkeypatch.setattr(submission, '_process_columns', processes)
-    monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda *_: state.input)
+    monkeypatch.setattr(submission._core, 'sys', SimpleNamespace(platform='darwin'))
+    monkeypatch.setattr(submission._core, 'process_columns', processes)
+    monkeypatch.setattr(submission._core, 'editor_has_terminal_input', lambda *_: state.input)
     monkeypatch.setattr(mobile_input.OSObserver, 'process', process)
 
     async def command(args, *, limit=65536):

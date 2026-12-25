@@ -1518,8 +1518,8 @@ def wrapped_process_table(comm, shell='bash'):
 
 def install_wrapped_process(monkeypatch, *, confirmed, shell='bash'):
     table = wrapped_process_table('claude' if confirmed else 'sleep', shell)
-    monkeypatch.setattr(submission, '_process_columns', lambda *args: table)
-    monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda pid, tty: True)
+    monkeypatch.setattr(submission._core, 'process_columns', lambda *args: table)
+    monkeypatch.setattr(submission._core, 'editor_has_terminal_input', lambda pid, tty: True)
 
 
 def test_wrapped_shell_shell_mode_needs_a_confirmed_foreground_editor():
@@ -2659,10 +2659,10 @@ def test_wrapped_agy_steer_counts_only_the_native_editor(monkeypatch, platform):
                     executable=paths[pid], birth=f'birth-{pid}')
 
     monkeypatch.setattr(submission.sys, 'platform', platform)
-    monkeypatch.setattr(submission, '_process_columns', lambda *_: processes)
+    monkeypatch.setattr(submission._core, 'process_columns', lambda *_: processes)
     monkeypatch.setattr(submission, '_darwin_child_pids',
                         lambda pid: {root: [editor], editor: [helper], helper: []}[pid])
-    monkeypatch.setattr(submission, '_editor_has_terminal_input', lambda *_: True)
+    monkeypatch.setattr(submission._core, 'editor_has_terminal_input', lambda *_: True)
     monkeypatch.setattr(mobile_input.OSObserver, 'process', process)
     if platform == 'linux':
         monkeypatch.setattr(submission.os, 'readlink', lambda path: paths[int(path.split('/')[2])])
@@ -2736,7 +2736,7 @@ def _inject_darwin_proc_boundary(monkeypatch, procs, children):
     monkeypatch.setattr(mobile_input.sys, 'platform', 'darwin')
     monkeypatch.setattr(submission.sys, 'platform', 'darwin')
     monkeypatch.setattr(submission, '_darwin_child_pids', lambda pid: children.get(pid, []))
-    monkeypatch.setattr(submission, '_process_argv', lambda pid: procs[pid].get('argv', []))
+    monkeypatch.setattr(submission._core, 'process_argv', lambda pid: procs[pid].get('argv', []))
     return boot.decode()
 
 
