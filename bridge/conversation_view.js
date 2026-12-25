@@ -230,6 +230,9 @@
     listen(replyButton,'pointerdown',event=>{event.preventDefault();event.stopPropagation();});
     listen(replyButton,'click',event=>{
       event.stopPropagation();clearTimeout(jumpTimer);
+      // On a slow page the press can come before the frame that reads the end of the selection.
+      // A press that cleared the selection still quotes the passage read before it.
+      if(selectionFrame&&root.getSelection()?.isCollapsed===false){cancelAnimationFrame(selectionFrame);selection();}
       const selected=selectedPassage;
       if(selected)reference(selected.event,selected.text,'text',()=>root.getSelection()?.removeAllRanges());
     });

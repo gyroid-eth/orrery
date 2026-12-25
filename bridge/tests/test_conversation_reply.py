@@ -195,6 +195,20 @@ def test_selection_stages_without_sending_and_reply_uses_original_target(cockpit
     assert js("document.querySelector('.conversation-reply-reference').hidden")
 
 
+def test_a_press_before_the_next_frame_quotes_the_whole_selection(cockpit):
+    # A slow page delivers the end of a drag and the press together, with no frame in between.
+    js,wait,client=ready(cockpit)
+    select(js,client)
+    js("getSelection().extend(selectedReplyRange.startContainer,selectedReplyRange.startOffset+8)")
+    js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+    assert js('getSelection().toString()')==PASSAGE[:8]
+    assert js("!document.querySelector('.conversation-selection-reply').hidden")
+    js("""getSelection().extend(selectedReplyRange.endContainer,selectedReplyRange.endOffset);
+      document.querySelector('[data-event-id=quote] .conversation-text').dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+      document.querySelector('.conversation-selection-reply').click()""")
+    assert js("document.querySelector('.conversation-reply-quote').textContent")==PASSAGE
+
+
 @pytest.mark.parametrize('explicit', [False, True], ids=['switch-pane', 'address'])
 @pytest.mark.parametrize('program',['claude','codex','dsh','hermes','antigravity'])
 def test_message_quote_follows_the_destination(cockpit,explicit,program):
