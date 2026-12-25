@@ -2556,11 +2556,13 @@ mod tests {
         let first_id = "s00000000000000000000000000000001";
         let second_id = "s00000000000000000000000000000002";
         let mut first = request(first_id, "Approval pending?");
+        first["items"][0]["id"] = json!(first_id);
         first["sync"] = json!(json!({
             "key": {"origin_instance": "lab", "request_id": "hw-0123456789abcdef", "sender_id": 1},
             "revision": 1
         }).to_string());
         let mut second = request(second_id, "Second approval?");
+        second["items"][0]["id"] = json!(second_id);
         second["sync"] = json!(json!({
             "key": {"origin_instance": "lab", "request_id": "hw-fedcba9876543210", "sender_id": 1},
             "revision": 2
