@@ -349,4 +349,43 @@ def test_another_computers_agent_is_asked_the_same_way(roster):
     assert order() == {}
 
 
+
+def test_the_confirm_button_counts_what_it_stops_now(roster):
+    js, wait, state = roster
+    copper = ACTIVE | {"act_state": "work", "session_action_revision": START}
+    indigo = TOP | {"act_state": "work", "session_action_revision": START}
+    held = {"exit_after_turn": True, "exit_stop_now": True}
+    js("""
+      window.peerSent=[];
+      acquireRemoteTerminalSession=async()=>({mode:'mobile_input',epoch:'e'.repeat(32)});
+      remoteTabForParty=agent=>({key:remoteTabKeyOf(agent),machine:'machine-b',name:agent.name});
+      remoteTabKeyOf=agent=>agent.name+'@machine-b';
+      postPeerSession=async(machine,body)=>{
+        if(body.action==='view')return {can_exit:true,ticket:'t',exit_after_turn:'working'};
+        peerSent.push(body);return {ok:true,result:'exited',stopped:true};
+      };
+      window.pick=(names,peers)=>{
+        setRosterSelectMode(true);
+        for(const name of names)bulkSelectedAgents.add(name);
+        for(const name of peers)bulkSelectedPeers.set(name,{name,isLocal:false,running:true,act_state:'work'});
+        updateRosterBulkUI();rosterBulkExit.click();return rosterBulkExitLabel.textContent;
+      };
+    """)
+    answer_exit(js, {"ok": True, "actions": ["exit-sent"]})
+    show(js, state, copper, indigo)
+    # Nothing is stopped: the words stay as they were.
+    assert js("pick(['CopperFixture','IndigoFixture'],['FarFixture'])") == "Confirm Exit (3)"
+    js("setRosterSelectMode(false)")
+    # A turn, a request that waits for an answer, and another computer's agent.
+    show(js, state, copper | held, indigo | held | {"act_state": "ask"})
+    js("peerExits.set('FarFixture@machine-b',{booked:true,seen:'working',at:Date.now()})")
+    label = js("""(()=>{
+      const label=pick(['CopperFixture','IndigoFixture'],['FarFixture','OtherFixture']);
+      rosterBulkExit.click();return label;
+    })()""")
+    assert label == "Confirm Exit 4 · 3 stop now"
+    wait("exitBodies.length===2&&peerSent.length===2&&!bulkActionBusy")
+    assert js("[...exitBodies.map(([body])=>body),...peerSent].filter(body=>body.stop_now).length") == 3
+
+
 # ruff: noqa: E731

@@ -9366,19 +9366,22 @@ function bulkMessagePlan(){
 }
 function updateRosterBulkUI(){
   const count=bulkSelectedAgents.size+bulkSelectedPeers.size;
-  const exitCount=[...bulkSelectedAgents].filter(name=>{
-    const agent=currentAgentNamed(name);
-    return !pendingAgentAction(name)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent);
-  }).length+[...bulkSelectedPeers.values()].filter(agent=>isBulkPeerExitEligible(agent)).length;
+  const exits=[...bulkSelectedAgents].map(currentAgentNamed).filter(agent=>
+    agent&&!pendingAgentAction(agent.name)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent));
+  const peerExitRows=[...bulkSelectedPeers.values()].filter(agent=>isBulkPeerExitEligible(agent));
+  const exitCount=exits.length+peerExitRows.length;
+  // Counted by the functions that decide what each Exit sends.
+  const stops=exits.filter(agent=>exitStopNow(agent,true).stop_now).length+peerExitRows.filter(peerExitStop).length;
+  const confirmExit=stops?`Confirm Exit ${exitCount} · ${stops} stop now`:`Confirm Exit (${exitCount})`;
   const busy=Boolean(bulkActionBusy||permissionChangeBusy);
   const plan=bulkMessagePlan();
   setHidden(rosterBulkBar,count===0);
   setHidden(rosterSelectHint,count!==0);
   setText(rosterBulkCount,`${count} selected`);
   // Reserve the armed label's width before arming so the button cannot move.
-  rosterBulkExit.dataset.confirm=`Confirm Exit (${exitCount})`;
+  rosterBulkExit.dataset.confirm=confirmExit;
   setText(rosterBulkExitLabel,bulkActionBusy==='exit'?'Exiting…':
-    bulkActionArmed==='exit'?`Confirm Exit (${exitCount})`:'Exit');
+    bulkActionArmed==='exit'?confirmExit:'Exit');
   const rebootLabel=bulkActionBusy==='reboot'?'Rebooting…':
     bulkActionArmed==='reboot'?`Confirm Reboot (${count})`:'';
   setText(rosterBulkRebootLabel,bulkActionArmed==='reboot'?'Confirm':rebootLabel);
@@ -9677,6 +9680,7 @@ function postPeerSession(machine,body){
 /* Exiting a peer uses the same scoped, one-use session ticket as the phone:
    view first (can_exit), then exit with that ticket. The relay never receives
    a bare kill; the peer decides whether the session may be exited at all. */
+const peerExitStop=agent=>exitSeen(peerExitNote(remoteTabKeyOf(agent),agent.raw||agent));
 async function exitPeerAgent(agent){
   const tab=remoteTabForParty(agent);
   if(!tab.key||!tab.machine)throw new Error('The remote machine is unknown');
@@ -9687,7 +9691,7 @@ async function exitPeerAgent(agent){
   if(view.can_exit!==true||!view.ticket)
     throw new Error(view.error||'Exit is unavailable for this agent');
   // An older computer says nothing about the end of the turn, and is asked as before.
-  const after=view.exit_after_turn,seen=after&&exitSeen(peerExitNote(tab.key,agent.raw||agent));
+  const after=view.exit_after_turn,seen=after&&peerExitStop(agent);
   const result=await postPeerSession(tab.machine,{epoch:session.epoch,action:'exit',ticket:view.ticket,
     ...(after?{after_turn:true}:{}),...(seen&&(seen==='waiting'||after!=='available')?{stop_now:seen}:{})}).catch(error=>{
       if(!error.stopNow)throw error;
