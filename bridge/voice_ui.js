@@ -1762,7 +1762,7 @@
     const vocabulary=target.remote?remoteVocabulary(target.remote):composerVocabulary(name);
     if((promptBusy&&!session.talk)||pendingAgentAction(name)||readerApproval?.question(target)||
        !vocabulary.program||/^[!/$>]|[\x00-\x1f]/u.test(text)||inspectPrompt(text,vocabulary)){
-      if(session.lane)keepDraft(name,text);
+      recoverSpeech(session,{text});
       if(session.talk)fallback(session,'Use text for this turn');
       else show(session,'Use text for this turn');
       return;

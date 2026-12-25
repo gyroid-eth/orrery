@@ -557,6 +557,25 @@ def test_send_button_waiting_for_recognition_does_not_swap_and_send_another_draf
     """, "{}")
 
 
+def test_single_agent_converse_keeps_words_it_cannot_send():
+    run("single converse keeps words", """
+      global.pendingAgentAction=()=>'Restarting';
+      say();quiet();recognize('Do not lose me').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Do not lose me');
+      assert.equal(get('voiceDict')['aria-pressed'],'true');
+      front='SunnyEuler';enter();
+      assert.deepEqual([submitted,toasts.at(-1)],[[],'Not sent · Recipient changed']);
+    """, '{"oc-voice-follow-pane":"0"}')
+    run("single converse saves words when editor busy", """
+      promptInput.value='Existing';
+      global.pendingAgentAction=()=>'Restarting';
+      say();quiet();recognize('Do not lose me').forEach(emit);await settle(80);
+      assert.equal(promptInput.value,'Existing');
+      assert.deepEqual(history,['Do not lose me']);
+      assert.equal(toasts.at(-1),'Unsent speech saved · ↑ recalls it');
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
 def test_each_agent_gets_the_guidance_once():
     run("guidance", """
       const texts=[],send=sendPreparedPrompt;
