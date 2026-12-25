@@ -557,6 +557,7 @@ cockpit の folder で次を実行します。orrery-telemetry と cockpit が 1
 - 最後に、orrery-telemetry の版と cockpit の commit を表示します。
 - 次のどれかにあたると、理由を表示して何も変えずに止まります。commit していない変更がある、更新で上書きされる未追跡のファイルがある、fast-forward できない、remote に届かない。
 - orrery-telemetry の `install.sh` が失敗したときは、cockpit は更新しません。
+- 別のコンピューターと同じ版にするときは、`./scripts/update.sh --telemetry-commit <commit> --cockpit-commit <commit>` と、2 つを一緒に指定します。commit は、負荷の一覧の `Different version` に mouse を乗せると出る 7 桁の番号で構いません。同じ番号で始まる commit が 2 つあるときは、何も変えずに止まるので、桁を増やしてください。今のブランチの取得元にあり、今の版より古くない commit だけを受け取ります。そうでなければ、何も変えずに止まります。
 - `./scripts/update.sh --dry-run` は、何をするかを表示するだけで、何も変えません。新規導入は最初から **instance scope**（新しい方式）で始まります。既存の **project scope**（古い方式）環境では `agentstack-scope-migrate plan` による事前検査を表示します（読むだけで、切り替えは行いません）。切り替える場合は [`agentstack-cutover`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を使います。`AGENTSTACK_MAIL_DB` が shell にあれば `--mail-db` として渡します。
 - `bridge/requirements.txt` が変わっていれば、次に起動したときに `start-cockpit.sh` が package を入れ直します。
 - dashboard が応答しないときは、`~/.agentstack/bin/agentstack-doctor` で状態を見て、`~/.agentstack/dashboard/agentctl.sh start` で起動します。

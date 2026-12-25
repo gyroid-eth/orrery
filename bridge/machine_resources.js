@@ -153,6 +153,19 @@
     status.toggleAttribute('data-error', error);
   }
 
+  const programs = [['telemetry', 'Telemetry'], ['cockpit', 'Cockpit']];
+
+  // Both machines' versions when one differs, or '' when they match or cannot be compared.
+  function differentVersions(machine) {
+    const local = machines.get('');
+    const here = local?.snapshot?.commits;
+    const there = machine.snapshot?.commits;
+    if (!programs.some(([key]) => here?.[key] && there?.[key] && here[key] !== there[key])) return '';
+    return [local, machine].map(({name, snapshot: {commits}}) => [OrreryDemo.mask(name),
+      ...programs.filter(([key]) => commits[key]).map(([key, label]) => `${label} ${String(commits[key]).slice(0, 7)}`),
+    ].join(' · ')).join('\n');
+  }
+
   function renderMachine(machine) {
     const {snapshot} = machine;
     const name = esc(OrreryDemo.mask(machine.name));
@@ -160,6 +173,8 @@
     const reasons = snapshot?.saturation_reasons || [];
     const note = reasons.length ? `<span data-saturated title="${esc(reasons.join(', '))}">Saturated</span>` :
       !snapshot ? `<span>${snapshot === null ? 'Unavailable' : 'Reading…'}</span>` : '';
+    const versions = differentVersions(machine);
+    const version = versions ? `<span title="${esc(versions)}">Different version</span>` : '';
     let content = '';
     if (snapshot) {
       const {pressure: p} = snapshot;
@@ -182,7 +197,7 @@
         '<p class="machine-resources-note">No agent browsers</p>');
     }
     return `<section class="machine-resources-machine tone-${machine.tone}" data-resource-machine="${esc(machine.key)}"${color}>
-      <h2><strong title="${name}">${name}</strong>${note}</h2>${content}</section>`;
+      <h2><strong title="${name}">${name}</strong>${version}${note}</h2>${content}</section>`;
   }
 
   function renderPopover() {

@@ -950,7 +950,9 @@ def _record_when_listening(app):
         bridge = app.get(STICKER_BRIDGE_KEY)
         if bridge is not None:
             bridge.remove_stale_descriptor()
-        cockpit_service.write_service_record()
+        # Without a .git of its own, Git answers for a checkout around this folder.
+        own = (REPO_ROOT / ".git").exists()
+        cockpit_service.write_service_record(commit=BACKEND_COMMIT if own else "")
 
     return announce
 
