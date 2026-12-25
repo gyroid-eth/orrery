@@ -742,6 +742,8 @@
     session.unsettled=false;
     session.speechPlace=null;
     session.sounds=0;
+    // Not an answer from before the latest words.
+    if(session.back?.asked)session.back.heard=session.back.asked=false;
     const held=takeHeld(session);
     if(!held)return;
     if(held.place!==draftPlace())showToast('Not sent · Recipient changed',true);
@@ -1185,16 +1187,29 @@
     const agent=currentAgentNamed(name);
     return agent?.mail_instance_id&&agent.mail_agent_id?agent.mail_instance_id+':'+agent.mail_agent_id:null;
   };
+  // Longer than GRACE in voice_gateway.py: 20 ms frames.
+  const SPEECH_END_FRAMES=80;
   // Runs before every microphone frame. Words said meanwhile stay in the editor.
-  function comeBack(session){
+  function comeBack(session,pcm){
     const back=session.back;
-    if(!back||session.talk||session.paused||keepsView(back.name)||pendingAgentAction(back.name)||session.held||session.finish&&session.unsettled)return;
+    if(!back||!pcm||session.talk)return;
+    if(new Uint8Array(pcm)[0])Object.assign(back,{heard:true,asked:false,quiet:0});
+    else back.quiet=(back.quiet||0)+1;
+    if(session.paused||keepsView(back.name)||pendingAgentAction(back.name)||session.held)return;
     // The roster can name the old model for a moment. A change that failed leaves Dictation on.
     back.until??=performance.now()+15000;
     const id=mailIdentity(back.name),at=activeSession(),target=selected(true);
-    if(performance.now()>back.until||id&&id!==back.id||at&&at!==back.name){session.back=null;return;}
     // Without the earphones it was heard in, the next reply would come out of the speakers.
-    if(!id||target?.session!==back.name||!recipient(target)||back.earphones&&!session.earphones)return;
+    const ready=id&&target?.session===back.name&&recipient(target)&&!(back.earphones&&!session.earphones);
+    if(id&&id!==back.id||at&&at!==back.name||!ready&&performance.now()>back.until){session.back=null;return;}
+    if(!ready)return;
+    if(back.heard){
+      // Changing the mode drops speech that is still being recognized. After a pause
+      // that ends it anyway, ask the gateway to tell when its words are in the editor.
+      if(back.quiet<SPEECH_END_FRAMES||back.asked)return;
+      back.asked=true;
+      if(session.finish){session.ws.send('finish');return;}
+    }
     mode(session,target);
     session.back=back;
   }
@@ -2135,7 +2150,7 @@
       };
       node.port.onmessage=({data})=>{
         if(!session.ready||ws.readyState!==WebSocket.OPEN)return;
-        comeBack(session);
+        comeBack(session,data.pcm);
         if(!valid(session))return;
         // A final summary may arrive after the playback generation has ended.
         if(data.peak!==undefined){

@@ -30,6 +30,9 @@ for entry in log:
         turns.mark = int(entry[5:])
     elif entry in ("playback", "barge_in", "playback_end"):
         turns.reset()
+    elif entry == "finish":
+        turns.finish()
+        advance()
 print(json.dumps(events))
 """
 
@@ -132,8 +135,8 @@ const frames=(n,voiced)=>{for(let i=0;i<n;i++){
 const say=(n=30)=>frames(n,1),quiet=(n=80)=>frames(n,0);
 let from=0;
 const recognize=(...texts)=>{
-  const log=ws.sent.slice(from).filter(s=>typeof s==='number'||/^(mark:|playback|barge_in)/.test(s));
-  const prior=ws.sent.slice(0,from).filter(s=>typeof s!=='number'&&/^(mark:|playback|barge_in)/.test(s));
+  const log=ws.sent.slice(from).filter(s=>typeof s==='number'||/^(mark:|playback|barge_in|finish$)/.test(s));
+  const prior=ws.sent.slice(0,from).filter(s=>typeof s!=='number'&&/^(mark:|playback|barge_in|finish$)/.test(s));
   from=ws.sent.length;
   const run=spawnSync(python,['-c',gateway],{input:JSON.stringify([[...prior,...log],texts]),encoding:'utf8'});
   assert.equal(run.status,0,run.stderr);
@@ -695,6 +698,35 @@ def test_a_call_waits_for_the_earphones_and_the_end_of_a_pause(before, meanwhile
       %s;open({});assert.ok(!talking());
       %s;quiet();assert.ok(talking());
     """ % (before, meanwhile, after), '{"oc-voice-follow-pane":"0"}')
+
+
+def test_words_said_in_dictation_during_a_change_do_not_end_the_call():
+    run("words after the call fell back", SWITCH + """
+      start();await speak('First.');assert.ok(!talking());
+      say();close();
+      open({program:'codex'});
+      // Still speaking when the change is over, with a pause for breath: nothing is cut off or sent.
+      const asked=()=>ws.sent.filter(x=>x==='finish').length,before=asked();
+      say();quiet(60);say(20);assert.equal(asked(),before);
+      emit({generation:generation(),finished:true});quiet(5);  // The answer about the earlier words.
+      assert.ok(!talking());
+      quiet();quiet();assert.ok(!talking());  // The recognizer has not answered yet.
+      recognize('Second.','Third.','Fourth.').forEach(emit);await settle();quiet(3);
+      assert.ok(talking());
+      assert.deepEqual([delivered,promptInput.value],[[],'First.Second.Third.Fourth.']);
+      emit({tts:'ready',epoch:generation()});await speak('After.');
+      assert.deepEqual(delivered,[['i1','codex','After.']]);
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_dictation_chosen_after_speaking_during_a_change_stays():
+    run("dictation stays", SWITCH + """
+      start();await speak('First.');say();quiet();click('Dict');
+      recognize('Second.').forEach(emit);await settle();open({});
+      for(let i=0;i<4;i++){quiet();recognize().forEach(emit);await settle();}
+      assert.ok(!talking());
+      assert.deepEqual(delivered,[]);
+    """, '{"oc-voice-follow-pane":"0"}')
 
 
 def test_a_second_model_change_soon_after_the_first_has_its_own_time():
