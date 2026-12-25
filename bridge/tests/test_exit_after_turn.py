@@ -9,6 +9,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
+from mobile_session import MobileSessions, valid
 from session_actions import ACTIONS_KEY, SessionActions, desktop_exit
 from tests.test_exit_mail_identity import identity, row
 from tests.test_roster_bulk_reboot import ACTIVE, TOP, roster  # noqa: F401
@@ -96,6 +97,50 @@ def test_what_the_screen_said_reaches_telemetry_and_its_answer_comes_back(seen):
         assert "stop_now" not in writes[0][1] and "after_turn" not in writes[0][1]
         actions, writes, _ = service({"ok": True})
         assert not (await press(actions, {**identity(), "stop_now": True}, Prefer="respond-async"))["ok"] and not writes
+    asyncio.run(run())
+
+
+SCOPE = ("owner@example.test", "a" * 32)
+
+
+@pytest.mark.parametrize(("changes", "said"), [
+    ({}, "available"), ({"exit_after_turn": True}, "booked"),
+    ({"exit_after_turn": True, "exit_stop_now": True, "act_state": "work"}, "working"),
+    ({"exit_after_turn": True, "exit_stop_now": True, "act_state": "ask"}, "waiting"),
+])
+def test_a_phone_or_another_computer_asks_and_is_told_the_same(changes, said):
+    async def run():
+        actions, writes, _ = service(BOOKED | {"stop_now": "working"}, **changes)
+        phone = MobileSessions(actions, lambda: True)
+        view = await phone.request({"action": "view", "name": "FixtureAgent"}, SCOPE, exit_after_turn=True)
+        assert view["exit_after_turn"] == said
+        order = {"action": "exit", "ticket": view["ticket"], "after_turn": True, "stop_now": "working"}
+        assert valid(order) and not valid({**order, "stop_now": "x"}) and not valid({**order, "after_turn": 1})
+        reply = await phone.request(order, SCOPE, exit_after_turn=True)
+        assert reply == {"ok": True, "result": "booked", "stopped": False, "stop_now": "working"}
+        assert writes[0][1]["after_turn"] is True and writes[0][1]["stop_now"] == "working"
+        # Reboot from another computer, and older versions, send neither and wait for the stop.
+        actions, writes, _ = service({"ok": True})
+        phone = MobileSessions(actions, lambda: True)
+        view = await phone.request({"action": "view", "name": "FixtureAgent"}, SCOPE)
+        assert "exit_after_turn" not in view
+        reply = await phone.request({"action": "exit", "ticket": view["ticket"]}, SCOPE)
+        assert reply == {"ok": True, "result": "exited", "stopped": True} and "after_turn" not in writes[0][1]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("reply, wire", [
+    ({"ok": True, "interrupted": "waiting"}, {"ok": True, "result": "exited", "stopped": True, "interrupted": "waiting"}),
+    ({"ok": False, "error": "It asks", "error_code": "exit_waiting", "stop_now": "waiting"},
+     {"ok": False, "error": "It asks", "stopped": False, "stop_now": "waiting"}),
+])
+def test_a_phone_hears_what_was_stopped_and_what_can_be(reply, wire):
+    async def run():
+        actions, _, _ = service(reply)
+        phone = MobileSessions(actions, lambda: True)
+        view = await phone.request({"action": "view", "name": "FixtureAgent"}, SCOPE, exit_after_turn=True)
+        order = {"action": "exit", "ticket": view["ticket"], "after_turn": True, "stop_now": "waiting"}
+        assert await phone.request(order, SCOPE) == wire
     asyncio.run(run())
 
 

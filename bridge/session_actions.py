@@ -354,11 +354,13 @@ class SessionActions:
             # Telemetry closes it when the present turn ends. Nothing to wait for here.
             if self.audit is not None:
                 self.audit("exit", original["name"], "accepted", "after-turn")
-            return {"result": BOOKED, "booked": True, **_offer(reply)}
+            return {"result": BOOKED, "booked": True, "stopped": False, **_offer(reply)}
         if self.audit is not None:
             self.audit("exit", original["name"], "accepted" if wait else "sent", None)
         if wait:
-            return await self._wait_stopped(original, ref, permission)
+            gone = await self._wait_stopped(original, ref, permission)
+            if not after_turn:
+                return gone
         return _offer(reply)
 
     async def _requires_launch_proof(self, version=None):
