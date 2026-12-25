@@ -3863,3 +3863,81 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
             assert diagnostics['reason'] == 'screen-changed-before-key'
         assert result == ('drafted' if case == 'twice' and not is_slash else 'unknown')
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('variant', ['default', 'working', 'profile', 'tall', 'clipped'])
+async def test_cockpit_refuses_send_while_hermes_model_picker_is_open(monkeypatch, tmp_path, variant):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'foreground_job', lambda view, editor: (view.process, 'fixture-birth'))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', 0)
+
+    if variant == 'tall':
+        items = [f'│ {"❯ " if i == 0 else "  "}/cmd-{i:02d}  —  Description {i:<39} │' for i in range(44)]
+        panel = [
+            '╭─ ⚙ Command Palette ────────────────────────────────────────────────╮',
+            '│                                                                    │',
+            '│ 100 commands · ↑↓ navigate · Enter select · Esc cancel             │',
+            '│                                                                    │',
+            *items,
+            '│                                                                    │',
+            '╰────────────────────────────────────────────────────────────────────╯',
+            '', '',
+        ]
+    elif variant == 'clipped':
+        panel = [
+            '╭─ ⚙ Command Palette ────────────────────────────────────────────────╮',
+            '│                                                                    │',
+            '│ 100 commands · ↑↓ navigate · Enter select · Esc cancel             │',
+            '│                                                                    │',
+            '│ ❯ /model  —  Switch model                                          │',
+            '│     wrapped description line clipped before bottom border          │',
+        ]
+    else:
+        panel = [
+            '╭─ ⚙ Model Picker — Select Provider ─────────────────────────────────╮',
+            '│                                                                    │',
+            '│ Current: deepseek-flash on Custom endpoint                         │',
+            '│                                                                    │',
+            '│ ❯ custom-provider (2 models)  ← current                            │',
+            '│   Other provider (4 models)                                        │',
+            '│   Cancel                                                           │',
+            '│                                                                    │',
+            '╰────────────────────────────────────────────────────────────────────╯',
+            '', '',
+        ]
+    prompt_line = {
+        'working': '☤ ❯ \x1b[3mmsg=queue · /queue · /bg · /steer · Ctrl+C cancel\x1b[0m',
+        'profile': 'coder ❯ \x1b[3mTurn these notes into a to-do list\x1b[0m',
+    }.get(variant, '❯ \x1b[3mTurn these notes into a to-do list\x1b[0m')
+    cursor_col = {'working': '4', 'profile': '8'}.get(variant, '2')
+    picker_lines = [*panel, '─' * 80, prompt_line, '─' * 80]
+    cursor_row = str(len(picker_lines) - 2)
+    stage = {'meta': [cursor_row, '0', cursor_col, '1', 'python3.14'], 'lines': picker_lines}
+    writes = []
+
+    async def write(data, *, before_first=None):
+        if before_first is not None:
+            before_first()
+        args = shlex.split(data.decode())
+        if args[0] == 'display-message':
+            rows = [native_meta(stage, generation='10')]
+        elif args[0] == 'capture-pane':
+            rows = list(stage['lines'])
+        else:
+            writes.append(args[0])
+            rows = []
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    result = await bridge.submit_prompt('%1', 'do not confirm picker', diagnostics=diagnostics)
+    assert result == 'refused'
+    assert diagnostics['reason'] == 'editor-not-ready'
+    assert writes == []
+

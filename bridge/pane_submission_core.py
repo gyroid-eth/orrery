@@ -64,6 +64,7 @@ HERMES_FLAT_STATUS = re.compile(r'^─ (ready|working|busy) │ [^│]+ │ [^�
 HERMES_MENU_TOP = re.compile(r'^ *╔═{8,}╗┃?$')
 HERMES_MENU_BOTTOM = re.compile(r'^ *╚═{8,}╝┃?$')
 HERMES_BOX_ROW = re.compile(r'^ *║(.*)║┃?$')
+HERMES_PICKER_PROMPT = re.compile(r'(?:☤(?: ❯)?|(?:[\w.-]+ )?❯)(?: |$)')
 HERMES_EDITOR_ROWS = 8
 ITALIC_CHANGE = re.compile(r'\x1b\[(0|3|23)m')
 HERMES_TOOL_PROGRESS = re.compile(
@@ -333,11 +334,55 @@ def _agy_slash_menu(lines, plain, start, cursor, *, normalize_agy_spinner):
     return _candidate_menu(candidates, selected, screen if candidates else (), complete=complete)
 
 
+def _hermes_picker_view(rows):
+    """Identify Hermes's scroll-list overlays (/model and Ctrl+P Command Palette).
+
+    Both hide the ☤ status bar and sit directly above the bottom composer.
+    Normal Hermes prose keeps the ☤ status bar between text and the composer
+    rule; Claude renders its mode/status footer below the lower rule.
+    """
+    if len(rows) < 6:
+        return None
+    if BORDER.fullmatch(rows[-1]) and rows[-3] == rows[-1] and HERMES_PICKER_PROMPT.match(rows[-2]):
+        bottom = len(rows) - 4
+    elif BORDER.fullmatch(rows[-2]) and HERMES_PICKER_PROMPT.match(rows[-1]):
+        bottom = len(rows) - 3
+    else:
+        return None
+    if bottom < 2:
+        return None
+    closed = re.fullmatch(r'╰─{8,}╯', rows[bottom]) is not None
+    if not closed and not (rows[bottom].startswith('│') and rows[bottom].endswith('│')):
+        return None
+    for top in range(bottom - 1, -1, -1):
+        row = rows[top]
+        if row.startswith('│') and row.endswith('│'):
+            continue
+        match = re.fullmatch(r'╭─ (.+?) ─*╮', row)
+        if not match:
+            return None
+        title = match[1]
+        if not (title.startswith('⚙ ')
+                or title.startswith('cli.tui.picker_title_')
+                or title == 'cli.tui.palette_title'):
+            return None
+        body = rows[top + 1:bottom] if closed else rows[top + 1:bottom + 1]
+        selected = sum(item.startswith('│ ❯ ') for item in body)
+        if selected != 1 if closed else not (len(body) >= 2 and selected <= 1):
+            return None
+        if title == 'cli.tui.palette_title' or (title.startswith('⚙ ') and ' — ' not in title):
+            return 'hermes', 'palette'
+        return 'hermes', '/model'
+    return None
+
+
 def _slash_view(lines):
     """Identify a command's native view by its title and controls together."""
     rows = [row.strip() for row in lines if row.strip()]
     if not rows:
         return None
+    if hermes_view := _hermes_picker_view(rows):
+        return hermes_view
     footer = rows[-1]
     if footer == '←/→ to switch · Esc to close' and any(
             re.fullmatch(r'Help\s+General\s+Commands\s+Custom commands', row) for row in rows):
