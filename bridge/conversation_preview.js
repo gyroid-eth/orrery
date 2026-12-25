@@ -67,7 +67,7 @@
       entry.request?.abort();entry.request=null;
       if(entry.url)URL.revokeObjectURL(entry.url);entry.url=null;
       if(entry.image.hasAttribute('src')){
-        if(entry.embed&&!entry.failed&&entry.button.isConnected)
+        if(!entry.record&&!entry.failed&&entry.button.isConnected)
           entry.button.style.minHeight=entry.button.offsetHeight+'px';
         entry.image.removeAttribute('src');
         if(entry.embed?.kind==='video')entry.image.load();
@@ -119,6 +119,14 @@
       }).filter(([marker,hide])=>marker.hidden!==hide);
       if(changes.length)mutate(()=>{for(const [marker,hide] of changes)marker.hidden=hide;});
     }
+    // A picture that arrives above the view must not push down the text being read.
+    function showInline(entry){
+      const view=entry.observer===observer?scroll:host.querySelector('.conversation-preview-content');
+      const above=entry.button.getBoundingClientRect().top<view.getBoundingClientRect().top;
+      const toEnd=view.scrollHeight-view.scrollTop;
+      entry.button.style.minHeight='';entry.image.hidden=false;entry.status.hidden=true;
+      if(above&&view.scrollHeight-view.scrollTop!==toEnd)view.scrollTop=view.scrollHeight-toEnd;
+    }
     async function loadInline(entry){
       const request=new AbortController();entry.request=request;loading++;
       try{
@@ -137,13 +145,13 @@
           entry.url=pngUrl(data.data);
           entry.image.src=entry.url;
         }
-        if(entry.record?.input){
-          await entry.image.decode();
+        if(!metadata){
+          // Until it is decoded the picture has no height to show.
+          await entry.image.decode().catch(()=>{throw new Error('Preview unavailable');});
           if(entry.request!==request||!visible||!entry.button.isConnected)return;
-          entry.confirmed=true;
+          if(entry.record?.input)entry.confirmed=true;
         }
-        if(entry.embed)entry.button.style.minHeight='';
-        entry.image.hidden=false;entry.status.hidden=true;
+        showInline(entry);
         if(entry.record)syncInputMarkers(entry.record);
       }catch(error){if(entry.request===request&&error.name!=='AbortError'){
         entry.failed=true;
