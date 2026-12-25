@@ -494,6 +494,9 @@ def test_mobile_show_files_pdf_chip_streams_and_checks_binding(tmp_path):
         store.open_phone_media(result['media'], other_row)
     with pytest.raises(PreviewUnavailable, match='preview_type_denied'):
         store.read(ref, row, mobile=True, thumbnail=True)
+    # Desktop keeps rejecting show_files PDFs as preview_type_denied without reading them as text.
+    with pytest.raises(PreviewUnavailable, match='preview_type_denied'):
+        store.read(ref, row, mobile=False)
 
     pdf.write_bytes(b'%PDF-1.4\n' + b'0' * (MAX_PDF - 8))
     with pytest.raises(PreviewUnavailable, match='preview_too_large'):

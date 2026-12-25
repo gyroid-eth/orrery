@@ -455,7 +455,7 @@ class ReferenceStore:
             _,oldest=self.refs.popitem(last=False)
             self.by_key.pop(oldest['key'],None)
 
-    def policy(self,value,cwd,*,shown=False,show_files=False,document_media=False):
+    def policy(self,value,cwd,*,shown=False,show_files=False,document_media=False,mobile=False):
         if (not isinstance(value,str) or re.search(r'[\x00-\x1f\x7f]|://|^~',value)
                 or '..' in Path(value).parts):raise PreviewUnavailable('preview_path_denied')
         if not os.path.isabs(value):
@@ -481,7 +481,7 @@ class ReferenceStore:
         # delivery calls grant their raster images, as before.
         if not allowed and is_image:allowed=shown or any(path.is_relative_to(root) for root in self.image_roots)
         if not allowed:raise PreviewUnavailable('preview_path_denied')
-        allowed_types=TEXT_EXT | (MEDIA_EXT if document_media else VIDEO_EXT | ({'.pdf'} if show_files else set()))
+        allowed_types=TEXT_EXT | (MEDIA_EXT if document_media else VIDEO_EXT | ({'.pdf'} if show_files and mobile else set()))
         if not is_image and path.suffix.lower() not in allowed_types and path.name not in {'Makefile','Dockerfile','LICENSE'}:
             raise PreviewUnavailable('preview_type_denied')
         return path
@@ -817,7 +817,7 @@ class ReferenceStore:
                 try:
                     path=(self.available_step_image(value,cwd) if step_image else
                           self.policy(value,cwd,shown=value in projection['shown_paths'],
-                                      show_files=value in projection.get('show_files_paths',())))
+                                      show_files=value in projection.get('show_files_paths',()),mobile=True))
                     if path is None:continue
                 except (OSError,ValueError):continue
                 key=(binding(row),identity(stream),event['id'],digest,index,step_image,str(path))
@@ -1035,7 +1035,7 @@ class ReferenceStore:
                         options=dict(shown=value in projection['shown_paths'],
                                      show_files=value in projection.get('show_files_paths',()))
                     document_cwd=workspace(stream)
-                    path=self.policy(value,document_cwd,**options)
+                    path=self.policy(value,document_cwd,mobile=mobile,**options)
                     if str(path)!=entry['key'][-1]:raise PreviewUnavailable('reference_expired')
                     if html and path.suffix.lower()!='.html':raise PreviewUnavailable('preview_type_denied')
                     if path.suffix.lower() in VIDEO_EXT or (mobile and path.suffix.lower()=='.pdf'):
@@ -1050,7 +1050,7 @@ class ReferenceStore:
                     if original.resolve(strict=True)!=path:raise PreviewUnavailable('reference_expired')
                 elif attachment:
                     if stored_attachment(path,cwd)!=attachment:raise PreviewUnavailable('reference_expired')
-                elif not entry.get('input_image') and self.policy(value,workspace(stream),**options)!=path:raise PreviewUnavailable('reference_expired')
+                elif not entry.get('input_image') and self.policy(value,workspace(stream),mobile=mobile,**options)!=path:raise PreviewUnavailable('reference_expired')
                 stream.assert_identity()
             if reveal:return path
             if html:return result
