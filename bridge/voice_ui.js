@@ -1871,7 +1871,7 @@
           const result=await submitVoice(session,body+suffix,vocabulary,signal,ready,steer,queue,entries);
           if(!active()){
             if(['refused','unsubmitted'].includes(result?.status)){
-              if(target.remote)recoverSpeech({talk:true},{text:body},true);
+              if(target.remote)recoverSpeech({talk:true,target},{text:body},true);
               else keepDraft(name,body);
             }
             return;

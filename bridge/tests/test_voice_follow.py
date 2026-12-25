@@ -600,6 +600,25 @@ def test_words_refused_after_the_call_ended_are_kept(status, kept):
     """ % (status, kept), '{"oc-voice-follow-pane":"0"}')
 
 
+@pytest.mark.parametrize("files,editor,saved", [("[]", "", ["Far away."]), ("[{}]", "Far away.", [])])
+def test_words_refused_late_by_another_computer_are_kept(files, editor, saved):
+    run("refused late by another computer", """
+      click('Dict');await settle();
+      const tab={name:'FarFermi',machine:'peer',key:'FarFermi@peer',agent:{name:'FarFermi',running:true,program:'claude',agent_id:9,peer_id:'peer'}};
+      global.peerAgentId=id=>id;global.voicePeerIdentity=()=>({mail_instance_id:'a'});
+      global.remoteVocabulary=()=>({program:'claude'});
+      global.activeRemoteTab=()=>tab;remoteTabs.set(tab.key,tab);front=tab.key;
+      let answer;global.acquireRemoteTerminalSession=async()=>({cap:{steer:true}});
+      global.relayRemotePrompt=()=>new Promise(done=>{answer=done});
+      global.fetch=async()=>({ok:true,json:async()=>({ok:true,agent:'FarFermi',provider:'claude',events:[]})});
+      click('Talk');emit({tts:'ready',epoch:generation()});await settle();
+      emit({generation:generation(),text:'Far away.'});await settle(80);
+      assert.ok(answer);promptFiles.entries=%s;click('Dict');
+      answer({ok:false,committed:false});await settle();
+      assert.deepEqual([promptInput.value,history],['%s',%s]);
+    """ % (files, editor, saved), "{}")
+
+
 SWITCH = """
       const switching=new Set(),busy={};
       global.keepsView=name=>switching.has(name);
