@@ -195,7 +195,7 @@
       }
       const link=el('a');link.href='#';link.dataset.localPath=result.path;
       link.title='Open local path';
-      if(label)link.append(...node.childNodes);
+      if(label){if(node.hasAttribute('data-demo-path'))link.dataset.demoPath='';link.append(...node.childNodes);}
       else{link.dataset.demoPath='';link.textContent=result.shown;}
       const remainder=document.createDocumentFragment();
       renderText(label?'':text.slice(result.shown.length),remainder);

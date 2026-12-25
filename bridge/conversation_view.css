@@ -111,6 +111,7 @@
 .conversation-reference-link .conversation-avatar .provider-badge{display:none}
 .conversation-reference-name,.conversation-reference-quote{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conversation-reference-name{flex:0 0 auto;max-width:40%;font-weight:600}
+.conversation-reference-name a{color:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .conversation-reference-link svg{width:15px;height:15px;flex:none}
 .conversation-reference-target{animation:conversation-reference-flash 1.55s ease-out both}
 @keyframes conversation-reference-flash{from{background-color:rgb(var(--theme-accent-rgb) / .20)}to{background-color:transparent}}

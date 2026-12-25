@@ -1713,15 +1713,17 @@
         button?.removeAttribute('aria-busy');if(current())updateReferenceCards();
       }
     }
-    // A line like a quoted message, with nothing to jump to.
-    function referenceLine(name,text){
-      const line=document.createElement('div');line.className='conversation-reference-link';line.setAttribute('aria-disabled','true');line.title=name+'\n'+text;
-      const title=document.createElement('span');title.className='conversation-reference-name';title.textContent=name;
+    // A line like a quoted message; its file name opens the path when available.
+    function referenceLine(name,text,path){
+      const line=document.createElement('div');line.className='conversation-reference-link';line.setAttribute('aria-disabled','true');line.title=path+'\n'+text;line.dataset.demoPathValue=path;
+      const title=document.createElement('span');title.className='conversation-reference-name';title.dataset.demoPath='';
+      const candidate=document.createElement('span');candidate.dataset.pathCandidate=path;candidate.dataset.pathLabel='true';candidate.dataset.demoPath='';candidate.textContent=name;
+      title.append(candidate);
       const quote=document.createElement('span');quote.className='conversation-reference-quote';quote.textContent=text.trimStart().split('\n',1)[0].trimEnd();
       line.append(title,quote);return line;
     }
     function referenceCard(ref){
-      if(ref.path)return referenceLine(ref.path.split('/').pop(),ref.quote);
+      if(ref.path)return referenceLine(ref.path.split(/[\\/]/).pop(),ref.quote,ref.path);
       const button=document.createElement('button');button.type='button';button.className='conversation-reference-link';
       const at=ref.ts?referenceClock.format(Date.parse(ref.ts)):'';
       ref.label='quoted message from '+ref.agent+(at?' at '+at+' JST':'');
