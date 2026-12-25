@@ -34,6 +34,7 @@ def sticker_pins(sessions):
     source = re.search(r'^async function peerStickerPin\(.*?^}', page, re.M | re.S)[0]
     script = source + '''
 const sessions=JSON.parse(process.argv[1]);let session;
+const document={hidden:false};
 const peerStickerRoute=()=>({identity:'same agent',tab:{agent:{}}});
 const acquireRemoteTerminalSession=async()=>session;
 (async()=>{

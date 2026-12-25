@@ -17,7 +17,7 @@ INSTANCE = 'abcdef0123456789abcdef0123456789'
 # The cockpit's own functions, with its server as both computers.
 SCRIPT = r"""
 const [origin,contract,program,text,files,twist]=process.argv.slice(1).map(v=>JSON.parse(v));
-const window=globalThis,calls=[];
+const window=globalThis,calls=[],document={hidden:false};
 const programForRecord=()=>program,stickerTrace=()=>{},matching=true;
 let present=true;
 const trackPrompt=()=>({publish(){},cancel(){}}),NATIVE_QUEUE_PROGRAMS=new Set(),showToast=()=>{};

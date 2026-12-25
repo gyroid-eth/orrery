@@ -18228,7 +18228,19 @@ function peerStickerRoute(sender,senderId){
 function validMailInstanceId(value){
   return typeof value==='string'&&/^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(value);
 }
+// Nobody polls the roster of other computers while the window is hidden. It may be old, or
+// never read at all. Read it then only for a sticker whose sender it does not show.
+// Stickers share one read, at the pace of the visible window.
+let peerRosterWanted=false,peerRosterRead=null,peerRosterReadAt=-Infinity;
+function readHiddenPeerRoster(){
+  if(!peerRosterRead&&Date.now()-peerRosterReadAt>=5000){
+    peerRosterReadAt=Date.now();peerRosterWanted=true;
+    peerRosterRead=Promise.resolve(peerSnapshotPoll?.kick()).finally(()=>{peerRosterWanted=false;peerRosterRead=null;});
+  }
+  return peerRosterRead;
+}
 async function peerStickerPin(sender,senderId,origin,signal=undefined){
+  if(document.hidden&&!peerStickerRoute(sender,senderId))await readHiddenPeerRoster();
   const route=peerStickerRoute(sender,senderId);
   if(!route||(origin!==undefined&&route.tab.agent.mail_instance_id!==origin))return null;
   const session=await acquireRemoteTerminalSession(route.tab,false,signal,{signedAgentId:senderId});
@@ -20079,7 +20091,7 @@ const agentsPoll=startPoll(pollAgents,3000,{whileHidden:true,hiddenMs:HIDDEN_AGE
 const graphPoll=soloSession?null:startPoll(pollGraph,6000,{whileHidden:()=>!lineageParent.size,hiddenMs:HIDDEN_GRAPH_MS});
 const mailPoll=soloSession?null:startPoll(pollMail,4000,{whileHidden:true});
 const mailStallPoll=soloSession?null:startPoll(pollMailStalls,10000);
-const peerSnapshotPoll=(!soloSession&&typeof pollPeerSnapshot==='function')?startPoll(pollPeerSnapshot,5000):null;
+const peerSnapshotPoll=(!soloSession&&typeof pollPeerSnapshot==='function')?startPoll(pollPeerSnapshot,5000,{whileHidden:()=>peerRosterWanted}):null;
 if(!soloSession&&typeof startDesktopNotify==='function')void startDesktopNotify();
 const backendUpdatePoll=!soloSession&&typeof appInvoke==='function'&&appInvoke()
   ?startPoll(checkBackendUpdate,15000,{whileHidden:true,hiddenMs:60000}):null;
