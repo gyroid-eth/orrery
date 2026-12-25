@@ -1008,7 +1008,7 @@
     if(session.speech)interrupt(session);else boundary(session,'barge_in');
     if(session.playback)session.ws.send('tts:off');
     Object.assign(session,{target,talk:!!target,epoch:session.generation,preparing:!!target,playback:!!target,
-      guided:false,interrupted:false,recipient:target&&recipient(target),revision:promptRecipientRevision});
+      guided:false,interrupted:false,recipient:target&&recipient(target),revision:promptRecipientRevision,back:null});
     if(target&&!target.remote&&!session.machine&&followsPane())startFollow(session);
     paintMode(session);
     display(target?'Idle':'Listening');
@@ -1119,8 +1119,9 @@
 
   // Attachments in the editor go with words for the agent in front.
   const inFront=session=>session.talk&&(!session.lane||session.follow.current===session);
-  // A lane has its own pane. Any other conversation is with the pane in front.
-  const paneOf=session=>session.lane?session.name:activeSession();
+  // Words for an agent on this computer belong to its own pane, even when another
+  // one has come to the front. A picked agent on another computer needs no pane.
+  const paneOf=session=>session.target&&!session.target.remote?session.target.session:activeSession();
 
   function followText(session,event){
     const {lane,at}=session.follow.marks.get(event.mark)??{};
@@ -1171,8 +1172,32 @@
       dropLane(session,note.replace(' · Dictation',''));
       return;
     }
+    // A model change closes the terminal for a while. Converse returns to the same agent after it.
+    const name=!session.target?.remote&&session.target?.session,id=name&&mailIdentity(name);
+    const back=session.back?.id===id&&performance.now()<session.back?.until?session.back:
+      id&&typeof keepsView==='function'&&keepsView(name)?{name,id,earphones:session.earphones}:null;
+    if(session.outbox)recoverSpeech(session,session.outbox,!!session.target?.remote);
     mode(session);
-    display('Listening',note);
+    session.back=back;
+    display('Listening',back?'Changing model · Converse will continue':note);
+  }
+
+  const mailIdentity=name=>{
+    const agent=currentAgentNamed(name);
+    return agent?.mail_instance_id&&agent.mail_agent_id?agent.mail_instance_id+':'+agent.mail_agent_id:null;
+  };
+  // Runs before every microphone frame. Words said meanwhile stay in the editor.
+  function comeBack(session){
+    const back=session.back;
+    if(!back||session.talk||session.paused||keepsView(back.name)||pendingAgentAction(back.name)||session.held||session.finish&&session.unsettled)return;
+    // The roster can name the old model for a moment. A change that failed leaves Dictation on.
+    back.until??=performance.now()+15000;
+    const id=mailIdentity(back.name),at=activeSession(),target=selected(true);
+    if(performance.now()>back.until||id&&id!==back.id||at&&at!==back.name){session.back=null;return;}
+    // Without the earphones it was heard in, the next reply would come out of the speakers.
+    if(!id||target?.session!==back.name||!recipient(target)||back.earphones&&!session.earphones)return;
+    mode(session,target);
+    session.back=back;
   }
 
   el('Dict').onclick=event=>{
@@ -1721,18 +1746,18 @@
     }
   }
 
-  function recoverSpeech(session,box){
+  function recoverSpeech(session,box,toHistory=false){
     if(!session.talk||!box.text)return;
     const text=box.text;
     box.text='';
     if(session.lane||inFront(session)&&promptFiles.entries.length){keepDraft(session.target.session,text,paneOf(session));return;}
-    if(promptInput.value||readerReply?.hasReference||promptFiles.entries.length||promptFiles.pending){
+    if(toHistory||promptInput.value||readerReply?.hasReference||promptFiles.entries.length||promptFiles.pending){
       pushPromptHistory(text);
       showToast('Unsent speech saved · ↑ recalls it',true);
     }else{
       promptInput.value=text;
       promptInput.dispatchEvent(new Event('input',{bubbles:true}));
-      if(sendNow)promptInput.spokenDraft=voicePlace();
+      if(sendNow)promptInput.spokenDraft={session:paneOf(session),revision:promptRecipientRevision};
     }
   }
 
@@ -1749,7 +1774,7 @@
     if(!session.target){
       const draft=promptInput.value;
       const space=/[a-z0-9]$/i.test(draft)&&/^[a-z0-9]/i.test(text);
-      addSpoken(text,session.held?.recipient||session.speechPlace||voicePlace(),space?' ':'');
+      addSpoken(text,sendNow&&(session.held?.recipient||session.speechPlace||voicePlace()),space?' ':'');
       // Text that Enter already waits for needs no second Enter.
       if(session.held)session.held.wordless=false;
       if(sendNow&&!session.held)dictated={focus:document.activeElement,place:promptInput.spokenDraft};
@@ -2105,7 +2130,9 @@
         }
       };
       node.port.onmessage=({data})=>{
-        if(!session.ready||ws.readyState!==WebSocket.OPEN||!valid(session))return;
+        if(!session.ready||ws.readyState!==WebSocket.OPEN)return;
+        comeBack(session);
+        if(!valid(session))return;
         // A final summary may arrive after the playback generation has ended.
         if(data.peak!==undefined){
           ws.send('metrics:'+JSON.stringify({

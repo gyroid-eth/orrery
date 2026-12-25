@@ -576,6 +576,117 @@ def test_single_agent_converse_keeps_words_it_cannot_send():
     """, '{"oc-voice-follow-pane":"0"}')
 
 
+SWITCH = """
+      const switching=new Set(),busy={};
+      global.keepsView=name=>switching.has(name);
+      global.pendingAgentAction=name=>busy[name]||'';
+      global.composerVocabulary=name=>({program:agents[name]?.program||''});
+      global.STEER_PROGRAMS=new Set(['claude','codex','antigravity','dsh','hermes']);
+      const delivered=[],original=sendPreparedPrompt;
+      global.sendPreparedPrompt=(records,text)=>{
+        delivered.push([records[0].target.incarnation,records[0].vocabulary.program,text.split(' [Voice ')[0]]);
+        return original(records,text);
+      };
+      let opened=0;
+      global.captureComposerTarget=(id=front)=>panes[id]?{paneId:id,pane:panes[id],session:id,socket:1,incarnation:'i'+opened}:null;
+      const curie=agents.QuietCurie;
+      Object.assign(curie,{mail_instance_id:'one',mail_agent_id:42});
+      const talking=()=>get('voiceTalk')['aria-pressed']==='true';
+      const speak=async words=>{say();quiet();recognize(words).forEach(emit);await settle(80);};
+      const start=()=>{switching.add('QuietCurie');busy.QuietCurie='Restarting';};
+      const close=()=>{curie.running=false;panes.QuietCurie=null;tick();quiet();};
+      const open=changes=>{opened=1;panes.QuietCurie={session:'QuietCurie'};Object.assign(curie,{running:true},changes);
+        switching.delete('QuietCurie');delete busy.QuietCurie;tick();quiet();emit({tts:'ready',epoch:generation()});};
+      click('Dict');click('Talk');emit({tts:'ready',epoch:generation()});await settle();
+"""
+
+
+@pytest.mark.parametrize("follows", ["1", "0"])
+@pytest.mark.parametrize("before,after", [
+    ("claude", "codex"), ("codex", "antigravity"), ("antigravity", "dsh"), ("dsh", "hermes"), ("hermes", "claude"),
+])
+def test_a_call_goes_on_after_a_model_change(follows, before, after):
+    run("model change", "agents.QuietCurie.program='%s';" % before + SWITCH + """
+      await speak('Before.');
+      assert.deepEqual(delivered,[['i0','%s','Before.']]);
+      start();await speak('Meanwhile.');close();
+      assert.equal(delivered.length,1);
+      assert.equal(promptInput.value,'Meanwhile.');
+      // The roster names the old model once more, and then the new one.
+      open({});open({program:'%s',provider:'other'});
+      assert.ok(talking());
+      await speak('After.');
+      assert.deepEqual(delivered.slice(1),[['i1','%s','After.']]);
+      assert.equal(promptInput.value,'Meanwhile.');
+    """ % (before, after, after), '{"oc-voice-follow-pane":"%s"}' % follows)
+
+
+@pytest.mark.parametrize("reason,change", [
+    ("another agent", "open({mail_agent_id:99});"),
+    ("another computer's agent", "open({mail_instance_id:'two'});"),
+    ("the change failed", "switching.clear();delete busy.QuietCurie;"),
+    ("Exit", "switching.clear();busy.QuietCurie='Exiting';"),
+    ("the person looks elsewhere", "front='SunnyEuler';open({});"),
+    ("the person chose Dictation", "click('Talk');click('Dict');open({});"),
+])
+def test_a_call_returns_only_to_the_same_agent(reason, change):
+    run(reason, SWITCH + """
+      start();await speak('Keep me.');close();
+      %s
+      for(let i=0;i<3;i++){quiet();now+=6000;}
+      assert.ok(!talking());
+      assert.deepEqual([delivered,promptInput.value],[[],'Keep me.']);
+    """ % change, '{"oc-voice-follow-pane":"0"}')
+
+
+@pytest.mark.parametrize("before,meanwhile,after", [
+    ("session.earphones=true", "session.earphones=false", "session.earphones=true"),
+    ("", "session.paused=true", "session.paused=null"),
+])
+def test_a_call_waits_for_the_earphones_and_the_end_of_a_pause(before, meanwhile, after):
+    run("no surprise from the speakers", """
+      let session;const assign=Object.assign;
+      Object.assign=(to,...more)=>{if(more[0]&&'talk' in more[0])session=to;return assign(to,...more)};
+    """ + SWITCH + """
+      %s;start();await speak('Meanwhile.');close();
+      %s;open({});assert.ok(!talking());
+      %s;quiet();assert.ok(talking());
+    """ % (before, meanwhile, after), '{"oc-voice-follow-pane":"0"}')
+
+
+def test_a_plain_restart_still_ends_the_call():
+    run("plain restart", SWITCH + """
+      busy.QuietCurie='Restarting';await speak('Keep me.');open({});
+      assert.ok(!talking());
+      assert.deepEqual([delivered,promptInput.value],[[],'Keep me.']);
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_words_waiting_for_an_agent_stay_with_it_when_another_pane_opens():
+    run("waiting words", """
+      agents.QuietCurie.act_state='work';global.STEER_PROGRAMS=new Set();
+      say();quiet();recognize('For Curie.').forEach(emit);await settle();
+      front='SunnyEuler';quiet();await settle();
+      assert.equal(promptInput.value,'For Curie.');
+      enter();
+      assert.deepEqual([sent,submitted,toasts.at(-1)],[[],[],'Not sent · Recipient changed']);
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_words_waiting_for_an_agent_on_another_computer_go_to_the_history():
+    run("waiting words for another computer", """
+      click('Dict');await settle();
+      const tab={name:'FarFermi',machine:'peer',key:'FarFermi@peer',agent:{name:'FarFermi',running:true,program:'claude',agent_id:9,peer_id:'peer',act_state:'work'}};
+      global.peerAgentId=id=>id;global.voicePeerIdentity=()=>({mail_instance_id:'a'});
+      global.remoteVocabulary=()=>({program:'claude'});
+      global.activeRemoteTab=()=>tab;remoteTabs.set(tab.key,tab);front=tab.key;
+      click('Talk');emit({tts:'ready',epoch:generation()});await settle();
+      global.promptBusy=true;emit({generation:generation(),text:'For the other computer.'});await settle();
+      global.activeRemoteTab=()=>null;front='SunnyEuler';say(1);
+      assert.deepEqual([promptInput.value,history],['',['For the other computer.']]);
+    """, "{}")
+
+
 def test_each_agent_gets_the_guidance_once():
     run("guidance", """
       const texts=[],send=sendPreparedPrompt;
