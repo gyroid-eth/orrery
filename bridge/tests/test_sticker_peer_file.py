@@ -42,6 +42,11 @@ def test_a_peer_stickers_file(cockpit):  # noqa: F811
     # The card opens: the name alone. No precision is lost in the number.
     assert ask(False) == {'status': 'here', 'name': 'plan.md'}
     assert js('reads') == ['/telemetry/peer-relay/lab/view/stickers?before=9007199254740994']
+    # A note of a vault here comes with its path here. Without one the name still shows, with no null for the Mac helper.
+    js("window.named=[];window.place='/here/Vault/plan.md';window.OrreryVaultNotes={named:async note=>{named.push(note);return place;}}")
+    assert ask(False, "row.file.note='Vault/plan.md'") == {'status': 'here', 'name': 'plan.md', 'note': '/here/Vault/plan.md'}
+    assert js('named') == ['Vault/plan.md']
+    assert ask(False, 'place=null') == ask(False, 'delete row.file.note') == {'status': 'here', 'name': 'plan.md'}
     # A press: the content, as a document, in front.
     assert ask(True) == {'status': 'opened'}
     assert js('reads.length') == 2 and js('reads[1]').endswith('?name=Example&ref=' + '3' * 32)
@@ -152,6 +157,27 @@ def test_the_windows_card_names_the_file_and_says_why(cockpit):  # noqa: F811
     assert js('asked.at(-1)') == {**REQUEST, 'open': True} and set(js('native')) == {'far'}
     if SHOT := os.environ.get('SHOT'):
         Path(SHOT, 'win-peer-file.png').write_bytes(base64.b64decode(cockpit[2].call('Page.captureScreenshot')['data']))
+    # A note that a vault here holds has the same mark as a file of this computer. A press asks only the cockpit.
+    gem = lambda: js("(()=>{const b=card().querySelector('.sticker-vault-btn'),r=b.getBoundingClientRect(),n=file().getBoundingClientRect();"
+                     "return [b.hidden,b.title,Math.round(r.left-n.right),r.top-n.top,Math.round(n.right-card().getBoundingClientRect().right)]})()")
+    assert gem()[0] is True
+    whole = gem()[4]
+    reopen({'status': 'here', 'name': 'plan.md', 'note': '/here/Vault/plan.md'})
+    js('new Promise(done=>setTimeout(done,700))')
+    assert gem() == [False, 'Open in Obsidian', 6, 0, whole - 38]
+    js("card().querySelector('textarea').value='Half a rep'")
+    native = js('native.length')
+    js("answers.push({status:'opened'});card().querySelector('.sticker-vault-btn').click()")
+    wait('!answers.length')
+    assert js('asked.at(-1)') == {'file': '/here/Vault/plan.md', 'open': True} and js('native.length') == native
+    assert js("[OrreryStickers.getSnapshot().selected,card().querySelector('textarea').value]") == ['far', 'Half a rep']
+    if SHOT:
+        Path(SHOT, 'win-peer-note.png').write_bytes(base64.b64decode(cockpit[2].call('Page.captureScreenshot')['data']))
+    js("answers.push({status:'failed'});card().querySelector('.sticker-vault-btn').click()")
+    wait("card().querySelector('.sticker-subtitle-override')?.textContent==='Couldn’t open in Obsidian'")
+    for answer in ({'status': 'here', 'name': 'plan.md'}, {'status': 'offline'}):
+        reopen(answer)
+        assert gem()[0] is True and js('file().hidden') is False
     # A card of this computer has no such button and asks nothing.
     count = js('asked.length')
     js("OrreryStickers.toggleExpand('near')")

@@ -911,6 +911,7 @@ def test_peer_sticker_reply_pins_and_refusals(instance):
 
     code = "\n".join([
         part("function peerStickerTarget(", "async function openPeerStickerReader("),
+        part("function validStickerFiles(", "// Resolve only from the authenticated display."),
         part("function peerStickerRoute(", "const stickerMaskOff="),
         part("async function acquireRemoteTerminalSession(", "async function uploadRemoteAttachments("),
         part("async function relayRemotePrompt(", "async function sendRemoteTabPrompt("),
@@ -925,9 +926,10 @@ const agent={name:'Example',peer_id:'Lab',machine_id:machine.id,mail_instance_id
 const soloSession=false,remoteTabs=new Map();
 let peerSnapshotPending=0,peerSnapshotCurrent=true,peerSnapshotSettled=false;
 const peerLatestSnapshot={configured:true,machines:[machine],agents:[agent]};
-const window={OrreryPeerFixture:{isEnabled:()=>true}};
+const window={OrreryPeerFixture:{isEnabled:()=>true}},document={hidden:false};
 const remoteTabKeyOf=()=> 'Example@lab',remoteMachineRecordFor=()=>({offline:false});
 const programForRecord=()=> 'codex',trackPrompt=()=>({publish(){},cancel(){}});
+const stickerTrace=()=>{};
 const calls=[];
 let supported='fresh-managed-pane',targetId=3,drift='';
 let revision='first',legacy=false,ambiguous=false,disconnect=false,commits=0,prepared='';
@@ -1093,7 +1095,7 @@ const agent={name:'Example',peer_id:'Lab',machine_id:machine.id,mail_instance_id
 const soloSession=false,remoteTabs=new Map(),toasts=[];
 let peerSnapshotPending=1,peerSnapshotCurrent=false,peerSnapshotSettled=true;
 const peerLatestSnapshot={configured:true,machines:[machine],agents:[agent]};
-const window={OrreryPeerFixture:{isEnabled:()=>true}};
+const window={OrreryPeerFixture:{isEnabled:()=>true}},document={hidden:false};
 const remoteTabKeyOf=()=>'Example@lab',remoteMachineRecordFor=()=>({offline:false}),programForRecord=()=>'codex';
 const showToast=text=>toasts.push(text);
 let now=0,tries=0,failures=0,code='';

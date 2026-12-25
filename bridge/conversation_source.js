@@ -15,6 +15,7 @@
     history_unreadable:'The bound conversation file cannot be read.',
     record_too_large:'A provider record exceeds the reader byte limit. Retry to resume from the latest messages.',
     history_unavailable:'The provider history is unavailable.',
+    history_slow:'The computer is busy. Retry in a moment.',
     dashboard_unavailable:'The telemetry dashboard could not answer. Retry in a moment.',
     reference_expired:'This reference expired or its conversation changed. Reload Reader and select it again.',
     preview_path_denied:'This file is outside the permitted preview folders.',

@@ -28,7 +28,7 @@ def test_backend_and_view_wiring():
     assert "/telemetry/peer-snapshot" in ob.COALESCED_ROUTES
     assert 'app.router.add_get("/telemetry/peer-snapshot", proxy_dashboard)' in BACKEND.read_text(encoding="utf-8")
     html, view = COCKPIT.read_text(encoding="utf-8"), ORRERY.read_text(encoding="utf-8")
-    assert "fetch('/telemetry/peer-snapshot'" in html and "startPoll(pollPeerSnapshot,5000)" in html
+    assert "fetch('/telemetry/peer-snapshot'" in html and "startPoll(pollPeerSnapshot,5000," in html
     assert "const isLiveRemote=isRemote&&agent.synthetic===false;" in view and "filterPeerGraphByDepth(composed,focusKey,miniNetworkDepth,fixture)" in view
 
 

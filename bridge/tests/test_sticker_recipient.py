@@ -34,6 +34,7 @@ def sticker_pins(sessions):
     source = re.search(r'^async function peerStickerPin\(.*?^}', page, re.M | re.S)[0]
     script = source + '''
 const sessions=JSON.parse(process.argv[1]);let session;
+const document={hidden:false};
 const peerStickerRoute=()=>({identity:'same agent',tab:{agent:{}}});
 const acquireRemoteTerminalSession=async()=>session;
 (async()=>{
@@ -115,7 +116,7 @@ async def sending_computer(monkeypatch, harness):
                         await old.stop()
                         assert (await manager._ensure_bridge('Fixture')).bridge is not old
 
-                    yield SimpleNamespace(phone=phone, ask=ask, reconnect=reconnect,
+                    yield SimpleNamespace(phone=phone, ask=ask, origin=server.make_url('/'), reconnect=reconnect,
                                           coordinator=app[mobile_access.INPUT_KEY], scope=scope,
                                           bridge=lambda: manager.states['Fixture'].bridge)
 
@@ -129,7 +130,7 @@ async def sending_computer(monkeypatch, harness):
                         await asyncio.sleep(.025)
 
             await editor_ready()
-            yield SimpleNamespace(tmux=tmux, cockpit=cockpit, launch=launch, editor=editor, editor_ready=editor_ready,
+            yield SimpleNamespace(root=root, tmux=tmux, cockpit=cockpit, launch=launch, editor=editor, editor_ready=editor_ready,
                                   entered=lambda: [json.loads(line) for line in entered.read_text().splitlines()]
                                   if entered.exists() else [])
         finally:
@@ -224,6 +225,30 @@ def test_only_what_the_same_process_can_change_is_left_out(field, value, same):
     old, new = sticker_pins([dict(mode='mobile_input', epoch=epoch, revision=revision)
                              for epoch, revision in (('one', first), ('two', second))])
     assert (old == new) is same
+
+
+def test_the_log_says_why_an_answer_was_not_sent_without_its_words(capsys):
+    page = COCKPIT.read_text(encoding='utf-8')
+    source = '\n'.join(re.search(rf'^(?:async )?function {name}\(.*?^}}', page, re.M | re.S)[0]
+                       for name in ('validStickerFiles', 'sendPeerSticker', 'deliverPeerSticker'))
+    script = source + """
+const traces=[],stickerTrace=(stage,key,result)=>traces.push([stage,key,result]);
+const remoteTextRefusal=()=>'';let current;
+const peerStickerPin=async()=>current;
+(async()=>{
+  const record={syncKey:'key',question:'Private?',peerPin:Promise.resolve({identity:'one',pin:'one-1'})};
+  for(current of [{identity:'one',pin:'one-2'},{identity:'two',pin:'two-1'},null])await sendPeerSticker(record,'Secret',[]);
+  console.log(JSON.stringify(traces));
+})();"""
+    done = subprocess.run(['node', '-e', script], text=True, capture_output=True, timeout=15, check=True)
+    traces = json.loads(done.stdout)
+    assert traces == [['peer-changed', 'key', 'process'], ['peer-reply', 'key', 'changed'],
+                      ['peer-changed', 'key', 'identity'], ['peer-reply', 'key', 'changed'],
+                      ['peer-reply', 'key', 'unavailable']]
+    for stage, _, result in [*traces, ['peer-reply', None, 'the words of the answer']]:
+        backend.StickerBridge.trace(SimpleNamespace(), object(), dict(stage=stage, key=None, result=result))
+    lines = [json.loads(line.split('] ', 1)[1]) for line in capsys.readouterr().err.splitlines()]
+    assert [line.get('result') for line in lines] == [result for *_, result in traces] + [None]
 
 
 def test_an_older_sending_computer_is_compared_as_before():

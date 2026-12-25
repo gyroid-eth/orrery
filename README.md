@@ -221,7 +221,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 - **返すまで消えずに待つ**: 付箋はほかのアプリの前面を奪わず、時間切れやスリープ、画面・操作スペースの切り替えでは消えません。顔をドラッグして並べ替えたり切り離してまとめたりでき、見出し右端のボタンで画面端の件数バッジに畳めます（バッジ自体も好きな場所へドラッグでき、押せば元の位置と下書きが戻ります）。畳んだり `×` で閉じたりしても、回答や承認にはなりません（承認は Reader で行います）。
 - **都合のよい時にその場で返す**: 戻ったときに付箋を開いて入力し、`Return` / `Enter`（または送信ボタン。日本語入力の確定の Enter では送られません）で元のエージェントへ直接送れます。選択肢（`Pick one:` / `Pick any:`）ボタンやワンタップの **OK** にも対応し、ORRERY で担当のタブを閉じていても、画面共有時に名前や本文を隠す **Demo モード**のままでも返信できます。Mac とスマホではファイル添付もできます（Windows の付箋では添付は無効）。以前の Mail をお使いの場合、返信（Mac では添付も）には [Mail の切り替え](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) が必要です。
 - **スマホでも返す**: 外出中は、スマホの Reader で付箋を左右にスワイプしてめくり、同じボタンや文字で返せます（**Send from phone** が必要）。
-- **届いたファイルをその場で開く**: 付箋のファイル名を押すと開きます。Obsidian の vault にある `.md` には、**Open in Obsidian** も出ます（Mac・Windows）。
+- **届いたファイルをその場で開く**: 付箋のファイル名を押すと開きます。Obsidian の vault にある `.md` には、**Open in Obsidian** も出ます（Mac・Windows）。別の PC から届いた付箋でも、同じ名前の vault に同じノートがあれば、見ている PC の Obsidian で開きます。
 - **こちらからの質問も付箋で受け取る**: ORRERY の入力欄で `/sticker`（Codex は `$sticker`）を選び、質問を続けます。結論が付箋に届き、詳しい回答は会話に残ります。
 
 Windows では、Windows 版 ORRERY アプリが起動していて送り主を確かめられた場合だけ付箋が出ます（起動していないときは通常の通知になります）。[Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.md) で別のコンピューターから届く付箋にも、Mac と Windows でその場で返信でき、添付の画像や文書も開けます（[添付を開ける条件](docs/computer-use.md#判断待ちの質問を付箋にまとめる)）。

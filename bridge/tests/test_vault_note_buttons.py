@@ -209,9 +209,16 @@ def test_a_sticker_asks_with_the_same_rules_and_setting(cockpit, vault, served):
     assert served[1] == []
     assert sticker(note, True) == 'opened' and served[1] == [vault_notes.note_url((vault, str(vault), Path('日誌 12.md')))]
     assert sticker(str(vault.parent / 'loose.md'), True) == 'failed' and len(served[1]) == 1
+    named = lambda name: js(f'OrreryVaultNotes.named({json.dumps(name)})')
+    assert named('Research Vault/日誌 12.md') == note and len(served[1]) == 1
+    assert [named('Research Vault/gone.md'), named('Other/日誌 12.md'), named(None)] == [None] * 3
+    # A cockpit server from before this, and a vault that does not answer, only leave the button out.
+    for answer in ("Response.json({ok:false},{status:400})", "new Promise((_,stop)=>options.signal.onabort=()=>stop(options.signal.reason))"):
+        assert js(f"(async()=>{{const real=fetch;window.fetch=async(url,options)=>{answer};"
+                  "try{return await OrreryVaultNotes.named('Research Vault/日誌 12.md')}finally{window.fetch=real}})()") is None
     asked = len(served[2])
     js("localStorage.setItem('orrery.obsidian-button.v1','off')")
-    assert sticker(note) == 'none' and len(served[2]) == asked
+    assert sticker(note) == 'none' and named('Research Vault/日誌 12.md') is None and len(served[2]) == asked
 
 
 def test_without_obsidian_a_sticker_has_no_button(cockpit, served, monkeypatch):

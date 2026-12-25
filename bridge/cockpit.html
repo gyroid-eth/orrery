@@ -13575,7 +13575,7 @@ function remoteRelayErrorMessage(code,status,tab,payload=null){
     if(payload?.state==='drafted'||payload?.state==='unknown')return known[0].toUpperCase()+known.slice(1)+'.';
     return `Remote relay on ${label} refused: ${known}.`;
   }
-  if(code==='mobile_relay_unavailable'||status===503)return `Remote relay on ${label} is unavailable (offline or disabled).`;
+  if(code==='mobile_relay_unavailable'||(!code&&status===503))return `Remote relay on ${label} is unavailable (offline or disabled).`;
   if(status===404||code==='agent_unavailable'||code==='not_found')return `Remote agent ${tab?.name||''} is unavailable on ${label}.`;
   if(status===502)return `Telemetry peer relay for ${label} is unreachable.`;
   if(code==='refused'&&payload?.state==='refused')
@@ -18186,9 +18186,7 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
   if(waiting(target))return {status:'approval'};
   if(promptBusy||promptFiles.pending||heldPrompt)return {status:'busy'};
   if(typeof text!=='string'||typeof question!=='string'||!question.trim()||/[\r\n]/u.test(question)||
-     !Array.isArray(files)||files.length>5||(!text.trim()&&!files.length)||new Set(files.map(f=>f?.path)).size!==files.length||
-     files.some(f=>typeof f?.path!=='string'||!/^\/[^/\x00-\x1f\x7f-\x9f][^\x00-\x1f\x7f-\x9f]*$/u.test(f.path)||
-       typeof f.sourceVersion!=='string'||!/^-?[0-9]{1,20}(?::[0-9]{1,20}){4}$/.test(f.sourceVersion))||
+     (!text.trim()&&!files?.length)||!validStickerFiles(files)||
      /[\x00-\x08\x0b-\x1f\x7f]/u.test(text)||inspectPrompt(text,vocabulary))return {status:'invalid'};
   const entries=files.map(({path,sourceVersion})=>({path,sourceVersion,name:path.split('/').pop(),kind:'file'}));
   const record={name,mail_instance_id,mail_agent_id,created,vocabulary,draft:text,target,sticker:true};
@@ -18206,6 +18204,11 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
     return {status:'screen-changed-before-key'};
   if(approval)return {status:'approval'};
   return {status:result?.status||'unknown'};
+}
+function validStickerFiles(files){
+  return Array.isArray(files)&&files.length<=5&&new Set(files.map(f=>f?.path)).size===files.length&&
+    files.every(f=>typeof f?.path==='string'&&/^\/[^/\x00-\x1f\x7f-\x9f][^\x00-\x1f\x7f-\x9f]*$/u.test(f.path)&&
+      typeof f.sourceVersion==='string'&&/^-?[0-9]{1,20}(?::[0-9]{1,20}){4}$/.test(f.sourceVersion));
 }
 // Resolve only from the authenticated display. Never substitute a selected tab,
 // a locally forwarded note, or a name-only terminal commit.
@@ -18225,7 +18228,19 @@ function peerStickerRoute(sender,senderId){
 function validMailInstanceId(value){
   return typeof value==='string'&&/^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(value);
 }
+// Nobody polls the roster of other computers while the window is hidden. It may be old, or
+// never read at all. Read it then only for a sticker whose sender it does not show.
+// Stickers share one read, at the pace of the visible window.
+let peerRosterWanted=false,peerRosterRead=null,peerRosterReadAt=-Infinity;
+function readHiddenPeerRoster(){
+  if(!peerRosterRead&&Date.now()-peerRosterReadAt>=5000){
+    peerRosterReadAt=Date.now();peerRosterWanted=true;
+    peerRosterRead=Promise.resolve(peerSnapshotPoll?.kick()).finally(()=>{peerRosterWanted=false;peerRosterRead=null;});
+  }
+  return peerRosterRead;
+}
 async function peerStickerPin(sender,senderId,origin,signal=undefined){
+  if(document.hidden&&!peerStickerRoute(sender,senderId))await readHiddenPeerRoster();
   const route=peerStickerRoute(sender,senderId);
   if(!route||(origin!==undefined&&route.tab.agent.mail_instance_id!==origin))return null;
   const session=await acquireRemoteTerminalSession(route.tab,false,signal,{signedAgentId:senderId});
@@ -18263,22 +18278,54 @@ async function awaitPeerStickerPin(record){
   return null;
 }
 async function sendPeerSticker(record,text,files){
-  if(files.length||!text.trim()||remoteTextRefusal(text))return 'invalid';
+  const status=await deliverPeerSticker(record,text,files);
+  if(status!=='accepted')stickerTrace('peer-reply',record.syncKey,status);
+  return status;
+}
+// The Mac app waits 30 seconds for the answer. Files must be there before that, or nothing is sent.
+const PEER_STICKER_FILES_MS=20000,PEER_UPLOAD_CHARS=12*1024*1024;
+async function peerStickerEntries(files,signal){
+  const entries=[];
+  for(const {path,sourceVersion} of files){
+    const name=path.split('/').pop(),size=Number(sourceVersion.split(':')[2]);
+    if(!size)throw Error(name+' is empty.');
+    if(Math.ceil(size/3)*4>PEER_UPLOAD_CHARS)throw Error(name+' is too large. Files for another computer must be under 9 MiB.');
+    const response=await fetch('/telemetry/sticker-reply-file',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({path,sourceVersion}),cache:'no-store',signal});
+    if(!response.ok)throw Error(name+' could not be read. Attach it again.');
+    entries.push({file:new File([await response.blob()],name),name,...OrreryPromptAttachments.kindFor({name})});
+  }
+  return entries;
+}
+async function deliverPeerSticker(record,text,files){
+  record.refusal='';
+  if((!text.trim()&&!files.length)||remoteTextRefusal(text)||!validStickerFiles(files))return 'invalid';
   if(record.sending)return 'busy';
   if(record.finished)return 'changed';
   record.sending=true;
+  const signal=files.length?AbortSignal.timeout(PEER_STICKER_FILES_MS):null;
+  // Say why the files did not go. The sticker keeps them and the words.
+  const refuse=message=>{
+    if(files.length)record.refusal=signal.aborted?'The files took too long. Nothing was sent.':message;
+    return 'refused';
+  };
   try{
     const original=await record.peerPin;
     if(!original)return 'unavailable';
     let current;
     try{current=await peerStickerPin(record.peerSender,record.senderId,record.syncOrigin);}catch{return 'unavailable';}
     if(!current)return 'unavailable';
-    if(current.pin!==original.pin)return 'changed';
+    if(current.pin!==original.pin){
+      stickerTrace('peer-changed',record.syncKey,current.identity===original.identity?'process':'identity');
+      return 'changed';
+    }
     const valid=()=>stickerRecords.get(record.requestId)===record&&
       peerStickerRoute(record.peerSender,record.senderId)?.identity===original.identity;
     if(!valid())return 'changed';
     if(current.tab.agent.act_state==='ask')return 'approval';
-    const result=await relayRemotePrompt(current.tab,{draft:text,session:current.session,
+    let entries;
+    try{entries=await peerStickerEntries(files,signal);}catch(error){return refuse(error.message);}
+    const result=await relayRemotePrompt(current.tab,{draft:text,session:current.session,entries,signal,
       referencePrefix:'[Sticker] '+record.question+'\n\n',stickerGuard:valid});
     if(result.ok){
       record.finished=true;
@@ -18286,7 +18333,7 @@ async function sendPeerSticker(record,text,files){
       return 'accepted';
     }
     if(result.lost||result.drafted){record.finished=true;return 'unknown';}
-    return 'refused';
+    return refuse(result.message);
   }finally{record.sending=false;}
 }
 // A Windows sticker of this computer: show its file in Explorer, or its note in Obsidian.
@@ -18326,7 +18373,11 @@ async function peerStickerFile({attachment,peerSender,open}){
     const instance=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('').slice(0,32);
     const file=page.items?.find(row=>row.origin_instance===instance&&row.name===name)?.file;
     if(typeof file?.label!=='string'||!file.ref)return none('preview_expired');
-    if(!open)return {status:'here',name:file.label};
+    if(!open){
+      // The helper on the Mac reads only strings: leave `note` out when there is none.
+      const note=await OrreryVaultNotes.named(file.note);
+      return {status:'here',name:file.label,...note&&{note}};
+    }
     const data=await get('conversation/preview?'+new URLSearchParams({name,ref:file.ref}),19000);
     if(data.ok!==true)return none(data.error);
     if(!['image','text'].includes(data.kind))return none('preview_type_denied'); // As on the phone.
@@ -18343,11 +18394,12 @@ async function macPeerStickerReply(p){
      (record.displayQuestion??record.question)!==p.question)return {status:'unavailable'};
   const original=await record.peerPin;
   if(!original)return {status:'unavailable'};
-  if(p.pin===undefined)return {status:'ready',pin:original.pin,route:original.pin};
+  // An app or cockpit without this field keeps the paperclip hidden.
+  if(p.pin===undefined)return {status:'ready',pin:original.pin,route:original.pin,attachments:'1'};
   if(p.pin!==original.pin)return {status:'changed'};
   const status=await sendPeerSticker(record,p.text,p.files);
   if(record.finished)forgetSticker(record.requestId);
-  return {status};
+  return {status,...(record.refusal?{reason:record.refusal}:{})};
 }
 const stickerRecords=new Map();
 // Native windows survive reconnects and reloads. Keep the original pin
@@ -18894,7 +18946,24 @@ async function previewRemoteTerminalSession(tab,session,signal,{size=null,page=n
     alternate:size&&!page?pPayload.alternate===true:session.alternate,
     page:page&&pPayload.snapshot?pPayload:null};
 }
-async function uploadRemoteAttachments(tab,entries,session){
+// The other computer names what was wrong with the file. Say what to do about it.
+function remoteAttachmentRefusal(code,op,label){
+  const reason=String(code||'').startsWith(op+'_')?code.slice(op.length+1):'';
+  return ({
+    workspace_unavailable:`The agent’s folder on ${label} is unavailable. Reopen the agent and try again.`,
+    folder_unavailable:`The attachment folder on ${label} cannot be used. Check its permissions.`,
+    folder_full:`The attachment folder on ${label} is full. Move old files out of it.`,
+    save_failed:`${label} could not save it. Check its disk space and permissions.`,
+    too_large:'Choose a file under 9 MiB.', // The relay takes 12 MiB, and base64 adds a third.
+    pixels_too_large:'Choose an image up to 24 megapixels.',
+    format_unsupported:op==='image'?'Export it as a single-frame PNG, JPEG or WebP.':`Update the cockpit on ${label}.`,
+    format_invalid:'Rename it with a plain file extension.',
+    invalid:'It could not be read. Save a new copy.',
+    empty:'It is empty.',
+    decoder_unavailable:`Image support is missing on ${label}.`,
+  })[reason]||'';
+}
+async function uploadRemoteAttachments(tab,entries,session,signal=undefined){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   const paths=[];
   for(const entry of entries){
@@ -18913,12 +18982,14 @@ async function uploadRemoteAttachments(tab,entries,session){
       method:'POST',
       headers:{'Content-Type':'application/json','X-ORRERY-Attachment-Label':encodeURIComponent(label)},
       body:JSON.stringify(body),
-      cache:'no-store',
+      cache:'no-store',signal,
     });
     const payload=await response.json().catch(()=>null);
-    if(response.status===413||payload?.error==='payload_too_large')throw new Error(entry.name+' exceeds the remote upload size limit (12 MiB).');
+    if(response.status===413||payload?.error==='payload_too_large')throw new Error(entry.name+' is too large. Files for another computer must be under 9 MiB.');
     if(!response.ok||typeof payload?.path!=='string'){
       const code=payload?.error||(response.status===503?'mobile_relay_unavailable':'attachment_failed');
+      const refusal=remoteAttachmentRefusal(code,op,tab.machineName||tab.machine);
+      if(refusal)throw new Error(entry.name+': '+refusal);
       throw new Error(remoteRelayErrorMessage(code,response.status,tab,payload));
     }
     paths.push(payload.path);
@@ -18931,16 +19002,16 @@ function remoteQueueRequest(base,session,action,text){
   return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json'},
     cache:'no-store',body:JSON.stringify(body)});
 }
-async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null}={}){
+async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null,signal=null}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
   let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null,fallback=null;
   try{
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     if(identity&&(active.mode!=='mobile_input'||active.identity!==identity||!active.epoch||!active.revision||
        !stillValid||allowQueue||(wantsSteer&&active.cap?.steer!==true)))throw Error('Fresh terminal required');
-    if(stickerGuard&&(active.mode!=='mobile_input'||active.signedAgentId==null||entries.length||!stickerGuard()))
+    if(stickerGuard&&(active.mode!=='mobile_input'||active.signedAgentId==null||!stickerGuard()))
       throw new Error('Peer target changed.');
-    const paths=entries.length?await uploadRemoteAttachments(tab,entries,active):[];
+    const paths=entries.length?await uploadRemoteAttachments(tab,entries,active,signal??undefined):[];
     const claude=vocab.program==='claude';
     // Close Claude's @file picker before Enter, including absolute mobile paths.
     const references=paths.map(path=>(claude?'@':'')+path).join('\n')+(claude&&paths.length?' ':'');
@@ -18984,7 +19055,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       await queue();
     }else if(active.mode==='mobile_input'){
       const prepRes=await fetch(base+'/view/terminal/prepare',{
-        method:'POST',headers:jsonHeaders,cache:'no-store',
+        method:'POST',headers:jsonHeaders,cache:'no-store',signal:signal??undefined,
         body:JSON.stringify({epoch:active.epoch,choice:active.choice,revision:active.revision,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
       });
       const prepPayload=await prepRes.json().catch(()=>null);
@@ -19007,6 +19078,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
         throw Object.assign(new Error(remoteRelayErrorMessage(code,prepRes.status,tab,prepPayload)),{code,status:prepRes.status});
       }else{
         reviewedIntent=prepPayload.intent;
+        signal?.throwIfAborted(); // Never commit after the sticker was told that nothing was sent.
         committed=true;
         response=await fetch(base+'/view/terminal/commit',{
           method:'POST',headers:jsonHeaders,cache:'no-store',
@@ -20038,7 +20110,7 @@ const agentsPoll=startPoll(pollAgents,3000,{whileHidden:true,hiddenMs:HIDDEN_AGE
 const graphPoll=soloSession?null:startPoll(pollGraph,6000,{whileHidden:()=>!lineageParent.size,hiddenMs:HIDDEN_GRAPH_MS});
 const mailPoll=soloSession?null:startPoll(pollMail,4000,{whileHidden:true});
 const mailStallPoll=soloSession?null:startPoll(pollMailStalls,10000);
-const peerSnapshotPoll=(!soloSession&&typeof pollPeerSnapshot==='function')?startPoll(pollPeerSnapshot,5000):null;
+const peerSnapshotPoll=(!soloSession&&typeof pollPeerSnapshot==='function')?startPoll(pollPeerSnapshot,5000,{whileHidden:()=>peerRosterWanted}):null;
 if(!soloSession&&typeof startDesktopNotify==='function')void startDesktopNotify();
 const backendUpdatePoll=!soloSession&&typeof appInvoke==='function'&&appInvoke()
   ?startPoll(checkBackendUpdate,15000,{whileHidden:true,hiddenMs:60000}):null;
@@ -20266,7 +20338,9 @@ const conversationView=(()=>{
             const rosterReason=bindingIssue&&code==='history_'+tab.agent?.history_binding
               ?tab.agent.history_binding_reason_code:undefined;
             const reasonCode=payload?.reason_code||rosterReason;
-            const message=bindingIssue
+            // Reader has words for a conversation that cannot be read. The rest is about the connection.
+            const readerIssue=code!=='agent_unavailable'&&response.status!==502&&Object.hasOwn(OrreryConversationSource.MESSAGES,code);
+            const message=readerIssue
               ?OrreryConversationSource.bindingMessage({error:code,reason_code:reasonCode})
               :remoteRelayErrorMessage(code,response.status,tab,payload);
             const err=new Error(message);

@@ -432,7 +432,7 @@ final class StickerCard {
             detail = shorter.text
             detailHeight = shorter.height
             replyY += shift
-            for button in actions + [attachment].compactMap({ $0 }) { button.setFrameOrigin(NSPoint(x:button.frame.minX,y:button.frame.minY+shift)) }
+            for button in actions + [attachment,vault].compactMap({ $0 }) { button.setFrameOrigin(NSPoint(x:button.frame.minX,y:button.frame.minY+shift)) }
         }
     }
     var choices: StickerPick? { forwarded && !peerEditor ? nil : pick }
@@ -440,12 +440,13 @@ final class StickerCard {
     var extra: CGFloat { replyY - collapsed + (forwarded && !peerEditor ? 0 : reply?.frame.height ?? StickerReply.minimum) + (reply?.pick == nil ? 12 : 2) - (forwarded && !peerEditor ? 10 : 0) }
     var maximumExtra: CGFloat { extra + (forwarded && !peerEditor ? 0 : StickerReply.maximum - StickerReply.minimum) }
     let actions: [StickerAction]
-    // Beside the file of this Mac. It shows once the cockpit finds the file in an Obsidian vault.
+    // Beside the file. It shows once the cockpit finds the file in an Obsidian vault of this Mac.
     let vault: StickerAction?
     var inVault = false {
         didSet {
             guard let vault, inVault != oldValue else { return }
-            actions[1].setFrameSize(NSSize(width:vault.frame.maxX-18-(inVault ? 38 : 0),height:32))
+            let file = attachment ?? actions[1]
+            file.setFrameSize(NSSize(width:vault.frame.maxX-file.frame.minX-(inVault ? 38 : 0),height:32))
             showVault()
         }
     }
@@ -548,13 +549,14 @@ final class StickerCard {
             button.hint = "Show in Finder"
             button.frame = NSRect(x:18,y:rowY,width:width-36,height:32)
             buttons.append(button)
-            if !forwarded, path.lowercased().hasSuffix(".md") {
-                let open = StickerAction("Open in Obsidian")
-                open.gem()
-                open.frame = NSRect(x:width-50,y:rowY,width:32,height:32)
-                open.isHidden = true
-                gem = open
-            }
+        }
+        let remoteFile = forwarded && note.sync != nil
+        if remoteFile || !forwarded && note.file?.lowercased().hasSuffix(".md") == true {
+            let open = StickerAction("Open in Obsidian")
+            open.gem()
+            open.frame = NSRect(x:width-50,y:rowY,width:32,height:32)
+            open.isHidden = true
+            gem = open
         }
         if command != nil {
             let button = StickerAction("Copy command")
@@ -564,7 +566,7 @@ final class StickerCard {
         replyY = rowY + (forwarded || note.file != nil ? 42 : 0)
         actions = buttons
         vault = gem
-        attachment = forwarded && note.sync != nil ? StickerAction("Attachment  ↗") : nil
+        attachment = remoteFile ? StickerAction("Attachment  ↗") : nil
         attachment?.hint = "Open the file in ORRERY"
         attachment?.frame = NSRect(x:144,y:rowY,width:width-162,height:32)
         attachment?.isHidden = true

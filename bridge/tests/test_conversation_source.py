@@ -79,3 +79,38 @@ console.log('own property fallback and invalid receipt: OK');
 """
     result=subprocess.run(['node','-e',script,str(SOURCE)],capture_output=True,text=True,timeout=20)
     assert result.returncode==0,result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None,reason='node is not installed')
+def test_another_computers_reader_says_what_is_wrong_without_a_code():
+    import re
+    page=SOURCE.with_name('cockpit.html').read_text(encoding='utf-8')
+    reasons=re.search(r'^const REMOTE_RELAY_CODE_REASONS=.*?^};',page,re.M|re.S)[0]
+    relay=re.search(r'^function remoteRelayErrorMessage\(.*?^}',page,re.M|re.S)[0]
+    start=page.index('      const remoteSource={');read=page[start:page.index("          setRemoteTabStatus(tab,'remote','');",start)]
+    script='const OrreryConversationSource=require(process.argv[1]);\n'+reasons+relay+r"""
+const tab={name:'Example',machine:'lab',agent:{}},remoteTabs=new Map([['Example@lab',tab]]),baseSource=null,noted=[];
+const setRemoteTabStatus=(_,status,text)=>noted.push(text);
+"""+read+r"""}};
+(async()=>{
+  const told=[];
+  for(const [status,error] of JSON.parse(process.argv[2])){
+    globalThis.fetch=async()=>Response.json(error?{ok:false,error}:{},{status});
+    await remoteSource.read('Example@lab').catch(e=>told.push(e.message));
+  }
+  console.log(JSON.stringify({told,noted}));
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+    cases=[(503,'history_slow'),(503,'history_unavailable'),(503,'dashboard_unavailable'),(200,'history_pending'),
+           (409,'history_changed'),(404,'agent_unavailable'),(503,None),(503,'peer_relay_timeout'),(502,'peer_relay_unavailable'),(502,None)]
+    done=subprocess.run(['node','-e',script,str(SOURCE),json.dumps(cases)],capture_output=True,text=True,timeout=20)
+    assert done.returncode==0,done.stderr
+    data=json.loads(done.stdout)
+    assert data['told']==data['noted']==[
+        'The computer is busy. Retry in a moment.','The provider history is unavailable.',
+        'The telemetry dashboard could not answer. Retry in a moment.',
+        'The provider has not completed its conversation header yet.',
+        'The conversation changed. Reopen Reader to read the current session.',
+        'Remote agent Example is unavailable on lab.','Remote relay on lab is unavailable (offline or disabled).',
+        'Remote terminal input on lab timed out.','Telemetry peer relay for lab is unreachable.',
+        'Telemetry peer relay for lab is unreachable.']
