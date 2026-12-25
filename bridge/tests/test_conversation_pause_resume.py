@@ -4,6 +4,7 @@ import time
 import pytest
 
 from test_conversation_review_regressions import cockpit, stable_roster, wait_reading_layout
+from test_conversation_submissions import prepare
 
 
 def paused_reader(cockpit):
@@ -101,3 +102,56 @@ def test_collapsing_tool_group_is_not_a_scroll_to_latest(cockpit):
     assert js('controlReads') == reads
     assert js("document.querySelectorAll('.conversation-event').length") == 800
     assert js("document.querySelector('.conversation-latest').title.includes('resume')")
+
+
+def send_and_pause(cockpit, before_pause=''):
+    """Send at the end, then read further up until the retention limit pauses updates."""
+    js, wait, _ = prepare(cockpit)
+    # 180 long rows nearly fill the retained window, so the next page pauses a Reader that is further up.
+    js("""conversationView.close();window.chunk=1;window.recorded=[];
+      OrreryConversationSource.Source.prototype.read=async()=>({mode:'cursor',events:[...Array.from({length:180},(_,i)=>({
+        id:'long-'+chunk+'-'+i,role:'assistant',kind:'text',text:'Generated text. '.repeat(750),
+        cursor_before:'c:'+(chunk*1000+i),cursor_after:'c:'+(chunk*1000+i+1)})),...recorded],after:'c:'+(chunk*1000+180),has_older:true});
+      conversationView.open();window.sentRow=()=>reader.querySelector('.conversation-submission');
+      window.sentText=()=>sentRow().querySelector('.conversation-byline').textContent;
+      window.scrollToEnd=gap=>{const view=reader.querySelector('.conversation-scroll');view.dispatchEvent(new WheelEvent('wheel'));
+        view.scrollTop=view.scrollHeight-view.clientHeight-gap;view.dispatchEvent(new Event('scroll'))}""")
+    wait("reader.querySelector('[data-event-id=long-1-179]')!==null")
+    wait_reading_layout(js, timeout=5)
+    js("promptInput.value='Generated prompt sent before reading back.';sendPrompt()")
+    wait("receipts.length===1&&!promptBusy&&sentRow()?.dataset.state==='awaiting'")
+    wait_reading_layout(js, timeout=5)
+    js(before_pause + ";scrollToEnd(3000);chunk=2;conversationView.refresh()")
+    wait("reader.querySelector('.conversation-latest').title.includes('resume')")
+    return js, wait
+
+
+@pytest.mark.parametrize('was_recorded', [True, False])
+def test_a_send_is_not_called_missing_while_updates_are_paused(cockpit, was_recorded):
+    js, wait = send_and_pause(cockpit)
+    js("""window.states=[];new MutationObserver(()=>states.push(sentRow()?.dataset.state))
+        .observe(reader.querySelector('.conversation-pending'),{subtree:true,attributes:true,attributeFilter:['data-state']});
+      window.instant=0;const timeout=window.setTimeout;window.setTimeout=(f,ms,...args)=>{if(ms===1)instant++;return timeout(f,ms,...args)};
+      clock+=60001;receiptTimers.forEach(f=>f())""")
+    time.sleep(.2)
+    assert 'Awaiting record' in js('sentText()') and js("!reader.querySelector('.conversation-submission-dismiss')")
+    assert js('instant') <= 1  # it waits for the reader, not in a loop
+    if was_recorded:
+        js("recorded=[{id:'sent',role:'user',kind:'text',text:receipts[0].text,ts:new Date(clock-60000).toISOString()}]")
+    js('scrollToEnd(60);scrollToEnd(0)')  # reads again
+    if was_recorded:
+        wait("reader.querySelector('[data-event-id=sent]')!==null&&!sentRow()")
+        assert not js("states.includes('late')")
+    else:
+        wait("sentRow().dataset.state==='late'")
+        assert 'Not recorded yet' in js('sentText()')
+
+
+def test_a_send_that_was_missing_before_the_pause_stays_so(cockpit):
+    js, wait = send_and_pause(cockpit, 'clock+=60001;receiptTimers.forEach(f=>f())')
+    assert 'Not recorded yet' in js('sentText()')
+    # Another send draws the rows again.
+    js("""document.dispatchEvent(new CustomEvent('oc:prompt-sending',{detail:{attemptId:'generated-attempt',name:'ReviewFixture',
+      text:'Generated second prompt',startedAt:clock}}))""")
+    assert js("reader.querySelectorAll('.conversation-submission').length") == 2
+    assert 'Not recorded yet' in js('sentText()') and js("reader.querySelector('.conversation-submission-dismiss')!==null")
