@@ -701,7 +701,7 @@
       return true;
     }
     if(!canHold(session))return false;
-    session.held={opts,place:draftPlace(),recipient:voicePlace(),timer:setTimeout(()=>dropHeld(session,'Recognition is slow'),HOLD_MS)};
+    session.held={opts,place:draftPlace(),recipient:voicePlace(),draft:promptInput.value,timer:setTimeout(()=>dropHeld(session,'Recognition is slow'),HOLD_MS)};
     session.ws.send('finish');
     display('Finishing');
     return true;
@@ -720,7 +720,14 @@
     if(takeHeld(session))showToast('Not sent · '+reason,true);
   }
 
+  // Only the last words join the draft that waits for them. An earlier prompt or a
+  // message given back fires no beforeinput, but it is an edit like any other.
+  function dropEdited(session){
+    if(session.held&&session.held.draft!==promptInput.value)dropHeld(session,'You kept editing');
+  }
+
   function finished(session){
+    dropEdited(session);
     session.unsettled=false;
     session.speechPlace=null;
     session.sounds=0;
@@ -1730,9 +1737,11 @@
   async function deliver(session,text){
     if(!valid(session))return;
     if(!session.target){
+      dropEdited(session);
       const draft=promptInput.value;
       const space=/[a-z0-9]$/i.test(draft)&&/^[a-z0-9]/i.test(text);
       promptInput.value=draft+(space?' ':'')+text;
+      if(session.held)session.held.draft=promptInput.value;
       promptInput.dispatchEvent(new Event('input',{bubbles:true}));
       // Text that Enter already waits for needs no second Enter.
       if(session.held)session.held.wordless=false;
