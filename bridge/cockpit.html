@@ -18232,7 +18232,9 @@ async function peerStickerPin(sender,senderId,origin,signal=undefined){
   if(session.mode!=='mobile_input'||typeof session.epoch!=='string'||!session.epoch||
      typeof session.revision!=='string'||!session.revision||
      peerStickerRoute(sender,senderId)?.identity!==route.identity)return null;
-  return {...route,session,pin:JSON.stringify([route.identity,session.epoch,session.revision])};
+  // Only the first half names the process. The rest, like the epoch, also changes when the
+  // same agent's window is resized or its cockpit restarts. An older sender changes both.
+  return {...route,session,pin:JSON.stringify([route.identity,session.revision.slice(0,32)])};
 }
 // The roster or relay is often briefly behind when a sticker arrives. The Mac
 // app waits 30 seconds for this answer and never asks again, so stop before that.
