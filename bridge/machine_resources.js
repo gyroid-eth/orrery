@@ -13,6 +13,14 @@
   letter.className = 'machine-resources-letter';
   letter.setAttribute('aria-hidden', 'true');
   const headerReading = createUsageHeaderReading(letter);
+  const overflowRing = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  overflowRing.setAttribute('class', 'machine-resources-overflow-ring');
+  overflowRing.setAttribute('cx', '14');
+  overflowRing.setAttribute('cy', '14');
+  overflowRing.setAttribute('r', '13.8');
+  overflowRing.setAttribute('pathLength', '100');
+  overflowRing.setAttribute('transform', 'rotate(-90 14 14)');
+  headerReading.querySelector('.up-meter').appendChild(overflowRing);
   trigger.appendChild(headerReading);
   const browserKinds = new Map([['headless', 'Headless'], ['automation', 'Automation']]);
   const open = () => popover.matches(':popover-open');
@@ -63,11 +71,16 @@
     return Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm';
   }
 
-  function metric(label, value, percent, saturated = false, detail = '') {
+  function overflowPercent(ratio) {
+    return Number.isFinite(ratio) && ratio > 1 ? Math.min(100, (ratio - 1) * 100) : 0;
+  }
+
+  function metric(label, value, percent, saturated = false, detail = '', overflow = 0) {
     const width = Math.max(0, Math.min(100, percent || 0));
+    const extra = overflow > 0 ? ` data-overflow style="--resource-overflow:${overflow}%"` : '';
     return `<div class="machine-resources-metric"${detail ? ` title="${esc(detail)}"` : ''}>
       <span>${label}</span>
-      <span aria-hidden="true" class="machine-resources-meter"${saturated ? ' data-saturated' : ''}><i style="width:${width}%"></i></span>
+      <span aria-hidden="true" class="machine-resources-meter"${saturated ? ' data-saturated' : ''}${extra}><i style="width:${width}%"></i></span>
       <span>${value}</span>
     </div>`;
   }
@@ -157,7 +170,7 @@
       const hasGpu = Number.isInteger(gpuPercent) && gpuPercent >= 0 && gpuPercent <= 100;
       const tmp = tmpMeter(p);
       content = `<div class="machine-resources-pressure">
-        ${metric('CPU', load + cores, p.load_per_core * 50, p.load_per_core > 1)}
+        ${metric('CPU', load + cores, p.load_per_core * 100, p.load_per_core > 1, '', overflowPercent(p.load_per_core))}
         ${hasGpu ? metric('GPU', gpuPercent + '%', gpuPercent) : ''}
         ${freeSpace('Memory', p.memory_available_bytes, p.memory_total_bytes)}
         ${freeSpace(tmp.name, p.tmp_free_bytes, p.tmp_total_bytes, tmp === tempMeter ? tmp.detail : '')}
@@ -202,12 +215,20 @@
     const displayed = current || previous;
     const busiest = displayed?.busiest;
     const saturated = displayed?.saturated;
+    const isCpu = busiest?.meter.name === 'CPU';
+    const overflow = isCpu ? overflowPercent(busiest.fraction) : 0;
     const percent = busiest ? busiest.fraction * 100 : null;
     const tier = saturated ? 'low' : percent === null ? 'ok' : usageTier(100 - percent);
     trigger.dataset.reading = previous ? 'stale' : !busiest ? 'unavailable' : saturated ? 'saturated' : 'normal';
     headerReading.classList.toggle('stale', Boolean(previous));
+    headerReading.toggleAttribute('data-overflow', overflow > 0);
+    setBox(headerReading, '--resource-overflow', overflow);
     setText(letter, busiest?.meter.letter ?? '');
-    const value = paintUsageHeaderPercent(headerReading, percent, tier, '');
+    let value = paintUsageHeaderPercent(headerReading, percent, tier, '');
+    if (isCpu) {
+      value = busiest.fraction.toFixed(1) + '×';
+      setText(headerReading.querySelector('b'), value);
+    }
     const detail = busiest?.meter.detail;
     const label = busiest
       ? `${OrreryDemo.mask(busiest.machine.name)} · ${busiest.meter.name} · ${value}${detail ? ` (${detail})` : ''}${previous ? ' · Last reading' : ''}`
