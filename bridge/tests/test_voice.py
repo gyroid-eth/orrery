@@ -1854,6 +1854,109 @@ def test_failed_whisper_segment_keeps_its_neighbours():
     assert voice_profiles.transcript(segments, 90) == ("確認してください", ["low_confidence"])
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("ふ", True),
+    ("ふっ", True),
+    ("ふ。", True),
+    ("ふっ。", True),
+    ("　ふっ！？　", True),
+    ("…ふ、", True),
+    ("「ふっ」", True),
+    ("ふ.", True),
+    ("", False),
+    ("ふー", False),
+    ("ふう", False),
+    ("ふむ", False),
+    ("ぶ", False),
+    ("\u3075\u3099", False),  # NFD "ぶ" must not normalize into "ふ".
+    ("ふっ、なるほど", False),
+    ("ふたつ", False),
+    ("ファイルの確認", False),
+])
+def test_breath_only_matches_whole_text_without_punctuation(text, expected):
+    assert voice_profiles.breath(text) is expected
+
+
+@pytest.mark.parametrize("text, voiced, kept, dropped", [
+    ("ふっ。", 10, "", ["breath"]),
+    ("ふ。", 5, "", ["breath"]),
+    ("ふっ", 60, "", ["breath"]),
+    ("ふっ", 1, "", ["too_fast"]),
+    ("ふっ、なるほど", 20, "ふっ、なるほど", []),
+    ("ふー", 10, "ふー", []),
+    ("はい。", 3, "はい。", []),
+])
+def test_transcript_drops_breath_only_when_whole_text_matches(text, voiced, kept, dropped):
+    segments = voice_profiles.decoded([dict(text=text, no_speech_prob=0.0, avg_logprob=-0.3)])
+    assert voice_profiles.transcript(segments, voiced) == (kept, dropped)
+
+
+def test_breath_is_dropped_and_recorded_for_kanaria_and_whisper(auto_language, monkeypatch):
+    cap = auto_language.root / "capture"
+    cap.mkdir(mode=0o700, exist_ok=True)
+    cap.chmod(0o700)
+
+    def read_newest():
+        return json.loads(sorted(cap.glob("*.json"))[-1].read_text(encoding="utf-8"))
+
+    # Whisper (ja, en, auto): dropped as "breath", no retry/other-language pass, segments preserved.
+    for language in ("ja", "en", "auto"):
+        assert auto_language.say("ja", 0.99, {"ja": ("ふっ。", -0.3), "en": ("ふっ。", -0.3)}, voiced=60, language=language) == ""
+        assert len(auto_language.calls) == 1
+        meta = read_newest()
+        assert (meta["text"], meta["dropped"]) == ("", ["breath"])
+        assert meta["segments"][0]["text"] == "ふっ。"
+        assert auto_language.transcribe.note == {}
+
+    # A mixed segment keeps "low_confidence" + "breath" without flagging "unheard".
+    def multi(samples, language=None, **kwargs):
+        segs = [dict(text="ふ", no_speech_prob=0.0, avg_logprob=-0.3),
+                dict(text="っ", no_speech_prob=0.0, avg_logprob=-1.5)]
+        if auto_language.profile == "MLX":
+            return {"segments": segs, "language": "ja"}
+        from types import SimpleNamespace
+        return iter([SimpleNamespace(**s) for s in segs]), SimpleNamespace(language="ja", language_probability=0.99)
+
+    if auto_language.profile == "MLX":
+        monkeypatch.setattr(sys.modules["mlx_whisper"], "transcribe", multi)
+    else:
+        monkeypatch.setattr(sys.modules["faster_whisper"], "WhisperModel",
+                            lambda *a, **kw: __import__("types").SimpleNamespace(
+                                transcribe=multi, detect_language=lambda _s: ("ja", 0.99, [])))
+    worker = voice_profiles.recognizer(auto_language.profile, "whisper")
+    assert worker(tone(*[.1] * 60), "ja", 60) == ""
+    meta = read_newest()
+    assert (meta["text"], meta["dropped"]) == ("", ["low_confidence", "breath"])
+    assert worker.note == {}
+
+    # Kanaria: dropped as "breath" before Whisper second passes, original text preserved.
+    def unused(*_args, **_kwargs):
+        raise AssertionError("Whisper must not run for a Kanaria breath")
+
+    if auto_language.profile == "MLX":
+        monkeypatch.setattr(sys.modules["mlx_whisper"], "transcribe", unused)
+    else:
+        monkeypatch.setattr(sys.modules["faster_whisper"], "WhisperModel",
+                            lambda *a, **kw: __import__("types").SimpleNamespace(
+                                transcribe=unused, detect_language=unused))
+    class Samples:
+        def astype(self, _dtype):
+            return self
+
+        def __truediv__(self, _value):
+            return self
+
+        def any(self):
+            return True
+
+    monkeypatch.setattr(sys.modules["numpy"], "frombuffer", lambda *a, **kw: Samples())
+    monkeypatch.setattr(voice_profiles, "kanaria_helper", lambda: (lambda _pcm: "ふっ。"))
+    kanaria = voice_profiles.recognizer(auto_language.profile, "auto")
+    assert kanaria(tone(*[.1] * 60), "ja", 60) == ""
+    meta = read_newest()
+    assert (meta["engine"], meta["text"], meta["corrected_text"], meta["dropped"]) == ("kanaria", "ふっ。", "", ["breath"])
+
+
 def test_reset_keeps_worker_busy_until_obsolete_result_arrives():
     turns = voice_gateway.Turns()
     assert frames(turns, 1550, 50).startswith(b"0 ")
