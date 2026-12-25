@@ -194,7 +194,8 @@ def test_a_send_older_than_the_loaded_page_is_not_called_missing(cockpit, mode):
     js('clock+=60001;receiptTimers.forEach(f=>f())')
     time.sleep(.2)
     assert js('sentRow().dataset.state') == 'awaiting'
-    assert 'Awaiting record' in js('sentText()') and js("!reader.querySelector('.conversation-submission-dismiss')")
+    assert 'Awaiting record · earlier messages not loaded' in js('sentText()')
+    assert js("reader.querySelector('.conversation-submission-dismiss')!==null")
     # No automatic backward paging.
     assert js('resumeReads.filter(r=>r.before!==null).length') == 0
     if mode == 'cursor':
@@ -209,18 +210,59 @@ def test_snapshot_growth_to_limited_protects_older_send(cockpit):
     js, wait, _ = prepare(cockpit, 'hermes')
     js("""window.sentRow=()=>reader.querySelector('.conversation-submission');
       window.sentText=()=>sentRow().querySelector('.conversation-byline').textContent;
-      window.sentAt=clock;window.snapshotLimited=true;
-      promptInput.value='Generated Hermes prompt.';sendPrompt()""")
+      window.sentAt=clock;window.snapshotLimited=false;window.snapshotTurn=0;
+      conversationView.close();
+      OrreryConversationSource.Source.prototype.read=async()=>{
+        snapshotTurn++;
+        return {mode:'snapshot',provider:'hermes',
+          events:[{id:snapshotTurn===1?'old':'newer-1',role:'assistant',kind:'text',
+            text:snapshotTurn===1?'Initial reply':'Later reply',
+            ts:new Date(snapshotTurn===1?sentAt-10000:sentAt+10000).toISOString()}],
+          before:null,after:'tail-'+snapshotTurn,has_older:false,limited:snapshotLimited};
+      };conversationView.open()""")
+    wait("reader.querySelector('[data-event-id=old]')!==null")
+    js("promptInput.value='Generated Hermes prompt.';sendPrompt()")
     wait("receipts.length===1&&!promptBusy&&sentRow()?.dataset.state==='awaiting'")
-    js("""OrreryConversationSource.Source.prototype.read=async()=>({mode:'snapshot',provider:'hermes',
-      events:[{id:'newer-1',role:'assistant',kind:'text',text:'Later reply',ts:new Date(sentAt+10000).toISOString()}],
-      after:'tail-2',has_older:false,limited:snapshotLimited});conversationView.refresh()""")
+    js('snapshotLimited=true;conversationView.refresh()')
     wait("reader.querySelector('[data-event-id=newer-1]')!==null")
     js('clock+=60001;receiptTimers.forEach(f=>f())')
     time.sleep(.15)
     assert js('sentRow().dataset.state') == 'awaiting'
-    assert 'Awaiting record' in js('sentText()') and js("!reader.querySelector('.conversation-submission-dismiss')")
+    assert 'Awaiting record · earlier messages not loaded' in js('sentText()')
+    assert js("reader.querySelector('.conversation-submission-dismiss')!==null")
     js('snapshotLimited=false;conversationView.refresh()')
+    wait("sentRow().dataset.state==='late'")
+    assert 'Not recorded yet' in js('sentText()')
+
+
+def test_hermes_past_history_keeps_load_earlier_and_does_not_block_late(cockpit):
+    js, wait, _ = prepare(cockpit, 'hermes')
+    js("""window.sentRow=()=>reader.querySelector('.conversation-submission');
+      window.sentText=()=>sentRow().querySelector('.conversation-byline').textContent;
+      window.sentAt=clock;window.hermesTurn=0;
+      conversationView.close();
+      OrreryConversationSource.Source.prototype.read=async(name,options)=>{
+        hermesTurn++;
+        if(hermesTurn===1)return {mode:'snapshot',provider:'hermes',
+          events:[{id:'past.0',role:'assistant',kind:'text',text:'Previous session',ts:new Date(sentAt-60000).toISOString()},
+                  {id:'h-1',role:'assistant',kind:'text',text:'Current Hermes reply',ts:new Date(sentAt+10000).toISOString()}],
+          before:'past.0.next',after:'h-tail',has_older:true,limited:false};
+        if(options.before)return {mode:'snapshot',provider:'hermes',
+          events:[{id:'past.1',role:'assistant',kind:'text',text:'Older session',ts:new Date(sentAt-120000).toISOString()}],
+          before:null,after:'h-tail',has_older:false,limited:false};
+        return {mode:'snapshot',provider:'hermes',
+          events:[{id:'h-1',role:'assistant',kind:'text',text:'Current Hermes reply',ts:new Date(sentAt+10000).toISOString()},
+                  {id:'h-2',role:'assistant',kind:'text',text:'Second Hermes reply',ts:new Date(sentAt+20000).toISOString()}],
+          before:null,after:'h-tail-2',has_older:false,limited:false};
+      };conversationView.open()""")
+    wait("reader.querySelector('[data-event-id=h-1]')!==null")
+    assert js("!reader.querySelector('.conversation-older').hidden")
+    js("promptInput.value='Missing Hermes prompt.';sendPrompt()")
+    wait("receipts.length===1&&!promptBusy&&sentRow()?.dataset.state==='awaiting'")
+    js('conversationView.refresh()')
+    wait("reader.querySelector('[data-event-id=h-2]')!==null")
+    assert js("!reader.querySelector('.conversation-older').hidden")
+    js('clock+=60001;receiptTimers.forEach(f=>f())')
     wait("sentRow().dataset.state==='late'")
     assert 'Not recorded yet' in js('sentText()')
 
@@ -239,7 +281,7 @@ def test_missing_send_becomes_late_when_range_cannot_protect_it(cockpit, case):
     has_older = 'false' if case == 'full_cursor' else 'true'
     js(f"""window.sentAt=clock;window.resumeDone=false;
       OrreryConversationSource.Source.prototype.read=async()=>{{
-        const page={{mode:'cursor',events:{events_js},after:'c:2:1',has_older:{has_older}}};
+        const page={{mode:'cursor',events:{events_js},before:'c:2:0',after:'c:2:1',has_older:{has_older}}};
         resumeDone=true;return page;
       }};scrollToEnd(60);scrollToEnd(0)""")
     wait('resumeDone===true')

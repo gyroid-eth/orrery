@@ -703,10 +703,8 @@
         const items=[...submissions,...[...sending.values()].filter(item=>!item.recorded)].sort((a,b)=>a.at-b.at);let next=Infinity,previous=null;
         const receiptKey=item=>JSON.stringify([item.attemptId?'attempt':'sent',item.attemptId||item.id]);
         const retained=new Set(items.map(receiptKey));
-        const truncated=(hasOlder||limited)&&getContext()?.isRemote!==true;
-        const oldest=truncated?[...events.values()].reduce((min,event)=>{
-          if(isPast(event))return min;const ts=Date.parse(event.ts);return Number.isFinite(ts)&&ts<min?ts:min;
-        },Infinity):NaN;
+        const truncated=(limited||hasOlder&&before&&!before.startsWith('past.'))&&getContext()?.isRemote!==true;
+        let oldest;
         // Remove stale siblings before ordering rows that still own focus.
         for(const [key,row] of existing)if(!retained.has(key)){
           for(const url of submissionUrls.get(row)||[])URL.revokeObjectURL(url);
@@ -751,13 +749,21 @@
             }
           }
           // While updates are paused, unread, or do not reach the send time, a send cannot turn out to be missing.
-          const unreached=truncated&&Number.isFinite(oldest)&&oldest>item.at;
-          const elapsed=Date.now()-item.at,late=elapsed>=60000&&(mode&&!paused&&!unreached||row.dataset.state==='late');
+          const elapsed=Date.now()-item.at;
+          const waitingOver60=elapsed>=60000&&mode&&!paused&&row.dataset.state!=='late'&&!item.sending&&!item.withdrawn&&item.queuedAt===undefined&&!item.unmatched;
+          if(waitingOver60&&truncated&&oldest===undefined){
+            oldest=[...events.values()].reduce((min,event)=>{
+              if(isPast(event))return min;const ts=Date.parse(event.ts);return Number.isFinite(ts)&&ts<min?ts:min;
+            },Infinity);
+          }
+          const unreached=waitingOver60&&truncated&&Number.isFinite(oldest)&&oldest>item.at;
+          const late=elapsed>=60000&&(mode&&!paused&&!unreached||row.dataset.state==='late');
           const state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
             item.unmatched?'unmatched':late?'late':'awaiting';
           const status=state==='sending'?'Sending…':state==='queued'?'Queued':
             state==='withdrawn'?'Removed from queue':
-            state==='unmatched'?'Record not matched':state==='late'?'Not recorded yet':'Awaiting record';
+            state==='unmatched'?'Record not matched':state==='late'?'Not recorded yet':
+            unreached?'Awaiting record · earlier messages not loaded':'Awaiting record';
           row.dataset.state=state;row.dataset.submissionId=item.id;
           const label=row.querySelector('.conversation-byline');label.title=(item.sending?'Sending to ':'Sent → ')+item.name+' · '+status;
           paintQueueAction(row,item);
@@ -768,7 +774,7 @@
           for(const [part,value] of Object.entries(copy)){
             const span=label.querySelector('.conversation-submission-'+part);if(span.textContent!==value)span.textContent=value;
           }
-          const dismissible=state==='late'||state==='unmatched'||state==='withdrawn';
+          const dismissible=state==='late'||state==='unmatched'||state==='withdrawn'||unreached;
           let dismiss=label.querySelector('.conversation-submission-dismiss');
           if(dismissible&&!dismiss){
             dismiss=document.createElement('button');dismiss.type='button';dismiss.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-dismiss';dismiss.textContent='Dismiss';dismiss.setAttribute('aria-label','Dismiss send receipt');
@@ -2322,8 +2328,9 @@
         // The recovery page describes its own oldest row. Keep the pagination
         // state if the loaded window still starts further back.
         if(direction!=='newer'||(resynchronizing&&!prefix.length)){
-          before=page.before;hasOlder=page.has_older===true;limited=page.limited===true;
-        }else if(nativeSnapshot){hasOlder=page.has_older===true;limited=page.limited===true;}
+          before=page.before;hasOlder=page.has_older===true;
+        }
+        if(direction!=='older')limited=page.limited===true;
         if(direction!=='older'){
           after=page.after===invalidCursor?null:page.after;
           if(resynchronizing){
