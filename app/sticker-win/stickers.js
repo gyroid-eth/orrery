@@ -905,6 +905,7 @@
     if (relayBtn) {
       relayBtn.style.top = `${rowY}px`;
       cardEl.querySelector('.sticker-attachment-btn').style.top = `${rowY}px`;
+      cardEl.querySelector('.sticker-vault-btn').style.top = `${rowY}px`;
       rowY += cardEl.querySelector('.sticker-reply') ? 42 : 32;
     }
 
@@ -1858,6 +1859,7 @@
       });
       bodyEl.appendChild(attachmentBtn);
       showAttachment(attachmentBtn, item);
+      bodyEl.appendChild(vaultButton(item));
     }
 
     if (item.file) {
@@ -1873,20 +1875,7 @@
         emit({ type: 'reveal_file', id: item.id, path: item.file });
       });
       bodyEl.appendChild(fileBtn);
-      if (isNote(item.file)) {
-        const vaultBtn = document.createElement('button');
-        vaultBtn.type = 'button';
-        vaultBtn.className = 'sticker-pill-btn sticker-vault-btn';
-        vaultBtn.title = 'Open in Obsidian';
-        vaultBtn.setAttribute('aria-label', vaultBtn.title);
-        vaultBtn.innerHTML = ICONS.gem;
-        vaultBtn.hidden = !getRuntime(item.id).inVault;
-        vaultBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          emit({ type: 'vault_note', id: item.id, open: true });
-        });
-        bodyEl.appendChild(vaultBtn);
-      }
+      if (isNote(item.file)) bodyEl.appendChild(vaultButton(item));
     }
 
     if (canReply) {
@@ -2228,6 +2217,21 @@
 
   function isNote(path) { return /\.md$/i.test(path || ''); }
 
+  function vaultButton(item) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'sticker-pill-btn sticker-vault-btn';
+    button.title = 'Open in Obsidian';
+    button.setAttribute('aria-label', button.title);
+    button.innerHTML = ICONS.gem;
+    button.hidden = !getRuntime(item.id).inVault;
+    button.addEventListener('click', (e) => {
+      e.stopPropagation();
+      emit({ type: 'vault_note', id: item.id, open: true, note: item.attachmentNote });
+    });
+    return button;
+  }
+
   // The cockpit looked for the note in the vaults of this computer, or tried to open it.
   function setVaultNote(id, open, answer) {
     if (open) return setFileUnavailable(id, answer.status === 'opened' ? null : 'Couldn’t open in Obsidian');
@@ -2256,6 +2260,9 @@
     item.attachmentName = answer.status === 'here' ? answer.name : answer.status === 'offline' && told ? 'Attachment' : null;
     const button = cardEl.querySelector('.sticker-attachment-btn');
     if (button) showAttachment(button, item);
+    // The copy of the note in a vault of this computer.
+    item.attachmentNote = answer.note;
+    setVaultNote(id, false, { status: answer.note ? 'here' : 'none' });
   }
 
   function enablePeerReply(id) {
@@ -2511,7 +2518,7 @@
             .then((answer) => setFileUnavailable(ev.id, answer.status === 'opened' ? null : answer.reason || undefined));
           break;
         case 'vault_note':
-          Promise.resolve(invoke('sticker_ui', { action: 'attachment', payload: { id: ev.id } }))
+          Promise.resolve(ev.note ? { file: ev.note } : invoke('sticker_ui', { action: 'attachment', payload: { id: ev.id } }))
             .then((sticker) => askCockpit(sticker?.file ? sticker : null, ev.open))
             .catch(() => ({ status: 'failed' }))
             .then((answer) => setVaultNote(ev.id, ev.open, answer));

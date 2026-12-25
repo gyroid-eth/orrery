@@ -777,6 +777,20 @@ struct Tests {
                   fileAction.frame.minX > sharedCard.actions[0].frame.maxX,"the file sits beside Reader and waits for a press")
         fileAction.invoke?()
         try check(asked.last == true && sharedView.subtitle == "Computer offline","a failure must say why")
+        var notes = [String]()
+        peerStack.askVault = { path,open,done in
+            notes.append((open ? "open " : "look ") + path)
+            done("opened")
+        }
+        let peerGem = sharedCard.vault!, wide = fileAction.frame.width
+        try check(peerGem.isHidden && peerGem.superview === sharedView,"a peer note without a vault here has a mark")
+        reopen(["status":"here","name":"plan.md","note":"/fixture/vault/plan.md"])
+        try check(!peerGem.isHidden && fileAction.frame.width == wide-38 && fileAction.frame.maxX < peerGem.frame.minX &&
+                  peerGem.frame.minY == fileAction.frame.minY,"the mark sits beside the peer file")
+        peerGem.invoke?()
+        try check(notes == ["open /fixture/vault/plan.md"] && peerStack.selected == shared.id,"the mark opens the copy here and keeps the card")
+        reopen(["status":"here","name":"plan.md"])
+        try check(peerGem.isHidden && fileAction.frame.width == wide && notes.count == 1,"an answer without a note removes the mark")
         editor.send("?",text:"Yes",files:[["path":"sample"]]) { status in
             precondition(status == "invalid")
         }

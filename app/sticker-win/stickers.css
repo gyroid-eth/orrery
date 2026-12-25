@@ -545,6 +545,10 @@ body {
   right: 18px;
 }
 
+.sticker-attachment-btn:has(+ .sticker-vault-btn:not([hidden])) {
+  right: 56px;
+}
+
 .sticker-attachment-btn[hidden] {
   display: none;
 }

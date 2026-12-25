@@ -18361,7 +18361,11 @@ async function peerStickerFile({attachment,peerSender,open}){
     const instance=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('').slice(0,32);
     const file=page.items?.find(row=>row.origin_instance===instance&&row.name===name)?.file;
     if(typeof file?.label!=='string'||!file.ref)return none('preview_expired');
-    if(!open)return {status:'here',name:file.label};
+    if(!open){
+      // The helper on the Mac reads only strings: leave `note` out when there is none.
+      const note=await OrreryVaultNotes.named(file.note);
+      return {status:'here',name:file.label,...note&&{note}};
+    }
     const data=await get('conversation/preview?'+new URLSearchParams({name,ref:file.ref}),19000);
     if(data.ok!==true)return none(data.error);
     if(!['image','text'].includes(data.kind))return none('preview_type_denied'); // As on the phone.

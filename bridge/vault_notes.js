@@ -7,8 +7,8 @@
   const known=new Map(),waiting=new Map();
   let available=null,timer=0;  // null until the first answer
   const wanted=()=>{try{return localStorage.getItem(KEY)!=='off';}catch(_){return true;}};
-  async function post(body){
-    const response=await fetch(URL_PATH,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  async function post(body,signal){
+    const response=await fetch(URL_PATH,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
     const data=await response.json().catch(()=>null);
     if(!response.ok||data?.ok!==true)throw new Error(data?.error||'Could not open Obsidian');
     return data;
@@ -72,10 +72,16 @@
     if(open)return post({open:path}).then(()=>'opened',()=>'failed');
     return (await post({paths:[path]})).notes?.[0]===true?'here':'none';
   }
+  /* A sticker of another computer names its note as "Vault/inside.md". The path of the copy
+     here, or null. The name of the file waits for this answer, so do not wait long. */
+  async function named(note){
+    if(available===false||!wanted()||typeof note!=='string')return null;
+    return post({named:note},AbortSignal.timeout(3000)).then(data=>data.path||null,()=>null);
+  }
   // Without Obsidian on this computer, neither the buttons nor the setting exist.
   const ready=post({paths:[]}).then(data=>{available=data.available===true;}).catch(()=>{available=false;}).then(()=>{
     if(!available){waiting.clear();return;}
     mountSetting();if(waiting.size&&!timer)timer=setTimeout(ask,0);
   });
-  root.OrreryVaultNotes=Object.freeze({mark,sticker,ready});
+  root.OrreryVaultNotes=Object.freeze({mark,sticker,named,ready});
 })(window);

@@ -62,6 +62,34 @@ def vaults(kind, files=None):
     return found
 
 
+def _in_vault(parts, known):
+    """The note at these parts, the first of which names the vault."""
+    same = [vault for vault in known if vault[0].name == parts[0]]
+    if len(same) != 1:
+        return None
+    inside = '/'.join(parts[1:])
+    for form in dict.fromkeys((inside, unicodedata.normalize('NFC', inside), unicodedata.normalize('NFD', inside))):
+        if (same[0][0] / form).is_file():
+            return (*same[0], PurePosixPath(form))
+    return None
+
+
+def find_named(name, known):
+    """This computer's path of a note that another computer names `Vault/inside.md`.
+
+    Unlike a whole path, the name says which folder is the vault: no other is tried.
+    """
+    if (not isinstance(name, str) or len(name) > 4096 or re.search(r'[\x00-\x1f\x7f]', name)
+            or name.startswith(('/', '~')) or not name.lower().endswith('.md')):
+        return None
+    parts = PurePosixPath(name).parts
+    try:
+        found = _in_vault(parts, known) if len(parts) > 1 and '..' not in parts else None
+    except (OSError, ValueError):
+        return None
+    return str(found[0] / found[2]) if found else None
+
+
 def find_note(path, known):
     """The vault folder, Obsidian's path for it, and the note inside it."""
     if (not isinstance(path, str) or len(path) > 4096 or re.search(r'[\x00-\x1f\x7f]', path)
@@ -76,16 +104,7 @@ def find_note(path, known):
                 return (root, registered, note.relative_to(root)) if note.is_file() else None
         if note.exists():
             return None  # A file of this computer outside every vault.
-        hits = []
-        for index, name in enumerate(note.parts[:-1]):
-            same = [vault for vault in known if vault[0].name == name]
-            if len(same) != 1:
-                continue
-            inside = '/'.join(note.parts[index + 1:])
-            for form in dict.fromkeys((inside, unicodedata.normalize('NFC', inside), unicodedata.normalize('NFD', inside))):
-                if (same[0][0] / form).is_file():
-                    hits.append((*same[0], PurePosixPath(form)))
-                    break
+        hits = [hit for index in range(len(note.parts) - 1) if (hit := _in_vault(note.parts[index:], known))]
         return hits[0] if len(hits) == 1 else None
     except (OSError, ValueError, RuntimeError):
         return None

@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+import unicodedata
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -51,6 +52,25 @@ def test_a_note_from_another_computer_is_found_by_the_vault_name(home):
 ])
 def test_a_note_that_cannot_open_here_is_not_offered(home, path):
     assert vault_notes.find_note(path, home.known) is None
+
+
+def test_a_sticker_of_another_computer_names_the_vault_itself(home):
+    note = f'Research Vault/日誌/{NAME}'
+    here = str(home.vault / '日誌' / NAME)
+    assert vault_notes.find_named(note, home.known) == here
+    assert vault_notes.find_note(here, home.known)
+    decomposed = home.vault / unicodedata.normalize('NFD', 'ガイド.md')
+    decomposed.write_text('x', encoding='utf-8')
+    assert vault_notes.find_named('Research Vault/' + unicodedata.normalize('NFC', 'ガイド.md'), home.known) == str(decomposed)
+    # Only the first folder is a vault. One further inside the name is not tried.
+    assert vault_notes.find_note('/Other/' + note, home.known) and vault_notes.find_named('Other/' + note, home.known) is None
+    twin = home.root / 'Elsewhere/Research Vault'
+    assert vault_notes.find_named(note, [*home.known, (twin, str(twin))]) is None
+    (home.vault.parent / 'loose.md').write_text('x', encoding='utf-8')
+    (home.vault / 'plan.txt').write_text('x', encoding='utf-8')
+    for name in ('Research Vault/日誌/later.md', 'Research Vault/../loose.md', 'Research Vault/日誌', 'Research Vault/plan.txt',
+                 'loose.md', '.md', '/' + note, here, '~/' + note, 'Research Vault/a\x00.md', 'x' * 5000 + '.md', '', None, 1, ['a.md']):
+        assert vault_notes.find_named(name, home.known) is None, name
 
 
 def test_a_local_file_outside_every_vault_is_not_offered(home):
@@ -149,7 +169,10 @@ def test_the_endpoint_answers_in_one_batch_and_opens_only_vault_notes(home, monk
     assert call({'open': loose})[0] == 404 and not opened
     assert call({'open': note})[0] == 200
     assert opened == [(vault_notes.note_url(vault_notes.find_note(note, home.known)), {'use_wslview': False})]
-    for bad in ({}, [], {'paths': 'x'}, {'paths': ['/a.md'] * 201}, {'paths': [], 'open': note}):
+    away = f'Research Vault/日誌/{NAME}'
+    assert call({'named': away}) == (200, {'ok': True, 'path': note}) and len(opened) == 1
+    assert call({'named': 'Research Vault/gone.md'}) == call({'named': None}) == (200, {'ok': True, 'path': None})
+    for bad in ({}, [], {'named': away, 'open': note}, {'paths': 'x'}, {'paths': ['/a.md'] * 201}, {'paths': [], 'open': note}):
         assert call(bad)[0] == 400
     monkeypatch.setattr(vault_notes, 'vaults', lambda kind: [])
     assert call({'paths': [note]})[1] == {'ok': True, 'available': False, 'notes': [False]}

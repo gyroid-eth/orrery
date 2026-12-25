@@ -5950,7 +5950,7 @@ async def reveal_path(request: web.Request) -> web.Response:
 
 
 async def obsidian(request: web.Request) -> web.Response:
-    """Say which notes a local Obsidian vault holds, or open one there."""
+    """Say which notes a local Obsidian vault holds, where one named by another computer is, or open one."""
     try:
         payload = await request.json()
         if not isinstance(payload, dict) or len(payload) != 1:
@@ -5958,7 +5958,7 @@ async def obsidian(request: web.Request) -> web.Response:
         paths, note = payload.get("paths"), payload.get("open")
         if "paths" in payload and (not isinstance(paths, list) or len(paths) > 200):
             raise ValueError
-        if not {"paths", "open"} & set(payload):
+        if not {"paths", "named", "open"} & set(payload):
             raise ValueError
     except ValueError:
         return web.json_response({"ok": False, "error": "invalid request"}, status=400)
@@ -5971,6 +5971,10 @@ async def obsidian(request: web.Request) -> web.Response:
         available, notes = await asyncio.to_thread(look)
         return web.json_response({"ok": True, "available": available, "notes": notes},
                                  headers={"Cache-Control": "no-store"})
+
+    if "named" in payload:
+        path = await asyncio.to_thread(lambda: vault_notes.find_named(payload["named"], vault_notes.vaults(kind)))
+        return web.json_response({"ok": True, "path": path}, headers={"Cache-Control": "no-store"})
 
     def open_note():
         found = vault_notes.find_note(note, vault_notes.vaults(kind))

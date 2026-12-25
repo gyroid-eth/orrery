@@ -329,11 +329,9 @@ final class StickerStack: NSObject {
             }
             if let path = item.file {
                 model.actions[1].invoke = { [weak self] in self?.reveal(path, item:item) }
-                if let vault = model.vault {
-                    vault.invoke = { [weak self] in self?.vault(path,item.id,open:true) }
-                    view.addSubview(vault)
-                }
+                model.vault?.invoke = { [weak self] in self?.vault(path,item.id,open:true) }
             }
+            if let vault = model.vault { view.addSubview(vault) }
         }
         anchored = (lifted ?? selected).map(visibleIDs.contains) ?? false
         first = anchored ? first + batch.count : 0
@@ -647,6 +645,9 @@ final class StickerStack: NSObject {
             // When the other computer cannot be asked, its notice still tells of a file. A press then says why.
             let told = ["［添付はスマホの付箋","[Open the attachment in phone stickers"].contains { item.detail?.contains($0) == true }
             model.offer(status == "here" ? answer["name"] : status == "offline" && told ? "Attachment" : nil)
+            // The copy of the note in a vault of this Mac.
+            if let note = answer["note"] { model.vault?.invoke = { [weak self] in self?.vault(note,id,open:true) } }
+            model.inVault = answer["note"] != nil
         }
     }
 
