@@ -166,6 +166,8 @@
 .drawer-route {display:flex;align-items:flex-start;gap:5px;overflow-wrap:anywhere}
 .drawer-route:has(> .mail-route-compact) {align-items:center}
 .drawer-route time {margin-left:auto}
+.mail-terminal {display:block;grid-column:2 / -1;color:var(--ink-dim);font-size:calc(var(--right-text-size,12px) * 11 / 12)}
+.mail-terminal.is-missing {color:var(--theme-status-alert,#ff6a5d)}
 .maildrawer h2 {margin:10px 0;font-size:calc(var(--right-text-size,12px) * 13 / 12);line-height:1.35;overflow-wrap:anywhere}
 .mail-md{min-width:0;overflow-wrap:anywhere}
 .mail-md:not(.conversation-markdown){white-space:pre-wrap}

@@ -6,6 +6,8 @@
 2. Select the subject in the **ORRERY Mail** list below the graph to open the message and see who sent it.
 3. Select **×** in the message header to return to the list.
 
+When the recipient had no open terminal (tmux session), a red **Not delivered** appears under the names. It goes away when that recipient replies in the same thread. **Shown in terminal** in an opened Mail means that its notice was confirmed to have appeared in the recipient's terminal, not that it was read. When neither appears, it is unknown. Both need a version of ORRERY Telemetry that keeps this record.
+
 The list shows recent Mail from the team. Select an agent in the roster to filter to Mail involving that agent. Select **thread** on a message to read its exchanges in order.
 
 [日本語](../read-mail.md) · [Cockpit map](cockpit-map.md) · [Mail views and filters](usage.md#orrery-mail)
