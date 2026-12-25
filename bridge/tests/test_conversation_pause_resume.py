@@ -174,3 +174,76 @@ def test_a_send_is_not_called_missing_before_first_read_after_resume_or_reopen(c
     js("finishRead({mode:'cursor',events:[],after:'c:3:0',has_older:false})")
     wait("sentRow().dataset.state==='late'")
     assert 'Not recorded yet' in js('sentText()')
+
+
+@pytest.mark.parametrize('mode', ['cursor', 'snapshot'])
+def test_a_send_older_than_the_loaded_page_is_not_called_missing(cockpit, mode):
+    js, wait = send_and_pause(cockpit)
+    js(f"""window.sentAt=clock;window.resumeReads=[];window.snapshotLimited={str(mode == 'snapshot').lower()};
+      OrreryConversationSource.Source.prototype.read=async(name,options)=>{{
+        resumeReads.push({{before:options.before??null,after:options.after??null}});
+        if(options.before)return {{mode:'cursor',events:[{{id:'earlier-1',role:'assistant',kind:'text',
+          text:'Earlier message',ts:new Date(sentAt-5000).toISOString(),cursor_before:'c:1:0',cursor_after:'c:1:1'}}],
+          before:'c:1:0',after:'c:1:1',has_older:false}};
+        return {{mode:{mode!r},provider:{'hermes' if mode == 'snapshot' else 'codex'!r},
+          events:[{{id:'newer-1',role:'assistant',kind:'text',text:'Later reply',
+            ts:new Date(sentAt+10000).toISOString(),cursor_before:'c:2:0',cursor_after:'c:2:1'}}],
+          before:'c:2:0',after:'c:2:1',has_older:{str(mode == 'cursor').lower()},limited:snapshotLimited}};
+      }};scrollToEnd(60);scrollToEnd(0)""")
+    wait("reader.querySelector('[data-event-id=newer-1]')!==null")
+    js('clock+=60001;receiptTimers.forEach(f=>f())')
+    time.sleep(.2)
+    assert js('sentRow().dataset.state') == 'awaiting'
+    assert 'Awaiting record' in js('sentText()') and js("!reader.querySelector('.conversation-submission-dismiss')")
+    # No automatic backward paging.
+    assert js('resumeReads.filter(r=>r.before!==null).length') == 0
+    if mode == 'cursor':
+        js("reader.querySelector('.conversation-older').click()")
+    else:
+        js('snapshotLimited=false;conversationView.refresh()')
+    wait("sentRow().dataset.state==='late'")
+    assert 'Not recorded yet' in js('sentText()')
+
+
+def test_snapshot_growth_to_limited_protects_older_send(cockpit):
+    js, wait, _ = prepare(cockpit, 'hermes')
+    js("""window.sentRow=()=>reader.querySelector('.conversation-submission');
+      window.sentText=()=>sentRow().querySelector('.conversation-byline').textContent;
+      window.sentAt=clock;window.snapshotLimited=true;
+      promptInput.value='Generated Hermes prompt.';sendPrompt()""")
+    wait("receipts.length===1&&!promptBusy&&sentRow()?.dataset.state==='awaiting'")
+    js("""OrreryConversationSource.Source.prototype.read=async()=>({mode:'snapshot',provider:'hermes',
+      events:[{id:'newer-1',role:'assistant',kind:'text',text:'Later reply',ts:new Date(sentAt+10000).toISOString()}],
+      after:'tail-2',has_older:false,limited:snapshotLimited});conversationView.refresh()""")
+    wait("reader.querySelector('[data-event-id=newer-1]')!==null")
+    js('clock+=60001;receiptTimers.forEach(f=>f())')
+    time.sleep(.15)
+    assert js('sentRow().dataset.state') == 'awaiting'
+    assert 'Awaiting record' in js('sentText()') and js("!reader.querySelector('.conversation-submission-dismiss')")
+    js('snapshotLimited=false;conversationView.refresh()')
+    wait("sentRow().dataset.state==='late'")
+    assert 'Not recorded yet' in js('sentText()')
+
+
+@pytest.mark.parametrize('case', ['no_ts', 'empty_page', 'full_cursor', 'remote'])
+def test_missing_send_becomes_late_when_range_cannot_protect_it(cockpit, case):
+    js, wait = send_and_pause(cockpit)
+    if case == 'remote':
+        js('currentAgents[0].isRemote=true')
+    events_js = {
+        'no_ts': "[{id:'nots',role:'assistant',kind:'text',text:'No timestamp'}]",
+        'empty_page': '[]',
+        'full_cursor': "[{id:'newer-1',role:'assistant',kind:'text',text:'Later reply',ts:new Date(sentAt+10000).toISOString()}]",
+        'remote': "[{id:'newer-1',role:'assistant',kind:'text',text:'Later reply',ts:new Date(sentAt+10000).toISOString()}]",
+    }[case]
+    has_older = 'false' if case == 'full_cursor' else 'true'
+    js(f"""window.sentAt=clock;window.resumeDone=false;
+      OrreryConversationSource.Source.prototype.read=async()=>{{
+        const page={{mode:'cursor',events:{events_js},after:'c:2:1',has_older:{has_older}}};
+        resumeDone=true;return page;
+      }};scrollToEnd(60);scrollToEnd(0)""")
+    wait('resumeDone===true')
+    time.sleep(.1)
+    js('clock+=60001;receiptTimers.forEach(f=>f())')
+    wait("sentRow().dataset.state==='late'")
+    assert 'Not recorded yet' in js('sentText()')

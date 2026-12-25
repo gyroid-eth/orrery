@@ -703,6 +703,10 @@
         const items=[...submissions,...[...sending.values()].filter(item=>!item.recorded)].sort((a,b)=>a.at-b.at);let next=Infinity,previous=null;
         const receiptKey=item=>JSON.stringify([item.attemptId?'attempt':'sent',item.attemptId||item.id]);
         const retained=new Set(items.map(receiptKey));
+        const truncated=(hasOlder||limited)&&getContext()?.isRemote!==true;
+        const oldest=truncated?[...events.values()].reduce((min,event)=>{
+          if(isPast(event))return min;const ts=Date.parse(event.ts);return Number.isFinite(ts)&&ts<min?ts:min;
+        },Infinity):NaN;
         // Remove stale siblings before ordering rows that still own focus.
         for(const [key,row] of existing)if(!retained.has(key)){
           for(const url of submissionUrls.get(row)||[])URL.revokeObjectURL(url);
@@ -746,8 +750,9 @@
               addSubmissionAttachments(row,wash,item.attachments);wash.append(label,note);
             }
           }
-          // While updates are paused or no page has been read yet, a send cannot turn out to be missing.
-          const elapsed=Date.now()-item.at,late=elapsed>=60000&&(mode&&!paused||row.dataset.state==='late');
+          // While updates are paused, unread, or do not reach the send time, a send cannot turn out to be missing.
+          const unreached=truncated&&Number.isFinite(oldest)&&oldest>item.at;
+          const elapsed=Date.now()-item.at,late=elapsed>=60000&&(mode&&!paused&&!unreached||row.dataset.state==='late');
           const state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
             item.unmatched?'unmatched':late?'late':'awaiting';
           const status=state==='sending'?'Sending…':state==='queued'?'Queued':
@@ -1147,7 +1152,7 @@
       }:null});
     const stopPathLinks=root.OrreryConversationMarkdown?.observePaths?.(panel,source);
     let enabled=false,opened=false,automaticOpening=false,agent='',generation=0,controller=null,timer=0,busy=false,sessionReloadAttempted=false,invalidCursor=null;
-    let before=null,after=null,hasOlder=false,mode='',newCount=0,events=new Map();
+    let before=null,after=null,hasOlder=false,limited=false,mode='',newCount=0,events=new Map();
     let presented=true,lastPosition=null,lastWidth=0,lastHeight=0,lastFocused=null;
     let pendingPosition=null;
     let layoutTimer=0,layoutFrame=0,layoutPending=false,restoring=false,userScrolling=false,layoutStarted=0,lastUserScrollAt=0,layoutScroll=null;
@@ -1256,7 +1261,7 @@
     function clear({keepSubmissions=false,keepReading=true}={}){
       pendingPosition=keepReading?(events.size?readingPosition():pendingPosition):null;
       stopTailRelease();
-      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;layoutScroll=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
+      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;layoutScroll=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;limited=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
     }
     const tableKey=(article,index)=>JSON.stringify([article.dataset.eventId,index]);
     function saveTables(){
@@ -2317,8 +2322,8 @@
         // The recovery page describes its own oldest row. Keep the pagination
         // state if the loaded window still starts further back.
         if(direction!=='newer'||(resynchronizing&&!prefix.length)){
-          before=page.before;hasOlder=page.has_older===true;
-        }
+          before=page.before;hasOlder=page.has_older===true;limited=page.limited===true;
+        }else if(nativeSnapshot){hasOlder=page.has_older===true;limited=page.limited===true;}
         if(direction!=='older'){
           after=page.after===invalidCursor?null:page.after;
           if(resynchronizing){
