@@ -472,7 +472,7 @@ struct Tests {
         let normal = Note(id:"req-1",text:"Question",x:nil,y:nil)
         let shortId = Note(id:"hw-short",text:"Question",x:nil,y:nil)
         let upperId = Note(id:"hw-0123456789ABCDEF",text:"Question",x:nil,y:nil)
-        let face = StickerIdentity(agent:"Agent",provider:nil,assets:[:],inferProvider:false)
+        let face = StickerIdentity(agent:"Agent",provider:nil,assets:(portraits:[],marks:nil,photo:false),inferProvider:false)
         try check(StickerCard(note:localWait,width:366,face:face,agent:"Agent").humanWait, "local hw sticker must suppress OK")
         try check(StickerCard(note:remoteWait,width:366,face:face,agent:"Agent").humanWait, "remote hw sticker must suppress OK")
         try check(!StickerCard(note:normal,width:366,face:face,agent:"Agent").humanWait &&

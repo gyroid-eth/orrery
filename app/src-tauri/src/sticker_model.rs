@@ -1114,6 +1114,9 @@ impl StickerSession {
                     .map(|files| files.iter().map(PickedFile::to_json).collect())
                     .unwrap_or_default();
                 let mut value = item.to_json();
+                if let Some(sync) = &request.sync {
+                    value["sync"] = sync.clone();
+                }
                 value["agent"] = serde_json::json!(request.agent.as_deref().unwrap_or("Peer Mail"));
                 value["displayAgent"] = serde_json::json!(request.display_agent);
                 value["provider"] = serde_json::json!(request.provider);
@@ -2544,5 +2547,40 @@ mod tests {
         assert!(valid_file_path(r"C:\Example\a b.txt"));
         assert!(!valid_file_path(r"C:\Example\..\b"));
         assert!(!valid_file_path("//server/share/a"));
+    }
+
+    #[test]
+    fn render_batch_includes_sync_request_id_for_every_item() {
+        let mut store = StickerStore::new();
+        let monitors = monitors();
+        let first_id = "s00000000000000000000000000000001";
+        let second_id = "s00000000000000000000000000000002";
+        let mut first = request(first_id, "Approval pending?");
+        first["sync"] = json!(json!({
+            "key": {"origin_instance": "lab", "request_id": "hw-0123456789abcdef", "sender_id": 1},
+            "revision": 1
+        }).to_string());
+        let mut second = request(second_id, "Second approval?");
+        second["sync"] = json!(json!({
+            "key": {"origin_instance": "lab", "request_id": "hw-fedcba9876543210", "sender_id": 1},
+            "revision": 2
+        }).to_string());
+        let url = "http://127.0.0.1:8791/sticker-win/index.html".to_owned();
+        let BeginShow::Created { label, .. } = store
+            .begin_show(validate_request(&first).unwrap(), url.clone(), &monitors)
+            .unwrap()
+        else { panic!("expected created") };
+        store
+            .begin_show(validate_request(&second).unwrap(), url, &monitors)
+            .unwrap();
+        let rendered = store.session(&label).unwrap().render_state();
+        let items = rendered["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        let ids: Vec<&str> = items
+            .iter()
+            .filter_map(|item| item["sync"]["key"]["request_id"].as_str())
+            .collect();
+        assert!(ids.contains(&"hw-0123456789abcdef"));
+        assert!(ids.contains(&"hw-fedcba9876543210"));
     }
 }
