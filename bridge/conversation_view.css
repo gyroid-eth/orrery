@@ -400,7 +400,7 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-code{margin:10px 0 12px;min-width:0;max-width:100%;border:1px solid var(--hair);border-radius:4px;background:var(--panel-2);white-space:normal;overflow:hidden}
 .conversation-code-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 10px;border-bottom:1px solid var(--hair-2);font:calc(var(--conversation-text-size) * 10 / 13)/1.5 var(--mono);color:var(--ink-dim)}
 .conversation-code-language{min-width:0;overflow-wrap:anywhere}
-.conversation-code-copy{flex:none;min-height:24px;height:auto;padding:3px 6px;font-size:calc(var(--conversation-text-size) * 10 / 13)}
+.conversation-code-copy,.conversation-reply-copy>button{flex:none;min-height:24px;height:auto;padding:3px 6px;font-size:calc(var(--conversation-text-size) * 10 / 13)}
 .conversation-code-copy-wrap{display:grid;flex:none;position:relative;user-select:none}
 .conversation-code-copy-wrap>.conversation-code-copy,.conversation-code-copy-face{grid-area:1/1}
 .conversation-code-copy-wrap>.conversation-code-copy{color:transparent;font-size:0}
@@ -419,6 +419,15 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-code-copy-wrap[data-result="failed"] .conversation-code-copy-face>:not(.conversation-code-copy-error){display:none}
 .conversation-code-copy-wrap[data-result="failed"] .conversation-code-copy-error{display:block}
 .conversation-code-copy-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Whole-reply Copy sits in the gap below the reply, so no row grows. */
+.conversation-event[data-role="assistant"][data-kind="text"]{position:relative}
+.conversation-reply-copy{position:absolute;top:100%;left:0;height:24px;opacity:0;user-select:none;-webkit-user-select:none}
+.conversation-event:hover>.conversation-reply-copy,.conversation-reply-copy:focus-within{opacity:1}
+@media(hover:none){.conversation-reply-copy{opacity:1}}
+/* Idle or Working follows the last reply closely and starts at the left; a message being sent sits at the right. */
+.conversation-events:has(+ .conversation-pending:empty)>:last-child>.conversation-reply-copy{left:auto;right:0}
+/* A sticker answer or a quote being sent can start at the left as well: it keeps the gap it has once recorded. */
+.conversation-events:has(+ .conversation-pending>:is(.conversation-sticker-reply,.conversation-has-reference):first-child)>:last-child:has(>.conversation-reply-copy){margin-bottom:24px}
 .conversation-output-toggle{margin-left:auto;flex:none;min-height:24px;height:auto;padding:3px 6px;font-size:calc(var(--conversation-text-size) * 10 / 13)}
 .conversation-code pre{margin:0;padding:10px 12px;max-width:100%;box-sizing:border-box;overflow-x:auto;white-space:pre;overflow-wrap:normal;font:calc(var(--conversation-text-size) * 12 / 13)/1.75 var(--mono);tab-size:2;overscroll-behavior-x:contain}
 .conversation-code pre code{padding:0;background:none;font:inherit}

@@ -233,6 +233,28 @@
       const selected=selectedPassage;
       if(selected)reference(selected.event,selected.text,'text',()=>root.getSelection()?.removeAllRanges());
     });
+    // Whole-reply Copy: a row only holds a plain button. One set of listeners serves every row, and
+    // the button gets the code Copy's face when its row is first pointed at or focused.
+    const replyCopy=event=>event.target.closest('.conversation-reply-copy');
+    function dressReplyCopy(event){
+      const holder=event.target.closest('.conversation-event')?.querySelector(':scope>.conversation-reply-copy');
+      const button=holder?.querySelector('button:not(.conversation-code-copy)');if(!button)return;
+      const focused=document.activeElement===button;
+      button.classList.add('conversation-code-copy');motion?.enhanceCopies(holder);
+      // The face wraps the button, and moving a focused button drops its focus.
+      if(focused)button.focus({preventScroll:true});
+    }
+    listen(eventsEl,'pointerover',dressReplyCopy,{passive:true});listen(eventsEl,'focusin',dressReplyCopy);
+    listen(eventsEl,'click',event=>{
+      const button=replyCopy(event)&&event.target.closest('button');if(!button)return;
+      event.stopPropagation();clearTimeout(jumpTimer);
+      // The recorded text, not the page's.
+      const record=events.get(button.closest('.conversation-event').dataset.eventId);
+      if(record)root.OrreryConversationMarkdown.copyWith(button,record.text);
+    });
+    // A mouse press leaves focus where it was: kept here, it would hold the button on screen.
+    listen(eventsEl,'mousedown',event=>{if(replyCopy(event))event.preventDefault();});
+    listen(eventsEl,'keydown',event=>{if(replyCopy(event)&&event.key!=='Escape')event.stopPropagation();});
     let linkPress=null;
     listen(panel,'pointerdown',event=>{
       const link=event.target.closest('a'),selection=root.getSelection();
@@ -1389,7 +1411,7 @@
     }
     function textNodes(article){
       const walker=document.createTreeWalker(article,NodeFilter.SHOW_TEXT),nodes=[];
-      while(walker.nextNode())if(!walker.currentNode.parentElement?.closest('.conversation-code-head'))nodes.push(walker.currentNode);return nodes;
+      while(walker.nextNode())if(!walker.currentNode.parentElement?.closest('.conversation-code-head,.conversation-reply-copy'))nodes.push(walker.currentNode);return nodes;
     }
     function remember(force=false,recordedOnly=false){
       if(!opened||!presented||!panel.isConnected||!scroll.getClientRects().length)return;
@@ -1755,6 +1777,12 @@
       if(voice)markVoice(article,content,event.ts);
       if(human)showRecordedBroadcast(article,broadcasted.get(recordKey(event))||0);
       if(event.truncated){const note=document.createElement('div');note.className='conversation-truncated';note.textContent='Long message shortened in this reader.';article.appendChild(note);}
+      // Copying a shortened record would look complete, so it gets no button.
+      else if(assistantText(event)&&root.OrreryConversationMarkdown){
+        const holder=document.createElement('div'),copy=document.createElement('button');holder.className='conversation-reply-copy';
+        copy.type='button';copy.className='cockpit-control';copy.textContent='Copy';copy.setAttribute('aria-label','Copy reply');
+        holder.append(copy);article.append(holder);
+      }
       const target=article.querySelector('.conversation-text')||byline;
       if(jumpToEvent){
         target.classList.add('conversation-jumpable');target.tabIndex=0;target.setAttribute('role','button');
