@@ -576,6 +576,30 @@ def test_single_agent_converse_keeps_words_it_cannot_send():
     """, '{"oc-voice-follow-pane":"0"}')
 
 
+@pytest.mark.parametrize("leave", ["click('Dict');", "click('Close');", "panes.QuietCurie=null;tick();"])
+def test_words_waiting_for_the_agent_are_kept_when_the_call_ends(leave):
+    run("waiting words", """
+      agents.QuietCurie.act_state='work';global.STEER_PROGRAMS=new Set();
+      say();quiet();recognize('Still waiting.').forEach(emit);await settle();
+      assert.deepEqual([sent,promptInput.value],[[],'']);
+      %s await settle();
+      assert.deepEqual([sent,promptInput.value],[[],'Still waiting.']);
+    """ % leave, '{"oc-voice-follow-pane":"0"}')
+
+
+@pytest.mark.parametrize("status,kept", [
+    ("refused", "On its way."), ("unsubmitted", "On its way."), ("accepted", ""), ("unknown", ""),
+])
+def test_words_refused_after_the_call_ended_are_kept(status, kept):
+    run("refused late", """
+      let answer;global.sendPreparedPrompt=()=>new Promise(done=>{answer=done});
+      say();quiet();recognize('On its way.').forEach(emit);await settle(80);
+      assert.ok(answer);panes.QuietCurie=null;tick();
+      answer([{status:'%s'}]);await settle();
+      assert.equal(promptInput.value,'%s');
+    """ % (status, kept), '{"oc-voice-follow-pane":"0"}')
+
+
 SWITCH = """
       const switching=new Set(),busy={};
       global.keepsView=name=>switching.has(name);

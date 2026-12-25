@@ -1176,7 +1176,6 @@
     const name=!session.target?.remote&&session.target?.session,id=name&&mailIdentity(name);
     const back=session.back?.id===id&&performance.now()<session.back?.until?session.back:
       id&&typeof keepsView==='function'&&keepsView(name)?{name,id,earphones:session.earphones}:null;
-    if(session.outbox)recoverSpeech(session,session.outbox,!!session.target?.remote);
     mode(session);
     session.back=back;
     display('Listening',back?'Changing model · Converse will continue':note);
@@ -1344,6 +1343,7 @@
         cancelDelivery(lane);
       }
     }
+    if(!session.lane&&session.outbox)recoverSpeech(session,session.outbox,!!session.target?.remote);
     session.outbox?.controller.abort();
     session.outbox=null;
     const delivery=session.pending;
@@ -1869,7 +1869,10 @@
           box.text='';
           const result=await submitVoice(session,body+suffix,vocabulary,signal,ready,steer,queue,entries);
           if(!active()){
-            if(session.lane&&['refused','unsubmitted'].includes(result?.status))keepDraft(name,body);
+            if(['refused','unsubmitted'].includes(result?.status)){
+              if(target.remote)recoverSpeech({talk:true},{text:body},true);
+              else keepDraft(name,body);
+            }
             return;
           }
           const uncertain=result?.status==='unknown';
