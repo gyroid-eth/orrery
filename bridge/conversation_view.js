@@ -117,7 +117,7 @@
   const referenceClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const missingReference='The quoted message is not in the loaded part of this conversation.';
   let closeActiveNotice=null;
-  function mount({getContext,referenceSourceName=name=>name,source=new root.OrreryConversationSource.Source(),pollMs=4000,renderEvent=null,host=null,control=null,expandControl=null,panelId='conversationPanel',bindToggle=true,onActivate=()=>{},onState=()=>{},onCoverageChange=null,onTerminalReveal=null,focusControl=null,jumpToEvent=null,openExternalUrl=null,renderPeerAvatar=null,renderAvatar=null,configureAgentButton=null,onReference=null}){
+  function mount({getContext,referenceSourceName=name=>name,source=new root.OrreryConversationSource.Source(),pollMs=4000,renderEvent=null,host=null,control=null,expandControl=null,panelId='conversationPanel',bindToggle=true,onActivate=()=>{},onState=()=>{},onCoverageChange=null,onTerminalReveal=null,focusControl=null,jumpToEvent=null,openExternalUrl=null,renderPeerAvatar=null,renderAvatar=null,configureAgentButton=null,onReference=null,afterSending=()=>'latest'}){
     let screen=host||document.querySelector('.screen');
     const toggle=control||document.getElementById('conversationToggle');
     const listeners=[];
@@ -2576,6 +2576,8 @@
     // notification adds an ephemeral delivery receipt, never a provider event.
     // Only a subsequent exact user record replaces it (FIFO for repeated text).
     function followSubmitted(){
+      // A person who reads earlier messages (Latest is shown) can choose to stay there.
+      if(afterSending()==='keep'&&!nearBottom(true)&&!motion?.followingReply()){load('newer');return;}
       if(!resumePaused()){scroll.scrollTop=scroll.scrollHeight;newCount=0;position();remember(true);load('newer');}
     }
     listen(document,'oc:prompt-sending',event=>{

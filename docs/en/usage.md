@@ -245,7 +245,7 @@ This is a state-changing operation that asks the agent processes to exit. Unlike
 
 ## Reader
 
-Reader is the main view for following an agent's work. Select the Reader icon in the pane header for readable messages, grouped tool steps, tables, diffs, and file previews. On a narrow pane it fills the pane. Use **Settings → Appearance → Open agents in** to choose the view used when you open an agent.
+Reader is the main view for following an agent's work. Select the Reader icon in the pane header for readable messages, grouped tool steps, tables, diffs, and file previews. On a narrow pane it fills the pane. Use **Settings → Appearance → Open agents in** to choose the view used when you open an agent. **After sending in Reader**, just below it, chooses what a send does while you are reading earlier messages: **Go to latest** (the default) or **Keep my place**.
 
 [Follow work and open files in Reader](read-a-file.md)
 
