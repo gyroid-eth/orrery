@@ -20338,7 +20338,9 @@ const conversationView=(()=>{
             const rosterReason=bindingIssue&&code==='history_'+tab.agent?.history_binding
               ?tab.agent.history_binding_reason_code:undefined;
             const reasonCode=payload?.reason_code||rosterReason;
-            const message=bindingIssue
+            // Reader has words for a conversation that cannot be read. The rest is about the connection.
+            const readerIssue=code!=='agent_unavailable'&&response.status!==502&&Object.hasOwn(OrreryConversationSource.MESSAGES,code);
+            const message=readerIssue
               ?OrreryConversationSource.bindingMessage({error:code,reason_code:reasonCode})
               :remoteRelayErrorMessage(code,response.status,tab,payload);
             const err=new Error(message);
