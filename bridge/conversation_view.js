@@ -746,8 +746,8 @@
               addSubmissionAttachments(row,wash,item.attachments);wash.append(label,note);
             }
           }
-          // While updates are paused no record is read, so a send cannot turn out to be missing.
-          const elapsed=Date.now()-item.at,late=elapsed>=60000&&(!paused||row.dataset.state==='late');
+          // While updates are paused or no page has been read yet, a send cannot turn out to be missing.
+          const elapsed=Date.now()-item.at,late=elapsed>=60000&&(mode&&!paused||row.dataset.state==='late');
           const state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
             item.unmatched?'unmatched':late?'late':'awaiting';
           const status=state==='sending'?'Sending…':state==='queued'?'Queued':

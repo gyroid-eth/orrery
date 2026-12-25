@@ -155,3 +155,22 @@ def test_a_send_that_was_missing_before_the_pause_stays_so(cockpit):
       text:'Generated second prompt',startedAt:clock}}))""")
     assert js("reader.querySelectorAll('.conversation-submission').length") == 2
     assert 'Not recorded yet' in js('sentText()') and js("reader.querySelector('.conversation-submission-dismiss')!==null")
+
+
+@pytest.mark.parametrize('trigger', ['resume', 'reopen'])
+def test_a_send_is_not_called_missing_before_first_read_after_resume_or_reopen(cockpit, trigger):
+    js, wait = send_and_pause(cockpit)
+    js("""window.pendingReads=0;window.finishRead=null;
+      OrreryConversationSource.Source.prototype.read=()=>new Promise(resolve=>{pendingReads++;finishRead=resolve;});""")
+    if trigger == 'resume':
+        js('scrollToEnd(60);scrollToEnd(0)')
+    else:
+        js('conversationView.close();conversationView.open()')
+    wait('pendingReads>=1')
+    js('clock+=60001;receiptTimers.forEach(f=>f())')
+    time.sleep(.15)
+    assert js('sentRow().dataset.state') == 'awaiting'
+    assert 'Awaiting record' in js('sentText()') and js("!reader.querySelector('.conversation-submission-dismiss')")
+    js("finishRead({mode:'cursor',events:[],after:'c:3:0',has_older:false})")
+    wait("sentRow().dataset.state==='late'")
+    assert 'Not recorded yet' in js('sentText()')
