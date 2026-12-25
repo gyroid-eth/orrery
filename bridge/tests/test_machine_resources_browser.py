@@ -625,4 +625,3 @@ def test_cpu_scale_matches_header_and_popover(cockpit):
     page.wait(f"document.querySelector('{TRIGGER}').dataset.reading === 'unavailable'", timeout=20)
     unavail_st = page.js(f"({read_state})('')")
     assert unavail_st["number"] == "" and not unavail_st["headerHasOverflow"] and unavail_st["headerOverflow"] == 0
-

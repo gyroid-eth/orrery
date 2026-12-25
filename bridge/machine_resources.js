@@ -77,7 +77,7 @@
 
   function metric(label, value, percent, saturated = false, detail = '', overflow = 0) {
     const width = Math.max(0, Math.min(100, percent || 0));
-    const extra = overflow > 0 ? ` data-overflow style="--resource-overflow:${Math.min(100, overflow)}%"` : '';
+    const extra = overflow > 0 ? ` data-overflow style="--resource-overflow:${overflow}%"` : '';
     return `<div class="machine-resources-metric"${detail ? ` title="${esc(detail)}"` : ''}>
       <span>${label}</span>
       <span aria-hidden="true" class="machine-resources-meter"${saturated ? ' data-saturated' : ''}${extra}><i style="width:${width}%"></i></span>

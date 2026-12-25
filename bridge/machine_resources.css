@@ -129,9 +129,6 @@ html[data-color-theme="light"] .machine-resources-popover {
   width: var(--resource-overflow, 0%);
   height: 1.5px;
   border-radius: 1px;
-  background: var(--ln-local);
-}
-.machine-resources-meter[data-overflow][data-saturated]::after {
   background: var(--theme-status-alert, #d2685e);
 }
 
