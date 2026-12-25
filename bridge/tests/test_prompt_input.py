@@ -726,6 +726,78 @@ async def test_cockpit_enters_only_the_verified_native_draft(monkeypatch, tmp_pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('case,load,draw,clear', [
+    ('desktop', 2, 3.5, .5), ('desktop', 0, 3, 3), ('refused', 0, 0, 0), ('deadline-given', 0, 3, 3),
+], ids=['slow-to-draw-the-paste', 'slow-to-take-enter', 'enter-always-refused', 'deadline-given'])
+async def test_a_slow_antigravity_has_time_to_show_the_paste_and_take_enter(
+        monkeypatch, tmp_path, case, load, draw, clear):
+    bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
+                                                            history_dir=tmp_path))
+    bridge.master_fd = 100
+    clock = 100.0
+    monkeypatch.setattr(control, 'time', SimpleNamespace(monotonic=lambda: clock))
+    monkeypatch.setattr(bridge, '_read_ready', lambda: None)
+    monkeypatch.setattr(control, 'admit_command', lambda *args, **kwargs: None)
+    monkeypatch.setattr(submission, 'try_lock', lambda _: os.open(os.devnull, os.O_RDONLY))
+    monkeypatch.setattr(submission, 'foreground_job', lambda view, editor: (view.process, 'fixture-birth'))
+    monkeypatch.setattr(submission, 'POLL', .001)
+    monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', 0)
+    text = '\n'.join(f'Fixture line {line}' for line in range(1, 22))
+    border = '─' * 80
+
+    def screen(draft):
+        return {'meta': ['1', '0', str(len('> ' + draft)), '1', 'agy'],
+                'lines': [border, '> ' + draft, border, 'auto · Fixture · high']}
+
+    empty, pasted = screen(''), screen('[Pasted text #1 +21 lines]')
+    shown = upcoming = empty
+    due = 0
+    sent = []
+
+    async def write(data, *, before_first=None):
+        nonlocal clock, shown, upcoming, due
+        if before_first is not None:
+            before_first()
+        clock += .05
+        assert clock < 130, 'the send never ended'
+        if clock >= due:
+            shown = upcoming
+        args = shlex.split(data.decode())
+        rows = []
+        if args[0] == 'display-message':
+            rows = [native_meta(shown, generation='10')]
+        elif args[0] == 'capture-pane':
+            rows = shown['lines']
+        elif args[0] == 'load-buffer':
+            assert Path(args[-1]).read_text() == text
+            clock += load
+        elif args[0] == 'paste-buffer':
+            sent.append('paste')
+            upcoming, due = pasted, clock + draw
+        else:
+            assert args[0] == 'if-shell'
+            sent.append(fixture_key(args))
+            if case == 'refused':
+                rows = [submission.KEY_REFUSED]
+            else:
+                upcoming, due = empty, clock + clear
+        composer_reply(bridge, args, rows, revision=bridge._approval_generation('%1'))
+
+    monkeypatch.setattr(bridge, '_write_master', write)
+    diagnostics = {}
+    if case == 'deadline-given':
+        assert await bridge._composer_effect('%1', text, deadline=105, diagnostics=diagnostics) == 'unknown'
+        assert clock < 105.5
+        return
+    result = await bridge.submit_prompt('%1', text, diagnostics=diagnostics)
+    if case == 'refused':
+        assert result == 'unknown' and diagnostics == {'reason': 'screen-changed-before-key'}
+        assert sent[0] == 'paste' and set(sent[1:]) == {'C-m'}
+    else:
+        assert (result, sent) == ('accepted', ['paste', 'C-m']) and not diagnostics
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('representation,change', [
     ('literal', None), ('collapsed', None), ('wrapped', None),
     ('collapsed', 'draft'), ('wrapped', 'trailing-space'),
