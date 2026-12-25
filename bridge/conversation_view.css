@@ -504,8 +504,11 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .conversation-pdf-fullscreen .conversation-markdown-pdf{flex:1;min-height:0}
 .conversation-markdown-remote-image{cursor:pointer}
 .conversation-selection-reply{position:absolute;z-index:12;box-shadow:0 4px 18px rgb(0 0 0 / .25)}
-.conversation-preview-content.has-document-quote{padding-inline-end:max(120px,10vw)}
-.document-quote-button{position:fixed;z-index:12}
+/* It can lie over the end of a line: solid, so that the text does not show through. */
+.document-quote-button{position:fixed;z-index:12;background:color-mix(in srgb,rgb(var(--theme-accent-rgb)) 14%,var(--panel-2))}
+.document-quote-button:hover{background:color-mix(in srgb,rgb(var(--theme-accent-rgb)) 20%,var(--panel-2))}
+/* It appears while the mouse still selects: let that drag go on to the text under it. */
+.conversation-preview-content:active~.document-quote-button{pointer-events:none}
 .document-quote-button[hidden]{display:none}
 .conversation-process{display:flex;align-items:center;gap:8px;flex:none;padding:11px 14px;
   border-bottom:1px solid var(--hair);background:rgb(var(--theme-accent-rgb) / .08);color:var(--amber);font:calc(var(--conversation-text-size) * 11 / 13)/1.5 var(--mono)}
