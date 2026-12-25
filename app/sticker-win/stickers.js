@@ -1879,8 +1879,9 @@
     }
 
     if (canReply) {
+      const humanWait = /^hw-[0-9a-f]{16}$/.test(String(item.sync?.key?.request_id || item.id || ''));
       const replyEl = document.createElement('div');
-      replyEl.className = 'sticker-reply';
+      replyEl.className = 'sticker-reply' + (humanWait && !pick ? ' no-ok' : '');
       replyEl.innerHTML = `
         <div class="sticker-reply-status" hidden></div>
         <button type="button" class="sticker-ok-btn">OK</button>
@@ -1898,6 +1899,8 @@
       const maskEl = replyEl.querySelector('.sticker-field-mask');
       const attachBtn = replyEl.querySelector('.sticker-attach-btn');
       const sendBtn = replyEl.querySelector('.sticker-send-btn');
+
+      if (humanWait && !pick) replyEl.querySelector('.sticker-ok-btn')?.remove();
 
       if (pick) {
         // The choices and the field are one sheet. OK would be one more answer, so it steps aside.
@@ -1937,7 +1940,7 @@
         boxEl.before(sheetEl);
         sheetEl.append(listEl, alsoEl, boxEl);
         sheetEl.after(replyEl.querySelector('.sticker-reply-status'));
-        replyEl.querySelector('.sticker-ok-btn').remove();
+        replyEl.querySelector('.sticker-ok-btn')?.remove();
       }
 
       let composing = false;

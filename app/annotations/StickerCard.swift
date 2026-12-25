@@ -468,6 +468,7 @@ final class StickerCard {
         showVault()
     }
     var reply: StickerReply?
+    let humanWait: Bool
     var expanded = false
     var reveal: CGFloat = 0
 
@@ -491,6 +492,7 @@ final class StickerCard {
     init(note: Note, width: CGFloat, face: StickerIdentity, agent: String) {
         self.face = face
         forwarded = note.forwardedFrom != nil
+        humanWait = StickerReply.isHumanWait(note.sync?.key.request_id ?? note.id)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byCharWrapping
         paragraph.lineSpacing = 2

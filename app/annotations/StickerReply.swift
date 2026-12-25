@@ -327,6 +327,9 @@ final class ReplyText: NSTextView {
 }
 
 final class StickerReply: NSView, NSTextViewDelegate {
+    static func isHumanWait(_ id: String) -> Bool {
+        id.range(of:#"\Ahw-[0-9a-f]{16}\z"#,options:.regularExpression) != nil
+    }
     static let minimum: CGFloat = 52
     // Three rows of files, up to ~four lines of text, and a delivery status.
     static let maximum: CGFloat = minimum + 100 + 60 + 20
@@ -335,8 +338,9 @@ final class StickerReply: NSView, NSTextViewDelegate {
     private let lead: CGFloat
     // The words start beside the paperclip, or in its place where files cannot go.
     var words: CGFloat { lead + (channel.takesFiles ? 41 : 9) }
-    // With choices, they and the field are one sheet, and OK steps aside.
+    // With choices or an approval-wait sticker, OK steps aside.
     let pick: StickerPick?
+    let noOK: Bool
     private(set) var choices = [StickerChoice]()
     private(set) var picked = Set<String>()
     let also = NSTextField(labelWithString:"")
@@ -376,9 +380,10 @@ final class StickerReply: NSView, NSTextViewDelegate {
     }
     override func mouseUp(with event:NSEvent) {}
 
-    init(frame:NSRect, channel:StickerReplies, question:String, pick:StickerPick? = nil) {
+    init(frame:NSRect, channel:StickerReplies, question:String, pick:StickerPick? = nil, noOK:Bool = false) {
         self.pick = pick
-        lead = pick == nil ? 56 : 0
+        self.noOK = noOK || pick != nil
+        lead = self.noOK ? 0 : 56
         self.channel = channel
         self.question = question
         super.init(frame:frame)
@@ -421,7 +426,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         ok.hint = "Reply OK"
         ok.setAccessibilityLabel(StickerMask.shared.text("Reply OK to " + channel.agent))
         for button in [ok,attach,send] { addSubview(button) }
-        ok.isHidden = pick != nil
+        ok.isHidden = self.noOK
         also.font = .systemFont(ofSize:12)
         also.textColor = .white
         also.isHidden = true
@@ -600,7 +605,7 @@ final class StickerReply: NSView, NSTextViewDelegate {
         status.toolTip = status.stringValue
         send.isEnabled = ready
         // Only an empty reply can become OK, so written words and chosen files never mix with it.
-        ok.isEnabled = channel.ready && !locked && !picking && input.string.isEmpty && selectedFiles.isEmpty
+        ok.isEnabled = !noOK && channel.ready && !locked && !picking && input.string.isEmpty && selectedFiles.isEmpty
         attach.isHidden = !channel.takesFiles
         attach.isEnabled = !attach.isHidden && !locked && !picking && selectedFiles.count < 5
         for button in removeButtons { button.isEnabled = !locked && !picking }
