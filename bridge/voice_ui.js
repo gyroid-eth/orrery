@@ -678,9 +678,11 @@
   const HOLD_MS=6000;
   const draftPlace=()=>JSON.stringify([activeSession(),promptRecipientRevision,promptRecipients.names,captureComposerTarget()?.incarnation]);
 
+  // Words for the draft are being heard, also while an earlier message is still on its way.
+  const dictates=session=>!!(session?.ready&&session.unsettled&&!session.talk&&!session.target&&!session.speech&&
+    !session.confirming&&!session.preparing&&session.ws.readyState===WebSocket.OPEN);
   // Without new speech, Enter sends as fast as it always did.
-  const canHold=session=>!!(session?.ready&&session.finish&&session.unsettled&&!session.talk&&!session.target&&!session.speech&&
-    !session.confirming&&!session.preparing&&!promptBusy&&!promptFiles.pending&&session.ws.readyState===WebSocket.OPEN);
+  const canHold=session=>dictates(session)&&session.finish&&!promptBusy&&!promptFiles.pending;
 
   // The composer is shared. Its own Enter must also respect the original
   // destination after a terminal click has cancelled the global shortcut.
@@ -695,7 +697,8 @@
     const session=live;
     if(session?.held)return true;
     if(!opts.fromEnter&&Object.keys(opts).length)return false;
-    const place=(promptInput.value&&promptInput.spokenDraft)||session?.speechPlace;
+    // An older gateway cannot make Enter wait, so words still to come do not matter here.
+    const place=(promptInput.value&&promptInput.spokenDraft)||session?.finish&&session.speechPlace;
     if(opts.fromEnter&&place&&place.revision===promptRecipientRevision&&place.session!==activeSession()){
       showToast('Not sent · Recipient changed',true);
       return true;
@@ -745,7 +748,7 @@
   // Dictated text can arrive while the focus is elsewhere, and the focus stays
   // there. The next plain Enter sends it, as if pressed in the editor. Using a
   // terminal or another field after the speech gives Enter back to it.
-  let dictated=null,used=-Infinity,voiced=0;
+  let dictated=null,used=-Infinity,voiced=0,sounding=0;
   const TERMINALS='.xterm,.remote-terminal-output';
   const FIELDS='input,textarea,select,[contenteditable]:not([contenteditable="false"])';
   const DIALOGS='.overlay,dialog,[popover],[role="dialog"],[role="menu"],[role="listbox"],.sendguard,.prompt-send-menu,.reader-approval';
@@ -753,13 +756,13 @@
   // Speech counts before its text arrives: Enter then waits for the words. The
   // sound of typing, or of a click, does not take Enter from the terminal.
   function speechHeard(session,sound){
+    sounding=sound?sounding+1:0;
     voiced=sound&&performance.now()-used>1000?voiced+1:0;
+    // Keep the original destination even if focus changes before transcription.
+    // Right after a key or a click, only 0.12 s of sound is speech, as in the gateway.
+    if((voiced>2||sounding>5)&&!session.held&&dictates(session))session.speechPlace??=voicePlace();
     if(voiced<3)return;
-    if(!dictated&&!session.held&&canHold(session)){
-      // Keep the original destination even if focus changes before transcription.
-      session.speechPlace??=voicePlace();
-      dictated={focus:document.activeElement,wordless:true,place:session.speechPlace};
-    }
+    if(!dictated&&!session.held&&canHold(session))dictated={focus:document.activeElement,wordless:true,place:session.speechPlace};
     if(dictated?.wordless)dictated.at=performance.now();
   }
 

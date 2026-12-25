@@ -67,7 +67,7 @@
       entry.request?.abort();entry.request=null;
       if(entry.url)URL.revokeObjectURL(entry.url);entry.url=null;
       if(entry.image.hasAttribute('src')){
-        if(entry.embed&&!entry.failed&&entry.button.isConnected)
+        if(!entry.record&&!entry.failed&&entry.button.isConnected)
           entry.button.style.minHeight=entry.button.offsetHeight+'px';
         entry.image.removeAttribute('src');
         if(entry.embed?.kind==='video')entry.image.load();
@@ -119,6 +119,14 @@
       }).filter(([marker,hide])=>marker.hidden!==hide);
       if(changes.length)mutate(()=>{for(const [marker,hide] of changes)marker.hidden=hide;});
     }
+    // A picture that arrives above the view must not push down the text being read.
+    function showInline(entry){
+      const view=entry.observer===observer?scroll:host.querySelector('.conversation-preview-content');
+      const above=entry.button.getBoundingClientRect().top<view.getBoundingClientRect().top;
+      const toEnd=view.scrollHeight-view.scrollTop;
+      entry.button.style.minHeight='';entry.image.hidden=false;entry.status.hidden=true;
+      if(above&&view.scrollHeight-view.scrollTop!==toEnd)view.scrollTop=view.scrollHeight-toEnd;
+    }
     async function loadInline(entry){
       const request=new AbortController();entry.request=request;loading++;
       try{
@@ -137,13 +145,13 @@
           entry.url=pngUrl(data.data);
           entry.image.src=entry.url;
         }
-        if(entry.record?.input){
-          await entry.image.decode();
+        if(!metadata){
+          // Until it is decoded the picture has no height to show.
+          await entry.image.decode().catch(()=>{throw new Error('Preview unavailable');});
           if(entry.request!==request||!visible||!entry.button.isConnected)return;
-          entry.confirmed=true;
+          if(entry.record?.input)entry.confirmed=true;
         }
-        if(entry.embed)entry.button.style.minHeight='';
-        entry.image.hidden=false;entry.status.hidden=true;
+        showInline(entry);
         if(entry.record)syncInputMarkers(entry.record);
       }catch(error){if(entry.request===request&&error.name!=='AbortError'){
         entry.failed=true;
@@ -197,7 +205,7 @@
         entry.expand.hidden=true;node.append(entry.expand);
       }else if(embed.kind==='image'){
         media.tabIndex=0;media.setAttribute('role','button');media.title='Open image preview';
-        const activate=()=>open({label:embed.alt,media:ref});
+        const activate=()=>{embed.rememberNote();open({label:embed.alt,media:ref},{follow:true});};
         media.addEventListener('click',activate);
         media.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();activate();}});
       }
@@ -462,7 +470,13 @@
       host.classList.remove('conversation-preview-document');
       host.parentElement.classList.remove('conversation-has-preview');onClose();
     }
+    function previousNote(){
+      const entry=noteHistory.pop();if(!entry)return;
+      sourceView=false;open(entry.ref,{saved:entry});
+    }
     function dismiss(){
+      // A picture opened from a note closes back to its place in that note.
+      if(selected?.media&&noteHistory.length){previousNote();return;}
       close();(returnFocus?.()||scroll)?.focus({preventScroll:true});
     }
     async function open(ref,{follow=false,saved=null,heading='',wiki=true}={}){
@@ -481,13 +495,7 @@
       const actions=create('div','oc-tray oc-tray--m');actions.dataset.traySelect='independent';
       const closeButton=iconButton('conversation-preview-close','close','Close preview',dismiss);
       head.append(title,actions);actions.append(closeButton);
-      if(noteHistory.length){
-        const back=iconButton('conversation-preview-back','back','Back to previous note',()=>{
-          const entry=noteHistory.pop();if(!entry)return;
-          sourceView=false;open(entry.ref,{saved:entry});
-        });
-        actions.prepend(back);
-      }
+      if(noteHistory.length&&!ref.media)actions.prepend(iconButton('conversation-preview-back','back','Back to previous note',previousNote));
       if(onReference&&(ref.path?ref.origin:ref.id)){
         const reply=iconButton('conversation-preview-reply','reply','Reply with reference',()=>onReference(ref));
         reply.addEventListener('pointerdown',event=>event.preventDefault());
@@ -527,10 +535,12 @@
             // Drawn as a document by default; Source shows the file's own text.
             // Attachments resolve only through the open document's scope.
             let doc=null;
+            const rememberNote=()=>{
+              noteHistory.push({ref,data,...documentView.captureLayout(doc,body)});if(noteHistory.length>32)noteHistory.shift();
+            };
             const followLink=link=>{
               if(token!==generation)return;
-              const old={ref,data,...documentView.captureLayout(doc,body)};
-              noteHistory.push(old);if(noteHistory.length>32)noteHistory.shift();
+              rememberNote();
               const options={follow:true,heading:link.heading,wiki:link.wiki};
               if(link.target)open({label:link.target,note:{document:data.document,target:link.target,wiki:link.wiki}},options);
               else open(ref,{...options,saved:{data}});
@@ -540,7 +550,7 @@
               if(!sourceView&&!doc){
                 // A drawing failure shows the file's own text, never an error in its place.
                 try{doc=markdown.renderDocument(data.text,create('div','conversation-preview-markdown'),{
-                  media:spec=>documentView.embed(data.document,spec),wikiLink:documentView.wikiLink,
+                  media:spec=>documentView.embed(data.document,{...spec,rememberNote}),wikiLink:documentView.wikiLink,
                   relativeLink:documentView.relativeLink,obsidian:true
                 });
                   documentView.restoreLayout(doc,saved);

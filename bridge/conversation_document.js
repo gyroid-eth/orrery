@@ -149,7 +149,7 @@
     button.innerHTML=(root.OrreryIcons?.markup('reply')||'')+'<span>Quote</span>';
     host.append(button);button.hidden=true;
     let selected=null,frame=0;
-    function hide(){selected=null;button.hidden=true;view.classList.remove('has-document-quote');}
+    function hide(){selected=null;button.hidden=true;}
     function inspect(){
       frame=0;
       const selection=root.getSelection();
@@ -163,7 +163,7 @@
         if(!item.contains(range.startContainer)&&!(item.compareDocumentPosition(range.startContainer)&Node.DOCUMENT_POSITION_FOLLOWING))break;
         heading=item.textContent.trim();
       }
-      selected={path,heading,text};button.hidden=false;view.classList.add('has-document-quote');
+      selected={path,heading,text};button.hidden=false;
       const line=[...range.getClientRects()].find(rect=>rect.height&&rect.bottom>area.top)||bounds;
       const top=Math.max(area.top,Math.min(line.top-4,area.bottom-button.offsetHeight));
       const gutter=area.right-button.offsetWidth-5;
@@ -180,8 +180,8 @@
           }
         }
       }else nextTo=gutter;
-      // Keep the control alongside the selected line. The reserved gutter
-      // keeps it clear when the line has no room after the text.
+      // Keep the control alongside the selected line, or at the right edge
+      // when the line has no room after the text. The text does not move.
       button.style.left=Math.round(Math.min(gutter,nextTo))+'px';button.style.top=Math.round(top)+'px';
     }
     const plan=()=>{if(!frame)frame=root.requestAnimationFrame(inspect);};
@@ -195,7 +195,7 @@
     root.addEventListener('resize',plan,{signal});
     root.visualViewport?.addEventListener('resize',plan,{signal});
     signal.addEventListener('abort',()=>{
-      root.cancelAnimationFrame(frame);button.remove();view.classList.remove('has-document-quote');
+      root.cancelAnimationFrame(frame);button.remove();
     },{once:true});
   }
 

@@ -152,7 +152,13 @@ def serve_fake(telemetry, directory=BRIDGE):
             else:
                 super().do_GET()
 
+        def read_body(self):
+            # Also before a refusal: the connection stays open, and an unread body
+            # becomes the start of the next request, which then fails.
+            return self.rfile.read(int(self.headers["Content-Length"]))
+
         def do_POST(self):
+            body = self.read_body()
             if self.path == "/api/machine-resources/browsers/close":
                 requests, reply = telemetry.close_requests, telemetry.close_reply
             elif self.path in ("/api/peer-relay/fixture-route/api/machine-resources/browsers/close",
@@ -161,15 +167,16 @@ def serve_fake(telemetry, directory=BRIDGE):
             else:
                 self.answer({"ok": False}, 404)
                 return
-            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            requests.append(json.loads(body))
             status, data = reply
             self.answer(data, status)
 
         def do_PUT(self):
+            body = self.read_body()
             if self.path != "/telemetry/prefs":
                 self.answer({"ok": False}, 404)
                 return
-            patch = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            patch = json.loads(body)
             telemetry.prefs.update(patch["set"])
             telemetry.prefs_revision += 1
             self.answer({"prefs": telemetry.prefs, "rev": telemetry.prefs_revision})

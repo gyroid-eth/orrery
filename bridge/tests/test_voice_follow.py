@@ -46,7 +46,8 @@ global.window=global;
 Object.defineProperty(performance,'now',{value:()=>now});
 global.document={hidden:true,documentElement:{dataset:{}},getElementById:get,createElement:()=>({style:{},append(){},setAttribute(){},toggleAttribute(){}}),createTextNode:t=>t};
 global.location={host:'fixture'};
-global.addEventListener=()=>{};
+const on={};
+global.addEventListener=(type,run)=>{on[type]=run};
 global.matchMedia=()=>({matches:true});
 global.getComputedStyle=()=>({color:'white'});
 const ticks=[],realInterval=setInterval;
@@ -399,6 +400,46 @@ def test_words_one_agent_refused_are_not_sent_to_another(follows):
       front='QuietCurie';enter();
       assert.deepEqual(submitted,[['QuietCurie','Keep this']]);
     """, '{"oc-voice-follow-pane":"%s"}' % follows)
+
+
+DICTATION = """
+      const text=value=>emit({generation:generation(),text:value}),end=()=>emit({generation:generation(),finished:true});
+      const press=()=>{enter();end()},pointer=target=>on.pointerdown({target}),button={closest:()=>null};
+      click('Dict');
+"""
+OLDER = """click('Close');global.fetch=async()=>({ok:true,json:async()=>({ticket:'sample'})});
+      click('Start');await settle();emit({ready:'MLX'});click('Dict');"""
+
+
+@pytest.mark.parametrize("words", [
+    "promptBusy=true;say(10);promptBusy=false;",
+    "promptFiles.pending=true;say(10);promptFiles.pending=false;",
+    "say(10);text('Mine.');pointer(button);sendPrompt();end();submitted.length=0;now+=2000;say(10);",
+    "pointer(button);say(10);",
+    OLDER + "say(10);",
+], ids=["during another send", "while a file is read", "after the send button", "right after a click", "older gateway"])
+def test_dictated_words_stay_with_the_agent_they_were_said_to(words):
+    run("dictation", DICTATION + words + """
+      front='SunnyEuler';quiet();text('Yours.');press();
+      assert.deepEqual([submitted,promptInput.value,toasts.at(-1)],[[],'Yours.','Not sent · Recipient changed']);
+      front='QuietCurie';press();
+      assert.deepEqual(submitted,[['QuietCurie','Yours.']]);
+    """)
+
+
+def test_the_sound_of_a_click_is_not_speech_to_an_agent():
+    run("click", DICTATION + """
+      pointer(button);say(5);quiet(5);front='SunnyEuler';now+=2000;say(10);text('Yours.');press();
+      assert.deepEqual(submitted,[['SunnyEuler','Yours.']]);
+    """)
+
+
+def test_a_noise_on_an_older_gateway_does_not_stop_another_draft():
+    """That gateway never says that a sound brought no words."""
+    run("noise", DICTATION + OLDER + """
+      say(10);front='SunnyEuler';promptInput.value='From the history';enter();
+      assert.deepEqual(submitted,[['SunnyEuler','From the history']]);
+    """)
 
 
 def test_each_agent_gets_the_guidance_once():

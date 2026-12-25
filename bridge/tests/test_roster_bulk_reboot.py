@@ -246,6 +246,21 @@ def test_select_shows_only_agents_with_bulk_checkboxes(roster):
     assert js("getComputedStyle(tiles.get('QuartzFixture').querySelector('.bulk-check')).opacity==='1'")
 
 
+def test_a_picked_box_stands_out_in_the_light_theme(roster):
+    """An unpicked box had the dark theme's fill, so it looked like the picked one."""
+    js, _, _ = roster
+    js("OrreryColorTheme.setPreference('light');"
+       "document.head.insertAdjacentHTML('beforeend','<style>.bulk-check{transition:none!important}</style>')")
+    fill = """name=>{const box=tiles.get(name).querySelector('.bulk-check');
+        const channels=getComputedStyle(box).backgroundColor.match(/[\\d.]+/g).map(Number);
+        return Math.min(...channels.slice(0,3))}"""
+    assert js(f"({fill})('CopperFixture')") > 200
+    js("tiles.get('CopperFixture').click()")
+    assert js("tiles.get('CopperFixture').classList.contains('bulk-selected')")
+    assert js(f"({fill})('CopperFixture')") < 100
+    assert js(f"({fill})('QuartzFixture')") > 200
+
+
 def test_history_read_from_search_cannot_join_selection_without_a_session(roster):
     """A past row from 7d may be read, but selection keeps only live shells.
 

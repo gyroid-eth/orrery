@@ -1140,6 +1140,9 @@
   .ghostty-action:disabled{opacity:.45;cursor:wait}
   /* terminal stage: existing termhosts move between single view and split cells */
   .screen{--prompt-height:112px}
+  /* Nothing inside the reader uses this height. Stopping it there keeps a growing message box from
+     restyling every row of the conversation on each frame. */
+  .conversation-panel>*{--prompt-height:initial}
   #voiceSetup:not([hidden]){display:flex;align-items:center;gap:var(--oc-head-gap);min-width:0}
   #voiceSetup{flex-wrap:wrap;color:var(--ink);line-height:1.45}
   #voiceNote{flex:1 1 275px;overflow-wrap:anywhere}
@@ -8343,12 +8346,14 @@ function renderUsagePill(){
       if(!slot.hidden)values.push(name+' '+b.textContent+(stale?' ('+stale+')':''));
       continue;
     }
-    const bind=prov?usageBinding(prov):null;
+    const visible=prov?usageVisibleWindows(prov):[];
+    const claude=prov?.provider==='claude';
+    const windows=claude?visible.filter(w=>!/^(?:claude\s+)?fable\b/i.test(w.limit||w.label)):visible;
+    const bind=claude?usageBestWindow(windows.filter(w=>!w.extra)):prov?usageBinding(prov):null;
     const stale=prov?.status==='stale';
     const previous=!!bind&&usagePrevious(bind,stale);
     const countdown=bind?usageWindowCountdown(bind,stale):'';
-    const windows=prov?usageVisibleWindows(prov):[];
-    const unknown=windows.some(w=>!usageHasValue(w));
+    const unknown=(visible.length>0&&!windows.length)||windows.some(w=>!usageHasValue(w));
     slot.classList.toggle('previous',previous);
     const flag=slot.querySelector('.up-prev-label');
     if(previous&&!flag){
@@ -13673,7 +13678,9 @@ function handleRemoteTerminalScroll(tab){
   const pre=tab.terminalPre,previous=tab.lastScrollTop;
   tab.lastScrollTop=pre.scrollTop;
   if(pre.scrollTop>previous&&pre.scrollHeight-pre.scrollTop-pre.clientHeight<2)leaveRemoteHistory(tab);
-  else if(pre.scrollTop<previous&&pre.scrollTop<=0)requestRemoteHistory(tab);
+  // Text that fits the box cannot be scrolled: it reached the top because the
+  // box grew. The wheel and PageUp still ask for older lines there.
+  else if(pre.scrollTop<previous&&pre.scrollTop<=0&&pre.scrollHeight>pre.clientHeight)requestRemoteHistory(tab);
 }
 function handleRemoteTerminalWheel(tab,event){
   if(!tab.viewport||!event.deltaY||event.ctrlKey||event.metaKey||event.shiftKey)return;
@@ -19343,7 +19350,7 @@ function sendPrompt(opts={}){
   if(promptBusy||promptFiles.pending)return;
   const draft=promptInput.value;
   const entries=promptFiles.entries;
-  const switching=!promptRecipients.names.length&&!promptRecipients.hasRemote()&&modelSwitch.holds(activeSession())&&(draft.trim()||modelSwitch.empty(activeSession()));
+  const switching=!promptRecipients.names.length&&!promptRecipients.hasRemote()&&modelSwitch.holds(activeSession())&&(draft.trim()||entries.length||modelSwitch.empty(activeSession()));
   const instant=opts.fromEnter&&!heldPrompt&&!entries.length&&!readerReply?.hasReference&&
     !selectedSteerTarget&&draft.trim()&&!/^[\x2f!$>]/u.test(draft.trim())&&
     promptRecipients.names.length<=1&&!promptRecipients.hasRemote()&&(promptRecipients.names.length||!activeRemoteTab());
@@ -19368,6 +19375,8 @@ function sendPrompt(opts={}){
   if(switching){
     if(entries.length){showToast('Files cannot go with a model switch. Send them after it.',true);return;}
     const quote=readerReply?.document,quoted=quote?OrreryConversationDocument.formatQuote(quote,draft)?.prefix:readerReply?.compose('')||'';
+    // A passage or reference of a file goes only to the agent that showed it, also with a switch.
+    if(readerReply&&!readerReply.guard([activeSession()])(activeRemoteTab()?.replyTarget||captureComposerTarget()))return;
     if(quoted===undefined){showToast('The quote and input do not fit',true);return;}
     if(modelSwitch.send(activeSession(),draft.trim()&&quoted+draft)){hideUnconfirmedSend();clearSentDraft(draft,{recordHistory:false});}
     return;

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import conversation_history as history
+from conversation_mail import received,received_queued
 from test_conversation_providers import claude,dsh,line,row,make_db
 
 NOTICE='ORRERY Mail notification: message from ParentFixture [high]: Review ready. Body (complete; no inbox fetch needed): Generated full message\nSecond line.'
@@ -66,6 +67,35 @@ def test_recorded_notification_is_mail_with_coverage(tmp_path,provider,text,cove
         assert event['mail'][0]['body']=='Generated excerpt'
     elif coverage=='unavailable':
         assert event['mail'][0]['body']==''
+
+# Telemetry's Mail watcher ends the first notice after a resume with this, for the agent.
+RESUMED=' [ORRERY: you were closed and resumed. Your file reservations have ended; reserve files again before you edit.]'
+ONE_LINE=ID_NOTICE.replace('\n',' ⏎ ')+' '
+each_coverage=pytest.mark.parametrize('text',[ONE_LINE,ID_PREVIEW,ID_FETCH],ids=['complete','preview','no-body'])
+
+@pytest.mark.parametrize('provider',['codex','claude','dsh','hermes'])
+@each_coverage
+def test_the_sentence_added_after_a_resume_does_not_change_the_card(tmp_path,provider,text):
+    shown=[]
+    for name,notice in (('plain',text),('resumed',text+RESUMED)):
+        (tmp_path/name).mkdir()
+        event=native(tmp_path/name,provider,notice)[0]
+        shown.append((event['kind'],event['text'],event.get('mail')))
+    assert shown[0]==shown[1] and shown[0][0]=='mail'
+
+@each_coverage
+def test_padding_or_typed_text_after_that_sentence_is_read_as_before(text):
+    event=dict(kind='text',role='user')
+    for pad in ('',' '*40):
+        assert received(dict(event,text=text+RESUMED+pad))==received(dict(event,text=text+pad))
+        typed=pad+'\nTyped by a person'
+        plain=received_queued(dict(event,text=text+typed))
+        assert received_queued(dict(event,text=text+RESUMED+typed))==plain and plain['mail']
+
+def test_a_quote_of_that_sentence_stays_visible():
+    quote=dict(kind='text',role='user',text='The log says'+RESUMED)
+    assert received(quote)==quote and received_queued(quote)==quote
+    assert RESUMED in received(dict(quote,text=ONE_LINE+RESUMED+' twice'))['mail'][0]['body']
 
 @pytest.mark.parametrize('provider',['codex','claude','dsh','hermes'])
 def test_send_is_mail_allowlist_not_raw_arguments_or_confirmation(tmp_path,provider):

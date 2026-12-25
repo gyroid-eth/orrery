@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_conversation_mail import RESUMED
 from test_conversation_providers import claude, line, page, row
 from test_conversation_submissions import cockpit, prepare
 from conversation_readers import normalize
@@ -99,6 +100,7 @@ def test_consumed_prompt_falls_back_to_line_timestamp(stamp):
     assert event['ts'] == '2026-11-04T07:00:02Z'
 
 
+@pytest.mark.parametrize('resumed', ['', RESUMED], ids=['plain', 'resumed'])
 @pytest.mark.parametrize('notice,reply,body', [
     (COMPLETE,REFERENCE,'Fixture note'),
     (NOTICE+'. Body preview: Excerpt ... Fetch inbox to read the rest.','日本語\nSecond line','Excerpt'),
@@ -109,8 +111,8 @@ def test_consumed_prompt_falls_back_to_line_timestamp(stamp):
      '日本語\nSecond line','Excerpt'),
     (NOTICE+'. Please call the ORRERY Mail fetch_inbox tool to read it.','Aだね',''),
 ])
-def test_queued_notice_recovers_a_structural_boundary(notice,reply,body):
-    (_,event),=normalize(queued(notice+reply),'claude','fixture-session')
+def test_queued_notice_recovers_a_structural_boundary(notice,reply,body,resumed):
+    (_,event),=normalize(queued(notice+resumed+reply),'claude','fixture-session')
     assert event['kind']=='text' and event['text']==reply
     mail,=event['mail']
     assert mail['subject']=='Generated notice' and mail['body']==body

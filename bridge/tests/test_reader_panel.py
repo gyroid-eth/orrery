@@ -339,3 +339,17 @@ def test_notice_load_earlier_is_clickable_at_the_top(cockpit, theme, width):
     wait_reading_layout(js)
     assert js("getComputedStyle(document.querySelector('.conversation-older')).visibility") == 'visible'
     assert js("document.activeElement.classList.contains('conversation-scroll')")
+
+
+@pytest.mark.parametrize('layout', ['single', 'split'])
+def test_roster_update_keeps_focus_on_full_width(cockpit, layout):
+    if layout == 'single':
+        js, wait, client = opened(cockpit)
+    else:
+        js, wait, client = setup(cockpit, 2)
+        js("document.querySelector('.split-cell[data-session=OtherFixture] .split-history-toggle').click()")
+        wait("document.querySelector('.split-cell .conversation-expand:not([hidden])')!==null")
+    js("document.querySelector('.conversation-expand:not([hidden])').focus()")
+    assert js('document.activeElement.classList.contains("conversation-expand")')
+    js("document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:currentAgents}}))")
+    assert js('document.activeElement.classList.contains("conversation-expand")')

@@ -283,6 +283,30 @@ def test_enter_after_recipient_switch(cockpit, monkeypatch, terminal, pending):
     assert js("promptInput.value") == "Run the tests"
 
 
+def test_words_after_the_send_button_stay_with_their_agent(cockpit, monkeypatch):
+    js, wait, client, say = dictate(cockpit, monkeypatch)
+    speak(js)
+    say()
+    click(client, js, "promptSendBtn")
+    finish(js)
+    assert js("sent") == ["Run the tests"]
+    js("const now=performance.now.bind(performance);performance.now=()=>now()+1500")
+    speak(js)
+    js("openFixtureAgent('Other');finishAgentAttach('Other',2)")
+    wait("activeSession()==='Other'")
+    say("Update the docs")
+    js("promptInput.focus()")
+    press(client)
+    finish(js)
+    assert js("[sent.length,promptInput.value]") == [1, "Update the docs"]
+    js("openFixtureAgent('Example');finishAgentAttach('Example',1)")
+    wait("activeSession()==='Example'")
+    js("promptInput.focus()")
+    press(client)
+    finish(js)
+    assert js("sent") == ["Run the tests", "Update the docs"]
+
+
 def test_enter_keeps_reader_approval(cockpit, monkeypatch):
     js, wait, client, say = dictate(cockpit, monkeypatch)
     js("""const box=document.createElement('div');box.className='reader-approval';

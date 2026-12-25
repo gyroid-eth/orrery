@@ -17,6 +17,8 @@ use tauri_plugin_global_shortcut::{
 #[cfg(windows)]
 mod windows_backend;
 #[cfg(not(windows))]
+mod backend_log;
+#[cfg(not(windows))]
 mod backend_sidecar;
 #[cfg(target_os = "macos")]
 mod sticker_link;
@@ -1084,10 +1086,7 @@ fn backend_sidecar_paths() -> Result<(PathBuf, PathBuf), String> {
 #[cfg(not(windows))]
 fn backend_log_stdio() -> (std::process::Stdio, std::process::Stdio) {
     let log = home_directory().map(|home| home.join("Library/Logs/ORRERY/backend.log"));
-    let opened = log.and_then(|path| {
-        std::fs::create_dir_all(path.parent()?).ok()?;
-        std::fs::OpenOptions::new().create(true).append(true).open(path).ok()
-    });
+    let opened = log.and_then(|path| backend_log::open(&path).ok());
     match opened.and_then(|file| Some((file.try_clone().ok()?, file))) {
         Some((out, err)) => (out.into(), err.into()),
         None => (std::process::Stdio::null(), std::process::Stdio::null()),

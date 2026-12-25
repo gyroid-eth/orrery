@@ -230,6 +230,9 @@
     listen(replyButton,'pointerdown',event=>{event.preventDefault();event.stopPropagation();});
     listen(replyButton,'click',event=>{
       event.stopPropagation();clearTimeout(jumpTimer);
+      // On a slow page the press can come before the frame that reads the end of the selection.
+      // A press that cleared the selection still quotes the passage read before it.
+      if(selectionFrame&&root.getSelection()?.isCollapsed===false){cancelAnimationFrame(selectionFrame);selection();}
       const selected=selectedPassage;
       if(selected)reference(selected.event,selected.text,'text',()=>root.getSelection()?.removeAllRanges());
     });
@@ -371,10 +374,18 @@
       if(!(opened&&presented))return;
       if(current.act_state==='work'||current.running!==true||paused)stopTailRelease();
       if(tailReleased)return;
-      const top=scroll.scrollTop;
+      // Measuring takes the room away. Keep the scroll range meanwhile: cut
+      // short, it moves a reader near the end, and putting them back undoes
+      // what they have scrolled since.
+      const spare=tailRoom.hidden?0:tailRoom.offsetHeight+8;
+      if(spare)scroll.style.paddingBottom=parseFloat(getComputedStyle(scroll).paddingBottom)+spare+'px';
+      measureTail(current,spare);
+      if(spare)scroll.style.paddingBottom='';
+    }
+    function measureTail(current,spare){
       tailRoom.hidden=true;
       const row=current.running===true&&!paused?rawRows().findLast(child=>!child.hidden):null;
-      if(!row||scroll.scrollHeight<=scroll.clientHeight){heldTail=null;return;}
+      if(!row||scroll.scrollHeight-spare<=scroll.clientHeight){heldTail=null;return;}
       // The bottom padding grows while the Latest button shows; it is not content.
       const below=from=>scroll.scrollHeight-parseFloat(getComputedStyle(scroll).paddingBottom)-
         scroll.scrollTop+scroll.getBoundingClientRect().top-from.getBoundingClientRect().top;
@@ -391,7 +402,6 @@
         }
       }
       heldTail={row,height:below(row)};
-      scroll.scrollTop=top;
       if(tailRoom.hidden)stopTailRelease();else scheduleTailRelease(current);
     }
     function paintTail(current){
@@ -447,12 +457,12 @@
       if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
       if(maintainPosition&&opened&&presented){
         reserveTail(current);
-        if(atBottom)scroll.scrollTop=scroll.scrollHeight;
+        if(atBottom&&endGap()>1)scroll.scrollTop=scroll.scrollHeight;
         position();if(atBottom)remember(true);
       }
     }
     function changeTail(change,follow=true){
-      const atBottom=follow&&nearBottom(true),top=scroll.scrollTop,saved=anchor();
+      const atBottom=nearBottom(true)&&follow,top=scroll.scrollTop,saved=anchor();
       change();reserveTail();
       if(atBottom)scroll.scrollTop=scroll.scrollHeight;else restoreAnchor(saved,top);
       position();remember(true);
@@ -693,6 +703,8 @@
         const items=[...submissions,...[...sending.values()].filter(item=>!item.recorded)].sort((a,b)=>a.at-b.at);let next=Infinity,previous=null;
         const receiptKey=item=>JSON.stringify([item.attemptId?'attempt':'sent',item.attemptId||item.id]);
         const retained=new Set(items.map(receiptKey));
+        const truncated=(limited||hasOlder&&before&&!before.startsWith('past.'))&&getContext()?.isRemote!==true;
+        let oldest;
         // Remove stale siblings before ordering rows that still own focus.
         for(const [key,row] of existing)if(!retained.has(key)){
           for(const url of submissionUrls.get(row)||[])URL.revokeObjectURL(url);
@@ -736,11 +748,22 @@
               addSubmissionAttachments(row,wash,item.attachments);wash.append(label,note);
             }
           }
-          const elapsed=Date.now()-item.at,state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
-            item.unmatched?'unmatched':elapsed>=60000?'late':'awaiting';
+          // While updates are paused, unread, or do not reach the send time, a send cannot turn out to be missing.
+          const elapsed=Date.now()-item.at;
+          const waitingOver60=elapsed>=60000&&mode&&!paused&&row.dataset.state!=='late'&&!item.sending&&!item.withdrawn&&item.queuedAt===undefined&&!item.unmatched;
+          if(waitingOver60&&truncated&&oldest===undefined){
+            oldest=[...events.values()].reduce((min,event)=>{
+              if(isPast(event))return min;const ts=Date.parse(event.ts);return Number.isFinite(ts)&&ts<min?ts:min;
+            },Infinity);
+          }
+          const unreached=waitingOver60&&truncated&&Number.isFinite(oldest)&&oldest>item.at;
+          const late=elapsed>=60000&&(mode&&!paused&&!unreached||row.dataset.state==='late');
+          const state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
+            item.unmatched?'unmatched':late?'late':'awaiting';
           const status=state==='sending'?'Sending…':state==='queued'?'Queued':
             state==='withdrawn'?'Removed from queue':
-            state==='unmatched'?'Record not matched':state==='late'?'Not recorded yet':'Awaiting record';
+            state==='unmatched'?'Record not matched':state==='late'?'Not recorded yet':
+            unreached?'Awaiting record · earlier messages not loaded':'Awaiting record';
           row.dataset.state=state;row.dataset.submissionId=item.id;
           const label=row.querySelector('.conversation-byline');label.title=(item.sending?'Sending to ':'Sent → ')+item.name+' · '+status;
           paintQueueAction(row,item);
@@ -751,7 +774,7 @@
           for(const [part,value] of Object.entries(copy)){
             const span=label.querySelector('.conversation-submission-'+part);if(span.textContent!==value)span.textContent=value;
           }
-          const dismissible=state==='late'||state==='unmatched'||state==='withdrawn';
+          const dismissible=state==='late'||state==='unmatched'||state==='withdrawn'||unreached;
           let dismiss=label.querySelector('.conversation-submission-dismiss');
           if(dismissible&&!dismiss){
             dismiss=document.createElement('button');dismiss.type='button';dismiss.className='oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-submission-dismiss';dismiss.textContent='Dismiss';dismiss.setAttribute('aria-label','Dismiss send receipt');
@@ -764,7 +787,7 @@
           if(row!==after){keepReaderFocus(row);pendingEl.insertBefore(row,after);}
           if(fresh&&item.origin){flights.push([row,item.origin]);item.origin=null;}
           previous=row;
-          if(state==='awaiting')next=Math.min(next,60000-elapsed);
+          if(state==='awaiting'&&elapsed<60000)next=Math.min(next,60000-elapsed);
         }
         updateReferenceCards();
         paintSubmissionExpansion();
@@ -803,6 +826,9 @@
     // A send can end with an added space that the agent's record may keep.
     const lineText=text=>text.replace(/\r\n?/g,'\n').replace(/ +(\n|$)/g,'$1');
     const distinctPlain=body=>body.replace(/\s/gu,'').length>=8;
+    // A send held in the terminal's queue waits for the turn to end, however
+    // long that takes. Antigravity then records everything it held as one text.
+    const waitsInQueue=item=>Boolean(item.queueAction||item.queueHint);
     function coalescingText(event){
       if(event.role!=='user'||event.kind!=='text'||event.truncated||event.queued_notice||event.mail?.length
           ||event.input_image_count||event.input_images||event.references?.length)return '';
@@ -819,7 +845,7 @@
       for(let next=index;next<submissions.length;next++){
         const item=submissions[next],body=receiptBody(item);
         if(!accepts(item)||item.at<=previousAt||!body.trim()||body.startsWith('Reference: ')
-            ||plain&&!distinctPlain(body))return [];
+            ||plain&&!waitsInQueue(item)&&!distinctPlain(body))return [];
         group.push(item);
         if(remaining===body)return group;
         if(!remaining.startsWith(body+'\n'))return [];
@@ -840,14 +866,14 @@
       for(const [index,first] of submissions.entries()){
         if(!plausible.has(first))continue;
         const raw=receiptBody(first);
-        if(!raw||!record&&(raw.startsWith('Reference: ')||!distinctPlain(raw)))continue;
+        if(!raw||!record&&(raw.startsWith('Reference: ')||!waitsInQueue(first)&&!distinctPlain(raw)))continue;
         const sent=parse?.(raw);
         if(record&&!sameReference(sent,record))continue;
         const prefix=record?sent.reply:raw,text=record?record.reply:body;
         if(!text.startsWith(prefix+'\n'))continue;
         // A coalesced record can keep the first send's timestamp.
         const tail=matchingReceiptTail(index+1,text.slice(prefix.length+1),
-          item=>canJoin(item)&&item.at-first.at<=COALESCING_MS,{plain:!record,previousAt:first.at});
+          item=>canJoin(item)&&(waitsInQueue(item)||item.at-first.at<=COALESCING_MS),{plain:!record,previousAt:first.at});
         if(!tail.length)continue;
         if(match.length)return [];
         match=[first,...tail];
@@ -913,7 +939,7 @@
           ([text,imagePromptText(event)].includes(normalizePrompt(item.raw))||root.OrreryConversationReply?.matches?.(item.raw,event.text)));
         const record=item&&rawRows().find(row=>row.dataset.eventId===event.id);
         if(!record)continue;
-        item.recorded=true;
+        item.recorded=key;
         const row=[...pendingEl.children].find(row=>row.dataset.submissionId===item.id);
         landings.push([record,origins.get(row)]);
       }
@@ -1057,7 +1083,7 @@
         }
         const isRecent=item=>(ts>=item.at||coarseSameSecond(item))&&ts-item.at<=COALESCING_MS;
         const matched=appended.length?appended:candidates.length?[candidates[0]]:
-          coalescedSubmissions(body,eligible,isRecent,item=>unseen(item)&&(ts>=item.at||sequence>=item.nextRead));
+          coalescedSubmissions(body,eligible,item=>waitsInQueue(item)||isRecent(item),item=>unseen(item)&&(ts>=item.at||sequence>=item.nextRead));
         if(matched.length){
           const receipt=matched[0];
           let record=rawRows().find(row=>row.dataset.eventId===event.id||
@@ -1088,8 +1114,9 @@
           // A new user record exists, but we cannot assert which send it is.
           // Keep the receipt without claiming that no record has arrived.
           eligible[0].unmatched=true;
-          // A later attachment or text block can carry the matching text.
-          if(!event.queue_delivery)matchedSubmissions.add(key);
+          // A later attachment or text block can carry the matching text, and a
+          // record standing in for a newer send still has to meet its receipt.
+          if(!event.queue_delivery&&![...sending.values()].some(item=>item.recorded===key))matchedSubmissions.add(key);
         }
       }
       if(repairedRows)updateReferenceCards();
@@ -1131,7 +1158,7 @@
       }:null});
     const stopPathLinks=root.OrreryConversationMarkdown?.observePaths?.(panel,source);
     let enabled=false,opened=false,automaticOpening=false,agent='',generation=0,controller=null,timer=0,busy=false,sessionReloadAttempted=false,invalidCursor=null;
-    let before=null,after=null,hasOlder=false,mode='',newCount=0,events=new Map();
+    let before=null,after=null,hasOlder=false,limited=false,mode='',newCount=0,events=new Map();
     let presented=true,lastPosition=null,lastWidth=0,lastHeight=0,lastFocused=null;
     let pendingPosition=null;
     let layoutTimer=0,layoutFrame=0,layoutPending=false,restoring=false,userScrolling=false,layoutStarted=0,lastUserScrollAt=0,layoutScroll=null;
@@ -1154,7 +1181,22 @@
       return !paused&&!motion?.followingReply()&&lastPosition?.bottom===true&&
         (!userScrolling||performance.now()-lastUserScrollAt>=300);
     }
-    function nearBottom(keepFollow=false){return (keepFollow&&followingTail())||scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<45;}
+    // Scrolling up leaves the end, even when the reader stops close to it.
+    let leftEnd=false,markTop=0,markHeight=0;
+    const endGap=()=>scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop;
+    const markPlace=()=>{markTop=scroll.scrollTop;markHeight=scroll.scrollHeight;};
+    // Counts what the reader has scrolled since the last mark. Text added above
+    // moves the position down as well, but it makes the conversation longer.
+    function noteMove(){
+      const moved=scroll.scrollTop-markTop,longer=scroll.scrollHeight>markHeight;markPlace();
+      if(endGap()<=1||userScrolling&&moved>0&&!longer)leftEnd=false;
+      else if(userScrolling&&moved<0)leftEnd=true;
+    }
+    function nearBottom(keepFollow=false){
+      if(keepFollow&&followingTail())return true;
+      noteMove();
+      return endGap()<45&&!leftEnd;
+    }
     function pinFollowingTail(){
       if(!opened||!presented||!followingTail())return;
       const height=scroll.scrollHeight;
@@ -1162,9 +1204,10 @@
       scroll.scrollTop=height;position();
     }
     function position(){
-      const atBottom=nearBottom()||motion?.followingReply();
+      const atBottom=endGap()<45||motion?.followingReply();
       if(atBottom)newCount=0;
       el('.conversation-bottom').hidden=!events.size||atBottom&&!paused;
+      markPlace(); // What changed until now, the room for Latest included, is not a move of the reader.
       latest.title=paused?'Latest · resume':newCount?'Latest · '+newCount+' new messages':'Latest';
       latest.setAttribute('aria-label',latest.title);
       paintStatus();
@@ -1224,7 +1267,7 @@
     function clear({keepSubmissions=false,keepReading=true}={}){
       pendingPosition=keepReading?(events.size?readingPosition():pendingPosition):null;
       stopTailRelease();
-      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;layoutScroll=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
+      hideSelection();closeNotice();noticeState={text:'',label:''};endTemporary();tablePositions.clear();toolGroups=[];toolGroupFor.clear();shellRows.clear();stepView?.reset();if(!keepSubmissions)clearSubmissions();lastPosition=null;layoutScroll=null;clearTimeout(jumpTimer);jumpTimer=0;preview?.close();preview?.resetInline();events.clear();keepReaderFocus(eventsEl);eventsEl.replaceChildren();motion?.stopReply();liveRow=null;liveSample=null;heldTail=null;tailRoom.hidden=true;seenLiveText=revealedLiveText='';before=after=invalidCursor=null;last.bindingId=null;hasOlder=false;limited=false;newCount=0;mode='';modeMessage('');paused=false;followPending=false;retainedBytes=0;earlier.hidden=true;retry.hidden=true;empty.hidden=false;empty.textContent='Loading conversation…';position();
     }
     const tableKey=(article,index)=>JSON.stringify([article.dataset.eventId,index]);
     function saveTables(){
@@ -2287,6 +2330,7 @@
         if(direction!=='newer'||(resynchronizing&&!prefix.length)){
           before=page.before;hasOlder=page.has_older===true;
         }
+        if(direction!=='older')limited=page.limited===true;
         if(direction!=='older'){
           after=page.after===invalidCursor?null:page.after;
           if(resynchronizing){
@@ -2501,6 +2545,7 @@
         raw:matchable?detail.text:null,matchable,known:new Set(observedIds),nextRead:readSequence+1,
         at:Number.isFinite(detail.startedAt)?detail.startedAt:Date.now(),
         origin:detail.origin,attachments:detail.attachments,...submissionPreview(detail)});
+      leftEnd=false; // A message sent from just above the end is shown at once.
       renderSubmissions();empty.hidden=true;
       if(presented&&nearBottom())detail.onPresented?.();
     });
@@ -2556,7 +2601,7 @@
       const movedDown=top>previousScrollTop&&height>=previousScrollHeight;
       previousScrollTop=top;previousScrollHeight=height;
       if(!presented)return;
-      position();
+      noteMove();position();
       if(userScrolling){
         remember();
         if(opened&&enabled&&paused&&movedDown&&nearBottom())resumePaused();
@@ -2649,8 +2694,9 @@
             target.host.classList.add('conversation-cell');const controls=target.controlHost||target.host;
             if(entry.control.parentElement!==controls)controls.insertBefore(entry.control,controls.firstChild);
           }
-          if(target.host===screen||!screen.classList.contains('split-pane-headers'))toggle.after(entry.expandControl);
-          else entry.control.after(entry.expandControl);
+          // Re-inserting a focused button drops its focus on every roster update.
+          const before=target.host===screen||!screen.classList.contains('split-pane-headers')?toggle:entry.control;
+          if(before.nextSibling!==entry.expandControl)before.after(entry.expandControl);
           entry.view.relocate(target.host,{visible:true,focus:name===selected,noticeAnchor:target.host===screen||!screen.classList.contains('split-pane-headers')?toggle:entry.control});entry.host=target.host;entry.visible=true;
           if(entry.initialViewPending){
             entry.initialViewPending=false;
