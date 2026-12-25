@@ -20,7 +20,7 @@ Move a running agent to another model or provider (Claude Code, Codex, Antigravi
 
 ## Switch on your phone
 
-Requires **Phone access** and **Send from phone** in Cockpit **Settings → Phone** (switching on a physical phone has not yet been confirmed).
+Requires **Phone access** and **Send from phone** in Cockpit **Settings → Phone**.
 
 1. Open a running agent in the phone Reader and tap the model line under the heading to open the detail sheet.
 2. Tap the model button (`›`, `Switch model`)—or tap **`Switch model`** next to `Usage limit reached` above the composer when quota runs out.

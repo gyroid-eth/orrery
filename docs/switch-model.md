@@ -20,7 +20,7 @@
 
 ## スマホで替える
 
-Cockpit の **Settings → Phone** で **Phone access** と **Send from phone** がオンのときに使えます（スマホの実機で替える動きはまだ確かめていません）。
+Cockpit の **Settings → Phone** で **Phone access** と **Send from phone** がオンのときに使えます。
 
 1. スマホの Reader で稼働中の agent を開き、見出し下のモデル行をタップして詳細シートを開きます。
 2. モデル名のボタン（`›`、`Switch model`）を押します（利用枠が切れたときは、入力欄の上の `Usage limit reached` 横の **`Switch model`** からも開けます）。

@@ -84,7 +84,10 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
       <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="マイクから Dictation を始め、歯車の受話器で Converse に切り替えて話す。中央のペインを替えると話す相手も替わる"></a><br>
       <strong>9. どのモデル・Local LLM とも音声会話（Dictation &amp; Converse）</strong> — マイクから始めて歯車で Converse に切り替えると、完全ローカルで会話できます。見ているペインの相手と話し、読み上げの途中でも声だけで割り込めます。
     </td>
-    <td width="50%" valign="top"></td>
+    <td width="50%" valign="top">
+      <a href="docs/images/guides/switch-model.gif"><img src="docs/images/guides/switch-model.gif" alt="会話の上のモデル名から別のプロバイダーを選び、入力欄の上の Next の予告を確かめて送ると、前の会話の下に新しいモデルの返事が続く"></a><br>
+      <strong>10. 会話の途中でモデル・プロバイダーを切り替え</strong> — 名前・Mail・作業フォルダーを保ったまま、別の会社の AI や Local LLM に会話を引き継ぎます。何件渡るかは、送る前に分かります（<a href="docs/switch-model.md">使い方</a>）。
+    </td>
   </tr>
 </table>
 

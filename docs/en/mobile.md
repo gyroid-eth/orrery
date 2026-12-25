@@ -380,7 +380,7 @@ To disable only Terminal, set the shared field to `false` or remove it, also rem
 
 The line under the Reader heading shows the model's display name, the harness, and an effort scale. Tap it to open the model id, context use, and the current Computer use and Browser use. Long-press this line to copy the model id.
 
-**Switch models or providers mid-conversation**: With **Send from phone** enabled, tap the model button (`›`, `Switch model`) in that detail sheet—or **`Switch model`** on a usage limit—to switch models (not yet confirmed on a physical phone). See [Switch models and providers mid-conversation (phone)](switch-model.md#switch-on-your-phone).
+**Switch models or providers mid-conversation**: With **Send from phone** enabled, tap the model button (`›`, `Switch model`) in that detail sheet—or **`Switch model`** on a usage limit—to switch models. See [Switch models and providers mid-conversation (phone)](switch-model.md#switch-on-your-phone).
 
 With **Send from phone** enabled, tap the permission icons to open **Session controls** over the conversation. The sheet shows the same Computer use and Browser use choices as the desktop, along with the reason when a setting is **Unknown**. Confirm a change to see **Restarting…** and the result as the same conversation resumes. **Exit agent** also asks for confirmation and reports whether the session stopped.
 

@@ -84,7 +84,10 @@ Click any image to open it full size.
       <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="Start Dictation with the microphone, switch to Converse with the phone icon in the gear menu and talk. Changing the center pane changes who hears you"></a><br>
       <strong>9. Voice conversation with any model or local LLM (Dictation &amp; Converse)</strong> — Start with the microphone, switch to Converse from the gear and talk fully locally with the agent in view. Interrupt mid-reply just by speaking.
     </td>
-    <td width="50%" valign="top"></td>
+    <td width="50%" valign="top">
+      <a href="docs/images/guides/switch-model.en.gif"><img src="docs/images/guides/switch-model.en.gif" alt="Choose another provider from the model name above the conversation, check the Next line above the composer and send; the new model’s reply continues below the earlier conversation"></a><br>
+      <strong>10. Switch models &amp; providers mid-conversation</strong> — Keep the agent’s name, Mail, and folder, and hand the conversation to another provider’s model or a local LLM. You see how many messages go along before you send (<a href="docs/en/switch-model.md">guide</a>).
+    </td>
   </tr>
 </table>
 
