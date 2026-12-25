@@ -205,6 +205,8 @@ def test_garbled_terms(text, fixed):
     ("ホレリーの画面", "ORRERYの画面"), ("このホリリーとオレリを比べる", "このORRERYとORRERYを比べる"), ("オラリーで開く", "ORRERYで開く"),
     ("オレリー・ルブランの絵", None), ("オレリーさんに会う", None), ("オレリアンの町", None), ("カオレリー", None),
     ("オーラリーの服", None), ("ウェリーを待つ", None), ("オーレリーの歌", None),
+    ("コレリーメールが届いた", "ORRERYメールが届いた"), ("オレリーメールを読む", "ORRERYメールを読む"),
+    ("コレリーの曲", None), ("オレリーのメール", "ORRERYのメール"), ("コレリーメールアドレス", None),
 ])
 def test_orrery(text, fixed):
     assert voice_terms.spelled(text) == (fixed or text)

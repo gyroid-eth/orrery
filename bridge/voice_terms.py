@@ -171,7 +171,9 @@ _DICTATION = re.compile("(?:ディキテー?|デクテー?|ディクテ)ショ�
 
 # How Kanaria writes ORRERY. オーラリー is a brand, オーレリー is a person and
 # ウェリー ends other words, so they stay. So does a name such as オレリー・ルブラン.
-_ORRERY = re.compile("(?<![ァ-ヺー])(?:ホレリー|ホリリー|オレリー?|オラリー)(?!さん|氏|[ァ-ヺー・])")
+# コレリー is a composer, but nobody sends コレリーメール: that is ORRERY Mail.
+_ORRERY = re.compile("(?<![ァ-ヺー])(?:(?:ホレリー|ホリリー|オレリー?|オラリー)(?!さん|氏|[ァ-ヺー・])"
+                     "|(?:コレリー|ホレリー|ホリリー|オレリー?|オラリー)(?=メール(?![ァ-ヺー])))")
 # The version after a model: オーパス四十八 is Opus 4.8. A counter after the
 # number, as in 四十八回, makes it an ordinary number.
 _TENS = "(?:[三四五六七八九]十[一二三四五六七八九]|(?<![0-9])[3-9][1-9](?![0-9.,]))(?![〇一二三四五六七八九十百千万億個回人本件枚台番度点分秒時日月年円歳行文字%])"
