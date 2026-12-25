@@ -70,7 +70,7 @@ def test_words_said_while_choosing_are_not_sent_to_another_agent(saved):
       emit({tts:'ready',epoch:generation(),marks:true});
       promptFiles.choosing=true;await talk('Talk nearby');promptFiles.choosing=false;
       front='SunnyEuler';enter();
-      assert.deepEqual([submitted,promptInput.value,toasts.at(-1)],[[],'Talk nearby','Not sent · Recipient changed']);
+      assert.deepEqual([submitted,promptInput.value,notice()],[[],'Talk nearby',moved('QuietCurie','SunnyEuler')]);
       front='QuietCurie';enter();
       assert.deepEqual(submitted,[['QuietCurie','Talk nearby']]);
     """, saved)

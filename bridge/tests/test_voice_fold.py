@@ -114,9 +114,9 @@ def test_voice_display_with_an_image(cockpit):
     assert js("Array.from(document.querySelectorAll('.conversation-event')).every(el=>!el.textContent.includes('[Voice'))")
 
 
-def start_voice(cockpit, *, focus_start=False):
+def start_voice(cockpit, *, focus_start=False, agents=("Example",)):
     js, wait, _, _, _ = cockpit
-    open_agents_fixture(cockpit, {"Example": "codex"}, reader_enabled=False)
+    open_agents_fixture(cockpit, dict.fromkeys(agents, "codex"), reader_enabled=False)
     js("openFixtureAgent('Example');finishAgentAttach('Example',1)")
     js("""window.AudioContext=class{
   audioWorklet={addModule:async()=>{}};
@@ -430,3 +430,86 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup()""")
     assert js("sends") == [["What is this?", 1]]
     wait("promptFiles.entries.length===1")
     assert js("promptFiles.entries[0].name") == "late.txt"
+
+
+def test_spoken_words_refused_for_a_new_recipient_say_how_to_send(cockpit):
+    js, wait, client, _, _ = cockpit
+    start_voice(cockpit, agents=("Example", "Other"))
+    js("""captureComposerTarget=()=>({session:activeSession(),incarnation:'fixture'});
+      currentAgentNamed=name=>({name,program:'codex',provider:'local',running:true});
+      finishStartup();window.sends=[];sendPreparedPrompt=async records=>{sends.push(records[0].name);return [{status:'accepted'}];};
+      window.said=text=>{emit({generation:window.generation??0,text});};
+      window.note=()=>promptVoiceRefusal.hidden?null:promptVoiceRefusalMsg.textContent;
+      window.go=name=>{openFixtureAgent(name);if(activeSession()!==name)finishAgentAttach(name,name==='Example'?1:2);}""")
+    wait("voiceStatus.textContent==='Listening'")
+
+    def enter():
+        for event in ("keyDown", "keyUp"):
+            client.call("Input.dispatchKeyEvent", type=event, key="Enter", windowsVirtualKeyCode=13,
+                        **({"text": "\r"} if event == "keyDown" else {}))
+
+    def go(name):
+        js(f"go('{name}')")
+        wait(f"activeSession()==='{name}'")
+        js("promptInput.focus()")
+
+    def moved(to):
+        return (f"Not sent. The recipient changed from Example to {to}. "
+                f"To send to {to}, click the text box, then press Enter.")
+
+    go("Example")
+    js("said('Run the tests')")
+    wait("promptInput.value==='Run the tests'")
+    go("Other")
+    enter()
+    assert js("note()") == moved("Other")
+    # Longer than any toast stays.
+    js("new Promise(done=>setTimeout(()=>done(true),4500))")
+    assert js("note()") == moved("Other")
+    enter()
+    assert js("note()") == moved("Other")
+    # Back at the first agent Enter would send, so the notice has nothing to say.
+    go("Example")
+    wait("note()===null")
+    go("Other")
+    enter()
+    assert js("note()") == moved("Other")
+    box = js("(()=>{const r=promptInput.getBoundingClientRect();return [r.left+20,r.top+10]})()")
+    for event in ("mousePressed", "mouseReleased"):
+        client.call("Input.dispatchMouseEvent", type=event, x=box[0], y=box[1], button="left", clickCount=1)
+    assert js("note()") is None
+    assert js("sends.length") == 0
+    enter()
+    wait("sends.length===1")
+    assert js("sends") == ["Other"]
+    # New words for the agent in front start their own draft, and Enter sends it.
+    js("promptInput.value=''")
+    go("Example")
+    js("said('For Example')")
+    wait("promptInput.value==='For Example'")
+    go("Other")
+    enter()
+    assert js("note()") == moved("Other")
+    js("said('For Other')")
+    wait("promptInput.value==='For Other'")
+    assert js("note()") is None
+    enter()
+    wait("sends.length===2")
+    # An edit gives the words to the agent in front too.
+    js("promptInput.value=''")
+    go("Example")
+    js("said('One more')")
+    wait("promptInput.value==='One more'")
+    go("Other")
+    enter()
+    assert js("note()") == moved("Other")
+    client.call("Input.insertText", text="!")
+    assert js("note()") is None
+    # Typed words were never held back.
+    js("promptInput.value='';promptInput.dispatchEvent(new Event('input',{bubbles:true}))")
+    go("Example")
+    client.call("Input.insertText", text="typed")
+    go("Other")
+    enter()
+    wait("sends.length===3")
+    assert js("note()") is None

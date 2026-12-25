@@ -692,6 +692,40 @@
   function claimDraft(){
     if(promptInput.spokenDraft)promptInput.spokenDraft={...promptInput.spokenDraft,...voicePlace()};
     if(live?.speechPlace)live.speechPlace=voicePlace();
+    showRefusal(false);
+  }
+  // Where the words were said, when Enter would now take them somewhere else.
+  function strayPlace(){
+    // An older gateway cannot make Enter wait, so words still to come do not matter here.
+    const place=(promptInput.value&&promptInput.spokenDraft)||live?.finish&&live.speechPlace;
+    return place&&place.revision===promptRecipientRevision&&place.session!==activeSession()&&place;
+  }
+  // Stays until the draft is sent, edited or clicked: a toast would be gone
+  // while Enter still refuses, with nothing left to say why.
+  const refusal=document.getElementById('promptVoiceRefusal');
+  let refused=false;
+  function showRefusal(on){
+    const place=on&&strayPlace();
+    refused=!!place;
+    if(!refusal)return;
+    if(place){
+      const chosen=promptRecipients.names,mask=name=>OrreryDemo.mask(name);
+      const from=place.session,to=chosen.length?chosen.map(mask).join(', '):activeSession()&&mask(activeSession());
+      const text=(from&&to&&!chosen.length?`Not sent. The recipient changed from ${mask(from)} to ${to}. `:
+        'Not sent. You switched agents after speaking. ')+
+        (to?`To send to ${to}, click the text box, then press Enter.`:'Open an agent, click the text box, then press Enter.');
+      const message=document.getElementById('promptVoiceRefusalMsg');
+      if(message.textContent!==text)message.textContent=text;
+    }
+    refusal.hidden=!refused;
+  }
+  // The composer calls this whenever its destination or draft changes.
+  if(typeof refreshVoiceRefusal!=='undefined')refreshVoiceRefusal=()=>{if(refused)showRefusal(true);};
+  function recipientMoved(){
+    showRefusal(true);
+    if(refused)return;
+    const to=promptRecipients.names.length?promptRecipients.names:[activeSession()].filter(Boolean);
+    showToast('Not sent. The recipient changed.'+(to.length?` Press Enter to send to ${to.map(name=>OrreryDemo.mask(name)).join(', ')}.`:''),true);
   }
   // Words said to another agent start a new draft, and the earlier one goes to the
   // history. A draft with files, or one the person typed or changed, stays in place.
@@ -707,17 +741,18 @@
     promptInput.value=(moves||!draft?'':draft+gap)+text;
     promptInput.dispatchEvent(new Event('input',{bubbles:true}));
     if(sendNow)promptInput.spokenDraft=!moves&&spoken||(draft&&!moves?{...place,edited:true}:place);
+    // The input event above came before the draft changed hands.
+    if(refused)showRefusal(true);
   }
   function holdPrompt(opts){
     const session=live;
     if(session?.held)return true;
     if(!opts.fromEnter&&Object.keys(opts).length)return false;
-    // An older gateway cannot make Enter wait, so words still to come do not matter here.
-    const place=(promptInput.value&&promptInput.spokenDraft)||session?.finish&&session.speechPlace;
-    if((opts.fromEnter||canHold(session))&&place&&place.revision===promptRecipientRevision&&place.session!==activeSession()){
-      showToast('Not sent · Recipient changed',true);
+    if((opts.fromEnter||canHold(session))&&strayPlace()){
+      showRefusal(true);
       return true;
     }
+    showRefusal(false);
     if(!canHold(session))return false;
     session.held={opts,place:draftPlace(),recipient:voicePlace(),draft:promptInput.value,timer:setTimeout(()=>dropHeld(session,'Recognition is slow'),HOLD_MS)};
     session.ws.send('finish');
@@ -753,7 +788,7 @@
     if(session.back?.asked)session.back.heard=session.back.asked=false;
     const held=takeHeld(session);
     if(!held)return;
-    if(held.place!==draftPlace())showToast('Not sent · Recipient changed',true);
+    if(held.place!==draftPlace())recipientMoved();
     else if(held.wordless)showToast('Not sent · No words heard',true);
     else sendNow(held.opts);
   }
