@@ -16,8 +16,10 @@ TERMS = {
     "LLM": ["lm", "エルエルム", "エルエレム", "エルエレムm", "ローカル|エレン", "ローカル|エレム"],
 }
 # Kanaria turns LLM after ローカル into varied katakana such as エレーレム or エレウェブ.
+# Sometimes only the last letter is left, as in ローカルエレm or ローカルm.
 # Matching the katakana run lets Whisper confirm it; trailing words are kept in confirm().
-_LOCAL_LLM = re.compile(r"(?:(?<=ローカル)|(?<=ローカルの)|(?<=ローカル ))(?!エルエルエム)(?:エレ|エル)[ァ-ヴー]*")
+_LOCAL_LLM = re.compile(r"(?:(?<=ローカル)|(?<=ローカルの)|(?<=ローカル ))(?!エルエルエム)"
+    r"(?:(?:エレ|エル)[ァ-ヴー]*(?:[lm]{1,2}(?![a-z0-9]))?|m(?![a-z0-9]))", re.IGNORECASE)
 # Whisper has to hear it in the same place: LLM elsewhere in the sentence proves nothing about エルメス.
 _LOCAL_HEARD = re.compile(r"(?:ローカル|local)[の\s]*LLM", re.IGNORECASE)
 _LONGEST = 6  # a longer run also holds the next word, such as サーバー

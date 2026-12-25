@@ -40,6 +40,10 @@ def home(monkeypatch, tmp_path):
     ("ローカルエレムサーバーを止めて", "ローカルLLM serverを止めて", "ローカルLLMサーバーを止めて"),
     ("ローカルエレンサーバーを止めて", "ローカルLLMサーバを止めて", "ローカルLLMサーバーを止めて"),
     ("ローカルエレウェブエージェントに聞いて", "ローカルLLM・エージェントに聞いて", None),
+    # Only the last letter is left.
+    ("ローカルエレmのモデル", "ローカルLLMのモデル", "ローカルLLMのモデル"),
+    ("ローカルmのサーバーと、ローカルのエレベーター", "ローカル LLMのサーバーと、ローカルのエレベーター", "ローカルLLMのサーバーと、ローカルのエレベーター"),
+    ("ローカルmのモデル", "ローカルのモデル", None),
     # LLM was said somewhere else in the sentence.
     ("ローカルのエルメスとLLMを起こして", "ローカルのヘルメスとLLMを起こして", None),
     ("ローカルのエレメントとLLMの話", "ローカルの要素とLLMの話", None),
@@ -60,7 +64,7 @@ def test_only_a_confirmed_word_changes(text, heard, fixed):
 
 @pytest.mark.parametrize("text", [
     "友愛の精神を大切にしたい", "友愛精神です", "誕生日のお祝いを買った", "祝い金を送る", "花を用意して",
-    "ご用意ください", "filmを見た", "エレンに聞いて", "エレムを試す", "エレベーター", "エレガント", "エルボー", "ローカルのエラー", "こんにちは"])
+    "ご用意ください", "filmを見た", "エレンに聞いて", "エレムを試す", "エレベーター", "エレガント", "エルボー", "ローカルのエラー", "ローカルmacで動かす", "長さは3m", "こんにちは"])
 def test_certain_words_are_not_checked_again(text):
     terms = voice_terms.load()
     assert voice_terms.suspicious(text, terms) == []
