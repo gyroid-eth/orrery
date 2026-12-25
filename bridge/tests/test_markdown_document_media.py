@@ -501,3 +501,42 @@ def test_mobile_show_files_pdf_chip_streams_and_checks_binding(tmp_path):
     pdf.write_bytes(b'%PDF-1.4\n' + b'0' * (MAX_PDF - 8))
     with pytest.raises(PreviewUnavailable, match='preview_too_large'):
         store.read(ref, row, mobile=True)
+
+
+def test_desktop_pdf_chip_keeps_human_attachment_and_hides_agent_show_files():
+    import shutil, subprocess
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node not installed')
+    script = Path(__file__).resolve().parents[1] / 'conversation_preview.js'
+    subprocess.run([node, '-e', """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const src = fs.readFileSync(process.argv[1], 'utf8');
+const start = src.indexOf('function render(event,article){');
+const end = src.indexOf("if(typeof event.diff==='string'", start);
+assert(start > 0 && end > start);
+const render = new Function('create','button','fileLabel','remember','open','root','source','selected',
+  src.slice(start, end) + '}; return render;'
+)(
+  (t,c)=>({tag:t,className:c,children:[],get childElementCount(){return this.children.length;},appendChild(x){this.children.push(x);}}),
+  (c,t)=>({className:c,text:t,children:[],appendChild(x){this.children.push(x);},setAttribute(){},dataset:{}}),
+  (t,c,l)=>({tag:t,className:c,text:l}),
+  ()=>{}, ()=>{}, {}, {}, null
+);
+const mkArticle = human => ({classList:{contains:k=>human&&k==='conversation-human'},querySelector(){return this;},children:[],appendChild(x){this.children.push(x);}});
+const id = 'a'.repeat(32);
+
+const human = mkArticle(true);
+render({references:[{id,label:'paper.pdf',kind:'file'}]}, human);
+assert.equal(human.children[0].children[0].children[0].text, 'paper.pdf');
+
+const agent = mkArticle(false);
+render({references:[{id,label:'report.pdf',kind:'file'},{id:'b'.repeat(32),label:'notes.md',kind:'file'}]}, agent);
+assert.equal(agent.children[0].children.length, 1);
+assert.equal(agent.children[0].children[0].children[0].text, 'notes.md');
+
+const agent853 = mkArticle(false);
+render({references:[{id,label:'report.pdf',kind:'file',pdf_location:'deadbeef'}]}, agent853);
+assert.equal(agent853.children[0].children[0].children[0].text, 'report.pdf');
+""", str(script)], check=True)
