@@ -8,6 +8,44 @@ from test_conversation_review_regressions import cockpit
 from test_sticker_reply_row import _event, _open_events
 
 
+@pytest.mark.parametrize('count', [3, 4, 20])
+def test_sent_notes_disclosure(cockpit, count):
+    raw = ' | '.join(f'Note {n}: File: "/work/guide.md" | Quote: "Section {n}" | Instruction: "Review paragraph {n}."'
+                     for n in range(1, count+1))
+    client = cockpit[2]
+    js,wait = _open_events(cockpit, [_event('review',raw)])
+    js("""window.cards=()=>[...document.querySelectorAll('.sent-notes b')].filter(b=>b.getClientRects().length).length;
+          window.more=()=>document.querySelector('.sent-notes button[aria-expanded]')""")
+    assert js('cards()') == 3
+    assert js("document.querySelector('.sent-notes details div').textContent") == raw
+    def capture(mode):
+        if out := os.getenv('NOTES_SCREENSHOTS'):
+            js("document.fonts.ready")
+            shot = client.call('Page.captureScreenshot',format='png')
+            with open(f'{out}/pc-{count}-{mode}.png','wb') as f:
+                f.write(base64.b64decode(shot['data']))
+    wait("document.querySelector('.sent-notes').closest('.conversation-panel').dataset.conversationLayout==='settled'")
+    capture('closed')
+    if count == 3:
+        assert js('more()===null')
+        return
+    assert js('more().textContent') == f'+{count-3} more'
+    js('more().focus()')
+    client.call('Input.dispatchKeyEvent',type='keyDown',key='Enter',windowsVirtualKeyCode=13,text='\r')
+    client.call('Input.dispatchKeyEvent',type='keyUp',key='Enter',windowsVirtualKeyCode=13)
+    wait("more().getAttribute('aria-expanded')==='true'")
+    assert js('cards()') == count
+    assert js('more().textContent') == 'Show less'
+    assert js('more().getBoundingClientRect().top') > 0
+    capture('open')
+    js('conversationView.close();conversationView.open()')
+    wait("!!more()")
+    assert js('cards()') == count
+    js('more().click()')
+    assert js('cards()') == 3
+    assert js("more().getAttribute('aria-expanded')") == 'false'
+
+
 @pytest.mark.parametrize('program',['claude','codex','antigravity','dsh','hermes'])
 def test_sent_notes(cockpit,program):
     body = 'Overall: "比較" | Overall attachments: "photo.png (abc.png)" | Note 1: File: "/work/a.md" | Heading: "Findings" | Quote: "水平線の向こうには小島が見えた。" | Note 2: File: "/work/b.pdf" | Quote: "第二章" | Around: "前後の言葉" | Instruction: "直して"'
