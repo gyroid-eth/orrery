@@ -556,7 +556,8 @@ def test_attachment_only_image_note_sends_from_real_ui(cockpit):
     """Draw image region, attach only a file, click Send, and verify delivery."""
     from test_conversation_image_region_browser import _img_payload, _setup_image_reader, _drag
     js, wait, client = _setup_image_reader(cockpit, _img_payload(200, 120))
-    js("currentAgents=[{...currentAgents[0],running:true,act_state:'wait'}];liveRosterAgents=currentAgents.slice();sessionGroups.get('ReviewFixture').incarnation='a'.repeat(32);window.__sent=[];window.__toasts=[];const _ot=showToast;showToast=(m,e)=>{window.__toasts.push(m);return _ot(m,e);};requestComposerInput=async(t,m)=>{window.__sent.push(m.data);return {status:'accepted'};};")
+    # Keep the session identity captured when the image was opened.
+    js("currentAgents=[{...currentAgents[0],running:true,act_state:'wait'}];liveRosterAgents=currentAgents.slice();window.__sent=[];window.__toasts=[];const _ot=showToast;showToast=(m,e)=>{window.__toasts.push(m);return _ot(m,e);};requestComposerInput=async(t,m)=>{window.__sent.push(m.data);return {status:'accepted'};};")
     js("document.querySelector('.conversation-preview-add-image-note').click()")
     r = js("(()=>{const b=document.querySelector('.conversation-preview-image').getBoundingClientRect();return {l:b.left,t:b.top,w:b.width,h:b.height};})()")
     _drag(client, r["l"] + r["w"] * 0.2, r["t"] + r["h"] * 0.2, r["l"] + r["w"] * 0.5, r["t"] + r["h"] * 0.6)
