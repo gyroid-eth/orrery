@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 from random import Random
 from math import cos, sin, pi
-from PIL import Image, ImageDraw, ImageFont, ImageColor
+from PIL import Image, ImageDraw, ImageFont, ImageColor, ImageChops
 
 S = 2
 ink, cream, coral, gold, aqua = '#102439','#fff4da','#ff6847','#ffbf50','#56e0c5'
@@ -52,6 +52,59 @@ def pine(x,y,h,c):
 
 def star(x,y,r,c):
     poly([x,y-r,x+r*.17,y-r*.18,x+r*.72,y,x+r*.17,y+r*.18,x,y+r,x-r*.17,y+r*.18,x-r*.72,y,x-r*.17,y-r*.18],c)
+
+
+def word(v, language):
+    """The observation journal, laid out as a landscape Word handout."""
+    ja = language == "ja"
+    start("#fff9e9")
+    box(0,0,20,500,"#248983")
+    text(59,54,"MOONRISE    /    FIELD NOTES",24,"#20736d")
+    text(57,120,"月の観察カード" if ja else "Moon journal",54,ink,"meiryob")
+    line([60,171,840,171],3,ink)
+    for i,(jp,en) in enumerate([("日付","Date"),("時刻","Time"),("場所","Place")]):
+        x=60+280*i
+        text(x,211,jp if ja else en,26,ink,"meiryob")
+        line([x+85,228,x+221,228],2,"#759093")
+    box(60,269,780,169,"#e1eee6",12)
+    text(84,309,"見つけたもの" if ja else "What did you see?",29,ink,"meiryob")
+    for x,ja_label,en_label in [(89,"海","Seas"),(292,"クレーター","Craters"),(610,"山","Mountains")]:
+        if v:
+            box(x,362,33,33,"#19726e",4)
+            box(x+4,366,25,25,"#fff9e9",2)
+        text(x+49,380,ja_label if ja else en_label,28,ink,"meiryob")
+    for i,c in enumerate([ink,"#20736d",coral,gold]):
+        dot(633+i*57,97,23,c)
+        if i<3:
+            dot(641+i*57,90,18,"#fff9e9")
+    text(840,468,"MOONRISE    /    01",19,ink,anchor="rm")
+
+
+def slides(v, language):
+    """A projected slide showing three stages of a total lunar eclipse."""
+    ja = language == "ja"
+    start("#f4f2e5")
+    box(0,0,900,172,"#152040")
+    text(53,47,"MOONRISE    /    NIGHT CLASS",23,aqua)
+    text(50,116,"皆既月食のしくみ" if ja else "Total lunar eclipse",49,cream,"meiryob")
+    line([56,173,845,173],2,"#566583")
+    line([80,306,820,306],3,"#465176")
+    for i,(jp,en) in enumerate([("部分食","Partial"),("皆既食","Totality"),("部分食","Partial")]):
+        x=167+283*i
+        red=v and i==1
+        dot(x,306,99,coral if red else "#404e73")
+        dot(x,306,92,"#ef8150" if red else cream)
+        for dx,dy,r in [(-31,-28,29),(15,14,20),(47,-8,8),(-38,40,15)]:
+            dot(x+dx,306+dy,r,"#cd502c" if red else "#e7cc94")
+        if i!=1:
+            # Clip the Earth's shadow to the lunar disc.
+            layer=Image.new("L",im.size)
+            ImageDraw.Draw(layer).ellipse(pts((x-92,214,x+92,398)),fill=255)
+            offset=x+(68 if not i else -68)
+            shadow=Image.new("L",im.size)
+            ImageDraw.Draw(shadow).ellipse(pts((offset-96,210,offset+96,402)),fill=255)
+            im.paste("#343458",(0,0,*im.size),ImageChops.multiply(layer,shadow))
+        text(x,453,jp if ja else en,30,"#b6391e" if i==1 else ink,"meiryob","mm")
 
 
 def poster(v, language):

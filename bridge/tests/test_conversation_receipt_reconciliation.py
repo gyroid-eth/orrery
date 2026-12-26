@@ -350,6 +350,123 @@ assert.equal(pendingEl.children.length, 0);
 """)
 
 
+@pytest.mark.parametrize("case", [
+    "quick", "queued", "no-preview", "repeat", "other-image", "no-image",
+    "partial", "suffix-only", "older", "seen", "unrecorded", "other-target",
+    "broadcast", "truncated", "ambiguous", "first-stamp", "record-first",
+    "reopen", "image-only", "reopen-old", "reopen-seen", "stale-read",
+    "cancel-before-ack", "broadcast-at-ack", "reversed", "other-pane", "pane-changed", "gap",
+    "three", "three-early", "missing-path", "wrong-kind", "no-queue",
+    "duplicate-first", "duplicate-last",
+    "codex", "claude", "dsh", "hermes",
+])
+def test_antigravity_combined_image_receipts(case):
+    run_reader(LOAD_FIXTURE + f"const scenario = {json.dumps(case)};" + r"""
+(async () => {
+  const target = {name: 'Fixture', program: 'agy', terminalPaneId: '%5', history_session_id: 'fixture'};
+  getContext = () => target;
+  contextKey = fingerprint(target);
+  source.read = async () => page([], 0, true);
+  await loadPage('initial');
+  const caption = 'Check the blue tile\nand count the stars.';
+  const file = './.orrery-input-images/' + 'a'.repeat(32) + '.png';
+  const other = file.replace('aaaa', 'bbbb');
+  const image = {kind: 'image', name: 'Tiles.png'};
+  const followup = scenario === 'image-only' ? file : caption + '\n\n' + file;
+  const three = scenario.startsWith('three');
+  const text = [first, ...(three ? [second] : []), followup].join('\n');
+  const entry = {...nativeEvent(100, text, 0), step_index: 4, input_images: true,
+    input_display_text: first + '\n' + caption,
+    references: [{id: 'tile', kind: 'image', input_image: true, label: image.name}]};
+  const ids = () => Array.from(pendingEl.children, row => row.dataset.submissionId);
+  function submit(id, raw, attached, name = target.name, delay = false) {
+    const detail = {name, text: raw, displayText: attached ? (raw === file ? '' : caption) : raw,
+      attemptId: id + '-attempt', paneId: scenario === 'other-pane' && attached ? '%6' : target.terminalPaneId};
+    const submittedAt = Date.now();
+    const files = scenario === 'missing-path' ? [image, image] : scenario === 'wrong-kind' ? [{kind:'file'}] : [image];
+    promptEvents.get('oc:prompt-sending')({detail: {...detail, startedAt: submittedAt, attachments: attached ? files : []}});
+    const accept = () => promptEvents.get('oc:prompt-submitted')({detail: {...detail, id, submittedAt,
+      broadcastCount: scenario === 'broadcast' || (delay && scenario === 'broadcast-at-ack') ? 2 : 1,
+      queueAction: scenario !== 'no-queue' && (!attached || raw === file) ? () => assert.fail('Do not operate the queue') : null}});
+    if (!delay) accept();
+    return accept;
+  }
+  if (scenario === 'seen' || scenario === 'reopen-seen') {
+    source.read = async () => page([entry], 200);
+    await loadPage('newer');
+  }
+  advance(20);
+  if (scenario === 'duplicate-first') { submit('prior', first, false); advance(100); }
+  if (scenario !== 'suffix-only') submit('a', first, false);
+  if (three) { advance(100); submit('middle', second, false); }
+  if (scenario === 'gap') {
+    advance(100); submit('gap', second, false, target.name, true);
+    promptEvents.get('oc:prompt-send-cancelled')({detail: {attemptId:'gap-attempt'}});
+  }
+  let resolveRead, reading;
+  if (scenario === 'stale-read') {
+    after = null;  // An in-flight read without a held cursor.
+    source.read = () => new Promise(resolve => { resolveRead = resolve; });
+    reading = loadPage('newer');
+  }
+  advance(['quick', 'first-stamp'].includes(scenario) ? 400 : 165000);
+  const early = ['record-first', 'three-early', 'cancel-before-ack', 'broadcast-at-ack'].includes(scenario);
+  const accept = submit('b', followup, true, scenario === 'other-target' ? 'AnotherFixture' : target.name, early);
+  if (scenario === 'repeat') { advance(100); submit('third', followup.replace(file, other), true); }
+  if (scenario === 'ambiguous') {
+    advance(100); submit('c', first, false);
+    advance(100); submit('d', followup, true);
+  }
+  if (scenario === 'duplicate-last') {
+    advance(100); submit('c', second, false);
+    advance(100); submit('d', second, false);
+  }
+  if (scenario === 'pane-changed') target.terminalPaneId = '%6';
+  const waiting = ids();
+  advance(scenario === 'quick' ? 300 : 28000);
+  const record = {...entry, ts: new Date(Date.now()).toISOString()};
+  if (scenario === 'first-stamp') record.ts = new Date(start + 50).toISOString();
+  if (scenario === 'reopen-old') record.ts = new Date(start + 10).toISOString();
+  if (scenario === 'duplicate-last') record.text += '\n' + second;
+  if (scenario === 'other-image') record.text = text.replace(file, other);
+  if (scenario === 'partial') record.text = 'Extra words\n' + text;
+  if (scenario === 'reversed') record.text = followup + '\n' + first;
+  if (scenario === 'truncated') record.truncated = true;
+  if (scenario === 'no-image') record.text = record.input_display_text;
+  if (['no-preview', 'no-image', 'image-only'].includes(scenario)) {
+    delete record.input_images; delete record.input_display_text; delete record.references;
+  }
+  const reply = {...nativeEvent(300, 'Fixture response.', Date.now() - start), step_index: 5, role: 'assistant'};
+  const delivered = page(scenario === 'unrecorded' ? [reply] : [record, reply], 400);
+  if (['codex', 'claude', 'dsh', 'hermes'].includes(scenario)) delivered.provider = scenario;
+  source.read = async () => delivered;
+  if (reading) {
+    resolveRead(delivered);
+    await reading;
+  } else if (scenario.startsWith('reopen')) {
+    events.clear(); timeline.children.slice().forEach(row => row.remove());
+    after = before = null; generation++;
+    await loadPage('initial');
+  } else await loadPage(scenario === 'older' ? 'older' : 'newer');
+  if (early) {
+    assert.deepEqual(ids(), three ? ['a', 'middle', 'b-attempt'] : ['a', 'b-attempt']);
+    if (scenario === 'cancel-before-ack') {
+      promptEvents.get('oc:prompt-send-cancelled')({detail: {attemptId: 'b-attempt'}});
+      advance(100); submit('retry', followup, true);
+    } else accept();
+  }
+  advance(61000);
+  await loadPage('newer');
+  const expected = three || ['quick', 'queued', 'no-queue', 'no-preview', 'first-stamp', 'record-first', 'reopen', 'image-only'].includes(scenario) ? [] :
+    scenario === 'repeat' ? ['third'] : scenario === 'cancel-before-ack' ? ['a', 'retry'] :
+    scenario === 'broadcast-at-ack' ? ['a', 'b'] : waiting;
+  assert.deepEqual(ids(), expected, JSON.stringify(Array.from(pendingEl.children,
+    row => [row.dataset.submissionId, row.querySelector('.conversation-submission-state').textContent])));
+  assert.equal(timeline.children.filter(row => row.textContent === reply.text).length, 1);
+})();
+""")
+
+
 def test_record_updated_under_same_id_confirms_new_send_with_older_timestamp():
     run_reader("""
 advance(55);

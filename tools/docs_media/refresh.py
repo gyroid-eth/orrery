@@ -191,7 +191,7 @@ def main():
     )
     parser.add_argument("--notes-scene", choices=("all", *SCENES), default="all")
     parser.add_argument("--art", choices=("all", "file-feedback", "file-feedback-details", "poster", "trail", "kit", "mesh",
-                                          "deck", "timeline", "bridge", "movie"))
+                                          "deck", "timeline", "bridge", "movie", "word", "slides", "sheet"))
     args = parser.parse_args()
     if args.art and (args.group != "notes" or args.notes_scene != "all"):
         parser.error("--art requires --group notes. Omit --notes-scene.")
@@ -204,6 +204,9 @@ def main():
     }:
         parser.error("--cdp must be a loopback Chrome debugging endpoint")
     languages = [args.language] if args.language else ["ja", "en"]
+    if args.group == "readme" and args.readme_scene in ("all","phone"):
+        for language in languages:
+            output(args.output / "cockpit", "mobile", language).unlink(missing_ok=True)
     if args.art:
         from art_scene import plan, render, shoot
         clips = plan(args.art)

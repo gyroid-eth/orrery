@@ -1776,6 +1776,15 @@ phone_events = [
         id=701,
     )
 ]
+if args.story and args.story_scene == "phone":
+    for i,(sender,recipient) in enumerate([
+        ("PatientFaraday","AmberCurie"), ("CalmGauss","PatientFaraday"),
+        ("Turing","CalmGauss"), ("AmberCurie","Turing"),
+        ("BrightHopper","AmberCurie"), ("PatientFaraday","BrightHopper"),
+    ],1):
+        phone_events.append(dict(phone_events[0],key=f"{i:032x}",id=701+i,
+                                 sender=sender,source=sender,recipient=recipient,target=recipient,
+                                 event_at=now-80-i*180))
 source = dict(status="available", observed_at=now, age_seconds=0)
 snapshot = dict(
     schema=1,
