@@ -89,12 +89,6 @@ final class Reader: UIViewController, WKUIDelegate, WKNavigationDelegate, WKScri
         present(alert, animated: true)
     }
 
-    private func isHome(_ origin: WKSecurityOrigin) -> Bool {
-        guard let home else { return false }
-        return origin.protocol == "https" && origin.host == home.host?.lowercased()
-            && (origin.port == 0 ? 443 : origin.port) == (home.port ?? 443)
-    }
-
     private func isHome(_ url: URL?) -> Bool {
         guard let url, let home else { return false }
         return url.scheme == "https" && url.host?.lowercased() == home.host?.lowercased()
@@ -104,7 +98,7 @@ final class Reader: UIViewController, WKUIDelegate, WKNavigationDelegate, WKScri
     // MARK: Conversation
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard isHome(message.frameInfo.securityOrigin) else { return (false, nil) }
+        guard connectedTo(home, message.frameInfo.securityOrigin.senderOrigin) else { return (false, nil) }
         switch message.body as? String {
         case "start":
             if card == nil {
@@ -158,7 +152,7 @@ final class Reader: UIViewController, WKUIDelegate, WKNavigationDelegate, WKScri
 
     func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
                  initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
-        type == .microphone && isHome(origin) && isHome(frame.securityOrigin) ? .grant : .deny
+        type == .microphone && connectedTo(home, origin.senderOrigin, frame.securityOrigin.senderOrigin) ? .grant : .deny
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {

@@ -4,8 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
-trap 'unlink "$work/voice.js"; if [[ -f "$work/bridge" ]]; then unlink "$work/bridge"; fi; rmdir "$work"' EXIT
+trap 'for f in voice.js main.swift bridge; do if [[ -f "$work/$f" ]]; then unlink "$work/$f"; fi; done; rmdir "$work"' EXIT
 git -C "${1:?checkout path}" show "${2:-HEAD}:dashboard/mobile/reader_voice.js" > "$work/voice.js"
-nice -n 15 swiftc -swift-version 5 tests/bridge.swift -o "$work/bridge"
+cp tests/bridge.swift "$work/main.swift"
+nice -n 15 swiftc -j 2 -swift-version 5 App/Origin.swift "$work/main.swift" -o "$work/bridge"
 cases=$(sed -n '/^const tests/,$s/^ async \([A-Za-z]*\)(){.*/\1/p' tests/bridge_test.js)
 nice -n 15 "$work/bridge" App/bridge.js "$work/voice.js" tests/bridge_test.js $cases

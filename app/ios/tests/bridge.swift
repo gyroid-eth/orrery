@@ -1,6 +1,15 @@
 import AppKit
 import WebKit
 
+let home = URL(string: "https://reader.invalid:9443/")
+let local = ("https", "reader.invalid", 9443), other = ("https", "other.invalid", 9443)
+precondition(connectedTo(home, local) && connectedTo(home, local, local))
+precondition(!connectedTo(home, other) && !connectedTo(home, other, local))
+precondition(!connectedTo(home, local, other))
+precondition(!connectedTo(home, ("http", "reader.invalid", 9443)))
+precondition(!connectedTo(home, ("https", "reader.invalid", 0)))
+print("ok   sender origins")
+
 let args = CommandLine.arguments
 func read(_ path: String) -> String { try! String(contentsOfFile: path, encoding: .utf8) }
 let bridge = read(args[1]).replacingOccurrences(of: "HOLD=120000", with: "HOLD=3000")
