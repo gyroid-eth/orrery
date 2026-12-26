@@ -247,7 +247,7 @@ Select mode では eligible な live agent を複数選び、ORRERY Telemetry �
 
 ## Reader
 
-Reader は agent の作業を追う主な画面です。ペイン上部の Reader アイコンを押すと、発言、作業ステップ、表、差分が読みやすく整い、参照ファイルをその場で開けます。ペインが狭い場合は Reader が全面に開きます。**Settings → Appearance → Open agents in** から、agent を開くときの表示を選べます。
+Reader は agent の作業を追う主な画面です。ペイン上部の Reader アイコンを押すと、発言、作業ステップ、表、差分が読みやすく整い、参照ファイルをその場で開けます。ペインが狭い場合は Reader が全面に開きます。**Settings → Appearance → Open agents in** から、agent を開くときの表示を選べます。すぐ下の **After sending in Reader** では、過去の発言を読んでいる間に送ったとき、最新へ動くか（**Go to latest**、初期値）、読んでいる場所のままにするか（**Keep my place**）を選べます。
 
 [Reader で作業と参照ファイルを見る](read-a-file.md)
 

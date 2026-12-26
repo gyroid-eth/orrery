@@ -2718,6 +2718,18 @@
         </label>
       </div>
       <div class="settings-row">
+        <label class="settings-toggle-row" for="readerAfterSending">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">After sending in Reader</span>
+            <span class="settings-help">Applies only while you are reading earlier messages.</span>
+          </span>
+          <select class="settings-select" id="readerAfterSending">
+            <option value="latest">Go to latest</option>
+            <option value="keep">Keep my place</option>
+          </select>
+        </label>
+      </div>
+      <div class="settings-row">
         <label class="settings-toggle-row" for="colorThemePreference">
           <span class="settings-toggle-copy">
             <span class="settings-row-name">Color theme</span>
@@ -20418,6 +20430,7 @@ void loadLocalDeepSeekLogo();
 const conversationView=(()=>{
   const key='oc-term-conversation-enabled',setting=document.getElementById('conversationEnabled');
   const defaultViewKey='oc-term-default-view',defaultViewSetting=document.getElementById('agentDefaultView');
+  const afterSendingKey='oc-term-after-sending',afterSendingSetting=document.getElementById('readerAfterSending');
   let instance=null,loading=null;
   // On by default: a browser that never chose keeps the panel; an explicit
   // "0" (also synced through prefs) stays off.
@@ -20432,6 +20445,11 @@ const conversationView=(()=>{
     catch(_){return 'reader-full';}
   }
   function syncDefaultView(){defaultViewSetting.value=defaultView();}
+  function afterSending(){
+    let value=null;try{value=localStorage.getItem(afterSendingKey);}catch(_){}
+    return value==='keep'?value:'latest';
+  }
+  function syncAfterSending(){afterSendingSetting.value=afterSending();}
   async function ensure(){
     if(instance)return instance;
     if(!enabled())return null;
@@ -20661,7 +20679,7 @@ const conversationView=(()=>{
       }
       instance=OrreryConversation.mountWorkspace({
         source:remoteSource,referenceSourceName,
-        defaultView,
+        defaultView,afterSending,
         initialOpen:name=>{
           const group=sessionGroups.get(name);
           if(!group)return;
@@ -20711,9 +20729,14 @@ const conversationView=(()=>{
   defaultViewSetting.addEventListener('change',()=>{
     try{localStorage.setItem(defaultViewKey,defaultViewSetting.value);}catch(_){syncDefaultView();}
   });
-  document.addEventListener('oc:prefs-changed',()=>{syncDefaultView();if(enabled())ensure();});
+  syncAfterSending();
+  afterSendingSetting.addEventListener('change',()=>{
+    try{localStorage.setItem(afterSendingKey,afterSendingSetting.value);}catch(_){syncAfterSending();}
+  });
+  document.addEventListener('oc:prefs-changed',()=>{syncDefaultView();syncAfterSending();if(enabled())ensure();});
   window.addEventListener('storage',event=>{
     if(event.key===defaultViewKey||event.key===null)syncDefaultView();
+    if(event.key===afterSendingKey||event.key===null)syncAfterSending();
     if(event.key===key&&enabled())ensure();
   });
   if(enabled())ensure();
