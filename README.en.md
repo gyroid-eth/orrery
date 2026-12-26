@@ -92,7 +92,8 @@ Click any image to open it full size.
   <tr>
     <td colspan="2" valign="top">
       <a href="docs/images/guides/file-feedback.en.gif"><img src="docs/images/guides/file-feedback.en.gif" alt="Send three notes together on a Moon watch PDF, then mark an Excel range, a map, a PowerPoint slide, a 3D model, Word, HTML, Markdown and video to see what changes."></a><br>
-      <strong>11. Mark a file to show your agent what you mean</strong> — Send three notes on a poster together. Select the binoculars column in Excel and ask for two pairs per team. Circle the eclipsed Moon in PowerPoint and ask for copper red. You can even mark a Word handout or the water in a paused video. (Waits shortened.)
+      <strong>11. Mark a file to show your agent what you mean</strong> — Send three notes on a poster together, or select cells in an equipment list and ask for two pairs of binoculars per team. (Waits shortened.)<br>
+      <a href="#file-comments">Formats and limits</a> · Word, PowerPoint, Excel, PDF, Markdown, HTML, images, video and 3D
     </td>
   </tr>
 </table>
@@ -296,16 +297,29 @@ Learn more: [Switch models and providers mid-conversation](docs/en/switch-model.
 
 </details>
 
+<a name="file-comments"></a>
 <details>
-<summary><strong>11. Comment on a region, a passage or a range of cells</strong></summary>
+<summary><strong>11. Files you can comment on and size limits</strong></summary>
 
-“Add a bridge here.” “Extend this hood.” When a location is hard to describe, open the file your agent shared in the desktop Reader.
+On desktop and Android, open a file your agent shared in Reader. Mark several places and send the comments together. The last two columns show what turns yellow when the agent updates the open file.
 
-1. Click the pencil and drag a box around part of the image or PDF. On a 3D model, click the surface to place a pin.
-2. Type a comment and click the arrow to add a numbered note to your draft. Mark any other spots, then use the send button in the composer to send all the notes together.
-3. On desktop, keep the PDF, Markdown, HTML, Word, PowerPoint or Excel file open. When the agent updates it, the changes appear in yellow. On phones, this works for every format except HTML. For images and 3D models, open the new file attached to the reply.
+| Type | Extensions | File limit for notes | Desktop highlights | Android highlights |
+| --- | --- | --- | --- | --- |
+| Word and PowerPoint | `.docx` `.pptx` | 16 MiB | Text and figures | Text |
+| Excel | `.xlsx` | 16 MiB | Cells | Cells |
+| PDF | `.pdf` | 16 MiB | Text and figures | Text |
+| Markdown | `.md` `.markdown` | 131,072 chars | Text | Text |
+| HTML | `.html` | 8 MiB | Text | — |
+| Images | `.png` `.jpg` `.jpeg`<br>`.webp` `.gif` | 32 MiB<br>64 megapixels | — | — |
+| Video | `.mp4` `.mov` `.webm` | 512 MiB | — | — |
+| 3D | `.stl` `.obj` | Desktop 80 MiB<br>Android 4 MiB | — | — |
 
-**Office support covers .docx, .pptx and .xlsx files up to 16 MB each.** Word and PowerPoint need LibreOffice on the computer holding the file. Mark the PDF preview to leave a note. In Excel, select a cell or range and click the pencil. That works without LibreOffice. Recalculating formulas without saved results requires it. [How to annotate each format](docs/en/read-a-file.md)
+Where the table shows “—”, changes aren’t highlighted, so open the updated file in the agent’s reply.
+
+- **Office** support covers only the three formats above. Word and PowerPoint need LibreOffice on the computer holding the file. Excel needs it only to recalculate formulas with no saved result.
+- On desktop only, you can edit **HTML** text that matches a unique passage in the source. **Animated GIFs** are view-only. Video requires playback support on your device.
+
+[Controls and limits by format](docs/en/read-a-file.md) · Untested on iPhone and iPad.
 
 ![Add a bridge to a map, extend a 3D telescope hood and send three notes on a poster for the same stargazing event](docs/images/guides/file-feedback-details.en.gif)
 

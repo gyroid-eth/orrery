@@ -31,7 +31,7 @@ Select **Search all agents** at the end of the list. Messages of the other agent
 
 ## Comment on files on a computer
 
-Open the file in the conversation and select the pencil. Pick a location and enter a comment. Repeat as needed, then check the recipient and notes in the composer and select **Send**. When voice input is available, use the microphone to dictate a comment.
+Open the file your agent shared in the conversation. Use the pencil to mark a spot and write a comment. For Excel, select cells first. Repeat as needed, then check the recipient and notes in the composer and select **Send**. You can also dictate a comment when voice input is available.
 
 | File | How to point to a location |
 | --- | --- |
@@ -44,4 +44,12 @@ Open the file in the conversation and select the pencil. Pick a location and ent
 
 Install LibreOffice on the computer holding the file. Without it, Word and PowerPoint previews show an installation prompt. Excel still shows saved values and formulas, but cannot recalculate missing results.
 
-You can comment on the same files from your phone. See [Phone access](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.en.md).
+### Preview limits
+
+See [supported formats and file sizes](../../README.en.md#file-comments). The limits apply to files shared in the conversation on the computer you connect to.
+
+- **Images** can measure up to 16,384 pixels per side. Animated GIFs are view-only, with at most 300 frames, 32 megapixels per frame and 256 megapixels in total.
+- **3D** previews require a local file on that computer. Export STEP files as STL or OBJ first. The viewer accepts up to 1.6 million triangles.
+- **PDF** files over 16 MiB can still open on desktop for viewing. Android cannot open them. Word and PowerPoint previews must fit the limit after conversion, too.
+- **Excel** shows up to 10 visible sheets, 200 rows and 40 columns per sheet. Large cells can shorten the preview.
+- **Android** highlights text changes in PDFs, Word and PowerPoint, but not changes to figures. HTML supports comments only. A text preview without a document reference shows only the first 32 KiB. See [phone controls](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.en.md).

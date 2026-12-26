@@ -92,7 +92,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   <tr>
     <td colspan="2" valign="top">
       <a href="docs/images/guides/file-feedback.gif"><img src="docs/images/guides/file-feedback.gif" alt="月の観望会の PDF に 3 件の希望をまとめて送り、Excel の機材表、地図、PowerPoint、3D モデル、Word、HTML、Markdown、動画にも印を付けて反映を確かめる"></a><br>
-      <strong>11. ファイルに印を付けて、エージェントに伝える</strong> — ポスターの 3 か所を囲んで、まとめて送信。Excel のセルには「各班に双眼鏡を２台ずつ」、PowerPoint の月には「皆既食は赤銅色に」。Word の観察カードや動画の水面にも、伝えたい場所を指して頼めます。（待ち時間を短縮）
+      <strong>11. ファイルに印を付けて、エージェントに伝える</strong> — ポスターの 3 か所を囲んでまとめて送ったり、機材表のセルを選んで「各班に双眼鏡を 2 台ずつ」と頼んだりできます。（待ち時間を短縮）<br>
+      <a href="#file-comments">対応形式と上限</a> · Word・PowerPoint・Excel・PDF・Markdown・HTML・画像・動画・3D
     </td>
   </tr>
 </table>
@@ -296,16 +297,29 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 
 </details>
 
+<a name="file-comments"></a>
 <details>
-<summary><strong>11. 資料の一部や表のセルにコメントする</strong></summary>
+<summary><strong>11. コメントできるファイル一覧と上限</strong></summary>
 
-「地図のこの川に橋を描いて」「望遠鏡のフードを長く」。場所を言葉で説明しにくいときは、エージェントが会話に添えたファイルを PC の Reader で開きます。
+PC と Android の Reader で、エージェントが会話に添えたファイルを開き、複数の場所へのコメントをまとめて送れます。右の 2 列は、同じファイルを開いたまま更新したときに黄色になる箇所です。
 
-1. 鉛筆を押し、画像や PDF の一部をドラッグで囲みます。3D モデルでは、部品の表面をクリックして点を打てます。
-2. コメントを書いて矢印を押すと、番号付きの下書きに加わります。ほかの場所にも同じように印を付け、入力欄の送信ボタンでまとめて送ります。
-3. PC では、エージェントが同じ PDF、Markdown、HTML、Word、PowerPoint、Excel を更新すると、開いたまま変更箇所を黄色で確認できます。スマホでは、HTML 以外が黄色になります。画像や 3D モデルは返信に添えられた新版を開きます。
+| 種類 | 拡張子 | コメント時の上限 | PC の黄色表示 | Android の黄色表示 |
+| --- | --- | --- | --- | --- |
+| Word・PowerPoint | `.docx` `.pptx` | 16 MiB | 文・図 | 文 |
+| Excel | `.xlsx` | 16 MiB | セル | セル |
+| PDF | `.pdf` | 16 MiB | 文・図 | 文 |
+| Markdown | `.md` `.markdown` | 131,072 文字 | 文 | 文 |
+| HTML | `.html` | 8 MiB | 文 | — |
+| 画像 | `.png` `.jpg` `.jpeg`<br>`.webp` `.gif` | 32 MiB<br>6,400 万画素 | — | — |
+| 動画 | `.mp4` `.mov` `.webm` | 512 MiB | — | — |
+| 3D | `.stl` `.obj` | PC 80 MiB<br>Android 4 MiB | — | — |
 
-**Office ファイルは .docx・.pptx・.xlsx のみ、各 16 MB までです。** Word と PowerPoint は、ファイルのある PC に LibreOffice を入れると、PDF プレビューに印を付けられます。Excel は LibreOffice がなくても、セルや範囲を選んでから鉛筆を押してコメントできます。結果が保存されていない数式の再計算には LibreOffice が必要です。[資料ごとの操作](docs/read-a-file.md)
+「—」の欄は変更箇所が黄色にならないので、エージェントの返信に添えられた新版を開いてください。
+
+- **Office** は表の 3 形式のみです。Word と PowerPoint はファイルのある PC に LibreOffice が必要です。Excel で必要なのは、結果が未保存の数式を再計算するときだけです。
+- **HTML** で原文の位置を特定できる文は、PC でのみ直接編集できます。**アニメーション GIF** は表示のみ。動画は端末で再生できるものに限ります。
+
+[形式ごとの操作と制限](docs/read-a-file.md) · iPhone・iPad は実機未確認です。
 
 ![月の観望会の地図に橋を描き、3D のフードを延ばし、ポスターに 3 件の希望を反映する様子](docs/images/guides/file-feedback-details.gif)
 
