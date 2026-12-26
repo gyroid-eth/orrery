@@ -9151,6 +9151,7 @@ agentDetail.id='agentDetail';agentDetail.className='agent-detail';agentDetail.se
 agentDetail.setAttribute('aria-labelledby','agentDetailName');agentDetail.tabIndex=-1;agentDetail.hidden=true;
 const detailGraph=document.getElementById('orrery'),detailGraphDivider=document.getElementById('mailGraphDivider');
 detailGraphDivider.after(agentDetail);
+let detailMouseX,detailMouseY,waitingDetailRow=null;
 let detailAnchor=null,detailHideTimer=0,detailRendered='',restoringDetailFocus=false;
 let permissionChangeBusy=false,permissionApi=null,permissionApiRequest=null,permissionApiCheckedAt=-Infinity;
 let selectedAgent=null,currentAgents=[];
@@ -10615,6 +10616,7 @@ function setHoverCardsEnabled(on){
   });
 })();
 function showAgentDetail(el){
+  if(waitingDetailRow===el)waitingDetailRow=null;
   if(!isHoverCardsEnabled()){
     if(detailAnchor)hideAgentDetail(detailAnchor,true);
     else agentDetail.hidden=true;
@@ -10748,12 +10750,25 @@ async function runPeerSession(peer,action,value=undefined,{resume=false}={}){
     dropPeerView(peer);
   }
 }
+// Layout can send mouseenter without moving the mouse. Remember the row
+// until the first real movement inside it, even if it was just inserted.
+document.addEventListener('mousemove',event=>{
+  if(event.clientX===detailMouseX&&event.clientY===detailMouseY)return;
+  detailMouseX=event.clientX;detailMouseY=event.clientY;
+  const row=waitingDetailRow;waitingDetailRow=null;
+  if(row?.contains(event.target))showAgentDetail(row);
+},true);
+function enterRosterDetail(event){
+  const row=event.currentTarget;
+  if(event.clientX===detailMouseX&&event.clientY===detailMouseY)waitingDetailRow=detailAnchor===row?null:row;
+  else showAgentDetail(row);
+}
 function bindPeerAgentDetail(el,model){
   if(!el||!model)return;
   el.__ocPeerModel=model;
   if(el.__ocPeerDetailBound)return;
   el.__ocPeerDetailBound=true;
-  el.addEventListener('mouseenter',()=>showAgentDetail(el));
+  el.addEventListener('mouseenter',enterRosterDetail);
   el.addEventListener('mouseleave',()=>{if(detailAnchor===el)scheduleAgentDetailHide(el);});
   el.addEventListener('focusin',()=>{if(!restoringDetailFocus)showAgentDetail(el);});
   el.addEventListener('focusout',()=>{if(detailAnchor===el)scheduleAgentDetailHide(el);});
@@ -10827,8 +10842,9 @@ function bindAgentDetail(el,mini=false){
   }else{
     el.tabIndex=0;el.setAttribute('role','button');
   }
-  el.addEventListener('mouseenter',()=>{
-    if(!mini||!isMiniDetailAnchor(detailAnchor)||detailAnchor===el)showAgentDetail(el);
+  el.addEventListener('mouseenter',event=>{
+    if(!mini)return enterRosterDetail(event);
+    if(!isMiniDetailAnchor(detailAnchor)||detailAnchor===el)showAgentDetail(el);
     // Let the pointer cross other nodes on its way down to the dock.
     else hoverTimer=setTimeout(()=>{
       if(el.matches(':hover')&&(!detailAnchor||!agentDetailHasFocus(detailAnchor)))showAgentDetail(el);
