@@ -3378,7 +3378,7 @@ function bindTelemetryHoverCard(grp,g,name,isRemote,freeze=true){
       }
       document.dispatchEvent(new CustomEvent('oc:agent-hover',{detail:null}));
     };
-    grp.addEventListener('mouseenter',event=>{
+    if(!OC.enterRosterDetail)grp.addEventListener('mouseenter',event=>{
       if(!onEnter())event.stopImmediatePropagation?.();
     });
     grp.addEventListener('focus',event=>{
@@ -3394,7 +3394,7 @@ function bindTelemetryHoverCard(grp,g,name,isRemote,freeze=true){
     grp.addEventListener('mouseleave',onLeave);
     grp.addEventListener('blur',onLeave);
     grp.addEventListener('focusout',onLeave);
-    OC.bindMiniAgentDetail?.(grp);
+    OC.bindMiniAgentDetail?.(grp,onEnter);
     return;
   }
   grp.setAttribute('aria-controls','agentDetail');
@@ -3406,9 +3406,10 @@ function bindTelemetryHoverCard(grp,g,name,isRemote,freeze=true){
   const closeRemote=()=>{
     scheduleHideRemoteTelemetryDock(grp,freeze?name:null);
   };
-  grp.addEventListener('mouseenter',openRemote);
-  grp.addEventListener('focus',openRemote);
-  grp.addEventListener('focusin',openRemote);
+  grp.addEventListener('mouseenter',event=>OC.enterRosterDetail?OC.enterRosterDetail(event,openRemote):openRemote());
+  const focusRemote=()=>{if(!grp.matches(':focus:not(:focus-visible)'))openRemote();};
+  grp.addEventListener('focus',focusRemote);
+  grp.addEventListener('focusin',focusRemote);
   grp.addEventListener('mouseleave',closeRemote);
   grp.addEventListener('blur',closeRemote);
   grp.addEventListener('focusout',closeRemote);

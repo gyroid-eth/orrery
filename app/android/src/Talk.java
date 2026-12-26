@@ -1,14 +1,34 @@
 package orrery.app;
 
 import android.app.*;
-import android.content.Intent;
+import android.content.*;
 import android.content.pm.ServiceInfo;
 import android.media.*;
 import android.os.*;
+import org.json.JSONObject;
 
-/** Runs only while a conversation runs. Its notification is the way to stop it. */
+/** One audible activity at a time. The notification can stop it. */
 public class Talk extends Service {
     static final String STOP = "stop";
+    static final String READ = "read";
+    private static final String STOP_READING = "stop-reading";
+    private boolean reading, listening;
+    private Reading controls;
+    private long pausedUntil;
+
+    // Checked by the existing page watch. Include time asleep without waking the phone.
+    boolean paused() { return pausedUntil != 0; }
+    boolean expired() { return paused() && SystemClock.elapsedRealtime() >= pausedUntil; }
+
+    private void interrupted() {
+        if (controls == null) stopSelf();
+        else controls.onPause();
+    }
+    private final BroadcastReceiver noisy = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) interrupted();
+        }
+    };
     private AudioManager audio;
     private AudioFocusRequest focus;
     private PowerManager.WakeLock wake;
@@ -16,6 +36,7 @@ public class Talk extends Service {
      *  a permission that this app does not ask for, and its older versions do not tell the page that any are gone. */
     private final AudioDeviceCallback plugs = new AudioDeviceCallback() {
         @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) {
+            if (reading) return;
             AudioDeviceInfo now = audio.getCommunicationDevice();
             // Only while the engine holds the microphone: it chooses when it opens it, and takes the choice back when it closes it.
             if (audio.getMode() == AudioManager.MODE_IN_COMMUNICATION && (now == null
@@ -27,7 +48,10 @@ public class Talk extends Service {
                     }
             tell();
         }
-        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { tell(); }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
+            if (!reading) { tell(); return; }
+            for (AudioDeviceInfo device : removed) if (device.isSink()) { interrupted(); return; }
+        }
     };
 
     /** Whether earphones are there now. Outside call mode the sound also goes to those without a microphone. */
@@ -45,27 +69,43 @@ public class Talk extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
-        if (intent == null || STOP.equals(intent.getAction()) || Main.page == null) {
+        String action = intent == null ? null : intent.getAction();
+        if (action != null && action.startsWith("media.")) {
+            if (controls != null) controls.command(action.substring(6));
+            else if (audio == null) stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (STOP.equals(action) || STOP_READING.equals(action)) {
+            if (audio == null || reading == STOP_READING.equals(action)) stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (intent == null || Main.page == null) {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (audio != null && reading != READ.equals(action)) return START_NOT_STICKY;
+        reading = READ.equals(action);
         try {
             // Also runs when the person swipes the notification away: it comes back.
-            startForeground(1, card(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            if (reading) startForeground(1, readingCard(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            else startForeground(1, card(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         } catch (RuntimeException e) {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (focus == null && !begin()) {
+        if (audio == null && !begin()) {
             stopSelf();
             return START_NOT_STICKY;
         }
-        Main.page.talking(true);
+        if (reading) {
+            Main.page.reading(this);
+            if (Main.page.media != null) refresh(Main.page.media);
+        }
+        else Main.page.talking(true);
         return START_NOT_STICKY;
     }
 
-    private boolean begin() {
-        audio = getSystemService(AudioManager.class);
+    private boolean conversationFocus() {
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -75,12 +115,58 @@ public class Talk extends Service {
                     if (change == AudioManager.AUDIOFOCUS_LOSS
                             || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stopSelf();
                 }).build();
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false;
+        return audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+    }
+
+    private boolean begin() {
+        audio = getSystemService(AudioManager.class);
+        // WebView already requests focus for each audio source. A second
+        // request here would interrupt it, or be interrupted by the next clip.
+        if (!reading && !conversationFocus()) return false;
         wake = getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "orrery:talk");
         wake.acquire();
         audio.registerAudioDeviceCallback(plugs, null);
+        if (reading) {
+            registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+            listening = true;
+        }
         return true;
+    }
+
+    void move(JSONObject state) {
+        if (controls != null) controls.move(state);
+    }
+
+    void refresh(JSONObject state) {
+        if (controls == null) controls = new Reading(this);
+        boolean paused = state.optBoolean("paused");
+        if (paused && wake.isHeld()) {
+            wake.release();
+            pausedUntil = SystemClock.elapsedRealtime() + 30 * 60_000L;
+        } else if (!paused && !wake.isHeld()) {
+            pausedUntil = 0;
+            wake.acquire();
+        }
+        getSystemService(NotificationManager.class).notify(1, controls.card(state, readingCard()));
+    }
+
+    private Notification readingCard() {
+        NotificationChannel channel = new NotificationChannel("reading", "Reading", NotificationManager.IMPORTANCE_LOW);
+        getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        PendingIntent stop = PendingIntent.getService(this, 4,
+                new Intent(this, Talk.class).setAction(STOP_READING), PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, "reading")
+                .setSmallIcon(R.drawable.mark)
+                .setContentTitle("ORRERY")
+                .setOngoing(true)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                .setContentIntent(PendingIntent.getActivity(this, 2,
+                        new Intent(this, Main.class), PendingIntent.FLAG_IMMUTABLE))
+                .setDeleteIntent(stop)
+                .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
+                .build();
     }
 
     private Notification card() {
@@ -107,10 +193,15 @@ public class Talk extends Service {
     }
 
     @Override public void onDestroy() {
-        if (Main.page != null) Main.page.talking(false);
+        if (controls != null) controls.release();
+        if (Main.page != null) {
+            if (reading) Main.page.reading(null);
+            else Main.page.talking(false);
+        }
+        if (listening) unregisterReceiver(noisy);
         if (audio != null) audio.unregisterAudioDeviceCallback(plugs);
         if (focus != null) audio.abandonAudioFocusRequest(focus);
-        if (wake != null) wake.release();
+        if (wake != null && wake.isHeld()) wake.release();
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }

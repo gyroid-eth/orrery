@@ -1,7 +1,8 @@
 /* Keep the catalog default separate from an explicit detent, even when they
    share a position. That distinction is required by some launch routes. */
 window.EffortSlider={
-  mount(host,{levels,value,fallback,onChange,onCommit,disabled=false,reason='',compact=false,named=false}){
+  mount(host,{levels,value,fallback,onChange,onCommit,disabled=false,reason='',compact=false,named=false,
+    label='Effort',name='spawnEffort',resetLabel='Use default effort'}){
     host.replaceChildren();
     const choices=[...new Set((levels||[]).filter(v=>typeof v==='string'&&v))];
     if(!choices.length)return;
@@ -15,11 +16,11 @@ window.EffortSlider={
     const defaultIndex=choices.indexOf(fallback);
     const control=element('div','effort-control'+(compact?' effort-compact':'')),track=element('div','effort-orbit');
     const input=element('input','effort-range'),output=element('span','effort-value');
-    input.type='range';input.name='spawnEffort';input.min=0;input.max=choices.length-1;input.step=1;
-    input.setAttribute('aria-label','Effort');
+    input.type='range';input.name=name;input.min=0;input.max=choices.length-1;input.step=1;
+    input.setAttribute('aria-label',label);
     output.setAttribute('aria-hidden','true');
     const reset=element('button','effort-reset');reset.type='button';
-    reset.title='Use default effort';reset.setAttribute('aria-label',reset.title);
+    reset.title=resetLabel;reset.setAttribute('aria-label',reset.title);
     reset.innerHTML='<svg class="spawn-icon" aria-hidden="true"><use href="#spawn-icon-reset"/></svg>';
     const ticks=choices.map((_,index)=>{
       const tick=element('span','effort-stop');

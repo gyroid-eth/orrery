@@ -100,9 +100,10 @@ def test_attachment_wikilinks_share_the_embed_search_and_scope(vault,tmp_path):
     assert store.document_media_path(token,'paper.pdf',wiki=True)==pdf
     image=store.read_document_link(token,name)
     assert image['kind']=='image' and image['width']==4 and image['height']==2
-    assert store.read_document_link(token,'paper.pdf')=={
-        'kind':'pdf','mime':'application/pdf','label':'paper.pdf',
-    }
+    paper=store.read_document_link(token,'paper.pdf')
+    assert len(paper.pop('location'))==64  # a digest naming the file, never its path
+    assert paper.pop('document_path')==str(pdf)
+    assert paper=={'kind':'pdf','mime':'application/pdf','label':'paper.pdf'}
     assert store.read_document_link(token,'release.json')['text']=='Dotted note'
 
 

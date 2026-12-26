@@ -183,6 +183,20 @@ def test_the_row_says_so_until_it_closes_and_the_agent_stays_usable(roster):
     assert js("!tiles.has('CopperFixture')&&toastEl.textContent===''")
 
 
+def test_the_bulk_list_tells_accepted_work_from_a_stop(roster):
+    js, wait, state = roster
+    state["failures"][("/api/exit", "IndigoFixture")] = "Exit was refused"
+    answer_exit(js, BOOKED)
+    js("""
+      const booked=window.fetch;
+      window.fetch=(url,options)=>url==='/api/exit'&&JSON.parse(options.body).session==='IndigoFixture'?sendOther(url,options):booked(url,options);
+      for(const name of ['CopperFixture','IndigoFixture'])tiles.get(name).click();
+      rosterBulkExit.click();rosterBulkExit.click();
+    """)
+    wait("document.getElementById('bulkExitResults').open")
+    assert js("[...document.querySelectorAll('.bulk-exit-result-head span')].map(e=>e.textContent)") == [TEXT, "Exit not confirmed"]
+
+
 def test_a_cancelled_request_is_told_once(roster):
     js, wait, state = roster
     working = ACTIVE | {"act_state": "work", "session_action_revision": START}

@@ -14,3 +14,6 @@ runtime/
 # portrait source originals (large; refetch via scripts/build_portraits.py docs)
 assets/portraits_src/*
 !assets/portraits_src/manifest.json
+
+# The Mac program that reads the words of a PDF page (docs/usage.md); built by hand, never tracked
+bridge/orrery-pdf-page-reader

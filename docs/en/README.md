@@ -48,7 +48,7 @@ Short task-focused guides for daily work. Use the numbered [Cockpit map](cockpit
 
 | Area | Guide | Covers |
 | --- | --- | --- |
-| **Phone & tablet** | [Read and send prompts from a phone](mobile.md) · [Android app](android.md) | Private Tailscale access to read work, receive reply-needed notifications, and send reviewed input |
+| **Phone & tablet** | [Read and send prompts from a phone](mobile.md) · [Android app](android.md) · [iPhone and iPad](ios.md) | Private Tailscale access to read work, receive reply-needed notifications, and send reviewed input |
 | **Permissions & desktop control** | [View and control the screen](computer-use.md) | Granting View / Control computer-use permissions safely |
 | **Gemini (Antigravity)** | [Use Gemini](antigravity.md) | Setting up and running the Gemini / Antigravity harness |
 | **OpenCode Go, DeepSeek & local LLMs** | [Set up OpenCode Go, DeepSeek, and local LLMs](native-setup.md) | No Claude Code, Codex, or Gemini login required; configure `dsh` / `Hermes` endpoints and stored credentials |

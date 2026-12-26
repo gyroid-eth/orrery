@@ -9,7 +9,7 @@ The ORRERY app for Android opens the [phone page](mobile.md) as it is. It adds f
 - You get a notification when an agent needs your reply.
 - It tells you once when a new version is out. It never installs one by itself.
 
-You need a phone with Android 12 or later, and a computer with [Phone access on](mobile.md#turn-it-on-from-cockpit-settings). Notifications also need Google Play services.
+You need a phone with Android 12 or later, and a computer with [Phone access on](mobile.md#turn-it-on-from-cockpit-settings). Choose one that is always on and never sleeps. Notifications also need Google Play services.
 
 ## Install
 
@@ -55,6 +55,7 @@ Once a day the app looks on GitHub for a newer version, and sends nothing about 
 1. Install and connect this app as above. It works next to the trial app.
 2. If you had notifications on in Chrome, open the bell of a conversation in Chrome and press **Disable on this phone**. Otherwise each notification comes twice.
 3. Try one voice conversation and one notification, then uninstall the trial app. Its second icon goes with it.
+4. If you once added ORRERY to the home screen from Chrome, or installed it there, it stays as a second icon and can bring each notification twice. Hold each icon: the one that shows **Another computer** is this app. Remove the other one.
 
 ## What stays on the phone
 

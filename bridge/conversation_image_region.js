@@ -1,0 +1,471 @@
+/* Notes on a saved image: draw a rectangle over a region and attach a comment
+   to the existing reply box. Reuses geometry helpers and CSS from
+   conversation_pdf_region.js without copying the PDF viewer. */
+(function(root){
+  'use strict';
+  const SHA=/^[0-9a-f]{64}$/u;
+  const ZOOM_LEVELS=[0.5,0.75,1,1.25,1.5,2,3];
+  const proofs=new WeakMap(),views=new Set(),tokens=new Map(),sent=new Set();
+  let staged=[],composer=null,noteNumber=0;
+
+  function helpers(){
+    const pdf=root.OrreryPdfRegionNote;
+    if(!pdf||typeof pdf.point!=='function'||typeof pdf.area!=='function'||
+       typeof pdf.rectOf!=='function'||typeof pdf.regionAnchor!=='function')return null;
+    return {point:pdf.point,area:pdf.area,rectOf:pdf.rectOf,regionAnchor:pdf.regionAnchor,SCALE:pdf.SCALE||10000};
+  }
+  const documentToken=key=>{if(!tokens.has(key))tokens.set(key,Symbol('image-file'));return tokens.get(key);};
+  const proofOf=number=>staged.find(note=>proofs.get(note.imageRegionProof)?.number===number)?.imageRegionProof;
+  const openFor=key=>[...views].some(view=>view.key===key&&view.current());
+
+  function pixelsOf(box,origW,origH,scale=10000){
+    const x0=Math.min(origW-1,Math.max(0,Math.round(box[0]*origW/scale)));
+    const y0=Math.min(origH-1,Math.max(0,Math.round(box[1]*origH/scale)));
+    const x1=Math.max(x0+1,Math.min(origW,Math.round(box[2]*origW/scale)));
+    const y1=Math.max(y0+1,Math.min(origH,Math.round(box[3]*origH/scale)));
+    return [x0,y0,x1,y1];
+  }
+  function wording(box,origW,origH,version,cropRef=null,exactPixels=null){
+    const px=Array.isArray(exactPixels)&&exactPixels.length===4?exactPixels:pixelsOf(box,origW,origH);
+    return {
+      heading:'Image area · '+px[0]+','+px[1]+'–'+px[2]+','+px[3]+' px',
+      text:'Image area: pixels x0,y0,x1,y1='+px.join(',')+' of '+origW+'x'+origH+
+        '; oriented top-left; SHA-256 '+version+(cropRef?'; crop: '+cropRef:'')+'.',
+      pixels:px,
+    };
+  }
+  function targetOf(ref){
+    if(ref?.path&&typeof ref.path==='string')return {path:ref.path};
+    if(ref?.media&&typeof ref.media.document==='string'&&typeof ref.media.target==='string')
+      return {document:ref.media.document,target:ref.media.target,wiki:Boolean(ref.media.wiki)};
+    if(typeof ref?.id==='string'&&/^[A-Za-z0-9_-]{32}$/u.test(ref.id))return {ref:ref.id};
+    return null;
+  }
+  function syncNotes(notes,actions){
+    staged=notes;composer=actions;
+    for(const view of views)view.sync();
+  }
+  const openNote=proof=>[...views].some(view=>view.open(proof))||
+    Boolean(root.OrreryMesh?.whenReady(proofs.get(proof),()=>openNote(proof)))||
+    Boolean(root.OrreryVideoRegion?.whenReady(proofs.get(proof),()=>openNote(proof)));
+  const isStale=proof=>Boolean(proofs.get(proof)?.stale);
+  const kindOf=item=>item?.frame?.mesh?'The model':item?.frame?'The video':'The image';
+  const changed=item=>kindOf(item)+' changed. Remove or redraw the note marked as earlier version. Draft kept.';
+  function markStale(proof){
+    const item=proofs.get(proof);
+    if(!item||item.stale)return;
+    proofs.set(proof,{...item,stale:true});
+    for(const view of views)view.sync();
+    composer?.repaint?.();
+  }
+  function b64ToFile(data,name){
+    const raw=root.atob(data);
+    return new root.File([Uint8Array.from(raw,ch=>ch.charCodeAt(0))],name,{type:'image/png'});
+  }
+  async function verifyOne(scope,version,current,outerSignal){
+    if(!scope.current()||!current()||outerSignal?.aborted||!SHA.test(version))return {ok:false,changed:false};
+    const timeout=typeof root.AbortSignal?.timeout==='function'?root.AbortSignal.timeout(4000):null;
+    const signal=timeout&&outerSignal&&typeof root.AbortSignal?.any==='function'?root.AbortSignal.any([outerSignal,timeout]):(outerSignal||timeout||undefined);
+    try{
+      const reply=await scope.request({image_version:version},signal);
+      return !signal?.aborted&&scope.current()&&current()?{ok:reply?.ok===true,changed:false}:{ok:false,changed:false};
+    }catch(error){
+      return !signal?.aborted&&scope.current()&&current()?{ok:false,changed:error?.code==='preview_changed'}:{ok:false,changed:false};
+    }
+  }
+  /* Single-pass SHA-256 verify + crop + upload for all staged image region notes.
+     Returns {quotes, attachments} on success or {error} on failure. */
+  async function prepareCropsForSend(notes,{program,upload,stillOwnsDraft,signal,peerCrop}={}){
+    if(!Array.isArray(notes)||typeof upload!=='function'||typeof stillOwnsDraft!=='function'||!stillOwnsDraft()||signal?.aborted)
+      return {error:'The original terminal changed. Draft kept.'};
+    const items=[];
+    for(const note of notes){
+      if(!note||!Object.hasOwn(note,'imageRegionProof'))continue;
+      const item=proofs.get(note.imageRegionProof);
+      if(!item||item.stale||note.path!==item.scope.referenceLabel||note.text!==item.text)
+        return {error:item?.stale?changed(item):kindOf(item)+' version changed or could not be verified. Draft kept.'};
+      items.push({note,item});
+    }
+    if(!items.length)return {quotes:notes,attachments:[]};
+    const isClaude=program==='claude',updated=[],attachments=[];
+    let cropIndex=0;
+    for(const note of notes){
+      if(!note||!Object.hasOwn(note,'imageRegionProof')){updated.push(note);continue;}
+      if(!stillOwnsDraft()||signal?.aborted)return {error:'The original terminal changed. Draft kept.'};
+      const item=proofs.get(note.imageRegionProof);
+      if(!item||item.stale)return {error:changed(item)};
+      let reply;
+      try{
+        const fields={image_version:item.version,box:item.box};
+        if(item.frame?.mesh)reply=await root.OrreryMesh.prepare(item,signal);
+        else if(item.frame)reply=await root.OrreryVideoRegion.prepare(item,signal);
+        else reply=peerCrop?await peerCrop({...item.scope.target,...fields},signal):await item.scope.request(fields,signal);
+      }catch(error){
+        if(error?.code==='preview_changed'){
+          for(const entry of items)if(entry.item.key===item.key)markStale(entry.note.imageRegionProof);
+          return {error:changed(item)};
+        }
+        return {error:error?.message||kindOf(item)+' version changed or could not be verified. Draft kept.'};
+      }
+      if(!stillOwnsDraft()||signal?.aborted)return {error:'The original terminal changed. Draft kept.'};
+      if(reply?.ok!==true||reply.kind!=='image-crop'||reply.mime!=='image/png'||typeof reply.data!=='string'||!reply.data)
+        return {error:'Could not prepare the image crop. Draft kept.'};
+      const file=b64ToFile(reply.data,'orrery-image-crop-'+(++cropIndex)+'.png');
+      let paths;
+      try{
+        paths=await upload([{name:file.name,kind:'image',extension:'png',file}]);
+      }catch(error){
+        return {error:error?.message||'Could not save the image crop. Draft kept.'};
+      }
+      if(!Array.isArray(paths)||paths.length!==1||!(peerCrop&&/^\/[^\x00-\x1f]+\/\.orrery-input-images\/[a-f0-9]{32}\.png$/u.test(paths[0]))&&!/^\.\/\.orrery-input-images\/[a-f0-9]{32}\.png$/u.test(paths[0]))
+        return {error:'Unexpected image crop receipt. Draft kept.'};
+      attachments.push(paths[0]);
+      const receipt=program?(isClaude?'@':'')+paths[0]:paths[0].split('/').pop();
+      const next=item.frame?{heading:note.heading,text:item.text+' Frame: '+receipt+'.'}:
+        wording(item.box,reply.orig_width||item.origWidth,reply.orig_height||item.origHeight,item.version,receipt,reply.pixels);
+      updated.push({...note,heading:next.heading,text:next.text,...(!program?{cropPath:paths[0]}:{})});
+    }
+    return {quotes:updated,attachments};
+  }
+  function markSent(notes){
+    if(!Array.isArray(notes))return;
+    for(const note of notes){const num=note?.imageRegionProof&&proofs.get(note.imageRegionProof)?.number;if(num)sent.add(num);}
+  }
+
+  function mount({body,image,source,ref,data,draftKey,filePath,isCurrent,stage,onToggle=()=>{},video=null,mesh=null}={}){
+    const still=video||mesh;
+    const h=helpers();
+    if(!h||!body||!image||typeof source?.imageRegion!=='function'||typeof isCurrent!=='function'||typeof stage!=='function')return null;
+    const target=still?.target||targetOf(ref);
+    const version=still?.version||(typeof data?.image_version==='string'&&SHA.test(data.image_version)?data.image_version:null);
+    const origW=Number.isInteger(data?.orig_width)&&data.orig_width>0?data.orig_width:data?.width;
+    const origH=Number.isInteger(data?.orig_height)&&data.orig_height>0?data.orig_height:data?.height;
+    if(!target||!version||!origW||!origH||data?.animated===true)return null;
+    const label=typeof filePath==='string'&&filePath?filePath:(data?.label||ref?.label||'image.png');
+    const doc=body.ownerDocument,el=(tag,cls)=>{const node=doc.createElement(tag);node.className=cls;return node;};
+    const button=(cls,text)=>{const node=el('button','cockpit-control conversation-action '+cls);node.type='button';node.textContent=text;return node;};
+    const icon=(cls,name,title)=>{
+      const node=button(cls,'');node.setAttribute('aria-label',title);node.title=title;
+      const svg=root.OrreryIcons?.markup(name);if(svg)node.innerHTML=svg;else node.textContent=title;return node;
+    };
+    const surface=el('div','conversation-pdf-region-surface conversation-image-region-surface');
+    const notesLayer=el('div','conversation-pdf-region-marks');notesLayer.setAttribute('aria-hidden','false');
+    const marksLayer=el('div','conversation-pdf-region-marks');marksLayer.setAttribute('aria-hidden','true');
+    image.replaceWith(surface);surface.append(image,notesLayer,marksLayer);
+    surface.style.aspectRatio=origW+' / '+origH;
+    if(video)image.addEventListener('load',()=>{surface.style.aspectRatio=image.naturalWidth+' / '+image.naturalHeight;});
+
+    const status=el('p','conversation-pdf-region-status conversation-image-region-status');status.setAttribute('role','status');
+    const said=el('p','conversation-pdf-region-said');said.setAttribute('role','status');
+    const popup=el('section','conversation-pdf-region-editor');
+    popup.setAttribute('role','group');popup.setAttribute('aria-label','Note for the image area');
+    popup.hidden=true;popup.style.visibility='hidden';
+    const comment=el('textarea','conversation-reply-edit');
+    comment.setAttribute('aria-label','Instruction for the image area');
+    comment.placeholder='Add a comment…';comment.rows=1;comment.maxLength=4096;
+    const cancel=icon('conversation-pdf-region-cancel-note','close','Cancel');
+    const drop=button('conversation-pdf-region-remove-note','Remove');drop.hidden=true;
+    const add=icon('conversation-pdf-region-add','send','Add note');add.disabled=true;
+
+    const floatBar=el('div','conversation-pdf-region-float conversation-image-region-float');
+    const scaleBox=el('div','conversation-pdf-region-scale');
+    const smaller=button('conversation-pdf-region-zoom','−');smaller.setAttribute('aria-label','Zoom out');
+    const fit=button('conversation-pdf-region-zoom','100%');fit.setAttribute('aria-label','Reset zoom');fit.title='Reset zoom';
+    const larger=button('conversation-pdf-region-zoom','+');larger.setAttribute('aria-label','Zoom in');
+    scaleBox.append(smaller,fit,larger);floatBar.append(scaleBox);floatBar.hidden=true;
+    body.prepend(status);body.append(popup,said,floatBar);
+
+    let disposed=false,active=false,drag=null,selected=null,saving=false,placement=0,zoom=1,baseW=null,fading=0,written='';
+    const layout=new root.AbortController();
+    const scope={
+      referenceLabel:label,target,version,key:draftKey,
+      current:()=>!disposed&&body.isConnected&&isCurrent()===true,
+      request:mesh?.verify||((fields,signal)=>source.imageRegion({...target,...fields},{signal})),
+    };
+    const commentTools=root.OrreryCommentTools.attach({
+      box:popup,textarea:comment,buttons:[drop,cancel,add],signal:layout.signal,
+      onChange:()=>{planPopup();if(root.pinDeck?.enabled())queueMicrotask(()=>{if(commentTools.changed())keepDraft();});},
+      onError:message=>{status.textContent=message;root.showToast?.(message,true);},
+      mayEdit:()=>!saving&&Boolean(selected)&&scope.current(),
+    });
+    const mine=()=>staged.map((note,index)=>({note,index,item:proofs.get(note.imageRegionProof)}))
+      .filter(({item})=>item?.key===draftKey&&item.scope.referenceLabel===label);
+    // Rebind notes left open when this image was closed; mark stale immediately if file changed.
+    function adoptNotes(){
+      let changed=false;
+      for(const {note,item} of mine()){
+        if(item.scope!==scope){
+          const stale=Boolean(item.stale||item.version!==version);
+          if(stale!==Boolean(item.stale))changed=true;
+          proofs.set(note.imageRegionProof,{...item,scope,stale});
+        }else if(item.version!==version&&!item.stale){
+          proofs.set(note.imageRegionProof,{...item,stale:true});changed=true;
+        }
+      }
+      if(changed)composer?.repaint?.();
+    }
+    const pending=()=>!popup.hidden&&(comment.value!==written||commentTools.changed());
+    const flash=text=>{said.textContent=text;root.clearTimeout(fading);fading=root.setTimeout(()=>{said.textContent='';},4000);};
+    const staleHint=()=>{
+      const stale=mine().filter(({item})=>item.version!==version||item.stale).map(({index})=>index+1);
+      if(stale.length)return (mesh?'The model':video?'The video':'The image')+' changed. '+(stale.length===1?'Note '+stale[0]+' belongs':'Notes '+stale.join(', ')+' belong')+' to an earlier version.';
+      return active&&!still?'Drag around an area of the image to add a note.':'';
+    };
+    const updateStatus=()=>{if(!disposed)status.textContent=staleHint();};
+    function drawBox(layer,box,number,onOpen){
+      const mark=el('div','conversation-pdf-region-marker');
+      Object.assign(mark.style,{left:box[0]/100+'%',top:box[1]/100+'%',width:(box[2]-box[0])/100+'%',height:(box[3]-box[1])/100+'%'});
+      layer.append(mark);
+      if(!number)return;
+      const tag=el(onOpen?'button':'span','conversation-pdf-region-tag');tag.textContent=String(number);
+      Object.assign(tag.style,{left:box[2]/100+'%',top:box[1]/100+'%'});
+      if(onOpen){
+        tag.type='button';tag.setAttribute('aria-label','Open image note '+number);
+        tag.addEventListener('pointerdown',event=>event.stopPropagation());
+        tag.addEventListener('click',event=>{event.stopPropagation();onOpen();});
+      }
+      layer.append(tag);
+    }
+    function paintNotes(){
+      notesLayer.replaceChildren();
+      const entries=mine().filter(({item})=>item.version===version&&!item.stale);
+      still?.pins(entries,openMine);
+      if(mesh)return;
+      for(const {note,index,item} of entries)
+        if(!video||video.matches(item.frame))drawBox(notesLayer,item.box,index+1,()=>openMine(note.imageRegionProof));
+    }
+    function paint(){
+      marksLayer.replaceChildren();
+      const box=drag?.box||(!selected?.proof?selected?.box:null);
+      if(mesh){mesh.pending(Boolean(box),staged.length+1);return;}
+      if(box)drawBox(marksLayer,box,selected&&!selected.proof?staged.length+1:0);
+    }
+    function resetSelection(canceled=false){
+      commentTools.releaseVoice();
+      commentTools.clearNew(canceled,Boolean(selected?.proof));
+      drag=selected=null;paint();popup.hidden=true;popup.style.visibility='hidden';
+      comment.value=written='';comment.readOnly=false;add.disabled=true;drop.hidden=true;
+    }
+    function positionPopup(){
+      placement=0;
+      if(popup.hidden||!selected)return;
+      const viewport=root.visualViewport,raw=body.getBoundingClientRect();
+      const left=viewport?.offsetLeft??0,top=viewport?.offsetTop??0;
+      const clip={
+        left:Math.max(left+4,raw.left),top:Math.max(top+4,raw.top),
+        right:Math.min(raw.right,left+(viewport?.width??root.innerWidth)-4),
+        bottom:Math.min(raw.bottom,top+(viewport?.height??root.innerHeight)-4),
+      };
+      if(clip.right-clip.left<100){popup.style.visibility='hidden';return;}
+      commentTools.place(clip,h.regionAnchor(h.rectOf(image),clip,selected.box));
+    }
+    const planPopup=()=>{if(!placement&&!popup.hidden)placement=root.requestAnimationFrame(positionPopup);};
+    function openPopup(text='',focus=true,attachments=[]){
+      comment.value=written=text;drop.hidden=!selected?.proof;add.disabled=false;
+      commentTools.load(attachments);
+      popup.hidden=false;positionPopup();
+      if(focus&&popup.style.visibility==='visible')comment.focus({preventScroll:true});
+    }
+    function openMine(proof){
+      const found=mine().find(({note})=>note.imageRegionProof===proof);
+      if(!found||!scope.current()||saving)return false;
+      if(pending()){status.textContent='Add or cancel this note before opening another.';return true;}
+      resetSelection();
+      if(found.item.version!==version||found.item.stale){
+        status.textContent=kindOf(found.item)+' changed. Remove note '+(found.index+1)+' or draw a new area.';return true;
+      }
+      still?.show(found.item.frame);
+      if(!active)setActive(true);
+      paintNotes();
+      selected={box:found.item.box,proof};
+      const top=surface.offsetTop+surface.offsetHeight*found.item.box[1]/h.SCALE;
+      if(!mesh&&(top<body.scrollTop+80||top>body.scrollTop+body.clientHeight-40))body.scrollTop=Math.max(0,top-body.clientHeight/3);
+      openPopup(found.note.comment||'',true,found.note.attachments||[]);return true;
+    }
+    function setZoom(next){
+      if(mesh)return;
+      const frac=body.scrollHeight?body.scrollTop/body.scrollHeight:0;
+      if(next===1){
+        baseW=null;surface.style.width='';surface.style.maxWidth='100%';
+      }else{
+        if(baseW===null){
+          const shown=image.getBoundingClientRect().width,inner=Math.max(0,body.clientWidth-24);
+          baseW=shown>0?shown:(inner>0?Math.min(origW,inner):origW);
+        }
+        surface.style.width=Math.max(1,Math.round(baseW*next))+'px';
+        surface.style.maxWidth='none';
+      }
+      zoom=next;
+      smaller.disabled=zoom<=ZOOM_LEVELS[0];larger.disabled=zoom>=ZOOM_LEVELS.at(-1);
+      fit.textContent=Math.round(zoom*100)+'%';
+      body.scrollTop=frac*body.scrollHeight;planPopup();
+    }
+    const savedAttrs=['title','role','aria-label','tabindex'].map(name=>[name,image.getAttribute(name)]);
+    function setActive(value){
+      active=Boolean(value);
+      surface.classList.toggle('conversation-pdf-region-drawing',active);
+      for(const [name,val] of savedAttrs){
+        if(active)image.removeAttribute(name);
+        else if(val!==null)image.setAttribute(name,val);
+      }
+      floatBar.hidden=!active||Boolean(mesh);
+      onToggle(active);
+      if(video){surface.hidden=!active;paintNotes();}
+      setZoom(1);if(!active)resetSelection(true);
+      updateStatus();
+    }
+    function sync(){
+      const number=selected?.proof?proofs.get(selected.proof)?.number:null;
+      if(number&&!proofOf(number)){
+        if(sent.has(number)&&pending()){
+          selected={box:selected.box};written='';drop.hidden=true;
+          status.textContent='The earlier text was sent. Add keeps this as a new note.';
+        }else resetSelection();
+      }
+      paintNotes();paint();updateStatus();
+    }
+
+    surface.addEventListener('pointerdown',event=>{
+      if(mesh||!active||saving||!scope.current()||drag||event.button!==0||event.isPrimary===false)return;
+      if(pending()){event.preventDefault();status.textContent='Add or cancel this note before making another selection.';return;}
+      const from=h.point(h.rectOf(image),event.clientX,event.clientY);if(!from)return;
+      event.preventDefault();resetSelection();
+      try{surface.setPointerCapture(event.pointerId);}catch(_){return;}
+      drag={id:event.pointerId,from,box:null,x:event.clientX,y:event.clientY};
+    },{signal:layout.signal});
+    surface.addEventListener('pointermove',event=>{
+      if(drag?.id!==event.pointerId)return;
+      const r=body.getBoundingClientRect(),edge=28;
+      if(event.clientY<r.top+edge)body.scrollTop-=14;else if(event.clientY>r.bottom-edge)body.scrollTop+=14;
+      const to=h.point(h.rectOf(image),event.clientX,event.clientY);if(to)drag.box=h.area(drag.from,to);
+      paint();
+    },{signal:layout.signal});
+    surface.addEventListener('pointerup',event=>{
+      if(drag?.id!==event.pointerId)return;
+      const to=h.point(h.rectOf(image),event.clientX,event.clientY);if(to)drag.box=h.area(drag.from,to);
+      const {box,x,y}=drag,click=Math.hypot(event.clientX-x,event.clientY-y)<4;
+      drag=null;if(click||!box){paint();return;}
+      selected={box};paint();openPopup();keepDraft();
+    },{signal:layout.signal});
+    const abortDrag=event=>{if(drag?.id===event.pointerId)resetSelection();};
+    surface.addEventListener('pointercancel',abortDrag,{signal:layout.signal});
+    surface.addEventListener('lostpointercapture',abortDrag,{signal:layout.signal});
+
+    const describe=box=>still?still.describe(box):wording(box,origW,origH,version);
+    function remember(proof,box,text,thumbnail){
+      proofs.set(proof,{scope,version,text,box,thumbnail,origWidth:video?image.naturalWidth:origW,origHeight:video?image.naturalHeight:origH,key:draftKey,
+        number:++noteNumber,stale:false,...(still?{frame:still.frame(),thumbnail:still.frame().thumbnail}:{})});
+    }
+    function keepDraft(){
+      if(!root.pinDeck?.enabled()||!selected||selected.lost||saving||popup.hidden||!scope.current())return;
+      const attached=commentTools.entries(),instruction=comment.value;
+      if(selected.proof){
+        if(composer?.setComment(selected.proof,instruction,attached)!==true)return;
+      }else{
+        const {box}=selected,{heading,text}=describe(box),proof=Object.freeze({});
+        let thumbnail;
+        if(!still)try{
+          const canvas=document.createElement('canvas');
+          const scale=Math.min(1,320/origW,200/origH);
+          canvas.width=Math.max(1,origW*scale);canvas.height=Math.max(1,origH*scale);
+          canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+          thumbnail=canvas.toDataURL('image/png');
+        }catch(_){}
+        remember(proof,box,text,thumbnail);
+        if(!stage({heading,text,comment:instruction,imageRegionProof:proof,attachments:attached}))return;
+        selected.proof=proof;drop.hidden=false;paint();
+      }
+      written=instruction;
+      if(commentTools.changed())commentTools.load(attached);
+    }
+    comment.addEventListener('input',()=>{planPopup();keepDraft();},{signal:layout.signal});
+    cancel.addEventListener('click',()=>{resetSelection(true);updateStatus();},{signal:layout.signal});
+    drop.addEventListener('click',()=>{const proof=selected?.proof;if(!proof)return;resetSelection();composer?.remove(proof);flash('Note removed.');},{signal:layout.signal});
+    async function addNote(){
+      if(commentTools.finishVoice(add))return;
+      if(saving||!selected||!scope.current())return;
+      const instruction=comment.value,attached=commentTools.entries();
+      if(new TextEncoder().encode(instruction).length>4096){status.textContent='The instruction is too long. Shorten it before adding this note.';return;}
+      if(!instruction.trim()&&!attached.length){status.textContent='Write a comment first.';comment.focus({preventScroll:true});return;}
+      if(selected.proof){
+        if(composer?.setComment(selected.proof,instruction,attached)!==true)return;
+        commentTools.take();resetSelection();flash('Note updated.');return;
+      }
+      const box=selected.box;saving=true;add.disabled=true;comment.readOnly=true;
+      const check=video?{ok:true}:await verifyOne(scope,version,()=>!disposed&&selected?.box===box&&comment.value===instruction);
+      saving=false;comment.readOnly=false;add.disabled=!selected;
+      if(disposed||selected?.box!==box)return;
+      if(!check.ok){
+        if(check.changed){for(const {note} of mine())markStale(note.imageRegionProof);status.textContent=(mesh?'The model':'The image')+' changed. Reopen it before adding a note.';}
+        else status.textContent=(mesh?'The model':'The image')+' version could not be checked. Reopen it before adding a note.';
+        return;
+      }
+      const {heading,text}=describe(box),imageRegionProof=Object.freeze({});
+      remember(imageRegionProof,box,text);
+      if(stage({heading,text,comment:instruction,imageRegionProof,...(attached.length?{attachments:attached}:{})})!==true){proofs.delete(imageRegionProof);return;}
+      commentTools.take();
+      resetSelection();flash('Added to the Composer. Draw more, then send them together.');
+    }
+    add.addEventListener('click',()=>{void addNote();},{signal:layout.signal});
+    popup.addEventListener('keydown',event=>{
+      if(event.key==='Enter'&&event.target===comment&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();add.click();return;}
+      if(event.key==='Escape'){event.stopPropagation();if(event.isComposing||event.keyCode===229)return;event.preventDefault();resetSelection(true);updateStatus();}
+    },{signal:layout.signal});
+    for(const type of ['pointerdown','mousedown','keydown','keyup'])
+      floatBar.addEventListener(type,event=>{if(event.key!=='Escape')event.stopPropagation();},{signal:layout.signal});
+    smaller.addEventListener('click',()=>setZoom(ZOOM_LEVELS.findLast(v=>v<zoom)??zoom),{signal:layout.signal});
+    larger.addEventListener('click',()=>setZoom(ZOOM_LEVELS.find(v=>v>zoom)??zoom),{signal:layout.signal});
+    fit.addEventListener('click',()=>setZoom(1),{signal:layout.signal});
+    doc.addEventListener('scroll',planPopup,{capture:true,passive:true,signal:layout.signal});
+    root.addEventListener('resize',planPopup,{signal:layout.signal});
+    root.visualViewport?.addEventListener('resize',planPopup,{signal:layout.signal});
+    root.visualViewport?.addEventListener('scroll',planPopup,{signal:layout.signal});
+
+    const view={sync,open:openMine,key:draftKey,current:()=>scope.current()};
+    if(mesh)surface.style.cssText='width:100%;height:100%;display:block;border:0';
+    if(video)surface.hidden=true;
+    views.add(view);adoptNotes();setZoom(1);paintNotes();updateStatus();
+    return Object.freeze({
+      dismiss(){
+        if(saving||pending()){flash('Add or cancel this note first.');return false;}
+        if(selected)resetSelection();
+        return true;
+      },
+      select(box){
+        if(!mesh||!active||!scope.current()||saving||pending())return;
+        selected={box};paint();openPopup();keepDraft();
+      },
+      toggle(next=!active){if(still&&(saving||pending())){flash('Add or cancel this note first.');return active;}setActive(next);return active;},
+      isActive:()=>active,
+      sync,
+      releaseVoice:()=>commentTools.releaseVoice(),
+      dispose(){
+        disposed=true;views.delete(view);commentTools.releaseVoice();commentTools.clearNew();layout.abort();
+        if(placement)root.cancelAnimationFrame(placement);root.clearTimeout(fading);
+        for(const node of [status,popup,said,floatBar])node.remove();
+      },
+    });
+  }
+
+  function snapshot(proof){
+    const item=proofs.get(proof);
+    if(!item)return null;
+    const {scope,number,...saved}=item;
+    return {...saved,target:scope.target,referenceLabel:scope.referenceLabel,filePath:scope.filePath};
+  }
+  function restore(saved){
+    const proof=Object.freeze({});
+    const scope={referenceLabel:saved.referenceLabel,filePath:saved.filePath,
+      target:saved.target,version:saved.version,current:()=>false,
+      request:(fields,signal)=>{
+        const source=new root.OrreryConversationSource.Source();
+        if(saved.frame?.mesh)return root.OrreryMesh.verify(source,saved.target,signal);
+        return source.imageRegion({...saved.target,...fields},{signal});
+      }};
+    proofs.set(proof,{...saved,scope,number:++noteNumber});
+    return proof;
+  }
+  root.OrreryImageRegionNote=Object.freeze({snapshot,restore,
+    mount,documentToken,openFor,syncNotes,openNote,isStale,prepareCropsForSend,markSent,wording,pixelsOf,
+  });
+})(typeof window==='undefined'?globalThis:window);

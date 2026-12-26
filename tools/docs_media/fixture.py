@@ -28,6 +28,8 @@ parser.add_argument(
 parser.add_argument("--switch", choices=("ja", "en"), help="Serve one agent that goes on with another model")
 parser.add_argument("--story", choices=("ja", "en"), help="Serve the README clips' words on the phone and the desktop sticker page")
 parser.add_argument("--story-scene", choices=("phone", "call"), default="phone")
+parser.add_argument("--notes", choices=("ja", "en"))
+parser.add_argument("--art")
 args = parser.parse_args()
 base = args.snapshot
 bridge = base / "app/bridge"
@@ -726,6 +728,14 @@ for index, (name, agent_id, provider, model, state, en_role, ja_role) in enumera
         parent_state="child",
         synthetic=False,
     ))
+if args.notes:
+    from notes_story import Review
+    review = Review(args.notes)
+    if args.art:
+        from art_story import ArtReview
+        review = ArtReview(args.art, args.notes)
+    for row in (agents[0], PEER_LOCAL_AGENTS[0]):
+        row.update(act_state="wait", running=True, mail_instance_id="inst-studio-01", mail_agent_id=100)
 if args.switch:
     from switch_story import Switch
     switch = Switch(args.switch, [agents[0], PEER_LOCAL_AGENTS[0]])
@@ -1232,6 +1242,8 @@ async def ws_handle(req):
             session = p.get("session")
             mode = p.get("mode")
             payload = p.get("data")
+            if args.notes and typ == "submit-prompt" and session == names[0]:
+                review.accept(payload)
             queue_action = typ == "submit-prompt" and mode in ("queue", "queue-status", "promote")
             if queue_action and mode == "queue":
                 queued[session] = payload
@@ -1262,6 +1274,8 @@ async def ws_handle(req):
             if typ in ("interrupt", "submit-prompt") and p.get("session") in names:
                 row = agents[names.index(p["session"])]
                 row["act_state"] = "wait"
+                if args.art and review.pending is not None:
+                    row["act_state"] = PEER_LOCAL_AGENTS[0]["act_state"] = "work"
                 if typ == "interrupt" and row["name"] == "AmberCurie":
                     stopped_review = True
                 replies = {
@@ -1450,6 +1464,10 @@ async def app_handle(req):
                              ts=int(time.time()), subject=subject, body_md=body))
         agents[index+1]["act_state"] = "wait"
         return J(dict(ok=True))
+    if args.art and path == "/fixture-art-finish" and req.method == "POST":
+        review.finish()
+        agents[0]["act_state"] = PEER_LOCAL_AGENTS[0]["act_state"] = "wait"
+        return J(dict(ok=True))
     if path == "/telemetry/agents":
         rows = [a for a in agents if a["running"]] if args.guide_board and q.get("scope") == "live" else agents
         return J(dict(agents=rows[:hero["size"]] if args.team_hero else rows))
@@ -1592,6 +1610,10 @@ async def app_handle(req):
             )
         )
     if path == "/telemetry/conversation":
+        if args.notes and q.get("agent") == names[0]:
+            if q.get("after"):
+                await asyncio.sleep(.5)
+            return J(review.record(names[0], q.get("after"), conversation_event))
         if args.switch and q.get("agent") == names[0]:
             page = await switch.read(names[0], q.get("before"), q.get("after"))
             return J(page, status=200 if page["ok"] else 409)
@@ -1634,7 +1656,13 @@ async def app_handle(req):
                 has_older=False,
             )
         )
+    if args.art and path.startswith("/telemetry/"):
+        response = await review.respond(req)
+        if response is not None:
+            return response
     if path == "/telemetry/conversation/preview":
+        if args.notes:
+            return J(review.preview())
         return J(preview(q.get("ref")))
     if path in ("/telemetry/usage", "/api/usage"):
         return J(usage)

@@ -169,3 +169,95 @@ def test_extensionless_http_image_loads_in_the_open_markdown_document(cockpit, t
     js("document.querySelector('.conversation-text [data-local-path]').click()")
     wait("document.querySelector('.conversation-preview-markdown img')?.naturalWidth===1")
     assert js('remoteImageRequests') == [{'src':remote, 'policy':'no-referrer', 'loading':'lazy'}]
+
+
+DOCUMENT = "document.querySelector('.conversation-preview-content')"
+NOTE = "[...document.querySelectorAll('.conversation-preview-markdown p')].find(p=>p.textContent.startsWith('Line 8.'))"
+
+
+def long_document(cockpit, tmp_path, monkeypatch):
+    """A Markdown file with ten tall pictures by absolute path, each followed by text."""
+    monkeypatch.setenv('HOME', str(tmp_path))
+    report, pictures, parts = str(tmp_path / 'report.md'), {}, ['# Report']
+    for index in range(10):
+        path = str(tmp_path / f'chart-{index}.png')
+        Image.new('RGB', (600, 300), (20 * index, 120, 160)).save(path)
+        pictures[path] = reply(path)
+        parts += [f'![Chart {index}]({path})', f'Line {index}. ' + 'More text. ' * 40]
+    previews = {report: {'ok': True, 'kind': 'text', 'document': 'a' * 32, 'document_path': report, 'text': '\n\n'.join(parts)}}
+    js, wait, client = prepare(cockpit, f'[Report]({report})', previews, report=report, document_media=pictures)
+    wait("Boolean(document.querySelector('.conversation-text [data-local-path]'))")
+    js("document.querySelector('.conversation-text [data-local-path]').click()")
+    wait("document.querySelector('.conversation-preview-markdown [data-document-embed] img')?.naturalWidth===600")
+    return js, wait, client
+
+
+def scroll_through(js, wait):
+    for index in range(10):
+        js(f"document.querySelectorAll('.conversation-preview-markdown [data-document-embed]')[{index}].scrollIntoView()")
+        wait(f"document.querySelectorAll('.conversation-preview-markdown [data-document-embed] img')[{index}].getBoundingClientRect().height>200")
+
+
+def test_closing_a_picture_returns_to_its_place_in_the_document(cockpit, tmp_path, monkeypatch):
+    js, wait, client = long_document(cockpit, tmp_path, monkeypatch)
+    scroll_through(js, wait)
+    js(NOTE + ".scrollIntoView()")
+    wait("document.querySelector('img[alt=\"Chart 9\"]').getBoundingClientRect().height>200")
+    place = js(f"{NOTE}.getBoundingClientRect().top")
+    for close in ('button', 'Escape'):
+        js("document.querySelector('img[alt=\"Chart 9\"]').click()")
+        wait("document.querySelector('.conversation-preview-image')?.naturalWidth===600")
+        assert not js("Boolean(document.querySelector('.conversation-preview-back'))")
+        if close == 'button':
+            js("document.querySelector('.conversation-preview-close').click()")
+        else:
+            for kind in ('keyDown', 'keyUp'):
+                client.call('Input.dispatchKeyEvent', type=kind, key='Escape', code='Escape', windowsVirtualKeyCode=27)
+        wait("Boolean(document.querySelector('.conversation-preview-markdown'))")
+        wait("document.querySelector('img[alt=\"Chart 9\"]')?.getBoundingClientRect().height>200")
+        assert abs(js(f"{NOTE}.getBoundingClientRect().top") - place) <= 1
+    js("document.querySelector('.conversation-preview-close').click()")
+    assert js("document.querySelector('.conversation-preview').hidden")
+
+
+def test_pictures_leaving_and_entering_do_not_move_the_document(cockpit, tmp_path, monkeypatch):
+    js, wait, _ = long_document(cockpit, tmp_path, monkeypatch)
+    scroll_through(js, wait)
+    height = js(DOCUMENT + '.scrollHeight')
+    js(DOCUMENT + '.scrollTop=0')
+    wait("!document.querySelector('img[alt=\"Chart 9\"]').hasAttribute('src')")
+    assert js(DOCUMENT + '.scrollHeight') == height
+    # Look right after each picture is shown again, before the browser draws a frame.
+    js("""window.heights=new Set();new MutationObserver(()=>heights.add(document.querySelector('.conversation-preview-content').scrollHeight))
+      .observe(document.querySelector('.conversation-preview-markdown'),{subtree:true,attributeFilter:['hidden']})""")
+    scroll_through(js, wait)
+    assert js('[...heights]') == [height]
+
+
+def test_a_picture_loading_above_keeps_the_text_being_read(cockpit, tmp_path, monkeypatch):
+    js, wait, _ = long_document(cockpit, tmp_path, monkeypatch)
+    line = NOTE.replace('Line 8.', 'Line 4.')
+    js("""window.held=true;window.waiting=[];const media=OrreryConversationSource.Source.prototype.documentMedia;
+      OrreryConversationSource.Source.prototype.documentMedia=function(...args){return (held?new Promise(resolve=>waiting.push(resolve)):Promise.resolve()).then(()=>media.apply(this,args));};
+      """ + line + ".scrollIntoView();" + DOCUMENT + ".scrollTop-=30")
+    wait('waiting.length>0')
+    assert js("document.querySelector('img[alt=\"Chart 4\"]').parentElement.getBoundingClientRect().top<" + DOCUMENT + '.getBoundingClientRect().top')
+    place = js(f"{line}.getBoundingClientRect().top")
+    js("window.held=false;waiting.forEach(run=>run())")
+    wait("document.querySelector('img[alt=\"Chart 4\"]').getBoundingClientRect().height>200")
+    assert abs(js(f"{line}.getBoundingClientRect().top") - place) <= 1
+
+
+def test_a_picture_leaving_the_conversation_keeps_its_height(cockpit, tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    path = str(tmp_path / 'chart.png')
+    Image.new('RGB', (600, 300), '#61c1ab').save(path)
+    text = f'![Chart]({path})\n\n' + 'More text.\n\n' * 120
+    js, wait, _ = prepare(cockpit, text, {path: reply(path)})
+    wait("document.querySelector('.conversation-panel').dataset.conversationLayout==='settled'")
+    js("document.querySelector('.conversation-scroll').dispatchEvent(new WheelEvent('wheel'));document.querySelector('.conversation-scroll').scrollTop=0")
+    wait("document.querySelector('img[alt=Chart]')?.getBoundingClientRect().height>100")
+    height = js("document.querySelector('.conversation-text').offsetHeight")
+    js("document.querySelector('.conversation-scroll').scrollTop=2500")
+    wait("!document.querySelector('img[alt=Chart]').hasAttribute('src')")
+    assert js("document.querySelector('.conversation-text').offsetHeight") == height

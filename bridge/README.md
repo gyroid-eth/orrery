@@ -274,6 +274,29 @@ References expire after 15 minutes, are capped at 4096 and are revalidated
 against the live binding, pinned transcript inode and original record digest
 for every read. Browser input cannot register a reference or broaden a root.
 
+`POST /telemetry/conversation/markdown-note` with `pdf_page` returns one page of a
+PDF the preview may already open, as a PNG with the SHA-256 of the file
+(`pdf_version`). With `pdf_version` instead, it only confirms that the file is
+unchanged. Only the page served on this machine may ask, and one page is drawn at
+a time. macOS draws the page. On other systems this PNG request answers
+`pdf_renderer_unavailable`.
+With the page reader (`app/src-tauri/helpers/pdf-page-reader.swift`), the reply also
+has the page count, the links and the place of each line of text. Build it with
+`swiftc -O app/src-tauri/helpers/pdf-page-reader.swift -o bridge/orrery-pdf-page-reader`,
+or name another place in `ORRERY_PDF_PAGE_READER`. Without it, `pages` is null and
+`lines` is empty; the page picture and notes on an area still work.
+
+Linux and WSL use the PDF.js files already installed by telemetry under
+`$AGENTSTACK_HOME/dashboard/mobile/vendor/pdfjs`. When present at backend startup,
+`pdf_source: true` on the same local-only endpoint supplies the authorized PDF
+(up to 16 MiB, base64) and its version. The viewer renders locally and checks the
+version on subsequent page requests and before sending. No CDN is used.
+Encrypted or copy-restricted files stay in the ordinary PDF viewer. Pages without
+reliable text positions still support area notes. If the pencil is missing, update
+telemetry and restart the backend.
+
+References to a PDF recorded by `show_files` last 12 hours, and each use rechecks the conversation.
+
 Bound history can include `markdown_images: [{target, id}]` on an event.
 `target` preserves the spelling inside the Markdown image destination, including `~/` and spaces inside angle brackets.
 The first eight distinct local raster targets in assistant text and recorded Mail bodies are eligible.

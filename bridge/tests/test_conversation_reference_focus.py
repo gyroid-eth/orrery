@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from test_conversation_inline_images import message, prepare, shown
+from selecting import BOX, PRESS, RELEASE
 from test_conversation_review_regressions import cockpit
 from test_split_pane_headers import setup
 
@@ -21,10 +22,11 @@ def click(client, js, selector):
         client.call('Input.dispatchMouseEvent', type=event, **point, button='left', clickCount=1)
 
 
-def select_passage(js, wait, selector):
-    js('(()=>{const range=document.createRange();range.selectNodeContents(document.querySelector('+
-       json.dumps(selector)+'));getSelection().removeAllRanges();getSelection().addRange(range);})()')
-    wait("!!document.querySelector('.conversation-selection-reply:not([hidden])')")
+def select_passage(js, wait, selector, opens=True):
+    js(PRESS+'(()=>{const range=document.createRange();range.selectNodeContents(document.querySelector('+
+       json.dumps(selector)+'));getSelection().removeAllRanges();getSelection().addRange(range);})();'+RELEASE)
+    if opens:
+        wait('Boolean('+BOX+')')
 
 
 def show_preview(js, wait):
@@ -51,7 +53,7 @@ def test_reference_stays_above_the_editor_when_the_theme_changes(cockpit):
     padding_top = "getComputedStyle(promptInput.closest('.promptbar')).paddingTop"
     empty_padding = js(padding_top)
     select_passage(js, wait, '[data-event-id=source] .conversation-text')
-    click(client, js, '.conversation-selection-reply:not([hidden])')
+    click(client, js, '.conversation-panel .conversation-pdf-region-add')
     wait("!document.querySelector('.conversation-reply-reference').hidden")
     for theme in ('light', 'dark', 'light'):
         js('OrreryColorTheme.setPreference('+json.dumps(theme)+')')
@@ -77,7 +79,8 @@ def test_reference_moves_caret_to_end_of_the_correct_composer(cockpit, entry):
     else:
         panel = '.split-cell[data-session=ReviewFixture] ' if entry == 'split' else ''
         select_passage(js, wait, panel+'.conversation-event .conversation-text')
-        button = '.conversation-selection-reply:not([hidden])'
+        assert js("document.activeElement.placeholder") == 'Add a comment…'
+        button = panel+'.conversation-pdf-region-add'
     click(client, js, button)
     wait("!document.querySelector('.conversation-reply-reference').hidden")
     before = js("[document.activeElement.id,promptInput.selectionStart,promptInput.selectionEnd,activeSession()]")
@@ -93,11 +96,14 @@ def test_reference_moves_caret_to_end_of_the_correct_composer(cockpit, entry):
 
 def test_stale_reference_keeps_focus_and_selection(cockpit):
     js, wait, client = prepare(cockpit, [message('source', 'Use the exact number.')])
+    # The agent list is read again every 3 s. Once it names the new file, the conversation starts over
+    # and the selection goes with it: hold the list while this looks at the time before that.
+    js("window.fetch=(url,...args)=>String(url).startsWith('/telemetry/agents')?new Promise(()=>{}):originalFetch(url,...args)")
     js("document.querySelector('.conversation-scroll').focus()")
-    select_passage(js, wait, '[data-event-id=source] .conversation-text')
     js("window.beforeFocus=document.activeElement;currentAgents[0].transcript_path='/fixture/replaced.jsonl'")
-    click(client, js, '.conversation-selection-reply:not([hidden])')
+    select_passage(js, wait, '[data-event-id=source] .conversation-text', opens=False)
+    js('new Promise(done=>setTimeout(done,700))')
     assert js("document.activeElement===beforeFocus")
     assert js("getSelection().toString()") == 'Use the exact number.'
     assert js("document.querySelector('.conversation-reply-reference').hidden")
-
+    assert not js("Boolean(document.querySelector('.conversation-panel .conversation-pdf-region-editor:not([hidden])'))")

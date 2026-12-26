@@ -398,6 +398,44 @@ def pilot_portrait():
     }
 
 
+def test_mini_node_under_stationary_mouse_waits_for_motion(mini_browser):
+    client, evaluate = mini_browser
+    evaluate("""Promise.all(document.getElementById('miniGraphViewport').getAnimations()
+      .map(animation=>animation.finished))""")
+    point = evaluate("""(()=>{
+      window.movingNode=document.querySelector('#orrery [data-agent="Pilot"]');
+      const b=movingNode.querySelector('.orrery-hit').getBoundingClientRect();
+      movingNode.style.translate='0 -500px';
+      movingNode.addEventListener('mouseenter',()=>window.nodeEntered=true);
+      return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)};
+    })()""")
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', **point)
+    assert evaluate('agentDetail.hidden && !window.nodeEntered')
+    evaluate("""movingNode.style.translate='';
+      new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))""")
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', **point)
+    assert evaluate('window.nodeEntered && movingNode.matches(":hover")')
+    assert evaluate('agentDetail.hidden')
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=point['x']+1, y=point['y'])
+    assert evaluate('detailAnchor===movingNode && !agentDetail.hidden')
+    client.call('Input.dispatchMouseEvent', type='mousePressed', button='left', clickCount=1, **point)
+    client.call('Input.dispatchMouseEvent', type='mouseReleased', button='left', clickCount=1, **point)
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=8, y=8)
+    client.call('Page.bringToFront')
+    client.call('Emulation.setFocusEmulationEnabled', enabled=False)
+    evaluate("""movingNode.focus();hideAgentDetail(movingNode,true);
+      movingNode.addEventListener('focus',()=>window.nodeRefocused=true)""")
+    other = client.call('Target.createTarget', url='about:blank')
+    try:
+        client.call('Target.activateTarget', targetId=other['targetId'])
+        assert not evaluate('document.hasFocus()')
+        client.call('Page.bringToFront')
+        assert evaluate('document.hasFocus() && window.nodeRefocused && document.activeElement===movingNode')
+        assert evaluate('agentDetail.hidden')
+    finally:
+        client.call('Target.closeTarget', targetId=other['targetId'])
+
+
 @pytest.mark.parametrize('tour_browser', ['pilot_portrait'], indirect=True)
 def test_mini_node_hover_reuses_the_roster_card_permissions_and_portrait(mini_browser):
     client, evaluate = mini_browser

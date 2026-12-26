@@ -173,11 +173,34 @@ def speech_snapshot(root, english=True):
 JAPANESE = r"[\u3040-\u30ff\u3400-\u9fff]"
 
 
+def number_only(text):
+    return any(c.isnumeric() for c in text) and not any(c.isalpha() for c in text)
+
+
+def number_groups(parts):
+    """Group number-only fragments with the next words, or the last words at the end."""
+    first = last = 0
+    for i, text in enumerate(parts):
+        if number_only(text):
+            continue
+        if last:
+            yield first, last
+            first = last
+        last = i + 1
+    if last:
+        yield first, len(parts)
+    else:  # No words to borrow a voice from. Keep the original breaks.
+        for i in range(len(parts)):
+            yield i, i + 1
+
+
 def sentences(text):
     text = re.sub(r"(?s)(```|~~~).*?(?:\1|$)|`[^`]*`", " ", text)
     text = re.sub(r"!?\[([^\]]+)\]\([^)]+\)|https?://\S+", r"\1", text)
     text = re.sub(r"[*_#~>|\[\]`]", "", text)
-    for part in re.split(r"(?<=[。！？!?])|(?<=\.)\s+|\n+", text):
+    parts = [s.strip() for s in re.split(r"(?<=[。！？!?])|(?<=\.)\s+|\n+", text) if any(c.isalnum() for c in s)]
+    for start, end in number_groups(parts):
+        part = " ".join(parts[start:end])
         while part:
             cut = 180
             if len(part) > cut and not re.search(JAPANESE, part):  # Not inside a word, at a comma if possible.

@@ -32,7 +32,7 @@ class StickerNavigation(unittest.TestCase):
             between(cockpit, "function agentHasNoTerminal(", "function jumpToAgent("),
             between(reader, "const referenceCards=new WeakMap", "function referenceCard("),
             "const conversationView=(()=>{",
-            between(cockpit, "return Object.freeze({ready:ensure,open:async", "})();"),
+            between(cockpit, "return Object.freeze({ready:ensure,", "})();"),
             "})();",
             """
             let active='Local', currentAgents=[{name:'Local'}], opened=true, presented=true,

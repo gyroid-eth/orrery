@@ -3,6 +3,8 @@
 Standard library only. Clients decode their own metadata, provide a ScreenParser
 subclass for their Frame and editor policies, and own all submission side effects.
 """
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -117,6 +119,9 @@ AGY_COMMAND_MORE = re.compile(r'[↑↓] [1-9]\d* more')
 AGY_WORKING = re.compile(r'^[\u2800-\u28ff]\s+Working(?:…|\.\.\.)$')
 AGY_SPINNER = re.compile(r'^[\u2800-\u28ff]\s+\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?:\d+m )?\d+s)?$')
 AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
+# Same native duration and clock as _AGY_TIMER in dashboard/screen_activity.py.
+AGY_TIMER = re.compile(
+    r'● \[(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\] \d+[hms](?: \d+[ms]){0,2} timer running')
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
 CODEX_PASTE_STYLE = re.compile(r'\x1b\[(?:36|38;5;6)m(?=\[Pasted)')
 CODEX_QUEUE_HINT = 'tab to queue message'
@@ -436,8 +441,14 @@ def agy_running(above, tail, *, menu):
         return True
     # While a tool is running, Antigravity can show its activity between
     # two rules below the editor instead of the spinner or cancel hint.
-    return (len(tail) >= 4 and BORDER.fullmatch(tail[2]) is not None
-            and AGY_TOOL_RUNNING.fullmatch(tail[1]) is not None)
+    # Scheduled timers may surround a tool. Require a closing rule and footer.
+    running = False
+    for row in tail[1:-1]:
+        if BORDER.fullmatch(row):
+            return running
+        if AGY_TOOL_RUNNING.fullmatch(row) and not AGY_TIMER.fullmatch(row):
+            running = True
+    return False
 
 
 def _hermes_compact_hint(styled, draft):

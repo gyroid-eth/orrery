@@ -134,7 +134,7 @@ TOOL = 'mcp__orrery-mail__show_files'
 ERROR_BODY = "Tool 'show_files' does not accept 2 of the supplied argument(s)"
 
 
-def _failed_show_files_fixture(provider, tmp_path, outcomes):
+def _failed_show_files_fixture(provider, tmp_path, outcomes, ext='md'):
     import sqlite3
     import zstandard
     from test_conversation_providers import claude, dsh, line, make_db, row
@@ -142,11 +142,11 @@ def _failed_show_files_fixture(provider, tmp_path, outcomes):
 
     work = tmp_path / 'work'
     work.mkdir()
-    labels = ['report%d.md' % (index + 1) for index in range(len(outcomes))]
+    labels = [f'report{index+1}.{ext}' for index in range(len(outcomes))]
     paths = []
     for label in labels:
-        path = work / label
-        path.write_text('# ' + label + '\n')
+        path = (work if ext == 'md' else tmp_path) / label
+        path.write_bytes({'md': b'# report', 'pdf': b'%PDF-1.4\n%%EOF\n'}.get(ext, b'PK\x03\x04office'))
         paths.append(path)
 
     if provider == 'claude':
@@ -237,3 +237,32 @@ def test_failed_show_files_call_has_no_reference(provider, outcomes, expected, t
     labels = [ref['label'] for event in events for ref in event.get('references', [])
               if event.get('kind') == 'tool']
     assert labels == expected
+
+
+@pytest.mark.parametrize('provider', ['dsh', 'hermes'])
+@pytest.mark.parametrize('ext', ['pdf', 'docx', 'pptx'])
+@pytest.mark.parametrize('split', [False, True])
+def test_desktop_pdf_needs_matching_success(provider, ext, split, tmp_path, monkeypatch):
+    import conversation_preview as preview
+    monkeypatch.setattr(preview.office_preview, 'convert', lambda *_: b'%PDF-1.4\n%%EOF\n')
+    bound = _failed_show_files_fixture(provider, tmp_path, [True, False], ext)
+    store = preview.ReferenceStore()
+    with history.open_reader(bound) as reader:
+        events = reader.read_page(limit=200)['events']
+        for page in ([[e] for e in events] if split else [events]):
+            store.decorate_all(bound, reader, page, local_recorded_pdf=True)
+    (event, ref), = [(e, r) for e in events for r in e.get('references', ())]
+    assert event['kind'] == 'tool_result' and ref['label'] == f'report2.{ext}'
+    assert ref['pdf_pin_key'] and ref['pdf_location']
+    with history.open_reader(bound) as reader:
+        phone = reader.read_page(limit=200)['events']
+        store.decorate_all(bound, reader, phone, local_recorded_pdf=False)
+    assert ref['id'] in [r['id'] for e in phone for r in e.get('references', ())]
+    data = store.read(ref['id'], bound, local_recorded_pdf=True)
+    assert store.media_context(data['media']).path == tmp_path / ref['label']
+    if provider == 'hermes':
+        import sqlite3
+        with sqlite3.connect(bound['transcript_path']) as db:
+            db.execute('UPDATE messages SET content=? WHERE id=4', (ERROR_BODY,))
+        with pytest.raises(preview.PreviewUnavailable):
+            store.read(ref['id'], bound, local_recorded_pdf=True)

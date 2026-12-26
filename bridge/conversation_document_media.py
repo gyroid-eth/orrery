@@ -33,6 +33,23 @@ def target_path(target, *, wiki):
     return Path(target).expanduser() if target.startswith('~/') else Path(target)
 
 
+# The same two spellings the page turns into links: [[target#part|label]] and ](target "title").
+_WIKI_TARGET = re.compile(r'(?=\[\[([^\]\n]{1,2000})\]\])')
+_LINK_CHAR = r'(?:[^()\\\s]|\\[()\\]|\\(?![()\\]))'
+_LINK_TARGET = re.compile(r'\]\((?:<([^<>\r\n]{0,2000})>|((?:' + _LINK_CHAR + r'|\((?:' + _LINK_CHAR
+                          + r')*\))*))(?:[ \t]+"[^"\n]{0,500}")?\)')
+
+
+def note_links_to(text, target, *, wiki):
+    """Whether the note itself names this target. A link in a code sample counts too."""
+    if wiki:
+        # A table cell writes the bar before a label as \|.
+        return any(found[1].split('|', 1)[0].split('#', 1)[0].strip() == target
+                   for found in _WIKI_TARGET.finditer(text.replace('\\|', '|')))
+    return any((found[1] if found[1] is not None else re.sub(r'\\([()\\])', r'\1', found[2])).split('#', 1)[0] == target
+               for found in _LINK_TARGET.finditer(text))
+
+
 @contextmanager
 def open_directory(path):
     """Anchor lookups at a directory reached without following symlinks."""

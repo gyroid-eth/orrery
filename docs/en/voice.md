@@ -40,6 +40,16 @@ If you speak another language for a second or more with **JA** or **EN** selecte
 
 ### Keep talking with Converse
 
+On desktop, say **pause**, **ポーズ** or **休んで** by itself. During **Resting**, the microphone and recognition stay on. Background conversation stays out of drafts and messages. Optional diagnostic recording continues if you enabled it. Replies stay in Reader. On return you get a count without automatic playback.
+
+Say **Orrery resume**, **オレリー再開**, or the agent’s full name, or click the resting message. “Resume” alone does nothing. If your headset disconnects, **Paused** takes priority. Click once to restore the microphone. The call stays in **Resting** until you resume it.
+
+For Japanese, try “休んで” (yasunde) to rest. “オレリー再開” (Orrery saikai) also works when transcribed as “ORRERY再会”. To wake the call by name, the original transcript must match one roster name or reading. Name corrections apply only when you say a name alone during an active call.
+
+If another computer handles recognition, update both computers. When an older recognizer omits the original transcript, even spoken commands go to the current recipient as ordinary speech. While resting, nothing is sent and you can click to resume.
+
+Say **“SunnyEuler, how’s it going?”** to switch even while resting and send just the question. If recognition misses the comma between the name and the question, or the name doesn’t match the roster, the current recipient gets the whole sentence during an active call. To verify the switch first, say the name alone and check the recipient before continuing. Use an already open local pane or a verified remote agent. If a roster name is ambiguous or unavailable, look for **Not sent**, choose the recipient and repeat the question.
+
 ![Calling an agent from a phone, speaking over its reply to interrupt it and hanging up, then talking with it in Converse on a computer](../images/guides/voice-converse.en.gif)
 
 *First a call in [Reader on a phone](#talk-in-reader-on-your-phone), then Converse on a computer. Waits are shortened.*
@@ -96,6 +106,16 @@ An agent whose name ends in a scientist's surname, such as `BoldDarwin`, can spe
 
 These are invented synthetic voices. They do not reproduce the real scientists. A language you have not downloaded keeps the usual voices. Turning the switch off returns every agent to its usual voice. For the exact rules, see the playback models section under Technical details below.
 
+## Listen to a PDF, Markdown or HTML file
+
+In Reader, open the file and choose **Read aloud**. Select an installed voice in the playback bar to change the reading voice independently of Converse. PDF and Markdown resume at the last sentence. Use the arrow to return to the start.
+
+Open a PDF from a conversation and press the book button (**Read aloud**) in its heading. Reading starts at the page in view. The part being read has a yellow marker, and the bar below lets you pause, go back or forward 10 seconds, move by a sentence, and change the speed (0.5 to 4×). Click a place on the page to read from there, or select text and press **Read from here**.
+
+The voices are those of Converse. If they are not installed yet, starting Converse once installs them. On Windows (WSL) and Linux, update Telemetry for PDF.js and restart the backend. Pages with uncertain reading order may be skipped. On Mac, reading the text of a page needs the same small program as selecting text in a PDF (built from `app/src-tauri/helpers/pdf-page-reader.swift`). Scanned PDFs cannot be read.
+
+Starting Converse or Dictation pauses the PDF. So does a change of the sound output, such as headphones being unplugged. Neither resumes by itself: press play to go on. The sound is not saved to a file.
+
 ## Process speech on another computer
 
 For example, you can speak into a laptop and run recognition and speech synthesis on a GPU computer. **Voice machine** selects where speech is processed. You still choose the agent in the composer.
@@ -120,6 +140,7 @@ Switching computers ends the current voice session. Each browser remembers its s
 | --- | --- |
 | Microphone access denied / No microphone found | Check the microphone connection and permissions in the OS, browser and app. On WSL2, allow access in the Windows browser. Use a browser with AudioWorklet support. |
 | Voice in use in another window | One window per backend can use voice. Close voice in the other window. |
+| Paused / Headset disconnected (Mac) | When wired, Bluetooth or USB headphones go away during Converse, the voice and the microphone stop, so the rest of the reply does not come out of the speakers. The call and its replies are kept. Click this line or **Continue call** to go on from the same place. Plugging headphones in, or changing from one speaker to another, does not stop anything. |
 | Select one active agent / Recipient changed · Dictation | Select one running agent and click the phone icon in the gear menu again. Auto-send requires one local agent. |
 | Still waiting · Repeat after reply / Too long | Wait for the reply to finish or repeat in shorter phrases. Utterances reaching about five minutes are discarded. |
 | Check terminal · Not confirmed / Check terminal draft | To avoid duplicates, check the terminal for a sent message before repeating. Send or clear any remaining draft. |
@@ -244,3 +265,8 @@ Environments live under `~/.cache/orrery/voice/venv-<profile>-<Python version>-<
 During setup, each progress update allows up to 30 minutes for the next step. The CLI allows 30 minutes for the entire installation. Cancelling can leave a `.partial` directory. Retrying creates a fresh directory. Stop all sessions and installers before removing unwanted older versions or interrupted downloads.
 
 </details>
+
+
+## Dictate a new task
+
+With voice recognition installed, open **New agent** and select the microphone in the task field. Speech is inserted at the cursor. Check the text before starting the agent with the launch button.

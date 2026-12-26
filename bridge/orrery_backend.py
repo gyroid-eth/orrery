@@ -21,20 +21,23 @@ import secrets
 import shutil
 import socket
 import sqlite3
+import threading
 import stat
 import pathlib
 import subprocess
 import tempfile
+import threading
 import urllib.parse
 import sys
 import time
 import weakref
 import uuid
 from dataclasses import dataclass, field
+from ipaddress import ip_address
 from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 from local_model_makers import LOCAL_MAKER_ASSETS
 import cockpit_service
@@ -70,11 +73,16 @@ from usage_probe import (
 )
 from conversation_history import (HistoryUnavailable, UnchangedPolls, bound_agent, bound_signature, conversation_binding, open_reader)
 from conversation_readers import provider as provider_of
+import conversation_find
 import past_conversations
-from conversation_preview import ReferenceStore, PreviewUnavailable, clicked_path, media_signature, open_file
+import sound_output
+from conversation_preview import (LinkedDesktopPdfOrigin, RecordedDesktopPdfOrigin, ReferenceStore, PreviewUnavailable,
+                                  clicked_path, crop_image_region, location_of, media_signature, open_file,
+                                  resolve_clicked_path)
 from conversation_document_media import MEDIA_MIME, media_header_matches
 from conversation_markdown_images import IMAGE_EXT, may_have_image_targets
 from conversation_step_diff import encode as encode_step_diff
+import pdf_reading
 import vault_notes
 from context_rotation import ContextRotation, EVIDENCE_HEADER, PREVIEW_PATH, ROTATION_KEY
 from folder_search import search_fs_dirs_async
@@ -332,6 +340,7 @@ PEER_RELAY_SPAWN_TIMEOUT_SECONDS = 100
 PEER_RELAY_GET_TAILS = frozenset({
     "api/edge-messages",
     "api/machine-resources",
+    "api/model-inventory",
     "view/mail",
     "view/message",
     "view/history",
@@ -353,7 +362,11 @@ PEER_RELAY_GET_TAILS = frozenset({
 PEER_RELAY_POST_TAILS = frozenset({
     "api/agent-role",
     "api/machine-resources/browsers/close",
+    "api/model-control",
     "view/conversation/document",
+    "view/conversation/image-region",
+    "view/conversation/find",
+    "view/find",
     "view/terminal/capability",
     "view/terminal/targets",
     "view/terminal/preview",
@@ -3375,6 +3388,10 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
         row=await bound_row()
         page=await asyncio.to_thread(past_conversations.older_page,row.get('past_conversations',[]),query['before'],limit)
         return dict(page,events=[past_conversations.recorded(event) for event in page['events']],provider=provider_of(row)),False
+    if (cursor or '').startswith('past.') and cursor!='past..':
+        row=await bound_row()
+        page=await asyncio.to_thread(past_conversations.newer_page,row.get('past_conversations',[]),cursor,limit)
+        return dict(page,events=[past_conversations.recorded(event) for event in page['events']],provider=provider_of(row)),False
     # A binding the dashboard confirmed after a read within REVALIDATE
     # seconds stands in for the check before this read. The check after the
     # read is never skipped, and nothing read is published before it passes;
@@ -3410,6 +3427,7 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
     try:
         provider=reader.provider
         stats['full_reads']+=1  # every read_page call, including one that fails
+        if cursor=='past..':cursor=past_conversations.start(reader)
         result=await asyncio.to_thread(reader.read_page,before=query.get('before'),after=cursor,limit=limit)
         if row.get('past_conversations') and cursor is None and result.get('has_older') and len(result['events'])<limit:
             # Most records open with lines that are no message. Nothing older than those is an earlier message.
@@ -3436,7 +3454,8 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
             candidates=[event for event in result['events'] if event['kind'] in {'tool','tool_result','mail'} or
                         event['kind']=='text' and (event['role']=='user' or may_have_image_targets(event['text']))]
             if candidates:
-                await asyncio.to_thread(store.decorate_all,row,reader,candidates)
+                await asyncio.to_thread(store.decorate_all,row,reader,candidates,
+                                        local_recorded_pdf=local_recorded_pdf_request(request))
         checked=polls.clock() if polls is not None else 0.0
         try:
             current=await bound_row(asyncio.get_running_loop().time())
@@ -3511,6 +3530,70 @@ async def serve_conversation(request: web.Request) -> web.Response:
                                  headers={"Cache-Control": "no-store"})
 
 
+def local_recorded_pdf_request(request: web.Request) -> bool:
+    port=_local_port(request)
+    return (isinstance(request.app.get(TMUX_BIN_KEY),LegacyTargetBoundary)
+            and port is not None and _sticker_loopback_peer(request)
+            and request.headers.getall('Host',[])==[f'127.0.0.1:{port}']
+            and request_from_own_page(request,allow_navigation=False,strict_same_origin=True))
+
+
+async def find_in_conversation(request: web.Request) -> web.Response:
+    """Search one conversation. The words come in the body, so no address or access log keeps them."""
+    headers={'Cache-Control':'no-store'}
+    try:
+        payload=await request.json()
+        if (request.query or not isinstance(payload,dict) or not {'agent','words'}<=set(payload)<={'agent','words','before'}
+                or any(not isinstance(value,str) for value in payload.values())
+                or not conversation_find.fold(payload['words']) or len(payload['words'])>conversation_find.MAX_WORDS):
+            return web.json_response({'ok':False,'error':'invalid_query'},status=400,headers=headers)
+        name=payload['agent'];row=await conversation_bound_row(request,name)
+        gone=threading.Event()  # The next letter typed ends this request.
+        search=asyncio.create_task(asyncio.to_thread(conversation_find.find,row,payload['words'],payload.get('before'),gone.is_set))
+        try:
+            while not (await asyncio.wait({search},timeout=.1))[0]:
+                if request.transport is None or request.transport.is_closing():gone.set()
+        finally:gone.set()
+        result=await search
+        current=await conversation_bound_row(request,name,asyncio.get_running_loop().time())
+        if conversation_binding(current)!=conversation_binding(row):raise HistoryUnavailable('history_changed')
+        return web.json_response(dict(result,ok=True,agent=name),headers=headers)
+    except HistoryUnavailable as exc:
+        return web.json_response({'ok':False,'error':str(exc)},status=400,headers=headers)
+    except TargetRefused:
+        return web.json_response({'ok':False,'error':'history_unconfirmed'},status=409,headers=headers)
+    except (OSError,sqlite3.Error):
+        return web.json_response({'ok':False,'error':'history_unreadable'},status=400,headers=headers)
+    except (ClientError,asyncio.TimeoutError):
+        return web.json_response({'ok':False,'error':'dashboard_unavailable'},status=502,headers=headers)
+    except (ValueError,TypeError):
+        return web.json_response({'ok':False,'error':'invalid_query'},status=400,headers=headers)
+
+
+async def find_in_all_conversations(request: web.Request) -> web.Response:
+    """Search every recorded conversation of this computer. Telemetry reads the records; closing the request stops it."""
+    headers={'Cache-Control':'no-store'}
+    async def ask(payload):
+        async with request.app[HTTP_SESSION_KEY].post(DASHBOARD_URL+'/api/find',json=payload,timeout=ClientTimeout(total=15)) as response:
+            if response.status==404:return 502,{'ok':False,'error':'dashboard_upgrade_required'}
+            return response.status,await response.json(content_type=None)
+    try:
+        payload=await request.json()
+        if request.query or not isinstance(payload,dict) or not {'words'}<=set(payload)<={'words','next'}:raise ValueError
+        search=asyncio.create_task(ask(payload))
+        try:
+            while not (await asyncio.wait({search},timeout=.1))[0]:
+                if request.transport is None or request.transport.is_closing():break
+        finally:
+            if not search.done():search.cancel()
+        status,result=await search
+        return web.json_response(result,status=status,headers=headers)
+    except (ClientError,asyncio.TimeoutError):
+        return web.json_response({'ok':False,'error':'dashboard_unavailable'},status=502,headers=headers)
+    except (ValueError,TypeError):
+        return web.json_response({'ok':False,'error':'invalid_query'},status=400,headers=headers)
+
+
 async def conversation_reference(request: web.Request, *, reveal: bool = False) -> web.Response:
     headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
@@ -3519,12 +3602,22 @@ async def conversation_reference(request: web.Request, *, reveal: bool = False) 
         if reveal:
             if request.query:raise PreviewUnavailable('invalid_query')
             payload=await request.json()
+            if isinstance(payload,dict) and set(payload)=={'note'}:
+                note=payload['note']
+                if not _names_linked_pdf(note) or not local_recorded_pdf_request(request):
+                    raise PreviewUnavailable('invalid_query')
+                path=await asyncio.to_thread(request.app[CONVERSATION_REFERENCES_KEY].linked_pdf_path,
+                                             note['document'],note['target'],wiki=note['wiki'])
+                await asyncio.to_thread(reveal_in_finder,path)
+                return web.json_response({'ok':True},headers=headers)
             if (not isinstance(payload,dict) or set(payload) not in ({'ref'},{'ref','html'})
                     or payload.get('html',True) is not True):raise PreviewUnavailable('invalid_query')
             ref=payload['ref']
             html=payload.get('html',False)
         else:
-            if (set(request.query)-{'ref','thumbnail','mobile','html'}
+            if (set(request.query)-{'ref','thumbnail','mobile','html','mesh'}
+                    or ('mesh' in request.query and (set(request.query)!={'ref','mesh'}
+                        or len(request.query.getall('mesh'))!=1 or not re.fullmatch('[a-f0-9]{64}',request.query['mesh'])))
                     or len(request.query.getall('ref',[]))!=1
                     or any(request.query.getall(key,['1'])!=['1'] for key in ('thumbnail','mobile','html'))
                     or ('html' in request.query and ('mobile' not in request.query or 'thumbnail' in request.query))):
@@ -3538,9 +3631,13 @@ async def conversation_reference(request: web.Request, *, reveal: bool = False) 
         name=store.owner(ref)
         row=await conversation_bound_row(request,name)
         result=await asyncio.to_thread(store.read,ref,row,reveal=reveal,thumbnail=thumbnail,mobile=mobile,
+                                       local_recorded_pdf=local_recorded_pdf_request(request),
+                                       **({'mesh':request.query['mesh']} if 'mesh' in request.query else {}),
                                        **({'html':True} if html else {}))
         current=await conversation_bound_row(request,name)
         if conversation_binding(row)!=conversation_binding(current):raise PreviewUnavailable('reference_expired')
+        if 'mesh' in request.query:
+            return web.Response(body=result,content_type='application/octet-stream',headers=headers)
         if reveal:
             if html:return web.json_response({'ok':True,'path':str(result)},headers=headers)
             # Same file-manager adapter as existing reveal-path, never serves
@@ -3553,6 +3650,48 @@ async def conversation_reference(request: web.Request, *, reveal: bool = False) 
     except (ClientError,asyncio.TimeoutError):
         return web.json_response({'ok':False,'error':'dashboard_unavailable'},status=502,headers=headers)
     except (ValueError,TypeError,OSError,sqlite3.Error,RevealUnavailable):
+        return web.json_response({'ok':False,'error':'preview_unavailable'},status=400,headers=headers)
+
+
+async def conversation_html(request: web.Request) -> web.Response:
+    """Desktop Reader only. A clicked path is never a write grant."""
+    from conversation_html import describe, image, save
+    from conversation_preview import resolve_clicked_path
+    headers = {'Cache-Control':'no-store'}
+    try:
+        if request.query or not local_recorded_pdf_request(request):
+            raise PreviewUnavailable('invalid_query')
+        payload = await request.json()
+        if not isinstance(payload,dict) or set(payload) not in ({'ref'}, {'ref','edit'}, {'ref','image'}, {'path'}):
+            raise PreviewUnavailable('invalid_query')
+        store = request.app[CONVERSATION_REFERENCES_KEY]
+        if 'path' in payload:
+            _, path = await asyncio.to_thread(resolve_clicked_path,payload['path'])
+            if path.suffix.lower()!='.html':
+                raise PreviewUnavailable('preview_type_denied')
+        else:
+            ref = payload['ref']
+            if not isinstance(ref,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}',ref):
+                raise PreviewUnavailable('invalid_reference')
+            name = store.owner(ref)
+            row = await conversation_bound_row(request,name)
+            path = await asyncio.to_thread(store.read,ref,row,reveal=True,html=True)
+            if conversation_binding(row)!=conversation_binding(await conversation_bound_row(request,name)):
+                raise PreviewUnavailable('reference_expired')
+            if 'image' in payload:
+                png=await asyncio.to_thread(image,store,path,payload['image'])
+                return web.json_response({'ok':True,'png':png},headers=headers)
+            if 'edit' in payload:
+                text = await asyncio.to_thread(save,path,payload['edit'])
+                result = dict(kind='html',mime='text/html',text=text)
+        if 'edit' not in payload:
+            result = await asyncio.to_thread(store.read_file,path,html=True)
+        if 'ref' in payload:
+            result.update(await asyncio.to_thread(describe,result['text']))
+        return web.json_response(dict(result,ok=True,document_path=str(path)),headers=headers)
+    except PreviewUnavailable as exc:
+        return web.json_response({'ok':False,'error':str(exc)},status=400,headers=headers)
+    except (ClientError, asyncio.TimeoutError, ValueError, TypeError, OSError, sqlite3.Error, HistoryUnavailable):
         return web.json_response({'ok':False,'error':'preview_unavailable'},status=400,headers=headers)
 
 
@@ -3649,14 +3788,14 @@ async def preview_mail_path(request: web.Request) -> web.Response:
         return web.json_response({'ok':False,'error':'preview_unavailable'},status=400,headers=headers)
 
 
-async def stream_markdown_media(request, path, headers, *, signature=None):
-    suffix=path.suffix.lower()
+async def stream_markdown_media(request, path, headers, *, signature=None, projection=None):
+    suffix='.pdf' if projection is not None else path.suffix.lower()
     with open_file(path) as (fd,info):
         if signature is not None and media_signature(info)!=signature:
             raise PreviewUnavailable('preview_changed')
-        if not media_header_matches(suffix,os.pread(fd,64,0)):
+        if projection is None and not media_header_matches(suffix,os.pread(fd,64,0)):
             raise PreviewUnavailable('preview_type_denied')
-        size=info.st_size
+        size=projection.size if projection is not None else info.st_size
         start,end,status=0,size,200
         headers=dict(headers, **{'Accept-Ranges':'bytes'})
         if 'Range' in request.headers:
@@ -3678,7 +3817,8 @@ async def stream_markdown_media(request, path, headers, *, signature=None):
         if request.method!='HEAD':
             try:
                 while start<end:
-                    chunk=os.pread(fd,min(256*1024,end-start),start)
+                    count=min(256*1024,end-start)
+                    chunk=projection.read(start,count) if projection is not None else os.pread(fd,count,start)
                     if not chunk:
                         response.force_close()
                         break
@@ -3707,10 +3847,19 @@ async def preview_markdown_media(request: web.Request) -> web.StreamResponse:
                 and re.fullmatch(r'[A-Za-z0-9_-]{32}',query['media'])):
             token=query['media']
             grant=store.media_context(token)
-            if grant.origin is not None:
+            if isinstance(grant.origin,RecordedDesktopPdfOrigin):
+                if not local_recorded_pdf_request(request):raise PreviewUnavailable('reference_expired')
+                row=await conversation_bound_row(request,grant.origin.owner[0])
+                await asyncio.to_thread(grant.origin.verify,row)
+                if store.media_context(token) is not grant:raise PreviewUnavailable('reference_expired')
+            elif isinstance(grant.origin,LinkedDesktopPdfOrigin):
+                if not local_recorded_pdf_request(request):raise PreviewUnavailable('reference_expired')
+                await asyncio.to_thread(store.verify_linked_pdf,grant,listed=False)
+                if store.media_context(token) is not grant:raise PreviewUnavailable('reference_expired')
+            elif grant.origin is not None:
                 row=await phone_document_row(request,grant.origin.owner[0])
                 grant=await asyncio.to_thread(store.open_phone_media,token,row)
-            return await stream_markdown_media(request,grant.path,headers,signature=grant.signature)
+            return await stream_markdown_media(request,grant.path,headers,signature=grant.signature,projection=grant.projection)
         if (set(query)!={'document','target','wiki'} or any(len(query.getall(key))!=1 for key in query)
                 or not re.fullmatch(r'[A-Za-z0-9_-]{32}',query['document']) or query['wiki'] not in {'0','1'}):
             raise PreviewUnavailable('invalid_query')
@@ -3725,6 +3874,385 @@ async def preview_markdown_media(request: web.Request) -> web.StreamResponse:
                                  headers=dict(headers,**{'X-Orrery-Preview-Error':error}))
 
 
+PDF_NOTE_MAX_INPUT = 16 * 1024 * 1024
+PDF_NOTE_MAX_OUTPUT = 8 * 1024 * 1024
+PDF_NOTE_MAX_PIXELS = 2_000_000
+PDF_NOTE_MAX_EDGE = 1600
+PDF_NOTE_MAX_LINKS = 500
+_PDF_NOTE_WORK = threading.Lock()
+_PDF_SPEECH_WORK = threading.Lock()
+
+
+def _is_direct_loopback(request: web.Request) -> str | None:
+    """Return normalized loopback Host if request came straight over http loopback without proxy headers."""
+    transport = request.transport
+    if transport is None or request.scheme != "http":
+        return None
+    peer = transport.get_extra_info("peername")
+    local = transport.get_extra_info("sockname")
+    hosts = request.headers.getall("Host", [])
+    if (not isinstance(local, tuple) or len(local) < 2 or type(local[1]) is not int
+            or not 1 <= local[1] <= 65535 or len(hosts) != 1):
+        return None
+    host = hosts[0].lower()
+    if host not in {f"{name}:{local[1]}" for name in ("127.0.0.1", "localhost", "[::1]")}:
+        return None
+    try:
+        address = ip_address(peer[0]) if isinstance(peer, tuple) and peer else None
+        if address is not None and getattr(address, "ipv4_mapped", None) is not None:
+            address = address.ipv4_mapped
+    except (TypeError, ValueError):
+        return None
+    if (address is None or not address.is_loopback
+            or any(name in request.headers for name in (
+                "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
+                "X-Forwarded-Port", "X-Real-IP",
+            ))):
+        return None
+    return host
+
+
+def _pdf_note_from_local_page(request: web.Request) -> bool:
+    host = _is_direct_loopback(request)
+    origins = request.headers.getall("Origin", [])
+    return (host is not None
+            and request_from_own_page(request, allow_navigation=False, strict_same_origin=True)
+            and len(origins) == 1 and origins[0].lower() == f"http://{host}")
+
+
+def _read_pdf_note_bytes(store, document, target, wiki, *, fixed=None):
+    if fixed is None:
+        path = store.document_media_path(document, target, wiki=wiki)
+    else:
+        token, grant = fixed
+        if store.media_context(token) is not grant:
+            raise PreviewUnavailable("reference_expired")
+        path = grant.path
+
+    def assert_current(signature):
+        if fixed is None:
+            if store.document_media_path(document, target, wiki=wiki) != path:
+                raise PreviewUnavailable("preview_changed")
+        elif store.media_context(token) is not grant:
+            raise PreviewUnavailable("reference_expired")
+        with open_file(path) as (_, info):
+            if media_signature(info) != signature:
+                raise PreviewUnavailable("preview_changed")
+
+    if fixed is not None and grant.projection is not None:
+        assert_current(grant.signature)
+        return grant.projection.read(), lambda: assert_current(grant.signature), path
+    if path.suffix.lower() != ".pdf":
+        raise PreviewUnavailable("preview_type_denied")
+    with open_file(path) as (fd, info):
+        signature = media_signature(info)
+        if fixed is not None and signature != grant.signature:
+            raise PreviewUnavailable("preview_changed")
+        if info.st_size > PDF_NOTE_MAX_INPUT:
+            raise PreviewUnavailable("preview_too_large")
+        if not media_header_matches(".pdf", os.pread(fd, 64, 0)):
+            raise PreviewUnavailable("preview_type_denied")
+        raw = bytearray()
+        while len(raw) < info.st_size:
+            chunk = os.pread(fd, min(256 * 1024, info.st_size - len(raw)), len(raw))
+            if not chunk:
+                raise PreviewUnavailable("preview_changed")
+            raw.extend(chunk)
+        if media_signature(os.fstat(fd)) != signature:
+            raise PreviewUnavailable("preview_changed")
+        assert_current(signature)
+    return raw, lambda: assert_current(signature), path
+
+
+def _pdf_note_links(value, count):
+    """The reader's links that stay in this document or lead to a web page."""
+    links = []
+    for link in value[:PDF_NOTE_MAX_LINKS] if type(value) is list else ():
+        try:
+            box = link["box"]
+            if (type(box) is not list or len(box) != 4 or any(type(n) is not int or not 0 <= n <= 10000 for n in box)
+                    or box[0] >= box[2] or box[1] >= box[3]):
+                continue
+            if set(link) == {"box", "url"}:
+                url = link["url"]
+                if (type(url) is not str or len(url) > 2048 or re.search(r"[\s\x00-\x1f\x7f]", url)
+                        or urlsplit(url).scheme.lower() not in ("http", "https") or not urlsplit(url).hostname):
+                    continue
+            elif (set(link) != {"box", "page", "y"} or type(link["page"]) is not int or not 1 <= link["page"] <= count
+                    or type(link["y"]) is not int or not 0 <= link["y"] <= 10000):
+                continue
+            links.append(link)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return links
+
+
+def _pdf_page_reader():
+    beside = HERE / "orrery-pdf-page-reader"
+    reader = os.environ.get("ORRERY_PDF_PAGE_READER") or (str(beside) if beside.is_file() else "")
+    return reader if os.path.isabs(reader) else None
+
+
+def _pdf_page_speech(raw, page, start):
+    """What is read aloud of one page, from its `start`-th visible character. Needs the page reader."""
+    reader = _pdf_page_reader()
+    if reader is None:
+        raise PreviewUnavailable("pdf_text_unavailable")
+    try:
+        reply = json.loads(_run_pdf_note_renderer(
+            raw, page, [reader, str(page), *([] if start is None else [str(start)])]))
+        count, warnings = reply["page_count"], reply["warnings"]
+        if reply["layout"] != "error" and reply["at"]:
+            clips = pdf_reading.clips(reply["text"], reply["at"])
+        elif reply["layout"] != "error" or warnings in (["no_text_layer"], ["page_out_of_range"], ["start_not_found"]):
+            clips = []  # A picture, or past the end: reading goes on to the next page or is over.
+        else:
+            raise PreviewUnavailable("pdf_text_unavailable")
+        # Text whose order on the page is not known is not read.
+        return dict(pages=count, clips=clips, skipped=reply["layout"] == "source_order")
+    except (ValueError, KeyError, TypeError):
+        raise PreviewUnavailable("pdf_text_unavailable") from None
+
+
+def _pdf_note_lines(raw, page):
+    """Selectable text and links of one page, or none.
+
+    The reader is the small Mac program built from app/src-tauri/helpers/pdf-page-reader.swift,
+    beside this file unless the environment names another one. Without it, or for
+    a scanned page, the picture still opens and area notes keep working.
+    """
+    reader = _pdf_page_reader()
+    if reader is None:
+        return None, [], []
+    try:
+        reply = json.loads(_run_pdf_note_renderer(raw, page, [reader, str(page), "lines"]))
+        count, lines = reply["page_count"], reply["lines"]
+        if reply["page"] != page or type(count) is not int or not page <= count <= 9999 or type(lines) is not list:
+            return None, [], []
+        for line in lines:
+            box, edges = line["box"], line["x"]
+            if (set(line) != {"text", "start", "box", "x"} or type(line["text"]) is not str
+                    or type(line["start"]) is not int or line["start"] < 0 or len(box) != 4
+                    or len(edges) != len(line["text"])
+                    or any(type(n) is not int or not 0 <= n <= 10000 for n in (*box, *edges))):
+                return None, [], []
+        return count, lines, _pdf_note_links(reply.get("links"), count)
+    except (PreviewUnavailable, ValueError, KeyError, TypeError):
+        return None, [], []
+
+
+def _run_pdf_note_renderer(raw, page, command=None):
+    import selectors
+
+    helper = HERE / "conversation_pdf_page.py"
+    if sys.platform != "darwin" or not helper.is_file():
+        raise PreviewUnavailable("pdf_renderer_unavailable")
+    expires = time.monotonic() + 5.0
+    try:
+        proc = subprocess.Popen(
+            command or [sys.executable, "-I", "-B", str(helper), str(page)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            cwd=HERE, env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+        )
+    except OSError:
+        raise PreviewUnavailable("pdf_renderer_unavailable") from None
+    png = bytearray()
+    offset = 0
+    try:
+        with selectors.DefaultSelector() as selector:
+            os.set_blocking(proc.stdin.fileno(), False)
+            os.set_blocking(proc.stdout.fileno(), False)
+            selector.register(proc.stdin, selectors.EVENT_WRITE)
+            selector.register(proc.stdout, selectors.EVENT_READ)
+            while selector.get_map():
+                left = expires - time.monotonic()
+                if left <= 0:
+                    raise PreviewUnavailable("pdf_render_timeout")
+                for key, _ in selector.select(left):
+                    fd = key.fd
+                    if key.fileobj is proc.stdin:
+                        try:
+                            offset += os.write(fd, memoryview(raw)[offset:offset + 65536])
+                        except BlockingIOError:
+                            continue
+                        except BrokenPipeError:
+                            offset = len(raw)
+                        if offset == len(raw):
+                            selector.unregister(proc.stdin)
+                            proc.stdin.close()
+                    else:
+                        try:
+                            chunk = os.read(fd, min(65536, PDF_NOTE_MAX_OUTPUT + 1 - len(png)))
+                        except BlockingIOError:
+                            continue
+                        if not chunk:
+                            selector.unregister(proc.stdout)
+                        else:
+                            png.extend(chunk)
+                            if len(png) > PDF_NOTE_MAX_OUTPUT:
+                                raise PreviewUnavailable("pdf_render_failed")
+        status = proc.wait(timeout=max(0.0, expires - time.monotonic()))
+        if status == 65 and command:
+            return bytes(png)  # The page reader says what is wrong with the page.
+        if status != 0:
+            raise PreviewUnavailable({
+                65: "preview_type_denied", 66: "pdf_renderer_unavailable",
+                67: "pdf_page_out_of_range", 68: "pdf_password_protected",
+            }.get(status, "pdf_render_failed"))
+        return bytes(png)
+    except subprocess.TimeoutExpired:
+        raise PreviewUnavailable("pdf_render_timeout") from None
+    except OSError:
+        raise PreviewUnavailable("pdf_render_failed") from None
+    finally:
+        if proc.poll() is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+        proc.wait()
+        proc.stdin.close()
+        proc.stdout.close()
+
+
+def _pdf_note_result(store, document, target, wiki, *, page=None, version=None, speech=None, start=None, fixed=None, source=False):
+    work = _PDF_NOTE_WORK if speech is None else _PDF_SPEECH_WORK
+    if not work.acquire(blocking=False):
+        raise PreviewUnavailable("pdf_preview_busy")
+    try:
+        if fixed is None:
+            raw, assert_current, path = _read_pdf_note_bytes(store, document, target, wiki)
+        else:
+            raw, assert_current, path = _read_pdf_note_bytes(store, document, target, wiki, fixed=fixed)
+        digest = hashlib.sha256(raw).hexdigest()
+        if version is not None:
+            if digest != version:
+                raise PreviewUnavailable("preview_changed")
+            assert_current()
+            return {}
+        if speech is not None:
+            result = _pdf_page_speech(raw, speech, start)
+            assert_current()
+            return dict(result, pdf_version=digest)
+        if source:
+            assert_current()
+            return dict(kind="pdf-source", data=base64.b64encode(raw).decode("ascii"), pdf_version=digest,
+                        **(location_of(path) if fixed is None else {}))
+        png = _run_pdf_note_renderer(raw, page)
+        if (not isinstance(png, bytes) or not 33 <= len(png) <= PDF_NOTE_MAX_OUTPUT
+                or png[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"):
+            raise PreviewUnavailable("pdf_render_failed")
+        width, height = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+        if not (0 < width <= PDF_NOTE_MAX_EDGE and 0 < height <= PDF_NOTE_MAX_EDGE
+                and width * height <= PDF_NOTE_MAX_PIXELS):
+            raise PreviewUnavailable("pdf_render_failed")
+        pages, lines, links = _pdf_note_lines(raw, page)
+        assert_current()
+        return dict(kind="pdf-page", mime="image/png", data=base64.b64encode(png).decode("ascii"),
+                    page=page, width=width, height=height, pdf_version=digest, pages=pages, lines=lines, links=links,
+                    # A link is resolved again for every page; a fixed file cannot move.
+                    **(location_of(path) if fixed is None else {}))
+    finally:
+        work.release()
+
+
+async def _recorded_pdf_region_grant(request, store, token, expected=None):
+    if (not local_recorded_pdf_request(request) or not isinstance(token, str)
+            or re.fullmatch(r"[A-Za-z0-9_-]{32}", token) is None):
+        raise PreviewUnavailable("reference_expired")
+    grant = store.media_context(token)
+    if (type(grant.origin) is not RecordedDesktopPdfOrigin
+            or (expected is not None and grant is not expected)):
+        raise PreviewUnavailable("reference_expired")
+    try:
+        row = await conversation_bound_row(request, grant.origin.owner[0],
+                                           not_before=asyncio.get_running_loop().time())
+        await asyncio.to_thread(grant.origin.verify, row)
+    except HistoryUnavailable:
+        raise PreviewUnavailable("reference_expired") from None
+    if store.media_context(token) is not grant:
+        raise PreviewUnavailable("reference_expired")
+    if expected is not None:
+        # The PDF may have been saved again while the conversation was checked.
+        with open_file(grant.path) as (_, info):
+            if media_signature(info) != grant.signature:
+                raise PreviewUnavailable("preview_changed")
+    return grant
+
+
+async def preview_image_region(request: web.Request) -> web.Response:
+    """Verify an image's SHA-256 and optionally crop a normalized [0..10000] area."""
+    headers = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+               'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'"}
+    try:
+        mobile = request.query.getall('mobile', [])
+        if set(request.query) - {'mobile'} or mobile not in ([], ['1']):
+            raise PreviewUnavailable('invalid_query')
+        is_mobile = bool(mobile)
+        if is_mobile:
+            if (_is_direct_loopback(request) is None
+                    or request.headers.get('Origin') is not None
+                    or request.headers.get('Sec-Fetch-Site') is not None):
+                return web.json_response({'ok': False, 'error': 'request_denied'}, status=403, headers=headers)
+        elif not _pdf_note_from_local_page(request):
+            return web.json_response({'ok': False, 'error': 'local_browser_required'}, status=403, headers=headers)
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise PreviewUnavailable('invalid_query')
+        version = payload.get('image_version')
+        if not isinstance(version, str) or re.fullmatch(r'[0-9a-f]{64}', version) is None:
+            raise PreviewUnavailable('invalid_query')
+        box = payload.get('box')
+        store = request.app[CONVERSATION_REFERENCES_KEY]
+        keys = set(payload) - {'box'}
+        if keys == {'ref', 'image_version'}:
+            ref = payload['ref']
+            if not isinstance(ref, str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}', ref):
+                raise PreviewUnavailable('invalid_reference')
+            name = store.owner(ref)
+            row = await conversation_bound_row(request, name)
+            raw = await asyncio.to_thread(store.read_image_bytes, ref, row)
+            current = await conversation_bound_row(request, name)
+            if conversation_binding(row) != conversation_binding(current):
+                raise PreviewUnavailable('reference_expired')
+        elif keys == ({'name', 'path', 'image_version'} if is_mobile else {'path', 'image_version'}):
+            if is_mobile:
+                name = payload['name']
+                if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}', name):
+                    raise PreviewUnavailable('invalid_query')
+                await phone_document_row(request, name)
+            original, path = await asyncio.to_thread(resolve_clicked_path, payload['path'])
+            if path.suffix.lower() not in IMAGE_EXT:
+                raise PreviewUnavailable('preview_type_denied')
+            raw = await asyncio.to_thread(store.read_file, path, raw_image=True)
+            if await asyncio.to_thread(lambda: original.resolve(strict=True)) != path:
+                raise PreviewUnavailable('preview_changed')
+        elif keys == {'document', 'target', 'wiki', 'image_version'}:
+            doc, target, wiki = payload['document'], payload['target'], payload['wiki']
+            if (not isinstance(doc, str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}', doc)
+                    or not isinstance(target, str) or not 0 < len(target) <= 2000
+                    or type(wiki) is not bool):
+                raise PreviewUnavailable('invalid_query')
+            if is_mobile:
+                row = await phone_document_row(request, store.phone_document_owner(doc))
+                context = await asyncio.to_thread(store.document_context, doc, mobile=True, row=row)
+                path = await asyncio.to_thread(store.resolve_document_attachment, context, target, wiki=wiki)
+            else:
+                path = await asyncio.to_thread(store.document_media_path, doc, target, wiki=wiki)
+            if path.suffix.lower() not in IMAGE_EXT:
+                raise PreviewUnavailable('preview_type_denied')
+            raw = await asyncio.to_thread(store.read_file, path, raw_image=True)
+        else:
+            raise PreviewUnavailable('invalid_query')
+        result = await asyncio.to_thread(crop_image_region, raw, expected_version=version, box=box,
+                                         max_pixels=store.max_pixels, mobile=is_mobile)
+        return web.json_response(dict(result, ok=True), headers=headers)
+    except (PreviewUnavailable, HistoryUnavailable) as exc:
+        return web.json_response({'ok': False, 'error': str(exc)}, status=400, headers=headers)
+    except (ClientError, asyncio.TimeoutError):
+        return web.json_response({'ok': False, 'error': 'dashboard_unavailable'}, status=502, headers=headers)
+    except (OSError, ValueError, TypeError, RuntimeError, sqlite3.Error):
+        return web.json_response({'ok': False, 'error': 'preview_unavailable'}, status=400, headers=headers)
+
+
 async def preview_markdown_note(request: web.Request) -> web.Response:
     headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
     try:
@@ -3733,9 +4261,50 @@ async def preview_markdown_note(request: web.Request) -> web.Response:
         if set(request.query)-{'mobile'} or mobile not in ([],['1']) or not isinstance(payload,dict):
             raise PreviewUnavailable('invalid_query')
         document=payload.get('document')
-        if not isinstance(document,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}',document):
+        pdf_keys = set(payload) & {"pdf_page", "pdf_version", "pdf_speech", "pdf_source"}
+        media_pdf = bool(pdf_keys) and "media" in payload
+        if not media_pdf and (not isinstance(document,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}',document)):
             raise PreviewUnavailable('invalid_query')
         store=request.app[CONVERSATION_REFERENCES_KEY]
+        if pdf_keys:
+            if mobile or request.query_string or not _pdf_note_from_local_page(request):
+                return web.json_response({"ok":False,"error":"local_browser_required"}, status=403, headers=headers)
+            fields = {"document", "target"} | pdf_keys
+            start = payload.pop("start", None) if "pdf_speech" in pdf_keys else None
+            if start is not None and (type(start) is not int or not 0 <= start < 100_000):
+                raise PreviewUnavailable("invalid_query")
+            target, wiki = payload.get("target"), payload.get("wiki", True)
+            if len(pdf_keys) != 1:
+                raise PreviewUnavailable("invalid_query")
+            if media_pdf:
+                if set(payload) != ({"media"} | pdf_keys):
+                    raise PreviewUnavailable("invalid_query")
+            elif (set(payload) not in (fields, fields | {"wiki"})
+                  or not isinstance(target, str) or not 0 < len(target) <= 2000
+                  or type(wiki) is not bool):
+                raise PreviewUnavailable("invalid_query")
+            if "pdf_source" in pdf_keys:
+                if payload["pdf_source"] is not True or not PDFJS_FILES:
+                    raise PreviewUnavailable("invalid_query")
+                options = {"source": True}
+            elif "pdf_version" not in pdf_keys:
+                (page,) = (payload[key] for key in pdf_keys)
+                if type(page) is not int or not 1 <= page <= 9999:
+                    raise PreviewUnavailable("invalid_query")
+                options = {"page": page} if "pdf_page" in pdf_keys else {"speech": page, "start": start}
+            else:
+                version = payload["pdf_version"]
+                if not isinstance(version, str) or re.fullmatch(r"[0-9a-f]{64}", version) is None:
+                    raise PreviewUnavailable("invalid_query")
+                options = {"version": version}
+            if media_pdf:
+                media = payload["media"]
+                grant = await _recorded_pdf_region_grant(request, store, media)
+                options["fixed"] = (media, grant)
+            result = await asyncio.to_thread(_pdf_note_result, store, document, target, wiki, **options)
+            if media_pdf:
+                await _recorded_pdf_region_grant(request, store, media, expected=grant)
+            return web.json_response(dict(result,ok=True),headers=headers)
         row=await phone_document_row(request,store.phone_document_owner(document)) if mobile else None
         if (set(payload)=={'document','target'} or (set(payload)=={'document','target','wiki'} and payload['wiki'] is False)):
             target=payload['target']
@@ -5093,7 +5662,7 @@ def host_platform() -> dict[str, Any]:
 
 
 async def serve_platform(request: web.Request) -> web.Response:
-    return web.json_response(host_platform())
+    return web.json_response(dict(host_platform(), pdfjs=bool(PDFJS_FILES)))
 
 
 _windows_user_cache: list[str] = []
@@ -7513,6 +8082,13 @@ async def serve_sticker_win(request: web.Request) -> web.FileResponse:
     return web.FileResponse(target)
 
 
+def _names_linked_pdf(note):
+    """A link of a note that is open: the note's own token and the target as it is written there."""
+    return (isinstance(note, dict) and set(note) == {'document','target','wiki'} and type(note['wiki']) is bool
+            and isinstance(note['target'], str) and 0 < len(note['target']) <= 2000
+            and isinstance(note['document'], str) and bool(re.fullmatch(r'[A-Za-z0-9_-]{32}', note['document'])))
+
+
 async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
     response = web.WebSocketResponse(heartbeat=30)
     activity = request.app.get(BACKEND_ACTIVITY_KEY) or BackendActivity()
@@ -7745,10 +8321,12 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "cockpit_full_tour.js", "telemetry_light.js", "prompt_spring.js", "exit_dust.js", "prompt_composer.js", "model_switch.js", "prompt_recipients.js", "prompt_attachments.js",
     "tooltip.js", "vault_notes.js",
     "conversation_source.js", "conversation_view.js", "conversation_view.css", "conversation_preview.js", "conversation_reply.js",
-    "conversation_motion.js",
+    "conversation_mesh.js", "conversation_mesh_worker.js",
+    "conversation_motion.js", "conversation_comment_tools.js", "conversation_pdf_region.js", "conversation_image_region.js", "conversation_video_region.js", "conversation_pdf_speech.js", "conversation_quote_box.js",
+    "conversation_document_changes.js", "conversation_workbook.js", "conversation_pdfjs.mjs", "conversation_html.js",
     "conversation_steps.js", "conversation_steps.css", "model_load.js",
     "conversation_mail.js", "conversation_speaker.js", "conversation_terminal.js", "conversation_markdown.js", "conversation_document.js",
-    "conversation_document_quote.js",
+    "conversation_document_quote.js", "conversation_find.js", "conversation_find.css",
     "reader_approval.js", "reader_approval.css", "reader_activity.js",
     "vendor/xterm-5.5.0/xterm.js", "vendor/xterm-5.5.0/xterm.css",
     "vendor/addon-fit-0.10.0/addon-fit.js",
@@ -7783,6 +8361,34 @@ async def protect_page_frames(request: web.Request, response: web.StreamResponse
     if response.content_type == "text/html":
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
         response.headers.add("Content-Security-Policy", "frame-ancestors 'self'")
+
+
+def _pdfjs_files():
+    """Expose only the installed telemetry viewer's runtime assets."""
+    if sys.platform != "linux":
+        return {}
+    root = Path(os.environ.get("AGENTSTACK_HOME") or "~/.agentstack").expanduser()
+    vendor = root / "dashboard/mobile/vendor/pdfjs"
+    modules = [vendor / name for name in ("pdf.min.mjs", "pdf.worker.min.mjs")]
+    if vendor.is_symlink() or not all(p.is_file() and not p.is_symlink() for p in modules):
+        return {}
+    assets = modules + list(vendor.glob("cmaps/*.bcmap"))
+    assets.extend(p for p in vendor.glob("standard_fonts/*") if p.suffix in {".pfb", ".ttf"})
+    assets.extend(vendor / "wasm" / name for name in ("jbig2_nowasm_fallback.js", "openjpeg_nowasm_fallback.js"))
+    return {"/pdfjs/" + p.relative_to(vendor).as_posix(): p for p in assets
+            if re.fullmatch(r"[A-Za-z0-9_.-]+", p.name) and not p.parent.is_symlink()
+            and p.is_file() and not p.is_symlink()}
+
+
+PDFJS_FILES = _pdfjs_files()
+
+
+async def serve_pdfjs(request: web.Request) -> web.FileResponse:
+    path = PDFJS_FILES.get(request.path)
+    if path is None:
+        raise web.HTTPNotFound()
+    mime = "text/javascript" if path.suffix in {".mjs", ".js"} else "application/octet-stream"
+    return web.FileResponse(path, headers={"Content-Type": mime, "X-Content-Type-Options": "nosniff"})
 
 
 async def serve_public_file(request: web.Request) -> web.FileResponse:
@@ -7912,7 +8518,12 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
         from conversation_preview import workspace, attachment_root_path
         request=SimpleNamespace(app=app)
         try:
-            row=await asyncio.wait_for(conversation_bound_row(request,choice['name']),3)
+            # Both binding reads share eight seconds. With three 3s pane
+            # reads this leaves room inside the peer relay's 20s deadline.
+            loop=asyncio.get_running_loop()
+            deadline=loop.time()+8
+            async with asyncio.timeout_at(deadline):
+                row=await conversation_bound_row(request,choice['name'])
             # The binding route names no Mail agent. The coordinator checks this one against the live
             # roster before and after this read, so refuse here only a row that names another.
             if choice['ref'] and not same(row, choice['ref'], row.keys() & choice['ref'].keys()):return None
@@ -7920,7 +8531,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                 root=workspace(reader,allow_home=True)
                 if root is None:return None
                 # Do not adopt a transcript that changed bindings while opened.
-                current=await asyncio.wait_for(conversation_bound_row(request,choice['name'],asyncio.get_running_loop().time()),3)
+                async with asyncio.timeout_at(deadline):
+                    current=await conversation_bound_row(request,choice['name'],loop.time())
                 if conversation_binding(current)!=conversation_binding(row):return None
                 reader.assert_identity()
                 location=await bridge.send_command(['display-message','-p','-t',choice['pane_id'],
@@ -7928,7 +8540,11 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                 if (location is None or not location.ok or location.overflow or len(location.lines)!=1
                         or attachment_root_path(location.lines[0])!=root):return None
                 return root
-        except (HistoryUnavailable,PreviewUnavailable,OSError,ValueError,RuntimeError,ClientError,asyncio.TimeoutError):return None
+        except asyncio.TimeoutError:
+            # A slow binding check is transient. Let the route report 503 for
+            # both probes and uploads instead of caching a negative answer.
+            raise
+        except (HistoryUnavailable,PreviewUnavailable,OSError,ValueError,RuntimeError,ClientError):return None
     from types import SimpleNamespace
     async def session_dashboard(path, payload=None, *, timeout):
         return await dashboard_request(app[HTTP_SESSION_KEY], DASHBOARD_URL, log_agent_action,
@@ -7956,13 +8572,17 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_post("/telemetry/session-action", desktop_action)
     app.router.add_get("/telemetry/conversation", serve_conversation)
     app.router.add_get("/telemetry/conversation/stats", serve_conversation_stats)
+    app.router.add_post('/telemetry/conversation/find', find_in_conversation)
+    app.router.add_post('/telemetry/conversation/find-all', find_in_all_conversations)
     app.router.add_get('/telemetry/conversation/preview', serve_conversation_preview)
+    app.router.add_post('/telemetry/conversation/html-document', conversation_html)
     app.router.add_get('/telemetry/conversation/diff', serve_conversation_diff)
     app.router.add_get('/telemetry/conversation/detail', serve_conversation_detail)
     app.router.add_post('/telemetry/conversation/path-image', preview_clicked_path)
     app.router.add_post('/telemetry/conversation/mail-path', preview_mail_path)
     app.router.add_get('/telemetry/conversation/markdown-media', preview_markdown_media)
     app.router.add_post('/telemetry/conversation/markdown-note', preview_markdown_note)
+    app.router.add_post('/telemetry/conversation/image-region', preview_image_region)
     app.router.add_post('/telemetry/conversation/path-probe', probe_conversation_paths)
     app.router.add_post('/telemetry/conversation/reveal', reveal_conversation_reference)
     app.router.add_get("/telemetry/messages", proxy_dashboard)
@@ -8042,10 +8662,14 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_get("/portrait", proxy_dashboard_passthrough)
     app.router.add_post("/voice/session", voice.issue)
     app.router.add_get("/voice/ws", voice.connect)
+    may_watch = lambda request: _sticker_loopback_peer(request) and request_from_own_page(request, strict_same_origin=True)
+    sound_output.add_to(app, may_watch)
     import voice_scientists
     voice_scientists.Pages().add_to(app.router)
+    pdf_reading.Pages(_pdf_note_from_local_page, may_watch, lambda: voice.busy).add_to(app)
     app.router.add_get("/ws", websocket_handler)
     app.router.add_get("/telemetry/assets/deepseek.svg", serve_dsh_asset)
+    app.router.add_get("/pdfjs/{asset:.+}", serve_pdfjs)
     for path in PUBLIC_FILES:
         app.router.add_get(path, serve_public_file)
     return app

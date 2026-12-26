@@ -1,3 +1,167 @@
+const localInventory = (() => {
+  const key = (server, model) => JSON.stringify([server.provider,
+    'url_index' in model ? model.url_index : server.url_index, model.id]);
+  function summary(model, unknown) {
+    const elapsed = Number.isFinite(model.elapsed) ? ' ' + Math.floor(model.elapsed) + 's' : '';
+    const phase = {ready:'Ready', loading:'Loading' + elapsed, idle:'Not loaded'}[model.phase] || 'Unknown';
+    const names = model.users.map(user => OrreryDemo.mask(user.name)+' · '+user.state);
+    return [phase, ...names, ...(unknown ? ['Users unknown'] : [])].join(' · ');
+  }
+  function loadingOrbitFor(model) {
+    if (!Number.isFinite(model?.estimate) || model.estimate <= 0) return loadingOrbit;
+    const at = Number.isFinite(model.elapsed) ? -model.elapsed : 0;
+    return `<span class="load-orbit" data-orbit="known" aria-hidden="true" style="--estimate:${model.estimate}s;--at:${at}s">` +
+      ['back','front'].map(side => `<svg class="${side}" viewBox="-19 -10 38 20">` +
+        ['track','trail','star'].map(part => `<path class="${part}" pathLength="100" d="M0 7A17 7 0 0 1 0 -7A17 7 0 0 1 0 7"/>`).join('') +
+        '</svg>').join('') + '</span>';
+  }
+  function picker(box, data) {
+    const labels = new Map();
+    for (const server of data.inventory || []) {
+      for (const model of server.models) labels.set(key(server, model), [summary(model, data.users_unknown || server.users_unknown), model]);
+    }
+    for (const row of box.querySelectorAll('[data-load]')) {
+      row.querySelector('.inventory-state')?.remove();
+      const hit = labels.get(row.dataset.load);
+      const text = hit ? hit[0] : (data.failed ? 'Unknown' : '');
+      if (!text) continue;
+      const label = document.createElement('span');
+      label.className = 'inventory-state';
+      label.textContent = label.title = text;
+      if (text.startsWith('Loading')) label.insertAdjacentHTML('afterbegin', loadingOrbitFor(hit?.[1]));
+      row.append(label);
+    }
+    return data;
+  }
+  function reviewPanel(server, model, place) {
+    const plan = model.review;
+    const title = (plan.operation === 'load' ? 'Load ' : 'Unload ') + OrreryDemo.mask(model.id) + ' on ' + place;
+    const lines = plan.drops?.map(id => {
+      const item = server.models.find(m => m.id === id);
+      const names = item.users.map(u => esc(OrreryDemo.mask(u.name))+' · '+esc(u.state));
+      const slots = item.slots?.length ? ' · GPU ' + esc(item.slots.join(', ')) : '';
+      return `<div>Unload ${esc(OrreryDemo.mask(id))}${slots}</div>${names.map(n=>'<div>'+n+'</div>').join('')}`;
+    });
+    const waiting = plan.drops_unknown && plan.waiting?.length
+      ? plan.waiting.map(name => '<div>'+esc(OrreryDemo.mask(name))+' · waiting</div>').join('') : '';
+    const impact = lines ? lines.join('') || 'No models removed.'
+      : plan.drops_unknown ? '<div>Affected models unknown. Any loaded model on this server may be unloaded.</div>' + waiting
+      : 'Affected models unknown.';
+    const inflightNote = plan.inflight_unknown
+      ? '<div>This server does not report active requests. External activity cannot be checked.</div>' : '';
+    return `<div class="inventory-review">
+      <strong>${esc(title)}?</strong>
+      ${impact}
+      ${plan.previous > 0 ? '<div>Last time · '+esc(plan.previous)+'s</div>' : ''}
+      ${lines?.length ? '<div>'+(plan.restore ? 'Restore by loading again.' : 'No confirmed restore path.')+'</div>' : ''}
+      ${inflightNote}
+      <div>Agents on other computers and external users may be hidden.</div>
+      ${server.users_unknown ? '<strong>Users unknown</strong>' : ''}
+      ${plan.blocked ? '<strong>'+esc(plan.blocked)+'</strong>' :
+        lines?.length || plan.drops_unknown || server.users_unknown ? '<div>Waiting agents may reload a model.</div>' : ''}
+      <footer><button class="oc-btn oc-btn--quiet oc-btn--auto" data-model-back>Back</button>
+      ${plan.blocked ? '' : '<button class="oc-btn oc-btn--primary oc-btn--auto" data-model-confirm>Confirm</button>'}</footer>
+    </div>`;
+  }
+  function gpuReading(gpu, slot) {
+    const device = 'GPU ' + slot;
+    const label = gpu?.label ? esc(OrreryDemo.mask(gpu.label)) : device;
+    const util = Number.isFinite(gpu?.util) ? gpu.util + '%' : '—';
+    const memory = Number.isFinite(gpu?.used) && gpu.total > 0;
+    const ram = memory ? (gpu.used/1024).toFixed(1)+' / '+(gpu.total/1024).toFixed(1)+' GiB' : '—';
+    const bar = memory ? `<i style="width:${Math.min(100,100*gpu.used/gpu.total)}%"></i>` : '';
+    return `<div class="inventory-gpu"><span title="${label}">${device}</span>
+      <span class="machine-resources-meter" aria-hidden="true">${bar}</span>
+      <span title="VRAM" aria-label="VRAM ${ram}">${ram}</span>
+      <span title="GPU utilization">${util}</span></div>`;
+  }
+  function render(machine) {
+    const data = machine.inventory;
+    const job = data?.job;
+    const running = job && !['done','error'].includes(job.phase) ? job : null;
+    const shownJob = machine.submitting ? running : job;
+    const targetServer = Array.isArray(shownJob?.server) && data?.inventory?.find(
+      s => s.provider === shownJob.server[0] && s.url_index === shownJob.server[1]);
+    const jobWhere = targetServer ? (targetServer.label || machine.name)
+      : (machine.op?.label || machine.name);
+    const jobHost = machine.key ? esc(OrreryDemo.mask(jobWhere)) + ' · ' : '';
+    const peerHost = machine.key ? esc(OrreryDemo.mask(machine.name)) + ' · ' : '';
+    const busy = machine.submitting || Boolean(running);
+    const active = busy ? (Array.isArray(running?.server) && running?.model
+      ? { provider: running.server[0], url_index: running.server[1], model: running.model }
+      : machine.op) : null;
+    const opLabels = { checking: 'Checking activity', load: 'Loading', unload: 'Unloading', verifying: 'Checking result' };
+    const modelName = name => name ? esc(OrreryDemo.mask(name))+' · ' : '';
+    const details = (shownJob?.differences || []).map(d =>
+      `<br>${modelName(d.model)}${esc(d.reason)}`).join('');
+    const progress = shownJob ? `<p class="machine-resources-note" role="status">${busy ? loadingOrbit : ''}${jobHost}${modelName(shownJob.model)}${esc(shownJob.message)}${busy ? ' · '+esc(shownJob.elapsed)+'s' : ''}${details}</p>` : '';
+    if (data?.failed) return progress+`<p class="machine-resources-note">${peerHost}Local models unknown</p>`;
+    if (!data?.inventory?.length) return progress;
+    const names = data.inventory.map(s => s.label || s.provider);
+    let reviewing = false;
+    const sections = data.inventory.map((server, i) => {
+      const siblings = data.inventory.filter((_, j) => names[j] === names[i]);
+      const index = new Set(siblings.map(s => s.url_index)).size === siblings.length ? server.url_index : siblings.indexOf(server);
+      const name = OrreryDemo.mask(names[i]) + (siblings.length > 1 ? ' · ' + (index + 1) : '');
+      const place = name + (machine.key ? ' · via ' + OrreryDemo.mask(machine.name) : '');
+      const rows = [], unknown = [], idle = [];
+      const gpus = server.gpus || [], assigned = new Set();
+      const onActiveServer = active?.provider === server.provider && active?.url_index === server.url_index;
+      const keepIdle = onActiveServer && server.unavailable && machine.op?.provider === server.provider && machine.op?.url_index === server.url_index;
+      for (const model of server.models) {
+        const name = esc(OrreryDemo.mask(model.id));
+        const isTarget = Boolean(onActiveServer && model.id === active.model);
+        const showPhase = (isTarget && model.phase !== 'loading') ? 'active'
+          : (keepIdle && model.phase === 'unknown' && machine.op.idle.has(model.id)) ? 'idle'
+          : model.phase;
+        const users = model.users.map(u => OrreryDemo.mask(u.name) + ' · ' + u.state);
+        const phaseText = showPhase === 'active'
+          ? [(opLabels[running?.phase] || 'Checking activity') + (Number.isFinite(running?.elapsed) ? ' ' + Math.floor(running.elapsed) + 's' : ''), ...users].join(' · ')
+          : summary({ ...model, phase: showPhase }, false);
+        // Idle rows already sit under “Not loaded”. Reuse that line for the missing action.
+        const unsupported = showPhase === 'idle' && !busy && !model.review &&
+          model.no_action_reason === 'manual_load_unsupported';
+        const state = esc(unsupported ? ['Manual load unsupported', ...users].join(' · ') : phaseText);
+        const slots = showPhase === 'idle' ? [] : [...new Set(model.slots)];
+        const readings = slots.map(n => {
+          assigned.add(n);
+          return gpuReading(gpus[n], n);
+        }).join('');
+        const orbit = (showPhase === 'loading' || showPhase === 'active') ? loadingOrbit : '';
+        const plan = !busy && model.review;
+        const id = JSON.stringify([i, server.provider, model.url_index, model.id, plan]);
+        if (plan && machine.review === id) reviewing = true;
+        const action = plan ? `<button class="oc-btn oc-btn--standard oc-btn--auto" data-model-review="${esc(id)}">${plan.operation === 'load' ? 'Load' : 'Unload'}</button>` : '';
+        (showPhase === 'idle' ? idle : showPhase === 'unknown' ? unknown : rows).push(
+          `<div class="inventory-row"><div><strong>${name}</strong>
+            <div${model.users.length ? ' class="inventory-users"' : ''}>${orbit}${state}</div></div>
+            ${readings ? '<div class="inventory-readings">'+readings+'</div>' : ''}${action}</div>` +
+          (plan && machine.review === id ? reviewPanel(server, model, place) : ''));
+      }
+      // Keep unassigned GPUs separate. A server may report usage without a model-to-slot mapping.
+      const metrics = gpus.map((gpu, n) => assigned.has(n) ? '' :
+        `<div class="inventory-device"><span>${esc(OrreryDemo.mask(gpu.label || ''))}</span>${gpuReading(gpu, n)}</div>`).join('');
+      const more = idle.length ? `<details data-idle="${esc(JSON.stringify([machine.key, server.provider, server.url_index]))}"><summary>Not loaded · ${idle.length}</summary>${idle.join('')}</details>` : '';
+      const note = [server.unavailable ? 'Status unavailable' : Number.isFinite(server.inflight) ? server.inflight+' in flight' : '',
+        data.users_unknown || server.users_unknown ? 'Users unknown' : ''].filter(Boolean).join(' · ');
+      const title = 'Local model server · ' + esc(place);
+      return `<section class="inventory-server" data-model-machine="${esc(machine.key)}"><div class="inventory-heading"><h2 title="${title}" aria-label="${title}">
+        <svg aria-hidden="true"><use href="#spawn-icon-local"/></svg><strong>${esc(name)}</strong></h2>
+        ${note ? '<span class="inventory-note">'+note+'</span>' : ''}</div>
+        ${rows.concat(unknown).join('') || (idle.length || metrics ? '' : '<p class="machine-resources-note">Unknown</p>')}${metrics}${more}</section>`;
+    });
+    const content = sections.join('');
+    return progress + content + (reviewing ? '' :
+      '<p class="machine-resources-note">Agents on other computers and external users may be hidden.</p>');
+  }
+  // Same lap, reduced-motion handling and geometry as the Local model list.
+  const loadingOrbit = '<span class="load-orbit" data-orbit="unknown" aria-hidden="true">' +
+    ['back','front'].map(side => `<svg class="${side}" viewBox="-19 -10 38 20">` +
+      ['track','star'].map(part => `<path class="${part}" pathLength="100" d="M0 7A17 7 0 0 1 0 -7A17 7 0 0 1 0 7"/>`).join('') +
+      '</svg>').join('') + '</span>';
+  return {picker, render};
+})();
+
 (() => {
   'use strict';
   if (soloSession) return;
@@ -33,6 +197,129 @@
   let failedRefreshes = 0;
   let confirming = null;
   let closing = false;
+  let unconfirmedOwner = null;
+  let pendingToast = null;
+  const inFront = () => !document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus());
+  const flushPendingToast = () => {
+    if (!pendingToast || !inFront()) return;
+    const [text, isError] = pendingToast; pendingToast = null;
+    if (typeof showToast === 'function') showToast(text, isError);
+  };
+  document.addEventListener('visibilitychange', flushPendingToast);
+  window.addEventListener('focus', flushPendingToast);
+  const modelReport = (machine, message, error = false) =>
+    report((machine.key && message ? OrreryDemo.mask(machine.op?.label || machine.name) + ' · ' : '') + message, error);
+  function settleOp(machine, data, failed) {
+    const op = machine.op;
+    if (!op) return;
+    if (failed) {
+      op.failSince ||= Date.now();
+      if (Date.now() - op.failSince >= 60000) void notifyModelOutcome(machine, null, op.label, true);
+      return;
+    }
+    op.failSince = 0;
+    const job = data?.job, hasServer = Array.isArray(job?.server) && job.server.length === 2;
+    const wrong = !job || (hasServer
+      ? (job.server[0] !== op.provider || job.server[1] !== op.url_index || job.model !== op.model)
+      : (job.model && job.model !== op.model) || (job.phase === 'done' && !job.model));
+    if (wrong) { void notifyModelOutcome(machine, null, op.label, true); return; }
+    if (!['done', 'error'].includes(job.phase)) return;
+    const hit = hasServer && data.inventory?.find(s => s.provider === job.server[0] && s.url_index === job.server[1]);
+    void notifyModelOutcome(machine, job, hit?.label || op.label, false);
+  }
+  async function notifyModelOutcome(machine, job, where, failed = false) {
+    const w = machine.op;
+    if (!w) return;
+    machine.op = null; clearTimeout(machine.watchTimer); machine.watchTimer = 0;
+    const model = OrreryDemo.mask(job?.model || w.model);
+    const place = machine.key ? ' on ' + OrreryDemo.mask(where || w.label || machine.name) : '';
+    const op = w.operation, msg = String(job?.message || 'Failed.');
+    const isError = failed || !job || job.phase !== 'done';
+    const text = (failed || !job) ? `${model}${place} · Result unconfirmed. Check server status.`
+      : !isError ? `${model} ${op === 'load' ? 'is ready' : 'was unloaded'}${place}`
+      : (/unconfirmed|unknown|timed out/i.test(msg) ? `${model}${place} · ${msg}` : `Could not ${op} ${model}${place} · ${msg}`);
+    if (inFront()) { if (typeof showToast === 'function') showToast(text, isError); return; }
+    pendingToast = [text, isError];
+    const title = isError ? 'Model change needs attention' : `Model ${op === 'load' ? 'loaded' : 'unloaded'}`;
+    try {
+      const api = typeof desktopNotificationAPI === 'function' ? desktopNotificationAPI() : null;
+      if (api && await api.isPermissionGranted())
+        api.sendNotification({ id: nextDesktopNotifyId(), title, body: text, extra: { modelControl: true } });
+    } catch {}
+  }
+  function scheduleWatch(machine) {
+    clearTimeout(machine.watchTimer);
+    if (!enabled || !machine.op) return;
+    machine.watchTimer = setTimeout(async () => {
+      const op = machine.op;
+      if (!enabled || !op) return;
+      if (open() && !document.hidden) { scheduleWatch(machine); return; }
+      try {
+        const data = await getJSON(machine.key ? machine.url.replace(/machine-resources$/, 'model-inventory') : '/telemetry/model-load');
+        if (machine.op !== op) return;
+        settleOp(machine, data, false);
+      } catch {
+        if (machine.op !== op) return;
+        settleOp(machine, null, true);
+      }
+      if (machine.op === op) scheduleWatch(machine);
+    }, 5000);
+  }
+  async function refreshInventory(machine) {
+    if (machine.op && !machine.op.accepted) return;
+    if (!machine.snapshot?.model_inventory) {
+      if (machine.pending) {
+        modelReport(machine, 'Result unconfirmed. Check server status.', true);
+        unconfirmedOwner = machine;
+        machine.pending = false;
+        machine.submitting = false;
+      }
+      if (open()) settleOp(machine, null, true);
+      machine.inventory = null;
+    }
+    if (!open() || document.hidden || machine.inventoryRequest || !machine.snapshot?.model_inventory) return;
+    const request = machine.inventoryRequest = {};
+    try {
+      const data = await getJSON(machine.key ? machine.url.replace(/machine-resources$/, 'model-inventory') : '/telemetry/model-load');
+      if (data.job || data.inventory?.some(s => s.models.some(m => m.phase === 'loading'))) {
+        await loadCockpitAsset('script','src','model_load.js');
+      }
+      if (request === machine.inventoryRequest) {
+        machine.inventory = data;
+        if (machine.pending && !data.job) {
+          modelReport(machine, 'Result unconfirmed. Refreshing model state…', true);
+          unconfirmedOwner = machine;
+          machine.pending = false;
+          machine.submitting = false;
+          if (open()) void refresh();
+        } else if (data.job) {
+          if (unconfirmedOwner === machine) {
+            report('');
+            unconfirmedOwner = null;
+          }
+          machine.submitting = false;
+          machine.pending = !['done','error'].includes(data.job.phase);
+        }
+        settleOp(machine, data, false);
+      }
+    } catch {
+      if (request === machine.inventoryRequest) {
+        machine.inventory = {failed:true};
+        if (machine.pending) {
+          modelReport(machine, 'Result unconfirmed. Check server status.', true);
+          unconfirmedOwner = machine;
+          machine.pending = false;
+          machine.submitting = false;
+        }
+        settleOp(machine, null, true);
+      }
+    } finally {
+      if (request === machine.inventoryRequest) {
+        machine.inventoryRequest = null;
+        if (open()) renderPopover();
+      }
+    }
+  }
 
   function syncMachines() {
     const directory = currentCrewPeerSnapshot()?.machines || [];
@@ -209,7 +496,10 @@
       confirming = null;
       report('');
     }
-    reading.innerHTML = [...machines.values()].map(renderMachine).join('');
+    const expanded = new Set([...reading.querySelectorAll('details[open]')].map(el => el.dataset.idle));
+    const list = [...machines.values()];
+    reading.innerHTML = list.map(localInventory.render).join('') + list.map(renderMachine).join('');
+    for (const el of reading.querySelectorAll('details')) el.open = expanded.has(el.dataset.idle);
     if (focusedId !== undefined) {
       const replacement = [...reading.querySelectorAll('[data-browser-id]')]
         .find(button => button.dataset.browserId === focusedId &&
@@ -310,6 +600,7 @@
         }
         machine.snapshot = snapshot;
       }
+      for (const machine of machines.values()) void refreshInventory(machine);
       const current = readHeader();
       failedRefreshes = current ? 0 : Math.min(2, failedRefreshes + 1);
       if (current || failedRefreshes === 2) lastHeaderReading = current;
@@ -338,6 +629,9 @@
       lastHeaderReading = null;
       failedRefreshes = 0;
       clearTimeout(timer);
+      for (const machine of machines.values()) {
+        clearTimeout(machine.watchTimer); machine.op = null; machine.watchTimer = 0;
+      }
       if (open()) popover.hidePopover();
     }
   }
@@ -368,8 +662,10 @@
       positionPopover();
       syncMachines();
       renderPopover();
+      reading.scrollTop = 0;
       void refresh();
     } else {
+      for (const machine of machines.values()) machine.inventory = machine.inventoryRequest = machine.review = null;
       confirming = null;
       if (!closing) report('');
       clearTimeout(timer);
@@ -380,6 +676,66 @@
   document.addEventListener('visibilitychange', () => { void refresh(); });
 
   reading.addEventListener('click', async event => {
+    const control = event.target.closest('[data-model-review],[data-model-back],[data-model-confirm]');
+    if (control) {
+      const serverEl = control.closest('[data-model-machine]');
+      const host = serverEl && machines.get(serverEl.dataset.modelMachine);
+      if (!host || host.submitting) return;
+      const previous = host.review;
+      const nextReview = control.dataset.modelReview || null;
+      if (nextReview) {
+        for (const other of machines.values()) other.review = null;
+      }
+      host.review = nextReview;
+      if (unconfirmedOwner === host) unconfirmedOwner = null;
+      report('');
+      renderPopover();
+      if (host.review) {
+        reading.querySelector('.inventory-review')?.scrollIntoView({block:'nearest'});
+        return;
+      }
+      if (!previous || !control.hasAttribute('data-model-confirm')) return;
+      const [serverIndex, provider, urlIndex, modelId, selectedPlan] = JSON.parse(previous);
+      const token = selectedPlan.token;
+      const targetSrv = host.inventory?.inventory?.[serverIndex];
+      host.op = { provider, url_index: targetSrv?.url_index ?? urlIndex, model: modelId,
+        operation: selectedPlan.operation, label: targetSrv?.label || '',
+        idle: new Set((targetSrv?.models || []).filter(m => m.phase === 'idle').map(m => m.id)) };
+      const controlUrl = host.key ? host.url.replace(/machine-resources$/, 'model-control') : '/api/model-control';
+      host.inventoryRequest = null;
+      host.submitting = true;
+      renderPopover();
+      modelReport(host, 'Checking activity…');
+      try {
+        const response = await fetch(controlUrl, {method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({token}), signal:AbortSignal.timeout(6000)});
+        const result = await response.json().catch(() => null);
+        if (response.status !== 202) {
+          host.submitting = false;
+          const message = result?.message || (response.status === 404
+            ? 'Model control is unavailable on that computer.'
+            : response.status === 403
+              ? (result?.reason || 'Model control was denied by that computer.')
+              : response.status >= 500
+                ? 'Request unconfirmed. Check server status.'
+                : 'Model control unavailable.');
+          modelReport(host, message, true);
+          host.op = null;
+        } else {
+          if (host.op) host.op.accepted = true;
+          host.inventoryRequest = null;
+          host.pending = true;
+          scheduleWatch(host);
+          report('');
+        }
+      } catch {
+        modelReport(host, 'Request unconfirmed. Check server status.', true);
+        host.submitting = false;
+        host.op = null;
+      }
+      void refreshInventory(host);
+      return;
+    }
     const button = event.target.closest('[data-browser-id]');
     if (!button || closing) return;
     const machine = machines.get(button.closest('[data-resource-machine]').dataset.resourceMachine);

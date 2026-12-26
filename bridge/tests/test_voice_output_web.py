@@ -38,15 +38,9 @@ def test_output_changes():
       assert.equal(lost([out(''),out('')],[out('')]),true);
       assert.equal(lost([out('default','','a')],[out('default','','b')]),true);
       assert.equal(lost([ears,out('usb')],[ears]),false);
-      let devices=[out('usb')],change;
-      Object.assign(navigator.mediaDevices,{
-        enumerateDevices:async()=>devices,
-        addEventListener:(name,fn)=>{assert.equal(name,'devicechange');change=fn}
-      });
-      window.watchVoiceOutput(()=>{get('voicePlay').dataset.lost='yes'},new AbortController().signal);
-      await settle();
-      devices=[];await change();await settle();
-      assert.equal(get('voicePlay').dataset.lost,'yes');
+      const hidden=out('default','','same');
+      assert.equal(lost([hidden,out('hdmi')],[hidden]),false);
+      assert.equal(lost([out('usb')],[out('bt')]),false);
     """)
 
 
@@ -56,7 +50,7 @@ def test_call_waits_for_resume(monkeypatch):
       let devices=[{kind:'audiooutput',deviceId:'usb'}],change,suspended=false;
       Object.assign(navigator.mediaDevices,{
         enumerateDevices:async()=>devices,
-        addEventListener:(name,fn)=>{change=fn}
+        addEventListener:(name,fn)=>{assert.equal(name,'devicechange');change=fn}
       });
       AudioContext.prototype.suspend=async()=>{suspended=true};
       AudioContext.prototype.resume=async()=>{suspended=false};

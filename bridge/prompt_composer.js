@@ -85,13 +85,18 @@
       animate();
     }
     function refresh(){
-      const {label,working,sendTitle,hasFiles=false,explicit=false,pending=false,count=0,continuing=false}=getDestination();
-      const drafted=Boolean(input.value.trim())||hasFiles||continuing;
+      const {label,working,sendTitle,hasFiles=false,hasDocumentNotes=false,explicit=false,pending=false,count=0,continuing=false}=getDestination();
+      const drafted=Boolean(input.value.trim())||hasFiles||hasDocumentNotes||continuing;
       stopping=Boolean(working&&!drafted&&!explicit&&!pending);
       const placeholder=continuing?'Continue':label?`Message ${label}`:'Write a message';
       if(input.placeholder!==placeholder)input.placeholder=placeholder;
       const title=stopping?'Stop agent (Esc)':count>1?`Send to ${count} agents`:sendTitle||'Send message';
-      if(button.title!==title){button.title=title;button.setAttribute('aria-label',title);}
+      // The tooltip parks the native title in data-tip while the pointer is over Send.
+      if((button.dataset?.tip||button.title)!==title){
+        if(button.hasAttribute('aria-describedby'))root.OrreryTooltip?.hide();
+        if(button.hasAttribute('data-tip'))button.removeAttribute('data-tip');
+        button.title=title;button.setAttribute('aria-label',title);
+      }
       const disabled=pending||!stopping&&!drafted;
       if(button.disabled!==disabled)button.disabled=disabled;
       if(button.hasAttribute('data-ready')!==!disabled)button.toggleAttribute('data-ready',!disabled);

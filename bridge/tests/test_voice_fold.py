@@ -114,11 +114,7 @@ def test_voice_display_with_an_image(cockpit):
     assert js("Array.from(document.querySelectorAll('.conversation-event')).every(el=>!el.textContent.includes('[Voice'))")
 
 
-def start_voice(cockpit, *, focus_start=False, agents=("Example",)):
-    js, wait, _, _, _ = cockpit
-    open_agents_fixture(cockpit, dict.fromkeys(agents, "codex"), reader_enabled=False)
-    js("openFixtureAgent('Example');finishAgentAttach('Example',1)")
-    js("""window.AudioContext=class{
+VOICE_STUBS = """window.AudioContext=class{
   audioWorklet={addModule:async()=>{}};
   async resume(){} async close(){}
   createMediaStreamSource(){return {connect(){}}}
@@ -155,9 +151,16 @@ window.WebSocket=class extends NativeSocket{
    return ws;
  }
 };
-captureComposerTarget=()=>({session:'Example',incarnation:'fixture'});
-currentAgentNamed=()=>({name:'Example',program:'codex',provider:'local',running:true});
-""")
+"""
+
+
+def start_voice(cockpit, *, focus_start=False, agents=("Example",)):
+    js, wait, _, _, _ = cockpit
+    open_agents_fixture(cockpit, dict.fromkeys(agents, "codex"), reader_enabled=False)
+    js("openFixtureAgent('Example');finishAgentAttach('Example',1)")
+    # Keep the real composer target, including the pane used by the Reader's pin cards.
+    js(VOICE_STUBS + """sessionGroups.get('Example').incarnation='fixture';
+      currentAgentNamed('Example').provider='local';""")
     if focus_start:
         js("voiceStart.focus()")
     js("voiceStart.click()")
@@ -435,9 +438,7 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup()""")
 def test_spoken_words_refused_for_a_new_recipient_say_how_to_send(cockpit):
     js, wait, client, _, _ = cockpit
     start_voice(cockpit, agents=("Example", "Other"))
-    js("""captureComposerTarget=()=>({session:activeSession(),incarnation:'fixture'});
-      currentAgentNamed=name=>({name,program:'codex',provider:'local',running:true});
-      finishStartup();window.sends=[];sendPreparedPrompt=async records=>{sends.push(records[0].name);return [{status:'accepted'}];};
+    js("""finishStartup();window.sends=[];sendPreparedPrompt=async records=>{sends.push(records[0].name);return [{status:'accepted'}];};
       window.said=text=>{emit({generation:window.generation??0,text});};
       window.note=()=>promptVoiceRefusal.hidden?null:promptVoiceRefusalMsg.textContent;
       window.go=name=>{openFixtureAgent(name);if(activeSession()!==name)finishAgentAttach(name,name==='Example'?1:2);}""")
@@ -550,3 +551,34 @@ def test_composer_notice_strips_stack_without_overlap_and_buttons_work(cockpit):
     js("promptVoiceRefusal.hidden=true;promptSteerFallback.hidden=true;")
     gap = js("(()=>{const b=document.querySelector('.promptbar').getBoundingClientRect(),u=promptUnconfirmed.getBoundingClientRect();return Math.round(b.top-u.bottom);})()")
     assert gap == 4
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_send_and_voice_notices_fit_their_contents(cockpit, theme):
+    js, wait, client, _, _ = cockpit
+    js("OrreryColorTheme.setPreference(" + json.dumps(theme) + ")")
+    js("""promptUnconfirmedMsg.textContent='Not confirmed';
+          promptVoiceRefusalMsg.textContent='Not sent. You switched agents after speaking.';
+          promptUnconfirmed.hidden=promptVoiceRefusal.hidden=false;
+          document.fonts.ready.then(()=>true)""")
+    # A short notice uses only its contents. The two controls have 24×24 px hit areas.
+    sizes = js("""[promptUnconfirmed,promptVoiceRefusal].map(el=>{
+      const r=el.getBoundingClientRect(),row=el.parentElement.getBoundingClientRect();
+      return {left:r.left-row.left,width:r.width,available:row.width,height:r.height,
+              fill:getComputedStyle(el).backgroundImage,
+              buttons:[...el.querySelectorAll('button')].map(b=>[b.offsetWidth,b.offsetHeight])};
+    })""")
+    send, voice = sizes
+    for notice in sizes:
+        assert notice["left"] == 0 and notice["width"] < notice["available"], notice
+        assert notice["fill"] == "none"
+    assert send["height"] == voice["height"] == 28
+    assert send["buttons"] == [[24, 24], [24, 24]]
+
+    # Even a long unbroken recipient can wrap without covering the composer.
+    client.call("Emulation.setDeviceMetricsOverride", width=320, height=844, deviceScaleFactor=1, mobile=False)
+    wait("innerWidth===320")
+    js("promptVoiceRefusalMsg.textContent='Not sent. The recipient changed to '+'Fixture'.repeat(12)+'.'")
+    assert js("""promptVoiceRefusal.offsetHeight>promptUnconfirmed.offsetHeight &&
+      promptVoiceRefusal.scrollWidth<=promptVoiceRefusal.clientWidth &&
+      promptVoiceRefusal.getBoundingClientRect().bottom<=document.querySelector('.promptbar').getBoundingClientRect().top""")

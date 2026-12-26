@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from selecting import PRESS, RELEASE, add_quote
 from test_conversation_review_regressions import cockpit
 from test_conversation_reply import PASSAGE, ready, stage as stage_reference
 
@@ -163,3 +164,28 @@ def test_two_pending_sends_with_a_shared_reply_prefix_are_not_consumed(cockpit):
     sent = _two_quoted_sends(js, wait, client, 'Release alpha', 'Release beta')
     _publish_truncated_quote(js, wait, sent, 'Release ', 'Release alpha')
     assert js("reader.querySelectorAll('.conversation-submission').length") == 2
+
+
+@pytest.mark.parametrize('reply_prefix', ['', 'A'])
+def test_long_quote_cannot_supply_the_truncated_reply_length_floor(cockpit, reply_prefix):
+    from test_conversation_inline_images import message, prepare
+
+    passage = 'Long recorded passage. ' * 24
+    js, wait, client = prepare(cockpit, [message('quote', passage)])
+    js(PRESS + """window.reader=document.querySelector('.conversation-panel:not([hidden])');
+      window.clock=Date.now();Date.now=()=>clock;
+      window.receipts=[];document.addEventListener('oc:prompt-submitted',e=>receipts.push(e.detail));
+      window.oldRecord={id:'old',kind:'text',role:'user',text:'Generated prior user',
+        ts:new Date(clock-10000).toISOString()};
+      const range=document.createRange();range.selectNodeContents(
+        document.querySelector('[data-event-id=quote] .conversation-text'));
+      getSelection().removeAllRanges();getSelection().addRange(range);
+      """ + RELEASE)
+    add_quote(js, wait)
+    wait("!document.querySelector('.conversation-reply-reference').hidden")
+    js("promptInput.value='Approve release';sendPrompt()")
+    wait("receipts.length===1")
+    sent = js("packets.find(p=>p.type==='submit-prompt').data")
+    assert len(sent.rsplit('Approve release',1)[0].strip()) >= 256
+    _publish_truncated_quote(js, wait, sent, reply_prefix, 'Approve release')
+    assert js("reader.querySelectorAll('.conversation-submission').length") == 1

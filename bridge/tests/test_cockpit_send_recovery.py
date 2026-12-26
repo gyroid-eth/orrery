@@ -90,7 +90,7 @@ def test_quote_follows_same_pane_after_reattach_but_not_another_binding():
     run_node("const window={};\n" + (BRIDGE / 'conversation_reply.js').read_text() + r"""
     const none=()=>{};
     function node(){return {hidden:false,textContent:'',value:'',classList:{add:none,remove:none},
-      style:{setProperty:none,removeProperty:none},append:none,prepend:none,addEventListener:none,
+      style:{setProperty:none,removeProperty:none},append:none,prepend:none,replaceChildren:none,cloneNode:node,addEventListener:none,
       setAttribute:none,removeAttribute:none,closest(){return this;},
       getBoundingClientRect:()=>({height:10}),focus:none,setSelectionRange:none};}
     const document={createElement:node};
@@ -124,7 +124,7 @@ def test_quote_follows_same_pane_after_reattach_but_not_another_binding():
 
 
 def test_explicit_quote_checks_the_recipient_instead_of_the_focused_pane():
-    run_node(functions('addresseesFor', 'sendPrompt') + r"""
+    run_node(functions('addresseesFor', 'withReference', 'sendPrompt') + r"""
     let addressedSend=null;const localTabKeyOf=party=>party.name;
     const heldPrompt=null;
     const none=()=>{}, promptBusy=false,unconfirmedSend=null,selectedSteerTarget=null,promptInput={value:'Draft'};
@@ -187,7 +187,7 @@ def test_attachment_loss_retries_queue_only(steer):
 
 
 def test_remote_steer_only_queues_after_matching_pre_paste_refusal():
-    run_node(functions('remoteQueueRequest', 'relayRemotePrompt',
+    run_node(functions('remoteQueueRequest', 'withReference', 'relayRemotePrompt',
                        constants=('NATIVE_QUEUE_PROGRAMS','queuedAfterSteer')) + r"""
     const trackPrompt=()=>({cancel(){}}),remoteRelayErrorMessage=code=>code,showToast=()=>{};
     const session={mode:'mobile_input',epoch:'e',choice:'c',revision:'r'};
@@ -219,7 +219,7 @@ def test_remote_steer_only_queues_after_matching_pre_paste_refusal():
 ])
 def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
     """HTTP 200 is not enough: only the receiver's accepted state is a send."""
-    run_node(functions('nativeQueueText', 'remoteQueueRequest', 'relayRemotePrompt', 'sendRemoteTabPrompt',
+    run_node(functions('nativeQueueText', 'remoteQueueRequest', 'withReference', 'relayRemotePrompt', 'sendRemoteTabPrompt',
                        constants=('NATIVE_QUEUE_PROGRAMS',)) + f"""
     const status={status},state={json.dumps(state)};
     """ + r"""
@@ -274,7 +274,7 @@ def test_remote_send_keeps_the_draft_unless_the_peer_accepted_it(status, state):
 
 
 def test_remote_attachment_terminates_claude_file_completion():
-    run_node(functions('relayRemotePrompt') + r"""
+    run_node(functions('withReference', 'relayRemotePrompt') + r"""
     const image='/workspace/.orrery-input-images/a.png',file='./.orrery-input-files/b.txt';
     const uploadRemoteAttachments=async(tab,entries)=>entries;
     const remoteTextRefusal=()=>'',trackPrompt=()=>({publish(){},cancel(){}});
@@ -302,7 +302,7 @@ def test_remote_attachment_terminates_claude_file_completion():
 
 
 def test_remote_send_freezes_the_reference_before_terminal_lookup():
-    run_node(functions('sendRemoteTabPrompt', 'sendLivePrompt', 'relayRemoteBatch',
+    run_node(functions('sendRemoteTabPrompt', 'withReference', 'sendLivePrompt', 'relayRemoteBatch',
                        'relayRemotePrompt', 'finishLiveSend', constants=('NATIVE_QUEUE_PROGRAMS',)) + r"""
     const none=()=>{},tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{}};
     const activeRemoteSession=tab.key,remoteTabForParty=()=>tab,programForRecord=()=>'codex';
@@ -365,7 +365,7 @@ def test_remote_interrupt_uses_the_peer_outcome(status, state, notice):
 
 @pytest.mark.parametrize('remote_state', ['disconnected', 'unknown', 'refused', 'drafted'])
 def test_live_send_keeps_unconfirmed_remote_draft_and_delivers_to_local_agent(remote_state):
-    run_node(functions('nativeQueueText', 'remoteQueueRequest', 'sendLivePrompt', 'finishLiveSend',
+    run_node(functions('nativeQueueText', 'remoteQueueRequest', 'withReference', 'sendLivePrompt', 'finishLiveSend',
                        'relayRemoteBatch', 'relayRemotePrompt', constants=('NATIVE_QUEUE_PROGRAMS',))
              + f"\nconst remoteState={json.dumps(remote_state)};\n" + r"""
     const none=()=>{}, tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{name:'Alpha'}};
@@ -536,7 +536,7 @@ def test_remote_tab_reference_guard_runs_before_the_remote_send(bypass_guard):
 
 @pytest.mark.parametrize('bypass_guard', [False, True], ids=['message', 'document-bypass'])
 def test_remote_only_live_send_reference_guard_runs_before_preflight(bypass_guard):
-    run_node(functions('sendLivePrompt') + f"\nconst bypassGuard={json.dumps(bypass_guard)};\n" + r"""
+    run_node(functions('withReference', 'sendLivePrompt') + f"\nconst bypassGuard={json.dumps(bypass_guard)};\n" + r"""
     const none=()=>{};
     const party={name:'Alpha',isLocal:false,party_key:'v1:inst-b:3'};
     const tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',
@@ -566,7 +566,7 @@ def test_remote_only_live_send_reference_guard_runs_before_preflight(bypass_guar
 
 @pytest.mark.parametrize('draft', ['Same text', ''])
 def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch(draft):
-    run_node(functions('markUnconfirmedSend', 'addresseesFor', 'sendPrompt') + f"\nconst draft={json.dumps(draft)};\n" + r"""
+    run_node(functions('markUnconfirmedSend', 'addresseesFor', 'withReference', 'sendPrompt') + f"\nconst draft={json.dumps(draft)};\n" + r"""
     let addressedSend=null;const localTabKeyOf=party=>party.name;
     const heldPrompt=null;
     const none=()=>{};
@@ -578,7 +578,7 @@ def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch(draft):
     const activeSession=()=>'Alpha@host-b',modelSwitch={holds:()=>false};
     globalThis.OrreryPeerFixture={isLiveMode:()=>false};
     let unconfirmedSend=null;
-    const promptUnconfirmed={hidden:true,setAttribute:none},promptUnconfirmedMsg={},readerReply=null;
+    const promptUnconfirmed={hidden:true,setAttribute:none},promptUnconfirmedMsg={},promptUnconfirmedAgain={},readerReply=null;
     const reportPromptOutcome=none;
     const toasts=[];
     const showToast=(message,error)=>{toasts.push([message,error]);};
@@ -600,8 +600,8 @@ def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch(draft):
 
 
 @pytest.mark.parametrize('is_document', [True, False], ids=['document', 'message'])
-def test_mixed_send_checks_all_recipients_for_document_quotes(is_document):
-    run_node(functions('addresseesFor', 'sendPrompt') + f"\nconst isDocument={json.dumps(is_document)};\n" + r"""
+def test_mixed_send_checks_all_recipients_for_quotes(is_document):
+    run_node(functions('addresseesFor', 'withReference', 'sendPrompt') + f"\nconst isDocument={json.dumps(is_document)};\n" + r"""
     let addressedSend=null;const localTabKeyOf=party=>party.name;
     const heldPrompt=null;
     const none=()=>{},local={name:'Alpha',isLocal:true};
@@ -634,7 +634,7 @@ def test_mixed_send_checks_all_recipients_for_document_quotes(is_document):
 
 
 def test_live_send_with_local_records_skips_the_remote_reference_recheck():
-    run_node(functions('sendLivePrompt') + r"""
+    run_node(functions('withReference', 'sendLivePrompt') + r"""
     const none=()=>{};
     const partyA={name:'Alpha',isLocal:false},partyB={name:'Beta',isLocal:false};
     const tabA={key:'Alpha@host-b',name:'Alpha',machine:'host-b',
@@ -667,7 +667,7 @@ def test_live_send_with_local_records_skips_the_remote_reference_recheck():
 
 
 def test_live_send_to_multiple_remote_agents_checks_the_selected_reference_conversation():
-    run_node(functions('sendLivePrompt') + r"""
+    run_node(functions('withReference', 'sendLivePrompt') + r"""
     const none=()=>{};
     const partyA={name:'Alpha',isLocal:false},partyB={name:'Beta',isLocal:false};
     const tabA={key:'Alpha@host-b',name:'Alpha',machine:'host-b',

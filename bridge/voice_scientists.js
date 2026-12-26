@@ -2,8 +2,24 @@
    Sound comes from this machine over HTTP. Nothing here opens the microphone. */
 (() => {
   'use strict';
+  // Both the settings page and the reading bar use the same portrait buttons.
+  globalThis.OrreryVoiceFaces = (faces, names, portrait, select) => {
+    for (const name of names) {
+      const button = document.createElement('button'), image = new Image(34, 34), label = document.createElement('span');
+      button.type = 'button';
+      button.dataset.name = name;
+      image.loading = 'lazy';
+      image.alt = '';
+      image.src = portrait(name);
+      label.textContent = name;
+      button.append(image, label);
+      button.onclick = () => select(name);
+      faces.append(button);
+    }
+  };
   const el = id => document.getElementById('scientist' + id);
   const row = el('Row'), toggle = el('Voices'), help = el('Help'), body = el('Body');
+  if (!row) return;
   const faces = el('Faces'), now = el('Now'), using = el('Using'), give = el('Give'), play = el('Play');
   const status = el('Status'), languages = el('Languages');
   const voices = globalThis.OrreryVoices;
@@ -174,23 +190,12 @@
   };
   play.onclick = () => { if (play.hasAttribute('data-playing')) stop(); else void sample(chosen); };
 
-  for (const name of voices.names) {
-    const button = document.createElement('button'), image = new Image(34, 34), label = document.createElement('span');
-    button.type = 'button';
-    button.dataset.name = name;
-    image.loading = 'lazy';
-    image.alt = '';
-    image.src = face(name);
-    label.textContent = name;
-    button.append(image, label);
-    button.onclick = () => {
-      chosen = name;
-      status.textContent = '';
-      show();
-      if (has(name)) void sample(name); else stop();
-    };
-    faces.append(button);
-  }
+  globalThis.OrreryVoiceFaces(faces, voices.names, face, name => {
+    chosen = name;
+    status.textContent = '';
+    show();
+    if (has(name)) void sample(name); else stop();
+  });
   document.getElementById('settingsPopover').addEventListener('toggle', event => {
     if (event.newState === 'open') void refresh(); else stop();
   });

@@ -829,7 +829,7 @@ def test_remote_hover_card_matches_between_lineage_and_telemetry():
             time.sleep(0.05)
         pytest.fail(expression)
 
-    def hover(scope, name, enabled=True):
+    def hover(scope, name, enabled=True, stationary=False):
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=8, y=8)
         wait("agentDetail.hidden")
         node = json.dumps(f'{scope} .mini-agent[data-agent="{name}"]')
@@ -839,6 +839,14 @@ def test_remote_hover_card_matches_between_lineage_and_telemetry():
           const x = r && (r.left + r.right)/2, y = r && (r.top + r.bottom)/2;
           return r?.width && node.contains(document.elementFromPoint(x,y)) && {{x,y}};
         }})()""")
+        if stationary:
+            cdp.eval(f"document.querySelector({node}).style.translate='0 -2000px'")
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", **point)
+            cdp.eval(f"document.querySelector({node}).style.translate=''")
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", **point)
+            wait(f"document.querySelector({node}).matches(':hover')")
+            assert cdp.eval("agentDetail.hidden"), scope
+            point["x"] += 1
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", **point)
         if not enabled:
             time.sleep(0.2)
@@ -864,13 +872,16 @@ def test_remote_hover_card_matches_between_lineage_and_telemetry():
         })()""")
         local = hover("#orrery", "HorizonPlannerAlpha")
         cdp.eval("OC.setMiniView('telemetry')")
-        reference = hover("#orrery", remote)
+        reference = hover("#orrery", remote, stationary=True)
+        # The stub has no physics paint step, so both nodes share a centre.
+        cdp.eval(f"""document.querySelector('#orrery .mini-agent[data-agent="{remote}"]').style.translate='0 -2000px'""")
+        hover("#orrery", "HorizonPlannerAlpha", stationary=True)
         cdp.eval("OC.setMiniView('orrery')")
         assert hover("#orrery", remote) == reference
         assert cdp.eval("document.dispatchEvent(new Event('oc:agent-action')); !agentDetail.hidden")
         assert hover("#orrery", "HorizonPlannerAlpha") == local
         cdp.eval("OrreryRail.openPlanetarium()")
-        assert hover("#planetariumOverlay", remote) == reference
+        assert hover("#planetariumOverlay", remote, stationary=True) == reference
         cdp.eval("document.getElementById('hoverCardToggle').click()")
         hover("#planetariumOverlay", remote, enabled=False)
         cdp.eval("OrreryRail.closePlanetarium()")

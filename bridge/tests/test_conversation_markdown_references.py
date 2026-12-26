@@ -279,3 +279,21 @@ def test_history_endpoint_decorates_mail_and_preview_accepts_only_ids(tmp_path, 
             await runner.cleanup()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('mobile', [False, True])
+@pytest.mark.parametrize('vault', [False, True])
+def test_standalone_image_note_keeps_only_its_recorded_absolute_path(tmp_path, mobile, vault):
+    workspace = tmp_path.resolve()
+    if vault:
+        (workspace / '.obsidian').mkdir()
+    path = picture(workspace / 'chart.png')
+    alias = workspace / 'alias.png'
+    alias.symlink_to(path)
+    bound = codex_history(workspace, codex_message(f'Plot:\n{path}\n\n{alias}\n'))
+    store = ReferenceStore()
+    event, = history_with_images(bound, store)
+    direct, linked = event['markdown_images']
+    assert 'document_path' not in store.read(direct['id'], bound, mobile=mobile, thumbnail=True)
+    assert 'document_path' not in store.read(linked['id'], bound, mobile=mobile)
+    assert store.read(direct['id'], bound, mobile=mobile)['document_path'] == str(path)

@@ -90,7 +90,7 @@ const start = 1700000000000;
 let now = start, timerId = 0;
 const timers = new Map();
 const context = vm.createContext({
-  assert, root, window: root, document, scroll, pendingEl, source: {}, AbortController,
+  assert, root, window: root, document, scroll, pendingEl, source: {}, AbortController, TextEncoder,
   CustomEvent: class { constructor(type, {detail}) { this.type = type; this.detail = detail; } },
   promptEvents, screen: {classList: {add: noop, remove: noop}}, queueMicrotask: noop,
   listen(target, type, handler) { assert.equal(target, document); promptEvents.set(type, handler); },
@@ -118,7 +118,7 @@ const context = vm.createContext({
   WAIT_SECONDS: 25, MAX_WAITING: 4, MAX_EVENTS: 500, MAX_BYTES: 100000,
   OLDER_READS: 3, OLDER_LIMIT: 100, OLDER_EVENTS: 300,
   readerId: 'fixture', agent: 'Fixture', pollMs: 4000, liveKey: 'live',
-  preview: null, renderEvent: null,
+  preview: null, documentOwner: null, checkDocument: noop, renderEvent: null,
   endOp: noop, opsActive: () => false, paintStatus: noop, getContext: noop,
   nearBottom: () => true, anchor: () => null, restoreAnchor: noop,
   readingPosition: () => null, storedReading: () => null,
@@ -145,11 +145,13 @@ vm.runInContext(
   'let submissions = [], submissionTimer = 0, flashTimer = 0, coalescingRecord = null, retainedBytes = 0;\n' +
   'let contextKey = ""; const fingerprint = root.OrreryConversationSource.bindingIdentity;\n' +
   'let generation = 1, before = null, after = null, invalidCursor = null, readSequence = 0;\n' +
+  'let leaveRecord = null, finder = null, detached = false, landing = null;\n' +
   'let paused = false, busy = false, controller, holding, automaticOpening, sessionReloadAttempted;\n' +
   'let lastReplyPoll = null, last = {}, hasOlder = false, limited = false, readError, newCount = 0;\n' +
   'let lastUserScrollAt = 0, pendingPosition = null, carried = false;\nconst leaving = () => false;\n' +
   'let liveSample = null, seenLiveText = "", liveRow = null, tableMutating, followPending, pendingAction;\n' +
   'const sending = new Map(), matchedSubmissions = new Set(), observedIds = new Set(), observed = observedIds;\n' +
+  section('function sentNotes(', 'function carryCrops(') +
   section('    const normalizePrompt=', '    const activityEl=') +
   section('    function referenceContent(', '    function viewport(') +
   section('    async function readOlder(', '    function context(') +

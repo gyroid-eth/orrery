@@ -49,7 +49,7 @@
       reader.readAsDataURL(file);
     });
   }
-  function mount({host,clip,picker,list,onChange,onError,mayEdit}){
+  function mount({host,clip,picker,list,onChange,onError,mayEdit,covered=()=>false,revokeOnRemove=true}){
     let entries=[],dragDepth=0,pending=false,clearGen=0,pickerGen=null;
     const node=(tag,cls)=>{
       const el=document.createElement(tag);el.className=cls;return el;
@@ -64,6 +64,21 @@
     function drop(sent){
       for(const entry of sent)if(entry.preview)URL.revokeObjectURL(entry.preview);
       entries=entries.filter(entry=>!sent.includes(entry));paint();
+    }
+    // Load caller-owned entries without revoking their preview URLs.
+    function load(saved){
+      clearGen+=1;
+      pending=false;
+      entries=Array.isArray(saved)?saved.slice():[];
+      paint();
+    }
+    // Hand ownership of current entries to the caller without revoking URLs.
+    function take(){
+      clearGen+=1;
+      pending=false;
+      const picked=entries.slice();
+      entries=[];paint();
+      return picked;
     }
     function paint(){
       list.hidden=!entries.length;
@@ -88,7 +103,7 @@
         remove.onclick=()=>{
           if(!mayEdit())return;
           entries=entries.filter(value=>value!==entry);
-          if(entry.preview)URL.revokeObjectURL(entry.preview);
+          if(revokeOnRemove&&entry.preview)URL.revokeObjectURL(entry.preview);
           paint();clip.focus({preventScroll:true});
         };
         item.append(icon,label,remove);
@@ -134,8 +149,10 @@
       if(errors.length)onError(errors.join(' '));
       paint();
     }
+    // A covered draft can finish a prior paste or file choice, but cannot start another.
+    const mayStart=()=>!covered()&&mayEdit();
     clip.onclick=()=>{
-      if(mayEdit()&&!pending){pickerGen=clearGen;picker.click();}
+      if(mayStart()&&!pending){pickerGen=clearGen;picker.click();}
     };
     picker.addEventListener('cancel',()=>{pickerGen=null;});
     picker.onchange=()=>{
@@ -148,11 +165,11 @@
     host.addEventListener('dragenter',event=>{
       if(!dropping(event))return;
       event.preventDefault();dragDepth++;
-      host.toggleAttribute('data-dragging',mayEdit());
+      host.toggleAttribute('data-dragging',mayStart());
     });
     host.addEventListener('dragover',event=>{
       if(!dropping(event))return;
-      event.preventDefault();event.dataTransfer.dropEffect=mayEdit()?'copy':'none';
+      event.preventDefault();event.dataTransfer.dropEffect=mayStart()?'copy':'none';
     });
     host.addEventListener('dragleave',event=>{
       if(!dropping(event))return;
@@ -162,10 +179,10 @@
     host.addEventListener('drop',event=>{
       if(!dropping(event))return;
       event.preventDefault();dragDepth=0;host.removeAttribute('data-dragging');
-      add(event.dataTransfer.files);
+      if(!covered())add(event.dataTransfer.files);
     });
     async function paste(read){
-      if(pending||!mayEdit())return;
+      if(pending||!mayStart())return;
       const gen=clearGen;
       pending=true;onChange();
       try{
@@ -189,15 +206,17 @@
         if(gen===clearGen){pending=false;onChange();}
       }
     }
-    return {add,addPaths,clear,drop,paste,get choosing(){return pickerGen!==null;},get pending(){return pending;},get entries(){return entries.slice();}};
+    return {add:files=>{if(!covered())add(files);},addPaths:paths=>{if(!covered())addPaths(paths);},
+      clear,drop,load,take,paste,get choosing(){return pickerGen!==null;},get pending(){return pending;},get entries(){return entries.slice();}};
   }
-  async function upload(target,entries){
+  async function upload(target,entries,beforeSave=()=>{}){
     const paths=[];
     for(const entry of entries){
       const label=entry.name.slice(0,256);
       const body=entry.path?{...target,kind:'path',sourcePath:entry.path,label}:
         {...target,kind:entry.kind,data:await dataFor(entry.file),label};
       if(!entry.path&&entry.kind==='file')body.format=entry.extension;
+      beforeSave();
       const response=await fetch('/telemetry/prompt-attachment',{
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
       });

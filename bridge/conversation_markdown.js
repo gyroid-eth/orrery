@@ -160,7 +160,23 @@
     const node=el('span');node.dataset.pathCandidate=path;node.textContent=label??path;
     if(label!==undefined)node.dataset.pathLabel='true';return node;
   }
-  function renderText(text,host){
+  // A path probe may unwrap a candidate or render its remaining text later.
+  // Keep each original text node identifiable for live Demo mode changes.
+  function userText(text,user){
+    let run,start=0;
+    if(!user||(root.OrreryDemo??root.OrreryDemoBootstrap)?.on)return document.createTextNode(text);
+    for(const match of text.matchAll(/[!-~]{6,}/g)){
+      if(!/[\/\\]|[a-z0-9_]{24}/i.test(match[0]))continue;
+      run??=el('span','conversation-wrap');
+      const token=el('span','conversation-token');token.textContent=match[0];
+      run.append(text.slice(start,match.index),el('wbr'),token);
+      start=match.index+match[0].length;
+    }
+    if(!run)return document.createTextNode(text);
+    run.append(text.slice(start));
+    return run;
+  }
+  function renderText(text,host,user=false){
     const start=/https?:\/\/|:\/\/|~\/|\//gi;let match,from=0,uriEnd=0;
     while((match=start.exec(text))){
       const begin=match.index;
@@ -169,10 +185,15 @@
       const url=bareUrl(text,begin)||barePath(text,begin);if(!url)continue;
       const {end,last,href,path}=url;start.lastIndex=end;
       if(!href&&!path)continue;
-      if(begin>from)host.appendChild(document.createTextNode(text.slice(from,begin)));
-      const node=path?pathNode(path):anchor(href);node.textContent=text.slice(begin,last);host.appendChild(node);from=last;
+      if(begin>from)host.appendChild(userText(text.slice(from,begin),user));
+      const node=path?pathNode(path):anchor(href);
+      if(path&&user){
+        node.dataset.userPath='';
+        node.replaceChildren(userText(path,true));
+      }else node.textContent=text.slice(begin,last);
+      host.appendChild(node);from=last;
     }
-    if(from<text.length)host.appendChild(document.createTextNode(text.slice(from)));
+    if(from<text.length)host.appendChild(userText(text.slice(from),user));
     return host;
   }
   function observePaths(host,source){
@@ -185,7 +206,7 @@
         // Written on another computer: still plain text, with this computer's copy one step away.
         const note=el('span','vault-note-text'),rest=document.createDocumentFragment();
         note.tabIndex=0;note.dataset.demoPath='';note.textContent=result.shown;
-        renderText(text.slice(result.shown.length),rest);node.replaceWith(note,rest);
+        renderText(text.slice(result.shown.length),rest,node.dataset.userPath!==undefined);node.replaceWith(note,rest);
         root.OrreryVaultNotes?.mark(note,result.note,{inline:true});return;
       }
       if(!result||typeof result.shown!=='string'||!text.startsWith(result.shown)||!result.path?.startsWith('/')||
@@ -198,7 +219,7 @@
       if(label){if(node.hasAttribute('data-demo-path'))link.dataset.demoPath='';link.append(...node.childNodes);}
       else{link.dataset.demoPath='';link.textContent=result.shown;}
       const remainder=document.createDocumentFragment();
-      renderText(label?'':text.slice(result.shown.length),remainder);
+      renderText(label?'':text.slice(result.shown.length),remainder,node.dataset.userPath!==undefined);
       node.replaceWith(link,remainder);
       root.OrreryVaultNotes?.mark(link,result.path,{inline:true});
     }

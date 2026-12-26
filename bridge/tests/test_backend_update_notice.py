@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from test_conversation_pdf_edit import EDITOR, pdf_edit  # noqa: F401
 from test_prompt_composer import cockpit, terminal  # noqa: F401
 
 
@@ -34,7 +35,7 @@ const current={state:'current',boot:'2-8',running_commit:commit,installed_commit
 const rolledBack={...current,running_commit:stale.running_commit,installed_commit:stale.running_commit};
 let phase='checkout', status=stale, reloads=0, hide;
 const context={
-  document:{getElementById:()=>notice,addEventListener(){},dispatchEvent(event){reloadEvents.push(event.type);}},
+  document:{getElementById:()=>notice,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},dispatchEvent(event){reloadEvents.push(event.type);}},
   Event,location:{reload(){reloads++;}},
   saveBackendTabs(){reloadEvents.push('save tabs');},
   sessionStorage:{getItem:key=>store.get(key)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
@@ -59,12 +60,16 @@ const context={
   await context.checkBackendUpdate();
   assert.equal(restartCalls.length,0);
   context.promptBusy=false;
+  context.pendingAgentExits.set('session',true);
+  await context.checkBackendUpdate();
+  assert.equal(restartCalls.length,0);
+  context.pendingAgentExits.clear();
   await context.checkBackendUpdate();
   assert.equal(notice.dataset.state,'waiting');
   assert.match(text.textContent,/checkout/);
   phase='failed';
   await context.checkBackendUpdate();
-  assert.deepEqual(restartCalls.at(-1).waited,['send','checkout','batch send']);
+  assert.deepEqual(restartCalls.at(-1).waited,['send','exit','checkout','batch send']);
   assert.equal(notice.dataset.state,'failed');
   assert.equal(text.title,'The updated backend did not become ready.');
   assert.equal(button.hidden,false);
@@ -289,6 +294,19 @@ eval(slice('const backendTabStateKey=', 'function reloadCockpit()')+
     assert result.returncode == 0, result.stderr
 
 
+def wait_for_reload(js):
+    """A check can meet the page being replaced; the browser then answers with an error, not a value."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            if js("window.samePage===undefined&&document.readyState==='complete'"):
+                return
+        except RuntimeError as error:
+            assert 'navigated' in str(error), error
+        time.sleep(.03)
+    raise AssertionError('the page did not reload')
+
+
 @pytest.mark.parametrize('kept, words', [
     ("promptFiles.add([new File(['a,b'],'result.csv',{type:'text/csv'})])", 'attachment'),
     ("""readerReply.add({agent:'ReviewFixture',role:'user',eventId:'old',
@@ -308,10 +326,47 @@ def test_an_attachment_or_quote_holds_the_reload_until_it_is_gone(cockpit, kept,
         shot = client.call('Page.captureScreenshot', format='png')
         Path(shots, f'reload-held-{words}.png').write_bytes(base64.b64decode(shot['data']))
     js("promptFiles.clear();readerReply.clear();noteBackendBoot('boot-2')")
-    wait('window.samePage===undefined')
+    wait_for_reload(js)
+
+
+def test_a_pdf_note_being_written_holds_the_reload_until_it_is_gone(pdf_edit):
+    js, wait, _, drag, _ = pdf_edit
+    comment = f"{EDITOR}.querySelector('textarea')"
+    drag(1, (800, 1300), (4700, 1300))
+    wait(f"!{EDITOR}.hidden")
+    js(f"{comment}.value='Half written'")
+    js("window.samePage=true;noteBackendBoot('boot-1');noteBackendBoot('boot-2');noteBackendBoot('boot-2')")
+    time.sleep(.3)
+    assert js('window.samePage===true')
+    assert js(f"{comment}.value") == 'Half written'
+    assert js("[backendUpdate.hidden,backendUpdate.dataset.state,backendUpdateText.textContent]") == [
+        False, 'waiting', 'Cockpit updated · reloads after you send or remove the PDF note']
+    js(f"{EDITOR}.querySelector('.conversation-pdf-region-cancel-note').click();noteBackendBoot('boot-2')")
+    wait_for_reload(js)
+
+
+def test_a_pdf_note_put_away_with_its_pdf_holds_the_reload_too(pdf_edit):
+    js, wait, _, drag, _ = pdf_edit
+    drag(1, (800, 1300), (4700, 1300))
+    wait(f"!{EDITOR}.hidden")
+    js(f"{EDITOR}.querySelector('textarea').value='Half written'")
+    js("document.querySelector('.conversation-preview-close').click();"
+       "window.samePage=true;noteBackendBoot('boot-1');noteBackendBoot('boot-2');noteBackendBoot('boot-2')")
+    time.sleep(.3)
+    assert js("[window.samePage,backendUpdate.dataset.state,backendUpdateText.textContent]") == [
+        True, 'waiting', 'Cockpit updated · reloads after you send or remove the PDF note in paper.pdf']
+    # A long name is cut short; it does not make the page wider than the window.
+    js("showBackendUpdate('waiting','paper-'.repeat(200))")
+    assert js('document.documentElement.scrollWidth<=innerWidth')
+    # Opening that PDF again brings the note back; cancelling it lets the page reload.
+    js("document.querySelector('.conversation-files .conversation-file').click()")
+    wait("document.querySelector('.conversation-pdf-region-editor')?.hidden===false")
+    assert js(f"{EDITOR}.querySelector('textarea').value") == 'Half written'
+    js(f"{EDITOR}.querySelector('.conversation-pdf-region-cancel-note').click();noteBackendBoot('boot-2')")
+    wait_for_reload(js)
 
 
 def test_a_text_draft_alone_reloads_at_once(cockpit):
-    js, wait, _ = terminal(cockpit)
+    js, *_ = terminal(cockpit)
     js("window.samePage=true;promptInput.value='Text only';saveDraft();noteBackendBoot('boot-1');noteBackendBoot('boot-2')")
-    wait('window.samePage===undefined')
+    wait_for_reload(js)

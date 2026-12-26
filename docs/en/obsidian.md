@@ -51,7 +51,8 @@ Click a file chip attached to a Reader reply (notes an agent edited, referenced,
 ### Embeds and quoting back to the agent
 
 - **Media and PDF embeds**: `![[image.png]]`, `![[image.png|400]]`, `![[image.png|400x300]]`, `![[clip.mp4]]`, `![[paper.pdf#page=2]]`, and `![](...)` embed local images (PNG / JPEG / GIF / WebP), videos (MP4 / MOV / WebM), and PDFs from your vault inline. Reader also honors `attachmentFolderPath` from `.obsidian/app.json`, and loads remote `http(s)` images
-- **Quote selection into a reply**: Select any passage in an open note to show `Quote` (Reply with quote) and send that excerpt—with its file path and nearest heading—directly in your reply to the agent
+- **Quote selection into a reply**: Finish selecting any passage in an open note and a one-line comment box opens just above it. The excerpt goes into your reply to the agent with its file path and nearest heading (the phone Reader shows a `Quote` button instead)
+- **Add notes**: The edit button in the heading puts the note beside the conversation, as for a PDF. The agent list and the diagram step aside until you press it again. Add as many comments as you like and send them together; the note stays open after sending. When the agent has changed the note, the new text is shown without opening it again, and what changed stays yellow until you click the note. Comments you have not sent move with their words. When a place is no longer certain, the comment is kept and nothing is sent until you select the place again or remove it
 
 ### Same experience in Phone Reader
 

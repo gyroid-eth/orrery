@@ -9,7 +9,7 @@ ORRERY の Android アプリは、[スマホの画面](mobile.md)をそのまま
 - 返事が要る時に、通知が届きます。
 - 新しい版が出ると、1 度だけ知らせます。自動では入れません。
 
-必要な物は、Android 12 以上のスマホと、[Phone access をオン](mobile.md#cockpitのsettingsからオンにする)にしたパソコンです。通知には Google Play 開発者サービスも要ります。
+必要な物は、Android 12 以上のスマホと、[Phone access をオン](mobile.md#cockpitのsettingsからオンにする)にしたパソコンです。いつも電源が入っていて眠らないパソコンを選びます。通知には Google Play 開発者サービスも要ります。
 
 ## 入れる
 
@@ -55,6 +55,7 @@ ORRERY の Android アプリは、[スマホの画面](mobile.md)をそのまま
 1. 上の手順でこのアプリを入れて、つなぎます。試作のアプリと並べて使えます。
 2. Chrome で通知をオンにしていた時は、Chrome で会話のベルを開き、**Disable on this phone** を押します。そのままだと同じ通知が 2 つ届きます。
 3. 声の会話と通知を 1 度ずつ確かめてから、「ORRERY 試作」を消します。icon「ORRERY 記録」も一緒に消えます。
+4. 前に Chrome で「ホーム画面に追加」や「アプリをインストール」をした ORRERY は、残っていると icon が 2 つ並び、通知も 2 つ届く事があります。長く押して **Another computer** が出る方が、このアプリです。出ない方を消します。
 
 ## スマホに残る物
 
