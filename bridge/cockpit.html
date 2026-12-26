@@ -10758,6 +10758,10 @@ document.addEventListener('mousemove',event=>{
   const row=waitingDetailRow;waitingDetailRow=null;
   if(row?.contains(event.target))showAgentDetail(row);
 },true);
+document.addEventListener('mouseleave',()=>{
+  // Returning to the window at the same coordinates is a new hover.
+  detailMouseX=detailMouseY=undefined;waitingDetailRow=null;
+});
 function enterRosterDetail(event){
   const row=event.currentTarget;
   if(event.clientX===detailMouseX&&event.clientY===detailMouseY)waitingDetailRow=detailAnchor===row?null:row;

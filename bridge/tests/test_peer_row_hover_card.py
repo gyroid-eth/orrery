@@ -1077,3 +1077,18 @@ def test_row_under_stationary_mouse_waits_for_motion(local_rows):
     for kind in ("keyDown", "keyUp"):
         cdp.call("Input.dispatchKeyEvent", type=kind, key="Tab", code="Tab", windowsVirtualKeyCode=9)
     assert cdp.eval("document.activeElement===nextRow && detailAnchor===nextRow && !agentDetail.hidden")
+
+
+def test_return_to_same_row_coordinates_after_leaving_window(local_rows):
+    cdp = local_rows
+    point = cdp.eval("""(() => {
+      const r=rosterEl.querySelector('.agent[data-agent]').getBoundingClientRect();
+      return {x:Math.round(r.left+70),y:Math.round(r.top+18)};
+    })()""")
+    cdp.call("Input.dispatchMouseEvent", type="mouseMoved", **point)
+    assert cdp.eval("!agentDetail.hidden")
+    cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=-20, y=point["y"])
+    time.sleep(0.5)
+    assert cdp.eval("agentDetail.hidden")
+    cdp.call("Input.dispatchMouseEvent", type="mouseMoved", **point)
+    assert cdp.eval("!agentDetail.hidden")
