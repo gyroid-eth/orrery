@@ -550,3 +550,34 @@ def test_composer_notice_strips_stack_without_overlap_and_buttons_work(cockpit):
     js("promptVoiceRefusal.hidden=true;promptSteerFallback.hidden=true;")
     gap = js("(()=>{const b=document.querySelector('.promptbar').getBoundingClientRect(),u=promptUnconfirmed.getBoundingClientRect();return Math.round(b.top-u.bottom);})()")
     assert gap == 4
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_send_and_voice_notices_fit_their_contents(cockpit, theme):
+    js, wait, client, _, _ = cockpit
+    js("OrreryColorTheme.setPreference(" + json.dumps(theme) + ")")
+    js("""promptUnconfirmedMsg.textContent='Not confirmed';
+          promptVoiceRefusalMsg.textContent='Not sent. You switched agents after speaking.';
+          promptUnconfirmed.hidden=promptVoiceRefusal.hidden=false;
+          document.fonts.ready.then(()=>true)""")
+    # A short notice uses only its contents. The two controls have 24×24 px hit areas.
+    sizes = js("""[promptUnconfirmed,promptVoiceRefusal].map(el=>{
+      const r=el.getBoundingClientRect(),row=el.parentElement.getBoundingClientRect();
+      return {left:r.left-row.left,width:r.width,available:row.width,height:r.height,
+              fill:getComputedStyle(el).backgroundImage,
+              buttons:[...el.querySelectorAll('button')].map(b=>[b.offsetWidth,b.offsetHeight])};
+    })""")
+    send, voice = sizes
+    for notice in sizes:
+        assert notice["left"] == 0 and notice["width"] < notice["available"], notice
+        assert notice["fill"] == "none"
+    assert send["height"] == voice["height"] == 28
+    assert send["buttons"] == [[24, 24], [24, 24]]
+
+    # Even a long unbroken recipient can wrap without covering the composer.
+    client.call("Emulation.setDeviceMetricsOverride", width=320, height=844, deviceScaleFactor=1, mobile=False)
+    wait("innerWidth===320")
+    js("promptVoiceRefusalMsg.textContent='Not sent. The recipient changed to '+'Fixture'.repeat(12)+'.'")
+    assert js("""promptVoiceRefusal.offsetHeight>promptUnconfirmed.offsetHeight &&
+      promptVoiceRefusal.scrollWidth<=promptVoiceRefusal.clientWidth &&
+      promptVoiceRefusal.getBoundingClientRect().bottom<=document.querySelector('.promptbar').getBoundingClientRect().top""")
