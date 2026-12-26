@@ -401,7 +401,7 @@ def test_a_pdf_named_in_the_text_opens_as_its_chip_does(pdf_edit):
     wait(f"{links}.length===2")
     js(f"{links}[1].click()")
     notice = "document.querySelector('.conversation-preview-notice').textContent"
-    wait(f"document.querySelector('.conversation-preview-notice')&&{notice}==='Only a PDF that the agent has shown from its work folder can be opened here.'")
+    wait(f"document.querySelector('.conversation-preview-notice')&&{notice}==='Ask the agent to share this file with show_files, then open it from the conversation.'")
     assert js("document.querySelector('.conversation-preview iframe')===null")
     js(f"{links}[0].click()")
     wait("document.querySelector('.conversation-preview iframe')!==null")

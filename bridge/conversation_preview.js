@@ -1329,7 +1329,7 @@
         if(ref.path&&data.kind==='pdf'){
           // A path in the text grants nothing: it opens the file the agent has shown.
           const shown=findShownPdf(data.location);
-          if(!shown)throw new Error('Only a PDF that the agent has shown from its work folder can be opened here.');
+          if(!shown)throw new Error('Ask the agent to share this file with show_files, then open it from the conversation.');
           return open(shown.ref,{record:shown.record});
         }
         if(ref.note){
