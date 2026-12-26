@@ -190,7 +190,8 @@ def main():
         help="Capture one guide clip in isolation (--group guides)",
     )
     parser.add_argument("--notes-scene", choices=("all", *SCENES), default="all")
-    parser.add_argument("--art", choices=("all", "file-feedback", "file-feedback-details", "poster", "trail", "kit", "mesh"))
+    parser.add_argument("--art", choices=("all", "file-feedback", "file-feedback-details", "poster", "trail", "kit", "mesh",
+                                          "deck", "timeline", "bridge", "movie"))
     args = parser.parse_args()
     if args.art and (args.group != "notes" or args.notes_scene != "all"):
         parser.error("--art requires --group notes. Omit --notes-scene.")

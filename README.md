@@ -91,8 +91,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   </tr>
   <tr>
     <td colspan="2" valign="top">
-      <a href="docs/images/guides/file-feedback.gif"><img src="docs/images/guides/file-feedback.gif" alt="月の観望会のポスターに 3 件のコメントを付けて一度に送り、反映された PDF を確認。望遠鏡の 3D モデルにも印を付け、返信から新しい部品を開く"></a><br>
-      <strong>11. ファイルに印を付けて、エージェントに伝える</strong> — 「月を２倍に」「札を赤に」「ドームの下へ」。ポスターの 3 か所を囲んでまとめて送ると、開いたままの PDF に希望が反映されます。3D モデルも、部品の上に印を付けて頼めます。（待ち時間を短縮）
+      <a href="docs/images/guides/file-feedback.gif"><img src="docs/images/guides/file-feedback.gif" alt="月の観望会のポスターに 3 件の希望を一度に送り、地図・HTML スライド・Markdown の予定表・3D の部品・予告動画にも印を付けて、反映された結果を見る"></a><br>
+      <strong>11. ファイルに印を付けて、エージェントに伝える</strong> — 「月を２倍に」「札を赤に」「ドームの下へ」。ポスターの 3 か所を囲んでまとめて送ると、開いたままの PDF に希望が反映されます。画像、HTML スライド、Markdown、3D モデルのほか、動画を止めて水面を囲み「水面に月の光を」と頼むこともできます。（待ち時間を短縮）
     </td>
   </tr>
 </table>

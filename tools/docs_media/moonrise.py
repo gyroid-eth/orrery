@@ -102,7 +102,7 @@ def poster(v, language):
         text(726,451,'北口集合' if ja else 'North gate',23,ink,'meiryob','mm')
 
 
-def trail(v, language):
+def trail(v, language, bridge_only=False):
     ja = language == "ja"
     start('#eae7cf')
     rand=Random(401)
@@ -125,9 +125,11 @@ def trail(v, language):
     text(47,64,'月の観望会' if ja else 'Moon watch',31 if ja else 24,cream,'meiryob')
     text(228,64,'TRAIL  01',21,aqua)
     if v:
-        line([368,280,493,241],38,ink)
-        line([368,280,493,241],30,'#bd8350')
+        line([368,280,493,241],58 if bridge_only else 38,ink)
+        line([368,280,493,241],48 if bridge_only else 30,coral if bridge_only else '#bd8350')
         for i in range(10): line([370+i*13,265-i*4,379+i*13,294-i*4],2,cream)
+    if bridge_only:
+        v=False
     line(path,20 if v else 9,cream)
     line(path,11 if v else 5,coral if v else '#788493')
     for x,y in [(119,395),(590,250),(754,154)]:

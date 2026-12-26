@@ -91,8 +91,8 @@ Click any image to open it full size.
   </tr>
   <tr>
     <td colspan="2" valign="top">
-      <a href="docs/images/guides/file-feedback.en.gif"><img src="docs/images/guides/file-feedback.en.gif" alt="Send three notes on a poster together and see the open PDF update. Mark a 3D telescope part and open the new model from the reply."></a><br>
-      <strong>11. Mark a file to show your agent what you mean</strong> — Ask for a bigger moon, a red tag and a new spot for the meeting point. Send all three notes together and watch the open PDF update. You can also point directly to a part on a 3D model. (Waits shortened.)
+      <a href="docs/images/guides/file-feedback.en.gif"><img src="docs/images/guides/file-feedback.en.gif" alt="Send three notes together on a Moon watch poster, then mark a map, an HTML slide, a Markdown schedule, a 3D lens hood and a video to see each suggestion take shape."></a><br>
+      <strong>11. Mark a file to show your agent what you mean</strong> — Ask for a bigger moon, a red tag and a new spot for the meeting point. Send all three notes together and watch the open PDF update. Mark images, HTML slides, Markdown or 3D models, or pause a video, draw a box around the water and ask, “Reflect the Moon on the lake.” (Waits shortened.)
     </td>
   </tr>
 </table>

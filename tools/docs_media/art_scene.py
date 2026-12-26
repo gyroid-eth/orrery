@@ -4,9 +4,10 @@ import io
 
 from PIL import Image
 
-from art_story import MESH_NOTE, notes
+from art_story import MESH_NOTE, REQUESTS, notes, request
 from guide_scenes import open_machines
-from notes_scene import AGENT, BOX, CARD, FILE, REPLY, SEND, Shots, click
+from moonrise_media import moon_x
+from notes_scene import AGENT, BOX, CARD, DOC, EDIT, FILE, REPLY, SEND, TITLE, Shots, click
 from readme_scene import LIMITS, output, save_clip
 from voice_scene import draw_pointer, read_full
 
@@ -17,6 +18,10 @@ PENCIL = {MESH: ".conversation-preview-add-mesh-note", IMAGE: ".conversation-pre
           PDF: ".conversation-preview-add-pdf-note"}
 ADD = ".conversation-pdf-region-editor:not([hidden]) .conversation-pdf-region-add"
 WORKING = ".conversation-activity[data-state=work]:not([hidden])"
+HTML = '.conversation-preview iframe[title="HTML preview"]'
+HTML_PEN = '.conversation-preview button[aria-label="Add notes"]'
+VIDEO = ".conversation-preview video"
+VIDEO_PEN = ".conversation-preview-add-video-note"
 
 
 def point(page, selector, u=.5, v=.5):
@@ -148,6 +153,14 @@ def send_file(page, shots, surface):
     draw_pointer(image,*point(page,REPLY),True,1.4)
     shots.append((image,750))
     click(page,REPLY)
+    if surface == HTML:
+        page.wait("document.querySelector('.conversation-preview-head')?.textContent.includes('Phases-v2.html')")
+        ready_slide(page)
+        shots.append((photo(page),2600))
+        return shots
+    if surface == VIDEO:
+        play(page,shots,True)
+        return shots
     prop = "naturalWidth" if surface == IMAGE else "width"
     page.wait(f"document.querySelector('{surface}')?.{prop}")
     page.wait("!document.querySelector('#toast.on')")
@@ -155,7 +168,112 @@ def send_file(page, shots, surface):
     if not page.js("!!document.querySelector('.conversation-preview[data-image-edit]')"):
         click(page, PENCIL[surface])
     page.wait(f"document.querySelector('{surface}')?.closest('.conversation-preview[data-image-edit]') && document.querySelector('{surface}').offsetWidth > innerWidth*.45")
-    shots.append((photo(page),1500))
+    shots.append((photo(page),2500))
+    return shots
+
+
+def press(page, pos):
+    mouse(page,pos,"mousePressed",True)
+    mouse(page,pos,"mouseReleased")
+
+
+def ready_slide(page):
+    page.wait(f"""document.querySelector('{HTML}')?.contentDocument?.querySelector('iframe')?.srcdoc.includes('data:image/png')""")
+    page.wait(f"document.querySelector('{HTML_PEN}')?.offsetWidth")
+
+
+def play(page, shots, final):
+    page.wait(f"document.querySelector('{VIDEO}')?.readyState>=2")
+    page.js(f"document.querySelector('{VIDEO}').requestFullscreen()")
+    page.wait(f"document.fullscreenElement===document.querySelector('{VIDEO}')")
+    page.js(f"""(()=>{{
+        const v=document.querySelector('{VIDEO}');
+        v.playbackRate=.4;
+        return v.play();
+    }})()""")
+    for i in range(13 if final else 8):
+        page.wait(f"document.querySelector('{VIDEO}').currentTime>={i*.3}")
+        shots.append((photo(page),240))
+    t=page.js(f"(()=>{{const v=document.querySelector('{VIDEO}');v.pause();return v.currentTime}})()")
+    shots.append((photo(page),1500 if final else 600))
+    page.js("document.exitFullscreen()")
+    page.wait("!document.fullscreenElement")
+    return t
+
+
+def short_review(page, scene, language):
+    shots=Shots()
+    surface={"deck":HTML,"movie":VIDEO,"bridge":IMAGE,"timeline":DOC}[scene]
+    if surface==HTML:
+        ready_slide(page)
+        shots.append((photo(page),1400))
+        press(page,point(page,HTML_PEN))
+        page.wait(f"document.querySelector('{HTML_PEN}')?.getAttribute('aria-pressed')==='true'")
+        x,y,r,b=page.rect(HTML)
+        target=(x+(r-x)*550/900,(y+b)/2+(r-x)*55/900)
+        image=photo(page)
+        draw_pointer(image,*target,True,1.4)
+        shots.append((image,550))
+        press(page,target)
+    elif surface==DOC:
+        click(page,EDIT)
+        page.wait(f"document.querySelector('{DOC} p')?.textContent.includes('19:00')")
+        left,top,right,_=page.rect(TITLE)
+        view=(left,top,right,top+(right-left)*page.size[1]/page.size[0])
+        shots.append((photo(page).crop(view),1500))
+        page.js(f"""(()=>{{
+            const line=document.querySelector('{DOC} p'),range=document.createRange();
+            document.body.dispatchEvent(new PointerEvent('pointerdown',{{bubbles:true}}));
+            range.selectNodeContents(line);
+            getSelection().removeAllRanges();getSelection().addRange(range);
+            document.body.dispatchEvent(new PointerEvent('pointerup',{{bubbles:true}}));
+        }})()""")
+    else:
+        if surface==VIDEO:
+            t=play(page,shots,False)
+            click(page,VIDEO_PEN)
+            u=round(t*10)/39
+            x=moon_x(u)
+            area=(x-119,367,x+119,491)
+        else:
+            click(page,PENCIL[IMAGE])
+            area=(351,195,510,320)
+        page.wait(f"document.querySelector('{IMAGE}')?.naturalWidth")
+        shots.append((photo(page),1300 if surface==IMAGE else 500))
+        x,y,r,b=area
+        mouse(page,point(page,IMAGE,x/900,y/500),"mousePressed",True)
+        for f in (.4,1):
+            pos=point(page,IMAGE,(x+(r-x)*f)/900,(y+(b-y)*f)/500)
+            mouse(page,pos,down=True)
+            image=photo(page)
+            draw_pointer(image,*pos,True,1.4)
+            shots.append((image,230))
+        mouse(page,pos,"mouseReleased")
+    page.wait(f"document.activeElement===document.querySelector('{BOX}')")
+    page.input(BOX,request(scene,language))
+    x,y=point(page,BOX)
+    w,h=page.size
+    if surface in (HTML, IMAGE):
+        left,top,right,_=page.rect(surface)
+        view_note=(left,top,right,top+(right-left)*h/w)
+    else:
+        left=min(max(x-w*.27,0),w*.46)
+        top=min(max(y-h*.27,0),h*.46)
+        view_note=(left,top,left+w*.54,top+h*.54)
+    shots.append((photo(page).crop(view_note),1550))
+    page.key("Enter")
+    page.wait(f"!document.querySelector('{BOX}') && document.querySelector('{SEND}').dataset.pins==='1'")
+    if surface!=DOC:
+        return send_file(page,shots,surface)
+    page.wait(f"document.querySelector('{SEND}:enabled')")
+    image=photo(page)
+    draw_pointer(image,*point(page,SEND),True,1.4)
+    shots.append((image,750))
+    click(page,SEND)
+    page.wait(f"!document.querySelector('{SEND}').dataset.pins")
+    page.js("fetch('/fixture-art-finish',{method:'POST'}).then(r=>r.json()).then(()=>pollAgents())")
+    page.wait(f"document.querySelector('{DOC} table') && document.querySelector('{REPLY}')")
+    shots.append((photo(page).crop(view),2700))
     return shots
 
 
@@ -163,7 +281,7 @@ def mesh(page, language):
     page.wait(f"document.querySelector('{MESH}')?.width")
     click(page, PENCIL[MESH])
     page.wait("document.querySelector('.conversation-preview[data-image-edit]')")
-    shots = Shots([(photo(page), 400)])
+    shots = Shots([(photo(page), 1000)])
     pos = point(page, MESH)
     # Turn the part with a drag, then return to the initial view for comparison.
     mouse(page,pos,"mousePressed",True)
@@ -198,6 +316,8 @@ def shoot(page, url, scene, language):
         opening = photo(page)
         read_full(page.js)
         click(page, FILE)
+        if scene in REQUESTS:
+            return short_review(page,scene,language)
         if scene == "mesh":
             return mesh(page,language)
         elif scene == "trail":
@@ -211,7 +331,8 @@ def shoot(page, url, scene, language):
         raise RuntimeError(f"{language}/{scene}: {error}") from error
 
 
-CLIPS = {"file-feedback": ("poster","mesh"), "file-feedback-details": ("trail","mesh","poster")}
+CLIPS = {"file-feedback": ("poster","bridge","deck","timeline","mesh","movie"),
+         "file-feedback-details": ("trail","mesh","poster")}
 
 
 def plan(choice):
@@ -227,12 +348,17 @@ def render(parts, dest, language, clips):
             frames = parts[scene]
             if name == "file-feedback-details" and scene == "poster":
                 frames = frames[1:]
+            if name == "file-feedback-details" and scene in ("mesh","trail"):
+                frames = [*frames[:-1], (frames[-1][0],1500)]
+                if scene == "mesh":
+                    frames[0] = (frames[0][0],400)
             film.extend(frames)
         # The three-file tour has more full-frame changes than the gallery clip.
         size = (704, 507) if name == "file-feedback-details" else (880, 634)
         target = output(dest, name, language)
         try:
-            save_clip(film, target, size, **LIMITS)
+            limits = dict(LIMITS, limit=2_800_000) if name == "file-feedback" else LIMITS
+            save_clip(film, target, size, **limits)
         except Exception:
             target.unlink(missing_ok=True)
             raise
