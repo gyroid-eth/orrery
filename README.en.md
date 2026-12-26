@@ -303,7 +303,7 @@ Learn more: [Switch models and providers mid-conversation](docs/en/switch-model.
 
 1. Click the pencil and drag a box around part of the image or PDF. On a 3D model, click the surface to place a pin.
 2. Type a comment and click the arrow to add a numbered note to your draft. Mark any other spots, then use the send button in the composer to send all the notes together.
-3. On desktop, keep the PDF, Markdown, HTML, Word, PowerPoint or Excel file open. When the agent updates it, the changes appear in yellow. On phones, only Markdown shows yellow highlights. For images and 3D models, open the new file attached to the reply.
+3. On desktop, keep the PDF, Markdown, HTML, Word, PowerPoint or Excel file open. When the agent updates it, the changes appear in yellow. On phones, this works for every format except HTML. For images and 3D models, open the new file attached to the reply.
 
 **Office support covers .docx, .pptx and .xlsx files up to 16 MB each.** Word and PowerPoint need LibreOffice on the computer holding the file. Mark the PDF preview to leave a note. In Excel, select a cell or range and click the pencil. That works without LibreOffice. Recalculating formulas without saved results requires it. [How to annotate each format](docs/en/read-a-file.md)
 
