@@ -4,12 +4,12 @@ from datetime import datetime, timezone
 
 NAME = "Moonrise.md"
 STORIES = {
-    "ja": ("月の観望会の案内です。", "3 か所を直しました。", "# 月の観望会", [
+    "ja": ("月の観望会の案内です。", "3 件のコメントを反映しました。", "# 月の観望会", [
         ("集合", "午後 6 時", "19 時に変更", "午後 7 時"),
         ("場所", "正面入口", "北口に集合", "北口"),
         ("持ち物", "望遠鏡", "双眼鏡に変更", "双眼鏡"),
     ]),
-    "en": ("Here’s the invitation.", "I made all three changes.", "# Moon watch", [
+    "en": ("Here’s the invitation.", "I applied all three suggestions.", "# Moon watch", [
         ("Time", "6 pm", "Start at 7 pm", "7 pm"),
         ("Meet at", "Main gate", "Use the north gate", "North gate"),
         ("Bring", "Telescope", "Switch to binoculars", "Binoculars"),

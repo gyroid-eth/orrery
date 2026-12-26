@@ -47,7 +47,8 @@ class ArtReview(Review):
         self.name, self.scene, self.sent = NAMES[scene], scene, False
         self.intro = dict(poster="観望会のポスターです。", trail="北口からの道案内です。",
                           kit="望遠鏡の組立図です。", mesh="フードの試作です。")[scene]
-        self.reply = "３か所を直しました。"
+        self.reply = "3 件のコメントを反映しました。"
+        self.pending = None
         self.images = []
         self.uploads = []
         if scene != "mesh":
@@ -66,12 +67,18 @@ class ArtReview(Review):
 
     def accept(self, text):
         body = text + "".join(self.uploads)
-        if self.sent or body.count("PDF area: physical page") != len(NOTES[self.scene]) or not all(
+        if self.pending is not None or self.sent or body.count("PDF area: physical page") != len(NOTES[self.scene]) or not all(
             note in body for _, note in NOTES[self.scene]
         ):
             raise ValueError(body[:1200])
+        self.pending = text
+
+    def finish(self):
+        if self.pending is None:
+            raise ValueError("Expected the three area notes before publishing the revised PDF")
         self.rows = []
-        super().accept(text)
+        super().accept(self.pending)
+        self.pending = None
 
     def preview(self):
         meta = dict(ok=True, label=self.name, document_path=self.name)

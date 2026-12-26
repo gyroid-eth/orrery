@@ -14,6 +14,7 @@ PDF = ".conversation-pdf-region-surface"
 IMAGE = ".conversation-preview-image"
 MESH = ".conversation-preview canvas"
 ADD = ".conversation-pdf-region-editor:not([hidden]) .conversation-pdf-region-add"
+WORKING = ".conversation-activity[data-state=work]:not([hidden])"
 
 
 def point(page, selector, u=.5, v=.5):
@@ -100,15 +101,26 @@ def review(page, scene, opening):
     snap(240,point(page,SEND),True)
     click(page,SEND)
     page.wait(f"!document.querySelector('{SEND}').dataset.pins")
+    page.js("Promise.all([pollAgents(),pollPeerSnapshot()]).then(()=>true)")
+    page.wait(f"document.querySelector('{WORKING}')?.offsetHeight")
+    page.js(f"document.querySelector('{WORKING}').scrollIntoView({{block:'nearest',behavior:'instant'}})")
+    page.wait("""![...document.querySelectorAll('.conversation-submission')].some(
+        row=>row.getAnimations().some(a=>a.playState==='running'))""")
+    # Keep the submitted notes and the Reader's Working indicator readable together.
+    _, activity_bottom = point(page,WORKING,.5,1)
+    focus = (w*.57, activity_bottom-h*.43+20, w, activity_bottom+20)
+    snap(1500)
+    focus = None
+    page.js("fetch('/fixture-art-finish',{method:'POST'}).then(r=>r.json()).then(()=>pollAgents())")
     page.wait(f"document.querySelector('{PDF} img').src!=='{before}'")
     page.wait(f"document.querySelector('{REPLY}')?.closest('article').getAnimations({{subtree:true}}).length===0")
     page.wait("document.querySelector('.conversation-pdf-region-changed')")
-    snap(650)
+    snap(2000)
     clear = point(page,surface,.45,.45)
     mouse(page,clear,"mousePressed",True)
     mouse(page,clear,"mouseReleased")
     page.wait("!document.querySelector('.conversation-pdf-region-changed,#toast.on') && getComputedStyle(document.querySelector('#toast')).opacity==='0'")
-    snap(2300)
+    snap(3500)
     return shots
 
 

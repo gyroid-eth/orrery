@@ -1274,6 +1274,8 @@ async def ws_handle(req):
             if typ in ("interrupt", "submit-prompt") and p.get("session") in names:
                 row = agents[names.index(p["session"])]
                 row["act_state"] = "wait"
+                if args.art and review.pending is not None:
+                    row["act_state"] = PEER_LOCAL_AGENTS[0]["act_state"] = "work"
                 if typ == "interrupt" and row["name"] == "AmberCurie":
                     stopped_review = True
                 replies = {
@@ -1461,6 +1463,10 @@ async def app_handle(req):
         messages.append(dict(id=501+index, sender=names[index+1], recipient=names[0],
                              ts=int(time.time()), subject=subject, body_md=body))
         agents[index+1]["act_state"] = "wait"
+        return J(dict(ok=True))
+    if args.art and path == "/fixture-art-finish" and req.method == "POST":
+        review.finish()
+        agents[0]["act_state"] = PEER_LOCAL_AGENTS[0]["act_state"] = "wait"
         return J(dict(ok=True))
     if path == "/telemetry/agents":
         rows = [a for a in agents if a["running"]] if args.guide_board and q.get("scope") == "live" else agents
