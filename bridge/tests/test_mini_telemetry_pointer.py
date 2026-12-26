@@ -282,6 +282,45 @@ def test_a_real_mouse_click_opens_a_remote_node(browser):
     assert len(selects) == 1, selects
 
 
+@pytest.mark.parametrize("remote,source", [(False, "graph"), (True, "graph"),
+                                           (False, "row"), (True, "row"), (False, "palette")])
+def test_mail_only_agent_click(browser, remote, source):
+    cdp, base = browser
+    _open(cdp, base, "?peer_preview=" + str(int(remote)))
+    agents = [{"name": "AmberFixture", "program": "orrery-dot", "provider": "dot",
+               "terminal": False, "running": True, "act_state": "wait", "annot": {}}]
+    cdp.eval("liveRosterAgents=" + json.dumps(agents) + ";renderRoster()")
+    if remote:
+        cdp.eval("""(() => {
+          const snap=OrreryPeerFixture.snapshot();
+          for(const a of snap.agents)if(a.isLocal===false)
+            Object.assign(a,{program:'orrery-muse',provider:'muse',running:true});
+          OrreryPeerFixture.setLiveSnapshot(snap);
+        })()""")
+    shown = _show_agents(cdp, agents)
+    node = shown["remote"][0] if remote else "AmberFixture"
+    name = node.split("@")[0]
+    if source == "graph":
+        center = _node_center(cdp, node)
+    else:
+        target = "tiles.get('AmberFixture')"
+        if remote:
+            cdp.eval("rosterFilter.value=" + json.dumps(name) + ";renderPeerRoster(currentAgents)")
+            target = "document.querySelector('.agent.peer-agent')"
+        elif source == "palette":
+            cdp.eval("openPalette()")
+            target = "paletteResults.querySelector('.palette-row')"
+        center = cdp.eval(f"""(() => {{
+            const el={target};el.scrollIntoView();
+            const r=el.getBoundingClientRect();return {{x:r.x+r.width/2,y:r.y+r.height/2}};
+        }})()""")
+    _click(cdp, center["x"], center["y"])
+    state = cdp.eval("""({mail:document.querySelector('.mail-filter-summary').textContent,
+                         tabs:remoteTabs.size, empty:terminalLessAgent, jump:pendingJump})""")
+    assert name in state["mail"], state
+    assert not state["tabs"] and not state["empty"] and not state["jump"], state
+
+
 def test_dragging_a_node_moves_it_without_opening_a_pane(browser):
     cdp, base = browser
     _open(cdp, base, "?peer_preview=0")

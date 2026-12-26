@@ -7147,7 +7147,18 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
   }
   else if(decision.kind==='attach')requestAttach(name,true,{}, {retrySnapshot:true});
 }
+// Peer rosters carry the program even when they omit the terminal flag.
+// Other runtimes without a terminal can still have a readable conversation.
+function openMailOnlyAgent(agent,remote=false){
+  if(agent?.program!=='orrery-dot'&&agent?.program!=='orrery-muse')return false;
+  if(agent.terminal===true)return false;
+  const detail={agent:agent.name,openMail:true};
+  if(remote)detail.party=agent.party||agent;
+  document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail}));
+  return true;
+}
 function jumpToAgent(name,event=null){
+  if(openMailOnlyAgent(currentAgentNamed(name)))return;
   selectAgent(name);
   document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'choose',name}}));
   if(isSplitToggle(event)){
@@ -14098,6 +14109,7 @@ function closeRemoteTab(key){
   return true;
 }
 function openRemoteAgentTab(agent,machine=null,event=null,openReader=true){
+  if(openMailOnlyAgent(agent?.raw||agent,true))return true;
   const key=remoteTabKeyOf(agent,machine);
   if(!key)return false;
   const raw=agent?.raw||agent||{};
