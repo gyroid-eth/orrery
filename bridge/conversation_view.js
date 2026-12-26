@@ -1204,15 +1204,17 @@
         (!userScrolling||performance.now()-lastUserScrollAt>=300);
     }
     // Scrolling up leaves the end, even when the reader stops close to it.
-    let leftEnd=false,markTop=0,markHeight=0;
+    let leftEnd=false,downKey=false,markTop=0,markHeight=0;
     const endGap=()=>scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop;
     const markPlace=()=>{markTop=scroll.scrollTop;markHeight=scroll.scrollHeight;};
     // Counts what the reader has scrolled since the last mark. Text added above
     // moves the position down as well, but it makes the conversation longer.
+    // Chrome can end the scroll of a down key a few pixels higher when the rows
+    // were replaced meanwhile. The reader did not scroll up then.
     function noteMove(){
       const moved=scroll.scrollTop-markTop,longer=scroll.scrollHeight>markHeight;markPlace();
       if(endGap()<=1||userScrolling&&moved>0&&!longer)leftEnd=false;
-      else if(userScrolling&&moved<0)leftEnd=true;
+      else if(userScrolling&&moved<0&&!downKey)leftEnd=true;
     }
     function nearBottom(keepFollow=false){
       if(keepFollow&&followingTail())return true;
@@ -2633,9 +2635,12 @@
       if(busy){followPending=true;if(holding)controller?.abort();return;}
       followSubmitted();
     });
-    function userScroll(){motion?.stopFollowing();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);layoutTimer=layoutFrame=0;layoutPending=restoring=false;layoutScroll=null;panel.dataset.conversationLayout='settled';userScrolling=true;lastUserScrollAt=performance.now();const r=screen.getBoundingClientRect();lastWidth=r.width;lastHeight=r.height;}
+    function userScroll(){downKey=false;motion?.stopFollowing();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);layoutTimer=layoutFrame=0;layoutPending=restoring=false;layoutScroll=null;panel.dataset.conversationLayout='settled';userScrolling=true;lastUserScrollAt=performance.now();const r=screen.getBoundingClientRect();lastWidth=r.width;lastHeight=r.height;}
     listen(scroll,'wheel',userScroll,{passive:true});listen(scroll,'touchstart',userScroll,{passive:true});listen(scroll,'pointerdown',userScroll,{passive:true});
-    listen(scroll,'keydown',event=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))userScroll();});
+    listen(scroll,'keydown',event=>{
+      if(!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))return;
+      userScroll();downKey=['ArrowDown','PageDown','End'].includes(event.key)||event.key===' '&&!event.shiftKey;
+    });
     let previousScrollTop=scroll.scrollTop,previousScrollHeight=scroll.scrollHeight;
     listen(scroll,'scroll',()=>{
       const top=scroll.scrollTop,height=scroll.scrollHeight;

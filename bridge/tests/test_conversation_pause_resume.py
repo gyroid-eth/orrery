@@ -30,6 +30,11 @@ def paused_reader(cockpit):
     return js, wait, client
 
 
+def press(client, key, number):
+    for kind in ('keyDown', 'keyUp'):
+        client.call('Input.dispatchKeyEvent', type=kind, key=key, code=key, windowsVirtualKeyCode=number)
+
+
 @pytest.mark.parametrize('gesture', ['wheel', 'End'])
 def test_paused_reader_resumes_at_bottom_without_latest_and_follows_new_rows(cockpit, gesture):
     js, wait, client = paused_reader(cockpit)
@@ -51,6 +56,29 @@ def test_paused_reader_resumes_at_bottom_without_latest_and_follows_new_rows(coc
     wait_reading_layout(js)
     assert js('tailScroll.scrollHeight-tailScroll.clientHeight-tailScroll.scrollTop') <= 1
     assert js("packets.filter(p=>p.type==='input')") == []
+
+
+@pytest.mark.parametrize('mover', ['browser', 'wheel', 'ArrowUp'])
+def test_after_end_only_the_reader_leaves_the_end_again(cockpit, mover):
+    js, wait, client = paused_reader(cockpit)
+    js('tailScroll.focus()')
+    press(client, 'End', 35)
+    wait("document.querySelector('[data-event-id=tail-4-199]')!==null")
+    # The spare room under the last row closes first: it would take up the move below.
+    wait("document.querySelector('.conversation-tail-room').hidden")
+    wait_reading_layout(js)
+    if mover == 'ArrowUp':
+        press(client, 'ArrowUp', 38)
+    else:
+        # Chrome can end the scroll of End like this, after the rows were replaced.
+        js(("tailScroll.dispatchEvent(new WheelEvent('wheel'));" if mover == 'wheel' else '') + 'tailScroll.scrollTop-=17')
+    wait('tailScroll.scrollHeight-tailScroll.clientHeight-tailScroll.scrollTop>1')
+    js('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))')
+    js('tailChunk=5')
+    wait("document.querySelector('[data-event-id=tail-5-199]')!==null")
+    wait_reading_layout(js)
+    followed = js('tailScroll.scrollHeight-tailScroll.clientHeight-tailScroll.scrollTop') <= 1
+    assert followed is (mover == 'browser')
 
 
 def test_reading_above_the_end_keeps_reader_paused(cockpit):
