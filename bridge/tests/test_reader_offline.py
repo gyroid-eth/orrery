@@ -64,7 +64,7 @@ def test_html_refresh_uses_the_same_file_after_switch(cockpit,owner):
     js,wait,_=prepare(cockpit)
     js("""Object.assign(currentAgents[0],{mail_instance_id:'inst-1',mail_agent_id:101});
       conversationView.close();conversationView.open();
-      window.calls=[];window.allowed='a';window.html='<h1>Original</h1>';
+      window.calls=[];window.allowed='a';window.html='<h1>Original</h1><p>Same</p>';
       window.card=(id,location='1')=>{
         hdEvents.push({...hdEvents[0],id:'card'+id,references:[{kind:'file',id:id.repeat(32),
           format:'html',label:'sample.html',html_location:location.repeat(64)}]});
@@ -72,7 +72,8 @@ def test_html_refresh_uses_the_same_file_after_switch(cockpit,owner):
       };
       OrreryConversationSource.Source.prototype.pathRequest=async(path,{ref})=>{
         calls.push(ref[0]);if(ref[0]!==allowed)throw Error('expired');
-        return {text:html,document_path:'/test/sample.html',editable:[]};
+        return {text:html,document_path:'/test/sample.html',editable:html.includes('Original')?
+          ['Original','Same']:['Updated','Same','Repeated','12:00','Moving']};
       };
       window.work=state=>{for(const rows of [liveRosterAgents,currentAgents])
         for(const a of rows)Object.assign(a,{running:true,act_state:state});
@@ -99,8 +100,17 @@ def test_html_refresh_uses_the_same_file_after_switch(cockpit,owner):
         assert js("!calls.includes('b')&&frame0.isConnected")
         return
     assert js("calls.at(-1)==='b'&&!calls.includes('c')&&frame0.isConnected&&!message0()")
-    js("html='<h1>Updated</h1>';work('work');work('')")
+    js("""addEventListener('message',e=>{if(e.data?.painted)window.painted=e.data.painted});
+      html='<h1>Updated</h1><p>Same</p><p>Repeated</p><p>Repeated</p><time>12:00</time><i>Moving</i>'+
+        '<script>const clock=document.querySelector("time"),moving=document.querySelector("i");'+
+        'let tick=0;function animate(){clock.textContent=String(++tick);moving.textContent="Frame "+tick;'+
+        'const mark=CSS.highlights.get("orrery-change");'+
+        'if(mark)parent.parent.postMessage({painted:[...mark].map(r=>r.toString())},"*");'+
+        'else requestAnimationFrame(animate)}animate()</script>';
+      work('work');work('')""")
     wait("!frame0.isConnected&&message0().includes('File changed')")
+    wait("!!window.painted")
+    assert js("painted")==['Updated']
 
 
 def test_markdown_image_survives_missing_agent(cockpit,tmp_path):

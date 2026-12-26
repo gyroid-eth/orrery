@@ -114,6 +114,28 @@
       post({type:'read',page:pages().indexOf(scene)+1,step,words:words(document.body).slice(0,131072)});
     }
     port.onmessage=({data})=>{
+      if(data.type==='changes'&&CSS.highlights&&window.Highlight){
+        // Live ranges collapse when a script replaces the text. Never wrap slide nodes.
+        const hits=new Map(data.words.map(s=>[s,null]));
+        const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+        for(let n;(n=walk.nextNode());){
+          const key=(original.get(n)?.raw??n.data).trim();
+          if(hits.has(key)&&!n.parentElement.closest('script,style,noscript'))
+            hits.set(key,hits.get(key)===null?n:false);
+        }
+        const mark=new Highlight();
+        for(const n of hits.values())if(n){
+          const range=document.createRange();
+          range.selectNodeContents(n);mark.add(range);
+        }
+        if(mark.size){
+          const paint=document.createElement('style');
+          paint.textContent='::highlight(orrery-change){background:#ffe269;color:#171717}';
+          document.head.appendChild(paint);
+          CSS.highlights.set('orrery-change',mark);
+          addEventListener('pointerdown',()=>CSS.highlights.delete('orrery-change'),{once:true,capture:true});
+        }
+      }
       if(data.type==='image'&&images.has(data.name)){
         const mime=/\.gif$/i.test(data.name)?'image/gif':'image/png';
         images.set(data.name,'data:'+mime+';base64,'+data.png);
@@ -327,7 +349,7 @@
         if(tokens.length)getSelection().collapse(input,input.childNodes.length);else input.select();
       };
     };
-    function show(){
+    function show(changes){
       stop();frameLife?.abort();frameLife=new AbortController();
       blocks=[];anchor=null;transport=null;type.remove();
       const resume=scene;
@@ -353,6 +375,9 @@
           transport=port;port.postMessage({type:'notes',on:noting});
         }
         if(msg.type==='read'&&typeof msg.words==='string'&&msg.words.length<=131072){
+          if(Array.isArray(changes)&&changes.length){
+            port.postMessage({type:'changes',words:changes});changes=null;
+          }
           if(resume.page||resume.step){
             port.postMessage({type:'restore',...resume});
             resume.page=resume.step=0;
@@ -408,7 +433,15 @@
         if(notice.textContent===refreshError)feedback('');
         if(editor||quotes?.busy()){pending=true;return;}
         if(next.text!==data.text){
-          data=next;undo=null;back.hidden=true;show();
+          // Compare static text only, never the live clock or animation frames.
+          const before=new Set(data.editable),changes=[];
+          let budget=64*1024*1024;
+          for(const s of next.editable||[]){
+            if(before.has(s))continue;
+            if((budget-=next.text.length+data.text.length)<0||changes.length>=128)break;
+            if(!data.text.includes(s)&&next.text.indexOf(s)===next.text.lastIndexOf(s))changes.push(s);
+          }
+          data=next;undo=null;back.hidden=true;show(changes);
           feedback('File changed. Check the slide and reselect changed passages.');
         }
       }catch(_){if(live()&&!pending)feedback(refreshError);}
