@@ -9,7 +9,7 @@ The ORRERY app for Android opens the [phone page](mobile.md) as it is. It adds f
 - You get a notification when an agent needs your reply.
 - It tells you once when a new version is out. It never installs one by itself.
 
-You need a phone with Android 12 or later, and a computer with [Phone access on](mobile.md#turn-it-on-from-cockpit-settings). Notifications also need Google Play services.
+You need a phone with Android 12 or later, and a computer with [Phone access on](mobile.md#turn-it-on-from-cockpit-settings). Choose one that is always on and never sleeps. Notifications also need Google Play services.
 
 ## Install
 
