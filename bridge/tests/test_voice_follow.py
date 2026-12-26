@@ -636,7 +636,7 @@ def test_rest_transcription_variants():
 
 
 def test_thirty_spoken_names():
-    roster = """SunnyEuler QuietCurie WinOpus MiniSonnet AshBell BlueBell AmberNoether
+    roster = """SunnyEuler QuietCurie VioletKepler CopperMaxwell AshBell BlueBell AmberNoether
         OliveMendel RedPascal OrangeHooke PinkEinstein BlackFeynman PurpleDarwin BrownTesla
         WhiteGauss GreenBohr GoldFaraday GrayPlanck NavyNewton SilverPasteur CoralLinnaeus
         CrimsonArrhenius CyanLangmuir IndigoBoltzmann JadeOstwald RoseVesalius RubyGuericke
