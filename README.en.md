@@ -299,9 +299,44 @@ Learn more: [Switch models and providers mid-conversation](docs/en/switch-model.
 
 <a name="file-comments"></a>
 <details>
-<summary><strong>11. Files you can comment on and size limits</strong></summary>
+<summary><strong>11. Mark a file to show your agent what you mean</strong></summary>
 
-On desktop and Android, open a file your agent shared in Reader. Mark several places and send the comments together. The last two columns show what turns yellow when the agent updates the open file.
+“On page 3, in the figure on the right, the legend at the bottom…” Describing a spot in words takes a long message, and the wrong part may still change. In ORRERY, open the file your agent made in Reader, mark the spot and add a short comment. It works on desktop and Android.
+
+![Add a bridge to a map, extend a 3D telescope hood and send three notes on a poster for the same stargazing event](docs/images/guides/file-feedback-details.en.gif)
+
+The demo shortens the waits.
+
+**Problems it solves**
+
+| Problem | What you can do in ORRERY |
+| --- | --- |
+| Explaining “which part” takes longer than the request | Select text or draw a box. The location and quote go along with your comment |
+| Many changes mean many rounds of messages | Mark as many places as you like and send them at once, including marks on other files |
+| After an update, you have to hunt for what changed | Keep the file open and changed text or cells turn yellow (see the table below) |
+| A moment in a video or an angle in 3D is hard to put into words | Video notes carry the time and a crop. 3D notes carry the position and your viewing angle |
+| A file needs your review while you’re out | Open it on your phone, mark it and reply on the spot |
+
+**How to use it**
+
+1. Select a file chip in the conversation. To review a file you already have, ask the agent to show it to you and a chip appears.
+2. Select the pencil, mark a spot and write a comment. In Excel, select the cells first. You can also dictate when a microphone is available.
+3. Repeat for each change. You can edit or remove notes until you send them.
+4. Add an overall request in the message box if you need one, check the recipient and select **Send**.
+5. Look at the updated file. If something still isn’t right, mark it and send again.
+
+**Examples**
+
+- **Reports and papers (Word, PDF, Markdown)**: Mark three paragraphs with “add evidence,” “shorten this” and “connect this to the previous paragraph,” then send once. [Listen](docs/en/voice.md) to long documents as you review.
+- **Slides (PowerPoint, HTML)**: Box a figure and ask to move it right. On desktop, retype HTML text in place.
+- **Estimates and equipment lists (Excel)**: Select a range and ask to recalculate it for 20 people.
+- **Posters and photos (images)**: Box three spots to send your wishes for the title, colors and spacing together.
+- **Video**: Pause at a scene, box the caption and ask to keep it up one second longer.
+- **3D-printed parts (STL, OBJ)**: Pin a hole and ask to widen it by 2 mm.
+
+**Supported files and limits**
+
+The last two columns show what turns yellow when the agent updates the open file.
 
 | Type | Extensions | File limit for notes | Desktop highlights | Android highlights |
 | --- | --- | --- | --- | --- |
@@ -320,10 +355,6 @@ Where the table shows “—”, changes aren’t highlighted, so open the updat
 - On desktop only, you can edit **HTML** text that matches a unique passage in the source. **Animated GIFs** are view-only. Video requires playback support on your device.
 
 [Controls and limits by format](docs/en/read-a-file.md) · Untested on iPhone and iPad.
-
-![Add a bridge to a map, extend a 3D telescope hood and send three notes on a poster for the same stargazing event](docs/images/guides/file-feedback-details.en.gif)
-
-The demo shortens the waits.
 
 </details>
 
