@@ -1,6 +1,30 @@
 from test_voice_follow import run
 
 
+def test_shared_codec_switches_to_speakers():
+    run("codec", """
+      const output=label=>({kind:'audiooutput',deviceId:'default',groupId:'codec',label});
+      const ears=output('Default - Headphones (Realtek)');
+      for(const label of ['Default - Speakers (Realtek)','Default - Speakers / Headphones (Realtek)']){
+        assert.equal(window.voiceOutputLost([ears],[output(label)]),true);
+        assert.equal(window.voiceOutputLost([ears,{kind:'audiooutput',deviceId:'jack'}],[output(label)]),true);
+      }
+    """)
+
+
+def test_switch_with_previous_output_still_available():
+    run("switch", """
+      const route=(groupId,label)=>({kind:'audiooutput',deviceId:'default',groupId,label});
+      const old=route('a','Speakers'),physical={...old,deviceId:'internal'};
+      for(const label of ['外部ヘッドフォン','Kopfhörer','Casque','耳机','헤드폰','AirPods Pro']){
+        const next=route('b',label),usb={...next,deviceId:'usb'};
+        assert.equal(window.voiceOutputLost([old,physical,usb],[next,physical,usb]),false);
+        assert.equal(window.voiceOutputLost([old],[next]),false);
+        assert.equal(window.voiceOutputLost([next,physical,usb],[old,physical]),true);
+      }
+    """)
+
+
 def test_output_changes():
     run("outputs", """
       const out=(deviceId,label='',groupId='')=>({kind:'audiooutput',deviceId,label,groupId});

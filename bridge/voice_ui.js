@@ -985,15 +985,20 @@
     const old=outputs(before),now=outputs(after);
     const route=list=>list.find(d=>d.deviceId==='default');
     const a=route(old),b=route(now);
-    if(a&&b){
-      const phones=d=>/head(set|phones?)|ear(buds?|phones?)|イヤホン|ヘッド(ホン|セット)/i.test(d.label);
-      if(phones(b))return false;
-      if(phones(a)&&/speaker|スピーカー/i.test(b.label))return true;
-      if(a.groupId&&b.groupId)return a.groupId!==b.groupId&&now.length<=old.length;
-      if(a.label&&b.label)return a.label!==b.label&&now.length<=old.length;
-    }
-    return now.length<old.length||now.length===old.length&&
-      old.some(d=>d.deviceId&&!now.some(n=>n.deviceId===d.deviceId));
+    const fewer=now.length<old.length;
+    if(!a||!b)return fewer;
+    const grouped=a.groupId&&b.groupId;
+    const renamed=a.label&&b.label&&a.label!==b.label;
+    // A shared codec can change only its label when a jack is unplugged.
+    if(!renamed&&(!grouped||a.groupId===b.groupId))return grouped?false:fewer;
+    if(now.length>old.length)return false;
+    if(fewer)return true;
+    // Prefer the physical route over guessing headphone names from the locale.
+    // A switch to speakers is unsafe even if the old device is still connected.
+    const speakers=d=>/speaker|スピーカー/i.test(d.label);
+    if(speakers(b))return true;
+    if(grouped&&a.groupId!==b.groupId&&now.some(d=>d.groupId===a.groupId))return false;
+    return !speakers(a)||/headphone|ヘッドホン/i.test(a.label);
   };
 
   window.watchVoiceOutput=(onLoss,signal)=>{
