@@ -89,6 +89,12 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
       <strong>10. 会話の途中でモデル・プロバイダーを切り替え</strong> — コンテキスト・名前・Mail・作業フォルダーを保ったまま、別の会社の AI や Local LLM に続きを頼めます。渡るやり取りの件数は、送る前に分かります（<a href="docs/switch-model.md">使い方</a>）。
     </td>
   </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <a href="docs/images/guides/file-feedback.gif"><img src="docs/images/guides/file-feedback.gif" alt="月の観望会のポスターに 3 件の希望を一度に送り、地図・HTML スライド・Markdown の予定表・3D の部品・予告動画にも印を付けて、反映された結果を見る"></a><br>
+      <strong>11. ファイルに印を付けて、エージェントに伝える</strong> — 「月を２倍に」「札を赤に」「ドームの下へ」。ポスターの 3 か所を囲んでまとめて送ると、開いたままの PDF に希望が反映されます。画像、HTML スライド、Markdown、3D モデルのほか、動画を止めて水面を囲み「水面に月の光を」と頼むこともできます。（待ち時間を短縮）
+    </td>
+  </tr>
 </table>
 
 ---
@@ -207,6 +213,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 
 **[Android アプリ](docs/android.md)**（Android 12 以上）は、パソコンの **Settings → Phone** の QR コードを読むとつながります。画面を消しても声の会話が続き、返事が要る時に通知が届きます。
 
+[iPhone・iPad で使う（Web 通知と Xcode での試作のビルド）](docs/ios.md)
+
 ![スマホの Reader で待ちの吹き出しの稲妻を押すと、端末が受け取る](docs/images/guides/queued-current-turn-mobile.gif)
 
 詳しくは [スマホから使う](docs/mobile.md) · [Android アプリ](docs/android.md) · [作業中の割り込みの指示（Steer）](docs/steer.md)。
@@ -285,6 +293,21 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 <img src="docs/images/guides/switch-model-phone.gif" width="260" alt="スマホの Reader でモデル名から別のプロバイダーを選び、Next の予告を確かめて送ると、前の会話の下に新しいモデルの返事が続く">
 
 詳しくは [会話の途中でモデルやプロバイダーを替える](docs/switch-model.md)。
+
+</details>
+
+<details>
+<summary><strong>11. 画像・3D モデル・PDF の上で、伝えたい場所を示す</strong></summary>
+
+「地図のこの川に橋を描いて」「望遠鏡のフードを長く」。場所を言葉で説明しにくいときは、エージェントが会話に添えたファイルを PC の Reader で開きます。
+
+1. 鉛筆を押し、画像や PDF の一部をドラッグで囲みます。3D モデルでは、部品の表面をクリックして点を打てます。
+2. コメントを書いて矢印を押すと、番号付きの下書きに加わります。ほかの場所にも同じように印を付け、入力欄の送信ボタンでまとめて送ります。
+3. エージェントが同じ PDF を保存し直すと、開いたページで変わったところが黄色く光ります。画像や 3D モデルは、返信に添えられた新しい版を開いて確認します。
+
+![月の観望会の地図に橋を描き、3D のフードを延ばし、ポスターに 3 件の希望を反映する様子](docs/images/guides/file-feedback-details.gif)
+
+デモでは待ち時間を短縮しています。
 
 </details>
 

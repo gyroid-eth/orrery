@@ -89,6 +89,12 @@ Click any image to open it full size.
       <strong>10. Switch models &amp; providers mid-conversation</strong> — Keep the context, name, Mail, and folder, and continue with another provider’s model or a local LLM. You see how many messages go along before you send (<a href="docs/en/switch-model.md">guide</a>).
     </td>
   </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <a href="docs/images/guides/file-feedback.en.gif"><img src="docs/images/guides/file-feedback.en.gif" alt="Send three notes together on a Moon watch poster, then mark a map, an HTML slide, a Markdown schedule, a 3D lens hood and a video to see each suggestion take shape."></a><br>
+      <strong>11. Mark a file to show your agent what you mean</strong> — Ask for a bigger moon, a red tag and a new spot for the meeting point. Send all three notes together and watch the open PDF update. Mark images, HTML slides, Markdown or 3D models, or pause a video, draw a box around the water and ask, “Reflect the Moon on the lake.” (Waits shortened.)
+    </td>
+  </tr>
 </table>
 
 ---
@@ -207,6 +213,8 @@ Keep your agents moving while you are away from your desk. Open ORRERY in any ph
 
 The **[Android app](docs/en/android.md)** (Android 12 or later) connects when you scan the QR code in **Settings → Phone** on your computer. Voice conversations continue with the screen off, and you get a notification when an agent needs a reply.
 
+[iPhone and iPad · Web Push and building the prototype in Xcode](docs/en/ios.md)
+
 ![Press the lightning button on a waiting bubble in the phone Reader, and the terminal receives it](docs/images/guides/queued-current-turn-mobile.gif)
 
 Learn more: [Use ORRERY on a phone](docs/en/mobile.md) · [Android app](docs/en/android.md) · [Steer a working agent mid-turn](docs/en/steer.md).
@@ -285,6 +293,21 @@ When a usage limit runs out, or another AI suits the next step better, switch wi
 <img src="docs/images/guides/switch-model-phone.en.gif" width="260" alt="In the phone Reader, choose another provider from the model name, check the Next line, and send; the new model’s reply continues below the earlier conversation">
 
 Learn more: [Switch models and providers mid-conversation](docs/en/switch-model.md).
+
+</details>
+
+<details>
+<summary><strong>11. Point to a spot on an image, a 3D model or a PDF</strong></summary>
+
+“Add a bridge here.” “Extend this hood.” When a location is hard to describe, open the file your agent shared in the desktop Reader.
+
+1. Click the pencil and drag a box around part of the image or PDF. On a 3D model, click the surface to place a pin.
+2. Type a comment and click the arrow to add a numbered note to your draft. Mark any other spots, then use the send button in the composer to send all the notes together.
+3. When the agent saves the same PDF again, the changes appear in yellow on the open page. For an image or a 3D model, open the new version attached to the agent’s reply.
+
+![Add a bridge to a map, extend a 3D telescope hood and send three notes on a poster for the same stargazing event](docs/images/guides/file-feedback-details.en.gif)
+
+The demo shortens the waits.
 
 </details>
 

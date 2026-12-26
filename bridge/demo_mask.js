@@ -256,15 +256,15 @@
       for(const [a,b,kind] of spans(view.text,options)){
         const from=view.at[a],to=view.at[b-1]+1;
         out+=text.slice(cursor,from);
-        if(kind){
-          const start=out.length;
-          out+=MARKER[kind];ranges.push({from,to,start,end:out.length});
-        }else{
+        const start=out.length;
+        if(kind)out+=MARKER[kind];
+        else{
           let at=from;
           for(let k=a;k<b;k++){
             const index=view.at[k];out+=text.slice(at,index)+maskUnit(text[index]);at=index+1;
           }
         }
+        if(kind||options?.includeWords)ranges.push({from,to,start,end:out.length});
         cursor=to;
       }
       return {text:out+text.slice(cursor),ranges};

@@ -9,6 +9,7 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
   <uses-permission android:name="android.permission.WAKE_LOCK"/>
   <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE"/>
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
@@ -27,7 +28,7 @@
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
-    <service android:name=".Talk" android:exported="false" android:foregroundServiceType="microphone"/>
+    <service android:name=".Talk" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback"/>
     <!-- Only Google Play services holds this permission. -->
     <receiver android:name=".Push" android:exported="true" android:permission="com.google.android.c2dm.permission.SEND">
       <intent-filter><action android:name="com.google.android.c2dm.intent.RECEIVE"/></intent-filter>

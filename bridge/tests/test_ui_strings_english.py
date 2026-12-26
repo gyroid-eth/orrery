@@ -139,6 +139,11 @@ def _japanese_lines(source, strip=None):
 
 # Japanese on purpose (file -> pattern a whole offending line must match).
 ALLOWED = {
+    # PDF caption detection and spoken Markdown labels, never UI text.
+    "conversation_pdf_speech.js": re.compile(
+        r"table=/\^\(表\|Table\)|caption:chars\.join\(''\)\.match\(/\^\(図\|表\|"
+        r"|japanese\?'コード':'code'|japanese\?'、':', '"
+    ),
     # Example of a non-Latin script in the demo-mask help text.
     "cockpit.html": re.compile(r'id="demoMaskWordsHelp".*\(日本語\)'),
     # The full tour asks agents to play shiritori; the words are the game.
@@ -150,6 +155,14 @@ ALLOWED = {
         + "|".join(map(re.escape, (
             # Speech for a Japanese voice, never shown.
             "const SPOKEN_NAME_END_JA='です。';",
+            # Spoken commands and address delimiters, never shown.
+            "const words=raw.replace(/[。.!！?？]+$/u,'').trim();",
+            "if(/^(pause|ポーズ|休んで|yasunde)$/i.test(words)){",
+            r"if(/^(?:orrery|オー?レリー?)[、,\s]*(?:再開|再会|saikai|resume)$/i.test(words)){",
+            "const corrected=event.text.trim().replace(/[。.!！?？]+$/u,'').replace(/さん?$/,'').trim();",
+            "const comma=words.search(/[,、]/);",
+            "const key=address.replace(/さん$/,'').trim().toLowerCase();",
+            "const names=/^[ァ-ヴー・ 　]+$/.test(key)?event.address_names??[]:[];",
             # For a person who speaks Japanese while another language is chosen.
             "const SOUNDS={ja:'日本語に聞こえます',en:'Sounds like English'};",
             # Output names as a Japanese system labels them, never shown.

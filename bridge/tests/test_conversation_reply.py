@@ -7,6 +7,7 @@ import subprocess
 
 import pytest
 
+from selecting import ADD, BOX, PRESS, RELEASE, add_quote
 from test_conversation_review_regressions import cockpit, stable_roster
 from test_conversation_inline_images import message, prepare, shown
 from test_markdown_local_images import prepare as prepare_document
@@ -21,7 +22,7 @@ def ready_document(cockpit,program='codex'):
     markdown='# Rollout\n\n## Before switching\n\n'+PASSAGE
     result=dict(ok=True,kind='text',text=markdown,document='D'*32,document_path=path)
     js,wait,client=prepare_document(cockpit,f'[Rollout]({path})',{path:result},report=path)
-    js('currentAgents[0].program='+json.dumps(program)+';conversationView.close();conversationView.open()')
+    js('currentAgents[0].running=true;currentAgents[0].program='+json.dumps(program)+';conversationView.close();conversationView.open()')
     wait("Boolean(document.querySelector('.conversation-text a[data-local-path]'))")
     return js,wait,client
 
@@ -29,9 +30,9 @@ def ready_document(cockpit,program='codex'):
 def select_document(js,wait):
     js("document.querySelector('.conversation-text a[data-local-path]').click()")
     wait("Boolean(document.querySelector('.conversation-preview-markdown p'))")
-    js("""(()=>{const line=document.querySelector('.conversation-preview-markdown p');const range=document.createRange();
-      range.selectNodeContents(line);getSelection().removeAllRanges();getSelection().addRange(range);})()""")
-    wait("Boolean(document.querySelector('.document-quote-button:not([hidden])'))")
+    js(PRESS+"""(()=>{const line=document.querySelector('.conversation-preview-markdown p');const range=document.createRange();
+      range.selectNodeContents(line);getSelection().removeAllRanges();getSelection().addRange(range);})();"""+RELEASE)
+    wait('Boolean('+BOX+')')
 
 
 @pytest.mark.parametrize('program',['claude','codex','dsh','hermes','antigravity'])
@@ -40,42 +41,29 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
     js,wait,client=ready_document(cockpit,program)
     js('promptInput.value='+json.dumps(DOCUMENT_REPLY))
     select_document(js,wait)
-    assert js("document.querySelector('.document-quote-button').textContent") == 'Quote'
-    assert js("document.querySelector('.document-quote-button').title") == 'Reply with quote'
-    capture=os.environ.get('ORRERY_REPLY_SCREENSHOTS') if program=='codex' else None
-    if capture:
-        folder=Path(capture);folder.mkdir(parents=True,exist_ok=True)
-        (folder/'document-desktop-selection.png').write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
-    js("document.querySelector('.document-quote-button').click()")
-    wait("document.activeElement===promptInput && document.querySelector('[aria-label=\"Selected file preview\"]').hidden")
+    add_quote(js,wait)
+    wait("document.activeElement===promptInput && !document.querySelector('[aria-label=\"Selected file preview\"]').hidden")
     assert not js("packets.some(p=>p.type==='submit-prompt')")
-    expected=f'Reference: ReviewFixture · document | File: "{path}" | Heading: "Before switching" | Quote: "{PASSAGE}" | Reply: {DOCUMENT_REPLY}'
+    expected=f'Overall: "Please verify \\u007c Reply: literally." | Note 1: File: "{path}" | Heading: "Before switching" | Quote: "{PASSAGE}"'
     assert js('promptInput.value')==DOCUMENT_REPLY
-    assert path in js("document.querySelector('.conversation-reply-label').textContent")
-    assert js("document.querySelector('.conversation-reply-edit').value")==PASSAGE
+    assert path in js("document.querySelector('.pin-number').title")
+    assert js("document.querySelector('.pin-number').title").endswith(PASSAGE)
     js("saveDraft()")
     assert js('localStorage.getItem(PROMPT_DRAFT_KEY)')==DOCUMENT_REPLY
-    if capture:
-        (folder/'document-desktop-draft.png').write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
     if program=='codex':
-        js("document.querySelector('.conversation-reply-edit').value='Changed | Reply: quote';document.querySelector('.conversation-reply-edit').dispatchEvent(new Event('input'));document.querySelector('.conversation-reply-remove').click()")
+        js("document.querySelector('.pin-remove').click()")
         assert js('promptInput.value')==DOCUMENT_REPLY
-        assert js("document.querySelector('.conversation-reply-reference').hidden && !document.querySelector('.conversation-reply-edit').value")
+        assert js("document.querySelector('.conversation-reply-reference').hidden")
         select_document(js,wait)
-        js("document.querySelector('.document-quote-button').click()")
-    edited=expected.replace('pixels unchanged','pixels intact')
-    js("const edit=document.querySelector('.conversation-reply-edit');edit.value=edit.value.replace('pixels unchanged','pixels intact');edit.dispatchEvent(new Event('input'));sendPrompt()")
+        add_quote(js,wait)
+    js.press()
     wait("packets.filter(p=>p.type==='submit-prompt').length===1")
     packet=js("packets.find(p=>p.type==='submit-prompt')")
     assert packet['paneId']=='%901'
-    assert packet['data']==edited
-    wait("!promptBusy&&document.querySelector('.conversation-reply-reference').hidden")
-    sent="document.querySelector('.conversation-submission')"
-    wait(f"Boolean({sent}?.querySelector('.conversation-reference-name a[data-local-path]'))")
-    assert js(sent+".querySelector('.conversation-reference-name a')?.textContent")=='rollout.md'
-    assert js(sent+".querySelector('.conversation-reference-quote').textContent")==PASSAGE.replace('unchanged','intact')
-    assert js(sent+".querySelector('.conversation-submission-text').textContent")==DOCUMENT_REPLY
-    assert js('JSON.parse(localStorage.getItem(PROMPT_HISTORY_KEY)).at(-1)')==DOCUMENT_REPLY
+    assert packet['data']==expected
+    wait("!promptBusy&&document.querySelector('.pin-card').hidden")
+    assert js('promptInput.value')==''
+    assert js("!pinDeck.reader.hasReference")
     assert not js('Object.values(localStorage).some(value=>value.includes('+json.dumps(path)+'))')
     if program=='codex':
         js("createPane('OtherFixture',{paneId:'%902',windowId:'@902',width:80,height:20});setActive('%902');promptInput.focus()")
@@ -88,40 +76,68 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
         assert packet['paneId']=='%902' and packet['data']==DOCUMENT_REPLY
 
 
-@pytest.mark.parametrize('cleared',[False,True],ids=['kept','cleared-by-the-press'])
-def test_a_press_before_the_next_frame_quotes_the_whole_document_selection(cockpit,cleared):
-    js,wait,client=ready_document(cockpit)
+# Install the synthetic path routes before the Reader captures its fetch function.
+def test_multiple_document_notes_send_one_guarded_reply(cockpit):
+    js,wait,_=ready_document(cockpit)
     select_document(js,wait)
-    js("window.passage=getSelection().getRangeAt(0).startContainer.firstChild;getSelection().setBaseAndExtent(passage,0,passage,8)")
-    js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
-    # The selection grows and the button is pressed with no frame in between.
-    js("getSelection()."+('removeAllRanges()' if cleared else 'extend(passage,passage.length)')+
-       ";document.querySelector('.document-quote-button').click()")
-    assert js("document.querySelector('.conversation-reply-edit').value")==(PASSAGE[:8] if cleared else PASSAGE)
+    add_quote(js,wait)
+    assert js("!document.querySelector('[aria-label=\"Selected file preview\"]').hidden")
+    assert js("!promptSendBtn.disabled && !packets.some(p=>p.type==='submit-prompt')")
+    js("""const comment=document.querySelector('.pin-line textarea');
+      comment.value='Check the figure';comment.dispatchEvent(new Event('input',{bubbles:true}));""")
+    js(PRESS+"""(()=>{const range=document.createRange(),line=document.querySelector('.conversation-preview-markdown p').firstChild;
+      range.setStart(line,9);range.setEnd(line,17);getSelection().removeAllRanges();getSelection().addRange(range);})();"""+RELEASE)
+    add_quote(js,wait)
+    assert js("document.querySelectorAll('.pin-line').length===2 && !promptSendBtn.disabled")
+    js("document.querySelector('[aria-label=\"Remove document note 1\"]').click()")
+    assert js("pinDeck.reader.document.quotes[0].text")=='original'
+    assert not js("packets.some(p=>p.type==='submit-prompt')")
+    js(PRESS+"""(()=>{const range=document.createRange(),line=document.querySelector('.conversation-preview-markdown p').firstChild;
+      range.selectNodeContents(line);getSelection().removeAllRanges();getSelection().addRange(range);})();"""+RELEASE)
+    add_quote(js,wait)
+    js("""document.querySelectorAll('.pin-line textarea').forEach((input,i)=>{
+        input.value=['Explain the wording','👋'.repeat(1100)][i];input.dispatchEvent(new Event('input',{bubbles:true}));
+      });""")
+    # Notes too long for one message become a text file, which only the Send button may share.
+    assert js("pinDeck.reader.document.quotes[1].comment==='👋'.repeat(1100)")
+    assert js("document.querySelectorAll('.pin-line').length===2 && !packets.some(p=>p.type==='submit-prompt')")
+    js("""const last=document.querySelectorAll('.pin-line textarea')[1];
+      last.value='Check the full sentence';last.dispatchEvent(new Event('input',{bubbles:true}))""")
+    js.press()
+    wait("!promptBusy && packets.filter(p=>p.type==='submit-prompt').length===1")
+    packet=js("packets.find(p=>p.type==='submit-prompt')")
+    assert packet['paneId']=='%901'
+    assert packet['data']==(
+        f'Note 1: File: "{DOCUMENT_PATH}" | Heading: "Before switching" | Quote: "original" | Instruction: "Explain the wording"'
+        f' | Note 2: File: "{DOCUMENT_PATH}" | Heading: "Before switching" | Quote: "{PASSAGE}" | Instruction: "Check the full sentence"'
+    )
+    assert js("document.querySelector('.pin-card').hidden")
 
 
 def test_document_reply_uses_one_send_and_checks_commands_after_formatting(cockpit):
     js,wait,client=ready_document(cockpit)
     select_document(js,wait)
-    js("document.querySelector('.document-quote-button').click()")
+    add_quote(js,wait)
     js("""window.documentUploads=[];const normalFetch=window.fetch;
       window.fetch=(url,options)=>{
         if(url!=='/telemetry/prompt-attachment')return normalFetch(url,options);
         documentUploads.push(JSON.parse(options.body));
         return Promise.resolve(Response.json({path:'./.orrery-input-files/'+'a'.repeat(32)+'.txt'}));
       };
-      promptFiles.addPaths(['/fixture/notes.txt']);promptInput.value='x'.repeat(4096);sendPrompt()""")
+      const overall=promptInput;
+      overall.value='x'.repeat(2*1024*1024)""")
+    js.press()
+    wait("toastEl.textContent.includes('2 MiB')")
     assert js("documentUploads.length===0 && !packets.some(p=>p.type==='submit-prompt')")
-    assert 'do not fit' in js('toastEl.textContent')
-    js("promptInput.value='/fixture-verify';promptInput.focus();const end=promptInput.value.length;promptInput.setSelectionRange(end,end);promptInput.dispatchEvent(new Event('input'))")
-    assert js('slashQuery()===null')
+    wait("!promptBusy&&!promptSendBtn.disabled")
+    js("document.querySelector('.conversation-preview-close').click();overall.value='Check /fixture-verify';promptInput.focus()")
+    assert js("document.activeElement===promptInput")
     for kind,repeat in [('keyDown',False),('keyDown',True),('keyUp',False)]:
         client.call('Input.dispatchKeyEvent',type=kind,key='Enter',code='Enter',windowsVirtualKeyCode=13,autoRepeat=repeat)
     wait("!promptBusy && packets.filter(p=>p.type==='submit-prompt').length===1")
-    assert js('sendGuard.hidden && documentUploads.length===1')
+    assert js('sendGuard.hidden && documentUploads.length===0')
     assert js("packets.find(p=>p.type==='submit-prompt').data") == (
-        f'Reference: ReviewFixture · document | File: "{DOCUMENT_PATH}" | Heading: "Before switching"'
-        f' | Quote: "{PASSAGE}" | Reply: /fixture-verify\n\n./.orrery-input-files/'+'a'*32+'.txt'
+        f'Overall: "Check /fixture-verify" | Note 1: File: "{DOCUMENT_PATH}" | Heading: "Before switching" | Quote: "{PASSAGE}"'
     )
     js("promptInput.value='/fixture-verify';sendPrompt()")
     assert js("!sendGuard.hidden && sendGuardMsg.textContent.includes('No matching Codex command')")
@@ -164,7 +180,7 @@ def select(js, client, *, mouse=False):
             client.call('Input.dispatchMouseEvent',type='mouseMoved',button='left',buttons=1,x=rects['x']+(rects['endX']-rects['x'])*step/12,y=rects['y']+(rects['endY']-rects['y'])*step/12)
         client.call('Input.dispatchMouseEvent',type='mouseReleased',button='left',buttons=0,clickCount=1,x=rects['endX'],y=rects['endY'])
     else:
-        js('getSelection().removeAllRanges();getSelection().addRange(selectedReplyRange);document.dispatchEvent(new Event("selectionchange"))')
+        js(PRESS+'getSelection().removeAllRanges();getSelection().addRange(selectedReplyRange);'+RELEASE)
 
 
 def ready(cockpit):
@@ -173,8 +189,7 @@ def ready(cockpit):
 
 def stage(js,wait,client):
     select(js,client)
-    wait("!document.querySelector('.conversation-selection-reply').hidden")
-    js("document.querySelector('.conversation-selection-reply').click()")
+    add_quote(js,wait)
     wait("!document.querySelector('.conversation-reply-reference').hidden")
 
 
@@ -183,18 +198,17 @@ def test_selection_stages_without_sending_and_reply_uses_original_target(cockpit
     js,wait,client=ready(cockpit)
     js("promptInput.value='Please check this part again.'")
     select(js,client,mouse=layout=='desktop')
-    wait("!document.querySelector('.conversation-selection-reply').hidden")
-    assert PASSAGE[:-1] in js('getSelection().toString()')
+    wait('Boolean('+BOX+')')
     capture=os.environ.get('ORRERY_REPLY_SCREENSHOTS')
     if capture:
         folder=Path(capture);folder.mkdir(parents=True,exist_ok=True)
         (folder/(layout+'-selection.png')).write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
-    js("document.querySelector('.conversation-selection-reply').click()")
+    add_quote(js,wait)
     wait("!document.querySelector('.conversation-reply-reference').hidden")
     js('document.fonts.ready;new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
     assert js('promptInput.value')=='Please check this part again.'
     assert js("packets.filter(p=>p.type==='submit-prompt').length")==0
-    assert 'Message reference' in js("document.querySelector('.conversation-reply-label').textContent")
+    assert js("document.querySelector('.conversation-reply-chip').textContent").startswith('1 · Keep the original')
     assert 'Keep the original image pixels unchanged' in js("document.querySelector('.conversation-reply-quote').textContent")
     if layout=='phone':
         assert js("document.querySelector('.conversation-panel').getBoundingClientRect().bottom<=document.querySelector('.promptbar').getBoundingClientRect().top+1")
@@ -210,20 +224,6 @@ def test_selection_stages_without_sending_and_reply_uses_original_target(cockpit
     assert 'Use the saved source' not in sent[0]['data']
     assert sent[0]['data'].endswith('Please check this part again.')
     assert js("document.querySelector('.conversation-reply-reference').hidden")
-
-
-def test_a_press_before_the_next_frame_quotes_the_whole_selection(cockpit):
-    # A slow page delivers the end of a drag and the press together, with no frame in between.
-    js,wait,client=ready(cockpit)
-    select(js,client)
-    js("getSelection().extend(selectedReplyRange.startContainer,selectedReplyRange.startOffset+8)")
-    js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
-    assert js('getSelection().toString()')==PASSAGE[:8]
-    assert js("!document.querySelector('.conversation-selection-reply').hidden")
-    js("""getSelection().extend(selectedReplyRange.endContainer,selectedReplyRange.endOffset);
-      document.querySelector('[data-event-id=quote] .conversation-text').dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
-      document.querySelector('.conversation-selection-reply').click()""")
-    assert js("document.querySelector('.conversation-reply-quote').textContent")==PASSAGE
 
 
 @pytest.mark.parametrize('explicit', [False, True], ids=['switch-pane', 'address'])
@@ -565,7 +565,7 @@ def test_recorded_reference_uses_older_pages_in_same_conversation(cockpit, avail
 
 def test_selecting_text_does_not_move_the_document(cockpit):
     js, wait, client = ready_document(cockpit)
-    # In this window, with short words that fill the line, the Quote button has no room beside the text.
+    # In this window, with short words that fill the line, there is no room beside the text.
     client.call('Emulation.setDeviceMetricsOverride', width=1280, height=760, deviceScaleFactor=1, mobile=False)
     js('fixtures[' + json.dumps(DOCUMENT_PATH) + '].text=' + json.dumps('# Rollout\n\n' + 'so it is as we do it ' * 30))
     js("document.querySelector('.conversation-text a[data-local-path]').click()")
@@ -587,12 +587,152 @@ def test_selecting_text_does_not_move_the_document(cockpit):
         mouse('mouseMoved', line['left'] + (line['right'] - line['left']) * step / 8, 1)
         js('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
     mouse('mouseReleased', line['right'], 0)
-    wait("Boolean(document.querySelector('.document-quote-button:not([hidden])'))")
-    assert js('getSelection().toString()') == line['text']
+    wait('Boolean('+BOX+')')
+    assert js('getSelection().toString()') == line['text'] or js(BOX+".querySelector('textarea')===document.activeElement")
     assert js(place) == before
-    assert js("""(()=>{const b=document.querySelector('.document-quote-button').getBoundingClientRect(),
+    # The comment box stays inside the file, and the text does not show through it.
+    assert js("""(()=>{const b="""+BOX+""".getBoundingClientRect(),
       v=document.querySelector('.conversation-preview-content').getBoundingClientRect();
       return b.left>=v.left&&b.right<=v.right&&b.top>=v.top&&b.bottom<=v.bottom;})()""")
-    # The button lies over the end of the line; the text does not show through it.
-    assert js("document.querySelector('.document-quote-button').getBoundingClientRect().left") < line['right']
-    assert not js("/rgba|[/]/.test(getComputedStyle(document.querySelector('.document-quote-button')).backgroundColor)")
+    assert not js("/rgba|[/]/.test(getComputedStyle("+BOX+").backgroundColor)")
+
+
+def test_notes_continue_after_the_same_file_is_opened_again(cockpit):
+    js,wait,_=ready_document(cockpit)
+    for count,token in enumerate(['D'*32,'E'*32],1):
+        js('fixtures['+json.dumps(DOCUMENT_PATH)+'].document='+json.dumps(token))
+        select_document(js,wait)
+        # Another passage each time: the same one would open its own comment again.
+        js(PRESS+"(()=>{const range=document.createRange(),line=document.querySelector('.conversation-preview-markdown p').firstChild;"
+           "range.setStart(line,%d);range.setEnd(line,%d);getSelection().removeAllRanges();getSelection().addRange(range);})();"%(count*5,count*5+6)+RELEASE)
+        add_quote(js,wait)
+        assert js("document.querySelectorAll('.pin-line').length || Number(!document.querySelector('.conversation-reply-reference').hidden)")==count
+        js("document.querySelector('.conversation-preview-close').click()")
+
+
+def test_a_comment_in_a_markdown_file_is_written_and_reopened_beside_the_passage(cockpit):
+    js,wait,client=ready_document(cockpit)
+    select_document(js,wait)
+    assert not js("Boolean(document.querySelector('.document-quote-button,.document-note-button'))")
+    covers="""(()=>{const a=document.querySelector('.conversation-preview .conversation-pdf-region-highlight').getBoundingClientRect(),r=document.createRange();
+      r.selectNodeContents(document.querySelector('.conversation-preview-markdown p'));const b=r.getClientRects()[0];
+      return ['left','top','width','height'].every(key=>Math.abs(a[key]-b[key])<1.5);})()"""
+    assert js(covers)
+    client.call('Input.insertText',text='Which file?')
+    for kind in ('keyDown','keyUp'):
+        client.call('Input.dispatchKeyEvent',type=kind,key='Enter',code='Enter',windowsVirtualKeyCode=13)
+    wait("document.activeElement===promptInput")
+    assert js('!'+BOX) and js("document.querySelector('.pin-number').title").endswith(PASSAGE)
+    assert js("pinDeck.reader.document.quotes.map(note=>[note.comment,Object.hasOwn(note,'mark')])")==[['Which file?',False]]
+    # The number, and the chip after the file was closed and opened again, open the same box.
+    js("document.querySelector('.conversation-preview button.conversation-pdf-region-tag').click()")
+    assert js(BOX+".querySelector('textarea').value")=='Which file?'
+    js("document.querySelector('.conversation-preview-close').click()")
+    js("document.querySelector('.conversation-text a[data-local-path]').click()")
+    wait("Boolean(document.querySelector('.conversation-preview button.conversation-pdf-region-tag'))")
+    assert js(covers) and js('!'+BOX)
+    js("document.querySelector('.pin-number').click()")
+    assert js(BOX+".querySelector('textarea').value")=='Which file?'
+
+
+def test_many_notes_without_comments_leave_with_a_message(cockpit):
+    js,wait,_=ready_document(cockpit)
+    select_document(js,wait)
+    add_quote(js,wait)
+    for start in range(5):
+        js(PRESS+"""(()=>{const range=document.createRange(),line=document.querySelector('.conversation-preview-markdown p').firstChild;
+          range.setStart(line,%d);range.setEnd(line,%d);getSelection().removeAllRanges();getSelection().addRange(range);})();"""%(start,start+8)+RELEASE)
+        add_quote(js,wait)
+    assert js("document.querySelectorAll('.pin-number').length")==6
+    js("promptInput.value='Check these'")
+    js.press()
+    wait("!promptBusy && packets.filter(p=>p.type==='submit-prompt').length===1")
+    sent=js("packets.find(p=>p.type==='submit-prompt').data")
+    assert sent.count('Quote: ')==6 and 'Instruction' not in sent and sent.startswith('Overall: "Check these" | Note 1: ')
+
+
+def test_a_half_written_comment_waits_for_its_file(cockpit):
+    js,wait,client=ready_document(cockpit)
+    select_document(js,wait)
+    wait('document.activeElement==='+BOX+".querySelector('textarea')")
+    client.call('Input.insertText',text='Which fi')
+    js("document.querySelector('.conversation-preview-close').click()")
+    wait('!'+BOX)
+    outside="document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));"
+    # Another file, where a passage is selected and left without a word.
+    first=js('fixtures['+json.dumps(DOCUMENT_PATH)+']')
+    show=lambda file: js('fixtures['+json.dumps(DOCUMENT_PATH)+']='+json.dumps(file))
+    show({**first,'text':'# Other\n\nOther words.','document_path':'/workspace/docs/other.md'})
+    select_document(js,wait)
+    assert js(BOX+".querySelector('textarea').value")==''
+    js(outside);wait('!'+BOX)
+    js("document.querySelector('.conversation-preview-close').click()")
+    show(first)
+    js(outside+"document.querySelector('.conversation-text a[data-local-path]').click()")
+    wait("Boolean(document.querySelector('.conversation-preview button.conversation-pdf-region-tag'))")
+    js("document.querySelector('.pin-number').click()")
+    wait('Boolean('+BOX+')')
+    assert js(BOX+".querySelector('textarea').value")=='Which fi'
+    js(BOX+".querySelector('.conversation-pdf-region-add').click()")
+    assert js("[...document.querySelectorAll('.pin-line')].length")==1
+    assert js("pinDeck.reader.document.quotes.map(note=>[note.path,note.text,note.comment])")==[[DOCUMENT_PATH,PASSAGE,'Which fi']]
+
+
+def test_long_notes_without_comments_leave_as_one_file_with_a_message(cockpit):
+    path,words=DOCUMENT_PATH,'文を直す。'*300
+    js,wait,_=ready_document(cockpit)
+    js('fixtures['+json.dumps(path)+'].text='+json.dumps('# Rollout\n\n'+words+'\n\n'+words))
+    js("""window.documentUploads=[];const normalFetch=window.fetch;
+      window.fetch=(url,options)=>{
+        if(url!=='/telemetry/prompt-attachment')return normalFetch(url,options);
+        documentUploads.push(JSON.parse(options.body));
+        return Promise.resolve(Response.json({path:'./.orrery-input-files/'+'a'.repeat(32)+'.txt'}));
+      };Object.assign(currentAgents[0],{running:true,act_state:'wait'});""")
+    for index in range(2):
+        js("document.querySelector('.conversation-text a[data-local-path]').click()")
+        wait("document.querySelectorAll('.conversation-preview-markdown p').length===2")
+        js(PRESS+"(()=>{const range=document.createRange();range.selectNodeContents(document.querySelectorAll('.conversation-preview-markdown p')[%d]);"
+           "getSelection().removeAllRanges();getSelection().addRange(range);})();"%index+RELEASE)
+        add_quote(js,wait)
+        # Alone it leaves as a plain quote, cut to what the terminal takes, and says so.
+        assert js('pinDeck.reader.document.quotes.length')==index+1
+    js("promptInput.value='Check these'")
+    js.press()
+    wait("!promptBusy && packets.filter(p=>p.type==='submit-prompt').length===1")
+    assert js('documentUploads.length')==1
+    notes=base64.b64decode(js('documentUploads[0].data')).decode()
+    assert notes.count(words)==2 and 'Instruction' not in notes and notes.startswith('Overall: "Check these" | Note 1: ')
+
+
+def test_a_comment_on_another_machines_file_goes_in_the_message(cockpit):
+    js,wait,client=ready_document(cockpit)
+    js("window.localDocumentNotesOrigin=()=>false;promptInput.value='First. '")
+    select_document(js,wait)
+    wait('document.activeElement==='+BOX+".querySelector('textarea')")
+    client.call('Input.insertText',text='Which file?')
+    js(BOX+".querySelector('.conversation-pdf-region-add').click()")
+    wait('document.activeElement===promptInput&&!'+BOX)
+    assert js('promptInput.value')=='First.\nWhich file?'
+    assert js('[readerReply.document.quotes===undefined,readerReply.document.text]')==[True,PASSAGE]
+
+
+def test_message_quotes_and_document_pins_are_independent(cockpit):
+    js,wait,_=ready_document(cockpit)
+    chips="[...document.querySelectorAll('.conversation-reply-chip')].map(chip=>chip.textContent)"
+    def quote_message(comment=''):
+        js(PRESS+"(()=>{const range=document.createRange();range.selectNodeContents(document.querySelector('.conversation-text a[data-local-path]'));"
+           "getSelection().removeAllRanges();getSelection().addRange(range);})();"+RELEASE)
+        add_quote(js,wait,comment)
+    quote_message()
+    assert js(chips)==['1 · Rollout']
+    select_document(js,wait)
+    add_quote(js,wait)
+    assert js(chips)==['1 · Rollout']
+    assert js("pinDeck.reader.document.quotes[0].text")==PASSAGE
+    js("document.querySelector('.conversation-preview-close').click()")
+    quote_message('Which one?')
+    assert js(chips)==['1 · Rollout']
+    select_document(js,wait)
+    add_quote(js,wait,'Separate')
+    assert js(chips)==['1 · Rollout']
+    assert js("pinDeck.reader.document.quotes.at(-1).comment")=='Separate'

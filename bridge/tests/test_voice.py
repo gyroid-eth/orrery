@@ -562,7 +562,8 @@ def test_direct_toggles_and_startup_cleanup(stall):
         for(const [start,end] of [['function peerAgentId','async function openPeerStickerReader'],
           ['function validMailInstanceId','async function peerStickerPin'],
           ['async function acquireRemoteTerminalSession','async function uploadRemoteAttachments'],
-          ['async function relayRemotePrompt','async function sendRemoteTabPrompt']]){
+          ['function withReference','function clearDeliveredDraft'],
+      ['async function relayRemotePrompt','async function sendRemoteTabPrompt']]){
           (0,eval)(html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start))));
         }
         const party=route==='party'||route==='replaced';
@@ -1968,6 +1969,19 @@ def test_reset_keeps_worker_busy_until_obsolete_result_arrives():
     assert turns.advance() == {"generation": 1, "text": "current"}
 
 
+def test_speech_numbers_follow_their_words():
+    from voice_tts import sentences
+    for gap in ("", "\n"):
+        assert list(sentences("1. 速いこと。" + gap + "2. 軽いこと。")) == ["1. 速いこと。", "2. 軽いこと。"]
+    assert list(sentences("3.\n2026.\n速さ。\n100%")) == ["3. 2026. 速さ。 100%"]
+    assert list(sentences("1. Fast. 2. Light.")) == ["1. Fast.", "2. Light."]
+    assert list(sentences("Dr. Smith measured 3.14. Next.")) == ["Dr.", "Smith measured 3.14.", "Next."]
+    assert list(sentences("100%")) == ["100%"]
+    assert list(sentences("1. `foo.py`!\n---\n速い。")) == ["1. 速い。"]
+    assert list(sentences("3.\n2026.\n100%")) == ["3.", "2026.", "100%"]
+    assert all(len(s) <= 180 for s in sentences("1. " + "文" * 400))
+
+
 def test_speech_sentences_skip_markup_and_code():
     import voice_tts
     text = "**Done**. [Next](https://example.invalid) \u3067\u3059\u3002 `skip`\n```py\nsecret()\n```"
@@ -2120,6 +2134,10 @@ def test_speech_private_input(tmp_path, monkeypatch):
         assert json.loads(body)["voice"] == key
     with pytest.raises(KeyError):
         tts.speech_request(tmp_path, snapshot, english, "../invalid")
+    for text, worker in [("1. 速いこと。2. 軽いこと。", tts.JAPANESE_WORKER),
+                         ("結果。\n3.\n2026.\n100%", tts.JAPANESE_WORKER), ("1. Fast.", tts.ENGLISH_WORKER)]:
+        for part in tts.sentences(text):
+            assert worker in tts.speech_request(tmp_path, snapshot, part)[0]
 
 
 @pytest.mark.parametrize("stop", ["barge_in", "tts:off", "invalid"])
@@ -2141,7 +2159,15 @@ def test_converse_gateway_interrupt_and_limits(monkeypatch, tmp_path, stop, caps
 
         async def fixture(*args, **kwargs):
             if "launch" in args:
-                script = 'import time;print(\'{"ready":"CPU-Light"}\');time.sleep(20)'
+                script = """
+import json, sys
+print(json.dumps(dict(ready="CPU-Light")))
+for text in ("SunnyEuler, hi", "SunnyEular, hi"):
+    generation, size, *_ = sys.stdin.buffer.readline().split()
+    sys.stdin.buffer.read(int(size))
+    print(json.dumps(dict(text=text, generation=int(generation))))
+sys.stdin.buffer.read()
+"""
             elif tts.JAPANESE_WORKER in args or tts.ENGLISH_WORKER in args:
                 assert "English." not in str(args) + str(kwargs["env"])
                 assert kwargs["start_new_session"]
@@ -2191,6 +2217,14 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
                 assert (await ws.receive_json())["tts"] == "ready"
 
             await enable()
+            gateway._names = frozenset({"SunnyEuler"})
+            gateway._names_at = voice_gateway.time.monotonic()
+            for raw in ("SunnyEuler, hi", "SunnyEular, hi"):
+                for _ in range(5):
+                    await ws.send_bytes(bytes([1]) + bytes(640))
+                for _ in range(50):
+                    await ws.send_bytes(bytes(641))
+                assert await ws.receive_json() == {"generation": 0, "text": "SunnyEuler, hi", "heard_text": raw}
             await ws.send_str("playback")
             # The second sentence starts before tts:next, but cannot be delivered yet.
             if stop == "invalid":
@@ -2334,6 +2368,7 @@ def test_converse_guidance_and_continuation(program, remote):
     for(const [start,end] of [['function peerAgentId','async function openPeerStickerReader'],
       ['function validMailInstanceId','async function peerStickerPin'],
       ['async function acquireRemoteTerminalSession','async function uploadRemoteAttachments'],
+      ['function withReference','function clearDeliveredDraft'],
       ['async function relayRemotePrompt','async function sendRemoteTabPrompt']]){
       (0,eval)(html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start))));
     }
@@ -2895,6 +2930,7 @@ def test_converse_round1_boundary_guards():
     for(const [start,end] of [['function peerAgentId','async function openPeerStickerReader'],
       ['function validMailInstanceId','async function peerStickerPin'],
       ['async function acquireRemoteTerminalSession','async function uploadRemoteAttachments'],
+      ['function withReference','function clearDeliveredDraft'],
       ['async function relayRemotePrompt','async function sendRemoteTabPrompt']]){
       (0,eval)(html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start))));
     }

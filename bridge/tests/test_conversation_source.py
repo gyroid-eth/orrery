@@ -87,7 +87,7 @@ def test_another_computers_reader_says_what_is_wrong_without_a_code():
     page=SOURCE.with_name('cockpit.html').read_text(encoding='utf-8')
     reasons=re.search(r'^const REMOTE_RELAY_CODE_REASONS=.*?^};',page,re.M|re.S)[0]
     relay=re.search(r'^function remoteRelayErrorMessage\(.*?^}',page,re.M|re.S)[0]
-    start=page.index('      const remoteSource={');read=page[start:page.index("          setRemoteTabStatus(tab,'remote','');",start)]
+    start=page.index('      const RELAY_CURSOR=');read=page[start:page.index("          setRemoteTabStatus(tab,'remote','');",start)]
     script='const OrreryConversationSource=require(process.argv[1]);\n'+reasons+relay+r"""
 const tab={name:'Example',machine:'lab',agent:{}},remoteTabs=new Map([['Example@lab',tab]]),baseSource=null,noted=[];
 const setRemoteTabStatus=(_,status,text)=>noted.push(text);

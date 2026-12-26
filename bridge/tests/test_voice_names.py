@@ -14,6 +14,13 @@ import voice_profiles  # noqa: E402
 LIVE = ["SunnyEuler", "QuietCurie", "MiniOpus", "MiniSonnet", "AshBell", "BlueBell", "AmberNoether", "web", "BuildRunner"]
 
 
+def test_address_readings():
+    assert voice_names.address_names("サニーオイラーさん、確認して") == ["SunnyEuler"]
+    assert not voice_names.address_names("サニーオイラーさん確認して")
+    assert set(voice_names.address_names("ロイヤルオイラー、確認して")) == {"RoyalEuler", "LoyalEuler"}
+    assert not voice_names.address_names("オリーブメンデルに頼んで")
+
+
 @pytest.mark.parametrize("heard, fixed", [
     ("Sunny Euler に聞いて", "SunnyEuler に聞いて"),
     ("SunnyEular に聞いて", "SunnyEuler に聞いて"),

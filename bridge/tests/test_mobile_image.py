@@ -78,7 +78,7 @@ def test_symlink_folder_is_never_used(tmp_path):
     assert not list(other.iterdir())
 
 
-@pytest.mark.parametrize('case',['upload','probe','wrong_owner','wrong_revision','changed_pane','disabled','no_workspace','no_pillow'])
+@pytest.mark.parametrize('case',['upload','probe','slow_probe','slow_upload','wrong_owner','wrong_revision','changed_pane','disabled','no_workspace','no_pillow'])
 def test_real_bridge_route_validates_pane_before_image_and_keeps_text_send(tmp_path,monkeypatch,case):
     import contextlib
     import json
@@ -98,7 +98,9 @@ def test_real_bridge_route_validates_pane_before_image_and_keeps_text_send(tmp_p
             def admission(self,row,deadline):
                 yield self.read(row['bridge'],row['pane_id'],deadline)
         async def get_bridge(name):return bridge
-        async def root(row):return None if case=='no_workspace' else tmp_path
+        async def root(row):
+            if case in {'slow_probe','slow_upload'}:raise asyncio.TimeoutError
+            return None if case=='no_workspace' else tmp_path
         async def capture(*args,**kwargs):return SimpleNamespace(lines=['fixture'])
         bridge.capture_mobile_preview=capture
         sent=[]
@@ -133,8 +135,12 @@ def test_real_bridge_route_validates_pane_before_image_and_keeps_text_send(tmp_p
                 if case=='changed_pane':version[0]+=1
                 if case=='disabled':coordinator.set_enabled(False)
                 if case=='no_pillow':monkeypatch.setattr(mobile_image,'Image',None)
-                status,result=await post('image',dict(choice=choice,revision=rev,image=None if case in {'probe','no_workspace','no_pillow'} else picture()))
+                status,result=await post('image',dict(choice=choice,revision=rev,image=None if case in {'probe','slow_probe','no_workspace','no_pillow'} else picture()))
                 assert sent==[]
+                if case in {'slow_probe','slow_upload'}:
+                    assert status==503 and result=={'error':'input_unavailable'}
+                    assert not (tmp_path/'.orrery-input-images').exists()
+                    return
                 if case in {'wrong_owner','wrong_revision','changed_pane','disabled'}:
                     assert status==403 and not (tmp_path/'.orrery-input-images').exists()
                     return

@@ -97,5 +97,27 @@ def older_page(pasts, before, limit):
         page = reader.read_page(before=cursor or None, limit=limit)
     older = f"past.{key}.{page['before']}" if page["has_older"] else f"past.{pasts[at - 1]['id']}." if at else None
     events = [{**event, "id": f"past.{key}.{event['id']}", "cursor_before": f"past.{key}.{event['cursor_before']}"
-               if event.get("cursor_before") else older} for event in page["events"]]
+               if event.get("cursor_before") else older, "cursor_after": f"past.{key}.{event.get('cursor_after') or ''}"}
+              for event in page["events"]]
     return {**page, "events": events, "before": older, "has_older": older is not None, "mode": "cursor"}
+
+
+def start(reader):
+    """The cursor of the first record, to read forward. Hermes only has its latest messages."""
+    if reader.provider == "codex":
+        return reader.read_page(limit=1)["before"].partition(":")[0] + ":0"
+    return None if reader.provider == "hermes" else reader.cursor((0, 0, 0))
+
+
+def newer_page(pasts, after, limit):
+    """One page forward. After the last earlier conversation comes `past..`, the start of the one that goes on."""
+    _, key, cursor = after.split(".", 2)
+    at = next((index for index, past in enumerate(pasts) if past["id"] == key), None)
+    if at is None:
+        raise HistoryUnavailable("invalid_cursor")
+    with open_reader(pasts[at]) as reader:
+        page = reader.read_page(after=cursor or start(reader), limit=limit)
+    newer = f"past.{key}.{page['after']}" if page["has_newer"] else f"past.{pasts[at + 1]['id'] if at + 1 < len(pasts) else ''}."
+    events = [{**event, "id": f"past.{key}.{event['id']}", "cursor_before": f"past.{key}.{event.get('cursor_before') or ''}",
+               "cursor_after": f"past.{key}.{event.get('cursor_after') or ''}"} for event in page["events"]]
+    return {**page, "events": events, "after": newer, "has_newer": True, "mode": "cursor"}

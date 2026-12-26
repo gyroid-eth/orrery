@@ -62,7 +62,15 @@ html[data-color-theme="light"] #spawnOverlay {
 }
 #spawnTask::placeholder,.spawn-search input::placeholder {color:var(--ink-dim)}
 #spawnForm #spawnDiscardDraft {position:absolute;inset:12px 12px auto auto}
-.spawn-launcher:has(#spawnDiscardDraft:not([hidden])) #spawnTask {padding-inline-end:54px}
+#spawnForm #spawnMic {position:absolute;inset:12px 12px auto auto}
+#spawnForm #spawnMic[aria-pressed=true] {color:var(--amber);background:rgb(var(--theme-accent-rgb) / .18)}
+#spawnForm #spawnMic[aria-pressed=true] svg {color:inherit}
+#spawnForm #spawnMic[aria-busy=true] svg,.has-comment-tools button[aria-busy=true] svg {display:none}
+#spawnMic[aria-busy=true]::after,.has-comment-tools button[aria-busy=true]::after {content:"";width:14px;height:14px;border:2px solid;border-right-color:transparent;border-radius:50%;animation:spawn-transcribe 1s linear infinite}
+@keyframes spawn-transcribe {to {transform:rotate(360deg)}}
+#spawnTask {padding-inline-end:54px}
+.spawn-launcher:has(#spawnDiscardDraft:not([hidden])) #spawnMic {right:48px}
+.spawn-launcher:has(#spawnDiscardDraft:not([hidden])) #spawnTask {padding-inline-end:92px}
 .spawn-status {overflow-wrap:anywhere;margin:0 22px 12px;color:var(--theme-status-alert,#e0655f);font-size:12px;line-height:1.5}
 .spawn-row {display:flex;align-items:center;gap:8px;padding:10px 12px 12px 16px}
 #spawnForm .spawn-chip,#spawnForm .spawn-icon-button {min-width:0;white-space:nowrap}
