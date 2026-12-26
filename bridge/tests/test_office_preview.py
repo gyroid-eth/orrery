@@ -70,3 +70,36 @@ def test_profile_reuse_and_single_recovery(monkeypatch):
     assert seen[0] == seen[1] == seen[2] != seen[3]
     assert not seen[0].exists()
     office._profile.cleanup()
+
+
+@pytest.mark.parametrize('standard,installed', [(True, True), (False, True), (False, False)])
+def test_windows_office_location(tmp_path, monkeypatch, standard, installed):
+    import base64
+    from pathlib import Path
+    office = preview.office_preview
+    original = Path.is_file
+    def exists(path):
+        if path.name == 'soffice.com':
+            return standard
+        return path.name == 'powershell.exe' or original(path)
+    monkeypatch.setattr(Path, 'is_file', exists)
+    monkeypatch.setattr(office.shutil, 'which', lambda _: None)
+    paths = []
+    def translate(args, **kw):
+        paths.append(Path(args[-1]))
+        return args[-1]
+    monkeypatch.setattr(office.subprocess, 'check_output', translate)
+    def run(args, **kw):
+        script = base64.b64decode(args[-1]).decode('utf-16-le')
+        assert ('InstallPath' in script) == (not standard)
+        assert 'Start-Process -FilePath $exe' in script
+        if not installed:
+            return 127
+        (paths[0] / 'out/input.pdf').write_bytes(PDF)
+        return 0
+    monkeypatch.setattr(office.subprocess, 'call', run)
+    if installed:
+        assert office._render(b'fixture', '.docx', tmp_path) == PDF
+    else:
+        with pytest.raises(ValueError, match='office_missing'):
+            office._render(b'fixture', '.docx', tmp_path)

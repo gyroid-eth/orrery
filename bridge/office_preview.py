@@ -18,21 +18,37 @@ _jobs = {}
 _profile = None
 
 
-def _windows(root, suffix, profile, target):
+POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
+
+
+def _windows(root, suffix, profile, target, standard):
     # Use a Windows PID, not the WSL interop proxy. The private profile prevents
     # soffice from handing the request to a Writer the user is editing in.
     def windows_uri(path):
         win = subprocess.check_output(['wslpath', '-w', str(path)], text=True, timeout=5)
         return 'file:' + quote(win.strip().replace('\\', '/'), safe='/:')
     uri = windows_uri(root)
+    locate = r"$exe='C:\Program Files\LibreOffice\program\soffice.com'" if standard else r"""
+    foreach ($base in 'HKLM:\SOFTWARE','HKLM:\SOFTWARE\WOW6432Node','HKCU:\SOFTWARE') {
+        $key=Get-Item -LiteralPath "$base\LibreOffice\UNO\InstallPath" -ErrorAction SilentlyContinue
+        if (!$key) { continue }
+        $dir=$key.GetValue('')
+        if (!$dir) { continue }
+        $exe=[IO.Path]::Combine($dir,'soffice.com')
+        if ([IO.File]::Exists($exe)) { break }
+        $exe=$null
+    }
+    if (!$exe) { exit 127 }
+    """
     script = f"""
     $ErrorActionPreference='Stop'
-    $p=Start-Process 'C:\\Program Files\\LibreOffice\\program\\soffice.com' -WindowStyle Hidden -PassThru -ArgumentList '-env:UserInstallation={windows_uri(profile)} --headless --norestore --nodefault --nofirststartwizard --convert-to {target} --outdir {uri}/out {uri}/input{suffix}'
+    {locate}
+    $p=Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -ArgumentList '-env:UserInstallation={windows_uri(profile)} --headless --norestore --nodefault --nofirststartwizard --convert-to {target} --outdir {uri}/out {uri}/input{suffix}'
     if (!$p.WaitForExit(45000)) {{ taskkill.exe /PID $p.Id /T /F; exit 124 }}
     exit $p.ExitCode
     """
     encoded = base64.b64encode(script.encode('utf-16-le')).decode()
-    return subprocess.call(['/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',
+    return subprocess.call([POWERSHELL,
                             '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -62,13 +78,16 @@ def _render(data, suffix, profile):
         target = 'xlsx' if suffix == '.xlsx' else 'pdf'
         dest = root / 'out'
         dest.mkdir()
-        if Path('/mnt/c/Program Files/LibreOffice/program/soffice.com').is_file():
-            status = _windows(root, suffix, profile, target)
-        else:
-            tool = next((p for p in ('/Applications/LibreOffice.app/Contents/MacOS/soffice',
+        standard = Path('/mnt/c/Program Files/LibreOffice/program/soffice.com').is_file()
+        tool = None if standard else next((p for p in ('/Applications/LibreOffice.app/Contents/MacOS/soffice',
                         'libreoffice', 'soffice', '/usr/lib/libreoffice/program/soffice') if shutil.which(p)), None)
-            if not tool:
+        if not tool:
+            if not standard and not Path(POWERSHELL).is_file():
                 raise ValueError('office_missing')
+            status = _windows(root, suffix, profile, target, standard)
+            if status == 127:
+                raise ValueError('office_missing')
+        else:
             with subprocess.Popen([tool, '-env:UserInstallation=' + profile.as_uri(),
                     '--headless', '--norestore', '--nodefault', '--nofirststartwizard',
                     '--convert-to', target, '--outdir', str(dest), str(source)], start_new_session=True,
