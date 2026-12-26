@@ -64,6 +64,8 @@ def test_mesh_response(tmp_path,monkeypatch):
     def get(extra=''):
         request=make_mocked_request('GET','/telemetry/conversation/preview?ref='+ref['id']+extra,app=app)
         return asyncio.run(backend.serve_conversation_preview(request))
+    mobile=json.loads(get('&mobile=1').body)
+    assert mobile['kind']=='mesh' and base64.b64decode(mobile['data'])==OBJ
     meta=json.loads(get().body)
     assert meta['kind']=='mesh' and meta['document_path']==str(tmp_path/'part.obj')
     query='&mesh='+meta['mesh_version']
@@ -78,6 +80,10 @@ def test_mesh_limits(tmp_path):
     store,row,ref=record(tmp_path,'part.stl',STL)
     version=store.read(ref['id'],row)['mesh_version']
     path=tmp_path/'part.stl'
+    with path.open('wb') as f:
+        f.truncate(4*1024*1024+1)
+    with pytest.raises(PreviewUnavailable,match='preview_too_large'):
+        store.read(ref['id'],row,mobile=True)
     path.write_bytes(ASCII)
     with pytest.raises(PreviewUnavailable,match='preview_changed'):
         store.read(ref['id'],row,mesh=version)

@@ -646,7 +646,7 @@ class ReferenceStore:
         # delivery calls grant their raster images, as before.
         if not allowed and is_image:allowed=shown or any(path.is_relative_to(root) for root in self.image_roots)
         if not allowed:raise PreviewUnavailable('preview_path_denied')
-        allowed_types=TEXT_EXT | (MESH_EXT if not mobile and not document_media else set()) | (MEDIA_EXT | office_preview.EXT if document_media else VIDEO_EXT | (PDF_FILES if show_files and mobile else set()))
+        allowed_types=TEXT_EXT | (MESH_EXT if not document_media and (not mobile or show_files) else set()) | (MEDIA_EXT | office_preview.EXT if document_media else VIDEO_EXT | (PDF_FILES if show_files and mobile else set()))
         if show_files:allowed_types=allowed_types | {'.xlsx'}
         if not is_image and path.suffix.lower() not in allowed_types and path.name not in {'Makefile','Dockerfile','LICENSE'}:
             raise PreviewUnavailable('preview_type_denied')
@@ -1452,20 +1452,24 @@ class ReferenceStore:
     def read_visual(self,path,entry,mobile,thumbnail,mesh):
         suffix=path.suffix.lower()
         if suffix in MESH_EXT:
-            if mobile or thumbnail:raise PreviewUnavailable('preview_type_denied')
+            if thumbnail or (mobile and (mesh is not None or entry.get('markdown_image'))):
+                raise PreviewUnavailable('preview_type_denied')
             with open_file(path) as (fd,info):
                 if suffix in {'.step','.stp'}:raise PreviewUnavailable('mesh_step')
-                if info.st_size>MAX_MESH:raise PreviewUnavailable('preview_too_large')
+                if info.st_size>(4*1024*1024 if mobile else MAX_MESH):raise PreviewUnavailable('preview_too_large')
                 signature=media_signature(info)
                 version=hashlib.sha256(str(signature).encode()).hexdigest()
-                if mesh is None:
+                if mesh is None and not mobile:
                     return dict(kind='mesh',format=suffix[1:],mesh_version=version,
                                 label=path.name[:160],document_path=str(path))
-                if version!=mesh:raise PreviewUnavailable('preview_changed')
+                if not mobile and version!=mesh:raise PreviewUnavailable('preview_changed')
                 with os.fdopen(fd,'rb',closefd=False) as stream:
                     data=stream.read(info.st_size)
                 if len(data)!=info.st_size or media_signature(os.fstat(fd))!=signature:
                     raise PreviewUnavailable('preview_changed')
+                if mobile:
+                    return dict(kind='mesh',format=suffix[1:],mesh_version=version,
+                                label=path.name[:160],document_path=str(path),data=base64.b64encode(data).decode('ascii'))
                 return data
         if mesh is not None:raise PreviewUnavailable('preview_type_denied')
         if thumbnail:raise PreviewUnavailable('preview_type_denied')
