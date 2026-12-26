@@ -64,6 +64,20 @@ const tests={
   is('hidden is real',document.hidden);hide(false);await wait(2500);is('no microphone without a touch',T.opens===1&&!live());
   is('asks for a tap',!!document.querySelector('[aria-label="Continue voice"]'))},
  async refused(){await begin();hide(true);is('hidden is real',document.hidden);await over()},
+ async cloneMute(){T.cloneFirst=true;await tests.foregroundMute()},
+ async foregroundMute(){
+  const clones=[],clone=MediaStreamTrack.prototype.clone;
+  MediaStreamTrack.prototype.clone=function(){const t=clone.call(this);clones.push(t);return t};
+  await begin();
+  is('page has a live clone',clones.length===1&&clones[0].readyState==='live');
+  (T.cloneFirst?clones[0]:T.masters[0]).dispatchEvent(new Event('mute'));
+  is('all tracks stopped',!live()&&clones.every(t=>t.readyState==='ended'));
+  clones[0].dispatchEvent(new Event('unmute'));
+  await until('waiting for touch',()=>document.querySelector('[aria-label="Continue call"]'));
+  press('Continue call'); // A synthetic click must not authorize a new capture.
+  await wait(1000);
+  is('no automatic capture',T.opens===1&&!live());
+ },
  async phoneCall(){await begin();hide(true);T.masters[0].dispatchEvent(new Event('mute'));await over();
   await wait(2500);is('not taken back',T.opens===1);hide(false);await wait(2500);is('nor in front without a touch',T.opens===1&&!live())},
  async stopButton(){await begin();hide(true)},
