@@ -9151,7 +9151,8 @@ agentDetail.id='agentDetail';agentDetail.className='agent-detail';agentDetail.se
 agentDetail.setAttribute('aria-labelledby','agentDetailName');agentDetail.tabIndex=-1;agentDetail.hidden=true;
 const detailGraph=document.getElementById('orrery'),detailGraphDivider=document.getElementById('mailGraphDivider');
 detailGraphDivider.after(agentDetail);
-let detailAnchor=null,detailHideTimer=0,detailRendered='',restoringMiniFocus=false;
+let detailMouseX,detailMouseY,waitingDetailRow=null;
+let detailAnchor=null,detailHideTimer=0,detailRendered='',restoringDetailFocus=false;
 let permissionChangeBusy=false,permissionApi=null,permissionApiRequest=null,permissionApiCheckedAt=-Infinity;
 let selectedAgent=null,currentAgents=[];
 const descriptorStore=RosterDescriptor.createStableDescriptorStore();
@@ -10615,6 +10616,7 @@ function setHoverCardsEnabled(on){
   });
 })();
 function showAgentDetail(el){
+  if(waitingDetailRow===el)waitingDetailRow=null;
   if(!isHoverCardsEnabled()){
     if(detailAnchor)hideAgentDetail(detailAnchor,true);
     else agentDetail.hidden=true;
@@ -10748,14 +10750,31 @@ async function runPeerSession(peer,action,value=undefined,{resume=false}={}){
     dropPeerView(peer);
   }
 }
+// Layout can send mouseenter without moving the mouse. Remember the row
+// until the first real movement inside it, even if it was just inserted.
+document.addEventListener('mousemove',event=>{
+  if(event.clientX===detailMouseX&&event.clientY===detailMouseY)return;
+  detailMouseX=event.clientX;detailMouseY=event.clientY;
+  const row=waitingDetailRow;waitingDetailRow=null;
+  if(row?.contains(event.target))showAgentDetail(row);
+},true);
+document.addEventListener('mouseleave',()=>{
+  // Returning to the window at the same coordinates is a new hover.
+  detailMouseX=detailMouseY=undefined;waitingDetailRow=null;
+});
+function enterRosterDetail(event){
+  const row=event.currentTarget;
+  if(event.clientX===detailMouseX&&event.clientY===detailMouseY)waitingDetailRow=detailAnchor===row?null:row;
+  else showAgentDetail(row);
+}
 function bindPeerAgentDetail(el,model){
   if(!el||!model)return;
   el.__ocPeerModel=model;
   if(el.__ocPeerDetailBound)return;
   el.__ocPeerDetailBound=true;
-  el.addEventListener('mouseenter',()=>showAgentDetail(el));
+  el.addEventListener('mouseenter',enterRosterDetail);
   el.addEventListener('mouseleave',()=>{if(detailAnchor===el)scheduleAgentDetailHide(el);});
-  el.addEventListener('focusin',()=>showAgentDetail(el));
+  el.addEventListener('focusin',()=>{if(!restoringDetailFocus)showAgentDetail(el);});
   el.addEventListener('focusout',()=>{if(detailAnchor===el)scheduleAgentDetailHide(el);});
 }
 function hideAgentDetail(el,force=false){
@@ -10805,11 +10824,12 @@ function syncMiniAgentDetail(nodes,focusedName){
     else hideAgentDetail(previous,true);
   }
   const focused=nodes.get(focusedName);
-  if(focused){
-    // A redraw should preserve keyboard focus and any explicit dismissal.
-    restoringMiniFocus=true;
-    try{focused.focus({preventScroll:true});}finally{restoringMiniFocus=false;}
-  }
+  if(focused)restoreDetailFocus(focused);
+}
+function restoreDetailFocus(el){
+  // Moving a focused row or graph node must not reopen a dismissed card.
+  restoringDetailFocus=true;
+  try{el.focus({preventScroll:true});}finally{restoringDetailFocus=false;}
 }
 new MutationObserver(()=>{
   if(detailGraph.hasAttribute('hidden')&&isMiniDetailAnchor(detailAnchor)&&
@@ -10826,8 +10846,9 @@ function bindAgentDetail(el,mini=false){
   }else{
     el.tabIndex=0;el.setAttribute('role','button');
   }
-  el.addEventListener('mouseenter',()=>{
-    if(!mini||!isMiniDetailAnchor(detailAnchor)||detailAnchor===el)showAgentDetail(el);
+  el.addEventListener('mouseenter',event=>{
+    if(!mini)return enterRosterDetail(event);
+    if(!isMiniDetailAnchor(detailAnchor)||detailAnchor===el)showAgentDetail(el);
     // Let the pointer cross other nodes on its way down to the dock.
     else hoverTimer=setTimeout(()=>{
       if(el.matches(':hover')&&(!detailAnchor||!agentDetailHasFocus(detailAnchor)))showAgentDetail(el);
@@ -10838,7 +10859,7 @@ function bindAgentDetail(el,mini=false){
     if(detailAnchor===el)scheduleAgentDetailHide(el);
   });
   el.addEventListener('focusin',()=>{
-    if(!mini||(!restoringMiniFocus&&el.matches(':focus-visible')))showAgentDetail(el);
+    if(!restoringDetailFocus&&(!mini||el.matches(':focus-visible')))showAgentDetail(el);
   });
   el.addEventListener('focusout',()=>{if(detailAnchor===el)scheduleAgentDetailHide(el);});
   el.addEventListener('keydown',event=>{
@@ -11921,7 +11942,7 @@ function reorderRoster(live,positions=null){
     }
     if(hidden||el.classList.contains('filtered-out'))hideAgentDetail(el);
   }
-  if(orderChanged&&focus?.getClientRects().length&&focus!==document.activeElement)focus.focus({preventScroll:true});
+  if(orderChanged&&focus?.getClientRects().length&&focus!==document.activeElement)restoreDetailFocus(focus);
   paintPinnedBoundary();
   if(byTeam)syncRemoteRosterSelection();
   rosterEditor.reposition();

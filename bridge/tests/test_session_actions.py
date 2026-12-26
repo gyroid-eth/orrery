@@ -4,7 +4,7 @@ import json
 import pytest
 from aiohttp import test_utils, web
 
-from test_mobile_session import LAUNCH, NAME, ROW, SCOPE, roster_row
+from test_mobile_session import LAUNCH, NAME, PHONE_ID, ROSTER_ID, ROW, SCOPE, roster_row
 from mobile_session import MobileSessions
 from session_actions import ACTIONS_KEY, STOP_UNCONFIRMED, SessionActions, _http_result, dashboard_request, desktop_exit
 
@@ -29,8 +29,13 @@ def test_live_lookup_and_unsupported_scope_fallback():
             return {"agents": [row]}
         calls.clear()
         actions.dashboard = older
-        assert await actions.row(NAME, {}, live=True) == row
+        ref = dict(mail_instance_id=PHONE_ID, mail_agent_id=17)
+        assert await actions.row(NAME, ref, live=True) == row
         assert calls == ["/api/agents?scope=live", ROW]
+        row["mail_instance_id"] = PHONE_ID + "-"
+        assert await actions.row(NAME, ref) is None
+        row.update(mail_instance_id=ROSTER_ID, mail_agent_id=True)
+        assert await actions.row(NAME, dict(ref, mail_agent_id=1)) is None
     asyncio.run(run())
 
 
@@ -71,12 +76,12 @@ def test_exit_is_confirmed_only_after_the_terminal_closes(monkeypatch):
     asyncio.run(run())
 
 
-def slow_roster(calls, *, running=True, everyone=False):
+def slow_roster(calls, *, running=True, everyone=False, instance=ROSTER_ID):
     """Telemetry where a read of the whole roster never answers in time, and one agent's row does."""
     async def dashboard(path, payload=None, *, timeout):
         nonlocal running
         calls.append(path if payload is None or not payload.get("check_only") else path + ":check")
-        row = dict(roster_row(running=running), resume_capability="ready")
+        row = dict(roster_row(running=running), resume_capability="ready", mail_instance_id=instance, effort_live=True)
         if path == "/api/agents?scope=live":
             return {"scope": "live", "agents": [row] if running else []}
         if path == ROW:
@@ -88,6 +93,8 @@ def slow_roster(calls, *, running=True, everyone=False):
             running = False
             return {"ok": True, "actions": ["exit-sent"]}
         if path == "/api/jump":
+            if "effort" in payload:
+                return {"ok": True, "result": "effort", "value": payload["effort"]}
             return {"ok": True, "action": "validated" if payload.get("check_only") else "resumed", "tools_changed": True}
         assert path == "/api/agents"
         raise TimeoutError
@@ -109,7 +116,7 @@ def test_permission_change_resumes_the_agent_while_the_whole_roster_is_slow(shor
         actions = SessionActions(slow_roster(calls, everyone=everyone))
         if phone:
             mobile = MobileSessions(actions, lambda: True)
-            view = await mobile.request(dict(action="view", name=NAME), SCOPE)
+            view = await mobile.request(dict(action="view", name=NAME, mail_instance_id=PHONE_ID, mail_agent_id=17), SCOPE)
             assert view["ok"], view
             result = await mobile.request(dict(action="computer_use", value="view", ticket=view["ticket"]), SCOPE)
         else:
@@ -118,6 +125,27 @@ def test_permission_change_resumes_the_agent_while_the_whole_roster_is_slow(shor
         assert result["ok"] and result["result"] == "restarted", result
         assert [path for path in calls if path.startswith(("/api/exit", "/api/jump"))] == [
             "/api/jump:check", "/api/exit", "/api/jump"]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("instance,phone", [(ROSTER_ID, PHONE_ID), (PHONE_ID, ROSTER_ID)])
+@pytest.mark.parametrize("action,value,result", [("effort", "high", "effort"), ("browser_mode", "temporary", "restarted")])
+def test_phone_session_identity(short_wait, instance, phone, action, value, result):
+    async def run():
+        calls = []
+        actions = SessionActions(slow_roster(calls, instance=instance))
+        mobile = MobileSessions(actions, lambda: True)
+        view = dict(action="view", name=NAME, mail_instance_id=phone, mail_agent_id=17)
+        for wrong in (dict(mail_instance_id="f"*32), dict(mail_agent_id=18)):
+            assert not (await mobile.request({**view, **wrong}, SCOPE))["ok"]
+        review = await mobile.request(view, SCOPE)
+        assert review["ok"], review
+        # The live and single-agent feeds can spell the same ID differently.
+        if action == "browser_mode":
+            actions.dashboard = slow_roster(calls, instance=phone)
+        changed = await mobile.request(dict(action=action, value=value, ticket=review["ticket"]), SCOPE)
+        assert changed["ok"] and changed["result"] == result, changed
+        assert calls[-1] == "/api/jump"
     asyncio.run(run())
 
 
@@ -366,7 +394,7 @@ def test_effort_is_one_live_write_without_stopping_or_resuming():
 
         actions = SessionActions(dashboard)
         result = await actions.run(NAME, "effort", "high", api=67,
-                                   desktop_expected={"running": True,
+                                   desktop_expected={"running": True, "mail_instance_id": PHONE_ID, "mail_agent_id": 17,
                                        "session_action_revision": row["session_action_revision"]})
         assert result["ok"] and result["result"] == "effort"
         assert [path for path, _ in writes] == ["/api/jump"]

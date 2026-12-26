@@ -1062,6 +1062,39 @@ def test_real_create_app_routes_existing_manager_only_without_starting_recorders
 
 
 
+def test_mobile_attachment_matches_compact_ref_to_roster(tmp_path, monkeypatch):
+    import mobile_input
+    import orrery_backend as ob
+
+    class Boundary:
+        shared = transport = None
+        home = tmp_path
+
+    row = dict(mail_instance_id="01234567-89ab-cdef-0123-456789abcdef", mail_agent_id=17)
+    ref = dict(row, mail_instance_id=row["mail_instance_id"].replace("-", ""))
+    reader = SimpleNamespace(provider="claude", cwd=str(tmp_path), assert_identity=lambda: None)
+    async def bound(*args):
+        return row
+    async def command(*args, **kwargs):
+        return SimpleNamespace(ok=True, overflow=False, lines=[str(tmp_path)])
+
+    monkeypatch.setattr(ob, "LegacyTargetBoundary", Boundary)
+    monkeypatch.setattr(ob, "conversation_bound_row", bound)
+    monkeypatch.setattr(ob, "open_reader", lambda _: contextlib.nullcontext(reader))
+    captured = []
+    monkeypatch.setattr(mobile_input, "install_routes", lambda app, c: captured.append(c) or c)
+    async def run():
+        ob.create_app(Boundary(), mobile_input_enabled=True)
+        choice = dict(name="FixtureAgent", pane_id="%3", bridge=SimpleNamespace(send_command=command), ref=ref)
+        workspace = captured[0].image_workspace
+        assert await workspace(choice) == tmp_path
+        assert await workspace(dict(choice, ref=dict(ref, mail_agent_id=18))) is None
+        assert await workspace(dict(choice, ref=dict(ref, mail_instance_id="f"*32))) is None
+        row.clear()
+        assert await workspace(choice) == tmp_path
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize('expanded', [False, True])
 @pytest.mark.parametrize('kind', ['japanese', 'quotes'])
 def test_http_preview_negotiates_capacity_and_stays_within_json_budget(tmp_path, expanded, kind):
@@ -1636,6 +1669,7 @@ def test_prepare_allows_newline_for_a_body_but_not_for_steer(tmp_path):
     'targets-wrong-agent-id',
     'targets-wrong-instance-id',
     'targets-duplicate-name',
+    'targets-duplicate-ref',
     'targets-not-running',
     'targets-retired-but-alive',
     'targets-mail-linked-false',
@@ -1668,7 +1702,8 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
 
     monkeypatch.setattr(ob, 'LegacyTargetBoundary', Boundary)
 
-    instance = '01234567-89ab-cdef-0123-456789abcdef'
+    roster_id = '01234567-89ab-cdef-0123-456789abcdef'
+    instance = roster_id.replace('-', '')
     harness_map = {
         'claude': ('claude-code', 'anthropic'),
         'codex': ('codex', 'openai'),
@@ -1693,7 +1728,7 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
             'program': program,
             'provider': provider,
             'mail_linked': False if case == 'targets-mail-linked-false' else True,
-            'mail_instance_id': instance,
+            'mail_instance_id': roster_id,
             'mail_agent_id': 17,
         }
         if case == 'targets-mail-linked-missing':
@@ -1706,11 +1741,13 @@ def test_legacy_instance_identity_end_to_end_and_fail_closed(tmp_path, monkeypat
                 None if case == 'targets-agents-scope-mode-missing'
                 else 'project' if case == 'targets-project-scope' else 'instance'
             ),
-            'mail_instance_id': None if case == 'targets-agents-instance-missing' else instance,
+            'mail_instance_id': None if case == 'targets-agents-instance-missing' else roster_id,
             'agents': [agent_row],
         }
         if case == 'targets-duplicate-name':
             telemetry_state['agents'].append(dict(agent_row, mail_agent_id=18))
+        if case == 'targets-duplicate-ref':
+            telemetry_state['agents'].append(dict(agent_row, name='Other', mail_instance_id=instance))
 
         class Resolver:
             def __init__(self, boundary):

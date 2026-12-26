@@ -251,6 +251,26 @@ def test_start_does_not_select_an_occupied_port(tool):
         assert port != occupied
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux command group cleanup")
+@pytest.mark.parametrize("interrupt", [signal.SIGINT, signal.SIGTERM])
+def test_stop_after_interrupted_runner(tool, interrupt):
+    # A runner may discard its entire process group on Ctrl-C or timeout.
+    # Check isolation before teardown so even a regression leaves stop usable.
+    with subprocess.Popen(
+        ["sh", "-c", '"$1" start || exit 1; kill -"$2" "$$"', "runner", tool["script"], str(int(interrupt))],
+        env=tool["env"], start_new_session=True, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as runner:
+        _, err = runner.communicate(timeout=20)
+        assert runner.returncode == -interrupt, err
+    state = _state_dir(tool)
+    supervisor = int((state / "supervisor-pid").read_text())
+    assert os.getpgid(supervisor) != runner.pid
+    stopped = _run(tool, "stop")
+    assert stopped.returncode == 0, stopped.stderr
+    assert not state.exists()
+
+
 def test_stop_removes_the_process_profile_and_state(tool):
     port = _url(_run(tool, "start"))
     args = _args(tool)

@@ -64,8 +64,19 @@ class EffortRateLimited(Refused):
         self.retry_after = retry_after
 
 
-def same(first, second, fields):
-    return all(first.get(key) == second.get(key) for key in fields)
+def mail_instance_key(value):
+    # The phone strips UUID separators. Never repair malformed roster IDs.
+    return value.replace("-", "") if isinstance(value, str) and MAIL_INSTANCE.fullmatch(value) else value
+
+
+def same(first, second, fields=None):
+    for key in second if fields is None else fields:
+        a, b = first.get(key), second.get(key)
+        if key == "mail_instance_id":
+            a, b = mail_instance_key(a), mail_instance_key(b)
+        if a != b or (key == "mail_agent_id" and type(a) is not type(b)):
+            return False
+    return True
 
 
 def message(value):
@@ -268,7 +279,7 @@ class SessionActions:
         if len(candidates) > 1:
             raise Refused("This session could not be uniquely verified")
         row = candidates[0] if candidates else None
-        return row if row and all(row.get(k) == v for k, v in (ref or {}).items()) else None
+        return row if row and (not ref or same(row, ref)) else None
 
     async def _require_row(self, name, ref, *, live=False):
         for retry in (False, True):
@@ -527,7 +538,7 @@ class SessionActions:
             if action == "approval_mode" and (original is not None or not valid_action(action, value)
                     or not {"history_session_id", "session_action_revision", "approval_mode"} <= set(desktop_expected or {})):
                 raise Refused("Refresh the session before changing approval mode")
-            if desktop_expected and any(row.get(key) != value for key, value in desktop_expected.items()):
+            if desktop_expected and not same(row, desktop_expected):
                 raise Refused("The agent changed. Choose the action again")
             if (action != "exit" and desktop_expected is not None and start(row)
                     and start(desktop_expected) != start(row)):

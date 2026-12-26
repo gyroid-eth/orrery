@@ -555,6 +555,10 @@ def main(command, *args):
         print(time.monotonic() + float(args[0]))
         return 0
     if command == "launch":
+        # Linux runners can kill the whole command group after start returns.
+        # Keep the supervisor alive for stop, with its recorded PID unchanged.
+        if sys.platform == "linux" and os.getpgrp() != os.getpid():
+            os.setsid()
         session_file, start_file, profile, owner_file, deadline, chrome, port = args
         flags = ["--remote-debugging-address=127.0.0.1"]
         if os.getuid() == 0:
