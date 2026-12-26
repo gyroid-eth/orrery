@@ -196,15 +196,14 @@
       if(!e.isTrusted||!noting||e.pointerType==='touch')return;
       const s=getSelection(),touch=e.type==='touchend';
       if(touch)s.removeAllRanges();
-      let area=s.isCollapsed,line;
+      let area=s.isCollapsed;
       if(area&&!touch&&e.type!=='pointerup')return;
       if(area){
         const {clientX:x,clientY:y}=point;
         const caret=document.caretRangeFromPoint?.(x,y);
         if(caret?.startContainer.nodeType===3){
           const ink=document.createRange();ink.selectNodeContents(caret.startContainer);
-          line=[...ink.getClientRects()].find(r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom);
-          if(line){
+          if([...ink.getClientRects()].some(r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom)){
             if(!touch)return;
             const node=caret.startContainer;
             if(node.length>512){
@@ -224,7 +223,7 @@
           if(range.endOffset>start&&range.endOffset<end)range.setEnd(el,end);
         }
       }
-      const r=area?new DOMRect(point.clientX,point.clientY,1,1):line||range.getBoundingClientRect();
+      const r=area||touch?new DOMRect(point.clientX,point.clientY,1,1):range.getBoundingClientRect();
       if(!area&&!visible(el.nodeType===1?el:el.parentElement))return;
       // A double click on the trailing half of a large glyph can select the next word.
       const gap=Math.max(12,Math.min(96,r.height*.6));
