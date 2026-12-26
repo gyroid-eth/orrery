@@ -21,6 +21,7 @@ from guide_scenes import (
     save_permission_any_harness_guide, save_permission_guide,
 )
 from hero_scene import save_machine_hero, save_readme_tablet, save_team_hero
+from notes_scene import SCENES, capture, output
 from PIL import Image, ImageDraw
 from readme_scene import save_call, save_phone_story, save_stickers
 from reader_scene import save_reader
@@ -69,7 +70,7 @@ def build_dashboard_bundle(root):
 
 @contextlib.contextmanager
 def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme_phone=False, machines=None,
-             permission_any_harness=False, switch=None, story=None, story_scene="phone"):
+             notes=None, permission_any_harness=False, switch=None, story=None, story_scene="phone"):
     command = [sys.executable, str(Path(__file__).with_name("fixture.py")), root]
     if guide_board is not None:
         command.extend(["--guide-board", guide_board])
@@ -81,6 +82,8 @@ def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme
         command.append("--readme-phone")
     if machines:
         command.extend(["--machines", machines])
+    if notes:
+        command.extend(["--notes", notes])
     if switch:
         command.extend(["--switch", switch])
     if story:
@@ -145,7 +148,7 @@ def main():
         "--cdp", default=os.environ.get("ORRERY_CDP_URL", "http://127.0.0.1:9250")
     )
     parser.add_argument(
-        "--group", choices=("all", "cockpit", "dashboard", "phone", "guides", "hero", "reader", "permissions", "permissions-any-harness", "readme-phone", "readme", "machines", "voice", "switch"), default="all"
+        "--group", choices=("all", "cockpit", "dashboard", "phone", "guides", "hero", "reader", "permissions", "permissions-any-harness", "readme-phone", "readme", "machines", "voice", "switch", "notes"), default="all"
     )
     parser.add_argument(
         "--contact-sheet", type=Path, help="Optional contact sheet PNG path for --group permissions-any-harness"
@@ -184,6 +187,7 @@ def main():
         default="all",
         help="Capture one guide clip in isolation (--group guides)",
     )
+    parser.add_argument("--notes-scene", choices=("all", *SCENES), default="all")
     args = parser.parse_args()
     if args.group in {"guides", "hero", "reader", "permissions", "machines", "voice"} and args.guide_board is None:
         parser.error(f"--group {args.group} requires --guide-board")
@@ -193,6 +197,10 @@ def main():
         "::1",
     }:
         parser.error("--cdp must be a loopback Chrome debugging endpoint")
+    if args.group == "notes":
+        languages = [args.language] if args.language else ["ja", "en"]
+        for language in languages:
+            output(args.output / "cockpit", "file-notes", language).unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="orrery-docs-media-") as directory:
         root = Path(directory)
         cockpit_commit = snapshot(
@@ -204,9 +212,15 @@ def main():
         args.output.mkdir(parents=True, exist_ok=True)
         (args.output / "capture-sources.txt").write_text(
             f"orrery {cockpit_commit}\ntelemetry {telemetry_commit}\n"
-            f"group {args.group}\nscene {args.scene}\n",
+            f"group {args.group}\nscene {args.notes_scene if args.group == 'notes' else args.scene}\n",
             encoding="utf-8",
         )
+        if args.group == "notes":
+            for language in languages:
+                with fixtures(root, machines=language, notes=language) as (url, _):
+                    with camera(args.cdp, (1200, 840)) as page:
+                        capture(page, args.output / "cockpit", url, language, args.notes_scene)
+            return
         if args.group == "readme-phone":
             with fixtures(root, readme_phone=True) as (_, phone):
                 with camera(args.cdp, (390, 844), phone=True) as browser:
