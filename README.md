@@ -303,7 +303,7 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 
 1. 鉛筆を押し、画像や PDF の一部をドラッグで囲みます。3D モデルでは、部品の表面をクリックして点を打てます。
 2. コメントを書いて矢印を押すと、番号付きの下書きに加わります。ほかの場所にも同じように印を付け、入力欄の送信ボタンでまとめて送ります。
-3. PC では、エージェントが同じ PDF、Markdown、Word、PowerPoint、Excel を更新すると、開いたまま変更箇所を黄色で確認できます。スマホで黄色くなるのは Markdown だけです。画像や 3D モデルは返信に添えられた新版を開きます。
+3. PC では、エージェントが同じ PDF、Markdown、HTML、Word、PowerPoint、Excel を更新すると、開いたまま変更箇所を黄色で確認できます。スマホで黄色くなるのは Markdown だけです。画像や 3D モデルは返信に添えられた新版を開きます。
 
 **Office ファイルは .docx・.pptx・.xlsx のみ、各 16 MB までです。** Word と PowerPoint は、ファイルのある PC に LibreOffice を入れると、PDF プレビューに印を付けられます。Excel は LibreOffice がなくても、セルや範囲を選んでから鉛筆を押してコメントできます。結果が保存されていない数式の再計算には LibreOffice が必要です。[資料ごとの操作](docs/read-a-file.md)
 
