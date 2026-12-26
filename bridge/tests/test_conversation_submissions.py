@@ -132,6 +132,97 @@ def test_messages_queued_in_one_turn_share_the_record_antigravity_joins_them_in(
     assert js("reader.querySelectorAll('.conversation-submission').length")==0
 
 
+@pytest.mark.parametrize('case', ['queued', 'first-stamp', 'record-first', 'reopen', 'image-only', 'two-images'])
+def test_antigravity_combined_image_shows_one_record_after_reply(cockpit, tmp_path, case):
+    import base64
+    from mobile_image import save_image
+    from test_conversation_antigravity import SID, history, line, page, step, ReferenceStore
+    from test_conversation_input_images import png
+
+    js, wait, _ = prepare(cockpit, 'antigravity')
+    picture = base64.b64encode(png()).decode()
+    labels = ['Tiles.png', 'Stars.png'] if case == 'two-images' else ['Tiles.png']
+    saved = [Path(save_image(tmp_path, picture, label=label)) for label in labels]
+    paths = ['./' + path.relative_to(tmp_path).as_posix() for path in saved]
+    relative = '\n'.join(paths)
+    first = 'Count the tiles in the grid.'
+    caption = '' if case == 'image-only' else 'Check the blue tile\nand count the stars.'
+    second = caption + '\n\n' + relative if caption else relative
+    js("""conversationView.close();
+      Object.assign(currentAgents[0],{program:'agy',provider:'antigravity',running:true,
+        act_state:'work',history_session_id:""" + json.dumps(SID) + """});
+      conversationView.open();
+      const base=fetch,paths=""" + json.dumps(paths) + """;
+      window.fetch=(url,options)=>String(url).includes('/telemetry/prompt-attachment')
+        ?Promise.resolve(Response.json({path:paths.shift()})):base(url,options);
+      clock=Math.floor(clock/1000)*1000+1020;""")
+    wait("reader.querySelector('[data-event-id=old]')!==null")
+    js("promptInput.value=" + json.dumps(first) + ";void sendPrompt()")
+    wait('receipts.length===1&&!promptBusy')
+    if case == 'record-first':
+        js("""const original=send;
+          window.send=p=>{
+            if(p.type!=='submit-prompt'||p.mode==='queue-status')return original(p);
+            packets.push(p);
+            window.acceptImage=()=>handle({type:'input-ack',paneId:p.paneId,id:p.inputAck,status:'accepted'});
+            return true;
+          };""")
+    js("clock+=" + ("400" if case == 'first-stamp' else "165000") + """;
+      const pixels=Uint8Array.from(atob(""" + json.dumps(picture) + """),c=>c.charCodeAt(0));
+      promptFiles.add(""" + json.dumps(labels) + """.map(label=>new File([pixels],label,{type:'image/png'})));
+      promptInput.value=""" + json.dumps(caption) + """;void sendPrompt()""")
+    wait('!!window.acceptImage&&promptBusy' if case == 'record-first' else 'receipts.length===2&&!promptBusy')
+    sent = ("packets.filter(p=>p.type==='submit-prompt'&&p.mode!=='queue-status')"
+            ".map(p=>[p.session,p.paneId,p.data,p.mode||null])")
+    expected = [['ReviewFixture', '%901', first, 'queue'],
+                ['ReviewFixture', '%901', second, None if caption else 'queue']]
+    assert js(sent) == expected
+    assert js("reader.querySelectorAll('.conversation-submission').length") == 2
+    if case == 'reopen':
+        js('conversationView.close()')
+
+    # Feed one native input and its answer through the actual transcript and preview adapters.
+    joined = first + '\n' + second
+    stamp = js('clock+=28000;new Date(clock).toISOString()')
+    first_stamp = js('new Date(receipts[0].submittedAt+30).toISOString()') if case == 'first-stamp' else stamp
+    transcript = tmp_path / 'antigravity-cli/brain' / SID / '.system_generated/logs/transcript.jsonl'
+    transcript.parent.mkdir(parents=True)
+    request = '<USER_REQUEST>\n' + joined + '\n</USER_REQUEST>'
+    prompts = [dict(step(4, 'USER_INPUT', 'USER_EXPLICIT', request), created_at=first_stamp),
+               dict(step(5, 'PLANNER_RESPONSE', 'MODEL', 'Fixture response.'), created_at=stamp)]
+    transcript.write_bytes(b''.join(line(item) for item in prompts))
+    binding = dict(name='ReviewFixture', program='agy', history_binding='bound',
+                   history_session_id=SID, history_receipt_ts=stamp, transcript_path=str(transcript))
+    result = page(binding)
+    store = ReferenceStore()
+    for path, image in zip(paths, saved):
+        store.remember_upload(binding['name'], path, image)
+    with history.open_reader(binding) as reader:
+        store.decorate_all(binding, reader, result['events'])
+    record, reply = result['events']
+    assert record['text'] == joined
+    if caption:
+        assert record['input_display_text'] == first + '\n' + caption
+        thumb = store.read(record['references'][0]['id'], binding, thumbnail=True)
+        js("OrreryConversationSource.Source.prototype.reference=async()=>(" + json.dumps(thumb) + ")")
+    js("OrreryConversationSource.Source.prototype.read=async()=>(" + json.dumps(result) + ");" +
+       ("conversationView.open()" if case == 'reopen' else "conversationView.refresh()"))
+    wait("reader.querySelector('[data-event-id=\"" + reply['id'] + "\"]')!==null")
+    if caption:
+        wait("reader.querySelector('.conversation-event .conversation-inline-image img')?.naturalWidth>0")
+    if case == 'record-first':
+        assert js("receipts.length===1&&reader.querySelectorAll('.conversation-submission').length===2")
+        js('acceptImage()')
+        wait('receipts.length===2&&!promptBusy')
+    assert js('receipts.map(r=>Boolean(r.queueAction||r.queueHint))') == [True, not caption]
+    assert js('receipts.map(r=>r.text)') == [first, second]
+    assert js(sent) == expected
+    for event in (record, reply):
+        assert js("reader.querySelectorAll('[data-event-id=\"" + event['id'] + "\"]').length") == 1
+    assert js("Array.from(reader.querySelectorAll('.conversation-submission'),"
+              "r=>[r.querySelector('.conversation-submission-text').textContent,r.dataset.state])") == []
+
+
 def test_split_receipt_stays_on_sent_pane_when_focus_moves(cockpit):
     js,wait,client=prepare(cockpit,split=True)
     js("promptInput.value=sentText;sendPrompt();document.querySelector('.split-cell[data-session=OtherFixture] .split-history-toggle').click()")

@@ -964,6 +964,42 @@ function placeCrops(box,tiles){
     function receiptBody(item){
       return item.matchable&&item.raw&&!item.attachments?.length&&!(item.broadcastCount>1)?lineText(item.raw):'';
     }
+    let sendOrder=0;
+    // Antigravity can stamp a whole queued turn with the first send's time.
+    // Require a fresh read and every staged image path, even without previews.
+    function joinedImages(event,eligible,sequence,key,ts){
+      if(providerLabel!=='Antigravity'||mode!=='cursor'||!eligible.length||!Number.isFinite(ts)
+          ||!Number.isSafeInteger(event.step_index)||event.step_index<0||isPast(event)
+          ||event.kind!=='text'||event.truncated||event.queued_notice||event.mail?.length||event.input_image_count
+          ||!event.text.includes('./.orrery-input-images/')||fingerprint(getContext()||{})!==contextKey)return null;
+      const rows=[...submissions,...sending.values()].sort((a,b)=>a.order-b.order),text=lineText(event.text);
+      let match=null;
+      for(const [i,first] of rows.entries()){
+        if(!eligible.includes(first)||!waitsInQueue(first)||!receiptBody(first))continue;
+        let remaining=text,images=false;
+        for(let j=i;j<rows.length;j++){
+          const item=rows[j],files=item.attachments||[];
+          if(item.scope!==contextKey||item.order!==first.order+j-i||j>i&&item.at<=rows[j-1].at
+              ||sequence<item.nextRead||item.withdrawn||item.recorded||item.known.has(key)||item.uncertain?.has(key)
+              ||!item.sending&&item.broadcastCount!==1||!item.matchable||!item.raw)break;
+          const raw=lineText(item.raw);
+          if(files.length){
+            const paths=raw.split('\n').slice(-files.length);
+            if(paths.length!==files.length||files.some(file=>file.kind!=='image')
+                ||paths.some(path=>!/^\.\/\.orrery-input-images\/[a-f0-9]{32}\.(?:png|jpg)$/u.test(path)))break;
+            images=true;
+          }else if(!waitsInQueue(item))break;
+          if(remaining===raw&&images){
+            if(match)return null;
+            match=rows.slice(i,j+1);
+            break;
+          }
+          if(item.sending||!remaining.startsWith(raw+'\n'))break;
+          remaining=remaining.slice(raw.length+1);
+        }
+      }
+      return match;
+    }
     function sameReference(sent,record){
       return sent&&record&&sent.agent===record.agent&&sent.id===record.id&&sent.role===record.role&&sent.quote===record.quote;
     }
@@ -1074,7 +1110,7 @@ function placeCrops(box,tiles){
       if(landings.length)renderSubmissions({preserve:false});
       return landings;
     }
-    function reconcileSubmissions(incoming,direction,sequence,replayed=null,origins=null){
+    function reconcileSubmissions(incoming,direction,sequence,replayed=null,origins=null,ack=null){
       const landings=[];
       if(coalescingRecord&&Date.now()-coalescingRecord.at>COALESCING_MS)coalescingRecord=null;
       if(!submissions.length&&!coalescingRecord&&
@@ -1145,8 +1181,9 @@ function placeCrops(box,tiles){
             }
           }
         }
+        const held=ack?.heldImage?.key===key;
         if(event.role!=='user'||event.kind!=='text'&&!event.queued_notice
-            ||matchedSubmissions.has(key)&&!appended.length)continue;
+            ||matchedSubmissions.has(key)&&!appended.length&&!held)continue;
         const text=normalizePrompt(event.text),imageText=imagePromptText(event);
         const fraction=/\.(\d+)(?:Z|[+-]\d\d:\d\d)$/.exec(event.ts||'');
         const secondsOnly=!fraction||!/[1-9]/.test(fraction[1]);
@@ -1216,7 +1253,15 @@ function placeCrops(box,tiles){
           }
         }
         const isRecent=item=>(ts>=item.at||coarseSameSecond(item))&&ts-item.at<=COALESCING_MS;
-        const matched=appended.length?appended:candidates.length?[candidates[0]]:
+        const group=!appended.length&&!candidates.length&&(held||!replayed?.has(key))&&joinedImages(event,eligible,sequence,key,ts);
+        // A record can precede the final acknowledgement. Only that attempt may reuse it.
+        if(held&&(!group||ack.heldImage.ts!==ts||ack.heldImage.first!==group[0].order||ack.order!==group.at(-1).order))continue;
+        if(group&&group.at(-1).sending){
+          group.at(-1).heldImage={key,ts,first:group[0].order};
+          matchedSubmissions.add(key);
+          continue;
+        }
+        const matched=appended.length?appended:candidates.length?[candidates[0]]:group||
           coalescedSubmissions(body,eligible,item=>waitsInQueue(item)||isRecent(item),item=>unseen(item)&&(ts>=item.at||sequence>=item.nextRead));
         if(matched.length){
           const receipt=matched[0];
@@ -2877,8 +2922,9 @@ function placeCrops(box,tiles){
     listen(document,'oc:prompt-sending',event=>{
       const detail=event.detail;
       if(!opened||!enabled||detail?.name!==agent||typeof detail.attemptId!=='string'||typeof detail.text!=='string')return;
-      const matchable=detail.text.length<=65536;
+      const matchable=detail.text.length<=65536,current=detail.paneId&&getContext();
       sending.set(detail.attemptId,{id:detail.attemptId,attemptId:detail.attemptId,name:agent,sending:true,
+        order:++sendOrder,scope:current&&detail.paneId===current.terminalPaneId?fingerprint(current):null,
         raw:matchable?detail.text:null,matchable,known:new Set(observedIds),nextRead:readSequence+1,
         at:Number.isFinite(detail.startedAt)?detail.startedAt:Date.now(),
         origin:detail.origin,attachments:detail.attachments,...submissionPreview(detail)});
@@ -2903,12 +2949,13 @@ function placeCrops(box,tiles){
         submissions.push({id:detail.id,attemptId:pending?attempt:null,name:agent,at:Number.isFinite(detail.submittedAt)?detail.submittedAt:Date.now(),
           text:text.slice(0,65536),raw:detail.text.length<=65536?detail.text:null,
           length:text.length,matchable:text.length<=65536,attachments:pending?.attachments,...presentation,
+          order:pending?.order,scope:pending?.scope,
           known:pending?pending.known:new Set(observedIds),uncertain:new Set(),
           nextRead:pending?pending.nextRead:readSequence+1,queuedAt:pending?.queuedAt,withdrawn:pending?.withdrawn,
           broadcastCount:detail.broadcastCount,queueAction:detail.queueAction,queueHint:detail.queueHint});
         if(pending){
           let landings;
-          changeTail(()=>{landings=reconcileSubmissions(receiptHistory(attempt),'newer',readSequence,observedIds);});
+          changeTail(()=>{landings=reconcileSubmissions(receiptHistory(attempt),'newer',readSequence,observedIds,null,pending);});
           for(const [row,flight] of landings)motion?.flyPrompt(row,flight,flight.remaining);
         }else renderSubmissions();
         empty.hidden=true;

@@ -18249,7 +18249,7 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
   const release=()=>bar?.classList.remove('reader-send-pending');
   const onPresented=bar?()=>bar.classList.add('reader-send-pending'):null;
   const read=readReply?.(text);
-  notify('oc:prompt-sending',{text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width},onPresented});
+  notify('oc:prompt-sending',{paneId:target.paneId,text,displayText,attachments,startedAt:submittedAt,origin:{top,right,width},onPresented});
   return {
     matches:record=>record.name===target.session&&record.at>submittedAt&&record.text===text,
     cancel:()=>{release();read?.(false);notify('oc:prompt-send-cancelled');},
