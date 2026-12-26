@@ -301,7 +301,7 @@ Learn more: [Switch models and providers mid-conversation](docs/en/switch-model.
 <details>
 <summary><strong>11. Mark a file to show your agent what you mean</strong></summary>
 
-“On page 3, in the figure on the right, the legend at the bottom…” Describing a spot in words takes a long message, and the wrong part may still change. In ORRERY, open the file your agent made in Reader, mark the spot and add a short comment. It works on desktop and Android.
+“On page 3, in the figure on the right, the legend at the bottom…” Describing a spot in words takes a long message, and the wrong part may still change. In ORRERY, open the file your agent made in Reader, mark the spot and add a short comment. **It works on Mac, Windows and Linux, and on your phone or tablet.**
 
 ![Add a bridge to a map, extend a 3D telescope hood and send three notes on a poster for the same stargazing event](docs/images/guides/file-feedback-details.en.gif)
 
@@ -338,7 +338,7 @@ The demo shortens the waits.
 
 The last two columns show what turns yellow when the agent updates the open file.
 
-| Type | Extensions | File limit for notes | Desktop highlights | Android highlights |
+| Type | Extensions | File limit for notes | Desktop highlights | Phone highlights |
 | --- | --- | --- | --- | --- |
 | Word and PowerPoint | `.docx` `.pptx` | 16 MiB | Text and figures | Text |
 | Excel | `.xlsx` | 16 MiB | Cells | Cells |
@@ -347,14 +347,14 @@ The last two columns show what turns yellow when the agent updates the open file
 | HTML | `.html` | 8 MiB | Text | — |
 | Images | `.png` `.jpg` `.jpeg`<br>`.webp` `.gif` | 32 MiB<br>64 megapixels | — | — |
 | Video | `.mp4` `.mov` `.webm` | 512 MiB | — | — |
-| 3D | `.stl` `.obj` | Desktop 80 MiB<br>Android 4 MiB | — | — |
+| 3D | `.stl` `.obj` | Desktop 80 MiB<br>Phone 4 MiB | — | — |
 
 Where the table shows “—”, changes aren’t highlighted, so open the updated file in the agent’s reply.
 
 - **Office** support covers only the three formats above. Word and PowerPoint need LibreOffice on the computer holding the file. Excel needs it only to recalculate formulas with no saved result.
 - On desktop only, you can edit **HTML** text that matches a unique passage in the source. **Animated GIFs** are view-only. Video requires playback support on your device.
 
-[Controls and limits by format](docs/en/read-a-file.md) · Untested on iPhone and iPad.
+[Controls and limits by format](docs/en/read-a-file.md)
 
 </details>
 

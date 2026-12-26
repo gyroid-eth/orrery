@@ -301,7 +301,7 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 <details>
 <summary><strong>11. ファイルに印を付けて、エージェントに伝える</strong></summary>
 
-「3 ページ目の、右の図の、下の凡例を…」。直してほしい場所を言葉だけで伝えると、文が長くなり、違う所が変わってしまうこともあります。ORRERY では、エージェントが作ったファイルを Reader で開き、その場所に印を付けて、ひとこと書くだけで伝わります。PC と Android で使えます。
+「3 ページ目の、右の図の、下の凡例を…」。直してほしい場所を言葉だけで伝えると、文が長くなり、違う所が変わってしまうこともあります。ORRERY では、エージェントが作ったファイルを Reader で開き、その場所に印を付けて、ひとこと書くだけで伝わります。**Mac・Windows・Linux の画面でも、スマホやタブレットでも使えます。**
 
 ![月の観望会の地図に橋を描き、3D のフードを延ばし、ポスターに 3 件の希望を反映する様子](docs/images/guides/file-feedback-details.gif)
 
@@ -328,7 +328,7 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 **活用例**
 
 - **報告書や論文（Word・PDF・Markdown）**: 3 つの段落に「根拠を足して」「短くして」「前の段落とつなげて」と付けて、1 回で送る。長い文書は[読み上げ](docs/voice.md)で聞きながら確かめる
-- **発表スライド（PowerPoint・HTML）**: 図を囲んで「右に寄せて」と頼む。HTML の文は、PC ならその場で打ち替える
+- **発表スライド（PowerPoint・HTML）**: 図を囲んで「右に寄せて」と頼む。HTML の文は、パソコンの画面ならその場で打ち替える
 - **見積もりや機材表（Excel）**: セルの範囲を選んで「20 人の場合で計算し直して」と頼む
 - **ポスターや写真（画像）**: 3 か所を囲んで、題字・配色・余白の希望をまとめて伝える
 - **動画**: 気になる場面で止め、字幕を囲んで「あと 1 秒長く出して」と頼む
@@ -338,7 +338,7 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 
 右の 2 列は、同じファイルを開いたまま更新したときに黄色になる箇所です。
 
-| 種類 | 拡張子 | コメント時の上限 | PC の黄色表示 | Android の黄色表示 |
+| 種類 | 拡張子 | コメント時の上限 | パソコンの黄色表示 | スマホの黄色表示 |
 | --- | --- | --- | --- | --- |
 | Word・PowerPoint | `.docx` `.pptx` | 16 MiB | 文・図 | 文 |
 | Excel | `.xlsx` | 16 MiB | セル | セル |
@@ -347,14 +347,14 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 | HTML | `.html` | 8 MiB | 文 | — |
 | 画像 | `.png` `.jpg` `.jpeg`<br>`.webp` `.gif` | 32 MiB<br>6,400 万画素 | — | — |
 | 動画 | `.mp4` `.mov` `.webm` | 512 MiB | — | — |
-| 3D | `.stl` `.obj` | PC 80 MiB<br>Android 4 MiB | — | — |
+| 3D | `.stl` `.obj` | パソコン 80 MiB<br>スマホ 4 MiB | — | — |
 
 「—」の欄は変更箇所が黄色にならないので、エージェントの返信に添えられた新版を開いてください。
 
-- **Office** は表の 3 形式のみです。Word と PowerPoint はファイルのある PC に LibreOffice が必要です。Excel で必要なのは、結果が未保存の数式を再計算するときだけです。
-- **HTML** で原文の位置を特定できる文は、PC でのみ直接編集できます。**アニメーション GIF** は表示のみ。動画は端末で再生できるものに限ります。
+- **Office** は表の 3 形式のみです。Word と PowerPoint はファイルのあるパソコンに LibreOffice が必要です。Excel で必要なのは、結果が未保存の数式を再計算するときだけです。
+- **HTML** で原文の位置を特定できる文は、パソコンの画面で直接編集できます。**アニメーション GIF** は表示のみ。動画は端末で再生できるものに限ります。
 
-[形式ごとの操作と制限](docs/read-a-file.md) · iPhone・iPad は実機未確認です。
+[形式ごとの操作と制限](docs/read-a-file.md)
 
 </details>
 
