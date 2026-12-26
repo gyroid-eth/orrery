@@ -2,6 +2,8 @@
 
 [日本語](../mobile.md) · [README](../../README.en.md) · [Docs index](README.md) · [Installation](install.md) · [Standalone Telemetry install](telemetry-install.md) · [Configuration](configuration.md)
 
+[iPhone and iPad notifications and personal builds](ios.md)
+
 ![Open an agent’s conversation on a phone, answer its sticker with one tap, and add an instruction to the turn in progress](../images/guides/mobile.en.gif)
 
 *Waits are shortened.*

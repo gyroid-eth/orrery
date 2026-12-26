@@ -213,6 +213,8 @@ Keep your agents moving while you are away from your desk. Open ORRERY in any ph
 
 The **[Android app](docs/en/android.md)** (Android 12 or later) connects when you scan the QR code in **Settings → Phone** on your computer. Voice conversations continue with the screen off, and you get a notification when an agent needs a reply.
 
+[iPhone and iPad · Web Push and building the prototype in Xcode](docs/en/ios.md)
+
 ![Press the lightning button on a waiting bubble in the phone Reader, and the terminal receives it](docs/images/guides/queued-current-turn-mobile.gif)
 
 Learn more: [Use ORRERY on a phone](docs/en/mobile.md) · [Android app](docs/en/android.md) · [Steer a working agent mid-turn](docs/en/steer.md).

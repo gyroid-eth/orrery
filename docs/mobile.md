@@ -2,6 +2,8 @@
 
 [English](en/mobile.md) · [README](../README.md) · [ドキュメント索引](README.md) · [インストール](install.md) · [Telemetry 単体導入](telemetry-install.md) · [設定](configuration.md)
 
+[iPhone・iPad の通知と自分でビルドする手順](ios.md)
+
 ![スマホで agent の会話を開き、付箋の選択肢を押して返し、作業中の agent に Current turn で指示を足す](images/guides/mobile.gif)
 
 *待つ時間は縮めています。*

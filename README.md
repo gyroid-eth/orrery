@@ -213,6 +213,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 
 **[Android アプリ](docs/android.md)**（Android 12 以上）は、パソコンの **Settings → Phone** の QR コードを読むとつながります。画面を消しても声の会話が続き、返事が要る時に通知が届きます。
 
+[iPhone・iPad で使う（Web 通知と Xcode での試作のビルド）](docs/ios.md)
+
 ![スマホの Reader で待ちの吹き出しの稲妻を押すと、端末が受け取る](docs/images/guides/queued-current-turn-mobile.gif)
 
 詳しくは [スマホから使う](docs/mobile.md) · [Android アプリ](docs/android.md) · [作業中の割り込みの指示（Steer）](docs/steer.md)。
