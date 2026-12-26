@@ -1472,23 +1472,23 @@
   .prompt-notices{position:absolute;left:18px;right:18px;bottom:calc(100% + 4px);z-index:6;
     display:flex;flex-direction:column;gap:6px;pointer-events:none}
   .prompt-notices > :is(.unconfirmed,.steer-fallback){position:relative;left:auto;right:auto;bottom:auto;
-    pointer-events:auto;flex-wrap:wrap}
-  /* ── an unacknowledged send: it may already be in the terminal, so the
-     identical text cannot leave again without saying so first ── */
-  .unconfirmed{position:absolute;left:18px;right:18px;bottom:calc(100% + 4px);z-index:6;
-    display:flex;align-items:center;gap:9px;padding:9px 12px;
-    background:linear-gradient(180deg,rgba(122,86,10,.72),rgba(66,48,8,.58));
-    border:1px solid var(--amber);border-radius:8px;
-    box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / .3),0 -6px 24px rgba(0,0,0,.4)}
+    pointer-events:auto}
+  /* An unconfirmed send and a voice refusal share one compact row. Only the message wraps. */
+  .unconfirmed{display:flex;align-self:flex-start;align-items:center;gap:7px;
+    max-width:100%;min-height:28px;padding:1px 4px 1px 8px;
+    background:var(--panel);border:1px solid rgb(var(--theme-ink-rgb) / .22);border-radius:8px}
   .unconfirmed[hidden]{display:none}
-  .unconfirmed .sg-msg{flex:1;font-size:11.5px;color:var(--ink);line-height:1.45}
-  .unconfirmed .modal-btn{display:grid;place-items:center;padding:6px 8px}
+  .unconfirmed .sg-msg{min-width:0;overflow-wrap:anywhere;padding-block:3px;
+    font-size:11.5px;color:var(--ink-dim);line-height:1.45}
+  .unconfirmed .modal-btn{width:var(--oc-size);padding:0;color:var(--ink)}
+  .unconfirmed .modal-btn.primary{color:var(--ink)}
+  .unconfirmed .modal-btn:not(:hover){background:transparent;border-color:transparent}
   .prompt-notices > :is(.unconfirmed,.steer-fallback) .modal-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;
     stroke-linecap:round;stroke-linejoin:round}
   /* ── a refused current-turn send: name the condition and offer the same
      draft as a normal queued message without touching the draft ── */
   .steer-fallback{position:absolute;left:18px;right:18px;bottom:calc(100% + 4px);z-index:6;
-    display:flex;align-items:center;gap:9px;padding:9px 12px;
+    display:flex;flex-wrap:wrap;align-items:center;gap:9px;padding:9px 12px;
     background:linear-gradient(180deg,rgba(122,86,10,.72),rgba(66,48,8,.58));
     border:1px solid var(--amber);border-radius:8px;
     box-shadow:0 0 0 1px rgb(var(--theme-accent-rgb) / .3),0 -6px 24px rgba(0,0,0,.4)}

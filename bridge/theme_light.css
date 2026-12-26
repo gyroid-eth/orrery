@@ -94,7 +94,7 @@ html[data-color-theme="light"] .agent-detail{
 }
 html[data-color-theme="light"] .settings-popover,
 html[data-color-theme="light"] .toast{background:color-mix(in srgb,var(--panel) 94%,transparent)}
-html[data-color-theme="light"] .unconfirmed,
+html[data-color-theme="light"] .unconfirmed{border-color:rgb(var(--theme-ink-rgb) / .26)}
 html[data-color-theme="light"] .steer-fallback{
   background:color-mix(in srgb,var(--amber) 14%,var(--panel));
   border-color:var(--theme-accent-edge);box-shadow:0 4px 16px var(--theme-shadow-low)}
