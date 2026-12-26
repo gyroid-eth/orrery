@@ -43,6 +43,23 @@ def others(reader):  # noqa: F811
     return start
 
 
+def test_twentieth_note_in_an_ended_conversation(reader):
+    js, wait, _ = reader()
+    js("(()=>{" + OTHERS + """
+        old[340].role='user';
+        old[340].text=Array.from({length:20},(_,i)=>
+            'Note '+(i+1)+': File: "draft.md" | Quote: "Paragraph" | Instruction: "amendment'+(i+1)+'"').join(' | ');
+    })()""")
+    js("box().querySelector('.conversation-find-open').click();type('amendment20')")
+    wait("!!wide()")
+    js("wide().click()")
+    wait("hits().length===3")
+    js("hits()[0].click()")
+    wait("!!over()?.querySelector('.sent-notes button[aria-expanded=true]')")
+    wait("""(()=>{const rect=over().querySelectorAll('.sent-notes b')[19].getBoundingClientRect();
+        const view=over().getBoundingClientRect();return rect.top>view.top && rect.bottom<view.bottom})()""")
+
+
 @pytest.mark.parametrize('theme', ['dark', 'light'])
 def test_an_ended_conversation_opens_to_read_and_goes_back_to_the_list(others, theme):
     js, wait, client = others(theme)

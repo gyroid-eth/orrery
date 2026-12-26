@@ -4,7 +4,7 @@
 (function(root){
   'use strict';
 // Sent notes. Keep in sync between conversation.js and conversation_view.js.
-function sentNotes(source,raw=source){
+function sentNotes(source,raw=source,expanded=null,identity=null,layout=change=>change()){
  if(typeof source!=='string'||!/^(?:Document notes[:\r\n]|Overall(?: attachments)?: "|(?:\r?\n)?Note 1: File: ")/.test(source)||source.length>65536)return null;
  const multiline=/^(?:Document notes\r?\n|\r?\n|Overall: "(?:[^"\\]|\\.)*"\r?\n|Note 1: File: "(?:[^"\\]|\\.)*"\r?\n)/.test(source);
  let s=source.replace(/\r\n/g,'\n').trimStart();
@@ -74,11 +74,31 @@ function sentNotes(source,raw=source){
  }
  const base=p=>p.split(/[\\/]/).pop();
  const attachmentName=value=>base(value.replace(/ \([^()\n]+\)$/u,''));
- let previous='';
+ let previous='',group=box;
  for(const [i,r] of rows.entries()){
-  if(previous!==r.path)add(box,'small',base(r.path),'opacity:.76');
+  if(i===3){
+   const key=JSON.stringify(identity);
+   const more=add(box,'button','','font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:8px;cursor:pointer');
+   more.type='button';
+   group=add(box,'div','');group.className='sent-extra';
+   function show(open){
+    group.hidden=!open;
+    more.textContent=open?'Show less':'+'+(rows.length-3)+' more';
+    more.setAttribute('aria-expanded',String(open));
+   }
+   show(expanded?.has(key)??false);
+   box.setExpanded=open=>{
+    show(open);
+    if(open)expanded?.add(key);else expanded?.delete(key);
+   };
+   more.onclick=e=>{
+    e.stopPropagation();
+    layout(()=>box.setExpanded(group.hidden),false);
+   };
+  }
+  if(previous!==r.path)add(group,'small',base(r.path),'opacity:.76');
   previous=r.path;
-  const card=add(box,'div','','display:flex;gap:9px;margin:6px 0;padding:9px;border-radius:12px;background:color-mix(in srgb,currentColor 7%,transparent)');
+  const card=add(group,'div','','display:flex;gap:9px;margin:6px 0;padding:9px;border-radius:12px;background:color-mix(in srgb,currentColor 7%,transparent)');
   add(card,'b',i+1,'border-radius:50%;background:color-mix(in srgb,currentColor 12%,transparent);text-align:center;width:24px;height:24px;line-height:24px;flex:none');
   const crop=/^(Image area: pixels x0,y0,x1,y1=|Video frame at \d+\.\d+ s, top-left |Model XYZ \()/.test(r.quote);
   const body=add(card,'div','','min-width:0;white-space:pre-wrap;overflow-wrap:anywhere');
@@ -108,6 +128,7 @@ function sentNotes(source,raw=source){
 // Carry already decoded local previews across the receipt transition.
 // No transcript path is ever used as a URL.
 function carryCrops(pending,record){
+ if(pending?.querySelector('.sent-notes button[aria-expanded="true"]'))record?.querySelector('.sent-notes')?.setExpanded?.(true);
  const images=pending?.querySelectorAll('.sent-crop img');
  if(!images?.length)return;
  const cards=record?.querySelectorAll('.sent-notes [data-crop]');
@@ -1436,6 +1457,7 @@ function placeCrops(box,tiles){
       readCommand:(ref,options)=>source.stepCommand(ref,options)});
     const byteSize=event=>new TextEncoder().encode(JSON.stringify(event)).byteLength;
     const fingerprint=root.OrreryConversationSource.bindingIdentity;
+    const expandedNotes=new Set();
     function followingTail(){
       // Reflow can clamp scrollTop even when nobody scrolled. Keep the last
       // settled tail position until input moves the Reader away from it.
@@ -2078,7 +2100,7 @@ function placeCrops(box,tiles){
             const span=document.createElement('span');span.dataset.inputImageMarker=slot;
             span.textContent=copy;text.append(span);
           };
-          const notes=human&&!event.truncated&&!ref&&sentNotes(body,event.text);
+          const notes=human&&!event.truncated&&!ref&&sentNotes(body,event.text,expandedNotes,[event.id,event.ts],changeTail);
           if(notes)text.append(notes);
           else{
           markers.prefix.forEach((copy,index)=>marker(copy,index+1));
@@ -2780,7 +2802,7 @@ function placeCrops(box,tiles){
     function readContext(current,op=null){
       const key=fingerprint(current),sameBinding=key===contextKey,name=String(current.name||''),sameAgent=name===agent;
       if(!sameAgent)leftAt=-Infinity;
-      if(!sameBinding)loadWatch.stop();
+      if(!sameBinding){loadWatch.stop();expandedNotes.clear();}
       // A slow record may take its time, but another launch under this name is another conversation.
       if(!sameAgent||!sameBinding&&!leaving()&&!carried){closeRecord();finder?.close({focus:false});}
       const keep=sameAgent&&(leaving()?carried||!sameBinding:carried&&events.size>0&&current.created===launch);
@@ -2875,11 +2897,12 @@ function placeCrops(box,tiles){
         if(place.cursor&&!referenceRow(anchorEvent(place.anchor)))await openAround(place.cursor);
         userScroll();userScrolling=false;restoreAnchor(place.anchor,scroll.scrollTop);position();remember(true);
       },
-      async reveal(hit,{travel}){
+      async reveal(hit,{travel,noteTarget}){
         if(!referenceRow(hit.id)&&hit.cursor_after)await openAround(hit.cursor_after);
         const row=referenceRow(hit.id);if(!row||!opened)return null;
-        findTravel?.cancel();const before=scroll.scrollTop;userScroll();userScrolling=false;
-        scroll.scrollTop+=row.getBoundingClientRect().top-scroll.getBoundingClientRect().top-scroll.clientHeight*.34;
+        findTravel?.cancel();userScroll();userScrolling=false;
+        const offset=noteTarget(row).getBoundingClientRect().top-scroll.getBoundingClientRect().top-scroll.clientHeight*.34;
+        const before=scroll.scrollTop;scroll.scrollTop+=offset;
         const moved=scroll.scrollTop-before;position();remember(true);
         clearReferenceFlash();referenceFlash=row;row.classList.add('conversation-find-landed');
         referenceTimer=setTimeout(clearReferenceFlash,1550);

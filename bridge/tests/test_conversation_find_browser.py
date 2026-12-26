@@ -48,6 +48,20 @@ def reader(cockpit):
 
 
 
+def test_find_twentieth_sent_note(reader):
+    js, wait, client = reader()
+    js("""record[10].text=Array.from({length:20},(_,i)=>
+        'Note '+(i+1)+': File: "draft.md" | Quote: "Paragraph" | Instruction: "amendment'+(i+1)+'"').join(' | ')""")
+    js("press('f',{ctrlKey:true})")
+    wait("document.activeElement===field()")
+    js("type('amendment20')")
+    wait("hits().length===1")
+    js("hits()[0].click()")
+    wait("!!document.querySelector('.sent-notes button[aria-expanded=true]')")
+    wait("""(()=>{const rect=document.querySelectorAll('.sent-notes b')[19].getBoundingClientRect();
+        const view=readerScroll.getBoundingClientRect();return rect.top>view.top && rect.bottom<view.bottom})()""")
+
+
 @pytest.mark.parametrize('theme', ['dark', 'light'])
 def test_typing_folds_choosing_opens_an_old_message_and_closing_goes_back(reader, theme):
     js, wait, client = reader(theme)
