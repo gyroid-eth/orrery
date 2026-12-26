@@ -14,12 +14,15 @@ from mobile_input import CONTRACT, InputCoordinator, InputRefused
 NAME = "FixtureTuring"
 LAUNCH = "b" * 64
 SCOPE = ("owner@example.test", "a" * 32)
+ROSTER_ID = "01234567-89ab-cdef-0123-456789abcdef"
+PHONE_ID = ROSTER_ID.replace("-", "")
 
 ROW = "/api/agents?name=" + NAME
 
 def roster_row(harness="codex", *, running=True, options=("off", "temporary", "personal")):
     action = "restart" if running else "resume"
     return dict(name=NAME, category="agent" if running else "gone", running=running, created=100,
+                mail_instance_id=ROSTER_ID, mail_agent_id=17,
                 program=harness, harness_kind=harness, parent_state="child", project_key="/workspace",
                 session_action_revision=LAUNCH if running else None,
                 history_session_id="fixture-history", history_binding="bound",
@@ -45,7 +48,7 @@ def test_desktop_roster_controls_supply_choices_and_observation(harness, options
             assert path == ROW
             return {"agents":[{**roster_row(harness, options=options), "permission_batch":True}]}
         controls = MobileSessions(SessionActions(dashboard), lambda: True)
-        view = dict(action="view", name=NAME)
+        view = dict(action="view", name=NAME, mail_instance_id=PHONE_ID, mail_agent_id=17)
         assert "permission_batch" not in await controls.request(view, SCOPE)
         result = await controls.request(view, SCOPE, permission_batch=True)
         assert result["permission_batch"] is True

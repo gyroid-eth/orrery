@@ -7825,7 +7825,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     from mobile_session import MobileSessions
     import mobile_access
     import protected_folders
-    from session_actions import ACTIONS_KEY, SessionActions, dashboard_request, desktop_action, desktop_exit
+    from session_actions import ACTIONS_KEY, SessionActions, dashboard_request, desktop_action, desktop_exit, mail_instance_key
     async def mobile_bridge(name):
         # Only a bridge already managed by the PC. No agent/session creation,
         # active-pane/name fallback or second transport for mobile operations.
@@ -7877,10 +7877,8 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
             return False
         if payload.get("scope") != "live" or payload.get("scope_mode") != SCOPE_INSTANCE:
             return False
-        instance_id = payload.get("mail_instance_id")
-        if (not isinstance(instance_id, str)
-                or MAIL_INSTANCE_ID.fullmatch(instance_id) is None
-                or instance_id != ref["mail_instance_id"]):
+        instance_id = mail_instance_key(ref["mail_instance_id"])
+        if mail_instance_key(payload.get("mail_instance_id")) != instance_id:
             return False
         rows = payload.get("agents")
         if not isinstance(rows, list):
@@ -7897,13 +7895,13 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
                 or not isinstance(observation, dict)
                 or observation.get("state") != "observed"
                 or row.get("mail_linked") is not True
-                or row.get("mail_instance_id") != instance_id
+                or mail_instance_key(row.get("mail_instance_id")) != instance_id
                 or type(row.get("mail_agent_id")) is not int
                 or row.get("mail_agent_id") != ref["mail_agent_id"]):
             return False
         pair = (instance_id, ref["mail_agent_id"])
         if sum(1 for item in rows if isinstance(item, dict)
-               and (item.get("mail_instance_id"), item.get("mail_agent_id")) == pair) != 1:
+               and (mail_instance_key(item.get("mail_instance_id")), item.get("mail_agent_id")) == pair) != 1:
             return False
         return True
     async def mobile_image_workspace(choice):
