@@ -34,7 +34,6 @@
   const STORAGE_KEY='orrery.demo-mode.v1';
   const WORDS_KEY='orrery.demo-mask-words.v1';
   const LOCATIONS_KEY='orrery.demo-mask-locations.v1';
-  const SHARED_KEY='orrery.demo.shared.v1';
   const bootstrap=window.OrreryDemoBootstrap||null;
   const ATTRIBUTES=['title','aria-label','aria-description','alt','placeholder','data-tip','data-tooltip','data-title'];
   const SKIP=new Set(['SCRIPT','STYLE','NOSCRIPT','TEXTAREA']);
@@ -60,18 +59,18 @@
     if(value==='0'||value==='false')return false;
     return stored();
   }
-  function publish(value){
-    if(bootstrap||!window.OrreryPrefs?.flush)return Promise.resolve(true);
-    const encoded=JSON.stringify({version:1,on:value,words:value?words(location.search):[],
-      ...(value&&storedLocations()?{hideLocations:true}:{})});
-    try{localStorage.setItem(SHARED_KEY,encoded);}catch(_){return Promise.resolve(false);}
-    return window.OrreryPrefs.flush().then(data=>data?.prefs?.[SHARED_KEY]===encoded);
+  function publish(change){
+    if(bootstrap)return Promise.resolve(true);
+    return window.OrreryPrefs?.saveDemo?.(change)??Promise.resolve(false);
   }
-  function syncedReload(reload){
-    return publish(api.on).then(ok=>{
-      if(ok){reload();return true;}
+  async function saveMask(change,key,encoded,reload=true){
+    if(api.on&&!await publish(change)){
       window.showToast?.('Could not sync Demo mode. Try again.',true);return false;
-    });
+    }
+    try{localStorage.setItem(key,encoded);}
+    catch(_){window.showToast?.('Could not save this Demo mode setting.',true);return false;}
+    if(api.on&&reload)location.reload();
+    return true;
   }
   let resolveReady=null;
   const unchanged=text=>({text,ranges:[]});
@@ -94,12 +93,11 @@
     /* The switch reloads: terminals then redraw from the backend with (or
        without) the mask, instead of keeping what they already painted. */
     reloadFor(value){
-      api.setStored(value);
       const url=new URL(location.href);url.searchParams.delete('demo');
-      return publish(value).then(ok=>{
-        if(ok){location.replace(url.toString());return true;}
-        api.setStored(api.on);window.showToast?.('Could not sync Demo mode. Try again.',true);
-        const toggle=document.getElementById('demoModeToggle');if(toggle)toggle.checked=api.on;
+      return publish({version:1,on:value,words:value?storedWords():[],
+        ...(value&&storedLocations()?{hideLocations:true}:{})}).then(ok=>{
+        if(ok){api.setStored(value);location.replace(url.toString());return true;}
+        window.showToast?.('Could not sync Demo mode. Try again.',true);
         return false;
       });
     },
@@ -109,15 +107,12 @@
     storedWords,
     storedLocations,
     setLocations(value){
-      try{localStorage.setItem(LOCATIONS_KEY,value?'1':'0');}
-      catch(_){window.showToast?.('Could not save this Demo mode setting.',true);return false;}
-      if(api.on)location.reload();
-      return true;
+      return saveMask({hideLocations:value},LOCATIONS_KEY,value?'1':'0');
     },
     /* Saved words; demo mode reloads to redraw the terminals with them. */
     setWords(list,{reload=true}={}){
-      try{localStorage.setItem(WORDS_KEY,JSON.stringify(parseWords((list||[]).join(','))));}catch(_){/* not kept */}
-      if(reload&&api.on)return syncedReload(()=>location.reload());
+      const words=parseWords((list||[]).join(','));
+      return saveMask({words},WORDS_KEY,JSON.stringify(words),reload);
     },
   };
   window.OrreryDemo=api;
@@ -485,13 +480,11 @@
   function load(){
     const abort=typeof AbortController==='function'?new AbortController():null;
     const timer=setTimeout(()=>abort&&abort.abort(),IDENTITY_TIMEOUT_MS);
-    (bootstrap?Promise.resolve(bootstrap.identity):publish(true).then(ok=>{
-      if(!ok)throw new Error('Demo mode could not be synced');
-      return fetch('/telemetry/identity',{cache:'no-store',signal:abort?abort.signal:undefined}).then(response=>{
+    (bootstrap?Promise.resolve(bootstrap.identity):
+      fetch('/telemetry/identity',{cache:'no-store',signal:abort?abort.signal:undefined}).then(response=>{
         if(!response.ok)throw new Error(`the backend answered ${response.status}`);
         return response.json();
-      });
-    }))
+      }))
       .then(identity=>{
         clearTimeout(timer);
         const masker=window.OrreryDemoMask.create({...(identity||{}),words:words(location.search),hideLocations:storedLocations()});

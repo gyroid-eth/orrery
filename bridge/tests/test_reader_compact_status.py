@@ -13,6 +13,17 @@ def fail(js, wait):
     wait("!readerHost.querySelector('.conversation-retry').hidden")
 
 
+def test_light_reference_body_keeps_right_border(cockpit):
+    js, _, _ = show(cockpit, 'light', 'split-phone', 'dsh')
+    assert js("""(() => {
+      const bubble = document.createElement('div');
+      bubble.className = 'conversation-human conversation-has-reference';
+      bubble.innerHTML = '<div class="conversation-reference-body">Review the layout</div>';
+      readerHost.append(bubble);
+      return getComputedStyle(bubble.firstChild).borderRightWidth;
+    })()""") == '2px'
+
+
 def header_geometry(js):
     return js("""(()=>{const h=readerHost.querySelector('.split-cell-head'),b=h.getBoundingClientRect();return {left:b.left,right:b.right,name:h.querySelector('.scl-name').getBoundingClientRect().width,items:[...h.querySelectorAll('.pane-avatar,.scl-name,.scl-close,.conversation-retry,.conversation-mode,.conversation-notice-toggle,.split-history-toggle,.conversation-expand,.split-pane-window')].map(e=>{const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {class:e.className,width:r.width,height:r.height,left:r.left,right:r.right,hit:hit===e||e.contains(hit)}}).filter(r=>r.width>0&&r.height>0)}})()""")
 

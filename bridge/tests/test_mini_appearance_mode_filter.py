@@ -404,6 +404,7 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
               return {
                 globalOrrery,
                 realCoreKeys,
+                workSimilarity: Boolean(window.OrreryNetworkCore.workSimilarity),
                 telemetrySnap,
                 hierarchySnap,
                 focusSnap,
@@ -435,7 +436,8 @@ def test_mini_appearance_panel_filters_controls_with_real_network_core(tmp_path,
         assert res["telemetrySnap"]["open"] is True
         assert res["telemetrySnap"]["visible"] == ["Mini view", "Network depth", "Mail links", "roleSize", "showRoles", "Graph physics"]
         assert res["telemetrySnap"]["hidden"] == ["haloWidth", "haloOpacity", "coreWidth", "opacityFloor", "nodeSize", "nameSize", "ringGap"]
-        assert res["telemetrySnap"]["visiblePhysicsKeys"] == [*res["realCoreKeys"], "SIM", "SIM_SHOW"]
+        similarity = ["SIM", "SIM_SHOW"] if res["workSimilarity"] else []
+        assert res["telemetrySnap"]["visiblePhysicsKeys"] == res["realCoreKeys"] + similarity
         assert res["telemetrySnap"]["nodeSizeLabelCount"] == 1
         assert res["telemetrySnap"]["overflowY"] == "auto"
         assert res["telemetrySnap"]["withinViewport"] is True

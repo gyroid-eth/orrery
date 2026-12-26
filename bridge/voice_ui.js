@@ -411,7 +411,8 @@
   // agent on the left. The voice you hear, and who waits, are on the right.
   const FLOOR_CSS=`<style>
     #voiceTo,#voiceSeat{display:none}
-    #voiceDock[data-converse] :is(#voiceWave,#voicePlayback){display:none}
+    #voiceDock[data-converse] #voiceWave,#voiceDock[data-converse]:not([data-paused]) #voicePlayback{display:none}
+    #voiceDock[data-paused] #voiceCaption{cursor:pointer}
     #voiceDock[data-converse][data-quiet] #voiceStatus{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
     .prompt-footer:has(#voiceDock[data-converse]:not([hidden]):is([data-folded],[data-same])) .prompt-meta{display:none}
     #voiceDock[data-converse] #voiceTo{order:-1;display:flex;align-items:center;gap:7px;flex:0 1 auto;min-width:42px;min-height:33px;
@@ -624,13 +625,19 @@
   }
 
   let speaking=false;
+  let shown=['',''];
   function display(state,text=''){
+    shown=[state,text];
+    const paused=!!state&&live?.paused;
+    if(paused)[state,text]=['Paused',paused+'. Click to continue'];
+    dock.toggleAttribute('data-paused',!!paused);
     el('Status').textContent=state;
     el('Status').toggleAttribute('data-long',state.length>9);
     el('Caption').textContent=OrreryDemo.mask(text);
     speaking=state==='Speaking';
     el('ManualStop').hidden=!speaking||live?.aec!==false;
-    play.hidden=!!live?.talk||speaking||!live?.ready;
+    play.hidden=!paused&&(!!live?.talk||speaking||!live?.ready);
+    if(paused)describe(play,live.talk?'Continue call':'Continue voice');
     dock.toggleAttribute('data-speaking',speaking);
     paintFloor();
     const label=speaking?'Interrupt reply':state==='Listening'?'Stop listening':'Stop voice';
@@ -931,6 +938,97 @@
 
   function interrupt(session,captured=false){
     stopSpeech(session,{captured,markInterrupted:true});
+  }
+
+  // Once the earphones are gone, the rest of a reply would come out of the speakers. Stop the
+  // voice and the microphone where they are, until the person goes on.
+  function pause(session,note){
+    if(!session.playback&&!session.speech)return;
+    if(!session.paused){
+      session.context.suspend().catch(()=>{});
+      session.stream.getTracks().forEach(track=>{track.enabled=false;});
+    }
+    session.paused=note;
+    display(...shown);
+  }
+
+  async function goOn(session){
+    if(session.returning)return;
+    session.returning=true;
+    try{
+      // The microphone of the earphones went with them.
+      if(session.stream.getAudioTracks()[0].readyState==='ended'){
+        const stream=await navigator.mediaDevices.getUserMedia(MICROPHONE);
+        if(live!==session){stream.getTracks().forEach(track=>track.stop());return;}
+        session.stream=stream;
+        useMicrophone(session);
+        session.source.disconnect();
+        session.source=session.context.createMediaStreamSource(stream);
+        session.source.connect(session.node);
+      }
+      await session.context.resume();
+    }catch{
+      if(live===session)close('Microphone unavailable');
+      return;
+    }finally{session.returning=false;}
+    if(live!==session)return;
+    session.stream.getTracks().forEach(track=>{track.enabled=true;});
+    session.paused='';
+    toggleVoice(play,session.playback&&!session.talk);
+    display(...shown);
+  }
+
+  const macVoiceApp=window.__TAURI__&&/Mac/.test(navigator.platform);
+  // Compare the default route when exposed. Anonymous lists still reveal a loss by count.
+  window.voiceOutputLost=(before,after)=>{
+    const outputs=list=>list.filter(d=>d.kind==='audiooutput');
+    const old=outputs(before),now=outputs(after);
+    const route=list=>list.find(d=>d.deviceId==='default');
+    const a=route(old),b=route(now);
+    const fewer=now.length<old.length;
+    if(!a||!b)return fewer;
+    const grouped=a.groupId&&b.groupId;
+    const renamed=a.label&&b.label&&a.label!==b.label;
+    // A shared codec can change only its label when a jack is unplugged.
+    if(!renamed&&(!grouped||a.groupId===b.groupId))return grouped?false:fewer;
+    if(now.length>old.length)return false;
+    if(fewer)return true;
+    // Prefer the physical route over guessing headphone names from the locale.
+    // A switch to speakers is unsafe even if the old device is still connected.
+    const speakers=d=>/speaker|スピーカー/i.test(d.label);
+    if(speakers(b))return true;
+    if(grouped&&a.groupId!==b.groupId&&now.some(d=>d.groupId===a.groupId))return false;
+    return !speakers(a)||/headphone|ヘッドホン/i.test(a.label);
+  };
+
+  window.watchVoiceOutput=(onLoss,signal)=>{
+    const media=navigator.mediaDevices;
+    if(macVoiceApp||!media?.enumerateDevices||!media.addEventListener)return;
+    let previous;
+    async function update(){
+      if(signal.aborted)return;
+      let devices;
+      try{devices=await media.enumerateDevices();}catch{return;}
+      if(signal.aborted)return;
+      const lost=previous&&window.voiceOutputLost(previous,devices);
+      previous=devices;
+      if(lost)onLoss();
+    }
+    // Preserve the baseline even if a change arrives during the first enumeration.
+    let pending=update();
+    media.addEventListener('devicechange',()=>{pending=pending.then(update);},{signal});
+  };
+
+  const MICROPHONE={audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}};
+  function useMicrophone(session){
+    const track=session.stream.getAudioTracks()[0];
+    try{session.aec=track.getSettings?.()?.echoCancellation===true;}
+    catch{session.aec=false;}
+    track.onended=()=>{
+      if(live!==session||session.paused)return;
+      if(session.playback&&!macVoiceApp)pause(session,'Microphone disconnected');
+      else close('Microphone disconnected');
+    };
   }
 
   function close(reason){
@@ -2061,8 +2159,7 @@
       const timeout=()=>unavailable('Voice startup timed out · Retry or install models first');
       const microphone=async()=>{
         stage='microphone';
-        const stream=await navigator.mediaDevices.getUserMedia({audio:{
-          echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+        const stream=await navigator.mediaDevices.getUserMedia(MICROPHONE);
         if(!valid(session)){stream.getTracks().forEach(t=>t.stop());return false;}
         session.stream=stream;
         session.deadline=setTimeout(timeout,15000);
@@ -2083,10 +2180,7 @@
       if(!valid(session))return;
       if(!second&&!await microphone())return;
       const stream=session.stream;
-      const track=stream.getAudioTracks()[0];
-      try{session.aec=track.getSettings?.()?.echoCancellation===true;}
-      catch{session.aec=false;}
-      track.onended=()=>{if(live===session)close('Microphone disconnected');};
+      useMicrophone(session);
       stage='session';
       const response=await fetch('/voice/session',{method:'POST',headers:{'Content-Type':'application/json'},
         body:'{}',signal:session.abort.signal});
@@ -2157,6 +2251,7 @@
               session.source=context.createMediaStreamSource(stream);
               session.source.connect(node);
               node.connect(context.destination);
+              window.watchVoiceOutput(()=>pause(session,'Headset disconnected'),session.abort.signal);
             }
           }catch{
             close('Microphone connection failed · Use text');
@@ -2264,7 +2359,8 @@
 
   play.onclick=event=>{
     event.stopPropagation();
-    if(live?.ready&&!live.talk)setPlayback(live,!live.playback);
+    if(live?.paused)void goOn(live);
+    else if(live?.ready&&!live.talk)setPlayback(live,!live.playback);
   };
   start.onclick=()=>{
     if(live||!setup.hidden){close();return;}
@@ -2299,7 +2395,7 @@
     if(speaking&&live)interrupt(live);
     else close();
   };
-  dock.onclick=event=>{if(live&&!event.target?.closest?.('#voicePicker,#voiceDetails,#voiceInfo,#voiceNow,#voiceNext'))interrupt(live);};
+  dock.onclick=event=>{if(live&&!event.target?.closest?.('#voicePicker,#voiceDetails,#voiceInfo,#voiceNow,#voiceNext'))live.paused?void goOn(live):interrupt(live);};
   window.addEventListener('pointerdown',dictatedPointer,true);
   window.addEventListener('keydown',event=>{
     if(dictating&&event.key==='Enter'&&event.target?.closest?.('#voiceDetails,#voicePicker,#voiceAuto'))return;

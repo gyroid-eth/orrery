@@ -41,7 +41,7 @@ function open(map){
   XHR.prototype.send=function(body){
     if(this.m==='PUT')puts++;
     const answer=()=>{this.readyState=4;this.status=up?200:503;this.responseText=up?JSON.stringify(server(body?JSON.parse(body):null)):'';this.onreadystatechange();};
-    if(this.m==='PUT'&&hold)hold.push(answer);else answer();
+    if(this.m==='PUT'&&hold)hold.push(Object.assign(answer,{xhr:this}));else answer();
   };
   const document={hidden:false,addEventListener(){},dispatchEvent(e){events.push(...(e.detail.keys||[]));}};
   const window={localStorage:store};
@@ -49,7 +49,7 @@ function open(map){
     setTimeout:f=>{timers.push(f);return timers.length;},clearTimeout(i){if(i)timers[i-1]=null;},setInterval(f){poll=f;}};
   vm.createContext(box);vm.runInContext(source,box);
   const settle=()=>new Promise(r=>setImmediate(r));
-  return {store,events,flush:window.OrreryPrefs.flush,async tick(){for(const f of timers.splice(0))f?.();await settle();poll();await settle();}};
+  return {box,store,events,flush:window.OrreryPrefs.flush,async tick(){for(const f of timers.splice(0))f?.();await settle();poll();await settle();}};
 }
 const K='oc-term-font-size',A=new Map(),B=new Map();
 (async()=>{
@@ -62,6 +62,105 @@ def run(case):
     result = subprocess.run([NODE, '-e', HARNESS.replace('__CASE__', case), str(BRIDGE / 'prefs_sync.js')],
                             text=True, capture_output=True, timeout=20)
     assert result.returncode == 0, result.stderr
+
+
+def test_demo_sends_switches_in_order():
+    run("""
+const a=open(A),save=a.box.window.OrreryPrefs.saveDemo,key='orrery.demo.shared.v1';
+hold=[];
+const off=save({version:1,on:false,words:[]}),on=save({version:1,on:true,words:['Daisy']});
+await a.tick();assert.equal(hold.length,1);
+hold.shift()();assert.ok(await off);await a.tick();assert.equal(hold.length,1);
+hold.shift()();assert.ok(await on);hold=null;
+assert.equal(JSON.parse(file[key]).on,true);
+assert.ok(await save({hideLocations:true}));
+assert.deepEqual(JSON.parse(file[key]),{version:1,on:true,words:['Daisy'],hideLocations:true});
+await save({version:1,on:false,words:[]});
+const count=puts;assert.ok(await save({words:['Rose']}));assert.equal(puts,count);
+""")
+
+
+DEMO_SETTINGS = """
+const a=open(A),box=a.box,fields={},navigations=[];
+box.document.getElementById=id=>fields[id]??={
+  addEventListener(type,fn){this[type]=fn},
+  focus(){box.document.activeElement=this},
+  set disabled(value){this.busy=value;if(value)box.document.activeElement=null},
+  get disabled(){return !!this.busy},
+  edit(value){
+    if(this.disabled)return;
+    this.focus();this[typeof value==='string'?'value':'checked']=value;
+    return this.change({target:this,currentTarget:this});
+  }
+};
+Object.assign(box,{localStorage:a.store,URL,URLSearchParams,syncStickerDemo:async()=>{},
+  location:{search:'',href:'https://fixture.invalid/',replace:url=>navigations.push(url),reload:()=>navigations.push('reload')}});
+const read=name=>fs.readFileSync(require('path').join(require('path').dirname(process.argv[1]),name),'utf8');
+vm.runInContext(read('demo_mode.js'),box);
+const demo=box.OrreryDemo=box.window.OrreryDemo,key='orrery.demo.shared.v1';
+demo.setWords(['Daisy'],{reload:false});demo.setStored(initial);demo.on=initial;
+file[key]=JSON.stringify({version:1,on:initial,words:['Daisy']});
+const page=read('cockpit.html');
+vm.runInContext(page.slice(page.indexOf('const demoMaskWords='),page.indexOf("terminalAutoShrinkToggle.addEventListener")),box);
+const {demoModeToggle:toggle,demoMaskWords:words,demoMaskLocations:locations}=fields;
+"""
+
+
+@pytest.mark.parametrize('initial', ['true','false'], ids=['off-then-words','on-then-locations'])
+def test_demo_edits_do_not_interrupt_switch(initial):
+    run('const initial='+initial+';'+DEMO_SETTINGS+"""
+hold=[];const saving=toggle.edit(!initial);await a.tick();
+if(initial)words.edit('Rose');else locations.edit(true);
+hold.shift()();await saving;
+assert.equal(navigations.length,1);assert.equal(demo.stored(),!initial);
+assert.equal(JSON.parse(file[key]).on,!initial);
+assert.equal(demo.storedWords().join(),'Daisy');assert.equal(demo.storedLocations(),false);
+""")
+
+
+def test_demo_rapid_on_off_on_cannot_queue_an_off_before_a_failed_on():
+    run('const initial=false;'+DEMO_SETTINGS+"""
+hold=[];const saving=toggle.edit(true);toggle.edit(false);toggle.edit(true);
+await a.tick();hold.shift()();await saving;await a.tick();
+if(hold.length){hold.shift()();await a.tick();}
+if(hold.length){up=false;hold.shift()();await a.tick();}
+assert.equal(JSON.parse(file[key]).on,true);assert.equal(puts,1);
+""")
+
+
+def test_demo_timeout_restores_controls_and_focus():
+    run('const initial=true;'+DEMO_SETTINGS+"""
+hold=[];const saving=toggle.edit(false);await a.tick();
+assert.ok([toggle,words,locations].every(f=>f.disabled));
+const xhr=hold.shift().xhr;assert.equal(xhr.timeout,3000);xhr.ontimeout();await saving;
+assert.ok([toggle,words,locations].every(f=>!f.disabled));
+assert.equal(toggle.checked,true);assert.equal(box.document.activeElement,toggle);
+""")
+
+
+def test_demo_turns_on_when_an_older_app_rejects_sticker_demo():
+    run('const initial=false;'+DEMO_SETTINGS+"""
+let called;
+box.AbortSignal=AbortSignal;box.stickerMaskBlocked=()=>({});
+box.appInvoke=()=>async name=>{called=name;throw Error('Unknown command')};
+await toggle.edit(true);
+assert.equal(called,'sticker_demo');assert.equal(JSON.parse(file[key]).on,true);
+assert.equal(demo.stored(),true);assert.equal(navigations.length,1);
+""")
+
+
+def test_failed_demo_edits_restore_the_fields_and_storage():
+    run('const initial=true;'+DEMO_SETTINGS+"""
+hold=[];
+const saving=words.edit('Rose');
+await a.tick();assert.equal(demo.storedWords().join(),'Daisy');
+up=false;hold.shift()();await saving;
+assert.equal(box.document.activeElement,words);
+await locations.edit(true);
+assert.equal(box.document.activeElement,locations);
+assert.equal(demo.storedWords().join(),'Daisy');assert.equal(demo.storedLocations(),false);
+assert.equal(fields.demoMaskWords.value,'Daisy');assert.equal(fields.demoMaskLocations.checked,false);
+""")
 
 
 def test_a_change_the_backend_missed_survives_a_reload_and_is_sent_again():
