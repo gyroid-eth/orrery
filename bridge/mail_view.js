@@ -1007,9 +1007,11 @@ phoneClose.title='Close ORRERY Mail';
 phoneClose.setAttribute('aria-label','Close ORRERY Mail');
 if(mailHead)mailHead.insertBefore(phoneClose,filterEl);
 function mailPhoneOpen(){return Boolean(mailRail&&mailRail.classList.contains('mail-phone-open'));}
+let phoneOpener=null;
 function setMailPhone(open,{focus=true}={}){
-  const next=Boolean(open&&peerEnabled()&&phoneMedia.matches);
+  const next=Boolean(open&&phoneMedia.matches);
   const wasOpen=mailPhoneOpen();
+  if(next&&!wasOpen)phoneOpener=document.activeElement;
   if(mailRail)mailRail.classList.toggle('mail-phone-open',next);
   document.body.classList.toggle('mail-phone-sheet',next);
   phoneLauncher.setAttribute('aria-expanded',String(next));
@@ -1017,7 +1019,8 @@ function setMailPhone(open,{focus=true}={}){
   if(next!==wasOpen){
     document.dispatchEvent(new CustomEvent('oc:mail-phone-sheet',{detail:{open:next}}));
   }
-  if(focus)(next?phoneClose:phoneLauncher).focus({preventScroll:true});
+  if(focus)(next?phoneClose:phoneLauncher.hidden?phoneOpener:phoneLauncher)?.focus({preventScroll:true});
+  if(!next)phoneOpener=null;
   return next!==wasOpen;
 }
 function syncMailPhone(){
@@ -1028,7 +1031,7 @@ function syncMailPhone(){
   const label='Open ORRERY Mail'+(count?' ('+count+' need attention)':'');
   phoneLauncher.title=label;
   phoneLauncher.setAttribute('aria-label',label);
-  if(!available&&mailPhoneOpen())setMailPhone(false,{focus:false});
+  if(!phoneMedia.matches&&mailPhoneOpen())setMailPhone(false,{focus:false});
 }
 phoneLauncher.addEventListener('click',()=>{
   if(setMailPhone(true)&&paneWindow)renderMail();
@@ -1595,7 +1598,7 @@ function syncPeerMail(snapshot=null){
     const hadPeerFilter=Boolean(activePeerParty||activePairParties||attentionOnly||
       (activeFilter&&peerNames.has(activeFilter)&&![...byId.values()].some(m=>!m.peer&&includesAgent(m,activeFilter))));
     const hadPeerState=Boolean(peerMessages.size||peerAgentsCache.length||hadPeerFilter||
-      hadPeerFilterMenu||confirmingPeers.size||peerActionNotices.size||mailPhoneOpen());
+      hadPeerFilterMenu||confirmingPeers.size||peerActionNotices.size);
     lastPeerSignature='';
     lastPeerLocalMachine='';
     lastPeerData=null;
@@ -1618,7 +1621,6 @@ function syncPeerMail(snapshot=null){
     attentionOnly=false;
     confirmingPeers.clear();
     peerActionNotices.clear();
-    if(mailPhoneOpen())setMailPhone(false,{focus:false});
     if(hadOpenFilter){
       renderFilterChoices();
       if(hadPeerState)setFilterOpen(false);
