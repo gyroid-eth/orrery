@@ -205,7 +205,8 @@ class Turns:
         self.worker_busy = False
         if event["generation"] == self.generation and self.queue:
             self.queue[0].result = event["text"]
-            self.queue[0].note = {key: event[key] for key in ("sounds", "unheard") if key in event}
+            keys = ("sounds", "unheard", "heard_text", "address_names")
+            self.queue[0].note = {key: event[key] for key in keys if key in event}
 
     def advance(self):
         while self.queue or self.finishing is not None:
@@ -700,8 +701,14 @@ async def session(ws, *, cpu=False, remote=False, gateway=None, allow_standby=Tr
                 elif event.get("ready") or event.get("text") or awaiting_install:
                     deadline = loop.time() + IDLE_SECONDS
                 if "text" in event:
+                    heard_text = event["text"]
                     if gateway is not None:
                         gateway.correct_names(event)
+                    if speech_task and heard_text:
+                        # Never use a fuzzy spelling correction as delivery authority.
+                        event["heard_text"] = heard_text
+                        if names := voice_names.address_names(heard_text):
+                            event["address_names"] = names
                     turns.resolve(event)
                     await flush()
                 else:

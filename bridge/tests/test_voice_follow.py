@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import voice_gateway  # noqa: E402
+import voice_names  # noqa: E402
 
 # Replays what the page sent through the gateway's real turn logic.
 GATEWAY = """
@@ -241,6 +242,18 @@ SCENARIOS = {
       recognize('And this').forEach(emit);await settle();enter();
       assert.deepEqual(submitted.at(-1),['another','And this']);
     """,
+    "another conversation read at full width": """
+      let covered=true;global.promptCovered=()=>covered;tick();say();quiet();
+      recognize('Keep this').forEach(emit);await settle();
+      assert.deepEqual(who(),[]);assert.equal(promptInput.value,'Keep this');
+      covered=false;promptInput.value='';tick();say();quiet();recognize('Back again').forEach(emit);await settle();
+      assert.deepEqual(who(),[['QuietCurie','Back again']]);
+    """,
+    "record opens before recognition finishes": """
+      say();quiet();const events=recognize('Keep these words');
+      global.promptCovered=()=>true;tick();events.forEach(emit);await settle();
+      assert.deepEqual(who(),[]);assert.equal(promptInput.value,'Keep these words');
+    """,
     "agent gone": """
       say();quiet();const events=recognize('Keep this');
       front='SunnyEuler';agents.QuietCurie.running=false;
@@ -285,6 +298,465 @@ TWO = """
   const mine=[];
   for(let i=0;i<6;i++){tick();await settle(5);finish();}
 """
+
+
+CALL = """
+    global.currentAgents=Object.entries(agents).map(([name,a])=>Object.assign(a,{name}));
+    global.paneIdForSession=name=>name;
+    const heard=(text,extra={})=>emit({generation:generation(),mark:1,text,heard_text:text,...extra});
+    const hearAndSend=async(text,extra)=>{
+      const submit=sendPreparedPrompt;
+      const delivered=new Promise(resolve=>{
+        global.sendPreparedPrompt=async(...args)=>{
+          const result=await submit(...args);
+          resolve(true);
+          return result;
+        };
+      });
+      heard(text,extra);
+      assert.ok(await Promise.race([delivered,settle(1000)]),text);
+      global.sendPreparedPrompt=submit;
+    };
+"""
+
+
+@pytest.mark.parametrize("program", ["claude", "codex", "antigravity", "dsh", "hermes"])
+def test_rest_and_change_recipient(program):
+    run(program, CALL + """
+      agents.SunnyEuler.program=scenario;
+      global.composerVocabulary=name=>({program:agents[name].program});
+      answers.QuietCurie=['Check later.'];
+      say();quiet();recognize('Check the build').forEach(emit);
+      heard('pause.');
+      await settle(120);tick();
+      heard('再開');heard('少し休んでから再開しよう');heard('resume');heard('Private words');
+      assert.equal(get('voiceStatus').textContent,'Resting');
+      assert.equal(promptInput.value,'');
+      assert.deepEqual(history,[]);
+      assert.deepEqual(spoken(),[]);
+      const old=generation();
+      heard('サニーオイラーさん、報告して。',{address_names:['SunnyEuler']});
+      emit({generation:old,text:'late private words',mark:1});
+      await settle(100);tick();
+      assert.equal(front,'SunnyEuler');
+      assert.deepEqual(who(),[['QuietCurie','Check the build'],['SunnyEuler','報告して。']]);
+      assert.deepEqual(spoken(),[]);
+      assert.ok(toasts.some(t=>t.includes('While resting')),toasts);
+    """)
+
+
+def test_old_recognizer_cannot_wake_or_redirect():
+    run("old peer", CALL + """
+      const legacy=text=>emit({generation:generation(),mark:1,text});
+      heard('pause');
+      legacy('SunnyEuler, hi');
+      legacy('Orrery resume');
+      heard('SunnyEuler, hi',{heard_text:'SunnyEular, hi'});
+      assert.equal(get('voiceStatus').textContent,'Resting');
+      assert.deepEqual([front,sent,promptInput.value],['QuietCurie',[],'']);
+      heard('Orrery resume');
+      await hearAndSend('SunnyEuler, hi',{heard_text:undefined});
+      await hearAndSend('pause',{heard_text:undefined});
+      assert.deepEqual(who(),[['QuietCurie','SunnyEuler, hi'],['QuietCurie','pause']]);
+    """)
+
+
+@pytest.mark.parametrize("follow", ["0", "1"])
+def test_address_then_another_utterance(follow):
+    run("two turns", CALL + """
+      say();quiet();say();quiet();
+      const events=recognize('QuietCurie, first','second');
+      for(const event of events)emit({...event,heard_text:event.text});
+      await settle(120);
+      assert.deepEqual(who().map(([name])=>name).filter(name=>name!=='QuietCurie'),[]);
+      assert.equal(who().map(([,text])=>text).join(' '),'first second');
+      assert.deepEqual(toasts,[]);
+      const old=generation();
+      heard('SunnyEuler, third');
+      emit({generation:old,mark:1,text:'late',heard_text:'late'});
+      await settle(120);
+      assert.deepEqual(who().at(-1),['SunnyEuler','third']);
+      assert.ok(!sent.flat().includes('late'));
+      assert.match(toasts.at(-1),/repeat/i);
+    """, json.dumps({"oc-voice-follow-pane": follow}))
+
+
+def test_everyday_speech_is_delivered():
+    phrases = """
+スクリーンショット撮って
+ダッシュボード画面が重い
+インストール、お願いします
+リリースノート書いて
+コンフリクト解消して
+プルリクエスト全部見て
+お疲れさん、次はどうする
+たくさん、直す所があるね
+皆さん、聞こえますか
+Claude Code、最新にして
+アプリケーション開いて
+マイクロフォン切れてる
+スクロール位置を戻して
+アップデート、いつにする
+データベース調べて
+セキュリティ設定を見たい
+プロジェクト一覧を見せて
+ドキュメント書いたよ
+バックアップ、終わった？
+メモリ使用量はどう
+山田さん、ありがとう
+鈴木さん、今いいですか
+店員さん、お願いします
+お母さん、電話だよ
+お父さん、明日は何時？
+お客さん、もう来た？
+みなさん、こんにちは
+お医者さん、いましたか
+本屋さん、どこにある？
+学生さん、何人いる？
+GitHub Actions, check the latest run
+Google Chrome、開いて
+Microsoft Teams, check notifications
+Apple Music、止めて
+Visual Studio、起動して
+ChatGPT の話をしよう
+OpenAI API の変更を教えて
+Windows Terminal, show settings
+Android Studio, build the app
+Google Drive、同期した？
+Ada Lovelace, who was she?
+Alan Turing, tell me about him
+Grace Hopper の経歴は？
+Albert Einstein について調べて
+ジョン・スミス、どんな人？
+UnknownCurie, hi
+オリーブメンデル、確認して
+SunnyEuler に頼んで
+サニーオイラーさんに聞いて
+QuietCurie の回答を読んだ
+少し休んでから再開しよう
+今日はもう休んでいいよ
+休んで、明日続けよう
+休んでいる間に何があった？
+一回休んでから考える
+ゆっくり休んでね
+ちゃんと休んでほしい
+ここで休んでください
+ポーズを取って
+ポーズ、長すぎない？
+Please pause the test
+Pause the download
+Can we resume tomorrow?
+Let's pause here and review
+When should I restart?
+""".strip().splitlines()
+    assert len(phrases) == 65
+    cases = [(text, voice_names.address_names(text)) for text in phrases]
+    run("ordinary", CALL + """
+      const cases=""" + json.dumps(cases, ensure_ascii=False) + """;
+      for(const [text,address_names] of cases){
+        await hearAndSend(text,{address_names});
+      }
+      assert.equal(toasts.length,0);
+      assert.deepEqual(who(),cases.map(([text])=>['QuietCurie',text]));
+    """)
+
+
+def test_names_in_ordinary_sentences():
+    phrases = """
+SunnyEuler is still running
+SunnyEuler's test failed
+SunnyEuler was here
+SunnyEuler will check
+SunnyEuler can help
+SunnyEuler finished the job
+SunnyEuler has three tasks
+SunnyEuler looks busy
+SunnyEuler just replied
+SunnyEuler and I agree
+SunnyEuler or QuietCurie?
+SunnyEuler didn't answer
+QuietCurie started first
+QuietCurie needs more time
+QuietCurie seems fine
+QuietCurie sent a note
+Web server is down
+Web design is tricky
+Web pages load slowly
+Web requests failed
+Web apps are fast
+Web tools work here
+We b, right?
+We built a tool
+SunnyEuler から連絡が来た
+サニーオイラーさんから返事が来た
+SunnyEuler って誰？
+SunnyEuler だったよ
+SunnyEuler と話した
+SunnyEuler はまだ？
+SunnyEuler が言ってたよ
+SunnyEulerさんにも見せて
+SunnyEulerさんの話です
+SunnyEulerまで届いた？
+SunnyEulerだと思う
+SunnyEulerなら大丈夫
+SunnyEuler確認して
+サニーオイラーさん確認して
+サニーオイラー直して
+サニーオイラーって知ってる？
+サニーオイラーより早い
+サニーオイラーだね
+サニーオイラーだけ残った
+サニーオイラーから聞いた
+サニーオイラーについて教えて
+サニーオイラーで試した
+サニーオイラーも来た
+サニーオイラーへ伝えた
+""".strip().splitlines()
+    assert len(phrases) == 48
+    cases = [(text, voice_names.address_names(text)) for text in phrases]
+    run("mentions", CALL + """
+      agents.Web={...agents.SunnyEuler,name:'Web'};
+      panes.Web={session:'Web'};
+      currentAgents.push(agents.Web);
+      const cases=""" + json.dumps(cases, ensure_ascii=False) + """;
+      for(const [text,address_names] of cases){
+        await hearAndSend(text,{address_names});
+      }
+      assert.deepEqual(who(),cases.map(([text])=>['QuietCurie',text]));
+      heard('休んで');
+      for(const [text,address_names] of cases)heard(text,{address_names});
+      emit({generation:generation(),hearing:1,sounds:'en'});
+      assert.equal(get('voiceSounds').hidden,true);
+      assert.equal(get('voiceTo')['data-on'],false);
+      assert.equal(get('voiceStatus').textContent,'Resting');
+      assert.deepEqual(toasts,[]);
+      heard('オレリー再開');
+      heard('SunnyEuler, check');
+      await settle(100);
+      assert.deepEqual(who().slice(cases.length),[['SunnyEuler','check']]);
+    """)
+
+
+def test_punctuation_after_name_is_not_a_message():
+    run("punctuation", CALL + """
+      for(const text of ['SunnyEuler, 。','SunnyEuler, !','SunnyEuler、 ！？…']){
+        heard(text);
+        await settle();
+        assert.equal(front,'SunnyEuler');
+        assert.equal(get('voiceStatus').textContent,'Listening');
+        assert.deepEqual([sent,promptInput.value],[[],'']);
+        assert.equal(toasts.length,1); // Only the first call changes recipients.
+        assert.match(toasts[0],/repeat/i);
+      }
+    """)
+
+
+def test_ja_wake_transcripts_and_ordinary_speech():
+    run("wake words", CALL + """
+      for(const text of ['ORRERY再会','ORRERY再開','ORRERY、再会','オレリー、再会',
+                         'Orrery 再開。','オーレリー resume','Orrery saikai']){
+        heard(text==='Orrery saikai'?'yasunde':'休んで');
+        assert.equal(get('voiceStatus').textContent,'Resting');
+        heard(text);
+        assert.equal(get('voiceStatus').textContent,'Listening',text);
+      }
+      const ordinary=['ボス','坊主','再会','再開','resume','再会したい','また会おう',
+        'オレリー','ORRERY','ORRERY再会の予定','ORRERY再開して','オレリー再開しよう',
+        'ORRERY を再開','オレリーで再会','オレリー、再開の件','会話を再開',
+        'Please resume','Orrery resume later','Can Orrery resume?','Orrery resumed'];
+      for(const text of ordinary)await hearAndSend(text);
+      assert.deepEqual(who(),ordinary.map(text=>['QuietCurie',text]));
+      heard('休んで');
+      for(const text of ordinary)heard(text);
+      assert.equal(get('voiceStatus').textContent,'Resting');
+      assert.match(get('voiceCaption').textContent,/Mic on.*Orrery saikai/);
+      assert.deepEqual([front,sent.length,promptInput.value,toasts],['QuietCurie',ordinary.length,'',[]]);
+    """, '{"oc-voice-language":"ja","oc-voice-follow-pane":"1"}')
+
+
+def test_corrected_names_never_wake_a_resting_call():
+    names = ["RedBell", "QuickPlanck"]
+    pairs = [(raw, voice_names.correct(raw, names)[0]) for raw in ("Red Bull", "クイックプラン")]
+    assert [name for _, name in pairs] == names
+    run("near names", CALL + """
+      for(const [raw,name] of """ + json.dumps(pairs, ensure_ascii=False) + """){
+        currentAgents.push(agents[name]={...agents.QuietCurie,name});
+        panes[name]={session:name};
+        const previous=front;
+        heard('休んで');
+        heard(name,{heard_text:raw});
+        heard('Private conversation');
+        await settle();
+        assert.equal(get('voiceStatus').textContent,'Resting');
+        assert.deepEqual([front,sent,promptInput.value,toasts],[previous,[],'',[]]);
+        heard('ORRERY再会');
+        heard(name,{heard_text:raw});
+        assert.equal(front,name);
+        assert.equal(get('voiceTo').title,'You are talking to '+name);
+        assert.match(toasts.pop(),/^Switched/);
+        assert.deepEqual(sent,[]);
+      }
+    """)
+
+
+def test_corrected_name_can_only_switch_without_a_message():
+    run("corrected names", CALL + """
+      for(const raw of ['サニオイラー','サニオイラーさん','サニオイラーさ','SunnyEular']){
+        front='QuietCurie';tick();
+        heard('SunnyEuler'+(raw.match(/さん?$/)?.[0]??''),{heard_text:raw});
+        assert.equal(front,'SunnyEuler',raw);
+        assert.equal(get('voiceStatus').textContent,'Listening');
+      }
+      front='QuietCurie';tick();
+      heard('休んで');
+      heard('SunnyEuler、確認して',{heard_text:'サニオイラー、確認して'});
+      heard('SunnyEuler, hi',{heard_text:'SunnyEular, hi'});
+      heard('SunnyEuler',{heard_text:undefined});
+      heard('SunnyEulerさんから返事',{heard_text:'サニオイラーさんから返事'});
+      assert.equal(get('voiceStatus').textContent,'Resting');
+      heard('ORRERY再開');
+      currentAgents.push({...agents.SunnyEuler});
+      heard('SunnyEuler',{heard_text:'SunnyEular'});
+      assert.deepEqual([front,sent,promptInput.value],['QuietCurie',[],'']);
+    """)
+
+
+def test_rest_transcription_variants():
+    run("variants", CALL + """
+      for(const text of ['オーレリー再開。','オレリー 再開','オレリ、再開！','Orrery, resume.']){
+        heard('ポーズ。');
+        heard('再開');
+        assert.equal(get('voiceStatus').textContent,'Resting');
+        assert.match(get('voiceCaption').textContent,/Mic on/);
+        heard(text);
+        assert.equal(get('voiceStatus').textContent,'Listening');
+      }
+      assert.deepEqual(sent,[]);
+    """)
+
+
+def test_thirty_spoken_names():
+    roster = """SunnyEuler QuietCurie WinOpus MiniSonnet AshBell BlueBell AmberNoether
+        OliveMendel RedPascal OrangeHooke PinkEinstein BlackFeynman PurpleDarwin BrownTesla
+        WhiteGauss GreenBohr GoldFaraday GrayPlanck NavyNewton SilverPasteur CoralLinnaeus
+        CrimsonArrhenius CyanLangmuir IndigoBoltzmann JadeOstwald RoseVesalius RubyGuericke
+        SageFabre ScarletLeeuwenhoek TealTuring""".split()
+    assert len(roster) == 30
+    cases = []
+    for name in roster:
+        kana = voice_names.spoken(name)
+        for form in (name, kana, kana + "さん", kana + "、確認して", name + ", hello",
+                     kana + "さん確認して", kana + "確認して", name + " check"):
+            cases.append([name, form, voice_names.address_names(form)])
+    run("thirty", CALL + """
+      const cases=""" + json.dumps(cases, ensure_ascii=False) + """;
+      for(const [name] of cases){
+        agents[name]={...agents.QuietCurie,name};
+        panes[name]??={session:name};
+      }
+      global.currentAgents=Object.values(agents);
+      for(const [name,text,address_names] of cases){
+        front='BoldBohr';tick();
+        const mark=Number(ws.sent.findLast(s=>String(s).startsWith('mark:')).slice(5));
+        const count=sent.length;
+        const ordinary=text.endsWith(' check')||text.endsWith('確認して')&&!text.includes('、');
+        const body=ordinary?text:text.split(/[,、]/)[1]?.trim();
+        if(body)await hearAndSend(text,{address_names,mark});
+        else heard(text,{address_names,mark});
+        assert.equal(front,ordinary?'BoldBohr':name,text);
+        assert.deepEqual(who().slice(count),body?[[front,body]]:[],text);
+        assert.deepEqual(toasts.splice(0),ordinary?[]:['Switched · Please repeat anything said during the switch'],text);
+      }
+    """)
+
+
+def test_unopened_pane_keeps_recipient_and_rest():
+    run("unopened", CALL + """
+      delete panes.SunnyEuler;
+      heard('SunnyEuler, check this');
+      assert.equal(get('voiceCaption').textContent,'Not sent · Open SunnyEuler first');
+      heard('pause');
+      OrreryDemo.mask=text=>text.replace('SunnyEuler','Example');
+      heard('SunnyEuler');
+      assert.equal(toasts.at(-1),'Not sent · Open Example first');
+      assert.equal(get('voiceStatus').textContent,'Resting');
+      await settle();
+      assert.deepEqual([front,sent,promptInput.value],['QuietCurie',[],'']);
+    """)
+
+
+def test_spoken_change_without_following():
+    run("fixed", CALL + """
+      promptRecipients.names=['QuietCurie'];
+      heard('pause');heard('QuietCurie');
+      assert.equal(get('voiceStatus').textContent,'Listening');
+      heard('SunnyEuler, pinned');
+      assert.equal(front,'QuietCurie');
+      promptRecipients.names=[];
+      heard('SunnyEuler, report');
+      await settle(120);
+      assert.deepEqual(who(),[['SunnyEuler','report']]);
+      click('Dict');
+      heard('pause');
+      assert.equal(promptInput.value,'pause');
+    """, '{"oc-voice-follow-pane":"0"}')
+
+
+def test_spoken_peer_address():
+    run("peer", CALL + """
+      const agent={name:'FarFermi',running:true,isLocal:false,program:'claude',agent_id:9,peer_id:'peer',mail_instance_id:'a'};
+      const tab={name:agent.name,machine:'peer',key:'FarFermi@peer',agent};
+      global.peerLatestSnapshot={agents:[agent]};
+      global.remoteTabForParty=()=>tab;
+      global.peerAgentId=id=>id;
+      global.voicePeerIdentity=()=>({mail_instance_id:'a',mail_agent_id:9});
+      global.remoteVocabulary=()=>({program:'claude'});
+      global.openRemoteAgentTab=()=>{remoteTabs.set(tab.key,tab);front=tab.key};
+      global.activeRemoteTab=()=>remoteTabs.get(front);
+      global.acquireRemoteTerminalSession=async()=>({cap:{steer:true}});
+      const received=[];
+      global.relayRemotePrompt=async(t,o)=>{
+        received.push([t.key,o.draft.split(' [Voice ')[0],o.identity.mail_agent_id]);
+        return {ok:true,bodyText:o.draft};
+      };
+      global.fetch=async()=>({ok:true,json:async()=>({ok:true,agent:'FarFermi',provider:'claude',events:[]})});
+      heard('FarFermi, Hello.');
+      await settle(120);
+      assert.deepEqual(received,[[tab.key,'Hello.',9]]);
+      heard('pause');
+      heard('QuietCurie');
+      assert.equal(front,'QuietCurie');
+      assert.deepEqual(sent,[]);
+    """)
+
+
+def test_rejected_addresses_and_mentions():
+    run("names", CALL + """
+      currentAgents.push({name:'Web'});
+      heard('Website status');
+      await settle(100);
+      assert.deepEqual(who(),[['QuietCurie','Website status']]);
+      sent.length=0;
+      for(const text of ['SunnyEuler','SunnyEuler, hi']){
+        agents.SunnyEuler.running=false;
+        const count=toasts.length;
+        heard(text);
+        assert.equal(toasts.length,count+1);
+        assert.match(toasts.at(-1),/Not sent/);
+      }
+      agents.SunnyEuler.running=true;
+      heard('SunnyEuler, hi',{heard_text:'SunnyEular, hi'});
+      await settle(100);
+      heard('ロイヤルオイラー、質問',{address_names:['QuietCurie','SunnyEuler']});
+      assert.equal(front,'QuietCurie');
+      heard('SunnyEuler に頼んで');
+      await settle(100);
+      assert.deepEqual(who(),[['QuietCurie','SunnyEuler, hi'],['QuietCurie','SunnyEuler に頼んで']]);
+      heard('休んで');
+      heard('SunnyEuler');
+      assert.equal(front,'SunnyEuler');
+      assert.equal(get('voiceStatus').textContent,'Listening');
+    """)
 
 
 def test_every_reply_is_read_with_the_name_of_its_agent():
@@ -880,3 +1352,11 @@ def test_following_is_a_setting(saved, follows):
       toggle.checked=false;toggle.onchange();
       assert.deepEqual([talking(),saved.get('oc-voice-follow-pane')],[followed?'false':'true','0']);
     """ % follows, saved)
+
+
+def test_covered_enter_never_holds_dictation():
+    run("covered enter", DICTATION + """
+      say(20);global.promptCovered=()=>true;enter();
+      global.promptCovered=()=>false;text('Keep this.');end();await settle();
+      assert.deepEqual([submitted,promptInput.value],[[],'Keep this.']);
+    """)

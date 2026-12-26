@@ -214,6 +214,18 @@ def _match(heard, names, spellings, shorter, joined):
 _NAME = re.compile(r"(?<![A-Za-z0-9_])(?:[A-Z][a-z]+){2}(?![A-Za-z0-9_])")
 
 
+def address_names(text):
+    """Only a complete reading, alone or before a comma, can address an agent."""
+    head = re.split(r"[,、]", text.strip().rstrip("。.!！?？"), 1)[0].strip().removesuffix("さん").strip()
+    if not re.fullmatch(r"[ァ-ヴー・ 　]{4,48}", head):
+        return []
+    key = _kana(head)
+    return [first + last for first, starts in FIRST.items()
+            for start in starts if key.startswith(_kana(start))
+            for last, ends in LAST.items() if _parts(first + last)
+            and any(key == _kana(start + end) for end in ends)]
+
+
 def spoken(text):
     """Replace agent names with katakana. Left in Latin letters, they are read
     word by word, with a pause after some of them."""

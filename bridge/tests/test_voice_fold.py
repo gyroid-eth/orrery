@@ -114,11 +114,7 @@ def test_voice_display_with_an_image(cockpit):
     assert js("Array.from(document.querySelectorAll('.conversation-event')).every(el=>!el.textContent.includes('[Voice'))")
 
 
-def start_voice(cockpit, *, focus_start=False, agents=("Example",)):
-    js, wait, _, _, _ = cockpit
-    open_agents_fixture(cockpit, dict.fromkeys(agents, "codex"), reader_enabled=False)
-    js("openFixtureAgent('Example');finishAgentAttach('Example',1)")
-    js("""window.AudioContext=class{
+VOICE_STUBS = """window.AudioContext=class{
   audioWorklet={addModule:async()=>{}};
   async resume(){} async close(){}
   createMediaStreamSource(){return {connect(){}}}
@@ -155,9 +151,16 @@ window.WebSocket=class extends NativeSocket{
    return ws;
  }
 };
-captureComposerTarget=()=>({session:'Example',incarnation:'fixture'});
-currentAgentNamed=()=>({name:'Example',program:'codex',provider:'local',running:true});
-""")
+"""
+
+
+def start_voice(cockpit, *, focus_start=False, agents=("Example",)):
+    js, wait, _, _, _ = cockpit
+    open_agents_fixture(cockpit, dict.fromkeys(agents, "codex"), reader_enabled=False)
+    js("openFixtureAgent('Example');finishAgentAttach('Example',1)")
+    # Keep the real composer target, including the pane used by the Reader's pin cards.
+    js(VOICE_STUBS + """sessionGroups.get('Example').incarnation='fixture';
+      currentAgentNamed('Example').provider='local';""")
     if focus_start:
         js("voiceStart.focus()")
     js("voiceStart.click()")
@@ -435,9 +438,7 @@ emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup()""")
 def test_spoken_words_refused_for_a_new_recipient_say_how_to_send(cockpit):
     js, wait, client, _, _ = cockpit
     start_voice(cockpit, agents=("Example", "Other"))
-    js("""captureComposerTarget=()=>({session:activeSession(),incarnation:'fixture'});
-      currentAgentNamed=name=>({name,program:'codex',provider:'local',running:true});
-      finishStartup();window.sends=[];sendPreparedPrompt=async records=>{sends.push(records[0].name);return [{status:'accepted'}];};
+    js("""finishStartup();window.sends=[];sendPreparedPrompt=async records=>{sends.push(records[0].name);return [{status:'accepted'}];};
       window.said=text=>{emit({generation:window.generation??0,text});};
       window.note=()=>promptVoiceRefusal.hidden?null:promptVoiceRefusalMsg.textContent;
       window.go=name=>{openFixtureAgent(name);if(activeSession()!==name)finishAgentAttach(name,name==='Example'?1:2);}""")

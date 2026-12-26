@@ -58,6 +58,55 @@ def start_converse(cockpit):
 
 FRAME = "capture.onmessage({data:{generation:window.generation,level:0,pcm:new ArrayBuffer(641)}});"
 FROM_THIS_PAGE = "beginSharedPermissionRestart('Example','op-1');permissionRestarts.get('Example').held=true;"
+
+
+def test_spoken_controls(cockpit):
+    js, wait, _, _, _ = cockpit
+    open_agents_fixture(cockpit, {"SunnyEuler": "codex", "QuietCurie": "claude"}, reader_enabled=False)
+    js("""
+      openFixtureAgent('QuietCurie');finishAgentAttach('QuietCurie',2);
+      openFixtureAgent('SunnyEuler');finishAgentAttach('SunnyEuler',1);
+      for(const a of currentAgents)a.provider='fixture';
+      const captureTarget=captureComposerTarget;
+      captureComposerTarget=(...args)=>{
+        const target=captureTarget(...args);
+        return target&&{...target,incarnation:target.session};
+      };
+    """ + fold.VOICE_STUBS)
+    js.press('#voiceStart')
+    wait("typeof finishStartup==='function'")
+    js("finishStartup()")
+    wait("voiceStatus.textContent==='Listening'")
+    js.press('#voiceLanguage')
+    js.press('#voiceTalk')
+    wait("voiceDock.hasAttribute('data-converse')&&voiceStatus.textContent==='Listening'")
+    js("""
+      window.say=text=>emit({generation,text,heard_text:text,mark:1});
+      window.sent=[];
+      sendPreparedPrompt=async ([record],text)=>{
+        sent.push([record.target.session,text.split(' [Voice ')[0]]);
+        return [{status:'accepted'}];
+      };
+      loadCockpitAsset('script','src','conversation_source.js');
+    """)
+    wait("typeof OrreryConversationSource!=='undefined'")
+    js("OrreryConversationSource.Source.prototype.read=async()=>({after:'cursor',events:[]})")
+
+    js("say('休んで。')")
+    assert js("voiceStatus.textContent") == "Resting"
+    js("say('少し休んでから再開しよう');say('再開');say('resume')")
+    assert js("[voiceStatus.textContent,promptInput.value,sent]") == ["Resting", "", []]
+    js("say('Orrery resume.')")
+    assert js("voiceStatus.textContent") == "Listening"
+    js("say('pause')")
+    js.press('#voicePlay')
+    assert js("voiceStatus.textContent") == "Listening"
+    js("say('QuietCurieさん、Hello')")
+    wait("sent.length===1")
+    assert js("sent") == [["QuietCurie", "Hello"]]
+    js("currentAgents.push({...currentAgents[0],name:'SunnyEuler'});say('SunnyEuler, hello')")
+    assert js("voiceCaption.textContent.includes('Not sent')&&activeSession()==='QuietCurie'")
+    assert js("sent.length") == 1
 FROM_THE_PHONE = ("observeSharedSessionActions({active:{Example:'restarting'},outcomes:{}},"
                   "new Map([['Example',window.agentRow]]));")
 
