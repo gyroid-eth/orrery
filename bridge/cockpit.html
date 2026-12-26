@@ -9151,7 +9151,7 @@ agentDetail.id='agentDetail';agentDetail.className='agent-detail';agentDetail.se
 agentDetail.setAttribute('aria-labelledby','agentDetailName');agentDetail.tabIndex=-1;agentDetail.hidden=true;
 const detailGraph=document.getElementById('orrery'),detailGraphDivider=document.getElementById('mailGraphDivider');
 detailGraphDivider.after(agentDetail);
-let detailAnchor=null,detailHideTimer=0,detailRendered='',restoringMiniFocus=false;
+let detailAnchor=null,detailHideTimer=0,detailRendered='',restoringDetailFocus=false;
 let permissionChangeBusy=false,permissionApi=null,permissionApiRequest=null,permissionApiCheckedAt=-Infinity;
 let selectedAgent=null,currentAgents=[];
 const descriptorStore=RosterDescriptor.createStableDescriptorStore();
@@ -10755,7 +10755,7 @@ function bindPeerAgentDetail(el,model){
   el.__ocPeerDetailBound=true;
   el.addEventListener('mouseenter',()=>showAgentDetail(el));
   el.addEventListener('mouseleave',()=>{if(detailAnchor===el)scheduleAgentDetailHide(el);});
-  el.addEventListener('focusin',()=>showAgentDetail(el));
+  el.addEventListener('focusin',()=>{if(!restoringDetailFocus)showAgentDetail(el);});
   el.addEventListener('focusout',()=>{if(detailAnchor===el)scheduleAgentDetailHide(el);});
 }
 function hideAgentDetail(el,force=false){
@@ -10805,11 +10805,12 @@ function syncMiniAgentDetail(nodes,focusedName){
     else hideAgentDetail(previous,true);
   }
   const focused=nodes.get(focusedName);
-  if(focused){
-    // A redraw should preserve keyboard focus and any explicit dismissal.
-    restoringMiniFocus=true;
-    try{focused.focus({preventScroll:true});}finally{restoringMiniFocus=false;}
-  }
+  if(focused)restoreDetailFocus(focused);
+}
+function restoreDetailFocus(el){
+  // Moving a focused row or graph node must not reopen a dismissed card.
+  restoringDetailFocus=true;
+  try{el.focus({preventScroll:true});}finally{restoringDetailFocus=false;}
 }
 new MutationObserver(()=>{
   if(detailGraph.hasAttribute('hidden')&&isMiniDetailAnchor(detailAnchor)&&
@@ -10838,7 +10839,7 @@ function bindAgentDetail(el,mini=false){
     if(detailAnchor===el)scheduleAgentDetailHide(el);
   });
   el.addEventListener('focusin',()=>{
-    if(!mini||(!restoringMiniFocus&&el.matches(':focus-visible')))showAgentDetail(el);
+    if(!restoringDetailFocus&&(!mini||el.matches(':focus-visible')))showAgentDetail(el);
   });
   el.addEventListener('focusout',()=>{if(detailAnchor===el)scheduleAgentDetailHide(el);});
   el.addEventListener('keydown',event=>{
@@ -11921,7 +11922,7 @@ function reorderRoster(live,positions=null){
     }
     if(hidden||el.classList.contains('filtered-out'))hideAgentDetail(el);
   }
-  if(orderChanged&&focus?.getClientRects().length&&focus!==document.activeElement)focus.focus({preventScroll:true});
+  if(orderChanged&&focus?.getClientRects().length&&focus!==document.activeElement)restoreDetailFocus(focus);
   paintPinnedBoundary();
   if(byTeam)syncRemoteRosterSelection();
   rosterEditor.reposition();

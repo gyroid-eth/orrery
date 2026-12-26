@@ -989,3 +989,47 @@ def test_remote_hover_card_closes_after_the_row_is_replaced_or_clicked():
         shutil.rmtree(user_dir, ignore_errors=True)
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
+def test_local_reorder_does_not_reopen_mouse_dismissed_card():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _FixtureHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    proc, cdp, user_dir = _launch_chromium()
+    try:
+        cdp.call("Page.navigate", url=f"http://127.0.0.1:{server.server_address[1]}/cockpit.html")
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            if cdp.eval("document.querySelectorAll('.agent[data-agent]').length >= 2"):
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("local rows did not render")
+        time.sleep(0.7)
+        point = cdp.eval("""(() => {
+          const row = document.querySelectorAll('.agent[data-agent]')[1];
+          const box = row.getBoundingClientRect();
+          return {x:box.left+box.width/2, y:box.top+box.height/2};
+        })()""")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", **point)
+        for kind in ("mousePressed", "mouseReleased"):
+            cdp.call("Input.dispatchMouseEvent", type=kind, **point, button="left", clickCount=1)
+        assert cdp.eval("!agentDetail.hidden")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1000, y=400)
+        time.sleep(0.5)
+        assert cdp.eval("agentDetail.hidden && !document.querySelector('.agent:hover')")
+        assert cdp.eval("""(() => {
+          const row = document.activeElement;
+          if (!row.matches('.agent.working') || !row.previousElementSibling) return false;
+          pinnedAgents.add(row.dataset.agent);
+          reorderRoster(currentAgents);
+          return row === document.activeElement && row === rosterEl.querySelector('.agent');
+        })()""")
+        assert cdp.eval("agentDetail.hidden")
+    finally:
+        cdp.close()
+        proc.kill()
+        proc.wait(timeout=10)
+        shutil.rmtree(user_dir, ignore_errors=True)
+        server.shutdown()
+        server.server_close()
