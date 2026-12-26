@@ -70,7 +70,7 @@ def build_dashboard_bundle(root):
 
 @contextlib.contextmanager
 def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme_phone=False, machines=None,
-             notes=None, permission_any_harness=False, switch=None, story=None, story_scene="phone"):
+             notes=None, art=None, permission_any_harness=False, switch=None, story=None, story_scene="phone"):
     command = [sys.executable, str(Path(__file__).with_name("fixture.py")), root]
     if guide_board is not None:
         command.extend(["--guide-board", guide_board])
@@ -84,6 +84,8 @@ def fixtures(root, *, guide_board=None, team_hero=None, reader_demo=None, readme
         command.extend(["--machines", machines])
     if notes:
         command.extend(["--notes", notes])
+    if art:
+        command.extend(["--art", art])
     if switch:
         command.extend(["--switch", switch])
     if story:
@@ -188,7 +190,10 @@ def main():
         help="Capture one guide clip in isolation (--group guides)",
     )
     parser.add_argument("--notes-scene", choices=("all", *SCENES), default="all")
+    parser.add_argument("--art", choices=("poster", "trail", "kit", "mesh"))
     args = parser.parse_args()
+    if args.art and (args.group != "notes" or args.language == "en" or args.notes_scene != "all"):
+        parser.error("--art is a Japanese storyboard for --group notes. Omit --notes-scene.")
     if args.group in {"guides", "hero", "reader", "permissions", "machines", "voice"} and args.guide_board is None:
         parser.error(f"--group {args.group} requires --guide-board")
     if urllib.parse.urlsplit(args.cdp).hostname not in {
@@ -197,7 +202,11 @@ def main():
         "::1",
     }:
         parser.error("--cdp must be a loopback Chrome debugging endpoint")
-    if args.group == "notes":
+    if args.art:
+        from art_scene import shoot
+        for ext in (".gif", ".jpg"):
+            (args.output / (args.art + ext)).unlink(missing_ok=True)
+    elif args.group == "notes":
         languages = [args.language] if args.language else ["ja", "en"]
         for language in languages:
             output(args.output / "cockpit", "file-notes", language).unlink(missing_ok=True)
@@ -212,9 +221,14 @@ def main():
         args.output.mkdir(parents=True, exist_ok=True)
         (args.output / "capture-sources.txt").write_text(
             f"orrery {cockpit_commit}\ntelemetry {telemetry_commit}\n"
-            f"group {args.group}\nscene {args.notes_scene if args.group == 'notes' else args.scene}\n",
+            f"group {args.group}\nscene {args.art or (args.notes_scene if args.group == 'notes' else args.scene)}\n",
             encoding="utf-8",
         )
+        if args.art:
+            with fixtures(root, machines="ja", notes="ja", art=args.art) as (url, _):
+                with camera(args.cdp, (1180, 850)) as page:
+                    shoot(page, args.output, url, args.art)
+            return
         if args.group == "notes":
             for language in languages:
                 with fixtures(root, machines=language, notes=language) as (url, _):

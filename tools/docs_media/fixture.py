@@ -29,6 +29,7 @@ parser.add_argument("--switch", choices=("ja", "en"), help="Serve one agent that
 parser.add_argument("--story", choices=("ja", "en"), help="Serve the README clips' words on the phone and the desktop sticker page")
 parser.add_argument("--story-scene", choices=("phone", "call"), default="phone")
 parser.add_argument("--notes", choices=("ja", "en"))
+parser.add_argument("--art")
 args = parser.parse_args()
 base = args.snapshot
 bridge = base / "app/bridge"
@@ -730,6 +731,9 @@ for index, (name, agent_id, provider, model, state, en_role, ja_role) in enumera
 if args.notes:
     from notes_story import Review
     review = Review(args.notes)
+    if args.art:
+        from art_story import ArtReview
+        review = ArtReview(args.art)
     for row in (agents[0], PEER_LOCAL_AGENTS[0]):
         row.update(act_state="wait", running=True, mail_instance_id="inst-studio-01", mail_agent_id=100)
 if args.switch:
@@ -1646,6 +1650,10 @@ async def app_handle(req):
                 has_older=False,
             )
         )
+    if args.art and path.startswith("/telemetry/"):
+        response = await review.respond(req)
+        if response is not None:
+            return response
     if path == "/telemetry/conversation/preview":
         if args.notes:
             return J(review.preview())
