@@ -54,6 +54,21 @@ HEAD = """(()=>[...document.querySelectorAll('.conversation-preview-head .oc-tra
     top:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height),svg:b.querySelectorAll('svg').length,pressed:b.getAttribute('aria-pressed'),tip:b.getAttribute('data-tip')}}))()"""
 
 
+def test_html_browser_button_uses_the_standard_icon(cockpit):
+    js, wait, _ = prepare(cockpit)
+    js("""OrreryConversationSource.Source.prototype.pathRequest=async()=>({
+      ok:true,text:'<h1>Outline</h1>',document_path:'sample.html',editable:[]});
+      hdEvents.push({...hdEvents[0],id:'e1',references:[{id:'f'.repeat(32),kind:'file',format:'html',label:'sample.html'}]});
+      conversationView.refresh()""")
+    wait("document.querySelectorAll('.conversation-file').length===3")
+    open_ref(js, wait, 2)
+    wait("!!document.querySelector('[aria-label=\"Open in browser\"]')")
+    assert js("""(()=>{
+      const icon=document.querySelector('.conversation-preview-head [aria-label="Open in browser"] svg');
+      return !!icon&&icon.getBoundingClientRect().width===16&&icon.getBoundingClientRect().height===16;
+    })()""")
+
+
 def test_image_heading_is_one_row_of_square_icon_buttons(cockpit):
     js, wait, client = prepare(cockpit)
     open_ref(js, wait, 0)

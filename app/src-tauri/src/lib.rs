@@ -1242,6 +1242,16 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            // WebKit can suspend page timers while the Mac's display is off.
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(Duration::from_secs(60));
+                    let Some(main) = handle.get_webview_window("main") else { break };
+                    let _ = main.eval("globalThis.orreryCheckBackendIfDue?.()");
+                });
+            }
             #[cfg(windows)]
             app.manage(sticker_win::StickerWinState::new());
             #[cfg(target_os = "macos")]

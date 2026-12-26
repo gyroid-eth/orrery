@@ -116,6 +116,8 @@ def test_html_reference_has_separate_desktop_path_and_mobile_body(tmp_path):
     store, row, event = setup(tmp_path, call('read_file', {'path': path.name}))
     reference = event['references'][0]
     assert reference['format'] == 'html'
+    assert len(reference['html_location']) == 64
+    assert 'file' not in reference
     with pytest.raises(PreviewUnavailable, match='preview_text_too_large'):
         store.read(reference['id'], row)
     result = store.read(reference['id'], row, mobile=True, html=True)

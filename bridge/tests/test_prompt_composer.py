@@ -362,6 +362,120 @@ def test_a_slow_ack_still_clears_the_draft_it_proved_was_delivered(cockpit):
                           {'recipient': 'ReviewFixture', 'reason': 'delivered-not-cleared'}]
 
 
+def test_document_notes_use_only_explicit_local_send_and_keep_the_draft_until_late_ack(cockpit):
+    """Exercise the real desktop composer with fixture notes, not preview selection or a provider."""
+    js, wait, client = terminal(cockpit)
+    wait('readerReply!==null&&typeof OrreryConversationDocument!=="undefined"')
+    js("""OrreryPeerFixture.resetSyntheticState();OrreryPeerFixture.setEnabled(true);""")
+    wait('OrreryPeerFixture.isEnabled()&&!OrreryPeerFixture.isLiveMode()')
+    js(UNCONFIRMED_DIAGNOSTICS + """
+      window.noteRequests=[];window.peerDraftEvents=0;window.noteTimeouts=[];
+      window.trustedNoteClicks=0;window.trustedNoteEnters=0;
+      promptSendBtn.addEventListener('click',e=>{if(e.isTrusted)trustedNoteClicks++;});
+      promptInput.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Enter')trustedNoteEnters++;});
+      document.addEventListener('oc:peer-send-draft',()=>peerDraftEvents++,true);
+      const notesFetch=window.fetch;
+      window.fetch=(url,options)=>{
+        const path=String(url);
+        if(path.includes('/telemetry/prompt-attachment')||path.includes('/telemetry/peer-relay/')){
+          noteRequests.push(path);
+          return Promise.resolve(new Response(null,{status:500}));
+        }
+        return notesFetch(url,options);
+      };
+      const noteTimeout=window.setTimeout;
+      window.setTimeout=(callback,delay,...rest)=>{
+        if(delay===6500){noteTimeouts.push(callback);return -1;}
+        return noteTimeout(callback,delay,...rest);
+      };
+      window.send=packet=>{packets.push(packet);return true;};
+      window.stageNotePair=(secondInstruction,more={})=>{
+        readerReply.clear();
+        const common={kind:'document',agent:'ReviewFixture',path:'/fixture/paper.md',
+          documentToken:'fixture-document-token',isCurrent:()=>true,...more};
+        return readerReply.add({...common,heading:'Methods',text:'First narrow quote',
+          comment:'Clarify the argument'},undefined,{append:true}) &&
+          readerReply.add({...common,heading:'Results',text:'Second narrow quote',
+          comment:secondInstruction},undefined,{append:true});
+      };
+      currentAgents[0].act_state='work';document.dispatchEvent(new Event('oc:agents'));
+    """)
+    assert js("stageNotePair('')")
+    assert js("promptSendBtn.disabled&&promptSendBtn.title!=='Stop agent (Esc)'")
+    assert js("stageNotePair('State the comparison')")
+    js("currentAgents[0].act_state='wait';document.dispatchEvent(new Event('oc:agents'))")
+    wait("!promptSendBtn.disabled&&promptSendBtn.title==='Send message'")
+
+    def click_send():
+        before = js('trustedNoteClicks')
+        point = js("""(()=>{const r=promptSendBtn.getBoundingClientRect();
+          return {x:r.left+r.width/2,y:r.top+r.height/2};})()""")
+        client.call('Input.dispatchMouseEvent', type='mousePressed', button='left', buttons=1, clickCount=1, **point)
+        client.call('Input.dispatchMouseEvent', type='mouseReleased', button='left', buttons=0, clickCount=1, **point)
+        assert js('trustedNoteClicks') == before + 1
+
+    def assert_notes_unsent():
+        assert js("""!promptBusy&&!promptInput.value&&readerReply.document.quotes.length===2&&
+          !packets.some(p=>['submit-prompt','steer-prompt','interrupt','input'].includes(p.type))&&
+          noteRequests.length===0&&peerDraftEvents===0""")
+
+    # Notes of a PDF go by the button only: Enter is all that is wrong here.
+    js("(async()=>{await hostPlatformReady;hostPlatform={...hostPlatform,host:'mac'};})()")
+    assert js("stageNotePair('State the comparison',{path:'/fixture/paper.pdf',pdfRegionProof:{}})")
+    wait("canStagePdfRegions('ReviewFixture')")
+    assert js('documentNotesReady(readerReply.document)&&!promptSendBtn.disabled')
+    js('promptInput.focus()')
+    for kind in ('keyDown', 'keyUp'):
+        client.call('Input.dispatchKeyEvent', type=kind, key='Enter', code='Enter', windowsVirtualKeyCode=13)
+    assert js('trustedNoteEnters') == 1
+    assert 'Choose Send' in js('toastEl.textContent')
+    assert_notes_unsent()
+    assert js("stageNotePair('State the comparison')")
+
+    js("""promptRecipients.setParty(OrreryPeerFixture.visibleSnapshot().agents.find(
+      a=>a.isLocal===false&&a.name==='Cipher'))""")
+    assert js('promptRecipients.hasRemote()')
+    click_send()
+    assert 'original local Cockpit terminal' in js('toastEl.textContent')
+    assert_notes_unsent()
+
+    js("""promptRecipients.set([]);
+      promptFiles.add([new File(['Synthetic attachment'],'fixture.txt',{type:'text/plain'})]);""")
+    wait('promptFiles.entries.length===1&&!promptFiles.pending&&!promptSendBtn.disabled')
+    click_send()
+    assert 'without attachments' in js('toastEl.textContent')
+    assert js('promptFiles.entries.length===1')
+    assert_notes_unsent()
+    js("promptFiles.clear();window.beforeNotesHistory=localStorage.getItem(PROMPT_HISTORY_KEY)")
+    wait('!promptSendBtn.disabled')
+
+    click_send()
+    wait("packets.filter(p=>p.type==='submit-prompt').length===1&&noteTimeouts.length===1")
+    packet = js("packets.find(p=>p.type==='submit-prompt')")
+    assert (packet['paneId'], packet['session']) == ('%901', 'ReviewFixture')
+    assert packet['data'] == (
+        'Document notes: "ReviewFixture" | File: "/fixture/paper.md"'
+        ' | Note 1: Heading: "Methods" | Quote: "First narrow quote" | Instruction: "Clarify the argument"'
+        ' | Note 2: Heading: "Results" | Quote: "Second narrow quote" | Instruction: "State the comparison"'
+    )
+    js('noteTimeouts.shift()()')
+    wait('!promptBusy&&!promptUnconfirmed.hidden&&!promptSendBtn.disabled')
+    assert js("!promptInput.value&&readerReply.document.quotes.length===2")
+    click_send()
+    assert 'Delivery unconfirmed' in js('toastEl.textContent')
+    assert js("packets.filter(p=>p.type==='submit-prompt').length") == 1
+    js("""const sentNotePacket=packets.find(p=>p.type==='submit-prompt');
+      handle({type:'input-ack',paneId:'%902',id:sentNotePacket.inputAck,status:'accepted'});""")
+    assert js("!promptUnconfirmed.hidden&&readerReply.document.quotes.length===2")
+    js("""handle({type:'input-ack',paneId:'%901',id:sentNotePacket.inputAck,status:'accepted'});""")
+    wait('promptUnconfirmed.hidden&&!readerReply.hasReference')
+    assert js("""!promptInput.value&&localStorage.getItem(PROMPT_HISTORY_KEY)===beforeNotesHistory&&
+      packets.filter(p=>['submit-prompt','steer-prompt','interrupt','input'].includes(p.type)).length===1&&
+      noteRequests.length===0&&peerDraftEvents===0""")
+    assert js('diag') == [{'recipient': 'ReviewFixture', 'reason': 'delivery-unconfirmed'},
+                          {'recipient': 'ReviewFixture', 'reason': 'delivered-not-cleared'}]
+
+
 def test_a_refused_send_keeps_the_plain_draft_without_a_mark(cockpit):
     js, wait, _ = terminal(cockpit)
     js(UNCONFIRMED_DIAGNOSTICS + """

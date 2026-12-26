@@ -77,6 +77,19 @@ const count=kind=>calls.filter(c=>c[0]===kind).length;
 """
 
 
+def test_native_tick_skips_recent_checks_and_replaces_a_suspended_timer():
+    assert run("""
+        await advance(14000);
+        await globalThis.orreryCheckBackendIfDue();
+        const recent=count('backend');
+        document.hidden=true;
+        now+=60000; // WebKit didn't run any page timers.
+        await globalThis.orreryCheckBackendIfDue();
+        await advance(1);
+        return [recent,count('backend')];
+    """, setup="const appInvoke=()=>true,checkBackendUpdate=stand('backend');") == [1, 2]
+
+
 def run(steps: str, *, setup: str = "", solo: bool = False):
     html = COCKPIT.read_text(encoding="utf-8")
     match = re.search(BLOCK, html, re.DOTALL)

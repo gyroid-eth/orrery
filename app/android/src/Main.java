@@ -20,16 +20,39 @@ public class Main extends Activity {
     static Main page;
 
     /** The places in the page that a notification can open. */
-    static final String PLACES = "#stickers|#notify=[A-Za-z][A-Za-z0-9_-]{0,95}";
+    static final String PLACES = "#stickers|#notify=[A-Za-z][A-Za-z0-9_-]{0,95}(@[A-Za-z0-9][A-Za-z0-9_.-]{0,63})?";
+    // Only the page can verify the Mail identity. Never turn a remembered name into a notification.
+    private static final String BIND_VIEW =
+            "(previous=>window.OrreryMobileTerminal?.bindView?.(v=>window.prompt('orrery:view',v),previous))";
     private static final int MICROPHONE = 1, PICK = 2, NOTIFY = 4, PHOTO = 5;
     static final int CAMERA = 3;
 
-    /** 0: nothing to keep. 1: Converse. 2: Converse that waits for a tap. */
-    private static final String STATE = "(()=>{const m=document.querySelector('.voice-mic button'),"
+    private static final String CONVERSE = "(()=>{const m=document.querySelector('.voice-mic button'),"
             + "c=document.querySelector('.voice-modes [title=Converse]');"
-            + "return !m||m.title==='Start voice'||c?.getAttribute('aria-pressed')!=='true'?0:"
-            + "m.title==='Continue voice'?2:1})()";
+            + "if(!m||m.title==='Start voice'||c?.getAttribute('aria-pressed')!=='true')return 0;"
+            + "return m.title==='Continue voice'?2:1})()";
+    /** 0: idle. 1/2: Converse. 3/4: reading/paused. Transfer the cover only on changes. */
+    private static final String STATE = CONVERSE + "||(()=>{"
+            + "const r=globalThis.OrreryReading;if(r?.state){const same=r.sent===r.state;"
+            + "if(same&&r.tick===r.motion)return r.state.paused?4:3;"
+            + "r.tick=r.motion;r.sent=r.state;return same?{motion:r.motion,paused:r.state.paused}:"
+            + "{...r.state,motion:r.motion}}return document.querySelector('.read-bar[data-reading]')?3:0})()";
     private static final String END = "window.OrreryMobileTerminal?.stopVoice()";
+    private static final String END_READING =
+            "globalThis.OrreryReading?OrreryReading.actions.stop():document.querySelector('.read-bar[data-reading] [title=\"Stop reading\"]')?.click()";
+    // WebView pauses the detached audio element on focus loss. The shared
+    // player itself observes only timeupdate and ended. Ignore source changes,
+    // natural completion and pauses already made by the page.
+    private static final String READING_FOCUS = "(()=>{const p=HTMLAudioElement.prototype,play=p.play,pause=p.pause;"
+            + "if(play.orreryReading)return;"
+            + "function lost(){if(!this.paused||this.ended||!this.src.startsWith('blob:'))return;"
+            + "if(globalThis.OrreryReading)return OrreryReading.actions.pause();"
+            + END_READING + ";if(!this.hasAttribute('src'))this.load()}"
+            // The page pauses while waiting for the next sentence after a seek.
+            + "p.pause=function(){this.removeEventListener('pause',lost);return pause.call(this)};"
+            + "p.play=function(){if(this.src.startsWith('blob:')&&(globalThis.OrreryReading||document.querySelector('.read-bar')))"
+            + "this.addEventListener('pause',lost);"
+            + "return play.call(this)};p.play.orreryReading=true})()";
 
     /** Session storage is a file on Android, and the page keeps the open agent's name in it. */
     private static final String NO_NAMES = "(()=>{const set=Storage.prototype.setItem;"
@@ -86,9 +109,11 @@ public class Main extends Activity {
     private Setup setup;  // In front of the page while it is there.
     private FrameLayout stage;
     private boolean fresh, loaded;
+    private boolean reopen;
+    private String savedView = "";  // Memory only. No message text, files or draft.
     private String notified;  // The page's request for notifications that waits for an answer.
     private Intent choice;
-    private boolean visible, asked, talking, pageLeft;
+    private boolean visible, asked, talking, reading, pageLeft;
     private long answered;
     private View top, bottom;
     private String edgeColors;
@@ -138,9 +163,10 @@ public class Main extends Activity {
     @Override protected void onStart() {
         super.onStart();
         visible = true;
+        if (reopen && setup == null) open(null, true);
         quick = SystemClock.elapsedRealtime() + 3000;
         // The page did not see that it was away, so it would show the old list until its next poll.
-        if (talking && web != null) web.evaluateJavascript("window.OrreryMobileAgents?.refresh();0", null);
+        if ((talking || reading) && web != null) web.evaluateJavascript("window.OrreryMobileAgents?.refresh();0", null);
         watch();
         edges();
         getSystemService(ConnectivityManager.class).registerNetworkCallback(new NetworkRequest.Builder()
@@ -158,7 +184,7 @@ public class Main extends Activity {
     }
 
     /** Portraits are the only cached answers, and their addresses hold agent names. */
-    private void forget() { if (web != null && !talking && !visible) web.clearCache(true); }
+    private void forget() { if (web != null && !talking && !reading && !visible) web.clearCache(true); }
 
     @Override protected void onDestroy() {
         main.removeCallbacksAndMessages(null);
@@ -274,6 +300,7 @@ public class Main extends Activity {
             JSONObject ask = value.startsWith("{") ? new JSONObject(value) : new JSONObject();
             String id = ask.optString("id");
             switch (what) {
+                case "view" -> savedView = value.length() <= 512 ? value : "";
                 case "permission" -> { return notes() ? "granted" : "default"; }
                 case "subscription" -> { String now = Push.subscription(this); return now == null ? "" : now; }
                 case "unsubscribe" -> Push.unsubscribe(this);
@@ -320,19 +347,86 @@ public class Main extends Activity {
 
     // --- the conversation ---
 
+    private long watchClock() {
+        // Pausing a reading lets the phone sleep. Sleep is not a hung renderer.
+        return reading ? SystemClock.uptimeMillis() : SystemClock.elapsedRealtime();
+    }
+
     private void watch() {
         main.removeCallbacks(again);
-        if (web != null) {
-            web.evaluateJavascript(STATE, this::state);
+        if (speaker != null && speaker.expired()) {
+            pageLeft = true;
+            stopService(new Intent(this, Talk.class));
+        } else if (web != null) {
+            Page current = web;
+            web.evaluateJavascript(STATE, value -> { if (web == current) state(value); });
             // A page that no longer answers may still hold the microphone.
-            if (talking && SystemClock.elapsedRealtime() - answered > 15000) drop();
+            if ((talking || speaker != null && !speaker.paused()) && watchClock() - answered > 15000) drop();
         }
-        if (visible || talking) main.postDelayed(again, 500);
+        if (visible || talking || reading) main.postDelayed(again, 500);
+    }
+
+    JSONObject media;
+    private Talk speaker;
+
+    void control(String action) {
+        control(action, "globalThis.OrreryReading?.actions[" + JSONObject.quote(action) + "]?.()");
+    }
+
+    void seek(double fraction) {
+        control("seek", "globalThis.OrreryReading?.seek?.(" + fraction + ")");
+    }
+
+    private void control(String action, String script) {
+        if (web == null || !trusted() || speaker == null) return;
+        if (speaker.expired()) { watch(); return; }
+        Page current = web;
+        Talk service = speaker;
+        Runnable stalled = () -> {
+            if (web != current || speaker != service || !service.paused()) return;
+            if (!visible) Toast.makeText(this, "Open ORRERY to return to the conversation.", Toast.LENGTH_LONG).show();
+            drop(true);
+        };
+        if ("play".equals(action) && service.paused()) main.postDelayed(stalled, 3000);
+        current.evaluateJavascript(script, value -> {
+            main.removeCallbacks(stalled);
+            if (web == current && speaker == service) watch();
+        });
     }
 
     private void state(String value) {
-        answered = SystemClock.elapsedRealtime();
+        answered = watchClock();
+        if (trusted() && value != null && value.startsWith("{")) {
+            try {
+                JSONObject update = new JSONObject(value);
+                if (update.has("motion") && !update.has("title")) {
+                    if (media != null) media.put("motion", update.get("motion"));
+                    if (speaker != null) speaker.move(update);
+                    return;
+                }
+                media = update;
+            } catch (JSONException bad) { return; }
+            if (speaker != null) speaker.refresh(media);
+            value = media.optBoolean("paused") ? "4" : "3";
+        }
         boolean on = trusted() && ("1".equals(value) || visible && "2".equals(value));
+        boolean read = trusted() && ("3".equals(value) || "4".equals(value));
+        if (!read) media = null;
+        if (reading) {
+            if (!read) {
+                pageLeft = true;
+                stopService(new Intent(this, Talk.class));
+            }
+            return;
+        }
+        if (read && !talking) {
+            if (visible && !asked && !"4".equals(value)) {
+                asked = true;
+                try { startForegroundService(new Intent(this, Talk.class).setAction(Talk.READ)); }
+                catch (RuntimeException denied) { web.evaluateJavascript(END_READING, null); }
+            }
+            return;
+        }
         if (on && !talking && !asked && visible) {
             // The page waits for the answer about the microphone. A service that starts before it ends at once, and the conversation with it.
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
@@ -347,28 +441,48 @@ public class Main extends Activity {
         }
     }
 
+    void reading(Talk service) {
+        speaker = service;
+        boolean on = service != null;
+        reading = on;
+        boolean left = pageLeft;
+        pageLeft = false;
+        if (web == null) return;
+        if (!on && !left && trusted()) web.evaluateJavascript(END_READING, null);
+        web.keep(on);
+        if (on) {
+            answered = watchClock();
+            watch();
+        } else {
+            asked = false;
+            forget();
+        }
+    }
+
     /** The service started or ended. */
     void talking(boolean on) {
         if (talking == on && on) return;
         talking = on;
+        boolean left = pageLeft;
+        pageLeft = false;
         if (web == null) return;
         if (on) {
-            answered = SystemClock.elapsedRealtime();
+            answered = watchClock();
             web.keep(true);
             watch();
             return;
         }
         Page ended = web;
         ended.evaluateJavascript("delete navigator.mediaDevices?.enumerateDevices", null);
-        boolean left = pageLeft;
-        pageLeft = false;
         if (!left) ended.evaluateJavascript(END, null);
         ended.keep(false);
         forget();
         if (left) return;  // The page itself left Converse. It may go on with Dictation while it is visible.
         // The microphone must be free even if the page did not listen.
         main.postDelayed(() -> {
-            if (web == ended) ended.evaluateJavascript(STATE, value -> { if (!"0".equals(value)) drop(); });
+            if (web == ended) ended.evaluateJavascript(CONVERSE, value -> {
+                if (web == ended && !"0".equals(value)) drop();
+            });
         }, 2000);
     }
 
@@ -381,9 +495,14 @@ public class Main extends Activity {
 
     /** Ends the page itself, and with it the microphone. */
     private void drop() {
-        stopService(new Intent(this, Talk.class));
+        drop(false);
+    }
+
+    private void drop(boolean retry) {
         getSystemService(android.media.AudioManager.class).clearCommunicationDevice();  // The engine does it when it closes the microphone itself.
-        fail("crash");
+        if (!retry) { fail("crash"); return; }
+        if (visible) open(null, true);
+        else { close(); reopen = true; }
     }
 
     // --- the edges ---
@@ -456,6 +575,13 @@ public class Main extends Activity {
 
     /** Loads the page. The first screen comes in front of it for a new computer, or when it takes long. */
     void open(String place) {
+        open(place, false);
+    }
+
+    private void open(String place, boolean retry) {
+        reopen = false;
+        if (!retry) savedView = "";
+        long manualUntil = retry ? SystemClock.elapsedRealtime() + 60000 : -1;
         close();
         loaded = false;
         web = new Page(this);
@@ -470,17 +596,26 @@ public class Main extends Activity {
         settings.setBuiltInZoomControls(true);  // Pinch, as in the browser.
         settings.setDisplayZoomControls(false);
         web.setWebViewClient(new WebViewClient() {
+            private String previous = savedView;
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (ours(request.getUrl())) return false;
                 if (request.isForMainFrame() && request.hasGesture()) outside(request.getUrl());
                 return true;
             }
-            @Override public void onPageStarted(WebView view, String url, Bitmap icon) { push(view); }
+            @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
+                if (view == web) savedView = "";
+                push(view);
+            }
             @Override public void onPageCommitVisible(WebView view, String url) { if (view == web) came(); }
             @Override public void onPageFinished(WebView view, String url) {
                 push(view);
                 view.evaluateJavascript(NO_NAMES, null);
+                if (view == web && trusted() && ours(Uri.parse(url))) {
+                    view.evaluateJavascript(BIND_VIEW + "(" + JSONObject.quote(previous) + ")", null);
+                    previous = "";
+                }
                 view.evaluateJavascript(SAVES, null);
+                view.evaluateJavascript(READING_FOCUS, null);
                 view.evaluateJavascript(PICKS, null);
                 quick = SystemClock.elapsedRealtime() + 3000;
             }
@@ -502,7 +637,8 @@ public class Main extends Activity {
                 if (view == web) fail("secure");
             }
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                if (view == web) drop();
+                // Break a crash loop, but allow a later loss to recover again.
+                if (view == web) drop(SystemClock.elapsedRealtime() > manualUntil && loaded && trusted() && setup == null);
                 return true;
             }
         });
@@ -580,6 +716,10 @@ public class Main extends Activity {
     private void close() {
         main.removeCallbacks(slow);
         main.removeCallbacks(late);
+        // Talk.onDestroy may arrive after the replacement page has opened.
+        pageLeft = talking || reading || asked;
+        media = null;
+        speaker = null;
         stopService(new Intent(this, Talk.class));
         if (web == null) return;
         Page old = web;

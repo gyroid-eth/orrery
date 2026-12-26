@@ -5,6 +5,9 @@
     claude_next_phase:'Claude history is unavailable through this protected fresh projection.',
     provider_unavailable:'This provider has no supported conversation reader.',
     dashboard_upgrade_required:'Update ORRERY Telemetry to read this agent\'s history.',
+    find_busy:'Another search is running. Try again in a moment.',
+    find_stopped:'The search took too long.',
+    find_unavailable:'orrery-find is not installed on this computer.',
     history_stale:'Previous conversation · this record predates the current launch. Its contents are hidden.',
     dsh_decoder_unavailable:'dsh is unsupported on this cockpit: install the pinned zstandard dependency.',
     history_format_unsupported:'This native history format is not supported.',
@@ -21,7 +24,13 @@
     preview_path_denied:'This file is outside the permitted preview folders.',
     preview_outside_home:'This file is outside your home folder.',
     preview_permission_denied:'OS permissions do not allow reading this file.',
+    office_missing:'Install LibreOffice on the computer that holds this file.',
+    office_timeout:'Conversion timed out. Open LibreOffice once on that computer, then try again.',
+    office_locked:'Save a copy without a password to preview this file.',
+    office_failed:'LibreOffice could not convert this file. Check that it opens without a password.',
+    office_pending:'Preparing PDF with LibreOffice…',
     preview_type_denied:'This file type cannot be previewed safely.',
+    mesh_step:'STEP preview unavailable. Export as STL.',
     preview_too_large:'This file exceeds the preview size or pixel limit.',
     preview_text_too_large:'This file exceeds the 131,072-character preview limit.',
     preview_not_text:'This file is binary or is not UTF-8 text.',
@@ -60,6 +69,19 @@
       .map(key=>current[key]??null).concat([nativeClaude?['verified-launch']:['receipt',current.history_receipt_ts??null]]));
   }
   class Source {
+    static async preview(fetchResponse,signal,mesh){
+      const until=Date.now()+100000;
+      let response,payload;
+      do{
+        response=await fetchResponse();
+        if(response.ok&&mesh)return response.arrayBuffer();
+        payload=await response.json();
+        if(payload.error!=='office_pending'||signal?.aborted)break;
+        await new Promise(resolve=>setTimeout(resolve,400));
+      }while(Date.now()<until);
+      if(!response.ok||payload.ok!==true){const error=new Error(MESSAGES[payload.error]||'Preview is unavailable.');error.code=payload.error;throw error;}
+      return payload;
+    }
     constructor(fetcher=root.fetch.bind(root)){this.fetcher=fetcher;}
     async read(agent,{before=null,after=null,signal,wait=0,reader=null,limit=null}={}){
       const query=new URLSearchParams({agent});
@@ -82,14 +104,14 @@
       if(payload.agent!==agent||!Array.isArray(payload.events))throw new Error('Invalid conversation response.');
       return payload;
     }
-    async reference(ref,{signal,reveal=false,thumbnail=false}={}){
+    // To show a PDF in the file manager, `ref` can also be the note and link that opened it.
+    async reference(ref,{signal,reveal=false,thumbnail=false,mesh}={}){
       const options={cache:'no-store',signal};
       const query=new URLSearchParams({ref});if(thumbnail)query.set('thumbnail','1');
+      if(mesh)query.set('mesh',mesh);
       let url='/telemetry/conversation/preview?'+query;
-      if(reveal){url='/telemetry/conversation/reveal';Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ref})});}
-      const response=await this.fetcher(url,options),payload=await response.json();
-      if(!response.ok||payload.ok!==true){const error=new Error(MESSAGES[payload.error]||'Preview is unavailable.');error.code=payload.error;throw error;}
-      return payload;
+      if(reveal){url='/telemetry/conversation/reveal';Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(typeof ref==='string'?{ref}:{note:ref})});}
+      return Source.preview(()=>this.fetcher(url,options),signal,mesh);
     }
     stepDiff(ref,options){return this.stepReference('diff',ref,'Diff is unavailable.',options);}
     stepCommand(ref,options){return this.stepReference('detail',ref,'Command details are unavailable.',options);}
@@ -103,12 +125,16 @@
     async pathRequest(url,body,{signal,background=false}={}){
       const response=await this.fetcher(url,{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify(body),cache:'no-store',signal,...(background&&{backgroundPreview:true})});
-      const payload=await response.json();
-      if(!response.ok||payload.ok!==true){const error=new Error(MESSAGES[payload.error]||payload.error||'Path is unavailable.');error.code=payload.error;throw error;}
+      const payload=await response.json().catch(error=>{error.status=response.status;throw error;});
+      if(!response.ok||payload.ok!==true){const error=new Error(MESSAGES[payload.error]||payload.error||'Path is unavailable.');error.code=payload.error;error.status=response.status;throw error;}
       return payload;
     }
+    // Every recorded conversation of this computer, or of the one behind a relay.
+    findAll(prefix,query,signal){return this.pathRequest(prefix?prefix+'/view/find':'/telemetry/conversation/find-all',query,{signal});}
+    find(agent,query,options){return this.pathRequest('/telemetry/conversation/find',{agent,...query},options);}
     async probePaths(texts,options){return (await this.pathRequest('/telemetry/conversation/path-probe',options?.vault?{texts,vault:true}:{texts},options)).paths;}
     pathPreview(path,options){return this.pathRequest('/telemetry/conversation/path-image',{path},options);}
+    imageRegion(body,options){return this.pathRequest('/telemetry/conversation/image-region',body,options);}
     mailPathPreview(path,options){return this.pathRequest('/telemetry/conversation/mail-path',{path},options);}
     async documentMedia({document,target,wiki,media},{signal,metadata=false,background=false}={}){
       const url='/telemetry/conversation/markdown-media?'+new URLSearchParams(media?{media}:{document,target,wiki:wiki?'1':'0'});

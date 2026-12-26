@@ -132,6 +132,15 @@ def cockpit(request):
                 return
             time.sleep(.03)
         raise AssertionError(expression)
+    def press(selector='#promptSend'):
+        x,y=js(f"""(async()=>{{const b=document.querySelector({json.dumps(selector)});
+          b.scrollIntoView({{block:'nearest',behavior:'instant'}});
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));
+          const r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]}})()""")
+        assert js(f"!!document.elementFromPoint({x},{y})?.closest({json.dumps(selector)})"),selector
+        for event in ('mousePressed','mouseReleased'):
+            client.call('Input.dispatchMouseEvent',type=event,x=x,y=y,button='left',clickCount=1)
+    js.press = press
     js.storage_bootstrap = storage_bootstrap["identifier"]
     try:
         client.call("Page.navigate", url=f"http://127.0.0.1:{server.server_port}/cockpit.html")
@@ -475,7 +484,7 @@ def test_full_history_keeps_original_composer_usable_and_guarded(cockpit):
 def test_header_and_history_use_one_control_style_and_settings_keep_actions(cockpit):
     js,wait,client,requests,enable=cockpit
     enable(claimed=True,count=3)
-    assert js("[...document.querySelectorAll('.scr-head button')].filter(e=>!e.hidden&&getComputedStyle(e).display!=='none').map(e=>e.id||e.classList.contains('conversation-expand')&&'expand')")==['conversationToggle','expand','panePopout']
+    assert js("[...document.querySelectorAll('.scr-head button')].filter(e=>!e.hidden&&getComputedStyle(e).display!=='none').map(e=>e.id||(e.matches('.conversation-find-open')?'find':e.matches('.conversation-expand')&&'expand'))")==['find','conversationToggle','expand','panePopout']
     assert js("claimToggle.closest('#settingsPopover')!==null&&ghosttyAction.closest('#settingsPopover')!==null")
     assert not js("claimToggle.hidden||ghosttyAction.hidden")
     # Dialog remains a keyboard destination when a fit/poll occurs.

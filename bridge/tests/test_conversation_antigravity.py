@@ -349,3 +349,46 @@ for(const alias of ['agy','antigravity','antigravity-cli','antigravity-agent']){
 assert.equal(compaction(status,'codex'),null);
 """
     subprocess.run([node, "-e", test, str(source)], check=True)
+
+@pytest.mark.parametrize('encoded', [False, True])
+@pytest.mark.parametrize('variant', ['known', 'foreign', 'unfinished', 'outside'])
+def test_native_show_files_pdf_is_local_to_current_observed_call(tmp_path, log, variant, encoded):
+    from conversation_preview import PreviewUnavailable
+
+    transcript, row = log
+    root = tmp_path.resolve()
+    pdf = root / 'report.pdf'
+    pdf.write_bytes(b'%PDF-1.4\n% synthetic media-grant fixture\n%%EOF\n')
+    records = [json.loads(line) for line in SHOW_FILES_TRANSCRIPT.read_text()
+               .replace('/fixture', str(root)).replace('comparison.png', pdf.name).splitlines()]
+    observed = next(item for item in records if any(call.get('name') == 'call_mcp_tool'
+                                                   for call in item.get('tool_calls', ())))
+    if variant == 'foreign':
+        observed['tool_calls'][0]['args']['ServerName'] = 'unrelated'
+    elif variant == 'unfinished':
+        observed['status'] = 'RUNNING'
+    if encoded:
+        args = observed['tool_calls'][0]['args']
+        args.update({key: json.dumps(value) for key, value in args.items()})
+    transcript.write_bytes(b''.join(map(line, records)))
+    workspace = root
+    if variant == 'outside':
+        workspace = root / 'workspace'
+        workspace.mkdir()
+    store = ReferenceStore(workspace_roots=(workspace,))
+    with history.open_reader(row) as reader:
+        events = reader.read_page()['events']
+        store.decorate_all(row, reader, events, local_recorded_pdf=True)
+    refs = [(event, ref) for event in events for ref in event.get('references', [])
+            if ref.get('label') == pdf.name]
+    if variant != 'known':
+        assert refs == []
+        return
+    (event, ref), = refs
+    assert event['step']['status'] == 'observed'
+    data = store.read(ref['id'], row, local_recorded_pdf=True)
+    assert (data['kind'], data['mime']) == ('pdf', 'application/pdf')
+    assert 'data' not in data and store.media_context(data['media']).path == pdf
+    assert store.read(ref['id'], row, mobile=True)['kind'] == 'pdf'
+    with pytest.raises(PreviewUnavailable):
+        store.read(ref['id'], row)

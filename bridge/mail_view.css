@@ -283,12 +283,13 @@
    Mail, Mini Graph, and the thread drawer. */
 .mail-phone-launcher,.mail-phone-close {display:none}
 @media (max-width:1000px) {
+  body {--mail-launcher-size:44px;--mail-launcher-inset:12px}
   body.mail-phone-sheet {overflow:hidden}
   body.mail-phone-sheet .mail-phone-launcher {display:none!important}
   .mail-phone-launcher:not([hidden]) {
-    position:fixed;right:12px;bottom:calc(170px + env(safe-area-inset-bottom,0px));
+    position:fixed;right:var(--mail-launcher-inset);bottom:calc(170px + env(safe-area-inset-bottom,0px));
     z-index:1120;display:inline-flex;align-items:center;justify-content:center;
-    width:44px;height:44px;padding:0;border:1px solid var(--hair);border-radius:50%;
+    width:var(--mail-launcher-size);height:var(--mail-launcher-size);padding:0;border:1px solid var(--hair);border-radius:50%;
     background:var(--elev);color:var(--amber);
     box-shadow:0 0 0 1px var(--hair),0 8px 20px var(--theme-shadow-low,rgb(0 0 0 / .3));
   }

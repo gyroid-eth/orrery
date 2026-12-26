@@ -81,6 +81,7 @@
     mask:text=>text,
     project:unchanged,
     terminalMask:text=>text,
+    realText:(node,from=0,to=node?.nodeValue?.length||0)=>node?.nodeType===3?node.nodeValue.slice(from,to):'',
     /* The real text of a DOM selection or a masked string that came from a
        text node on this page (see realSelectionText). */
     stored,
@@ -185,6 +186,7 @@
   const attributeOriginals=new WeakMap();
   let remasking=false;
   function maskText(node){
+    if(node.parentElement?.htmlTokenEditor)return;
     // Native operation labels are UI chrome, not paths/commands/recipients.
     // Only this app-created leaf is exempt; its target remains normal text.
     if(node.parentElement?.classList.contains('conversation-step-tool'))return;
@@ -204,6 +206,12 @@
     else{originals.delete(node);if(node.nodeValue!==value)node.nodeValue=value;}
   }
   function maskAttributes(element){
+    // Phone Reader may enable Demo after rendering or reattach an older bubble.
+    // Restore the unsplit run before the walker reaches its text.
+    if(api.on&&element.classList?.contains('conversation-wrap')){
+      element.classList.remove('conversation-wrap');
+      element.textContent=element.textContent;
+    }
     let kept=attributeOriginals.get(element);
     if(!kept){kept=new Map();attributeOriginals.set(element,kept);}
     for(const name of ATTRIBUTES){
@@ -276,6 +284,14 @@
      is followed in document order, masked or not, so a run is restored at its
      own place: a "****" the user typed earlier in the selection stays.
      (A terminal's selection is xterm's own and copies from its real buffer.) */
+  function realSlice(node,from=0,to=node?.nodeValue?.length||0){
+    if(!node||node.nodeType!==3)return '';
+    const value=node.nodeValue,kept=originals.get(node);
+    if(!kept||kept.masked!==value)return value.slice(from,to);
+    const offset=window.OrreryDemoMask.originalOffset;
+    return kept.original.slice(offset(from,kept.ranges),offset(to,kept.ranges,true));
+  }
+  api.realText=realSlice;
   function realSelectionText(selection){
     const shown=String(selection);
     if(!shown||!selection.rangeCount)return shown;
@@ -289,14 +305,12 @@
       for(;node;node=walker.nextNode()){
         if(!range.intersectsNode(node))continue;
         // Voice turns copy the displayed transcript, including Demo redactions.
-        const kept=!node.parentElement?.closest?.('[data-demo-copy-masked]')&&originals.get(node);
+        const keepMasked=node.parentElement?.closest?.('[data-demo-copy-masked]');
         const from=node===range.startContainer?range.startOffset:0;
         const to=node===range.endContainer?range.endOffset:node.nodeValue.length;
         if(to<=from)continue;
         const shownPart=node.nodeValue.slice(from,to);
-        const offset=window.OrreryDemoMask.originalOffset;
-        const realPart=kept&&kept.masked===node.nodeValue
-          ?kept.original.slice(offset(from,kept.ranges),offset(to,kept.ranges,true)):shownPart;
+        const realPart=keepMasked?shownPart:realSlice(node,from,to);
         pieces.push({masked:shownPart,original:realPart});
       }
     }
@@ -320,7 +334,7 @@
     'paddingTop','paddingRight','paddingBottom','paddingLeft',
     'borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderStyle','color'];
   function isTextField(el){
-    if(!el||el.nodeType!==1)return false;
+    if(!el||el.nodeType!==1||el.htmlTokenEditor)return false;
     if(el.nodeName==='TEXTAREA')return true;
     return el.nodeName==='INPUT'&&/^(text|search|url|email|tel|)$/i.test(el.getAttribute('type')||'');
   }

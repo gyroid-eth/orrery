@@ -96,7 +96,7 @@ def test_latest_is_the_same_component_as_the_other_reader_keys():
 
 def test_preview_actions_use_the_bundle_and_a_tray():
     preview = (BRIDGE / 'conversation_preview.js').read_text()
-    assert "const ICON_NAMES={reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close'}" in preview
+    assert "const ICON_NAMES={network:'network',expand:'expand',reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close',pin:'pin',edit:'edit',reader:'reader'}" in preview
     assert "oc-btn oc-btn--standard oc-btn--m conversation-preview-icon" in preview
     assert "const actions=create('div','oc-tray oc-tray--m')" in preview
     assert 'mountTray' not in preview

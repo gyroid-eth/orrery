@@ -57,7 +57,7 @@ def cockpit_source(slow=False):
     names = ('validStickerFiles', 'peerStickerPin', 'sendPeerSticker', 'peerStickerEntries', 'deliverPeerSticker',
              'macPeerStickerReply', 'readRemoteEntryBase64', 'acquireRemoteTerminalSession',
              'previewRemoteTerminalSession', 'uploadRemoteAttachments', 'remoteAttachmentRefusal', 'remoteRelayErrorMessage',
-             'relayRemotePrompt', 'remoteTextRefusal',
+             'withReference', 'relayRemotePrompt', 'remoteTextRefusal',
              'forgetSticker')
     parts = [re.search(rf'^(?:async )?function {name}\(.*?^}}', page, re.M | re.S)[0] for name in names[:-1]]
     limits = re.search(r'^const PEER_STICKER_FILES_MS=.*$', page, re.M)[0]

@@ -164,7 +164,7 @@
     grid-template-rows:auto 1fr;}
   .app:has(> .backend-update:not([hidden])){grid-template-rows:auto auto minmax(0,1fr)}
   .backend-update{
-    display:flex;align-items:center;gap:12px;min-height:28px;padding:0 20px;
+    display:flex;align-items:center;gap:12px;min-width:0;min-height:28px;padding:0 20px;
     background:var(--panel);border-bottom:1px solid var(--hair);
     color:var(--amber);font:500 12px var(--rail-sans);
   }
@@ -881,6 +881,14 @@
     color:var(--ink);background:var(--panel);font:13px/1.45 var(--rail-sans);
   }
   .agent-permission-confirm::backdrop{background:rgb(0 0 0 / .42)}
+  .bulk-exit-results{width:min(510px,calc(100vw - 24px));max-height:80vh;overflow:auto}
+  .bulk-exit-results h2{margin:0 0 6px;font-size:15px}
+  .bulk-exit-results ul{list-style:none;padding:0;margin:12px 0}
+  .bulk-exit-results li{padding:9px 0;border-top:1px solid var(--hair)}
+  .bulk-exit-result-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
+  .bulk-exit-result-head span{color:var(--ink-dim);font-size:11px}
+  .bulk-exit-results li p{margin:5px 0 0;color:var(--ink-dim);white-space:pre-wrap}
+  .bulk-exit-results li button{margin-top:7px;cursor:pointer}
   .agent-permission-confirm .spawn-ego-auth button{width:100%;height:auto}
   .agent-permission-confirm .spawn-ego-auth button[aria-pressed=true]{border-color:var(--amber)}
   .agent-permission-confirm p{margin:0;overflow-wrap:anywhere}
@@ -1322,6 +1330,7 @@
   .prompt-card{--prompt-card-inset:16px;position:relative;display:flex;flex-direction:column;gap:4px;min-width:0;
     border-radius:16px;padding:14px var(--prompt-card-inset) 12px;background:var(--prompt-fill)}
   .prompt-footer{display:flex;align-items:center;gap:6px;min-height:34px}
+  .prompt-reading{display:none}
   .prompt-meta{display:flex;align-items:center;gap:6px;min-width:0;max-width:72%;min-height:27px;
     padding:3px 8px 3px 4px;border-radius:7px;background:var(--prompt-soft)}
   .prompt-target{font:500 12px var(--rail-sans);color:var(--ink);
@@ -1389,6 +1398,9 @@
     .prompt-send-menu:not([hidden]){animation:prompt-send-menu-open .23s cubic-bezier(.2,.85,.35,1.18) both}
     @keyframes prompt-send-menu-open{from{opacity:0;transform:translateY(5px) scale(.94)}to{opacity:1;transform:none}}
   }
+  #promptSend[data-pins]{position:relative;overflow:visible}
+  #promptSend[data-pins]::after{content:attr(data-pins);position:absolute;right:-7px;top:-8px;min-width:14px;
+    padding:0 2px;border-radius:10px;background:var(--panel);color:var(--amber);border:1px solid currentColor;font:600 11px/14px var(--rail-sans)}
   #promptSend:disabled{cursor:default}
   #promptSend>*{grid-area:1/1}
   .prompt-send-icon{display:grid;place-items:center;grid-area:1/1;width:18px;height:18px}
@@ -2412,6 +2424,7 @@
             <button class="oc-btn oc-btn--quiet oc-btn--m roster-layer-close" id="rosterCloseBtn" type="button" aria-label="Close" title="Close" hidden data-icon="close"></button>
           </span>
         </div>
+        <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text" id="rosterExitResultsBtn" type="button" aria-haspopup="dialog" hidden>Last Exit results</button>
         <div class="roster-layer roster-search-layer" id="rosterSearch" hidden>
           <div class="roster-search-field">
             <svg class="roster-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
@@ -2480,6 +2493,7 @@
         </div>
         <div class="promptbar">
           <div class="prompt-card">
+            <div class="prompt-reading" id="promptReading" role="status">This conversation is read only</div>
             <textarea id="promptInput" rows="1" placeholder="Write a message" aria-label="Message draft" title="Enter to send. Shift+Enter for a new line. Up for history. / for skills. @ for recipients. Esc to stop."></textarea>
             <ul class="prompt-attachments" id="promptFiles" aria-label="Attachments" hidden></ul>
             <div class="prompt-footer">
@@ -2739,6 +2753,18 @@
           <select class="settings-select" id="readerAfterSending">
             <option value="latest">Go to latest</option>
             <option value="keep">Keep my place</option>
+          </select>
+        </label>
+      </div>
+      <div class="settings-row" id="pdfEditChatSideRow" hidden>
+        <label class="settings-toggle-row" for="pdfEditChatSide">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">Conversation side in PDF Edit</span>
+            <span class="settings-help">Wide PDF Edit layout only. The PDF keeps two-thirds of the space.</span>
+          </span>
+          <select class="settings-select" id="pdfEditChatSide">
+            <option value="right">Right</option>
+            <option value="left">Left</option>
           </select>
         </label>
       </div>
@@ -3097,6 +3123,9 @@
   <form id="spawnForm">
     <div class="spawn-launcher" id="spawnLauncher">
       <textarea id="spawnTask" rows="2" maxlength="4000" required aria-label="Task" placeholder="What should it do?"></textarea>
+      <button class="oc-btn oc-btn--quiet oc-btn--s spawn-icon-button" id="spawnMic" type="button" title="Dictate task" aria-label="Dictate task" aria-pressed="false">
+        <svg class="spawn-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0ZM5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>
+      </button>
       <button class="oc-btn oc-btn--quiet oc-btn--s spawn-icon-button" id="spawnDiscardDraft" type="button" title="Discard draft" aria-label="Discard draft" hidden data-icon="close"></button>
       <div class="spawn-row">
         <button class="oc-btn oc-btn--quiet oc-btn--m oc-btn--auto oc-btn--text spawn-chip spawn-machine-chip" id="spawnMachineButton" type="button" aria-expanded="false" aria-controls="spawnMachineMenu" title="Machine" aria-label="Machine" hidden>
@@ -3139,6 +3168,7 @@
         <small id="spawnApprovalHint"></small>
       </div>
       <div class="spawn-status" id="remoteApprovalHint" hidden></div>
+      <div class="spawn-status" id="spawnVoiceWarning" role="alert" hidden></div>
       <div class="spawn-status" id="spawnStatus" role="alert" hidden></div>
       <button type="button" class="spawn-browser-settings" id="spawnBrowserSettings" hidden>Browser Settings ↗</button>
       <div class="spawn-status spawn-ego-notice" id="spawnEgoNotice" role="status" hidden></div>
@@ -3198,6 +3228,12 @@
   </form>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog class="agent-permission-confirm bulk-exit-results" id="bulkExitResults" aria-labelledby="bulkExitResultsTitle">
+  <h2 id="bulkExitResultsTitle">Exit results</h2>
+  <p id="bulkExitResultsSummary"></p>
+  <ul id="bulkExitResultsList"></ul>
+  <form method="dialog" class="agent-permission-actions"><button type="submit" autofocus>Close</button></form>
+</dialog>
 
 <script src="vendor/xterm-5.5.0/xterm.js"></script>
 <script src="vendor/addon-fit-0.10.0/addon-fit.js"></script>
@@ -3705,7 +3741,7 @@ const UNKNOWN_HOST_PLATFORM={host:'unknown',terminal:{kind:'ghostty',label:'Ghos
 function normalizeHostPlatform(raw){
   if(!raw||typeof raw!=='object'||!['mac','wsl','linux'].includes(raw.host))return UNKNOWN_HOST_PLATFORM;
   const t=raw.terminal&&typeof raw.terminal==='object'?raw.terminal:{};
-  return {host:raw.host,
+  return {host:raw.host,pdfjs:raw.host!=='mac'&&raw.pdfjs===true,
     terminal:{kind:String(t.kind||'ghostty'),label:String(t.label||'Ghostty'),
       available:t.available!==false,reason:t.reason?String(t.reason):null},
     home_dir:typeof raw.home_dir==='string'?raw.home_dir:null,
@@ -3719,6 +3755,13 @@ function shortcutModifierHeld(event,host){
 }
 function isPaletteShortcut(event,host){
   return shortcutModifierHeld(event,host)&&String(event.key||'').toLocaleLowerCase()==='k';
+}
+/* ⌘F on a Mac, Ctrl+F elsewhere. Ctrl+F in a terminal belongs to the terminal,
+   and a second press in the field opens the browser's own find. */
+function isFindShortcut(event,mac=/Mac/.test(navigator.platform)){
+  if(String(event.key||'').toLowerCase()!=='f'||event.altKey||event.shiftKey||event.metaKey!==mac||event.ctrlKey===mac)return false;
+  const target=event.target instanceof Element?event.target:document.body;
+  return !target.closest('.conversation-find,.conversation-preview,[role="dialog"],.spawn-overlay')&&(mac||!target.closest('.termstage'));
 }
 function sessionJumpNumber(event,host){
   if(!shortcutModifierHeld(event,host)||!/^[1-9]$/.test(String(event.key||'')))return 0;
@@ -4802,14 +4845,24 @@ function restoreBackendTabs(firstList){
 }
 function reloadCockpit(){
   const files=typeof promptFiles!=='undefined'&&(promptFiles.entries.length||promptFiles.pending);
-  if(files||typeof readerReply!=='undefined'&&readerReply?.hasReference){
-    showBackendUpdate('waiting',`Cockpit updated · reloads after you send or remove the ${files?'attachment':'quote'}`);
+  const quote=typeof readerReply!=='undefined'&&readerReply?.hasReference;
+  const note=unfinishedPdfNote();
+  if(files||quote||note){
+    showBackendUpdate('waiting',`Cockpit updated · reloads after you send or remove the ${files?'attachment':quote?'quote':note}`);
     return false;
   }
   saveBackendTabs();
   document.dispatchEvent(new Event('oc:backend-reload'));
   location.reload();
   return true;
+}
+// Text typed for a PDF note is only in this page until it is added to the reply:
+// in its box or, once the PDF is closed, put away until that PDF opens again.
+function unfinishedPdfNote(){
+  if([...document.querySelectorAll('.conversation-preview textarea.conversation-reply-edit')].some(input=>input.value)||
+     document.querySelector('.conversation-preview .conversation-pdf-region-editor:not([hidden]) .prompt-attachment'))return 'PDF note';
+  const name=globalThis.OrreryPdfRegionNote?.draftName();
+  return name&&`PDF note in ${name}`;
 }
 function noteBackendBoot(id){
   if(!id)return;
@@ -6025,6 +6078,8 @@ function emitFullTourAction(id){
   document.dispatchEvent(new CustomEvent('oc:full-tour-action',{detail:{id}}));
 }
 function renderStage({fit=true}={}){
+  if(window.spawnDictation&&!window.spawnDictation.canAccept())stopSpawnDictation();
+  window.pinDeck?.refresh();
   const members=splitVisible?splitSessions.slice():[];
   document.querySelector('.screen').classList.toggle('split-pane-headers',members.length>1);
   const oldCountClasses=[...stageEl.classList].filter(name=>name.startsWith('split-count-'));
@@ -7032,10 +7087,10 @@ function verifiedPeerRoster(name,label,refreshing=false){
     return fail('Peer agent changed. Reopen it.');
   return {snap,agent,agentId,machine,key,tab,id};
 }
-function voicePeerIdentity(tab){
+function voicePeerIdentity(tab,refreshing=false){
   if(!tab||tab.machineOffline||tab.agent?.running!==true||tab.agent.isLocal!==false||
      tab.agent.name!==tab.name)return null;
-  const resolved=verifiedPeerRoster(tab.name,tab.agent.peer_id);
+  const resolved=verifiedPeerRoster(tab.name,tab.agent.peer_id,refreshing);
   if(resolved.error)return null;
   const {agent,agentId:id,machine,key}=resolved;
   const instance=agent.mail_instance_id;
@@ -7050,7 +7105,7 @@ function matchesPeerTarget(tab,session,target){
   if(signedAgentId!=null&&(target?.name!==tab.name||target.mail_instance_id!==instance||
      target.mail_agent_id!==signedAgentId))return false;
   if(!identity)return signedAgentId!=null;
-  const current=voicePeerIdentity(tab);
+  const current=voicePeerIdentity(tab,session.pins===true);
   return !!current&&current.mail_instance_id===identity.mail_instance_id&&
     current.mail_agent_id===identity.mail_agent_id&&target?.name===tab.name&&
     target.mail_instance_id===current.mail_instance_id&&target.mail_agent_id===current.mail_agent_id;
@@ -9250,6 +9305,7 @@ function syncRemoteRosterSelection(){
   }
 }
 function selectAgent(name){
+  if(name!==selectedAgent)window.stopSpawnDictation?.();
   selectedAgent=name;
   if(name)selectedRemotePartyKey='';
   tiles.forEach((el,n)=>el.classList.toggle('sel',n===name));
@@ -9644,13 +9700,63 @@ function noteLapsedExits(rows){
       showToast(`${OrreryDemo.mask(agent.name)} is still open · Exit was cancelled`,true,9000);
   }
 }
+function setBulkExitOutcome(action,outcome){
+  if(!action)return;
+  action.exitOutcome=outcome;
+  if(action.exitResultLabel?.isConnected)action.exitResultLabel.textContent=outcome;
+}
+const BULK_EXIT_TARGET_CHANGED='The selected session changed. Choose it again.';
+function sameBulkExitTarget(original,current){
+  return Boolean(original&&current&&['name','session_action_revision','mail_instance_id','mail_agent_id',
+    'history_session_id','created'].every(key=>(original[key]??null)===(current[key]??null)));
+}
+function showBulkExitResults(outcomes,accepted,failed){
+  const dialog=document.getElementById('bulkExitResults');
+  const list=document.getElementById('bulkExitResultsList');
+  document.getElementById('bulkExitResultsSummary').textContent=
+    `${accepted} accepted · ${failed} failed or not confirmed`;
+  list.replaceChildren();
+  for(const result of outcomes){
+    const row=document.createElement('li');
+    const head=document.createElement('div');head.className='bulk-exit-result-head';
+    const name=document.createElement('strong');name.textContent=result.peer?result.label:OrreryDemo.mask(result.label);
+    const status=document.createElement('span');
+    status.textContent=result.error?'Exit not confirmed':
+      result.booked?EXIT_AFTER_TURN:result.peer?'Stopped':result.action?.exitOutcome||'Accepted · awaiting roster';
+    if(result.action&&!result.error)result.action.exitResultLabel=status;
+    head.append(name,status);row.append(head);
+    if(result.error){
+      const detail=document.createElement('p');detail.textContent=OrreryDemo.mask(result.error);row.append(detail);
+      const open=document.createElement('button');open.type='button';open.textContent='Open terminal';
+      open.addEventListener('click',event=>{
+        if(!result.peer&&!sameBulkExitTarget(result.original,currentAgentNamed(result.label))){
+          showToast(BULK_EXIT_TARGET_CHANGED,true);return;
+        }
+        dialog.close();
+        if(result.peer)openRemoteAgentTab(result.peer,null,event);
+        else jumpToAgent(result.label);
+      });
+      row.append(open);
+    }
+    list.append(row);
+  }
+  document.getElementById('rosterExitResultsBtn').hidden=false;
+  if(!dialog.open)dialog.showModal();
+}
+document.getElementById('rosterExitResultsBtn').addEventListener('click',()=>{
+  const dialog=document.getElementById('bulkExitResults');
+  if(!dialog.open)dialog.showModal();
+});
+document.getElementById('bulkExitResults').addEventListener('keydown',event=>event.stopPropagation());
 function waitForAgentToLeaveRoster(name,action){
   if(pendingAgentExits.get(name)!==action)return;
   action.accepted=true;
+  setBulkExitOutcome(action,'Accepted · awaiting roster');
   if(action.departed){finishAgentExits([[name,action]]);return;}
   action.timer=setTimeout(()=>{
     // Release the action while normal roster polling continues.
     if(clearAgentExit(name,action)){
+      setBulkExitOutcome(action,'Accepted · stop not confirmed');
       showToast(`Exit accepted for ${OrreryDemo.mask(name)} · Still waiting for roster confirmation`,false,9000);
     }
   },30000);
@@ -9669,6 +9775,7 @@ function finishAgentExits(exits){
     dust?.play(tiles.get(name),rosterEl);
     dust?.play(group?.el,tabsEl);
     document.dispatchEvent(new CustomEvent('oc:agent-exit-confirmed',{detail:{name}}));
+    setBulkExitOutcome(action,'Exited');
     clearAgentExit(name,action,{repaint:false});
     if(group)detachSession(name,false);
   }
@@ -9779,56 +9886,69 @@ async function rebootPeerAgent(agent){
 }
 async function runBulkExit(){
   if(bulkActionBusy||permissionChangeBusy)return;
-  const names=[...bulkSelectedAgents].filter(name=>{
-    const agent=currentAgentNamed(name);
-    return !pendingAgentAction(name)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent);
+  const exits=[...bulkSelectedAgents].flatMap(label=>{
+    const agent=currentAgentNamed(label);
+    return !pendingAgentAction(label)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent)
+      ? [{label,original:{...agent}}]:[];
   });
   const peers=[...bulkSelectedPeers.values()].filter(isBulkPeerExitEligible);
-  if((!names.length&&!peers.length)||!confirmBulkAction('exit'))return;
+  if((!exits.length&&!peers.length)||!confirmBulkAction('exit'))return;
   clearBulkActionArm();bulkActionBusy='exit';updateRosterBulkUI();
   let release;
   try{release=await beginBackendOperation('exit');}
   catch(error){
     bulkActionBusy=null;updateRosterBulkUI();showToast(error.message,true);return;
   }
-  const exits=names.map(name=>[name,beginAgentExit(name)]);
+  // Keep the launch shown at confirmation, not a later row with the same name.
+  for(const result of exits){
+    if(sameBulkExitTarget(result.original,currentAgentNamed(result.label)))
+      result.action=beginAgentExit(result.label,result.original);
+  }
+  const remoteExits=peers.map(peer=>({
+    peer,label:OrreryDemo.mask(peer.name)+'@'+OrreryDemo.mask(peer.machine_slug||peer.machine_name||'remote'),
+  }));
   let accepted=0,failed=0,later=0,declined=0;
   const failures=[];
   const pending=exits.values();
   async function worker(){
-    for(const [name,action] of pending){
+    for(const result of pending){
+      const {label:name,original,action}=result;
       try{
+        if(!sameBulkExitTarget(original,currentAgentNamed(name)))throw new Error(BULK_EXIT_TARGET_CHANGED);
         if(!action)throw new Error('The agent is unavailable or already changing');
-        const result=await postBulkAgentAction('exit',
+        const answer=await postBulkAgentAction('exit',
           {...sessionExitBody(name,action.original),...exitStopNow(action.original,true)},{Prefer:'respond-async'});
-        exitAccepted(name,action,result);
-        if(exitWaits(result))later+=1;else if(result.interrupted==='waiting')declined+=1;
+        exitAccepted(name,action,answer);
+        if(exitWaits(answer)){later+=1;result.booked=true;}else if(answer.interrupted==='waiting')declined+=1;
         accepted+=1;
       }catch(error){
         if(error.exitWaiting)error.message=exitWaiting(name,action,error.stopNow);
         exitRefused(name);
         if(action)clearAgentExit(name,action);
-        failed+=1;failures.push(`${name}: ${String(error&&error.message||error)}`);
+        result.error=String(error?.message||error);
+        failed+=1;failures.push(`${OrreryDemo.mask(name)}: ${OrreryDemo.mask(result.error)}`);
       }
     }
   }
   await Promise.all(Array.from({length:Math.min(3,exits.length)},worker)).finally(release);
-  for(const peer of peers){
-    const label=OrreryDemo.mask(peer.name)+'@'+OrreryDemo.mask(peer.machine_slug||peer.machine_name||'remote');
+  for(const result of remoteExits){
     try{
-      const tab=await exitPeerAgent(peer);
-      if(tab.booked)later+=1;
+      const tab=await exitPeerAgent(result.peer);
+      if(tab.booked){later+=1;result.booked=true;}
       else if(tab?.key&&remoteTabs.has(tab.key))closeRemoteTab(tab.key);
       accepted+=1;
     }catch(error){
-      failed+=1;failures.push(`${label}: ${String(error&&error.message||error)}`);
+      result.error=String(error?.message||error);
+      failed+=1;failures.push(`${result.label}: ${OrreryDemo.mask(result.error)}`);
     }
   }
   if(peers.length)syncPeerAgentsRoster();
   if(failures.length)console.warn('bulk exit failures',failures);
   bulkActionBusy=null;setRosterSelectMode(false);
   showToast(`BULK EXIT · ${accepted} accepted${later?` · ${later} when the work is done`:''}${declined?` · ${declined} declined a request`:''}${failed?` · ${failed} failed — ${failures.join(' · ')}`:''}`,failed>0,failed?9000:4200);
-  if(failures.length)toastEl.classList.add('multiline');
+  if(failures.length){
+    toastEl.classList.add('multiline');showBulkExitResults([...exits,...remoteExits],accepted,failed);
+  }else document.getElementById('rosterExitResultsBtn').hidden=true;
 }
 async function runBulkReboot(){
   if(bulkActionBusy||permissionChangeBusy)return;
@@ -10497,11 +10617,12 @@ async function startDesktopNotify(){
   if(!api)return;
   try{
     await api.onAction?.(async event=>{
-      const name=event?.notification?.extra?.agent;
-      if(typeof name!=='string'||!currentAgentNamed(name))return;
+      const extra=event?.notification?.extra;
+      const name=extra?.agent;
+      if(extra?.modelControl!==true&&(typeof name!=='string'||!currentAgentNamed(name)))return;
       const win=window.__TAURI__.window.getCurrentWindow();
       try{await win.unminimize();await win.show();await win.setFocus();}catch(_){}
-      jumpToAgent(name);
+      if(typeof name==='string'&&currentAgentNamed(name))jumpToAgent(name);
     });
   }catch(_){}
   void pollDesktopNotify();
@@ -10637,7 +10758,7 @@ function setHoverCardsEnabled(on){
   });
 })();
 function showAgentDetail(el){
-  if(waitingDetailRow===el)waitingDetailRow=null;
+  if(waitingDetailRow?.row===el)waitingDetailRow=null;
   if(!isHoverCardsEnabled()){
     if(detailAnchor)hideAgentDetail(detailAnchor,true);
     else agentDetail.hidden=true;
@@ -10771,22 +10892,22 @@ async function runPeerSession(peer,action,value=undefined,{resume=false}={}){
     dropPeerView(peer);
   }
 }
-// Layout can send mouseenter without moving the mouse. Remember the row
+// Layout can send mouseenter without moving the mouse. Remember the row or node
 // until the first real movement inside it, even if it was just inserted.
 document.addEventListener('mousemove',event=>{
   if(event.clientX===detailMouseX&&event.clientY===detailMouseY)return;
   detailMouseX=event.clientX;detailMouseY=event.clientY;
-  const row=waitingDetailRow;waitingDetailRow=null;
-  if(row?.contains(event.target))showAgentDetail(row);
+  const waiting=waitingDetailRow;waitingDetailRow=null;
+  if(waiting?.row.contains(event.target))waiting.open(waiting.row);
 },true);
 document.addEventListener('mouseleave',()=>{
   // Returning to the window at the same coordinates is a new hover.
   detailMouseX=detailMouseY=undefined;waitingDetailRow=null;
 });
-function enterRosterDetail(event){
+function enterRosterDetail(event,open=showAgentDetail){
   const row=event.currentTarget;
-  if(event.clientX===detailMouseX&&event.clientY===detailMouseY)waitingDetailRow=detailAnchor===row?null:row;
-  else showAgentDetail(row);
+  if(event.clientX===detailMouseX&&event.clientY===detailMouseY)waitingDetailRow=detailAnchor===row?null:{row,open};
+  else open(row);
 }
 function bindPeerAgentDetail(el,model){
   if(!el||!model)return;
@@ -10859,7 +10980,7 @@ new MutationObserver(()=>{
 agentDetail.addEventListener('mouseenter',()=>clearTimeout(detailHideTimer));
 agentDetail.addEventListener('mouseleave',()=>{if(detailAnchor)scheduleAgentDetailHide(detailAnchor);});
 agentDetail.addEventListener('focusout',()=>{if(detailAnchor)scheduleAgentDetailHide(detailAnchor);});
-function bindAgentDetail(el,mini=false){
+function bindAgentDetail(el,mini=false,beforeEnter){
   let hoverTimer;
   if(mini){
     el.setAttribute('aria-controls',agentDetail.id);
@@ -10867,14 +10988,15 @@ function bindAgentDetail(el,mini=false){
   }else{
     el.tabIndex=0;el.setAttribute('role','button');
   }
-  el.addEventListener('mouseenter',event=>{
-    if(!mini)return enterRosterDetail(event);
-    if(!isMiniDetailAnchor(detailAnchor)||detailAnchor===el)showAgentDetail(el);
+  const open=()=>{
+    if(beforeEnter?.()===false)return;
+    if(!mini||!isMiniDetailAnchor(detailAnchor)||detailAnchor===el)showAgentDetail(el);
     // Let the pointer cross other nodes on its way down to the dock.
     else hoverTimer=setTimeout(()=>{
       if(el.matches(':hover')&&(!detailAnchor||!agentDetailHasFocus(detailAnchor)))showAgentDetail(el);
     },120);
-  });
+  };
+  el.addEventListener('mouseenter',event=>enterRosterDetail(event,open));
   el.addEventListener('mouseleave',()=>{
     clearTimeout(hoverTimer);
     if(detailAnchor===el)scheduleAgentDetailHide(el);
@@ -12023,6 +12145,7 @@ function renderRoster(){
   descriptorStore.retain(agents.map(agent=>agent.name));
   agents.forEach(agent=>{agent.descriptor=descriptorStore.get(agent,agents);});
   currentAgents=agents;
+  window.pinDeck?.refresh();
   peerObservedAgents=liveRosterAgents;
   assignLineageHues(agents);
   if(!soloSession){
@@ -12494,6 +12617,7 @@ async function pollAgents(){
         if(action.departed&&action.accepted)completed.push([name,action]);
       }else if(action.original.created&&agent.created&&action.original.created!==agent.created){
         action.departed=false;
+        setBulkExitOutcome(action,'Stop not confirmed · session changed');
         clearAgentExit(name,action);
       }else action.departed=false;
     });
@@ -13180,7 +13304,10 @@ async function pollPeerSnapshot({force=false}={}){
       renderCrewCounts();
     }
   }catch(_){return false;/* keep last peer snapshot */}
-  finally{peerSnapshotPending--;}
+  finally{
+    peerSnapshotPending--;
+    window.pinDeck?.refresh();
+  }
 }
 function peerHasLiveLocalAgents(){
   if(Array.isArray(peerObservedAgents)&&peerObservedAgents.some(agent=>agent&&agent.name))return true;
@@ -13775,6 +13902,7 @@ function remoteRelayErrorMessage(code,status,tab,payload=null){
   return code?`Remote relay error (${code}).`:`Remote relay error (HTTP ${status}).`;
 }
 function setRemoteTabStatus(tab,status,notice=''){
+  if(tab.record)return;
   tab.machineOffline=status==='offline';
   tab.relayError=status==='error';
   tab.relayNotice=notice;
@@ -14451,10 +14579,12 @@ window.addEventListener('storage',event=>{
   sync();
 })();
 window.OC=Object.freeze({
+  usePdfJs:()=>hostPlatform.pdfjs===true,
+  missingPdfJs:()=>['linux','wsl'].includes(hostPlatform.host)&&!hostPlatform.pdfjs,
   esc,relTime,jumpToAgent,rootOf,providerPresentation,providerLogoSrc,
   pendingAgentAction,paintActionText,decodeRingValues,
   graphPendingAgents:()=>[...permissionRestarts.values(),...pendingAgentExits.values()].map(action=>action.original),
-  bindMiniAgentDetail:node=>bindAgentDetail(node,true),syncMiniAgentDetail,showAgentDetail,
+  bindMiniAgentDetail:(node,before)=>bindAgentDetail(node,true,before),enterRosterDetail,syncMiniAgentDetail,showAgentDetail,
   railPositions,railMoveRows,railArrive,railRevealRows,
   renderPeerAvatar:conversationPeerAvatar,configureReaderAgentButton,
   remotePortraitUrl,localPortraitUrl,portraitUrlForParty,portraitFallbackUrlForParty,applyPortraitSource,handlePortraitError,
@@ -14657,6 +14787,7 @@ function dismissSpawnSheet(restoreFocus=false){
   if(!spawnOpenSheet)return;
   if(spawnSwitch){closeSpawnModal();return;}
   const sheet=spawnOpenSheet,chip=spawnOpenChip;
+  if(sheet===spawnModelSheet&&spawnInventory)forgetSpawnInventory();
   if(sheet===spawnDirSheet){
     ++spawnDirBrowseEpoch;++spawnDirSearchEpoch;clearTimeout(spawnDirSearchTimer);
   }
@@ -14918,7 +15049,7 @@ async function loadSpawnMachines(){
     }catch(_){/* the chooser stays on this machine */}
   }
   spawnMachines=spawnMachineRows();
-  if(spawnMachineSlug&&!spawnMachineEntry())spawnMachineSlug='';
+  if(spawnMachineSlug&&!spawnMachineEntry())chooseSpawnMachine('');
   paintSpawnMachines();
 }
 function paintSpawnMachines(){
@@ -14956,6 +15087,8 @@ function chooseSpawnMachine(slug){
   spawnComputerChosen=spawnBrowserChosen=false;
   spawnBrowserAuth=spawnBrowserProfile='';
   spawnToolsRoute=null;
+  modelChoices.replaceChildren();
+  if(!slug)forgetSpawnInventory();
   spawnMachineSlug=slug;
   spawnRemoteCatalog=null;spawnRemoteModel=0;spawnRemoteRoute=null;spawnRemoteEffort=null;spawnRemoteDir=0;
   spawnModelSearch.value='';
@@ -14986,7 +15119,7 @@ function chooseSpawnMachine(slug){
     spawnTools.hidden=true;spawnBrowserSettings.hidden=true;
     providerTabs.hidden=true;spawnHarnesses.hidden=true;spawnHarnessBar.hidden=true;
     document.getElementById('spawnHelperField').hidden=true;
-    modelChoices.replaceChildren();effortRow.hidden=true;
+    effortRow.hidden=true;
     renderSpawnModelChip();
     spawnRemoteBusyText='Loading '+spawnMachineEntry()?.name+'…';
     loadRemoteSpawnCatalog();
@@ -15070,6 +15203,7 @@ function renderRemoteModels(searchOnly=false){
   }
   setSpawnSearchVisible(family,grouped?rows.length:0);
   renderModelRows({id:family},rows,spawnRemoteModel,model=>selectRemoteModel(model.index),true);
+  void paintSpawnLoads();
   if(!models.length){
     const empty=document.createElement('p');empty.className='spawn-empty';
     empty.textContent=spawnRemoteBusyText||'No models on this machine.';
@@ -15197,6 +15331,7 @@ async function loadRemoteSpawnCatalog(){
   const slug=spawnMachineSlug;if(!slug)return;
   const request=++remoteCatalogRequest,revision=spawnFormRevision;
   const stale=()=>request!==remoteCatalogRequest||slug!==spawnMachineSlug||revision!==spawnFormRevision;
+  forgetSpawnInventory();
   spawnRemoteCatalog=null;spawnRemoteBusyText='Loading '+spawnMachineEntry()?.name+'…';
   updateSpawnAvailability();
   try{
@@ -15782,12 +15917,43 @@ function restoreSpawnModelSearch(){
   try{spawnModelSearch.value=spawnViewerStorage?.getItem(SPAWN_SEARCH_STORAGE_KEY)||'';}
   catch(_){spawnModelSearch.value='';}
 }
-let spawnLoads=null;
+let spawnLoads=null,spawnInventory=null,spawnInventoryTimer=0,spawnInventoryEpoch=0;
+function forgetSpawnInventory(){
+  ++spawnInventoryEpoch;
+  clearTimeout(spawnInventoryTimer);
+  spawnInventory=null;
+  spawnLoads?.forget();
+}
+function spawnInventoryVisible(){
+  return !document.hidden&&spawnOpenSheet===spawnModelSheet&&modelChoices.querySelector('[data-load]');
+}
+document.addEventListener('visibilitychange',()=>{
+  if(spawnInventory&&spawnInventoryVisible())void paintSpawnLoads('open');
+});
 /* Only while the Local list is on screen; the other lists have no data-load rows. */
 async function paintSpawnLoads(call='paint'){
-  if(spawnOpenSheet!==spawnModelSheet||!modelChoices.querySelector('[data-load]'))return;
+  if(!spawnInventoryVisible())return;
+  if(spawnInventory)localInventory.picker(modelChoices,spawnInventory);
+  const slug=spawnMachineSlug;
   await loadCockpitAsset('script','src','model_load.js').catch(()=>{});
-  spawnLoads||=window.OrreryModelLoad?.list(modelChoices,async()=>(await fetch('/telemetry/model-load',{cache:'no-store'})).json());
+  if(slug!==spawnMachineSlug||!spawnInventoryVisible())return;
+  spawnLoads||=window.OrreryModelLoad?.list(modelChoices,async()=>{
+    clearTimeout(spawnInventoryTimer);
+    const epoch=++spawnInventoryEpoch;
+    const peer=spawnMachineSlug;
+    const url=peer?'/telemetry/peer-relay/'+encodeURIComponent(peer)+'/api/model-inventory':'/telemetry/model-load';
+    const data=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(6000)})
+      .then(r=>r.ok?r.json():null).catch(()=>null);
+    if(epoch!==spawnInventoryEpoch||peer!==spawnMachineSlug)return {};
+    if(!data?.inventory&&!data?.failed&&!spawnInventory)return peer?{}:data||{};
+    spawnInventory=data?.inventory?data:{failed:true};
+    localInventory.picker(modelChoices,spawnInventory);
+    spawnInventoryTimer=setTimeout(()=>{
+      if(spawnInventoryVisible())spawnLoads.open();
+      else spawnLoads.forget();
+    },5000);
+    return {}; // Managed rows have one refresh cadence, including idle models.
+  });
   spawnLoads?.[call]();
 }
 function renderLocalModels(){
@@ -16335,6 +16501,49 @@ spawnModelSearch.addEventListener('input',()=>{
 spawnTask.addEventListener('input',()=>{
   sizeSpawnTask();updateSpawnAvailability();saveSpawnDraft();
 });
+function stopSpawnDictation(){
+  if(window.spawnDictation)window.OrreryVoiceInput.releaseComment(window.spawnDictation);
+}
+const spawnMic=document.getElementById('spawnMic');
+const spawnVoiceWarning=document.getElementById('spawnVoiceWarning');
+spawnTask.addEventListener('beforeinput',()=>{spawnVoiceWarning.hidden=true;});
+function finishSpawnDictation(){
+  spawnMic.setAttribute('aria-busy','true');
+  spawnMic.title=spawnMic.ariaLabel='Transcribing…';
+  window.OrreryVoiceInput.releaseComment(window.spawnDictation,true);
+}
+spawnMic.addEventListener('click',()=>{
+  if(window.spawnDictation)return finishSpawnDictation();
+  if(spawnTask.readOnly||spawnSwitch)return;
+  const voice=window.OrreryVoiceInput,session=activeSession();
+  const warn=message=>{spawnVoiceWarning.textContent=message;spawnVoiceWarning.hidden=false;};
+  const sink={
+    canAccept:()=>spawnOverlay.classList.contains('on')&&!spawnTask.readOnly&&activeSession()===session,
+    insert(text){
+      const at=spawnTask.selectionStart;
+      const part=text.slice(0,spawnTask.maxLength-spawnTask.value.length).replace(/[\uD800-\uDBFF]$/,'');
+      spawnTask.setRangeText(part,at,at,'end');
+      spawnTask.dispatchEvent(new Event('input',{bubbles:true}));
+      if(part!==text)warn('Task limit reached. Some words did not fit.');
+    },
+    onRelease(incomplete,reason){
+      window.spawnDictation=null;
+      spawnMic.setAttribute('aria-pressed','false');
+      spawnMic.removeAttribute('aria-busy');
+      spawnMic.title=spawnMic.ariaLabel='Dictate task';
+      if(incomplete&&spawnVoiceWarning.hidden)warn(reason||'Dictation interrupted. Check the last words.');
+    }
+  };
+  window.spawnDictation=sink;
+  if(!voice?.startComment(sink)){
+    sink.onRelease();
+    return warn(voice?.busyReason()||'Voice input unavailable.');
+  }
+  spawnMic.setAttribute('aria-pressed',String(window.spawnDictation===sink));
+  if(window.spawnDictation===sink){spawnVoiceWarning.hidden=true;updateSpawnAvailability();}
+  spawnTask.focus({preventScroll:true});
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSpawnDictation();});
 function sizeSpawnTask(){
   spawnTask.style.height='';
   spawnTask.style.height=spawnTask.scrollHeight+2+'px';
@@ -16427,6 +16636,9 @@ function renderModelRows(provider,rows,selected,select,remote=false){
     input.addEventListener('change',()=>select(model));
     const name=document.createElement('span');name.className='model-choice-name';name.textContent=model.pickerLabel||(go&&model.display_name)||model.id;
     label.append(input,name);
+    if(remote&&spawnRemoteCatalog?.model_inventory===true&&Number.isInteger(model.url_index)){
+      label.dataset.load=JSON.stringify([model.provider,model.url_index,model.model]);
+    }
     if(remote&&model.note){
       const note=document.createElement('span');note.className='model-choice-note';note.textContent=model.note;label.append(note);
     }
@@ -16855,6 +17067,7 @@ function prepareSpawnForm(raw,task=''){
   spawnShownDraft=draft&&typeof draft==='object'&&!Array.isArray(draft)?raw:null;
   spawnForm.reset();
   spawnTask.value=spawnDraftText(draft?.task,task).slice(0,spawnTask.maxLength);
+  if(!spawnTask.value)spawnVoiceWarning.hidden=true;
   spawnRole.value=spawnDraftText(draft?.role).slice(0,spawnRole.maxLength);
   spawnAdjective.value=spawnDraftText(draft?.adjective).slice(0,spawnAdjective.maxLength);
   selScientist=spawnDraftText(draft?.scientist);
@@ -16872,10 +17085,12 @@ function prepareSpawnForm(raw,task=''){
   renderSpawnTools();renderSpawnModelChip();updateNameCard();
 }
 function clearSpawnDraft(raw=spawnShownDraft){
+  if(raw===spawnShownDraft)spawnVoiceWarning.hidden=true;
   // A later draft saved in another tab belongs to that edit.
   if(readSpawnDraft()===raw)writeSpawnDraft(null);
 }
 spawnDiscardDraft.addEventListener('click',()=>{
+  stopSpawnDictation();
   if(spawnFormIsBusy())return;
   clearSpawnDraft();dismissSpawnSheet();prepareSpawnForm(null);
   if(spawnCatalog){renderProviderTabs();renderAgentStrip();renderDirs();}
@@ -16890,6 +17105,7 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
     spawnSheetAnimations.delete(sheet);sheet.hidden=true;
   }
   spawnLastFocus=restoreFocus;
+  if(spawnMachineSlug)forgetSpawnInventory();
   spawnMachineSlug='';spawnMachines=[];spawnRemoteCatalog=null;spawnRemoteBusyText='';spawnLocalChoices=null;
   spawnNameButton.hidden=false;spawnTools.hidden=false;spawnMachineButton.hidden=true;
   providerTabs.hidden=false;
@@ -16908,8 +17124,8 @@ function openSpawnModal({from=document.getElementById('newAgentBtn').getBounding
   spawnCatalogSignature=null;
   const revision=spawnFormRevision;
   loadSpawnCatalog().then(()=>{
-    spawnLoads?.forget();
     if(spawnRemoteMode()||!spawnOverlay.classList.contains('on')||revision!==spawnFormRevision)return;
+    forgetSpawnInventory();
     if(selFamily==='local'){if(!spawnSwitch)restoreSpawnModelSearch();renderLocalModels();}
     updateNameCard();
   });
@@ -16970,6 +17186,7 @@ document.getElementById('spawnSwitchUse').addEventListener('click',()=>{
   closeSpawnModal();void modelSwitch.choose(session,choice);
 });
 function closeSpawnModal(){
+  window.stopSpawnDictation?.();
   if(spawnSwitch){
     spawnSwitch=null;spawnOverlay.classList.remove('spawn-switching');spawnOverlay.setAttribute('aria-label','New agent');
     document.getElementById('spawnSwitchFoot').hidden=true;
@@ -17138,6 +17355,7 @@ function notifySpawnFailure(name,error,draft){
 }
 async function submitSpawn(event){
   event.preventDefault();
+  if(window.spawnDictation)return finishSpawnDictation();
   if(typeof spawnRemoteMode==='function'&&spawnRemoteMode()){
     if(spawnAttempt)return;
     await submitRemoteSpawn();
@@ -17386,6 +17604,9 @@ window.addEventListener('keydown',event=>{
   if(isPaletteShortcut(event,hostPlatform)){
     event.preventDefault();openPalette();return;
   }
+  if(!event.defaultPrevented&&isFindShortcut(event)&&activeSession()&&!document.querySelector('.overlay.on,[aria-modal="true"]:not(.overlay,[hidden])')&&conversationView.find()){
+    event.preventDefault();return;
+  }
   if(event.key==='Escape'){
     if(networkOverlay.classList.contains('on')){event.preventDefault();closeNetwork();return;}
     if(rosterLayer!=='normal'&&!event.defaultPrevented){
@@ -17506,7 +17727,8 @@ function saveDraft(){
       localStorage.removeItem(PROMPT_PEER_DRAFT_KEY);
       peerDraftActive=false;
     }
-    if(promptInput.value)localStorage.setItem(PROMPT_DRAFT_KEY,promptInput.value);
+    const text=promptInput.value;
+    if(text)localStorage.setItem(PROMPT_DRAFT_KEY,text);
     else localStorage.removeItem(PROMPT_DRAFT_KEY);
     if(promptRecipientPins.size)localStorage.setItem(PROMPT_RECIPIENTS_KEY,JSON.stringify([...promptRecipientPins.values()]));
     else localStorage.removeItem(PROMPT_RECIPIENTS_KEY);
@@ -17636,7 +17858,7 @@ function steerBlockReason(target,draft=promptInput.value){
     return 'Current turn requires verified Antigravity send settings.';
   }
   if(promptFiles.entries.length||promptFiles.pending)return 'Attachments require Queue (normal send).';
-  if(readerReply?.hasReference)return 'Reference Reply requires Queue (normal send).';
+  if(readerReply?.hasReference||globalThis.pinDeck&&composerPins(draft))return 'Reference Reply requires Queue (normal send).';
   const text=draft.trim();
   if(/^[\x2f!$>]/u.test(text))return 'Current turn accepts plain text only. Commands and quotes require Queue.';
   if(/[\r\n\p{Zl}\p{Zp}]/u.test(text))return 'Current turn accepts one line. Multiline drafts require Queue.';
@@ -17700,7 +17922,7 @@ function refreshPromptSendOptions(pending){
   for(const [button,selected] of [[promptSendQueue,!selectedSteerTarget],[promptSendCurrent,Boolean(selectedSteerTarget)]]){
     if(toggle||selectedSteerTarget||!promptInput.value.trim())button.setAttribute('aria-pressed',String(selected));else button.removeAttribute('aria-pressed');
   }
-  const steerBlocked=queueOnly&&Boolean(promptInput.value.trim()||promptFiles.entries.length);
+  const steerBlocked=queueOnly&&Boolean(promptInput.value.trim()||promptFiles.entries.length||composerPins(promptInput.value)||documentNotesReady(readerReply?.document)||commentsOnly());
   const sendTitle=promptSteerPending?'Sending to current turn':steerBlocked?reason:selectedSteerTarget?'Send to current turn':null;
   return {sendTitle,steerBlocked};
 }
@@ -17758,7 +17980,7 @@ function logUnroutedPrompt(recipient,reason){
   reportPromptOutcome(recipient,reason);
 }
 function hideUnconfirmedSend(){
-  unconfirmedSend=null;promptUnconfirmed.hidden=true;
+  unconfirmedSend=null;promptUnconfirmed.hidden=true;promptUnconfirmedAgain.hidden=false;
   promptUnconfirmed.title='';promptUnconfirmed.removeAttribute('aria-label');
 }
 document.addEventListener('oc:prompt-recorded',({detail})=>{
@@ -17767,26 +17989,36 @@ document.addEventListener('oc:prompt-recorded',({detail})=>{
   if(pending.held)clearHeldPrompt(pending.held,true);
   else if(!clearDeliveredDraft(detail.name,pending.text,pending.ownsDraft))hideUnconfirmedSend();
 });
-function markUnconfirmedSend(text,records,steerTarget,entries=[],held=null,receipt=null,ownsDraft=null){
+function markUnconfirmedSend(text,records,steerTarget,entries=[],held=null,receipt=null,ownsDraft=null,documentNotes=false){
   if(!held)for(const record of records)reportPromptOutcome(record.name,'delivery-unconfirmed');
   // A late answer may already have proven delivery and emptied the composer.
-  if(!held&&text.trim()&&promptInput.value.trim()!==text.trim())return;
-  unconfirmedSend={text,steerTarget,entries,held,receipt,ownsDraft,names:records.map(record=>record.name)};
+  if(!documentNotes&&!held&&text.trim()&&promptInput.value.trim()!==text.trim())return;
+  unconfirmedSend={text,steerTarget,entries,held,receipt,ownsDraft,documentNotes,names:records.map(record=>record.name)};
   // The toast already names the recipient; the composer keeps one word and
   // puts the sentence behind hover, like the refusal label next to it.
   const detail=`The prompt may already be in the terminal of ${unconfirmedSend.names.join(', ')}. `+
-    'Check it, then send again or dismiss.';
+    (documentNotes?'Check the terminal, then dismiss this notice before sending the notes again.':'Check it, then send again or dismiss.');
+  promptUnconfirmedAgain.hidden=documentNotes;
   promptUnconfirmedMsg.textContent='Not confirmed';
   promptUnconfirmed.title=detail;
   promptUnconfirmed.setAttribute('aria-label',detail);
   promptUnconfirmed.hidden=false;
 }
+// Comments on quoted passages and files can go out without a message.
+function commentsOnly(){
+  return !promptInput.value.trim()&&!promptFiles.entries.length&&(readerReply?.hasComment===true||documentNotesReady(readerReply?.document));
+}
+// A reference written by compose('') goes before the text. With no text it ends at the last comment.
+function withReference(prefix,text){
+  return text.trim()?prefix+text:(prefix+text).replace(/\n\nMessage:\s*$/,'');
+}
 function clearDeliveredDraft(name,text,ownsDraft){
   const held=promptInput.value.trim();
-  if(!ownsDraft()||held!==text.trim()||!held&&!promptFiles.entries.length)return false;
+  const notesOnly=!held&&documentNotesReady(readerReply?.document);
+  if(!ownsDraft()||held!==text.trim()||!held&&!promptFiles.entries.length&&!notesOnly&&!readerReply?.hasComment)return false;
   reportPromptOutcome(name,'delivered-not-cleared');
   hideUnconfirmedSend();
-  pushPromptHistory(promptInput.value);
+  if(!notesOnly)pushPromptHistory(promptInput.value);
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();
   return true;
 }
@@ -18036,7 +18268,7 @@ function trackPrompt(target,text,displayText=text,attachments=[],singleDraft=fal
 function clearSentDraft(text,{recordHistory=true}={}){
   addressedSend=null;
   if(composerSendMode==='one-shot')selectedSteerTarget=null;
-  if(recordHistory)pushPromptHistory(text);
+  if(recordHistory&&(text.trim()||!readerReply?.hasComment))pushPromptHistory(text);
   else{histIndex=-1;histDraft='';}
   promptInput.value='';readerReply?.clear();promptFiles.clear();saveDraft();closeSlashMenu();promptRecipients.close();
 }
@@ -18097,10 +18329,14 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   const clip=document.getElementById('promptClip');
   const connection=socket;
   const manageDraft=options.manageDraft!==false;
+  const documentNotes=Array.isArray(documentQuote?.quotes);
+  let desktopPlan=options.desktopDocumentPlan;
+  const deliveryReader=options.pinReader||readerReply,pdfRegionPreflight=options.pdfRegionPreflight,imageRegionPreflight=options.imageRegionPreflight;
   const draftRevision=promptDraftRevision,referenceVersion=readerReply?.version??0;
   const recipientRevision=promptRecipientRevision;
   const recipientsUnchanged=()=>promptRecipientRevision===recipientRevision;
   const ownsDraft=()=>{
+    if(options.pinReader)return stillValid();
     const files=promptFiles.entries;
     return promptInput.value===draft&&promptDraftRevision===draftRevision&&(readerReply?.version??0)===referenceVersion&&
       recipientsUnchanged()&&(explicit||activeSession()===records[0].name)&&
@@ -18117,10 +18353,15 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       let fallback=null,queueHint=false;
       try{
         let target=await resolveComposerTarget(record,connection);
-        const sameTarget=()=>socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target);
-        const valid=()=>sameTarget()&&
+        const sameTarget=()=>(options.sticker||!globalThis.promptCovered?.())&&socket===connection&&sameRecipient(record,target)&&composerTargetPresent(target)&&stillValid(target);
+        const valid=()=>sameTarget()&&(!documentNotes||ownsDraft()&&!activeRemoteTab())&&
           (!steerTarget||sameSteerTarget(steerTarget,target)&&sameSteerTarget(steerTarget,
             availableSteerTarget(undefined,options.voice?record.draft:undefined)));
+        const largeNoteTargetReady=()=>{
+          const row=currentAgentNamed(target?.session);
+          return localDocumentNotesOrigin()&&!activeRemoteTab()&&!promptRecipients.hasRemote()&&
+            row?.running===true&&row.act_state==='wait'&&!readerApproval?.waiting?.().has(row.name);
+        };
         if(!target){
           const changed=socket!==connection||!sameRecipient(record);
           logUnroutedPrompt(record.name,changed?'target-changed':'target-unavailable');
@@ -18134,9 +18375,12 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         }
         const answering=asked?.paneId===target.paneId&&asked.session===target.session;
         if(answering||readerApproval?.question(target)){
-          if(options.voice||options.sticker){problem='Use Reader for approvals';continue;}
+          if(options.voice||options.sticker||options.pinReader){problem='Use Reader for approvals';continue;}
           if(options.pendingPrompt){problem='Terminal changed';continue;}
-          if(documentQuote){problem='Remove the document quote before answering this question';continue;}
+          if(documentQuote||deliveryReader===readerReply&&!options.voice&&!options.sticker&&deliveryReader?.hasNoteAttachments===true){
+            problem='Remove the document quote or comment attachments before answering this question';continue;
+          }
+          if(!record.draft.trim()&&!entries.length){problem='Type an answer to this question before sending the comments';continue;}
           if(records.length===1&&!entries.length)status=await readerApproval.answerDraft(answering?asked:null,record.draft);
           else{
             logUnroutedPrompt(record.name,'question-with-other-recipients');
@@ -18144,8 +18388,119 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           }
           continue;
         }
-        let paths=[];
-        if(entries.length){
+        const cropPreviews=[];
+        const pinsReady=()=>valid()&&localDocumentNotesOrigin()&&currentAgentNamed(target.session)?.running===true&&
+          !readerApproval?.waiting?.().has(target.session)&&!readerApproval?.question(target)&&
+          readerApproval?.asked?.()?.paneId!==target.paneId;
+        if(options.pinReader){
+          const selection={session:target.session,paneId:target.paneId,incarnation:target.incarnation};
+          const upload=files=>OrreryPromptAttachments.upload(selection,files,()=>{
+            if(!pinsReady())throw Error('Recipient changed or a question needs an answer. Draft kept.');
+          });
+          try{
+            desktopPlan={mode:'inline',inline:await pinMessage(deliveryReader,documentQuote,draft,entries,pinsReady,upload,cropPreviews)};
+          }catch(error){problem=error.message;continue;}
+        }
+        const regionValid=()=>deliveryReader===readerReply&&valid()&&largeNoteTargetReady();
+        if(pdfRegionPreflight&&(!options.fromDocumentNoteButton||records.length!==1||steerTarget||
+           !regionValid()||!await pdfRegionPreflight(regionValid)||!regionValid())){
+          problem='The PDF version or original terminal could not be verified. Draft kept.';continue;
+        }
+        let cropPaths=[],cropQuotes=null;
+        if(imageRegionPreflight){
+          if(!options.fromDocumentNoteButton||records.length!==1||steerTarget||!regionValid()){
+            problem='The image version changed or the original terminal could not be verified. Draft kept.';continue;
+          }
+          const uploadCrop=list=>OrreryPromptAttachments.upload(
+            {session:target.session,paneId:target.paneId,incarnation:target.incarnation},list);
+          const prepared=await imageRegionPreflight.prepareCrops({
+            program:record.vocabulary.program,upload:list=>{cropPreviews.push(...list);return uploadCrop(list);},stillOwnsDraft:regionValid});
+          if(!prepared||prepared.error||!regionValid()){
+            problem=prepared?.error||'Could not prepare the image crop. Draft kept.';continue;
+          }
+          cropPaths=prepared.attachments;
+          cropQuotes=prepared.quotes;
+        }
+        let paths=[],notePaths=[],resolvedNoteMap=null;
+        const manualSend=!options.voice&&!options.sticker;
+        const hasPendingCommentFiles=manualSend&&deliveryReader===readerReply&&deliveryReader?.hasNoteAttachments===true;
+        if(hasPendingCommentFiles){
+          const refusal=steerTarget||records.length!==1||!ownsDraft()||!localDocumentNotesOrigin()||activeRemoteTab()
+            ?'Comment attachments require their original local conversation terminal. Draft kept.'
+            :deliveryReader.checkNoteAttachments(target,records.map(r=>r.name));
+          if(refusal){
+            logUnroutedPrompt(record.name,'target-changed');
+            problem=refusal;continue;
+          }
+        }
+        const noteEntries=hasPendingCommentFiles?(deliveryReader?.noteAttachmentEntries||[]):[];
+        if(noteEntries.length){
+          try{
+            const selection={session:target.session,paneId:target.paneId,incarnation:target.incarnation};
+            notePaths=await OrreryPromptAttachments.upload(selection,noteEntries,()=>{
+              if(!valid())throw new Error('Terminal or recipient changed');
+            });
+            resolvedNoteMap=new Map(noteEntries.map((entry,index)=>[entry,notePaths[index]]));
+          }catch(error){
+            logUnroutedPrompt(record.name,'attachment-failed');
+            problem=error.message||'Comment attachment unavailable';continue;
+          }
+        }
+        const claude=record.vocabulary.program==='claude';
+        const formatRefs=list=>list.map(path=>path.startsWith('/')?
+          "[file: '"+path.replaceAll("'","'\\''")+"']":(claude?'@':'')+path).join('\n')+
+          (claude&&list.at(-1)?.startsWith('./')?' ':'');
+        const noteTrailerBytes=list=>list.length?new TextEncoder().encode('\n\n'+formatRefs(list)).length:0;
+        const attachedDocumentQuote=documentNotes&&resolvedNoteMap?deliveryReader.bindDocumentAttachments(resolvedNoteMap):null;
+        const effectiveDocumentQuote=documentNotes&&(cropQuotes||attachedDocumentQuote)?{
+          ...documentQuote,
+          quotes:(cropQuotes||documentQuote.quotes).map((quote,index)=>({
+            ...quote,
+            ...(attachedDocumentQuote?.quotes?.[index]?.attachments?{attachments:attachedDocumentQuote.quotes[index].attachments}:{}),
+          })),
+        }:documentQuote;
+        const effectiveDesktopPlan=documentNotes&&(cropQuotes||resolvedNoteMap)?(()=>{
+          const formatter=window.OrreryDocumentQuote?.formatDesktopNoteBundle;
+          const trailerBytes=noteTrailerBytes([...cropPaths,...notePaths]);
+          const expanded=typeof formatter==='function'?formatter(effectiveDocumentQuote,record.draft,{trailerBytes}):null;
+          if(!expanded)return null;
+          return expanded.inline?{mode:'inline',inline:expanded.inline,expanded:true}:
+            {mode:'attachment',expanded:true,text:expanded.text,bytes:expanded.bytes,count:expanded.count};
+        })():desktopPlan;
+        if(documentNotes&&(cropQuotes||resolvedNoteMap)&&!effectiveDesktopPlan){
+          problem='The notes and attachments do not fit. Draft kept.';continue;
+        }
+        const useNoteAttachment=effectiveDesktopPlan?.mode==='attachment';
+        if(useNoteAttachment){
+          // A generated packet is not a user attachment. Keep the original draft
+          // snapshot and write only after the same local reader/pane rechecks.
+          if(!documentNotes||!options.fromDocumentNoteButton||records.length!==1||entries.length||steerTarget||
+            !documentNotesSendable(effectiveDocumentQuote,record.draft)||!valid()||!largeNoteTargetReady()){
+            problem='Large document notes need their original idle local terminal. Draft kept.';continue;
+          }
+          if(typeof effectiveDesktopPlan.text!=='string'||effectiveDesktopPlan.count!==effectiveDocumentQuote.quotes.length||
+             !Number.isSafeInteger(effectiveDesktopPlan.bytes)||effectiveDesktopPlan.bytes<1||effectiveDesktopPlan.bytes>2*1024*1024||
+             new TextEncoder().encode(effectiveDesktopPlan.text).length!==effectiveDesktopPlan.bytes){
+            problem='The notes do not fit in a text attachment. Draft kept.';continue;
+          }
+          const label='orrery-document-notes.txt';
+          const file=new File([effectiveDesktopPlan.text],label,{type:'text/plain'});
+          let targetMoved=false;
+          try{
+            const selection={session:target.session,paneId:target.paneId,incarnation:target.incarnation};
+            paths=await OrreryPromptAttachments.upload(selection,[{name:label,kind:'file',extension:'txt',file}],()=>{
+              // Encoding the file takes time; the agent may have started working meanwhile.
+              targetMoved=!valid()||!largeNoteTargetReady();
+              if(targetMoved)throw new Error('Terminal or recipient changed');
+            });
+            if(paths.length!==1||!/^\.\/\.orrery-input-files\/[a-f0-9]{32}\.txt$/u.test(paths[0]))
+              throw new Error('Unexpected attachment receipt');
+          }catch(_){
+            logUnroutedPrompt(record.name,targetMoved?'target-changed':'attachment-failed');
+            problem=targetMoved?'Large document notes need their original idle local terminal. Draft kept.':
+              'The document notes file could not be confirmed. Draft kept.';continue;
+          }
+        }else if(entries.length&&!options.pinReader){
           try{
             const selection={session:target.session,paneId:target.paneId,incarnation:target.incarnation};
             if(options.sticker){
@@ -18162,29 +18517,39 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         }
         const reading=!options.voice&&!options.sticker&&globalThis.OrreryVoices?.typed?.(target.session);
         const readReply=reading?await reading:null;
-        if(!valid()){
+        if(options.pinReader&&!pinsReady()){problem='Recipient changed or a question needs an answer. Draft kept.';continue;}
+        if(!valid()||useNoteAttachment&&!largeNoteTargetReady()){
           logUnroutedPrompt(record.name,'target-changed');
           problem='Terminal or recipient changed';
           continue;
         }
-        const claude=record.vocabulary.program==='claude';
-        originalPath=paths.some(path=>path.startsWith('/'));
-        const references=paths.map(path=>path.startsWith('/')?
-          "[file: '"+path.replaceAll("'","'\\''")+"']":(claude?'@':'')+path).join('\n')+
-          (claude&&paths.at(-1)?.startsWith('./')?' ':'');
+        if(pdfRegionPreflight&&paths.length&&(!regionValid()||!await pdfRegionPreflight(regionValid)||!regionValid())){
+          problem='The PDF version or original terminal changed. Draft kept.';continue;
+        }
+        const allPaths=[...paths,...cropPaths,...notePaths];
+        originalPath=allPaths.some(path=>path.startsWith('/'));
+        const references=formatRefs(allPaths);
         const body=[record.draft,references].filter(Boolean).join('\n\n');
         // The chooser leaves a space for arguments. A bare command should reach
         // the terminal without it so the terminal can show its matching picker.
-        const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,body):null;
-        if(documentQuote&&!formatted){problem='The quote and input do not fit';continue;}
-        const text=formatted?formatted.prefix+body:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
-        if(formatted&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
-        receipt=trackPrompt(target,text,formatted?formatted.prefix+record.draft:compose(record.draft,record),entries,records.length===1&&!options.pendingPrompt,readReply);
+        const inline=effectiveDocumentQuote&&!useNoteAttachment&&!steerTarget&&typeof effectiveDesktopPlan?.inline==='string'?
+          (cropPaths.length||notePaths.length?effectiveDesktopPlan.inline+'\n\n'+references:effectiveDesktopPlan.inline):null;
+        const formatted=effectiveDocumentQuote&&!useNoteAttachment&&inline===null?OrreryConversationDocument.formatQuote(effectiveDocumentQuote,body):null;
+        if(effectiveDocumentQuote&&!useNoteAttachment&&inline===null&&!formatted){problem='The quote and input do not fit';continue;}
+        const resolvedMessage=!effectiveDocumentQuote&&resolvedNoteMap?
+          [deliveryReader.compose(record.draft,resolvedNoteMap),references].filter(Boolean).join('\n\n'):null;
+        const text=useNoteAttachment?'Read the attached document review notes and follow each instruction in order: '+references:
+          inline??(formatted?formatted.prefix+body:resolvedMessage!==null?resolvedMessage:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1'));
+        if((formatted||inline!==null||useNoteAttachment)&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
+        const display=useNoteAttachment||inline!==null?text:formatted?formatted.prefix+record.draft:
+          resolvedMessage!==null?resolvedMessage:compose(record.draft,record);
+        receipt=trackPrompt(target,text,display,[...entries,...cropPreviews],records.length===1&&!options.pendingPrompt,readReply);
         const onLate=late=>{
           if(options.sticker){
             if(late.status==='accepted'||late.status==='sent')options.onStickerAccepted?.();
             return;
           }
+          if(options.onPinLate){options.onPinLate(late.status);return;}
           if(options.pendingPrompt){options.pendingPrompt(late);return;}
           if(!manageDraft)return;
           if(records.length!==1||(late.status!=='accepted'&&late.status!=='sent'))return;
@@ -18213,7 +18578,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           if(fallback&&native)message.mode='queue';
           reply=await requestComposerInput(target,message,onLate);
         }
-        if(!options.sticker&&!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
+        if(!documentNotes&&!options.sticker&&!steerTarget&&reply.status==='refused'&&['pane-not-attached','terminal-unavailable'].includes(reply.reason)){
           const recovered=await recoverComposerTarget(record,target,connection,stillValid);
           if(recovered&&recovered.pane.meta.sessionId===target.tmuxSessionId){
             target=recovered;
@@ -18221,6 +18586,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           }
         }
         status=reply.status;reason=reply.reason;detail=reply.detail;
+        if(status==='accepted'&&imageRegionPreflight)imageRegionPreflight.markSent?.();
         if(status==='accepted'&&message.mode==='queue')queueAction=async mode=>{
           if(socket!==target.socket||!sameSteerTarget(target,captureComposerTarget(target.paneId)))return 'refused';
           return (await requestComposerInput(target,{type:'submit-prompt',mode,data:text})).status;
@@ -18274,12 +18640,19 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
       if(manageDraft&&sent.length)pushPromptHistory(draft);
       // Delivery is not "nothing happened": keep the text, but mark it and keep
       // the same text from going out again by reflex.
-      if(manageDraft&&unknown.length)markUnconfirmedSend(draft,unknown,steerTarget,[],null,
-        records.length===1&&!steerTarget?unknown[0].receipt:null,ownsDraft);
+      if(manageDraft&&unknown.length){
+        const current=readerReply===deliveryReader?readerReply?.document:null;
+        const protectNotes=Boolean((desktopPlan?.expanded||pdfRegionPreflight||imageRegionPreflight)&&current?.quotes?.length&&
+          current.agent===documentQuote?.agent&&current.quotes[0]?.path===documentQuote.quotes[0]?.path);
+        markUnconfirmedSend(draft,unknown,steerTarget,[],null,
+          records.length===1&&!steerTarget?unknown[0].receipt:null,ownsDraft,protectNotes);
+      }
       if((manageDraft||options.pendingPrompt)&&refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);
     }else if(manageDraft){
       hideUnconfirmedSend();hideRefusalNotice();
-      if(manageDraft&&ownsDraft()){promptRecipients.set([]);clearSentDraft(draft);}
+      if(manageDraft&&ownsDraft()){
+        promptRecipients.set([]);clearSentDraft(draft,{recordHistory:!documentNotes||Boolean(draft.trim())});
+      }
     }
     sent.forEach(({receipt,queueAction,queueHint})=>receipt?.publish(sent.length,queueAction,queueHint));
     // The tour's multi-send step waits for every intended recipient to accept.
@@ -19075,7 +19448,7 @@ function readRemoteEntryBase64(file){
     reader.readAsDataURL(file);
   });
 }
-async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null,size=null,identity=null,signedAgentId=null}={}){
+async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefined,{cap=null,size=null,identity=null,signedAgentId=null,pins=false}={}){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
   const strict=identity!==null||signedAgentId!==null;
   let capability=cap;
@@ -19104,7 +19477,7 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
   const targetsBody={epoch:capability.epoch,name:tab.name};
   const inst=tab.agent?.mail_instance_id,aid=tab.agent?.agent_id??tab.agent?.mail_agent_id;
   if(identity){
-    const current=voicePeerIdentity(tab);
+    const current=voicePeerIdentity(tab,pins);
     if(!current||current.mail_instance_id!==identity.mail_instance_id||current.mail_agent_id!==identity.mail_agent_id)
       throw Error('Peer changed');
     Object.assign(targetsBody,identity);
@@ -19126,7 +19499,7 @@ async function acquireRemoteTerminalSession(tab,wantsSteer=false,signal=undefine
   }
   const choice=tPayload.targets[0]?.choice;
   const session={mode:'mobile_input',epoch:capability.epoch,choice,cap:capability,identity,
-    signedAgentId,instance:inst};
+    signedAgentId,instance:inst,pins};
   if(strict&&(tPayload.ok===false||tPayload.epoch!==capability.epoch||tPayload.targets.length!==1||tPayload.truncated!==false||
      typeof choice!=='string'||!choice||!matchesPeerTarget(tab,session,tPayload.targets[0])))
     throw Error('Ambiguous peer target');
@@ -19149,7 +19522,7 @@ async function previewRemoteTerminalSession(tab,session,signal,{size=null,page=n
   }
   if((session.identity||session.signedAgentId!=null)&&(pPayload.ok===false||pPayload.epoch!==epoch||pPayload.target.choice!==choice||
      typeof pPayload.target.revision!=='string'||!matchesPeerTarget(tab,session,pPayload.target)))
-    throw Error('Peer preview changed');
+    throw Error(session.pins?peerPinRetry:'Peer preview changed');
   return {...session,revision:pPayload.target.revision,previewText:pPayload.text,expiresAt:requestedAt+28000,
     alternate:size&&!page?pPayload.alternate===true:session.alternate,
     page:page&&pPayload.snapshot?pPayload:null};
@@ -19210,15 +19583,19 @@ function remoteQueueRequest(base,session,action,text){
   return fetch(base+'/view/terminal/queue',{method:'POST',headers:{'Content-Type':'application/json'},
     cache:'no-store',body:JSON.stringify(body)});
 }
-async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null,signal=null}={}){
+async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previewEntries=entries,wantsSteer=false,documentQuote=null,session=null,vocabulary=null,validateLines=true,allowQueue=false,stillValid=null,identity=null,stickerGuard=null,signal=null}={}){
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
   let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null,fallback=null;
   try{
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     if(identity&&(active.mode!=='mobile_input'||active.identity!==identity||!active.epoch||!active.revision||
-       !stillValid||allowQueue||(wantsSteer&&active.cap?.steer!==true)))throw Error('Fresh terminal required');
+       !stillValid||allowQueue&&!active.pins||(wantsSteer&&active.cap?.steer!==true)))throw Error('Fresh terminal required');
     if(stickerGuard&&(active.mode!=='mobile_input'||active.signedAgentId==null||!stickerGuard()))
       throw new Error('Peer target changed.');
+    const checkRecipient=()=>{
+      if((!stickerGuard&&globalThis.promptCovered?.())||(stillValid&&!stillValid()))throw Error('Recipient changed');
+    };
+    checkRecipient();
     const paths=entries.length?await uploadRemoteAttachments(tab,entries,active,signal??undefined):[];
     const claude=vocab.program==='claude';
     // Close Claude's @file picker before Enter, including absolute mobile paths.
@@ -19226,16 +19603,16 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
     const rawBody=[wantsSteer?draft.trim():draft,references].filter(Boolean).join('\n\n');
     const formatted=documentQuote?OrreryConversationDocument.formatQuote(documentQuote,rawBody):null;
     if(documentQuote&&!formatted)throw new Error('The quote and input do not fit');
-    const bodyText=formatted?formatted.prefix+rawBody:(referencePrefix+rawBody).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
-    const displayText=formatted?formatted.prefix+draft:referencePrefix+draft;
+    const bodyText=formatted?formatted.prefix+rawBody:withReference(referencePrefix,rawBody).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
+    const displayText=formatted?formatted.prefix+draft:withReference(referencePrefix,draft);
     if(validateLines){
       const refusal=remoteTextRefusal(bodyText);
       if(refusal)throw Object.assign(new Error(refusal),{code:'input_text_invalid'});
     }
     const reading=!identity&&!stickerGuard&&globalThis.OrreryVoices?.typed?.(tab.key);
     const readReply=reading?await reading:null;
-    if(stillValid&&!stillValid())throw Error('Recipient changed');
-    receipt=trackPrompt({session:tab.key},bodyText,displayText,entries,true,readReply);
+    checkRecipient();
+    receipt=trackPrompt({session:tab.key},bodyText,displayText,previewEntries,true,readReply);
     const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
     const steerHeaders=wantsSteer?{'X-Orrery-Steer':'1','X-ORRERY-Mobile-Steer':'1'}:{};
     const jsonHeaders={'Content-Type':'application/json',...steerHeaders};
@@ -19245,6 +19622,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
       .then(result=>result.ok?result.json():null).catch(()=>null);
     let reviewedIntent=null;
     async function queue(){
+      checkRecipient();
       committed=true;
       response=await remoteQueueRequest(base,active,'queue',bodyText);
       if(!NATIVE_QUEUE_PROGRAMS.has(vocab.program))return;
@@ -19259,6 +19637,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
         }catch(_){return 'unknown';}
       };
     }
+    checkRecipient();
     if(capability?.native_queue===true){
       await queue();
     }else if(active.mode==='mobile_input'){
@@ -19267,7 +19646,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],wantsS
         body:JSON.stringify({epoch:active.epoch,choice:active.choice,revision:active.revision,text:bodyText,...(wantsSteer?{mode:'steer'}:{})}),
       });
       const prepPayload=await prepRes.json().catch(()=>null);
-      if(stillValid&&!stillValid())throw Error('Recipient changed');
+      checkRecipient();
       if(stickerGuard&&!stickerGuard())throw Error('Peer target changed.');
       if((identity||stickerGuard)&&(!prepRes.ok||prepPayload?.ok===false||prepPayload?.state!=='prepared'||prepPayload.epoch!==active.epoch||
          !prepPayload.intent||!prepPayload.confirmation||prepPayload.text!==bodyText||
@@ -19518,7 +19897,7 @@ async function sendLivePrompt({draft,remoteDraft,remoteDrafts=null,entries,docum
     const references=entries.map(()=>'./.orrery-input-files/0.txt').join('\n');
     const plannedFor=tab=>{
       const raw=[draftForTab(tab),references].filter(Boolean).join('\n\n');
-      if(!documentQuote)return referencePrefix+raw;
+      if(!documentQuote)return withReference(referencePrefix,raw);
       const formatted=OrreryConversationDocument.formatQuote(documentQuote,raw);
       return formatted?formatted.prefix+raw:null;
     };
@@ -19547,19 +19926,285 @@ async function sendLivePrompt({draft,remoteDraft,remoteDrafts=null,entries,docum
     promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
   }
 }
+let desktopNotePlanCache=null;
+function desktopNotePlan(documentQuote,draft,version=readerReply?.version??-1){
+  if(!Array.isArray(documentQuote?.quotes)){
+    desktopNotePlanCache=null;return null;
+  }
+  const reader=readerReply,agent=documentQuote.agent,path=documentQuote.quotes[0]?.path,count=documentQuote.quotes.length;
+  if(reader&&desktopNotePlanCache?.reader===reader&&desktopNotePlanCache.version===version&&
+     desktopNotePlanCache.draft===draft&&desktopNotePlanCache.agent===agent&&
+     desktopNotePlanCache.path===path&&desktopNotePlanCache.count===count)return desktopNotePlanCache.plan;
+  const legacy=OrreryConversationDocument.formatQuote(documentQuote,draft);
+  const formatter=window.OrreryDocumentQuote?.formatDesktopNoteBundle;
+  const enabled=typeof formatter==='function';
+  const estRefs=(documentQuote.quotes||[]).flatMap(note=>(note?.attachments||[]).map(item=>item?.ref||item?.path||''));
+  const claude=composerVocabulary(documentQuote.agent)?.program==='claude';
+  const estTrailerBytes=estRefs.length?new TextEncoder().encode('\n\n'+
+    estRefs.map(r=>(claude?'@':'')+r).join('\n')+(claude?' ':'')).length:0;
+  const expanded=enabled?formatter(documentQuote,draft,{trailerBytes:estTrailerBytes}):null;
+  const ready=documentNotesReady(documentQuote);
+  const plan=expanded?.inline?(ready?{mode:'inline',inline:expanded.inline,expanded:!legacy||legacy.shortened}:
+    legacy&&!legacy.shortened?{mode:'inline'}:
+    draft.trim()?{mode:'inline',inline:expanded.inline,expanded:true}:null):expanded?
+    {mode:'attachment',expanded:true,text:expanded.text,bytes:expanded.bytes,count:expanded.count}:
+    !enabled&&legacy?{mode:'inline'}:null;
+  desktopNotePlanCache={reader,version,draft,agent,path,count,plan};return plan;
+}
+function documentNotesReady(documentQuote){
+  return Array.isArray(documentQuote?.quotes)&&documentQuote.quotes.length>0&&
+    documentQuote.quotes.every(note=>typeof note?.comment==='string'&&note.comment.trim()||
+      Array.isArray(note?.attachments)&&note.attachments.length>0);
+}
+// Passages without a comment can go with a message.
+function documentNotesSendable(documentQuote,draft){
+  return documentNotesReady(documentQuote)||Array.isArray(documentQuote?.quotes)&&Boolean(draft.trim());
+}
+// Notes on PDF pages: this one switch turns the whole feature off.
+const PDF_REGION_DELIVERY_ENABLED=true;
+function canStagePdfRegions(selected){
+  return PDF_REGION_DELIVERY_ENABLED&&(hostPlatform.host==='mac'||hostPlatform.pdfjs===true)&&typeof window.OrreryPdfRegionNote?.verifyForSend==='function'&&
+    typeof readerReply?.capturePdfRegionPreflight==='function'&&canAddDocumentNotes(selected);
+}
+function localDocumentNotesOrigin(){
+  return paneScope===`${wsScheme}://${location.host}/ws`;
+}
+// An unavailable directory must not tear down the editor. Only the draft
+// uses this last verified binding. Delivery always rechecks the directory.
+const peerDraftOwners=new WeakMap();
+function peerDraftIdentity(tab){
+  const verified=voicePeerIdentity(tab,true);
+  if(verified){
+    peerDraftOwners.set(tab,{...verified,key:tab.key,machine:tab.machine,peer:tab.agent.peer_id});
+    return verified;
+  }
+  const last=peerDraftOwners.get(tab);
+  if(last&&!peerSnapshotCurrent&&last.key===tab.key&&last.machine===tab.machine&&last.peer===tab.agent?.peer_id&&
+     last.mail_instance_id===tab.agent.mail_instance_id&&last.mail_agent_id===peerAgentId(tab.agent.agent_id))return last;
+  peerDraftOwners.delete(tab);
+  return null;
+}
+function canAddDocumentNotes(selected){
+  const name=selected||activeSession();
+  if(!conversationView.canPin(name))return false;
+  if(activeRemoteTab())return activeRemoteTab().key===name&&Boolean(peerDraftIdentity(activeRemoteTab()));
+  return localDocumentNotesOrigin()&&!activeRemoteTab()&&Boolean(name&&!remoteTabs.has(name)&&namedComposerTarget(name));
+}
+// A pane can outlive a process. Never carry a window-only draft across launches.
+const pinWindows=new WeakMap();
+function pinWindow(){
+  const target=namedComposerTarget(activeSession());
+  if(!target||activeRemoteTab())return null;
+  const {pane,session,paneId,incarnation,tmuxSessionId,tmuxSessionCreated}=target;
+  const launch=JSON.stringify([session,paneId,incarnation,tmuxSessionId,tmuxSessionCreated]);
+  let state=pinWindows.get(pane);
+  if(state?.launch!==launch){
+    state={launch,conversations:new Map()};
+    pinWindows.set(pane,state);
+  }
+  const path=currentAgentNamed(session)?.transcript_path||'';
+  if(!state.conversations.has(path))state.conversations.set(path,{id:crypto.randomUUID()});
+  return state.conversations.get(path);
+}
+function pinIdentity(){
+  const peer=activeRemoteTab();
+  if(peer){
+    const ref=peerDraftIdentity(peer);
+    return ref?'orrery.desktop.pins.v1:'+ref.mail_instance_id+':'+ref.mail_agent_id:null;
+  }
+  const name=activeSession(),agent=currentAgentNamed(name),target=namedComposerTarget(name);
+  if(!target||!localDocumentNotesOrigin())return null;
+  const meta=target.pane.meta;
+  const instance=agent?.mail_instance_id,id=agent?.mail_agent_id;
+  if(!instance||!Number.isSafeInteger(id)||id<=0)return pinWindow();
+  if(meta.mail_instance_id!=null&&meta.mail_instance_id!==instance||
+    meta.mail_agent_id!=null&&meta.mail_agent_id!==id)return null;
+  return 'orrery.desktop.pins.v1:'+instance+':'+id;
+}
+async function peerRegion(tab,fields,signal){
+  const response=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/image-region',{
+    method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},signal,
+    body:JSON.stringify({...fields,name:tab.name})});
+  const value=await response.json().catch(()=>null);
+  if(response.status===404||response.status===405||value?.error==='not_found')
+    throw Error('Update ORRERY on the other computer to send image notes.');
+  if(!response.ok||value?.ok!==true)
+    throw Object.assign(Error('Reopen the image to verify the draft.'),{code:value?.error});
+  return value;
+}
+async function peerPdfData(tab,fields,signal){
+  const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/';
+  let ref=fields.media;
+  if(!ref){
+    const result=await fetch(base+'document',{method:'POST',headers:{'Content-Type':'application/json'},signal,
+      body:JSON.stringify({name:tab.name,document:fields.document,target:fields.target,wiki:fields.wiki})});
+    if(result.ok)ref=(await result.json()).media_ref;
+  }
+  if(!/^[a-f0-9]{32}$/.test(ref))throw Error('Reopen the PDF to verify the draft.');
+  const response=await fetch(base+'document-media?'+new URLSearchParams({name:tab.name,ref}),{cache:'no-store',signal});
+  if(!response.ok||response.headers.get('Content-Type')?.split(';')[0]!=='application/pdf')
+    throw Error('Reopen the PDF to verify the draft.');
+  const blob=await response.blob();
+  const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+  const version=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+  if(fields.pdf_version){
+    if(version!==fields.pdf_version)throw Error('PDF changed. Redraw the note.');
+    return {ok:true};
+  }
+  return {ok:true,kind:'pdf-source',pdf_version:version,location:ref,data:await readRemoteEntryBase64(blob)};
+}
+async function pinMessage(reader,quote,summary,entries,current,upload,cropPreviews,tab=null){
+  const {formatPins}=OrreryDocumentQuote;
+  const marker=(kind,path)=>"["+kind+": '"+path.replaceAll("'","'\\''")+"']";
+  const check=()=>{if(!current())throw Error('Recipient changed or a question needs an answer. Draft kept.');};
+  const pdf=reader.capturePdfRegionPreflight(),image=reader.captureImageRegionPreflight();
+  check();
+  const crops=image&&await image.prepareCrops({upload:list=>{cropPreviews.push(...list);return upload(list);},stillOwnsDraft:current,
+    peerCrop:tab?(body,signal)=>peerRegion(tab,body,signal):null});
+  if(crops?.error)throw Error(crops.error);
+  check();
+  const replies=typeof readerReply!=='undefined'&&readerReply?.hasComment?readerReply:null;
+  const files=[...entries,...reader.noteAttachmentEntries,...(replies?.noteAttachmentEntries||[])];
+  const paths=files.length?await upload(files):[];
+  const resolved=new Map(files.map((file,index)=>[file,paths[index]]));
+  const attachments=list=>list?.map(({name,kind,ref})=>({label:name,kind,marker:marker(kind,ref)}));
+  const bound=reader.bindDocumentAttachments(resolved);
+  const notes=(crops?.quotes||quote.quotes).map((note,i)=>({
+    ...note,attachments:attachments(bound?.quotes?.[i]?.attachments),
+    cropRef:note.cropPath?marker('image',note.cropPath):undefined,
+  }));
+  for(const item of replies?.messages||[]){
+    notes.push({path:'Conversation · '+(item.sourceName||item.agent),heading:item.role+(item.ts?' · '+item.ts:'')+' · Recorded message: '+item.eventId,
+      text:item.text,comment:item.comment,attachments:attachments(item.attachments?.map(file=>({...file,ref:resolved.get(file)})))});
+  }
+  const {body,markers}=formatPins({summary,notes,attachments:attachments(entries.map(file=>({
+    name:file.name,kind:file.kind,ref:resolved.get(file)})))});
+  if(!body)throw Error('Add a note or an overall comment.');
+  const size=text=>new TextEncoder().encode(text).length;
+  let text=[body,...markers].join(' ');
+  if(size(text)>4096){
+    if(size(body)>2*1024*1024)throw Error('Draft exceeds 2 MiB. Shorten the notes.');
+    check();
+    const name='orrery-document-notes.txt';
+    const [path]=await upload([{file:new File([body],name,{type:'text/plain'}),name,kind:'file',extension:'txt'}]);
+    text=['Document notes:',marker('file',path),...markers].join(' ');
+    if(size(text)>4096)throw Error('Too many attachment references. Draft kept.');
+  }
+  if(pdf&&!await pdf(current,{peerVerify:tab?(body,signal)=>peerPdfData(tab,body,signal):null}))
+    throw Error('PDF changed or unavailable. Reopen it and check the notes.');
+  check();
+  return text;
+}
+const peerPinRetry='Not sent. Check the original agent and try again. Draft kept.';
+async function sendPeerPins(tab,reader,quote,summary,entries,valid){
+  const identity=voicePeerIdentity(tab,true);
+  const current=()=>{
+    const now=voicePeerIdentity(tab,true);
+    return identity&&now&&now.mail_agent_id===identity.mail_agent_id&&now.mail_instance_id===identity.mail_instance_id&&
+      valid()&&activeRemoteTab()===tab;
+  };
+  if(!current()){showToast('Peer unavailable. Check the connection and retry. Draft kept.',true);return 'refused';}
+  promptBusy=true;promptCard.refresh();
+  let relaying=false;
+  try{
+    const session=await acquireRemoteTerminalSession(tab,false,undefined,{identity,pins:true});
+    const upload=files=>uploadRemoteAttachments(tab,files,session);
+    const cropPreviews=[];
+    const text=await pinMessage(reader,quote,summary,entries,current,upload,cropPreviews,tab);
+    relaying=true;
+    const result=await relayRemotePrompt(tab,{draft:text,
+      session,identity,allowQueue:true,previewEntries:[...entries,...cropPreviews],stillValid:current,validateLines:false});
+    if(!result.ok){
+      const uncertain=result.lost||result.drafted;
+      showToast(!uncertain&&!current()?peerPinRetry:result.message,true);
+      return uncertain?'unknown':'refused';
+    }
+    result.receipt.publish(1,result.queueAction);
+    return 'accepted';
+  }catch(error){
+    showToast(!relaying&&!current()?peerPinRetry:error.message,true);
+    return relaying?'unknown':'refused';
+  }
+  finally{promptBusy=false;promptCard.refresh();}
+}
+function composerPins(draft){
+  const deck=window.pinDeck;
+  if(globalThis.promptCovered?.()||!deck?.reader.hasReference||deck.collapsed||document.getElementById('voiceDock')?.hasAttribute('data-converse')||
+     readerReply?.hasReference&&!readerReply.hasComment||!conversationView.openState(activeSession())||
+     /^[\x2f!$>]/u.test(draft.trimStart())||promptRecipients.names.length||promptRecipients.hasRemote()||
+     modelSwitch.holds(activeSession()))return null;
+  const target=captureComposerTarget();
+  if(!activeRemoteTab()&&target&&(readerApproval?.question(target)||readerApproval?.asked?.()?.paneId===target.paneId||
+     readerApproval?.waiting?.().has(target.session)))return null;
+  return deck;
+}
+async function sendPins(reader,draft,entries,valid,onPinLate){
+  const documentQuote=reader.document,name=documentQuote.agent,target=namedComposerTarget(name);
+  const refuse=message=>{showToast(message,true);return 'refused';};
+  if(promptBusy||!valid()||activeSession()!==name||!canAddDocumentNotes(name))return refuse('Wait for the original conversation.');
+  if(reader.hasStaleImageNotes)return refuse('Document changed. Redraw the marked note.');
+  if(reader.lostQuotes.length)return refuse('The file changed. Select the place again for quote '+reader.lostQuotes.join(', ')+'. Draft kept.');
+  if(activeRemoteTab())return sendPeerPins(activeRemoteTab(),reader,documentQuote,draft,entries,valid);
+  const record={name,target,singlePane:true,vocabulary:composerVocabulary(name),draft};
+  const results=await sendPreparedPrompt([record],draft,text=>text,valid,entries,false,documentQuote,null,
+    {manageDraft:false,pinReader:reader,onPinLate});
+  return results?.[0]?.status||'unknown';
+}
+// An overlaid record is read only. The composer still belongs to the original conversation.
+const promptReading=document.getElementById('promptReading');
+function promptCovered(){return promptReading.getClientRects().length>0;}
 function sendPrompt(opts={}){
+  if(globalThis.promptCovered?.())return;
   if(promptBusy||promptFiles.pending)return;
   const draft=promptInput.value;
   const entries=promptFiles.entries;
-  const switching=!promptRecipients.names.length&&!promptRecipients.hasRemote()&&modelSwitch.holds(activeSession())&&(draft.trim()||entries.length||modelSwitch.empty(activeSession()));
+  const documentQuote=readerReply?.document,documentNotes=Array.isArray(documentQuote?.quotes);
+  const pdfRegionPreflight=readerReply?.capturePdfRegionPreflight?.();
+  const imageRegionPreflight=readerReply?.captureImageRegionPreflight?.();
+  if(readerReply?.hasStaleImageNotes){
+    showToast('The image changed. Remove or redraw the note marked as earlier version. Draft kept.',true);return;
+  }
+  if(imageRegionPreflight&&(!canAddDocumentNotes(documentQuote?.agent)||!documentNotes||opts.fromSendButton!==true||
+     opts.delivery||selectedSteerTarget||!documentNotesReady(documentQuote))){
+    showToast('Choose Send in the original local Reader after adding each image instruction. Draft kept.',true);return;
+  }
+  if(pdfRegionPreflight&&(!canStagePdfRegions(documentQuote?.agent)||!documentNotes||opts.fromSendButton!==true||
+     opts.delivery||selectedSteerTarget||!documentNotesReady(documentQuote))){
+    showToast('Choose Send in the original local Reader after adding each instruction. Draft kept.',true);return;
+  }
+  const lostQuotes=readerReply?.lostQuotes;
+  if(lostQuotes?.length){
+    showToast('The file changed. Select the place again for quote '+lostQuotes.join(', ')+'. Draft kept.',true);return;
+  }
+  if(documentNotes&&unconfirmedSend?.documentNotes){
+    promptUnconfirmed.hidden=false;
+    showToast('Check the terminal, then dismiss the unconfirmed notice before sending these notes again.',true);return;
+  }
+  const pins=globalThis.pinDeck&&composerPins(draft);
+  const bare=!draft.trim()&&!entries.length&&readerReply?.hasComment===true;
+  const switching=!promptRecipients.names.length&&!promptRecipients.hasRemote()&&modelSwitch.holds(activeSession())&&(draft.trim()||bare||entries.length||documentNotes||modelSwitch.empty(activeSession()));
   const instant=opts.fromEnter&&!heldPrompt&&!entries.length&&!readerReply?.hasReference&&
     !selectedSteerTarget&&draft.trim()&&!/^[\x2f!$>]/u.test(draft.trim())&&
     promptRecipients.names.length<=1&&!promptRecipients.hasRemote()&&(promptRecipients.names.length||!activeRemoteTab());
-  if(!draft.trim()&&!entries.length&&!switching)return;
+  if(!draft.trim()&&!entries.length&&!bare&&!switching){
+    if(!documentNotes&&!pins)return;
+    if(documentNotes&&(!opts.fromSendButton&&!opts.fromEnter||!documentNotesReady(documentQuote))){
+      showToast('Add an instruction to every note and choose Send, or type a message.',true);return;
+    }
+  }
+  const recipientPrefix=(...args)=>{
+    const lead=OrreryPromptRecipients.recipientPrefix(...args);return bare?lead.trimEnd():lead;
+  };
   const parties=promptRecipients&&typeof promptRecipients.selectedParties==='function'
     ?promptRecipients.selectedParties():[];
   const remoteParties=parties.filter(party=>party&&party.isLocal===false);
   const localParties=parties.filter(party=>!party||party.isLocal!==false);
+  if(documentNotes){
+    if(!localDocumentNotesOrigin()||activeRemoteTab()||remoteParties.length||parties.length>1||promptRecipients.names.length>1){
+      showToast('Document notes can only be sent to their original local Cockpit terminal. Draft kept.',true);return;
+    }
+    if(entries.length){showToast('Send document notes without attachments. Draft kept.',true);return;}
+  }
   const fixture=globalThis.OrreryPeerFixture;
   const synthetic=remoteParties.length>0&&!fixture?.isLiveMode?.();
   const mixed=remoteParties.length>0&&localParties.length>0;
@@ -19573,13 +20218,39 @@ function sendPrompt(opts={}){
     showToast(`Delivery unconfirmed for ${unconfirmedSend.names.join(', ')} — check the terminal before sending it again`,true);
     return;
   }
+  if(pins){
+    if(opts.delivery==='steer'||(!opts.delivery&&selectedSteerTarget)){
+      showToast('Document notes require Queue (normal send).',true);return;
+    }
+    const replyVersion=readerReply?.version;
+    if(readerReply?.hasComment){
+      const name=activeSession();
+      if(readerReply.messages.some(item=>item.agent!==name)||
+        !readerReply.guard([name])(activeRemoteTab()?.replyTarget||captureComposerTarget())){
+        showToast('Select the original conversation for these comments.',true);return;
+      }
+    }
+    return pins.submit((reader,text,files,valid,late)=>sendPins(reader,text,files,
+      ()=>valid()&&readerReply?.version===replyVersion&&composerPins(text)===pins,late));
+  }
+  const hasCommentFiles=readerReply?.hasNoteAttachments===true;
+  if(hasCommentFiles){
+    const rawNames=mixed?localParties.map(party=>party.name).filter(Boolean):promptRecipients.names;
+    const rawWantsSteer=opts.delivery==='steer'||(!opts.delivery&&Boolean(selectedSteerTarget));
+    const rawTarget=rawNames.length===1?namedComposerTarget(rawNames[0]):captureComposerTarget();
+    const ownerRefusal=switching||synthetic||remoteParties.length||!localDocumentNotesOrigin()||activeRemoteTab()||rawWantsSteer||rawNames.length>1
+      ?'Comment attachments require their original local conversation terminal without model switch, steer, or other recipients. Draft kept.'
+      :readerReply.checkNoteAttachments(rawTarget,rawNames);
+    if(ownerRefusal){showToast(ownerRefusal,true);return;}
+  }
   if(switching){
     if(entries.length){showToast('Files cannot go with a model switch. Send them after it.',true);return;}
-    const quote=readerReply?.document,quoted=quote?OrreryConversationDocument.formatQuote(quote,draft)?.prefix:readerReply?.compose('')||'';
+    if(documentNotes){showToast('Document notes cannot go with a model switch. Send them after it.',true);return;}
+    const quote=documentQuote,quoted=quote?OrreryConversationDocument.formatQuote(quote,draft)?.prefix:readerReply?.compose('')||'';
     // A passage or reference of a file goes only to the agent that showed it, also with a switch.
     if(readerReply&&!readerReply.guard([activeSession()])(activeRemoteTab()?.replyTarget||captureComposerTarget()))return;
     if(quoted===undefined){showToast('The quote and input do not fit',true);return;}
-    if(modelSwitch.send(activeSession(),draft.trim()&&quoted+draft)){hideUnconfirmedSend();clearSentDraft(draft,{recordHistory:false});}
+    if(modelSwitch.send(activeSession(),(draft.trim()||bare)&&withReference(quoted,draft))){hideUnconfirmedSend();clearSentDraft(draft,{recordHistory:false});}
     return;
   }
   if(opts.confirmedSynthetic&&!synthetic)return;
@@ -19610,7 +20281,7 @@ function sendPrompt(opts={}){
       for(const party of remoteParties){
         const address=remoteTabKeyOf(party);
         if(!address)continue;
-        const prefix=OrreryPromptRecipients.recipientPrefix(mode,everyone,address,draft,addressedMixed);
+        const prefix=recipientPrefix(mode,everyone,address,draft,addressedMixed);
         if(prefix)remoteDrafts.set(address,prefix+draft);
       }
     }
@@ -19639,14 +20310,18 @@ function sendPrompt(opts={}){
   const action=!names.length&&pendingAgentAction(target?.session);
   if(action){showToast(`${action} ${OrreryDemo.mask(target.session)}…`);return;}
   if(!target&&!names.length){showToast('Select an agent first.',true);return;}
-  const documentQuote=readerReply?.document;
   const referenceRecipients=mixed&&documentQuote?[...names,...remoteParties.map(party=>remoteTabKeyOf(party))]:names;
   const referenceGuard=readerReply?.guard(referenceRecipients);
   const referenceTarget=names.length===1?namedComposerTarget(names[0]):target;
   const stillValid=(selected=referenceTarget)=>!referenceGuard||referenceGuard(names.length>1?referenceTarget:selected);
   if(!stillValid())return;
-  if(documentQuote&&!OrreryConversationDocument.formatQuote(documentQuote,draft)){
-    showToast('The quote and input do not fit',true);return;
+  const desktopDocumentPlan=documentNotes?desktopNotePlan(documentQuote,draft):null;
+  if(documentQuote&&!(documentNotes?desktopDocumentPlan:OrreryConversationDocument.formatQuote(documentQuote,draft))){
+    showToast('The quote and input do not fit. Draft kept.',true);return;
+  }
+  if(desktopDocumentPlan?.expanded&&(!opts.fromSendButton&&!opts.fromEnter||wantsSteer||opts.delivery)){
+    showToast(desktopDocumentPlan.mode==='attachment'?'Choose Send to share these notes as one text file.':
+      'Choose Send for these notes.',true);return;
   }
   const records=(names.length?names:[target.session]).map(name=>({
     ...promptRecipientPins.get(name),name,target:names.length?namedComposerTarget(name):target,singlePane:!names.length,
@@ -19673,18 +20348,20 @@ function sendPrompt(opts={}){
     const makeCompose=labels=>{
       let recipients=mode==='visible'&&(names.length>1||labels.length)?localRecipients.concat(labels):[];
       if(mode==='visible'&&retried)recipients=addressedLocal.map(party=>party.name).concat(addressedRemote);
-      return (value,record)=>plain+OrreryPromptRecipients.recipientPrefix(mode,recipients,record.name,draft,
-        mixed||addressedMixed)+value;
+      return (value,record)=>withReference(plain,recipientPrefix(mode,recipients,record.name,draft,
+        mixed||addressedMixed)+value);
     };
     const sendLocal=options=>sendPreparedPrompt(records,draft,makeCompose([]),stillValid,entries,Boolean(names.length),
-      documentQuote,steerTarget,options);
+      documentQuote,steerTarget,{...options,desktopDocumentPlan,pdfRegionPreflight,imageRegionPreflight,
+        // Enter counts as the button, except for the notes of a PDF or image.
+        fromDocumentNoteButton:opts.fromSendButton===true||!pdfRegionPreflight&&!imageRegionPreflight&&opts.fromEnter===true});
     if(mixed){
       const remoteDrafts=new Map();
       if(mode==='visible'){
         for(const party of remoteParties){
           const address=remoteTabKeyOf(party);
           if(!address)continue;
-          const prefix=OrreryPromptRecipients.recipientPrefix(mode,everyone,address,draft,mixed);
+          const prefix=recipientPrefix(mode,everyone,address,draft,mixed);
           if(prefix)remoteDrafts.set(address,prefix+(records[0]?.draft??draft));
         }
       }
@@ -19764,10 +20441,11 @@ const promptRecipients=OrreryPromptRecipients.mount({
     }));
     saveDraft();refreshComposerVocabulary();
   },
-  getDraftState:()=>({
-    attachments:typeof promptFiles!=='undefined'&&promptFiles?promptFiles.entries:[],
-    documentQuote:readerReply?.document||null,
-  }),
+  getDraftState:()=>{
+    const documentQuote=readerReply?.document;
+    return {attachments:typeof promptFiles!=='undefined'&&promptFiles?promptFiles.entries:[],
+      documentQuote:Array.isArray(documentQuote?.quotes)?{kind:'document'}:documentQuote||null};
+  },
   onRemoteRefused:message=>showToast(message,true),
   onConfirmRemoteSend:()=>sendPrompt({confirmedSynthetic:true}),
   onRemoteCleared:()=>{
@@ -19792,12 +20470,12 @@ const promptFiles=OrreryPromptAttachments.mount({
   host:promptInput.closest('.promptbar'),clip:document.getElementById('promptClip'),
   picker:document.getElementById('promptFilePicker'),list:document.getElementById('promptFiles'),
   onChange:()=>{hideSendGuard();promptRecipients?.clearPendingConfirm?.();promptCard.refresh();},
-  onError:message=>showToast(message,true),mayEdit:()=>!promptBusy,
+  onError:message=>showToast(message,true),mayEdit:()=>!promptBusy&&!window.pinDeck?.pending,covered:promptCovered,
 });
 const nativePromptWebview=window.__TAURI__?.webview?.getCurrentWebview?.();
 nativePromptWebview?.onDragDropEvent(({payload})=>{
   const host=promptInput.closest('.promptbar'),position=payload.position;
-  const over=position&&host.contains(document.elementFromPoint(position.x/devicePixelRatio,position.y/devicePixelRatio));
+  const over=position&&!promptCovered()&&host.contains(document.elementFromPoint(position.x/devicePixelRatio,position.y/devicePixelRatio));
   host.toggleAttribute('data-dragging',Boolean(over&&!promptBusy&&(payload.type==='enter'||payload.type==='over')));
   if(over&&payload.type==='drop')promptFiles.addPaths(payload.paths);
 }).catch(()=>{/* Browser drag events remain available. */});
@@ -19840,18 +20518,34 @@ const promptCard=OrreryPromptComposer.mount({
     const agent=(pane&&currentAgentNamed(pane.session))||(remote&&remote.agent)||null;
     const names=promptRecipients.names;
     const changing=names.length?names.every(name=>pendingAgentAction(name)):Boolean(!remote&&pendingAgentAction(pane?.session||pendingStageSession));
-    const pending=promptBusy||promptFiles.pending||changing;
+    const quote=readerReply?.document;
+    if(!Array.isArray(quote?.quotes))desktopNotePlanCache=null;
+    const notesOnly=Array.isArray(quote?.quotes)&&!promptInput.value.trim()&&!promptFiles.entries.length;
+    const hasDocumentNotes=notesOnly&&documentNotesReady(quote);
+    const pins=composerPins(promptInput.value);
+    const count=pins?pins.reader.notes.length+(readerReply?.messages?.length||0):0;
+    if(count)promptSendBtn.dataset.pins=count;
+    else delete promptSendBtn.dataset.pins;
+    const waitingForOwner=quote?.agent&&!conversationView.canPin(quote.agent);
+    const pending=promptBusy||promptFiles.pending||changing||waitingForOwner||notesOnly&&!hasDocumentNotes||Boolean(pins?.pending);
     // A cleared composer forgets dictation even when no input event fires.
     if(!promptInput.value)promptInput.spokenDraft=null;
     refreshVoiceFold?.();
     refreshVoiceRefusal?.();
     const {sendTitle,steerBlocked}=refreshPromptSendOptions(pending);
+    const notesInFile=documentNotesSendable(quote,promptInput.value)&&canAddDocumentNotes(quote.agent)&&
+      (!names.length?pane?.session===quote.agent:names.length===1&&names[0]===quote.agent)&&
+      desktopNotePlan(quote,promptInput.value)?.mode==='attachment';
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session||remote?.key,
-      count:names.length,explicit:names.length>0,pending:pending||steerBlocked,sendTitle,
-      hasFiles:promptFiles.entries.length>0,continuing:names.length===0&&modelSwitch.empty(activeSession()),
+      count:names.length,explicit:names.length>0,pending:pending||steerBlocked,
+      sendTitle:waitingForOwner?'Wait for the original conversation. Copy your draft to keep it.':
+        count?(sendTitle||'Send message')+' · '+count+(count===1?' note':' notes'):notesOnly&&!hasDocumentNotes?'Add an instruction to every note, or type a message.':
+        notesInFile?'Send document notes as one text file':sendTitle,
+      hasFiles:promptFiles.entries.length>0,hasDocumentNotes:Boolean(pins)||hasDocumentNotes||commentsOnly(),
+      continuing:names.length===0&&modelSwitch.empty(activeSession()),
       working:agent?.running===true&&agent.act_state==='work'};
   },
-  submit:()=>sendPrompt(),interrupt:sendInterrupt,onHeightSettled:scheduleFit,
+  submit:()=>sendPrompt({fromSendButton:true}),interrupt:sendInterrupt,onHeightSettled:scheduleFit,
 });
 function applyComposerSendBehavior(value){
   const mode=value==='mode-toggle'?'mode-toggle':'one-shot';
@@ -19920,7 +20614,7 @@ function choosePromptDelivery(delivery){
   closePromptSendMenu();
   if(!matches||promptBusy){promptCard.refresh();return;}
   promptInput.focus({preventScroll:true});
-  if(composerSendMode==='one-shot'&&promptInput.value.trim())sendPrompt({delivery,expectedSteerTarget:target});
+  if(composerSendMode==='one-shot'&&(promptInput.value.trim()||composerPins(promptInput.value)))sendPrompt({delivery,expectedSteerTarget:target});
   else{selectedSteerTarget=delivery==='steer'?target:null;promptCard.refresh();}
 }
 promptSendQueue.addEventListener('click',()=>choosePromptDelivery('queue'));
@@ -19953,6 +20647,9 @@ sendGuardFix.addEventListener('click',()=>{
 sendGuardRaw.addEventListener('click',()=>{hideSendGuard();sendPrompt({bypassGuard:true});});
 sendGuardCancel.addEventListener('click',()=>{hideSendGuard();promptInput.focus();});
 promptUnconfirmedAgain.addEventListener('click',()=>{
+  if(unconfirmedSend?.documentNotes){
+    showToast('Check the terminal, then dismiss the unconfirmed notice before sending these notes again.',true);return;
+  }
   const held=unconfirmedSend?.held;
   if(held){
     if(promptBusy)return;
@@ -19967,7 +20664,7 @@ promptUnconfirmedAgain.addEventListener('click',()=>{
   hideUnconfirmedSend();
   if(text&&!promptInput.value.trim())promptInput.value=text;
   saveDraft();
-  sendPrompt({delivery:expectedSteerTarget?'steer':'queue',expectedSteerTarget});
+  sendPrompt({delivery:expectedSteerTarget?'steer':'queue',expectedSteerTarget,fromSendButton:true});
 });
 promptUnconfirmedDismiss.addEventListener('click',()=>{
   if(unconfirmedSend?.held)clearHeldPrompt(unconfirmedSend.held);
@@ -20007,6 +20704,7 @@ async function readClipboardAttachments(){
   return response.json();
 }
 function handleComposerPaste(event){
+  if(globalThis.promptCovered?.()){event.preventDefault();return;}
   const data=event.clipboardData;
   const files=OrreryPromptAttachments.eventFiles(data);
   const fileHint=Array.from(data?.types||[]).includes('Files')||
@@ -20211,7 +20909,10 @@ promptInput.addEventListener('keydown',e=>{
   if(imeActive){
     e.preventDefault();return;  // this Enter only confirmed the conversion
   }
-  e.preventDefault();sendPrompt({fromEnter:true});
+  e.preventDefault();
+  // The Enter that added a comment, still held down, does not send it.
+  if(e.repeat&&(commentsOnly()||composerPins(promptInput.value)))return;
+  sendPrompt({fromEnter:true});
 });
 
 function restorePeerDraftIfEmpty(){
@@ -20303,6 +21004,7 @@ function startPoll(fn,ms,{whileHidden=false,hiddenMs=0}={}){
   }
   /* kickPolls: at once, unless a request is out or started under a second ago
      (switching tabs back and forth); the timer then goes back to the visible pace */
+  run.ifDue=()=>{if(Date.now()-started>=ms)return run();};
   run.kick=()=>{
     if(inFlight)return inFlight;
     if(Date.now()-started>=KICK_FRESH_MS)return run();
@@ -20325,6 +21027,8 @@ const peerSnapshotPoll=(!soloSession&&typeof pollPeerSnapshot==='function')?star
 if(!soloSession&&typeof startDesktopNotify==='function')void startDesktopNotify();
 const backendUpdatePoll=!soloSession&&typeof appInvoke==='function'&&appInvoke()
   ?startPoll(checkBackendUpdate,15000,{whileHidden:true,hiddenMs:60000}):null;
+// Share the page poll's in-flight request and reschedule its timer on a native tick.
+globalThis.orreryCheckBackendIfDue=()=>backendUpdatePoll?.ifDue();
 function kickPolls(){
   if(soloSession){agentsPoll.kick();return;}
   graphPoll.kick().then(agentsPoll.kick); // lineage ready before first roster paint
@@ -20487,6 +21191,7 @@ void loadLocalDeepSeekLogo();
 const conversationView=(()=>{
   const key='oc-term-conversation-enabled',setting=document.getElementById('conversationEnabled');
   const defaultViewKey='oc-term-default-view',defaultViewSetting=document.getElementById('agentDefaultView');
+  const pdfEditChatSideKey='oc-term-pdf-edit-chat-side',pdfEditChatSideSetting=document.getElementById('pdfEditChatSide');
   const afterSendingKey='oc-term-after-sending',afterSendingSetting=document.getElementById('readerAfterSending');
   let instance=null,loading=null;
   // On by default: a browser that never chose keeps the panel; an explicit
@@ -20501,7 +21206,13 @@ const conversationView=(()=>{
     }
     catch(_){return 'reader-full';}
   }
-  function syncDefaultView(){defaultViewSetting.value=defaultView();}
+  function syncReaderAppearance(){
+    defaultViewSetting.value=defaultView();
+    let side='right';
+    try{if(localStorage.getItem(pdfEditChatSideKey)==='left')side='left';}catch(_){}
+    pdfEditChatSideSetting.value=side;
+    document.documentElement.toggleAttribute('data-pdf-edit-chat-left',side==='left');
+  }
   function afterSending(){
     let value=null;try{value=localStorage.getItem(afterSendingKey);}catch(_){}
     return value==='keep'?value:'latest';
@@ -20516,11 +21227,21 @@ const conversationView=(()=>{
       await asset('link','href','conversation_steps.css');
       await asset('script','src','conversation_steps.js');
       await asset('script','src','conversation_preview.js');
+      await asset('script','src','conversation_html.js');
+      await asset('script','src','conversation_comment_tools.js');
+      if(PDF_REGION_DELIVERY_ENABLED)try{await asset('script','src','conversation_pdf_region.js');await asset('script','src','conversation_pdf_speech.js');}catch(_){}
+      try{await asset('script','src','conversation_image_region.js');}catch(_){}
+      try{await asset('script','src','conversation_video_region.js');}catch(_){}
+      try{await asset('script','src','conversation_mesh.js');}catch(_){}
       await asset('script','src','conversation_mail.js');
       await asset('script','src','conversation_speaker.js');
       await asset('script','src','conversation_terminal.js');
       await asset('script','src','conversation_motion.js');
+      await asset('script','src','conversation_document_changes.js');
+      await asset('script','src','conversation_quote_box.js');
       await asset('script','src','model_load.js');
+      await asset('link','href','conversation_find.css');
+      await asset('script','src','conversation_find.js');
       await asset('script','src','conversation_view.js');
       await asset('script','src','conversation_reply.js');
       await asset('script','src','reader_activity.js');
@@ -20529,6 +21250,8 @@ const conversationView=(()=>{
         const active=activeRemoteTab();
         return active||null;
       };
+      const remoteRecords=new Map(),relayFor=machine=>'/telemetry/peer-relay/'+encodeURIComponent(machine);
+      const RELAY_CURSOR=/^([a-f0-9]{32}):([a-f0-9]{32})$/; // Find gives the page that ends with a message and the page after it.
       const normalizeRemoteEvent=ev=>{
         if(!ev||typeof ev!=='object')return ev;
         const out={...ev};
@@ -20542,10 +21265,11 @@ const conversationView=(()=>{
       };
       const remoteSource={
         async read(agentKey,{before=null,after=null,signal,wait=0,reader=null,limit=null}={}){
-          const tab=remoteTabs.get(agentKey);
+          const tab=remoteTabs.get(agentKey)||remoteRecords.get(agentKey);
           if(!tab)return baseSource.read(agentKey,{before,after,signal,wait,reader,limit});
           const query=new URLSearchParams({name:tab.name});
-          if(typeof before==='string'&&/^[a-f0-9]{32}$/.test(before))query.set('page',before);
+          const page=RELAY_CURSOR.exec(before||'')?.[1]||RELAY_CURSOR.exec(after||'')?.[2]||(/^>[a-f0-9]{32}$/.test(after||'')?after.slice(1):before);
+          if(typeof page==='string'&&/^[a-f0-9]{32}$/.test(page))query.set('page',page);
           const url='/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation?'+query;
           const response=await fetch(url,{cache:'no-store',signal});
           const payload=await response.json().catch(()=>null);
@@ -20571,6 +21295,7 @@ const conversationView=(()=>{
           const events=[];
           for(const rawEvent of payload.events){
             const ev=normalizeRemoteEvent(rawEvent);
+            if(tab.record&&ev)ev.references=[];
             if(ev&&typeof ev.id==='string'){
               if(seen.has(ev.id))continue;
               seen.add(ev.id);
@@ -20580,7 +21305,7 @@ const conversationView=(()=>{
           const nextBefore=typeof payload.before==='string'?payload.before:(typeof payload.older==='string'?payload.older:null);
           const hasOlder=Boolean(nextBefore)&&(typeof payload.has_older==='boolean'?payload.has_older:true);
           const lastId=events.length&&typeof events[events.length-1]?.id==='string'?events[events.length-1].id:null;
-          const nextAfter=payload.after??(lastId||(after!==null?after:'0'));
+          const nextAfter=payload.newer?'>'+payload.newer:payload.after??(lastId||(after!==null?after:'0'));
           return {
             ...payload,
             events,
@@ -20588,17 +21313,16 @@ const conversationView=(()=>{
             mode:payload.mode||(payload.tail_only?'fresh_tail':'cursor'),
             before:nextBefore,
             has_older:hasOlder,
-            after:nextAfter,
+            after:nextAfter,has_newer:Boolean(payload.newer),
           };
         },
-        async reference(ref,{signal,reveal=false,thumbnail=false}={}){
+        async reference(ref,{signal,reveal=false,thumbnail=false,mesh}={}){
           const tab=activeRemoteSourceTab();
-          if(!tab)return baseSource.reference(ref,{signal,reveal,thumbnail});
+          if(!tab)return baseSource.reference(ref,{signal,reveal,thumbnail,mesh});
           if(reveal)throw new Error('Revealing files is only available on local agents.');
           const q=new URLSearchParams({name:tab.name,ref});if(thumbnail)q.set('thumbnail','1');
-          const res=await fetch('/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/preview?'+q,{cache:'no-store',signal});
-          const payload=await res.json().catch(()=>null);
-          if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Preview is unavailable.');
+          const url='/telemetry/peer-relay/'+encodeURIComponent(tab.machine)+'/view/conversation/preview?'+q;
+          const payload=await OrreryConversationSource.Source.preview(()=>fetch(url,{cache:'no-store',signal}),signal);
           if(payload.kind==='image'&&!payload.mime&&typeof payload.data==='string')return {...payload,mime:'image/png'};
           return payload;
         },
@@ -20625,7 +21349,19 @@ const conversationView=(()=>{
           if(activeRemoteSourceTab())throw new Error('Local path preview is unavailable for remote agents.');
           return baseSource.pathPreview(path,options);
         },
+        imageRegion(body,options){
+          if(activeRemoteSourceTab())return peerRegion(activeRemoteSourceTab(),body,options?.signal);
+          return baseSource.imageRegion(body,options);
+        },
         mailPathPreview(path,options){return baseSource.mailPathPreview(path,options);},
+        peerPdf:()=>Boolean(activeRemoteSourceTab()),
+        pathRequest(path,body,options){
+          if(activeRemoteSourceTab()&&path==='/telemetry/conversation/markdown-note')
+            return peerPdfData(activeRemoteSourceTab(),body,options?.signal);
+          if(!PDF_REGION_DELIVERY_ENABLED||activeRemoteSourceTab()||path!=='/telemetry/conversation/markdown-note')
+            return Promise.reject(new Error('PDF area selection is unavailable.'));
+          return baseSource.pathRequest(path,body,options);
+        },
         async documentMedia({document:docId,target,wiki,media},{signal,metadata=false,background=false}={}){
           const tab=activeRemoteSourceTab();
           if(!tab)return baseSource.documentMedia({document:docId,target,wiki,media},{signal,metadata,background});
@@ -20683,9 +21419,21 @@ const conversationView=(()=>{
           if(!res.ok||payload?.ok!==true)throw new Error(OrreryConversationSource.MESSAGES[payload?.error]||'Document is unavailable.');
           return payload;
         },
+        async find(agentKey,query,options){
+          const tab=remoteTabs.get(agentKey)||remoteRecords.get(agentKey);
+          if(!tab)return baseSource.find(agentKey,query,options);
+          const found=await baseSource.pathRequest(relayFor(tab.machine)+'/view/conversation/find',{name:tab.name,words:query.words,...(query.before&&{page:query.before})},options)
+            .catch(error=>{throw error.code==='not_found'?new Error('Update ORRERY on that computer to search it.'):error;});
+          return {...found,hits:found.hits.map(hit=>({...hit,cursor_after:hit.page&&hit.next?hit.page+':'+hit.next:null}))};
+        },
         async revealPath(path,options){
           if(activeRemoteSourceTab())throw new Error('Revealing local paths is only available on local agents.');
           return baseSource.revealPath(path,options);
+        },
+        htmlDocument(ref,edit,signal,image){
+          if(activeRemoteSourceTab())throw new Error('HTML preview requires a local file.');
+          return baseSource.pathRequest('/telemetry/conversation/html-document',
+            ref.path?{path:ref.path}:{ref:ref.id,...(edit?{edit}:image?{image}:{})},{signal});
         },
         async openHtml(ref){
           if(activeRemoteSourceTab())return false;
@@ -20698,7 +21446,22 @@ const conversationView=(()=>{
         },
       };
       readerReply=OrreryConversationReply.mount({host:promptInput.closest('.promptbar'),input:promptInput,
-        getTarget:name=>remoteTabs.get(name)?.replyTarget||namedComposerTarget(name),onError:text=>showToast(text,true)});
+        getTarget:name=>remoteTabs.get(name)?.replyTarget||namedComposerTarget(name),
+        canStageNoteBundle:selected=>typeof window.OrreryDocumentQuote?.formatDesktopNoteBundle==='function'&&
+          typeof selected?.session==='string'&&canAddDocumentNotes(selected.session),
+        getDocumentNoteDelivery:(quote,draft,version)=>{
+          const names=promptRecipients.names;
+          if(!documentNotesSendable(quote,draft)||!canAddDocumentNotes(quote.agent)||
+             (names.length?names.length!==1||names[0]!==quote.agent:activeSession()!==quote.agent))return null;
+          return desktopNotePlan(quote,draft,version)?.mode??null;
+        },
+        onChange:()=>promptCard.refresh(),
+        onError:text=>showToast(text,true)});
+      window.pinDeck=OrreryConversationReply.pinDeck?.({host:promptInput.closest('.promptbar'),identity:pinIdentity,windowOwner:pinWindow,
+        session:activeSession,getTarget:name=>remoteTabs.get(name)?.replyTarget||namedComposerTarget(name),onError:text=>showToast(text,true),
+        input:promptInput,attachments:promptFiles,refreshPrompt:()=>promptCard.refresh(),persistPrompt:saveDraft,
+        accepted:draft=>clearSentDraft(draft,{recordHistory:Boolean(draft.trim())})});
+      window.pinDeck?.refresh();
       readerActivity=OrreryReaderActivity.mount({getPanes:()=>panes.values(),
         getProgram:pane=>currentAgents.find(agent=>agent.name===pane.session)?.program,
         getBinding:pane=>OrreryConversationSource.bindingIdentity(
@@ -20735,7 +21498,27 @@ const conversationView=(()=>{
         frame?.addEventListener('load',wrapFrame);wrapFrame();
       }
       instance=OrreryConversation.mountWorkspace({
-        source:remoteSource,referenceSourceName,
+        source:remoteSource,referenceSourceName,canAddDocumentNotes,canStagePdfRegions,
+        searchAll:({words,next},{signal})=>OrreryConversationFind.everywhere({words,next,signal,ask:(prefix,query,stop)=>baseSource.findAll(prefix,query,stop),
+          machines:(soloSession?[]:peerLatestSnapshot?.machines||[]).filter(machine=>machine&&!machine.isLocal&&machine.shareable!==false&&machine.slug)
+            .map(machine=>({prefix:relayFor(machine.slug),machine:machine.name||machine.slug,offline:String(machine.connection?.state||'').toLowerCase()==='offline'}))}),
+        findHere:name=>remoteTabs.has(name)?relayFor(remoteTabs.get(name).machine):'',
+        // A conversation on another computer is read over the same relay as its running agents.
+        recordName(hit){
+          if(!hit.prefix)return hit.record;
+          const key=hit.record+'@'+hit.prefix,machine=decodeURIComponent(hit.prefix.split('/').at(-1));
+          remoteRecords.set(key,{key,name:hit.record,machine,agent:{},record:true});return key;
+        },
+        async openAgent({agent:name},asked){
+          if(!currentAgentNamed(name)||soloSession&&name!==soloSession||agentHasNoTerminal(name))return false;
+          selectAgent(name);
+          if(activeSession()===name)conversationView.open(name);else jumpToSessionTarget(name,{reader:true});
+          for(let n=0;n<100;n++){
+            if(activeSession()===name&&instance.follow(name,asked))return true;
+            await new Promise(done=>setTimeout(done,50));
+          }
+          return true;
+        },
         defaultView,afterSending,
         initialOpen:name=>{
           const group=sessionGroups.get(name);
@@ -20765,7 +21548,18 @@ const conversationView=(()=>{
         renderPeerAvatar:conversationPeerAvatar,
         renderAvatar:conversationAvatar,
         configureAgentButton:configureReaderAgentButton,
-        onReference:(value,beforeFocus)=>{promptRecipients?.clearPendingConfirm?.();return readerReply.add(value,beforeFocus);},
+        onReference:(value,beforeFocus,options)=>{
+          if(options?.append&&!canAddDocumentNotes(value.agent))return false;
+          promptRecipients?.clearPendingConfirm?.();
+          const owner=options?.append&&value.kind==='document'&&window.pinDeck?window.pinDeck:readerReply;
+          const added=owner.add(value,beforeFocus,options);
+          // A quote from another machine's file has no comment of its own: what was written goes in the message.
+          if(added&&value.kind==='document'&&!options?.append&&value.comment?.trim()){
+            promptInput.value=[promptInput.value.trimEnd(),value.comment.trim()].filter(Boolean).join('\n');
+            promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+          }
+          return added;
+        },
       });
       const screenEl=document.querySelector('.screen');
       if(screenEl&&typeof MutationObserver==='function'){
@@ -20782,22 +21576,28 @@ const conversationView=(()=>{
     try{localStorage.setItem(key,setting.checked?'1':'0');}catch(_){}
     if(setting.checked)ensure();
   });
-  syncDefaultView();
+  document.getElementById('pdfEditChatSideRow').hidden=!PDF_REGION_DELIVERY_ENABLED;
+  syncReaderAppearance();
   defaultViewSetting.addEventListener('change',()=>{
-    try{localStorage.setItem(defaultViewKey,defaultViewSetting.value);}catch(_){syncDefaultView();}
+    try{localStorage.setItem(defaultViewKey,defaultViewSetting.value);}catch(_){syncReaderAppearance();}
+  });
+  pdfEditChatSideSetting.addEventListener('change',()=>{
+    const side=pdfEditChatSideSetting.value;
+    if(side==='left'||side==='right')try{localStorage.setItem(pdfEditChatSideKey,side);}catch(_){}
+    syncReaderAppearance();
   });
   syncAfterSending();
   afterSendingSetting.addEventListener('change',()=>{
     try{localStorage.setItem(afterSendingKey,afterSendingSetting.value);}catch(_){syncAfterSending();}
   });
-  document.addEventListener('oc:prefs-changed',()=>{syncDefaultView();syncAfterSending();if(enabled())ensure();});
+  document.addEventListener('oc:prefs-changed',()=>{syncReaderAppearance();syncAfterSending();if(enabled())ensure();});
   window.addEventListener('storage',event=>{
-    if(event.key===defaultViewKey||event.key===null)syncDefaultView();
+    if(event.key===defaultViewKey||event.key===pdfEditChatSideKey||event.key===null)syncReaderAppearance();
     if(event.key===afterSendingKey||event.key===null)syncAfterSending();
     if(event.key===key&&enabled())ensure();
   });
   if(enabled())ensure();
-  return Object.freeze({ready:ensure,open:async(name=null,reader=true)=>{
+  return Object.freeze({ready:ensure,find(){if(!instance||!enabled())return false;instance.find();return true;},open:async(name=null,reader=true)=>{
     const view=await ensure();
     if(name&&activeSession()!==name)return;
     if(!view||!enabled()){
@@ -20819,7 +21619,7 @@ const conversationView=(()=>{
     }
   },
     close:()=>instance&&instance.close(),refresh:()=>instance&&instance.refresh(),
-    enabled,openState:name=>instance?.openState(name)});
+    enabled,canPin:name=>instance?.canPin(name)!==false,openState:name=>instance?.openState(name)});
 })();
 </script>
 </body>

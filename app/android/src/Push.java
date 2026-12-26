@@ -141,8 +141,10 @@ public class Push extends BroadcastReceiver {
 
     /** The same rules as the page's push-sw.js. */
     private static void show(Context c, JSONObject value) {
-        String title = value.optString("title"), body = value.optString("body"), tag = value.optString("tag"), agent = value.optString("agent");
-        String place = "sticker".equals(value.optString("kind")) ? "#stickers" : "#notify=" + agent;
+        String title = value.optString("title"), body = value.optString("body"), tag = value.optString("tag"), agent = value.optString("agent"),
+                machine = value.optString("machine");  // Empty for this computer's own agents.
+        // Older apps use the sticker deck as a safe fallback for a remote agent.
+        String place = machine.isEmpty() && "sticker".equals(value.optString("kind")) ? "#stickers" : "#notify=" + agent + (machine.isEmpty() ? "" : "@" + machine);
         if (title.length() > 320 || body.length() > 1200 || !tag.matches("[a-f0-9]{32}") || !place.matches(Main.PLACES)) return;
         NotificationManager notes = c.getSystemService(NotificationManager.class);
         notes.createNotificationChannel(new NotificationChannel("agents", "Agents", NotificationManager.IMPORTANCE_HIGH));
