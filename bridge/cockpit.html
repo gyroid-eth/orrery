@@ -9701,53 +9701,56 @@ function noteLapsedExits(rows){
   }
 }
 function setBulkExitOutcome(action,outcome){
-  if(!action)return;
   action.exitOutcome=outcome;
   if(action.exitResultLabel?.isConnected)action.exitResultLabel.textContent=outcome;
 }
-const BULK_EXIT_TARGET_CHANGED='The selected session changed. Choose it again.';
+const exitResults=document.getElementById('bulkExitResults');
+const exitList=document.getElementById('bulkExitResultsList');
+const lastExit=document.getElementById('rosterExitResultsBtn');
+async function finishedShell(name){
+  try{
+    const answer=await fetch('/telemetry/agents?name='+encodeURIComponent(name),{cache:'no-store'});
+    const rows=answer.ok?(await answer.json())?.agents:null;
+    if(Array.isArray(rows))return rows.find(row=>row?.name===name&&row.category==='finished')||null;
+  }catch{} // Unknown is not a confirmed departure.
+}
 function sameBulkExitTarget(original,current){
-  return Boolean(original&&current&&['name','session_action_revision','mail_instance_id','mail_agent_id',
-    'history_session_id','created'].every(key=>(original[key]??null)===(current[key]??null)));
+  return current&&['name','session_action_revision','created','mail_instance_id','mail_agent_id']
+    .every(key=>original[key]==null||original[key]===current[key]);
 }
 function showBulkExitResults(outcomes,accepted,failed){
-  const dialog=document.getElementById('bulkExitResults');
-  const list=document.getElementById('bulkExitResultsList');
   document.getElementById('bulkExitResultsSummary').textContent=
     `${accepted} accepted · ${failed} failed or not confirmed`;
-  list.replaceChildren();
   for(const result of outcomes){
     const row=document.createElement('li');
     const head=document.createElement('div');head.className='bulk-exit-result-head';
-    const name=document.createElement('strong');name.textContent=result.peer?result.label:OrreryDemo.mask(result.label);
+    const name=document.createElement('strong');name.textContent=result.label;
     const status=document.createElement('span');
     status.textContent=result.error?'Exit not confirmed':
       result.booked?EXIT_AFTER_TURN:result.peer?'Stopped':result.action?.exitOutcome||'Accepted · awaiting roster';
     if(result.action&&!result.error)result.action.exitResultLabel=status;
     head.append(name,status);row.append(head);
     if(result.error){
-      const detail=document.createElement('p');detail.textContent=OrreryDemo.mask(result.error);row.append(detail);
+      const detail=document.createElement('p');detail.textContent=result.error;row.append(detail);
       const open=document.createElement('button');open.type='button';open.textContent='Open terminal';
-      open.addEventListener('click',event=>{
-        if(!result.peer&&!sameBulkExitTarget(result.original,currentAgentNamed(result.label))){
-          showToast(BULK_EXIT_TARGET_CHANGED,true);return;
-        }
-        dialog.close();
+      open.addEventListener('click',async event=>{
+        exitResults.close();
+        const current=result.peer?peerRosterAgent(result.key):result.original.category==='finished'
+          ?await finishedShell(result.label):currentAgentNamed(result.label);
+        if(!sameBulkExitTarget(result.original,current))return showToast('The selected session changed. Choose it again.',true);
         if(result.peer)openRemoteAgentTab(result.peer,null,event);
         else jumpToAgent(result.label);
       });
       row.append(open);
     }
-    list.append(row);
+    exitList.append(row);
   }
-  document.getElementById('rosterExitResultsBtn').hidden=false;
-  if(!dialog.open)dialog.showModal();
+  OrreryDemo.maskContent?.(exitList);
+  lastExit.hidden=false;
+  exitResults.showModal();
 }
-document.getElementById('rosterExitResultsBtn').addEventListener('click',()=>{
-  const dialog=document.getElementById('bulkExitResults');
-  if(!dialog.open)dialog.showModal();
-});
-document.getElementById('bulkExitResults').addEventListener('keydown',event=>event.stopPropagation());
+lastExit.addEventListener('click',()=>exitResults.showModal());
+exitResults.addEventListener('keydown',event=>event.stopPropagation());
 function waitForAgentToLeaveRoster(name,action){
   if(pendingAgentExits.get(name)!==action)return;
   action.accepted=true;
@@ -9891,30 +9894,26 @@ async function runBulkExit(){
     return !pendingAgentAction(label)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent)
       ? [{label,original:{...agent}}]:[];
   });
-  const peers=[...bulkSelectedPeers.values()].filter(isBulkPeerExitEligible);
-  if((!exits.length&&!peers.length)||!confirmBulkAction('exit'))return;
+  const remoteExits=[...bulkSelectedPeers].filter(([,peer])=>isBulkPeerExitEligible(peer)).map(([key,peer])=>{
+    const raw=peer.raw||peer;
+    return {key,peer,original:{...raw},label:raw.name+'@'+(raw.machine_slug||raw.machine_name||'remote')};
+  });
+  if((!exits.length&&!remoteExits.length)||!confirmBulkAction('exit'))return;
   clearBulkActionArm();bulkActionBusy='exit';updateRosterBulkUI();
   let release;
   try{release=await beginBackendOperation('exit');}
   catch(error){
     bulkActionBusy=null;updateRosterBulkUI();showToast(error.message,true);return;
   }
-  // Keep the launch shown at confirmation, not a later row with the same name.
-  for(const result of exits){
-    if(sameBulkExitTarget(result.original,currentAgentNamed(result.label)))
-      result.action=beginAgentExit(result.label,result.original);
-  }
-  const remoteExits=peers.map(peer=>({
-    peer,label:OrreryDemo.mask(peer.name)+'@'+OrreryDemo.mask(peer.machine_slug||peer.machine_name||'remote'),
-  }));
-  let accepted=0,failed=0,later=0,declined=0;
+  exitResults.close();exitList.replaceChildren();lastExit.hidden=true;
+  for(const result of exits)result.action=beginAgentExit(result.label,result.original);
+  let accepted=0,later=0,declined=0;
   const failures=[];
   const pending=exits.values();
   async function worker(){
     for(const result of pending){
-      const {label:name,original,action}=result;
+      const {label:name,action}=result;
       try{
-        if(!sameBulkExitTarget(original,currentAgentNamed(name)))throw new Error(BULK_EXIT_TARGET_CHANGED);
         if(!action)throw new Error('The agent is unavailable or already changing');
         const answer=await postBulkAgentAction('exit',
           {...sessionExitBody(name,action.original),...exitStopNow(action.original,true)},{Prefer:'respond-async'});
@@ -9926,7 +9925,7 @@ async function runBulkExit(){
         exitRefused(name);
         if(action)clearAgentExit(name,action);
         result.error=String(error?.message||error);
-        failed+=1;failures.push(`${OrreryDemo.mask(name)}: ${OrreryDemo.mask(result.error)}`);
+        failures.push(`${OrreryDemo.mask(name)}: ${OrreryDemo.mask(result.error)}`);
       }
     }
   }
@@ -9939,16 +9938,17 @@ async function runBulkExit(){
       accepted+=1;
     }catch(error){
       result.error=String(error?.message||error);
-      failed+=1;failures.push(`${result.label}: ${OrreryDemo.mask(result.error)}`);
+      failures.push(`${OrreryDemo.mask(result.label)}: ${OrreryDemo.mask(result.error)}`);
     }
   }
-  if(peers.length)syncPeerAgentsRoster();
-  if(failures.length)console.warn('bulk exit failures',failures);
+  if(remoteExits.length)syncPeerAgentsRoster();
+  const failed=failures.length;
+  if(failed)console.warn('bulk exit failures',failures);
   bulkActionBusy=null;setRosterSelectMode(false);
   showToast(`BULK EXIT · ${accepted} accepted${later?` · ${later} when the work is done`:''}${declined?` · ${declined} declined a request`:''}${failed?` · ${failed} failed — ${failures.join(' · ')}`:''}`,failed>0,failed?9000:4200);
   if(failures.length){
     toastEl.classList.add('multiline');showBulkExitResults([...exits,...remoteExits],accepted,failed);
-  }else document.getElementById('rosterExitResultsBtn').hidden=true;
+  }
 }
 async function runBulkReboot(){
   if(bulkActionBusy||permissionChangeBusy)return;
@@ -12543,13 +12543,8 @@ async function pollAgents(){
     // only the live rows and the retired names: the full 30-day roster is
     // ~30x larger. A finished shell is already missing from the live list, so
     // ask for that one agent. Without an answer it still counts as open.
-    const closing=Promise.all([...finishedExits.keys()].map(async name=>{
-      try{
-        const answer=await fetch('/telemetry/agents?name='+encodeURIComponent(name),{cache:'no-store'});
-        const rows=answer.ok?(await answer.json())?.agents:null;
-        return !Array.isArray(rows)||rows.some(row=>row?.name===name&&row.category==='finished')?name:null;
-      }catch{return name;}
-    }));
+    const closing=Promise.all([...finishedExits.keys()].map(async name=>
+      (await finishedShell(name))===null?null:name));
     const response=await fetch('/telemetry/agents?scope=live',{cache:'no-store'});
     noteBackendBoot(response.headers.get('X-Orrery-Boot'));
     // a 502/503 is no roster: keep the tiles. Slow is not offline: the backend

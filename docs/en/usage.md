@@ -239,6 +239,8 @@ In Select mode you choose multiple eligible live agents, and ORRERY sends reques
 
 `Esc` leaves Select mode.
 
+If any agent refuses to exit, a list shows the result for each agent. Use **Open terminal** to visit an agent that refused. You can reopen the list from **Last Exit results** in the roster until you run another bulk Exit or reload the page.
+
 Agents on another computer can be selected too, except persistent ones. **Message** sends to that agent, and for **Exit** the other computer decides whether the agent may stop. **Reboot** works only on agents on this computer.
 
 This is a state-changing operation that asks the agent processes to exit. Unlike reading mail or applying a UI filter, re-check the targets before running it. It is unavailable when the ORRERY Telemetry dashboard is unreachable.
