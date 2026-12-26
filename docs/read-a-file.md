@@ -43,3 +43,5 @@
 | Excel | .xlsx でシートを選び、セルか範囲を選んで鉛筆を押します。引用には先頭の 32 セル、最大 800 文字が入ります。 |
 
 LibreOffice はファイルのある PC に入れます。ない場合、Word と PowerPoint はインストールの案内が出て開けません。Excel は保存済みの値と数式を表示できますが、結果が保存されていない数式を再計算できません。
+
+スマホからも同じ資料を開いて指摘できます。操作は[スマホの使い方](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.md)を見てください。

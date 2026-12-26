@@ -43,3 +43,5 @@ Open the file in the conversation and select the pencil. Pick a location and ent
 | Excel | Open an .xlsx sheet, select a cell or range, then select the pencil. The excerpt includes up to 32 cells and 800 characters. |
 
 Install LibreOffice on the computer holding the file. Without it, Word and PowerPoint previews show an installation prompt. Excel still shows saved values and formulas, but cannot recalculate missing results.
+
+You can comment on the same files from your phone. See [Phone access](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.en.md).
