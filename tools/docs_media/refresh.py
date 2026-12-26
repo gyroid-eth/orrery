@@ -191,7 +191,7 @@ def main():
     )
     parser.add_argument("--notes-scene", choices=("all", *SCENES), default="all")
     parser.add_argument("--art", choices=("all", "file-feedback", "file-feedback-details", "poster", "trail", "kit", "mesh",
-                                          "deck", "timeline", "bridge", "movie"))
+                                          "deck", "timeline", "bridge", "movie", "word", "slides", "sheet"))
     args = parser.parse_args()
     if args.art and (args.group != "notes" or args.notes_scene != "all"):
         parser.error("--art requires --group notes. Omit --notes-scene.")

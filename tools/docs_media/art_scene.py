@@ -201,6 +201,78 @@ def play(page, shots, final):
     return t
 
 
+def office(page, scene, language):
+    shots = Shots()
+    w,h = page.size
+    sheet = scene=="sheet"
+
+    def snap(hold, target=None, focus=None):
+        image = photo(page)
+        if target:
+            draw_pointer(image,*target,True,1.4)
+        if focus:
+            image = image.crop(focus)
+        shots.append((image,hold))
+
+    def closeup(selector, fraction):
+        x,y = point(page,selector)
+        width,height = w*fraction,h*fraction
+        left,top = min(max(0,x-width/2),w-width), min(max(0,y-height/2),h-height)
+        return left,top,left+width,top+height
+
+    if sheet:
+        table = ".workbook table"
+        page.wait(f"document.querySelector('{table} td')")
+        first,last = [point(page,f"{table} tbody tr:nth-child({row}) td:nth-of-type(2)") for row in (2,4)]
+        _,top,right,_ = page.rect(TITLE)
+        view = (right-w*.52,top,right,top+h*.52)
+        snap(1200,focus=view)
+        mouse(page,first,"mousePressed",True)
+        mouse(page,last,down=True)
+        mouse(page,last,"mouseReleased")
+        page.wait("document.querySelectorAll('.workbook td[aria-selected]').length===3")
+        snap(900,last,view)
+        click(page,EDIT)
+        editor = ".pin-text[data-cell-note]"
+        comment = request(scene,language)
+    else:
+        click(page,PENCIL[PDF])
+        page.wait(f"document.querySelector('{PDF} img')?.naturalWidth")
+        (x,y,r,b),comment = notes(scene,language)[0]
+        view = closeup(PDF,.71)
+        snap(1300,focus=view)
+        mouse(page,point(page,PDF,x/900,y/500),"mousePressed",True)
+        for f in (.5,1):
+            pos = point(page,PDF,(x+(r-x)*f)/900,(y+(b-y)*f)/500)
+            mouse(page,pos,down=True)
+            snap(260,pos,view)
+        mouse(page,pos,"mouseReleased")
+        editor = BOX
+    page.wait(f"document.querySelector('{editor}')?.offsetWidth")
+    page.input(editor,comment)
+    snap(1400,focus=view if sheet else closeup(editor,.46))
+    if not sheet:
+        click(page,ADD)
+    page.wait(f"document.querySelector('{SEND}:enabled')?.dataset.pins==='1'")
+    if not sheet:
+        snap(650,point(page,SEND))
+    click(page,SEND)
+    page.wait(f"!document.querySelector('{SEND}').dataset.pins")
+    page.js("fetch('/fixture-art-finish',{method:'POST'}).then(r=>r.json()).then(()=>pollAgents())")
+    page.wait(f"document.querySelector('{REPLY}')")
+    if sheet:
+        page.wait("document.querySelectorAll('.workbook td[data-changed]').length===4")
+        page.wait(f"document.querySelector('{REPLY}').closest('article').getAnimations({{subtree:true}}).length===0")
+    else:
+        page.wait("document.querySelector('.conversation-pdf-region-changed')")
+    snap(2300,focus=view)
+    if not sheet:
+        press(page,point(page,PDF,.2,.2))
+        page.wait("!document.querySelector('.conversation-pdf-region-changed,#toast.on')")
+        snap(1450,focus=view)
+    return shots
+
+
 def short_review(page, scene, language):
     shots=Shots()
     surface={"deck":HTML,"movie":VIDEO,"bridge":IMAGE,"timeline":DOC}[scene]
@@ -316,6 +388,8 @@ def shoot(page, url, scene, language):
         opening = photo(page)
         read_full(page.js)
         click(page, FILE)
+        if scene in ("word","slides","sheet"):
+            return office(page,scene,language)
         if scene in REQUESTS:
             return short_review(page,scene,language)
         if scene == "mesh":
@@ -331,7 +405,7 @@ def shoot(page, url, scene, language):
         raise RuntimeError(f"{language}/{scene}: {error}") from error
 
 
-CLIPS = {"file-feedback": ("poster","bridge","deck","timeline","mesh","movie"),
+CLIPS = {"file-feedback": ("poster","sheet","bridge","slides","mesh","word","deck","timeline","movie"),
          "file-feedback-details": ("trail","mesh","poster")}
 
 
@@ -353,12 +427,11 @@ def render(parts, dest, language, clips):
                 if scene == "mesh":
                     frames[0] = (frames[0][0],400)
             film.extend(frames)
-        # The three-file tour has more full-frame changes than the gallery clip.
-        size = (704, 507) if name == "file-feedback-details" else (880, 634)
+        # Keep both edits within the same README budget.
+        size = (704,507) if name=="file-feedback-details" else (692,498)
         target = output(dest, name, language)
         try:
-            limits = dict(LIMITS, limit=2_800_000) if name == "file-feedback" else LIMITS
-            save_clip(film, target, size, **limits)
+            save_clip(film, target, size, **LIMITS)
         except Exception:
             target.unlink(missing_ok=True)
             raise

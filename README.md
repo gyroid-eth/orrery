@@ -91,8 +91,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   </tr>
   <tr>
     <td colspan="2" valign="top">
-      <a href="docs/images/guides/file-feedback.gif"><img src="docs/images/guides/file-feedback.gif" alt="月の観望会のポスターに 3 件の希望を一度に送り、地図・HTML スライド・Markdown の予定表・3D の部品・予告動画にも印を付けて、反映された結果を見る"></a><br>
-      <strong>11. ファイルに印を付けて、エージェントに伝える</strong> — 「月を２倍に」「札を赤に」「ドームの下へ」。ポスターの 3 か所を囲んでまとめて送ると、開いたままの PDF に希望が反映されます。画像、HTML スライド、Markdown、3D モデルのほか、動画を止めて水面を囲み「水面に月の光を」と頼むこともできます。（待ち時間を短縮）
+      <a href="docs/images/guides/file-feedback.gif"><img src="docs/images/guides/file-feedback.gif" alt="月の観望会の PDF に 3 件の希望をまとめて送り、Excel の機材表、地図、PowerPoint、3D モデル、Word、HTML、Markdown、動画にも印を付けて反映を確かめる"></a><br>
+      <strong>11. ファイルに印を付けて、エージェントに伝える</strong> — ポスターの 3 か所を囲んで、まとめて送信。Excel のセルには「各班に双眼鏡を２台ずつ」、PowerPoint の月には「皆既食は赤銅色に」。Word の観察カードや動画の水面にも、伝えたい場所を指して頼めます。（待ち時間を短縮）
     </td>
   </tr>
 </table>
@@ -297,13 +297,15 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 </details>
 
 <details>
-<summary><strong>11. 画像・3D モデル・PDF の上で、伝えたい場所を示す</strong></summary>
+<summary><strong>11. 資料の一部や表のセルにコメントする</strong></summary>
 
 「地図のこの川に橋を描いて」「望遠鏡のフードを長く」。場所を言葉で説明しにくいときは、エージェントが会話に添えたファイルを PC の Reader で開きます。
 
 1. 鉛筆を押し、画像や PDF の一部をドラッグで囲みます。3D モデルでは、部品の表面をクリックして点を打てます。
 2. コメントを書いて矢印を押すと、番号付きの下書きに加わります。ほかの場所にも同じように印を付け、入力欄の送信ボタンでまとめて送ります。
-3. エージェントが同じ PDF を保存し直すと、開いたページで変わったところが黄色く光ります。画像や 3D モデルは、返信に添えられた新しい版を開いて確認します。
+3. PC では、エージェントが同じ PDF、Markdown、Word、PowerPoint、Excel を更新すると、開いたまま変更箇所を黄色で確認できます。スマホで黄色くなるのは Markdown だけです。画像や 3D モデルは返信に添えられた新版を開きます。
+
+**Office ファイルは .docx・.pptx・.xlsx のみ、各 16 MB までです。** Word と PowerPoint は、ファイルのある PC に LibreOffice を入れると、PDF プレビューに印を付けられます。Excel は LibreOffice がなくても、セルや範囲を選んでから鉛筆を押してコメントできます。結果が保存されていない数式の再計算には LibreOffice が必要です。[資料ごとの操作](docs/read-a-file.md)
 
 ![月の観望会の地図に橋を描き、3D のフードを延ばし、ポスターに 3 件の希望を反映する様子](docs/images/guides/file-feedback-details.gif)
 

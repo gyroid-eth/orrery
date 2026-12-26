@@ -91,8 +91,8 @@ Click any image to open it full size.
   </tr>
   <tr>
     <td colspan="2" valign="top">
-      <a href="docs/images/guides/file-feedback.en.gif"><img src="docs/images/guides/file-feedback.en.gif" alt="Send three notes together on a Moon watch poster, then mark a map, an HTML slide, a Markdown schedule, a 3D lens hood and a video to see each suggestion take shape."></a><br>
-      <strong>11. Mark a file to show your agent what you mean</strong> — Ask for a bigger moon, a red tag and a new spot for the meeting point. Send all three notes together and watch the open PDF update. Mark images, HTML slides, Markdown or 3D models, or pause a video, draw a box around the water and ask, “Reflect the Moon on the lake.” (Waits shortened.)
+      <a href="docs/images/guides/file-feedback.en.gif"><img src="docs/images/guides/file-feedback.en.gif" alt="Send three notes together on a Moon watch PDF, then mark an Excel range, a map, a PowerPoint slide, a 3D model, Word, HTML, Markdown and video to see what changes."></a><br>
+      <strong>11. Mark a file to show your agent what you mean</strong> — Send three notes on a poster together. Select the binoculars column in Excel and ask for two pairs per team. Circle the eclipsed Moon in PowerPoint and ask for copper red. You can even mark a Word handout or the water in a paused video. (Waits shortened.)
     </td>
   </tr>
 </table>
@@ -297,13 +297,15 @@ Learn more: [Switch models and providers mid-conversation](docs/en/switch-model.
 </details>
 
 <details>
-<summary><strong>11. Point to a spot on an image, a 3D model or a PDF</strong></summary>
+<summary><strong>11. Comment on a region, a passage or a range of cells</strong></summary>
 
 “Add a bridge here.” “Extend this hood.” When a location is hard to describe, open the file your agent shared in the desktop Reader.
 
 1. Click the pencil and drag a box around part of the image or PDF. On a 3D model, click the surface to place a pin.
 2. Type a comment and click the arrow to add a numbered note to your draft. Mark any other spots, then use the send button in the composer to send all the notes together.
-3. When the agent saves the same PDF again, the changes appear in yellow on the open page. For an image or a 3D model, open the new version attached to the agent’s reply.
+3. On desktop, keep the PDF, Markdown, Word, PowerPoint or Excel file open. When the agent updates it, the changes appear in yellow. On phones, only Markdown shows yellow highlights. For images and 3D models, open the new file attached to the reply.
+
+**Office support covers .docx, .pptx and .xlsx files up to 16 MB each.** Word and PowerPoint need LibreOffice on the computer holding the file. Mark the PDF preview to leave a note. In Excel, select a cell or range and click the pencil. That works without LibreOffice. Recalculating formulas without saved results requires it. [How to annotate each format](docs/en/read-a-file.md)
 
 ![Add a bridge to a map, extend a 3D telescope hood and send three notes on a poster for the same stargazing event](docs/images/guides/file-feedback-details.en.gif)
 

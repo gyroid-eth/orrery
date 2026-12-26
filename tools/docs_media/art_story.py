@@ -10,12 +10,17 @@ from notes_story import Review
 
 NAMES = dict(mesh="Lens-hood.obj", poster="Moonrise.pdf", kit="Field-kit.pdf", trail="Trail.png")
 NAMES.update(deck="Phases.html",timeline="Schedule.md",movie="Moonrise.webm",bridge="Trail.png")
+NAMES.update(word="Journal.docx",slides="Eclipse.pptx",sheet="Kit.xlsx")
 AREAS = {
+    "word": [((74,347,795,415), "チェック欄を追加")],
+    "slides": [((342,203,561,410), "皆既食は赤銅色に")],
     "poster": [((609,104,760,254), "月を２倍に"), ((43,281,240,359), "札を赤に"), ((42,408,314,474), "ドームの下へ")],
     "trail": [((195,283,351,354), "太い赤線に"), ((367,216,492,299), "橋を描いて"), ((551,201,638,279), "休憩所の印を")],
     "kit": [((269,110,403,173), "照準器を追加"), ((535,83,671,234), "フードを赤に"), ((314,349,563,463), "三脚を広げて")],
 }
 ENGLISH = {
+    "word": ("Add checkboxes",),
+    "slides": ("Use copper red",),
     "poster": ("Double its size", "Red tag", "Below the dome"),
     "trail": ("Thick red line", "Add a bridge", "Mark a rest stop"),
     "kit": ("Add a finder", "Red hood", "Widen the legs"),
@@ -31,7 +36,10 @@ INTRO["ja"].update(deck="月の満ち欠けのスライドです。",timeline="�
                    movie="観望会の予告です。",bridge="北口からの地図です。")
 INTRO["en"].update(deck="Here’s the Moon phases slide.",timeline="Here’s the schedule.",
                    movie="Here’s the trailer.",bridge="Here’s the trail map.")
+INTRO["ja"].update(word="観察カードです。",slides="皆既月食のスライドです。",sheet="機材の割り当てです。")
+INTRO["en"].update(word="Here’s the journal.",slides="Here’s the eclipse slide.",sheet="Here’s the kit list.")
 REQUESTS = {
+    "sheet": ('!B2:B4"', "各班に双眼鏡を２台ずつ", "Two pairs per team"),
     "deck": ("Point ", "満月を黄色で強調", "Highlight the full Moon in gold"),
     "timeline": ("19:00", "時刻と予定を表に", "Make this a table"),
     "movie": ("Video frame at ", "水面に月の光を", "Reflect the Moon on the lake"),
@@ -46,6 +54,18 @@ def request(scene, language):
 def notes(scene, language):
     return [(area, label if language == "ja" else ENGLISH[scene][i])
             for i, (area, label) in enumerate(AREAS[scene])]
+
+
+def kit_list(final, language):
+    ja = language == "ja"
+    labels = ("班","双眼鏡","三脚","星図") if ja else ("Team","Binoculars","Tripods","Charts")
+    rows = [[[title,"","236661"] for title in labels]]
+    for name,c in zip(("Orion","Luna","Vega"),("F59777","9EDDD8","BEBAEC")):
+        rows.append([[name,"",c],["2" if final else "1"],["1"],["8"]])
+    rows.append([["合計" if ja else "Total","","29495D"],["6" if final else "3","SUM(B2:B4)","29495D"],
+                 ["3","SUM(C2:C4)","29495D"],["24","SUM(D2:D4)","29495D"]])
+    # The English binoculars heading takes up the space of two columns.
+    return dict(name="機材" if ja else "Kits",rows=rows if ja else [row[:2] for row in rows])
 
 
 def hood(extended):
@@ -85,7 +105,7 @@ class ArtReview(Review):
         self.reply = "3 件のコメントを反映しました。" if language == "ja" else "I applied all three suggestions."
         if scene == "mesh":
             self.reply = "フードを長くしました。" if language == "ja" else "I extended the hood."
-        if scene in REQUESTS:
+        if scene in REQUESTS or scene in ("word","slides"):
             self.reply = "コメントを反映しました。" if language=="ja" else "I applied your suggestion."
         self.pending = None
         self.images = []
@@ -103,11 +123,13 @@ class ArtReview(Review):
         for row in result["events"]:
             for ref in row.get("references", []):
                 ref["label"] = self.name
+                if self.scene == "timeline":
+                    ref["file"] = self.name
                 if self.scene=="deck":
                     ref["format"]="html"
                     if row["id"]=="moon-1":
                         ref["label"]="Phases-v2.html"
-                if self.name.endswith(".pdf"):
+                if self.name.endswith((".pdf",".pptx",".docx")):
                     ref["pdf_location"] = "1"*64
         return result
 
@@ -135,6 +157,9 @@ class ArtReview(Review):
 
     def preview(self):
         meta = dict(ok=True, label=self.name, document_path=self.name)
+        if self.scene == "sheet":
+            return dict(meta,kind="workbook",version=("b" if self.sent else "a")*64,
+                        sheets=[kit_list(self.sent,self.language)])
         if self.scene == "mesh":
             return dict(meta, kind="mesh", format="obj", mesh_version=("b" if self.sent else "a")*64)
         if self.scene=="timeline":
