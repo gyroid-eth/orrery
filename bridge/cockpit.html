@@ -2587,6 +2587,12 @@
             <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="promptUnconfirmedDismiss" type="button"
                     title="Dismiss: the prompt did not arrive" aria-label="Dismiss: the prompt did not arrive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>
           </div>
+          <!-- Enter keeps words that were spoken to another agent. Say why, and
+               how to send them, for as long as Enter would refuse. -->
+          <div class="unconfirmed" id="promptVoiceRefusal" hidden>
+            <svg class="notice-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5v.01"/></svg>
+            <span class="sg-msg" id="promptVoiceRefusalMsg" role="status"></span>
+          </div>
           <!-- A current-turn send that the host refused keeps its draft. Name
                the condition here and make the normal send one click away. -->
           <div class="steer-fallback" id="promptSteerFallback" hidden>
@@ -19745,7 +19751,7 @@ nativePromptWebview?.onDragDropEvent(({payload})=>{
   host.toggleAttribute('data-dragging',Boolean(over&&!promptBusy&&(payload.type==='enter'||payload.type==='over')));
   if(over&&payload.type==='drop')promptFiles.addPaths(payload.paths);
 }).catch(()=>{/* Browser drag events remain available. */});
-let refreshVoiceFold;
+let refreshVoiceFold,refreshVoiceRefusal=null;
 const modelSwitch=OrreryModelSwitch.mount({
   host:document.querySelector('.prompt-card'),input:promptInput,active:activeSession,
   agentOf:key=>remoteTabs.get(key)?.agent||currentAgentNamed(key),
@@ -19788,6 +19794,7 @@ const promptCard=OrreryPromptComposer.mount({
     // A cleared composer forgets dictation even when no input event fires.
     if(!promptInput.value)promptInput.spokenDraft=null;
     refreshVoiceFold?.();
+    refreshVoiceRefusal?.();
     const {sendTitle,steerBlocked}=refreshPromptSendOptions(pending);
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session||remote?.key,
       count:names.length,explicit:names.length>0,pending:pending||steerBlocked,sendTitle,

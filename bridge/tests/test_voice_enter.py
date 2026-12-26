@@ -100,7 +100,6 @@ def test_enter_without_speech_does_not_wait():
 
 
 @pytest.mark.parametrize("change, reason", [
-    ("front='SunnyEuler';", "Recipient changed"),
     ("click('Talk');", "Voice mode changed"),
     ("click('Close');", "Voice closed"),
     ("emit({generation:generation(),too_long:true});", "Too long"),
@@ -113,6 +112,35 @@ def test_a_change_while_waiting_keeps_the_draft(change, reason):
       assert.ok(promptInput.value.startsWith('最初の文。'));
       assert.deepEqual(toasts.filter(t=>t.startsWith('Not sent')),['Not sent · %s']);
     """ % (change, reason))
+
+
+def test_a_new_recipient_while_waiting_is_explained():
+    enter("""
+      say(10);enter();front='SunnyEuler';
+      text('最後の言葉。');end();await settle();
+      assert.deepEqual([submitted,promptInput.value],[[],'最初の文。最後の言葉。']);
+      assert.equal(notice(),moved('QuietCurie','SunnyEuler'));
+      enter();
+      assert.deepEqual([submitted,notice()],[[],moved('QuietCurie','SunnyEuler')]);
+    """)
+
+
+def test_a_chosen_recipient_is_not_said_to_have_changed():
+    enter("""
+      promptRecipients.names=['BoldBohr'];say(10);text('言葉。');front='SunnyEuler';enter();
+      assert.deepEqual(submitted,[]);
+      assert.equal(notice(),'Not sent. You switched agents after speaking. To send to BoldBohr, click the text box, then press Enter.');
+    """)
+
+
+def test_a_recipient_chosen_while_waiting_needs_only_enter():
+    enter("""
+      say(10);enter();promptRecipients.names=['BoldBohr'];promptRecipientRevision++;
+      text('最後の言葉。');end();
+      assert.deepEqual([submitted,notice()],[[],null]);
+      assert.equal(toasts.at(-1),'Not sent. The recipient changed. Press Enter to send to BoldBohr.');
+      enter();assert.equal(submitted.length,1);
+    """)
 
 
 def test_slow_recognition_keeps_the_draft():
