@@ -58,6 +58,8 @@ global.setInterval=f=>{ticks.push(f);return ticks.length};
 global.clearInterval=()=>{};
 const toasts=[];
 global.showToast=m=>toasts.push(m);
+const notice=()=>get('promptVoiceRefusal').hidden===false?get('promptVoiceRefusalMsg').textContent:null;
+const moved=(from,to)=>`Not sent. The recipient changed from ${from} to ${to}. To send to ${to}, click the text box, then press Enter.`;
 const saved=new Map(Object.entries(JSON.parse(stored)));
 global.localStorage={getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)};
 global.OrreryDemo={ready:Promise.resolve(),mask:s=>s};
@@ -231,7 +233,7 @@ SCENARIOS = {
       recognize('Keep this').forEach(emit);await settle();
       assert.deepEqual(who(),[]);assert.equal(promptInput.value,'Keep this');
       front='SunnyEuler';enter();
-      assert.deepEqual([submitted,promptInput.value,toasts.at(-1)],[[],'Keep this','Not sent · Recipient changed']);
+      assert.deepEqual([submitted,promptInput.value,notice()],[[],'Keep this',moved('nobody','SunnyEuler')]);
       front='nobody';enter();
       assert.deepEqual(submitted,[['nobody','Keep this']]);
       // The next pane has no agent either, and keeps its own words.
@@ -246,7 +248,7 @@ SCENARIOS = {
       assert.deepEqual(who(),[]);assert.equal(promptInput.value,'Keep this');
       // Tab reaches the editor without a click or an edit.
       enter();
-      assert.deepEqual([submitted,promptInput.value,toasts.at(-1)],[[],'Keep this','Not sent · Recipient changed']);
+      assert.deepEqual([submitted,promptInput.value,notice()],[[],'Keep this',moved('QuietCurie','SunnyEuler')]);
       say();quiet();recognize('Still here').forEach(emit);await settle();
       assert.deepEqual(who(),[['SunnyEuler','Still here']]);
     """,
@@ -400,7 +402,7 @@ def test_words_one_agent_refused_are_not_sent_to_another(follows):
       outcome='refused';say();quiet();recognize('Keep this').forEach(emit);await settle(80);
       assert.equal(promptInput.value,'Keep this');
       front='SunnyEuler';enter();
-      assert.deepEqual([submitted,promptInput.value,toasts.at(-1)],[[],'Keep this','Not sent · Recipient changed']);
+      assert.deepEqual([submitted,promptInput.value,notice()],[[],'Keep this',moved('QuietCurie','SunnyEuler')]);
       front='QuietCurie';enter();
       assert.deepEqual(submitted,[['QuietCurie','Keep this']]);
     """, '{"oc-voice-follow-pane":"%s"}' % follows)
@@ -425,7 +427,7 @@ OLDER = """click('Close');global.fetch=async()=>({ok:true,json:async()=>({ticket
 def test_dictated_words_stay_with_the_agent_they_were_said_to(words):
     run("dictation", DICTATION + words + """
       front='SunnyEuler';quiet();text('Yours.');press();
-      assert.deepEqual([submitted,promptInput.value,toasts.at(-1)],[[],'Yours.','Not sent · Recipient changed']);
+      assert.deepEqual([submitted,promptInput.value,notice()],[[],'Yours.',moved('QuietCurie','SunnyEuler')]);
       front='QuietCurie';press();
       assert.deepEqual(submitted,[['QuietCurie','Yours.']]);
     """)
@@ -476,7 +478,7 @@ def test_non_plain_draft_is_not_moved_by_dictation_in_another_pane(reason):
     block = "" if reason == "typed" else """
       enter();
       assert.deepEqual(submitted,[]);
-      assert.equal(toasts.at(-1),'Not sent · Recipient changed');
+      assert.equal(notice(),moved('QuietCurie','SunnyEuler'));
     """
     run("keep non-plain draft", """
       click('Dict');
@@ -517,7 +519,7 @@ def test_converse_returned_words_do_not_move_hand_edited_draft():
       assert.deepEqual(history,[]);
       assert.equal(promptInput.value,'Keep A edit Keep B');
       enter();
-      assert.deepEqual([submitted,toasts.at(-1)],[[],'Not sent · Recipient changed']);
+      assert.deepEqual([submitted,notice()],[[],moved('QuietCurie','SunnyEuler')]);
     """, "{}")
 
 
@@ -536,7 +538,7 @@ def test_typed_draft_extended_by_speech_is_not_moved_in_another_pane():
       assert.ok(promptInput.value.includes('Typed more.'));
       assert.ok(promptInput.value.includes('For B.'));
       enter();
-      assert.deepEqual([submitted,toasts.at(-1)],[[],'Not sent · Recipient changed']);
+      assert.deepEqual([submitted,notice()],[[],moved('QuietCurie','SunnyEuler')]);
     """, "{}")
 
 
@@ -551,12 +553,13 @@ def test_send_button_waiting_for_recognition_does_not_swap_and_send_another_draf
       say(10);
       sendPrompt();
       assert.equal(ws.sent.filter(s=>s==='finish').length,0);
-      assert.equal(toasts.at(-1),'Not sent · Recipient changed');
+      assert.equal(notice(),moved('QuietCurie','SunnyEuler'));
       emit({generation:generation(),text:'For B.'});
       emit({generation:generation(),finished:true});
       assert.deepEqual(submitted,[]);
       assert.equal(promptInput.value,'For B.');
       assert.deepEqual(history,['For A.']);
+      assert.equal(notice(),null);
     """, "{}")
 
 
@@ -567,7 +570,7 @@ def test_single_agent_converse_keeps_words_it_cannot_send():
       assert.equal(promptInput.value,'Do not lose me');
       assert.equal(get('voiceDict')['aria-pressed'],'true');
       front='SunnyEuler';enter();
-      assert.deepEqual([submitted,toasts.at(-1)],[[],'Not sent · Recipient changed']);
+      assert.deepEqual([submitted,notice()],[[],moved('QuietCurie','SunnyEuler')]);
     """, '{"oc-voice-follow-pane":"0"}')
     run("single converse saves words when editor busy", """
       promptInput.value='Existing';
@@ -753,7 +756,7 @@ def test_words_waiting_for_an_agent_stay_with_it_when_another_pane_opens():
       front='SunnyEuler';quiet();await settle();
       assert.equal(promptInput.value,'For Curie.');
       enter();
-      assert.deepEqual([sent,submitted,toasts.at(-1)],[[],[],'Not sent · Recipient changed']);
+      assert.deepEqual([sent,submitted,notice()],[[],[],moved('QuietCurie','SunnyEuler')]);
     """, '{"oc-voice-follow-pane":"0"}')
 
 

@@ -1124,7 +1124,12 @@ function mountPortrait(slot,avatar,name){
     return;
   }
   slot.classList.remove('mail-peer-initials');
-  slot.replaceChildren(avatar.cloneNode(true));
+  // cloneNode drops handlers, and a detached card's errors never reach the list.
+  const clone=avatar.cloneNode(true);
+  for(const img of clone.querySelectorAll('img')){
+    img.onerror=()=>OC.handlePortraitError(img);
+  }
+  slot.replaceChildren(clone);
 }
 function configureRemoteMailButton(button,name,party){
   button.type='button';
@@ -1220,21 +1225,6 @@ function refreshPeerAvatars(){
       if(changed.has(name))mountPortrait(slot,peerAvatars.get(name),name);
     }
   }
-}
-for(const host of [mailEl,selectedGraph]){
-  host.addEventListener('error',event=>{
-    const img=event.target;
-    if(img?.closest?.('.mail-peer-avatar')&&img.tagName==='IMG'){
-      if(OC.handlePortraitError?.(img)){
-        event.stopPropagation();
-        return;
-      }
-      img.style.display='none';
-      img.hidden=true;
-      img.setAttribute('hidden','');
-      img.removeAttribute('src');
-    }
-  },true);
 }
 function paintGraph(){
   const route=selectedRoute();

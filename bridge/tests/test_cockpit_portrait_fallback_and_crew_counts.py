@@ -673,6 +673,26 @@ def test_remote_portrait_fallback_chain_in_real_chromium(tmp_path, monkeypatch):
         assert mail_state["display"] != "none"
         assert mail_state["fallbackUsed"] == "1"
 
+        # A card can receive its relay error before it joins the Mail list.
+        # Replay the primary request on the actual clone while detached.
+        detached = cdp.eval(
+            """(async () => {
+              const slot = document.querySelector('#mail .mail-peer-avatar[data-mail-peer^="AgentAlpha"]');
+              const img = slot.querySelector('.face img');
+              const marker = document.createComment('mail avatar');
+              slot.replaceWith(marker);
+              try {
+                img.dataset.portraitFallbackUsed = '0';
+                img.src = img.dataset.portraitPrimary;
+                await new Promise(resolve => img.addEventListener('error', resolve, {once:true}));
+                return img.getAttribute('src');
+              } finally {
+                marker.replaceWith(slot);
+              }
+            })()"""
+        )
+        assert detached == mail_state["src"]
+
         # Verify guard resets cleanly when the same <img> element is reused for a different agent/machine.
         cdp.eval(
             """(() => {

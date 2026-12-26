@@ -1468,6 +1468,11 @@
   .sendguard[hidden]{display:none}
   .sendguard .sg-msg{flex:1;font-size:11.5px;color:var(--ink);line-height:1.45}
   .sendguard .sg-msg code{font-family:var(--mono);color:#ffd0c8}
+  /* ── strips above the composer stack without overlapping each other ── */
+  .prompt-notices{position:absolute;left:18px;right:18px;bottom:calc(100% + 4px);z-index:6;
+    display:flex;flex-direction:column;gap:6px;pointer-events:none}
+  .prompt-notices > :is(.unconfirmed,.steer-fallback){position:relative;left:auto;right:auto;bottom:auto;
+    pointer-events:auto;flex-wrap:wrap}
   /* ── an unacknowledged send: it may already be in the terminal, so the
      identical text cannot leave again without saying so first ── */
   .unconfirmed{position:absolute;left:18px;right:18px;bottom:calc(100% + 4px);z-index:6;
@@ -1478,7 +1483,7 @@
   .unconfirmed[hidden]{display:none}
   .unconfirmed .sg-msg{flex:1;font-size:11.5px;color:var(--ink);line-height:1.45}
   .unconfirmed .modal-btn{display:grid;place-items:center;padding:6px 8px}
-  .unconfirmed .modal-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;
+  .prompt-notices > :is(.unconfirmed,.steer-fallback) .modal-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;
     stroke-linecap:round;stroke-linejoin:round}
   /* ── a refused current-turn send: name the condition and offer the same
      draft as a normal queued message without touching the draft ── */
@@ -2576,6 +2581,7 @@
             <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="sendGuardRaw" type="button">send as typed</button>
             <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="sendGuardCancel" type="button">cancel</button>
           </div>
+          <div class="prompt-notices">
           <!-- The terminal never acknowledged this send, though the paste may
                already be there. Say so instead of leaving the text as if it had
                never left, and never let the same text out twice by accident. -->
@@ -2587,6 +2593,12 @@
             <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="promptUnconfirmedDismiss" type="button"
                     title="Dismiss: the prompt did not arrive" aria-label="Dismiss: the prompt did not arrive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>
           </div>
+          <!-- Enter keeps words that were spoken to another agent. Say why, and
+               how to send them, for as long as Enter would refuse. -->
+          <div class="unconfirmed" id="promptVoiceRefusal" hidden>
+            <svg class="notice-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5v.01"/></svg>
+            <span class="sg-msg" id="promptVoiceRefusalMsg" role="status"></span>
+          </div>
           <!-- A current-turn send that the host refused keeps its draft. Name
                the condition here and make the normal send one click away. -->
           <div class="steer-fallback" id="promptSteerFallback" hidden>
@@ -2596,6 +2608,7 @@
                     title="Send this draft as a normal queued message" aria-label="Send as queue">Send as queue</button>
             <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="promptSteerFallbackDismiss" type="button"
                     title="Dismiss" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>
+          </div>
           </div>
         </div>
       </div>
@@ -2714,6 +2727,18 @@
             <option value="terminal">Terminal</option>
             <option value="reader">Reader (side panel)</option>
             <option value="reader-full">Reader (full width)</option>
+          </select>
+        </label>
+      </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="readerAfterSending">
+          <span class="settings-toggle-copy">
+            <span class="settings-row-name">After sending in Reader</span>
+            <span class="settings-help">Applies only while you are reading earlier messages.</span>
+          </span>
+          <select class="settings-select" id="readerAfterSending">
+            <option value="latest">Go to latest</option>
+            <option value="keep">Keep my place</option>
           </select>
         </label>
       </div>
@@ -19733,7 +19758,7 @@ nativePromptWebview?.onDragDropEvent(({payload})=>{
   host.toggleAttribute('data-dragging',Boolean(over&&!promptBusy&&(payload.type==='enter'||payload.type==='over')));
   if(over&&payload.type==='drop')promptFiles.addPaths(payload.paths);
 }).catch(()=>{/* Browser drag events remain available. */});
-let refreshVoiceFold;
+let refreshVoiceFold,refreshVoiceRefusal=null;
 const modelSwitch=OrreryModelSwitch.mount({
   host:document.querySelector('.prompt-card'),input:promptInput,active:activeSession,
   agentOf:key=>remoteTabs.get(key)?.agent||currentAgentNamed(key),
@@ -19776,6 +19801,7 @@ const promptCard=OrreryPromptComposer.mount({
     // A cleared composer forgets dictation even when no input event fires.
     if(!promptInput.value)promptInput.spokenDraft=null;
     refreshVoiceFold?.();
+    refreshVoiceRefusal?.();
     const {sendTitle,steerBlocked}=refreshPromptSendOptions(pending);
     return {label:names.length>1?`${names.length} agents`:names[0]||pane?.session||remote?.key,
       count:names.length,explicit:names.length>0,pending:pending||steerBlocked,sendTitle,
@@ -20418,6 +20444,7 @@ void loadLocalDeepSeekLogo();
 const conversationView=(()=>{
   const key='oc-term-conversation-enabled',setting=document.getElementById('conversationEnabled');
   const defaultViewKey='oc-term-default-view',defaultViewSetting=document.getElementById('agentDefaultView');
+  const afterSendingKey='oc-term-after-sending',afterSendingSetting=document.getElementById('readerAfterSending');
   let instance=null,loading=null;
   // On by default: a browser that never chose keeps the panel; an explicit
   // "0" (also synced through prefs) stays off.
@@ -20432,6 +20459,11 @@ const conversationView=(()=>{
     catch(_){return 'reader-full';}
   }
   function syncDefaultView(){defaultViewSetting.value=defaultView();}
+  function afterSending(){
+    let value=null;try{value=localStorage.getItem(afterSendingKey);}catch(_){}
+    return value==='keep'?value:'latest';
+  }
+  function syncAfterSending(){afterSendingSetting.value=afterSending();}
   async function ensure(){
     if(instance)return instance;
     if(!enabled())return null;
@@ -20661,7 +20693,7 @@ const conversationView=(()=>{
       }
       instance=OrreryConversation.mountWorkspace({
         source:remoteSource,referenceSourceName,
-        defaultView,
+        defaultView,afterSending,
         initialOpen:name=>{
           const group=sessionGroups.get(name);
           if(!group)return;
@@ -20711,9 +20743,14 @@ const conversationView=(()=>{
   defaultViewSetting.addEventListener('change',()=>{
     try{localStorage.setItem(defaultViewKey,defaultViewSetting.value);}catch(_){syncDefaultView();}
   });
-  document.addEventListener('oc:prefs-changed',()=>{syncDefaultView();if(enabled())ensure();});
+  syncAfterSending();
+  afterSendingSetting.addEventListener('change',()=>{
+    try{localStorage.setItem(afterSendingKey,afterSendingSetting.value);}catch(_){syncAfterSending();}
+  });
+  document.addEventListener('oc:prefs-changed',()=>{syncDefaultView();syncAfterSending();if(enabled())ensure();});
   window.addEventListener('storage',event=>{
     if(event.key===defaultViewKey||event.key===null)syncDefaultView();
+    if(event.key===afterSendingKey||event.key===null)syncAfterSending();
     if(event.key===key&&enabled())ensure();
   });
   if(enabled())ensure();
