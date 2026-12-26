@@ -733,7 +733,7 @@ if args.notes:
     review = Review(args.notes)
     if args.art:
         from art_story import ArtReview
-        review = ArtReview(args.art)
+        review = ArtReview(args.art, args.notes)
     for row in (agents[0], PEER_LOCAL_AGENTS[0]):
         row.update(act_state="wait", running=True, mail_instance_id="inst-studio-01", mail_agent_id=100)
 if args.switch:

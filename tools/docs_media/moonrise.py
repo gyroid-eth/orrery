@@ -54,7 +54,8 @@ def star(x,y,r,c):
     poly([x,y-r,x+r*.17,y-r*.18,x+r*.72,y,x+r*.17,y+r*.18,x,y+r,x-r*.17,y+r*.18,x-r*.72,y,x-r*.17,y-r*.18],c)
 
 
-def poster(v):
+def poster(v, language):
+    ja = language == "ja"
     start(ink)
     rand=Random(39)
     a,b=map(ImageColor.getrgb,('#071634','#9066a3'))
@@ -87,21 +88,22 @@ def poster(v):
     for x,h in [(838,156),(874,114),(586,86),(619,148),(543,57)]:
         pine(x,440,h,'#091a30')
     text(48,57,'MOONRISE    /    NIGHT  01',22,aqua)
-    text(40,153,'月の観望会',75,cream,'meiryob')
+    text(40,153,'月の観望会' if ja else 'Moon watch',75 if ja else 58,cream,'meiryob')
     text(48,237,'09.18     19:00    –    21:00',32,cream)
     tag=coral if v else '#99a4be'
     poly([48,287,211,287,233,320,211,353,48,353],tag)
     dot(207,320,6,ink)
-    text(125,320,'要予約',30,ink,'meiryob','mm')
+    text(125,320,'要予約' if ja else 'RSVP',30,ink,'meiryob','mm')
     if not v:
         box(48,415,259,53,cream,4)
-        text(177,442,'北口集合',24,ink,'meiryob','mm')
+        text(177,442,'北口集合' if ja else 'North gate',24,ink,'meiryob','mm')
     if v:
         box(620,425,212,52,cream,26)
-        text(726,451,'北口集合',23,ink,'meiryob','mm')
+        text(726,451,'北口集合' if ja else 'North gate',23,ink,'meiryob','mm')
 
 
-def trail(v):
+def trail(v, language):
+    ja = language == "ja"
     start('#eae7cf')
     rand=Random(401)
     for x,y,r in [(30,405,307),(878,50,285),(674,426,202)]:
@@ -120,7 +122,7 @@ def trail(v):
             pine(x+rand.randrange(-72,72),y+rand.randrange(-40,35),rand.randrange(23,55),rand.choice(['#488672','#266758','#759d78']))
     path=[119,395,181,343,306,313,380,277,497,239,590,250,674,195,754,154]
     box(28,25,323,76,ink,10)
-    text(47,64,'月の観望会',31,cream,'meiryob')
+    text(47,64,'月の観望会' if ja else 'Moon watch',31 if ja else 24,cream,'meiryob')
     text(228,64,'TRAIL  01',21,aqua)
     if v:
         line([368,280,493,241],38,ink)
@@ -133,7 +135,7 @@ def trail(v):
         dot(x,y,8,cream)
     for x,y,s in [(64,416,'北口'),(696,74,'観測台')]:
         box(x,y,124,51,ink,9)
-        text(x+62,y+26,s,23,cream,'meiryob','mm')
+        text(x+62,y+26,s if ja else ('North gate' if x==64 else 'Lookout'),23 if ja else 18,cream,'meiryob','mm')
     if v:
         dot(590,196,33,coral)
         box(571,183,32,21,cream,4)
@@ -143,12 +145,12 @@ def trail(v):
     poly([843,65,832,103,843,96,854,103],ink)
 
 
-def kit(v):
+def kit(v, language):
     start('#102d43')
     for i in range(0,900,25): line([i,0,i,500],.6,'#234258')
     for i in range(0,500,25): line([0,i,900,i],.6,'#234258')
     text(37,44,'MOONRISE     /     SCOPE   01',24,aqua)
-    text(860,44,'組立図',24,cream,'meiryob','rm')
+    text(860,44,'組立図' if language=="ja" else 'Assembly',24,cream,'meiryob','rm')
     line([38,77,861,77],1,'#8caeb9')
     x,y=442,280
     span=180 if v else 89
@@ -180,4 +182,5 @@ def kit(v):
     for a,b,c,d,s in [(332,141,215,135,'照準器'),(605,143,729,133,'フード'),(442+span,432,720,380,'三脚')]:
         line([a,b,c,d],2,aqua)
         dot(a,b,5,aqua)
-        text(c+(12 if c>a else -12),d,s,24,cream,'meiryob','lm' if c>a else 'rm')
+        word = s if language=="ja" else {'照準器':'Finder','フード':'Hood','三脚':'Tripod'}[s]
+        text(c+(12 if c>a else -12),d,word,24,cream,'meiryob','lm' if c>a else 'rm')

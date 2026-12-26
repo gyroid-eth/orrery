@@ -4,15 +4,17 @@ import io
 
 from PIL import Image
 
-from art_story import NOTES
+from art_story import MESH_NOTE, notes
 from guide_scenes import open_machines
 from notes_scene import AGENT, BOX, CARD, FILE, REPLY, SEND, Shots, click
-from readme_scene import LIMITS, save_clip
+from readme_scene import LIMITS, output, save_clip
 from voice_scene import draw_pointer, read_full
 
 PDF = ".conversation-pdf-region-surface"
 IMAGE = ".conversation-preview-image"
 MESH = ".conversation-preview canvas"
+PENCIL = {MESH: ".conversation-preview-add-mesh-note", IMAGE: ".conversation-preview-add-image-note",
+          PDF: ".conversation-preview-add-pdf-note"}
 ADD = ".conversation-pdf-region-editor:not([hidden]) .conversation-pdf-region-add"
 WORKING = ".conversation-activity[data-state=work]:not([hidden])"
 
@@ -33,9 +35,10 @@ def photo(page):
     return Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB")
 
 
-def review(page, scene, opening):
+def review(page, scene, opening, language):
     shots = Shots()
-    shots.append((opening, 800))
+    if scene == "poster":
+        shots.append((opening, 600))
     surface = IMAGE if scene=="trail" else PDF
     focus = None
     def snap(hold, pos=None, pressed=False):
@@ -45,16 +48,16 @@ def review(page, scene, opening):
         if focus:
             image = image.crop(focus)
         shots.append((image, hold))
-    snap(1000)
+    snap(700)
     before = page.js(f"document.querySelector('{PDF} img')?.src")
-    for count, ((x,y,r,b),note) in enumerate(NOTES[scene],1):
+    for count, ((x,y,r,b),note) in enumerate(notes(scene, language),1):
         start = point(page,surface,x/900,y/500)
         mouse(page,start,"mousePressed",True)
-        snap(140,start,True)
+        snap(90,start,True)
         for i in range(1,6):
             pos = point(page,surface,(x+(r-x)*i/5)/900,(y+(b-y)*i/5)/500)
             mouse(page,pos,down=True)
-            snap(100,pos,True)
+            snap(70,pos,True)
         mouse(page,pos,"mouseReleased")
         page.wait(f"document.activeElement===document.querySelector('{BOX}')")
         # Keep the passage and its popover together in a single close-up.
@@ -74,22 +77,28 @@ def review(page, scene, opening):
             else:
                 top = bottom - height - (bottom-sy)*.05
         focus = (left,top,left+width,top+height)
-        snap(180)
-        for letter in note:
-            page.input(BOX,letter)
-            snap(110)
+        if scene == "trail":
+            # Include both edges of the note box, even at the edge of the map.
+            left = max(0, point(page, ADD)[0] - w*.47)
+            top = max(0, (sy + bottom - h*.5)/2)
+            focus = (left, top, left+w*.5, top+h*.5)
+        snap(100)
+        chunk = max(1, (len(note)+3)//4)
+        for i in range(0,len(note),chunk):
+            page.input(BOX,note[i:i+chunk])
+            snap(90)
         snap(500,point(page,ADD))
         focus = None
         click(page,ADD)
         page.wait(f"!document.querySelector('{BOX}') && document.querySelector('{SEND}').dataset.pins==='{count}'")
-        snap(650)
+        snap(450)
     if scene=="trail":
-        return shots
+        return send_file(page, shots, surface)
     page.wait(f"document.querySelector('{SEND}:enabled')")
     # Follow the pointer to the common Send button without advancing the app.
     last = shots[-1][0]
     _,cy = point(page,CARD)
-    shots.append((last.crop((w-width,cy-height/2,w,cy+height/2)),1200))
+    shots.append((last.crop((w-width,cy-height/2,w,cy+height/2)),900))
     end = point(page,SEND)
     for index in range(1,7):
         t = index/7
@@ -124,7 +133,64 @@ def review(page, scene, opening):
     return shots
 
 
-def shoot(page, dest, url, scene):
+def send_file(page, shots, surface):
+    """Images and meshes stay on the old version until the reply's file is clicked."""
+    page.wait(f"document.querySelector('{SEND}:enabled')")
+    image = photo(page)
+    draw_pointer(image,*point(page,SEND),True,1.4)
+    shots.append((image,450))
+    click(page,SEND)
+    page.wait(f"!document.querySelector('{SEND}').dataset.pins")
+    page.js("fetch('/fixture-art-finish',{method:'POST'}).then(r=>r.json()).then(()=>pollAgents())")
+    page.wait(f"document.querySelector('{REPLY}')?.closest('article').getAnimations({{subtree:true}}).length===0")
+    page.js(f"document.querySelector('{REPLY}').scrollIntoView({{block:'center',behavior:'instant'}})")
+    image = photo(page)
+    draw_pointer(image,*point(page,REPLY),True,1.4)
+    shots.append((image,750))
+    click(page,REPLY)
+    prop = "naturalWidth" if surface == IMAGE else "width"
+    page.wait(f"document.querySelector('{surface}')?.{prop}")
+    page.wait("!document.querySelector('#toast.on')")
+    # Opening a different file leaves note mode. Use the pencil to compare at the same scale.
+    if not page.js("!!document.querySelector('.conversation-preview[data-image-edit]')"):
+        click(page, PENCIL[surface])
+    page.wait(f"document.querySelector('{surface}')?.closest('.conversation-preview[data-image-edit]') && document.querySelector('{surface}').offsetWidth > innerWidth*.45")
+    shots.append((photo(page),1500))
+    return shots
+
+
+def mesh(page, language):
+    page.wait(f"document.querySelector('{MESH}')?.width")
+    click(page, PENCIL[MESH])
+    page.wait("document.querySelector('.conversation-preview[data-image-edit]')")
+    shots = Shots([(photo(page), 400)])
+    pos = point(page, MESH)
+    # Turn the part with a drag, then return to the initial view for comparison.
+    mouse(page,pos,"mousePressed",True)
+    for offset in (.025, .055, .085, .11, .085, .055, .025, .008):
+        cursor = point(page, MESH, .5 + offset)
+        mouse(page,cursor,down=True)
+        image = photo(page)
+        draw_pointer(image,*cursor,True,1.4)
+        shots.append((image,90))
+    mouse(page,cursor,"mouseReleased")
+    mouse(page,pos,"mousePressed",True)
+    mouse(page,pos,"mouseReleased")
+    page.wait(f"document.activeElement===document.querySelector('{BOX}')")
+    note = MESH_NOTE[language]
+    for part in (note[:len(note)//2], note[len(note)//2:]):
+        page.input(BOX,part)
+        x,y = point(page,BOX)
+        left = max(0,point(page,ADD)[0]-590)
+        top = pos[1]-230
+        shots.append((photo(page).crop((left,top,left+640,top+461)),450))
+    click(page,ADD)
+    page.wait(f"!document.querySelector('{BOX}') && document.querySelector('{SEND}').dataset.pins==='1'")
+    shots.append((photo(page),650))
+    return send_file(page, shots, MESH)
+
+
+def shoot(page, url, scene, language):
     try:
         open_machines(page, url, 320)
         click(page, AGENT)
@@ -133,25 +199,40 @@ def shoot(page, dest, url, scene):
         read_full(page.js)
         click(page, FILE)
         if scene == "mesh":
-            page.wait(f"document.querySelector('{MESH}')?.width")
-            click(page, ".conversation-preview-add-mesh-note")
-            page.wait("document.querySelector('.conversation-preview[data-image-edit]')")
-            pos = point(page, MESH)
-            mouse(page,pos,"mousePressed",True)
-            mouse(page,pos,"mouseReleased")
-            page.wait(f"document.activeElement===document.querySelector('{BOX}')")
-            page.input(BOX,"縁を丸く")
-            click(page,ADD)
+            return mesh(page,language)
         elif scene == "trail":
-            click(page, ".conversation-preview-add-image-note")
+            click(page, PENCIL[IMAGE])
             page.wait(f"document.querySelector('{IMAGE}')?.naturalWidth")
         else:
-            click(page, ".conversation-preview-add-pdf-note")
+            click(page, PENCIL[PDF])
             page.wait(f"document.querySelector('{PDF} img')?.naturalWidth")
-        page.shot().save(dest / (scene+".jpg"), quality=95)
-        if scene!="mesh":
-            shots=review(page,scene,opening)
-            save_clip(shots, dest / (scene+".gif"), (944,680), **LIMITS)
+        return review(page,scene,opening,language)
     except Exception as error:
-        page.shot().save(dest / "check.jpg")
-        raise RuntimeError(f"{scene}: {error}") from error
+        raise RuntimeError(f"{language}/{scene}: {error}") from error
+
+
+CLIPS = {"file-feedback": ("poster","mesh"), "file-feedback-details": ("trail","mesh","poster")}
+
+
+def plan(choice):
+    if choice == "all":
+        return CLIPS
+    return {choice: CLIPS.get(choice, (choice,))}
+
+
+def render(parts, dest, language, clips):
+    for name, scenes in clips.items():
+        film = Shots()
+        for scene in scenes:
+            frames = parts[scene]
+            if name == "file-feedback-details" and scene == "poster":
+                frames = frames[1:]
+            film.extend(frames)
+        # The three-file tour has more full-frame changes than the gallery clip.
+        size = (704, 507) if name == "file-feedback-details" else (880, 634)
+        target = output(dest, name, language)
+        try:
+            save_clip(film, target, size, **LIMITS)
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise

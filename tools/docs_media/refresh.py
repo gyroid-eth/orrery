@@ -190,10 +190,10 @@ def main():
         help="Capture one guide clip in isolation (--group guides)",
     )
     parser.add_argument("--notes-scene", choices=("all", *SCENES), default="all")
-    parser.add_argument("--art", choices=("poster", "trail", "kit", "mesh"))
+    parser.add_argument("--art", choices=("all", "file-feedback", "file-feedback-details", "poster", "trail", "kit", "mesh"))
     args = parser.parse_args()
-    if args.art and (args.group != "notes" or args.language == "en" or args.notes_scene != "all"):
-        parser.error("--art is a Japanese storyboard for --group notes. Omit --notes-scene.")
+    if args.art and (args.group != "notes" or args.notes_scene != "all"):
+        parser.error("--art requires --group notes. Omit --notes-scene.")
     if args.group in {"guides", "hero", "reader", "permissions", "machines", "voice"} and args.guide_board is None:
         parser.error(f"--group {args.group} requires --guide-board")
     if urllib.parse.urlsplit(args.cdp).hostname not in {
@@ -202,12 +202,14 @@ def main():
         "::1",
     }:
         parser.error("--cdp must be a loopback Chrome debugging endpoint")
+    languages = [args.language] if args.language else ["ja", "en"]
     if args.art:
-        from art_scene import shoot
-        for ext in (".gif", ".jpg"):
-            (args.output / (args.art + ext)).unlink(missing_ok=True)
+        from art_scene import plan, render, shoot
+        clips = plan(args.art)
+        for language in languages:
+            for name in clips:
+                output(args.output / "cockpit", name, language).unlink(missing_ok=True)
     elif args.group == "notes":
-        languages = [args.language] if args.language else ["ja", "en"]
         for language in languages:
             output(args.output / "cockpit", "file-notes", language).unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="orrery-docs-media-") as directory:
@@ -225,9 +227,18 @@ def main():
             encoding="utf-8",
         )
         if args.art:
-            with fixtures(root, machines="ja", notes="ja", art=args.art) as (url, _):
-                with camera(args.cdp, (1180, 850)) as page:
-                    shoot(page, args.output, url, args.art)
+            for language in languages:
+                parts = {}
+                for scene in dict.fromkeys(scene for seq in clips.values() for scene in seq):
+                    with fixtures(root, machines=language, notes=language, art=scene) as (url, _):
+                        with camera(args.cdp, (1180, 850)) as page:
+                            print(f"Capturing {language}/{scene}", flush=True)
+                            try:
+                                parts[scene] = shoot(page, url, scene, language)
+                            except Exception:
+                                page.shot().save(args.output / "check.jpg")
+                                raise
+                render(parts, args.output / "cockpit", language, clips)
             return
         if args.group == "notes":
             for language in languages:

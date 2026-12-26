@@ -89,6 +89,12 @@ Click any image to open it full size.
       <strong>10. Switch models &amp; providers mid-conversation</strong> — Keep the context, name, Mail, and folder, and continue with another provider’s model or a local LLM. You see how many messages go along before you send (<a href="docs/en/switch-model.md">guide</a>).
     </td>
   </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <a href="docs/images/guides/file-feedback.en.gif"><img src="docs/images/guides/file-feedback.en.gif" alt="Send three notes on a poster together and see the open PDF update. Mark a 3D telescope part and open the new model from the reply."></a><br>
+      <strong>11. Mark a file to show your agent what you mean</strong> — Ask for a bigger moon, a red tag and a new spot for the meeting point. Send all three notes together and watch the open PDF update. You can also point directly to a part on a 3D model. (Waits shortened.)
+    </td>
+  </tr>
 </table>
 
 ---
@@ -285,6 +291,21 @@ When a usage limit runs out, or another AI suits the next step better, switch wi
 <img src="docs/images/guides/switch-model-phone.en.gif" width="260" alt="In the phone Reader, choose another provider from the model name, check the Next line, and send; the new model’s reply continues below the earlier conversation">
 
 Learn more: [Switch models and providers mid-conversation](docs/en/switch-model.md).
+
+</details>
+
+<details>
+<summary><strong>11. Point to a spot on an image, a 3D model or a PDF</strong></summary>
+
+“Add a bridge here.” “Extend this hood.” When a location is hard to describe, open the file your agent shared in the desktop Reader.
+
+1. Click the pencil and drag a box around part of the image or PDF. On a 3D model, click the surface to place a pin.
+2. Type a comment and click the arrow to add a numbered note to your draft. Mark any other spots, then use the send button in the composer to send all the notes together.
+3. When the agent saves the same PDF again, the changes appear in yellow on the open page. For an image or a 3D model, open the new version attached to the agent’s reply.
+
+![Add a bridge to a map, extend a 3D telescope hood and send three notes on a poster for the same stargazing event](docs/images/guides/file-feedback-details.en.gif)
+
+The demo shortens the waits.
 
 </details>
 

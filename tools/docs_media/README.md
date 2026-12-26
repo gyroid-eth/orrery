@@ -201,3 +201,49 @@ clip that the wait is shortened.
 Review the moment of the change: the earlier table must stay in view, the line between the models
 must name both, Japanese table text must not turn into boxes (Chrome needs a Japanese font), and the first and last close views must differ only in the model. A clip over 3 MB
 gets fewer frames, then fewer colors, then a smaller picture.
+
+## File feedback in Reader
+
+Use the existing loopback Chrome endpoint with WebGL 2 enabled. For an isolated
+headless browser without hardware acceleration, the mesh scene was tested with
+`--disable-gpu --use-angle=swiftshader --enable-unsafe-swiftshader`. Use that
+software renderer only for trusted local fixtures in a disposable profile.
+Chrome needs a Japanese font. The artwork also uses Pillow with
+`meiryob.ttc` and `bahnschrift.ttf` from `/mnt/c/Windows/Fonts` by default.
+Set `MOONRISE_FONTS` to the directory containing those files on other hosts.
+
+Run from the cockpit checkout to capture both clips in both languages.
+
+```sh
+python3 tools/docs_media/refresh.py \
+  --cockpit-source . --cockpit-commit 20540c4f \
+  --telemetry-source ../orrery-telemetry --telemetry-commit 60e6683e \
+  --output /path/to/captures --group notes --art all
+```
+
+Pass `--cdp` for a different local endpoint. Omit the commit flags to use both
+checkout heads. Add `--language ja` or `--language en` for one language.
+Replace `all` with one of the choices below to record a single clip or scene.
+
+| `--art` | Content |
+| --- | --- |
+| `file-feedback` | Gallery row 11, poster PDF then 3D lens hood |
+| `file-feedback-details` | Detail 11, map PNG, hood OBJ, poster PDF |
+| `trail`, `mesh`, `poster`, `kit` | One map, hood, poster or assembly drawing |
+
+The files go under `cockpit/docs/images/guides/` in the output directory.
+English names end in `.en.gif`. A single scene writes its own file, leaving
+the assembled clips alone. A full capture records each scene once per language
+and reuses it in both edits. Change the order or remove a scene in `CLIPS`
+in `art_scene.py`. That module holds the actions and framing. Shared Reader
+controls live in `notes_scene.py`. Change the lines and targets in
+`art_story.py` and the artwork in `moonrise.py`. Areas refer to the drawing's
+900 × 500 layout and scale with the displayed page.
+
+The fixture checks the notes in each submission and serves the next version.
+Reader refreshes the open PDF. For the map and the hood the camera clicks
+the new file in the reply. The pointer is drawn into the capture, and the
+waits are shortened. Before copying the four GIFs into the repository, check
+every frame, including the three numbered notes, the Working indicator, the
+yellow highlights and the newly opened model. Each GIF must stay below
+1.9 MB and 64 million pixels across all frames.
