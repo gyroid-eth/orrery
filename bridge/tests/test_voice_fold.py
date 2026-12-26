@@ -513,3 +513,40 @@ def test_spoken_words_refused_for_a_new_recipient_say_how_to_send(cockpit):
     enter()
     wait("sends.length===3")
     assert js("note()") is None
+
+
+def test_composer_notice_strips_stack_without_overlap_and_buttons_work(cockpit):
+    js, wait, client, _, _ = cockpit
+    js("""(() => {
+      promptUnconfirmedMsg.textContent='Delivery unconfirmed · check terminal';
+      promptVoiceRefusalMsg.textContent='Not sent. The recipient changed from Example to Other. To send to Other, click the text box, then press Enter.';
+      promptSteerFallbackMsg.textContent='Current turn refused this message. Send it as a normal queued message instead.';
+      promptUnconfirmed.hidden=false;
+      promptVoiceRefusal.hidden=false;
+      promptSteerFallback.hidden=false;
+    })()""")
+    for width in (320, 1200):
+        client.call("Emulation.setDeviceMetricsOverride", width=width, height=844, deviceScaleFactor=1, mobile=False)
+        wait(f"innerWidth==={width}")
+        result = js("""(() => {
+          const ids=['promptUnconfirmed','promptVoiceRefusal','promptSteerFallback'];
+          const rects=ids.map(id=>document.getElementById(id).getBoundingClientRect());
+          const overlaps=[];
+          for(let i=0;i<rects.length;i++)for(let j=i+1;j<rects.length;j++){
+            const a=rects[i],b=rects[j];
+            if(a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top)overlaps.push([ids[i],ids[j]]);
+          }
+          const buttons=['promptUnconfirmedAgain','promptUnconfirmedDismiss','promptSteerFallbackSend','promptSteerFallbackDismiss']
+            .map(id=>{
+              const el=document.getElementById(id),r=el.getBoundingClientRect();
+              const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+              return {id,ok:Boolean(hit&&el.contains(hit))};
+            });
+          return {overlaps,buttons};
+        })()""")
+        assert result["overlaps"] == [], (width, result)
+        assert all(item["ok"] for item in result["buttons"]), (width, result)
+    # Single visible strip keeps the exact bottom offset (4px above promptbar).
+    js("promptVoiceRefusal.hidden=true;promptSteerFallback.hidden=true;")
+    gap = js("(()=>{const b=document.querySelector('.promptbar').getBoundingClientRect(),u=promptUnconfirmed.getBoundingClientRect();return Math.round(b.top-u.bottom);})()")
+    assert gap == 4

@@ -1468,6 +1468,11 @@
   .sendguard[hidden]{display:none}
   .sendguard .sg-msg{flex:1;font-size:11.5px;color:var(--ink);line-height:1.45}
   .sendguard .sg-msg code{font-family:var(--mono);color:#ffd0c8}
+  /* ── strips above the composer stack without overlapping each other ── */
+  .prompt-notices{position:absolute;left:18px;right:18px;bottom:calc(100% + 4px);z-index:6;
+    display:flex;flex-direction:column;gap:6px;pointer-events:none}
+  .prompt-notices > :is(.unconfirmed,.steer-fallback){position:relative;left:auto;right:auto;bottom:auto;
+    pointer-events:auto;flex-wrap:wrap}
   /* ── an unacknowledged send: it may already be in the terminal, so the
      identical text cannot leave again without saying so first ── */
   .unconfirmed{position:absolute;left:18px;right:18px;bottom:calc(100% + 4px);z-index:6;
@@ -1478,7 +1483,7 @@
   .unconfirmed[hidden]{display:none}
   .unconfirmed .sg-msg{flex:1;font-size:11.5px;color:var(--ink);line-height:1.45}
   .unconfirmed .modal-btn{display:grid;place-items:center;padding:6px 8px}
-  .unconfirmed .modal-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;
+  .prompt-notices > :is(.unconfirmed,.steer-fallback) .modal-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;
     stroke-linecap:round;stroke-linejoin:round}
   /* ── a refused current-turn send: name the condition and offer the same
      draft as a normal queued message without touching the draft ── */
@@ -2576,6 +2581,7 @@
             <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="sendGuardRaw" type="button">send as typed</button>
             <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="sendGuardCancel" type="button">cancel</button>
           </div>
+          <div class="prompt-notices">
           <!-- The terminal never acknowledged this send, though the paste may
                already be there. Say so instead of leaving the text as if it had
                never left, and never let the same text out twice by accident. -->
@@ -2602,6 +2608,7 @@
                     title="Send this draft as a normal queued message" aria-label="Send as queue">Send as queue</button>
             <button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text modal-btn" id="promptSteerFallbackDismiss" type="button"
                     title="Dismiss" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg></button>
+          </div>
           </div>
         </div>
       </div>

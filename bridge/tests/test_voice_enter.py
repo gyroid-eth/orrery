@@ -170,6 +170,21 @@ def test_an_older_gateway_is_not_asked():
     """)
 
 
+@pytest.mark.parametrize("finish_action", [
+    "end();",
+    "click('Talk');",
+    "click('Close');",
+])
+def test_refusal_strip_clears_when_untranscribed_speech_ends(finish_action):
+    enter("""
+      promptInput.value='';
+      say(10);front='SunnyEuler';enter();
+      assert.equal(get('promptVoiceRefusal').hidden,false);
+      %s
+      assert.equal(get('promptVoiceRefusal').hidden,true);
+    """ % finish_action)
+
+
 def test_a_real_session_reports_the_finish_after_the_text(monkeypatch):
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer

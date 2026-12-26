@@ -784,6 +784,7 @@
     session.unsettled=false;
     session.speechPlace=null;
     session.sounds=0;
+    if(refused)showRefusal(true);
     // Not an answer from before the latest words.
     if(session.back?.asked)session.back.heard=session.back.asked=false;
     const held=takeHeld(session);
@@ -872,6 +873,7 @@
     session.unsettled=false;
     session.speechPlace=null;
     session.sounds=0;
+    if(refused)showRefusal(true);
     const generation=++session.generation;
     // The gateway forgets unfinished speech here.
     if(session.follow)session.follow.hearing=null;
@@ -938,6 +940,7 @@
     const restoreFocus=bar&&dock.contains(document.activeElement);
     dropHeld(session,'Voice closed');
     live=null;
+    if(refused)showRefusal(true);
     hideSounds();
     setMenu(false);
     infoButton.hidden=true;
