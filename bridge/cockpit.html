@@ -4705,25 +4705,35 @@ for(const [id,key,property,defaultSize] of [
 }
 const demoMaskWords=document.getElementById('demoMaskWords');
 const demoMaskLocations=document.getElementById('demoMaskLocations');
-demoMaskLocations.checked=OrreryDemo.storedLocations();
-demoMaskLocations.addEventListener('change',()=>{
-  if(!OrreryDemo.setLocations(demoMaskLocations.checked))demoMaskLocations.checked=OrreryDemo.storedLocations();
-});
-if(demoMaskWords){
-  demoMaskWords.value=OrreryDemo.storedWords().join(', ');
-  demoMaskWords.addEventListener('change',()=>OrreryDemo.setWords(OrreryDemo.parseWords(demoMaskWords.value)));
-}
 const demoModeToggle=document.getElementById('demoModeToggle');
-if(demoModeToggle){
+const demoControls=[demoModeToggle,demoMaskWords,demoMaskLocations];
+function restoreDemoControls(){
   demoModeToggle.checked=OrreryDemo.on;
-  demoModeToggle.addEventListener('change',async ()=>{
-    const on=demoModeToggle.checked;
-    const invoke=typeof appInvoke==='function'?appInvoke():null;
-    if(on&&invoke)try{await invoke('sticker_demo',{demo:stickerMaskBlocked()});}catch{}
-    const ok=await OrreryDemo.reloadFor(on);
-    if(ok===false)await syncStickerDemo(invoke);
-  });
+  demoMaskWords.value=OrreryDemo.storedWords().join(', ');
+  demoMaskLocations.checked=OrreryDemo.storedLocations();
 }
+restoreDemoControls();
+for(const field of demoControls)field.addEventListener('change',async ()=>{
+  if(field.disabled)return;
+  for(const control of demoControls)control.disabled=true;
+  let saved=false;
+  try{
+    if(field===demoMaskWords)saved=await OrreryDemo.setWords(OrreryDemo.parseWords(field.value));
+    else if(field===demoMaskLocations)saved=await OrreryDemo.setLocations(field.checked);
+    else{
+      const invoke=typeof appInvoke==='function'?appInvoke():null;
+      if(field.checked&&invoke)try{await invoke('sticker_demo',{demo:stickerMaskBlocked()});}catch{}
+      saved=await OrreryDemo.reloadFor(field.checked);
+    }
+  }catch{window.showToast?.('Could not save this Demo mode setting.',true);}
+  if(saved&&(field===demoModeToggle||OrreryDemo.on))return; // Reloading.
+  restoreDemoControls();
+  for(const control of demoControls)control.disabled=false;
+  if(!saved){
+    field.focus();
+    if(field===demoModeToggle)void syncStickerDemo();
+  }
+});
 terminalAutoShrinkToggle.addEventListener('change',()=>{
   terminalAutoShrink=terminalAutoShrinkToggle.checked;
   persistTerminalSettings();applyTerminalSettings();

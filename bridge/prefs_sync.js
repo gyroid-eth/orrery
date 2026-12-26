@@ -36,9 +36,10 @@
   try{store=window.localStorage;store.getItem('oc-prefs-probe');}catch(_){return;} /* storage blocked: nothing to sync */
   var rawSet=Storage.prototype.setItem,rawRemove=Storage.prototype.removeItem;
   var UNSENT='oc-prefs-unsent';
+  var DEMO='orrery.demo.shared.v1';
   var rev=null,flushTimer=null,applying=false,inflight=Promise.resolve(null);
   function unsent(){
-    try{var keys=JSON.parse(store.getItem(UNSENT)||'[]');return Array.isArray(keys)?keys.filter(synced):[];}catch(_){return [];}
+    try{var keys=JSON.parse(store.getItem(UNSENT)||'[]');return Array.isArray(keys)?keys.filter(k=>k!==DEMO&&synced(k)):[];}catch(_){return [];}
   }
   function setUnsent(keys){
     try{if(keys.length)rawSet.call(store,UNSENT,JSON.stringify(keys));else rawRemove.call(store,UNSENT);}catch(_){/* storage full */}
@@ -119,7 +120,7 @@
     return inflight;
   }
   function queue(key){
-    if(applying||!synced(key))return;
+    if(applying||key===DEMO||!synced(key))return;
     var keys=unsent();
     if(keys.indexOf(key)<0)setUnsent(keys.concat(key));
     if(flushTimer)clearTimeout(flushTimer);
@@ -212,5 +213,25 @@
   }
   setInterval(poll,POLL_MS);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)poll();});
-  window.OrreryPrefs=Object.freeze({synced:synced,flush:flush,get rev(){return rev;}});
+  // Never replay an old Demo switch on startup or after a failed save.
+  var demoSave=Promise.resolve();
+  function saveDemo(change){
+    demoSave=demoSave.then(async()=>{
+      if(!('on' in change)){
+        const current=await new Promise(done=>request('GET',undefined,false,done));
+        if(!current?.prefs)return false;
+        const raw=current.prefs[DEMO];
+        if(raw===undefined)return true;
+        const state=JSON.parse(raw);
+        if(state?.version!==1||typeof state.on!=='boolean')return false;
+        if(!state.on)return true;
+        change={...state,...change};
+      }
+      const encoded=JSON.stringify(change);
+      const saved=await new Promise(done=>request('PUT',{set:{[DEMO]:encoded}},false,done));
+      return saved?.prefs?.[DEMO]===encoded;
+    }).catch(()=>false);
+    return demoSave;
+  }
+  window.OrreryPrefs=Object.freeze({synced:synced,flush:flush,saveDemo:saveDemo,get rev(){return rev;}});
 })();

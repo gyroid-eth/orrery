@@ -15,7 +15,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import orrery_backend as backend
 
 
-def test_desktop_publishes_active_snapshot_and_explicit_off(tmp_path):
+def test_only_the_switch_changes_shared_demo():
     cdp=os.environ.get('ORRERY_CDP_URL')
     if not cdp:pytest.skip('existing CDP required')
     root=Path(__file__).resolve().parents[1]
@@ -55,23 +55,46 @@ def test_desktop_publishes_active_snapshot_and_explicit_off(tmp_path):
                 time.sleep(.03)
             raise AssertionError((expression,js('document.documentElement.outerHTML')))
         url=f'http://127.0.0.1:{server.server_port}/fixture'
+        client.call('Page.navigate',url=url+'?demo=0')
+        wait("window.OrreryDemo?.on===false")
+        js("localStorage.setItem('orrery.demo-mode.v1','1')")
+        client.call('Page.navigate',url=url)
+        wait("location.search===''&&window.OrreryDemo?.known===true")
+        assert state['puts']==[]
+        assert js("document.querySelector('#probe').textContent")=='Orchid on ********* /Users/****/notes'
+        js("localStorage.removeItem('orrery.demo-mode.v1')")
         client.call('Page.navigate',url=url+'?demo=1&mask=Orchid')
-        wait("window.OrreryDemo?.known===true")
-        shared=json.loads(state['prefs']['orrery.demo.shared.v1'])
-        assert shared==dict(version=1,on=True,words=['Orchid'])
+        wait("location.search==='?demo=1&mask=Orchid'&&window.OrreryDemo?.known===true")
+        assert state['puts']==[]
         assert js("document.querySelector('#probe').textContent")=='****** on ********* /Users/****/notes'
         assert js("document.querySelector('#draft').value")=='Orchid'
-        js('OrreryDemo.reloadFor(false);true')
-        wait("window.OrreryDemo?.on===false&&location.search==='?mask=Orchid'")
-        assert json.loads(state['prefs']['orrery.demo.shared.v1'])==dict(version=1,on=False,words=[])
-        before=len(state['puts'])
-        client.call('Page.reload')
-        wait("window.OrreryDemo?.on===false&&document.readyState==='complete'")
-        assert len(state['puts'])==before  # An ordinary off page cannot clear an active publisher.
+        key='orrery.demo.shared.v1'
+        client.call('Page.navigate',url=url+'?demo=0&mask=Orchid')
+        wait("window.OrreryDemo?.on===false")
+        js("OrreryDemo.setWords(['Daisy'],{reload:false});OrreryDemo.reloadFor(true);true")
+        wait("location.search==='?mask=Orchid'&&window.OrreryDemo?.known===true")
+        assert json.loads(state['prefs'][key])==dict(version=1,on=True,words=['Daisy'])
+        assert len(state['puts'])==1
+        # Even an old unsent OFF must never remove a mask on another screen.
+        js("""localStorage.setItem('oc-prefs-unsent','["orrery.demo.shared.v1"]');
+              localStorage.setItem('orrery.demo.shared.v1',JSON.stringify({version:1,on:false,words:[]}))""")
+        client.call('Page.navigate',url=url+'?demo=0')
+        wait("location.search==='?demo=0'&&window.OrreryDemo?.on===false")
+        js("OrreryPrefs.flush()")
+        assert len(state['puts'])==1
+        client.call('Page.navigate',url=url)
+        wait("location.search===''&&window.OrreryDemo?.known===true")
         state['fail']=True
-        client.call('Page.navigate',url=url+'?demo=1')
-        wait("document.documentElement.dataset.demo==='failed'")
-        assert js("getComputedStyle(document.body).visibility")=='hidden'
+        assert js('OrreryDemo.reloadFor(false)') is False
+        assert js('OrreryDemo.on&&OrreryDemo.stored()')
+        state['fail']=False
+        client.call('Page.navigate',url=url+'?again')
+        wait("location.search==='?again'&&window.OrreryDemo?.known===true")
+        js("OrreryPrefs.flush()")
+        assert len(state['puts'])==2 and json.loads(state['prefs'][key])['on']
+        js('OrreryDemo.reloadFor(false);true')
+        wait("window.OrreryDemo?.on===false")
+        assert json.loads(state['prefs'][key])==dict(version=1,on=False,words=[])
     finally:
         if client:client.socket.close()
         if tab:urllib.request.urlopen(cdp+'/json/close/'+tab['id']).close()
