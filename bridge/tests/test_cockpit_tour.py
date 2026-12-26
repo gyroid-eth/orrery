@@ -19,7 +19,7 @@ NODE = shutil.which('node')
 def node(script):
     if not NODE:
         pytest.skip('node not installed')
-    result = subprocess.run([NODE, '-e', script], text=True, capture_output=True, timeout=20)
+    result = subprocess.run([NODE, '-'], input=script, text=True, capture_output=True, timeout=20)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
@@ -314,7 +314,7 @@ def prompt(connected=True, pane=True, text='Hello', guarded=False, restarting=Fa
                 "const promptSteerFallbackSend=noticeEl(),promptSteerFallbackDismiss=noticeEl();"
                 "function composerVocabulary(){return {program:'claude'};}"
                 # Only the tour step counts here; the receipt events are for the Reader.
-                "const document={getElementById:()=>({}),addEventListener(){},"
+                "const document={getElementById:()=>({getClientRects:()=>[]}),addEventListener(){},"
                 "dispatchEvent:e=>{if(e.type==='oc:tour-action')events.push(e.detail.id);}};"
                 "class CustomEvent{constructor(type,v){this.type=type;this.detail=v.detail;}}"
                 "function send(p){if(socket.readyState!==WebSocket.OPEN)return false;packet=p;return true;}"
