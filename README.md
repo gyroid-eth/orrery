@@ -65,7 +65,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
       <strong>5. 画面操作・ブラウザー・effort 切替</strong> — 5 ハーネスすべてで権限や思考の深さを会話の途中から変更。
     </td>
     <td width="50%" valign="top">
-      <div align="center"><a href="docs/images/guides/mobile.gif"><img src="docs/images/guides/mobile.gif" alt="スマホでエージェントの会話を開き、付箋の選択肢を 1 回押して返し、作業中のエージェントに Current turn で指示を足す（待つ時間は縮めています）" width="220"></a></div>
+      <div align="center"><a href="docs/images/guides/mobile.gif"><img src="docs/images/guides/mobile.gif" alt="スマホのホームから活動履歴を開いて戻り、エージェントの会話を開き、付箋の選択肢を 1 回押して返し、作業中のエージェントに Current turn で指示を足す（待つ時間は縮めています）" width="220"></a></div>
       <strong>6. スマホから指揮 &amp; 割り込み（Steer）</strong> — 外出先から Tailscale 経由で確認・承認・途中からの軌道修正。付箋への返事やモデルの切り替えもでき、ブラウザーでも <a href="docs/android.md">Android アプリ</a>でも使えます。
     </td>
   </tr>

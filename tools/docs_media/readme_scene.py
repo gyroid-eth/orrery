@@ -47,22 +47,59 @@ def open_phone(page, url, script=""):
     page.js("document.fonts.ready")
 
 
+def slide_activity(film, view):
+    """Drag the real phone divider and wait through its snap animation."""
+    handle = "#mobile-main .workspace-home-divider"
+    film.until(f"document.querySelector('{handle}')?.offsetHeight")
+    x,y = film.point(handle)
+    top = film.js("document.querySelector('#mobile-main').getBoundingClientRect().top")
+    distance = (top-y if view=="activity" else PHONE[1]-y)*.60
+    # Paint the touch marker with the moving grip. Screencast timestamps can
+    # otherwise put a separately drawn finger one frame behind the sheet.
+    film.call("Input.dispatchTouchEvent",type="touchStart",touchPoints=[dict(x=x,y=y,id=1)])
+    film.js(f"""(()=>{{
+        const grip=document.querySelector('{handle}'), mark=document.createElement('span');
+        grip.style.zIndex='1';
+        mark.id='docs-finger';
+        mark.style.cssText='position:absolute;pointer-events:none;left:50%;top:50%;transform:translate(-50%,-50%);'+
+            'width:38px;height:38px;border-radius:50%;background:#f2b65a5a;border:3px solid #f2b65af0';
+        grip.append(mark);
+    }})()""")
+    film.drain(.14)
+    for i in range(1,9):
+        film.call("Input.dispatchTouchEvent",type="touchMove",
+                  touchPoints=[dict(x=x,y=y+distance*i/8,id=1)])
+        film.drain(.065)
+    film.js("""(()=>{
+        const mark=document.querySelector('#docs-finger');
+        mark.parentElement.style.removeProperty('z-index');
+        mark.remove();
+    })()""")
+    film.call("Input.dispatchTouchEvent",type="touchEnd",touchPoints=[])
+    film.until(f"document.querySelector('#mobile-main[data-mobile-view={view}]:not(.view-sliding)')")
+
+
 def save_phone_story(cdp, destination, urls, language):
     """Answer a sticker with one tap, read on, and steer the agent while it works."""
     story = STORIES[language]["phone"]
     with camera(cdp, PHONE, phone=True) as page:
         open_phone(page, urls[1])
         page.wait("document.querySelector('.sticker-pill')?.offsetWidth")
-        time.sleep(2)
+        page.wait("document.querySelector('#attention [data-terminal-name=AmberCurie]')?.offsetWidth")
         film = Finger(page)
         film.start("png")
         film.drain(.4)
         film.look((0, 0, PHONE[0]))
-        film.drain(1.1)
+        film.drain(.85)
+        slide_activity(film, "activity")
+        film.until("document.querySelector('.activity-mail')?.offsetHeight")
+        film.drain(.95)
+        slide_activity(film, "graph")
+        film.drain(.35)
         film.tap("#attention [data-terminal-name=AmberCurie]")
         film.leave_out(lambda: film.until(f"document.querySelector('#conversation')?.textContent.includes({json.dumps(story['history'][-1][1])})"
                                           "&&document.querySelector('.reader-composer')"))
-        film.drain(.9)
+        film.drain(.55)
         film.tap(".sticker-pill [title='Open stickers']")
         film.until("document.querySelector('.sticker-deck').open&&document.querySelector('.sticker-choice')")
         film.drain(1.3)
@@ -77,8 +114,13 @@ def save_phone_story(cdp, destination, urls, language):
         film.until("document.querySelector('.terminal-options-toggle')?.hidden===false&&!document.querySelector('#terminal-review').disabled")
         film.drain(.3)
         film.tap(".terminal-options-toggle")
-        film.drain(.5)
-        film.tap("#terminal-send-menu button:nth-child(2)")
+        steer = "#terminal-send-menu button[aria-describedby=terminal-steer-reason]"
+        film.until(f"document.querySelector('{steer}:enabled')?.offsetWidth")
+        width = PHONE[0]-film.js("document.querySelector('#terminal-text').getBoundingClientRect().left")*.85
+        film.look((PHONE[0]-width, PHONE[1]*(1-width/PHONE[0]), width),ease=.32)
+        film.drain(.65)
+        film.look((0,0,PHONE[0]),ease=.28)
+        film.tap(steer)
         film.until("document.querySelector('.terminal-confirm')")
         film.drain(.8)
         film.tap(".terminal-confirm")
@@ -86,7 +128,6 @@ def save_phone_story(cdp, destination, urls, language):
         film.drain(1)
         film.js("OrreryMobileConversation.refresh()")
         film.drain(.5)
-        film.leave_out(lambda: time.sleep(.3))
         film.js("OrreryMobileConversation.refresh()")
         says(film, "#conversation *", story["steered"][:8])
         film.drain(2.4)

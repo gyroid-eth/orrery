@@ -65,7 +65,7 @@ Click any image to open it full size.
       <strong>5. Mid-turn screen, browser &amp; effort</strong> — Adjust Computer use, Browser mode, and reasoning effort mid-conversation on any harness.
     </td>
     <td width="50%" valign="top">
-      <div align="center"><a href="docs/images/guides/mobile.en.gif"><img src="docs/images/guides/mobile.en.gif" alt="Open an agent’s conversation on a phone, answer its sticker with one tap on a choice, and add an instruction to the turn in progress (waits are shortened)" width="220"></a></div>
+      <div align="center"><a href="docs/images/guides/mobile.en.gif"><img src="docs/images/guides/mobile.en.gif" alt="On a phone, swipe up from Home to view activity and swipe back down. Open an agent’s conversation, answer its sticker with one tap, and add an instruction to the turn in progress (waits are shortened)" width="220"></a></div>
       <strong>6. Phone control &amp; mid-turn Steer</strong> — Monitor, approve, and steer active agents over Tailscale from your phone or tablet. Answer stickers and switch models too, in any browser or the <a href="docs/en/android.md">Android app</a>.
     </td>
   </tr>
