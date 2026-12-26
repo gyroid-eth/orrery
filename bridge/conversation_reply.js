@@ -343,6 +343,7 @@
       const id=key;
       const added=reader.add({...value,isCurrent:()=>identity()===id},beforeFocus,options);
       if(added&&collapsed)toggle();
+      if(added&&value.documentToken?.cells)card.querySelector('[data-cell-note="'+(reader.notes.length-1)+'"]')?.focus();
       return added;
     }};
   }
@@ -491,6 +492,7 @@
           comment.addEventListener('input',comment.onfocus);
           row.replaceChildren(chip,comment,close,fileList);
           if(/\.xlsx$/i.test(note.path)&&note.heading){
+            comment.dataset.cellNote=index;
             const cell=document.createElement('strong');cell.textContent=note.heading;
             cell.style.cssText='grid-column:1/-1;overflow-wrap:anywhere';row.prepend(cell);
           }

@@ -30,7 +30,9 @@ def staged_sheet(cockpit):
         x,y=js(f"(()=>{{const r=document.querySelectorAll('.workbook td')[{index}].getBoundingClientRect();return [r.x+10,r.y+10]}})()")
         client.call('Input.dispatchMouseEvent',type=action,x=x,y=y,button='left',clickCount=1)
     wait("document.querySelector('.workbook aside').textContent.includes('A1:B2')")
-    js("document.querySelector('.conversation-preview-edit-markdown').click()")
+    js.press('.conversation-preview-edit-markdown')
+    client.call('Input.insertText', text='Change A1 to 45')
+    assert js("document.querySelector('.pin-line textarea').value==='Change A1 to 45'")
     assert js("!!document.querySelector('.workbook [data-pin]')")
     assert js("document.querySelector('.pin-card .pin-line').innerText.includes('Sales!Final!A1:B2')")
     return js, wait
@@ -39,9 +41,7 @@ def staged_sheet(cockpit):
 def test_send_keeps_sheet_and_highlights_update(staged_sheet):
     js, wait = staged_sheet
     js("""window.tableView=document.querySelector('.workbook');
-      book.pending=false;book.sheets[0].rows[1][1][0]='4';
-      const note=document.querySelector('.pin-line textarea');
-      note.value='Change A1 to 45';note.dispatchEvent(new Event('input',{bubbles:true}))""")
+      book.pending=false;book.sheets[0].rows[1][1][0]='4';""")
     wait("document.querySelectorAll('.workbook td')[3].textContent==='4' && !promptSendBtn.disabled")
     js.press()
     wait("!promptBusy && !pinDeck.reader.hasReference && packets.some(p=>p.type==='submit-prompt')")
