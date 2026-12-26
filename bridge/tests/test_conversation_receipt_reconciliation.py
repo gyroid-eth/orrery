@@ -357,6 +357,7 @@ assert.equal(pendingEl.children.length, 0);
     "reopen", "image-only", "reopen-old", "reopen-seen", "stale-read",
     "cancel-before-ack", "broadcast-at-ack", "reversed", "other-pane", "pane-changed", "gap",
     "three", "three-early", "missing-path", "wrong-kind", "no-queue",
+    "duplicate-first", "duplicate-last",
     "codex", "claude", "dsh", "hermes",
 ])
 def test_antigravity_combined_image_receipts(case):
@@ -395,6 +396,7 @@ def test_antigravity_combined_image_receipts(case):
     await loadPage('newer');
   }
   advance(20);
+  if (scenario === 'duplicate-first') { submit('prior', first, false); advance(100); }
   if (scenario !== 'suffix-only') submit('a', first, false);
   if (three) { advance(100); submit('middle', second, false); }
   if (scenario === 'gap') {
@@ -415,12 +417,17 @@ def test_antigravity_combined_image_receipts(case):
     advance(100); submit('c', first, false);
     advance(100); submit('d', followup, true);
   }
+  if (scenario === 'duplicate-last') {
+    advance(100); submit('c', second, false);
+    advance(100); submit('d', second, false);
+  }
   if (scenario === 'pane-changed') target.terminalPaneId = '%6';
   const waiting = ids();
   advance(scenario === 'quick' ? 300 : 28000);
   const record = {...entry, ts: new Date(Date.now()).toISOString()};
   if (scenario === 'first-stamp') record.ts = new Date(start + 50).toISOString();
   if (scenario === 'reopen-old') record.ts = new Date(start + 10).toISOString();
+  if (scenario === 'duplicate-last') record.text += '\n' + second;
   if (scenario === 'other-image') record.text = text.replace(file, other);
   if (scenario === 'partial') record.text = 'Extra words\n' + text;
   if (scenario === 'reversed') record.text = followup + '\n' + first;

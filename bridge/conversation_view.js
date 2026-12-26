@@ -998,6 +998,11 @@ function placeCrops(box,tiles){
           remaining=remaining.slice(raw.length+1);
         }
       }
+      // A skipped duplicate outside the run could have supplied the same line.
+      if(match){
+        const bodies=new Set(match.map(item=>lineText(item.raw)));
+        if(rows.some(item=>!match.includes(item)&&!item.recorded&&!item.withdrawn&&item.raw&&bodies.has(lineText(item.raw))))return null;
+      }
       return match;
     }
     function sameReference(sent,record){
