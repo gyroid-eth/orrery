@@ -172,15 +172,49 @@
       if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;read()});}
     }
     for(const event of ['keyup','transitionend','animationend'])addEventListener(event,schedule,true);
-    function select(e){
-      if(!e.isTrusted||!noting)return;
-      const s=getSelection(),area=s.isCollapsed;
-      if(area&&e.type!=='pointerup')return;
+    // A native long press may cancel pointerup. Finish only a stationary single touch.
+    let tap;
+    addEventListener('touchstart',e=>{
+      tap=e.isTrusted&&noting&&e.touches.length===1?e.touches[0]:null;
+    },{capture:true,passive:true});
+    addEventListener('touchmove',e=>{
+      const t=e.touches[0];
+      if(tap&&Math.hypot(t.clientX-tap.clientX,t.clientY-tap.clientY)>8)tap=null;
+    },{capture:true,passive:true});
+    for(const name of ['scroll','touchcancel'])addEventListener(name,()=>{tap=null},true);
+    for(const name of ['contextmenu','selectstart'])addEventListener(name,e=>{
+      if(tap&&noting)e.preventDefault();
+    },true);
+    addEventListener('touchend',e=>{
+      const t=tap;tap=null;
+      if(t&&e.isTrusted&&noting&&t.identifier===e.changedTouches[0].identifier){
+        if(e.cancelable)e.preventDefault();
+        select(e,t);
+      }
+    },{capture:true,passive:false});
+    function select(e,point=e){
+      if(!e.isTrusted||!noting||e.pointerType==='touch')return;
+      const s=getSelection(),touch=e.type==='touchend';
+      if(touch)s.removeAllRanges();
+      let area=s.isCollapsed,line;
+      if(area&&!touch&&e.type!=='pointerup')return;
       if(area){
-        const caret=document.caretRangeFromPoint?.(e.clientX,e.clientY);
+        const {clientX:x,clientY:y}=point;
+        const caret=document.caretRangeFromPoint?.(x,y);
         if(caret?.startContainer.nodeType===3){
           const ink=document.createRange();ink.selectNodeContents(caret.startContainer);
-          if([...ink.getClientRects()].some(r=>e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom))return;
+          line=[...ink.getClientRects()].find(r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom);
+          if(line){
+            if(!touch)return;
+            const node=caret.startContainer;
+            if(node.length>512){
+              const start=Math.max(0,Math.min(node.length-512,caret.startOffset-256));
+              // Don't split a surrogate pair at either end of a long quote.
+              ink.setStart(node,start+Number(/[\uDC00-\uDFFF]/.test(node.data[start])));
+              ink.setEnd(node,start+512-Number(/[\uD800-\uDBFF]/.test(node.data[start+511])));
+            }
+            s.addRange(ink);area=s.isCollapsed;
+          }
         }
       }
       const range=area?null:s.getRangeAt(0),el=area?e.target:range.startContainer;
@@ -190,7 +224,7 @@
           if(range.endOffset>start&&range.endOffset<end)range.setEnd(el,end);
         }
       }
-      const r=area?new DOMRect(e.clientX,e.clientY,1,1):range.getBoundingClientRect();
+      const r=area?new DOMRect(point.clientX,point.clientY,1,1):line||range.getBoundingClientRect();
       if(!area&&!visible(el.nodeType===1?el:el.parentElement))return;
       // A double click on the trailing half of a large glyph can select the next word.
       const gap=Math.max(12,Math.min(96,r.height*.6));
