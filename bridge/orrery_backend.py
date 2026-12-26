@@ -7825,7 +7825,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     from mobile_session import MobileSessions
     import mobile_access
     import protected_folders
-    from session_actions import ACTIONS_KEY, SessionActions, dashboard_request, desktop_action, desktop_exit, mail_instance_key
+    from session_actions import ACTIONS_KEY, SessionActions, dashboard_request, desktop_action, desktop_exit, mail_instance_key, same
     async def mobile_bridge(name):
         # Only a bridge already managed by the PC. No agent/session creation,
         # active-pane/name fallback or second transport for mobile operations.
@@ -7915,7 +7915,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
             row=await asyncio.wait_for(conversation_bound_row(request,choice['name']),3)
             # The binding route names no Mail agent. The coordinator checks this one against the live
             # roster before and after this read, so refuse here only a row that names another.
-            if choice['ref'] and any(k in row and row[k]!=v for k,v in choice['ref'].items()):return None
+            if choice['ref'] and not same(row, choice['ref'], row.keys() & choice['ref'].keys()):return None
             with open_reader(row) as reader:
                 root=workspace(reader,allow_home=True)
                 if root is None:return None

@@ -1062,6 +1062,39 @@ def test_real_create_app_routes_existing_manager_only_without_starting_recorders
 
 
 
+def test_mobile_attachment_matches_compact_ref_to_roster(tmp_path, monkeypatch):
+    import mobile_input
+    import orrery_backend as ob
+
+    class Boundary:
+        shared = transport = None
+        home = tmp_path
+
+    row = dict(mail_instance_id="01234567-89ab-cdef-0123-456789abcdef", mail_agent_id=17)
+    ref = dict(row, mail_instance_id=row["mail_instance_id"].replace("-", ""))
+    reader = SimpleNamespace(provider="claude", cwd=str(tmp_path), assert_identity=lambda: None)
+    async def bound(*args):
+        return row
+    async def command(*args, **kwargs):
+        return SimpleNamespace(ok=True, overflow=False, lines=[str(tmp_path)])
+
+    monkeypatch.setattr(ob, "LegacyTargetBoundary", Boundary)
+    monkeypatch.setattr(ob, "conversation_bound_row", bound)
+    monkeypatch.setattr(ob, "open_reader", lambda _: contextlib.nullcontext(reader))
+    captured = []
+    monkeypatch.setattr(mobile_input, "install_routes", lambda app, c: captured.append(c) or c)
+    async def run():
+        ob.create_app(Boundary(), mobile_input_enabled=True)
+        choice = dict(name="FixtureAgent", pane_id="%3", bridge=SimpleNamespace(send_command=command), ref=ref)
+        workspace = captured[0].image_workspace
+        assert await workspace(choice) == tmp_path
+        assert await workspace(dict(choice, ref=dict(ref, mail_agent_id=18))) is None
+        assert await workspace(dict(choice, ref=dict(ref, mail_instance_id="f"*32))) is None
+        row.clear()
+        assert await workspace(choice) == tmp_path
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize('expanded', [False, True])
 @pytest.mark.parametrize('kind', ['japanese', 'quotes'])
 def test_http_preview_negotiates_capacity_and_stays_within_json_budget(tmp_path, expanded, kind):
