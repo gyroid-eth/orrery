@@ -457,7 +457,7 @@ def test_antigravity_combined_image_receipts(case):
   }
   advance(61000);
   await loadPage('newer');
-  const expected = three || ['quick', 'queued', 'no-preview', 'first-stamp', 'record-first', 'reopen', 'image-only'].includes(scenario) ? [] :
+  const expected = three || ['quick', 'queued', 'no-queue', 'no-preview', 'first-stamp', 'record-first', 'reopen', 'image-only'].includes(scenario) ? [] :
     scenario === 'repeat' ? ['third'] : scenario === 'cancel-before-ack' ? ['a', 'retry'] :
     scenario === 'broadcast-at-ack' ? ['a', 'b'] : waiting;
   assert.deepEqual(ids(), expected, JSON.stringify(Array.from(pendingEl.children,

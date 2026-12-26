@@ -132,7 +132,7 @@ def test_messages_queued_in_one_turn_share_the_record_antigravity_joins_them_in(
     assert js("reader.querySelectorAll('.conversation-submission').length")==0
 
 
-@pytest.mark.parametrize('case', ['queued', 'first-stamp', 'record-first', 'reopen', 'image-only', 'two-images'])
+@pytest.mark.parametrize('case', ['queued', 'no-queue', 'first-stamp', 'record-first', 'reopen', 'image-only', 'two-images'])
 def test_antigravity_combined_image_shows_one_record_after_reply(cockpit, tmp_path, case):
     import base64
     from mobile_image import save_image
@@ -150,7 +150,7 @@ def test_antigravity_combined_image_shows_one_record_after_reply(cockpit, tmp_pa
     second = caption + '\n\n' + relative if caption else relative
     js("""conversationView.close();
       Object.assign(currentAgents[0],{program:'agy',provider:'antigravity',running:true,
-        act_state:'work',history_session_id:""" + json.dumps(SID) + """});
+        act_state:""" + json.dumps('wait' if case == 'no-queue' else 'work') + """,history_session_id:""" + json.dumps(SID) + """});
       conversationView.open();
       const base=fetch,paths=""" + json.dumps(paths) + """;
       window.fetch=(url,options)=>String(url).includes('/telemetry/prompt-attachment')
@@ -174,7 +174,7 @@ def test_antigravity_combined_image_shows_one_record_after_reply(cockpit, tmp_pa
     wait('!!window.acceptImage&&promptBusy' if case == 'record-first' else 'receipts.length===2&&!promptBusy')
     sent = ("packets.filter(p=>p.type==='submit-prompt'&&p.mode!=='queue-status')"
             ".map(p=>[p.session,p.paneId,p.data,p.mode||null])")
-    expected = [['ReviewFixture', '%901', first, 'queue'],
+    expected = [['ReviewFixture', '%901', first, None if case == 'no-queue' else 'queue'],
                 ['ReviewFixture', '%901', second, None if caption else 'queue']]
     assert js(sent) == expected
     assert js("reader.querySelectorAll('.conversation-submission').length") == 2
@@ -214,7 +214,7 @@ def test_antigravity_combined_image_shows_one_record_after_reply(cockpit, tmp_pa
         assert js("receipts.length===1&&reader.querySelectorAll('.conversation-submission').length===2")
         js('acceptImage()')
         wait('receipts.length===2&&!promptBusy')
-    assert js('receipts.map(r=>Boolean(r.queueAction||r.queueHint))') == [True, not caption]
+    assert js('receipts.map(r=>Boolean(r.queueAction||r.queueHint))') == [case != 'no-queue', not caption]
     assert js('receipts.map(r=>r.text)') == [first, second]
     assert js(sent) == expected
     for event in (record, reply):

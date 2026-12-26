@@ -975,7 +975,7 @@ function placeCrops(box,tiles){
       const rows=[...submissions,...sending.values()].sort((a,b)=>a.order-b.order),text=lineText(event.text);
       let match=null;
       for(const [i,first] of rows.entries()){
-        if(!eligible.includes(first)||!waitsInQueue(first)||!receiptBody(first))continue;
+        if(!eligible.includes(first)||!receiptBody(first))continue;
         let remaining=text,images=false;
         for(let j=i;j<rows.length;j++){
           const item=rows[j],files=item.attachments||[];
@@ -988,7 +988,7 @@ function placeCrops(box,tiles){
             if(paths.length!==files.length||files.some(file=>file.kind!=='image')
                 ||paths.some(path=>!/^\.\/\.orrery-input-images\/[a-f0-9]{32}\.(?:png|jpg)$/u.test(path)))break;
             images=true;
-          }else if(!waitsInQueue(item))break;
+          }
           if(remaining===raw&&images){
             if(match)return null;
             match=rows.slice(i,j+1);
