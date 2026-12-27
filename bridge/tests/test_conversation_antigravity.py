@@ -10,7 +10,7 @@ from PIL import Image
 
 import conversation_history as history
 from conversation_preview import PreviewUnavailable, ReferenceStore
-from conversation_readers import agy_tool
+from conversation_readers import MAX_BLOCKS, agy_tool
 
 
 SID = "12345678-1234-4321-8421-123456789abc"
@@ -252,6 +252,85 @@ def test_uses_existing_cursor_pages_and_keeps_content_boundaries(log):
     assert events[1]["step"]["detail"] == "notes.md"
     assert "HIDDEN" not in json.dumps(events)
     assert len({e["id"] for e in events}) == len(events)
+
+
+@pytest.mark.parametrize("body,reply", [
+    pytest.param("Blue ⏎ Green", "", id="notice"),
+    pytest.param("Blue ⏎ Green", "Count the tiles.", id="one-prompt"),
+    pytest.param("Blue ⏎ Green", "Count the tiles.\nList the colors.", id="two-prompts"),
+    pytest.param("Blue\n<truncated 178 bytes>\nGreen", "", id="shortened-notice"),
+])
+def test_mail_and_queued_prompts_keep_separate_blocks(log, body, reply):
+    path, row = log
+    notice = ("ORRERY Mail notification: message #42 from Fixture [normal]: Palette. "
+              "Body (complete; no inbox fetch needed): " + body)
+    request = notice + ("\n" + reply if reply else "")
+    path.write_bytes(line(step(8, "USER_INPUT", "USER_EXPLICIT",
+                               f"<USER_REQUEST>\n{request}\n</USER_REQUEST>",
+                               truncated_fields=["content"] if "<truncated " in body else [])))
+    events = page(row)["events"]
+    expected = [("mail", "Palette")] + ([("text", reply)] if reply else [])
+    assert [(event["kind"], event["text"]) for event in events] == expected
+    assert events[0]["mail"][0]["body"] == body
+    assert all(event["role"] == "user" and event["step_index"] == 8 for event in events)
+    if reply:
+        assert "mail" not in events[1] and events[0]["id"] != events[1]["id"]
+        assert page(row, after=events[0]["cursor_after"], limit=1)["events"] == events[1:]
+
+
+@pytest.mark.parametrize("blocks", [
+    pytest.param([1, "Count the tiles."], id="notice-prompt"),
+    pytest.param([1, "Count the tiles.\nList the colors.", 2, "Next row.", 3], id="interleaved"),
+    pytest.param([1, 2, "Count the tiles."], id="two-notices-prompt"),
+    pytest.param([2, "Count the tiles."], id="shortened-notice-prompt"),
+    pytest.param(["Count the tiles.", 1], id="prompt-notice"),
+    pytest.param([1, 2, 3], id="three-notices"),
+    pytest.param(["First line.\n\n  Indented line.\nLast line."], id="ordinary-multiline"),
+    pytest.param(["Quote: ORRERY Mail notification: message #7 from Fixture [normal]: Palette. "
+                  "Body (complete; no inbox fetch needed): Blue"], id="inline-quote"),
+    pytest.param(["First line.\nORRERY Mail notification: message #7 from Fixture [normal]: "
+                  "Incomplete header\nLast line."], id="not-a-notice"),
+])
+def test_interleaved_mail_and_prompts_keep_their_order_and_cursors(log, blocks):
+    path, row = log
+    bodies = {1: "Blue ⏎ Green", 2: "Yellow\n<truncated 82 bytes>\nOrange", 3: "Red"}
+    pieces, expected = [], []
+    for block in blocks:
+        if isinstance(block, int):
+            pieces.append(f"ORRERY Mail notification: message #{block} from Fixture [normal]: Palette {block}. "
+                          f"Body (complete; no inbox fetch needed): {bodies[block]}")
+            expected.append(("mail", f"Palette {block}"))
+        else:
+            pieces.append(block)
+            expected.append(("text", block))
+    request = "\n".join(pieces)
+    record = line(step(8, "USER_INPUT", "USER_EXPLICIT", f"<USER_REQUEST>\n{request}\n</USER_REQUEST>"))
+    path.write_bytes(record)
+    events = page(row)["events"]
+    assert [(event["kind"], event["text"]) for event in events] == expected
+    assert len({event["id"] for event in events}) == len(blocks)
+    for index, (block, event) in enumerate(zip(blocks, events)):
+        assert event["step_index"] == 8 and event["ts"] == STAMP
+        if isinstance(block, int):
+            mail, = event["mail"]
+            assert (mail["message_id"], mail["body"]) == (block, bodies[block])
+        else:
+            assert "mail" not in event
+        assert page(row, after=event["cursor_after"], limit=1)["events"] == events[index + 1:index + 2]
+    assert page(row)["events"] == events
+    assert path.read_bytes() == record
+
+
+def test_an_oversized_mail_batch_keeps_the_last_prompt_in_a_readable_block(log):
+    path, row = log
+    notice = "ORRERY Mail notification: message #42 from Fixture [normal]: Palette. Please call fetch_inbox to read it."
+    request = (notice + "\n") * MAX_BLOCKS + "Count the tiles."
+    path.write_bytes(line(step(8, "USER_INPUT", "USER_EXPLICIT", f"<USER_REQUEST>\n{request}\n</USER_REQUEST>")))
+    events = page(row, limit=MAX_BLOCKS)["events"]
+    assert len(events) == MAX_BLOCKS
+    assert all(event["kind"] == "mail" for event in events[:-1])
+    assert events[-1]["kind"] == "text" and events[-1]["text"] == notice + "\nCount the tiles."
+    assert page(row, after=events[-2]["cursor_after"], limit=1)["events"] == events[-1:]
 
 
 def test_after_cursor_waits_for_a_complete_append_and_includes_native_truncation(log):
