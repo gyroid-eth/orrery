@@ -394,9 +394,12 @@ public class Main extends Activity {
     /** Tailscale was turned on or off. A computer that was out of reach only for that is tried again. */
     private void network() {
         if (setup == null) return;
-        boolean was = setup.reachable, now = "on".equals(Setup.tailscale(this));
+        boolean was = setup.reachable;
         setup.draw();
-        if (!was && now && setup.step().equals("failed") && !setup.why().equals("crash")) open(null);
+        if (!was && setup.reachable && Computers.retry(setup.step(), setup.why())) {
+            if (setup.step().equals("offline")) change(origin);
+            else open(null);
+        }
     }
 
     /** Once a day, and never during a conversation: is the address for notifications good, and is there a new version? */

@@ -56,8 +56,8 @@ function computers(s){
  document.documentElement.classList.toggle('light',a.theme?a.theme==='light':matchMedia('(prefers-color-scheme:light)').matches);
  document.body.classList.toggle('overlay',s.step==='list');
  if(list)main.setAttribute('aria-label','Switch computer');else main.removeAttribute('aria-label');
- main.style.setProperty('--right',(a.right||.37)*100+'vw');
- main.style.setProperty('--top',(a.top||.07)*100+'vh');
+ main.style.setProperty('--right',(a.right??.37)*100+'vw');
+ main.style.setProperty('--top',(a.top??.07)*100+'vh');
  tools.hidden=true;tools.replaceChildren();
  main.classList.toggle('choices',!!show);main.classList.toggle('list',list);
  if(!show)return;

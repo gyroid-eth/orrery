@@ -122,7 +122,13 @@ class Setup extends WebView {
     }
 
     private JSONObject anchor;
-    void anchor(JSONObject position) { anchor = position; }
+    void anchor(JSONObject position) {
+        try {
+            anchor = new JSONObject().put("right", Computers.fraction(position.opt("right")))
+                    .put("top", Computers.fraction(position.opt("top")))
+                    .put("theme", Computers.theme(position.opt("theme")));
+        } catch (JSONException ignored) { anchor = null; }
+    }
 
     private String current;
     private void check(String target) {
