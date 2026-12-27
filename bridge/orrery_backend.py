@@ -3454,9 +3454,10 @@ async def conversation_full_read(request, name, query, cursor, limit, polls, sta
         if store is not None:
             candidates=[event for event in result['events'] if event['kind'] in {'tool','tool_result','mail'} or
                         event['kind']=='text' and (event['role']=='user' or may_have_image_targets(event['text']))]
-            if candidates:
-                await asyncio.to_thread(store.decorate_all,row,reader,candidates,
-                                        local_recorded_pdf=local_recorded_pdf_request(request))
+            local=local_recorded_pdf_request(request)
+            if candidates or local:
+                scope=await asyncio.to_thread(store.decorate_all,row,reader,candidates,local_recorded_pdf=local)
+                if scope:result['file_pin_scope']=scope
         checked=polls.clock() if polls is not None else 0.0
         try:
             current=await bound_row(asyncio.get_running_loop().time())
@@ -8327,6 +8328,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "cockpit_full_tour.js", "telemetry_light.js", "prompt_spring.js", "exit_dust.js", "prompt_composer.js", "model_switch.js", "prompt_recipients.js", "prompt_attachments.js",
     "tooltip.js", "vault_notes.js",
     "conversation_source.js", "conversation_view.js", "conversation_view.css", "conversation_preview.js", "conversation_reply.js",
+    "conversation_file_pin.js",
     "conversation_mesh.js", "conversation_mesh_worker.js",
     "conversation_motion.js", "conversation_comment_tools.js", "conversation_pdf_region.js", "conversation_image_region.js", "conversation_video_region.js", "conversation_pdf_speech.js", "conversation_quote_box.js",
     "conversation_document_changes.js", "conversation_workbook.js", "conversation_pdfjs.mjs", "conversation_html.js",

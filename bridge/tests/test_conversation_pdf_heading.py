@@ -20,10 +20,14 @@ CHIP = "document.querySelector('.conversation-files .conversation-file')"
 ACTIONS = ['Reply with reference', 'Full screen PDF', 'Add notes', 'Reveal in file manager', 'Read aloud']
 
 
-def open_heading(pdf_edit, width):
+def open_heading(pdf_edit, width, *, pinnable=False, voice=True):
     js, wait, client, _, _ = pdf_edit
     client.call('Emulation.setDeviceMetricsOverride', width=width, height=900, deviceScaleFactor=1, mobile=False)
-    js(BOUND)
+    if not voice:
+        js('window.OrreryPdfSpeech=null')
+    js(BOUND.replace("after:'end',", "after:'2'.repeat(24)+':9',file_pin_scope:'d'.repeat(64),")
+       .replace("id:'pdf',", "id:'7',").replace('pdf_location:', "file_pin_key:'c'.repeat(64),pdf_location:")
+       if pinnable else BOUND)
     wait(CHIP + '!==null')
     js(CHIP + '.click()')
     wait("document.querySelector('.conversation-reveal')!==null")
@@ -33,7 +37,17 @@ def open_heading(pdf_edit, width):
 
 @pytest.mark.parametrize('width', [1440, 900, 700])
 def test_every_action_is_a_separate_icon_that_nothing_covers(pdf_edit, width):
-    js = open_heading(pdf_edit, width)
+    check_heading(open_heading(pdf_edit, width), ACTIONS)
+
+
+@pytest.mark.parametrize('voice', [True, False], ids=['read-aloud', 'no-voice'])
+@pytest.mark.parametrize('width', [1440, 900, 700])
+def test_the_pin_keeps_the_pdf_actions_in_order(pdf_edit, width, voice):
+    js = open_heading(pdf_edit, width, pinnable=True, voice=voice)
+    check_heading(js, ACTIONS[:3] + ['Pin file to this conversation', 'Reveal in file manager'] + ['Read aloud'] * voice)
+
+
+def check_heading(js, actions):
     state = js("""(() => {
       const box=e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom];};
       const head=document.querySelector('.conversation-preview-head');
@@ -41,7 +55,7 @@ def test_every_action_is_a_separate_icon_that_nothing_covers(pdf_edit, width):
         buttons:[...head.querySelectorAll('.oc-tray > button')].map(b=>({label:b.getAttribute('aria-label'),
           text:b.textContent.trim(),box:box(b)}))};
     })()""")
-    assert [b['label'] for b in state['buttons']] == ACTIONS + ['Close preview']
+    assert [b['label'] for b in state['buttons']] == actions + ['Close preview']
     assert all(b['text'] == '' for b in state['buttons'])
     left, top, right, bottom = state['head']
     boxes = [b['box'] for b in state['buttons']]

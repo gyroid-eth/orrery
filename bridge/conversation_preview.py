@@ -942,6 +942,27 @@ class ReferenceStore:
         if provider=='claude' and local_recorded_pdf:
             self.decorate_claude_pdf_results(row,stream,events,cwd,records)
         self.decorate_step_details(row,stream,events,records,cwd,local_recorded_pdf)
+        if local_recorded_pdf:
+            return self.file_pins(row,events)
+
+    def file_pins(self,row,events):
+        """Match a bookmark to a fresh grant. Neither digest authorizes a read."""
+        session=row.get('history_session_id') or row.get('native_session_id') or row['transcript_path']
+        conversation=(platform.node(),row.get('project_key'),row['name'],row.get('program'),session)
+        scope=hashlib.sha256(ascii(conversation).encode()).hexdigest()
+        owner=binding(row)
+        with self.lock:
+            for event in events:
+                refs=[*event.get('references',()),*event.get('markdown_images',())]
+                if image:=event.get('step',{}).get('image'):refs.append(image)
+                for ref in refs:
+                    entry=self.refs.get(ref['id'])
+                    if not entry or entry['row']!=owner:continue
+                    # The grant includes the launch. Keep the transcript identity,
+                    # record digest and exact item across a restart of that session.
+                    key=(scope,event['id'],entry['key'][1:])
+                    ref['file_pin_key']=hashlib.sha256(ascii(key).encode()).hexdigest()
+        return scope
 
     def decorate_claude_pdf_results(self,row,stream,events,cwd,records):
         """Claude records success after the call, often on a later page or poll.

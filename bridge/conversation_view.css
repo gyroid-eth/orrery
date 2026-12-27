@@ -152,6 +152,10 @@
 .screen.conversation-open.conversation-full .promptbar{right:0;z-index:6}
 .conversation-body{display:flex;flex:1;min-height:0;min-width:0}
 .conversation-thread{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
+.conversation-file-pin:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:6px var(--oc-pane-pad);border-bottom:1px solid var(--hair)}
+.conversation-file-pin .oc-btn--text{min-width:0;max-width:calc(100% - var(--oc-btn-s) - 4px);text-transform:none}
+.conversation-file-pin [data-demo-path]{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conversation-file-pin [role=status]:not(:empty){flex-basis:100%;color:var(--ink-dim);font:calc(var(--conversation-text-size) * 11 / 13)/1.5 var(--mono)}
 .conversation-full .conversation-scroll{padding-left:var(--oc-pane-pad-wide);padding-right:var(--oc-pane-pad-wide)}
 .conversation-full .conversation-events{max-width:960px;margin:0 auto}
 .conversation-files{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px}
@@ -358,6 +362,8 @@ html[data-pdf-edit-chat-left]{
 .conversation-preview-title{font:calc(var(--conversation-text-size) * 12 / 13)/1.5 var(--mono);margin:0;padding:6px 0;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
 /* Heading buttons: icon only, one tray, always one row (the name wraps). */
 .conversation-preview-head .oc-tray{flex:none}
+.conversation-preview-head:has(.conversation-file-pin-action){flex-wrap:wrap}
+.conversation-preview-head:has(.conversation-file-pin-action) .oc-tray{max-width:100%;margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
 /* The two reading keys fit the ordinary one-line header when there is room.
    A narrow PDF can keep a full title and wrap the same tray; no buttons shrink. */
 .conversation-preview-pdf .conversation-preview-head:has(> .oc-tray > .conversation-preview-pdf-speech){flex-wrap:wrap}

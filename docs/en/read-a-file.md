@@ -31,6 +31,12 @@ Select **Search all agents** at the end of the list. Messages of the other agent
 
 [日本語](../read-a-file.md) · [Cockpit map](cockpit-map.md) · [Reader reference](usage.md#reader)
 
+## Pin one file at the top of a conversation
+
+Open a file in a conversation on this computer and select the pin in the preview. Select the filename at the top to reopen it, even after a reload. Pinning another file replaces it. Select × beside the name to unpin it.
+
+The pin appears when Reader can identify the file in the conversation record. Ordinary files open with their current contents. If the original record or file is unavailable, or an upload has changed, Reader explains why it cannot open the file.
+
 ## Comment on files on a computer
 
 Open a shared file, use the pencil to mark a spot and type a comment or dictate it if a microphone is available. Check the recipient and notes, then select **Send**. On desktop, a draft holds up to 256 notes and 2 MiB, including paths, headings, attachment names and references. Some connections limit each message to four notes.
