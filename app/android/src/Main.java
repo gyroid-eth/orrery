@@ -135,11 +135,11 @@ public class Main extends Activity {
         Intent intent = getIntent();
         boolean old = saved != null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         if (origin == null || !old && "other".equals(intent.getAction())) setup("start", "");
-        else open(old ? null : intent.getStringExtra("place"));
+        else open(old ? null : Push.place(this, intent));
     }
 
     @Override protected void onNewIntent(Intent intent) {
-        String place = intent.getStringExtra("place");
+        String place = Push.place(this, intent);
         if ("other".equals(intent.getAction())) setup("start", "");
         else if (place != null && place.matches(PLACES) && kept() != null) {
             if (web == null || !loaded || !trusted()) { fresh = false; origin = kept(); open(place); return; }
@@ -150,6 +150,22 @@ public class Main extends Activity {
 
     private String kept() { return getPreferences(MODE_PRIVATE).getString("origin", null); }
 
+    List<String> computers() {
+        return Computers.list(kept(), getPreferences(MODE_PRIVATE).getString("computers", ""));
+    }
+
+    void forgetComputer(String address) {
+        List<String> saved = computers();
+        if (!address.equals(kept()) && saved.remove(address))
+            getPreferences(MODE_PRIVATE).edit().putString("computers", String.join("\n", saved)).apply();
+    }
+
+    boolean masked() { return getPreferences(MODE_PRIVATE).getBoolean("demo", false); }
+
+    private void bindComputers() {
+        if (web != null && trusted()) web.evaluateJavascript("window.OrreryComputers?.bind();0", null);
+    }
+
     /** A code or an address alone gives a page nothing: no microphone, notifications or files. */
     private boolean trusted() { return origin != null && origin.equals(kept()); }
 
@@ -157,7 +173,12 @@ public class Main extends Activity {
         fresh = false;
         if (trusted()) return;
         Push.unsubscribe(this);  // It was for the computer before.
-        getPreferences(MODE_PRIVATE).edit().putString("origin", origin).apply();
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        for (var item : manager.getActiveNotifications())
+            if ("agents".equals(item.getNotification().getChannelId())) manager.cancel(item.getTag(), item.getId());
+        getPreferences(MODE_PRIVATE).edit().putString("computers", String.join("\n", computers()))
+                .putString("origin", origin).apply();
+        bindComputers();
     }
 
     @Override protected void onStart() {
@@ -191,6 +212,7 @@ public class Main extends Activity {
         if (page == this) page = null;
         stopService(new Intent(this, Talk.class));
         if (web != null) web.destroy();
+        if (setup != null) setup.destroy();
         super.onDestroy();
     }
 
@@ -228,7 +250,7 @@ public class Main extends Activity {
         }
         String host = origin == null ? null : Uri.parse(origin).getHost();
         // All of a new address, for the person to look at. Later its first word is enough.
-        setup.show(step, host == null ? "" : trusted() || why.length() > 0 ? host.split("\\.")[0] : host, why);
+        setup.show(step, host == null ? "" : trusted() || why.length() > 0 ? host.split("\\.")[0] : host, why, origin);
         edges();
     }
 
@@ -246,7 +268,35 @@ public class Main extends Activity {
         edges();
     }
 
+    private Runnable switchCheck;
+
     void connect(String address) {
+        if (web == null || !loaded || !trusted()) { change(address); return; }
+        if (address.equals(kept())) { uncover(); return; }
+        Page prior = web;
+        Setup chooser = setup;
+        if (switchCheck != null) main.removeCallbacks(switchCheck);
+        Runnable confirm = switchCheck = () -> {
+            switchCheck = null;
+            if (web != prior || setup != chooser || isDestroyed()) return;
+            new AlertDialog.Builder(this).setTitle("Switch computer?")
+                    .setMessage("Pending messages may already have been sent. Delivery is unconfirmed and they won’t be resent automatically. Drafts and attachments will be lost. Calls, recording and reading will stop.")
+                    .setNegativeButton("Stay here", (d, w) -> uncover())
+                    .setPositiveButton("Switch", (d, w) -> { if (web == prior && setup == chooser) change(address); }).show();
+        };
+        // A suspended page must not strand the user on an unreachable computer.
+        main.postDelayed(confirm, 1500);
+        web.evaluateJavascript("window.OrreryComputers?.state()", state -> {
+            if (switchCheck != confirm) return;
+            main.removeCallbacks(confirm);
+            switchCheck = null;
+            if (prior != web || setup != chooser) return;
+            if ("\"clear\"".equals(state) && !talking && !reading && !asked) { change(address); return; }
+            confirm.run();
+        });
+    }
+
+    private void change(String address) {
         origin = address;
         fresh = true;
         setup("connecting", "");
@@ -255,6 +305,8 @@ public class Main extends Activity {
 
     void answered(String what) {
         switch (what) {
+            case "back" -> onBackPressed();
+            case "add" -> setup("start", "");
             case "done" -> { trust(); uncover(); daily(); }
             case "notify" -> {
                 trust();
@@ -300,13 +352,18 @@ public class Main extends Activity {
             JSONObject ask = value.startsWith("{") ? new JSONObject(value) : new JSONObject();
             String id = ask.optString("id");
             switch (what) {
+                case "computers" -> main.post(() -> { if (loaded && trusted() && setup == null) setup("list", ""); });
+                case "maskComputers" -> getPreferences(MODE_PRIVATE).edit().putBoolean("demo", value.equals("on")).apply();
                 case "view" -> savedView = value.length() <= 512 ? value : "";
                 case "permission" -> { return notes() ? "granted" : "default"; }
                 case "subscription" -> { String now = Push.subscription(this); return now == null ? "" : now; }
                 case "unsubscribe" -> Push.unsubscribe(this);
                 case "enabled" -> enabled(value);
                 case "ask" -> { notified = id; requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY); }
-                case "subscribe" -> Push.subscribe(this, ask.optString("value"), (now, error) -> reply(id, now, error));
+                case "subscribe" -> {
+                    Page owner = web;
+                    Push.subscribe(this, ask.optString("value"), (now, error) -> { if (web == owner) reply(id, now, error); });
+                }
                 default -> { }
             }
         } catch (JSONException ignored) { }
@@ -611,6 +668,7 @@ public class Main extends Activity {
                 push(view);
                 view.evaluateJavascript(NO_NAMES, null);
                 if (view == web && trusted() && ours(Uri.parse(url))) {
+                    bindComputers();
                     view.evaluateJavascript(BIND_VIEW + "(" + JSONObject.quote(previous) + ")", null);
                     previous = "";
                 }
@@ -708,6 +766,7 @@ public class Main extends Activity {
             if (mine != web || loaded) return;
             if (!"true".equals(yes)) { fail("other"); return; }
             loaded = true;
+            if (fresh && computers().contains(origin)) trust();
             if (fresh) setup("connected", ""); else { uncover(); daily(); }
         });
     }
@@ -718,6 +777,7 @@ public class Main extends Activity {
         main.removeCallbacks(late);
         // Talk.onDestroy may arrive after the replacement page has opened.
         pageLeft = talking || reading || asked;
+        notified = null;
         media = null;
         speaker = null;
         stopService(new Intent(this, Talk.class));

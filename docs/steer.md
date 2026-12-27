@@ -22,6 +22,8 @@
 
 作業中の **Codex CLI**・**dsh**・**Antigravity CLI** に、1 体だけを宛先にして 1 行の平文を通常送信（**Queue**）すると、その prompt は harness 自身の queue に入ります。Reader では、端末の queue の末尾と一致する一番新しい待ちの吹き出しに稲妻のボタン（**Send queued message to the current turn**）が付きます。押すと、その prompt を queue から今の turn に入れます。古い吹き出しや、queue と一致しなくなった吹き出しには付きません。
 
+最後の語に `@`（Codex・dsh）または `$`（Codex）が含まれるときも、稲妻は出ません。候補一覧が開くのを避けるためです。文は待ち行列に残り、今の返事が終わると届きます。
+
 ![待ちの吹き出しの稲妻を押すと、Sent to the current turn と出る](images/guides/queued-current-turn.gif)
 
 結果は `Sent to the current turn`（今の turn に入った）、`Queued message changed`（queue が変わっていたので送らなかった）、`Delivery unconfirmed. Check the terminal.`（確かめられなかった。端末を確認する）のどれかで知らせます。別のコンピューターの agent にも relay を通して使えます（相手のコンピューターにも同じ更新が要ります）。

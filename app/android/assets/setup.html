@@ -54,6 +54,23 @@ background:linear-gradient(var(--c) 0 0) 0 0/34px 4px,linear-gradient(var(--c) 0
 #scan div:last-child{position:relative;padding:22px 22px 20px;background:rgba(11,13,17,.86);text-align:center}
 #scan button{display:block;width:100%;min-height:46px;font-weight:500}
 @media(max-height:560px){#orbit{display:none}}
+main.choices{height:100%;min-height:0}
+.choices #orbit{max-height:18vh;min-height:50px;margin-bottom:10px}
+.choices h1{font-size:24px}
+.choices #rows .row{padding:7px 0}
+#hosts{overflow:auto;flex:1;min-height:90px;margin-top:10px}
+.choices #space{flex:none;min-height:4px}
+#hosts h2{font-size:12px;color:var(--dim);letter-spacing:1.5px;margin:8px 0 12px}
+.host{display:flex;border:1px solid var(--hair);border-radius:14px;background:color-mix(in srgb,var(--ink) 5%,var(--bg));margin-bottom:8px}
+.host button{min-height:48px;padding:10px;color:var(--link)}
+.host button:first-child{flex:1;display:flex;gap:10px;align-items:center;text-align:left;min-height:60px;min-width:0;color:inherit}
+.host svg{stroke:var(--link);fill:none;stroke-width:1.5;flex:none}
+.host span{flex:1;overflow-wrap:anywhere}.host small{display:block;color:var(--dim);font-size:12px}
+.host em{font:13px Plex,sans-serif;color:var(--dim)}.host em.ready{color:var(--ok)}
+.host em:before{content:'○ '}.host em.ready:before{content:'● '}
+#add{width:100%;min-height:46px;color:var(--link)}
+main.list #orbit,main.list #rows{display:none}
+main.list{padding-top:32px}
 </style>
 </head>
 <body>
@@ -68,6 +85,7 @@ background:linear-gradient(var(--c) 0 0) 0 0/34px 4px,linear-gradient(var(--c) 0
 </svg>
 <h1 id="title" tabindex="-1"></h1>
 <div id="rows"></div>
+<section id="hosts" hidden></section>
 <form id="form" hidden><input id="address" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Address" placeholder="my-computer.example.ts.net"></form>
 <div id="space"></div>
 <p id="note" role="status"></p>

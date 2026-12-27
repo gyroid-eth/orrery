@@ -25,6 +25,66 @@ EXTRA_WINDOWS = {
 }
 
 
+@pytest.mark.parametrize('provider', ['codex', 'codex:研究'])
+@pytest.mark.parametrize('reason', ['login_changed', 'refresh_in_progress', 'no_rate_limit_windows'])
+def test_codex_login_change_clears_even_the_outage_fallback(provider, reason):
+    row = dict(QUOTAS[1], provider=provider, account_name='研究')
+    dashboard = Dashboard(dict(providers=[row]))
+    request = request_for(dashboard)
+    assert get_usage(request)[-1]['windows']
+    request.query = {'refresh': '1'}
+    dashboard.payload = None
+    old = get_usage(request)[-1]
+    assert old['status'] == 'stale' and old['windows']
+    dashboard.payload = dict(providers=[dict(row, status='unavailable', reason=reason, buckets=[])])
+    cleared = get_usage(request)[-1]
+    assert cleared['status'] == 'unavailable' and not cleared['windows']
+    dashboard.payload = None
+    assert not get_usage(request)[-1]['windows']
+
+
+def test_codex_homes_do_not_borrow_other_logins_or_extra_windows(tour_browser):
+    _, evaluate = tour_browser
+    primary = dict(QUOTAS[1], account_name='仕事')
+    label = '研究 "A"'
+    extra = dict(primary, provider='codex:'+label, account_name=label, buckets=[
+        dict(id='main', label='Codex · 5h', remaining_percent=74),
+        dict(id='spark', label='Spark · 5h', remaining_percent=1)])
+    dashboard = Dashboard(dict(providers=[primary, extra]))
+    request = request_for(dashboard)
+    providers = get_usage(request)
+    assert [p.get('account_name') for p in providers] == [None, '仕事', label]
+    assert [w['extra'] for w in providers[-1]['windows']] == [False, True]
+    usage_dom(evaluate, dict(providers=providers))
+    assert evaluate("""(()=>{
+      renderUsageSettings();
+      const slots=[...document.querySelectorAll('#usageBtn .up-p')].slice(1);
+      const names=[...document.querySelectorAll('#usageDials .up-name')].slice(1).map(e=>e.textContent);
+      [...document.querySelectorAll('#usageProviderRows input')].at(-1).click();
+      return [names,slots.map(s=>[s.querySelector('b').textContent,s.hidden])];
+    })()""") == [['Codex · 仕事', 'Codex · '+label], [['47%', False], ['74%', True]]]
+    request.query = {'refresh':'1'}
+    dashboard.payload = dict(providers=[dict(primary, account_name='別', status='unavailable',
+                                            buckets=[], reason='provider_read_failed')])
+    providers = get_usage(request)
+    assert len(providers) == 2 and not providers[-1]['windows']
+    usage_dom(evaluate, dict(providers=providers))
+    assert evaluate("document.querySelectorAll('#usageBtn .up-p').length") == 2
+
+
+def test_refresh_only_replaces_the_updating_account(tour_browser):
+    _, evaluate = tour_browser
+    row = dict(QUOTAS[1], provider='codex:研究', account_name='研究')
+    dashboard = Dashboard(dict(providers=QUOTAS+[row]))
+    request = request_for(dashboard)
+    usage_dom(evaluate, dict(providers=get_usage(request)))
+    dashboard.payload = dict(providers=QUOTAS+[dict(row, status='unavailable', reason='refresh_in_progress', buckets=[])])
+    request.query = {'refresh':'1'}
+    usage_dom(evaluate, dict(providers=get_usage(request)))
+    assert evaluate("[...document.querySelectorAll('#usageBtn .up-p b')].map(b=>b.textContent)") == ['64%', '47%', 'Updating']
+    assert evaluate("document.querySelector('#usageDials .up-missing .up-empty').textContent.startsWith('Updating')")
+
+
 def test_a_reported_provider_is_forwarded_only_while_telemetry_reports_it(monkeypatch):
     import orrery_backend as ob
 

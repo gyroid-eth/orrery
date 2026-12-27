@@ -22,6 +22,8 @@ To keep steering during the same turn, switch **Composer send options** to **Mod
 
 When you send one line of plain text with normal send (**Queue**) to a single working **Codex CLI**, **dsh** or **Antigravity CLI** agent, the prompt goes into the harness's own queue. In the Reader, the newest waiting bubble that matches the end of the terminal's queue gets a lightning button (**Send queued message to the current turn**). Press it to move that prompt from the queue into the current turn. Older bubbles, and bubbles that no longer match the queue, have no button.
 
+The lightning button also stays hidden if the last word contains `@` in Codex or dsh, or `$` in Codex. This avoids opening a completion menu. The message stays queued until the current reply finishes.
+
 ![Press the lightning button on a waiting bubble, and Sent to the current turn appears](../images/guides/queued-current-turn.gif)
 
 The result is one of `Sent to the current turn` (it entered the current turn), `Queued message changed` (the queue had changed, so nothing was sent) or `Delivery unconfirmed. Check the terminal.` (it could not be confirmed; check the terminal). It also works for an agent on another computer through the relay (that computer needs the same update).

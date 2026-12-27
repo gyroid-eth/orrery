@@ -2,6 +2,8 @@
 
 upstream Issue #395 の第1段階です。公開ツールは `orrery_status`、`orrery_list_agents`、`orrery_get_agent` の3個だけです。spawn・追加指示・Mail送信・OAuth・常駐化は実装しません。通常のinstaller・サービスの起動設定・UI・hook・Mail操作は変えません。Dashboardの呼び出しは `GET /api/version`、`GET /api/agents?days=30` だけです。
 
+登録した起動を ChatGPT から頼みたい場合は、[起動依頼の登録と手元での承認](https://github.com/gyroid-eth/orrery-telemetry/blob/master/integrations/chatgpt_mcp/BUNDLED_LAUNCHES.md)を参照してください。別の入口 `bundled_server` で明示的に有効にします。起動するのは、依頼の全文と権限を手元の端末で確認し、`spawn_approve` で `y` と答えたときだけです。
+
 ## 互換性と公開範囲
 
 Python 3.11以上と、明示した `ORRERY_MCP_MODE=legacy` が必要です。対応する世代と範囲の組み合わせは [Dashboard API の対応表](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#get-apiversion)を確認してください。世代番号と応答の形を両方検証します。未知の世代や方式の不一致は一覧を読む前、または待受を開く前に拒否します。

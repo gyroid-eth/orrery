@@ -436,6 +436,7 @@
         selected={box};paint();openPopup();keepDraft();
       },
       toggle(next=!active){if(still&&(saving||pending())){flash('Add or cancel this note first.');return active;}setActive(next);return active;},
+      canResume:()=>!commentTools.finishVoice(),
       isActive:()=>active,
       sync,
       releaseVoice:()=>commentTools.releaseVoice(),

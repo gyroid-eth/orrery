@@ -6,6 +6,12 @@
 2. Turn on **Select** to choose agents (you can also select agents on paired machines).
 3. Choose **Message** to send one instruction to the selected agents, or **Exit** (check the count, then select **Confirm**) to end them together. For remote agents, **Message** targets one remote agent at a time, while **Exit** can combine local and remote agents (each paired machine decides whether its agent may be exited). **Reboot** works only on agents on this computer.
 
+### Wait for the current task to finish
+
+If **Exit** shows **Closes when the work is done**, the agent will close after the task finishes. The request expires if the task is still running after 30 minutes. If you see **Exit again to stop now**, press **Exit** again to interrupt the task. Check the warning before closing an agent waiting for approval or an answer. A draft in the terminal usually prevents exit. A usage limit screen can allow exit even with a draft. In Antigravity, this stops the process.
+
+If any agent refuses a bulk exit, use **Last Exit results** to reopen the results and **Open terminal** to inspect that agent. Results remain until the next bulk exit or page reload. A remote computer also needs a version of Telemetry that supports exit after a task.
+
 ## Focus only on agents that need you
 
 ![The header lists how many agents need you, are working, or are waiting](../images/guides/agent-activity.png)

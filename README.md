@@ -82,7 +82,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   <tr>
     <td width="50%" valign="top">
       <a href="docs/images/guides/voice-converse.gif"><img src="docs/images/guides/voice-converse.gif" alt="スマホの受話器でエージェントに電話をかけ、読み上げの途中で話しかけて割り込み、電話を切る。続けて PC の Converse でも話す（待つ時間は縮めています）"></a><br>
-      <strong>9. どのモデル・Local LLM とも音声会話（Dictation &amp; Converse）</strong> — マイクから始めて歯車で Converse に切り替えると、完全ローカルで会話できます。読み上げの途中でも声だけで割り込めます。スマホからは電話の形でかけられ、Android アプリなら画面を消しても会話が続きます。科学者 50 人の声は日本語と英語で話します。
+      <strong>9. どのモデル・Local LLM とも音声会話（Dictation &amp; Converse）</strong> — マイクの歯車で Converse に切り替えます。音声認識と読み上げは既定で手元の PC で動きます。読み上げの途中でも声だけで割り込めます。スマホからは電話の形でかけられ、Android アプリなら画面を消しても会話が続きます。科学者 50 人の声は日本語と英語で話します。
     </td>
     <td width="50%" valign="top">
       <a href="docs/images/guides/switch-model.gif"><img src="docs/images/guides/switch-model.gif" alt="会話の上のモデル名から別のプロバイダーを選び、入力欄の上の Next の予告を確かめて送ると、前の会話の下に新しいモデルの返事が続く"></a><br>
@@ -301,7 +301,7 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 <details>
 <summary><strong>11. ファイルに印を付けて、エージェントに伝える</strong></summary>
 
-「3 ページ目の、右の図の、下の凡例を…」。直してほしい場所を言葉だけで伝えると、文が長くなり、違う所が変わってしまうこともあります。ORRERY では、エージェントが作ったファイルを Reader で開き、その場所に印を付けて、ひとこと書くだけで伝わります。**Mac・Windows・Linux の画面でも、スマホやタブレットでも使えます。**
+Reader で資料を開き、図を囲んで「凡例を右に」と書けば、どこの話かが伝わります。**Mac・Windows（WSL2）・Linux の PC と、送信を有効にしたスマホやタブレットで使えます。**
 
 ![月の観望会の地図に橋を描き、3D のフードを延ばし、ポスターに 3 件の希望を反映する様子](docs/images/guides/file-feedback-details.gif)
 
@@ -312,7 +312,7 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 | 困りごと | ORRERY でできること |
 | --- | --- |
 | 「どこの話か」の説明が長くなる | 文を選ぶか図を囲むと、その場所と引用がコメントと一緒に届きます |
-| 直したい所が多く、1 つずつ頼むと何往復もする | 何か所でも印を付けて、1 回でまとめて送れます。別のファイルへの印も一緒に送れます |
+| 直したい所が多い | 複数の指摘をまとめて送れます。対応する宛先なら別のファイルへの指摘も一緒に送れます |
 | 更新の後、どこが変わったのか探すことになる | ファイルを開いたままにしておくと、変わった文やセルが黄色になります（対応は下の表） |
 | 動画の一場面や立体の向きは、言葉にしにくい | 動画は時刻と切り抜き、3D は位置と見ていた向きが届きます |
 | 外出中に、確認してほしいファイルが届く | スマホで開いて印を付け、その場で返せます |
@@ -328,10 +328,10 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 **活用例**
 
 - **報告書や論文（Word・PDF・Markdown）**: 3 つの段落に「根拠を足して」「短くして」「前の段落とつなげて」と付けて、1 回で送る。長い文書は[読み上げ](docs/voice.md)で聞きながら確かめる
-- **発表スライド（PowerPoint・HTML）**: 図を囲んで「右に寄せて」と頼む。HTML の文は、パソコンの画面ならその場で打ち替える
+- **発表スライド（PowerPoint・HTML）**：図を囲んで「右に寄せて」と頼む。HTML では **Select area** で囲む。パソコンでは HTML の本文を直接編集できる
 - **見積もりや機材表（Excel）**: セルの範囲を選んで「20 人の場合で計算し直して」と頼む
 - **ポスターや写真（画像）**: 3 か所を囲んで、題字・配色・余白の希望をまとめて伝える
-- **動画**: 気になる場面で止め、字幕を囲んで「あと 1 秒長く出して」と頼む
+- **動画**: 気になる場面で止め、題字を囲んで「もう少し大きく」、別の場面で人物を囲んで「もっと明るく」と頼む
 - **3D プリントの部品（STL・OBJ）**: 穴にピンを置いて「直径を 2 mm 広げて」と頼む
 
 **対応するファイルと上限**
@@ -345,11 +345,11 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 | PDF | `.pdf` | 16 MiB | 文・図 | 文 |
 | Markdown | `.md` `.markdown` | 131,072 文字 | 文 | 文 |
 | HTML | `.html` | 8 MiB | 文 | — |
-| 画像 | `.png` `.jpg` `.jpeg`<br>`.webp` `.gif` | 32 MiB<br>6,400 万画素 | — | — |
+| 静止画 | `.png` `.jpg` `.jpeg`<br>`.webp` `.gif` | 32 MiB<br>6,400 万画素 | — | — |
 | 動画 | `.mp4` `.mov` `.webm` | 512 MiB | — | — |
 | 3D | `.stl` `.obj` | パソコン 80 MiB<br>スマホ 4 MiB | — | — |
 
-「—」の欄は変更箇所が黄色にならないので、エージェントの返信に添えられた新版を開いてください。
+「—」は黄色表示の対象外です。返信に添えられた新版を開いてください。別の PC からの中継は 1 応答 16 MiB までで、表の上限内でも開けないことがあります。
 
 - **Office** は表の 3 形式のみです。Word と PowerPoint はファイルのあるパソコンに LibreOffice が必要です。Excel で必要なのは、結果が未保存の数式を再計算するときだけです。
 - **HTML** で原文の位置を特定できる文は、パソコンの画面で直接編集できます。**アニメーション GIF** は表示のみ。動画は端末で再生できるものに限ります。

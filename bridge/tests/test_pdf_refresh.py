@@ -438,7 +438,7 @@ def test_an_unsent_comment_goes_to_its_words_in_the_new_file_and_is_sent(paper, 
     assert js(f"{TAG.format(1)}.closest('.conversation-pdf-region-marks').querySelector('.conversation-pdf-region-highlight').style.top") == f'{top / 100:g}%'
     assert abs(top_of(js, 1) - before) <= 1 and js(EDITOR + '.hidden')
     heading, text, comment = notes_in(send(js, wait, 1))[0]
-    assert (heading, text, comment) == (f'PDF text · page {page} · TeX location unverified', SENTENCE, '短くして')
+    assert (heading, text, comment) == (f'PDF text · page {page}', SENTENCE, '短くして')
 
 
 def test_equal_words_are_told_apart_by_what_is_around_them(paper):
@@ -535,7 +535,7 @@ def test_a_comment_finds_its_own_among_words_that_stood_in_one_place_before(pape
     assert on_page(js, wait, 1)[0] == place[0]
     assert js(f"{TAG.format(1)}.closest('.conversation-pdf-region-marks').querySelector('.conversation-pdf-region-highlight').style.top") == f'{place[1] / 100:g}%'
     heading, text, _comment = notes_in(send(js, wait, 1))[0]
-    assert heading.startswith(f'PDF text · page {place[0]} ') and text == '温度は5度です'
+    assert heading == f'PDF text · page {place[0]}' and text == '温度は5度です'
 
 
 def test_a_comment_does_not_move_when_a_page_of_the_old_file_was_never_read(paper):

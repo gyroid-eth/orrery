@@ -2,6 +2,8 @@
 
 Phase 1 of upstream Issue #395 exposes exactly orrery_status, orrery_list_agents and orrery_get_agent. There is no spawning, messaging, OAuth or service installation. The regular installer, service startup configuration, UI, hooks and Mail operations are unchanged. Dashboard calls are limited to GET /api/version and GET /api/agents?days=30.
 
+To request a registered launch from ChatGPT, follow [Register a launch and approve it locally](https://github.com/gyroid-eth/orrery-telemetry/blob/master/integrations/chatgpt_mcp/BUNDLED_LAUNCHES.en.md). This requires explicit setup with the separate `bundled_server` entry point. The agent starts only after you review the full task and permissions in a local terminal and enter `y` in `spawn_approve`.
+
 ## Compatibility and exposed scope
 
 Python 3.11+ and explicit ORRERY_MCP_MODE=legacy are required. See the [Dashboard API compatibility table](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#get-apiversion) for supported combinations. Both generation and payload shape are checked. Unknown generations and mode mismatches fail closed before reading a roster or opening the listener.

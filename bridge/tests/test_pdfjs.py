@@ -19,7 +19,13 @@ from test_conversation_review_regressions import cockpit
 def sample(rotation=0, text=True, *, operators=None, links=False, repeat=False, next_page=None):
     drawing = b"0.1 0.4 0.6 rg 40 350 320 4 re f 40 230 120 80 re f 180 230 180 80 re f"
     font = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
-    if operators:
+    if text == "type3":
+        drawing += operators or b""
+        drawing += b" BT /F1 16 Tf 40 420 Td (ABBA) Tj ET"
+        font = (b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 800] /FontMatrix [.001 0 0 .001 0 0]"
+                b" /FirstChar 65 /LastChar 66 /Widths [250 1000] /CharProcs << /A 6 0 R /B 7 0 R >>"
+                b" /Encoding << /Type /Encoding /Differences [65 /A /B] >> >>")
+    elif operators:
         drawing += b" BT /F1 16 Tf 40 420 Td " + operators + b" ET"
     elif text in ("vertical", "mixed", "japanese"):
         drawing += {
@@ -54,6 +60,10 @@ def sample(rotation=0, text=True, *, operators=None, links=False, repeat=False, 
                b" << /Type /Annot /Subtype /Link /Rect [40 360 100 380] /Dest [3 0 R /XYZ null 300 null] >>]" if links else b""),
                b"<< /Length %d >>\nstream\n%s\nendstream" % (len(drawing), drawing),
                font]
+    if text == "type3":
+        for width in (250, 1000):
+            glyph = b"%d 0 d0 0 0 %d 800 re f" % (width, width-50)
+            objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(glyph), glyph))
     if repeat or next_page:
         objects[1] = b"<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>"
         objects.append(objects[2])
@@ -316,6 +326,23 @@ def test_visible_words_are_sent(viewer, pdf_edit, operators, left, right, expect
     wait(f"!{EDITOR}.hidden")
     add_note(js, wait, "Check", 1)
     assert notes_in(send(js, wait, 1))[0][1] == expected
+
+
+def test_type3_selection_uses_glyph_advances(viewer, pdf_edit):
+    js, wait, _, drag, _ = pdf_edit
+    open_pdf(js, wait, sample(text="type3"))
+    wait("document.querySelector('[data-page=\"1\"] img')?.naturalWidth===800")
+    drag(1, (44*25, 1500), (76*25, 1500))
+    wait(f"!{EDITOR}.hidden")
+    add_note(js, wait, "Check", 1)
+    assert notes_in(send(js, wait, 1))[0][1] == "BB"
+
+
+@pytest.mark.parametrize("extra", [b"40", b"40 46"])
+def test_type3_rejects_duplicate_or_reversed_positions(viewer, pdf_edit, extra):
+    shapes = b"".join(b" q 1 0 0 1 " + x + b" 420 cm .001 0 0 .001 0 0 cm 0 0 100 100 re f Q"
+                      for x in extra.split())
+    assert render(pdf_edit[0], sample(text="type3", operators=shapes))["lines"] == []
 
 
 def render(js, data):

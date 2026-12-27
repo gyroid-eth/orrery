@@ -1289,7 +1289,8 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
     }
 
     if isinstance(entries, list):
-        reported = [p for p in ("antigravity", "opencode-go", "dsh") if p in by_provider]
+        reported = [p for p in by_provider if p.startswith("codex:") and p[6:].strip()]
+        reported.extend(p for p in ("antigravity", "opencode-go", "dsh") if p in by_provider)
         omitted = "dsh" in cache.reported_providers and "dsh" not in by_provider
         if omitted:
             USAGE_LOG.warning("Telemetry /api/quotas omitted DeepSeek")
@@ -3822,6 +3823,9 @@ async def stream_markdown_media(request, path, headers, *, signature=None, proje
                     if not chunk:
                         response.force_close()
                         break
+                    if signature is not None and projection is None and media_signature(os.fstat(fd)) != signature:
+                        response.force_close()
+                        break
                     await response.write(chunk)
                     start+=len(chunk)
             except ConnectionResetError:
@@ -4814,6 +4818,8 @@ async def proxy_peer_relay(request: web.Request) -> web.Response:
         if value is not None:
             headers[header_name] = value
 
+    if tail == "view/conversation/document-media" and "If-Range" in request.headers:
+        headers["If-Range"] = request.headers["If-Range"]
     http_session = request.app[HTTP_SESSION_KEY]
     try:
         async with http_session.request(

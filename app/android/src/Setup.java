@@ -16,6 +16,9 @@ class Setup extends WebView {
     private static final Map<String, String> TYPES = Map.of("html", "text/html", "js", "text/javascript", "woff2", "font/woff2");
     private final Main app;
     private JSONObject state = new JSONObject();
+    private final java.util.concurrent.ExecutorService checks = java.util.concurrent.Executors.newFixedThreadPool(3);
+    private final java.util.List<String> choices = new java.util.ArrayList<>();
+    private final java.util.Map<String,String> replies = new java.util.HashMap<>();
     boolean reachable;  // Tailscale was on when this was last drawn.
     private boolean ready;
     private PermissionRequest camera;
@@ -69,6 +72,18 @@ class Setup extends WebView {
 
     private void did(String what, String value) {
         switch (what) {
+            case "choose", "check", "forget" -> {
+                int i;
+                try { i = Integer.parseInt(value); } catch (NumberFormatException ignored) { return; }
+                if (i < 0 || i >= choices.size() || !app.computers().contains(choices.get(i))) return;
+                String target = choices.get(i);
+                if (what.equals("choose")) app.connect(target);
+                else if (what.equals("check")) check(target);
+                else {
+                    app.forgetComputer(target);
+                    draw();
+                }
+            }
             case "ready" -> { ready = true; draw(); }
             case "tailscale" -> tailscale();
             case "about" -> app.outside(Uri.parse("https://tailscale.com/kb/1151/what-is-tailscale"));
@@ -102,10 +117,38 @@ class Setup extends WebView {
     String step() { return state.optString("step"); }
     String why() { return state.optString("why"); }
 
-    void show(String step, String name, String why) {
-        try { state = new JSONObject().put("step", step).put("name", name).put("why", why).put("note", ""); } catch (JSONException ignored) { }
+    void show(String step, String name, String why, String origin) {
+        current = origin;
+        try { state = new JSONObject().put("step", step).put("name", app.masked() ? "Computer" : name).put("why", why).put("note", ""); } catch (JSONException ignored) { }
         draw();
     }
+
+    private String current;
+    private void check(String target) {
+        if (replies.putIfAbsent(target, "Checking…") != null) return;
+        checks.execute(() -> {
+            java.net.HttpURLConnection con = null;
+            int code = 0;
+            try {
+                con = (java.net.HttpURLConnection) new java.net.URL(target + "/view/demo").openConnection();
+                con.setInstanceFollowRedirects(false);
+                con.setUseCaches(false);
+                con.setRequestMethod("HEAD");
+                con.setConnectTimeout(2000);
+                con.setReadTimeout(2000);
+                code = con.getResponseCode();
+            } catch (IOException ignored) {
+            } finally { if (con != null) con.disconnect(); }
+            String status = code == 200 ? "Ready" : code == 403 ? "Check account" : "No reply";
+            app.main.post(() -> {
+                if (!isAttachedToWindow()) return;
+                replies.put(target, status);
+                evaluateJavascript("setup.status(" + choices.indexOf(target) + ",'" + status + "')", null);
+            });
+        });
+    }
+
+    @Override public void destroy() { checks.shutdownNow(); super.destroy(); }
 
     void note(String text) {
         try { state.put("note", text); } catch (JSONException ignored) { }
@@ -115,7 +158,19 @@ class Setup extends WebView {
     void draw() {
         String now = tailscale(app);
         reachable = now.equals("on");
-        try { state.put("tailscale", now); } catch (JSONException ignored) { }
+        try {
+            JSONArray hosts = new JSONArray();
+            java.util.List<String> saved = app.computers();
+            for (String address : saved) {
+                if (address.equals(current)) continue;
+                if (!choices.contains(address)) choices.add(address);
+                int index = choices.indexOf(address);
+                hosts.put(new JSONObject().put("id", index).put("status", replies.get(address))
+                        .put("address", app.masked() ? "Computer " + (index+1) : Uri.parse(address).getAuthority())
+                        .put("removable", !address.equals(saved.get(0))));
+            }
+            state.put("hosts", hosts).put("tailscale", now);
+        } catch (JSONException ignored) { }
         if (ready) evaluateJavascript("setup.show(" + state + ")", null);
     }
 

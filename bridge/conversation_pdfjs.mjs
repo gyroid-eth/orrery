@@ -9,21 +9,39 @@ const encrypted='This PDF is encrypted. Open an unlocked copy to add notes.';
 
 // Observe the positions PDF.js actually paints on this page's private canvas.
 // The text stream supplies Unicode, not the fallback font's guessed widths.
-function paintedRows(ctx,v){
+function paintedRows(ctx,v,page){
   const rows=new Map(),inverse=new DOMMatrix(v.transform).inverse(),draw=ctx.fillText;
+  const paths=new Map(),transform=ctx.transform;
   let count=0;
+  function record(table,x,y){
+    if(++count>80000)return;
+    const p=new DOMPoint(x,y).matrixTransform(ctx.getTransform()).matrixTransform(inverse);
+    const key=Math.round(p.y*10);
+    if(!table.has(key))table.set(key,{ink:[],at:0,type3:table!==rows});
+    table.get(key).ink.push(p.x);
+  }
   ctx.fillText=function(char,x,y,...rest){
     draw.call(this,char,x,y,...rest);
-    if(!char.trim()||++count>80000)return;
-    const p=new DOMPoint(x,y).matrixTransform(this.getTransform()).matrixTransform(inverse);
-    const key=Math.round(p.y*10);
-    if(!rows.has(key))rows.set(key,{ink:[],at:0});
-    rows.get(key).ink.push(p.x);
+    if(char.trim())record(rows,x,y);
   };
-  return rows;
+  // PDF.js paints Type 3 glyphs as paths. At the font matrix transform
+  // the canvas origin is the glyph position, including kerning.
+  ctx.transform=function(...matrix){
+    if(count<80000&&matrix.length===6&&matrix[0]>0&&matrix[0]<0.01&&!matrix[1]&&!matrix[2]){
+      const key=matrix.join();
+      if(!paths.has(key))paths.set(key,new Map());
+      record(paths.get(key),0,0);
+    }
+    transform.apply(this,matrix);
+  };
+  return name=>{
+    if(!paths.size)return rows;
+    const font=page.commonObjs.has(name)&&page.commonObjs.get(name);
+    return font?.isType3Font?paths.get(font.fontMatrix.join()):rows;
+  };
 }
 
-function linesOf(content,v,rows){
+function linesOf(content,v,rowsFor){
   const lines=[],axes=[],turn=v.rotation/90,axis=turn%2?v.height:v.width;
   let start=0,missed=0,prev=null,space=false;
   for(const {str,dir,transform,width,fontName} of content.items){
@@ -38,13 +56,22 @@ function linesOf(content,v,rows){
       prev=null;space=false;continue;
     }
     // Canvas and text matrices can round the same baseline to adjacent tenths.
-    const key=Math.round(y*10),row=rows.get(key)??rows.get(key-1)??rows.get(key+1),end=left+width;
-    const ink=[];
-    // The next run on this baseline may be in a column to the left.
-    while(row&&row.ink[row.at]>=left-0.01&&row.ink[row.at]<end-0.01)ink.push(row.ink[row.at++]);
-    // Group before matching: a missing run invalidates its neighbours on the same line.
+    const rows=rowsFor(fontName),key=Math.round(y*10),end=left+width;
+    const row=rows?.get(key)??rows?.get(key-1)??rows?.get(key+1);
+    const raw=str.trim(),letters=row?.type3?Array.from(raw):null;
+    let ink=[];
+    // Type 3 paints spaces too. Skip a preceding space omitted by the text
+    // stream, and stop before a kerned neighbour overlaps this run's end.
+    if(letters)while(row.ink[row.at]<left-0.01)row.at++;
+    while(row&&row.ink[row.at]>=left-0.01&&row.ink[row.at]<end-0.01){
+      ink.push(row.ink[row.at++]);
+      if(ink.length===letters?.length)break;
+    }
+    // A shape using the same matrix can displace a glyph in the captured run.
+    if(letters&&(Math.abs(ink[0]-left)>0.01||ink.some((x,i)=>i>0&&x<=ink[i-1])))ink=[];
+    if(letters&&ink.length===letters.length)ink=ink.filter((_,i)=>letters[i].trim());
     // Count painted glyphs before PDF.js expands Latin ligatures (ﬁ → fi).
-    const raw=str.trim(),text=pdfjs.normalizeUnicode?.(raw)??raw;
+    const text=pdfjs.normalizeUnicode?.(raw)??raw;
     const count=Array.from(text.replace(/\s/gu,'')).length;
     const gap=left-prev?.end,join=prev&&gap>=-0.01&&gap<d&&Math.abs(y-prev.y)<Math.max(d,prev.size)*0.55;
     const line=join?lines.at(-1):{text:'',x:[],turn,start};
@@ -150,7 +177,7 @@ export function createRenderer(){
     const v=pdfPage.getViewport({scale:Math.min(2,1600/Math.max(w,h),Math.sqrt(2000000/(w*h)))});
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
     canvas.width=Math.max(1,Math.floor(v.width));canvas.height=Math.max(1,Math.floor(v.height));
-    const rows=paintedRows(ctx,v);
+    const rows=paintedRows(ctx,v,pdfPage);
     try{
       await pdfPage.render({canvasContext:ctx,viewport:v,annotationMode:AnnotationMode.DISABLE}).promise;
       const lines=await pdfPage.getTextContent({disableNormalization:true}).then(text=>linesOf(text,v,rows))

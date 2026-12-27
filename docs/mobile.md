@@ -19,7 +19,7 @@
 | ステップ | やること |
 | --- | --- |
 | **1. 前提（初回のみ）** | スマホと PC を同じ Tailscale アカウントでサインインし、Tailscale 管理画面の DNS で **MagicDNS** と **HTTPS Certificates** を有効にする（[前提詳細](#始める前に本人1回)） |
-| **2. Cockpit からオンにする** | 初回設定時のみ **Demo mode** をオフ → **Settings → Phone** で **Phone access** を押し、owner / address を確認して **Confirm and turn on** → `tailscale serve --https=9443 http://127.0.0.1:8781` を実行して **Check again**（WSL2 は [WSL2 手順](#wsl2でphone-accessを使う)）→ Tailscale 管理画面で `tcp:9443` に到達できる人と端末（ポリシー）を自分で確認してから **I reviewed the policy** を押す（[詳しい手順](#cockpitのsettingsからオンにする)） |
+| **2. Cockpit からオンにする** | **Settings → Phone** で **Phone access** を押し、持ち主と接続先を設定して **Confirm and turn on** → `tailscale serve --https=9443 http://127.0.0.1:8781` を実行して **Check again**（WSL2 は [WSL2 手順](#wsl2でphone-accessを使う)）→ Tailscale 管理画面で `tcp:9443` に到達できる人と端末（ポリシー）を自分で確認してから **I reviewed the policy** を押す（[詳しい手順](#cockpitのsettingsからオンにする)） |
 | **3. スマホで開く** | スマホのブラウザーで `https://<コンピューターのTailscale名>:9443/` を開く。Android では [アプリ](android.md)でも開けます。任意で [ホーム画面にインストール](#ホーム画面にインストールする) や [Android Chrome 通知](#スマホへ通知するandroid-chrome任意) を追加 |
 
 > 同じコンピューターの legacy Telemetry（API 30 以上）へ接続します。Cockpit を使わず手で設定する場合は [エージェントに設定を頼む](#エージェントに設定を頼む) または [手動で有効にする](#手動で有効にする) へ、Windows（WSL2）の場合は [WSL2 で Phone access を使う](#wsl2でphone-accessを使う) へ進んでください。
@@ -33,7 +33,7 @@ cockpitの**Settings**に**Phone**の節があり、スイッチは2つです。
 - **Phone access**: スマホで読めるものすべて（agentの一覧・Graph・Mail・会話の記録・file・画像のpreview）。会話だけを別に切るスイッチはありません。
 - **Send from phone**: paneへ確認付きの複数行入力を送る（[Terminal](#スマホからpaneを確認して送る)）。既定はオンですが、下の4の確認までは働きません。
 
-**demo modeのままでは設定できません。** demo modeではloginとaddressを画面に出さないため、手順2の入力欄が出ません。最初の1回だけ、Settingsの**Demo mode**を切って、下の手順を4まで済ませます（URLの`?demo=0`はそのpageだけに効き、開き直すとdemo modeに戻ります）。設定した後は、demo modeに戻してかまいません（[demo modeのとき](#demo-modeのとき)）。
+**Demo mode** のままでも設定できます。手順 2 では入力した文字が隠れます。Tailscale の候補を使う欄は空欄にします（[Demo mode のとき](#demo-modeのとき)）。
 
 以下の画面の名前とaddressは架空の例です。実際には、自分のTailscaleの値が入ります。
 
@@ -53,7 +53,7 @@ cockpitの画面からは変えられない前提が2つあります。どちら
 初めて押したときは、**スイッチはまだオフのまま**です。スイッチのすぐ下に「Not on yet: check the owner and address in step 2 below, then press Confirm and turn on.」と出て、その下に**Setup**の手順が開き、手順2の入力欄へ移ります。
 
 - 手順1はTailscaleにsign inしているかを自動で読みます。✓が付いていれば何もしません。付いていないときは、スイッチの下に「sign in to Tailscale」（Tailscaleが入っていなければ「Tailscale was not found」）と出ます。このコンピューターでTailscaleを入れてsign inしてから、もう一度**Phone access**を押します。
-- 手順2の**Owner (Tailscale login)**は、readerが通す唯一のloginです。**Address on the phone**は、スマホで開くaddress（`https://<このコンピューターのTailscale名>:9443`）です。どちらも`tailscale status`から埋めてあるので、確かめて**Confirm and turn on**を押します。ここで初めてPhone accessがオンになります。
+- 手順2の**Owner (Tailscale login)**は、readerが通す唯一のloginです。**Address on the phone**は、スマホで開くaddress（`https://<このコンピューターのTailscale名>:9443`）です。通常は `tailscale status` の候補が表示されます。Demo 中は候補が隠れます。必要な欄だけ書き換え、**Confirm and turn on**を押します。ここで初めてPhone accessがオンになります。
 - **確かめる:** badgeが**SETUP**になり、手順2に✓が付く。
 
 ### 手順3: Serve 9443 → reader（本人・terminal）
@@ -87,13 +87,13 @@ Claude・Codex の会話には、PC の Reader と同じ **Agent steps** を表�
 
 ### demo modeのとき
 
-更新済みのcockpitで**Demo mode**を有効にすると、スマホも自動でユーザー名・コンピューター名・追加した語を伏せます。画面を再読み込みせず約4秒以内（前面で接続できるとき）に追従し、書きかけの文章と画像を保持します。**Settings**のスイッチを切るとスマホ側も解除します。デスクトップを閉じても最後の状態を保持し、URLの`?demo=0`だけではスマホを解除しません。コピーや送信は伏せる前の値を使います。
+更新済みのcockpitで**Demo mode**を有効にすると、スマホも自動でユーザー名・コンピューター名・追加した語を伏せます。画面を再読み込みせず約4秒以内（前面で接続できるとき）に追従し、書きかけの文章と画像を保持します。**Settings**のスイッチを切るとスマホ側も解除します。デスクトップを閉じても最後の状態を保持します。コピーや送信は伏せる前の値を使います。
 
 最初の表示前にもDemo状態を確認します。通信エラーでは画面を隠して**Retry**を出します。同じブラウザーにDemo状態が残っている間は、cockpitの停止や旧版への切替だけでは実名表示に戻りません。cockpit未導入・未起動、または未対応の旧版で、Demoを受け取った履歴もない場合は従来の閲覧表示を続けます。両方を更新して、Demo中のデスクトップとスマホを一度再読み込みしてください。
 
-loginとaddressをまだ設定していない状態でdemo modeのまま**Phone access**を押すと、スイッチのすぐ下に「Turn off demo mode to set up phone access (once). After that you can switch it on and off in demo mode.」と出ます。**Turn off demo mode**を押すと、demo modeを切ってpageを開き直します。Settingsは閉じるので、もう一度**Settings**を開いて**Phone access**を押し、上の手順を進めます。
+**Settings → Phone** では、Demo 中も **Phone access** の初回設定とオン・オフができます。持ち主のログイン名、接続先、Serve の URL は画面に出ません。
 
-設定した後は、demo modeに戻しても、スイッチはそのまま使えます。loginとaddressは「hidden in demo mode」と表示され、画面には出ません。変更するときだけdemo modeを切ります。
+設定後に **Change owner or address** を押すと、持ち主や接続先を変更できます。入力した文字は隠れます。変更しない欄は空けておくと、保存済みの値が残ります。
 
 ### 裏で動くもの
 
@@ -109,7 +109,7 @@ loginとaddressをまだ設定していない状態でdemo modeのまま**Phone 
 - loginかaddressを変えると、4の確認は取り消され、会話とSendは確認し直すまで止まります。確認を自分で取り消すには`echo '{"policy_reviewed": false}' | agentstack-mobile apply`を実行します。
 - launchdがreaderを起動できなかったときは、Phone accessをオフに戻し、jobもplistも残しません（次のloginで勝手に起動しないように）。
 - jobは、オンにしたときのPythonでreaderを動かします。そのPython（venvやHomebrewの古い版）を消すと、Statusに**The Python this reader was set up with is gone**と出ます。Phone accessを一度切って入れ直すと、今のPythonで作り直します。
-- cockpitのdemo modeでは、Phoneの節はlogin・address・ServeのURLを画面に出しません（demo modeが隠すのはユーザー名とコンピューター名だけなので）。設定と変更はdemo modeを切って行います（[demo modeのとき](#demo-modeのとき)）。
+- Demo 中も [持ち主と接続先を設定・変更](#demo-modeのとき)できます。
 - PhoneのスイッチはServeとFunnelの状態を読み取ります。WSL2のServeの追加・削除は別の操作です。policyとFunnelはTailscaleで管理します。
 
 cockpitなしで同じことをするには、`agentstack-mobile status`で状態を見て、`echo '{"access": true, "owner_login": "owner@example.com", "public_origin": "https://computer.example.ts.net:9443", "policy_reviewed": true}' | agentstack-mobile apply`で入れ、`agentstack-mobile off`で切ります。
@@ -166,6 +166,8 @@ Tailscaleを接続し、Android ChromeでreaderのHTTPSのServeアドレスを�
 2. 左右にスワイプするか、左右の矢印を押して、前後の付箋へ移ります。一覧のアイコンで全件を見られます。
 3. 選択肢のボタンか **OK** を押すか、文字を打って上矢印を押します。クリップから画像やファイルを 8 件まで添えられます。
 
+承認や質問を待っていることを自動で知らせる付箋には **OK** が出ません。会話を開いて答えます。
+
 付箋に付いたファイルの名前を押すと、その場で中身を読めます。下矢印で畳んだ付箋は、未回答のまま残ります。× は破棄で、返信にも承認にもなりません。書きかけの文が残る時や、送れたか分からない時の扱いは [Telemetry の説明](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.md#スマホの付箋)にあります。
 
 ## スマホへ通知する（Android Chrome・任意）
@@ -199,7 +201,7 @@ Demo mode中も通知を送りますが、端末の設定にかかわらず本�
 
 Graphの左上に稼働中・待機中の数をアイコンで表示します。件数をタップすると該当するエージェントの肖像と名前が並び、選ぶとReading Viewを開けます。要確認のエージェントがいると稼働中のアイコンに印が付き、一覧の先頭にレビュー待ち（`!`）や質問（`?`）が並びます。情報アイコンから観測時刻、期間、取得状態を確認できます。スマホではGraphの下に要確認のagentが並び、その右の一覧アイコンでActivityを開きます。iPadなど幅の広い画面ではGraphと要確認・Activityを左右に並べます。Activityの情報アイコンからもデータの取得状態を確認できます。
 
-複数のエージェントは、Graphの選択アイコン、ヘッダーのペインアイコン、またはReading Viewの追加アイコンから選びます。Graphとペインの境目をドラッグして広さを調整し、端で放すと片方だけを表示できます。ヘッダーから元の配置に戻れます。スマホのホームでは、Graphと要確認欄の間の仕切りも動かせます。
+複数のエージェントは、Graphの選択アイコン、ヘッダーのペインアイコン、またはReading Viewの追加アイコンから選びます。Graphとペインの境目をドラッグして広さを調整し、端で放すと片方だけを表示できます。ヘッダーから元の配置に戻れます。スマホのホームでは、Graphと要確認欄の間の仕切りも動かせます。下の仕切りを上へ引くと活動履歴が開き、下へ戻すと星図に戻ります。
 
 複数表示でも各ペインはReading Viewから始まります。ペンのアイコンで広い入力欄を開き、別のペインに切り替えてもそのペインの下書きが残ります。添付アイコンからJPEG、PNG、WebPの画像や、任意の形式のファイルを選べます。
 
@@ -396,6 +398,8 @@ Terminalだけを戻す場合は共有設定を`false`にするか項目を除�
 
 ## スマホの Reader で agent の作業を見る
 
+虫眼鏡から発言を探し、**Search all agents** で終了した会話も探せます。「全部」でつないだパソコンにも検索語が届きます。「メールだけ」の相手には届きません。端末のない dot や Muse を選ぶと、その相手の Mail が開きます。
+
 Reader の見出しの下の 1 行に、model の表示名・harness・effort の目盛りが出ます。押すと、model id・context の使用量・Computer use と Browser use の今の値を開きます。この行を長押しすると model id をコピーします。
 
 **モデルやプロバイダーの途中切替**: **Send from phone** が有効なとき、詳細シート内のモデル名（`›`、`Switch model`）や利用枠上限時の **`Switch model`** から別モデルへ切り替えられます。手順と条件は [会話の途中でモデルやプロバイダーを替える（スマホ）](switch-model.md#スマホで替える) を参照してください。
@@ -436,7 +440,11 @@ Reader の権限アイコンを押すと、会話を残したまま **Session co
 - 1 pageは最大40件・512 KiBです。発言1件とMailの本文1通はそれぞれ16 KiBで切り、切ったことを示します。pageに収まらなかった発言は飛ばさず、次の**Show older**で出します。1件だけでpageに収まらない発言は、さらに短く切って切ったことを示します。それでも出せないものがあれば、その位置に**Some messages are omitted here**と出します。toolの呼び出しは名前の1行で表示し、Terminalが有効なときは操作行をタップしてShell・Edit・Read・MCP・Webの記録された入出力を開けます（下記の「Agent step の詳細」）。fileと画像は名前のchipで出ます（下記のpreview）。発言から端末の行へ移る機能はスマホにはありません。
 - Claude Code・Codex・dsh の Edit・Write では追加・削除の行数が出ます。押すとその操作の記録だけを取得し、段の直下に差分を文字として表示します。最初のページには行数だけが入り、差分には 400 行と 64 KiB の上限があります。Demo mode では既存の規則で path と本文を伏せます。
 - Claude Code の Bash と Codex の Shell は、押すと記録されたコマンドと出力が段の直下に開きます。分かっている非ゼロの終了コードは段を開く前から表示します。本文は押したときにその操作分だけ取得します。コマンドは 8 KiB、出力は 400 行または 64 KiB までです。最初は出力の 8 行を表示し、残りは **Show N more lines** で開けます。制御文字を除いたテキストを描き、Demo mode では既存の規則で伏せます。
-- 開けるfileのchipは押せる形（末尾に**›**）で、押すとConversationの上にpreviewを出します。readerはcockpitの固定のroute `GET /telemetry/conversation/preview`をloopbackで呼び、cockpitがそのたびに、記録とbindingが変わっていないこと、agentの作業folder（またはPCで指定したroot）の中であること、symlinkでない本来のpathであること、種類と大きさ・画素数を確かめます。fileの名前では断りません。テキストは先頭32 KiBまでを表示し、切ったときは**Showing the start of the file**と出します。Markdownは会話本文と同じ描画器で表示し、幅の広い表は横にスクロールできます。ソースのアイコンで原文の編集に切り替えられます。HTML ファイルは `/view/conversation/html` からサンドボックス CSP（`sandbox allow-scripts; ...`）付きの `text/html` として表示でき、SVG は文字として表示します。画像はcockpitがスマホのプレビュー上限に合わせて必要なときに縮小し、画素だけをPNGに描き直します。readerがさらに確かめます（IHDR・IDAT・IENDだけのPNG、1辺8192 px・合計8 Mpx・4 MiBまで）。元画像の読取上限を超える場合、開けない種類、範囲外のfileは理由だけを出します。表示するのは**今のfile**で、記録した時点の中身と違うことがあり、previewの下にそう出します。previewを表示できたときだけ上に**Save**が出ます。押すと、テキストは表示した範囲（Markdownを編集した場合は編集後の原文）、画像は描き直したPNGを端末にダウンロードします。HTML・SVG・XMLは文字のfileとして、名前の末尾に`.txt`を足します。新しく読みに行くことはありません。Android・iOSとも、browserのdownloadとしてDownloadsやFilesに入ります。iOSで画像を写真に入れたいときは、画像を長押しして保存します。保存したfileは端末に残り、Closeでは消えません。通常のfile chipにはtoolの呼び出しから取り出した参照を使います。範囲外・previewしない種類のfileには、cockpitが参照を付けないので、名前だけの押せないchipになります。
+- 会話のファイルを押すと、現在の内容が開きます。記録時の内容と異なる場合があります。cockpit は参照の有効性、作業フォルダーや許可した範囲、実際のパス、形式と大きさを読み出すたびに確認します。対象外のファイルは名前だけを表示します。
+- Markdown や PDF の文を選ぶか、鉛筆で PDF の図や静止画を囲みます。コメントを書き、**Add** または **Save** を押します。引用だけで返すには、入力前に **Reply with quote** が表示されていれば押します。番号で編集、件数で一覧を開きます。**Return to draft**（宛先が不明なら **Move to composer for review**）で戻り、宛先を確認してまとめて送ります。通信が切れても読み込み済みの部分は読めます。
+- HTML は鉛筆を押して文や点をタップします。文字を長押しして範囲を調整し、そばの鉛筆を押すと一部だけ引用できます。図は **Select area** で囲みます。Excel は別シートの指摘も一覧から開けます。[形式別の操作と上限](read-a-file.md)を参照してください。
+- 動画（512 MiB まで）は止めて囲み、鉛筆の横から再生を再開します。3D は 1 本指で回転、2 本指で拡大・縮小と移動ができます。別の PC からの中継は変換後も 1 応答 16 MiB までです。
+- 通常のテキストは先頭 32 KiB までです。**Showing the start of the file** は残りがある印です。Markdown は原文に切り替えて編集できます。画像は必要に応じて縮小した PNG（1 辺 8,192 ピクセル、800 万画素、4 MiB まで）です。**Save** は表示したテキスト、編集した Markdown または PNG の写しを端末に保存します。元のファイルは変わりません。保存した写しは資料を閉じても端末に残ります。
 - assistantの本文は太字・見出し・リスト・表・コードを描き、コードと表に**COPY**を付けます。生のHTMLは文字として表示します。HTTP(S)／mailtoのリンクは別tabで開けます。`!`の記録は**SHELL**のコマンドと出力にまとめ、それぞれコピーできます。長い出力は畳んで開けます。自動通知は短い活動の要約だけを出し、task IDや出力fileのpathなどのsystemの詳細は渡しません。記録中のORRERY Mailはcardから本文を開けますが、既読・ACK・返信はしません。描画器の出典と同期確認は[同梱ソースの説明](https://github.com/gyroid-eth/orrery-telemetry/blob/master/dashboard/mobile/MARKDOWN_SOURCE.md)にあります。
 - コンピューターの負荷が高いと、cockpitが記録とbindingを確かめるのに数秒かかり、最初の表示まで**Loading the record…**が数秒続くことがあります。readerは15秒まで待ち、それでも返らなければ**Taking longer than usual**と**Retry**を出します。待つか押せば読み直し、表示中の発言は消しません。
 - tabが前面の間は約5秒ごとに最新のpageを更新します。上へscrollして読んでいる間は新しい発言で表示が動きません。読み返している間は新しい発言の追従を止め、下端へ戻すと再開します。保持は最大200件で、そこに達すると**Show older**は止まります。pageの印が切れたら最新のpageを読み直します。

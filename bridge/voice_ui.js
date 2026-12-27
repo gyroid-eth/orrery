@@ -14,9 +14,8 @@
   // voice in any language. An older machine names none, and would refuse the longer key.
   function speakerFor(session,scientists,remote=session.includes('@')){
     const name=session.split('@',1)[0];
-    // Demo mode shows agent names. A name it hides must not be heard either.
-    if(OrreryDemo.mask(name)!==name)return 'Preston';
-    const speaker=speakers.find(([suffix])=>name.endsWith(suffix))?.[1]??'Preston';
+    // A hidden name must not determine either voice, even on fallback.
+    const speaker=automaticVoice(name)?.[1]??'Preston';
     const scientist=scientistsOff()?null:scientistOf(name,scientists,remote);
     return scientist?speaker+'+'+scientist:speaker;
   }
@@ -31,8 +30,11 @@
   }
   function ownVoice(name){return ownVoices().find(([agent])=>agent===name)?.[1]??null;}
   // The choice is for an agent on this machine. Another may have one of the same name.
+  function automaticVoice(name){
+    if(OrreryDemo.mask(name)===name)return speakers.find(([suffix])=>name.endsWith(suffix));
+  }
   function scientistOf(name,scientists,remote=false){
-    const wanted=(remote?null:ownVoice(name))??speakers.find(([suffix])=>name.endsWith(suffix))?.[0];
+    const wanted=(remote?null:ownVoice(name))??automaticVoice(name)?.[0];
     return wanted&&Array.isArray(scientists)&&scientists.includes(wanted)?wanted:null;
   }
   function chooseVoice(name,scientist){

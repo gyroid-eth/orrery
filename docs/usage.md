@@ -165,15 +165,15 @@ pin は左 roster だけの機能です。右の mail rail や mini-orrery に�
 
 ## Usage（残量表示）
 
-header の Settings の左にある `LEFT  CLAUDE 41%  CODEX 47%` の pill は、**アカウント単位の利用枠があとどれだけ残っているか**です。各 agent の `CTX`（その session の context の使用率）とは別物です。pill には provider ごとに、通常の枠のうち **残りが最も少ない window の %**（次の仕事を実際に縛る枠）を出します。
+ヘッダーの `LEFT` はアカウントの残量です。通常の利用枠で残りの割合が最も小さいものを示します。`CTX` は各セッションのコンテキスト使用率です。
 
 残量が、リセットまで均等に使った場合の目安を3ポイント以上下回ると、残量の弧から目安の位置まで細い線が伸び、先端に点が付きます。古い値や目安を計算できない枠には表示しません。
 
-pill をクリックすると `Usage left` が開き、provider が返した window を円弧の dial で、reset までの時間つきで並べます。
+`LEFT` を押すと `Usage left` に各枠とリセットまでの時間が出ます。Telemetry の `AGENTSTACK_CODEX_HOMES` に複数の `CODEX_HOME` を名前付きで登録すると、場所ごとの残量が帯と一覧に出ます。起動アカウントは変わりません。
 
-Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのproviderごとに表示を切り替えられます。`LEFT` pillと`Usage left`の両方に反映され、非表示の選択はこのbrowserに保存されます。後から追加されたproviderは既定で表示されます。DeepSeekの残高が$5未満の場合は、pillと残高行を低残量と同じ赤で表示します。残高が不明または取得できない場合はグレー、アカウントが利用できない場合はアンバーで表示します。
+**Settings → Usage** で提供元や Codex の場所ごとに表示を切り替えます。選択はこのブラウザに保存され、追加分は既定で表示されます。DeepSeekの残高が$5未満の場合は、pillと残高行を低残量と同じ赤で表示します。残高が不明または取得できない場合はグレー、アカウントが利用できない場合はアンバーで表示します。
 
-- **Claude**: `5h`（5 時間の枠）、`7d`（週の枠）、モデル別の週の枠（`FABLE` など。サーバーが返したときだけ）
+- **Claude**: `5h`（5 時間の枠）、`7d`（週の枠）、モデル別の週の枠（`FABLE` など。サーバーが返したときだけ）。モデル別の枠は詳細で確認できます。上部に出る Claude の残量には、特定のモデルだけの枠を含めません。
 - **Codex**: `5h`、`7d`。Spark などの名前付きの追加枠は `ADDITIONAL LIMIT` の下に分けて出し、pill の値には使いません。追加枠を全く使っていないときは `untouched · 5h / 7d at 100% left` の 1 行にまとめます
 - **OpenCode Go**: `5h`・週・月の3枠を読み、pill には残りが最も少ない枠の % を出します。pill または `Usage left` を開くと3枠とも表示します
 - **Antigravity**: Gemini の `5h` と `7d`

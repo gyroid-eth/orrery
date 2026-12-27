@@ -17,14 +17,14 @@ def staged_sheet(cockpit):
       renderRoster();
       const source=OrreryConversationSource.Source.prototype;
       source.read=async()=>({ok:true,agent:agent.name,mode:'cursor',before:'start',after:'end',
-        events:[{id:'xlsx',kind:'tool',role:'assistant',text:'show_files',references:[{id:'a'.repeat(32),label:'sales.xlsx',kind:'file'}]}]});
+        events:[{id:'xlsx',kind:'text',role:'assistant',text:'show_files',references:[{id:'a'.repeat(32),label:'sales.xlsx',kind:'file'}]}]});
       window.book={pending:true,ok:true,kind:'workbook',label:'sales.xlsx',version:'1',document_path:'/fixture/sales.xlsx',
         sheets:[{name:'Sales!Final',rows:[[['1'],['2']],[['3'],['','B1*2']]]},{name:'Sales',rows:[[['1']]]}]};
       source.reference=async()=>{window.loaded=book.version;return structuredClone(book);};
     })()""")
     js("conversationView.open()")
     wait("!!document.querySelector('.conversation-file')")
-    js("document.querySelector('.conversation-file').click()")
+    js.press('.conversation-file')
     wait("!!document.querySelector('.workbook td')")
     for action,index in [('mousePressed',0),('mouseReleased',3)]:
         x,y=js(f"(()=>{{const r=document.querySelectorAll('.workbook td')[{index}].getBoundingClientRect();return [r.x+10,r.y+10]}})()")
@@ -62,15 +62,36 @@ def test_workbook_range(staged_sheet, insert):
         js("book.sheets[0].rows.unshift([['New']]); book.version='2'; book.pending=false")
         wait("window.loaded==='2'")
         assert js("document.querySelector('.workbook td').textContent==='1'")
+        assert js("document.querySelector('.workbook small').textContent.includes('New version')")
+        assert not js("document.querySelector('.workbook small').textContent.includes('Calculating')")
     else:
         js("book.sheets[0].rows[1][1][0]='4'; book.pending=false")
         wait("document.querySelectorAll('.workbook td')[3].textContent==='4'")
     assert js("document.querySelector('.workbook td').dataset.pin==='1'")
-    js("document.querySelectorAll('.workbook nav button')[1].click()")
+    js.press('.workbook nav button:last-child')
     assert js("!document.querySelector('.workbook [data-pin]')")
-    js("document.querySelector('.workbook nav button').click()")
+    js.press('.workbook nav button')
     assert js("document.querySelector('.workbook td').dataset.pin==='1'")
-    js("document.querySelector('.pin-line .pin-remove').click()")
+    js.press('.pin-line .pin-remove')
     wait("!document.querySelector('.workbook [data-pin]')")
     if insert:
         wait("document.querySelector('.workbook td').textContent==='New'")
+        assert js("document.querySelector('.workbook small').hidden")
+
+
+@pytest.mark.parametrize('failure', ["throw Error('Offline')", "return {ok:false,error:'preview_unavailable'}"])
+def test_workbook_retry_keeps_comments(staged_sheet, failure):
+    js, wait = staged_sheet
+    js("""window.originalRead=OrreryConversationSource.Source.prototype.reference;
+        OrreryConversationSource.Source.prototype.reference=async()=>{""" + failure + "}")
+    wait("!!document.querySelector('.workbook small button')")
+    assert js("document.querySelector('.workbook small button').textContent==='Retry'")
+    assert not js("document.querySelector('.workbook small').textContent.includes('Calculating')")
+    assert js("document.querySelector('.workbook td[data-pin]').textContent==='1'")
+    js("OrreryConversationSource.Source.prototype.reference=originalRead")
+    js.press('.workbook small button')
+    wait("document.querySelector('.workbook small').textContent==='Calculating…'")
+    js("book.pending=false;book.sheets[0].rows[1][1][0]='4'")
+    wait("document.querySelectorAll('.workbook td')[3].textContent==='4'")
+    assert js("document.querySelector('.workbook small').hidden")
+    assert js("document.querySelector('.pin-line textarea').value==='Change A1 to 45'")

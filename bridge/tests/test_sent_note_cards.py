@@ -10,13 +10,23 @@ from test_sticker_reply_row import _event, _open_events
 
 @pytest.mark.parametrize('count', [3, 4, 20])
 def test_sent_notes_disclosure(cockpit, count):
-    raw = ' | '.join(f'Note {n}: File: "/work/guide.md" | Quote: "Section {n}" | Instruction: "Review paragraph {n}."'
+    names = ['field-notes-'*9+'guide.md', 'tides.md']
+    raw = ' | '.join(f'Note {n}: File: "/work/{names[int(n>1)]}" | Quote: "Section {n}" | Instruction: "Review paragraph {n}."'
                      for n in range(1, count+1))
     client = cockpit[2]
     js,wait = _open_events(cockpit, [_event('review',raw)])
     js("""window.cards=()=>[...document.querySelectorAll('.sent-notes b')].filter(b=>b.getClientRects().length).length;
           window.more=()=>document.querySelector('.sent-notes button[aria-expanded]')""")
     assert js('cards()') == 3
+    assert js("""(()=>{
+          const box=document.querySelector('.sent-notes'),title=box.querySelector('small'),toggle=box.querySelector('summary');
+          const rect=toggle.getBoundingClientRect(),name=title.getBoundingClientRect();
+          return toggle.title==='Original'&&toggle.getAttribute('aria-label')==='Original'&&
+            toggle.textContent==='Original'&&rect.height>=24&&rect.left>=name.right&&
+            rect.right<=box.getBoundingClientRect().right+1&&Math.abs(name.top+name.height/2-rect.top-rect.height/2)<6;
+        })()""")
+    js("document.querySelector('.sent-notes summary').click()")
+    wait("!!document.querySelector('.sent-notes details[open]')")
     assert js("document.querySelector('.sent-notes details div').textContent") == raw
     def capture(mode):
         if out := os.getenv('NOTES_SCREENSHOTS'):
@@ -40,6 +50,7 @@ def test_sent_notes_disclosure(cockpit, count):
     capture('open')
     js('conversationView.close();conversationView.open()')
     wait("!!more()")
+    assert js("document.querySelector('.sent-notes details').open")
     assert js('cards()') == count
     js('more().click()')
     assert js('cards()') == 3
@@ -89,7 +100,10 @@ def test_demo_masks_configured_words(cockpit):
     body = 'Overall: "比較" | Note 1: File: "/work/Fixture Person.md" | Quote: "公開の引用" | Instruction: "Fixture Person を確認"'
     js,wait = _open_events(cockpit,[_event('note',body)])
     wait("window.OrreryDemo?.on && !document.querySelector('.sent-notes').innerText.includes('Fixture Person')")
+    js("document.querySelector('.sent-notes summary').click()")
+    wait("!!document.querySelector('.sent-notes details[open]')")
     visible = js("document.querySelector('.sent-notes').innerText")
+    assert 'Fixture Person' not in visible and 'Copy' in visible
     assert '.md' in visible and 'を確認' in visible and '公開の引用' in visible
     if out := os.getenv('SENT_NOTES_OUT'):
         js('document.fonts.ready')

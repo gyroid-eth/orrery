@@ -194,7 +194,7 @@ def test_hundred_pdf_notes_one_attachment_and_ack(pdf_cockpit, cockpit):
         blank, number, heading, quote, comment = lines[2+5*(i-1):2+5*i]
         assert (blank, number) == ('', f'Note {i}:')
         assert heading.startswith('Heading: ') and quote.startswith('Quote: ') and comment.startswith('Instruction: ')
-        assert json.loads(heading[len('Heading: '):]) == f'PDF text · page {(i-1)%3+1} · TeX location unverified'
+        assert json.loads(heading[len('Heading: '):]) == f'PDF text · page {(i-1)%3+1}'
         assert json.loads(quote[len('Quote: '):]) == f'合成引用 {i}：図📄 の説明。'
         assert json.loads(comment[len('Instruction: '):]) == f'  指示 {i}：根拠を残す 📄 | 注\n二行目に補足。  '
     sent = js("packets.filter(p=>['submit-prompt','steer-prompt','input','interrupt'].includes(p.type))")

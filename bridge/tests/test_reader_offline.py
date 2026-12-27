@@ -59,6 +59,74 @@ def fail_read(js,wait,code):
     wait("errorSeen")
 
 
+def test_html_box(cockpit):
+    def drag(x0,y0,x1,y1):
+        for kind,x,y,held in [('mouseMoved',x0,y0,0),('mousePressed',x0,y0,1),
+                              ('mouseMoved',x1,y1,1),('mouseReleased',x1,y1,0)]:
+            client.call('Input.dispatchMouseEvent',type=kind,x=x,y=y,button='left',buttons=held,clickCount=1)
+    js,wait,client=prepare(cockpit,width=1440)
+    html='''<style>body{margin:0;font:18px system-ui;color:#203856;background:#fffdfa}
+        section{padding:24px;height:110vh}h1{font-size:26px;margin:0 0 12px}
+        svg{display:block;background:#eef6fa;border-radius:12px}</style>
+        <section><h1>River flow</h1><svg id="delta" width="260" height="110">
+        <path d="M0 95 Q100 90 130 63 T260 24" stroke="#228083" fill="none" stroke-width="5"/>
+        <text x="24" y="34">Spring</text></svg></section>
+        <section hidden><h1>Wind map</h1><canvas id="gust" width="260" height="110"></canvas>
+        <iframe id="legend" style="position:absolute;top:140px;left:180px;width:100px;height:40px"></iframe></section>
+        <script>
+        const c=gust.getContext('2d');c.fillStyle='#ecf6fa';c.fillRect(0,0,260,110);
+        c.lineWidth=3;c.lineCap='round';
+        for(let i=0;i<5;i++){
+          c.strokeStyle=['#1a657e','#218d91','#20adab','#edac4d','#ef804b'][i];
+          const y=i*14+25;c.beginPath();c.moveTo(12,y);
+          c.bezierCurveTo(118,y+48,130,y-47,247,y);c.stroke();
+        }
+        function next(){document.querySelector('section').hidden=true;
+        document.querySelectorAll('section')[1].hidden=false}
+        document.onclick=next;document.onkeydown=e=>{if(e.key==='ArrowRight')next()}</script>'''
+    js("""hdEvents[0].references=[{kind:'file',format:'html',label:'map.html',id:'a'.repeat(32)}];
+      OrreryConversationSource.Source.prototype.pathRequest=async()=>({
+        document_path:'/test/map.html',text:%s,editable:[]});0""" % json.dumps(html))
+    registered(js,wait)
+    js("Object.assign(currentAgents[0],{act_state:'wait',running:true});pinDeck.refresh()")
+    def button(name):
+        expr=f"""document.querySelector('.conversation-preview [aria-label="{name}"]')"""
+        assert js(expr+'?.getBoundingClientRect().width>0'),name
+        press(js,client,expr)
+    def save(text):
+        wait("document.querySelector('.conversation-pdf-region-editor:not([hidden]) textarea')===document.activeElement")
+        client.call('Input.insertText',text=text)
+        button('Select area')
+        assert js("""document.querySelector('[aria-label="Select area"]').getAttribute('aria-pressed')==='false'""")
+        button('Add quote')
+        wait("!document.querySelector('.conversation-pdf-region-editor:not([hidden])')")
+    x,y,w,h=js("""(()=>{const r=document.querySelector('iframe[title="HTML preview"]').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()""")
+    def area(text):
+        button('Add notes')
+        button('Select area')
+        js("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))")
+        drag(x+27,y+76,x+265,y+167)
+        save(text)
+    area('Label the curve')
+    button('Add notes')
+    drag(x+55,y+90,x+55,y+90)
+    area('Draw the wind')
+    drag(x+27,y+39,x+166,y+39)
+    save('Shorten the heading')
+    drag(x+200,y+300,x+200,y+300)
+    save('Move this point')
+    js.press('.conversation-preview-close')
+    wait("document.querySelector('.conversation-preview').hidden")
+    js.press()
+    wait("packets.some(p=>p.type==='submit-prompt')")
+    sent=js("packets.filter(p=>p.type==='submit-prompt').map(p=>p.data)")
+    expected=f'Box left {round(2700/w)}–{round(26500/w)}%, top {round(7600/h)}–{round(16700/h)}%'
+    assert len(sent)==1 and sent[0].count(expected)==2
+    for part in ['Slide 1','River flow','Spring','svg#delta','Slide 2','canvas#gust','iframe#legend','Wind map','Point ',
+                 'Label the curve','Draw the wind','Shorten the heading','Move this point']:
+        assert part in sent[0]
+
+
 @pytest.mark.parametrize('owner',['same','missing'])
 def test_html_refresh_uses_the_same_file_after_switch(cockpit,owner):
     js,wait,_=prepare(cockpit)

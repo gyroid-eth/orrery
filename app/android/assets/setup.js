@@ -33,6 +33,52 @@ const WHY={
  crash:name=>['The page stopped',['bad','The conversation ended','The page stopped answering, so the microphone was released.']],
 };
 
+const watching=new IntersectionObserver(entries=>{
+ for(const e of entries)if(e.isIntersecting){
+  watching.unobserve(e.target);act('check',e.target.dataset.id);
+ }
+});
+function status(id,label){
+ const host=state.hosts.find(h=>h.id===id);
+ if(host)host.status=label;
+ const el=$('status-'+id);
+ if(el){el.textContent=label;el.classList.toggle('ready',label==='Ready');}
+}
+function computers(s){
+ const box=$('hosts'),list=s.step==='list',hosts=s.hosts||[];
+ const show=!typing&&s.step!=='connected'&&(list||hosts.length);
+ watching.disconnect();box.hidden=!show;
+ const main=box.parentElement;
+ main.classList.toggle('choices',!!show);main.classList.toggle('list',list);
+ if(!show)return;
+ const pos=box.scrollTop;
+ box.replaceChildren();
+ if(!list){const title=document.createElement('h2');title.textContent='Switch computer';box.append(title);}
+ const short=h=>h.address.split(/[.:]/)[0];
+ const names=hosts.map(short);
+ for(const h of hosts){
+  const row=document.createElement('div'),button=document.createElement('button'),name=document.createElement('span');
+  row.className='host';button.dataset.id=h.id;
+  button.innerHTML='<svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>';
+  name.textContent=short(h);
+  if(names.indexOf(short(h))!==names.lastIndexOf(short(h))||short(h)===s.name.split('.')[0]){
+   const address=document.createElement('small');address.textContent=h.address;name.append(address);
+  }
+  const hint=document.createElement('em');hint.id='status-'+h.id;
+  button.append(name,hint);button.onclick=()=>act('choose',String(h.id));
+  row.append(button);box.append(row);status(h.id,h.status||'Checking…');
+  if(!h.status)watching.observe(button);
+  if(list&&h.removable){
+   const forget=document.createElement('button');forget.textContent='×';forget.setAttribute('aria-label','Forget '+name.textContent);
+   forget.onclick=()=>{if(forget.textContent==='Forget')act('forget',String(h.id));else forget.textContent='Forget';};
+   row.append(forget);
+  }
+ }
+ if(s.step!=='start'){
+  const add=document.createElement('button');add.id='add';add.textContent='+  Add a computer';add.onclick=()=>act('add');box.append(add);
+ }
+ box.scrollTop=pos;
+}
 function draw(){
  const s=state,name=s.name||'your computer',short=name.split('.')[0],to=name===short?' ':'\n',on=s.tailscale==='on';
  let link='off',title,rows,go,other=null,note=s.note||'';
@@ -45,7 +91,9 @@ function draw(){
   link=on?'cut':'off';title=head;rows=on?[ts,line]:[line];go=on||s.why==='crash'?again:fixTailscale();other=another;}
  else if(!on){title='Connect to your computer';rows=[ts,['later','Your computer','Next: scan its code.']];go=fixTailscale();other=['What is Tailscale?',()=>act('about')];}
  else{link='net';title='Scan your computer’s code';rows=[ts,['now','Your computer','In Cockpit, open Settings, then Phone.',guide]];go=scan;other=type;}
+ if(s.step==='list'){title='Switch computer';rows=[];go=null;other=['Close',()=>act('back')];}
  if(typing){title='Type the address';rows=[['now','It is in Cockpit','Open Settings, then Phone.',guide]];go=['Connect',submit];other=['Back',()=>{typing=false;state.note='';draw();}];}
+ computers(s);
  // All of a new address is shown, on its own line. A long one breaks at its dots.
  $('orbit').dataset.link=link;$('title').replaceChildren(...title.split(/(?=\.)/).flatMap(part=>[document.createElement('wbr'),part]));$('rows').replaceChildren(...rows.map(r=>row(...r)));
  $('note').textContent=note;$('form').hidden=!typing;
@@ -77,6 +125,7 @@ $('scan-close').onclick=stopScan;$('scan-type').onclick=()=>{stopScan();type[1](
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)stopScan();});
 
 window.setup={
+ status,
  show(next){if(next.step!==state?.step){typing=false;}state=next;draw();},
  back(){if(scanning){stopScan();return true;}if(typing){typing=false;state.note='';draw();return true;}return false;}};
 act('ready');

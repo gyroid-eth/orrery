@@ -815,6 +815,8 @@ def test_one_composer_ordinary_send(staged,mode):
     assert js("packets.find(p=>p.type==='submit-prompt').data")=='Ordinary'
     assert js('pinDeck.reader.hasReference')
     if mode=='folded':
+        # The outgoing bubble crosses the Expand button on its way from the composer.
+        wait("document.querySelector('.conversation-submission')?.getAnimations().length===0")
         js.press('.pin-head [title="Expand"]')
         assert not js('promptInput.value')
     else:

@@ -334,7 +334,7 @@
     'paddingTop','paddingRight','paddingBottom','paddingLeft',
     'borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderStyle','color'];
   function isTextField(el){
-    if(!el||el.nodeType!==1||el.htmlTokenEditor)return false;
+    if(!el||el.nodeType!==1||el.htmlTokenEditor||el.style?.webkitTextSecurity==='disc')return false;
     if(el.nodeName==='TEXTAREA')return true;
     return el.nodeName==='INPUT'&&/^(text|search|url|email|tel|)$/i.test(el.getAttribute('type')||'');
   }

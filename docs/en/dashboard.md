@@ -158,7 +158,7 @@ The detail panel displays the backend's `resume_capability`. When a finished Cla
 - History panel: Claude / Codex transcript
 - Output panel: `LOG_*.md` and artifacts under the project or configured roots
 - terminal open / focus
-- two-step-confirmation EXIT for a running agent; `/api/exit` itself also accepts finished agents
+- two-step-confirmation EXIT for a running agent; `/api/exit` itself also accepts finished agents. In the standalone Telemetry dashboard, **Closes when the work is done** means the agent will finish its current task before closing. The request expires after 30 minutes if the task is still running. If you see **Exit again to stop now**, you have one minute to press **Exit** again to interrupt the task, even after the notice disappears. If the agent needs an answer, the warning explains that a second exit declines the request and closes the agent.
 - KILL / soft retirement for finished / gone agents with no attached tmux client
 - the `effort` row of a running agent: move the slider to change its reasoning effort without stopping it; the next request uses the new value. This works for Claude Code, Codex, Antigravity, dsh, and Hermes. A model with no selectable effort shows `This model has no selectable effort.`, and a launch that cannot change it shows `This harness uses its launch effort only.` See [Change reasoning effort while running](usage.md#change-reasoning-effort-while-running) for how each harness applies it
 
@@ -200,6 +200,8 @@ With [Codex App integration](codex-app.md), the dashboard reads the Bridge's all
 A Codex App runtime has no tmux pane. The dashboard performs no terminal attach, EXIT / KILL, or wake; jump / resume raises the macOS ChatGPT app. The Bridge, not the dashboard, owns inbox cold wake and delivery retry.
 
 ## NETWORK
+
+With [declared waits](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#declared-waits) enabled, an agent waiting for a build or similar job can register a deadline. **WAIT UNTIL** shows that time and changes to **WAIT OVERDUE** after the deadline. This feature is off by default.
 
 ![Telemetry NETWORK showing agent nodes connected by lineage and Mail edges](../images/telemetry/img/network.jpg)
 

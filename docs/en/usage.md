@@ -165,15 +165,15 @@ Pin is a feature of the left roster only. The right mail rail and the mini-orrer
 
 ## Usage (remaining quota)
 
-The `LEFT  CLAUDE 41%  CODEX 47%` pill to the left of Settings in the header shows **how much of the account-level quota is left**. It is different from each agent's `CTX` (the context usage of that session). For each provider, the pill shows the **% of the window with the least remaining** among the regular quotas (the one that actually constrains your next work).
+`LEFT` in the header shows the lowest remaining percentage across each account’s regular quota windows. `CTX` shows context use for the session.
 
 When the remaining quota falls at least 3 percentage points below an even spending pace, a thin line extends from the end of the arc to a dot at the expected remaining quota. Stale readings and windows without a known pace show no line or dot.
 
-Clicking the pill opens `Usage left`, which lays out the windows returned by the provider as arc dials, each with the time until reset.
+Click `LEFT` to see each quota and reset time in `Usage left`. Name multiple `CODEX_HOME` folders in Telemetry’s `AGENTSTACK_CODEX_HOMES` to see each folder’s quota in the bar and list. This leaves the launch account unchanged.
 
-In Settings, `Usage` lets you show or hide each provider, including Claude, Codex, OpenCode Go, and DeepSeek. The choice applies to both the `LEFT` pill and `Usage left` and is saved in this browser. Providers that appear later are shown by default. A DeepSeek balance below $5 uses the same alert red as a low quota in both the pill and balance row. An unknown or unavailable balance appears in gray. An unavailable account is marked in amber.
+Under **Settings → Usage**, show or hide each provider or Codex home. This browser saves your choices and shows new entries by default. A DeepSeek balance below $5 uses the same alert red as a low quota in both the pill and balance row. An unknown or unavailable balance appears in gray. An unavailable account is marked in amber.
 
-- **Claude**: `5h` (the 5-hour quota), `7d` (the weekly quota), and per-model weekly quotas (such as `FABLE`; only when the server returns them)
+- **Claude**: `5h` (the 5-hour quota), `7d` (the weekly quota), and per-model weekly quotas (such as `FABLE`; only when the server returns them). Open the details to see per-model quotas. The Claude indicator at the top uses only the shared quotas.
 - **Codex**: `5h` and `7d`. Named additional quotas such as Spark are shown separately under `ADDITIONAL LIMIT` and are not used for the pill's value. When an additional quota has not been used at all, it is collapsed into one line: `untouched · 5h / 7d at 100% left`
 - **OpenCode Go**: reads three windows (5-hour, weekly, and monthly). The pill shows the percentage left in the window with the least remaining, and opening the pill or `Usage left` shows all three.
 - **Antigravity**: Gemini `5h` and `7d`

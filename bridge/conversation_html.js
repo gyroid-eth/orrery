@@ -17,7 +17,7 @@
         get length(){return values.size}
       }});
     }
-    let noting=false,step=0;
+    let noting=false,step=0,ranges=false;
     const style=document.createElement('style');
     document.head.appendChild(style);
     addEventListener('click',e=>{
@@ -86,11 +86,12 @@
       for(let p=el;p;p=p.parentElement)if(getComputedStyle(p).opacity==='0')return false;
       return !clipped(el);
     }
-    function words(container){
+    function words(container,source=false){
       const walk=document.createTreeWalker(container,NodeFilter.SHOW_TEXT),parts=[];
       for(let node;(node=walk.nextNode());){
         const el=node.parentElement;
-        if(node.data.trim()&&visible(el)&&!el.closest('script,style,noscript'))parts.push(node.data.trim());
+        if(node.data.trim()&&visible(el)&&!el.closest('script,style,noscript'))
+          parts.push((source?original.get(node)?.raw??node.data:node.data).trim());
       }
       return parts.join('\n');
     }
@@ -113,7 +114,68 @@
       const scene=current();
       post({type:'read',page:pages().indexOf(scene)+1,step,words:words(document.body).slice(0,131072)});
     }
-    port.onmessage=({data})=>{
+    // The rectangle is drawn outside this document. Describe only visible content
+    // that meets it, including graphics that do not contain selectable text.
+    function describeBox(box){
+      const [x,y,w,h]=box,parts=[];
+      const overlaps=r=>r.right>x&&r.left<x+w&&r.bottom>y&&r.top<y+h;
+      const scene=pages().find(el=>{
+        const r=el.getBoundingClientRect();
+        return r.left<=x+w/2&&r.right>=x+w/2&&r.top<=y+h/2&&r.bottom>=y+h/2&&visible(el);
+      });
+      const scope=scene||document.body;
+      const title=scene&&[...scene.querySelectorAll('h1,h2,h3,h4')].filter(visible).findLast(el=>el.getBoundingClientRect().top<=y+h);
+      for(const el of scope.querySelectorAll('img,svg,canvas,iframe,video,button,input')){
+        if(!visible(el)||!overlaps(el.getBoundingClientRect()))continue;
+        const label=el.id?'#'+el.id:' '+(el.getAttribute('aria-label')||el.alt||'');
+        parts.push(el.localName+label.trimEnd().slice(0,48));
+        if(parts.length>=6)break;
+      }
+      const walk=document.createTreeWalker(scope,NodeFilter.SHOW_TEXT),range=document.createRange();
+      for(let node;parts.length<16&&(node=walk.nextNode());){
+        if(!node.data.trim()||!visible(node.parentElement)||node.parentElement.closest('style,script,noscript'))continue;
+        range.selectNodeContents(node);
+        if(![...range.getClientRects()].some(overlaps))continue;
+        // Find the intersecting line, even in a single long text node.
+        let lo=0,hi=node.length;
+        while(hi-lo>64){
+          const mid=(lo+hi)>>1;
+          range.setStart(node,lo);range.setEnd(node,mid);
+          if([...range.getClientRects()].some(overlaps))hi=mid;else lo=mid;
+        }
+        const saved=original.get(node),raw=saved?.raw??node.data;
+        const span=saved?.ranges?.findLast(r=>r.start<=lo);
+        if(span)lo=lo<span.end?span.from:lo+span.to-span.end;
+        parts.push(raw.slice(Math.max(0,lo-32),lo+128).trim());
+      }
+      const span=(a,b,size)=>Math.round(a*100/size)+'–'+Math.round(b*100/size)+'%';
+      const location='Box left '+span(x,x+w,innerWidth)+', top '+span(y,y+h,innerHeight)+' (viewport '+innerWidth+'×'+innerHeight+
+        ', scroll '+Math.round(scrollX)+', '+Math.round(scrollY)+')';
+      post({type:'selection',region:true,box,page:pages().indexOf(scene)+1,heading:title?words(title,true).slice(0,100):'',
+        text:[location,...parts].join(' · ').slice(0,480),old:'',run:''});
+    }
+    // Keep the pointer captured until release, even if the slide moves underneath.
+    let drawing;
+    function viewKey(){
+      const shown=[...document.querySelectorAll('section,.slide,[data-slide],h1,h2,h3,h4')].map((el,i)=>{
+        const r=el.getBoundingClientRect();
+        if(r.bottom>0&&r.top<innerHeight&&visible(el))
+          return [i,r.x,r.y,r.width,r.height,el.matches('h1,h2,h3,h4')?el.textContent.slice(0,160):''];
+      });
+      return JSON.stringify([step,scrollX,scrollY,innerWidth,innerHeight,shown]);
+    }
+    port.onmessage=event=>{
+      const {data}=event;
+      if(data.type==='beginBox'){
+        if(ranges)getSelection().removeAllRanges();
+        drawing=viewKey();
+      }
+      if(data.type==='quoteRange'&&ranges&&!getSelection().isCollapsed)select(event);
+      if(data.type==='box'&&noting){
+        if(drawing===viewKey())describeBox(data.box);
+        else post({type:'moved'});
+        drawing=null;
+      }
       if(data.type==='changes'&&CSS.highlights&&window.Highlight){
         // Live ranges collapse when a script replaces the text. Never wrap slide nodes.
         const hits=new Map(data.words.map(s=>[s,null]));
@@ -153,7 +215,10 @@
       }
       if(data.type==='notes'){
         noting=data.on;
-        style.textContent=noting?'html body *{pointer-events:none!important;-webkit-user-select:none!important;user-select:none!important}'+
+        if(ranges&&!noting)getSelection().removeAllRanges();
+        ranges=noting&&data.ranges;
+        const mode=ranges?'text':'none';
+        style.textContent=noting?'html body *{pointer-events:none!important;-webkit-user-select:'+mode+'!important;user-select:'+mode+'!important}'+
           'html body,html body [data-reader-ink]{pointer-events:auto!important;-webkit-user-select:text!important;user-select:text!important}':'';
         if(document.body)hitTest();
       }
@@ -173,9 +238,22 @@
     }
     for(const event of ['keyup','transitionend','animationend'])addEventListener(event,schedule,true);
     // A native long press may cancel pointerup. Finish only a stationary single touch.
-    let tap;
+    let tap,started,native=false;
+    function offer(){
+      if(!ranges||!native)return;
+      const s=getSelection();
+      if(s.isCollapsed){post({type:'range'});return;}
+      tap=null;
+      const r=s.getRangeAt(0).getBoundingClientRect();
+      post({type:'range',box:[r.left,r.top,r.width,r.height]});
+    }
+    document.addEventListener('selectionchange',offer);
+    addEventListener('scroll',offer,true);
     addEventListener('touchstart',e=>{
       tap=e.isTrusted&&noting&&e.touches.length===1?e.touches[0]:null;
+      started=e.timeStamp;
+      if(ranges&&native&&!getSelection().isCollapsed)tap=null;
+      native=ranges;
     },{capture:true,passive:true});
     addEventListener('touchmove',e=>{
       const t=e.touches[0];
@@ -183,15 +261,42 @@
     },{capture:true,passive:true});
     for(const name of ['scroll','touchcancel'])addEventListener(name,()=>{tap=null},true);
     for(const name of ['contextmenu','selectstart'])addEventListener(name,e=>{
+      if(ranges){tap=null;return;}
       if(tap&&noting)e.preventDefault();
     },true);
     addEventListener('touchend',e=>{
       const t=tap;tap=null;
       if(t&&e.isTrusted&&noting&&t.identifier===e.changedTouches[0].identifier){
+        if(ranges&&e.timeStamp-started>=450)return;
+        native=false;
         if(e.cancelable)e.preventDefault();
         select(e,t);
       }
     },{capture:true,passive:false});
+    // Preserve the browser's line breaks and collapsed whitespace. Only the
+    // confirmed phone quote gets the source text; never write it into the slide.
+    function sourceQuote(range,shown){
+      const root=range.commonAncestorContainer;
+      const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+      let out='',cursor=0;
+      for(let n=root.nodeType===3?root:walk.nextNode();n;n=walk.nextNode()){
+        if(!range.intersectsNode(n)||!visible(n.parentElement))continue;
+        const from=n===range.startContainer?range.startOffset:0;
+        const to=n===range.endContainer?range.endOffset:n.length;
+        const saved=original.get(n);
+        function offset(i,end){
+          const span=saved.ranges.findLast(r=>r.start<i);
+          return !span?i:i<span.end?(end?span.to:span.from):i+span.to-span.end;
+        }
+        for(const m of n.data.slice(from,to).matchAll(/\S+/g)){
+          const part=m[0],at=shown.indexOf(part,cursor),start=from+m.index;
+          if(at<0)continue;
+          out+=shown.slice(cursor,at)+(saved?.ranges?.length?saved.raw.slice(offset(start),offset(start+part.length,true)):part);
+          cursor=at+part.length;
+        }
+      }
+      return out+shown.slice(cursor);
+    }
     function select(e,point=e){
       if(!e.isTrusted||!noting||e.pointerType==='touch')return;
       const s=getSelection(),touch=e.type==='touchend';
@@ -223,7 +328,12 @@
           if(range.endOffset>start&&range.endOffset<end)range.setEnd(el,end);
         }
       }
-      const r=area||touch?new DOMRect(point.clientX,point.clientY,1,1):range.getBoundingClientRect();
+      let r=area||touch?new DOMRect(point.clientX,point.clientY,1,1):range.getBoundingClientRect();
+      if(e.type==='message'){
+        // A handle can extend a selection past the edge of a scrolled slide.
+        const x=Math.max(0,r.left),y=Math.max(0,r.top);
+        r=new DOMRect(x,y,Math.min(innerWidth,r.right)-x,Math.min(innerHeight,r.bottom)-y);
+      }
       if(!area&&!visible(el.nodeType===1?el:el.parentElement))return;
       // A double click on the trailing half of a large glyph can select the next word.
       const gap=Math.max(12,Math.min(96,r.height*.6));
@@ -231,8 +341,9 @@
       const scene=(el.closest?el:el.parentElement)?.closest('section,.slide,[data-slide]')||current();
       const title=[...(scene||document).querySelectorAll('h1,h2,h3,h4')].filter(visible).findLast(h=>
         h.contains(el)||h.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING);
-      const heading=(title&&words(title))||words(scene||document.body).slice(0,72);
-      const selected=area?'':s.toString().trim();
+      const heading=(title&&words(title,true))||words(scene||document.body,true).slice(0,72);
+      const selected=area?'':(masked&&ranges?sourceQuote(range,s.toString()):s.toString()).trim();
+      if(e.type==='message'&&selected.length<=512)native=false;
       // Selection.toString() collapses whitespace and may match a different passage.
       const raw=node=>(masked?original.get(node)?.raw:node.data)?.trim()||'';
       let run=el.nodeType===3&&range?.endContainer===el?raw(el):'';
@@ -251,10 +362,67 @@
     addEventListener('pointerup',select,true);
     addEventListener('keyup',e=>{if(e.key==='Shift')select(e)});
     addEventListener('click',schedule);
-    addEventListener('scroll',()=>post({type:'scroll'}),{passive:true});
+    addEventListener('scroll',()=>{drawing=null;post({type:'scroll'})},{capture:true,passive:true});
+    addEventListener('resize',()=>post({type:'scroll'}));
   }
 
-  function frame(body,html,onHint,signal){
+  // One drag at a time. Only this layer in the trusted outer frame disables
+  // panning. A normal touch in the slide still scrolls, selects or advances.
+  function boxTool(pencil,outer,port,signal,busy){
+    const button=pencil.cloneNode(false),doc=outer.document;
+    button.classList.remove('conversation-preview-frame');
+    button.title='Select area';
+    button.setAttribute('aria-label',button.title);
+    button.innerHTML='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 1.5"/></svg>';
+    const layer=doc.createElement('div'),mark=doc.createElement('div');
+    layer.style.cssText='position:fixed;inset:0;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none';
+    mark.style.cssText='position:fixed;pointer-events:none;box-sizing:border-box;border:2px dashed #e49b32;background:#f2b65a38;border-radius:3px';
+    let start;
+    function toggle(on=false){
+      start=null;layer.remove();mark.remove();
+      button.hidden=pencil.getAttribute('aria-pressed')!=='true';
+      button.setAttribute('aria-pressed',String(on));
+      button.classList.toggle('is-active',on);
+      if(on)doc.body.append(layer);
+    }
+    button.disabled=false;
+    toggle();pencil.after(button);
+    signal.addEventListener('abort',()=>button.remove(),{once:true});
+    pencil.addEventListener('click',()=>toggle(),{signal});
+    // The document closes an autosaved quote on outside pointerdown, before click.
+    root.addEventListener('pointerdown',e=>{
+      if(button.contains(e.target)&&busy()){e.preventDefault();e.stopPropagation();}
+    },{capture:true,signal});
+    button.onclick=e=>{if(e.isTrusted&&!busy())toggle(!layer.isConnected)};
+    layer.onpointerdown=e=>{
+      if(!e.isTrusted||e.button!==0)return;
+      if(!e.isPrimary||busy())return toggle();
+      port.postMessage({type:'beginBox'});
+      layer.setPointerCapture(e.pointerId);
+      start=e;doc.body.append(mark);
+      draw(e);
+    };
+    function draw(e){
+      if(!e.isTrusted||start?.pointerId!==e.pointerId)return;
+      const x=Math.max(0,Math.min(e.clientX,outer.innerWidth)),y=Math.max(0,Math.min(e.clientY,outer.innerHeight));
+      const box=[Math.min(x,start.clientX),Math.min(y,start.clientY),Math.abs(x-start.clientX),Math.abs(y-start.clientY)];
+      ['left','top','width','height'].forEach((p,i)=>mark.style[p]=box[i]+'px');
+      return box;
+    }
+    layer.onpointermove=draw;
+    layer.onpointercancel=layer.onlostpointercapture=()=>{if(start)toggle()};
+    layer.onpointerup=e=>{
+      const box=draw(e);
+      if(!box)return;
+      toggle();
+      if(Math.min(box[2],box[3])<8||busy())return;
+      doc.body.append(mark);
+      port.postMessage({type:'box',box});
+    };
+    outer.addEventListener('resize',()=>toggle(),{signal});
+    return ()=>{if(!start)mark.remove()};
+  }
+  function frame(body,html,onHint,signal,pencil,busy=()=>false){
     const shell=document.createElement('iframe');
     shell.title='HTML preview';
     shell.style.cssText='display:block;border:0;width:100%;height:100%;min-height:200px';
@@ -270,8 +438,10 @@
         if(e.source!==inner.contentWindow||e.origin!=='null'||e.data!=='reader-ready'||e.ports.length!==1)return;
         outer.removeEventListener('message',ready);
         const port=e.ports[0];
+        const clear=pencil&&boxTool(pencil,outer,port,signal,busy);
         signal.addEventListener('abort',()=>port.close(),{once:true});
         port.onmessage=({data})=>{
+          if(data?.type==='scroll'||data?.type==='read'||data?.type==='moved'||data?.type==='selection'&&!data.region)clear?.();
           if(data?.type==='mask'&&Array.isArray(data.words)){
             if(data.words.length>65536||!data.words.every(s=>typeof s==='string')||
                data.words.reduce((n,s)=>n+s.length,0)>8388608)return;
@@ -309,6 +479,7 @@
     host.setAttribute('data-markdown-edit','');
     body.style.padding='0';
     notice.textContent='';
+    const busy=()=>working||editor||quotes?.busy();
     const pencil=control('edit','Add notes',()=>{
       if(editor||quotes?.busy())return;
       noting=!noting;
@@ -420,8 +591,12 @@
             scene={page:msg.page,step:msg.step};
           if(speak)speak.disabled=!blocks.length;
         }
-        if(msg.type==='scroll'&&!quotes?.busy()){anchor=null;quotes?.layout();}
-        if(msg.type!=='selection'||!noting||working||editor||quotes?.busy()||!quotes)return;
+        if(msg.type==='scroll'&&!quotes?.busy()||anchor?.region&&(msg.type==='scroll'||msg.type==='read')){
+          anchor=null;quotes?.layout();
+        }
+        if(msg.type==='moved')return feedback('View changed. Select the area again.');
+        if(msg.type!=='selection'||!noting||busy()||!quotes)return;
+        if(notice.textContent==='View changed. Select the area again.')feedback('');
         const {text,heading,page,box,run}=msg;
         if(typeof text==='string'&&text.length>512){feedback('Select up to 512 characters.');return;}
         if(typeof text!=='string'||!text.trim()||typeof heading!=='string'||
@@ -443,14 +618,14 @@
               tokens.push({start:r.from-start,end:r.to-start,label:view.text.slice(r.start,r.end)});
           }
         }
-        anchor={source,text,old,box,run,tokens,editable:!!old&&old.length<=512&&
+        anchor={source,text,old,box,run,tokens,region:msg.region===true,editable:!!old&&old.length<=512&&
           run.includes(old)&&run.indexOf(old)===run.lastIndexOf(old)&&data.editable?.includes(run)&&
           data.text.indexOf(run)===data.text.lastIndexOf(run)};
         mirror.textContent=text;
         const range=document.createRange();
         range.selectNodeContents(mirror.firstChild);
         quotes.pick(source,text,range);
-      },frameLife.signal);
+      },frameLife.signal,pencil,busy);
     }
     function free(){
       if(pending&&!editor&&!working&&!quotes?.busy())look();

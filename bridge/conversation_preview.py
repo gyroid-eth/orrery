@@ -1287,7 +1287,10 @@ class ReferenceStore:
                     path=Path(attachment['path'])
                     cwd=path.parent.parent  # Already admitted when this bound reference was issued.
                     if reveal or stored_attachment(path,cwd)!=attachment:raise PreviewUnavailable('reference_expired')
-                    result=self.read_file(path,thumbnail=thumbnail,mobile=mobile,raw_image=raw_image)
+                    if path.suffix.lower() in VIDEO_EXT and not raw_image:
+                        result=self.read_visual(path,entry,mobile,thumbnail,mesh)
+                    else:
+                        result=self.read_file(path,thumbnail=thumbnail,mobile=mobile,raw_image=raw_image)
                     if not raw_image:result=dict(result,label=entry['label'],notice='Recorded input attachment')
                 elif entry.get('input_image'):
                     if reveal:raise PreviewUnavailable('preview_unavailable')
@@ -1475,7 +1478,8 @@ class ReferenceStore:
         if thumbnail:raise PreviewUnavailable('preview_type_denied')
         origin=PhoneDocumentOrigin(entry['row'],entry['inode'],entry['offset'],entry['digest']) if mobile else None
         recorded=entry.get('markdown_image')
-        return self.grant_media(path,origin=origin,include_path=mobile and (not recorded or recorded==str(path)))
+        return self.grant_media(path,origin=origin,include_path=mobile and not entry.get('attachment')
+                                and (not recorded or recorded==str(path)))
 
     def read_step_diff(self,ref,row):
         return self.read_step(ref,row,'step_diff')
