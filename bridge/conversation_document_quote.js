@@ -21,9 +21,17 @@
   }
   // The passage is in the file more than once: the words around it tell which one is meant.
   const aroundField=note=>note.around?' | Around: '+quoteField(note.around):'';
+  // Coordinates describe the rendered page, including for Office previews.
+  function sentHeading(note){
+    const h=note.heading;
+    if(typeof h!=='string'||!/^PDF (area|text) · page \d+(?:–\d+)? · TeX location unverified$/u.test(h))return h;
+    const ext=String(note.path).split('.').pop().toLowerCase();
+    const label=ext==='pptx'?'PowerPoint preview':ext==='docx'?'Word preview':ext==='pdf'?'PDF':null;
+    return label?label+h.slice(3,h.lastIndexOf(' · ')):h;
+  }
   function formatQuote(value,reply){
     if(Array.isArray(value.quotes))return formatNotes(value,reply);
-    const {agent,path,heading,text,shortened=false}=value;
+    const {agent,path,text,shortened=false}=value,heading=sentHeading(value);
     if(!text.trim())return null;
     const title='Reference: '+agent+' · document | File: '+quoteField(path)+
       (heading?' | Heading: '+quoteField(heading):'')+' | Quote: ';
@@ -60,7 +68,7 @@
     let prefix='Document notes: '+quoteField(agent)+' | File: '+quoteField(first.path);
     for(const [index,note] of quotes.entries()){
       const attached=attachmentListField(note.attachments);
-      prefix+=' | Note '+(index+1)+': '+(note.heading?'Heading: '+quoteField(note.heading)+' | ':'')+
+      prefix+=' | Note '+(index+1)+': '+(note.heading?'Heading: '+quoteField(sentHeading(note))+' | ':'')+
         'Quote: '+quoteField(note.text)+(note.shortened?' (shortened)':'')+aroundField(note)+
         (note.comment?.trim()?' | Instruction: '+quoteField(note.comment.trim()):'')+
         (attached?' | Attachments: '+attached:'');
@@ -95,7 +103,7 @@
         typeof note.text!=='string'||!note.text.trim()||
         (note.heading!=null&&typeof note.heading!=='string')||(note.around!=null&&typeof note.around!=='string')||
         (note.comment!=null&&typeof note.comment!=='string'))return null;
-      const heading=note.heading??'',comment=note.comment??'',attached=attachmentListField(note.attachments);
+      const heading=sentHeading(note)??'',comment=note.comment??'',attached=attachmentListField(note.attachments);
       if((notesOnly&&!comment.trim()&&!attached)||
         heading.length+note.text.length+comment.length+attached.length>desktopNoteBytesMax-bytes)return null;
       const h=heading?quoteField(heading):'',q=quoteField(note.text),c=quoteField(comment);
@@ -151,7 +159,7 @@
     if(attachments?.length)parts.push('Overall attachments: '+files(attachments));
     notes.forEach((note,index)=>{
       parts.push('Note '+(index+1)+': File: '+quoteField(note.path));
-      if(note.heading)parts.push('Heading: '+quoteField(note.heading));
+      if(note.heading)parts.push('Heading: '+quoteField(sentHeading(note)));
       if(note.text)parts.push('Quote: '+quoteField(note.text));
       if(note.around)parts.push('Around: '+quoteField(note.around));
       if(note.comment?.trim())parts.push('Instruction: '+quoteField(note.comment.trim()));
