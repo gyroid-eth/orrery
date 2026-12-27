@@ -170,10 +170,7 @@
         if(ranges)getSelection().removeAllRanges();
         drawing=viewKey();
       }
-      if(data.type==='quoteRange'&&ranges&&!getSelection().isCollapsed){
-        native=false;
-        select(event);
-      }
+      if(data.type==='quoteRange'&&ranges&&!getSelection().isCollapsed)select(event);
       if(data.type==='box'&&noting){
         if(drawing===viewKey())describeBox(data.box);
         else post({type:'moved'});
@@ -276,6 +273,30 @@
         select(e,t);
       }
     },{capture:true,passive:false});
+    // Preserve the browser's line breaks and collapsed whitespace. Only the
+    // confirmed phone quote gets the source text; never write it into the slide.
+    function sourceQuote(range,shown){
+      const root=range.commonAncestorContainer;
+      const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+      let out='',cursor=0;
+      for(let n=root.nodeType===3?root:walk.nextNode();n;n=walk.nextNode()){
+        if(!range.intersectsNode(n)||!visible(n.parentElement))continue;
+        const from=n===range.startContainer?range.startOffset:0;
+        const to=n===range.endContainer?range.endOffset:n.length;
+        const saved=original.get(n);
+        function offset(i,end){
+          const span=saved.ranges.findLast(r=>r.start<i);
+          return !span?i:i<span.end?(end?span.to:span.from):i+span.to-span.end;
+        }
+        for(const m of n.data.slice(from,to).matchAll(/\S+/g)){
+          const part=m[0],at=shown.indexOf(part,cursor),start=from+m.index;
+          if(at<0)continue;
+          out+=shown.slice(cursor,at)+(saved?.ranges?.length?saved.raw.slice(offset(start),offset(start+part.length,true)):part);
+          cursor=at+part.length;
+        }
+      }
+      return out+shown.slice(cursor);
+    }
     function select(e,point=e){
       if(!e.isTrusted||!noting||e.pointerType==='touch')return;
       const s=getSelection(),touch=e.type==='touchend';
@@ -321,7 +342,8 @@
       const title=[...(scene||document).querySelectorAll('h1,h2,h3,h4')].filter(visible).findLast(h=>
         h.contains(el)||h.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING);
       const heading=(title&&words(title,true))||words(scene||document.body,true).slice(0,72);
-      const selected=area?'':s.toString().trim();
+      const selected=area?'':(masked&&ranges?sourceQuote(range,s.toString()):s.toString()).trim();
+      if(e.type==='message'&&selected.length<=512)native=false;
       // Selection.toString() collapses whitespace and may match a different passage.
       const raw=node=>(masked?original.get(node)?.raw:node.data)?.trim()||'';
       let run=el.nodeType===3&&range?.endContainer===el?raw(el):'';
