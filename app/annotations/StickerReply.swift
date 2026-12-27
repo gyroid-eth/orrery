@@ -709,7 +709,9 @@ final class StickerReply: NSView, NSTextViewDelegate {
                 if self.pick?.many != true { self.picked = [] }
                 let reasons = ["busy":"Another message is being sent", "approval":"Review approval in Reader",
                                "changed":"Recipient changed. Check Reader.", "invalid":"Check the reply and files"]
-                self.refresh(self.channel.reason ?? reasons[status] ?? "Couldn’t send. Draft kept.")
+                let retry = status == "unavailable" && self.channel.peerRequest != nil
+                    ? "Check both computers or reply in Reader." : "Couldn’t send. Draft kept."
+                self.refresh(self.channel.reason ?? reasons[status] ?? retry)
             case "screen-changed-before-key":
                 self.refresh("Key withheld. Check terminal draft.")
             default:

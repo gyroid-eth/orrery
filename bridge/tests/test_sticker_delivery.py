@@ -915,6 +915,7 @@ def test_peer_sticker_reply_pins_and_refusals(instance):
         part("function peerStickerTarget(", "async function openPeerStickerReader("),
         part("function validStickerFiles(", "// Resolve only from the authenticated display."),
         part("function peerStickerRoute(", "const stickerMaskOff="),
+        part("function macStickerBindings(", "// Cards last checked"),
         part("async function acquireRemoteTerminalSession(", "async function uploadRemoteAttachments("),
         part("function withReference(", "function clearDeliveredDraft("),
         part("async function relayRemotePrompt(", "async function sendRemoteTabPrompt("),
@@ -927,6 +928,7 @@ const machine={peer_id:'Lab',id:'peer-Lab',mail_instance_id:instance,slug:'lab',
   connection:{state:'connected',directory_stale:false}};
 const agent={name:'Example',peer_id:'Lab',machine_id:machine.id,mail_instance_id:instance,isLocal:false,agent_id:'3',running:true};
 const soloSession=false,remoteTabs=new Map();
+const disk=new Map(),localStorage={getItem:k=>disk.get(k)??null,setItem:(k,v)=>disk.set(k,v)};
 let peerSnapshotPending=0,peerSnapshotCurrent=true,peerSnapshotSettled=false;
 const peerLatestSnapshot={configured:true,machines:[machine],agents:[agent]};
 const window={OrreryPeerFixture:{isEnabled:()=>true}},document={hidden:false};
@@ -990,6 +992,11 @@ async function fetch(url,opts){
   stickerRecords.set(p.requestId,record);
   const {pin,status}=await macPeerStickerReply(p);
   assert.equal(status,'ready');
+  assert(!JSON.stringify([...disk]).includes(p.question));
+  // The native card outlives the cockpit. A new socket probes without a draft.
+  stickerRecords.clear();
+  assert.equal((await macPeerStickerReply(p)).pin,pin);
+  stickerRecords.clear(); // Same socket after a WebView reload goes straight to submit.
   const submit=async fields=>(await macPeerStickerReply({...p,pin,text:'One\nTwo',files:[],...fields})).status;
   assert.equal(await submit({peerSender:'Example@lab'}),'unavailable');
   assert.equal(await submit({question:'Changed?'}),'unavailable');
@@ -1030,6 +1037,7 @@ async function fetch(url,opts){
   assert.equal(await submit(),'accepted');
   peerSnapshotPending=0;peerSnapshotCurrent=true;
   assert.equal(prepared,'[Sticker] Original?\n\nOne\nTwo');
+  stickerRecords.clear();
   assert.equal(await submit(),'unavailable');
   assert.equal(commits,1);
   // legacy-managed-pane + instance_identity: true works with Demo OFF and Demo ON,
@@ -1067,6 +1075,7 @@ async function fetch(url,opts){
   stickerRecords.set(demoRecord.requestId,demoRecord);
   const demoProbe=await macPeerStickerReply({...demoRecord,question:'Masked?'});
   assert.equal(demoProbe.status,'ready');
+  stickerRecords.clear();
   assert.equal((await macPeerStickerReply({...demoRecord,question:'Masked?',pin:demoProbe.pin,text:'Real reply text',files:[]})).status,'accepted');
   assert.equal(prepared,'[Sticker] Original?\n\nReal reply text');
   assert.equal(commits,3);

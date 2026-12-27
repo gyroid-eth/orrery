@@ -13,6 +13,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | やりたいこと | 操作 | 詳細 |
 | --- | --- | --- |
 | 稼働中の agent を見つけたい | 左 roster を検索し、tile をクリック | [Roster](#roster) |
+| Mac で別の PC の付箋に返事したい | ORRERY を開き直した後も、残っている付箋から返信できます。送れないときは両方の PC の接続を確認し、送り手が変わっていたら Reader で宛先を確認してください。 | [Reader](#reader) |
 | agent の名前を Mail の宛先や指示文に貼りたい | roster tile の名前の右にある copy icon | [名前のコピー](#名前のコピー) |
 | よく見る agent を roster の上に固定したい | roster tile 右上の pin icon | [Pin](#pin) |
 | agent の terminal を開いて指示したい | roster / palette から session を開き、composer で送信 | [Terminal](#terminal)・[Prompt composer](#prompt-composer) |

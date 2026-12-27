@@ -18979,13 +18979,34 @@ async function peerStickerFile({attachment,peerSender,open}){
   }catch{return none();}
 }
 async function macPeerStickerReply(p){
-  const record=stickerRecords.get(p.requestId);
+  // The native editor keeps the question. Bind its exact display to the pin.
+  let tag;
+  try{
+    const bytes=new TextEncoder().encode(JSON.stringify([p.requestId,p.peerSender,p.question]));
+    tag=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))));
+  }catch{} // The live card needs no storage.
+  let record=stickerRecords.get(p.requestId);
+  if(!record&&tag){
+    const saved=macStickerBindings()?.get(p.requestId);
+    if(saved?.tag!==tag||!saved.peerPin?.pin)return {status:'unavailable'};
+    record={...saved,requestId:p.requestId,verifiedPeer:true,peerSender:p.peerSender,
+      question:saved.original??p.question,displayQuestion:p.question};
+    stickerRecords.set(p.requestId,record);
+  }
   if(!record?.verifiedPeer||!record.peerSender||record.peerSender!==p.peerSender||
      (record.displayQuestion??record.question)!==p.question)return {status:'unavailable'};
   const original=await record.peerPin;
-  if(!original)return {status:'unavailable'};
+  if(!original||stickerRecords.get(p.requestId)!==record)return {status:'unavailable'};
   // An app or cockpit without this field keeps the paperclip hidden.
-  if(p.pin===undefined)return {status:'ready',pin:original.pin,route:original.pin,attachments:'1'};
+  if(p.pin===undefined){
+    if(tag&&!record.tag){
+      const {senderId,syncOrigin,syncKey,question}=record;
+      const peerPin={identity:original.identity,pin:original.pin};
+      macStickerBindings(rows=>rows.set(p.requestId,{tag,senderId,syncOrigin,syncKey,
+        original:question===p.question?undefined:question,peerPin}));
+    }
+    return {status:'ready',pin:original.pin,route:original.pin,attachments:'1'};
+  }
   if(p.pin!==original.pin)return {status:'changed'};
   const status=await sendPeerSticker(record,p.text,p.files);
   if(record.finished)forgetSticker(record.requestId);
@@ -18996,6 +19017,7 @@ const stickerRecords=new Map();
 // for this WebView session only. Never probe a new pin on reply.
 const stickerStorageKey=id=>'orrery.sticker.v1.'+id;
 function forgetSticker(id){
+  if(stickerRecords.get(id)?.verifiedPeer)macStickerBindings(rows=>rows.delete(id));
   stickerRecords.delete(id);
   try{sessionStorage.removeItem(stickerStorageKey(id));}catch{}
 }
@@ -19023,6 +19045,15 @@ async function receiveStickerProbe({nonce}){
 }
 // Keep Int64 values as JSON text across the webview boundary.
 const stickerChecks=new Map(),closedStickerKeys=new Set();
+// A Mac card can outlive the cockpit. Keep the same limit as live displays.
+function macStickerBindings(change){
+  try{
+    const key='orrery.peerStickers.v1';
+    const rows=new Map(JSON.parse(localStorage.getItem(key)||'[]'));
+    if(change?.(rows))localStorage.setItem(key,JSON.stringify([...rows].slice(-256)));
+    return rows;
+  }catch{} // Storage unavailable: the live display still works.
+}
 // Cards last checked as pending. A close hint can be lost, so ask again later.
 const watchedStickers=new Map();
 let stickerRecheck=null,stickerRecheckTimer=null,stickerRecheckAt=0,stickerFocusArmed=false;
@@ -19124,6 +19155,11 @@ function stickerTrace(stage,key,result,ms){
 async function closeSyncedSticker(key){
   stickerTrace('close-enter',key);
   closedStickerKeys.add(key);
+  macStickerBindings(rows=>{
+    const count=rows.size;
+    for(const [id,row] of rows)if(row.syncKey===key)rows.delete(id);
+    return count!==rows.size;
+  });
   for(const record of stickerRecords.values()){
     if(record.syncKey===key)forgetSticker(record.requestId);
   }

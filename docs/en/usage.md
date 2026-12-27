@@ -13,6 +13,7 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | What you want to do | How | Details |
 | --- | --- | --- |
 | Find a running agent | Search the left roster and click a tile | [Roster](#roster) |
+| Reply on a Mac to a sticker from another computer | You can still reply from an open sticker after restarting ORRERY. If sending fails, check both computers’ connections. If the sender changed, check the recipient in Reader. | [Reader](#reader) |
 | Paste an agent's name into a Mail recipient or an instruction | The copy icon to the right of the name on a roster tile | [Copy a name](#copy-a-name) |
 | Keep a frequently watched agent at the top of the roster | The pin icon at the top right of a roster tile | [Pin](#pin) |
 | Open an agent's terminal and give instructions | Open the session from the roster or the palette, then send from the composer | [Terminal](#terminal) · [Prompt composer](#prompt-composer) |
