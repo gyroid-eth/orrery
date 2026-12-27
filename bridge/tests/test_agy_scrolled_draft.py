@@ -130,16 +130,21 @@ def test_unknown_controls_do_not_get_a_row_count():
 class FakeTmux:
     """Answer the composer's tmux commands from the current editor frame."""
 
+    before_key = None
+
     def __init__(self, bridge, stage, *, enter='clear'):
         self.bridge = bridge
         self.stage = stage
         self.enter = enter
         self.commands = []
+        self.delivered = []
 
     async def write(self, data, *, before_first=None):
+        args = shlex.split(data.decode())
+        if args[0] == 'if-shell' and self.before_key:
+            self.before_key()
         if before_first is not None:
             before_first()
-        args = shlex.split(data.decode())
         rows = []
         if args[0] == 'display-message':
             rows = [self.stage['meta']]
@@ -152,8 +157,11 @@ class FakeTmux:
             args = [*args[:5], f'key:{key}']
             if self.enter == 'refuse':
                 rows = [submission.KEY_REFUSED]
-            elif self.enter == 'clear':
+            elif self.enter in ('clear', 'lost-ack'):
+                self.delivered.append(key)
                 self.stage = EMPTY
+                if self.enter == 'lost-ack':
+                    rows = None
         elif args[0] == 'delete-buffer':
             self.commands.append(args[0])
             self.bridge._pending_blocks.popleft()
@@ -165,7 +173,7 @@ class FakeTmux:
             pending = self.bridge._pending_blocks.popleft()
             self.bridge._bounded_blocks.pop(pending)
             pending.set_result(control.CommandResult(
-                ok=True, lines=response, revision=self.bridge._approval_generation('%1')))
+                ok=response is not None, lines=response or [], revision=self.bridge._approval_generation('%1')))
 
     def writes(self):
         return [command for command in self.commands
@@ -253,3 +261,90 @@ async def test_an_unconfirmed_scrolled_draft_is_reported(composer, monkeypatch):
     assert tmux.writes() == ['load-buffer', 'paste-buffer']
     # The paste is still the draft and no Enter went out, so the next send may finish it.
     assert composer.lock.read_bytes()
+
+
+@pytest.fixture
+def running_reply(monkeypatch):
+    rows = ['Reference: Fixture · assistant', 'Recorded message: step-4',
+            *(f'> Row {i} contains a blue tile.' for i in range(13)),
+            '', 'Count the tiles in the first column.']
+    pasted = scrolled(rows)
+    for stage in (EMPTY, pasted):
+        lines = stage['lines'].copy()
+        lines[len(HEAD) - 1] = '⠋ Working… 6s'
+        monkeypatch.setitem(stage, 'lines', lines)
+        assert view(stage).running
+    assert view(pasted).scrolled and view(pasted).draft_rows == len(rows)
+    for key, value in pasted.items():
+        monkeypatch.setitem(DRAFT, key, value)
+    return '\n'.join(rows)
+
+
+@pytest.mark.asyncio
+async def test_a_scrolled_quoted_reply_is_sent_while_antigravity_is_running(composer, running_reply):
+    result, diagnostics, tmux = await composer(EMPTY, running_reply)
+    assert (result, diagnostics) == ('accepted', {})
+    assert tmux.writes() == ['load-buffer', 'paste-buffer', 'key:C-m']
+    assert composer.lock.read_bytes() == b''
+
+
+@pytest.mark.parametrize('change,redraws', [
+    ('local', 1), ('local', 4), ('local', 5),
+    ('refusal', 1), ('refusal', 4), ('refusal', 5),
+    ('history', 1), ('edit', 1),
+])
+@pytest.mark.asyncio
+async def test_scrolled_reply_retries_only_an_unsent_key_after_a_spinner_redraw(
+        composer, running_reply, monkeypatch, change, redraws):
+    attempts = 0
+
+    def redraw(tmux):
+        nonlocal attempts
+        attempts += 1
+        if attempts > redraws:
+            tmux.enter = 'clear'
+            return
+        lines = tmux.stage['lines'].copy()
+        lines[len(HEAD) - 1] = f'⠙ Working… {6 + attempts}s'
+        if change == 'history':
+            lines[1] += ' changed'
+        if change == 'edit':
+            lines[-3] = lines[-3].replace('first', 'third')
+        state = tmux.stage['meta'].replace(f'\t{9 + attempts}:', f'\t{10 + attempts}:')
+        tmux.stage = {'meta': state, 'lines': lines}
+        if change == 'refusal':
+            tmux.enter = 'refuse'  # Only tmux has seen the new generation.
+        else:
+            tmux.bridge._handle_line(b'%output %1 redraw')
+
+    monkeypatch.setattr(FakeTmux, 'before_key', redraw)
+    result, diagnostics, tmux = await composer(EMPTY, running_reply)
+    assert tmux.writes()[:2] == ['load-buffer', 'paste-buffer']
+    if change in ('history', 'edit') or redraws > 4:
+        assert (result, diagnostics) == ('unknown', {'reason': 'screen-changed-before-key'})
+        assert not tmux.delivered
+        assert attempts == (1 if change in ('history', 'edit') else 5)
+    else:
+        assert (result, diagnostics) == ('accepted', {})
+        assert tmux.delivered == ['C-m']
+        assert attempts == redraws + 1
+    assert tmux.writes()[2:] == ['key:C-m'] * (attempts if change == 'refusal' else len(tmux.delivered))
+
+
+@pytest.mark.asyncio
+async def test_scrolled_reply_never_repeats_an_unconfirmed_enter(composer, running_reply):
+    result, diagnostics, tmux = await composer(EMPTY, running_reply, enter='lost-ack')
+    assert (result, diagnostics) == ('unknown', {'reason': 'enter-unconfirmed'})
+    assert tmux.delivered == ['C-m']
+    assert tmux.writes() == ['load-buffer', 'paste-buffer', 'key:C-m']
+    assert composer.lock.read_bytes() == b''
+
+
+@pytest.mark.asyncio
+async def test_resuming_a_scrolled_reply_does_not_retry_the_key(composer, running_reply):
+    result, _, tmux = await composer(EMPTY, running_reply, enter='refuse')
+    assert result == 'unknown' and not tmux.delivered
+    assert composer.lock.read_bytes()
+    result, diagnostics, tmux = await composer(DRAFT, running_reply, enter='refuse')
+    assert (result, diagnostics) == ('unknown', {'reason': 'screen-changed-before-key'})
+    assert tmux.writes() == ['key:C-m'] and not tmux.delivered
