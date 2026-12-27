@@ -7,11 +7,11 @@ import pytest
 
 from selecting import PRESS, RELEASE, add_quote
 from test_conversation_pdf_edit import notes_in, pdf_edit, send
-from test_conversation_review_regressions import cockpit
+from test_conversation_review_regressions import cockpit, stable_roster
 from test_markdown_edit import EDIT, NOTE, VIEW, WORDS, beside, note, select
 from test_pdf_everywhere import HOST
 
-YELLOW = "[...document.querySelectorAll('span.conversation-changed')].map(node=>node.textContent)"
+YELLOW = "Array.from(CSS.highlights.get('document-changed')||[],String)"
 TEXT = "document.querySelector('.conversation-preview-markdown').textContent"
 BOX = "document.querySelector('.conversation-panel:not([hidden]) .conversation-pdf-region-editor')"
 NOTICE = "document.querySelector('.conversation-preview > .conversation-preview-notice').textContent"
@@ -74,10 +74,47 @@ def test_only_the_changed_words_turn_yellow_and_the_place_stays(edited):
     assert same and abs(top - before[1]) <= 1   # WebKit scrolls by whole pixels.
 
 
-def test_new_save_supersedes_unfinished_highlighting(edited):
-    js, wait, client = edited
-    start_from(js, wait, client, 'First paragraph.\n\nLast paragraph.', 'Last paragraph.')
-    # Hold the first comparison at its first break, then save again with one block unchanged.
+def test_split_previews_keep_their_own_highlights(cockpit):
+    js, wait, client, _, enable = cockpit
+    stable_roster(js)
+    enable(count=1)
+    js("""conversationView.close();
+      currentAgents.push({name:'OtherCell',program:'codex',history_binding:'bound'});
+      createPane('OtherCell',{paneId:'%902',windowId:'@902',width:80,height:20});
+      window.filesNow=['Original','Original'];
+      const sourceApi=OrreryConversationSource.Source.prototype;
+      sourceApi.read=async name=>({agent:name,mode:'cursor',events:[{id:'file',kind:'tool',role:'assistant',
+        text:'Read',references:[{id:(name==='ReviewFixture'?'a':'b').repeat(32),label:'note.md',kind:'file'}]}]});
+      sourceApi.reference=async id=>({ok:true,kind:'text',text:filesNow[Number(id[0]==='b')],
+        document:id,document_path:'/fixture/note.md'});
+      replaceSplitSessions(['ReviewFixture','OtherCell']);splitVisible=true;focusSplitSession('ReviewFixture');
+      window.inCell=(i,selector)=>document.querySelectorAll('.split-cell')[i].querySelector(selector);
+      document.querySelectorAll('.split-history-toggle').forEach(button=>button.click())""")
+    wait("document.querySelectorAll('.split-cell .conversation-files .conversation-file').length===2")
+    for i, word in enumerate(['First', 'Second']):
+        js(f"inCell({i},'.conversation-file').click()")
+        wait(f"!!inCell({i},'.conversation-preview-markdown p')")
+        if i:
+            assert js(YELLOW) == ['First']
+        js(f"filesNow[{i}]='{word}';inCell({i},'.conversation-preview-edit-markdown').click()")
+        wait(f"{YELLOW}.includes('{word}')")
+    assert js(YELLOW) == ['First', 'Second']
+    js("filesNow[0]='Revised';inCell(0,'.conversation-preview-edit-markdown').click();"
+       "inCell(0,'.conversation-preview-edit-markdown').click()")
+    wait(f"{YELLOW}.includes('Revised')")
+    assert sorted(js(YELLOW)) == ['Revised', 'Second']
+    click(js, client, "inCell(0,'.conversation-preview-markdown p')")
+    assert js(YELLOW) == ['Second']
+    js("filesNow[0]='Final';inCell(0,'.conversation-preview-edit-markdown').click();"
+       "inCell(0,'.conversation-preview-edit-markdown').click()")
+    wait(f"{YELLOW}.includes('Final')")
+    js("inCell(1,'.conversation-preview-close').click()")
+    assert js(YELLOW) == ['Final']
+    js("inCell(0,'.conversation-preview-close').click()")
+    assert js(YELLOW) == []
+
+
+def pause_highlighting(js):
     js("""(()=>{
       window.scheduler??={};
       scheduler.yield=()=>new Promise(resolve=>{
@@ -85,12 +122,75 @@ def test_new_save_supersedes_unfinished_highlighting(edited):
       });
       let tick=performance.now();performance.now=()=>tick+=20;
     })()""")
+
+
+def test_new_save_supersedes_unfinished_highlighting(edited):
+    js, wait, client = edited
+    start_from(js, wait, client, 'First paragraph.\n\nLast paragraph.', 'Last paragraph.')
+    # Hold the first comparison at its first break, then save again with one block unchanged.
+    pause_highlighting(js)
     save(js, wait, 'Changed paragraph.\n\nMiddle paragraph.')
     wait("typeof window.resumeMark==='function'")
     save(js, wait, 'Changed paragraph.\n\nLast paragraph.')
     wait(f"JSON.stringify({YELLOW})==='[\"Changed\"]'")
     js("resumeMark();new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
     assert js(YELLOW) == ['Changed']
+
+
+def test_without_highlight_api_marks_words_synchronously(edited):
+    js, wait, _ = edited
+    js("window.Highlight=undefined")
+    save(js, wait, NOTE.replace('on day 1 ', 'on Monday '))
+    assert js("document.querySelector('span.conversation-changed')?.textContent") == 'Monday'
+
+
+def test_selection_during_highlighting_survives(edited):
+    js, wait, client = edited
+    pause_highlighting(js)
+    save(js, wait, 'New selected paragraph.')
+    wait("typeof window.resumeMark==='function'")
+    js(PRESS + """window.selectedNode=document.querySelector('.conversation-preview-markdown p').firstChild;
+       getSelection().setBaseAndExtent(selectedNode,4,selectedNode,12);resumeMark()""")
+    wait(f"{YELLOW}.length>0")
+    assert js("getSelection().anchorNode===selectedNode&&getSelection().toString()") == 'selected'
+    js(RELEASE)
+    add_quote(js, wait)
+    assert js(QUOTES)[0][1] == 'selected'
+
+
+@pytest.mark.parametrize('cockpit', ['reply-demo'], indirect=True)
+def test_highlighting_preserves_demo_originals(cockpit):
+    js, wait, _, _, enable = cockpit
+    enable(count=1)
+    wait("document.documentElement.dataset.demo==='on'")
+    # Change the displayed length after collecting the offsets, then let Demo mask the path.
+    js("""(()=>{
+      const changes=OrreryDocumentChanges;
+      const block=text=>{
+        const host=document.createElement('div'),p=document.createElement('p');
+        p.textContent=text;host.append(p);return host;
+      };
+      const before=block('Hello Fixture Person here.');
+      window.sampleDoc=block('Hello Fixture Person before replacement.');
+      document.body.append(sampleDoc);
+      changes.remember(sampleDoc);
+      window.sampleNode=sampleDoc.firstChild.firstChild;
+      window.scheduler??={};
+      let tick=performance.now(),step=0;
+      performance.now=()=>tick+=20;
+      scheduler.yield=async()=>{
+        if(++step!==2)return;
+        delete scheduler.yield;delete performance.now;
+        sampleNode.data='Hello Fixture Person /fixture/long/folder/example.md again.';
+        OrreryDemo.maskContent(sampleDoc);
+      };
+      return changes.markRanges(sampleDoc,before,()=>true);
+    })()""")
+    assert js("sampleDoc.firstChild.firstChild===sampleNode")
+    assert 'Fixture Person' not in js('sampleNode.data')
+    assert '/fixture/' not in js('sampleNode.data')
+    assert js('OrreryDemo.realText(sampleNode)') == 'Hello Fixture Person /fixture/long/folder/example.md again.'
+    assert 'again' in ' '.join(js(YELLOW))
 
 
 def test_yellow_stays_until_a_click_and_adds_up(edited):
@@ -105,7 +205,7 @@ def test_yellow_stays_until_a_click_and_adds_up(edited):
     js(f"{VIEW}.scrollTop=0")
     assert js(YELLOW) == ['Monday', 'Tuesday']
     # A passage can be selected on it with the mouse, which is not a click.
-    x, y, end = js("(()=>{const r=document.querySelector('.conversation-changed').getBoundingClientRect();return [r.left-20,r.top+r.height/2,r.right+30]})()")
+    x, y, end = js("(()=>{const r=[...CSS.highlights.get('document-changed')][0].getBoundingClientRect();return [r.left-20,r.top+r.height/2,r.right+30]})()")
     for kind, at, held in (('mousePressed', x, 1), ('mouseMoved', (x + end) / 2, 1), ('mouseMoved', end, 1), ('mouseReleased', end, 0)):
         client.call('Input.dispatchMouseEvent', type=kind, x=at, y=y, clickCount=0 if kind == 'mouseMoved' else 1, button='left', buttons=held)
     add_quote(js, wait, 'why?')

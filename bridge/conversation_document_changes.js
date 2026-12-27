@@ -86,9 +86,10 @@
     }
     return tags.join(' ');
   }
-  function words(block){
+  function words(block,snapshot){
     const list=[];
     for(const {node,cell} of texts(block)){
+      snapshot?.set(node,node.data);
       const looks=look(node,cell);
       for(const {0:word,index} of node.data.matchAll(PIECE))list.push({id:word+'\n'+looks,node,cell,from:index,to:index+word.length});
     }
@@ -133,26 +134,40 @@
   const row=(list,at)=>list.slice(at,at+RUN).map(word=>word.id).join('\n');
 
   const CHANGED='conversation-changed';
-  function clear(doc){for(const node of doc.querySelectorAll('.'+CHANGED))node.classList.remove(CHANGED);}
+  // Split readers share the CSS registry. Each document owns only its ranges.
+  const highlight='document-changed',registered=new WeakMap();
+  function clear(doc){
+    const own=registered.get(doc);
+    if(own){
+      const marks=root.CSS.highlights.get(highlight);
+      for(const range of own)marks?.delete(range);
+      registered.delete(doc);
+      if(!marks?.size)root.CSS.highlights.delete(highlight);
+    }
+    for(const node of doc.querySelectorAll('.'+CHANGED))node.classList.remove(CHANGED);
+  }
   // From the end of each text, so that the places before it hold.
-  function paint(list,lit){
+  function paint(list,lit,ranges){
     const places=new Map();
     list.forEach((word,k)=>{
       if(!lit[k])return;
       const own=places.get(word.node)||[];places.set(word.node,own);
       if(lit[k-1]&&list[k-1].node===word.node)own.at(-1)[1]=word.to;else own.push([word.from,word.to]);
     });
-    for(const [node,own] of places)for(const [from,to] of own.reverse()){
-      if(to<node.length)node.splitText(to);
-      const text=from?node.splitText(from):node,mark=root.document.createElement('span');
-      mark.className=CHANGED;mark.dataset.changedWords='';text.replaceWith(mark);mark.append(text);
+    for(const [node,own] of places){
+      if(ranges){ranges.set(node,own);continue;}
+      for(const [from,to] of own.reverse()){
+        if(to<node.length)node.splitText(to);
+        const text=from?node.splitText(from):node,mark=root.document.createElement('span');
+        mark.className=CHANGED;mark.dataset.changedWords='';text.replaceWith(mark);mark.append(text);
+      }
     }
   }
   const pictures=host=>[...host.querySelectorAll('[data-document-embed],[data-markdown-remote-src],img.conversation-markdown-remote-image')]
     .map(node=>[node.dataset.documentEmbed!==undefined?'file '+(lead(node)||node.title):'web '+(node.dataset.markdownRemoteSrc??node.getAttribute('src')),node]);
   // Mark what `doc` has and `before`, an earlier text of the file drawn in the same way, does not.
-  function* markings(doc,before){
-    for(const node of doc.querySelectorAll('span[data-changed-words]')){const parent=node.parentNode;node.replaceWith(...node.childNodes);parent.normalize();}
+  function* markings(doc,before,ranges,snapshot){
+    if(!ranges)for(const node of doc.querySelectorAll('span[data-changed-words]')){const parent=node.parentNode;node.replaceWith(...node.childNodes);parent.normalize();}
     clear(doc);remember(before);
     const old=[...before.children],now=[...doc.children],oldKeys=keys(old),nowKeys=keys(now);
     const were=new Set(oldKeys),are=new Set(nowKeys),shown=new Set(pictures(before).map(([name])=>name));
@@ -172,23 +187,23 @@
       }
       return runs;
     }
-    function* collect(blocks){
+    function* collect(blocks,record){
       const lists=[];
-      for(const block of blocks){lists.push(words(block));yield;}
+      for(const block of blocks){lists.push(words(block,record));yield;}
       return lists;
     }
     for(const [i,a,j,b] of [...gaps(oldKeys,nowKeys)]){
       yield;
-      const added=now.slice(j,b).filter(node=>!were.has(markup.get(node))),lists=yield* collect(added),list=lists.flat();
+      const added=now.slice(j,b).filter(node=>!were.has(markup.get(node))),lists=yield* collect(added,snapshot),list=lists.flat();
       for(const [name,node] of added.flatMap(pictures))if(!shown.has(name))node.classList.add(CHANGED);
       if(!list.length)continue;
       const gone=yield* collect(old.slice(i,a).filter(node=>!are.has(markup.get(node))));
       // Too much changed to compare as a whole: as many blocks as before are taken one by one.
       const lit=yield* newWords(gone.flat(),list,had,gone.length===lists.length&&gone.length>1);
-      if(lit)paint(list,lit);
+      if(lit)paint(list,lit,ranges);
       else for(const [k,own] of lists.entries()){
         yield;
-        paint(own,yield* newWords(gone[k],own,had));
+        paint(own,yield* newWords(gone[k],own,had),ranges);
       }
     }
   }
@@ -197,15 +212,32 @@
   function mark(doc,before){
     for(const _ of markings(doc,before)){}
   }
-  async function markLive(doc,before,current){
+  // A selection or Demo's record of the original text can outlive a yield.
+  // Leave the displayed nodes intact and publish only a complete, current comparison.
+  async function markRanges(doc,before,current,retry=true){
+    if(!root.CSS?.highlights||!root.Highlight)return mark(doc,before);
+    const demo=root.OrreryDemo;
+    if(demo?.on){demo.maskContent(doc);demo.maskContent(before);}
+    const snapshot=new Map(),ranges=new Map();
     let start=performance.now();
-    for(const _ of markings(doc,before)){
+    for(const _ of markings(doc,before,ranges,snapshot)){
       if(performance.now()-start<16)continue;
       if(root.scheduler?.yield)await root.scheduler.yield();
       else await new Promise(resolve=>root.requestAnimationFrame(resolve));
       if(!current())return;
       start=performance.now();
     }
+    for(const [node,value] of snapshot)if(node.data!==value||!doc.contains(node)){
+      if(retry)return markRanges(doc,before,current,false);
+      return;
+    }
+    const result=root.CSS.highlights.get(highlight)??new root.Highlight(),ownRanges=[];
+    for(const [node,own] of ranges)for(const [from,to] of own){
+      const range=root.document.createRange();
+      range.setStart(node,from);range.setEnd(node,to);result.add(range);ownRanges.push(range);
+    }
+    registered.set(doc,ownRanges);
+    root.CSS.highlights.set(highlight,result);
   }
 
   // The words of a file without spaces, one line for each block, with the place of every character in its textContent.
@@ -256,5 +288,5 @@
     return {start:from,raw:now.text.slice(from,to)};
   }
 
-  root.OrreryDocumentChanges=Object.freeze({SKIP,texts,remember,renew,mark,markLive,clear,print,placeAgain,common});
+  root.OrreryDocumentChanges=Object.freeze({SKIP,texts,remember,renew,mark,markRanges,clear,print,placeAgain,common});
 })(typeof window==='undefined'?globalThis:window);
