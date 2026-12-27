@@ -17174,7 +17174,8 @@ function switchChoice(){
 function paintSwitchChoice(){
   const usage=usageData?.providers.find(p=>p.provider==={gemini:'antigravity',deepseek:'dsh'}[selFamily]||p.provider===selFamily);
   const left=!spawnRemoteMode()&&usage&&usageBinding(usage),foot=document.getElementById('spawnSwitchFoot');
-  foot.firstElementChild.textContent=left?Math.round(left.remaining_percent)+'% left':'';
+  foot.firstElementChild.textContent=left?Math.round(left.remaining_percent)+'% left'
+    +(usagePrevious(left,usage.status==='stale')?' · Prev':''):'';
   foot.lastElementChild.disabled=!switchChoice();
 }
 function switchAgentFamily(agent){
