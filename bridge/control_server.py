@@ -2349,8 +2349,15 @@ class TmuxControlBridge:
 
         async def begin_submit_key(view, metadata, observation, lines):
             screen_lines = None
+            # Phone commits cannot resume a draft. For a fresh multiline reply
+            # ready() checks the visible tail and the number of hidden rows.
+            phone_scroll = (mobile_admission is not None and normal_prompt and multiline
+                            and view.scrolled and view.running and not view.selected
+                            and not text.lstrip().startswith(('/', '!', '$', '>'))
+                            and lines is not None and submission.AGY_SPINNER_NORMALIZED in lines)
             retry_agy = (lines is not None and agy_spinner_retry(view)
-                         and not (view.slash_view or view.scrolled or view.draft_continues
+                         and (phone_scroll or not view.scrolled)
+                         and not (view.slash_view or view.draft_continues
                                   or view.redrawing or view.mcp_preparing)
                          and submission.ready(view, text, operator=True))
             if retry_agy:
@@ -2360,6 +2367,10 @@ class TmuxControlBridge:
             try:
                 await begin_observed_key(view, submit_key(view), observation)
             except RedrawBeforeWrite:
+                if retry_agy and phone_scroll:
+                    # Leave the current admission before finish_submit_key
+                    # verifies the recipient and the entire screen again.
+                    return view, screen_lines
                 if strict_mobile:
                     raise KeyNotSent('screen-changed-before-key') from None
                 if retry_agy and repeated_redraws(view, screen_lines):
