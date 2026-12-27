@@ -19063,6 +19063,14 @@ function stickerKeyId(json){
     new RegExp('"'+name+'":("[A-Za-z0-9_-]+"|[0-9]+)').exec(json)?.[1]);
   return parts.every(Boolean)?parts.join():null;
 }
+function forgetMacStickerBindings(sync){
+  const key=stickerKeyId(sync);
+  if(key)macStickerBindings(rows=>{
+    const count=rows.size;
+    for(const [id,row] of rows)if(stickerKeyId(row.syncKey)===key)rows.delete(id);
+    return count!==rows.size;
+  });
+}
 function watchSticker(sync){
   const key=typeof sync==='string'?/"key":(\{[^{}]*\})/.exec(sync)?.[1]:null;
   const id=key&&stickerKeyId(key);
@@ -19105,6 +19113,7 @@ function stickerSync(action,sync,operation_id){
       clearTimeout(timer);
       stickerChecks.delete(ticket);
       const result=target===socket?status:'unknown';
+      if(result==='closed')forgetMacStickerBindings(sync);
       if(result==='pending')watchSticker(sync);
       else if(result==='closed'&&action!=='check'){
         unwatchSticker(sync);
@@ -19155,11 +19164,7 @@ function stickerTrace(stage,key,result,ms){
 async function closeSyncedSticker(key){
   stickerTrace('close-enter',key);
   closedStickerKeys.add(key);
-  macStickerBindings(rows=>{
-    const count=rows.size;
-    for(const [id,row] of rows)if(row.syncKey===key)rows.delete(id);
-    return count!==rows.size;
-  });
+  forgetMacStickerBindings(key);
   for(const record of stickerRecords.values()){
     if(record.syncKey===key)forgetSticker(record.requestId);
   }
