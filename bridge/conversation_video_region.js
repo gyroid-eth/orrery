@@ -65,7 +65,7 @@
     bar.className='conversation-video-pins';bar.hidden=true;
     bar.style.cssText='position:relative;margin:8px 14px 16px;border-bottom:3px solid var(--hair)';
     const resume=iconButton('conversation-preview-resume-video','play','Resume playback',()=>{
-      if(!isCurrent()||!picker?.isActive()||picker.canResume?.()===false)return;
+      if(!isCurrent()||!picker?.isActive()||!picker.canResume?.())return;
       picker.toggle(false);
       // An unfinished note can veto leaving the still. Keep play in the user gesture.
       if(!picker.isActive())viewer.play().catch(()=>{}); // Native controls remain available.
@@ -150,7 +150,8 @@
         video:{target,version,pins,show,frame:()=>frame,matches:f=>f&&f.seconds===frame?.seconds,
           describe:box=>summary(frame,box,image.naturalWidth,image.naturalHeight)},
         onToggle(active){
-          if(active)actions.insertBefore(resume,edit);else resume.remove();
+          // Older phone pickers cannot close the editor safely.
+          if(active&&picker?.canResume)actions.insertBefore(resume,edit);else resume.remove();
           viewer.style.display=active?'none':'';
           edit.setAttribute('aria-pressed',String(active));
           host.toggleAttribute('data-image-edit',active);
