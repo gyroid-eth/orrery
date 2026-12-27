@@ -20,6 +20,7 @@ def sample(rotation=0, text=True, *, operators=None, links=False, repeat=False, 
     drawing = b"0.1 0.4 0.6 rg 40 350 320 4 re f 40 230 120 80 re f 180 230 180 80 re f"
     font = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
     if text == "type3":
+        drawing += operators or b""
         drawing += b" BT /F1 16 Tf 40 420 Td (ABBA) Tj ET"
         font = (b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 800] /FontMatrix [.001 0 0 .001 0 0]"
                 b" /FirstChar 65 /LastChar 66 /Widths [250 1000] /CharProcs << /A 6 0 R /B 7 0 R >>"
@@ -335,6 +336,13 @@ def test_type3_selection_uses_glyph_advances(viewer, pdf_edit):
     wait(f"!{EDITOR}.hidden")
     add_note(js, wait, "Check", 1)
     assert notes_in(send(js, wait, 1))[0][1] == "BB"
+
+
+@pytest.mark.parametrize("extra", [b"40", b"40 46"])
+def test_type3_rejects_duplicate_or_reversed_positions(viewer, pdf_edit, extra):
+    shapes = b"".join(b" q 1 0 0 1 " + x + b" 420 cm .001 0 0 .001 0 0 cm 0 0 100 100 re f Q"
+                      for x in extra.split())
+    assert render(pdf_edit[0], sample(text="type3", operators=shapes))["lines"] == []
 
 
 def render(js, data):

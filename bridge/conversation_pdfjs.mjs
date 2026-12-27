@@ -67,7 +67,8 @@ function linesOf(content,v,rowsFor){
       ink.push(row.ink[row.at++]);
       if(ink.length===letters?.length)break;
     }
-    if(letters&&Math.abs(ink[0]-left)>0.01)ink=[];
+    // A shape using the same matrix can displace a glyph in the captured run.
+    if(letters&&(Math.abs(ink[0]-left)>0.01||ink.some((x,i)=>i>0&&x<=ink[i-1])))ink=[];
     if(letters&&ink.length===letters.length)ink=ink.filter((_,i)=>letters[i].trim());
     // Count painted glyphs before PDF.js expands Latin ligatures (ﬁ → fi).
     const text=pdfjs.normalizeUnicode?.(raw)??raw;
