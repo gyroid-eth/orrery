@@ -19,7 +19,7 @@
 | ステップ | やること |
 | --- | --- |
 | **1. 前提（初回のみ）** | スマホと PC を同じ Tailscale アカウントでサインインし、Tailscale 管理画面の DNS で **MagicDNS** と **HTTPS Certificates** を有効にする（[前提詳細](#始める前に本人1回)） |
-| **2. Cockpit からオンにする** | 初回設定時のみ **Demo mode** をオフ → **Settings → Phone** で **Phone access** を押し、owner / address を確認して **Confirm and turn on** → `tailscale serve --https=9443 http://127.0.0.1:8781` を実行して **Check again**（WSL2 は [WSL2 手順](#wsl2でphone-accessを使う)）→ Tailscale 管理画面で `tcp:9443` に到達できる人と端末（ポリシー）を自分で確認してから **I reviewed the policy** を押す（[詳しい手順](#cockpitのsettingsからオンにする)） |
+| **2. Cockpit からオンにする** | **Settings → Phone** で **Phone access** を押し、持ち主と接続先を設定して **Confirm and turn on** → `tailscale serve --https=9443 http://127.0.0.1:8781` を実行して **Check again**（WSL2 は [WSL2 手順](#wsl2でphone-accessを使う)）→ Tailscale 管理画面で `tcp:9443` に到達できる人と端末（ポリシー）を自分で確認してから **I reviewed the policy** を押す（[詳しい手順](#cockpitのsettingsからオンにする)） |
 | **3. スマホで開く** | スマホのブラウザーで `https://<コンピューターのTailscale名>:9443/` を開く。Android では [アプリ](android.md)でも開けます。任意で [ホーム画面にインストール](#ホーム画面にインストールする) や [Android Chrome 通知](#スマホへ通知するandroid-chrome任意) を追加 |
 
 > 同じコンピューターの legacy Telemetry（API 30 以上）へ接続します。Cockpit を使わず手で設定する場合は [エージェントに設定を頼む](#エージェントに設定を頼む) または [手動で有効にする](#手動で有効にする) へ、Windows（WSL2）の場合は [WSL2 で Phone access を使う](#wsl2でphone-accessを使う) へ進んでください。
@@ -33,7 +33,7 @@ cockpitの**Settings**に**Phone**の節があり、スイッチは2つです。
 - **Phone access**: スマホで読めるものすべて（agentの一覧・Graph・Mail・会話の記録・file・画像のpreview）。会話だけを別に切るスイッチはありません。
 - **Send from phone**: paneへ確認付きの複数行入力を送る（[Terminal](#スマホからpaneを確認して送る)）。既定はオンですが、下の4の確認までは働きません。
 
-**demo modeのままでは設定できません。** demo modeではloginとaddressを画面に出さないため、手順2の入力欄が出ません。最初の1回だけ、Settingsの**Demo mode**を切って、下の手順を4まで済ませます（URLの`?demo=0`はそのpageだけに効き、開き直すとdemo modeに戻ります）。設定した後は、demo modeに戻してかまいません（[demo modeのとき](#demo-modeのとき)）。
+**Demo mode** のままでも設定できます。手順 2 では入力した文字が隠れます。Tailscale の候補を使う欄は空欄にします（[Demo mode のとき](#demo-modeのとき)）。
 
 以下の画面の名前とaddressは架空の例です。実際には、自分のTailscaleの値が入ります。
 
@@ -53,7 +53,7 @@ cockpitの画面からは変えられない前提が2つあります。どちら
 初めて押したときは、**スイッチはまだオフのまま**です。スイッチのすぐ下に「Not on yet: check the owner and address in step 2 below, then press Confirm and turn on.」と出て、その下に**Setup**の手順が開き、手順2の入力欄へ移ります。
 
 - 手順1はTailscaleにsign inしているかを自動で読みます。✓が付いていれば何もしません。付いていないときは、スイッチの下に「sign in to Tailscale」（Tailscaleが入っていなければ「Tailscale was not found」）と出ます。このコンピューターでTailscaleを入れてsign inしてから、もう一度**Phone access**を押します。
-- 手順2の**Owner (Tailscale login)**は、readerが通す唯一のloginです。**Address on the phone**は、スマホで開くaddress（`https://<このコンピューターのTailscale名>:9443`）です。どちらも`tailscale status`から埋めてあるので、確かめて**Confirm and turn on**を押します。ここで初めてPhone accessがオンになります。
+- 手順2の**Owner (Tailscale login)**は、readerが通す唯一のloginです。**Address on the phone**は、スマホで開くaddress（`https://<このコンピューターのTailscale名>:9443`）です。通常は `tailscale status` の候補が表示されます。Demo 中は候補が隠れます。必要な欄だけ書き換え、**Confirm and turn on**を押します。ここで初めてPhone accessがオンになります。
 - **確かめる:** badgeが**SETUP**になり、手順2に✓が付く。
 
 ### 手順3: Serve 9443 → reader（本人・terminal）
@@ -91,9 +91,9 @@ Claude・Codex の会話には、PC の Reader と同じ **Agent steps** を表�
 
 最初の表示前にもDemo状態を確認します。通信エラーでは画面を隠して**Retry**を出します。同じブラウザーにDemo状態が残っている間は、cockpitの停止や旧版への切替だけでは実名表示に戻りません。cockpit未導入・未起動、または未対応の旧版で、Demoを受け取った履歴もない場合は従来の閲覧表示を続けます。両方を更新して、Demo中のデスクトップとスマホを一度再読み込みしてください。
 
-loginとaddressをまだ設定していない状態でdemo modeのまま**Phone access**を押すと、スイッチのすぐ下に「Turn off demo mode to set up phone access (once). After that you can switch it on and off in demo mode.」と出ます。**Turn off demo mode**を押すと、demo modeを切ってpageを開き直します。Settingsは閉じるので、もう一度**Settings**を開いて**Phone access**を押し、上の手順を進めます。
+**Settings → Phone** では、Demo 中も **Phone access** の初回設定とオン・オフができます。持ち主のログイン名、接続先、Serve の URL は画面に出ません。
 
-設定した後は、demo modeに戻しても、スイッチはそのまま使えます。loginとaddressは「hidden in demo mode」と表示され、画面には出ません。変更するときだけdemo modeを切ります。
+設定後に **Change owner or address** を押すと、持ち主や接続先を変更できます。入力した文字は隠れます。変更しない欄は空けておくと、保存済みの値が残ります。
 
 ### 裏で動くもの
 
@@ -109,7 +109,7 @@ loginとaddressをまだ設定していない状態でdemo modeのまま**Phone 
 - loginかaddressを変えると、4の確認は取り消され、会話とSendは確認し直すまで止まります。確認を自分で取り消すには`echo '{"policy_reviewed": false}' | agentstack-mobile apply`を実行します。
 - launchdがreaderを起動できなかったときは、Phone accessをオフに戻し、jobもplistも残しません（次のloginで勝手に起動しないように）。
 - jobは、オンにしたときのPythonでreaderを動かします。そのPython（venvやHomebrewの古い版）を消すと、Statusに**The Python this reader was set up with is gone**と出ます。Phone accessを一度切って入れ直すと、今のPythonで作り直します。
-- cockpitのdemo modeでは、Phoneの節はlogin・address・ServeのURLを画面に出しません（demo modeが隠すのはユーザー名とコンピューター名だけなので）。設定と変更はdemo modeを切って行います（[demo modeのとき](#demo-modeのとき)）。
+- Demo 中も [持ち主と接続先を設定・変更](#demo-modeのとき)できます。
 - PhoneのスイッチはServeとFunnelの状態を読み取ります。WSL2のServeの追加・削除は別の操作です。policyとFunnelはTailscaleで管理します。
 
 cockpitなしで同じことをするには、`agentstack-mobile status`で状態を見て、`echo '{"access": true, "owner_login": "owner@example.com", "public_origin": "https://computer.example.ts.net:9443", "policy_reviewed": true}' | agentstack-mobile apply`で入れ、`agentstack-mobile off`で切ります。
