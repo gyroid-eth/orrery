@@ -57,9 +57,9 @@ def usage_node(script):
 
 
 @pytest.mark.parametrize('older_stage', ['response', 'json', 'error'])
-def test_usage_poll_ignores_an_older_result_after_a_newer_poll_starts(older_stage):
+def test_usage_poll_shares_an_inflight_read_and_releases_after_failure(older_stage):
     result = usage_node('const olderStage=' + json.dumps(older_stage) + ';' + """
-      const pending=[], paints=[];
+      const pending=[], paints=[],spawnSwitch=null;
       global.fetch=(url)=>new Promise((resolve,reject)=>pending.push({url,resolve,reject}));
       const document={getElementById:()=>({matches:()=>true})};
       renderUsageSettings=()=>{};
@@ -78,24 +78,61 @@ def test_usage_poll_ignores_an_older_result_after_a_newer_poll_starts(older_stag
           pending[0].resolve({ok:true,json:()=>body});
           await Promise.resolve();
         }
-        const newer=pollUsage(true);
-        if(olderStage==='error'){
-          pending[0].reject(new Error('old request failed'));
-          await older;
-        }
-        pending[1].resolve(reply(snapshot('unknown',null)));
-        await newer;
+        pollUsage(true);
+        if(pending.length!==1)throw Error('duplicate request');
+        if(olderStage==='error')pending[0].reject(new Error('old request failed'));
         if(olderStage==='response')pending[0].resolve(reply(before));
         if(olderStage==='json')finishJson(before);
         await older;
+        const newer=pollUsage(true);
+        pending[1].resolve(reply(snapshot('unknown',null)));
+        await newer;
         console.log(JSON.stringify({urls:pending.map(p=>p.url),paints,window:usageData.providers[0].windows[0]}));
       })();
     """)
     assert result == {
         'urls': ['/telemetry/usage', '/telemetry/usage?refresh=1'],
-        'paints': [None],
+        'paints': [86, None],
         'window': {'value_status': 'unknown', 'remaining_percent': None, 'observed_at': 190, 'resets_at': 200},
     }
+
+
+def test_switch_choice_marks_previous_usage():
+    html = (BRIDGE / 'cockpit.html').read_text()
+    assert usage_node(html[html.index('function paintSwitchChoice()'):html.index('function switchAgentFamily(')] + """
+      const foot={firstElementChild:{},lastElementChild:{}},document={getElementById:()=>foot};
+      const selFamily='codex',spawnRemoteMode=()=>false,switchChoice=()=>null;
+      console.log(JSON.stringify(['current','previous','stale'].map(kind=>{
+        usageData={providers:[{provider:'codex',status:kind==='stale'?'stale':'ok',
+          windows:[{remaining_percent:79,value_status:kind==='previous'?'previous':'current'}]}]};
+        paintSwitchChoice();return foot.firstElementChild.textContent;
+      })));
+    """) == ['79% left', '79% left · Prev', '79% left · Prev']
+
+
+def test_refreshing_codex_retries_once_only_on_visible_page():
+    result = usage_node("""
+      const timers=[],paints=[],spawnSwitch=null;
+      const document={hidden:false,getElementById:()=>({matches:()=>false})};
+      global.setTimeout=fn=>timers.push(fn);
+      renderUsageSettings=()=>{};
+      renderUsagePill=()=>{};
+      global.fetch=async url=>{
+        paints.push(url);
+        return {ok:true,json:async()=>({providers:[
+          {provider:'codex:研究',status:'unavailable',reason:'refresh_in_progress',windows:[]}]})};
+      };
+      (async()=>{
+        await pollUsage(false);
+        await timers.shift()();
+        if(timers.length)throw Error('repeated retry');
+        await pollUsage(false);
+        document.hidden=true;
+        await timers.shift()();
+        console.log(JSON.stringify(paints));
+      })();
+    """)
+    assert result == ['/telemetry/usage', '/telemetry/usage?refresh=1', '/telemetry/usage']
 
 
 def test_stale_provider_marks_all_known_detail_rows_previous_without_countdowns():

@@ -1289,7 +1289,8 @@ async def _usage_from_dashboard(request: web.Request, cache: UsageCache) -> list
     }
 
     if isinstance(entries, list):
-        reported = [p for p in ("antigravity", "opencode-go", "dsh") if p in by_provider]
+        reported = [p for p in by_provider if p.startswith("codex:") and p[6:].strip()]
+        reported.extend(p for p in ("antigravity", "opencode-go", "dsh") if p in by_provider)
         omitted = "dsh" in cache.reported_providers and "dsh" not in by_provider
         if omitted:
             USAGE_LOG.warning("Telemetry /api/quotas omitted DeepSeek")

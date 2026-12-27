@@ -645,6 +645,7 @@
      provider (the lowest remaining %); the popover opens the dials. */
   .usage-pill{min-height:40px;min-width:32px;padding:0 4px;gap:13px}
   .usage-pill .up-p{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .usage-pill .up-account{max-width:7em;overflow:hidden;text-overflow:ellipsis}
   /* One palette for quota remaining; pace is shown by the caret and tooltip. */
   .usage-pill .up-p,.usage-popover :is(.up-prov,.up-bar){--usage-accent:var(--ln-local)}
   .usage-pill .up-p.warn,.usage-popover :is(.up-prov,.up-bar).tier-warn{--usage-accent:var(--amber)}
@@ -8283,7 +8284,7 @@ const USAGE_WARN=50,USAGE_LOW=20; /* % left: > warn emerald, ≤ warn amber, ≤
 function usageTier(pct){return pct<=USAGE_LOW?'low':pct<=USAGE_WARN?'warn':'ok';}
 const USAGE_POLL_MS=60000;
 let usageData=null;
-let usagePollGeneration=0;
+let usageLoading=false,usageRetry;
 // Store hidden providers so providers added later are shown by default.
 const USAGE_PREF_KEY='orrery.usageHidden';
 function usageReadHidden(){
@@ -8306,7 +8307,7 @@ function renderUsageSettings(){
     const label=document.createElement('label');label.className='settings-toggle-row';
     const copy=document.createElement('span');copy.className='settings-toggle-copy';
     const name=document.createElement('span');name.className='settings-row-name';
-    name.textContent=usageProviderName(prov.provider);
+    name.textContent=usageProviderName(prov.provider,prov);
     const hint=document.createElement('span');hint.className='settings-help';
     hint.textContent=prov.measurement_kind==='balance'?'Account balance':'Account windows';
     copy.append(name,hint);
@@ -8349,6 +8350,8 @@ const USAGE_REASON={sign_in_required:'sign in required',
   balance_key_unavailable:'no balance key is configured',balance_invalid_response:'the balance reply was unreadable',
   consumer_quota_official_app_only:'shown only in the Antigravity app'};
 function usageProviderReason(prov,fallback){
+  if(usageUpdating(prov))return 'Updating';
+  if(usageFamily(prov.provider)==='codex'&&prov.reason==='login_changed')return 'Account changed, waiting for a fresh read';
   if(prov.provider==='claude'&&prov.reason==='sign_in_required')return 'Claude credentials not found';
   return USAGE_REASON[prov.reason]||fallback;
 }
@@ -8370,7 +8373,17 @@ function usageBalanceStaleness(prov){
   const day=new Date(prov.observed_at*1000).toLocaleDateString('en',{dateStyle:'medium'});
   return `stale · observed ${day} ${usageClock(prov.observed_at)}`;
 }
-function usageProviderName(p){return p==='claude'?'Claude':p==='codex'?'Codex':p==='antigravity'?'Antigravity (Gemini)':p==='dsh'?'DeepSeek':p==='opencode-go'?'OpenCode Go':p;}
+function usageAccount(p,prov){
+  if(p.startsWith('codex:'))return p.slice(6);
+  return p==='codex'&&prov?.account_name!=='default'?prov?.account_name||'':'';
+}
+function usageProviderName(p,prov){
+  const account=usageAccount(p,prov);
+  if(account)return 'Codex · '+account;
+  return p==='claude'?'Claude':p==='codex'?'Codex':p==='antigravity'?'Antigravity (Gemini)':p==='dsh'?'DeepSeek':p==='opencode-go'?'OpenCode Go':p;
+}
+const usageFamily=p=>p.startsWith('codex:')?'codex':p;
+const usageUpdating=p=>p?.reason==='refresh_in_progress'&&usageFamily(p.provider)==='codex';
 const OPENCODE_LOGO='cockpit-assets/opencode-go-dark.svg';
 function providerLogoSrc(asset){
   return asset==='opencode-go'?OPENCODE_LOGO:'cockpit-assets/'+asset+'.svg';
@@ -8410,7 +8423,7 @@ function paintUsageHeaderPercent(slot,percent,tier,unavailable='—'){
   return value;
 }
 function usageHeaderSlot(provider){
-  const logo=document.createElement('img');logo.className='up-logo';logo.src=USAGE_LOGO[provider];logo.alt=usageProviderName(provider);
+  const logo=document.createElement('img');logo.className='up-logo';logo.src=USAGE_LOGO[usageFamily(provider)];logo.alt=usageProviderName(provider);
   logo.classList.toggle('opencode-brand',provider==='opencode-go');
   const slot=createUsageHeaderReading(logo,provider!=='dsh');
   slot.dataset.provider=provider;
@@ -8419,23 +8432,24 @@ function usageHeaderSlot(provider){
 function renderUsagePill(){
   const pill=document.getElementById('usageBtn');
   pill.classList.toggle('stale',!!usageData&&usageData.providers.filter(usageShown).some(p=>p.status==='stale'));
-  const orderedProviders=Object.keys(USAGE_LOGO);
-  for(const [index,provider] of orderedProviders.entries()){
-    const shownByDefault=provider==='claude'||provider==='codex';
-    const reported=shownByDefault||usageData?.providers.some(p=>p.provider===provider&&(provider!=='dsh'||p.measurement_kind==='balance'));
-    const slot=pill.querySelector(`[data-provider="${provider}"]`);
-    if(reported&&!slot){
-      const following=orderedProviders.slice(index+1).map(key=>`[data-provider="${key}"]`).join(',');
-      pill.insertBefore(usageHeaderSlot(provider),following?pill.querySelector(following):null);
-    }
-    else if(!reported&&slot)slot.remove();
-  }
+  const reported=new Map((usageData?.providers||[]).map(p=>[p.provider,p]));
+  const ordered=Object.keys(USAGE_LOGO).filter(p=>p==='claude'||p==='codex'||
+    (reported.has(p)&&(p!=='dsh'||reported.get(p).measurement_kind==='balance')));
+  ordered.splice(ordered.indexOf('codex')+1,0,...[...reported.keys()].filter(p=>p.startsWith('codex:')));
+  const slots=new Map([...pill.querySelectorAll('.up-p')].map(s=>[s.dataset.provider,s]));
+  for(const [key,slot] of slots)if(!ordered.includes(key))slot.remove();
   const values=[];
-  for(const slot of pill.querySelectorAll('.up-p')){
-    const prov=usageData&&usageData.providers.find(p=>p.provider===slot.dataset.provider);
-    slot.hidden=usageHidden.has(slot.dataset.provider);
+  for(const [i,key] of ordered.entries()){
+    const slot=slots.get(key)||usageHeaderSlot(key),prov=reported.get(key);
+    if(pill.children[i+1]!==slot)pill.insertBefore(slot,pill.children[i+1]||null);
+    slot.hidden=usageHidden.has(key);
     const b=slot.querySelector('b');
-    const name=usageProviderName(slot.dataset.provider);
+    const name=usageProviderName(key,prov),account=usageAccount(key,prov);
+    let tag=slot.querySelector('.up-account');
+    if(account){
+      if(!tag){tag=document.createElement('span');tag.className='up-account';slot.insertBefore(tag,b);}
+      setText(tag,account);
+    }else tag?.remove();
     slot.classList.toggle('stale',prov?.status==='stale');
     if(prov&&prov.measurement_kind==='balance'){
       const balance=usageBalance(prov);
@@ -8462,7 +8476,8 @@ function renderUsagePill(){
       const label=document.createElement('span');label.className='up-prev-label';
       label.textContent='Prev';slot.appendChild(label);
     }else if(!previous&&flag)flag.remove();
-    paintUsageHeaderPercent(slot,bind?.remaining_percent??null,bind?usageTier(bind.remaining_percent):'ok');
+    paintUsageHeaderPercent(slot,bind?.remaining_percent??null,bind?usageTier(bind.remaining_percent):'ok',
+      usageUpdating(prov)?'Updating':'—');
     slot.title=bind?`${name} ${usageWindowLabel(bind)}: ${usageWindowReading(bind,stale)}`
       +(countdown?`, resets in ${countdown}`:'')
       +(prov.status==='stale'&&bind.value_status!=='previous'?`, stale${prov.observed_at?', last read '+usageClock(prov.observed_at):''}`:'')
@@ -8638,13 +8653,13 @@ function usageAsOfEl(prov){
   return el;}
 function usageProviderRow(prov){
   const sec=document.createElement('section');sec.className='up-prov';
-  const providerName=usageProviderName(prov.provider);
+  const providerName=usageProviderName(prov.provider,prov);
   const shown=prov.provider==='antigravity'?'Antigravity':providerName;
   const stale=prov.status==='stale';
   const name=document.createElement('span');name.className='up-name';name.textContent=shown;
   name.classList.toggle('stale',stale);
   name.title=providerName+(stale?' · stale'+(prov.observed_at?' · observed '+usageClock(prov.observed_at):''):'');
-  const logo=USAGE_LOGO[prov.provider];
+  const logo=USAGE_LOGO[usageFamily(prov.provider)];
   if(logo){const img=document.createElement('img');img.className='up-logo';img.src=logo;img.alt='';
     img.classList.toggle('opencode-brand',prov.provider==='opencode-go');name.prepend(img);}
   const head=document.createElement('div');head.className='up-head';
@@ -8759,24 +8774,32 @@ function renderUsagePopover(opening=false){
   const rows=providers.map(prov=>usageProviderRow(prov));
   body.replaceChildren(...rows);}
 
-async function pollUsage(force){
-  const generation=++usagePollGeneration;
+async function pollUsage(force,retry=true){
+  if(usageLoading)return;
+  usageLoading=true;clearTimeout(usageRetry);
   const previous=usageData;
   try{
     const r=await fetch('/telemetry/usage'+(force?'?refresh=1':''),{cache:'no-store'});
     if(!r.ok)throw new Error(String(r.status));
     const next=await r.json();
-    if(generation!==usagePollGeneration)return;
     if(!Array.isArray(next?.providers))throw new Error('Invalid provider list');
+    // Do not animate a new login's readings from the old account's numbers.
+    for(const p of previous?.providers||[]){
+      if(usageFamily(p.provider)!=='codex'||!p.windows.length)continue;
+      if(next.providers.some(n=>n.provider===p.provider&&n.account_name===p.account_name&&n.windows.length))continue;
+      for(const w of p.windows)for(const part of ['bar','arc','num'])usageDrawn.delete(part+':'+p.provider+':'+w.id);
+    }
     usageData=next;
+    if(retry&&!document.hidden&&next.providers.some(usageUpdating))
+      usageRetry=setTimeout(()=>!document.hidden&&pollUsage(true,false),2000);
   }catch(e){
-    if(generation!==usagePollGeneration)return;
-    if(usageData===previous&&previous){
+    if(previous){
       usageData={...previous,providers:previous.providers.map(p=>p.measurement_kind==='balance'&&p.status==='ok'&&p.balance
         ?{...p,status:'stale',reason:'telemetry_unavailable'}:p)};
     }
-  }
+  }finally{usageLoading=false;}
   renderUsageSettings();renderUsagePill();
+  if(spawnSwitch)paintSwitchChoice();
   if(document.getElementById('usagePopover').matches(':popover-open'))renderUsagePopover();
 }
 document.getElementById('settingsPopover').addEventListener('toggle',e=>{
@@ -17151,7 +17174,8 @@ function switchChoice(){
 function paintSwitchChoice(){
   const usage=usageData?.providers.find(p=>p.provider==={gemini:'antigravity',deepseek:'dsh'}[selFamily]||p.provider===selFamily);
   const left=!spawnRemoteMode()&&usage&&usageBinding(usage),foot=document.getElementById('spawnSwitchFoot');
-  foot.firstElementChild.textContent=left?Math.round(left.remaining_percent)+'% left':'';
+  foot.firstElementChild.textContent=left?Math.round(left.remaining_percent)+'% left'
+    +(usagePrevious(left,usage.status==='stale')?' · Prev':''):'';
   foot.lastElementChild.disabled=!switchChoice();
 }
 function switchAgentFamily(agent){
