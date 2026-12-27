@@ -173,7 +173,7 @@ Clicking the pill opens `Usage left`, which lays out the windows returned by the
 
 In Settings, `Usage` lets you show or hide each provider, including Claude, Codex, OpenCode Go, and DeepSeek. The choice applies to both the `LEFT` pill and `Usage left` and is saved in this browser. Providers that appear later are shown by default. A DeepSeek balance below $5 uses the same alert red as a low quota in both the pill and balance row. An unknown or unavailable balance appears in gray. An unavailable account is marked in amber.
 
-- **Claude**: `5h` (the 5-hour quota), `7d` (the weekly quota), and per-model weekly quotas (such as `FABLE`; only when the server returns them)
+- **Claude**: `5h` (the 5-hour quota), `7d` (the weekly quota), and per-model weekly quotas (such as `FABLE`; only when the server returns them). Open the details to see per-model quotas. The Claude indicator at the top uses only the shared quotas.
 - **Codex**: `5h` and `7d`. Named additional quotas such as Spark are shown separately under `ADDITIONAL LIMIT` and are not used for the pill's value. When an additional quota has not been used at all, it is collapsed into one line: `untouched · 5h / 7d at 100% left`
 - **OpenCode Go**: reads three windows (5-hour, weekly, and monthly). The pill shows the percentage left in the window with the least remaining, and opening the pill or `Usage left` shows all three.
 - **Antigravity**: Gemini `5h` and `7d`

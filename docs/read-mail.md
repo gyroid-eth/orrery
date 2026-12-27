@@ -10,4 +10,6 @@
 
 一覧には agent 同士の依頼や報告が新しい順に並びます。左の一覧で agent を選ぶと、その agent が関わる Mail に絞れます。本文の **thread** からは、話の往復を時系列で読めます。
 
+端末を持たない dot や Muse を選ぶと、その相手とやり取りした Mail が開きます。同じ名前が複数のパソコンにあるときは、接続先も確認してください。
+
 [English](en/read-mail.md) · [画面一覧](cockpit-map.md) · [Mail の表示切替と絞り込み](usage.md#orrery-mail)

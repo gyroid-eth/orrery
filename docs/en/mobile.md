@@ -19,7 +19,7 @@ For the phone, choose a computer that is always on and never sleeps, and install
 | Step | What to do |
 | --- | --- |
 | **1. Prerequisites (once)** | Sign in to Tailscale on both your phone and computer with the same account, and enable **MagicDNS** and **HTTPS Certificates** on the Tailscale admin DNS page ([details](#before-you-start-you-once)) |
-| **2. Turn it on in Cockpit** | Turn **Demo mode** off once for initial setup → open **Settings → Phone**, toggle **Phone access**, check owner & address, and press **Confirm and turn on** → run `tailscale serve --https=9443 http://127.0.0.1:8781` and press **Check again** (on WSL2, see [WSL2 steps](#use-phone-access-on-wsl2)) → review in the Tailscale admin console who and which devices can reach `tcp:9443`, then press **I reviewed the policy** ([full steps](#turn-it-on-from-cockpit-settings)) |
+| **2. Turn it on in Cockpit** | Open **Settings → Phone**, toggle **Phone access**, set the owner and address, and press **Confirm and turn on** → run `tailscale serve --https=9443 http://127.0.0.1:8781` and press **Check again** (on WSL2, see [WSL2 steps](#use-phone-access-on-wsl2)) → review in the Tailscale admin console who and which devices can reach `tcp:9443`, then press **I reviewed the policy** ([full steps](#turn-it-on-from-cockpit-settings)) |
 | **3. Open on your phone** | Open `https://<this computer's Tailscale name>:9443/` in your phone browser, or use the [Android app](android.md). Optionally [install on the home screen](#install-on-the-home-screen) or add [Android Chrome notifications](#phone-notifications-optional-android-chrome) |
 
 > Connects to legacy Telemetry (API 30 or later) on the same computer. To set up without Cockpit, jump to [Ask your agent to set it up](#ask-your-agent-to-set-it-up) or [Enable manually](#enable-manually). On Windows with WSL2, follow [Use Phone access on WSL2](#use-phone-access-on-wsl2).
@@ -33,7 +33,7 @@ The cockpit's **Settings** has a **Phone** section with two switches:
 - **Phone access**: everything the phone can read (the agent list, Graph, Mail and conversation records, and file and image previews). There is no separate switch for conversations.
 - **Send from phone**: send confirmed multi-line input to a pane ([Terminal](#inspect-a-pane-and-send-input-from-your-phone)). It is on by default but does nothing until step 4 below.
 
-**It cannot be set up in demo mode.** Demo mode does not put the login and the address on the page, so step 2 shows no fields. Turn off **Demo mode** in Settings once and go through step 4 below (`?demo=0` in the URL affects only that page; reloading brings demo mode back). After that you can go back to demo mode ([In demo mode](#in-demo-mode)).
+You can set up phone access in **Demo mode**. Step 2 masks what you type. Leave a field blank to use the Tailscale suggestion ([In demo mode](#in-demo-mode)).
 
 ### Before you start (you, once)
 
@@ -51,7 +51,7 @@ The badge next to **Phone** says **OFF**. Press the **Phone access** switch.
 The first press **leaves the switch off**. Right under the switch it says "Not on yet: check the owner and address in step 2 below, then press Confirm and turn on.", the **Setup** steps open below, and the cursor moves to step 2.
 
 - Step 1 reads whether Tailscale is signed in. With a ✓ there is nothing to do. Without one, the line under the switch says "sign in to Tailscale" (or "Tailscale was not found" when it is not installed): install Tailscale on this computer and sign in, then press **Phone access** again.
-- In step 2, **Owner (Tailscale login)** is the only login the reader lets in, and **Address on the phone** is the address the phone opens (`https://<this computer's Tailscale name>:9443`). Both are filled in from `tailscale status`; check them and press **Confirm and turn on**. This is what turns Phone access on.
+- In step 2, **Owner (Tailscale login)** is the only login the reader lets in, and **Address on the phone** is the address the phone opens (`https://<this computer's Tailscale name>:9443`). Normally you see suggestions from `tailscale status`. Demo mode hides them. Enter any changes and press **Confirm and turn on**. This is what turns Phone access on.
 - **Check:** the badge says **SETUP** and step 2 has a ✓.
 
 ### Step 3: Serve 9443 → reader (you, terminal)
@@ -85,13 +85,13 @@ On the phone, open the **Address on the phone** from step 2 (`https://…:9443/`
 
 ### In demo mode
 
-Enabling **Demo mode** in an updated cockpit also masks user names, host names and the extra words on the phone. A connected foreground page follows within about four seconds without reloading or losing its draft and pictures. Turning the desktop Settings switch off unmasks the phone. Closing the desktop keeps the last state; URL `?demo=0` alone does not unmask the phone. Copying and sending still use the original values.
+Enabling **Demo mode** in an updated cockpit also masks user names, host names and the extra words on the phone. A connected foreground page follows within about four seconds without reloading or losing its draft and pictures. Turning the desktop Settings switch off unmasks the phone. Closing the desktop keeps the last state. Copying and sending still use the original values.
 
 The phone checks Demo state before its first display. Communication errors hide the screen and show **Retry**. While that browser retains its Demo state, stopping the cockpit or switching to an older version does not reveal names. If no cockpit is running or the version is unsupported, and the phone has never received Demo mode, ordinary viewing still works. Update both components and reload the active Demo desktop and phone once.
 
-If you press **Phone access** in demo mode before the login and address are set, the line right under the switch says "Turn off demo mode to set up phone access (once). After that you can switch it on and off in demo mode." **Turn off demo mode** turns demo mode off and reloads the page. Settings closes, so open **Settings** again, press **Phone access**, and go through the steps above.
+In **Settings → Phone**, you can set up **Phone access** and turn it on or off in demo mode. The owner’s login, phone address and Serve URL stay hidden.
 
-Once it is set up, you can go back to demo mode and the switch keeps working. The login and the address read "hidden in demo mode" and are not put on the page. Turn demo mode off only to change them.
+After setup, press **Change owner or address** to change either value. Demo mode masks what you type. Leave a field blank to keep its saved value.
 
 ### What runs behind it
 
@@ -107,7 +107,7 @@ Behind it runs Telemetry's `~/.agentstack/bin/agentstack-mobile`. The cockpit on
 - Changing the login or the address withdraws the step 4 review; conversations and Send stop until you review again. To withdraw it yourself, run `echo '{"policy_reviewed": false}' | agentstack-mobile apply`.
 - If launchd cannot start the reader, Phone access goes back off and neither the job nor its plist is left behind (so nothing starts by itself at the next login).
 - The job runs the reader with the Python that was in use when you turned it on. If that Python goes away (a venv, or an older Homebrew version), Status says **The Python this reader was set up with is gone**. Turn Phone access off and on to rebuild the job with the current one.
-- In cockpit demo mode the Phone section does not put the login, the address or the Serve URL on the page (demo mode itself hides only user and host names). Turn demo mode off to set them up or change them ([In demo mode](#in-demo-mode)).
+- You can [set or change the owner and address in demo mode](#in-demo-mode).
 - The Phone switches read Serve and Funnel status. The WSL2 Serve controls are separate. Access policy and Funnel settings are managed in Tailscale.
 
 Without the cockpit, use `agentstack-mobile status` to see the state, `echo '{"access": true, "owner_login": "owner@example.com", "public_origin": "https://computer.example.ts.net:9443", "policy_reviewed": true}' | agentstack-mobile apply` to turn it on, and `agentstack-mobile off` to turn it off.
@@ -164,6 +164,8 @@ When an agent sends a sticker that needs a decision, you can answer it from the 
 2. Swipe left or right, or tap the arrows, to move between stickers. The list icon shows all of them.
 3. Tap a choice or **OK**, or type a reply and tap the up arrow. Use the paperclip to attach up to eight images or files.
 
+Automatic stickers for a pending approval or question have no **OK** button. Open the conversation to respond.
+
 Tap a file name on a sticker to read it in place. Folding a sticker with the down arrow keeps it unanswered. × dismisses it without replying or approving anything. For unsent drafts and uncertain deliveries, see the [Telemetry guide](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.en.md#stickers-on-your-phone).
 
 ## Phone notifications (optional, Android Chrome)
@@ -197,7 +199,7 @@ Two observations settle a reply-needed transition, and an unchanged state does n
 
 Graph shows working and waiting counts in its upper-left corner. Tap a count to see the matching agents and their portraits, then choose an agent to open Reading View. When agents need attention, the working icon shows a dot and its list starts with review requests (`!`) and questions (`?`). The information icon opens the observation time, range, and status. On a phone, agents needing attention sit below Graph. Tap the list icon in that panel to open Activity. On a wide screen such as an iPad, Graph and the attention and activity panel appear side by side. The Activity information icon also shows observation warnings.
 
-Select multiple agents with the selection icon in Graph, the panes icon in the header, or the add icon in Reading View. Drag the divider between Graph and the panes to resize them. Release at an edge to show only one side, and use the header to return to the split. On a phone, the home divider between Graph and the attention list also resizes those areas.
+Select multiple agents with the selection icon in Graph, the panes icon in the header, or the add icon in Reading View. Drag the divider between Graph and the panes to resize them. Release at an edge to show only one side, and use the header to return to the split. On a phone, the home divider between Graph and the attention list also resizes those areas. Pull the bottom divider up to show Activity and back down to return to the graph.
 
 Each pane opens in Reading View. The pencil opens a wider composer when several panes are open, and each pane keeps its own draft as you switch views. Use the attachment menu to choose JPEG, PNG, or WebP photos or browse files of any format.
 
@@ -394,6 +396,8 @@ To disable only Terminal, set the shared field to `false` or remove it, also rem
 
 ## Follow an agent's work in Reader
 
+Use the magnifying glass to find a message. **Search all agents** includes ended conversations. Computers with full access receive the search terms. Mail-only peers do not. Selecting dot or Muse without a terminal opens that agent's Mail.
+
 The line under the Reader heading shows the model's display name, the harness, and an effort scale. Tap it to open the model id, context use, and the current Computer use and Browser use. Long-press this line to copy the model id.
 
 **Switch models or providers mid-conversation**: With **Send from phone** enabled, tap the model button (`›`, `Switch model`) in that detail sheet—or **`Switch model`** on a usage limit—to switch models. See [Switch models and providers mid-conversation (phone)](switch-model.md#switch-on-your-phone).
@@ -434,7 +438,11 @@ When enabled, the entry controls display a history icon (with accessible `aria-l
 - One page holds at most 40 entries and 512 KiB. Each message is cut at 16 KiB, each Mail body at 16 KiB, and shortening is marked. When a page is full, the entries that did not fit come with the next **Show older** instead of being skipped. A single entry too large for a page is cut further and marked as shortened. If something still cannot be shown, **Some messages are omitted here** marks the place. Tool calls appear as one-line names; when Terminal is enabled, tap a step to open recorded Shell, Edit, Read, MCP, and Web inputs and outputs (see "Agent step details" below). Files and images appear as name chips (preview below). Jumping from a message to the terminal line is not available on the phone.
 - Edit and Write steps for Claude Code, Codex, and dsh can show added and removed line counts. Tap one to read its recorded diff inline. The page initially carries the counts only. A tapped diff is limited to 400 lines and 64 KiB and rendered as plain text. Demo mode masks the path and lines with the same rules as the Reader.
 - Tap a Claude Code Bash or Codex Shell step to open its recorded command and output inline. A known nonzero exit code appears before the step is opened. The phone fetches the command and output for that step on tap. Commands are capped at 8 KiB and output at 400 lines or 64 KiB, whichever comes first. The first eight output lines appear initially, with **Show N more lines** to expand them. Terminal controls are removed and Demo mode applies the same masking rules as the Reader.
-- A chip that can be opened is shown as a button (ending in **›**); tapping it shows a preview over the conversation. The reader calls the fixed loopback cockpit route `GET /telemetry/conversation/preview`. On every read, cockpit checks that the record and binding are unchanged, that the file is inside the agent's working folder (or a root set on the PC), that the path is canonical and not a symlink, its type, size and pixel count. A file is never refused for its name. The preview shows the first 32 KiB of a text file and displays **Showing the start of the file** when truncated. The conversation renderer displays Markdown, and wide tables scroll horizontally. Use the source icon to edit the Markdown. HTML files open via `/view/conversation/html` as sandboxed `text/html` (`sandbox allow-scripts; ...`), while SVG displays as text. Cockpit resizes images as needed for the phone and redraws them as pixels-only PNG. The reader checks the result (only IHDR, IDAT and IEND chunks; at most 8192 px a side, 8 Mpx and 4 MiB). Files above the source read limits, unsupported types and files outside the roots show only the reason. The preview shows the **current file**, which may differ from what was recorded, and says so below it. Once a preview is shown, **Save** downloads the available text, any edits to Markdown source, or the re-drawn PNG to the device without reading the file again. HTML, SVG and XML are saved as text, with `.txt` added to the name. On Android and iOS it is a normal browser download into Downloads or Files; on iOS, long-press the image to put it in Photos instead. Saved files stay on the device; Close does not remove them. Ordinary file chips use references taken from tool calls. Cockpit attaches no reference to a file that is outside the roots or of a type it does not preview, so that chip shows only the name and cannot be tapped.
+- Tap a conversation file to see its current contents, which may differ from the recorded version. Each read checks the reference, allowed folders, resolved path, type and size. Files outside the allowed scope appear as names only.
+- Select text in Markdown or a PDF, or use the pencil to outline a PDF figure or an image. Add a comment, tap **Add** and repeat as needed. Tap a number on the document to edit that comment. Tap the count in the header to open the list, then choose **Return to draft**. If the app cannot identify the recipient, choose **Move to composer for review**. Review the recipient and send everything together. Loaded parts of the open file remain available during a disconnection.
+- For HTML, navigate to the slide, tap the pencil and tap a passage once or press a spot on a figure. Pause video before drawing a rectangle. Rotate a 3D model before marking its surface. See [controls and limits by format](read-a-file.md).
+- Videos can be up to 512 MiB. For all file types, the relay from another computer limits each response to 16 MiB. A video requested in one go or a file that grows during conversion or encoding may exceed this limit.
+- Ordinary text previews show the first 32 KiB. **Showing the start of the file** means more text follows. You can switch to Markdown source and edit it. Images are resized as needed for PNG previews up to 8,192 pixels per side, 8 megapixels and 4 MiB. **Save** downloads a copy of the displayed text, edited Markdown or PNG to your device. The original file stays unchanged. Closing the preview leaves downloaded copies on the device.
 - Assistant messages render bold, headings, lists, tables and code, with **COPY** for code and tables. Raw HTML stays text. HTTP(S)/mailto links can open a separate tab. `!` records group into **SHELL** commands and output, each with copy; long output folds open. Generated notifications show only a short activity summary; system details such as task IDs and output paths are not forwarded. Recorded ORRERY Mail cards open their body without reading, acknowledging or replying to Mail. See the [bundled source and sync check](https://github.com/gyroid-eth/orrery-telemetry/blob/master/dashboard/mobile/MARKDOWN_SOURCE.md).
 - When the computer is busy, cockpit can take several seconds to check the record and binding, so **Loading the record…** may stay for a few seconds before the first page. The reader waits up to 15 seconds; if cockpit still has not answered, **Taking longer than usual** and **Retry** appear. Waiting or tapping it reads again, and messages already shown stay.
 - While the tab is in the foreground, the latest page updates about every 5 seconds. New entries do not move the view while you read earlier text; following pauses while you read, and resumes at the bottom. Up to 200 entries are kept; **Show older** stops at that limit. An expired page token reloads the latest page.

@@ -173,7 +173,7 @@ pill をクリックすると `Usage left` が開き、provider が返した win
 
 Settings の `Usage` で、Claude・Codex・OpenCode Go・DeepSeekなどのproviderごとに表示を切り替えられます。`LEFT` pillと`Usage left`の両方に反映され、非表示の選択はこのbrowserに保存されます。後から追加されたproviderは既定で表示されます。DeepSeekの残高が$5未満の場合は、pillと残高行を低残量と同じ赤で表示します。残高が不明または取得できない場合はグレー、アカウントが利用できない場合はアンバーで表示します。
 
-- **Claude**: `5h`（5 時間の枠）、`7d`（週の枠）、モデル別の週の枠（`FABLE` など。サーバーが返したときだけ）
+- **Claude**: `5h`（5 時間の枠）、`7d`（週の枠）、モデル別の週の枠（`FABLE` など。サーバーが返したときだけ）。モデル別の枠は詳細で確認できます。上部に出る Claude の残量には、特定のモデルだけの枠を含めません。
 - **Codex**: `5h`、`7d`。Spark などの名前付きの追加枠は `ADDITIONAL LIMIT` の下に分けて出し、pill の値には使いません。追加枠を全く使っていないときは `untouched · 5h / 7d at 100% left` の 1 行にまとめます
 - **OpenCode Go**: `5h`・週・月の3枠を読み、pill には残りが最も少ない枠の % を出します。pill または `Usage left` を開くと3枠とも表示します
 - **Antigravity**: Gemini の `5h` と `7d`

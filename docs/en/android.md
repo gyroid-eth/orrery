@@ -46,6 +46,14 @@ Notifications go from the computer through Google to the phone. They are encrypt
 
 After you "Force stop" ORRERY in the phone's settings, notifications wait until you open it again.
 
+## Listen with the screen off
+
+Start [Read aloud](voice.md) in Reader. Use the notification or your headset to control playback with the screen off. The notification normally shows the document and voice names. In demo mode or while the app cannot verify that setting, it shows ORRERY and keeps the playback controls available. Seeking in a PDF on the lock screen moves to the start of the selected sentence. If paused, playback stays paused.
+
+You can resume from the notification for 30 minutes after pausing. Tap **Stop** to end the session.
+
+If the display process stops, the app reopens once. It returns to the previous conversation if it can confirm the recipient. If the process stops again, use the retry control on the screen.
+
 ## New versions
 
 Once a day the app looks on GitHub for a newer version, and sends nothing about your phone or computer. Press **Download** and open the file to update. Your settings stay.

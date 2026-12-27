@@ -328,7 +328,7 @@ The demo shortens the waits.
 **Examples**
 
 - **Reports and papers (Word, PDF, Markdown)**: Mark three paragraphs with “add evidence,” “shorten this” and “connect this to the previous paragraph,” then send once. [Listen](docs/en/voice.md) to long documents as you review.
-- **Slides (PowerPoint, HTML)**: Box a figure and ask to move it right. On desktop, retype HTML text in place.
+- **Slides (PowerPoint, HTML)**. In PowerPoint, draw a box around a figure and ask to move it right. In HTML, select text or press a spot on a figure to comment. On a computer, you can also edit HTML text in place.
 - **Estimates and equipment lists (Excel)**: Select a range and ask to recalculate it for 20 people.
 - **Posters and photos (images)**: Box three spots to send your wishes for the title, colors and spacing together.
 - **Video**: Pause at a scene, box the caption and ask to keep it up one second longer.

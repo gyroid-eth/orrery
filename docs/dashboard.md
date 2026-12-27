@@ -157,7 +157,7 @@ running と finished の境目は、pane の先頭 process 名ではなく proce
 - History panel: Claude / Codex transcript
 - Output panel: project または設定 root の `LOG_*.md` と成果物
 - terminal open / focus
-- running agent への二段確認 EXIT。`/api/exit` 自体は finished agent も受け付ける
+- running agent への二段確認 EXIT。`/api/exit` 自体は finished agent も受け付ける。Telemetry 単独の画面で **Closes when the work is done** と出たら、作業後に終了します。30 分たっても作業中なら予約は消えます。**Exit again to stop now** と出たら、通知が消えても 1 分以内にもう一度 **Exit** を押すと作業を中断できます。承認や質問への返事を待つ相手には、もう一度押すと断って閉じる旨が表示されます。
 - tmux client が attach していない finished / gone agent の KILL / soft retire
 - 稼働中の agent の `effort` 行: slider で reasoning effort を変えると、止めずに次の要求から使います。Claude Code・Codex・Antigravity・dsh・Hermes が対象です。選べる段が無い model では `This model has no selectable effort.`、途中で変えられない起動では `This harness uses its launch effort only.` と出ます。harness ごとの送り方は [Effort を途中で変える](usage.md#effort-を途中で変える) にあります
 
@@ -199,6 +199,8 @@ project base は絶対 path の `AGENTSTACK_PROJECT_KEY`、絶対 path の `AGEN
 Codex App runtime には tmux pane がありません。terminal attach、dashboard の EXIT / KILL / wake は行わず、jump / resume action は macOS の ChatGPT app を前面化します。inbox の cold wake と delivery retry は dashboard ではなく Bridge が所有します。
 
 ## NETWORK
+
+[待ちの登録](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.md#declared-waits)を有効にすると、ビルドなどの待ち時間を登録したエージェントに **WAIT UNTIL** と期限が表示されます。期限を過ぎると **WAIT OVERDUE** に変わります。既定では無効です。
 
 ![Telemetry の NETWORK。agent のノードを親子の線と Mail の線で結ぶ](images/telemetry/img/network.jpg)
 
