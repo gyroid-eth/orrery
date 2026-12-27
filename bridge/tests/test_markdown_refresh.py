@@ -74,6 +74,25 @@ def test_only_the_changed_words_turn_yellow_and_the_place_stays(edited):
     assert same and abs(top - before[1]) <= 1   # WebKit scrolls by whole pixels.
 
 
+def test_new_save_supersedes_unfinished_highlighting(edited):
+    js, wait, client = edited
+    start_from(js, wait, client, 'First paragraph.\n\nLast paragraph.', 'Last paragraph.')
+    # Hold the first comparison at its first break, then save again with one block unchanged.
+    js("""(()=>{
+      window.scheduler??={};
+      scheduler.yield=()=>new Promise(resolve=>{
+        window.resumeMark=resolve;delete scheduler.yield;delete performance.now;
+      });
+      let tick=performance.now();performance.now=()=>tick+=20;
+    })()""")
+    save(js, wait, 'Changed paragraph.\n\nMiddle paragraph.')
+    wait("typeof window.resumeMark==='function'")
+    save(js, wait, 'Changed paragraph.\n\nLast paragraph.')
+    wait(f"JSON.stringify({YELLOW})==='[\"Changed\"]'")
+    js("resumeMark();new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+    assert js(YELLOW) == ['Changed']
+
+
 def test_yellow_stays_until_a_click_and_adds_up(edited):
     js, wait, client = edited
     one = NOTE.replace('on day 1 ', 'on Monday ')

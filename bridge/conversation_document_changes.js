@@ -97,9 +97,9 @@
   const RUN=8,NEAR=2;
   /* Which words of `now` are new. Where words were only taken out, the ones on both sides stand for them. `had`
      has every RUN words in a row of the whole old file: those only moved. */
-  function newWords(old,now,had,byBlock){
+  function* newWords(old,now,had,byBlock){
     const lit=now.map(()=>true),pairs=common(old.map(word=>word.id),now.map(word=>word.id));
-    if(!pairs&&byBlock)return byBlock();
+    if(!pairs&&byBlock)return null;
     if(pairs){
       for(const [,j] of pairs)lit[j]=false;
       let i=-1,j=-1;
@@ -112,9 +112,14 @@
         i=p;j=q;
       }
     }
+    let runs;
     for(let k=0,end;k<now.length;k=end+1){
       for(end=k;end<now.length&&lit[end];)end++;
-      for(let run=k;run+RUN<=end;run++)if(had().has(row(now,run)))lit.fill(false,run,run+RUN);
+      for(let run=k;run+RUN<=end;run++){
+        runs??=yield* had();
+        if(!(run%4096))yield;
+        if(runs.has(row(now,run)))lit.fill(false,run,run+RUN);
+      }
     }
     // Two characters between new words belong to them.
     for(let k=1,end;k<now.length;k=end+1){
@@ -146,23 +151,60 @@
   const pictures=host=>[...host.querySelectorAll('[data-document-embed],[data-markdown-remote-src],img.conversation-markdown-remote-image')]
     .map(node=>[node.dataset.documentEmbed!==undefined?'file '+(lead(node)||node.title):'web '+(node.dataset.markdownRemoteSrc??node.getAttribute('src')),node]);
   // Mark what `doc` has and `before`, an earlier text of the file drawn in the same way, does not.
-  function mark(doc,before){
+  function* markings(doc,before){
     for(const node of doc.querySelectorAll('span[data-changed-words]')){const parent=node.parentNode;node.replaceWith(...node.childNodes);parent.normalize();}
     clear(doc);remember(before);
     const old=[...before.children],now=[...doc.children],oldKeys=keys(old),nowKeys=keys(now);
     const were=new Set(oldKeys),are=new Set(nowKeys),shown=new Set(pictures(before).map(([name])=>name));
     let runs=null;
-    const had=()=>{
-      if(!runs){const all=old.flatMap(words);runs=new Set();for(let i=0;i+RUN<=all.length;i++)runs.add(row(all,i));}
+    function* had(){
+      if(!runs){
+        runs=new Set();
+        let tail=[];
+        for(const block of old){
+          const all=tail.concat(words(block));
+          for(let i=0;i+RUN<=all.length;i++){
+            if(!(i%4096))yield;
+            runs.add(row(all,i));
+          }
+          tail=all.slice(1-RUN);
+        }
+      }
       return runs;
-    };
+    }
+    function* collect(blocks){
+      const lists=[];
+      for(const block of blocks){lists.push(words(block));yield;}
+      return lists;
+    }
     for(const [i,a,j,b] of [...gaps(oldKeys,nowKeys)]){
-      const added=now.slice(j,b).filter(node=>!were.has(markup.get(node))),lists=added.map(words),list=lists.flat();
+      yield;
+      const added=now.slice(j,b).filter(node=>!were.has(markup.get(node))),lists=yield* collect(added),list=lists.flat();
       for(const [name,node] of added.flatMap(pictures))if(!shown.has(name))node.classList.add(CHANGED);
       if(!list.length)continue;
-      const gone=old.slice(i,a).filter(node=>!are.has(markup.get(node))).map(words);
+      const gone=yield* collect(old.slice(i,a).filter(node=>!are.has(markup.get(node))));
       // Too much changed to compare as a whole: as many blocks as before are taken one by one.
-      paint(list,newWords(gone.flat(),list,had,gone.length===lists.length&&gone.length>1&&(()=>lists.flatMap((own,k)=>newWords(gone[k],own,had)))));
+      const lit=yield* newWords(gone.flat(),list,had,gone.length===lists.length&&gone.length>1);
+      if(lit)paint(list,lit);
+      else for(const [k,own] of lists.entries()){
+        yield;
+        paint(own,yield* newWords(gone[k],own,had));
+      }
+    }
+  }
+
+  // A caller reading the marks back from a detached copy needs them synchronously.
+  function mark(doc,before){
+    for(const _ of markings(doc,before)){}
+  }
+  async function markLive(doc,before,current){
+    let start=performance.now();
+    for(const _ of markings(doc,before)){
+      if(performance.now()-start<16)continue;
+      if(root.scheduler?.yield)await root.scheduler.yield();
+      else await new Promise(resolve=>root.requestAnimationFrame(resolve));
+      if(!current())return;
+      start=performance.now();
     }
   }
 
@@ -214,5 +256,5 @@
     return {start:from,raw:now.text.slice(from,to)};
   }
 
-  root.OrreryDocumentChanges=Object.freeze({SKIP,texts,remember,renew,mark,clear,print,placeAgain,common});
+  root.OrreryDocumentChanges=Object.freeze({SKIP,texts,remember,renew,mark,markLive,clear,print,placeAgain,common});
 })(typeof window==='undefined'?globalThis:window);
