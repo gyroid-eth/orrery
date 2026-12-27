@@ -536,6 +536,9 @@ Gemini を使うには Antigravity CLI（`agy`）を入れてサインインし�
 
 操作するのは cockpit 本体の form です。Telemetry 単体の NEW AGENT とは別の画面です。
 
+このコンピューターで Codex を起動するときは、`Model` を開くと、対応するモデルで **Fast** を選べます。チェックを変えると、その1体だけオンで Fast、オフで通常になります。Fast は利用枠を多く消費する場合があります。
+最初の状態のままか、元に戻して起動すると、保存設定とモデルの既定に従います。横線は初期値が不明な状態です。選択肢の期限が切れたら、`+ NEW AGENT` を開き直して選び直してください。
+
 DeepSeek・dsh / Hermesを初めて使う場合は、ガイドと同じ次の順で準備します。通常の更新だけではこの準備は完了せず、この画面にもAPIキーの入力欄はありません。OpenCode Go も同じ画面で使え、準備は[初期設定](native-setup.md#opencode-goを使う場合)の3手順（鍵を入れる→接続先を足す→New agentで選ぶ）です。
 
 1. Telemetryの[初期設定ガイド](native-setup.md)を開き、TelemetryのソースフォルダーでdshかHermes（必要なら両方）を追加します。

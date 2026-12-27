@@ -532,6 +532,9 @@ For Gemini, install and sign in to Antigravity CLI (`agy`), then complete the [T
 
 This is the cockpit's own form. Standalone Telemetry has a separate NEW AGENT screen.
 
+When launching Codex on this computer, open `Model` to find **Fast**. On supported models, check it for Fast or uncheck it for standard speed for this agent only. Fast may use more of your usage limit.
+Leave the box as it was or return it to its initial state to use your saved settings and model defaults. A dash means the default is unknown. If the choices expire, reopen `+ NEW AGENT` and choose again.
+
 For your first DeepSeek, dsh, or Hermes setup, follow the guide in the order below. A normal update does not complete these steps, and this screen has no API-key field. OpenCode Go uses the same screen; prepare it with the three steps in [initial setup](native-setup.md#opencode-go) (save the key → add the connection → choose it in New agent).
 
 1. Open Telemetry's [initial setup guide](native-setup.md) and add dsh, Hermes, or both from your Telemetry source folder.
