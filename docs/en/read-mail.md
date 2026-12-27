@@ -10,4 +10,6 @@ When the recipient had no open terminal (tmux session), a red **Not delivered** 
 
 The list shows recent Mail from the team. Select an agent in the roster to filter to Mail involving that agent. Select **thread** on a message to read its exchanges in order.
 
+Selecting dot or Muse without a terminal opens the Mail exchanged with that agent. If several computers have agents with the same name, check the computer as well.
+
 [日本語](../read-mail.md) · [Cockpit map](cockpit-map.md) · [Mail views and filters](usage.md#orrery-mail)
