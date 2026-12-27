@@ -383,6 +383,9 @@ def parse_hermes_approval(text, harness, command):
             or rows[bottom] != '╰' + rows[top][1:-1] + '╯'):
         return None
     box = rows[top + 1:bottom]
+    # tmux 3.4 can capture one extra cell after the warning emoji.
+    if box and len(box[0]) == len(rows[top]) + 1 and box[0].startswith(f'│ ⚠️   {title}'):
+        box[0] = box[0].replace('⚠️   ', '⚠️  ', 1)
     # Hermes classic pads panel lines with str.ljust, including wide characters.
     if not all(row.startswith('│ ') and row.endswith(' │') and len(row) == len(rows[top]) for row in box):
         return None

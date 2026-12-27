@@ -377,6 +377,21 @@ def test_hermes_classic_approval_accepts_only_native_once_and_deny(labels, compa
     assert parsed['choices'] == [{'id': 1, 'label': 'Allow once'}, {'id': len(labels), 'label': 'Deny'}]
 
 
+@pytest.mark.parametrize('screen,header', [
+    (hermes_approval(), '│ ⚠️   Dangerous Command                                │'),
+    (HERMES_JA_APPROVAL, '│ ⚠️   危険なコマンド                                    │'),
+], ids=['en', 'ja'])
+def test_hermes_tmux_warning_padding_only(screen, header):
+    original = screen.splitlines()[1]
+    captured = screen.replace(original, header, 1)
+    def parse(text):
+        return parse_hermes_approval(text, 'hermes', 'node')
+    assert parse(captured) == parse(screen) is not None
+    assert parse(captured.replace('⚠️   ', '⚠️    ', 1)) is None
+    assert parse(captured.replace('⚠️   ', '⚠️ x ', 1)) is None
+    assert parse(captured.replace(HERMES_COMMAND, HERMES_COMMAND + ' ', 1)) is None
+
+
 def test_hermes_classic_japanese_uses_native_selection_and_actions():
     screen = HERMES_JA_APPROVAL.replace('│ ❯ 1.', '│   1.').replace('│   3.', '│ ❯ 3.')
     parsed = parse_hermes_approval(screen, 'hermes', 'python3.12')

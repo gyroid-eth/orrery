@@ -2920,12 +2920,13 @@ function placeCrops(box,tiles){
         if(!referenceRow(hit.id)&&hit.cursor_after)await openAround(hit.cursor_after);
         const row=referenceRow(hit.id);if(!row||!opened)return null;
         findTravel?.cancel();userScroll();userScrolling=false;
-        const offset=noteTarget(row).getBoundingClientRect().top-scroll.getBoundingClientRect().top-scroll.clientHeight*.34;
+        const target=noteTarget(row);
+        const offset=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top-scroll.clientHeight*.34;
         const before=scroll.scrollTop;scroll.scrollTop+=offset;
         const moved=scroll.scrollTop-before;position();remember(true);
         clearReferenceFlash();referenceFlash=row;row.classList.add('conversation-find-landed');
         referenceTimer=setTimeout(clearReferenceFlash,1550);
-        if(travel&&moved)findTravel=eventsEl.animate([{transform:'translateY('+Math.max(-240,Math.min(240,moved))+'px)',opacity:Math.abs(moved)>400?.2:1},{transform:'none',opacity:1}],
+        if(target===row&&travel&&moved)findTravel=eventsEl.animate([{transform:'translateY('+Math.max(-240,Math.min(240,moved))+'px)',opacity:Math.abs(moved)>400?.2:1},{transform:'none',opacity:1}],
           {duration:340,easing:'cubic-bezier(.22,1,.36,1)'});
         return row;
       }});

@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from test_conversation_review_regressions import cockpit
+from test_conversation_review_regressions import cockpit, wait_reading_layout
 from test_reader_tool_fold import prepare
 
 # A record of 2000 messages behind the two calls the Reader makes, with the server's own rules.
@@ -56,9 +56,14 @@ def test_find_twentieth_sent_note(reader):
     wait("document.activeElement===field()")
     js("type('amendment20')")
     wait("hits().length===1")
+    # Keep any landing animation in flight while the expanded notes trigger layout.
+    client.call('Animation.setPlaybackRate', playbackRate=0.1)
     js("hits()[0].click()")
     wait("!!document.querySelector('.sent-notes button[aria-expanded=true]')")
-    wait("""(()=>{const rect=document.querySelectorAll('.sent-notes b')[19].getBoundingClientRect();
+    wait_reading_layout(js)
+    client.call('Animation.setPlaybackRate', playbackRate=1)
+    js("Promise.all(reader.querySelector('[data-event-id=m10]').getAnimations().map(a=>a.finished))")
+    assert js("""(()=>{const rect=document.querySelectorAll('.sent-notes b')[19].getBoundingClientRect();
         const view=readerScroll.getBoundingClientRect();return rect.top>view.top && rect.bottom<view.bottom})()""")
 
 

@@ -7,9 +7,9 @@ import json
 
 import pytest
 
-from test_demo_mode_browser import CHROME, browser, wait
+from test_demo_mode_browser import CHROME, SHARED_CDP, browser, wait
 
-pytestmark = pytest.mark.skipif(CHROME is None, reason='no Chromium (set ORRERY_CHROME)')
+pytestmark = pytest.mark.skipif(not (CHROME or SHARED_CDP), reason='no Chromium (set ORRERY_CHROME)')
 
 
 @pytest.fixture

@@ -284,7 +284,10 @@
 .mail-phone-launcher,.mail-phone-close {display:none}
 @media (max-width:1000px) {
   body {--mail-launcher-size:44px;--mail-launcher-inset:12px}
-  body.mail-phone-sheet {overflow:hidden}
+  body.mail-phone-sheet {overflow:hidden;--mail-sheet-layer:1140}
+  body.mail-phone-sheet .screen .conversation-panel.mail-file-panel {
+    position:fixed;inset:0;z-index:calc(var(--mail-sheet-layer) + 1);
+  }
   body.mail-phone-sheet .mail-phone-launcher {display:none!important}
   .mail-phone-launcher:not([hidden]) {
     position:fixed;right:var(--mail-launcher-inset);bottom:calc(170px + env(safe-area-inset-bottom,0px));
@@ -307,7 +310,7 @@
   }
   .mail-phone-close .oc-icon {width:15px;height:15px}
   .col.mail#mailRail.mail-phone-open {
-    display:flex;position:fixed;inset:0;z-index:1140;
+    display:flex;position:fixed;inset:0;z-index:var(--mail-sheet-layer);
     width:100%;height:100vh;height:100dvh;max-height:100vh;max-height:100dvh;
     grid-column:auto;grid-row:auto;border-left:0;background:var(--panel);
   }
