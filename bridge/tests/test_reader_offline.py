@@ -96,6 +96,8 @@ def test_html_box(cockpit):
     def save(text):
         wait("document.querySelector('.conversation-pdf-region-editor:not([hidden]) textarea')===document.activeElement")
         client.call('Input.insertText',text=text)
+        button('Select area')
+        assert js("""document.querySelector('[aria-label="Select area"]').getAttribute('aria-pressed')==='false'""")
         button('Add quote')
         wait("!document.querySelector('.conversation-pdf-region-editor:not([hidden])')")
     x,y=js("""(()=>{const r=document.querySelector('iframe[title="HTML preview"]').getBoundingClientRect();return [r.x,r.y]})()""")

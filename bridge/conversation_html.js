@@ -86,11 +86,12 @@
       for(let p=el;p;p=p.parentElement)if(getComputedStyle(p).opacity==='0')return false;
       return !clipped(el);
     }
-    function words(container){
+    function words(container,source=false){
       const walk=document.createTreeWalker(container,NodeFilter.SHOW_TEXT),parts=[];
       for(let node;(node=walk.nextNode());){
         const el=node.parentElement;
-        if(node.data.trim()&&visible(el)&&!el.closest('script,style,noscript'))parts.push(node.data.trim());
+        if(node.data.trim()&&visible(el)&&!el.closest('script,style,noscript'))
+          parts.push((source?original.get(node)?.raw??node.data:node.data).trim());
       }
       return parts.join('\n');
     }
@@ -121,12 +122,12 @@
       const scene=pages().find(el=>{
         const r=el.getBoundingClientRect();
         return r.left<=x+w/2&&r.right>=x+w/2&&r.top<=y+h/2&&r.bottom>=y+h/2&&visible(el);
-      })||current();
+      });
       const scope=scene||document.body;
-      const title=[...scope.querySelectorAll('h1,h2,h3,h4')].filter(visible).findLast(el=>el.getBoundingClientRect().top<=y+h);
+      const title=scene&&[...scene.querySelectorAll('h1,h2,h3,h4')].filter(visible).findLast(el=>el.getBoundingClientRect().top<=y+h);
       for(const el of scope.querySelectorAll('img,svg,canvas,iframe,video,button,input')){
         if(!visible(el)||!overlaps(el.getBoundingClientRect()))continue;
-        const label=masked?'':el.id?'#'+el.id:' '+(el.getAttribute('aria-label')||el.alt||'');
+        const label=el.id?'#'+el.id:' '+(el.getAttribute('aria-label')||el.alt||'');
         parts.push(el.localName+label.trimEnd().slice(0,48));
         if(parts.length>=6)break;
       }
@@ -134,16 +135,42 @@
       for(let node;parts.length<16&&(node=walk.nextNode());){
         if(!node.data.trim()||!visible(node.parentElement)||node.parentElement.closest('style,script,noscript'))continue;
         range.selectNodeContents(node);
-        if([...range.getClientRects()].some(overlaps))parts.push(node.data.trim().slice(0,160));
+        if(![...range.getClientRects()].some(overlaps))continue;
+        // Find the intersecting line, even in a single long text node.
+        let lo=0,hi=node.length;
+        while(hi-lo>64){
+          const mid=(lo+hi)>>1;
+          range.setStart(node,lo);range.setEnd(node,mid);
+          if([...range.getClientRects()].some(overlaps))hi=mid;else lo=mid;
+        }
+        const saved=original.get(node),raw=saved?.raw??node.data;
+        const span=saved?.ranges?.findLast(r=>r.start<=lo);
+        if(span)lo=lo<span.end?span.from:lo+span.to-span.end;
+        parts.push(raw.slice(Math.max(0,lo-32),lo+128).trim());
       }
       const xy=(a,b)=>Math.round(a*100/innerWidth)+'%, '+Math.round(b*100/innerHeight)+'%';
       const location='Box '+xy(x,y)+' to '+xy(x+w,y+h)+' (viewport '+innerWidth+'×'+innerHeight+
         ', scroll '+Math.round(scrollX)+', '+Math.round(scrollY)+')';
-      post({type:'selection',region:true,box,page:pages().indexOf(scene)+1,heading:(title?words(title):words(scope)).slice(0,100),
+      post({type:'selection',region:true,box,page:pages().indexOf(scene)+1,heading:title?words(title,true).slice(0,100):'',
         text:[location,...parts].join(' · ').slice(0,480),old:'',run:''});
     }
+    // Keep the pointer captured until release, even if the slide moves underneath.
+    let drawing;
+    function viewKey(){
+      const shown=[...document.querySelectorAll('section,.slide,[data-slide],h1,h2,h3,h4')].map((el,i)=>{
+        const r=el.getBoundingClientRect();
+        if(r.bottom>0&&r.top<innerHeight&&visible(el))
+          return [i,r.x,r.y,r.width,r.height,el.matches('h1,h2,h3,h4')?el.textContent.slice(0,160):''];
+      });
+      return JSON.stringify([step,scrollX,scrollY,innerWidth,innerHeight,shown]);
+    }
     port.onmessage=({data})=>{
-      if(data.type==='box'&&noting)describeBox(data.box);
+      if(data.type==='beginBox')drawing=viewKey();
+      if(data.type==='box'&&noting){
+        if(drawing===viewKey())describeBox(data.box);
+        else post({type:'moved'});
+        drawing=null;
+      }
       if(data.type==='changes'&&CSS.highlights&&window.Highlight){
         // Live ranges collapse when a script replaces the text. Never wrap slide nodes.
         const hits=new Map(data.words.map(s=>[s,null]));
@@ -261,7 +288,7 @@
       const scene=(el.closest?el:el.parentElement)?.closest('section,.slide,[data-slide]')||current();
       const title=[...(scene||document).querySelectorAll('h1,h2,h3,h4')].filter(visible).findLast(h=>
         h.contains(el)||h.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING);
-      const heading=(title&&words(title))||words(scene||document.body).slice(0,72);
+      const heading=(title&&words(title,true))||words(scene||document.body,true).slice(0,72);
       const selected=area?'':s.toString().trim();
       // Selection.toString() collapses whitespace and may match a different passage.
       const raw=node=>(masked?original.get(node)?.raw:node.data)?.trim()||'';
@@ -281,13 +308,13 @@
     addEventListener('pointerup',select,true);
     addEventListener('keyup',e=>{if(e.key==='Shift')select(e)});
     addEventListener('click',schedule);
-    addEventListener('scroll',()=>post({type:'scroll'}),{capture:true,passive:true});
+    addEventListener('scroll',()=>{drawing=null;post({type:'scroll'})},{capture:true,passive:true});
     addEventListener('resize',()=>post({type:'scroll'}));
   }
 
   // One drag at a time. Only this layer in the trusted outer frame disables
   // panning. A normal touch in the slide still scrolls, selects or advances.
-  function boxTool(pencil,outer,port,signal){
+  function boxTool(pencil,outer,port,signal,busy){
     const button=pencil.cloneNode(false),doc=outer.document;
     button.classList.remove('conversation-preview-frame');
     button.title='Select area';
@@ -308,10 +335,15 @@
     toggle();pencil.after(button);
     signal.addEventListener('abort',()=>button.remove(),{once:true});
     pencil.addEventListener('click',()=>toggle(),{signal});
-    button.onclick=e=>{if(e.isTrusted)toggle(!layer.isConnected)};
+    // The document closes an autosaved quote on outside pointerdown, before click.
+    root.addEventListener('pointerdown',e=>{
+      if(button.contains(e.target)&&busy()){e.preventDefault();e.stopPropagation();}
+    },{capture:true,signal});
+    button.onclick=e=>{if(e.isTrusted&&!busy())toggle(!layer.isConnected)};
     layer.onpointerdown=e=>{
       if(!e.isTrusted||e.button!==0)return;
-      if(!e.isPrimary)return toggle();
+      if(!e.isPrimary||busy())return toggle();
+      port.postMessage({type:'beginBox'});
       layer.setPointerCapture(e.pointerId);
       start=e;doc.body.append(mark);
       draw(e);
@@ -329,14 +361,14 @@
       const box=draw(e);
       if(!box)return;
       toggle();
-      if(Math.min(box[2],box[3])<8)return;
+      if(Math.min(box[2],box[3])<8||busy())return;
       doc.body.append(mark);
       port.postMessage({type:'box',box});
     };
     outer.addEventListener('resize',()=>toggle(),{signal});
     return ()=>{if(!start)mark.remove()};
   }
-  function frame(body,html,onHint,signal,pencil){
+  function frame(body,html,onHint,signal,pencil,busy=()=>false){
     const shell=document.createElement('iframe');
     shell.title='HTML preview';
     shell.style.cssText='display:block;border:0;width:100%;height:100%;min-height:200px';
@@ -352,10 +384,10 @@
         if(e.source!==inner.contentWindow||e.origin!=='null'||e.data!=='reader-ready'||e.ports.length!==1)return;
         outer.removeEventListener('message',ready);
         const port=e.ports[0];
-        const clear=pencil&&boxTool(pencil,outer,port,signal);
+        const clear=pencil&&boxTool(pencil,outer,port,signal,busy);
         signal.addEventListener('abort',()=>port.close(),{once:true});
         port.onmessage=({data})=>{
-          if(data?.type==='scroll'||data?.type==='read'||data?.type==='selection'&&!data.region)clear?.();
+          if(data?.type==='scroll'||data?.type==='read'||data?.type==='moved'||data?.type==='selection'&&!data.region)clear?.();
           if(data?.type==='mask'&&Array.isArray(data.words)){
             if(data.words.length>65536||!data.words.every(s=>typeof s==='string')||
                data.words.reduce((n,s)=>n+s.length,0)>8388608)return;
@@ -393,6 +425,7 @@
     host.setAttribute('data-markdown-edit','');
     body.style.padding='0';
     notice.textContent='';
+    const busy=()=>working||editor||quotes?.busy();
     const pencil=control('edit','Add notes',()=>{
       if(editor||quotes?.busy())return;
       noting=!noting;
@@ -507,7 +540,9 @@
         if(msg.type==='scroll'&&!quotes?.busy()||anchor?.region&&(msg.type==='scroll'||msg.type==='read')){
           anchor=null;quotes?.layout();
         }
-        if(msg.type!=='selection'||!noting||working||editor||quotes?.busy()||!quotes)return;
+        if(msg.type==='moved')return feedback('View changed. Select the area again.');
+        if(msg.type!=='selection'||!noting||busy()||!quotes)return;
+        if(notice.textContent==='View changed. Select the area again.')feedback('');
         const {text,heading,page,box,run}=msg;
         if(typeof text==='string'&&text.length>512){feedback('Select up to 512 characters.');return;}
         if(typeof text!=='string'||!text.trim()||typeof heading!=='string'||
@@ -536,7 +571,7 @@
         const range=document.createRange();
         range.selectNodeContents(mirror.firstChild);
         quotes.pick(source,text,range);
-      },frameLife.signal,pencil);
+      },frameLife.signal,pencil,busy);
     }
     function free(){
       if(pending&&!editor&&!working&&!quotes?.busy())look();
