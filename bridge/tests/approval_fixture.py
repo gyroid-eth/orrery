@@ -32,7 +32,10 @@ process.stdin.on('data',data=>{
     if(match){selected+=match[1]==='B'?1:-1;i+=match[0].length;continue;}
     const c=text[i++];
     if(c==='\r'||c==='y'||c==='p'||c==='\x1b'){
-      fs.writeFileSync(file+'.result',JSON.stringify({selected,key:c}));
+      // Readers use the appearance of .result as the completion signal.
+      const result=file+'.result', tmp=result+'.tmp';
+      fs.writeFileSync(tmp,JSON.stringify({selected,key:c}));
+      fs.renameSync(tmp,result);
       if(!value.stay)process.stdout.write('\x1b[2J\x1b[HResponse received\r\nWaiting.');
     }
   }
