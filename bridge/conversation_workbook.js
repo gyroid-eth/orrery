@@ -27,7 +27,7 @@ export function mount({body,data,read,stage,edit,live}){
   .workbook nav button{color:inherit;background:none;border:0;white-space:nowrap;padding:10px 3px}
   .workbook nav button[aria-pressed=true]{border-bottom:2px solid;color:var(--gold)}
   .workbook aside,.workbook th{background:var(--elev,#1c212a);white-space:nowrap}
-  .workbook aside button{color:var(--gold);border:none;background:none;font:inherit;min-height:40px}
+  .workbook :is(aside,small) button{color:var(--gold);border:none;background:none;font:inherit;min-height:40px}
   .workbook section{overflow:auto;overscroll-behavior:contain}
   .workbook table{border-spacing:0;width:100%;font-size:14px;line-height:1.4;font-variant-numeric:tabular-nums;user-select:none}
   .workbook :is(th,td){border:solid var(--hair);border-width:0 1px 1px 0;padding:8px;max-width:24em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -42,7 +42,21 @@ export function mount({body,data,read,stage,edit,live}){
   const tabs=cell('nav','',frame),bar=cell('aside','',frame),scroll=cell('section','',frame),info=cell('small','',frame);
   const scope=new AbortController();
   let sheet=data.sheets[0],baseline=null,anchor=null,drag=null,extend=false,selection=[],checking=false,due=false,timer;
-  let waiting=false;
+  let waiting=false,failed=false;
+  const retry=cell('button','Retry');
+  retry.type='button';retry.onclick=look;
+  info.setAttribute('role','status');
+  let lastStatus;
+  function showStatus(){
+    const message=failed?'Could not refresh this workbook.':
+      waiting?'New version available. Showing the previous version for your comments.':
+      data.pending?'Calculating…':'';
+    const status=[sheet.cut?'Partial view · up to 200 rows, 40 columns and 10 sheets':'',message].filter(Boolean).join(' · ');
+    if(status===lastStatus)return;
+    info.textContent=lastStatus=status;
+    if(failed)info.append(' ',retry);
+    info.hidden=!info.textContent;
+  }
   const pins=new Map(),documentToken={cells(notes,belongs=n=>n.documentToken===documentToken){
     pins.clear();
     notes.forEach((n,i)=>{
@@ -101,8 +115,7 @@ export function mount({body,data,read,stage,edit,live}){
       const button=cell('button',s.name,tabs);button.type='button';button.setAttribute('aria-pressed',String(s===sheet));
       button.onclick=()=>{sheet=s;scroll.scrollTo(0,0);draw();};
     }
-    info.textContent=[sheet.cut?'Partial view · up to 200 rows, 40 columns and 10 sheets':'',data.pending?'Calculating…':''].filter(Boolean).join(' · ');
-    info.hidden=!info.textContent;
+    showStatus();
     const table=cell('table'),head=table.createTHead().insertRow(),body=table.createTBody();
     const width=Math.max(0,...sheet.rows.map(row=>row.length));
     const before=baseline?.find(s=>s.name===sheet.name),prior=alignment(before?.rows||[],sheet.rows);
@@ -135,15 +148,17 @@ export function mount({body,data,read,stage,edit,live}){
   }
   function later(){
     clearTimeout(timer);
-    if(!waiting&&data.pending&&live())timer=setTimeout(look,1200);
+    if(!failed&&!waiting&&data.pending&&live())timer=setTimeout(look,1200);
   }
   async function run(){
     if(waiting||!due||checking||scope.signal.aborted||!live()||drag)return;
-    due=false;checking=true;
+    due=false;checking=true;retry.disabled=true;
     try{
       const next=await read(scope.signal);
-      if(scope.signal.aborted||next.kind!=='workbook'||next.document_path!==data.document_path)return;
+      if(scope.signal.aborted)return;
+      if(next?.kind!=='workbook'||next.ok===false||next.document_path!==data.document_path){failed=true;return;}
       if(!live()||drag){due=true;return;}
+      failed=false;
       if(next.version===data.version&&next.pending===data.pending)return;
       const keep=next.version===data.version;
       if(!keep&&pins.size){waiting=true;return;}
@@ -151,7 +166,11 @@ export function mount({body,data,read,stage,edit,live}){
       if(!keep)baseline=data.sheets;
       data=next;sheet=data.sheets.find(s=>s.name===sheet.name)||data.sheets[0];draw();
       if(range?.length)select(anchor=range[0],range.at(-1));
-    }catch{}finally{checking=false;if(!scope.signal.aborted)later();}
+    }catch{failed=true;}
+    finally{
+      checking=false;retry.disabled=false;
+      if(!scope.signal.aborted){showStatus();later();}
+    }
   }
   function look(){due=true;void run();}
   draw();later();
