@@ -160,6 +160,41 @@ def test_composer_attachments_are_record_bound_and_hidden_from_body(tmp_path,pro
     with pytest.raises(PreviewUnavailable):store.read(picture['id'],binding)
 
 
+@pytest.mark.parametrize('mobile',[False,True])
+def test_attached_video_uses_private_media_grant(tmp_path,mobile,monkeypatch):
+    from mobile_file import save_file
+    workspace=tmp_path/'sample work'
+    workspace.mkdir()
+    def attach(data):
+        saved=Path(save_file(workspace,dict(format='mp4',data=base64.b64encode(data).decode()),label='clip.mp4'))
+        sent=('Check [file: '+shlex.quote(str(saved))+']' if mobile else
+              'Check\n\n./'+str(saved.relative_to(workspace)))
+        path=tmp_path/'history.jsonl'
+        path.write_bytes(line(claude('user',sent,cwd=str(workspace))))
+        binding=row(path,'claude-code')
+        store,events=decorate(binding)
+        ref,=events[0]['references']
+        return store,ref['id'],binding,saved
+
+    data=b'\0\0\0\x18ftypmp42'+bytes(3*1024*1024)
+    store,ref,binding,saved=attach(data)
+    for options in [dict(thumbnail=True),dict(raw_image=True),dict(reveal=True)]:
+        with pytest.raises(PreviewUnavailable):store.read(ref,binding,mobile=mobile,**options)
+    assert not store.document_media
+    result=store.read(ref,binding,mobile=mobile)
+    assert result['kind']=='video' and result['mime']=='video/mp4' and result['label']=='clip.mp4'
+    assert 'document_path' not in result and str(workspace) not in json.dumps(result)
+    token=result['media']
+    grant=store.open_phone_media(token,binding) if mobile else store.media_context(token)
+    assert grant.path==saved and (grant.origin is not None)==mobile
+    monkeypatch.setattr('conversation_preview.MAX_VIDEO',len(data)-1)
+    with pytest.raises(PreviewUnavailable,match='preview_too_large'):store.read(ref,binding,mobile=mobile)
+    saved.write_bytes(b'replaced')
+    with pytest.raises(PreviewUnavailable,match='reference_expired'):store.read(ref,binding,mobile=mobile)
+    store,ref,binding,_=attach(b'wrong format')
+    with pytest.raises(PreviewUnavailable,match='preview_type_denied'):store.read(ref,binding,mobile=mobile)
+
+
 def test_attachment_trailer_keeps_arbitrary_text_and_rejects_symlinks(tmp_path):
     from conversation_preview import attachment_trailer
     from mobile_image import save_image
