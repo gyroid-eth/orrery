@@ -9,6 +9,11 @@ import java.util.*;
 /** What can be checked without a phone. The message and the keys are the example in RFC 8291. */
 class Check {
     public static void main(String[] args) throws Exception {
+        String a = "https://one.example", b = "https://two.example", c = "https://three.example";
+        is(Computers.list(a, "").equals(List.of(a)));
+        is(Computers.list(b, a+"\n"+b+"\n"+c+"\n"+a).equals(List.of(b,a,c)));
+        is(Computers.list(null, "").isEmpty());
+        is(!Computers.matches(null, null) && !Computers.matches("new", "old") && Computers.matches("new","new"));
         Base64.Decoder raw = Base64.getUrlDecoder();
         byte[] mine = raw.decode("BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"), auth = raw.decode("BTBZMqHH6r4Tts7J_aSIgg");
         byte[] body = raw.decode("DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN");

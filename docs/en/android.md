@@ -25,7 +25,13 @@ The app guides you:
 2. **Scan your computer's code**: in Cockpit on the computer, open **Settings → Phone**. Once the setup is finished, **Android app** shows a QR code. Press **Scan code**. The first scan can take a minute to get ready. You can also press **Type the address** and type the Address shown there.
 3. **Connected to …**: check that the address is your computer's. Press **Turn on notifications** to hear when an agent needs your reply. Later, the bell above a conversation changes this.
 
-To use another computer, hold the app's icon and choose **Another computer**.
+## Switch computers
+
+While connecting or after a failed connection, tap another computer under **Switch computer**. When connected, tap the computer icon at the top right. On an older page, hold the app's icon and choose **Another computer**.
+
+The app keeps your current computer when you update. Choose **Add a computer** to save another. Check the address if two names match. **Ready** means the relay responded. You can still try a computer marked **No reply**. If a connection fails, tap your previous computer to go back. To remove an old entry, tap **×**, then **Forget**.
+
+Wait for pending sends to finish. The app asks before discarding drafts. Switching discards unsent text and attachments and stops calls and reading. Once the new computer connects, the old notification registration is removed. Use the bell in a conversation to turn notifications on for the new computer.
 
 ## When it does not connect
 
