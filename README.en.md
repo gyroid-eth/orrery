@@ -331,7 +331,7 @@ The demo shortens the waits.
 - **Slides (PowerPoint, HTML)**. Box a figure and ask to move it right. In HTML, use **Select area** to draw the box. On a computer, you can edit HTML text in place.
 - **Estimates and equipment lists (Excel)**: Select a range and ask to recalculate it for 20 people.
 - **Posters and photos (images)**: Box three spots to send your wishes for the title, colors and spacing together.
-- **Video**: Pause at a scene, box the caption and ask to keep it up one second longer.
+- **Video**: Pause at a scene, box the title and ask to make it bigger. In another scene, box a person and ask for more light.
 - **3D-printed parts (STL, OBJ)**: Pin a hole and ask to widen it by 2 mm.
 
 **Supported files and limits**
