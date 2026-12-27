@@ -2593,35 +2593,6 @@ function solvePeerHierarchyLayout(model,options={}){
   return finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,'hierarchy',metrics,hullPad,{...options,emptyCenters});
 }
 
-function separateCloudPolygons(machines,bodiesByMachine,cloudStyle,metrics,hullPad,minMargin,emptyCenters=null){
-  for(let pass=0;pass<24;pass++){
-    let moved=false;
-    const testClouds=machines.map(m=>computeMachineCloud(
-      m,bodiesByMachine.get(m.id),cloudStyle,{metrics,hullPad,emptyCenter:emptyCenters&&emptyCenters.get(m.id)}));
-    for(let i=0;i<testClouds.length;i++){
-      for(let j=i+1;j<testClouds.length;j++){
-        const cA=testClouds[i],cB=testClouds[j];
-        const gap=convexPolygonGap(cA.collisionPolygon,cB.collisionPolygon);
-        if(gap<minMargin){
-          moved=true;
-          let dx=cB.center.x-cA.center.x,dy=cB.center.y-cA.center.y;
-          const d=Math.hypot(dx,dy)||1;
-          if(d<1e-3){dx=1;dy=0;}
-          const push=(minMargin-gap)/2+2.5;
-          const ux=dx/d,uy=dy/d;
-          const listA=bodiesByMachine.get(cA.machineId)||[];
-          const listB=bodiesByMachine.get(cB.machineId)||[];
-          if(listA.length){for(const b of listA){b.x-=ux*push;b.y-=uy*push;}}
-          else if(emptyCenters&&emptyCenters.has(cA.machineId)){const a=emptyCenters.get(cA.machineId);a.x-=ux*push;a.y-=uy*push;}
-          if(listB.length){for(const b of listB){b.x+=ux*push;b.y+=uy*push;}}
-          else if(emptyCenters&&emptyCenters.has(cB.machineId)){const b=emptyCenters.get(cB.machineId);b.x+=ux*push;b.y+=uy*push;}
-        }
-      }
-    }
-    if(!moved)break;
-  }
-}
-
 function finalizePeerLayout(model,bodies,bodiesByMachine,cloudStyle,mode,metrics,hullPad,options){
   const emptyCenters=options&&options.emptyCenters?options.emptyCenters:null;
   const hasRemoteAgents=Array.isArray(model.agents)&&model.agents.some(a=>a&&a.isLocal===false);

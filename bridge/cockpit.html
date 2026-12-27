@@ -8928,25 +8928,6 @@ function paneHeadingModel(agent){
   return {text:model,
     title:[...new Set([model,raw].filter(Boolean))].join(' · ')};
 }
-function paintProviderLogo(logo,agent){
-  const {provider,local}=providerPresentation(agent||{});
-  const key=(provider?provider.asset:'')+':'+Boolean(local);
-  if(logo.dataset.provider!==key){
-    logo.dataset.provider=key;logo.replaceChildren();logo.classList.toggle('is-local',Boolean(local));
-    const rim=svgEl('svg',{viewBox:'0 0 100 100','aria-hidden':'true'});
-    rim.appendChild(svgEl('polygon',{points:'50,4 90,27 90,73 50,96 10,73 10,27'}));
-    logo.appendChild(rim);
-    if(provider){
-      const image=document.createElement('img');image.className='provider-logo';image.alt='';
-      image.classList.toggle('opencode-brand',provider.asset==='opencode-go');
-      image.onload=()=>{image.hidden=false;rim.style.display='none';};
-      image.onerror=()=>{image.hidden=true;rim.style.display='';};
-      image.src=providerLogoSrc(provider.asset);logo.appendChild(image);
-      rim.style.display='none';
-    }
-  }
-  return {provider,local};
-}
 function paintAgentPortrait(face,name,rosterOverride=null,src=null){
   const remote=remoteTabs.get(name);
   const portraitName=remote?remote.name:stripPeerSuffix(name);
