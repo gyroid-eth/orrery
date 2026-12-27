@@ -68,9 +68,10 @@ def _setup_image_reader(cockpit, payload, *, remote=False, running=True):
 
 def _drag(client, x0, y0, x1, y1):
     client.call('Input.dispatchMouseEvent', type='mouseMoved', x=x0, y=y0)
-    client.call('Input.dispatchMouseEvent', type='mousePressed', x=x0, y=y0, button='left', clickCount=1)
-    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=x1, y=y1, buttons=1)
-    client.call('Input.dispatchMouseEvent', type='mouseReleased', x=x1, y=y1, button='left', clickCount=1)
+    client.call('Input.dispatchMouseEvent', type='mousePressed', x=x0, y=y0, button='left', buttons=1, clickCount=1)
+    # CDP can drop pointer capture mid-drag if mouseMoved omits the held button.
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=x1, y=y1, button='left', buttons=1)
+    client.call('Input.dispatchMouseEvent', type='mouseReleased', x=x1, y=y1, button='left', buttons=0, clickCount=1)
 
 
 def _add_note(js, wait, client, text='check this'):
