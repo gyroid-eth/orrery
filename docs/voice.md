@@ -110,9 +110,13 @@ Converse では空の入力欄が折りたたまれます。文字を打つに�
 
 Reader で資料を開き、**Read aloud** を押します。再生欄で導入済みの声を選ぶと、会話の声を変えずに読み上げの声だけを替えられます。PDF と Markdown は前回の文から再開し、矢印で先頭に戻れます。
 
+読み上げの途中で声を替えると、今の文の先頭から新しい声で続きます。通信が切れると、作成済みの音声を再生し、つながってから続きを読みます。
+
 会話から PDF を開き、見出しの本のボタン（**Read aloud**）を押すと、見ているページから読み始めます。読んでいる所に黄色の印が付き、下の再生の欄で、止める・10 秒戻る／進む・前後の文へ移る・速さを変える（0.5〜4 倍）を選べます。ページをクリックすると、その場所から読みます。文を選んで **Read from here** を押しても同じです。
 
-声は Converse と同じ物です。まだ入っていない時は、一度 Converse を始めると入ります。Windows（WSL）と Linux では PDF.js を含む Telemetry に更新し、バックエンドを再起動します。読み順が決まらないページは飛ばすことがあります。Mac でページの文字を読むには、PDF の文を選ぶ時と同じ小さなプログラム（`app/src-tauri/helpers/pdf-page-reader.swift` を build した物）が要ります。スキャンした PDF は読めません。
+PDF の上下に繰り返し出る行は、同じ位置で繰り返すと判定した 3 回目から省きます。毎回聞きたいときは再生欄の **…** で **Skip repeated headers and footers** をオフにします。次に音声を作る部分から変わります。
+
+音声の導入は Converse と共通です。まだ入っていない時は、一度 Converse を始めると入ります。Windows（WSL）と Linux では PDF.js を含む Telemetry に更新し、バックエンドを再起動します。読み順が決まらないページは飛ばすことがあります。Mac でページの文字を読むには、PDF の文を選ぶ時と同じ小さなプログラム（`app/src-tauri/helpers/pdf-page-reader.swift` を build した物）が要ります。スキャンした PDF は読めません。
 
 Converse や Dictation を始めると、PDF の声は止まります。音の出る先が変わった時（イヤホンが抜けた時など）も止まります。どちらも、自動では再開しません。続きを聞くには再生を押します。作った音は file に残しません。
 
@@ -141,6 +145,7 @@ Converse や Dictation を始めると、PDF の声は止まります。音の�
 | Microphone access denied / No microphone found | マイクの接続と OS・ブラウザ・アプリの許可を確認します。WSL2 では Windows 側のブラウザに許可します。AudioWorklet 対応のブラウザが必要です。 |
 | Voice in use in another window | 同じ backend で使えるのは一度に 1 ウィンドウです。ほかの画面で音声を閉じます。 |
 | Paused / Headset disconnected（Mac） | Converse 中にイヤホン（有線・Bluetooth・USB）が外れると、返事の続きがスピーカーから出ないように、声とマイクを止めます。会話と返事の列は残ります。この文か **Continue call** を押すと、止まった所から続きます。イヤホンをつなぐ時や、スピーカーどうしを替える時は止まりません。 |
+| Paused（Windows アプリ・ブラウザー） | イヤホンなどの音声出力の切断をブラウザーが検出すると、Converse と返事の再生が一時停止します。出力先を確かめて **Paused** を押すと続きから再開します。 |
 | Select one active agent / Recipient changed · Dictation | 宛先を 1 人に絞り、歯車から受話器を押し直します。Auto-send は手元の 1 人だけが対象です。 |
 | Still waiting · Repeat after reply / Too long | 返事が終わってから、または短く区切って話し直します。約 5 分に達した発話は破棄されます。 |
 | Check terminal · Not confirmed / Check terminal draft | 重複送信を避けるため、話し直す前に端末で送信済みか確認します。残った下書きは送るか消します。 |

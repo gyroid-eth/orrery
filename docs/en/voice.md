@@ -110,9 +110,13 @@ These are invented synthetic voices. They do not reproduce the real scientists. 
 
 In Reader, open the file and choose **Read aloud**. Select an installed voice in the playback bar to change the reading voice independently of Converse. PDF and Markdown resume at the last sentence. Use the arrow to return to the start.
 
+Changing voices restarts the current sentence in the new voice. If the connection drops, playback continues through the audio already prepared and resumes when the connection returns.
+
 Open a PDF from a conversation and press the book button (**Read aloud**) in its heading. Reading starts at the page in view. The part being read has a yellow marker, and the bar below lets you pause, go back or forward 10 seconds, move by a sentence, and change the speed (0.5 to 4×). Click a place on the page to read from there, or select text and press **Read from here**.
 
-The voices are those of Converse. If they are not installed yet, starting Converse once installs them. On Windows (WSL) and Linux, update Telemetry for PDF.js and restart the backend. Pages with uncertain reading order may be skipped. On Mac, reading the text of a page needs the same small program as selecting text in a PDF (built from `app/src-tauri/helpers/pdf-page-reader.swift`). Scanned PDFs cannot be read.
+The reader skips recurring PDF headers and footers from the third matching occurrence in the same position. To hear them every time, open **…** in the playback bar and turn off **Skip repeated headers and footers**. The change applies to the next audio generated.
+
+Reading and Converse share the same speech installation. Start Converse once to install it if needed. On Windows (WSL) and Linux, update Telemetry for PDF.js and restart the backend. Pages with uncertain reading order may be skipped. On Mac, reading the text of a page needs the same small program as selecting text in a PDF (built from `app/src-tauri/helpers/pdf-page-reader.swift`). Scanned PDFs cannot be read.
 
 Starting Converse or Dictation pauses the PDF. So does a change of the sound output, such as headphones being unplugged. Neither resumes by itself: press play to go on. The sound is not saved to a file.
 
@@ -141,6 +145,7 @@ Switching computers ends the current voice session. Each browser remembers its s
 | Microphone access denied / No microphone found | Check the microphone connection and permissions in the OS, browser and app. On WSL2, allow access in the Windows browser. Use a browser with AudioWorklet support. |
 | Voice in use in another window | One window per backend can use voice. Close voice in the other window. |
 | Paused / Headset disconnected (Mac) | When wired, Bluetooth or USB headphones go away during Converse, the voice and the microphone stop, so the rest of the reply does not come out of the speakers. The call and its replies are kept. Click this line or **Continue call** to go on from the same place. Plugging headphones in, or changing from one speaker to another, does not stop anything. |
+| Paused (Windows app or browser) | If the browser detects a disconnected audio output, Converse and reply playback pause. Check the output device, then select **Paused** to resume. |
 | Select one active agent / Recipient changed · Dictation | Select one running agent and click the phone icon in the gear menu again. Auto-send requires one local agent. |
 | Still waiting · Repeat after reply / Too long | Wait for the reply to finish or repeat in shorter phrases. Utterances reaching about five minutes are discarded. |
 | Check terminal · Not confirmed / Check terminal draft | To avoid duplicates, check the terminal for a sent message before repeating. Send or clear any remaining draft. |
