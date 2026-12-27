@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
-from conversation_mail import received, received_queued, sent
+from conversation_mail import QUEUED_HEADER, received, received_queued, sent
 from conversation_images import hermes_content, native_image
 from conversation_steps import claude_call, claude_result, image_read_path, mark_step_boundary, opaque, tool_call, tool_result
 from conversation_artifacts import result_error
@@ -248,6 +248,7 @@ def claude_queue_operation(item, sid):
 
 AGY_REQUEST_START = '<USER_REQUEST>\n'
 AGY_REQUEST_END = '\n</USER_REQUEST>'
+AGY_NOTICE_CUT = re.compile(r'\n<truncated [0-9]+ bytes>\r?(?:\n[^\n]*|\Z)')
 AGY_LAUNCH_TRIGGER = re.compile(r'Begin the ORRERY task [a-f0-9]{12}\Z')
 AGY_UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\Z')
 AGY_TRANSCRIPTS = frozenset({'transcript.jsonl','transcript_full.jsonl'})
@@ -289,6 +290,42 @@ def agy_tool(call):
     return name, args
 
 
+def agy_input_events(request, ts):
+    """Keep queued prompts together between single-line Telemetry notices."""
+    events = []
+    start = 0
+    for header in QUEUED_HEADER.finditer(request):
+        at = header.start()
+        if at < start or (at and request[at - 1] != '\n'):
+            continue
+        end = request.find('\n', at)
+        if end < 0:
+            end = len(request)
+        elif cut := AGY_NOTICE_CUT.match(request, end):
+            # Antigravity inserts the byte count and the notice's remaining tail.
+            end = cut.end()
+        notice = text_event(request[at:end], 'user', ts)
+        if notice['kind'] != 'mail':
+            continue
+        prompt = text_event(request[start:at].removesuffix('\n'), 'user', ts)
+        # Reserve a cursor slot for the remainder of an unusually long batch.
+        needed = 2 if prompt else 1
+        if end + 1 < len(request):
+            needed += 1
+        if len(events) + needed > MAX_BLOCKS:
+            rest = request[start:]
+            events.append(dict(kind='text', role='user', text=rest[:MAX_TEXT],
+                               truncated=len(rest) > MAX_TEXT, ts=ts))
+            return list(enumerate(events))
+        if prompt:
+            events.append(prompt)
+        events.append(notice)
+        start = end + 1
+    if tail := text_event(request[start:], 'user', ts):
+        events.append(tail)
+    return list(enumerate(events))
+
+
 def agy_normalize(item):
     """Provider log projection. Hide model-only scaffolding and tool payloads."""
     if type(item.get('step_index')) is not int or item['step_index'] < 0:
@@ -313,8 +350,7 @@ def agy_normalize(item):
             return []
         if request.strip() == '/compact':
             return []  # The confirmed checkpoint is the visible event.
-        event = text_event(request, 'user', ts)
-        return [(0, event)] if event else []
+        return agy_input_events(request, ts)
     if kind == 'PLANNER_RESPONSE' and source == 'MODEL':
         event = text_event(content, 'assistant', ts)
         events = [(0, event)] if event else []
