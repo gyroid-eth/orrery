@@ -7217,7 +7217,7 @@ function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
 // Peer rosters carry the program even when they omit the terminal flag.
 // Other runtimes without a terminal can still have a readable conversation.
 function openMailOnlyAgent(agent,remote=false){
-  if(agent?.program!=='orrery-dot'&&agent?.program!=='orrery-muse')return false;
+  if(!['orrery-dot','orrery-muse','orrery-chatgpt'].includes(agent?.program))return false;
   if(agent.terminal===true)return false;
   const detail={agent:agent.name,openMail:true};
   if(remote)detail.party=agent.party||agent;
