@@ -64,6 +64,13 @@
     const bar=document.createElement('div');
     bar.className='conversation-video-pins';bar.hidden=true;
     bar.style.cssText='position:relative;margin:8px 14px 16px;border-bottom:3px solid var(--hair)';
+    const resume=iconButton('conversation-preview-resume-video','play','Resume playback',()=>{
+      if(!isCurrent()||!picker?.isActive()||!picker.canResume?.())return;
+      picker.toggle(false);
+      // An unfinished note can veto leaving the still. Keep play in the user gesture.
+      if(!picker.isActive())viewer.play().catch(()=>{}); // Native controls remain available.
+    });
+    resume.innerHTML='<svg class="mobile-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M6 3v18l15-9Z"/></svg>';
     const edit=iconButton('conversation-preview-add-video-note','edit','Add notes',toggle);
     edit.setAttribute('aria-pressed','false');
     actions.insertBefore(edit,closeButton);
@@ -143,6 +150,8 @@
         video:{target,version,pins,show,frame:()=>frame,matches:f=>f&&f.seconds===frame?.seconds,
           describe:box=>summary(frame,box,image.naturalWidth,image.naturalHeight)},
         onToggle(active){
+          // Older phone pickers cannot close the editor safely.
+          if(active&&picker?.canResume)actions.insertBefore(resume,edit);else resume.remove();
           viewer.style.display=active?'none':'';
           edit.setAttribute('aria-pressed',String(active));
           host.toggleAttribute('data-image-edit',active);
@@ -211,7 +220,7 @@
       finally{edit.disabled=false;}
     }
     return {releaseVoice:()=>picker?.releaseVoice(),dispose(){
-      ++serial;forget();abort.abort();resize.disconnect();picker?.dispose();edit.remove();
+      ++serial;forget();abort.abort();resize.disconnect();picker?.dispose();resume.remove();edit.remove();
       host.removeAttribute('data-image-edit');
       if(displayUrl)URL.revokeObjectURL(displayUrl);
       if(callback!=null)viewer.cancelVideoFrameCallback(callback);
