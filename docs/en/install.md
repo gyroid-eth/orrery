@@ -449,7 +449,7 @@ These are the steps without the one line above: you get the repository and insta
 
 ORRERY cockpit reads the agent list, NEW AGENT (spawn), Mail, and usage quota from [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry) (the repository is named orrery-telemetry; it was formerly called AgentStack, and the `AGENTSTACK_*` environment variables and `~/.agentstack` are remnants of that name). **Finish the orrery-telemetry [installation steps](telemetry-install.md) all the way through before you continue.** On Windows, follow the "Install on Windows (WSL2)" section of that document and install inside the WSL2 Ubuntu.
 
-The cockpit is built against the latest orrery-telemetry release. **If you already have orrery-telemetry, update it first** (in the orrery-telemetry repository, run `git pull` and then `./scripts/install.sh`; once the cockpit is installed, `./scripts/update.sh` in step 5 updates both at once). With an older version, parts of the cockpit do not work; for example, a finished Codex agent cannot be resumed.
+If only Telemetry is installed, run `git pull` in its folder, then `./scripts/install.sh` with your original options. If you also have the cockpit, update both in [step 5](#5-update). Older versions lack features such as resuming a finished Codex agent.
 
 `scripts/start-cockpit.sh` (step 2) checks two things at every start. Neither stops the start.
 
@@ -529,17 +529,19 @@ If no agents appear in the list on the left, start one from the cockpit's NEW AG
 
 #### 5. Update
 
-Existing installs keep their settings and Mail database. Updates leave the running Mail service in place by default (`--mail keep`). New child agents normally open in the cockpit without a separate OS terminal. An explicit choice is preserved, and **Open tmux** opens a window as needed. Updating alone does not set up OpenCode Go, DeepSeek, or local API connections. See the [Telemetry changelog](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md) for changes on that side.
+Save a copy of unsent text and attachments first. Updates preserve settings and the Mail database and normally leave Mail running (`--mail keep`). New child agents normally open in the cockpit without a separate OS terminal. An explicit choice is preserved, and **Open tmux** opens a window as needed. See the [Telemetry changelog](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md) for changes on that side.
 
-To add OpenCode Go, DeepSeek, dsh, or Hermes for the first time, also complete the [initial setup](#first-time-setup-for-deepseek-dsh-and-hermes) after updating. An update alone does not configure API keys or connections.
+If you installed Telemetry with `--dashboard-only` or `--scoped`, first run `git pull --ff-only` on the cockpit’s `master` branch. If `./scripts/update.sh --dry-run` omits the original option, run `./scripts/install.sh` with that option in the Telemetry checkout and check again.
 
-Run this in the cockpit folder. It brings orrery-telemetry and the cockpit up to date in one go.
+On each computer, run this in the cockpit folder to update both Telemetry and the cockpit. On Windows, use Ubuntu in WSL2.
 
 ```bash
 ./scripts/update.sh
 ```
 
-When it is done, press `Ctrl-C` in the window running the cockpit, and run `./scripts/start-cockpit.sh` again.
+If you started the cockpit in a terminal, stop it with `Ctrl-C` and run `./scripts/start-cockpit.sh` again. Check for desktop and Android app updates. Reopen the Codex app and the page on your phone.
+
+For first use of OpenCode Go, DeepSeek, dsh or Hermes, [set up connections and API keys](#first-time-setup-for-deepseek-dsh-and-hermes) after updating.
 
 <details>
 <summary>Update script details and manual update steps</summary>
@@ -557,7 +559,7 @@ When it is done, press `Ctrl-C` in the window running the cockpit, and run `./sc
 - `./scripts/update.sh --dry-run` only shows what it would do and changes nothing. Fresh installations start in **instance scope** (new). On existing **project scope** (legacy) installations, it prints Telemetry's `agentstack-scope-migrate plan` preflight (read-only; no switch is performed). To switch an existing install, use [`agentstack-cutover`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md). An `AGENTSTACK_MAIL_DB` from the shell is passed as `--mail-db`.
 - If `bridge/requirements.txt` has changed, `start-cockpit.sh` installs the packages again the next time you start it.
 - If the dashboard does not answer, check it with `~/.agentstack/bin/agentstack-doctor` and start it with `~/.agentstack/dashboard/agentctl.sh start`.
-- To update by hand, run `git pull` and `./scripts/install.sh` in orrery-telemetry, then `git pull` in the cockpit. The Codex plugin refresh is in [Codex App integration](codex-app.md).
+- To update by hand, run `git pull` and `./scripts/install.sh` with the original installation options in orrery-telemetry, then `git pull` in the cockpit. The Codex plugin refresh is in [Codex App integration](codex-app.md).
 
 </details>
 

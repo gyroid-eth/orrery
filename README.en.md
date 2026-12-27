@@ -82,7 +82,7 @@ Click any image to open it full size.
   <tr>
     <td width="50%" valign="top">
       <a href="docs/images/guides/voice-converse.en.gif"><img src="docs/images/guides/voice-converse.en.gif" alt="Call an agent from a phone, speak over its reply to interrupt it, and hang up. Then talk with it in Converse on a computer (waits are shortened)"></a><br>
-      <strong>9. Voice conversation with any model or local LLM (Dictation &amp; Converse)</strong> — Start with the microphone, switch to Converse from the gear and talk fully locally with the agent in view. Interrupt mid-reply just by speaking. On a phone it works like a call, and the Android app keeps talking with the screen off. The 50 scientist voices speak Japanese and English.
+      <strong>9. Voice conversation with any model or local LLM (Dictation &amp; Converse)</strong> — Choose Converse from the microphone settings. Speech recognition and synthesis run on your computer by default. Interrupt mid-reply just by speaking. On a phone it works like a call, and the Android app keeps talking with the screen off. The 50 scientist voices speak Japanese and English.
     </td>
     <td width="50%" valign="top">
       <a href="docs/images/guides/switch-model.en.gif"><img src="docs/images/guides/switch-model.en.gif" alt="Choose another provider from the model name above the conversation, check the Next line above the composer and send; the new model’s reply continues below the earlier conversation"></a><br>
@@ -301,7 +301,7 @@ Learn more: [Switch models and providers mid-conversation](docs/en/switch-model.
 <details>
 <summary><strong>11. Mark a file to show your agent what you mean</strong></summary>
 
-“On page 3, in the figure on the right, the legend at the bottom…” Describing a spot in words takes a long message, and the wrong part may still change. In ORRERY, open the file your agent made in Reader, mark the spot and add a short comment. **It works on Mac, Windows and Linux, and on your phone or tablet.**
+Open a file in Reader, box a figure and write “move the legend to the right.” **Use it on Mac, Windows (WSL2) or Linux, or on a phone or tablet with sending enabled.**
 
 ![Add a bridge to a map, extend a 3D telescope hood and send three notes on a poster for the same stargazing event](docs/images/guides/file-feedback-details.en.gif)
 
@@ -312,7 +312,7 @@ The demo shortens the waits.
 | Problem | What you can do in ORRERY |
 | --- | --- |
 | Explaining “which part” takes longer than the request | Select text or draw a box. The location and quote go along with your comment |
-| Many changes mean many rounds of messages | Mark as many places as you like and send them at once, including marks on other files |
+| Several places need changes | Send several comments together. Supported recipients can take comments on different files in one message. |
 | After an update, you have to hunt for what changed | Keep the file open and changed text or cells turn yellow (see the table below) |
 | A moment in a video or an angle in 3D is hard to put into words | Video notes carry the time and a crop. 3D notes carry the position and your viewing angle |
 | A file needs your review while you’re out | Open it on your phone, mark it and reply on the spot |
@@ -328,7 +328,7 @@ The demo shortens the waits.
 **Examples**
 
 - **Reports and papers (Word, PDF, Markdown)**: Mark three paragraphs with “add evidence,” “shorten this” and “connect this to the previous paragraph,” then send once. [Listen](docs/en/voice.md) to long documents as you review.
-- **Slides (PowerPoint, HTML)**. In PowerPoint, draw a box around a figure and ask to move it right. In HTML, select text or press a spot on a figure to comment. On a computer, you can also edit HTML text in place.
+- **Slides (PowerPoint, HTML)**. Box a figure and ask to move it right. In HTML, use **Select area** to draw the box. On a computer, you can edit HTML text in place.
 - **Estimates and equipment lists (Excel)**: Select a range and ask to recalculate it for 20 people.
 - **Posters and photos (images)**: Box three spots to send your wishes for the title, colors and spacing together.
 - **Video**: Pause at a scene, box the caption and ask to keep it up one second longer.
@@ -345,11 +345,11 @@ The last two columns show what turns yellow when the agent updates the open file
 | PDF | `.pdf` | 16 MiB | Text and figures | Text |
 | Markdown | `.md` `.markdown` | 131,072 chars | Text | Text |
 | HTML | `.html` | 8 MiB | Text | — |
-| Images | `.png` `.jpg` `.jpeg`<br>`.webp` `.gif` | 32 MiB<br>64 megapixels | — | — |
+| Still images | `.png` `.jpg` `.jpeg`<br>`.webp` `.gif` | 32 MiB<br>64 megapixels | — | — |
 | Video | `.mp4` `.mov` `.webm` | 512 MiB | — | — |
 | 3D | `.stl` `.obj` | Desktop 80 MiB<br>Phone 4 MiB | — | — |
 
-Where the table shows “—”, changes aren’t highlighted, so open the updated file in the agent’s reply.
+“—” means changes aren’t highlighted. Open the updated file in the reply. A relay from another computer limits each response to 16 MiB, so some files within these limits may still fail to open.
 
 - **Office** support covers only the three formats above. Word and PowerPoint need LibreOffice on the computer holding the file. Excel needs it only to recalculate formulas with no saved result.
 - On desktop only, you can edit **HTML** text that matches a unique passage in the source. **Animated GIFs** are view-only. Video requires playback support on your device.

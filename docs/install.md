@@ -451,7 +451,7 @@ Codex の agent に skill を頼むときは、`/delegate` ではなく `$delega
 
 ORRERY cockpit は、エージェント一覧・NEW AGENT（spawn）・Mail・利用枠を [ORRERY Telemetry](https://github.com/gyroid-eth/orrery-telemetry)（repository は orrery-telemetry。旧名 AgentStack で、環境変数 `AGENTSTACK_*` と `~/.agentstack` にその名残がある）から読みます。**orrery-telemetry の [インストール手順](telemetry-install.md) を最後まで済ませてから**、この先に進んでください。Windows の人は、その文書の「Windows（WSL2）で入れる」節に従い、WSL2 の Ubuntu の中に入れます。
 
-cockpit は orrery-telemetry の最新の release に合わせて作っています。**すでに入れている人も、先に orrery-telemetry を最新にしてください**（orrery-telemetry の repository で `git pull` のあと `./scripts/install.sh`。cockpit を入れた後は、手順 5 の `./scripts/update.sh` で両方をまとめて更新できます）。古い版のままだと、終了した Codex の agent の再開ができないなど、cockpit の一部が動きません。
+Telemetry だけ導入済みなら、そのフォルダで `git pull` の後、元の指定で `./scripts/install.sh` を実行します。本体も導入済みなら[手順 5](#5-更新する)で両方を更新します。古い版では終了した Codex の再開などが使えません。
 
 手順 2 の `scripts/start-cockpit.sh` は、起動のたびに次の 2 つを確かめます。どちらも起動は止めません。
 
@@ -533,17 +533,19 @@ script は 1 回で次を行います。
 
 #### 5. 更新する
 
-以前の版から更新するときは既存の設定と Mail の DB を引き継ぎ、既定では動いている Mail を切り替えません（`--mail keep`）。子は既定で OS の端末窓を自動で開きません。明示した設定は引き継ぎ、必要な窓は **Open tmux** で開けます。通常更新だけでは OpenCode Go・DeepSeek・Local の接続先・キーは設定されません。Telemetry 側の変更は[変更履歴](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md)で確認できます。
+更新前に未送信の文や添付を控えてください。設定と Mail の DB は引き継ぎ、通常は動作中の Mail を維持します（`--mail keep`）。子は既定で OS の端末窓を自動で開きません。明示した設定は引き継ぎ、必要な窓は **Open tmux** で開けます。Telemetry 側の変更は[変更履歴](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md)で確認できます。
 
-DeepSeek・dsh / Hermesを初めて追加する場合は、通常の更新後に[初回設定](#deepseekdsh--hermes-の初回設定)も必要です。OpenCode Goも同じ初回設定で接続先を用意します。更新だけではAPIキーや接続先は設定されません。
+Telemetry を `--dashboard-only` または `--scoped` で入れた方は、先に本体の `master` で `git pull --ff-only` を実行します。`./scripts/update.sh --dry-run` に元の指定が出なければ、Telemetry で元の指定を付けて `./scripts/install.sh` を実行し、再確認してください。
 
-cockpit の folder で次を実行します。orrery-telemetry と cockpit が 1 回で最新になります。
+各 PC の本体フォルダで次を実行すると、Telemetry と本体が更新されます。Windows では Ubuntu（WSL2）を使います。
 
 ```bash
 ./scripts/update.sh
 ```
 
-終わったら、cockpit を動かしている窓で `Ctrl-C` を押し、`./scripts/start-cockpit.sh` をもう一度実行します。
+端末から起動した場合は `Ctrl-C` で止め、`./scripts/start-cockpit.sh` で起動し直します。デスクトップ版と Android 版の更新を確認し、Codex アプリとスマホの画面も開き直してください。
+
+OpenCode Go・DeepSeek・dsh・Hermes を初めて使う場合は、更新後に[接続先と API キーを設定](#deepseekdsh--hermes-の初回設定)します。
 
 <details>
 <summary>更新スクリプトの詳しい挙動・手動更新の手順</summary>
@@ -561,7 +563,7 @@ cockpit の folder で次を実行します。orrery-telemetry と cockpit が 1
 - `./scripts/update.sh --dry-run` は、何をするかを表示するだけで、何も変えません。新規導入は最初から **instance scope**（新しい方式）で始まります。既存の **project scope**（古い方式）環境では `agentstack-scope-migrate plan` による事前検査を表示します（読むだけで、切り替えは行いません）。切り替える場合は [`agentstack-cutover`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を使います。`AGENTSTACK_MAIL_DB` が shell にあれば `--mail-db` として渡します。
 - `bridge/requirements.txt` が変わっていれば、次に起動したときに `start-cockpit.sh` が package を入れ直します。
 - dashboard が応答しないときは、`~/.agentstack/bin/agentstack-doctor` で状態を見て、`~/.agentstack/dashboard/agentctl.sh start` で起動します。
-- 手で更新するときは、orrery-telemetry で `git pull` と `./scripts/install.sh` を実行してから、cockpit で `git pull` を実行します。Codex の plugin の更新は、[Codex App 統合](codex-app.md)にあります。
+- 手で更新するときは、orrery-telemetry で `git pull` と 元の導入範囲を指定した `./scripts/install.sh` を実行してから、cockpit で `git pull` を実行します。Codex の plugin の更新は、[Codex App 統合](codex-app.md)にあります。
 
 </details>
 
