@@ -765,7 +765,7 @@
 
     /* A Markdown file in Edit follows its saved file, at the same times as a PDF. It waits while a comment
        box is open on it, while words are being selected and while this Reader is not on screen. */
-    function followMarkdown({name,read,live,busy,renewed,rebind,report,conversation}){
+    function followMarkdown({name,read,live,busy,renewed,rebind,report,conversation,clear}){
       const scope=new AbortController();let due=false,running=null,timer=0;
       const selecting=()=>{const selection=root.getSelection();return Boolean(selection)&&!selection.isCollapsed&&host.contains(selection.anchorNode);};
       const waits=()=>!visible||!markdownEdit&&conversationKey?.()===conversation||busy()||selecting();
@@ -781,7 +781,7 @@
         }
       })().finally(()=>{running=null;});
       return Object.freeze({name,rebind,look(){due=true;void run();},free(){if(due)setTimeout(run,0);},
-        stop(){scope.abort();clearTimeout(timer);}});
+        stop(){scope.abort();clearTimeout(timer);clear();}});
     }
 
     let agentWorks=false;
@@ -1366,7 +1366,7 @@
               relativeLink:documentView.relativeLink,obsidian:true
             });
             // drawn: the text in doc. seen: the text at the last click on the file, once a newer one is drawn.
-            let doc=null,drawn=data.text,seen=null,quotes=null,usual=null;
+            let doc=null,drawn=data.text,seen=null,quotes=null,usual=null,revision=0;
             // The file was saved again: only what changed is drawn anew, and what is being read stays where it is.
             function redraw(){
               let fresh,before;
@@ -1375,7 +1375,9 @@
               void resolveWikiLinks(fresh,data.document,followLink);
               const was=quotes?.read(),hold=holdBlocks(body,doc);
               seen??=drawn;drawn=data.text;
-              changes.renew(doc,fresh);documentView.showRemoteImages(doc);changes.mark(doc,before);
+              changes.renew(doc,fresh);documentView.showRemoteImages(doc);
+              const saved=++revision;
+              void changes.markRanges(doc,before,()=>saved===revision&&seen!==null&&token===generation);
               quotes?.renewed(was);hold();
             }
             function tellLost(numbers){
@@ -1439,6 +1441,7 @@
               pressed=seen=null;changes.clear(doc);
             },true);
             openMarkdown=followMarkdown({rebind,report,conversation,name:data.document_path?.split('/').at(-1),live:()=>token===generation&&host.contains(body),
+              clear:()=>doc&&changes?.clear(doc),
               busy:()=>!sourceView&&quotes?.busy()===true,read:signal=>fetchPreview({signal}),
               renewed(next){
                 if(next.kind!=='text'||!fits(next.text))return;

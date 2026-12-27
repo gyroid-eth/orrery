@@ -655,6 +655,7 @@ html[data-pdf-edit-chat-left]{
 .conversation-preview-markdown .markdown-task{list-style:none;margin-left:-16px}
 /* What changed since the last click on the file, in the yellow that a PDF page shows it with. */
 span.conversation-changed[data-changed-words]{border-radius:2px;background:#fff34d;color:#1a1a1a}
+::highlight(document-changed){background-color:#fff34d;color:#1a1a1a}
 .conversation-changed:not([data-changed-words]){outline:3px solid #ffee00;outline-offset:2px}
 .conversation-preview-markdown .markdown-task-box{color:var(--ink-dim)}
 .conversation-preview-markdown blockquote{padding:2px 0 2px 12px;border-left:2px solid var(--hair-2);color:var(--ink-dim)}

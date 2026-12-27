@@ -3762,8 +3762,10 @@ def test_other_providers_still_block_slash_menu_navigation_while_running(provide
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('text', ['/mod', 'Check status'])
-@pytest.mark.parametrize('case', ['success', 'reregistered', 'expired', 'unknown', 'twice'])
+@pytest.mark.parametrize('text,case', [
+    (text, case) for text in ('/mod', 'Check status', 'scrolled')
+    for case in ('success', 'reregistered', 'expired', 'unknown', 'twice')
+] + [('scrolled', 'local'), ('scrolled', 'local-reregistered'), ('scrolled', 'changed')])
 async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_path, text, case):
     from contextlib import nullcontext
     from mobile_input import InputCoordinator
@@ -3777,10 +3779,19 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
     monkeypatch.setattr(submission, 'POLL', .001)
     monkeypatch.setattr(submission, 'SUBMISSION_CLEAR_GRACE', .003)
 
+    scrolled = text == 'scrolled'
+    if scrolled:
+        from test_agy_scrolled_draft import DRAFT, EMPTY, HEAD, TEXT
+        text = TEXT
     border = '─' * 60
     is_slash = text.startswith('/')
 
     def snapshot(spinner, draft, moved=False):
+        if scrolled:
+            frame = DRAFT if draft else EMPTY
+            lines = frame['lines'].copy()
+            lines[len(HEAD) - 1] = spinner
+            return {'meta': frame['meta'].split('\t')[4:9], 'lines': lines}
         menu = ([(' ' if moved else '>') + ' /model  Set model',
                  ('>' if moved else ' ') + ' /mod    Test skill', '', '  ↑/↓ Navigate · enter Select · tab Complete']
                 if (is_slash and draft) else [])
@@ -3812,6 +3823,14 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
 
     async def write(data, *, before_first=None):
         nonlocal stage, generation, paste_count
+        if case.startswith('local') and data.startswith(b'if-shell') and generation == 10:
+            generation += 1
+            bridge._approval_revisions['%1'] = generation
+            stage = snapshot('⡿  Running command... 4s', text)
+            if case == 'local-reregistered':
+                registry['Fixture'] = 18
+            before_first()
+            pytest.fail('a stale Enter reached tmux')
         if before_first is not None:
             before_first()
         args = shlex.split(data.decode())
@@ -3829,8 +3848,10 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
             keys.append(fixture_key(args))
             generation += 1
             bridge._approval_revisions['%1'] = generation
-            if len(keys) == 1 or case == 'twice':
+            if (len(keys) == 1 and case != 'local') or case == 'twice':
                 stage = snapshot('⡿  Running command... 4s', text)
+                if case == 'changed':
+                    stage['lines'][1] = 'Different output'
                 if case == 'reregistered':
                     registry['Fixture'] = 18  # Same name, pane and bridge, different recipient.
                 if case == 'unknown':
@@ -3850,7 +3871,12 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
         claim=lambda: True, diagnostics=diagnostics)
     assert paste_count == 1
     first = 'Down' if is_slash else 'C-m'
-    if case == 'success':
+    if case == 'local':
+        assert result == 'accepted' and keys == delivered == ['C-m']
+    elif case == 'local-reregistered':
+        assert result == 'unknown' and not keys
+        assert checks[-1] == 18 and diagnostics['reason'] == 'input_target_changed'
+    elif case == 'success':
         assert result == 'accepted'
         assert delivered == (['Down', 'C-m'] if is_slash else ['C-m'])
         assert keys == [first, *delivered]
