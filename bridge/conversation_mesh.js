@@ -6,7 +6,7 @@
     const c=Math.cos(az),s=Math.sin(az),q=Math.cos(el),p=Math.sin(el);
     return [c,q*s,-p*s,-s,q*c,-p*c,0,p,q];
   }
-  function surfacePoint(x,y,vertices,project,picking){
+  function surfacePoint(x,y,vertices,project,picking,box){
     const screen=vertices.map(project),[[ax,ay],[bx,by],[cx,cy]]=screen;
     const det=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
     if(det){
@@ -15,13 +15,23 @@
       const [a,b,c]=vertices;
       if(Math.min(1-u-v,u,v)>=0)return Array.from(a,(n,i)=>n+u*(b[i]-n)+v*(c[i]-n));
     }
-    // Rasterization may cover a pixel just outside a thin triangle. Find
-    // the nearest projected edge, then use its parameter in model space.
-    if(!picking)return null;
-    let nearest=null,best=1;
+    // For a box with a hole at its centre, clip each edge to the box
+    // before finding its closest point. A tap has one pixel of tolerance.
+    if(!picking||!det)return null;
+    let nearest=null,best=box?Infinity:1;
     for(let i=0;i<3;i++){
       const j=(i+1)%3,[px,py]=screen[i],dx=screen[j][0]-px,dy=screen[j][1]-py;
-      const t=Math.max(0,Math.min(1,((x-px)*dx+(y-py)*dy)/(dx*dx+dy*dy||1)));
+      let lo=0,hi=1;
+      if(box){
+        for(let axis=0;axis<2;axis++){
+          const a=screen[i][axis],d=screen[j][axis]-a;
+          if(!d){if(a<box[axis]||a>box[axis+2])hi=-1;continue;}
+          const u=(box[axis]-a)/d,v=(box[axis+2]-a)/d;
+          lo=Math.max(lo,Math.min(u,v));hi=Math.min(hi,Math.max(u,v));
+        }
+        if(lo>hi)continue;
+      }
+      const t=Math.max(lo,Math.min(hi,((x-px)*dx+(y-py)*dy)/(dx*dx+dy*dy||1)));
       const distance=Math.hypot(x-px-t*dx,y-py-t*dy);
       if(distance<=best){
         best=distance;nearest=Array.from(vertices[i],(n,k)=>n+t*(vertices[j][k]-n));
@@ -33,10 +43,10 @@
     const gl=canvas.getContext('webgl2',{alpha:false,antialias:false});
     if(!gl)throw Error('WebGL 2 unavailable.');
     const program=gl.createProgram(),buffer=gl.createBuffer();
-    const target=gl.createFramebuffer(),depth=gl.createTexture(),ids=gl.createRenderbuffer();
+    const target=gl.createFramebuffer(),depth=gl.createTexture();
     let allocatedWidth,allocatedHeight;
     function release(){
-      gl.deleteTexture(depth);gl.deleteRenderbuffer(ids);gl.deleteFramebuffer(target);
+      gl.deleteTexture(depth);gl.deleteFramebuffer(target);
       gl.deleteBuffer(buffer);gl.deleteProgram(program);
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
@@ -52,9 +62,7 @@
       uniform vec2 scale;
       uniform vec2 pan;
       out vec3 pos,edge;
-      flat out highp int face;
       void main(){
-        face=gl_VertexID/3+1;
         pos=view*vertex;
         edge=vec3(0.);edge[gl_VertexID%3]=1.;
         gl_Position=vec4(pos.xy*scale+pan,-pos.z*0.8,1.);
@@ -62,8 +70,7 @@
     compile(gl.FRAGMENT_SHADER,`
       precision highp float;
       in vec3 pos,edge;
-      flat in highp int face;
-      uniform bool wire,identify;
+      uniform bool wire,depthOnly;
       uniform highp sampler2D depths;
       float delta(ivec2 d){
         ivec2 pixel=ivec2(gl_FragCoord.xy);
@@ -74,10 +81,7 @@
       }
       out vec4 color;
       void main(){
-        if(identify){
-          color=vec4(float(face&255),float((face>>8)&255),float((face>>16)&255),255.)/255.;
-          return;
-        }
+        if(depthOnly)return;
         vec3 n=normalize(cross(dFdx(pos),dFdy(pos)));
         float key=max(0.,dot(n,normalize(vec3(-.45,.6,.8))));
         float rim=pow(1.-abs(n.z),3.);
@@ -101,10 +105,7 @@
     if(gl.getError()!==gl.NO_ERROR){release();throw Error('Mesh exceeds GPU capacity.');}
     const matrix=gl.getUniformLocation(program,'view'),scale=gl.getUniformLocation(program,'scale');
     const pan=gl.getUniformLocation(program,'pan'),wire=gl.getUniformLocation(program,'wire');
-    // The depth pass also writes triangle IDs, never display colors. Sample the
-    // selected plane at the true projected point rather than rounded pixel depth.
-    gl.disable(gl.DITHER);
-    const identify=gl.getUniformLocation(program,'identify');
+    const depthOnly=gl.getUniformLocation(program,'depthOnly');
     let project;
     function draw(camera,grid,inspect){
       const [,,zoom,px,py]=camera;
@@ -114,15 +115,33 @@
         const row=i=>rotation[i]*x+rotation[i+3]*y+rotation[i+6]*z;
         return [w/2+k/2*(row(0)+px),h/2-k/2*(row(1)+py),row(2)];
       };
+      // Orthographic projection. Reject whole triangles before allocating
+      // any points. At equal screen distance keep the frontmost surface.
+      const sample=(x,y,box,picking=false)=>{
+        const v=model.vertices,s=k/2,ox=w/2+s*px,oy=h/2-s*py;
+        const X=i=>ox+s*(rotation[0]*v[i]+rotation[3]*v[i+1]+rotation[6]*v[i+2]);
+        const Y=i=>oy-s*(rotation[1]*v[i]+rotation[4]*v[i+1]+rotation[7]*v[i+2]);
+        let best=box?Math.hypot(box[2]-x,box[3]-y):picking?1:0,depth=-Infinity,hit=null;
+        for(let i=0;i<v.length;i+=9){
+          const a=X(i),b=X(i+3),c=X(i+6);
+          const dx=Math.max(0,Math.min(a,b,c)-x,x-Math.max(a,b,c));
+          if(dx>best)continue;
+          const d=Y(i),e=Y(i+3),f=Y(i+6);
+          const dy=Math.max(0,Math.min(d,e,f)-y,y-Math.max(d,e,f));
+          if(dx*dx+dy*dy>best*best)continue;
+          const triangle=[v.subarray(i,i+3),v.subarray(i+3,i+6),v.subarray(i+6,i+9)];
+          const pos=surfacePoint(x,y,triangle,project,picking,box);
+          if(!pos)continue;
+          const [u,t,z]=project(pos),distance=Math.hypot(u-x,t-y);
+          if(distance<best-1e-7||distance<=best+1e-7&&z>depth){
+            best=distance<1e-7?0:distance;depth=z;hit=pos;
+          }
+        }
+        return hit;
+      };
       gl.viewport(0,0,w,h);
       gl.uniformMatrix3fv(matrix,false,rotation);gl.uniform2f(scale,k/w,k/h);
       gl.uniform2f(pan,px*k/w,py*k/h);gl.uniform1i(wire,grid);
-      function pass(ids){
-        gl.uniform1i(identify,ids);
-        if(ids)gl.clearColor(0,0,0,1);else gl.clearColor(.05,.065,.085,1);
-        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-        gl.drawArrays(gl.TRIANGLES,0,model.vertices.length/3);
-      }
       gl.bindFramebuffer(gl.FRAMEBUFFER,target);
       if(w!==allocatedWidth||h!==allocatedHeight){
         gl.bindTexture(gl.TEXTURE_2D,depth);
@@ -130,37 +149,22 @@
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,w,h,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
         gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depth,0);
-        gl.bindRenderbuffer(gl.RENDERBUFFER,ids);
-        gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA8,w,h);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,ids);
-        if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('GPU memory unavailable.');
+        gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+        if(gl.getError()!==gl.NO_ERROR||gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('GPU memory unavailable.');
         allocatedWidth=w;allocatedHeight=h;
       }
       gl.bindTexture(gl.TEXTURE_2D,null);
-      pass(true);
+      gl.uniform1i(depthOnly,true);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.drawArrays(gl.TRIANGLES,0,model.vertices.length/3);
       if(inspect)inspect(sample,project);
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       gl.bindTexture(gl.TEXTURE_2D,depth);
-      pass(false);
+      gl.uniform1i(depthOnly,false);
+      gl.clearColor(.05,.065,.085,1);
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.drawArrays(gl.TRIANGLES,0,model.vertices.length/3);
       return rotation;
-    }
-    function sample(x,y,box,picking=false){
-      const w=canvas.width,h=canvas.height;
-      const [l,t,r,b]=box||[Math.floor(x),Math.floor(y),Math.floor(x)+1,Math.floor(y)+1];
-      if(l<0||t<0||r>w||b>h)return null;
-      const pixels=new Uint8Array(4*(r-l)*(b-t));
-      gl.readPixels(l,h-b,r-l,b-t,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-      let best=Infinity,face=-1,offset=0,ix,iy;
-      for(let j=b-1;j>=t;j--)for(let i=l;i<r;i++,offset+=4){
-        const id=pixels[offset]+256*pixels[offset+1]+65536*pixels[offset+2];
-        if(!id)continue;
-        const distance=(i+.5-x)**2+(j+.5-y)**2;
-        if(distance<best){best=distance;face=(id-1)*9;ix=i+.5;iy=j+.5;}
-      }
-      if(face<0)return null;
-      const v=model.vertices;
-      const vertices=[0,3,6].map(i=>v.subarray(face+i,face+i+3));
-      return surfacePoint(box?ix:x,box?iy:y,vertices,project,picking);
     }
     return {draw,release,project:p=>project(p)};
   }
@@ -318,7 +322,9 @@
       });
       signal.addEventListener('abort',()=>{edit.remove();mode.remove();},{once:true});
       const symbol=mode.innerHTML;
+      const sizeText=dimensions.textContent;
       function update(){
+        dimensions.textContent=!picker.isActive()?sizeText:area?'Drag a box on the model':'Tap a surface to add a note';
         mode.hidden=!picker.isActive();
         mode.innerHTML=area?symbol:'<svg viewBox="0 0 24 24" width="16" height="16"><rect x="3" y="5" width="18" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 2"/></svg>';
         mode.title=area?'Place a pin':'Draw a box';mode.setAttribute('aria-label',mode.title);
@@ -362,7 +368,10 @@
       let pos;
       try{rotation=gpu.draw(camera,grid,sample=>{pos=sample(x,y,pixels,true);});}
       catch(error){fail(error.message);return;}
-      if(!pos){root.showToast?.('Select a surface.',true);return;}
+      if(!pos){
+        console.debug('Mesh selection missed',box?'box':'point',w,h);
+        root.showToast?.('Select a surface.',true);return;
+      }
       const [mx,my]=gpu.project(pos);
       const scale=Math.min(1,1440/Math.max(w,h)),still=document.createElement('canvas');
       still.width=Math.round(w*scale);still.height=Math.round(h*scale);
@@ -439,14 +448,35 @@
     document.addEventListener('visibilitychange',refresh,{signal});
     canvas.title='Drag to rotate · Shift-drag or middle-drag to pan · Scroll or pinch to zoom';
     canvas.oncontextmenu=e=>e.preventDefault();
+    const touches=new Map();
+    function pair(){
+      const [a,b]=touches.values();
+      return {clientX:(a.clientX+b.clientX)/2,clientY:(a.clientY+b.clientY)/2,
+        span:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
+    }
+    root.addEventListener('pointerdown',e=>{
+      if(touches.size&&e.pointerType==='touch')endDrag();
+    },{capture:true,signal});
     canvas.onpointerdown=e=>{
-      if(!e.isPrimary||!dismiss())return;
+      const more=e.pointerType==='touch'&&touches.size;
+      if(!more&&(!e.isPrimary||!dismiss()))return;
+      if(e.pointerType==='touch')touches.set(e.pointerId,e);
       try{canvas.setPointerCapture(e.pointerId);}catch(_){/* Pointerup is also observed on the window. */}
+      if(more)return;
       const pan=e.shiftKey||e.button===1,select=picker?.isActive()&&!pan&&!e.altKey&&e.button===0;
       drag={id:e.pointerId,x:e.clientX,y:e.clientY,camera,pan,select,box:select&&area};
       canvas.style.cursor=drag.box?'crosshair':'grabbing';
     };
     canvas.onpointermove=e=>{
+      if(touches.has(e.pointerId)){
+        const prev=touches.size===2&&pair();
+        touches.set(e.pointerId,e);
+        if(prev){
+          const next=pair();
+          if(prev.span&&next.span)zoom(next,next.span/prev.span,prev);
+          return;
+        }
+      }
       if(drag?.id!==e.pointerId)return;
       if(!e.buttons){endDrag();return;}
       const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
@@ -471,6 +501,7 @@
       drag=null;outline.hidden=true;canvas.style.cursor=area?'crosshair':'grab';
     }
     root.addEventListener('pointerup',e=>{
+      touches.delete(e.pointerId);
       if(!drag||drag.id!==e.pointerId)return;
       const last=drag;endDrag();
       if(last.moved&&!last.box)orient();
@@ -479,15 +510,16 @@
       if(last.box?!box:last.moved||Math.hypot(e.clientX-last.x,e.clientY-last.y)>=4)return;
       select(box||null,point(e.clientX,e.clientY)).catch(()=>root.showToast?.('Snapshot unavailable.',true));
     },{capture:true,signal});
-    root.addEventListener('pointercancel',e=>{if(e.pointerId===drag?.id)endDrag();},{capture:true,signal});
-    root.addEventListener('blur',endDrag,{signal});
+    root.addEventListener('pointercancel',e=>{touches.delete(e.pointerId);if(e.pointerId===drag?.id)endDrag();},{capture:true,signal});
+    root.addEventListener('blur',()=>{touches.clear();endDrag();},{signal});
     canvas.ondblclick=()=>{if(!picker?.isActive())reset();};
-    function zoom(e,factor){
-      e.preventDefault();if(!dismiss())return;
+    function zoom(e,factor,from=e){
+      e.preventDefault?.();if(!dismiss())return;
       const [a,b,z,x,y]=camera,rect=canvas.getBoundingClientRect();
       const next=Math.min(30,Math.max(.2,z*factor));
-      const delta=(1/next-1/z)/(.44*Math.min(rect.width,rect.height));
-      camera=[a,b,next,x+(e.clientX-rect.left-rect.width/2)*delta,y-(e.clientY-rect.top-rect.height/2)*delta];
+      const k=.44*Math.min(rect.width,rect.height),cx=rect.left+rect.width/2,cy=rect.top+rect.height/2;
+      camera=[a,b,next,x+((e.clientX-cx)/next-(from.clientX-cx)/z)/k,
+        y-((e.clientY-cy)/next-(from.clientY-cy)/z)/k];
       refresh();
     }
     canvas.onwheel=e=>zoom(e,Math.exp(-e.deltaY*(e.ctrlKey ? .01 : .002)));
@@ -495,6 +527,7 @@
     let previousScale=1;
     canvas.addEventListener('gesturestart',e=>{e.preventDefault();previousScale=1;},{signal});
     canvas.addEventListener('gesturechange',e=>{
+      if(touches.size){e.preventDefault();return;}
       if(e.scale>0){zoom(e,e.scale/previousScale);previousScale=e.scale;}
     },{signal});
     return {dispose,releaseVoice:()=>picker?.releaseVoice()};
