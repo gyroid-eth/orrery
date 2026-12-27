@@ -93,6 +93,18 @@ def test_hear_a_voice_and_give_it_to_an_agent(cockpit):  # noqa: F811
     assert js("!scientistBody.hidden&&!OrreryVoices.off()") and js("asked.length") == before
 
 
+@pytest.mark.parametrize("cockpit", ["reply-demo"], indirect=True)
+def test_demo_keeps_the_agent_name_hidden_when_assigning_a_voice(cockpit):
+    js, wait = open_voice(cockpit)
+    wait("!scientistBody.hidden")
+    js("currentAgents.push({name:'fixture-host',running:true})")
+    js(CLICK % "Curie")
+    assert js("[...scientistGive.options].find(o=>o.value==='fixture-host').textContent") == "************"
+    js("scientistGive.value='fixture-host';scientistGive.dispatchEvent(new Event('change'))")
+    assert js("OrreryVoices.choice('fixture-host')") == "Curie"
+    assert "fixture-host" not in js("scientistUsing.innerText+scientistUsing.querySelector('button').title")
+
+
 def test_each_language_has_its_own_download(cockpit):  # noqa: F811
     js, wait = open_voice(cockpit, NOTHING)
     wait("!scientistRow.hidden")

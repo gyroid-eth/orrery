@@ -356,6 +356,27 @@ def test_fields_show_the_mask_and_keep_the_real_value():
         assert plain[0] == 0 and plain[1] not in ("rgba(0, 0, 0, 0)", "transparent")
 
 
+def test_demo_phone_setup_masks_even_unlisted_names_while_typing():
+    from test_phone_settings_view import FIRST, state
+
+    with browser() as (go, js):
+        open_demo(go, js)
+        js("""window.phoneState=""" + json.dumps(state(settings=FIRST)) + """;
+          const originalFetch=window.fetch;
+          window.fetch=(url,opts)=>url==='/telemetry/mobile'
+            ?Promise.resolve(Response.json(phoneState)):originalFetch(url,opts);
+          settingsPopover.showPopover();
+          [...document.querySelectorAll('.settings-rail-item')].find(b=>b.textContent.trim()==='Phone').click()""")
+        assert wait(js, "!!document.getElementById('phoneAccess')")
+        js("document.getElementById('phoneAccess').click()")
+        for field, text in [('phoneOwner', 'other@example.test'), ('phoneAddress', 'https://other.example.ts.net:9443')]:
+            assert js(f"document.getElementById('{field}').value") == ""
+            js(f"document.getElementById('{field}').focus()")
+            js.client.call("Input.insertText", text=text)
+            assert js("[document.activeElement.type,document.activeElement.value]") == ["password", text]
+            assert "other" not in js("document.getElementById('phoneSettings').innerText")
+
+
 def test_the_telemetry_frame_is_never_shown_before_it_is_masked():
     """P2-1: the frame's document was painted before its load event."""
     with browser() as (go, js):

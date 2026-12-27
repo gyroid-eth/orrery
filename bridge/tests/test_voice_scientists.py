@@ -190,14 +190,23 @@ def test_a_chosen_voice_comes_before_the_name():
     script = """
     const source=require('fs').readFileSync(process.argv[1],'utf8');
     const store={},localStorage={getItem:key=>store[key]??null};
+    const demo={mask:name=>name};
     const pick=new Function('OrreryDemo','localStorage',source.slice(source.indexOf('const speakers='),
-      source.indexOf('const el='))+';return speakerFor')({mask:name=>name},localStorage);
+      source.indexOf('const el='))+';return speakerFor')(demo,localStorage);
     const have=['Curie','Darwin'],out=[];
     store['oc-voice-own']=JSON.stringify([['BoldDarwin','Curie'],['helper','Darwin'],['CalmCurie','Euler'],[1,2],'x']);
     out.push(pick('BoldDarwin',have),pick('helper',have),pick('CalmCurie',have),pick('QuietDarwin',have));
     store['oc-voice-own']=JSON.stringify([['CalmEuler','Curie'],['BoldDarwin','Curie']]);
     out.push(pick('CalmEuler',have),pick('CalmEuler@peer',have),pick('BoldDarwin@peer',have),pick('CalmEuler',have,true));
     store['oc-voice-scientists']='off';out.push(pick('BoldDarwin',have));
+    demo.mask=()=>'*';
+    const assert=require('node:assert/strict');
+    assert.equal(pick('BoldDarwin',have),'Preston');
+    store['oc-voice-scientists']='on';
+    assert.equal(pick('BoldDarwin',have),'Preston+Curie');
+    assert.equal(pick('BoldDarwin@peer',have),'Preston');
+    assert.equal(pick('BoldDarwin',['Darwin']),'Preston');
+    demo.mask=name=>name;
     store['oc-voice-scientists']='on';store['oc-voice-own']='broken';out.push(pick('BoldDarwin',have));
     console.log(JSON.stringify(out))
     """
