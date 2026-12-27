@@ -19404,9 +19404,14 @@ async function receiveStickerDisplay(msg){
     // socket. Neither display acknowledgment waits for the peer.
     if(verifiedPeer&&shown.windowLabel){
       void record.peerPin.then(proof=>{
-        if(proof&&target===socket&&stickerRecords.get(internalId)===record&&
-           peerStickerRoute(record.peerSender,record.senderId)?.identity===proof.identity)
-          return invoke('sticker_peer_ready',{requestId:internalId});
+        if(!proof||target!==socket||stickerRecords.get(internalId)!==record||
+           peerStickerRoute(record.peerSender,record.senderId)?.identity!==proof.identity)return;
+        // The Windows card survives a main page reload. Leave it Reader-only
+        // if we cannot retain the original proof for that WebView session.
+        const {requestId,mailRequest,nonce,peerSender,senderId,syncOrigin,syncKey,question}=record;
+        sessionStorage.setItem(stickerStorageKey(internalId),JSON.stringify({
+          requestId,mailRequest,nonce,peerSender,senderId,syncOrigin,syncKey,question,peerPin:proof,verifiedPeer:true}));
+        return invoke('sticker_peer_ready',{requestId:internalId});
       }).catch(()=>{}); // A closed card must never be recreated.
     }
   }else{
@@ -19420,6 +19425,11 @@ function stickerReplyRecord(payload){
   if(typeof id!=='string'||!/^s[0-9a-f]{32}$/.test(id))return null;
   try{
     const saved=JSON.parse(sessionStorage.getItem(stickerStorageKey(id)));
+    if(saved?.requestId===id&&saved.verifiedPeer===true&&typeof saved.question==='string'&&
+       saved.peerPin?.pin&&saved.peerPin.identity&&!closedStickerKeys.has(saved.syncKey)){
+      stickerRecords.set(id,saved); // Concurrent submissions share the sending flag.
+      return saved;
+    }
     if(saved?.requestId===id&&typeof saved.agent==='string'&&typeof saved.question==='string'&&
        typeof saved.pin==='string')return saved;
   }catch{}
@@ -19444,6 +19454,7 @@ async function receiveStickerReply(payload){
     if(record.verifiedPeer){
       if(stickerRecords.get(p.requestId)===record&&p.id===p.requestId)
         status=await sendPeerSticker(record,text,files);
+      if(record.finished)forgetSticker(record.requestId);
     }else if(typeof record.pin!=='string')status='unavailable';
     else{
       try{

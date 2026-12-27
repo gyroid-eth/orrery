@@ -403,6 +403,7 @@ def test_cockpit_sticker_delivery_and_reply(monkeypatch):
     script = r"""
 const assert=require('node:assert/strict');
 const sent=[],invokes=[],replyCalls=[];
+const saved=new Map(),sessionStorage={setItem:(k,v)=>saved.set(k,v),getItem:k=>saved.get(k),removeItem:k=>saved.delete(k)};
 const agents={
   Example:{name:'Example',mail_instance_id:'instance-a',mail_agent_id:12,agent_id:12,provider:'codex'},
   Example2:{name:'Example2',mail_instance_id:'instance-a',mail_agent_id:13,agent_id:13,provider:'openai'},
@@ -601,8 +602,23 @@ const lastShow=()=>invokes.filter(([name])=>name==='sticker_show').at(-1)[1].req
   resolveProof({identity:'original',pin:'proof'});
   await new Promise(setImmediate);
   assert.deepEqual(ready(),[['sticker_peer_ready',{requestId:iid('7')}]]);
+  stickerRecords.clear();
+  const restored=stickerReplyRecord({requestId:iid('7')});
+  assert.deepEqual(restored.peerPin,{identity:'original',pin:'proof'});
+  assert.equal(restored.question,'Peer?');
+  assert.equal(restored.peerSender,'Example@lab');
+  assert.equal(stickerReplyRecord({requestId:iid('7')}),restored);
   receiveStickerClosed({requestId:iid('6')});
   receiveStickerClosed({requestId:iid('7')});
+  assert.equal(stickerReplyRecord({requestId:iid('7')}),null);
+  const write=sessionStorage.setItem;
+  sessionStorage.setItem=()=>{throw Error('storage full')};
+  await showPeer('8');
+  resolveProof({identity:'original',pin:'proof'});
+  await new Promise(setImmediate);
+  assert.equal(ready().length,1);
+  sessionStorage.setItem=write;
+  receiveStickerClosed({requestId:iid('8')});
   // Same name and id from another Mail instance is a peer display: no local
   // pin, face, reply destination or local Reader.
   OrreryDemo.on=false;

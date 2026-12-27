@@ -13,6 +13,7 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | What you want to do | How | Details |
 | --- | --- | --- |
 | Find a running agent | Search the left roster and click a tile | [Roster](#roster) |
+| Reply on Windows to a sticker from another computer | You can reply from an open sticker after reloading the main window. After restarting the app, open Reader from the sticker to reply. | [Reader](#reader) |
 | Reply on a Mac to a sticker from another computer | You can still reply from an open sticker after restarting ORRERY. If sending fails, check both computers’ connections. If the sender changed, check the recipient in Reader. | [Reader](#reader) |
 | Paste an agent's name into a Mail recipient or an instruction | The copy icon to the right of the name on a roster tile | [Copy a name](#copy-a-name) |
 | Keep a frequently watched agent at the top of the roster | The pin icon at the top right of a roster tile | [Pin](#pin) |
