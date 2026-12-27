@@ -31,7 +31,7 @@ While connecting or after a failed connection, tap another computer under **Swit
 
 The app keeps your current computer when you update. Choose **Add a computer** to save another. Check the address if two names match. **Ready** means the relay responded. You can still try a computer marked **No reply**. If a connection fails, tap your previous computer to go back. To remove an old entry, tap **×**, then **Forget**.
 
-Wait for pending sends to finish. The app asks before discarding drafts. Switching discards unsent text and attachments and stops calls and reading. Once the new computer connects, the old notification registration is removed. Use the bell in a conversation to turn notifications on for the new computer.
+If you have a draft or an unconfirmed send, the app asks before switching. A message may already have arrived, so the app won’t resend it automatically. Switching discards unsent text and attachments and stops calls and reading. Once the new computer connects, the old notification registration is removed. Use the bell in a conversation to turn notifications on for the new computer.
 
 ## When it does not connect
 

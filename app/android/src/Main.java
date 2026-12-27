@@ -268,18 +268,31 @@ public class Main extends Activity {
         edges();
     }
 
+    private Runnable switchCheck;
+
     void connect(String address) {
         if (web == null || !loaded || !trusted()) { change(address); return; }
         if (address.equals(kept())) { uncover(); return; }
         Page prior = web;
-        web.evaluateJavascript("window.OrreryComputers?.state()", state -> {
-            if (prior != web || setup == null) return;
-            if ("\"sending\"".equals(state)) { setup.note("Wait for sending to finish, then try again."); return; }
-            if ("\"clear\"".equals(state) && !talking && !reading && !asked) { change(address); return; }
+        Setup chooser = setup;
+        if (switchCheck != null) main.removeCallbacks(switchCheck);
+        Runnable confirm = switchCheck = () -> {
+            switchCheck = null;
+            if (web != prior || setup != chooser || isDestroyed()) return;
             new AlertDialog.Builder(this).setTitle("Switch computer?")
-                    .setMessage("Unsent drafts and attachments will be lost. Calls and reading will stop.")
+                    .setMessage("Pending messages may already have been sent. Delivery is unconfirmed and they won’t be resent automatically. Drafts and attachments will be lost. Calls, recording and reading will stop.")
                     .setNegativeButton("Stay here", (d, w) -> uncover())
-                    .setPositiveButton("Switch", (d, w) -> { if (web == prior && setup != null) change(address); }).show();
+                    .setPositiveButton("Switch", (d, w) -> { if (web == prior && setup == chooser) change(address); }).show();
+        };
+        // A suspended page must not strand the user on an unreachable computer.
+        main.postDelayed(confirm, 1500);
+        web.evaluateJavascript("window.OrreryComputers?.state()", state -> {
+            if (switchCheck != confirm) return;
+            main.removeCallbacks(confirm);
+            switchCheck = null;
+            if (prior != web || setup != chooser) return;
+            if ("\"clear\"".equals(state) && !talking && !reading && !asked) { change(address); return; }
+            confirm.run();
         });
     }
 
