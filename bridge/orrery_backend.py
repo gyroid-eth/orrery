@@ -4606,6 +4606,26 @@ async def log_unrouted_prompt(request: web.Request) -> web.Response:
     return web.Response(status=204)
 
 
+async def proxy_unpushed_work(request: web.Request, upstream: URL) -> web.Response:
+    """Only opt in to a local Git check for a direct, same-origin card request."""
+    target = "/api/unpushed-work"
+    header = "X-Orrery-Unpushed-Work"
+    host = _is_direct_loopback(request)
+    referers = request.headers.getall("Referer", [])
+    if (not host or not request_from_own_page(request, strict_same_origin=True)
+            or request.rel_url.raw_path != target or request.headers.getall(header, []) != ["1"]
+            or len(referers) > 1 or (referers and not referers[0].lower().startswith(f"http://{host}/"))
+            or DASHBOARD_URL not in {f"http://{addr}:{upstream.port}" for addr in LOOPBACK_NAMES}):
+        return web.json_response({"ok": False, "error": "request_denied"}, status=403)
+    if request.method != "GET":
+        raise web.HTTPMethodNotAllowed(request.method, {"GET"})
+    name = request.query.get("name", "")
+    if len(request.query) != 1 or not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+        return web.json_response({"ok": False, "error": "invalid_request"}, status=400)
+    return await _forward_dashboard_request(
+        request, upstream.with_query(name=name), None, {header: "1"}, target=target, allow_redirects=False)
+
+
 async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
     """Same-origin embed support: forward /network/*, /api/*, /assets/* to :8770.
 
@@ -4622,6 +4642,8 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
     if request.query_string:
         url += "?" + request.query_string
     upstream = URL(url)
+    if upstream.path == "/api/unpushed-work":
+        return await proxy_unpushed_work(request, upstream)
     if upstream.path == "/api/browser-prefs":
         return await proxy_browser_prefs(request)
     # Apply the guard to the path that will be sent after rewriting and
@@ -8315,6 +8337,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "button_language.js", "icons.js",
     "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_qr.js", "phone_settings.js", "settings_rail.js",
     "protected_folders.js", "context_rotation.js",
+    "unpushed_work.js",
     "machine_resources.js", "machine_resources.css",
     "theme_core.js", "theme_controller.js", "local_model_makers.js", "roster_descriptor.js", "roster_history.js", "roster_edit.js", "demo_mask.js",
     "demo_mode.js", "peer_fixture.js", "peer_agents.js", "orrery_view.js", "lineage_view.js", "mail_graph_effects.js", "mail_view.js", "goo_menu.js", "cockpit_tour.js",

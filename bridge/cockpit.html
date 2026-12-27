@@ -787,6 +787,17 @@
   .agent-detail-permissions .agent-detail-item+.agent-detail-item{padding-left:10px;border-left:1px solid var(--hair)}
   .agent-detail-permissions:has([data-browser="temporary"]) > .agent-detail-item+.agent-detail-item{padding-left:0;border-left:0}
   .agent-detail-notify{margin-top:9px;padding-top:8px;border-top:1px solid var(--hair)}
+  .agent-detail-work{
+    display:grid;gap:6px;margin-top:9px;padding-top:8px;border-top:1px solid var(--hair);
+    font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+  }
+  .agent-detail-work h3,.agent-detail-work div{
+    display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:1px 10px;
+  }
+  .agent-detail-work h3{margin:0;font:500 11px var(--mono)}
+  .agent-detail-work bdi{color:var(--amber);font-weight:500}
+  .agent-detail-work small,.agent-detail-work time{font-size:11px;color:var(--ink-dim)}
+  .agent-detail-work small{width:100%}
   .agent-detail-notify-head,.agent-detail-notify-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
   .agent-detail-notify-head{flex-wrap:wrap;color:var(--ink);font:500 11px var(--mono)}
   .agent-detail-notify-status{color:var(--ink-dim);font:10px var(--mono)}
@@ -3242,6 +3253,7 @@
 <script src="roster_descriptor.js"></script>
 <script src="roster_history.js"></script>
 <script src="roster_edit.js"></script>
+<script src="unpushed_work.js"></script>
 <script src="demo_mask.js"></script>
 <script src="demo_mode.js"></script>
 <script src="peer_fixture.js"></script>
@@ -9231,6 +9243,8 @@ let detailMouseX,detailMouseY,waitingDetailRow=null;
 let detailAnchor=null,detailHideTimer=0,detailRendered='',restoringDetailFocus=false;
 let permissionChangeBusy=false,permissionApi=null,permissionApiRequest=null,permissionApiCheckedAt=-Infinity;
 let selectedAgent=null,currentAgents=[];
+const workCard=OrreryUnpushedWork({card:agentDetail,findAgent:currentAgentNamed,
+  hasFocus:agentDetailHasFocus,position:positionAgentDetail});
 const descriptorStore=RosterDescriptor.createStableDescriptorStore();
 let rosterAnnotationEpoch=0;
 const rosterEditor=OrreryRosterEdit.mount({container:rosterEl,getAgent:currentAgentNamed,onSave:applyRosterAnnotation,
@@ -10757,7 +10771,7 @@ function setHoverCardsEnabled(on){
     if(event.key===HOVER_CARD_STORAGE_KEY||event.key===null)sync();
   });
 })();
-function showAgentDetail(el){
+function showAgentDetail(el,redraw=false){
   if(waitingDetailRow?.row===el)waitingDetailRow=null;
   if(!isHoverCardsEnabled()){
     if(detailAnchor)hideAgentDetail(detailAnchor,true);
@@ -10773,6 +10787,7 @@ function showAgentDetail(el){
   if(mini&&(!el.isConnected||(!lineage&&detailGraph.hasAttribute('hidden'))))return;
   if((!peerDetail||!mini)&&(rosterEditor.isEditing(peerDetail?el.dataset.peerPartyKey:a.name)||
       el.matches('.filtered-out,.folded-out'))){hideAgentDetail(el);return;}
+  const opening=detailAnchor!==el&&!redraw;
   if(detailAnchor!==el)clearTimeout(detailHideTimer);
   if(detailAnchor!==el)approvalReview=null;
   detailAnchor=el;
@@ -10822,7 +10837,9 @@ function showAgentDetail(el){
     if(avatar!==portrait.firstElementChild)portrait.appendChild(avatar);
   }
   if(agentDetail.contains(focused)&&focused!==document.activeElement)focused.focus({preventScroll:true});
-  setHidden(agentDetail,false);positionAgentDetail(el);
+  setHidden(agentDetail,false);
+  workCard.show(el,a,opening);
+  positionAgentDetail(el);
   if(detailModel.desktopNotify&&a)void loadDesktopNotify(a.name);
   if(a&&(a.permission_controls||permissionCli(a)))loadPermissionApi();
   if(!a&&peerDetail?.raw&&permissionApi===null&&
@@ -10924,6 +10941,7 @@ function hideAgentDetail(el,force=false){
   // A valid drag keeps the card open, but a target that disappeared must
   // close even while the pointer is down.
   if(!force&&agentDetail.querySelector('.effort-control[data-effort-dragging]'))return;
+  workCard.close();
   if(force){
     // A removed target cancels the drag: no change from the blur may commit.
     for(const control of agentDetail.querySelectorAll('.effort-control')){
@@ -10961,7 +10979,7 @@ function syncMiniAgentDetail(nodes,focusedName){
     // A remote node's dataset.agent is its display name while miniMotion.nodes
     // is keyed by Name@slug, so keep the same element when the redraw still has it.
     const node=[...nodes.values()].includes(previous)?previous:nodes.get(previous.dataset.agent);
-    if(node)showAgentDetail(node);
+    if(node)showAgentDetail(node,true);
     if(node&&detailAnchor===node)scheduleAgentDetailHide(node);
     else hideAgentDetail(previous,true);
   }

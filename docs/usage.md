@@ -112,6 +112,10 @@ warmup、finished、gone、retired の row は左 roster に表示しません�
 
 tile をクリックすると、右の mail rail の filter もその agent に切り替わります。tile に mouse を乗せる（または `Tab` で focus する）と、右に詳細 card が出ます。pane title、最新 mail の件名、最後に動いた時刻、ORRERY Mail への登録時刻、起動時刻、provider / model / command、成果物の数（Deliverables。1 件以上あるときだけ）、表示している説明文の出どころと具体さが並びます。
 
+対応する Telemetry では、この端末のエージェントの詳細カードを開いて 300 ミリ秒たつと、**Unpushed work** を一度だけ確認します。Mini Graph で同じカードを開いたときも同様です。閉じて開き直すと再確認します。別の端末のエージェントやデモでは確認しません。
+
+ファイルの予約履歴（解放済みを含む）から、最近の作業場所を最大 5 件表示します。未プッシュ件数は手元にあるすべてのリモート追跡ブランチと比べた値です。未コミットの変更には未追跡ファイルも含みます。ほかの予約者の名前は共有の手掛かりです。変更の作者は分かりません。確認できない項目は不明とし、表示しきれない場所の数と、場所を特定できなかった予約の有無を別々に示します。
+
 詳細 card の **Computer use** と **Browser use** で、それぞれの状態を確認できます。起動記録のない稼働中の Claude Code／Codex CLI では、Telemetry API 52 以降がプロセスの起動引数や子孫プロセスから確認した値を読み取り専用で表示します。プロセスや引数、画面 relay のモード、Claude の Chrome フラグを確認できない項目には `Unknown` と理由が出ます。
 
 Antigravity では Telemetry API 53 以降が ORRERY の起動時の選択を表示し、稼働中の画面 relay と照合できるときはその実効値を表示します。起動記録などから値を確定できない場合は、項目に `Unknown` と理由が付きます。
