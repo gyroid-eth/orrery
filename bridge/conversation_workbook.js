@@ -43,21 +43,25 @@ export function mount({body,data,read,stage,edit,live}){
   const scope=new AbortController();
   let sheet=data.sheets[0],baseline=null,anchor=null,drag=null,extend=false,selection=[],checking=false,due=false,timer;
   let waiting=false;
-  const pins=new Map(),documentToken={cells(notes){
+  const pins=new Map(),documentToken={cells(notes,belongs=n=>n.documentToken===documentToken){
     pins.clear();
     notes.forEach((n,i)=>{
-      if(n.documentToken===documentToken)pins.set(n.heading.split(':')[0],String(i+1));
+      if(belongs(n))pins.set(n.heading.split(':')[0],String(i+1));
     });
     paintPins();
     if(waiting&&!pins.size){waiting=false;look();}
   }};
+  function cellAt(key){
+    const m=/([A-Z]+)(\d+)$/.exec(key);
+    if(!m)return;
+    const col=[...m[1]].reduce((n,c)=>26*n+c.charCodeAt(0)-64,0);
+    return scroll.querySelector('tbody').rows[m[2]-1]?.cells[col];
+  }
   function paintPins(){
     for(const td of scroll.querySelectorAll('[data-pin]'))td.removeAttribute('data-pin');
     for(const [key,number] of pins){
       if(key.slice(0,key.lastIndexOf('!'))!==sheet.name)continue;
-      const m=/([A-Z]+)(\d+)$/.exec(key);
-      const col=[...m[1]].reduce((n,c)=>26*n+c.charCodeAt(0)-64,0);
-      const td=scroll.querySelector('tbody').rows[m[2]-1]?.cells[col];
+      const td=cellAt(key);
       if(td)td.dataset.pin=number;
     }
   }
@@ -151,5 +155,17 @@ export function mount({body,data,read,stage,edit,live}){
   }
   function look(){due=true;void run();}
   draw();later();
-  return {name:data.label,look,free:run,stop(){scope.abort();clearTimeout(timer);pins.clear();documentToken.cells=()=>{};}};
+  function jump({heading,cellVersion}){
+    if(cellVersion!==data.version)return;
+    const target=data.sheets.find(s=>s.name===heading.slice(0,heading.lastIndexOf('!')));
+    if(!target)return;
+    if(target!==sheet){sheet=target;draw();}
+    cellAt(heading.split(':')[0])?.scrollIntoView({block:'center',inline:'nearest'});
+  }
+  function markNotes(notes,all){
+    const own=new Set(notes);
+    documentToken.cells(all,n=>own.has(n)&&n.cellVersion===data.version);
+  }
+  return {name:data.label,look,free:run,markNotes,jump,get version(){return data.version;},
+    stop(){scope.abort();clearTimeout(timer);pins.clear();documentToken.cells=()=>{};}};
 }
