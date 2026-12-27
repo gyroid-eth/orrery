@@ -6,6 +6,8 @@ Hover over a node or move keyboard focus to it. The same detail card that appear
 
 With keyboard focus on a node, press **F2** to move into the card. Press **Esc** to close the card. To stop the cards from appearing, turn off **Settings → Appearance → Hover card**.
 
+In **Planetarium**, drag a node to move it or pinch to zoom. If a node drifts under a stationary pointer, move the pointer slightly over the node to open its card.
+
 Use **Mini graph view** in **...** (Graph and mail tools) in the **ORRERY Mail** heading to switch between **Lineage** (agent families), **Focus** (the active agent’s neighborhood), and **Planetarium** (drawn like the Telemetry network). The Mini graph starts in **Planetarium**, and the view you choose is saved in this browser.
 
 ![Switching the Mini graph from Planetarium to Lineage and Focus, then back to Planetarium](../images/guides/mini-graph-views.gif)
