@@ -285,7 +285,7 @@
 @media (max-width:1000px) {
   body {--mail-launcher-size:44px;--mail-launcher-inset:12px}
   body.mail-phone-sheet {overflow:hidden;--mail-sheet-layer:1140}
-  body.mail-phone-sheet .conversation-panel.mail-file-panel {
+  body.mail-phone-sheet .screen .conversation-panel.mail-file-panel {
     position:fixed;inset:0;z-index:calc(var(--mail-sheet-layer) + 1);
   }
   body.mail-phone-sheet .mail-phone-launcher {display:none!important}
