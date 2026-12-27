@@ -22,7 +22,7 @@
 
 作業中の **Codex CLI**・**dsh**・**Antigravity CLI** に、1 体だけを宛先にして 1 行の平文を通常送信（**Queue**）すると、その prompt は harness 自身の queue に入ります。Reader では、端末の queue の末尾と一致する一番新しい待ちの吹き出しに稲妻のボタン（**Send queued message to the current turn**）が付きます。押すと、その prompt を queue から今の turn に入れます。古い吹き出しや、queue と一致しなくなった吹き出しには付きません。
 
-Codex では最後の語が `@` や `Codex では で始まるとき、dsh では `@` で始まるときも、稲妻は出ません。候補一覧が開くのを避けるためです。文は待ち行列に残り、今の返事が終わると届きます。
+Codex では最後の語が `@` または `$` で始まるとき、dsh では `@` で始まるときも、稲妻は出ません。候補一覧が開くのを避けるためです。文は待ち行列に残り、今の返事が終わると届きます。
 
 ![待ちの吹き出しの稲妻を押すと、Sent to the current turn と出る](images/guides/queued-current-turn.gif)
 
