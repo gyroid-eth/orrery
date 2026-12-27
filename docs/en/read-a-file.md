@@ -39,7 +39,7 @@ Open the file your agent shared in the conversation. Use the pencil to mark a sp
 | --- | --- |
 | Markdown or PDF | Select text. Draw a rectangle around a figure or scanned area in a PDF. Text selection has the same requirements as [reading aloud](voice.md). |
 | Image or video | Draw a rectangle. Pause a video first to include the time and a crop of that frame. |
-| HTML | Navigate to the slide, choose **Add notes** (the pencil), then drag across text or click a point on a figure. Choose the pencil again to resume slide controls. |
+| HTML | Navigate to the slide, choose **Add notes** (the pencil), then drag across text or click a point on a figure. To mark a region, choose **Select area** (the rectangle) and drag. After one rectangle you can select text or a point again. The note records the bounds at selection time and any text or component names found there. Choose the pencil again to resume slide controls. |
 | STL or OBJ | Rotate and zoom, then drop a pin or draw a rectangle. The note includes the viewing angle. |
 | Word or PowerPoint | Open a .docx or .pptx shared in the conversation and annotate the PDF preview. |
 | Excel | Open an .xlsx sheet, select a cell or range, then select the pencil. The excerpt includes up to 32 cells and 800 characters. |
