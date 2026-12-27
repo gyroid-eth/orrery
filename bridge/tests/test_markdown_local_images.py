@@ -29,7 +29,9 @@ def prepare(cockpit, text, previews, *, delayed=False, report=None, document_med
           documentFetches.push(params);
           const fixture=documentFixtures[params.target];
           if(!fixture)return Promise.resolve(new Response(null,{status:400,headers:{'X-Orrery-Preview-Error':'preview_not_found'}}));
-          return Promise.resolve(new Response(JSON.stringify(fixture)));
+          const response=new Response(JSON.stringify(fixture));
+          if(params.target===window.heldTarget)return pictureGate.then(()=>response);
+          return Promise.resolve(response);
         }
         if(url==='/telemetry/conversation/path-image'){
           const payload=JSON.parse(options.body);
@@ -175,7 +177,7 @@ DOCUMENT = "document.querySelector('.conversation-preview-content')"
 NOTE = "[...document.querySelectorAll('.conversation-preview-markdown p')].find(p=>p.textContent.startsWith('Line 8.'))"
 
 
-def long_document(cockpit, tmp_path, monkeypatch):
+def long_document(cockpit, tmp_path, monkeypatch, *, hold_chart=None):
     """A Markdown file with ten tall pictures by absolute path, each followed by text."""
     monkeypatch.setenv('HOME', str(tmp_path))
     report, pictures, parts = str(tmp_path / 'report.md'), {}, ['# Report']
@@ -186,6 +188,10 @@ def long_document(cockpit, tmp_path, monkeypatch):
         parts += [f'![Chart {index}]({path})', f'Line {index}. ' + 'More text. ' * 40]
     previews = {report: {'ok': True, 'kind': 'text', 'document': 'a' * 32, 'document_path': report, 'text': '\n\n'.join(parts)}}
     js, wait, client = prepare(cockpit, f'[Report]({report})', previews, report=report, document_media=pictures)
+    if hold_chart is not None:
+        # Nearby images can be requested as soon as the document opens.
+        js("window.heldTarget=" + json.dumps(str(tmp_path / f'chart-{hold_chart}.png')) +
+           ";window.pictureGate=new Promise(resolve=>window.releasePicture=resolve);void 0")
     wait("Boolean(document.querySelector('.conversation-text [data-local-path]'))")
     js("document.querySelector('.conversation-text [data-local-path]').click()")
     wait("document.querySelector('.conversation-preview-markdown [data-document-embed] img')?.naturalWidth===600")
@@ -235,15 +241,14 @@ def test_pictures_leaving_and_entering_do_not_move_the_document(cockpit, tmp_pat
 
 
 def test_a_picture_loading_above_keeps_the_text_being_read(cockpit, tmp_path, monkeypatch):
-    js, wait, _ = long_document(cockpit, tmp_path, monkeypatch)
+    js, wait, _ = long_document(cockpit, tmp_path, monkeypatch, hold_chart=4)
     line = NOTE.replace('Line 8.', 'Line 4.')
-    js("""window.held=true;window.waiting=[];const media=OrreryConversationSource.Source.prototype.documentMedia;
-      OrreryConversationSource.Source.prototype.documentMedia=function(...args){return (held?new Promise(resolve=>waiting.push(resolve)):Promise.resolve()).then(()=>media.apply(this,args));};
-      """ + line + ".scrollIntoView();" + DOCUMENT + ".scrollTop-=30")
-    wait('waiting.length>0')
+    js(line + ".scrollIntoView();" + DOCUMENT + ".scrollTop-=30")
+    wait("documentFetches.some(call=>call.target===heldTarget)")
+    assert js("document.querySelector('img[alt=\"Chart 4\"]').getBoundingClientRect().height===0")
     assert js("document.querySelector('img[alt=\"Chart 4\"]').parentElement.getBoundingClientRect().top<" + DOCUMENT + '.getBoundingClientRect().top')
     place = js(f"{line}.getBoundingClientRect().top")
-    js("window.held=false;waiting.forEach(run=>run())")
+    js("releasePicture()")
     wait("document.querySelector('img[alt=\"Chart 4\"]').getBoundingClientRect().height>200")
     assert abs(js(f"{line}.getBoundingClientRect().top") - place) <= 1
 
