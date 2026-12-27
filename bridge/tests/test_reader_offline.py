@@ -100,7 +100,7 @@ def test_html_box(cockpit):
         assert js("""document.querySelector('[aria-label="Select area"]').getAttribute('aria-pressed')==='false'""")
         button('Add quote')
         wait("!document.querySelector('.conversation-pdf-region-editor:not([hidden])')")
-    x,y=js("""(()=>{const r=document.querySelector('iframe[title="HTML preview"]').getBoundingClientRect();return [r.x,r.y]})()""")
+    x,y,w,h=js("""(()=>{const r=document.querySelector('iframe[title="HTML preview"]').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()""")
     def area(text):
         button('Add notes')
         button('Select area')
@@ -120,7 +120,8 @@ def test_html_box(cockpit):
     js.press()
     wait("packets.some(p=>p.type==='submit-prompt')")
     sent=js("packets.filter(p=>p.type==='submit-prompt').map(p=>p.data)")
-    assert len(sent)==1 and sent[0].count('Box ')==2
+    expected=f'Box left {round(2700/w)}–{round(26500/w)}%, top {round(7600/h)}–{round(16700/h)}%'
+    assert len(sent)==1 and sent[0].count(expected)==2
     for part in ['Slide 1','River flow','Spring','svg#delta','Slide 2','canvas#gust','iframe#legend','Wind map','Point ',
                  'Label the curve','Draw the wind','Shorten the heading','Move this point']:
         assert part in sent[0]

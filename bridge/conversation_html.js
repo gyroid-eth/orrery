@@ -148,8 +148,8 @@
         if(span)lo=lo<span.end?span.from:lo+span.to-span.end;
         parts.push(raw.slice(Math.max(0,lo-32),lo+128).trim());
       }
-      const xy=(a,b)=>Math.round(a*100/innerWidth)+'%, '+Math.round(b*100/innerHeight)+'%';
-      const location='Box '+xy(x,y)+' to '+xy(x+w,y+h)+' (viewport '+innerWidth+'×'+innerHeight+
+      const span=(a,b,size)=>Math.round(a*100/size)+'–'+Math.round(b*100/size)+'%';
+      const location='Box left '+span(x,x+w,innerWidth)+', top '+span(y,y+h,innerHeight)+' (viewport '+innerWidth+'×'+innerHeight+
         ', scroll '+Math.round(scrollX)+', '+Math.round(scrollY)+')';
       post({type:'selection',region:true,box,page:pages().indexOf(scene)+1,heading:title?words(title,true).slice(0,100):'',
         text:[location,...parts].join(' · ').slice(0,480),old:'',run:''});
