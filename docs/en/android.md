@@ -48,7 +48,7 @@ After you "Force stop" ORRERY in the phone's settings, notifications wait until 
 
 ## Listen with the screen off
 
-Start [Read aloud](voice.md) in Reader. Use the notification or your headset to control playback with the screen off. The notification shows the document and voice names. Seeking in a PDF on the lock screen moves to the start of the selected sentence. If paused, playback stays paused.
+Start [Read aloud](voice.md) in Reader. Use the notification or your headset to control playback with the screen off. The notification normally shows the document and voice names. In demo mode or while the app cannot verify that setting, it shows ORRERY and keeps the playback controls available. Seeking in a PDF on the lock screen moves to the start of the selected sentence. If paused, playback stays paused.
 
 You can resume from the notification for 30 minutes after pausing. Tap **Stop** to end the session.
 

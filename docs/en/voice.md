@@ -114,7 +114,7 @@ Changing voices restarts the current sentence in the new voice. If the connectio
 
 Open a PDF from a conversation and press the book button (**Read aloud**) in its heading. Reading starts at the page in view. The part being read has a yellow marker, and the bar below lets you pause, go back or forward 10 seconds, move by a sentence, and change the speed (0.5 to 4×). Click a place on the page to read from there, or select text and press **Read from here**.
 
-The reader skips recurring PDF headers and footers from the third matching occurrence in the same position. To hear them every time, open **…** in the playback bar and turn off **Skip repeated headers and footers**. The change applies to the next audio generated.
+The reader skips recurring PDF headers and footers. To hear them every time, open **…** in the playback bar and turn off **Skip repeated headers and footers**. The change applies to the next audio generated.
 
 Reading and Converse share the same speech installation. Start Converse once to install it if needed. On Windows (WSL) and Linux, update Telemetry for PDF.js and restart the backend. Pages with uncertain reading order may be skipped. On Mac, reading the text of a page needs the same small program as selecting text in a PDF (built from `app/src-tauri/helpers/pdf-page-reader.swift`). Scanned PDFs cannot be read.
 

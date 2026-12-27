@@ -46,7 +46,7 @@ Open the file your agent shared in the conversation. Use the pencil to mark a sp
 
 Install LibreOffice on the computer holding the file. Without it, Word and PowerPoint previews show an installation prompt. Excel still shows saved values and formulas, but cannot recalculate missing results.
 
-Select a number to reopen a comment before sending. After you send more than three comments, select **+… more** in the message to see the rest and **Show less** to collapse them. If the connection drops during delivery, use **Check delivery** before resending.
+Select a number to reopen a comment before sending. After you send more than three comments, select **+… more** in the message to see the rest and **Show less** to collapse them. If you see **Check delivery**, check the terminal. Choose **Return to draft** only if the message did not arrive.
 
 ### Edit HTML text yourself
 
