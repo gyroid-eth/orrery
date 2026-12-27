@@ -533,9 +533,11 @@ script は 1 回で次を行います。
 
 #### 5. 更新する
 
-更新前に未送信の文や添付を控えてください。設定と Mail の DB は引き継ぎ、通常は動作中の Mail を維持します（`--mail keep`）。子は既定で OS の端末窓を自動で開きません。明示した設定は引き継ぎ、必要な窓は **Open tmux** で開けます。Telemetry 側の変更は[変更履歴](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md)で確認できます。
+更新前に未送信の文や添付を控えてください。設定と Mail の DB は引き継ぎ、通常は動作中の Mail を維持します（`--mail keep`）。`before_id` で古い Mail をさかのぼるには、未対応の [Mail サービスを更新](agentstack-mail-update.md)してください。
 
-Telemetry を `--dashboard-only` または `--scoped` で入れた方は、先に本体の `master` で `git pull --ff-only` を実行します。`./scripts/update.sh --dry-run` に元の指定が出なければ、Telemetry で元の指定を付けて `./scripts/install.sh` を実行し、再確認してください。
+子は既定で OS の端末窓を自動で開きません。明示した設定は引き継ぎ、必要な窓は **Open tmux** で開けます。Telemetry 側の変更は[変更履歴](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md)で確認できます。
+
+Telemetry を `--dashboard-only` または `--scoped` で入れた方は、先に本体の `master` で `git pull --ff-only` を実行します。`./scripts/update.sh --dry-run` に元の指定が出なければ、Telemetry で元の指定を付けて `./scripts/install.sh` を実行し、再確認してください。元の範囲で入れ直しても、以前の更新で追加された設定は自動では消えません。
 
 各 PC の本体フォルダで次を実行すると、Telemetry と本体が更新されます。Windows では Ubuntu（WSL2）を使います。
 
@@ -563,7 +565,7 @@ OpenCode Go・DeepSeek・dsh・Hermes を初めて使う場合は、更新後に
 - `./scripts/update.sh --dry-run` は、何をするかを表示するだけで、何も変えません。新規導入は最初から **instance scope**（新しい方式）で始まります。既存の **project scope**（古い方式）環境では `agentstack-scope-migrate plan` による事前検査を表示します（読むだけで、切り替えは行いません）。切り替える場合は [`agentstack-cutover`](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.md) を使います。`AGENTSTACK_MAIL_DB` が shell にあれば `--mail-db` として渡します。
 - `bridge/requirements.txt` が変わっていれば、次に起動したときに `start-cockpit.sh` が package を入れ直します。
 - dashboard が応答しないときは、`~/.agentstack/bin/agentstack-doctor` で状態を見て、`~/.agentstack/dashboard/agentctl.sh start` で起動します。
-- 手で更新するときは、orrery-telemetry で `git pull` と 元の導入範囲を指定した `./scripts/install.sh` を実行してから、cockpit で `git pull` を実行します。Codex の plugin の更新は、[Codex App 統合](codex-app.md)にあります。
+- 手で更新するときは、orrery-telemetry で `git pull` の後、元の導入範囲を指定した `./scripts/install.sh` を実行してから、cockpit で `git pull` を実行します。Codex の plugin の更新は、[Codex App 統合](codex-app.md)にあります。
 
 </details>
 

@@ -529,9 +529,11 @@ If no agents appear in the list on the left, start one from the cockpit's NEW AG
 
 #### 5. Update
 
-Save a copy of unsent text and attachments first. Updates preserve settings and the Mail database and normally leave Mail running (`--mail keep`). New child agents normally open in the cockpit without a separate OS terminal. An explicit choice is preserved, and **Open tmux** opens a window as needed. See the [Telemetry changelog](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md) for changes on that side.
+Save a copy of unsent text and attachments first. Updates preserve settings and the Mail database and normally leave Mail running (`--mail keep`). To fetch older messages with `before_id`, [update the Mail service](agentstack-mail-update.md) if it lacks support.
 
-If you installed Telemetry with `--dashboard-only` or `--scoped`, first run `git pull --ff-only` on the cockpit’s `master` branch. If `./scripts/update.sh --dry-run` omits the original option, run `./scripts/install.sh` with that option in the Telemetry checkout and check again.
+New child agents normally open in the cockpit without a separate OS terminal. An explicit choice is preserved, and **Open tmux** opens a window as needed. See the [Telemetry changelog](https://github.com/gyroid-eth/orrery-telemetry/blob/master/CHANGELOG.md) for changes on that side.
+
+If you installed Telemetry with `--dashboard-only` or `--scoped`, first run `git pull --ff-only` on the cockpit’s `master` branch. If `./scripts/update.sh --dry-run` omits the original option, run `./scripts/install.sh` with that option in the Telemetry checkout and check again. Reinstalling with the original options leaves settings added by earlier updates in place.
 
 On each computer, run this in the cockpit folder to update both Telemetry and the cockpit. On Windows, use Ubuntu in WSL2.
 

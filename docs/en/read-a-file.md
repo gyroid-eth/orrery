@@ -33,7 +33,7 @@ Select **Search all agents** at the end of the list. Messages of the other agent
 
 ## Comment on files on a computer
 
-Open a shared file, use the pencil to mark a spot and type a comment or dictate it if a microphone is available. Check the recipient and notes, then select **Send**. Desktop batches hold up to 256 notes and 2 MiB of draft text. Connections without batch support allow four notes.
+Open a shared file, use the pencil to mark a spot and type a comment or dictate it if a microphone is available. Check the recipient and notes, then select **Send**. On desktop, a draft holds up to 256 notes and 2 MiB, including paths, headings, attachment names and references. Some connections limit each message to four notes.
 
 | File | How to point to a location |
 | --- | --- |
