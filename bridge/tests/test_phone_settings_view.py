@@ -80,7 +80,7 @@ require(SCRIPT.replace('phone_settings','phone_qr'));require(SCRIPT);
   const note=root.all().find(n=>n.className==='phone-note');
   console.log(JSON.stringify({missing,badge:byId.phoneBadge.textContent,text:root.textContent,fields:root.values(),inputs,
     code:root.all().filter(n=>n.className==='phone-qr').map(n=>n.src).join(),
-    order,note:note?note.textContent:null,events:EVENTS,puts:PUTS,reloads:global.RELOADS||[]}));
+    order,note:note?note.textContent:null,events:EVENTS,puts:PUTS}));
 })();
 """
 
@@ -98,7 +98,7 @@ def state(**over):
             "suggest": {"owner_login": OWNER, "public_origin": ORIGIN}, "cockpit": {"send": True}, **over}
 
 
-def draw(value, *, demo=False, steps=(), demo_reload=False, host=None):
+def draw(value, *, demo=False, steps=(), host=None):
     platform = (
         f"const HOST={json.dumps(host)};global.hostPlatform={{host:'unknown'}};"
         "global.hostPlatformReady=new Promise(resolve=>setTimeout(()=>{hostPlatform.host=HOST;resolve();},10));"
@@ -108,7 +108,6 @@ def draw(value, *, demo=False, steps=(), demo_reload=False, host=None):
               + f"const SCRIPT={json.dumps(str(ROOT / 'phone_settings.js'))};"
               + platform
               + ("global.OrreryDemo={on:true};" if demo else "")
-              + ("global.RELOADS=[];global.OrreryDemo.reloadFor=v=>RELOADS.push(v);" if demo and demo_reload else "")
               + RUN)
     done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
@@ -171,15 +170,15 @@ def test_demo_mode_puts_no_owner_address_or_serve_url_on_the_page(case):
         assert secret not in page, (case, secret)
     # without demo mode the same panel does show them, so the test can see them
     assert OWNER in plain["text"] + " " + plain["fields"] and plain["missing"] == []
-    assert "hidden in demo mode" in shown["text"]
-    if case == "edit":
-        assert shown["missing"] == ["Change owner or address"]
+    assert "hidden in demo mode" in page
+    assert shown["missing"] == []
 
 
-def test_first_setup_in_demo_mode_offers_no_fields_to_fill():
-    value = state(settings={"access": False, "owner_login": "", "public_origin": ""})
-    view = draw(value, demo=True, steps=("#phoneAccess",))
-    assert "phoneOwner" not in view["inputs"] and "phoneAddress" not in view["inputs"]
+def test_demo_can_change_one_field_and_keep_the_other():
+    replacement = "https://other.example.ts.net:9443"
+    view = draw(state(), demo=True, steps=("Change owner or address", "=phoneAddress=" + replacement, "Save"))
+    assert view["puts"] == [{"owner_login": OWNER, "public_origin": replacement}]
+    assert replacement not in view["text"]
 
 
 def test_editing_owner_after_review_says_the_review_is_asked_again():
@@ -221,18 +220,10 @@ def under_the_switch(view):
     return order.index("phoneAccess") < order.index("phoneSwitchNote") < order.index("phoneSend")
 
 
-def test_demo_mode_first_press_says_to_turn_off_demo_mode_right_under_the_switch():
-    view = draw(state(settings=FIRST), demo=True, steps=("#phoneAccess",), demo_reload=True)
-    assert "Turn off demo mode to set up phone access (once)" in view["note"]
-    assert "switch it on and off in demo mode" in view["note"]
-    assert under_the_switch(view)
-    assert view["puts"] == [] and view["badge"] == "Off" and view["inputs"]["phoneAccess"]["checked"] is False
-    pressed = draw(state(settings=FIRST), demo=True, steps=("#phoneAccess", "Turn off demo mode"), demo_reload=True)
-    assert pressed["reloads"] == [False] and pressed["missing"] == []
-
-
-def test_demo_mode_first_press_does_not_move_the_page_or_the_cursor():
-    assert draw(state(settings=FIRST), demo=True, steps=("#phoneAccess",))["events"] == []
+def test_demo_confirms_hidden_suggestions_only_on_request():
+    view = draw(state(settings=FIRST), demo=True, steps=("#phoneAccess", "Confirm and turn on"))
+    assert view["puts"] == [{"owner_login": OWNER, "public_origin": ORIGIN, "access": True}]
+    assert "Reader and Send from phone stay off until step 4" in view["note"]
 
 
 def test_reopening_settings_drops_the_note_and_the_steps_it_opened():
@@ -293,8 +284,9 @@ def test_nothing_is_said_under_the_switch_before_it_is_pressed():
     assert draw(state(settings=FIRST))["note"] is None
 
 
-def test_first_press_points_to_step_two_and_puts_the_cursor_there():
-    view = draw(state(settings=FIRST), steps=("#phoneAccess",))
+@pytest.mark.parametrize("demo", [False, True])
+def test_first_press_points_to_step_two_and_puts_the_cursor_there(demo):
+    view = draw(state(settings=FIRST), demo=demo, steps=("#phoneAccess",))
     assert "step 2 below" in view["note"] and "Confirm and turn on" in view["note"]
     assert under_the_switch(view)
     assert view["events"] == ["scroll:phoneStepOwner", "focus:phoneOwner"]
@@ -361,6 +353,12 @@ def test_demo_mode_covers_the_android_code_until_it_is_asked_for():
     assert covered["code"] == "" and "Show code" in covered["text"]
     assert draw(state(), demo=True, steps=("Show code",))["code"] == draw(state())["code"]
     assert draw(state(), demo=True, steps=("Show code", "@open"))["code"] == ""
+    steps = ("Show code", "Change owner or address", "=phoneAddress=https://new.example.ts.net:9443", "Save")
+    changed = draw(state(), demo=True, steps=steps)
+    assert not changed["missing"] and not changed["code"] and "Show code" in changed["text"]
+    assert draw(state(), demo=True, steps=steps + ("Show code",))["code"]
+    back = ("Change owner or address", "=phoneAddress=" + ORIGIN, "Save")
+    assert not draw(state(), demo=True, steps=steps + back)["code"]
 
 
 @pytest.mark.parametrize("text,digest", [

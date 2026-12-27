@@ -13,8 +13,7 @@
  *
  * A reader started by hand (not by Settings) may hold the port: the panel says
  * so (MANUAL) and its switches change nothing until that reader is stopped.
- * In demo mode the owner login, the phone address and the Serve URL are not
- * put on the page at all (demo mode masks only the user and host names).
+ * In Demo, keep existing values off the page and mask replacements in full.
  *
  * Every value is put in with textContent; nothing here builds HTML from data.
  */
@@ -89,14 +88,26 @@
 
   function identityFields(s){
     var box=el('div','phone-fields');
-    var login=document.createElement('input');login.className='settings-select';login.id='phoneOwner';login.spellcheck=false;login.autocomplete='off';
-    login.value=s.settings.owner_login||s.suggest.owner_login||'';login.placeholder='you@example.com';
-    var origin=document.createElement('input');origin.className='settings-select';origin.id='phoneAddress';origin.spellcheck=false;origin.autocomplete='off';
-    origin.value=s.settings.public_origin||s.suggest.public_origin||'';origin.placeholder='https://computer.example.ts.net:9443';
+    function field(id,key,example){
+      var input=document.createElement('input'),saved=s.settings[key],value=saved||s.suggest[key]||'';
+      input.className='settings-select';input.id=id;input.spellcheck=false;input.autocomplete='off';
+      input.placeholder=example;
+      if(demo()){
+        if(window.CSS?.supports('-webkit-text-security','disc'))input.style.webkitTextSecurity='disc';
+        else input.type='password';
+        if(value)input.placeholder=(saved?'Keep current value':'Use Tailscale suggestion')+' ('+HIDDEN+')';
+      }else input.value=value;
+      return input;
+    }
+    var login=field('phoneOwner','owner_login','you@example.com');
+    var origin=field('phoneAddress','public_origin','https://computer.example.ts.net:9443');
     var a=el('label','phone-field');a.htmlFor='phoneOwner';a.append(el('span','','Owner (Tailscale login)'),login);
     var b=el('label','phone-field');b.htmlFor='phoneAddress';b.append(el('span','','Address on the phone'),origin);
     box.append(a,b);
-    return {box:box,value:function(){return {owner_login:login.value.trim(),public_origin:origin.value.trim()};}};
+    function read(input,key){
+      return demo()&&!input.value?s.settings[key]||s.suggest[key]||'':input.value.trim();
+    }
+    return {box:box,value:function(){return {owner_login:read(login,'owner_login'),public_origin:read(origin,'public_origin')};}};
   }
 
   function steps(s){
@@ -112,8 +123,7 @@
     list.append(step(signed,!signed,1,'Tailscale signed in','Checked',[el('div','settings-help',signed?(demo()?'Signed in (account '+HIDDEN+')':ts.login+' on '+ts.dns_name):ts.found?'Tailscale is installed but not signed in.':'Tailscale was not found on this computer.')]));
     var named=!!(set.owner_login&&set.public_origin);
     var fields=null,body=[];
-    if((!named||editing)&&demo())body.push(el('div','settings-help','Owner and address are '+HIDDEN+'. Open the cockpit without demo mode to set them.'));
-    else if(!named||editing){fields=identityFields(s);body.push(el('div','settings-help','Filled in from Tailscale. Only this login is let in.'+(set.policy_reviewed_at?' Changing them asks you to confirm step 4 again.':'')),fields.box);
+    if(!named||editing){fields=identityFields(s);body.push(el('div','settings-help',(demo()?'Leave a field blank to use its hidden value.':'Filled in from Tailscale.')+' Only this login is let in.'+(set.policy_reviewed_at?' Changing them asks you to confirm step 4 again.':'')),fields.box);
       var act=el('div','phone-actions');act.append(button(set.access||!named?'Confirm and turn on':'Confirm',function(){var v=fields.value();v.access=true;change(v);},true));body.push(act);}
     else if(demo())body.push(el('div','settings-help','Set ('+HIDDEN+')'));
     else body.push(el('div','settings-help','Owner: '+set.owner_login),el('div','settings-help','Address: '+set.public_origin));
@@ -142,23 +152,16 @@
     return list;
   }
 
-  /* One line right under the Phone access switch, for the three places where
-     the switch alone said nothing: demo mode before the first setup, the first
-     press (the switch stays off until step 2 is confirmed), and ON before the
-     policy review (badge SETUP). */
+  /* Explain the first press and the policy review under the switch. */
   function switchNote(s,named,reviewed,manual){
     var words='';
-    if(!named&&hint==='demo')words='Turn off demo mode to set up phone access (once). After that you can switch it on and off in demo mode.';
-    else if(!named&&hint==='checking')words='Checking Tailscale on this computer…';
+    if(!named&&hint==='checking')words='Checking Tailscale on this computer…';
     else if(!named&&hint==='install')words='Not on yet: Tailscale was not found on this computer. Install it and sign in (step 1 below), then press Phone access again.';
     else if(!named&&hint==='signin')words='Not on yet: sign in to Tailscale on this computer first (step 1 below), then press Phone access again.';
     else if(!named&&hint==='first')words='Not on yet: check the owner and address in step 2 below, then press Confirm and turn on.';
     else if(s.settings.access&&named&&!reviewed&&!manual)words='On, but Reader and Send from phone stay off until step 4 below (I reviewed the policy).';
     if(!words)return null;
     var box=el('div','phone-note');box.id='phoneSwitchNote';box.setAttribute('role','status');box.append(el('span','',words));
-    if(!named&&hint==='demo'&&window.OrreryDemo&&typeof window.OrreryDemo.reloadFor==='function'){
-      var a=el('div','phone-actions');a.append(button('Turn off demo mode',function(){window.OrreryDemo.reloadFor(false);}));box.append(a);
-    }
     return box;
   }
   /* The address as a code for the ORRERY app on Android. Demo mode covers it, as
@@ -169,7 +172,7 @@
     var source=window.OrreryPhoneQr&&window.OrreryPhoneQr.image(address);
     if(!source)return null;
     if(demo()&&!codeShown){
-      var a=el('div','phone-actions');a.append(button('Show code',function(){codeShown=true;render();}));
+      var a=el('div','phone-actions');a.append(button('Show code',function(){codeShown=address;render();}));
       row.append(el('span','settings-help','Hidden in demo mode, because it holds the address.'),a);return row;
     }
     var code=el('img','phone-qr');code.src=source;code.alt='Code with the address for the ORRERY app';row.append(code);
@@ -191,6 +194,7 @@
       return;
     }
     var s=state,set=s.settings,ts=s.tailscale;
+    if(codeShown!==set.public_origin)codeShown=false;
     var named=!!(set.owner_login&&set.public_origin),reviewed=!!set.policy_reviewed_at;
     var running=set.access&&s.relay.listening;
     var manual=s.relay.manual===true;
@@ -207,9 +211,8 @@
         if(on&&!named){
           var box=document.getElementById('phoneAccess');if(box)box.checked=false;
           /* pressed again while step 2 is open: keep what was typed there */
-          if(hint==='first'&&!demo()){showStepTwo();return;}
+          if(hint==='first'){showStepTwo();return;}
           setupOpen=true;
-          if(demo()){hint='demo';render();return;}
           if(ts.found&&ts.signed_in){hint='first';render();showStepTwo();return;}
           /* Tailscale looked missing or signed out when this was drawn: read it
              again first, so a sign-in made since then is not told to sign in */
@@ -253,12 +256,12 @@
       if(named&&!editing&&!missing){
         if(demo())status.append(el('div','settings-help','Owner and address set ('+HIDDEN+')'));
         else status.append(el('div','settings-help','Owner: '+set.owner_login),el('div','settings-help','Address: '+set.public_origin));
-        var act=el('div','phone-actions');if(!demo())act.append(button('Change owner or address',function(){editing=true;setupOpen=true;render();}));act.append(button('Check again',refresh));status.append(act);
+        var act=el('div','phone-actions');act.append(button('Change owner or address',function(){editing=true;setupOpen=true;render();}));act.append(button('Check again',refresh));status.append(act);
       }
       root.append(status);
       if(named&&!editing&&!missing&&running&&!manual){var app=appCode(set.public_origin);if(app)root.append(app);}
     }
-    if(editing&&!missing&&!demo()){var ed=el('div','settings-row');ed.append(el('span','settings-row-name','Owner and address'));var f=identityFields(s);ed.append(f.box);
+    if(editing&&!missing){var ed=el('div','settings-row');ed.append(el('span','settings-row-name','Owner and address'));var f=identityFields(s);ed.append(f.box);
       if(reviewed)ed.append(el('div','settings-help','Changing them asks you to confirm step 4 again.'));
       var a4=el('div','phone-actions');a4.append(button('Save',function(){change(f.value());},true),button('Cancel',function(){editing=false;render();}));ed.append(a4);root.append(ed);}
     if(message)root.append(el('div','phone-message',message));
