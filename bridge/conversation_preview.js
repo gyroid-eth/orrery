@@ -1326,7 +1326,8 @@
           ref.path?source.pathPreview(ref.path,options):source.reference(ref.id,options);
         let data=saved?.data||await fetchPreview();
         if(!isOpening())return;
-        if(ref.path&&data.kind==='pdf'){
+        // Mail already supplied a checked preview. Only a bare conversation path needs a shown file.
+        if(ref.path&&!saved?.data&&data.kind==='pdf'){
           // A path in the text grants nothing: it opens the file the agent has shown.
           const shown=findShownPdf(data.location);
           if(!shown)throw new Error('Ask the agent to share this file with show_files, then open it from the conversation.');
