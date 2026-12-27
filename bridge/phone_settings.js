@@ -93,7 +93,8 @@
       input.className='settings-select';input.id=id;input.spellcheck=false;input.autocomplete='off';
       input.placeholder=example;
       if(demo()){
-        input.type='password';
+        if(window.CSS?.supports('-webkit-text-security','disc'))input.style.webkitTextSecurity='disc';
+        else input.type='password';
         if(value)input.placeholder=(saved?'Keep current value':'Use Tailscale suggestion')+' ('+HIDDEN+')';
       }else input.value=value;
       return input;
@@ -171,7 +172,7 @@
     var source=window.OrreryPhoneQr&&window.OrreryPhoneQr.image(address);
     if(!source)return null;
     if(demo()&&!codeShown){
-      var a=el('div','phone-actions');a.append(button('Show code',function(){codeShown=true;render();}));
+      var a=el('div','phone-actions');a.append(button('Show code',function(){codeShown=address;render();}));
       row.append(el('span','settings-help','Hidden in demo mode, because it holds the address.'),a);return row;
     }
     var code=el('img','phone-qr');code.src=source;code.alt='Code with the address for the ORRERY app';row.append(code);
@@ -193,6 +194,7 @@
       return;
     }
     var s=state,set=s.settings,ts=s.tailscale;
+    if(codeShown!==set.public_origin)codeShown=false;
     var named=!!(set.owner_login&&set.public_origin),reviewed=!!set.policy_reviewed_at;
     var running=set.access&&s.relay.listening;
     var manual=s.relay.manual===true;

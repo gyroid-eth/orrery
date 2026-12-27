@@ -373,7 +373,10 @@ def test_demo_phone_setup_masks_even_unlisted_names_while_typing():
             assert js(f"document.getElementById('{field}').value") == ""
             js(f"document.getElementById('{field}').focus()")
             js.client.call("Input.insertText", text=text)
-            assert js("[document.activeElement.type,document.activeElement.value]") == ["password", text]
+            assert js("[document.activeElement.type,document.activeElement.value]") == ["text", text]
+            assert js("getComputedStyle(document.activeElement).webkitTextSecurity") == "disc"
+            js("document.activeElement.select()")
+            assert not js("!!document.activeElement.__demoOverlay")
             assert "other" not in js("document.getElementById('phoneSettings').innerText")
 
 

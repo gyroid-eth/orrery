@@ -353,6 +353,12 @@ def test_demo_mode_covers_the_android_code_until_it_is_asked_for():
     assert covered["code"] == "" and "Show code" in covered["text"]
     assert draw(state(), demo=True, steps=("Show code",))["code"] == draw(state())["code"]
     assert draw(state(), demo=True, steps=("Show code", "@open"))["code"] == ""
+    steps = ("Show code", "Change owner or address", "=phoneAddress=https://new.example.ts.net:9443", "Save")
+    changed = draw(state(), demo=True, steps=steps)
+    assert not changed["missing"] and not changed["code"] and "Show code" in changed["text"]
+    assert draw(state(), demo=True, steps=steps + ("Show code",))["code"]
+    back = ("Change owner or address", "=phoneAddress=" + ORIGIN, "Save")
+    assert not draw(state(), demo=True, steps=steps + back)["code"]
 
 
 @pytest.mark.parametrize("text,digest", [
