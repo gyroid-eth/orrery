@@ -58,6 +58,9 @@ def remote_editor(tmp_path, busy):
 
 def telemetry_fixture(root):
     path = root / 'tests/test_peer_relay_bridge.py'
+    # The fixture imports its neighbours. Appended, so cockpit's own tests keep priority.
+    if str(path.parent) not in sys.path:
+        sys.path.append(str(path.parent))
     spec = importlib.util.spec_from_file_location('telemetry_peer_relay_fixture', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
