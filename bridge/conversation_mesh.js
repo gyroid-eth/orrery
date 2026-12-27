@@ -6,38 +6,57 @@
     const c=Math.cos(az),s=Math.sin(az),q=Math.cos(el),p=Math.sin(el);
     return [c,q*s,-p*s,-s,q*c,-p*c,0,p,q];
   }
-  function surfacePoint(x,y,vertices,project,picking,box){
-    const screen=vertices.map(project),[[ax,ay],[bx,by],[cx,cy]]=screen;
-    const det=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
-    if(det){
+  // Orthographic projection. Reuse the screen coordinates even when every
+  // triangle covers the tap. For a pin we only need the first occluder.
+  function surfacePoint(x,y,vertices,r,scale,ox,oy,box,pinDepth){
+    const X=i=>ox+scale*(r[0]*vertices[i]+r[3]*vertices[i+1]+r[6]*vertices[i+2]);
+    const Y=i=>oy-scale*(r[1]*vertices[i]+r[4]*vertices[i+1]+r[7]*vertices[i+2]);
+    const at=(i,j,k,u,v)=>vertices[i]+u*(vertices[j]-vertices[i])+v*(vertices[k]-vertices[i]);
+    const pin=pinDepth!==undefined,xs=[0,0,0],ys=[0,0,0],hit=[0,0,0];
+    let best=pin?0:box?Math.hypot(box[2]-x,box[3]-y):1,depth=-Infinity;
+    function consider(i,j,k,u,v,distance){
+      const a=at(i,j,k,u,v),b=at(i+1,j+1,k+1,u,v),c=at(i+2,j+2,k+2,u,v);
+      const z=r[2]*a+r[5]*b+r[8]*c;
+      if(pin)return z>pinDepth+1e-5;
+      if(distance<best-1e-7||distance<=best+1e-7&&z>depth){
+        best=distance;depth=z;hit[0]=a;hit[1]=b;hit[2]=c;
+      }
+    }
+    for(let i=0;i<vertices.length;i+=9){
+      const ax=X(i),bx=X(i+3),cx=X(i+6);
+      const dx=Math.max(0,Math.min(ax,bx,cx)-x,x-Math.max(ax,bx,cx));
+      if(dx>best)continue;
+      const ay=Y(i),by=Y(i+3),cy=Y(i+6);
+      const dy=Math.max(0,Math.min(ay,by,cy)-y,y-Math.max(ay,by,cy));
+      if(dx*dx+dy*dy>best*best)continue;
+      const det=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
+      if(!det)continue;
       const u=((x-ax)*(cy-ay)-(y-ay)*(cx-ax))/det;
       const v=((bx-ax)*(y-ay)-(by-ay)*(x-ax))/det;
-      const [a,b,c]=vertices;
-      if(Math.min(1-u-v,u,v)>=0)return Array.from(a,(n,i)=>n+u*(b[i]-n)+v*(c[i]-n));
-    }
-    // For a box with a hole at its centre, clip each edge to the box
-    // before finding its closest point. A tap has one pixel of tolerance.
-    if(!picking||!det)return null;
-    let nearest=null,best=box?Infinity:1;
-    for(let i=0;i<3;i++){
-      const j=(i+1)%3,[px,py]=screen[i],dx=screen[j][0]-px,dy=screen[j][1]-py;
-      let lo=0,hi=1;
-      if(box){
-        for(let axis=0;axis<2;axis++){
-          const a=screen[i][axis],d=screen[j][axis]-a;
-          if(!d){if(a<box[axis]||a>box[axis+2])hi=-1;continue;}
-          const u=(box[axis]-a)/d,v=(box[axis+2]-a)/d;
-          lo=Math.max(lo,Math.min(u,v));hi=Math.min(hi,Math.max(u,v));
+      if(Math.min(1-u-v,u,v)>=0){
+        if(consider(i,i+3,i+6,u,v,0))return true;
+        continue;
+      }
+      if(!best)continue;
+      // At a hole, clip each edge to the box before finding its closest point.
+      xs[0]=ax;xs[1]=bx;xs[2]=cx;ys[0]=ay;ys[1]=by;ys[2]=cy;
+      for(let j=0;j<3;j++){
+        const k=(j+1)%3,px=xs[j],py=ys[j],ex=xs[k]-px,ey=ys[k]-py;
+        let lo=0,hi=1;
+        if(box){
+          for(let axis=0;axis<2;axis++){
+            const a=axis?py:px,d=axis?ey:ex;
+            if(!d){if(a<box[axis]||a>box[axis+2])hi=-1;continue;}
+            const start=(box[axis]-a)/d,end=(box[axis+2]-a)/d;
+            lo=Math.max(lo,Math.min(start,end));hi=Math.min(hi,Math.max(start,end));
+          }
+          if(lo>hi)continue;
         }
-        if(lo>hi)continue;
-      }
-      const t=Math.max(lo,Math.min(hi,((x-px)*dx+(y-py)*dy)/(dx*dx+dy*dy||1)));
-      const distance=Math.hypot(x-px-t*dx,y-py-t*dy);
-      if(distance<=best){
-        best=distance;nearest=Array.from(vertices[i],(n,k)=>n+t*(vertices[j][k]-n));
+        const t=Math.max(lo,Math.min(hi,((x-px)*ex+(y-py)*ey)/(ex*ex+ey*ey||1)));
+        consider(i+j*3,i+k*3,i,t,0,Math.hypot(x-px-t*ex,y-py-t*ey));
       }
     }
-    return nearest;
+    return depth===-Infinity?null:hit;
   }
   function renderer(canvas,model){
     const gl=canvas.getContext('webgl2',{alpha:false,antialias:false});
@@ -115,30 +134,7 @@
         const row=i=>rotation[i]*x+rotation[i+3]*y+rotation[i+6]*z;
         return [w/2+k/2*(row(0)+px),h/2-k/2*(row(1)+py),row(2)];
       };
-      // Orthographic projection. Reject whole triangles before allocating
-      // any points. At equal screen distance keep the frontmost surface.
-      const sample=(x,y,box,picking=false)=>{
-        const v=model.vertices,s=k/2,ox=w/2+s*px,oy=h/2-s*py;
-        const X=i=>ox+s*(rotation[0]*v[i]+rotation[3]*v[i+1]+rotation[6]*v[i+2]);
-        const Y=i=>oy-s*(rotation[1]*v[i]+rotation[4]*v[i+1]+rotation[7]*v[i+2]);
-        let best=box?Math.hypot(box[2]-x,box[3]-y):picking?1:0,depth=-Infinity,hit=null;
-        for(let i=0;i<v.length;i+=9){
-          const a=X(i),b=X(i+3),c=X(i+6);
-          const dx=Math.max(0,Math.min(a,b,c)-x,x-Math.max(a,b,c));
-          if(dx>best)continue;
-          const d=Y(i),e=Y(i+3),f=Y(i+6);
-          const dy=Math.max(0,Math.min(d,e,f)-y,y-Math.max(d,e,f));
-          if(dx*dx+dy*dy>best*best)continue;
-          const triangle=[v.subarray(i,i+3),v.subarray(i+3,i+6),v.subarray(i+6,i+9)];
-          const pos=surfacePoint(x,y,triangle,project,picking,box);
-          if(!pos)continue;
-          const [u,t,z]=project(pos),distance=Math.hypot(u-x,t-y);
-          if(distance<best-1e-7||distance<=best+1e-7&&z>depth){
-            best=distance<1e-7?0:distance;depth=z;hit=pos;
-          }
-        }
-        return hit;
-      };
+      const sample=(x,y,box,pinDepth)=>surfacePoint(x,y,model.vertices,rotation,k/2,w/2+k/2*px,h/2-k/2*py,box,pinDepth);
       gl.viewport(0,0,w,h);
       gl.uniformMatrix3fv(matrix,false,rotation);gl.uniform2f(scale,k/w,k/h);
       gl.uniform2f(pan,px*k/w,py*k/h);gl.uniform1i(wire,grid);
@@ -291,12 +287,19 @@
       const [l,t,r,b]=box;
       Object.assign(node.style,{left:l/100+'%',top:t/100+'%',width:(r-l)/100+'%',height:(b-t)/100+'%'});
     }
+    // Pan and zoom leave the viewing direction (and occlusion) unchanged.
+    const occlusion=new WeakMap();
     function drawPins(sample,project){
       marks.replaceChildren();
       function pin(saved,number,open){
         const [x,y,z]=project(saved.pos);
         if(x<0||y<0||x>=canvas.width||y>=canvas.height)return;
-        const front=sample(x,y),behind=front&&project(front)[2]>z+1e-5;
+        let last=occlusion.get(saved);
+        if(!drag?.moved&&touches.size<2&&(!last||last.az!==camera[0]||last.el!==camera[1])){
+          last={az:camera[0],el:camera[1],behind:sample(x,y,null,z)};
+          occlusion.set(saved,last);
+        }
+        const behind=last?.behind;
         const b=button(marks,number,(behind?'Behind · ':'')+'Note '+number,open);
         b.className='mesh-pin';
         b.style.cssText+=';position:absolute;transform:translate(-50%,-50%);border-radius:50%;width:22px;height:22px;font:bold 12px monospace;'+
@@ -362,11 +365,11 @@
       const ticket=++serial,w=canvas.width,h=canvas.height;
       if(!w||!h)return;
       const pixels=box&&regions.pixelsOf(box,w,h);
-      const pixel=(v,size)=>Math.min(size-1e-6,v*size/10000);
+      const pixel=(v,size)=>Math.min(size-1,Math.floor(v*size/10000))+.5;
       const x=pixels?(pixels[0]+pixels[2])/2:pixel(point[0],w);
       const y=pixels?(pixels[1]+pixels[3])/2:pixel(point[1],h);
       let pos;
-      try{rotation=gpu.draw(camera,grid,sample=>{pos=sample(x,y,pixels,true);});}
+      try{rotation=gpu.draw(camera,grid,sample=>{pos=sample(x,y,pixels);});}
       catch(error){fail(error.message);return;}
       if(!pos){
         console.debug('Mesh selection missed',box?'box':'point',w,h);
@@ -498,10 +501,14 @@
     // Capture notifications can arrive before pointerup or be absent.
     // Keep the selection until release, even when the pointer left the canvas.
     function endDrag(){
+      if(drag?.moved&&entries.length)refresh();
       drag=null;outline.hidden=true;canvas.style.cursor=area?'crosshair':'grab';
     }
+    function releaseTouch(e){
+      if(touches.delete(e.pointerId)&&touches.size===1&&entries.length)refresh();
+    }
     root.addEventListener('pointerup',e=>{
-      touches.delete(e.pointerId);
+      releaseTouch(e);
       if(!drag||drag.id!==e.pointerId)return;
       const last=drag;endDrag();
       if(last.moved&&!last.box)orient();
@@ -510,8 +517,8 @@
       if(last.box?!box:last.moved||Math.hypot(e.clientX-last.x,e.clientY-last.y)>=4)return;
       select(box||null,point(e.clientX,e.clientY)).catch(()=>root.showToast?.('Snapshot unavailable.',true));
     },{capture:true,signal});
-    root.addEventListener('pointercancel',e=>{touches.delete(e.pointerId);if(e.pointerId===drag?.id)endDrag();},{capture:true,signal});
-    root.addEventListener('blur',()=>{touches.clear();endDrag();},{signal});
+    root.addEventListener('pointercancel',e=>{releaseTouch(e);if(e.pointerId===drag?.id)endDrag();},{capture:true,signal});
+    root.addEventListener('blur',()=>{touches.clear();endDrag();refresh();},{signal});
     canvas.ondblclick=()=>{if(!picker?.isActive())reset();};
     function zoom(e,factor,from=e){
       e.preventDefault?.();if(!dismiss())return;

@@ -130,8 +130,8 @@ def test_thin_triangle_pick(tip,x):
     code="""global.window=global;global.document={currentScript:{src:'file:///conversation_mesh.js'}};
     require(process.argv[1]);
     const vertices=[[0,0,0],[100,0,10],[+process.argv[2],.005,4]];
-    const project=([x,y])=>[100+x,100+y];
-    console.log(JSON.stringify(OrreryMesh.surfacePoint(100+Number(process.argv[3]),99.95,vertices,project,true)));
+    const view=[1,0,0,0,-1,0,0,0,1];
+    console.log(JSON.stringify(OrreryMesh.surfacePoint(100+Number(process.argv[3]),99.95,vertices.flat(),view,1,100,100)));
     """
     u,v,z=json.loads(subprocess.check_output(['node','-e',code,str(script),str(tip),str(x)]))
     assert math.hypot(u-x,v+.05)<1
@@ -142,7 +142,7 @@ def test_box_over_a_hole_uses_the_closest_edge_inside_the_box():
     script=Path(__file__).parents[1]/'conversation_mesh.js'
     code="""global.window=global;global.document={currentScript:{src:'file:///conversation_mesh.js'}};
     require(process.argv[1]);
-    const pick=vertices=>OrreryMesh.surfacePoint(0,0,vertices,v=>v,true,[-3,-2,3,2]);
+    const pick=vertices=>OrreryMesh.surfacePoint(0,0,vertices.flat(),[1,0,0,0,-1,0,0,0,1],1,0,0,[-3,-2,3,2]);
     console.log(JSON.stringify([pick([[2,-4,1],[2,4,3],[5,0,0]]),pick([[4,0,1],[5,2,3],[5,-1,0]])]));
     """
     assert json.loads(subprocess.check_output(['node','-e',code,str(script)]))==[[2,0,2],None]
@@ -315,6 +315,15 @@ def test_mesh_depth_and_fullscreen(cockpit,tmp_path):
     assert not js("document.querySelector('.mesh-pin').getAttribute('aria-label').startsWith('Behind')")
     client.call('Input.insertText',text='Check this rim')
     js.press('.conversation-pdf-region-add')
+    js.press('.conversation-mesh-fit')
+    wait("!document.querySelector('[aria-label=\"View from −Z\"]').hidden")
+    js.press('[aria-label="View from −Z"]')
+    wait("document.querySelector('.mesh-pin')?.getAttribute('aria-label').startsWith('Behind')")
+    synthetic_pointer(js)
+    js("pointer('pointerdown',0,0);pointer('pointermove',0,320);settled()")
+    assert js("document.querySelector('.mesh-pin').getAttribute('aria-label').startsWith('Behind')")
+    js("pointer('pointerup',0,320,0)")
+    wait("document.querySelector('.mesh-pin')?.getAttribute('aria-label').startsWith('Note')")
     js.press('.conversation-mesh-fit')
     wait("!document.querySelector('[aria-label=\"View from −Z\"]').hidden")
     js.press('[aria-label="View from −Z"]')
