@@ -2350,7 +2350,8 @@ class TmuxControlBridge:
         async def begin_submit_key(view, metadata, observation, lines):
             screen_lines = None
             retry_agy = (lines is not None and agy_spinner_retry(view)
-                         and not (view.slash_view or view.scrolled or view.draft_continues
+                         and (not view.scrolled or repeated_redraws(view, lines))
+                         and not (view.slash_view or view.draft_continues
                                   or view.redrawing or view.mcp_preparing)
                          and submission.ready(view, text, operator=True))
             if retry_agy:
@@ -2370,8 +2371,14 @@ class TmuxControlBridge:
             return view, screen_lines if retry_agy else None
 
         def repeated_redraws(view, lines):
-            return (mobile_admission is None and mode is None and not view.selected
-                    and submission.AGY_SPINNER_NORMALIZED in lines and one_line)
+            if (mobile_admission is not None or mode is not None or view.selected
+                    or submission.AGY_SPINNER_NORMALIZED not in lines):
+                return False
+            if view.scrolled:
+                # Only retry a fresh paste. A resumed draft could have changed above the viewport.
+                return (view.running and not resume_only and multiline
+                        and not text.lstrip().startswith(('/', '!', '$', '>')))
+            return one_line
 
         async def finish_submit_key(view, lines, observation):
             nonlocal enter_attempted
