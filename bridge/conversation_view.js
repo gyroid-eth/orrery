@@ -115,12 +115,23 @@ function sentNotes(source,raw=source,expanded=null,identity=null,layout=change=>
  }
  if(reply)add(box,'div',reply,'margin-top:12px;padding-top:8px;border-top:1px solid color-mix(in srgb,currentColor 20%,transparent);white-space:pre-wrap;overflow-wrap:anywhere');
  for(const file of overall)add(box,'small',attachmentName(file),'display:block');
- const details=add(box,'details','','font-size:12px;margin-top:6px');
- details.onclick=e=>e.stopPropagation();
- const toggle=add(details,'summary','⟨/⟩','cursor:pointer;list-style:none;width:fit-content;margin-left:auto;padding:4px');
+ const originalKey='original:'+JSON.stringify(identity);
+ const details=add(box,'details','');
+ const toggle=add(details,'summary','');
  toggle.title='Original';toggle.setAttribute('aria-label','Original');
- const copy=add(details,'button','Copy');copy.type='button';
- copy.onclick=async()=>{try{await navigator.clipboard.writeText(raw);copy.textContent='Copied';}catch{copy.textContent='Select text below';}};
+ const icon=path=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
+ toggle.innerHTML=icon('M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 12h8M8 16h6')+'Original'+icon('M5 9l7 7 7-7');
+ details.open=expanded?.has(originalKey)??false;
+ details.onclick=e=>e.stopPropagation();
+ details.ontoggle=()=>{
+  if(!details.isConnected)return;
+  if(details.open)expanded?.add(originalKey);else expanded?.delete(originalKey);
+ };
+ const bar=add(details,'span','Sent text');
+ const copy=add(bar,'button','');copy.type='button';copy.title='Copy original message';
+ copy.innerHTML=icon('M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1');
+ const label=add(copy,'span','Copy');
+ copy.onclick=async()=>{try{await navigator.clipboard.writeText(raw);label.textContent='Copied';}catch{label.textContent='Select text below';}};
  add(details,'div',raw,'white-space:pre-wrap;overflow-wrap:anywhere;user-select:text');
  box.placeCrops=tiles=>{if(!overall.length&&!rows.some(r=>r.files.length))placeCrops(box,tiles);};
  return box;
@@ -128,6 +139,8 @@ function sentNotes(source,raw=source,expanded=null,identity=null,layout=change=>
 // Carry already decoded local previews across the receipt transition.
 // No transcript path is ever used as a URL.
 function carryCrops(pending,record){
+ const original=record?.querySelector('.sent-notes details');
+ if(original&&pending?.querySelector('.sent-notes details[open]'))original.open=true;
  if(pending?.querySelector('.sent-notes button[aria-expanded="true"]'))record?.querySelector('.sent-notes')?.setExpanded?.(true);
  const images=pending?.querySelectorAll('.sent-crop img');
  if(!images?.length)return;

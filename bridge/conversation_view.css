@@ -904,4 +904,17 @@ html[data-demo="on"] .pin-card .pin-preview img,html[data-demo="on"] .pin-hint>s
 @container (max-width:350px){.pin-head .pin-hint{display:none}}
 
 .sent-notes{width:min(65vw,28rem);max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left;line-height:1.45}
+.sent-notes{position:relative;--note-heading:20px;--note-action:28px}
+.sent-notes>small:first-child{display:block;margin-right:104px;line-height:var(--note-heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sent-notes:not(:has(>small:first-child)){padding-top:var(--note-heading)}
+.sent-notes details{font:11px/1.55 var(--mono)}
+.sent-notes details[open]{margin-top:8px;border-top:1px solid var(--hair)}
+.sent-notes summary,.sent-notes details button{display:inline-flex;align-items:center;gap:5px;padding:0 4px;height:var(--note-action);cursor:pointer;background:none;border:0;color:var(--ink-dim);font:500 11px var(--reader-sans,system-ui)}
+.sent-notes summary{position:absolute;right:0;top:calc((var(--note-heading) - var(--note-action))/2);list-style:none}
+.sent-notes summary::-webkit-details-marker{display:none}
+.sent-notes details svg{width:15px;height:15px}
+.sent-notes summary svg:last-child{width:12px;height:12px}
+.sent-notes details[open] summary{color:var(--amber)}
+.sent-notes details[open] summary svg:last-child{transform:rotate(180deg)}
+.sent-notes details>span{display:flex;justify-content:space-between;align-items:center;color:var(--ink-dim);font-size:10px}
 html[data-demo="on"] .sent-notes img{opacity:0!important}
