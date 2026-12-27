@@ -114,8 +114,10 @@ def test_video_pins(cockpit,program):
     stills=[]
     for index in range(2):
         if index:
-            js.press(pen)
-            wait("movie.getBoundingClientRect().width>0")
+            before=js('movie.currentTime')
+            js.press('.conversation-preview-resume-video')
+            wait("movie.getBoundingClientRect().width>0&&!movie.paused&&movie.currentTime>"+str(before+.1))
+            js('movie.pause()')
             if program=='hermes':
                 js('window.dropPresentation=true')
             if program=='dsh':
@@ -134,6 +136,10 @@ def test_video_pins(cockpit,program):
         _drag(client,x+w*.1,y+h*.3,x+w*.55,y+h*.6)
         wait("document.querySelector('.conversation-pdf-region-editor:not([hidden]) textarea')===document.activeElement")
         client.call('Input.insertText',text='Larger '+str(index))
+        if index and program=='codex':  # This draft is already in the composer.
+            js.press('.conversation-preview-resume-video')
+            wait('!movie.paused')
+            continue
         js("document.querySelector('.conversation-pdf-region-add').click()")
         wait("document.querySelectorAll('.conversation-video-pins button').length==="+str(index+1))
     assert js("document.querySelectorAll('.pin-file .pin-preview').length")==2
