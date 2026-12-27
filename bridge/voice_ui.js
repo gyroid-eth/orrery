@@ -703,13 +703,14 @@
   const voicePlace=()=>({session:activeSession(),revision:promptRecipientRevision});
   function claimDraft(){
     if(promptInput.spokenDraft)promptInput.spokenDraft={...promptInput.spokenDraft,...voicePlace()};
-    if(live?.speechPlace)live.speechPlace=voicePlace();
+    for(const sentence of live?.ending??[])Object.assign(sentence.place,voicePlace());
+    for(const sentence of live?.said??[])Object.assign(sentence.place,voicePlace());
     showRefusal(false);
   }
   // Where the words were said, when Enter would now take them somewhere else.
   function strayPlace(){
     // An older gateway cannot make Enter wait, so words still to come do not matter here.
-    const place=(promptInput.value&&promptInput.spokenDraft)||live?.finish&&live.speechPlace;
+    const place=(promptInput.value&&promptInput.spokenDraft)||live?.finish&&(live.ending?.[0]??live.said[0])?.place;
     return place&&place.revision===promptRecipientRevision&&place.session!==activeSession()&&place;
   }
   // Stays until the draft is sent, edited or clicked: a toast would be gone
@@ -743,8 +744,14 @@
   // history. A draft with files, or one the person typed or changed, stays in place.
   function addSpoken(text,place,gap=''){
     const draft=promptInput.value,spoken=draft&&promptInput.spokenDraft;
-    const moves=sendNow&&spoken&&!spoken.edited&&spoken.session!==place.session&&spoken.revision===place.revision&&
+    const uncertain=sendNow&&place.session===undefined;
+    const plain=sendNow&&spoken&&!spoken.edited&&spoken.revision===place.revision&&
       !promptFiles.entries.length&&!promptFiles.pending&&!readerReply?.hasReference;
+    // Until both results arrive, hold the first one without treating a
+    // continuation of the same spoken draft as a hand edit.
+    const continuation=plain&&place.first&&place.first.session===spoken.session&&place.first.revision===spoken.revision;
+    const moves=plain&&!uncertain&&
+      (spoken.next===place||spoken.session!==undefined&&spoken.session!==place.session);
     if(moves){
       pushPromptHistory(draft);
       // After the notice about the words themselves.
@@ -752,7 +759,10 @@
     }
     promptInput.value=(moves||!draft?'':draft+gap)+text;
     promptInput.dispatchEvent(new Event('input',{bubbles:true}));
-    if(sendNow)promptInput.spokenDraft=!moves&&spoken||(draft&&!moves?{...place,edited:true}:place);
+    if(sendNow){
+      if(!draft||moves||continuation)promptInput.spokenDraft=place;
+      else promptInput.spokenDraft=spoken&&!uncertain?spoken:{...place,edited:true};
+    }
     // The input event above came before the draft changed hands.
     if(refused)showRefusal(true);
   }
@@ -768,7 +778,7 @@
     showRefusal(false);
     if(!canHold(session))return false;
     session.held={opts,place:draftPlace(),recipient:voicePlace(),draft:promptInput.value,timer:setTimeout(()=>dropHeld(session,'Recognition is slow'),HOLD_MS)};
-    session.ws.send('finish');
+    askFinish(session);
     display('Finishing');
     return true;
   }
@@ -792,10 +802,19 @@
     if(session.held&&session.held.draft!==promptInput.value)dropHeld(session,'You kept editing');
   }
 
+  // The answer covers speech through this request. Later words can already
+  // be on the way when it arrives.
+  function askFinish(session){
+    session.ending=(session.ending??[]).concat(session.said);
+    session.said=[];
+    session.ws.send('finish');
+  }
+
   function finished(session){
     dropEdited(session);
-    session.unsettled=false;
-    session.speechPlace=null;
+    if(!session.ending)session.said=[];
+    session.ending=null;
+    session.unsettled=session.said.length>0;
     session.sounds=0;
     if(refused)showRefusal(true);
     // Not an answer from before the latest words.
@@ -827,18 +846,55 @@
   const FIELDS='input,textarea,select,[contenteditable]:not([contenteditable="false"])';
   const DIALOGS='.overlay,dialog,[popover],[role="dialog"],[role="menu"],[role="listbox"],.sendguard,.prompt-send-menu,.reader-approval';
 
+  // A peer may close on an unknown message. Only use the local gateway's marks.
+  const marksPanes=session=>session.finish&&!session.machine;
+  const unknownPlace=()=>({session:undefined,revision:promptRecipientRevision});
   // Speech counts before its text arrives: Enter then waits for the words. The
   // sound of typing, or of a click, does not take Enter from the terminal.
   function speechHeard(session,sound){
     if(session.commentSink)return;
     sounding=sound?sounding+1:0;
     voiced=sound&&performance.now()-used>1000?voiced+1:0;
-    // Keep the original destination even if focus changes before transcription.
+    const last=session.said.at(-1);
+    if(!sound){if(last)last.quiet++;return;}
     // Right after a key or a click, only 0.12 s of sound is speech, as in the gateway.
-    if((voiced>2||sounding>5)&&!session.held&&dictates(session))session.speechPlace??=voicePlace();
+    if(!sendNow||!dictates(session)||voiced<3&&sounding<6)return;
+    // END in voice_gateway.py. Reuse the mark within a pane so unfinished
+    // sentences can still be joined by the recognizer.
+    if(!last||last.quiet>=50){
+      const place=voicePlace();
+      if(!last||last.place.session!==place.session||last.place.revision!==place.revision){
+        session.mark++;
+        if(marksPanes(session))session.ws.send('mark:'+session.mark);
+      }
+      session.said.push({place,mark:session.mark,quiet:0});
+      // The gateway holds at most eight turns. Some sounds yield no words.
+      if(session.said.length>8)session.said.shift();
+    }else{
+      // Two sounds can be one recording. Its first mark alone cannot tell
+      // which pane the words came from.
+      if(last.quiet>=5&&last.place.session!==activeSession()&&!promptRecipients.names.length)
+        last.place=unknownPlace();
+      last.quiet=0;
+    }
     if(voiced<3)return;
-    if(!dictated&&!session.held&&canHold(session))dictated={focus:document.activeElement,wordless:true,place:session.speechPlace};
+    if(!dictated&&!session.held&&canHold(session))dictated={focus:document.activeElement,wordless:true,place:session.said[0].place};
     if(dictated?.wordless)dictated.at=performance.now();
+  }
+
+  function takeSaid(session,mark){
+    const said=session.ending??session.said,marked=marksPanes(session)&&mark!==undefined;
+    if(!marked&&!said.length)return session.held?.recipient||voicePlace();
+    // A marked result can skip earlier noises. Consume only through this result.
+    const index=marked?said.findIndex(sentence=>sentence.mark===mark):0;
+    if(index<0)return unknownPlace();
+    const {place}=said.splice(0,index+1).at(-1);
+    if(!marked&&!promptRecipients.names.length&&said.some(s=>s.place.session!==place.session)){
+      if(said.length===1&&place.session!==undefined)
+        return {...unknownPlace(),first:place,next:said[0].place};
+      return unknownPlace();
+    }
+    return place;
   }
 
   function dictatedPointer(event){
@@ -885,7 +941,8 @@
   function boundary(session,event,captured=false){
     dropHeld(session,'Voice mode changed');
     session.unsettled=false;
-    session.speechPlace=null;
+    session.said=[];
+    session.ending=session.hearing=null;
     session.sounds=0;
     if(refused)showRefusal(true);
     const generation=++session.generation;
@@ -1487,7 +1544,7 @@
       // that ends it anyway, ask the gateway to tell when its words are in the editor.
       if(back.quiet<SPEECH_END_FRAMES||back.asked)return;
       back.asked=true;
-      if(session.finish){session.ws.send('finish');return;}
+      if(session.finish){askFinish(session);return;}
     }
     mode(session,target);
     session.back=back;
@@ -2066,17 +2123,20 @@
     session.reader??=new OrreryConversationSource.Source();
   }
 
-  async function deliver(session,text){
+  async function deliver(session,text,mark){
     if(!valid(session))return;
     if(!session.target){
       dropEdited(session);
+      const place=sendNow&&takeSaid(session,mark);
+      const moved=session.held&&!promptRecipients.names.length&&session.held.recipient.session!==place.session;
+      if(moved)takeHeld(session);
       const draft=promptInput.value;
       const space=/[a-z0-9]$/i.test(draft)&&/^[a-z0-9]/i.test(text);
-      addSpoken(text,sendNow&&(session.held?.recipient||session.speechPlace||voicePlace()),space?' ':'');
+      addSpoken(text,place,space?' ':'');
       // Text that Enter already waits for needs no second Enter.
       if(session.held){session.held.wordless=false;session.held.draft=promptInput.value;}
       if(sendNow&&!session.held)dictated={focus:document.activeElement,place:promptInput.spokenDraft};
-      session.speechPlace=null;
+      if(moved)recipientMoved();
       show(session,session.held?'Finishing':'Listening');
       return;
     }
@@ -2285,7 +2345,7 @@
 
   async function begin(cpu=false,commentSink=null){
     beforeListening();
-    const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,sounds:0,levels:new Float32Array(22),commentSink};
+    const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,sounds:0,said:[],mark:0,levels:new Float32Array(22),commentSink};
     start.setAttribute('aria-pressed','true');
     describe(start,'Close voice');
     wave.getContext('2d').clearRect(0,0,wave.width,wave.height);
@@ -2432,6 +2492,13 @@
           }
           else if(event.finished&&session.finishing){session.transcribed=!session.missedWords;close();}
           else if(event.finished)finished(session);
+          else if(event.hearing!==undefined&&dictates(session)){
+            // A late end of hearing only clears the sound it referred to.
+            const index=session.said.indexOf(session.hearing);
+            if(event.hearing===null&&index>=0)session.said.splice(0,index+1);
+            session.hearing=session.said.find(s=>s.mark===event.hearing);
+            if(refused)showRefusal(true);
+          }
           else if(event.unheard)display('Listening','Could not make that out. Please repeat.');
           else if(event.too_long)dropHeld(session,'Too long'),display('Listening','Too long. Please repeat in shorter phrases.');
           else if(event.text&&session.commentSink){
@@ -2440,7 +2507,7 @@
           }
           else if(event.text&&session.follow)followText(session,event);
           else if(event.text&&session.talk&&(promptFiles.choosing||event.mark===ASIDE_MARK))keepDraft(session.target?.session,event.text,paneOf(session));
-          else if(event.text)void deliver(session,event.text);
+          else if(event.text)void deliver(session,event.text,event.mark);
         }
       };
       node.port.onmessage=({data})=>{
