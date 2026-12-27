@@ -17,7 +17,7 @@
         get length(){return values.size}
       }});
     }
-    let noting=false,step=0;
+    let noting=false,step=0,ranges=false;
     const style=document.createElement('style');
     document.head.appendChild(style);
     addEventListener('click',e=>{
@@ -164,8 +164,16 @@
       });
       return JSON.stringify([step,scrollX,scrollY,innerWidth,innerHeight,shown]);
     }
-    port.onmessage=({data})=>{
-      if(data.type==='beginBox')drawing=viewKey();
+    port.onmessage=event=>{
+      const {data}=event;
+      if(data.type==='beginBox'){
+        if(ranges)getSelection().removeAllRanges();
+        drawing=viewKey();
+      }
+      if(data.type==='quoteRange'&&ranges&&!getSelection().isCollapsed){
+        native=false;
+        select(event);
+      }
       if(data.type==='box'&&noting){
         if(drawing===viewKey())describeBox(data.box);
         else post({type:'moved'});
@@ -210,7 +218,10 @@
       }
       if(data.type==='notes'){
         noting=data.on;
-        style.textContent=noting?'html body *{pointer-events:none!important;-webkit-user-select:none!important;user-select:none!important}'+
+        if(ranges&&!noting)getSelection().removeAllRanges();
+        ranges=noting&&data.ranges;
+        const mode=ranges?'text':'none';
+        style.textContent=noting?'html body *{pointer-events:none!important;-webkit-user-select:'+mode+'!important;user-select:'+mode+'!important}'+
           'html body,html body [data-reader-ink]{pointer-events:auto!important;-webkit-user-select:text!important;user-select:text!important}':'';
         if(document.body)hitTest();
       }
@@ -230,9 +241,22 @@
     }
     for(const event of ['keyup','transitionend','animationend'])addEventListener(event,schedule,true);
     // A native long press may cancel pointerup. Finish only a stationary single touch.
-    let tap;
+    let tap,started,native=false;
+    function offer(){
+      if(!ranges||!native)return;
+      const s=getSelection();
+      if(s.isCollapsed){post({type:'range'});return;}
+      tap=null;
+      const r=s.getRangeAt(0).getBoundingClientRect();
+      post({type:'range',box:[r.left,r.top,r.width,r.height]});
+    }
+    document.addEventListener('selectionchange',offer);
+    addEventListener('scroll',offer,true);
     addEventListener('touchstart',e=>{
       tap=e.isTrusted&&noting&&e.touches.length===1?e.touches[0]:null;
+      started=e.timeStamp;
+      if(ranges&&native&&!getSelection().isCollapsed)tap=null;
+      native=ranges;
     },{capture:true,passive:true});
     addEventListener('touchmove',e=>{
       const t=e.touches[0];
@@ -240,11 +264,14 @@
     },{capture:true,passive:true});
     for(const name of ['scroll','touchcancel'])addEventListener(name,()=>{tap=null},true);
     for(const name of ['contextmenu','selectstart'])addEventListener(name,e=>{
+      if(ranges){tap=null;return;}
       if(tap&&noting)e.preventDefault();
     },true);
     addEventListener('touchend',e=>{
       const t=tap;tap=null;
       if(t&&e.isTrusted&&noting&&t.identifier===e.changedTouches[0].identifier){
+        if(ranges&&e.timeStamp-started>=450)return;
+        native=false;
         if(e.cancelable)e.preventDefault();
         select(e,t);
       }
@@ -280,7 +307,12 @@
           if(range.endOffset>start&&range.endOffset<end)range.setEnd(el,end);
         }
       }
-      const r=area||touch?new DOMRect(point.clientX,point.clientY,1,1):range.getBoundingClientRect();
+      let r=area||touch?new DOMRect(point.clientX,point.clientY,1,1):range.getBoundingClientRect();
+      if(e.type==='message'){
+        // A handle can extend a selection past the edge of a scrolled slide.
+        const x=Math.max(0,r.left),y=Math.max(0,r.top);
+        r=new DOMRect(x,y,Math.min(innerWidth,r.right)-x,Math.min(innerHeight,r.bottom)-y);
+      }
       if(!area&&!visible(el.nodeType===1?el:el.parentElement))return;
       // A double click on the trailing half of a large glyph can select the next word.
       const gap=Math.max(12,Math.min(96,r.height*.6));
