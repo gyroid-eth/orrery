@@ -104,6 +104,24 @@ def click_mail_path(js,label):
 
 
 @pytest.mark.parametrize('cockpit',['disabled'],indirect=True)
+def test_narrow_mail_file_is_in_front_and_closes_back_to_its_link(cockpit):
+    js,wait,client,_,_=cockpit
+    client.call('Emulation.setDeviceMetricsOverride',width=988,height=760,deviceScaleFactor=1,mobile=False)
+    js("""document.dispatchEvent(new CustomEvent('oc:filter-agent',{detail:{agent:'FixturePeer',openMail:true}}));
+      const original=window.fetch;
+      window.fetch=(url,options)=>url==='/telemetry/conversation/path-probe'
+        ?Promise.resolve(Response.json({ok:true,paths:[{shown:'/fixture/report.md',path:'/fixture/report.md'}]}))
+        :url==='/telemetry/conversation/mail-path'
+        ?Promise.resolve(Response.json({ok:true,kind:'text',label:'report.md',text:'# Report'})):original(url,options)""")
+    wait("!!document.querySelector('#mailRail.mail-phone-open')")
+    open_mail_paths(js,wait,{'Report':'/fixture/report.md'})
+    js.press('.mail-md [data-local-path]')
+    wait("!!document.querySelector('.mail-file-panel h1')")
+    js.press('.mail-file-panel .conversation-preview-close')
+    wait("document.querySelector('.mail-file-panel').hidden && document.activeElement.matches('#mailRail.mail-phone-open .mail-md [data-local-path]')")
+
+
+@pytest.mark.parametrize('cockpit',['disabled'],indirect=True)
 def test_mail_links_use_the_central_preview_without_starting_a_reader(cockpit):
     js,wait,client,requests,_=cockpit
     png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+WQ2kAAAAASUVORK5CYII='
