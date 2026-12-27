@@ -5759,30 +5759,7 @@ function writePaneOutput(pane,msg){
     if(pane._outputFlushFrame){cancelAnimationFrame(pane._outputFlushFrame);pane._outputFlushFrame=0;}
     pane._queuedOutput='';
   }
-  const token=msg.snapshot?beginPaneSnapshot(pane):null;
-  pane._outputInFlight=true;
-  try{
-    pane.term.write(msg.data||"",()=>{
-      pane._outputInFlight=false;
-      if(token!==null)endPaneSnapshot(pane,token);
-      else stickFollowHost(pane);
-      relandAfterBufferReset(pane);
-      readerActivity?.observe(pane);
-      if(pane._queuedOutput&&!pane._outputFlushFrame&&!pane._outputFlushTimer){
-        const visible=pane.host&&pane.host.classList&&pane.host.classList.contains('on');
-        const nowCovered=typeof isPaneCoveredByReader==='function'&&isPaneCoveredByReader(pane);
-        if(visible&&!nowCovered&&typeof requestAnimationFrame==='function'){
-          pane._outputFlushFrame=requestAnimationFrame(()=>{pane._outputFlushFrame=0;flushQueuedPaneOutput(pane);});
-        }else{
-          pane._outputFlushTimer=setTimeout(()=>{pane._outputFlushTimer=0;flushQueuedPaneOutput(pane);},200);
-        }
-      }
-    });
-  }catch(_){
-    pane._outputInFlight=false;
-    if(token!==null)endPaneSnapshot(pane,token);
-    console.warn('Terminal output could not be written.');
-  }
+  writePaneOutputImmediate(pane,msg);
 }
 /* A CLI that reflows after a resize clears the buffer and reprints its whole
    transcript. The viewport element shrinks with the buffer, the browser CLAMPS
