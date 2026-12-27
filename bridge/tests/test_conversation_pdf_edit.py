@@ -188,7 +188,7 @@ def test_select_text_comment_above_it_and_send_twice_without_losing_the_page(pdf
     assert before['zoom'] == '125%' and before['pressed'] == 'true' and before['frame']
     add_note(js, wait, '短く書き直す', 1)
     first = notes_in(send(js, wait, 1))
-    assert first == [('PDF text · page 1 · TeX location unverified', '左段の03行目1頁の本文。', '短く書き直す')]
+    assert first == [('PDF text · page 1', '左段の03行目1頁の本文。', '短く書き直す')]
     assert view_state(js) == before
     # Again on the same open page, this time a drawn figure area.
     drag(1, (5200, 650), (9000, 2400))
@@ -248,7 +248,7 @@ def test_numbered_notes_stay_on_the_page_and_open_to_edit_or_remove(pdf_edit):
     wait(f"{NOTES}===1")
     assert js(tags) == [['1', 48, 16]]
     assert notes_in(send(js, wait, 1)) == [
-        ('PDF text · page 1 · TeX location unverified', '左段の03行目1頁の本文。', '直した指示')]
+        ('PDF text · page 1', '左段の03行目1頁の本文。', '直した指示')]
     assert js(tags) == [] and js("document.querySelectorAll('.conversation-pdf-region-highlight').length") == 0
 
 
