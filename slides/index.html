@@ -1,0 +1,439 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ORRERY</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><link rel="icon" href="data:,">
+<style>
+:root{--y:#EDB12F;--k:#14130f;--note:#fff4d3;--c1:#EDB12F;--c2:#7fd1c0;--c3:#f08a6b}
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden;background:var(--y)}
+#s{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;color:var(--k);font:500 32px/1.6 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;user-select:none}
+#night{position:absolute;inset:-1000px;background:var(--k);clip-path:circle(0 at 1560px 1540px);transition:clip-path 1.1s cubic-bezier(.6,0,.2,1)}
+.on1 #night{clip-path:circle(3000px at 1560px 1540px)}
+/* 扉 */
+#plate{position:absolute;left:1120px;top:0;height:1080px;width:760px;display:flex;flex-direction:column;justify-content:center;gap:44px;transition:opacity .4s}
+#plate h1{font-size:108px;font-weight:900;line-height:1.25}#plate p{font-size:40px;font-weight:700;line-height:1.75}.on1 #plate{opacity:0}
+/* 端末だらけ: 返事を待っている1枚が埋もれている */
+#mess{position:absolute;inset:-1000px;background:var(--y);opacity:0;pointer-events:none;transition:opacity .35s,background .5s}.gone #mess{background:var(--k)!important}.p1 #mess{opacity:1;pointer-events:auto}
+#mess>div{position:absolute;left:1000px;top:1000px;width:1920px;height:1080px}
+.tw{position:absolute;width:600px;height:400px;background:#17181b;color:#d9d6cd;border:3px solid #000;border-radius:14px;overflow:hidden;font:500 21px/1.62 Menlo,"Zen Kaku Gothic New",monospace;opacity:0;transform:translateY(36px) scale(.94);transition:transform .4s cubic-bezier(.16,1,.3,1),opacity .2s,filter .4s}
+.tw u{display:block;height:36px;background:#34363b;text-decoration:none;font:500 18px/36px "Hiragino Sans",sans-serif;text-align:center;color:#b9b6ad;position:relative}
+.tw u:before{content:"";position:absolute;left:16px;top:12px;width:12px;height:12px;border-radius:6px;background:#777;box-shadow:20px 0 #777,40px 0 #777}
+.tw pre{font:inherit;padding:14px 20px;white-space:pre-wrap}.p1 .tw{opacity:1;transform:none}
+.p2 .tw{filter:brightness(.42)}.p2 .tw.q{filter:none;z-index:50!important;transform:translate(var(--dx),var(--dy)) scale(1.5);border-color:var(--note)}
+.gone .tw,.gone .tw.q{opacity:0;transition:transform .7s cubic-bezier(.5,0,.8,.4),opacity .3s .4s;transform:translate(var(--gx),var(--gy)) scale(.08)}
+#ask{position:absolute;left:-1000px;right:-1000px;bottom:0;background:var(--k);color:var(--y);font-size:64px;font-weight:900;line-height:1.3;padding:26px 1070px 34px;z-index:60;transform:translateY(110%);transition:transform .5s cubic-bezier(.16,1,.3,1)}.p1 #ask{transform:none}.gone #ask{transform:translateY(110%)}
+/* 舞台 */
+#ring{position:absolute;border-radius:50%;border-style:solid}
+#links{position:absolute;inset:0;opacity:0;transition:opacity .8s .5s}.on1 #links{opacity:.55}
+.ag{position:absolute;left:0;top:0;width:0;height:0}.ag .f{position:absolute;border-radius:50%;overflow:hidden;background:var(--y);border:7px solid var(--k)}
+.ag img{width:100%;height:100%;display:block;mix-blend-mode:multiply}
+.ag .l{position:absolute;left:-170px;width:340px;text-align:center;color:#efe6d4;font-size:26px;line-height:1.35;opacity:0;transition:opacity .5s .7s;text-shadow:0 0 8px var(--k),0 0 8px var(--k),0 0 14px var(--k)}
+.on1 .ag .l{opacity:1}.ag b{display:block;font:800 34px/1.2 Outfit,"Avenir Next",sans-serif}
+.ag .w{position:absolute;border-radius:50%;border:6px solid transparent;opacity:0;transition:opacity .4s}
+.on1 .ag.working .w{opacity:1;border-top-color:var(--note);border-right-color:var(--note);animation:sp 1.6s linear infinite}
+.on1 .ag.waiting .w{opacity:1;border-color:var(--c3);animation:pu 1.2s ease-in-out infinite}
+@keyframes sp{to{transform:rotate(360deg)}}@keyframes pu{50%{transform:scale(1.09);opacity:.35}}
+#me{position:absolute;width:126px;height:126px;border-radius:50%;background:var(--note);color:var(--k);display:grid;place-items:center;font-size:28px;font-weight:900;transform:translate(-50%,-50%) scale(0);transition:transform .6s .7s cubic-bezier(.3,1.5,.5,1)}.on1 #me{transform:translate(-50%,-50%)}
+#bar{position:absolute;left:70px;right:70px;top:48px;display:flex;justify-content:space-between;color:#efe6d4;opacity:0;transition:opacity .5s .8s}.on1 #bar{opacity:1}
+#bar b{font:800 46px/1 Outfit,"Avenir Next",sans-serif;letter-spacing:.06em}#bar b i{color:var(--y);font-style:normal}#cnt{font-size:30px;font-weight:700}
+/* 会話 */
+#talk{position:absolute;left:70px;top:170px;width:800px;color:#efe6d4;transition:opacity .5s,transform .7s}
+.m{opacity:0;transform:translateY(22px);transition:opacity .5s,transform .6s cubic-bezier(.16,1,.3,1);margin-bottom:38px;font-size:36px;line-height:1.55}
+.m b{display:block;font:800 26px/1.5 Outfit,"Zen Kaku Gothic New",sans-serif;color:var(--y)}.m.you{background:#2b281f;border-radius:18px;padding:22px 30px}.m.you b{color:var(--note)}
+.m.mail{border-left:5px solid var(--y);padding-left:26px}.m.show{opacity:1;transform:none}
+.chart #talk{opacity:0;transform:translateX(-60px)}
+/* 付箋 */
+#dim{position:absolute;inset:-1000px;background:#0b0a08;opacity:0;pointer-events:none}
+#note{position:absolute;left:0;top:0;width:1000px;height:600px;margin:-300px 0 0 -500px;background:var(--note);color:var(--k);padding:72px 80px;visibility:hidden}
+#note small{font-size:30px;font-weight:700}#note h2{font-size:84px;font-weight:900;line-height:1.3;margin:10px 0 48px}
+#note .o{display:flex;gap:30px}#note button{flex:1;font:900 46px/1.2 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;color:var(--k);background:none;border:6px solid var(--k);padding:30px 10px;cursor:pointer;transition:background .15s,color .15s}
+#note button:hover,#note button.hit{background:var(--k);color:var(--note)}#note button kbd{font:800 30px Outfit,"Avenir Next",sans-serif;opacity:.6;margin-right:16px}
+.nudge{animation:nu .5s}@keyframes nu{30%{transform:scale(1.03)}}
+/* 手紙 */
+.env{position:absolute;left:-62px;top:-42px;width:124px;height:84px}.env rect,.env path{fill:var(--note);stroke:var(--k);stroke-width:7;stroke-linejoin:round}
+/* 結果 */
+#res{position:absolute;left:70px;top:150px;width:860px;height:760px;color:#efe6d4;opacity:0;transform:translateY(40px);transition:opacity .5s,transform .7s cubic-bezier(.16,1,.3,1);pointer-events:none}
+.chart #res{opacity:1;transform:none}#res h3{font-size:50px;font-weight:900;line-height:1.35}#res p{font-size:30px;color:#c9bfa8}#res svg{width:860px;height:560px;overflow:visible;margin-top:48px}
+#res text{fill:#c9bfa8;font:500 27px "Zen Kaku Gothic New","Hiragino Sans",sans-serif}#res text.n{font-weight:900;font-size:30px}
+.ln{fill:none;stroke-width:9;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:dr 1.3s .25s cubic-bezier(.5,0,.2,1) forwards}@keyframes dr{to{stroke-dashoffset:0}}
+.br{transform-box:fill-box;transform-origin:bottom;transform:scaleY(0);animation:gr .7s cubic-bezier(.16,1,.3,1) forwards}@keyframes gr{to{transform:none}}
+#end{position:absolute;left:70px;bottom:56px;color:var(--y);font-size:40px;font-weight:900;opacity:0;transform:translateY(20px);transition:.6s}.on5 #end{opacity:1;transform:none}
+/* 本物の画面: 輪の中心から開く */
+#real{position:absolute;inset:-1000px;background:#07080b;color:#efe6d4;clip-path:circle(0 at 2415px 1545px);transition:clip-path .8s cubic-bezier(.6,0,.2,1);pointer-events:none}
+.real #real{clip-path:circle(3200px at 2415px 1545px);pointer-events:auto}
+#real>div{position:absolute;left:1000px;top:1000px;width:1920px;height:1080px}
+#real .c{position:absolute;left:60px;right:60px;top:22px;height:84px;display:flex;align-items:center;gap:30px;white-space:nowrap}
+#real .c small{font-size:26px;font-weight:700;color:var(--k);background:var(--y);padding:4px 18px}
+#real h3{font-size:46px;font-weight:900}#real p{font-size:28px;color:#cfc5ae}
+#real .box{position:absolute;overflow:hidden;border-radius:16px;box-shadow:0 0 0 2px #4a4537;visibility:hidden}
+#real .box.see{visibility:visible}#bC{left:120px;top:120px;width:1680px;height:945px}
+#bD{left:440px;top:120px;width:532px;height:945px}
+#bP{left:1040px;top:120px;width:437px;height:945px}
+#bH{left:170px;top:120px;width:1580px;height:916px}#bH img{width:100%;display:block}
+/* 話す人の控え（N） */
+#cue{position:absolute;left:0;right:0;bottom:0;background:#000d;color:#fff;font-size:26px;padding:14px 70px;display:none}.cue #cue{display:block}
+.still *{animation-duration:.001s!important;animation-delay:0s!important;transition:none!important}
+@font-face{font-family:"Zen Kaku Gothic New";font-weight:900;src:url(900.woff2)}
+@font-face{font-family:"Zen Kaku Gothic New";font-weight:500;src:url(500.woff2)}
+@font-face{font-family:"Outfit";font-weight:800;src:url(800.woff2)}
+#orbit{position:absolute;inset:0}
+body{font-family:"Zen Kaku Gothic New",sans-serif;overscroll-behavior:none}
+#hint,nav button,dialog button{color:#fff4d3;background:#191815eb;border:1px solid #fffa;border-radius:32px}
+#hint{position:fixed;bottom:8%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:min(3.7vw,18px);padding:9px 18px;animation:fade 4s forwards;pointer-events:none}
+@keyframes fade{80%{opacity:1}to{opacity:0;visibility:hidden}}
+nav button,dialog button{position:fixed;top:50%;margin-top:-22px;width:44px;height:44px;cursor:pointer;font:30px/1 sans-serif}
+#prev{left:1%}#forward{right:1%}
+body[data-scene="0"] #prev:not(:hover){opacity:.65}
+body:has(.on5.real #bH.see) #forward{font-size:0}
+body:has(.on5.real #bH.see) #forward:after{content:'↻';font-size:24px}
+dialog{margin:auto;width:100%;height:100%;max-width:none;max-height:none;background:#07080b;border:none;padding:0;overflow:auto}
+dialog img{width:max(1300px,135vw);display:block;cursor:zoom-out}
+dialog button{right:12px;top:40px}
+#bC,#bH{cursor:zoom-in}
+.box img{width:100%;display:block}
+.box button{position:absolute;cursor:pointer;border:0;background:transparent;border-radius:8px}
+.box button:hover,.box button:focus-visible{background:#edb12f33;outline:2px solid var(--y)}
+#bD button{left:10%;width:80%;height:5.5%;top:36.6%}
+#bD button+button{top:42.1%}
+#bP button{left:8%;width:84%;height:5.7%;top:71.45%}
+#bP button+button{top:77.15%}
+#real small:after{content:" · 見本";font-size:80%}
+@media(max-aspect-ratio: 4/5){
+ #s{width:100%;height:100%;transform:none!important}
+ nav button{top:auto;bottom:max(8px,env(safe-area-inset-bottom))}
+ #prev{left:5%}#forward{right:5%}
+ #hint{bottom:10%}
+ #orbit,#wins,#note{transform-origin:0 0}
+ #orbit{width:1920px;height:1080px;left:calc(50% - 560px * var(--k0));top:calc(25% - 540px * var(--k0));transform:scale(var(--k0))}
+ .on1 #orbit{left:calc(50% - 1415px * var(--k1));top:calc(27% - 565px * var(--k1));transform:scale(var(--k1))}
+ .ag .l{font-size:32px}.ag b{font-size:38px}
+ #plate{left:0;top:49%;width:100%;text-align:center;height:35%;gap:2vh}
+ #plate h1{font-size:min(12vw,6vh)}#plate p{font-size:min(6vw,3vh)}
+ #bar{left:5%;right:5%;top:1.5%}#bar b{font-size:20px}#cnt{font-size:14px}
+ #talk,#res{left:6%;top:50%;width:88%;height:auto}
+ .m{font-size:min(4.45vw,2.16vh);margin-bottom:1.2vh;line-height:1.4}
+ .m b{font-size:min(3.8vw,1.85vh)}.m.you{padding:1vh 3vw}.m.mail{padding-left:3vw;border-width:3px}
+ #res h3{font-size:min(5.2vw,2.65vh)}#res p{font-size:min(3.7vw,1.9vh)}
+ #res svg{width:100%;height:min(53vw,25vh);margin-top:1.6vh}
+ #res text{font-size:32px}#end{top:85%;left:4%;width:92%;font-size:min(4vw,2vh);text-align:center}
+ #note{transform-origin:center;left:50%;top:47%;scale:var(--k0)}
+ #note small{font-size:42px}#note button{font-size:54px}
+ #wins{transform:scale(var(--k0));left:calc(50% + 1000px - 960px * var(--k0))!important;top:calc(1000px + 40% - 250px)!important}
+ #ask{bottom:-240px;left:440px;width:1040px;padding:32px;text-align:center;transform:translateY(500%)}
+ .tw{font-size:30px}.tw u{font-size:28px}
+ #real>div{width:100vw;height:100dvh}
+ #real .c{left:5%;right:5%;top:2%;height:auto;display:block;white-space:normal;line-height:1.3;font-size:16px}
+ #real .c small{font-size:13px;padding:2px 8px}
+ #real h3{font-size:min(5.5vw,3vh);margin:1.2vh 0 .6vh}
+ #real p{font-size:min(4vw,2vh)}
+ #real .box{border-radius:8px;left:3%;width:94%;height:auto;top:19%}
+ #real #bD,#real #bP{width:min(94vw,43vh);left:50%;transform:translateX(-50%);height:36vh}
+ #real #bP{top:56%}
+ #bP img{transform:translateY(-45%)}
+ #bP button{top:calc(min(94vw,43vh) * .572);height:min(11.6vw,5.3vh)}
+ #bP button+button{top:calc(min(94vw,43vh) * .695)}
+ #bD button{top:min(61vw,28vh);height:min(9vw,4.2vh)}
+ #bD button+button{top:min(70vw,32.2vh)}
+ .detail{height:42vh;margin-top:2vh;background-size:auto 100%;background-position:right center;background-repeat:no-repeat;border-top:2px solid var(--y)}
+ .on2 .detail{background-position:46% center}
+ #bH .detail{background-position:96% center}
+ #cue{font-size:14px;padding:12px 56px}
+}
+@media(prefers-reduced-motion:reduce){#s *{animation-duration:.01s!important;transition:none!important}}
+html,body{overflow:clip}
+#s{position:fixed}
+body:has(.p1) #hint,body:has(.on1) #hint{display:none}
+@media(max-aspect-ratio:4/5){
+ #mess #wins{left:calc(50% - 960px * var(--k0))!important;top:calc(1000px + 43dvh - 540px * var(--k0))!important}
+ #ask{bottom:-320px;font-size:53px;text-wrap:balance}
+ #bC .detail{background-size:auto 143%;background-position:right top}
+ .on2 #bC .detail{background-size:240% auto;background-position:34% 69%}
+}
+#s:not(.on1) :is(.ag b,#bar b,.m b,#note kbd){font-family:sans-serif}
+.box.active{background:#101114}
+.box.active iframe{position:absolute;left:0;top:0;transform-origin:0 0;border:0;pointer-events:none}
+.box.active>img,.active .detail,.active:not(.ready)>button{display:none}
+.box.active>button{z-index:2}
+#bC iframe{width:1344px;height:756px;transform:scale(1.25)}
+#bC.magnified iframe{transform:scale(2);transform-origin:var(--fx) var(--fy)}
+#bC.magnified{cursor:zoom-out}
+#bD iframe{width:450px;height:800px;transform:scale(1.182)}
+#bP iframe{width:390px;height:844px;transform:scale(1.12)}
+@media(max-aspect-ratio:4/5){
+ #real #bC.active{height:70dvh}
+ #bC.active iframe{height:720px;transform-origin:0 0;transform:scale(var(--cs)) translate(var(--cx),var(--cy));transition:transform .55s}
+ #bC[data-part=type]{--cx:-471px;--cy:-58px}
+ #bC[data-part=team]{--cx:-914px;--cy:-15px}
+ #bC[data-part=mail]{--cx:-914px;--cy:-85px}
+ #bC[data-part=table]{--cx:-471px;--cy:-58px}
+ #bC.magnified:is([data-part=team],[data-part=mail]){--cx:-471px;--cy:-58px}
+ #bC.magnified:is([data-part=type],[data-part=table]){--cx:-914px;--cy:-30px}
+ #bD iframe{transform:scale(var(--ds))}
+ #bP iframe{transform:scale(var(--ps)) translateY(-45%)}
+}
+@media(prefers-reduced-motion:reduce){#s *,#s{transition:none!important;animation-iteration-count:1!important;animation-delay:0s!important}}
+</style></head><body><div id="s">
+<div id="night"></div>
+<div id="plate"><h1>判断が必要な<br>ときは付箋で</h1><p>AIが進める。<br>決めるのは、人。</p></div>
+<div id="orbit"><svg id="links" viewBox="0 0 1920 1080"></svg><div id="ring"></div><div id="me">あなた</div>
+<div id="ags"></div></div><div id="bar"><b><i>O</i>RRERY</b><span id="cnt"></span></div>
+<div id="talk">
+<div class="m you" data-at="1"><b>あなた</b>3つの試料の測定を比べて、図にして。</div>
+<div class="m" data-at="1"><b>Curie・Claude Code</b>測定データを比べます。<br>図はGalileoに頼みます。</div>
+<div class="m mail" data-at="2"><b>Curie → Galileo</b>比べ方が決まったら、表を渡します。</div>
+<div class="m" data-at="2"><b>Galileo・Codex</b>先に図の枠を作っておきます。</div></div>
+<div id="res"><h3></h3><p></p><svg viewBox="0 0 860 560"></svg></div>
+<div id="end">決めたのは、あなた。手を動かしたのは、AI。</div>
+<div id="dim"></div><div id="fly"></div>
+<div id="note"><small>Curieからの質問</small><h2>どの条件で<br>比較しますか？</h2><div class="o"><button data-c="a"><kbd>A</kbd>同じ温度で</button><button data-c="b"><kbd>B</kbd>同じ時間で</button></div></div>
+<div id="real"><div><div class="c"><small>本物の画面</small><h3></h3><p></p></div>
+<div class="box" id="bC"><img alt="依頼と分担"><div class="detail"></div></div><div class="box" id="bD"><img alt="付箋" data-img="E"><button data-c="a" aria-label="付箋 同じ温度で"></button><button data-c="b" aria-label="付箋 同じ時間で"></button></div><div class="box" id="bP"><img alt="スマホ" data-img="Q"><button data-c="a" aria-label="スマホ 同じ温度で"></button><button data-c="b" aria-label="スマホ 同じ時間で"></button></div><div class="box" id="bH"><img data-img="readme-hero" alt="ORRERY"><div class="detail"></div></div></div></div>
+<div id="mess"><div id="wins"></div></div>
+<div id="cue"></div></div>
+<div id="hint">← → キー・タップ・スワイプで進む／戻る</div>
+<nav><button id="prev" aria-label="戻る">‹</button><button id="forward" aria-label="次へ">›</button></nav>
+<dialog aria-label="拡大表示"><img alt="画面の詳細"><button aria-label="閉じる">×</button></dialog>
+<script>
+const $=q=>document.querySelector(q),S=$('#s'),still=location.search.includes('still')||matchMedia('(prefers-reduced-motion:reduce)').matches;if(still)S.classList.add('still');
+/* 話す人の控え: 場面ごとの一言と次のキー */
+const CUES=['「任せたいけど、勝手に決められるのは困りますよね」　→ 次へ','「頼むのは1か所。分担はAI同士で決めます」　→ 次へ','「結果の受け渡しも、人が写さなくていい」　→ 次へ','（紙を置いて）「どちらで比べますか？　選んでください」　A / B、またはクリック','「選んだ方で、もう図ができました。もう一方だと…」　C 入れ替え　→ 次へ','「決めたのは1回だけです」　C 入れ替え　← 戻る　0 最初から'];
+const AG=[{n:'Curie',h:'Claude Code',a:-125,s0:270},{n:'Galileo',h:'Codex',a:35,s0:300},{n:'Darwin',h:'別のパソコン',a:140,s0:230}];
+AG.forEach(g=>{g.b=g.a;const e=document.createElement('div');e.className='ag';e.innerHTML=`<div class="w"></div><div class="f"><img src="p/${g.n}.webp" alt=""></div><div class="l"><b>${g.n}</b>${g.h}<br><span></span></div>`;$('#ags').append(e);g.e=e;g.f=e.querySelector('.f');g.w=e.querySelector('.w');g.l=e.querySelector('.l');g.t=e.querySelector('span')});
+const P0={x:560,y:540,r:425,w:86,z:1,d:0},P1={x:1415,y:545,r:312,w:3,z:.62,d:1};
+/* 場面の絵の後に出す、本物の画面。製品と同じ画面が見本のデータで動いている（本物の AI・会話にはつながらない） */
+const REAL={1:[{h:'文で頼むと、仲間が増える',p:'Claude Code が Codex・Gemini・ローカルのAIへ分ける',b:['bC'],q:'「1か所に頼むだけ。右の図に仲間が増えます」（拡大できます）　→ 次へ'}],
+2:[{h:'結果は、AI同士の手紙で届く',p:'右に手紙が届き、真ん中にまとめが出る',b:['bC'],q:'「人は写していません。まとめまで出ました」（拡大できます）　→ 次へ'}],
+5:[{h:'質問は、机の上とスマホに届く',p:'どちらも押せます',b:['bD','bP'],q:'「さっきの付箋の本物です。押してみてください」　→ 次へ'},
+{h:'これがORRERY',p:'github.com/gyroid-eth/orrery',b:['bH'],q:'質問に答える。1・2・3 で場面へ戻れる　0 最初から'}]};
+const zoom=$('dialog'),cache=new Map();
+let swap,answered=false;
+function asset(n){
+ if(!cache.has(n)){const im=new Image();im.src=n+'.webp';cache.set(n,im)}
+ return cache.get(n)
+}
+function oldWarm(){
+ if(step===1){asset('c0');asset('c1')}
+ if(step===2){asset('r0');asset('r1')}
+ if(step>=4){asset('E');asset('Q')}
+}
+function closeZoom(){if(zoom.open)zoom.close()}
+function fallback(id){
+ const box=$('#'+id);
+ if(id==='bD'){
+  asset('readme-hero');
+  for(const el of document.querySelectorAll('[data-img]:not(#bH img)'))el.src=asset(el.dataset.img).src;
+  return
+ }
+ const tag=step===1?'c':'r',img=box.querySelector('img');
+ function draw(n){
+  img.src=asset(n).src;
+  box.querySelector('.detail').style.backgroundImage='url("'+img.src+'")'
+ }
+ if(id==='bH')draw('readme-hero');
+ else{
+  img.alt=step===1?'依頼と分担':'届いた手紙と集計表';
+  draw(tag+'0');
+  swap=setTimeout(()=>draw(tag+'1'),still?0:1550)
+ }
+}
+
+const packs={},unpacked={},reduced=matchMedia('(prefers-reduced-motion:reduce)');
+window.demoData=n=>unpacked[n];
+function preload(n){
+ if(!window.DecompressionStream||location.protocol==='file:')return Promise.resolve(null);
+ return packs[n]??=fetch(n+'.bin').then(r=>new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json()).then(data=>unpacked[n]=data).catch(()=>null)
+}
+let run=0;
+const pause=n=>new Promise(r=>setTimeout(r,n));
+function resetLive(){
+ run++;
+ for(const el of document.querySelectorAll('.active')){
+  el.querySelector('iframe')?.remove();el.classList.remove('active','ready','magnified')
+ }
+}
+function warm(){
+ if(reduced.matches||!window.DecompressionStream)return;
+ if(step===1||step===2)preload('cock');
+ if(step===4||step===5){preload('desk');preload('mobile')}
+}
+function displayScreen(id){
+ if(id==='bH')return fallback(id);
+ if(reduced.matches)return stillShot(id);
+ const box=$('#'+id),ticket=run,scene=step;
+ const check=()=>{if(run!==ticket)throw Error('cancelled')};
+ const wait=async fn=>{for(let i=0;i<135;i++){check();if(fn())return;await pause(60)}throw Error('timeout '+fn)};
+ async function mount(slot,name){
+  if(!await Promise.race([preload(name),pause(12000).then(()=>null)]))throw Error('bundle');
+  check();const f=document.createElement('iframe');
+  f.name=name;f.tabIndex=-1;f.title='ORRERY';
+  f.allow="microphone 'none'; camera 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'";
+  f.src='frame.html?demo=1&peer_preview=1'+(scene===2?'&report':'');
+  slot.classList.add('active');slot.append(f);
+  return f.contentWindow
+ }
+ async function cockpit(){
+  box.dataset.part=scene===1?'type':'mail';
+  const w=await mount(box,'cock'),q=s=>w.document.querySelector(s);
+  await wait(()=>w.demo&&q('#roster [data-agent=AmberCurie]'));
+  q('.grid').style.setProperty('--mail-width','440px');
+  const narrow=matchMedia('(max-aspect-ratio:4/5)');
+  function adjust(){q('.grid')?.style.setProperty('--roster-width',narrow.matches?'464px':'272px')}
+  adjust();w.addEventListener('resize',adjust);
+  q('#roster [data-agent=AmberCurie]').click();
+  await wait(()=>q('.conversation-expand:not([hidden])'));
+  q('.conversation-expand:not([hidden])').click();
+  await pause(580);check();
+  if(scene===2){
+   for(let i=1;i<=4;i++){
+    await pause(1050);check();w.demo.count=i;
+    await Promise.all([w.pollMail(),w.pollAgents()])
+   }
+   await w.refreshPitch();check();await wait(()=>w.document.body.innerText.includes('あとは、比べ方だけ決めてください'));
+   box.dataset.part='table';return
+  }
+  for(const ch of '3つの試料の測定を比べて、図にして。'){
+   check();const el=q('#promptInput');el.focus({preventScroll:true});w.document.execCommand('insertText',false,ch);await pause(75)
+  }
+  await pause(450);check();q('#promptSend').click();focus();
+  await wait(()=>w.demo.sent);
+  for(let i=2;i<=5;i++){
+   await pause(900);check();box.dataset.part='team';w.demo.size=i;w.demo.roster();
+   await Promise.all([w.pollAgents(),w.pollGraph(),w.pollPeerSnapshot()])
+  }
+ }
+ async function desktop(){
+  const w=await mount(box,'desk');
+  await wait(()=>w.stickers?.());
+  const s=w.stickers();
+  w.setUp({lang:'ja',app:'論文の下書き',title:'試料の比較',line:'3つの試料を',captions:[['別のアプリで作業中','ORRERY の画面を見ていなくても'],['判断が要る時に、届く','入力を止めずに、前面に出ます'],['1 回押すだけで返せる','返事はエージェントに届きます']]});
+  w.showStickers(false);
+  const line='3つの試料を、同じ条件で比べる。';
+  for(let i=6;i<=line.length;i++){
+   check();w.document.querySelector('#line').textContent=line.slice(0,i);
+   if(i===11){
+    w.caption(1);w.showStickers(true);
+    s.render({oneList:true,items:[{id:'1:0',replyReady:true,agent:'AmberCurie',provider:'anthropic',text:'どの条件で比較しますか？',color:'gold',detail:'図の枠はできています。 Pick one: 同じ温度で | 同じ時間で'}],selected:'1:0'})
+   }
+   await pause(105)
+  }
+  await wait(()=>w.frames[0].document.querySelectorAll('.sticker-choice').length===2);
+  box.classList.add('ready')
+ }
+ async function mobile(){
+  const slot=$('#bP'),w=await mount(slot,'mobile'),q=s=>w.document.querySelector(s);
+  await wait(()=>q('[aria-label="Open stickers"]'));
+  await pause(600);check();q('[aria-label="Open stickers"]').click();
+  await wait(()=>w.document.querySelectorAll('.sticker-choice').length===2);
+  slot.classList.add('ready')
+ }
+ const task=id==='bC'?cockpit():Promise.all([desktop(),mobile()]);
+ task.catch(e=>{if(ticket===run){console.warn(String(e));resetLive();fallback(id)}})
+}
+function stillShot(id){
+ if(id==='bD')return fallback(id);
+ const n=step===1?'c1':'r1',im=asset(n);
+ $('#bC img').src=im.src;
+ $('#bC .detail').style.backgroundImage='url("'+im.src+'")'
+}
+
+
+let ri=-1;function showReal(i){const L=REAL[step];resetLive();closeZoom();clearTimeout(swap);ri=L&&i>=0&&i<L.length?i:-1;S.classList.toggle('real',ri>=0);if(ri<0){warm();focus();$('#cue').textContent=CUES[step];history.replaceState(0,'',location.search+'#'+step+(step>3?choice:''));return}const v=L[ri];$('#real h3').textContent=v.h;$('#real p').textContent=v.p;document.querySelectorAll('#real .box').forEach(b=>b.classList.toggle('see',v.b.includes(b.id)));displayScreen(v.b[0]);$('#cue').textContent=v.q;history.replaceState(0,'',location.search+'#'+step+(step>3?choice:'')+'r'+ri)}
+/* 端末だらけの場面。[左,上,題,中身]。q が待っている1枚 */
+const TW=[[40,30,'claude','● 文献を探しています…\n  12件を読みました\n● 13件目を開きます'],[660,-30,'codex','$ python plot.py\n図の枠を書き出しました\n  figure_draft.png'],[1290,20,'gemini','✦ 報告の章立てを作成中\n  1. 目的\n  2. 方法'],
+[390,250,'claude','比べ方が2つあります。\nどの条件で比較しますか？\n\n❯ 1. 同じ温度で\n  2. 同じ時間で',1],[-60,330,'ssh 研究室のPC','計算 38% ██████░░░░░░\n残り 1時間12分'],[1000,240,'codex','● テストを実行しています\n  24 / 40\n  失敗はありません'],
+[1420,330,'claude','● 表を整えています…\n  列の名前をそろえました'],[170,500,'gemini','✦ 終わりました。\n  次の指示をどうぞ。'],[740,470,'codex','● 参考文献の書式を確認\n  31 / 58'],[1240,560,'local LLM','要約を書いています…\n  3つ目の節です'],[560,160,'claude','● コードを読んでいます\n  src/fit.py\n  src/data.py'],[1010,60,'shell','$ ls results/\nsample1  sample2  sample3\n$ ▏']];
+TW.forEach((w,i)=>{const e=document.createElement('div');e.className='tw'+(w[4]?' q':'');e.style.cssText=`left:${w[0]}px;top:${w[1]*1.22}px;z-index:${i};transition-delay:${i*70}ms;--dx:${960-w[0]-300}px;--dy:${430-w[1]*1.22-200}px;--gx:${1415-w[0]-300}px;--gy:${545-w[1]*1.22-200}px`;const u=document.createElement('u'),p=document.createElement('pre');u.textContent=w[2];p.textContent=w[3];e.append(u,p);$('#wins').append(e)});
+$('#wins').insertAdjacentHTML('beforeend','<div id="ask"></div>');
+const PCUE=['','「いま、どれがあなたの返事を待っているか分かりますか？」（少し待つ。指してもらう）　→ 答え','「40分前から止まっていました。気づかないと、ずっとこのままです」　→ ORRERY なら'];
+let pain=0;function mess(n){const out=n===3;pain=out?0:n;S.classList.toggle('p1',n>0);S.classList.toggle('p2',n>=2);S.classList.toggle('gone',out);
+ document.querySelectorAll('.tw').forEach((e,i)=>e.style.transitionDelay=n===1?i*70+'ms':'0ms');if(n&&n<3)$('#ask').textContent=n===1?'あなたの返事を待っているのは、どれ？':'これが40分前から、あなたを待っていました';
+ clearTimeout(mess.delay);if(out)mess.delay=setTimeout(()=>S.classList.remove('p1','p2','gone'),still?0:650);if(n&&n<3){$('#cue').textContent=PCUE[n];history.replaceState(0,'',location.search+'#0p'+n)}}
+let step=0,choice='a',timers=[],cur={...P0},note=0,last=0,hold=0,was=0;
+const later=(f,ms)=>still?f():timers.push(setTimeout(f,ms));
+const pos=g=>({x:cur.x+cur.r*Math.cos(g.a*Math.PI/180),y:cur.y+cur.r*Math.sin(g.a*Math.PI/180)});
+const state=(i,c,t)=>{AG[i].e.className='ag '+c;AG[i].t.textContent=t;const w=AG.filter(g=>g.e.classList.contains('waiting')).length,k=AG.filter(g=>g.e.classList.contains('working')).length;$('#cnt').textContent=w?`作業中 ${k}　返事待ち ${w}`:`作業中 ${k}`};
+function fly(i,j){if(still)return;const e=document.createElement('div');e.style.cssText='position:absolute;left:0;top:0';e.innerHTML='<svg class="env" viewBox="-66 -46 132 92"><rect x="-62" y="-42" width="124" height="84" rx="6"/><path d="M-62 -38 L0 14 L62 -38"/></svg>';$('#fly').append(e);const t0=performance.now();
+ (function f(t){const u=Math.min(1,(t-t0)/1300),v=u<.5?2*u*u:1-2*(1-u)*(1-u),p=pos(AG[i]),q=pos(AG[j]),k=Math.sin(Math.PI*u);e.style.transform=`translate(${p.x+(q.x-p.x)*v}px,${p.y+(q.y-p.y)*v-150*k}px) scale(${.45+.75*k}) rotate(${-8+16*v}deg)`;u<1?requestAnimationFrame(f):e.remove()})(t0)}
+/* 架空の測定: 反応の進み(%) = 上限 × (1 - exp(-速さ × 時間)) */
+const M=[['試料1',88,.030,1.5],['試料2',66,.062,1.15],['試料3',97,.013,2.3]],val=(m,T,t)=>m[1]*(1-Math.exp(-m[2]*Math.pow(m[3],(T-25)/10)*t)),COL=['var(--c1)','var(--c2)','var(--c3)'];
+function chart(){const x0=90,y0=480,H=430,Y=v=>y0-v/100*H;let g='';for(const v of[0,50,100])g+=`<line x1="${x0}" x2="760" y1="${Y(v)}" y2="${Y(v)}" stroke="#4a4537" stroke-width="2"/><text x="${x0-16}" y="${Y(v)+9}" text-anchor="end">${v}</text>`;g+=`<text x="0" y="8">反応の進み（%）</text>`;
+ if(choice==='a'){const X=t=>x0+t/60*600;for(const t of[0,20,40,60])g+=`<text x="${X(t)}" y="${y0+42}" text-anchor="middle">${t}分</text>`;
+  M.forEach((m,k)=>{let d='';for(let t=0;t<=60;t+=2)d+=(t?'L':'M')+X(t)+' '+Y(val(m,25,t));g+=`<path class="ln" pathLength="1" d="${d}" stroke="${COL[k]}"/><text class="n" x="${X(60)+18}" y="${Y(val(m,25,60))+10}" style="fill:${COL[k]}">${m[0]}</text>`})
+ }else{[25,35,45].forEach((T,i)=>{const cx=x0+120+i*225;g+=`<text x="${cx}" y="${y0+42}" text-anchor="middle">${T}℃</text>`;M.forEach((m,k)=>{const v=val(m,T,30),x=cx-90+k*62;g+=`<rect class="br" style="animation-delay:${.2+i*.15+k*.06}s" x="${x}" y="${Y(v)}" width="54" height="${y0-Y(v)}" fill="${COL[k]}"/>`;if(i===2)g+=`<text class="n" x="${x+27}" y="${Y(v)-14}" text-anchor="middle" style="fill:${COL[k]}">${k+1}</text>`})});g+=`<text x="${x0}" y="${y0+88}">1・2・3 は試料の番号</text>`}
+ $('#res h3').innerHTML=choice==='a'?'25℃では、試料2の出だしが速い':'45℃では、試料3が試料2を抜く';$('#res p').textContent=(choice==='a'?'同じ温度で比べた図':'同じ時間（30分）で比べた図')+'　※架空のデータ';$('#res svg').innerHTML=g}
+function go(n,fwd=true){if(pain)mess(n===1?3:0);timers.forEach(clearTimeout);timers=[];step=Math.max(0,Math.min(5,n));showReal(-1);
+ for(let i=1;i<=5;i++)S.classList.toggle('on'+i,step>=i);S.classList.toggle('chart',step===5);$('#cue').textContent=CUES[step];
+ let d=0;document.querySelectorAll('.m').forEach(e=>{const at=+e.dataset.at;if(step<at)e.classList.remove('show');else if(step===at&&!e.classList.contains('show')){later(()=>e.classList.add('show'),(at===1?1000:300)+d);d+=900}else e.classList.add('show')});
+ state(0,'working','測定データの比較');state(1,'working','グラフのコード');state(2,'working','文献の確認');
+ document.querySelectorAll('#note button').forEach(b=>b.classList.remove('hit'));
+ document.body.dataset.scene=step;if(step===2&&fwd)later(()=>fly(0,1),200);if(step===3)state(0,'waiting','返事を待っています');
+ if(step===4){chart();later(()=>fly(0,1),900);later(()=>{S.classList.add('chart');state(0,'','表を渡しました');state(1,'','図ができました')},2300);if(!fwd)S.classList.add('chart')}
+ if(step===5){if(!$('#res svg').innerHTML)chart();state(0,'','表を渡しました');state(1,'','図ができました')}
+ history.replaceState(0,'',location.search+'#'+step+(step>3?choice:''))}
+function pick(c){choice=c;const b=$(`#note button[data-c=${c}]`);b.classList.add('hit');still?go(4):later(()=>go(4),380)}
+function next(){if(step===0&&pain<2)mess(pain+1);else if(step===3){const o=$('#note .o');o.classList.remove('nudge');void o.offsetWidth;o.classList.add('nudge')}else if(REAL[step]&&ri<REAL[step].length-1)showReal(ri+1);else if(step<5)go(step+1)}
+function back(){if(step===0){if(pain>1)mess(1);else if(pain)go(0)}else if(step===1&&ri<0){go(0,false);mess(2)}else if(ri>=0)showReal(ri-1);else if(step===4)go(3,false);else{go(step-1,false);if(REAL[step])showReal(REAL[step].length-1)}}
+function frame(t){const dt=Math.min(.05,(t-last)/1000||0);last=t;if(step&&!was)hold=t+430;was=step;if(ri>=0){requestAnimationFrame(frame);return}const T=step&&(still||t>hold)?P1:P0,k=still?1:1-Math.exp(-dt*4.2);for(const q in cur)cur[q]+=(T[q]-cur[q])*k;const nt=step===3?1:0;note+=(nt-note)*(still?1:1-Math.exp(-dt*6));
+ const R=$('#ring').style,o=cur.r+cur.w/2;R.left=cur.x-o+'px';R.top=cur.y-o+'px';R.width=R.height=2*o+'px';R.borderWidth=cur.w+'px';R.borderColor=cur.d>.02?'#EDB12F':'#14130f';
+ $('#me').style.left=cur.x+'px';$('#me').style.top=cur.y+'px';let L='';
+ AG.forEach((g,i)=>{if(!still)g.a=g.b+7*Math.sin(t/2600+i*2.1);const p=pos(g),s=g.s0+(156-g.s0)*cur.d;g.e.style.transform=`translate(${p.x}px,${p.y}px)`;g.f.style.cssText=`width:${s}px;height:${s}px;left:${-s/2}px;top:${-s/2}px`;const w=s+22;g.w.style.width=g.w.style.height=w+'px';g.w.style.left=g.w.style.top=-w/2+'px';g.l.style.top=s/2+8+'px';L+=`<line x1="${cur.x}" y1="${cur.y}" x2="${p.x}" y2="${p.y}" stroke="#EDB12F" stroke-width="2"/>`});$('#links').innerHTML=L;
+ const p=pos(AG[0]),N=$('#note').style;N.visibility=note>.01?'visible':'hidden';N.transform=matchMedia('(max-aspect-ratio:4/5)').matches?`scale(${note}) rotate(-3deg)`:`translate(${p.x+(960-p.x)*note}px,${p.y+(540-p.y)*note}px) scale(${note}) rotate(${-3-14*(1-note)}deg)`;$('#dim').style.opacity=note*.72;
+ requestAnimationFrame(frame)}
+const fit=()=>{
+ const h=innerHeight,w=innerWidth,card=Math.min(.94*w,.43*h);
+ S.style.setProperty('--cs',Math.min(w*.94/420,h*.70/660));
+ S.style.setProperty('--ds',card/450);S.style.setProperty('--ps',card/390);S.style.setProperty("--k0",Math.min(innerWidth/1200,innerHeight/2300));S.style.setProperty("--k1",Math.min(innerWidth/1100,innerHeight/2320));const k=Math.min(innerWidth/1920,innerHeight/1080);S.style.transform=`translate(${(innerWidth-1920*k)/2}px,${(innerHeight-1080*k)/2}px) scale(${k})`};onresize=fit;fit();
+function key(e){if(e.metaKey||e.ctrlKey||e.repeat)return;const k=e.key.toLowerCase();if(['arrowright',' ','pagedown'].includes(k)){e.preventDefault();next()}else if(['arrowleft','pageup'].includes(k))back();else if((k==='a'||k==='b')&&step===3)pick(k);else if(k==='c'&&step>3&&ri<0){choice=choice==='a'?'b':'a';chart();history.replaceState(0,'',location.search+'#'+step+choice)}else if(k==='r'){if(REAL[step])showReal(ri<0?0:-1)}else if(k==='n')S.classList.toggle('cue');else if(k==='f')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();else if(/^[0-3]$/.test(k)){go(+k)}}
+function advance(){
+ if(zoom.open)return closeZoom();
+ if(step===5&&ri===1){answered=false;go(0);return}
+ if(step===5&&ri<0&&answered){answered=false;showReal(1);return}
+ next()
+}
+function previous(){if(zoom.open)return closeZoom();answered=false;back()}
+onkeydown=e=>{
+ if(e.altKey||e.metaKey||e.ctrlKey||e.repeat)return;
+ if(e.key==='Enter'&&e.target.closest('button'))return;
+ if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();advance()}
+ else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();previous()}
+ else if(!zoom.open)key(e)
+};
+let touch,block=0;
+addEventListener('touchstart',e=>{touch=e.touches.length===1&&!zoom.open?e.touches[0]:null},{passive:true});
+addEventListener('touchend',e=>{
+ if(!touch)return;
+ const dx=e.changedTouches[0].clientX-touch.clientX,dy=e.changedTouches[0].clientY-touch.clientY;
+ if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.3){
+  block=Date.now()+350;dx<0?advance():previous()
+ }
+ touch=null
+},{passive:true});
+onclick=e=>{
+ if(Date.now()<block)return;
+ if(zoom.open)return closeZoom();
+ const btn=e.target.closest('button');
+ if(btn){
+  if(btn.id==='prev')return previous();
+  if(btn.id==='forward')return advance();
+  if(step===3)return pick(btn.dataset.c);
+  if(step===5&&ri===0){
+   choice=btn.dataset.c;answered=true;go(5);chart();
+   history.replaceState(0,'',location.search+'#5'+choice);
+  }
+  return
+ }
+ const box=e.target.closest('#bC,#bH');
+ if(box?.classList.contains('active')){
+  const r=box.getBoundingClientRect();
+  box.style.setProperty('--fx',(e.clientX-r.left)/r.width*75+'%');
+  box.style.setProperty('--fy',(e.clientY-r.top)/r.height*75+'%');
+  box.classList.toggle('magnified');return
+ }
+ if(ri>=0&&box){
+  const img=zoom.querySelector('img');img.src=box.querySelector('img').src;
+  zoom.showModal();zoom.scrollLeft=(zoom.scrollWidth-zoom.clientWidth)/2;
+  return
+ }
+ if(e.target.closest('#bP,#bD'))return;
+ e.clientX<innerWidth/4?previous():advance()
+};
+
+const hp=location.hash.match(/^#0p([12])/),h=location.hash.match(/^#(\d)([ab]?)(?:r(\d))?/);if(h&&h[2])choice=h[2];if(h&&+h[1]>3)chart();go(h?+h[1]:0);if(h&&h[3])showReal(+h[3]);if(hp)mess(+hp[1]);requestAnimationFrame(frame);
+</script></body></html>

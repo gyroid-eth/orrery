@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'">
+<script>
+(()=>{
+ const {files,api}=top.demoData(window.name==='card'?'desk':window.name);
+ const path=u=>new URL(u,location.origin+(window.name==='card'?'/sticker-win/':'/')).pathname;
+ const get=u=>{
+  if(!u||u.startsWith('%23')||/^(data:|blob:|#)/.test(u))return u;
+  let k=path(u).replace('/sticker-win/fonts/','/fonts/');
+  if(k.includes('portrait')){
+   let name=new URL(u,location.href).searchParams.get('name')||'';
+   name=name.split('@')[0];
+   k=Object.keys(files).find(f=>f.startsWith('/portrait/')&&name&&f.toLowerCase().endsWith(name.toLowerCase()))||'/portrait/'+name;
+   
+  }
+  const file=files[k];if(!file)return k.endsWith('.css')?'data:text/css,':k.endsWith('.js')?'data:text/javascript,':'data:,';
+  let [t,v]=file;
+  if(k==='/stickers.js'&&window.name==='mobile')v=v.replace("if(location.pathname!=='/')return;","if(window.name!=='mobile')return;");
+  if(k==='/conversation_mesh.js')v=v.replace('document.currentScript.src','location.href');
+  if(t==='text/css')v=v.replace(/url\(['"]?([^'")]+)['"]?\)/g,(_,n)=>'url("'+get(n)+'")');
+  return 'data:'+t+(t.startsWith('text/')?';charset=utf-8,'+encodeURIComponent(v):';base64,'+v)
+ };
+ window.fixture=api;
+ window.addEventListener("keydown",e=>{if(e.isTrusted){e.preventDefault();e.stopImmediatePropagation();top.dispatchEvent(new KeyboardEvent("keydown",{key:e.key,code:e.code,repeat:e.repeat}))}},true);
+ for(const [cls,attr] of [[HTMLImageElement,'src'],[HTMLScriptElement,'src'],[HTMLLinkElement,'href']]){
+  const d=Object.getOwnPropertyDescriptor(cls.prototype,attr);
+  Object.defineProperty(cls.prototype,attr,{...d,set(v){d.set.call(this,get(v))}});
+  const set=cls.prototype.setAttribute;
+  cls.prototype.setAttribute=function(a,v){return set.call(this,a,a===attr?get(v):v)}
+ }
+ const proto=SVGImageElement.prototype,attr=proto.setAttribute,ns=proto.setAttributeNS;
+ proto.setAttribute=function(k,v){return attr.call(this,k,k==="href"?get(v):v)};
+ proto.setAttributeNS=function(n,k,v){return ns.call(this,n,k,k.endsWith("href")?get(v):v)};
+
+ const fonts=files["/fonts.css"];if(fonts)fonts[1]=fonts[1].replace(/@font-face[^}]+}/g,rule=>Object.keys(files).some(k=>k.endsWith(".woff2")&&rule.includes(k.slice(1)))?rule:"");
+ const key={cock:'/cockpit.html',mobile:'/',card:'/sticker-win/index.html',desk:'/desk'}[window.name];
+ const html=files[key][1].replace('<iframe src="/sticker-win/index.html"','<iframe name="card" src="frame.html?portraitsBase=/telemetry/portrait&amp;providersBase=/cockpit-assets/"').replace(/<link rel="(manifest|apple-touch-icon)"[^>]*>/g,'').replace(/(<(?:link|script|img)\b[^>]*? (?:src|href)=")([^"]+)"/g,(_,a,u)=>a+get(u)+'"');
+ const patch=window.name==='cock'?'<script>window.refreshPitch=()=>conversationView.refresh()<\/script>':'';
+ const face=get('/jp.woff2');
+ const css='<style>@font-face{font-family:PitchJP;src:url("'+face+'")}:root{--mono:"IBM Plex Mono",PitchJP,monospace!important;--rail-sans:"IBM Plex Sans",PitchJP,sans-serif!important;--serif:"Fraunces",PitchJP,serif!important}body :lang(ja),text{font-family:"IBM Plex Sans","IBM Plex Sans JP",PitchJP,sans-serif}'+(window.name==='desk'?'body{font-family:"IBM Plex Sans",PitchJP,sans-serif}':'')+'</style>';
+ document.write('<script src="'+get('/init')+'"><\/script>'+html+css+patch)
+})()
+</script>
