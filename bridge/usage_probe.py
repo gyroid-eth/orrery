@@ -66,9 +66,12 @@ class ProviderUsage:
 
     measurement_kind: str = ""  # absent on the existing percentage-window providers
     balance: dict[str, Any] | None = None
+    account_name: str = ""
 
     def to_json(self) -> dict[str, Any]:
         data = asdict(self)
+        if not self.account_name:
+            data.pop("account_name")
         if not self.measurement_kind:
             data.pop("measurement_kind")
             data.pop("balance")
@@ -490,13 +493,18 @@ class UsageCache:
             previous = self.entries.get(snapshot.provider)
             claude_boundary = (snapshot.provider == "claude"
                                and snapshot.reason in _CLAUDE_NO_FALLBACK_REASONS)
-            if (claude_boundary and snapshot.reason in _CLAUDE_HARD_IDENTITY_REASONS
-                    and (snapshot.status != "unavailable" or snapshot.windows)):
+            codex = snapshot.provider == "codex" or snapshot.provider.startswith("codex:")
+            # Named readings have already passed Telemetry's login-bound fallback.
+            # A transport failure, by contrast, arrives via last() with its windows.
+            unverified = codex and snapshot.reason in {"login_changed", "refresh_in_progress"}
+            codex_boundary = unverified or bool(codex and snapshot.account_name) or snapshot.provider.startswith("codex:")
+            if (unverified or (claude_boundary and snapshot.reason in _CLAUDE_HARD_IDENTITY_REASONS)) and (
+                    snapshot.status != "unavailable" or snapshot.windows):
                 snapshot = replace(snapshot, status="unavailable", windows=())
             if snapshot.retry_after_seconds > 0:
                 self.blocked_until[snapshot.provider] = now + snapshot.retry_after_seconds
             if (snapshot.measurement_kind != "balance" and snapshot.status != "ok"
-                    and not claude_boundary
+                    and not claude_boundary and not codex_boundary
                     and previous and previous.snapshot.status in ("ok", "stale")):
                 before = previous.snapshot
                 observed = snapshot.observed_at
@@ -550,7 +558,8 @@ def windows_from_quota_buckets(buckets: Any, *, provider: str = "") -> tuple[Usa
         # The dashboard names an extra limit "<limit> · <window>"; the ordinary
         # one carries the provider's own name.
         limit, _, tail = label.partition(" · ")
-        extra = bool(tail) and limit.strip().lower() != str(bucket.get("provider", provider) or "").lower()
+        family = "codex" if provider.startswith("codex:") else str(bucket.get("provider", provider) or "").lower()
+        extra = bool(tail) and limit.strip().lower() != family
         windows.append(UsageWindow(
             identity,
             (tail or label).strip(),
@@ -581,6 +590,8 @@ def provider_from_quota_payload(entry: Mapping[str, Any]) -> ProviderUsage:
                              reason="" if ok else str(entry.get("reason") or "balance_invalid_response"),
                              measurement_kind="balance", balance=balance)
     windows = windows_from_quota_buckets(entry.get("buckets"), provider=provider)
+    account = entry.get("account_name") if provider == "codex" or provider.startswith("codex:") else ""
+    account = account if isinstance(account, str) else ""
     status = str(entry.get("status") or "unavailable")
     observed_at = entry.get("observed_at")
     reason = str(entry.get("reason") or "")
@@ -589,11 +600,12 @@ def provider_from_quota_payload(entry: Mapping[str, Any]) -> ProviderUsage:
     if not windows:
         return ProviderUsage(provider, "unavailable",
                              observed_at if isinstance(observed_at, int) else None,
-                             reason=reason or "no_windows_returned")
+                             reason=reason or "no_windows_returned", account_name=account)
     return ProviderUsage(
         provider,
         "ok" if status in {"ok", "degraded"} else status,
         observed_at if isinstance(observed_at, int) else None,
         windows,
         reason=reason,
+        account_name=account,
     )
