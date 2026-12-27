@@ -112,7 +112,7 @@ Rows in warmup, finished, gone, and retired states are not shown in the left ros
 
 Clicking a tile also switches the right mail rail's filter to that agent. Hovering over a tile (or focusing it with `Tab`) shows a detail card on the right. It lists the pane title, the subject of the latest mail, the last active time, the time it was registered with ORRERY Mail, the start time, provider / model / command, the number of deliverables (Deliverables; shown only when there is at least one), and the source and specificity of the description being shown.
 
-With a compatible Telemetry dashboard, the detail card checks **Unpushed work** once after it has been open for 300 ms. This also applies when you open the same card in the Mini Graph. Reopen the card to refresh it. The check runs only for local agents, outside demo mode.
+Expand **Unpushed work** on a local agent's detail card in the roster or Mini Graph. A compatible Telemetry dashboard checks Git once each time you expand the row. Opening the card alone does not trigger a check. In Demo mode, the card shows the unpushed count and whether there are uncommitted changes. It numbers the locations and shows how many other agents reserved files there, hiding their names and the location labels.
 
 The card shows up to five recent locations from file reservations, including released ones. The unpushed count compares HEAD with all locally known remote-tracking branches. Uncommitted changes include untracked files. Other names show who else reserved files there, regardless of who made the changes. Unknown values stay unknown. The card lists how many additional locations were omitted and separately flags reservations whose location could not be checked.
 

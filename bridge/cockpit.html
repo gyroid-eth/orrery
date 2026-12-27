@@ -791,10 +791,22 @@
     display:grid;gap:6px;margin-top:9px;padding-top:8px;border-top:1px solid var(--hair);
     font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
   }
-  .agent-detail-work h3,.agent-detail-work div{
+  .agent-detail-work [role=status]{display:grid;gap:6px}
+  .agent-detail-work [role=status]:empty{display:none}
+  .agent-detail-work [role=status] div{
     display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:1px 10px;
   }
   .agent-detail-work h3{margin:0;font:500 11px var(--mono)}
+  .agent-detail-work button{
+    display:flex;align-items:center;gap:6px;width:100%;min-height:24px;padding:0;
+    border:0;background:none;color:inherit;font:inherit;cursor:pointer;
+  }
+  .agent-detail-work button::before{
+    content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(-45deg);
+  }
+  .agent-detail-work button[aria-expanded=true]::before{transform:rotate(45deg)}
+  .agent-detail-work button:hover{color:var(--amber)}
+  .agent-detail-work button:focus-visible{outline:1px solid var(--amber);outline-offset:2px}
   .agent-detail-work bdi{color:var(--amber);font-weight:500}
   .agent-detail-work small,.agent-detail-work time{font-size:11px;color:var(--ink-dim)}
   .agent-detail-work small{width:100%}
@@ -9243,8 +9255,7 @@ let detailMouseX,detailMouseY,waitingDetailRow=null;
 let detailAnchor=null,detailHideTimer=0,detailRendered='',restoringDetailFocus=false;
 let permissionChangeBusy=false,permissionApi=null,permissionApiRequest=null,permissionApiCheckedAt=-Infinity;
 let selectedAgent=null,currentAgents=[];
-const workCard=OrreryUnpushedWork({card:agentDetail,findAgent:currentAgentNamed,
-  hasFocus:agentDetailHasFocus,position:positionAgentDetail});
+const workCard=OrreryUnpushedWork({card:agentDetail,findAgent:currentAgentNamed,position:positionAgentDetail});
 const descriptorStore=RosterDescriptor.createStableDescriptorStore();
 let rosterAnnotationEpoch=0;
 const rosterEditor=OrreryRosterEdit.mount({container:rosterEl,getAgent:currentAgentNamed,onSave:applyRosterAnnotation,
@@ -10825,7 +10836,8 @@ function showAgentDetail(el,redraw=false){
     const effortTarget=effortFocus==='reset'?agentDetail.querySelector('.agent-detail-effort .effort-reset'):
       effortFocus==='range'?agentDetail.querySelector('.agent-detail-effort .effort-range'):null;
     if(effortTarget)effortTarget.focus({preventScroll:true});
-    else if(focused&&focused!==agentDetail&&(!replacement||replacement.disabled))el.focus({preventScroll:true});
+    else if(focused&&focused!==agentDetail&&!focused.closest('.agent-detail-work')&&
+      (!replacement||replacement.disabled))el.focus({preventScroll:true});
     else replacement?.focus({preventScroll:true});
   }
   const portrait=mini&&(a||peerDetail)&&agentDetail.querySelector('.agent-detail-dock-portrait');
@@ -10836,9 +10848,9 @@ function showAgentDetail(el,redraw=false){
       :conversationAvatar(a.name,'',portrait.firstElementChild);
     if(avatar!==portrait.firstElementChild)portrait.appendChild(avatar);
   }
-  if(agentDetail.contains(focused)&&focused!==document.activeElement)focused.focus({preventScroll:true});
   setHidden(agentDetail,false);
   workCard.show(el,a,opening);
+  if(agentDetail.contains(focused)&&focused!==document.activeElement)focused.focus({preventScroll:true});
   positionAgentDetail(el);
   if(detailModel.desktopNotify&&a)void loadDesktopNotify(a.name);
   if(a&&(a.permission_controls||permissionCli(a)))loadPermissionApi();
