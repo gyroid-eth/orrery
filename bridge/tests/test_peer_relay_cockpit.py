@@ -118,6 +118,7 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
                 "origin": request.headers.get("Origin"),
                 "content_type": request.headers.get("Content-Type"),
                 "range": request.headers.get("Range"),
+                "if_range": request.headers.get("If-Range"),
                 "steer": request.headers.get("X-Orrery-Steer"),
                 "mobile_steer": request.headers.get("X-ORRERY-Mobile-Steer"),
                 "label": request.headers.get("X-ORRERY-Attachment-Label"),
@@ -152,6 +153,7 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
                     headers={
                         "Content-Type": "application/octet-stream",
                         "Content-Range": f"bytes 2-5/{len(media_bytes)}",
+                        "ETag": '"media"',
                         "Accept-Ranges": "bytes",
                     },
                 )
@@ -262,10 +264,11 @@ def test_peer_relay_backend_proxy_allowlist_headers_binary_and_errors(monkeypatc
                 # Media Range GET + HEAD
                 async with client.get(
                     f"/telemetry/peer-relay/host-b/view/conversation/document-media?name=Alpha&ref={tok}",
-                    headers={"Range": "bytes=2-5"},
+                    headers={"Range": "bytes=2-5", "If-Range": '"media"'},
                 ) as resp:
                     assert resp.status == 206
                     assert resp.headers.get("Content-Range") == "bytes 2-5/16"
+                    assert recorded[-1]["if_range"] == resp.headers["ETag"] == '"media"'
                     assert await resp.read() == b"2345"
                 async with client.head(
                     f"/telemetry/peer-relay/host-b/view/conversation/document-media?name=Alpha&ref={tok}"

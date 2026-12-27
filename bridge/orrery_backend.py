@@ -3823,6 +3823,9 @@ async def stream_markdown_media(request, path, headers, *, signature=None, proje
                     if not chunk:
                         response.force_close()
                         break
+                    if signature is not None and projection is None and media_signature(os.fstat(fd)) != signature:
+                        response.force_close()
+                        break
                     await response.write(chunk)
                     start+=len(chunk)
             except ConnectionResetError:
@@ -4815,6 +4818,8 @@ async def proxy_peer_relay(request: web.Request) -> web.Response:
         if value is not None:
             headers[header_name] = value
 
+    if tail == "view/conversation/document-media" and "If-Range" in request.headers:
+        headers["If-Range"] = request.headers["If-Range"]
     http_session = request.app[HTTP_SESSION_KEY]
     try:
         async with http_session.request(

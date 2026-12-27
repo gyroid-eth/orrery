@@ -18894,7 +18894,8 @@ const STICKER_FILE_REASONS={peer_relay_unavailable:'Computer offline',mobile_rel
   preview_not_found:'File not found',preview_too_large:'File too large',preview_text_too_large:'File too large',
   preview_type_denied:'Can’t preview this file type',preview_not_text:'Can’t preview this file type',
   preview_expired:'No longer available'};
-const PEER_MEDIA_MAX_BYTES=16*1024*1024; // The most that the dashboard passes on in one answer.
+const PEER_PDF_MAX_BYTES=16*1024*1024;
+const PEER_VIDEO_MAX_BYTES=512*1024*1024;
 let stickerFilePress=0;
 async function peerStickerFile({attachment,peerSender,open}){
   const press=open?++stickerFilePress:0,isCurrent=()=>press===stickerFilePress;
@@ -18935,7 +18936,8 @@ async function peerStickerFile({attachment,peerSender,open}){
       const url=relay+'conversation/document-media?'+new URLSearchParams({name,ref:data.media_ref});
       const response=await fetch(url,{cache:'no-store',signal,headers:{Range:'bytes=0-0'}}).catch(()=>null);
       if(!response?.ok)return none(response?(await response.json().catch(()=>null))?.error:'peer_relay_unavailable');
-      if(Number(response.headers.get('Content-Range')?.split('/')[1])>PEER_MEDIA_MAX_BYTES)return none('preview_too_large');
+      const limit=data.kind==='video'?PEER_VIDEO_MAX_BYTES:PEER_PDF_MAX_BYTES;
+      if(Number(response.headers.get('Content-Range')?.split('/')[1])>limit)return none('preview_too_large');
       media={url,mime:response.headers.get('Content-Type')};
       if(media.mime!==data.mime)return none('preview_type_denied');
     }else if(!['image','text'].includes(data.kind))return none('preview_type_denied');

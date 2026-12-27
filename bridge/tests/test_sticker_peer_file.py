@@ -141,6 +141,8 @@ def test_a_peer_stickers_pdf_and_video(cockpit):  # noqa: F811
         assert js("shown('.conversation-preview-title').textContent") == json.loads(label)
         # The sticker asks for one byte. The rest is read only by the viewer.
         assert js('reads.slice(2)') == [[url, 'GET', 'bytes=0-0']]
+    assert ask("file=()=>preview('video','video/webm','clip.webm');media=()=>byte('video/webm',512*1024*1024)") == {'status': 'opened'}
+    assert ask("media=()=>byte('video/webm',512*1024*1024+1)") == {'status': 'failed', 'reason': 'File too large'}
     # A PDF has the full screen that a PDF of this computer has.
     assert ask("row.file.label='report.pdf';file=()=>preview('pdf','application/pdf','report.pdf');media=()=>byte('application/pdf',9)") == {
         'status': 'opened'}

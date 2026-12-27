@@ -442,6 +442,37 @@ def test_document_media_route_validates_and_streams_native_files(vault, extensio
     asyncio.run(check())
 
 
+def test_video_changed_during_pinned_read_does_not_send_new_bytes(tmp_path, monkeypatch):
+    from aiohttp import ClientPayloadError
+
+    path = tmp_path / 'example.mp4'
+    contents = b'\0\0\0\x18ftypmp42' + bytes(512 * 1024)
+    path.write_bytes(contents)
+    store = ReferenceStore(workspace_roots=[tmp_path])
+    media = store.grant_media(path)['media']
+    pread = os.pread
+
+    def change_on_second_chunk(fd, count, offset):
+        if offset == 256 * 1024:
+            path.write_bytes(contents + b'changed')
+        return pread(fd, count, offset)
+
+    async def check():
+        app = web.Application()
+        app[backend.CONVERSATION_REFERENCES_KEY] = store
+        app.router.add_get('/media', backend.preview_markdown_media)
+        async with TestClient(TestServer(app)) as client:
+            monkeypatch.setattr(backend.os, 'pread', change_on_second_chunk)
+            async with client.get('/media', params={'media': media}, headers={'Range': 'bytes=0-'}) as response:
+                assert response.status == 206
+                with pytest.raises(ClientPayloadError):
+                    await response.read()
+            async with client.get('/media', params={'media': media}, headers={'Range': 'bytes=1-'}) as response:
+                assert response.status == 400 and response.headers['X-Orrery-Preview-Error'] == 'preview_changed'
+
+    asyncio.run(check())
+
+
 def test_mobile_clicked_pdf_streams_up_to_16mib_and_checks_binding(tmp_path):
     from conversation_preview import MAX_PDF
 
