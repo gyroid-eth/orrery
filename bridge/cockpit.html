@@ -8903,6 +8903,9 @@ const ENG={
 // Resolve the provider independently of the process label: harnesses can
 // run models from another vendor. Explicit provider wins, then model, then program.
 const ROSTER_PROVIDER={
+  dot:{asset:'dot',label:'OpenAI dot'},
+  muse:{asset:'muse',label:'Meta Muse'},
+  chatgpt:{asset:'chatgpt',label:'ChatGPT'},
   anthropic:{asset:'anthropic',label:'Claude'},
   openai:{asset:'openai',label:'Codex (OpenAI)'},
   google:{asset:'google',label:'Gemini'},
@@ -8915,7 +8918,8 @@ function rosterIsLocal(agent){
   return provider==='local'||provider==='strata'||String(agent.locality||'').trim().toLowerCase()==='local';
 }
 function rosterProviderKey(agent){
-  const alias={anthropic:'anthropic',claude:'anthropic','claude-code':'anthropic',
+  const alias={dot:'dot',muse:'muse',chatgpt:'chatgpt',
+    'orrery-dot':'dot','orrery-muse':'muse','orrery-chatgpt':'chatgpt',anthropic:'anthropic',claude:'anthropic','claude-code':'anthropic',
     openai:'openai',codex:'openai','codex-cli':'openai',google:'google',gemini:'google',antigravity:'google',
     deepseek:'deepseek',dsh:'deepseek','dsh-tui':'deepseek',alibaba:'qwen',zai:'glm','opencode-go':'opencode-go'};
   const provider=String(agent.provider||'').trim().toLowerCase();

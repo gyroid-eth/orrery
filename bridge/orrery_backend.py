@@ -8364,7 +8364,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "vendor/addon-web-links-0.11.0/addon-web-links.js",
 )}
 PUBLIC_FILES.update({"/cockpit-assets/" + name: "assets/" + name for name in (
-    "anthropic.svg", "openai.svg", "google.svg", "dsh.svg", "hermes.png",
+    "anthropic.svg", "openai.svg", "dot.svg", "muse.svg", "chatgpt.svg", "google.svg", "dsh.svg", "hermes.png",
     "opencode-go-dark.svg", "opencode-go-light.svg", *LOCAL_MAKER_ASSETS,
 )})
 # The web fonts ship with the checkout (bridge/fonts/): a font host that hangs

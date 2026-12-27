@@ -61,6 +61,8 @@ pytestmark = [
 
 class _Handler(_QuietHandler):
     def do_GET(self):
+        if self.path.startswith("/cockpit-assets/"):
+            self.path = self.path.replace("/cockpit-assets/", "/assets/", 1)
         if "portrait" in self.path:
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
@@ -280,6 +282,21 @@ def test_a_real_mouse_click_opens_a_remote_node(browser):
     _click(cdp, center["x"], center["y"])
     selects = cdp.eval("window.__peerSelects")
     assert len(selects) == 1, selects
+
+
+def test_mail_only_roster_badges(browser):
+    cdp, base = browser
+    _open(cdp, base)
+    labels = {"dot": "OpenAI dot", "muse": "Meta Muse", "chatgpt": "ChatGPT"}
+    agents = [{"name": name, "program": "orrery-" + kind, "running": True, "annot": {}}
+              for name, kind in zip(["BlueLake", "RedPine", "MintHill"], labels)]
+    cdp.eval("liveRosterAgents=" + json.dumps(agents) + ";renderRoster()")
+    logos = cdp.eval("""(async () => Promise.all(liveRosterAgents.map(async a => {
+      const img = tiles.get(a.name).querySelector('.provider-logo');
+      await img.decode();
+      return [img.alt, img.getAttribute('src')];
+    })))()""")
+    assert logos == [[label, f"cockpit-assets/{kind}.svg"] for kind, label in labels.items()]
 
 
 @pytest.mark.parametrize("remote,source", [(False, "graph"), (True, "graph"),
