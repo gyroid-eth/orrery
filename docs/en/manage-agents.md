@@ -8,7 +8,7 @@
 
 ### Wait for the current task to finish
 
-If **Exit** shows **Closes when the work is done**, the agent will close after the task finishes. The request expires if the task is still running after 30 minutes. If you see **Exit again to stop now**, press **Exit** again to interrupt the task. Check the warning before closing an agent waiting for approval or an answer. A draft in the terminal usually prevents exit. When a usage limit screen is open, the agent may still exit. In that case, ORRERY terminates the Antigravity process if you are using Antigravity.
+If **Exit** shows **Closes when the work is done**, the agent will close after the task finishes. The request expires if the task is still running after 30 minutes. If you see **Exit again to stop now**, press **Exit** again to interrupt the task. Check the warning before closing an agent waiting for approval or an answer. A draft in the terminal usually prevents exit. A usage limit screen can allow exit even with a draft. In Antigravity, this stops the process.
 
 If any agent refuses a bulk exit, use **Last Exit results** to reopen the results and **Open terminal** to inspect that agent. Results remain until the next bulk exit or page reload. A remote computer also needs a version of Telemetry that supports exit after a task.
 
