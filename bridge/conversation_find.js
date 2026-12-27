@@ -219,19 +219,22 @@
     }
     async function choose(hit,element=null){
       const from=element?.getBoundingClientRect().top;current=hit;origin||=place();if(touch)input.blur();else input.focus({preventScroll:true});
+      let expandedNote=false;
       const noteTarget=row=>{
         const box=row.querySelector('.sent-notes');
         if(!box?.setExpanded)return row;
         const match=ranges(box,words)[0];
         if(!match?.startContainer.parentElement.closest('.sent-extra'))return row;
         box.setExpanded(true);
+        expandedNote=true;
         return match;
       };
       const target=await reveal(hit,{flash:true,travel:!element&&!still(),noteTarget});
       if(!open||current!==hit)return;
       if(!target){current=null;result={...result,error:'This message could not be opened.'};drawList();return;}
       view='talk';list.hidden=true;list.replaceChildren();paint();
-      if(element){
+      // Moving an expanded row during layout shifts the saved reading position.
+      if(element&&!expandedNote){
         const distance=from-target.getBoundingClientRect().top;let past=false;
         for(const child of rows.children){
           if(child===target){past=true;move(child,[{transform:'translateY('+distance+'px)'},{transform:'none'}],360);continue;}
