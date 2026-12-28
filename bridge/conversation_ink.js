@@ -653,8 +653,6 @@ html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!imp
 .ink-wheel .pw-corona:not(.pw-on) .pw-hit{transform:scale(.35);transition:transform .26s .1s cubic-bezier(.5,0,.8,.4)} /* closes with the last ray */
 .ink-wheel .pw-ray{position:absolute;pointer-events:none;transform:rotate(var(--a)) translateY(var(--in));transition:transform .26s calc(var(--n)*5ms) cubic-bezier(.5,0,.8,.4)}
 .ink-wheel .pw-on .pw-ray{transform:rotate(var(--a)) translateY(0);transition:transform .52s calc(var(--n)*10ms) var(--spring)}
-.ink-wheel .pw-hair{position:absolute;left:-340px;top:-340px;width:680px;height:680px;pointer-events:none;fill:none;stroke:rgb(118 112 102/.5);stroke-width:.8;opacity:0}
-.ink-wheel .pw-on .pw-hair{opacity:1;transition:opacity .2s .36s}
 .ink-wheel .pw-pick,.ink-wheel .pw-now{position:absolute;width:0;height:0;pointer-events:none;opacity:0}
 .ink-wheel .pw-pick::after{content:'';position:absolute;width:38px;height:38px;margin:-19px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2.5px #fff,0 0 0 3.5px rgb(0 0 0/.28),0 6px 14px rgb(0 0 0/.3)}
 .ink-wheel .pw-pick.pw-on{opacity:1;transition:opacity .08s}
@@ -900,15 +898,15 @@ function wheel(bar,pen,signal){
  function build(){
   if(rays)return
   rays=palette
-  const all=document.createDocumentFragment();let hair=''
+  // Bleed the edges slightly to cover the antialiasing seam at phone scale.
   turn.rays=rays.map(r=>{
-   const e=document.createElement('div'),R=INNER+CELL*r.length,a=r.half*rad,w=2*Math.sin(a)*R+2,h=R-INNER*Math.cos(a)+2,d=sector(INNER,R,a,.55,2,7)
+   const e=document.createElement('div'),R=INNER+CELL*r.length,a=r.half*rad,w=2*Math.sin(a)*R+4,h=R-INNER*Math.cos(a)+2,d=sector(INNER,R,a,-1.45,0,0)
    e.className='pw-ray';e.style.cssText=`width:${w}px;height:${h}px;left:${-w/2}px;top:${-R}px;transform-origin:50% ${R}px;--a:${r.a}deg;--in:${R-103}px`
    e.style.background=`radial-gradient(circle at 50% ${R}px,${r.map((c,j)=>`${c} ${j?INNER+j*CELL+.4:0}px,${c} ${j===r.length-1?999:INNER+(j+1)*CELL-.4}px`)})`
    e.style.clipPath=`path("${shift(d,w/2,R)}")`
-   hair+=`<path d="${d}" transform="rotate(${r.a})"/>`;all.append(e);return e
+   return e
   })
-  turn.append(all);turn.insertAdjacentHTML('beforeend',`<svg class="pw-hair" viewBox="-340 -340 680 680" aria-hidden="true">${hair}</svg>`)
+  turn.append(...turn.rays)
  }
  const blooming=()=>corona.classList.contains('pw-on')
  let sound
