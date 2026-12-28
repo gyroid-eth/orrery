@@ -417,6 +417,30 @@ def test_pen_memory(cockpit):
     assert state == [['Pen', '9', '80', '#e25276'], ['Pen', '4', '100', '#d42d43'], ['Pen', '4', '100', '#d42d43']]
 
 
+@pytest.mark.parametrize("width,height", [(390, 844), (1440, 900)])
+def test_dial_uses_the_open_palette_centre(cockpit, width, height):
+    js, _, client, *_ = cockpit
+    client.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=False)
+    client.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion', value='reduce')])
+    js(Path(__file__).parents[1].joinpath('conversation_ink.js').read_text())
+    js("""(()=>{
+        const host=document.createElement('div')
+        host.style.cssText='position:fixed;inset:0;z-index:99999';document.body.append(host)
+        const api=OrreryInk.mount({host,scroller:host,signal:new AbortController().signal,ready:()=>true})
+        api.show(true);host.querySelector('[data-ink=bead]').click()
+    })()""")
+    for dial, value, side in [('width', 13, -1), ('opacity', 55, 1)]:
+        js("document.querySelector('[data-ink=color]').click()")
+        x, y = js(f"""(()=>{{
+            const m=document.querySelector('.pw-bands').getScreenCTM()
+            const p=new DOMPoint({side}*54.5,0).matrixTransform(m)
+            return [p.x,p.y]
+        }})()""")
+        for phase, buttons in [('mousePressed', 1), ('mouseReleased', 0)]:
+            client.call('Input.dispatchMouseEvent', type=phase, x=x, y=y, button='left', buttons=buttons, clickCount=1)
+        assert js(f"Number(document.querySelector('[data-ink={dial}]').ariaValueNow)") == value
+
+
 def test_wide_palette_at_phone_edge(cockpit):
     js, wait, client, *_ = cockpit
     client.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion', value='reduce')])

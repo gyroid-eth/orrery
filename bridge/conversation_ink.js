@@ -979,7 +979,8 @@ function wheel(bar,pen,signal){
   try{el.setPointerCapture(e.pointerId)}catch{}
   if(id==='color'){g.was=blooming();bloom()}
   else if(id==='hit'){sound?.stop();setSpin(liveSpin());g.spin=spin;g.ang=angle(e);hover(e)}
-  else if(!/^recent/.test(id))close()
+  // Keep the fitted centre and scale under the finger until the dial is released.
+  else if(id!=='width'&&id!=='opacity'&&!/^recent/.test(id))close()
   g.a0=angle(e);g.r0=Math.hypot(...from(e));if(id==='width'||id==='opacity')hold(id,e,!under.dataset.dial)
  })
  el.addEventListener('pointermove',e=>{
@@ -1024,7 +1025,7 @@ function wheel(bar,pen,signal){
    // A tap beside the bead calls it there. A finger is never quite still, so a short press that hardly moved
    // is a tap. So is a long one that changed nothing, unless it held the bead itself.
    if(!cancelled&&k.off&&k.far<4&&(e.timeStamp-k.t0<250||Math.abs(k.off)*rad*57>9.5&&key(id).textContent===k.was))setDial(id,(142-k.k*k.a0)/104)
-   live=null;$('[data-moon='+id+']').classList.remove('pw-held','pw-drag');tag.classList.remove('pw-on');pen.keep();dials();sync();return
+   live=null;$('[data-moon='+id+']').classList.remove('pw-held','pw-drag');tag.classList.remove('pw-on');pen.keep();close();dials();sync();return
   }
   if(id==='color'||id==='hit'){
    if(k.turn){ // coasts, and a ray always lands square
