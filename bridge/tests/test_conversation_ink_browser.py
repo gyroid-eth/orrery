@@ -412,11 +412,11 @@ def test_wheel_keyboard(pdf_edit):
     js("document.querySelector('[data-ink=color]').focus()")
     key('Enter', 13)
     assert 'pw-corona' in js(focus) and js(recent) == 'hidden'
-    assert js("[document.activeElement.ariaLabel,document.activeElement.ariaValueMin,document.activeElement.ariaValueMax]") == ['Color','0','19']
+    assert js("[document.activeElement.ariaLabel,document.activeElement.ariaValueMin,document.activeElement.ariaValueMax]") == ['Color','0','23']
     before = js(PEN + '.brush.color')
     ray = js("Number(document.activeElement.ariaValueNow)")
     key('ArrowRight', 39)
-    assert js("Number(document.activeElement.ariaValueNow)") == (ray+1)%20
+    assert js("Number(document.activeElement.ariaValueNow)") == (ray+1)%24
     key('ArrowDown', 40)
     picked = js("document.activeElement.ariaValueText")
     key('Enter', 13)
@@ -482,7 +482,7 @@ def test_wide_palette_at_phone_edge(cockpit):
       const pens=[{type:0,color:'#e25276',w:4,alpha:100},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
       localStorage.setItem('orrery.pen.v1',JSON.stringify({brush:pens[0],pens,recent:[{...pens[0],color:'#fa9ea8'}]}))
       localStorage.setItem('orrery.pen.place','[1,1]')
-      window.reopen=()=>{
+      window.reopen=(pickRecent=false)=>{
         const host=document.createElement('div'),life=new AbortController()
         host.style.cssText='position:fixed;left:0;top:0;width:390px;height:844px'
         document.body.append(host)
@@ -490,6 +490,7 @@ def test_wide_palette_at_phone_edge(cockpit):
         const q=s=>host.querySelector(s),hub=()=>q('[data-ink=color]')
         api.show(true);q('[data-ink=bead]').click()
         const x=hub().getBoundingClientRect().x
+        if(pickRecent)q('[data-ink=recent0]').click()
         hub().click()
         const box=q('.pw-hit').getBoundingClientRect()
         const result=[hub().dataset.c,q('[data-ink=recent0]').title,q('.pw-corona').ariaValueNow,
@@ -500,8 +501,17 @@ def test_wide_palette_at_phone_edge(cockpit):
       }
     })()""")
     for _ in range(2):
-        assert js("reopen()") == ['#e25276', 'Recent color #fa9ea8', '19', True, True]
+        assert js("reopen()") == ['#e25276', 'Recent color #fa9ea8', '23', True, True]
         assert js(PEN + '.brush.color') == '#e25276'
+    js("""(()=>{
+      const pref=JSON.parse(localStorage.getItem('orrery.pen.v1'))
+      pref.brush.color=pref.pens[0].color='#1d8947'
+      pref.recent[0].color='#cc5caf'
+      localStorage.setItem('orrery.pen.v1',JSON.stringify(pref))
+    })()""")
+    assert js('reopen()')[:3] == ['#1d8947', 'Recent color #cc5caf', '8']
+    for pick in ('true', 'false'):
+        assert js(f'reopen({pick})')[:3] == ['#cc5caf', 'Recent color #1d8947', '22']
 
 
 def test_highlighter_on_dark(cockpit):

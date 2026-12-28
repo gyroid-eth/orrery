@@ -572,28 +572,33 @@ function shift(d,x,y){
  })
 }
 // Six shades from the centre out. The last ring holds neutrals and pastels.
+const HUE=360/24
 const palette=[
- '#56062c #7b0e3e #a3174f #c33562 #f9738c #fcc1c5 #140e0b',
+ '#56062c #7b0e3e #a3174f #c33562 #f9738c #fcc1c5 #000000',
+ '#580818 #7b1424 #a12230 #c33b3d #f9776c #fbb2a3 #140e0b',
  '#590a03 #7b1b09 #9f2d10 #c34118 #f97b4c #faa381 #332c29',
  '#8c4410 #ae5818 #d06e20 #f18427 #faa667 #fcc69f #564e4b',
- '#6b3109 #864911 #a16218 #bc7d20 #d49828 #e9b32f #7b726f',
- '#966a18 #ae8520 #c4a128 #d7bc2f #eed347 #fde77b #9f9693',
+ '#6b3109 #864911 #a16218 #bc7d20 #d49828 #e9b32f #685f5c',
+ '#966a18 #ae8520 #c4a128 #d7bc2f #eed347 #fde77b #7b726f',
+ '#566c26 #738624 #98a02a #b6b732 #d6cc46 #eae26d #9f9693',
  '#156d35 #388728 #6b9e2c #96b236 #bec544 #d6dc5f #c2b8b5',
  '#1d8947 #4da348 #7cb951 #a4cd5e #bde376 #d2f68a #e2d8d5',
  '#1d875a #26a56a #40c07c #69d692 #89eca8 #aafdbe #fdf9f8',
- '#26a285 #2ab08f #2fbe99 #49d8ac #74edc1 #9ffdd5 #f5e1df',
- '#26a097 #2aaea3 #2ebcaf #37d7c5 #68edd8 #94fde9 #e4af92',
- '#1d828b #269ea7 #2eb9c1 #36d4da #60ebed #87fdfd #f4e4ca',
- '#14657b #1d7f98 #259bb6 #2eb7d3 #36d1ee #76e5fc #c2c087',
- '#146288 #1c7ca8 #2598c9 #2db3e9 #5ecafa #9cddfc #d5f1bd',
- '#0a4579 #125d9d #1b77c1 #2b91e3 #4fabf8 #83c3fa #91ccad',
- '#102669 #193a93 #2d54af #436ecb #76a3f8 #bcd4fc #b5f5ee',
- '#311b64 #482b8c #5f44a7 #785ec3 #aa91f8 #c0affa #85c8df',
- '#3c165d #582383 #8c54ba #a76ed5 #d6a4fa #e4c4fc #dce8f4',
- '#451154 #641c76 #823292 #9e4bab #d67ddc #ed99ef #b8b7e3',
+ '#26a285 #2ab08f #2fbe99 #49d8ac #74edc1 #9ffdd5 #ffffff',
+ '#26a097 #2aaea3 #2ebcaf #37d7c5 #68edd8 #94fde9 #f5e1df',
+ '#1d828b #269ea7 #2eb9c1 #36d4da #60ebed #87fdfd #e4af92',
+ '#14657b #1d7f98 #259bb6 #2eb7d3 #36d1ee #76e5fc #efc69f',
+ '#146288 #1c7ca8 #2598c9 #2db3e9 #5ecafa #9cddfc #f4e4ca',
+ '#0a4579 #125d9d #1b77c1 #2b91e3 #4fabf8 #83c3fa #c2c087',
+ '#0d3671 #164c98 #2466b8 #3780d7 #62a7f8 #a0ccfb #d5f1bd',
+ '#102669 #193a93 #2d54af #436ecb #76a3f8 #bcd4fc #91ccad',
+ '#311b64 #482b8c #5f44a7 #785ec3 #aa91f8 #c0affa #b5f5ee',
+ '#3c165d #582383 #8c54ba #a76ed5 #d6a4fa #e4c4fc #85c8df',
+ '#451154 #641c76 #823292 #9e4bab #d67ddc #ed99ef #dce8f4',
+ '#490e4e #6a186e #892c89 #b554ad #e889d9 #f4abe8 #b8b7e3',
  '#4d0c49 #6f1466 #902780 #cc5caf #fa95d6 #fcbde1 #f1dff4',
- '#53063b #770e53 #9c1c6a #ba3a7f #d95594 #f670a9 #e2a9c3',
-].map((row,i)=>Object.assign(row.split(' '),{a:9+18*i,half:9}))
+ '#53063b #770e53 #9c1c6a #ba3a7f #d95594 #f670a9 #e2a9c3'
+].map((row,i)=>Object.assign(row.split(' '),{a:HUE*(i+.5),half:HUE/2}))
 function cellOf(color){ // an earlier or saved colour lands on its nearest neighbour
  const c=channels(color);let best=[0,0],d=9
  palette.forEach((r,i)=>r.forEach((x,j)=>{const e=channels(x).reduce((s,v,k)=>s+(v-c[k])**2,0);if(e<d){d=e;best=[i,j]}}))
@@ -980,7 +985,7 @@ ${controls()}
  document.addEventListener('change',e=>{if(e.target.id==='penWheelSound')syncSound()},{signal})
  root.addEventListener('storage',e=>{if(!e.key||e.key==='orrery.pen.sound')syncSound()},{signal})
  // Count the sectors passing twelve o'clock, including across zero.
- const index=a=>Math.floor(-a/18)
+ const index=a=>Math.floor(-a/HUE)
  function cross(a,b,dt){sound?.tick(Math.abs(index(b)-index(a)),Math.abs(b-a)/dt)}
  function setSpin(a,ms,coasting=false){
   const from=spin;spin=a
@@ -996,7 +1001,7 @@ ${controls()}
   const m=new DOMMatrix(getComputedStyle(turn).transform),a=Math.atan2(m.b,m.a)/rad
   return spin+mod(a-spin+180,360)-180
  }
- const near=a=>Math.floor(mod(a,360)/18)
+ const near=a=>Math.floor(mod(a,360)/HUE)
  const spot=c=>{const a=(rays[c[0]].a+spin)*rad,r=INNER+CELL*(c[1]+.5);return `translate(${r*Math.sin(a)}px,${-r*Math.cos(a)}px)`}
  const inkOf=c=>rays[c[0]][c[1]]
  function mark(){

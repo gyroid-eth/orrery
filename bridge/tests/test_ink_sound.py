@@ -46,7 +46,7 @@ def test_snap_is_opt_in_and_follows_the_sectors(cockpit):
     js("bloom();turn();bloom()")
     assert js("[made,ticks]")==[0,0]
     js("document.getElementById('penWheelSound').click();bloom();turn();bloom()")
-    assert js("[made,ticks]")==[1,22]  # 20 boundaries plus one opening and closing click
+    assert js("[made,ticks]")==[1,26]  # 24 boundaries plus one opening and closing click
     js("bloom();ticks=0;flick()")
     n=js("ticks")
     assert 1<=n<=2
