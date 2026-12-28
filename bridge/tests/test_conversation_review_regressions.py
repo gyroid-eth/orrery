@@ -85,7 +85,9 @@ def cockpit(request):
                 super().do_GET()
         def do_POST(self):
             if not hasattr(preference, 'upload') or not self.path.endswith(('/prompt-attachment','/terminal/image','/terminal/file')):
-                return self.send_error(404)
+                # A test may serve its own POST route on the base class.
+                route = getattr(super(), 'do_POST', None)
+                return route() if route else self.send_error(404)
             size = int(self.headers['Content-Length'])
             body = self.rfile.read(size)
             if len(body) != size:

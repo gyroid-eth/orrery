@@ -733,7 +733,8 @@ YELLOWS = CHANGES + ".map(node=>[Number(node.closest('[data-page]').dataset.page
 
 
 def click_pdf(js, client):
-    x, y = js(f"(()=>{{const r={SCROLL}.getBoundingClientRect();return [r.left+40,r.top+r.height/2]}})()")
+    # The Pen button floats over the left margin at half height.
+    x, y = js(f"(()=>{{const r={SCROLL}.getBoundingClientRect();return [r.left+40,r.top+r.height/4]}})()")
     for kind in ('mousePressed', 'mouseReleased'):
         client.call('Input.dispatchMouseEvent', type=kind, x=x, y=y, button='left', buttons=int(kind == 'mousePressed'), clickCount=1)
 
