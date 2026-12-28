@@ -3,7 +3,7 @@
 ![Switch from Terminal to Reader for messages, a collapsed tool group, and a table, then open a referenced Markdown file](../images/guides/read-a-file.en.gif)
 
 1. Select an agent and open Reader using the icon in the pane header. It groups messages and tool steps so you can follow the work as it happens.
-2. Select a file chip below the reply to see the file's current contents in the same pane. Markdown previews also support Obsidian syntax and clicking `[[wikilink]]` links to jump between notes.
+2. Select a file chip below the reply to see the file's current contents in the same pane. Markdown previews also support Obsidian syntax and clicking `[[wikilink]]` links to jump between notes. Without a chip, select the path of a PDF, Word, PowerPoint, Excel, video, STL or OBJ file in a message on this computer. It opens in the same preview, ready for comments, even outside the working folder.
 3. Select **×** in the preview header to return to the reply. You can switch back to the raw terminal at any time or display Terminal and Reader side by side.
 
 Hover over a reply or focus it with Tab. Select **Copy** below the reply to copy the full Markdown source. Truncated replies omit this button.
@@ -46,7 +46,7 @@ Open a shared file, use the pencil to mark a spot and type a comment or dictate 
 | File | How to point to a location |
 | --- | --- |
 | Markdown or PDF | Select text or box a figure or scan in a PDF. See [text selection requirements](voice.md). On Windows (WSL) and Linux you can also select Type 3 text in PDFs printed from Chrome when the glyph positions can be matched. |
-| Still image or video | Box an area to send a crop. Pause an attached video first to include the time. Press play beside the pencil to resume. |
+| Still image or video | Box an area to send a crop. Pause an attached video first to include the time. Press play beside the pencil to resume. You can also [select a time range](#select-a-time-range-in-a-video). |
 | HTML | Navigate to the slide, choose **Add notes** (pencil), then drag across text or click a spot. **Select area** records one box with its position, bounds and any text or component names inside, then restores text and point selection. Press the pencil again to use slide controls. |
 | STL or OBJ | Rotate and zoom, then pin or box an area to include the viewing angle. On a phone, rotate with one finger and zoom or pan with two. |
 | Word or PowerPoint | Open a .docx or .pptx shared in the conversation and annotate the PDF preview. |
@@ -55,6 +55,36 @@ Open a shared file, use the pencil to mark a spot and type a comment or dictate 
 Install LibreOffice on the computer holding the file. Without it, Word and PowerPoint previews show an installation prompt. Excel still shows saved values and formulas, but cannot recalculate missing results.
 
 Select a number to reopen a comment before sending. If only three comments appear after sending, select **+… more** in the message to see the rest and **Show less** to collapse them. If you see **Check delivery**, check the terminal. Choose **Return to draft** only if the message did not arrive.
+
+### Mark up a file with the pen
+
+Draw on PDFs, Word, PowerPoint, still images, HTML, Markdown and a paused video frame, then send the marks. The pen is not available in Excel.
+
+1. Select the pencil (**Add notes**). A small round button appears. Select it to open the wheel and start drawing.
+2. Your marks join the same draft as other comments, as one note for each page or view. **Send** delivers the picture and your comments together.
+
+| What you want to do | How |
+| --- | --- |
+| Change tools | Choose **Pen**, **Highlighter** or **Chisel brush** around the wheel. |
+| Change width or opacity | The left arc sets **Width** and the right arc sets **Opacity**. Press the arc or drag its bead. You can also drag from the number in any direction. |
+| Change the color | Select **Color** in the center to spread the colors around the wheel. The small dots above and below bring back recent colors. |
+| Circle something and comment | Choose **Draw around a target to comment** and draw around it. A number and a comment box appear. Select the number to edit the comment. |
+| Erase or undo | With **Erase one stroke**, draw across a stroke to remove it. **Undo**, ⌘Z or Ctrl+Z on Windows and Linux takes back one step at a time. |
+| Return to selecting text or areas | Choose **Select an area or text**. |
+| Move or fold the wheel | Drag the round button or the wheel. Select the current tool again or press **Esc** to fold it. It also folds when you start drawing if it covers the file. |
+
+The tool, color, width, opacity and position of the wheel are kept for next time. On a phone, two fingers still scroll and zoom while you draw.
+
+For HTML and Markdown, the pen freezes what is on screen when you start. To mark another part, choose **Select an area or text**, move there and start again. If you see **Could not capture this view.**, use regular comments.
+
+### Select a time range in a video
+
+1. Drag along the bar below the video to select a range. A single press moves to that time.
+2. You can also press the current time, once for **Set range start** and again for **Set range end**.
+3. Select the start or end time, then use **‹** and **›** to move it by 0.1 s. **↻** repeats the selection and **×** clears it.
+4. Select **+** to comment on the range. To point to a place as well, use the pencil to box it. The place and the range are sent together.
+
+Playback speed only affects viewing and is not sent. For volume and full screen, choose **Audio / full screen…** in the speed list.
 
 ### Edit HTML text yourself
 
