@@ -138,7 +138,8 @@ def test_global_file_tab_reopens_only_on_demand(cockpit):
     wait("!!document.querySelector('.conversation-file-pin-action')")
     js.press('.conversation-file-pin-action')
     js.press('.file-pin-menu:popover-open [aria-label=Tab]')
-    assert js("document.querySelector('.conversation-file-pin-action').dataset.location") == 'conversation tab'
+    wait("document.querySelector('.file-sheet .conversation-file-pin-action')?.dataset.location==='tab'")
+    assert js("!!localStorage.getItem('oc-pinned-file:'+files.scope)")
     assert 'C' * 32 not in js("localStorage.getItem('oc-file-tabs-v1')")
     js, wait = reader(cockpit, reload=True)
     assert js('[files.reads,files.opened]') == [[], []]

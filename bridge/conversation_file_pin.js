@@ -143,7 +143,14 @@
       if(ref.path&&!ref.note&&!ref.media&&!ref.remote)
         return root.fileTabs.choose({kind:'path',path:ref.path,label:ref.label},null,agent);
     }
-    return {bind,preview:pinAction,cancel(){action=null;cancel();}};
+    function adopt(file){
+      if(current()!==file.agent||scope!==file.scope||!valid(file))return false;
+      const {key,row,label}=file;
+      if(!nodes.has(key)&&!save([...saved,{key,row,label}]))return false;
+      reopen({key,row,label},nodes.get(key).show);
+      return true;
+    }
+    return {bind,adopt,preview:pinAction,cancel(){action=null;cancel();}};
   }
   root.OrreryConversationFilePin=Object.freeze({mount});
 })(window);
