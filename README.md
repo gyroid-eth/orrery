@@ -91,8 +91,8 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれも親を持たない�
   </tr>
   <tr>
     <td colspan="2" valign="top">
-      <a href="docs/images/guides/file-feedback.gif"><img src="docs/images/guides/file-feedback.gif" alt="月の観望会の PDF に 3 件の希望をまとめて送り、Excel の機材表、地図、PowerPoint、3D モデル、Word、HTML、Markdown、動画にも印を付けて反映を確かめる"></a><br>
-      <strong>11. ファイルにペンで書き込んで、エージェントに頼む</strong> — 図に線を引いて「ここまで延ばして」、ポスターの 3 か所を囲んでまとめて送信。動画は時間の幅で、3D は測った寸法や断面でも伝えられます。（待ち時間を短縮）<br>
+      <a href="docs/images/guides/pen-sketch-to-3d.gif"><img src="docs/images/guides/pen-sketch-to-3d.gif" alt="スライドに描いた望遠鏡の下描きに、輪を回して選んだ金色を塗り、「本物みたいな 3D で」と送ると、エージェントの作った CG が同じ場所に入る"></a><br>
+      <strong>11. ファイルにペンで書き込んで、エージェントに頼む</strong> — スライドにラフに描いて「本物みたいな 3D で」と送ると、エージェントが 3D の道具で CG を作り、同じ場所に入れてくれます。図に線を引いて「ここまで延ばして」、ポスターの 3 か所を囲んでまとめて送信も。動画は時間の幅で、3D は測った寸法や断面でも伝えられます。（紹介動画から。待ち時間を短縮）<br>
       <a href="#file-comments">対応形式と上限</a> · Word・PowerPoint・Excel・PDF・Markdown・HTML・画像・動画・3D
     </td>
   </tr>
@@ -303,9 +303,11 @@ Claude Code・Codex・Gemini・DeepSeek・OpenCode Go・手元の Local LLM の�
 
 Reader で資料を開き、ペンで線を引くか図を囲んで「凡例を右に」と書けば、どこの話かが絵と一緒に伝わります。**Mac・Windows（WSL2）・Linux の PC と、送信を有効にしたスマホやタブレットで使えます。**
 
+![月の観望会の PDF に 3 件の希望をまとめて送り、Excel の機材表、地図、PowerPoint、3D モデル、Word、HTML、Markdown、動画にも印を付けて反映を確かめる](docs/images/guides/file-feedback.gif)
+
 ![月の観望会の地図に橋を描き、3D のフードを延ばし、ポスターに 3 件の希望を反映する様子](docs/images/guides/file-feedback-details.gif)
 
-デモでは待ち時間を短縮しています。
+デモでは待ち時間を短縮しています。一覧にある望遠鏡の CG は、下描きの載ったスライドを受け取ったエージェントが、Blender で実際に作った物です。同じことをするには、エージェントのいる PC に 3D の道具が要ります。
 
 ![PDF を開いて鉛筆を押し、余白にペンの輪を開いた所。望遠鏡の脚を赤い線で囲み、番号 1 のコメントが右の下書きに入っている](docs/images/guides/pen-wheel.png)
 
