@@ -91,8 +91,8 @@ Click any image to open it full size.
   </tr>
   <tr>
     <td colspan="2" valign="top">
-      <a href="docs/images/guides/file-feedback.en.gif"><img src="docs/images/guides/file-feedback.en.gif" alt="Send three notes together on a Moon watch PDF, then mark an Excel range, a map, a PowerPoint slide, a 3D model, Word, HTML, Markdown and video to see what changes."></a><br>
-      <strong>11. Draw on a file and ask your agent to change it</strong> — Draw a line on a figure and write “extend it to here,” or circle three spots on a poster and send them together. Point to a time range in a video, or to a measurement or section of a 3D model. (Waits shortened.)<br>
+      <a href="docs/images/guides/pen-sketch-to-3d.en.gif"><img src="docs/images/guides/pen-sketch-to-3d.en.gif" alt="Color a rough telescope sketch on a slide with gold picked from the spinning color wheel, send “Make it look real, in 3D,” and the agent’s 3D render takes its place"></a><br>
+      <strong>11. Draw on a file and ask your agent to change it</strong> — Sketch on a slide, write “Make it look real, in 3D,” and your agent builds the render with its 3D tools and puts it in the same spot. Draw a line on a figure and write “extend it to here,” or circle three spots on a poster and send them together. Point to a time range in a video, or to a measurement or section of a 3D model. (From the intro video. Waits shortened.)<br>
       <a href="#file-comments">Formats and limits</a> · Word, PowerPoint, Excel, PDF, Markdown, HTML, images, video and 3D
     </td>
   </tr>
@@ -303,9 +303,11 @@ Learn more: [Switch models and providers mid-conversation](docs/en/switch-model.
 
 Open a file in Reader, draw on it or circle a figure, and write “move the legend to the right.” The picture goes along with your words. **Use it on Mac, Windows (WSL2) or Linux, or on a phone or tablet with sending enabled.**
 
+![Send three notes together on a Moon watch PDF, then mark an Excel range, a map, a PowerPoint slide, a 3D model, Word, HTML, Markdown and video to see what changes.](docs/images/guides/file-feedback.en.gif)
+
 ![Add a bridge to a map, extend a 3D telescope hood and send three notes on a poster for the same stargazing event](docs/images/guides/file-feedback-details.en.gif)
 
-The demo shortens the waits.
+The demo shortens the waits. For the telescope at the top, the agent received the slide with the sketch and built the render in Blender. To do the same, the agent’s computer needs a 3D tool.
 
 ![A PDF with the pencil on and the pen wheel open in the margin. The legs of a telescope are circled in red, and comment 1 is in the draft on the right](docs/images/guides/pen-wheel.en.png)
 
