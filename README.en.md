@@ -216,7 +216,7 @@ The **[Android app](docs/en/android.md)** (Android 12 or later) connects when yo
 
 [iPhone and iPad · Web Push and building the prototype in Xcode](docs/en/ios.md)
 
-![Press the lightning button on a waiting bubble in the phone Reader, and the terminal receives it](docs/images/guides/queued-current-turn-mobile.gif)
+<img src="docs/images/guides/queued-current-turn-mobile.en.gif" width="260" alt="Press the lightning button on a waiting bubble in the phone Reader, and it joins the current turn (waits shortened)">
 
 Learn more: [Use ORRERY on a phone](docs/en/mobile.md) · [Android app](docs/en/android.md) · [Steer a working agent mid-turn](docs/en/steer.md).
 

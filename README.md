@@ -216,7 +216,7 @@ Claude Code・Codex・dsh・Hermes・Antigravity のどれを使っていても�
 
 [iPhone・iPad で使う（Web 通知と Xcode での試作のビルド）](docs/ios.md)
 
-![スマホの Reader で待ちの吹き出しの稲妻を押すと、端末が受け取る](docs/images/guides/queued-current-turn-mobile.gif)
+<img src="docs/images/guides/queued-current-turn-mobile.gif" width="260" alt="スマホの Reader で待ちの吹き出しの稲妻を押すと、今の turn に入る（待つ時間は縮めています）">
 
 詳しくは [スマホから使う](docs/mobile.md) · [Android アプリ](docs/android.md) · [作業中の割り込みの指示（Steer）](docs/steer.md)。
 
