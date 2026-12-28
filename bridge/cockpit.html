@@ -18,6 +18,7 @@
 <script src="spawn_picker.js"></script>
 <script src="effort_slider.js"></script>
 <script src="spawn_catalog_loader.js"></script>
+<script src="spawn_speed.js"></script>
 <script src="prefs_sync.js"></script>
 <script src="theme_core.js"></script>
 <script src="theme_controller.js"></script>
@@ -3293,6 +3294,10 @@
         <div id="spawnHelperField" hidden>
           <select class="spawn-helper" id="spawnHelper" aria-label="Helper model" title="Helper model"><option value="same">Same as main</option></select>
         </div>
+        <div id="spawnSpeedRow" hidden>
+          <label><input type="checkbox" id="spawnFast" aria-describedby="spawnSpeedHint">Fast</label>
+          <span id="spawnSpeedHint" role="status"></span>
+        </div>
         <div id="effortRow" hidden><div id="effortChoices"></div></div>
         <div id="spawnSwitchFoot" hidden><span></span><button type="button" class="oc-btn oc-btn--primary oc-btn--m oc-btn--auto oc-btn--text" id="spawnSwitchUse" disabled>Use</button></div>
       </div>
@@ -3473,6 +3478,7 @@ function buildSpawnPayload(values){
     ...(Number.isInteger(source.url_index)?{url_index:source.url_index}:{}),
     ...(typeof source.url_key==='string'?{url_key:source.url_key}:{}),
     model:String(source.model||'').trim(),
+    ...(source.provider==='codex'&&(source.speed==='fast'||source.speed==='standard')?{speed:source.speed}:{}),
     ...(String(source.effort||'').trim()?{effort:String(source.effort).trim()}:{}),
     dir:String(source.dir||'').trim()||null,
     role:String(source.role||'').trim(),
@@ -15168,6 +15174,15 @@ const providerTabs=document.getElementById('providerTabs');
 const modelChoices=document.getElementById('modelChoices');
 const effortRow=document.getElementById('effortRow');
 const effortChoices=document.getElementById('effortChoices');
+const spawnSpeed=createSpawnSpeed(document.getElementById('spawnSpeedRow'),
+  document.getElementById('spawnFast'),document.getElementById('spawnSpeedHint'));
+document.getElementById('spawnFast').addEventListener('change',()=>{
+  spawnProblem='';updateSpawnAvailability();
+});
+function spawnSpeedModel(){
+  return !spawnSwitch&&!spawnRemoteMode()&&selProvider==='codex'&&SpawnPicker.harnessKey(selHarness)==='codex'
+    ?selModel:null;
+}
 const spawnModelSearch=document.getElementById('spawnModelSearch');
 const spawnHelper=document.getElementById('spawnHelper');
 const spawnHarnesses=document.getElementById('spawnHarnesses');
@@ -15285,6 +15300,7 @@ function paintSpawnMachines(){
 function chooseSpawnMachine(slug){
   if(spawnFormIsBusy())return;
   if(slug===spawnMachineSlug)return;
+  spawnSpeed.reset();
   if(!spawnMachineSlug&&slug){spawnLocalDir=spawnDirPath;spawnLocalChoices=spawnLocalToolState();}
   if(spawnMachineMenu.matches(':popover-open'))spawnMachineMenu.hidePopover();
   for(const menu of [spawnComputerMenu,spawnBrowserMenu])if(menu.matches(':popover-open'))menu.hidePopover();
@@ -15774,6 +15790,9 @@ const spawnCatalogLoader=SpawnCatalogLoader.create({
     if(typeof spawnRemoteMode==='function'&&spawnRemoteMode())return;
     const data=catalog||{providers:[],dirs:[],naming:{adjectives:[],scientists:[],taken:[]}};
     spawnCatalog={...data,stale:status==='stale',loading:status==='loading',unavailable:status==='unavailable'};
+    if(!spawnSwitch&&spawnOverlay.classList.contains('on')){
+      spawnSpeed.refresh(status==='ready'?providerById('codex'):null);
+    }
     const signature=(catalog?'':status)+JSON.stringify(data);
     if(signature===spawnCatalogSignature){updateSpawnAvailability();return;}
     const refreshing=spawnCatalogSignature!==null;
@@ -16567,6 +16586,7 @@ function renderHarnesses(){
   const hasHelpers=helpers.some(h=>h.id!=='same'&&h.id!==model?.id);
   spawnHelper.disabled=!hasHelpers;document.getElementById('spawnHelperField').hidden=!hasHelpers;
   if([...spawnHelper.options].some(o=>o.value===previous))spawnHelper.value=previous;
+  spawnSpeed.select(spawnSpeedModel());
   renderSpawnTools();renderEfforts(p);renderSpawnModelChip();updateSpawnAvailability();
   if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnOpenChip);
 }
@@ -17252,6 +17272,7 @@ function restoreSpawnSelection(){
   }
 }
 function prepareSpawnForm(raw,task=''){
+  spawnSpeed.select(null);
   let draft=null;
   try{draft=JSON.parse(raw);}catch(_){/* an old or corrupt draft cannot block the form */}
   const saved=draft?.selection;
@@ -17402,6 +17423,7 @@ function closeSpawnModal(){
   if(spawnComputerMenu.matches(':popover-open'))spawnComputerMenu.hidePopover();
   if(spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
   if(spawnMachineMenu.matches(':popover-open'))spawnMachineMenu.hidePopover();
+  spawnSpeed.reset();
   spawnCatalogLoader.stop();++spawnDirDefaultEpoch;
   dismissSpawnSheet();
   if(!spawnOverlay.classList.contains('on'))return;
@@ -17431,6 +17453,7 @@ function spawnPayloadFromForm(){
     url_index:selectedSpawnModel()?.url_index,
     url_key:selectedSpawnModel()?.url_key,
     effort:effectiveSpawnEffort(providerById(selProvider),selModel),
+    speed:spawnSpeed.value(spawnSpeedModel()),
     dir,
   });
 }
@@ -17575,6 +17598,10 @@ async function submitSpawn(event){
     updateSpawnAvailability();return;
   }
   const payload=spawnPayloadFromForm();
+  if(spawnSpeed.needsReview()){
+    spawnProblem='Speed options changed. Choose again or reopen New agent to use the default.';
+    updateSpawnAvailability();return;
+  }
   const validationError=validateSpawnPayload(payload,spawnTaken);
   if(validationError){
     spawnProblem=payload.name&&spawnTaken.has(payload.name.toLowerCase())?`${validationError}. Roll another name.`:
@@ -17593,7 +17620,14 @@ async function submitSpawn(event){
     });
     result={};
     try{result=await response.json();}catch(_){/* HTTP status is still useful */}
-    if(!response.ok||!result.ok)throw new Error(spawnFailureReason(result,`HTTP ${response.status}`));
+    if(!response.ok||!result.ok){
+      const code=result?.failure?.code||result?.error_code;
+      if(attempt.revision===spawnFormRevision&&payload.speed&&
+         ['speed_catalog_stale','speed_catalog_unavailable','speed_not_declared'].includes(code)){
+        spawnSpeed.clear('Reopen New agent to refresh speed options.');
+      }
+      throw new Error(spawnFailureReason(result,`HTTP ${response.status}`));
+    }
   }catch(error){
     spawnLaunching=false;spawnLaunchName='';
     if(attempt.revision===spawnFormRevision){
