@@ -30,7 +30,11 @@
     let markdownEdit=false,openMarkdown=null;
     const noteHistory=[],documentView=root.OrreryConversationDocument;
     const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text!==undefined)el.textContent=text;return el;};
-    const fileLabel=(tag,cls,text)=>{const el=create(tag,cls,text);el.dataset.demoPath='';return el;};
+    function setLabel(el,text){
+      el.textContent=text;
+      if(el.classList.contains('conversation-preview-title')&&!root.OrreryDemo?.on)el.title=text;
+    }
+    const fileLabel=(tag,cls,text)=>{const el=create(tag,cls);el.dataset.demoPath='';setLabel(el,text);return el;};
     const button=(cls,text,action)=>{const el=create('button','cockpit-control conversation-action '+cls,text);el.type='button';el.addEventListener('click',action);return el;};
     // Heading buttons are icons only; the name lives in aria-label and title.
     const ICONS={
@@ -1356,7 +1360,7 @@
           return open(shown.ref,{record:shown.record});
         }
         if(ref.note){
-          if(data.label)title.textContent=data.label;
+          if(data.label)setLabel(title,data.label);
           isMarkdown=data.kind==='text'&&Boolean(data.document);
           host.classList.toggle('conversation-preview-document',isMarkdown);
         }

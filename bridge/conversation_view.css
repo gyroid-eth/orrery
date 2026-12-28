@@ -370,21 +370,12 @@ html[data-pdf-edit-chat-left]{
     > .conversation-preview[data-image-edit]:not([hidden]))
     > .conversation-thread{grid-area:chat}
 }
-.conversation-preview-head{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;padding:12px var(--oc-pane-pad);border-bottom:1px solid var(--hair)}
-.conversation-preview-title{font:calc(var(--conversation-text-size) * 12 / 13)/1.5 var(--mono);margin:0;padding:6px 0;flex:1 1 0;min-width:0;overflow-wrap:anywhere}
-/* Heading buttons: icon only, one tray, always one row (the name wraps). */
+.conversation-preview-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px var(--oc-pane-pad);border-bottom:1px solid var(--hair)}
+.conversation-preview-title{font:calc(var(--conversation-text-size) * 12 / 13)/1.5 var(--mono);margin:0;padding:6px 0;flex:1 1 14ch;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .conversation-preview-head .oc-tray{flex:none}
 .conversation-preview-head:has(.conversation-file-pin-action){flex-wrap:wrap}
-.conversation-preview-head:has(.conversation-file-pin-action) .oc-tray{max-width:100%;margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
-/* The two reading keys fit the ordinary one-line header when there is room.
-   A narrow PDF can keep a full title and wrap the same tray; no buttons shrink. */
-.conversation-preview-pdf .conversation-preview-head:has(> .oc-tray > .conversation-preview-pdf-speech){flex-wrap:wrap}
-.conversation-preview-pdf .conversation-preview-head:has(> .oc-tray > .conversation-preview-pdf-speech) > .conversation-preview-title{
-  min-inline-size:min(100%,var(--oc-btn-s))
-}
-.conversation-preview-pdf .conversation-preview-head > .oc-tray:has(> .conversation-preview-pdf-speech){
-  min-inline-size:0;max-inline-size:100%;margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end
-}
+.conversation-preview-head>.oc-tray{min-width:0;max-width:100%;margin-inline-start:auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.conversation-preview-head .oc-tray>.oc-btn{min-width:min(24px,var(--oc-size));flex-shrink:1}
 .conversation-preview-notice{font:calc(var(--conversation-text-size) * 10 / 13)/1.6 var(--mono);padding:10px 12px;color:var(--ink-dim)}
 .conversation-preview-notice:empty{display:none}
 .conversation-preview[data-pdf-pages] > .conversation-preview-current-pdf,

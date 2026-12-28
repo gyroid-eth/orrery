@@ -249,16 +249,24 @@ def test_image_heading_keeps_its_buttons_in_order_around_the_pin(cockpit):
     js, wait = reader(cockpit)
     image = base64.b64encode(png()).decode()
     js(f"files.image={{kind:'image',mime:'image/png',data:'{image}',width:640,height:400,image_version:'e'.repeat(64)}}")
-    js("""conversationView.close();files.refs[0].label='Chart.png';
+    js("""conversationView.close();files.refs[0].label='0123456789abcdef0123456789abcdef.png';
         files.source.reference=async()=>files.image;conversationView.open()""")
     chip = "document.querySelector('.conversation-files .conversation-file')"
-    wait(chip + "?.textContent.includes('Chart.png')")
+    wait(chip + "?.textContent.includes('abcdef.png')")
     js(chip + '.click()')
     wait_preview(js, wait, "!!document.querySelector('.conversation-file-pin-action')")
     # Images have no Read aloud. The pin goes in front of Reveal and moves nothing else.
+    for width in (180, 240, 460, 306):
+        assert js("""(() => {
+          const head=document.querySelector('.conversation-preview-head'),title=head.querySelector('h3');
+          head.closest('.conversation-preview').style.cssText='flex:none;width:%dpx';
+          const rows=new Set([...head.querySelectorAll('button')].map(b=>b.offsetTop));
+          return rows.size===1&&title.title===files.refs[0].label&&title.clientHeight<36&&
+            head.offsetHeight<95&&head.scrollWidth<=head.clientWidth+1;
+        })()""" % width)
     assert js("""[...document.querySelectorAll('.conversation-preview-head .oc-tray > button')]
         .map(button=>button.getAttribute('aria-label'))""") == [
-        'Reply with reference', 'Add notes', 'Full screen', 'Pin file to this conversation',
+        'Reply with reference', 'Add notes', 'Full screen', 'Pin file',
         'Reveal in file manager', 'Close preview']
 
 
