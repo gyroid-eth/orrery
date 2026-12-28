@@ -649,15 +649,17 @@ function placeCrops(box,tiles){
       if(process.hidden===compacting)process.hidden=!compacting;
       const phaseTime=compacting&&typeof current.reader_phase_elapsed==='string'?current.reader_phase_elapsed:'';
       if(processTime.textContent!==phaseTime)processTime.textContent=phaseTime;
-      const state=opened&&presented&&current.running===true&&!current.switching&&['work','wait','ask','question','stalled'].includes(current.act_state)?
-        (current.act_state==='ask'?'question':current.act_state):'';
+      const active=opened&&presented&&current.running===true&&!current.switching;
+      const shown=current.act_disp??current.act_state;
+      const state=active&&['work','wait','ask','question','stalled'].includes(shown)?
+        (shown==='ask'?'question':shown):'';
       let label=state==='work'?'Working':state==='wait'?'Idle':state==='stalled'?'Stalled':state?'Waiting for you':'';
       let elapsed=state==='work'&&typeof current.work_disp==='string'?current.work_disp.trim():'';
       activityEl.classList.toggle('activity-paused',document.hidden||!presented||!opened);
       panel.classList.toggle('conversation-inactive',document.hidden||!presented||!opened);
       const hidden=!state||compacting||stepActivity||state==='work'&&Boolean(liveRow)||!events.size&&(!mode||last.failed)&&['work','wait'].includes(state);
       const speaking=state==='work'&&!hidden;
-      waitingForModel=speaking&&!current.isRemote&&current.localModel===true&&['dsh','hermes'].includes(current.program);
+      waitingForModel=speaking&&current.act_state==='work'&&!current.isRemote&&current.localModel===true&&['dsh','hermes'].includes(current.program);
       loadWatch.kick();
       const load=loadWatch.load,mark=load?.mark,shownMark=workingByline.querySelector('.load-orbit');
       if(load){label=root.OrreryModelLoad.label(load);elapsed=root.OrreryModelLoad.time(load);}
@@ -666,7 +668,7 @@ function placeCrops(box,tiles){
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
       const nextTitle=(state==='stalled'?(current.stall_reason||'Stalled'):label)+(elapsed?' · '+elapsed:'');
       const sameBody=activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:'')&&activityLabel.textContent===label;
-      if(!current.switching)preview?.agentState(state);
+      if(!current.switching)preview?.agentState(active?current.act_state:'');
       if(sameBody){
         if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
         return;

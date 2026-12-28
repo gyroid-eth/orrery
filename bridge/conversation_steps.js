@@ -192,7 +192,7 @@ SOFTWARE.
     let activeDetail=null;
     function activityState(context){
       // A missed terminal sample does not end the recorded run.
-      return context?.running===true?(context.act_state||current.act_state):null;
+      return context?.running===true?((context.act_disp??context.act_state)||current.act_state):null;
     }
     const doingWork=context=>['work','ask','question'].includes(activityState(context));
     function setActivity(context,isVisible){

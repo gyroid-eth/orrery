@@ -11,6 +11,17 @@ def set_activity(js, state, elapsed=None, running=True):
     js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'+json.dumps(dict(act_state=state, work_disp=elapsed, running=running))+');document.dispatchEvent(new Event("oc:agents"))')
 
 
+def test_reader_display_activity_keeps_raw_state(cockpit):
+    js, _, _ = opened(cockpit)
+    js("currentAgents.find(a=>a.name==='ReviewFixture').act_disp='work'")
+    set_activity(js, 'wait', '12s')
+    assert js("reader.querySelector('.conversation-activity-label').textContent") == 'Working'
+    assert js("currentAgents.find(a=>a.name==='ReviewFixture').act_state") == 'wait'
+    js("delete currentAgents.find(a=>a.name==='ReviewFixture').act_disp")
+    set_activity(js, 'wait')
+    assert js("reader.querySelector('.conversation-activity-label').textContent") == 'Idle'
+
+
 def opened(cockpit, theme='dark', layout='desktop'):
     rows=[event('activity-text'+str(i), text='Generated reader line '+str(i)+'.\nAnother line to keep reading.') for i in range(40)]
     js,wait,client=prepare(cockpit,theme,layout,rows)
