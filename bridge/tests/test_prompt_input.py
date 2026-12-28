@@ -3804,7 +3804,9 @@ def test_other_providers_still_block_slash_menu_navigation_while_running(provide
     (text, case) for text in ('/mod', 'Check status', 'scrolled')
     for case in ('success', 'reregistered', 'expired', 'unknown', 'twice')
 ] + [('scrolled', 'local'), ('scrolled', 'local-reregistered'), ('scrolled', 'changed'),
-     ('Check status', 'local'), ('Check status', 'local-reregistered'), ('Check status', 'streaming')])
+     ('Check status', 'local'), ('Check status', 'local-reregistered'), ('Check status', 'streaming'),
+     *[('Check status', 'padding-' + change) for change in
+       ('only', 'queue', 'draft', 'leading', 'cursor', 'style', 'rows')]])
 async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_path, text, case):
     from contextlib import nullcontext
     from mobile_input import InputCoordinator
@@ -3834,6 +3836,12 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
         menu = ([(' ' if moved else '>') + ' /model  Set model',
                  ('>' if moved else ' ') + ' /mod    Test skill', '', '  ↑/↓ Navigate · enter Select · tab Complete']
                 if (is_slash and draft) else [])
+        if case.startswith('padding-'):
+            return {
+                'meta': ['6', '0', str(2 + len(draft)), '1', 'agy'],
+                'lines': ['output', spinner, '└ Tip: Help', '▸ First'.ljust(80), '▸ Second', border,
+                          '> ' + draft, border, 'Press up to edit queued messages    auto · Fixture · high'],
+            }
         if case == 'streaming':
             return {
                 'meta': ['5', '0', str(2 + len(draft)), '1', 'agy'],
@@ -3895,6 +3903,21 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
             bridge._approval_revisions['%1'] = generation
             if (len(keys) == 1 and case != 'local') or case == 'twice' or (case == 'streaming' and len(keys) == 2):
                 stage = snapshot('⡿  Running command... 4s', text)
+                if case.startswith('padding-'):
+                    stage['lines'][2:5] = ['└ Tip: Help'.ljust(80), '▸ First'.ljust(41), '▸ Second'.ljust(80)]
+                    stage['lines'][6] = stage['lines'][6].ljust(80)
+                    if case == 'padding-queue':
+                        stage['lines'][3] = '▸ F1rst'.ljust(41)
+                    elif case == 'padding-draft':
+                        stage['lines'][6] = '> Check  status'
+                    elif case == 'padding-leading':
+                        stage['lines'][3] = ' ▸ First'
+                    elif case == 'padding-cursor':
+                        stage['meta'][2] = str(3 + len(text))
+                    elif case == 'padding-style':
+                        stage['lines'][4] = '\x1b[41m' + stage['lines'][4]
+                    elif case == 'padding-rows':
+                        stage['lines'].append('')
                 if case == 'changed':
                     stage['lines'][1] = 'Different output'
                 if case == 'reregistered':
@@ -3923,7 +3946,7 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
         assert checks[-1] == 18 and diagnostics['reason'] == 'input_target_changed'
     elif case == 'streaming':
         assert result == 'accepted' and keys == ['C-m'] * 3 and delivered == ['C-m']
-    elif case == 'success':
+    elif case in ('success', 'padding-only'):
         assert result == 'accepted'
         assert delivered == (['Down', 'C-m'] if is_slash else ['C-m'])
         assert keys == [first, *delivered]

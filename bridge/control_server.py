@@ -2314,6 +2314,12 @@ class TmuxControlBridge:
 
         streaming_output = False
 
+        def streaming_rows(lines):
+            # tmux -J can pad even the draft to the pane width on redraw.
+            # The parsed draft and cursor must still match in retry_key.
+            start = lines.index(submission.AGY_SPINNER_NORMALIZED)
+            return [row.rstrip(' ') for row in lines[start:]]
+
         async def retry_key(view, key, screen_lines, observation):
             nonlocal streaming_output
             fd, incarnation, generation = observation
@@ -2333,13 +2339,13 @@ class TmuxControlBridge:
             else:
                 current_lines = await capture_retry_screen(retry_metadata, retry_generation)
             # Output above a verified spinner can stream between attempts.
-            # Keep the entire queue, draft (including spaces) and footer exact.
+            # Compare every row below it, including styling.
             marker = submission.AGY_SPINNER_NORMALIZED
             if (agy and key == 'C-m' and streaming_prompt(view, screen_lines)
                     and current_lines is not None and marker in current_lines):
                 streaming_output = current_lines != screen_lines
-                screen_lines = screen_lines[screen_lines.index(marker):]
-                current_lines = current_lines[current_lines.index(marker):]
+                screen_lines = streaming_rows(screen_lines)
+                current_lines = streaming_rows(current_lines)
             if current_lines != screen_lines:
                 raise ScreenChangedBeforeKey('screen-changed-before-key')
             await begin_observed_key(current, key, (fd, incarnation, retry_generation))
