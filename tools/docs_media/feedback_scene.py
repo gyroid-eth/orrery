@@ -16,7 +16,6 @@ from voice_scene import read_full
 ADD = ".conversation-pdf-region-editor:not([hidden]) .conversation-pdf-region-add"
 LAYER = ".conversation-ink-layer.drawing"
 VIEW = (1240, 960)
-WIDE = (2000, 760)
 PANE = ".conversation-preview:not([hidden])"
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 # Demo hides the small pictures of a note. Every file here is a sample, so the capture shows them.
@@ -104,6 +103,17 @@ def open_file(page, url):
     click(page, FILE)
 
 
+def fit(page, width, height):
+    """Narrow the window until the file takes this width, so that its controls look large in the picture."""
+    for window in range(1960, 900, -20):
+        page.resize(window, height)
+        page.js("new Promise(done=>setTimeout(()=>done(true),120))")
+        left, _, right, _ = page.rect(PANE)
+        if right - left <= width:
+            return
+    raise RuntimeError(f"The file stays wider than {width}")
+
+
 def save_pen(page, destination, url, language):
     """The open wheel beside a drawn angle and a numbered comment."""
     sharp(page)
@@ -111,8 +121,8 @@ def save_pen(page, destination, url, language):
     click(page, PENCIL[PDF])
     page.wait(f"document.querySelector('{PDF} img')?.naturalWidth")
     page.wait("document.querySelector('.conversation-ink:not([hidden])')")
-    # The drawing has to be in view.
-    page.page.call("Input.dispatchMouseEvent", type="mouseWheel", x=500, y=500, deltaX=0, deltaY=120)
+    # The drawing has to be in view, and the text above the wheel.
+    page.page.call("Input.dispatchMouseEvent", type="mouseWheel", x=500, y=500, deltaX=0, deltaY=170)
     page.js("new Promise(done=>setTimeout(()=>done(true),400))")
     take(page, "Pen")
     draw(page, angle())
@@ -134,8 +144,10 @@ def save_pen(page, destination, url, language):
 
 def save_mesh(page, destination, url, language):
     """The sizes and the hole, then the cut beside the whole part."""
-    sharp(page, WIDE)
+    sharp(page, (1960, 760))
     open_file(page, url)
+    page.wait(f"document.querySelector('{PANE}')?.offsetWidth")
+    fit(page, 620, 760)
     page.wait(f"document.querySelector('{MESH}')?.width")
     page.wait("document.querySelector('.mesh-hole')")
     # Turn the wall to the back, so that it does not hide the hole.
@@ -160,13 +172,14 @@ def save_mesh(page, destination, url, language):
 
 def save_clip_range(page, destination, url, language):
     """Drag over one caption, move its end by 0.1 second, repeat it, and comment on that part."""
-    page.scale = 1
-    page.resize(1600, 860)
+    sharp(page, (1960, 860))
     open_file(page, url)
+    page.wait(f"document.querySelector('{PANE}')?.offsetWidth")
+    fit(page, 600, 860)
     video = ".conversation-preview video"
     page.wait(f"document.querySelector('{video}')?.readyState>=2&&document.querySelector('.conversation-video-range')?.offsetWidth")
-    left, top, right, _ = page.rect(".conversation-body")
-    size = tuple(2 * round(v / 2) for v in (right - left, (right - left) * .56))
+    left, top, right, bottom = page.rect(PANE)
+    size = 800, 2 * round(400 * (bottom - top) / (right - left))
     film = Film(page)
     film.drain(1)
     film.js("document.activeElement.blur()")

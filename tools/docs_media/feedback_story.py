@@ -45,7 +45,7 @@ GUIDE = {
 }
 
 
-LEFT, TOP, UNIT = 20, 70, .18  # Millimeters: the place of the drawing on the page, and one of its units.
+LEFT, TOP, UNIT = 38, 70, .18  # Millimeters: the place of the drawing on the page, and one of its units.
 
 
 def spot(x, y):
@@ -137,9 +137,12 @@ class FeedbackReview(Review):
 
     def record(self, agent, after, event):
         result = super().record(agent, after, event)
+        # The preview offers its pin only for a file the record can find again.
+        result.update(after="0" * 24 + ":1", file_pin_scope="a" * 64)
         for row in result["events"]:
+            row["id"] = "1"
             for ref in row.get("references", []):
-                ref["label"] = self.name
+                ref.update(label=self.name, file_pin_key="b" * 64)
                 if self.scene == "leaflet":
                     ref["pdf_location"] = "1" * 64
         return result
