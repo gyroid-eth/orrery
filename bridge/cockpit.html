@@ -8057,7 +8057,6 @@ if(soloSession){
       try{
         if(Object.hasOwn(request,'sync'))result={status:await stickerSync(request.action,request.sync,request.operation_id)};
         else if(Object.hasOwn(request,'attachment'))result=await peerStickerFile(request);
-        else if(Object.hasOwn(request,'file'))result=await localStickerFile(request);
         else if(Object.hasOwn(request,'note'))result={status:await OrreryVaultNotes.sticker(request.note,request.open)};
         else result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);
       }catch{}
@@ -18916,19 +18915,8 @@ async function deliverPeerSticker(record,text,files){
     return refuse(result.message);
   }finally{record.sending=false;}
 }
-// A local file can still be read when its sender has gone away.
-async function localStickerFile({file,open,session,senderId}){
-  if(open==='preview'){
-    const press=++stickerFilePress,isCurrent=()=>press===stickerFilePress;
-    try{
-      await openMailFilePreview(file,{signal:AbortSignal.timeout(19000),isCurrent,session,senderId});
-      if(isCurrent())await showPeerReaderWindow();
-      return {status:'opened'};
-    }catch(error){
-      if(!isCurrent())return {status:'opened'};
-      return {status:'failed',reason:STICKER_FILE_REASONS[error.code]||'Couldn’t open the file'};
-    }
-  }
+// A Windows sticker of this computer: show its file in Explorer, or its note in Obsidian.
+async function localStickerFile({file,open}){
   if(open!=='explorer')return {status:await OrreryVaultNotes.sticker(file,open)};
   const response=await fetch('/telemetry/reveal-path',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({path:file,literal:true,reveal:true})});
@@ -21227,28 +21215,7 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
       if(!options.isCurrent())return;
       const source=new OrreryConversationSource.Source();
       const data=await source.mailPathPreview(path,{signal:options.signal});
-      const ref={path,label:data.label||path.split('/').pop()};
-      const {session,senderId,isCurrent}=options;
-      const available=()=>{
-        if(!session||!isCurrent()||!conversationView.enabled()||paneWindows.has(session)||
-           !stickerDestinationAvailable(session)||!panesInSession(session).length)return false;
-        const agent=currentAgentNamed(session);
-        return !senderId||String(agent?.mail_agent_id??agent?.agent_id)===senderId;
-      };
-      const inReader=async()=>{
-        if(!available())return false;
-        const view=await conversationView.ready();
-        if(!view||!available())return false;
-        jumpToSessionTarget(session);
-        if(activeSession()!==session||!available())return false;
-        view.open();
-        return view.openState(session)&&view.previewSticker(session,ref,data);
-      };
-      if(await inReader().catch(()=>false)){
-        if(isCurrent()&&viewer?.selected)viewer.close();
-        return;
-      }
-      await show(ref,data,{...options,source});
+      await show({path,label:data.label||path.split('/').pop()},data,{...options,source});
     },
     async openStickerFilePreview(label,data,media,isCurrent){
       await loadCockpitMarkdown();

@@ -73,30 +73,50 @@ def wait_preview(js, wait, ready):
     assert js(ready), js(message)
 
 
-def test_one_file_replace_reload_reauthorize_and_unpin(cockpit):
+def test_multiple_files_reload_reauthorize_and_unpin(cockpit):
     js, wait = reader(cockpit)
     assert js("!document.querySelector('.conversation-file-pin')")
     pin(js, wait)
     assert js("document.querySelector('.conversation-file-pin span').textContent") == 'Research.md'
     pin(js, wait, 1)
     assert js("document.querySelectorAll('.conversation-file-pin:not([hidden])').length") == 1
-    assert js("document.querySelector('.conversation-file-pin span').textContent") == 'Samples.csv'
+    assert js("[...document.querySelectorAll('.conversation-file-pin [data-demo-path]')].map(n=>n.textContent)") == [
+        'Research.md', 'Samples.csv']
     # Another tab saving the same pin repaints the row without taking the focus.
     js("""document.querySelector('.conversation-file-pin button').focus();
         dispatchEvent(new StorageEvent('storage',{key:'oc-pinned-file:'+files.scope}))""")
     assert js("document.activeElement===document.querySelector('.conversation-file-pin button')")
     stored = js("localStorage.getItem('oc-pinned-file:'+files.scope)")
-    assert json.loads(stored) == {'row': '120', 'label': 'Samples.csv', 'key': 'c' * 64}
+    assert json.loads(stored) == [{'row': '120', 'label': 'Research.md', 'key': 'b' * 64},
+                                  {'row': '120', 'label': 'Samples.csv', 'key': 'c' * 64}]
     js, wait = reader(cockpit, reload=True)
     assert js("!document.querySelector('[data-event-id=\"120\"]')")
-    js.press('.conversation-file-pin button')
+    assert js('files.reads') == []
+    js.press('.conversation-file-pins > div:nth-child(2) button')
     wait("document.querySelector('.conversation-preview-text')?.textContent==='updated sample'")
     assert js('[files.reads,files.opened]') == [[1], ['N' * 32]]
     assert js("!document.querySelector('[data-event-id=\"120\"]')")
+    assert js("document.querySelector('.conversation-file-pin [aria-current]').textContent") == 'Samples.csv'
+    js.press('.conversation-file-pin-action')
     js.press('.conversation-preview-close')
+    assert js("document.querySelector('.conversation-file-pin span').textContent") == 'Research.md'
     js.press('.conversation-file-pin button:last-of-type')
     assert js("!document.querySelector('.conversation-file-pin')")
     assert js("localStorage.getItem('oc-pinned-file:'+files.scope)") is None
+
+
+def test_legacy_pin_survives_adding_an_identically_named_file(cockpit):
+    js, wait = reader(cockpit)
+    js("""localStorage.setItem('oc-pinned-file:'+files.scope,
+          JSON.stringify({row:'120',label:'Samples.csv',key:'b'.repeat(64)}));
+          dispatchEvent(new StorageEvent('storage',{key:'oc-pinned-file:'+files.scope}))""")
+    pin(js, wait, 1)
+    assert js("[...document.querySelectorAll('.conversation-file-pins small')].map(s=>s.textContent)") == ['#1', '#2']
+    js("document.querySelector('.conversation-file-pins button').focus()")
+    for kind in ('keyDown', 'keyUp'):
+        cockpit[2].call('Input.dispatchKeyEvent', type=kind, key='Delete', code='Delete')
+    assert js("document.activeElement===document.querySelector('.conversation-file-pins button')")
+    assert js("JSON.parse(localStorage.getItem('oc-pinned-file:'+files.scope)).map(p=>p.key)") == ['c' * 64]
 
 
 def test_same_name_changed_grant_and_conversation_switch(cockpit):

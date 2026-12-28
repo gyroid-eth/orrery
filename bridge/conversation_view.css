@@ -153,8 +153,12 @@
 .conversation-body{display:flex;flex:1;min-height:0;min-width:0}
 .conversation-thread{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
 .conversation-file-pin:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:6px var(--oc-pane-pad);border-bottom:1px solid var(--hair)}
-.conversation-file-pin .oc-btn--text{min-width:0;max-width:calc(100% - var(--oc-btn-s) - 4px);text-transform:none}
-.conversation-file-pin [data-demo-path]{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conversation-file-pins{display:flex;gap:6px;max-width:100%;overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--ink-faint) transparent;overscroll-behavior-x:contain}
+.conversation-file-pins>div{display:flex;align-items:center;flex:none;max-width:100%;background:var(--hair-2);border-radius:8px}
+.conversation-file-pins .oc-btn--text{min-width:0;text-transform:none}
+.conversation-file-pins .oc-btn--text[aria-current]{color:var(--amber);background:var(--amber-glow)}
+.conversation-file-pins [data-demo-path]{min-width:0;max-width:22ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conversation-file-pins small:empty{display:none}
 .conversation-file-pin [role=status]:not(:empty){flex-basis:100%;color:var(--ink-dim);font:calc(var(--conversation-text-size) * 11 / 13)/1.5 var(--mono)}
 .conversation-full .conversation-scroll{padding-left:var(--oc-pane-pad-wide);padding-right:var(--oc-pane-pad-wide)}
 .conversation-full .conversation-events{max-width:960px;margin:0 auto}
