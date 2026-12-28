@@ -124,10 +124,10 @@
     let depth=0;
     for(let i=start;i<text.length&&i<limit;i++){
       const ch=text[i];
-      if(ch==='（')depth++;
-      else if(ch==='）'){if(!depth)break;depth--;}
+      if(ch==='\uff08')depth++;
+      else if(ch==='\uff09'){if(!depth)break;depth--;}
       else if(ch==='.'&&!depth&&/[a-z0-9]/i.test(text[i+1]||''))return i;
-      else if(ch!=='、'&&ch!==' '&&(URL_END.test(ch)||'/~:[]()'.includes(ch)))break;
+      else if(ch!=='\u3001'&&ch!==' '&&(URL_END.test(ch)||'/~:[]()'.includes(ch)))break;
     }
     return start;
   }
@@ -138,7 +138,9 @@
     let end=begin,closedSquare=null,originalEnd=null;const round=[],square=[];
     while(end<text.length&&(originalEnd===null||end-begin<=SPAN)){
       const ch=text[end];
-      if(ch==='（'||ch==='、'){
+      // A version like v1.2 in prose can look like an extension.
+      if(originalEnd!==null&&(ch==='/'||ch==='['||text.startsWith('~/',end))){end=originalEnd;break;}
+      if(ch==='\uff08'||ch==='\u3001'){
         const tail=filenameTail(text,end,begin+SPAN-1);
         if(tail===end)break;
         originalEnd??=end;

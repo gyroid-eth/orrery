@@ -99,6 +99,8 @@ def test_japanese_separators_keep_existing_links(document):
     assert candidates('/a.md（注.md、次に',document)['values']==['/a.md']
     assert candidates('/a.md、次に',document)['values']==['/a.md']
     assert candidates('/a.md、次はb.md'+'です'*1000,document)['values']==['/a.md']
+    for path in ('/new.md','~/new.md'):
+        assert candidates('/旧.md、v1.2は'+path,document)['values']==['/旧.md',path]
 
 
 def test_candidates_keep_spaces_balanced_brackets_and_tilde_without_url_parts():
@@ -495,7 +497,10 @@ def test_fullwidth_filename_in_reader(cockpit, path_backend, tmp_path):
     origin,reads=path_backend
     target=tmp_path/'会の案内（12月）、最終版.md'
     target.write_text('# December', encoding='utf-8')
-    event=message('fullwidth', f'資料は{target}、次に\n\n`{target}`。')
+    new=tmp_path/'new.md'
+    new.write_text('# Revised', encoding='utf-8')
+    event=message('fullwidth', f'資料は{target}、次に\n\n`{target}`。\n\n'
+                  f'{tmp_path}/旧.md、v1.2は{new}\n\n{tmp_path}/旧.md、v1.2は[新版](https://example.org/x)')
     client.call('Page.navigate',url=origin+'/cockpit.html')
     wait("typeof conversationView!=='undefined'&&typeof createPane==='function'")
     js('clearTimeout(reconnectTimer);scheduleReconnect=()=>{}')
@@ -506,7 +511,8 @@ def test_fullwidth_filename_in_reader(cockpit, path_backend, tmp_path):
     wait('document.querySelector("[data-event-id=fullwidth]") && !document.querySelector("[data-path-candidate]")')
     if output:=os.getenv('LINK_SHOT'):
         Path(output).write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
-    assert js('Array.from(document.querySelectorAll("[data-event-id=fullwidth] a[data-local-path]"),a=>a.textContent)')==[str(target)]*2
+    assert js('Array.from(document.querySelectorAll("[data-event-id=fullwidth] a"),a=>a.textContent)')==[str(target)]*2+[str(new),'新版']
+    assert js('document.querySelector("[data-event-id=fullwidth] a[href^=https]").href')=='https://example.org/x'
     assert reads==[]
     js('document.querySelector("[data-event-id=fullwidth] a[data-local-path]").click()')
     wait('document.querySelector(".conversation-preview-content h1")?.textContent==="December"')
