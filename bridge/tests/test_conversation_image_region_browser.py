@@ -121,13 +121,13 @@ def test_small_image_zoom_out_shrinks_instead_of_growing(cockpit):
     assert w75 < w100, f'Expected zoom out to shrink 160px image, got {w100} -> {w75}'
 
 
-def test_large_image_follows_expanded_pane_and_window_resize(cockpit):
+def test_large_image_keeps_pane_and_follows_window_resize(cockpit):
     js, wait, client = _setup_image_reader(cockpit, _img_payload(1600, 900))
     w_before = js("document.querySelector('.conversation-image-region-surface').getBoundingClientRect().width")
     js("document.querySelector('.conversation-preview-add-image-note').click()")
     wait("document.querySelector('.conversation-preview[data-image-edit]')!==null")
     w_edit = js("document.querySelector('.conversation-image-region-surface').getBoundingClientRect().width")
-    assert w_edit > w_before, f'Expected edit mode to widen large image: {w_before} -> {w_edit}'
+    assert w_edit == w_before
     assert js("document.querySelector('.conversation-image-region-surface').style.width") == ''
 
     # Narrow window -> image shrinks with pane

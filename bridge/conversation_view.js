@@ -1540,9 +1540,14 @@ function placeCrops(box,tiles){
           fingerprint(current)===contextKey&&agent;
       },
     });
+    let beforePreview;
     const preview=root.OrreryConversationPreview?.mount({host:el('.conversation-preview'),source,
       onFilePin:filePin?.preview,
       onBeforeOpen:()=>{
+        if(!beforePreview){
+          remember(true);
+          beforePreview={fullWidth,contextKey,position:lastPosition,scrollAt:lastUserScrollAt};
+        }
         const mail=mailOwner(boundContext),pane=root.pinDeck?.windowOwner?.();
         const record=mode==='snapshot'?'snapshot':last.bindingId;
         documentOwner=pane?.draft&&pane.owner||{name:agent,mail,key:mail||contextKey,pane,created:boundContext.created,record};
@@ -1552,7 +1557,17 @@ function placeCrops(box,tiles){
         }
         layoutChanged();
       },
-      onClose:()=>{filePin?.cancel();documentOwner=null;layoutChanged();},onActivate:()=>expand(true),mutate:changeTail,
+      onClose:visual=>{
+        filePin?.cancel();documentOwner=null;
+        const prior=beforePreview;beforePreview=null;
+        if(visual&&opened&&prior&&prior.contextKey===contextKey){
+          if(!prior.fullWidth)expand(false);
+          if(prior.scrollAt===lastUserScrollAt){
+            lastPosition=prior.position;restoreReading(true);
+          }
+        }
+        layoutChanged();
+      },onActivate:()=>expand(true),mutate:changeTail,
       capturePdfEditOwner,openPdfUrl:openExternalUrl,conversationKey:()=>contextKey,
       captureMailOwner(){
         const owner=documentOwner;
@@ -3051,7 +3066,7 @@ function placeCrops(box,tiles){
     if(bindToggle)listen(toggle,'click',()=>{
       if(opened){onActivate();close();}else open();
     });
-    listen(expandButton,'click',event=>{event.stopPropagation();onActivate();if(fullWidth)preview?.close();expand(!fullWidth);});
+    listen(expandButton,'click',event=>{event.stopPropagation();onActivate();const next=!fullWidth;if(!next)preview?.close();expand(next);});
     for(const type of ['pointerdown','mousedown'])listen(expandButton,type,event=>event.stopPropagation());
     listen(expandButton,'keydown',event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();close();}});
     listen(expandButton,'focus',()=>onActivate());

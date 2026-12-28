@@ -275,10 +275,17 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-pdf-region-surface{position:relative;flex:none;background:#fff;border:1px solid var(--hair)}
 .conversation-image-region-surface{display:inline-block;max-width:100%;margin:auto;background:repeating-conic-gradient(#8882 0% 25%,transparent 0% 50%) 50% / 16px 16px;user-select:none;-webkit-user-select:none}
 .conversation-image-region-surface.conversation-pdf-region-drawing,.conversation-image-region-surface.conversation-pdf-region-drawing > .conversation-preview-image{cursor:crosshair;touch-action:none}
+.conversation-preview-content:has(> video.conversation-markdown-video){container-type:size;--video-height:max(100px,100cqh - 132px)}
+@media(max-height:620px){
+  .conversation-preview:has(> .conversation-preview-content > video) > .conversation-preview-current-file{display:none}
+  .conversation-preview-content:has(> video.conversation-markdown-video){padding-block:0;--video-height:max(32px,100cqh - 54px)}
+  .conversation-markdown-video ~ .conversation-image-region-float{position:absolute;top:4px;bottom:auto}
+}
+.conversation-markdown-video + .conversation-image-region-surface:not([hidden]){display:block;border:0}
 .conversation-image-region-surface > .conversation-preview-image{width:100%;height:100%;max-width:none;margin:0;background:none}
 .conversation-image-region-status{font:calc(var(--conversation-text-size) * 11 / 13)/1.5 var(--mono);color:var(--ink-dim);padding:0 0 6px}
 .conversation-image-region-float{position:sticky;bottom:8px;margin-left:auto;width:max-content;z-index:3}
-.conversation-preview-content:has(> .conversation-image-region-surface){position:relative}
+.conversation-preview-content:has(> .conversation-image-region-surface){position:relative;scrollbar-gutter:stable}
 .conversation-preview-content > .conversation-pdf-region-said{pointer-events:none;top:44px}
 .conversation-pdf-region-image{display:block;width:100%;height:100%}
 .conversation-pdf-region-image[hidden]{display:none}
@@ -336,7 +343,7 @@ html[data-pdf-edit-chat-left]{
     > .conversation-body > .conversation-preview[data-markdown-edit]:not([hidden]),
     > .col.term > .screen
     .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body > .conversation-preview[data-image-edit]:not([hidden]))
+    > .conversation-body > .conversation-preview[data-visual-preview]:not([hidden]))
     > .col.term{grid-column:1/-1}
   .grid:has(> .col.term > .screen
     .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
@@ -347,13 +354,13 @@ html[data-pdf-edit-chat-left]{
     > .conversation-body > .conversation-preview[data-markdown-edit]:not([hidden]),
     > .col.term > .screen
     .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body > .conversation-preview[data-image-edit]:not([hidden]))
+    > .conversation-body > .conversation-preview[data-visual-preview]:not([hidden]))
     > :is(.col.roster,.col.mail,.roster-divider,.mail-divider){display:none}
   .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
     > .conversation-body:has(> .conversation-preview-pdf:not([hidden]) > .conversation-preview-content
     > section.conversation-preview-notice:not([hidden]) > .conversation-pdf-region-fill,
     > .conversation-preview[data-markdown-edit]:not([hidden]),
-    > .conversation-preview[data-image-edit]:not([hidden])){
+    > .conversation-preview[data-visual-preview]:not([hidden])){
     display:grid;grid-template-columns:var(--pdf-edit-columns,minmax(0,2fr) minmax(0,1fr));
     grid-template-areas:var(--pdf-edit-order,"pdf chat");grid-template-rows:minmax(0,1fr)
   }
@@ -361,18 +368,20 @@ html[data-pdf-edit-chat-left]{
     > .conversation-body:has(> .conversation-preview-pdf:not([hidden]) > .conversation-preview-content
     > section.conversation-preview-notice:not([hidden]) > .conversation-pdf-region-fill,
     > .conversation-preview[data-markdown-edit]:not([hidden]),
-    > .conversation-preview[data-image-edit]:not([hidden]))
+    > .conversation-preview[data-visual-preview]:not([hidden]))
     > .conversation-preview{grid-area:pdf;width:auto;border-left:var(--pdf-edit-border-left,0);border-right:var(--pdf-edit-border-right,1px solid var(--hair))}
   .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
     > .conversation-body:has(> .conversation-preview-pdf:not([hidden]) > .conversation-preview-content
     > section.conversation-preview-notice:not([hidden]) > .conversation-pdf-region-fill,
     > .conversation-preview[data-markdown-edit]:not([hidden]),
-    > .conversation-preview[data-image-edit]:not([hidden]))
+    > .conversation-preview[data-visual-preview]:not([hidden]))
     > .conversation-thread{grid-area:chat}
 }
 .conversation-preview-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px var(--oc-pane-pad);border-bottom:1px solid var(--hair)}
 .conversation-preview-title{font:calc(var(--conversation-text-size) * 12 / 13)/1.5 var(--mono);margin:0;padding:6px 0;flex:1 1 14ch;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .conversation-preview-head .oc-tray{flex:none}
+/* Reserve the tool's slot so a wrapped heading keeps the pencil on the same line. */
+.conversation-preview-head .oc-tray :is(.conversation-mesh-mode,[aria-label="Select area"])[hidden]{display:inline-flex!important;visibility:hidden}
 .conversation-preview-head:has(.conversation-file-pin-action){flex-wrap:wrap}
 .conversation-preview-head>.oc-tray{min-width:0;max-width:100%;margin-inline-start:auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .conversation-preview-head .oc-tray>.oc-btn{min-width:min(24px,var(--oc-size));flex-shrink:1}
@@ -411,9 +420,9 @@ html[data-pdf-edit-chat-left]{
   .screen:has(.split-cell.conversation-open) .promptbar{position:absolute;left:0;right:0;top:auto;bottom:0;width:auto;z-index:6}
   .conversation-has-preview .conversation-thread{display:none}
   .conversation-preview{width:100%;border:0}
-  .conversation-body:has(>:is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-image-edit])){flex-direction:column}
-  .conversation-body:has(>:is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-image-edit]))>.conversation-thread{display:flex}
-  :is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-image-edit]){flex:0 0 48%;border-top:1px solid var(--hair)}
+  .conversation-body:has(>:is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-visual-preview])){flex-direction:column}
+  .conversation-body:has(>:is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-visual-preview]))>.conversation-thread{display:flex}
+  :is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-visual-preview]){flex:0 0 48%;border-top:1px solid var(--hair)}
   :is(.conversation-panel,.conversation-notices,.reader-approval){--conversation-text-size:calc(var(--reader-text-size,12px) - .5px)}
   .conversation-scroll{padding-left:14px;padding-right:12px}
   .conversation-status-label,.conversation-retry span{display:none}
@@ -439,9 +448,9 @@ html[data-pdf-edit-chat-left]{
 @container conversation-reader (max-width:600px){
   .conversation-has-preview .conversation-thread{display:none}
   .conversation-preview{width:100%;border:0}
-  .conversation-body:has(>:is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-image-edit])){flex-direction:column}
-  .conversation-body:has(>:is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-image-edit]))>.conversation-thread{display:flex}
-  :is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-image-edit]){flex:0 0 48%;border-top:1px solid var(--hair)}
+  .conversation-body:has(>:is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-visual-preview])){flex-direction:column}
+  .conversation-body:has(>:is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-visual-preview]))>.conversation-thread{display:flex}
+  :is(.conversation-preview-pdf,.conversation-preview[data-markdown-edit],.conversation-preview[data-visual-preview]){flex:0 0 48%;border-top:1px solid var(--hair)}
   .conversation-scroll{padding-left:12px;padding-right:10px}
 }
 @container split-pane (max-width:600px){

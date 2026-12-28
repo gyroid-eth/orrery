@@ -395,7 +395,7 @@
       generation++;notePlace=null;closePdfFullscreen();closePdfSpeech();request?.abort();request=null;
       openPdf?.stop();openPdf=null;openMarkdown?.stop();openMarkdown=null;
       pdfRegionPicker?.dispose();pdfRegionPicker=null;imageRegionPicker?.dispose();imageRegionPicker=null;releasePdfPages?.();releasePdfPages=null;
-      host.classList.remove('conversation-preview-pdf');host.removeAttribute('data-pdf-pages');host.removeAttribute('data-markdown-edit');host.removeAttribute('data-image-edit');
+      host.classList.remove('conversation-preview-pdf');host.removeAttribute('data-pdf-pages');host.removeAttribute('data-markdown-edit');host.removeAttribute('data-image-edit');host.removeAttribute('data-visual-preview');
       linkRequest?.abort();linkRequest=null;quoteFile(null);
       if(nativePreview){
         nativePreview.removeAttribute('src');
@@ -568,10 +568,11 @@
       }
     }
     function close(){
+      const visual=host.matches('[data-visual-preview],[data-markdown-edit]:not(.conversation-preview-document)');
       noteHistory.length=0;
       closeLightbox(false);current=null;cancel();selected=null;markSelected();host.hidden=true;host.replaceChildren();
       host.classList.remove('conversation-preview-document');
-      host.parentElement.classList.remove('conversation-has-preview');onClose();
+      host.parentElement.classList.remove('conversation-has-preview');onClose(visual);
     }
     function closeAfterReply(){
       if(!host.matches('.conversation-preview-pdf,[data-markdown-edit],[data-image-edit]')&&!host.querySelector('.workbook'))close();
@@ -1365,6 +1366,9 @@
           host.classList.toggle('conversation-preview-document',isMarkdown);
         }
         host.classList.toggle('conversation-preview-pdf',data.kind==='pdf');
+        // Choose the columns when opening the file, independently of the pencil.
+        host.toggleAttribute('data-visual-preview',!!onDocumentReference&&(
+          data.kind==='video'||data.kind==='mesh'||data.kind==='image'&&!data.animated));
         body.toggleAttribute('data-scoped-document',isMarkdown);
         body.replaceChildren();
         const fits=text=>typeof text==='string'&&text.length<=MAX_TEXT*2&&(text.length<=MAX_TEXT||[...text].length<=MAX_TEXT);

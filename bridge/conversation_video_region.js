@@ -60,15 +60,15 @@
   }
   // Use the player's timebase. A presentation callback is not a frame index.
   // Moving a finger only previews a range; one seek on release avoids remote reads.
-  function timeline(viewer,bar,seek,comment,options){
+  function timeline(viewer,bar,seek,leave,editing,comment,options){
     const el=(tag,name,parent)=>{
       const n=document.createElement(tag);n.className='conversation-video-'+name;
       parent?.append(n);return n;
     };
     const panel=el('div','tools'),row=el('div','position',panel),tools=el('div','selection',panel);
     const accent='var(--amber,#f2b65a)';
-    const originalWidth=viewer.style.width;
-    viewer.style.width='100%';
+    const {width:originalWidth,marginInline}=viewer.style;
+    viewer.style.marginInline='auto';
     panel.style.cssText='width:100%;box-sizing:border-box;margin:4px 0';
     for(const line of [row,tools])line.style.cssText='display:flex;gap:4px;align-items:center;justify-content:center;flex-wrap:wrap';
     function label(n,text){n.title=text;n.setAttribute('aria-label',text);}
@@ -81,6 +81,7 @@
     const native=viewer.controls,originalRate=viewer.playbackRate;
     let expanded=false;
     function togglePlayback(){
+      if(panel.inert||!leave())return;
       if(viewer.paused)viewer.play().catch(()=>{viewer.controls=true;});
       else viewer.pause();
     }
@@ -124,6 +125,7 @@
     start.style.flexGrow=end.style.flexGrow='1';
     control('next','›','Move selected boundary forward 0.1 s',()=>step(.1));
     const repeat=control('loop','↻','Repeat selection',()=>{
+      if(!leave())return;
       loop=!loop;
       if(loop){viewer.pause();seek(a);viewer.play().catch(stop);}
       else viewer.pause();
@@ -184,7 +186,8 @@
     }
     const point=e=>{
       const r=rail.getBoundingClientRect();
-      return Math.min(viewer.duration,Math.max(0,round((e.clientX-r.left)*viewer.duration/r.width)));
+      const seconds=(e.clientX-r.left)*viewer.duration/r.width;
+      return Math.min(viewer.duration,Math.max(0,drag?.scrub?seconds:round(seconds)));
     };
     function cancel(){
       if(!drag)return;
@@ -194,10 +197,11 @@
       if(!e.isPrimary){cancel();return;}
       if(e.button!==0)return;
       rail.setPointerCapture(e.pointerId);
-      drag={id:e.pointerId,t:point(e),x:e.clientX,a,b,first};
+      drag={id:e.pointerId,t:point(e),x:e.clientX,a,b,first,scrub:editing()};
     };
     function preview(e){
       const t=point(e);
+      if(drag.scrub){position(t);return true;}
       if(Math.abs(e.clientX-drag.x)<3||t===drag.t){
         if(drag.moved){({a,b,first}=drag);render();}
         return false;
@@ -234,15 +238,10 @@
     viewer.addEventListener('timeupdate',()=>{if(!drag)position();},options);
     viewer.addEventListener('durationchange',render,options);
     render();
-    function editing(active){
-      panel.style.display=active?'none':'';
-      if(active)panel.before(bar);else lane.prepend(bar);
-      bar.style.margin=active?'8px 14px 16px':'4px 0 0';
-      bar.style.borderBottomWidth=active?'3px':'0';
-    }
-    return {panel,editing,restore,range:()=>b===null?null:[a,b],stop,suspend,
+    lane.prepend(bar);
+    return {panel,restore,range:()=>b===null?null:[a,b],stop,suspend,
       dispose(){
-        suspend();viewer.controls=native;viewer.style.width=originalWidth;
+        suspend();viewer.controls=native;viewer.style.width=originalWidth;viewer.style.marginInline=marginInline;
         if(viewer.playbackRate!==originalRate)viewer.playbackRate=originalRate;
         cancelAnimationFrame(raf);panel.remove();
       }};
@@ -262,14 +261,14 @@
     const image=new Image();image.className='conversation-preview-image';image.draggable=false;
     const bar=document.createElement('div');
     bar.className='conversation-video-pins';bar.hidden=true;
-    bar.style.cssText='position:relative;margin:8px 14px 16px;border-bottom:3px solid var(--hair)';
-    const resume=iconButton('conversation-preview-resume-video','play','Resume playback',()=>{
-      if(!isCurrent()||!picker?.isActive()||!picker.canResume?.())return;
+    bar.style.cssText='position:relative;margin:4px 0 0';
+    function leave(){
+      if(!picker?.isActive())return true;
+      if(!isCurrent())return false;
+      if(picker.canResume&&!picker.canResume())return false;
       picker.toggle(false);
-      // An unfinished note can veto leaving the still. Keep play in the user gesture.
-      if(!picker.isActive())viewer.play().catch(()=>{}); // Native controls remain available.
-    });
-    resume.innerHTML='<svg class="mobile-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M6 3v18l15-9Z"/></svg>';
+      return !picker.isActive();
+    }
     const edit=iconButton('conversation-preview-add-video-note','edit','Add notes',toggle);
     edit.setAttribute('aria-pressed','false');
     actions.insertBefore(edit,closeButton);
@@ -293,11 +292,15 @@
       viewer.currentTime=Math.max(0,Math.min(viewer.duration,t));
       ownSeek=viewer.seeking;
     }
-    function progress(){
-      if(bar.hidden||!viewer.duration)return;
-      const fraction=(picker?.isActive()?frame.seconds:pts||0)/viewer.duration;
-      bar.style.borderImage='linear-gradient(90deg,var(--amber) '+fraction*100+'%,var(--hair) 0) 1';
+    // Only editor seeks capture a still. Playback and loop seeks stay native.
+    function move(t){
+      if(!picker.isActive())return seek(t);
+      const drawing=host.classList.contains('inking');
+      if(!leave())return;
+      seek(t);
+      capture(true,drawing);
     }
+    const inkIds=new Map();
     let showingPins=false;
     const spacing=viewer.ownerDocument?.defaultView?.matchMedia('(pointer: coarse)').matches?40:26;
     function layoutPins(){
@@ -316,11 +319,12 @@
       bar.replaceChildren();bar.hidden=!entries.length;
       if(showingPins!==Boolean(entries.length)){
         showingPins=!showingPins;
-        if(showingPins){viewer.addEventListener('timeupdate',progress,options);resize.observe(bar);}
-        else{viewer.removeEventListener('timeupdate',progress);resize.disconnect();}
+        if(showingPins)resize.observe(bar);
+        else resize.disconnect();
       }
       for(const {note,item,index} of entries){
         if(!item.frame&&!item.range)continue;
+        if(frame&&item.ink&&(item.frame?.id===frame.id||item.ink.version===frame.id))inkIds.set(frame.seconds,frame.id);
         const [t,end]=item.range||item.frame.range||[item.frame.seconds],pin=document.createElement('button');
         const fraction=viewer.duration?Math.min(1,t/viewer.duration):0;
         pin.type='button';pin.className='conversation-pdf-region-tag';
@@ -333,7 +337,7 @@
           borderRadius:'20px 20px 20px 10px',boxSizing:'border-box',backgroundClip:'padding-box'});
         pin.onclick=()=>open(note.imageRegionProof);bar.append(pin);
       }
-      if(showingPins){layoutPins();progress();}
+      if(showingPins)layoutPins();
     }
     function display(saved){
       if(displayUrl)URL.revokeObjectURL(displayUrl);
@@ -350,42 +354,46 @@
     function setup(){
       if(picker||!viewer.videoWidth||!viewer.videoHeight)return;
       const width=viewer.videoWidth,height=viewer.videoHeight;
+      const displayWidth='min(100%, calc(min(55vh, var(--video-height,55vh)) * '+width/height+'))';
       viewer.after(image,bar);
       picker=regions.mount({body,image,source,ref,data:{width,height},draftKey,filePath,isCurrent,
         stage:value=>stage(value,filePath,draftKey),
-        video:{target,version,pins,show,showRange,describeRange,anchor:()=>controls.panel.getBoundingClientRect(),frame:()=>frame,matches:f=>f&&f.seconds===frame?.seconds,
+        video:{target,version,displayWidth,pins,show,showRange,describeRange,anchor:()=>controls.panel.getBoundingClientRect(),frame:()=>frame,matches:f=>f&&f.seconds===frame?.seconds,
           describe:box=>summary(frame,box,frame.width||image.naturalWidth,frame.height||image.naturalHeight)},
         onToggle(active){
-          // Older phone pickers cannot close the editor safely.
-          if(active&&picker?.canResume)actions.insertBefore(resume,edit);else resume.remove();
           viewer.style.display=active?'none':'';
-          controls?.editing(active);
           edit.setAttribute('aria-pressed',String(active));
           host.toggleAttribute('data-image-edit',active);
         }});
       if(picker?.selectRange){
-        controls=timeline(viewer,bar,seek,()=>{
+        controls=timeline(viewer,bar,move,leave,picker.isActive,()=>{
+          if(!leave())return;
           const range=controls.range();
           if(!range||!isCurrent())return;
           viewer.pause();controls.stop();
           picker.selectRange(range,describeRange(range),controls.panel.getBoundingClientRect());
         },options);
-        bar.after(controls.panel);
-        controls.editing(false);
+        image.parentElement.after(controls.panel);
+        viewer.style.width=displayWidth;
       }
       forget();pending.open?.();pending.open=null;
     }
     viewer.addEventListener('loadedmetadata',setup,options);
     viewer.addEventListener('error',forget,options);
     setup();
-    async function toggle(){
+    function toggle(){
       if(edit.disabled)return;
-      if(picker?.isActive()){picker.toggle(false);return;}
+      if(picker?.isActive())return leave();
+      return capture();
+    }
+    async function capture(moved=false,drawing=false){
       if(controls&&picker.dismiss?.()===false)return;
-      const range=controls?.range();
+      let range=controls?.range();
       controls?.stop();
       const alreadyPaused=viewer.paused;
-      if(range&&(viewer.currentTime<range[0]||viewer.currentTime>=range[1]))seek(range[0]);
+      if(range&&(viewer.currentTime<range[0]||viewer.currentTime>=range[1])){
+        if(moved)range=null;else seek(range[0]);
+      }
       viewer.pause();
       const id=++serial;
       edit.disabled=true;
@@ -432,11 +440,11 @@
           const blob=await new Promise(resolve=>still.toBlob(resolve,'image/png'));
           if(id!==serial||!isCurrent())return;
           if(!blob?.size)throw Error(fail);
-          const saved={id:crypto.randomUUID(),seconds,blob,width:w,height:h,thumbnail:encode(mini),...(range?{range}:{})};
+          const saved={id:inkIds.get(seconds)||crypto.randomUUID(),seconds,blob,width:w,height:h,thumbnail:encode(mini),...(range?{range}:{})};
           display(saved);await image.decode();
           if(id!==serial||!isCurrent())return;
           if(pts!==seconds||!viewer.paused||viewer.seeking)continue;
-          frame=saved;picker.toggle(true);
+          frame=saved;picker.toggle(true,drawing);
           return;
         }
         throw Error(fail);
@@ -444,7 +452,7 @@
       finally{edit.disabled=false;if(controls)controls.panel.inert=false;}
     }
     return {releaseVoice(){controls?.suspend();picker?.releaseVoice();},dispose(){
-      ++serial;forget();abort.abort();controls?.dispose();resize.disconnect();picker?.dispose();resume.remove();edit.remove();
+      ++serial;forget();abort.abort();controls?.dispose();resize.disconnect();picker?.dispose();edit.remove();
       host.removeAttribute('data-image-edit');
       if(displayUrl)URL.revokeObjectURL(displayUrl);
       if(callback!=null)viewer.cancelVideoFrameCallback(callback);

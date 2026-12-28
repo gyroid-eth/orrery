@@ -127,7 +127,7 @@ def test_scene_ink(cockpit,tmp_path,model):
                     js.press('.mesh-slice')
                     wait("q('.mesh-section-view').getAttribute('aria-busy')==='false'")
             else:
-                js.press('.conversation-preview-resume-video')
+                js.press('.conversation-video-play')
                 wait("!movie.paused")
                 js("movie.currentTime=3.31")
                 wait("!movie.seeking")
@@ -199,6 +199,41 @@ def test_video_first_frame(cockpit):
     wait("document.querySelector('.conversation-video-pins button')?.title.endsWith('0:00.000')")
 
 
+def test_video_editor_scrub(cockpit):
+    from test_conversation_ink_browser import take
+    js,wait,client,*_=cockpit
+    client.call('Emulation.setDeviceMetricsOverride',width=1440,height=900,deviceScaleFactor=1,mobile=False)
+    open_video(cockpit,paused=True)
+    wait("!movie.seeking&&movie.readyState>=2")
+    js("""window.q=s=>document.querySelector(s);
+      window.layout=()=>['.conversation-preview','.conversation-preview-add-video-note','.conversation-video-play']
+        .map(s=>{const r=q(s).getBoundingClientRect();return [r.x,r.y,r.width,r.height]})""")
+    before=js('layout()')
+    js.press('.conversation-preview-add-video-note')
+    wait("!!q('.conversation-preview[data-image-edit]')")
+    assert js('layout()')==before
+    take(js,wait,'Pen')
+    wait("!!q('.conversation-ink-layer.drawing')")
+    x,y=js("(()=>{const r=q('.conversation-ink-layer').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
+    _drag(client,x-40,y,x+40,y)
+    wait("!!q('.conversation-video-pins button')")
+    x,y,w=js("(()=>{const r=q('.conversation-video-range').getBoundingClientRect();return [r.x,r.y+r.height/2,r.width]})()")
+    for a,b in [(0,.6),(.6,0)]:
+        _drag(client,x+max(1,w*a),y,x+max(1,w*b),y)
+        wait("!q('.conversation-preview-add-video-note').disabled&&!!q('.conversation-ink-layer.drawing')")
+        assert abs(js('movie.currentTime/movie.duration')-b)<.02
+        if b:
+            assert not js("!!q('.conversation-ink-layer canvas')")
+        else:
+            wait("!!q('.conversation-ink-layer canvas')")
+    assert js('videoReads')==3
+    marked=js('layout()')
+    js.press('.conversation-video-play')
+    wait('!movie.paused')
+    js.press('.conversation-video-play')
+    assert js('movie.paused&&layout()')==marked
+
+
 def test_video_drag_return(cockpit):
     open_video(cockpit)
     js,wait,client,_,_=cockpit
@@ -259,7 +294,7 @@ def test_video_pins(cockpit,program):
     for index in range(2):
         if index:
             before=js('movie.currentTime')
-            js.press('.conversation-preview-resume-video')
+            js.press('.conversation-video-play')
             wait("movie.getBoundingClientRect().width>0&&!movie.paused&&movie.currentTime>"+str(before+.1))
             js('movie.pause()')
             if program=='hermes':
@@ -295,7 +330,7 @@ def test_video_pins(cockpit,program):
         wait("document.querySelector('.conversation-pdf-region-editor:not([hidden]) textarea')===document.activeElement")
         client.call('Input.insertText',text='Larger '+str(index))
         if index and program=='codex':  # This draft is already in the composer.
-            js.press('.conversation-preview-resume-video')
+            js.press('.conversation-video-play')
             wait('!movie.paused')
             continue
         js("document.querySelector('.conversation-pdf-region-add').click()")
