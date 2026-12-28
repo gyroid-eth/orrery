@@ -592,7 +592,9 @@ def test_ink_order_matches_the_sent_picture(cockpit, page):
     sent = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
     shot = client.call('Page.captureScreenshot', clip=dict(x=0, y=0, width=760, height=300, scale=1))['data']
     shown = Image.open(io.BytesIO(base64.b64decode(shot))).convert('RGB').resize((760, 300))
-    assert sent.getpixel((440,250))==sent.getpixel((600,250))
+    # Highlighter strokes that cross keep one shade. Renderers may round it by one level.
+    crossed, single = sent.getpixel((440, 250)), sent.getpixel((600, 250))
+    assert max(abs(p - q) for p, q in zip(crossed, single)) <= 1, (crossed, single)
     for spot in [(x, y) for x in (100, 160, 300, 440, 600) for y in (50, 90, 200, 250)]:
         a, b = shown.getpixel(spot), sent.getpixel(spot)
         assert max(abs(p - q) for p, q in zip(a, b)) <= 5, (page, spot, a, b)
