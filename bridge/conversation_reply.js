@@ -196,14 +196,14 @@
           attachments:files(n.attachments),image:root.OrreryImageRegionNote?.snapshot?.(n.imageRegionProof),
           pdf:root.OrreryPdfRegionNote?.snapshot?.(n.pdfRegionProof,typeof key==='object')}))};
     }
-    function save(){
+    function save(inkOnly=false){
       if(restoring||!key)return;
       if(!reader.hasReference)pending=collapsed=false;
-      return persist(reader.hasReference||record.legacy?snapshot():null);
+      return persist(reader.hasReference||record.legacy?snapshot():null,inkOnly);
     }
-    function persist(next){
+    function persist(next,inkOnly=false){
       const state=record,id=key;
-      paint();
+      if(!inkOnly)paint();
       if(typeof id==='object'){
         id.draft=next;
         state.revision=next?.revision??null;
@@ -397,6 +397,18 @@
       const summary=root.OrreryCommentTools?.summaryText(attachments);
       if(summary)chip.title=(chip.title?chip.title+'\n':'')+summary;
     }
+    const inkImages=new WeakMap();
+    function paintInk(proof){
+      const img=inkImages.get(proof);
+      if(!img)return;
+      const item=root.OrreryImageRegionNote?.inkFor(proof)||root.OrreryPdfRegionNote?.inkFor(proof);
+      if(item)root.OrreryInk.thumbnail(img,item.ink,item.thumbnail).then(()=>{
+        if(card.querySelector('.pin-file .pin-preview img')===img){
+          const mini=card.querySelector('.pin-hint .pin-preview img');
+          if(mini&&img.hasAttribute('src'))mini.src=img.src;
+        }
+      });
+    }
     function repaint(){
       const notes=reference?.quotes;
       if(!notes){
@@ -488,6 +500,14 @@
           close.title='Remove note '+(index+1);close.className='pin-remove';
           row.className='pin-line';row.classList.toggle('stale',stale);
           comment.className='pin-text';
+          const image=root.OrreryImageRegionNote?.inkFor?.(note.imageRegionProof);
+          const ink=image?.ink||root.OrreryPdfRegionNote?.inkFor?.(note.pdfRegionProof)?.ink;
+          if(ink){
+            const t=image?.frame?.seconds;
+            const where=Number.isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):note.pdfRegionProof?'Page '+ink.page:'';
+            chip.title=(stale?'Redraw · ':'')+[note.path,where].filter(Boolean).join(' · ');
+            comment.placeholder=[where,...ink.items.filter(a=>a.point&&a.note.trim()).map((a,i)=>'#'+(i+1)+' '+a.note)].filter(Boolean).join(' · ');
+          }
           comment.onfocus=()=>{comment.style.height='auto';comment.style.height=comment.scrollHeight+'px';};
           comment.addEventListener('input',comment.onfocus);
           row.replaceChildren(chip,comment,close,fileList);
@@ -510,19 +530,25 @@
             section.append(label);sections.set(note.path,section);
           }
           section.append(row);
-          if(image?.thumbnail){
-            let preview=image.frame?null:section.querySelector('.pin-preview');
+          const ink=image?.ink||root.OrreryPdfRegionNote?.inkFor?.(note.pdfRegionProof)?.ink;
+          if(ink?.shot||ink?.blob||image?.thumbnail){
+            let preview=ink||image?.frame?null:section.querySelector('.pin-preview:not(.ink-mini)');
             if(!preview){
               preview=document.createElement('button');preview.type='button';preview.className='pin-preview';
               preview.title='Open '+note.path;preview.setAttribute('aria-label',preview.title);
-              if(image.frame){
+              if(ink||image?.frame){
                 preview.style.clear='left';
-                preview.title=note.heading;preview.setAttribute('aria-label',note.heading);
+                preview.title=row.querySelector('.pin-number').title;preview.setAttribute('aria-label',preview.title);
               }
-              const img=document.createElement('img');img.alt='';img.src=image.thumbnail;
+              const img=document.createElement('img');img.alt='';
+              if(ink){
+                const proof=note.imageRegionProof||note.pdfRegionProof;
+                preview.classList.add('ink-mini');inkImages.set(proof,img);paintInk(proof);
+              }else img.src=image.thumbnail;
               preview.append(img);section.insertBefore(preview,row);
               preview.onclick=()=>row.firstChild.click();
             }
+            if(ink)continue;
             const box=document.createElement('span'),[x,y,r,b]=image.box;
             box.style.cssText='left:'+x/100+'%;top:'+y/100+'%;width:'+(r-x)/100+'%;height:'+(b-y)/100+'%';
             box.textContent=index+1;box.onclick=e=>{e.stopPropagation();row.firstChild.click();};
@@ -581,7 +607,13 @@
         return true;
       },Boolean(pins));
       if(!pins&&root.pinDeck&&reference?.kind!=='document')return;
+      // Strokes change only the private proof. Save its revision without laying out the card again.
+      const inkChanged=proof=>{
+        if(pins?.locked()||!reference?.quotes?.some(n=>n.imageRegionProof===proof||n.pdfRegionProof===proof))return false;
+        version++;onChange(true);paintInk(proof);return true;
+      };
       root.OrreryPdfRegionNote?.syncNotes?.(reference?.quotes||[],{
+        inkChanged,
         setComment(proof,value,attachments){const index=at(proof);if(index<0||!setComment(index,value,attachments))return false;repaint();size();return true;},
         remove(proof){const index=at(proof);if(index>=0)removeNote(index);},
         // The note's words are somewhere else now that the PDF was saved again.
@@ -596,6 +628,7 @@
       });
       const atImage=proof=>reference?.quotes?.findIndex(note=>note.imageRegionProof===proof)??-1;
       root.OrreryImageRegionNote?.syncNotes?.(reference?.quotes||[],{
+        inkChanged,
         setComment(proof,value,attachments){const index=atImage(proof);if(index<0||!setComment(index,value,attachments))return false;repaint();size();return true;},
         remove(proof){const index=atImage(proof);if(index>=0)removeNote(index);},
         repaint(){repaint();size();},
@@ -811,7 +844,7 @@
     }
     function captureImageRegionPreflight(){
       const draft=reference,notes=draft?.quotes||(draft?.kind==='document'?[draft]:[]);
-      if(!notes.some(note=>Object.hasOwn(note,'imageRegionProof')))return null;
+      if(!notes.some(note=>Object.hasOwn(note,'imageRegionProof')||root.OrreryPdfRegionNote?.inkFor?.(note.pdfRegionProof)))return null;
       return {
         prepareCrops:async({program,upload,stillOwnsDraft,signal,peerCrop}={})=>{
           const valid=()=>reference===draft&&typeof stillOwnsDraft==='function'&&stillOwnsDraft()===true;

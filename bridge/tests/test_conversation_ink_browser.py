@@ -1,0 +1,745 @@
+"""Desktop ink uses the existing composer and its PNG upload path."""
+import base64
+import io
+import json
+import math
+from pathlib import Path
+import time
+
+from PIL import Image
+import pytest
+
+from test_conversation_image_region_browser import _drag, _img_payload, _setup_image_reader
+from test_conversation_review_regressions import cockpit
+from test_conversation_pdf_edit import pdf_edit
+
+
+def settled(wait):
+    wait("""(()=>{const w=document.querySelector('.conversation-ink:not([hidden]) .ink-wheel');
+        return !!w && !w.classList.contains('pw-glide') && !w.getAnimations({subtree:true}).length})()""")
+
+
+def take(js, wait, tool=None):
+    """Open the pen wheel, pick a tool and fold the wheel out of the way."""
+    settled(wait)
+    if js("document.querySelector('.ink-wheel').classList.contains('pw-shut')"):
+        js.press('[data-ink=bead]')
+        settled(wait)
+    held = "document.querySelector('.ink-wheel .pw-tool[aria-pressed=true]').dataset.ink"
+    if tool and js(held) != tool:
+        js.press(f'[data-ink={tool}]')
+        settled(wait)
+    js.press(f'[data-ink={js(held)}]')
+    settled(wait)
+
+
+def undo(js, wait):
+    settled(wait)
+    js.press('[data-ink=bead]')
+    settled(wait)
+    js.press('[data-ink=Undo]')
+    settled(wait)
+
+
+@pytest.mark.parametrize("kind", ["image", "pdf"])
+def test_ink_delivery(cockpit, kind):
+    js, wait, client, _, _ = cockpit
+    client.call('Emulation.setDeviceMetricsOverride', width=1440, height=900, deviceScaleFactor=1, mobile=False)
+    client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
+    _setup_image_reader(cockpit, _img_payload(1200, 800, '#ffffff'))
+    js("""(()=>{
+      rosterAnnotationEpoch++;
+      const a={name:'ReviewFixture',program:'codex',provider:'openai',running:true,act_state:'wait',
+        history_binding:'bound',transcript_path:'/fixture/one.jsonl'};
+      liveRosterAgents=[a];currentAgents=[a];sessionGroups.get(a.name).incarnation='b'.repeat(32);
+      const prior=window.fetch;
+      window.fetch=(url,opts)=>String(url).includes('/telemetry/agents')?
+        Promise.resolve(Response.json({agents:[a]})):prior(url,opts);
+      renderRoster();conversationView.close();
+    })()""")
+    if kind == "pdf":
+        js("""(async()=>{
+          await hostPlatformReady;hostPlatform={...hostPlatform,host:'mac'};
+          const s=OrreryConversationSource.Source.prototype,id='c'.repeat(32);
+          s.read=async()=>({ok:true,agent:'ReviewFixture',mode:'cursor',before:'start',after:'end',
+            events:[{id:'pdf1',kind:'tool',role:'assistant',text:'mcp__orrery_mail__show_files',
+              references:[{id,label:'paper.pdf',kind:'file',pdf_location:'p'.repeat(64)}]}]});
+          s.reference=async()=>({ok:true,kind:'pdf',mime:'application/pdf',media:id,
+            location:'p'.repeat(64),label:'paper.pdf',document_path:'/fixture/paper.pdf'});
+          s.documentMedia=async token=>({url:'/telemetry/conversation/markdown-media?media='+token.media,mime:'application/pdf'});
+          s.pathRequest=async(path,b)=>b.pdf_version?{ok:true}:{...__imgPayload,kind:'pdf-page',
+            page:b.pdf_page,pdf_version:'c'.repeat(64),pages:2,lines:[]};
+          conversationView.close();conversationView.open();
+        })()""")
+        wait("document.querySelector('.conversation-files [data-ref-id]')!==null")
+        js("document.querySelector('.conversation-files [data-ref-id]').click()")
+    else:
+        js("conversationView.open()")
+        wait("!!document.querySelector('.conversation-inline-image')")
+        js("document.querySelector('.conversation-inline-image').click()")
+    key = '.conversation-preview-add-' + kind + '-note'
+    wait(f"!!document.querySelector('{key}')")
+    js.press(key)
+    wait("!!document.querySelector('.conversation-ink:not([hidden])')")
+    take(js, wait)
+    x, y, w, h = js("""(()=>{const r=document.querySelector('.conversation-ink-layer').getBoundingClientRect();
+        return [r.left,r.top,r.width,r.height]})()""")
+    _drag(client, x+w*.2, y+h*.35, x+w*.5, y+h*.35)
+    wait("document.querySelectorAll('.pin-number').length===1")
+    _drag(client, x+w*.21, y+h*.39, x+w*.51, y+h*.39)
+    undo(js, wait)
+    # Opening the wheel under a resting pointer must not raise a tooltip over it.
+    js("new Promise(resolve=>setTimeout(resolve,300))")
+    assert not js("OrreryTooltip.isOpen()")
+    js.press('[data-ink=color]')
+    settled(wait)
+    blue = js("""(()=>{
+      const bar=document.querySelector('.conversation-ink').getBoundingClientRect(),turn=document.querySelector('.ink-wheel .pw-turn')
+      const wheel=new DOMMatrix(getComputedStyle(document.querySelector('.ink-wheel')).transform)
+      const spin=new DOMMatrix(getComputedStyle(turn).transform),preview=document.querySelector('.conversation-preview').getBoundingClientRect()
+      for(const ray of turn.querySelectorAll('.pw-ray')){
+        const a=parseFloat(ray.style.getPropertyValue('--a'))*Math.PI/180+Math.atan2(spin.b,spin.a),r=131+22*2.5
+        const x=bar.left+wheel.e+r*Math.sin(a),y=bar.top+wheel.f-r*Math.cos(a)
+        const [R,G,B]=[...ray.style.background.matchAll(/rgb\\((\\d+), (\\d+), (\\d+)\\)/g)][4].slice(1).map(Number)
+        if(B>150&&B>R+90&&B>G+40&&x>preview.left+20&&x<preview.right-20&&y>preview.top+20&&y<preview.bottom-20)return [x,y,R,G,B]
+      }
+    })()""")
+    for phase, buttons in (('mousePressed', 1), ('mouseReleased', 0)):
+        client.call('Input.dispatchMouseEvent', type=phase, x=blue[0], y=blue[1], button='left', buttons=buttons, clickCount=1)
+    settled(wait)
+    assert js("JSON.parse(localStorage.getItem('orrery.pen.v1')).brush.color") == '#%02x%02x%02x' % tuple(blue[2:])
+    take(js, wait, 'Loop')
+    for i in range(33):
+        t = i * math.pi / 16
+        client.call('Input.dispatchMouseEvent', type='mousePressed' if i == 0 else 'mouseMoved',
+                    x=x+w*(.42+.15*math.cos(t)), y=y+h*(.62+.12*math.sin(t)),
+                    button='left', buttons=1, clickCount=1)
+    client.call('Input.dispatchMouseEvent', type='mouseReleased', x=x+w*.57, y=y+h*.62,
+                button='left', buttons=0, clickCount=1)
+    wait("document.activeElement.matches('.conversation-pdf-region-editor textarea')")
+    client.call('Input.insertText', text='Check this')
+    wait("!!document.querySelector('.conversation-ink-layer button')")
+    js.press('.conversation-pdf-region-editor .conversation-pdf-region-add')
+    assert js("pinDeck.reader.document.quotes.length") == 1
+    if kind == "image":
+        js.press('.conversation-preview-close')
+        wait("document.querySelector('.conversation-preview').hidden")
+        js("document.querySelector('.conversation-inline-image').click()")
+        wait("!!document.querySelector('.conversation-ink-layer button')")
+        js.press(key)
+    client.call('Emulation.setDeviceMetricsOverride', width=1180, height=900, deviceScaleFactor=1, mobile=False)
+    js.press('.conversation-pdf-region-zoom[aria-label="Zoom in"]')
+    assert js("""(()=>{const b=document.querySelector('.conversation-ink-layer button')
+        const r=b.parentNode.getBoundingClientRect(),p=b.getBoundingClientRect()
+        return Math.abs((p.y+p.height/2-r.y)/r.height-.62)<.04})()""")
+    wait("!promptSendBtn.disabled && !document.hidden")
+    js.press()
+    wait("packets.some(p=>p.type==='submit-prompt')")
+    sent = js("packets.find(p=>p.type==='submit-prompt').data")
+    assert '#1 Check this' in sent
+    assert '.orrery-input-images/' in sent
+    assert js("__img.uploads.length") == 1
+    image = Image.open(io.BytesIO(base64.b64decode(js('__img.uploads[0].data'))))
+    assert image.size == (1200, 800)
+    assert image.getpixel((400, 280))[:3] == (212, 45, 67)
+    assert image.getpixel((400, 312))[:3] == (255, 255, 255)
+    assert image.getpixel((324, 496))[:3] == tuple(blue[2:])
+
+
+@pytest.mark.parametrize('erase', [True, False])
+def test_ink_undo(pdf_edit, erase):
+    js, wait, client, drag, at = pdf_edit
+    take(js, wait, 'Loop')
+    drag(1, (850, 900), (6600, 3700))
+    wait("document.activeElement.matches('.conversation-pdf-region-editor textarea')")
+    client.call('Input.insertText', text='First')
+    js("""(()=>{const input=document.querySelector('.conversation-pdf-region-editor input[type=file]')
+        const files=new DataTransfer()
+        files.items.add(new File(['Note'],'proof.txt',{type:'text/plain'}))
+        input.files=files.files;input.dispatchEvent(new Event('change'))})()""")
+    wait("pinDeck.reader.document.quotes[0].attachments?.length===1")
+    js.press('.conversation-pdf-region-editor .conversation-pdf-region-add')
+    assert js('pinDeck.reader.document.quotes.length') == 1
+    if erase:
+        take(js, wait, 'Erase')
+        drag(1, (850, 900), (6600, 3700))
+        assert not js('pinDeck.reader.document?.quotes.length')
+    else:
+        take(js, wait, 'Loop')
+        drag(1, (850, 4100), (5500, 4100))
+        js.press('.conversation-ink-layer button')
+        wait("document.activeElement.matches('.conversation-pdf-region-editor textarea')")
+        js("document.activeElement.select()")
+        client.call('Input.insertText', text='Revised')
+        js.press('.conversation-pdf-region-editor .conversation-pdf-region-add')
+    undo(js, wait)
+    take(js, wait)
+    assert js("pinDeck.reader.document.quotes.length") == 1
+    assert js("pinDeck.reader.document.quotes[0].attachments[0].name") == 'proof.txt'
+    js.press('.conversation-ink-layer button')
+    assert js("document.activeElement.value") == ('First' if erase else 'Revised')
+
+
+def test_chisel_one_coat(pdf_edit):
+    js, *_ = pdf_edit
+    data = js("""(async()=>{
+      const canvas=document.createElement('canvas')
+      canvas.width=760;canvas.height=120
+      const pen={type:2,w:24,color:'#8944c6',alpha:45}
+      const line=[[20,60],[250,60],[20,60],[250,60],[330,95],[330,25]]
+      return (await OrreryInk.compose({items:[{line,pen}]},canvas)).data
+    })()""")
+    image = Image.open(io.BytesIO(base64.b64decode(data)))
+    # No double-painted edge or cancellation where the nib swept back over itself.
+    assert image.getchannel('R').getextrema()[0] >= 200
+    assert all(image.getpixel((x, 60))[0] <= 204 for x in range(24, 250))
+
+
+@pytest.mark.parametrize("kind",['html','md'])
+def test_document_still(cockpit,kind):
+    from test_reader_offline import registered, prepare
+    html = """<style>:root{--swatch:#7565ae}
+    body{background:linear-gradient(#fff,#eddfcd)}
+    h1::before{content:'';display:inline-block;width:28px;height:20px;background:var(--swatch)}
+    svg path{stroke:#136bcc;stroke-width:6}</style>
+    <section><h1>Map</h1><canvas width="320" height="180"></canvas>
+    <svg width="128" height="90"><path d="M5 12 H116"/><text x="6" y="48">Pier</text></svg>
+    <input placeholder="Scale"></section>
+    <script>const g=document.querySelector('canvas').getContext('2d')
+    g.fillStyle='#198457';g.fillRect(0,0,320,180)</script>"""
+    md = '# Map\n\n## Scale\n\nReadings at the pier.'
+    js,wait,client=prepare(cockpit,width=1440)
+    payload=dict(ok=True,kind='html' if kind=='html' else 'text',document_path='/test/flow.'+kind,text=html if kind=='html' else md,editable=[])
+    js("window.payload="+json.dumps(payload)+""";
+    hdEvents[0].references=[{kind:'file',label:'flow."""+kind+"""',id:'a'.repeat(32)}];
+    if(payload.kind==='html')hdEvents[0].references[0].format='html';
+    hdData['a'.repeat(32)]=payload
+    OrreryConversationSource.Source.prototype.pathRequest=async()=>payload;
+    window.up=[];const prev=window.fetch;window.fetch=(url,opt)=>String(url).includes('/telemetry/prompt-attachment')?
+      (up.push(JSON.parse(opt.body)),Promise.resolve(Response.json({ok:true,path:'./.orrery-input-images/'+'b'.repeat(32)+'.png'}))):prev(url,opt);0""")
+    registered(js,wait)
+    js("Object.assign(currentAgents[0],{act_state:'wait',running:true});pinDeck.refresh()")
+    js.press('.conversation-preview [aria-label="Add notes"]')
+    if kind=='md':
+        js("""window.realInk=OrreryInk;window.OrreryInk={...realInk,markdown:async()=>{throw Error()}};
+            document.querySelector('.conversation-preview-notice').classList.add('conversation-preview-current-file');0""")
+        js.press('[data-ink=bead]')
+        wait("""Array.from(document.querySelectorAll('.conversation-preview-notice')).some(n=>
+            n.offsetHeight && n.textContent.includes('You can still add regular comments.'))""")
+        js("window.OrreryInk=realInk;0")
+        # Locate the first heading in the actual PNG, not the DOM underneath it.
+        top = js("""(()=>{
+          const h=document.querySelector('.conversation-preview-markdown h1');
+          h.style.backgroundColor='#00ff00';
+          return h.getBoundingClientRect().top
+        })()""")
+    take(js, wait)
+    wait("!!document.querySelector('.ink-paper .conversation-ink-layer.drawing')")
+    if kind=='md':
+        painted = js("""(()=>{
+          const img=document.querySelector('.ink-still img'),r=img.getBoundingClientRect();
+          const c=document.createElement('canvas');c.width=1;c.height=img.naturalHeight;
+          const g=c.getContext('2d');g.drawImage(img,-Math.floor(img.naturalWidth/2),0);
+          const p=g.getImageData(0,0,1,c.height).data;
+          for(let i=0;i<p.length;i+=4)if(p[i]<32&&p[i+1]>220&&p[i+2]<32)return r.top+i/4*r.height/c.height;
+        })()""")
+        assert abs(painted-top)<1, (painted,top)
+    js("""window.OrreryDemo={...window.OrreryDemo,on:true,project:text=>({text,ranges:[]})};
+        document.documentElement.dataset.demo='on'""")
+    wait("document.querySelector('.ink-paper').hidden && !document.querySelector('.ink-still img').hasAttribute('src')")
+    if kind=='html':
+        wait("!document.querySelector('.conversation-preview iframe').hidden")
+        js("new Promise(resolve=>setTimeout(resolve,350))")
+    take(js, wait)
+    wait("!!document.querySelector('.ink-paper .conversation-ink-layer.drawing')")
+    x,y,w,h=js("""(()=>{let r=document.querySelector('.ink-still').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()""")
+    _drag(client,x+w*.1,y+h*.26,x+w*.52,y+h*.26)
+    take(js, wait, 'Loop')
+    for i in range(33):
+        t=i*math.pi/16;px=x+w*(.48+.12*math.cos(t));py=y+h*(.46+.11*math.sin(t))
+        client.call('Input.dispatchMouseEvent',type='mousePressed' if not i else 'mouseMoved',x=px,y=py,button='left',buttons=1,clickCount=1)
+    client.call('Input.dispatchMouseEvent',type='mouseReleased',x=px,y=py,button='left',buttons=0,clickCount=1)
+    wait("document.activeElement.matches('.conversation-pdf-region-editor textarea')")
+    client.call('Input.insertText', text='Label the peak')
+    before=js("document.querySelector('.ink-still img').src")
+    client.call('Emulation.setDeviceMetricsOverride', width=1180, height=800, deviceScaleFactor=1, mobile=False)
+    assert js("document.querySelector('.ink-still img').src") == before
+    js.press('.ink-paper .conversation-pdf-region-add')
+    js.press('.conversation-preview-close')
+    wait("document.querySelector('.pin-file .pin-preview img')?.naturalWidth>0")
+    assert js("document.querySelector('.pin-file .pin-text').placeholder")=='#1 Label the peak'
+    mini=js("document.querySelector('.pin-file .pin-preview img').src.split(',')[1]")
+    assert (212,45,67) in Image.open(io.BytesIO(base64.b64decode(mini))).convert('RGB').getdata()
+    wait('!promptSendBtn.disabled')
+    js.press()
+    wait("packets.some(p=>p.type==='submit-prompt')")
+    sent=js("packets.find(p=>p.type==='submit-prompt').data")
+
+    assert '#1 Label the peak' in sent
+    image = Image.open(io.BytesIO(base64.b64decode(js('up[0].data')))).convert('RGB')
+    if kind=='html':
+        assert (25,132,87) in image.getdata()
+        assert (117,101,174) in image.getdata()
+        assert (19,107,204) in image.getdata()
+    assert (212,45,67) in image.getdata()
+
+
+PEN = "JSON.parse(localStorage.getItem('orrery.pen.v1'))"
+OPEN = "!document.querySelector('.ink-wheel').classList.contains('pw-shut')"
+
+
+def centre(js, selector):
+    return js("(()=>{const r=document.querySelector(" + json.dumps(selector) + """).getBoundingClientRect();
+        return [r.x+r.width/2,r.y+r.height/2]})()""")
+
+
+def test_wheel(pdf_edit):
+    js, wait, client, drag, at = pdf_edit
+    marks = "(pinDeck.reader.document?.quotes.length||0)"
+    settled(wait)
+    # Moving the bead over the page saves its place and never leaves a line.
+    x, y = centre(js, '[data-ink=bead]')
+    _drag(client, x, y, x + 300, y - 60)
+    settled(wait)
+    assert not js(OPEN) and js(marks) == 0
+    moved = centre(js, '[data-ink=bead]')
+    assert moved[0] > x + 280
+    js.press('[data-ink=bead]')
+    settled(wait)
+    # Width and opacity slide inside the wheel. A highlighter stays translucent.
+    for tool, most in (('Pen', 100), ('Marker', 60)):
+        if tool == 'Marker':
+            js.press('[data-ink=Marker]')
+            settled(wait)
+        for name in ('width', 'opacity'):
+            x, y = centre(js, f'[data-ink={name}]')
+            _drag(client, x, y, x + 260, y)
+        assert (js(PEN + '.brush.w'), js(PEN + '.brush.alpha')) == (30, most)
+    assert js(OPEN) and js(marks) == 0
+    # Every target is large enough for a finger, and rests without any animation.
+    assert js("""[...document.querySelectorAll('.ink-wheel button')].filter(b=>b.dataset.ink!=='bead')
+        .every(b=>Math.min(b.offsetWidth,b.offsetHeight)>=44)""")
+    # The tool in hand folds the wheel. So does a stroke on the page below it.
+    js.press('[data-ink=Marker]')
+    settled(wait)
+    assert not js(OPEN)
+    js.press('[data-ink=bead]')
+    settled(wait)
+    drag(1, (6500, 3600), (9000, 3600))
+    settled(wait)
+    assert not js(OPEN) and js(marks) == 1
+    # The highlighter is multiplied with the page, as in the picture that is sent.
+    assert js("getComputedStyle(document.querySelector('.conversation-ink-tint')).mixBlendMode") == 'multiply'
+    undo_key = dict(key='z', code='KeyZ', windowsVirtualKeyCode=90, modifiers=2)
+    client.call('Input.dispatchKeyEvent', type='rawKeyDown', **undo_key)
+    assert js(marks) == 0
+
+
+def test_wheel_keyboard(pdf_edit):
+    js, wait, client, *_ = pdf_edit
+
+    def key(name, code=0):
+        text = {'Enter': '\r'}.get(name)
+        client.call('Input.dispatchKeyEvent', type='keyDown' if text else 'rawKeyDown', key=name, code=name,
+                    windowsVirtualKeyCode=code, **(dict(text=text) if text else {}))
+        client.call('Input.dispatchKeyEvent', type='keyUp', key=name, code=name, windowsVirtualKeyCode=code)
+
+    client.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion', value='reduce')])
+    focus = "document.activeElement.dataset.ink||document.activeElement.className"
+    settled(wait)
+    assert js("document.querySelector('.pw-kick').inert")
+    js("document.querySelector('[data-ink=bead]').focus()")
+    key('Enter', 13)
+    assert js(OPEN) and js(focus) == 'Pen'
+    assert js("document.querySelector('.ink-wheel').getAnimations({subtree:true}).length") == 0
+    js("document.querySelector('[data-ink=width]').focus()")
+    key('ArrowUp', 38)
+    assert js(PEN + '.brush.w') == 5
+    js("document.querySelector('[data-ink=color]').focus()")
+    key('Enter', 13)
+    assert 'pw-corona' in js(focus)
+    before = js(PEN + '.brush.color')
+    key('ArrowRight', 39)
+    key('Enter', 13)
+    assert js(PEN + '.brush.color') != before and js(focus) == 'color'
+    assert js("document.querySelector('[data-ink=recent0]').title") == 'Recent color ' + before
+    key('Escape', 27)
+    assert not js(OPEN) and js(focus) == 'bead'
+    assert js("!document.querySelector('.conversation-preview').hidden")
+
+
+def test_pen_memory(cockpit):
+    js, *_ = cockpit
+    js("(async()=>{if(!window.OrreryInk)await new Promise((done,fail)=>{const s=document.createElement('script');"
+       "s.src='conversation_ink.js';s.onload=done;s.onerror=fail;document.head.append(s)})})()")
+    state = js("""(()=>{
+      const pens=[{type:0,color:'#123456',w:9,alpha:80},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
+      const mount=saved=>{
+        localStorage.setItem('orrery.pen.v1',saved)
+        const host=document.createElement('div');host.style.cssText='position:fixed;inset:0';document.body.append(host)
+        const life=new AbortController(),api=OrreryInk.mount({host,scroller:host,signal:life.signal,draft:{find(){}},ready:()=>true})
+        api.show(true);host.querySelector('[data-ink=bead]').click()
+        const q=s=>host.querySelector(s),r=[q('[aria-pressed=true]').dataset.ink,q('[data-ink=width]').innerText,q('[data-ink=opacity]').innerText,
+          q('[data-ink=color]').dataset.c]
+        life.abort();host.remove();return r
+      }
+      return [mount(JSON.stringify({brush:pens[0],pens,recent:[pens[1]]})),mount('{"brush":{"type":7},"pens":[1,2,3],"recent":4}'),mount('broken')]
+    })()""")
+    assert state == [['Pen', '9', '80', '#123456'], ['Pen', '4', '100', '#d42d43'], ['Pen', '4', '100', '#d42d43']]
+
+
+def test_highlighter_on_dark(cockpit):
+    js, *_ = cockpit
+    js("(async()=>{if(!window.OrreryInk)await new Promise((done,fail)=>{const s=document.createElement('script');"
+       "s.src='conversation_ink.js';s.onload=done;s.onerror=fail;document.head.append(s)})})()")
+    data = js("""(async()=>{
+      const canvas=document.createElement('canvas');canvas.width=760;canvas.height=120
+      const g=canvas.getContext('2d');g.fillStyle='#111';g.fillRect(0,0,760,120)
+      const pen={type:1,w:24,color:'#ffc312',alpha:45,dark:true}
+      return (await OrreryInk.compose({items:[{line:[[20,60],[700,60]],pen}]},canvas)).data
+    })()""")
+    image = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
+    assert image.getpixel((300, 60))[0] > 90
+
+
+# Points on everything the wheel shows right now, as [what, x, y], that a press would pass through.
+LEAKS = """(()=>{
+  const bar=document.querySelector('.conversation-ink').getBoundingClientRect(),wheel=document.querySelector('.ink-wheel'),spots=[];
+  const disc=wheel.querySelector('.pw-disc').getBoundingClientRect(),R=disc.width/2;
+  for(let a=0;a<360;a+=15)for(const k of [.4,.96])spots.push(['disc',disc.x+R+R*k*Math.sin(a*Math.PI/180),disc.y+R-R*k*Math.cos(a*Math.PI/180)]);
+  for(const path of wheel.querySelectorAll('.pw-wedge:not(.pw-r,.pw-fold) path:last-child')){
+    const m=path.getScreenCTM(),box=path.getBBox(),mid=[box.x+box.width/2,box.y+box.height/2];
+    for(let i=0;i<24;i++){
+      const p=path.getPointAtLength(path.getTotalLength()*i/24);
+      const x=p.x+(mid[0]-p.x)*.04,y=p.y+(mid[1]-p.y)*.04;
+      if(path.isPointInFill(new DOMPoint(x,y)))spots.push(['wedge',m.a*x+m.c*y+m.e,m.b*x+m.d*y+m.f]);
+    }
+  }
+  for(const ray of wheel.querySelectorAll('.pw-live .pw-ray')){const r=ray.getBoundingClientRect();spots.push(['ray',r.x+r.width/2,r.y+r.height/2])}
+  const inside=spots.filter(([,x,y])=>x>bar.left+1&&x<bar.right-1&&y>bar.top+1&&y<bar.bottom-1);
+  return {seen:[...new Set(inside.map(s=>s[0]))].sort(),leaks:inside.filter(([,x,y])=>!document.elementFromPoint(x,y)?.closest('.ink-wheel'))};
+})()"""
+
+
+def test_wheel_catches_every_press(pdf_edit):
+    js, wait, client, _, _ = pdf_edit
+    marks = "(pinDeck.reader.document?.quotes.length||0)"
+    client.call('Animation.enable')
+    settled(wait)
+    # Room for the colors on every side.
+    x, y = centre(js, '[data-ink=bead]')
+    _drag(client, x, y, *centre(js, '.conversation-ink'))
+    settled(wait)
+
+    def during(press, parts):
+        """Look at six moments of a movement played slowly."""
+        client.call('Animation.setPlaybackRate', playbackRate=.25)
+        js.press(press)
+        found = []
+        for _ in range(6):
+            found.append(js(LEAKS))
+            js("new Promise(r=>setTimeout(r,170))")
+        client.call('Animation.setPlaybackRate', playbackRate=1)
+        settled(wait)
+        assert found[1]['seen'] == parts
+        return [(i, *spot) for i, frame in enumerate(found) for spot in frame['leaks']]
+
+    for tool in ('Pen', 'Marker', 'Brush', 'Erase', 'Loop'):
+        js.press('[data-ink=bead]')
+        settled(wait)
+        if js("document.querySelector('.pw-tool[aria-pressed=true]').dataset.ink") != tool:
+            js.press(f'[data-ink={tool}]')
+            settled(wait)
+        assert js(LEAKS) == dict(seen=['disc', 'wedge'], leaks=[]), tool
+        # A real press on the colored tip moves the wheel. It neither draws nor erases.
+        slot = dict(Pen=-2, Marker=-1, Brush=0, Erase=1, Loop=2)[tool]
+        a = math.radians(slot * 360 / 7)
+        x, y = centre(js, '[data-ink=color]')
+        px, py = x + 121 * math.sin(a), y - 121 * math.cos(a)
+        _drag(client, px, py, px + (30 if x < centre(js, '.conversation-ink')[0] + 1 else -30), py)
+        settled(wait)
+        assert js(OPEN) and js(marks) == 0, tool
+        assert abs(centre(js, '[data-ink=color]')[0] - x) > 20, tool
+        assert during(f'[data-ink={tool}]', ['disc', 'wedge']) == [], tool
+    x, y = centre(js, '[data-ink=bead]')
+    _drag(client, x, y, *centre(js, '.conversation-ink'))
+    settled(wait)
+    js.press('[data-ink=bead]')
+    settled(wait)
+    assert during('[data-ink=color]', ['disc', 'ray', 'wedge']) == []
+    assert js(LEAKS) == dict(seen=['disc', 'ray', 'wedge'], leaks=[])
+    assert during('[data-ink=color]', ['disc', 'ray', 'wedge']) == []
+    # Once folded, only the bead is left. The page around it is free again.
+    js.press('[data-ink=Loop]')
+    settled(wait)
+    x, y = centre(js, '[data-ink=bead]')
+    js("new Promise(r=>setTimeout(r,450))")
+    assert not js(f"!!document.elementFromPoint({x + 60},{y})?.closest('.ink-wheel')")
+
+
+@pytest.mark.parametrize('page', ['#ffffff', '#8a9a78', '#14161c'])
+def test_ink_order_matches_the_sent_picture(cockpit, page):
+    js, wait, client, *_ = cockpit
+    js("(async()=>{if(!window.OrreryInk)await new Promise((done,fail)=>{const s=document.createElement('script');"
+       "s.src='conversation_ink.js';s.onload=done;s.onerror=fail;document.head.append(s)})})()")
+    dark = page == '#14161c'
+    data = js("""(async()=>{
+      const canvas=document.createElement('canvas');canvas.width=760;canvas.height=300;
+      const g=canvas.getContext('2d');g.fillStyle='""" + page + """';g.fillRect(0,0,760,300);
+      const pen=(type,color,alpha)=>({type,w:30,color,alpha,...(type===1&&""" + json.dumps(dark) + """?{dark:true}:{})});
+      const across=(y,p)=>({line:[[40,y],[720,y]],pen:p,note:''}),down=(x,p)=>({line:[[x,20],[x,280]],pen:p,note:''});
+      const items=[across(90,pen(0,'#1669db',100)),down(160,pen(1,'#ffc312',45)),down(300,pen(1,'#ff66aa',60)),
+        across(200,pen(2,'#d42d43',70)),down(440,pen(1,'#ffc312',45)),across(200,pen(1,'#66ccff',50))];
+      const host=document.createElement('div');host.id='order';host.style.cssText='position:fixed;left:0;top:0;width:760px;height:300px;z-index:99999;background:#333';
+      const node=document.createElement('div');node.style.cssText='position:relative;width:760px;height:300px';node.append(canvas);host.append(node);document.body.append(host);
+      const life=new AbortController(),api=OrreryInk.mount({host,scroller:host,signal:life.signal,draft:{find:()=>({ink:{items}})},ready:()=>true});
+      api.bind(node,1,300);
+      await new Promise(r=>setTimeout(r,300));
+      return (await OrreryInk.compose({items},canvas)).data;
+    })()""")
+    sent = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
+    shot = client.call('Page.captureScreenshot', clip=dict(x=0, y=0, width=760, height=300, scale=1))['data']
+    shown = Image.open(io.BytesIO(base64.b64decode(shot))).convert('RGB').resize((760, 300))
+    for spot in [(x, y) for x in (100, 160, 300, 440, 600) for y in (50, 90, 200, 250)]:
+        a, b = shown.getpixel(spot), sent.getpixel(spot)
+        assert max(abs(p - q) for p, q in zip(a, b)) <= 5, (page, spot, a, b)
+
+
+def test_markdown_still_keeps_the_page(cockpit):
+    """The frozen page has the type, the line breaks and the places of the page that was read."""
+    js, wait, client, *_ = cockpit
+    fonts = Path(__file__).resolve().parents[1] / 'fonts'
+    faces = [base64.b64encode((fonts / name).read_bytes()).decode()
+             for name in ('fraunces/' + next(p.name for p in sorted((fonts / 'fraunces').glob('normal*latin.woff2'))),
+                          'plex-mono/normal-400-latin.woff2')]
+    js("(async()=>{if(!window.OrreryInk)await new Promise((done,fail)=>{const s=document.createElement('script');"
+       "s.src='conversation_ink.js';s.onload=done;s.onerror=fail;document.head.append(s)})})()")
+    lines = js("""(async faces=>{
+      for(const [i,name] of ['Still Serif','Still Mono'].entries()){
+        const f=new FontFace(name,'url(data:font/woff2;base64,'+faces[i]+')');await f.load();document.fonts.add(f)}
+      const view=document.createElement('div');view.id='view';
+      view.style.cssText='position:fixed;left:0;top:0;width:360px;height:700px;overflow:auto;z-index:99999;background:#fff;color:#000;font:17px/1.6 Still Serif,monospace';
+      view.innerHTML=`<style>#view p,#view pre,#view table{margin:0 0 10px}#view code,#view pre{font:14px/1.6 Still Mono,serif}#view table{border-collapse:collapse}#view td{border:1px solid #bbb;padding:5px 9px}#view pre{white-space:pre;overflow:auto;width:300px}</style>
+        <div id="doc"><p>Peak tide reached <b>1.8 m</b> before noon, and the crew moved the <em>second</em> pontoon by <code>09:40</code>, as planned.</p>
+        <ol start="0"><li>First check the gauge at the north pier</li><li>Then call the harbour office<ol start="0"><li>by radio</li></ol></li></ol>
+        <ol start="7"><li>seven</li></ol>
+        <table><tr><td>06:00</td><td>north pier</td></tr><tr><td>12:00</td><td>gauge</td></tr></table>
+        <details><summary>Folded</summary><p id="hidden">SECRET WORDS IN HERE</p></details>
+        <pre><code id="listing"></code></pre></div>`;
+      view.querySelector('#listing').textContent=Array.from({length:4000},(_,i)=>'row '+String(i).padStart(4,'0')+' of a very long line that scrolls').join('\\n');
+      document.body.append(view);await document.fonts.ready;view.querySelector('pre').scrollLeft=30;
+      const out=[],range=document.createRange(),walk=document.createTreeWalker(view.querySelector('#doc'),4);let n;
+      while(n=walk.nextNode()){if(!n.data.trim()||n.parentNode.id==='hidden'||n.parentNode.id==='listing')continue;range.selectNodeContents(n);
+        for(const r of range.getClientRects())if(r.width>4)out.push([r.left,r.top,r.right,r.bottom])}
+      const p=view.querySelector('pre').getBoundingClientRect();out.push([p.left,p.top+1,p.right,Math.min(690,p.top+68)]);
+      return out;
+    })(""" + json.dumps(faces) + ")")
+    assert len(lines) > 12
+    got = js("""(async()=>{
+      let drawn=[];const f=CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText=function(t,...a){drawn.push(t);return f.call(this,t,...a)};
+      try{const s=await OrreryInk.markdown(document.querySelector('#doc'),document.querySelector('#view'));return {...s,drawn}}
+      finally{CanvasRenderingContext2D.prototype.fillText=f}
+    })()""")
+    # Only what is in view is drawn, even from one text of 4000 lines. Folded text stays folded.
+    assert 'SECRET' not in got['drawn'] and '0001' in got['drawn'] and '3999' not in got['drawn']
+    assert len(got['drawn']) < 400
+    assert [t for t in got['drawn'] if t.endswith('. ')] == ['0. ', '1. ', '0. ', '7. ']
+    still = Image.open(io.BytesIO(base64.b64decode(got['png']))).convert('L').resize((360, 700), Image.LANCZOS)
+    shot = client.call('Page.captureScreenshot', clip=dict(x=0, y=0, width=360, height=700, scale=1))['data']
+    page = Image.open(io.BytesIO(base64.b64decode(shot))).convert('L').resize((360, 700))
+    for left, top, right, bottom in lines:
+        box = [max(0, round(left) - 1), round(top), min(360, round(right) + 1), min(700, round(bottom))]
+        ends = [im.crop(box).point(lambda v: 255 if v < 130 else 0).getbbox() for im in (page, still)]
+        assert all(ends) and all(abs(a - b) <= 2 for a, b in zip(*ends)), (box, ends)
+
+
+def test_html_still_keeps_embedded_type(cockpit):
+    from test_reader_offline import registered, prepare
+    mono = base64.b64encode((Path(__file__).resolve().parents[1] / 'fonts/plex-mono/normal-400-latin.woff2').read_bytes()).decode()
+    html = ("<style>@font-face{font-family:Own;src:url(data:font/woff2;base64," + mono + ")}"
+            "body{margin:0;background:#fff;color:#000}p{margin:20px;font:40px/1 Own,sans-serif}</style><p>iiiiiiiiii</p>")
+    js, wait, client = prepare(cockpit, width=1440)
+    payload = dict(ok=True, kind='html', document_path='/test/type.html', text=html, editable=[])
+    js("window.payload=" + json.dumps(payload) + """;
+      hdEvents[0].references=[{kind:'file',label:'type.html',id:'a'.repeat(32),format:'html'}];hdData['a'.repeat(32)]=payload;
+      OrreryConversationSource.Source.prototype.pathRequest=async()=>payload;0""")
+    registered(js, wait)
+    js("Object.assign(currentAgents[0],{act_state:'wait',running:true});pinDeck.refresh()")
+    js.press('.conversation-preview [aria-label="Add notes"]')
+    take(js, wait)
+    wait("!!document.querySelector('.ink-paper .conversation-ink-layer.drawing')")
+    width, src = js("(()=>{const i=document.querySelector('.ink-still img');return [i.naturalWidth/i.getBoundingClientRect().width,i.src.split(',')[1]]})()")
+    image = Image.open(io.BytesIO(base64.b64decode(src))).convert('L').point(lambda v: 255 if v < 130 else 0)
+    left, _, right, _ = image.getbbox()
+    # Ten letters of a fixed pitch. The fallback type would set them in half of this.
+    assert 215 < (right - left) / width < 245
+
+
+def test_folding_during_a_spin_frees_the_page(pdf_edit):
+    js, wait, client, _, _ = pdf_edit
+    settled(wait)
+    x, y = centre(js, '[data-ink=bead]')
+    _drag(client, x, y, *centre(js, '.conversation-ink'))
+    settled(wait)
+    js.press('[data-ink=bead]')
+    settled(wait)
+    js.press('[data-ink=color]')
+    settled(wait)
+    # The colors coast for a long time; the wheel is folded meanwhile.
+    left = js("""(async()=>{
+      const turn=document.querySelector('.pw-turn'),wheel=document.querySelector('.ink-wheel');
+      turn.style.transition='transform 3s linear';turn.style.transform='rotate(300deg)';turn.getBoundingClientRect();
+      document.querySelector('.pw-tool[aria-pressed=true]').click();
+      const spinning=turn.getAnimations().length>0;await new Promise(r=>setTimeout(r,900));
+      const b=wheel.getBoundingClientRect(),at=(x,y)=>!!document.elementFromPoint(b.x+x,b.y+y)?.closest('.ink-wheel');
+      return {spinning,shut:wheel.classList.contains('pw-shut'),caught:[at(60,0),at(100,0),at(0,-60),at(0,-100)]}
+    })()""")
+    assert left == dict(spinning=True, shut=True, caught=[False] * 4)
+
+
+class Dials:
+    """The open pen wheel on a 374 px phone, touched by a finger, without its movements to wait for."""
+    def __init__(self, page, tool):
+        self.js, self.wait, self.client, *_ = page
+        self.client.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion', value='reduce')])
+        self.client.call('Emulation.setDeviceMetricsOverride', width=374, height=812, deviceScaleFactor=1, mobile=True)
+        self.client.call('Emulation.setTouchEmulationEnabled', enabled=True)
+        settled(self.wait)
+        self.press('[data-ink=bead]')
+        if self.held() != tool:
+            self.press(f'[data-ink={tool}]')
+        self.top = 60 if tool == 'Marker' else 100
+        self.home, self.clock = self.middle(), 0
+        self.js("""window.dialLog=[];document.addEventListener('pointermove',()=>dialLog.push(['width','opacity'].map(id=>{
+          const m=new DOMMatrix(getComputedStyle(document.querySelector('[data-moon='+id+']')).transform);
+          return Math.atan2(m.b,m.a)*180/Math.PI})));0""")
+
+    def press(self, selector):
+        self.js.press(selector)
+        settled(self.wait)
+
+    def middle(self):
+        return centre(self.js, '[data-ink=color]')
+
+    def held(self):
+        return self.js("document.querySelector('.pw-tool[aria-pressed=true]').dataset.ink")
+
+    def value(self, dial):
+        return int(self.js(f"document.querySelector('[data-ink={dial}]').getAttribute('aria-valuenow')"))
+
+    def put(self, dial, v):
+        self.js(f"""(()=>{{const b=document.querySelector('[data-ink={dial}]'),now=()=>+b.getAttribute('aria-valuenow');
+          for(let k=0;k<40&&now()!=={v};k++)b.dispatchEvent(new KeyboardEvent('keydown',{{key:now()<{v}?'ArrowUp':'ArrowDown',bubbles:true}}))}})()""")
+        assert self.value(dial) == v
+
+    def at(self, angle, r=57):
+        return self.home[0] + r * math.sin(math.radians(angle)), self.home[1] - r * math.cos(math.radians(angle))
+
+    def touch(self, *points, ms=120):
+        """The events carry the length of the press, so a slow machine does not turn a tap into a rest."""
+        self.js('dialLog.length=0')
+        start = self.clock = max(time.time(), self.clock + .05)
+        for k, (x, y) in enumerate(points):  # a finger is wide: Chrome looks for a button around it
+            self.client.call('Input.dispatchTouchEvent', type='touchMove' if k else 'touchStart',
+                             touchPoints=[dict(x=x, y=y, radiusX=14, radiusY=14)], timestamp=start + ms / 1000 * k / len(points))
+        self.clock = start + ms / 1000
+        self.client.call('Input.dispatchTouchEvent', type='touchEnd', touchPoints=[], timestamp=self.clock)
+        self.wait("!document.querySelector('.pw-held')")
+        return self.js('dialLog.slice()')
+
+
+@pytest.mark.parametrize('tool', ['Pen', 'Marker'])
+@pytest.mark.parametrize('dial', ['width', 'opacity'])
+def test_dials_follow_the_finger(pdf_edit, tool, dial):
+    """A dial starts from the bead, the arc or the number, and never stalls."""
+    d = Dials(pdf_edit, tool)
+    low, high, side = (1, 30, -1) if dial == 'width' else (10, d.top, 1)
+    # From either end the bead stays under the finger, a little at a time.
+    for v, a, step in ((low, 142, -3), (high, 38, 3)):
+        d.put(dial, v)
+        log = [row[0 if dial == 'width' else 1] for row in d.touch(*[d.at(side * (a + step * k)) for k in range(21)])]
+        assert len(log) > 10
+        assert abs(log[-1] - side * (a + step * 20)) < 2, (v, log[-1])
+        assert max(abs(p - q) for p, q in zip(log, log[1:])) < 8, v
+    # From the number, no direction is dead.
+    start, least = (8, 3) if dial == 'width' else (35, 5)
+    for turn in range(0, 360, 45):
+        d.put(dial, start)
+        x, y = centre(d.js, f'[data-ink={dial}]')
+        dx, dy = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        d.touch(*[(x + 8 * k * dx, y + 8 * k * dy) for k in range(6)])
+        assert abs(d.value(dial) - start) >= least, turn
+    # A tap on the arc goes there, also next to a tool.
+    for a, share in ((120, .21), (90, .5), (60, .79)):
+        d.touch(d.at(side * a))
+        expected = 1 + 29 * share ** 1.25 if dial == 'width' else 10 + (d.top - 10) * share
+        assert abs(d.value(dial) - expected) <= (1 if dial == 'width' else 5), (a, d.value(dial))
+    assert d.held() == tool and d.middle() == d.home and d.js(OPEN)
+
+
+def test_dials_take_a_trembling_tap(pdf_edit):
+    """Close to the bead a tap still calls it, whichever way the finger shook."""
+    d = Dials(pdf_edit, 'Pen')
+    for off in (5, 10, 20):
+        for shake in (0, 1, 2, 3):
+            d.put('opacity', 55)
+            x, y = d.at(90 - off)
+            d.touch((x, y), *[(x + shake, y), (x, y + shake)] if shake else [])
+            assert d.value('opacity') > 55, (off, shake)
+            assert abs(d.value('opacity') - (10 + 90 * (52 + off) / 104)) <= 3.75, (off, shake, d.value('opacity'))
+    assert d.middle() == d.home
+
+
+@pytest.mark.parametrize('dial', ['width', 'opacity'])
+def test_dials_tell_a_tap_from_a_rest(pdf_edit, dial):
+    """The number and the bead keep the value under a finger that does not drag. The arc takes the finger's."""
+    d = Dials(pdf_edit, 'Pen')
+    side, wrong = (-1, []) if dial == 'width' else (1, [])
+    for start in ((4, 15) if dial == 'width' else (55, 100)):
+        d.put(dial, start)
+        share = ((start - 1) / 29) ** .8 if dial == 'width' else (start - 10) / 90
+        bead = 142 - 104 * share
+        # 11 degrees beside the bead is just outside its circle.
+        aside = bead + 11
+        there = 1 + 29 * ((142 - aside) / 104) ** 1.25 if dial == 'width' else 10 + 90 * (142 - aside) / 104
+        for place, spot, expected in (('number', centre(d.js, f'[data-ink={dial}]'), start), ('bead', d.at(side * bead), start),
+                                      ('arc', d.at(side * aside), there)):
+            for press, shakes, ms in (('tap', [0], 120), ('rest', [0], 400), ('shake', [1, 2, 3], 120), ('slow shake', [1, 2], 400)):
+                for shake in shakes:
+                    d.put(dial, start)
+                    x, y = spot
+                    d.touch((x, y), *[(x + shake, y), (x, y + shake)] if shake else [], ms=ms)
+                    if abs(d.value(dial) - expected) > (0 if place != 'arc' else .75 if dial == 'width' else 3.75):
+                        wrong.append((place, press, shake, start, d.value(dial)))
+    assert not wrong
+    assert d.middle() == d.home
+
+
+def test_dials_leave_the_tools_alone(pdf_edit):
+    d = Dials(pdf_edit, 'Marker')
+    d.put('width', 8)
+    # Outside the inner circle a press is the tool's, inside it is the dial's.
+    d.touch(d.at(-360 / 7, 68))
+    assert d.held() == 'Marker' and not d.js(OPEN)
+    d.press('[data-ink=bead]')
+    # The value and the place are kept when the wheel is folded and opened again.
+    assert d.value('width') == 8 and d.middle() == d.home
+    d.touch(d.at(-360 / 7, 64))
+    assert d.held() == 'Marker' and d.js(OPEN) and d.value('width') > 8
+    d.put('width', 8)
+    # A drag that missed the arc by a hair is still the dial's.
+    d.touch(*[d.at(-360 / 7 - 4 * k, 70) for k in range(8)])
+    assert d.value('width') < 20 and d.value('width') != 8 and d.middle() == d.home
+    d.put('width', 8)
+    # A drag that starts on a tool carries the wheel and leaves the value.
+    d.touch(*[(d.at(-360 / 7, 76)[0] - 4 * k, d.at(-360 / 7, 76)[1] - 4 * k) for k in range(8)])
+    settled(d.wait)
+    assert d.value('width') == 8 and d.middle() != d.home
+    # The eraser has no width: a drag there does not change the pen.
+    d.press('[data-ink=Erase]')
+    d.home = d.middle()
+    d.touch(*[d.at(-90 - 3 * k) for k in range(10)])
+    settled(d.wait)
+    d.press('[data-ink=Marker]')
+    assert d.value('width') == 8

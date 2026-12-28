@@ -21295,6 +21295,7 @@ const conversationView=(()=>{
       await asset('script','src','conversation_html.js');
       await asset('script','src','conversation_comment_tools.js');
       if(PDF_REGION_DELIVERY_ENABLED)try{await asset('script','src','conversation_pdf_region.js');await asset('script','src','conversation_pdf_speech.js');}catch(_){}
+      try{await asset('script','src','conversation_ink.js');}catch(_){}
       try{await asset('script','src','conversation_image_region.js');}catch(_){}
       try{await asset('script','src','conversation_video_region.js');}catch(_){}
       try{await asset('script','src','conversation_mesh.js');}catch(_){}

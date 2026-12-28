@@ -77,7 +77,7 @@ import conversation_find
 import past_conversations
 import sound_output
 from conversation_preview import (LinkedDesktopPdfOrigin, RecordedDesktopPdfOrigin, ReferenceStore, PreviewUnavailable,
-                                  clicked_path, crop_image_region, location_of, media_signature, open_file,
+                                  PDF_FILES, clicked_path, crop_image_region, location_of, media_signature, open_file,
                                   resolve_clicked_path)
 from conversation_document_media import MEDIA_MIME, media_header_matches
 from conversation_markdown_images import IMAGE_EXT, may_have_image_targets
@@ -3677,7 +3677,8 @@ async def conversation_html(request: web.Request) -> web.Response:
                 raise PreviewUnavailable('invalid_reference')
             name = store.owner(ref)
             row = await conversation_bound_row(request,name)
-            path = await asyncio.to_thread(store.read,ref,row,reveal=True,html=True)
+            path = await asyncio.to_thread(store.read,ref,row,reveal=True,html=True,
+                                           phone_html='edit' not in payload and 'Origin' not in request.headers)
             if conversation_binding(row)!=conversation_binding(await conversation_bound_row(request,name)):
                 raise PreviewUnavailable('reference_expired')
             if 'image' in payload:
@@ -3753,11 +3754,34 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
             raise PreviewUnavailable('invalid_query')
         store=request.app.get(CONVERSATION_REFERENCES_KEY)
         options={'store':store} if store is not None else {}
+        if not mobile and set(payload)=={'path','agent','event'}:
+            name=payload['agent']
+            if (not local_recorded_pdf_request(request) or not isinstance(name,str)
+                    or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',name)):
+                raise PreviewUnavailable('invalid_query')
+            value=payload['path']
+            try:
+                row=await conversation_bound_row(request,name)
+                ref=await asyncio.to_thread(store.clicked_reference,row,payload['event'],value)
+            except (ValueError,OSError,RuntimeError,OverflowError,ClientError):
+                # Match an already shown PDF by location only. No new read or grant.
+                if not isinstance(value,str) or Path(value).suffix.lower() not in PDF_FILES:raise
+                _,path=await asyncio.to_thread(resolve_clicked_path,value)
+                if path.suffix.lower() not in PDF_FILES:raise
+                return web.json_response(dict(ok=True,kind='pdf',**location_of(path)),headers=headers)
+            return web.json_response(dict(ok=True,reference=ref),headers=headers)
         if mobile:
-            if set(payload)=={'name','path'}:
+            if set(payload) in ({'name','path'},{'name','path','event'}):
                 name=payload['name']
                 if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',name):
                     raise PreviewUnavailable('invalid_query')
+                if 'event' in payload:
+                    if (_is_direct_loopback(request) is None or 'Origin' in request.headers
+                            or 'Sec-Fetch-Site' in request.headers):
+                        raise PreviewUnavailable('invalid_query')
+                    row=await phone_document_row(request,name)
+                    ref=await asyncio.to_thread(store.clicked_reference,row,payload['event'],payload['path'],mobile=True)
+                    return web.json_response(dict(ok=True,ref=ref['id']),headers=headers)
                 options['row']=await phone_document_row(request,name)
             elif set(payload)!={'path'}:
                 raise PreviewUnavailable('invalid_query')
@@ -3768,6 +3792,8 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:
         return web.json_response({'ok':False,'error':str(exc)},status=400,headers=headers)
+    except (HistoryUnavailable,ClientError,asyncio.TimeoutError,OSError,RuntimeError,OverflowError):
+        return web.json_response({'ok':False,'error':'reference_expired'},status=400,headers=headers)
     except (ValueError,TypeError):
         return web.json_response({'ok':False,'error':'invalid_query'},status=400,headers=headers)
 
@@ -8353,7 +8379,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "conversation_source.js", "conversation_view.js", "conversation_view.css", "conversation_preview.js", "conversation_reply.js",
     "conversation_file_pin.js",
     "conversation_mesh.js", "conversation_mesh_worker.js",
-    "conversation_motion.js", "conversation_comment_tools.js", "conversation_pdf_region.js", "conversation_image_region.js", "conversation_video_region.js", "conversation_pdf_speech.js", "conversation_quote_box.js",
+    "conversation_motion.js", "conversation_comment_tools.js", "conversation_pdf_region.js", "conversation_ink.js", "conversation_image_region.js", "conversation_video_region.js", "conversation_pdf_speech.js", "conversation_quote_box.js",
     "conversation_document_changes.js", "conversation_workbook.js", "conversation_pdfjs.mjs", "conversation_html.js",
     "conversation_steps.js", "conversation_steps.css", "model_load.js",
     "conversation_mail.js", "conversation_speaker.js", "conversation_terminal.js", "conversation_markdown.js", "conversation_document.js",

@@ -658,7 +658,8 @@ html[data-pdf-edit-chat-left]{
 /* A .md preview drawn as a document (conversation_markdown.js renderDocument). */
 .conversation-preview-document .conversation-preview-content{position:relative;overflow-anchor:none;padding:clamp(16px,3vw,36px);scrollbar-gutter:stable;scrollbar-gutter:stable both-edges;font-size:var(--conversation-text-size)}
 .conversation-preview-document :is(.conversation-preview-markdown,.conversation-preview-text){margin-inline:auto;max-width:96ch}
-.conversation-preview-markdown{color:var(--ink);font-family:var(--rail-sans);line-height:1.75}
+/* Keep the first heading's margin inside the column, as in the absolute ink snapshot. */
+.conversation-preview-markdown{display:flow-root;color:var(--ink);font-family:var(--rail-sans);line-height:1.75}
 .conversation-preview-markdown .conversation-table table{font:inherit}
 .conversation-preview-markdown>:first-child{margin-top:0}
 .conversation-preview-markdown :is(p,ul,ol,blockquote,pre,.conversation-table){margin:0 0 12px}
@@ -937,3 +938,15 @@ html[data-demo="on"] .pin-card .pin-preview img,html[data-demo="on"] .pin-hint>s
 .sent-notes details[open] summary svg:last-child{transform:rotate(180deg)}
 .sent-notes details>span{display:flex;justify-content:space-between;align-items:center;color:var(--ink-dim);font-size:10px}
 html[data-demo="on"] .sent-notes img{opacity:0!important}
+
+/* Page annotations */
+.ink-paper{position:absolute;z-index:5;display:flex;overflow:auto;background:#16191f;overscroll-behavior:contain}
+.ink-paper[hidden]{display:none!important}
+.ink-paper>.ink-still{position:relative;flex:none;margin:auto;border:0;padding:0;user-select:none;-webkit-user-select:none}
+.ink-paper>.ink-still>img{display:block;width:100%;height:100%;max-width:none;max-height:none;margin:0}
+
+.conversation-preview:has(> .conversation-ink){position:relative}
+.conversation-ink-layer,.conversation-ink-layer canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.conversation-ink-layer.drawing{pointer-events:auto;touch-action:none;cursor:crosshair}
+.conversation-preview.inking .conversation-pdf-region-status{visibility:hidden}
+.conversation-ink-layer button{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);width:32px;height:32px;border-radius:50%;background:#1d2027;border:2px solid #ffc565;color:#ffc565;cursor:pointer}

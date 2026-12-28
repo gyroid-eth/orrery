@@ -59,7 +59,7 @@
   }
 
   function isTrigger(el) {
-    if (!el || el.nodeType !== 1) return false;
+    if (!el || el.nodeType !== 1 || el.hasAttribute('data-tip-off')) return false;
     if (el.hasAttribute('data-tip') || parkedTitles.has(el)) return true;
     const tag = el.tagName.toLowerCase();
     const role = el.getAttribute('role');

@@ -76,6 +76,22 @@ def test_comments_in_display_order_then_the_message(cockpit):
     ])
 
 
+def test_copy_only_the_writers_ink_comments(cockpit):
+    intro = ('Read the handwritten marks and numbered comments. List the edits by number before revising. '
+             'Highlights may be for emphasis only. Ask about unclear marks.')
+    note = ('Note 1: File: "sketch.png" | Heading: "Ink · 1" | Quote: "Annotated page 1 · '
+            + 'a'*32 + '.png" | Instruction: ')
+    ink = note + json.dumps(intro)
+    words = '#1 Make it wider.\n#2 Keep this.'
+    pdf = 'Overall: "Check both pages." | ' + note.replace('sketch.png', 'brief.pdf') + json.dumps(intro+'\n'+words)
+    similar = intro + ' Please.'
+    js, _ = reader(cockpit, [sent('ink', ink), sent('pdf', pdf), sent('similar', note + json.dumps(similar))])
+    assert js("!mine('ink')")
+    js("mine('pdf').click();mine('similar').click()")
+    assert js('copied') == [words+'\n\nCheck both pages.', similar]
+    assert js("row('pdf').querySelector('.sent-notes details div').textContent") == pdf
+
+
 def test_sticker_voice_and_confirmed_attachments(cockpit):
     copy_each(cockpit, [
         (sent('sticker', '[Sticker] Do this?\n\n**Yes**\nPlease'), '**Yes**\nPlease'),

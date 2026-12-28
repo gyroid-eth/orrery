@@ -2,7 +2,7 @@
    Only the innermost frame contains file data. Its messages are hints, never commands. */
 (function(root){
   'use strict';
-  function inside(masked){
+  function inside(masked,raster){
     for(const key of ['RTCPeerConnection','webkitRTCPeerConnection'])Object.defineProperty(window,key,{value:undefined,configurable:false});
     // srcdoc has no writable history URL. Slides commonly use this just for the address bar.
     for(const key of ['replaceState','pushState']){
@@ -166,6 +166,12 @@
     }
     port.onmessage=event=>{
       const {data}=event;
+      if(data.type==='ink'&&event.ports[0]){
+        const reply=event.ports[0],page=pages().indexOf(current())+1
+        const location={page,step,x:Math.round(scrollX),y:Math.round(scrollY),w:innerWidth,h:innerHeight}
+        raster(document.body).then(shot=>reply.postMessage({...shot,...location}),()=>reply.postMessage(null))
+        return
+      }
       if(data.type==='beginBox'){
         if(ranges)getSelection().removeAllRanges();
         drawing=viewKey();
@@ -394,6 +400,10 @@
       if(button.contains(e.target)&&busy()){e.preventDefault();e.stopPropagation();}
     },{capture:true,signal});
     button.onclick=e=>{if(e.isTrusted&&!busy())toggle(!layer.isConnected)};
+    // Only the temporary area selector owns this gesture, never the document.
+    layer.addEventListener('touchstart',e=>{
+      if(e.target===layer&&e.cancelable)e.preventDefault();
+    },{passive:false});
     layer.onpointerdown=e=>{
       if(!e.isTrusted||e.button!==0)return;
       if(!e.isPrimary||busy())return toggle();
@@ -454,10 +464,24 @@
         };
       }
       outer.addEventListener('message',ready,{signal});
-      inner.srcdoc='<!doctype html>'+meta+'<script>('+inside.toString()+')('+Boolean(root.OrreryDemo?.on)+')</script>'+html;
+      inner.srcdoc='<!doctype html>'+meta+'<script>('+inside.toString()+')('+Boolean(root.OrreryDemo?.on)+','+(root.OrreryInk?.raster.toString()||'null')+')</script>'+html;
     },{once:true,signal});
     body.replaceChildren(shell);
     return shell;
+  }
+  function capture(port){
+    return new Promise((resolve,reject)=>{
+      const {port1,port2}=new MessageChannel()
+      const timer=setTimeout(()=>{port1.close();reject(Error())},5000)
+      port1.onmessage=({data:s})=>{
+        clearTimeout(timer);port1.close()
+        if(!s||![s.page,s.step,s.x,s.y,s.w,s.h].every(Number.isSafeInteger))return reject(Error())
+        const {png,width,height,page,step}=s
+        resolve({png,width,height,kind:'HTML',page,step,label:'HTML'+(page?' slide '+page:'')+
+          ' · step '+step+' · '+s.w+'×'+s.h+' · scroll '+s.x+','+s.y})
+      }
+      port.postMessage({type:'ink'},[port2])
+    })
   }
   async function open(options,signal){
     const {host,body,actions,closeButton,notice,iconButton,quoteFile,read,pinSource,
@@ -471,7 +495,7 @@
     let data=await read(signal);
     if(!live())return;
     let transport,shell,frameLife,blocks=[],noting=false,scene={page:0,step:0},anchor,quotes;
-    let pending=false,working=false,undo=null,editor=null;
+    let pending=false,working=false,undo=null,editor=null,ink;
     const life=new AbortController();
     const mirror=document.createElement('div');
     const path=data.document_path;
@@ -483,6 +507,7 @@
     const pencil=control('edit','Add notes',()=>{
       if(editor||quotes?.busy())return;
       noting=!noting;
+      ink?.toggle(noting);
       pencil.setAttribute('aria-pressed',String(noting));
       transport?.postMessage({type:'notes',on:noting});
     });
@@ -668,14 +693,24 @@
         if(live())feedback(error.code==='preview_changed'?'File changed. Keep your text and reopen the file.':'Could not save. Use a unique plain text value or add a comment.');
       }finally{working=false;free();}
     }
+    if(onDocumentReference)ink=root.OrreryImageRegionNote?.documentInk?.({
+      host,view:body,path,grab:()=>capture(transport),feedback,
+      stage:value=>onDocumentReference({...value,pinSource,path,documentToken:path},()=>{},{append:true}),
+      isCurrent:()=>live()&&canAddDocumentNotes(),
+      onToggle:on=>{
+        if(noting===on)return;
+        noting=on;pencil.setAttribute('aria-pressed',String(on));
+        transport?.postMessage({type:'notes',on});
+      }
+    });
     const demo=new MutationObserver(show);
     demo.observe(document.documentElement,{attributes:true,attributeFilter:['data-demo']});
     show();
     if(onDocumentReference)quotes=quoteFile({doc:mirror,view:body,path,free,
       add:value=>onDocumentReference({...value,pinSource,path,documentToken:path},()=>{},{append:canAddDocumentNotes()})});
     return {name:path.split('/').at(-1),look,free,stop(){
-      demo.disconnect();life.abort();frameLife.abort();editor?.();type.remove();
+      ink?.dispose();demo.disconnect();life.abort();frameLife.abort();editor?.();type.remove();
     }};
   }
-  root.OrreryHtml=Object.freeze({frame,open});
+  root.OrreryHtml=Object.freeze({frame,open,capture});
 })(window);

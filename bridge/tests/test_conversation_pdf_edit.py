@@ -208,6 +208,106 @@ def test_select_text_comment_above_it_and_send_twice_without_losing_the_page(pdf
     assert view_state(js)['zoom'] == '125%'
 
 
+@pytest.mark.parametrize('action', ['leave', 'pen', 'close', 'replace', 'add', 'enter', 'overall', 'area'])
+def test_empty_selection_with_overall_message(pdf_edit, action):
+    js, wait, client, drag, _ = pdf_edit
+    if action == 'area':
+        drag(1, (5200, 650), (9000, 2400))
+    else:
+        drag(1, (800, 1700), (4700, 1700))
+    wait(f"!{EDITOR}.hidden && document.activeElement==={EDITOR}.querySelector('textarea')")
+    if action == 'replace':
+        drag(1, (800, 2500), (4700, 2500))
+        wait(f"!{EDITOR}.hidden")
+    if action in ('leave', 'area'):
+        js.press('.conversation-preview-add-pdf-note')
+    elif action == 'pen':
+        from test_conversation_ink_browser import settled
+        settled(wait)
+        js.press('[data-ink=bead]')
+        settled(wait)
+        js.press('[data-ink=Select]')
+    elif action in ('close', 'replace'):
+        js.press('.conversation-preview-close')
+    elif action in ('enter', 'add'):
+        if action == 'enter':
+            client.call('Input.dispatchKeyEvent', type='keyDown', key='Enter', code='Enter', windowsVirtualKeyCode=13)
+        else:
+            js.press('.conversation-pdf-region-add')
+        wait(f"{EDITOR}.hidden && {NOTES}===1")
+    kept = action in ('enter', 'add', 'overall')
+    assert js(NOTES) == int(action in ('enter', 'add', 'area'))
+    js.press('#promptInput')
+    client.call('Input.insertText', text='Check this')
+    if action in ('leave', 'pen', 'close', 'replace'):
+        js.press()
+        wait('!promptBusy && edit.sends===1')
+        assert js("packets.filter(p=>p.type==='submit-prompt').map(p=>p.data)") == ['Check this']
+        return
+    sent = ' | '.join(send(js, wait, 1))
+    assert 'Check this' in sent
+    assert sent.count('PDF text') == int(kept)
+    assert ('左段の03行目1頁の本文。' in sent) == kept
+    assert ('PDF area' in sent) == (action == 'area')
+
+
+def test_selected_text_with_overall_dictation(pdf_edit):
+    from test_comment_voice import _install_fake_voice_in_cockpit
+    js, wait, _, drag, _ = pdf_edit
+    _install_fake_voice_in_cockpit(js)
+    drag(1, (800, 1700), (4700, 1700))
+    wait(f"document.activeElement==={EDITOR}.querySelector('textarea')")
+    js.press('#voiceStart')
+    wait("__fv.sockets.length===1 && __fv.tracks.length===1")
+    js("""const ws=__fv.sockets[0];
+          ws.onmessage({data:JSON.stringify({ready:true})});
+          ws.onmessage({data:JSON.stringify({generation:0,text:'Check this'})})""")
+    wait("promptInput.value==='Check this'")
+    assert js(NOTES) == 1
+    js.press('#voiceClose')
+    sent = ' | '.join(send(js, wait, 1))
+    assert 'Check this' in sent and sent.count('左段の03行目1頁の本文。') == 1
+
+
+def test_rejected_quote_keeps_selection_for_retry(pdf_edit):
+    js, wait, client, drag, _ = pdf_edit
+    drag(1, (800, 1700), (4700, 1700))
+    wait(f"document.activeElement==={EDITOR}.querySelector('textarea')")
+    js("""window.originalDeck=pinDeck;
+          window.pinDeck=Object.create(originalDeck,{add:{value:()=>{window.refused=true;return false}}})""")
+    js.press('.conversation-pdf-region-add')
+    wait("window.refused")
+    assert js(f"!{EDITOR}.hidden && {NOTES}===0 && !!document.querySelector('.conversation-pdf-region-highlight')")
+    js("window.pinDeck=originalDeck")
+    client.call('Input.dispatchKeyEvent', type='keyDown', key='Tab', code='Tab', windowsVirtualKeyCode=9)
+    js.press('#promptInput')
+    assert js(NOTES) == 1
+
+
+def test_send_immediately_after_adding_empty_quote(pdf_edit):
+    js, wait, client, drag, _ = pdf_edit
+    js("""(()=>{
+      const source=OrreryConversationSource.Source.prototype,request=source.pathRequest;
+      source.pathRequest=async function(path,body,options){
+        if(body.pdf_version&&!window.releaseVersion)await new Promise(resolve=>window.releaseVersion=resolve);
+        return request.call(this,path,body,options);
+      };
+    })()""")
+    drag(1, (800, 1700), (4700, 1700))
+    wait(f"!{EDITOR}.hidden")
+    js.press('.conversation-pdf-region-add')
+    js.press('#promptInput')
+    client.call('Input.insertText', text='Check this')
+    js.press()
+    wait("!!window.releaseVersion")
+    assert js(NOTES) == 1
+    assert not js("packets.some(p=>p.type==='submit-prompt')")
+    js("releaseVersion()")
+    wait("!promptBusy && edit.sends===1")
+    sent = js("packets.find(p=>p.type==='submit-prompt').data")
+    assert 'Check this' in sent and sent.count('左段の03行目1頁の本文。') == 1
+
+
 def test_numbered_notes_stay_on_the_page_and_open_to_edit_or_remove(pdf_edit):
     js, wait, client, drag, at = pdf_edit
     tags = """[...document.querySelectorAll('button.conversation-pdf-region-tag')].map(tag=>{
@@ -217,18 +317,18 @@ def test_numbered_notes_stay_on_the_page_and_open_to_edit_or_remove(pdf_edit):
     for i, row in enumerate((0, 2)):
         drag(1, (800, 900 + row * 400), (4700, 900 + row * 400))
         wait(f"!{EDITOR}.hidden")
-        assert js("[...document.querySelectorAll('button.conversation-pdf-region-tag')].at(-1).textContent") == str(i + 1)
+        assert js("[...document.querySelectorAll('span.conversation-pdf-region-tag')].at(-1).textContent") == str(i + 1)
         add_note(js, wait, f'指示{i + 1}', i + 1)
     # The number sits at the end of its text, on the line's upper edge.
     assert js(tags) == [['1', 48, 8], ['2', 48, 16]]
     assert js(chips) == ['1 · 左段の01行目1頁の本文。', '2 · 左段の03行目1頁の本文。']
     assert js("getComputedStyle(document.querySelector('.pin-line textarea')).display") != 'none'
-    # Even the empty frame is saved. The individual trash removes just that frame.
+    # Explicitly keep a blank pin. The individual trash removes just that frame.
     drag(1, (5200, 900), (9400, 900))
     wait(f"!{EDITOR}.hidden")
-    js(f"{EDITOR}.querySelector('.conversation-pdf-region-add').click()")
-    assert js(NOTES) == 3 and not js(f"{EDITOR}.hidden")
-    js(f"{EDITOR}.querySelector('.conversation-pdf-region-cancel-note').click()")
+    assert js(NOTES) == 2
+    js.press('.conversation-pdf-region-add')
+    wait(f"{EDITOR}.hidden && {NOTES}===3")
     js("document.querySelectorAll('.pin-remove')[2].click()")
     assert js(NOTES) == 2
     # Its number opens the note; Enter saves the new comment.
@@ -416,7 +516,9 @@ def test_a_confirmation_lies_over_the_page_and_does_not_move_it(pdf_edit):
     before = at(1, 0, 0)
     drag(1, (800, 1700), (4700, 1700))
     wait(f"!{EDITOR}.hidden && {EDITOR}.style.visibility==='visible'")
-    add_note(js, wait, '短く', 1)
+    client.call('Input.insertText', text='短く')
+    wait(f"{NOTES}===1")
+    js.press('.conversation-pdf-region-add')
     assert js(f"{said}.textContent") == 'Note updated.'
     assert at(1, 0, 0) == before
     inside = js(f"""(() => {{
