@@ -26,6 +26,7 @@ def reopened_image(cockpit, *, older=False):
     wait(ready)
     assert js("!!document.querySelector('.conversation-file-pin-action')"), 'The open image cannot be pinned'
     js.press('.conversation-file-pin-action')
+    js.press('.file-pin-menu:popover-open button:first-child')
     js.press('.conversation-preview-close')
     # A read for a bookmark returns a new copy, independent of the visible row.
     js("files.visible=files.row;files.row=structuredClone(files.row)")

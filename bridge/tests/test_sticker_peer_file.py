@@ -137,7 +137,7 @@ def test_a_peer_stickers_pdf_and_video(cockpit):  # noqa: F811
         kind, mime, label = json.dumps(kind), json.dumps(mime), json.dumps(label)
         assert ask('row.file.label=%s;file=()=>preview(%s,%s,%s);media=()=>byte(%s,16*1024*1024)'
                    % (label, kind, mime, label, mime)) == {'status': 'opened'}
-        assert js("shown(%s).getAttribute('src')" % json.dumps(element)) == url
+        assert js("shown(%s).getAttribute('src')" % json.dumps(element)) == url + ('#t=0.001' if element == 'video' else '')
         assert js("shown('.conversation-preview-title').textContent") == json.loads(label)
         # The sticker asks for one byte. The rest is read only by the viewer.
         assert js('reads.slice(2)') == [[url, 'GET', 'bytes=0-0']]
@@ -254,12 +254,57 @@ def test_the_windows_card_names_the_file_and_says_why(cockpit):  # noqa: F811
     assert js("!document.querySelector('[data-id=near] .sticker-attachment-btn')") and js('asked.length') == count
 
 
+def test_local_sticker_preview(cockpit):  # noqa: F811
+    js, wait = open_agents_fixture(cockpit, {'Example': 'codex', 'Other': 'claude'})
+    js("""window.requests=[];window.raised=[];
+      window.__TAURI__={window:{getCurrentWindow:()=>({unminimize(){raised.push(1)},show(){raised.push(2)},setFocus(){raised.push(3)}})}};
+      const real=window.fetch;
+      window.fetch=async(url,options)=>{
+        if(String(url)!=='/telemetry/conversation/mail-path')return real(url,options);
+        requests.push(JSON.parse(options.body));return Response.json(window.result);
+      };
+      window.press=file=>localStickerFile({file,open:'preview'});
+      window.result={ok:true,kind:'text',label:'plan.md',text:'# Plan'};""")
+    assert js("press('/work/plan.md')") == {'status': 'opened'}
+    assert js('requests') == [{'path': '/work/plan.md'}]
+    assert js('raised') == [1, 2, 3]
+    wait("document.querySelector('.mail-file-panel h1')?.textContent==='Plan'")
+    assert js("!!document.querySelector('.mail-file-panel .conversation-reveal')")
+    js("""applyHostPlatform({host:'mac'});
+      openFixtureAgent('Example');finishAgentAttach('Example',1);
+      openFixtureAgent('Other');finishAgentAttach('Other',2);
+      window.local=file=>localStickerFile({file,open:'preview',session:'Example'});
+      window.reader=q=>document.querySelector('.conversation-panel:not(.mail-file-panel):not([hidden]) '+q);
+      window.result={ok:true,kind:'image',mime:'image/png',width:1,height:1,image_version:'a'.repeat(64),data:%s};""" % json.dumps(PNG))
+    assert js('activeSession()') == 'Other'
+    assert js("local('/work/chart.png')") == {'status': 'opened'}
+    assert js('activeSession()') == 'Example'
+    wait("reader('.conversation-preview-image')?.naturalWidth===1")
+    assert js("!!reader('.conversation-preview-add-image-note')")
+    js("""OrreryConversationSource.Source.prototype.documentMedia=async ({media})=>({
+      url:'/telemetry/conversation/markdown-media?media='+media,mime:result.mime});""")
+    for file, kind, mime, selector in [('plan.pdf', 'pdf', 'application/pdf', 'iframe'),
+                                       ('clip.mp4', 'video', 'video/mp4', 'video')]:
+        assert js("result={ok:true,kind:'%s',mime:'%s',media:'a'.repeat(32)};local('/work/%s')"
+                  % (kind, mime, file)) == {'status': 'opened'}
+        assert js("!!reader('.conversation-preview %s')" % selector)
+        if kind == 'pdf':
+            assert js("!!reader('.conversation-preview-add-pdf-note')")
+    assert js("result={ok:true,kind:'text',label:'plan.md',text:'# Other'};"
+              "localStickerFile({session:'Example',senderId:'99',file:'/work/plan.md',open:'preview'})") == {'status': 'opened'}
+    wait("document.querySelector('.mail-file-panel h1')?.textContent==='Other'")
+    for file, error in [('plan.docx', 'preview_type_denied'), ('plan.xyz', 'preview_type_denied'),
+                        ('gone.md', 'preview_not_found')]:
+        assert js("result={ok:false,error:'%s'};press('/work/%s')" % (error, file))['status'] == 'failed'
+
+
 def test_a_windows_card_shows_its_file_and_opens_its_note(cockpit):  # noqa: F811
     js, wait = open_agents_fixture(cockpit, {'Example': 'codex'})
     root = Path(__file__).resolve().parents[2] / 'app/sticker-win'
     js("""window.posts=[];window.inVault=true;window.revealed=200;window.opened=true;
       const real=window.fetch;
       window.fetch=async(url,options)=>{
+        if(String(url)==='/telemetry/conversation/mail-path')return Response.json({ok:false,error:'preview_type_denied'});
         if(String(url)!=='/telemetry/reveal-path')return real(url,options);
         posts.push(JSON.parse(options.body));return Response.json({ok:revealed===200},{status:revealed});};
       window.OrreryVaultNotes={sticker:async(path,open)=>{posts.push([path,open]);return open?opened?'opened':'failed':inVault?'here':'none';}};

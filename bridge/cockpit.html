@@ -959,6 +959,24 @@
     overflow-x:auto;overflow-y:hidden;height:var(--head-h);margin-bottom:-1px;scroll-behavior:smooth;scrollbar-width:none;
   }
   .tabs::-webkit-scrollbar{display:none}
+  .file-tabs{display:flex;order:1;flex:none;gap:2px;align-items:end;max-width:55%;overflow-x:auto;scrollbar-width:none}
+  .file-tabs:empty,.tabs:has(.file-tab)>.empty{display:none}
+  .file-tab{display:flex;align-items:center;flex:none;gap:2px;height:calc(var(--head-h) - 5px);padding:0 5px;border-radius:8px 8px 0 0;color:var(--ink-dim);background:var(--hair-2)}
+  .file-tab:has([aria-current]){box-shadow:inset 0 -2px var(--amber);background:var(--amber-glow)}
+  .file-tab [aria-current]{color:var(--amber)}
+  .file-tab .oc-btn--text{text-transform:none}
+  .file-tab span{max-width:20ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .file-pin-menu{position:fixed;inset:auto;margin:0;padding:4px;background:var(--panel);color:var(--ink);border:1px solid var(--hair);border-radius:10px}
+  .file-pin-menu:popover-open{display:flex;flex-direction:column}
+  .file-pin-menu button{justify-content:flex-start;min-height:44px;min-width:130px;max-width:80vw;text-transform:none}
+  .file-pin-menu button[aria-pressed=true]{background:var(--amber-glow);color:var(--amber)}
+  .conversation-file-pin-action{position:relative}
+  .pin-locations{position:absolute;bottom:-3px;right:0;display:flex;color:var(--amber);pointer-events:none}
+  .pin-locations .oc-icon{width:10px;height:10px;background:var(--panel)}
+  .screen>.conversation-panel.file-sheet{inset:0 0 var(--prompt-height,80px);width:auto;height:auto;z-index:7;border:0}
+  .screen:has(>.file-sheet)>.promptbar{right:0}
+  .file-sheet .conversation-preview{width:100%;border:0}
+  .file-sheet-status{margin:auto;padding:20px;font:13px var(--mono);color:var(--ink-dim)}
   .split-chip{align-self:center;flex:0 0 auto;margin:0 2px 0 0}
   .split-chip.active{color:var(--amber)}
   .layout-chip[aria-expanded="true"]{color:var(--amber)}
@@ -5032,7 +5050,7 @@ function resetHead(){
 function refreshHeaderStats(){
   if(paneCountEl)paneCountEl.textContent=panes.size;
   stageEmpty.style.display=(paneWindowSelection||pendingStageSession||activeRemoteSession||(!terminalLessAgent&&(panes.size||(splitVisible&&splitSessions.length))))?'none':'grid';
-  tabsEmpty.style.display=sessionGroups.size?'none':'block';
+  tabsEmpty.style.display=sessionGroups.size||tabsEl.querySelector('.file-tab')?'none':'block';
   if(sessChip&&!activeId)sessChip.textContent=`${attachedSessions.size}/${availableSessions.size}`;
   splitChip.hidden=!splitSessions.length;
   splitChip.classList.toggle('active',splitVisible);
@@ -8057,6 +8075,7 @@ if(soloSession){
       try{
         if(Object.hasOwn(request,'sync'))result={status:await stickerSync(request.action,request.sync,request.operation_id)};
         else if(Object.hasOwn(request,'attachment'))result=await peerStickerFile(request);
+        else if(Object.hasOwn(request,'file'))result=await localStickerFile(request);
         else if(Object.hasOwn(request,'note'))result={status:await OrreryVaultNotes.sticker(request.note,request.open)};
         else result=Object.hasOwn(request,'peerSender')?await macPeerStickerReply(request):await sendStickerReply(request);
       }catch{}
@@ -18915,8 +18934,19 @@ async function deliverPeerSticker(record,text,files){
     return refuse(result.message);
   }finally{record.sending=false;}
 }
-// A Windows sticker of this computer: show its file in Explorer, or its note in Obsidian.
-async function localStickerFile({file,open}){
+// A local file can still be read when its sender has gone away.
+async function localStickerFile({file,open,session,senderId}){
+  if(open==='preview'){
+    const press=++stickerFilePress,isCurrent=()=>press===stickerFilePress;
+    try{
+      await openMailFilePreview(file,{signal:AbortSignal.timeout(19000),isCurrent,session,senderId});
+      if(isCurrent())await showPeerReaderWindow();
+      return {status:'opened'};
+    }catch(error){
+      if(!isCurrent())return {status:'opened'};
+      return {status:'failed',reason:STICKER_FILE_REASONS[error.code]||'Couldn’t open the file'};
+    }
+  }
   if(open!=='explorer')return {status:await OrreryVaultNotes.sticker(file,open)};
   const response=await fetch('/telemetry/reveal-path',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({path:file,literal:true,reveal:true})});
@@ -21199,7 +21229,7 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
       const host=document.createElement('aside');host.className='conversation-preview';host.hidden=true;
       body.append(scroll,host);panel.append(body);
       document.querySelector('.screen').append(panel);
-      viewer=OrreryConversationPreview.mount({host,source,openExternalUrl,
+      viewer=OrreryConversationPreview.mount({host,source,openExternalUrl,onFilePin:ref=>window.fileTabs?.mailPin(ref),
         onClose:()=>{panel.hidden=true;},returnFocus:()=>returnFocus?.()||promptInput});
     }
     if(viewer.selected)viewer.close();
@@ -21215,7 +21245,28 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
       if(!options.isCurrent())return;
       const source=new OrreryConversationSource.Source();
       const data=await source.mailPathPreview(path,{signal:options.signal});
-      await show({path,label:data.label||path.split('/').pop()},data,{...options,source});
+      const ref={path,mailPath:true,label:data.label||path.split('/').pop()};
+      const {session,senderId,isCurrent}=options;
+      const available=()=>{
+        if(!session||!isCurrent()||!conversationView.enabled()||paneWindows.has(session)||
+           !stickerDestinationAvailable(session)||!panesInSession(session).length)return false;
+        const agent=currentAgentNamed(session);
+        return !senderId||String(agent?.mail_agent_id??agent?.agent_id)===senderId;
+      };
+      const inReader=async()=>{
+        if(!available())return false;
+        const view=await conversationView.ready();
+        if(!view||!available())return false;
+        jumpToSessionTarget(session);
+        if(activeSession()!==session||!available())return false;
+        view.open();
+        return view.openState(session)&&view.previewSticker(session,ref,data);
+      };
+      if(await inReader().catch(()=>false)){
+        if(isCurrent()&&viewer?.selected)viewer.close();
+        return;
+      }
+      await show(ref,data,{...options,source});
     },
     async openStickerFilePreview(label,data,media,isCurrent){
       await loadCockpitMarkdown();
@@ -21224,6 +21275,7 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
   };
 })();
 </script>
+<script src="file_tabs.js"></script>
 <script src="vault_notes.js"></script>
 <script src="mail_graph_effects.js"></script>
 <script src="lineage_view.js"></script>

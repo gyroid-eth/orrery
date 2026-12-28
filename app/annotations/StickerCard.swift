@@ -548,7 +548,7 @@ final class StickerCard {
         var buttons = [reader], gem: StickerAction?
         if let path = note.file {
             let button = StickerAction((path as NSString).lastPathComponent + "  ↗")
-            button.hint = "Show in Finder"
+            button.hint = "Open the file in ORRERY"
             button.frame = NSRect(x:18,y:rowY,width:width-36,height:32)
             buttons.append(button)
         }

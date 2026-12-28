@@ -667,6 +667,11 @@
         if(follow)marked?.scrollIntoView({block:'nearest'});
       }};
   }
+  function speechIcon(active=false){
+    const shape=active?'<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>':
+      '<path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/>';
+    return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+shape+'</svg>';
+  }
   function selectionButton(getView,getText){
     const button=document.createElement('button');
     button.type='button';button.className='cockpit-control conversation-action conversation-read-selection';
@@ -679,9 +684,7 @@
       const label=active?'Stop reading selection':'Read selection';
       if(button.title===label)return;
       button.title=label;button.setAttribute('aria-label',label);
-      button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+(active?
-        '<rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/>':
-        '<path d="M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 5q7 7 0 14"/>')+'</svg>';
+      button.innerHTML=speechIcon(active);
     };
     button.hidden=true;
     button.onmousedown=e=>e.preventDefault();
@@ -821,5 +824,5 @@
       return result(['preview_changed','reference_expired'].includes(code)?'changed':code);
     }finally{parent.removeEventListener('abort',cancel);cancel();}
   }
-  root.OrreryPdfSpeech=Object.freeze({SPEEDS,bookmark,controls,marginSwitch,markdownBlocks,textViewer,selectionButton,makePlayer,read,watch,offline,retry,indexPage,readingOrder});
+  root.OrreryPdfSpeech=Object.freeze({SPEEDS,bookmark,controls,marginSwitch,markdownBlocks,textViewer,speechIcon,selectionButton,makePlayer,read,watch,offline,retry,indexPage,readingOrder});
 })(window);

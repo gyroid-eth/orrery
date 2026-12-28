@@ -57,6 +57,7 @@ def pin(js, wait, index=0, ready=None):
     wait_preview(js, wait, ready)
     assert js("!!document.querySelector('.conversation-file-pin-action')"), 'The open file cannot be pinned'
     js.press('.conversation-file-pin-action')
+    js.press('.file-pin-menu:popover-open button:first-child')
     assert js("document.querySelector('.conversation-file-pin-action').getAttribute('aria-pressed')") == 'true'
     js.press('.conversation-preview-close')
 
@@ -98,6 +99,7 @@ def test_multiple_files_reload_reauthorize_and_unpin(cockpit):
     assert js("!document.querySelector('[data-event-id=\"120\"]')")
     assert js("document.querySelector('.conversation-file-pin [aria-current]').textContent") == 'Samples.csv'
     js.press('.conversation-file-pin-action')
+    js.press('.file-pin-menu:popover-open button:first-child')
     js.press('.conversation-preview-close')
     assert js("document.querySelector('.conversation-file-pin span').textContent") == 'Research.md'
     js.press('.conversation-file-pin button:last-of-type')
@@ -109,6 +111,28 @@ def test_multiple_files_reload_reauthorize_and_unpin(cockpit):
     assert js("""(()=>{const b=document.querySelector('.conversation-file-pins button');
         return b.title==='Coastal-current-observations_R07.csv'&&b.title===b.getAttribute('aria-label')
           &&b.textContent.includes('…');})()""")
+
+
+def test_global_file_tab_reopens_only_on_demand(cockpit):
+    js, wait = reader(cockpit)
+    pin(js, wait, 1)
+    js.press('.conversation-file-pins button')
+    wait("!!document.querySelector('.conversation-file-pin-action')")
+    js.press('.conversation-file-pin-action')
+    js.press('.file-pin-menu:popover-open [aria-label=Tab]')
+    assert js("document.querySelector('.conversation-file-pin-action').dataset.location") == 'conversation tab'
+    assert 'C' * 32 not in js("localStorage.getItem('oc-file-tabs-v1')")
+    js, wait = reader(cockpit, reload=True)
+    assert js('[files.reads,files.opened]') == [[], []]
+    js.press('.file-tab button')
+    wait("document.querySelector('.file-sheet .conversation-preview-text')?.textContent==='updated sample'")
+    assert js('[files.reads,files.opened]') == [[1], ['N' * 32]]
+    js.press('.file-sheet .conversation-preview-close')
+    js("files.refs[1].file_pin_key='d'.repeat(64)")
+    js.press('.file-tab button')
+    wait("document.querySelector('.file-sheet-status')?.textContent.includes('unavailable')")
+    js.press('.file-tab button:last-child')
+    assert js("!document.querySelector('.file-tab')&&!!document.querySelector('.conversation-file-pins')")
 
 
 def test_legacy_pin_survives_adding_an_identically_named_file(cockpit):
@@ -159,9 +183,10 @@ def test_recorded_reply_image_and_plain_link(cockpit):
         wait(f"""!!document.querySelector('a[data-local-path="/fixture/{name}.png"]')""")
         js(f"""document.querySelector('a[data-local-path="/fixture/{name}.png"]').click()""")
         wait("!!document.querySelector('.conversation-preview-image')")
-        assert js("!!document.querySelector('.conversation-file-pin-action')") is pinned
+        js.press('.conversation-file-pin-action')
+        assert js("!!document.querySelector('.file-pin-menu:popover-open button:first-child[aria-label=ReviewFixture]')") is pinned
         if pinned:
-            js.press('.conversation-file-pin-action')
+            js.press('.file-pin-menu:popover-open button:first-child')
         js.press('.conversation-preview-close')
     js.press('.conversation-file-pin button')
     wait("!!document.querySelector('.conversation-preview-image')")

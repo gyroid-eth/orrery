@@ -57,6 +57,8 @@
       });
       if(!action?.control)return;
       const pressed=keep.has(action.pin.key),control=action.control;
+      control.dataset.conversationPinned=String(pressed);
+      if(control.updateFilePin){control.updateFilePin();return;}
       control.title=pressed?'Unpin file':'Pin file to this conversation';
       control.setAttribute('aria-label',control.title);control.setAttribute('aria-pressed',String(pressed));
     }
@@ -128,7 +130,15 @@
         if(mine===request){request=null;show.disabled=false;}
       }
     }
-    return {bind,preview,cancel(){action=null;cancel();}};
+    function pinAction(ref,event){
+      const local=preview(ref,event),agent=current();
+      if(!root.fileTabs||!agent)return local;
+      if(ref.mailPath||ref.localSticker)return root.fileTabs.mailPin(ref);
+      if(local)return root.fileTabs.choose({kind:'record',agent,scope,...local.pin},local,agent);
+      if(ref.path&&!ref.note&&!ref.media&&!ref.remote)
+        return root.fileTabs.choose({kind:'path',path:ref.path,label:ref.label},null,agent);
+    }
+    return {bind,preview:pinAction,cancel(){action=null;cancel();}};
   }
   root.OrreryConversationFilePin=Object.freeze({mount});
 })(window);

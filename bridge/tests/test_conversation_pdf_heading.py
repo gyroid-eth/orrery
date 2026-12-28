@@ -44,7 +44,7 @@ def test_every_action_is_a_separate_icon_that_nothing_covers(pdf_edit, width):
 @pytest.mark.parametrize('width', [1440, 900, 700])
 def test_the_pin_keeps_the_pdf_actions_in_order(pdf_edit, width, voice):
     js = open_heading(pdf_edit, width, pinnable=True, voice=voice)
-    check_heading(js, ACTIONS[:3] + ['Pin file to this conversation', 'Reveal in file manager'] + ['Read aloud'] * voice)
+    check_heading(js, ACTIONS[:3] + ['Pin file', 'Reveal in file manager'] + ['Read aloud'] * voice)
 
 
 def check_heading(js, actions):
