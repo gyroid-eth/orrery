@@ -16,6 +16,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | Windows で別の PC の付箋に返事したい | 画面を再読み込みしても、開いている付箋から返信できます。アプリを再起動した後は付箋から Reader を開いて返信してください。 | [Reader](#reader) |
 | Mac で別の PC の付箋に返事したい | ORRERY を開き直した後も、残っている付箋から返信できます。送れないときは両方の PC の接続を確認し、送り手が変わっていたら Reader で宛先を確認してください。 | [Reader](#reader) |
 | 資料に手書きで印を付けて送りたい | 資料の鉛筆 → 小さな丸 → 輪から道具を選んで書く | [ペンで書き込む](read-a-file.md#ペンで書き込む) |
+| 3D の寸法・穴の直径・断面を測って伝えたい | STL・OBJ を開き、出ている値か、的・断面の印を押す | [3D を測る](read-a-file.md#3d-を測る) |
 | 動画の一部の時間にコメントしたい | 動画の下のバーをなぞって幅を選び、**+** を押す | [動画の時間を幅で選ぶ](read-a-file.md#動画の時間を幅で選ぶ) |
 | agent の名前を Mail の宛先や指示文に貼りたい | roster tile の名前の右にある copy icon | [名前のコピー](#名前のコピー) |
 | よく見る agent を roster の上に固定したい | roster tile 右上の pin icon | [Pin](#pin) |
@@ -72,6 +73,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | Reader の会話の文中にある PDF・Office・動画・3D のパスをクリックで preview | リンクの見た目だけ | [Reader で作業と参照ファイルを見る](read-a-file.md) |
 | 資料の鉛筆の後に出る小さな丸で、ペンの輪を開く。丸や輪はドラッグで動かせる | 小さな丸だけ。道具の名前は tooltip | [ペンで書き込む](read-a-file.md#ペンで書き込む) |
 | ペンの輪の弧・玉・数字で太さと透明度を変え、`⌘Z`（Windows・Linux は `Ctrl+Z`）で 1 回戻す | 数字と弧だけ | [ペンで書き込む](read-a-file.md#ペンで書き込む) |
+| 3D の表面の 2 点、穴の内側、切り口を押して測り、値にコメントを付ける | 印と数字だけ。名前は tooltip | [3D を測る](read-a-file.md#3d-を測る) |
 | 動画の下のバーをなぞるか、現在の時刻を 2 回押して時間の幅を選ぶ | tooltip のみ | [動画の時間を幅で選ぶ](read-a-file.md#動画の時間を幅で選ぶ) |
 | `LEFT` pill のクリックで window ごとの残量と reset、取れないときの理由 | pill には最小の % だけ | [Usage（残量表示）](#usage残量表示) |
 | Settings の Color theme（Dark / Light / System） | Settings を開くまで見えない | [配色テーマ（light mode）](#配色テーマlight-mode) |

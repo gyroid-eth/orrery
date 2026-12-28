@@ -48,7 +48,7 @@ Open a shared file, use the pencil to mark a spot and type a comment or dictate 
 | Markdown or PDF | Select text or box a figure or scan in a PDF. See [text selection requirements](voice.md). On Windows (WSL) and Linux you can also select Type 3 text in PDFs printed from Chrome when the glyph positions can be matched. |
 | Still image or video | Box an area to send a crop. Pause an attached video first to include the time. Press play beside the pencil to resume. You can also [select a time range](#select-a-time-range-in-a-video). |
 | HTML | Navigate to the slide, choose **Add notes** (pencil), then drag across text or click a spot. **Select area** records one box with its position, bounds and any text or component names inside, then restores text and point selection. Press the pencil again to use slide controls. |
-| STL or OBJ | Rotate and zoom, then pin or box an area to include the viewing angle. On a phone, rotate with one finger and zoom or pan with two. |
+| STL or OBJ | Rotate and zoom, then pin or box an area to include the viewing angle. You can also [measure the model](#measure-a-3d-model). On a phone, rotate with one finger and zoom or pan with two. |
 | Word or PowerPoint | Open a .docx or .pptx shared in the conversation and annotate the PDF preview. |
 | Excel | Open an .xlsx sheet, select a cell or range, then select the pencil. On a phone, use the list to revisit comments across sheets. The excerpt includes up to 32 cells and 800 characters. |
 
@@ -58,7 +58,7 @@ Select a number to reopen a comment before sending. If only three comments appea
 
 ### Mark up a file with the pen
 
-Draw on PDFs, Word, PowerPoint, still images, HTML, Markdown and a paused video frame, then send the marks. The pen is not available in Excel.
+Draw on PDFs, Word, PowerPoint, still images, HTML, Markdown, 3D models and a paused video frame, then send the marks. The pen is not available in Excel.
 
 1. Select the pencil (**Add notes**). A small round button appears. Select it to open the wheel and start drawing.
 2. Your marks join the same draft as other comments, as one note for each page or view. **Send** delivers the picture and your comments together.
@@ -75,7 +75,7 @@ Draw on PDFs, Word, PowerPoint, still images, HTML, Markdown and a paused video 
 
 The tool, color, width, opacity and position of the wheel are kept for next time. On a phone, two fingers still scroll and zoom while you draw.
 
-For HTML and Markdown, the pen freezes what is on screen when you start. To mark another part, choose **Select an area or text**, move there and start again. If you see **Could not capture this view.**, use regular comments.
+For HTML, Markdown and 3D, the pen freezes what is on screen when you start. To mark another part, choose **Select an area or text**, move there and start again. If you see **Could not capture this view.**, use regular comments.
 
 ### Select a time range in a video
 
@@ -85,6 +85,19 @@ For HTML and Markdown, the pen freezes what is on screen when you start. To mark
 4. Select **+** to comment on the range. To point to a place as well, use the pencil to box it. The place and the range are sent together.
 
 Playback speed only affects viewing and is not sent. For volume and full screen, choose **Audio / full screen…** in the speed list.
+
+### Measure a 3D model
+
+Open an STL or OBJ to see its X, Y and Z sizes and the diameter (**Ø**) of each hole that was found. Select a value to show where it was measured.
+
+- **Distance between two points**: select the target icon (**Measure two points**), then two places on the surface. On a phone, a crosshair appears just above your finger and the point is set when you lift it.
+- **Hole diameter**: select a **Ø** value or press inside the hole. It works for round through holes along X, Y or Z whose two rims are joined by the inner wall. The value is an estimate.
+- **Section**: select the stacked layers icon (**Slice**) to see the solid beside its cut face. Each press of the letter button (**Z** at first) changes the cutting direction, and the slider moves the cut. With **Measure two points** on, choose two points on the outline of the cut.
+- **Send a measurement**: select the speech bubble (**Comment on measurement**) and write a comment. The value, coordinates and picture are sent together.
+
+**↶** starts the measurement again and **×** clears it. Use **…** (**Views and display**) to line up the view.
+
+STL and OBJ files carry no length unit, so the numbers have none either. **Ø Not checked** means the search for holes did not finish. If the cut has an open outline, only the lines are shown.
 
 ### Edit HTML text yourself
 

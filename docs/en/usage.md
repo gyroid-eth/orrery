@@ -16,6 +16,7 @@ Open a short visual guide from the [task index](README.md#choose-a-task) or the 
 | Reply on Windows to a sticker from another computer | You can reply from an open sticker after reloading the main window. After restarting the app, open Reader from the sticker to reply. | [Reader](#reader) |
 | Reply on a Mac to a sticker from another computer | You can still reply from an open sticker after restarting ORRERY. If sending fails, check both computers’ connections. If the sender changed, check the recipient in Reader. | [Reader](#reader) |
 | Draw on a file and send the marks | Select the pencil in the file, then the small round button, and choose a tool from the wheel | [Mark up a file with the pen](read-a-file.md#mark-up-a-file-with-the-pen) |
+| Measure a 3D model and share a size, hole diameter or section | Open an STL or OBJ, then select a value or the target or section icon | [Measure a 3D model](read-a-file.md#measure-a-3d-model) |
 | Comment on part of a video | Drag along the bar below the video to select a range, then select **+** | [Select a time range in a video](read-a-file.md#select-a-time-range-in-a-video) |
 | Paste an agent's name into a Mail recipient or an instruction | The copy icon to the right of the name on a roster tile | [Copy a name](#copy-a-name) |
 | Keep a frequently watched agent at the top of the roster | The pin icon at the top right of a roster tile | [Pin](#pin) |
@@ -72,6 +73,7 @@ The following are available in the implementation, but have no permanent on-scre
 | In Reader, click a PDF, Office, video or 3D path in a message to preview it | Only the link style | [Follow work and open files in Reader](read-a-file.md) |
 | Open the pen wheel from the small round button that appears after the pencil. Drag the button or wheel to move it | Only the round button. Tool names are in tooltips | [Mark up a file with the pen](read-a-file.md#mark-up-a-file-with-the-pen) |
 | Change the pen's width and opacity from the arcs, beads or numbers. Take back one step with `⌘Z` (`Ctrl+Z` on Windows and Linux) | Only the numbers and arcs | [Mark up a file with the pen](read-a-file.md#mark-up-a-file-with-the-pen) |
+| Measure in 3D by pressing two surface points, the inside of a hole or a cut face, then comment on the value | Only icons and numbers. Names are in tooltips | [Measure a 3D model](read-a-file.md#measure-a-3d-model) |
 | Drag along the bar below a video, or press the current time twice, to select a time range | Tooltips only | [Select a time range in a video](read-a-file.md#select-a-time-range-in-a-video) |
 | Click the `LEFT` pill for the remaining amount and reset per window, and the reason when it cannot be read | The pill shows only the smallest % | [Usage (remaining quota)](#usage-remaining-quota) |
 | Color theme (Dark / Light / System) in Settings | Not visible until you open Settings | [Color theme (light mode)](#color-theme-light-mode) |
