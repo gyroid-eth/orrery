@@ -6,20 +6,88 @@ const W=760;
 // it stay as dark as they are in the picture that is sent.
 const tinted=pen=>pen.type===1&&!pen.dark
 function numbered(items){return items.filter(a=>a.point&&a.note.trim())}
-function stroke(g,s,p){
- if(!s?.length)return
- g.save();g.lineWidth=p.w;g.lineJoin='round';g.lineCap=p.type===1?'square':'round'
- g.strokeStyle=p.color;g.globalAlpha=p.alpha/100
- if(tinted(p))g.globalCompositeOperation='multiply'
- g.beginPath();g.moveTo(...s[0])
+// A second pass of the same marker only colours uncovered paper. Build the
+// stencil once at pointer-down, never on each move. Keep other colours in order.
+const extents=new WeakMap()
+function extent(line){
+ if(!extents.has(line)){
+  let x=W,y=Infinity,r=0,b=0
+  for(const [u,v] of line){x=Math.min(x,u);y=Math.min(y,v);r=Math.max(r,u);b=Math.max(b,v)}
+  extents.set(line,{x,y,r,b})
+ }
+ return extents.get(line)
+}
+function paint(g,p,items,end=items.length,mini=false,more=false){
+ if(p.type!==1)return p.color
+ // On replay the stroke is known. Only cut out marks near its footprint.
+ const box=!more&&items[end]&&extent(items[end].line)
+ const pad=(mini?Math.max(10,p.w):p.w)/2+2
+ let mask,width,transform
+ for(let i=0;i<end;i++){
+  const {line,pen}=items[i]
+  if(pen.type!==1||pen.color.toLowerCase()!==p.color.toLowerCase())continue
+  const w=mini?Math.max(10,pen.w):pen.w
+  if(box){
+   const {x,y,r,b}=extent(line),gap=pad+w/2
+   if(r<box.x-gap||b<box.y-gap||x>box.r+gap||y>box.b+gap)continue
+  }
+  if(!mask){
+   const c=document.createElement('canvas')
+   transform=g.getTransform()
+   if(box){
+    transform.e=-Math.floor((box.x-pad)*transform.a);transform.f=-Math.floor((box.y-pad)*transform.d)
+    c.width=Math.ceil((box.r+pad)*transform.a)+transform.e
+    c.height=Math.ceil((box.b+pad)*transform.d)+transform.f
+   }else{c.width=g.canvas.width;c.height=g.canvas.height}
+   mask=c.getContext('2d',{willReadFrequently:true});mask.fillStyle=p.color;mask.fillRect(0,0,c.width,c.height)
+   mask.setTransform(transform);mask.globalCompositeOperation='destination-out'
+  }
+  if(w!==width){
+   if(width)mask.stroke()
+   mask.beginPath();mask.lineJoin=mask.lineCap='round';mask.lineWidth=width=w
+  }
+  segment(mask,line)
+ }
+ if(!mask)return p.color
+ mask.stroke()
+ const pattern=g.createPattern(mask.canvas,'no-repeat')
+ pattern.setTransform(transform.inverse())
+ return pattern
+}
+function segment(g,s){
+ g.moveTo(...s[0])
  for(const xy of s)g.lineTo(...xy)
  if(s.length===1)g.lineTo(s[0][0]+.1,s[0][1])
+}
+function stroke(g,s,p,colour=p.color,more){
+ if(!s?.length)return
+ g.save();g.lineWidth=p.w;g.lineJoin=g.lineCap='round'
+ g.strokeStyle=colour;g.globalAlpha=p.alpha/100
+ if(tinted(p))g.globalCompositeOperation='multiply'
+ g.beginPath();segment(g,s)
+ if(more)for(const a of more)segment(g,a.line)
  // The current path is already positioned. Transform only the nib, then ink the path once.
  if(p.type===2){
   g.rotate(-.66)
   g.scale(1,Math.max(.19,1/p.w))
  }
  g.stroke();g.restore()
+}
+// Multiplication commutes on a sheet of light-paper highlights. Group equal
+// colours on full replay only. Dark-paper ink must retain its stacking order.
+function replay(items,context,start=0,mini=false){
+ if(!start&&items.length>1&&items.every(a=>tinted(a.pen)))
+  items=items.slice().sort((a,b)=>a.pen.color.localeCompare(b.pen.color))
+ for(let i=start;i<items.length;){
+  const {pen,line}=items[i],g=context(pen)
+  let j=i+1
+  if(g&&pen.type===1)for(;j<items.length;j++){
+   const b=items[j].pen
+   if(b.type!==1||b.color!==pen.color||b.alpha!==pen.alpha||b.w!==pen.w||b.dark!==pen.dark)break
+  }
+  if(g)stroke(g,line,mini?{...pen,w:Math.max(10,pen.w)}:pen,paint(g,pen,items,i,mini,j>i+1),j>i+1&&items.slice(i+1,j))
+  i=j
+ }
 }
 function instruction({items},comment){
  return ['Read the handwritten marks and numbered comments. List the edits by number before revising. Highlights may be for emphasis only. Ask about unclear marks.',...numbered(items).map((a,i)=>'#'+(i+1)+' '+a.note.trim()),comment].filter(Boolean).join('\n')
@@ -35,7 +103,7 @@ async function compose({blob,items},data,mini=false){
   g.drawImage(img,0,0,canvas.width,canvas.height)
   g.scale(canvas.width/W,canvas.width/W)
   // Highlighters lie under the ink, as they do on screen.
-  for(const under of [true,false])for(const a of items)if(tinted(a.pen)===under)stroke(g,a.line,mini?{...a.pen,w:Math.max(10,a.pen.w)}:a.pen)
+  for(const under of [true,false])replay(items,pen=>tinted(pen)===under&&g,0,mini)
  numbered(items).forEach((a,i)=>{
   const [x,y]=a.point;g.fillStyle='#ffc565';g.strokeStyle='#39240e';g.lineWidth=2
   g.beginPath();g.arc(x,y,18,0,Math.PI*2);g.fill();g.stroke()
@@ -805,7 +873,7 @@ function wheel(bar,pen,signal){
   if(id==='bead'||el.classList.contains('pw-glide')){
    const m=new DOMMatrix(getComputedStyle(el).transform);el.classList.remove('pw-glide');put(m.e,m.f)
   }
-  g={id,p:e.pointerId,x:e.clientX,y:e.clientY,X,Y,t:e.timeStamp,t0:e.timeStamp,vx:0,vy:0,lx:e.clientX,ly:e.clientY,moved:false,able:!e.target.closest('button')?.disabled}
+  g={id,p:e.pointerId,touch:e.pointerType==='touch',x:e.clientX,y:e.clientY,X,Y,t:e.timeStamp,t0:e.timeStamp,vx:0,vy:0,lx:e.clientX,ly:e.clientY,moved:false,able:!e.target.closest('button')?.disabled}
   try{el.setPointerCapture(e.pointerId)}catch{}
   if(id==='color'){g.was=blooming();bloom()}
   else if(id==='hit'){setSpin(liveSpin());g.spin=spin;g.ang=angle(e);hover(e)}
@@ -911,6 +979,7 @@ function wheel(bar,pen,signal){
  })
  sync()
  return {sync,shut,busy:()=>!!g,
+  cancelTouch(e){if(g?.touch)drop({pointerId:g.p,timeStamp:e.timeStamp,clientX:e.clientX,clientY:e.clientY})},
   escape(){ // the colours first, then the wheel
    if(!isOpen)return false
    const inside=el.contains(document.activeElement)
@@ -1135,8 +1204,8 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   if(added?.point)annotate(p,added)
  }
 
- function canvas(p,tint){
-  const node=document.createElement('canvas'),ctx=node.getContext('2d')
+ function canvas(p,tint,marker=tint){
+  const node=document.createElement('canvas'),ctx=node.getContext('2d',{willReadFrequently:!!marker})
   const scale=Math.min(2,2000/p.height)
   node.width=Math.max(1,Math.round(W*scale));node.height=Math.max(1,Math.round(p.height*scale))
   ctx.scale(node.width/W,node.height/p.height)
@@ -1151,7 +1220,12 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   p.items=items
   const append=old.length<=items.length&&old.every((a,i)=>a.line===items[i].line)
   if(!append)for(const g of [p.ctx,p.tint])g?.clearRect(0,0,W,p.height)
-  for(const {line,pen} of append?items.slice(old.length):items)stroke(tinted(pen)?p.tint??=canvas(p,true):p.ctx??=canvas(p),line,pen)
+  const context=pen=>tinted(pen)?p.tint??=canvas(p,true):p.ctx??=canvas(p,false,pen.type===1)
+  // Only this page's synchronous append shares the live pattern and scale.
+  const last=p.finishing
+  if(last&&append&&items.length===old.length+1&&items.at(-1).line===last.line)
+   stroke(context(last.pen),last.line,last.pen,last.colour)
+  else replay(items,context,append?old.length:0)
   p.layer.querySelectorAll('button').forEach(b=>b.remove())
   numbered(items).forEach((a,i)=>{
    const b=document.createElement('button')
@@ -1196,6 +1270,24 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   }
  })
  const fingers=new Map()
+ // Capture before the wheel or a mesh's two-finger camera handler. A palm
+ // already resting when the pen lands must lift before it can pan again.
+ let quietUntil=0
+ function guard(e){
+  if(bar.hidden||!e.target.closest?.('.conversation-ink,.conversation-ink-layer,.mesh-sketch'))return
+  if(e.pointerType==='pen'){
+   if(e.type==='pointerdown'){
+    fingers.clear()
+    if(writer?.touch)cancel()
+    ring.cancelTouch(e)
+   }
+  }else if(e.pointerType==='touch'&&(writer?.stylus||
+    e.timeStamp<quietUntil&&!e.target.closest('.conversation-ink,button'))){
+   e.preventDefault();e.stopPropagation()
+  }
+ }
+ host.addEventListener('pointerdown',guard,{capture:true,signal})
+ host.addEventListener('click',guard,{capture:true,signal})
  function pose(){
   const [a,b=a]=fingers.values()
   return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)}
@@ -1219,7 +1311,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    layer.setPointerCapture(e.pointerId)
    if(e.pointerType==='pen'){stylus=true;cancel()}
    if(e.pointerType==='touch'){
-    fingers.set(e.pointerId,e)
+    fingers.set(e.pointerId,{x:e.x,y:e.y,broad:e.width>40})
     if(fingers.size>1||stylus||e.width>40){
      if(writer?.touch)cancel()
      return
@@ -1232,15 +1324,23 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    const under=brush.type===1?ground(e.clientX,e.clientY,Math.max(12,brush.w*factor)):null
    const pen={...brush,...(under!==null&&under<.4?{dark:true}:{})}
    const point=ev=>[Math.max(0,Math.min(W,(ev.clientX-r.left)/factor)),Math.max(0,Math.min(height,(ev.clientY-r.top)/factor))]
-   const g=erasing?null:canvas(p,tinted(pen))
+   const g=erasing?null:canvas(p,tinted(pen),pen.type===1)
    if(g){g.canvas.style.opacity=brush.alpha/100;if(!tinted(pen))layer.append(g.canvas)}
-   writer={id:e.pointerId,p,g,pen,factor,point,line:[point(e)],touch:e.pointerType==='touch'}
+   writer={id:e.pointerId,p,g,pen,factor,point,line:[point(e)],touch:e.pointerType==='touch',
+    stylus:e.pointerType==='pen',colour:g&&paint(g,pen,itemsOf(page))}
   }
   layer.onpointermove=e=>{
    e.stopPropagation()
-   if(fingers.has(e.pointerId)){
-    const before=pose();fingers.set(e.pointerId,e)
-    if(!writer||writer.p!==p||stylus){
+   if(e.pointerType==='pen'&&!e.buttons&&!writer?.stylus){
+    quietUntil=e.timeStamp+320
+    fingers.clear()
+    if(writer?.touch)cancel()
+   }
+   const finger=fingers.get(e.pointerId)
+   if(finger){
+    const before=pose()
+    finger.x=e.x;finger.y=e.y
+    if((!finger.broad||fingers.size>1)&&(!writer||writer.p!==p||stylus)){
      const after=pose()
      if(before.d&&after.d)zoom(after.d/before.d)
      scroller.scrollBy(before.x-after.x,before.y-after.y)
@@ -1249,17 +1349,21 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    if(writer?.id!==e.pointerId)return
    const {line,g,point}=writer,start=line.length-1,events=e.getCoalescedEvents?.()
    for(const ev of events?.length?events:[e])line.push(point(ev))
-   if(g)stroke(g,line.slice(start),{...writer.pen,alpha:100})
+   // The live sheet already multiplies with the paper. Its segments must not
+   // multiply with each other, even when the pointer doubles back.
+   if(g)stroke(g,line.slice(start),{...writer.pen,alpha:100,dark:true},writer.colour)
   }
   layer.onpointerup=layer.onpointercancel=layer.onlostpointercapture=e=>{
    fingers.delete(e.pointerId)
    if(writer?.id!==e.pointerId)return
    e.stopPropagation()
-   const {line,factor,point,pen}=writer
+   const completed=writer,{line,factor,point,pen}=completed
+   if(writer.stylus)quietUntil=e.timeStamp+320
    cancel()
    if(e.type==='pointerup'){
     line.push(point(e))
-    finish(p,line,factor,pen)
+    p.finishing=completed
+    try{finish(p,line,factor,pen)}finally{p.finishing=null}
    }
   }
  }

@@ -947,6 +947,7 @@
       // A second finger cancels the partial stroke and hands both pointers to the camera.
       const fingers=new Map();
       cover.addEventListener('pointerdown',e=>{
+        if(e.pointerType==='pen')fingers.clear();
         if(e.pointerType!=='touch')return;
         fingers.set(e.pointerId,e);
         if(fingers.size!==2||!picker.canResume()||!dismiss())return;
