@@ -144,8 +144,8 @@ def test_bore(cockpit,tmp_path,width):
     assert 'enlarge to 9 mm' in text and js('meshUploads.length')==1
 
 
-@pytest.mark.parametrize('width',[1600,374])
-def test_section(cockpit,tmp_path,width):
+@pytest.mark.parametrize('width,axis',[(1600,'X'),(374,'X'),(374,'Y')])
+def test_section(cockpit,tmp_path,width,axis):
     js,wait,client,x,y,s=begin(cockpit,tmp_path,width,plate())
     _drag(client,x,y,x+40,y-40)
     js("""window.viewMatrix=()=>{
@@ -164,6 +164,9 @@ def test_section(cockpit,tmp_path,width):
     assert js("!document.querySelector('.toast.on')&&document.querySelector('.conversation-preview-content').textContent.includes('Tap filled material')")
     js.press('[aria-label="Change section axis"]')
     wait("document.querySelector('.mesh-level input').title==='X = 0'")
+    if axis=='Y':
+        js.press('[aria-label="Change section axis"]')
+        wait("document.querySelector('.mesh-level input').title==='Y = 0'")
     js.press('[aria-label="Section position"]')
     for kind in ('keyDown','keyUp'):
         client.call('Input.dispatchKeyEvent',type=kind,key='ArrowRight',code='ArrowRight',windowsVirtualKeyCode=39)
@@ -190,7 +193,8 @@ def test_section(cockpit,tmp_path,width):
     js.press()
     wait("packets.some(p=>p.type==='submit-prompt')")
     text=js("packets.find(p=>p.type==='submit-prompt').data")
-    m=re.search(r'Section plane X = ([^,]+), model XYZ \((.*?)\)',text)
+    m=re.search(r'Section plane '+axis+r' = ([^,]+), model XYZ \((.*?)\)',text)
+    assert ('Looking from -Y, +X right, +Z up.' if axis=='Y' else 'Looking from +X, +Y right, +Z up.') in text
     image=Image.open(io.BytesIO(base64.b64decode(js('meshUploads[0].data')))).convert('RGB')
     w,h=image.size
     panels=[(0,0,w,h*43//100),(0,h*43//100,w,h)] if width==374 else [(0,0,w*44//100,h),(w*44//100,0,w,h)]
@@ -200,9 +204,10 @@ def test_section(cockpit,tmp_path,width):
     assert m,text
     px,py,pz=map(float,m[2].split(','))
     assert float(m[1])==pytest.approx(14*val/100)
-    assert px==pytest.approx(float(m[1]),abs=.00001)
+    normal,right=(px,py) if axis=='X' else (py,px)
+    assert normal==pytest.approx(float(m[1]),abs=.00001)
     tolerance=math.sqrt(396)/(.44*s)*2
-    assert py==pytest.approx(.19*math.sqrt(396)/.44,abs=tolerance)
+    assert right==pytest.approx(.19*math.sqrt(396)/.44,abs=tolerance)
     assert pz==pytest.approx(2,abs=tolerance)
     assert 'Widen this web' in text
 

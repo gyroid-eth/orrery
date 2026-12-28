@@ -6,8 +6,10 @@
     const c=Math.cos(az),s=Math.sin(az),q=Math.cos(el),p=Math.sin(el);
     return [c,q*s,-p*s,-s,q*c,-p*c,0,p,q];
   }
+  // Model axes pointing right and up. The initial solid shows the Y cut from -Y.
+  const sectionAxes=[[1,2],[0,2],[0,1]];
   function planeView(section,camera,w,h){
-    const {axis,level}=section,u=(axis+1)%3,v=(axis+2)%3;
+    const {axis,level}=section,[u,v]=sectionAxes[axis];
     const k=.44*Math.min(w,h)*camera[2],ox=w/2+k*camera[3],oy=h/2-k*camera[4];
     const project=p=>[ox+k*p[u],oy-k*p[v],p[axis]];
     function point(x,y){
@@ -171,9 +173,11 @@
     }
     if(frame.section){
       const {axis,value}=frame.section,plane='XYZ'[axis]+' = '+value;
+      const [u,v]=legacy&&axis===1?[2,0]:sectionAxes[axis];
+      const side=axis===1&&!legacy?'-':'+';
       return {heading:'3D section · '+plane,
-        text:'Section plane '+plane+', model XYZ ('+coords(xyz)+'), no units specified. Looking from +'+
-          'XYZ'[axis]+', +'+'XYZ'[(axis+1)%3]+' right, +'+'XYZ'[(axis+2)%3]+' up.'};
+        text:'Section plane '+plane+', model XYZ ('+coords(xyz)+'), no units specified. Looking from '+side+
+          'XYZ'[axis]+', +'+'XYZ'[u]+' right, +'+'XYZ'[v]+' up.'};
     }
     if(frame.bore){
       const {diameter,center,axis,error}=frame.bore;
@@ -194,7 +198,7 @@
   async function prepare(item,signal){
     const {frame,scope}=item;
     if(frame.blob?.type!=='image/png'||(summary(frame).text!==item.text&&
-       !(frame.sketch&&frame.section&&summary(frame,true).text===item.text)))throw Error('Model snapshot unavailable.');
+       !(frame.section&&summary(frame,true).text===item.text)))throw Error('Model snapshot unavailable.');
     await scope.request({},signal);
     if(item.ink&&frame.sketch)return root.OrreryInk.compose({...item.ink,blob:frame.blob});
     const reader=new FileReader();
@@ -327,7 +331,7 @@
       ctx.globalAlpha=.41;
       ctx.drawImage(solid,(W-size)/2,(H-size)/2,size,size);
       ctx.globalAlpha=1;
-      const {axis,level}=section,u=(axis+1)%3,v=(axis+2)%3;
+      const {axis,level}=section,[u,v]=sectionAxes[axis];
       const origin=[0,0,0];origin[axis]=level;
       const [x,y]=project(origin);
       ctx.save();
@@ -443,6 +447,10 @@
         if(Number.isNaN(xy[i])){
           if(!warning)path.closePath();
           move=true;continue;
+        }
+        // The worker packs cyclic pairs (YZ, ZX, XY). Convert once for drawing and snapping.
+        if(section.axis===1){
+          const z=xy[i];xy[i]=xy[i+1];xy[i+1]=z;
         }
         for(let d=0;d<2;d++){
           bounds[d]=Math.min(bounds[d],xy[i+d]);
@@ -716,7 +724,7 @@
       const a=model.dimensions.map(d=>-d/(2*model.radius)),b=a.slice();
       b[i]=-a[i];
       if(section){
-        const {axis,level}=section,u=(axis+1)%3,v=(axis+2)%3;
+        const {axis,level}=section,[u,v]=sectionAxes[axis];
         const [x,y,X,Y]=cutCache.bounds;
         a[axis]=b[axis]=level;
         a[u]=b[u]=x;a[v]=b[v]=y;b[i]=i===u?X:Y;
@@ -726,7 +734,7 @@
     function fillChips(){
       chips.replaceChildren();
       if(section&&(!cutCache||cutCache.warning))return;
-      const axes=section?[(section.axis+1)%3,(section.axis+2)%3]:[0,1,2];
+      const axes=section?sectionAxes[section.axis]:[0,1,2];
       axes.forEach((i,j)=>{
         const d=section?(cutCache.bounds[j+2]-cutCache.bounds[j])*model.radius:model.dimensions[i];
         const name='XYZ'[i];

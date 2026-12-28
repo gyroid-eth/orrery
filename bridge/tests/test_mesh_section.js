@@ -23,6 +23,12 @@ function cube(size){
 }
 const shell=new Float32Array([...cube(.5),...cube(.25)]);
 for(let axis=0;axis<3;axis++){
+  // Positive screen directions from the initial solid view. Height is Z on both side cuts.
+  const [right,up]=[[1,2],[0,2],[0,1]][axis];
+  const view=planeView({axis,level:0},[0,0,1,0,0],400,300);
+  const corner=view.point(200+view.k*.5,150-view.k*.25);
+  assert.equal(corner[right],.5,'right on '+'XYZ'[axis]+' section');
+  assert.equal(corner[up],.25,'up on '+'XYZ'[axis]+' section');
   for(const [level,n] of [[0,2],[.1,2],[-.3,1],[.6,0]]){
     const result=contours(shell,axis,level);
     assert.equal(result.loops.length,n);
