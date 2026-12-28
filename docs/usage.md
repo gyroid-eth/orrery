@@ -259,7 +259,7 @@ Select mode では eligible な live agent を複数選び、ORRERY Telemetry �
 
 終了を断られた agent がいると、全員の結果が一覧に出ます。**Open terminal** で断られた相手の端末を開けます。閉じた一覧は、次の一括 Exit または画面の再読み込みまで、名簿の **Last Exit results** から開けます。
 
-別のコンピューターの agent も選べます（常駐の agent は選べません）。**Message** はその agent へ送り、**Exit** は止めてよいかを相手のコンピューターが決めます。**Reboot** は手元の agent だけです。
+検索で絞ったまま選べます。別のコンピューターの agent も選べ、**Exit** と **Reboot** をしてよいかは相手のコンピューターが決めます。常駐の agent は **Message** だけの対象で、**Exit** と **Reboot** からは外れます。端末のない agent は選べません。確認の間に対象が変わると、確認からやり直します。
 
 これは agent process へ終了を依頼する変更操作です。mail の読み取りや UI filter とは異なり、実行前に対象を再確認してください。ORRERY Telemetry dashboard が不達の場合は利用できません。
 

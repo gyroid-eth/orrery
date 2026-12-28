@@ -246,9 +246,59 @@ def test_select_shows_only_agents_with_bulk_checkboxes(roster):
     wait("rosterSelectMode&&tiles.has('QuartzFixture')")
     assert not js("tiles.has('SlateFixture')")
     assert js(no_history)
-    assert not js("tiles.has('BeaconFixture')")
+    assert js("tiles.has('BeaconFixture')")
     assert js("[...tiles.values()].every(tile=>tile.getAttribute('aria-disabled')==='false')")
     assert js("getComputedStyle(tiles.get('QuartzFixture').querySelector('.bulk-check')).opacity==='1'")
+
+
+def test_filter_selection_accumulates_message_recipients(roster):
+    js, _, _ = roster
+    js("""handleSessions(['CopperFixture','IndigoFixture']);rosterSelectBtn.click();rosterSearchBtn.click();
+        rosterFilter.value='Copper';rosterFilter.dispatchEvent(new Event('input'));rosterSelectBtn.click()""")
+    assert js("rosterFilter.offsetWidth>0&&rosterFilter.value==='Copper'&&tiles.get('IndigoFixture').classList.contains('filtered-out')")
+    js("tiles.get('CopperFixture').click();rosterSearchBtn.click();rosterSearchBtn.click()")
+    js("rosterFilter.value='Indigo';rosterFilter.dispatchEvent(new Event('input'));tiles.get('IndigoFixture').click()")
+    js("rosterBulkMessage.click()")
+    assert js("promptRecipients.names") == ['CopperFixture','IndigoFixture']
+
+
+def test_filtered_out_targets_are_visible_and_removable_before_confirmation(roster):
+    js, _, state = roster
+    js("""tiles.get('CopperFixture').click();rosterSearchBtn.click();
+        rosterFilter.value='Indigo';rosterFilter.dispatchEvent(new Event('input'));
+        tiles.get('IndigoFixture').click();rosterBulkExit.click()""")
+    assert js("tiles.get('CopperFixture').classList.contains('filtered-out')")
+    assert js("Array.from(rosterBulkTargets.children,b=>b.offsetWidth&&b.textContent)") == ['CopperFixture','IndigoFixture']
+    js("rosterBulkTargets.firstChild.click()")
+    assert js("!bulkActionArmed&&rosterBulkTargets.textContent==='IndigoFixture'")
+    assert state['trace'] == []
+
+
+def test_persistent_recipients_are_message_only(roster):
+    js, _, state = roster
+    js("handleSessions(['BeaconFixture','CopperFixture']);tiles.get('BeaconFixture').click()")
+    assert js("rosterBulkExit.disabled&&rosterBulkReboot.disabled&&!rosterBulkMessage.disabled")
+    js("tiles.get('CopperFixture').click()")
+    assert js("rosterBulkTargets.textContent.includes('Message only')")
+    for button in ('rosterBulkExit','rosterBulkReboot'):
+        js(button+".click()")
+        assert js("rosterBulkTargets.textContent") == 'CopperFixture'
+        js("rosterBulkMessage.click()")
+        assert js("!bulkActionArmed&&rosterSelectMode&&rosterBulkTargets.textContent.includes('BeaconFixture')")
+    js("rosterBulkMessage.click()")
+    assert js("promptRecipients.names") == ['BeaconFixture','CopperFixture']
+    assert state['trace'] == []
+
+
+def test_bulk_confirmation_checks_session_and_stop_mode(roster):
+    js, _, state = roster
+    js("toggleBulkAgent('CopperFixture');rosterBulkExit.click()")
+    js("currentAgentNamed('CopperFixture').created++;rosterBulkExit.click()")
+    assert js("bulkActionArmed==='exit'&&!bulkActionBusy")
+    js("""Object.assign(currentAgentNamed('CopperFixture'),{act_state:'work',exit_after_turn:true,exit_stop_now:true});
+          rosterBulkExit.click()""")
+    assert js("bulkActionArmed==='exit'&&!bulkActionBusy&&rosterBulkExitLabel.textContent.includes('stop now')")
+    assert state['trace'] == []
 
 
 def test_a_picked_box_stands_out_in_the_light_theme(roster):
@@ -323,8 +373,7 @@ def test_confirmed_reboot_checks_exit_then_resumes_each_agent_in_order(roster):
 def test_protection_and_action_specific_confirmation(roster):
     js, wait, state = roster
     js("toggleBulkAgent('BeaconFixture')")
-    assert not js("tiles.has('BeaconFixture')||bulkSelectedAgents.has('BeaconFixture')")
-    assert js("rosterBulkBar.hidden")
+    assert js("rosterBulkExit.disabled&&rosterBulkReboot.disabled")
 
     js("tiles.get('QuartzFixture').click();rosterBulkExit.click();rosterBulkReboot.click()")
     assert js("rosterBulkReboot.getAttribute('aria-label')") == 'Confirm Reboot (1)'

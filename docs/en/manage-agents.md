@@ -3,8 +3,10 @@
 ![Use Select to pick multiple agents and send one instruction with Message, then select finished agents including one on a paired machine and confirm Exit to remove them from the list](../images/guides/select-agents.gif)
 
 1. Select an agent in **Agents** on the left to open its terminal.
-2. Turn on **Select** to choose agents (you can also select agents on paired machines).
-3. Choose **Message** to send one instruction to the selected agents, or **Exit** (check the count, then select **Confirm**) to end them together. For remote agents, **Message** targets one remote agent at a time, while **Exit** can combine local and remote agents (each paired machine decides whether its agent may be exited). **Reboot** works only on agents on this computer.
+2. Turn on **Select** to choose agents (you can also select agents on paired machines). You can select from search results, and your selection stays when you change the search. Selected names appear below. Choose a name to remove it.
+3. Choose **Message** to send one instruction to the selected agents, or **Exit** (check the count, then select **Confirm**) to end them together. Use **Reboot** to restart agents in the same conversations. Each paired machine decides whether its agent may be exited or rebooted.
+
+You can also select persistent agents, but only for **Message**. Their names show **Message only**, and **Exit** and **Reboot** leave them out. Agents without a terminal cannot be selected.
 
 ### Wait for the current task to finish
 
@@ -16,7 +18,7 @@ If any agent refuses a bulk exit, use **Last Exit results** to reopen the result
 
 ![The header lists how many agents need you, are working, or are waiting](../images/guides/agent-activity.png)
 
-**Working** counts agents doing work. **Waiting** counts agents ready for their next instruction. Select **need you** to filter for agents waiting for an answer or approval. Agents waiting on another computer count too, and that computer's heading shows its own count. A child stopped by an output limit or API error, with no new instruction received by Mail since, shows `STALLED` instead. It does not count toward **need you**, and its parent gets a Mail.
+**Working** counts agents doing work. **Waiting** counts agents ready for their next instruction. Select either count to list those agents by portrait and name, then choose one to open its conversation. Select **need you** to filter for agents waiting for an answer or approval. Agents waiting on another computer count too, and that computer's heading shows its own count. A child stopped by an output limit or API error, with no new instruction received by Mail since, shows `STALLED` instead. It does not count toward **need you**, and its parent gets a Mail.
 
 ![Click 2 need you in the header to filter the roster to agents waiting for an answer or approval, check the ! and ? badges in Mini Graph, open one to reply, and watch the need you count drop by one](../images/guides/need-you.gif)
 

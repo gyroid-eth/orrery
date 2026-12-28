@@ -210,7 +210,19 @@
   .topstat .dot.connecting{background:var(--amber);animation:blink 1s steps(1) infinite}
   .topstat .dot.closed,.topstat .dot.error{background:#d2685e}
   .crew{gap:13px}
-  .crew-count{display:inline-flex;align-items:center;gap:4px}
+  .crew-count{display:inline-flex;align-items:center;gap:4px;font:inherit;color:inherit;background:none;border:0;
+    padding:0 4px;margin:0 -4px;height:32px;border-radius:8px}
+  .crew-count:enabled,.crew-list button{cursor:pointer}
+  .crew-count:enabled:hover,.crew-count:has(+ :popover-open),.crew-list button:is(:hover,:focus-visible){background:var(--hair);color:var(--ink)}
+  .crew-list.usage-popover{inset:var(--crew-top) auto auto clamp(8px,var(--crew-left),100vw - 276px);
+    width:min(268px,100vw - 16px);padding:5px;max-height:min(60vh,100vh - var(--crew-top) - 8px);
+    overflow-y:auto;overscroll-behavior:contain}
+  .crew-list button{display:flex;flex:none;align-items:center;gap:12px;padding:7px 10px;border:0;
+    border-radius:9px;background:none;color:var(--ink);font:inherit;text-align:left}
+  .crew-list .medal{flex:none;width:34px;height:34px}
+  .crew-list b,.crew-list small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .crew-list b{font:500 16px var(--serif)}
+  .crew-list small{margin-left:auto;max-width:36%;color:var(--ink-dim);font-size:12px}
   .crew-state{display:grid;place-items:center;width:14px;height:14px;overflow:hidden}
   .crew-state #agentDot{width:4px;height:4px;outline:1px solid var(--hair);outline-offset:2px}
   .crew-state #agentDot.open{background:var(--amber);outline-color:color-mix(in srgb,var(--amber) 45%,transparent);animation:none}
@@ -277,6 +289,14 @@
   .roster-layer{display:flex;flex-direction:column;gap:7px;padding:0 0 9px}
   .roster-head.is-open .roster-layer{padding:8px}
   .roster-layer[hidden]{display:none}
+  .select-mode .roster-periods{display:none}
+  .select-mode .roster-head .roster-search-layer{padding-bottom:0}
+  .bulk-targets{display:flex;flex-wrap:wrap;gap:4px;max-height:min(84px,16vh);overflow:auto}
+  .bulk-targets:empty{display:none}
+  .bulk-targets button{max-width:100%;overflow-wrap:anywhere;padding:4px 7px;border:1px solid var(--hair);
+    border-radius:8px;background:var(--bg);color:var(--ink);font:12px var(--rail-sans);cursor:pointer}
+  .bulk-targets button::after{content:' ×';color:var(--ink-dim)}
+  .bulk-targets button:hover,.bulk-targets button:focus-visible{border-color:var(--amber)}
   .roster-search-field{
     display:flex;align-items:center;gap:7px;height:31px;padding:0 9px;
     border:1px solid var(--hair);border-radius:7px;background:var(--panel);
@@ -2421,17 +2441,19 @@
               title="Agents waiting on you. Show only these agents.">
         <span class="dot"></span><span class="num" id="needCount">0</span> <span class="need-label">need you</span>
       </button>
-      <div class="topstat crew" title="Agents working and waiting">
-        <span class="crew-count">
+      <div class="topstat crew">
+        <button type="button" class="crew-count" popovertarget="working" disabled>
           <span class="crew-state" aria-hidden="true"><span class="dot" id="agentDot"></span></span>
           <span class="num" id="crewWork">0</span> <span class="crew-label">working</span>
-        </span>
-        <span class="crew-count">
+        </button>
+        <div class="usage-popover crew-list" id="working" popover role="group" aria-label="Working agents"></div>
+        <button type="button" class="crew-count" popovertarget="waiting" disabled>
           <span class="crew-state" aria-hidden="true">
             <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4.4"/><path d="M10 7.4V10l1.7 1"/></svg>
           </span>
           <span class="num" id="crewWait">0</span> <span class="crew-label">waiting</span>
-        </span>
+        </button>
+        <div class="usage-popover crew-list" id="waiting" popover role="group" aria-label="Waiting agents"></div>
       </div>
       <div class="topstat link" id="linkStat" title="connecting" hidden><span class="dot connecting" id="linkDot"></span><span id="linkText">connecting</span></div>
     </div>
@@ -2506,6 +2528,7 @@
               <button class="oc-btn oc-btn--standard oc-btn--s bulk-exit bulk-reboot" id="rosterBulkReboot" type="button" title="Reboot" aria-label="Reboot" data-icon="reboot"><span id="rosterBulkRebootLabel" hidden></span></button>
             </span>
           </div>
+          <div class="bulk-targets" id="rosterBulkTargets" aria-live="polite"></div>
         </div>
       </div>
       <div class="scroll" id="roster"><div id="pendingSpawnRows" aria-live="polite"></div><div class="roster-past" id="rosterPast" hidden></div></div>
@@ -9229,6 +9252,7 @@ const rosterCol=rosterEl.closest('.roster');
 const rosterSelectBtn=document.getElementById('rosterSelectBtn');
 const rosterBulkBar=document.getElementById('rosterBulkBar');
 const rosterBulkCount=document.getElementById('rosterBulkCount');
+const rosterBulkTargets=document.getElementById('rosterBulkTargets');
 const rosterBulkExit=document.getElementById('rosterBulkExit');
 const rosterBulkExitLabel=document.getElementById('rosterBulkExitLabel');
 const rosterBulkMessage=document.getElementById('rosterBulkMessage');
@@ -9326,13 +9350,12 @@ let liveRetiredNames=new Set();
    the roster as usual, so a truly exited agent does not stay. */
 let spawnLaunching=false;
 let spawnLaunchName='';
-/* The Morph Header's one open layer and the past roster it fetches on demand.
-   `rosterLayer` is 'normal' | 'search' | 'select'; the 3 s poll never reads it. */
+// Select can keep the search field open, but history belongs to Search alone.
 let rosterLayer='normal',pastPeriod='live',pastAgents=[],pastRequest=null;
 let pastConfirmName=null,pastResumeBusy=null,pastStatus='',pastRenderKey='';
 
 function isBulkSelectableKind(agent){
-  return Boolean(agent&&agent.name&&agent.lifecycle!=='persistent'&&agent.category!=='warmup'&&
+  return Boolean(agent&&agent.name&&agent.category!=='warmup'&&
     agent.category!=='gone'&&agent.category!=='retired'&&
     ![agent.surface,agent.program,agent.cmd].some(value=>/^codex-app/.test(value||''))&&
     (agent.category==='agent'||isBulkExitEligibleAgent(agent)));
@@ -9340,7 +9363,8 @@ function isBulkSelectableKind(agent){
 function isBulkSelectableAgent(agent){
   // Select shows a row kept from an earlier pass, but greyed out: a bulk Exit
   // or Reboot acts on what the roster observes now (#478).
-  return isBulkSelectableKind(agent)&&!agent.rosterUnobserved;
+  return isBulkSelectableKind(agent)&&!agent.rosterUnobserved&&
+    (agent.terminal!==false||availableSessions.has(agent.name));
 }
 function isBulkAgentRunning(agent){
   if(!agent)return false;
@@ -9351,13 +9375,13 @@ function isBulkSelectablePeer(agent){
   if(!agent||!agent.name)return false;
   const raw=agent.raw||agent;
   const remote=agent.isLocal===false||raw.isLocal===false||Boolean(agent.partyKey||raw.party_key);
-  return Boolean(remote&&agent.shareable!==false&&raw.shareable!==false&&
-    agent.lifecycle!=='persistent'&&raw.lifecycle!=='persistent'&&
+  return Boolean(remote&&raw.terminal!==false&&agent.terminal!==false&&agent.shareable!==false&&raw.shareable!==false&&
     !raw.retired&&raw.category!=='retired'&&raw.category!=='warmup');
 }
 function isBulkPeerExitEligible(agent){
   const raw=agent?.raw||agent;
-  return isBulkSelectablePeer(agent)&&(agent.running??raw?.running)===true;
+  return isBulkSelectablePeer(agent)&&agent.lifecycle!=='persistent'&&raw.lifecycle!=='persistent'&&
+    (agent.running??raw.running)===true;
 }
 function paintBulkPeerState(el,agent){
   if(!el)return;
@@ -9529,13 +9553,20 @@ function refreshBulkTileStates(){
   tiles.forEach((el,name)=>paintBulkTileState(el,currentAgentNamed(name)||{name}));
   syncRemoteRosterSelection();
 }
+let armedTargets='',targetKey='';
 function clearBulkActionArm(){
   clearTimeout(bulkActionArmTimer);
-  bulkActionArmTimer=null;bulkActionArmed=null;
+  bulkActionArmTimer=null;bulkActionArmed=null;armedTargets='';
 }
-function confirmBulkAction(action){
-  if(bulkActionArmed===action)return true;
-  clearBulkActionArm();bulkActionArmed=action;updateRosterBulkUI();
+function bulkSessionKey(a){
+  return JSON.stringify([a.name,a.created,a.session_action_revision,exitStopNow(a,true).stop_now]);
+}
+function bulkTargetKey(locals,peers){
+  return JSON.stringify([locals.map(bulkSessionKey),peers.map(([key,a])=>[key,peerExitStop(a)])]);
+}
+function confirmBulkAction(action,targets){
+  if(bulkActionArmed===action&&armedTargets===targets)return true;
+  clearBulkActionArm();bulkActionArmed=action;armedTargets=targets;updateRosterBulkUI();
   bulkActionArmTimer=setTimeout(()=>{clearBulkActionArm();updateRosterBulkUI();},BULK_ACTION_ARM_MS);
   return false;
 }
@@ -9546,11 +9577,40 @@ function bulkMessagePlan(){
   const skipped=names.filter(name=>!available.includes(name));
   return {recipients:[...available,...peers],skipped};
 }
+function bulkLocalTargets(action){
+  return [...bulkSelectedAgents].map(currentAgentNamed).filter(agent=>
+    isBulkSelectableAgent(agent)&&agent.lifecycle!=='persistent'&&
+    (action==='reboot'||!pendingAgentAction(agent.name)&&isBulkExitEligibleAgent(agent)));
+}
+function showBulkTargets(locals,peers){
+  const rows=locals.map(a=>[a.name,a.name,a.lifecycle==='persistent']);
+  for(const [key,peer] of peers){
+    const a=peer.raw||peer;
+    rows.push([key,a.name+'@'+(a.machine_slug||a.machine_name||a.machine_id||'remote'),a.lifecycle==='persistent'||peer.lifecycle==='persistent']);
+  }
+  const next=JSON.stringify([rows,bulkActionArmed,bulkActionBusy,OrreryDemo.on]);
+  if(next===targetKey)return;
+  targetKey=next;
+  rosterBulkTargets.replaceChildren(...rows.map(([key,name,resident])=>{
+    const chip=document.createElement('button');
+    chip.type='button';chip.disabled=Boolean(bulkActionBusy);
+    chip.textContent=OrreryDemo.mask(name)+(resident?' · Message only':'');
+    chip.title='Remove '+chip.textContent;chip.setAttribute('aria-label',chip.title);
+    chip.onclick=()=>bulkSelectedPeers.has(key)?toggleBulkPeer(bulkSelectedPeers.get(key)):toggleBulkAgent(key);
+    return chip;
+  }));
+  rosterBulkTargets.scrollTop=0;
+}
 function updateRosterBulkUI(){
   const count=bulkSelectedAgents.size+bulkSelectedPeers.size;
-  const exits=[...bulkSelectedAgents].map(currentAgentNamed).filter(agent=>
-    agent&&!pendingAgentAction(agent.name)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent));
-  const peerExitRows=[...bulkSelectedPeers.values()].filter(agent=>isBulkPeerExitEligible(agent));
+  const exits=bulkLocalTargets('exit'),reboots=bulkLocalTargets('reboot');
+  const peers=[...bulkSelectedPeers].filter(([,a])=>isBulkPeerExitEligible(a));
+  const peerExitRows=peers.map(([,a])=>a);
+  const rebootCount=reboots.length+peers.length;
+  const targets=bulkActionArmed==='exit'?exits:reboots;
+  if(bulkActionArmed&&armedTargets!==bulkTargetKey(targets,peers))clearBulkActionArm();
+  showBulkTargets(bulkActionArmed?targets:[...bulkSelectedAgents].map(currentAgentNamed).filter(Boolean),
+    bulkActionArmed?peers:bulkSelectedPeers);
   const exitCount=exits.length+peerExitRows.length;
   // Counted by the functions that decide what each Exit sends.
   const stops=exits.filter(agent=>exitStopNow(agent,true).stop_now).length+peerExitRows.filter(peerExitStop).length;
@@ -9565,7 +9625,7 @@ function updateRosterBulkUI(){
   setText(rosterBulkExitLabel,bulkActionBusy==='exit'?'Exiting…':
     bulkActionArmed==='exit'?confirmExit:'Exit');
   const rebootLabel=bulkActionBusy==='reboot'?'Rebooting…':
-    bulkActionArmed==='reboot'?`Confirm Reboot (${count})`:'';
+    bulkActionArmed==='reboot'?`Confirm Reboot (${rebootCount})`:'';
   setText(rosterBulkRebootLabel,bulkActionArmed==='reboot'?'Confirm':rebootLabel);
   setHidden(rosterBulkRebootLabel,!rebootLabel);
   setTitle(rosterBulkReboot,rebootLabel||'Reboot');
@@ -9573,7 +9633,7 @@ function updateRosterBulkUI(){
   rosterBulkExit.classList.toggle('arm',bulkActionArmed==='exit');
   rosterBulkReboot.classList.toggle('arm',bulkActionArmed==='reboot');
   if(rosterBulkExit.disabled!==(busy||exitCount===0))rosterBulkExit.disabled=busy||exitCount===0;
-  if(rosterBulkReboot.disabled!==(busy||count===0))rosterBulkReboot.disabled=busy||count===0;
+  if(rosterBulkReboot.disabled!==(busy||rebootCount===0))rosterBulkReboot.disabled=busy||rebootCount===0;
   setTitle(rosterBulkReboot,rebootLabel||'Reboot');
   rosterBulkMessage.disabled=busy||!plan.recipients.length;
   setTitle(rosterBulkMessage,plan.skipped.length?'Unavailable: '+plan.skipped.join(', '):'Message selected agents');
@@ -9592,13 +9652,17 @@ function setRosterSelectMode(on){
     finishedSelectRequest?.abort();finishedSelectRequest=null;
     finishedSelectAgents=[];
   }
-  setRosterLayer(rosterSelectMode?'select':'normal');
+  setRosterLayer(!rosterSearch.hidden);
   renderRoster();
   if(rosterSelectMode)loadFinishedSelectAgents();
 }
 function toggleBulkAgent(name){
   const agent=currentAgentNamed(name);
-  if(!rosterSelectMode||bulkActionBusy||!isBulkSelectableAgent(agent))return;
+  if(!rosterSelectMode||bulkActionBusy)return;
+  if(!isBulkSelectableAgent(agent)){
+    if(agent?.terminal===false)showToast('This agent has no terminal input',true);
+    return;
+  }
   clearBulkActionArm();
   if(bulkSelectedAgents.has(name))bulkSelectedAgents.delete(name);
   else bulkSelectedAgents.add(name);
@@ -9610,7 +9674,10 @@ function toggleBulkPeer(agent,event){
     if(typeof event.preventDefault==='function')event.preventDefault();
     if(typeof event.stopPropagation==='function')event.stopPropagation();
   }
-  if(!isBulkSelectablePeer(agent))return true;
+  if(!isBulkSelectablePeer(agent)){
+    if(agent?.terminal===false||agent?.raw?.terminal===false)showToast('This agent has no terminal input',true);
+    return true;
+  }
   const key=String(agent.party_key||agent.partyKey||'');
   if(!key)return true;
   clearBulkActionArm();
@@ -9630,14 +9697,19 @@ function handleRosterTileClick(name,event){
 }
 function reconcileBulkSelection(agents){
   if(!bulkActionBusy){
+    const removed=[];
     const eligible=new Set(agents.filter(isBulkSelectableAgent).map(agent=>agent.name));
     bulkSelectedAgents.forEach(name=>{
-      if(!eligible.has(name)){bulkSelectedAgents.delete(name);clearBulkActionArm();}
+      if(!eligible.has(name)){removed.push(name);bulkSelectedAgents.delete(name);}
     });
-    for(const key of [...bulkSelectedPeers.keys()]){
+    for(const [key,peer] of bulkSelectedPeers){
       const fresh=peerRosterAgent(key);
-      if(!fresh||!isBulkSelectablePeer(fresh)){bulkSelectedPeers.delete(key);clearBulkActionArm();}
+      if(!fresh||!isBulkSelectablePeer(fresh)){removed.push(peer.name);bulkSelectedPeers.delete(key);}
       else bulkSelectedPeers.set(key,fresh);
+    }
+    if(removed.length){
+      clearBulkActionArm();
+      showToast('Unavailable: '+removed.map(name=>OrreryDemo.mask(name)).join(', '),true);
     }
   }
   refreshBulkTileStates();updateRosterBulkUI();
@@ -9968,16 +10040,14 @@ async function rebootPeerAgent(agent){
 }
 async function runBulkExit(){
   if(bulkActionBusy||permissionChangeBusy)return;
-  const exits=[...bulkSelectedAgents].flatMap(label=>{
-    const agent=currentAgentNamed(label);
-    return !pendingAgentAction(label)&&isBulkSelectableAgent(agent)&&isBulkExitEligibleAgent(agent)
-      ? [{label,original:{...agent}}]:[];
-  });
-  const remoteExits=[...bulkSelectedPeers].filter(([,peer])=>isBulkPeerExitEligible(peer)).map(([key,peer])=>{
+  const locals=bulkLocalTargets('exit');
+  const remote=[...bulkSelectedPeers].filter(([,peer])=>isBulkPeerExitEligible(peer));
+  if((!locals.length&&!remote.length)||!confirmBulkAction('exit',bulkTargetKey(locals,remote)))return;
+  const exits=locals.map(agent=>({label:agent.name,original:{...agent}}));
+  const remoteExits=remote.map(([key,peer])=>{
     const raw=peer.raw||peer;
     return {key,peer,original:{...raw},label:raw.name+'@'+(raw.machine_slug||raw.machine_name||'remote')};
   });
-  if((!exits.length&&!remoteExits.length)||!confirmBulkAction('exit'))return;
   clearBulkActionArm();bulkActionBusy='exit';updateRosterBulkUI();
   let release;
   try{release=await beginBackendOperation('exit');}
@@ -10031,12 +10101,14 @@ async function runBulkExit(){
 }
 async function runBulkReboot(){
   if(bulkActionBusy||permissionChangeBusy)return;
-  const names=[...bulkSelectedAgents].filter(name=>isBulkSelectableAgent(currentAgentNamed(name)));
-  const peers=[...bulkSelectedPeers.values()].filter(isBulkPeerExitEligible);
-  if((!names.length&&!peers.length)||!confirmBulkAction('reboot'))return;
+  const locals=bulkLocalTargets('reboot');
+  const remote=[...bulkSelectedPeers].filter(([,a])=>isBulkPeerExitEligible(a));
+  const peers=remote.map(([,a])=>a);
+  if((!locals.length&&!peers.length)||!confirmBulkAction('reboot',bulkTargetKey(locals,remote)))return;
+  const names=new Map(locals.map(a=>[a.name,bulkSessionKey(a)]));
   clearBulkActionArm();bulkActionBusy='reboot';updateRosterBulkUI();
   let release=()=>{};
-  if(names.length){
+  if(names.size){
     try{release=await beginBackendOperation('reboot');}
     catch(error){
       bulkActionBusy=null;updateRosterBulkUI();showToast(error.message,true);return;
@@ -10044,11 +10116,12 @@ async function runBulkReboot(){
   }
   const failures=[];
   let accepted=0;
-  for(const name of names){
+  for(const [name,expected] of names){
     try{
       const agent=currentAgentNamed(name);
       if(agent?.rosterUnobserved)throw new Error('the roster does not observe this agent right now');
-      if(agent&&!isBulkSelectableAgent(agent))throw new Error('agent is protected');
+      if(!agent||bulkSessionKey(agent)!==expected)throw new Error('session changed');
+      if(agent&&(!isBulkSelectableAgent(agent)||agent.lifecycle==='persistent'))throw new Error('agent is protected');
       if(isBulkAgentRunning(agent)){
         const exited=await postBulkAgentAction('exit',sessionExitBody(name,agent));
         if(exited.stopped!==true)throw new Error('Exit was sent, but the stop could not be confirmed. The agent may already be stopped. If it is, use Resume to continue.');
@@ -10124,6 +10197,67 @@ function currentCrewPeerSnapshot(){
   }
   return snap.configured===true?snap:{...snap,configured:true};
 }
+const crewMenus=Array.from(document.querySelectorAll('.crew-count'),button=>{
+  const list=button.popoverTargetElement,state=list.id,num=button.querySelector('.num');
+  let counts;
+  function paint(){
+    const rect=button.getBoundingClientRect();
+    list.style.setProperty('--crew-left',rect.left+'px');
+    list.style.setProperty('--crew-top',rect.bottom+6+'px');
+    // Retain focused rows and scroll position across roster polls.
+    const old=new Map(Array.from(list.children,row=>[row.key,row]));
+    const rows=[];
+    for(const group of counts.groups)for(const a of group.agents){
+      if(!a[state])continue;
+      const raw=a.isRemote?{...a,name:a.baseName}:a;
+      const row=old.get(a.name)||document.createElement('button');
+      old.delete(a.name);
+      if(!row.key){
+        row.key=a.name;row.type='button';
+        row.append(document.createElement('b'),document.createElement('small'));
+      }
+      const avatar=conversationAvatar(a.name,'',row.querySelector('.medal'),raw);
+      if(!avatar.parentNode){avatar.classList.remove('conversation-avatar');row.prepend(avatar)}
+      const name=OrreryDemo.mask(raw.name),pc=counts.multiMachine?OrreryDemo.mask(group.machineName):'';
+      setText(row.querySelector('b'),name);
+      setText(row.lastChild,pc);
+      setAttr(row,'aria-label',pc?name+' · '+pc:name);
+      row.onclick=e=>{
+        list.hidePopover();
+        if(a.isRemote)openRemoteAgentTab(raw,null,e);
+        else jumpToAgent(a.name,e);
+      };
+      rows.push(row);
+    }
+    // Removing departed rows first avoids detaching a focused successor.
+    for(const row of old.values())row.remove();
+    rows.forEach((row,index)=>{
+      if(list.children[index]!==row)list.insertBefore(row,list.children[index]||null);
+    });
+  }
+  list.addEventListener('beforetoggle',e=>{
+    if(e.newState==='open')paint();
+    else list.replaceChildren();
+  });
+  list.addEventListener('toggle',()=>{if(list.matches(':popover-open'))list.firstChild?.focus()});
+  list.onkeydown=e=>{
+    if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
+    e.preventDefault();
+    (e.key==='ArrowDown'?e.target.nextElementSibling||list.firstChild:e.target.previousElementSibling||list.lastChild)?.focus();
+  };
+  return summary=>{
+    counts=summary;
+    const total=state==='working'?counts.totalWorking:counts.totalWaiting;
+    if(total==null||total===''||!Number.isFinite(Number(total)))return;
+    setText(num,Number(total));
+    setAttr(button,'aria-label',total+' '+state);
+    button.disabled=!Number(total);
+    if(list.matches(':popover-open')){
+      if(button.disabled)list.hidePopover();
+      else paint();
+    }
+  };
+});
 function renderCrewCounts(live){
   if(Array.isArray(live)){
     lastCrewLocalAgents=live;
@@ -10147,18 +10281,19 @@ function renderCrewCounts(live){
     void window.OrreryRail?.ensureTelemetryCore?.();
     return;
   }
-  const counts=core.summarizeAgentCounts(locals,currentCrewPeerSnapshot());
-  if(!counts)return;
-  const work=counts.totalWorking,wait=counts.totalWaiting;
-  if(work!==null&&work!==undefined&&work!==''&&Number.isFinite(Number(work)))setText(document.getElementById('crewWork'),Number(work));
-  if(wait!==null&&wait!==undefined&&wait!==''&&Number.isFinite(Number(wait)))setText(document.getElementById('crewWait'),Number(wait));
+  let snap=currentCrewPeerSnapshot();
+  // A stale directory's historical totals have no corresponding selectable rows.
+  if(snap?.machines?.some(m=>m.connection?.directory_stale&&m.connection.last_counts)){
+    snap={...snap,machines:snap.machines.map(m=>({...m,connection:{...m.connection,last_counts:null}}))};
+  }
+  const counts=core.summarizeAgentCounts(locals,snap);
+  if(counts)for(const update of crewMenus)update(counts);
 }
 /* The header itself is the layer: search and selection replace the 49 px
    strip instead of adding a second box above the roster. */
-function setRosterLayer(next){
-  const search=next==='search';
-  const select=next==='select'&&rosterSelectMode;
-  rosterLayer=search?'search':select?'select':'normal';
+function setRosterLayer(search){
+  const select=rosterSelectMode;
+  rosterLayer=select?'select':search?'search':'normal';
   setHidden(rosterSearch,!search);
   setHidden(rosterSelectLayer,!select);
   setAttr(rosterSearchBtn,'aria-expanded',String(search));
@@ -10171,18 +10306,10 @@ function setRosterLayer(next){
       [{opacity:.4,transform:'translateY(-3px)'},{opacity:1,transform:'none'}],
       {duration:130,easing:'ease-out'});
   }
-  if(search){
-    rosterFilter.focus({preventScroll:true});
-    if(pastPeriod!=='live')loadPastAgents(pastPeriod);
-  }else{
-    if(select){
-      // An invisible query must not keep filtering the live roster after the
-      // search layer became the selection layer.
-      rosterFilter.value='';
-      pastPeriod='live';
-      pastAgents=[];pastConfirmName=null;
-      updateRosterPeriodPills();
-    }
+  if(!search||select){
+    pastPeriod='live';
+    pastAgents=[];pastConfirmName=null;
+    updateRosterPeriodPills();
     if(pastRequest){pastRequest.abort();pastRequest=null;}
     pastStatus='';pastRenderKey='';renderPastRoster();
   }
@@ -10223,21 +10350,17 @@ function applyRosterFilter(animate=false,positions=null){
   rosterFilterStatus.hidden=!filtering||shown+pastShown+visiblePeerRosterCount()!==0;
 }
 function toggleRosterSearch(on){
-  on=Boolean(on);
+  clearBulkActionArm();
+  if(!on)rosterFilter.value='';
+  setRosterLayer(Boolean(on));
   if(on){
-    if(rosterSelectMode)setRosterSelectMode(false);
-    setRosterLayer('search');
+    rosterFilter.focus({preventScroll:true});
     return;
   }
-  if(rosterSelectMode)setRosterSelectMode(false);
-  rosterFilter.value='';
-  pastPeriod='live';
-  updateRosterPeriodPills();
-  setRosterLayer('normal');
   applyRosterFilter(true);
   rosterSearchBtn.focus({preventScroll:true});
 }
-rosterSearchBtn.addEventListener('click',()=>toggleRosterSearch(rosterLayer!=='search'));
+rosterSearchBtn.addEventListener('click',()=>toggleRosterSearch(rosterSearch.hidden));
 rosterCloseBtn.addEventListener('click',()=>{
   if(rosterSelectMode){setRosterSelectMode(false);rosterSelectBtn.focus({preventScroll:true});}
   else toggleRosterSearch(false);
@@ -10254,12 +10377,19 @@ rosterPeriods.forEach((button,index)=>{
     target.focus({preventScroll:true});
   });
 });
-rosterFilter.addEventListener('input',()=>applyRosterFilter(true));
+rosterFilter.addEventListener('input',()=>{
+  if(bulkActionArmed){clearBulkActionArm();updateRosterBulkUI();}
+  applyRosterFilter(true);
+});
 rosterFilter.addEventListener('keydown',event=>{
   if(event.isComposing)return;
-  if(event.key==='Escape'){event.stopPropagation();toggleRosterSearch(false);return;}
+  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();toggleRosterSearch(false);return;}
   if(event.key==='Enter'){
     event.preventDefault();
+    if(rosterSelectMode){
+      rosterEl.querySelector('.agent[aria-disabled="false"]:not(.filtered-out,.folded-out)')?.click();
+      return;
+    }
     if(pastConfirmName){resumePastAgent(pastConfirmName);return;}
     const past=rosterPast.hidden?[]:[...rosterPast.querySelectorAll('.agent.past:not(.unavailable)')];
     if(past.length){past[0].click();return;}
@@ -10280,6 +10410,7 @@ rosterSelectBtn.addEventListener('click',()=>setRosterSelectMode(!rosterSelectMo
 rosterBulkExit.addEventListener('click',runBulkExit);
 rosterBulkMessage.addEventListener('click',()=>{
   if(promptBusy)return;
+  if(bulkActionArmed){clearBulkActionArm();updateRosterBulkUI();return;}
   const {recipients,skipped}=bulkMessagePlan();
   if(!recipients.length)return;
   promptRecipients.set(recipients);setRosterSelectMode(false);
@@ -14457,14 +14588,7 @@ function syncPeerAgentsRoster(localList,{rosterCurrent=false}={}){
       rosterEditor.reposition();
     }
   }
-  if(rosterSelectMode&&bulkSelectedPeers.size){
-    for(const key of [...bulkSelectedPeers.keys()]){
-      const fresh=peerRosterAgent(key);
-      if(!fresh||!isBulkSelectablePeer(fresh))bulkSelectedPeers.delete(key);
-      else bulkSelectedPeers.set(key,fresh);
-    }
-    updateRosterBulkUI();
-  }
+  if(rosterSelectMode&&bulkSelectedPeers.size)reconcileBulkSelection(currentAgents);
   refreshOpenRemoteTabsFromSnapshot();
 }
 function renderPeerRoster(localAgents){
@@ -17689,6 +17813,7 @@ window.addEventListener('keydown',event=>{
     event.preventDefault();return;
   }
   if(event.key==='Escape'){
+    if(document.querySelector('.crew-list:popover-open'))return;
     if(networkOverlay.classList.contains('on')){event.preventDefault();closeNetwork();return;}
     if(rosterLayer!=='normal'&&!event.defaultPrevented){
       event.preventDefault();
@@ -18232,11 +18357,11 @@ function requestComposerInput(target,message,onLate=null){
     catch(_){dispatchFailed('unknown');}
   });
 }
-function recipientRefusal(agent,{allowPersistent=false}={}){
+function recipientRefusal(agent){
   if(!agent?.name)return 'Agent unavailable';
   const action=pendingAgentAction(agent.name);
   if(action)return action;
-  if((!allowPersistent&&agent.lifecycle==='persistent')||agent.category==='warmup')return 'This agent is managed separately';
+  if(agent.category==='warmup')return 'This agent is managed separately';
   if(/^codex-app/.test(String(agent.harness||agent.program||agent.cmd||''))||agentHasNoTerminal(agent.name))
     return 'This agent has no terminal input';
   if(!isBulkAgentRunning(agent))return 'Agent is stopped';
@@ -18247,7 +18372,7 @@ function recipientRefusal(agent,{allowPersistent=false}={}){
 function sameRecipient(record,target=null){
   if(record.singlePane)return Boolean(record.target)&&targetProgram(record.name)===record.vocabulary.program;
   const agent=currentAgentNamed(record.name);
-  const stable=!recipientRefusal(agent,{allowPersistent:record.sticker===true})&&targetProgram(record.name)===record.vocabulary.program&&
+  const stable=!recipientRefusal(agent)&&targetProgram(record.name)===record.vocabulary.program&&
     ['mail_instance_id','mail_agent_id','created'].every(key=>record[key]===agent[key]);
   return stable&&(!target||['mail_instance_id','mail_agent_id'].every(key=>
     target.pane.meta[key]==null||record[key]===target.pane.meta[key]));
@@ -18785,7 +18910,7 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
   if(rosterMailScope!=='instance'||soloSession||!agent||agent.name!==name||remoteTabs.has(name))
     return {status:'unavailable'};
   const {mail_instance_id,mail_agent_id,created}=agent;
-  const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent,{allowPersistent:true})&&
+  const allowed=stickerDestinationAvailable(name)&&!recipientRefusal(agent)&&
     (created||(mail_instance_id&&Number.isSafeInteger(mail_agent_id)));
   const vocabulary=composerVocabulary(name);
   // The existing roster identifies a single pane even with no tab open.
@@ -21430,9 +21555,9 @@ const conversationView=(()=>{
   const pdfEditChatSideKey='oc-term-pdf-edit-chat-side',pdfEditChatSideSetting=document.getElementById('pdfEditChatSide');
   const afterSendingKey='oc-term-after-sending',afterSendingSetting=document.getElementById('readerAfterSending');
   const wheelSound=document.getElementById('penWheelSound');
-  try{wheelSound.checked=localStorage.getItem('orrery.pen.sound')==='1';}catch{}
+  try{wheelSound.checked=localStorage.getItem('orrery.pen.sound')!=='0';}catch{}
   wheelSound.onchange=()=>{try{localStorage.setItem('orrery.pen.sound',wheelSound.checked?'1':'0');}catch{wheelSound.checked=false;}};
-  window.addEventListener('storage',e=>{if(e.key==='orrery.pen.sound')wheelSound.checked=e.newValue==='1';});
+  window.addEventListener('storage',e=>{if(!e.key||e.key==='orrery.pen.sound')wheelSound.checked=e.newValue!=='0';});
   let instance=null,loading=null;
   // On by default: a browser that never chose keeps the panel; an explicit
   // "0" (also synced through prefs) stays off.

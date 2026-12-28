@@ -1,4 +1,4 @@
-"""Bulk selection excludes persistent agents on peer machines.
+"""Persistent peers can receive messages but never bulk Exit or Reboot.
 
 Extracts the real bulk-selection functions from ``bridge/cockpit.html`` and
 runs them in Node against rows produced by ``peer_fixture.js`` and
@@ -51,6 +51,8 @@ STUBS = r"""
 let rosterSelectMode=true,bulkActionBusy=null,bulkActionArmed=null;
 let soloSession='',rosterGrouping='machine',peerAgentsRenderer=null;
 const currentAgents=[];
+let notice='';
+function showToast(text){notice=text;}
 const bulkSelectedAgents=new Set();
 const bulkSelectedPeers=new Map();
 let armedCleared=0,bulkUiUpdates=0,syncedCalls=0;
@@ -251,7 +253,7 @@ class BulkPeerPersistentTest(unittest.TestCase):
         self.assertEqual(out["header"], [1, 1])
         self.assertEqual(out["total"], 1)
 
-    def test_persistent_peer_excluded_in_both_row_and_snapshot_shapes(self):
+    def test_persistent_peer_message_only_in_both_row_and_snapshot_shapes(self):
         out = _run_node(f"""
           F.setEnabled(true);
           F.setLiveSnapshot({json.dumps(SNAPSHOT_BASE)});
@@ -280,17 +282,17 @@ class BulkPeerPersistentTest(unittest.TestCase):
         self.assertFalse(out["entryHasTopLifecycle"])
         self.assertEqual(out["entryRawLifecycle"], "persistent")
         self.assertEqual(out["snapLifecycle"], "persistent")
-        self.assertFalse(out["entrySelectable"])
+        self.assertTrue(out["entrySelectable"])
         self.assertFalse(out["entryExitEligible"])
-        self.assertFalse(out["snapSelectable"])
+        self.assertTrue(out["snapSelectable"])
         self.assertFalse(out["snapExitEligible"])
-        self.assertFalse(out["wrapperSelectable"])
-        self.assertTrue(out["rowIneligible"])
-        self.assertEqual(out["rowDisabled"], "true")
-        self.assertTrue(out["snapIneligible"])
-        self.assertEqual(out["snapDisabled"], "true")
+        self.assertTrue(out["wrapperSelectable"])
+        self.assertFalse(out["rowIneligible"])
+        self.assertEqual(out["rowDisabled"], "false")
+        self.assertFalse(out["snapIneligible"])
+        self.assertEqual(out["snapDisabled"], "false")
 
-    def test_toggle_and_message_plan_reject_persistent_but_keep_others(self):
+    def test_toggle_and_message_plan_include_persistent_but_exit_does_not(self):
         out = _run_node(f"""
           F.setEnabled(true);
           F.setLiveSnapshot({json.dumps(SNAPSHOT_BASE)});
@@ -319,6 +321,7 @@ class BulkPeerPersistentTest(unittest.TestCase):
             "BetaLegacy",
             "BetaNullLifecycle",
             "BetaOffline",
+            "BetaPersistent",
             "BetaWorker",
         ]
         expected_exit = [
@@ -330,10 +333,29 @@ class BulkPeerPersistentTest(unittest.TestCase):
         self.assertEqual(out["selectedNames"], expected_selected)
         self.assertEqual(out["messageRecipients"], expected_selected)
         self.assertEqual(out["exitEligibleNames"], expected_exit)
-        self.assertFalse(out["localPersistentSelectable"])
+        self.assertTrue(out["localPersistentSelectable"])
         self.assertTrue(out["localWorkerSelectable"])
 
-    def test_refresh_prunes_selected_peer_that_becomes_persistent(self):
+    def test_terminal_less_peer_cannot_enter_message_plan(self):
+        out = _run_node(f"""
+          F.setEnabled(true);
+          const snapshot={json.dumps(SNAPSHOT_BASE)};
+          const bot=snapshot.agents.find(a=>a.name==='BetaPersistent');
+          bot.terminal=false;
+          bot.interaction='headless';
+          F.setLiveSnapshot(snapshot);
+          const model=A.buildModel(F,{{localAgents:[]}},{{enabled:true}});
+          const peer=model.remoteAgents.find(a=>a.name===bot.name);
+          toggleBulkPeer(peer);
+          out.notice=notice;
+          out.selected=bulkMessagePlan().recipients.length;
+          out.selectable=isBulkSelectablePeer(peerRosterAgent(peer.partyKey));
+        """)
+        self.assertEqual(out["notice"], "This agent has no terminal input")
+        self.assertEqual(out["selected"], 0)
+        self.assertFalse(out["selectable"])
+
+    def test_refresh_keeps_recipient_but_disallows_exit_when_peer_becomes_persistent(self):
         out = _run_node(f"""
           F.setEnabled(true);
           const initial={json.dumps(SNAPSHOT_BASE)};
@@ -353,23 +375,21 @@ class BulkPeerPersistentTest(unittest.TestCase):
           out.afterSyncRecipients=bulkMessagePlan().recipients.map(a=>a.name).sort();
           out.syncUpdatedUi=bulkUiUpdates>0;
 
-          bulkActionArmed='reboot';
-          armedCleared=0;
+          out.afterSyncExits=[...bulkSelectedPeers.values()].filter(isBulkPeerExitEligible).map(a=>a.name);
           const updatedReconcile=JSON.parse(JSON.stringify(updatedSync));
           updatedReconcile.agents.find(a=>a.name==='BetaWorker').lifecycle='persistent';
           F.setLiveSnapshot(updatedReconcile);
           reconcileBulkSelection([]);
           out.afterReconcile=[...bulkSelectedPeers.values()].map(a=>a.name).sort();
           out.afterReconcileRecipients=bulkMessagePlan().recipients.map(a=>a.name).sort();
-          out.reconcileClearedArm=armedCleared>0&&bulkActionArmed===null;
+          out.afterReconcileExits=[...bulkSelectedPeers.values()].filter(isBulkPeerExitEligible).map(a=>a.name);
         """)
         self.assertEqual(out["beforeSync"], ["BetaLegacy", "BetaWorker"])
-        self.assertEqual(out["afterSync"], ["BetaWorker"])
-        self.assertEqual(out["afterSyncRecipients"], ["BetaWorker"])
+        for key in ("afterSync", "afterSyncRecipients", "afterReconcile", "afterReconcileRecipients"):
+            self.assertEqual(out[key], out["beforeSync"])
         self.assertTrue(out["syncUpdatedUi"])
-        self.assertEqual(out["afterReconcile"], [])
-        self.assertEqual(out["afterReconcileRecipients"], [])
-        self.assertTrue(out["reconcileClearedArm"])
+        self.assertEqual(out["afterSyncExits"], ["BetaWorker"])
+        self.assertEqual(out["afterReconcileExits"], [])
 
 
 if __name__ == "__main__":

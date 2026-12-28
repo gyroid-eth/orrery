@@ -976,7 +976,7 @@ ${controls()}
  }
  const blooming=()=>corona.classList.contains('pw-on')
  let sound
- const soundOn=()=>{try{return localStorage.getItem('orrery.pen.sound')==='1'}catch{return false}}
+ const soundOn=()=>{try{return localStorage.getItem('orrery.pen.sound')!=='0'}catch{return false}}
  function syncSound(){
   const on=soundOn()
   if(on&&blooming())sound??=wheelSound(signal)

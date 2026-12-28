@@ -12,6 +12,10 @@ from test_voice_fold import start_voice
 def wheel(js, wait):
     js(Path(__file__).parents[1].joinpath('conversation_ink.js').read_text())
     js("""(()=>{
+      window.made=window.ticks=0
+      const old=AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start=function(...args){ticks++;return old.apply(this,args)}
+      window.AudioContext=class extends AudioContext{constructor(...args){super(...args);made++}}
       const h=document.createElement('div')
       h.style.cssText='position:fixed;inset:0;pointer-events:none'
       document.body.append(h)
@@ -30,22 +34,31 @@ def wheel(js, wait):
           el.dispatchEvent(new PointerEvent('pointer'+type,{bubbles:true,isPrimary:true,pointerId:7,
             pointerType:'touch',clientX:r.x+x,clientY:r.y-155}))
       }
-      window.made=window.ticks=0
-      const old=AudioBufferSourceNode.prototype.start
-      AudioBufferSourceNode.prototype.start=function(...args){ticks++;return old.apply(this,args)}
-      window.AudioContext=class extends AudioContext{constructor(...args){super(...args);made++}}
     })()""")
     wait("!document.querySelector('.ink-wheel.pw-glide')")
 
 
-def test_snap_is_opt_in_and_follows_the_sectors(cockpit):
+def test_saved_off_does_not_prepare_audio(cockpit):
+    js, wait, client, *_ = cockpit
+    client.call('Page.bringToFront')
+    js("penWheelSound.click()")
+    wheel(js, wait)
+    js("bloom();turn();bloom()")
+    assert js("[penWheelSound.checked,made,ticks]")==[False,0,0]
+
+
+def test_snap_defaults_on_and_follows_the_sectors(cockpit):
     js, wait, client, *_ = cockpit
     client.call('Page.bringToFront')
     client.call('Emulation.setEmulatedMedia',features=[{'name':'prefers-reduced-motion','value':'reduce'}])
     wheel(js, wait)
+    assert js("[penWheelSound.checked,localStorage.getItem('orrery.pen.sound'),made,ticks]")==[True,None,0,0]
     js("bloom();turn();bloom()")
-    assert js("[made,ticks]")==[0,0]
-    js("document.getElementById('penWheelSound').click();bloom();turn();bloom()")
+    assert js("[made,ticks]")==[1,26]
+    js("penWheelSound.click();bloom();turn();bloom()")
+    assert js("[localStorage.getItem('orrery.pen.sound'),ticks]")==['0',26]
+    js("penWheelSound.click();ticks=0;bloom();turn();bloom()")
+    assert js("localStorage.getItem('orrery.pen.sound')")=='1'
     assert js("[made,ticks]")==[1,26]  # 24 boundaries plus one opening and closing click
     js("bloom();ticks=0;flick()")
     n=js("ticks")
@@ -54,6 +67,10 @@ def test_snap_is_opt_in_and_follows_the_sectors(cockpit):
     assert js("ticks")==n
     js("document.getElementById('penWheelSound').click();turn();bloom()")
     assert js("ticks")==n
+    js("""localStorage.removeItem('orrery.pen.sound')
+      window.dispatchEvent(new StorageEvent('storage',{key:'orrery.pen.sound',newValue:null}))
+      bloom()""")
+    assert js("[penWheelSound.checked,ticks]")==[True,n+1]
 
 
 @pytest.mark.parametrize("button",["voiceTalk","voiceDict"])
@@ -66,7 +83,7 @@ def test_voice_mutes_snap(cockpit,button):
     wait("OrreryVoices.listening()")
     js("window.AudioContext=realAudio")
     wheel(js,wait)
-    js("document.getElementById('penWheelSound').click();bloom();turn();bloom()")
+    js("bloom();turn();bloom()")
     assert js("[made,ticks]")==[0,0]
     js("voiceClose.click()")
     wait("!OrreryVoices.listening()")
@@ -78,7 +95,7 @@ def test_reading_mutes_snap(pdf_edit):
     voiced(js,wait)
     start(js,wait,client)
     wheel(js,wait)
-    js("document.getElementById('penWheelSound').click();bloom();turn();bloom()")
+    js("bloom();turn();bloom()")
     assert js("[made,ticks]")==[0,0]
     js("document.querySelector('.conversation-pdf-player-close').click()")
     assert js("bloom();ticks")==1
