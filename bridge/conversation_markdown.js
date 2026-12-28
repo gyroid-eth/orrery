@@ -118,13 +118,32 @@
     while(last>begin&&/[.,;:!?]/.test(text[last-1]))last--;
     return {end,last,href:last-begin<=SPAN?safeUrl(text.slice(begin,last)):null};
   }
+  // Only extend past Japanese punctuation within the same filename. Stop
+  // before another path or URL, and require balanced parentheses before the extension.
+  function filenameTail(text,start,limit){
+    let depth=0;
+    for(let i=start;i<text.length&&i<limit;i++){
+      const ch=text[i];
+      if(ch==='（')depth++;
+      else if(ch==='）'){if(!depth)break;depth--;}
+      else if(ch==='.'&&!depth&&/[a-z0-9]/i.test(text[i+1]||''))return i;
+      else if(ch!=='、'&&ch!==' '&&(URL_END.test(ch)||'/~:[]()'.includes(ch)))break;
+    }
+    return start;
+  }
   // Spaces can belong to filenames. Keep the bounded candidate as inert text
   // until the server finds its longest existing prefix. Never probe URL parts.
   function barePath(text,begin){
     if(/[a-z0-9/:~]/i.test(text[begin-1]||'')||text.slice(begin,begin+2)==='//'||!(text[begin]==='/'||text.slice(begin,begin+2)==='~/'))return null;
-    let end=begin,closedSquare=null;const round=[],square=[];
-    while(end<text.length){
+    let end=begin,closedSquare=null,originalEnd=null;const round=[],square=[];
+    while(end<text.length&&(originalEnd===null||end-begin<=SPAN)){
       const ch=text[end];
+      if(ch==='（'||ch==='、'){
+        const tail=filenameTail(text,end,begin+SPAN-1);
+        if(tail===end)break;
+        originalEnd??=end;
+        end=tail;continue;
+      }
       // A following URL belongs to its own token, including a parenthesized
       // URL or a Markdown label/target. Retain balanced brackets in filenames.
       if((ch==='h'||ch==='H')&&at(URL_START,text,end)){
@@ -141,6 +160,7 @@
       else if(ch===']')closedSquare={start:square.pop(),end};
       end++;
     }
+    if(originalEnd!==null&&end-begin>SPAN)end=originalEnd;
     let last=end;while(last>begin&&/[ .,;:!?]/.test(text[last-1]))last--;
     const value=text.slice(begin,last);
     // As in panes, an angle-wrapped single segment without an extension
