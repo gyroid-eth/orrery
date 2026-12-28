@@ -997,6 +997,7 @@
         if(!state.paused&&!own.stopped&&listening()){hold('conversation');return;}
         if(state.paused){own.watching?.abort();own.watching=null;}
         const held=state.paused||Boolean(own.stopped);
+        if(reading)reading.active=!held&&!state.ended;
         if(state.ended&&!own.ended)bar.querySelector('.reading-menu:popover-open')?.hidePopover();
         own.ended=state.ended;
         pressed(!state.ended);
@@ -1173,7 +1174,7 @@
         if(margins)margins.hidden=!!viewer;
         session.voice=controls.open();
         if(!button)session.book=voice.bookmark();
-        reading={owner:play?host:scroll,stop};
+        reading={owner:play?host:scroll,stop,active:true};
         if(!bar.isConnected)body.after(bar);
         bar.hidden=false;pressed(true);
         if(!viewer)pdfEditView?.(true);
@@ -1649,5 +1650,5 @@
     return Object.freeze({render,open,close,closeAfterReply,dismiss,syncInline,setVisible,resetInline,agentState,stopReading,
       dispose(){markdownObserver.disconnect();resetInline();scroll.removeEventListener('scroll',schedule);close();},get selected(){return selected;}});
   }
-  root.OrreryConversationPreview=Object.freeze({mount});
+  root.OrreryConversationPreview=Object.freeze({mount,reading:()=>!!reading?.active});
 })(window);

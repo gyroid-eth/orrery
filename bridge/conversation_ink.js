@@ -525,6 +525,7 @@ html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!imp
 .ink-wheel button{position:absolute;width:48px;height:48px;min-width:0;min-height:0;left:-24px;top:-24px;margin:0;padding:0;border:0;border-radius:50%;background:none;box-shadow:none;color:inherit;font:inherit;display:grid;place-items:center;cursor:pointer;touch-action:none;outline:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 .ink-wheel .pw-i{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .ink-wheel .pw-kick,.ink-wheel .pw-corona,.ink-wheel .pw-turn{position:absolute;width:0;height:0}
+.ink-wheel .pw-on .pw-turn{will-change:transform}
 .ink-wheel .pw-kick{transition:opacity .16s linear}.ink-wheel.pw-carried .pw-kick{opacity:.6}
 .ink-wheel .pw-disc,.ink-wheel .pw-core{position:absolute;border-radius:50%}
 .ink-wheel .pw-disc{width:226px;height:226px;margin:-113px;background:#1c212a;box-shadow:0 10px 26px var(--shade),0 1px 3px var(--shade);transition:transform .5s var(--spring)}
@@ -604,6 +605,86 @@ html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!imp
 .ink-tag output{flex:1;text-align:center;padding-right:8px;font-size:24px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 @media(prefers-reduced-motion:reduce){.ink-wheel,.ink-wheel *,.ink-wheel *::before,.ink-wheel *::after,.ink-tag,.ink-tag *{transition:none!important}}
 `
+// Two small impacts per tooth. Alternating teeth shift the spring and seat
+// in opposite directions. The silent tail avoids reopening audio between ticks.
+function snapBuffer(ctx,v,side){
+ const rate=48000,b=ctx.createBuffer(1,2976,rate),data=b.getChannelData(0)
+ const fast=Math.min(1,v/900),volume=(.12+.05*Math.min(1,v/500))*(1.6-.08*fast)
+ for(let i=0;i<576;i++){
+  const t=i/rate,w=2*Math.PI*t,dt=t-.0016+.00025*fast
+  let x=(Math.sin(w*(1960+side*68))+Math.sin(w*2930)*.28)*Math.min(1,t/.0002)*Math.exp(-t/.00125)
+  if(dt>0)x+=1.12*Math.sin(dt*2*Math.PI*(875+fast*160-side*24))*Math.min(1,dt/.00035)*Math.exp(-dt/.00245)
+  data[i]=volume*x*Math.min(1,(.012-t)*2000)
+ }
+ return b
+}
+function wheelSound(signal){
+ let ctx,frame=0,flip=false,ambient=false,enabled=true
+ const cache=new Map(),playing=new Set()
+ const quiet=()=>!enabled||document.hidden||root.OrreryVoices?.listening?.()||
+  root.OrreryConversationPreview?.reading?.()||root.readerAudioBusy?.()
+ function rest(){
+  if(ambient){
+   try{if(navigator.audioSession.type==='ambient')navigator.audioSession.type='auto'}catch{}
+   ambient=false
+  }
+  if(ctx?.state==='running')ctx.suspend().catch(()=>{})
+ }
+ function stop(){
+  cancelAnimationFrame(frame);frame=0
+  for(const s of playing)s.stop()
+  rest()
+ }
+ function tick(count,speed,centre=false){
+  if(!count||quiet())return
+  try{
+   if(!ambient&&navigator.audioSession?.type==='auto'){
+    navigator.audioSession.type='ambient';ambient=true
+   }
+   ctx??=new (root.AudioContext||root.webkitAudioContext)({latencyHint:'interactive'})
+   if(ctx.state!=='running')ctx.resume().catch(stop)
+   const now=ctx.currentTime,v=1000*speed,step=Math.round(Math.min(v,900)/25)
+   let output=ctx.destination
+   if(count>1){
+    output=ctx.createGain();output.gain.value=count**(-.68);output.connect(ctx.destination)
+   }
+   for(let i=0;i<count;i++){
+    const id=(centre?'hub'+v+':':step+':')+Number(flip)
+    if(!cache.has(id))cache.set(id,snapBuffer(ctx,centre?v:25*step,flip?1:-1))
+    const s=ctx.createBufferSource();s.buffer=cache.get(id)
+    if(!centre&&ctx.createStereoPanner){
+     const p=ctx.createStereoPanner();p.pan.value=flip?.12:-.12;s.connect(p);p.connect(output)
+    }else s.connect(output)
+    flip=!flip;playing.add(s)
+    s.onended=()=>{
+     playing.delete(s);s.disconnect()
+     if(!playing.size&&!frame)rest()
+    }
+    s.start(now+i*.010/count)
+   }
+  }catch{enabled=false;stop()}
+ }
+ function coast(animation,from,to,cross){
+  if(quiet())return
+  let prev=from,time=performance.now()
+  function follow(now){
+   frame=0
+   if(quiet()||animation.playState==='idle'){stop();return}
+   const progress=animation.effect.getComputedTiming().progress??1
+   const angle=from+(to-from)*progress
+   if(progress<1)frame=requestAnimationFrame(follow)
+   cross(prev,angle,Math.max(1,now-time))
+   prev=angle;time=now
+   if(!frame&&!playing.size)rest()
+  }
+  frame=requestAnimationFrame(follow)
+ }
+ document.addEventListener('visibilitychange',stop,{signal})
+ document.addEventListener('reader-voice-start',stop,{signal})
+ root.addEventListener('orrery:voice-ready',()=>{if(quiet())stop()},{signal})
+ signal.addEventListener('abort',()=>{stop();ctx?.close()})
+ return {tick,coast,stop,set(on){enabled=on;if(!on)stop()}}
+}
 let wheels=0
 // `pen` owns the drawing state. The wheel shows it and reports what was touched.
 function wheel(bar,pen,signal){
@@ -758,10 +839,25 @@ function wheel(bar,pen,signal){
   turn.append(all);turn.insertAdjacentHTML('beforeend',`<svg class="pw-hair" viewBox="-340 -340 680 680" aria-hidden="true">${hair}</svg>`)
  }
  const blooming=()=>corona.classList.contains('pw-on')
- function setSpin(a,ms){
+ let sound
+ const soundOn=()=>{try{return localStorage.getItem('orrery.pen.sound')==='1'}catch{return false}}
+ function syncSound(){
+  const on=soundOn()
+  if(on&&blooming())sound??=wheelSound(signal)
+  sound?.set(on)
+ }
+ document.addEventListener('change',e=>{if(e.target.id==='penWheelSound')syncSound()},{signal})
+ root.addEventListener('storage',e=>{if(!e.key||e.key==='orrery.pen.sound')syncSound()},{signal})
+ // Count the unequal sectors passing twelve o'clock, including across zero.
+ const index=a=>Math.floor(-a/360)*rays.length+near(-a)
+ function cross(a,b,dt){sound?.tick(Math.abs(index(b)-index(a)),Math.abs(b-a)/dt)}
+ function setSpin(a,ms,coasting=false){
   const from=spin;spin=a
   turn.getAnimations().forEach(x=>x.cancel());turn.style.transform=`rotate(${a}deg)`
-  if(ms&&!reduce.matches)turn.animate([{transform:`rotate(${from}deg)`},{transform:`rotate(${a}deg)`}],{duration:ms,easing:'cubic-bezier(.12,.72,.18,1)'})
+  if(ms&&!reduce.matches){
+   const flight=turn.animate([{transform:`rotate(${from}deg)`},{transform:`rotate(${a}deg)`}],{duration:ms,easing:'cubic-bezier(.12,.72,.18,1)'})
+   if(coasting)sound?.coast(flight,from,a,cross)
+  }
   mark()
  }
  function liveSpin(){ // where it really is, mid-flight
@@ -780,6 +876,10 @@ function wheel(bar,pen,signal){
  const apart=i=>{const d=mod(i-cell[0],rays.length);return Math.min(d,rays.length-d)}
  function bloom(){
   if(blooming())return
+  if(soundOn()){
+   sound??=wheelSound(signal)
+   sound.tick(1,.24,true)
+  }
   build();cell=cellOf(pen.brush().color)
   turn.rays.forEach((e,i)=>e.style.setProperty('--n',apart(i))) // the colour in hand leaves first
   corona.classList.add('pw-live');turn.getBoundingClientRect()
@@ -789,6 +889,8 @@ function wheel(bar,pen,signal){
  }
  function close(){
   if(!blooming())return
+  sound?.stop()
+  if(!bar.hidden&&soundOn())sound?.tick(1,.03,true)
   hot=null;turn.rays.forEach((e,i)=>e.style.setProperty('--n',rays.length/2-apart(i))) // and comes home last
   corona.classList.remove('pw-on');pick.classList.remove('pw-on');hub.setAttribute('aria-expanded','false');corona.tabIndex=-1
   still(corona,()=>{if(!blooming())corona.classList.remove('pw-live')})
@@ -876,7 +978,7 @@ function wheel(bar,pen,signal){
   g={id,p:e.pointerId,touch:e.pointerType==='touch',x:e.clientX,y:e.clientY,X,Y,t:e.timeStamp,t0:e.timeStamp,vx:0,vy:0,lx:e.clientX,ly:e.clientY,moved:false,able:!e.target.closest('button')?.disabled}
   try{el.setPointerCapture(e.pointerId)}catch{}
   if(id==='color'){g.was=blooming();bloom()}
-  else if(id==='hit'){setSpin(liveSpin());g.spin=spin;g.ang=angle(e);hover(e)}
+  else if(id==='hit'){sound?.stop();setSpin(liveSpin());g.spin=spin;g.ang=angle(e);hover(e)}
   else if(!/^recent/.test(id))close()
   g.a0=angle(e);g.r0=Math.hypot(...from(e));if(id==='width'||id==='opacity')hold(id,e,!under.dataset.dial)
  })
@@ -907,6 +1009,7 @@ function wheel(bar,pen,signal){
   if(g.id==='color'||g.id==='hit'&&!g.turn){hover(e);return}
   if(g.id==='hit'){
    const a=angle(e),d=mod(a-g.ang+180,360)-180
+   cross(g.spin,g.spin+d,dt)
    g.ang=a;g.spin+=d;g.vx=g.vx*.6+d/dt*.4;g.t=e.timeStamp;spin=g.spin;turn.style.transform=`rotate(${spin}deg)`;return
   }
   g.vx=g.vx*.6+(e.clientX-g.lx)/dt*.4;g.vy=g.vy*.6+(e.clientY-g.ly)/dt*.4;g.lx=e.clientX;g.ly=e.clientY;g.t=e.timeStamp
@@ -927,7 +1030,7 @@ function wheel(bar,pen,signal){
    if(k.turn){ // coasts, and a ray always lands square
     now.classList.remove('pw-away')
     const v=e.timeStamp-k.t>70?0:clamp(k.vx,-3.2,3.2),way=inward();let to=k.spin+v*300
-    to+=mod(way-to-rays[near(way-to)].a+180,360)-180;setSpin(to,Math.abs(v)>.05?420+Math.abs(v)*420:160);return
+    to+=mod(way-to-rays[near(way-to)].a+180,360)-180;setSpin(to,Math.abs(v)>.05?420+Math.abs(v)*420:160,!cancelled);return
    }
    if(!cancelled&&hot){choose(inkOf(hot));return}
    aim(null);if(!cancelled&&!moved&&(id==='hit'||k.was))close()
@@ -960,7 +1063,7 @@ function wheel(bar,pen,signal){
  el.addEventListener('wheel',e=>{
   e.preventDefault();e.stopPropagation()
   const d=clamp(e.deltaY||e.deltaX,-60,60),id=idOf(e.target)
-  if(blooming()&&!g)setSpin(liveSpin()+d*.35)
+  if(blooming()&&!g){const a=liveSpin();cross(a,a+d*.35,16);setSpin(a+d*.35)}
   else if(id==='width'||id==='opacity'){rolled-=d;if(Math.abs(rolled)>=24){nudge(id,Math.sign(rolled));rolled=0}}
  },{passive:false})
  el.addEventListener('keydown',e=>{
