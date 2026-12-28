@@ -142,8 +142,12 @@ def cockpit(request):
     def wait(expression):
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            if js(expression):
-                return
+            try:
+                if js(expression):
+                    return
+            except RuntimeError as error:  # a reload is still replacing the page
+                if 'Inspected target navigated or closed' not in str(error):
+                    raise
             time.sleep(.03)
         raise AssertionError(expression)
     def press(selector='#promptSend'):
