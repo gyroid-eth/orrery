@@ -163,6 +163,21 @@ def test_file_tab_ink_to_two_mentions(cockpit, tmp_path):
     assert js("!pinDeck.reader.hasReference&&!promptRecipients.names.length")
 
 
+def test_conversation_attachment_stays_with_owner_when_sending_file_ink(cockpit, tmp_path):
+    js, wait, client = open_file(cockpit, tmp_path, 'png')
+    js("""currentAgents.push({...currentAgents[0],name:'SecondFixture',mail_agent_id:34});
+        createPane('SecondFixture',{paneId:'%902',windowId:'@902',width:80,height:20},{render:false});
+        const entry={file:new File(['private'],'private.txt'),name:'private.txt',kind:'file',extension:'txt'};
+        readerReply.add({kind:'text',agent:activeSession(),eventId:'evt-a',role:'assistant',
+          text:'Original message',comment:'For A',attachments:[entry],isCurrent:()=>true})""")
+    draw(js, wait, client, 0)
+    wait("pinDeck.reader.notes.length===1&&readerReply.hasNoteAttachments")
+    js("promptRecipients.set(['SecondFixture']);sendPrompt({fromSendButton:true})")
+    assert js("toastEl.textContent.includes('belong to ReviewFixture')"), js('toastEl.textContent')
+    assert js("!files.uploads.length&&!packets.some(p=>p.type==='submit-prompt')")
+    assert js("readerReply.hasNoteAttachments&&pinDeck.reader.hasReference")
+
+
 def test_split_undo_only_last_image(cockpit, tmp_path):
     js, wait, client = open_file(cockpit, tmp_path, 'png')
     js("""const second=files.refs[1],getFile=files.source.reference;

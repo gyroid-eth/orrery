@@ -18454,6 +18454,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         }
         const cropPreviews=[];
         const pinsReady=()=>valid()&&localDocumentNotesOrigin()&&currentAgentNamed(target.session)?.running===true&&
+          !modelSwitch.holds(target.session)&&!modelSwitch.switching(target.session)&&
           !readerApproval?.waiting?.().has(target.session)&&!readerApproval?.question(target)&&
           readerApproval?.asked?.()?.paneId!==target.paneId;
         if(options.pinReader){
@@ -20267,13 +20268,15 @@ function composerPins(draft){
      readerApproval?.waiting?.().has(target.session)))return null;
   return deck;
 }
-function finishPinBatch(parties,results,current){
-  const remaining=parties.filter((_,i)=>results[i]?.status!=='accepted');
+function finishPinBatch(parties,results){
+  const key=party=>OrreryPromptRecipients.partyKeyOf(party,window.OrreryPeerFixture);
+  const sent=new Set(parties.filter((_,i)=>results[i]?.status==='accepted').map(key));
   const uncertain=results.length!==parties.length||results.some(r=>r.status!=='accepted'&&r.status!=='refused');
-  if(!current())return remaining.length===parties.length&&!uncertain?'refused':remaining.length?'unknown':'accepted';
-  promptRecipients.set(remaining);
-  if(remaining.length&&!promptRecipients.names.length)return 'unknown';
-  return uncertain?'unknown':remaining.length?'refused':'accepted';
+  // A conversation change invalidates the draft but cannot undo a delivery.
+  // Subtract only confirmed recipients, preserving any new selection.
+  if(sent.size)promptRecipients.set(promptRecipients.selectedParties().filter(p=>!sent.has(key(p))));
+  if(uncertain)return 'unknown';
+  return sent.size===parties.length?'accepted':'refused';
 }
 async function sendPins(reader,draft,entries,valid,onPinLate){
   const documentQuote=reader.document,name=documentQuote.agent,target=namedComposerTarget(name);
@@ -20286,11 +20289,12 @@ async function sendPins(reader,draft,entries,valid,onPinLate){
     if(activeRemoteTab()||promptRecipients.hasRemote())return refuse('This selection requires a cross-computer attachment transfer. Draft kept.');
     const records=parties.map(({name})=>({...promptRecipientPins.get(name),name,
       target:namedComposerTarget(name),vocabulary:composerVocabulary(name),draft}));
-    const unavailable=records.filter(record=>!sameRecipient(record,record.target));
+    const unavailable=records.filter(record=>!sameRecipient(record,record.target)||
+      modelSwitch.holds(record.name)||modelSwitch.switching(record.name));
     if(unavailable.length)return refuse('Check recipients: '+unavailable.map(r=>r.name).join(', ')+'. Draft kept.');
     const results=await sendPreparedPrompt(records,draft,text=>text,valid,entries,true,documentQuote,null,
       {manageDraft:false,pinReader:reader});
-    return finishPinBatch(parties,results||[],valid);
+    return finishPinBatch(parties,results||[]);
   }
   if(activeRemoteTab())return sendPeerPins(activeRemoteTab(),reader,documentQuote,draft,entries,valid);
   const record={name,target,singlePane:true,vocabulary:composerVocabulary(name),draft};
@@ -20366,6 +20370,16 @@ function sendPrompt(opts={}){
     showToast(`Delivery unconfirmed for ${unconfirmedSend.names.join(', ')} — check the terminal before sending it again`,true);
     return;
   }
+  const hasCommentFiles=readerReply?.hasNoteAttachments===true;
+  if(hasCommentFiles){
+    const rawNames=mixed?localParties.map(party=>party.name).filter(Boolean):promptRecipients.names;
+    const rawWantsSteer=opts.delivery==='steer'||(!opts.delivery&&Boolean(selectedSteerTarget));
+    const rawTarget=rawNames.length===1?namedComposerTarget(rawNames[0]):captureComposerTarget();
+    const ownerRefusal=switching||synthetic||remoteParties.length||!localDocumentNotesOrigin()||activeRemoteTab()||rawWantsSteer||rawNames.length>1
+      ?'Comment attachments require their original local conversation terminal without model switch, steer, or other recipients. Draft kept.'
+      :readerReply.checkNoteAttachments(rawTarget,rawNames);
+    if(ownerRefusal){showToast(ownerRefusal,true);return;}
+  }
   if(pins){
     if(opts.delivery==='steer'||(!opts.delivery&&selectedSteerTarget)){
       showToast('Document notes require Queue (normal send).',true);return;
@@ -20381,16 +20395,6 @@ function sendPrompt(opts={}){
     return pins.submit((reader,text,files,valid,late)=>sendPins(reader,text,files,
       ()=>valid()&&readerReply?.version===replyVersion&&recipientVersion===promptRecipientRevision&&
         promptInput.value===text&&composerPins(text)===pins,late));
-  }
-  const hasCommentFiles=readerReply?.hasNoteAttachments===true;
-  if(hasCommentFiles){
-    const rawNames=mixed?localParties.map(party=>party.name).filter(Boolean):promptRecipients.names;
-    const rawWantsSteer=opts.delivery==='steer'||(!opts.delivery&&Boolean(selectedSteerTarget));
-    const rawTarget=rawNames.length===1?namedComposerTarget(rawNames[0]):captureComposerTarget();
-    const ownerRefusal=switching||synthetic||remoteParties.length||!localDocumentNotesOrigin()||activeRemoteTab()||rawWantsSteer||rawNames.length>1
-      ?'Comment attachments require their original local conversation terminal without model switch, steer, or other recipients. Draft kept.'
-      :readerReply.checkNoteAttachments(rawTarget,rawNames);
-    if(ownerRefusal){showToast(ownerRefusal,true);return;}
   }
   if(switching){
     if(entries.length){showToast('Files cannot go with a model switch. Send them after it.',true);return;}
@@ -21638,7 +21642,7 @@ const conversationView=(()=>{
       window.pinDeck=OrreryConversationReply.pinDeck?.({host:promptInput.closest('.promptbar'),identity:pinIdentity,windowOwner:pinWindow,
         session:activeSession,getTarget:name=>remoteTabs.get(name)?.replyTarget||namedComposerTarget(name),onError:text=>showToast(text,true),
         input:promptInput,attachments:promptFiles,refreshPrompt:()=>promptCard.refresh(),persistPrompt:saveDraft,
-        accepted:draft=>clearSentDraft(draft,{recordHistory:Boolean(draft.trim())})});
+        draftRevision:()=>promptDraftRevision,accepted:draft=>clearSentDraft(draft,{recordHistory:Boolean(draft.trim())})});
       window.pinDeck?.refresh();
       readerActivity=OrreryReaderActivity.mount({getPanes:()=>panes.values(),
         getProgram:pane=>currentAgents.find(agent=>agent.name===pane.session)?.program,

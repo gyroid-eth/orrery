@@ -218,6 +218,10 @@ def test_note_batch_retries_only_the_refused_agent(staged):
       };
       note('Use this');summary('Review both');promptRecipients.set(['ReviewFixture','SecondFixture'])""")
     assert js("!document.querySelector('.prompt-party-list').hidden")
+    js("modelSwitch.observe({switching:{SecondFixture:'switching'}});void sendPrompt({fromSendButton:true})")
+    wait("!pinDeck.pending&&toastEl.textContent.includes('SecondFixture')")
+    assert js("sentNotes.length===0&&pinDeck.reader.hasReference")
+    js("modelSwitch.observe({})")
     js.press()
     wait("sentNotes.length===2&&!promptBusy&&!pinDeck.pending")
     assert js("promptRecipients.names") == ['SecondFixture']
@@ -225,6 +229,62 @@ def test_note_batch_retries_only_the_refused_agent(staged):
     js.press()
     wait("sentNotes.length===3&&!pinDeck.reader.hasReference")
     assert js("sentNotes.map(n=>n[0])") == ['ReviewFixture', 'SecondFixture', 'SecondFixture']
+
+
+def test_note_batch_switch_after_first_acceptance(staged):
+    js, wait, _ = staged
+    js("""for(const [i,name] of ['FirstTarget','LastTarget'].entries()){
+          currentAgents.push({...currentAgents[0],name,mail_agent_id:34+i});
+          createPane(name,{paneId:'%'+(902+i),windowId:'@'+(902+i),width:80,height:20},{render:false});
+        }
+        window.sentNotes=[];
+        const resolve=resolveComposerTarget;
+        resolveComposerTarget=async(...args)=>{
+          if(args[0].name==='LastTarget'&&sentNotes.length===1&&!window.moved){
+            window.moved=true;setActive('%902');
+          }
+          return resolve(...args);
+        };
+        requestComposerInput=async target=>{sentNotes.push(target.session);return {status:'accepted'}};
+        note();summary('Keep this');promptRecipients.set(['FirstTarget','LastTarget'])""")
+    js.press()
+    wait("window.moved&&!promptBusy")
+    assert js("sentNotes") == ['FirstTarget']
+    js("setActive('%901');conversationView.open()")
+    wait("pinDeck.enabled()&&pinDeck.reader.hasReference")
+    assert js("promptRecipients.names") == ['LastTarget']
+    wait("""(()=>{const r=promptSendBtn.getBoundingClientRect();
+        return !promptSendBtn.disabled&&promptSendBtn.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()""")
+    js.press()
+    wait("!promptBusy&&!pinDeck.reader.hasReference")
+    assert js("sentNotes") == ['FirstTarget', 'LastTarget']
+
+
+@pytest.mark.parametrize('addressed,edited', [(True, False), (True, True), (False, False)])
+def test_pin_acceptance_after_switch_clears_only_sent_text(staged, addressed, edited):
+    js, wait, _ = staged
+    js("""currentAgents.push({...currentAgents[0],name:'SecondFixture',mail_agent_id:34});
+        createPane('SecondFixture',{paneId:'%902',windowId:'@902',width:80,height:20},{render:false});
+        requestComposerInput=async(target,request)=>{
+          window.delivery=[target.session,request.data];
+          return new Promise(resolve=>window.accept=()=>resolve({status:'accepted'}));
+        };
+        note('One note');summary('Sent text')""")
+    if addressed:
+        js("promptRecipients.set(['SecondFixture'])")
+    js.press()
+    wait("!!window.accept")
+    js("setActive('%902')")
+    if edited:
+        js("summary('New draft')")
+    js("accept()")
+    wait("!promptBusy&&!promptRecipients.names.length")
+    assert js("delivery[0]") == ('SecondFixture' if addressed else 'ReviewFixture')
+    assert js("delivery[1].includes('Sent text')")
+    js("setActive('%901');conversationView.open()")
+    wait("pinDeck.enabled()&&!pinDeck.reader.hasReference")
+    assert js("promptInput.value") == ('New draft' if edited else '')
+    assert js("promptRecipients.names") == []
 
 
 def test_fix_1_return_after_unknown(staged):

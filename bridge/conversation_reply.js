@@ -119,7 +119,7 @@
       tx.onabort=()=>reject(Error(conflict?'Draft changed in another window. Reload before editing.':'Draft not saved. Check device storage.'));
     }));
   }
-  function pinDeck({host,input,attachments,identity,windowOwner,session,getTarget,onError,refreshPrompt,persistPrompt,accepted}){
+  function pinDeck({host,input,attachments,identity,windowOwner,session,getTarget,onError,refreshPrompt,persistPrompt,draftRevision,accepted}){
     let key,record={revision:null},pending=false,collapsed=false,restoring=false,queue=Promise.resolve(),generation=0;
     let sending=false,windowAtOpen;
     function toggle(){
@@ -289,7 +289,8 @@
       if(pending||restoring||!key||key!==identity())return;
       const id=key,turn=generation;
       const current=()=>turn===generation&&identity()===id;
-      const draft=input.value,entries=attachments.entries;
+      const draft=input.value,entries=attachments.entries,revision=draftRevision();
+      const sameText=()=>input.value===draft&&revision===draftRevision();
       sending=pending=true;
       const attempt=snapshot(),sentRevision=attempt.revision,legacy=record.legacy;
       if(!await persist(attempt)){if(current()){sending=pending=false;paint();}return;}
@@ -312,7 +313,11 @@
             }else if(id.draft?.revision===sentRevision){id.draft=next;restored();}
           }
           if(!current()&&(status==='accepted'||status==='sent')){
-            if(typeof id==='string')storePins(id,sentRevision,legacy?{...legacy,revision:crypto.randomUUID(),notes:[]}:null).catch(error=>onError(error.message));
+            // The composer is shared. A different conversation may have its own new text or files.
+            if(sameText()){input.value='';persistPrompt();}
+            if(entries.length)attachments.drop(entries);
+            if(key===id&&record.revision===sentRevision&&!restoring)reader.clear();
+            else if(typeof id==='string')queue=queue.then(()=>storePins(id,sentRevision,legacy?{...legacy,revision:crypto.randomUUID(),notes:[]}:null)).catch(error=>onError(error.message));
             else if(id.draft?.revision===sentRevision)id.draft=null;
           }
           return;
@@ -320,7 +325,8 @@
         sending=false;
         if(status==='accepted'||status==='sent'){
           reader.clear();
-          accepted(draft);
+          if(sameText())accepted(draft);
+          else if(entries.length)attachments.drop(entries);
         }
         else if(status==='refused'){pending=false;save();}
         else paint();
