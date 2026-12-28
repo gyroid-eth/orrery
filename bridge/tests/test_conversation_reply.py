@@ -48,6 +48,7 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
     assert js('promptInput.value')==DOCUMENT_REPLY
     assert path in js("document.querySelector('.pin-number').title")
     assert js("document.querySelector('.pin-number').title").endswith(PASSAGE)
+    assert js("pinDeck.visible&&!!document.querySelector('.file-notes .pin-card')?.offsetHeight")
     js("saveDraft()")
     assert js('localStorage.getItem(PROMPT_DRAFT_KEY)')==DOCUMENT_REPLY
     if program=='codex':

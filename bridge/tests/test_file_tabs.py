@@ -131,7 +131,9 @@ def draw(js, wait, client, index):
     js(f"window.sheet=document.querySelectorAll('.file-sheet')[{index}];sheet.querySelector('.conversation-preview-add-image-note').click()")
     wait("!!sheet.querySelector('.conversation-ink:not([hidden])')")
     js("sheet.querySelector('[data-ink=bead]').click();sheet.querySelector('[data-ink=Pen]').click()")
-    wait("!!sheet.querySelector('.conversation-ink-layer.drawing')?.offsetWidth")
+    wait("""(()=>{const image=sheet.querySelector('.conversation-preview-image'),
+        r=sheet.querySelector('.conversation-ink-layer.drawing')?.getBoundingClientRect();
+        return image?.complete&&image.naturalWidth>0&&r?.width>1&&r.height>1})()""")
     x, y, w, h = js("""(()=>{const r=sheet.querySelector('.conversation-ink-layer.drawing').getBoundingClientRect();
         return [r.left,r.top,r.width,r.height]})()""")
     _drag(client, x+w*.42, y+h*.32, x+w*.65, y+h*.36)

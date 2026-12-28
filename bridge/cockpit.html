@@ -20257,12 +20257,14 @@ async function sendPeerPins(tab,reader,quote,summary,entries,valid){
   }
   finally{promptBusy=false;promptCard.refresh();}
 }
-function composerPins(draft){
+function composerPins(draft,forSubmit=false){
   const deck=window.pinDeck;
   if(globalThis.promptCovered?.()||!deck?.reader.hasReference||deck.collapsed||document.getElementById('voiceDock')?.hasAttribute('data-converse')||
-     readerReply?.hasReference&&!readerReply.hasComment||!deck.visible||
-     /^[\x2f!$>]/u.test(draft.trimStart())||
-     modelSwitch.holds(activeSession()))return null;
+     readerReply?.hasReference&&!readerReply.hasComment||/^[\x2f!$>]/u.test(draft.trimStart()))return null;
+  if(!deck.visible&&!(forSubmit&&(conversationView.openState(activeSession())||document.querySelector('.file-sheet'))))return null;
+  // Explicit recipients are checked individually by sendPins.
+  if(promptRecipients.names.length||promptRecipients.hasRemote())return deck;
+  if(modelSwitch.holds(activeSession()))return null;
   const target=captureComposerTarget();
   if(!activeRemoteTab()&&target&&(readerApproval?.question(target)||readerApproval?.asked?.()?.paneId===target.paneId||
      readerApproval?.waiting?.().has(target.session)))return null;
@@ -20332,7 +20334,10 @@ function sendPrompt(opts={}){
     promptUnconfirmed.hidden=false;
     showToast('Check the terminal, then dismiss the unconfirmed notice before sending these notes again.',true);return;
   }
-  const pins=globalThis.pinDeck&&composerPins(draft);
+  const pins=globalThis.pinDeck&&composerPins(draft,true);
+  if(pins&&!pins.visible){
+    showToast('Review your document notes before sending. Draft kept.',true);return;
+  }
   const bare=!draft.trim()&&!entries.length&&readerReply?.hasComment===true;
   const switching=!promptRecipients.names.length&&!promptRecipients.hasRemote()&&modelSwitch.holds(activeSession())&&(draft.trim()||bare||entries.length||documentNotes||modelSwitch.empty(activeSession()));
   const instant=opts.fromEnter&&!heldPrompt&&!entries.length&&!readerReply?.hasReference&&

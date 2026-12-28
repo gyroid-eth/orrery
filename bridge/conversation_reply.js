@@ -156,10 +156,15 @@
     function place(){
       if(card.hidden)return;
       const owner=reader.notes[0]?.agent||session();
-      const scroll=owner===session()&&(
+      let scroll=owner===session()&&(
         document.querySelector('.file-sheet .file-notes')||
         [...document.querySelectorAll('.conversation-scroll')].find(el=>el.dataset.pinOwner===owner));
       if(!scroll){card.remove();return;}
+      // A document can cover the thread without closing its Reader.
+      if(scroll.matches('.conversation-scroll')&&!scroll.checkVisibility({visibilityProperty:true})){
+        const panel=scroll.closest('.conversation-panel:not([hidden])');
+        if(panel?.querySelector('.conversation-preview:not([hidden])'))scroll=panel.querySelector(':scope > .file-notes');
+      }
       if(card.parentElement!==scroll){
         const follow=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
         scroll.append(card);

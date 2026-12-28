@@ -207,6 +207,26 @@ def staged(cockpit):
     return js,wait,client
 
 
+@pytest.mark.parametrize('state', ['question', 'approval'])
+def test_pin_to_selected_agent_while_owner_waits(staged, state):
+    js, wait, _ = staged
+    js("""currentAgents.push({...currentAgents[0],name:'SecondFixture',mail_agent_id:34});
+      createPane('SecondFixture',{paneId:'%902',windowId:'@902',width:80,height:20});
+      setActive('%901');window.sentNotes=[];
+      requestComposerInput=async(target,request)=>{
+        sentNotes.push([target.session,request.data]);return {status:'accepted'};
+      };
+      note('Use this');summary('Review elsewhere');promptRecipients.set(['SecondFixture'])""")
+    if state == 'question':
+        js("readerApproval={question:t=>t.session==='ReviewFixture',asked:()=>null,waiting:()=>new Set()}")
+    else:
+        js("readerApproval={question:()=>false,asked:()=>null,waiting:()=>new Set(['ReviewFixture'])}")
+    js.press()
+    wait("sentNotes.length===1&&!promptBusy")
+    assert js("sentNotes[0][0]==='SecondFixture'&&sentNotes[0][1].includes('Use this')&&sentNotes[0][1].includes('Review elsewhere')")
+    assert js("!pinDeck.reader.hasReference")
+
+
 def test_note_batch_retries_only_the_refused_agent(staged):
     js, wait, _ = staged
     js("""currentAgents.push({...currentAgents[0],name:'SecondFixture',mail_agent_id:34});
@@ -724,9 +744,13 @@ def test_one_composer(staged,mode):
     assert js("!promptInput.value&&!promptFiles.entries.length")
 
 
-def test_one_composer_command(staged):
+@pytest.mark.parametrize('hidden', [False, True])
+def test_one_composer_command(staged, hidden):
     js,wait,client=staged
     js("note();promptInput.value='/compact';promptInput.dispatchEvent(new Event('input',{bubbles:true}))")
+    if hidden:
+        js("document.querySelector('.pin-card').style.visibility='hidden'")
+        assert not js("pinDeck.visible")
     js.press()
     wait("packets.some(p=>p.type==='submit-prompt')")
     assert js("packets.find(p=>p.type==='submit-prompt').data")=="/compact"
