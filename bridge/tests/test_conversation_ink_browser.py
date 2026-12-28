@@ -419,10 +419,78 @@ def test_highlighter_on_dark(cockpit):
       const canvas=document.createElement('canvas');canvas.width=760;canvas.height=120
       const g=canvas.getContext('2d');g.fillStyle='#111';g.fillRect(0,0,760,120)
       const pen={type:1,w:24,color:'#ffc312',alpha:45,dark:true}
-      return (await OrreryInk.compose({items:[{line:[[20,60],[700,60]],pen}]},canvas)).data
+      const items=[{line:[[20,60],[700,60]],pen},{line:[[200,20],[200,100]],pen}]
+      return (await OrreryInk.compose({items},canvas)).data
     })()""")
     image = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
     assert image.getpixel((300, 60))[0] > 90
+    assert image.getpixel((200,60))==image.getpixel((300,60))
+    assert image.getpixel((9,49))==(17,17,17)  # outside the round cap
+
+
+def touch_page(cockpit):
+    js,wait,*_=cockpit
+    js(Path(__file__).resolve().parents[1].joinpath('conversation_ink.js').read_text())
+    js("""(()=>{
+      const host=document.createElement('div'),page=document.createElement('div')
+      host.style.cssText='position:fixed;inset:0;z-index:99999'
+      page.style.cssText='position:relative;width:760px;height:360px'
+      host.append(page);document.body.append(host)
+      let items=[]
+      window.counts={pan:0,zoom:0}
+      const api=OrreryInk.mount({host,scroller:{scrollBy(){counts.pan++}},signal:new AbortController().signal,
+        zoom(){counts.zoom++},ready:()=>true,draft:{find:()=>({ink:{items}}),write:(p,v)=>{items=v;return true}}})
+      api.bind(page,1,360);api.show(true);api.mode(true)
+      const layer=page.querySelector('.conversation-ink-layer'),wheel=host.querySelector('.ink-wheel')
+      layer.setPointerCapture=()=>{} // synthetic pointers have no native capture
+      window.emit=(id,type,x,width=10,onWheel=false)=>{
+        const el=onWheel?wheel.querySelector(onWheel==='Undo'?'[data-ink=Undo]':'[data-ink=bead]'):layer
+        el.dispatchEvent(new PointerEvent('pointer'+type,{bubbles:true,pointerId:id,
+          pointerType:id===9?'pen':'touch',isPrimary:true,width,clientX:x,clientY:140}))
+      }
+      window.check=()=>[items.length,counts.pan,counts.zoom,wheel.classList.contains('pw-shut')]
+    })()""")
+    wait("!!document.querySelector('.conversation-ink-layer.drawing')?.offsetWidth")
+    return js
+
+
+def test_palm_alone_does_not_pan_before_the_pen_lands(cockpit):
+    js=touch_page(cockpit)
+    js("emit(1,'down',60,48);emit(1,'move',90);emit(1,'move',110)")
+    assert js("check()")==[0,0,0,True]
+    js("emit(9,'down',140);emit(9,'move',190);emit(9,'up',205)")
+    js("new Promise(r=>setTimeout(r,360))")
+    js("emit(1,'move',180);emit(1,'up',180);emit(2,'down',20,46);emit(2,'move',50)")
+    assert js("check()")==[1,0,0,True]
+
+
+def test_undo_by_finger_immediately_after_pen_up(cockpit):
+    js=touch_page(cockpit)
+    js("""emit(9,'down',120);emit(9,'move',180);emit(9,'up',210)
+          emit(1,'down',300,48,true);emit(1,'up',300,48,true)
+          emit(2,'down',300,48,'Undo');emit(2,'up',300,48,'Undo')""")
+    assert js("check()")==[0,0,0,False]
+
+
+def test_pen_suppresses_palms_during_and_after_ink(cockpit):
+    js=touch_page(cockpit)
+    # A broad finger can write. Two big thumbs can still move and zoom.
+    js("""emit(1,'down',30,36);emit(1,'move',60,36);emit(1,'up',80,36)
+          emit(2,'down',50,48);emit(3,'down',120,48);emit(3,'move',160,48)
+          emit(2,'up',50);emit(3,'up',160)""")
+    assert js("check()")==[1,1,1,True]
+    js("""emit(9,'move',120);emit(1,'down',30,32);emit(1,'move',60);emit(1,'up',80,32)""")
+    assert js("check()")==[1,1,1,True]
+    js("new Promise(r=>setTimeout(r,360))")
+    js("""emit(2,'down',50);emit(2,'move',90);emit(9,'down',120);emit(9,'move',180)
+          emit(3,'down',160);emit(2,'move',140);emit(3,'move',180)
+          emit(4,'down',250,10,true);emit(4,'up',250,10,true)
+          emit(9,'up',210);emit(2,'up',150);emit(3,'up',200)
+          emit(5,'down',40);emit(5,'move',60);emit(5,'up',60)""")
+    assert js("check()")==[2,1,1,True]
+    js("new Promise(r=>setTimeout(r,360))")
+    js("emit(6,'down',100,28);emit(6,'move',110);emit(7,'down',180,28);emit(7,'move',200)")
+    assert js("check()")==[2,3,2,True]
 
 
 # Points on everything the wheel shows right now, as [what, x, y], that a press would pass through.
@@ -512,7 +580,8 @@ def test_ink_order_matches_the_sent_picture(cockpit, page):
       const pen=(type,color,alpha)=>({type,w:30,color,alpha,...(type===1&&""" + json.dumps(dark) + """?{dark:true}:{})});
       const across=(y,p)=>({line:[[40,y],[720,y]],pen:p,note:''}),down=(x,p)=>({line:[[x,20],[x,280]],pen:p,note:''});
       const items=[across(90,pen(0,'#1669db',100)),down(160,pen(1,'#ffc312',45)),down(300,pen(1,'#ff66aa',60)),
-        across(200,pen(2,'#d42d43',70)),down(440,pen(1,'#ffc312',45)),across(200,pen(1,'#66ccff',50))];
+        across(200,pen(2,'#d42d43',70)),down(440,pen(1,'#ffc312',45)),across(200,pen(1,'#66ccff',50)),
+        across(250,pen(1,'#ffc312',45))];
       const host=document.createElement('div');host.id='order';host.style.cssText='position:fixed;left:0;top:0;width:760px;height:300px;z-index:99999;background:#333';
       const node=document.createElement('div');node.style.cssText='position:relative;width:760px;height:300px';node.append(canvas);host.append(node);document.body.append(host);
       const life=new AbortController(),api=OrreryInk.mount({host,scroller:host,signal:life.signal,draft:{find:()=>({ink:{items}})},ready:()=>true});
@@ -523,6 +592,7 @@ def test_ink_order_matches_the_sent_picture(cockpit, page):
     sent = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
     shot = client.call('Page.captureScreenshot', clip=dict(x=0, y=0, width=760, height=300, scale=1))['data']
     shown = Image.open(io.BytesIO(base64.b64decode(shot))).convert('RGB').resize((760, 300))
+    assert sent.getpixel((440,250))==sent.getpixel((600,250))
     for spot in [(x, y) for x in (100, 160, 300, 440, 600) for y in (50, 90, 200, 250)]:
         a, b = shown.getpixel(spot), sent.getpixel(spot)
         assert max(abs(p - q) for p, q in zip(a, b)) <= 5, (page, spot, a, b)
@@ -659,13 +729,13 @@ class Dials:
     def at(self, angle, r=57):
         return self.home[0] + r * math.sin(math.radians(angle)), self.home[1] - r * math.cos(math.radians(angle))
 
-    def touch(self, *points, ms=120):
+    def touch(self, *points, ms=120, radius=14):
         """The events carry the length of the press, so a slow machine does not turn a tap into a rest."""
         self.js('dialLog.length=0')
         start = self.clock = max(time.time(), self.clock + .05)
         for k, (x, y) in enumerate(points):  # a finger is wide: Chrome looks for a button around it
             self.client.call('Input.dispatchTouchEvent', type='touchMove' if k else 'touchStart',
-                             touchPoints=[dict(x=x, y=y, radiusX=14, radiusY=14)], timestamp=start + ms / 1000 * k / len(points))
+                             touchPoints=[dict(x=x, y=y, radiusX=radius, radiusY=radius)], timestamp=start + ms / 1000 * k / len(points))
         self.clock = start + ms / 1000
         self.client.call('Input.dispatchTouchEvent', type='touchEnd', touchPoints=[], timestamp=self.clock)
         self.wait("!document.querySelector('.pw-held')")
@@ -695,7 +765,7 @@ def test_dials_follow_the_finger(pdf_edit, tool, dial):
         assert abs(d.value(dial) - start) >= least, turn
     # A tap on the arc goes there, also next to a tool.
     for a, share in ((120, .21), (90, .5), (60, .79)):
-        d.touch(d.at(side * a))
+        d.touch(d.at(side * a),radius=22)
         expected = 1 + 29 * share ** 1.25 if dial == 'width' else 10 + (d.top - 10) * share
         assert abs(d.value(dial) - expected) <= (1 if dial == 'width' else 5), (a, d.value(dial))
     assert d.held() == tool and d.middle() == d.home and d.js(OPEN)

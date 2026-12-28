@@ -357,7 +357,7 @@ function placeCrops(box,tiles){
       '<div class="conversation-events"></div><div class="conversation-pending" role="status" aria-live="polite"></div>'+
       '<div class="conversation-activity" hidden><span class="conversation-activity-mark" aria-hidden="true"></span><span class="conversation-activity-copy"><span class="conversation-activity-label" role="status" aria-live="polite"></span></span><span class="conversation-activity-time" aria-hidden="true"></span></div><div class="conversation-empty"></div></div>'+
       '<div class="conversation-bottom" hidden><button class="oc-btn oc-btn--standard oc-btn--m conversation-latest" type="button" title="Latest" aria-label="Latest">'+(root.OrreryIcons?.markup('latest')||latestIcon)+'</button></div></div>'+
-      '<aside class="conversation-preview" aria-label="Selected file preview" hidden></aside></div>';
+      '<aside class="conversation-preview" aria-label="Selected file preview" hidden></aside></div><div class="file-notes"></div>';
     screen.appendChild(panel);
     const notices=document.createElement('span');notices.className='conversation-notices';notices.hidden=true;
     notices.innerHTML='<span class="conversation-toolbar" hidden><span class="conversation-status" role="status"></span>'+
@@ -1540,9 +1540,14 @@ function placeCrops(box,tiles){
           fingerprint(current)===contextKey&&agent;
       },
     });
+    let beforePreview;
     const preview=root.OrreryConversationPreview?.mount({host:el('.conversation-preview'),source,
       onFilePin:filePin?.preview,
       onBeforeOpen:()=>{
+        if(!beforePreview){
+          remember(true);
+          beforePreview={fullWidth,contextKey,position:lastPosition,scrollAt:lastUserScrollAt};
+        }
         const mail=mailOwner(boundContext),pane=root.pinDeck?.windowOwner?.();
         const record=mode==='snapshot'?'snapshot':last.bindingId;
         documentOwner=pane?.draft&&pane.owner||{name:agent,mail,key:mail||contextKey,pane,created:boundContext.created,record};
@@ -1552,7 +1557,17 @@ function placeCrops(box,tiles){
         }
         layoutChanged();
       },
-      onClose:()=>{filePin?.cancel();documentOwner=null;layoutChanged();},onActivate:()=>expand(true),mutate:changeTail,
+      onClose:visual=>{
+        filePin?.cancel();documentOwner=null;
+        const prior=beforePreview;beforePreview=null;
+        if(visual&&opened&&prior&&prior.contextKey===contextKey){
+          if(!prior.fullWidth)expand(false);
+          if(prior.scrollAt===lastUserScrollAt){
+            lastPosition=prior.position;restoreReading(true);
+          }
+        }
+        layoutChanged();
+      },onActivate:()=>{expand(true);root.pinDeck?.place();},mutate:changeTail,
       capturePdfEditOwner,openPdfUrl:openExternalUrl,conversationKey:()=>contextKey,
       captureMailOwner(){
         const owner=documentOwner;
@@ -1988,6 +2003,7 @@ function placeCrops(box,tiles){
     }
     function layoutChanged(){
       if(!opened||!presented)return;
+      root.pinDeck?.place();
       root.OrreryConversationMail?.layout?.(panel);
       if(layoutPending&&!restoring)preservePendingScroll();
       pinFollowingTail();
@@ -2014,7 +2030,10 @@ function placeCrops(box,tiles){
         saveTables();tableMutating=true;layoutPending=true;
         screen.classList.remove('conversation-open','conversation-full','conversation-reading','conversation-enabled','conversation-just-submitted');
         screen.style.removeProperty('--conversation-viewport-height');screen.style.removeProperty('--conversation-viewport-top');
-        if(!visible&&presented&&suspend){quotes.releaseVoice();stop(true);}
+        if(!visible&&presented&&suspend){
+          if(root.fileTabs?.active&&preview?.selected)preview.close();
+          quotes.releaseVoice();stop(true);
+        }
         screen=target;presented=visible;
         if(panel.parentElement!==target)target.appendChild(panel);
       }
@@ -2089,6 +2108,20 @@ function placeCrops(box,tiles){
         button.title=ref.label+'\n'+ref.quote+(available?'':'\n\n'+missingReference);
         button.setAttribute('aria-label',available?'Jump to '+ref.label:ref.label+'. '+missingReference);
       }
+    }
+    async function previewSticker(session,ref,data){
+      const current=getContext()||{};
+      if(!preview||!opened||!presented||record||carried||current.isRemote||current.switching||
+         agent!==session||current.name!==session||fingerprint(current)!==contextKey)return false;
+      if(ref.id){
+        for(const event of [...events.values()].reverse()){
+          const chip=event.references?.find(item=>item.id===ref.id);
+          if(chip){await preview.open(chip,{record:event});return true;}
+        }
+        return false;
+      }
+      await preview.open({...ref,localSticker:true},{saved:{data}});
+      return true;
     }
     async function revealSticker({session,eventID,eventTime}){
       const token=generation;
@@ -3034,7 +3067,7 @@ function placeCrops(box,tiles){
     if(bindToggle)listen(toggle,'click',()=>{
       if(opened){onActivate();close();}else open();
     });
-    listen(expandButton,'click',event=>{event.stopPropagation();onActivate();if(fullWidth)preview?.close();expand(!fullWidth);});
+    listen(expandButton,'click',event=>{event.stopPropagation();onActivate();const next=!fullWidth;if(!next)preview?.close();expand(next);});
     for(const type of ['pointerdown','mousedown'])listen(expandButton,type,event=>event.stopPropagation());
     listen(expandButton,'keydown',event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();close();}});
     listen(expandButton,'focus',()=>onActivate());
@@ -3226,10 +3259,12 @@ function placeCrops(box,tiles){
     listen(document,'visibilitychange',()=>{if(document.hidden){resetReplyMotion();quotes.releaseVoice();}preview?.setVisible(opened&&presented&&!document.hidden,{covered:opened&&presented});paintActivity();paintLiveText();if(document.hidden){clearTimeout(timer);timer=0;if(holding)controller?.abort();}else if(opened){if(events.size)plan();else load('initial');}});
     preference();paintControls();
     return Object.freeze({open,close,relocate,canPin,find(){if(opened&&presented)(record?.view.find||finder?.show)?.();},follow:asked=>finder?.follow(asked),findBox:finder?.box,revealSticker,reconcile:context,get opened(){return opened;},get panel(){return panel;},refresh:()=>load(events.size?'newer':'initial'),
+      previewSticker,
+      stickerRefs:()=>[...events.values()].reverse().flatMap(event=>event.references?.map(ref=>ref.id)||[]),
       saveReading:()=>storeReading(events.size?readingPosition():pendingPosition||storedReading()),
       dispose(){closeRecord();finder?.dispose();stopPathLinks?.();ops.planners.delete(plan);cancelAnimationFrame(tableFrame);layoutObserver.disconnect();submissionObserver.disconnect();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);close({focus:false});preview?.dispose();motion?.dispose();clearSubmissions();stop();listeners.forEach(remove=>remove());panel.remove();notices.remove();noticeMenu.remove();expandButton.remove();screen.classList.remove('conversation-enabled','conversation-full');}});
   }
-  function mountWorkspace({getContext,getSlots,getOwner=name=>getContext(name)?.terminalPaneId,activate,defaultView=()=> 'terminal',initialOpen=()=>undefined,...options}){
+  function mountWorkspace({getContext,getSlots,filesOnly=()=>false,getOwner=name=>getContext(name)?.terminalPaneId,activate,defaultView=()=> 'terminal',initialOpen=()=>undefined,...options}){
     const screen=document.querySelector('.screen'),toggle=document.getElementById('conversationToggle');
     // Keep one reader per live pane. A split cell is only a display destination.
     // Detached readers retain bounded DOM/cursors; inactive readers do not poll.
@@ -3272,7 +3307,7 @@ function placeCrops(box,tiles){
           }
         }
         const targets=new Map(layout.map(slot=>[slot.name,slot]));
-        if(active&&!layout.length&&views.has(selected))targets.set(selected,{host:screen});
+        if(active&&!layout.length&&!filesOnly()&&views.has(selected))targets.set(selected,{host:screen});
         // Remove old host decorations before any reader enters the shared screen.
         // A visible-to-visible move must not abort its in-flight read/preview.
         for(const [name,entry] of views){
@@ -3318,6 +3353,8 @@ function placeCrops(box,tiles){
     window.addEventListener('storage',event=>{if(event.key===KEY)sync();});window.addEventListener('resize',sync);
     sync();
     return Object.freeze({open:()=>{sync();current()?.open();},find(){sync();const view=current();view?.open();view?.find();},revealSticker:target=>current()?.revealSticker(target),
+      previewSticker:(...args)=>current()?.previewSticker(...args),
+      stickerRefs:name=>views.get(name)?.view.stickerRefs()||[],
       close:()=>current()?.close(),refresh:()=>current()?.refresh(),
       canPin:name=>views.get(name)?.view.canPin()!==false,
       follow:(name,asked)=>{

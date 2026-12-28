@@ -30,7 +30,7 @@ def test_desktop_close_uses_the_active_view_and_keeps_other_panes():
     const assert = require('node:assert/strict');
     let splitVisible = false, focusedSplitSession = null, activeRemoteSession = null, activeId = '%1';
     let splitSessions = [];
-    const document = {activeElement:null};
+    const window = {}, splitFiles = [], document = {activeElement:null};
     const groups = ['A', 'B'].map(name => [name, {}]);
     const sessionGroups = new Map(groups), panes = new Map([
       ['%1', {session:'A'}], ['%2', {session:'A'}], ['%3', {session:'B'}],
@@ -172,7 +172,7 @@ def test_close_all_detaches_each_session_once_without_redocking_or_restarting():
     ))
     script = """
     const assert = require('node:assert/strict');
-    const effects=[];
+    const window={},effects=[];
     const sessionGroups=new Map([['A',{}],['B',{}],['peer::A',{}]]);
     const attachedSessions=new Set(['A']), requestedSessions=new Set(['B']);
     const panes=new Map([['%1',{session:'A'}],['%2',{session:'A'}]]);

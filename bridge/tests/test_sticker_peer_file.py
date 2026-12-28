@@ -137,7 +137,7 @@ def test_a_peer_stickers_pdf_and_video(cockpit):  # noqa: F811
         kind, mime, label = json.dumps(kind), json.dumps(mime), json.dumps(label)
         assert ask('row.file.label=%s;file=()=>preview(%s,%s,%s);media=()=>byte(%s,16*1024*1024)'
                    % (label, kind, mime, label, mime)) == {'status': 'opened'}
-        assert js("shown(%s).getAttribute('src')" % json.dumps(element)) == url
+        assert js("shown(%s).getAttribute('src')" % json.dumps(element)) == url + ('#t=0.001' if element == 'video' else '')
         assert js("shown('.conversation-preview-title').textContent") == json.loads(label)
         # The sticker asks for one byte. The rest is read only by the viewer.
         assert js('reads.slice(2)') == [[url, 'GET', 'bytes=0-0']]
@@ -254,12 +254,113 @@ def test_the_windows_card_names_the_file_and_says_why(cockpit):  # noqa: F811
     assert js("!document.querySelector('[data-id=near] .sticker-attachment-btn')") and js('asked.length') == count
 
 
+def test_sticker_matches_only_loaded_shown_paths(tmp_path):
+    from conversation_preview import ReferenceStore
+    from test_conversation_show_files_pdf import chips, codex
+    store = ReferenceStore()
+    for name in ('deck.pptx', 'part.obj', 'page.html'):
+        path = tmp_path.resolve() / name
+        path.write_bytes(b'fixture')
+        ref, = chips(codex(path.parent, path), store)
+        ids = [ref['id']]
+        assert store.shown_ref(str(path.parent) + '//' + name, ids) == ref['id']
+        assert store.shown_ref(str(path.parent / 'other' / name), ids) is None
+        assert store.shown_ref(str(path), []) is None
+
+
+def test_sticker_opens_loaded_chips(cockpit):  # noqa: F811
+    js, wait = open_agents_fixture(cockpit, {'Example': 'codex'})
+    js("""applyHostPlatform({host:'mac'});
+      openFixtureAgent('Example');finishAgentAttach('Example',1);
+      window.pressed=[];
+      const chip=(id,label)=>({id:id.repeat(32),label,kind:'file',...(label.endsWith('.html')?{format:'html'}:{})});
+      const files=[chip('a','deck.pptx'),chip('b','part.obj'),chip('c','page.html'),chip('d','deck.pptx')];
+      const proto=OrreryConversationSource.Source.prototype;
+      proto.read=async()=>({mode:'cursor',after:'end',events:files.map((ref,i)=>({
+        id:String(i+1),kind:'text',role:'assistant',text:'Shown',references:[ref]}))});
+      proto.pathRequest=async(url,body)=>{
+        if(url.endsWith('/html-document')){
+          pressed.push(body.ref);return {ok:true,text:'<p>Example</p>',document_path:'/work/page.html',editable:[]};
+        }
+        if(!body.refs)throw Error('unsupported');
+        return {ref:body.refs.find(id=>files.some(f=>f.id===id&&body.path==='/work/'+f.label))};
+      };
+      proto.reference=async(id,{mesh})=>{
+        if(mesh)return new TextEncoder().encode('v 0 0 0\\nv 1 0 0\\nv 0 1 0\\nf 1 2 3').buffer;
+        pressed.push(id);
+        return id.startsWith('b')?{kind:'mesh',format:'obj',mesh_version:'f'.repeat(64),document_path:'/work/part.obj'}:
+          {kind:'pdf',label:'deck.pptx',mime:'application/pdf',media:'m'.repeat(32)};
+      };
+      proto.documentMedia=async({media})=>({url:'/telemetry/conversation/markdown-media?media='+media,mime:'application/pdf'});
+      window.openFile=path=>localStickerFile({file:path,session:'Example',open:'preview'});
+      conversationView.open();""")
+    wait("document.querySelectorAll('.conversation-files .conversation-file').length===4")
+    assert js("openFile('/other/deck.pptx')")['status'] == 'failed'
+    assert js("openFile('/work/missing.pptx')")['status'] == 'failed'
+    assert js('pressed') == []
+    assert js("openFile('/work/deck.pptx')") == {'status': 'opened'}
+    assert js('pressed.at(-1)') == 'd' * 32
+    wait("!!document.querySelector('.conversation-preview-add-pdf-note')")
+    assert js("openFile('/work/page.html')") == {'status': 'opened'}
+    assert js('pressed.at(-1)') == 'c' * 32
+    wait("""document.querySelector('iframe[title="HTML preview"]')?.contentDocument
+         ?.querySelector('iframe')?.getAttribute('sandbox')==='allow-scripts'""")
+    assert js("openFile('/work/part.obj')") == {'status': 'opened'}
+    assert js('pressed.at(-1)') == 'b' * 32
+    wait("!!document.querySelector('.conversation-preview-content canvas')")
+
+
+def test_local_sticker_preview(cockpit):  # noqa: F811
+    js, wait = open_agents_fixture(cockpit, {'Example': 'codex', 'Other': 'claude'})
+    js("""window.requests=[];window.raised=[];
+      window.__TAURI__={window:{getCurrentWindow:()=>({unminimize(){raised.push(1)},show(){raised.push(2)},setFocus(){raised.push(3)}})}};
+      const real=window.fetch;
+      window.fetch=async(url,options)=>{
+        if(String(url)!=='/telemetry/conversation/mail-path')return real(url,options);
+        requests.push(JSON.parse(options.body));return Response.json(window.result);
+      };
+      window.press=file=>localStickerFile({file,open:'preview'});
+      window.result={ok:true,kind:'text',label:'plan.md',text:'# Plan'};""")
+    assert js("press('/work/plan.md')") == {'status': 'opened'}
+    assert js('requests') == [{'path': '/work/plan.md'}]
+    assert js('raised') == [1, 2, 3]
+    wait("document.querySelector('.mail-file-panel h1')?.textContent==='Plan'")
+    assert js("!!document.querySelector('.mail-file-panel .conversation-reveal')")
+    js("""applyHostPlatform({host:'mac'});
+      openFixtureAgent('Example');finishAgentAttach('Example',1);
+      openFixtureAgent('Other');finishAgentAttach('Other',2);
+      window.local=file=>localStickerFile({file,open:'preview',session:'Example'});
+      window.reader=q=>document.querySelector('.conversation-panel:not(.mail-file-panel):not([hidden]) '+q);
+      window.result={ok:true,kind:'image',mime:'image/png',width:1,height:1,image_version:'a'.repeat(64),data:%s};""" % json.dumps(PNG))
+    assert js('activeSession()') == 'Other'
+    assert js("local('/work/chart.png')") == {'status': 'opened'}
+    assert js('activeSession()') == 'Example'
+    wait("reader('.conversation-preview-image')?.naturalWidth===1")
+    assert js("!!reader('.conversation-preview-add-image-note')")
+    js("""OrreryConversationSource.Source.prototype.documentMedia=async ({media})=>({
+      url:'/telemetry/conversation/markdown-media?media='+media,mime:result.mime});""")
+    for file, kind, mime, selector in [('plan.pdf', 'pdf', 'application/pdf', 'iframe'),
+                                       ('clip.mp4', 'video', 'video/mp4', 'video')]:
+        assert js("result={ok:true,kind:'%s',mime:'%s',media:'a'.repeat(32)};local('/work/%s')"
+                  % (kind, mime, file)) == {'status': 'opened'}
+        assert js("!!reader('.conversation-preview %s')" % selector)
+        if kind == 'pdf':
+            assert js("!!reader('.conversation-preview-add-pdf-note')")
+    assert js("result={ok:true,kind:'text',label:'plan.md',text:'# Other'};"
+              "localStickerFile({session:'Example',senderId:'99',file:'/work/plan.md',open:'preview'})") == {'status': 'opened'}
+    wait("document.querySelector('.mail-file-panel h1')?.textContent==='Other'")
+    for file, error in [('plan.docx', 'preview_type_denied'), ('plan.xyz', 'preview_type_denied'),
+                        ('gone.md', 'preview_not_found')]:
+        assert js("result={ok:false,error:'%s'};press('/work/%s')" % (error, file))['status'] == 'failed'
+
+
 def test_a_windows_card_shows_its_file_and_opens_its_note(cockpit):  # noqa: F811
     js, wait = open_agents_fixture(cockpit, {'Example': 'codex'})
     root = Path(__file__).resolve().parents[2] / 'app/sticker-win'
     js("""window.posts=[];window.inVault=true;window.revealed=200;window.opened=true;
       const real=window.fetch;
       window.fetch=async(url,options)=>{
+        if(String(url)==='/telemetry/conversation/mail-path')return Response.json({ok:false,error:'preview_type_denied'});
         if(String(url)!=='/telemetry/reveal-path')return real(url,options);
         posts.push(JSON.parse(options.body));return Response.json({ok:revealed===200},{status:revealed});};
       window.OrreryVaultNotes={sticker:async(path,open)=>{posts.push([path,open]);return open?opened?'opened':'failed':inVault?'here':'none';}};

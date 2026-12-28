@@ -30,7 +30,11 @@
     let markdownEdit=false,openMarkdown=null;
     const noteHistory=[],documentView=root.OrreryConversationDocument;
     const create=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text!==undefined)el.textContent=text;return el;};
-    const fileLabel=(tag,cls,text)=>{const el=create(tag,cls,text);el.dataset.demoPath='';return el;};
+    function setLabel(el,text){
+      el.textContent=text;
+      if(el.classList.contains('conversation-preview-title')&&!root.OrreryDemo?.on)el.title=text;
+    }
+    const fileLabel=(tag,cls,text)=>{const el=create(tag,cls);el.dataset.demoPath='';setLabel(el,text);return el;};
     const button=(cls,text,action)=>{const el=create('button','cockpit-control conversation-action '+cls,text);el.type='button';el.addEventListener('click',action);return el;};
     // Heading buttons are icons only; the name lives in aria-label and title.
     const ICONS={
@@ -43,7 +47,7 @@
       fit:'<path d="M6 2.5V6H2.5"/><path d="M10 2.5V6h3.5"/><path d="M13.5 10H10v3.5"/><path d="M2.5 10H6v3.5"/>',
       actual:'<path d="m2.5 6.8 1.7-1.3v5.5"/><path d="M8 7.2v.01"/><path d="M8 10.2v.01"/><path d="m11.3 6.8 1.7-1.3v5.5"/>',
       edit:'<path d="m3 11-1 3 3-1 8.5-8.5-2-2z"/><path d="m10 4 2 2"/>',
-      reader:'<path d="M8 4v10M2 3h3a3 3 0 0 1 3 2 3 3 0 0 1 3-2h3v9h-3a3 3 0 0 0-3 2 3 3 0 0 0-3-2H2z"/>',
+
       speechPlay:'<path d="M4.5 3v10l8.5-5z" fill="currentColor"/>',
       speechPause:'<path d="M5 3v10M11 3v10"/>',
       speechMore:'<path d="M2 8h.2m5.7 0h.2m5.7 0h.2" stroke-width="2.4"/>',
@@ -62,12 +66,12 @@
     // The preview's heading buttons are the shared instrument keys. Icons
     // come from the bundle; fit/actual are local lightbox glyphs that have no
     // bundle twin.
-    const ICON_NAMES={browser:'browser',network:'network',expand:'expand',reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close',pin:'pin',edit:'edit',reader:'reader'};
+    const ICON_NAMES={browser:'browser',network:'network',expand:'expand',reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close',pin:'pin',edit:'edit'};
     const iconButton=(cls,icon,name,action)=>{
       const el=create('button','oc-btn oc-btn--standard oc-btn--m conversation-preview-icon '+cls,'');
       el.type='button';el.addEventListener('click',action);
       const bundled=ICON_NAMES[icon]&&root.OrreryIcons?.markup(ICON_NAMES[icon]);
-      if(bundled)el.innerHTML=bundled;else el.appendChild(svgIcon(icon));
+      if(bundled)el.innerHTML=bundled;else if(icon)el.appendChild(svgIcon(icon));
       el.setAttribute('aria-label',name);el.title=name;return el;
     };
     const panel=host.closest('.conversation-panel'),scroll=panel.querySelector('.conversation-scroll');
@@ -391,7 +395,7 @@
       generation++;notePlace=null;closePdfFullscreen();closePdfSpeech();request?.abort();request=null;
       openPdf?.stop();openPdf=null;openMarkdown?.stop();openMarkdown=null;
       pdfRegionPicker?.dispose();pdfRegionPicker=null;imageRegionPicker?.dispose();imageRegionPicker=null;releasePdfPages?.();releasePdfPages=null;
-      host.classList.remove('conversation-preview-pdf');host.removeAttribute('data-pdf-pages');host.removeAttribute('data-markdown-edit');host.removeAttribute('data-image-edit');
+      host.classList.remove('conversation-preview-pdf');host.removeAttribute('data-pdf-pages');host.removeAttribute('data-markdown-edit');host.removeAttribute('data-image-edit');host.removeAttribute('data-visual-preview');
       linkRequest?.abort();linkRequest=null;quoteFile(null);
       if(nativePreview){
         nativePreview.removeAttribute('src');
@@ -564,10 +568,11 @@
       }
     }
     function close(){
+      const visual=host.matches('[data-visual-preview],[data-markdown-edit]:not(.conversation-preview-document)');
       noteHistory.length=0;
       closeLightbox(false);current=null;cancel();selected=null;markSelected();host.hidden=true;host.replaceChildren();
       host.classList.remove('conversation-preview-document');
-      host.parentElement.classList.remove('conversation-has-preview');onClose();
+      host.parentElement.classList.remove('conversation-has-preview');onClose(visual);
     }
     function closeAfterReply(){
       if(!host.matches('.conversation-preview-pdf,[data-markdown-edit],[data-image-edit]')&&!host.querySelector('.workbook'))close();
@@ -601,6 +606,9 @@
       close();(returnFocus?.()||scroll)?.focus({preventScroll:true});
     }
     function recordedFixedPdf(ref,data,mediaToken,media){
+      if((ref.localSticker||ref.mailPath)&&ref.path&&fixedRecordedPdfMedia(mediaToken,media)){
+        return Object.freeze({note:{media:mediaToken},label:ref.label,path:ref.path,url:media.url,page:1,location:data.location??null});
+      }
       if(ref.note||ref.media||ref.path||typeof ref.id!=='string'||!/^[A-Za-z0-9_-]{32}$/u.test(ref.id)||
          !(fixedRecordedPdfMedia(mediaToken,media)||isRemoteContext()&&source.peerPdf?.()&&
            /^[a-f0-9]{32}$/.test(mediaToken)&&media?.mime==='application/pdf')||typeof data.label!=='string'||
@@ -846,13 +854,14 @@
         return media?{media}:{document,target,...(wiki===undefined?{}:{wiki})};
       };
       let session=null,chain=Promise.resolve();
-      const play=actions&&iconButton('conversation-preview-pdf-speech','reader','Read aloud',()=>{
+      const play=actions&&iconButton('conversation-preview-pdf-speech',null,'Read aloud',()=>{
         if(session&&!session.player.state().ended)close();
         else if(session&&!session.button)void resume(true);
         else openBar(markdown?voice.textViewer(markdown()):null);
       });
       function pressed(value){
         if(!play||play.getAttribute('aria-pressed')===String(value))return;
+        play.innerHTML=voice.speechIcon(value);
         play.setAttribute('aria-pressed',String(value));play.title=value?'Stop reading':'Read aloud';
         play.setAttribute('aria-label',play.title);play.dataset.tip=play.title;
       }
@@ -1345,18 +1354,21 @@
           const shown=findShownPdf(data.location);
           if(!shown&&click&&ref.origin.kind==='mail'&&/\.pdf$/i.test(ref.path)){
             const checked=await source.mailPathPreview(ref.path,{signal:openingRequest.signal});
-            if(isOpening())return open(ref,{saved:{data:checked}});
+            if(isOpening())return open({...ref,mailPath:true},{saved:{data:checked}});
             return;
           }
           if(!shown)throw new Error('Ask the agent to share this file with show_files, then open it from the conversation.');
           return open(shown.ref,{record:shown.record});
         }
         if(ref.note){
-          if(data.label)title.textContent=data.label;
+          if(data.label)setLabel(title,data.label);
           isMarkdown=data.kind==='text'&&Boolean(data.document);
           host.classList.toggle('conversation-preview-document',isMarkdown);
         }
         host.classList.toggle('conversation-preview-pdf',data.kind==='pdf');
+        // Choose the columns when opening the file, independently of the pencil.
+        host.toggleAttribute('data-visual-preview',!!onDocumentReference&&(
+          data.kind==='video'||data.kind==='mesh'||data.kind==='image'&&!data.animated));
         body.toggleAttribute('data-scoped-document',isMarkdown);
         body.replaceChildren();
         const fits=text=>typeof text==='string'&&text.length<=MAX_TEXT*2&&(text.length<=MAX_TEXT||[...text].length<=MAX_TEXT);

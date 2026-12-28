@@ -54,6 +54,15 @@ def select(js, words):
       getSelection().removeAllRanges();getSelection().addRange(range)})();""" % json.dumps(words) + RELEASE)
 
 
+def test_markdown_opens_across_the_whole_reader(note):
+    js, _, client = note
+    for width in (1440, 600):
+        client.call('Emulation.setDeviceMetricsOverride', width=width, height=900, deviceScaleFactor=1, mobile=False)
+        assert js(f"{HOST}.offsetWidth === {HOST}.parentElement.clientWidth")
+        assert js(f"{HOST}.offsetHeight === {HOST}.parentElement.clientHeight")
+        assert js(f"getComputedStyle({THREAD}).visibility === 'hidden'")
+
+
 @pytest.mark.parametrize('left', [False, True], ids=['right', 'left'])
 def test_edit_puts_the_file_beside_the_conversation_and_back(note, left):
     js, wait, client = note

@@ -79,6 +79,21 @@ fn request(bytes: &[u8]) -> Option<(String, Value)> {
         }
         return Some((format!("sticker-ack-{nonce}"), v));
     }
+    // Only the bundled editor can send the local file bound to its card.
+    if let Some(file) = v.get("file") {
+        let path = file.as_str()?;
+        if let Some(session) = v.get("session") {
+            let dest = serde_json::json!({"session":session});
+            super::sticker_link::destination(&serde_json::to_vec(&dest).ok()?)?;
+        }
+        if let Some(id) = v.get("senderId") {
+            id.as_str()?.parse::<i64>().ok()?;
+        }
+        return (v.as_object()?.keys().all(|k| matches!(k.as_str(), "file" | "open" | "session" | "senderId"))
+            && v["open"] == "preview"
+            && path.starts_with('/') && super::sticker_model::valid_file_path(path))
+            .then(|| (format!("sticker-ack-{nonce}"), v));
+    }
     // Asks for the file of a sticker from another computer, or opens it in the cockpit.
     if let Some(raw) = v.get("attachment") {
         v["open"].as_bool()?;
@@ -375,6 +390,13 @@ mod tests {
         assert!(valid(&peer));
         peer["files"] = serde_json::json!(vec![file; 6]);
         assert!(!valid(&peer));
+        let mut local = serde_json::json!({"nonce":data["nonce"],"file":"/work/chart.png","open":"preview"});
+        assert!(valid(&local));
+        local["session"] = "Example".into();
+        local["senderId"] = "7".into();
+        assert!(valid(&local));
+        local["file"] = "/work/../other".into();
+        assert!(!valid(&local));
         let mut note = serde_json::json!({"nonce":data["nonce"],"note":"/vault/会議 メモ.md","open":false});
         assert!(valid(&note));
         note["note"] = "/vault/picture.png".into();

@@ -147,7 +147,8 @@ def test_comments_leave_without_a_message(reader, how):
     wait("packets.some(p=>p.type==='submit-prompt')")
     assert js(SENDS) == [NO_MESSAGE]
     wait('!readerReply.hasReference&&!promptBusy')
-    assert js(NOTES + '.length') == 0 and js("document.querySelectorAll('.conversation-quote-marks').length") == 0
+    assert js(NOTES + '.length') == 0
+    wait("!document.querySelector('.conversation-quote-marks')")
     # The bubble names each quote and its comment.
     wait("document.querySelectorAll('.conversation-submission .conversation-reference-link').length===3")
     assert js("[...document.querySelectorAll('.conversation-submission .conversation-reference-note')].map(n=>n.textContent)") == [

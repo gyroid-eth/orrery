@@ -140,6 +140,7 @@ def test_antigravity_combined_image_shows_one_record_after_reply(cockpit, tmp_pa
     from test_conversation_input_images import png
 
     js, wait, _ = prepare(cockpit, 'antigravity')
+    js.route_uploads()
     picture = base64.b64encode(png()).decode()
     labels = ['Tiles.png', 'Stars.png'] if case == 'two-images' else ['Tiles.png']
     saved = [Path(save_image(tmp_path, picture, label=label)) for label in labels]

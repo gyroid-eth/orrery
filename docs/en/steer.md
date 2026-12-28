@@ -33,12 +33,12 @@ The result is one of `Sent to the current turn` (it entered the current turn), `
 Mobile Steer requires **Phone access** and **Send from phone** (Terminal input) in Cockpit **Settings → Phone**, plus a bridge and Telemetry relay that both support Steer (older versions keep Steer hidden).
 
 1. Open the working agent's Reader (**Conversation** or **Terminal**) and write a single-line plain-text message (up to 4,096 bytes UTF-8) in the bottom input.
-2. Choose current-turn sending (Steer) to open the confirmation screen, verify the send mode, recipient, and exact text, and confirm once (confirmation expires after 30 seconds; use **Edit** to return to the draft).
-3. If the outcome could not be confirmed, **Outcome unknown** stays visible without resending automatically. Use **Check receipt** to query the status.
+2. Press **⌄** beside the send button and choose **Current turn**. The message goes right away, without a confirmation screen.
+3. If the outcome could not be confirmed, **Delivery unknown** stays visible without resending automatically. Use **Check receipt** to query the status.
 
 The phone Reader puts the same lightning button on a waiting bubble sent to a working Codex CLI, dsh or Antigravity CLI agent. Press it to move that prompt into the current turn. Sends with attachments or a reference have no button. With an older backend, the phone sends normally instead.
 
-![Press the lightning button on a waiting bubble in the phone Reader, and the terminal receives it](../images/guides/queued-current-turn-mobile.gif)
+<img src="../images/guides/queued-current-turn-mobile.en.gif" width="300" alt="Press the lightning button on a waiting bubble in the phone Reader, and it joins the current turn (waits shortened)">
 
 ## How Steer differs from normal send and ORRERY Mail
 

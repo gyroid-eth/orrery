@@ -1266,6 +1266,7 @@ def test_peer_recipient_desktop_and_phone_screenshots(cockpit):
 def test_live_remote_parties_send_through_the_relay(cockpit):
     """Live peers use the terminal relay and report each recipient's outcome."""
     js, wait, client, _, _ = cockpit
+    js.route_uploads()
     stable_roster(js)
     time.sleep(.4)
     js(r"""window.__liveSnapshot={configured:true,machines:[

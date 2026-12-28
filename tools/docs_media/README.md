@@ -136,7 +136,7 @@ side-by-side tablet layout at 820 px. This group can omit `--guide-board`.
 
 ## The README's phone, sticker and call clips
 
-`--group readme` writes three clips. It needs no `ffmpeg` or `gifsicle`.
+`--group readme` writes four clips. It needs no `ffmpeg` or `gifsicle`.
 `--language ja` or `en` picks the words, and the English files end in `.en.gif`.
 `--readme-scene` captures one of them.
 
@@ -144,6 +144,7 @@ side-by-side tablet layout at 820 px. This group can omit `--guide-board`.
 | --- | --- |
 | `phone` | `mobile.gif`, `mobile.en.gif` |
 | `stickers` | `desktop-stickers.gif`, `desktop-stickers.en.gif` |
+| `queue` | `queued-current-turn-mobile.gif`, `queued-current-turn-mobile.en.gif` |
 | `call` | `voice-converse.gif`, `voice-converse.en.gif` |
 
 The phone page, the Windows sticker page and the cockpit are the real ones. The
@@ -203,6 +204,25 @@ clip that the wait is shortened.
 Review the moment of the change: the earlier table must stay in view, the line between the models
 must name both, Japanese table text must not turn into boxes (Chrome needs a Japanese font), and the first and last close views must differ only in the model. A clip over 3 MB
 gets fewer frames, then fewer colors, then a smaller picture.
+
+## Pen, 3D measurements and video range
+
+`--group feedback` writes these to `cockpit/docs/images/guides/`, each also with
+`.en` before the extension. `--feedback-scene` captures one, and `--language ja`
+or `en` picks the words.
+
+| `--feedback-scene` | Files |
+| --- | --- |
+| `pen` | `pen-wheel.png`, the open wheel, a circled part and its comment |
+| `phone` | `pen-phone.gif`, from the pencil to the sent notes |
+| `mesh` | `mesh-size.png` and `mesh-slice.png`, sizes with a hole and a section |
+| `clip` | `video-range.gif`, choose a part of a video and comment on it |
+
+`feedback_story.py` holds the words and draws every file: a one-page telescope
+guide that Chrome prints to PDF, a stand as STL and a short WebM. Chrome needs
+WebGL 2 (see the next section) and a Japanese font. The pages are the real ones.
+Demo hides the small pictures inside notes. The files here are samples, so the
+capture shows those pictures. Look at every frame before copying a file.
 
 ## File feedback in Reader
 

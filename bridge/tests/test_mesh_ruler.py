@@ -207,6 +207,72 @@ def test_section(cockpit,tmp_path,width):
     assert 'Widen this web' in text
 
 
+@pytest.mark.parametrize('section,first',[(True,False),(False,False),(True,True)])
+def test_ink_keeps_the_measured_view(cockpit,tmp_path,section,first):
+    from test_conversation_ink_browser import settled,take
+    js,wait,client,*_=begin(cockpit,tmp_path,1440,plate())
+    js("window.q=s=>document.querySelector(s)")
+    if section:
+        js.press('.mesh-slice')
+        wait("q('.mesh-section-view').getAttribute('aria-busy')==='false'")
+    else:
+        wait("!!q('.mesh-hole')")
+
+    def write():
+        take(js,wait)
+        wait("!!q('.conversation-ink-layer.drawing')?.offsetWidth")
+        x,y,w,h=js("""(()=>{const r=q('.conversation-ink-layer').getBoundingClientRect();
+            return [r.x,r.y,r.width,r.height]})()""")
+        _drag(client,x+.35*w,y+.3*h,x+.55*w,y+.3*h)
+
+    # Same camera, different measurements. The first note must stay unmarked.
+    write()
+    wait("!!q('.pin-file .pin-preview')")
+    settled(wait)
+    js.press('[data-ink=bead]')
+    settled(wait)
+    js.press('[data-ink=Select]')
+    if first:
+        js.press('.mesh-aim')
+        x,y,s=detail(js)
+        _drag(client,x+.28*s,y,x+.28*s,y)
+    else:
+        js.press('.mesh-span' if section else '.mesh-hole')
+    mark="q('.mesh-pin')" if first else "q('.mesh-distance + span')"
+    wait("!!"+mark)
+    label=js(mark+".textContent")
+    write()
+    wait("document.querySelectorAll('.pin-file .pin-preview').length===2")
+    js.press('.conversation-preview-add-mesh-note')
+    wait("!q('.mesh-sketch')&&!!"+mark)
+    assert js(mark+".textContent")==label
+    assert js("!q('.mesh-section-view').hidden")==section
+    js.press('[aria-label="Clear measurement"]')
+    wait("!"+mark)
+    js("document.querySelectorAll('.pin-file .pin-preview')[1].click()")
+    wait("!!q('.mesh-sketch img')")
+    js.press('.conversation-preview-add-mesh-note')
+    wait("!q('.mesh-sketch')&&!!"+mark)
+    assert js(mark+".textContent")==label
+    js.press('#promptInput')
+    client.call('Input.insertText',text='Check both')
+    js.press()
+    wait("packets.some(p=>p.type==='submit-prompt')")
+    text=js("packets.find(p=>p.type==='submit-prompt').data")
+    if first:
+        assert len(re.findall(r'Model XYZ A \([\d.-]+, [\d.-]+, 2\) · second point not set',text))==1
+        assert 'distance ≈' not in text
+    else:
+        assert text.count('X span ≈' if section else 'Circular rim fit')==1
+    assert js('meshUploads.length')==2
+    for index in range(2):
+        raw=base64.b64decode(js(f'meshUploads[{index}].data'))
+        png=Image.open(io.BytesIO(raw)).convert('RGB')
+        # A/B badges in the detail pane (exclude the section overview).
+        pane=png.crop((png.width//2 if section else 0,0,png.width,png.height))
+        assert ((255,181,72) in pane.getdata())==bool(index)
+
+
 def test_scan_and_slice(cockpit,tmp_path):
     js,wait,client=open_mesh(cockpit,tmp_path,'plate.obj',plate())
     js.press('.conversation-preview-fullscreen')

@@ -371,6 +371,7 @@ URLs and file paths that an agent printed in the terminal can be opened with a c
 - **Click a path**: an absolute path such as `/…` or `~/…` is shown in Finder (Explorer on Windows). A file is shown selected, and a folder is opened. Paths with spaces are also made links automatically up to the part that exists. A single word such as `/compact` or a relative path does not become a link
 - **Attach a file or image**: paste it into the composer (`Cmd+V` on Mac, `Ctrl+V` on Windows), drag and drop it onto the composer, or choose it with the paperclip button (**Attach files**). All three work the same way. You can attach up to 5 files at a time, each up to 50 MiB
 - **Check before sending**: attachments are listed in the composer by name, with a thumbnail for images, and **×** removes one. Add a message such as "read this file" and send. The cockpit copies the files to `.orrery-input-files/` (images to `.orrery-input-images/`) in the agent's working folder and adds their locations to your message
+- **Watch the upload**: after you send, each file shows its progress. If one shows **Failed**, your message and attachments stay. Check the recipient and send again. Files already saved for the same recipient are not uploaded again
 
 Drop files on the composer itself. Dropping them on a terminal or Reader does not attach them.
 
@@ -462,6 +463,7 @@ The composer pastes into the target pane and checks that the input is ready befo
 | `Esc` or the stop button (■) | Request an interrupt for the selected agent |
 | `↑` / `↓` | Send history of up to 50 entries |
 | Paste or drop a file or image | Attach it in the composer (up to 5, each up to 50 MiB) |
+| `@` and a name | Choose a recipient from the list. [File comments can go to several agents too](read-a-file.md#send-to-several-agents-at-once) |
 
 There is a guard that prevents accidental sending on Enter during IME composition. The send history is also stored in `localStorage`.
 

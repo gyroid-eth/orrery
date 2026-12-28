@@ -54,6 +54,20 @@ class Film(Recorder):
         super().__init__(camera)
         self.cuts = []
 
+    def begin(self, area):
+        """Start, and frame this area once the page has been painted again. The first picture can be an old one."""
+        self.start("png")
+        self.drain(.2)
+        for opacity in ("'.999'", "''"):
+            count = len(self.frames)
+            self.js(f"document.documentElement.style.opacity={opacity};0")
+            for _ in range(30):
+                self.drain(.1)
+                if len(self.frames) > count:
+                    break
+        self.drain(.8)  # Pictures arrive late on a busy computer.
+        self.look(area)
+
     def leave_out(self, wait):
         begin = time.monotonic()
         wait()

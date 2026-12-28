@@ -1868,7 +1868,7 @@
       fileBtn.className = 'sticker-pill-btn sticker-file-btn';
       const label = `${fileBaseName(item.file)}  ↗`;
       fileBtn.textContent = maskText(label);
-      fileBtn.title = maskText(config.platform === 'macos' ? 'Show in Finder' : 'Show in Explorer');
+      fileBtn.title = maskText('Open the file in ORRERY');
       fileBtn.setAttribute('aria-label', fileBtn.title);
       fileBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2516,7 +2516,8 @@
         case 'reveal_file':
           // The cockpit runs beside the file and knows its Windows path. An older app gives no file here.
           Promise.resolve(invoke('sticker_ui', { action: 'attachment', payload: { id: ev.id } })).catch(() => null)
-            .then((sticker) => sticker?.file ? askCockpit(sticker, 'explorer')
+            .then((sticker) => sticker?.file ? askCockpit(sticker, 'preview').then(answer =>
+              answer.status === 'failed' ? askCockpit(sticker, 'explorer') : answer)
               : invoke('sticker_ui', { action: 'reveal_file', payload: { id: ev.id } }).then((ok) => ({ status: ok === false ? 'failed' : 'opened' })))
             .catch(() => ({ status: 'failed' }))
             .then((answer) => setFileUnavailable(ev.id, answer.status === 'opened' ? null : answer.reason || undefined));

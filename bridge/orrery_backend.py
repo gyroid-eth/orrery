@@ -3743,6 +3743,26 @@ async def reveal_conversation_reference(request: web.Request) -> web.Response:
     return await conversation_reference(request,reveal=True)
 
 
+async def mobile_sticker_document(request,store,payload):
+    """Forward the relay's signed lookup. Only the dashboard supplies the path."""
+    key,proof=payload['sticker'],payload['proof']
+    if (not store or _is_direct_loopback(request) is None or 'Origin' in request.headers
+            or 'Sec-Fetch-Site' in request.headers or not isinstance(key,str)
+            or not re.fullmatch('[0-9a-f]{32}',key) or not isinstance(proof,str)
+            or not re.fullmatch(r'[0-9a-f]{32}\.r\.\d{1,12}\.[0-9a-f]{64}\.[0-9a-f]{64}',proof)
+            or not re.fullmatch(r'http://(?:127\.0\.0\.1|localhost):[0-9]{1,5}',DASHBOARD_URL)):
+        raise PreviewUnavailable('invalid_query')
+    body=json.dumps(dict(action='file',key=key),separators=(',',':')).encode()
+    headers={'Content-Type':'application/json','X-Orrery-Stickers':proof}
+    url=DASHBOARD_URL.replace('localhost','127.0.0.1')+'/api/mobile-stickers'
+    async with request.app[HTTP_SESSION_KEY].post(url,
+            data=body,headers=headers,allow_redirects=False,timeout=ClientTimeout(total=3)) as response:
+        if response.status!=200:raise PreviewUnavailable('preview_unavailable')
+        path=(await response.json()).get('file')
+    if not path:raise PreviewUnavailable('reference_expired')
+    return await asyncio.to_thread(store.sticker_document,path)
+
+
 async def preview_clicked_path(request: web.Request) -> web.Response:
     """Own-page JSON POST only: preview a clicked local path."""
     headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
@@ -3771,6 +3791,9 @@ async def preview_clicked_path(request: web.Request) -> web.Response:
                 return web.json_response(dict(ok=True,kind='pdf',**location_of(path)),headers=headers)
             return web.json_response(dict(ok=True,reference=ref),headers=headers)
         if mobile:
+            if set(payload)=={'sticker','proof'}:
+                result=await mobile_sticker_document(request,store,payload)
+                return web.json_response(dict(result,ok=True),headers=headers)
             if set(payload) in ({'name','path'},{'name','path','event'}):
                 name=payload['name']
                 if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,95}',name):
@@ -3803,9 +3826,13 @@ async def preview_mail_path(request: web.Request) -> web.Response:
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
     try:
         payload=await request.json()
-        if request.query or not isinstance(payload,dict) or set(payload)!={'path'}:
+        if request.query or not isinstance(payload,dict):
             raise PreviewUnavailable('invalid_query')
         store=request.app[CONVERSATION_REFERENCES_KEY]
+        if set(payload)=={'path','refs'} and local_recorded_pdf_request(request):
+            ref=await asyncio.to_thread(store.shown_ref,payload['path'],payload['refs'])
+            return web.json_response(dict(ok=True,ref=ref),headers=headers)
+        if set(payload)!={'path'}:raise PreviewUnavailable('invalid_query')
         result=await asyncio.to_thread(store.read_mail_path,payload['path'])
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:
@@ -8378,6 +8405,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "tooltip.js", "vault_notes.js",
     "conversation_source.js", "conversation_view.js", "conversation_view.css", "conversation_preview.js", "conversation_reply.js",
     "conversation_file_pin.js",
+    "file_tabs.js",
     "conversation_mesh.js", "conversation_mesh_worker.js",
     "conversation_motion.js", "conversation_comment_tools.js", "conversation_pdf_region.js", "conversation_ink.js", "conversation_image_region.js", "conversation_video_region.js", "conversation_pdf_speech.js", "conversation_quote_box.js",
     "conversation_document_changes.js", "conversation_workbook.js", "conversation_pdfjs.mjs", "conversation_html.js",

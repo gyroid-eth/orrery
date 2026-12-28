@@ -659,8 +659,9 @@
         chipNode.title=[labels[i].display,confirmed].filter(Boolean).join(' \u00b7 ');
         return chipNode;
       }));
-      partyList.hidden=!anyRemote;
-      count.hidden=anyRemote;
+      const listNames=anyRemote||selected.length>1;
+      partyList.hidden=!listNames;
+      count.hidden=listNames;
       chosen.classList.toggle('has-remote',anyRemote);
       peerNotice.hidden=true;peerNotice.textContent='';
       if(!anyRemote){replyContext=null;clearPendingConfirm();}

@@ -314,7 +314,7 @@
       if(mesh)return;
       const frac=body.scrollHeight?body.scrollTop/body.scrollHeight:0;
       if(next===1){
-        baseW=null;surface.style.width='';surface.style.maxWidth='100%';
+        baseW=null;surface.style.width=video?.displayWidth||'';surface.style.maxWidth='100%';
       }else{
         if(baseW===null){
           const shown=image.getBoundingClientRect().width,inner=Math.max(0,body.clientWidth-24);
@@ -512,7 +512,12 @@
         if(!mesh||!active||!scope.current()||saving||pending())return;
         selected={box};paint();openPopup();keepDraft();
       },
-      toggle(next=!active){if(still&&(saving||pending())){flash('Add or cancel this note first.');return active;}setActive(next);return active;},
+      toggle(next=!active,draw=false){
+        if(still&&(saving||pending())){flash('Add or cancel this note first.');return active;}
+        setActive(next);
+        if(draw)ink?.mode(true);
+        return active;
+      },
       canResume:()=>!commentTools.finishVoice(),
       isActive:()=>active,
       sync,

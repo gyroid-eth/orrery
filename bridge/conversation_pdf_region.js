@@ -401,7 +401,7 @@
     const button=(id,label)=>{const item=el('button','cockpit-control conversation-action '+id);item.type='button';item.textContent=label;return item;};
     const select=button('conversation-pdf-region-open','Select figure or table area');
     const icon=(id,name,label)=>{const item=button(id,'');item.setAttribute('aria-label',label);item.title=label;
-      const svg=root.OrreryIcons?.markup(name);
+      const svg=name==='speech'?root.OrreryPdfSpeech?.speechIcon():root.OrreryIcons?.markup(name);
       if(svg)item.innerHTML=svg;else item.textContent=label;return item;};
     const add=icon('conversation-pdf-region-add','send','Add note');
     const exit=button('conversation-pdf-region-close','Close page view');
@@ -409,7 +409,7 @@
     // Edit shows the scale between the keys; it also returns to the fitted width.
     const fit=button('conversation-pdf-region-zoom',fill?'100%':'Fit width');
     if(fill){fit.setAttribute('aria-label','Reset zoom');fit.title='Reset zoom';}
-    const read=icon('conversation-pdf-region-read','reader','Read from here');read.hidden=true;
+    const read=icon('conversation-pdf-region-read','speech','Read from here');read.hidden=true;
     smaller.setAttribute('aria-label','Zoom out');larger.setAttribute('aria-label','Zoom in');
     const section=el('section','conversation-pdf-region'), status=el('p','conversation-pdf-region-status'), said=el('p','conversation-pdf-region-said');
     const tools=el('div','conversation-pdf-region-actions');

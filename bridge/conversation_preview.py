@@ -708,6 +708,16 @@ class ReferenceStore:
             self.prune()
         return dict(id=ref,label=path.name[:160],kind='file',**location_of(path))
 
+    def shown_ref(self,value,refs):
+        """Match only the Reader's existing show_files chips, newest first."""
+        if not isinstance(refs,list) or not isinstance(value,str) or not value.startswith('/'):
+            raise PreviewUnavailable('invalid_query')
+        path=str(Path(value).resolve())
+        with self.lock:
+            for ref in refs:
+                if isinstance(ref,str) and self.refs.get(ref,{}).get('shown_path')==path:
+                    return ref
+
     def read_mail_path(self,value):
         """An explicit Mail click can preview a supported file under the local home."""
         if not isinstance(value,str) or len(value)>2000 or not value.startswith(('/','~/')):
@@ -861,6 +871,28 @@ class ReferenceStore:
         if suffix not in MEDIA_MIME or kind!=('pdf' if suffix=='.pdf' else 'video'):
             raise PreviewUnavailable('preview_type_denied')
         return self.grant_media(path,origin=context.origin,include_path=True)
+
+    def sticker_document(self,value):
+        path=self.policy(value,None,mobile=True,show_files=True)
+        suffix=path.suffix.lower()
+        if suffix in office_preview.EXT:return self.grant_media(path,mobile=True)
+        if suffix=='.xlsx':return self.read_workbook(path)
+        if suffix in ('.stl','.obj'):return self.read_visual(path,{},True,False,None)
+        raise PreviewUnavailable('preview_type_denied')
+
+    @staticmethod
+    def read_workbook(path):
+        with open_file(path) as (fd,info):
+            if info.st_size>office_preview.LIMIT:raise PreviewUnavailable('preview_too_large')
+            if os.pread(fd,4,0)==b'\xd0\xcf\x11\xe0':raise PreviewUnavailable('office_locked')
+            signature=media_signature(info)
+            try:result=workbook.read(fd,signature)
+            except ValueError as exc:raise PreviewUnavailable(str(exc)) from None
+            with open_file(path) as (_,current):
+                if signature!=media_signature(current):raise PreviewUnavailable('preview_changed')
+            result.update(label=path.name[:160],document_path=str(path),
+                          version=hashlib.sha256(repr(signature).encode()).hexdigest())
+        return result
 
     def grant_media(self,path,*,origin=None,mobile=False,include_path=False):
         suffix=path.suffix.lower()
@@ -1132,6 +1164,7 @@ class ReferenceStore:
                 self.by_key[key]=ref
                 self.refs[ref]=dict(key=key,row=binding(row),inode=identity(stream),offset=offset,digest=digest,
                                     index=index,step_image=step_image,result_id=proof)
+                if shown and not step_image:self.refs[ref]['shown_path']=str(path)
                 self.refs.move_to_end(ref)
                 reference=dict(id=ref,label=path.name[:160],kind='image' if path.suffix.lower() in IMAGE_EXT else 'file')
                 if pdf:
@@ -1381,16 +1414,7 @@ class ReferenceStore:
                             raise PreviewUnavailable('preview_type_denied')
                         if not mobile and not clicked and (not local_recorded_pdf or not recorded_show_files_pdf_call(stream,item,entry['offset'])):
                             raise PreviewUnavailable('reference_expired')
-                        with open_file(path) as (fd,info):
-                            if info.st_size>office_preview.LIMIT:raise PreviewUnavailable('preview_too_large')
-                            if os.pread(fd,4,0)==b'\xd0\xcf\x11\xe0':raise PreviewUnavailable('office_locked')
-                            signature=media_signature(info)
-                            try:result=workbook.read(fd,signature)
-                            except ValueError as exc:raise PreviewUnavailable(str(exc)) from None
-                            with open_file(path) as (_,current):
-                                if signature!=media_signature(current):raise PreviewUnavailable('preview_changed')
-                            result.update(label=path.name[:160],document_path=str(path),
-                                          version=hashlib.sha256(repr(signature).encode()).hexdigest())
+                        result=self.read_workbook(path)
                     elif recorded_pdf:
                         moved=entry.get('moved')
                         if find_renamed and path.suffix.lower()=='.pdf':

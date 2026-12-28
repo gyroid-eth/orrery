@@ -395,19 +395,11 @@ def save_phone(c, root, url):
     frames.append((d.frame(), 1600))
     c.wait("!!document.querySelector('#terminal-sheet textarea')")
     frames.extend(d.type_frames("#terminal-sheet textarea", "Check mobile."))
-    j(
-        """[...document.querySelectorAll('#terminal-sheet button')].find(b=>b.textContent.trim()==='Review input'||b.getAttribute('aria-label')==='Review input')?.click()"""
-    )
-    c.wait("document.getElementById('terminal-sheet').innerText.includes('Send once')")
-    j(f"document.querySelector('{conversation}').scrollTop=0")
-    c.wait(f"document.querySelector('{conversation}').scrollTop===0")
-    frames.append((d.frame(), 2000))
-    j(
-        """[...document.querySelectorAll('#terminal-sheet button')].find(b=>b.textContent.trim()==='Send once')?.click()"""
-    )
+    c.click("#terminal-review")
     c.wait(
-        "document.getElementById('terminal-sheet').innerText.includes('Received by terminal')"
+        "document.getElementById('terminal-sheet').innerText.includes('Sent to terminal')"
     )
+    c.wait("!document.querySelector('.reader-receipt')?.getAnimations({subtree:true}).some(a=>a.playState==='running')")
     j(f"document.querySelector('{conversation}').scrollTop=0")
     frames.append((d.frame(), 2100))
     d.gif("docs/images/mobile-graph-to-terminal.gif", frames)
@@ -421,8 +413,9 @@ def save_phone(c, root, url):
     c.wait("document.querySelector('#events .mail-route')")
     c.click("#events .mail-route")
     c.wait(
-        "document.getElementById('message-sheet').open && document.getElementById('message-body').textContent.includes('Review input')"
+        "document.getElementById('message-sheet').open && document.getElementById('message-body').textContent.includes('One tap')"
     )
+    c.wait("document.body.innerText.includes('47%')")
     d.still("docs/images/mobile-mail.png")
 
 

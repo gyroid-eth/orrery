@@ -33,9 +33,17 @@ Select **Search all agents** at the end of the list. Messages of the other agent
 
 [日本語](../read-a-file.md) · [Cockpit map](cockpit-map.md) · [Reader reference](usage.md#reader)
 
-## Pin one file at the top of a conversation
+## Pin a file, open it in a tab or split the view
 
-Open a file in a conversation on this computer and select the pin in the preview. Select the filename at the top to reopen it, even after a reload. Pinning another file replaces it. Select × beside the name to unpin it.
+Open a file in a conversation on this computer, select the pin in the preview and choose where to keep it.
+
+| Choice | What happens |
+| --- | --- |
+| The agent’s name | The filename appears at the top of the conversation. You can pin several files. |
+| **Tab** | The file gets its own tab at the top. You can open it from any conversation. |
+| **Split** | The file opens beside the conversation and gets a tab too. |
+
+Pinned names and tabs stay after a reload. Select **×** beside a name to remove it.
 
 The pin appears when Reader can identify the file in the conversation record. Ordinary files open with their current contents. If the original record or file is unavailable, or an upload has changed, Reader explains why it cannot open the file.
 
@@ -46,7 +54,7 @@ Open a shared file, use the pencil to mark a spot and type a comment or dictate 
 | File | How to point to a location |
 | --- | --- |
 | Markdown or PDF | Select text or box a figure or scan in a PDF. See [text selection requirements](voice.md). On Windows (WSL) and Linux you can also select Type 3 text in PDFs printed from Chrome when the glyph positions can be matched. |
-| Still image or video | Box an area to send a crop. Pause an attached video first to include the time. Press play beside the pencil to resume. You can also [select a time range](#select-a-time-range-in-a-video). |
+| Still image or video | Box an area to send a crop. Pause an attached video first to include the time. Press **▶** below the video to resume. You can also [select a time range](#select-a-time-range-in-a-video). |
 | HTML | Navigate to the slide, choose **Add notes** (pencil), then drag across text or click a spot. **Select area** records one box with its position, bounds and any text or component names inside, then restores text and point selection. Press the pencil again to use slide controls. |
 | STL or OBJ | Rotate and zoom, then pin or box an area to include the viewing angle. You can also [measure the model](#measure-a-3d-model). On a phone, rotate with one finger and zoom or pan with two. |
 | Word or PowerPoint | Open a .docx or .pptx shared in the conversation and annotate the PDF preview. |
@@ -56,9 +64,19 @@ Install LibreOffice on the computer holding the file. Without it, Word and Power
 
 Select a number to reopen a comment before sending. If only three comments appear after sending, select **+… more** in the message to see the rest and **Show less** to collapse them. If you see **Check delivery**, check the terminal. Choose **Return to draft** only if the message did not arrive.
 
+#### Send to several agents at once
+
+Type `@` and a name in the message box, then choose the agent from the list. You can send your message, file comments and drawings to several agents on the same computer together.
+
+- Only the agents you choose receive it. To include the agent whose conversation is open, choose its name too.
+- Agents that received the message are removed from the recipients. If any remain, select **Send** to try them again.
+- File comments cannot yet be sent to agents on another computer chosen with `@`.
+
 ### Mark up a file with the pen
 
 Draw on PDFs, Word, PowerPoint, still images, HTML, Markdown, 3D models and a paused video frame, then send the marks. The pen is not available in Excel.
+
+![A PDF with the pencil on and the pen wheel open in the margin. The legs of a telescope are circled in red, and comment 1 is in the draft on the right](../images/guides/pen-wheel.en.png)
 
 1. Select the pencil (**Add notes**). A small round button appears. Select it to open the wheel and start drawing.
 2. Your marks join the same draft as other comments, as one note for each page or view. **Send** delivers the picture and your comments together.
@@ -77,7 +95,11 @@ The tool, color, width, opacity and position of the wheel are kept for next time
 
 For HTML, Markdown and 3D, the pen freezes what is on screen when you start. To mark another part, choose **Select an area or text**, move there and start again. If you see **Could not capture this view.**, use regular comments.
 
+You can keep 3D measurements and sections on screen while you draw. The lines and values become part of the picture you send. To measure something else, return with **Select an area or text**.
+
 ### Select a time range in a video
+
+![Drag along the bar below a video to select a range, then extend its end by 0.1 s at a time. Press + and write a comment, and its number appears above the bar](../images/guides/video-range.en.gif)
 
 1. Drag along the bar below the video to select a range. A single press moves to that time.
 2. You can also press the current time, once for **Set range start** and again for **Set range end**.
@@ -90,9 +112,12 @@ Playback speed only affects viewing and is not sent. For volume and full screen,
 
 Open an STL or OBJ to see its X, Y and Z sizes and the diameter (**Ø**) of each hole that was found. Select a value to show where it was measured.
 
+![An STL stand with the Ø 10 value selected. X 70, Y 40, Z 32 and Ø 10 are listed at the top right, and marks A and B sit on the rim of the hole](../images/guides/mesh-size.en.png)
+
 - **Distance between two points**: select the target icon (**Measure two points**), then two places on the surface. On a phone, a crosshair appears just above your finger and the point is set when you lift it.
 - **Hole diameter**: select a **Ø** value or press inside the hole. It works for round through holes along X, Y or Z whose two rims are joined by the inner wall. The value is an estimate.
-- **Section**: select the stacked layers icon (**Slice**) to see the solid beside its cut face. Each press of the letter button (**Z** at first) changes the cutting direction, and the slider moves the cut. With **Measure two points** on, choose two points on the outline of the cut.
+- **Section**: select the stacked layers icon (**Slice**) to see the solid beside its cut face. Each press of the letter button (**Z** at first) changes the cutting direction, and the slider moves the cut. With **Measure two points** on, choose two points on the outline of the cut.<br>
+  ![The stand cut along Y. The solid with its cutting plane is on the left, and the cut face, split in two by the hole, is on the right](../images/guides/mesh-slice.en.png)
 - **Send a measurement**: select the speech bubble (**Comment on measurement**) and write a comment. The value, coordinates and picture are sent together.
 
 **↶** starts the measurement again and **×** clears it. Use **…** (**Views and display**) to line up the view.

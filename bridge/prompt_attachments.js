@@ -49,12 +49,106 @@
       reader.readAsDataURL(file);
     });
   }
-  function mount({host,clip,picker,list,onChange,onError,mayEdit,covered=()=>false,revokeOnRemove=true}){
+  // Only the composer owns live rows. Notes and stickers keep their existing transport.
+  const rows=new WeakMap();
+  function post(url,options,signal,update){
+    return new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest();
+      xhr.open('POST',url);
+      for(const [name,value] of Object.entries(options.headers))xhr.setRequestHeader(name,value);
+      const abort=()=>xhr.abort();
+      const clean=()=>signal.removeEventListener('abort',abort);
+      xhr.upload.onprogress=e=>{if(e.lengthComputable&&e.total)update('',e.loaded/e.total);};
+      xhr.upload.onload=()=>update('Saving');
+      xhr.onerror=xhr.ontimeout=xhr.onabort=()=>{clean();reject(Error('Save unconfirmed. Draft kept.'));};
+      xhr.onload=()=>{
+        clean();
+        resolve({ok:xhr.status>=200&&xhr.status<300,status:xhr.status,json:async()=>JSON.parse(xhr.responseText)});
+      };
+      signal.addEventListener('abort',abort,{once:true});
+      xhr.send(options.body);
+    });
+  }
+  async function transfer(entries,key,save){
+    // A document submission may mix composer files with notes owned by the reader.
+    const tracked=entries.filter(entry=>rows.has(entry));
+    const owner=rows.get(tracked[0])?.owner;
+    if(!owner){
+      const paths=[];
+      for(const entry of entries)paths.push(await save(entry,fetch));
+      return paths;
+    }
+    const guard=owner.destination();
+    function check(complete=false){
+      if(guard!==owner.destination()||complete&&tracked.some(entry=>!owner.has(entry)))
+        throw Error('Recipient or attachments changed. Draft kept.');
+    }
+    const jobs=new Map(tracked.map(entry=>[entry,new AbortController()]));
+    let failure;
+    const paths=[];
+    check(true);
+    for(const [entry,controller] of jobs){
+      const row=rows.get(entry);
+      row.pending.add(controller);
+      if(!row.saved.get(key))row.update('Waiting');
+    }
+    try{
+      for(const entry of entries){
+        const row=rows.get(entry);
+        check();
+        if(!row){
+          if(!failure)paths.push(await save(entry,fetch));
+          continue;
+        }
+        if(!row.saved.get(key)){
+          const {signal}=jobs.get(entry);
+          if(signal.aborted)continue;
+          row.update(entry.file?'Uploading':'Saving');
+          try{
+            const path=await save(entry,(url,options)=>{
+              check();
+              signal.throwIfAborted();
+              return entry.file?post(url,options,signal,row.update):fetch(url,{...options,signal});
+            });
+            signal.throwIfAborted();
+            row.saved.set(key,path);
+          }catch(error){
+            check();
+            if(signal.aborted)continue;
+            // A different recipient may still succeed. Keep this failure until this
+            // destination has a receipt, without retaining a previous Send callback.
+            row.saved.set(key,null);
+            row.update('Failed');
+            failure??=root.OrreryDemo?.on?Error('Attachment failed. Draft kept.'):error;
+            continue;
+          }
+        }
+        row.update('');
+        paths.push(row.saved.get(key));
+      }
+      // Removing a row does not cancel its siblings, but never submit a partial draft.
+      check(true);
+      if(failure)throw failure;
+      return paths;
+    }finally{
+      for(const [entry,controller] of jobs){
+        const row=rows.get(entry);
+        row.pending.delete(controller);
+        if(!row.pending.size)row.update([...row.saved.values()].includes(null)?'Failed':'');
+      }
+    }
+  }
+  function mount({host,clip,picker,list,onChange,onError,mayEdit,covered=()=>false,revokeOnRemove=true,destination}){
     let entries=[],dragDepth=0,pending=false,clearGen=0,pickerGen=null;
+    const owner={destination,has:entry=>entries.includes(entry)};
+    function cancel(){
+      for(const entry of entries)for(const job of rows.get(entry)?.pending||[])job.abort();
+    }
     const node=(tag,cls)=>{
       const el=document.createElement(tag);el.className=cls;return el;
     };
     function clear(){
+      cancel();
       clearGen+=1;
       pending=false;
       for(const entry of entries)if(entry.preview)URL.revokeObjectURL(entry.preview);
@@ -67,6 +161,7 @@
     }
     // Load caller-owned entries without revoking their preview URLs.
     function load(saved){
+      cancel();
       clearGen+=1;
       pending=false;
       entries=Array.isArray(saved)?saved.slice():[];
@@ -74,6 +169,7 @@
     }
     // Hand ownership of current entries to the caller without revoking URLs.
     function take(){
+      cancel();
       clearGen+=1;
       pending=false;
       const picked=entries.slice();
@@ -86,7 +182,8 @@
         const item=node('li','prompt-attachment'),label=node('span','prompt-file-name');
         const remove=node('button','prompt-file-remove');
         let icon;
-        if(entry.preview){
+        const masked=root.OrreryDemo?.on;
+        if(entry.preview&&!masked){
           icon=node('img','prompt-file-preview');icon.src=entry.preview;icon.alt='';
         }else{
           const svg='http://www.w3.org/2000/svg';
@@ -97,16 +194,34 @@
             'M3 1h6l4 4v12H3z M9 1v5h4 M5 10h6 M5 13h5');
           line.setAttribute('stroke','currentColor');line.setAttribute('fill','none');icon.append(line);
         }
-        label.textContent=entry.name;item.title=entry.name;
-        remove.type='button';remove.textContent='×';remove.title='Remove '+entry.name;
+        label.textContent=masked?(entry.kind==='image'?'Image':'File'):entry.name;item.title=label.textContent;
+        remove.type='button';remove.textContent='×';remove.title='Remove '+label.textContent;
         remove.setAttribute('aria-label',remove.title);
         remove.onclick=()=>{
-          if(!mayEdit())return;
+          if(!mayEdit()&&!rows.get(entry)?.pending.size)return;
+          for(const job of rows.get(entry)?.pending||[])job.abort();
           entries=entries.filter(value=>value!==entry);
           if(revokeOnRemove&&entry.preview)URL.revokeObjectURL(entry.preview);
           paint();clip.focus({preventScroll:true});
         };
-        item.append(icon,label,remove);
+        item.append(icon,label);
+        if(destination){
+          const row=rows.get(entry)||{owner,pending:new Set(),saved:new Map()};
+          rows.set(entry,row);
+          const note=node('span','prompt-upload-note'),track=node('progress','prompt-upload-track');
+          note.setAttribute('role','status');track.setAttribute('aria-label','Upload progress');
+          row.update=(message,value)=>{
+            row.message=message;row.value=value;
+            track.hidden=value==null;
+            if(value!=null)track.value=value;
+            note.hidden=!message;
+            if(note.textContent!==message)note.textContent=message;
+            note.classList.toggle('failed',message==='Failed');
+          };
+          row.update(row.message||'',row.value);
+          item.append(track,note);
+        }
+        item.append(remove);
         return item;
       }));
       onChange();
@@ -210,14 +325,13 @@
       clear,drop,load,take,paste,get choosing(){return pickerGen!==null;},get pending(){return pending;},get entries(){return entries.slice();}};
   }
   async function upload(target,entries,beforeSave=()=>{}){
-    const paths=[];
-    for(const entry of entries){
+    return transfer(entries,JSON.stringify(target),async(entry,request)=>{
       const label=entry.name.slice(0,256);
       const body=entry.path?{...target,kind:'path',sourcePath:entry.path,label}:
         {...target,kind:entry.kind,data:await dataFor(entry.file),label};
       if(!entry.path&&entry.kind==='file')body.format=entry.extension;
       beforeSave();
-      const response=await fetch('/telemetry/prompt-attachment',{
+      const response=await request('/telemetry/prompt-attachment',{
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
       });
       const payload=await response.json();
@@ -239,13 +353,12 @@
       if(!response.ok&&Object.hasOwn(reasons,payload.error))
         throw new Error(entry.name+': '+reasons[payload.error]);
       if(response.ok&&entry.path&&payload.original===true&&payload.path===entry.path){
-        paths.push(payload.path);continue;
+        return payload.path;
       }
       if(!response.ok||typeof payload.path!=='string'||!/^\.\/\.orrery-input-(?:images|files)\/[a-f0-9]{32}(?:\.[a-z0-9]{1,32})?$/.test(payload.path))
         throw new Error('Could not save '+entry.name+' in the agent workspace.');
-      paths.push(payload.path);
-    }
-    return paths;
+      return payload.path;
+    });
   }
-  root.OrreryPromptAttachments=Object.freeze({mount,upload,eventFiles,kindFor});
+  root.OrreryPromptAttachments=Object.freeze({mount,upload,eventFiles,kindFor,transfer});
 })(window);

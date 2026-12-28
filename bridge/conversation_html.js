@@ -392,7 +392,7 @@
       if(on)doc.body.append(layer);
     }
     button.disabled=false;
-    toggle();pencil.after(button);
+    toggle();pencil.before(button);
     signal.addEventListener('abort',()=>button.remove(),{once:true});
     pencil.addEventListener('click',()=>toggle(),{signal});
     // The document closes an autosaved quote on outside pointerdown, before click.

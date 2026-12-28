@@ -83,6 +83,18 @@ def cockpit(request):
                 self.wfile.write(raw)
             else:
                 super().do_GET()
+        def do_POST(self):
+            if not hasattr(preference, 'upload') or not self.path.endswith(('/prompt-attachment','/terminal/image','/terminal/file')):
+                return self.send_error(404)
+            size = int(self.headers['Content-Length'])
+            body = self.rfile.read(size)
+            if len(body) != size:
+                return
+            status, data = preference.upload(self.path, json.loads(body))
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps(data).encode())
         def do_PUT(self):
             output = {'prefs': {}}
             if preference == 'reply-demo':
@@ -141,6 +153,22 @@ def cockpit(request):
         for event in ('mousePressed','mouseReleased'):
             client.call('Input.dispatchMouseEvent',type=event,x=x,y=y,button='left',clickCount=1)
     js.press = press
+    # Tests with their own fetch routes can serve upload requests from the same routes.
+    def route_uploads():
+        js("""window.XMLHttpRequest=class{
+          upload={};headers={};
+          open(method,url){this.method=method;this.url=url}
+          setRequestHeader(k,v){this.headers[k]=v}
+          abort(){this.onabort()}
+          async send(body){
+            try{
+              const response=await fetch(this.url,{method:this.method,headers:this.headers,body});
+              this.status=response.status;this.responseText=await response.text();
+            }catch{this.onerror();return}
+            this.onload();
+          }
+        };void 0""")
+    js.route_uploads = route_uploads
     js.storage_bootstrap = storage_bootstrap["identifier"]
     try:
         client.call("Page.navigate", url=f"http://127.0.0.1:{server.server_port}/cockpit.html")

@@ -33,12 +33,12 @@
 Cockpit の **Settings → Phone** で **Phone access** と **Send from phone**（Terminal 送信）が有効で、bridge と Telemetry relay の両方が Steer に対応しているときに使えます（非対応の旧版では表示されません）。
 
 1. 作業中の対応 agent の Reader（**Conversation** または **Terminal**）を開き、下の入力欄に 1 行の平文（UTF-8 で 4,096 バイト以内）を書きます。
-2. 現在のターン向け送信（Steer）を選んで確認画面を開き、送信方法・宛先・本文を確かめてから 1 回だけ送信を確定します（確認は 30 秒で失効します。**Edit** で下書きへ戻れます）。
-3. 結果が確認できなかったときは **Outcome unknown** が表示されます。自動再送は行わないため、**Check receipt** で受理状態を確認してください。
+2. 送信ボタンの横の **⌄** を押し、**Current turn** を選びます。確認画面は出ず、その場で送ります。
+3. 結果が確認できなかったときは **Delivery unknown** が表示されます。自動再送は行わないため、**Check receipt** で受理状態を確認してください。
 
 スマホの Reader でも、作業中の Codex CLI・dsh・Antigravity CLI に送った待ちの吹き出しに、PC と同じ稲妻が付きます。押すとその prompt を今の turn に入れます。添付や引用のある送信には付きません。古い backend では通常の送信になります。
 
-![スマホの Reader で待ちの吹き出しの稲妻を押すと、端末が受け取る](images/guides/queued-current-turn-mobile.gif)
+<img src="images/guides/queued-current-turn-mobile.gif" width="300" alt="スマホの Reader で待ちの吹き出しの稲妻を押すと、今の turn に入る（待つ時間は縮めています）">
 
 ## 通常送信・ORRERY Mail との違い
 
