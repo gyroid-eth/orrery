@@ -311,6 +311,18 @@ def test_antigravity_spinner_above_long_queue_only_masks_the_live_row():
         assert screen(ambiguous) == ambiguous
 
 
+@pytest.mark.parametrize('above', [
+    *(pytest.param(case['active'].splitlines(), id=case['id']) for case in json.loads(
+        (Path(__file__).parent / 'fixtures/agy_approval_captures.json').read_text())['cases']),
+    *[pytest.param(['↑/↓ Navigate · enter Select · esc Skip', *([''] * gap)], id=f'question-gap-{gap}')
+      for gap in (0, 7)],
+])
+def test_agy_spinner_retry_blocks_permission_or_question_above_output(above):
+    rule = '─' * 60
+    rows = [*above, '⠁ Working…', rule, '> draft', rule, 'plan']
+    assert submission.agy_spinner_screen(rows, rows, len(rows) - 3, text='draft') is None
+
+
 def test_agy_spinner_retry_rejects_a_prompt_inside_a_paste():
     border = '─' * 80
     text = f'Note\n⡿ Loading...\n{border}\n> /mod'
