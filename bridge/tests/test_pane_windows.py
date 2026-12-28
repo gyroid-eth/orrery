@@ -347,6 +347,7 @@ def test_selecting_an_outside_session_clears_the_previous_central_terminal(reade
     body = _function_body("jumpToSessionTarget")
     script = r"""
 let activeId='main-pane',pendingJump='old-jump',pendingJumpReader=false,splitVisible=true;
+const window={};
 let terminalLessAgent=null,paneWindowSelection=null,pendingStageSession=null,activeRemoteSession=null;
 const paneWindows=new Map([['WindowAgent',{kind:'window'}]]);
 const scrName={closest(){return null;}},scrPath={},scrBadge={},promptTarget={textContent:'MainAgent'},promptAva={hidden:false};
@@ -446,6 +447,8 @@ class CustomEvent{constructor(type,options){this.type=type;this.detail=options.d
 const stageEmpty={style:{display:'none'}},focused=[];
 const panes=new Map(),sessionGroups=new Map(),splitSessions=[];
 const paneCountEl=null,sessChip=null,tabsEmpty={style:{}};
+const tabsEl={querySelector:()=>null};
+function splitCount(){return splitSessions.length;}
 const splitChip={classList:{toggle(){}}},layoutChip={};
 let terminalLessAgent=null,emptyAtClose,headReset=false;
 function currentSplitPreset(){return 'auto';}

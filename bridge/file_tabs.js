@@ -104,7 +104,20 @@
     return {ref,record};
   }
 
-  let active=null;
+  let active=null,selectedFile=null;
+  // The conversation remains the recipient when a file cell takes focus.
+  function selectCell(event){
+    const cell=event.target.closest('.split-cell');
+    if(cell)selectedFile=cell.fileEntry||null;
+  }
+  stageEl.addEventListener('pointerdown',selectCell,true);
+  stageEl.addEventListener('focusin',selectCell,true);
+  function closeCurrent(){
+    const entry=active||(splitVisible&&(selectedFile||(!splitSessions.length&&splitFiles[0])));
+    if(!entry)return false;
+    remove(entry);
+    return true;
+  }
   function stop(entry){
     if(!entry.panel)return;
     entry.open.removeAttribute('aria-current');
@@ -113,6 +126,7 @@
     entry.panel.remove();entry.panel=null;
   }
   function leave(){
+    selectedFile=null;
     if(!active)return;
     stop(active);active=null;
   }
@@ -155,6 +169,7 @@
     else renderStage();
   }
   function sync(members){
+    if(selectedFile&&!members.includes(selectedFile))selectedFile=null;
     for(const entry of entries.values()){
       entry.node.classList.toggle('split-member',splitFiles.includes(entry));
       if(members.includes(entry)){
@@ -296,7 +311,7 @@
   function splitRecord(file){
     const entry=ensure(file);if(entry)toggleSplit(entry,file.agent);
   }
-  root.fileTabs=Object.freeze({choose,mailPin,sync,leave,startSplit,splitRecord,get active(){return active;}});
+  root.fileTabs=Object.freeze({choose,mailPin,sync,leave,closeCurrent,startSplit,splitRecord,get active(){return active;}});
   try{
     const files=JSON.parse(localStorage.getItem(storage));
     if(Array.isArray(files))for(const f of files){

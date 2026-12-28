@@ -113,8 +113,13 @@ def test_file_tab_ink_delivery(cockpit, tmp_path, ext):
     assert js("files.uploads.length") == 1
 
 
-def test_unsubmitted_file_comment_survives_tab_close(cockpit, tmp_path):
+@pytest.mark.parametrize('action', ['button', 'desktop', 'split'])
+def test_unsubmitted_file_comment_survives_tab_close(cockpit, tmp_path, action):
     js, wait, client = open_file(cockpit, tmp_path, 'md')
+    session = js('activeSession()')
+    if action == 'split':
+        js("toggleSplitSession(activeSession())")
+        wait("!!document.querySelector('.file-cell .conversation-preview-edit-markdown')")
     js.press('.conversation-preview-edit-markdown')
     js(PRESS + """(()=>{const r=document.createRange();
       r.selectNodeContents(document.querySelector('.conversation-preview-markdown p'));
@@ -122,9 +127,25 @@ def test_unsubmitted_file_comment_survives_tab_close(cockpit, tmp_path):
     wait("document.activeElement.matches('.conversation-pdf-region-editor textarea')")
     client.call('Input.insertText', text='Keep this unfinished')
     wait("pinDeck.reader.notes[0]?.comment==='Keep this unfinished'")
-    js.press('.file-tab button:last-child')
+    if action == 'button':
+        js.press('.file-tab button:last-child')
+    else:
+        assert js('closeDesktopPane()')
+        assert js('[activeSession(),!!document.querySelector(".file-tab"),splitVisible]') == [session, False, False]
     wait("!!document.querySelector('.conversation-scroll .pin-card:not([hidden])')")
     assert js("pinDeck.reader.notes[0].comment") == 'Keep this unfinished'
+
+
+def test_desktop_close_follows_touch_back_to_conversation(cockpit, tmp_path):
+    js, wait, _ = open_file(cockpit, tmp_path, 'md')
+    js("toggleSplitSession(activeSession())")
+    wait("!!document.querySelector('.file-cell .conversation-preview-markdown p')")
+    js.press('.file-cell .conversation-preview-markdown p')
+    js.press('.split-cell:not(.file-cell) .conversation-files .conversation-file')
+    assert js('closeDesktopPane()')
+    assert js('!splitSessions.length && !!document.querySelector(".file-cell")')
+    assert js('closeDesktopPane()')
+    assert js('!document.querySelector(".file-tab") && !splitVisible')
 
 
 def draw(js, wait, client, index):
