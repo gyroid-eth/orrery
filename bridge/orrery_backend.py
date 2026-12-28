@@ -4247,6 +4247,187 @@ async def _recorded_pdf_region_grant(request, store, token, expected=None):
     return grant
 
 
+# Live previews own their strokes. Only bounded, undelivered messages live here.
+class InkPeer:
+    def __init__(self, peers, key, owner, room, check):
+        self.peers, self.key, self.owner, self.room = peers, key, owner, room
+        self.check = check
+        self.id = secrets.token_hex(12)
+        self.pending = []
+        self.size = 0
+        self.ready = asyncio.Event()
+        self.waiting = False
+        self.expire = asyncio.get_running_loop().call_later(24, self.close)
+
+    def others(self):
+        return [p for p in self.peers.values() if p is not self and p.room == self.room]
+
+    def post(self, event):
+        self.size += len(event)
+        if self.size > 2_000_000 or len(self.pending) >= 256:
+            self.close()  # slow subscriber must rejoin for a fresh snapshot
+            return
+        self.pending.append(event)
+        self.ready.set()
+
+    def close(self):
+        if self.peers.get(self.key) is self:
+            del self.peers[self.key]
+            self.expire.cancel()
+            self.ready.set()
+            for p in self.others():
+                p.post(json.dumps(['left', self.id]))
+
+    async def wait(self, request):
+        if self.waiting:
+            raise ValueError
+        self.waiting = True
+        self.expire.cancel()
+        self.expire = asyncio.get_running_loop().call_later(24, self.close)
+        try:
+            try:
+                await asyncio.wait_for(self.ready.wait(), 11)
+            except asyncio.TimeoutError:
+                pass
+            await self.check(request)
+            if self.peers.get(self.key) is not self:
+                raise ValueError
+            self.ready.clear()
+            batch = []
+            n = 0
+            while self.pending and n < 256000:
+                msg = self.pending.pop(0)
+                n += len(msg)
+                batch.append(msg)
+            self.size -= n
+            if self.pending:
+                self.ready.set()
+            return batch
+        finally:
+            self.waiting = False
+
+
+async def ink_room(request, store, target, name):
+    from conversation_preview import resolve_clicked_path
+    version = target.pop('version')
+    if not isinstance(version, str) or not re.fullmatch('[0-9a-f]{64}', version):
+        raise ValueError
+    mobile = name is not None
+    ref, media = target.get('ref'), target.get('media')
+    grant = row = None
+    if set(target) == {'ref'}:
+        row = await conversation_bound_row(request, store.owner(ref))
+        path, data = await asyncio.to_thread(store.read, ref, row, mobile=mobile,
+                                             raw_image=True, with_image_path=True)
+    elif set(target) == {'path'}:
+        if mobile:
+            row = await phone_document_row(request, name)
+        _, path = await asyncio.to_thread(resolve_clicked_path, target['path'])
+        data = await asyncio.to_thread(store.read_file, path, raw_image=True)
+    elif set(target) == {'media'}:
+        grant = store.media_context(media)
+        if grant.projection or grant.path.suffix.lower() != '.pdf':
+            raise ValueError
+        if isinstance(grant.origin, RecordedDesktopPdfOrigin):
+            if mobile:
+                raise ValueError
+            await _recorded_pdf_region_grant(request, store, media)
+        elif isinstance(grant.origin, LinkedDesktopPdfOrigin):
+            if mobile or not local_recorded_pdf_request(request):
+                raise ValueError
+            await asyncio.to_thread(store.verify_linked_pdf, grant, listed=False)
+        elif grant.origin is not None:
+            row = await phone_document_row(request, grant.origin.owner[0])
+            await asyncio.to_thread(store.open_phone_media, media, row)
+        data, _, path = await asyncio.to_thread(_read_pdf_note_bytes, store, None, None, True, fixed=(media, grant))
+    elif not mobile and set(target) in ({'document','target'}, {'document','target','wiki'}):
+        args = target['document'], target['target'], target.get('wiki', True)
+        path = await asyncio.to_thread(store.document_media_path, *args[:2], wiki=args[2])
+        if path.suffix.lower() == '.pdf':
+            data, _, path = await asyncio.to_thread(_read_pdf_note_bytes, store, *args)
+        else:
+            data = await asyncio.to_thread(store.read_file, path, raw_image=True)
+    else:
+        raise ValueError
+
+    def signature():
+        with open_file(path) as (_, info):
+            return media_signature(info)
+
+    stamp = await asyncio.to_thread(signature)
+    if (grant and stamp != grant.signature) or (await asyncio.to_thread(hashlib.sha256, data)).hexdigest() != version:
+        raise ValueError
+    bound = conversation_binding(row) if row else None
+
+    async def check(req):
+        if ref:
+            store.owner(ref)
+        if media and store.media_context(media) is not grant:
+            raise ValueError
+        if bound and conversation_binding(await conversation_bound_row(req, row['name'])) != bound:
+            raise ValueError
+        if await asyncio.to_thread(signature) != stamp:
+            raise ValueError
+    return (path, version, stamp), check
+
+
+async def preview_ink(request):
+    headers = {'Cache-Control':'no-store'}
+    try:
+        mobile = request.query_string == 'mobile=1'
+        if mobile:
+            if _is_direct_loopback(request) is None or 'Origin' in request.headers or 'Sec-Fetch-Site' in request.headers:
+                raise ValueError
+        elif request.query or not _pdf_note_from_local_page(request):
+            raise ValueError
+        body = await request.json()
+        name = body['name'] if mobile else None
+        if mobile and (not isinstance(name, str) or not re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,95}', name)):
+            raise ValueError
+        key, action = body['key'], body['action']
+        if not isinstance(key, str) or not re.fullmatch('[a-f0-9]{48}', key):
+            raise ValueError
+        store = request.app[CONVERSATION_REFERENCES_KEY]
+        peers = store.ink_peers
+        result = {}
+        if action == 'join':
+            client = body['client']
+            if not isinstance(client,str) or not re.fullmatch('[a-f0-9]{48}', client):
+                raise ValueError
+            room, check = await ink_room(request, store, body['target'], name)
+            if key in peers or len(peers) >= 48:
+                raise ValueError
+            for old in list(peers.values()):
+                if old.owner == (name, client) and old.room == room:
+                    old.close()
+            peer = peers[key] = InkPeer(peers, key, (name, client), room, check)
+            result['others'] = [p.id for p in peer.others()]
+            for p in peer.others():
+                p.post(json.dumps(['join', peer.id]))
+        else:
+            peer = peers[key]
+            if peer.owner[0] != name:
+                raise ValueError
+            if action == 'leave':
+                peer.close()
+            elif action == 'wait':
+                result['events'] = await peer.wait(request)
+            elif action == 'push':
+                event = json.dumps(['ink',peer.id,body['delta']], separators=(',',':'), allow_nan=False)
+                if len(event) > 512000:
+                    raise ValueError
+                await peer.check(request)
+                if peers.get(key) is not peer:
+                    raise ValueError
+                for p in peer.others():
+                    p.post(event)
+            else:
+                raise ValueError
+        return web.json_response(dict(ok=True,**result), headers=headers)
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError, ClientError, HistoryUnavailable, PreviewUnavailable):
+        return web.json_response({'ok':False}, status=400, headers=headers)
+
+
 async def preview_image_region(request: web.Request) -> web.Response:
     """Verify an image's SHA-256 and optionally crop a normalized [0..10000] area."""
     headers = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
@@ -8712,6 +8893,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_post('/telemetry/conversation/mail-path', preview_mail_path)
     app.router.add_get('/telemetry/conversation/markdown-media', preview_markdown_media)
     app.router.add_post('/telemetry/conversation/markdown-note', preview_markdown_note)
+    app.router.add_post('/telemetry/conversation/ink', preview_ink)
     app.router.add_post('/telemetry/conversation/image-region', preview_image_region)
     app.router.add_post('/telemetry/conversation/path-probe', probe_conversation_paths)
     app.router.add_post('/telemetry/conversation/reveal', reveal_conversation_reference)

@@ -465,6 +465,7 @@
     const full=[0,0,10000,10000];
     const ink=root.OrreryInk?.mount({
       paper,host:body.parentElement,scroller:body,signal:layout.signal,proofs,field:'imageRegionProof',mine,
+      share:()=>!paper&&!still&&!source.peerPdf?.()&&{target:{...target,version},current:scope.current},
       stage:note=>stage(still?{...note,...still.describe(full)}:note),
       current:item=>item.version===scope.version&&!item.stale&&(!still||item.frame.id===still.frame()?.id),composer:()=>composer,
       onMode:mesh?enabled=>{

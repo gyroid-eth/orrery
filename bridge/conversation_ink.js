@@ -1253,7 +1253,120 @@ const CSS_LINEAR=root.CSS?.supports?.('transition-timing-function','linear(0,1)'
 
 let lastInkBar
 // Each annotated page is one ordinary note. Its private proof carries the editable strokes.
-function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,current,composer,ready,edit,zoom,draft,onMode}){
+// Only finished geometry travels. Remote marks live on their own transparent
+// sheets, never in proofs, undo, hit tests, thumbnails or outgoing comments.
+function shareInk({name,target,current},pages,itemsOf,draw){
+ const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('')
+ const client=secret(),ids=new WeakMap(),others=new Map(),sent=new Map()
+ const url=(name?'/view':'/telemetry')+'/conversation/ink'
+ let life,key,retry,stopped=false,busy=false,dirty=false,delay=600
+ let next=0
+ function receive([op,peer,delta]){
+  if(op==='join'){others.set(peer,new Map());sent.clear();return}
+  if(op==='left'){others.delete(peer);return}
+  const map=others.get(peer)
+  if(!map)return
+  for(const [id,page,pen,data] of delta){
+   if(!Number.isSafeInteger(id))continue
+   if(!page){map.delete(id);continue}
+   if(!Number.isInteger(page)||page<1||page>9999||![0,1,2].includes(pen.type)||
+    !/^#[0-9a-f]{6}$/i.test(pen.color)||!(pen.w>=1&&pen.w<=30&&pen.alpha>=10&&pen.alpha<=100))continue
+   const xy=new Float32Array(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer),line=[]
+   for(let i=0;i<xy.length;i+=2){
+    if(!(xy[i]>=0&&xy[i]<=W&&xy[i+1]>=0&&xy[i+1]<=1000000))throw Error()
+    line.push([xy[i],xy[i+1]])
+   }
+   if(line.length)map.set(id,{page,pen,line})
+  }
+ }
+ function paint(){
+  for(const p of pages.values()){
+   const marks=[]
+   if(p.visible)for(const map of others.values())for(const item of map.values())if(item.page===p.page)marks.push(item)
+   draw(p,marks)
+  }
+ }
+ async function request(action,data={},signal=life.signal){
+  const timer=setTimeout(()=>{if(life.signal===signal)life.abort()},16000)
+  try{
+   const res=await fetch(url,{method:'POST',signal,cache:'no-store',referrerPolicy:'no-referrer',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({name,key,action,...data})})
+   if(!res.ok)throw Error()
+   return await res.json()
+  }finally{clearTimeout(timer)}
+ }
+ function send(){
+  if(!others.size||stopped)return
+  dirty=true
+  if(!busy)queueMicrotask(flush)
+ }
+ async function flush(){
+  if(busy||!dirty||!others.size||stopped||!current())return
+  busy=true
+  const own=life
+  try{
+   while(dirty&&others.size&&!own.signal.aborted){
+    dirty=false
+    const live=new Set(),batch=[]
+    for(const page of pages.keys())for(const {line,pen} of itemsOf(page)){
+     if(!ids.has(line))ids.set(line,++next)
+     const id=ids.get(line)
+     live.add(id)
+     if(sent.has(id))continue
+     const xy=new Float32Array(line.length*2)
+     for(let i=0;i<line.length;i++)xy.set(line[i],2*i)
+     const bytes=new Uint8Array(xy.buffer)
+     let raw=''
+     for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
+     const {w,type,color,alpha,dark}=pen
+     batch.push([id,page,{w,type,color,alpha,dark},btoa(raw)])
+     sent.set(id,true)
+    }
+    for(const id of sent.keys())if(!live.has(id)){batch.push([id]);sent.delete(id)}
+    while(batch.length&&!own.signal.aborted){
+     let n=0,size=0
+     while(n<batch.length&&size<96000)size+=(batch[n++][3]?.length||0)+128
+     await request('push',{delta:batch.splice(0,n)},own.signal)
+    }
+   }
+  }catch{own.abort()}finally{if(own===life)busy=false}
+ }
+ function leave(){
+  life?.abort()
+  if(key)fetch(url,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name,key,action:'leave'})}).catch(()=>{})
+  key=null;others.clear();sent.clear();busy=false;paint()
+ }
+ async function start(){
+  if(stopped||!current())return
+  life=new AbortController();key=secret()
+  try{
+   const joined=await request('join',{client,target})
+   if(stopped)return
+   for(const id of joined.others)others.set(id,new Map())
+   send()
+   while(!stopped&&current()){
+    const {events}=await request('wait')
+    if(stopped||!current())break
+    delay=600
+    if(events.length){
+     for(const event of events)receive(JSON.parse(event))
+     paint();send()
+    }
+   }
+  }catch{}finally{
+   leave()
+   if(!stopped&&current()){
+    retry=setTimeout(start,delay);delay=Math.min(30000,delay*2)
+   }
+  }
+ }
+ start()
+ return {send,paint,stop(){stopped=true;clearTimeout(retry);leave()}}
+}
+
+function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,current,composer,ready,edit,zoom,draft,onMode,share}){
+ let remote
  const bar=document.createElement('div')
  bar.hidden=true;bar.className='conversation-ink'
  host.append(bar)
@@ -1469,6 +1582,17 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   if(tint){node.className='conversation-ink-tint';p.layer.before(node)}else p.layer.prepend(node)
   return ctx
  }
+ function paintRemote(p,items){
+  const old=p.remote||[]
+  if(old.length===items.length&&items.every((a,i)=>old[i]===a))return
+  const append=old.every((a,i)=>items[i]===a)
+  if(!append){
+   p.remoteInk?.canvas.remove();p.remoteTint?.canvas.remove()
+   p.remoteInk=p.remoteTint=null
+  }
+  p.remote=items
+  replay(items,pen=>tinted(pen)?p.remoteTint??=canvas(p,true):p.remoteInk??=canvas(p,false,pen.type===1),append?old.length:0)
+ }
  function refresh(p){
   p.layer.classList.toggle('drawing',enabled&&!bar.hidden)
   if(!p.visible)return
@@ -1514,15 +1638,17 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   }
   ring.sync()
   for(const p of pages.values())refresh(p)
+  remote?.send()
  }
  function release(p){
+  paintRemote(p,[])
   p.layer.replaceChildren();p.tint?.canvas.remove();p.ctx=p.tint=null;p.items=[];p.visible=false
  }
  const observer=new IntersectionObserver(entries=>{
   for(const entry of entries){
    const p=pages.get(+entry.target.dataset.inkPage)
    if(p?.layer!==entry.target)continue
-   if(entry.isIntersecting){p.visible=true;refresh(p)}
+   if(entry.isIntersecting){p.visible=true;refresh(p);remote?.paint()}
    else if(writer?.p!==p)release(p)
   }
  })
@@ -1556,6 +1682,9 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   const layer=document.createElement('div'),p={layer,page,height,blob,items:[]}
   layer.className='conversation-ink-layer';layer.dataset.inkPage=page
   pages.set(page,p);node.append(layer);refresh(p);observer.observe(layer);ring.retone()
+  const spec=!remote&&share?.()
+  if(spec)remote=shareInk(spec,pages,itemsOf,paintRemote)
+  else remote?.send()
   // A fast stroke can start a native fling that consumes the next tap.
   // Keep the pointer stream for drawing and pinch zoom, and leave comment buttons alone.
   layer.addEventListener('touchstart',e=>{
@@ -1633,6 +1762,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   }
  }
  function clear(){
+  remote?.stop();remote=null
   cancel();observer.disconnect();pages.forEach(p=>{release(p);p.layer.remove()});pages.clear()
   fingers.clear();history.length=0
  }
