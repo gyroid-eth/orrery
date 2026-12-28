@@ -114,8 +114,13 @@ def test_j1_real_pointer_in_split_jumps_only_owner_buffer(cockpit):
       for(const id of ['%901','%902']){const p=panes.get(id);p.meta.alternateOn=false;p._wheelAlternate=false;writePaneOutput(p,{snapshot:true,data:splitJump+'\r\n'+('Later generated row\r\n').repeat(100)})}""")
     wait("[...panes.values()].every(p=>!hostSnapshotPending(p.host))")
     time.sleep(.2)
-    js("""document.querySelector('.split-cell .conversation-scroll').scrollTop=1e9;
-      document.querySelectorAll('.split-cell .conversation-scroll')[1].scrollTop=120;packets.length=0;""")
+    js("document.querySelector('.split-cell .conversation-scroll').scrollTop=1e9;packets.length=0")
+    # The Reader keeps the place a person scrolled to, not one set by a script.
+    other=js("(()=>{const r=document.querySelectorAll('.split-cell .conversation-scroll')[1].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
+    client.call('Input.dispatchMouseEvent',type='mouseWheel',**other,deltaX=0,deltaY=-1200)
+    wait("""(()=>{const e=document.querySelectorAll('.split-cell .conversation-scroll')[1],same=e.scrollTop===window.lastTop;
+      window.lastTop=e.scrollTop;return same&&e.scrollTop<e.scrollHeight-e.clientHeight-1000})()""")
+    place=js("window.lastTop")
     rect=js("(()=>{const r=[...document.querySelectorAll('.split-cell .conversation-text')].find(e=>e.textContent===splitJump).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
     client.call('Input.dispatchMouseEvent',type='mousePressed',x=rect['x'],y=rect['y'],button='left',clickCount=1)
     client.call('Input.dispatchMouseEvent',type='mouseReleased',x=rect['x'],y=rect['y'],button='left',clickCount=1)
@@ -124,7 +129,7 @@ def test_j1_real_pointer_in_split_jumps_only_owner_buffer(cockpit):
     assert js("panes.get('%902').term.getSelection()") == ''
     assert js("document.querySelector('.split-cell .conversation-panel').hidden")
     assert not js("document.querySelectorAll('.split-cell .conversation-panel')[1].hidden")
-    assert js("document.querySelectorAll('.split-cell .conversation-scroll')[1].scrollTop")==120
+    assert js("document.querySelectorAll('.split-cell .conversation-scroll')[1].scrollTop")==place
     assert js("packets.filter(p=>['input','resize','claim','release'].includes(p.type))")==[]
 
 
