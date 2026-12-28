@@ -3803,9 +3803,13 @@ async def preview_mail_path(request: web.Request) -> web.Response:
              'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
     try:
         payload=await request.json()
-        if request.query or not isinstance(payload,dict) or set(payload)!={'path'}:
+        if request.query or not isinstance(payload,dict):
             raise PreviewUnavailable('invalid_query')
         store=request.app[CONVERSATION_REFERENCES_KEY]
+        if set(payload)=={'path','refs'} and local_recorded_pdf_request(request):
+            ref=await asyncio.to_thread(store.shown_ref,payload['path'],payload['refs'])
+            return web.json_response(dict(ok=True,ref=ref),headers=headers)
+        if set(payload)!={'path'}:raise PreviewUnavailable('invalid_query')
         result=await asyncio.to_thread(store.read_mail_path,payload['path'])
         return web.json_response(dict(result,ok=True),headers=headers)
     except PreviewUnavailable as exc:

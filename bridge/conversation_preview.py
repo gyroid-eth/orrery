@@ -708,6 +708,16 @@ class ReferenceStore:
             self.prune()
         return dict(id=ref,label=path.name[:160],kind='file',**location_of(path))
 
+    def shown_ref(self,value,refs):
+        """Match only the Reader's existing show_files chips, newest first."""
+        if not isinstance(refs,list) or not isinstance(value,str) or not value.startswith('/'):
+            raise PreviewUnavailable('invalid_query')
+        path=str(Path(value).resolve())
+        with self.lock:
+            for ref in refs:
+                if isinstance(ref,str) and self.refs.get(ref,{}).get('shown_path')==path:
+                    return ref
+
     def read_mail_path(self,value):
         """An explicit Mail click can preview a supported file under the local home."""
         if not isinstance(value,str) or len(value)>2000 or not value.startswith(('/','~/')):
@@ -1132,6 +1142,7 @@ class ReferenceStore:
                 self.by_key[key]=ref
                 self.refs[ref]=dict(key=key,row=binding(row),inode=identity(stream),offset=offset,digest=digest,
                                     index=index,step_image=step_image,result_id=proof)
+                if shown and not step_image:self.refs[ref]['shown_path']=str(path)
                 self.refs.move_to_end(ref)
                 reference=dict(id=ref,label=path.name[:160],kind='image' if path.suffix.lower() in IMAGE_EXT else 'file')
                 if pdf:

@@ -21320,8 +21320,9 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
       await loadCockpitMarkdown();
       if(!options.isCurrent())return;
       const source=new OrreryConversationSource.Source();
-      const data=await source.mailPathPreview(path,{signal:options.signal});
-      const ref={path,label:data.label||path.split('/').pop()};
+      let pending;
+      const mail=()=>pending??=source.mailPathPreview(path,{signal:options.signal});
+      const fileRef=data=>({path,label:data.label||path.split('/').pop()});
       const {session,senderId,isCurrent}=options;
       const available=()=>{
         if(!session||!isCurrent()||!conversationView.enabled()||paneWindows.has(session)||
@@ -21333,6 +21334,12 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
         if(!available())return false;
         const view=await conversationView.ready();
         if(!view||!available())return false;
+        const refs=view.stickerRefs(session);
+        const match=refs.length&&await source.pathRequest('/telemetry/conversation/mail-path',
+          {path,refs},{signal:options.signal}).catch(()=>null);
+        const data=match?.ref?null:await mail();
+        if(!available())return false;
+        const ref=match?.ref?{id:match.ref}:fileRef(data);
         jumpToSessionTarget(session);
         if(activeSession()!==session||!available())return false;
         view.open();
@@ -21342,7 +21349,8 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
         if(isCurrent()&&viewer?.selected)viewer.close();
         return;
       }
-      await show(ref,data,{...options,source});
+      const data=await mail();
+      await show(fileRef(data),data,{...options,source});
     },
     async openStickerFilePreview(label,data,media,isCurrent){
       await loadCockpitMarkdown();

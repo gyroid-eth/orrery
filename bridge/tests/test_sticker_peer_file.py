@@ -254,6 +254,62 @@ def test_the_windows_card_names_the_file_and_says_why(cockpit):  # noqa: F811
     assert js("!document.querySelector('[data-id=near] .sticker-attachment-btn')") and js('asked.length') == count
 
 
+def test_sticker_matches_only_loaded_shown_paths(tmp_path):
+    from conversation_preview import ReferenceStore
+    from test_conversation_show_files_pdf import chips, codex
+    store = ReferenceStore()
+    for name in ('deck.pptx', 'part.obj', 'page.html'):
+        path = tmp_path.resolve() / name
+        path.write_bytes(b'fixture')
+        ref, = chips(codex(path.parent, path), store)
+        ids = [ref['id']]
+        assert store.shown_ref(str(path.parent) + '//' + name, ids) == ref['id']
+        assert store.shown_ref(str(path.parent / 'other' / name), ids) is None
+        assert store.shown_ref(str(path), []) is None
+
+
+def test_sticker_opens_loaded_chips(cockpit):  # noqa: F811
+    js, wait = open_agents_fixture(cockpit, {'Example': 'codex'})
+    js("""applyHostPlatform({host:'mac'});
+      openFixtureAgent('Example');finishAgentAttach('Example',1);
+      window.pressed=[];
+      const chip=(id,label)=>({id:id.repeat(32),label,kind:'file',...(label.endsWith('.html')?{format:'html'}:{})});
+      const files=[chip('a','deck.pptx'),chip('b','part.obj'),chip('c','page.html'),chip('d','deck.pptx')];
+      const proto=OrreryConversationSource.Source.prototype;
+      proto.read=async()=>({mode:'cursor',after:'end',events:files.map((ref,i)=>({
+        id:String(i+1),kind:'text',role:'assistant',text:'Shown',references:[ref]}))});
+      proto.pathRequest=async(url,body)=>{
+        if(url.endsWith('/html-document')){
+          pressed.push(body.ref);return {ok:true,text:'<p>Example</p>',document_path:'/work/page.html',editable:[]};
+        }
+        if(!body.refs)throw Error('unsupported');
+        return {ref:body.refs.find(id=>files.some(f=>f.id===id&&body.path==='/work/'+f.label))};
+      };
+      proto.reference=async(id,{mesh})=>{
+        if(mesh)return new TextEncoder().encode('v 0 0 0\\nv 1 0 0\\nv 0 1 0\\nf 1 2 3').buffer;
+        pressed.push(id);
+        return id.startsWith('b')?{kind:'mesh',format:'obj',mesh_version:'f'.repeat(64),document_path:'/work/part.obj'}:
+          {kind:'pdf',label:'deck.pptx',mime:'application/pdf',media:'m'.repeat(32)};
+      };
+      proto.documentMedia=async({media})=>({url:'/telemetry/conversation/markdown-media?media='+media,mime:'application/pdf'});
+      window.openFile=path=>localStickerFile({file:path,session:'Example',open:'preview'});
+      conversationView.open();""")
+    wait("document.querySelectorAll('.conversation-files .conversation-file').length===4")
+    assert js("openFile('/other/deck.pptx')")['status'] == 'failed'
+    assert js("openFile('/work/missing.pptx')")['status'] == 'failed'
+    assert js('pressed') == []
+    assert js("openFile('/work/deck.pptx')") == {'status': 'opened'}
+    assert js('pressed.at(-1)') == 'd' * 32
+    wait("!!document.querySelector('.conversation-preview-add-pdf-note')")
+    assert js("openFile('/work/page.html')") == {'status': 'opened'}
+    assert js('pressed.at(-1)') == 'c' * 32
+    wait("""document.querySelector('iframe[title="HTML preview"]')?.contentDocument
+         ?.querySelector('iframe')?.getAttribute('sandbox')==='allow-scripts'""")
+    assert js("openFile('/work/part.obj')") == {'status': 'opened'}
+    assert js('pressed.at(-1)') == 'b' * 32
+    wait("!!document.querySelector('.conversation-preview-content canvas')")
+
+
 def test_local_sticker_preview(cockpit):  # noqa: F811
     js, wait = open_agents_fixture(cockpit, {'Example': 'codex', 'Other': 'claude'})
     js("""window.requests=[];window.raised=[];
