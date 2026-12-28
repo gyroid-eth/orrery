@@ -777,7 +777,7 @@ def test_one_composer_old_draft(staged):
     assert js("promptInput.value==='Other text'&&promptFiles.entries[0]?.name==='other.txt'")
     js.press('.pin-head [title="Collapse"]')
     wait("readDraft().then(d=>d?.collapsed&&d.summary==='Old draft'&&d.attachments.length===1)")
-    js.press('.pin-head [title="Expand"]')
+    js.press('.pin-head [aria-label="Expand"]')
     js("currentAgents[0].mail_agent_id=34;pinDeck.refresh()")
     wait("pinDeck.enabled()&&!pinDeck.reader.hasReference")
     js("summary('');promptFiles.clear();currentAgents[0].mail_agent_id=33;pinDeck.refresh()")

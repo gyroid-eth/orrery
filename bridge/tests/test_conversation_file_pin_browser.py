@@ -74,6 +74,24 @@ def wait_preview(js, wait, ready):
     assert js(ready), js(message)
 
 
+def test_escape_closes_pin_menu_before_preview(cockpit):
+    js, wait = reader(cockpit)
+    js.press('.conversation-files .conversation-file')
+    wait_preview(js, wait, None)
+    js.press('.conversation-file-pin-action')
+    assert js("document.activeElement.matches('.file-pin-menu:popover-open button')")
+
+    def escape():
+        for event in ('keyDown', 'keyUp'):
+            cockpit[2].call('Input.dispatchKeyEvent', type=event, key='Escape', windowsVirtualKeyCode=27)
+
+    escape()
+    assert js("!document.querySelector('.file-pin-menu:popover-open')")
+    assert js("document.activeElement.matches('.conversation-preview:not([hidden]) .conversation-file-pin-action')")
+    escape()
+    wait("!document.querySelector('.conversation-preview:not([hidden])')")
+
+
 def test_multiple_files_reload_reauthorize_and_unpin(cockpit):
     js, wait = reader(cockpit)
     assert js("!document.querySelector('.conversation-file-pin')")

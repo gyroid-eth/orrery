@@ -272,6 +272,9 @@
       menu.style.top=Math.max(4,box.bottom+menu.offsetHeight+6<innerHeight?box.bottom+4:box.top-menu.offsetHeight-4)+'px';
       menu.ontoggle=e=>{if(e.newState==='closed')menu.remove();};
       menu.onkeydown=e=>{
+        if(e.key==='Escape'){
+          e.preventDefault();e.stopPropagation();menu.hidePopover();control.focus({preventScroll:true});return;
+        }
         if(!['ArrowDown','ArrowUp'].includes(e.key))return;
         e.preventDefault();const buttons=[...menu.children];
         buttons[(buttons.indexOf(e.target)+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus();
