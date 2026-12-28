@@ -9363,7 +9363,8 @@ function isBulkSelectableKind(agent){
 function isBulkSelectableAgent(agent){
   // Select shows a row kept from an earlier pass, but greyed out: a bulk Exit
   // or Reboot acts on what the roster observes now (#478).
-  return isBulkSelectableKind(agent)&&!agent.rosterUnobserved;
+  return isBulkSelectableKind(agent)&&!agent.rosterUnobserved&&
+    (agent.terminal!==false||availableSessions.has(agent.name));
 }
 function isBulkAgentRunning(agent){
   if(!agent)return false;
@@ -9374,7 +9375,7 @@ function isBulkSelectablePeer(agent){
   if(!agent||!agent.name)return false;
   const raw=agent.raw||agent;
   const remote=agent.isLocal===false||raw.isLocal===false||Boolean(agent.partyKey||raw.party_key);
-  return Boolean(remote&&agent.shareable!==false&&raw.shareable!==false&&
+  return Boolean(remote&&raw.terminal!==false&&agent.terminal!==false&&agent.shareable!==false&&raw.shareable!==false&&
     !raw.retired&&raw.category!=='retired'&&raw.category!=='warmup');
 }
 function isBulkPeerExitEligible(agent){
@@ -9580,7 +9581,7 @@ function showBulkTargets(locals,peers){
   const rows=locals.map(a=>[a.name,a.name,a.lifecycle==='persistent']);
   for(const [key,peer] of peers){
     const a=peer.raw||peer;
-    rows.push([key,a.name+'@'+(a.machine_slug||a.machine_name||'remote'),a.lifecycle==='persistent'||peer.lifecycle==='persistent']);
+    rows.push([key,a.name+'@'+(a.machine_slug||a.machine_name||a.machine_id||'remote'),a.lifecycle==='persistent'||peer.lifecycle==='persistent']);
   }
   const next=JSON.stringify([rows,bulkActionArmed,bulkActionBusy,OrreryDemo.on]);
   if(next===targetKey)return;
@@ -9652,7 +9653,11 @@ function setRosterSelectMode(on){
 }
 function toggleBulkAgent(name){
   const agent=currentAgentNamed(name);
-  if(!rosterSelectMode||bulkActionBusy||!isBulkSelectableAgent(agent))return;
+  if(!rosterSelectMode||bulkActionBusy)return;
+  if(!isBulkSelectableAgent(agent)){
+    if(agent?.terminal===false)showToast('This agent has no terminal input',true);
+    return;
+  }
   clearBulkActionArm();
   if(bulkSelectedAgents.has(name))bulkSelectedAgents.delete(name);
   else bulkSelectedAgents.add(name);
@@ -9664,7 +9669,10 @@ function toggleBulkPeer(agent,event){
     if(typeof event.preventDefault==='function')event.preventDefault();
     if(typeof event.stopPropagation==='function')event.stopPropagation();
   }
-  if(!isBulkSelectablePeer(agent))return true;
+  if(!isBulkSelectablePeer(agent)){
+    if(agent?.terminal===false||agent?.raw?.terminal===false)showToast('This agent has no terminal input',true);
+    return true;
+  }
   const key=String(agent.party_key||agent.partyKey||'');
   if(!key)return true;
   clearBulkActionArm();

@@ -1,4 +1,4 @@
-"""Persistent agents accept pinned sticker replies while staying out of bulk send."""
+"""Persistent agents can receive messages and pinned sticker replies."""
 import shutil
 import subprocess
 import unittest
@@ -82,8 +82,7 @@ const agents=new Map();
     agents.set(name,agent);
     availableSessions.set(name,{session:name,windows:1,paneId:'%1',sessionId:'$1',created:1700000000});
     livePane={session:name,paneId:'%1',tmuxSessionId:'$1',tmuxSessionCreated:1700000000,incarnation:'v1',pane:{meta:{...agent}}};
-    // Bulk send MUST still exclude persistent agents.
-    assert.equal(recipientRefusal(agent),'This agent is managed separately',program);
+    assert.equal(recipientRefusal(agent),'',program);
     // Sticker display gets a pin and enables the reply input.
     const nonce=String(i+1).repeat(64).slice(0,64);
     await receiveStickerDisplay({

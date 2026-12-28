@@ -28,6 +28,9 @@ def test_status_is_named_and_no_action_is_offered(cockpit, live, label):
     wait(tile + "!==null")
     assert js(tile + ".querySelector('.agent-status').getAttribute('aria-label')") == label
     assert js("isBulkSelectableAgent(currentAgentNamed('GatewayFixture'))") is False
+    js("setRosterSelectMode(true);tiles.get('GatewayFixture').click()")
+    assert js("bulkSelectedAgents.size===0 && toastEl.textContent==='This agent has no terminal input'")
+    js("setRosterSelectMode(false)")
     assert js("recipientRefusal(currentAgentNamed('GatewayFixture'))")
     js("jumpToSessionTarget('GatewayFixture')")
     assert js("[scrName.textContent,scrBadge.textContent,activeSession()]") == ["GatewayFixture", "no terminal", None]
