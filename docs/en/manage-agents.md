@@ -3,8 +3,10 @@
 ![Use Select to pick multiple agents and send one instruction with Message, then select finished agents including one on a paired machine and confirm Exit to remove them from the list](../images/guides/select-agents.gif)
 
 1. Select an agent in **Agents** on the left to open its terminal.
-2. Turn on **Select** to choose agents (you can also select agents on paired machines).
-3. Choose **Message** to send one instruction to the selected agents, or **Exit** (check the count, then select **Confirm**) to end them together. For remote agents, **Message** targets one remote agent at a time, while **Exit** can combine local and remote agents (each paired machine decides whether its agent may be exited). **Reboot** works only on agents on this computer.
+2. Turn on **Select** to choose agents (you can also select agents on paired machines). You can select from search results, and your selection stays when you change the search. Selected names appear below. Choose a name to remove it.
+3. Choose **Message** to send one instruction to the selected agents, or **Exit** (check the count, then select **Confirm**) to end them together. Use **Reboot** to restart agents in the same conversations. Each paired machine decides whether its agent may be exited or rebooted.
+
+You can also select persistent agents, but only for **Message**. Their names show **Message only**, and **Exit** and **Reboot** leave them out. Agents without a terminal cannot be selected.
 
 ### Wait for the current task to finish
 
