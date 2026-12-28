@@ -33,9 +33,17 @@ Select **Search all agents** at the end of the list. Messages of the other agent
 
 [日本語](../read-a-file.md) · [Cockpit map](cockpit-map.md) · [Reader reference](usage.md#reader)
 
-## Pin one file at the top of a conversation
+## Pin a file, open it in a tab or split the view
 
-Open a file in a conversation on this computer and select the pin in the preview. Select the filename at the top to reopen it, even after a reload. Pinning another file replaces it. Select × beside the name to unpin it.
+Open a file in a conversation on this computer, select the pin in the preview and choose where to keep it.
+
+| Choice | What happens |
+| --- | --- |
+| The agent’s name | The filename appears at the top of the conversation. You can pin several files. |
+| **Tab** | The file gets its own tab at the top. You can open it from any conversation. |
+| **Split** | The file opens beside the conversation and gets a tab too. |
+
+Pinned names and tabs stay after a reload. Select **×** beside a name to remove it.
 
 The pin appears when Reader can identify the file in the conversation record. Ordinary files open with their current contents. If the original record or file is unavailable, or an upload has changed, Reader explains why it cannot open the file.
 
@@ -46,7 +54,7 @@ Open a shared file, use the pencil to mark a spot and type a comment or dictate 
 | File | How to point to a location |
 | --- | --- |
 | Markdown or PDF | Select text or box a figure or scan in a PDF. See [text selection requirements](voice.md). On Windows (WSL) and Linux you can also select Type 3 text in PDFs printed from Chrome when the glyph positions can be matched. |
-| Still image or video | Box an area to send a crop. Pause an attached video first to include the time. Press play beside the pencil to resume. You can also [select a time range](#select-a-time-range-in-a-video). |
+| Still image or video | Box an area to send a crop. Pause an attached video first to include the time. Press **▶** below the video to resume. You can also [select a time range](#select-a-time-range-in-a-video). |
 | HTML | Navigate to the slide, choose **Add notes** (pencil), then drag across text or click a spot. **Select area** records one box with its position, bounds and any text or component names inside, then restores text and point selection. Press the pencil again to use slide controls. |
 | STL or OBJ | Rotate and zoom, then pin or box an area to include the viewing angle. You can also [measure the model](#measure-a-3d-model). On a phone, rotate with one finger and zoom or pan with two. |
 | Word or PowerPoint | Open a .docx or .pptx shared in the conversation and annotate the PDF preview. |
@@ -55,6 +63,14 @@ Open a shared file, use the pencil to mark a spot and type a comment or dictate 
 Install LibreOffice on the computer holding the file. Without it, Word and PowerPoint previews show an installation prompt. Excel still shows saved values and formulas, but cannot recalculate missing results.
 
 Select a number to reopen a comment before sending. If only three comments appear after sending, select **+… more** in the message to see the rest and **Show less** to collapse them. If you see **Check delivery**, check the terminal. Choose **Return to draft** only if the message did not arrive.
+
+#### Send to several agents at once
+
+Type `@` and a name in the message box, then choose the agent from the list. You can send your message, file comments and drawings to several agents on the same computer together.
+
+- Only the agents you choose receive it. To include the agent whose conversation is open, choose its name too.
+- Agents that received the message are removed from the recipients. If any remain, select **Send** to try them again.
+- File comments cannot yet be sent to agents on another computer chosen with `@`.
 
 ### Mark up a file with the pen
 
@@ -76,6 +92,8 @@ Draw on PDFs, Word, PowerPoint, still images, HTML, Markdown, 3D models and a pa
 The tool, color, width, opacity and position of the wheel are kept for next time. On a phone, two fingers still scroll and zoom while you draw on a PDF, still image, HTML or Markdown. Video frames do not zoom. In 3D, a second finger cancels the unfinished stroke and returns to turning the model.
 
 For HTML, Markdown and 3D, the pen freezes what is on screen when you start. To mark another part, choose **Select an area or text**, move there and start again. If you see **Could not capture this view.**, use regular comments.
+
+You can keep 3D measurements and sections on screen while you draw. The lines and values become part of the picture you send. To measure something else, return with **Select an area or text**.
 
 ### Select a time range in a video
 
