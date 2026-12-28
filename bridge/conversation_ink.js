@@ -440,18 +440,7 @@ function paper(host,view,grab,feedback){
 const rad=Math.PI/180,clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),mod=(n,m)=>((n%m)+m)%m
 // The pen wheel. One zero-size point carries every part, so moving, opening and
 // spinning only ever change transform and opacity. Nothing runs while it rests.
-const INNER=131,CELL=22,SLOT=360/7
-function rgb(L,C,h){ // OKLCH
- const a=C*Math.cos(h*rad),b=C*Math.sin(h*rad)
- const l=(L+.3963377774*a+.2158037573*b)**3,m=(L-.1055613458*a-.0638541728*b)**3,s=(L-.0894841775*a-1.291485548*b)**3
- return [4.0767416621*l-3.3077115913*m+.2309699292*s,-1.2684380046*l+2.6097574011*m-.3413193965*s,-.0041960863*l-.7034186147*m+1.707614701*s]
-}
-function strongest(L,h){
- let a=0,b=.4
- for(let i=0;i<18;i++){const m=(a+b)/2;if(rgb(L,m,h).every(v=>v>-.0005&&v<1.0005))a=m;else b=m}
- return a
-}
-const hex=c=>'#'+c.map(v=>{v=clamp(v,0,1);v=v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055;return Math.round(v*255).toString(16).padStart(2,'0')}).join('')
+const INNER=131,CELL=198/7,SLOT=360/7
 const channels=x=>[1,3,5].map(i=>parseInt(x.slice(i,i+2),16)/255)
 const light=x=>channels(x).reduce((s,v,i)=>s+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4),0)
 const over=x=>light(x)>.24?'#17150f':'#fffdf6'
@@ -467,30 +456,32 @@ function shift(d,x,y){
   return c+v.map((n,i)=>(n+(i%2?y:x)).toFixed(2)).join(' ')
  })
 }
-let palette
-// Every hue is as long as it stays vivid. Darks lean to brown, green or blue
-// instead of turning olive. Pastels and neutrals sit between the vivid rays.
-function colours(){
- if(palette)return palette
- const bell=(h,c,w)=>Math.max(0,1-Math.abs(h-c)/w)
- const lean=(L,h)=>h+(L-.62)*26*Math.sin((100-h)*rad)+Math.max(0,.8-L)*(h<105?-100*bell(h,92,38):130*bell(h,118,34))
- const ink=(L,h,most)=>Math.min(most*.92,L*.4,.152+.03*Math.max(0,Math.cos((h-25)*rad))-.2*Math.max(0,L-.7)*(1-.85*Math.max(0,Math.cos((h-95)*rad))))
- const steps=[.3,.385,.47,.555,.64,.72,.795,.865,.925],rays=[]
- for(let k=0;k<24;k++){
-  if(k%6===0)rays.push([.17,.3,.43,.56,.68,.79,.89,.985].map(L=>hex(rgb(L,L>.98?.004:.012,[40,110,200,300][k/6]))))
-  const h=8+k*15,all=steps.map(L=>{const H=lean(L,h);return [L,H,strongest(L,H)]}),peak=Math.max(...all.map(c=>c[2]))
-  const ray=all.filter(([L,,most])=>L===.865||most>Math.min(.115,peak*.62)).map(([L,H,most])=>hex(rgb(L,ink(L,H,most),H)))
-  ray.wide=true;rays.push(ray)
-  if(k%2===0)rays.push(steps.slice(4-k/2%2).map(L=>{const H=lean(L,h+7.5);return hex(rgb(L,Math.min(ink(L,H,strongest(L,H))*.62,.075),H))}))
- }
- const share=r=>r.wide?1.2:.95,sum=rays.reduce((s,r)=>s+share(r),0)
- let a=0
- for(const r of rays){r.half=180*share(r)/sum;r.a=a+r.half;a+=2*r.half}
- return palette=rays
-}
+// Six shades from the centre out. The last ring holds neutrals and pastels.
+const palette=[
+ '#56062c #7b0e3e #a3174f #c33562 #f9738c #fcc1c5 #140e0b',
+ '#590a03 #7b1b09 #9f2d10 #c34118 #f97b4c #faa381 #332c29',
+ '#8c4410 #ae5818 #d06e20 #f18427 #faa667 #fcc69f #564e4b',
+ '#6b3109 #864911 #a16218 #bc7d20 #d49828 #e9b32f #7b726f',
+ '#966a18 #ae8520 #c4a128 #d7bc2f #eed347 #fde77b #9f9693',
+ '#156d35 #388728 #6b9e2c #96b236 #bec544 #d6dc5f #c2b8b5',
+ '#1d8947 #4da348 #7cb951 #a4cd5e #bde376 #d2f68a #e2d8d5',
+ '#1d875a #26a56a #40c07c #69d692 #89eca8 #aafdbe #fdf9f8',
+ '#26a285 #2ab08f #2fbe99 #49d8ac #74edc1 #9ffdd5 #f5e1df',
+ '#26a097 #2aaea3 #2ebcaf #37d7c5 #68edd8 #94fde9 #e4af92',
+ '#1d828b #269ea7 #2eb9c1 #36d4da #60ebed #87fdfd #f4e4ca',
+ '#14657b #1d7f98 #259bb6 #2eb7d3 #36d1ee #76e5fc #c2c087',
+ '#146288 #1c7ca8 #2598c9 #2db3e9 #5ecafa #9cddfc #d5f1bd',
+ '#0a4579 #125d9d #1b77c1 #2b91e3 #4fabf8 #83c3fa #91ccad',
+ '#102669 #193a93 #2d54af #436ecb #76a3f8 #bcd4fc #b5f5ee',
+ '#311b64 #482b8c #5f44a7 #785ec3 #aa91f8 #c0affa #85c8df',
+ '#3c165d #582383 #8c54ba #a76ed5 #d6a4fa #e4c4fc #dce8f4',
+ '#451154 #641c76 #823292 #9e4bab #d67ddc #ed99ef #b8b7e3',
+ '#4d0c49 #6f1466 #902780 #cc5caf #fa95d6 #fcbde1 #f1dff4',
+ '#53063b #770e53 #9c1c6a #ba3a7f #d95594 #f670a9 #e2a9c3',
+].map((row,i)=>Object.assign(row.split(' '),{a:9+18*i,half:9}))
 function cellOf(color){ // an earlier or saved colour lands on its nearest neighbour
  const c=channels(color);let best=[0,0],d=9
- colours().forEach((r,i)=>r.forEach((x,j)=>{const e=channels(x).reduce((s,v,k)=>s+(v-c[k])**2,0);if(e<d){d=e;best=[i,j]}}))
+ palette.forEach((r,i)=>r.forEach((x,j)=>{const e=channels(x).reduce((s,v,k)=>s+(v-c[k])**2,0);if(e<d){d=e;best=[i,j]}}))
  return best
 }
 function spring(zeta,cycles){ // solved once, then the compositor plays it
@@ -584,7 +575,7 @@ html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!imp
 .ink-wheel.pw-shut [data-ink=bead]{visibility:visible}
 .ink-wheel button:focus-visible{box-shadow:0 0 0 2px var(--disc),0 0 0 4px var(--ring)}
 .ink-wheel .pw-corona{display:none;outline:0}.ink-wheel .pw-corona.pw-live{display:block}
-.ink-wheel .pw-hit{position:absolute;width:640px;height:640px;left:-320px;top:-320px;border-radius:50%;cursor:pointer}
+.ink-wheel .pw-hit{position:absolute;width:658px;height:658px;left:-329px;top:-329px;border-radius:50%;cursor:pointer}
 .ink-wheel .pw-corona:not(.pw-on) .pw-hit{transform:scale(.35);transition:transform .26s .1s cubic-bezier(.5,0,.8,.4)} /* closes with the last ray */
 .ink-wheel .pw-ray{position:absolute;pointer-events:none;transform:rotate(var(--a)) translateY(var(--in));transition:transform .26s calc(var(--n)*5ms) cubic-bezier(.5,0,.8,.4)}
 .ink-wheel .pw-on .pw-ray{transform:rotate(var(--a)) translateY(0);transition:transform .52s calc(var(--n)*10ms) var(--spring)}
@@ -693,7 +684,7 @@ function wheel(bar,pen,signal){
  }
  const fade='ink-fade-'+ ++wheels
  bar.innerHTML=`<div class="ink-wheel pw-shut pw-idle" role="toolbar" aria-label="Pen tools">
-<div class="pw-corona" tabindex="-1" role="slider" aria-label="Color"><div class="pw-hit"></div><div class="pw-turn"></div><div class="pw-now"></div><div class="pw-pick"></div></div>
+<div class="pw-corona" tabindex="-1" role="slider" aria-label="Color" aria-valuemin="0"><div class="pw-hit"></div><div class="pw-turn"></div><div class="pw-now"></div><div class="pw-pick"></div></div>
 <div class="pw-kick" inert><div class="pw-disc"></div><div class="pw-wedges"></div><div class="pw-core"></div>
 <svg class="pw-orbits" viewBox="-67 -67 134 134" aria-hidden="true"><defs><linearGradient id="${fade}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="currentColor"/><stop offset="1" stop-color="currentColor" stop-opacity=".12"/></linearGradient></defs><path fill="currentColor"/><path fill="none" stroke="url(#${fade})" stroke-width="4.5" stroke-linecap="round"/></svg>
 <div class="pw-moon" data-moon="width"></div><div class="pw-moon" data-moon="opacity"></div><div class="pw-tools"></div>
@@ -773,13 +764,20 @@ function wheel(bar,pen,signal){
   dress(brush.color);dials()
  }
  // ── place: one saved fraction, mapped to the margins of the bead or of the open wheel ──
- let place=null,X=0,Y=0,g=null
+ let place=null,X=0,Y=0,g=null,scale=1
  try{const p=JSON.parse(localStorage.getItem('orrery.pen.place'));if(Array.isArray(p)&&p.length===2&&p.every(n=>n>=0&&n<=1))place=p}catch{}
  const room=()=>{const w=bar.clientWidth,h=bar.clientHeight,m=isOpen?131:36;return {w,h,mx:Math.min(m,w/2),my:Math.min(m,h/2)}}
- function put(x,y){X=x;Y=y;el.style.transform=`translate(${x}px,${y}px)`}
+ function put(x,y){X=x;Y=y;el.style.transform=`translate(${x}px,${y}px) scale(${scale})`}
  function rest(){
   const {w,h,mx,my}=room(),[fx,fy]=place||(w<760?[1,1]:[0,.5]),y=my+fy*(h-2*my),home=mx+fx*(w-2*mx)
   let x=home
+  // A tap reveals the full palette. A drag straight from the hub keeps its origin.
+  scale=1
+  if(blooming()&&w&&h){
+   scale=Math.min(1,w/680,h/680)
+   const edge=340*scale
+   put(clamp(x,edge,w-edge),clamp(y,edge,h-edge));return
+  }
   if(!isOpen&&!pen.on()){ // the pen is off: leave the buttons of the page free, and keep the saved place
    const o=bar.getBoundingClientRect(),side=home>w/2?-1:1
    for(let i=0,r;i<5&&(r=pen.button(o.left+x,o.top+y));i++)x=(side<0?r.left-34:r.right+34)-o.left
@@ -827,10 +825,10 @@ function wheel(bar,pen,signal){
  let spin=0,hot=null,cell=[0,0],rays=null
  function build(){
   if(rays)return
-  rays=colours()
+  rays=palette
   const all=document.createDocumentFragment();let hair=''
   turn.rays=rays.map(r=>{
-   const e=document.createElement('div'),R=INNER+CELL*r.length,a=r.half*rad,w=2*Math.sin(a)*R+2,h=R-INNER*Math.cos(a)+2,d=sector(INNER,R,a,.55,2,r.wide?9:7)
+   const e=document.createElement('div'),R=INNER+CELL*r.length,a=r.half*rad,w=2*Math.sin(a)*R+2,h=R-INNER*Math.cos(a)+2,d=sector(INNER,R,a,.55,2,7)
    e.className='pw-ray';e.style.cssText=`width:${w}px;height:${h}px;left:${-w/2}px;top:${-R}px;transform-origin:50% ${R}px;--a:${r.a}deg;--in:${R-103}px`
    e.style.background=`radial-gradient(circle at 50% ${R}px,${r.map((c,j)=>`${c} ${j?INNER+j*CELL+.4:0}px,${c} ${j===r.length-1?999:INNER+(j+1)*CELL-.4}px`)})`
    e.style.clipPath=`path("${shift(d,w/2,R)}")`
@@ -848,8 +846,8 @@ function wheel(bar,pen,signal){
  }
  document.addEventListener('change',e=>{if(e.target.id==='penWheelSound')syncSound()},{signal})
  root.addEventListener('storage',e=>{if(!e.key||e.key==='orrery.pen.sound')syncSound()},{signal})
- // Count the unequal sectors passing twelve o'clock, including across zero.
- const index=a=>Math.floor(-a/360)*rays.length+near(-a)
+ // Count the sectors passing twelve o'clock, including across zero.
+ const index=a=>Math.floor(-a/18)
  function cross(a,b,dt){sound?.tick(Math.abs(index(b)-index(a)),Math.abs(b-a)/dt)}
  function setSpin(a,ms,coasting=false){
   const from=spin;spin=a
@@ -865,7 +863,7 @@ function wheel(bar,pen,signal){
   const m=new DOMMatrix(getComputedStyle(turn).transform),a=Math.atan2(m.b,m.a)/rad
   return spin+mod(a-spin+180,360)-180
  }
- const near=a=>{a=mod(a,360);return Math.max(0,rays.findIndex(r=>a<r.a+r.half))}
+ const near=a=>Math.floor(mod(a,360)/18)
  const spot=c=>{const a=(rays[c[0]].a+spin)*rad,r=INNER+CELL*(c[1]+.5);return `translate(${r*Math.sin(a)}px,${-r*Math.cos(a)}px)`}
  const inkOf=c=>rays[c[0]][c[1]]
  function mark(){
@@ -885,6 +883,7 @@ function wheel(bar,pen,signal){
   corona.classList.add('pw-live');turn.getBoundingClientRect()
   spin=inward()-rays[cell[0]].a-26;setSpin(spin+26,760)
   corona.classList.add('pw-on');hub.setAttribute('aria-expanded','true');corona.tabIndex=0
+  if(!g)rest()
   recoil([1,.95,1.012,1],420)
  }
  function close(){
@@ -893,6 +892,7 @@ function wheel(bar,pen,signal){
   if(!bar.hidden&&soundOn())sound?.tick(1,.03,true)
   hot=null;turn.rays.forEach((e,i)=>e.style.setProperty('--n',rays.length/2-apart(i))) // and comes home last
   corona.classList.remove('pw-on');pick.classList.remove('pw-on');hub.setAttribute('aria-expanded','false');corona.tabIndex=-1
+  rest()
   still(corona,()=>{if(!blooming())corona.classList.remove('pw-live')})
   recoil([1,1,1.035,1],440);dress(pen.brush().color)
  }
@@ -961,7 +961,7 @@ function wheel(bar,pen,signal){
   quiet=e&&[e.clientX,e.clientY]
   for(const b of el.querySelectorAll('button'))b.toggleAttribute('data-tip-off',!!e)
  }
- const from=e=>[e.clientX-origin.left-X,e.clientY-origin.top-Y]
+ const from=e=>[(e.clientX-origin.left-X)/scale,(e.clientY-origin.top-Y)/scale]
  const angle=e=>{const [x,y]=from(e);return Math.atan2(x,-y)/rad}
  const idOf=n=>n.dataset.dial||n.closest('button')?.dataset.ink||(n.closest('.pw-wedge')?pen.held():blooming()&&n.classList.contains('pw-hit')?'hit':'')
  el.addEventListener('pointerdown',e=>{
@@ -1034,6 +1034,7 @@ function wheel(bar,pen,signal){
    }
    if(!cancelled&&hot){choose(inkOf(hot));return}
    aim(null);if(!cancelled&&!moved&&(id==='hit'||k.was))close()
+   else if(id==='color')rest()
    return
   }
   if(moved){
@@ -1076,7 +1077,7 @@ function wheel(bar,pen,signal){
   if(step){
    e.preventDefault();e.stopPropagation()
    const c=[...(hot||cell)];if(/Up|Down/.test(e.key))c[1]+=step;else c[0]=mod(c[0]+step,rays.length)
-   c[1]=clamp(c[1],0,rays[c[0]].length-1);aim(c);corona.setAttribute('aria-valuetext',inkOf(c))
+   c[1]=clamp(c[1],0,rays[c[0]].length-1);aim(c);corona.setAttribute('aria-valuenow',c[0]);corona.setAttribute('aria-valuetext',inkOf(c))
   }
   if((e.key==='Enter'||e.key===' ')&&hot){e.preventDefault();e.stopPropagation();choose(inkOf(hot));hub.focus()}
  })

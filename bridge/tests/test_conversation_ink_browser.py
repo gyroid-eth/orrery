@@ -98,7 +98,7 @@ def test_ink_delivery(cockpit, kind):
       const wheel=new DOMMatrix(getComputedStyle(document.querySelector('.ink-wheel')).transform)
       const spin=new DOMMatrix(getComputedStyle(turn).transform),preview=document.querySelector('.conversation-preview').getBoundingClientRect()
       for(const ray of turn.querySelectorAll('.pw-ray')){
-        const a=parseFloat(ray.style.getPropertyValue('--a'))*Math.PI/180+Math.atan2(spin.b,spin.a),r=131+22*2.5
+        const a=parseFloat(ray.style.getPropertyValue('--a'))*Math.PI/180+Math.atan2(spin.b,spin.a),r=wheel.a*(131+198/7*2.5)
         const x=bar.left+wheel.e+r*Math.sin(a),y=bar.top+wheel.f-r*Math.cos(a)
         const [R,G,B]=[...ray.style.background.matchAll(/rgb\\((\\d+), (\\d+), (\\d+)\\)/g)][4].slice(1).map(Number)
         if(B>150&&B>R+90&&B>G+40&&x>preview.left+20&&x<preview.right-20&&y>preview.top+20&&y<preview.bottom-20)return [x,y,R,G,B]
@@ -381,10 +381,15 @@ def test_wheel_keyboard(pdf_edit):
     js("document.querySelector('[data-ink=color]').focus()")
     key('Enter', 13)
     assert 'pw-corona' in js(focus)
+    assert js("[document.activeElement.ariaLabel,document.activeElement.ariaValueMin,document.activeElement.ariaValueMax]") == ['Color','0','19']
     before = js(PEN + '.brush.color')
+    ray = js("Number(document.activeElement.ariaValueNow)")
     key('ArrowRight', 39)
+    assert js("Number(document.activeElement.ariaValueNow)") == (ray+1)%20
+    key('ArrowDown', 40)
+    picked = js("document.activeElement.ariaValueText")
     key('Enter', 13)
-    assert js(PEN + '.brush.color') != before and js(focus) == 'color'
+    assert js(PEN + '.brush.color') == picked != before and js(focus) == 'color'
     assert js("document.querySelector('[data-ink=recent0]').title") == 'Recent color ' + before
     key('Escape', 27)
     assert not js(OPEN) and js(focus) == 'bead'
@@ -396,19 +401,51 @@ def test_pen_memory(cockpit):
     js("(async()=>{if(!window.OrreryInk)await new Promise((done,fail)=>{const s=document.createElement('script');"
        "s.src='conversation_ink.js';s.onload=done;s.onerror=fail;document.head.append(s)})})()")
     state = js("""(()=>{
-      const pens=[{type:0,color:'#123456',w:9,alpha:80},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
+      const pens=[{type:0,color:'#e25276',w:9,alpha:80},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
       const mount=saved=>{
         localStorage.setItem('orrery.pen.v1',saved)
         const host=document.createElement('div');host.style.cssText='position:fixed;inset:0';document.body.append(host)
         const life=new AbortController(),api=OrreryInk.mount({host,scroller:host,signal:life.signal,draft:{find(){}},ready:()=>true})
         api.show(true);host.querySelector('[data-ink=bead]').click()
+        host.querySelector('[data-ink=color]').click()
         const q=s=>host.querySelector(s),r=[q('[aria-pressed=true]').dataset.ink,q('[data-ink=width]').innerText,q('[data-ink=opacity]').innerText,
           q('[data-ink=color]').dataset.c]
         life.abort();host.remove();return r
       }
       return [mount(JSON.stringify({brush:pens[0],pens,recent:[pens[1]]})),mount('{"brush":{"type":7},"pens":[1,2,3],"recent":4}'),mount('broken')]
     })()""")
-    assert state == [['Pen', '9', '80', '#123456'], ['Pen', '4', '100', '#d42d43'], ['Pen', '4', '100', '#d42d43']]
+    assert state == [['Pen', '9', '80', '#e25276'], ['Pen', '4', '100', '#d42d43'], ['Pen', '4', '100', '#d42d43']]
+
+
+def test_wide_palette_at_phone_edge(cockpit):
+    js, wait, client, *_ = cockpit
+    client.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion', value='reduce')])
+    js(Path(__file__).parents[1].joinpath('conversation_ink.js').read_text())
+    # Both saved colours were present before the palette was narrowed to 140.
+    js("""(()=>{
+      const pens=[{type:0,color:'#e25276',w:4,alpha:100},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
+      localStorage.setItem('orrery.pen.v1',JSON.stringify({brush:pens[0],pens,recent:[{...pens[0],color:'#fa9ea8'}]}))
+      localStorage.setItem('orrery.pen.place','[1,1]')
+      window.reopen=()=>{
+        const host=document.createElement('div'),life=new AbortController()
+        host.style.cssText='position:fixed;left:0;top:0;width:390px;height:844px'
+        document.body.append(host)
+        const api=OrreryInk.mount({host,scroller:host,signal:life.signal,ready:()=>true})
+        const q=s=>host.querySelector(s),hub=()=>q('[data-ink=color]')
+        api.show(true);q('[data-ink=bead]').click()
+        const x=hub().getBoundingClientRect().x
+        hub().click()
+        const box=q('.pw-hit').getBoundingClientRect()
+        const result=[hub().dataset.c,q('[data-ink=recent0]').title,q('.pw-corona').ariaValueNow,
+          box.left>0&&box.right<390&&box.top>0&&box.bottom<844]
+        hub().click()
+        result.push(hub().getBoundingClientRect().x===x)
+        life.abort();host.remove();return result
+      }
+    })()""")
+    for _ in range(2):
+        assert js("reopen()") == ['#e25276', 'Recent color #fa9ea8', '19', True, True]
+        assert js(PEN + '.brush.color') == '#e25276'
 
 
 def test_highlighter_on_dark(cockpit):
