@@ -44,10 +44,13 @@ def scroll_up(js, gap):
       readerScroll.scrollTop=readerScroll.scrollHeight-readerScroll.clientHeight-%d;readerScroll.dispatchEvent(new Event('scroll'))""" % gap)
 
 
-def read_earlier(js, gap=2000):
+def read_earlier(js, gap=2000, back=0):
     """Read some way above the end, and note how far the text moves in any later frame."""
     scroll_up(js, gap)
     settle(js)
+    if back:
+        js("readerScroll.dispatchEvent(new WheelEvent('wheel'));readerScroll.scrollTop+=%d;readerScroll.dispatchEvent(new Event('scroll'))" % back)
+        settle(js)
     assert js(LATEST + '.offsetParent!==null')
     js("""{const shown=row=>row.getBoundingClientRect().top-readerScroll.getBoundingClientRect().top;
       const row=[...reader.querySelectorAll('[data-event-id]')].find(row=>shown(row)>=0),start=shown(row);window.moved=0;
@@ -72,12 +75,13 @@ def test_the_choice_is_saved_and_anything_else_means_go_to_latest(cockpit):
     assert js('readerAfterSending.value') == 'keep'
 
 
-@pytest.mark.parametrize('gap,prompt,split', [
-    (2000, LONG, False), (2000, LONG, True), (60, 'Generated prompt.', False),
-], ids=['far up', 'far up in a split', 'just above the end'])
-def test_keep_my_place_holds_still_from_the_send_to_the_reply(cockpit, gap, prompt, split):
+# Latest adds 38 px below the text. 100 up and 60 back leaves 78, and the emptied composer brings that under 45.
+@pytest.mark.parametrize('gap,back,prompt,split', [
+    (2000, 0, LONG, False), (2000, 0, LONG, True), (60, 0, 'Generated prompt.', False), (60, 0, LONG, False), (100, 60, LONG, False),
+], ids=['far up', 'far up in a split', 'just above the end', 'just above the end with a long message', 'part of the way back down with a long message'])
+def test_keep_my_place_holds_still_from_the_send_to_the_reply(cockpit, gap, back, prompt, split):
     js, wait = open_reader(cockpit, 'keep', prompt=prompt, split=split)
-    read_earlier(js, gap)
+    read_earlier(js, gap, back)
     before = js('reads')
     js('sendPrompt()')
     wait('receipts.length===1')
@@ -96,6 +100,19 @@ def test_keep_my_place_holds_still_from_the_send_to_the_reply(cockpit, gap, prom
     js(LATEST + '.click()')
     settle(js)
     assert js(GAP) < 2
+
+
+def test_a_second_send_before_the_reply_keeps_the_place_as_well(cockpit):
+    js, wait = open_reader(cockpit, 'keep')
+    read_earlier(js, 100, 60)
+    js('sendPrompt()')
+    wait('receipts.length===1&&!promptBusy')
+    settle(js)
+    assert js(GAP) < 45 and js(LATEST + '.offsetParent!==null')
+    js("promptInput.value='Generated prompt.';promptInput.dispatchEvent(new InputEvent('input',{bubbles:true}));sendPrompt()")
+    wait('receipts.length===2')
+    settle(js)
+    assert js('moved') < 1
 
 
 # 30 px above the end is still the end: Latest is not shown.

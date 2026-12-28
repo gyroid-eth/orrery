@@ -1508,9 +1508,12 @@ function placeCrops(box,tiles){
       scroll.scrollTop=height;position();
     }
     function position(){
-      const atBottom=endGap()<45||motion?.followingReply();
+      const bottom=el('.conversation-bottom'),gap=endGap();
+      // Hiding Latest removes its room below the text, and that moves a reader close to the end all
+      // the way there. It stays for one who left the end, also when the emptied composer brings it closer.
+      const atBottom=gap<45&&!(gap>1&&leftEnd&&!bottom.hidden)||motion?.followingReply();
       if(atBottom)newCount=0;
-      el('.conversation-bottom').hidden=!events.size||atBottom&&!paused;
+      bottom.hidden=!events.size||atBottom&&!paused;
       markPlace(); // What changed until now, the room for Latest included, is not a move of the reader.
       latest.title=paused&&!detached?'Latest · resume':newCount?'Latest · '+newCount+' new messages':'Latest';
       latest.setAttribute('aria-label',latest.title);
@@ -2976,7 +2979,10 @@ function placeCrops(box,tiles){
         raw:matchable?detail.text:null,matchable,known:new Set(observedIds),nextRead:readSequence+1,
         at:Number.isFinite(detail.startedAt)?detail.startedAt:Date.now(),
         origin:detail.origin,attachments:detail.attachments,...submissionPreview(detail)});
-      leftEnd=false; // A message sent from just above the end is shown at once.
+      // A message sent from just above the end is shown at once. With Keep my place, a reader who
+      // sees Latest has left the end, also after coming part of the way back down. An earlier send
+      // can have left less than 45 px below a place that is kept.
+      leftEnd=afterSending()==='keep'&&(endGap()>=45||leftEnd)&&!el('.conversation-bottom').hidden&&!motion?.followingReply();
       renderSubmissions();empty.hidden=true;
       if(presented&&nearBottom())detail.onPresented?.();
     });
