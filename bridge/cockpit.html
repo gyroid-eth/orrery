@@ -976,6 +976,10 @@
   .screen>.conversation-panel.file-sheet{inset:0 0 var(--prompt-height,80px);width:auto;height:auto;z-index:7;border:0}
   .screen:has(>.file-sheet)>.promptbar{right:0}
   .file-sheet .conversation-preview{width:100%;border:0}
+  .file-cell>.conversation-panel.file-sheet{position:absolute;inset:0;width:auto;height:auto;border:0;z-index:2}
+  .file-cell .conversation-preview-title{cursor:grab;touch-action:none}
+  .file-tab.split-member{background:var(--amber-glow)}
+  .screen:has(>.file-sheet)>.termstage,.screen:has(>.file-sheet)>.scr-head{visibility:hidden}
   .file-sheet-status{margin:auto;padding:20px;font:13px var(--mono);color:var(--ink-dim)}
   .split-chip{align-self:center;flex:0 0 auto;margin:0 2px 0 0}
   .split-chip.active{color:var(--amber)}
@@ -4091,6 +4095,22 @@ const permissionRestarts=new Map();
 const pendingAgentExits=new Map();
 const claimedSessions=new Set();
 const splitSessions=[];
+// Keep files out of terminal attachment, reader ownership and session persistence.
+const splitFiles=[];
+function splitCount(){return splitSessions.length+splitFiles.length;}
+function splitMembers(){
+  const members=splitSessions.slice();
+  for(const entry of splitFiles)members.splice(entry.slot,0,entry);
+  return members;
+}
+function swapStageCells(a,b){
+  const list=splitMembers(),i=list.indexOf(a),j=list.indexOf(b);
+  if(i<0||j<0)return;
+  [list[i],list[j]]=[list[j],list[i]];
+  replaceSplitSessions(list.filter(item=>typeof item==='string'));
+  splitFiles.length=0;
+  list.forEach((item,index)=>{if(typeof item!=='string'){item.slot=index;splitFiles.push(item);}});
+}
 const selectedPaneBySession=new Map();
 const splitCells=new Map();
 const splitPresetByCount=new Map();
@@ -5049,22 +5069,22 @@ function resetHead(){
 }
 function refreshHeaderStats(){
   if(paneCountEl)paneCountEl.textContent=panes.size;
-  stageEmpty.style.display=(paneWindowSelection||pendingStageSession||activeRemoteSession||(!terminalLessAgent&&(panes.size||(splitVisible&&splitSessions.length))))?'none':'grid';
+  stageEmpty.style.display=(paneWindowSelection||pendingStageSession||activeRemoteSession||(!terminalLessAgent&&(panes.size||(splitVisible&&splitCount()))))?'none':'grid';
   tabsEmpty.style.display=sessionGroups.size||tabsEl.querySelector('.file-tab')?'none':'block';
   if(sessChip&&!activeId)sessChip.textContent=`${attachedSessions.size}/${availableSessions.size}`;
-  splitChip.hidden=!splitSessions.length;
+  splitChip.hidden=!splitCount();
   splitChip.classList.toggle('active',splitVisible);
-  splitChip.textContent=`SPLIT ${splitSessions.length}`;
-  splitChip.title=splitSessions.length
-    ?`restore ${splitSessions.length}-session split`
+  splitChip.textContent=`SPLIT ${splitCount()}`;
+  splitChip.title=splitCount()
+    ?`restore ${splitCount()}-session split`
     :'no split sessions';
   const preset=currentSplitPreset();
-  layoutChip.hidden=!splitVisible||splitPresetsForCount(splitSessions.length).length<2;
+  layoutChip.hidden=!splitVisible||splitPresetsForCount(splitCount()).length<2;
   layoutChip.textContent=splitPresetLabel(preset);
-  layoutChip.title=`choose ${splitSessions.length}-session layout · ${splitPresetLabel(preset)}`;
+  layoutChip.title=`choose ${splitCount()}-session layout · ${splitPresetLabel(preset)}`;
   if(layoutChip.hidden)closeLayoutPicker();
   else if(!layoutPicker.hidden&&(
-    layoutPicker.dataset.count!==String(splitSessions.length)||
+    layoutPicker.dataset.count!==String(splitCount())||
     layoutPicker.dataset.preset!==preset
   )){
     renderLayoutPicker();positionLayoutPicker();
@@ -5160,7 +5180,7 @@ function sortSessionGroups(sessionNames){
   queueTabOverflow();
 }
 
-function currentSplitPreset(count=splitSessions.length){
+function currentSplitPreset(count=splitCount()){
   if(count<2)return normalizeSplitPreset(count);
   if(splitPresetByCount.has(count))return normalizeSplitPreset(count,splitPresetByCount.get(count));
   let stored=null;
@@ -5200,7 +5220,7 @@ function layoutPreviewFor(count,preset){
   return preview;
 }
 function renderLayoutPicker(){
-  const count=splitSessions.length,current=currentSplitPreset(count);
+  const count=splitCount(),current=currentSplitPreset(count);
   layoutPicker.replaceChildren();
   const title=document.createElement('div');title.className='layout-picker-title';
   title.textContent=`${count} pane layout`;layoutPicker.appendChild(title);
@@ -5229,7 +5249,7 @@ function toggleLayoutPicker(){
   closeLayoutPicker();return false;
 }
 function selectSplitPreset(preset){
-  const count=splitSessions.length,next=normalizeSplitPreset(count,preset);
+  const count=splitCount(),next=normalizeSplitPreset(count,preset);
   if(!splitPresetsForCount(count).includes(next))return false;
   const changed=next!==currentSplitPreset(count);
   persistSplitPreset(count,next);closeLayoutPicker();
@@ -5346,7 +5366,7 @@ function beginDividerDrag(event,divider,track){
   if(event.button!==0)return;
   event.preventDefault();
   cancelStageFit();
-  const count=splitSessions.length,preset=currentSplitPreset(count);
+  const count=splitCount(),preset=currentSplitPreset(count);
   const rect=stageEl.getBoundingClientRect();
   const size=Math.max(1,track.axis==='col'?rect.width:rect.height);
   const ratios=splitTrackRatiosFor(count,preset);
@@ -5376,7 +5396,7 @@ function renderSplitDividers(plan){
     divider.addEventListener('pointerup',event=>finishDividerDrag(event,divider));
     divider.addEventListener('pointercancel',event=>finishDividerDrag(event,divider));
     if(track.grid)divider.addEventListener('dblclick',event=>{
-      const count=splitSessions.length,preset=currentSplitPreset(count);
+      const count=splitCount(),preset=currentSplitPreset(count);
       event.preventDefault();resetSplitMultiRatios(count,preset);renderStage();
       showToast(`SPLIT ${splitPresetLabel(preset)} ${count} · RESET`);
     });
@@ -5965,7 +5985,7 @@ function eventTargetsXtermScrollbar(event){
 function splitCellAtPoint(clientX,clientY){
   const element=document.elementFromPoint(clientX,clientY);
   const cell=element&&element.closest?element.closest('.split-cell'):null;
-  return cell&&stageEl.contains(cell)&&splitSessions.includes(cell.dataset.session)?cell:null;
+  return cell&&stageEl.contains(cell)&&(cell.fileEntry||splitSessions.includes(cell.dataset.session))?cell:null;
 }
 function positionSplitDragGhost(drag,clientX,clientY){
   if(!drag||!drag.ghost)return;
@@ -5975,7 +5995,7 @@ function paintSplitDropTarget(drag,cell){
   if(drag.targetCell===cell)return;
   if(drag.targetCell)drag.targetCell.classList.remove('drop-target');
   drag.targetCell=cell;
-  if(cell&&cell.dataset.session!==drag.session)cell.classList.add('drop-target');
+  if(cell&&(cell.fileEntry||cell.dataset.session)!==drag.session)cell.classList.add('drop-target');
 }
 function startSplitLabelDrag(drag,event){
   drag.started=true;drag.label.classList.add('drag-source');
@@ -6003,7 +6023,7 @@ function finishSplitLabelDrag(event,{cancel=false}={}){
   if(event&&event.preventDefault)event.preventDefault();
   if(event&&event.stopPropagation)event.stopPropagation();
   if(!cancel&&event&&event.type==='pointerup')updateSplitLabelDrag(event);
-  const targetSession=drag.started&&drag.targetCell?drag.targetCell.dataset.session:null;
+  const targetSession=drag.started&&drag.targetCell?drag.targetCell.fileEntry||drag.targetCell.dataset.session:null;
   const shouldSwap=!cancel&&drag.started&&targetSession&&targetSession!==drag.session;
   if(drag.targetCell)drag.targetCell.classList.remove('drop-target');
   drag.label.classList.remove('drag-source');stageEl.classList.remove('split-reordering');
@@ -6011,12 +6031,15 @@ function finishSplitLabelDrag(event,{cancel=false}={}){
   try{drag.label.releasePointerCapture(drag.pointerId);}catch(_){}
   splitLabelDrag=null;
   if(shouldSwap){
-    replaceSplitSessions(swapSplitMembers(splitSessions,drag.session,targetSession));
-    renderStage();showToast(`SPLIT · ${drag.session} ↔ ${targetSession}`);
+    if(splitFiles.length)swapStageCells(drag.session,targetSession);
+    else replaceSplitSessions(swapSplitMembers(splitSessions,drag.session,targetSession));
+    renderStage();
+    if(!splitFiles.length)showToast(`SPLIT · ${drag.session} ↔ ${targetSession}`);
     emitFullTourAction('full-drag');
     return true;
   }
   if(!cancel&&!drag.started&&event&&event.type==='pointerup'){
+    if(splitFiles.includes(drag.session))return true;
     const paneId=paneIdForSession(drag.session);
     if(paneId&&activeId===paneId&&focusedSplitSession===drag.session){
       jumpPaneToBottom(paneId);
@@ -6029,7 +6052,7 @@ function finishSplitLabelDrag(event,{cancel=false}={}){
 }
 function beginSplitLabelPointer(event,session,label){
   if(event.button!==0||event.target.closest('.scl-close'))return;
-  if(!splitVisible||!splitSessions.includes(session))return;
+  if(!splitVisible||!splitMembers().includes(session))return;
   if(splitLabelDrag)finishSplitLabelDrag(null,{cancel:true});
   event.preventDefault();event.stopPropagation();
   splitLabelDrag={
@@ -6100,7 +6123,8 @@ function emitFullTourAction(id){
 function renderStage({fit=true}={}){
   if(window.spawnDictation&&!window.spawnDictation.canAccept())stopSpawnDictation();
   window.pinDeck?.refresh();
-  const members=splitVisible?splitSessions.slice():[];
+  const members=splitVisible?splitMembers():[];
+  window.fileTabs?.sync(members);
   document.querySelector('.screen').classList.toggle('split-pane-headers',members.length>1);
   const oldCountClasses=[...stageEl.classList].filter(name=>name.startsWith('split-count-'));
   stageEl.classList.remove('split-grid',...oldCountClasses);
@@ -6119,7 +6143,7 @@ function renderStage({fit=true}={}){
     const plan=splitTrackPlan(count,preset,splitTrackRatiosFor(count,preset));
     stageEl.classList.add('split-grid',`split-count-${count}`);
     applySplitTrackStyles(plan);
-    focusedSplitSession=preferredSplitSession(members,focusedSplitSession,members[0]);
+    focusedSplitSession=preferredSplitSession(splitSessions,focusedSplitSession,splitSessions[0]);
     splitCells.forEach((cell,session)=>{
       if(members.includes(session))return;
       [...cell.querySelectorAll(':scope > .termhost,:scope > .remote-termhost')].forEach(host=>moveHostPreservingScroll(host,stageEl));
@@ -6127,7 +6151,8 @@ function renderStage({fit=true}={}){
     });
     const visible=new Set();
     members.forEach((session,index)=>{
-      const cell=ensureSplitCell(session);
+      const file=typeof session!=='string';
+      const cell=file?session.cell:ensureSplitCell(session);
       cell.classList.toggle('focused',session===focusedSplitSession);
       cell.classList.toggle('bottom-span',plan.bottomSpan&&index===2);
       cell.classList.toggle('main-span',plan.mainSpan&&index===0);
@@ -6136,6 +6161,7 @@ function renderStage({fit=true}={}){
       // and let Grid order reflect splitSessions instead.
       cell.style.order=String(index);
       if(cell.parentElement!==stageEl)stageEl.appendChild(cell);
+      if(file)return;
       const paneId=paneIdForSession(session);
       const remote=remoteTabs.get(session);
       cell._close.hidden=!paneId&&!remote;cell._close.disabled=!paneId&&!remote;
@@ -6228,7 +6254,8 @@ function focusSplitSession(session,preferredPaneId=null,{forceFocus=false}={}){
   return false;
 }
 function restoreSplit(){
-  if(!splitSessions.length)return false;
+  if(!splitCount())return false;
+  window.fileTabs?.leave();
   splitVisible=true;
   splitSessions.filter(session=>!remoteTabs.has(session)).forEach(session=>requestAttach(session,true));
   const target=preferredSplitSession(
@@ -6246,12 +6273,13 @@ function removeSplitSessionState(session){
   if(focusedSplitSession===session){
     focusedSplitSession=preferredSplitSession(splitSessions,null,splitSessions[0]);
   }
-  if(!splitSessions.length)splitVisible=false;
+  if(!splitCount())splitVisible=false;
   return true;
 }
 function closeSplitCellPane(session){
   if(remoteTabs.has(session)){
     const lostActive=activeRemoteSession===session;closeRemoteTab(session);
+    if(splitFiles.length){renderStage();return true;}
     if(splitSessions.length!==1)return true;
     const collapsed=splitSessions[0];replaceSplitSessions([]);splitVisible=false;focusedSplitSession=null;
     const paneId=paneIdForSession(collapsed);
@@ -6268,7 +6296,7 @@ function closeSplitCellPane(session){
   const lostActive=activeId===paneIdForSession(session);
   detachSession(session,true);
   let collapsedSession=null;
-  if(splitSessions.length===1){
+  if(!splitFiles.length&&splitSessions.length===1){
     collapsedSession=splitSessions[0];
     replaceSplitSessions([]);splitVisible=false;focusedSplitSession=null;
   }
@@ -6300,7 +6328,7 @@ function pruneSplitSessions(availableNames){
   if(next.length===splitSessions.length)return false;
   replaceSplitSessions(next);
   focusedSplitSession=preferredSplitSession(splitSessions,focusedSplitSession,splitSessions[0]);
-  if(!splitSessions.length)splitVisible=false;
+  if(!splitCount())splitVisible=false;
   return true;
 }
 function toggleSplitSession(session,{forceFocus=false}={}){
@@ -6312,7 +6340,8 @@ function toggleSplitSession(session,{forceFocus=false}={}){
   if(!splitSessions.includes(session)&&!canAdd){
     showOfflineHint(session);showToast(`SPLIT UNAVAILABLE · ${session}`,true);return false;
   }
-  const result=toggleSplitMembership(splitSessions,session,MAX_SPLIT_SESSIONS);
+  window.fileTabs?.startSplit();
+  const result=toggleSplitMembership(splitSessions,session,MAX_SPLIT_SESSIONS-splitFiles.length);
   if(result.refused){
     showToast(`SPLIT LIMITED TO ${MAX_SPLIT_SESSIONS} SESSIONS`,true);return false;
   }
@@ -6339,6 +6368,7 @@ function toggleSplitSession(session,{forceFocus=false}={}){
         focusedSplitSession=next;focusSplitSession(next,null,{forceFocus});
       }else renderStage();
     }else{
+      if(splitVisible&&splitFiles.length){focusedSplitSession=null;renderStage();return true;}
       if(!splitSessions.length){splitVisible=false;focusedSplitSession=null;}
       if(activeId&&panes.has(activeId))setActive(activeId,'single');else renderStage();
     }
@@ -6668,6 +6698,7 @@ function paintHead(meta){
 }
 function setActive(paneId,mode='auto',{forceFocus=false}={}){
   const p=panes.get(paneId);if(!p)return false;
+  window.fileTabs?.leave();
   if(forceFocus){
     const group=sessionGroups.get(p.session);
     if(group)delete group.reloadFallback;
@@ -7160,6 +7191,7 @@ async function openStickerReader(target){
   if(stickerDestinationAvailable(name))jumpToSessionTarget(name,{reader:target});
 }
 function jumpToSessionTarget(name,{forceFocus=false,reader=false}={}){
+  window.fileTabs?.leave();
   activeRemoteSession=null;
   if(scrMachine)scrMachine.hidden=true;
   if(paneWindows.has(name)){
@@ -14226,6 +14258,7 @@ async function sendRemoteTerminalKeys(tab){
   }
 }
 function focusRemoteTab(key,{forceFocus=false,openReader=false,keepSplit=false}={}){
+  window.fileTabs?.leave();
   const tab=remoteTabs.get(key);
   if(!tab)return false;
   if(activeRemoteSession!==key||activeId!==null)closePromptSendMenu();
@@ -21657,6 +21690,7 @@ const conversationView=(()=>{
           const paneId=paneIdForSession(name);
           const agent=currentAgents.find(a=>a.name===name)||{name};
           return {...agent,localModel:rosterIsLocal(agent),switching:keepsView(name),terminalPaneId:paneId,...readerActivity.current(panes.get(paneId))};},
+        filesOnly:()=>Boolean(window.fileTabs?.active||splitVisible&&splitFiles.length&&!splitSessions.length),
         getSlots:()=>splitVisible?splitSessions.map(name=>({name,host:splitCells.get(name),controlHost:splitCells.get(name)?._actions})).filter(slot=>slot.host?.isConnected):[],
         getOwner:name=>remoteTabs.has(name)?'remote:'+name:panes.get(paneIdForSession(name))?.readerOwner,
         activate:name=>focusSplitSession(name),

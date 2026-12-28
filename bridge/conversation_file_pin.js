@@ -29,7 +29,12 @@
     }
     function make(pin){
       const pair=document.createElement('div'),label=document.createElement('span'),order=document.createElement('small');
-      const show=button('pin',root.OrreryDemo?.on?'Open pinned file':pin.label,()=>reopen(pin,show));
+      const show=button('pin',root.OrreryDemo?.on?'Open pinned file':pin.label,e=>{
+        const agent=current();
+        if(agent&&root.fileTabs&&(e.ctrlKey||e.metaKey))
+          return root.fileTabs.splitRecord({kind:'record',agent,scope,...pin});
+        reopen(pin,show);
+      });
       show.classList.add('oc-btn--auto','oc-btn--text');
       label.dataset.demoPath='';label.textContent=caption(pin.label);
       function remove(){

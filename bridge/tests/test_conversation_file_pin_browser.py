@@ -135,6 +135,40 @@ def test_global_file_tab_reopens_only_on_demand(cockpit):
     assert js("!document.querySelector('.file-tab')&&!!document.querySelector('.conversation-file-pins')")
 
 
+def test_file_split_uses_existing_grid_and_preserves_conversation(cockpit):
+    js, wait = reader(cockpit)
+    agent = js('activeSession()')
+    for index in range(2):
+        js(f"document.querySelectorAll('.conversation-files .conversation-file')[{index}].click()")
+        wait("!!document.querySelector('.conversation-file-pin-action')")
+        js.press('.conversation-file-pin-action')
+        js.press('.file-pin-menu:popover-open [aria-label=Split]')
+        wait(f"document.querySelectorAll('.file-cell .conversation-preview-close').length==={index + 1}")
+        assert js("splitSessions.slice()") == [agent]
+        assert js("activeSession()") == agent
+        assert js("document.querySelectorAll('.split-cell').length") == index + 2
+    js("selectSplitPreset('main-left')")
+    assert js("!!document.querySelector('.split-cell.main-span')")
+    js.press('.file-cell .conversation-preview-close')
+    wait("splitCount()===2")
+    js.press('.file-tab button')
+    wait("!!document.querySelector('.screen>.file-sheet .conversation-preview-close')")
+    assert js("!document.querySelector('.file-cell')")
+    js.press('#splitChip')
+    wait("!!document.querySelector('.file-cell .conversation-preview-close')")
+    js.press('.file-cell .conversation-preview-close')
+    assert js("!splitVisible&&document.querySelectorAll('.file-tab').length===2")
+    js.press('.file-tab button')
+    wait("!!document.querySelector('.screen>.file-sheet .conversation-preview-close')")
+    js("toggleSplitSession(activeSession())")
+    wait("!!document.querySelector('.file-cell .conversation-preview-close')")
+    assert js("splitCount()===2&&splitSessions.length===1")
+    js("toggleSplitSession(activeSession())")
+    assert js("splitCount()===1&&splitSessions.length===0&&!!document.querySelector('.file-cell')")
+    js.press('.file-cell .conversation-preview-close')
+    assert js("!splitVisible")
+
+
 def test_legacy_pin_survives_adding_an_identically_named_file(cockpit):
     js, wait = reader(cockpit)
     js("""localStorage.setItem('oc-pinned-file:'+files.scope,

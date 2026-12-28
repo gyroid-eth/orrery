@@ -2014,7 +2014,10 @@ function placeCrops(box,tiles){
         saveTables();tableMutating=true;layoutPending=true;
         screen.classList.remove('conversation-open','conversation-full','conversation-reading','conversation-enabled','conversation-just-submitted');
         screen.style.removeProperty('--conversation-viewport-height');screen.style.removeProperty('--conversation-viewport-top');
-        if(!visible&&presented&&suspend){quotes.releaseVoice();stop(true);}
+        if(!visible&&presented&&suspend){
+          if(root.fileTabs?.active&&preview?.selected)preview.close();
+          quotes.releaseVoice();stop(true);
+        }
         screen=target;presented=visible;
         if(panel.parentElement!==target)target.appendChild(panel);
       }
@@ -3237,7 +3240,7 @@ function placeCrops(box,tiles){
       saveReading:()=>storeReading(events.size?readingPosition():pendingPosition||storedReading()),
       dispose(){closeRecord();finder?.dispose();stopPathLinks?.();ops.planners.delete(plan);cancelAnimationFrame(tableFrame);layoutObserver.disconnect();submissionObserver.disconnect();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);close({focus:false});preview?.dispose();motion?.dispose();clearSubmissions();stop();listeners.forEach(remove=>remove());panel.remove();notices.remove();noticeMenu.remove();expandButton.remove();screen.classList.remove('conversation-enabled','conversation-full');}});
   }
-  function mountWorkspace({getContext,getSlots,getOwner=name=>getContext(name)?.terminalPaneId,activate,defaultView=()=> 'terminal',initialOpen=()=>undefined,...options}){
+  function mountWorkspace({getContext,getSlots,filesOnly=()=>false,getOwner=name=>getContext(name)?.terminalPaneId,activate,defaultView=()=> 'terminal',initialOpen=()=>undefined,...options}){
     const screen=document.querySelector('.screen'),toggle=document.getElementById('conversationToggle');
     // Keep one reader per live pane. A split cell is only a display destination.
     // Detached readers retain bounded DOM/cursors; inactive readers do not poll.
@@ -3280,7 +3283,7 @@ function placeCrops(box,tiles){
           }
         }
         const targets=new Map(layout.map(slot=>[slot.name,slot]));
-        if(active&&!layout.length&&views.has(selected))targets.set(selected,{host:screen});
+        if(active&&!layout.length&&!filesOnly()&&views.has(selected))targets.set(selected,{host:screen});
         // Remove old host decorations before any reader enters the shared screen.
         // A visible-to-visible move must not abort its in-flight read/preview.
         for(const [name,entry] of views){

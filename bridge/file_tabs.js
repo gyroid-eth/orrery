@@ -64,7 +64,8 @@
   function remove(entry){
     const all=[...entries.values()],i=all.indexOf(entry);
     if(i<0||!save(all.filter(e=>e!==entry).map(e=>e.file)))return;
-    if(active===entry)leave();
+    if(active===entry){leave();renderStage();}
+    if(splitFiles.includes(entry))toggleSplit(entry);
     entries.delete(key(entry.file));entry.node.remove();labels();
     (all[i+1]?.open||all[i-1]?.open||promptInput).focus();
   }
@@ -100,17 +101,71 @@
   }
 
   let active=null;
-  function leave(){
-    if(!active)return;
-    const entry=active;active=null;
+  function stop(entry){
+    if(!entry.panel)return;
     entry.open.removeAttribute('aria-current');
     entry.request.abort();entry.viewer?.dispose();entry.viewer=null;
     entry.panel.remove();entry.panel=null;
   }
-  document.addEventListener('oc:focus-agent',leave);
-  async function activate(entry,event){
-    if(active===entry&&!event?.retry&&!entry.panel.querySelector('.file-sheet-status,.conversation-preview-notice:not(:empty)'))return;
-    leave();active=entry;
+  function leave(){
+    if(!active)return;
+    stop(active);active=null;
+  }
+  function activate(entry,event){
+    if(isSplitToggle(event))return toggleSplit(entry);
+    if(active===entry&&!entry.panel.querySelector('.file-sheet-status,.conversation-preview-notice:not(:empty)'))return;
+    leave();splitVisible=false;active=entry;
+    stop(entry);blurTerminalFocus();renderStage();
+    show(entry,document.querySelector('.screen'));
+  }
+  function addCell(entry){
+    entry.cell=document.createElement('div');entry.cell.className='split-cell file-cell';
+    entry.cell.fileEntry=entry;entry.slot=splitCount();splitFiles.push(entry);
+  }
+  function startSplit(){
+    if(!active||splitCount())return;
+    const entry=active;leave();addCell(entry);
+  }
+  function toggleSplit(entry,agent){
+    const i=splitFiles.indexOf(entry);
+    if(i>=0){
+      splitFiles.splice(i,1);entry.cell.remove();entry.cell=null;
+      if(active!==entry)stop(entry);
+      if(splitVisible&&splitCount()===1&&splitSessions.length){
+        replaceSplitSessions([]);splitVisible=false;focusedSplitSession=null;
+      }
+      if(!splitCount())splitVisible=false;
+      renderStage();return;
+    }
+    const session=agent||activeSession();
+    if(active&&active!==entry)startSplit();
+    const initial=!splitVisible&&!splitFiles.length&&!splitSessions.length&&session&&
+      (paneIdForSession(session)||remoteTabs.has(session));
+    if(splitCount()>=MAX_SPLIT_SESSIONS){showToast('Split limit reached.',true);return;}
+    leave();
+    if(initial)replaceSplitSessions([session]);
+    addCell(entry);
+    splitVisible=true;
+    if(splitSessions.length===1&&activeSession()!==splitSessions[0])focusSplitSession(splitSessions[0]);
+    else renderStage();
+  }
+  function sync(members){
+    for(const entry of entries.values()){
+      entry.node.classList.toggle('split-member',splitFiles.includes(entry));
+      if(members.includes(entry)){
+        if(!entry.panel)show(entry,entry.cell);
+      }else if(entry!==active){stop(entry);entry.cell?.remove();}
+    }
+  }
+  function dragTitle(entry,title){
+    if(!title||!entry.cell)return;
+    title.addEventListener('pointerdown',e=>beginSplitLabelPointer(e,entry,title));
+    title.addEventListener('pointermove',updateSplitLabelDrag);
+    title.addEventListener('pointerup',e=>finishSplitLabelDrag(e));
+    title.addEventListener('pointercancel',e=>finishSplitLabelDrag(e,{cancel:true}));
+  }
+  async function show(entry,parent){
+    const full=parent!==entry.cell;
     entry.open.setAttribute('aria-current','page');
     entry.open.scrollIntoView({block:'nearest',inline:'nearest'});
     const request=entry.request=new AbortController(),{signal}=request;
@@ -119,7 +174,7 @@
     panel.setAttribute('aria-label','File tab');
     const status=document.createElement('div');status.className='file-sheet-status';status.role='status';
     status.textContent='Loading preview…';panel.append(status);
-    document.querySelector('.screen').append(panel);
+    parent.append(panel);
     try{
       await Promise.all([loadCockpitMarkdown(),loadCockpitAsset('script','src','conversation_preview.js'),
         conversationView.ready()]);
@@ -131,15 +186,31 @@
       const scroll=document.createElement('div');scroll.className='conversation-scroll';scroll.hidden=true;
       const host=document.createElement('aside');host.className='conversation-preview';
       body.append(scroll,host);panel.replaceChildren(body);
+      const owner=()=>root.pinDeck?.owner(),session=activeSession(),id=owner();
+      const current=()=>!signal.aborted&&!!id&&owner()===id&&session===activeSession()&&
+        !activeRemoteTab()&&canAddDocumentNotes(session);
       const viewer=entry.viewer=OrreryConversationPreview.mount({host,source,openExternalUrl,
+        conversationKey:()=>id,canAddDocumentNotes:current,
+        capturePdfEditOwner:()=>current()?current:null,openPdfUrl:openExternalUrl,
+        canStagePdfRegions:()=>current()&&canStagePdfRegions(session),
+        onDocumentReference:(value,clear,options)=>{
+          const isCurrent=()=>current()&&(!options?.pdfViewIsCurrent||options.pdfViewIsCurrent());
+          if(!isCurrent())return false;
+          return root.pinDeck.add({...value,kind:'document',agent:session,isCurrent},clear,{append:true});
+        },
         onFilePin:r=>r===ref?choose(entry.file):null,
-        onClose:()=>{if(!signal.aborted)leave();},returnFocus:()=>entry.open});
+        onClose:()=>{
+          if(signal.aborted)return;
+          if(full){leave();renderStage();}else toggleSplit(entry);
+        },returnFocus:()=>entry.open});
       viewer.setVisible(true);
       await viewer.open(ref,{record,saved});
+      if(!full&&!signal.aborted)dragTitle(entry,host.querySelector('.conversation-preview-title'));
     }catch(error){
       if(signal.aborted)return;
       status.textContent=error.message||'File unavailable.';
-      status.append(button('reboot','Retry preview',()=>activate(entry,{retry:true})));
+      status.append(button('reboot','Retry preview',()=>{stop(entry);show(entry,parent);}));
+      if(!full)status.append(button('close','Close pane',()=>toggleSplit(entry)));
       panel.replaceChildren(status);
     }
   }
@@ -178,6 +249,10 @@
       }
       if(local)option('message',agent,here(),local.click);
       option('browser','Tab',pinned(),toggle);
+      option('columns','Split',splitFiles.includes(entries.get(key(file))),()=>{
+        const entry=ensure(file);
+        if(entry){control.closest('.conversation-preview')?.querySelector('.conversation-preview-close')?.click();toggleSplit(entry,agent);}
+      });
       control.after(menu);menu.showPopover();
       const box=control.getBoundingClientRect();
       menu.style.left=Math.max(4,Math.min(box.right-menu.offsetWidth,innerWidth-menu.offsetWidth-4))+'px';
@@ -202,7 +277,10 @@
   function mailPin(ref){
     if(ref.mailPath||ref.localSticker)return choose({kind:'mail',path:ref.path,label:ref.label});
   }
-  root.fileTabs=Object.freeze({choose,mailPin});
+  function splitRecord(file){
+    const entry=ensure(file);if(entry)toggleSplit(entry,file.agent);
+  }
+  root.fileTabs=Object.freeze({choose,mailPin,sync,leave,startSplit,splitRecord,get active(){return active;}});
   try{
     const files=JSON.parse(localStorage.getItem(storage));
     if(Array.isArray(files))for(const f of files){
