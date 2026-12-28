@@ -13,7 +13,7 @@ from test_conversation_review_regressions import cockpit
 from test_mesh_preview import OBJ, record
 
 
-def open_file(cockpit, tmp_path, ext):
+def open_file(cockpit, tmp_path, ext, *, pin=False):
     js, wait = reader(cockpit)
     client = cockpit[2]
     client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
@@ -66,6 +66,9 @@ def open_file(cockpit, tmp_path, ext):
     wait("pinDeck.enabled()&&!!document.querySelector('.conversation-files .conversation-file')")
     js.press('.conversation-files .conversation-file')
     wait("!!document.querySelector('.conversation-file-pin-action')")
+    if pin:
+        js.press('.conversation-file-pin-action')
+        js.press('.file-pin-menu:popover-open button:first-child')
     js.press('.conversation-file-pin-action')
     js.press('.file-pin-menu:popover-open [aria-label=Tab]')
     js.press('.conversation-preview-close')
@@ -113,11 +116,16 @@ def test_file_tab_ink_delivery(cockpit, tmp_path, ext):
     assert js("files.uploads.length") == 1
 
 
-@pytest.mark.parametrize('action', ['button', 'desktop', 'split'])
+@pytest.mark.parametrize('action', ['button', 'desktop', 'split', 'all'])
 def test_unsubmitted_file_comment_survives_tab_close(cockpit, tmp_path, action):
-    js, wait, client = open_file(cockpit, tmp_path, 'md')
+    js, wait, client = open_file(cockpit, tmp_path, 'md', pin=action == 'all')
     session = js('activeSession()')
-    if action == 'split':
+    if action == 'all':
+        js("""const other=fileTabs.mailPin({mailPath:true,path:'/fixture/Other.md',label:'Other.md'});
+          other.attach(document.createElement('button'));other.click();files.owner=pinIdentity()""")
+        saved = js("localStorage.getItem('oc-pinned-file:'+files.scope)")
+        assert saved and js("JSON.parse(localStorage.getItem('oc-file-tabs-v1')).length===2")
+    if action in ('split', 'all'):
         js("toggleSplitSession(activeSession())")
         wait("!!document.querySelector('.file-cell .conversation-preview-edit-markdown')")
     js.press('.conversation-preview-edit-markdown')
@@ -127,6 +135,21 @@ def test_unsubmitted_file_comment_survives_tab_close(cockpit, tmp_path, action):
     wait("document.activeElement.matches('.conversation-pdf-region-editor textarea')")
     client.call('Input.insertText', text='Keep this unfinished')
     wait("pinDeck.reader.notes[0]?.comment==='Keep this unfinished'")
+    if action == 'all':
+        assert js("splitSessions.length===1&&splitFiles.length===1")
+        js("closeAllDesktopPanes()")
+        assert js("!sessionGroups.size&&!splitCount()&&!document.querySelector('.file-tab,.file-cell')")
+        assert js("localStorage.getItem('oc-file-tabs-v1')") is None
+        assert js("localStorage.getItem('oc-pinned-file:'+files.scope)") == saved
+        js("other.click()")
+        assert js("!!document.querySelector('.file-tab')")
+        js("closeAllDesktopPanes()")
+        assert js("!document.querySelector('.file-tab')&&!localStorage.getItem('oc-file-tabs-v1')")
+        wait("""new Promise(resolve=>{
+          const req=indexedDB.open('orrery.desktop.pins.v1');
+          req.onsuccess=()=>{const db=req.result,get=db.transaction('drafts').objectStore('drafts').get(files.owner);
+            get.onsuccess=()=>{db.close();resolve(get.result?.notes[0]?.comment==='Keep this unfinished')}}})""")
+        return
     if action == 'button':
         js.press('.file-tab button:last-child')
     else:

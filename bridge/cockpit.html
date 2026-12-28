@@ -6802,7 +6802,8 @@ function closeDesktopPane(){
   return true;
 }
 function closeAllDesktopPanes(){
-  if(!sessionGroups.size&&!paneWindows.size&&!remoteTabs.size&&!splitSessions.length&&!pendingJump)return;
+  const closedFiles=window.fileTabs?.closeAll();
+  if(!closedFiles&&!sessionGroups.size&&!paneWindows.size&&!remoteTabs.size&&!splitSessions.length&&!pendingJump)return;
   // Clear split and pending focus first so removing a tab cannot attach the next one.
   replaceSplitSessions([]);splitVisible=false;focusedSplitSession=null;
   pendingJump=null;pendingJumpReader=false;

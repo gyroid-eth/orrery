@@ -118,6 +118,13 @@
     remove(entry);
     return true;
   }
+  function closeAll(){
+    if(!entries.size||!save([]))return false;
+    leave();
+    for(const entry of entries.values()){stop(entry);entry.cell?.remove();}
+    splitFiles.length=0;entries.clear();strip.replaceChildren();labels();
+    return true;
+  }
   function stop(entry){
     if(!entry.panel)return;
     entry.open.removeAttribute('aria-current');
@@ -311,7 +318,7 @@
   function splitRecord(file){
     const entry=ensure(file);if(entry)toggleSplit(entry,file.agent);
   }
-  root.fileTabs=Object.freeze({choose,mailPin,sync,leave,closeCurrent,startSplit,splitRecord,get active(){return active;}});
+  root.fileTabs=Object.freeze({choose,mailPin,sync,leave,closeCurrent,closeAll,startSplit,splitRecord,get active(){return active;}});
   try{
     const files=JSON.parse(localStorage.getItem(storage));
     if(Array.isArray(files))for(const f of files){

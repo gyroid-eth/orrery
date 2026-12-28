@@ -172,7 +172,7 @@ def test_close_all_detaches_each_session_once_without_redocking_or_restarting():
     ))
     script = """
     const assert = require('node:assert/strict');
-    const effects=[];
+    const window={},effects=[];
     const sessionGroups=new Map([['A',{}],['B',{}],['peer::A',{}]]);
     const attachedSessions=new Set(['A']), requestedSessions=new Set(['B']);
     const panes=new Map([['%1',{session:'A'}],['%2',{session:'A'}]]);
