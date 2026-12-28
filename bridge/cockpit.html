@@ -3407,9 +3407,9 @@ function paletteCatalog(agentRecords,sessionRecords,readyNames=[],requestingName
   const ready=new Set(readyNames),requesting=new Set(requestingNames);
   const agents=(Array.isArray(agentRecords)?agentRecords:[]).filter(a=>a&&a.name).map(a=>({
     id:`agent:${a.name}`,kind:'agent',name:a.name,
-    state:a.running?(a.act_state||'live'):'idle',
+    state:a.running?(a.act_disp||a.act_state||'live'):'idle',
     ctx:typeof a.ctx_used==='number'?a.ctx_used:null,
-    searchText:`${a.name} agent ${a.act_state||''} ${a.task||''}`,
+    searchText:`${a.name} agent ${a.act_disp||a.act_state||''} ${a.task||''}`,
   }));
   const agentNames=new Set(agents.map(agent=>agent.name));
   const sessions=normalizedSessionNames(sessionRecords).filter(name=>!agentNames.has(name)).map(name=>({
@@ -9113,9 +9113,8 @@ function paintPaneHeading(heading,session,status,active=false){
     const avatar=conversationAvatar(session||'', '', current);
     if(avatar&&avatar!==current)slot.replaceChildren(avatar);
     const {provider,local}=providerPresentation(agent||{});
-    const working=Boolean(active&&agent&&agent.running===true&&agent.act_state==='work');
-    slot.classList.toggle('is-working',working);
-    const state=agent&&agent.running===true?agent.act_state:null;
+    const state=agent&&agent.running===true?agent.act_disp??agent.act_state:null;
+    slot.classList.toggle('is-working',Boolean(active&&state==='work'));
     const activity=state==='work'?'Working':state==='ask'||state==='question'?'Waiting for you':state==='wait'?'Waiting':state==='stalled'?(agent.stall_reason||'Stalled'):'';
     const description=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
     setAttr(slot,'aria-label',description);
@@ -11596,19 +11595,20 @@ function tileFor(a){
 }
 
 function paintTile(el,a){
+  const state=a.act_disp??a.act_state;
   const action=pendingAgentAction(a.name);
   const starting=pendingSpawnStatus.get(a.name),booked=action?'':exitNote(a);
   el.toggleAttribute('data-exiting',action==='Exiting');
-  el.classList.toggle('working',a.running&&a.act_state==='work');
-  el.classList.toggle('ask',a.running&&a.act_state==='ask');
-  el.classList.toggle('question',a.running&&a.act_state==='question');
-  el.classList.toggle('stalled',a.running&&a.act_state==='stalled');
+  el.classList.toggle('working',a.running&&state==='work');
+  el.classList.toggle('ask',a.running&&state==='ask');
+  el.classList.toggle('question',a.running&&state==='question');
+  el.classList.toggle('stalled',a.running&&state==='stalled');
   el.classList.toggle('sel',a.name===selectedAgent);
   const label=action?`${action} ${OrreryDemo.mask(a.name)}…`:'';
   el.toggleAttribute('data-exit-note',Boolean(!label&&!starting&&booked));
-  const status=label||starting||booked||(a.running===null?'Status unknown':!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
+  const status=label||starting||booked||(a.running===null?'Status unknown':!a.running?'Offline':agentNeedsYou(a)?'Needs your input':state==='work'?'Working':state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
   const stall=el.querySelector('.roster-stall');
-  setHidden(stall,!(a.running&&a.act_state==='stalled'));
+  setHidden(stall,!(a.running&&state==='stalled'));
   setTitle(stall,a.stall_reason||'Stalled');
   const dot=el.querySelector('.agent-status');
   dot.toggleAttribute('data-pending-action',Boolean(action||starting));
@@ -12022,7 +12022,7 @@ function rosterOrder(agents,reveal,peerModel){
   const items=sorted.map(agent=>({
     key:agent.name,agent,name:agent.name,element:tiles.get(agent.name),parent:rosterParent(agent),
     pinned:pinnedAgents.has(agent.name),folded:foldedAgents.has(agent.name),
-    working:agent.running&&agent.act_state==='work',needsInput:agentNeedsYou(agent),
+    working:agent.running&&(agent.act_disp??agent.act_state)==='work',needsInput:agentNeedsYou(agent),
   }));
   if(peerModel){
     // A qualified parent can cross machines. Legacy names are scoped to the
@@ -12188,13 +12188,13 @@ function applyReaderWaits(agents){
   const waits=typeof readerApproval==='undefined'?null:readerApproval?.waiting?.();
   let changed=false;
   for(const agent of agents){
-    const reported='reportedActState' in agent?agent.reportedActState:agent.act_state;
+    const [reported,shown]=agent.reportedState||[agent.act_state,agent.act_disp];
     const wait=waits?.get(agent.name);
-    let next=reported;
+    let next=reported,nextShown=shown;
     if(wait&&agent.running&&reported!=='ask'&&reported!=='question'){
-      agent.reportedActState=reported;next=wait;
-    }else if('reportedActState' in agent)delete agent.reportedActState;
-    if(agent.act_state!==next){agent.act_state=next;changed=true;}
+      agent.reportedState=[reported,shown];next=nextShown=wait;
+    }else if(agent.reportedState)delete agent.reportedState;
+    if(agent.act_state!==next){agent.act_state=next;agent.act_disp=nextShown;changed=true;}
   }
   return changed;
 }

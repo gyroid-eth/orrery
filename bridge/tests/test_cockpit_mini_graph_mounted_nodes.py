@@ -173,6 +173,29 @@ TELEMETRY_RING_CSS = """
 
 
 @pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
+def test_telemetry_nodes_show_act_disp(tmp_path, monkeypatch):
+    base = {"running": True, "act_state": "wait", "program": "codex-cli", "provider": "openai"}
+    agents = [{**base, "name": "UnreadFixture", "act_disp": "work"},
+              {**base, "name": "RestingFixture", "act_disp": "wait"}, {**base, "name": "OlderFixture"}]
+    t, loop_holder = _start_cockpit_servers(
+        tmp_path, monkeypatch, local_agents_fn=lambda: agents,
+        peer_snapshot_fn=lambda: (200, {"configured": False, "machines": [], "agents": [], "messages": []}),
+        network_core_js=TELEMETRY_STUB, network_graph_css=TELEMETRY_RING_CSS)
+    user_dir = tempfile.mkdtemp(prefix="orrery-mini-shown-state-")
+    with contextlib.ExitStack() as stack:
+        stack.callback(shutil.rmtree, user_dir, ignore_errors=True)
+        stack.callback(_stop_cockpit_servers, t, loop_holder)
+        cdp = stack.enter_context(_launch_chromium(user_dir))
+        cdp.call("Page.navigate", url=f"http://127.0.0.1:{loop_holder['backend_port']}/cockpit.html")
+        deadline = time.time() + 15
+        while time.time() < deadline and cdp.eval("document.querySelectorAll('#orrery .node[data-agent]').length") != 3:
+            time.sleep(0.1)
+        assert cdp.eval("Object.fromEntries([...document.querySelectorAll('#orrery .node[data-agent]')]"
+                        ".map(node=>[node.dataset.agent,node.classList.contains('act-work')]))") == {
+            "UnreadFixture": True, "RestingFixture": False, "OlderFixture": False}
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set ORRERY_CHROME or install chromium")
 def test_telemetry_redraws_never_unmount_kept_nodes(tmp_path, monkeypatch):
     from aiohttp import web
 

@@ -723,7 +723,7 @@
 
   function isWorkingAgent(agent){
     if(!agent || agent.running === false) return false;
-    var state = String(agent.act_state || '').trim().toLowerCase();
+    var state = String(agent.act_disp || agent.act_state || '').trim().toLowerCase();
     return agent.working === true || state === 'work' || state === 'working';
   }
 
