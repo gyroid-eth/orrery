@@ -9558,8 +9558,13 @@ function clearBulkActionArm(){
   clearTimeout(bulkActionArmTimer);
   bulkActionArmTimer=null;bulkActionArmed=null;armedTargets='';
 }
-function confirmBulkAction(action,keys){
-  const targets=JSON.stringify(keys);
+function bulkSessionKey(a){
+  return JSON.stringify([a.name,a.created,a.session_action_revision,exitStopNow(a,true).stop_now]);
+}
+function bulkTargetKey(locals,peers){
+  return JSON.stringify([locals.map(bulkSessionKey),peers.map(([key,a])=>[key,peerExitStop(a)])]);
+}
+function confirmBulkAction(action,targets){
   if(bulkActionArmed===action&&armedTargets===targets)return true;
   clearBulkActionArm();bulkActionArmed=action;armedTargets=targets;updateRosterBulkUI();
   bulkActionArmTimer=setTimeout(()=>{clearBulkActionArm();updateRosterBulkUI();},BULK_ACTION_ARM_MS);
@@ -9603,7 +9608,7 @@ function updateRosterBulkUI(){
   const peerExitRows=peers.map(([,a])=>a);
   const rebootCount=reboots.length+peers.length;
   const targets=bulkActionArmed==='exit'?exits:reboots;
-  if(bulkActionArmed&&armedTargets!==JSON.stringify([...targets.map(a=>a.name),...peers.map(([key])=>key)]))clearBulkActionArm();
+  if(bulkActionArmed&&armedTargets!==bulkTargetKey(targets,peers))clearBulkActionArm();
   showBulkTargets(bulkActionArmed?targets:[...bulkSelectedAgents].map(currentAgentNamed).filter(Boolean),
     bulkActionArmed?peers:bulkSelectedPeers);
   const exitCount=exits.length+peerExitRows.length;
@@ -9692,14 +9697,19 @@ function handleRosterTileClick(name,event){
 }
 function reconcileBulkSelection(agents){
   if(!bulkActionBusy){
+    const removed=[];
     const eligible=new Set(agents.filter(isBulkSelectableAgent).map(agent=>agent.name));
     bulkSelectedAgents.forEach(name=>{
-      if(!eligible.has(name)){bulkSelectedAgents.delete(name);clearBulkActionArm();}
+      if(!eligible.has(name)){removed.push(name);bulkSelectedAgents.delete(name);}
     });
-    for(const key of [...bulkSelectedPeers.keys()]){
+    for(const [key,peer] of bulkSelectedPeers){
       const fresh=peerRosterAgent(key);
-      if(!fresh||!isBulkSelectablePeer(fresh)){bulkSelectedPeers.delete(key);clearBulkActionArm();}
+      if(!fresh||!isBulkSelectablePeer(fresh)){removed.push(peer.name);bulkSelectedPeers.delete(key);}
       else bulkSelectedPeers.set(key,fresh);
+    }
+    if(removed.length){
+      clearBulkActionArm();
+      showToast('Unavailable: '+removed.map(name=>OrreryDemo.mask(name)).join(', '),true);
     }
   }
   refreshBulkTileStates();updateRosterBulkUI();
@@ -10030,12 +10040,14 @@ async function rebootPeerAgent(agent){
 }
 async function runBulkExit(){
   if(bulkActionBusy||permissionChangeBusy)return;
-  const exits=bulkLocalTargets('exit').map(agent=>({label:agent.name,original:{...agent}}));
-  const remoteExits=[...bulkSelectedPeers].filter(([,peer])=>isBulkPeerExitEligible(peer)).map(([key,peer])=>{
+  const locals=bulkLocalTargets('exit');
+  const remote=[...bulkSelectedPeers].filter(([,peer])=>isBulkPeerExitEligible(peer));
+  if((!locals.length&&!remote.length)||!confirmBulkAction('exit',bulkTargetKey(locals,remote)))return;
+  const exits=locals.map(agent=>({label:agent.name,original:{...agent}}));
+  const remoteExits=remote.map(([key,peer])=>{
     const raw=peer.raw||peer;
     return {key,peer,original:{...raw},label:raw.name+'@'+(raw.machine_slug||raw.machine_name||'remote')};
   });
-  if((!exits.length&&!remoteExits.length)||!confirmBulkAction('exit',[...exits.map(a=>a.label),...remoteExits.map(a=>a.key)]))return;
   clearBulkActionArm();bulkActionBusy='exit';updateRosterBulkUI();
   let release;
   try{release=await beginBackendOperation('exit');}
@@ -10089,13 +10101,14 @@ async function runBulkExit(){
 }
 async function runBulkReboot(){
   if(bulkActionBusy||permissionChangeBusy)return;
-  const names=bulkLocalTargets('reboot').map(a=>a.name);
+  const locals=bulkLocalTargets('reboot');
   const remote=[...bulkSelectedPeers].filter(([,a])=>isBulkPeerExitEligible(a));
   const peers=remote.map(([,a])=>a);
-  if((!names.length&&!peers.length)||!confirmBulkAction('reboot',[...names,...remote.map(([key])=>key)]))return;
+  if((!locals.length&&!peers.length)||!confirmBulkAction('reboot',bulkTargetKey(locals,remote)))return;
+  const names=new Map(locals.map(a=>[a.name,bulkSessionKey(a)]));
   clearBulkActionArm();bulkActionBusy='reboot';updateRosterBulkUI();
   let release=()=>{};
-  if(names.length){
+  if(names.size){
     try{release=await beginBackendOperation('reboot');}
     catch(error){
       bulkActionBusy=null;updateRosterBulkUI();showToast(error.message,true);return;
@@ -10103,10 +10116,11 @@ async function runBulkReboot(){
   }
   const failures=[];
   let accepted=0;
-  for(const name of names){
+  for(const [name,expected] of names){
     try{
       const agent=currentAgentNamed(name);
       if(agent?.rosterUnobserved)throw new Error('the roster does not observe this agent right now');
+      if(!agent||bulkSessionKey(agent)!==expected)throw new Error('session changed');
       if(agent&&(!isBulkSelectableAgent(agent)||agent.lifecycle==='persistent'))throw new Error('agent is protected');
       if(isBulkAgentRunning(agent)){
         const exited=await postBulkAgentAction('exit',sessionExitBody(name,agent));
@@ -10396,6 +10410,7 @@ rosterSelectBtn.addEventListener('click',()=>setRosterSelectMode(!rosterSelectMo
 rosterBulkExit.addEventListener('click',runBulkExit);
 rosterBulkMessage.addEventListener('click',()=>{
   if(promptBusy)return;
+  if(bulkActionArmed){clearBulkActionArm();updateRosterBulkUI();return;}
   const {recipients,skipped}=bulkMessagePlan();
   if(!recipients.length)return;
   promptRecipients.set(recipients);setRosterSelectMode(false);
@@ -14573,14 +14588,7 @@ function syncPeerAgentsRoster(localList,{rosterCurrent=false}={}){
       rosterEditor.reposition();
     }
   }
-  if(rosterSelectMode&&bulkSelectedPeers.size){
-    for(const key of [...bulkSelectedPeers.keys()]){
-      const fresh=peerRosterAgent(key);
-      if(!fresh||!isBulkSelectablePeer(fresh))bulkSelectedPeers.delete(key);
-      else bulkSelectedPeers.set(key,fresh);
-    }
-    updateRosterBulkUI();
-  }
+  if(rosterSelectMode&&bulkSelectedPeers.size)reconcileBulkSelection(currentAgents);
   refreshOpenRemoteTabsFromSnapshot();
 }
 function renderPeerRoster(localAgents){

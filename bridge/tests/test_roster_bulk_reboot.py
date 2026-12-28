@@ -283,8 +283,21 @@ def test_persistent_recipients_are_message_only(roster):
     for button in ('rosterBulkExit','rosterBulkReboot'):
         js(button+".click()")
         assert js("rosterBulkTargets.textContent") == 'CopperFixture'
+        js("rosterBulkMessage.click()")
+        assert js("!bulkActionArmed&&rosterSelectMode&&rosterBulkTargets.textContent.includes('BeaconFixture')")
     js("rosterBulkMessage.click()")
     assert js("promptRecipients.names") == ['BeaconFixture','CopperFixture']
+    assert state['trace'] == []
+
+
+def test_bulk_confirmation_checks_session_and_stop_mode(roster):
+    js, _, state = roster
+    js("toggleBulkAgent('CopperFixture');rosterBulkExit.click()")
+    js("currentAgentNamed('CopperFixture').created++;rosterBulkExit.click()")
+    assert js("bulkActionArmed==='exit'&&!bulkActionBusy")
+    js("""Object.assign(currentAgentNamed('CopperFixture'),{act_state:'work',exit_after_turn:true,exit_stop_now:true});
+          rosterBulkExit.click()""")
+    assert js("bulkActionArmed==='exit'&&!bulkActionBusy&&rosterBulkExitLabel.textContent.includes('stop now')")
     assert state['trace'] == []
 
 
