@@ -571,6 +571,29 @@ def test_smoothing_only_filters_new_samples(cockpit):
         assert line[-1] == [320,140]
 
 
+def test_smoothing_tracks_time_and_reaches_release(cockpit):
+    js = touch_page(cockpit)
+    values = js("""(()=>{
+      const dial=document.querySelector('[data-ink=smoothing]'),layer=document.querySelector('.conversation-ink-layer')
+      for(let i=0;i<100;i++)dial.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))
+      return [60,120,240].map(hz=>{
+        for(let k=0;k<=hz+1;k++){
+          const t=Math.min(k/hz,1),type=k===0?'down':k>hz?'up':'move'
+          const event=new PointerEvent('pointer'+type,{pointerType:'pen',pointerId:9,buttons:1,bubbles:true,
+            clientX:30+650*t,clientY:140+2.5*Math.sin(24*Math.PI*t)})
+          Object.defineProperty(event,'timeStamp',{value:t*1000})
+          layer.dispatchEvent(event)
+        }
+        const line=inkItems().at(-1).line,inside=line.filter(([x])=>x>110&&x<600)
+        return [line.at(-1),Math.sqrt(inside.reduce((sum,[x,y])=>sum+(y-140)**2,0)/inside.length)]
+      })
+    })()""")
+    for end, rms in values:
+        assert end == pytest.approx([680, 140])
+        assert rms < .5
+    assert max(v for _, v in values) - min(v for _, v in values) < .1
+
+
 def test_sparse_circle_is_one_rounded_erasable_stroke(cockpit):
     js = touch_page(cockpit)
     js("""(()=>{

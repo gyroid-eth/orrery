@@ -54,17 +54,49 @@ function paint(g,p,items,end=items.length,mini=false,more=false){
  pattern.setTransform(transform.inverse())
  return pattern
 }
-// Fit a short arc through sparse samples, without waiting for the next event.
-// Store its points once so live ink, hit testing and export use the same path.
-// Filter dense samples once, before interpolation. Never move an already
-// painted point. Cap lag in screen pixels and leave sparse corners intact.
-function smoothPoint(stroke,p){
- const last=stroke.line[stroke.line.length-1],dx=last[0]-p[0],dy=last[1]-p[1]
- const d=(dx*dx+dy*dy)*stroke.factor**2
- if(d>144)return
- const mix=stroke.smooth*36/(36+d)
- p[0]+=dx*mix;p[1]+=dy*mix
+// Hold only the unpainted tip. Weight samples by time, with a distance
+// limit in document units so fast corners survive at every zoom level.
+function smoother(first,time,amount,emit){
+ if(!amount)return emit
+ const s=amount/100,radius=48*s
+ const queue=[{p:first,t:0}]
+ let head=1
+ return (p,stamp,end=false)=>{
+  const last=queue[queue.length-1],dx=p[0]-last.p[0],dy=p[1]-last.p[1]
+  if(dx||dy){
+   const dt=stamp-time
+   const t=last.t+Math.max(dt>=1?dt:8,Math.sqrt(dx*dx+dy*dy))
+   queue.push({p,t});time=stamp
+  }
+  let n=queue.length-1
+  while(head<n&&(end||queue[n].t-queue[head].t>=radius)){
+   const {t}=queue[head]
+   let x=0,y=0,total=0
+   for(let j=0;j<=n;j++){
+    const a=queue[j],u=(a.t-t)/radius
+    if(u<=-2)continue
+    if(u>=2)break
+    // Integrate the parabolic kernel over each point's share of the window.
+    // Pin the outer samples to the actual ends of the stroke.
+    const l=j?Math.max(-1,((queue[j-1].t-t)/radius+u)/2):-1
+    const r=j<n?Math.min(1,((queue[j+1].t-t)/radius+u)/2):1
+    if(l>=r)continue
+    const w=(r-l)*(3-l*l-l*r-r*r)
+    x+=a.p[0]*w;y+=a.p[1]*w;total+=w
+   }
+   const raw=queue[head].p,before=queue[head-1].p,after=queue[head+1].p
+   const u=raw[0]-before[0],v=raw[1]-before[1],a=after[0]-raw[0],b=after[1]-raw[1]
+   // Preserve deliberate corners in sparse input, not tiny reversals from tremor.
+   const in2=u*u+v*v,out2=a*a+b*b
+   if(in2>144&&out2>144&&u*a+v*b<.35*Math.sqrt(in2*out2))emit(raw)
+   else emit([raw[0]+(x/total-raw[0])*s,raw[1]+(y/total-raw[1])*s])
+   head++
+   while(head>1&&queue[1].t<t-radius){queue.shift();head--;n--}
+  }
+  if(end)emit(p)
+ }
 }
+// Fit short arcs through sparse samples. All consumers use these same points.
 function appendPoint(stroke,p){
  const {line,previous}=stroke,last=line[line.length-1]
  stroke.previous=last
@@ -679,6 +711,8 @@ html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!imp
 .ink-tag>div{position:absolute;left:-74px;top:-32px;width:148px;height:64px;box-sizing:border-box;border-radius:32px;background:var(--disc);box-shadow:inset 0 0 0 1px var(--rim),0 10px 26px var(--shade);display:flex;align-items:center;padding:6px;opacity:0;transform:translateY(var(--from)) scale(.4);transition:transform .2s var(--ease),opacity .12s}
 .ink-tag.pw-on>div{opacity:1;transform:none;transition:transform .38s var(--spring),opacity .08s}
 .ink-tag i{position:relative;width:52px;height:52px;border-radius:50%;overflow:hidden;background:var(--core);flex:none}
+.ink-tag i:has(svg)::before,.ink-tag i:has(svg)::after{display:none}
+.ink-tag svg{width:100%;height:100%;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
 .ink-tag i::before{content:'';position:absolute;left:0;right:0;top:25px;height:2px;background:currentColor;opacity:.5}
 .ink-tag i::after{content:'';position:absolute;inset:0;border-radius:50%;background:var(--c);transform:scale(var(--k));opacity:var(--o)}
 .ink-tag output{flex:1;text-align:center;padding-right:8px;font-size:24px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
@@ -1011,6 +1045,14 @@ ${controls()}
  function sample(id,dx=0){
   let {w,alpha,color}=pen.brush();const up=Y>206,i=tag.querySelector('i')
   const out=tag.querySelector('output'),n=String(id==='width'?w:id==='opacity'?alpha:strength(pen.brush()));if(out.textContent!==n)out.textContent=n
+  if(id==='smoothing'){
+   if(!i.firstChild)i.innerHTML='<svg viewBox="0 0 52 52"><polyline/></svg>'
+   if(i.dataset.value!==n){
+    const points=[[6,26]],add=smoother(points[0],0,+n,p=>points.push(p))
+    for(let k=1;k<=40;k++)add([6+k,26-8*Math.sin(k*Math.PI/20)+4*Math.sin(k*Math.PI/4)],k*4,k===40)
+    i.querySelector('polyline').setAttribute('points',points.join(' '));i.dataset.value=n
+   }
+  }else if(i.firstChild){i.replaceChildren();delete i.dataset.value}
   tag.classList.add('pw-on')
   if(live&&id!=='smoothing')id==='width'?w=1+29*live.t**1.25:alpha=10+(most()-10)*live.t // the picture moves with the finger, the number in steps
   tag.style.transform=`translate(${clamp(X+clamp(dx*.35,-46,46),82,Math.max(82,g.wide-82))}px,${up?Y-170:Y+170}px)`;tag.style.setProperty('--from',up?'44px':'-44px')
@@ -1536,8 +1578,10 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    const point=ev=>[Math.max(0,Math.min(W,(ev.clientX-r.left)/factor)),Math.max(0,Math.min(height,(ev.clientY-r.top)/factor))]
    const g=erasing?null:canvas(p,tinted(pen),pen.type===1)
    if(g){g.canvas.style.opacity=brush.alpha/100;if(!tinted(pen))layer.append(g.canvas)}
-   writer={id:e.pointerId,p,g,pen,smooth:g?strength(pen)*.008:0,factor,point,line:[point(e)],touch:e.pointerType==='touch',
+   writer={id:e.pointerId,p,g,pen,factor,point,line:[point(e)],touch:e.pointerType==='touch',
     stylus:e.pointerType==='pen',colour:g&&paint(g,pen,itemsOf(page))}
+   const current=writer
+   if(g&&strength(pen))current.filter=smoother(current.line[0],e.timeStamp,strength(pen),p=>appendPoint(current,p))
   }
   layer.onpointermove=e=>{
    e.stopPropagation()
@@ -1561,12 +1605,12 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    writer.start=line.length-1
    for(const ev of events?.length?events:[e]){
     const next=point(ev)
-    if(writer.smooth)smoothPoint(writer,next)
-    appendPoint(writer,next)
+    if(writer.filter)writer.filter(next,ev.timeStamp)
+    else appendPoint(writer,next)
    }
    // The live sheet already multiplies with the paper. Its segments must not
    // multiply with each other, even when the pointer doubles back.
-   if(g)stroke(g,line.slice(writer.start),{...writer.pen,alpha:100,dark:true},writer.colour)
+   if(g&&line.length>writer.start+1)stroke(g,line.slice(writer.start),{...writer.pen,alpha:100,dark:true},writer.colour)
   }
   layer.onpointerup=layer.onpointercancel=layer.onlostpointercapture=e=>{
    fingers.delete(e.pointerId)
@@ -1576,7 +1620,8 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    if(writer.stylus)quietUntil=e.timeStamp+320
    cancel()
    if(e.type==='pointerup'){
-    appendPoint(completed,point(e))
+    if(completed.filter)completed.filter(point(e),e.timeStamp,true)
+    else appendPoint(completed,point(e))
     p.finishing=completed
     try{finish(p,line,factor,pen)}finally{p.finishing=null}
    }
