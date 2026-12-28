@@ -1160,6 +1160,10 @@ def agy_spinner_screen(lines, aligned, cursor, *, text=None, has_question_screen
         spinner = _core.spinner_index(plain, start)
     if spinner is None:
         return lines
+    # Streaming retries ignore output above the spinner. Check it separately
+    # so approval controls are still at the end of the candidate screen.
+    if spinner and has_question_screen('\n'.join(plain[:spinner])) is not False:
+        return None
     ordinal = sum(working(row) for row in aligned[:spinner])
     exact = [i for i, row in enumerate(lines) if working(row)]
     if len(exact) != sum(working(row) for row in aligned) or ordinal >= len(exact):

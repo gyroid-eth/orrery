@@ -311,6 +311,18 @@ def test_antigravity_spinner_above_long_queue_only_masks_the_live_row():
         assert screen(ambiguous) == ambiguous
 
 
+@pytest.mark.parametrize('above', [
+    *(pytest.param(case['active'].splitlines(), id=case['id']) for case in json.loads(
+        (Path(__file__).parent / 'fixtures/agy_approval_captures.json').read_text())['cases']),
+    *[pytest.param(['↑/↓ Navigate · enter Select · esc Skip', *([''] * gap)], id=f'question-gap-{gap}')
+      for gap in (0, 7)],
+])
+def test_agy_spinner_retry_blocks_permission_or_question_above_output(above):
+    rule = '─' * 60
+    rows = [*above, '⠁ Working…', rule, '> draft', rule, 'plan']
+    assert submission.agy_spinner_screen(rows, rows, len(rows) - 3, text='draft') is None
+
+
 def test_agy_spinner_retry_rejects_a_prompt_inside_a_paste():
     border = '─' * 80
     text = f'Note\n⡿ Loading...\n{border}\n> /mod'
@@ -3542,6 +3554,11 @@ async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     'plain-refused-then-unknown',
     'plain-refused-then-edited',
     'plain-always-refused',
+    'history-plain-streaming',
+    'history-plain-approval',
+    'history-plain-question',
+    'history-plain-picker',
+    'history-plain-draft',
 ])
 async def test_antigravity_working_submits_slash_and_plain_across_spinner_updates(monkeypatch, tmp_path, case):
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
@@ -3684,6 +3701,23 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
                 advance_spinner()
                 bridge._approval_revisions['%1'] = generation
                 rows = [submission.KEY_REFUSED]
+            elif history and is_plain:
+                if len(keys) <= 6:
+                    advance_spinner()
+                    stage['lines'][0] += ' output'
+                    if case == 'plain-approval':
+                        from question_screen import AGY_APPROVAL_CONTROLS
+                        stage['lines'].append(AGY_APPROVAL_CONTROLS)
+                    elif case == 'plain-question':
+                        stage['lines'][0] = '> 1. Continue?'
+                    elif case == 'plain-picker':
+                        stage = snapshot(spinners[spinner_index], text, selected=0)
+                    elif case == 'plain-draft':
+                        stage['lines'][6] = '> Changed text'
+                    bridge._approval_revisions['%1'] = generation
+                    rows = [submission.KEY_REFUSED]
+                else:
+                    stage = snapshot(spinners[spinner_index], '')
             elif is_plain and case != 'plain-running-command':
                 if len(keys) == 3 and case == 'plain-refused-then-unknown':
                     # Enter could have reached the editor. Never issue another.
@@ -3709,7 +3743,11 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     diagnostics = {}
     result = await bridge.submit_prompt('%1', text, diagnostics=diagnostics)
     assert paste_count == 1
-    if is_plain and case != 'plain-running-command':
+    if case == 'plain-streaming':
+        assert (result, diagnostics, keys) == ('accepted', {}, ['C-m'] * 7)
+    elif history and is_plain:
+        assert (result, diagnostics, keys) == ('unknown', {'reason': 'screen-changed-before-key'}, ['C-m'])
+    elif is_plain and case != 'plain-running-command':
         attempts = {'plain-refused-then-unknown': 3, 'plain-refused-then-edited': 2, 'plain-always-refused': 5}
         assert result == 'unknown' and keys == ['C-m'] * attempts[case]
     elif case in ('slash-navigate-selection-changed', 'slash-direct-menu-changed'):
@@ -3765,7 +3803,10 @@ def test_other_providers_still_block_slash_menu_navigation_while_running(provide
 @pytest.mark.parametrize('text,case', [
     (text, case) for text in ('/mod', 'Check status', 'scrolled')
     for case in ('success', 'reregistered', 'expired', 'unknown', 'twice')
-] + [('scrolled', 'local'), ('scrolled', 'local-reregistered'), ('scrolled', 'changed')])
+] + [('scrolled', 'local'), ('scrolled', 'local-reregistered'), ('scrolled', 'changed'),
+     ('Check status', 'local'), ('Check status', 'local-reregistered'), ('Check status', 'streaming'),
+     *[('Check status', 'padding-' + change) for change in
+       ('only', 'queue', 'draft', 'leading', 'cursor', 'style', 'rows')]])
 async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_path, text, case):
     from contextlib import nullcontext
     from mobile_input import InputCoordinator
@@ -3795,14 +3836,26 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
         menu = ([(' ' if moved else '>') + ' /model  Set model',
                  ('>' if moved else ' ') + ' /mod    Test skill', '', '  ↑/↓ Navigate · enter Select · tab Complete']
                 if (is_slash and draft) else [])
+        if case.startswith('padding-'):
+            return {
+                'meta': ['6', '0', str(2 + len(draft)), '1', 'agy'],
+                'lines': ['output', spinner, '└ Tip: Help', '▸ First'.ljust(80), '▸ Second', border,
+                          '> ' + draft, border, 'Press up to edit queued messages    auto · Fixture · high'],
+            }
+        if case == 'streaming':
+            return {
+                'meta': ['5', '0', str(2 + len(draft)), '1', 'agy'],
+                'lines': [f'output {len(keys)}', spinner, '▸ First', '▸ Second', border, '> ' + draft,
+                          border, 'Press up to edit queued messages    auto · Fixture · high'],
+            }
         return {
             'meta': ['2', '0', str(2 + len(draft)), '1', 'agy'],
             'lines': [spinner, border, '> ' + draft, border, *menu, 'esc to cancel  plan · Fixture'],
         }
 
+    keys = []
     stage = snapshot('⣯  Running command... 3s', '')
     generation = 10
-    keys = []
     paste_count = 0
 
     bridge.panes['%1'] = SimpleNamespace(height=24)
@@ -3848,8 +3901,23 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
             keys.append(fixture_key(args))
             generation += 1
             bridge._approval_revisions['%1'] = generation
-            if (len(keys) == 1 and case != 'local') or case == 'twice':
+            if (len(keys) == 1 and case != 'local') or case == 'twice' or (case == 'streaming' and len(keys) == 2):
                 stage = snapshot('⡿  Running command... 4s', text)
+                if case.startswith('padding-'):
+                    stage['lines'][2:5] = ['└ Tip: Help'.ljust(80), '▸ First'.ljust(41), '▸ Second'.ljust(80)]
+                    stage['lines'][6] = stage['lines'][6].ljust(80)
+                    if case == 'padding-queue':
+                        stage['lines'][3] = '▸ F1rst'.ljust(41)
+                    elif case == 'padding-draft':
+                        stage['lines'][6] = '> Check  status'
+                    elif case == 'padding-leading':
+                        stage['lines'][3] = ' ▸ First'
+                    elif case == 'padding-cursor':
+                        stage['meta'][2] = str(3 + len(text))
+                    elif case == 'padding-style':
+                        stage['lines'][4] = '\x1b[41m' + stage['lines'][4]
+                    elif case == 'padding-rows':
+                        stage['lines'].append('')
                 if case == 'changed':
                     stage['lines'][1] = 'Different output'
                 if case == 'reregistered':
@@ -3876,7 +3944,9 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
     elif case == 'local-reregistered':
         assert result == 'unknown' and not keys
         assert checks[-1] == 18 and diagnostics['reason'] == 'input_target_changed'
-    elif case == 'success':
+    elif case == 'streaming':
+        assert result == 'accepted' and keys == ['C-m'] * 3 and delivered == ['C-m']
+    elif case in ('success', 'padding-only'):
         assert result == 'accepted'
         assert delivered == (['Down', 'C-m'] if is_slash else ['C-m'])
         assert keys == [first, *delivered]

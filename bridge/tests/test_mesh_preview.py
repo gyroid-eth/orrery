@@ -126,12 +126,12 @@ def test_cad_exports(data):
 
 @pytest.mark.parametrize('tip,x',[(50,2),(1,95)])
 def test_thin_triangle_pick(tip,x):
-    script=Path(__file__).parents[1]/'conversation_mesh.js'
-    code="""global.window=global;global.document={currentScript:{src:'file:///conversation_mesh.js'}};
-    require(process.argv[1]);
+    script=Path(__file__).parents[1]/'conversation_mesh_worker.js'
+    code="""const ctx={self:{}};
+    require('node:vm').runInNewContext(require('node:fs').readFileSync(process.argv[1],'utf8'),ctx);
     const vertices=[[0,0,0],[100,0,10],[+process.argv[2],.005,4]];
     const view=[1,0,0,0,-1,0,0,0,1];
-    console.log(JSON.stringify(OrreryMesh.surfacePoint(100+Number(process.argv[3]),99.95,vertices.flat(),view,1,100,100)));
+    console.log(JSON.stringify(ctx.surfacePoint(100+Number(process.argv[3]),99.95,vertices.flat(),view,1,100,100)));
     """
     u,v,z=json.loads(subprocess.check_output(['node','-e',code,str(script),str(tip),str(x)]))
     assert math.hypot(u-x,v+.05)<1
@@ -139,10 +139,10 @@ def test_thin_triangle_pick(tip,x):
 
 
 def test_box_over_a_hole_uses_the_closest_edge_inside_the_box():
-    script=Path(__file__).parents[1]/'conversation_mesh.js'
-    code="""global.window=global;global.document={currentScript:{src:'file:///conversation_mesh.js'}};
-    require(process.argv[1]);
-    const pick=vertices=>OrreryMesh.surfacePoint(0,0,vertices.flat(),[1,0,0,0,-1,0,0,0,1],1,0,0,[-3,-2,3,2]);
+    script=Path(__file__).parents[1]/'conversation_mesh_worker.js'
+    code="""const ctx={self:{}};
+    require('node:vm').runInNewContext(require('node:fs').readFileSync(process.argv[1],'utf8'),ctx);
+    const pick=vertices=>ctx.surfacePoint(0,0,vertices.flat(),[1,0,0,0,-1,0,0,0,1],1,0,0,[-3,-2,3,2]);
     console.log(JSON.stringify([pick([[2,-4,1],[2,4,3],[5,0,0]]),pick([[4,0,1],[5,2,3],[5,-1,0]])]));
     """
     assert json.loads(subprocess.check_output(['node','-e',code,str(script)]))==[[2,0,2],None]
@@ -194,10 +194,11 @@ def test_release_without_capture(cockpit,tmp_path):
     js,wait,_=open_mesh(cockpit,tmp_path,'part.obj',OBJ)
     synthetic_pointer(js)
     js("pointer('pointerdown',0,0);pointer('pointermove',30,15);pointer('pointerup',30,15,0)")
+    js.press('.mesh-more')
     js.press('[aria-label="View from +Z"]')
     before=js("settled()")
     assert js("pointer('pointermove',-20,10,0);settled()")==before
-    assert js("document.querySelector('[aria-label=\"View from −Z\"]').hidden")
+    wait("document.querySelector('.mesh-views').inert")
 
 def test_capture_lost_before_release(cockpit,tmp_path):
     js,wait,_=open_mesh(cockpit,tmp_path,'part.obj',OBJ)
@@ -290,11 +291,10 @@ def test_mesh_depth_and_fullscreen(cockpit,tmp_path):
     js("WebGL2RenderingContext.prototype.readPixels=(...args)=>args[6].fill(0)")
     js.press('.conversation-preview-fullscreen')
     wait("!!document.querySelector('.conversation-pdf-full:popover-open')")
+    js.press('.mesh-more')
     js.press('[aria-label="View from +Z"]')
     js("""new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))""")
-    assert js("""(()=>{const b=document.querySelector('[aria-label="View from +Z"]'),r=b.getBoundingClientRect(),
-             c=b.parentElement.getBoundingClientRect();
-             return Math.hypot(r.x+r.width/2-c.x-c.width/2,r.y+r.height/2-c.y-c.height/2)<1})()""")
+    assert js("document.querySelector('.mesh-views').inert")
     x,y,size=js("""(()=>{const b=document.querySelector('.conversation-preview canvas').getBoundingClientRect();
         return [b.x+b.width/2,b.y+b.height/2,Math.min(b.width,b.height)]})()""")
     raw=base64.b64decode(client.call('Page.captureScreenshot')['data'])
@@ -306,6 +306,7 @@ def test_mesh_depth_and_fullscreen(cockpit,tmp_path):
     js.press('.conversation-preview-close')
     wait("!!document.querySelector('.conversation-preview:not([hidden]) canvas')&&!document.querySelector('.conversation-pdf-full')")
     js.press('.conversation-preview-add-mesh-note')
+    js.press('.mesh-more')
     js.press('[aria-label="View from +Z"]')
     js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))")
     x,y=js("""(()=>{const b=document.querySelector('.conversation-preview canvas').getBoundingClientRect();
@@ -315,8 +316,10 @@ def test_mesh_depth_and_fullscreen(cockpit,tmp_path):
     assert not js("document.querySelector('.mesh-pin').getAttribute('aria-label').startsWith('Behind')")
     client.call('Input.insertText',text='Check this rim')
     js.press('.conversation-pdf-region-add')
+    js.press('.mesh-more')
     js.press('.conversation-mesh-fit')
-    wait("!document.querySelector('[aria-label=\"View from −Z\"]').hidden")
+    wait("document.querySelector('.mesh-views').inert")
+    js.press('.mesh-more')
     js.press('[aria-label="View from −Z"]')
     wait("document.querySelector('.mesh-pin')?.getAttribute('aria-label').startsWith('Behind')")
     synthetic_pointer(js)
@@ -324,8 +327,10 @@ def test_mesh_depth_and_fullscreen(cockpit,tmp_path):
     assert js("document.querySelector('.mesh-pin').getAttribute('aria-label').startsWith('Behind')")
     js("pointer('pointerup',0,320,0)")
     wait("document.querySelector('.mesh-pin')?.getAttribute('aria-label').startsWith('Note')")
+    js.press('.mesh-more')
     js.press('.conversation-mesh-fit')
-    wait("!document.querySelector('[aria-label=\"View from −Z\"]').hidden")
+    wait("document.querySelector('.mesh-views').inert")
+    js.press('.mesh-more')
     js.press('[aria-label="View from −Z"]')
     wait("document.querySelector('.mesh-pin')?.getAttribute('aria-label').startsWith('Behind')")
     js.press('.mesh-pin')
@@ -401,8 +406,9 @@ def test_mesh_notes(cockpit,tmp_path,program,name,content):
         wait("document.querySelector('.conversation-pdf-region-editor').hidden")
     x,y,size=box()
     _drag(client,x,y,x+30,y+20)
+    js.press('.mesh-more')
     js.press('[aria-label="View from +Z"]')
-    wait("document.querySelector('[aria-label=\"View from −Z\"]').hidden")
+    wait("document.querySelector('.mesh-views').inert")
     x,y,size=box()
     x-=.11*size
     if content==ASCII:
@@ -416,8 +422,9 @@ def test_mesh_notes(cockpit,tmp_path,program,name,content):
     add('Lower this')
     wait("document.querySelectorAll('.mesh-pin').length===2")
     assert js("[...document.querySelectorAll('.mesh-pin')].map(p=>p.textContent)")==['1','2']
+    js.press('.mesh-more')
     js.press('[aria-label="View from +X"]')
-    wait("document.querySelector('[aria-label=\"View from −X\"]').hidden")
+    wait("document.querySelector('.mesh-views').inert")
     js.press('.pin-file .pin-preview')
     wait("document.querySelector('.conversation-pdf-region-editor textarea').value==='Round here'")
     js.press('.conversation-pdf-region-cancel-note')
@@ -451,13 +458,21 @@ def test_mesh_notes(cockpit,tmp_path,program,name,content):
 def test_mesh_view(cockpit,tmp_path,name,content):
     js,wait,client=open_mesh(cockpit,tmp_path,name,content)
     js("window.meshCanvas=document.querySelector('.conversation-preview-content canvas')")
-    assert js("meshCanvas.closest('.conversation-preview-content').textContent.includes('10 × 10 × 0')")
+    assert js("[...document.querySelectorAll('.mesh-span')].map(b=>b.textContent)")==['X 10','Y 10','Z 0']
     x,y=js("(()=>{const r=meshCanvas.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
     n=js("draws")
     _drag(client,x,y,x+30,y+25)
     wait(f'draws>{n}')
-    js("document.querySelector('[aria-label=\"View from +Z\"]').click()")
-    js("document.querySelector('[aria-label=\"Wireframe\"]').click()")
+    before=js("draws")
+    js.press('.mesh-more')
+    assert js("document.querySelectorAll('.mesh-views button').length")==8
+    js.press('.mesh-more')
+    assert js("document.querySelector('.mesh-views').inert")
+    assert js("draws")==before
+    js.press('.mesh-more')
+    js.press('[aria-label="View from +Z"]')
+    js.press('.mesh-more')
+    js.press('[aria-label="Wireframe"]')
     assert js("document.querySelector('[aria-label=\"Wireframe\"]').getAttribute('aria-pressed')==='true'")
     assert js("(async()=>{const tick=()=>new Promise(requestAnimationFrame);await tick();await tick();const n=draws;await tick();await tick();return draws===n})()")
     js("document.querySelector('.conversation-preview-close').click()")

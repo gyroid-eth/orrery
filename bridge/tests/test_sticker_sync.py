@@ -573,6 +573,7 @@ def test_cockpit_reconnect_and_native_actions():
     subprocess.run(["node","-e",code+r"""
 const assert=require('node:assert/strict'), crypto=require('node:crypto');
 const WebSocket={OPEN:1},stickerRecords=new Map(),actions=[],commands=[];
+const disk=new Map(),localStorage={getItem:k=>disk.get(k)??null,setItem:(k,v)=>disk.set(k,v)};
 const sync='{"key":{"origin_instance":"example","sender_id":9223372036854775807,"request_id":"a"},"revision":1}';
 const key=sync.slice(7,sync.indexOf(',"revision"'));
 const operations=[];
@@ -622,6 +623,13 @@ let status='pending',receipts=[];
   assert.deepEqual(operations,[...ids,...ids]);
   assert.equal(receipts.length,0);
   assert.equal(stickerChecks.size,0);
+  // A helper can learn the answer without receiving the close event.
+  const reordered='{"sender_id":9223372036854775807,"request_id":"a","origin_instance":"example"}';
+  for(const action of ['check','reply','dismiss']){
+    macStickerBindings(rows=>rows.set('open',{syncKey:key.replace('"a"','"b"')}).set('done',{syncKey:reordered}));
+    assert.equal(await stickerSync(action,sync,ids[0]),'closed');
+    assert.deepEqual([...macStickerBindings().keys()],['open']);
+  }
   // A lost close hint: the periodic check closes, and only closes.
   commands.length=0;watchedStickers.clear();traces.length=0;
   status='pending';await stickerSync('check',sync);

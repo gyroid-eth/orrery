@@ -3,7 +3,6 @@ package orrery.app;
 import android.Manifest;
 import android.content.*;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
 import android.net.*;
 import android.webkit.*;
 import java.io.IOException;
@@ -30,8 +29,7 @@ class Setup extends WebView {
         getSettings().setAllowFileAccess(false);
         getSettings().setAllowContentAccess(false);
         getSettings().setMediaPlaybackRequiresUserGesture(false);
-        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        setBackgroundColor(dark ? 0xff0b0d11 : 0xfff8f6f1);
+        setBackgroundColor(0); // Let the current page show through the menu scrim.
         setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 String name = String.valueOf(request.getUrl().getLastPathSegment());
@@ -123,9 +121,23 @@ class Setup extends WebView {
         draw();
     }
 
+    private JSONObject anchor;
+    void anchor(JSONObject position) {
+        try {
+            anchor = new JSONObject().put("right", Computers.fraction(position.opt("right")))
+                    .put("top", Computers.fraction(position.opt("top")))
+                    .put("theme", Computers.theme(position.opt("theme")));
+        } catch (JSONException ignored) { anchor = null; }
+    }
+
     private String current;
     private void check(String target) {
         if (replies.putIfAbsent(target, "Checking…") != null) return;
+        // DNS and queued connections can outlast the socket timeouts.
+        app.main.postDelayed(() -> {
+            if (isAttachedToWindow() && replies.replace(target, "Checking…", "No reply"))
+                evaluateJavascript("setup.status(" + choices.indexOf(target) + ",'No reply')", null);
+        }, 4000);
         checks.execute(() -> {
             java.net.HttpURLConnection con = null;
             int code = 0;
@@ -161,11 +173,15 @@ class Setup extends WebView {
         try {
             JSONArray hosts = new JSONArray();
             java.util.List<String> saved = app.computers();
+            boolean menu = step().matches("list|switching|offline");
+            state.put("anchor", anchor);
             for (String address : saved) {
-                if (address.equals(current)) continue;
+                if (!menu && address.equals(current)) continue;
                 if (!choices.contains(address)) choices.add(address);
                 int index = choices.indexOf(address);
+                if (menu && address.equals(current)) state.put("target", index);
                 hosts.put(new JSONObject().put("id", index).put("status", replies.get(address))
+                        .put("current", menu && address.equals(saved.get(0)))
                         .put("address", app.masked() ? "Computer " + (index+1) : Uri.parse(address).getAuthority())
                         .put("removable", !address.equals(saved.get(0))));
             }

@@ -9,6 +9,14 @@ import java.util.*;
 /** What can be checked without a phone. The message and the keys are the example in RFC 8291. */
 class Check {
     public static void main(String[] args) throws Exception {
+        for (Object bad : List.of("0.4", List.of(1), -1, 1.1, Double.NaN, Double.POSITIVE_INFINITY))
+            is(Computers.fraction(bad) == null);
+        for (Number n : List.of(0, .45, 1)) is(n.equals(Computers.fraction(n)));
+        is(Computers.fraction(null) == null && Computers.theme("blue") == null);
+        is("dark".equals(Computers.theme("dark")) && "light".equals(Computers.theme("light")));
+        is(Computers.retry("offline", "silent") && Computers.retry("failed", "name"));
+        is(!Computers.retry("offline", "cancelled") && !Computers.retry("failed", "crash"));
+        is(!Computers.retry("switching", "") && !Computers.retry("list", ""));
         String a = "https://one.example", b = "https://two.example", c = "https://three.example";
         is(Computers.list(a, "").equals(List.of(a)));
         is(Computers.list(b, a+"\n"+b+"\n"+c+"\n"+a).equals(List.of(b,a,c)));

@@ -38,6 +38,12 @@ COMMANDS = {
 PLAIN = 'ORRERY Mail notification: synthetic check.'
 LINK = 'https://example.com'
 BUSY_STATES = {'busy', 'tool', 'starting', 'spinner', 'working'}
+SPINNER_LINE_CHANGES = {
+    'static': ('⠁ Working…', '⠂ Working…'),
+    'trailing': ('static text', 'static text '),
+    'leading': ('static text', ' static text'),
+    'internal': ('static text', 'static  text'),
+}
 SLASH_VIEWS = {
     ('claude', '/help'): ['Help  General   Commands   Custom commands', '←/→ to switch · Esc to close'],
     ('claude', '/model'): ['Select model', 's to use this session only · Enter to save · Esc to cancel'],
@@ -229,9 +235,10 @@ def run_editor(harness, state, width, entered):
         def change_screen(*_):
             nonlocal static_line
             change = entered.with_suffix('.change').read_text()
-            if change in ('static-before', 'static-after', 'trailing-before', 'trailing-after'):
-                value = {'static-before': '⠁ Working…', 'static-after': '⠂ Working…',
-                         'trailing-before': 'static text', 'trailing-after': 'static text '}[change]
+            event, _, phase = change.rpartition('-')
+            if event in SPINNER_LINE_CHANGES and phase in ('before', 'after'):
+                before, after = SPINNER_LINE_CHANGES[event]
+                value = before if phase == 'before' else after
                 static_line = value
                 os.write(1, ('\x1b7\x1b[8;1H\x1b[2K' + value + '\x1b8').encode())
             elif change == 'modal':
@@ -453,7 +460,7 @@ async def test_antigravity_submits_while_the_terminal_spinner_keeps_running(monk
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('change', ['modal', 'draft', 'replace', 'move', 'existing', 'static', 'trailing', 'membership'])
+@pytest.mark.parametrize('change', ['modal', 'draft', 'replace', 'move', 'existing', *SPINNER_LINE_CHANGES, 'membership'])
 async def test_antigravity_retry_preserves_input_guards(monkeypatch, change):
     await check_routes(monkeypatch, 'agy', 'spinner', 80, spinner_event=change)
 
@@ -660,7 +667,7 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             entered.with_suffix('.change').write_text(label)
                             os.kill(view.process, signal.SIGUSR1)
 
-                        if spinner_event in ('static', 'trailing'):
+                        if spinner_event in SPINNER_LINE_CHANGES:
                             change_screen(spinner_event + '-before')
                             await asyncio.sleep(.15)
 
@@ -695,9 +702,8 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                                     await original_write(payload, before_first=lambda: advance_server_generation(before_first))
                                     return
                                 revision = bridge._approval_generation(pane)
-                                if spinner_event in ('static', 'trailing'):
-                                    before_line, after_line = (('⠁ Working…', '⠂ Working…') if spinner_event == 'static'
-                                                               else ('static text', 'static text '))
+                                if spinner_event in SPINNER_LINE_CHANGES:
+                                    before_line, after_line = SPINNER_LINE_CHANGES[spinner_event]
                                     assert before_line in call('capture-pane', '-p', '-J', '-t', pane).stdout.splitlines()
                                     change_screen(spinner_event + '-after')
                                     async with asyncio.timeout(1):
@@ -731,6 +737,11 @@ async def check_routes(monkeypatch, harness, state, width, *, rejected=None, leg
                             await ws.send_json(dict(type='submit-prompt', paneId=pane, session='Fixture',
                                                     incarnation=reset['incarnation'], inputAck=f'1:{index + 1}', data=text))
                             ack = await receive(ws, 'input-ack')
+                            if spinner_event == 'trailing':
+                                assert ack['status'] == 'accepted', ack
+                                assert races == 1
+                                assert entered.read_text().splitlines() == [json.dumps(text)]
+                                return
                             if not allowed:
                                 assert ack['status'] in ('refused', 'unknown'), ack
                                 assert races == (0 if spinner_event == 'existing' else 1)

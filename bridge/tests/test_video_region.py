@@ -1,6 +1,7 @@
 """Synthetic 30 Hz H.264 with dropped frames and a binary counter in the top row."""
 import base64
 import io
+import os
 import re
 from pathlib import Path
 
@@ -38,11 +39,7 @@ def test_linked_video_path(tmp_path):
     assert store.media_context(link['media']).path==path
 
 
-@pytest.mark.parametrize('cockpit,program',[
-    (False,'codex'),('reply-demo','codex'),(False,'claude-code'),
-    (False,'antigravity-cli'),(False,'dsh'),(False,'hermes'),
-],indirect=['cockpit'])
-def test_video_pins(cockpit,program):
+def open_video(cockpit,program='codex',*,paused=False):
     js,wait,client,_,enable=cockpit
     client.call('Page.bringToFront')
     stable_roster(js)
@@ -61,7 +58,7 @@ def test_video_pins(cockpit,program):
       let grant=0;
       source.reference=async()=>({ok:true,kind:'video',mime:'video/mp4',media_ref:String(++grant).padStart(32,'0'),
         document_path:'/fixture/sample.mp4',label:'sample.mp4'});
-      source.documentMedia=async()=>({url:window.clip,mime:'video/mp4'});
+      window.mediaReads=0;source.documentMedia=async()=>{mediaReads++;return {url:window.clip,mime:'video/mp4'};};
       window.sentFrames=[];
       window.fetch=(url,opts)=>{
         if(String(url).includes('/telemetry/prompt-attachment')){
@@ -96,10 +93,157 @@ def test_video_pins(cockpit,program):
     })()""")
     wait("!!document.querySelector('.conversation-file')")
     js("document.querySelector('.conversation-file').click()")
-    pen='.conversation-preview-add-video-note'
     wait("!!document.querySelector('.conversation-preview-add-video-note')")
-    js("window.movie=document.querySelector('.conversation-preview video');movie.play()")
+    js("window.movie=document.querySelector('.conversation-preview video')")
+    if paused:
+        return
+    js("movie.play()")
     wait("movie.currentTime>.65")
+
+
+@pytest.mark.parametrize('model',[False,True])
+def test_scene_ink(cockpit,tmp_path,model):
+    import math
+    from test_conversation_ink_browser import settled,take
+    js,wait,client,*_=cockpit
+    if model:
+        from test_mesh_ruler import begin,plate
+        begin(cockpit,tmp_path,1440,plate())
+    else:
+        open_video(cockpit)
+        js.press('.conversation-preview-add-video-note')
+    js("window.q=s=>document.querySelector(s)")
+    count=3 if model else 2
+    for index in range(count):
+        if index:
+            if model:
+                settled(wait)
+                js.press('[data-ink=bead]')
+                settled(wait)
+                js.press('[data-ink=Select]')
+                if index==1:
+                    _drag(client,x+w*.5,y+h*.5,x+w*.5+62,y+h*.5-48)
+                else:
+                    js.press('.mesh-slice')
+                    wait("q('.mesh-section-view').getAttribute('aria-busy')==='false'")
+            else:
+                js.press('.conversation-preview-resume-video')
+                wait("!movie.paused")
+                js("movie.currentTime=3.31")
+                wait("!movie.seeking")
+                js.press('.conversation-preview-add-video-note')
+        take(js,wait,'Loop')
+        wait("!!q('.conversation-ink-layer.drawing')?.offsetWidth")
+        assert not js("!!q('.conversation-ink-layer button')")
+        x,y,w,h=js("(()=>{const r=q('.conversation-ink-layer').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()")
+        cx,cy=((.72,.42) if index==2 else (.5,.5)) if model else (.18,.49)
+        for j in range(34):
+            angle=math.tau*j/32
+            client.call('Input.dispatchMouseEvent',type='mousePressed' if not j else 'mouseReleased' if j==33 else 'mouseMoved',
+                        button='left',buttons=int(j!=33),x=x+w*(cx+(.08 if model else .16)*math.cos(angle)),y=y+h*(cy+.17*math.sin(angle)))
+        wait("document.activeElement===q('.conversation-pdf-region-editor textarea')")
+        client.call('Input.insertText',text='Inspect detail '+str(index))
+        js.press('.conversation-pdf-region-add')
+        wait("!!q('.conversation-ink-layer button')")
+    wait(f"Array.from(document.querySelectorAll('.pin-file .pin-preview img')).filter(i=>i.naturalWidth).length==={count}")
+    assert not js("!!q('.pin-file .pin-preview span')")
+    assert js("q('.pin-file .pin-text').placeholder.includes('Inspect detail 0')")
+    js.press('.pin-file .pin-preview' if model else '.conversation-video-pins button')
+    wait("!!q('.conversation-ink-layer button')")
+    js.press('.conversation-ink-layer button')
+    wait("document.activeElement.value==='Inspect detail 0'")
+    js.press('.conversation-pdf-region-cancel-note')
+    # Additional freehand strokes belong to the restored scene, not a new upload.
+    x,y,w,h=js("(()=>{const r=q('.conversation-ink-layer').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()")
+    _drag(client,x+.4*w,y+.75*h,x+.63*w,y+.75*h)
+    js.press('#promptInput')
+    client.call('Input.insertText',text='Check views')
+    js.press()
+    wait("packets.some(p=>p.type==='submit-prompt')")
+    text=js("packets.find(p=>p.type==='submit-prompt').data")
+    assert all('Inspect detail '+str(i) in text for i in range(count))
+    assert js('meshUploads.length' if model else 'sentFrames.length')==count
+    data=js(('meshUploads' if model else 'sentFrames')+'[0].data')
+    png=Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
+    assert any(r>160 and g<100 and b<120 for r,g,b in png.crop(
+        (int(.42*png.width),int(.73*png.height),int(.6*png.width),int(.77*png.height))).getdata())
+    if model:
+        eyes=re.findall(r'Orthographic view from \(([^)]*)\)',text)
+        assert len(eyes)==2 and eyes[0]!=eyes[1]
+        assert text.count('3D view')==3 and re.findall(r'3D view · ([+-][XYZ])',text)==['+Z']
+        assert 'Slice Z = 2, zoom 1, pan (0, 0). Solid view from (' in text
+    else:
+        times=re.findall(r'Video frame at ([0-9.]+) s',text)
+        assert len(times)==2 and float(times[0])<3<float(times[1])
+
+
+def test_video_first_frame(cockpit):
+    js,wait,client,_,_=cockpit
+    open_video(cockpit,paused=True)
+    wait("movie.readyState>=2&&!movie.seeking")
+    assert js("movie.preload==='metadata'&&new URL(movie.src).hash==='#t=0.001'")
+    assert js("movie.paused&&movie.muted&&!movie.played.length&&movie.currentTime<.01")
+    assert js("""(()=>{const c=document.createElement('canvas'),ctx=c.getContext('2d');
+        ctx.drawImage(movie,0,0,32,18);
+        return ctx.getImageData(0,0,32,18).data.some((v,i)=>i%4!==3&&v>50)})()""")
+    if os.getenv('FIRST_SHOT'):
+        Path(os.environ['FIRST_SHOT']).write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
+    # A fragment is only a seek target. Pin the actual decoded timestamp.
+    js.press('.conversation-preview-add-video-note')
+    wait("!!document.querySelector('.conversation-preview[data-image-edit]')")
+    x,y,w,h=js("(()=>{const r=document.querySelector('.conversation-preview-image').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()")
+    _drag(client,x+w*.1,y+h*.3,x+w*.55,y+h*.6)
+    wait("document.querySelector('.conversation-pdf-region-editor:not([hidden]) textarea')===document.activeElement")
+    client.call('Input.insertText',text='Opening frame')
+    js.press('.conversation-pdf-region-add')
+    wait("document.querySelector('.conversation-video-pins button')?.title.endsWith('0:00.000')")
+
+
+def test_video_drag_return(cockpit):
+    open_video(cockpit)
+    js,wait,client,_,_=cockpit
+    js("movie.pause()")
+    x,y,w=js("""(()=>{const r=document.querySelector('.conversation-video-range').getBoundingClientRect();
+        return [r.x,r.y+r.height/2,r.width]})()""")
+    def backtrack():
+        for kind,f in [('mousePressed',.2),('mouseMoved',.8),('mouseMoved',.2),('mouseReleased',.2)]:
+            client.call('Input.dispatchMouseEvent',type=kind,x=x+w*f,y=y,button='left',
+                        buttons=0 if kind=='mouseReleased' else 1,clickCount=1)
+    backtrack()
+    assert js("document.querySelector('.conversation-video-comment').disabled")
+    _drag(client,x+w*.3,y,x+w*.6,y)
+    wait("!movie.seeking")
+    backtrack()
+    assert js("document.querySelector('.conversation-video-start').textContent==='1.8s'")
+    assert js("document.querySelector('.conversation-video-end').textContent==='3.6s'")
+
+
+@pytest.mark.parametrize('hide',['background','reader'])
+def test_video_hidden_loop(cockpit,hide):
+    open_video(cockpit)
+    js,wait,client,_,_=cockpit
+    x,y,w=js("""(()=>{const r=document.querySelector('.conversation-video-range').getBoundingClientRect();
+        return [r.x,r.y+r.height/2,r.width]})()""")
+    _drag(client,x+w*.2,y,x+w*.8,y)
+    js.press('.conversation-video-loop')
+    wait("!movie.paused")
+    js("window.restarts=0;movie.play=()=>{restarts++;return Promise.resolve()}")
+    if hide=='background':
+        js("Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))")
+    else:
+        js("activeId=null;document.dispatchEvent(new Event('oc:stage-agent'))")
+    js("movie.dispatchEvent(new Event('ended'))")
+    assert js("[movie.paused,restarts]")==[True,0]
+
+
+@pytest.mark.parametrize('cockpit,program',[
+    (False,'codex'),('reply-demo','codex'),(False,'claude-code'),
+    (False,'antigravity-cli'),(False,'dsh'),(False,'hermes'),
+],indirect=['cockpit'])
+def test_video_pins(cockpit,program):
+    open_video(cockpit,program)
+    js,wait,client,_,_=cockpit
+    pen='.conversation-preview-add-video-note'
     print('elapsed, callbacks and ms',js('[movie.currentTime,...cost]'))
     assert js('videoReads')==0
     def still():
@@ -128,6 +272,20 @@ def test_video_pins(cockpit,program):
                 # Reproduce the Mac ordering, even if the native event ran first.
                 wait('Math.abs(presented-3.3)<.001')
                 js("movie.dispatchEvent(new Event('seeking'))")
+            assert js("!!document.querySelector('.conversation-video-range')")
+            js("""(()=>{const speed=document.querySelector('.conversation-video-speed');
+              speed.value='1.5';speed.dispatchEvent(new Event('change'));})()""")
+            assert js("movie.playbackRate===1.5")
+            x,y,w=js("(()=>{let r=document.querySelector('.conversation-video-range').getBoundingClientRect();return [r.left,r.top+r.height/2,r.width]})()")
+            _drag(client,x+w*.9,y,x+w*.55,y)
+            wait("!movie.seeking && Math.abs(movie.currentTime-3.3)<.04")
+            assert js("document.querySelector('.conversation-video-end').title.includes('5.')")
+            assert js('mediaReads===1&&videoReads===1')
+            js.press('.conversation-video-next')
+            js.press('.conversation-video-prev')
+            wait("!movie.seeking")
+            if program=='hermes' and os.getenv('VIDEO_SHOT'):
+                Path(os.environ['VIDEO_SHOT']).write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
         js.press(pen)
         wait("!!document.querySelector('.conversation-preview[data-image-edit]')")
         stills.append(still())
@@ -153,12 +311,25 @@ def test_video_pins(cockpit,program):
             rows.some(v=>v.notes?.length===2&&v.notes.every(n=>n.image.frame.id&&!n.image.frame.blob))];
         }""")
         wait("readVideoDraft().then(([count,lean])=>count===2&&lean)")
+    if program=='antigravity-cli':
+        js.press(pen)
+        before=js('videoReads')
+        js.press('.conversation-video-comment')
+        wait("document.querySelector('.conversation-pdf-region-editor:not([hidden]) textarea')===document.activeElement")
+        client.call('Input.insertText',text='Shorten this interval')
+        js.press('.conversation-pdf-region-add')
+        wait("document.querySelectorAll('.conversation-video-pins button').length===3")
+        assert js('videoReads')==before
+        js.press('.conversation-video-pins button:nth-child(3)')
+        wait("document.activeElement.value==='Shorten this interval'")
+        js.press('.conversation-pdf-region-cancel-note')
     js.press('.conversation-video-pins button')
     wait("!movie.seeking&&movie.currentTime<3")
     assert still()==stills[0]
     js("document.querySelector('.conversation-pdf-region-cancel-note').click()")
     if program=='codex':
         js.press('.conversation-preview-close')
+        assert js("movie.playbackRate===1")
         assert js("""(async()=>{
           const before=cost[0];
           await new Promise(r=>setTimeout(r,150));
@@ -179,6 +350,15 @@ def test_video_pins(cockpit,program):
           }finally{HTMLCanvasElement.prototype.toDataURL=native}
         })()""")=='Frame unavailable. Draft kept.'
     js("OrreryConversationSource.Source.prototype.documentMedia=()=>{throw Error('offline')}")
+    if program=='hermes':
+        # Peer delivery uses a saved still and an absolute upload receipt.
+        assert js("""(async()=>{
+          const path='/remote/.orrery-input-images/'+'c'.repeat(32)+'.png';
+          const result=await pinDeck.reader.captureImageRegionPreflight().prepareCrops({
+            program:'hermes',stillOwnsDraft:()=>true,upload:async()=>[path],
+            peerCrop:()=>{throw Error('unexpected source read')}});
+          return result.quotes[1].text.includes('Video range [')&&result.quotes[1].text.endsWith(path+'.');
+        })()""")
     js.press('#promptInput')
     client.call('Input.insertText',text='Review both')
     js.press()
@@ -187,10 +367,18 @@ def test_video_pins(cockpit,program):
     if program=='codex':
         wait("readVideoDraft().then(([count])=>count===0)")
         wait("document.querySelectorAll('.conversation-submission .sent-crop img').length===2")
+    assert '1.5×' not in text
     assert 'Review both' in text and '/fixture/sample.mp4' in text
     assert all('Larger '+str(i) in text for i in range(2))
     assert text.count('[image:')==2
     times=re.findall(r'Video frame at ([0-9.]+) s',text)
+    ranges=re.findall(r'Video range \[([0-9.]+), ([0-9.]+)\) s',text)
+    if program=='antigravity-cli':
+        assert 'Shorten this interval' in text and len(ranges)==2
+    else:
+        assert len(ranges)==1
+    for span in ranges:
+        assert tuple(map(float,span))==pytest.approx((3.3,5.4),abs=.04)
     assert len(times)==2 and float(times[1])>3>float(times[0])
     boxes=re.findall(r'x0,y0,x1,y1=([0-9,]+) px',text)
     assert len(boxes)==2

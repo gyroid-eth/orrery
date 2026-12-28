@@ -61,6 +61,8 @@ pytestmark = [
 
 class _Handler(_QuietHandler):
     def do_GET(self):
+        if self.path.startswith("/cockpit-assets/"):
+            self.path = self.path.replace("/cockpit-assets/", "/assets/", 1)
         if "portrait" in self.path:
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
@@ -282,21 +284,37 @@ def test_a_real_mouse_click_opens_a_remote_node(browser):
     assert len(selects) == 1, selects
 
 
+def test_mail_only_roster_badges(browser):
+    cdp, base = browser
+    _open(cdp, base)
+    labels = {"dot": "OpenAI dot", "muse": "Meta Muse", "chatgpt": "ChatGPT"}
+    agents = [{"name": name, "program": "orrery-" + kind, "running": True, "annot": {}}
+              for name, kind in zip(["BlueLake", "RedPine", "MintHill"], labels)]
+    cdp.eval("liveRosterAgents=" + json.dumps(agents) + ";renderRoster()")
+    logos = cdp.eval("""(async () => Promise.all(liveRosterAgents.map(async a => {
+      const img = tiles.get(a.name).querySelector('.provider-logo');
+      await img.decode();
+      return [img.alt, img.getAttribute('src')];
+    })))()""")
+    assert logos == [[label, f"cockpit-assets/{kind}.svg"] for kind, label in labels.items()]
+
+
 @pytest.mark.parametrize("remote,source", [(False, "graph"), (True, "graph"),
                                            (False, "row"), (True, "row"), (False, "palette")])
-def test_mail_only_agent_click(browser, remote, source):
+@pytest.mark.parametrize("local_kind,peer_kind", [("dot", "muse"), ("chatgpt", "chatgpt")])
+def test_mail_only_agent_click(browser, remote, source, local_kind, peer_kind):
     cdp, base = browser
     _open(cdp, base, "?peer_preview=" + str(int(remote)))
-    agents = [{"name": "AmberFixture", "program": "orrery-dot", "provider": "dot",
+    agents = [{"name": "AmberFixture", "program": "orrery-" + local_kind, "provider": local_kind,
                "terminal": False, "running": True, "act_state": "wait", "annot": {}}]
     cdp.eval("liveRosterAgents=" + json.dumps(agents) + ";renderRoster()")
     if remote:
         cdp.eval("""(() => {
           const snap=OrreryPeerFixture.snapshot();
           for(const a of snap.agents)if(a.isLocal===false)
-            Object.assign(a,{program:'orrery-muse',provider:'muse',running:true});
+            Object.assign(a,{program:'orrery-%s',provider:'%s',running:true});
           OrreryPeerFixture.setLiveSnapshot(snap);
-        })()""")
+        })()""" % (peer_kind, peer_kind))
     shown = _show_agents(cdp, agents)
     node = shown["remote"][0] if remote else "AmberFixture"
     name = node.split("@")[0]
@@ -322,7 +340,8 @@ def test_mail_only_agent_click(browser, remote, source):
 
 
 @pytest.mark.parametrize("demo", [False, True])
-def test_narrow_mail_only_without_peers(browser, demo):
+@pytest.mark.parametrize("kind", ["muse", "chatgpt"])
+def test_narrow_mail_only_without_peers(browser, demo, kind):
     cdp, base = browser
     init = cdp.call("Page.addScriptToEvaluateOnNewDocument", source="""
         window.OrreryDemoBootstrap={on:%s,words:[],identity:{users:['FixtureUser'],hosts:[]}};
@@ -330,8 +349,8 @@ def test_narrow_mail_only_without_peers(browser, demo):
     try:
         cdp.call("Emulation.setDeviceMetricsOverride", width=900, height=850, deviceScaleFactor=1, mobile=False)
         _open(cdp, base, "?peer_preview=0")
-        cdp.eval("""liveRosterAgents=[{name:'AmberFixture',program:'orrery-muse',provider:'muse',
-            terminal:false,running:true,act_state:'wait',annot:{}}];renderRoster()""")
+        cdp.eval("""liveRosterAgents=[{name:'AmberFixture',program:'orrery-%s',provider:'%s',
+            terminal:false,running:true,act_state:'wait',annot:{}}];renderRoster()""" % (kind, kind))
         if demo:
             assert cdp.eval("document.documentElement.dataset.demo==='on'")
         assert cdp.eval("document.querySelector('.mail-phone-launcher').hidden")

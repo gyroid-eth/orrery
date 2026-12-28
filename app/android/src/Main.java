@@ -221,7 +221,7 @@ public class Main extends Activity {
         else if (setup != null) setup.back(() -> {
             if (setup == null) return;
             if (web != null && loaded && trusted()) uncover();
-            else if (setup.step().matches("connecting|connected")) answered("cancel");
+            else if (setup.step().matches("connecting|connected|switching|offline")) answered("cancel");
             else if (setup.step().equals("start") && kept() != null) { fresh = false; origin = kept(); open(null); }
             else moveTaskToBack(true);
         });
@@ -299,7 +299,7 @@ public class Main extends Activity {
     private void change(String address) {
         origin = address;
         fresh = true;
-        setup("connecting", "");
+        setup(computers().contains(address) ? "switching" : "connecting", "");
         open(null);
     }
 
@@ -314,6 +314,12 @@ public class Main extends Activity {
                 else requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY);
             }
             case "cancel" -> {
+                if (setup.step().matches("switching|offline")) {
+                    if (!trusted()) change(kept());
+                    else if (setup.step().equals("switching")) fail("cancelled");
+                    else moveTaskToBack(true);
+                    return;
+                }
                 close();
                 boolean back = fresh && kept() != null;
                 fresh = false;
@@ -352,7 +358,12 @@ public class Main extends Activity {
             JSONObject ask = value.startsWith("{") ? new JSONObject(value) : new JSONObject();
             String id = ask.optString("id");
             switch (what) {
-                case "computers" -> main.post(() -> { if (loaded && trusted() && setup == null) setup("list", ""); });
+                case "computers" -> main.post(() -> {
+                    if (loaded && trusted() && setup == null) {
+                        setup("list", "");
+                        setup.anchor(ask);
+                    }
+                });
                 case "maskComputers" -> getPreferences(MODE_PRIVATE).edit().putBoolean("demo", value.equals("on")).apply();
                 case "view" -> savedView = value.length() <= 512 ? value : "";
                 case "permission" -> { return notes() ? "granted" : "default"; }
@@ -383,9 +394,12 @@ public class Main extends Activity {
     /** Tailscale was turned on or off. A computer that was out of reach only for that is tried again. */
     private void network() {
         if (setup == null) return;
-        boolean was = setup.reachable, now = "on".equals(Setup.tailscale(this));
+        boolean was = setup.reachable;
         setup.draw();
-        if (!was && now && setup.step().equals("failed") && !setup.why().equals("crash")) open(null);
+        if (!was && setup.reachable && Computers.retry(setup.step(), setup.why())) {
+            if (setup.step().equals("offline")) change(origin);
+            else open(null);
+        }
     }
 
     /** Once a day, and never during a conversation: is the address for notifications good, and is there a new version? */
@@ -753,7 +767,7 @@ public class Main extends Activity {
 
     private void slow() {
         if (loaded) return;
-        setup("connecting", "");
+        if (setup == null || !setup.step().equals("switching")) setup("connecting", "");
         if (!setup.reachable) main.postDelayed(late, 3000);  // Without Tailscale there is nothing to wait for.
     }
 
@@ -791,7 +805,7 @@ public class Main extends Activity {
 
     private void fail(String why) {
         close();
-        setup("failed", why);
+        setup(setup != null && setup.step().equals("switching") ? "offline" : "failed", why);
     }
 
     private void push(WebView view) {

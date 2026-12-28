@@ -10,7 +10,8 @@
 @font-face{font-family:Plex;src:url(plex-400.woff2);font-weight:400}
 @font-face{font-family:Plex;src:url(plex-600.woff2);font-weight:500 600}
 :root{color-scheme:dark light;--bg:#0b0d11;--ink:#ece5d6;--dim:#9a9384;--hair:rgba(236,229,214,.13);--fill:#f2b65a;--link:#f2b65a;--ok:#7bd0b4;--bad:#d87863;--ring:#6e695f}
-@media(prefers-color-scheme:light){:root{--bg:#f8f6f1;--ink:#25231f;--dim:#615e55;--hair:rgba(37,35,31,.22);--link:#895c00;--ok:#2c7a63;--bad:#a6060e;--ring:#a49e90}}
+:root.light{--bg:#f8f6f1;--ink:#25231f;--dim:#615e55;--hair:rgba(37,35,31,.22);--link:#895c00;--ok:#2c7a63;--bad:#a6060e;--ring:#a49e90;color-scheme:light}
+:root:not(.light){color-scheme:dark}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 Plex,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
@@ -63,17 +64,40 @@ main.choices{height:100%;min-height:0}
 #hosts h2{font-size:12px;color:var(--dim);letter-spacing:1.5px;margin:8px 0 12px}
 .host{display:flex;border:1px solid var(--hair);border-radius:14px;background:color-mix(in srgb,var(--ink) 5%,var(--bg));margin-bottom:8px}
 .host button{min-height:48px;padding:10px;color:var(--link)}
+.host button+button{min-width:48px}
 .host button:first-child{flex:1;display:flex;gap:10px;align-items:center;text-align:left;min-height:60px;min-width:0;color:inherit}
 .host svg{stroke:var(--link);fill:none;stroke-width:1.5;flex:none}
 .host span{flex:1;overflow-wrap:anywhere}.host small{display:block;color:var(--dim);font-size:12px}
 .host em{font:13px Plex,sans-serif;color:var(--dim)}.host em.ready{color:var(--ok)}
 .host em:before{content:'○ '}.host em.ready:before{content:'● '}
 #add{width:100%;min-height:46px;color:var(--link)}
-main.list #orbit,main.list #rows{display:none}
-main.list{padding-top:32px}
+:root:has(body.overlay){color-scheme:normal;background:transparent}
+body.overlay{background:#05080d70}
+.light body.overlay{background:#35281d38}
+main.list{--panel:color-mix(in srgb,var(--ink) 5%,var(--bg));position:absolute;top:clamp(12px,calc(var(--top) + 10px),25vh);right:12px;width:min(344px,100% - 24px);height:auto;max-height:calc(100% - clamp(12px,calc(var(--top) + 10px),25vh) - 14px);padding:9px;background:var(--panel);border:1px solid var(--hair);border-radius:18px;box-shadow:0 10px 40px #0003}
+.light main.list{--panel:#fffcf6}
+main.list:before{content:'';position:absolute;right:clamp(22px,calc(var(--right) - 20px),100% - 34px);top:-8px;width:14px;height:14px;transform:rotate(45deg);background:var(--panel);border-left:1px solid var(--hair);border-top:1px solid var(--hair)}
+main.list :is(#orbit,#rows,#space,#title){display:none}
+.list #hosts{margin:0;min-height:0;flex:0 1 auto;overscroll-behavior:contain}
+.list .host{border:none;border-bottom:1px solid var(--hair);background:none;margin:0;border-radius:0}
+.list .host svg{stroke:currentColor}
+.list .host.current{background:color-mix(in srgb,var(--link) 13%,transparent);color:var(--link);border:none;border-radius:12px}
+.list .host.current em,.host.busy em{color:var(--link)}
+.list .host em:before{content:none}
+.list .host button[data-id]:after{content:'›';font:22px/1 system-ui;width:18px;text-align:center}
+.list .host.current button[data-id]:after{content:'✓';font-size:17px}
+.host button[data-id]:disabled:not([aria-current]){color:var(--dim)}
+.list .host button[data-id]:disabled:not([aria-current]):after{content:'';width:13px;height:13px;border:2px solid var(--hair);border-top-color:var(--link);border-radius:50%;animation:turn 1.2s linear infinite;flex:none}
+@keyframes turn{to{transform:rotate(360deg)}}
+.list #note:not(:empty){padding:10px 10px 0}
+#tools{display:flex;align-items:center;flex:none;margin-top:6px;gap:4px}
+#tools button{min-width:48px;min-height:48px;color:var(--link);font-weight:500}
+#tools .solo{background:var(--fill);color:#20160a;border-radius:11px}
+#tools #manage{font-size:20px}
+.list #other{color:var(--link)}
 </style>
 </head>
-<body>
+<body hidden>
 <main>
 <svg id="orbit" viewBox="0 0 348 236" data-link="off" aria-hidden="true">
 <ellipse class="ring main-ring" cx="174" cy="118" rx="126" ry="62" transform="rotate(-20 174 118)"/>
@@ -86,6 +110,7 @@ main.list{padding-top:32px}
 <h1 id="title" tabindex="-1"></h1>
 <div id="rows"></div>
 <section id="hosts" hidden></section>
+<div id="tools" hidden></div>
 <form id="form" hidden><input id="address" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Address" placeholder="my-computer.example.ts.net"></form>
 <div id="space"></div>
 <p id="note" role="status"></p>

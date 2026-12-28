@@ -51,7 +51,8 @@ function sentNotes(source,raw=source,expanded=null,identity=null,layout=change=>
    if(rows.length>=256||!take('Note '+(rows.length+1)+':'))return null;
    if(pins&&(!take(' File: ')||!(path=field())))return null;
    if(!take(pins||multiline?sep:' '))return null;
-   if(take('Heading: ')&&(!field()||!take(sep)))return null;
+   const heading=take('Heading: ')?field():null;
+   if(heading!==null&&(!heading||!take(sep)))return null;
    if(!take('Quote: '))return null;
    const quote=field();
    if(!quote.trim())return null;
@@ -60,7 +61,7 @@ function sentNotes(source,raw=source,expanded=null,identity=null,layout=change=>
    const comment=take(sep+'Instruction: ')?field():'';
    const files=[];
    if(take(sep+'Attachments: ')){do{files.push(field());}while(take(', '));}
-   rows.push({path,quote,comment,files});
+   rows.push({path,quote,comment,files,ink:sentInk({heading,quote,comment})});
   }while(s.startsWith((multiline?'\n\n':sep)+'Note ')&&take(multiline?'\n\n':sep));
   if(!pins&&take((multiline?'\n\n':sep)+'Reply: ')){
    if(!s.trim())return null;
@@ -76,7 +77,7 @@ function sentNotes(source,raw=source,expanded=null,identity=null,layout=change=>
   if(!(pins&&rows.length)&&!reply.trim()&&!overall.length&&!rows.some(r=>r.comment.trim()||r.files.length))return null;
  }catch{return null;}
  // Include the comments in the collapsed part as well. Original still owns the wire text.
- onParts?.([...rows.map(row=>row.comment),reply]);
+ onParts?.([...rows.map(row=>row.ink?.words??row.comment),reply]);
  const box=document.createElement('div');box.className='sent-notes';
  function add(parent,type,value,css=''){
   const el=document.createElement(type);el.textContent=value;el.style.cssText=css;parent.append(el);return el;
@@ -119,8 +120,23 @@ function sentNotes(source,raw=source,expanded=null,identity=null,layout=change=>
     'opacity:.75;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden');
   }
   else add(body,'small',r.quote,'opacity:.75;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden');
+  // Keep the section coordinates visible alongside its recorded image.
+  if(/^(?:(?:Section plane |Slice )[XYZ] = |Orthographic view from )/.test(r.quote)&&r.quote.includes(' Frame: '))card.dataset.crop='';
   if(r.comment)add(body,'div',r.comment);
   for(const f of r.files)add(body,'small',attachmentName(f),'display:block');
+  // Leave the original card intact until the image count agrees with the notes.
+  const ink=r.ink;
+  if(ink){
+   card.dataset.crop='';
+   card.showInk=()=>{
+    card.style.cssText+=';display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:8px';
+    if(ink.time)card.insertBefore(add(card,'small',ink.time,'opacity:.75'),body);
+    body.style.gridColumn='1/-1';
+    body.textContent=ink.words;body.hidden=!ink.words;
+    card.showInk=null;
+   };
+   card.inkRatio=ink.ratio;
+  }
  }
  if(reply)add(box,'div',reply,'margin-top:12px;padding-top:8px;border-top:1px solid color-mix(in srgb,currentColor 20%,transparent);white-space:pre-wrap;overflow-wrap:anywhere');
  for(const file of overall)add(box,'small',attachmentName(file),'display:block');
@@ -144,6 +160,30 @@ function sentNotes(source,raw=source,expanded=null,identity=null,layout=change=>
  box.placeCrops=tiles=>{if(!overall.length&&!rows.some(r=>r.files.length))placeCrops(box,tiles);};
  return box;
 }
+// Match the complete generated line AND the annotated page or full-frame receipt.
+// The receipt is never used to fetch an image.
+function sentInk({heading,quote,comment}){
+ const intro='Read the handwritten marks and numbered comments. List the edits by number before revising. Highlights may be for emphasis only. Ask about unclear marks.';
+ if(!heading||comment!==intro&&!comment.startsWith(intro+'\n'))return;
+ const page=heading.startsWith('Ink · '),sep=page?' · ':' Frame: ',at=quote.lastIndexOf(sep);
+ if(at<0||!page&&!quote.endsWith('.'))return;
+ const receipt=quote.slice(at+sep.length,page?undefined:-1);
+ if(!/^(?:@?(?:\.|\/[^\n]*)\/\.orrery-input-images\/)?[a-f0-9]{32}\.png$/.test(receipt))return;
+ const text=quote.slice(0,at),words=comment.slice(intro.length+1);
+ if(page){
+  if(/^Ink · \d+$/.test(heading)&&text==='Annotated page '+heading.slice(6)||
+     heading==='Ink · HTML'&&/^HTML(?: slide \d+)? · step \d+ · \d+×\d+ · scroll -?\d+,-?\d+$/.test(text)||
+     heading==='Ink · Markdown'&&/^Markdown · .+ · width \d+ · scroll \d+$/s.test(text))return {words,ratio:'4/3'};
+ }else{
+  const frame=/^Video frame at (\d+\.\d+) s, top-left x0,y0,x1,y1=0,0,(\d+),(\d+) px of \2x\3\.(?: Video range .+)?$/.exec(text);
+  if(frame&&heading.startsWith('Video · ')){
+   const t=Math.floor(Number(frame[1]));
+   return {words,time:Math.floor(t/60)+':'+String(t%60).padStart(2,'0'),ratio:frame[2]+'/'+frame[3]};
+  }
+  if(/^(?:Slice [XYZ] = .+ · )?3D view(?: · [+-][XYZ])?$/.test(heading)&&
+     /^(?:Slice [XYZ] = .+ )?(?:Orthographic|Solid) view from \(/.test(text))return {words,ratio:'4/3'};
+ }
+}
 // Carry already decoded local previews across the receipt transition.
 // No transcript path is ever used as a URL.
 function carryCrops(pending,record){
@@ -158,7 +198,7 @@ function carryCrops(pending,record){
   if(!images[i].naturalWidth)return;
   const tile=card.querySelector('.sent-crop');
   if(tile)holdCrop(tile,images[i]);
-  else card.insertBefore(images[i].parentElement,card.lastChild);
+  else{card.showInk?.();card.insertBefore(images[i].parentElement,card.lastChild);}
  });
 }
 function holdCrop(tile,old){
@@ -177,6 +217,10 @@ function placeCrops(box,tiles){
   previous?.remove();
   tile.classList.add('sent-crop');
   tile.style.cssText='display:block;flex:none;width:54px;height:54px;padding:0;overflow:hidden;border-radius:8px';
+  if(card.inkRatio){
+   card.showInk?.();
+   tile.style.cssText+=';grid-column:1/-1;width:100%;height:auto;aspect-ratio:'+card.inkRatio+';max-height:230px';
+  }
   const img=tile.querySelector('img');
   if(img)img.style.cssText='width:100%;height:100%;object-fit:contain';
   if(previous?.querySelector('img')?.naturalWidth)holdCrop(tile,previous.querySelector('img'));
@@ -441,7 +485,7 @@ function placeCrops(box,tiles){
         event.preventDefault();const path=link.dataset.localPath;
         const article=link.closest('.conversation-event');
         const origin=eventsEl.contains(article)?events.get(article.dataset.eventId):null;
-        if(preview&&(origin||/\.(png|jpe?g|gif|webp|html)$/i.test(path)))preview.open({path,label:path.split('/').pop(),origin});
+        if(preview&&(origin||/\.(png|jpe?g|gif|webp|html)$/i.test(path)))preview.open({path,label:path.split('/').pop(),origin,agent:origin&&agent});
         else source.revealPath(path).catch(error=>message(error.message));
         return;
       }
@@ -1533,7 +1577,7 @@ function placeCrops(box,tiles){
       }:null,
       onReference:onReference?(ref,label,record)=>{
         let event;
-        if(ref.path)event=ref.origin;
+        if(ref.origin)event=ref.origin;
         else if(ref.kind==='image'&&ref.target){
           // A reopened inline image belongs to the row read for the pin.
           const holds=row=>row?.markdown_images?.some(image=>image.id===ref.id);

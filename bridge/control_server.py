@@ -2097,8 +2097,7 @@ class TmuxControlBridge:
         def agy_spinner_retry(view):
             return (not steer and bool(text) and view is not None
                     and view.editor == 'agy' and view.has_output_generation
-                    and (view.running or (view.agy_queued_spinner and mobile_admission is None
-                                          and mode is None and one_line)))
+                    and (view.running or (view.agy_queued_spinner and mode is None and one_line)))
 
         async def capture_with_metadata(*, preserve_spaces=False):
             nonlocal last_view, last_input_state
@@ -2313,7 +2312,16 @@ class TmuxControlBridge:
                 return 'Tab'
             return 'C-m'
 
+        streaming_output = False
+
+        def streaming_rows(lines):
+            # tmux -J can pad even the draft to the pane width on redraw.
+            # The parsed draft and cursor must still match in retry_key.
+            start = lines.index(submission.AGY_SPINNER_NORMALIZED)
+            return [row.rstrip(' ') for row in lines[start:]]
+
         async def retry_key(view, key, screen_lines, observation):
+            nonlocal streaming_output
             fd, incarnation, generation = observation
             retry_generation = self._approval_generation(pane_id)
             if screen_lines is None or generation[1] != retry_generation[1]:
@@ -2330,10 +2338,22 @@ class TmuxControlBridge:
                 current_lines = lines
             else:
                 current_lines = await capture_retry_screen(retry_metadata, retry_generation)
+            # Output above a verified spinner can stream between attempts.
+            # Compare every row below it, including styling.
+            marker = submission.AGY_SPINNER_NORMALIZED
+            if (agy and key == 'C-m' and streaming_prompt(view, screen_lines)
+                    and current_lines is not None and marker in current_lines):
+                streaming_output = current_lines != screen_lines
+                screen_lines = streaming_rows(screen_lines)
+                current_lines = streaming_rows(current_lines)
             if current_lines != screen_lines:
                 raise ScreenChangedBeforeKey('screen-changed-before-key')
             await begin_observed_key(current, key, (fd, incarnation, retry_generation))
             return current
+
+        def streaming_prompt(view, lines):
+            return (normal_prompt and one_line and not view.selected and not view.scrolled
+                    and submission.AGY_SPINNER_NORMALIZED in lines)
 
         def redraw_may_retry(view):
             # No key went out, and plain text opens no picker: the next loop
@@ -2367,9 +2387,9 @@ class TmuxControlBridge:
             try:
                 await begin_observed_key(view, submit_key(view), observation)
             except RedrawBeforeWrite:
-                if retry_agy and phone_scroll:
+                if retry_agy and (phone_scroll or streaming_prompt(view, screen_lines)):
                     # Leave the current admission before finish_submit_key
-                    # verifies the recipient and the entire screen again.
+                    # verifies the recipient and composer again.
                     return view, screen_lines
                 if strict_mobile:
                     raise KeyNotSent('screen-changed-before-key') from None
@@ -2398,20 +2418,24 @@ class TmuxControlBridge:
             # Only unsent keys can retry: no bytes written locally, or tmux
             # explicitly ran its refusal branch. Never retry an uncertain ACK.
             retries = 4 if repeated_redraws(view, lines) else 1
-            for attempt in range(retries):
+            while retries or streaming_output and time.monotonic() < deadline - 1:
                 if result is not None:
                     if not result.ok or result.overflow or result.lines != [submission.KEY_REFUSED]:
                         break
                     enter_attempted = False
+                if retries:
+                    retries -= 1
+                else:
+                    await asyncio.sleep(submission.POLL)
                 try:
                     async with authorized():
                         view = await retry_key(view, submit_key(view), lines, observation)
                 except RedrawBeforeWrite:
-                    if attempt + 1 == retries:
-                        raise
                     result = None
                     continue
                 result = await complete_command()
+            if result is None:
+                raise ScreenChangedBeforeKey('screen-changed-before-key')
             return view, result
 
         @contextlib.asynccontextmanager

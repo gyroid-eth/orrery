@@ -133,7 +133,7 @@
     findAll(prefix,query,signal){return this.pathRequest(prefix?prefix+'/view/find':'/telemetry/conversation/find-all',query,{signal});}
     find(agent,query,options){return this.pathRequest('/telemetry/conversation/find',{agent,...query},options);}
     async probePaths(texts,options){return (await this.pathRequest('/telemetry/conversation/path-probe',options?.vault?{texts,vault:true}:{texts},options)).paths;}
-    pathPreview(path,options){return this.pathRequest('/telemetry/conversation/path-image',{path},options);}
+    pathPreview(path,options){return this.pathRequest('/telemetry/conversation/path-image',{path,...options?.click},options);}
     imageRegion(body,options){return this.pathRequest('/telemetry/conversation/image-region',body,options);}
     mailPathPreview(path,options){return this.pathRequest('/telemetry/conversation/mail-path',{path},options);}
     async documentMedia({document,target,wiki,media},{signal,metadata=false,background=false}={}){

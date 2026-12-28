@@ -315,6 +315,24 @@ def test_peer_sticker_reader(cockpit):
       return [probe.status,ready,calls,targets,OrreryDemo.on];
     })()""") == ["ready", ["s" + "a"*32], ["terminal", "targets", "preview"],
                  [{"epoch": "epoch", "name": "Example", "mail_instance_id": "abcdef01-2345-4678-9abc-def012345678", "mail_agent_id": 2}], True]
+    # The Windows sticker window keeps its enabled reply button while the main page reloads.
+    assert js("""(async()=>{
+      const id='s'+'a'.repeat(32), S=OrreryStickers, sent=[];
+      stickerRecords.clear();
+      relayRemotePrompt=async(tab,{draft,referencePrefix})=>{
+        sent.push([tab.name,draft,referencePrefix]);return {ok:true,receipt:{publish(){}}};
+      };
+      let answer;
+      S.onEvent=ev=>{
+        if(ev.type==='reply')answer=receiveStickerReply({id,requestId:id,text:ev.text,
+          agent:null,route:null,question:'Review?',files:[]});
+      };
+      S.render({oneList:true,items:[{id,text:'Review?',agent:'Peer Mail',forwardedFrom:'Example@Lab',
+        verifiedPeer:true,replyReady:true,attachmentsEnabled:false}]});
+      S.toggleExpand(id);
+      document.querySelector('[data-id="'+id+'"] .sticker-ok-btn').click();
+      return [await answer,sent];
+    })()""") == ['accepted', [['Example', 'OK', '[Sticker] Review?\n\n']]]
 
 
 

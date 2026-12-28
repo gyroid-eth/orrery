@@ -1329,15 +1329,25 @@
         }
         if((ref.remote||isRemoteContext())&&/\.(stl|obj|step|stp)$/i.test(ref.path||ref.target||ref.note?.target||ref.label))
           throw new Error('3D preview is only available for files on this computer.');
+        const click=ref.path&&ref.origin&&ref.agent&&!isRemoteContext()&&/\.(pdf|docx|pptx|xlsx|mp4|mov|webm|stl|obj|step|stp)$/i.test(ref.path)
+          ?{agent:ref.agent,event:ref.origin.id}:undefined;
         const fetchPreview=(options={signal:openingRequest.signal})=>ref.note?source.documentNote(ref.note,options):
           ref.media?source.documentMedia(ref.media,options):
-          ref.path?source.pathPreview(ref.path,options):source.reference(ref.id,options);
+          ref.path?source.pathPreview(ref.path,{...options,click}):source.reference(ref.id,options);
         let data=saved?.data||await fetchPreview();
         if(!isOpening())return;
+        if(click&&data.reference){
+          const shown=data.reference.location&&findShownPdf(data.reference.location);
+          return open(shown?.ref||{...data.reference,origin:ref.origin},{record:shown?.record||ref.origin});
+        }
         // Mail already supplied a checked preview. Only a bare conversation path needs a shown file.
         if(ref.path&&!saved?.data&&data.kind==='pdf'){
-          // A path in the text grants nothing: it opens the file the agent has shown.
           const shown=findShownPdf(data.location);
+          if(!shown&&click&&ref.origin.kind==='mail'&&/\.pdf$/i.test(ref.path)){
+            const checked=await source.mailPathPreview(ref.path,{signal:openingRequest.signal});
+            if(isOpening())return open(ref,{saved:{data:checked}});
+            return;
+          }
           if(!shown)throw new Error('Ask the agent to share this file with show_files, then open it from the conversation.');
           return open(shown.ref,{record:shown.record});
         }
@@ -1405,7 +1415,7 @@
               if(link.target)open({label:link.target,via:ref,from:data.document_path,note:{document:data.document,target:link.target,wiki:link.wiki}},options);
               else open(ref,{...options,saved:{data}});
             };
-            let readButton=null;
+            let readButton=null,inkView=null;
             const toggle=iconButton('conversation-preview-source','source','Source',()=>{sourceView=!sourceView;show();});
             const show=()=>{
               if(!sourceView&&!doc){
@@ -1419,6 +1429,7 @@
               if(readingDocument())reading.stop();
               if(readButton)readButton.hidden=sourceView||doc===raw;
               quoteFile(null);body.replaceChildren(sourceView?raw:doc);body.scrollTop=0;
+              inkView?.toggle(markdownEdit&&!sourceView&&doc!==raw);
               if(!sourceView&&doc!==raw){
                 documentView.showRemoteImages(doc);
                 const path=data.document_path;
@@ -1437,8 +1448,17 @@
                 if(markdownEdit&&sourceView&&!toggle.disabled){sourceView=false;show();}
                 holdPlace(body,()=>host.toggleAttribute('data-markdown-edit',markdownEdit));
                 edit.setAttribute('aria-pressed',String(markdownEdit));
+                inkView?.toggle(markdownEdit);
                 if(markdownEdit)openMarkdown.look();
               });
+              const path=data.document_path;
+              inkView=root.OrreryImageRegionNote?.documentInk?.({host,view:body,path,
+                grab:()=>root.OrreryInk.markdown(doc,body),feedback:t=>{notice.className='conversation-preview-notice';notice.textContent=t;},
+                stage:value=>onDocumentReference({...value,pinSource,path,documentToken:path},()=>{},{append:true}),
+                isCurrent:()=>token===generation&&!host.hidden&&visible&&canAddDocumentNotes(),
+                onToggle:on=>{if(on){markdownEdit=true;edit.setAttribute('aria-pressed','true');host.setAttribute('data-markdown-edit','');}}
+              });
+              openingRequest.signal.addEventListener('abort',()=>inkView?.dispose(),{once:true});
               edit.setAttribute('aria-pressed',String(markdownEdit));
               actions.insertBefore(edit,actions.querySelector(':scope > .conversation-reveal')||closeButton);
             }
@@ -1532,7 +1552,8 @@
               body.textContent='Media playback unavailable.';
             }
           });
-          nativePreview=viewer;viewer.src=media.url+page;body.appendChild(viewer);
+          // A nonzero media fragment asks WebKit for a paused frame with metadata preload.
+          nativePreview=viewer;viewer.src=media.url+(pdf?page:'#t=0.001');body.appendChild(viewer);
           if(!pdf&&onDocumentReference&&root.OrreryVideoRegion)whenReady(()=>{
             if(viewer.error)return;
             imageRegionPicker=root.OrreryVideoRegion.mount({...noteOptions(),viewer,mediaRef});

@@ -82,6 +82,37 @@ def test_sent_notes(cockpit,program):
     wait("Boolean(document.querySelector('.conversation-submission .sent-notes'))")
 
 
+def test_recorded_ink(cockpit):
+    from test_conversation_inline_images import prepare
+    intro = ('Read the handwritten marks and numbered comments. List the edits by number before revising. '
+             'Highlights may be for emphasis only. Ask about unclear marks.')
+    rows = [(ext, 'Ink · 1', 'Annotated page 1') for ext in ('png','pdf','docx','pptx')] + [
+        ('html','Ink · HTML','HTML slide 1 · step 0 · 920×462 · scroll 0,0'),
+        ('md','Ink · Markdown','Markdown · Notes · width 920 · scroll 21'),
+        ('mp4','Video · 1:12.000','Video frame at 72.000000 s, top-left x0,y0,x1,y1=0,0,640,360 px of 640x360.'),
+        ('obj','3D view','Orthographic view from (1, 0, 0), right (0, 1, 0), zoom 1, pan (0, 0).')]
+    notes,refs = [],[]
+    for i,(ext,heading,quote) in enumerate(rows,1):
+        marker = (['','@./.orrery-input-images/','/host/.orrery-input-images/'][i%3]+str(i)*32+'.png')
+        quote += ' Frame: '+marker+'.' if ext in ('mp4','obj') else ' · '+marker
+        comment = intro+('\n#1 Keep this\n'+intro if i==2 else '')
+        notes.append(f'Note {i}: File: "a.{ext}" | Heading: "{heading}" | Quote: "{quote}" | Instruction: '+json.dumps(comment))
+        refs.append(dict(id=str(i)*32,label='Page.png',kind='image',input_image=True,input_image_slot=i))
+    def event(key,text,images):
+        return _event(key,text,input_images=True,input_image_marker='none',input_image_count=len(images),references=images)
+    wire = ' | '.join(notes)
+    js,wait,_ = prepare(cockpit, [event('missing',wire,refs[:1]),event('pages',wire,refs)])
+    js("window.pages=document.querySelector('[data-event-id=pages] .sent-notes')")
+    wait("pages.querySelectorAll('.sent-crop').length===8")
+    assert js("pages.querySelector('details div').textContent")==wire
+    assert js("pages.querySelectorAll('[data-crop]')[1].lastChild.textContent")=='#1 Keep this\n'+intro
+    assert js("pages.querySelector('[data-crop]').lastChild.hidden")
+    js("pages.querySelector('button[aria-expanded]').click()")
+    assert js("[...pages.querySelectorAll('.sent-crop')].every(el=>el.offsetWidth>130)")
+    assert '1:12' in js("pages.innerText")
+    assert intro in js("document.querySelector('[data-event-id=missing] .sent-notes').innerText")
+
+
 @pytest.mark.parametrize('marker', ['prefix','suffix','none'])
 def test_recorded_crop(cockpit,marker):
     from test_conversation_inline_images import prepare
@@ -93,6 +124,18 @@ def test_recorded_crop(cockpit,marker):
     wait("document.querySelector('.sent-crop img')?.naturalWidth>0")
     assert js("inlineCalls.map(c=>c.id)")==[ref['id']]
     assert js("document.querySelector('.sent-notes details div').textContent")==wire
+
+
+@pytest.mark.parametrize('quote', ['Section plane X = 4, model XYZ (4,2,1).', 'Slice Z = 1 · Model XYZ A (4,2,1), B (3,2,1).'])
+def test_recorded_section(cockpit, quote):
+    from test_conversation_inline_images import prepare
+    wire = 'Note 1: File: "/plate.stl" | Quote: "'+quote+' Frame: example.png." | Instruction: "Check wall"'
+    ref = dict(id='b'*32,label='Section.png',kind='image',input_image=True,input_image_slot=1)
+    event = _event('section',wire,input_images=True,input_image_marker='none',input_image_count=1,references=[ref])
+    js,wait,_ = prepare(cockpit,[event])
+    wait("document.querySelector('button.sent-crop img')?.naturalWidth>0")
+    assert js("document.querySelector('.sent-notes details div').textContent")==wire
+    assert quote in js("document.querySelector('.sent-notes [data-crop]').textContent")
 
 
 @pytest.mark.parametrize('cockpit',['reply-demo'],indirect=True)

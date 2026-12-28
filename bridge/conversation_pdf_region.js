@@ -514,12 +514,12 @@
     // Notes already in the reply box stay on the page with their numbers.
     function paintNotes(){
       for(const view of pageViews)view.notes.replaceChildren();
-      for(const {note,index,item} of mine())if(item.version===scope.version)drawBoxes('notes',item.chosen,index+1,()=>openMine(note.pdfRegionProof));
+      for(const {note,index,item} of mine())if(!item.ink&&item.version===scope.version)drawBoxes('notes',item.chosen,index+1,()=>openMine(note.pdfRegionProof));
     }
     function paint(){
       for(const view of pageViews)view.marks.replaceChildren();
       const value=drag?.value||selected;
-      if(value&&!value.proof&&!value.lost)drawBoxes('marks',value,selected?staged.length+1:0);
+      if(value&&!value.inkEdit&&!value.proof&&!value.lost)drawBoxes('marks',value,selected?staged.length+1:0);
     }
     function resetSelection(canceled=false){
       commentTools.releaseVoice();
@@ -530,9 +530,11 @@
     // `written` is the comment as last saved, so an opened note is only pending once it was changed.
     let written='';
     const pending=()=>!popup.hidden&&(comment.value!==written||commentTools.changed());
-    function stageDraft(){
+    function stageDraft(keepQuote=false){
+      if(selected?.inkEdit)return saveInk();
       if(!root.pinDeck?.enabled()||!selected||selected.lost||saving||popup.hidden||!scope.current())return;
       const attached=commentTools.entries(),instruction=comment.value;
+      if(selected.kind==='text'&&!selected.proof&&!keepQuote&&!instruction.trim()&&!attached.length)return;
       if(selected.proof){
         if(composer?.setComment(selected.proof,instruction,attached)!==true)return;
       }else{
@@ -545,6 +547,12 @@
       if(commentTools.changed())commentTools.load(attached);
     }
     comment.addEventListener('input',()=>{planPopup();stageDraft();});
+    // Dictation writes to the overall message without focusing its textarea.
+    function keepQuote(){
+      if(selected?.kind==='text'&&!selected.proof&&!selected.replaces&&!section.hidden)stageDraft(true);
+    }
+    const prompt=doc.getElementById('promptInput');
+    for(const type of ['focus','input'])prompt?.addEventListener(type,keepQuote,{signal:layout.signal});
     function openPopup(text='',focus=true,attachments=[],baseline=attachments){
       comment.value=written=text;drop.hidden=!selected.proof;add.disabled=false;
       read.hidden=!reader||!selected.start;copy.hidden=!quoted();
@@ -571,6 +579,7 @@
       if(gone)steady(()=>askPlace(gone,false));
     }
     function keepDraft(){
+      if(selected?.inkEdit)return;
       const keptFiles=commentTools.entries();
       // A live edit is already on the card. Remember the open editor too.
       if(!draftKey||!selected||popup.hidden||(!pending()&&!selected.proof&&!selected.replaces)||
@@ -600,7 +609,7 @@
       const turn=serial,read=({item})=>Boolean(linesOf(item.chosen.boxes[0].page));
       paintNotes(); // none stays at its old place on the new pages
       for(const {note:{pdfRegionProof:proof},item} of mine().sort((a,b)=>read(b)-read(a))){
-        if(item.version===scope.version)continue;
+        if(item.ink||item.version===scope.version)continue;
         let chosen=null;
         try{chosen=await findAgain(item.chosen);}catch(_){return;} // not readable now
         if(turn!==serial)return;
@@ -635,6 +644,11 @@
       if(!found||section.hidden||!pageViews.length||!scope.current()||saving)return false;
       if(pending()){status.textContent=pendingNoteNotice;return true;}
       resetSelection();
+      if(found.item.ink){
+        if(found.item.version!==scope.version)flash('PDF changed. Remove the old annotation first.');
+        else{goTo(found.item.ink.page);ink?.mode(true);}
+        return true;
+      }
       if(found.item.version!==scope.version){askPlace(found);return true;}
       selected={...found.item.chosen,proof};
       const view=pageViews.find(item=>item.number===selected.boxes[0].page);
@@ -646,6 +660,8 @@
       return true;
     }
     function sync(){
+      ink?.sync();
+      if(selected?.inkEdit&&!mine().some(({item})=>item.ink?.page===selected.boxes[0].page))resetSelection();
       // The staged note being edited, or the one a new selection is to replace.
       const number=selected?.proof?proofs.get(selected.proof)?.number:selected?.replaces;
       if(number&&!proofOf(number)){
@@ -706,9 +722,11 @@
     // Search, page number and scale belong to these pages and show with them.
     function paintKeys(){
       if(!fill)return;
+      ink?.show(!section.hidden&&pageViews.length>0);
       search.hidden=tools.hidden=section.hidden||!pageViews.length;if(pager)pager.hidden=tools.hidden;
     }
     function clear(){
+      ink?.clear();
       renderer?.close();renderer=null;
       // The next show() reads again instead of repeating this answer.
       keepDraft();markNotes();serial++;request?.abort();request=showing=null;saving=settled=false;
@@ -743,6 +761,7 @@
     function showPage(view,page,ready=null){
       if(view.page)return;
       const old=view.url;
+      ink?.bind(view.node,view.number,760*page.height/page.width,page.blob);
       view.page=page;view.node.style.aspectRatio=page.width+' / '+page.height;
       view.url=ready?.url??root.URL.createObjectURL(page.blob);
       if(ready){view.image.replaceWith(ready.image);view.image=ready.image;}
@@ -802,7 +821,7 @@
         const total=page.pages&&observer?page.pages:null;
         if(total)for(let n=1;n<=total;n++)addView(n,page);else addView(wanted,page);
         showPage(pageViews.find(item=>item.number===wanted),page);
-        adoptNotes();paintNotes();shown=going=wanted;
+        adoptNotes();ink?.sync();paintNotes();shown=going=wanted;
         for(const item of pageViews)observer?.observe(item.node);
         status.textContent=hintText();
         settle();
@@ -1086,7 +1105,7 @@
       if(lost)selected={...selected,replaces:lost.replaces};
       openPopup('',true,lost?.attachments||[],lost?.baseline||[]);
       if(lost){comment.value=lost.text;planPopup();status.textContent=hintText();}
-      else stageDraft();
+      else if(selected.kind==='area')stageDraft();
     };
     // A plain click on a line of text reads from its sentence.
     function clicked(view,event){
@@ -1104,14 +1123,22 @@
     const addNote=async()=>{
       if(commentTools.finishVoice(add))return;
       if(saving||!selected||!scope.current())return;
+      if(selected.inkEdit){if(saveInk()){commentTools.take();resetSelection();}return;}
       const turn=serial,chosen=selected=lookAround(selected),version=scope.version,instruction=comment.value;
       const attached=commentTools.entries();
       if(new TextEncoder().encode(instruction).length>4096){
         status.textContent='The instruction is too long. Shorten it before adding this note.';return;
       }
-      if(!instruction.trim()&&!attached.length){status.textContent='Write a comment first.';comment.focus({preventScroll:true});return;}
-      if(chosen.proof){
-        if(composer?.setComment(chosen.proof,instruction,attached)!==true)return;
+      if(chosen.kind!=='text'&&!instruction.trim()&&!attached.length){status.textContent='Write a comment first.';comment.focus({preventScroll:true});return;}
+      // A blank quote must be in the draft before Send. verifyForSend checks its version.
+      const quoteOnly=chosen.kind==='text'&&!chosen.replaces&&!instruction.trim()&&!attached.length&&root.pinDeck?.enabled();
+      if(chosen.proof||quoteOnly){
+        if(chosen.proof){
+          if(composer?.setComment(chosen.proof,instruction,attached)!==true)return;
+        }else{
+          keepQuote();
+          if(!chosen.proof)return;
+        }
         commentTools.take();resetSelection();scroller.focus({preventScroll:true,focusVisible:false});flash('Note updated.');return;
       }
       saving=true;add.disabled=true;comment.readOnly=true;
@@ -1477,6 +1504,7 @@
         if(shown>total){shown=total;onPage?.(shown);}
       }
       for(const button of thumbs.children){delete button.firstChild.dataset.drawn;delete button.dataset.failed;}
+      ink?.clear();
       // The other pages keep their old picture until they are near and read again.
       for(const view of pageViews){
         view.page=null;view.failed=false;view.changed.replaceChildren();
@@ -1498,6 +1526,24 @@
     const same=async(strict=false)=>pageViews.length>0&&await scope.request({pdf_version:scope.version},request.signal)
       .then(reply=>reply?.ok===true,error=>{if(strict)throw error;return false;});
     // An Edit view counts as open for its file once its pages were asked for.
+    const ink=!fill?null:root.OrreryInk?.mount({
+      host:beside.closest('.conversation-preview')||section,scroller,signal:layout.signal,stage,proofs,field:'pdfRegionProof',mine,
+      current:item=>item.version===scope.version&&!item.stale,composer:()=>composer,
+      ready(){if(!scope.current()||saving||pending())return false;if(selected)resetSelection();return true;},
+      zoom:r=>setZoom(Math.max(.5,Math.min(3,zoom*r))),
+      create(page,text){
+        return issueProof(text,scope.version,{kind:'area',boxes:[{page,box:[0,0,10000,10000]}]});
+      },
+      edit(page,box,text,files,inkEdit){selected={kind:'area',boxes:[{page,box}],inkEdit};openPopup(text,true,files);},
+    });
+    function saveInk(){
+      if(!scope.current()||saving)return false;
+      const files=commentTools.entries();
+      if(!selected.inkEdit(comment.value,files))return false;
+      written=comment.value;
+      if(commentTools.changed())commentTools.load(files);
+      return true;
+    }
     const shared={sync,open:openMine,key:draftKey,current:()=>scope.current()};if(!fill)views.add(shared);
     paintKeys();
     return Object.freeze({dismiss,show,hide(){commentTools.releaseVoice();section.hidden=true;paintKeys();markThumb();},pause,resume,goTo,keepPlace,selectedStart,
@@ -1523,5 +1569,6 @@
     proofs.set(proof,{...saved,scope,number:saved.number??++noteNumber});
     return proof;
   }
-  root.OrreryPdfRegionNote=Object.freeze({snapshot,restore,mount,hasDraft,draftName,documentToken,openFor,verifyForSend,syncNotes,openNote,showsPages,point,area,rectOf,regionAnchor,SCALE,textPosition,joinText,findText,speech});
+  const inkFor=proof=>proofs.get(proof)?.ink?proofs.get(proof):null;
+  root.OrreryPdfRegionNote=Object.freeze({inkFor,snapshot,restore,mount,hasDraft,draftName,documentToken,openFor,verifyForSend,syncNotes,openNote,showsPages,point,area,rectOf,regionAnchor,SCALE,textPosition,joinText,findText,speech});
 })(typeof window==='undefined'?globalThis:window);

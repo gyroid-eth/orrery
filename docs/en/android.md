@@ -23,15 +23,15 @@ The app guides you:
 
 1. **Connect to your computer**: press **Get Tailscale** if it is missing, or **Open Tailscale** if it is off. Sign in with the same account as the computer.
 2. **Scan your computer's code**: in Cockpit on the computer, open **Settings → Phone**. Once the setup is finished, **Android app** shows a QR code. Press **Scan code**. The first scan can take a minute to get ready. You can also press **Type the address** and type the Address shown there.
-3. **Connected to …**: check that the address is your computer's. Press **Turn on notifications** to hear when an agent needs your reply. Later, the bell above a conversation changes this.
+3. **Connected to …**: check that the address is your computer's. Press **Turn on notifications** to hear when an agent needs your reply. Later, change this from **•••** → **Notifications** above a conversation.
 
 ## Switch computers
 
-While connecting or after a failed connection, tap another computer under **Switch computer**. When connected, tap the computer icon at the top right. On an older page, hold the app's icon and choose **Another computer**.
+While connecting or after a failed connection, tap another computer under **Switch computer**. When connected, tap the computer icon at the top right to open the list just below it. On an older page, hold the app's icon and choose **Another computer**.
 
-The app keeps your current computer when you update. Choose **Add a computer** to save another. Check the address if two names match. **Ready** means the relay responded. You can still try a computer marked **No reply**. If a connection fails, tap your previous computer to go back. To remove an old entry, tap **×**, then **Forget**.
+The app keeps your current computer when you update. Choose **Add a computer** to save another. Check the address if two names match. **Connected** marks your current computer. Wait for **Checking…** to finish. **Ready** means the relay responded. You can still try a computer marked **No reply**. If a connection fails, tap your previous computer to go back. To remove an old entry, tap **···**, **×**, then **Forget**.
 
-If you have a draft or an unconfirmed send, the app asks before switching. A message may already have arrived, so the app won’t resend it automatically. Switching discards unsent text and attachments and stops calls and reading. Once the new computer connects, the old notification registration is removed. Use the bell in a conversation to turn notifications on for the new computer.
+If you have a draft or an unconfirmed send, the app asks before switching. A message may already have arrived, so the app won’t resend it automatically. Switching discards unsent text and attachments and stops calls and reading. Once the new computer connects, the old notification registration is removed. To turn notifications on for the new computer, tap **•••** → **Notifications** in one of its conversations.
 
 ## When it does not connect
 
@@ -67,7 +67,7 @@ Once a day the app looks on GitHub for a newer version, and sends nothing about 
 ## Move from the trial app or a browser
 
 1. Install and connect this app as above. It works next to the trial app.
-2. If you had notifications on in Chrome, open the bell of a conversation in Chrome and press **Disable on this phone**. Otherwise each notification comes twice.
+2. If you had notifications on in Chrome, open a conversation in Chrome, tap **•••** → **Notifications** and press **Disable on this phone**. Otherwise each notification comes twice.
 3. Try one voice conversation and one notification, then uninstall the trial app. Its second icon goes with it.
 4. If you once added ORRERY to the home screen from Chrome, or installed it there, it stays as a second icon and can bring each notification twice. Hold each icon: the one that shows **Another computer** is this app. Remove the other one.
 

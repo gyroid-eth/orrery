@@ -49,7 +49,7 @@
     Boolean(root.OrreryMesh?.whenReady(proofs.get(proof),()=>openNote(proof)))||
     Boolean(root.OrreryVideoRegion?.whenReady(proofs.get(proof),()=>openNote(proof)));
   const isStale=proof=>Boolean(proofs.get(proof)?.stale);
-  const kindOf=item=>item?.frame?.mesh?'The model':item?.frame?'The video':'The image';
+  const kindOf=item=>item?.frame?.mesh?'The model':item?.frame||item?.range?'The video':'The image';
   const changed=item=>kindOf(item)+' changed. Remove or redraw the note marked as earlier version. Draft kept.';
   function markStale(proof){
     const item=proofs.get(proof);
@@ -79,7 +79,13 @@
     if(!Array.isArray(notes)||typeof upload!=='function'||typeof stillOwnsDraft!=='function'||!stillOwnsDraft()||signal?.aborted)
       return {error:'The original terminal changed. Draft kept.'};
     const items=[];
+    const pdfInk=note=>root.OrreryPdfRegionNote?.inkFor?.(note?.pdfRegionProof);
     for(const note of notes){
+      const pdf=pdfInk(note);
+      if(pdf){
+        if(note.path!==pdf.scope.filePath||note.text!==pdf.text)return {error:'PDF changed. Draft kept.'};
+        items.push({note,item:pdf});continue;
+      }
       if(!note||!Object.hasOwn(note,'imageRegionProof'))continue;
       const item=proofs.get(note.imageRegionProof);
       if(!item||item.stale||note.path!==item.scope.referenceLabel||note.text!==item.text)
@@ -90,16 +96,22 @@
     const isClaude=program==='claude',updated=[],attachments=[];
     let cropIndex=0;
     for(const note of notes){
-      if(!note||!Object.hasOwn(note,'imageRegionProof')){updated.push(note);continue;}
+      const pdf=pdfInk(note);
+      if(!pdf&&(!note||!Object.hasOwn(note,'imageRegionProof'))){updated.push(note);continue;}
       if(!stillOwnsDraft()||signal?.aborted)return {error:'The original terminal changed. Draft kept.'};
-      const item=proofs.get(note.imageRegionProof);
+      const item=pdf||proofs.get(note.imageRegionProof);
       if(!item||item.stale)return {error:changed(item)};
+      // A time-only selection carries no frame or upload.
+      if(item.range){updated.push(note);continue;}
       let reply;
       try{
         const fields={image_version:item.version,box:item.box};
-        if(item.frame?.mesh)reply=await root.OrreryMesh.prepare(item,signal);
+        if(pdf)reply=await root.OrreryInk.compose(pdf.ink);
+        else if(item.ink?.shot)reply=await root.OrreryInk.compose(item.ink,item.ink.shot.png);
+        else if(item.frame?.mesh)reply=await root.OrreryMesh.prepare(item,signal);
         else if(item.frame)reply=await root.OrreryVideoRegion.prepare(item,signal);
         else reply=peerCrop?await peerCrop({...item.scope.target,...fields},signal):await item.scope.request(fields,signal);
+        if(!pdf&&!item.frame&&item.ink&&!item.ink.shot&&reply?.ok&&reply.data)reply=await root.OrreryInk.compose(item.ink,reply.data);
       }catch(error){
         if(error?.code==='preview_changed'){
           for(const entry of items)if(entry.item.key===item.key)markStale(entry.note.imageRegionProof);
@@ -122,8 +134,9 @@
       attachments.push(paths[0]);
       const receipt=program?(isClaude?'@':'')+paths[0]:paths[0].split('/').pop();
       const next=item.frame?{heading:note.heading,text:item.text+' Frame: '+receipt+'.'}:
+        item.ink?{heading:note.heading,text:item.text+' · '+receipt}:
         wording(item.box,reply.orig_width||item.origWidth,reply.orig_height||item.origHeight,item.version,receipt,reply.pixels);
-      updated.push({...note,heading:next.heading,text:next.text,...(!program?{cropPath:paths[0]}:{})});
+      updated.push({...note,heading:next.heading,text:next.text,...(item.ink?{comment:root.OrreryInk.instruction(item.ink,note.comment)}:{}),...(!program?{cropPath:paths[0]}:{})});
     }
     return {quotes:updated,attachments};
   }
@@ -132,12 +145,12 @@
     for(const note of notes){const num=note?.imageRegionProof&&proofs.get(note.imageRegionProof)?.number;if(num)sent.add(num);}
   }
 
-  function mount({body,image,source,ref,data,draftKey,filePath,isCurrent,stage,onToggle=()=>{},video=null,mesh=null}={}){
+  function mount({paper,body,image,source,ref,data,draftKey,filePath,isCurrent,stage,onToggle=()=>{},video=null,mesh=null}={}){
     const still=video||mesh;
     const h=helpers();
-    if(!h||!body||!image||typeof source?.imageRegion!=='function'||typeof isCurrent!=='function'||typeof stage!=='function')return null;
-    const target=still?.target||targetOf(ref);
-    const version=still?.version||(typeof data?.image_version==='string'&&SHA.test(data.image_version)?data.image_version:null);
+    if(!h||!body||!image||!paper&&typeof source?.imageRegion!=='function'||typeof isCurrent!=='function'||typeof stage!=='function')return null;
+    const target=paper?{path:filePath}:still?.target||targetOf(ref);
+    const version=paper?'still':still?.version||(typeof data?.image_version==='string'&&SHA.test(data.image_version)?data.image_version:null);
     const origW=Number.isInteger(data?.orig_width)&&data.orig_width>0?data.orig_width:data?.width;
     const origH=Number.isInteger(data?.orig_height)&&data.orig_height>0?data.orig_height:data?.height;
     if(!target||!version||!origW||!origH||data?.animated===true)return null;
@@ -209,7 +222,7 @@
     const staleHint=()=>{
       const stale=mine().filter(({item})=>item.version!==version||item.stale).map(({index})=>index+1);
       if(stale.length)return (mesh?'The model':video?'The video':'The image')+' changed. '+(stale.length===1?'Note '+stale[0]+' belongs':'Notes '+stale.join(', ')+' belong')+' to an earlier version.';
-      return active&&!still?'Drag around an area of the image to add a note.':'';
+      return active&&!still&&!paper?'Drag around an area of the image to add a note.':'';
     };
     const updateStatus=()=>{if(!disposed)status.textContent=staleHint();};
     function drawBox(layer,box,number,onOpen){
@@ -228,15 +241,15 @@
     }
     function paintNotes(){
       notesLayer.replaceChildren();
-      const entries=mine().filter(({item})=>item.version===version&&!item.stale);
+      const entries=mine().filter(({item})=>(video||!item.ink)&&item.version===version&&!item.stale);
       still?.pins(entries,openMine);
       if(mesh)return;
       for(const {note,index,item} of entries)
-        if(!video||video.matches(item.frame))drawBox(notesLayer,item.box,index+1,()=>openMine(note.imageRegionProof));
+        if(!item.ink&&(!video||item.frame&&video.matches(item.frame)))drawBox(notesLayer,item.box,index+1,()=>openMine(note.imageRegionProof));
     }
     function paint(){
       marksLayer.replaceChildren();
-      const box=drag?.box||(!selected?.proof?selected?.box:null);
+      const box=drag?.box||(!selected?.inkEdit&&!selected?.proof?selected?.box:null);
       if(mesh){mesh.pending(Boolean(box),staged.length+1);return;}
       if(box)drawBox(marksLayer,box,selected&&!selected.proof?staged.length+1:0);
     }
@@ -257,7 +270,10 @@
         bottom:Math.min(raw.bottom,top+(viewport?.height??root.innerHeight)-4),
       };
       if(clip.right-clip.left<100){popup.style.visibility='hidden';return;}
-      commentTools.place(clip,h.regionAnchor(h.rectOf(image),clip,selected.box));
+      const anchor=selected.inkEdit?body.querySelector('.conversation-ink-layer')||image:image;
+      // Leave the diameter label above the rim clear by placing the editor below.
+      commentTools.place(clip,selected.range?video.anchor():h.regionAnchor(h.rectOf(anchor),clip,selected.box),
+        !selected.inkEdit&&!!mesh?.frame()?.bore);
     }
     const planPopup=()=>{if(!placement&&!popup.hidden)placement=root.requestAnimationFrame(positionPopup);};
     function openPopup(text='',focus=true,attachments=[]){
@@ -274,8 +290,20 @@
       if(found.item.version!==version||found.item.stale){
         status.textContent=kindOf(found.item)+' changed. Remove note '+(found.index+1)+' or draw a new area.';return true;
       }
+      if(still)ink?.show(false);
+      if(found.item.ink){
+        still?.show(found.item.frame);
+        if(!active||still)setActive(true);
+        if(paper)ink.openShot(found.item.ink.shot);else ink?.mode(true);return true;
+      }
+      if(found.item.range){
+        if(active)setActive(false);
+        video.showRange(found.item.range);
+        selected={range:found.item.range,proof};
+        openPopup(found.note.comment||'',true,found.note.attachments||[]);return true;
+      }
       still?.show(found.item.frame);
-      if(!active)setActive(true);
+      if(!active||still)setActive(true);
       paintNotes();
       selected={box:found.item.box,proof};
       const top=surface.offsetTop+surface.offsetHeight*found.item.box[1]/h.SCALE;
@@ -303,22 +331,30 @@
     const savedAttrs=['title','role','aria-label','tabindex'].map(name=>[name,image.getAttribute(name)]);
     function setActive(value){
       active=Boolean(value);
+      if(video&&ink){
+        ink.clear();
+        const f=video.frame();
+        if(active)ink.bind(surface,1,760*(f.height||origH)/(f.width||origW));
+      }
+      ink?.show(active);
       surface.classList.toggle('conversation-pdf-region-drawing',active);
       for(const [name,val] of savedAttrs){
         if(active)image.removeAttribute(name);
         else if(val!==null)image.setAttribute(name,val);
       }
-      floatBar.hidden=!active||Boolean(mesh);
+      floatBar.hidden=!active||Boolean(mesh||paper);
       onToggle(active);
       if(video){surface.hidden=!active;paintNotes();}
       setZoom(1);if(!active)resetSelection(true);
       updateStatus();
     }
     function sync(){
+      ink?.sync();
+      if(selected?.inkEdit&&!mine().some(({item})=>item.ink))resetSelection();
       const number=selected?.proof?proofs.get(selected.proof)?.number:null;
       if(number&&!proofOf(number)){
         if(sent.has(number)&&pending()){
-          selected={box:selected.box};written='';drop.hidden=true;
+          selected={box:selected.box,range:selected.range};written='';drop.hidden=true;
           status.textContent='The earlier text was sent. Add keeps this as a new note.';
         }else resetSelection();
       }
@@ -351,26 +387,30 @@
     surface.addEventListener('pointercancel',abortDrag,{signal:layout.signal});
     surface.addEventListener('lostpointercapture',abortDrag,{signal:layout.signal});
 
-    const describe=box=>still?still.describe(box):wording(box,origW,origH,version);
+    const describe=box=>selected.range?video.describeRange(selected.range):still?still.describe(box):wording(box,origW,origH,version);
     function remember(proof,box,text,thumbnail){
       proofs.set(proof,{scope,version,text,box,thumbnail,origWidth:video?image.naturalWidth:origW,origHeight:video?image.naturalHeight:origH,key:draftKey,
-        number:++noteNumber,stale:false,...(still?{frame:still.frame(),thumbnail:still.frame().thumbnail}:{})});
+        number:++noteNumber,stale:false,...(selected.range?{range:selected.range}:still?{frame:still.frame(),thumbnail:still.frame().thumbnail}:{})});
+    }
+    function miniature(){
+      if(still||paper)return;
+      try{
+        const canvas=document.createElement('canvas');
+        const scale=Math.min(1,320/origW,200/origH);
+        canvas.width=Math.max(1,origW*scale);canvas.height=Math.max(1,origH*scale);
+        canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+        return canvas.toDataURL('image/png');
+      }catch(_){}
     }
     function keepDraft(){
+      if(selected?.inkEdit)return saveInk();
       if(!root.pinDeck?.enabled()||!selected||selected.lost||saving||popup.hidden||!scope.current())return;
       const attached=commentTools.entries(),instruction=comment.value;
       if(selected.proof){
         if(composer?.setComment(selected.proof,instruction,attached)!==true)return;
       }else{
         const {box}=selected,{heading,text}=describe(box),proof=Object.freeze({});
-        let thumbnail;
-        if(!still)try{
-          const canvas=document.createElement('canvas');
-          const scale=Math.min(1,320/origW,200/origH);
-          canvas.width=Math.max(1,origW*scale);canvas.height=Math.max(1,origH*scale);
-          canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-          thumbnail=canvas.toDataURL('image/png');
-        }catch(_){}
+        const thumbnail=miniature();
         remember(proof,box,text,thumbnail);
         if(!stage({heading,text,comment:instruction,imageRegionProof:proof,attachments:attached}))return;
         selected.proof=proof;drop.hidden=false;paint();
@@ -384,6 +424,7 @@
     async function addNote(){
       if(commentTools.finishVoice(add))return;
       if(saving||!selected||!scope.current())return;
+      if(selected.inkEdit){if(saveInk()){commentTools.take();resetSelection();}return;}
       const instruction=comment.value,attached=commentTools.entries();
       if(new TextEncoder().encode(instruction).length>4096){status.textContent='The instruction is too long. Shorten it before adding this note.';return;}
       if(!instruction.trim()&&!attached.length){status.textContent='Write a comment first.';comment.focus({preventScroll:true});return;}
@@ -421,15 +462,51 @@
     root.visualViewport?.addEventListener('resize',planPopup,{signal:layout.signal});
     root.visualViewport?.addEventListener('scroll',planPopup,{signal:layout.signal});
 
+    const full=[0,0,10000,10000];
+    const ink=root.OrreryInk?.mount({
+      paper,host:body.parentElement,scroller:body,signal:layout.signal,proofs,field:'imageRegionProof',mine,
+      stage:note=>stage(still?{...note,...still.describe(full)}:note),
+      current:item=>item.version===scope.version&&!item.stale&&(!still||item.frame.id===still.frame()?.id),composer:()=>composer,
+      onMode:mesh?enabled=>{
+        ink.clear();
+        mesh.inkMode(enabled,(node,height)=>ink.bind(node,1,height));
+      }:undefined,
+      ready(){if(!scope.current()||saving||pending())return false;if(selected)resetSelection();return true;},
+      zoom:r=>paper?paper.zoom(r):setZoom(Math.max(.5,Math.min(3,zoom*r))),
+      create(page,text){
+        const proof=Object.freeze({});
+        if(still){
+          const frame=still.frame();
+          proofs.set(proof,{scope,version,text:still.describe(full).text,box:full,frame,thumbnail:frame.thumbnail,
+            origWidth:frame.width||origW,origHeight:frame.height||origH,key:draftKey,number:++noteNumber});
+        }else proofs.set(proof,{scope,version,text,box:full,thumbnail:miniature(),origWidth:origW,origHeight:origH,key:draftKey,number:++noteNumber});
+        return proof;
+      },
+      edit(page,box,text,files,inkEdit){selected={box,inkEdit};openPopup(text,true,files);},
+    });
+    function saveInk(){
+      if(!scope.current()||saving)return false;
+      const files=commentTools.entries();
+      if(!selected.inkEdit(comment.value,files))return false;
+      written=comment.value;
+      if(commentTools.changed())commentTools.load(files);
+      return true;
+    }
+    if(paper)surface.className='ink-still';else if(!still)ink?.bind(surface,1,760*origH/origW);
     const view={sync,open:openMine,key:draftKey,current:()=>scope.current()};
     if(mesh)surface.style.cssText='width:100%;height:100%;display:block;border:0';
     if(video)surface.hidden=true;
-    views.add(view);adoptNotes();setZoom(1);paintNotes();updateStatus();
+    views.add(view);adoptNotes();ink?.sync();setZoom(1);paintNotes();updateStatus();
     return Object.freeze({
+      exitInk(){ink?.show(false);ink?.show(active);},
       dismiss(){
         if(saving||pending()){flash('Add or cancel this note first.');return false;}
         if(selected)resetSelection();
         return true;
+      },
+      selectRange(range){
+        if(!video||active||!scope.current()||saving||pending())return;
+        resetSelection();selected={range};openPopup();keepDraft();
       },
       select(box){
         if(!mesh||!active||!scope.current()||saving||pending())return;
@@ -441,7 +518,7 @@
       sync,
       releaseVoice:()=>commentTools.releaseVoice(),
       dispose(){
-        disposed=true;views.delete(view);commentTools.releaseVoice();commentTools.clearNew();layout.abort();
+        disposed=true;paper?.dispose();views.delete(view);commentTools.releaseVoice();commentTools.clearNew();layout.abort();
         if(placement)root.cancelAnimationFrame(placement);root.clearTimeout(fading);
         for(const node of [status,popup,said,floatBar])node.remove();
       },
@@ -466,7 +543,14 @@
     proofs.set(proof,{...saved,scope,number:++noteNumber});
     return proof;
   }
-  root.OrreryImageRegionNote=Object.freeze({snapshot,restore,
+  const inkFor=proof=>proofs.get(proof)?.ink?proofs.get(proof):null;
+  function documentInk({host,view,path,grab,feedback,stage,isCurrent,onToggle}){
+    if(!root.OrreryInk||!path)return null;
+    const paper=root.OrreryInk.paper(host,view,grab,feedback);
+    return mount({paper,body:paper.body,image:paper.image,filePath:path,data:{width:1,height:1},
+      draftKey:'paper:'+path,stage,isCurrent,onToggle});
+  }
+  root.OrreryImageRegionNote=Object.freeze({documentInk,inkFor,snapshot,restore,
     mount,documentToken,openFor,syncNotes,openNote,isStale,prepareCropsForSend,markSent,wording,pixelsOf,
   });
 })(typeof window==='undefined'?globalThis:window);

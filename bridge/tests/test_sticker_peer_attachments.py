@@ -55,18 +55,18 @@ globalThis.fetch=async(url,options={})=>{
 def cockpit_source(slow=False):
     page = recipient.COCKPIT.read_text(encoding='utf-8')
     names = ('validStickerFiles', 'peerStickerPin', 'sendPeerSticker', 'peerStickerEntries', 'deliverPeerSticker',
-             'macPeerStickerReply', 'readRemoteEntryBase64', 'acquireRemoteTerminalSession',
+             'macStickerBindings', 'macPeerStickerReply', 'readRemoteEntryBase64', 'acquireRemoteTerminalSession',
              'previewRemoteTerminalSession', 'uploadRemoteAttachments', 'remoteAttachmentRefusal', 'remoteRelayErrorMessage',
              'withReference', 'relayRemotePrompt', 'remoteTextRefusal',
              'forgetSticker')
-    parts = [re.search(rf'^(?:async )?function {name}\(.*?^}}', page, re.M | re.S)[0] for name in names[:-1]]
+    parts = [re.search(rf'^(?:async )?function {name}\(.*?^}}', page, re.M | re.S)[0] for name in names]
     limits = re.search(r'^const PEER_STICKER_FILES_MS=.*$', page, re.M)[0]
     if slow:
         limits = re.sub(r'FILES_MS=\d+', 'FILES_MS=600', limits)
     reasons = re.search(r'^const REMOTE_RELAY_CODE_REASONS=.*?^};', page, re.M | re.S)[0]
     attachments = (recipient.COCKPIT.with_name('prompt_attachments.js')).read_text(encoding='utf-8')
     return '\n'.join([SCRIPT.replace('INSTANCE', INSTANCE), attachments, limits, reasons, *parts, r"""
-const forgetSticker=id=>stickerRecords.delete(id);
+const disk=new Map(),localStorage={getItem:k=>disk.get(k)??null,setItem:(k,v)=>disk.set(k,v)};
 const awake=setInterval(()=>{},50); // As a page, wait for the time limit.
 (async()=>{
   const record={requestId:'one',verifiedPeer:true,peerSender:'Fixture@lab',senderId:2,question:'Which?'};
@@ -74,8 +74,10 @@ const awake=setInterval(()=>{},50); // As a page, wait for the time limit.
   const ask={requestId:'one',peerSender:'Fixture@lab',question:'Which?'};
   record.peerPin=peerStickerPin(record.peerSender,2);
   const ready=await macPeerStickerReply(ask);calls.length=0;
+  stickerRecords.clear(); // The Mac helper retained the pin, text and files.
   const answer=()=>macPeerStickerReply({...ask,pin:ready.pin,text,files});
-  const both=await Promise.all([answer(),answer()]);
+  // Either one may finish its check first. The other must wait its turn.
+  const both=(await Promise.all([answer(),answer()])).sort((a,b)=>(a.status==='busy')-(b.status==='busy'));
   console.log(JSON.stringify({ready:ready.attachments,first:both[0],second:both[1].status,again:(await answer()).status,calls}));clearInterval(awake);
 })();"""])
 

@@ -4,6 +4,8 @@ Phase 1 of upstream Issue #395 exposes exactly orrery_status, orrery_list_agents
 
 To request a registered launch from ChatGPT, follow [Register a launch and approve it locally](https://github.com/gyroid-eth/orrery-telemetry/blob/master/integrations/chatgpt_mcp/BUNDLED_LAUNCHES.en.md). This requires explicit setup with the separate `bundled_server` entry point. The agent starts only after you review the full task and permissions in a local terminal and enter `y` in `spawn_approve`.
 
+To let ChatGPT read and send ORRERY Mail and appear with its own badge in the roster and graph, see [Register ChatGPT separately](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/dot-commander.en.md#register-chatgpt-separately). It is a separate connection from the read-only server on this page.
+
 ## Compatibility and exposed scope
 
 Python 3.11+ and explicit ORRERY_MCP_MODE=legacy are required. See the [Dashboard API compatibility table](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/api.en.md#get-apiversion) for supported combinations. Both generation and payload shape are checked. Unknown generations and mode mismatches fail closed before reading a roster or opening the listener.

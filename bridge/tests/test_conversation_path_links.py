@@ -85,6 +85,24 @@ def test_path_boundaries_and_japanese_prose(suffix, document):
     assert result['text'] == '画像は'+value+suffix
 
 
+@pytest.mark.parametrize('document', [False, True])
+@pytest.mark.parametrize('path', ['~/例/案内（12月）、最終版.md', '/例/甲、乙.pdf', '/例/会（冬（夜））.txt'])
+def test_japanese_filename_and_prose(document, path):
+    text=f'{path}、次に\n`{path}`。'
+    assert candidates(text,document)['values']==[path,path]
+
+
+@pytest.mark.parametrize('document', [False, True])
+def test_japanese_separators_keep_existing_links(document):
+    text='/a.md、/b.md（/c.md）、~/d.md、https://example.org/x.md。'
+    assert candidates(text,document)['values']==['/a.md','/b.md','/c.md','~/d.md']
+    assert candidates('/a.md（注.md、次に',document)['values']==['/a.md']
+    assert candidates('/a.md、次に',document)['values']==['/a.md']
+    assert candidates('/a.md、次はb.md'+'です'*1000,document)['values']==['/a.md']
+    for path in ('/new.md','~/new.md'):
+        assert candidates('/旧.md、v1.2は'+path,document)['values']==['/旧.md',path]
+
+
 def test_candidates_keep_spaces_balanced_brackets_and_tilde_without_url_parts():
     text = '(/fixture/a(b).png). \n`~/A B/画像.png` \n/fixture/no-such.png \nhttps://example.com/path ftp://example.com/a file:///fixture/a abc/fixture/a //example.com/x'
     result = candidates(text)
@@ -472,6 +490,32 @@ def path_backend():
     url,loop,stop=ready.get(timeout=10)
     try:yield url,reads
     finally:loop.call_soon_threadsafe(stop.set);thread.join(timeout=10)
+
+
+def test_fullwidth_filename_in_reader(cockpit, path_backend, tmp_path):
+    js,wait,client,_,enable=cockpit
+    origin,reads=path_backend
+    target=tmp_path/'会の案内（12月）、最終版.md'
+    target.write_text('# December', encoding='utf-8')
+    new=tmp_path/'new.md'
+    new.write_text('# Revised', encoding='utf-8')
+    event=message('fullwidth', f'資料は{target}、次に\n\n`{target}`。\n\n'
+                  f'{tmp_path}/旧.md、v1.2は{new}\n\n{tmp_path}/旧.md、v1.2は[新版](https://example.org/x)')
+    client.call('Page.navigate',url=origin+'/cockpit.html')
+    wait("typeof conversationView!=='undefined'&&typeof createPane==='function'")
+    js('clearTimeout(reconnectTimer);scheduleReconnect=()=>{}')
+    stable_roster(js);enable(count=1)
+    js('conversationView.close();window.textEvents='+json.dumps([event])+';'
+       'OrreryConversationSource.Source.prototype.read=async()=>({events:textEvents,after:"text:1"});'
+       'conversationView.open()')
+    wait('document.querySelector("[data-event-id=fullwidth]") && !document.querySelector("[data-path-candidate]")')
+    if output:=os.getenv('LINK_SHOT'):
+        Path(output).write_bytes(base64.b64decode(client.call('Page.captureScreenshot',format='png')['data']))
+    assert js('Array.from(document.querySelectorAll("[data-event-id=fullwidth] a"),a=>a.textContent)')==[str(target)]*2+[str(new),'新版']
+    assert js('document.querySelector("[data-event-id=fullwidth] a[href^=https]").href')=='https://example.org/x'
+    assert reads==[]
+    js('document.querySelector("[data-event-id=fullwidth] a[data-local-path]").click()')
+    wait('document.querySelector(".conversation-preview-content h1")?.textContent==="December"')
 
 
 def test_real_body_path_text_roundtrip(cockpit, path_backend, tmp_path):

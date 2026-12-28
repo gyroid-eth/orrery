@@ -13,6 +13,11 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | やりたいこと | 操作 | 詳細 |
 | --- | --- | --- |
 | 稼働中の agent を見つけたい | 左 roster を検索し、tile をクリック | [Roster](#roster) |
+| Windows で別の PC の付箋に返事したい | 画面を再読み込みしても、開いている付箋から返信できます。アプリを再起動した後は付箋から Reader を開いて返信してください。 | [Reader](#reader) |
+| Mac で別の PC の付箋に返事したい | ORRERY を開き直した後も、残っている付箋から返信できます。送れないときは両方の PC の接続を確認し、送り手が変わっていたら Reader で宛先を確認してください。 | [Reader](#reader) |
+| 資料に手書きで印を付けて送りたい | 資料の鉛筆 → 小さな丸 → 輪から道具を選んで書く | [ペンで書き込む](read-a-file.md#ペンで書き込む) |
+| 3D の寸法・穴の直径・断面を測って伝えたい | STL・OBJ を開き、出ている値か、的・断面の印を押す | [3D を測る](read-a-file.md#3d-を測る) |
+| 動画の一部の時間にコメントしたい | 動画の下のバーをなぞって幅を選び、**+** を押す | [動画の時間を幅で選ぶ](read-a-file.md#動画の時間を幅で選ぶ) |
 | agent の名前を Mail の宛先や指示文に貼りたい | roster tile の名前の右にある copy icon | [名前のコピー](#名前のコピー) |
 | よく見る agent を roster の上に固定したい | roster tile 右上の pin icon | [Pin](#pin) |
 | agent の terminal を開いて指示したい | roster / palette から session を開き、composer で送信 | [Terminal](#terminal)・[Prompt composer](#prompt-composer) |
@@ -65,6 +70,11 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | session を終える built-in や記号の取り違えを、送信前に止める送信ガード | 該当する入力を送ったときだけ出る | [送信ガード](#送信ガード) |
 | ターミナルの URL をクリックで browser、パスをクリックで Finder／エクスプローラー | mouse を乗せると下線が出るだけ | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
 | ファイルや画像を composer に貼る・drop すると添付になる | クリップの button（**Attach files**）と、添付後の一覧 | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
+| Reader の会話の文中にある PDF・Office・動画・3D のパスをクリックで preview | リンクの見た目だけ | [Reader で作業と参照ファイルを見る](read-a-file.md) |
+| 資料の鉛筆の後に出る小さな丸で、ペンの輪を開く。丸や輪はドラッグで動かせる | 小さな丸だけ。道具の名前は tooltip | [ペンで書き込む](read-a-file.md#ペンで書き込む) |
+| ペンの輪の弧・玉・数字で太さと透明度を変え、`⌘Z`（Windows・Linux は `Ctrl+Z`）で 1 回戻す | 数字と弧だけ | [ペンで書き込む](read-a-file.md#ペンで書き込む) |
+| 3D の表面の 2 点、穴の内側、切り口を押して測り、値にコメントを付ける | 印と数字だけ。名前は tooltip | [3D を測る](read-a-file.md#3d-を測る) |
+| 動画の下のバーをなぞるか、現在の時刻を 2 回押して時間の幅を選ぶ | tooltip のみ | [動画の時間を幅で選ぶ](read-a-file.md#動画の時間を幅で選ぶ) |
 | `LEFT` pill のクリックで window ごとの残量と reset、取れないときの理由 | pill には最小の % だけ | [Usage（残量表示）](#usage残量表示) |
 | Settings の Color theme（Dark / Light / System） | Settings を開くまで見えない | [配色テーマ（light mode）](#配色テーマlight-mode) |
 | Split の cell の名札の `×` で、その session だけを外す | 名札に mouse を乗せたときだけ出る | [Split](#split) |
@@ -109,6 +119,8 @@ tile の読み方（上から）:
 検索欄は、名前・説明文（task か pane title）・role（無ければ cwd の差分）を対象に絞り込みます。model や provider は対象外です。絞り込み中は件数が `N/M` で出て、1 件も合わないときは `searched: task, role, cwd · Clear` の帯が出ます。
 
 warmup、finished、gone、retired の row は左 roster に表示しません。Codex App Bridge 由来の agent は telemetry には現れますが tmux pane を持たないため、terminal jump は offline hint になります。
+
+OpenAI dot・Meta Muse・ChatGPT には、それぞれ専用の印が付きます。端末がないので、選ぶとその相手とやり取りした Mail を表示します。ChatGPT を自分の種類で登録する方法は [ChatGPT を別の名前で登録する](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/dot-commander.md#chatgpt-を別の名前で登録する)を参照してください。
 
 tile をクリックすると、右の mail rail の filter もその agent に切り替わります。tile に mouse を乗せる（または `Tab` で focus する）と、右に詳細 card が出ます。pane title、最新 mail の件名、最後に動いた時刻、ORRERY Mail への登録時刻、起動時刻、provider / model / command、成果物の数（Deliverables。1 件以上あるときだけ）、表示している説明文の出どころと具体さが並びます。
 
@@ -345,13 +357,13 @@ backend は起動時に live tmux session ごとに recorder connection を一�
 
 ### スマホのTerminal（別途有効化）
 
-別のTelemetry mobile readerで、短いpane画面を見ながら確認付きの1行を送れます。**Settings → Phone**の**Phone access**と**Send from phone**で、readerとこのadapterを一緒に切り替えられます（[設定](configuration.md#settingsのphone)）。手で設定する場合、backend adapterは既定オフです。[共有設定](configuration.md#スマホterminalを通常の起動で有効にする)の`enable_mobile_terminal`をJSONの`true`にし、現在の起動手順でbackendを明示的に再起動します。稼働中のbackendの再利用だけでは反映されません。reader側にもAPI31・対応する`orrery-mobile-pane-v1` capabilityと別の有効化が必要です。操作に使う自分の端末だけへのアクセス制限を推奨しますが、スマホ・タブレットを複数使えます。agentに任せる段と本人の段は[Telemetryのスマホ手順](mobile.md)を参照してください。
+別のTelemetry mobile readerで、短いpane画面を見ながら入力を送れます。**Settings → Phone**の**Phone access**と**Send from phone**で、readerとこのadapterを一緒に切り替えられます（[設定](configuration.md#settingsのphone)）。手で設定する場合、backend adapterは既定オフです。[共有設定](configuration.md#スマホterminalを通常の起動で有効にする)の`enable_mobile_terminal`をJSONの`true`にし、現在の起動手順でbackendを明示的に再起動します。稼働中のbackendの再利用だけでは反映されません。reader側にもAPI31・対応する`orrery-mobile-pane-v1` capabilityと別の有効化が必要です。操作に使う自分の端末だけへのアクセス制限を推奨しますが、スマホ・タブレットを複数使えます。agentに任せる段と本人の段は[Telemetryのスマホ手順](mobile.md)を参照してください。
 
 対象はPCの既存managerが扱うlegacy paneだけで、共有target guardとfreshなsocket/server/session/pane/kernel birthを照合します。agent別名からpaneを推測せず、agent起動・別socket/global対象への迂回・Codex起動recordの要求はしません。複数paneは自分で選び、不明はUnavailableです。sessionはreaderの現在のmetadata project外にある場合もあります。
 
 前面で開いている選択1paneだけを約3秒ごとに更新します。preview は通常のスマホ relay では最大120行／12 KiB、拡張指定のない互換リクエストでは40行／6 KiBの文字表示です。収集64 KiB／取得3秒／serialized 応答16 KiBで、recorder/復元historyは送りません。収集上限超過では本文を破棄してACKの対応を維持し、終端未着ならstreamを隔離します。秘密が画面に含まれる可能性があり、スマホ側を閉じても既存PC recorderやOSの記録まで消すわけではありません。
 
-1行（UTF-8最大4KiB）ごとにReview→Send onceが必要です。宛先pane・全文・Enter・30秒期限を固定し、pane交換やpreview失敗後は再確認します。同write lock内でfresh検査から全chunk/Enterまで送り、lock解放後に全tmux ACKを待ちます。Receivedはターミナル受理で、agentの実行・完了ではありません。部分失敗/timeoutはunknownとなり、再送や残chunk補送はしません。同pane内のprogram変更・shell化、既存buffer、他writer、最終検査後の変化は保証外です。スマホのclose/背景移行で表示・下書き・未送信確認を消します。通常のPC入力と履歴は不変で、実phone policy・keyboard・実targetの受入は隔離試験とは別です。
+入力（UTF-8最大4KiB）は、送信を1回押すと届きます。押した時の宛先pane・全文・Enterを固定して照合し、paneが替わっていれば送らずに知らせます。前に届いた可能性のある文を送り直すときだけ、**Send again**で確かめます。同write lock内でfresh検査から全chunk/Enterまで送り、lock解放後に全tmux ACKを待ちます。Receivedはターミナル受理で、agentの実行・完了ではありません。部分失敗/timeoutはunknownとなり、再送や残chunk補送はしません。同pane内のprogram変更・shell化、既存buffer、他writer、最終検査後の変化は保証外です。スマホのclose/背景移行で表示・下書きを消します。通常のPC入力と履歴は不変で、実phone policy・keyboard・実targetの受入は隔離試験とは別です。
 
 <a id="端末から開く端末に渡す"></a>
 
