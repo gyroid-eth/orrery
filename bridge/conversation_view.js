@@ -3260,6 +3260,7 @@ function placeCrops(box,tiles){
     preference();paintControls();
     return Object.freeze({open,close,relocate,canPin,find(){if(opened&&presented)(record?.view.find||finder?.show)?.();},follow:asked=>finder?.follow(asked),findBox:finder?.box,revealSticker,reconcile:context,get opened(){return opened;},get panel(){return panel;},refresh:()=>load(events.size?'newer':'initial'),
       previewSticker,
+      async pinFile(file){await initialRead;return filePin?.adopt(file);},
       stickerRefs:()=>[...events.values()].reverse().flatMap(event=>event.references?.map(ref=>ref.id)||[]),
       saveReading:()=>storeReading(events.size?readingPosition():pendingPosition||storedReading()),
       dispose(){closeRecord();finder?.dispose();stopPathLinks?.();ops.planners.delete(plan);cancelAnimationFrame(tableFrame);layoutObserver.disconnect();submissionObserver.disconnect();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);close({focus:false});preview?.dispose();motion?.dispose();clearSubmissions();stop();listeners.forEach(remove=>remove());panel.remove();notices.remove();noticeMenu.remove();expandButton.remove();screen.classList.remove('conversation-enabled','conversation-full');}});
@@ -3354,6 +3355,7 @@ function placeCrops(box,tiles){
     sync();
     return Object.freeze({open:()=>{sync();current()?.open();},find(){sync();const view=current();view?.open();view?.find();},revealSticker:target=>current()?.revealSticker(target),
       previewSticker:(...args)=>current()?.previewSticker(...args),
+      pinFile:file=>current()?.pinFile(file),
       stickerRefs:name=>views.get(name)?.view.stickerRefs()||[],
       close:()=>current()?.close(),refresh:()=>current()?.refresh(),
       canPin:name=>views.get(name)?.view.canPin()!==false,

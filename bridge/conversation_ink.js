@@ -54,13 +54,128 @@ function paint(g,p,items,end=items.length,mini=false,more=false){
  pattern.setTransform(transform.inverse())
  return pattern
 }
+// Hold only the unpainted tip. Weight samples by time, with a distance
+// limit in document units so fast corners survive at every zoom level.
+function smoother(first,time,amount,emit){
+ if(!amount)return emit
+ const s=amount/100,radius=48*s
+ const queue=[{p:first,t:0}]
+ let head=1
+ return (p,stamp,end=false)=>{
+  const last=queue[queue.length-1],dx=p[0]-last.p[0],dy=p[1]-last.p[1]
+  if(dx||dy){
+   const dt=stamp-time
+   const t=last.t+Math.max(dt>=1?dt:8,Math.sqrt(dx*dx+dy*dy))
+   queue.push({p,t});time=stamp
+  }
+  let n=queue.length-1
+  while(head<n&&(end||queue[n].t-queue[head].t>=radius)){
+   const {t}=queue[head]
+   let x=0,y=0,total=0
+   for(let j=0;j<=n;j++){
+    const a=queue[j],u=(a.t-t)/radius
+    if(u<=-2)continue
+    if(u>=2)break
+    // Integrate the parabolic kernel over each point's share of the window.
+    // Pin the outer samples to the actual ends of the stroke.
+    const l=j?Math.max(-1,((queue[j-1].t-t)/radius+u)/2):-1
+    const r=j<n?Math.min(1,((queue[j+1].t-t)/radius+u)/2):1
+    if(l>=r)continue
+    const w=(r-l)*(3-l*l-l*r-r*r)
+    x+=a.p[0]*w;y+=a.p[1]*w;total+=w
+   }
+   const raw=queue[head].p,before=queue[head-1].p,after=queue[head+1].p
+   const u=raw[0]-before[0],v=raw[1]-before[1],a=after[0]-raw[0],b=after[1]-raw[1]
+   // Preserve deliberate corners in sparse input, not tiny reversals from tremor.
+   const in2=u*u+v*v,out2=a*a+b*b
+   if(in2>144&&out2>144&&u*a+v*b<.35*Math.sqrt(in2*out2))emit(raw)
+   else emit([raw[0]+(x/total-raw[0])*s,raw[1]+(y/total-raw[1])*s])
+   head++
+   while(head>1&&queue[1].t<t-radius){queue.shift();head--;n--}
+  }
+  if(end)emit(p)
+ }
+}
+// Fit short arcs through sparse samples. All consumers use these same points.
+function appendPoint(stroke,p){
+ const {line,previous}=stroke,last=line[line.length-1]
+ stroke.previous=last
+ const dx=p[0]-last[0],dy=p[1]-last[1],d=dx*dx+dy*dy
+ if(previous&&stroke.g&&d>36){
+  const u=last[0]-previous[0],v=last[1]-previous[1],q=u*u+v*v,dot=u*dx+v*dy
+  // Leave corners, reversals and sudden changes of speed alone.
+  if(q*4>d&&d*4>q&&dot>0&&4*dot*dot>q*d){
+   const bend=(u*dy-v*dx)/(Math.sqrt(q*d)+dot)
+   const lift=Math.abs(bend)*Math.sqrt(d)/4
+   if(lift>.25&&lift<=6){
+    // The first span only gets a direction at the third sample. Replace
+    // that provisional chord once on the live sheet, before it can overlap.
+    if(line.length===2&&Math.abs(bend)*Math.sqrt(q)<=24){
+     stroke.g.clearRect(0,0,W,stroke.p.height)
+     line.pop()
+     arc(previous,u,v,bend);line.push(last)
+     stroke.start=0
+    }
+    arc(last,dx,dy,bend)
+   }
+  }
+ }
+ line.push(p)
+ function arc(a,x,y,bend){
+  const steps=Math.min(5,Math.ceil(Math.sqrt(Math.abs(bend)*Math.sqrt(x*x+y*y))))
+  for(let i=1;i<steps;i++){
+   const t=i/steps,k=bend*t*(1-t)
+   line.push([clamp(a[0]+x*t+y*k,0,W),clamp(a[1]+y*t-x*k,0,stroke.p.height)])
+  }
+ }
+}
 function segment(g,s){
  g.moveTo(...s[0])
  for(const xy of s)g.lineTo(...xy)
  if(s.length===1)g.lineTo(s[0][0]+.1,s[0][1])
 }
+// Probe once on the first translucent long path. Engines which already
+// composite a path as one shape need no extra sheet for document replay.
+const splitAlpha=[],frequent=new WeakSet()
+function splitsPath(target){
+ const read=frequent.has(target),key=Number(read)
+ if(splitAlpha[key]!==undefined)return splitAlpha[key]
+ try{
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=192
+  const g=canvas.getContext('2d',{willReadFrequently:read})
+  const circle=Array.from({length:400},(_,i)=>[96+84*Math.cos(i*Math.PI/200),96+84*Math.sin(i*Math.PI/200)])
+  g.globalAlpha=.5;g.lineWidth=12;g.lineJoin=g.lineCap='round'
+  g.beginPath();segment(g,circle);g.stroke()
+  const pixels=g.getImageData(0,0,192,192).data
+  let peak=0
+  for(let i=3;i<pixels.length;i+=4)peak=Math.max(peak,pixels[i])
+  return splitAlpha[key]=peak<126||peak>129
+ }catch{return splitAlpha[key]=true}
+}
 function stroke(g,s,p,colour=p.color,more){
  if(!s?.length)return
+ // WebKit can composite long paths in chunks, darkening the joins. Give
+ // the opaque path one coat of alpha, including batches of short markers.
+ if(p.alpha<100&&(s.length>=96||more)&&splitsPath(g)){
+  let {x,y,r,b}=extent(s)
+  if(more)for(const a of more){
+   const box=extent(a.line)
+   x=Math.min(x,box.x);y=Math.min(y,box.y);r=Math.max(r,box.r);b=Math.max(b,box.b)
+  }
+  const m=g.getTransform(),pad=p.w/2+2
+  const left=Math.floor((x-pad)*m.a),top=Math.floor((y-pad)*m.d)
+  const w=Math.ceil((r+pad)*m.a)-left,h=Math.ceil((b+pad)*m.d)-top
+  const sheet=document.createElement('canvas')
+  sheet.width=w;sheet.height=h
+  const ink=sheet.getContext('2d',{willReadFrequently:true})
+  ink.setTransform(m.a,0,0,m.d,-left,-top)
+  stroke(ink,s,{...p,alpha:100,dark:true},colour,more)
+  g.save();g.resetTransform();g.globalAlpha=p.alpha/100
+  if(tinted(p))g.globalCompositeOperation='multiply'
+  g.drawImage(sheet,left,top);g.restore()
+  return
+ }
  g.save();g.lineWidth=p.w;g.lineJoin=g.lineCap='round'
  g.strokeStyle=colour;g.globalAlpha=p.alpha/100
  if(tinted(p))g.globalCompositeOperation='multiply'
@@ -440,18 +555,7 @@ function paper(host,view,grab,feedback){
 const rad=Math.PI/180,clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),mod=(n,m)=>((n%m)+m)%m
 // The pen wheel. One zero-size point carries every part, so moving, opening and
 // spinning only ever change transform and opacity. Nothing runs while it rests.
-const INNER=131,CELL=22,SLOT=360/7
-function rgb(L,C,h){ // OKLCH
- const a=C*Math.cos(h*rad),b=C*Math.sin(h*rad)
- const l=(L+.3963377774*a+.2158037573*b)**3,m=(L-.1055613458*a-.0638541728*b)**3,s=(L-.0894841775*a-1.291485548*b)**3
- return [4.0767416621*l-3.3077115913*m+.2309699292*s,-1.2684380046*l+2.6097574011*m-.3413193965*s,-.0041960863*l-.7034186147*m+1.707614701*s]
-}
-function strongest(L,h){
- let a=0,b=.4
- for(let i=0;i<18;i++){const m=(a+b)/2;if(rgb(L,m,h).every(v=>v>-.0005&&v<1.0005))a=m;else b=m}
- return a
-}
-const hex=c=>'#'+c.map(v=>{v=clamp(v,0,1);v=v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055;return Math.round(v*255).toString(16).padStart(2,'0')}).join('')
+const INNER=131,CELL=198/7,SLOT=360/7
 const channels=x=>[1,3,5].map(i=>parseInt(x.slice(i,i+2),16)/255)
 const light=x=>channels(x).reduce((s,v,i)=>s+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4),0)
 const over=x=>light(x)>.24?'#17150f':'#fffdf6'
@@ -467,30 +571,37 @@ function shift(d,x,y){
   return c+v.map((n,i)=>(n+(i%2?y:x)).toFixed(2)).join(' ')
  })
 }
-let palette
-// Every hue is as long as it stays vivid. Darks lean to brown, green or blue
-// instead of turning olive. Pastels and neutrals sit between the vivid rays.
-function colours(){
- if(palette)return palette
- const bell=(h,c,w)=>Math.max(0,1-Math.abs(h-c)/w)
- const lean=(L,h)=>h+(L-.62)*26*Math.sin((100-h)*rad)+Math.max(0,.8-L)*(h<105?-100*bell(h,92,38):130*bell(h,118,34))
- const ink=(L,h,most)=>Math.min(most*.92,L*.4,.152+.03*Math.max(0,Math.cos((h-25)*rad))-.2*Math.max(0,L-.7)*(1-.85*Math.max(0,Math.cos((h-95)*rad))))
- const steps=[.3,.385,.47,.555,.64,.72,.795,.865,.925],rays=[]
- for(let k=0;k<24;k++){
-  if(k%6===0)rays.push([.17,.3,.43,.56,.68,.79,.89,.985].map(L=>hex(rgb(L,L>.98?.004:.012,[40,110,200,300][k/6]))))
-  const h=8+k*15,all=steps.map(L=>{const H=lean(L,h);return [L,H,strongest(L,H)]}),peak=Math.max(...all.map(c=>c[2]))
-  const ray=all.filter(([L,,most])=>L===.865||most>Math.min(.115,peak*.62)).map(([L,H,most])=>hex(rgb(L,ink(L,H,most),H)))
-  ray.wide=true;rays.push(ray)
-  if(k%2===0)rays.push(steps.slice(4-k/2%2).map(L=>{const H=lean(L,h+7.5);return hex(rgb(L,Math.min(ink(L,H,strongest(L,H))*.62,.075),H))}))
- }
- const share=r=>r.wide?1.2:.95,sum=rays.reduce((s,r)=>s+share(r),0)
- let a=0
- for(const r of rays){r.half=180*share(r)/sum;r.a=a+r.half;a+=2*r.half}
- return palette=rays
-}
+// Six shades from the centre out. The last ring holds neutrals and pastels.
+const HUE=360/24
+const palette=[
+ '#56062c #7b0e3e #a3174f #c33562 #f9738c #fcc1c5 #000000',
+ '#580818 #7b1424 #a12230 #c33b3d #f9776c #fbb2a3 #140e0b',
+ '#590a03 #7b1b09 #9f2d10 #c34118 #f97b4c #faa381 #332c29',
+ '#8c4410 #ae5818 #d06e20 #f18427 #faa667 #fcc69f #564e4b',
+ '#6b3109 #864911 #a16218 #bc7d20 #d49828 #e9b32f #685f5c',
+ '#966a18 #ae8520 #c4a128 #d7bc2f #eed347 #fde77b #7b726f',
+ '#566c26 #738624 #98a02a #b6b732 #d6cc46 #eae26d #9f9693',
+ '#156d35 #388728 #6b9e2c #96b236 #bec544 #d6dc5f #c2b8b5',
+ '#1d8947 #4da348 #7cb951 #a4cd5e #bde376 #d2f68a #e2d8d5',
+ '#1d875a #26a56a #40c07c #69d692 #89eca8 #aafdbe #fdf9f8',
+ '#26a285 #2ab08f #2fbe99 #49d8ac #74edc1 #9ffdd5 #ffffff',
+ '#26a097 #2aaea3 #2ebcaf #37d7c5 #68edd8 #94fde9 #f5e1df',
+ '#1d828b #269ea7 #2eb9c1 #36d4da #60ebed #87fdfd #e4af92',
+ '#14657b #1d7f98 #259bb6 #2eb7d3 #36d1ee #76e5fc #efc69f',
+ '#146288 #1c7ca8 #2598c9 #2db3e9 #5ecafa #9cddfc #f4e4ca',
+ '#0a4579 #125d9d #1b77c1 #2b91e3 #4fabf8 #83c3fa #c2c087',
+ '#0d3671 #164c98 #2466b8 #3780d7 #62a7f8 #a0ccfb #d5f1bd',
+ '#102669 #193a93 #2d54af #436ecb #76a3f8 #bcd4fc #91ccad',
+ '#311b64 #482b8c #5f44a7 #785ec3 #aa91f8 #c0affa #b5f5ee',
+ '#3c165d #582383 #8c54ba #a76ed5 #d6a4fa #e4c4fc #85c8df',
+ '#451154 #641c76 #823292 #9e4bab #d67ddc #ed99ef #dce8f4',
+ '#490e4e #6a186e #892c89 #b554ad #e889d9 #f4abe8 #b8b7e3',
+ '#4d0c49 #6f1466 #902780 #cc5caf #fa95d6 #fcbde1 #f1dff4',
+ '#53063b #770e53 #9c1c6a #ba3a7f #d95594 #f670a9 #e2a9c3'
+].map((row,i)=>Object.assign(row.split(' '),{a:HUE*(i+.5),half:HUE/2}))
 function cellOf(color){ // an earlier or saved colour lands on its nearest neighbour
  const c=channels(color);let best=[0,0],d=9
- colours().forEach((r,i)=>r.forEach((x,j)=>{const e=channels(x).reduce((s,v,k)=>s+(v-c[k])**2,0);if(e<d){d=e;best=[i,j]}}))
+ palette.forEach((r,i)=>r.forEach((x,j)=>{const e=channels(x).reduce((s,v,k)=>s+(v-c[k])**2,0);if(e<d){d=e;best=[i,j]}}))
  return best
 }
 function spring(zeta,cycles){ // solved once, then the compositor plays it
@@ -525,6 +636,7 @@ html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!imp
 .ink-wheel button{position:absolute;width:48px;height:48px;min-width:0;min-height:0;left:-24px;top:-24px;margin:0;padding:0;border:0;border-radius:50%;background:none;box-shadow:none;color:inherit;font:inherit;display:grid;place-items:center;cursor:pointer;touch-action:none;outline:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 .ink-wheel .pw-i{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .ink-wheel .pw-kick,.ink-wheel .pw-corona,.ink-wheel .pw-turn{position:absolute;width:0;height:0}
+.ink-wheel .pw-on .pw-turn{will-change:transform}
 .ink-wheel .pw-kick{transition:opacity .16s linear}.ink-wheel.pw-carried .pw-kick{opacity:.6}
 .ink-wheel .pw-disc,.ink-wheel .pw-core{position:absolute;border-radius:50%}
 .ink-wheel .pw-disc{width:226px;height:226px;margin:-113px;background:#1c212a;box-shadow:0 10px 26px var(--shade),0 1px 3px var(--shade);transition:transform .5s var(--spring)}
@@ -554,20 +666,27 @@ html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!imp
 .ink-wheel .pw-tool.pw-step svg{width:21px;height:21px}
 .ink-wheel .pw-tool:disabled{color:var(--faint);cursor:default}
 .ink-wheel .pw-tool:disabled svg{opacity:.55;transform:none}
-.ink-wheel .pw-orbits{position:absolute;left:-67px;top:-67px;width:134px;height:134px;pointer-events:none;color:rgb(var(--fg)/.34);transition:opacity .2s .16s}
+.ink-wheel .pw-orbits{position:absolute;left:-67px;top:-67px;width:134px;height:134px;pointer-events:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;fill:none;transition:opacity .2s .16s}
+.ink-wheel .pw-lit{stroke:none;fill:transparent}
+.ink-wheel .pw-held .pw-lit{fill:#45301c}
+.ink-wheel .pw-held{color:#ffd18b}
+.ink-wheel[data-tone=light] .pw-held{color:#884600}
+.ink-wheel[data-tone=light] .pw-held .pw-lit{fill:#ffdfa1}
 .ink-wheel .pw-moon{position:absolute;width:0;height:0;pointer-events:none;transform:rotate(var(--r));transition:transform .14s var(--ease),opacity .2s .16s}.ink-wheel .pw-moon.pw-drag{transition:none}
-.ink-wheel .pw-moon::after{content:'';position:absolute;width:14px;height:14px;margin:-9.5px;top:-57px;border-radius:50%;background:var(--dim);border:2.5px solid var(--core);transition:transform .2s var(--spring)}
-.ink-wheel .pw-moon.pw-held::after{transform:scale(1.2);background:rgb(var(--fg))}
-.ink-wheel .pw-dial{width:44px;height:72px;left:-22px;top:-36px;border-radius:24px;cursor:ns-resize;font-variant-numeric:tabular-nums;letter-spacing:-.02em;transition:transform .4s .1s var(--spring),opacity .18s .1s}
-.ink-wheel [data-ink=width]{transform:translateX(-36px)}.ink-wheel [data-ink=opacity]{transform:translateX(38.5px)}
+.ink-wheel .pw-moon::after{content:'';position:absolute;width:6px;height:6px;left:-3px;top:-65px;border-radius:50%;background:currentColor;transition:transform .2s var(--spring)}
+.ink-wheel .pw-moon.pw-held::after{transform:scale(1.3)}
+.ink-wheel .pw-dial{width:44px;height:44px;top:-22px;left:-22px;font:550 13px/1 system-ui;cursor:ns-resize;transform:rotate(var(--a)) translateY(-44px) rotate(calc(-1 * var(--a)))}
+.ink-wheel .pw-dial span{transform:translateY(6px)}
+.ink-wheel .pw-dial svg{position:absolute;top:3px;width:20px;height:20px}
 .ink-wheel .pw-off{opacity:.28;pointer-events:none}
 .ink-wheel .pw-bands{position:absolute;left:-74px;top:-74px;width:148px;height:148px;pointer-events:none}
-.ink-wheel .pw-bands path{fill:none;stroke:transparent;stroke-width:23;pointer-events:stroke;cursor:ns-resize}
+.ink-wheel .pw-bands path{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:ns-resize}
 .ink-wheel.pw-shut .pw-bands path,.ink-wheel .pw-bands .pw-off{pointer-events:none}
-.ink-wheel .pw-dot{width:44px;height:44px;left:-22px;top:-22px;transition:transform .4s .12s var(--spring),opacity .18s .1s}
-.ink-wheel .pw-dot::before{content:'';width:17px;height:17px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1.25px rgb(var(--fg)/.36);transition:transform .16s var(--ease)}
+.ink-wheel .pw-dot{background:var(--disc);box-shadow:inset 0 0 0 1px var(--rim);width:44px;height:44px;left:-22px;top:-22px;transition:transform .4s .12s var(--spring),opacity .18s .1s}
+.ink-wheel .pw-dot::before{content:'';width:25px;height:25px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1.25px rgb(var(--fg)/.36);transition:transform .16s var(--ease)}
 .ink-wheel .pw-dot:hover::before{transform:scale(1.18)}.ink-wheel .pw-dot:active::before{transform:scale(.86)}
-.ink-wheel [data-ink=recent0]{transform:translateY(-41px)}.ink-wheel [data-ink=recent1]{transform:translateY(41px)}
+.ink-wheel [data-ink=recent0]{transform:translate(-106px,106px)}.ink-wheel [data-ink=recent1]{transform:translate(106px,106px)}
+.ink-wheel .pw-corona.pw-on~.pw-kick .pw-dot{visibility:hidden}
 .ink-wheel.pw-shut .pw-dial,.ink-wheel.pw-shut .pw-dot{opacity:0;pointer-events:none;transform:scale(.3);transition:transform .22s var(--ease),opacity .1s}
 .ink-wheel.pw-shut .pw-orbits,.ink-wheel.pw-shut .pw-moon{opacity:0;transition:opacity .08s}
 .ink-wheel [data-ink=color]{z-index:2;transition:transform .5s var(--spring)}
@@ -583,12 +702,10 @@ html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!imp
 .ink-wheel.pw-shut [data-ink=bead]{visibility:visible}
 .ink-wheel button:focus-visible{box-shadow:0 0 0 2px var(--disc),0 0 0 4px var(--ring)}
 .ink-wheel .pw-corona{display:none;outline:0}.ink-wheel .pw-corona.pw-live{display:block}
-.ink-wheel .pw-hit{position:absolute;width:640px;height:640px;left:-320px;top:-320px;border-radius:50%;cursor:pointer}
+.ink-wheel .pw-hit{position:absolute;width:658px;height:658px;left:-329px;top:-329px;border-radius:50%;cursor:pointer}
 .ink-wheel .pw-corona:not(.pw-on) .pw-hit{transform:scale(.35);transition:transform .26s .1s cubic-bezier(.5,0,.8,.4)} /* closes with the last ray */
 .ink-wheel .pw-ray{position:absolute;pointer-events:none;transform:rotate(var(--a)) translateY(var(--in));transition:transform .26s calc(var(--n)*5ms) cubic-bezier(.5,0,.8,.4)}
 .ink-wheel .pw-on .pw-ray{transform:rotate(var(--a)) translateY(0);transition:transform .52s calc(var(--n)*10ms) var(--spring)}
-.ink-wheel .pw-hair{position:absolute;left:-340px;top:-340px;width:680px;height:680px;pointer-events:none;fill:none;stroke:rgb(118 112 102/.5);stroke-width:.8;opacity:0}
-.ink-wheel .pw-on .pw-hair{opacity:1;transition:opacity .2s .36s}
 .ink-wheel .pw-pick,.ink-wheel .pw-now{position:absolute;width:0;height:0;pointer-events:none;opacity:0}
 .ink-wheel .pw-pick::after{content:'';position:absolute;width:38px;height:38px;margin:-19px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2.5px #fff,0 0 0 3.5px rgb(0 0 0/.28),0 6px 14px rgb(0 0 0/.3)}
 .ink-wheel .pw-pick.pw-on{opacity:1;transition:opacity .08s}
@@ -599,27 +716,123 @@ html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!imp
 .ink-tag>div{position:absolute;left:-74px;top:-32px;width:148px;height:64px;box-sizing:border-box;border-radius:32px;background:var(--disc);box-shadow:inset 0 0 0 1px var(--rim),0 10px 26px var(--shade);display:flex;align-items:center;padding:6px;opacity:0;transform:translateY(var(--from)) scale(.4);transition:transform .2s var(--ease),opacity .12s}
 .ink-tag.pw-on>div{opacity:1;transform:none;transition:transform .38s var(--spring),opacity .08s}
 .ink-tag i{position:relative;width:52px;height:52px;border-radius:50%;overflow:hidden;background:var(--core);flex:none}
+.ink-tag i:has(svg)::before,.ink-tag i:has(svg)::after{display:none}
+.ink-tag svg{width:100%;height:100%;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
 .ink-tag i::before{content:'';position:absolute;left:0;right:0;top:25px;height:2px;background:currentColor;opacity:.5}
 .ink-tag i::after{content:'';position:absolute;inset:0;border-radius:50%;background:var(--c);transform:scale(var(--k));opacity:var(--o)}
 .ink-tag output{flex:1;text-align:center;padding-right:8px;font-size:24px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 @media(prefers-reduced-motion:reduce){.ink-wheel,.ink-wheel *,.ink-wheel *::before,.ink-wheel *::after,.ink-tag,.ink-tag *{transition:none!important}}
 `
-let wheels=0
+// Two small impacts per tooth. Alternating teeth shift the spring and seat
+// in opposite directions. The silent tail avoids reopening audio between ticks.
+function snapBuffer(ctx,v,side){
+ const rate=48000,b=ctx.createBuffer(1,2976,rate),data=b.getChannelData(0)
+ const fast=Math.min(1,v/900),volume=(.12+.05*Math.min(1,v/500))*(1.6-.08*fast)
+ for(let i=0;i<576;i++){
+  const t=i/rate,w=2*Math.PI*t,dt=t-.0016+.00025*fast
+  let x=(Math.sin(w*(1960+side*68))+Math.sin(w*2930)*.28)*Math.min(1,t/.0002)*Math.exp(-t/.00125)
+  if(dt>0)x+=1.12*Math.sin(dt*2*Math.PI*(875+fast*160-side*24))*Math.min(1,dt/.00035)*Math.exp(-dt/.00245)
+  data[i]=volume*x*Math.min(1,(.012-t)*2000)
+ }
+ return b
+}
+function wheelSound(signal){
+ let ctx,frame=0,flip=false,ambient=false,enabled=true
+ const cache=new Map(),playing=new Set()
+ const quiet=()=>!enabled||document.hidden||root.OrreryVoices?.listening?.()||
+  root.OrreryConversationPreview?.reading?.()||root.readerAudioBusy?.()
+ function rest(){
+  if(ambient){
+   try{if(navigator.audioSession.type==='ambient')navigator.audioSession.type='auto'}catch{}
+   ambient=false
+  }
+  if(ctx?.state==='running')ctx.suspend().catch(()=>{})
+ }
+ function stop(){
+  cancelAnimationFrame(frame);frame=0
+  for(const s of playing)s.stop()
+  rest()
+ }
+ function tick(count,speed,centre=false){
+  if(!count||quiet())return
+  try{
+   if(!ambient&&navigator.audioSession?.type==='auto'){
+    navigator.audioSession.type='ambient';ambient=true
+   }
+   ctx??=new (root.AudioContext||root.webkitAudioContext)({latencyHint:'interactive'})
+   if(ctx.state!=='running')ctx.resume().catch(stop)
+   const now=ctx.currentTime,v=1000*speed,step=Math.round(Math.min(v,900)/25)
+   let output=ctx.destination
+   if(count>1){
+    output=ctx.createGain();output.gain.value=count**(-.68);output.connect(ctx.destination)
+   }
+   for(let i=0;i<count;i++){
+    const id=(centre?'hub'+v+':':step+':')+Number(flip)
+    if(!cache.has(id))cache.set(id,snapBuffer(ctx,centre?v:25*step,flip?1:-1))
+    const s=ctx.createBufferSource();s.buffer=cache.get(id)
+    if(!centre&&ctx.createStereoPanner){
+     const p=ctx.createStereoPanner();p.pan.value=flip?.12:-.12;s.connect(p);p.connect(output)
+    }else s.connect(output)
+    flip=!flip;playing.add(s)
+    s.onended=()=>{
+     playing.delete(s);s.disconnect()
+     if(!playing.size&&!frame)rest()
+    }
+    s.start(now+i*.010/count)
+   }
+  }catch{enabled=false;stop()}
+ }
+ function coast(animation,from,to,cross){
+  if(quiet())return
+  let prev=from,time=performance.now()
+  function follow(now){
+   frame=0
+   if(quiet()||animation.playState==='idle'){stop();return}
+   const progress=animation.effect.getComputedTiming().progress??1
+   const angle=from+(to-from)*progress
+   if(progress<1)frame=requestAnimationFrame(follow)
+   cross(prev,angle,Math.max(1,now-time))
+   prev=angle;time=now
+   if(!frame&&!playing.size)rest()
+  }
+  frame=requestAnimationFrame(follow)
+ }
+ document.addEventListener('visibilitychange',stop,{signal})
+ document.addEventListener('reader-voice-start',stop,{signal})
+ root.addEventListener('orrery:voice-ready',()=>{if(quiet())stop()},{signal})
+ signal.addEventListener('abort',()=>{stop();ctx?.close()})
+ return {tick,coast,stop,set(on){enabled=on;if(!on)stop()}}
+}
+const dialsAt={width:-60,opacity:60,smoothing:180}
+const isDial=id=>Object.hasOwn(dialsAt,id)
+const strength=b=>Number.isFinite(b.smoothing)?clamp(b.smoothing,0,100):40
+const dialStart=id=>dialsAt[id]-50
+function controls(){
+ const glyphs=[
+ '<path d="M-9 2 Q-4 2 3 -2 C11 -6 12 4 4 3 Q-4 2 -9 3Z" fill="currentColor"/>',
+ '<circle r="6.7" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M0 -6.5 A6.5 6.5 0 0 0 0 6.5Z" fill="currentColor"/>',
+ '<path d="M-9 3 C-3 -14 2 14 9 -3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>']
+ const arc=`M${polar(62,-50*rad)}A62 62 0 0 1 ${polar(62,50*rad)}`
+ let face='',keys='',bands=''
+ for(const [i,id] of Object.keys(dialsAt).entries()){
+  const a=dialsAt[id],name=id[0].toUpperCase()+id.slice(1)
+  face+=`<g transform="rotate(${a})" data-face="${id}"><path class="pw-lit" d="${sector(25,65,57*rad,0,0,0)}"/>
+   <path d="${arc}" opacity=".18"/><path d="${arc}" pathLength="100" data-progress="${id}"/></g>`
+  keys+=`<div class="pw-moon" data-moon="${id}"></div><button type="button" data-ink="${id}" class="pw-dial" style="--a:${a}deg" role="slider" aria-valuemin="${[1,10,0][i]}" aria-valuemax="${i?100:30}" title="${name}" aria-label="${name}"><span></span><svg aria-hidden="true" viewBox="-10 -10 20 20">${glyphs[i]}</svg></button>`
+  bands+=`<path data-dial="${id}" transform="rotate(${a})" d="M${polar(59,-60*rad)}A59 59 0 0 1 ${polar(59,60*rad)}"/>`
+ }
+ return `<div class="pw-tools"></div><svg class="pw-orbits" viewBox="-67 -67 134 134" aria-hidden="true">${face}</svg>${keys}<svg class="pw-bands" viewBox="-74 -74 148 148" aria-hidden="true">${bands}</svg>`
+}
 // `pen` owns the drawing state. The wheel shows it and reports what was touched.
 function wheel(bar,pen,signal){
  if(!document.getElementById('ink-wheel-css')){
   const style=document.createElement('style');style.id='ink-wheel-css';style.textContent=WHEEL_CSS;document.head.append(style)
  }
- const fade='ink-fade-'+ ++wheels
  bar.innerHTML=`<div class="ink-wheel pw-shut pw-idle" role="toolbar" aria-label="Pen tools">
-<div class="pw-corona" tabindex="-1" role="slider" aria-label="Color"><div class="pw-hit"></div><div class="pw-turn"></div><div class="pw-now"></div><div class="pw-pick"></div></div>
+<div class="pw-corona" tabindex="-1" role="slider" aria-label="Color" aria-valuemin="0"><div class="pw-hit"></div><div class="pw-turn"></div><div class="pw-now"></div><div class="pw-pick"></div></div>
 <div class="pw-kick" inert><div class="pw-disc"></div><div class="pw-wedges"></div><div class="pw-core"></div>
-<svg class="pw-orbits" viewBox="-67 -67 134 134" aria-hidden="true"><defs><linearGradient id="${fade}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="currentColor"/><stop offset="1" stop-color="currentColor" stop-opacity=".12"/></linearGradient></defs><path fill="currentColor"/><path fill="none" stroke="url(#${fade})" stroke-width="4.5" stroke-linecap="round"/></svg>
-<div class="pw-moon" data-moon="width"></div><div class="pw-moon" data-moon="opacity"></div><div class="pw-tools"></div>
-<button type="button" data-ink="width" class="pw-dial" role="slider" aria-valuemin="1" aria-valuemax="30" title="Width" aria-label="Width"><span></span></button>
-<button type="button" data-ink="opacity" class="pw-dial" role="slider" aria-valuemin="10" title="Opacity" aria-label="Opacity"><span></span></button>
+${controls()}
 <button type="button" data-ink="recent0" class="pw-dot"></button><button type="button" data-ink="recent1" class="pw-dot"></button>
-<svg class="pw-bands" viewBox="-74 -74 148 148" aria-hidden="true"><path data-dial="width"/><path data-dial="opacity"/></svg>
 <button type="button" data-ink="color" title="Color" aria-label="Color" aria-expanded="false"><div><span></span><span></span></div>${svg('')}</button></div>
 <button type="button" data-ink="bead" aria-expanded="false"></button></div>
 <div class="ink-tag" aria-hidden="true"><div><i></i><output></output></div></div>`
@@ -635,13 +848,6 @@ function wheel(bar,pen,signal){
  { // three copies turn at different speeds, so the wedge stretches across and closes up
   const d=sector(69,126,SLOT/2*rad,1.5,7,10),w=(c,n)=>`<svg class="pw-wedge ${c}" viewBox="-130 -130 260 260" aria-hidden="true">${`<path d="${d}"/>`.repeat(n)}</svg>`
   wedges.innerHTML=w('pw-r',1)+w('pw-r pw-m',1)+w('pw-r pw-l',1)+w('',2)+w('pw-m',2)+w('pw-l',2)+'<svg class="pw-wedge pw-l pw-fold" viewBox="-130 -130 260 260" aria-hidden="true"><path d="M-5-121.500 0-117l5-4.500"/></svg>'
-  const left=[],right=[]
-  for(let k=0;k<=30;k++){const a=(-142+104/30*k)*rad,h=.5+2.6*(k/30)**1.3;left.push(polar(57+h,a));right.unshift(polar(57-h,a))}
-  const [a,b]=bar.querySelectorAll('.pw-orbits>path')
-  a.setAttribute('d','M'+left.concat(right).join('L')+'Z');b.setAttribute('d',`M${polar(57,142*rad)}A57 57 0 0 0 ${polar(57,38*rad)}`)
-  // The arc and its bead are what a finger goes for, so the band around them takes the press,
-  // out to the edge of the inner circle. Past it the tools begin.
-  for(const [id,k] of [['width',-1],['opacity',1]])$('[data-dial='+id+']').setAttribute('d',`M${polar(54.5,k*157*rad)}A54.5 54.5 0 0 ${k<0?1:0} ${polar(54.5,k*23*rad)}`)
  }
  // ── paint ──
  let shown='',at=null,isOpen=false,idle=true,dodging=0
@@ -662,12 +868,16 @@ function wheel(bar,pen,signal){
  const most=()=>pen.brush().type===1?60:100
  const turnOf=w=>((w-1)/29)**(1/1.25)
  let live=null // while a finger holds a dial: its place before rounding
- const seat=(id,t)=>$('[data-moon='+id+']').style.setProperty('--r',(id==='width'?-1:1)*(142-104*t)+'deg')
+ const seat=(id,t)=>{
+  $('[data-moon='+id+']').style.setProperty('--r',dialStart(id)+100*t+'deg')
+  $('[data-progress='+id+']').setAttribute('stroke-dasharray',t*100+' 101')
+ }
+ const parts=id=>[key(id),$('[data-moon='+id+']'),$('[data-dial='+id+']'),$('[data-face='+id+']')]
  function dials(){
   const {w,alpha}=pen.brush(),off=pen.held()==='Erase'
-  for(const [id,v] of [['width',w],['opacity',alpha]]){
+  for(const [id,v] of [['width',w],['opacity',alpha],['smoothing',strength(pen.brush())]]){
    key(id).firstChild.textContent=v;key(id).setAttribute('aria-valuenow',v)
-   for(const n of [key(id),$('[data-moon='+id+']'),$('[data-dial='+id+']')])n.classList.toggle('pw-off',off)
+   for(const n of parts(id))n.classList.toggle('pw-off',off)
    seat(id,live?.id===id?live.t:dialOf(id))
   }
   key('opacity').setAttribute('aria-valuemax',most())
@@ -692,13 +902,20 @@ function wheel(bar,pen,signal){
   dress(brush.color);dials()
  }
  // ── place: one saved fraction, mapped to the margins of the bead or of the open wheel ──
- let place=null,X=0,Y=0,g=null
+ let place=null,X=0,Y=0,g=null,scale=1
  try{const p=JSON.parse(localStorage.getItem('orrery.pen.place'));if(Array.isArray(p)&&p.length===2&&p.every(n=>n>=0&&n<=1))place=p}catch{}
  const room=()=>{const w=bar.clientWidth,h=bar.clientHeight,m=isOpen?131:36;return {w,h,mx:Math.min(m,w/2),my:Math.min(m,h/2)}}
- function put(x,y){X=x;Y=y;el.style.transform=`translate(${x}px,${y}px)`}
+ function put(x,y){X=x;Y=y;el.style.transform=`translate(${x}px,${y}px) scale(${scale})`}
  function rest(){
   const {w,h,mx,my}=room(),[fx,fy]=place||(w<760?[1,1]:[0,.5]),y=my+fy*(h-2*my),home=mx+fx*(w-2*mx)
   let x=home
+  // A tap reveals the full palette. A drag straight from the hub keeps its origin.
+  scale=1
+  if(blooming()&&w&&h){
+   scale=Math.min(1,w/680,h/680)
+   const edge=340*scale
+   put(clamp(x,edge,w-edge),clamp(y,edge,h-edge));return
+  }
   if(!isOpen&&!pen.on()){ // the pen is off: leave the buttons of the page free, and keep the saved place
    const o=bar.getBoundingClientRect(),side=home>w/2?-1:1
    for(let i=0,r;i<5&&(r=pen.button(o.left+x,o.top+y));i++)x=(side<0?r.left-34:r.right+34)-o.left
@@ -746,22 +963,37 @@ function wheel(bar,pen,signal){
  let spin=0,hot=null,cell=[0,0],rays=null
  function build(){
   if(rays)return
-  rays=colours()
-  const all=document.createDocumentFragment();let hair=''
+  rays=palette
+  // Bleed the edges slightly to cover the antialiasing seam at phone scale.
   turn.rays=rays.map(r=>{
-   const e=document.createElement('div'),R=INNER+CELL*r.length,a=r.half*rad,w=2*Math.sin(a)*R+2,h=R-INNER*Math.cos(a)+2,d=sector(INNER,R,a,.55,2,r.wide?9:7)
+   const e=document.createElement('div'),R=INNER+CELL*r.length,a=r.half*rad,w=2*Math.sin(a)*R+4,h=R-INNER*Math.cos(a)+2,d=sector(INNER,R,a,-1.45,0,0)
    e.className='pw-ray';e.style.cssText=`width:${w}px;height:${h}px;left:${-w/2}px;top:${-R}px;transform-origin:50% ${R}px;--a:${r.a}deg;--in:${R-103}px`
    e.style.background=`radial-gradient(circle at 50% ${R}px,${r.map((c,j)=>`${c} ${j?INNER+j*CELL+.4:0}px,${c} ${j===r.length-1?999:INNER+(j+1)*CELL-.4}px`)})`
    e.style.clipPath=`path("${shift(d,w/2,R)}")`
-   hair+=`<path d="${d}" transform="rotate(${r.a})"/>`;all.append(e);return e
+   return e
   })
-  turn.append(all);turn.insertAdjacentHTML('beforeend',`<svg class="pw-hair" viewBox="-340 -340 680 680" aria-hidden="true">${hair}</svg>`)
+  turn.append(...turn.rays)
  }
  const blooming=()=>corona.classList.contains('pw-on')
- function setSpin(a,ms){
+ let sound
+ const soundOn=()=>{try{return localStorage.getItem('orrery.pen.sound')==='1'}catch{return false}}
+ function syncSound(){
+  const on=soundOn()
+  if(on&&blooming())sound??=wheelSound(signal)
+  sound?.set(on)
+ }
+ document.addEventListener('change',e=>{if(e.target.id==='penWheelSound')syncSound()},{signal})
+ root.addEventListener('storage',e=>{if(!e.key||e.key==='orrery.pen.sound')syncSound()},{signal})
+ // Count the sectors passing twelve o'clock, including across zero.
+ const index=a=>Math.floor(-a/HUE)
+ function cross(a,b,dt){sound?.tick(Math.abs(index(b)-index(a)),Math.abs(b-a)/dt)}
+ function setSpin(a,ms,coasting=false){
   const from=spin;spin=a
   turn.getAnimations().forEach(x=>x.cancel());turn.style.transform=`rotate(${a}deg)`
-  if(ms&&!reduce.matches)turn.animate([{transform:`rotate(${from}deg)`},{transform:`rotate(${a}deg)`}],{duration:ms,easing:'cubic-bezier(.12,.72,.18,1)'})
+  if(ms&&!reduce.matches){
+   const flight=turn.animate([{transform:`rotate(${from}deg)`},{transform:`rotate(${a}deg)`}],{duration:ms,easing:'cubic-bezier(.12,.72,.18,1)'})
+   if(coasting)sound?.coast(flight,from,a,cross)
+  }
   mark()
  }
  function liveSpin(){ // where it really is, mid-flight
@@ -769,7 +1001,7 @@ function wheel(bar,pen,signal){
   const m=new DOMMatrix(getComputedStyle(turn).transform),a=Math.atan2(m.b,m.a)/rad
   return spin+mod(a-spin+180,360)-180
  }
- const near=a=>{a=mod(a,360);return Math.max(0,rays.findIndex(r=>a<r.a+r.half))}
+ const near=a=>Math.floor(mod(a,360)/HUE)
  const spot=c=>{const a=(rays[c[0]].a+spin)*rad,r=INNER+CELL*(c[1]+.5);return `translate(${r*Math.sin(a)}px,${-r*Math.cos(a)}px)`}
  const inkOf=c=>rays[c[0]][c[1]]
  function mark(){
@@ -780,17 +1012,25 @@ function wheel(bar,pen,signal){
  const apart=i=>{const d=mod(i-cell[0],rays.length);return Math.min(d,rays.length-d)}
  function bloom(){
   if(blooming())return
+  if(soundOn()){
+   sound??=wheelSound(signal)
+   sound.tick(1,.24,true)
+  }
   build();cell=cellOf(pen.brush().color)
   turn.rays.forEach((e,i)=>e.style.setProperty('--n',apart(i))) // the colour in hand leaves first
   corona.classList.add('pw-live');turn.getBoundingClientRect()
   spin=inward()-rays[cell[0]].a-26;setSpin(spin+26,760)
   corona.classList.add('pw-on');hub.setAttribute('aria-expanded','true');corona.tabIndex=0
+  if(!g)rest()
   recoil([1,.95,1.012,1],420)
  }
  function close(){
   if(!blooming())return
+  sound?.stop()
+  if(!bar.hidden&&soundOn())sound?.tick(1,.03,true)
   hot=null;turn.rays.forEach((e,i)=>e.style.setProperty('--n',rays.length/2-apart(i))) // and comes home last
   corona.classList.remove('pw-on');pick.classList.remove('pw-on');hub.setAttribute('aria-expanded','false');corona.tabIndex=-1
+  rest()
   still(corona,()=>{if(!blooming())corona.classList.remove('pw-live')})
   recoil([1,1,1.035,1],440);dress(pen.brush().color)
  }
@@ -806,42 +1046,54 @@ function wheel(bar,pen,signal){
   if(String(c)!==String(hot))aim(c)
  }
  function choose(color){pen.paint(color);close();sync()}
- // ── width and opacity ──
+ // ── width, opacity and smoothing ──
  function sample(id,dx=0){
   let {w,alpha,color}=pen.brush();const up=Y>206,i=tag.querySelector('i')
-  const out=tag.querySelector('output'),n=String(id==='width'?w:alpha);if(out.textContent!==n)out.textContent=n
+  const out=tag.querySelector('output'),n=String(id==='width'?w:id==='opacity'?alpha:strength(pen.brush()));if(out.textContent!==n)out.textContent=n
+  if(id==='smoothing'){
+   if(!i.firstChild)i.innerHTML='<svg viewBox="0 0 52 52"><polyline/></svg>'
+   if(i.dataset.value!==n){
+    const points=[[6,26]],add=smoother(points[0],0,+n,p=>points.push(p))
+    for(let k=1;k<=40;k++)add([6+k,26-8*Math.sin(k*Math.PI/20)+4*Math.sin(k*Math.PI/4)],k*4,k===40)
+    i.querySelector('polyline').setAttribute('points',points.join(' '));i.dataset.value=n
+   }
+  }else if(i.firstChild){i.replaceChildren();delete i.dataset.value}
   tag.classList.add('pw-on')
-  if(live)id==='width'?w=1+29*live.t**1.25:alpha=10+(most()-10)*live.t // the picture moves with the finger, the number in steps
+  if(live&&id!=='smoothing')id==='width'?w=1+29*live.t**1.25:alpha=10+(most()-10)*live.t // the picture moves with the finger, the number in steps
   tag.style.transform=`translate(${clamp(X+clamp(dx*.35,-46,46),82,Math.max(82,g.wide-82))}px,${up?Y-170:Y+170}px)`;tag.style.setProperty('--from',up?'44px':'-44px')
   i.style.setProperty('--c',color);i.style.setProperty('--k',clamp(w*g.zoom/52,.02,1));i.style.setProperty('--o',alpha/100)
  }
- const dialOf=id=>id==='width'?turnOf(pen.brush().w):clamp((pen.brush().alpha-10)/(most()-10),0,1)
+ const dialOf=id=>id==='smoothing'?strength(pen.brush())/100:id==='width'?turnOf(pen.brush().w):clamp((pen.brush().alpha-10)/(most()-10),0,1)
  function setDial(id,t){
   t=clamp(t,0,1);live={id,t}
   const {w,alpha}=pen.brush(),W=1+29*t**1.25,A=10+(most()-10)*t
   // A value holds on a little past its half, so a finger that shakes as it lifts does not lose it.
-  if(id==='width'?Math.abs(W-w)>.75:Math.abs(A-alpha)>3.75){pen.size(id==='width'?{w:Math.round(W)}:{alpha:Math.round(A/5)*5});dials()}
+  if(id==='smoothing'){
+   if(Math.abs(100*t-strength(pen.brush()))>.75){pen.size({smoothing:Math.round(100*t)});dials()}
+   else seat(id,t)
+  }else if(id==='width'?Math.abs(W-w)>.75:Math.abs(A-alpha)>3.75){pen.size(id==='width'?{w:Math.round(W)}:{alpha:Math.round(A/5)*5});dials()}
   else seat(id,t)
  }
  // On the arc the bead stays under the finger, so further out is finer. From the number, or
  // straight across the arc, the finger slides: right and up are more, and turning never stalls.
  function hold(id,e,number){
-  const k=id==='width'?-1:1,a=angle(e),place=k*(142-104*dialOf(id)),off=mod(place-a+180,360)-180
-  g.id=id;g.k=k;g.a=a;g.v=dialOf(id);g.slide=number;g.run=[0,0];g.px=e.clientX;g.py=e.clientY;g.far=0;g.wide=bar.clientWidth;g.zoom=pen.scale()
+  const start=dialStart(id),a=mod(angle(e)-start+130,360)-130,off=100*dialOf(id)-a
+  g.id=id;g.base=start;g.a=g.tap=a;g.v=dialOf(id);g.slide=number;g.run=[0,0];g.px=e.clientX;g.py=e.clientY;g.far=0;g.wide=bar.clientWidth;g.zoom=pen.scale()
   g.off=!number&&Math.abs(off)*rad*57<16?off:0;g.was=key(id).textContent // take the bead where it is, or call it to the finger
-  $('[data-moon='+id+']').classList.add('pw-held')
-  if(!number&&!g.off)setDial(id,(142-k*a)/104);sample(id)
+  for(const n of parts(id))n.classList.add('pw-held')
+  if(!number&&!g.off)setDial(id,a/100);sample(id)
  }
  function pull(e){
   const dx=e.clientX-g.x,dy=e.clientY-g.y,[x,y]=from(e),far=Math.hypot(dx,dy),was=g.a
   g.far=Math.max(g.far,far)
+  if(g.far<4)return
   $('[data-moon='+g.id+']').classList.add('pw-drag')
-  if(Math.hypot(x,y)>24)g.a+=mod(angle(e)-g.a+180,360)-180
+  if(Math.hypot(x,y)>24)g.a+=mod(angle(e)-g.base-g.a+180,360)-180
   if(!g.slide&&!g.set&&far>8){
    const u=g.a0*rad,out=dx*Math.sin(u)-dy*Math.cos(u);g.set=true
    if(Math.abs(out)>.9*far){g.slide=true;g.v=live?.t??g.v;g.px=e.clientX;g.py=e.clientY}
   }
-  if(!g.slide){if(g.a!==was)setDial(g.id,(142-g.k*(g.a+g.off))/104);sample(g.id,dx);return}
+  if(!g.slide){if(g.a!==was)setDial(g.id,(g.a+g.off)/100);sample(g.id,dx);return}
   const mx=e.clientX-g.px,my=g.py-e.clientY
   if(!g.set){if(far<3)return;g.set=true}
   g.run=[g.run[0]*.8+mx,g.run[1]*.8+my];g.px=e.clientX;g.py=e.clientY
@@ -850,7 +1102,7 @@ function wheel(bar,pen,signal){
  }
  let rolled=0
  function nudge(id,step){
-  const b=pen.brush();pen.size(id==='width'?{w:clamp(b.w+step,1,30)}:{alpha:clamp(b.alpha+5*step,10,most())});pen.keep();dials()
+  const b=pen.brush();pen.size(id==='smoothing'?{smoothing:clamp(strength(b)+step,0,100)}:id==='width'?{w:clamp(b.w+step,1,30)}:{alpha:clamp(b.alpha+5*step,10,most())});pen.keep();dials()
  }
  // ── one gesture at a time ──
  let origin=null,tapped=-1e4,quiet=null
@@ -859,7 +1111,7 @@ function wheel(bar,pen,signal){
   quiet=e&&[e.clientX,e.clientY]
   for(const b of el.querySelectorAll('button'))b.toggleAttribute('data-tip-off',!!e)
  }
- const from=e=>[e.clientX-origin.left-X,e.clientY-origin.top-Y]
+ const from=e=>[(e.clientX-origin.left-X)/scale,(e.clientY-origin.top-Y)/scale]
  const angle=e=>{const [x,y]=from(e);return Math.atan2(x,-y)/rad}
  const idOf=n=>n.dataset.dial||n.closest('button')?.dataset.ink||(n.closest('.pw-wedge')?pen.held():blooming()&&n.classList.contains('pw-hit')?'hit':'')
  el.addEventListener('pointerdown',e=>{
@@ -869,16 +1121,17 @@ function wheel(bar,pen,signal){
   origin=bar.getBoundingClientRect()
   // Chrome on a phone hands a touch to a button near it. For the dials the point itself decides.
   const under=document.elementFromPoint(e.clientX,e.clientY)||e.target,near=idOf(e.target)
-  const id=under.dataset.dial||(/^(width|opacity)$/.test(near)?idOf(under):near)
+  const id=under.dataset.dial||(isDial(near)?idOf(under):near)
   if(id==='bead'||el.classList.contains('pw-glide')){
    const m=new DOMMatrix(getComputedStyle(el).transform);el.classList.remove('pw-glide');put(m.e,m.f)
   }
   g={id,p:e.pointerId,touch:e.pointerType==='touch',x:e.clientX,y:e.clientY,X,Y,t:e.timeStamp,t0:e.timeStamp,vx:0,vy:0,lx:e.clientX,ly:e.clientY,moved:false,able:!e.target.closest('button')?.disabled}
   try{el.setPointerCapture(e.pointerId)}catch{}
   if(id==='color'){g.was=blooming();bloom()}
-  else if(id==='hit'){setSpin(liveSpin());g.spin=spin;g.ang=angle(e);hover(e)}
-  else if(!/^recent/.test(id))close()
-  g.a0=angle(e);g.r0=Math.hypot(...from(e));if(id==='width'||id==='opacity')hold(id,e,!under.dataset.dial)
+  else if(id==='hit'){sound?.stop();setSpin(liveSpin());g.spin=spin;g.ang=angle(e);hover(e)}
+  // Keep the fitted centre and scale under the finger until the dial is released.
+  else if(!isDial(id)&&!/^recent/.test(id))close()
+  g.a0=angle(e);g.r0=Math.hypot(...from(e));if(isDial(id))hold(id,e,!under.dataset.dial)
  })
  el.addEventListener('pointermove',e=>{
   if(!g){
@@ -889,14 +1142,14 @@ function wheel(bar,pen,signal){
    return
   }
   if(e.pointerId!==g.p)return
-  if(g.id==='width'||g.id==='opacity'){g.moved=true;pull(e);return}
+  if(isDial(g.id)){g.moved=true;pull(e);return}
   const dx=e.clientX-g.x,dy=e.clientY-g.y,dt=Math.max(1,e.timeStamp-g.t)
   if(!g.moved){
    if(Math.hypot(dx,dy)<6)return
    g.moved=true
-   if(isOpen&&g.r0>44&&g.r0<72&&Math.abs(Math.abs(g.a0)-90)<67&&pen.held()!=='Erase'&&!/^(color|hit|recent)/.test(g.id)){
+   if(isOpen&&g.r0>44&&g.r0<72&&pen.held()!=='Erase'&&!/^(color|hit|recent)/.test(g.id)){
     // A finger that missed the arc by a hair, on the empty rim of the tools. A tap there is the tool's.
-    hold(g.a0<0?'width':'opacity',e,false);g.far=9;return
+    hold(Math.abs(g.a0)>120?'smoothing':g.a0<0?'width':'opacity',e,false);g.far=9;return
    }
    if(g.id==='hit'){ // along the ring turns it; across it, or after a short hold, picks
     const a=g.ang*rad
@@ -907,6 +1160,7 @@ function wheel(bar,pen,signal){
   if(g.id==='color'||g.id==='hit'&&!g.turn){hover(e);return}
   if(g.id==='hit'){
    const a=angle(e),d=mod(a-g.ang+180,360)-180
+   cross(g.spin,g.spin+d,dt)
    g.ang=a;g.spin+=d;g.vx=g.vx*.6+d/dt*.4;g.t=e.timeStamp;spin=g.spin;turn.style.transform=`rotate(${spin}deg)`;return
   }
   g.vx=g.vx*.6+(e.clientX-g.lx)/dt*.4;g.vy=g.vy*.6+(e.clientY-g.ly)/dt*.4;g.lx=e.clientX;g.ly=e.clientY;g.t=e.timeStamp
@@ -917,20 +1171,22 @@ function wheel(bar,pen,signal){
   const cancelled=e.type!=='pointerup',k=g,{id,moved}=g
   if(!cancelled&&moved&&(id==='color'||id==='hit'&&!k.turn))hover(e) // the colour where the finger left
   g=null;tapped=e.timeStamp;el.classList.remove('pw-carried');hush(e)
-  if(id==='width'||id==='opacity'){
+  if(isDial(id)){
    // A tap beside the bead calls it there. A finger is never quite still, so a short press that hardly moved
    // is a tap. So is a long one that changed nothing, unless it held the bead itself.
-   if(!cancelled&&k.off&&k.far<4&&(e.timeStamp-k.t0<250||Math.abs(k.off)*rad*57>9.5&&key(id).textContent===k.was))setDial(id,(142-k.k*k.a0)/104)
-   live=null;$('[data-moon='+id+']').classList.remove('pw-held','pw-drag');tag.classList.remove('pw-on');pen.keep();dials();sync();return
+   if(!cancelled&&k.off&&k.far<4&&(e.timeStamp-k.t0<250||Math.abs(k.off)*rad*57>9.5&&key(id).textContent===k.was))setDial(id,k.tap/100)
+   live=null;for(const n of parts(id))n.classList.remove('pw-held','pw-drag')
+   tag.classList.remove('pw-on');pen.keep();close();dials();sync();return
   }
   if(id==='color'||id==='hit'){
    if(k.turn){ // coasts, and a ray always lands square
     now.classList.remove('pw-away')
     const v=e.timeStamp-k.t>70?0:clamp(k.vx,-3.2,3.2),way=inward();let to=k.spin+v*300
-    to+=mod(way-to-rays[near(way-to)].a+180,360)-180;setSpin(to,Math.abs(v)>.05?420+Math.abs(v)*420:160);return
+    to+=mod(way-to-rays[near(way-to)].a+180,360)-180;setSpin(to,Math.abs(v)>.05?420+Math.abs(v)*420:160,!cancelled);return
    }
    if(!cancelled&&hot){choose(inkOf(hot));return}
    aim(null);if(!cancelled&&!moved&&(id==='hit'||k.was))close()
+   else if(id==='color')rest()
    return
   }
   if(moved){
@@ -960,12 +1216,12 @@ function wheel(bar,pen,signal){
  el.addEventListener('wheel',e=>{
   e.preventDefault();e.stopPropagation()
   const d=clamp(e.deltaY||e.deltaX,-60,60),id=idOf(e.target)
-  if(blooming()&&!g)setSpin(liveSpin()+d*.35)
-  else if(id==='width'||id==='opacity'){rolled-=d;if(Math.abs(rolled)>=24){nudge(id,Math.sign(rolled));rolled=0}}
+  if(blooming()&&!g){const a=liveSpin();cross(a,a+d*.35,16);setSpin(a+d*.35)}
+  else if(isDial(id)){rolled-=d;if(Math.abs(rolled)>=24){nudge(id,Math.sign(rolled));rolled=0}}
  },{passive:false})
  el.addEventListener('keydown',e=>{
   const id=e.target.dataset.ink,step={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key]
-  if(step&&(id==='width'||id==='opacity')){
+  if(step&&isDial(id)){
    e.preventDefault();e.stopPropagation()
    nudge(id,step)
   }
@@ -973,7 +1229,7 @@ function wheel(bar,pen,signal){
   if(step){
    e.preventDefault();e.stopPropagation()
    const c=[...(hot||cell)];if(/Up|Down/.test(e.key))c[1]+=step;else c[0]=mod(c[0]+step,rays.length)
-   c[1]=clamp(c[1],0,rays[c[0]].length-1);aim(c);corona.setAttribute('aria-valuetext',inkOf(c))
+   c[1]=clamp(c[1],0,rays[c[0]].length-1);aim(c);corona.setAttribute('aria-valuenow',c[0]);corona.setAttribute('aria-valuetext',inkOf(c))
   }
   if((e.key==='Enter'||e.key===' ')&&hot){e.preventDefault();e.stopPropagation();choose(inkOf(hot));hub.focus()}
  })
@@ -1206,6 +1462,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
 
  function canvas(p,tint,marker=tint){
   const node=document.createElement('canvas'),ctx=node.getContext('2d',{willReadFrequently:!!marker})
+  if(marker)frequent.add(ctx)
   const scale=Math.min(2,2000/p.height)
   node.width=Math.max(1,Math.round(W*scale));node.height=Math.max(1,Math.round(p.height*scale))
   ctx.scale(node.width/W,node.height/p.height)
@@ -1328,6 +1585,8 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    if(g){g.canvas.style.opacity=brush.alpha/100;if(!tinted(pen))layer.append(g.canvas)}
    writer={id:e.pointerId,p,g,pen,factor,point,line:[point(e)],touch:e.pointerType==='touch',
     stylus:e.pointerType==='pen',colour:g&&paint(g,pen,itemsOf(page))}
+   const current=writer
+   if(g&&strength(pen))current.filter=smoother(current.line[0],e.timeStamp,strength(pen),p=>appendPoint(current,p))
   }
   layer.onpointermove=e=>{
    e.stopPropagation()
@@ -1347,11 +1606,16 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
     }
    }
    if(writer?.id!==e.pointerId)return
-   const {line,g,point}=writer,start=line.length-1,events=e.getCoalescedEvents?.()
-   for(const ev of events?.length?events:[e])line.push(point(ev))
+   const {line,g,point}=writer,events=e.getCoalescedEvents?.()
+   writer.start=line.length-1
+   for(const ev of events?.length?events:[e]){
+    const next=point(ev)
+    if(writer.filter)writer.filter(next,ev.timeStamp)
+    else appendPoint(writer,next)
+   }
    // The live sheet already multiplies with the paper. Its segments must not
    // multiply with each other, even when the pointer doubles back.
-   if(g)stroke(g,line.slice(start),{...writer.pen,alpha:100,dark:true},writer.colour)
+   if(g&&line.length>writer.start+1)stroke(g,line.slice(writer.start),{...writer.pen,alpha:100,dark:true},writer.colour)
   }
   layer.onpointerup=layer.onpointercancel=layer.onlostpointercapture=e=>{
    fingers.delete(e.pointerId)
@@ -1361,7 +1625,8 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    if(writer.stylus)quietUntil=e.timeStamp+320
    cancel()
    if(e.type==='pointerup'){
-    line.push(point(e))
+    if(completed.filter)completed.filter(point(e),e.timeStamp,true)
+    else appendPoint(completed,point(e))
     p.finishing=completed
     try{finish(p,line,factor,pen)}finally{p.finishing=null}
    }

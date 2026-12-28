@@ -55,6 +55,8 @@ def test_only_the_switch_changes_shared_demo():
                 time.sleep(.03)
             raise AssertionError((expression,js('document.documentElement.outerHTML')))
         url=f'http://127.0.0.1:{server.server_port}/fixture'
+        # An earlier test may have used this port, and its saved settings with it.
+        client.call('Storage.clearDataForOrigin',origin=f'http://127.0.0.1:{server.server_port}',storageTypes='local_storage')
         client.call('Page.navigate',url=url+'?demo=0')
         wait("window.OrreryDemo?.on===false")
         js("localStorage.setItem('orrery.demo-mode.v1','1')")

@@ -2811,6 +2811,12 @@
           </select>
         </label>
       </div>
+      <div class="settings-row">
+        <label class="settings-toggle-row" for="penWheelSound">
+          <span class="settings-row-name">Pen wheel sound</span>
+          <span class="settings-switch"><input id="penWheelSound" type="checkbox"></span>
+        </label>
+      </div>
       <div class="settings-row" id="pdfEditChatSideRow" hidden>
         <label class="settings-toggle-row" for="pdfEditChatSide">
           <span class="settings-toggle-copy">
@@ -21423,6 +21429,10 @@ const conversationView=(()=>{
   const defaultViewKey='oc-term-default-view',defaultViewSetting=document.getElementById('agentDefaultView');
   const pdfEditChatSideKey='oc-term-pdf-edit-chat-side',pdfEditChatSideSetting=document.getElementById('pdfEditChatSide');
   const afterSendingKey='oc-term-after-sending',afterSendingSetting=document.getElementById('readerAfterSending');
+  const wheelSound=document.getElementById('penWheelSound');
+  try{wheelSound.checked=localStorage.getItem('orrery.pen.sound')==='1';}catch{}
+  wheelSound.onchange=()=>{try{localStorage.setItem('orrery.pen.sound',wheelSound.checked?'1':'0');}catch{wheelSound.checked=false;}};
+  window.addEventListener('storage',e=>{if(e.key==='orrery.pen.sound')wheelSound.checked=e.newValue==='1';});
   let instance=null,loading=null;
   // On by default: a browser that never chose keeps the panel; an explicit
   // "0" (also synced through prefs) stays off.

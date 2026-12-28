@@ -98,7 +98,7 @@ def test_ink_delivery(cockpit, kind):
       const wheel=new DOMMatrix(getComputedStyle(document.querySelector('.ink-wheel')).transform)
       const spin=new DOMMatrix(getComputedStyle(turn).transform),preview=document.querySelector('.conversation-preview').getBoundingClientRect()
       for(const ray of turn.querySelectorAll('.pw-ray')){
-        const a=parseFloat(ray.style.getPropertyValue('--a'))*Math.PI/180+Math.atan2(spin.b,spin.a),r=131+22*2.5
+        const a=parseFloat(ray.style.getPropertyValue('--a'))*Math.PI/180+Math.atan2(spin.b,spin.a),r=wheel.a*(131+198/7*2.5)
         const x=bar.left+wheel.e+r*Math.sin(a),y=bar.top+wheel.f-r*Math.cos(a)
         const [R,G,B]=[...ray.style.background.matchAll(/rgb\\((\\d+), (\\d+), (\\d+)\\)/g)][4].slice(1).map(Number)
         if(B>150&&B>R+90&&B>G+40&&x>preview.left+20&&x<preview.right-20&&y>preview.top+20&&y<preview.bottom-20)return [x,y,R,G,B]
@@ -178,6 +178,32 @@ def test_ink_undo(pdf_edit, erase):
     assert js("pinDeck.reader.document.quotes[0].attachments[0].name") == 'proof.txt'
     js.press('.conversation-ink-layer button')
     assert js("document.activeElement.value") == ('First' if erase else 'Revised')
+
+
+def test_long_translucent_strokes_apply_alpha_only_once(cockpit):
+    js, *_ = cockpit
+    js(Path(__file__).parents[1].joinpath('conversation_ink.js').read_text())
+    result = js("""(async()=>{
+      const proto=CanvasRenderingContext2D.prototype,stroke=proto.stroke,alphas=[]
+      proto.stroke=function(){
+        if(this.canvas.width===192)stroke.call(this) // reproduce a double-painted join on the probe
+        else alphas.push(this.globalAlpha)
+        return stroke.call(this)
+      }
+      const paper=document.createElement('canvas');paper.width=760;paper.height=240
+      const circle=Array.from({length:401},(_,i)=>[230+90*Math.cos(i*Math.PI/200),120+90*Math.sin(i*Math.PI/200)])
+      const items=[0,1,2].map(type=>({line:circle,pen:{type,color:'#2468ac',w:12,alpha:45}}))
+      // Short marker strokes can also be batched into one long path.
+      const batch=Array.from({length:10},()=>({...items[1],line:circle.slice(0,40)}))
+      try{
+        for(const mini of [false,true]){
+          await OrreryInk.compose({items},paper,mini)
+          await OrreryInk.compose({items:batch},paper,mini)
+        }
+      }finally{proto.stroke=stroke}
+      return alphas
+    })()""")
+    assert result and all(a == 1 for a in result)
 
 
 def test_chisel_one_coat(pdf_edit):
@@ -378,13 +404,24 @@ def test_wheel_keyboard(pdf_edit):
     js("document.querySelector('[data-ink=width]').focus()")
     key('ArrowUp', 38)
     assert js(PEN + '.brush.w') == 5
+    js("document.querySelector('[data-ink=smoothing]').focus()")
+    key('ArrowUp', 38)
+    assert js(PEN + '.brush.smoothing') == 41
+    recent = "getComputedStyle(document.querySelector('[data-ink=recent0]')).visibility"
+    assert js(recent) == 'visible'
     js("document.querySelector('[data-ink=color]').focus()")
     key('Enter', 13)
-    assert 'pw-corona' in js(focus)
+    assert 'pw-corona' in js(focus) and js(recent) == 'hidden'
+    assert js("[document.activeElement.ariaLabel,document.activeElement.ariaValueMin,document.activeElement.ariaValueMax]") == ['Color','0','23']
     before = js(PEN + '.brush.color')
+    ray = js("Number(document.activeElement.ariaValueNow)")
     key('ArrowRight', 39)
+    assert js("Number(document.activeElement.ariaValueNow)") == (ray+1)%24
+    key('ArrowDown', 40)
+    picked = js("document.activeElement.ariaValueText")
     key('Enter', 13)
-    assert js(PEN + '.brush.color') != before and js(focus) == 'color'
+    assert js(PEN + '.brush.color') == picked != before and js(focus) == 'color'
+    assert js(recent) == 'visible'
     assert js("document.querySelector('[data-ink=recent0]').title") == 'Recent color ' + before
     key('Escape', 27)
     assert not js(OPEN) and js(focus) == 'bead'
@@ -396,19 +433,85 @@ def test_pen_memory(cockpit):
     js("(async()=>{if(!window.OrreryInk)await new Promise((done,fail)=>{const s=document.createElement('script');"
        "s.src='conversation_ink.js';s.onload=done;s.onerror=fail;document.head.append(s)})})()")
     state = js("""(()=>{
-      const pens=[{type:0,color:'#123456',w:9,alpha:80},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
+      const pens=[{type:0,color:'#e25276',w:9,alpha:80},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
       const mount=saved=>{
         localStorage.setItem('orrery.pen.v1',saved)
         const host=document.createElement('div');host.style.cssText='position:fixed;inset:0';document.body.append(host)
         const life=new AbortController(),api=OrreryInk.mount({host,scroller:host,signal:life.signal,draft:{find(){}},ready:()=>true})
         api.show(true);host.querySelector('[data-ink=bead]').click()
+        host.querySelector('[data-ink=color]').click()
         const q=s=>host.querySelector(s),r=[q('[aria-pressed=true]').dataset.ink,q('[data-ink=width]').innerText,q('[data-ink=opacity]').innerText,
           q('[data-ink=color]').dataset.c]
         life.abort();host.remove();return r
       }
       return [mount(JSON.stringify({brush:pens[0],pens,recent:[pens[1]]})),mount('{"brush":{"type":7},"pens":[1,2,3],"recent":4}'),mount('broken')]
     })()""")
-    assert state == [['Pen', '9', '80', '#123456'], ['Pen', '4', '100', '#d42d43'], ['Pen', '4', '100', '#d42d43']]
+    assert state == [['Pen', '9', '80', '#e25276'], ['Pen', '4', '100', '#d42d43'], ['Pen', '4', '100', '#d42d43']]
+
+
+@pytest.mark.parametrize("width,height", [(390, 844), (1440, 900)])
+def test_dial_uses_the_open_palette_centre(cockpit, width, height):
+    js, _, client, *_ = cockpit
+    client.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=False)
+    client.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion', value='reduce')])
+    js(Path(__file__).parents[1].joinpath('conversation_ink.js').read_text())
+    js("""(()=>{
+        const host=document.createElement('div')
+        host.style.cssText='position:fixed;inset:0;z-index:99999';document.body.append(host)
+        const api=OrreryInk.mount({host,scroller:host,signal:new AbortController().signal,ready:()=>true})
+        api.show(true);host.querySelector('[data-ink=bead]').click()
+    })()""")
+    for dial, value, angle in [('width', 13, -60), ('opacity', 55, 60), ('smoothing', 50, 180)]:
+        js("document.querySelector('[data-ink=color]').click()")
+        x, y = js(f"""(()=>{{
+            const m=document.querySelector('.pw-bands').getScreenCTM()
+            const p=new DOMPoint(0,-62).matrixTransform(new DOMMatrix().rotate({angle})).matrixTransform(m)
+            return [p.x,p.y]
+        }})()""")
+        for phase, buttons in [('mousePressed', 1), ('mouseReleased', 0)]:
+            client.call('Input.dispatchMouseEvent', type=phase, x=x, y=y, button='left', buttons=buttons, clickCount=1)
+        assert js(f"Number(document.querySelector('[data-ink={dial}]').ariaValueNow)") == value
+
+
+def test_wide_palette_at_phone_edge(cockpit):
+    js, wait, client, *_ = cockpit
+    client.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion', value='reduce')])
+    js(Path(__file__).parents[1].joinpath('conversation_ink.js').read_text())
+    # Both saved colours were present before the palette was narrowed to 140.
+    js("""(()=>{
+      const pens=[{type:0,color:'#e25276',w:4,alpha:100},{type:1,color:'#ffc312',w:22,alpha:45},{type:2,color:'#8944c6',w:14,alpha:90}]
+      localStorage.setItem('orrery.pen.v1',JSON.stringify({brush:pens[0],pens,recent:[{...pens[0],color:'#fa9ea8'}]}))
+      localStorage.setItem('orrery.pen.place','[1,1]')
+      window.reopen=(pickRecent=false)=>{
+        const host=document.createElement('div'),life=new AbortController()
+        host.style.cssText='position:fixed;left:0;top:0;width:390px;height:844px'
+        document.body.append(host)
+        const api=OrreryInk.mount({host,scroller:host,signal:life.signal,ready:()=>true})
+        const q=s=>host.querySelector(s),hub=()=>q('[data-ink=color]')
+        api.show(true);q('[data-ink=bead]').click()
+        const x=hub().getBoundingClientRect().x
+        if(pickRecent)q('[data-ink=recent0]').click()
+        hub().click()
+        const box=q('.pw-hit').getBoundingClientRect()
+        const result=[hub().dataset.c,q('[data-ink=recent0]').title,q('.pw-corona').ariaValueNow,
+          box.left>0&&box.right<390&&box.top>0&&box.bottom<844]
+        hub().click()
+        result.push(hub().getBoundingClientRect().x===x)
+        life.abort();host.remove();return result
+      }
+    })()""")
+    for _ in range(2):
+        assert js("reopen()") == ['#e25276', 'Recent color #fa9ea8', '23', True, True]
+        assert js(PEN + '.brush.color') == '#e25276'
+    js("""(()=>{
+      const pref=JSON.parse(localStorage.getItem('orrery.pen.v1'))
+      pref.brush.color=pref.pens[0].color='#1d8947'
+      pref.recent[0].color='#cc5caf'
+      localStorage.setItem('orrery.pen.v1',JSON.stringify(pref))
+    })()""")
+    assert js('reopen()')[:3] == ['#1d8947', 'Recent color #cc5caf', '8']
+    for pick in ('true', 'false'):
+        assert js(f'reopen({pick})')[:3] == ['#cc5caf', 'Recent color #1d8947', '22']
 
 
 def test_highlighter_on_dark(cockpit):
@@ -442,6 +545,7 @@ def touch_page(cockpit):
         zoom(){counts.zoom++},ready:()=>true,draft:{find:()=>({ink:{items}}),write:(p,v)=>{items=v;return true}}})
       api.bind(page,1,360);api.show(true);api.mode(true)
       const layer=page.querySelector('.conversation-ink-layer'),wheel=host.querySelector('.ink-wheel')
+      window.inkItems=()=>items
       layer.setPointerCapture=()=>{} // synthetic pointers have no native capture
       window.emit=(id,type,x,width=10,onWheel=false)=>{
         const el=onWheel?wheel.querySelector(onWheel==='Undo'?'[data-ink=Undo]':'[data-ink=bead]'):layer
@@ -452,6 +556,73 @@ def touch_page(cockpit):
     })()""")
     wait("!!document.querySelector('.conversation-ink-layer.drawing')?.offsetWidth")
     return js
+
+
+def test_smoothing_only_filters_new_samples(cockpit):
+    js = touch_page(cockpit)
+    lines = js("""(()=>{
+      const dial=document.querySelector('[data-ink=smoothing]'), layer=document.querySelector('.conversation-ink-layer')
+      const move=(x,y)=>layer.dispatchEvent(new PointerEvent('pointermove',
+        {pointerType:'pen',pointerId:9,buttons:1,bubbles:true,clientX:x,clientY:y}))
+      for(const key of ['ArrowDown','ArrowUp']){
+        for(let i=0;i<100;i++)dial.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))
+        emit(9,'down',100)
+        for(let i=1;i<=40;i++)move(100+2*i,140+(i%2?1:-1))
+        move(250,140);move(250,220);move(320,220)
+        emit(9,'up',320)
+      }
+      return inkItems().map(item=>item.line)
+    })()""")
+    raw, smooth = lines
+    assert raw[1:41] == [[100+2*i, 140+(1 if i%2 else -1)] for i in range(1,41)]
+    assert max(abs(y-140) for x,y in smooth[1:41]) < .6
+    for line in lines:
+        assert line[41:44] == [[250,140], [250,220], [320,220]]
+        assert line[-1] == [320,140]
+
+
+def test_smoothing_tracks_time_and_reaches_release(cockpit):
+    js = touch_page(cockpit)
+    values = js("""(()=>{
+      const dial=document.querySelector('[data-ink=smoothing]'),layer=document.querySelector('.conversation-ink-layer')
+      for(let i=0;i<100;i++)dial.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))
+      return [60,120,240].map(hz=>{
+        for(let k=0;k<=hz+1;k++){
+          const t=Math.min(k/hz,1),type=k===0?'down':k>hz?'up':'move'
+          const event=new PointerEvent('pointer'+type,{pointerType:'pen',pointerId:9,buttons:1,bubbles:true,
+            clientX:30+650*t,clientY:140+2.5*Math.sin(24*Math.PI*t)})
+          Object.defineProperty(event,'timeStamp',{value:t*1000})
+          layer.dispatchEvent(event)
+        }
+        const line=inkItems().at(-1).line,inside=line.filter(([x])=>x>110&&x<600)
+        return [line.at(-1),Math.sqrt(inside.reduce((sum,[x,y])=>sum+(y-140)**2,0)/inside.length)]
+      })
+    })()""")
+    for end, rms in values:
+        assert end == pytest.approx([680, 140])
+        assert rms < .5
+    assert max(v for _, v in values) - min(v for _, v in values) < .1
+
+
+def test_sparse_circle_is_one_rounded_erasable_stroke(cockpit):
+    js = touch_page(cockpit)
+    js("""(()=>{
+      const layer=document.querySelector('.conversation-ink-layer')
+      for(let i=0;i<=12;i++){
+        const a=i*Math.PI/6
+        layer.dispatchEvent(new PointerEvent(i?'pointermove':'pointerdown',{pointerType:'pen',pointerId:9,
+          buttons:1,bubbles:true,clientX:300+85*Math.cos(a),clientY:140+85*Math.sin(a)}))
+      }
+      emit(9,'up',385)
+    })()""")
+    line, = js("inkItems().map(item=>item.line)")
+    # Original samples are on the circle. Straight chords miss by almost 3 px.
+    for (x, y), (u, v) in zip(line, line[1:]):
+        assert abs(math.hypot((x+u)/2-300, (y+v)/2-140)-85) < .5
+    js("""document.querySelector('[data-ink=bead]').click()
+        document.querySelector('[data-ink=Erase]').click()
+        emit(9,'down',215);emit(9,'up',215)""")
+    assert js("inkItems().length") == 0
 
 
 def test_palm_alone_does_not_pan_before_the_pen_lands(cockpit):
@@ -706,9 +877,9 @@ class Dials:
             self.press(f'[data-ink={tool}]')
         self.top = 60 if tool == 'Marker' else 100
         self.home, self.clock = self.middle(), 0
-        self.js("""window.dialLog=[];document.addEventListener('pointermove',()=>dialLog.push(['width','opacity'].map(id=>{
+        self.js("""window.dialLog=[];document.addEventListener('pointermove',()=>dialLog.push(['width','opacity','smoothing'].map(id=>{
           const m=new DOMMatrix(getComputedStyle(document.querySelector('[data-moon='+id+']')).transform);
-          return Math.atan2(m.b,m.a)*180/Math.PI})));0""")
+          return (Math.atan2(m.b,m.a)*180/Math.PI-({width:-60,opacity:60,smoothing:180})[id]+540)%360-180})));0""")
 
     def press(self, selector):
         self.js.press(selector)
@@ -725,7 +896,7 @@ class Dials:
 
     def put(self, dial, v):
         self.js(f"""(()=>{{const b=document.querySelector('[data-ink={dial}]'),now=()=>+b.getAttribute('aria-valuenow');
-          for(let k=0;k<40&&now()!=={v};k++)b.dispatchEvent(new KeyboardEvent('keydown',{{key:now()<{v}?'ArrowUp':'ArrowDown',bubbles:true}}))}})()""")
+          for(let k=0;k<105&&now()!=={v};k++)b.dispatchEvent(new KeyboardEvent('keydown',{{key:now()<{v}?'ArrowUp':'ArrowDown',bubbles:true}}))}})()""")
         assert self.value(dial) == v
 
     def at(self, angle, r=57):
@@ -745,17 +916,17 @@ class Dials:
 
 
 @pytest.mark.parametrize('tool', ['Pen', 'Marker'])
-@pytest.mark.parametrize('dial', ['width', 'opacity'])
+@pytest.mark.parametrize('dial', ['width', 'opacity', 'smoothing'])
 def test_dials_follow_the_finger(pdf_edit, tool, dial):
     """A dial starts from the bead, the arc or the number, and never stalls."""
     d = Dials(pdf_edit, tool)
-    low, high, side = (1, 30, -1) if dial == 'width' else (10, d.top, 1)
+    low, high, mid, col = {'width': (1,30,-60,0), 'opacity': (10,d.top,60,1), 'smoothing': (0,100,180,2)}[dial]
     # From either end the bead stays under the finger, a little at a time.
-    for v, a, step in ((low, 142, -3), (high, 38, 3)):
+    for v, a, step in ((low, -50, 3), (high, 50, -3)):
         d.put(dial, v)
-        log = [row[0 if dial == 'width' else 1] for row in d.touch(*[d.at(side * (a + step * k)) for k in range(21)])]
+        log = [row[col] for row in d.touch(*[d.at(mid + a + step * k) for k in range(21)])]
         assert len(log) > 10
-        assert abs(log[-1] - side * (a + step * 20)) < 2, (v, log[-1])
+        assert abs(log[-1] - (a + step * 20)) < 2, (v, log[-1])
         assert max(abs(p - q) for p, q in zip(log, log[1:])) < 8, v
     # From the number, no direction is dead.
     start, least = (8, 3) if dial == 'width' else (35, 5)
@@ -766,9 +937,9 @@ def test_dials_follow_the_finger(pdf_edit, tool, dial):
         d.touch(*[(x + 8 * k * dx, y + 8 * k * dy) for k in range(6)])
         assert abs(d.value(dial) - start) >= least, turn
     # A tap on the arc goes there, also next to a tool.
-    for a, share in ((120, .21), (90, .5), (60, .79)):
-        d.touch(d.at(side * a),radius=22)
-        expected = 1 + 29 * share ** 1.25 if dial == 'width' else 10 + (d.top - 10) * share
+    for a, share in ((-29, .21), (0, .5), (29, .79)):
+        d.touch(d.at(mid + a),radius=22)
+        expected = 1 + 29 * share ** 1.25 if dial == 'width' else low + (high - low) * share
         assert abs(d.value(dial) - expected) <= (1 if dial == 'width' else 5), (a, d.value(dial))
     assert d.held() == tool and d.middle() == d.home and d.js(OPEN)
 
@@ -779,33 +950,34 @@ def test_dials_take_a_trembling_tap(pdf_edit):
     for off in (5, 10, 20):
         for shake in (0, 1, 2, 3):
             d.put('opacity', 55)
-            x, y = d.at(90 - off)
+            x, y = d.at(60 + off)
             d.touch((x, y), *[(x + shake, y), (x, y + shake)] if shake else [])
             assert d.value('opacity') > 55, (off, shake)
-            assert abs(d.value('opacity') - (10 + 90 * (52 + off) / 104)) <= 3.75, (off, shake, d.value('opacity'))
+            assert abs(d.value('opacity') - (10 + 90 * (50 + off) / 100)) <= 3.75, (off, shake, d.value('opacity'))
     assert d.middle() == d.home
 
 
-@pytest.mark.parametrize('dial', ['width', 'opacity'])
+@pytest.mark.parametrize('dial', ['width', 'opacity', 'smoothing'])
 def test_dials_tell_a_tap_from_a_rest(pdf_edit, dial):
     """The number and the bead keep the value under a finger that does not drag. The arc takes the finger's."""
     d = Dials(pdf_edit, 'Pen')
-    side, wrong = (-1, []) if dial == 'width' else (1, [])
+    mid, wrong = {'width': -60, 'opacity': 60, 'smoothing': 180}[dial], []
+    low = 0 if dial == 'smoothing' else 10
     for start in ((4, 15) if dial == 'width' else (55, 100)):
         d.put(dial, start)
-        share = ((start - 1) / 29) ** .8 if dial == 'width' else (start - 10) / 90
-        bead = 142 - 104 * share
+        share = ((start - 1) / 29) ** .8 if dial == 'width' else (start - low) / (100 - low)
+        bead = mid - 50 + 100 * share
         # 11 degrees beside the bead is just outside its circle.
-        aside = bead + 11
-        there = 1 + 29 * ((142 - aside) / 104) ** 1.25 if dial == 'width' else 10 + 90 * (142 - aside) / 104
-        for place, spot, expected in (('number', centre(d.js, f'[data-ink={dial}]'), start), ('bead', d.at(side * bead), start),
-                                      ('arc', d.at(side * aside), there)):
+        aside = bead - 11
+        there = 1 + 29 * (share - .11) ** 1.25 if dial == 'width' else low + (100 - low) * (share - .11)
+        for place, spot, expected in (('number', centre(d.js, f'[data-ink={dial}]'), start), ('bead', d.at(bead), start),
+                                      ('arc', d.at(aside), there)):
             for press, shakes, ms in (('tap', [0], 120), ('rest', [0], 400), ('shake', [1, 2, 3], 120), ('slow shake', [1, 2], 400)):
                 for shake in shakes:
                     d.put(dial, start)
                     x, y = spot
                     d.touch((x, y), *[(x + shake, y), (x, y + shake)] if shake else [], ms=ms)
-                    if abs(d.value(dial) - expected) > (0 if place != 'arc' else .75 if dial == 'width' else 3.75):
+                    if abs(d.value(dial) - expected) > (0 if place != 'arc' else 3.75 if dial == 'opacity' else .75):
                         wrong.append((place, press, shake, start, d.value(dial)))
     assert not wrong
     assert d.middle() == d.home
@@ -822,10 +994,10 @@ def test_dials_leave_the_tools_alone(pdf_edit):
     assert d.value('width') == 8 and d.middle() == d.home
     d.touch(d.at(-360 / 7, 64))
     assert d.held() == 'Marker' and d.js(OPEN) and d.value('width') > 8
-    d.put('width', 8)
+    d.put('width', 5)
     # A drag that missed the arc by a hair is still the dial's.
     d.touch(*[d.at(-360 / 7 - 4 * k, 70) for k in range(8)])
-    assert d.value('width') < 20 and d.value('width') != 8 and d.middle() == d.home
+    assert 5 < d.value('width') < 20 and d.middle() == d.home
     d.put('width', 8)
     # A drag that starts on a tool carries the wheel and leaves the value.
     d.touch(*[(d.at(-360 / 7, 76)[0] - 4 * k, d.at(-360 / 7, 76)[1] - 4 * k) for k in range(8)])

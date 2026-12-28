@@ -227,7 +227,7 @@ def test_the_speaker_opens_the_pages_with_one_bar_and_reads_ahead_about_a_minute
     saved = "getComputedStyle(document.querySelector('.conversation-preview-current-pdf')).display"
     assert js(saved) != 'none'
     start(js, wait, client)
-    assert js(f"{PLAY}.title==='Stop reading'&&!!{PLAY}.querySelector('svg rect')")
+    assert js(f"{PLAY}.getAttribute('aria-label')==='Stop reading'&&!!{PLAY}.querySelector('svg rect')")
     assert js(saved) == 'none'
     assert js("!document.querySelector('.conversation-pdf-edit').hidden") and not js(f"{BAR}.hidden")
     notes = "document.querySelector('.conversation-preview-add-pdf-note')"

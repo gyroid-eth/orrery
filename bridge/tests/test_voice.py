@@ -2261,9 +2261,10 @@ print(json.dumps(dict(tts="ready",snapshot=[])))
             for text in ("x" * 1800, "x" * 1798 + "\U0001f600"):
                 await ws.send_str("tts:say:Preston:" + text)
                 assert (await ws.receive_bytes())[4:8] == b"RIFF"
-            line = capsys.readouterr().err
-            assert line.startswith("[orrery voice] ") and line.endswith("\n")
-            logged = json.loads(line.removeprefix("[orrery voice] "))
+            # The stopped fake speech server may add its own broken-pipe trace.
+            lines = [line for line in capsys.readouterr().err.splitlines() if line.startswith("[orrery voice] ")]
+            assert len(lines) == 1
+            logged = json.loads(lines[0].removeprefix("[orrery voice] "))
             assert datetime.fromisoformat(logged.pop("timestamp")).tzinfo == timezone.utc
             assert logged == {"event": "barge_in_stop", "aec": True, "peak_rms": 0.0478, "latency_ms": 252}
             if stop == "invalid":

@@ -997,6 +997,7 @@
         if(!state.paused&&!own.stopped&&listening()){hold('conversation');return;}
         if(state.paused){own.watching?.abort();own.watching=null;}
         const held=state.paused||Boolean(own.stopped);
+        if(reading)reading.active=!held&&!state.ended;
         if(state.ended&&!own.ended)bar.querySelector('.reading-menu:popover-open')?.hidePopover();
         own.ended=state.ended;
         pressed(!state.ended);
@@ -1173,7 +1174,7 @@
         if(margins)margins.hidden=!!viewer;
         session.voice=controls.open();
         if(!button)session.book=voice.bookmark();
-        reading={owner:play?host:scroll,stop};
+        reading={owner:play?host:scroll,stop,active:true};
         if(!bar.isConnected)body.after(bar);
         bar.hidden=false;pressed(true);
         if(!viewer)pdfEditView?.(true);
@@ -1322,12 +1323,26 @@
         return true;
       }
       const isOpening=()=>request===openingRequest&&token===generation&&!openingRequest.signal.aborted;
+      async function firstRead(read){
+        try{return await read();}
+        catch(error){
+          if(error.code!=='reference_expired'||!ref.id||ref.path||!pin?.renew||!isOpening())throw error;
+          const id=await pin.renew(openingRequest.signal);
+          if(!id||id===ref.id||!isOpening())throw error;
+          for(const chip of host.closest('.conversation-panel').querySelectorAll('[data-ref-id]'))
+            if(chip.dataset.refId===ref.id)chip.dataset.refId=id;
+          known.delete(ref.id);ref.id=pinSource.id=id;remember(ref);
+          return read();
+        }
+      }
       try{
         if(htmlReader){
           if(ref.html_location)pinSource.html_location=ref.html_location;
           const viewer=await root.OrreryHtml.open({host,body,actions,closeButton,notice,iconButton,
             quoteFile,onDocumentReference,canAddDocumentNotes,pinSource,browser:()=>source.openHtml(ref),
-            read:(signal,edit,image)=>source.htmlDocument(ref,edit,signal,image),live:()=>token===generation,
+            read:(signal,edit,image)=>signal===openingRequest.signal&&!edit&&!image
+              ?firstRead(()=>source.htmlDocument(ref,null,signal)):source.htmlDocument(ref,edit,signal,image),
+            live:()=>token===generation,
             player:blocks=>root.OrreryPdfSpeech&&attachPlayer(null,token,body,actions,closeButton,blocks),
             stop:()=>{if(readingDocument())reading.stop();}},openingRequest.signal);
           if(!isOpening()){viewer?.stop();return;}
@@ -1343,7 +1358,7 @@
         const fetchPreview=(options={signal:openingRequest.signal})=>ref.note?source.documentNote(ref.note,options):
           ref.media?source.documentMedia(ref.media,options):
           ref.path?source.pathPreview(ref.path,{...options,click}):source.reference(ref.id,options);
-        let data=saved?.data||await fetchPreview();
+        let data=saved?.data||await firstRead(fetchPreview);
         if(!isOpening())return;
         if(click&&data.reference){
           const shown=data.reference.location&&findShownPdf(data.reference.location);
@@ -1649,5 +1664,5 @@
     return Object.freeze({render,open,close,closeAfterReply,dismiss,syncInline,setVisible,resetInline,agentState,stopReading,
       dispose(){markdownObserver.disconnect();resetInline();scroll.removeEventListener('scroll',schedule);close();},get selected(){return selected;}});
   }
-  root.OrreryConversationPreview=Object.freeze({mount});
+  root.OrreryConversationPreview=Object.freeze({mount,reading:()=>!!reading?.active});
 })(window);

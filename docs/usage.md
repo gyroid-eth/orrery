@@ -72,7 +72,7 @@ ORRERY cockpit は、左の roster、中央の terminal、右の ORRERY Mail rai
 | ファイルや画像を composer に貼る・drop すると添付になる | クリップの button（**Attach files**）と、添付後の一覧 | [ターミナルから開く・ターミナルに渡す](#ターミナルから開くターミナルに渡す) |
 | Reader の会話の文中にある PDF・Office・動画・3D のパスをクリックで preview | リンクの見た目だけ | [Reader で作業と参照ファイルを見る](read-a-file.md) |
 | 資料の鉛筆の後に出る小さな丸で、ペンの輪を開く。丸や輪はドラッグで動かせる | 小さな丸だけ。道具の名前は tooltip | [ペンで書き込む](read-a-file.md#ペンで書き込む) |
-| ペンの輪の弧・玉・数字で太さと透明度を変え、`⌘Z`（Windows・Linux は `Ctrl+Z`）で 1 回戻す | 数字と弧だけ | [ペンで書き込む](read-a-file.md#ペンで書き込む) |
+| ペンの輪の弧・玉・数字で太さ・透明度・なめらかさを変え、`⌘Z`（Windows・Linux は `Ctrl+Z`）で 1 回戻す | 数字と弧だけ | [ペンで書き込む](read-a-file.md#ペンで書き込む) |
 | 3D の表面の 2 点、穴の内側、切り口を押して測り、値にコメントを付ける | 印と数字だけ。名前は tooltip | [3D を測る](read-a-file.md#3d-を測る) |
 | 動画の下のバーをなぞるか、現在の時刻を 2 回押して時間の幅を選ぶ | tooltip のみ | [動画の時間を幅で選ぶ](read-a-file.md#動画の時間を幅で選ぶ) |
 | `LEFT` pill のクリックで window ごとの残量と reset、取れないときの理由 | pill には最小の % だけ | [Usage（残量表示）](#usage残量表示) |

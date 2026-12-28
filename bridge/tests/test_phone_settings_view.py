@@ -330,7 +330,7 @@ def bootstrap():
 def test_desktop_history_is_on_unless_this_browser_chose_off(stored, expected):
     script = ("const store=new Map(" + json.dumps([] if stored is None else [["oc-term-conversation-enabled", stored]]) + ");"
               "global.localStorage={getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v))};"
-              "global.document={getElementById:()=>null};"
+              "global.document={getElementById:id=>id==='penWheelSound'?{}:null};global.window={addEventListener(){}};"
               + bootstrap() + "console.log(JSON.stringify({on:enabled(),stored:store.get(key)}));")
     done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr

@@ -13,7 +13,7 @@ from test_conversation_review_regressions import cockpit
 from test_mesh_preview import OBJ, record
 
 
-def open_file(cockpit, tmp_path, ext, *, pin=False):
+def open_file(cockpit, tmp_path, ext, *, pin=False, move=False):
     js, wait = reader(cockpit)
     client = cockpit[2]
     client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
@@ -52,27 +52,27 @@ def open_file(cockpit, tmp_path, ext, *, pin=False):
         if(ext==='pdf')return {...base,kind:'pdf',mime:'application/pdf',media,location:ref.pdf_location};
         if(ext==='mp4')return {...base,kind:'video',mime:'video/mp4',media_ref:media};
         if(ext==='png')return {...base,...files.image};
-        return {...base,kind:'text',text:'# Map\\n\\nReadings at the pier.'};
+        return {...base,kind:'text',text:'# Map\\n\\nReadings at the pier.'+(files.extra||'')};
       };
       s.documentMedia=async()=>ext==='mp4'?{url:files.movie,mime:'video/mp4'}:
         {url:'/telemetry/conversation/markdown-media?media='+media,mime:'application/pdf'};
       s.pathRequest=async(path,body)=>{
-        if(ext==='html')return {...base,kind:'html',text:'<h1>Map</h1><p>Readings at the pier.</p>',editable:[]};
+        if(ext==='html')return {...base,kind:'html',text:'<h1 style="margin:0">Original</h1><p>Readings at the pier.</p>',editable:['Original']};
         if(body.pdf_version)return {ok:true};
-        return {...files.image,kind:'pdf-page',page:body.pdf_page,pdf_version:'c'.repeat(64),pages:1,lines:[]};
+        return {...files.image,kind:'pdf-page',page:body.pdf_page,pdf_version:'c'.repeat(64),pages:files.pages||1,lines:[]};
       };
       conversationView.open();
     })()""")
     wait("pinDeck.enabled()&&!!document.querySelector('.conversation-files .conversation-file')")
+    if move and ext == 'md':
+        js("files.extra='\\n\\nA new entry.'.repeat(100)")
     js.press('.conversation-files .conversation-file')
     wait("!!document.querySelector('.conversation-file-pin-action')")
     if pin:
         js.press('.conversation-file-pin-action')
         js.press('.file-pin-menu:popover-open button:first-child')
     js.press('.conversation-file-pin-action')
-    js.press('.file-pin-menu:popover-open [aria-label=Tab]')
-    js.press('.conversation-preview-close')
-    js.press('.file-tab button')
+    js.press('.file-pin-menu:popover-open [aria-label=Split]' if move else '.file-pin-menu:popover-open [aria-label=Tab]')
     ready = """!!document.querySelector('.file-sheet [aria-label="Add notes"],.file-sheet .conversation-preview-add-video-note')"""
     if ext == 'obj':
         unavailable = "document.querySelector('.file-sheet .conversation-preview-content')?.textContent==='WebGL 2 unavailable.'"
@@ -82,6 +82,57 @@ def open_file(cockpit, tmp_path, ext, *, pin=False):
     else:
         wait(ready)
     return js, wait, client
+
+
+def test_move_keeps_unconfirmed_html_text(cockpit, tmp_path):
+    js, wait, client = open_file(cockpit, tmp_path, 'html')
+    wait("""!!document.querySelector('.file-sheet [aria-label="Select area"]')""")
+    js('new Promise(done=>setTimeout(done,350))')  # let the HTML frame and toolbar settle
+    if js("""document.querySelector('.file-sheet [aria-label="Add notes"]').ariaPressed""") != 'true':
+        js.press('.file-sheet [aria-label="Add notes"]')
+    x, y = js("""(()=>{const r=document.querySelector('.file-sheet iframe[title="HTML preview"]').getBoundingClientRect();
+        return [r.x+24,r.y+22]})()""")
+    for kind, held in [('mousePressed', 1), ('mouseReleased', 0)]:
+        client.call('Input.dispatchMouseEvent', type=kind, x=x, y=y, clickCount=2, button='left', buttons=held)
+    wait("""!!document.querySelector('[title="Edit text"]')""")
+    js.press('[title="Edit text"]')
+    client.call('Input.insertText', text='half')
+    for target in ('Split', 'ReviewFixture'):
+        js.press('.file-sheet .conversation-file-pin-action')
+        js.press('.file-pin-menu:popover-open [aria-label=' + target + ']')
+        assert js("""document.querySelector('.file-sheet [aria-label="Replace text"]')?.value""") == 'half'
+        assert js('!!fileTabs.active&&!splitVisible')
+    js.press('[aria-label="Cancel text edit"]')
+    js.press('.file-sheet .conversation-file-pin-action')
+    js.press('.file-pin-menu:popover-open [aria-label=Split]')
+    wait("!!document.querySelector('.file-cell .conversation-file-pin-action')")
+
+
+@pytest.mark.parametrize('ext', ['md', 'pdf', 'png'])
+def test_move_file(cockpit, tmp_path, ext):
+    js, wait, client = open_file(cockpit, tmp_path, ext, move=True)
+    if ext == 'md':
+        js("document.querySelector('.file-sheet .conversation-preview-content').scrollTop=340")
+    if ext == 'pdf':
+        js("""files.pages=3;document.querySelector('.file-sheet [aria-label="PDF page"]').value=2""")
+        js.press('.file-sheet .conversation-preview-add-pdf-note')
+    if ext == 'png':
+        draw(js, wait, client, 0)
+        wait('pinDeck.reader.notes.length===1')
+    for target, sheet in [('Tab', '.screen>.file-sheet'), ('ReviewFixture', '.conversation-panel:not(.file-sheet)'),
+                          ('Tab', '.screen>.file-sheet'), ('Split', '.file-cell'), ('ReviewFixture', '.conversation-panel:not(.file-sheet)')]:
+        js.press('.conversation-file-pin-action')
+        assert js("!!document.querySelector('.file-pin-menu:popover-open')")
+        js.press('.file-pin-menu:popover-open [aria-label=' + target + ']')
+        wait("!!document.querySelector('" + sheet + " .conversation-file-pin-action')")
+        assert js("document.querySelectorAll('.file-tab').length===1")
+        if ext == 'md':
+            assert js("document.querySelector('" + sheet + " .conversation-preview-content').scrollTop") == 340
+        if ext == 'png':
+            assert js('pinDeck.reader.notes.length===1')
+        if ext == 'pdf':
+            wait("""document.querySelector('[data-pdf-pages] [aria-label="PDF page"]')?.value==='2'""")
+    assert js("!!document.querySelector('.conversation-file-pins button')")
 
 
 @pytest.mark.parametrize('ext', ['png', 'pdf', 'md', 'html', 'mp4', 'obj'])
@@ -122,7 +173,10 @@ def test_unsubmitted_file_comment_survives_tab_close(cockpit, tmp_path, action):
     session = js('activeSession()')
     if action == 'all':
         js("""const other=fileTabs.mailPin({mailPath:true,path:'/fixture/Other.md',label:'Other.md'});
-          other.attach(document.createElement('button'));other.click();files.owner=pinIdentity()""")
+          other.attach(document.body.appendChild(document.createElement('button')));
+          files.tab=()=>{other.click();document.querySelector('.file-pin-menu:popover-open [aria-label=Tab]').click()};
+          files.tab();document.querySelector('.file-tab button').click();files.owner=pinIdentity()""")
+        wait("!!document.querySelector('.file-sheet .conversation-preview-edit-markdown')")
         saved = js("localStorage.getItem('oc-pinned-file:'+files.scope)")
         assert saved and js("JSON.parse(localStorage.getItem('oc-file-tabs-v1')).length===2")
     if action in ('split', 'all'):
@@ -141,7 +195,7 @@ def test_unsubmitted_file_comment_survives_tab_close(cockpit, tmp_path, action):
         assert js("!sessionGroups.size&&!splitCount()&&!document.querySelector('.file-tab,.file-cell')")
         assert js("localStorage.getItem('oc-file-tabs-v1')") is None
         assert js("localStorage.getItem('oc-pinned-file:'+files.scope)") == saved
-        js("other.click()")
+        js("files.tab()")
         assert js("!!document.querySelector('.file-tab')")
         js("closeAllDesktopPanes()")
         assert js("!document.querySelector('.file-tab')&&!localStorage.getItem('oc-file-tabs-v1')")
@@ -157,6 +211,36 @@ def test_unsubmitted_file_comment_survives_tab_close(cockpit, tmp_path, action):
         assert js('[activeSession(),!!document.querySelector(".file-tab"),splitVisible]') == [session, False, False]
     wait("!!document.querySelector('.conversation-scroll .pin-card:not([hidden])')")
     assert js("pinDeck.reader.notes[0].comment") == 'Keep this unfinished'
+
+
+def test_pin_menu_beside_peer_and_at_limit(cockpit, tmp_path):
+    js, wait, _ = open_file(cockpit, tmp_path, 'md')
+    js("""currentAgents[0].machine_slug='node-a';
+        openRemoteAgentTab({name:'PeerFixture',program:'codex',running:true,history_binding:'bound'},
+          {slug:'node-b',name:'node-b'},null,false)""")
+    wait("activeSession()==='PeerFixture@node-b'")
+    js.press('.file-tab button')
+    wait("!!document.querySelector('.file-sheet .conversation-file-pin-action')")
+    js.press('.file-sheet .conversation-file-pin-action')
+    js.press('.file-pin-menu:popover-open [aria-label=Split]')
+    wait("!!document.querySelector('.file-cell .conversation-file-pin-action')")
+    assert js("splitSessions.slice()") == ['PeerFixture@node-b']
+    js.press('.file-cell .conversation-file-pin-action')
+    assert js("document.querySelector('.file-pin-menu:popover-open button').ariaLabel") == 'ReviewFixture'
+    js.press('.file-pin-menu:popover-open [aria-label=Tab]')
+    wait("!!document.querySelector('.screen>.file-sheet .conversation-file-pin-action')")
+    js("""focusSession('ReviewFixture');
+      for(let i=0;i<MAX_SPLIT_SESSIONS;i++){
+        const name='Pane'+i;
+        createPane(name,{paneId:'%'+(920+i),windowId:'@'+(920+i),width:80,height:20},{render:false});
+        toggleSplitSession(name);
+    }""")
+    assert js('splitCount()===MAX_SPLIT_SESSIONS')
+    js.press('.file-tab button')
+    wait("!!document.querySelector('.screen>.file-sheet .conversation-file-pin-action')")
+    js.press('.file-sheet .conversation-file-pin-action')
+    js.press('.file-pin-menu:popover-open [aria-label=Split]')
+    assert js('!!fileTabs.active&&splitCount()===MAX_SPLIT_SESSIONS')
 
 
 def test_desktop_close_follows_touch_back_to_conversation(cockpit, tmp_path):
