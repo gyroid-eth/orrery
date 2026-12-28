@@ -57,7 +57,7 @@ def open_file(cockpit, tmp_path, ext, *, pin=False, move=False):
       s.documentMedia=async()=>ext==='mp4'?{url:files.movie,mime:'video/mp4'}:
         {url:'/telemetry/conversation/markdown-media?media='+media,mime:'application/pdf'};
       s.pathRequest=async(path,body)=>{
-        if(ext==='html')return {...base,kind:'html',text:'<h1>Map</h1><p>Readings at the pier.</p>',editable:[]};
+        if(ext==='html')return {...base,kind:'html',text:'<h1 style="margin:0">Original</h1><p>Readings at the pier.</p>',editable:['Original']};
         if(body.pdf_version)return {ok:true};
         return {...files.image,kind:'pdf-page',page:body.pdf_page,pdf_version:'c'.repeat(64),pages:files.pages||1,lines:[]};
       };
@@ -82,6 +82,30 @@ def open_file(cockpit, tmp_path, ext, *, pin=False, move=False):
     else:
         wait(ready)
     return js, wait, client
+
+
+def test_move_keeps_unconfirmed_html_text(cockpit, tmp_path):
+    js, wait, client = open_file(cockpit, tmp_path, 'html')
+    wait("""!!document.querySelector('.file-sheet [aria-label="Select area"]')""")
+    js('new Promise(done=>setTimeout(done,350))')  # let the HTML frame and toolbar settle
+    if js("""document.querySelector('.file-sheet [aria-label="Add notes"]').ariaPressed""") != 'true':
+        js.press('.file-sheet [aria-label="Add notes"]')
+    x, y = js("""(()=>{const r=document.querySelector('.file-sheet iframe[title="HTML preview"]').getBoundingClientRect();
+        return [r.x+24,r.y+22]})()""")
+    for kind, held in [('mousePressed', 1), ('mouseReleased', 0)]:
+        client.call('Input.dispatchMouseEvent', type=kind, x=x, y=y, clickCount=2, button='left', buttons=held)
+    wait("""!!document.querySelector('[title="Edit text"]')""")
+    js.press('[title="Edit text"]')
+    client.call('Input.insertText', text='half')
+    for target in ('Split', 'ReviewFixture'):
+        js.press('.file-sheet .conversation-file-pin-action')
+        js.press('.file-pin-menu:popover-open [aria-label=' + target + ']')
+        assert js("""document.querySelector('.file-sheet [aria-label="Replace text"]')?.value""") == 'half'
+        assert js('!!fileTabs.active&&!splitVisible')
+    js.press('[aria-label="Cancel text edit"]')
+    js.press('.file-sheet .conversation-file-pin-action')
+    js.press('.file-pin-menu:popover-open [aria-label=Split]')
+    wait("!!document.querySelector('.file-cell .conversation-file-pin-action')")
 
 
 @pytest.mark.parametrize('ext', ['md', 'pdf', 'png'])

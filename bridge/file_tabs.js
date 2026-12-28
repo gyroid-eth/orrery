@@ -294,7 +294,15 @@
       menu.className='file-pin-menu';menu.popover='auto';
       menu.setAttribute('role','group');menu.setAttribute('aria-label','Pin file');
       function option(icon,text,pressed,run){
-        const b=button(icon,text,()=>{menu.hidePopover();run();paint();});
+        const b=button(icon,text,()=>{
+          menu.hidePopover();
+          // Changing the layout can also dispose a neighbouring preview.
+          const edit=document.querySelector('.conversation-preview:not([hidden]) > [aria-label="Replace text"]');
+          if(edit&&!(local&&icon==='message')){
+            edit.focus({preventScroll:true});showToast('Save or cancel the text edit first.',true);return;
+          }
+          run();paint();
+        });
         withText(b,text).removeAttribute('data-demo-path');
         if(pressed!==null)b.setAttribute('aria-pressed',String(pressed));
         menu.append(b);return b;
