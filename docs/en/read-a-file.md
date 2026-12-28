@@ -68,12 +68,12 @@ Draw on PDFs, Word, PowerPoint, still images, HTML, Markdown, 3D models and a pa
 | Change tools | Choose **Pen**, **Highlighter** or **Chisel brush** around the wheel. |
 | Change width or opacity | The left arc sets **Width** and the right arc sets **Opacity**. Press the arc or drag its bead. You can also drag from the number in any direction. |
 | Change the color | Select **Color** in the center to spread the colors around the wheel. The small dots above and below bring back recent colors. |
-| Circle something and comment | Choose **Draw around a target to comment** and draw around it. A number and a comment box appear. Select the number to edit the comment. |
+| Circle something and comment | Choose **Draw around a target to comment** and draw around it. A comment box opens, and a number appears once you write something. Select the number to edit the comment. |
 | Erase or undo | With **Erase one stroke**, draw across a stroke to remove it. **Undo**, ⌘Z or Ctrl+Z on Windows and Linux takes back one step at a time. |
 | Return to selecting text or areas | Choose **Select an area or text**. |
 | Move or fold the wheel | Drag the round button or the wheel. Select the current tool again or press **Esc** to fold it. It also folds when you start drawing if it covers the file. |
 
-The tool, color, width, opacity and position of the wheel are kept for next time. On a phone, two fingers still scroll and zoom while you draw.
+The tool, color, width, opacity and position of the wheel are kept for next time. On a phone, two fingers still scroll and zoom while you draw on a PDF, still image, HTML or Markdown. Video frames do not zoom. In 3D, a second finger cancels the unfinished stroke and returns to turning the model.
 
 For HTML, Markdown and 3D, the pen freezes what is on screen when you start. To mark another part, choose **Select an area or text**, move there and start again. If you see **Could not capture this view.**, use regular comments.
 
