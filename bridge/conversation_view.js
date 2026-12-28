@@ -1488,7 +1488,16 @@ function placeCrops(box,tiles){
         owner.mail=next;root.pinDeck.refresh();
       }
     }
+    const filePin=leaveRecord||!root.OrreryIcons?.markup('pin')?null:root.OrreryConversationFilePin?.mount({
+      scroll,source,listen,events:()=>events.values(),open:(ref,event)=>preview.open(ref,{record:event}),
+      current(){
+        const current=getContext()||{};
+        return opened&&presented&&!record&&!carried&&!current.isRemote&&!current.switching&&
+          fingerprint(current)===contextKey&&agent;
+      },
+    });
     const preview=root.OrreryConversationPreview?.mount({host:el('.conversation-preview'),source,
+      onFilePin:filePin?.preview,
       onBeforeOpen:()=>{
         const mail=mailOwner(boundContext),pane=root.pinDeck?.windowOwner?.();
         const record=mode==='snapshot'?'snapshot':last.bindingId;
@@ -1499,7 +1508,7 @@ function placeCrops(box,tiles){
         }
         layoutChanged();
       },
-      onClose:()=>{documentOwner=null;layoutChanged();},onActivate:()=>expand(true),mutate:changeTail,
+      onClose:()=>{filePin?.cancel();documentOwner=null;layoutChanged();},onActivate:()=>expand(true),mutate:changeTail,
       capturePdfEditOwner,openPdfUrl:openExternalUrl,conversationKey:()=>contextKey,
       captureMailOwner(){
         const owner=documentOwner;
@@ -1523,8 +1532,18 @@ function placeCrops(box,tiles){
         },options);
       }:null,
       onReference:onReference?(ref,label,record)=>{
-        const holds=event=>event?.step?.image?.id===ref.id||event?.references?.some(value=>value.id===ref.id);
-        const event=ref.path?ref.origin:[...events.values()].find(holds)||holds(record)&&(events.get(record.id)||record);
+        let event;
+        if(ref.path)event=ref.origin;
+        else if(ref.kind==='image'&&ref.target){
+          // A reopened inline image belongs to the row read for the pin.
+          const holds=row=>row?.markdown_images?.some(image=>image.id===ref.id);
+          if(!holds(record))return;
+          event=events.get(record.id)||record;
+          if(!holds(event))return;
+        }else{
+          const holds=event=>event?.step?.image?.id===ref.id||event?.references?.some(value=>value.id===ref.id);
+          event=[...events.values()].find(holds)||holds(record)&&(events.get(record.id)||record);
+        }
         if(event)reference(event,label,'file',()=>preview.closeAfterReply());
       }:null});
     listen(root,'oc:pin-open',async event=>{
@@ -1663,6 +1682,7 @@ function placeCrops(box,tiles){
     function resetReplyMotion(){lastReplyPoll=null;motion?.stop();}
     function stop(keepFollow=false){stopTailRelease();resetReplyMotion();clearReferenceFlash();referenceJump=null;clearTimeout(timer);clearTimeout(jumpTimer);timer=jumpTimer=0;sessionReloadAttempted=false;endTemporary();if(controller)controller.abort();controller=null;generation++;busy=holding=false;cancelEarlier();if(!keepFollow)followPending=false;}
     function clear({keepSubmissions=false,keepReading=true,keepPreview=false}={}){
+      filePin?.bind();
       pendingPosition=keepReading?(events.size?readingPosition():pendingPosition):null;
       stopTailRelease();
       if(keepPreview)preview?.syncInline([],events);
@@ -2572,6 +2592,7 @@ function placeCrops(box,tiles){
           if(validBindingId(last.bindingId)&&page.binding_id!==last.bindingId)throw Object.assign(new Error('New session'),{code:'history_changed'});
           last.bindingId=page.binding_id;
         }
+        if(direction!=='older'&&!boundContext.isRemote)filePin?.bind(page);
         const within=detached||around;
         const atBottom=!within&&(nearBottom()||motion?.followingReply()),oldHeight=scroll.scrollHeight,oldEventsHeight=eventsEl.offsetHeight,oldTop=scroll.scrollTop,saved=anchor();
         const records=page.events.filter(event=>event&&typeof event.id==='string'&&typeof event.text==='string');
@@ -2919,7 +2940,7 @@ function placeCrops(box,tiles){
       if(!sameAgent||!sameBinding&&!leaving()&&!carried){closeRecord();finder?.close({focus:false});}
       const keep=sameAgent&&(leaving()?carried||!sameBinding:carried&&events.size>0&&current.created===launch);
       stop();last={...initialPoll};quotes.releaseVoice();quotes.drop();agent=name;contextKey=key;
-      if(keep)carry();
+      if(keep){filePin?.bind();carry();}
       else{carried=false;clear({keepSubmissions:sameBinding,keepReading:sameAgent,keepPreview:sameAgent&&!!documentOwner});}
       boundContext={...current};
       paintActivity(current);

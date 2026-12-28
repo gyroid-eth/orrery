@@ -11,7 +11,7 @@
   // All Readers in this window share one playback slot.
   let reading=null;
   function mount({host,source,onActivate=()=>{},onBeforeOpen=()=>{},onClose=()=>{},onReference=null,
-    onDocumentReference=null,canAddDocumentNotes=()=>false,onPdfPin=null,returnFocus=null,openExternalUrl=null,mutate=fn=>fn(),capturePdfEditOwner=null,openPdfUrl=null,
+    onDocumentReference=null,canAddDocumentNotes=()=>false,onFilePin=null,returnFocus=null,openExternalUrl=null,mutate=fn=>fn(),capturePdfEditOwner=null,openPdfUrl=null,
     conversationKey=null,findShownPdf=()=>null,captureMailOwner=null,
     quoteFile=()=>{},
     canStagePdfRegions=()=>false,isRemoteContext=()=>false}){
@@ -1253,6 +1253,13 @@
       const head=create('div','conversation-preview-head'),title=fileLabel('h3','conversation-preview-title',ref.label);
       const actions=create('div','oc-tray oc-tray--m');actions.dataset.traySelect='independent';
       const closeButton=iconButton('conversation-preview-close','close','Close preview',closeView);
+      const pin=onFilePin?.(ref,record);
+      function addPin(){
+        if(!pin)return;
+        const control=iconButton('conversation-file-pin-action','pin','Pin file to this conversation',pin.click);
+        actions.insertBefore(control,actions.querySelector(':scope > .conversation-reveal,:scope > .conversation-preview-pdf-speech')||closeButton);
+        pin.attach(control);
+      }
       head.append(title,actions);actions.append(closeButton);
       if(noteHistory.length&&!pictureOpen){
         const back=iconButton('conversation-preview-back','back','Back to previous note',()=>{sourceView=false;previousNote();});
@@ -1317,6 +1324,7 @@
           if(!isOpening()){viewer?.stop();return;}
           viewer.rebind=rebind;
           markdownEdit=true;openMarkdown=viewer;
+          addPin();
           return;
         }
         if((ref.remote||isRemoteContext())&&/\.(stl|obj|step|stp)$/i.test(ref.path||ref.target||ref.note?.target||ref.label))
@@ -1543,11 +1551,6 @@
               shownPdf=fixed;if(set)setFixed=value=>{shownPdf=value;set(value);};
               if(later)finishPdf();
             });
-            const pin=record&&root.OrreryIcons?.markup('pin')&&onPdfPin?.(ref,record);
-            if(pin){
-              const control=iconButton('conversation-pdf-pin-action','pin','Pin PDF to this conversation',pin.click);
-              actions.insertBefore(control,closeButton);pin.attach(control);
-            }
           }
         }else throw new Error('Unsupported preview response.');
         if(ref.id?!ref.input_image&&!ref.target:ref.note&&data.kind==='pdf')addReveal();
@@ -1556,6 +1559,7 @@
           if(setFixed)openPdf=followPdf({reference:()=>ref,rebind,report,token,body,location:data.location,media:data.media||data.media_ref,setFixed});
         }
         finishPdf();
+        addPin();
         if(full&&visible)actions.querySelector(':scope > .conversation-preview-fullscreen')?.click();
         return Boolean(record&&data.kind==='pdf'&&data.mime==='application/pdf');
       }catch(error){

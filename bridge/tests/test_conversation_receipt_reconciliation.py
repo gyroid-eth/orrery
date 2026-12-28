@@ -146,6 +146,7 @@ vm.runInContext(
   'let contextKey = ""; const fingerprint = root.OrreryConversationSource.bindingIdentity;\n' +
   'let generation = 1, before = null, after = null, invalidCursor = null, readSequence = 0;\n' +
   'let leaveRecord = null, finder = null, detached = false, landing = null;\n' +
+  'let boundContext = {}, filePin = null;\n' +
   'let paused = false, busy = false, controller, holding, automaticOpening, sessionReloadAttempted;\n' +
   'let lastReplyPoll = null, last = {}, hasOlder = false, limited = false, readError, newCount = 0;\n' +
   'let lastUserScrollAt = 0, pendingPosition = null, carried = false;\nconst leaving = () => false;\n' +
