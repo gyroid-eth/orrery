@@ -905,6 +905,460 @@ def test_dictated_words_stay_with_the_agent_they_were_said_to(words):
     """)
 
 
+@pytest.mark.parametrize("when", [0, 1, 2], ids=["before either text", "between texts", "after both texts"])
+def test_two_late_sentences_keep_the_pane_where_both_were_spoken(when):
+    run("late dictation", DICTATION + """
+      say(30);quiet(55);say(12);quiet(70);
+      const words=recognize('One.','Two.'),when=%d;
+      words.slice(0,when).forEach(emit);front='SunnyEuler';
+      words.slice(when).forEach(emit);press();
+      assert.deepEqual([submitted,promptInput.value,history,notice()],
+        [[],'One.Two.',[],moved('QuietCurie','SunnyEuler')]);
+      front='QuietCurie';press();
+      assert.deepEqual(submitted,[['QuietCurie','One.Two.']]);
+    """ % when)
+
+
+@pytest.mark.parametrize("send", ["enter();", "pointer(button);sendPrompt({fromSendButton:true});"], ids=["Enter", "send button"])
+def test_words_spoken_while_the_previous_send_waits_keep_their_recipient(send):
+    run("during finish", DICTATION + """
+      say(30);quiet(5);%s
+      say(12);quiet(60);
+      const [first,done,next]=recognize('One.','Two.');
+      emit(first);emit(done);
+      assert.deepEqual([submitted,promptInput.value],[[['QuietCurie','One.']],'']);
+      front='SunnyEuler';emit(next);press();
+      assert.deepEqual([submitted,promptInput.value,notice()],
+        [[['QuietCurie','One.']],'Two.',moved('QuietCurie','SunnyEuler')]);
+      front='QuietCurie';press();
+      assert.deepEqual(submitted,[['QuietCurie','One.'],['QuietCurie','Two.']]);
+    """ % send)
+
+
+def test_the_send_button_still_waits_for_words_spoken_before_the_click():
+    run("before the button", DICTATION + """
+      say(30);quiet(55);say(12);quiet(70);
+      const [one,two]=recognize('One.','Two.');
+      emit(one);pointer(button);sendPrompt({fromSendButton:true});
+      assert.deepEqual([submitted,ws.sent.at(-1)],[[],'finish']);
+      emit(two);end();
+      assert.deepEqual(submitted,[['QuietCurie','One.Two.']]);
+    """)
+
+
+def test_a_sound_in_another_pane_just_before_late_words_does_not_choose_the_recipient():
+    run("one recording", DICTATION + """
+      say(30);quiet(72);front='SunnyEuler';say(7);quiet(10);
+      front='QuietCurie';say(7);
+      const [first]=recognize('First.');
+      emit(first);say(7);quiet(60);from=0;
+      // Replay the same frames, delivering only the second result this time.
+      const [,late]=recognize('First.','Late.');
+      emit(late);
+      for(front of ['QuietCurie','SunnyEuler']){
+        press();
+        assert.deepEqual([submitted,promptInput.value,history],[[],'First.Late.',[]]);
+        assert.ok(notice().includes('click the text box'));
+      }
+      front='QuietCurie';pointer(promptInput);press();
+      assert.deepEqual(submitted,[['QuietCurie','First.Late.']]);
+    """)
+
+
+def test_a_late_second_sentence_goes_to_history_with_the_first():
+    run("two then one", DICTATION + """
+      say(30);quiet(55);say(12);quiet(70);front='SunnyEuler';say(12);quiet(60);
+      recognize('One.','Two.','Three.').forEach(emit);press();
+      assert.deepEqual([submitted,history,promptInput.value],[[['SunnyEuler','Three.']],['One.Two.'],'']);
+    """)
+
+
+def test_a_late_sentence_for_another_pane_cancels_the_waiting_send():
+    run("changed while waiting", DICTATION + """
+      say(30);quiet(55);front='SunnyEuler';say(12);quiet(60);
+      front='QuietCurie';enter();recognize('One.','Two.').forEach(emit);
+      assert.deepEqual([submitted,history,promptInput.value,notice()],
+        [[],['One.'],'Two.',moved('SunnyEuler','QuietCurie')]);
+      front='SunnyEuler';press();
+      assert.deepEqual(submitted,[['SunnyEuler','Two.']]);
+    """)
+
+
+@pytest.mark.parametrize("choose", ["pointer(promptInput);", "promptInput.listeners.beforeinput();"], ids=["click", "edit"])
+def test_choosing_a_pane_also_claims_the_words_still_to_come(choose):
+    run("choose during recognition", DICTATION + """
+      say(30);quiet(55);say(12);quiet(70);
+      const [one,two]=recognize('One.','Two.');
+      emit(one);front='SunnyEuler';%s
+      emit(two);press();
+      assert.deepEqual([submitted,history,notice()],[[['SunnyEuler','One.Two.']],[],null]);
+    """ % choose)
+
+
+@pytest.mark.parametrize("chosen", ["QuietCurie", "SunnyEuler"])
+def test_late_words_without_a_clear_recipient_wait_for_a_choice(chosen):
+    # A peer may not understand marks. Either sound could have been a noise.
+    run("unmarked", DICTATION + """
+      say(12);quiet(55);front='SunnyEuler';say(12);quiet(60);
+      recognize('','Late.').forEach(emit);
+      for(front of ['QuietCurie','SunnyEuler']){
+        press();
+        assert.deepEqual([submitted,promptInput.value,history],[[],'Late.',[]]);
+        assert.equal(notice(),`Not sent. You switched agents after speaking. To send to ${front}, click the text box, then press Enter.`);
+      }
+      front='%s';pointer(promptInput);press();
+      assert.deepEqual([submitted,notice()],[[[front,'Late.']],null]);
+      assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
+    """ % chosen, '{"oc-voice-machine":"peer"}')
+
+
+@pytest.mark.parametrize("older", [False, True], ids=["peer", "no finish"])
+@pytest.mark.parametrize("send", ["enter();", "sendPrompt({fromSendButton:true});"], ids=["Enter", "button"])
+def test_two_unmarked_sentences_keep_separate_drafts(older, send):
+    run("separate late words", DICTATION + (OLDER if older else "") + """
+      say(12);quiet(50);front='SunnyEuler';say(12);quiet(60);
+      recognize('For A.','For B.').forEach(emit);
+      assert.deepEqual([history,promptInput.value],[['For A.'],'For B.']);
+      pointer(promptInput);%s
+      assert.equal(ws.sent.includes('finish'),%s);
+      if(ws.sent.includes('finish')){assert.deepEqual(submitted,[]);end();}
+      assert.deepEqual(submitted,[['SunnyEuler','For B.']]);
+      assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
+    """ % (send, json.dumps(not older)), '{"oc-voice-machine":"peer"}')
+
+
+@pytest.mark.parametrize("keep", [
+    "promptInput.listeners.beforeinput();promptInput.value+=' Edit.';",
+    "promptFiles.entries.push({name:'sample.png'});",
+    "promptFiles.pending=true;",
+    "global.readerReply={hasReference:true};",
+], ids=["edit", "attachment", "pending", "reference"])
+def test_two_unmarked_results_leave_a_protected_draft_in_place(keep):
+    run("protected late words", DICTATION + """
+      say(12);quiet(55);front='SunnyEuler';say(12);quiet(60);
+      const [one,two]=recognize('For A.','For B.');
+      front='QuietCurie';emit(one);%s
+      const before=promptInput.value,files=JSON.stringify([promptFiles,readerReply]);
+      front='SunnyEuler';emit(two);enter();
+      assert.deepEqual([history,submitted,promptInput.value],[[],[],before+'For B.']);
+      assert.equal(JSON.stringify([promptFiles,readerReply]),files);
+    """ % keep, '{"oc-voice-machine":"peer"}')
+
+
+@pytest.mark.parametrize("words", ["'','Late.'", "'Late.',''"], ids=["noise first", "noise last"])
+def test_one_unmarked_result_cannot_finish_a_send_to_either_possible_pane(words):
+    run("noise during finish", DICTATION + """
+      say(12);quiet(55);front='SunnyEuler';say(12);quiet(60);
+      front='QuietCurie';enter();recognize(%s).forEach(emit);
+      assert.deepEqual([history,submitted,promptInput.value],[[],[],'Late.']);
+      front='SunnyEuler';enter();assert.deepEqual(submitted,[]);
+      pointer(promptInput);front='QuietCurie';pointer(promptInput);
+      front='SunnyEuler';enter();assert.deepEqual(submitted,[]);
+      front='QuietCurie';press();
+      assert.deepEqual(submitted,[['QuietCurie','Late.']]);
+    """ % words, '{"oc-voice-machine":"peer"}')
+
+
+def test_claiming_the_first_unmarked_result_does_not_join_two_panes():
+    run("choose between results", DICTATION + """
+      say(12);quiet(55);front='SunnyEuler';say(12);quiet(60);
+      const [one,two]=recognize('For A.','For B.');
+      emit(one);pointer(promptInput);enter();
+      assert.deepEqual([submitted,ws.sent.at(-1)],[[],'finish']);
+      emit(two);end();
+      assert.deepEqual([history,submitted],[['For A.'],[['SunnyEuler','For B.']]]);
+    """, '{"oc-voice-machine":"peer"}')
+
+
+def test_a_late_end_of_hearing_does_not_discard_a_later_sentence():
+    run("late end of hearing", DICTATION + """
+      say(12);quiet(80);say(12);quiet(80);
+      const [one,two]=recognize('One.','Two.');
+      emit({generation:generation(),hearing:one.mark});emit(one);
+      front='SunnyEuler';emit({generation:generation(),hearing:null});emit(two);press();
+      assert.deepEqual([submitted,promptInput.value,history,notice()],
+        [[],'One.Two.',[],moved('QuietCurie','SunnyEuler')]);
+    """)
+
+
+@pytest.mark.parametrize("finish", [False, True], ids=["cancel", "finish"])
+def test_comment_voice_keeps_its_own_last_words_off_the_composer(finish):
+    run("comment destination", """
+      click('Close');promptInput.value='Draft.';
+      const words=[],released=[],sink={canAccept:()=>true,insert:t=>words.push(t),onRelease:b=>released.push(b)};
+      const voice=global.OrreryVoiceInput,finish=%s;
+      assert.equal(voice.startComment(sink),true);await settle();emit({ready:'MLX'});
+      say(12);quiet(55);front='SunnyEuler';say(12);quiet(60);
+      assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
+      voice.releaseComment(sink,finish);
+      assert.equal(ws.sent.includes('finish'),finish);
+      emit({generation:0,text:'Last.'});emit({generation:0,finished:true});emit({generation:0,text:'Too late.'});
+      assert.deepEqual([words,released],[finish?['Last.']:[],[!finish]]);
+      assert.deepEqual([promptInput.value,history,submitted],['Draft.',[],[]]);
+    """ % json.dumps(finish), "{}")
+
+
+@pytest.mark.parametrize("older,early", [(False, False), (True, False), (False, True)],
+                         ids=["peer", "no finish", "click between results"])
+def test_unmarked_pair_after_a_spoken_draft_keeps_both_earlier_sentences_together(older, early):
+    run("late continuation", DICTATION + (OLDER if older else "") + """
+      say(12);quiet();recognize('First.').forEach(emit);
+      assert.equal(promptInput.value,'First.');
+      say(12);quiet(50);front='SunnyEuler';say(12);quiet(60);
+      const [one,two]=recognize('More.','For B.'),early=%s;
+      emit(one);
+      if(early){pointer(promptInput);enter();}
+      emit(two);
+      const draft=promptInput.value;
+      if(!early){pointer(promptInput);enter();}
+      if(ws.sent.includes('finish'))end();
+      assert.deepEqual([history,draft,submitted],[['First.More.'],'For B.',[['SunnyEuler','For B.']]]);
+      assert.ok(!ws.sent.some(s=>typeof s==='string'&&s.startsWith('mark:')));
+    """ % json.dumps(early), '{"oc-voice-machine":"peer"}')
+
+
+@pytest.mark.parametrize("protect", [
+    "promptInput.listeners.beforeinput();promptInput.value+=' Edit.';",
+    "promptFiles.entries.push({name:'sample.png'});",
+    "promptFiles.pending=true;",
+    "global.readerReply={hasReference:true};",
+], ids=["edit", "attachment", "pending", "reference"])
+def test_unmarked_pair_after_a_protected_draft_leaves_it_intact(protect):
+    run("protected continuation", DICTATION + """
+      say(12);quiet();recognize('First.').forEach(emit);%s
+      const before=promptInput.value,files=JSON.stringify([promptFiles,readerReply]);
+      say(12);quiet(50);front='SunnyEuler';say(12);quiet(60);
+      recognize('More.','For B.').forEach(emit);press();
+      assert.deepEqual([history,submitted,promptInput.value],[[],[],before+'More.For B.']);
+      assert.equal(JSON.stringify([promptFiles,readerReply]),files);
+    """ % protect, '{"oc-voice-machine":"peer"}')
+
+
+@pytest.mark.parametrize("words", ["'','Late.'", "'Late.',''"], ids=["noise first", "noise last"])
+def test_unmarked_pair_after_a_spoken_draft_with_only_one_result_still_waits(words):
+    run("uncertain continuation", DICTATION + """
+      say(12);quiet();recognize('First.').forEach(emit);
+      say(12);quiet(50);front='SunnyEuler';say(12);quiet(60);
+      recognize(%s).forEach(emit);
+      for(front of ['QuietCurie','SunnyEuler']){
+        press();
+        assert.deepEqual([history,submitted,promptInput.value],[[],[],'First.Late.']);
+        assert.ok(notice().includes('click the text box'));
+      }
+    """ % words, '{"oc-voice-machine":"peer"}')
+
+
+@pytest.mark.parametrize("pause", [0, 50], ids=["no silence", "after silence"])
+@pytest.mark.parametrize("sound", [
+    "say(5);", "say(6);", "say(3);", "say(1);quiet(2);say(2);", "say(2);quiet(49);say(1);",
+], ids=["five", "six", "three", "split", "before the next turn"])
+def test_short_second_sentence_after_a_click_keeps_its_recipient(sound, pause):
+    run("short answer", DICTATION + """
+      say(12);enter();recognize('First.').forEach(emit);
+      assert.deepEqual(submitted,[['QuietCurie','First.']]);
+      quiet(%d);pointer(button);%s quiet();
+      // Replay both turns, including the first mark and finish.
+      from=0;
+      const [,,answer]=recognize('First.','Yes.');
+      emit(answer);press();
+      assert.deepEqual([submitted,promptInput.value,notice()],
+        [[['QuietCurie','First.'],['QuietCurie','Yes.']],'',null]);
+    """ % (pause, sound))
+
+
+@pytest.mark.parametrize("machine", ["", "peer"], ids=["local", "peer"])
+def test_a_short_answer_that_arrives_after_a_switch_stays_in_the_original_pane(machine):
+    run("short answer after switching", DICTATION + """
+      pointer(button);say(5);front='SunnyEuler';quiet();
+      recognize('Yes.').forEach(emit);press();
+      assert.deepEqual([submitted,promptInput.value,notice()],[[],'Yes.',moved('QuietCurie','SunnyEuler')]);
+      front='QuietCurie';press();
+      assert.deepEqual(submitted,[['QuietCurie','Yes.']]);
+    """, json.dumps({"oc-voice-machine": machine}))
+
+
+def test_a_finish_reply_does_not_clear_the_start_of_the_next_answer():
+    run("during finish", DICTATION + """
+      say(12);enter();pointer(button);say(2);recognize('First.').forEach(emit);
+      say(1);quiet();from=0;
+      const [,,answer]=recognize('First.','Yes.');
+      emit(answer);press();
+      assert.deepEqual(submitted,[['QuietCurie','First.'],['QuietCurie','Yes.']]);
+    """)
+
+
+def test_a_short_answer_after_a_full_pause_starts_a_new_draft():
+    run("after a pause", DICTATION + """
+      say(12);quiet(50);front='SunnyEuler';pointer(button);say(5);quiet();
+      recognize('First.','Yes.').forEach(emit);press();
+      assert.deepEqual([submitted,history],[[['SunnyEuler','Yes.']],['First.']]);
+    """)
+
+
+def test_two_noises_separated_by_a_full_pause_do_not_count_as_speech():
+    run("two noises", DICTATION + """
+      const start=ws.sent.length;
+      pointer(button);say(2);quiet(50);say(1);quiet();
+      assert.deepEqual(recognize(),[]);
+      assert.ok(!ws.sent.slice(start).some(s=>typeof s==='string'&&s.startsWith('mark:')));
+      promptInput.value='Typed.';enter();
+      assert.deepEqual(submitted,[['QuietCurie','Typed.']]);
+    """)
+
+
+@pytest.mark.parametrize("first,second", [(2, 1), (5, 5), (5, 6)])
+def test_short_sounds_in_two_panes_with_one_result_wait_for_a_choice(first, second):
+    run("two possible recipients", DICTATION + """
+      pointer(button);say(%d);quiet(5);front='SunnyEuler';say(%d);quiet();
+      recognize('Yes.').forEach(emit);
+      for(front of ['SunnyEuler','QuietCurie']){
+        press();
+        assert.deepEqual([submitted,promptInput.value],[[],'Yes.']);
+        assert.ok(notice().includes('click the text box'));
+      }
+      pointer(promptInput);press();
+      assert.deepEqual(submitted,[['QuietCurie','Yes.']]);
+    """ % (first, second))
+
+
+@pytest.mark.parametrize("machine", ["", "peer"], ids=["local", "peer"])
+def test_speech_in_the_same_pane_after_a_click_cannot_be_reassigned(machine):
+    check_speech_after_a_click(machine, "say(5);")
+
+
+@pytest.mark.parametrize("machine", ["", "peer"], ids=["local", "peer"])
+def test_split_speech_in_the_same_pane_after_a_click_cannot_be_reassigned(machine):
+    check_speech_after_a_click(machine, "say(2);quiet(5);say(1);")
+
+
+@pytest.mark.parametrize("machine", ["", "peer"], ids=["local", "peer"])
+@pytest.mark.parametrize("sounds", [
+    "front='SunnyEuler';say(6);quiet(5);front='QuietCurie';say(2);quiet(5);say(1);",
+    "pointer(button);say(5);quiet(49);front='SunnyEuler';say(6);quiet(5);front='QuietCurie';say(2);quiet(5);say(1);",
+    "pointer(button);say(5);quiet(49);say(2);quiet(5);front='SunnyEuler';say(6);quiet(5);front='QuietCurie';say(1);",
+    "say(1);quiet(5);pointer(button);say(2);quiet(49);front='SunnyEuler';say(6);",
+    "say(1);quiet(5);front='BoldBohr';say(2);quiet(5);front='SunnyEuler';say(6);",
+], ids=["second pane in pieces", "back after the click", "count completed later", "noise before the click", "two other panes"])
+def test_speech_in_pieces_in_another_pane_makes_the_recipient_unclear(sounds, machine):
+    check_unclear_recipient(machine, sounds)
+
+
+@pytest.mark.parametrize("machine", ["", "peer"], ids=["local", "peer"])
+@pytest.mark.parametrize("sounds", [
+    "pointer(button);quiet(49);say(5);pointer(button);front='SunnyEuler';quiet(49);say(20);",
+    "say(20);quiet(10);pointer(button);say(3);front='SunnyEuler';quiet(4);say(20);",
+    "say(20);quiet(10);pointer(button);say(3);front='SunnyEuler';say(20);",
+    "pointer(button);say(5);quiet(30);front='SunnyEuler';quiet(19);" + "say(2);quiet(1);" * 3,
+], ids=["an answer a second later", "a short gap after the switch", "no gap after the switch", "noise in the next pane"])
+def test_a_sound_near_a_click_does_not_choose_the_recipient(sounds, machine):
+    check_unclear_recipient(machine, sounds)
+
+
+@pytest.mark.parametrize("machine", ["", "peer"], ids=["local", "peer"])
+def test_words_that_go_on_during_a_switch_do_not_stop_the_next_sentence(machine):
+    run("still speaking", DICTATION + """
+      say(30);pointer(button);front='SunnyEuler';say(5);quiet(2);say(5);quiet(60);say(20);quiet();
+      recognize('Mine.','Yours.').forEach(emit);press();
+      assert.deepEqual([submitted,history,notice()],[[['SunnyEuler','Yours.']],['Mine.'],null]);
+    """, json.dumps({"oc-voice-machine": machine}))
+
+
+@pytest.mark.parametrize("machine", ["", "peer"], ids=["local", "peer"])
+def test_the_sound_of_a_click_may_go_on_during_the_switch(machine):
+    run("click during a switch", DICTATION + """
+      pointer(button);say(3);front='SunnyEuler';say(2);quiet(49);say(20);quiet();
+      recognize('Yours.').forEach(emit);press();
+      assert.deepEqual([submitted,notice()],[[['SunnyEuler','Yours.']],null]);
+    """, json.dumps({"oc-voice-machine": machine}))
+
+
+@pytest.mark.parametrize("machine", ["", "peer"], ids=["local", "peer"])
+@pytest.mark.parametrize("start", [
+    DICTATION + "say(6);click('Close');now+=3000;click('Start');await settle();emit({ready:'MLX'});from=0;",
+    "say(6);" + DICTATION,
+], ids=["a new recording", "Dictation after Converse"])
+def test_speech_before_a_restart_does_not_go_on_after_it(start, machine):
+    run("speech before a restart", start + """
+      pointer(button);say(2);front='SunnyEuler';quiet(4);say(20);quiet();
+      recognize('Yours.').forEach(emit);front='QuietCurie';press();
+      assert.deepEqual([submitted,promptInput.value,notice()],[[],'Yours.',moved('SunnyEuler','QuietCurie')]);
+      front='SunnyEuler';press();
+      assert.deepEqual(submitted,[['SunnyEuler','Yours.']]);
+    """, json.dumps({"oc-voice-machine": machine}))
+
+
+@pytest.mark.parametrize("texts", ["'','For the first pane.'", "'これの','For the first pane.'"],
+                         ids=["no words", "unfinished"])
+def test_an_earlier_sentence_with_the_same_mark_does_not_hide_the_change(texts):
+    check_unclear_recipient("", "say(6);quiet(50);say(6);quiet(5);front='SunnyEuler';say(6);", texts)
+
+
+@pytest.mark.parametrize("machine", ["", "peer"], ids=["local", "peer"])
+def test_a_brief_noise_before_the_switch_does_not_stop_the_next_words(machine):
+    run("brief noise", DICTATION + """
+      pointer(button);say(2);front='SunnyEuler';quiet(5);say(10);quiet();
+      recognize('Yours.').forEach(emit);press();
+      assert.deepEqual([submitted,notice()],[[['SunnyEuler','Yours.']],null]);
+    """, json.dumps({"oc-voice-machine": machine}))
+
+
+def test_a_click_in_the_text_box_also_covers_the_rest_of_the_sentence():
+    run("choose while speaking", DICTATION + """
+      say(6);front='SunnyEuler';pointer(promptInput);quiet(5);say(6);quiet();
+      recognize('Yours.').forEach(emit);press();
+      assert.deepEqual([submitted,notice()],[[['SunnyEuler','Yours.']],null]);
+    """)
+
+
+CLAIMED = DICTATION + """
+      say(6);quiet();recognize('One.').forEach(emit);
+      say(6);quiet(5);front='SunnyEuler';say(6);quiet();
+      recognize('Two.').forEach(emit);pointer(promptInput);now+=2000;
+"""
+
+
+@pytest.mark.parametrize("machine", ["", "peer"], ids=["local", "peer"])
+def test_a_draft_claimed_with_a_click_does_not_take_words_for_another_pane(machine):
+    run("claimed draft", CLAIMED + """
+      front='QuietCurie';say(6);quiet();recognize('For the first pane.').forEach(emit);
+      front='SunnyEuler';press();
+      assert.deepEqual([submitted,history,promptInput.value,notice()],
+        [[],['One.Two.'],'For the first pane.',moved('QuietCurie','SunnyEuler')]);
+      front='QuietCurie';press();
+      assert.deepEqual(submitted,[['QuietCurie','For the first pane.']]);
+    """, json.dumps({"oc-voice-machine": machine}))
+
+
+def test_a_draft_claimed_with_a_click_still_takes_more_words_for_the_same_pane():
+    run("more words for a claimed draft", CLAIMED + """
+      say(6);quiet();recognize('Three.').forEach(emit);press();
+      assert.deepEqual([submitted,history,notice()],[[['SunnyEuler','One.Two.Three.']],[],null]);
+    """)
+
+
+def check_speech_after_a_click(machine, again):
+    check_unclear_recipient(machine, "pointer(button);say(5);quiet(49);" + again +
+                            "front='SunnyEuler';quiet(49);say(6);")
+
+
+def check_unclear_recipient(machine, sounds, texts="'For the first pane.'"):
+    run("unclear recipient", DICTATION + """
+      %s quiet();
+      // Every pause is shorter than END. Turns returns a single result.
+      const words=recognize(%s);
+      assert.equal(words.length,1);
+      assert.equal(words[0].mark!==undefined,%s);
+      emit(words[0]);
+      for(front of ['SunnyEuler','QuietCurie']){
+        press();
+        assert.deepEqual([submitted,promptInput.value],[[],'For the first pane.']);
+        assert.ok(notice().includes('click the text box'));
+      }
+      pointer(promptInput);press();
+      assert.deepEqual(submitted,[['QuietCurie','For the first pane.']]);
+    """ % (sounds, texts, json.dumps(not machine)), json.dumps({"oc-voice-machine": machine}))
+
+
 def test_the_sound_of_a_click_is_not_speech_to_an_agent():
     run("click", DICTATION + """
       pointer(button);say(5);quiet(5);front='SunnyEuler';now+=2000;say(10);text('Yours.');press();
