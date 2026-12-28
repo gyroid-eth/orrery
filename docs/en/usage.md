@@ -112,6 +112,10 @@ Rows in warmup, finished, gone, and retired states are not shown in the left ros
 
 Clicking a tile also switches the right mail rail's filter to that agent. Hovering over a tile (or focusing it with `Tab`) shows a detail card on the right. It lists the pane title, the subject of the latest mail, the last active time, the time it was registered with ORRERY Mail, the start time, provider / model / command, the number of deliverables (Deliverables; shown only when there is at least one), and the source and specificity of the description being shown.
 
+Expand **Unpushed work** on a local agent's detail card in the roster or Mini Graph. A compatible Telemetry dashboard checks Git once each time you expand the row. Opening the card alone does not trigger a check. In Demo mode, the card shows the unpushed count and whether there are uncommitted changes. It numbers the locations and shows how many other agents reserved files there, hiding their names and the location labels.
+
+The card shows up to five recent locations from file reservations, including released ones. The unpushed count compares HEAD with all locally known remote-tracking branches. Uncommitted changes include untracked files. Other names show who else reserved files there, regardless of who made the changes. Unknown values stay unknown. The card lists how many additional locations were omitted and separately flags reservations whose location could not be checked.
+
 Check **Computer use** and **Browser use** in the detail card. For a running Claude Code or Codex CLI agent without a launch record, Telemetry API 52 or later provides a read-only observation from launch arguments and descendant processes. An item shows `Unknown` and a reason if the process, its arguments, the screen relay mode, or the Claude Chrome flag cannot be verified.
 
 For Antigravity, Telemetry API 53 or later shows the ORRERY launch selection or the effective screen mode when it can verify the running relay. If it cannot establish a value from the available records, the item shows `Unknown` and a reason.
