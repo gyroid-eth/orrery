@@ -1800,7 +1800,9 @@ impl StickerStore {
     /// The file of a card, or which ledger row a card from another computer shows. The cockpit opens it.
     pub fn attachment(&self, label: &str, id: &str) -> Option<Value> {
         if let Some(file) = self.item_file(label, id) {
-            return Some(serde_json::json!({"file": file}));
+            let request = &self.sessions.get(label)?.routes.get(id)?.request;
+            let sender = request.sync.as_ref().map(|s| s["key"]["sender_id"].to_string());
+            return Some(serde_json::json!({"file":file,"session":request.agent,"senderId":sender}));
         }
         let session = self.sessions.get(label)?;
         let sync = session.routes.get(id)?.request.sync.as_ref()?;
@@ -2062,7 +2064,8 @@ mod tests {
         assert_eq!(window, &label);
         assert_eq!(id, "r2:0");
         assert_eq!(sync["key"], key);
-        assert_eq!(store.attachment(window, id), Some(json!({"file":"/example/report"})), "a card of this computer");
+        assert_eq!(store.attachment(window, id), Some(json!({"file":"/example/report",
+            "session":"SampleAgent","senderId":i64::MAX.to_string()})), "a card of this computer");
         assert_eq!(store.close(window, Some(id)), CloseOutcome::RequestClosed { request_id:"q1".into() });
         assert!(store.synced_cards().is_empty());
         assert_eq!(store.session(window).unwrap().items[0].id, "q1");
