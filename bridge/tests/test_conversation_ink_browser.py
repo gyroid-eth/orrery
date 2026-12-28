@@ -404,9 +404,14 @@ def test_wheel_keyboard(pdf_edit):
     js("document.querySelector('[data-ink=width]').focus()")
     key('ArrowUp', 38)
     assert js(PEN + '.brush.w') == 5
+    js("document.querySelector('[data-ink=smoothing]').focus()")
+    key('ArrowUp', 38)
+    assert js(PEN + '.brush.smoothing') == 41
+    recent = "getComputedStyle(document.querySelector('[data-ink=recent0]')).visibility"
+    assert js(recent) == 'visible'
     js("document.querySelector('[data-ink=color]').focus()")
     key('Enter', 13)
-    assert 'pw-corona' in js(focus)
+    assert 'pw-corona' in js(focus) and js(recent) == 'hidden'
     assert js("[document.activeElement.ariaLabel,document.activeElement.ariaValueMin,document.activeElement.ariaValueMax]") == ['Color','0','19']
     before = js(PEN + '.brush.color')
     ray = js("Number(document.activeElement.ariaValueNow)")
@@ -416,6 +421,7 @@ def test_wheel_keyboard(pdf_edit):
     picked = js("document.activeElement.ariaValueText")
     key('Enter', 13)
     assert js(PEN + '.brush.color') == picked != before and js(focus) == 'color'
+    assert js(recent) == 'visible'
     assert js("document.querySelector('[data-ink=recent0]').title") == 'Recent color ' + before
     key('Escape', 27)
     assert not js(OPEN) and js(focus) == 'bead'
@@ -455,11 +461,11 @@ def test_dial_uses_the_open_palette_centre(cockpit, width, height):
         const api=OrreryInk.mount({host,scroller:host,signal:new AbortController().signal,ready:()=>true})
         api.show(true);host.querySelector('[data-ink=bead]').click()
     })()""")
-    for dial, value, side in [('width', 13, -1), ('opacity', 55, 1)]:
+    for dial, value, angle in [('width', 13, -60), ('opacity', 55, 60), ('smoothing', 50, 180)]:
         js("document.querySelector('[data-ink=color]').click()")
         x, y = js(f"""(()=>{{
             const m=document.querySelector('.pw-bands').getScreenCTM()
-            const p=new DOMPoint({side}*54.5,0).matrixTransform(m)
+            const p=new DOMPoint(0,-62).matrixTransform(new DOMMatrix().rotate({angle})).matrixTransform(m)
             return [p.x,p.y]
         }})()""")
         for phase, buttons in [('mousePressed', 1), ('mouseReleased', 0)]:
@@ -540,6 +546,29 @@ def touch_page(cockpit):
     })()""")
     wait("!!document.querySelector('.conversation-ink-layer.drawing')?.offsetWidth")
     return js
+
+
+def test_smoothing_only_filters_new_samples(cockpit):
+    js = touch_page(cockpit)
+    lines = js("""(()=>{
+      const dial=document.querySelector('[data-ink=smoothing]'), layer=document.querySelector('.conversation-ink-layer')
+      const move=(x,y)=>layer.dispatchEvent(new PointerEvent('pointermove',
+        {pointerType:'pen',pointerId:9,buttons:1,bubbles:true,clientX:x,clientY:y}))
+      for(const key of ['ArrowDown','ArrowUp']){
+        for(let i=0;i<100;i++)dial.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))
+        emit(9,'down',100)
+        for(let i=1;i<=40;i++)move(100+2*i,140+(i%2?1:-1))
+        move(250,140);move(250,220);move(320,220)
+        emit(9,'up',320)
+      }
+      return inkItems().map(item=>item.line)
+    })()""")
+    raw, smooth = lines
+    assert raw[1:41] == [[100+2*i, 140+(1 if i%2 else -1)] for i in range(1,41)]
+    assert max(abs(y-140) for x,y in smooth[1:41]) < .6
+    for line in lines:
+        assert line[41:44] == [[250,140], [250,220], [320,220]]
+        assert line[-1] == [320,140]
 
 
 def test_sparse_circle_is_one_rounded_erasable_stroke(cockpit):
@@ -815,9 +844,9 @@ class Dials:
             self.press(f'[data-ink={tool}]')
         self.top = 60 if tool == 'Marker' else 100
         self.home, self.clock = self.middle(), 0
-        self.js("""window.dialLog=[];document.addEventListener('pointermove',()=>dialLog.push(['width','opacity'].map(id=>{
+        self.js("""window.dialLog=[];document.addEventListener('pointermove',()=>dialLog.push(['width','opacity','smoothing'].map(id=>{
           const m=new DOMMatrix(getComputedStyle(document.querySelector('[data-moon='+id+']')).transform);
-          return Math.atan2(m.b,m.a)*180/Math.PI})));0""")
+          return (Math.atan2(m.b,m.a)*180/Math.PI-({width:-60,opacity:60,smoothing:180})[id]+540)%360-180})));0""")
 
     def press(self, selector):
         self.js.press(selector)
@@ -834,7 +863,7 @@ class Dials:
 
     def put(self, dial, v):
         self.js(f"""(()=>{{const b=document.querySelector('[data-ink={dial}]'),now=()=>+b.getAttribute('aria-valuenow');
-          for(let k=0;k<40&&now()!=={v};k++)b.dispatchEvent(new KeyboardEvent('keydown',{{key:now()<{v}?'ArrowUp':'ArrowDown',bubbles:true}}))}})()""")
+          for(let k=0;k<105&&now()!=={v};k++)b.dispatchEvent(new KeyboardEvent('keydown',{{key:now()<{v}?'ArrowUp':'ArrowDown',bubbles:true}}))}})()""")
         assert self.value(dial) == v
 
     def at(self, angle, r=57):
@@ -854,17 +883,17 @@ class Dials:
 
 
 @pytest.mark.parametrize('tool', ['Pen', 'Marker'])
-@pytest.mark.parametrize('dial', ['width', 'opacity'])
+@pytest.mark.parametrize('dial', ['width', 'opacity', 'smoothing'])
 def test_dials_follow_the_finger(pdf_edit, tool, dial):
     """A dial starts from the bead, the arc or the number, and never stalls."""
     d = Dials(pdf_edit, tool)
-    low, high, side = (1, 30, -1) if dial == 'width' else (10, d.top, 1)
+    low, high, mid, col = {'width': (1,30,-60,0), 'opacity': (10,d.top,60,1), 'smoothing': (0,100,180,2)}[dial]
     # From either end the bead stays under the finger, a little at a time.
-    for v, a, step in ((low, 142, -3), (high, 38, 3)):
+    for v, a, step in ((low, -50, 3), (high, 50, -3)):
         d.put(dial, v)
-        log = [row[0 if dial == 'width' else 1] for row in d.touch(*[d.at(side * (a + step * k)) for k in range(21)])]
+        log = [row[col] for row in d.touch(*[d.at(mid + a + step * k) for k in range(21)])]
         assert len(log) > 10
-        assert abs(log[-1] - side * (a + step * 20)) < 2, (v, log[-1])
+        assert abs(log[-1] - (a + step * 20)) < 2, (v, log[-1])
         assert max(abs(p - q) for p, q in zip(log, log[1:])) < 8, v
     # From the number, no direction is dead.
     start, least = (8, 3) if dial == 'width' else (35, 5)
@@ -875,9 +904,9 @@ def test_dials_follow_the_finger(pdf_edit, tool, dial):
         d.touch(*[(x + 8 * k * dx, y + 8 * k * dy) for k in range(6)])
         assert abs(d.value(dial) - start) >= least, turn
     # A tap on the arc goes there, also next to a tool.
-    for a, share in ((120, .21), (90, .5), (60, .79)):
-        d.touch(d.at(side * a),radius=22)
-        expected = 1 + 29 * share ** 1.25 if dial == 'width' else 10 + (d.top - 10) * share
+    for a, share in ((-29, .21), (0, .5), (29, .79)):
+        d.touch(d.at(mid + a),radius=22)
+        expected = 1 + 29 * share ** 1.25 if dial == 'width' else low + (high - low) * share
         assert abs(d.value(dial) - expected) <= (1 if dial == 'width' else 5), (a, d.value(dial))
     assert d.held() == tool and d.middle() == d.home and d.js(OPEN)
 
@@ -888,33 +917,34 @@ def test_dials_take_a_trembling_tap(pdf_edit):
     for off in (5, 10, 20):
         for shake in (0, 1, 2, 3):
             d.put('opacity', 55)
-            x, y = d.at(90 - off)
+            x, y = d.at(60 + off)
             d.touch((x, y), *[(x + shake, y), (x, y + shake)] if shake else [])
             assert d.value('opacity') > 55, (off, shake)
-            assert abs(d.value('opacity') - (10 + 90 * (52 + off) / 104)) <= 3.75, (off, shake, d.value('opacity'))
+            assert abs(d.value('opacity') - (10 + 90 * (50 + off) / 100)) <= 3.75, (off, shake, d.value('opacity'))
     assert d.middle() == d.home
 
 
-@pytest.mark.parametrize('dial', ['width', 'opacity'])
+@pytest.mark.parametrize('dial', ['width', 'opacity', 'smoothing'])
 def test_dials_tell_a_tap_from_a_rest(pdf_edit, dial):
     """The number and the bead keep the value under a finger that does not drag. The arc takes the finger's."""
     d = Dials(pdf_edit, 'Pen')
-    side, wrong = (-1, []) if dial == 'width' else (1, [])
+    mid, wrong = {'width': -60, 'opacity': 60, 'smoothing': 180}[dial], []
+    low = 0 if dial == 'smoothing' else 10
     for start in ((4, 15) if dial == 'width' else (55, 100)):
         d.put(dial, start)
-        share = ((start - 1) / 29) ** .8 if dial == 'width' else (start - 10) / 90
-        bead = 142 - 104 * share
+        share = ((start - 1) / 29) ** .8 if dial == 'width' else (start - low) / (100 - low)
+        bead = mid - 50 + 100 * share
         # 11 degrees beside the bead is just outside its circle.
-        aside = bead + 11
-        there = 1 + 29 * ((142 - aside) / 104) ** 1.25 if dial == 'width' else 10 + 90 * (142 - aside) / 104
-        for place, spot, expected in (('number', centre(d.js, f'[data-ink={dial}]'), start), ('bead', d.at(side * bead), start),
-                                      ('arc', d.at(side * aside), there)):
+        aside = bead - 11
+        there = 1 + 29 * (share - .11) ** 1.25 if dial == 'width' else low + (100 - low) * (share - .11)
+        for place, spot, expected in (('number', centre(d.js, f'[data-ink={dial}]'), start), ('bead', d.at(bead), start),
+                                      ('arc', d.at(aside), there)):
             for press, shakes, ms in (('tap', [0], 120), ('rest', [0], 400), ('shake', [1, 2, 3], 120), ('slow shake', [1, 2], 400)):
                 for shake in shakes:
                     d.put(dial, start)
                     x, y = spot
                     d.touch((x, y), *[(x + shake, y), (x, y + shake)] if shake else [], ms=ms)
-                    if abs(d.value(dial) - expected) > (0 if place != 'arc' else .75 if dial == 'width' else 3.75):
+                    if abs(d.value(dial) - expected) > (0 if place != 'arc' else 3.75 if dial == 'opacity' else .75):
                         wrong.append((place, press, shake, start, d.value(dial)))
     assert not wrong
     assert d.middle() == d.home
@@ -931,10 +961,10 @@ def test_dials_leave_the_tools_alone(pdf_edit):
     assert d.value('width') == 8 and d.middle() == d.home
     d.touch(d.at(-360 / 7, 64))
     assert d.held() == 'Marker' and d.js(OPEN) and d.value('width') > 8
-    d.put('width', 8)
+    d.put('width', 5)
     # A drag that missed the arc by a hair is still the dial's.
     d.touch(*[d.at(-360 / 7 - 4 * k, 70) for k in range(8)])
-    assert d.value('width') < 20 and d.value('width') != 8 and d.middle() == d.home
+    assert 5 < d.value('width') < 20 and d.middle() == d.home
     d.put('width', 8)
     # A drag that starts on a tool carries the wheel and leaves the value.
     d.touch(*[(d.at(-360 / 7, 76)[0] - 4 * k, d.at(-360 / 7, 76)[1] - 4 * k) for k in range(8)])

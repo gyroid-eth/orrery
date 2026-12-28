@@ -56,6 +56,15 @@ function paint(g,p,items,end=items.length,mini=false,more=false){
 }
 // Fit a short arc through sparse samples, without waiting for the next event.
 // Store its points once so live ink, hit testing and export use the same path.
+// Filter dense samples once, before interpolation. Never move an already
+// painted point. Cap lag in screen pixels and leave sparse corners intact.
+function smoothPoint(stroke,p){
+ const last=stroke.line[stroke.line.length-1],dx=last[0]-p[0],dy=last[1]-p[1]
+ const d=(dx*dx+dy*dy)*stroke.factor**2
+ if(d>144)return
+ const mix=stroke.smooth*36/(36+d)
+ p[0]+=dx*mix;p[1]+=dy*mix
+}
 function appendPoint(stroke,p){
  const {line,previous}=stroke,last=line[line.length-1]
  stroke.previous=last
@@ -620,20 +629,27 @@ html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!imp
 .ink-wheel .pw-tool.pw-step svg{width:21px;height:21px}
 .ink-wheel .pw-tool:disabled{color:var(--faint);cursor:default}
 .ink-wheel .pw-tool:disabled svg{opacity:.55;transform:none}
-.ink-wheel .pw-orbits{position:absolute;left:-67px;top:-67px;width:134px;height:134px;pointer-events:none;color:rgb(var(--fg)/.34);transition:opacity .2s .16s}
+.ink-wheel .pw-orbits{position:absolute;left:-67px;top:-67px;width:134px;height:134px;pointer-events:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;fill:none;transition:opacity .2s .16s}
+.ink-wheel .pw-lit{stroke:none;fill:transparent}
+.ink-wheel .pw-held .pw-lit{fill:#45301c}
+.ink-wheel .pw-held{color:#ffd18b}
+.ink-wheel[data-tone=light] .pw-held{color:#884600}
+.ink-wheel[data-tone=light] .pw-held .pw-lit{fill:#ffdfa1}
 .ink-wheel .pw-moon{position:absolute;width:0;height:0;pointer-events:none;transform:rotate(var(--r));transition:transform .14s var(--ease),opacity .2s .16s}.ink-wheel .pw-moon.pw-drag{transition:none}
-.ink-wheel .pw-moon::after{content:'';position:absolute;width:14px;height:14px;margin:-9.5px;top:-57px;border-radius:50%;background:var(--dim);border:2.5px solid var(--core);transition:transform .2s var(--spring)}
-.ink-wheel .pw-moon.pw-held::after{transform:scale(1.2);background:rgb(var(--fg))}
-.ink-wheel .pw-dial{width:44px;height:72px;left:-22px;top:-36px;border-radius:24px;cursor:ns-resize;font-variant-numeric:tabular-nums;letter-spacing:-.02em;transition:transform .4s .1s var(--spring),opacity .18s .1s}
-.ink-wheel [data-ink=width]{transform:translateX(-36px)}.ink-wheel [data-ink=opacity]{transform:translateX(38.5px)}
+.ink-wheel .pw-moon::after{content:'';position:absolute;width:6px;height:6px;left:-3px;top:-65px;border-radius:50%;background:currentColor;transition:transform .2s var(--spring)}
+.ink-wheel .pw-moon.pw-held::after{transform:scale(1.3)}
+.ink-wheel .pw-dial{width:44px;height:44px;top:-22px;left:-22px;font:550 13px/1 system-ui;cursor:ns-resize;transform:rotate(var(--a)) translateY(-44px) rotate(calc(-1 * var(--a)))}
+.ink-wheel .pw-dial span{transform:translateY(6px)}
+.ink-wheel .pw-dial svg{position:absolute;top:3px;width:20px;height:20px}
 .ink-wheel .pw-off{opacity:.28;pointer-events:none}
 .ink-wheel .pw-bands{position:absolute;left:-74px;top:-74px;width:148px;height:148px;pointer-events:none}
-.ink-wheel .pw-bands path{fill:none;stroke:transparent;stroke-width:23;pointer-events:stroke;cursor:ns-resize}
+.ink-wheel .pw-bands path{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:ns-resize}
 .ink-wheel.pw-shut .pw-bands path,.ink-wheel .pw-bands .pw-off{pointer-events:none}
-.ink-wheel .pw-dot{width:44px;height:44px;left:-22px;top:-22px;transition:transform .4s .12s var(--spring),opacity .18s .1s}
-.ink-wheel .pw-dot::before{content:'';width:17px;height:17px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1.25px rgb(var(--fg)/.36);transition:transform .16s var(--ease)}
+.ink-wheel .pw-dot{background:var(--disc);box-shadow:inset 0 0 0 1px var(--rim);width:44px;height:44px;left:-22px;top:-22px;transition:transform .4s .12s var(--spring),opacity .18s .1s}
+.ink-wheel .pw-dot::before{content:'';width:25px;height:25px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1.25px rgb(var(--fg)/.36);transition:transform .16s var(--ease)}
 .ink-wheel .pw-dot:hover::before{transform:scale(1.18)}.ink-wheel .pw-dot:active::before{transform:scale(.86)}
-.ink-wheel [data-ink=recent0]{transform:translateY(-41px)}.ink-wheel [data-ink=recent1]{transform:translateY(41px)}
+.ink-wheel [data-ink=recent0]{transform:translate(-106px,106px)}.ink-wheel [data-ink=recent1]{transform:translate(106px,106px)}
+.ink-wheel .pw-corona.pw-on~.pw-kick .pw-dot{visibility:hidden}
 .ink-wheel.pw-shut .pw-dial,.ink-wheel.pw-shut .pw-dot{opacity:0;pointer-events:none;transform:scale(.3);transition:transform .22s var(--ease),opacity .1s}
 .ink-wheel.pw-shut .pw-orbits,.ink-wheel.pw-shut .pw-moon{opacity:0;transition:opacity .08s}
 .ink-wheel [data-ink=color]{z-index:2;transition:transform .5s var(--spring)}
@@ -748,22 +764,36 @@ function wheelSound(signal){
  signal.addEventListener('abort',()=>{stop();ctx?.close()})
  return {tick,coast,stop,set(on){enabled=on;if(!on)stop()}}
 }
-let wheels=0
+const dialsAt={width:-60,opacity:60,smoothing:180}
+const isDial=id=>Object.hasOwn(dialsAt,id)
+const strength=b=>Number.isFinite(b.smoothing)?clamp(b.smoothing,0,100):40
+const dialStart=id=>dialsAt[id]-50
+function controls(){
+ const glyphs=[
+ '<path d="M-9 2 Q-4 2 3 -2 C11 -6 12 4 4 3 Q-4 2 -9 3Z" fill="currentColor"/>',
+ '<circle r="6.7" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M0 -6.5 A6.5 6.5 0 0 0 0 6.5Z" fill="currentColor"/>',
+ '<path d="M-9 3 C-3 -14 2 14 9 -3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>']
+ const arc=`M${polar(62,-50*rad)}A62 62 0 0 1 ${polar(62,50*rad)}`
+ let face='',keys='',bands=''
+ for(const [i,id] of Object.keys(dialsAt).entries()){
+  const a=dialsAt[id],name=id[0].toUpperCase()+id.slice(1)
+  face+=`<g transform="rotate(${a})" data-face="${id}"><path class="pw-lit" d="${sector(25,65,57*rad,0,0,0)}"/>
+   <path d="${arc}" opacity=".18"/><path d="${arc}" pathLength="100" data-progress="${id}"/></g>`
+  keys+=`<div class="pw-moon" data-moon="${id}"></div><button type="button" data-ink="${id}" class="pw-dial" style="--a:${a}deg" role="slider" aria-valuemin="${[1,10,0][i]}" aria-valuemax="${i?100:30}" title="${name}" aria-label="${name}"><span></span><svg aria-hidden="true" viewBox="-10 -10 20 20">${glyphs[i]}</svg></button>`
+  bands+=`<path data-dial="${id}" transform="rotate(${a})" d="M${polar(59,-60*rad)}A59 59 0 0 1 ${polar(59,60*rad)}"/>`
+ }
+ return `<div class="pw-tools"></div><svg class="pw-orbits" viewBox="-67 -67 134 134" aria-hidden="true">${face}</svg>${keys}<svg class="pw-bands" viewBox="-74 -74 148 148" aria-hidden="true">${bands}</svg>`
+}
 // `pen` owns the drawing state. The wheel shows it and reports what was touched.
 function wheel(bar,pen,signal){
  if(!document.getElementById('ink-wheel-css')){
   const style=document.createElement('style');style.id='ink-wheel-css';style.textContent=WHEEL_CSS;document.head.append(style)
  }
- const fade='ink-fade-'+ ++wheels
  bar.innerHTML=`<div class="ink-wheel pw-shut pw-idle" role="toolbar" aria-label="Pen tools">
 <div class="pw-corona" tabindex="-1" role="slider" aria-label="Color" aria-valuemin="0"><div class="pw-hit"></div><div class="pw-turn"></div><div class="pw-now"></div><div class="pw-pick"></div></div>
 <div class="pw-kick" inert><div class="pw-disc"></div><div class="pw-wedges"></div><div class="pw-core"></div>
-<svg class="pw-orbits" viewBox="-67 -67 134 134" aria-hidden="true"><defs><linearGradient id="${fade}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="currentColor"/><stop offset="1" stop-color="currentColor" stop-opacity=".12"/></linearGradient></defs><path fill="currentColor"/><path fill="none" stroke="url(#${fade})" stroke-width="4.5" stroke-linecap="round"/></svg>
-<div class="pw-moon" data-moon="width"></div><div class="pw-moon" data-moon="opacity"></div><div class="pw-tools"></div>
-<button type="button" data-ink="width" class="pw-dial" role="slider" aria-valuemin="1" aria-valuemax="30" title="Width" aria-label="Width"><span></span></button>
-<button type="button" data-ink="opacity" class="pw-dial" role="slider" aria-valuemin="10" title="Opacity" aria-label="Opacity"><span></span></button>
+${controls()}
 <button type="button" data-ink="recent0" class="pw-dot"></button><button type="button" data-ink="recent1" class="pw-dot"></button>
-<svg class="pw-bands" viewBox="-74 -74 148 148" aria-hidden="true"><path data-dial="width"/><path data-dial="opacity"/></svg>
 <button type="button" data-ink="color" title="Color" aria-label="Color" aria-expanded="false"><div><span></span><span></span></div>${svg('')}</button></div>
 <button type="button" data-ink="bead" aria-expanded="false"></button></div>
 <div class="ink-tag" aria-hidden="true"><div><i></i><output></output></div></div>`
@@ -779,13 +809,6 @@ function wheel(bar,pen,signal){
  { // three copies turn at different speeds, so the wedge stretches across and closes up
   const d=sector(69,126,SLOT/2*rad,1.5,7,10),w=(c,n)=>`<svg class="pw-wedge ${c}" viewBox="-130 -130 260 260" aria-hidden="true">${`<path d="${d}"/>`.repeat(n)}</svg>`
   wedges.innerHTML=w('pw-r',1)+w('pw-r pw-m',1)+w('pw-r pw-l',1)+w('',2)+w('pw-m',2)+w('pw-l',2)+'<svg class="pw-wedge pw-l pw-fold" viewBox="-130 -130 260 260" aria-hidden="true"><path d="M-5-121.500 0-117l5-4.500"/></svg>'
-  const left=[],right=[]
-  for(let k=0;k<=30;k++){const a=(-142+104/30*k)*rad,h=.5+2.6*(k/30)**1.3;left.push(polar(57+h,a));right.unshift(polar(57-h,a))}
-  const [a,b]=bar.querySelectorAll('.pw-orbits>path')
-  a.setAttribute('d','M'+left.concat(right).join('L')+'Z');b.setAttribute('d',`M${polar(57,142*rad)}A57 57 0 0 0 ${polar(57,38*rad)}`)
-  // The arc and its bead are what a finger goes for, so the band around them takes the press,
-  // out to the edge of the inner circle. Past it the tools begin.
-  for(const [id,k] of [['width',-1],['opacity',1]])$('[data-dial='+id+']').setAttribute('d',`M${polar(54.5,k*157*rad)}A54.5 54.5 0 0 ${k<0?1:0} ${polar(54.5,k*23*rad)}`)
  }
  // ── paint ──
  let shown='',at=null,isOpen=false,idle=true,dodging=0
@@ -806,12 +829,16 @@ function wheel(bar,pen,signal){
  const most=()=>pen.brush().type===1?60:100
  const turnOf=w=>((w-1)/29)**(1/1.25)
  let live=null // while a finger holds a dial: its place before rounding
- const seat=(id,t)=>$('[data-moon='+id+']').style.setProperty('--r',(id==='width'?-1:1)*(142-104*t)+'deg')
+ const seat=(id,t)=>{
+  $('[data-moon='+id+']').style.setProperty('--r',dialStart(id)+100*t+'deg')
+  $('[data-progress='+id+']').setAttribute('stroke-dasharray',t*100+' 101')
+ }
+ const parts=id=>[key(id),$('[data-moon='+id+']'),$('[data-dial='+id+']'),$('[data-face='+id+']')]
  function dials(){
   const {w,alpha}=pen.brush(),off=pen.held()==='Erase'
-  for(const [id,v] of [['width',w],['opacity',alpha]]){
+  for(const [id,v] of [['width',w],['opacity',alpha],['smoothing',strength(pen.brush())]]){
    key(id).firstChild.textContent=v;key(id).setAttribute('aria-valuenow',v)
-   for(const n of [key(id),$('[data-moon='+id+']'),$('[data-dial='+id+']')])n.classList.toggle('pw-off',off)
+   for(const n of parts(id))n.classList.toggle('pw-off',off)
    seat(id,live?.id===id?live.t:dialOf(id))
   }
   key('opacity').setAttribute('aria-valuemax',most())
@@ -980,42 +1007,46 @@ function wheel(bar,pen,signal){
   if(String(c)!==String(hot))aim(c)
  }
  function choose(color){pen.paint(color);close();sync()}
- // ── width and opacity ──
+ // ── width, opacity and smoothing ──
  function sample(id,dx=0){
   let {w,alpha,color}=pen.brush();const up=Y>206,i=tag.querySelector('i')
-  const out=tag.querySelector('output'),n=String(id==='width'?w:alpha);if(out.textContent!==n)out.textContent=n
+  const out=tag.querySelector('output'),n=String(id==='width'?w:id==='opacity'?alpha:strength(pen.brush()));if(out.textContent!==n)out.textContent=n
   tag.classList.add('pw-on')
-  if(live)id==='width'?w=1+29*live.t**1.25:alpha=10+(most()-10)*live.t // the picture moves with the finger, the number in steps
+  if(live&&id!=='smoothing')id==='width'?w=1+29*live.t**1.25:alpha=10+(most()-10)*live.t // the picture moves with the finger, the number in steps
   tag.style.transform=`translate(${clamp(X+clamp(dx*.35,-46,46),82,Math.max(82,g.wide-82))}px,${up?Y-170:Y+170}px)`;tag.style.setProperty('--from',up?'44px':'-44px')
   i.style.setProperty('--c',color);i.style.setProperty('--k',clamp(w*g.zoom/52,.02,1));i.style.setProperty('--o',alpha/100)
  }
- const dialOf=id=>id==='width'?turnOf(pen.brush().w):clamp((pen.brush().alpha-10)/(most()-10),0,1)
+ const dialOf=id=>id==='smoothing'?strength(pen.brush())/100:id==='width'?turnOf(pen.brush().w):clamp((pen.brush().alpha-10)/(most()-10),0,1)
  function setDial(id,t){
   t=clamp(t,0,1);live={id,t}
   const {w,alpha}=pen.brush(),W=1+29*t**1.25,A=10+(most()-10)*t
   // A value holds on a little past its half, so a finger that shakes as it lifts does not lose it.
-  if(id==='width'?Math.abs(W-w)>.75:Math.abs(A-alpha)>3.75){pen.size(id==='width'?{w:Math.round(W)}:{alpha:Math.round(A/5)*5});dials()}
+  if(id==='smoothing'){
+   if(Math.abs(100*t-strength(pen.brush()))>.75){pen.size({smoothing:Math.round(100*t)});dials()}
+   else seat(id,t)
+  }else if(id==='width'?Math.abs(W-w)>.75:Math.abs(A-alpha)>3.75){pen.size(id==='width'?{w:Math.round(W)}:{alpha:Math.round(A/5)*5});dials()}
   else seat(id,t)
  }
  // On the arc the bead stays under the finger, so further out is finer. From the number, or
  // straight across the arc, the finger slides: right and up are more, and turning never stalls.
  function hold(id,e,number){
-  const k=id==='width'?-1:1,a=angle(e),place=k*(142-104*dialOf(id)),off=mod(place-a+180,360)-180
-  g.id=id;g.k=k;g.a=a;g.v=dialOf(id);g.slide=number;g.run=[0,0];g.px=e.clientX;g.py=e.clientY;g.far=0;g.wide=bar.clientWidth;g.zoom=pen.scale()
+  const start=dialStart(id),a=mod(angle(e)-start+130,360)-130,off=100*dialOf(id)-a
+  g.id=id;g.base=start;g.a=g.tap=a;g.v=dialOf(id);g.slide=number;g.run=[0,0];g.px=e.clientX;g.py=e.clientY;g.far=0;g.wide=bar.clientWidth;g.zoom=pen.scale()
   g.off=!number&&Math.abs(off)*rad*57<16?off:0;g.was=key(id).textContent // take the bead where it is, or call it to the finger
-  $('[data-moon='+id+']').classList.add('pw-held')
-  if(!number&&!g.off)setDial(id,(142-k*a)/104);sample(id)
+  for(const n of parts(id))n.classList.add('pw-held')
+  if(!number&&!g.off)setDial(id,a/100);sample(id)
  }
  function pull(e){
   const dx=e.clientX-g.x,dy=e.clientY-g.y,[x,y]=from(e),far=Math.hypot(dx,dy),was=g.a
   g.far=Math.max(g.far,far)
+  if(g.far<4)return
   $('[data-moon='+g.id+']').classList.add('pw-drag')
-  if(Math.hypot(x,y)>24)g.a+=mod(angle(e)-g.a+180,360)-180
+  if(Math.hypot(x,y)>24)g.a+=mod(angle(e)-g.base-g.a+180,360)-180
   if(!g.slide&&!g.set&&far>8){
    const u=g.a0*rad,out=dx*Math.sin(u)-dy*Math.cos(u);g.set=true
    if(Math.abs(out)>.9*far){g.slide=true;g.v=live?.t??g.v;g.px=e.clientX;g.py=e.clientY}
   }
-  if(!g.slide){if(g.a!==was)setDial(g.id,(142-g.k*(g.a+g.off))/104);sample(g.id,dx);return}
+  if(!g.slide){if(g.a!==was)setDial(g.id,(g.a+g.off)/100);sample(g.id,dx);return}
   const mx=e.clientX-g.px,my=g.py-e.clientY
   if(!g.set){if(far<3)return;g.set=true}
   g.run=[g.run[0]*.8+mx,g.run[1]*.8+my];g.px=e.clientX;g.py=e.clientY
@@ -1024,7 +1055,7 @@ function wheel(bar,pen,signal){
  }
  let rolled=0
  function nudge(id,step){
-  const b=pen.brush();pen.size(id==='width'?{w:clamp(b.w+step,1,30)}:{alpha:clamp(b.alpha+5*step,10,most())});pen.keep();dials()
+  const b=pen.brush();pen.size(id==='smoothing'?{smoothing:clamp(strength(b)+step,0,100)}:id==='width'?{w:clamp(b.w+step,1,30)}:{alpha:clamp(b.alpha+5*step,10,most())});pen.keep();dials()
  }
  // ── one gesture at a time ──
  let origin=null,tapped=-1e4,quiet=null
@@ -1043,7 +1074,7 @@ function wheel(bar,pen,signal){
   origin=bar.getBoundingClientRect()
   // Chrome on a phone hands a touch to a button near it. For the dials the point itself decides.
   const under=document.elementFromPoint(e.clientX,e.clientY)||e.target,near=idOf(e.target)
-  const id=under.dataset.dial||(/^(width|opacity)$/.test(near)?idOf(under):near)
+  const id=under.dataset.dial||(isDial(near)?idOf(under):near)
   if(id==='bead'||el.classList.contains('pw-glide')){
    const m=new DOMMatrix(getComputedStyle(el).transform);el.classList.remove('pw-glide');put(m.e,m.f)
   }
@@ -1052,8 +1083,8 @@ function wheel(bar,pen,signal){
   if(id==='color'){g.was=blooming();bloom()}
   else if(id==='hit'){sound?.stop();setSpin(liveSpin());g.spin=spin;g.ang=angle(e);hover(e)}
   // Keep the fitted centre and scale under the finger until the dial is released.
-  else if(id!=='width'&&id!=='opacity'&&!/^recent/.test(id))close()
-  g.a0=angle(e);g.r0=Math.hypot(...from(e));if(id==='width'||id==='opacity')hold(id,e,!under.dataset.dial)
+  else if(!isDial(id)&&!/^recent/.test(id))close()
+  g.a0=angle(e);g.r0=Math.hypot(...from(e));if(isDial(id))hold(id,e,!under.dataset.dial)
  })
  el.addEventListener('pointermove',e=>{
   if(!g){
@@ -1064,14 +1095,14 @@ function wheel(bar,pen,signal){
    return
   }
   if(e.pointerId!==g.p)return
-  if(g.id==='width'||g.id==='opacity'){g.moved=true;pull(e);return}
+  if(isDial(g.id)){g.moved=true;pull(e);return}
   const dx=e.clientX-g.x,dy=e.clientY-g.y,dt=Math.max(1,e.timeStamp-g.t)
   if(!g.moved){
    if(Math.hypot(dx,dy)<6)return
    g.moved=true
-   if(isOpen&&g.r0>44&&g.r0<72&&Math.abs(Math.abs(g.a0)-90)<67&&pen.held()!=='Erase'&&!/^(color|hit|recent)/.test(g.id)){
+   if(isOpen&&g.r0>44&&g.r0<72&&pen.held()!=='Erase'&&!/^(color|hit|recent)/.test(g.id)){
     // A finger that missed the arc by a hair, on the empty rim of the tools. A tap there is the tool's.
-    hold(g.a0<0?'width':'opacity',e,false);g.far=9;return
+    hold(Math.abs(g.a0)>120?'smoothing':g.a0<0?'width':'opacity',e,false);g.far=9;return
    }
    if(g.id==='hit'){ // along the ring turns it; across it, or after a short hold, picks
     const a=g.ang*rad
@@ -1093,11 +1124,12 @@ function wheel(bar,pen,signal){
   const cancelled=e.type!=='pointerup',k=g,{id,moved}=g
   if(!cancelled&&moved&&(id==='color'||id==='hit'&&!k.turn))hover(e) // the colour where the finger left
   g=null;tapped=e.timeStamp;el.classList.remove('pw-carried');hush(e)
-  if(id==='width'||id==='opacity'){
+  if(isDial(id)){
    // A tap beside the bead calls it there. A finger is never quite still, so a short press that hardly moved
    // is a tap. So is a long one that changed nothing, unless it held the bead itself.
-   if(!cancelled&&k.off&&k.far<4&&(e.timeStamp-k.t0<250||Math.abs(k.off)*rad*57>9.5&&key(id).textContent===k.was))setDial(id,(142-k.k*k.a0)/104)
-   live=null;$('[data-moon='+id+']').classList.remove('pw-held','pw-drag');tag.classList.remove('pw-on');pen.keep();close();dials();sync();return
+   if(!cancelled&&k.off&&k.far<4&&(e.timeStamp-k.t0<250||Math.abs(k.off)*rad*57>9.5&&key(id).textContent===k.was))setDial(id,k.tap/100)
+   live=null;for(const n of parts(id))n.classList.remove('pw-held','pw-drag')
+   tag.classList.remove('pw-on');pen.keep();close();dials();sync();return
   }
   if(id==='color'||id==='hit'){
    if(k.turn){ // coasts, and a ray always lands square
@@ -1138,11 +1170,11 @@ function wheel(bar,pen,signal){
   e.preventDefault();e.stopPropagation()
   const d=clamp(e.deltaY||e.deltaX,-60,60),id=idOf(e.target)
   if(blooming()&&!g){const a=liveSpin();cross(a,a+d*.35,16);setSpin(a+d*.35)}
-  else if(id==='width'||id==='opacity'){rolled-=d;if(Math.abs(rolled)>=24){nudge(id,Math.sign(rolled));rolled=0}}
+  else if(isDial(id)){rolled-=d;if(Math.abs(rolled)>=24){nudge(id,Math.sign(rolled));rolled=0}}
  },{passive:false})
  el.addEventListener('keydown',e=>{
   const id=e.target.dataset.ink,step={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key]
-  if(step&&(id==='width'||id==='opacity')){
+  if(step&&isDial(id)){
    e.preventDefault();e.stopPropagation()
    nudge(id,step)
   }
@@ -1504,7 +1536,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    const point=ev=>[Math.max(0,Math.min(W,(ev.clientX-r.left)/factor)),Math.max(0,Math.min(height,(ev.clientY-r.top)/factor))]
    const g=erasing?null:canvas(p,tinted(pen),pen.type===1)
    if(g){g.canvas.style.opacity=brush.alpha/100;if(!tinted(pen))layer.append(g.canvas)}
-   writer={id:e.pointerId,p,g,pen,factor,point,line:[point(e)],touch:e.pointerType==='touch',
+   writer={id:e.pointerId,p,g,pen,smooth:g?strength(pen)*.008:0,factor,point,line:[point(e)],touch:e.pointerType==='touch',
     stylus:e.pointerType==='pen',colour:g&&paint(g,pen,itemsOf(page))}
   }
   layer.onpointermove=e=>{
@@ -1527,7 +1559,11 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    if(writer?.id!==e.pointerId)return
    const {line,g,point}=writer,events=e.getCoalescedEvents?.()
    writer.start=line.length-1
-   for(const ev of events?.length?events:[e])appendPoint(writer,point(ev))
+   for(const ev of events?.length?events:[e]){
+    const next=point(ev)
+    if(writer.smooth)smoothPoint(writer,next)
+    appendPoint(writer,next)
+   }
    // The live sheet already multiplies with the paper. Its segments must not
    // multiply with each other, even when the pointer doubles back.
    if(g)stroke(g,line.slice(writer.start),{...writer.pen,alpha:100,dark:true},writer.colour)
