@@ -144,7 +144,7 @@ final class StickerStack: NSObject {
     var end: (() -> Void)?
     var openReader: (String?,Note) -> Bool = StickerLink.open
     var askVault: (String,Bool,@escaping (String)->Void) -> Void = { StickerReplies.note($0,open:$1,completion:$2) }
-    var askAttachment: (Note,Bool,@escaping StickerReplies.Completion) -> Void = { StickerReplies.attachment($0,open:$1,completion:$2) }
+    var askAttachment = StickerReplies.attachment
     var revealFile: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     private(set) var selected: String?
     private var models = [String:StickerCard]()
@@ -328,7 +328,7 @@ final class StickerStack: NSObject {
                 view.addSubview(attachment)
             }
             if let path = item.file {
-                model.actions[1].invoke = { [weak self] in self?.reveal(path, item:item) }
+                model.actions[1].invoke = { [weak self] in self?.attachment(item,open:true) }
                 model.vault?.invoke = { [weak self] in self?.vault(path,item.id,open:true) }
             }
             if let vault = model.vault { view.addSubview(vault) }
@@ -633,9 +633,14 @@ final class StickerStack: NSObject {
     private func attachment(_ item:Note, open:Bool) {
         let id = item.id
         if open { (cards[id]?.contentView as? StickerView)?.subtitle = "Opening…" }
-        askAttachment(item,open) { [weak self] answer in
+        askAttachment(item,senders[id],open) { [weak self] answer in
             guard let self, let model = self.models[id] else { return }
             let status = answer["status"]
+            if open, status != "opened", let path = item.file {
+                (self.cards[id]?.contentView as? StickerView)?.subtitle = model.sender
+                self.reveal(path,item:item)
+                return
+            }
             if open {
                 (self.cards[id]?.contentView as? StickerView)?.subtitle =
                     status == "opened" ? model.sender : answer["reason"] ?? "Couldn’t open the file"

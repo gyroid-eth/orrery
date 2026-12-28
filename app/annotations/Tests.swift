@@ -771,7 +771,7 @@ struct Tests {
         shared.detail = "［添付はスマホの付箋でも開けます］ 見本です。"
         shared.sync = StickerSync(key:.init(origin_instance:"lab",sender_id:7,request_id:"one"),revision:3)
         var asked = [Bool](), answer = ["status":"none"]
-        peerStack.askAttachment = { note,open,done in
+        peerStack.askAttachment = { note,_,open,done in
             precondition(note.id == shared.id)
             asked.append(open)
             done(open ? ["status":"failed","reason":"Computer offline"] : answer)
@@ -1114,8 +1114,15 @@ struct Tests {
         try check(!first.isKeyWindow && card.card!.actions[0].frame.maxX <= card.bounds.width-34,
                   "activated panel or covered close button")
         card.card!.actions[0].performClick(nil)
+        stack.askAttachment = { item, sender, open, done in
+            precondition(open && sender == "Agent" && item.file == source.path)
+            done(["status":"opened"])
+        }
         card.card!.actions[1].performClick(nil)
-        try check(revealed == source && stack.readerAvailable, "destination")
+        try check(revealed == nil && card.subtitle == card.card!.sender, "preview also opened Finder")
+        stack.askAttachment = { _,_,_,done in done(["status":"unavailable"]) }
+        card.card!.actions[1].performClick(nil)
+        try check(revealed == source && stack.readerAvailable, "offline Finder fallback")
         drag(other,0,0)
         stack.stopTransition()
         try check(stack.selected == "two" && first.frame.height == compact, "only one expansion")

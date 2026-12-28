@@ -1,4 +1,4 @@
-/* Recorded files pinned in a local conversation. Never save a path or a live grant. */
+/* One recorded file per local conversation. Never save a path or a live grant. */
 (function(root){
   'use strict';
   const digest=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
@@ -6,75 +6,47 @@
   const prefix=page=>/^([0-9a-f]{24}):/.exec(page?.after)?.[1];
   const items=event=>[...(event.references||[]),...(event.markdown_images||[]),event.step?.image].filter(Boolean);
   function mount({scroll,source,current,events,open,listen}){
-    let scope,file,snapshot,saved=[],action,request;
-    const bar=document.createElement('div'),list=document.createElement('div'),reason=document.createElement('span');
+    let scope,file,snapshot,saved,action,request;
+    const bar=document.createElement('div'),label=document.createElement('span'),reason=document.createElement('span');
     bar.className='conversation-file-pin';
     function button(icon,title,click){
       const node=document.createElement('button');
       node.type='button';node.className='oc-btn oc-btn--quiet oc-btn--s';
       node.innerHTML=root.OrreryIcons.markup(icon);node.title=title;node.setAttribute('aria-label',title);
-      node.addEventListener('click',click);return node;
+      node.addEventListener('click',click);bar.append(node);return node;
     }
-    const nodes=new Map();
-    list.className='conversation-file-pins';
-    reason.setAttribute('role','status');bar.append(list,reason);
+    const show=button('pin','Open pinned file',reopen);
+    show.classList.add('oc-btn--auto','oc-btn--text');label.dataset.demoPath='';show.append(label);
+    show.removeAttribute('aria-label');  // The file name it shows is its name.
+    button('close','Unpin file',()=>{if(save(null))scroll.focus({preventScroll:true});});
+    reason.setAttribute('role','status');bar.append(reason);
     const key=()=>'oc-pinned-file:'+scope;
-    const valid=p=>digest(p?.key)&&position(p.row)&&typeof p.label==='string'&&p.label&&p.label.length<=160;
-    const caption=name=>name.length<=22?name:name.slice(0,10)+'…'+name.slice(-10);
     function cancel(){
-      request?.abort();request=null;reason.textContent='';
-      for(const node of nodes.values()){
-        node.show.disabled=false;node.show.removeAttribute('aria-current');
-      }
-    }
-    function make(pin){
-      const pair=document.createElement('div'),label=document.createElement('span'),order=document.createElement('small');
-      const show=button('pin','Open pinned file',()=>reopen(pin,show));
-      show.classList.add('oc-btn--auto','oc-btn--text');show.removeAttribute('aria-label');
-      label.dataset.demoPath='';label.textContent=caption(pin.label);
-      function remove(){
-        const index=saved.findIndex(p=>p.key===pin.key);
-        if(index<0||!save(saved.filter(p=>p.key!==pin.key)))return;
-        const next=saved[index]||saved[index-1];
-        if(next)nodes.get(next.key).show.focus();else scroll.focus({preventScroll:true});
-      }
-      show.onkeydown=e=>{if(e.key==='Delete'){e.preventDefault();remove();}};
-      show.append(label,order);pair.append(show,button('close','Unpin file',remove));
-      return {pair,show,order};
+      request?.abort();request=null;show.disabled=false;reason.textContent='';
     }
     function paint(){
-      const keep=new Set(saved.map(p=>p.key)),counts=new Map();
-      for(const [id,node] of nodes)if(!keep.has(id)){node.pair.remove();nodes.delete(id);}
-      if(!saved.length)bar.remove();else if(!bar.parentNode)scroll.before(bar);
-      for(const pin of saved){const name=caption(pin.label);counts.set(name,(counts.get(name)||0)+1);}
-      saved.forEach((pin,i)=>{
-        let node=nodes.get(pin.key);
-        if(!node)nodes.set(pin.key,node=make(pin));
-        if(list.children[i]!==node.pair)list.insertBefore(node.pair,list.children[i]||null);
-        node.order.textContent=counts.get(caption(pin.label))>1?'#'+(i+1):'';
-        if(action?.pin.key===pin.key)node.show.setAttribute('aria-current','true');
-        else node.show.removeAttribute('aria-current');
-      });
+      // Without a pin the conversation gains no row or hidden buttons. A row in
+      // place never moves, because one of its buttons may hold the focus.
+      if(!saved)bar.remove();else if(!bar.parentNode)scroll.before(bar);
+      label.textContent=saved?.label||'';
       if(!action?.control)return;
-      const pressed=keep.has(action.pin.key),control=action.control;
-      control.title=pressed?'Unpin file':'Pin file to this conversation';
+      const pressed=action.pin.key===saved?.key,control=action.control;
+      control.title=pressed?'Unpin file':saved?'Replace pinned file':'Pin file to this conversation';
       control.setAttribute('aria-label',control.title);control.setAttribute('aria-pressed',String(pressed));
     }
     function restore(){
-      cancel();saved=[];
+      cancel();saved=null;
       try{
-        const value=scope&&JSON.parse(localStorage.getItem(key()));
-        // Read the original one-pin object without rewriting it on load.
-        const pins=(Array.isArray(value)?value:[value]).filter(valid);
-        saved=[...new Map(pins.map(p=>[p.key,p])).values()];
+        const pin=scope&&JSON.parse(localStorage.getItem(key()));
+        if(digest(pin?.key)&&position(pin.row)&&typeof pin.label==='string'&&pin.label&&pin.label.length<=160)saved=pin;
       }catch(_){}
       paint();
     }
-    function save(pins){
+    function save(pin){
       if(!scope||!current())return false;
-      try{if(pins.length)localStorage.setItem(key(),JSON.stringify(pins));else localStorage.removeItem(key());}
+      try{if(pin)localStorage.setItem(key(),JSON.stringify(pin));else localStorage.removeItem(key());}
       catch(_){root.showToast?.('Could not save the file pin. Check device storage.',true);return false;}
-      cancel();saved=pins;paint();return true;
+      cancel();saved=pin;paint();return true;
     }
     listen(root,'storage',event=>{if(scope&&(!event.key||event.key===key()))restore();});
     function bind(page){
@@ -95,19 +67,14 @@
       if(!digest(item?.file_pin_key)||typeof ref.label!=='string'||!ref.label)return;
       const pin={row:event.id,key:item.file_pin_key,label:ref.label.split('/').pop().slice(0,160)};
       const entry=action={pin,
-        click(){
-          if(action!==entry)return;
-          if(nodes.has(pin.key))save(saved.filter(p=>p.key!==pin.key));
-          else if(save([...saved,pin]))list.scrollLeft=list.scrollWidth;
-        },
+        click(){if(action===entry)save(saved?.key===pin.key?null:pin);},
         attach(control){if(action!==entry){control.remove();return;}entry.control=control;paint();},
       };
       return entry;
     }
-    async function reopen(pin,show){
-      const name=current();
-      if(!name||!file)return;
-      cancel();
+    async function reopen(){
+      const name=current(),pin=saved;
+      if(!name||!pin||!file||request)return;
       const mine=request=new AbortController();
       show.disabled=true;reason.textContent='';
       try{
@@ -128,7 +95,7 @@
         if(mine===request){request=null;show.disabled=false;}
       }
     }
-    return {bind,preview,cancel(){action=null;cancel();}};
+    return {bind,preview,cancel};
   }
   root.OrreryConversationFilePin=Object.freeze({mount});
 })(window);
