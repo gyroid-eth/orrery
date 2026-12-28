@@ -1433,6 +1433,33 @@ def test_search_query_matches_remote_name_role_model_and_machine():
     assert data["miss"] == []
 
 
+def test_remote_rows_and_counts_show_act_disp():
+    data = run_node(
+        """
+        const row = (name, state) => ({ mail_instance_id: 'inst-a', agent_id: name, name, isLocal: false, shareable: true, running: true, ...state });
+        F.setLiveSnapshot({
+          synthetic: false,
+          machines: [
+            { id: 'inst-a', mail_instance_id: 'inst-a', name: 'host-a', slug: 'host-a', tone_token: 'peer-a', isLocal: false, shareable: true },
+          ],
+          agents: [
+            row('Unread', { act_state: 'wait', act_disp: 'work' }),
+            row('Resting', { act_state: 'wait', act_disp: 'wait' }),
+            row('Older', { act_state: 'wait' }),
+            row('OlderWork', { act_state: 'work' }),
+            row('Asking', { act_state: 'question', act_disp: 'question' }),
+            row('Stalled', { act_state: 'stalled', act_disp: 'stalled' }),
+          ],
+        });
+        const model = A.buildModel(F, { localAgents: [] }, { enabled: true });
+        console.log(JSON.stringify([model.machineGroups[0].workingCount,
+          Object.fromEntries(model.remoteAgents.map(a => [a.name, A.presenceInfo(a.raw).key]))]));
+        """
+    )
+    assert data == [2, {"Unread": "working", "Resting": "waiting", "Older": "waiting", "OlderWork": "working",
+                        "Asking": "question", "Stalled": "stalled"}]
+
+
 def test_working_detection_and_pin_key_contract():
     data = run_node(
         """

@@ -66,20 +66,21 @@ def test_roster_state_follows_the_cards_and_returns_to_telemetry():
 let waits=new Map([['Wait','ask'],['Work','question'],['Asked','ask'],['Off','ask']]);
 const readerApproval={waiting:()=>waits};
 ''' + function + '''
-const rows=[{name:'Wait',running:true,act_state:'wait'},{name:'Work',running:true,act_state:'work'},
+const rows=[{name:'Wait',running:true,act_state:'wait',act_disp:'work'},{name:'Work',running:true,act_state:'work',act_disp:'work'},
   {name:'Asked',running:true,act_state:'question'},{name:'Off',running:false,act_state:'wait'},
   {name:'Other',running:true,act_state:'wait'}];
-const states=()=>rows.map(row=>row.act_state);
-const first=applyReaderWaits(rows);const shown=states();
+const states=()=>rows.map(row=>row.act_state),shownStates=()=>rows.map(row=>row.act_disp??row.act_state);
+const first=applyReaderWaits(rows);const shown=states(),display=shownStates();
 waits.delete('Asked');waits.delete('Off');
 const again=applyReaderWaits(rows);const stillShown=states();
 waits=new Map();const cleared=applyReaderWaits(rows);
-console.log(JSON.stringify([first,shown,again,stillShown,cleared,states()]));
+console.log(JSON.stringify([first,shown,again,stillShown,cleared,states(),display,shownStates()]));
 '''
     result = subprocess.run([node, '-e', script], capture_output=True, text=True, check=True)
     shown = ['ask', 'question', 'question', 'wait', 'wait']
     assert json.loads(result.stdout) == [True, shown, False, shown, True,
-                                         ['wait', 'work', 'question', 'wait', 'wait']]
+                                         ['wait', 'work', 'question', 'wait', 'wait'],
+                                         shown, ['work', 'work', 'question', 'wait', 'wait']]
 
 
 def test_only_the_current_terminal_menu_counts_in_need_you(approval_browser):  # noqa: F811

@@ -669,6 +669,8 @@ def prepare_agents_payload(
             if agent.get("running") and agent.get("act_state") == "wait" \
                     and pane_has_pending_user_question(agent["name"], tmux_bin, roster_pass):
                 agent["act_state"] = "question"
+                if "act_disp" in agent:
+                    agent["act_disp"] = "question"
                 changed = True
     if not changed:
         return payload
