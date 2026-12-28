@@ -54,6 +54,40 @@ function paint(g,p,items,end=items.length,mini=false,more=false){
  pattern.setTransform(transform.inverse())
  return pattern
 }
+// Fit a short arc through sparse samples, without waiting for the next event.
+// Store its points once so live ink, hit testing and export use the same path.
+function appendPoint(stroke,p){
+ const {line,previous}=stroke,last=line[line.length-1]
+ stroke.previous=last
+ const dx=p[0]-last[0],dy=p[1]-last[1],d=dx*dx+dy*dy
+ if(previous&&stroke.g&&d>36){
+  const u=last[0]-previous[0],v=last[1]-previous[1],q=u*u+v*v,dot=u*dx+v*dy
+  // Leave corners, reversals and sudden changes of speed alone.
+  if(q*4>d&&d*4>q&&dot>0&&4*dot*dot>q*d){
+   const bend=(u*dy-v*dx)/(Math.sqrt(q*d)+dot)
+   const lift=Math.abs(bend)*Math.sqrt(d)/4
+   if(lift>.25&&lift<=6){
+    // The first span only gets a direction at the third sample. Replace
+    // that provisional chord once on the live sheet, before it can overlap.
+    if(line.length===2&&Math.abs(bend)*Math.sqrt(q)<=24){
+     stroke.g.clearRect(0,0,W,stroke.p.height)
+     line.pop()
+     arc(previous,u,v,bend);line.push(last)
+     stroke.start=0
+    }
+    arc(last,dx,dy,bend)
+   }
+  }
+ }
+ line.push(p)
+ function arc(a,x,y,bend){
+  const steps=Math.min(5,Math.ceil(Math.sqrt(Math.abs(bend)*Math.sqrt(x*x+y*y))))
+  for(let i=1;i<steps;i++){
+   const t=i/steps,k=bend*t*(1-t)
+   line.push([clamp(a[0]+x*t+y*k,0,W),clamp(a[1]+y*t-x*k,0,stroke.p.height)])
+  }
+ }
+}
 function segment(g,s){
  g.moveTo(...s[0])
  for(const xy of s)g.lineTo(...xy)
@@ -1452,11 +1486,12 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
     }
    }
    if(writer?.id!==e.pointerId)return
-   const {line,g,point}=writer,start=line.length-1,events=e.getCoalescedEvents?.()
-   for(const ev of events?.length?events:[e])line.push(point(ev))
+   const {line,g,point}=writer,events=e.getCoalescedEvents?.()
+   writer.start=line.length-1
+   for(const ev of events?.length?events:[e])appendPoint(writer,point(ev))
    // The live sheet already multiplies with the paper. Its segments must not
    // multiply with each other, even when the pointer doubles back.
-   if(g)stroke(g,line.slice(start),{...writer.pen,alpha:100,dark:true},writer.colour)
+   if(g)stroke(g,line.slice(writer.start),{...writer.pen,alpha:100,dark:true},writer.colour)
   }
   layer.onpointerup=layer.onpointercancel=layer.onlostpointercapture=e=>{
    fingers.delete(e.pointerId)
@@ -1466,7 +1501,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    if(writer.stylus)quietUntil=e.timeStamp+320
    cancel()
    if(e.type==='pointerup'){
-    line.push(point(e))
+    appendPoint(completed,point(e))
     p.finishing=completed
     try{finish(p,line,factor,pen)}finally{p.finishing=null}
    }

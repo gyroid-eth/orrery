@@ -503,6 +503,7 @@ def touch_page(cockpit):
         zoom(){counts.zoom++},ready:()=>true,draft:{find:()=>({ink:{items}}),write:(p,v)=>{items=v;return true}}})
       api.bind(page,1,360);api.show(true);api.mode(true)
       const layer=page.querySelector('.conversation-ink-layer'),wheel=host.querySelector('.ink-wheel')
+      window.inkItems=()=>items
       layer.setPointerCapture=()=>{} // synthetic pointers have no native capture
       window.emit=(id,type,x,width=10,onWheel=false)=>{
         const el=onWheel?wheel.querySelector(onWheel==='Undo'?'[data-ink=Undo]':'[data-ink=bead]'):layer
@@ -513,6 +514,27 @@ def touch_page(cockpit):
     })()""")
     wait("!!document.querySelector('.conversation-ink-layer.drawing')?.offsetWidth")
     return js
+
+
+def test_sparse_circle_is_one_rounded_erasable_stroke(cockpit):
+    js = touch_page(cockpit)
+    js("""(()=>{
+      const layer=document.querySelector('.conversation-ink-layer')
+      for(let i=0;i<=12;i++){
+        const a=i*Math.PI/6
+        layer.dispatchEvent(new PointerEvent(i?'pointermove':'pointerdown',{pointerType:'pen',pointerId:9,
+          buttons:1,bubbles:true,clientX:300+85*Math.cos(a),clientY:140+85*Math.sin(a)}))
+      }
+      emit(9,'up',385)
+    })()""")
+    line, = js("inkItems().map(item=>item.line)")
+    # Original samples are on the circle. Straight chords miss by almost 3 px.
+    for (x, y), (u, v) in zip(line, line[1:]):
+        assert abs(math.hypot((x+u)/2-300, (y+v)/2-140)-85) < .5
+    js("""document.querySelector('[data-ink=bead]').click()
+        document.querySelector('[data-ink=Erase]').click()
+        emit(9,'down',215);emit(9,'up',215)""")
+    assert js("inkItems().length") == 0
 
 
 def test_palm_alone_does_not_pan_before_the_pen_lands(cockpit):
