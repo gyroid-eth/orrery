@@ -10,7 +10,7 @@ Use Claude Code, Codex, Gemini, DeepSeek, OpenCode Go, and local LLMs through th
 Claude Code, Codex, dsh, Hermes or Antigravity can each run as a top-level orchestrator and [hand work to child agents](docs/en/delegation.md#start-a-top-level-orchestrator-and-its-children).
 
 [日本語](README.md) · [90s Video (JA / visual walkthrough)](https://youtu.be/hqcrfper85Y)
-· [Video gallery](https://gyroid-eth.github.io/orrery/?lang=en)
+· [Try it in your browser](https://gyroid-eth.github.io/orrery/try/#en)
 · [Gallery](#orrery-at-a-glance) · [Feature details](#feature-details) · [Agents & OS](#supported-agents--platforms) · [Get started](#get-started) · [Guides](docs/en/README.md#choose-a-task)
 
 </div>
@@ -30,7 +30,7 @@ Claude Code, Codex, dsh, Hermes or Antigravity can each run as a top-level orche
   <em>90-second overview (Japanese, with visual diagrams): see how workflows change when AI agents talk directly to each other—across PCs, from a phone, and with desktop stickers you can answer on the spot or when you return.</em>
 </p>
 
-<p align="center">Watch the introduction videos, including the 50 scientist voices, in the <a href="https://gyroid-eth.github.io/orrery/?lang=en">video gallery</a>.</p>
+<p align="center"><a href="https://gyroid-eth.github.io/orrery/try/#en">Try it in your browser</a> before you install (replies are scripted). More introduction videos are in the <a href="https://gyroid-eth.github.io/orrery/?lang=en">video gallery</a>, and there is a <a href="https://gyroid-eth.github.io/orrery/slides/">slide introduction</a> in Japanese.</p>
 
 ---
 
@@ -56,7 +56,7 @@ Click any image to open it full size.
     </td>
     <td width="50%" valign="top">
       <a href="docs/images/guides/read-a-file.en.gif"><img src="docs/images/guides/read-a-file.en.gif" alt="Read an agent’s reply in Reader and open a referenced file"></a><br>
-      <strong>4. Chat UI (Reader) &amp; Obsidian</strong> — Read formatted turns instead of raw logs and preview referenced files or vault notes in place.
+      <strong>4. Chat UI (Reader) &amp; Obsidian</strong> — Read formatted turns instead of raw logs and preview referenced files or vault notes in place. Pin files you return to, or keep them open in a tab or beside the conversation.
     </td>
   </tr>
   <tr>
@@ -66,7 +66,7 @@ Click any image to open it full size.
     </td>
     <td width="50%" valign="top">
       <div align="center"><a href="docs/images/guides/mobile.en.gif"><img src="docs/images/guides/mobile.en.gif" alt="On a phone, swipe up from Home to view activity and swipe back down. Open an agent’s conversation, answer its sticker with one tap, and add an instruction to the turn in progress (waits are shortened)" width="220"></a></div>
-      <strong>6. Phone control &amp; mid-turn Steer</strong> — Monitor, approve, and steer active agents over Tailscale from your phone or tablet. Answer stickers and switch models too, in any browser or the <a href="docs/en/android.md">Android app</a>.
+      <strong>6. Phone control &amp; mid-turn Steer</strong> — Monitor, approve, and steer active agents over Tailscale from your phone or tablet. Replies and file comments go out with one tap. Answer stickers and switch models too, in any browser or the <a href="docs/en/android.md">Android app</a>.
     </td>
   </tr>
   <tr>
@@ -92,7 +92,7 @@ Click any image to open it full size.
   <tr>
     <td colspan="2" valign="top">
       <a href="docs/images/guides/file-feedback.en.gif"><img src="docs/images/guides/file-feedback.en.gif" alt="Send three notes together on a Moon watch PDF, then mark an Excel range, a map, a PowerPoint slide, a 3D model, Word, HTML, Markdown and video to see what changes."></a><br>
-      <strong>11. Mark a file to show your agent what you mean</strong> — Send three notes on a poster together, or select cells in an equipment list and ask for two pairs of binoculars per team. (Waits shortened.)<br>
+      <strong>11. Draw on a file and ask your agent to change it</strong> — Draw a line on a figure and write “extend it to here,” or circle three spots on a poster and send them together. Point to a time range in a video, or to a measurement or section of a 3D model. (Waits shortened.)<br>
       <a href="#file-comments">Formats and limits</a> · Word, PowerPoint, Excel, PDF, Markdown, HTML, images, video and 3D
     </td>
   </tr>
@@ -108,7 +108,7 @@ Click any image to open it full size.
 Let **Claude Code** lead design and synthesis, **Codex** implement and test, **Gemini** optimize and write, and **OpenCode Go**, **DeepSeek**, or a **local LLM** handle research and repetitive work—keeping your existing CLI logins and settings intact inside `tmux`, with one unified interface for launching, selecting, broadcasting, approving, and stopping agents.
 
 - **Parents delegate across providers and wake when children report back**: A parent agent can launch children on other providers; when a child finishes, it sends **ORRERY Mail**, waking the parent automatically to review and assign the next step—so work keeps moving without constant supervision.
-- **Broadcast across machines and providers with `@` or Select**: Type `@` in the composer to pick recipients by name or role—or use **Select** → **Message** in the left **Agents** list—to combine local agents and agents on paired machines in a single send.
+- **Broadcast across machines and providers with `@` or Select**: Type `@` in the composer to pick recipients by name or role—or use **Select** → **Message** in the left **Agents** list—to combine local agents and agents on paired machines in a single send. With `@`, agents on the same computer can also receive your comments on files.
   - **Visible recipients (share names to collaborate)**: Prepends `Also sent to <names>. You can contact each other via ORRERY Mail.` before each agent’s message, so recipients immediately know who else is on the thread and can coordinate directly over ORRERY Mail.
   - **Hidden recipients (Bcc-style broadcast)**: Delivers the same message without showing the other recipients’ names—useful when announcing a plan change, new constraint, or sudden event to everyone at once.
 - **Route work by live quota and balance ([Usage left](docs/en/check-usage.md))**: See Claude and Codex 5-hour / 7-day allowances and reset timers alongside OpenCode Go and DeepSeek balances right in the top bar—so when one provider runs low, you can hand the next task to another on the spot.
@@ -171,7 +171,7 @@ Learn more: [Read incoming ORRERY Mail](docs/en/read-mail.md) · [See agent deta
 <details>
 <summary><strong>4. Read in Reader and redirect mid-turn (Steer)</strong></summary>
 
-- **ChatGPT-style chat UI (Reader)**: Distills verbose terminal logs into collapsible tool calls, formatted Markdown tables, and diffs—plus clickable file and image chips that preview artifacts right beside the conversation (both locally and for remote agents in `REMOTE` tabs).
+- **ChatGPT-style chat UI (Reader)**: Distills verbose terminal logs into collapsible tool calls, formatted Markdown tables, and diffs—plus clickable file and image chips that preview artifacts right beside the conversation (both locally and for remote agents in `REMOTE` tabs). In conversations on the same computer, you can also [pin a file, open it in a tab or split the view](docs/en/read-a-file.md#pin-a-file-open-it-in-a-tab-or-split-the-view).
 - **[Obsidian viewer](docs/en/obsidian.md) + live terminal side by side**: Renders Obsidian syntax such as `[[wikilink]]` and callouts and lets you click links to jump straight to linked notes. For local agents, you can keep **Reader and the live terminal open side by side** and type directly into the raw terminal whenever you want hands-on control.
 - **[Mid-turn Steer](docs/en/steer.md)**: Instead of waiting for a long turn to finish—or interrupting and starting over—send a single-line redirect from desktop or phone while an agent is still working, handled on a dedicated path separate from approvals, questions, and interrupts.
 
@@ -206,8 +206,8 @@ Keep your agents moving while you are away from your desk. Open ORRERY in any ph
 
 - Check the live graph and see at a glance who is working and who needs input
 - Open approval and question cards straight from phone notifications so children never stay blocked while you are out
-- Read formatted turns, diffs, and referenced files, or **steer** and interrupt an active agent mid-turn without waiting
-- Swipe through stickers and answer with choice buttons, **OK**, or text (images and files can be attached)
+- Read formatted turns, diffs, and referenced files, draw on a file with your finger to ask for a change, or **steer** and interrupt an active agent mid-turn without waiting
+- Swipe through stickers and answer with choice buttons, **OK**, or text (images and files can be attached), and open attached Word, PowerPoint, Excel, HTML and 3D files in place
 - [Switch to another model or provider](docs/en/switch-model.md#switch-on-your-phone) mid-conversation
 - Tap the phone icon (**`Call`**) to [talk with an agent](docs/en/voice.md#talk-in-reader-on-your-phone)
 - Runs privately over **Tailscale**—accessible only from your own Tailscale account
@@ -230,7 +230,7 @@ While agents collaborate on their own, ORRERY isn’t always in front. Until now
 - **They wait until you are ready**: Stickers never steal focus from your active app and do not expire on a timer, sleep, or display/Space changes. Drag a portrait to reorder cards, pull sideways to detach and snap them together, or fold the stack into an edge count badge with the header button (drag the badge anywhere on screen, or click it to restore positions and drafts). Folding or clicking `×` never answers or approves anything—handle approvals in Reader.
 - **Reply on the spot when you return**: Open a card, type your answer, and send with Return / Enter (or the send button; pressing Enter to confirm Japanese or other IME input does not send). Stickers also support choice buttons (`Pick one:` / `Pick any:`) and a one-tap **OK** button, and work even with the agent’s tab closed or while **Demo mode** (which masks names and text for screen sharing) is on. You can also attach files on Mac and on your phone (attachments are disabled on Windows stickers). If you still use the older Mail setup, complete the [Mail cutover](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/instance-scope-cutover.en.md) to enable replies (and attachments on Mac).
 - **Reply from your phone**: While you are out, swipe through stickers in the phone Reader and answer with the same buttons or text (requires **Send from phone**).
-- **Open attached files on the spot**: Click a file name on a sticker to open it. `.md` files in an Obsidian vault also get **Open in Obsidian** (Mac and Windows). On a sticker from another computer, it opens your own copy when a vault of the same name here holds the same note.
+- **Open attached files on the spot**: Click a file name on a sticker to preview it in ORRERY. For types it can’t preview, the folder opens instead. `.md` files in an Obsidian vault also get **Open in Obsidian** (Mac and Windows). On a sticker from another computer, it opens your own copy when a vault of the same name here holds the same note.
 - **Ask for an answer on a sticker too**: Pick `/sticker` (`$sticker` in Codex) in ORRERY’s composer and ask your question. The conclusion arrives on a sticker while the full answer stays in chat.
 
 On Windows, stickers appear only when the Windows ORRERY app is running and the sender is verified. When the app isn't running, you get a regular notification. Stickers delivered from another machine over [Peer Mail](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/peer-mail.en.md) also take replies on Mac and Windows, and open attached images and documents ([when attachments open](docs/en/computer-use.md#group-questions-on-the-desktop)).
@@ -299,28 +299,30 @@ Learn more: [Switch models and providers mid-conversation](docs/en/switch-model.
 
 <a name="file-comments"></a>
 <details>
-<summary><strong>11. Mark a file to show your agent what you mean</strong></summary>
+<summary><strong>11. Draw on a file and ask your agent to change it</strong></summary>
 
-Open a file in Reader, box a figure and write “move the legend to the right.” **Use it on Mac, Windows (WSL2) or Linux, or on a phone or tablet with sending enabled.**
+Open a file in Reader, draw on it or circle a figure, and write “move the legend to the right.” The picture goes along with your words. **Use it on Mac, Windows (WSL2) or Linux, or on a phone or tablet with sending enabled.**
 
 ![Add a bridge to a map, extend a 3D telescope hood and send three notes on a poster for the same stargazing event](docs/images/guides/file-feedback-details.en.gif)
 
 The demo shortens the waits.
 
+![A PDF with the pencil on and the pen wheel open in the margin. The legs of a telescope are circled in red, and comment 1 is in the draft on the right](docs/images/guides/pen-wheel.en.png)
+
 **Problems it solves**
 
 | Problem | What you can do in ORRERY |
 | --- | --- |
-| Explaining “which part” takes longer than the request | Select text or draw a box. The location and quote go along with your comment |
+| Explaining “which part” takes longer than the request | Select text or draw a box. The location and quote go along with your comment. Use the pen to show a shape or direction |
 | Several places need changes | Send several comments together. Supported recipients can take comments on different files in one message. |
 | After an update, you have to hunt for what changed | Keep the file open and changed text or cells turn yellow (see the table below) |
-| A moment in a video or an angle in 3D is hard to put into words | Video notes carry the time and a crop. 3D notes carry the position and your viewing angle |
+| A moment in a video or a 3D shape is hard to put into words | Video notes carry the time or a time range and a crop. 3D notes carry the position and viewing angle, plus any distance, hole diameter or section you measured |
 | A file needs your review while you’re out | Open it on your phone, mark it and reply on the spot |
 
 **How to use it**
 
 1. Select a file chip in the conversation. To review a file you already have, ask the agent to show it to you and a chip appears.
-2. Select the pencil, mark a spot and write a comment. In Excel, select the cells first. You can also dictate when a microphone is available.
+2. Select the pencil, mark a spot and write a comment. The small round button opens a pen, highlighter and brush. Excel has no pen, so select the cells first. You can also dictate when a microphone is available.
 3. Repeat for each change. You can edit or remove notes until you send them.
 4. Add an overall request in the message box if you need one, check the recipient and select **Send**.
 5. Look at the updated file. If something still isn’t right, mark it and send again.
@@ -331,8 +333,8 @@ The demo shortens the waits.
 - **Slides (PowerPoint, HTML)**. Box a figure and ask to move it right. In HTML, use **Select area** to draw the box. On a computer, you can edit HTML text in place.
 - **Estimates and equipment lists (Excel)**: Select a range and ask to recalculate it for 20 people.
 - **Posters and photos (images)**: Box three spots to send your wishes for the title, colors and spacing together.
-- **Video**: Pause at a scene, box the title and ask to make it bigger. In another scene, box a person and ask for more light.
-- **3D-printed parts (STL, OBJ)**: Pin a hole and ask to widen it by 2 mm.
+- **Video**: Pause at a scene, box the title and ask to make it bigger. Select a time range on the bar below and ask to keep a caption one second longer.
+- **3D-printed parts (STL, OBJ)**: Measure a hole and ask on that value to widen it by 2 mm. (The numbers on screen carry no unit.)
 
 **Supported files and limits**
 
