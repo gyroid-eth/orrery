@@ -180,6 +180,32 @@ def test_ink_undo(pdf_edit, erase):
     assert js("document.activeElement.value") == ('First' if erase else 'Revised')
 
 
+def test_long_translucent_strokes_apply_alpha_only_once(cockpit):
+    js, *_ = cockpit
+    js(Path(__file__).parents[1].joinpath('conversation_ink.js').read_text())
+    result = js("""(async()=>{
+      const proto=CanvasRenderingContext2D.prototype,stroke=proto.stroke,alphas=[]
+      proto.stroke=function(){
+        if(this.canvas.width===192)stroke.call(this) // reproduce a double-painted join on the probe
+        else alphas.push(this.globalAlpha)
+        return stroke.call(this)
+      }
+      const paper=document.createElement('canvas');paper.width=760;paper.height=240
+      const circle=Array.from({length:401},(_,i)=>[230+90*Math.cos(i*Math.PI/200),120+90*Math.sin(i*Math.PI/200)])
+      const items=[0,1,2].map(type=>({line:circle,pen:{type,color:'#2468ac',w:12,alpha:45}}))
+      // Short marker strokes can also be batched into one long path.
+      const batch=Array.from({length:10},()=>({...items[1],line:circle.slice(0,40)}))
+      try{
+        for(const mini of [false,true]){
+          await OrreryInk.compose({items},paper,mini)
+          await OrreryInk.compose({items:batch},paper,mini)
+        }
+      }finally{proto.stroke=stroke}
+      return alphas
+    })()""")
+    assert result and all(a == 1 for a in result)
+
+
 def test_chisel_one_coat(pdf_edit):
     js, *_ = pdf_edit
     data = js("""(async()=>{

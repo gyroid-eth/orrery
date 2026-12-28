@@ -93,8 +93,48 @@ function segment(g,s){
  for(const xy of s)g.lineTo(...xy)
  if(s.length===1)g.lineTo(s[0][0]+.1,s[0][1])
 }
+// Probe once on the first translucent long path. Engines which already
+// composite a path as one shape need no extra sheet for document replay.
+const splitAlpha=[],frequent=new WeakSet()
+function splitsPath(target){
+ const read=frequent.has(target),key=Number(read)
+ if(splitAlpha[key]!==undefined)return splitAlpha[key]
+ try{
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=192
+  const g=canvas.getContext('2d',{willReadFrequently:read})
+  const circle=Array.from({length:400},(_,i)=>[96+84*Math.cos(i*Math.PI/200),96+84*Math.sin(i*Math.PI/200)])
+  g.globalAlpha=.5;g.lineWidth=12;g.lineJoin=g.lineCap='round'
+  g.beginPath();segment(g,circle);g.stroke()
+  const pixels=g.getImageData(0,0,192,192).data
+  let peak=0
+  for(let i=3;i<pixels.length;i+=4)peak=Math.max(peak,pixels[i])
+  return splitAlpha[key]=peak<126||peak>129
+ }catch{return splitAlpha[key]=true}
+}
 function stroke(g,s,p,colour=p.color,more){
  if(!s?.length)return
+ // WebKit can composite long paths in chunks, darkening the joins. Give
+ // the opaque path one coat of alpha, including batches of short markers.
+ if(p.alpha<100&&(s.length>=96||more)&&splitsPath(g)){
+  let {x,y,r,b}=extent(s)
+  if(more)for(const a of more){
+   const box=extent(a.line)
+   x=Math.min(x,box.x);y=Math.min(y,box.y);r=Math.max(r,box.r);b=Math.max(b,box.b)
+  }
+  const m=g.getTransform(),pad=p.w/2+2
+  const left=Math.floor((x-pad)*m.a),top=Math.floor((y-pad)*m.d)
+  const w=Math.ceil((r+pad)*m.a)-left,h=Math.ceil((b+pad)*m.d)-top
+  const sheet=document.createElement('canvas')
+  sheet.width=w;sheet.height=h
+  const ink=sheet.getContext('2d',{willReadFrequently:true})
+  ink.setTransform(m.a,0,0,m.d,-left,-top)
+  stroke(ink,s,{...p,alpha:100,dark:true},colour,more)
+  g.save();g.resetTransform();g.globalAlpha=p.alpha/100
+  if(tinted(p))g.globalCompositeOperation='multiply'
+  g.drawImage(sheet,left,top);g.restore()
+  return
+ }
  g.save();g.lineWidth=p.w;g.lineJoin=g.lineCap='round'
  g.strokeStyle=colour;g.globalAlpha=p.alpha/100
  if(tinted(p))g.globalCompositeOperation='multiply'
@@ -1345,6 +1385,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
 
  function canvas(p,tint,marker=tint){
   const node=document.createElement('canvas'),ctx=node.getContext('2d',{willReadFrequently:!!marker})
+  if(marker)frequent.add(ctx)
   const scale=Math.min(2,2000/p.height)
   node.width=Math.max(1,Math.round(W*scale));node.height=Math.max(1,Math.round(p.height*scale))
   ctx.scale(node.width/W,node.height/p.height)
