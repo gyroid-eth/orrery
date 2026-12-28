@@ -77,3 +77,55 @@ def test_record_must_still_authorize_delivery(tmp_path, monkeypatch):
             await check(None)
 
     asyncio.run(exercise())
+
+
+def test_slow_binding_and_one_outage_do_not_block_ink(tmp_path, monkeypatch):
+    path = tmp_path / 'map.png'
+    Image.new('RGB', (40, 40)).save(path)
+    store, row, event = setup(tmp_path, call('mcp__orrery_mail__show_files', {'paths':[path.name]}))
+    target = dict(ref=event['references'][0]['id'], version=hashlib.sha256(path.read_bytes()).hexdigest())
+    app = web.Application()
+    app[backend.CONVERSATION_REFERENCES_KEY] = store
+    app.router.add_post('/ink', backend.preview_ink)
+    monkeypatch.setattr(backend.InkPeer, 'refresh_seconds', .1)
+
+    async def exercise():
+        started, failed, recovered = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        async def bound(request, name):
+            if request.query_string == 'mobile=1' and len(store.ink_peers) == 2:
+                if not started.is_set():
+                    started.set()
+                    await asyncio.sleep(5)
+                    failed.set()
+                    raise backend.HistoryUnavailable('dashboard_unavailable')
+                recovered.set()
+            return row
+        monkeypatch.setattr(backend, 'conversation_bound_row', bound)
+        async with TestServer(app) as server, ClientSession() as http:
+            a, b = secrets.token_hex(24), secrets.token_hex(24)
+            async def post(key, action, **extra):
+                mobile = key == a
+                headers = {} if mobile else {'Origin':str(server.make_url('/')).rstrip('/'), 'Sec-Fetch-Site':'same-origin'}
+                payload = dict(key=key, client=key, action=action, **extra)
+                if mobile:
+                    payload['name'] = row['name']
+                async with http.post(server.make_url('/ink?mobile=1' if mobile else '/ink'),
+                                     headers=headers, json=payload) as reply:
+                    return await reply.json()
+            for key in (a,b):
+                assert (await post(key, 'join', target=target))['ok']
+            await post(a,'wait')
+            async def deliver(sender, reader):
+                assert (await post(sender,'push',delta=[[1]]))['ok']
+                assert [json.loads(e)[0] for e in (await post(reader,'wait'))['events']] == ['ink']
+            for stage in (started, failed, recovered):
+                await asyncio.wait_for(stage.wait(), 6)
+                for sender, reader in ((a,b),(b,a)):
+                    await asyncio.wait_for(deliver(sender,reader), .5)
+            assert len(store.ink_peers) == 2
+            row['native_session_id'] = 'changed'
+            # Either subscription may receive the other's departure first.
+            await asyncio.wait_for(asyncio.gather(*(p.monitor for p in store.ink_peers.values()),
+                                                  return_exceptions=True), 1)
+            assert not store.ink_peers
+    asyncio.run(exercise())

@@ -4249,15 +4249,34 @@ async def _recorded_pdf_region_grant(request, store, token, expected=None):
 
 # Live previews own their strokes. Only bounded, undelivered messages live here.
 class InkPeer:
-    def __init__(self, peers, key, owner, room, check):
+    refresh_seconds = 10
+
+    def __init__(self, peers, key, owner, room, check, request):
         self.peers, self.key, self.owner, self.room = peers, key, owner, room
-        self.check = check
-        self.id = secrets.token_hex(12)
-        self.pending = []
-        self.size = 0
-        self.ready = asyncio.Event()
-        self.waiting = False
-        self.expire = asyncio.get_running_loop().call_later(24, self.close)
+        self.id, self.pending, self.size = secrets.token_hex(12), [], 0
+        self.monitor = asyncio.create_task(self.watch(check, request))
+        self.ready, self.waiting = asyncio.Event(), False
+        self.expire = asyncio.get_running_loop().call_later(45, self.close)
+
+    async def watch(self, check, request):
+        # Keep dashboard I/O off the delivery path. Allow one missed refresh.
+        missed = False
+        while True:
+            await asyncio.sleep(self.refresh_seconds)
+            try:
+                await asyncio.wait_for(check(request), 10)
+                missed = False
+            except (ClientError, OSError, HistoryUnavailable) as exc:
+                if missed or str(exc) in ('agent_unavailable', 'history_stale'):
+                    break
+                missed = True
+            except Exception:
+                break
+        self.close()
+
+    async def validate(self):
+        if await asyncio.to_thread(_ink_stamp, self.room[0]) != self.room[2] or self.peers.get(self.key) is not self:
+            raise ValueError
 
     def others(self):
         return [p for p in self.peers.values() if p is not self and p.room == self.room]
@@ -4265,46 +4284,44 @@ class InkPeer:
     def post(self, event):
         self.size += len(event)
         if self.size > 2_000_000 or len(self.pending) >= 256:
-            self.close()  # slow subscriber must rejoin for a fresh snapshot
-            return
+            return self.close()  # slow subscriber must rejoin for a fresh snapshot
         self.pending.append(event)
         self.ready.set()
 
-    def close(self):
+    def close(self, replacing=False):
         if self.peers.get(self.key) is self:
             del self.peers[self.key]
+            self.monitor.cancel()
             self.expire.cancel()
             self.ready.set()
-            for p in self.others():
+            for p in (() if replacing else self.others()):
                 p.post(json.dumps(['left', self.id]))
 
-    async def wait(self, request):
+    async def wait(self):
         if self.waiting:
             raise ValueError
         self.waiting = True
         self.expire.cancel()
-        self.expire = asyncio.get_running_loop().call_later(24, self.close)
+        self.expire = asyncio.get_running_loop().call_later(45, self.close)
         try:
-            try:
+            with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self.ready.wait(), 11)
-            except asyncio.TimeoutError:
-                pass
-            await self.check(request)
-            if self.peers.get(self.key) is not self:
-                raise ValueError
-            self.ready.clear()
-            batch = []
-            n = 0
+            await self.validate()
+            batch, n = [], 0
             while self.pending and n < 256000:
-                msg = self.pending.pop(0)
-                n += len(msg)
-                batch.append(msg)
+                batch.append(self.pending.pop(0))
+                n += len(batch[-1])
             self.size -= n
-            if self.pending:
-                self.ready.set()
+            if not self.pending:
+                self.ready.clear()
             return batch
         finally:
             self.waiting = False
+
+
+def _ink_stamp(path):
+    with open_file(path) as (_, info):
+        return media_signature(info)
 
 
 async def ink_room(request, store, target, name):
@@ -4352,11 +4369,7 @@ async def ink_room(request, store, target, name):
     else:
         raise ValueError
 
-    def signature():
-        with open_file(path) as (_, info):
-            return media_signature(info)
-
-    stamp = await asyncio.to_thread(signature)
+    stamp = await asyncio.to_thread(_ink_stamp, path)
     if (grant and stamp != grant.signature) or (await asyncio.to_thread(hashlib.sha256, data)).hexdigest() != version:
         raise ValueError
     bound = conversation_binding(row) if row else None
@@ -4375,8 +4388,6 @@ async def ink_room(request, store, target, name):
         elif grant and isinstance(grant.origin, LinkedDesktopPdfOrigin):
             await asyncio.to_thread(store.verify_linked_pdf, grant, listed=False)
         elif 'document' in target and await asyncio.to_thread(store.document_media_path,*args[:2],wiki=args[2]) != path:
-            raise ValueError
-        if await asyncio.to_thread(signature) != stamp:
             raise ValueError
     return (path, version, stamp), check
 
@@ -4398,8 +4409,7 @@ async def preview_ink(request):
         if not isinstance(key, str) or not re.fullmatch('[a-f0-9]{48}', key):
             raise ValueError
         store = request.app[CONVERSATION_REFERENCES_KEY]
-        peers = store.ink_peers
-        result = {}
+        peers, result = store.ink_peers, {}
         if action == 'join':
             client = body['client']
             if not isinstance(client,str) or not re.fullmatch('[a-f0-9]{48}', client):
@@ -4407,12 +4417,15 @@ async def preview_ink(request):
             room, check = await ink_room(request, store, body['target'], name)
             if key in peers or len(peers) >= 48:
                 raise ValueError
+            peer = InkPeer(peers, key, (name, client), room, check, request)
             for old in list(peers.values()):
-                if old.owner == (name, client) and old.room == room:
-                    old.close()
-            peer = peers[key] = InkPeer(peers, key, (name, client), room, check)
-            result['others'] = [p.id for p in peer.others()]
+                if old.owner == peer.owner and old.room == room:
+                    peer.id = old.id
+                    old.close(replacing=True)
+            peers[key] = peer
+            result['others'] = []
             for p in peer.others():
+                result['others'].append(p.id)
                 p.post(json.dumps(['join', peer.id]))
         else:
             peer = peers[key]
@@ -4421,14 +4434,12 @@ async def preview_ink(request):
             if action == 'leave':
                 peer.close()
             elif action == 'wait':
-                result['events'] = await peer.wait(request)
+                result['events'] = await peer.wait()
             elif action == 'push':
                 event = json.dumps(['ink',peer.id,body['delta']], separators=(',',':'), allow_nan=False)
                 if len(event) > 512000:
                     raise ValueError
-                await peer.check(request)
-                if peers.get(key) is not peer:
-                    raise ValueError
+                await peer.validate()
                 for p in peer.others():
                     p.post(event)
             else:

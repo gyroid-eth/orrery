@@ -1257,19 +1257,21 @@ let lastInkBar
 // sheets, never in proofs, undo, hit tests, thumbnails or outgoing comments.
 function shareInk({name,target,current},pages,itemsOf,draw){
  const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('')
- const client=secret(),ids=new WeakMap(),others=new Map(),sent=new Map()
+ const client=secret(),ids=new WeakMap(),others=new Map()
  const url=(name?'/view':'/telemetry')+'/conversation/ink'
- let life,key,retry,stopped=false,busy=false,dirty=false,delay=600
- let next=0
+ let life,key,retry,stopped=false,busy=false,dirty=false,reset=false,delay=600
+ let next=0,connected=false,sent=new Set()
  function receive([op,peer,delta]){
-  if(op==='join'){others.set(peer,new Map());sent.clear();send();return}
+  if(op==='join'){if(!others.has(peer))others.set(peer,{lines:{}});reset=true;send();return}
   if(op==='left'){others.delete(peer);return}
-  const map=others.get(peer)
-  if(!map)return
-  let reordered=false
+  const owner=others.get(peer)
+  if(!owner)return
   for(const [id,page,pen,data] of delta){
-   if(!Number.isSafeInteger(id))continue
-   if(!page){map.delete(id);continue}
+   if(id===0){owner.pending={};continue}
+   if(id===-1){owner.lines=owner.pending||owner.lines;delete owner.pending;continue}
+   if(!Number.isSafeInteger(id)||id<1)continue
+   const lines=owner.pending||owner.lines
+   if(!page){delete lines[id];continue}
    if(!Number.isInteger(page)||page<1||page>9999||![0,1,2].includes(pen.type)||
     !/^#[0-9a-f]{6}$/i.test(pen.color)||!(pen.w>=1&&pen.w<=30&&pen.alpha>=10&&pen.alpha<=100))continue
    const xy=new Float32Array(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer),line=[]
@@ -1277,21 +1279,13 @@ function shareInk({name,target,current},pages,itemsOf,draw){
     if(!(xy[i]>=0&&xy[i]<=W&&xy[i+1]>=0&&xy[i+1]<=1000000))throw Error()
     line.push([xy[i],xy[i+1]])
    }
-   if(line.length){
-    map.set(id,{page,pen,line})
-    if(id<map.last)reordered=true
-    map.last=Math.max(id,map.last||0)
-   }
-  }
-  if(reordered){ // Undo can restore an older stroke under a newer one.
-   const sorted=new Map([...map].sort(([a],[b])=>a-b))
-   sorted.last=map.last;others.set(peer,sorted)
+   if(line.length)lines[id]={page,pen,line}
   }
  }
  function paint(){
   for(const p of pages.values()){
    const marks=[]
-   if(p.visible)for(const map of others.values())for(const item of map.values())if(item.page===p.page)marks.push(item)
+   if(p.visible)for(const owner of others.values())for(const item of Object.values(owner.lines))if(item.page===p.page)marks.push(item)
    draw(p,marks)
   }
  }
@@ -1300,31 +1294,28 @@ function shareInk({name,target,current},pages,itemsOf,draw){
   try{
    const res=await fetch(url,{method:'POST',signal,cache:'no-store',referrerPolicy:'no-referrer',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({name,key,action,...data})})
-   if(!res.ok){
-    if(action==='join'&&[400,403,404].includes(res.status))stopped=true
-    throw Error()
-   }
-   return await res.json()
+   const result=await res.json()
+   if(!res.ok||!result.ok)throw Error()
+   return result
   }finally{clearTimeout(timer)}
  }
  function send(){
-  if(!others.size||stopped)return
+  if(!connected||!others.size||stopped)return
   dirty=true
   if(!busy)queueMicrotask(flush)
  }
  async function flush(){
-  if(busy||!dirty||!others.size||stopped||!current())return
-  busy=true
-  const own=life
+  if(busy||!dirty||!connected||!others.size||stopped||!current())return
+  const own=life;busy=true
   try{
    while(dirty&&others.size&&!own.signal.aborted){
     dirty=false
-    const live=new Set(),batch=[]
+    const live=new Set(),batch=reset?[[0]]:[]
     for(const page of pages.keys())for(const {line,pen} of itemsOf(page)){
      if(!ids.has(line))ids.set(line,++next)
      const id=ids.get(line)
      live.add(id)
-     if(sent.has(id))continue
+     if(!reset&&sent.has(id))continue
      const xy=new Float32Array(line.length*2)
      for(let i=0;i<line.length;i++)xy.set(line[i],2*i)
      const bytes=new Uint8Array(xy.buffer)
@@ -1332,9 +1323,10 @@ function shareInk({name,target,current},pages,itemsOf,draw){
      for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
      const {w,type,color,alpha,dark}=pen
      batch.push([id,page,{w,type,color,alpha,dark},btoa(raw)])
-     sent.set(id,true)
     }
-    for(const id of sent.keys())if(!live.has(id)){batch.push([id]);sent.delete(id)}
+    if(reset)batch.push([-1])
+    else for(const id of sent)if(!live.has(id))batch.push([id])
+    sent=live;reset=false
     while(batch.length&&!own.signal.aborted){
      let n=0,size=0
      while(n<batch.length&&size<96000)size+=(batch[n++][3]?.length||0)+128
@@ -1343,38 +1335,35 @@ function shareInk({name,target,current},pages,itemsOf,draw){
    }
   }catch{own.abort()}finally{if(own===life)busy=false}
  }
- function leave(){
-  life?.abort()
-  if(key)fetch(url,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({name,key,action:'leave'})}).catch(()=>{})
-  key=null;others.clear();sent.clear();busy=false;paint()
- }
  async function start(){
   if(stopped||!current())return
   life=new AbortController();key=secret()
   try{
    const joined=await request('join',{client,target})
    if(stopped)return
-   for(const id of joined.others)others.set(id,new Map())
-   send()
+   for(const id of others.keys())if(!joined.others.includes(id))others.delete(id)
+   for(const id of joined.others)if(!others.has(id))others.set(id,{lines:{}})
+   connected=reset=true;paint();send()
    while(!stopped&&current()){
     const {events}=await request('wait')
     if(stopped||!current())break
     delay=600
-    if(events.length){
-     for(const event of events)receive(JSON.parse(event))
-     paint()
-    }
+    for(const event of events)receive(JSON.parse(event))
+    if(events.length)paint()
    }
   }catch{}finally{
-   leave()
-   if(!stopped&&current()){
-    retry=setTimeout(start,delay);delay=Math.min(30000,delay*2)
-   }
+   life.abort();connected=busy=false
+   if(!stopped&&current())retry=setTimeout(start,delay)
+   delay=Math.min(30000,delay*2)
   }
  }
  start()
- return {send,paint,stop(){stopped=true;clearTimeout(retry);leave()}}
+ return {send,paint,stop(){
+  stopped=true;clearTimeout(retry);life?.abort()
+  if(key)fetch(url,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name,key,action:'leave'})}).catch(()=>{})
+  others.clear();paint()
+ }}
 }
 
 function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,current,composer,ready,edit,zoom,draft,onMode,share}){
