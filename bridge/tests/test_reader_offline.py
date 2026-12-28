@@ -395,7 +395,10 @@ def test_switch_record_html(cockpit,case):
         return {document_path:'/test/sample.html',text:'<h1 style="margin:0">Original</h1>',editable:['Original']};
       };0""")
     registered(js,wait)
+    wait("""!!document.querySelector('.conversation-preview [aria-label="Select area"]')""")
     press(js,client,"document.querySelector('.conversation-preview [aria-label=\"Add notes\"]')")
+    # The sandbox receives notes mode over a MessagePort and rebuilds the text hit targets.
+    js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))")
     x,y=js("""(()=>{const r=document.querySelector('iframe[title="HTML preview"]').getBoundingClientRect();return [r.x+24,r.y+22]})()""")
     for kind,held in [('mousePressed',1),('mouseReleased',0)]:
         client.call('Input.dispatchMouseEvent',type=kind,x=x,y=y,clickCount=2,button='left',buttons=held)
