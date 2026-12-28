@@ -224,20 +224,12 @@ final class StickerReplies {
         }
     }
 
-    // Local cards already carry the file. Peer cards ask the cockpit for it by ledger key.
-    static func attachment(_ note:Note, sender:String?, open:Bool, completion:@escaping Completion) {
-        guard let path = StickerLink.receiver() else { completion(["status":"unavailable"]); return }
-        let socket = (path as NSString).deletingPathExtension + ".reply"
-        if open, let file = note.file, note.forwardedFrom == nil {
-            var request = ["file":file,"open":"preview"]
-            request["session"] = sender
-            request["senderId"] = note.sync.map { String($0.key.sender_id) }
-            exchangeRequest(socket,request,completion)
-            return
-        }
-        guard let peer = note.forwardedFrom, let sync = note.sync,
+    // The file of a sticker from another computer. The cockpit finds its name, or shows it there.
+    static func attachment(_ note:Note, open:Bool, completion:@escaping Completion) {
+        guard let path = StickerLink.receiver(), let peer = note.forwardedFrom, let sync = note.sync,
               let raw = try? JSONEncoder().encode(sync) else { completion(["status":"none"]); return }
-        exchangeRequest(socket,["attachment":String(decoding:raw,as:UTF8.self),"peerSender":peer,"open":open],completion)
+        exchangeRequest((path as NSString).deletingPathExtension + ".reply",
+                        ["attachment":String(decoding:raw,as:UTF8.self),"peerSender":peer,"open":open],completion)
     }
 
     private static func request(_ path:String, _ data:Data, seconds:Int = 32,

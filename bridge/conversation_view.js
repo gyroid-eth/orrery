@@ -2090,13 +2090,6 @@ function placeCrops(box,tiles){
         button.setAttribute('aria-label',available?'Jump to '+ref.label:ref.label+'. '+missingReference);
       }
     }
-    async function previewSticker(session,ref,data){
-      const current=getContext()||{};
-      if(!preview||!opened||!presented||record||carried||current.isRemote||current.switching||
-         agent!==session||current.name!==session||fingerprint(current)!==contextKey)return false;
-      await preview.open({...ref,localSticker:true},{saved:{data}});
-      return true;
-    }
     async function revealSticker({session,eventID,eventTime}){
       const token=generation;
       await initialRead;
@@ -3233,7 +3226,6 @@ function placeCrops(box,tiles){
     listen(document,'visibilitychange',()=>{if(document.hidden){resetReplyMotion();quotes.releaseVoice();}preview?.setVisible(opened&&presented&&!document.hidden,{covered:opened&&presented});paintActivity();paintLiveText();if(document.hidden){clearTimeout(timer);timer=0;if(holding)controller?.abort();}else if(opened){if(events.size)plan();else load('initial');}});
     preference();paintControls();
     return Object.freeze({open,close,relocate,canPin,find(){if(opened&&presented)(record?.view.find||finder?.show)?.();},follow:asked=>finder?.follow(asked),findBox:finder?.box,revealSticker,reconcile:context,get opened(){return opened;},get panel(){return panel;},refresh:()=>load(events.size?'newer':'initial'),
-      previewSticker,
       saveReading:()=>storeReading(events.size?readingPosition():pendingPosition||storedReading()),
       dispose(){closeRecord();finder?.dispose();stopPathLinks?.();ops.planners.delete(plan);cancelAnimationFrame(tableFrame);layoutObserver.disconnect();submissionObserver.disconnect();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);close({focus:false});preview?.dispose();motion?.dispose();clearSubmissions();stop();listeners.forEach(remove=>remove());panel.remove();notices.remove();noticeMenu.remove();expandButton.remove();screen.classList.remove('conversation-enabled','conversation-full');}});
   }
@@ -3326,7 +3318,6 @@ function placeCrops(box,tiles){
     window.addEventListener('storage',event=>{if(event.key===KEY)sync();});window.addEventListener('resize',sync);
     sync();
     return Object.freeze({open:()=>{sync();current()?.open();},find(){sync();const view=current();view?.open();view?.find();},revealSticker:target=>current()?.revealSticker(target),
-      previewSticker:(...args)=>current()?.previewSticker(...args),
       close:()=>current()?.close(),refresh:()=>current()?.refresh(),
       canPin:name=>views.get(name)?.view.canPin()!==false,
       follow:(name,asked)=>{

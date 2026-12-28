@@ -43,7 +43,7 @@
       fit:'<path d="M6 2.5V6H2.5"/><path d="M10 2.5V6h3.5"/><path d="M13.5 10H10v3.5"/><path d="M2.5 10H6v3.5"/>',
       actual:'<path d="m2.5 6.8 1.7-1.3v5.5"/><path d="M8 7.2v.01"/><path d="M8 10.2v.01"/><path d="m11.3 6.8 1.7-1.3v5.5"/>',
       edit:'<path d="m3 11-1 3 3-1 8.5-8.5-2-2z"/><path d="m10 4 2 2"/>',
-
+      reader:'<path d="M8 4v10M2 3h3a3 3 0 0 1 3 2 3 3 0 0 1 3-2h3v9h-3a3 3 0 0 0-3 2 3 3 0 0 0-3-2H2z"/>',
       speechPlay:'<path d="M4.5 3v10l8.5-5z" fill="currentColor"/>',
       speechPause:'<path d="M5 3v10M11 3v10"/>',
       speechMore:'<path d="M2 8h.2m5.7 0h.2m5.7 0h.2" stroke-width="2.4"/>',
@@ -62,12 +62,12 @@
     // The preview's heading buttons are the shared instrument keys. Icons
     // come from the bundle; fit/actual are local lightbox glyphs that have no
     // bundle twin.
-    const ICON_NAMES={browser:'browser',network:'network',expand:'expand',reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close',pin:'pin',edit:'edit'};
+    const ICON_NAMES={browser:'browser',network:'network',expand:'expand',reply:'reply',back:'back',source:'code',fullscreen:'fullscreen',reveal:'folder',close:'close',pin:'pin',edit:'edit',reader:'reader'};
     const iconButton=(cls,icon,name,action)=>{
       const el=create('button','oc-btn oc-btn--standard oc-btn--m conversation-preview-icon '+cls,'');
       el.type='button';el.addEventListener('click',action);
       const bundled=ICON_NAMES[icon]&&root.OrreryIcons?.markup(ICON_NAMES[icon]);
-      if(bundled)el.innerHTML=bundled;else if(icon)el.appendChild(svgIcon(icon));
+      if(bundled)el.innerHTML=bundled;else el.appendChild(svgIcon(icon));
       el.setAttribute('aria-label',name);el.title=name;return el;
     };
     const panel=host.closest('.conversation-panel'),scroll=panel.querySelector('.conversation-scroll');
@@ -601,9 +601,6 @@
       close();(returnFocus?.()||scroll)?.focus({preventScroll:true});
     }
     function recordedFixedPdf(ref,data,mediaToken,media){
-      if(ref.localSticker&&ref.path&&fixedRecordedPdfMedia(mediaToken,media)){
-        return Object.freeze({note:{media:mediaToken},label:ref.label,path:ref.path,url:media.url,page:1,location:data.location??null});
-      }
       if(ref.note||ref.media||ref.path||typeof ref.id!=='string'||!/^[A-Za-z0-9_-]{32}$/u.test(ref.id)||
          !(fixedRecordedPdfMedia(mediaToken,media)||isRemoteContext()&&source.peerPdf?.()&&
            /^[a-f0-9]{32}$/.test(mediaToken)&&media?.mime==='application/pdf')||typeof data.label!=='string'||
@@ -849,14 +846,13 @@
         return media?{media}:{document,target,...(wiki===undefined?{}:{wiki})};
       };
       let session=null,chain=Promise.resolve();
-      const play=actions&&iconButton('conversation-preview-pdf-speech',null,'Read aloud',()=>{
+      const play=actions&&iconButton('conversation-preview-pdf-speech','reader','Read aloud',()=>{
         if(session&&!session.player.state().ended)close();
         else if(session&&!session.button)void resume(true);
         else openBar(markdown?voice.textViewer(markdown()):null);
       });
       function pressed(value){
         if(!play||play.getAttribute('aria-pressed')===String(value))return;
-        play.innerHTML=voice.speechIcon(value);
         play.setAttribute('aria-pressed',String(value));play.title=value?'Stop reading':'Read aloud';
         play.setAttribute('aria-label',play.title);play.dataset.tip=play.title;
       }

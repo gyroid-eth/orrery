@@ -217,17 +217,15 @@ def marked_line(js):
     }})()""")
 
 
-def test_the_speaker_opens_the_pages_with_one_bar_and_reads_ahead_about_a_minute(pdf_edit):
+def test_the_book_opens_the_pages_with_one_bar_and_reads_ahead_about_a_minute(pdf_edit):
     js, wait, client, drag, at = pdf_edit
     voiced(js, wait)
     labels = js("[...document.querySelectorAll('.conversation-preview-head .oc-tray > button')].map(b=>b.getAttribute('aria-label'))")
     assert labels == ['Reply with reference', 'Full screen PDF', 'Add notes', 'Reveal in file manager', 'Read aloud', 'Close preview']
-    assert js(f"{PLAY}.querySelector('svg path').getAttribute('d').includes('M19 5q7 7')")
     assert js(f"{BAR}.hidden") and js("document.querySelector('.conversation-pdf-edit').hidden")
     saved = "getComputedStyle(document.querySelector('.conversation-preview-current-pdf')).display"
     assert js(saved) != 'none'
     start(js, wait, client)
-    assert js(f"{PLAY}.title==='Stop reading'&&!!{PLAY}.querySelector('svg rect')")
     assert js(saved) == 'none'
     assert js("!document.querySelector('.conversation-pdf-edit').hidden") and not js(f"{BAR}.hidden")
     notes = "document.querySelector('.conversation-preview-add-pdf-note')"
@@ -621,8 +619,6 @@ def test_read_from_here_keeps_the_note_being_written(pdf_edit):
     start(js, wait, client)
     wait('voice.nexts>=15')
     write_note(js, wait, drag, '未保存のメモ')
-    assert js(EDITOR + ".querySelector('.conversation-pdf-region-read svg').isEqualNode("
-              + EDITOR + ".querySelector('.conversation-read-selection svg'))")
     press(js, client, EDITOR + ".querySelector('.conversation-pdf-region-read')")
     wait(f"voice.players[0].state().clip?.from==={line(1, 1)['start']}")
     assert js(f"[{EDITOR}.hidden,{TYPE}.value]") == [False, '未保存のメモ']
