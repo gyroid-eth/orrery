@@ -27,6 +27,8 @@ def crew(cockpit):
 
 def test_crew_counts_and_dismiss(cockpit):
     js, wait, client = crew(cockpit)
+    js("liveRosterAgents=currentAgents.slice();setRosterSelectMode(true);toggleBulkAgent('ReviewFixture')")
+    assert js("bulkSelectedAgents.has('ReviewFixture')")
     js("currentAgents.push(...Array.from({length:32},(_,i)=>({name:'Sample'+i,running:true,act_state:'wait'})));renderCrewCounts(currentAgents)")
     assert js("crewWait.textContent==='33' && !document.querySelector('.crew-list button')")
     js.press('[popovertarget=waiting]')
@@ -34,12 +36,22 @@ def test_crew_counts_and_dismiss(cockpit):
     assert js("waiting.scrollHeight>waiting.clientHeight")
     client.call('Input.dispatchKeyEvent', type='keyDown', key='Escape', windowsVirtualKeyCode=27)
     client.call('Input.dispatchKeyEvent', type='keyUp', key='Escape', windowsVirtualKeyCode=27)
+    assert js("rosterSelectMode && bulkSelectedAgents.has('ReviewFixture')")
     wait("!document.querySelector('.crew-list:popover-open')")
     js.press('[popovertarget=working]')
     wait("crewWork.textContent==='1' && document.querySelectorAll('#working button').length===1")
     for event in ('mousePressed', 'mouseReleased'):
         client.call('Input.dispatchMouseEvent', type=event, x=8, y=10, button='left', clickCount=1)
     wait("!document.querySelector('.crew-list:popover-open')")
+
+
+def test_crew_focus_survives_preceding_agent_leaving(cockpit):
+    js, wait, _ = crew(cockpit)
+    js("currentAgents.push(...['B','C'].map(name=>({name,running:true,act_state:'wait'})));renderCrewCounts(currentAgents)")
+    js.press('[popovertarget=waiting]')
+    wait("document.activeElement===waiting.firstElementChild")
+    js("waiting.children[1].focus();currentAgents[0].act_state='work';renderCrewCounts(currentAgents)")
+    assert js("document.activeElement===waiting.firstElementChild && document.activeElement.key==='B'")
 
 
 def test_crew_opens_peer(cockpit):

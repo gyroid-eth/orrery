@@ -10147,7 +10147,7 @@ const crewMenus=Array.from(document.querySelectorAll('.crew-count'),button=>{
     list.style.setProperty('--crew-top',rect.bottom+6+'px');
     // Retain focused rows and scroll position across roster polls.
     const old=new Map(Array.from(list.children,row=>[row.key,row]));
-    let index=0;
+    const rows=[];
     for(const group of counts.groups)for(const a of group.agents){
       if(!a[state])continue;
       const raw=a.isRemote?{...a,name:a.baseName}:a;
@@ -10168,10 +10168,13 @@ const crewMenus=Array.from(document.querySelectorAll('.crew-count'),button=>{
         if(a.isRemote)openRemoteAgentTab(raw,null,e);
         else jumpToAgent(a.name,e);
       };
-      if(list.children[index]!==row)list.insertBefore(row,list.children[index]||null);
-      index++;
+      rows.push(row);
     }
+    // Removing departed rows first avoids detaching a focused successor.
     for(const row of old.values())row.remove();
+    rows.forEach((row,index)=>{
+      if(list.children[index]!==row)list.insertBefore(row,list.children[index]||null);
+    });
   }
   list.addEventListener('beforetoggle',e=>{
     if(e.newState==='open')paint();
@@ -17763,6 +17766,7 @@ window.addEventListener('keydown',event=>{
     event.preventDefault();return;
   }
   if(event.key==='Escape'){
+    if(document.querySelector('.crew-list:popover-open'))return;
     if(networkOverlay.classList.contains('on')){event.preventDefault();closeNetwork();return;}
     if(rosterLayer!=='normal'&&!event.defaultPrevented){
       event.preventDefault();
