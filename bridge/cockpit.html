@@ -18720,7 +18720,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         const current=readerReply===deliveryReader?readerReply?.document:null;
         const protectNotes=Boolean((desktopPlan?.expanded||pdfRegionPreflight||imageRegionPreflight)&&current?.quotes?.length&&
           current.agent===documentQuote?.agent&&current.quotes[0]?.path===documentQuote.quotes[0]?.path);
-        markUnconfirmedSend(draft,unknown,steerTarget,[],null,
+        markUnconfirmedSend(draft,unknown,steerTarget,entries,null,
           records.length===1&&!steerTarget?unknown[0].receipt:null,ownsDraft,protectNotes);
       }
       if((manageDraft||options.pendingPrompt)&&refused.length)showRefusalNotice(refused,steerRefused.length>0,canQueue);

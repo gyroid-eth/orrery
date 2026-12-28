@@ -284,6 +284,27 @@ TWO_AGENTS = """currentAgents.push({name:'OtherFixture',running:true,program:'co
 SUBMITTED = "packets.filter(packet=>packet.type==='submit-prompt').map(packet=>packet.paneId)"
 
 
+def test_attachment_only_unknown_requires_explicit_send_again(cockpit):
+    js, wait, _ = terminal(cockpit)
+    js.route_uploads()
+    js(TWO_AGENTS + """
+      const original=fetch;
+      window.fetch=(url,options)=>url==='/telemetry/prompt-attachment'?
+        Promise.resolve(Response.json({path:'./.orrery-input-files/'+'a'.repeat(32)+'.txt'})):original(url,options);
+      promptInput.value='';promptFiles.add([new File(['Notes'],'Notes.txt')]);""")
+    js.press()
+    wait("!promptBusy&&!promptUnconfirmed.hidden")
+    assert js("promptUnconfirmedMsg.textContent") == 'Not confirmed'
+    assert js(SUBMITTED) == ['%901']
+    js.press()
+    wait("!promptBusy")
+    assert js(SUBMITTED) == ['%901']
+    assert js("!promptUnconfirmed.hidden&&promptFiles.entries.length===1")
+    js.press('#promptUnconfirmedAgain')
+    wait("!promptBusy&&promptUnconfirmed.hidden&&!promptFiles.entries.length")
+    assert js(SUBMITTED) == ['%901','%901']
+
+
 @pytest.mark.parametrize('change', ['switched', 'closed'])
 def test_send_again_does_not_reach_the_agent_shown_meanwhile(cockpit, change):
     """Without chosen recipients the composer follows the open pane."""
