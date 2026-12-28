@@ -4,11 +4,14 @@ Real cockpit, WebSocket and private tmux fixture. The reply to the re-check is
 held where the order matters, so no case depends on timing.
 """
 import json
+import shutil
+import subprocess
 import time
+from types import SimpleNamespace
 
 import pytest
 
-from approval_fixture import fake_pane  # noqa: F401  (used by approval_browser)
+from approval_fixture import TUI, fake_pane  # noqa: F401  (used by approval_browser)
 from test_reader_approval import CHOICE2, MCP
 from test_reader_approval_browser import approval_browser, enter  # noqa: F401
 
@@ -55,6 +58,45 @@ def answered(pane):
     while not pane.result.exists() and time.monotonic() < deadline:
         time.sleep(.03)
     return json.loads(pane.result.read_text())
+
+
+def test_only_a_complete_terminal_answer_is_visible(tmp_path):
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is required for the synthetic terminal')
+    screen = tmp_path / 'screen.json'
+    screen.write_text(json.dumps(dict(text=MCP, selected=4, stay=True)))
+    # Split the fixture's write at known points. Save what the first reader
+    # could see, without racing a second process against the write.
+    observe = r"""
+const io = require('fs'), write = io.writeFileSync, output = process.argv[2] + '.result';
+process.stdin.setRawMode = () => {};
+let checks = 0;
+function observe() {
+  checks++;
+  if (io.existsSync(output) && !io.existsSync('first')) io.copyFileSync(output, 'first');
+}
+io.writeFileSync = (name, data, options) => {
+  if (name === process.argv[2] + '.keys') return write(name, data, options);
+  const fd = io.openSync(name, 'w');
+  try {
+    observe();
+    io.writeSync(fd, data.slice(0, 1));
+    observe();
+    io.writeSync(fd, data.slice(1));
+  } finally { io.closeSync(fd); }
+};
+"""
+    answer = r"""
+process.stdin.emit('data', Buffer.from('\r'));
+if (checks !== 2) throw Error('the terminal did not write exactly one answer');
+observe();
+"""
+    subprocess.run([node, '-e', observe + TUI + answer, 'tui.js', str(screen)],
+                   cwd=tmp_path, stdin=subprocess.DEVNULL, check=True, timeout=10)
+    expected = {'selected': 4, 'key': '\r'}
+    assert answered(SimpleNamespace(result=tmp_path / 'screen.json.result')) == expected
+    assert answered(SimpleNamespace(result=tmp_path / 'first')) == expected
 
 
 @pytest.mark.parametrize('how', OPENINGS)
