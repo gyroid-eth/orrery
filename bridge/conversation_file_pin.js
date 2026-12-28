@@ -102,6 +102,12 @@
       if(!digest(item?.file_pin_key)||typeof ref.label!=='string'||!ref.label)return;
       const pin={row:event.id,key:item.file_pin_key,label:ref.label.split('/').pop().slice(0,160)};
       const entry=action={pin,
+        async renew(signal){
+          const name=current();
+          if(!name||entry!==action)return;
+          const found=await lookup(pin,name,signal);
+          if(entry===action&&current()===name)return found?.item.id;
+        },
         click(){
           if(action!==entry)return;
           if(nodes.has(pin.key))save(saved.filter(p=>p.key!==pin.key));
@@ -111,6 +117,14 @@
       };
       return entry;
     }
+    // Both a pin and an expired chip must still match the original recording,
+    // row and exact item. A cursor lookup also reaches older loaded messages.
+    async function lookup(pin,name,signal){
+      const page=await source.read(name,{signal,...(snapshot?{}:{after:file+':'+pin.row,limit:1})});
+      const event=page.events.find(row=>row.id===pin.row);
+      const item=event&&items(event).find(value=>value.file_pin_key===pin.key);
+      if(page.file_pin_scope===scope&&prefix(page)===file&&item)return {event,item};
+    }
     async function reopen(pin,show){
       const name=current();
       if(!name||!file)return;
@@ -118,15 +132,12 @@
       const mine=request=new AbortController();
       show.disabled=true;reason.textContent='';
       try{
-        // A new launch can change the cursor prefix. Use the current record
-        // and match the original row and item, even outside the loaded window.
-        const page=await source.read(name,{signal:mine.signal,...(snapshot?{}:{after:file+':'+pin.row,limit:1})});
+        const found=await lookup(pin,name,mine.signal);
         if(mine!==request||current()!==name)return;
-        const event=page.events.find(row=>row.id===pin.row);
-        const item=event&&items(event).find(value=>value.file_pin_key===pin.key);
-        if(page.file_pin_scope!==scope||prefix(page)!==file||!item){
+        if(!found){
           reason.textContent='The original message or file is no longer available in this conversation.';return;
         }
+        const {item,event}=found;
         const ref=item.label?item:{...item,kind:'image',label:item.target.split('/').pop()};
         open(ref,event);
       }catch(error){

@@ -335,7 +335,7 @@
       };
       menu.firstChild.focus();
     }
-    return {click,attach(b){
+    return {click,renew:local?.renew,attach(b){
       control=b;local?.attach(b);
       control.setAttribute('aria-haspopup','true');
       control.updateFilePin=paint;paint();

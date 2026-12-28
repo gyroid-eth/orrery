@@ -1344,7 +1344,17 @@
         const fetchPreview=(options={signal:openingRequest.signal})=>ref.note?source.documentNote(ref.note,options):
           ref.media?source.documentMedia(ref.media,options):
           ref.path?source.pathPreview(ref.path,{...options,click}):source.reference(ref.id,options);
-        let data=saved?.data||await fetchPreview();
+        let data;
+        try{data=saved?.data||await fetchPreview();}
+        catch(error){
+          if(error.code!=='reference_expired'||!ref.id||ref.path||!pin?.renew||!isOpening())throw error;
+          const id=await pin.renew(openingRequest.signal);
+          if(!id||id===ref.id||!isOpening())throw error;
+          for(const chip of host.closest('.conversation-panel').querySelectorAll('[data-ref-id]'))
+            if(chip.dataset.refId===ref.id)chip.dataset.refId=id;
+          known.delete(ref.id);ref.id=pinSource.id=id;remember(ref);
+          data=await fetchPreview();
+        }
         if(!isOpening())return;
         if(click&&data.reference){
           const shown=data.reference.location&&findShownPdf(data.reference.location);
