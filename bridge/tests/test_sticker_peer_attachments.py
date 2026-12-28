@@ -76,7 +76,8 @@ const awake=setInterval(()=>{},50); // As a page, wait for the time limit.
   const ready=await macPeerStickerReply(ask);calls.length=0;
   stickerRecords.clear(); // The Mac helper retained the pin, text and files.
   const answer=()=>macPeerStickerReply({...ask,pin:ready.pin,text,files});
-  const both=await Promise.all([answer(),answer()]);
+  // Either one may finish its check first. The other must wait its turn.
+  const both=(await Promise.all([answer(),answer()])).sort((a,b)=>(a.status==='busy')-(b.status==='busy'));
   console.log(JSON.stringify({ready:ready.attachments,first:both[0],second:both[1].status,again:(await answer()).status,calls}));clearInterval(awake);
 })();"""])
 
