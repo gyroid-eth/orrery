@@ -137,6 +137,32 @@ def draw(js, wait, client, index):
     _drag(client, x+w*.42, y+h*.32, x+w*.65, y+h*.36)
 
 
+def test_file_tab_ink_to_two_mentions(cockpit, tmp_path):
+    js, wait, client = open_file(cockpit, tmp_path, 'png')
+    js("""currentAgents.push({...currentAgents[0],name:'SecondFixture',mail_agent_id:34});
+        createPane('SecondFixture',{paneId:'%902',windowId:'@902',width:80,height:20},{render:false});
+        files.sent=[];
+        requestComposerInput=async(target,request)=>{
+            files.sent.push([target.session,request.data]);return {status:'accepted'};
+        }""")
+    draw(js, wait, client, 0)
+    wait("pinDeck.reader.notes.length===1")
+    js.press('#promptInput')
+    for name in ['ReviewFixture', 'SecondFixture']:
+        client.call('Input.insertText', text='@' + name)
+        wait(f"document.querySelector('.prompt-mention-row[aria-selected=true] .prompt-mention-name')?.textContent==='{name}'")
+        js("promptInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))")
+    assert js("[...document.querySelectorAll('.prompt-party-name')].filter(n=>n.offsetWidth).map(n=>n.textContent)") == [
+        'ReviewFixture', 'SecondFixture']
+    client.call('Input.insertText', text='Check both')
+    js.press()
+    wait("!promptBusy&&files.sent.length===2")
+    assert js("files.sent.map(s=>s[0])") == ['ReviewFixture', 'SecondFixture']
+    assert js("files.sent.every(s=>s[1].includes('Check both')&&s[1].includes('.orrery-input-images/'))")
+    assert js("files.uploads.length===2&&files.uploads[0].data===files.uploads[1].data")
+    assert js("!pinDeck.reader.hasReference&&!promptRecipients.names.length")
+
+
 def test_split_undo_only_last_image(cockpit, tmp_path):
     js, wait, client = open_file(cockpit, tmp_path, 'png')
     js("""const second=files.refs[1],getFile=files.source.reference;

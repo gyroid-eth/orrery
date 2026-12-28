@@ -20260,12 +20260,20 @@ function composerPins(draft){
   const deck=window.pinDeck;
   if(globalThis.promptCovered?.()||!deck?.reader.hasReference||deck.collapsed||document.getElementById('voiceDock')?.hasAttribute('data-converse')||
      readerReply?.hasReference&&!readerReply.hasComment||!deck.visible||
-     /^[\x2f!$>]/u.test(draft.trimStart())||promptRecipients.names.length||promptRecipients.hasRemote()||
+     /^[\x2f!$>]/u.test(draft.trimStart())||
      modelSwitch.holds(activeSession()))return null;
   const target=captureComposerTarget();
   if(!activeRemoteTab()&&target&&(readerApproval?.question(target)||readerApproval?.asked?.()?.paneId===target.paneId||
      readerApproval?.waiting?.().has(target.session)))return null;
   return deck;
+}
+function finishPinBatch(parties,results,current){
+  const remaining=parties.filter((_,i)=>results[i]?.status!=='accepted');
+  const uncertain=results.length!==parties.length||results.some(r=>r.status!=='accepted'&&r.status!=='refused');
+  if(!current())return remaining.length===parties.length&&!uncertain?'refused':remaining.length?'unknown':'accepted';
+  promptRecipients.set(remaining);
+  if(remaining.length&&!promptRecipients.names.length)return 'unknown';
+  return uncertain?'unknown':remaining.length?'refused':'accepted';
 }
 async function sendPins(reader,draft,entries,valid,onPinLate){
   const documentQuote=reader.document,name=documentQuote.agent,target=namedComposerTarget(name);
@@ -20273,6 +20281,17 @@ async function sendPins(reader,draft,entries,valid,onPinLate){
   if(promptBusy||!valid()||activeSession()!==name||!canAddDocumentNotes(name))return refuse('Wait for the original conversation.');
   if(reader.hasStaleImageNotes)return refuse('Document changed. Redraw the marked note.');
   if(reader.lostQuotes.length)return refuse('The file changed. Select the place again for quote '+reader.lostQuotes.join(', ')+'. Draft kept.');
+  const parties=promptRecipients.selectedParties();
+  if(parties.length){
+    if(activeRemoteTab()||promptRecipients.hasRemote())return refuse('This selection requires a cross-computer attachment transfer. Draft kept.');
+    const records=parties.map(({name})=>({...promptRecipientPins.get(name),name,
+      target:namedComposerTarget(name),vocabulary:composerVocabulary(name),draft}));
+    const unavailable=records.filter(record=>!sameRecipient(record,record.target));
+    if(unavailable.length)return refuse('Check recipients: '+unavailable.map(r=>r.name).join(', ')+'. Draft kept.');
+    const results=await sendPreparedPrompt(records,draft,text=>text,valid,entries,true,documentQuote,null,
+      {manageDraft:false,pinReader:reader});
+    return finishPinBatch(parties,results||[],valid);
+  }
   if(activeRemoteTab())return sendPeerPins(activeRemoteTab(),reader,documentQuote,draft,entries,valid);
   const record={name,target,singlePane:true,vocabulary:composerVocabulary(name),draft};
   const results=await sendPreparedPrompt([record],draft,text=>text,valid,entries,false,documentQuote,null,
@@ -20351,7 +20370,7 @@ function sendPrompt(opts={}){
     if(opts.delivery==='steer'||(!opts.delivery&&selectedSteerTarget)){
       showToast('Document notes require Queue (normal send).',true);return;
     }
-    const replyVersion=readerReply?.version;
+    const replyVersion=readerReply?.version,recipientVersion=promptRecipientRevision;
     if(readerReply?.hasComment){
       const name=activeSession();
       if(readerReply.messages.some(item=>item.agent!==name)||
@@ -20360,7 +20379,8 @@ function sendPrompt(opts={}){
       }
     }
     return pins.submit((reader,text,files,valid,late)=>sendPins(reader,text,files,
-      ()=>valid()&&readerReply?.version===replyVersion&&composerPins(text)===pins,late));
+      ()=>valid()&&readerReply?.version===replyVersion&&recipientVersion===promptRecipientRevision&&
+        promptInput.value===text&&composerPins(text)===pins,late));
   }
   const hasCommentFiles=readerReply?.hasNoteAttachments===true;
   if(hasCommentFiles){

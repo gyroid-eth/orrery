@@ -207,6 +207,26 @@ def staged(cockpit):
     return js,wait,client
 
 
+def test_note_batch_retries_only_the_refused_agent(staged):
+    js, wait, _ = staged
+    js("""currentAgents.push({...currentAgents[0],name:'SecondFixture',mail_agent_id:34});
+      createPane('SecondFixture',{paneId:'%902',windowId:'@902',width:80,height:20});
+      setActive('%901');window.sentNotes=[];
+      requestComposerInput=async(target,request)=>{
+        sentNotes.push([target.session,request.data]);
+        return {status:sentNotes.length===2?'refused':'accepted'};
+      };
+      note('Use this');summary('Review both');promptRecipients.set(['ReviewFixture','SecondFixture'])""")
+    assert js("!document.querySelector('.prompt-party-list').hidden")
+    js.press()
+    wait("sentNotes.length===2&&!promptBusy&&!pinDeck.pending")
+    assert js("promptRecipients.names") == ['SecondFixture']
+    assert js("sentNotes[0][1]===sentNotes[1][1]&&sentNotes[0][1].includes('Use this')&&sentNotes[0][1].includes('Review both')")
+    js.press()
+    wait("sentNotes.length===3&&!pinDeck.reader.hasReference")
+    assert js("sentNotes.map(n=>n[0])") == ['ReviewFixture', 'SecondFixture', 'SecondFixture']
+
+
 def test_fix_1_return_after_unknown(staged):
     js,wait,_ = staged
     js("note();requestComposerInput=async()=>({status:'unknown'})")
