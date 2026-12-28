@@ -210,7 +210,19 @@
   .topstat .dot.connecting{background:var(--amber);animation:blink 1s steps(1) infinite}
   .topstat .dot.closed,.topstat .dot.error{background:#d2685e}
   .crew{gap:13px}
-  .crew-count{display:inline-flex;align-items:center;gap:4px}
+  .crew-count{display:inline-flex;align-items:center;gap:4px;font:inherit;color:inherit;background:none;border:0;
+    padding:0 4px;margin:0 -4px;height:32px;border-radius:8px}
+  .crew-count:enabled,.crew-list button{cursor:pointer}
+  .crew-count:enabled:hover,.crew-count:has(+ :popover-open),.crew-list button:is(:hover,:focus-visible){background:var(--hair);color:var(--ink)}
+  .crew-list.usage-popover{inset:var(--crew-top) auto auto clamp(8px,var(--crew-left),100vw - 276px);
+    width:min(268px,100vw - 16px);padding:5px;max-height:min(60vh,100vh - var(--crew-top) - 8px);
+    overflow-y:auto;overscroll-behavior:contain}
+  .crew-list button{display:flex;flex:none;align-items:center;gap:12px;padding:7px 10px;border:0;
+    border-radius:9px;background:none;color:var(--ink);font:inherit;text-align:left}
+  .crew-list .medal{flex:none;width:34px;height:34px}
+  .crew-list b,.crew-list small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .crew-list b{font:500 16px var(--serif)}
+  .crew-list small{margin-left:auto;max-width:36%;color:var(--ink-dim);font-size:12px}
   .crew-state{display:grid;place-items:center;width:14px;height:14px;overflow:hidden}
   .crew-state #agentDot{width:4px;height:4px;outline:1px solid var(--hair);outline-offset:2px}
   .crew-state #agentDot.open{background:var(--amber);outline-color:color-mix(in srgb,var(--amber) 45%,transparent);animation:none}
@@ -2421,17 +2433,19 @@
               title="Agents waiting on you. Show only these agents.">
         <span class="dot"></span><span class="num" id="needCount">0</span> <span class="need-label">need you</span>
       </button>
-      <div class="topstat crew" title="Agents working and waiting">
-        <span class="crew-count">
+      <div class="topstat crew">
+        <button type="button" class="crew-count" popovertarget="working" disabled>
           <span class="crew-state" aria-hidden="true"><span class="dot" id="agentDot"></span></span>
           <span class="num" id="crewWork">0</span> <span class="crew-label">working</span>
-        </span>
-        <span class="crew-count">
+        </button>
+        <div class="usage-popover crew-list" id="working" popover role="group" aria-label="Working agents"></div>
+        <button type="button" class="crew-count" popovertarget="waiting" disabled>
           <span class="crew-state" aria-hidden="true">
             <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4.4"/><path d="M10 7.4V10l1.7 1"/></svg>
           </span>
           <span class="num" id="crewWait">0</span> <span class="crew-label">waiting</span>
-        </span>
+        </button>
+        <div class="usage-popover crew-list" id="waiting" popover role="group" aria-label="Waiting agents"></div>
       </div>
       <div class="topstat link" id="linkStat" title="connecting" hidden><span class="dot connecting" id="linkDot"></span><span id="linkText">connecting</span></div>
     </div>
@@ -10124,6 +10138,64 @@ function currentCrewPeerSnapshot(){
   }
   return snap.configured===true?snap:{...snap,configured:true};
 }
+const crewMenus=Array.from(document.querySelectorAll('.crew-count'),button=>{
+  const list=button.popoverTargetElement,state=list.id,num=button.querySelector('.num');
+  let counts;
+  function paint(){
+    const rect=button.getBoundingClientRect();
+    list.style.setProperty('--crew-left',rect.left+'px');
+    list.style.setProperty('--crew-top',rect.bottom+6+'px');
+    // Retain focused rows and scroll position across roster polls.
+    const old=new Map(Array.from(list.children,row=>[row.key,row]));
+    let index=0;
+    for(const group of counts.groups)for(const a of group.agents){
+      if(!a[state])continue;
+      const raw=a.isRemote?{...a,name:a.baseName}:a;
+      const row=old.get(a.name)||document.createElement('button');
+      old.delete(a.name);
+      if(!row.key){
+        row.key=a.name;row.type='button';
+        row.append(document.createElement('b'),document.createElement('small'));
+      }
+      const avatar=conversationAvatar(a.name,'',row.querySelector('.medal'),raw);
+      if(!avatar.parentNode){avatar.classList.remove('conversation-avatar');row.prepend(avatar)}
+      const name=OrreryDemo.mask(raw.name),pc=counts.multiMachine?OrreryDemo.mask(group.machineName):'';
+      setText(row.querySelector('b'),name);
+      setText(row.lastChild,pc);
+      setAttr(row,'aria-label',pc?name+' · '+pc:name);
+      row.onclick=e=>{
+        list.hidePopover();
+        if(a.isRemote)openRemoteAgentTab(raw,null,e);
+        else jumpToAgent(a.name,e);
+      };
+      if(list.children[index]!==row)list.insertBefore(row,list.children[index]||null);
+      index++;
+    }
+    for(const row of old.values())row.remove();
+  }
+  list.addEventListener('beforetoggle',e=>{
+    if(e.newState==='open')paint();
+    else list.replaceChildren();
+  });
+  list.addEventListener('toggle',()=>{if(list.matches(':popover-open'))list.firstChild?.focus()});
+  list.onkeydown=e=>{
+    if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
+    e.preventDefault();
+    (e.key==='ArrowDown'?e.target.nextElementSibling||list.firstChild:e.target.previousElementSibling||list.lastChild)?.focus();
+  };
+  return summary=>{
+    counts=summary;
+    const total=state==='working'?counts.totalWorking:counts.totalWaiting;
+    if(total==null||total===''||!Number.isFinite(Number(total)))return;
+    setText(num,Number(total));
+    setAttr(button,'aria-label',total+' '+state);
+    button.disabled=!Number(total);
+    if(list.matches(':popover-open')){
+      if(button.disabled)list.hidePopover();
+      else paint();
+    }
+  };
+});
 function renderCrewCounts(live){
   if(Array.isArray(live)){
     lastCrewLocalAgents=live;
@@ -10147,11 +10219,13 @@ function renderCrewCounts(live){
     void window.OrreryRail?.ensureTelemetryCore?.();
     return;
   }
-  const counts=core.summarizeAgentCounts(locals,currentCrewPeerSnapshot());
-  if(!counts)return;
-  const work=counts.totalWorking,wait=counts.totalWaiting;
-  if(work!==null&&work!==undefined&&work!==''&&Number.isFinite(Number(work)))setText(document.getElementById('crewWork'),Number(work));
-  if(wait!==null&&wait!==undefined&&wait!==''&&Number.isFinite(Number(wait)))setText(document.getElementById('crewWait'),Number(wait));
+  let snap=currentCrewPeerSnapshot();
+  // A stale directory's historical totals have no corresponding selectable rows.
+  if(snap?.machines?.some(m=>m.connection?.directory_stale&&m.connection.last_counts)){
+    snap={...snap,machines:snap.machines.map(m=>({...m,connection:{...m.connection,last_counts:null}}))};
+  }
+  const counts=core.summarizeAgentCounts(locals,snap);
+  if(counts)for(const update of crewMenus)update(counts);
 }
 /* The header itself is the layer: search and selection replace the 49 px
    strip instead of adding a second box above the roster. */
