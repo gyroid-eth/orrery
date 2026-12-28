@@ -3542,6 +3542,11 @@ async def test_relay_steer_mode_is_plain_and_one_dispatch_per_receipt(tmp_path):
     'plain-refused-then-unknown',
     'plain-refused-then-edited',
     'plain-always-refused',
+    'history-plain-streaming',
+    'history-plain-approval',
+    'history-plain-question',
+    'history-plain-picker',
+    'history-plain-draft',
 ])
 async def test_antigravity_working_submits_slash_and_plain_across_spinner_updates(monkeypatch, tmp_path, case):
     bridge = control.TmuxControlBridge(control.ControlConfig('127.0.0.1', 0, 'Fixture', 'tmux',
@@ -3684,6 +3689,23 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
                 advance_spinner()
                 bridge._approval_revisions['%1'] = generation
                 rows = [submission.KEY_REFUSED]
+            elif history and is_plain:
+                if len(keys) <= 6:
+                    advance_spinner()
+                    stage['lines'][0] += ' output'
+                    if case == 'plain-approval':
+                        from question_screen import AGY_APPROVAL_CONTROLS
+                        stage['lines'].append(AGY_APPROVAL_CONTROLS)
+                    elif case == 'plain-question':
+                        stage['lines'][0] = '> 1. Continue?'
+                    elif case == 'plain-picker':
+                        stage = snapshot(spinners[spinner_index], text, selected=0)
+                    elif case == 'plain-draft':
+                        stage['lines'][6] = '> Changed text'
+                    bridge._approval_revisions['%1'] = generation
+                    rows = [submission.KEY_REFUSED]
+                else:
+                    stage = snapshot(spinners[spinner_index], '')
             elif is_plain and case != 'plain-running-command':
                 if len(keys) == 3 and case == 'plain-refused-then-unknown':
                     # Enter could have reached the editor. Never issue another.
@@ -3709,7 +3731,11 @@ async def test_antigravity_working_submits_slash_and_plain_across_spinner_update
     diagnostics = {}
     result = await bridge.submit_prompt('%1', text, diagnostics=diagnostics)
     assert paste_count == 1
-    if is_plain and case != 'plain-running-command':
+    if case == 'plain-streaming':
+        assert (result, diagnostics, keys) == ('accepted', {}, ['C-m'] * 7)
+    elif history and is_plain:
+        assert (result, diagnostics, keys) == ('unknown', {'reason': 'screen-changed-before-key'}, ['C-m'])
+    elif is_plain and case != 'plain-running-command':
         attempts = {'plain-refused-then-unknown': 3, 'plain-refused-then-edited': 2, 'plain-always-refused': 5}
         assert result == 'unknown' and keys == ['C-m'] * attempts[case]
     elif case in ('slash-navigate-selection-changed', 'slash-direct-menu-changed'):
@@ -3765,7 +3791,8 @@ def test_other_providers_still_block_slash_menu_navigation_while_running(provide
 @pytest.mark.parametrize('text,case', [
     (text, case) for text in ('/mod', 'Check status', 'scrolled')
     for case in ('success', 'reregistered', 'expired', 'unknown', 'twice')
-] + [('scrolled', 'local'), ('scrolled', 'local-reregistered'), ('scrolled', 'changed')])
+] + [('scrolled', 'local'), ('scrolled', 'local-reregistered'), ('scrolled', 'changed'),
+     ('Check status', 'local'), ('Check status', 'local-reregistered'), ('Check status', 'streaming')])
 async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_path, text, case):
     from contextlib import nullcontext
     from mobile_input import InputCoordinator
@@ -3795,14 +3822,20 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
         menu = ([(' ' if moved else '>') + ' /model  Set model',
                  ('>' if moved else ' ') + ' /mod    Test skill', '', '  ↑/↓ Navigate · enter Select · tab Complete']
                 if (is_slash and draft) else [])
+        if case == 'streaming':
+            return {
+                'meta': ['5', '0', str(2 + len(draft)), '1', 'agy'],
+                'lines': [f'output {len(keys)}', spinner, '▸ First', '▸ Second', border, '> ' + draft,
+                          border, 'Press up to edit queued messages    auto · Fixture · high'],
+            }
         return {
             'meta': ['2', '0', str(2 + len(draft)), '1', 'agy'],
             'lines': [spinner, border, '> ' + draft, border, *menu, 'esc to cancel  plan · Fixture'],
         }
 
+    keys = []
     stage = snapshot('⣯  Running command... 3s', '')
     generation = 10
-    keys = []
     paste_count = 0
 
     bridge.panes['%1'] = SimpleNamespace(height=24)
@@ -3848,7 +3881,7 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
             keys.append(fixture_key(args))
             generation += 1
             bridge._approval_revisions['%1'] = generation
-            if (len(keys) == 1 and case != 'local') or case == 'twice':
+            if (len(keys) == 1 and case != 'local') or case == 'twice' or (case == 'streaming' and len(keys) == 2):
                 stage = snapshot('⡿  Running command... 4s', text)
                 if case == 'changed':
                     stage['lines'][1] = 'Different output'
@@ -3876,6 +3909,8 @@ async def test_agy_strict_mobile_rechecks_target_before_retry(monkeypatch, tmp_p
     elif case == 'local-reregistered':
         assert result == 'unknown' and not keys
         assert checks[-1] == 18 and diagnostics['reason'] == 'input_target_changed'
+    elif case == 'streaming':
+        assert result == 'accepted' and keys == ['C-m'] * 3 and delivered == ['C-m']
     elif case == 'success':
         assert result == 'accepted'
         assert delivered == (['Down', 'C-m'] if is_slash else ['C-m'])

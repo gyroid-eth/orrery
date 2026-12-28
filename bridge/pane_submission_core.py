@@ -779,6 +779,7 @@ class ScreenParser:
             # Antigravity can show the mode alone before it has loaded its model.
             agy = glyph == '>' and framed and any(
                 AGY_MODE.match(row) or AGY_MODEL_FOOTER.fullmatch(row) or AGY_MODE_ONLY.fullmatch(row)
+                or (row.startswith(CLAUDE_QUEUE_HINT + '  ') and AGY_MODE.match(row[len(CLAUDE_QUEUE_HINT):].lstrip()))
                 for row in tail[1:20])
             boxed=dsh_prompt and upper and (glyph!='⌘' or framed)
             if glyph=='⌘' and not boxed:
