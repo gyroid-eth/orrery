@@ -115,20 +115,45 @@ def test_queued_turn_keeps_receipt_until_exact_new_user_record(cockpit,provider)
     assert js("packets.filter(p=>p.type==='submit-prompt').map(p=>p.paneId)")==['%901']
 
 
-@pytest.mark.parametrize('second',['Then run every check again','はい','Then run every check again\nand send me the result'],
-                         ids=['line','short','two-lines'])
-def test_messages_queued_in_one_turn_share_the_record_antigravity_joins_them_in(cockpit,second):
+@pytest.mark.parametrize('second,shown,held',[('Then run every check again','work',False),('はい','work',False),
+                                              ('Then run every check again\nand send me the result','work',False),
+                                              ('はい','wait',False),('はい','wait',True)],
+                         ids=['line','short','two-lines','roster-behind','record-first'])
+def test_messages_queued_in_one_turn_share_the_record_antigravity_joins_them_in(cockpit,second,shown,held):
     js,wait,_=prepare(cockpit,'antigravity')
-    js("Object.assign(currentAgents[0],{program:'agy',running:true,act_state:'work'})")
+    js(f"Object.assign(currentAgents[0],{{program:'agy',running:true,act_state:{json.dumps(shown)}}})")
+    def step():
+        # The turn that was already running records a step that began before both messages.
+        js("""const read=OrreryConversationSource.Source.prototype.read;
+          const step={id:'step',kind:'text',role:'assistant',text:'Generated step',ts:new Date(clock-30000).toISOString()};
+          OrreryConversationSource.Source.prototype.read=async function(...args){
+            const page=await read.apply(this,args),[old,...rest]=page.events;return {...page,events:[old,step,...rest]};};
+          conversationView.refresh()""")
+        wait("reader.querySelector('[data-event-id=step]')!==null")
     first='Look at the failing check first'
     for number,text in enumerate((first,second),1):
+        if held and number==2:
+            step()
+            js("""const original=send;
+              window.send=p=>{
+                if(p.type!=='submit-prompt'||p.mode==='queue-status')return original(p);
+                window.accept=()=>handle({type:'input-ack',paneId:p.paneId,id:p.inputAck,status:'accepted'});
+                return true;
+              };""")
         js(f"clock+=11000;promptInput.value={json.dumps(text)};void sendPrompt()")
-        wait(f"receipts.length==={number}&&!promptBusy")
-    assert js("receipts.map(receipt=>Boolean(receipt.queueAction||receipt.queueHint))")==[True,True]
+        wait('!!window.accept&&promptBusy' if held and number==2 else f"receipts.length==={number}&&!promptBusy")
+        js("currentAgents[0].act_state='work'")
+    if not held:
+        assert js("receipts.map(receipt=>Boolean(receipt.queueAction||receipt.queueHint))")==[shown=='work',True]
+        if shown!='work':step()
     # The turn ends 44 seconds after the second message.
     js(f"clock+=44000;newRecord={{...newRecord,text:{json.dumps(first+chr(10)+second)},ts:new Date(clock).toISOString()}};"
        "turnDone=true;conversationView.refresh()")
     wait("reader.querySelector('[data-event-id=new]')!==null")
+    if held:
+        assert js("reader.querySelectorAll('.conversation-submission').length")==2
+        js("accept()")
+        wait("receipts.length===2&&!promptBusy")
     assert js("reader.querySelectorAll('.conversation-submission').length")==0
 
 

@@ -18,6 +18,7 @@
 <script src="spawn_picker.js"></script>
 <script src="effort_slider.js"></script>
 <script src="spawn_catalog_loader.js"></script>
+<script src="spawn_speed.js"></script>
 <script src="prefs_sync.js"></script>
 <script src="theme_core.js"></script>
 <script src="theme_controller.js"></script>
@@ -160,8 +161,10 @@
     background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 
+  /* minmax(0,1fr), not 1fr: a 1fr row is first laid out as tall as its content, so in WebKit
+     every changed clock text repainted the whole page. */
   .app{position:relative;z-index:1;height:100vh;display:grid;
-    grid-template-rows:auto 1fr;}
+    grid-template-rows:auto minmax(0,1fr);}
   .app:has(> .backend-update:not([hidden])){grid-template-rows:auto auto minmax(0,1fr)}
   .backend-update{
     display:flex;align-items:center;gap:12px;min-width:0;min-height:28px;padding:0 20px;
@@ -3291,6 +3294,10 @@
         <div id="spawnHelperField" hidden>
           <select class="spawn-helper" id="spawnHelper" aria-label="Helper model" title="Helper model"><option value="same">Same as main</option></select>
         </div>
+        <div id="spawnSpeedRow" hidden>
+          <label><input type="checkbox" id="spawnFast" aria-describedby="spawnSpeedHint">Fast</label>
+          <span id="spawnSpeedHint" role="status"></span>
+        </div>
         <div id="effortRow" hidden><div id="effortChoices"></div></div>
         <div id="spawnSwitchFoot" hidden><span></span><button type="button" class="oc-btn oc-btn--primary oc-btn--m oc-btn--auto oc-btn--text" id="spawnSwitchUse" disabled>Use</button></div>
       </div>
@@ -3436,9 +3443,9 @@ function paletteCatalog(agentRecords,sessionRecords,readyNames=[],requestingName
   const ready=new Set(readyNames),requesting=new Set(requestingNames);
   const agents=(Array.isArray(agentRecords)?agentRecords:[]).filter(a=>a&&a.name).map(a=>({
     id:`agent:${a.name}`,kind:'agent',name:a.name,
-    state:a.running?(a.act_state||'live'):'idle',
+    state:a.running?(a.act_disp||a.act_state||'live'):'idle',
     ctx:typeof a.ctx_used==='number'?a.ctx_used:null,
-    searchText:`${a.name} agent ${a.act_state||''} ${a.task||''}`,
+    searchText:`${a.name} agent ${a.act_disp||a.act_state||''} ${a.task||''}`,
   }));
   const agentNames=new Set(agents.map(agent=>agent.name));
   const sessions=normalizedSessionNames(sessionRecords).filter(name=>!agentNames.has(name)).map(name=>({
@@ -3471,6 +3478,7 @@ function buildSpawnPayload(values){
     ...(Number.isInteger(source.url_index)?{url_index:source.url_index}:{}),
     ...(typeof source.url_key==='string'?{url_key:source.url_key}:{}),
     model:String(source.model||'').trim(),
+    ...(source.provider==='codex'&&(source.speed==='fast'||source.speed==='standard')?{speed:source.speed}:{}),
     ...(String(source.effort||'').trim()?{effort:String(source.effort).trim()}:{}),
     dir:String(source.dir||'').trim()||null,
     role:String(source.role||'').trim(),
@@ -9142,9 +9150,8 @@ function paintPaneHeading(heading,session,status,active=false){
     const avatar=conversationAvatar(session||'', '', current);
     if(avatar&&avatar!==current)slot.replaceChildren(avatar);
     const {provider,local}=providerPresentation(agent||{});
-    const working=Boolean(active&&agent&&agent.running===true&&agent.act_state==='work');
-    slot.classList.toggle('is-working',working);
-    const state=agent&&agent.running===true?agent.act_state:null;
+    const state=agent&&agent.running===true?agent.act_disp??agent.act_state:null;
+    slot.classList.toggle('is-working',Boolean(active&&state==='work'));
     const activity=state==='work'?'Working':state==='ask'||state==='question'?'Waiting for you':state==='wait'?'Waiting':state==='stalled'?(agent.stall_reason||'Stalled'):'';
     const description=[provider?provider.label:'Agent',local?'Local':'',activity,status].filter(Boolean).join(' · ');
     setAttr(slot,'aria-label',description);
@@ -11733,19 +11740,20 @@ function tileFor(a){
 }
 
 function paintTile(el,a){
+  const state=a.act_disp??a.act_state;
   const action=pendingAgentAction(a.name);
   const starting=pendingSpawnStatus.get(a.name),booked=action?'':exitNote(a);
   el.toggleAttribute('data-exiting',action==='Exiting');
-  el.classList.toggle('working',a.running&&a.act_state==='work');
-  el.classList.toggle('ask',a.running&&a.act_state==='ask');
-  el.classList.toggle('question',a.running&&a.act_state==='question');
-  el.classList.toggle('stalled',a.running&&a.act_state==='stalled');
+  el.classList.toggle('working',a.running&&state==='work');
+  el.classList.toggle('ask',a.running&&state==='ask');
+  el.classList.toggle('question',a.running&&state==='question');
+  el.classList.toggle('stalled',a.running&&state==='stalled');
   el.classList.toggle('sel',a.name===selectedAgent);
   const label=action?`${action} ${OrreryDemo.mask(a.name)}…`:'';
   el.toggleAttribute('data-exit-note',Boolean(!label&&!starting&&booked));
-  const status=label||starting||booked||(a.running===null?'Status unknown':!a.running?'Offline':agentNeedsYou(a)?'Needs your input':a.act_state==='work'?'Working':a.act_state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
+  const status=label||starting||booked||(a.running===null?'Status unknown':!a.running?'Offline':agentNeedsYou(a)?'Needs your input':state==='work'?'Working':state==='stalled'?('Stalled · '+(a.stall_reason||'the last turn did not finish')):'Waiting');
   const stall=el.querySelector('.roster-stall');
-  setHidden(stall,!(a.running&&a.act_state==='stalled'));
+  setHidden(stall,!(a.running&&state==='stalled'));
   setTitle(stall,a.stall_reason||'Stalled');
   const dot=el.querySelector('.agent-status');
   dot.toggleAttribute('data-pending-action',Boolean(action||starting));
@@ -12159,7 +12167,7 @@ function rosterOrder(agents,reveal,peerModel){
   const items=sorted.map(agent=>({
     key:agent.name,agent,name:agent.name,element:tiles.get(agent.name),parent:rosterParent(agent),
     pinned:pinnedAgents.has(agent.name),folded:foldedAgents.has(agent.name),
-    working:agent.running&&agent.act_state==='work',needsInput:agentNeedsYou(agent),
+    working:agent.running&&(agent.act_disp??agent.act_state)==='work',needsInput:agentNeedsYou(agent),
   }));
   if(peerModel){
     // A qualified parent can cross machines. Legacy names are scoped to the
@@ -12325,13 +12333,13 @@ function applyReaderWaits(agents){
   const waits=typeof readerApproval==='undefined'?null:readerApproval?.waiting?.();
   let changed=false;
   for(const agent of agents){
-    const reported='reportedActState' in agent?agent.reportedActState:agent.act_state;
+    const [reported,shown]=agent.reportedState||[agent.act_state,agent.act_disp];
     const wait=waits?.get(agent.name);
-    let next=reported;
+    let next=reported,nextShown=shown;
     if(wait&&agent.running&&reported!=='ask'&&reported!=='question'){
-      agent.reportedActState=reported;next=wait;
-    }else if('reportedActState' in agent)delete agent.reportedActState;
-    if(agent.act_state!==next){agent.act_state=next;changed=true;}
+      agent.reportedState=[reported,shown];next=nextShown=wait;
+    }else if(agent.reportedState)delete agent.reportedState;
+    if(agent.act_state!==next){agent.act_state=next;agent.act_disp=nextShown;changed=true;}
   }
   return changed;
 }
@@ -15166,6 +15174,15 @@ const providerTabs=document.getElementById('providerTabs');
 const modelChoices=document.getElementById('modelChoices');
 const effortRow=document.getElementById('effortRow');
 const effortChoices=document.getElementById('effortChoices');
+const spawnSpeed=createSpawnSpeed(document.getElementById('spawnSpeedRow'),
+  document.getElementById('spawnFast'),document.getElementById('spawnSpeedHint'));
+document.getElementById('spawnFast').addEventListener('change',()=>{
+  spawnProblem='';updateSpawnAvailability();
+});
+function spawnSpeedModel(){
+  return !spawnSwitch&&!spawnRemoteMode()&&selProvider==='codex'&&SpawnPicker.harnessKey(selHarness)==='codex'
+    ?selModel:null;
+}
 const spawnModelSearch=document.getElementById('spawnModelSearch');
 const spawnHelper=document.getElementById('spawnHelper');
 const spawnHarnesses=document.getElementById('spawnHarnesses');
@@ -15283,6 +15300,7 @@ function paintSpawnMachines(){
 function chooseSpawnMachine(slug){
   if(spawnFormIsBusy())return;
   if(slug===spawnMachineSlug)return;
+  spawnSpeed.reset();
   if(!spawnMachineSlug&&slug){spawnLocalDir=spawnDirPath;spawnLocalChoices=spawnLocalToolState();}
   if(spawnMachineMenu.matches(':popover-open'))spawnMachineMenu.hidePopover();
   for(const menu of [spawnComputerMenu,spawnBrowserMenu])if(menu.matches(':popover-open'))menu.hidePopover();
@@ -15772,6 +15790,9 @@ const spawnCatalogLoader=SpawnCatalogLoader.create({
     if(typeof spawnRemoteMode==='function'&&spawnRemoteMode())return;
     const data=catalog||{providers:[],dirs:[],naming:{adjectives:[],scientists:[],taken:[]}};
     spawnCatalog={...data,stale:status==='stale',loading:status==='loading',unavailable:status==='unavailable'};
+    if(!spawnSwitch&&spawnOverlay.classList.contains('on')){
+      spawnSpeed.refresh(status==='ready'?providerById('codex'):null);
+    }
     const signature=(catalog?'':status)+JSON.stringify(data);
     if(signature===spawnCatalogSignature){updateSpawnAvailability();return;}
     const refreshing=spawnCatalogSignature!==null;
@@ -16565,6 +16586,7 @@ function renderHarnesses(){
   const hasHelpers=helpers.some(h=>h.id!=='same'&&h.id!==model?.id);
   spawnHelper.disabled=!hasHelpers;document.getElementById('spawnHelperField').hidden=!hasHelpers;
   if([...spawnHelper.options].some(o=>o.value===previous))spawnHelper.value=previous;
+  spawnSpeed.select(spawnSpeedModel());
   renderSpawnTools();renderEfforts(p);renderSpawnModelChip();updateSpawnAvailability();
   if(spawnOpenSheet===spawnModelSheet)positionSpawnSheet(spawnModelSheet,spawnOpenChip);
 }
@@ -17250,6 +17272,7 @@ function restoreSpawnSelection(){
   }
 }
 function prepareSpawnForm(raw,task=''){
+  spawnSpeed.select(null);
   let draft=null;
   try{draft=JSON.parse(raw);}catch(_){/* an old or corrupt draft cannot block the form */}
   const saved=draft?.selection;
@@ -17400,6 +17423,7 @@ function closeSpawnModal(){
   if(spawnComputerMenu.matches(':popover-open'))spawnComputerMenu.hidePopover();
   if(spawnBrowserMenu.matches(':popover-open'))spawnBrowserMenu.hidePopover();
   if(spawnMachineMenu.matches(':popover-open'))spawnMachineMenu.hidePopover();
+  spawnSpeed.reset();
   spawnCatalogLoader.stop();++spawnDirDefaultEpoch;
   dismissSpawnSheet();
   if(!spawnOverlay.classList.contains('on'))return;
@@ -17429,6 +17453,7 @@ function spawnPayloadFromForm(){
     url_index:selectedSpawnModel()?.url_index,
     url_key:selectedSpawnModel()?.url_key,
     effort:effectiveSpawnEffort(providerById(selProvider),selModel),
+    speed:spawnSpeed.value(spawnSpeedModel()),
     dir,
   });
 }
@@ -17573,6 +17598,10 @@ async function submitSpawn(event){
     updateSpawnAvailability();return;
   }
   const payload=spawnPayloadFromForm();
+  if(spawnSpeed.needsReview()){
+    spawnProblem='Speed options changed. Choose again or reopen New agent to use the default.';
+    updateSpawnAvailability();return;
+  }
   const validationError=validateSpawnPayload(payload,spawnTaken);
   if(validationError){
     spawnProblem=payload.name&&spawnTaken.has(payload.name.toLowerCase())?`${validationError}. Roll another name.`:
@@ -17591,7 +17620,14 @@ async function submitSpawn(event){
     });
     result={};
     try{result=await response.json();}catch(_){/* HTTP status is still useful */}
-    if(!response.ok||!result.ok)throw new Error(spawnFailureReason(result,`HTTP ${response.status}`));
+    if(!response.ok||!result.ok){
+      const code=result?.failure?.code||result?.error_code;
+      if(attempt.revision===spawnFormRevision&&payload.speed&&
+         ['speed_catalog_stale','speed_catalog_unavailable','speed_not_declared'].includes(code)){
+        spawnSpeed.clear('Reopen New agent to refresh speed options.');
+      }
+      throw new Error(spawnFailureReason(result,`HTTP ${response.status}`));
+    }
   }catch(error){
     spawnLaunching=false;spawnLaunchName='';
     if(attempt.revision===spawnFormRevision){

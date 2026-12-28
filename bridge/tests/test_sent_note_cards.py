@@ -82,6 +82,23 @@ def test_sent_notes(cockpit,program):
     wait("Boolean(document.querySelector('.conversation-submission .sent-notes'))")
 
 
+@pytest.mark.parametrize('tail,below', [
+    ('\nAnd the helper is\nnot that', 'And the helper is\nnot that'),
+    (' | Reply: Thanks\nAnd the helper is', 'Thanks\nAnd the helper is'),
+    (" [file: './proof.txt']", '1The first itemGo on with both'),
+], ids=['joined','reply-and-joined','attachment-only'])
+def test_sends_joined_behind_notes_show_below_the_cards(cockpit, tail, below):
+    wire = ('Document notes: "Example" | File: "/work/page.md" | Note 1: Heading: "Two items" | '
+            'Quote: "The first item" | Instruction: "Go on with both"') + tail
+    js,_ = _open_events(cockpit, [_event('note', wire)], 'antigravity')
+    assert js("""(()=>{
+          const text=document.querySelector('[data-event-id=note] .conversation-text'),box=text.querySelector('.sent-notes');
+          if(!box)return ['raw',text.textContent];
+          const details=box.querySelector('details');
+          return [box.querySelectorAll('b').length,details.previousElementSibling.textContent,details.querySelector('div').textContent];
+        })()""") == [1, below, wire]
+
+
 def test_recorded_ink(cockpit):
     from test_conversation_inline_images import prepare
     intro = ('Read the handwritten marks and numbered comments. List the edits by number before revising. '

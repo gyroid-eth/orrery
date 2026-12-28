@@ -63,7 +63,8 @@
 .mini-appearance-range output{color:var(--amber);text-align:right;font-variant-numeric:tabular-nums}
 .mini-graph-appearance .settings-toggle-row{margin-top:4px}
 .mini-appearance-reset{margin-top:6px;align-self:flex-start}
-.miniorrery{display:block;overflow:hidden}
+/* Its own layer: the graph costs the most to draw, and changes in the roster or Mail must not draw it again. */
+.miniorrery{display:block;overflow:hidden;will-change:transform}
 #orrery.telemetry-physics.focus,#orrery.telemetry-physics.focus .node{cursor:grabbing}
 #orrery.telemetry-physics.focus .edge-hit{pointer-events:none}
 .telemetry-ring-anchor.drag-muted{opacity:.26}

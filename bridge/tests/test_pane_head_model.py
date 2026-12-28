@@ -87,6 +87,17 @@ def test_only_active_work_pulses_and_reduced_motion_stops_it(cockpit, layout):
     assert js("Number(getComputedStyle(modelHead.querySelector('.pane-avatar')).opacity)>=0.8")
 
 
+def test_heading_shows_act_disp_while_the_send_button_reads_act_state(cockpit):
+    js, _, _ = prepare(cockpit, 'single')
+    for state, disp, text, title in [('wait', 'work', 'Working', 'Send message'), ('wait', 'wait', 'Waiting', 'Send message'),
+                                     ('wait', None, 'Waiting', 'Send message'), ('work', 'work', 'Working', 'Stop agent (Esc)')]:
+        paint(js, dict(program='codex', running=True, act_state=state, act_disp=disp))
+        js("document.dispatchEvent(new Event('oc:agents'))")
+        avatar = js("(()=>{const e=modelHead.querySelector('.pane-avatar');return [e.classList.contains('is-working'),e.title]})()")
+        assert avatar[0] == (text == 'Working') and text in avatar[1].split(' · '), (state, disp)
+        assert js('promptSendBtn.title') == title, (state, disp)
+
+
 @pytest.mark.parametrize('theme', ['dark', 'light'])
 @pytest.mark.parametrize('width', [1600,780,390,280])
 def test_split_model_yields_to_the_name_and_actions_stay_hittable(cockpit, theme, width):

@@ -69,6 +69,8 @@ function sentNotes(source,raw=source,expanded=null,identity=null,layout=change=>
    else{reply=s;s='';}
   }
   const trailer=/^(?:\s*\[(?:image|file): '[^'\n]+'\])+\s*$/;
+  // Antigravity can join the sends that waited behind one-line notes to the same record.
+  if(!pins&&!multiline&&/^ *\n[^\n]*\S/.test(s)&&!trailer.test(s)){reply=s.slice(s.indexOf('\n')+1);s='';}
   if(s.trim()&&!trailer.test(s))return null;
   if(!pins&&!multiline){
    const at=reply.search(/ \[(?:image|file): '/);
@@ -647,15 +649,17 @@ function placeCrops(box,tiles){
       if(process.hidden===compacting)process.hidden=!compacting;
       const phaseTime=compacting&&typeof current.reader_phase_elapsed==='string'?current.reader_phase_elapsed:'';
       if(processTime.textContent!==phaseTime)processTime.textContent=phaseTime;
-      const state=opened&&presented&&current.running===true&&!current.switching&&['work','wait','ask','question','stalled'].includes(current.act_state)?
-        (current.act_state==='ask'?'question':current.act_state):'';
+      const active=opened&&presented&&current.running===true&&!current.switching;
+      const shown=current.act_disp??current.act_state;
+      const state=active&&['work','wait','ask','question','stalled'].includes(shown)?
+        (shown==='ask'?'question':shown):'';
       let label=state==='work'?'Working':state==='wait'?'Idle':state==='stalled'?'Stalled':state?'Waiting for you':'';
       let elapsed=state==='work'&&typeof current.work_disp==='string'?current.work_disp.trim():'';
       activityEl.classList.toggle('activity-paused',document.hidden||!presented||!opened);
       panel.classList.toggle('conversation-inactive',document.hidden||!presented||!opened);
       const hidden=!state||compacting||stepActivity||state==='work'&&Boolean(liveRow)||!events.size&&(!mode||last.failed)&&['work','wait'].includes(state);
       const speaking=state==='work'&&!hidden;
-      waitingForModel=speaking&&!current.isRemote&&current.localModel===true&&['dsh','hermes'].includes(current.program);
+      waitingForModel=speaking&&current.act_state==='work'&&!current.isRemote&&current.localModel===true&&['dsh','hermes'].includes(current.program);
       loadWatch.kick();
       const load=loadWatch.load,mark=load?.mark,shownMark=workingByline.querySelector('.load-orbit');
       if(load){label=root.OrreryModelLoad.label(load);elapsed=root.OrreryModelLoad.time(load);}
@@ -664,7 +668,7 @@ function placeCrops(box,tiles){
       if(speaking)root.OrreryConversationSpeaker?.paint(workingSpeaker,{name:agent,model:'',harness:providerLabel,context:current,renderAvatar,configureAgentButton});
       const nextTitle=(state==='stalled'?(current.stall_reason||'Stalled'):label)+(elapsed?' · '+elapsed:'');
       const sameBody=activityEl.hidden===hidden&&activityEl.dataset.state===(state||'')&&activityTime.textContent===(elapsed?'· '+elapsed:'')&&activityLabel.textContent===label;
-      if(!current.switching)preview?.agentState(state);
+      if(!current.switching)preview?.agentState(active?current.act_state:'');
       if(sameBody){
         if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
         return;
@@ -1122,7 +1126,7 @@ function placeCrops(box,tiles){
     const distinctPlain=body=>body.replace(/\s/gu,'').length>=8;
     // A send held in the terminal's queue waits for the turn to end, however
     // long that takes. Antigravity then records everything it held as one text.
-    const waitsInQueue=item=>Boolean(item.queueAction||item.queueHint);
+    const waitsInQueue=item=>Boolean(item.queueAction||item.queueHint||item.overtaken);
     function coalescingText(event){
       if(event.role!=='user'||event.kind!=='text'||event.truncated||event.queued_notice||event.mail?.length
           ||event.input_image_count||event.input_images||event.references?.length)return '';
@@ -1286,7 +1290,7 @@ function placeCrops(box,tiles){
       const landings=[];
       if(coalescingRecord&&Date.now()-coalescingRecord.at>COALESCING_MS)coalescingRecord=null;
       if(!submissions.length&&!coalescingRecord&&
-        !(sending.size&&incoming.some(event=>event.kind==='queue_enqueue'||event.kind==='queue_withdraw')))return landings;
+        !(sending.size&&(providerLabel==='Antigravity'||incoming.some(event=>event.kind==='queue_enqueue'||event.kind==='queue_withdraw'))))return landings;
       let repairedRows=false;
       // A cursor page is append-only: a record it returns at a cursor is new
       // to this reader even when the poll that carried it began before Enter.
@@ -1354,6 +1358,11 @@ function placeCrops(box,tiles){
           }
         }
         const held=ack?.heldImage?.key===key;
+        // A send made before the roster shows the agent at work has no queue mark. Antigravity
+        // records a send before answering it: a turn that goes on without that record holds it.
+        if(providerLabel==='Antigravity'&&event.role==='assistant'&&direction!=='older'&&!replayed?.has(key)){
+          for(const item of [...submissions,...sending.values()])if(sequence>=item.nextRead)item.overtaken=true;
+        }
         if(event.role!=='user'||event.kind!=='text'&&!event.queued_notice
             ||matchedSubmissions.has(key)&&!appended.length&&!held)continue;
         const text=normalizePrompt(event.text),imageText=imagePromptText(event);
@@ -1468,7 +1477,9 @@ function placeCrops(box,tiles){
           eligible[0].unmatched=true;
           // A later attachment or text block can carry the matching text, and a
           // record standing in for a newer send still has to meet its receipt.
-          if(!event.queue_delivery&&![...sending.values()].some(item=>item.recorded===key))matchedSubmissions.add(key);
+          // So does one that Antigravity ends with a send not accepted yet.
+          const endsWith=item=>providerLabel==='Antigravity'&&receiptBody(item)&&body.endsWith('\n'+receiptBody(item));
+          if(!event.queue_delivery&&![...sending.values()].some(item=>item.recorded===key||endsWith(item)))matchedSubmissions.add(key);
         }
       }
       if(repairedRows)updateReferenceCards();
@@ -3194,7 +3205,7 @@ function placeCrops(box,tiles){
           order:pending?.order,scope:pending?.scope,
           known:pending?pending.known:new Set(observedIds),uncertain:new Set(),
           nextRead:pending?pending.nextRead:readSequence+1,queuedAt:pending?.queuedAt,withdrawn:pending?.withdrawn,
-          broadcastCount:detail.broadcastCount,queueAction:detail.queueAction,queueHint:detail.queueHint});
+          broadcastCount:detail.broadcastCount,queueAction:detail.queueAction,queueHint:detail.queueHint,overtaken:pending?.overtaken});
         if(pending){
           let landings;
           changeTail(()=>{landings=reconcileSubmissions(receiptHistory(attempt),'newer',readSequence,observedIds,null,pending);});

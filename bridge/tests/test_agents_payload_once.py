@@ -117,6 +117,14 @@ def test_same_roster_as_the_two_old_steps(monkeypatch, selftest, annotated, ques
         assert new is payload  # nothing to change: the dashboard's bytes pass through
 
 
+def test_a_question_is_also_the_state_to_show(monkeypatch):
+    monkeypatch.setattr(ob, "pane_has_pending_user_question", lambda *a, **k: True)
+    new = {"name": "NewFixture", "running": True, "act_state": "wait", "act_disp": "wait"}
+    older = {"name": "OlderFixture", "running": True, "act_state": "wait"}
+    rows = json.loads(ob.prepare_agents_payload(json.dumps({"agents": [new, older]}).encode(), {}))["agents"]
+    assert rows == [{**new, "act_state": "question", "act_disp": "question"}, {**older, "act_state": "question"}]
+
+
 @pytest.mark.parametrize("payload", [
     b"not json", b"\xff\xfe", b"[1, 2]", b'{"ts": 1}', b'{"agents": {"a": 1}}', b'{"agents": null}', b"",
 ])

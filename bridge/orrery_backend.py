@@ -669,6 +669,8 @@ def prepare_agents_payload(
             if agent.get("running") and agent.get("act_state") == "wait" \
                     and pane_has_pending_user_question(agent["name"], tmux_bin, roster_pass):
                 agent["act_state"] = "question"
+                if "act_disp" in agent:
+                    agent["act_disp"] = "question"
                 changed = True
     if not changed:
         return payload
@@ -2781,7 +2783,16 @@ async def proxy_dashboard(request: web.Request) -> web.Response:
     http_session = request.app[HTTP_SESSION_KEY]
     headers = {"Cache-Control": "no-store"}
     try:
-        if request.path == SPAWN_CATALOG_ROUTE:
+        if (request.path == SPAWN_CATALOG_ROUTE and "view" in request.query
+                and request.query.getall("view", []) == ["models"]
+                and request.query.getall("refresh", []) == ["1"]):
+            # This read can ask the selected CLI for its models. Its reply omits
+            # names and folders, so never replace the full picker snapshot with it.
+            if not request_from_own_page(request, allow_navigation=False, strict_same_origin=True):
+                return web.json_response({"ok": False, "error": "request_denied"}, status=403)
+            body, status, content_type = await fetch_proxied(
+                http_session, request.path, url + "?view=models&refresh=1", request.app[TMUX_BIN_KEY])
+        elif request.path == SPAWN_CATALOG_ROUTE:
             (body, status, content_type), catalog_state = await request.app[SPAWN_CATALOG_KEY].read(
                 fresh=request.query.get("refresh") == "1")
             if catalog_state:
@@ -8395,7 +8406,8 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "tooltip.css",
     "cockpit_tour.css", "telemetry_light.css", "button_language.css",
     "button_language.js", "icons.js",
-    "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "prefs_sync.js", "phone_qr.js", "phone_settings.js", "settings_rail.js",
+    "spawn_picker.js", "effort_slider.js", "spawn_catalog_loader.js", "spawn_speed.js",
+    "prefs_sync.js", "phone_qr.js", "phone_settings.js", "settings_rail.js",
     "protected_folders.js", "context_rotation.js",
     "unpushed_work.js",
     "machine_resources.js", "machine_resources.css",

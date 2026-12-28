@@ -379,6 +379,43 @@ def test_running_agent_with_missing_activity_has_unknown_graph_label(cockpit):
     })()""") == ['activity unknown', False]
 
 
+def test_local_and_remote_lists_show_act_disp(cockpit):
+    """Telemetry sends act_state wait and act_disp work for a Codex whose screen
+    it cannot read while the terminal title shows a turn. Older versions send
+    only act_state."""
+    js, wait, state = cockpit
+    js("setMiniViewMode('orrery')")
+    state['agents'][2]['act_disp'] = 'work'
+    state['agents'][3]['act_disp'] = 'wait'
+    remote = dict(machine_id='peer-wsl', running=True, act_state='wait')
+    state['peer_snapshot'] = peer_search_snapshot(
+        dict(remote, name='UnreadOnWsl', agent_id=12, act_disp='work'),
+        dict(remote, name='RestingOnWsl', agent_id=13, act_disp='wait'),
+        dict(remote, name='OlderOnWsl', agent_id=14))
+    js("Promise.all([pollAgents(),pollPeerSnapshot()])")
+    names = ['GammaNode', 'DeltaNode', 'EpsilonNode', 'UnreadOnWsl', 'RestingOnWsl', 'OlderOnWsl']
+    row = "[...rosterEl.querySelectorAll('.agent')].find(el=>el.querySelector('.cname').textContent===%s)"
+    node = "document.querySelector('#orrery [data-agent=\"%s\"]')"
+    for name in names:
+        wait(f"Boolean({row % json.dumps(name)}&&{node % name})")
+    shown = {name: js(f"""[{row % json.dumps(name)}.classList.contains('working'),
+        {node % name}.classList.contains('is-working')]""") for name in names}
+    assert shown == {name: [name in ('GammaNode', 'UnreadOnWsl')] * 2 for name in names}
+    assert js("""['GammaNode','DeltaNode','EpsilonNode'].map(name=>[
+      tiles.get(name).querySelector('.agent-status').getAttribute('aria-label'),
+      paletteCatalog(currentAgents,[]).find(item=>item.name===name).state])""") == [
+        ['Working', 'work'], ['Waiting', 'wait'], ['Waiting', 'wait']]
+
+
+def test_a_folded_row_marks_a_child_shown_as_working(cockpit):
+    js, wait, state = cockpit
+    state['agents'][0]['act_state'] = 'wait'
+    state['agents'][2].update(parent_state='child', parent_agent='AlphaNode', act_disp='work')
+    js("pollAgents()")
+    js("tiles.get('AlphaNode').querySelector('.roster-fold').click()")
+    assert js("tiles.get('AlphaNode').hasAttribute('data-folded-working')") is True
+
+
 def test_a_mail_event_draws_a_line_between_the_two_agents(cockpit):
     js, wait, state = cockpit
     settle(js)
