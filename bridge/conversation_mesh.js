@@ -150,9 +150,12 @@
       const view='view from ('+direction(eye)+'), right ('+direction(right)+')';
       const framing=', zoom '+compact(z)+', pan ('+direction([x,y])+').';
       const aligned=eye.filter(n=>Math.abs(n)>=1e-9).length===1;
-      return {heading:plane+'3D view'+(aligned?' · '+axis(eye):''),text:frame.section&&!legacy?
+      const text=frame.section&&!legacy?
         'Slice '+'XYZ'[frame.section.axis]+' = '+frame.section.value+framing+' Solid '+view+'.':
-        plane+'Orthographic '+view+framing};
+        plane+'Orthographic '+view+framing;
+      return {heading:plane+'3D view'+(aligned?' · '+axis(eye):''),
+        text:frame.measurement?text+' '+summary(frame.measurement).text:
+          frame.first?text+' Model XYZ A ('+coords(frame.first.xyz)+') · second point not set.':text};
     }
     // Old drafts must reproduce their original Quote byte for byte (see prepare).
     if(frame.scan){
@@ -357,7 +360,7 @@
         dot(offset?witness(ctx,a,offset[0],ratio):a,n+'A');
         dot(offset?witness(ctx,b,offset[1],ratio):b,n+'B');
       }
-      if(selection)mark(selection,'');
+      if(selection)mark(selection,selection===start?'A':'');
       else{
         for(const {item,index} of entries)mark(item.frame,String(index+1));
         if(start)dot(project(start.pos),'A');
@@ -413,7 +416,7 @@
     cut.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
     cut.hidden=true;
     let requestId=0,preview=false,scanner,scanned=false,holes=[],incomplete=false;
-    let measuring=false,start,result,updateTools=()=>{},padPos,sectionComment;
+    let measuring=false,start=null,result=null,updateTools=()=>{},padPos,sectionComment;
     // The parser retains one vertex array. Hits and cuts carry only small view parameters.
     let sequence=0,cutBusy=false,nextCut,visibilityBusy=false;
     const requests=new Map();
@@ -527,9 +530,10 @@
     }
     // Pan and zoom leave the viewing direction (and occlusion) unchanged.
     const occlusion=new WeakMap();
-    function drawPins(project){
+    function drawPins(project,ink){
       const hiddenChecks=[],targets=[];
-      marks.replaceChildren();
+      if(!ink)marks.replaceChildren();
+      const unit=ink?canvas.width/canvas.clientWidth:1;
       function pin(saved,number,open,offset){
         if(section&&(!saved.section||saved.section.axis!==section.axis||saved.section.step!==section.step))return;
         let rimTop=Infinity,rimBottom=-Infinity,rimLeft=Infinity,rimRight=-Infinity;
@@ -550,12 +554,16 @@
           const arm=5*canvas.width/canvas.clientWidth;
           cross.setAttribute('d','M'+(cx-arm)+' '+cy+'h'+2*arm+'M'+cx+' '+(cy-arm)+'v'+2*arm);
           cross.setAttribute('stroke','#64e2cb');cross.setAttribute('vector-effect','non-scaling-stroke');
-          svg.append(rim,cross);marks.prepend(svg);
+          if(ink){
+            ink.strokeStyle='#64e2cb';ink.lineWidth=2*unit;
+            ink.stroke(new Path2D('M'+rim.getAttribute('points')+'Z'));
+            ink.lineWidth=unit;ink.stroke(new Path2D(cross.getAttribute('d')));
+          }else{svg.append(rim,cross);marks.prepend(svg);}
           const label=document.createElement('span');
           label.style.cssText='position:absolute;left:6px;padding:3px 6px;background:#10232f;'+
             'font:13px monospace;color:#79efd5;bottom:'+(56+20*(number-1))+'px';
           label.textContent=number+' · Ø ≈ '+compact(saved.bore.diameter);
-          if(!saved.start)marks.append(label);
+          if(!ink&&!saved.start)marks.append(label);
         }
         if(saved.start){
           const [ax,ay]=project(saved.start.pos),[bx,by]=project(saved.pos);
@@ -585,7 +593,14 @@
           label.style.cssText='position:absolute;background:#0e232e;color:#8efde2;border:1px solid #5fb3a366;padding:4px 8px;border-radius:6px;'+
             'font:600 13px monospace;white-space:nowrap;transform:translate(-50%,-50%);left:'+x+'px;top:'+y+'px';
           label.textContent=text;
-          marks.prepend(line,label);
+          if(ink){
+            ink.strokeStyle='#77f2d8';ink.lineWidth=(offsets?1:2)*unit;
+            ink.beginPath();ink.moveTo(ax,ay);ink.lineTo(bx,by);ink.stroke();
+            ink.save();ink.scale(unit,canvas.height/ch);
+            ink.fillStyle='#0e232e';ink.beginPath();ink.roundRect(x-half-3,y-13,2*half+6,26,6);ink.fill();
+            ink.fillStyle='#8efde2';ink.font='600 13px monospace';ink.fillText(text,x,y);
+            ink.restore();
+          }else marks.prepend(line,label);
           if(offsets){
             line.style.height='1px';line.style.boxShadow='none';
             offset=offsets[1];
@@ -596,10 +611,20 @@
         const [x,y,z]=project(saved.pos);
         if(x<0||y<0||x>=canvas.width||y>=canvas.height)return;
         let last=section?null:occlusion.get(saved);
-        if(!section&&!visibilityBusy&&!drag?.moved&&touches.size<2&&(!last||last.az!==camera[0]||last.el!==camera[1])){
+        if(!ink&&!section&&!visibilityBusy&&!drag?.moved&&touches.size<2&&(!last||last.az!==camera[0]||last.el!==camera[1])){
           hiddenChecks.push([x,y,null,z]);targets.push(saved);
         }
         const behind=last?.behind;
+        if(ink){
+          const [u,v]=offset?witness(ink,[x,y],offset,unit):[x,y];
+          ink.save();
+          if(behind){ink.globalAlpha=.75;ink.setLineDash([3*unit,3*unit]);}
+          ink.beginPath();ink.arc(u,v,11*unit,0,2*Math.PI);
+          ink.fillStyle=behind?'#182333':'#ffb548';ink.fill();
+          ink.lineWidth=unit;ink.strokeStyle=behind?'#ffb548':'#57616f';ink.stroke();
+          ink.fillStyle=behind?'#ffb548':'#101418';ink.font='bold '+12*unit+'px monospace';
+          ink.fillText(number,u,v);ink.restore();return;
+        }
         const b=button(marks,number,(behind?'Behind · ':'')+'Note '+number,open);
         b.className='mesh-pin';
         b.style.cssText='background:#182333;border:1px solid #57616f;cursor:pointer;padding:0;position:absolute;transform:translate(-50%,-50%);border-radius:50%;width:22px;height:22px;font:bold 12px monospace;'+
@@ -622,6 +647,8 @@
           marks.prepend(box);
         }
       }
+      // Bake only the current measurement, never unrelated comment pins.
+      if(ink){pin(result||start,result?'':'A');return;}
       for(const {item,note,index} of entries)pin(item.frame,index+1,()=>openNote(note.imageRegionProof));
       if(start)pin(start,'A');
       if(result)pin(result,'');
@@ -857,14 +884,15 @@
     function inkMode(enabled,bind){
       sheet?.remove();sheet=null;
       if(!enabled){refresh();return;}
-      ++serial;endDrag();turn=null;area=measuring=false;restart();
+      ++serial;endDrag();turn=null;area=false;updateTools();
       const cover=sheet=document.createElement('div');
       cover.className='mesh-sketch';
       cover.style.cssText='position:absolute;inset:0;z-index:5;background:#0d1116;display:grid;place-items:center;container-type:size;touch-action:none';
       stage.append(cover);
-      // Returning from Select without changing the camera continues the same note.
+      // Measurements are replaced, never edited in place. A change needs a new still.
       const same=(a,b)=>a.length===b.length&&a.every((n,i)=>n===b[i]);
       const saved=frame?.sketch&&frame.grid===grid&&same(frame.camera,camera)&&
+        (frame.measurement??null)===result&&(frame.first??null)===start&&
         frame.section?.axis===section?.axis&&(!section||frame.section.step===section.step&&same(frame.orbit,orbit))?frame:null;
       async function ready(snapshot){
         if(signal.aborted||sheet!==cover)return;
@@ -890,16 +918,24 @@
         image.width=Math.round(stage.clientWidth*scale);image.height=Math.round(stage.clientHeight*scale);
         ctx.fillStyle='#0d1116';ctx.fillRect(0,0,image.width,image.height);
         ctx.scale(scale,scale);
+        let view=gpu;
         if(section){
-          paintContext({});sectionView();
+          paintContext(result||start||{});view=sectionView();
           ctx.drawImage(overview,overview.offsetLeft,overview.offsetTop,overview.clientWidth,overview.clientHeight);
           ctx.drawImage(cut,pane.offsetLeft,pane.offsetTop,pane.clientWidth,pane.clientHeight);
         }else{
           gpu.draw(camera,grid);
           ctx.drawImage(canvas,0,0,stage.clientWidth,stage.clientHeight);
         }
+        if(result||start){
+          ctx.translate(pane.offsetLeft,pane.offsetTop);
+          ctx.beginPath();ctx.rect(0,0,pane.clientWidth,pane.clientHeight);ctx.clip();
+          ctx.scale(canvas.clientWidth/canvas.width,canvas.clientHeight/canvas.height);
+          ctx.textAlign='center';ctx.textBaseline='middle';
+          drawPins(view.project,ctx);
+        }
         const r=basis(section?orbit:camera);
-        const snapshot={mesh:true,sketch:true,id:crypto.randomUUID(),camera:camera.slice(),grid,
+        const snapshot={mesh:true,sketch:true,id:crypto.randomUUID(),camera:camera.slice(),grid,measurement:result,first:start,
           width:image.width,height:image.height,eye:[r[2],r[5],r[8]],right:[r[0],r[3],r[6]]};
         if(section)Object.assign(snapshot,{section,spatial:spatial.slice(),orbit:orbit.slice()});
         const mini=document.createElement('canvas');
@@ -966,7 +1002,8 @@
         mesh:{target,version:target.version,verify:(_,signal)=>verify(source,target,signal),
           inkMode,frame:()=>frame,describe:()=>summary(frame),
           show(saved){
-            ++serial;area=measuring=false;setSection(saved.section||null);restart();
+            ++serial;area=false;setSection(saved.section||null);
+            result=saved.measurement??null;start=saved.first??null;measuring=!!start;padPos=null;updateTools();
             if(saved.section){spatial=saved.spatial.slice();orbit=(saved.orbit||initial).slice();}
             frame=saved;camera=saved.camera.slice();grid=saved.grid;paintWire();refresh();},
           pins(items,open){
@@ -982,12 +1019,11 @@
         onToggle(active){
           ++serial;
           edit.setAttribute('aria-pressed',String(active));host.toggleAttribute('data-image-edit',active);
-          if(!active)setSection(null);
-          area=measuring=false;restart();
+          area=false;updateTools();refresh();
         }});
       if(!picker)return;
       mode.hidden=true;edit.setAttribute('aria-pressed','false');
-      actions.insertBefore(edit,closeButton);actions.insertBefore(mode,closeButton);
+      actions.insertBefore(edit,closeButton);actions.insertBefore(mode,edit);
       opening.open?.();
     }
     async function select(box,point,value){
