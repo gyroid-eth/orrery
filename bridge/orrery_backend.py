@@ -4314,11 +4314,11 @@ async def ink_room(request, store, target, name):
         raise ValueError
     mobile = name is not None
     ref, media = target.get('ref'), target.get('media')
-    grant = row = None
+    grant = row = origin = None
     if set(target) == {'ref'}:
         row = await conversation_bound_row(request, store.owner(ref))
-        path, data = await asyncio.to_thread(store.read, ref, row, mobile=mobile,
-                                             raw_image=True, with_image_path=True)
+        path, data, origin = await asyncio.to_thread(store.read, ref, row, mobile=mobile,
+                                                     raw_image=True, with_image_path=True)
     elif set(target) == {'path'}:
         if mobile:
             row = await phone_document_row(request, name)
@@ -4332,6 +4332,7 @@ async def ink_room(request, store, target, name):
             if mobile:
                 raise ValueError
             await _recorded_pdf_region_grant(request, store, media)
+            origin = grant.origin
         elif isinstance(grant.origin, LinkedDesktopPdfOrigin):
             if mobile or not local_recorded_pdf_request(request):
                 raise ValueError
@@ -4339,6 +4340,7 @@ async def ink_room(request, store, target, name):
         elif grant.origin is not None:
             row = await phone_document_row(request, grant.origin.owner[0])
             await asyncio.to_thread(store.open_phone_media, media, row)
+            origin = grant.origin
         data, _, path = await asyncio.to_thread(_read_pdf_note_bytes, store, None, None, True, fixed=(media, grant))
     elif not mobile and set(target) in ({'document','target'}, {'document','target','wiki'}):
         args = target['document'], target['target'], target.get('wiki', True)
@@ -4364,7 +4366,15 @@ async def ink_room(request, store, target, name):
             store.owner(ref)
         if media and store.media_context(media) is not grant:
             raise ValueError
-        if bound and conversation_binding(await conversation_bound_row(req, row['name'])) != bound:
+        if bound or origin:
+            current = await conversation_bound_row(req, row['name'] if row else origin.owner[0])
+            if bound and conversation_binding(current) != bound:
+                raise ValueError
+            if origin:
+                await asyncio.to_thread(origin.verify, current)
+        elif grant and isinstance(grant.origin, LinkedDesktopPdfOrigin):
+            await asyncio.to_thread(store.verify_linked_pdf, grant, listed=False)
+        elif 'document' in target and await asyncio.to_thread(store.document_media_path,*args[:2],wiki=args[2]) != path:
             raise ValueError
         if await asyncio.to_thread(signature) != stamp:
             raise ValueError

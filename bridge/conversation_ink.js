@@ -1262,10 +1262,11 @@ function shareInk({name,target,current},pages,itemsOf,draw){
  let life,key,retry,stopped=false,busy=false,dirty=false,delay=600
  let next=0
  function receive([op,peer,delta]){
-  if(op==='join'){others.set(peer,new Map());sent.clear();return}
+  if(op==='join'){others.set(peer,new Map());sent.clear();send();return}
   if(op==='left'){others.delete(peer);return}
   const map=others.get(peer)
   if(!map)return
+  let reordered=false
   for(const [id,page,pen,data] of delta){
    if(!Number.isSafeInteger(id))continue
    if(!page){map.delete(id);continue}
@@ -1276,7 +1277,15 @@ function shareInk({name,target,current},pages,itemsOf,draw){
     if(!(xy[i]>=0&&xy[i]<=W&&xy[i+1]>=0&&xy[i+1]<=1000000))throw Error()
     line.push([xy[i],xy[i+1]])
    }
-   if(line.length)map.set(id,{page,pen,line})
+   if(line.length){
+    map.set(id,{page,pen,line})
+    if(id<map.last)reordered=true
+    map.last=Math.max(id,map.last||0)
+   }
+  }
+  if(reordered){ // Undo can restore an older stroke under a newer one.
+   const sorted=new Map([...map].sort(([a],[b])=>a-b))
+   sorted.last=map.last;others.set(peer,sorted)
   }
  }
  function paint(){
@@ -1291,7 +1300,10 @@ function shareInk({name,target,current},pages,itemsOf,draw){
   try{
    const res=await fetch(url,{method:'POST',signal,cache:'no-store',referrerPolicy:'no-referrer',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({name,key,action,...data})})
-   if(!res.ok)throw Error()
+   if(!res.ok){
+    if(action==='join'&&[400,403,404].includes(res.status))stopped=true
+    throw Error()
+   }
    return await res.json()
   }finally{clearTimeout(timer)}
  }
@@ -1351,7 +1363,7 @@ function shareInk({name,target,current},pages,itemsOf,draw){
     delay=600
     if(events.length){
      for(const event of events)receive(JSON.parse(event))
-     paint();send()
+     paint()
     }
    }
   }catch{}finally{

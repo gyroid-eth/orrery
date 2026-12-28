@@ -1456,7 +1456,7 @@ class ReferenceStore:
                 if recorded_pdf or html or not isinstance(result,bytes):raise PreviewUnavailable('preview_type_denied')
                 if with_image_path:
                     if entry.get('input_image'):raise PreviewUnavailable('preview_type_denied')
-                    return path,result
+                    return path,result,PhoneDocumentOrigin(entry['row'], entry['inode'], entry['offset'], entry['digest'])
                 return result
             if find_renamed:
                 if not recorded_pdf:raise PreviewUnavailable('preview_type_denied')
