@@ -1501,6 +1501,15 @@
   .prompt-file-preview{width:24px;height:19px;object-fit:cover;border-radius:3px;flex:none}
   .prompt-file-icon{width:14px;height:16px;color:var(--ink-dim);flex:none}
   .prompt-file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--rail-sans)}
+  #promptFiles .prompt-attachment{max-width:min(340px,100%);height:30px}
+  .prompt-upload-track{appearance:none;width:78px;min-width:36px;height:4px;border:0;border-radius:4px;background:var(--hair);overflow:hidden}
+  .prompt-upload-track::-webkit-progress-bar{background:transparent}
+  .prompt-upload-track::-webkit-progress-value{background:var(--amber)}
+  .prompt-upload-track::-moz-progress-bar{background:var(--amber)}
+  .prompt-upload-note,.prompt-upload-retry{flex:none;font:12px var(--rail-sans)}
+  .prompt-upload-note{color:var(--ink-dim)}
+  .prompt-upload-retry{padding:3px 6px;border:0;border-radius:5px;font-weight:600;background:transparent;color:var(--amber);cursor:pointer}
+  .prompt-upload-retry:hover{background:var(--panel)}
   .prompt-file-remove{width:19px;height:19px;border-radius:4px;font:15px/1 var(--rail-sans)}
   .promptbar[data-dragging] .prompt-card{background:var(--prompt-middle)}
   /* ── slash-skill autocomplete (composer-local; the TUI can't see keystrokes
@@ -18573,7 +18582,9 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
                 if(!valid())throw new Error('Terminal or recipient changed');
                 paths.push(...await OrreryPromptAttachments.upload({...selection,sourceVersion:entry.sourceVersion},[entry]));
               }
-            }else paths=await OrreryPromptAttachments.upload(selection,entries);
+            }else paths=await OrreryPromptAttachments.upload(selection,entries,()=>{
+              if(!valid())throw Error('Recipient changed. Draft kept.');
+            });
           }catch(error){
             logUnroutedPrompt(record.name,'attachment-failed');
             problem=error.message||'Attachment unavailable';
@@ -19676,10 +19687,17 @@ function remoteAttachmentRefusal(code,op,label){
 }
 async function uploadRemoteAttachments(tab,entries,session,signal=undefined){
   const base='/telemetry/peer-relay/'+encodeURIComponent(tab.machine);
-  const paths=[];
-  for(const entry of entries){
+  const keyFor=s=>JSON.stringify([tab.machine,tab.name,s.mode,s.epoch,s.revision,s.instance,s.signedAgentId]);
+  const key=keyFor(session);
+  async function save(entry,request){
     if(!entry.file)throw new Error('Local drag-and-drop paths cannot be uploaded to a remote machine; use the file picker.');
     const encoded=await readRemoteEntryBase64(entry.file);
+    if(!signal&&session.expiresAt<=Date.now()+1500){
+      const {identity,pins,signedAgentId}=session;
+      const fresh=await acquireRemoteTerminalSession(tab,false,undefined,{identity,pins,signedAgentId});
+      if(keyFor(fresh)!==key)throw Error('Recipient changed. Draft kept.');
+      Object.assign(session,fresh);
+    }
     const op=entry.kind==='image'?'image':'file';
     const label=entry.name.slice(0,256);
     const body=session.mode==='mobile_input'
@@ -19689,7 +19707,7 @@ async function uploadRemoteAttachments(tab,entries,session,signal=undefined){
       :(op==='image'
         ?{agent:tab.name,image:encoded,label}
         :{agent:tab.name,file:{format:entry.extension||'txt',data:encoded},label});
-    const response=await fetch(base+'/view/terminal/'+op,{
+    const response=await request(base+'/view/terminal/'+op,{
       method:'POST',
       headers:{'Content-Type':'application/json','X-ORRERY-Attachment-Label':encodeURIComponent(label)},
       body:JSON.stringify(body),
@@ -19703,8 +19721,11 @@ async function uploadRemoteAttachments(tab,entries,session,signal=undefined){
       if(refusal)throw new Error(entry.name+': '+refusal);
       throw new Error(remoteRelayErrorMessage(code,response.status,tab,payload));
     }
-    paths.push(payload.path);
+    return payload.path;
   }
+  if(!signal&&globalThis.OrreryPromptAttachments?.transfer)return OrreryPromptAttachments.transfer(entries,key,save);
+  const paths=[];
+  for(const entry of entries)paths.push(await save(entry,fetch));
   return paths;
 }
 function remoteQueueRequest(base,session,action,text){
@@ -20625,6 +20646,7 @@ const promptRecipients=OrreryPromptRecipients.mount({
   onText:saveDraft,
 });
 const promptFiles=OrreryPromptAttachments.mount({
+  destination:()=>JSON.stringify([promptRecipientRevision,activeSession(),activeRemoteSession,activeId]),
   host:promptInput.closest('.promptbar'),clip:document.getElementById('promptClip'),
   picker:document.getElementById('promptFilePicker'),list:document.getElementById('promptFiles'),
   onChange:()=>{hideSendGuard();promptRecipients?.clearPendingConfirm?.();promptCard.refresh();},

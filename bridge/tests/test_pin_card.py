@@ -193,6 +193,7 @@ def test_pdf_card_closed(pdf_edit):
 @pytest.fixture
 def staged(cockpit):
     js, wait, client = _setup_image_reader(cockpit, _img_payload(400,300))
+    js.route_uploads()
     js("""Object.assign(currentAgents[0],{mail_instance_id:'test',mail_agent_id:33,act_state:'wait',running:true});
       pinDeck.refresh();conversationView.close();conversationView.open();
       window.note=(comment='Review')=>pinDeck.add({agent:activeSession(),kind:'document',path:'a.md',text:'Passage',

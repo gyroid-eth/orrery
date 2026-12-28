@@ -818,6 +818,7 @@ def test_visible_recipients_do_not_prepend_a_header_to_slash_commands(cockpit):
 @pytest.mark.parametrize('claude_status', ['accepted', 'unknown'])
 def test_attachment_drop_remove_and_delivery_per_cli(cockpit, claude_status):
     js, wait, _ = recipients(cockpit)
+    js.route_uploads()
     js("""window.uploads=[];
       const base=fetch;
       window.fetch=(url,options)=>{
@@ -902,6 +903,7 @@ def test_attachment_picker_uses_the_browser_file_input(cockpit, shell, tmp_path)
         wait("Boolean(window.nativePickerCalls)&&typeof conversationView!=='undefined'&&typeof createPane==='function'")
         js("clearTimeout(reconnectTimer);scheduleReconnect=()=>{}")
     js, wait, client = recipients(cockpit)
+    js.route_uploads()
     js("""window.uploads=[];window.opens=0;
       const input=document.getElementById('promptFilePicker');
       input.click=()=>{opens++};
@@ -931,6 +933,7 @@ def test_attachment_picker_uses_the_browser_file_input(cockpit, shell, tmp_path)
 
 def test_attachment_refusal_keeps_the_draft_and_explains_the_workspace_issue(cockpit):
     js, wait, _ = recipients(cockpit)
+    js.route_uploads()
     js("""const base=fetch;
       window.fetch=(url,options)=>url==='/telemetry/prompt-attachment'?
         Promise.resolve(Response.json({error:'attachment_workspace_unwritable'},{status:422})):
@@ -954,6 +957,7 @@ def test_clipboard_attachments_are_staged_and_removable_until_send(cockpit, rout
     from test_conversation_input_images import png
 
     js, wait, client = recipients(cockpit)
+    js.route_uploads()
     picture = base64.b64encode(png()).decode()
     snapshot = {'attachments': [
         {'name': 'Clipboard image.png', 'type': 'image/png', 'data': picture},
@@ -1054,6 +1058,7 @@ def test_reader_shows_selected_attachments_before_and_after_recording(cockpit,tm
     from mobile_image import save_image
     from mobile_file import save_file
     js,wait,client=prepare(cockpit,'claude')
+    js.route_uploads()
     png_data=base64.b64encode(png()).decode()
     paths=[save_image(tmp_path,png_data,label='Comparison.png'),
            save_file(tmp_path,{'format':'md','data':base64.b64encode(b'# File example').decode()},label='Notes.md')]
@@ -1391,6 +1396,7 @@ def test_steer_toggle_survives_temporary_draft_blocks_and_resets_on_target_chang
 
 def test_steer_toggle_can_switch_to_queue_without_editing_blocked_draft(cockpit):
     js, wait, _ = steer_terminal(cockpit)
+    js.route_uploads()
     js(r"""applyComposerSendBehavior('mode-toggle');
       promptInput.value='Check the timeout';promptInput.dispatchEvent(new Event('input'));
       promptSendOptions.click();promptSendCurrent.click();
@@ -1620,6 +1626,7 @@ def test_steer_refusal_after_moving_to_another_agent_shows_no_queue_button(cockp
 
 def test_steer_queue_retry_keeps_attachments(cockpit):
     js, wait, _ = steer_terminal(cockpit)
+    js.route_uploads()
     js("""window.replyToSteer=()=>{};
       window.send=packet=>{
         packets.push(packet);
