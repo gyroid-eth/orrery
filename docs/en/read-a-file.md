@@ -94,7 +94,7 @@ Draw on PDFs, Word, PowerPoint, still images, HTML, Markdown, 3D models and a pa
 
 The tool, color, width, opacity, smoothing and position of the wheel are kept for next time. On a phone, two fingers still scroll and zoom while you draw on a PDF, still image, HTML or Markdown. Video frames do not zoom. In 3D, a second finger cancels the unfinished stroke and returns to turning the model.
 
-The color ring can click as it turns. The sound is off at first. Turn it on in **Settings → Appearance → Pen wheel sound** on a computer, or in **•••** → **Pen wheel sound** above the conversation on a phone. It stays silent during dictation, calls and reading aloud.
+The color ring clicks by default as you turn it. Turn the sound off in **Settings → Appearance → Pen wheel sound** on a computer, or in **•••** → **Pen wheel sound** above the conversation on a phone. It stays silent during dictation, calls and reading aloud.
 
 For HTML, Markdown and 3D, the pen freezes what is on screen when you start. To mark another part, choose **Select an area or text**, move there and start again. If you see **Could not capture this view.**, use regular comments.
 

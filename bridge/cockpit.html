@@ -21508,9 +21508,9 @@ const conversationView=(()=>{
   const pdfEditChatSideKey='oc-term-pdf-edit-chat-side',pdfEditChatSideSetting=document.getElementById('pdfEditChatSide');
   const afterSendingKey='oc-term-after-sending',afterSendingSetting=document.getElementById('readerAfterSending');
   const wheelSound=document.getElementById('penWheelSound');
-  try{wheelSound.checked=localStorage.getItem('orrery.pen.sound')==='1';}catch{}
+  try{wheelSound.checked=localStorage.getItem('orrery.pen.sound')!=='0';}catch{}
   wheelSound.onchange=()=>{try{localStorage.setItem('orrery.pen.sound',wheelSound.checked?'1':'0');}catch{wheelSound.checked=false;}};
-  window.addEventListener('storage',e=>{if(e.key==='orrery.pen.sound')wheelSound.checked=e.newValue==='1';});
+  window.addEventListener('storage',e=>{if(!e.key||e.key==='orrery.pen.sound')wheelSound.checked=e.newValue!=='0';});
   let instance=null,loading=null;
   // On by default: a browser that never chose keeps the panel; an explicit
   // "0" (also synced through prefs) stays off.

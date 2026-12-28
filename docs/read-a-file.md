@@ -94,7 +94,7 @@ PDF・Word・PowerPoint・静止画・HTML・Markdown・3D と、一時停止し
 
 道具・色・太さ・透明度・なめらかさと輪の場所は、次に開いたときも残ります。スマホの PDF・静止画・HTML・Markdown では、書いている間も 2 本指で移動と拡大ができます。動画の画面は拡大できません。3D では、2 本目の指を置くと描きかけの線を取り消し、向きを変える操作に戻ります。
 
-色の輪を回すときに、カチカチという音を出せます。初めは切ってあります。パソコンでは **Settings → Appearance → Pen wheel sound**、スマホでは会話の上の **•••** → **Pen wheel sound** で入れます。音声入力や通話、読み上げの間は鳴りません。
+色の輪を回すと、カチカチと音が鳴ります。パソコンでは **Settings → Appearance → Pen wheel sound**、スマホでは会話の上の **•••** → **Pen wheel sound** で切れます。音声入力や通話、読み上げの間は鳴りません。
 
 HTML・Markdown・3D は、ペンを使い始めたときに見えている画面を止めて、その上に書きます。別の場所に書くには、**Select an area or text** で戻ってから移動します。**Could not capture this view.** と出たときは、ふつうのコメントを使ってください。
 
