@@ -16,6 +16,13 @@ STORIES = {
             after="入れました。いま、スマホの画面を確かめています。",
             steer="タブレットの幅も見て",
             steered="わかりました。続けて、タブレットの幅も確かめます。"),
+        pen=dict(
+            history=[("user", "望遠鏡の手引きを作って。"), ("assistant", "1 頁目ができました。")],
+            file="望遠鏡の手引き.pdf", note="角度は 30 度と書いて", stickers=[],
+            steered="三脚の角度を書き足しました。"),
+        queue=dict(
+            history=[("user", "スマホの画面を確かめて。"), ("assistant", "5 つの画面を、順に見ています。")],
+            stickers=[], queued="先に設定の画面を見て", steered="わかりました。先に設定の画面を見ます。"),
         call=dict(
             history=[("user", "リリース候補の確認を進めて。"),
                      ("assistant", "ショートカット、画面、ビルドの 3 つに分けて頼みました。"),
@@ -50,6 +57,13 @@ STORIES = {
             after="It is in. I am checking the phone layout now.",
             steer="Check the tablet width too",
             steered="Got it. I will check the tablet width as well."),
+        pen=dict(
+            history=[("user", "Write a guide to the telescope."), ("assistant", "The first page is ready.")],
+            file="Telescope-guide.pdf", note="Write the angle: 30 degrees", stickers=[],
+            steered="I added the tripod angle."),
+        queue=dict(
+            history=[("user", "Check the phone screens."), ("assistant", "I am going through the five screens in order.")],
+            stickers=[], queued="Do the settings screen first", steered="OK. I will do the settings screen first."),
         call=dict(
             history=[("user", "Go on with the release candidate."),
                      ("assistant", "I split the checks in three: shortcuts, screens and the build."),
@@ -84,12 +98,14 @@ class PhoneRecord:
         self.story, self.row, self.call = STORIES[language][scene], row, scene == "call"
         begin = time.time() - 300
         self.events = [self.line(role, text, begin + 40 * n) for n, (role, text) in enumerate(self.story["history"])]
+        if "file" in self.story:
+            self.events[-1]["files"] = [dict(label=self.story["file"], kind="file", ref="b" * 32)]
         self.due, self.sent, self.revision = [], 0, 9
         self.stickers = [] if self.call else [
             dict(key=str(n + 1) * 32, revision=9 - n, created=int(time.time()) - 120 * (n + 1), name=name, question=question,
                  detail=detail, color=color, origin_instance=ORIGIN)
             for n, (name, question, detail, color) in enumerate(self.story["stickers"])]
-        row.update(act_state="wait" if self.call else "question")
+        row.update(act_state="question" if self.stickers else "work" if scene == "queue" else "wait")
 
     @staticmethod
     def line(role, text, at=None):
@@ -119,7 +135,7 @@ class PhoneRecord:
         for at, reply in [entry for entry in self.due if entry[0] <= time.time()]:
             self.due.remove((at, reply))
             self.events.append(self.line("assistant", reply))
-        return dict(ok=True, agent=agent, provider="claude", limited=False, tail_only=False, events=self.events, older=None)
+        return dict(ok=True, agent=agent, provider=self.row["harness"], limited=False, tail_only=False, events=self.events, older=None)
 
     def counts(self):
         return dict(revision=self.revision, count=len(self.stickers), origin_instance=ORIGIN)

@@ -15,6 +15,7 @@ import urllib.parse
 from pathlib import Path
 
 from browser import camera
+from feedback_scene import SCENES as FEEDBACK, SCREEN, VIEW, print_guide, save_phone_pen
 from guide_scenes import (
     Gallery, GuideFrames, save_guide_parts, save_guides, save_machine_flow,
     save_machine_mail, save_mini_graph_views, save_multi_send,
@@ -23,7 +24,7 @@ from guide_scenes import (
 from hero_scene import save_machine_hero, save_readme_tablet, save_team_hero
 from notes_scene import SCENES, capture, output
 from PIL import Image, ImageDraw
-from readme_scene import save_call, save_phone_story, save_stickers
+from readme_scene import save_call, save_phone_story, save_queue, save_stickers
 from reader_scene import save_reader
 from scenes import (
     save_cockpit, save_dashboard, save_machine_planetarium, save_phone,
@@ -150,7 +151,7 @@ def main():
         "--cdp", default=os.environ.get("ORRERY_CDP_URL", "http://127.0.0.1:9250")
     )
     parser.add_argument(
-        "--group", choices=("all", "cockpit", "dashboard", "phone", "guides", "hero", "reader", "permissions", "permissions-any-harness", "readme-phone", "readme", "machines", "voice", "switch", "notes"), default="all"
+        "--group", choices=("all", "cockpit", "dashboard", "phone", "guides", "hero", "reader", "permissions", "permissions-any-harness", "readme-phone", "readme", "machines", "voice", "switch", "notes", "feedback"), default="all"
     )
     parser.add_argument(
         "--contact-sheet", type=Path, help="Optional contact sheet PNG path for --group permissions-any-harness"
@@ -172,7 +173,7 @@ def main():
     )
     parser.add_argument(
         "--readme-scene",
-        choices=("all", "phone", "stickers", "call"),
+        choices=("all", "phone", "stickers", "queue", "call"),
         default="all",
         help="Capture one README clip (--group readme)",
     )
@@ -189,6 +190,8 @@ def main():
         default="all",
         help="Capture one guide clip in isolation (--group guides)",
     )
+    parser.add_argument("--feedback-scene", choices=("all", *FEEDBACK, "phone"), default="all",
+                        help="Capture one pen or 3D picture (--group feedback)")
     parser.add_argument("--notes-scene", choices=("all", *SCENES), default="all")
     parser.add_argument("--art", choices=("all", "file-feedback", "file-feedback-details", "poster", "trail", "kit", "mesh",
                                           "deck", "timeline", "bridge", "movie", "word", "slides", "sheet"))
@@ -244,6 +247,24 @@ def main():
                                 raise
                 render(parts, args.output / "cockpit", language, clips)
             return
+        if args.group == "feedback":
+            for language in languages:
+                for scene in (*FEEDBACK, "phone") if args.feedback_scene == "all" else [args.feedback_scene]:
+                    with camera(args.cdp, VIEW) as page:
+                        print_guide(page, language, root / "guide.pdf")
+                    if scene == "phone":
+                        with fixtures(root, machines=language, story=language, story_scene="pen") as urls:
+                            save_phone_pen(args.cdp, args.output / "cockpit", urls, language)
+                        continue
+                    with fixtures(root, machines=language, notes=language, art=SCREEN[scene]) as (url, _):
+                        with camera(args.cdp, VIEW) as page:
+                            print(f"Capturing {language}/{scene}", flush=True)
+                            try:
+                                FEEDBACK[scene](page, args.output / "cockpit", url, language)
+                            except Exception:
+                                page.shot().save(args.output / "check.jpg")
+                                raise
+            return
         if args.group == "notes":
             for language in languages:
                 with fixtures(root, machines=language, notes=language) as (url, _):
@@ -289,10 +310,10 @@ def main():
             return
         if args.group == "readme":
             for language in (args.language,) if args.language else ("ja", "en"):
-                for scene, save_scene in (("phone", save_phone_story), ("stickers", save_stickers), ("call", save_call)):
+                for scene, save_scene in (("phone", save_phone_story), ("stickers", save_stickers), ("queue", save_queue), ("call", save_call)):
                     if args.readme_scene in {"all", scene}:
                         with fixtures(root, machines=language, story=language,
-                                      story_scene="call" if scene == "call" else "phone") as urls:
+                                      story_scene=scene if scene in {"call", "queue"} else "phone") as urls:
                             save_scene(args.cdp, args.output / "cockpit", urls, language)
             return
         if args.group == "switch":

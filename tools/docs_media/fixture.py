@@ -27,7 +27,7 @@ parser.add_argument(
 )
 parser.add_argument("--switch", choices=("ja", "en"), help="Serve one agent that goes on with another model")
 parser.add_argument("--story", choices=("ja", "en"), help="Serve the README clips' words on the phone and the desktop sticker page")
-parser.add_argument("--story-scene", choices=("phone", "call"), default="phone")
+parser.add_argument("--story-scene", choices=("phone", "call", "pen", "queue"), default="phone")
 parser.add_argument("--notes", choices=("ja", "en"))
 parser.add_argument("--art")
 args = parser.parse_args()
@@ -732,8 +732,12 @@ if args.notes:
     from notes_story import Review
     review = Review(args.notes)
     if args.art:
-        from art_story import ArtReview
-        review = ArtReview(args.art, args.notes)
+        if args.art in ("leaflet", "stand", "film"):
+            from feedback_story import FeedbackReview
+            review = FeedbackReview(args.art, args.notes, base)
+        else:
+            from art_story import ArtReview
+            review = ArtReview(args.art, args.notes)
     for row in (agents[0], PEER_LOCAL_AGENTS[0]):
         row.update(act_state="wait", running=True, mail_instance_id="inst-studio-01", mail_agent_id=100)
 if args.switch:
@@ -1441,7 +1445,17 @@ async def app_handle(req):
             return web.FileResponse(static)
         return web.Response(status=404)
     if path == "/telemetry/platform":
+        if args.art == "leaflet":
+            # Linux draws PDF pages in the browser, so the capture needs no PDF tool of the host.
+            return J(dict(host="linux", home_dir=identity["home"], file_paste=True, pdfjs=True))
         return J(dict(host="mac", home_dir=identity["home"], file_paste=True))
+    if path.startswith("/pdfjs/"):
+        vendor = dash / "mobile/vendor/pdfjs"
+        f = vendor / path[len("/pdfjs/"):]
+        if f.resolve().is_relative_to(vendor.resolve()) and f.is_file():
+            mime = "text/javascript" if f.suffix in {".mjs", ".js"} else "application/octet-stream"
+            return web.FileResponse(f, headers={"Content-Type": mime})
+        return web.Response(status=404)
     if args.reader_demo and path == "/fixture-reader-output" and req.method == "POST":
         for line in reader_terminal:
             for socket in tuple(connections):
@@ -1743,6 +1757,12 @@ if args.switch:
 if args.story:
     phone_agents[0].update(harness="claude", computer_use="off", computer_use_source="launch",
                            browser_use=False, browser_use_source="launch")
+    if args.story_scene == "pen":
+        # Notes on a file are kept for one exact agent.
+        phone_agents[0].update(mail_instance_id="12345678-1234-1234-1234-123456789abc", mail_agent_id=42)
+    if args.story_scene == "queue":
+        # The lightning button belongs to the harnesses that keep a queue of their own.
+        phone_agents[0].update(harness="codex", model="gpt-6.2-sol", model_id="gpt-6.2-sol", model_raw="gpt-6.2-sol", provider="openai")
     phone_story = PhoneRecord(args.story, args.story_scene, phone_agents[0])
     # A page served from a plain loopback port may not call. Nothing else in the product's files is changed.
     voice_script = mobile_assets["/reader_voice.js"][0].read_text(encoding="utf-8")
@@ -1772,7 +1792,7 @@ phone_events = [
         event_at=now - 80,
         importance="normal",
         direction="to",
-        body="The mobile review is ready.\n\n• Focus opens the selected agent.\n• Terminal shows the latest output.\n• Review input displays the exact line before sending.",
+        body="The mobile review is ready.\n\n• Focus opens the selected agent.\n• Terminal shows the latest output.\n• One tap on the arrow sends the line.",
         id=701,
     )
 ]
@@ -1820,16 +1840,16 @@ async def phone_handle(req):
         return web.FileResponse(bridge / "demo_mask.js")
     if p == "/demo-mode.js":
         return web.FileResponse(bridge / "demo_mode.js")
+    if p == "/view/quotas":
+        return J(dict(server_time=int(time.time()), fresh_seconds=300, providers=[
+            dict(provider=row["provider"], status="available", windows=[
+                dict(window_seconds=seconds, remaining_percent=window["remaining_percent"], status="available",
+                     observed_at=int(time.time()) - 20, resets_at=int(time.time()) + seconds * 2 // 5)
+                for seconds, window in zip((18000, 604800), row["windows"])])
+            for row in usage["providers"]]))
     if args.story:
         if p == "/reader_voice.js":
             return web.Response(text=voice_script, content_type="text/javascript")
-        if p == "/view/quotas":
-            return J(dict(server_time=int(time.time()), fresh_seconds=300, providers=[
-                dict(provider=row["provider"], status="available", windows=[
-                    dict(window_seconds=seconds, remaining_percent=window["remaining_percent"], status="available",
-                         observed_at=int(time.time()) - 20, resets_at=int(time.time()) + seconds * 2 // 5)
-                    for seconds, window in zip((18000, 604800), row["windows"])])
-                for row in usage["providers"]]))
         if p == "/view/snapshot":
             # PatientFaraday first: the sticker button covers the first row's own button.
             order = sorted(phone_agents, key=lambda row: row["name"] != "PatientFaraday")
@@ -1842,6 +1862,24 @@ async def phone_handle(req):
             return J(dict(status=200))
         if p == "/view/conversation" and q.get("name") == phone_agents[0]["name"]:
             return J(phone_story.page(q["name"]))
+        if args.story_scene == "pen":
+            if p == "/view/agent-identity":
+                return J(dict(ok=True, found=True, name=q.get("name"),
+                              mail_instance_id=phone_agents[0]["mail_instance_id"], mail_agent_id=42))
+            if p == "/view/conversation/preview":
+                return J(dict(ok=True, kind="pdf", mime="application/pdf", media_ref="a" * 32,
+                              label=phone_story.story["file"], document_path=phone_story.story["file"]))
+            if p == "/view/conversation/document-media":
+                return web.FileResponse(base / "guide.pdf", headers={"Content-Type": "application/pdf"})
+            if p in ("/view/visual/conversation_ink.js", "/view/conversation/document-changes.js"):
+                name = "conversation_ink.js" if p.endswith("ink.js") else "conversation_document_changes.js"
+                return web.FileResponse(bridge / name, headers={"Content-Type": "text/javascript"})
+            if p in ("/view/terminal/image", "/view/terminal/file"):
+                payload = await req.json()
+                sent = {} if payload.get("image") is None else dict(path="/workspace/.orrery-input-images/" + "a" * 32 + ".png")
+                return J(dict(contract="orrery-mobile-pane-v1", epoch="fixture-epoch", enabled=True, target=dict(
+                    choice="fixture-choice", name=q.get("name") or phone_agents[0]["name"],
+                    pane_label="Window 0 · pane 0", revision="fixture-revision"), **sent))
     if p == "/view/snapshot":
         return J(dict(snapshot, window=q.get("window", "day")))
     if p in ("/view/message", "/view/mail"):
@@ -1950,6 +1988,12 @@ async def phone_handle(req):
                     confirmation="demo-confirmation",
                 )
             )
+        if args.story_scene == "queue" and p.endswith("/queue"):
+            payload = await req.json()
+            if payload["action"] == "promote":
+                phone_story.take(payload["text"])
+            return J(dict(contract, state="accepted", target=target, native_queue=True,
+                          commit_received_ms=int(time.time() * 1000)))
         if args.story and p.endswith("/commit"):
             prepared, now_ms = phone_story.prepared, int(time.time() * 1000)
             phone_story.take(prepared["text"])
@@ -1969,7 +2013,7 @@ async def phone_handle(req):
                         "Reading the release checklist…\n"
                         "✓ Keyboard shortcuts checked\n"
                         "  Tab     Focus the input\n"
-                        "  Enter   Review the message\n"
+                        "  Enter   Send the message\n"
                         "  Esc     Leave the input\n\n"
                         "✓ Captured both color themes\n"
                         "✓ Compared both window widths\n"

@@ -87,9 +87,7 @@ def save_phone_story(cdp, destination, urls, language):
         page.wait("document.querySelector('.sticker-pill')?.offsetWidth")
         page.wait("document.querySelector('#attention [data-terminal-name=AmberCurie]')?.offsetWidth")
         film = Finger(page)
-        film.start("png")
-        film.drain(.4)
-        film.look((0, 0, PHONE[0]))
+        film.begin((0, 0, PHONE[0]))
         film.drain(.85)
         slide_activity(film, "activity")
         film.until("document.querySelector('.activity-mail')?.offsetHeight")
@@ -121,9 +119,6 @@ def save_phone_story(cdp, destination, urls, language):
         film.drain(.65)
         film.look((0,0,PHONE[0]),ease=.28)
         film.tap(steer)
-        film.until("document.querySelector('.terminal-confirm')")
-        film.drain(.8)
-        film.tap(".terminal-confirm")
         film.until("document.querySelector('.reader-receipt.accepted')")
         film.drain(1)
         film.js("OrreryMobileConversation.refresh()")
@@ -133,6 +128,34 @@ def save_phone_story(cdp, destination, urls, language):
         film.drain(2.4)
         film.stop()
         save_clip(film, output(destination, "mobile", language), PHONE, **LIMITS)
+
+
+def save_queue(cdp, destination, urls, language):
+    """Send while the agent works, then press the lightning button on the waiting bubble."""
+    story = STORIES[language]["queue"]
+    with camera(cdp, PHONE, phone=True) as page:
+        open_phone(page, urls[1])
+        page.js("OrreryMobileTerminal.open('AmberCurie',OrreryMobileIdentity.forName('AmberCurie'));0")
+        page.wait(f"document.querySelector('#conversation')?.textContent.includes({json.dumps(story['history'][-1][1])})"
+                  "&&document.querySelector('.reader-composer')")
+        film = Finger(page)
+        film.drain(1.2)
+        film.begin((0, 0, PHONE[0]))
+        film.drain(.8)
+        write(film, "#terminal-text", story["queued"], 2 if language == "ja" else 4)
+        film.until("!document.querySelector('#terminal-review').disabled")
+        film.drain(.3)
+        film.tap("#terminal-review")
+        film.until("document.querySelector('.conversation-queue-promote:not([hidden])')?.offsetWidth")
+        film.drain(1.5)
+        film.tap(".conversation-queue-promote")
+        says(film, ".conversation-pending", "Sent to the current turn")
+        film.drain(1.5)
+        film.js("void OrreryMobileConversation.refresh()")
+        film.leave_out(lambda: says(film, "#conversation *", story["steered"][:8], 15))
+        film.drain(2)
+        film.stop()
+        save_clip(film, output(destination, "queued-current-turn-mobile", language), PHONE, **LIMITS)
 
 
 class Desk(Film):
@@ -363,6 +386,8 @@ def film_computer(cdp, url, story):
         film.look(composer_view(page, 668, (CALL[0], CALL[1] - TOP)))
         film.js(f"void speak({json.dumps(story['pc'][0])},1.2,true)")
         film.until("voiceStatus.textContent==='Speaking'", 12)
+        # The voice can start before the record shows the reply.
+        film.leave_out(lambda: says(film, ".conversation-text", story["pc"][1][:8], 8))
         film.drain(1.7)
         film.stop()
         return film

@@ -107,23 +107,29 @@ def element(tag, body):
     return bytes.fromhex(tag) + struct.pack(">I", len(body) | 0x10000000) + body
 
 
-@lru_cache(maxsize=2)
-def movie(final):
-    """One seekable four-second WebM cluster. Lossy WebP contains VP8 keyframes."""
+def webm(pictures, hold, title):
+    """One seekable WebM cluster. Lossy WebP contains VP8 keyframes."""
+    pictures = list(pictures)
+    width, height = pictures[0].size
     header = element("4282", b"webm") + element("4287", b"\x02") + element("4285", b"\x02")
-    info = (element("2AD7B1", (1000000).to_bytes(3,"big")) + element("4489", struct.pack(">d",4000.0))
-            + element("4D80", b"Moonrise") + element("5741", b"Moonrise"))
-    video = element("B0", (720).to_bytes(2,"big")) + element("BA", (400).to_bytes(2,"big"))
+    info = (element("2AD7B1", (1000000).to_bytes(3,"big")) + element("4489", struct.pack(">d",float(hold*len(pictures))))
+            + element("4D80", title) + element("5741", title))
+    video = element("B0", width.to_bytes(2,"big")) + element("BA", height.to_bytes(2,"big"))
     track = (element("D7", b"\x01") + element("73C5", b"\x01") + element("83", b"\x01")
              + element("86", b"V_VP8") + element("E0", video))
     blocks = [element("E7", b"\x00")]
-    for i in range(40):
+    for i, picture in enumerate(pictures):
         stream = io.BytesIO()
-        rise(final, i/39).save(stream, "WEBP", quality=91)
+        picture.save(stream, "WEBP", quality=91)
         data = stream.getvalue()
         if data[12:16] != b"VP8 ":
             raise ValueError("Expected a lossy VP8 frame from Pillow")
         frame = data[20:20+int.from_bytes(data[16:20],"little")]
-        blocks.append(element("A3", struct.pack(">BhB",129,i*100,128) + frame))
+        blocks.append(element("A3", struct.pack(">BhB",129,i*hold,128) + frame))
     segment = element("1549A966",info) + element("1654AE6B",element("AE",track)) + element("1F43B675",b"".join(blocks))
     return element("1A45DFA3",header) + element("18538067",segment)
+
+
+@lru_cache(maxsize=2)
+def movie(final):
+    return webm((rise(final, i/39) for i in range(40)), 100, b"Moonrise")
