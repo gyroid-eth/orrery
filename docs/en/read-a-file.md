@@ -76,6 +76,8 @@ Type `@` and a name in the message box, then choose the agent from the list. You
 
 Draw on PDFs, Word, PowerPoint, still images, HTML, Markdown, 3D models and a paused video frame, then send the marks. The pen is not available in Excel.
 
+![A PDF with the pencil on and the pen wheel open in the margin. The legs of a telescope are circled in red, and comment 1 is in the draft on the right](../images/guides/pen-wheel.en.png)
+
 1. Select the pencil (**Add notes**). A small round button appears. Select it to open the wheel and start drawing.
 2. Your marks join the same draft as other comments, as one note for each page or view. **Send** delivers the picture and your comments together.
 
@@ -97,6 +99,8 @@ You can keep 3D measurements and sections on screen while you draw. The lines an
 
 ### Select a time range in a video
 
+![Drag along the bar below a video to select a range, then extend its end by 0.1 s at a time. Press + and write a comment, and its number appears above the bar](../images/guides/video-range.en.gif)
+
 1. Drag along the bar below the video to select a range. A single press moves to that time.
 2. You can also press the current time, once for **Set range start** and again for **Set range end**.
 3. Select the start or end time, then use **‹** and **›** to move it by 0.1 s. **↻** repeats the selection and **×** clears it.
@@ -108,9 +112,12 @@ Playback speed only affects viewing and is not sent. For volume and full screen,
 
 Open an STL or OBJ to see its X, Y and Z sizes and the diameter (**Ø**) of each hole that was found. Select a value to show where it was measured.
 
+![An STL stand with the Ø 10 value selected. X 70, Y 40, Z 32 and Ø 10 are listed at the top right, and marks A and B sit on the rim of the hole](../images/guides/mesh-size.en.png)
+
 - **Distance between two points**: select the target icon (**Measure two points**), then two places on the surface. On a phone, a crosshair appears just above your finger and the point is set when you lift it.
 - **Hole diameter**: select a **Ø** value or press inside the hole. It works for round through holes along X, Y or Z whose two rims are joined by the inner wall. The value is an estimate.
-- **Section**: select the stacked layers icon (**Slice**) to see the solid beside its cut face. Each press of the letter button (**Z** at first) changes the cutting direction, and the slider moves the cut. With **Measure two points** on, choose two points on the outline of the cut.
+- **Section**: select the stacked layers icon (**Slice**) to see the solid beside its cut face. Each press of the letter button (**Z** at first) changes the cutting direction, and the slider moves the cut. With **Measure two points** on, choose two points on the outline of the cut.<br>
+  ![The stand cut along Y. The solid with its cutting plane is on the left, and the cut face, split in two by the hole, is on the right](../images/guides/mesh-slice.en.png)
 - **Send a measurement**: select the speech bubble (**Comment on measurement**) and write a comment. The value, coordinates and picture are sent together.
 
 **↶** starts the measurement again and **×** clears it. Use **…** (**Views and display**) to line up the view.

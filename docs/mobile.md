@@ -168,7 +168,7 @@ Tailscaleを接続し、Android ChromeでreaderのHTTPSのServeアドレスを�
 
 承認や質問を待っていることを自動で知らせる付箋には **OK** が出ません。会話を開いて答えます。
 
-付箋に付いたファイルの名前を押すと、その場で中身を読めます。下矢印で畳んだ付箋は、未回答のまま残ります。× は破棄で、返信にも承認にもなりません。書きかけの文が残る時や、送れたか分からない時の扱いは [Telemetry の説明](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.md#スマホの付箋)にあります。
+付箋に付いたファイルの名前を押すと、その場で中身を読めます。HTML・Word・PowerPoint・Excel・3D（STL・OBJ）も開けます。開けるのは、まだ返事をしていない付箋のファイルだけです。ここではコメントを付けられません。下矢印で畳んだ付箋は、未回答のまま残ります。× は破棄で、返信にも承認にもなりません。書きかけの文が残る時や、送れたか分からない時の扱いは [Telemetry の説明](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.md#スマホの付箋)にあります。
 
 ## スマホへ通知する（Android Chrome・任意）
 

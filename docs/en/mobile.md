@@ -166,7 +166,7 @@ When an agent sends a sticker that needs a decision, you can answer it from the 
 
 Automatic stickers for a pending approval or question have no **OK** button. Open the conversation to respond.
 
-Tap a file name on a sticker to read it in place. Folding a sticker with the down arrow keeps it unanswered. × dismisses it without replying or approving anything. For unsent drafts and uncertain deliveries, see the [Telemetry guide](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.en.md#stickers-on-your-phone).
+Tap a file name on a sticker to read it in place. This includes HTML, Word, PowerPoint, Excel and 3D files (STL and OBJ). Files open only while the sticker is unanswered, and you cannot comment on them there. Folding a sticker with the down arrow keeps it unanswered. × dismisses it without replying or approving anything. For unsent drafts and uncertain deliveries, see the [Telemetry guide](https://github.com/gyroid-eth/orrery-telemetry/blob/master/docs/mobile.en.md#stickers-on-your-phone).
 
 ## Phone notifications (optional, Android Chrome)
 
