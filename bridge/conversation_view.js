@@ -1122,7 +1122,7 @@ function placeCrops(box,tiles){
     const distinctPlain=body=>body.replace(/\s/gu,'').length>=8;
     // A send held in the terminal's queue waits for the turn to end, however
     // long that takes. Antigravity then records everything it held as one text.
-    const waitsInQueue=item=>Boolean(item.queueAction||item.queueHint);
+    const waitsInQueue=item=>Boolean(item.queueAction||item.queueHint||item.overtaken);
     function coalescingText(event){
       if(event.role!=='user'||event.kind!=='text'||event.truncated||event.queued_notice||event.mail?.length
           ||event.input_image_count||event.input_images||event.references?.length)return '';
@@ -1286,7 +1286,7 @@ function placeCrops(box,tiles){
       const landings=[];
       if(coalescingRecord&&Date.now()-coalescingRecord.at>COALESCING_MS)coalescingRecord=null;
       if(!submissions.length&&!coalescingRecord&&
-        !(sending.size&&incoming.some(event=>event.kind==='queue_enqueue'||event.kind==='queue_withdraw')))return landings;
+        !(sending.size&&(providerLabel==='Antigravity'||incoming.some(event=>event.kind==='queue_enqueue'||event.kind==='queue_withdraw'))))return landings;
       let repairedRows=false;
       // A cursor page is append-only: a record it returns at a cursor is new
       // to this reader even when the poll that carried it began before Enter.
@@ -1354,6 +1354,11 @@ function placeCrops(box,tiles){
           }
         }
         const held=ack?.heldImage?.key===key;
+        // A send made before the roster shows the agent at work has no queue mark. Antigravity
+        // records a send before answering it: a turn that goes on without that record holds it.
+        if(providerLabel==='Antigravity'&&event.role==='assistant'&&direction!=='older'&&!replayed?.has(key)){
+          for(const item of [...submissions,...sending.values()])if(sequence>=item.nextRead)item.overtaken=true;
+        }
         if(event.role!=='user'||event.kind!=='text'&&!event.queued_notice
             ||matchedSubmissions.has(key)&&!appended.length&&!held)continue;
         const text=normalizePrompt(event.text),imageText=imagePromptText(event);
@@ -1468,7 +1473,9 @@ function placeCrops(box,tiles){
           eligible[0].unmatched=true;
           // A later attachment or text block can carry the matching text, and a
           // record standing in for a newer send still has to meet its receipt.
-          if(!event.queue_delivery&&![...sending.values()].some(item=>item.recorded===key))matchedSubmissions.add(key);
+          // So does one that Antigravity ends with a send not accepted yet.
+          const endsWith=item=>providerLabel==='Antigravity'&&receiptBody(item)&&body.endsWith('\n'+receiptBody(item));
+          if(!event.queue_delivery&&![...sending.values()].some(item=>item.recorded===key||endsWith(item)))matchedSubmissions.add(key);
         }
       }
       if(repairedRows)updateReferenceCards();
@@ -3194,7 +3201,7 @@ function placeCrops(box,tiles){
           order:pending?.order,scope:pending?.scope,
           known:pending?pending.known:new Set(observedIds),uncertain:new Set(),
           nextRead:pending?pending.nextRead:readSequence+1,queuedAt:pending?.queuedAt,withdrawn:pending?.withdrawn,
-          broadcastCount:detail.broadcastCount,queueAction:detail.queueAction,queueHint:detail.queueHint});
+          broadcastCount:detail.broadcastCount,queueAction:detail.queueAction,queueHint:detail.queueHint,overtaken:pending?.overtaken});
         if(pending){
           let landings;
           changeTail(()=>{landings=reconcileSubmissions(receiptHistory(attempt),'newer',readSequence,observedIds,null,pending);});
