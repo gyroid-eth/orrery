@@ -138,6 +138,8 @@ def test_global_file_tab_reopens_only_on_demand(cockpit):
 def test_file_split_uses_existing_grid_and_preserves_conversation(cockpit):
     js, wait = reader(cockpit)
     agent = js('activeSession()')
+    js("""const getFile=files.source.reference;
+      files.source.reference=async id=>({...await getFile(id),document_path:'Research.md'})""")
     for index in range(2):
         js(f"document.querySelectorAll('.conversation-files .conversation-file')[{index}].click()")
         wait("!!document.querySelector('.conversation-file-pin-action')")
@@ -153,9 +155,13 @@ def test_file_split_uses_existing_grid_and_preserves_conversation(cockpit):
     wait("splitCount()===2")
     js.press('.file-tab button')
     wait("!!document.querySelector('.screen>.file-sheet .conversation-preview-close')")
+    assert js("document.querySelectorAll('.tabs .active-session').length===1&&!!document.querySelector('.file-tab.active-session')")
+    assert js("!!document.querySelector('.file-sheet .conversation-preview-edit-markdown')")
     assert js("!document.querySelector('.file-cell')")
     js.press('#splitChip')
     wait("!!document.querySelector('.file-cell .conversation-preview-close')")
+    assert js("!!document.querySelector('.file-tab.split-member')&&!document.querySelector('.file-tab.active-session')")
+    assert js("!!document.querySelector('.session-group .active-session')")
     js.press('.file-cell .conversation-preview-close')
     assert js("!splitVisible&&document.querySelectorAll('.file-tab').length===2")
     js.press('.file-tab button')

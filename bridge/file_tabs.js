@@ -14,10 +14,13 @@
       return {kind,label,agent,scope,row,key};
     if((kind==='path'||kind==='mail')&&typeof path==='string'&&path)return {kind,label,path};
   }
+  const iconFor=icon=>icon==='tab'
+    ?'<svg class="oc-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.75" y="4" width="18.5" height="16" rx="2.5"/><path d="M3 10h3l1.3-3h6.4l1.3 3h6"/></svg>'
+    :OrreryIcons.markup(icon);
   function button(icon,title,run){
     const b=document.createElement('button');
     b.type='button';b.className='oc-btn oc-btn--quiet oc-btn--s';
-    b.title=title;b.setAttribute('aria-label',title);b.innerHTML=OrreryIcons.markup(icon);
+    b.title=title;b.setAttribute('aria-label',title);b.innerHTML=iconFor(icon);
     b.addEventListener('click',run);return b;
   }
   function withText(b,name){
@@ -33,11 +36,12 @@
   }
   function add(file){
     const node=document.createElement('div'),entry={file,node};
-    node.className='file-tab';
+    node.className='file-tab session-label';
     const open=entry.open=button('file-text',root.OrreryDemo?.on?'Open file tab':file.label,e=>activate(entry,e));
     entry.caption=withText(open,file.label);
     open.onkeydown=e=>{if(e.key==='Delete'){e.preventDefault();remove(entry);}};
-    node.append(open,button('close','Close file tab',()=>remove(entry)));
+    const mark=document.createElement('span');mark.className='split-mark';mark.textContent='⊞';
+    node.append(open,mark,button('close','Close file tab',()=>remove(entry)));
     entries.set(key(file),entry);strip.append(node);return entry;
   }
   function labels(){
@@ -104,6 +108,7 @@
   function stop(entry){
     if(!entry.panel)return;
     entry.open.removeAttribute('aria-current');
+    entry.node.classList.remove('active-session');
     entry.request.abort();entry.viewer?.dispose();entry.viewer=null;
     entry.panel.remove();entry.panel=null;
   }
@@ -166,30 +171,38 @@
   }
   async function show(entry,parent){
     const full=parent!==entry.cell;
-    entry.open.setAttribute('aria-current','page');
+    if(full){entry.open.setAttribute('aria-current','page');entry.node.classList.add('active-session');}
     entry.open.scrollIntoView({block:'nearest',inline:'nearest'});
     const request=entry.request=new AbortController(),{signal}=request;
     const panel=entry.panel=document.createElement('section');
     panel.className='conversation-panel file-sheet';
     panel.setAttribute('aria-label','File tab');
     const status=document.createElement('div');status.className='file-sheet-status';status.role='status';
-    status.textContent='Loading preview…';panel.append(status);
+    const notes=document.createElement('div');notes.className='file-notes';
+    status.textContent='Loading preview…';panel.append(status,notes);
     parent.append(panel);
+    if(panel.isConnected){root.pinDeck?.place();promptCard.refresh();}
     try{
       await Promise.all([loadCockpitMarkdown(),loadCockpitAsset('script','src','conversation_preview.js'),
         conversationView.ready()]);
       if(signal.aborted)return;
       const source=new OrreryConversationSource.Source();
+      Object.assign(source,localHtmlActions(source));
       const {ref,record,saved}=await resolve(entry.file,source,signal);
       if(signal.aborted)return;
-      const body=document.createElement('div');body.className='conversation-body';
+      const body=document.createElement('div');body.className='file-sheet-body';
       const scroll=document.createElement('div');scroll.className='conversation-scroll';scroll.hidden=true;
       const host=document.createElement('aside');host.className='conversation-preview';
-      body.append(scroll,host);panel.replaceChildren(body);
+      body.append(scroll,host);status.replaceWith(body);
       const owner=()=>root.pinDeck?.owner(),session=activeSession(),id=owner();
       const current=()=>!signal.aborted&&!!id&&owner()===id&&session===activeSession()&&
         !activeRemoteTab()&&canAddDocumentNotes(session);
+      const events=document.createElement('div');events.className='conversation-events';scroll.append(events);
+      const quotes=root.OrreryQuoteBox?.mount({panel,scroll,ready:current,
+        key:()=>String(id).replace(/^orrery\.desktop\.pins\.v1:/,''),row:()=>null});
+      signal.addEventListener('abort',()=>quotes?.dispose(),{once:true});
       const viewer=entry.viewer=OrreryConversationPreview.mount({host,source,openExternalUrl,
+        quoteFile:quotes?.showFile,captureMailOwner:()=>current,
         conversationKey:()=>id,canAddDocumentNotes:current,
         capturePdfEditOwner:()=>current()?current:null,openPdfUrl:openExternalUrl,
         canStagePdfRegions:()=>current()&&canStagePdfRegions(session),
@@ -211,7 +224,7 @@
       status.textContent=error.message||'File unavailable.';
       status.append(button('reboot','Retry preview',()=>{stop(entry);show(entry,parent);}));
       if(!full)status.append(button('close','Close pane',()=>toggleSplit(entry)));
-      panel.replaceChildren(status);
+      panel.firstElementChild.replaceWith(status);
     }
   }
 
@@ -229,7 +242,7 @@
       control.dataset.location=where.join(' ');
       const marks=control.querySelector('.pin-locations')||document.createElement('span');
       marks.className='pin-locations';marks.setAttribute('aria-hidden','true');
-      marks.innerHTML=where.map(place=>OrreryIcons.markup(place==='tab'?'browser':'message')).join('');
+      marks.innerHTML=where.map(place=>iconFor(place==='tab'?'tab':'message')).join('');
       if(!marks.parentNode)control.append(marks);
     }
     function toggle(){
@@ -248,7 +261,7 @@
         menu.append(b);
       }
       if(local)option('message',agent,here(),local.click);
-      option('browser','Tab',pinned(),toggle);
+      option('tab','Tab',pinned(),toggle);
       option('columns','Split',splitFiles.includes(entries.get(key(file))),()=>{
         const entry=ensure(file);
         if(entry){control.closest('.conversation-preview')?.querySelector('.conversation-preview-close')?.click();toggleSplit(entry,agent);}

@@ -926,6 +926,7 @@ function wheel(bar,pen,signal){
 }
 const CSS_LINEAR=root.CSS?.supports?.('transition-timing-function','linear(0,1)')&&[spring(.62,1.45),spring(.86,1.25)]
 
+let lastInkBar
 // Each annotated page is one ordinary note. Its private proof carries the editable strokes.
 function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,current,composer,ready,edit,zoom,draft,onMode}){
  const bar=document.createElement('div')
@@ -1030,9 +1031,12 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   }
   return null
  }
+ host.addEventListener('pointerdown',()=>{lastInkBar=bar},{capture:true,signal})
+ signal.addEventListener('abort',()=>{if(lastInkBar===bar)lastInkBar=null})
  bar.addEventListener('pointerdown',e=>e.stopPropagation())
  document.addEventListener('keydown',e=>{
   if(bar.hidden||!bar.clientWidth||e.isComposing||e.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])'))return
+  if(lastInkBar!==bar&&(lastInkBar?.clientWidth||document.querySelectorAll('.conversation-ink:not([hidden])').length>1))return
   if(e.key==='Escape'?ring.escape():enabled&&history.length&&(e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='z'&&(undo(),true)){
    e.preventDefault();e.stopPropagation()
   }

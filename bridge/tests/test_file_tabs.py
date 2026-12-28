@@ -1,0 +1,177 @@
+"""Use synthetic recorded files and the cockpit's local submit acknowledgement fixture."""
+import base64
+import json
+from pathlib import Path
+
+import pytest
+
+from selecting import PRESS, RELEASE
+from test_conversation_file_pin_browser import reader
+from test_conversation_image_region_browser import _drag, _img_payload
+from test_conversation_ink_browser import take
+from test_conversation_review_regressions import cockpit
+from test_mesh_preview import OBJ, record
+
+
+def open_file(cockpit, tmp_path, ext):
+    js, wait = reader(cockpit)
+    client = cockpit[2]
+    client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
+    js('conversationView.close()')
+    if ext == 'obj':
+        store, owner, ref = record(tmp_path, 'sample.obj', OBJ)
+        meta = store.read(ref['id'], owner)
+        content = store.read(ref['id'], owner, mesh=meta['mesh_version'])
+        js('files.model=' + json.dumps(dict(meta=meta, content=base64.b64encode(content).decode())))
+    if ext == 'mp4':
+        clip = base64.b64encode(Path(__file__).with_name('video-vfr.mp4').read_bytes()).decode()
+        js("files.movie=URL.createObjectURL(new Blob([Uint8Array.from(atob('" + clip +
+           "'),c=>c.charCodeAt(0))],{type:'video/mp4'}))")
+    js("files.ext=" + json.dumps(ext) + ";files.image=" + json.dumps(_img_payload(1000, 720)))
+    js("""(async()=>{
+      await hostPlatformReady;hostPlatform={...hostPlatform,host:'mac'};
+      Object.assign(currentAgents[0],{mail_instance_id:'test',mail_agent_id:33,act_state:'wait',running:true});
+      liveRosterAgents=currentAgents;pinDeck.refresh();
+      const prior=window.fetch;
+      files.uploads=[];
+      window.fetch=(url,opts)=>{
+        if(String(url).includes('/telemetry/prompt-attachment')){
+          files.uploads.push(JSON.parse(opts.body));
+          return Promise.resolve(Response.json({ok:true,path:'./.orrery-input-images/'+'b'.repeat(32)+'.png'}));
+        }
+        return prior(url,opts);
+      };
+      const s=files.source,ext=files.ext,label='Sample.'+ext,ref=files.refs[0],media='m'.repeat(32);
+      files.row.references=[ref];ref.label=label;
+      if(ext==='pdf')ref.pdf_location='1'.repeat(64);
+      if(ext==='html')ref.format='html';
+      const base={ok:true,label,document_path:'/fixture/'+label};
+      s.reference=async(id,options)=>{
+        if(id!==ref.id)throw Error('Unexpected file');
+        if(ext==='obj')return options?.mesh?Uint8Array.from(atob(files.model.content),c=>c.charCodeAt(0)).buffer:files.model.meta;
+        if(ext==='pdf')return {...base,kind:'pdf',mime:'application/pdf',media,location:ref.pdf_location};
+        if(ext==='mp4')return {...base,kind:'video',mime:'video/mp4',media_ref:media};
+        if(ext==='png')return {...base,...files.image};
+        return {...base,kind:'text',text:'# Map\\n\\nReadings at the pier.'};
+      };
+      s.documentMedia=async()=>ext==='mp4'?{url:files.movie,mime:'video/mp4'}:
+        {url:'/telemetry/conversation/markdown-media?media='+media,mime:'application/pdf'};
+      s.pathRequest=async(path,body)=>{
+        if(ext==='html')return {...base,kind:'html',text:'<h1>Map</h1><p>Readings at the pier.</p>',editable:[]};
+        if(body.pdf_version)return {ok:true};
+        return {...files.image,kind:'pdf-page',page:body.pdf_page,pdf_version:'c'.repeat(64),pages:1,lines:[]};
+      };
+      conversationView.open();
+    })()""")
+    wait("pinDeck.enabled()&&!!document.querySelector('.conversation-files .conversation-file')")
+    js.press('.conversation-files .conversation-file')
+    wait("!!document.querySelector('.conversation-file-pin-action')")
+    js.press('.conversation-file-pin-action')
+    js.press('.file-pin-menu:popover-open [aria-label=Tab]')
+    js.press('.conversation-preview-close')
+    js.press('.file-tab button')
+    ready = """!!document.querySelector('.file-sheet [aria-label="Add notes"],.file-sheet .conversation-preview-add-video-note')"""
+    if ext == 'obj':
+        unavailable = "document.querySelector('.file-sheet .conversation-preview-content')?.textContent==='WebGL 2 unavailable.'"
+        wait(f"{ready}||{unavailable}")
+        if js(unavailable):
+            pytest.skip('WebGL 2 unavailable in this browser')
+    else:
+        wait(ready)
+    return js, wait, client
+
+
+@pytest.mark.parametrize('ext', ['png', 'pdf', 'md', 'html', 'mp4', 'obj'])
+def test_file_tab_ink_delivery(cockpit, tmp_path, ext):
+    js, wait, client = open_file(cockpit, tmp_path, ext)
+    if ext == 'mp4':
+        js("window.movie=document.querySelector('.file-sheet video');movie.play()")
+        wait("movie.currentTime>.45")
+    edit = {'mp4': '.conversation-preview-add-video-note', 'obj': '.conversation-preview-add-mesh-note'}
+    js.press('.file-sheet ' + edit.get(ext, '[aria-label="Add notes"]'))
+    wait("""(()=>{const b=document.querySelector('.file-sheet [data-ink=bead]'),r=b?.getBoundingClientRect();
+        return !!r?.width&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()""")
+    take(js, wait)
+    wait("!!document.querySelector('.file-sheet .conversation-ink-layer.drawing')?.offsetWidth")
+    x, y, w, h = js("""(()=>{const r=document.querySelector('.conversation-ink-layer.drawing').getBoundingClientRect();
+        return [r.left,r.top,r.width,r.height]})()""")
+    _drag(client, x+w*.16, y+h*.32, x+w*.47, y+h*.36)
+    wait("pinDeck.reader.notes.length===1")
+    if ext == 'png':
+        js.press('.file-tab button:last-child')
+        assert js("pinDeck.reader.notes.length===1&&!document.querySelector('.file-tab')")
+        js.press('.conversation-files .conversation-file')
+        wait("!!document.querySelector('.conversation-preview-add-image-note')")
+        js.press('.conversation-preview-add-image-note')
+        wait("!!document.querySelector('.conversation-ink-layer')")
+    js.press('#promptInput')
+    client.call('Input.insertText', text='Check the line')
+    js.press()
+    wait("!promptBusy&&packets.some(p=>p.type==='submit-prompt')")
+    text = js("packets.find(p=>p.type==='submit-prompt').data")
+    assert 'Check the line' in text and '.orrery-input-images/' in text
+    assert js("files.uploads.length") == 1
+
+
+def test_unsubmitted_file_comment_survives_tab_close(cockpit, tmp_path):
+    js, wait, client = open_file(cockpit, tmp_path, 'md')
+    js.press('.conversation-preview-edit-markdown')
+    js(PRESS + """(()=>{const r=document.createRange();
+      r.selectNodeContents(document.querySelector('.conversation-preview-markdown p'));
+      getSelection().removeAllRanges();getSelection().addRange(r);})();""" + RELEASE)
+    wait("document.activeElement.matches('.conversation-pdf-region-editor textarea')")
+    client.call('Input.insertText', text='Keep this unfinished')
+    wait("pinDeck.reader.notes[0]?.comment==='Keep this unfinished'")
+    js.press('.file-tab button:last-child')
+    wait("!!document.querySelector('.conversation-scroll .pin-card:not([hidden])')")
+    assert js("pinDeck.reader.notes[0].comment") == 'Keep this unfinished'
+
+
+def draw(js, wait, client, index):
+    js(f"window.sheet=document.querySelectorAll('.file-sheet')[{index}];sheet.querySelector('.conversation-preview-add-image-note').click()")
+    wait("!!sheet.querySelector('.conversation-ink:not([hidden])')")
+    js("sheet.querySelector('[data-ink=bead]').click();sheet.querySelector('[data-ink=Pen]').click()")
+    wait("!!sheet.querySelector('.conversation-ink-layer.drawing')?.offsetWidth")
+    x, y, w, h = js("""(()=>{const r=sheet.querySelector('.conversation-ink-layer.drawing').getBoundingClientRect();
+        return [r.left,r.top,r.width,r.height]})()""")
+    _drag(client, x+w*.42, y+h*.32, x+w*.65, y+h*.36)
+
+
+def test_split_undo_only_last_image(cockpit, tmp_path):
+    js, wait, client = open_file(cockpit, tmp_path, 'png')
+    js("""const second=files.refs[1],getFile=files.source.reference;
+        second.label='Second.png';files.row.references.push(second);
+        files.source.reference=async id=>id!==second.id?getFile(id):{...files.image,
+          label:second.label,document_path:'/fixture/Second.png',image_version:'d'.repeat(64)};
+        fileTabs.splitRecord({...fileTabs.active.file,label:second.label,key:second.file_pin_key})""")
+    wait("document.querySelectorAll('.file-sheet .conversation-preview-add-image-note').length===2")
+    draw(js, wait, client, 0)
+    wait("pinDeck.reader.notes.length===1")
+    draw(js, wait, client, 1)
+    wait("pinDeck.reader.notes.length===2")
+    for index, modifier in [(1, 2), (0, 4)]:
+        client.call('Input.dispatchKeyEvent', type='keyDown', key='z', modifiers=modifier)
+        client.call('Input.dispatchKeyEvent', type='keyUp', key='z')
+        assert js("pinDeck.reader.notes.length") == index
+        if index:
+            assert js("pinDeck.reader.notes[0].path").endswith('Sample.png')
+            js("document.querySelector('.file-sheet .conversation-ink').dispatchEvent(new PointerEvent('pointerdown'))")
+
+
+def test_terminal_split_keeps_send_card_visible(cockpit, tmp_path):
+    js, wait, client = open_file(cockpit, tmp_path, 'png')
+    js("toggleSplitSession(activeSession())")
+    wait("splitVisible&&!!document.querySelector('.file-cell .conversation-preview-add-image-note')")
+    js("conversationView.close()")
+    draw(js, wait, client, 0)
+    visible = "!!document.querySelector('.file-notes .pin-card')?.offsetHeight&&composerPins('')===pinDeck"
+    wait(visible)
+    js('conversationView.open()')
+    wait(visible)
+    js("conversationView.close();files.source.read=()=>new Promise((_,reject)=>files.fail=reject)")
+    js.press('.file-tab button')
+    wait("!!files.fail")
+    assert js(visible)
+    js("files.fail(Error('Missing file'))")
+    wait("!!document.querySelector('.file-sheet-status button')")
+    assert js(visible)

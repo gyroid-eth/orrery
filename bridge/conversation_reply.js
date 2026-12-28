@@ -156,7 +156,9 @@
     function place(){
       if(card.hidden)return;
       const owner=reader.notes[0]?.agent||session();
-      const scroll=owner===session()&&[...document.querySelectorAll('.conversation-scroll')].find(el=>el.dataset.pinOwner===owner);
+      const scroll=owner===session()&&(
+        document.querySelector('.file-sheet .file-notes')||
+        [...document.querySelectorAll('.conversation-scroll')].find(el=>el.dataset.pinOwner===owner));
       if(!scroll){card.remove();return;}
       if(card.parentElement!==scroll){
         const follow=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<80;
@@ -332,6 +334,7 @@
       catch(error){onError(error.message);finish('unknown');}
     }
     return {refresh,place,reader,submit,windowOwner,get restoring(){return restoring;},
+      get visible(){return !!card.offsetHeight&&card.checkVisibility({visibilityProperty:true});},
       get collapsed(){return collapsed;},
       get pending(){return pending;},
       owner:()=>key===identity()?key?.id||key:null,openNote(note){

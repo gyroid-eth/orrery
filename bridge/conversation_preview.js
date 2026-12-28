@@ -605,7 +605,7 @@
       close();(returnFocus?.()||scroll)?.focus({preventScroll:true});
     }
     function recordedFixedPdf(ref,data,mediaToken,media){
-      if(ref.localSticker&&ref.path&&fixedRecordedPdfMedia(mediaToken,media)){
+      if((ref.localSticker||ref.mailPath)&&ref.path&&fixedRecordedPdfMedia(mediaToken,media)){
         return Object.freeze({note:{media:mediaToken},label:ref.label,path:ref.path,url:media.url,page:1,location:data.location??null});
       }
       if(ref.note||ref.media||ref.path||typeof ref.id!=='string'||!/^[A-Za-z0-9_-]{32}$/u.test(ref.id)||

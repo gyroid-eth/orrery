@@ -961,24 +961,24 @@
   .tabs::-webkit-scrollbar{display:none}
   .file-tabs{display:flex;order:1;flex:none;gap:2px;align-items:end;max-width:55%;overflow-x:auto;scrollbar-width:none}
   .file-tabs:empty,.tabs:has(.file-tab)>.empty{display:none}
-  .file-tab{display:flex;align-items:center;flex:none;gap:2px;height:calc(var(--head-h) - 5px);padding:0 5px;border-radius:8px 8px 0 0;color:var(--ink-dim);background:var(--hair-2)}
-  .file-tab:has([aria-current]){box-shadow:inset 0 -2px var(--amber);background:var(--amber-glow)}
-  .file-tab [aria-current]{color:var(--amber)}
-  .file-tab .oc-btn--text{text-transform:none}
+  .file-tab.session-label{flex:none;gap:2px;height:calc(var(--head-h) - 5px);padding-inline:5px}
+  .file-tab .oc-btn--text{color:inherit;text-transform:none}
   .file-tab span{max-width:20ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .file-pin-menu{position:fixed;inset:auto;margin:0;padding:4px;background:var(--panel);color:var(--ink);border:1px solid var(--hair);border-radius:10px}
   .file-pin-menu:popover-open{display:flex;flex-direction:column}
   .file-pin-menu button{justify-content:flex-start;min-height:44px;min-width:130px;max-width:80vw;text-transform:none}
   .file-pin-menu button[aria-pressed=true]{background:var(--amber-glow);color:var(--amber)}
   .conversation-file-pin-action{position:relative}
-  .pin-locations{position:absolute;bottom:-3px;right:0;display:flex;color:var(--amber);pointer-events:none}
-  .pin-locations .oc-icon{width:10px;height:10px;background:var(--panel)}
+  .pin-locations{position:absolute;bottom:-1px;right:-1px;display:flex;color:var(--amber);pointer-events:none}
+  .conversation-file-pin-action .pin-locations .oc-icon{width:14px;height:14px;background:var(--panel)}
   .screen>.conversation-panel.file-sheet{inset:0 0 var(--prompt-height,80px);width:auto;height:auto;z-index:7;border:0}
   .screen:has(>.file-sheet)>.promptbar{right:0}
   .file-sheet .conversation-preview{width:100%;border:0}
+  .file-sheet-body{display:flex;flex:1;min-width:0;min-height:0}
   .file-cell>.conversation-panel.file-sheet{position:absolute;inset:0;width:auto;height:auto;border:0;z-index:2}
   .file-cell .conversation-preview-title{cursor:grab;touch-action:none}
-  .file-tab.split-member{background:var(--amber-glow)}
+  .file-notes{max-height:32%;overflow-y:auto;flex:none}
+  .file-notes:empty{display:none}
   .screen:has(>.file-sheet)>.termstage,.screen:has(>.file-sheet)>.scr-head{visibility:hidden}
   .file-sheet-status{margin:auto;padding:20px;font:13px var(--mono);color:var(--ink-dim)}
   .split-chip{align-self:center;flex:0 0 auto;margin:0 2px 0 0}
@@ -5092,7 +5092,7 @@ function refreshHeaderStats(){
   queueTabOverflow();
 }
 function refreshSplitDecorations(){
-  const selected=activeSession()||pendingStageSession;
+  const selected=window.fileTabs?.active?null:activeSession()||pendingStageSession;
   sessionGroups.forEach((group,session)=>{
     const member=splitSessions.includes(session);
     group.label.classList.toggle('active-session',session===selected);
@@ -6122,7 +6122,6 @@ function emitFullTourAction(id){
 }
 function renderStage({fit=true}={}){
   if(window.spawnDictation&&!window.spawnDictation.canAccept())stopSpawnDictation();
-  window.pinDeck?.refresh();
   const members=splitVisible?splitMembers():[];
   window.fileTabs?.sync(members);
   document.querySelector('.screen').classList.toggle('split-pane-headers',members.length>1);
@@ -6136,7 +6135,7 @@ function renderStage({fit=true}={}){
       moveHostPreservingScroll(p.host,stageEl);
       movePaneBottomJump(p,stageEl);
       syncPaneVisibilityState(p,id===activeId);
-      p.tab.classList.toggle('on',id===activeId);
+      p.tab.classList.toggle('on',!window.fileTabs?.active&&id===activeId);
     });
   }else{
     const count=members.length,preset=currentSplitPreset(count);
@@ -6220,6 +6219,8 @@ function renderStage({fit=true}={}){
   }
   // Includes the empty-center paths, which do not emit oc:focus-agent.
   document.dispatchEvent(new CustomEvent('oc:stage-agent',{detail:{name:activeSession()||''}}));
+  // The Reader is attached again only after the stage change.
+  window.pinDeck?.refresh();
   if(typeof syncRemoteTerminalPoll==='function')syncRemoteTerminalPoll();
 }
 function paintPendingSession(session){
@@ -20258,7 +20259,7 @@ async function sendPeerPins(tab,reader,quote,summary,entries,valid){
 function composerPins(draft){
   const deck=window.pinDeck;
   if(globalThis.promptCovered?.()||!deck?.reader.hasReference||deck.collapsed||document.getElementById('voiceDock')?.hasAttribute('data-converse')||
-     readerReply?.hasReference&&!readerReply.hasComment||!conversationView.openState(activeSession())||
+     readerReply?.hasReference&&!readerReply.hasComment||!deck.visible||
      /^[\x2f!$>]/u.test(draft.trimStart())||promptRecipients.names.length||promptRecipients.hasRemote()||
      modelSwitch.holds(activeSession()))return null;
   const target=captureComposerTarget();
@@ -21249,6 +21250,24 @@ function loadCockpitMarkdown(){
     loadCockpitAsset('script','src','conversation_document_quote.js'),
     loadCockpitAsset('script','src','conversation_document.js')]);
 }
+function localHtmlActions(source,isRemote=()=>false){
+  return {
+    htmlDocument(ref,edit,signal,image){
+      if(isRemote())throw new Error('HTML preview requires a local file.');
+      return source.pathRequest('/telemetry/conversation/html-document',
+        ref.path?{path:ref.path}:{ref:ref.id,...(edit?{edit}:image?{image}:{})},{signal});
+    },
+    async openHtml(ref){
+      if(isRemote())return false;
+      try{
+        const path=ref.path||(await source.pathRequest('/telemetry/conversation/reveal',{ref:ref.id,html:true})).path;
+        if(typeof path!=='string')throw new Error('HTML opening requires an updated cockpit backend.');
+        await revealLocalPath(path,{literal:true});
+      }catch(error){showToast(error.message,true);}
+      return true;
+    },
+  };
+}
 const {openMailFilePreview,openStickerFilePreview}=(()=>{
   let viewer=null,panel=null,returnFocus=null;
   async function show(ref,data,{source,signal,media=null,isCurrent=()=>true,opener=null}){
@@ -21269,7 +21288,7 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
     returnFocus=opener;panel.hidden=false;viewer.setVisible(true);
     const abort=()=>viewer.close();
     signal?.addEventListener('abort',abort,{once:true});
-    try{await viewer.open(ref,{saved:{data,media}});}
+    try{await viewer.open(ref.path?{...ref,mailPath:true}:ref,{saved:{data,media}});}
     finally{signal?.removeEventListener('abort',abort);}
   }
   return {
@@ -21278,7 +21297,7 @@ const {openMailFilePreview,openStickerFilePreview}=(()=>{
       if(!options.isCurrent())return;
       const source=new OrreryConversationSource.Source();
       const data=await source.mailPathPreview(path,{signal:options.signal});
-      const ref={path,mailPath:true,label:data.label||path.split('/').pop()};
+      const ref={path,label:data.label||path.split('/').pop()};
       const {session,senderId,isCurrent}=options;
       const available=()=>{
         if(!session||!isCurrent()||!conversationView.enabled()||paneWindows.has(session)||
@@ -21582,20 +21601,7 @@ const conversationView=(()=>{
           if(activeRemoteSourceTab())throw new Error('Revealing local paths is only available on local agents.');
           return baseSource.revealPath(path,options);
         },
-        htmlDocument(ref,edit,signal,image){
-          if(activeRemoteSourceTab())throw new Error('HTML preview requires a local file.');
-          return baseSource.pathRequest('/telemetry/conversation/html-document',
-            ref.path?{path:ref.path}:{ref:ref.id,...(edit?{edit}:image?{image}:{})},{signal});
-        },
-        async openHtml(ref){
-          if(activeRemoteSourceTab())return false;
-          try{
-            const path=ref.path||(await baseSource.pathRequest('/telemetry/conversation/reveal',{ref:ref.id,html:true})).path;
-            if(typeof path!=='string')throw new Error('HTML opening requires an updated cockpit backend.');
-            await revealLocalPath(path,{literal:true});
-          }catch(error){showToast(error.message,true);}
-          return true;
-        },
+        ...localHtmlActions(baseSource,activeRemoteSourceTab),
       };
       readerReply=OrreryConversationReply.mount({host:promptInput.closest('.promptbar'),input:promptInput,
         getTarget:name=>remoteTabs.get(name)?.replyTarget||namedComposerTarget(name),
