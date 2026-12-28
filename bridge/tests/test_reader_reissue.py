@@ -34,3 +34,34 @@ def test_reissue_visible_chip_once(cockpit, change):
         wait("document.querySelector('.conversation-preview-image')?.naturalWidth>0")
         assert js('files.reads') == [1]
         assert js('files.opened.at(-1)') == 'Z' * 32
+
+
+def test_expired_html_retries_open_only(cockpit):
+    js, wait = reader(cockpit)
+    js("""conversationView.close();
+      Object.assign(files.refs[0],{label:'sample.html',format:'html',html_location:'1'.repeat(64)});
+      files.calls=[];
+      files.source.pathRequest=async(url,body)=>{
+        const op=body.edit?'save':body.html?'browser':'read';
+        files.calls.push([op,body.ref]);
+        if(op!=='read'||body.ref==='M'.repeat(32))
+          throw Object.assign(Error('expired'),{code:'reference_expired'});
+        return {document_path:'/fixture/sample.html',text:'<h1>Sample</h1>',editable:['Sample']};
+      };
+      const html=window.OrreryHtml;
+      window.OrreryHtml={...html,open(options,signal){
+        files.viewer=options;return html.open(options,signal);
+      }};
+      conversationView.open()""")
+    wait("!!document.querySelector('.conversation-files .conversation-file')")
+    js("files.row={...files.row,references:[{...files.refs[0],id:'Z'.repeat(32)}]}")
+    js.press('.conversation-files .conversation-file')
+    wait("""!!document.querySelector('iframe[title="HTML preview"]')||
+        document.querySelector('.conversation-preview-content')?.textContent==='expired'""")
+    fresh = 'Z' * 32
+    assert js('files.calls') == [['read', 'M' * 32], ['read', fresh]]
+    assert js('files.viewer.pinSource.id') == fresh
+    js("files.viewer.browser()")
+    assert js("files.viewer.read(new AbortController().signal,{old:'Sample',new:'Draft'}).catch(e=>e.code)") == 'reference_expired'
+    assert js('files.calls.slice(2)') == [['browser', fresh], ['save', fresh]]
+    assert js('files.reads') == [1]
