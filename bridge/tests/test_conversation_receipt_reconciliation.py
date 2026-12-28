@@ -405,6 +405,98 @@ def test_antigravity_mail_followed_by_two_queued_prompts_clears_both_receipts(tm
 
 
 @pytest.mark.parametrize("case", [
+    "record-first", "row-before-first", "row-before-second", "changed", "cancelled",
+])
+def test_a_joined_record_meets_a_send_that_is_accepted_after_it(case):
+    run_reader(LOAD_FIXTURE + f"const scenario = {json.dumps(case)};" + r"""
+(async () => {
+  const sends = ['Look at the failing check first', 'はい'];
+  const read = async (...records) => {
+    source.read = async () => page(records, 900);
+    await loadPage('newer');
+  };
+  const press = (id, text, queueHint) => {
+    const detail = {name: 'Fixture', attemptId: id, text, displayText: text, startedAt: Date.now()};
+    promptEvents.get('oc:prompt-sending')({detail});
+    return () => promptEvents.get('oc:prompt-submitted')({detail: {...detail, id, submittedAt: detail.startedAt,
+      broadcastCount: 1, queueHint}});
+  };
+  const ids = () => Array.from(pendingEl.children, row => row.dataset.submissionId);
+  const work = {...nativeEvent(100, 'read_file', 0), role: 'assistant', kind: 'tool'};
+  const joined = nativeEvent(300, sends.join('\n'), 31400);
+  if (scenario === 'changed') joined.text = joined.text.replace('first', 'First');
+  source.read = async () => page([], 0);
+  await loadPage('initial');
+  advance(400);
+  const acceptFirst = press('a', sends[0], false);
+  if (scenario === 'row-before-first') await read(work);
+  acceptFirst();
+  if (!scenario.startsWith('row-before')) await read(work);
+  advance(11000);
+  const acceptSecond = press('b', sends[1], scenario !== 'row-before-second');
+  if (scenario === 'row-before-second') await read(work);
+  if (scenario.startsWith('row-before')) acceptSecond();
+  advance(20000);
+  await read(joined);
+  if (!scenario.startsWith('row-before')) {
+    assert.deepEqual(ids(), ['a', 'b']);
+    if (scenario === 'cancelled') {
+      promptEvents.get('oc:prompt-send-cancelled')({detail: {attemptId: 'b'}});
+      advance(3000);
+      press('retry', sends[1], true)();
+      await read(joined);
+    } else acceptSecond();
+  }
+  assert.deepEqual(ids(), scenario === 'changed' ? ['a', 'b'] : scenario === 'cancelled' ? ['a', 'retry'] : []);
+})();
+""")
+
+
+@pytest.mark.parametrize("case", [
+    "unmarked", "first-unmarked",
+    "no-more-work", "read-before-sends", "seen-before", "changed", "reversed", "codex",
+])
+def test_sends_behind_a_running_turn_meet_their_joined_record_without_queue_marks(case):
+    run_reader(LOAD_FIXTURE + f"const scenario = {json.dumps(case)};" + r"""
+(async () => {
+  const sends = ['Look at the failing check first', 'And the helper is', 'not that'];
+  if (scenario === 'codex') sends[0] = 'Reference: Fixture · assistant · 2026-01-01T00:00:00Z\n' +
+    'Recorded message: fixture-quote\n> Earlier text\n\n' + sends[0];
+  const deliver = (...records) => ({...page(records, 900), provider: scenario === 'codex' ? 'codex' : 'antigravity'});
+  const refresh = async (...records) => {
+    source.read = async () => deliver(...records);
+    await loadPage('newer');
+  };
+  source.read = async () => deliver();
+  await loadPage('initial');
+  // A step carries the time it began, here before the sends that wait for its turn.
+  const work = {...nativeEvent(100, 'read_file', 0), role: 'assistant', kind: 'tool'};
+  if (scenario === 'seen-before') await refresh(work);
+  let finishRead, reading;
+  if (scenario === 'read-before-sends') {
+    source.read = () => new Promise(resolve => { finishRead = resolve; });
+    reading = loadPage('newer');
+  }
+  sends.forEach((text, index) => {
+    advance([400, 8000, 4000][index]);
+    send(String(index), text, Date.now() - start);
+    submissions[index].queueHint = scenario === 'first-unmarked' && index > 0;
+  });
+  if (reading) {
+    finishRead(deliver(work));
+    await reading;
+  } else if (scenario !== 'no-more-work') await refresh(work);
+  assert.equal(pendingEl.children.length, 3);
+  advance(20000);
+  if (scenario === 'reversed') sends.reverse();
+  const joined = sends.join('\n') + (scenario === 'changed' ? '.' : '');
+  await refresh(nativeEvent(300, joined, Date.now() - start));
+  assert.equal(pendingEl.children.length, scenario.endsWith('unmarked') ? 0 : 3);
+})();
+""")
+
+
+@pytest.mark.parametrize("case", [
     "quick", "queued", "no-preview", "repeat", "other-image", "no-image",
     "partial", "suffix-only", "older", "seen", "unrecorded", "other-target",
     "broadcast", "truncated", "ambiguous", "first-stamp", "record-first",
