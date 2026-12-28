@@ -705,6 +705,9 @@
     if(promptInput.spokenDraft)promptInput.spokenDraft={...promptInput.spokenDraft,...voicePlace()};
     for(const sentence of live?.ending??[])Object.assign(sentence.place,voicePlace());
     for(const sentence of live?.said??[])Object.assign(sentence.place,voicePlace());
+    // Speech so far in this sentence now belongs to this pane as well.
+    const turn=live?.turn,pane=activeSession();
+    if(turn)Object.assign(turn,{pane,heard:new Map([[pane,turn.frames]]),click:null});
     showRefusal(false);
   }
   // Where the words were said, when Enter would now take them somewhere else.
@@ -761,7 +764,9 @@
     promptInput.dispatchEvent(new Event('input',{bubbles:true}));
     if(sendNow){
       if(!draft||moves||continuation)promptInput.spokenDraft=place;
-      else promptInput.spokenDraft=spoken&&!uncertain?spoken:{...place,edited:true};
+      // Unclear words are not a hand edit. Once a click chooses the pane, words
+      // for another one start a new draft again.
+      else promptInput.spokenDraft=spoken&&!uncertain?spoken:{...place,next:undefined,edited:!spoken||spoken.edited};
     }
     // The input event above came before the draft changed hands.
     if(refused)showRefusal(true);
@@ -807,15 +812,15 @@
   function askFinish(session){
     session.ending=(session.ending??[]).concat(session.said);
     session.said=[];
+    session.turn=null;
     session.ws.send('finish');
   }
 
   function finished(session){
     dropEdited(session);
-    if(!session.ending)session.said=[];
+    if(!session.ending){session.said=[];session.turn=null;}
     session.ending=null;
     session.unsettled=session.said.length>0;
-    session.sounds=0;
     if(refused)showRefusal(true);
     // Not an answer from before the latest words.
     if(session.back?.asked)session.back.heard=session.back.asked=false;
@@ -853,29 +858,57 @@
   // sound of typing, or of a click, does not take Enter from the terminal.
   function speechHeard(session,sound){
     if(session.commentSink)return;
+    // Only consecutive speech away from a key or click may take Enter.
+    const recent=performance.now()-used<=1000;
     sounding=sound?sounding+1:0;
-    voiced=sound&&performance.now()-used>1000?voiced+1:0;
+    voiced=sound&&!recent?voiced+1:0;
+    // Turns counts all voiced frames up to END or a finish request.
+    if(!sound){
+      if(session.turn)session.turn.pause++;
+      if(session.turn&&++session.turn.quiet>=50)session.turn=null;
+      return;
+    }
+    const turn=session.turn??={frames:0,quiet:0,pause:5,burst:0,heard:new Map(),click:recent};
+    if(turn.quiet>=5)turn.burst=0;  // SOUND_GAP in Turns._follow
+    turn.quiet=0;
+    turn.frames++;
+    // Speech that goes on while the pane changes stays where it began, until 0.1 s
+    // of silence in all. Right after a key or a click, only 0.12 s of sound is
+    // speech, as in the gateway.
+    if(turn.pause>=5)turn.pane=sendNow&&activeSession();
+    if(voiced>=3||sounding>=6)turn.pause=0;
+    if(++turn.burst<=3)turn.recent=false;
+    if(turn.burst>=3&&recent)turn.recent=true;
+    turn.heard.set(turn.pane,(turn.heard.get(turn.pane)??0)+1);
+    // A short first sound may be the click itself if it ends within a second. Only
+    // sustained speech in another pane, away from that click, takes it out of the count.
+    if(turn.click&&turn.frames===turn.burst)turn.click=recent&&[...turn.heard];
+    if(turn.burst===6){
+      if(turn.click&&!turn.recent&&turn.pause<5)for(const [pane,frames] of turn.click)
+        if(pane!==turn.pane)turn.heard.set(pane,turn.heard.get(pane)-frames);
+      turn.click=null;
+    }
+    if(turn.frames<3)return;
+    session.unsettled=true;
+    if(!sendNow||!dictates(session))return;
+    // Three frames are speech, as in Turns. The recipient is only clear while
+    // everything heard elsewhere in the sentence stays below that.
+    const chosen=promptRecipients.names.length>0;
+    const heard=[...turn.heard],all=heard.reduce((sum,[,frames])=>sum+frames,0);
+    const place=chosen?voicePlace():{...unknownPlace(),session:heard.find(([,frames])=>frames>=3&&all-frames<3)?.[0]};
     const last=session.said.at(-1);
-    if(!sound){if(last)last.quiet++;return;}
-    // Right after a key or a click, only 0.12 s of sound is speech, as in the gateway.
-    if(!sendNow||!dictates(session)||voiced<3&&sounding<6)return;
-    // END in voice_gateway.py. Reuse the mark within a pane so unfinished
-    // sentences can still be joined by the recognizer.
-    if(!last||last.quiet>=50){
-      const place=voicePlace();
+    // Reuse the mark within a pane so unfinished sentences can still join.
+    if(!last||turn.frames===3){
       if(!last||last.place.session!==place.session||last.place.revision!==place.revision){
         session.mark++;
         if(marksPanes(session))session.ws.send('mark:'+session.mark);
       }
-      session.said.push({place,mark:session.mark,quiet:0});
+      session.said.push({place,mark:session.mark});
       // The gateway holds at most eight turns. Some sounds yield no words.
       if(session.said.length>8)session.said.shift();
-    }else{
-      // Two sounds can be one recording. Its first mark alone cannot tell
-      // which pane the words came from.
-      if(last.quiet>=5&&last.place.session!==activeSession()&&!promptRecipients.names.length)
-        last.place=unknownPlace();
-      last.quiet=0;
+    }else if(!chosen&&last.place.session!==place.session){
+      if(place.session===undefined)last.place=place;
+      else last.place.session=place.session;
     }
     if(voiced<3)return;
     if(!dictated&&!session.held&&canHold(session))dictated={focus:document.activeElement,wordless:true,place:session.said[0].place};
@@ -889,7 +922,8 @@
     const index=marked?said.findIndex(sentence=>sentence.mark===mark):0;
     if(index<0)return unknownPlace();
     const {place}=said.splice(0,index+1).at(-1);
-    if(!marked&&!promptRecipients.names.length&&said.some(s=>s.place.session!==place.session)){
+    // Sentences in one pane share a mark, and one of them can be without words.
+    if(!promptRecipients.names.length&&said.some(s=>(!marked||s.mark===mark)&&s.place.session!==place.session)){
       if(said.length===1&&place.session!==undefined)
         return {...unknownPlace(),first:place,next:said[0].place};
       return unknownPlace();
@@ -943,10 +977,11 @@
     session.unsettled=false;
     session.said=[];
     session.ending=session.hearing=null;
-    session.sounds=0;
+    session.turn=null;
     if(refused)showRefusal(true);
     const generation=++session.generation;
     // The gateway forgets unfinished speech here.
+    voiced=sounding=0;
     if(session.follow)session.follow.hearing=null;
     session.confirming=captured;
     const rawLatency=captured?session.context?.outputLatency:undefined;
@@ -2345,7 +2380,8 @@
 
   async function begin(cpu=false,commentSink=null){
     beforeListening();
-    const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,sounds:0,said:[],mark:0,levels:new Float32Array(22),commentSink};
+    voiced=sounding=0;  // The last recording may have closed in the middle of a sound.
+    const session=live={machine:destination,target:null,abort:new AbortController(),generation:0,said:[],mark:0,levels:new Float32Array(22),commentSink};
     start.setAttribute('aria-pressed','true');
     describe(start,'Close voice');
     wave.getContext('2d').clearRect(0,0,wave.width,wave.height);
@@ -2548,7 +2584,6 @@
           if(session.voiced>=3)session.voicedAt=performance.now();
           paintFloor(session);
         }
-        if(!session.unsettled&&new Uint8Array(data.pcm)[0]&&++session.sounds>=3)session.unsettled=true;
         speechHeard(session,new Uint8Array(data.pcm)[0]);
         ws.send(data.pcm);
         meter(session,data.level);
