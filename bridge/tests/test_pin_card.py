@@ -446,6 +446,24 @@ def test_last_pin_keeps_overall_attachment(staged):
     assert js("promptFiles.entries[0].file.text()")=='text'
 
 
+def test_pin_attachment_failure_then_send(staged):
+    js,wait,_=staged
+    js("""note();summary('Together');
+      const original=fetch;window.uploadCount=0;
+      window.fetch=(url,options)=>url==='/telemetry/prompt-attachment'&&++uploadCount===1?
+        Promise.resolve(Response.json({error:'image_folder_full'},{status:403})):original(url,options);
+      promptFiles.add([new File(['picture'],'example.png',{type:'image/png'})])""")
+    wait("!promptSendBtn.disabled&&promptSendBtn.dataset.pins==='1'")
+    js.press()
+    wait("!pinDeck.pending&&!promptBusy&&!!document.querySelector('#promptFiles .prompt-upload-note.failed')")
+    assert js("pinDeck.reader.hasReference&&promptInput.value==='Together'&&!packets.some(p=>p.type==='submit-prompt')")
+    js.press()
+    wait('!promptBusy&&!pinDeck.reader.hasReference')
+    sent=js("packets.filter(p=>p.type==='submit-prompt')")
+    assert js('uploadCount')==2 and len(sent)==1
+    assert 'Together' in sent[0]['data'] and 'Note 1:' in sent[0]['data'] and sent[0]['data'].count('[image:')==1
+
+
 def test_pin_is_never_an_approval_answer(staged):
     js,wait,_ = staged
     js('''note();window.answered=[];

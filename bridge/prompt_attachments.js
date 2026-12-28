@@ -78,19 +78,19 @@
       for(const entry of entries)paths.push(await save(entry,fetch));
       return paths;
     }
-    const controller=new AbortController(),{signal}=controller;
     const guard=owner.destination();
-    function check(){
-      if(signal.aborted||guard!==owner.destination()||tracked.some(entry=>!owner.has(entry)))
+    function check(complete=false){
+      if(guard!==owner.destination()||complete&&tracked.some(entry=>!owner.has(entry)))
         throw Error('Recipient or attachments changed. Draft kept.');
     }
-    const chosen=tracked.map(entry=>rows.get(entry));
+    const jobs=new Map(tracked.map(entry=>[entry,new AbortController()]));
     let failure;
     const paths=[];
-    check();
-    for(const row of chosen){
+    check(true);
+    for(const [entry,controller] of jobs){
+      const row=rows.get(entry);
       row.pending.add(controller);
-      if(!row.saved.has(key))row.update('Waiting');
+      if(!row.saved.get(key))row.update('Waiting');
     }
     try{
       for(const entry of entries){
@@ -100,36 +100,41 @@
           if(!failure)paths.push(await save(entry,fetch));
           continue;
         }
-        if(!row.saved.has(key)){
+        if(!row.saved.get(key)){
+          const {signal}=jobs.get(entry);
+          if(signal.aborted)continue;
           row.update(entry.file?'Uploading':'Saving');
           try{
             const path=await save(entry,(url,options)=>{
               check();
+              signal.throwIfAborted();
               return entry.file?post(url,options,signal,row.update):fetch(url,{...options,signal});
             });
-            check();
+            signal.throwIfAborted();
             row.saved.set(key,path);
           }catch(error){
             check();
-            row.retry=()=>{
-              if(guard!==owner.destination())throw Error('Recipient changed. Draft kept.');
-              return transfer([entry],key,save);
-            };
+            if(signal.aborted)continue;
+            // A different recipient may still succeed. Keep this failure until this
+            // destination has a receipt, without retaining a previous Send callback.
+            row.saved.set(key,null);
             row.update('Failed');
             failure??=root.OrreryDemo?.on?Error('Attachment failed. Draft kept.'):error;
             continue;
           }
         }
-        row.retry=null;row.update('');
+        row.update('');
         paths.push(row.saved.get(key));
       }
-      check();
+      // Removing a row does not cancel its siblings, but never submit a partial draft.
+      check(true);
       if(failure)throw failure;
       return paths;
     }finally{
-      for(const row of chosen){
+      for(const [entry,controller] of jobs){
+        const row=rows.get(entry);
         row.pending.delete(controller);
-        if(!row.pending.size)row.update(row.retry?'Failed':'');
+        if(!row.pending.size)row.update([...row.saved.values()].includes(null)?'Failed':'');
       }
     }
   }
@@ -204,26 +209,17 @@
           const row=rows.get(entry)||{owner,pending:new Set(),saved:new Map()};
           rows.set(entry,row);
           const note=node('span','prompt-upload-note'),track=node('progress','prompt-upload-track');
-          const retry=node('button','prompt-upload-retry');
           note.setAttribute('role','status');track.setAttribute('aria-label','Upload progress');
-          retry.type='button';retry.textContent='Retry';retry.title='Retry upload';
-          retry.onclick=async()=>{
-            if(!mayStart()||pending||!row.retry)return;
-            const gen=clearGen;
-            pending=true;onChange();
-            try{await row.retry();}catch(error){if(gen===clearGen)onError(error.message);}
-            finally{if(gen===clearGen){pending=false;onChange();}}
-          };
           row.update=(message,value)=>{
             row.message=message;row.value=value;
             track.hidden=value==null;
             if(value!=null)track.value=value;
             note.hidden=!message;
             if(note.textContent!==message)note.textContent=message;
-            retry.hidden=message!=='Failed';
+            note.classList.toggle('failed',message==='Failed');
           };
           row.update(row.message||'',row.value);
-          item.append(track,note,retry);
+          item.append(track,note);
         }
         item.append(remove);
         return item;

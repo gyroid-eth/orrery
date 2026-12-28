@@ -406,6 +406,30 @@ def test_a_language_notice_adds_no_row_in_converse(cockpit):
         assert row["after"] == row["before"] and row["after"][2] == 0 and row["under"], row
 
 
+def test_converse_attachment_failure_then_send(cockpit):
+    js, wait, *_ = cockpit
+    js("localStorage.setItem('oc-voice-follow-pane','0')")
+    start_voice(cockpit)
+    js.route_uploads()
+    js("""voiceTalk.click();
+      window.OrreryConversationSource.Source.prototype.read=async()=>({after:'start',events:[]});
+      const original=fetch;window.uploadCount=0;
+      window.fetch=(url,options)=>url==='/telemetry/prompt-attachment'?
+        Promise.resolve(++uploadCount===1?Response.json({error:'image_folder_full'},{status:403}):
+          Response.json({path:'./.orrery-input-images/'+'a'.repeat(32)+'.png'})):original(url,options);
+      emit({details:{size:1,profile:'CPU-Light',packages:[]}});finishStartup()""")
+    wait("voiceStatus.textContent==='Listening'")
+    js("""promptFiles.add([new File(['photo'],'view.png',{type:'image/png'})]);
+      emit({generation:window.generation??0,text:'Compare this'})""")
+    wait("!promptBusy&&promptInput.value==='Compare this'&&!!document.querySelector('#promptFiles .prompt-upload-note.failed')")
+    assert not js("packets.some(p=>p.type==='submit-prompt')")
+    js.press()
+    wait("!promptBusy&&!promptFiles.entries.length")
+    sent=js("packets.filter(p=>p.type==='submit-prompt')")
+    assert js('uploadCount')==2 and len(sent)==1
+    assert 'Compare this' in sent[0]['data'] and sent[0]['data'].count('.orrery-input-images/')==1
+
+
 def test_words_while_a_photo_is_being_chosen(cockpit):
     js, wait, _, _, _ = cockpit
     # The fixture has no gateway to say which speech a transcript belongs to.

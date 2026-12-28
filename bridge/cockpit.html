@@ -1506,10 +1506,8 @@
   .prompt-upload-track::-webkit-progress-bar{background:transparent}
   .prompt-upload-track::-webkit-progress-value{background:var(--amber)}
   .prompt-upload-track::-moz-progress-bar{background:var(--amber)}
-  .prompt-upload-note,.prompt-upload-retry{flex:none;font:12px var(--rail-sans)}
-  .prompt-upload-note{color:var(--ink-dim)}
-  .prompt-upload-retry{padding:3px 6px;border:0;border-radius:5px;font-weight:600;background:transparent;color:var(--amber);cursor:pointer}
-  .prompt-upload-retry:hover{background:var(--panel)}
+  .prompt-upload-note{flex:none;font:12px var(--rail-sans);color:var(--ink-dim)}
+  .prompt-upload-note.failed{color:var(--amber);font-weight:600}
   .prompt-file-remove{width:19px;height:19px;border-radius:4px;font:15px/1 var(--rail-sans)}
   .promptbar[data-dragging] .prompt-card{background:var(--prompt-middle)}
   /* ── slash-skill autocomplete (composer-local; the TUI can't see keystrokes
@@ -2095,6 +2093,8 @@
     opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .2s,transform .2s;
   }
   .toast.on{opacity:1;transform:none}
+  /* Keep Send and the file controls reachable after an upload failure. */
+  body:has(#promptFiles:not([hidden])) .toast.on.error{top:60px;bottom:auto}
   .toast.on.multiline{white-space:pre-line;overflow-wrap:anywhere;max-height:50vh;overflow:auto;pointer-events:auto}
   /* A path to open by hand: wrap it anywhere and let it be selected. */
   .toast.on.selectable{pointer-events:auto;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
