@@ -246,12 +246,8 @@ def test_document_still(cockpit,kind):
         assert abs(painted-top)<1, (painted,top)
     js("""window.OrreryDemo={...window.OrreryDemo,on:true,project:text=>({text,ranges:[]})};
         document.documentElement.dataset.demo='on'""")
-    wait("document.querySelector('.ink-paper').hidden && !document.querySelector('.ink-still img').hasAttribute('src')")
-    if kind=='html':
-        wait("!document.querySelector('.conversation-preview iframe').hidden")
-        js("new Promise(resolve=>setTimeout(resolve,350))")
-    take(js, wait)
-    wait("!!document.querySelector('.ink-paper .conversation-ink-layer.drawing')")
+    assert js("getComputedStyle(document.querySelector('.ink-still img')).opacity==='0'")
+    assert js("!!document.querySelector('.ink-paper:not([hidden]) .conversation-ink-layer.drawing')")
     x,y,w,h=js("""(()=>{let r=document.querySelector('.ink-still').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()""")
     _drag(client,x+w*.1,y+h*.26,x+w*.52,y+h*.26)
     take(js, wait, 'Loop')
@@ -268,6 +264,7 @@ def test_document_still(cockpit,kind):
     js.press('.conversation-preview-close')
     wait("document.querySelector('.pin-file .pin-preview img')?.naturalWidth>0")
     assert js("document.querySelector('.pin-file .pin-text').placeholder")=='#1 Label the peak'
+    assert js("getComputedStyle(document.querySelector('.pin-file .pin-preview img')).visibility==='hidden'")
     mini=js("document.querySelector('.pin-file .pin-preview img').src.split(',')[1]")
     assert (212,45,67) in Image.open(io.BytesIO(base64.b64decode(mini))).convert('RGB').getdata()
     wait('!promptSendBtn.disabled')
@@ -291,6 +288,32 @@ OPEN = "!document.querySelector('.ink-wheel').classList.contains('pw-shut')"
 def centre(js, selector):
     return js("(()=>{const r=document.querySelector(" + json.dumps(selector) + """).getBoundingClientRect();
         return [r.x+r.width/2,r.y+r.height/2]})()""")
+
+
+@pytest.mark.parametrize("during", [False, True])
+def test_demo_at_capture(cockpit, during):
+    from test_reader_offline import registered, prepare
+    js,wait,_=prepare(cockpit,width=1440)
+    js("""hdEvents[0].references=[{kind:'file',label:'page.md',id:'a'.repeat(32)}];
+        hdData['a'.repeat(32)]={ok:true,kind:'text',document_path:'/test/page.md',text:'# Map'};
+        OrreryConversationSource.Source.prototype.pathRequest=async()=>hdData['a'.repeat(32)];
+        window.enableDemo=()=>{
+          window.OrreryDemo={...window.OrreryDemo,on:true,project:text=>({text,ranges:[]})};
+          document.documentElement.dataset.demo='on'
+        };0""")
+    registered(js,wait)
+    js("Object.assign(currentAgents[0],{act_state:'wait',running:true});pinDeck.refresh()")
+    js.press('.conversation-preview [aria-label="Add notes"]')
+    if during:
+        js("""const original=OrreryInk.markdown;
+            window.OrreryInk={...OrreryInk,markdown:async(...args)=>{
+              const shot=await original(...args);enableDemo();return shot
+            }};0""")
+    else:
+        js("enableDemo()")
+    take(js,wait)
+    wait("!!document.querySelector('.ink-paper .conversation-ink-layer.drawing')")
+    assert js("getComputedStyle(document.querySelector('.ink-still img')).opacity") == ('0' if during else '1')
 
 
 def test_wheel(pdf_edit):

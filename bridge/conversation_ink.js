@@ -336,6 +336,10 @@ function paper(host,view,grab,feedback){
   zoom(ratio){zoom=Math.max(1,Math.min(4,zoom*ratio));fit()},
   async start(ink,node,bind,saved){
    const token=++turn
+   // A capture spanning a mode change may include unmasked text.
+   let demo=!!root.OrreryDemo?.on
+   const changes=!saved&&demo?new MutationObserver(()=>{demo=false}):null
+   changes?.observe(document.documentElement,{attributes:true,attributeFilter:['data-demo']})
    try{
     const s=saved||await grab()
     if(turn!==token||!host.isConnected)return
@@ -343,6 +347,7 @@ function paper(host,view,grab,feedback){
        !Number.isInteger(s.width)||!Number.isInteger(s.height)||Math.min(s.width,s.height)<1||Math.max(s.width,s.height)>1600)throw Error()
     const head=atob(s.png.slice(0,32)),header=new DataView(Uint8Array.from(head,c=>c.charCodeAt(0)).buffer)
     if(header.getUint32(16)!==s.width||header.getUint32(20)!==s.height)throw Error()
+    node.classList.remove('ink-demo-shot')
     image.src='data:image/png;base64,'+s.png
     await image.decode()
     if(turn!==token||!host.isConnected)return
@@ -352,12 +357,13 @@ function paper(host,view,grab,feedback){
      const pixels=g.getImageData(0,0,64,64).data
      if(!pixels.some((value,i)=>value!==pixels[i%4]))throw Error()
     }
-    shot=saved||{...s,id:Date.now(),demo:!!root.OrreryDemo?.on};surface=node;zoom=1
+    shot=saved||{...s,id:Date.now(),demo:demo&&!!root.OrreryDemo?.on};surface=node;zoom=1
+    node.classList.toggle('ink-demo-shot',shot.demo===true)
     body.hidden=false;fit();observer.observe(view)
     bind(surface,shot.id,W*shot.height/shot.width)
    }catch{
     if(turn===token){ink.mode(false);feedback('Could not capture this view. You can still add regular comments.')}
-   }
+   }finally{changes?.disconnect()}
   },
   dispose(){stop();body.remove()}
  }
@@ -438,6 +444,9 @@ const TOOLS=[ // plain outlines, like the other icons. The wedge, the hub and th
 const WHEEL_CSS=`
 .conversation-ink{position:absolute;inset:0;z-index:6;pointer-events:none}
 .conversation-ink[hidden]{display:none!important}
+/* A document PNG contains text. Mask only the bitmap, including during capture and zoom. */
+html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot){background:#aaa}
+html[data-demo="on"] .ink-paper>.ink-still:not(.ink-demo-shot)>img{opacity:0!important;pointer-events:none}
 .conversation-ink-tint{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;mix-blend-mode:multiply}
 .ink-wheel,.ink-tag{--disc:#1c212a;--core:#111419;--fg:236 229 214;--dim:#a8a192;--faint:#5f5c52;--rim:rgb(255 255 255/.09);--shade:rgb(0 0 0/.42);--ring:#f2b65a;
  --ease:cubic-bezier(.2,.7,.2,1);--spring:cubic-bezier(.34,1.56,.64,1);--soft:var(--ease);position:absolute;left:0;top:0;width:0;height:0;color:rgb(var(--fg));font:500 15px/1 var(--rail-sans,'IBM Plex Sans',system-ui,sans-serif);user-select:none;-webkit-user-select:none}
@@ -1255,19 +1264,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   fingers.clear();history.length=0
  }
  signal.addEventListener('abort',()=>{clear();host.classList.remove('inking');bar.remove()})
- // A saved HTML or Markdown bitmap cannot be masked by the DOM text walker.
- // Cancel even an in-flight capture without asking a pending editor to close.
- function releasePaper(){
-  enabled=loop=erasing=false
-  sync()
- }
- if(paper){
-  const demo=new MutationObserver(releasePaper)
-  demo.observe(document.documentElement,{attributes:true,attributeFilter:['data-demo']})
-  signal.addEventListener('abort',()=>demo.disconnect(),{once:true})
- }
  const api={bind,clear,sync,mode,openShot(saved){
-  if(root.OrreryDemo?.on&&!saved?.demo){releasePaper();return}
   if(writer||!saved||!ready())return
   clear();bar.hidden=false;enabled=drawing=true
   paper.start(api,paper.image.parentElement,bind,saved)
