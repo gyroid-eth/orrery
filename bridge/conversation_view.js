@@ -69,6 +69,8 @@ function sentNotes(source,raw=source,expanded=null,identity=null,layout=change=>
    else{reply=s;s='';}
   }
   const trailer=/^(?:\s*\[(?:image|file): '[^'\n]+'\])+\s*$/;
+  // Antigravity can join the sends that waited behind one-line notes to the same record.
+  if(!pins&&!multiline&&/^ *\n[^\n]*\S/.test(s)&&!trailer.test(s)){reply=s.slice(s.indexOf('\n')+1);s='';}
   if(s.trim()&&!trailer.test(s))return null;
   if(!pins&&!multiline){
    const at=reply.search(/ \[(?:image|file): '/);
