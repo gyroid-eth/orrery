@@ -2482,6 +2482,19 @@ def test_agy_queue_with_mode_footer(tip):
     assert submission.queued_prompt('agy', rows, [rule, 'Unrelated']) is None
 
 
+@pytest.mark.parametrize('rows,below,hint,running', [
+    (['⣯  Running command... 3s', '└ Tip: Fixture', '▸ Check this (alt+m to send immediately)'], [],
+     'Press up to edit queued messages', True),
+    (['● Done'], ['  ● [12:05:07] sleep 60 running', '─' * 64], '? for shortcuts', False),
+], ids=['waiting-message', 'background-command'])
+def test_agy_hint_below_the_editor_tells_whether_the_turn_goes_on(rows, below, hint, running):
+    rule = '─' * 64
+    lines = [*rows, rule, '> ', rule, *below, f'{hint}      auto · Fixture · high']
+    view = native_frame({'meta': [str(len(rows) + 1), '0', '2', '1', 'agy'], 'lines': lines})
+    assert view.editor == 'agy' and view.running is running
+    assert (submission.steer_unavailable(view, None, '') == 'turn-ended') is not running
+
+
 def test_codex_queue_can_prove_single_line_after_multiline_item():
     rows = ['• Queued follow-up inputs', '  ↳ First line', '    Second line',
             '  ↳ Check this', '    shift+← edit last queued message', '']

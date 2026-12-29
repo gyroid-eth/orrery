@@ -78,8 +78,9 @@ HERMES_TOOL_PROGRESS = re.compile(
 HERMES_GHOST = re.compile(r'\x1b\[38;5;241m[^\x1b]+\x1b\[39m[ \t]*$')
 HERMES_MENU_STYLING = re.compile(r'\x1b\[(?:[0-9]+;)*48;[25];[0-9;]+m')
 PASTING = re.compile(r'^\s*(?:Pasting(?:…|\.\.\.)|Waiting for startup\b)', re.I)
+# While messages wait for the turn to end, the queue hint takes the place of "esc to cancel".
 AGY_MODE = re.compile(
-    r'^(?:(?:\? for shortcuts|esc to cancel)\s{2,})?(?:auto|plan|accept[- ]edits)\s+·\s+', re.I)
+    rf'^(?:(?:\? for shortcuts|esc to cancel|{CLAUDE_QUEUE_HINT})\s{{2,}})?(?:auto|plan|accept[- ]edits)\s+·\s+', re.I)
 AGY_MODE_ONLY = re.compile(r'^(?:(?:\? for shortcuts|esc to cancel)\s{2,})?(?:auto|plan|accept[- ]edits)$', re.I)
 AGY_MODEL_FOOTER = re.compile(
     r'^(?:(?:\? for shortcuts|esc to cancel)\s{2,})?[^·\n]+\s+·\s+(?:low|medium|high|xhigh|max)$',
@@ -122,7 +123,7 @@ AGY_COMMAND_MORE = re.compile(r'[↑↓] [1-9]\d* more')
 AGY_WORKING = re.compile(r'^[\u2800-\u28ff]\s+Working(?:…|\.\.\.)$')
 AGY_SPINNER = re.compile(r'^[\u2800-\u28ff]\s+\S.*(?:…|\.\.\.)(?: (?:\d+h )?(?:\d+m )?\d+s)?$')
 AGY_TOOL_RUNNING = re.compile(r'^● \[\d{2}:\d{2}:\d{2}\] \S.* running$')
-# Same native duration and clock as _AGY_TIMER in dashboard/screen_activity.py.
+# Same clock as _AGY_TASK in dashboard/screen_activity.py.
 AGY_TIMER = re.compile(
     r'● \[(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\] \d+[hms](?: \d+[ms]){0,2} timer running')
 CODEX_PASTE = re.compile(r'\[PastedContent([1-9][0-9]{0,8})chars\]')
@@ -442,9 +443,12 @@ def agy_running(above, tail, *, menu):
         return True
     if menu:
         return False
-    if any(row.startswith('esc to cancel') and
-           (AGY_MODE.match(row) or AGY_MODE_ONLY.fullmatch(row)) for row in tail[1:]):
+    footers = [row for row in tail[1:] if AGY_MODE.match(row) or AGY_MODE_ONLY.fullmatch(row)]
+    if any(row.startswith(('esc to cancel', CLAUDE_QUEUE_HINT)) for row in footers):
         return True
+    # The turn is over. A command listed below the editor goes on in the background.
+    if any(row.startswith('? for shortcuts') for row in footers):
+        return False
     # While a tool is running, Antigravity can show its activity between
     # two rules below the editor instead of the spinner or cancel hint.
     # Scheduled timers may surround a tool. Require a closing rule and footer.
@@ -782,7 +786,6 @@ class ScreenParser:
             # Antigravity can show the mode alone before it has loaded its model.
             agy = glyph == '>' and framed and any(
                 AGY_MODE.match(row) or AGY_MODEL_FOOTER.fullmatch(row) or AGY_MODE_ONLY.fullmatch(row)
-                or (row.startswith(CLAUDE_QUEUE_HINT + '  ') and AGY_MODE.match(row[len(CLAUDE_QUEUE_HINT):].lstrip()))
                 for row in tail[1:20])
             boxed=dsh_prompt and upper and (glyph!='⌘' or framed)
             if glyph=='⌘' and not boxed:
