@@ -64,6 +64,36 @@ def test_quoted_or_unfamiliar_mcp_menus_get_no_card(screen):
     assert parse_screen(screen, 'agy', 'agy') is None
 
 
+# While it waits for an answer, Antigravity 1.6.5 adds this count behind the model, or in a
+# narrow pane in its place. Copied from one real question at these widths.
+WAITING = {
+    '100': 'esc to cancel                        accept-edits · Gemini Neon · low · ⚑ 1 needs you · alt+[ agents',
+    '72': 'esc to cancel                               ⚑ 1 needs you · alt+[ agents',
+    '60': 'esc to cancel\t\t\t⚑ 1 needs you · alt+[ agents',
+    '40': 'esc to can  ⚑ 1 needs you · alt+[ agents',
+    '36': 'esc to  ⚑ 1 needs you · alt+[ agents',
+    'several': 'accept-edits · Gemini 4 Neon (Low) · low · ⚑ 2 need you · alt+[ agents',
+}
+
+
+@pytest.mark.parametrize('status', WAITING.values(), ids=WAITING)
+def test_the_count_of_waiting_conversations_does_not_hide_the_menu(status):
+    for screen in [*MCP.values(), *QUESTIONS.values()]:
+        waiting = screen.rstrip('\n').rsplit('\n', 1)[0] + '\n' + status
+        card = parse_screen(waiting, 'agy', 'agy')
+        assert question_candidate(waiting) and card and card == parse_screen(screen, 'agy', 'agy')
+        assert parse_screen(waiting + EDITOR, 'agy', 'agy') is None
+
+
+@pytest.mark.parametrize('row', [
+    '⚑ archived', 'e ⚑ done', 'esc ⚑ 1 needs you · alt+[ agents', '⚑ 1 needs you · alt+[ agents',
+    'esc to cancel   ⚑ 0 need you · alt+[ agents', 'esc to cancel   ⚑ 1 needs you · alt+[ agents soon',
+    'esc to cancel   done · ⚑ 1 needs you · alt+[ agents'])
+def test_other_text_with_a_flag_is_not_the_line_under_a_menu(row):
+    for screen in [*MCP.values(), *QUESTIONS.values()]:
+        assert parse_screen(screen.rstrip('\n').rsplit('\n', 1)[0] + '\n' + row, 'agy', 'agy') is None
+
+
 @pytest.mark.parametrize('command,harness', [('bash', 'agy'), ('agy', 'codex'), ('agy', None)])
 def test_mcp_card_needs_the_antigravity_foreground(command, harness):
     card = parse_screen(MCP['80x24'], command, harness)

@@ -30,6 +30,9 @@ NARROW_FOOTER_CUT = NARROW_STATUS_FOOTER.rsplit('\n', 1)[0] + '\nesc to cancel'
     FOOTER_CUT.replace('Run this command?', 'Run this comm…'),
     FOOTER_CUT.split('Run this command?\n', 1)[1],
     NARROW_STATUS_FOOTER, NARROW_FOOTER_CUT,
+    # Antigravity 1.6 counts the waiting conversations at the end of this row.
+    CASES['agy-command-status-footer'].rstrip('\n') + ' · ⚑ 1 needs you · alt+[ agents',
+    NARROW_FOOTER_CUT + '     ⚑ 1 needs you · alt+[ agents',
 ])
 def test_recognizes_native_terminal_only_cues(screen):
     assert parse_screen(screen, 'agy', 'agy') is None
