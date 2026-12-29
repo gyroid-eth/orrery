@@ -11,6 +11,15 @@ def set_activity(js, state, elapsed=None, running=True):
     js('Object.assign(currentAgents.find(a=>a.name==="ReviewFixture"),'+json.dumps(dict(act_state=state, work_disp=elapsed, running=running))+');document.dispatchEvent(new Event("oc:agents"))')
 
 
+def high_resolution(js, client):
+    if js("devicePixelRatio < 2"):
+        width, height = js("[innerWidth,innerHeight]")
+        # Changing only the scale can leave Chromium using the previous media rules.
+        client.call('Emulation.setDeviceMetricsOverride', width=width+1, height=height, deviceScaleFactor=2, mobile=False)
+        js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+    assert js("matchMedia('screen and (min-resolution:2dppx)').matches")
+
+
 def test_reader_display_activity_keeps_raw_state(cockpit):
     js, _, _ = opened(cockpit)
     js("currentAgents.find(a=>a.name==='ReviewFixture').act_disp='work'")
@@ -83,14 +92,86 @@ def test_activity_stays_after_submissions_and_stops_motion(cockpit,theme):
     wait("reader.querySelector('.conversation-submission')!==null")
     assert js("reader.querySelector('.conversation-pending').nextElementSibling===reader.querySelector('.conversation-activity')")
     assert js("reader.querySelector('.conversation-activity').getBoundingClientRect().right<=readerScroll.getBoundingClientRect().right")
-    assert js("getComputedStyle(reader.querySelector('.conversation-activity-label')).animationName") == 'conversation-working-shimmer'
+    if js("devicePixelRatio < 2"):
+        assert js("getComputedStyle(reader.querySelector('.conversation-activity-label')).animationName") == 'conversation-working-shimmer'
+    high_resolution(js,client)
+    # The former animation changed the painted background every frame.
+    assert js("reader.getAnimations({subtree:true}).filter(a=>a.animationName?.startsWith('conversation-working')).flatMap(a=>a.effect.getKeyframes()).every(k=>Object.keys(k).every(p=>['offset','easing','composite','computedOffset','transform'].includes(p)))")
+    motion=lambda key:js(f"[...reader.querySelectorAll('.conversation-activity-label .working-light span')].map(e=>getComputedStyle(e).{key})")
+    assert motion('animationName') == ['conversation-working-light','conversation-working-word']
+    assert js("reader.querySelector('.conversation-activity-label').textContent") == 'Working'
+    # The bright copy stays exactly on the word while the band crosses it.
+    drift,apart,dim=js("""(()=>{const label=reader.querySelector('.conversation-activity-label'),copy=label.querySelector('.working-band>span');
+      const moves=[copy.parentNode,copy].flatMap(e=>e.getAnimations());moves.forEach(a=>a.pause());
+      const off=(...times)=>{moves.forEach((a,i)=>a.currentTime=times[i]);const word=label.getBoundingClientRect(),at=copy.getBoundingClientRect();
+        return [Math.max(Math.abs(word.left-at.left),Math.abs(word.top-at.top)),(at.left-word.left)/word.width]};
+      const drift=Math.max(...[0,420,840,1330].map(time=>off(time,time)[0]));
+      // The two movements never start over at exactly the same time.
+      const apart=[off(1400,1399.99)[1],off(1399.99,1400)[1]].map(Math.abs);
+      moves.forEach(a=>a.play());return [drift,Math.min(...apart),getComputedStyle(label.querySelector('.working-text')).color===getComputedStyle(label).color]})()""")
+    assert drift < 0.5
+    # In a frame between those two moments the copy is out of its window, and the dim word is still there.
+    assert apart >= 1 and dim
+    assert js("getComputedStyle(reader.querySelector('.conversation-activity-label .working-light')).overflow") == 'hidden'
     client.call('Emulation.setEmulatedMedia',features=[dict(name='prefers-reduced-motion',value='reduce')])
     assert js("getComputedStyle(reader.querySelector('.conversation-activity-label')).animationName") == 'none'
+    assert js("getComputedStyle(reader.querySelector('.conversation-activity-label .working-light')).display") == 'none'
     client.call('Emulation.setEmulatedMedia',features=[])
     js("Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'))")
-    assert js("getComputedStyle(reader.querySelector('.conversation-activity-label')).animationPlayState") == 'paused'
+    assert motion('animationPlayState') == ['paused','paused']
     js("Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.dispatchEvent(new Event('visibilitychange'));currentAgents[0].history_session_id='new-activity-binding';document.dispatchEvent(new Event('oc:agents'))")
     assert js("reader.querySelector('.conversation-submission')===null")
+
+
+def test_working_light_stays_paused_if_hidden_before_animationstart(cockpit):
+    js, wait, client = opened(cockpit)
+    high_resolution(js, client)
+    # Force creation of the animations, then hide the page before their first events.
+    js("""window.row=reader.querySelector('.conversation-activity');
+        window.lights=()=>row.querySelector('.conversation-activity-label').getAnimations({subtree:true});
+        window.starts=0;
+        row.addEventListener('animationstart',e=>{
+          if(e.animationName.startsWith('conversation-working'))starts++
+        },true);
+        Object.assign(currentAgents.find(a=>a.name==='ReviewFixture'),{act_state:'work',running:true});
+        document.dispatchEvent(new Event('oc:agents'));
+        lights();
+        Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+        document.dispatchEvent(new Event('visibilitychange'));""")
+    js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+    assert js("row.classList.contains('activity-paused') && starts===2")
+    assert js("lights().map(a=>a.playState)") == ['paused','paused']
+    js("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))")
+    wait("lights().length===2 && lights().every(a=>a.playState==='running')")
+    js("Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'))")
+    assert js("lights().map(a=>a.playState)") == ['paused','paused']
+
+
+def test_working_light_goes_on_from_where_it_was(cockpit):
+    js,wait,client=opened(cockpit,'dark','split-phone')
+    high_resolution(js,client)
+    for state in ['work','wait','work']:
+        set_activity(js,state,'2m')
+        if state=='work':
+            # Started on the page's clock, like every other light, and not at the moment the word appeared.
+            wait("[...reader.querySelectorAll('.conversation-activity-label .working-light span')].flatMap(e=>e.getAnimations()).map(a=>a.startTime).join()==='0,0'")
+
+
+def test_working_copy_covers_the_word_without_round(cockpit):
+    js,_,client=opened(cockpit,'dark','split-phone')
+    high_resolution(js,client)
+    set_activity(js,'work','2m')
+    widths=js("""(async()=>{
+      const link=[...document.querySelectorAll('link[rel=stylesheet]')].find(e=>e.href.includes('conversation_view.css'));
+      const css=await (await fetch(link.href)).text(),old=document.createElement('style');
+      old.textContent=css.replaceAll('round(','unsupported(');
+      link.after(old);link.disabled=true;
+      const label=reader.querySelector('.conversation-activity-label');
+      const result={changed:old.textContent!==css,word:label.getBoundingClientRect().width,copy:label.querySelector('.working-band>span').getBoundingClientRect().width};
+      link.disabled=false;old.remove();return result;
+    })()""")
+    assert widths['changed'] and widths['word']>20
+    assert abs(widths['copy']-widths['word'])<.5, widths
 
 
 @pytest.mark.parametrize('theme',['dark','light'])
