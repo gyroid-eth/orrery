@@ -18259,6 +18259,8 @@ function clearDeliveredDraft(name,text,ownsDraft){
   const held=promptInput.value.trim();
   const notesOnly=!held&&documentNotesReady(readerReply?.document);
   if(!ownsDraft()||held!==text.trim()||!held&&!promptFiles.entries.length&&!notesOnly&&!readerReply?.hasComment)return false;
+  // A file being chosen or pasted is already part of the next message.
+  if(promptFiles.choosing||promptFiles.pending)return false;
   reportPromptOutcome(name,'delivered-not-cleared');
   hideUnconfirmedSend();
   if(!notesOnly)pushPromptHistory(promptInput.value);
