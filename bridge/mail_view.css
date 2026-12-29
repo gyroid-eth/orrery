@@ -318,8 +318,8 @@
   .col.mail#mailRail.mail-phone-open .mini-graph {
     display:block;flex:none;height:min(240px,36dvh);min-height:190px;
   }
-  .col.mail#mailRail.mail-phone-open .mini-graph:has(.miniorrery[hidden]),
-  .col.mail#mailRail.mail-phone-open .mini-graph:has(.miniorrery[hidden]) + .mail-graph-divider,
+  .col.mail#mailRail.mail-phone-open .mini-graph:has(.miniorrery[data-off-graph]),
+  .col.mail#mailRail.mail-phone-open .mini-graph:has(.miniorrery[data-off-graph]) + .mail-graph-divider,
   .col.mail#mailRail.mail-phone-open .mail-selected-route[hidden] {display:none}
   .col.mail#mailRail.mail-phone-open .mail-graph-divider {display:block;flex:none}
   .col.mail#mailRail.mail-phone-open .mailview-list {padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}

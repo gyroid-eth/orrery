@@ -39,7 +39,7 @@
 .conversation-find-ticks{position:absolute;inset:8px 3px 8px auto;width:6px;z-index:3;pointer-events:none}
 .conversation-find-ticks i{position:absolute;right:0;width:6px;height:3px;border-radius:2px;background:rgb(var(--theme-accent-rgb) / .55)}
 .conversation-find-ticks i.current{width:10px;background:var(--amber)}
-.conversation-thread:has(>.conversation-find-list:not([hidden])) .conversation-scroll{visibility:hidden}
+.conversation-thread:has(>.conversation-find-list:not([data-off-find])) .conversation-scroll{visibility:hidden}
 ::highlight(conversation-find){background-color:rgb(var(--theme-accent-rgb) / .26);color:var(--ink)}
 ::highlight(conversation-find-current){background-color:rgb(var(--theme-accent-rgb) / .5);color:var(--ink)}
 @media(prefers-reduced-motion:reduce){.conversation-find,.conversation-find *,.conversation-find-landed::before{animation:none!important}}
@@ -54,4 +54,4 @@
 .screen:is(.conversation-reading,:has(.split-cell.focused.conversation-reading)) :is(.prompt-card,.prompt-notices,#sendGuard,.conversation-reply-reference,.reader-approval){visibility:hidden;background:none}
 .screen:is(.conversation-reading,:has(.split-cell.focused.conversation-reading)) .prompt-reading{display:block;visibility:visible}
 .screen:is(.conversation-reading,:has(.split-cell.focused.conversation-reading)) #voiceDock{visibility:visible}
-.prompt-card:has(#voiceDock:not([hidden]))>.prompt-reading{align-content:start;padding-top:15px}
+.prompt-card:has(#voiceDock:not([data-off-voice]))>.prompt-reading{align-content:start;padding-top:15px}

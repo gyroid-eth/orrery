@@ -69,8 +69,8 @@ html[data-color-theme="light"] #spawnOverlay {
 #spawnMic[aria-busy=true]::after,.has-comment-tools button[aria-busy=true]::after {content:"";width:14px;height:14px;border:2px solid;border-right-color:transparent;border-radius:50%;animation:spawn-transcribe 1s linear infinite}
 @keyframes spawn-transcribe {to {transform:rotate(360deg)}}
 #spawnTask {padding-inline-end:54px}
-.spawn-launcher:has(#spawnDiscardDraft:not([hidden])) #spawnMic {right:48px}
-.spawn-launcher:has(#spawnDiscardDraft:not([hidden])) #spawnTask {padding-inline-end:92px}
+.spawn-launcher:has(#spawnDiscardDraft:not([data-off-discard])) #spawnMic {right:48px}
+.spawn-launcher:has(#spawnDiscardDraft:not([data-off-discard])) #spawnTask {padding-inline-end:92px}
 .spawn-status {overflow-wrap:anywhere;margin:0 22px 12px;color:var(--theme-status-alert,#e0655f);font-size:12px;line-height:1.5}
 .spawn-row {display:flex;align-items:center;gap:8px;padding:10px 12px 12px 16px}
 #spawnForm .spawn-chip,#spawnForm .spawn-icon-button {min-width:0;white-space:nowrap}
@@ -88,7 +88,7 @@ html[data-color-theme="light"] #spawnOverlay {
 .spawn-machine-menu .spawn-machine-name {min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--machine-color,var(--ink))}
 .spawn-machine-menu button[aria-pressed=true]::after {content:none}
 #spawnForm .spawn-name-chip {flex:none;max-width:145px}
-#spawnForm .spawn-name-chip:has(.spawn-name-copy:not([hidden])) {padding-right:11px}
+#spawnForm .spawn-name-chip:has(.spawn-name-copy:not([data-off-copy])) {padding-right:11px}
 #ncDiceFace,#spawnModelMark {display:flex;flex:none;color:var(--ink-dim)}
 #ncPortrait {width:22px;height:22px;border-radius:50%;object-fit:cover}
 .spawn-name-copy {display:flex;flex-direction:column;align-items:flex-start;min-width:0}
@@ -333,7 +333,7 @@ html[data-color-theme="light"] .spawn-brand.mono {filter:invert(.82) sepia(.2)}
   .spawn-tools {grid-area:tools}
   #spawnForm #spawnSubmit {grid-area:launch}
   #spawnForm .spawn-chip {gap:4px;padding-inline:6px}
-  #spawnForm .spawn-name-chip:has(.spawn-name-copy:not([hidden])) {padding-right:6px}
+  #spawnForm .spawn-name-chip:has(.spawn-name-copy:not([data-off-copy])) {padding-right:6px}
   .spawn-tools {gap:4px}
   #spawnForm .spawn-tools button {width:30px;height:30px}
   #spawnForm #spawnSubmit {padding-inline:10px}

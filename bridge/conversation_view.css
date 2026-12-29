@@ -22,7 +22,7 @@
 .conversation-scroll{
   position:relative;flex:1;min-height:0;overflow-y:scroll;overscroll-behavior:contain;
   scrollbar-gutter:stable;scrollbar-width:auto;overflow-anchor:none;padding:22px 28px 18px;outline-offset:-3px}
-.conversation-scroll:has(+ .conversation-bottom:not([hidden])){padding-bottom:56px}
+.conversation-scroll:has(+ .conversation-bottom:not([data-off-latest])){padding-bottom:56px}
 /* scrollbar look comes from the global rule (same as the agent list) */
 .conversation-event{padding:17px 0;border-bottom:1px solid var(--hair-2);overflow-wrap:anywhere}
 .conversation-event[data-kind="text"]:not(.conversation-human){margin:0 0 24px;padding:0;border:0}
@@ -126,7 +126,7 @@
 .conversation-input-images{justify-content:flex-end;gap:6px;padding:6px 0 0;border:0}
 .conversation-input-images .conversation-inline-image{width:176px;border-color:var(--hair-2);background:transparent}
 .conversation-input-images :is(.conversation-inline-thumbnail,.conversation-inline-status){height:110px}
-.conversation-image-only:not(:has(> [data-input-image-marker]:not([hidden]))){display:none}
+.conversation-image-only:not(:has(> [data-input-image-marker]:not([data-off-marker]))){display:none}
 .conversation-event[data-kind="tool"]{padding:11px 0}
 .conversation-event[data-kind="tool"] .conversation-byline{margin:0}
 .conversation-tool-name{color:var(--ink-dim);font:calc(var(--conversation-text-size) * 11 / 13)/1.6 var(--mono);overflow-wrap:anywhere}
@@ -204,14 +204,14 @@ html[data-color-theme="light"] .conversation-diff-remove{color:#9b2d2d}
 .conversation-preview-pdf .conversation-markdown-pdf{flex:1;min-height:0;height:auto}
 /* Edit PDF: every page in one scroll. The browser's PDF view stays loaded behind
    it, so leaving Edit returns to the same page and zoom. */
-.conversation-preview-pdf .conversation-preview-content:has(> .conversation-pdf-edit:not([hidden])){position:relative;overflow:hidden;padding:0}
+.conversation-preview-pdf .conversation-preview-content:has(> .conversation-pdf-edit:not([data-off-edit])){position:relative;overflow:hidden;padding:0}
 .conversation-preview-pdf .conversation-preview-content > .conversation-pdf-edit:not([hidden]) ~ iframe.conversation-markdown-pdf,
 .conversation-preview-pdf .conversation-preview-content > iframe.conversation-pdf-behind{
   position:absolute;inset:0;width:100%;height:100%;min-height:0;visibility:hidden}
 .conversation-pdf-edit:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column;padding:6px 8px}
 .conversation-pdf-edit:focus{outline:0}
 /* Collected notes scroll in a short list so that the page stays readable. */
-.screen:has(.conversation-pdf-edit:not([hidden])) .conversation-reply-reference.has-document-notes{max-height:min(22vh,180px);overflow:auto}
+.screen:has(.conversation-pdf-edit:not([data-off-edit])) .conversation-reply-reference.has-document-notes{max-height:min(22vh,180px);overflow:auto}
 .conversation-pdf-region{min-width:0}
 .conversation-pdf-region-fill:not([hidden]){position:relative;flex:1;min-height:0;display:flex;flex-direction:column;gap:4px}
 /* The thumbnails stand beside whichever view of the PDF is open, with their key over it. The
@@ -335,46 +335,46 @@ html[data-pdf-edit-chat-left]{
 @media (min-width:901px){
   /* WebKit does not recompute the columns of .grid itself here, so its child spans them. */
   .grid:has(> .col.term > .screen
-    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body > .conversation-preview-pdf:not([hidden]) > .conversation-preview-content
-    > section.conversation-preview-notice:not([hidden]) > .conversation-pdf-region-fill,
+    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([data-off-panel])
+    > .conversation-body > .conversation-preview-pdf:not([data-off-preview]) > .conversation-preview-content
+    > section.conversation-preview-notice:not([data-off-notice]) > .conversation-pdf-region-fill,
     > .col.term > .screen
-    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body > .conversation-preview[data-markdown-edit]:not([hidden]),
+    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([data-off-panel])
+    > .conversation-body > .conversation-preview[data-markdown-edit]:not([data-off-preview]),
     > .col.term > .screen
-    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body > .conversation-preview[data-visual-preview]:not([hidden]))
+    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([data-off-panel])
+    > .conversation-body > .conversation-preview[data-visual-preview]:not([data-off-preview]))
     > .col.term{grid-column:1/-1}
   .grid:has(> .col.term > .screen
-    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body > .conversation-preview-pdf:not([hidden]) > .conversation-preview-content
-    > section.conversation-preview-notice:not([hidden]) > .conversation-pdf-region-fill,
+    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([data-off-panel])
+    > .conversation-body > .conversation-preview-pdf:not([data-off-preview]) > .conversation-preview-content
+    > section.conversation-preview-notice:not([data-off-notice]) > .conversation-pdf-region-fill,
     > .col.term > .screen
-    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body > .conversation-preview[data-markdown-edit]:not([hidden]),
+    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([data-off-panel])
+    > .conversation-body > .conversation-preview[data-markdown-edit]:not([data-off-preview]),
     > .col.term > .screen
-    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body > .conversation-preview[data-visual-preview]:not([hidden]))
+    .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([data-off-panel])
+    > .conversation-body > .conversation-preview[data-visual-preview]:not([data-off-preview]))
     > :is(.col.roster,.col.mail,.roster-divider,.mail-divider){display:none}
   .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body:has(> .conversation-preview-pdf:not([hidden]) > .conversation-preview-content
-    > section.conversation-preview-notice:not([hidden]) > .conversation-pdf-region-fill,
-    > .conversation-preview[data-markdown-edit]:not([hidden]),
-    > .conversation-preview[data-visual-preview]:not([hidden])){
+    > .conversation-body:has(> .conversation-preview-pdf:not([data-off-preview]) > .conversation-preview-content
+    > section.conversation-preview-notice:not([data-off-notice]) > .conversation-pdf-region-fill,
+    > .conversation-preview[data-markdown-edit]:not([data-off-preview]),
+    > .conversation-preview[data-visual-preview]:not([data-off-preview])){
     display:grid;grid-template-columns:var(--pdf-edit-columns,minmax(0,2fr) minmax(0,1fr));
     grid-template-areas:var(--pdf-edit-order,"pdf chat");grid-template-rows:minmax(0,1fr)
   }
   .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body:has(> .conversation-preview-pdf:not([hidden]) > .conversation-preview-content
-    > section.conversation-preview-notice:not([hidden]) > .conversation-pdf-region-fill,
-    > .conversation-preview[data-markdown-edit]:not([hidden]),
-    > .conversation-preview[data-visual-preview]:not([hidden]))
+    > .conversation-body:has(> .conversation-preview-pdf:not([data-off-preview]) > .conversation-preview-content
+    > section.conversation-preview-notice:not([data-off-notice]) > .conversation-pdf-region-fill,
+    > .conversation-preview[data-markdown-edit]:not([data-off-preview]),
+    > .conversation-preview[data-visual-preview]:not([data-off-preview]))
     > .conversation-preview{grid-area:pdf;width:auto;border-left:var(--pdf-edit-border-left,0);border-right:var(--pdf-edit-border-right,1px solid var(--hair))}
   .conversation-panel:is(.screen > .conversation-panel,.termstage.split-count-1 > .split-cell.focused > .conversation-panel):not([hidden])
-    > .conversation-body:has(> .conversation-preview-pdf:not([hidden]) > .conversation-preview-content
-    > section.conversation-preview-notice:not([hidden]) > .conversation-pdf-region-fill,
-    > .conversation-preview[data-markdown-edit]:not([hidden]),
-    > .conversation-preview[data-visual-preview]:not([hidden]))
+    > .conversation-body:has(> .conversation-preview-pdf:not([data-off-preview]) > .conversation-preview-content
+    > section.conversation-preview-notice:not([data-off-notice]) > .conversation-pdf-region-fill,
+    > .conversation-preview[data-markdown-edit]:not([data-off-preview]),
+    > .conversation-preview[data-visual-preview]:not([data-off-preview]))
     > .conversation-thread{grid-area:chat}
 }
 .conversation-preview-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px var(--oc-pane-pad);border-bottom:1px solid var(--hair)}
@@ -458,7 +458,7 @@ html[data-pdf-edit-chat-left]{
   .conversation-warning,.conversation-retry svg{display:block}
   .conversation-notices,.conversation-toolbar{gap:3px}
   .conversation-toolbar .conversation-retry{width:24px;min-width:24px;padding:3px}
-  .split-cell-head:has(.conversation-notices:not([hidden])) .split-cell-status{display:none}
+  .split-cell-head:has(.conversation-notices:not([data-off-notices])) .split-cell-status{display:none}
 }
 @container split-pane (max-width:240px){
   .split-cell.conversation-open>.termhost:not(.follow){right:0}
@@ -467,11 +467,11 @@ html[data-pdf-edit-chat-left]{
   .pane-heading{gap:4px;min-width:36px}
     .split-cell-actions .oc-tray{padding:1px;gap:1px}
   .split-cell-actions .oc-btn{--oc-size:22px;--oc-icon:13px;--oc-radius:6px}
-  .split-cell-head:has(.conversation-notices:not([hidden])) .pane-icon{width:22px;min-width:22px;height:24px;min-height:24px;padding:2px}
+  .split-cell-head:has(.conversation-notices:not([data-off-notices])) .pane-icon{width:22px;min-width:22px;height:24px;min-height:24px;padding:2px}
   .conversation-notices,.conversation-toolbar{gap:2px}
   .conversation-toolbar .conversation-warning,.conversation-toolbar .conversation-retry{display:none}
   .conversation-notice-toggle{display:inline-flex;color:var(--amber)}
-  .conversation-notices:has(.conversation-toolbar:not([hidden])) .conversation-mode{display:none}
+  .conversation-notices:has(.conversation-toolbar:not([data-off-toolbar])) .conversation-mode{display:none}
   .split-pane-headers .split-cell-label .scl-name{min-width:16px}
 }
 /* Spend the side margins before shrinking the two panes below 280px together. */
@@ -487,7 +487,7 @@ html[data-pdf-edit-chat-left]{
   .split-cell-actions{gap:1px}
   .split-cell-actions .oc-tray{padding:0;gap:1px;border:0;background:transparent;box-shadow:none}
   .split-cell-actions .oc-btn{--oc-size:clamp(16px,20cqw - 7.2px,20px);--oc-icon:12px;--oc-radius:5px}
-  .split-cell-head .split-cell-actions .pane-icon,.split-cell-head:has(.conversation-notices:not([hidden])) .pane-icon,.split-cell-actions .conversation-notice-toggle{width:16px;min-width:16px;height:24px;min-height:24px;padding:1px}
+  .split-cell-head .split-cell-actions .pane-icon,.split-cell-head:has(.conversation-notices:not([data-off-notices])) .pane-icon,.split-cell-actions .conversation-notice-toggle{width:16px;min-width:16px;height:24px;min-height:24px;padding:1px}
   .split-cell-actions .pane-icon svg{width:14px;height:14px}
   .split-cell-status.live{font-size:0}
 }
@@ -733,7 +733,7 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .conversation-markdown-embed{display:inline-block;max-width:100%;vertical-align:top;overflow-wrap:anywhere}
 .conversation-markdown-embed .conversation-markdown-image{max-height:none;object-fit:contain}
 .conversation-markdown-video{display:block;width:auto;height:auto;max-width:100%;max-height:55vh;border-radius:4px;background:#000}
-.conversation-markdown-embed-pdf:has(iframe:not([hidden])){display:block}
+.conversation-markdown-embed-pdf:has(iframe:not([data-off-frame])){display:block}
 .conversation-markdown-expand:not([hidden]){display:grid;margin:0 0 4px auto}
 .conversation-markdown-pdf{display:block;width:100%;height:min(60vh,600px);border:0;background:#fff}
 .conversation-pdf-fullscreen[open]{display:flex;flex-direction:column;box-sizing:border-box;position:fixed;inset:0;
@@ -841,7 +841,7 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .conversation-pdf-player > .conversation-pdf-player-follow{width:auto;min-height:30px;color:var(--amber)}
 .conversation-pdf-player-status:not(:empty){position:absolute;bottom:calc(100% + 6px);left:0;width:max-content;max-width:min(270px,60vw);padding:5px 10px;background:var(--panel);border:1px solid var(--hair);border-radius:12px}
 .conversation-pdf-player:has(.reading-menu:popover-open) .conversation-pdf-player-status{clip-path:inset(50%)}
-.conversation-preview-content:has(+.conversation-pdf-player:not([hidden])):not(:has(.conversation-pdf-edit)),.conversation-pdf-region-scroll{
+.conversation-preview-content:has(+.conversation-pdf-player:not([data-off-player])):not(:has(.conversation-pdf-edit)),.conversation-pdf-region-scroll{
   scroll-padding-bottom:var(--reading-room,auto);padding-bottom:var(--reading-room,0)}
 .reading-menu[popover]{box-sizing:border-box;inset:auto;margin:0;color:var(--ink);background:var(--panel);padding:10px 12px;overflow:auto;
   border:1px solid var(--hair);border-radius:16px;box-shadow:0 6px 22px #0003;font:13px var(--mono);overscroll-behavior:contain}
@@ -887,8 +887,8 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .conversation-pdf-player > .conversation-pdf-player-toggle.oc-btn{background:var(--amber);border-color:transparent;color:var(--bg);width:38px;height:38px}
 .conversation-pdf-player > .conversation-pdf-player-toggle.oc-btn:hover{color:var(--bg);filter:brightness(1.1)}
 /* Separate the two sets of controls when the page tools need their own row. */
-.conversation-pdf-player:has(.conversation-pdf-player-follow:not([hidden])),
-.conversation-preview:has(.conversation-pdf-region-editor:not([hidden]),.conversation-pdf-region-drawing) > .conversation-pdf-player{margin:6px 12px;flex-wrap:wrap}
+.conversation-pdf-player:has(.conversation-pdf-player-follow:not([data-off-follow])),
+.conversation-preview:has(.conversation-pdf-region-editor:not([data-off-region]),.conversation-pdf-region-drawing) > .conversation-pdf-player{margin:6px 12px;flex-wrap:wrap}
 @container (max-width:600px){
   .conversation-preview-pdf > .conversation-pdf-player{margin:6px 12px}
 }
@@ -928,7 +928,7 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 html[data-demo="on"] .pin-card .pin-preview img,html[data-demo="on"] .pin-hint>span{visibility:hidden}
 .pin-card .pin-head .pin-restore{width:auto;height:auto;border-radius:8px;padding:4px 8px;color:var(--amber);border:1px solid var(--hair)}
 .pin-card .pin-head .pin-restore[hidden]{display:none}
-.pin-card .pin-head:has(.pin-restore:not([hidden])){flex-wrap:wrap}
+.pin-card .pin-head:has(.pin-restore:not([data-off-restore])){flex-wrap:wrap}
 .pin-head .pin-hint{display:flex;align-items:center;gap:8px;min-width:0;margin-right:auto}
 .pin-head .pin-hint>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pin-head .pin-hint .pin-preview{margin:0;width:44px;flex:none}
