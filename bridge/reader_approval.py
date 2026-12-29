@@ -16,7 +16,7 @@ from question_screen import (AGY_APPROVAL_PROMPT, AGY_MENU_STATUS, RULE, SGR, ag
                              join_wrapped_hint, panel_candidate,
                              parse_ask_user_question, parse_cancel_only,
                              parse_numbered_choice, parse_question, question_candidate,
-                             same_question, valid_choice)
+                             same_question, startup_candidate, valid_choice)
 
 MAX_BYTES = 65536
 # An Antigravity MCP menu names only the tool, so the next call can look exactly
@@ -494,6 +494,8 @@ def parse_screen(text, command, harness=None):
         return None
     # A plain numbered menu is a complete request only when its prompt and one
     # focused row are both visible. The known menus below stay stricter.
+    if harness in ('claude', 'codex') and startup_candidate(text):
+        return None
     numbered = parse_ask_user_question(text, harness)
     if numbered:
         numbered.update(default=numbered['selected'], summary=numbered['body'])

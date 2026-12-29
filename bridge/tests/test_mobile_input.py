@@ -364,11 +364,8 @@ def test_mobile_startup_confirmation_rechecks_focus_before_enter(tmp_path):
         bridge = bridge_fixture(tmp_path)
         proof = dict(session='FixtureCurie', pane_id='%3', incarnation=bridge._incarnation, height=24)
         writes = []
-        screen = """WARNING: Claude Code running in Bypass Permissions mode
-By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.
- ❯ No, exit
-   Yes, I accept
- Enter to confirm · Esc to cancel"""
+        from test_reader_approval import BYPASS
+        screen = BYPASS
 
         async def capture(*args, **kwargs):
             return SimpleNamespace(lines=screen.splitlines())

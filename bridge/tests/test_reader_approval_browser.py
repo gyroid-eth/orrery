@@ -12,7 +12,7 @@ import pytest
 from aiohttp import web, ClientSession
 
 from approval_fixture import fake_pane
-from test_reader_approval import (MCP, READ, COMMAND, CHOICE2, DSH_APPROVAL, HERMES_COMMAND, HERMES_JA_APPROVAL,
+from test_reader_approval import (BYPASS, TRUST, MCP, READ, COMMAND, CHOICE2, DSH_APPROVAL, HERMES_COMMAND, HERMES_JA_APPROVAL,
                                   HERMES_REASON, hermes_approval)
 from test_reader_approval_folded import FOLDED, COMMAND as FOLDED_COMMAND, REAL_TEXT, REAL_COMMAND, claude, ready_record, write_reader
 
@@ -134,22 +134,6 @@ def test_antigravity_approval_opens_current_terminal_without_choices(approval_br
     wait("document.querySelector('.reader-approval').hidden&&!document.querySelector('.conversation-panel:not([hidden])')")
     assert 'Run this command?' in pane.capture()
     assert not pane.keys.exists()
-
-
-BYPASS = """WARNING: Claude Code running in Bypass Permissions mode
-In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.
-This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged.
-By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.
- ❯ No, exit
-   Yes, I accept
- Enter to confirm · Esc to cancel"""
-TRUST = """Accessing workspace:
-Example workspace
-Quick safety check: Is this a project you created or one you trust?
-Claude Code'll be able to read, edit, and execute files here.
- ❯ No, exit
-   Yes, I trust this folder
- Enter to confirm · Esc to cancel"""
 
 
 @pytest.mark.parametrize('approval_browser', ['normal', 'demo'], indirect=True)

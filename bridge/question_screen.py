@@ -1054,6 +1054,57 @@ def agy_approval_candidate(text):
     return False
 
 
+def startup_candidate(text):
+    """A partial consent menu must not fall through to generic numbered choices."""
+    tail = [row.strip() for row in SGR.sub('', text).splitlines() if row.strip()][-4:]
+    return any(re.fullmatch(r'(?:[❯›>] )?(?:[12]\. )?(?:No, exit|Yes, I accept|'
+                            r'Yes, I trust this folder|Yes, use my browser|Trust and continue|'
+                            r'Back to Agent Command Center|No, quit)', row) for row in tail)
+
+
+def _startup_target(row):
+    return bool(re.fullmatch(r'(?:/|~/|[A-Za-z]:[\\/])\S.*', row)) and '...' not in row
+
+
+def _complete_startup_body(body, category, harness):
+    """Check the visible target and consequences, never supply missing words."""
+    detail = ' '.join(body[1:])
+    if category == 'bypass_permissions':
+        return (body[0] == 'WARNING: Claude Code running in Bypass Permissions mode'
+                and detail.startswith('In Bypass Permissions mode, Claude Code will not ask for your approval '
+                                      'before running potentially dangerous commands.')
+                and 'This mode should only be used in a sandboxed container/VM that has restricted internet '
+                    'access and can easily be restored if damaged.' in detail
+                and detail.endswith('By proceeding, you accept all responsibility for actions taken '
+                                    'while running in Bypass Permissions mode.'))
+    if category == 'claude_in_chrome':
+        return (body[0] == 'Claude in Chrome extension detected'
+                and detail.startswith('Claude will use your Chrome browser by default'))
+    if len(body) < 3 or not _startup_target(body[1]):
+        return False
+    warning = ' '.join(body[2:])
+    if harness == 'claude':
+        if body[0] == 'Trust this folder?':
+            return warning == 'Files here can run code without asking. Learn more'
+        return (body[0] == 'Accessing workspace:'
+                and warning.startswith('Quick safety check: Is this a project you created or one you trust?')
+                and warning.removesuffix(' Security guide').endswith(
+                    "Claude Code'll be able to read, edit, and execute files here."))
+    if body[0] != 'Folder access':
+        return False
+    if warning.startswith('Note:'):
+        # Trust can apply to a different directory than the one opened.
+        root = next((i for i, row in enumerate(body[2:], 2) if row.endswith('repository root:')), None)
+        if (root is None or root + 1 >= len(body) or not _startup_target(body[root + 1])
+                or ' '.join(body[2:root + 1]).replace('’', "'") !=
+                "Note: You're in a subdirectory of a Git project. Trusting will apply to the repository root:"):
+            return False
+        warning = ' '.join(body[root + 2:])
+    return warning == ('Trust this folder? Codex can read, edit, and run files here, subject to your '
+                       'permission settings. Folder settings can run code automatically, even without '
+                       'a model request. Continue only if you trust these files. Your trust decision will be saved.')
+
+
 def startup_question(text, harness):
     """Only expose complete, current native menus. Keep the CLI's words and order."""
     if harness not in ('claude', 'codex') or not isinstance(text, str) or len(text) > 65536:
@@ -1075,35 +1126,29 @@ def startup_question(text, harness):
         if labels == ['No, keep browser tools off', 'Yes, use my browser']:
             if footer != 'enter to confirm · esc to keep browser tools off':
                 return None
-            titles = ('Claude in Chrome extension detected',)
+            category = 'claude_in_chrome'
         elif not re.fullmatch(r'enter (?:to )?(?:confirm|continue) · esc (?:to )?(?:cancel|exit|close)', footer):
             return None
         elif set(labels) == {'No, exit', 'Yes, I accept'}:
-            titles = ('WARNING: Claude Code running in Bypass Permissions mode',)
+            category = 'bypass_permissions'
         elif set(labels) == {'No, exit', 'Yes, I trust this folder'}:
-            titles = ('Accessing workspace:', 'Quick safety check', 'Trust this folder?')
+            category = 'folder_trust'
         else:
             return None
     elif (labels, footer) in [
             (['Trust and continue', 'Quit'], 'enter continue · esc quit'),
             (['Trust and continue', 'Back to Agent Command Center'], 'enter continue · esc back')]:
-        titles = ('Folder access', 'Trust this folder?')
-    elif labels == ['Yes, continue', 'No, quit'] and footer == 'press enter to continue':
-        titles = ('You are in ',)
+        category = 'folder_trust'
     else:
         return None
     body = rows[:-3]
     while body and re.fullmatch(r'[─━]+', body[0]):
         body.pop(0)
-    if not body or not body[0].removeprefix('> ').startswith(titles):
-        return None
-    if harness == 'codex' and not any('trust ' in line.lower() for line in body):
+    if not body or not _complete_startup_body(body, category, harness):
         return None
     prompt = body[0] + ('\n' + ' '.join(body[1:]) if len(body) > 1 else '')
     if len(prompt) > 1000 or any(c in prompt for c in ('\ufffd', '\x00', '\x1b', '…', '❯', '›')):
         return None
-    category = ('bypass_permissions' if 'Yes, I accept' in labels else
-                'claude_in_chrome' if 'Yes, use my browser' in labels else 'folder_trust')
     return dict(kind='question', harness=harness, mode='choice', body=prompt, startup=category,
                 choices=[dict(id=i, label=label) for i, label in enumerate(labels, 1)],
                 selected=selected[0], position=0, count=1, multiple=False,
