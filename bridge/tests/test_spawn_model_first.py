@@ -1288,7 +1288,7 @@ def test_home_folder_of_a_draft_and_of_another_machine(tour_browser):
                           again=0, remote=['~','fixture'])
 
 
-@pytest.mark.parametrize('width', [1600, 390])
+@pytest.mark.parametrize('width', [1600, 1280, 390])
 def test_long_folder_only_compresses_the_folder_chip(tour_browser, width):
     client,evaluate=tour_browser
     client.call('Emulation.setDeviceMetricsOverride',width=width,height=850,deviceScaleFactor=1,mobile=False)
@@ -1311,6 +1311,28 @@ def test_long_folder_only_compresses_the_folder_chip(tour_browser, width):
         openSpawnModal();await loadSpawnCatalog();await new Promise(resolve=>setTimeout(resolve,550));
         selScientist='Leeuwenhoek';spawnAdjective.value='ResourcefulThoughtful';
         spawnRole.value='Release engineering';updateNameCard();
+        const machine=[];
+        if(innerWidth===1280){
+          spawnMachines=[{slug:'',name:'Polar Station',color:'#f3d9a9',usable:true},
+                         {slug:'other',name:'Orbit',usable:true}];
+          paintSpawnMachines();
+          for(const theme of ['dark','light']){
+            OrreryColorTheme.setPreference(theme);
+            await document.fonts.ready;
+            await Promise.all(spawnLauncher.getAnimations({subtree:true})
+              .filter(animation=>animation instanceof CSSTransition).map(animation=>animation.finished.catch(()=>{})));
+            const color=node=>getComputedStyle(node).color;
+            const text=document.createRange();
+            text.selectNodeContents(spawnMachineLabel);
+            const labelWidth=spawnMachineLabel.getBoundingClientRect().width;
+            machine.push({
+              readable:labelWidth>0&&text.getBoundingClientRect().width<=labelWidth,
+              aligned:spawnSubmit.getBoundingClientRect().right<=spawnLauncher.getBoundingClientRect().right,
+              truncated:folderLabel.clientWidth>0&&folderLabel.scrollWidth>folderLabel.clientWidth,
+              contrast:[spawnMachineLabel,spawnMachineButton.querySelector('svg')].every(n=>color(n)===color(folderLabel))
+            });
+          }
+        }
         const long={label:folderLabel.textContent,title:spawnDirButton.title,payload:spawnPayloadFromForm(),
           modelWidth:modelChip().width,folderShortened:folderLabel.scrollWidth>folderLabel.clientWidth,
           modelFits:spawnModelLabel.scrollWidth<=spawnModelLabel.clientWidth&&
@@ -1318,10 +1340,13 @@ def test_long_folder_only_compresses_the_folder_chip(tour_browser, width):
           pips:spawnPips.querySelectorAll('i').length,model:spawnModelLabel.textContent,
           modelTitle:spawnModelButton.title,modelOnscreen:modelChip().right<=spawnLauncher.getBoundingClientRect().right};
         await browseDir('~');
-        return {long,home:{label:folderLabel.textContent,title:spawnDirButton.title,modelWidth:modelChip().width},
+        return {long,machine,home:{label:folderLabel.textContent,title:spawnDirButton.title,modelWidth:modelChip().width},
           generic:compactSpawnModelLabel('vendor/Qwen3.8-Flash-Next-IQ3_XXS')};
       }finally{window.fetch=original;}
     })()'''.replace('DATA',json.dumps(data)))
+    if width == 1280:
+        assert result['machine'] == [dict(readable=True, aligned=True, truncated=True, contrast=light)
+                                     for light in (False, True)]
     assert result['long']['label']==leaf and result['long']['title']==path
     payload=result['long']['payload']
     assert (payload['dir'],payload['model'],payload['effort'])==(path,model,'high')

@@ -76,7 +76,13 @@ html[data-color-theme="light"] #spawnOverlay {
 .spawn-row {display:flex;align-items:center;gap:5px;padding:3px 12px 9px 16px}
 #spawnForm .spawn-chip,#spawnForm .spawn-icon-button {min-width:0;white-space:nowrap}
 #spawnForm .spawn-chip[aria-expanded="true"] {color:var(--amber)}
+/* Leave room for the optional machine chip. Truncate the folder before the machine. */
+.spawn-launcher:has(#spawnMachineButton:not([hidden])) {width:min(1040px,calc(100vw - 32px))}
 #spawnForm .spawn-machine-chip {flex:0 1 auto;max-width:170px;color:var(--machine-color,var(--ink-dim))}
+@media(min-width:1040px) {
+  #spawnForm .spawn-machine-chip {flex-shrink:0}
+}
+html[data-color-theme="light"] #spawnForm .spawn-machine-chip {color:var(--ink-dim)}
 #spawnForm .spawn-machine-chip .spawn-icon {color:currentColor}
 #spawnMachineLabel {overflow:hidden;text-overflow:ellipsis}
 .spawn-browser-menu.spawn-machine-menu button {display:grid;grid-template-columns:10px 1.3em minmax(0,1fr);
