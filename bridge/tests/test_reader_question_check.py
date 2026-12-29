@@ -79,6 +79,19 @@ def test_an_answer_sent_during_a_check_arrives_once(asked):
     assert js("promptInput.value") == ''
 
 
+@pytest.mark.parametrize('asked', ['codex'], indirect=True)
+def test_answer_keeps_the_unsent_quote_and_comment(asked):
+    js, wait, _, _, answers, _, harness, _ = asked
+    assert js("""readerReply.add({kind:'text',agent:'ApprovalFixture',eventId:'1',role:'assistant',
+        text:'A recorded explanation.',comment:'Explain this later.',isCurrent:()=>true})""")
+    js("promptInput.value='my own words';sendPrompt()")
+    wait('!promptBusy')
+    assert answers == [('Which report?', OTHER[harness], 'my own words')]
+    assert js('promptInput.value') == ''
+    assert js('readerReply.messages.map(q=>[q.text,q.comment])') == [
+        ['A recorded explanation.', 'Explain this later.']]
+
+
 @pytest.mark.parametrize('asked', list(QUESTIONS), indirect=True)
 def test_an_answer_never_goes_to_the_question_that_replaced_it(asked):
     js, wait, _, gate, answers, screen, _, send = asked
