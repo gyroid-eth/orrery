@@ -307,13 +307,14 @@ def test_remote_send_freezes_the_reference_before_terminal_lookup():
     const none=()=>{},tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{}};
     const activeRemoteSession=tab.key,remoteTabForParty=()=>tab,programForRecord=()=>'codex';
     const document={getElementById:()=>({})},promptCard={refresh:none},promptRecipients={close:none,set:none};
-    const promptInput={value:'Draft'},promptFiles={entries:[]},promptDraftRevision=0;
+    const promptInput={value:'Draft'},promptFiles={entries:[]};
+    let promptDraftRevision=0;
     const composerVocabulary=()=>({}),remoteVocabulary=composerVocabulary,inspectPrompt=none,remoteTextRefusal=none;
     const closeSlashMenu=none,hideRefusalNotice=none,hideUnconfirmedSend=none,setRemoteTabStatus=none;
     const conversationView={refresh:none},refreshRemoteTerminal=none,trackPrompt=()=>({publish:none});
     let promptBusy=false,promptSteerPending=false,quote,notice;
-    const readerReply={version:0,guard:()=>()=>true,compose:()=>quote};
-    const clearSentDraft=()=>{quote='';},showToast=text=>{notice=text;};
+    let readerReply={version:0,guard:()=>()=>true,compose:()=>quote};
+    const clearSentDraft=()=>{promptInput.value=quote='';},showToast=text=>{notice=text;};
     const acquireRemoteTerminalSession=async()=>({mode:'mobile_input'});
     const sent=[];
     const fetch=async(url,options)=>{
@@ -331,6 +332,15 @@ def test_remote_send_freezes_the_reference_before_terminal_lookup():
         assert.equal(sent.shift(),before+'Draft');
         assert.equal(quote,after);
         assert.equal(notice,'Sent to '+tab.key);
+      }
+      // Opening an empty Reader changes nothing. Entering the same text again is a new draft.
+      for(const edited of [false,true]){
+        promptInput.value='Draft';readerReply=null;
+        const pending=sendLivePrompt({draft:'Draft',entries:[],remoteDraft:'Draft',remoteParties:[tab.agent]});
+        readerReply={version:0};
+        if(edited)promptDraftRevision++;
+        await pending;
+        assert.equal(promptInput.value,edited?'Draft':'');
       }
     })().catch(error=>{console.error(error);process.exitCode=1;});
     """)
@@ -369,7 +379,7 @@ def test_live_send_keeps_unconfirmed_remote_draft_and_delivers_to_local_agent(re
                        'relayRemoteBatch', 'relayRemotePrompt', constants=('NATIVE_QUEUE_PROGRAMS',))
              + f"\nconst remoteState={json.dumps(remote_state)};\n" + r"""
     const none=()=>{}, tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{name:'Alpha'}};
-    const promptInput={value:'Draft',readOnly:false};
+    const promptInput={value:'Draft',readOnly:false},promptDraftRevision=0;
     const toasts=[],unconfirmed=[],selections=[],keepAddressees=none;
     const promptRecipients={close:none,set:value=>selections.push(value)};
     const promptCard={refresh:none},clip={disabled:false},readerReply=null;
@@ -645,7 +655,7 @@ def test_live_send_with_local_records_skips_the_remote_reference_recheck():
     const remoteTabForParty=party=>party===partyA?tabA:tabB;
     let guardCalls=0,relays=0,localsSent=0,finished=0;
     const readerReply={version:1,guard:()=>selected=>{guardCalls++;return false;},compose:()=>''};
-    const promptInput={value:'Draft',readOnly:false};
+    const promptInput={value:'Draft',readOnly:false},promptDraftRevision=0;
     const promptCard={refresh:none},promptRecipients={close:none},clip={disabled:false};
     const document={getElementById:()=>clip};
     const composerVocabulary=()=>({}),inspectPrompt=()=>null,showSendGuard=none,showToast=none;
@@ -678,7 +688,7 @@ def test_live_send_to_multiple_remote_agents_checks_the_selected_reference_conve
     const remoteTabForParty=party=>party===partyA?tabA:tabB;
     let guardCalls=0,guardTarget=null,relays=0,finished=0;
     const readerReply={version:1,guard:()=>selected=>{guardCalls++;guardTarget=selected;return selected===tabB.replyTarget;},compose:()=>''};
-    const promptInput={value:'Draft',readOnly:false};
+    const promptInput={value:'Draft',readOnly:false},promptDraftRevision=0;
     const promptCard={refresh:none},promptRecipients={close:none},clip={disabled:false};
     const document={getElementById:()=>clip};
     const composerVocabulary=()=>({}),inspectPrompt=()=>null,showSendGuard=none,showToast=none;

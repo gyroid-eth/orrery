@@ -280,6 +280,31 @@ def test_message_quote_crosses_machines(cockpit,from_peer):
     assert remote==([] if from_peer else [['PeerFixture',expected]])
 
 
+@pytest.mark.parametrize('mixed', [False, True], ids=['peer-only', 'local-and-peer'])
+def test_words_dictated_while_another_machine_answers_stay(cockpit,mixed):
+    js,wait,_=ready(cockpit)
+    js("""Object.assign(currentAgents[0],{running:true,machine_slug:'node-a'});
+          const peers={configured:true,messages:[],machines:[{id:'a',slug:'node-a',name:'node-a',isLocal:true,shareable:true},
+              {id:'b',slug:'node-b',name:'node-b',isLocal:false,shareable:true}],
+            agents:[{name:'PeerFixture',agent_id:2,mail_agent_id:2,mail_instance_id:'b',machine_id:'b',isLocal:false,
+              shareable:true,program:'codex',running:true,act_state:'wait'}]};
+          OrreryPeerFixture.setLiveSnapshot(peers);OrreryPeerFixture.setEnabled(true);
+          relayRemoteBatch=([tab],payload)=>new Promise(resolve=>{
+            window.sentDraft=payload.draft;window.acceptPeer=()=>resolve([{tab,ok:true}]);});
+          const peer=OrreryPromptRecipients.buildCandidates(currentAgents,OrreryPeerFixture).find(a=>a.name==='PeerFixture');
+          promptRecipients.set("""+("['ReviewFixture',peer]" if mixed else "[peer]")+""");
+          promptInput.value='Review this';void sendPrompt()""")
+    wait('Boolean(window.acceptPeer)')
+    assert js('sentDraft')=='Review this'
+    # Dictation can still append text while the input is read-only.
+    assert js('promptInput.readOnly')
+    js("promptInput.value+=' and add the results';promptInput.dispatchEvent(new Event('input',{bubbles:true}));acceptPeer()")
+    wait('!promptBusy')
+    names=['ReviewFixture'] if mixed else []
+    assert js('toastEl.textContent')=='Sent to '+', '.join([*names,'PeerFixture@node-b'])
+    assert js('[promptInput.value,promptRecipients.names]')==['Review this and add the results',[*names,'PeerFixture']]
+
+
 def test_changed_binding_blocks_same_agent_reply(cockpit):
     js,wait,client=ready(cockpit);stage(js,wait,client)
     js("promptInput.value='Preserve this draft';currentAgents[0].history_session_id='new';packets.length=0;sendPrompt()")
