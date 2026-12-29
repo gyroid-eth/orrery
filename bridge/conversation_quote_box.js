@@ -138,10 +138,17 @@
       const around=full.slice(from,to).replace(/\s+/g,' ').trim();
       return around===passage.replace(/\s+/g,' ').trim()||encoder.encode(around).length>MAX_AROUND_BYTES?'':around;
     }
+    // One reading of a text serves all of its passages while they are drawn together.
+    let read=null;
+    function wordsOf(text){
+      if(read?.has(text))return read.get(text);
+      const nodes=docNodes(text),words={nodes,full:nodes.map(node=>node.data).join('')};
+      read?.set(text,words);return words;
+    }
     // The passage as one range for each piece of its text.
     function quoteParts(mark){
       for(const text of mark.raw&&view()?texts(mark):[]){
-        const nodes=docNodes(text),full=nodes.map(node=>node.data).join('');
+        const {nodes,full}=wordsOf(text);
         const start=full.startsWith(mark.raw,mark.start)?mark.start:full.indexOf(mark.raw);
         if(start<0)continue;
         const parts=[],end=start+mark.raw.length;
@@ -190,6 +197,10 @@
       return best;
     }
     function paintQuotes(){
+      read=new Map();
+      try{drawQuotes();}finally{read=null;}
+    }
+    function drawQuotes(){
       quoteFrame=0;turnDraft();
       const shown=!panel.hidden&&view(),scroll=scrollNow();
       const mine=shown?state.quoted.map((note,index)=>({mark:note.mark,number:index+1})).filter(({mark})=>mark?.key===key()):[];

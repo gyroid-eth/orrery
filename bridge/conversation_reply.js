@@ -411,17 +411,44 @@
       const summary=root.OrreryCommentTools?.summaryText(attachments);
       if(summary)chip.title=(chip.title?chip.title+'\n':'')+summary;
     }
-    const inkImages=new WeakMap();
+    const inkImages=new WeakMap(),inkItems=new WeakMap();
+    const inkOf=note=>root.OrreryImageRegionNote?.inkFor?.(note.imageRegionProof)||root.OrreryPdfRegionNote?.inkFor?.(note.pdfRegionProof);
     function paintInk(proof){
       const img=inkImages.get(proof);
       if(!img)return;
       const item=root.OrreryImageRegionNote?.inkFor(proof)||root.OrreryPdfRegionNote?.inkFor(proof);
+      if(item)inkItems.set(proof,item);
       if(item)root.OrreryInk.thumbnail(img,item.ink,item.thumbnail).then(()=>{
+        if(!img.hasAttribute('src'))inkItems.delete(proof); // It could not be drawn: try again the next time.
         if(card.querySelector('.pin-file .pin-preview img')===img){
           const mini=card.querySelector('.pin-hint .pin-preview img');
           if(mini&&img.hasAttribute('src'))mini.src=img.src;
         }
       });
+    }
+    // The small picture shows a mark and its number, not the words of its comment.
+    const sameDrawing=(before,now)=>Boolean(before)&&before.thumbnail===now.thumbnail&&before.ink.shot===now.ink.shot&&
+      before.ink.blob===now.ink.blob&&before.ink.items.length===now.ink.items.length&&now.ink.items.every((mark,i)=>{
+        const was=before.ink.items[i];
+        return mark.line===was.line&&mark.pen===was.pen&&!mark.note.trim()===!was.note.trim();
+      });
+    function nameInk(row,note){
+      const item=inkOf(note);
+      if(!item)return;
+      const {ink,frame}=item,t=frame?.seconds;
+      const where=Number.isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):note.pdfRegionProof?'Page '+ink.page:'';
+      row.querySelector('.pin-number').title=(row.classList.contains('stale')?'Redraw · ':'')+[note.path,where].filter(Boolean).join(' · ');
+      row.querySelector('.pin-text').placeholder=[where,...ink.items.filter(a=>a.point&&a.note.trim()).map((a,i)=>'#'+(i+1)+' '+a.note)].filter(Boolean).join(' · ');
+    }
+    // A pinned note is saved at each letter. Only its own row changes: drawing every row again
+    // would also draw the small picture of every marked page again.
+    let pinRows=[];
+    function showComment(index,files){
+      const note=reference.quotes[index],row=pins&&pinRows[index],now=note.attachments||[];
+      if(!row?.isConnected||files.length!==now.length||files.some((file,i)=>file!==now[i])){repaint();size();return;}
+      const comment=row.querySelector('.pin-text'),proof=note.imageRegionProof||note.pdfRegionProof,item=inkOf(note);
+      if(comment!==document.activeElement){comment.value=note.comment||'';comment.style.height='';}
+      if(item){nameInk(row,note);if(!sameDrawing(inkItems.get(proof),item))paintInk(proof);}
     }
     function repaint(){
       const notes=reference?.quotes;
@@ -430,7 +457,7 @@
         return;
       }
       card.classList.add('has-document-notes');
-      card.replaceChildren(...notes.map((note,index)=>{
+      const rows=notes.map((note,index)=>{
         const row=document.createElement('div');row.className='conversation-reply-note';
         const message=reference.kind==='text';
         const title=label.cloneNode(false);
@@ -514,17 +541,10 @@
           close.title='Remove note '+(index+1);close.className='pin-remove';
           row.className='pin-line';row.classList.toggle('stale',stale);
           comment.className='pin-text';
-          const image=root.OrreryImageRegionNote?.inkFor?.(note.imageRegionProof);
-          const ink=image?.ink||root.OrreryPdfRegionNote?.inkFor?.(note.pdfRegionProof)?.ink;
-          if(ink){
-            const t=image?.frame?.seconds;
-            const where=Number.isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):note.pdfRegionProof?'Page '+ink.page:'';
-            chip.title=(stale?'Redraw · ':'')+[note.path,where].filter(Boolean).join(' · ');
-            comment.placeholder=[where,...ink.items.filter(a=>a.point&&a.note.trim()).map((a,i)=>'#'+(i+1)+' '+a.note)].filter(Boolean).join(' · ');
-          }
           comment.onfocus=()=>{comment.style.height='auto';comment.style.height=comment.scrollHeight+'px';};
           comment.addEventListener('input',comment.onfocus);
           row.replaceChildren(chip,comment,close,fileList);
+          nameInk(row,note);
           if(/\.xlsx$/i.test(note.path)&&note.heading){
             comment.dataset.cellNote=index;
             const cell=document.createElement('strong');cell.textContent=note.heading;
@@ -532,10 +552,12 @@
           }
         }
         return row;
-      }));
-      if(pins){
+      });
+      if(!pins)card.replaceChildren(...rows);
+      else{
+        pinRows=rows;
         const sections=new Map();
-        for(const [index,row] of [...card.children].entries()){
+        for(const [index,row] of rows.entries()){
           const note=notes[index],image=note.imageRegionProof&&root.OrreryImageRegionNote.snapshot(note.imageRegionProof);
           let section=sections.get(note.path);
           if(!section){
@@ -554,10 +576,12 @@
                 preview.style.clear='left';
                 preview.title=row.querySelector('.pin-number').title;preview.setAttribute('aria-label',preview.title);
               }
-              const img=document.createElement('img');img.alt='';
+              let img=document.createElement('img');img.alt='';
               if(ink){
                 const proof=note.imageRegionProof||note.pdfRegionProof;
-                preview.classList.add('ink-mini');inkImages.set(proof,img);paintInk(proof);
+                preview.classList.add('ink-mini');
+                if(inkImages.has(proof)&&sameDrawing(inkItems.get(proof),inkOf(note)))img=inkImages.get(proof);
+                else{inkImages.set(proof,img);paintInk(proof);}
               }else img.src=image.thumbnail;
               preview.append(img);section.insertBefore(preview,row);
               preview.onclick=()=>row.firstChild.click();
@@ -604,15 +628,18 @@
     }
     // The PDF pages and the conversation show these notes where they belong and change them only through here.
     let sheets=new Set();
+    function write(index,value,attachments){
+      const files=reference?.quotes?.[index]?.attachments||[];
+      if(index<0||!setComment(index,value,attachments))return false;
+      showComment(index,files);return true;
+    }
     function showMarks(){
       const notes=reference?.quotes||[],active=new Set(notes.map(n=>n.documentToken).filter(t=>t?.cells));
       for(const token of new Set([...sheets,...active]))token.cells(notes);
       sheets=active;
       const at=proof=>reference?.quotes?.findIndex(note=>note.pdfRegionProof===proof)??-1;
       root.OrreryQuoteBox?.sync(reference?.quotes||[],(mark,value,attachments)=>{
-        const index=reference?.quotes?.findIndex(note=>note.mark===mark)??-1;
-        if(index<0||!setComment(index,value,attachments))return false;
-        repaint();size();input.focus({preventScroll:true});return true;
+        return write(reference?.quotes?.findIndex(note=>note.mark===mark)??-1,value,attachments);
       },(mark,fields)=>{
         // The file was saved again, and the passage has another place in it.
         const index=reference?.quotes?.findIndex(note=>note.mark===mark)??-1;
@@ -628,7 +655,7 @@
       };
       root.OrreryPdfRegionNote?.syncNotes?.(reference?.quotes||[],{
         inkChanged,
-        setComment(proof,value,attachments){const index=at(proof);if(index<0||!setComment(index,value,attachments))return false;repaint();size();return true;},
+        setComment:(proof,value,attachments)=>write(at(proof),value,attachments),
         remove(proof){const index=at(proof);if(index>=0)removeNote(index);},
         // The note's words are somewhere else now that the PDF was saved again.
         move(proof,{heading,text}){
@@ -643,7 +670,7 @@
       const atImage=proof=>reference?.quotes?.findIndex(note=>note.imageRegionProof===proof)??-1;
       root.OrreryImageRegionNote?.syncNotes?.(reference?.quotes||[],{
         inkChanged,
-        setComment(proof,value,attachments){const index=atImage(proof);if(index<0||!setComment(index,value,attachments))return false;repaint();size();return true;},
+        setComment:(proof,value,attachments)=>write(atImage(proof),value,attachments),
         remove(proof){const index=atImage(proof);if(index>=0)removeNote(index);},
         repaint(){repaint();size();},
       });
