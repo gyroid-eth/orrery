@@ -3405,7 +3405,12 @@ function placeCrops(box,tiles){
     const screen=document.querySelector('.screen'),toggle=document.getElementById('conversationToggle');
     // Keep one reader per live pane. A split cell is only a display destination.
     // Detached readers retain bounded DOM/cursors; inactive readers do not poll.
-    const views=new Map();let sequence=0,syncing=false;
+    const views=new Map();let sequence=0,syncing=false,coveragePending=false;
+    function coverageChanged(){
+      // Parking one full reader briefly uncovers the terminal under the next one.
+      if(syncing)coveragePending=true;
+      else options.onCoverageChange?.();
+    }
     const enabled=()=>{try{return localStorage.getItem(KEY)==='1';}catch(_){return false;}};
     const current=()=>views.get(getContext()?.name)?.view;
     function paint(){
@@ -3423,6 +3428,7 @@ function placeCrops(box,tiles){
       const id='conversationPanel-'+(++sequence);control.setAttribute('aria-controls',id);park.append(control,expandControl);
       control.addEventListener('mousedown',event=>event.stopPropagation());control.addEventListener('pointerdown',event=>event.stopPropagation());
       const view=mount({...options,host:park,control,expandControl,panelId:id,getContext:()=>getContext(name),
+        onCoverageChange:coverageChanged,
         focusControl:()=>control.getClientRects().length?control:toggle,
         onActivate:()=>{if((getContext()||{}).name!==name)activate(name);},onState:paint});
       view.relocate(park,{visible:false});
@@ -3477,7 +3483,10 @@ function placeCrops(box,tiles){
           }
         }
         paint();
-      }finally{syncing=false;}
+      }finally{
+        syncing=false;
+        if(coveragePending){coveragePending=false;options.onCoverageChange?.();}
+      }
     }
     toggle.addEventListener('click',()=>{sync();const view=current();if(view)view.opened?view.close():view.open();});
     for(const event of ['oc:stage-agent','oc:focus-agent','oc:agents','oc:prefs-changed'])document.addEventListener(event,sync);

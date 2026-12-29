@@ -8,9 +8,33 @@ import time
 
 import pytest
 
-from test_conversation_review_regressions import cockpit, stable_roster
+from test_conversation_review_regressions import cockpit, open_agents_fixture, stable_roster
 from test_split_pane_headers import setup
 from test_runtime_target import endpoint, deploy
+
+
+@pytest.mark.parametrize('cockpit', ['shipped-default'], indirect=True)
+def test_full_reader_switch_leaves_the_destination_terminal_covered(cockpit):
+    js, wait = open_agents_fixture(cockpit, {'FirstFixture': 'codex', 'SecondFixture': 'codex'})
+    for n, name in enumerate(['FirstFixture', 'SecondFixture'], 1):
+        js(f"openFixtureAgent('{name}');finishAgentAttach('{name}',{n})")
+        wait(f"document.querySelector('.screen.conversation-full > .conversation-panel')?.textContent.includes('{name}')")
+    result = js("""(()=>{
+      const pane=panes.get('%1'),refresh=pane.term.refresh;
+      let paints=0;
+      pane.term.refresh=function(...args){
+        if(pane.host.classList.contains('on'))paints++;
+        return refresh.apply(this,args);
+      };
+      try{
+        openFixtureAgent('FirstFixture');
+        const switched={session:activeSession(),paused:pane._renderPaused,paints};
+        conversationView.close();
+        return {switched,visible:!pane._renderPaused&&paints>switched.paints};
+      }finally{pane.term.refresh=refresh;}
+    })()""")
+    assert result['switched'] == {'session':'FirstFixture', 'paused':True, 'paints':0}
+    assert result['visible']
 
 
 def prepare(cockpit, split, claimed=True):
