@@ -170,6 +170,9 @@
 .conversation-file-pin [role=status]:not(:empty){flex-basis:100%;color:var(--ink-dim);font:calc(var(--conversation-text-size) * 11 / 13)/1.5 var(--mono)}
 .conversation-full .conversation-scroll{padding-left:var(--oc-pane-pad-wide);padding-right:var(--oc-pane-pad-wide)}
 .conversation-full .conversation-events{max-width:960px;margin:0 auto}
+@media screen{
+  .conversation-events:not(.conversation-selecting)>.conversation-far{content-visibility:auto}
+}
 .conversation-files{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px}
 .conversation-panel .conversation-file{font-size:calc(var(--conversation-text-size) * 9 / 13)}
 .conversation-file{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;text-transform:none}

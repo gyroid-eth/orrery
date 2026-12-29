@@ -493,7 +493,8 @@ SOFTWARE.
           const node=record.node;
           if(card.list.children[index]!==node)card.list.insertBefore(node,card.list.children[index]||null);
         }
-        card.notice.hidden=!g.orphans;
+        // Written only when it changes: far_rows.js draws and measures a far row again for every write.
+        if(card.notice.hidden===Boolean(g.orphans))card.notice.hidden=!g.orphans;
         const anchor=byId.get(g.anchor);
         if(anchor){if(card.node.nextSibling!==anchor)anchor.before(card.node);}
         else if(card.node.parentElement!==host)host.append(card.node);

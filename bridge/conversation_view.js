@@ -391,6 +391,8 @@ function placeCrops(box,tiles){
     if(!expandControl)toggle.after(expandButton);
     const el=selector=>panel.querySelector(selector);
     const scroll=el('.conversation-scroll'),eventsEl=el('.conversation-events');
+    // Before the Reader's own observers: a row is drawn again before the reading position is restored.
+    const releaseFarRows=(root.OrrerySkipFarRows?.(scroll,eventsEl)||(()=>{}));
     let replyScrollTarget=null;
     const motion=root.OrreryConversationMotion?.mount({
       visible:()=>opened&&presented&&!document.hidden,
@@ -1973,9 +1975,10 @@ function placeCrops(box,tiles){
         const times=dates.length?time(dates[0])+(dates.length>1?'–'+time(dates[dates.length-1]):''):'';
         const full=label+(names?' · '+names:'')+(dates.length?' · '+dates[0].toLocaleString()+(dates.length>1?' – '+dates[dates.length-1].toLocaleString():''):'');
         const button=group.button;button.title=full;button.setAttribute('aria-label',full);button.setAttribute('aria-expanded',String(open));
-        button.querySelector('.conversation-tool-count').textContent=label;
-        button.querySelector('.conversation-tool-names').textContent=names?'· '+names:'';
-        button.querySelector('.conversation-tool-times').textContent=times;
+        // Unchanged text is left alone: a rewrite counts as a change to the row and redraws it.
+        for(const [part,value] of [['count',label],['names',names?'· '+names:''],['times',times]]){
+          const node=button.querySelector('.conversation-tool-'+part);if(node.textContent!==value)node.textContent=value;
+        }
         if(button.nextElementSibling!==run[0])run[0].before(button);
         for(const row of run)if(row.hidden===open)row.hidden=!open;
         groups.push(group);run=[];
@@ -3417,7 +3420,7 @@ function placeCrops(box,tiles){
       async pinFile(file){await initialRead;return filePin?.adopt(file);},
       stickerRefs:()=>[...events.values()].reverse().flatMap(event=>event.references?.map(ref=>ref.id)||[]),
       saveReading:()=>storeReading(events.size?readingPosition():pendingPosition||storedReading()),
-      dispose(){closeRecord();finder?.dispose();stopPathLinks?.();ops.planners.delete(plan);cancelAnimationFrame(tableFrame);layoutObserver.disconnect();submissionObserver.disconnect();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);close({focus:false});preview?.dispose();motion?.dispose();clearSubmissions();stop();listeners.forEach(remove=>remove());panel.remove();notices.remove();noticeMenu.remove();expandButton.remove();screen.classList.remove('conversation-enabled','conversation-full');}});
+      dispose(){releaseFarRows();closeRecord();finder?.dispose();stopPathLinks?.();ops.planners.delete(plan);cancelAnimationFrame(tableFrame);layoutObserver.disconnect();submissionObserver.disconnect();clearTimeout(layoutTimer);cancelAnimationFrame(layoutFrame);close({focus:false});preview?.dispose();motion?.dispose();clearSubmissions();stop();listeners.forEach(remove=>remove());panel.remove();notices.remove();noticeMenu.remove();expandButton.remove();screen.classList.remove('conversation-enabled','conversation-full');}});
   }
   function mountWorkspace({getContext,getSlots,filesOnly=()=>false,getOwner=name=>getContext(name)?.terminalPaneId,activate,defaultView=()=> 'terminal',initialOpen=()=>undefined,...options}){
     const screen=document.querySelector('.screen'),toggle=document.getElementById('conversationToggle');
