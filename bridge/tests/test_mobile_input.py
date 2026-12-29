@@ -29,6 +29,20 @@ def bridge_fixture(tmp_path, name='FixtureCurie'):
     return bridge
 
 
+async def wait_for_stage(event, task):
+    waiter = asyncio.create_task(event.wait())
+    try:
+        done, _ = await asyncio.wait((task, waiter), timeout=6, return_when=asyncio.FIRST_COMPLETED)
+        if not event.is_set():
+            if task in done:
+                await task  # Surface the original exception before reporting a missing signal.
+                pytest.fail('worker finished before reaching the expected stage')
+            pytest.fail('timed out waiting for worker stage')
+    finally:
+        waiter.cancel()
+        await asyncio.gather(waiter, return_exceptions=True)
+
+
 @pytest.mark.parametrize('max_lines', [40, 120, 200])
 @pytest.mark.parametrize('case',['accepted','overflow','timeout','ack_error'])
 def test_bounded_capture_uses_real_parser_and_keeps_next_ack_aligned(tmp_path,monkeypatch,case,max_lines):
@@ -39,15 +53,28 @@ def test_bounded_capture_uses_real_parser_and_keeps_next_ack_aligned(tmp_path,mo
         monkeypatch.setattr(control_server,'admit_command',lambda *a,**kw:None)
         writes=[];aborts=[]
         bridge._abort_mobile_stream=lambda:aborts.append(True)
-        async def writer(payload):writes.append(payload)
+        written = asyncio.Event()
+        async def writer(payload):
+            writes.append(payload)
+            written.set()
+            if case == 'timeout':
+                # Advance only this scenario's loop clock. The real deadline
+                # callback runs on the next loop turn, while awaiting the ACK.
+                loop = asyncio.get_running_loop()
+                now = loop.time
+                monkeypatch.setattr(loop, 'time', lambda: now() + 3)
         bridge._write_master=writer
         async def no_history(*a,**kw):raise AssertionError('recorder/history capture must not be used')
         bridge.capture_pane=no_history
-        task=asyncio.create_task(bridge.capture_mobile_preview('%3',24,deadline=time.monotonic()+(.05 if case=='timeout' else 1), max_lines=max_lines))
-        while not writes:await asyncio.sleep(0)
+        task=asyncio.create_task(bridge.capture_mobile_preview('%3',24,deadline=time.monotonic()+2, max_lines=max_lines))
+        await wait_for_stage(written, task)
         assert b'capture-pane' in writes[0] and f'-S {24-max_lines}'.encode() in writes[0] and b'-E 23' in writes[0]
         if case=='timeout':
-            with pytest.raises(Exception):await task
+            from mobile_input import InputRefused
+            done, _ = await asyncio.wait((task,), timeout=1)
+            assert task in done, 'ACK deadline did not fire'
+            with pytest.raises(InputRefused, match='preview_unavailable'):
+                await task
             assert aborts==[True]
             return
         bridge._handle_line('%begin 10 4 0')
@@ -529,17 +556,18 @@ def test_cancel_while_proof_worker_waits_never_dispatches_later(tmp_path):
     async def scenario():
         bridge=make_bridge(tmp_path)
         assert hasattr(bridge,'send_confirmed_input'), 'finite confirmed-input batch is absent'
-        ready=threading.Event(); release=threading.Event(); closed=threading.Event(); writes=[]
+        loop = asyncio.get_running_loop()
+        ready=asyncio.Event(); release=threading.Event(); closed=threading.Event(); writes=[]
         @contextlib.contextmanager
         def admission(deadline):
-            ready.set(); release.wait(1)
+            loop.call_soon_threadsafe(ready.set); release.wait(1)
             try: yield {'session':'FixtureCurie','pane_id':'%3','incarnation':bridge._incarnation}
             finally: closed.set()
         async def writer(payload): writes.append(payload)
         bridge._write_master=writer
         task=asyncio.create_task(bridge.send_confirmed_input('%3','hello',admission=admission,
             valid=lambda:True,claim=lambda:True,deadline=time.monotonic()+2))
-        while not ready.is_set(): await asyncio.sleep(.001)
+        await wait_for_stage(ready, task)
         task.cancel(); release.set()
         assert await task=='refused'
         assert closed.is_set() and writes==[] and not bridge._write_lock.locked()
@@ -991,10 +1019,11 @@ def test_darwin_terminal_executable_handles_enoent_and_fails_closed(monkeypatch,
 def test_preview_single_inflight_and_expired_choice_never_prepares(tmp_path):
     import mobile_input as mobile
     async def scenario():
-        bridge=bridge_fixture(tmp_path);entered=threading.Event();release=threading.Event();clock=[100.0]
+        loop = asyncio.get_running_loop()
+        bridge=bridge_fixture(tmp_path);entered=asyncio.Event();release=threading.Event();clock=[100.0]
         class Resolver:
             def read(self,b,p,deadline):
-                entered.set();release.wait(1)
+                loop.call_soon_threadsafe(entered.set);release.wait(1)
                 return {'session':'FixtureCurie','pane_id':'%3','incarnation':bridge._incarnation,'height':24}
         async def capture(*a,**kw):return SimpleNamespace(lines=['fixture'])
         bridge.capture_mobile_preview=capture
@@ -1003,7 +1032,7 @@ def test_preview_single_inflight_and_expired_choice_never_prepares(tmp_path):
         base=dict(contract=mobile.CONTRACT,owner='fixture@example.invalid',reader_epoch='b'*32,epoch=coordinator.epoch)
         listed=await coordinator.request('targets',dict(base,name='FixtureCurie'));choice=listed['targets'][0]['choice']
         task=asyncio.create_task(coordinator.request('preview',dict(base,choice=choice)))
-        while not entered.is_set():await asyncio.sleep(.001)
+        await wait_for_stage(entered, task)
         with pytest.raises(mobile.InputRefused,match='preview_busy'):await coordinator.request('preview',dict(base,choice=choice))
         clock[0]+=31;release.set()
         with pytest.raises(mobile.InputRefused):await task

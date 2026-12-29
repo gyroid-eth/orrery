@@ -331,10 +331,18 @@ def _cdp_ws_send(sock: socket.socket, payload: str) -> None:
     sock.sendall(bytes(header) + masked)
 
 
-def _cdp_ws_recv(sock: socket.socket) -> str:
+def _set_remaining_timeout(sock, deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("CDP response deadline exceeded")
+    sock.settimeout(remaining)
+
+
+def _cdp_ws_recv(sock: socket.socket, deadline: float) -> str:
     def exact(n: int) -> bytes:
         buf = bytearray()
         while len(buf) < n:
+            _set_remaining_timeout(sock, deadline)
             chunk = sock.recv(n - len(buf))
             if not chunk:
                 raise EOFError("websocket closed")
@@ -354,6 +362,7 @@ def _cdp_ws_recv(sock: socket.socket) -> str:
             raise EOFError("close frame")
         if opcode == 0x9:
             # Reply to ping with pong
+            _set_remaining_timeout(sock, deadline)
             _cdp_ws_send(sock, "")
             continue
         if opcode == 0x1:
@@ -361,12 +370,14 @@ def _cdp_ws_recv(sock: socket.socket) -> str:
 
 
 class _MiniCDP:
+    TIMEOUT = 15
+
     def __init__(self, ws_url: str):
         # ws://127.0.0.1:<port>/devtools/page/<id>
         rest = ws_url.split("ws://", 1)[1]
         host_port, path = rest.split("/", 1)
         host, port_s = host_port.split(":")
-        self.sock = socket.create_connection((host, int(port_s)), timeout=15)
+        self.sock = socket.create_connection((host, int(port_s)), timeout=self.TIMEOUT)
         key = "dGhlIHNhbXBsZSBub25jZQ=="
         req = (
             f"GET /{path} HTTP/1.1\r\n"
@@ -376,19 +387,30 @@ class _MiniCDP:
             f"Sec-WebSocket-Key: {key}\r\n"
             "Sec-WebSocket-Version: 13\r\n\r\n"
         )
-        self.sock.sendall(req.encode("ascii"))
-        resp = b""
-        while b"\r\n\r\n" not in resp:
-            resp += self.sock.recv(4096)
-        assert b"101 " in resp.splitlines()[0], resp
+        try:
+            deadline = time.monotonic() + self.TIMEOUT
+            self.sock.sendall(req.encode("ascii"))
+            resp = b""
+            while b"\r\n\r\n" not in resp:
+                _set_remaining_timeout(self.sock, deadline)
+                chunk = self.sock.recv(4096)
+                if not chunk:
+                    raise EOFError("websocket closed during CDP handshake")
+                resp += chunk
+            assert b"101 " in resp.splitlines()[0], resp
+        except BaseException:
+            self.sock.close()
+            raise
         self._id = 0
 
     def call(self, method: str, **params):
         self._id += 1
         cid = self._id
+        deadline = time.monotonic() + self.TIMEOUT
+        _set_remaining_timeout(self.sock, deadline)
         _cdp_ws_send(self.sock, json.dumps({"id": cid, "method": method, "params": params}))
         while True:
-            msg = json.loads(_cdp_ws_recv(self.sock))
+            msg = json.loads(_cdp_ws_recv(self.sock, deadline))
             if msg.get("id") == cid:
                 if "error" in msg:
                     raise RuntimeError(f"CDP error {method}: {msg['error']}")
@@ -410,6 +432,31 @@ class _MiniCDP:
             self.sock.close()
         except OSError:
             pass
+
+
+def test_mini_cdp_handshake_eof(monkeypatch):
+    from unittest.mock import Mock
+    sock = Mock()
+    sock.recv.side_effect = [b"HTTP/1.1 101 ", b""]
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **kw: sock)
+    with pytest.raises(EOFError, match="handshake"):
+        _MiniCDP("ws://localhost:1234/page")
+    sock.close.assert_called_once()
+
+
+def test_mini_cdp_events_do_not_extend_call_deadline(monkeypatch):
+    from unittest.mock import Mock
+    sock = Mock()
+    event = b'{"method":"Page.loadEventFired"}'
+    sock.recv.side_effect = [b"HTTP/1.1 101 Switching Protocols\r\n\r\n",
+                             bytes([0x81, len(event)]), event]
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **kw: sock)
+    with closing(_MiniCDP("ws://localhost:1234/page")) as cdp:
+        clock = Mock()
+        clock.monotonic.side_effect = [0, 0, 1, 2, cdp.TIMEOUT]
+        monkeypatch.setitem(globals(), "time", clock)
+        with pytest.raises(TimeoutError, match="deadline"):
+            cdp.call("Page.enable")
 
 
 @pytest.fixture(scope="module")
