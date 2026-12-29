@@ -405,14 +405,28 @@ def test_text_cut_by_antigravity_is_read_from_the_full_transcript_beside_it(tmp_
 
 
 def test_a_step_written_only_to_the_full_transcript_is_not_an_unchanged_poll(log):
-    path, _ = log
+    path, row = log
     full = path.with_name("transcript_full.jsonl")
-    alone = history.bound_signature(str(path))
-    full.write_bytes(path.read_bytes())
-    both = history.bound_signature(str(path))
-    with full.open("ab") as stream:
-        stream.write(line(step(8, "PLANNER_RESPONSE", "MODEL", "Fixture reply.")))
-    assert len({alone, both, history.bound_signature(str(path))}) == 3
+    polls = history.UnchangedPolls()
+
+    def held():
+        """What a waiting poll looks at: the cheap hint that wakes it, then the answer."""
+        return polls.quick("FixtureAgent", "here"), polls.unchanged("FixtureAgent", "here")
+
+    # First the full transcript appears, then it grows alone.
+    for steps in (path.read_bytes(), path.read_bytes() + line(step(8, "PLANNER_RESPONSE", "MODEL", "Fixture reply."))):
+        polls.remember("FixtureAgent", row, dict(after="here"), history.bound_signature(str(path)), polls.clock())
+        hint, answer = held()
+        assert answer["unchanged"] and held()[0] == hint
+        full.write_bytes(steps)
+        moved, answer = held()
+        assert moved != hint and answer is None
+
+
+def test_only_antigravity_records_are_read_from_a_full_transcript(tmp_path):
+    for name in ("transcript.jsonl", "transcript_full.jsonl"):
+        (tmp_path / name).write_text("{}\n")
+    assert history.agy_full_transcript(str(tmp_path / "transcript.jsonl")) == str(tmp_path / "transcript.jsonl")
 
 
 def test_conversation_uses_api_48_binding_route(log, monkeypatch):

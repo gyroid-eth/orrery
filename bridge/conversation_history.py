@@ -401,7 +401,7 @@ REVALIDATE_SECONDS = 30.0
 
 def agy_full_transcript(path: str) -> str:
     """Antigravity writes every step to two files. transcript.jsonl cuts long fields, transcript_full.jsonl does not."""
-    if not path.endswith('/transcript.jsonl'):
+    if not path.endswith('/.system_generated/logs/transcript.jsonl'):
         return path
     full = path.removesuffix('.jsonl') + '_full.jsonl'
     try:
@@ -519,7 +519,8 @@ class UnchangedPolls:
         entry = self.entries.get((name, after))
         if entry is None:
             return None
-        paths = [entry['path']] + ([entry['path'] + '-wal'] if entry['path'].endswith('/state.db') else [])
+        path = agy_full_transcript(entry['path'])
+        paths = [path] + ([path + '-wal'] if path.endswith('/state.db') else [])
         out = []
         for item in paths:
             try:
