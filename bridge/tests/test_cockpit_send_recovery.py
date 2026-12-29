@@ -378,6 +378,7 @@ def test_live_send_keeps_unconfirmed_remote_draft_and_delivers_to_local_agent(re
     run_node(functions('nativeQueueText', 'remoteQueueRequest', 'withReference', 'sendLivePrompt', 'finishLiveSend',
                        'relayRemoteBatch', 'relayRemotePrompt', constants=('NATIVE_QUEUE_PROGRAMS',))
              + f"\nconst remoteState={json.dumps(remote_state)};\n" + r"""
+    const watchLateDelivery=()=>{},snapshotDraft=()=>()=>true;
     const none=()=>{}, tab={key:'Alpha@host-b',name:'Alpha',machine:'host-b',agent:{name:'Alpha'}};
     const promptInput={value:'Draft',readOnly:false},promptDraftRevision=0;
     const toasts=[],unconfirmed=[],selections=[],keepAddressees=none;
@@ -576,7 +577,7 @@ def test_remote_only_live_send_reference_guard_runs_before_preflight(bypass_guar
 
 @pytest.mark.parametrize('draft', ['Same text', ''])
 def test_unconfirmed_remote_draft_stops_before_the_remote_send_branch(draft):
-    run_node(functions('markUnconfirmedSend', 'addresseesFor', 'withReference', 'sendPrompt') + f"\nconst draft={json.dumps(draft)};\n" + r"""
+    run_node(functions('markUnconfirmedSend', 'paintUnconfirmedSend', 'addresseesFor', 'withReference', 'sendPrompt') + f"\nconst draft={json.dumps(draft)};\n" + r"""
     let addressedSend=null;const localTabKeyOf=party=>party.name;
     const heldPrompt=null;
     const none=()=>{};
@@ -645,6 +646,7 @@ def test_mixed_send_checks_all_recipients_for_quotes(is_document):
 
 def test_live_send_with_local_records_skips_the_remote_reference_recheck():
     run_node(functions('withReference', 'sendLivePrompt') + r"""
+    const watchLateDelivery=()=>{},snapshotDraft=()=>()=>true;
     const none=()=>{};
     const partyA={name:'Alpha',isLocal:false},partyB={name:'Beta',isLocal:false};
     const tabA={key:'Alpha@host-b',name:'Alpha',machine:'host-b',
