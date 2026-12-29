@@ -909,12 +909,13 @@ class ApprovalCoordinator:
                                          (view['harness'] != 'claude' or view['selected'] == len(view['choices']) + 1) and
                                          {option['id'] for option in view['choices'] if option['checked']} == wanted)
                 commit = ['Enter']
-                if raw is not None:
-                    if question['harness'] == 'dsh':
-                        commit = ['Tab']
-                    elif question['harness'] == 'agy':
-                        other = next(option['id'] for option in question['choices'] if option.get('other'))
-                        commit = self._move(current['selected'], other) + ['Enter']
+                if question['harness'] == 'agy':
+                    # Enter submits on a choice, but opens the editor on the write-in row.
+                    other = next(option['id'] for option in question['choices'] if option.get('other'))
+                    target = min(current['selected'], other - 1) if raw is None else other
+                    commit = self._move(current['selected'], target) + ['Enter']
+                elif raw is not None and question['harness'] == 'dsh':
+                    commit = ['Tab']
                 await write(commit)
             if raw is None:
                 return
