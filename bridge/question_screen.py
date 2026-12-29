@@ -1104,16 +1104,38 @@ def _complete_startup_body(body, category, harness):
     # though the heading, final sentence and choices are already present.
     if re.search(r'\b(?:your|the|an?)\n(?:your|the|an?)\b', '\n'.join(rows), re.I):
         return False
-    if len(re.findall(r'\b[a-zA-Z]+\b', prose)) < 4 or not re.search(r'[.!]$', prose):
+    if not re.search(r'[.!?]$', prose):
         return False
+
+    # Require related evidence in the same sentence, independent of soft
+    # wraps. Never use the heading, choices or help URL as warning text.
+    sentences = re.split(r'(?<=[.!?])\s+', prose.casefold().replace('’', "'"))
+
+    def explains(*patterns):
+        return any(all(re.search(r'\b(?:' + pattern + r')\b', sentence)
+                       for pattern in patterns) for sentence in sentences)
+
+    execution = r'run(?:s|ning)?|execut(?:e[sd]?|ing|ion)|perform(?:s|ing)?'
     if category == 'bypass_permissions':
-        # Preserve the incomplete-frame guard for the known three-part
-        # warning when one of its paragraphs vanishes (including soft wraps).
-        parts = re.split(r'(?<=[.!])\s+', prose)
-        if len(parts) == 2 and all(re.match(r'(?:In Bypass Permissions mode,|This mode should|By proceeding,)', part)
-                                   for part in parts):
-            return False
-    return True
+        unchecked = explains(
+            execution, r'commands?|actions?|tools?|operations?',
+            r"(?:not|never|no longer|won't) (?:ask|prompt|request|require|seek)"
+            r'|without (?:first )?(?:asking|prompting|(?:your |prior )?(?:approval|permission|confirmation))'
+            r'|(?:skip|bypass)(?:es|s|ing)? (?:approval|permission) checks?')
+        isolation = explains(r'sandbox(?:ed)?|vm|virtual machine|isolated (?:environment|container)|container',
+                             r'only|should|recommend(?:ed|s)?|use[sd]?|run')
+        responsibility = explains(r'accept|assume|take|bear', r'responsibility|liability|risks?') or explains(
+            r'you', r'responsible|accountable|liable')
+        return unchecked and isolation and responsibility
+    if category == 'claude_in_chrome':
+        return explains(r'chrome|browser', r'use|access|control', r'default|signed-in tabs?')
+
+    files = r'files?|code|scripts?'
+    operations = explains(files, execution, r'read|view', r'edit|modify|write|change')
+    if harness == 'codex':
+        return operations and (heading == 'Trust this folder?' or explains(
+            r'trust', r'folder|files|repository|project|directory'))
+    return operations or explains(files, execution, r'without asking|automatically')
 
 
 def startup_question(text, harness):

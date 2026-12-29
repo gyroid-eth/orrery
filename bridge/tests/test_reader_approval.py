@@ -366,7 +366,23 @@ Browser access allows the assistant to use signed-in tabs.
 Enter to confirm · Esc to keep browser tools off"""
 
 
+@pytest.mark.parametrize('harness,screen', [
+    ('claude', MAC_BYPASS.replace('\n'.join(MAC_BYPASS.splitlines()[1:3]), '')),
+    ('codex', 'Trust this folder?\n/fixture/workspace\nYour trust decision will be saved.\n'
+     + CODEX_TRUST.split('\n', 5)[5]),
+    ('claude', TRUST.replace(TRUST.splitlines()[3], 'Your choice will be saved.')),
+    ('claude', CHROME_STARTUP.replace(CHROME_STARTUP.splitlines()[1], 'Chrome is already installed.')),
+    ('codex', CODEX_TRUST.replace('Codex can read, edit, and run files here, subject to your\npermission settings. ', '')),
+])
+def test_missing_startup_risk(harness, screen):
+    assert parse_screen(screen, harness) is None
+
+
 @pytest.mark.parametrize('harness,screen,changed', [
+    ('claude', MAC_BYPASS.replace(MAC_BYPASS.splitlines()[1], 'Commands may run without approval.'),
+     'Commands may run without approval.'),
+    ('claude', MAC_BYPASS.replace(MAC_BYPASS.splitlines()[2], 'Use only in an isolated environment.'),
+     'Use only in an isolated environment.'),
     ('claude', MAC_BYPASS, 'https://code.claude.com/docs/en/security'),
     ('claude', BYPASS.replace('In Bypass Permissions mode,', 'Help: https://example.org/guide\nIn Bypass Permissions mode,'), 'Help: https://example.org/guide'),
     ('codex', CODEX_TRUST.replace('Folder access', 'Trust this folder?'), '/fixture/workspace'),
@@ -437,6 +453,7 @@ def test_startup_confirmation_rechecks_the_current_choice(tmp_path, harness, scr
     ('codex', CODEX_TRUST, [1]),
     ('codex', CODEX_TRUST, [3]),
     ('codex', CODEX_TRUST, [2, 3, 4]),
+    ('claude', MAC_BYPASS, [1, 2]),
     ('claude', BYPASS, [1, 2, 3]),
     ('claude', BYPASS, [1]),
     ('claude', BYPASS, [2]),
