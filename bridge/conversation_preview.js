@@ -625,7 +625,7 @@
     }
     /* Edit shows the saved PDF's pages beside the conversation. Selecting text or
        drawing an area adds a quote with its comment to the existing reply box. */
-    function attachPdfEdit(fixed,draftKey,token,viewer,body,actions,closeButton,pinSource){
+    function attachPdfEdit(fixed,draftKey,token,viewer,body,actions,closeButton,pinSource,reloadKey){
       if(!onDocumentReference||!canAddDocumentNotes())return;
       const documentToken=draftKey&&root.OrreryPdfRegionNote?.documentToken?.(draftKey)||Symbol('recorded-pdf-view');
       const current=()=>token===generation&&nativePreview?.isConnected&&
@@ -645,7 +645,7 @@
       body.insertBefore(form,viewer);
       // Pages load on the first Edit or with the thumbnails; opening a PDF only shows it.
       const controller=pdfRegionPicker=region?.mount?.({form,beside:body,source,note:fixed.note,pager,draftKey,location:fixed.location,
-        referenceLabel:fixed.label,filePath:fixed.path,getPage:wanted,fill:true,openUrl:openPdfUrl,
+        referenceLabel:fixed.label,filePath:fixed.path,getPage:wanted,fill:true,openUrl:openPdfUrl,reloadKey,
         // The browser's PDF view turns to a page only when its address changes.
         move(number){
           moves++;openPdf?.cover();
@@ -1595,7 +1595,9 @@
               const draftKey=conversation&&typeof data.location==='string'&&data.location?
                 JSON.stringify([pinOwner(),data.location]):root.pinDeck?.enabled()?
                   JSON.stringify([pinOwner(),mediaToken||ref.id||fixed.path]):null;
-              const set=attachPdfEdit(fixed,draftKey,token,viewer,body,actions,closeButton,pinSource);
+              // Window-only pin IDs change on reload. Match the recording and the actual file.
+              const reloadKey=conversation&&/^[a-f0-9]{64}$/.test(data.location)?JSON.stringify([conversation,data.location]):null;
+              const set=attachPdfEdit(fixed,draftKey,token,viewer,body,actions,closeButton,pinSource,reloadKey);
               shownPdf=fixed;if(set)setFixed=value=>{shownPdf=value;set(value);};
               if(later)finishPdf();
             });

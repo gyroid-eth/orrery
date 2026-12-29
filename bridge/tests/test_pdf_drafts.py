@@ -1,7 +1,8 @@
 """An unfinished PDF note: it comes back with its own file and conversation, and only there."""
 import pytest
 
-from test_conversation_pdf_edit import EDITOR, NOTES, add_note, pdf_edit, send
+from page_reload import reload_page
+from test_conversation_pdf_edit import EDITOR, NOTES, add_note, pdf_edit, prepare_pdf_reader, send
 from test_conversation_review_regressions import cockpit
 
 TYPE = EDITOR + ".querySelector('textarea')"
@@ -101,6 +102,110 @@ def test_a_draft_stays_with_its_conversation(pdf_edit):
     js(CLOSE)
     switch('/fixture/one.jsonl')
     assert restored(js, wait) == 'Aの下書き'
+
+
+def reload_reader(cockpit):
+    js, _, client, _, _ = cockpit
+    reload_page(client, "typeof conversationView!=='undefined'&&typeof createPane==='function'")
+    js("clearTimeout(reconnectTimer);scheduleReconnect=()=>{}")
+    prepare_pdf_reader(cockpit)
+
+
+@pytest.mark.parametrize("area", [False, True])
+def test_closed_pdf_editor_survives_reload_once(cockpit, pdf_edit, area):
+    js, wait, client, drag, _ = pdf_edit
+    if area:
+        drag(1, (5200, 650), (9000, 2400))
+        wait(f"document.activeElement==={TYPE}")
+        client.call("Input.insertText", text="図のコメント")
+    else:
+        drag(1, (800, 1300), (4700, 1300))
+        wait(f"!{EDITOR}.hidden")
+        js(f"{TYPE}.value='図のコメント'")
+    js(CLOSE)
+    reload_reader(cockpit)
+    assert restored(js, wait) == "図のコメント"
+    mark = "marker" if area else "highlight"
+    assert js(f"document.querySelectorAll('.conversation-pdf-region-{mark}').length") == 1
+    assert js("[edit.sends, edit.uploads.length]") == [0, 0]
+    js(f"{EDITOR}.querySelector('.conversation-pdf-region-cancel-note').click()")
+    js(CLOSE)
+    reload_reader(cockpit)
+    assert not restored(js, wait)
+
+
+def test_reloaded_closed_pdf_editor_requires_the_recording_and_location(cockpit, pdf_edit):
+    js, wait, _, drag, _ = pdf_edit
+    closed_with_a_draft(js, wait, drag, "original")
+    reload_reader(cockpit)
+    js("""window.original=OrreryConversationSource.Source.prototype.reference;
+      OrreryConversationSource.Source.prototype.reference=async(...args)=>({...await original(...args),location:'2'.repeat(64)})""")
+    assert not restored(js, wait)
+    js(CLOSE)
+    js("OrreryConversationSource.Source.prototype.reference=original")
+    for transcript, expected in [("two", False), ("one", "original")]:
+        js(f"""for(const list of [liveRosterAgents,currentAgents])list[0].transcript_path='/fixture/{transcript}.jsonl';
+             rosterAnnotationEpoch++;
+             renderRoster();conversationView.close();conversationView.open()""")
+        wait(f"{FILES}.length>0")
+        assert restored(js, wait) == expected
+        js(CLOSE)
+
+
+@pytest.mark.parametrize("order", ["pins-first", "pdf-first", "read-failed"])
+def test_reloaded_pdf_editor_edits_the_existing_pin(cockpit, pdf_edit, order):
+    js, wait, _, drag, _ = pdf_edit
+
+    def bind(delayed=False):
+        js("""for(const list of [liveRosterAgents,currentAgents])
+                Object.assign(list[0],{mail_instance_id:'fixture',mail_agent_id:33});
+              pinDeck.refresh();conversationView.close();conversationView.open()""")
+        wait(f"{FILES}.length>0")
+        wait("pinDeck.restoring&&!!window.finishPins" if delayed else "pinDeck.enabled()")
+
+    js(CLOSE)
+    bind()
+    reopened(js, wait)
+    js("document.querySelector('.conversation-preview-add-pdf-note').click()")
+    wait("""document.querySelector('[data-page="1"] img')?.naturalWidth>0""")
+    closed_with_a_draft(js, wait, drag, "original")
+    wait("""new Promise(resolve=>{
+        const req=indexedDB.open('orrery.desktop.pins.v1');
+        req.onsuccess=()=>{const db=req.result,get=db.transaction('drafts').objectStore('drafts').get(pinIdentity());
+          get.onsuccess=()=>{db.close();resolve(get.result?.notes[0]?.comment==='original')}}})""")
+    reload_reader(cockpit)
+    if order != "pins-first":
+        # Hold just the completion of the card read until the PDF is visible.
+        js("""(()=>{
+          const transaction=IDBDatabase.prototype.transaction;
+          IDBDatabase.prototype.transaction=function(...args){
+            const tx=transaction.apply(this,args);
+            if(this.name==='orrery.desktop.pins.v1'&&tx.mode==='readonly'){
+              IDBDatabase.prototype.transaction=transaction;
+              tx.addEventListener('complete',event=>{
+                event.stopImmediatePropagation();
+                window.finishPins=ok=>ok?tx.oncomplete():tx.onabort();
+              });
+            }
+            return tx;
+          };
+        })()""")
+        bind(delayed=True)
+        js(REOPEN)
+        wait("""document.querySelector('[data-page="1"] img')?.naturalWidth>0""")
+        assert js("pinDeck.restoring&&OrreryPdfRegionNote.draftName()==='paper.pdf'")
+        js("finishPins(false)" if order == "read-failed" else "finishPins(true)")
+        wait("!pinDeck.restoring")
+        if order == "read-failed":
+            assert js("OrreryPdfRegionNote.draftName()") == "paper.pdf"
+            reload_reader(cockpit)
+    if order != "pdf-first":
+        bind()
+        js(REOPEN)
+    wait(f"{EDITOR}?.hidden===false")
+    assert js(f"{TYPE}.value") == "original"
+    add_note(js, wait, "revised", 1)
+    assert js("pinDeck.reader.document.quotes.map(n=>n.comment)") == ["revised"]
 
 
 def edit_a_staged_note(js, wait, drag):
