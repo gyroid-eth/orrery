@@ -33,12 +33,9 @@ def take(js, wait, tool=None):
     settled(wait)
 
 
-def test_ink_rejoins_when_hidden_wait_ends(cockpit):
-    js, wait, *_ = cockpit
-    js(Path(__file__).parents[1].joinpath('conversation_ink.js').read_text())
+def hold_ink_wait(js):
     js("""(()=>{
-      const host=document.body.appendChild(document.createElement('div'))
-      const original=window.fetch, controller=new AbortController()
+      const original=window.fetch
       window.joins=0
       window.fetch=(url,opts)=>{
         if(url!='/telemetry/conversation/ink')return original(url,opts)
@@ -47,6 +44,16 @@ def test_ink_rejoins_when_hidden_wait_ends(cockpit):
         joins++
         return Promise.resolve(Response.json({ok:true,others:[]}))
       }
+    })()""")
+
+
+def test_ink_rejoins_when_hidden_wait_ends(cockpit):
+    js, wait, *_ = cockpit
+    hold_ink_wait(js)
+    js(Path(__file__).parents[1].joinpath('conversation_ink.js').read_text())
+    js("""(()=>{
+      const host=document.body.appendChild(document.createElement('div'))
+      const controller=new AbortController()
       window.shown=true
       OrreryInk.mount({host,scroller:host,signal:controller.signal,mine:()=>[],
         share:()=>({target:{},current:()=>shown})}).bind(host,1,1000)
@@ -57,6 +64,20 @@ def test_ink_rejoins_when_hidden_wait_ends(cockpit):
     wait("typeof wake==='function'")
     js("document.dispatchEvent(new Event('visibilitychange'))")
     assert js("joins")==2
+
+
+def test_ink_rejoins_after_conversation_switch(cockpit):
+    js, wait, *_ = cockpit
+    hold_ink_wait(js)
+    _setup_image_reader(cockpit, _img_payload(640, 360))
+    wait("typeof wake==='function'")
+    js("""currentAgents.push({...currentAgents[0],name:'OtherFixture',transcript_path:'/fixture/other.jsonl'})
+      createPane('OtherFixture',{paneId:'%898',windowId:'@898',width:80,height:20})
+      setActive('%898');conversationView.open()""")
+    wait("activeSession()==='OtherFixture'&&!document.querySelector('.conversation-ink-layer')")
+    js("wake();window.wake=null")
+    js("setActive('%901')")
+    wait("document.querySelector('.conversation-ink-layer')?.offsetWidth && typeof wake==='function'")
 
 
 def undo(js, wait):

@@ -1362,7 +1362,7 @@ function shareInk({name,target,current},pages,itemsOf,draw){
  function resume(){if(!document.hidden)start()}
  document.addEventListener('visibilitychange',resume)
  start()
- return {send,paint,stop(){
+ return {send,paint,resume,stop(){
   document.removeEventListener('visibilitychange',resume)
   stopped=true;clearTimeout(retry);life?.abort()
   if(key)fetch(url,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
@@ -1654,7 +1654,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   for(const entry of entries){
    const p=pages.get(+entry.target.dataset.inkPage)
    if(p?.layer!==entry.target)continue
-   if(entry.isIntersecting){p.visible=true;refresh(p);remote?.paint()}
+   if(entry.isIntersecting){p.visible=true;refresh(p);remote?.resume();remote?.paint()}
    else if(writer?.p!==p)release(p)
   }
  })
