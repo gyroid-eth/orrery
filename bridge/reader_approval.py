@@ -78,7 +78,6 @@ HERMES_APPROVAL_TEXT = {
     'en': ('Dangerous Command', ('Allow once', 'Allow for this session', 'Add to permanent allowlist', 'Deny')),
     'ja': ('危険なコマンド', ('今回のみ許可', 'このセッション中は許可', '永続的な許可リストに追加', '拒否')),
 }
-HERMES_PYTHON = re.compile(r'python(?:\d+(?:\.\d+)*)?')
 AGY_MCP_PROMPT = 'Allow calling this tool?'
 AGY_MCP_CONTROLS = '↑/↓ Navigate · tab Amend'
 AGY_MCP_OPTION = re.compile(r'^(> |  )([1-9])\. (.+)$')
@@ -365,7 +364,7 @@ class ApprovalNotSent(RuntimeError):
 def parse_hermes_approval(text, harness, command):
     """Return the complete classic box with the native once and deny row IDs."""
     if (harness != 'hermes' or not isinstance(text, str) or len(text.encode('utf-8')) > MAX_BYTES
-            or not (command_matches(command, harness) or HERMES_PYTHON.fullmatch(command or ''))):
+            or not command_matches(command, harness)):
         return None
     rows = [row for row in _rows(text) if row.strip()]
     locale = hermes_approval_locale(rows)

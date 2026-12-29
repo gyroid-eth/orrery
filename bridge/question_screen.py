@@ -86,11 +86,14 @@ CHECKBOX = re.compile(r'^ ?[☐☑■□] \S')
 CANCEL_HINT = re.compile(
     r'(?i)(?:esc|escape)\s*(?:to|で|:)?\s*(?:cancel|close|skip|取消|キャンセル|閉じる|スキップ)')
 VERSION_COMMAND = re.compile(r'^\d+\.\d+\.\d+$')
+PYTHON_COMMAND = re.compile(r'[Pp]ython(?:[0-9]+(?:\.[0-9]+)*)?')
 
 
 def command_matches(command, harness):
-    """A pane command belongs to the harness, or is Claude's version binary."""
+    """Match a harness executable or a known launcher reported by tmux."""
     return (command == harness or command == 'node'
+            or (harness in ('hermes', 'agy') and isinstance(command, str)
+                and PYTHON_COMMAND.fullmatch(command) is not None)
             or (harness == 'claude' and isinstance(command, str)
                 and VERSION_COMMAND.fullmatch(command) is not None))
 
