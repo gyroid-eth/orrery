@@ -1981,6 +1981,12 @@ with open(sys.argv[1], 'w', buffering=1) as out:
 
 
 @pytest.mark.parametrize('styled,column,empty', [
+    ('\x1b[39m❯\xa0\x1b[38;5;240mrun tests\x1b[39m', 2, True),
+    ('\x1b[39m❯\xa0\x1b[38;5;240mrun tests\x1b[39m', 3, False),
+    ('\x1b[39m❯\xa0\x1b[38;5;240m/rename\x1b[39m', 2, False),
+    ('\x1b[39m❯\xa0run \x1b[38;5;240mtests\x1b[39m', 2, False),
+    ('\x1b[39m❯\xa0\x1b[38;5;240mrun\x1b[39m tests', 2, False),
+    ('\x1b[39m❯\xa0\x1b[38;5;63m/rename\x1b[39m \x1b[7m \x1b[0m\x1b[38;5;240m[name]\x1b[39m', 2, False),
     # Claude suggests a next prompt after a turn: dim text at the caret.
     ('\x1b[39m❯\xa0\x1b[2mrun the focused tests again\x1b[0m', 2, True),
     # A typed draft is never dim, wherever the caret is.

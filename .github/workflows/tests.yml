@@ -243,7 +243,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: gyroid-eth/orrery-telemetry
-          ref: af4226f4242501c1884bc32eae6c51a861917e85
+          ref: 0def81cffcf41c82eb69664e8cb1682d7d284cb1
           sparse-checkout: bin/lib/pane_submission_core.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
