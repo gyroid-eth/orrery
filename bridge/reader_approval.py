@@ -905,15 +905,20 @@ class ApprovalCoordinator:
             if question['multiple'] and question['mode'] == 'choice':
                 wanted = {option['id'] for option in question['choices']
                           if option['id'] in choice and (question['harness'] == 'hermes' or not option.get('other'))}
-                current = await wait_for(lambda view: view['mode'] == 'choice' and view['multiple'] and
-                                         (view['harness'] != 'claude' or view['selected'] == len(view['choices']) + 1) and
-                                         {option['id'] for option in view['choices'] if option['checked']} == wanted)
+                def ticked(view):
+                    return (view['mode'] == 'choice' and view['multiple'] and
+                            (view['harness'] != 'claude' or view['selected'] == len(view['choices']) + 1) and
+                            {option['id'] for option in view['choices'] if option['checked']} == wanted)
+                current = await wait_for(ticked)
                 commit = ['Enter']
                 if question['harness'] == 'agy':
                     # Enter submits on a choice, but opens the editor on the write-in row.
+                    # Like Claude's, the cursor is verified there before committing.
                     other = next(option['id'] for option in question['choices'] if option.get('other'))
                     target = min(current['selected'], other - 1) if raw is None else other
-                    commit = self._move(current['selected'], target) + ['Enter']
+                    if target != current['selected']:
+                        await write(self._move(current['selected'], target))
+                        await wait_for(lambda view: ticked(view) and view['selected'] == target)
                 elif raw is not None and question['harness'] == 'dsh':
                     commit = ['Tab']
                 await write(commit)

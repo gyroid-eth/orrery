@@ -43,15 +43,16 @@ process.on('SIGWINCH',draw);process.on('SIGUSR2',draw);
 process.stdin.on('data',data=>{
   let text=data.toString();
   while(text&&!done){
-    const q=questions[at],s=states[at],paste=/^\x1b\[200~([^]*?)\x1b\[201~/.exec(text),arrow=/^\x1b(?:\[|O)([ABCD])/.exec(text);
+    const q=questions[at],s=states[at],ticked=()=>[...s.on].sort().map(i=>q.options[i]);
+    const paste=/^\x1b\[200~([^]*?)\x1b\[201~/.exec(text),arrow=/^\x1b(?:\[|O)([ABCD])/.exec(text);
     const key=paste||arrow?'':text[0];text=text.slice((paste||arrow||[text[0]])[0].length);
-    if(s.writing){if(paste)s.text+=paste[1];else if(key==='\r'){s.writing=false;answer(s.text);}}
+    if(s.writing){if(paste)s.text+=paste[1];else if(key==='\r'){s.writing=false;answer(q.multiple?[...ticked(),s.text]:s.text);}}
     else if(arrow)({A:()=>s.row=Math.max(0,s.row-1),B:()=>s.row=Math.min(q.options.length,s.row+1),
       C:()=>at=Math.min(questions.length-1,at+1),D:()=>at=Math.max(0,at-1)})[arrow[1]]();
     else if(key===' '&&q.multiple&&s.row<q.options.length)s.on.has(s.row)?s.on.delete(s.row):s.on.add(s.row);
     else if(key==='\r'){
       if(s.row===q.options.length)s.writing=true;
-      else answer(q.multiple?[...s.on].sort().map(i=>q.options[i]):q.options[s.row]);
+      else answer(q.multiple?ticked():q.options[s.row]);
     }
   }
   draw();
@@ -100,16 +101,50 @@ def test_the_answer_editor_of_the_last_question_gets_a_card():
     assert (card['mode'], card['draft']) == ('other', 'Both of them')
 
 
-@pytest.mark.parametrize('row,keys', [(2, ['Enter']), (3, ['Up', 'Enter'])])
-def test_choices_are_submitted_from_the_write_in_row_too(tmp_path, row, keys):
+@pytest.mark.parametrize('place,hint,row', [
+    ('1/3', '↑/↓ Navigate · ← Back · → Next · enter Select · esc Skip', 1),
+    ('2/3', '↑/↓ Navigate · → Next · enter Select · esc Skip', 1),
+    ('2/3', '↑/↓ Navigate · → Next · en', 1),
+    ('3/3', '↑/↓ Navigate · ← Back · enter Select · esc Skip', 1),
+    ('1/1', '↑/↓ Navigate · enter Submit All · esc Skip', 1),
+    ('1/1', '↑/↓ Navigate · enter Write-in · esc Skip', 1),
+    ('1/1', '↑/↓ Navigate · enter Select · esc Skip', 3),
+    ('1/1', '↑/↓ Navigate · enter Select · esc Skip · x Erase', 1),
+    ('3/3', 'enter Submit · esc Back', 3),
+    ('2/3', 'enter Submit All · esc Back', 3),
+])
+def test_a_hint_of_another_question_row_or_key_gets_no_card(place, hint, row):
+    editor = '\n\n  Your answer:\n  Both of them' if 'Back' in hint.rsplit('esc', 1)[-1] else ''
+    assert parse_agy_question(screen(place, hint, row=row, rest=editor)) is None
+
+
+def boxes(row, title='Which report?'):
+    hint = 'enter Write-in' if row == 3 else 'enter Submit'
+    return screen('1/2', f'↑/↓ Navigate · → Next · space Toggle · {hint} · esc Skip',
+                  boxes=True, row=row).replace('Which report?', title)
+
+
+@pytest.mark.parametrize('row,after,outcome,keys', [
+    (2, boxes(2), 'sent', [['Enter']]),
+    (3, boxes(2), 'sent', [['Up'], ['Enter']]),
+    # The cursor stayed on the write-in row, or another question came.
+    (3, boxes(3), 'unknown', [['Up']]),
+    (3, boxes(2, 'Which folder?'), 'unknown', [['Up']]),
+])
+def test_choices_are_submitted_only_after_the_cursor_is_verified(tmp_path, row, after, outcome, keys):
     async def run():
-        hint = 'enter Write-in' if row == 3 else 'enter Submit'
-        approvals, state = coordinator(tmp_path, screen(
-            '1/2', f'↑/↓ Navigate · → Next · space Toggle · {hint} · esc Skip', boxes=True, row=row))
+        approvals, state = coordinator(tmp_path, boxes(row))
+        send = approvals.bridge.approval_keys_locked
+
+        async def press(pane, batch, **options):
+            await send(pane, batch, **options)
+            state['screen'] = after
+
+        approvals.bridge.approval_keys_locked = press
         owner = object()
         card = await approvals.inspect('%3', owner)
         result = await approvals.answer('%3', owner, card['token'], [2], 'operation-1')
-        assert result['state'] == 'sent' and state['keys'] == [keys]
+        assert (result['state'], state['keys']) == (outcome, keys)
 
     asyncio.run(run())
 
@@ -123,6 +158,7 @@ def dialog(monkeypatch):
     start = approval_fixture.FakePane.__init__
     questions = [dict(title='Would you like a short report?', options=['Short', 'Complete']),
                  dict(title='Which parts?', options=['Tables', 'Figures', 'Notes'], multiple=True),
+                 dict(title='Who reads it?', options=['Team', 'Public'], multiple=True),
                  dict(title='Where should it go?', options=['Mail', 'Folder'])]
     monkeypatch.setattr(approval_fixture, 'TUI', DIALOG)
     monkeypatch.setattr(approval_fixture.FakePane, 'harness', harness)
@@ -130,7 +166,7 @@ def dialog(monkeypatch):
                         lambda self, directory, text: start(self, directory, json.dumps(questions)))
 
 
-def test_three_questions_are_answered_on_the_card(dialog, approval_browser):  # noqa: F811
+def test_four_questions_are_answered_on_the_card(dialog, approval_browser):  # noqa: F811
     js, wait, client, pane, _ = approval_browser
     title = "document.querySelector('.reader-approval-title').textContent"
 
@@ -141,15 +177,22 @@ def test_three_questions_are_answered_on_the_card(dialog, approval_browser):  # 
     def press(choice):
         js(f"document.querySelector('.reader-approval-choices [data-choice=\"{choice}\"]').click()")
 
+    def write(text):
+        js('promptInput.focus()')
+        client.call('Input.insertText', text=text)
+        enter(client)
+
     ready('Would you like a short report?')
     press(2)
     ready('Which parts?')
     press(1)
     press(3)
     js("[...document.querySelectorAll('.reader-approval-choices button')].find(b=>b.textContent==='Submit choices').click()")
+    ready('Who reads it?')
+    press(1)
+    write('The archive')
     ready('Where should it go?')
-    js('promptInput.focus()')
-    client.call('Input.insertText', text='The shared shelf')
-    enter(client)
+    write('The shared shelf')
     wait("document.querySelector('.reader-approval').hidden&&promptInput.value===''")
-    assert json.loads(pane.result.read_text()) == ['Complete', ['Tables', 'Notes'], 'The shared shelf']
+    assert json.loads(pane.result.read_text()) == [
+        'Complete', ['Tables', 'Notes'], ['Team', 'The archive'], 'The shared shelf']
