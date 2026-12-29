@@ -201,7 +201,15 @@ def test_closed_boundary_merges_and_internal_jump_reveals_the_tool(cockpit, them
 def test_retention_removes_events_without_orphaning_groups(cockpit, theme, direction):
     js, wait, client = prepare(cockpit, theme, rows=tools(count=200))
     assert js('foldGroups().length') == 1
+    # Count list reads, independent of the browser's speed. The second page
+    # evicts 200 rows and must not scan the whole list once per eviction.
+    js("""(()=>{
+      const list=reader.querySelector('.conversation-events');
+      const children=list.children;
+      Object.defineProperty(list,'children',{get(){window.listReads++;return children;}});
+    })()""")
     for n in range(2):
+        js('window.listReads=0')
         page = dict(mode='cursor', events=tools('page'+str(n), 150), before='older'+str(n), after='newer'+str(n), has_older=False)
         if direction == 'older':
             js('foldOlder='+json.dumps(page)+';reader.querySelector(".conversation-older").hidden=false;reader.querySelector(".conversation-older").click()')
@@ -209,6 +217,10 @@ def test_retention_removes_events_without_orphaning_groups(cockpit, theme, direc
             js('readerScroll.scrollTop=1e9;foldPage='+json.dumps(page)+';conversationView.refresh()')
         wait("reader.querySelector('[data-event-id=page"+str(n)+"0]')!==null")
     assert js("reader.querySelectorAll('.conversation-event').length") == 800
+    assert js('listReads') < 100
+    edges = js("""(()=>{const rows=reader.querySelectorAll('.conversation-event');
+      return [rows[0].dataset.eventId,rows[rows.length-1].dataset.eventId];})()""")
+    assert edges == (['t100', 'page1149r'] if direction == 'newer' else ['page10', 't99r'])
     assert js('foldGroups().length') == 1
     assert js("foldGroups()[0].querySelector('.conversation-tool-count').textContent") == '400 tool calls'
     assert js("[...reader.querySelectorAll('.conversation-event')].every(e=>e.hidden)")
