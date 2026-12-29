@@ -4,15 +4,15 @@
   position:relative;flex:none;
   width:100%;height:200px;margin:4px 0 0;
 }
-.mini-graph:has(.miniorrery[hidden]),
-.mini-graph:has(.miniorrery[hidden])+.mail-graph-divider{display:none}
+.mini-graph:has(.miniorrery[data-off-graph]),
+.mini-graph:has(.miniorrery[data-off-graph])+.mail-graph-divider{display:none}
 .mini-graph.orrery-mode{width:100%;margin:4px 0 0}
 .mail-head .mini-lineage-mail{
   --oc-size:var(--oc-btn-l);--oc-radius:50%;flex:none;
   background:var(--elev);color:var(--ink-dim);border:1px solid var(--hair);
 }
 .mail-head .mini-lineage-mail[aria-pressed=true]{color:var(--amber);border-color:currentColor}
-#mailRail:not(:has(#orrery[data-lineage]:not([hidden]))) .mini-lineage-mail{display:none}
+#mailRail:not(:has(#orrery[data-lineage]:not([data-off-orrery]))) .mini-lineage-mail{display:none}
 .mail-head:has(.goo-wrap.is-open,.goo-anchor.toasting) .mini-lineage-mail{visibility:hidden}
 .mini-graph.auto-height:not(.is-expanded){transition:height 150ms ease-out}
 /* Zoomed graphs use scroll offsets for drag, wheel and keyboard panning. */

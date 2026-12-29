@@ -101,7 +101,7 @@
 }
 .oc-tray--s{border-radius:calc(var(--oc-r-s) + 3px)}
 .oc-tray--l{border-radius:calc(var(--oc-r-l) + 3px)}
-.oc-tray:not(:has(> .oc-btn:not([hidden]))){display:none}
+.oc-tray:not(:has(> .oc-btn:not([data-off-button]))){display:none}
 .oc-tray > .oc-btn{position:relative;z-index:1}
 /* The old A scope carried an attribute on :root; the :root prefix here
    keeps that specificity, so component overrides (the light theme's

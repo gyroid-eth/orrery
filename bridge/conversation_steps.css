@@ -41,7 +41,7 @@
 .conversation-step-image:not([hidden]){position:absolute;inset:0;padding:0;border:0;border-radius:4px;background:transparent;cursor:pointer}
 .conversation-step-image:hover{background:rgb(var(--theme-ink-rgb) / .04)}
 .conversation-step-image:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
-.conversation-steps-inner:has(.conversation-step-diff:not([hidden])){max-width:540px}
+.conversation-steps-inner:has(.conversation-step-diff:not([data-off-diff])){max-width:540px}
 .conversation-step-copy>:is(.conversation-step-top,.conversation-step-target){max-width:282px}
 .conversation-step-diff-toggle{display:inline-flex;align-items:baseline;gap:5px;min-width:0;flex-wrap:wrap;
   margin:-2px 0 -2px -4px;padding:2px 4px;border:0;border-radius:4px;background:transparent;color:var(--ink);
