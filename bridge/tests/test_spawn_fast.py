@@ -86,9 +86,9 @@ window.fetch=async(url,options={})=>{
 };
 peerLatestSnapshot={configured:true,machines:[{id:'here',isLocal:true,name:'Here'},
   {id:'other',slug:'other',name:'Other',connection:{state:'connected'}}]};
-const box=document.querySelector('#spawnModelSheet input[type=checkbox][aria-describedby]');
-const visible=()=>Boolean(box&&box.getClientRects().length);
-const hint=()=>document.getElementById(box?.getAttribute('aria-describedby'))?.textContent||'';
+const box=document.querySelector('#railSpeed');
+const visible=()=>Boolean(box&&box.getClientRects().length&&getComputedStyle(box).visibility!=='hidden');
+const hint=()=>box?.title||'';
 const value=()=>spawnPayloadFromForm().speed??'omitted';
 const pick=family=>providerTabs.querySelector('[data-family="'+family+'"]').click();
 const click=()=>box?.click();
@@ -115,7 +115,7 @@ def test_only_a_change_overrides_the_default(tour_browser, initial, changed):
       await show();
       const before=spawnPayloadFromForm(),checked=box?.checked,notice=hint();
       const follows=(a,b)=>Boolean(a&&b&&(a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING));
-      const layout=visible()&&follows(modelChoices,box)&&follows(box,effortRow);
+      const layout=visible()&&follows(spawnModelButton,box)&&follows(box,spawnSubmit);
       click();const selected=spawnPayloadFromForm();
       click();const restored=spawnPayloadFromForm();
       click();await submit();
@@ -133,6 +133,33 @@ def test_only_a_change_overrides_the_default(tour_browser, initial, changed):
     assert result["posts"] == [{**result["selected"], "async": True}]
     assert result["names"] == ["Curie"] and result["dir"] == "/workspace"
     assert '"speed"' not in result["draft"]
+
+
+def test_rail_resets_and_legacy_peer_cannot_receive_access(tour_browser):
+    result = run_picker(tour_browser, """
+      await show();
+      dismissSpawnSheet();
+      railAccess.click();
+      const full=spawnPayloadFromForm();
+      saveSpawnDraft();
+      const draft=readSpawnDraft();
+      chooseSpawnMachine('other');await settle();
+      const legacy=[railAccess.disabled,railAccess.title,railAccess.getAttribute('aria-pressed')];
+      spawnRemoteCatalog.full_access=true;
+      renderRemoteSpawnTools();railAccess.click();
+      await submit();
+      const after=railAccess.getAttribute('aria-pressed');
+      chooseSpawnMachine('');await loadSpawnCatalog();await settle();
+      const local=spawnPayloadFromForm();
+      railAccess.click();document.querySelector('#railReset').click();
+      return {full,draft,legacy,remote,after,local,reset:railAccess.getAttribute('aria-pressed')};
+    """)
+    assert result['full']['access_mode'] == 'full' and result['full']['standalone']
+    assert not result['full'].get('parent') and 'access_mode' not in result['draft']
+    assert result['legacy'] == [True, 'This machine does not support Full access.', 'false']
+    assert result['remote'][0]['access_mode'] == 'full'
+    assert result['after'] == result['reset'] == 'false'
+    assert 'access_mode' not in result['local']
 
 
 def test_unknown_default_and_unavailable_model_are_distinct(tour_browser):
@@ -189,10 +216,10 @@ def test_choice_follows_neither_model_nor_harness_nor_draft(tour_browser):
       click();modelChoices.querySelector('[value="fixture-one"]').click();
       const again=value();
       click();spawnHarnesses.querySelector('[data-harness="hermes"]').click();
-      const harness=[value(),visible()];
+      const harness=[value(),visible()&&!box.disabled];
       spawnHarnesses.querySelector('[data-harness="codex-cli"]').click();
       const restored=value();
-      click();pick('claude');const other=[value(),visible()];pick('codex');
+      click();pick('claude');const other=[value(),visible()&&!box.disabled];pick('codex');
       click();saveSpawnDraft();closeSpawnModal();await show();
       return {first,second,again,harness,restored,other,reopen:[value(),box?.checked],reads};
     """)

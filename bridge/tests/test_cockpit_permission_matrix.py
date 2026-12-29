@@ -374,17 +374,20 @@ def test_approval_selector_review_and_launch_payload(tour_browser):
         !agentDetail.querySelector('[data-native-approval]')&&remote.querySelector('.roster-model').title.includes('danger-full-access');
       spawnCatalog={api:83,providers:[{id:'deepseek',models:[]}],dsh_approval_default:'danger-full-access'};
       selProvider='deepseek';selHarness='dsh';renderSpawnTools();
-      const first=spawnApprovalMode.value;
-      spawnApprovalMode.value='auto-review';
+      const first=spawnForm.elements.policy.value;
+      railAccess.click();
+      const full=spawnPayloadFromForm();
+      if(full.access_mode!=='full'||full.dsh_approval_mode||!full.standalone)throw Error('Invalid full launch');
+      railAccess.click();
+      spawnForm.elements.policy.value='auto-review';
       const choice=spawnPayloadFromForm().dsh_approval_mode;
       selHarness='hermes';renderSpawnTools();
       spawnMachineSlug='remote';
       spawnRemoteCatalog={models:[{harnesses:[{key:'dsh',id:'dsh'}]}]};
       spawnRemoteModel=0;renderRemoteSpawnTools();
-      const hint=document.getElementById('remoteApprovalHint');
-      const warning=hint.hidden?'':hint.textContent;
+      const warning=railAccess.title;
       spawnRemoteCatalog.dsh_approval_default='workspace-write';renderRemoteSpawnTools();
-      return {warning,known:hint.textContent,review,before,writes,first,choice,title,peerReadOnly,hidden:spawnApproval.hidden};
+      return {warning,known:railAccess.title,review,before,writes,first,choice,title,peerReadOnly,hidden:dshPolicy.hidden};
     })()""")
     assert "Current Workspace" in result["review"]
     assert result["before"] == 0
@@ -395,7 +398,7 @@ def test_approval_selector_review_and_launch_payload(tour_browser):
         ("Fixture", "approval_mode", "danger-full-access", True),
         ("Fixture", "approval_mode", "workspace-write", None),
     ]
-    assert result["first"] == "danger-full-access" and result["choice"] == "auto-review"
+    assert result["first"] == "workspace-write" and result["choice"] == "auto-review"
     assert result["hidden"]
 
 

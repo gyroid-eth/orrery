@@ -801,8 +801,8 @@
     background:rgb(var(--theme-accent-rgb) / .06);
   }
   .native-approval{flex:1 0 100%;min-width:0;font:12px var(--mono);color:var(--ink)}
-  #spawnApproval:not([hidden]){display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:5px 18px 14px}
-  #spawnApproval small{margin:0;flex:1 1 240px;font-size:11px}
+
+
   .native-approval select,.native-approval button{font:inherit;padding:4px 7px;color:inherit;background:var(--rail-selection);border:1px solid var(--hair);border-radius:6px}
   .native-approval option{color:CanvasText;background:Canvas}
   .native-approval [data-confirm-access],.native-approval .full-access{color:var(--amber)}
@@ -3225,7 +3225,7 @@
           <span class="spawn-name-copy" id="spawnNameCopy" hidden><span id="ncName" hidden></span><span id="ncRole" hidden></span></span>
         </button>
         <button class="oc-btn oc-btn--quiet oc-btn--m oc-btn--auto oc-btn--text spawn-chip" id="spawnModelButton" type="button" aria-expanded="false" aria-controls="spawnModelSheet" title="Model and effort" aria-label="Model and effort">
-          <span id="spawnModelMark"></span><span id="spawnModelLabel">Model</span><span class="spawn-pips" id="spawnPips" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span id="spawnModelMark"></span><span id="railHarness"></span><span id="spawnModelLabel">Model</span><span class="spawn-pips" id="spawnPips" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
         </button>
         <button class="oc-btn oc-btn--quiet oc-btn--m oc-btn--auto oc-btn--text spawn-chip" id="spawnDirButton" type="button" aria-expanded="false" aria-controls="spawnDirSheet" title="Folder" aria-label="Folder">
           <svg class="spawn-icon" aria-hidden="true"><use href="#spawn-icon-folder"/></svg><span id="spawnDirSelected">Folder</span>
@@ -3245,17 +3245,18 @@
             </label>
           </div>
         </div>
+        <div class="rail-modes">
+          <button type="button" id="railSpeed" aria-pressed="false" disabled>ϟ Fast</button>
+          <button type="button" id="railAccess" aria-pressed="false"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0M12 14v4"/></svg> Full access</button>
+          <button type="button" popovertarget="railOptions" aria-label="Launch options" title="Launch options">···</button>
+        </div>
+        <div id="railOptions" class="spawn-browser-menu" popover>
+          <button id="railReset" type="button">Reset settings</button>
+          <button id="railReview" type="button">Review launch</button>
+        </div>
         <button class="oc-btn oc-btn--primary oc-btn--l oc-btn--auto oc-btn--text spawn-submit" id="spawnSubmit" type="submit" title="Launch (⌘↵)" disabled>Launch<span id="spawnLaunchFill" aria-hidden="true"></span></button>
       </div>
-      <div id="spawnApproval" class="native-approval" hidden>
-        <label>Approval <select id="spawnApprovalMode">
-          <option value="workspace-write" title="workspace-write">Workspace</option>
-          <option value="auto-review" title="auto-review">Auto review</option>
-          <option value="danger-full-access" title="danger-full-access">Full access</option>
-        </select></label>
-        <small id="spawnApprovalHint"></small>
-      </div>
-      <div class="spawn-status" id="remoteApprovalHint" hidden></div>
+      <div id="railConsent" class="spawn-status" hidden>Check the terminal for first-run approval.</div>
       <div class="spawn-status" id="spawnVoiceWarning" role="alert" hidden></div>
       <div class="spawn-status" id="spawnStatus" role="alert" hidden></div>
       <button type="button" class="spawn-browser-settings" id="spawnBrowserSettings" hidden>Browser Settings ↗</button>
@@ -3295,10 +3296,12 @@
         <div id="spawnHelperField" hidden>
           <select class="spawn-helper" id="spawnHelper" aria-label="Helper model" title="Helper model"><option value="same">Same as main</option></select>
         </div>
-        <div id="spawnSpeedRow" hidden>
-          <label><input type="checkbox" id="spawnFast" aria-describedby="spawnSpeedHint">Fast</label>
-          <span id="spawnSpeedHint" role="status"></span>
-        </div>
+        <fieldset id="dshPolicy" hidden>
+          <legend>Approval</legend>
+          <label><input type="radio" name="policy" value="workspace-write" checked>Workspace</label>
+          <label title="Starts in Workspace. Run /permission auto to enable model review."><input type="radio" name="policy" value="auto-review">Auto review</label>
+          <label><input type="radio" name="policy" value="danger-full-access">Full access</label>
+        </fieldset>
         <div id="effortRow" hidden><div id="effortChoices"></div></div>
         <div id="spawnSwitchFoot" hidden><span></span><button type="button" class="oc-btn oc-btn--primary oc-btn--m oc-btn--auto oc-btn--text" id="spawnSwitchUse" disabled>Use</button></div>
       </div>
@@ -3475,7 +3478,7 @@ function buildSpawnPayload(values){
     ...(source.helper_model&&source.helper_model!=='same'?{helper_model:String(source.helper_model)}:{}),
     ...(source.base?{base:source.base}:{}),
     ...(source.tools?{tools:source.tools}:{}),
-    ...(source.dsh_approval_mode?{dsh_approval_mode:source.dsh_approval_mode}:{}),
+    ...(!parent&&source.access_mode==='full'?{access_mode:'full'}:source.dsh_approval_mode?{dsh_approval_mode:source.dsh_approval_mode}:{}),
     ...(Number.isInteger(source.url_index)?{url_index:source.url_index}:{}),
     ...(typeof source.url_key==='string'?{url_key:source.url_key}:{}),
     model:String(source.model||'').trim(),
@@ -9141,6 +9144,22 @@ function conversationPeerAvatar(name,existingOrModel=null,maybeExisting=null,may
   }
   return null;
 }
+function accessMark(){
+ const mark=document.createElement('span');
+ mark.className='access-mark';
+ mark.title='Full access · Kept on resume and Reboot';
+ mark.setAttribute('role','img');
+ mark.setAttribute('aria-label',mark.title);
+ mark.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0M12 14v4"/></svg>';
+ return mark;
+}
+function paintAccessAfter(node,agent){
+  if(!node)return;
+  const mark=node.nextElementSibling?.classList.contains('access-mark')?node.nextElementSibling:null;
+  if(agent?.running===true&&agent.access_mode==='full'){
+    if(!mark)node.after(accessMark());
+  }else mark?.remove();
+}
 function paintPaneHeading(heading,session,status,active=false){
   if(!heading)return;
   const remote=remoteTabs.get(session);
@@ -9159,6 +9178,7 @@ function paintPaneHeading(heading,session,status,active=false){
     setAttr(slot,'title',description);
     setAttr(slot,'role','img');
   }
+  paintAccessAfter(heading.querySelector('.name'),agent);
   const label=paneHeadingModel(agent);
   setHidden(model,!label.text);setText(model,label.text);
   const switchable=Boolean(switchableAgent(session));
@@ -11765,6 +11785,7 @@ function paintTile(el,a){
   setTitle(name,label);
   const displayName=action==='Exiting'?label:action?OrreryDemo.mask(a.name):a.name;
   paintActionText(name,displayName,Boolean(action));
+  paintAccessAfter(name,a);
   paintRosterProvider(el,a);
   const role=el.querySelector('.roster-role'),value=a.annot?.role||'';
   setHidden(role,!value);
@@ -15175,11 +15196,14 @@ const providerTabs=document.getElementById('providerTabs');
 const modelChoices=document.getElementById('modelChoices');
 const effortRow=document.getElementById('effortRow');
 const effortChoices=document.getElementById('effortChoices');
-const spawnSpeed=createSpawnSpeed(document.getElementById('spawnSpeedRow'),
-  document.getElementById('spawnFast'),document.getElementById('spawnSpeedHint'));
-document.getElementById('spawnFast').addEventListener('change',()=>{
+const railSpeed=document.getElementById('railSpeed');
+const spawnSpeed=createSpawnSpeed(railSpeed);
+railSpeed.onclick=()=>{
+  railSpeed.checked=!railSpeed.checked;
+  if(spawnRemoteMode())railSpeed.setAttribute('aria-pressed',String(railSpeed.checked));
+  else railSpeed.dispatchEvent(new Event('change'));
   spawnProblem='';updateSpawnAvailability();
-});
+};
 function spawnSpeedModel(){
   return !spawnSwitch&&!spawnRemoteMode()&&selProvider==='codex'&&SpawnPicker.harnessKey(selHarness)==='codex'
     ?selModel:null;
@@ -15319,8 +15343,8 @@ function chooseSpawnMachine(slug){
   spawnModelSearch.hidden=spawnModelSearchField.hidden=true;
   spawnRemoteBusyText='';spawnProblem='';
   spawnNameButton.hidden=Boolean(slug);
-  if(slug)spawnApproval.hidden=true;
-  document.getElementById('remoteApprovalHint').hidden=true;
+  if(slug)dshPolicy.hidden=true;
+  syncRail(true);
   spawnTools.hidden=Boolean(slug);
   paintSpawnMachines();
   if(!slug){
@@ -15471,11 +15495,12 @@ function applySpawnToolRoute(computerModes,modes,computerOn,relayed,browserDefau
 }
 function renderRemoteSpawnTools(){
   const model=remoteSpawnModel(),route=spawnChoiceRoute();
-  const remote=remoteSpawnRoute(),hint=document.getElementById('remoteApprovalHint');
-  hint.hidden=(remote?.key||remote?.id)!=='dsh';
-  if(!hint.hidden){
+  const remote=remoteSpawnRoute();
+  const dsh=(remote?.key||remote?.id)==='dsh';
+  let policyHint='';
+  if(dsh){
     const mode=remote.dsh_approval_default??spawnRemoteCatalog?.dsh_approval_default;
-    hint.textContent=(['workspace-write','auto-review','danger-full-access'].includes(mode)
+    policyHint=(['workspace-write','auto-review','danger-full-access'].includes(mode)
       ?'Remote default: '+APPROVAL_NAMES.get(mode)+'. ':'Remote launch may use Full access. ')+
       'For Workspace, launch on the target computer.';
   }
@@ -15486,6 +15511,8 @@ function renderRemoteSpawnTools(){
   spawnTools.hidden=spawnComputerUse.hidden&&spawnBrowserUse.hidden;
   spawnBrowserSettings.hidden=true;
   const key=route?JSON.stringify([spawnMachineSlug,model?.provider,model?.model,route.id]):null;
+  syncRail(key!==spawnToolsRoute);
+  if(policyHint)railAccess.title+=' · '+policyHint;
   if(key!==spawnToolsRoute){
     for(const menu of [spawnComputerMenu,spawnBrowserMenu])if(menu.matches(':popover-open'))menu.hidePopover();
     // The same first choice as this machine's form for that harness.
@@ -15606,9 +15633,13 @@ async function submitRemoteSpawn(){
   // That machine checks the name with its own launch's pattern and answers with a reason.
   const choices=spawnRemoteChoices(),name=choices&&spawnRemoteNaming()?composedName():'';
   const payload={catalog:catalog.catalog,receipt,model:spawnRemoteModel,harness:route.id,
+    ...(!railSpeed.disabled&&route.key==='codex'&&railSpeed.checked!==(model.fast_default==='fast')
+      ?{speed:railSpeed.checked?'fast':'standard'}:{}),
+    ...(railFull&&catalog.full_access===true?{access_mode:'full'}:{}),
     directory:spawnRemoteDir,task:spawnTask.value.trim(),effort:spawnRemoteEffort,
     role:choices?spawnRole.value.trim():'',...(name?{name}:{}),...remoteSpawnToolChoices()};
   const attempt={revision:spawnFormRevision,draft:spawnShownDraft,scientist:selScientist};
+  setRailAccess(false);
   spawnAttempt=attempt;spawnProblem='';spawnRemoteBusyText='Launching on '+(machine?.name||'that machine')+'…';
   updateSpawnAvailability();
   try{
@@ -16443,22 +16474,34 @@ spawnBrowserMenu.addEventListener('toggle',()=>{
   if(spawnBrowserMenu.matches(':popover-open'))requestAnimationFrame(placeSpawnBrowserMenu);
 });
 window.addEventListener('resize',()=>{if(spawnBrowserMenu.matches(':popover-open'))placeSpawnBrowserMenu();});
-const spawnApproval=document.getElementById('spawnApproval');
-const spawnApprovalMode=document.getElementById('spawnApprovalMode');
-function paintSpawnApproval(){
-  const mode=spawnApprovalMode.value,defaultMode=spawnCatalog?.dsh_approval_default;
-  spawnApprovalMode.title=mode;
-  const hint=document.getElementById('spawnApprovalHint');
-  hint.classList.toggle('full-access',mode==='danger-full-access');
-  hint.textContent='Default: '+APPROVAL_NAMES.get(defaultMode)+'. '+(mode==='danger-full-access'
-    ?'No dsh sandbox or approval prompts. Choose Workspace to restrict writes.'
-    :mode==='auto-review'?'Starts in Workspace. Run /permission auto to enable model review.'
-    :'Ask before granting access outside the workspace.');
+const dshPolicy=document.getElementById('dshPolicy');
+const railAccess=document.getElementById('railAccess');
+let railFull=false;
+function setRailAccess(on){
+  railFull=on&&!railAccess.disabled;
+  railAccess.setAttribute('aria-pressed',String(railFull));
+  document.getElementById('railConsent').hidden=!railFull;
+  if(railFull)spawnForm.elements.policy.value='danger-full-access';
+  else if(spawnForm.elements.policy.value==='danger-full-access')spawnForm.elements.policy.value='workspace-write';
 }
-spawnApprovalMode.addEventListener('change',paintSpawnApproval);
+railAccess.onclick=()=>setRailAccess(!railFull);
+dshPolicy.onchange=()=>setRailAccess(spawnForm.elements.policy.value==='danger-full-access');
+function syncRail(reset){
+  if(spawnRemoteMode()){
+    const tier=remoteSpawnModel()?.fast_default;
+    railSpeed.disabled=!spawnRemoteCatalog?.configurable||remoteSpawnRoute()?.key!=='codex'||tier==null;
+    if(reset||railSpeed.disabled){
+      railSpeed.checked=!railSpeed.disabled&&tier==='fast';
+      railSpeed.setAttribute('aria-pressed',String(railSpeed.checked));
+    }
+    railSpeed.title=railSpeed.disabled?'This machine or model does not offer Fast.':'Fast may use more of your usage limit.';
+  }
+  railAccess.disabled=spawnRemoteMode()&&spawnRemoteCatalog?.full_access!==true;
+  railAccess.title=railAccess.disabled?'This machine does not support Full access.':'Full access';
+  if(reset||railAccess.disabled)setRailAccess(false);
+}
 function renderSpawnTools(){
-  spawnApproval.hidden=true;
-  document.getElementById('remoteApprovalHint').hidden=true;
+  dshPolicy.hidden=true;
   if(spawnToolsRemote()){renderRemoteSpawnTools();return;}
   const harness=SpawnPicker.harnessKey(selHarness);
   const modes=spawnBrowserModes(),computerModes=spawnComputerModes();
@@ -16472,13 +16515,10 @@ function renderSpawnTools(){
   spawnBrowserUse.hidden=!standard&&!modes;
   const route=selProvider&&harness?JSON.stringify([selProvider,harness,managedScreen,relayed]):null;
   const changed=route!==spawnToolsRoute;
+  syncRail(changed);
   if(harness==='dsh'&&['workspace-write','auto-review','danger-full-access'].includes(spawnCatalog?.dsh_approval_default)){
-    spawnApproval.hidden=false;
-    if(changed||spawnApprovalMode.dataset.default!==spawnCatalog.dsh_approval_default){
-      spawnApprovalMode.value=spawnCatalog.dsh_approval_default;
-      spawnApprovalMode.dataset.default=spawnCatalog.dsh_approval_default;
-    }
-    paintSpawnApproval();
+    dshPolicy.hidden=Boolean(spawnSwitch);
+    if(changed)spawnForm.elements.policy.value=spawnCatalog.dsh_approval_default==='auto-review'?'auto-review':'workspace-write';
   }
   if(changed){
     if(spawnComputerMenu.matches(':popover-open'))spawnComputerMenu.hidePopover();
@@ -16605,6 +16645,9 @@ function renderSpawnModelChip(){
   const id=remote?model?.model:model?.id;
   const maker=familyId==='local'&&id?ROSTER_PROVIDER[rosterProviderKey({provider:'local',model:id})]:null;
   spawnModelMark.hidden=remote&&!family;
+  const key=remote?remoteSpawnRoute()?.key:SpawnPicker.harnessKey(selHarness);
+  const asset=new Map([['claude-code','anthropic.svg'],['codex','openai.svg'],['gemini','google.svg'],
+    ['antigravity','google.svg'],['dsh','dsh.svg'],['hermes','hermes.png']]).get(key);
   const mark=family?.asset?spawnBrand(family.asset):spawnIcon('local');
   spawnModelMark.replaceChildren(mark);
   if(maker)spawnModelMark.append(spawnBrand(maker.asset+'.svg'));
@@ -16614,6 +16657,9 @@ function renderSpawnModelChip(){
   const name=geminiFamily||(remote?model?.label:model?.display_name)||id||'Model';
   spawnModelLabel.textContent=compactSpawnModelLabel(name);
   const harness=remote?remoteSpawnRoute():provider&&model&&SpawnPicker.harnesses(provider,model).find(h=>h.id===selHarness);
+  const railHarness=document.getElementById('railHarness');
+  railHarness.textContent=harness?.label||'';
+  if(asset&&family?.asset!==asset)railHarness.prepend(spawnBrand(asset));
   const efforts=(remote?harness:effortsForModel(provider,selModel))?.efforts||[];
   const effort=remote?spawnRemoteEffort:effectiveSpawnEffort(provider,selModel);
   const description=[name,!geminiFamily&&id!==name?id:'',spawnModelMark.title,remote&&model?.provider_label,harness?.label,effort].filter(Boolean).join(' · ');
@@ -17273,6 +17319,8 @@ function restoreSpawnSelection(){
   }
 }
 function prepareSpawnForm(raw,task=''){
+  railAccess.parentElement.hidden=Boolean(spawnSwitch);
+  setRailAccess(false);
   spawnSpeed.select(null);
   let draft=null;
   try{draft=JSON.parse(raw);}catch(_){/* an old or corrupt draft cannot block the form */}
@@ -17325,6 +17373,21 @@ spawnDiscardDraft.addEventListener('click',()=>{
   sizeSpawnTask();spawnTask.focus({preventScroll:true});
 });
 
+document.getElementById('railReset').onclick=()=>{
+  document.getElementById('railOptions').hidePopover();
+  if(spawnFormIsBusy())return;
+  if(spawnMachineSlug)chooseSpawnMachine('');
+  prepareSpawnForm(null,spawnTask.value);
+  if(spawnCatalog){renderProviderTabs();renderAgentStrip();renderDirs();}
+  sizeSpawnTask();spawnTask.focus({preventScroll:true});
+};
+document.getElementById('railReview').onclick=()=>{
+  document.getElementById('railOptions').hidePopover();
+  if(spawnSubmit.disabled)return;
+  const summary=[spawnModelButton.title,spawnMachineButton.title,spawnDirButton.title,
+    railFull?'Full access':'',railSpeed.checked?'Fast':'',spawnTask.value].filter(Boolean);
+  if(window.confirm(summary.join('\\n')+'\\n\\nLaunch?'))spawnForm.requestSubmit();
+};
 function openSpawnModal({from=document.getElementById('newAgentBtn').getBoundingClientRect(),task='',restoreFocus=document.activeElement}={}){
   if(spawnOverlay.classList.contains('on'))return;
   closePalette(false);
@@ -17448,8 +17511,8 @@ function spawnPayloadFromForm(){
     harness:selHarness&&SpawnPicker.harnessKey(selHarness)!==legacyHarness?selHarness:null,
     helper_model:!spawnHelper.disabled?spawnHelper.value:null,
     ...spawnToolOptions(),
-    ...(!spawnApproval.hidden&&SpawnPicker.harnessKey(selHarness)==='dsh'&&!spawnToolsRemote()
-      ?{dsh_approval_mode:spawnApprovalMode.value}:{}),
+    ...(railFull?{access_mode:'full'}:!dshPolicy.hidden&&SpawnPicker.harnessKey(selHarness)==='dsh'&&!spawnToolsRemote()
+      ?{dsh_approval_mode:spawnForm.elements.policy.value}:{}),
     model:selModel,
     url_index:selectedSpawnModel()?.url_index,
     url_key:selectedSpawnModel()?.url_key,
@@ -17614,6 +17677,7 @@ async function submitSpawn(event){
   const attempt={revision:spawnFormRevision,draft:spawnShownDraft,scientist:selScientist};
   let result;
   dismissSpawnSheet();
+  setRailAccess(false);
   spawnAttempt=attempt;spawnProblem='';spawnLaunching=true;updateSpawnAvailability();
   try{
     const response=await fetch('/telemetry/spawn',{
