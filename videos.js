@@ -2,6 +2,8 @@
 // yt is the YouTube id, or {ja, en}. A version without an id stays off the public page. This is the only place with ids.
 // m names the short loop m/<m>.mp4, its still m/<m>.jpg and the round button m/<m>_dot.jpg.
 export const VIDEOS=[
+ {ja:'ペンで、AI\u00a0に伝える。',en:'Tell your AI with a pen.',dja:'2026 年 12 月、49 秒',den:'December 2026, 49 s, in Japanese',col:'#ff8fb3',
+  wide:{m:'pen',yt:'S4NUeOQ6kS4'},tall:{m:'pentall',yt:'5U8_Gr4Xwy0'}},
  {ja:'「ここを、こうして」が、AI\u00a0に伝わる。',en:'Show your AI what you mean.',dja:'2026 年 12 月、2 分 5 秒',den:'December 2026, 2 min 5 s, in Japanese',col:'#ffd27a',
   wide:{m:'point',yt:'93YbXswwqDU'},tall:{m:'pointtall',yt:'26UQLD57zQI'}},
  {ja:'どの\u00a0AI\u00a0に、電話する？',en:'Which AI will you call?',dja:'ローカルにも、フロンティアにも。2026 年 12 月、90 秒',den:'A local AI or a frontier AI. December 2026, 90 s, in Japanese',col:'#ff9a6b',
