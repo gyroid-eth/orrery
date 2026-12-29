@@ -20181,8 +20181,8 @@ function finishLiveSend(draft,localResults,remoteResults,localNames,entries,synt
       {preserveReplyContext:synthetic});
     keepAddressees(entries);
     saveDraft();
-  }else{
-    if(ownsDraft)clearSentDraft(draft,{recordHistory:!synthetic||localOutcomes.length>0});
+  }else if(ownsDraft){
+    clearSentDraft(draft,{recordHistory:!synthetic||localOutcomes.length>0});
     promptRecipients.set([]);
   }
   remoteResults.filter(result=>result.ok).forEach(result=>result.receipt?.publish(1,result.queueAction));
@@ -20219,6 +20219,7 @@ async function sendLivePrompt({draft,remoteDraft,remoteDrafts=null,entries,docum
   promptRecipients.close();closeSlashMenu();hideRefusalNotice();
   try{
     const referencePrefix=readerReply?.compose('')||'',referenceVersion=readerReply?.version??0;
+    const draftRevision=promptDraftRevision;
     const references=entries.map(()=>'./.orrery-input-files/0.txt').join('\n');
     const plannedFor=tab=>{
       const raw=[draftForTab(tab),references].filter(Boolean).join('\n\n');
@@ -20246,7 +20247,7 @@ async function sendLivePrompt({draft,remoteDraft,remoteDrafts=null,entries,docum
     })();
     const [localResults,remoteResults]=await Promise.all([localSend,remoteSend]);
     finishLiveSend(draft,localResults,remoteResults,records.map(record=>record.name),entries,Boolean(sendSynthetic),
-      (readerReply?.version??0)===referenceVersion);
+      promptInput.value===draft&&promptDraftRevision===draftRevision&&(readerReply?.version??0)===referenceVersion);
   }finally{
     promptBusy=false;promptSteerPending=false;promptInput.readOnly=false;clip.disabled=false;promptCard.refresh();
   }
@@ -20592,9 +20593,11 @@ function sendPrompt(opts={}){
         showToast('Select the original conversation for these comments.',true);return;
       }
     }
+    const sentComments=readerReply?.messages;
     return pins.submit((reader,text,files,valid,late)=>sendPins(reader,text,files,
       ()=>valid()&&readerReply?.version===replyVersion&&recipientVersion===promptRecipientRevision&&
-        promptInput.value===text&&composerPins(text)===pins,late));
+        promptInput.value===text&&composerPins(text)===pins,late),
+      ()=>readerReply?.clearSentMessages(sentComments));
   }
   if(switching){
     if(entries.length){showToast('Files cannot go with a model switch. Send them after it.',true);return;}
@@ -21855,7 +21858,7 @@ const conversationView=(()=>{
       window.pinDeck=OrreryConversationReply.pinDeck?.({host:promptInput.closest('.promptbar'),identity:pinIdentity,windowOwner:pinWindow,
         session:activeSession,getTarget:name=>remoteTabs.get(name)?.replyTarget||namedComposerTarget(name),onError:text=>showToast(text,true),
         input:promptInput,attachments:promptFiles,refreshPrompt:()=>promptCard.refresh(),persistPrompt:saveDraft,
-        draftRevision:()=>promptDraftRevision,accepted:draft=>clearSentDraft(draft,{recordHistory:Boolean(draft.trim())})});
+        draftRevision:()=>promptDraftRevision,accepted:draft=>clearSentDraft(draft,{recordHistory:Boolean(draft.trim()),clearReference:false})});
       window.pinDeck?.refresh();
       readerActivity=OrreryReaderActivity.mount({getPanes:()=>panes.values(),
         getProgram:pane=>currentAgents.find(agent=>agent.name===pane.session)?.program,

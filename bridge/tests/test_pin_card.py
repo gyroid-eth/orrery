@@ -198,6 +198,8 @@ def staged(cockpit):
       pinDeck.refresh();conversationView.close();conversationView.open();
       window.note=(comment='Review')=>pinDeck.add({agent:activeSession(),kind:'document',path:'a.md',text:'Passage',
         documentToken:'a.md',comment,isCurrent:()=>true},null,{append:true});
+      window.quote=(comment,text='The plan')=>readerReply.add({agent:activeSession(),eventId:'one',role:'assistant',ts:'',kind:'text',
+        text,comment,isCurrent:()=>true},()=>{});
       window.summary=text=>{const f=promptInput;
         f.value=text;f.dispatchEvent(new Event('input'))};
       window.readDraft=async()=>new Promise(resolve=>{
@@ -290,7 +292,7 @@ def test_pin_acceptance_after_switch_clears_only_sent_text(staged, addressed, ed
           window.delivery=[target.session,request.data];
           return new Promise(resolve=>window.accept=()=>resolve({status:'accepted'}));
         };
-        note('One note');summary('Sent text')""")
+        note('One note');summary('Sent text');quote('Add a date')""")
     if addressed:
         js("promptRecipients.set(['SecondFixture'])")
     js.press()
@@ -301,7 +303,8 @@ def test_pin_acceptance_after_switch_clears_only_sent_text(staged, addressed, ed
     js("accept()")
     wait("!promptBusy&&!promptRecipients.names.length")
     assert js("delivery[0]") == ('SecondFixture' if addressed else 'ReviewFixture')
-    assert js("delivery[1].includes('Sent text')")
+    assert js("delivery[1].includes('Sent text')&&delivery[1].includes('Add a date')")
+    assert not js("readerReply.hasReference")
     js("setActive('%901');conversationView.open()")
     wait("pinDeck.enabled()&&!pinDeck.reader.hasReference")
     assert js("promptInput.value") == ('New draft' if edited else '')
@@ -915,6 +918,67 @@ def test_message_comments_with_overall(reader,mixed):
     assert 'assistant · 2026-11-01T04:00:00Z · Recorded message: one' in sent[0]
     wait("!!document.querySelector('.conversation-submission .sent-notes')")
     js("conversationView.followLatest?.();new Promise(r=>setTimeout(r,800))")
+
+
+def press_without_receipt(js,wait,late):
+    js("""const original=requestComposerInput;
+          requestComposerInput=async(target,request,onLate)=>{
+            requestComposerInput=original;
+            window.sent=request.data;
+            return new Promise(resolve=>{
+              window.accept=()=>resolve({status:'accepted'});
+              window.defer=()=>{window.accept=()=>onLate({status:'accepted'});resolve({status:'unknown'});};
+            });
+          }""")
+    js.press()
+    wait('Boolean(window.accept)')
+    if late:
+        js('defer()')
+        wait("Boolean(document.querySelector('.pin-restore:not([hidden])'))")
+
+
+@pytest.mark.parametrize('late',[False,True],ids=['receipt','late-receipt'])
+@pytest.mark.parametrize('added',['text','comment'])
+def test_pin_receipt_keeps_only_new_work(staged,late,added):
+    js,wait,_=staged
+    js("note('Shorter');summary('Review both')")
+    if added=='text':
+        js("quote('Add a date')")
+    press_without_receipt(js,wait,late)
+    if added=='text':
+        js("summary('Review both and add the results')")
+    else:
+        assert js("quote('Add a date')")
+    js('accept()')
+    wait('!promptBusy&&!pinDeck.pending')
+    assert js("sent.includes('Shorter')&&sent.includes('Review both')&&!sent.includes('results')")
+    assert js("sent.includes('Add a date')")==(added=='text')
+    assert js("promptInput.value")==('Review both and add the results' if added=='text' else '')
+    assert js("readerReply.messages.map(item=>item.comment)")==(['Add a date'] if added=='comment' else [])
+
+
+@pytest.mark.parametrize('edit',[False,True],ids=['added','edited'])
+@pytest.mark.parametrize('late',[False,True],ids=['receipt','late-receipt'])
+def test_pin_receipt_removes_only_unchanged_comments(staged,edit,late):
+    js,wait,_=staged
+    js("note('Shorter');summary('Review both');quote('Add a date')")
+    if edit:
+        assert js("quote('Check the price','The budget')")
+    press_without_receipt(js,wait,late)
+    if edit:
+        js("""const box=document.querySelector('[aria-label="Comment on quote 2"]');
+              box.value='Check the cost';box.dispatchEvent(new Event('input'))""")
+    else:
+        assert js("quote('Check the cost','The budget')")
+    js('accept()')
+    wait('!promptBusy&&!pinDeck.pending')
+    assert js('promptInput.value')==''
+    js('void sendPrompt()')
+    wait("packets.some(p=>p.type==='submit-prompt')")
+    first,second=js("[sent,packets.find(p=>p.type==='submit-prompt').data]")
+    assert 'Add a date' in first and ('Check the price' in first)==edit and 'Check the cost' not in first
+    assert 'Check the cost' in second and 'The budget' in second
+    assert not any(text in second for text in ('The plan','Add a date','Check the price','Shorter','Review both'))
 
 
 @pytest.mark.parametrize('mode',['folded','terminal'])

@@ -290,7 +290,7 @@
         if(id===identity())root.dispatchEvent(new Event('oc:pin-ready'));
       });
     }
-    async function submit(deliver){
+    async function submit(deliver,clearComments){
       if(pending||restoring||!key||key!==identity())return;
       const id=key,turn=generation;
       const current=()=>turn===generation&&identity()===id;
@@ -321,6 +321,7 @@
             // The composer is shared. A different conversation may have its own new text or files.
             if(sameText()){input.value='';persistPrompt();}
             if(entries.length)attachments.drop(entries);
+            clearComments();
             if(key===id&&record.revision===sentRevision&&!restoring)reader.clear();
             else if(typeof id==='string')queue=queue.then(()=>storePins(id,sentRevision,legacy?{...legacy,revision:crypto.randomUUID(),notes:[]}:null)).catch(error=>onError(error.message));
             else if(id.draft?.revision===sentRevision)id.draft=null;
@@ -332,6 +333,7 @@
           reader.clear();
           if(sameText())accepted(draft);
           else if(entries.length)attachments.drop(entries);
+          clearComments();
         }
         else if(status==='refused'){pending=false;save();}
         else paint();
@@ -675,6 +677,16 @@
         repaint(){repaint();size();},
       });
     }
+    function clearSentMessages(sent){
+      if(!sent?.length||reference?.kind!=='text')return;
+      // Editing a comment replaces its quote object. Adding a quote keeps the others intact.
+      const quotes=reference.quotes.filter(note=>!sent.includes(note));
+      if(!quotes.length)return clear();
+      if(quotes.length===reference.quotes.length)return;
+      for(const note of reference.quotes)if(sent.includes(note))root.OrreryCommentTools?.releaseEntries(note.attachments);
+      reference={...reference,agent:quotes[0].agent,quotes};target=quotes.at(-1).target;
+      version++;repaint();size();showMarks();onChange();
+    }
     function clear(){
       const hadNotes=Boolean(reference?.quotes);
       if(reference?.quotes)for(const note of reference.quotes)root.OrreryCommentTools?.releaseEntries(note.attachments);
@@ -906,7 +918,7 @@
         target=getTarget(agent);reference={kind:'document',agent,quotes};
         bundleBytes=quotes.reduce((sum,n)=>sum+noteBytes(n),0);version++;card.hidden=false;
         repaint();size();showMarks();
-      },add,guard,compose,clear,capturePdfRegionPreflight,captureImageRegionPreflight,get version(){return version;},
+      },add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,get version(){return version;},
       get document(){return publicDocument();},
       get hasReference(){return Boolean(reference);},
       get hasStaleImageNotes(){return Boolean(reference?.quotes?.some(note=>note.imageRegionProof&&root.OrreryImageRegionNote?.isStale?.(note.imageRegionProof)));},
