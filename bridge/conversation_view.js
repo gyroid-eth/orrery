@@ -357,7 +357,7 @@ function placeCrops(box,tiles){
       '<div class="conversation-scroll" tabindex="0" aria-label="Conversation messages">'+
       '<button class="oc-btn oc-btn--quiet oc-btn--s oc-btn--auto oc-btn--text conversation-action conversation-older" type="button" aria-label="Load earlier" hidden>'+(root.OrreryIcons?.markup('chevron-up')||'')+'<span>Load earlier</span></button>'+
       '<div class="conversation-events"></div><div class="conversation-pending" role="status" aria-live="polite"></div>'+
-      '<div class="conversation-activity" hidden><span class="conversation-activity-mark" aria-hidden="true"></span><span class="conversation-activity-copy"><span class="conversation-activity-label" role="status" aria-live="polite"></span></span><span class="conversation-activity-time" aria-hidden="true"></span></div><div class="conversation-empty"></div></div>'+
+      '<div class="conversation-activity" hidden><span class="conversation-activity-mark" aria-hidden="true"></span><span class="conversation-activity-copy"><span class="conversation-activity-label" role="status" aria-live="polite"><span class="working-text"></span><span class="working-light" aria-hidden="true"><span class="working-band"><span></span></span></span></span></span><span class="conversation-activity-time" aria-hidden="true"></span></div><div class="conversation-empty"></div></div>'+
       '<div class="conversation-bottom" hidden><button class="oc-btn oc-btn--standard oc-btn--m conversation-latest" type="button" title="Latest" aria-label="Latest">'+(root.OrreryIcons?.markup('latest')||latestIcon)+'</button></div></div>'+
       '<aside class="conversation-preview" aria-label="Selected file preview" hidden></aside></div><div class="file-notes"></div>';
     screen.appendChild(panel);
@@ -550,7 +550,15 @@ function placeCrops(box,tiles){
       // interpret as permission to focus xterm and send the next reading key.
       if(opened&&presented&&container?.contains(document.activeElement))scroll.focus({preventScroll:true});
     }
-    const activityEl=el('.conversation-activity'),activityLabel=el('.conversation-activity-label'),activityTime=el('.conversation-activity-time');
+    const activityEl=el('.conversation-activity'),activityLabel=el('.conversation-activity-label .working-text'),activityTime=el('.conversation-activity-time');
+    const activityLight=el('.conversation-activity-label .working-band>span');
+    // The word often moves between a step heading and the row below. Every light runs on the page's
+    // clock, so it goes on from where it was instead of starting over at the W.
+    panel.addEventListener('animationstart',event=>{
+      if(event.animationName==='conversation-working-light'||event.animationName==='conversation-working-word'){
+        for(const light of event.target.getAnimations())if(light.playState==='running')light.startTime=0;
+      }
+    });
     const workingByline=document.createElement('div'),workingSpeaker=document.createElement('span');
     workingByline.className='conversation-byline conversation-working-byline';workingByline.hidden=true;
     workingSpeaker.className='conversation-working-speaker';workingByline.append(workingSpeaker);activityEl.prepend(workingByline);
@@ -674,7 +682,10 @@ function placeCrops(box,tiles){
         return;
       }
       activityEl.hidden=hidden;activityEl.dataset.state=state;
-      if(activityLabel.textContent!==label)activityLabel.textContent=label;
+      if(activityLabel.textContent!==label){
+        activityLabel.textContent=label;
+        activityLight.dataset.text=label;
+      }
       activityTime.textContent=elapsed?'· '+elapsed:'';
       if(activityEl.title!==nextTitle)activityEl.title=nextTitle;
       if(maintainPosition&&opened&&presented){

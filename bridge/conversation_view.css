@@ -566,10 +566,41 @@ html[data-pdf-edit-chat-left]{
 .conversation-activity-copy{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .conversation-activity[data-state="work"] .conversation-activity-copy{margin-inline-start:0}
 .conversation-activity[data-state="work"] .conversation-activity-label{color:var(--ink-dim)}
+/* At 1x the moving copy rounds to different pixels from the text and thickens its edges.
+   Keep the original single layer there, and in print. */
+.working-light{display:none}
 @keyframes conversation-working-shimmer{to{background-position:-200% 0}}
 .conversation-activity:not([hidden])[data-state="work"] .conversation-activity-label,.conversation-steps-heading.is-working{background:linear-gradient(90deg,var(--ink-dim) 20%,var(--ink) 50%,var(--ink-dim) 80%) 0 0/200% 100%;background-clip:text;color:transparent;animation:conversation-working-shimmer 1.4s linear infinite}
 .conversation-activity.activity-paused[data-state="work"] .conversation-activity-label{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){.conversation-activity:not([hidden])[data-state="work"] .conversation-activity-label,.conversation-steps-heading.is-working{animation:none;background:none;color:var(--ink-dim)}}
+@media screen and (min-resolution:2dppx) and (prefers-reduced-motion:no-preference){
+/* A band of light crosses the word every 1.4s. Moving a background repaints the text and makes
+   WebKit recalculate the page's layers on every frame, so a bright copy of the word shows through
+   a mask shaped like the band. The mask moves across on the GPU and the copy moves back by the same
+   amount, staying on the word. The dim word stays in place below; the copy carries the panel's
+   colour, so it covers the dim word instead of thickening it. Whole-pixel widths keep the moving
+   copy sharp; the plain width keeps it visible where round() cannot mix units (Safari before 17.2).
+   WebKit starts the two movements a little apart. When a frame falls between their restarts, the
+   copy is outside its window for that frame, so a round ends while the band is off the word. */
+.conversation-activity:not([hidden])[data-state="work"] .conversation-activity-label,.conversation-steps-heading.is-working{position:relative;animation:none;background:none;color:var(--ink-dim)}
+.conversation-activity:not([hidden])[data-state="work"] .conversation-activity-label{display:block}
+/* The light and the label must cut a long model name at the same letter, even at odd widths. */
+.conversation-activity:has(.load-orbit) .working-band{width:400%}
+/* Pre-promoting the two layers can round the copy a pixel away from the label in Chromium. */
+.conversation-activity:has(.load-orbit) .working-light span{will-change:auto}
+.working-light{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.working-band{position:absolute;inset:0 auto 0 0;width:400%;width:round(up,400%,8px);
+  --working-mask:linear-gradient(90deg,rgb(0 0 0/.1667),transparent 5%,transparent 45%,#000 75%,rgb(0 0 0/.1667));
+  -webkit-mask:var(--working-mask) 0 0/50% 100%;mask:var(--working-mask) 0 0/50% 100%;
+  will-change:transform;animation:conversation-working-light 1.4s linear infinite}
+.working-band>span{position:absolute;inset:0 auto 0 50%;width:25%;overflow:hidden;text-overflow:ellipsis;background:var(--panel);color:var(--ink);
+  will-change:transform;animation:conversation-working-word 1.4s linear infinite}
+.working-band>span::before{content:attr(data-text)}
+@keyframes conversation-working-light{from{transform:translateX(-50%)}to{transform:translateX(0)}}
+@keyframes conversation-working-word{from{transform:translateX(0)}to{transform:translateX(-200%)}}
+.conversation-activity.activity-paused .working-light span{animation-play-state:paused}
+:is(.conversation-activity:not([hidden])[data-state="work"],.conversation-steps-heading.is-working) .working-light{display:block}
+}
 .conversation-broadcast{color:var(--ink-dim);font:calc(var(--conversation-text-size) * 11 / 13) var(--rail-sans);white-space:nowrap;text-align:right}
 .conversation-submission{max-width:min(84%,70ch);margin:0 0 24px auto}
 .conversation-sent-ack{color:var(--amber);font:calc(var(--conversation-text-size) * 11 / 13) var(--mono)}
