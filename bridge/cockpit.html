@@ -22040,6 +22040,7 @@ const conversationView=(()=>{
       await asset('link','href','reader_approval.css');
       await asset('script','src','reader_approval.js');
       readerApproval=OrreryReaderApproval.mount({
+        onStartupChange:name=>instance?.setStartup(name),
         screen:document.querySelector('.screen'),getPane:()=>panes.get(activeId),
         getPanes:()=>panes.values(),send:payload=>send(payload),openTerminal:()=>conversationView.close(),
         focusPrompt:()=>promptInput.focus(),

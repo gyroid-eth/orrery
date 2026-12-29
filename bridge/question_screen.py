@@ -1067,42 +1067,53 @@ def _startup_target(row):
 
 
 def _complete_startup_body(body, category, harness):
-    """Check the visible target and consequences, never supply missing words."""
-    detail = ' '.join(body[1:])
+    """Check screen structure without reconstructing or authorizing its prose."""
+    heading, *rows = body
+    if any('...' in row or re.match(r'[>❯›]\s', row) for row in body):
+        return False
+    # A help link can move, but never substitutes for a warning or a path.
+    rows = [row for row in rows if not re.fullmatch(
+        r'(?:(?:Learn more|Help|Security guide):?\s+)?https?://\S+', row, re.I)]
     if category == 'bypass_permissions':
-        return (body[0] == 'WARNING: Claude Code running in Bypass Permissions mode'
-                and detail.startswith('In Bypass Permissions mode, Claude Code will not ask for your approval '
-                                      'before running potentially dangerous commands.')
-                and 'This mode should only be used in a sandboxed container/VM that has restricted internet '
-                    'access and can easily be restored if damaged.' in detail
-                and detail.endswith('By proceeding, you accept all responsibility for actions taken '
-                                    'while running in Bypass Permissions mode.'))
-    if category == 'claude_in_chrome':
-        return (body[0] == 'Claude in Chrome extension detected'
-                and detail.startswith('Claude will use your Chrome browser by default'))
-    if len(body) < 3 or not _startup_target(body[1]):
-        return False
-    warning = ' '.join(body[2:])
-    if harness == 'claude':
-        if body[0] == 'Trust this folder?':
-            return warning == 'Files here can run code without asking. Learn more'
-        return (body[0] == 'Accessing workspace:'
-                and warning.startswith('Quick safety check: Is this a project you created or one you trust?')
-                and warning.removesuffix(' Security guide').endswith(
-                    "Claude Code'll be able to read, edit, and execute files here."))
-    if body[0] != 'Folder access':
-        return False
-    if warning.startswith('Note:'):
-        # Trust can apply to a different directory than the one opened.
-        root = next((i for i, row in enumerate(body[2:], 2) if row.endswith('repository root:')), None)
-        if (root is None or root + 1 >= len(body) or not _startup_target(body[root + 1])
-                or ' '.join(body[2:root + 1]).replace('’', "'") !=
-                "Note: You're in a subdirectory of a Git project. Trusting will apply to the repository root:"):
+        if heading != 'WARNING: Claude Code running in Bypass Permissions mode':
             return False
-        warning = ' '.join(body[root + 2:])
-    return warning == ('Trust this folder? Codex can read, edit, and run files here, subject to your '
-                       'permission settings. Folder settings can run code automatically, even without '
-                       'a model request. Continue only if you trust these files. Your trust decision will be saved.')
+    elif category == 'claude_in_chrome':
+        if heading != 'Claude in Chrome extension detected':
+            return False
+    else:
+        headings = ('Trust this folder?', 'Accessing workspace:' if harness == 'claude' else 'Folder access')
+        if heading not in headings or not rows or not _startup_target(rows.pop(0)):
+            return False
+        # A standalone path fragment immediately after either target could
+        # be a continuation of the path, not part of the explanation.
+        if not rows or re.fullmatch(r'\S+', rows[0]):
+            return False
+        if harness == 'codex':
+            text = ' '.join(rows)
+            if re.search(r'^Note:|\b(?:subdirectory|repository root)\b', text, re.I):
+                roots = [i for i, row in enumerate(rows) if re.search(r'repository root:$', row, re.I)]
+                if len(roots) != 1 or roots[0]+1 >= len(rows) or not _startup_target(rows[roots[0]+1]):
+                    return False
+                rows = rows[roots[0]+2:]
+                if not rows or re.fullmatch(r'\S+', rows[0]):
+                    return False
+    # Links, headings, paths and a question alone do not explain consent.
+    detail = ' '.join(row for row in rows if not _startup_target(row))
+    prose = re.sub(r'https?://\S+|\b(?:Learn more|Security guide)\b', '', detail).strip()
+    # A missing wrapped row can splice two determiners together, even
+    # though the heading, final sentence and choices are already present.
+    if re.search(r'\b(?:your|the|an?)\n(?:your|the|an?)\b', '\n'.join(rows), re.I):
+        return False
+    if len(re.findall(r'\b[a-zA-Z]+\b', prose)) < 4 or not re.search(r'[.!]$', prose):
+        return False
+    if category == 'bypass_permissions':
+        # Preserve the incomplete-frame guard for the known three-part
+        # warning when one of its paragraphs vanishes (including soft wraps).
+        parts = re.split(r'(?<=[.!])\s+', prose)
+        if len(parts) == 2 and all(re.match(r'(?:In Bypass Permissions mode,|This mode should|By proceeding,)', part)
+                                   for part in parts):
+            return False
+    return True
 
 
 def startup_question(text, harness):
@@ -1146,7 +1157,7 @@ def startup_question(text, harness):
         body.pop(0)
     if not body or not _complete_startup_body(body, category, harness):
         return None
-    prompt = body[0] + ('\n' + ' '.join(body[1:]) if len(body) > 1 else '')
+    prompt = '\n'.join(body)
     if len(prompt) > 1000 or any(c in prompt for c in ('\ufffd', '\x00', '\x1b', '…', '❯', '›')):
         return None
     return dict(kind='question', harness=harness, mode='choice', body=prompt, startup=category,

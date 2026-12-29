@@ -4,7 +4,7 @@
   // These cues come from the terminal. The bridge checks the actual question.
   const LOCALIZED_QUESTION_HINTS=[' が入力を求めています','📋 提问 · 第 '];
   const CLOSED_DISMISS_MS=1800;
-  function mount({screen,getPane,getPanes,send,openTerminal,focusPrompt,onWaitingChange,closeDelayMs=CLOSED_DISMISS_MS}){
+  function mount({screen,getPane,getPanes,send,openTerminal,focusPrompt,onWaitingChange,onStartupChange,closeDelayMs=CLOSED_DISMISS_MS}){
     const rows=new Map(),waits=new Map(),waitCounts=new Map();
     let sequence=0,painted=null,waitingChangeQueued=false;
     // A session can have several panes. An approval takes priority over a question.
@@ -125,6 +125,7 @@
       const p=active(),row=p&&rows.get(p);
       const hadFocus=bar.contains(document.activeElement);
       bar.hidden=!row||row.state==='none'||!visible(p);
+      onStartupChange?.(!bar.hidden&&row.data?.startup&&['ready','sending'].includes(row.state)?p.session:null);
       if(bar.hidden){
         painted=null;
         if(hadFocus&&visible(p)){

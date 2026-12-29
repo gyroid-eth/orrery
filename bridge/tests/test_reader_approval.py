@@ -346,7 +346,57 @@ a model request. Continue only if you trust these files. Your trust decision wil
 enter continue · esc quit"""
 
 
+MAC_BYPASS = """WARNING: Claude Code running in Bypass Permissions mode
+In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.
+This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged.
+By proceeding, you accept all responsibility for actions taken while running
+in Bypass Permissions mode.
+
+https://code.claude.com/docs/en/security
+
+❯ No, exit
+  Yes, I accept
+
+enter to confirm · esc to cancel"""
+
+CHROME_STARTUP = """Claude in Chrome extension detected
+Browser access allows the assistant to use signed-in tabs.
+❯ No, keep browser tools off
+  Yes, use my browser
+Enter to confirm · Esc to keep browser tools off"""
+
+
+@pytest.mark.parametrize('harness,screen,changed', [
+    ('claude', MAC_BYPASS, 'https://code.claude.com/docs/en/security'),
+    ('claude', BYPASS.replace('In Bypass Permissions mode,', 'Help: https://example.org/guide\nIn Bypass Permissions mode,'), 'Help: https://example.org/guide'),
+    ('codex', CODEX_TRUST.replace('Folder access', 'Trust this folder?'), '/fixture/workspace'),
+    ('claude', MAC_BYPASS.replace('will not ask', 'will no longer ask'), 'will no longer ask'),
+    ('claude', TRUST.replace("Claude Code'll be able to", 'This allows Claude to'), 'This allows Claude to'),
+    ('codex', CODEX_TRUST.replace('decision will be saved', 'choice persists across visits'), 'choice persists across visits'),
+    ('claude', CHROME_STARTUP, 'Browser access allows the assistant to use signed-in tabs.'),
+])
+def test_startup_displays_current_prose(harness, screen, changed):
+    view = parse_screen(screen, harness)
+    assert view['_submit'] and changed in view['body']
+    assert view['body'].splitlines() == [s.strip() for s in screen.splitlines() if s.strip()][:-3]
+
+
+@pytest.mark.parametrize('harness,screen', [
+    ('claude', MAC_BYPASS.splitlines()[0]+'\nhttps://example.org/help\n'+BYPASS.split('\n',4)[4]),
+    ('claude', TRUST.replace('/fixture/workspace','/fixture/...')),
+    ('claude', TRUST.replace('❯', ' ')),
+    ('claude', TRUST.replace('   Yes', ' ❯ Yes')),
+    ('claude', MAC_BYPASS.replace('esc to cancel', 'esc')),
+    ('codex', CODEX_TRUST.replace('/fixture/workspace\n','')),
+    ('codex', CODEX_TRUST.replace('workspace','work\nspace')),
+    ('codex', CODEX_TRUST.replace('Trust this folder?', 'Trust applies to the repository root:\nTrust this folder?')),
+])
+def test_incomplete_startup_structure(harness, screen):
+    assert parse_screen(screen, harness) is None
+
+
 @pytest.mark.parametrize('harness,screen,category', [
+    ('claude', MAC_BYPASS, 'bypass_permissions'),
     ('claude', BYPASS, 'bypass_permissions'),
     ('claude', TRUST, 'folder_trust'),
     ('codex', CODEX_TRUST, 'folder_trust'),
@@ -406,6 +456,24 @@ def test_incomplete_consent_cannot_reuse_a_ready_token(tmp_path, harness, screen
         result = await coordinator.answer('%1', owner, ready['token'], 2, 'stale')
         assert result['state'] in ('changed', 'refused') and not bridge.writes
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('frame,answerable', [
+    ('0.158-trust-frame', True), ('0.167-trust-frame', True),
+    ('0.172-trust-frame', True), ('0.174-trust-frame', True),
+    ('0.174-trust-frame-wrapped', False), ('0.177-trust-frame', False),
+])
+def test_recorded_codex_startup_targets(frame, answerable):
+    import os
+    root = os.environ.get('ORRERY_TEST_TELEMETRY_ROOT')
+    if not root:
+        pytest.skip('Set ORRERY_TEST_TELEMETRY_ROOT for the recorded Codex screens')
+    text = (Path(root) / 'tests' / 'fixtures' / f'codex-{frame}.txt').read_text()
+    parsed = parse_screen(text, 'codex')
+    if answerable:
+        assert parsed and parsed['_submit'] and parsed['startup'] == 'folder_trust'
+    else:
+        assert parsed is None
 
 
 def test_codex_repository_trust_requires_the_second_target():
