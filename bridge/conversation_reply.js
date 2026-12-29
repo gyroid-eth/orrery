@@ -61,6 +61,8 @@
         ['agent','id','role','quote','note'].every(key=>normalize(item[key])===normalize(recorded.quotes[index][key])));
     return normalize(sent.reply)===normalize(record.reply);
   }
+  // Reader keeps 64 Ki characters per record and twice that for a text attachment.
+  const INLINE_CHARS=65536,ATTACHED_CHARS=131072,MAX_QUOTES=256;
   const BUNDLE_DRAFT_BYTES=2*1024*1024,encoder=new TextEncoder();
   const textBytes=value=>typeof value==='string'?encoder.encode(value).length:0;
   const estimatedRef=entry=>entry?.ref||entry?.path||
@@ -698,13 +700,14 @@
       if(previous.some(item=>item.eventId===value.eventId&&item.agent===value.agent&&item.text===value.text)){
         onError('This passage is already quoted.');return false;
       }
-      if(previous.length>=8){onError('Quote up to eight passages.');return false;}
+      if(previous.length>=MAX_QUOTES){onError('Quote up to '+MAX_QUOTES+' passages.');return false;}
       const quotes=[...previous,{...value,target:selected}];
-      if(quotes.reduce((n,item)=>n+item.text.length,0)>8192){
-        onError('The quotes together exceed 8,192 characters. Existing quotes were kept.');return false;
+      const next={kind:'text',agent:quotes[0].agent,quotes};
+      if(compose(input.value,new Map(),next).length>ATTACHED_CHARS){
+        onError('The quotes and reply exceed 131,072 characters. Existing quotes were kept.');return false;
       }
       beforeFocus?.();
-      reference={kind:'text',agent:quotes[0].agent,quotes};target=selected;bundleBytes=null;version++;card.hidden=false;
+      reference=next;target=selected;bundleBytes=null;version++;card.hidden=false;
       host.classList.add('has-conversation-reference');repaint();size();showMarks();card.scrollTop=card.scrollHeight;
       input.focus({preventScroll:true});
       if(!previous.length)input.setSelectionRange(input.value.length,input.value.length);
@@ -721,7 +724,7 @@
       }
       if(previous.some(note=>!check(note,target,selected)))return false;
       const bundle=canStageNoteBundle(selected)===true;
-      const limit=bundle?256:4;
+      const limit=bundle?MAX_QUOTES:4;
       if(previous.length>=limit){
         onError(bundle?'Select up to 256 document notes.':'Select up to four document notes.');return false;
       }
@@ -826,12 +829,12 @@
         return value?.quotes?value.quotes.every(note=>check(note,pinned,selected)):check(value,pinned,selected);
       };
     }
-    function compose(text,resolved=null){
-      if(!reference||reference.kind==='document')return text;
-      const hasExtra=reference.quotes&&(reference.quotes.length>1||reference.quotes[0].comment?.trim()||reference.quotes[0].attachments?.length);
+    function compose(text,resolved=null,source=reference){
+      if(!source||source.kind==='document')return text;
+      const hasExtra=source.quotes&&(source.quotes.length>1||source.quotes[0].comment?.trim()||source.quotes[0].attachments?.length);
       if(hasExtra){
         const formatList=root.OrreryDocumentQuote?.attachmentListField;
-        const parts=reference.quotes.map((item,index)=>{
+        const parts=source.quotes.map((item,index)=>{
           const files=item.attachments?.map(entry=>resolved?.get(entry)||entry.path||entry.name);
           const list=files?.length&&formatList?formatList(files.map((ref,i)=>({name:item.attachments[i].name,ref}))):'';
           const block=[
@@ -842,7 +845,7 @@
         });
         return parts.join('\n\n')+(resolved&&!text.trim()?'':'\n\n'+MESSAGE_LINE+'\n'+text);
       }
-      return quoted(reference.quotes?.[0]||reference)+'\n\n'+text;
+      return quoted(source.quotes?.[0]||source)+'\n\n'+text;
     }
     function quoted(reference){
       const title='Reference: '+(reference.sourceName||reference.agent)+' · '+reference.role+(reference.ts?' · '+reference.ts:'');
@@ -863,6 +866,16 @@
       const all=[];
       for(const note of reference?.quotes||[])for(const entry of note.attachments||[])if(!all.includes(entry))all.push(entry);
       return all;
+    }
+    function fitsInlineWithFiles(text,files,formatRefs){
+      const refs=files.map(file=>{
+        // Images are saved as jpg or png. A large file may keep its original path.
+        const image=file.kind==='image'||file.path&&/^(?:jpe?g|png|webp)$/.test(file.extension);
+        const stored=estimatedRef(image?{kind:'image',extension:'png'}:{extension:file.extension});
+        return file.path?file.path.padEnd(stored.length,'0'):stored;
+      });
+      const resolved=new Map(files.map((file,i)=>[file,refs[i]]));
+      return compose(text,resolved).length+2+formatRefs(refs).length<=INLINE_CHARS;
     }
     function bindDocumentAttachments(resolved){
       if(reference?.kind!=='document'||!reference.quotes?.length)return publicDocument();
@@ -912,7 +925,7 @@
       get hasStaleImageNotes(){return Boolean(reference?.quotes?.some(note=>note.imageRegionProof&&root.OrreryImageRegionNote?.isStale?.(note.imageRegionProof)));},
       get hasNoteAttachments(){return noteAttachmentEntries().length>0;},
       get noteAttachmentEntries(){return noteAttachmentEntries();},
-      checkNoteAttachments,
+      checkNoteAttachments,fitsInlineWithFiles,
       bindDocumentAttachments,
       // The numbers of the quotes whose place in their file is not certain since it was saved again.
       get lostQuotes(){return (reference?.quotes||[]).flatMap((note,index)=>note.mark?.lost?[index+1]:[]);},
@@ -922,5 +935,5 @@
         input.removeEventListener?.('input',updateNoteDelivery);observer.disconnect();clear();card.remove();
       }});
   }
-  root.OrreryConversationReply=Object.freeze({mount,pinDeck,parse,matches,sections});
+  root.OrreryConversationReply=Object.freeze({mount,pinDeck,parse,matches,sections,INLINE_CHARS,ATTACHED_CHARS});
 })(window);
