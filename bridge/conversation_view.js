@@ -2074,20 +2074,24 @@ function placeCrops(box,tiles){
       else if(changed&&!busy){if(!events.size)load();else plan();}
     }
     function trim(fromStart){
-      let removed=false;
-      while(events.size>MAX_EVENTS||retainedBytes>MAX_BYTES){
-        const ids=[...events.keys()],id=fromStart?ids[0]:ids[ids.length-1];
+      const overLimit=()=>events.size>MAX_EVENTS||retainedBytes>MAX_BYTES;
+      if(!overLimit())return false;
+      // A whole page can fall out at once. Index its rows once, before removing any.
+      const ids=[...events.keys()],rows=new Map(rawRows().map(row=>[row.dataset.eventId,row]));
+      if(!fromStart)ids.reverse();
+      for(const id of ids){
         retainedBytes-=byteSize(events.get(id));events.delete(id);
-        const child=rawRows().find(row=>row.dataset.eventId===id);
-        if(child){keepReaderFocus(child);child.remove();}removed=true;
+        const child=rows.get(id);
+        if(child){keepReaderFocus(child);child.remove();}
+        if(!overLimit())break;
       }
-      if(removed&&!['fresh_tail','snapshot'].includes(mode)){
+      if(!['fresh_tail','snapshot'].includes(mode)){
         const kept=[...events.values()];
         before=kept[0]?.cursor_before||before;
         if(!fromStart){after=kept[kept.length-1]?.cursor_after||after;paused=true;}
         hasOlder=true;
       }
-      return removed;
+      return true;
     }
     function humanBubble(article){
       article.classList.add('conversation-human');article.setAttribute('aria-label','You');article.title='You';
