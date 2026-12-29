@@ -1386,6 +1386,8 @@ function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
      let n=0,size=0
      while(n<batch.length&&size<96000)size+=(batch[n++][3]?.length||0)+128
      const delta=batch.splice(0,n)
+     // Until the next snapshot, attempted strokes remain visible but are no longer new.
+     for(const [uid,page] of delta)if(page){fresh.delete(uid);known.add(uid)}
      const {full}=await request('push',{delta},own.signal)
      if(own.signal.aborted||!current())return
      if(full?.length){
@@ -1398,8 +1400,7 @@ function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
       root.showToast?.('Shared ink full. New strokes kept here.',true)
       dirty=true
      }else for(const [uid,page] of delta){
-      fresh.delete(uid)
-      if(page){known.add(uid);sent.add(uid)}else sent.delete(uid)
+      if(page)sent.add(uid);else sent.delete(uid)
      }
     }
    }

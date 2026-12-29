@@ -66,6 +66,31 @@ def test_ink_rejoins_when_hidden_wait_ends(cockpit):
     assert js("joins")==2
 
 
+def test_lost_push_and_empty_rejoin_keep_stroke_local(cockpit):
+    js, wait, client, *_ = cockpit
+    js("""(()=>{
+      const fetch0=window.fetch
+      window.joins=window.pushes=0
+      window.fetch=async(url,opts)=>{
+        if(url!='/telemetry/conversation/ink')return fetch0(url,opts)
+        const {action}=JSON.parse(opts.body)
+        if(action==='join')joins++
+        if(action==='push'){pushes++;throw Error('lost response')}
+        if(action==='wait')return new Promise((_,fail)=>opts.signal.addEventListener('abort',()=>fail(Error())))
+        return Response.json({ok:true,others:[],own:[],draft:[]})
+      }
+    })()""")
+    _setup_image_reader(cockpit, _img_payload(640, 360))
+    wait("joins===1")
+    js.press('.conversation-preview-add-image-note')
+    take(js,wait)
+    r=js("document.querySelector('.conversation-ink-layer').getBoundingClientRect().toJSON()")
+    _drag(client,r['x']+40,r['y']+50,r['x']+120,r['y']+50)
+    wait("joins>=2")
+    assert js("""pushes===1&&OrreryImageRegionNote.inkFor(pinDeck.reader.notes[0].imageRegionProof)
+        .ink.items.every(a=>a.localOnly&&!a.uid)""")
+
+
 def test_ink_rejoins_after_conversation_switch(cockpit):
     js, wait, *_ = cockpit
     hold_ink_wait(js)

@@ -4367,8 +4367,16 @@ async def claim_ink(request, store, ids, device, name, discard):
         return False
     token = secrets.token_hex(24)
     result = fingerprint = None
+    writing = False
+    def release():
+        for _,d,keys in take:
+            d.busy.difference_update(keys)
+    def expire():
+        store.ink_tickets.pop(token,None)
+        if not writing and result in ('unknown','drafted'):
+            release()
     async def deliver(write,args,options):
-        nonlocal result, fingerprint
+        nonlocal result, fingerprint, writing
         identity = hashlib.sha256(json.dumps(args).encode()).digest()
         if result:
             return result if identity == fingerprint else 'refused'
@@ -4379,19 +4387,22 @@ async def claim_ink(request, store, ids, device, name, discard):
             return 'refused'
         for _,d,keys in take:
             d.busy.update(keys)
-        result, fingerprint = 'unknown', identity
+        result, fingerprint, writing = 'unknown', identity, True
         try:
             status = await write(*args,**options)
             if status == 'accepted':
                 consume()
             result = status if status in ('accepted','unknown','drafted') else None
             return status
+        except TargetRefused:
+            result = None
+            raise
         finally:
-            if result not in ('unknown','drafted'):
-                for _,d,keys in take:
-                    d.busy.difference_update(keys)
+            writing = False
+            if result not in ('unknown','drafted') or token not in store.ink_tickets:
+                release()
     store.ink_tickets[token] = (name,deliver)
-    asyncio.get_running_loop().call_later(60,store.ink_tickets.pop,token,None)
+    asyncio.get_running_loop().call_later(60,expire)
     return token
 
 

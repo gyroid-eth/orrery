@@ -93,8 +93,8 @@ def test_same_path_respects_composer(tmp_path, monkeypatch, other, phone, shared
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize('scenario', ['close','late','concurrent','lost','discard'])
-def test_shared_draft_transfer(tmp_path, scenario):
+@pytest.mark.parametrize('scenario', ['close','late','concurrent','lost','discard','exception','unknown','inflight'])
+def test_shared_draft_transfer(tmp_path, scenario, monkeypatch):
     import base64
     doc = tmp_path/'sample.png'
     Image.new('RGB', (20, 20)).save(doc)
@@ -142,6 +142,32 @@ def test_shared_draft_transfer(tmp_path, scenario):
                     return 'accepted'
                 results = await asyncio.gather(*(store.ink_writer(k,None,deliver)() for k in (first,second,await claim(a))))
                 assert sorted(results)==['accepted','refused','refused'] and len(writes)==1
+            elif scenario=='exception':
+                async def refuse():raise backend.TargetRefused('TMUX_SOCKET_CHANGED')
+                with pytest.raises(backend.TargetRefused):
+                    await store.ink_writer(await claim(b),None,refuse)()
+                assert await claim(a)
+                assert (await post(a,'discard',ids=[uid]))['taken']
+            elif scenario in ('unknown','inflight'):
+                loop=asyncio.get_running_loop()
+                later=loop.call_later
+                expiry=[]
+                def capture(delay,fn,*args,**kw):
+                    if delay==60:expiry.append(lambda:fn(*args))
+                    return later(delay,fn,*args,**kw)
+                monkeypatch.setattr(loop,'call_later',capture)
+                async def uncertain():
+                    if scenario=='inflight':
+                        expiry[0]()
+                        assert not await claim(a)
+                    return 'unknown'
+                ticket=await claim(b)
+                assert await store.ink_writer(ticket,None,uncertain)()=='unknown'
+                if scenario=='unknown':
+                    assert not await claim(a)
+                    expiry[0]()
+                assert ticket not in store.ink_tickets
+                assert (await post(a,'discard',ids=[uid]))['taken']
             elif scenario=='discard':
                 await post(b,'discard',ids=[uid])
                 assert (await post(b,'join',target=target))['draft']==[stroke]
