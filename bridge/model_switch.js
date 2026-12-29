@@ -79,12 +79,13 @@
       catch(error){Object.assign(state,{stage:'failed',error:error.message});}
       if(switches.get(key)===state)changed();
     }
+    const switchValue=(state,text,seen)=>({...state.choice,seen,...(text?{message:text}:{})});
     async function start(key,text){
       const state=switches.get(key);
       Object.assign(state,{stage:'switching',since:Date.now(),queued:''});
       const receipt=text?track(key,text):null;
       // The machine compares seen with what is true now, and closes nothing when they differ.
-      const go=seen=>post(key,{...state.choice,seen,...(text?{message:text}:{})},state.label);
+      const go=seen=>post(key,switchValue(state,text,seen),state.label);
       state.sending=text;changed();
       try{
         const {changes=[]}=await go(state.seen).catch(error=>{if(error.seen)return go(error.seen);throw error;}); // Only the count grew.
@@ -123,8 +124,9 @@
       holds:key=>switches.get(key)?.stage==='switching'||switches.get(key)?.stage==='next'&&!asking(agentOf(key)),
       switching:key=>switches.get(key)?.stage==='switching'||Boolean(phases[key]),
       busy:key=>switches.get(key)?.stage==='switching'||Boolean(switches.get(key)?.queued),
-      send(key,text){
+      send(key,text,canSend){
         const state=pending(key);if(!state)return false;
+        if(canSend&&!canSend(switchValue(state,text,state.seen)))return false;
         if(text)remember(text);
         if(working(agentOf(key))){state.queued=text;changed();}else void start(key,text);
         return true;

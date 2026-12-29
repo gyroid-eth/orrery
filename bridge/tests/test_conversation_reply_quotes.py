@@ -1,10 +1,12 @@
 """Quoting several messages in one reply: staging, the sent text, matching and the Reader."""
+import base64
 import json
 from pathlib import Path
 import subprocess
 
 import pytest
 
+from page_reload import reload_page
 from selecting import add_quote
 from test_conversation_inline_images import message, prepare
 from test_conversation_review_regressions import cockpit
@@ -203,21 +205,217 @@ def test_removing_quotes_returns_to_the_single_quote_text(reader):
     assert not js('readerReply.hasReference')
 
 
+def fill_quotes(js, count, width=0):
+    assert js("""(()=>{
+      for(let i=readerReply.messages.length;i<%d;i++){
+        if(!readerReply.add({agent:'ReviewFixture',eventId:i===%d?'two':'one',role:'assistant',ts:'',
+          kind:'text',text:('Passage '+i).padEnd(%d,'文'),isCurrent:()=>true}))return false;
+      }
+      return true;
+    })()""" % (count, count-1, width))
+
+
 def test_limits_and_duplicates_keep_the_existing_quotes(reader):
     js, wait, quote = reader
     add = ("readerReply.add({agent:'ReviewFixture',eventId:'one',role:'assistant',ts:'',kind:%s,"
            "text:%s,isCurrent:()=>true},()=>{})")
     quote('one', FIRST)
     assert not js(add % ("'text'", json.dumps(FIRST)))
-    assert not js(add % ("'text'", "'x'.repeat(8192)"))
-    # Nothing is cut silently: the person is told and the first quote is whole.
-    assert 'exceed 8,192 characters' in js('toastEl.textContent')
+    assert not js(add % ("'text'", "'x'.repeat(8193)"))
+    assert '8,192 characters' in js('toastEl.textContent')
     assert js(NOTES + ".map(n=>n.querySelector('blockquote').textContent)") == [FIRST]
-    for index in range(7):
-        assert js(add % ("'text'", json.dumps(f'Passage {index}')))
+    assert js(add % ("'text'", "'x'.repeat(8192)"))
+    fill_quotes(js, 9)
+    assert js(NOTES + '.length') == 9
+    fill_quotes(js, 256)
     assert not js(add % ("'text'", "'One too many'"))
+    assert '256' in js('toastEl.textContent')
     assert not js(add % ("'file'", "'report.md'"))
+    assert js(NOTES + '.length') == 256
+    assert js("(()=>{const c=document.querySelector('.conversation-reply-reference:not([hidden])');"
+              "return c.scrollHeight>c.clientHeight&&c.scrollTop>0})()")
+    comment(js, 255, 'Check the last one.')
+    js("packets.length=0;promptInput.value='a'.repeat(65536-readerReply.compose('').length);sendPrompt()")
+    wait(SENDS + '.length===1&&!promptBusy')
+    assert js(SENDS + '[0].length') == 65536
+    assert js("OrreryConversationReply.sections("+SENDS+"[0]).quotes.at(-1).note") == 'Check the last one.'
+    wait("document.querySelectorAll('.conversation-submission .conversation-reference-link').length===256")
+    js("document.querySelectorAll('.conversation-submission .conversation-reference-link')[255].click()")
+    wait("document.querySelector('[data-event-id=two]').classList.contains('conversation-reference-target')")
+
+
+@pytest.mark.parametrize('count', [8, 100])
+def test_typing_keeps_the_quote_rows_and_draft(reader, cockpit, count):
+    js, wait, _ = reader
+    fill_quotes(js, count)
+    js("window.keptRows="+NOTES)
+    elapsed = js("""(()=>{
+      const start=performance.now();
+      for(let i=0;i<50;i++){
+        promptInput.value+='a';promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+        void promptInput.offsetHeight;
+      }
+      return performance.now()-start;
+    })()""")
+    print('quotes', count, '50 inputs ms', elapsed)
+    comment(js, count-1, 'Keep this.')
+    assert js(NOTES + '.every((row,i)=>row===keptRows[i])')
+    assert js('localStorage.getItem(PROMPT_DRAFT_KEY)') == 'a'*50
+    js("conversationView.close();conversationView.open()")
+    wait("document.querySelector('[data-event-id=two]')!==null")
+    assert js(NOTES + '.length') == count
+    assert js("readerReply.messages.at(-1).comment") == 'Keep this.'
+    # Only the shared text draft survives a page reload.
+    client = cockpit[2]
+    client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
+    reload_page(client, "typeof promptInput!=='undefined'&&promptInput")
+    assert js('promptInput.value') == 'a'*50
+
+
+def test_quotes_with_a_document_note_keep_the_original(reader):
+    js, wait, _ = reader
+    js("Object.assign(currentAgents[0],{running:true,act_state:'wait'});pinDeck.refresh()")
+    wait("pinDeck.enabled()")
+    assert js("""pinDeck.add({agent:activeSession(),kind:'document',path:'guide.md',text:'Section',
+        documentToken:'guide.md',comment:'Review',isCurrent:()=>true},null,{append:true})""")
+    fill_quotes(js, 9)
+    comment(js, 8, 'Compare.')
+    js("packets.length=0;promptInput.value='Together';sendPrompt()")
+    wait(SENDS + '.length===1&&!promptBusy')
+    wire, = js(SENDS)
+    assert wire.count('Recorded message: ') == 9
+    wait("document.querySelectorAll('.conversation-submission .sent-notes b').length===10")
+    js("document.querySelector('.conversation-submission .sent-notes summary').click()")
+    assert js("document.querySelector('.sent-notes details[open] div').textContent") == wire
+
+
+def test_large_quoted_reply_reads_back_from_the_recorded_attachment(reader, tmp_path):
+    from conversation_preview import ReferenceStore
+    from mobile_attachment_store import store
+
+    js, wait, _ = reader
+    fill_quotes(js, 9, 7500)
+    comment(js, 8, 'Check the last one.')
+    expected = js("promptInput.value='文'.repeat(131072-readerReply.compose('').length);readerReply.compose(promptInput.value)")
+    assert len(expected) == 131072 and len(expected.encode()) > 262144
+    saved = Path(store(tmp_path, 'file', 'txt', expected.encode(), label='orrery-conversation-quotes.txt'))
+    path = './' + saved.relative_to(tmp_path).as_posix()
+    js("""window.uploads=[];const quoteFetch=window.fetch;
+      window.fetch=(url,options)=>{
+        if(url!=='/telemetry/prompt-attachment')return quoteFetch(url,options);
+        uploads.push(JSON.parse(options.body));return Promise.resolve(Response.json({path:%s}));
+      };
+      packets.length=0;sendPrompt()""" % json.dumps(path))
+    wait('!promptBusy')
+    upload, = js('uploads')
+    assert upload['label'] == 'orrery-conversation-quotes.txt'
+    assert base64.b64decode(upload['data']) == saved.read_bytes()
+    wire, = js(SENDS)
+    assert path in wire and len(wire.encode()) < 4096
+    wait("document.querySelectorAll('.conversation-submission .conversation-reference-link').length===9")
+    event = {**message('record', wire, truncated=False), 'role': 'user'}
+    event['ts'] = js("new Date(Date.now()+1000).toISOString()")
+    ReferenceStore().decorate_attachments({}, None, event, b'', tmp_path)
+    assert event['input_display_text'] == expected and not event.get('references')
+    js("inlineEvents.push("+json.dumps(event, ensure_ascii=False)+");conversationView.refresh()")
+    wait("document.querySelectorAll('[data-event-id=record] .conversation-reference-link').length===9")
+    wait("!document.querySelector('.conversation-submission')")
+    js("document.querySelectorAll('[data-event-id=record] .conversation-reference-link')[8].click()")
+    wait("document.querySelector('[data-event-id=two]').classList.contains('conversation-reference-target')")
+
+
+@pytest.mark.parametrize('count,size', [(7, 65537), (8, 65536), (8, 65537)])
+def test_quote_file_needs_a_free_attachment_slot_before_any_upload(reader, count, size):
+    js, wait, _ = reader
+    js("""window.uploads=[];const quoteFetch=window.fetch;
+      const ref=i=>'./.orrery-input-files/'+String(i).padStart(32,'0')+'.txt';
+      window.fetch=(url,options)=>{
+        if(url!=='/telemetry/prompt-attachment')return quoteFetch(url,options);
+        const i=uploads.push(JSON.parse(options.body).label);
+        return Promise.resolve(Response.json({path:ref(i)}));
+      };
+      const files=Array.from({length:%d},(_,i)=>{
+        const name=i+'.txt';return {name,kind:'file',extension:'txt',file:new File(['abc'],name)};
+      });
+      for(const [i,attachments] of [files.slice(0,4),files.slice(4)].entries())
+        readerReply.add({agent:'ReviewFixture',eventId:'one',kind:'text',role:'assistant',text:'Quote '+i,
+          isCurrent:()=>true,comment:'Keep this.',attachments});
+    """ % count)
+    assert js('readerReply.noteAttachmentEntries.length') == count
+    fill_quotes(js, 10, 7900)
+    js(r"""const saved=new Map(files.map((file,i)=>[file,ref(i+1)]));
+      const wire=readerReply.compose('x',saved)+'\n\n'+[...saved.values()].join('\n');
+      promptInput.value='x'.repeat(%d-wire.length+1);window.draft=promptInput.value;
+      packets.length=0;sendPrompt()""" % size)
+    wait('!promptBusy')
+    if count == 8 and size > 65536:
+        assert js('uploads') == [] and js(SENDS) == []
+        assert '7 attachments' in js('toastEl.textContent')
+        assert js('promptInput.value===window.draft&&readerReply.messages.length===10')
+        assert js('readerReply.messages[0].comment') == 'Keep this.'
+        assert js('readerReply.noteAttachmentEntries.length') == 8
+    else:
+        sent, = js(SENDS)
+        assert len(sent.split('\n\n')[-1].splitlines()) == 8
+        assert js('uploads.length') == 8
+        if count == 7:
+            assert js('uploads.at(-1)') == 'orrery-conversation-quotes.txt'
+        else:
+            assert len(sent) == size and sent.startswith('Reference: ')
+
+
+def test_quote_headers_and_comments_count_towards_the_limit(reader):
+    js, wait, _ = reader
+    fill_quotes(js, 15, 8192)
+    assert not js("""readerReply.add({agent:'ReviewFixture',eventId:'two',role:'assistant',ts:'',
+        kind:'text',text:'x'.repeat(8192),isCurrent:()=>true})""")
+    assert js(NOTES + '.length') == 15
+    comment(js, 14, 'Keep this.')
+    js("packets.length=0;promptInput.value='y'.repeat(8192);sendPrompt()")
+    wait('!promptBusy')
+    assert js(SENDS) == []
+    assert '131,072' in js('toastEl.textContent')
+    assert js("readerReply.messages.at(-1).comment") == 'Keep this.'
+    assert js("promptInput.value.length") == 8192
+
+
+def test_quoted_switch_checks_the_request_before_clearing_the_draft(reader):
+    from test_model_switch_browser import SETUP
+
+    js, wait, _ = reader
+    js(SETUP)
+    js("pick()")
+    wait("said().startsWith('Next gpt-6.2-sol Last 32')")
+    fill_quotes(js, 8)
+    # The message fits in 64 KiB. The model selection and JSON encoding push it over.
+    js("type('文'.repeat(Math.floor((65536-new TextEncoder().encode(readerReply.compose('')).length)/3)));"
+       "sendPrompt({fromSendButton:true});0")
+    assert js("readerReply.messages.length===8&&promptInput.value.length>0&&S.length===1")
+    assert 'too long for a model switch' in js('toastEl.textContent')
+
+
+def test_remote_quoted_reply_checks_utf8_before_sending(reader):
+    js, wait, _ = reader
+    fill_quotes(js, 8)
+    js("""window.requests=[];const quoteFetch=window.fetch;
+      window.fetch=(url,options)=>{
+        if(String(url).endsWith('/view/terminal/commit')){
+          requests.push(JSON.parse(options.body).text);return Promise.resolve(Response.json({ok:true,state:'accepted'}));
+        }
+        return quoteFetch(url,options);
+      };
+      openRemoteAgentTab({name:'PeerFixture',program:'codex',running:true,history_binding:'bound'},
+        {slug:'node-b',name:'node-b'});
+      const prefix=new TextEncoder().encode(readerReply.compose('文')).length;
+      promptInput.value='文'+'a'.repeat(4097-prefix);sendPrompt()""")
+    wait('!promptBusy')
+    assert js('requests') == []
+    assert '4,096' in js('toastEl.textContent')
     assert js(NOTES + '.length') == 8
+    js("promptInput.value=promptInput.value.slice(0,-1);sendPrompt()")
+    wait('!promptBusy')
+    sent, = js('requests')
+    assert len(sent.encode()) == 4096 and sent.count('Recorded message: ') == 8
 
 
 SUBMITS = "packets.filter(p=>p.type==='submit-prompt').map(p=>[p.paneId,p.data])"

@@ -18682,6 +18682,15 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           }
         }
         const noteEntries=hasPendingCommentFiles?(deliveryReader?.noteAttachmentEntries||[]):[];
+        const claude=record.vocabulary.program==='claude';
+        const formatRefs=list=>list.map(path=>path.startsWith('/')?
+          "[file: '"+path.replaceAll("'","'\\''")+"']":(claude?'@':'')+path).join('\n')+
+          (claude&&list.at(-1)?.startsWith('./')?' ':'');
+        // Reader recognizes at most eight trailing paths, including the file for long replies.
+        if(!documentQuote&&noteEntries.length+entries.length>=8&&deliveryReader?.messages?.length&&
+           !deliveryReader.fitsInlineWithFiles(record.draft,[...entries,...noteEntries],formatRefs)){
+          problem='Long quoted replies allow up to 7 attachments. Draft kept.';continue;
+        }
         if(noteEntries.length){
           try{
             const selection={session:target.session,paneId:target.paneId,incarnation:target.incarnation};
@@ -18694,10 +18703,6 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
             problem=error.message||'Comment attachment unavailable';continue;
           }
         }
-        const claude=record.vocabulary.program==='claude';
-        const formatRefs=list=>list.map(path=>path.startsWith('/')?
-          "[file: '"+path.replaceAll("'","'\\''")+"']":(claude?'@':'')+path).join('\n')+
-          (claude&&list.at(-1)?.startsWith('./')?' ':'');
         const noteTrailerBytes=list=>list.length?new TextEncoder().encode('\n\n'+formatRefs(list)).length:0;
         const attachedDocumentQuote=documentNotes&&resolvedNoteMap?deliveryReader.bindDocumentAttachments(resolvedNoteMap):null;
         const effectiveDocumentQuote=documentNotes&&(cropQuotes||attachedDocumentQuote)?{
@@ -18788,11 +18793,33 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
         if(effectiveDocumentQuote&&!useNoteAttachment&&inline===null&&!formatted){problem='The quote and input do not fit';continue;}
         const resolvedMessage=!effectiveDocumentQuote&&resolvedNoteMap?
           [deliveryReader.compose(record.draft,resolvedNoteMap),references].filter(Boolean).join('\n\n'):null;
-        const text=useNoteAttachment?'Read the attached document review notes and follow each instruction in order: '+references:
+        let text=useNoteAttachment?'Read the attached document review notes and follow each instruction in order: '+references:
           inline??(formatted?formatted.prefix+body:resolvedMessage!==null?resolvedMessage:compose(body,record).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1'));
         if((formatted||inline!==null||useNoteAttachment)&&inspectPrompt(text,record.vocabulary)){problem='Invalid document reply';continue;}
         const display=useNoteAttachment||inline!==null?text:formatted?formatted.prefix+record.draft:
           resolvedMessage!==null?resolvedMessage:compose(record.draft,record);
+        if(manualSend&&!documentQuote&&deliveryReader?.messages?.length&&text.length>OrreryConversationReply.INLINE_CHARS){
+          // Match the short terminal record, but show the same quote cards before and after it arrives.
+          if(text.length>OrreryConversationReply.ATTACHED_CHARS){
+            problem='The quotes and reply exceed 131,072 characters. Draft kept.';continue;
+          }
+          const name='orrery-conversation-quotes.txt';
+          const content=resolvedNoteMap?deliveryReader.compose(record.draft,resolvedNoteMap):display;
+          const file=new File([content],name,{type:'text/plain'});
+          const selection={session:target.session,paneId:target.paneId,incarnation:target.incarnation};
+          const check=()=>{
+            if(!valid()||!ownsDraft()||readerApproval?.question(target))
+              throw Error('Terminal or recipient changed. Draft kept.');
+          };
+          try{
+            const [path]=await OrreryPromptAttachments.upload(selection,[{file,name,kind:'file',extension:'txt'}],check);
+            check();
+            if(!/^\.\/\.orrery-input-files\/[a-f0-9]{32}\.txt$/u.test(path))throw Error('Unexpected attachment receipt.');
+            text='Read the attached conversation quotes and reply:\n\n'+formatRefs([path,...allPaths]);
+          }catch(error){
+            problem=error.message;continue;
+          }
+        }
         receipt=trackPrompt(target,text,display,[...entries,...cropPreviews],records.length===1&&!options.pendingPrompt,readReply);
         const onLate=late=>{
           if(options.sticker){
@@ -19912,6 +19939,11 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previe
   const vocab=vocabulary||{program:programForRecord(tab.agent),key:'program='+programForRecord(tab.agent)};
   let receipt=null,committed=false,response=null,payload=null,responseReceived=false,queueAction=null,fallback=null;
   try{
+    const checkQuoteSize=text=>{
+      if(referencePrefix.startsWith('Reference: ')&&new TextEncoder().encode(text).length>4096)
+        throw Error('Quotes and reply to another computer must fit in 4,096 bytes. Draft kept.');
+    };
+    if(referencePrefix)checkQuoteSize(withReference(referencePrefix,draft));
     const active=session||await acquireRemoteTerminalSession(tab,wantsSteer);
     if(identity&&(active.mode!=='mobile_input'||active.identity!==identity||!active.epoch||!active.revision||
        !stillValid||allowQueue&&!active.pins||(wantsSteer&&active.cap?.steer!==true)))throw Error('Fresh terminal required');
@@ -19930,6 +19962,7 @@ async function relayRemotePrompt(tab,{draft,referencePrefix='',entries=[],previe
     if(documentQuote&&!formatted)throw new Error('The quote and input do not fit');
     const bodyText=formatted?formatted.prefix+rawBody:withReference(referencePrefix,rawBody).replace(/^(\/[\p{L}\p{N}_.:-]+)[ \t]+$/u,'$1');
     const displayText=formatted?formatted.prefix+draft:withReference(referencePrefix,draft);
+    if(paths.length)checkQuoteSize(bodyText);
     if(validateLines){
       const refusal=remoteTextRefusal(bodyText);
       if(refusal)throw Object.assign(new Error(refusal),{code:'input_text_invalid'});
@@ -20606,7 +20639,17 @@ function sendPrompt(opts={}){
     // A passage or reference of a file goes only to the agent that showed it, also with a switch.
     if(readerReply&&!readerReply.guard([activeSession()])(activeRemoteTab()?.replyTarget||captureComposerTarget()))return;
     if(quoted===undefined){showToast('The quote and input do not fit',true);return;}
-    if(modelSwitch.send(activeSession(),(draft.trim()||bare)&&withReference(quoted,draft))){hideUnconfirmedSend();clearSentDraft(draft,{recordHistory:false});}
+    const message=(draft.trim()||bare)&&withReference(quoted,draft);
+    const checkQuotes=value=>{
+      // A switch has no attachments. The local limit applies to the entire session-action request.
+      const peer=activeRemoteTab();
+      const data=peer?message:JSON.stringify(switchRequest(activeSession(),value,permissionApi));
+      if(new TextEncoder().encode(data).length<=(peer?4096:65536))return true;
+      showToast('The quotes and reply are too long for a model switch. Draft kept.',true);return false;
+    };
+    if(modelSwitch.send(activeSession(),message,readerReply?.messages?.length?checkQuotes:null)){
+      hideUnconfirmedSend();clearSentDraft(draft,{recordHistory:false});
+    }
     return;
   }
   if(opts.confirmedSynthetic&&!synthetic)return;
@@ -20837,6 +20880,7 @@ nativePromptWebview?.onDragDropEvent(({payload})=>{
   if(over&&payload.type==='drop')promptFiles.addPaths(payload.paths);
 }).catch(()=>{/* Browser drag events remain available. */});
 let refreshVoiceFold,refreshVoiceRefusal=null;
+const switchRequest=(session,value,api)=>({session,action:'switch',value,api,expected:{}});
 const modelSwitch=OrreryModelSwitch.mount({
   host:document.querySelector('.prompt-card'),input:promptInput,active:activeSession,
   agentOf:key=>remoteTabs.get(key)?.agent||currentAgentNamed(key),
@@ -20852,7 +20896,7 @@ const modelSwitch=OrreryModelSwitch.mount({
   opened:session=>finishSharedPermissionRestart(session,permissionRestarts.get(session)?.operation,'restarted'),
   post:async(session,value,label)=>{
     const tab=remoteTabs.get(session);
-    if(!tab)return postBulkAgentAction('session-action',{session,action:'switch',value,api:await loadPermissionApi(),expected:{}});
+    if(!tab)return postBulkAgentAction('session-action',switchRequest(session,value,await loadPermissionApi()));
     const {epoch}=await acquireRemoteTerminalSession(tab);
     const view=await postPeerSession(tab.machine,{epoch,action:'view',name:tab.name});
     if(!view.ticket)throw new Error(view.error||'This agent cannot switch from here');

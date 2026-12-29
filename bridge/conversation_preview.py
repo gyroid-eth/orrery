@@ -1277,7 +1277,19 @@ class ReferenceStore:
                 uploads={value:path for (agent,value),path in self.uploads.items() if agent==row.get('name')}
         caption,attachments=attachment_trailer(text,cwd,uploads)
         if not attachments:return set()
+        if (caption=='Read the attached conversation quotes and reply:'
+                and attachments[0]['label']=='orrery-conversation-quotes.txt' and attachments[0]['extension']=='txt'):
+            attachment=attachments[0]
+            path=Path(attachment['path'])
+            try:
+                body=self.read_file(path)['text']
+            except PreviewUnavailable:
+                body=''
+            if body.startswith('Reference: ') and stored_attachment(path,path.parent.parent)==attachment:
+                caption=body
+                attachments=attachments[1:]
         event['input_display_text']=caption+suffix
+        if not attachments:return set()
         if any(attachment['kind']=='image' for attachment in attachments):event['input_images']=True
         refs=[]
         with self.lock:
