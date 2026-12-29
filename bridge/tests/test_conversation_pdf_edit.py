@@ -39,13 +39,8 @@ def note_pages():
                  pdf_version='c' * 64, pages=PAGES, lines=page_text(page)) for page in range(1, PAGES + 1)]
 
 
-@pytest.fixture
-def pdf_edit(cockpit, request):
-    js, wait, client, _, enable = cockpit
-    client.call('Page.bringToFront')
-    # The fixture clears storage in every new document. In the PDF frame, which has
-    # the page's origin, that would switch the Reader off at the next roster poll.
-    client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
+def prepare_pdf_reader(cockpit, filename="paper.pdf"):
+    js, wait, _, _, enable = cockpit
     wait('!document.hidden')
     stable_roster(js)
     enable(count=1)
@@ -83,9 +78,19 @@ def pdf_edit(cockpit, request):
         if(body.pdf_version)return {ok:body.pdf_version==='c'.repeat(64)};
         return editPages[body.pdf_page-1];
       };
-    })()""".replace("paper.pdf", getattr(request, "param", "paper.pdf")))
+    })()""".replace("paper.pdf", filename))
     js("conversationView.open()")
     wait("document.querySelector('.conversation-files .conversation-file') !== null")
+
+
+@pytest.fixture
+def pdf_edit(cockpit, request):
+    js, wait, client, _, _ = cockpit
+    client.call('Page.bringToFront')
+    # The fixture clears storage in every new document. In the PDF frame, which has
+    # the page's origin, that would switch the Reader off at the next roster poll.
+    client.call('Page.removeScriptToEvaluateOnNewDocument', identifier=js.storage_bootstrap)
+    prepare_pdf_reader(cockpit, getattr(request, "param", "paper.pdf"))
     js("document.querySelector('.conversation-files .conversation-file').click()")
     wait("document.querySelector('.conversation-preview iframe') !== null")
 

@@ -11,6 +11,29 @@
   // conversation opens the same file again: the text, its place, the version that
   // place belongs to and the number of the note being edited. This window only.
   const drafts=new Map(),tokens=new Map(),sent=new Set(); // sent: note numbers
+  // Pass closed editors to the next document in this tab only. Do not store
+  // PDF text, file grants, attachments or page-local note numbers.
+  const reloadStorage='orrery.pdf-editors.v1';
+  let reloading=[];
+  try{
+    const raw=root.sessionStorage.getItem(reloadStorage);
+    if(raw){
+      root.sessionStorage.removeItem(reloadStorage);
+      if(root.performance.getEntriesByType('navigation')[0]?.type==='reload'){
+        reloading=JSON.parse(raw).filter(d=>typeof d?.reloadKey==='string'&&typeof d.text==='string'&&
+          Array.isArray(d.place?.boxes)&&Number.isInteger(d.place.boxes[0]?.page));
+      }
+    }
+  }catch(_){/* Storage may be disabled. */}
+  root.addEventListener?.('pagehide',event=>{
+    if(event.persisted)return;
+    const next=reloading.slice();
+    for(const list of drafts.values())for(const {reloadKey,pinned,text,version,place,written} of list){
+      if(reloadKey&&text.trim())next.push({reloadKey,pinned,text,version,written:pinned?written:'',
+        place:{boxes:place.boxes,ends:place.ends}});
+    }
+    try{if(next.length)root.sessionStorage.setItem(reloadStorage,JSON.stringify(next));}catch(_){}
+  });
   // One file of one conversation is one document to the reply box, however often
   // it is reopened, and its notes are current while a view of it is open.
   const documentToken=key=>{if(!tokens.has(key))tokens.set(key,Symbol('pdf-file'));return tokens.get(key);};
@@ -389,7 +412,7 @@
   }
   /* `fill` shows every page in the Edit view; otherwise the button opens the pages below the form.
      With it, `beside` holds the views of the PDF, and `move` turns the browser's own view to a page. */
-  function mount({form,beside=null,move=null,source,note,referenceLabel,filePath,getPage,onPage,onPages,onUnavailable,pager=null,isCurrent,stage,regionSendReady=false,fill=false,draftKey=null,location=null,openUrl=null,onFree=()=>{},onStale=async()=>false}={}){
+  function mount({form,beside=null,move=null,source,note,referenceLabel,filePath,getPage,onPage,onPages,onUnavailable,pager=null,isCurrent,stage,regionSendReady=false,fill=false,draftKey=null,reloadKey=null,location=null,openUrl=null,onFree=()=>{},onStale=async()=>false}={}){
     if(regionSendReady!==true||!form?.ownerDocument||typeof source?.pathRequest!=='function'||
        typeof getPage!=='function'||typeof isCurrent!=='function'||typeof stage!=='function')return null;
     let grant=grantOf(note);
@@ -397,6 +420,14 @@
     const label=grant.media?referenceLabel:grant.target;
     if(typeof label!=='string'||!label||label.length>(grant.media?160:2000)||
        grant.media&&/[/\\\u0000-\u001f\u007f]/u.test(label))return null;
+    const owner=root.pinDeck?.owner?.(),durable=owner&&owner!==root.pinDeck?.windowOwner?.()?.id;
+    if(draftKey&&reloadKey&&reloading.length){
+      const saved=reloading.filter(d=>d.reloadKey===reloadKey);
+      if(saved.length){
+        reloading=reloading.filter(d=>d.reloadKey!==reloadKey);
+        drafts.set(draftKey,saved.map(d=>({...d,afterReload:true,name:label.split('/').at(-1)})));
+      }
+    }
     const doc=form.ownerDocument, el=(tag,id)=>{const node=doc.createElement(tag);node.className=id;return node;};
     const button=(id,label)=>{const item=el('button','cockpit-control conversation-action '+id);item.type='button';item.textContent=label;return item;};
     const select=button('conversation-pdf-region-open','Select figure or table area');
@@ -588,7 +619,8 @@
       const note=proof?proofs.get(proof)?.number:replaces;
       if(proof&&!note)return;
       const baseline=proof?staged.find(item=>item.pdfRegionProof===proof)?.attachments||[]:[];
-      drafts.set(draftKey,[...drafts.get(draftKey)??[],{version:place.version,place,note,text:comment.value,written,attachments:commentTools.take(),baseline,name:label.split('/').at(-1)}]);
+      drafts.set(draftKey,[...drafts.get(draftKey)??[],{version:place.version,place,note,text:comment.value,written,
+        reloadKey,pinned:Boolean(note&&durable),attachments:commentTools.take(),baseline,name:label.split('/').at(-1)}]);
     }
     // Notes already in the reply box, made in a view of this file that has closed,
     // belong to this one. An open view keeps its own.
@@ -621,14 +653,35 @@
       }
       askNext();
     }
+    async function reselect({version,place:{boxes,ends}}){
+      if(version!==scope.version)return null;
+      const {page,box}=boxes[0];
+      if(!ends)return withLandmarks({kind:'area',page,box,boxes});
+      for(const number of new Set(boxes.map(b=>b.page)))await wordsOf(number);
+      return withLandmarks(textBetween(...ends));
+    }
     async function restoreDraft(){
       const turn=serial,draft=drafts.get(draftKey)?.at(-1);
       if(!pageViews.length||!draft)return;
+      if(draft.afterReload&&draft.pinned){
+        // Pages can arrive before the card. Only a completed read for this
+        // owner can tell us whether the pin was removed.
+        if(!await root.pinDeck?.whenRestored()||!active(turn)||root.pinDeck.owner()!==owner||
+           drafts.get(draftKey)?.at(-1)!==draft)return;
+        adoptNotes();paintNotes();
+        // Reuse the card's current proof and files. A removed or sent pin stays gone.
+        const pin=mine().find(({note,item})=>item.version===draft.version&&(note.comment||'')===draft.written&&
+          JSON.stringify(item.chosen.boxes)===JSON.stringify(draft.place.boxes));
+        if(!pin){keepList(draftKey,drafts.get(draftKey).slice(0,-1));return;}
+        draft.note=pin.item.number;
+        draft.attachments=draft.baseline=pin.note.attachments||[];
+      }
       const {note}=draft,proof=note&&proofOf(note),item=proof&&proofs.get(proof);
       let place=draft.place.lost?null:draft.place;
       // The version only decides whether the old place still holds. A note being
       // edited must also have come over to this view.
       if(note)place=place&&item?.scope===scope&&item.version===scope.version?item.chosen:null;
+      else if(draft.afterReload)place=await reselect(draft).catch(()=>null);
       else if(place&&draft.version!==scope.version)place=await findAgain(place).catch(()=>null);
       const list=drafts.get(draftKey);
       if(turn!==serial||list?.at(-1)!==draft||drag||!popup.hidden&&!selected.lost)return;

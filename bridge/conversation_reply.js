@@ -123,7 +123,7 @@
   }
   function pinDeck({host,input,attachments,identity,windowOwner,session,getTarget,onError,refreshPrompt,persistPrompt,draftRevision,accepted}){
     let key,record={revision:null},pending=false,collapsed=false,restoring=false,queue=Promise.resolve(),generation=0;
-    let sending=false,windowAtOpen;
+    let sending=false,windowAtOpen,restoreFailed=false;
     function toggle(){
       if(pending)return;
       collapsed=!collapsed;
@@ -232,6 +232,7 @@
         (typeof key==='string'&&id===local||key===local&&local.pendingOwner?.())){refreshPrompt();return;}
       windowAtOpen=local;
       key=id;const turn=++generation;
+      restoreFailed=false;
       restoring=true;
       if(pending)input.readOnly=false;
       reader.clear();record={revision:null};pending=collapsed=sending=false;
@@ -286,7 +287,10 @@
         load(merged);record.revision=data?.revision??null;restoring=false;
         local.draft=null;
         save();
-      }).catch(error=>onError(error.message)).finally(()=>{
+      }).catch(error=>{
+        if(turn===generation)restoreFailed=true;
+        onError(error.message);
+      }).finally(()=>{
         if(turn!==generation)return;
         restoring=false;
         if(id===identity())root.dispatchEvent(new Event('oc:pin-ready'));
@@ -349,6 +353,11 @@
       catch(error){onError(error.message);finish('unknown');}
     }
     return {refresh,place,reader,submit,windowOwner,get restoring(){return restoring;},
+      async whenRestored(){
+        const turn=generation;
+        if(restoring)await queue;
+        return generation===turn&&key===identity()&&!restoring&&!restoreFailed;
+      },
       get visible(){return !!card.offsetHeight&&card.checkVisibility({visibilityProperty:true});},
       get collapsed(){return collapsed;},
       get pending(){return pending;},
