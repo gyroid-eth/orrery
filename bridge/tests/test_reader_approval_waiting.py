@@ -32,7 +32,10 @@ def test_terminal_card_marks_only_the_current_menu(tmp_path):
         bridge = Bridge(tmp_path)
         bridge.command = 'claude'
         coordinator = ApprovalCoordinator(bridge)
-        for screen, menu in [(OLD_PROMPT, False), (FOLDED_EDIT, True),
+        current = FOLDED_EDIT.replace('Tab to amend · Esc to cancel',
+                                      'tab to amend · ctrl+x r to report unwanted prompt · esc to cancel')
+        for screen, menu in [(OLD_PROMPT, False), (FOLDED_EDIT, True), (current, True),
+                             (current.replace('ctrl+x r', 'ctrl+x z'), False),
                              (FOLDED_EDIT + '\nResponse received\nWaiting.', False)]:
             bridge.screen = screen
             card = await coordinator.inspect('%1', 'peer')

@@ -78,6 +78,48 @@ def inspect(record, text=FOLDED):
     return asyncio.run(run())
 
 
+CLAUDE_HINT = 'tab to amend · esc to cancel'
+REPORT_HINT = 'tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'
+LABELS = ['Yes', 'Yes, and always allow access to /fixture/workspace from this project',
+          'Yes, and switch to auto mode · auto mode handles these prompts for you', 'No']
+BASH_MENU = '\n'.join(['─' * 100, ' Bash command', ' Create a fixture and list the directory', '',
+                       '╌' * 100, ' touch fixture.txt && ls', '╌' * 100, '', ' Do you want to proceed?',
+                       ' ❯ 1. Yes', '   2. ' + LABELS[1], '   3. ' + LABELS[2], '   4. No', ''])
+
+
+@pytest.mark.parametrize('folded,footer', [(False, CLAUDE_HINT), (True, REPORT_HINT)])
+@pytest.mark.parametrize('choice', [1, 2, 3, 4])
+def test_claude_bash_approval_with_cancel_last(tmp_path, folded, footer, choice):
+    async def run():
+        if folded:
+            menu = FOLDED.replace('   2. No', '   2. ' + LABELS[1] + '\n   3. ' + LABELS[2] + '\n   4. No')
+            text = menu.replace('Esc to cancel · Tab to amend', footer)
+            record = ready_record()
+        else:
+            text = BASH_MENU + '\n ' + footer
+            record = dict(ready_record('touch fixture.txt && ls'), description='Create a fixture and list the directory')
+        bridge = Bridge(text, record, tmp_path)
+        coordinator = ApprovalCoordinator(bridge, record_resolver=bridge.resolver)
+        view = await coordinator.inspect('%1', 'peer')
+        assert view['state'] == 'ready' and view['kind'] == 'permission'
+        assert view['folded'] is folded and view['body'] == record['body']
+        assert [item['label'] for item in view['choices']] == LABELS
+        result = await coordinator.answer('%1', 'peer', view['token'], choice, 'bash-answer')
+        assert result['state'] == 'sent'
+        assert bridge.writes == [['Down'] * (choice - 1) + ['Enter']]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('footer', [
+    'tab to amend', 'tab to amend · unknown · esc to cancel',
+    'Esc to cancel · Tab to amend · Tab to amend', 'esc to cancel · Esc to cancel',
+    'One-time Yes only: places not shown · ' + CLAUDE_HINT,
+    'Example: ' + CLAUDE_HINT, CLAUDE_HINT + '\n Response received',
+])
+def test_claude_bash_needs_a_complete_known_footer(footer):
+    assert parse_permission_screen(BASH_MENU + '\n ' + footer, 'claude', 'claude') is None
+
+
 def test_folded_shape_has_hidden_middle_hook_and_wrapped_tail():
     value = parse_permission_screen(FOLDED, 'claude', 'claude')
     assert value['folded'] is True and value['tool'] == 'Bash'

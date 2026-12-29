@@ -35,12 +35,14 @@ PERMISSION_HEADER = 'Bash command'
 PERMISSION_OPTION = re.compile(r'^( {0,6})([›❯])? ?([1-9])\. (\S.*)$')
 PERMISSION_FOLD = re.compile(r'^ {0,6}[↑↓] ([0-9]+) more lines?$')
 PERMISSION_RULE = re.compile(r'^[─╌\-—_]{3,}$')
-PERMISSION_FOOTER_EXTRAS = {'Tab to amend', 'ctrl+x r to report unwanted prompt'}
+PERMISSION_HINTS = {'esc to cancel', 'tab to amend', 'ctrl+x r to report unwanted prompt'}
 
 
 def _is_permission_footer(footer):
-    parts = footer.split(' · ')
-    return parts[0] == 'Esc to cancel' and all(part in PERMISSION_FOOTER_EXTRAS for part in parts[1:])
+    parts = footer.casefold().split(' · ')
+    return 'esc to cancel' in parts and len(parts) == len(set(parts)) and PERMISSION_HINTS.issuperset(parts)
+
+
 AUTO_MODE_RULE = re.compile(r'^Rule .+ overrides auto mode\.$')
 AUTO_MODE_HINT = '/permissions to let auto mode decide'
 HOOK_HEADER = re.compile(r'^\s*[|│]?\s*Hook PreToolUse:([\w.-]+) requires confirmation for this command:\s*$')
@@ -159,8 +161,7 @@ def _folded_claude_menu(text, command):
     join_wrapped_hint(rows)
     if len(rows) < 3 or not PERMISSION_FOLD.fullmatch(rows[-2]):
         return False
-    footer = rows[-1].strip()
-    if not (_is_permission_footer(footer) or footer == 'Tab to amend · Esc to cancel'):
+    if not _is_permission_footer(rows[-1].strip()):
         return False
     # Check the focused choice and prompt without the fold count between the
     # choices and footer. The result is only evidence for the roster.
