@@ -61,6 +61,7 @@ html[data-color-theme="light"] #spawnOverlay {
   font:inherit;font-size:17px;line-height:1.5;padding:20px 22px 6px;
 }
 #spawnTask::placeholder,.spawn-search input::placeholder {color:var(--ink-dim)}
+#spawnForm :is(#spawnMic,#spawnDiscardDraft){border:0;box-shadow:none}
 #spawnForm #spawnDiscardDraft {position:absolute;inset:12px 12px auto auto}
 #spawnForm #spawnMic {position:absolute;inset:12px 12px auto auto}
 #spawnForm #spawnMic[aria-pressed=true] {color:var(--amber);background:rgb(var(--theme-accent-rgb) / .18)}
@@ -72,7 +73,7 @@ html[data-color-theme="light"] #spawnOverlay {
 .spawn-launcher:has(#spawnDiscardDraft:not([data-off-discard])) #spawnMic {right:48px}
 .spawn-launcher:has(#spawnDiscardDraft:not([data-off-discard])) #spawnTask {padding-inline-end:92px}
 .spawn-status {overflow-wrap:anywhere;margin:0 22px 12px;color:var(--theme-status-alert,#e0655f);font-size:12px;line-height:1.5}
-.spawn-row {display:flex;align-items:center;gap:5px;padding:4px 12px 10px 16px}
+.spawn-row {display:flex;align-items:center;gap:5px;padding:3px 12px 9px 16px}
 #spawnForm .spawn-chip,#spawnForm .spawn-icon-button {min-width:0;white-space:nowrap}
 #spawnForm .spawn-chip[aria-expanded="true"] {color:var(--amber)}
 #spawnForm .spawn-machine-chip {flex:0 1 auto;max-width:170px;color:var(--machine-color,var(--ink-dim))}
@@ -250,8 +251,11 @@ html[data-color-theme="light"] .spawn-brand.mono {filter:invert(.82) sepia(.2)}
 #spawnForm .spawn-row .spawn-tools button,#spawnForm .spawn-row .spawn-chip {background:transparent;border:none;box-shadow:none}
 #spawnForm .spawn-row .spawn-tools button[aria-checked=true]{position:relative;color:var(--ink)}
 #spawnForm .spawn-row .spawn-tools button[aria-checked=true]::after{content:"";position:absolute;right:2px;top:0;width:5px;height:5px;border-radius:50%;background:var(--amber)}
-.rail-modes {display:flex;margin-inline-start:auto;flex:none}
-#spawnForm .rail-modes button {display:flex;align-items:center;gap:5px;background:transparent;color:var(--ink-dim);border:0;border-radius:7px;font-size:13px;min-height:36px;padding:0 9px}
+#railSpeed[aria-pressed=true] svg{fill:currentColor}
+#railAccess[aria-pressed=true] .lock-link{display:none}
+#railAccess[aria-pressed=true]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--amber) 37%,transparent)}
+.rail-modes {display:flex;gap:3px;margin-inline-start:auto;flex:none}
+#spawnForm .rail-modes button {display:flex;align-items:center;gap:5px;background:transparent;color:var(--ink-dim);border:0;border-radius:11px;font-size:13px;min-height:40px;padding:0 9px}
 #spawnForm .rail-modes button:disabled {opacity:.55}
 #spawnForm .rail-modes button[aria-pressed=true] {background:color-mix(in srgb,var(--amber) 12%,transparent);color:var(--amber)}
 #railOptions {inset:0;margin:auto}

@@ -139,7 +139,13 @@ def test_rail_resets_and_legacy_peer_cannot_receive_access(tour_browser):
     result = run_picker(tour_browser, """
       await show();
       dismissSpawnSheet();
+      const link=railAccess.querySelector('.lock-link');
+      const speedIcon=railSpeed.querySelector('svg');
+      if(!link.getClientRects().length||getComputedStyle(speedIcon).fill!=='none')throw Error('Expected locked and standard');
+      railSpeed.click();
       railAccess.click();
+      if(link.getClientRects().length||getComputedStyle(speedIcon).fill==='none')throw Error('Expected unlocked and Fast');
+      if(railSpeed.getBoundingClientRect().right>=railAccess.getBoundingClientRect().left)throw Error('Joined toggles');
       const full=spawnPayloadFromForm();
       saveSpawnDraft();
       const draft=readSpawnDraft();
