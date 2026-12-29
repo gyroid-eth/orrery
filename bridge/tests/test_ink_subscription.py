@@ -58,6 +58,41 @@ def test_only_the_same_file_and_version_share(tmp_path, kind):
     asyncio.run(exercise())
 
 
+@pytest.mark.parametrize('other,phone,shared', [('Beta',False,False), ('Alpha',True,True), (None,False,True)])
+def test_same_path_respects_composer(tmp_path, monkeypatch, other, phone, shared):
+    path = tmp_path/'same.png'
+    Image.new('RGB', (40, 40)).save(path)
+    target = dict(path=str(path), version=hashlib.sha256(path.read_bytes()).hexdigest())
+    async def bound(request, name):
+        return dict(name=name, program='codex', native_session_id='session-'+name)
+    monkeypatch.setattr(backend, 'conversation_bound_row', bound)
+    app = web.Application()
+    store = app[backend.CONVERSATION_REFERENCES_KEY] = backend.ReferenceStore()
+    app.router.add_post('/ink', backend.preview_ink)
+
+    async def exercise():
+        async with TestServer(app) as server, ClientSession() as http:
+            async def post(key, action, mobile=False, **fields):
+                headers = {} if mobile else {'Origin':str(server.make_url('/')).rstrip('/'), 'Sec-Fetch-Site':'same-origin'}
+                async with http.post(server.make_url('/ink?mobile=1' if mobile else '/ink'), headers=headers,
+                                     json=dict(key=key, client=key, action=action, **fields)) as response:
+                    result = await response.json()
+                    assert result['ok']
+                    return result
+            a,b = secrets.token_hex(24),secrets.token_hex(24)
+            await post(a,'join',session='Alpha' if other else None,target=target)
+            owner = dict(name=other) if phone else dict(session=other)
+            joined = await post(b,'join',phone,target=target,**owner)
+            assert bool(joined['others']) == shared
+            await post(a,'push',delta=[[1]])
+            assert bool(store.ink_peers[b].pending) == shared
+            if shared:
+                assert json.loads((await post(b,'wait',phone,**owner))['events'][0])[2] == [[1]]
+            await post(a,'leave')
+            await post(b,'leave',phone,**owner)
+    asyncio.run(exercise())
+
+
 def test_record_must_still_authorize_delivery(tmp_path, monkeypatch):
     path = tmp_path / 'map.png'
     Image.new('RGB', (40, 40)).save(path)

@@ -1258,6 +1258,7 @@ let lastInkBar
 function shareInk({name,target,current},pages,itemsOf,draw){
  const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('')
  const client=secret(),ids=new WeakMap(),others=new Map()
+ const session=!name&&root.pinDeck?.owner?.()?root.activeSession?.():undefined
  const url=(name?'/view':'/telemetry')+'/conversation/ink'
  let life,key,retry,stopped=false,busy=false,dirty=false,reset=false,delay=600
  let next=0,connected=false,sent=new Set()
@@ -1340,7 +1341,7 @@ function shareInk({name,target,current},pages,itemsOf,draw){
   clearTimeout(retry)
   life=new AbortController();key=secret()
   try{
-   const joined=await request('join',{client,target})
+   const joined=await request('join',{client,target,session})
    if(stopped)return
    for(const id of others.keys())if(!joined.others.includes(id))others.delete(id)
    for(const id of joined.others)if(!others.has(id))others.set(id,{lines:{}})
@@ -1700,6 +1701,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    if(e.button!==0||!enabled||bar.hidden)return
    e.stopPropagation();e.preventDefault()
    if(ring.busy()||!ready())return
+   remote?.resume()
    layer.setPointerCapture(e.pointerId)
    if(e.pointerType==='pen'){stylus=true;cancel()}
    if(e.pointerType==='touch'){

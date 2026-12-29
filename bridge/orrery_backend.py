@@ -4324,7 +4324,7 @@ def _ink_stamp(path):
         return media_signature(info)
 
 
-async def ink_room(request, store, target, name):
+async def ink_room(request, store, target, name, session=None):
     from conversation_preview import resolve_clicked_path
     version = target.pop('version')
     if not isinstance(version, str) or not re.fullmatch('[0-9a-f]{64}', version):
@@ -4372,24 +4372,32 @@ async def ink_room(request, store, target, name):
     stamp = await asyncio.to_thread(_ink_stamp, path)
     if (grant and stamp != grant.signature) or (await asyncio.to_thread(hashlib.sha256, data)).hexdigest() != version:
         raise ValueError
-    bound = conversation_binding(row) if row else None
+    # File tabs use the active composer's draft. A recorded preview already
+    # carries its verified transcript binding, including desktop PDF grants.
+    bound = conversation_binding(row) if row else origin.owner if origin else None
+    if mobile and bound and bound[0] != name:
+        raise ValueError
+    if (name or session) and (not bound or bound[0] != (name or session)):
+        bound = conversation_binding(await conversation_bound_row(request, name or session))
 
     async def check(req):
         if ref:
             store.owner(ref)
         if media and store.media_context(media) is not grant:
             raise ValueError
-        if bound or origin:
-            current = await conversation_bound_row(req, row['name'] if row else origin.owner[0])
-            if bound and conversation_binding(current) != bound:
+        if bound:
+            current = await conversation_bound_row(req, bound[0])
+            if conversation_binding(current) != bound:
                 raise ValueError
             if origin:
+                if origin.owner != bound:
+                    current = await conversation_bound_row(req, origin.owner[0])
                 await asyncio.to_thread(origin.verify, current)
-        elif grant and isinstance(grant.origin, LinkedDesktopPdfOrigin):
+        if grant and isinstance(grant.origin, LinkedDesktopPdfOrigin):
             await asyncio.to_thread(store.verify_linked_pdf, grant, listed=False)
         elif 'document' in target and await asyncio.to_thread(store.document_media_path,*args[:2],wiki=args[2]) != path:
             raise ValueError
-    return (path, version, stamp), check
+    return (path, version, stamp, bound), check
 
 
 async def preview_ink(request):
@@ -4414,7 +4422,10 @@ async def preview_ink(request):
             client = body['client']
             if not isinstance(client,str) or not re.fullmatch('[a-f0-9]{48}', client):
                 raise ValueError
-            room, check = await ink_room(request, store, body['target'], name)
+            session = body.get('session')
+            if session is not None and (mobile or not isinstance(session, str)):
+                raise ValueError
+            room, check = await ink_room(request, store, body['target'], name, session)
             if key in peers or len(peers) >= 48:
                 raise ValueError
             peer = InkPeer(peers, key, (name, client), room, check, request)
