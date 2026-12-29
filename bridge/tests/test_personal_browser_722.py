@@ -363,13 +363,21 @@ def test_browser_settings_link_needs_the_browser_button_or_a_chosen_mode(tour_br
       spawnBrowserSettings.dispatchEvent(new PointerEvent('pointerleave'));
       await wait(450);
       spawnBrowserMode='temporary';spawnBrowserChosen=true;updateSpawnAvailability();
-      const chosenOn=shown();
+      const temporary=shown();
+      spawnBrowserMenu.showPopover();updateSpawnAvailability();
+      const expanded=shown();
+      spawnBrowserMenu.hidePopover();
+      spawnBrowserMode='personal';updateSpawnAvailability();
+      const personal=shown();
+      spawnBrowserMode='ego';updateSpawnAvailability();
+      const ego=shown();
       spawnBrowserMode='off';updateSpawnAvailability();
       const chosenOff=shown();
-      return {initial,hovered,travelled,left,chosenOn,chosenOff};
+      return {initial,hovered,travelled,left,temporary,expanded,personal,ego,chosenOff};
     })()""")
     assert result == {"initial": False, "hovered": True, "travelled": True,
-                      "left": False, "chosenOn": True, "chosenOff": False}
+                      "left": False, "temporary": False, "expanded": True,
+                      "personal": True, "ego": True, "chosenOff": False}
 
 
 def test_api71_ego_login_profiles_remain_visible_and_can_be_edited_individually(tour_browser):

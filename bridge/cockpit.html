@@ -16759,7 +16759,8 @@ function updateSpawnAvailability(){
   spawnStatus.textContent=message;spawnStatus.title=message;spawnStatus.hidden=!message;
   spawnStatus.classList?.toggle('spawn-browser-approval',message===browserNotice&&personal?.state==='approval');
   spawnBrowserSettings.hidden=spawnTools.hidden||!spawnManagedBrowser()||
-    !(spawnBrowserHint||spawnBrowserMenu.matches(':popover-open')||(spawnBrowserChosen&&spawnBrowserMode!=='off'));
+    !(spawnBrowserHint||spawnBrowserMenu.matches(':popover-open')||
+      (spawnBrowserChosen&&(spawnBrowserMode==='personal'||spawnBrowserMode==='ego')));
   spawnBrowserSettings.disabled=busy;
 }
 spawnModelSearch.addEventListener('input',()=>{
