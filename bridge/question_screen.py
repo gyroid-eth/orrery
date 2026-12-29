@@ -1054,9 +1054,66 @@ def agy_approval_candidate(text):
     return False
 
 
+def startup_question(text, harness):
+    """Only expose complete, current native menus. Keep the CLI's words and order."""
+    if harness not in ('claude', 'codex') or not isinstance(text, str) or len(text) > 65536:
+        return None
+    rows = [line.strip() for line in SGR.sub('', text).replace('\xa0', ' ').splitlines() if line.strip()]
+    if len(rows) < 4:
+        return None
+    options = [re.fullmatch(r'([❯›>] )?(?:([12])\. )?(.+)', row) for row in rows[-3:-1]]
+    if not all(options) or [m[2] for m in options] not in ([None, None], ['1', '2']):
+        return None
+    selected = [i for i, m in enumerate(options, 1) if m[1]]
+    if len(selected) != 1:
+        return None
+    labels = [m[3] for m in options]
+    footer = rows[-1].lower().replace('•', '·')
+    if harness == 'codex':
+        footer = re.sub(r' · [⌃^]c quit$', '', footer)
+    if harness == 'claude':
+        if labels == ['No, keep browser tools off', 'Yes, use my browser']:
+            if footer != 'enter to confirm · esc to keep browser tools off':
+                return None
+            titles = ('Claude in Chrome extension detected',)
+        elif not re.fullmatch(r'enter (?:to )?(?:confirm|continue) · esc (?:to )?(?:cancel|exit|close)', footer):
+            return None
+        elif set(labels) == {'No, exit', 'Yes, I accept'}:
+            titles = ('WARNING: Claude Code running in Bypass Permissions mode',)
+        elif set(labels) == {'No, exit', 'Yes, I trust this folder'}:
+            titles = ('Accessing workspace:', 'Quick safety check', 'Trust this folder?')
+        else:
+            return None
+    elif (labels, footer) in [
+            (['Trust and continue', 'Quit'], 'enter continue · esc quit'),
+            (['Trust and continue', 'Back to Agent Command Center'], 'enter continue · esc back')]:
+        titles = ('Folder access', 'Trust this folder?')
+    elif labels == ['Yes, continue', 'No, quit'] and footer == 'press enter to continue':
+        titles = ('You are in ',)
+    else:
+        return None
+    body = rows[:-3]
+    while body and re.fullmatch(r'[─━]+', body[0]):
+        body.pop(0)
+    if not body or not body[0].removeprefix('> ').startswith(titles):
+        return None
+    if harness == 'codex' and not any('trust ' in line.lower() for line in body):
+        return None
+    prompt = body[0] + ('\n' + ' '.join(body[1:]) if len(body) > 1 else '')
+    if len(prompt) > 1000 or any(c in prompt for c in ('\ufffd', '\x00', '\x1b', '…', '❯', '›')):
+        return None
+    category = ('bypass_permissions' if 'Yes, I accept' in labels else
+                'claude_in_chrome' if 'Yes, use my browser' in labels else 'folder_trust')
+    return dict(kind='question', harness=harness, mode='choice', body=prompt, startup=category,
+                choices=[dict(id=i, label=label) for i, label in enumerate(labels, 1)],
+                selected=selected[0], position=0, count=1, multiple=False,
+                draft='', control=rows[-1], _submit=True)
+
+
 def question_candidate(text):
     text = SGR.sub('', text)
     return (any(cue in text for cue in PANEL_CUES)
+            or any(cue in text for cue in ('Yes, I accept', 'Yes, I trust this folder', 'Yes, use my browser'))
             or ('Type something else' in text and bool(re.search(r'(?m)^  ❯    (?:Next|Submit) *$', text)))
             or bool(re.search(r'(?m)^ {0,6}[›❯>] ?[1-9]\. \S', text))
             or agy_approval_candidate(text)
@@ -1077,5 +1134,7 @@ def hermes_approval_locale(rows):
 
 
 def parse_question(text, harness):
+    if startup := startup_question(text, harness):
+        return startup
     parser = {'hermes': parse_hermes_question, 'codex': parse_codex_question, 'dsh': parse_dsh_question, 'agy': parse_agy_question}.get(harness)
     return parser(text) if parser else None

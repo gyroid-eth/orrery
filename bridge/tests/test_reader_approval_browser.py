@@ -136,6 +136,59 @@ def test_antigravity_approval_opens_current_terminal_without_choices(approval_br
     assert not pane.keys.exists()
 
 
+BYPASS = """WARNING: Claude Code running in Bypass Permissions mode
+In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.
+This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged.
+By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.
+ ❯ No, exit
+   Yes, I accept
+ Enter to confirm · Esc to cancel"""
+TRUST = """Accessing workspace:
+Example workspace
+Quick safety check: Is this a project you created or one you trust?
+Claude Code'll be able to read, edit, and execute files here.
+ ❯ No, exit
+   Yes, I trust this folder
+ Enter to confirm · Esc to cancel"""
+
+
+@pytest.mark.parametrize('approval_browser', ['normal', 'demo'], indirect=True)
+def test_reader_startup_confirmation_chain(approval_browser):
+    js,wait,client,pane,_ = approval_browser
+    pane.consent(BYPASS, TRUST)
+    wait("document.querySelector('.reader-approval-main-title').textContent==='Awaiting confirmation'")
+    wait("document.querySelectorAll('.reader-approval-choice:enabled').length===2")
+    assert 'all responsibility' in js("document.querySelector('.reader-approval-lead').textContent")
+    assert not pane.keys.exists()
+    if folder := os.environ.get('ORRERY_SHOT_DIR'):
+        shot = client.call('Page.captureScreenshot', format='png', captureBeyondViewport=False)
+        (Path(folder)/'reader.png').write_bytes(base64.b64decode(shot['data']))
+    for label in ('Yes, I accept', 'Yes, I trust this folder'):
+        wait(f"document.querySelectorAll('.reader-approval-choice:enabled .reader-approval-choice-copy')[1]?.textContent==='{label}'")
+        js("document.querySelectorAll('.reader-approval-choice')[1].click()")
+    wait("approvalTrace.filter(m=>m.state==='sent').length===2")
+    assert 'Starting original task' in pane.capture()
+
+
+def test_reader_declining_startup_closes_without_starting(approval_browser):
+    js, wait, _, pane, _ = approval_browser
+    pane.consent(BYPASS)
+    wait("document.querySelector('.reader-approval-main-title').textContent==='Awaiting confirmation'")
+    wait("document.querySelectorAll('.reader-approval-choice:enabled').length===2")
+    js("document.querySelector('.reader-approval-choice').click()")
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not pane.result.exists():
+        time.sleep(.025)
+    assert json.loads(pane.result.read_text()) == dict(selected=1,key='\r')
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pane.pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(.025)
+    pytest.fail('Declining left the synthetic CLI running')
+
+
 def test_numbered_choice_dialog_opens_with_buttons_and_answers(approval_browser):
     """A 2-choice artifact dialog is one click away from the waiting pane."""
     js,wait,client,pane,_=approval_browser

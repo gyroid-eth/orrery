@@ -322,6 +322,57 @@ class Bridge:
         if self.unknown:raise TimeoutError()
 
 
+@pytest.mark.parametrize('harness,screen,category', [
+    ('claude', """WARNING: Claude Code running in Bypass Permissions mode
+In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.
+This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged.
+By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.
+ ❯ No, exit
+   Yes, I accept
+ Enter to confirm · Esc to cancel""", 'bypass_permissions'),
+    ('claude', """Accessing workspace:
+Example workspace
+Quick safety check: Is this a project you created or one you trust?
+Claude Code'll be able to read, edit, and execute files here.
+ ❯ No, exit
+   Yes, I trust this folder
+ Enter to confirm · Esc to cancel""", 'folder_trust'),
+    ('codex', """Folder access
+Example workspace
+Trust this folder? Codex can read, edit, and run files here.
+› 1. Trust and continue
+  2. Quit
+enter continue · esc quit""", 'folder_trust'),
+    ('claude', """Claude in Chrome extension detected
+Claude will use your Chrome browser by default.
+❯ No, keep browser tools off
+  Yes, use my browser
+Enter to confirm · Esc to keep browser tools off""", 'claude_in_chrome'),
+])
+def test_startup_confirmation_rechecks_the_current_choice(tmp_path, harness, screen, category):
+    from question_screen import question_candidate
+    assert question_candidate(screen)
+    assert not parse_screen(screen+'\n❯ Ready', harness)
+    async def run():
+        b=Bridge(tmp_path)
+        b.screen=screen
+        b.command=harness
+        coordinator=ApprovalCoordinator(b)
+        owner=object()
+        view=await coordinator.inspect('%1', owner)
+        assert view['startup']==category and not b.writes
+        assert view['selected']==1 and len(view['choices'])==2
+        b.screen=screen.replace('Example workspace', 'Another workspace') if 'Example workspace' in screen else screen+'\n❯ Ready'
+        stale=await coordinator.answer('%1', owner, view['token'], 1, 'stale')
+        assert stale['state'] in ('changed','refused') and not b.writes
+        b.screen=screen
+        view=await coordinator.inspect('%1', owner)
+        result=await coordinator.answer('%1', owner, view['token'], 1, 'confirm')
+        assert result['state']=='sent' and b.writes==[['Enter']]
+        assert json.loads((tmp_path/'approval-actions.jsonl').read_text().splitlines()[-1])['startup_question']==category
+    asyncio.run(run())
+
+
 def test_shared_question_choice_preserves_validation_and_write_in_identity():
     import question_choice
     import question_screen

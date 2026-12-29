@@ -51,6 +51,8 @@
     // No text here authorizes a choice or supplies keys.
     function requestCopy(data){
       const lines=(data.body||'').split('\n');
+      if(data.startup)return {kind:data.harness==='codex'?'Codex':'Claude',title:lines[0],
+        summary:lines[0],lead:lines.slice(1).join('\n')};
       if(data.kind==='question')return {kind:({hermes:'Hermes',codex:'Codex',dsh:'dsh',agy:'Antigravity',claude:'Claude'}[data.harness]||'')+' · Question',title:data.body,
         summary:data.body,lead:data.context||'',after:data.mode==='other'?'Write your answer in the message field.':''};
       if(data.kind==='read')return {kind:'Claude · Read',title:lines[0],target:lines[1],after:lines[2],
@@ -151,7 +153,7 @@
         return false;
       };
       const copy=requestCopy(data);
-      const waiting=data.kind==='question'?'Waiting for your answer':'Approval needed';
+      const waiting=data.startup?'Awaiting confirmation':data.kind==='question'?'Waiting for your answer':'Approval needed';
       const summaryTitle=data.kind==='question'&&pending?'Checking the question. Please wait.':row.notice||waiting;
       setText(mainTitle,row.state==='ready'?summaryTitle:row.state==='sending'?'Sending response…':data.message||'Approval needs terminal review');
       setText(summary,copy.summary);
@@ -319,6 +321,7 @@
       if(row.seen===text&&(!force||(row.state==='ready'&&row.data.kind==='question')))return;
       row.seen=text;
       row.candidate=/Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads| needs your input|to submit answer|tab to add notes \| enter to|tab or esc to clear notes \| enter to|📋 Question |Navigate · enter Select · esc Skip|space Toggle · enter Submit · esc Skip|enter Submit · esc Back/.test(text)||
+        /Yes, I accept|Yes, I trust this folder|Yes, use my browser/.test(text)||
         /(?:^|\n) {0,6}[›❯>] ?[1-9]\. \S/.test(text)||
         text.includes('Run this command?')||
         (/↑\/↓ (?:to select, Enter to confirm|で選択、Enter で確定)/.test(text)&&/(?:^|\n) *⚠\uFE0F? +❯(?:\n|$)/.test(text))||

@@ -765,7 +765,7 @@ class ApprovalCoordinator:
         except (Exception, asyncio.CancelledError):
             return dict(state='unavailable', message='Pane unavailable')
 
-    def _log(self, pane, operation, choice, keys, state, record_digest=None, *, refusal_reason=None):
+    def _log(self, pane, operation, choice, keys, state, record_digest=None, *, refusal_reason=None, startup=None):
         try:
             folder = self.bridge.config.history_dir
             if folder is None:
@@ -774,6 +774,8 @@ class ApprovalCoordinator:
             folder = Path(folder);folder.mkdir(parents=True, exist_ok=True)
             row = dict(ts=time.time(), pane=pane, incarnation=self.bridge._incarnation,
                        operation=operation, choice=choice, keys=keys, state=state)
+            if startup:
+                row['startup_question'] = startup
             if record_digest:
                 row['record_digest'] = record_digest
             if refusal_reason:
@@ -1055,7 +1057,8 @@ class ApprovalCoordinator:
                     if claim is not None and not claim():
                         return dict(state='refused', message='Response not sent — input expired')
                     row['used'] = True
-                    warning = self._log(pane, operation, choice, keys, 'dispatching', record_digest)
+                    warning = self._log(pane, operation, choice, keys, 'dispatching', record_digest,
+                                        startup=parsed.get('startup'))
                     started = True
                     if is_question:
                         await self._question_keys(pane, snapshot, parsed, choice, keys, raw, valid, check=check)
@@ -1100,7 +1103,7 @@ class ApprovalCoordinator:
                           message='Outcome unknown — check terminal' if started else message, retryable=not started)
         if row is not None and started:
             log_warning = self._log(pane, operation, choice, keys, result['state'], record_digest,
-                                    refusal_reason=refusal_reason)
+                                    refusal_reason=refusal_reason, startup=original.get('startup'))
             result['logWarning'] = log_warning or result.get('logWarning', False)
         if row is not None and row['used']:
             row['result'] = result
