@@ -389,6 +389,29 @@ def test_browser_icon_selects_modes_without_adding_a_layout_control(tour_browser
     assert result['agyPayload'] == {'tools': {'browser_mode': 'temporary'}}
 
 
+@pytest.mark.parametrize('harness', ['claude-code', 'codex-cli', 'antigravity', 'dsh', 'hermes'])
+def test_personal_notice_and_browser_dot(tour_browser, harness):
+    _, evaluate = tour_browser
+    result = evaluate("""(()=>{
+      openSpawnModal();
+      selHarness=HARNESS;
+      selProvider={'claude-code':'claude','codex-cli':'codex',antigravity:'gemini'}[selHarness]||'deepseek';
+      const key=spawnBrowserKey();
+      spawnCatalog={providers:[{id:selProvider,models:[]}],browser_modes:{[key]:['off','temporary','personal']},
+        personal_browser_status:{[key]:{state:'approval',reason:'Choose Allow in Google Chrome.',unavailable:false}}};
+      renderSpawnTools();updateSpawnAvailability();
+      const button=spawnBrowserUse,dot=getComputedStyle(button,'::after');
+      const temporary=button.dataset.browserMode,notice=spawnStatus.textContent;
+      const icon=getComputedStyle(button.querySelector('svg'));
+      const aligned=dot.content!=='none'&&Math.abs(parseFloat(dot.left)+2.5-(button.clientWidth+parseFloat(icon.width))/2)<2&&
+        Math.abs(parseFloat(dot.top)+2.5-(button.clientHeight-parseFloat(icon.height))/2)<2;
+      spawnBrowserChoices.find(([mode])=>mode==='personal')[1].click();
+      return {temporary,notice,aligned,personal:spawnStatus.textContent};
+    })()""".replace('HARNESS', json.dumps(harness)))
+    assert result['temporary'] == 'temporary' and result['aligned']
+    assert 'Choose Allow' not in result['notice'] and 'Choose Allow' in result['personal']
+
+
 @pytest.mark.parametrize('browser_modes', [False, True])
 def test_wsl_computer_use_is_opt_in_and_uses_managed_screen(tour_browser, browser_modes):
     _, evaluate = tour_browser
@@ -1288,7 +1311,7 @@ def test_home_folder_of_a_draft_and_of_another_machine(tour_browser):
                           again=0, remote=['~','fixture'])
 
 
-@pytest.mark.parametrize('width', [1600, 390])
+@pytest.mark.parametrize('width', [1600, 1280, 390])
 def test_long_folder_only_compresses_the_folder_chip(tour_browser, width):
     client,evaluate=tour_browser
     client.call('Emulation.setDeviceMetricsOverride',width=width,height=850,deviceScaleFactor=1,mobile=False)
@@ -1311,6 +1334,28 @@ def test_long_folder_only_compresses_the_folder_chip(tour_browser, width):
         openSpawnModal();await loadSpawnCatalog();await new Promise(resolve=>setTimeout(resolve,550));
         selScientist='Leeuwenhoek';spawnAdjective.value='ResourcefulThoughtful';
         spawnRole.value='Release engineering';updateNameCard();
+        const machine=[];
+        if(innerWidth===1280){
+          spawnMachines=[{slug:'',name:'Polar Station',color:'#f3d9a9',usable:true},
+                         {slug:'other',name:'Orbit',usable:true}];
+          paintSpawnMachines();
+          for(const theme of ['dark','light']){
+            OrreryColorTheme.setPreference(theme);
+            await document.fonts.ready;
+            await Promise.all(spawnLauncher.getAnimations({subtree:true})
+              .filter(animation=>animation instanceof CSSTransition).map(animation=>animation.finished.catch(()=>{})));
+            const color=node=>getComputedStyle(node).color;
+            const text=document.createRange();
+            text.selectNodeContents(spawnMachineLabel);
+            const labelWidth=spawnMachineLabel.getBoundingClientRect().width;
+            machine.push({
+              readable:labelWidth>0&&text.getBoundingClientRect().width<=labelWidth,
+              aligned:spawnSubmit.getBoundingClientRect().right<=spawnLauncher.getBoundingClientRect().right,
+              truncated:folderLabel.clientWidth>0&&folderLabel.scrollWidth>folderLabel.clientWidth,
+              contrast:[spawnMachineLabel,spawnMachineButton.querySelector('svg')].every(n=>color(n)===color(folderLabel))
+            });
+          }
+        }
         const long={label:folderLabel.textContent,title:spawnDirButton.title,payload:spawnPayloadFromForm(),
           modelWidth:modelChip().width,folderShortened:folderLabel.scrollWidth>folderLabel.clientWidth,
           modelFits:spawnModelLabel.scrollWidth<=spawnModelLabel.clientWidth&&
@@ -1318,10 +1363,13 @@ def test_long_folder_only_compresses_the_folder_chip(tour_browser, width):
           pips:spawnPips.querySelectorAll('i').length,model:spawnModelLabel.textContent,
           modelTitle:spawnModelButton.title,modelOnscreen:modelChip().right<=spawnLauncher.getBoundingClientRect().right};
         await browseDir('~');
-        return {long,home:{label:folderLabel.textContent,title:spawnDirButton.title,modelWidth:modelChip().width},
+        return {long,machine,home:{label:folderLabel.textContent,title:spawnDirButton.title,modelWidth:modelChip().width},
           generic:compactSpawnModelLabel('vendor/Qwen3.8-Flash-Next-IQ3_XXS')};
       }finally{window.fetch=original;}
     })()'''.replace('DATA',json.dumps(data)))
+    if width == 1280:
+        assert result['machine'] == [dict(readable=True, aligned=True, truncated=True, contrast=light)
+                                     for light in (False, True)]
     assert result['long']['label']==leaf and result['long']['title']==path
     payload=result['long']['payload']
     assert (payload['dir'],payload['model'],payload['effort'])==(path,model,'high')
@@ -1329,6 +1377,46 @@ def test_long_folder_only_compresses_the_folder_chip(tour_browser, width):
     assert result['long']['folderShortened'] and result['long']['modelFits'] and result['long']['modelOnscreen']
     assert result['long']['pips']==5 and result['generic']=='Qwen3.8-Flas…XXS'
     assert result['home']==dict(label='~',title=home,modelWidth=result['long']['modelWidth'])
+
+
+@pytest.mark.parametrize('theme', ['light', 'dark'])
+def test_remote_dsh_warns_before_launch_and_in_review(tour_browser, theme):
+    _, evaluate = tour_browser
+    result = evaluate("""(async()=>{
+      OrreryColorTheme.setPreference(THEME);
+      openSpawnModal({task:'Review the fixture'});
+      await loadSpawnCatalog();
+      spawnMachineSlug='peer';spawnRemoteModel=spawnRemoteDir=0;
+      const route={id:'dsh',key:'dsh'};
+      spawnRemoteCatalog={directories:[{path:'/fixture'}],models:[{model:'fixture',harnesses:[route]}]};
+      const warning=document.getElementById('railPolicyWarning');
+      let summary;
+      window.confirm=text=>{summary=text;return false};
+      function review(mode,enabled){
+        spawnRemoteCatalog.dsh_approval_default=mode;
+        spawnRemoteCatalog.full_access=enabled;
+        renderRemoteSpawnTools();updateSpawnAvailability();
+        summary='';
+        document.getElementById('railReview').click();
+        return [warning.innerText,warning.offsetHeight>0,railAccess.disabled,summary];
+      }
+      const unknown=review(undefined,false),danger=review('danger-full-access',true);
+      const safe=['workspace-write','auto-review'].map(mode=>review(mode,true));
+      route.key=route.id='hermes';
+      const other=review(undefined,false);
+      route.key=route.id='dsh';review(undefined,false);
+      spawnMachineSlug='';syncRail(true);
+      return {unknown,danger,safe,other,local:warning.hidden};
+    })()""".replace('THEME', json.dumps(theme)))
+    for key, message in [('unknown', 'Remote launch may use Full access.'),
+                         ('danger', 'Remote default: Full access.')]:
+        text, visible, disabled, summary = result[key]
+        assert visible and disabled == (key == 'unknown')
+        assert text == message + ' For Workspace, launch on the target computer.'
+        assert text in summary
+    for _, visible, _, summary in [*result['safe'], result['other']]:
+        assert not visible and 'For Workspace' not in summary
+    assert result['local']
 
 
 def test_peer_local_effort_is_optional_after_redraw(tour_browser):

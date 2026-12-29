@@ -322,6 +322,205 @@ class Bridge:
         if self.unknown:raise TimeoutError()
 
 
+BYPASS = """WARNING: Claude Code running in Bypass Permissions mode
+In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.
+This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged.
+By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.
+ ❯ No, exit
+   Yes, I accept
+ Enter to confirm · Esc to cancel"""
+TRUST = """Accessing workspace:
+/fixture/workspace
+Quick safety check: Is this a project you created or one you trust?
+Claude Code'll be able to read, edit, and execute files here.
+ ❯ No, exit
+   Yes, I trust this folder
+ Enter to confirm · Esc to cancel"""
+CODEX_TRUST = """Folder access
+/fixture/workspace
+Trust this folder? Codex can read, edit, and run files here, subject to your
+permission settings. Folder settings can run code automatically, even without
+a model request. Continue only if you trust these files. Your trust decision will be saved.
+› 1. Trust and continue
+  2. Quit
+enter continue · esc quit"""
+
+
+MAC_BYPASS = """WARNING: Claude Code running in Bypass Permissions mode
+In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.
+This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged.
+By proceeding, you accept all responsibility for actions taken while running
+in Bypass Permissions mode.
+
+https://code.claude.com/docs/en/security
+
+❯ No, exit
+  Yes, I accept
+
+enter to confirm · esc to cancel"""
+
+CHROME_STARTUP = """Claude in Chrome extension detected
+Browser access allows the assistant to use signed-in tabs.
+❯ No, keep browser tools off
+  Yes, use my browser
+Enter to confirm · Esc to keep browser tools off"""
+
+
+@pytest.mark.parametrize('harness,screen', [
+    ('claude', MAC_BYPASS.replace('\n'.join(MAC_BYPASS.splitlines()[1:3]), '')),
+    ('codex', 'Trust this folder?\n/fixture/workspace\nYour trust decision will be saved.\n'
+     + CODEX_TRUST.split('\n', 5)[5]),
+    ('claude', TRUST.replace(TRUST.splitlines()[3], 'Your choice will be saved.')),
+    ('claude', CHROME_STARTUP.replace(CHROME_STARTUP.splitlines()[1], 'Chrome is already installed.')),
+    ('codex', CODEX_TRUST.replace('Codex can read, edit, and run files here, subject to your\npermission settings. ', '')),
+])
+def test_missing_startup_risk(harness, screen):
+    assert parse_screen(screen, harness) is None
+
+
+@pytest.mark.parametrize('harness,screen,changed', [
+    ('claude', MAC_BYPASS.replace(MAC_BYPASS.splitlines()[1], 'Commands may run without approval.'),
+     'Commands may run without approval.'),
+    ('claude', MAC_BYPASS.replace(MAC_BYPASS.splitlines()[2], 'Use only in an isolated environment.'),
+     'Use only in an isolated environment.'),
+    ('claude', MAC_BYPASS, 'https://code.claude.com/docs/en/security'),
+    ('claude', BYPASS.replace('In Bypass Permissions mode,', 'Help: https://example.org/guide\nIn Bypass Permissions mode,'), 'Help: https://example.org/guide'),
+    ('codex', CODEX_TRUST.replace('Folder access', 'Trust this folder?'), '/fixture/workspace'),
+    ('claude', MAC_BYPASS.replace('will not ask', 'will no longer ask'), 'will no longer ask'),
+    ('claude', TRUST.replace("Claude Code'll be able to", 'This allows Claude to'), 'This allows Claude to'),
+    ('codex', CODEX_TRUST.replace('decision will be saved', 'choice persists across visits'), 'choice persists across visits'),
+    ('claude', CHROME_STARTUP, 'Browser access allows the assistant to use signed-in tabs.'),
+])
+def test_startup_displays_current_prose(harness, screen, changed):
+    view = parse_screen(screen, harness)
+    assert view['_submit'] and changed in view['body']
+    assert view['body'].splitlines() == [s.strip() for s in screen.splitlines() if s.strip()][:-3]
+
+
+@pytest.mark.parametrize('harness,screen', [
+    ('claude', MAC_BYPASS.splitlines()[0]+'\nhttps://example.org/help\n'+BYPASS.split('\n',4)[4]),
+    ('claude', TRUST.replace('/fixture/workspace','/fixture/...')),
+    ('claude', TRUST.replace('❯', ' ')),
+    ('claude', TRUST.replace('   Yes', ' ❯ Yes')),
+    ('claude', MAC_BYPASS.replace('esc to cancel', 'esc')),
+    ('codex', CODEX_TRUST.replace('/fixture/workspace\n','')),
+    ('codex', CODEX_TRUST.replace('workspace','work\nspace')),
+    ('codex', CODEX_TRUST.replace('Trust this folder?', 'Trust applies to the repository root:\nTrust this folder?')),
+])
+def test_incomplete_startup_structure(harness, screen):
+    assert parse_screen(screen, harness) is None
+
+
+@pytest.mark.parametrize('harness,screen,category', [
+    ('claude', MAC_BYPASS, 'bypass_permissions'),
+    ('claude', BYPASS, 'bypass_permissions'),
+    ('claude', TRUST, 'folder_trust'),
+    ('codex', CODEX_TRUST, 'folder_trust'),
+    ('claude', """Claude in Chrome extension detected
+Claude will use your Chrome browser by default.
+❯ No, keep browser tools off
+  Yes, use my browser
+Enter to confirm · Esc to keep browser tools off""", 'claude_in_chrome'),
+])
+def test_startup_confirmation_rechecks_the_current_choice(tmp_path, harness, screen, category):
+    from question_screen import question_candidate
+    assert question_candidate(screen)
+    assert not parse_screen(screen+'\n❯ Ready', harness)
+    async def run():
+        b=Bridge(tmp_path)
+        b.screen=screen
+        b.command=harness
+        coordinator=ApprovalCoordinator(b)
+        owner=object()
+        view=await coordinator.inspect('%1', owner)
+        assert view['startup']==category and not b.writes
+        assert view['selected']==1 and len(view['choices'])==2
+        b.screen=screen.replace('/fixture/workspace', '/fixture/other') if '/fixture/workspace' in screen else screen+'\n❯ Ready'
+        stale=await coordinator.answer('%1', owner, view['token'], 1, 'stale')
+        assert stale['state'] in ('changed','refused') and not b.writes
+        b.screen=screen
+        view=await coordinator.inspect('%1', owner)
+        result=await coordinator.answer('%1', owner, view['token'], 1, 'confirm')
+        assert result['state']=='sent' and b.writes==[['Enter']]
+        assert json.loads((tmp_path/'approval-actions.jsonl').read_text().splitlines()[-1])['startup_question']==category
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('harness,screen,missing', [
+    ('claude', TRUST, [1, 2, 3]),
+    ('claude', TRUST, [1]),
+    ('claude', TRUST, [3]),
+    ('codex', CODEX_TRUST, [1]),
+    ('codex', CODEX_TRUST, [3]),
+    ('codex', CODEX_TRUST, [2, 3, 4]),
+    ('claude', MAC_BYPASS, [1, 2]),
+    ('claude', BYPASS, [1, 2, 3]),
+    ('claude', BYPASS, [1]),
+    ('claude', BYPASS, [2]),
+    ('claude', BYPASS, [3]),
+])
+def test_incomplete_consent_cannot_reuse_a_ready_token(tmp_path, harness, screen, missing):
+    async def run():
+        bridge = Bridge(tmp_path)
+        bridge.command, bridge.screen = harness, screen
+        coordinator = ApprovalCoordinator(bridge)
+        owner = object()
+        ready = await coordinator.inspect('%1', owner)
+        bridge.screen = '\n'.join(line for i,line in enumerate(screen.splitlines()) if i not in missing)
+        assert parse_screen(bridge.screen, harness) is None
+        clipped = await coordinator.inspect('%1', owner)
+        assert clipped['state'] == 'terminal' and not clipped.get('choices') and 'token' not in clipped
+        result = await coordinator.answer('%1', owner, ready['token'], 2, 'stale')
+        assert result['state'] in ('changed', 'refused') and not bridge.writes
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('frame,answerable', [
+    ('0.158-trust-frame', True), ('0.167-trust-frame', True),
+    ('0.172-trust-frame', True), ('0.174-trust-frame', True),
+    ('0.174-trust-frame-wrapped', False), ('0.177-trust-frame', False),
+])
+def test_recorded_codex_startup_targets(frame, answerable):
+    import os
+    root = os.environ.get('ORRERY_TEST_TELEMETRY_ROOT')
+    if not root:
+        pytest.skip('Set ORRERY_TEST_TELEMETRY_ROOT for the recorded Codex screens')
+    text = (Path(root) / 'tests' / 'fixtures' / f'codex-{frame}.txt').read_text()
+    parsed = parse_screen(text, 'codex')
+    if answerable:
+        assert parsed and parsed['_submit'] and parsed['startup'] == 'folder_trust'
+    else:
+        assert parsed is None
+
+
+def test_codex_repository_trust_requires_the_second_target():
+    note = ("Note: You’re in a subdirectory of a Git project. Trusting will\n"
+            "apply to the repository root:\n/fixture/repository\n")
+    screen = CODEX_TRUST.replace('Trust this folder?', note + 'Trust this folder?')
+    assert '/fixture/repository' in parse_screen(screen, 'codex')['body']
+    assert parse_screen(screen.replace('/fixture/repository', ''), 'codex') is None
+
+
+def test_bare_codex_trust_heading_cannot_become_a_numbered_question():
+    assert parse_screen('Trust this folder?\n› 1. Trust and continue\n  2. Quit\nenter continue · esc quit', 'codex') is None
+
+
+def test_startup_menu_replaced_after_down_never_gets_enter(tmp_path):
+    async def run():
+        bridge = Bridge(tmp_path)
+        bridge.command, bridge.screen = 'claude', BYPASS
+        async def move(pane, keys):
+            bridge.writes.append(keys)
+            bridge.screen = TRUST
+        bridge.approval_keys_locked = move
+        coordinator = ApprovalCoordinator(bridge)
+        owner = object()
+        view = await coordinator.inspect('%1', owner)
+        result = await coordinator.answer('%1', owner, view['token'], 2, 'consent')
+        assert result['state'] != 'sent' and bridge.writes == [['Down']]
+    asyncio.run(run())
+
+
 def test_shared_question_choice_preserves_validation_and_write_in_identity():
     import question_choice
     import question_screen

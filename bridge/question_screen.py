@@ -1054,9 +1054,144 @@ def agy_approval_candidate(text):
     return False
 
 
+def startup_candidate(text):
+    """A partial consent menu must not fall through to generic numbered choices."""
+    tail = [row.strip() for row in SGR.sub('', text).splitlines() if row.strip()][-4:]
+    return any(re.fullmatch(r'(?:[❯›>] )?(?:[12]\. )?(?:No, exit|Yes, I accept|'
+                            r'Yes, I trust this folder|Yes, use my browser|Trust and continue|'
+                            r'Back to Agent Command Center|No, quit)', row) for row in tail)
+
+
+def _startup_target(row):
+    return bool(re.fullmatch(r'(?:/|~/|[A-Za-z]:[\\/])\S.*', row)) and '...' not in row
+
+
+def _complete_startup_body(body, category, harness):
+    """Check screen structure without reconstructing or authorizing its prose."""
+    heading, *rows = body
+    if any('...' in row or re.match(r'[>❯›]\s', row) for row in body):
+        return False
+    # A help link can move, but never substitutes for a warning or a path.
+    rows = [row for row in rows if not re.fullmatch(
+        r'(?:(?:Learn more|Help|Security guide):?\s+)?https?://\S+', row, re.I)]
+    if category == 'bypass_permissions':
+        if heading != 'WARNING: Claude Code running in Bypass Permissions mode':
+            return False
+    elif category == 'claude_in_chrome':
+        if heading != 'Claude in Chrome extension detected':
+            return False
+    else:
+        headings = ('Trust this folder?', 'Accessing workspace:' if harness == 'claude' else 'Folder access')
+        if heading not in headings or not rows or not _startup_target(rows.pop(0)):
+            return False
+        # A standalone path fragment immediately after either target could
+        # be a continuation of the path, not part of the explanation.
+        if not rows or re.fullmatch(r'\S+', rows[0]):
+            return False
+        if harness == 'codex':
+            text = ' '.join(rows)
+            if re.search(r'^Note:|\b(?:subdirectory|repository root)\b', text, re.I):
+                roots = [i for i, row in enumerate(rows) if re.search(r'repository root:$', row, re.I)]
+                if len(roots) != 1 or roots[0]+1 >= len(rows) or not _startup_target(rows[roots[0]+1]):
+                    return False
+                rows = rows[roots[0]+2:]
+                if not rows or re.fullmatch(r'\S+', rows[0]):
+                    return False
+    # Links, headings, paths and a question alone do not explain consent.
+    detail = ' '.join(row for row in rows if not _startup_target(row))
+    prose = re.sub(r'https?://\S+|\b(?:Learn more|Security guide)\b', '', detail).strip()
+    # A missing wrapped row can splice two determiners together, even
+    # though the heading, final sentence and choices are already present.
+    if re.search(r'\b(?:your|the|an?)\n(?:your|the|an?)\b', '\n'.join(rows), re.I):
+        return False
+    if not re.search(r'[.!?]$', prose):
+        return False
+
+    # Require related evidence in the same sentence, independent of soft
+    # wraps. Never use the heading, choices or help URL as warning text.
+    sentences = re.split(r'(?<=[.!?])\s+', prose.casefold().replace('’', "'"))
+
+    def explains(*patterns):
+        return any(all(re.search(r'\b(?:' + pattern + r')\b', sentence)
+                       for pattern in patterns) for sentence in sentences)
+
+    execution = r'run(?:s|ning)?|execut(?:e[sd]?|ing|ion)|perform(?:s|ing)?'
+    if category == 'bypass_permissions':
+        unchecked = explains(
+            execution, r'commands?|actions?|tools?|operations?',
+            r"(?:not|never|no longer|won't) (?:ask|prompt|request|require|seek)"
+            r'|without (?:first )?(?:asking|prompting|(?:your |prior )?(?:approval|permission|confirmation))'
+            r'|(?:skip|bypass)(?:es|s|ing)? (?:approval|permission) checks?')
+        isolation = explains(r'sandbox(?:ed)?|vm|virtual machine|isolated (?:environment|container)|container',
+                             r'only|should|recommend(?:ed|s)?|use[sd]?|run')
+        responsibility = explains(r'accept|assume|take|bear', r'responsibility|liability|risks?') or explains(
+            r'you', r'responsible|accountable|liable')
+        return unchecked and isolation and responsibility
+    if category == 'claude_in_chrome':
+        return explains(r'chrome|browser', r'use|access|control', r'default|signed-in tabs?')
+
+    files = r'files?|code|scripts?'
+    operations = explains(files, execution, r'read|view', r'edit|modify|write|change')
+    if harness == 'codex':
+        return operations and (heading == 'Trust this folder?' or explains(
+            r'trust', r'folder|files|repository|project|directory'))
+    return operations or explains(files, execution, r'without asking|automatically')
+
+
+def startup_question(text, harness):
+    """Only expose complete, current native menus. Keep the CLI's words and order."""
+    if harness not in ('claude', 'codex') or not isinstance(text, str) or len(text) > 65536:
+        return None
+    rows = [line.strip() for line in SGR.sub('', text).replace('\xa0', ' ').splitlines() if line.strip()]
+    if len(rows) < 4:
+        return None
+    options = [re.fullmatch(r'([❯›>] )?(?:([12])\. )?(.+)', row) for row in rows[-3:-1]]
+    if not all(options) or [m[2] for m in options] not in ([None, None], ['1', '2']):
+        return None
+    selected = [i for i, m in enumerate(options, 1) if m[1]]
+    if len(selected) != 1:
+        return None
+    labels = [m[3] for m in options]
+    footer = rows[-1].lower().replace('•', '·')
+    if harness == 'codex':
+        footer = re.sub(r' · [⌃^]c quit$', '', footer)
+    if harness == 'claude':
+        if labels == ['No, keep browser tools off', 'Yes, use my browser']:
+            if footer != 'enter to confirm · esc to keep browser tools off':
+                return None
+            category = 'claude_in_chrome'
+        elif not re.fullmatch(r'enter (?:to )?(?:confirm|continue) · esc (?:to )?(?:cancel|exit|close)', footer):
+            return None
+        elif set(labels) == {'No, exit', 'Yes, I accept'}:
+            category = 'bypass_permissions'
+        elif set(labels) == {'No, exit', 'Yes, I trust this folder'}:
+            category = 'folder_trust'
+        else:
+            return None
+    elif (labels, footer) in [
+            (['Trust and continue', 'Quit'], 'enter continue · esc quit'),
+            (['Trust and continue', 'Back to Agent Command Center'], 'enter continue · esc back')]:
+        category = 'folder_trust'
+    else:
+        return None
+    body = rows[:-3]
+    while body and re.fullmatch(r'[─━]+', body[0]):
+        body.pop(0)
+    if not body or not _complete_startup_body(body, category, harness):
+        return None
+    prompt = '\n'.join(body)
+    if len(prompt) > 1000 or any(c in prompt for c in ('\ufffd', '\x00', '\x1b', '…', '❯', '›')):
+        return None
+    return dict(kind='question', harness=harness, mode='choice', body=prompt, startup=category,
+                choices=[dict(id=i, label=label) for i, label in enumerate(labels, 1)],
+                selected=selected[0], position=0, count=1, multiple=False,
+                draft='', control=rows[-1], _submit=True)
+
+
 def question_candidate(text):
     text = SGR.sub('', text)
     return (any(cue in text for cue in PANEL_CUES)
+            or any(cue in text for cue in ('Yes, I accept', 'Yes, I trust this folder', 'Yes, use my browser'))
             or ('Type something else' in text and bool(re.search(r'(?m)^  ❯    (?:Next|Submit) *$', text)))
             or bool(re.search(r'(?m)^ {0,6}[›❯>] ?[1-9]\. \S', text))
             or agy_approval_candidate(text)
@@ -1077,5 +1212,7 @@ def hermes_approval_locale(rows):
 
 
 def parse_question(text, harness):
+    if startup := startup_question(text, harness):
+        return startup
     parser = {'hermes': parse_hermes_question, 'codex': parse_codex_question, 'dsh': parse_dsh_question, 'agy': parse_agy_question}.get(harness)
     return parser(text) if parser else None

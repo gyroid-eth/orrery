@@ -8,4 +8,10 @@
 
 Choose a scientist’s portrait to set the name. You can change the adjective. For OpenCode Go, DeepSeek, and local models, choose dsh or Hermes under **Harness** after [setting up the connection](native-setup.md). With two or more computers connected, you can also choose the machine to launch on (**This machine** by default). For models that require an effort, such as Antigravity, New agent opens with Telemetry's default effort selected. To open the Telemetry launch form, use its own **NEW AGENT** control in the Telemetry dashboard.
 
+## Allow an agent to work without approval prompts
+
+Turn on **Full access** to let the agent act without asking for approval at each step. This applies only when you launch a standalone agent yourself from **New agent**. It starts off every time and applies to that launch only. Child agents and model switches (**Switch**) do not inherit it. Reopening the same verified conversation can retain it.
+
+Claude shows a warning the first time. Read it in Reader and answer it yourself. ORRERY never answers it automatically.
+
 [日本語](../start-an-agent.md) · [Cockpit map](cockpit-map.md) · [New agent settings](usage.md#new-agent)

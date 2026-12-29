@@ -8,4 +8,10 @@
 
 科学者の肖像を選ぶと名前が決まり、形容詞は変えられます。OpenCode Go・DeepSeek・Local LLM は[接続の初回設定](native-setup.md)を済ませ、**Harness** で dsh または Hermes を選びます。2 台以上のコンピューターをつないでいるときは、起動するコンピューターも選べます（既定は **This machine**）。Antigravity のように effort の指定が必須の model では、Telemetry の既定の effort が選ばれた状態で開きます。Telemetry の dashboard から起動するときは、Telemetry の **NEW AGENT** を使います。
 
+## 確認なしで実行を許可する
+
+**Full access** をオンにすると、その agent は操作ごとに確認を求めずに作業できます。**New agent** から自分で単独の agent を起動するときだけ使えます。設定はその 1 回限りで、次の起動時はオフに戻ります。子 agent やモデルの切り替え（Switch）には引き継がれません。同じ会話と確認できた再開時は、設定が維持されます。
+
+Claude では初回に警告が表示されます。Reader で内容を確認し、自分で回答してください。ORRERY が自動で回答することはありません。
+
 [English](en/start-an-agent.md) · [画面一覧](cockpit-map.md) · [NEW AGENT の詳しい設定](usage.md#new-agent)

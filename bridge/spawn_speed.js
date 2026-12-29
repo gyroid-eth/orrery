@@ -1,6 +1,6 @@
 // The full catalog tells us whether this Telemetry understands speed. Only
 // the models read for this opening can supply a choice for a new Codex agent.
-function createSpawnSpeed(row, input, hint) {
+function createSpawnSpeed(input) {
   const warning = 'Fast may use more of your usage limit.';
   let model = null, choice = null, review = false;
   let request = null, fresh = null, expires = 0, timer;
@@ -19,13 +19,13 @@ function createSpawnSpeed(row, input, hint) {
   }
 
   function paint() {
-    row.hidden = !model;
     const start = initial();
     input.disabled = start === null;
     input.indeterminate = start === '' && choice === null;
     input.checked = start !== null && (choice ?? start) === 'fast';
     const unavailable = fresh?.has(model) ? 'Fast is unavailable for this model.' : 'Could not check speed options.';
-    hint.textContent = input.disabled ? message || unavailable : (input.indeterminate ? 'Default unknown. ' : '') + warning;
+    input.title = !model ? 'Fast is unavailable for this harness.' : input.disabled ? message || unavailable : (input.indeterminate ? 'Default unknown. ' : '') + warning;
+    input.setAttribute('aria-pressed', input.indeterminate ? 'mixed' : String(input.checked));
   }
 
   function select(id) {

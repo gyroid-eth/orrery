@@ -373,6 +373,18 @@ function placeCrops(box,tiles){
     document.body.appendChild(noticeMenu);
     let noticeControl=toggle,noticeTimer=0,noticeTemporary=false,menuAnchor=null;
     let noticeState={text:'',label:''},noticeOverlay=null;
+    let startup=false,unconfirmed='';
+    function paintUnconfirmed(){
+      retry.hidden=startup;
+      empty.hidden=startup;
+      empty.textContent=startup?'':unconfirmed;
+      message(empty.textContent,startup?'':'Read failed');
+    }
+    function setStartup(active){
+      if(startup===active)return;
+      startup=active;
+      if(unconfirmed)paintUnconfirmed();
+    }
     const expandButton=expandControl||document.createElement('button');
     expandButton.type='button';expandButton.className='oc-btn oc-btn--standard oc-btn--m conversation-expand';expandButton.hidden=true;
     expandButton.innerHTML=root.OrreryIcons?.markup('expand')||expandIcon;expandButton.setAttribute('aria-controls',panelId);
@@ -1870,6 +1882,7 @@ function placeCrops(box,tiles){
     function resetReplyMotion(){lastReplyPoll=null;motion?.stop();}
     function stop(keepFollow=false){stopTailRelease();resetReplyMotion();clearReferenceFlash();referenceJump=null;clearTimeout(timer);clearTimeout(jumpTimer);timer=jumpTimer=0;sessionReloadAttempted=false;endTemporary();if(controller)controller.abort();controller=null;generation++;busy=holding=false;cancelEarlier();if(!keepFollow)followPending=false;}
     function clear({keepSubmissions=false,keepReading=true,keepPreview=false}={}){
+      unconfirmed='';
       filePin?.bind();
       pendingPosition=keepReading?(events.size?readingPosition():pendingPosition):null;
       stopTailRelease();
@@ -2746,6 +2759,7 @@ function placeCrops(box,tiles){
       const token=generation,name=agent,started=Date.now();
       let pollAgain=true,reloadDelay=null;
       if(document.activeElement===retry)scroll.focus({preventScroll:true});
+      unconfirmed='';
       controller=new AbortController();busy=true;retry.hidden=true;paintStatus();
       const options={signal:controller.signal},mine=controller;
       if(direction==='older')options.before=before;
@@ -3105,17 +3119,21 @@ function placeCrops(box,tiles){
           position();
         }else{
           pollAgain=carried||error.code!=='record_too_large'&&!READER_UNAVAILABLE.has(error.code);
-          retry.hidden=false;message(error.message,'Read failed');
           if(BINDING_ERRORS.includes(error.code)&&!(carried&&['history_pending','agent_unavailable'].includes(error.code))){
             carried=false;
             // Never retain content from a stale, unbound or different native session.
             clear({keepSubmissions:error.code==='history_pending',
               keepPreview:['agent_unavailable','history_stale','history_unconfirmed','history_pending'].includes(error.code)});
-            retry.hidden=false;empty.hidden=false;
-            empty.textContent=error.message;
-            message(error.message,'Read failed');
+            if(error.code==='history_unconfirmed'){
+              unconfirmed=error.message;
+              paintUnconfirmed();
+            }else{
+              retry.hidden=false;empty.hidden=false;
+              empty.textContent=error.message;
+              message(error.message,'Read failed');
+            }
             position();
-          }
+          }else{retry.hidden=false;message(error.message,'Read failed');}
         }
         paintActivity(getContext()||{},false);paintStatus();
       }finally{
@@ -3395,7 +3413,7 @@ function placeCrops(box,tiles){
     listen(document,'visibilitychange',()=>{if(document.hidden){resetReplyMotion();quotes.releaseVoice();}preview?.setVisible(opened&&presented&&!document.hidden,{covered:opened&&presented});paintActivity();paintLiveText();if(document.hidden){clearTimeout(timer);timer=0;if(holding)controller?.abort();}else if(opened){if(events.size)plan();else load('initial');}});
     preference();paintControls();
     return Object.freeze({open,close,relocate,canPin,find(){if(opened&&presented)(record?.view.find||finder?.show)?.();},follow:asked=>finder?.follow(asked),findBox:finder?.box,revealSticker,reconcile:context,get opened(){return opened;},get panel(){return panel;},refresh:()=>load(events.size?'newer':'initial'),
-      previewSticker,
+      previewSticker,setStartup,
       async pinFile(file){await initialRead;return filePin?.adopt(file);},
       stickerRefs:()=>[...events.values()].reverse().flatMap(event=>event.references?.map(ref=>ref.id)||[]),
       saveReading:()=>storeReading(events.size?readingPosition():pendingPosition||storedReading()),
@@ -3500,6 +3518,7 @@ function placeCrops(box,tiles){
     sync();
     return Object.freeze({open:()=>{sync();current()?.open();},find(){sync();const view=current();view?.open();view?.find();},revealSticker:target=>current()?.revealSticker(target),
       previewSticker:(...args)=>current()?.previewSticker(...args),
+      setStartup:name=>{for(const entry of views.values())entry.view.setStartup(entry.name===name);},
       pinFile:file=>current()?.pinFile(file),
       stickerRefs:name=>views.get(name)?.view.stickerRefs()||[],
       close:()=>current()?.close(),refresh:()=>current()?.refresh(),

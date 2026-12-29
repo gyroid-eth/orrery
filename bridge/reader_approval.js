@@ -4,7 +4,7 @@
   // These cues come from the terminal. The bridge checks the actual question.
   const LOCALIZED_QUESTION_HINTS=[' が入力を求めています','📋 提问 · 第 '];
   const CLOSED_DISMISS_MS=1800;
-  function mount({screen,getPane,getPanes,send,openTerminal,focusPrompt,onWaitingChange,closeDelayMs=CLOSED_DISMISS_MS}){
+  function mount({screen,getPane,getPanes,send,openTerminal,focusPrompt,onWaitingChange,onStartupChange,closeDelayMs=CLOSED_DISMISS_MS}){
     const rows=new Map(),waits=new Map(),waitCounts=new Map();
     let sequence=0,painted=null,waitingChangeQueued=false;
     // A session can have several panes. An approval takes priority over a question.
@@ -51,6 +51,8 @@
     // No text here authorizes a choice or supplies keys.
     function requestCopy(data){
       const lines=(data.body||'').split('\n');
+      if(data.startup)return {kind:data.harness==='codex'?'Codex':'Claude',title:lines[0],
+        summary:lines[0],lead:lines.slice(1).join('\n')};
       if(data.kind==='question')return {kind:({hermes:'Hermes',codex:'Codex',dsh:'dsh',agy:'Antigravity',claude:'Claude'}[data.harness]||'')+' · Question',title:data.body,
         summary:data.body,lead:data.context||'',after:data.mode==='other'?'Write your answer in the message field.':''};
       if(data.kind==='read')return {kind:'Claude · Read',title:lines[0],target:lines[1],after:lines[2],
@@ -123,6 +125,7 @@
       const p=active(),row=p&&rows.get(p);
       const hadFocus=bar.contains(document.activeElement);
       bar.hidden=!row||row.state==='none'||!visible(p);
+      onStartupChange?.(!bar.hidden&&row.data?.startup&&['ready','sending'].includes(row.state)?p.session:null);
       if(bar.hidden){
         painted=null;
         if(hadFocus&&visible(p)){
@@ -151,7 +154,7 @@
         return false;
       };
       const copy=requestCopy(data);
-      const waiting=data.kind==='question'?'Waiting for your answer':'Approval needed';
+      const waiting=data.startup?'Awaiting confirmation':data.kind==='question'?'Waiting for your answer':'Approval needed';
       const summaryTitle=data.kind==='question'&&pending?'Checking the question. Please wait.':row.notice||waiting;
       setText(mainTitle,row.state==='ready'?summaryTitle:row.state==='sending'?'Sending response…':data.message||'Approval needs terminal review');
       setText(summary,copy.summary);
@@ -159,6 +162,7 @@
       toggle.title=[mainTitle.textContent,data.summary||copy.summary].filter(Boolean).join(' · ');toggle.setAttribute('aria-expanded',String(row.open));
       details.hidden=!row.open;
       setText(eyebrowLabel,row.state==='ready'?waiting:row.state==='sending'?'Response pending':row.state==='sent'||row.state==='closed'?'Response sent':'Terminal review');
+      lead.classList.toggle('reader-approval-startup',Boolean(data.startup));
       setText(kindLabel,copy.kind);setText(title,copy.title);setText(lead,copy.lead);
       setText(label,copy.label);setText(reason,copy.reason);setText(fullLabel,copy.fullLabel);setText(full,copy.target);setText(after,copy.after);
       setText(foot,data.kind&&data.kind!=='permission'&&row.state!=='ready'?data.message:'');
@@ -319,6 +323,7 @@
       if(row.seen===text&&(!force||(row.state==='ready'&&row.data.kind==='question')))return;
       row.seen=text;
       row.candidate=/Allow the |Would you like to run|Read outside|Allow this read outside|Do you want to proceed\?|Allow for this session|Yes, proceed|Yes, but ask again|keep allowing any reads| needs your input|to submit answer|tab to add notes \| enter to|tab or esc to clear notes \| enter to|📋 Question |Navigate · enter Select · esc Skip|space Toggle · enter Submit · esc Skip|enter Submit · esc Back/.test(text)||
+        /Yes, I accept|Yes, I trust this folder|Yes, use my browser/.test(text)||
         /(?:^|\n) {0,6}[›❯>] ?[1-9]\. \S/.test(text)||
         text.includes('Run this command?')||
         (/↑\/↓ (?:to select, Enter to confirm|で選択、Enter で確定)/.test(text)&&/(?:^|\n) *⚠\uFE0F? +❯(?:\n|$)/.test(text))||

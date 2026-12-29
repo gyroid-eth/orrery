@@ -12,7 +12,7 @@ import pytest
 from aiohttp import web, ClientSession
 
 from approval_fixture import fake_pane
-from test_reader_approval import (MCP, READ, COMMAND, CHOICE2, DSH_APPROVAL, HERMES_COMMAND, HERMES_JA_APPROVAL,
+from test_reader_approval import (BYPASS, TRUST, MCP, READ, COMMAND, CHOICE2, DSH_APPROVAL, HERMES_COMMAND, HERMES_JA_APPROVAL,
                                   HERMES_REASON, hermes_approval)
 from test_reader_approval_folded import FOLDED, COMMAND as FOLDED_COMMAND, REAL_TEXT, REAL_COMMAND, claude, ready_record, write_reader
 
@@ -42,19 +42,34 @@ DSH_QUESTION = '''    ─────────────▾  📋 Question 
 
 @pytest.fixture
 def approval_browser(fake_pane,tmp_path,monkeypatch,request):
+    unconfirmed = getattr(request, 'param', None) == 'unconfirmed'
     if not CDP:pytest.skip('set ORRERY_CDP_URL to an existing browser')
     loop=asyncio.new_event_loop();ready=threading.Event();state={}
     async def start():
         manager=backend.SessionBridgeManager(str(fake_pane.wrapper),history_dir=tmp_path/'history')
         await manager._ensure_bridge('ApprovalFixture')
+        state['loop'] = loop
         app=web.Application();app[backend.BRIDGE_MANAGER_KEY]=manager;app[backend.TMUX_BIN_KEY]=str(fake_pane.wrapper)
         app.router.add_get('/ws',backend.websocket_handler)
         app[backend.HTTP_SESSION_KEY]=ClientSession()
         async def api(request):
             path=request.path
+            if getattr(fake_pane, 'dashboard', None):
+                if path in ('/telemetry/agents', '/api/agents'):
+                    async with app[backend.HTTP_SESSION_KEY].get(fake_pane.dashboard+'/api/agents?scope=live') as res:
+                        return web.json_response(await res.json())
+                if path == '/telemetry/conversation':
+                    response = await backend.serve_conversation(request)
+                    state['history_error'] = json.loads(response.body).get('error')
+                    return response
+                return web.json_response(dict(agents=[],prefs={}))
             harness=await fake_pane.harness(fake_pane.pane)
             provider = {'claude': 'anthropic', 'agy': 'google'}.get(harness, 'openai')
             agent=dict(name='ApprovalFixture',program=harness,provider=provider,running=True,act_state='ask',history_binding='bound')
+            if unconfirmed:
+                agent['history_binding']='unbound'
+                if path=='/telemetry/conversation':
+                    return web.json_response(dict(ok=False,error='history_unconfirmed'),status=409)
             if path in ('/telemetry/agents','/api/agents'):return web.json_response(dict(agents=state.get('agents_override',[agent])))
             if path=='/telemetry/conversation':return web.json_response(dict(ok=True,agent='ApprovalFixture',provider='codex',mode='cursor',events=[dict(id=str(i),kind='text',role='assistant',text='A recorded explanation. '*20) for i in range(30)],after='tail'))
             if path=='/telemetry/host-platform':return web.json_response(dict(platform='macos'))
@@ -71,7 +86,7 @@ def approval_browser(fake_pane,tmp_path,monkeypatch,request):
         ready.set();loop.run_forever()
     thread=threading.Thread(target=thread_main,daemon=True);thread.start();assert ready.wait(10)
     if 'error' in state:raise state['error']
-    monkeypatch.setattr(backend,'DASHBOARD_URL',state['url'])
+    monkeypatch.setattr(backend,'DASHBOARD_URL',getattr(fake_pane,'dashboard',state['url']))
     tab=json.load(urllib.request.urlopen(urllib.request.Request(CDP+'/json/new?about:blank',method='PUT')))
     client=_WebSocket(tab['webSocketDebuggerUrl']);client.call('Page.enable');client.call('Runtime.enable')
     client.call('Emulation.setDeviceMetricsOverride',width=1440,height=1000,deviceScaleFactor=1,mobile=False)
@@ -81,10 +96,10 @@ def approval_browser(fake_pane,tmp_path,monkeypatch,request):
         result=client.call('Runtime.evaluate',expression=expression,returnByValue=True,awaitPromise=True)
         assert not result.get('exceptionDetails'),result.get('exceptionDetails')
         return result.get('result',{}).get('value')
-    def wait(expression):
+    def wait(expression, *, settled=None):
         deadline=time.monotonic()+12
         while time.monotonic()<deadline:
-            if js(expression):return
+            if js(expression) and (settled is None or settled()):return
             time.sleep(.03)
         raise AssertionError((expression,js("document.querySelector('.reader-approval')?.outerHTML"),fake_pane.capture(),fake_pane.keys.read_text() if fake_pane.keys.exists() else 'no keys',js('window.approvalTrace'),[getattr(s.bridge,'_approval_coordinator',None).screens for s in state['manager'].states.values()]))
     try:
@@ -102,8 +117,9 @@ def approval_browser(fake_pane,tmp_path,monkeypatch,request):
         js("conversationView.open()")
         wait("document.querySelector('.conversation-panel:not([hidden])')!==null")
         wait("document.querySelector('.reader-approval:not([hidden])')!==null")
-        wait("document.querySelectorAll('.conversation-event').length===30")
-        wait_reading_layout(js)
+        if not getattr(fake_pane,'dashboard',None) and not unconfirmed:
+            wait("document.querySelectorAll('.conversation-event').length===30")
+            wait_reading_layout(js)
         yield js,wait,client,fake_pane,state
     finally:
         client.socket.close()
@@ -136,6 +152,59 @@ def test_antigravity_approval_opens_current_terminal_without_choices(approval_br
     assert not pane.keys.exists()
 
 
+@pytest.mark.parametrize('approval_browser', ['normal', 'demo'], indirect=True)
+def test_reader_startup_confirmation_chain(approval_browser):
+    js,wait,client,pane,_ = approval_browser
+    pane.consent(BYPASS, TRUST)
+    wait("document.querySelector('.reader-approval-main-title').textContent==='Awaiting confirmation'")
+    wait("document.querySelectorAll('.reader-approval-choice:enabled').length===2")
+    assert js("getComputedStyle(document.querySelector('.reader-approval-lead')).whiteSpace") == 'pre-wrap'
+    assert 'all responsibility' in js("document.querySelector('.reader-approval-lead').textContent")
+    assert not pane.keys.exists()
+    if folder := os.environ.get('ORRERY_SHOT_DIR'):
+        shot = client.call('Page.captureScreenshot', format='png', captureBeyondViewport=False)
+        (Path(folder)/'reader.png').write_bytes(base64.b64decode(shot['data']))
+    for label in ('Yes, I accept', 'Yes, I trust this folder'):
+        wait(f"document.querySelectorAll('.reader-approval-choice:enabled .reader-approval-choice-copy')[1]?.textContent==='{label}'")
+        js("document.querySelectorAll('.reader-approval-choice')[1].click()")
+    # The bridge can acknowledge the keys before the CLI draws its next frame.
+    wait("approvalTrace.filter(m=>m.state==='sent').length===2",
+         settled=lambda: 'Starting original task' in pane.capture())
+
+
+@pytest.mark.parametrize('approval_browser', ['unconfirmed'], indirect=True)
+def test_history_error_only_hidden_during_startup(approval_browser):
+    js,wait,_,pane,_ = approval_browser
+    failed = """[...document.querySelectorAll('.conversation-status-label')].some(e=>e.textContent==='Read failed')
+        && !document.querySelector('.conversation-retry').hidden"""
+    wait(failed)
+    pane.consent(BYPASS)
+    wait("document.querySelector('.reader-approval-main-title').textContent==='Awaiting confirmation'")
+    assert js("document.querySelector('.conversation-retry').hidden && document.querySelector('.conversation-empty').hidden")
+    assert not js(failed)
+    pane.change(MCP)
+    wait(failed)
+
+
+def test_reader_declining_startup_closes_without_starting(approval_browser):
+    js, wait, _, pane, _ = approval_browser
+    pane.consent(BYPASS)
+    wait("document.querySelector('.reader-approval-main-title').textContent==='Awaiting confirmation'")
+    wait("document.querySelectorAll('.reader-approval-choice:enabled').length===2")
+    js("document.querySelector('.reader-approval-choice').click()")
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not pane.result.exists():
+        time.sleep(.025)
+    assert json.loads(pane.result.read_text()) == dict(selected=1,key='\r')
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pane.pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(.025)
+    pytest.fail('Declining left the synthetic CLI running')
+
+
 def test_numbered_choice_dialog_opens_with_buttons_and_answers(approval_browser):
     """A 2-choice artifact dialog is one click away from the waiting pane."""
     js,wait,client,pane,_=approval_browser
@@ -147,6 +216,7 @@ def test_numbered_choice_dialog_opens_with_buttons_and_answers(approval_browser)
     assert js("document.querySelector('.reader-approval-main-title').textContent")=='Waiting for your answer'
     assert js("[...document.querySelectorAll('.reader-approval-choice-copy')].map(e=>e.textContent)")==['Yes','No']
     assert js("[...document.querySelectorAll('.reader-approval-choice kbd')].map(e=>e.textContent)")==['1','2']
+    assert js("getComputedStyle(document.querySelector('.reader-approval-lead')).whiteSpace") == 'normal'
     assert js("document.querySelector('.reader-approval-lead').textContent").startswith('This artifact was created outside your organization.')
     js("document.querySelectorAll('.reader-approval-choice')[1].click()")
     wait("document.querySelector('.reader-approval').textContent.includes('Response sent')")

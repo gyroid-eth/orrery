@@ -356,6 +356,57 @@ def test_mobile_codex_approval_reuses_the_desktop_coordinator(tmp_path, kind, se
 
 
 
+def test_mobile_startup_confirmation_rechecks_focus_before_enter(tmp_path):
+    import mobile_input as mobile
+    from reader_approval import ApprovalCoordinator
+
+    async def scenario():
+        bridge = bridge_fixture(tmp_path)
+        proof = dict(session='FixtureCurie', pane_id='%3', incarnation=bridge._incarnation, height=24)
+        writes = []
+        from test_reader_approval import BYPASS
+        screen = BYPASS
+
+        async def capture(*args, **kwargs):
+            return SimpleNamespace(lines=screen.splitlines())
+
+        async def inspect(pane, **kwargs):
+            return dict(text=screen, command='claude', identity=proof)
+
+        async def write(pane, batch):
+            nonlocal screen
+            writes.append(batch)
+            if batch == ['Down']:
+                screen = screen.replace('❯ No', '  No').replace('   Yes', ' ❯ Yes')
+
+        async def lookup(name):
+            return bridge
+
+        bridge.capture_mobile_preview = capture
+        bridge.approval_capture_locked = inspect
+        bridge.approval_keys_locked = write
+        approval = ApprovalCoordinator(bridge)
+        coordinator = mobile.InputCoordinator(SimpleNamespace(read=lambda *args: proof), lookup,
+                                              enabled=True, approval_for=lambda _: approval)
+        async with phone_approval_http(coordinator) as request:
+            scope = dict(contract=mobile.CONTRACT, owner='fixture@example.invalid', reader_epoch='b'*32)
+            scope['epoch'] = (await request('capability', scope))['epoch']
+            target = (await request('targets', dict(scope, name='FixtureCurie')))['targets'][0]
+            preview = await request('preview', dict(scope, choice=target['choice']))
+            card = preview['question']
+            assert 'all responsibility' in card['body']
+            assert [row['label'] for row in card['choices']] == ['No, exit', 'Yes, I accept']
+            prepared = await request('prepare', dict(scope, choice=target['choice'],
+                revision=preview['target']['revision'], text='Yes, I accept',
+                question=dict(token=card['token'], choice=2)))
+            assert not writes
+            commit = dict(scope, intent=prepared['intent'], confirmation=prepared['confirmation'])
+            assert (await request('commit', commit))['state'] == 'accepted'
+            assert (await request('commit', commit))['state'] == 'accepted'
+            assert writes == [['Down'], ['Enter']]
+    asyncio.run(scenario())
+
+
 def test_alternating_agent_catalogs_preserve_both_pane_inputs_and_images(tmp_path):
     pytest.importorskip('PIL')
     import mobile_input as mobile
