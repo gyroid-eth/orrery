@@ -33,6 +33,23 @@ You need a Mac, Xcode 16 or later with support for your device OS, an Apple Acco
 4. **Run on the device.** Choose **ORRERY** and the connected device in the toolbar. Click ▶ Run. If asked to trust the developer, verify your own identity under Settings → General → VPN & Device Management on the device, trust it and run again.
 5. **Connect.** Paste the address you checked in Safari into ORRERY address and tap Connect. Allow microphone access when you try a call. Keep signing changes local.
 
+### Ask an AI agent
+
+Prepare the device (step 1) and keep it connected. Then give this request to Codex or Claude Code running on that Mac. This route has not been tried on a physical device yet.
+
+```text
+Read docs/en/ios.md in https://github.com/gyroid-eth/orrery and follow steps 2-4 of
+"Install from Xcode" to install ORRERY on the connected iPhone.
+- Choose an identifier nobody else uses. Tell me what it is at the end, because I will need the same one next time
+- I will handle the Apple Account sign-in, passwords and prompts on the iPhone. Stop and tell me where to tap when you need me
+- If there is more than one Team, ask me which one to use
+- Keep the signing changes on this Mac only
+```
+
+Connect the app yourself (step 5). To reinstall after 7 days, ask on the same Mac to use the same identifier and Team again.
+
+The iPhone preview in Codex Cloud does not install the app on your phone. [Installing it takes a Mac with Xcode](https://help.openai.com/en/articles/20001545-using-codex-cloud).
+
 **If the app stops opening after 7 days**, select the same device and click Run again on the same Mac with the same project, team and identifier. Free provisioning profiles expire 7 days after issue. A Personal Team can register up to 3 devices per platform.
 
 ## Troubleshooting
