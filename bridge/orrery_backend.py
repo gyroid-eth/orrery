@@ -4247,8 +4247,109 @@ async def _recorded_pdf_region_grant(request, store, token, expected=None):
     return grant
 
 
-# Live previews own their strokes. Only bounded, undelivered messages live here.
+# Only anonymous stroke geometry, never the document, comments or attachments.
+class InkDraft:
+    """A bounded in-memory outbox. A claim transfers the lines to one local draft."""
+    def __init__(self):
+        self.rows = {}
+        self.size = 0
+        self.timer = None
+
+    def touch(self, rooms, room):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = asyncio.get_running_loop().call_later(86400, rooms.pop, room, None)
+
+    def snapshot(self, device):
+        return [data if data else [uid] for uid, (author, data, winner) in self.rows.items()
+                if winner != device and (not data or author != device)]
+
+    def update(self, rooms, peer, delta):
+        changes = {}
+        size = self.size
+        for entry in delta:
+            if not isinstance(entry, list) or not entry:
+                raise ValueError
+            uid = entry[0]
+            if not isinstance(uid, str) or not re.fullmatch('[0-9a-f]{48}', uid) or len(entry) not in (1, 4):
+                raise ValueError
+            author, old, winner = self.rows.get(uid, (peer.device, None, None))
+            if author != peer.device or winner:
+                continue
+            if uid in changes:
+                raise ValueError
+            if len(entry) == 4:
+                if uid in self.rows:
+                    continue
+                _, page, pen, raw = entry
+                if not (type(page) is int and 1 <= page <= 9999 and isinstance(pen, dict)
+                        and set(pen) <= {'type','color','w','alpha','dark'}
+                        and pen.get('type') in (0,1,2) and 1 <= pen['w'] <= 30 and 10 <= pen['alpha'] <= 100
+                        and re.fullmatch('#[0-9a-fA-F]{6}', pen['color'])
+                        and isinstance(raw, str) and 0 < len(raw) <= 480000):
+                    raise ValueError
+                import struct
+                points = base64.b64decode(raw, validate=True)
+                if len(points)%8 or any(not (0 <= x <= 760 and 0 <= y <= 1000000)
+                                        for x,y in struct.iter_unpack('<ff',points)):
+                    raise ValueError
+                if any(uid in draft.rows for draft in rooms.values()):
+                    raise ValueError
+                size += len(json.dumps(entry)) + 128
+                changes[uid] = (author, entry, None)
+            elif old:
+                size -= len(json.dumps(old))
+                changes[uid] = (author, None, None)
+        # Leave room for the envelope on the mobile relay (1 MB).
+        if size > 700000 or sum(d.size for d in rooms.values()) - self.size + size > 8388608:
+            return [uid for uid in changes if uid not in self.rows]
+        if changes:
+            self.rows.update(changes)
+            self.size = size
+            self.touch(rooms, peer.room)
+            for p in peer.others():
+                if p.device and p.device != peer.device:
+                    p.post(json.dumps(['draft', [data or [uid] for uid, (_, data, _) in changes.items()]]))
+
+
+def claim_ink(store, ids, device, name, discard):
+    # IDs are random capabilities obtained with the authorized preview. No points
+    # are returned here. Validate the whole batch before changing any room.
+    if not isinstance(ids, list) or not ids or len(ids) > 4000:
+        raise ValueError
+    remaining = set(ids)
+    if len(remaining) != len(ids):
+        raise ValueError
+    take = {}
+    for room, draft in store.ink_rooms.items():
+        for uid in remaining.intersection(draft.rows):
+            author, data, winner = draft.rows[uid]
+            if name and (not room[3] or name != room[3][0]):
+                raise ValueError
+            if discard and (device != author or not data):
+                continue
+            if winner != device and not data:
+                return False
+            if data:
+                take.setdefault(room, []).append(uid)
+            remaining.remove(uid)
+    if remaining and not discard:
+        return False
+    for room, keys in take.items():
+        draft = store.ink_rooms[room]
+        for uid in keys:
+            author, data, _ = draft.rows[uid]
+            draft.size -= len(json.dumps(data))
+            draft.rows[uid] = (author, None, None if discard else device)
+        draft.touch(store.ink_rooms, room)
+        for p in list(store.ink_peers.values()):
+            if p.room == room and p.device and p.device != device:
+                p.post(json.dumps(['draft', [[uid] for uid in keys]]))
+    return True
+
+
 class InkPeer:
+    device = None
     refresh_seconds = 10
 
     def __init__(self, peers, key, owner, room, check, request):
@@ -4418,6 +4519,13 @@ async def preview_ink(request):
             raise ValueError
         store = request.app[CONVERSATION_REFERENCES_KEY]
         peers, result = store.ink_peers, {}
+        rooms = store.ink_rooms
+        device = body.get('device')
+        if device is not None and not re.fullmatch('[0-9a-f]{48}', device):
+            raise ValueError
+        if action in ('claim', 'discard') and device:
+            taken = claim_ink(store, body['ids'], device, name, action == 'discard')
+            return web.json_response({'ok': True, 'taken': taken}, headers=headers)
         if action == 'join':
             client = body['client']
             if not isinstance(client,str) or not re.fullmatch('[a-f0-9]{48}', client):
@@ -4428,7 +4536,14 @@ async def preview_ink(request):
             room, check = await ink_room(request, store, body['target'], name, session)
             if key in peers or len(peers) >= 48:
                 raise ValueError
+            if device and room not in rooms and len(rooms) >= 128:
+                raise ValueError
             peer = InkPeer(peers, key, (name, client), room, check, request)
+            peer.device = device
+            if device:
+                result['draft'] = rooms[room].snapshot(device) if room in rooms else []
+                result['own'] = [uid for uid,(author,data,_) in rooms[room].rows.items()
+                                 if author == device and data] if room in rooms else []
             for old in list(peers.values()):
                 if old.owner == peer.owner and old.room == room:
                     peer.id = old.id
@@ -4446,6 +4561,14 @@ async def preview_ink(request):
                 peer.close()
             elif action == 'wait':
                 result['events'] = await peer.wait()
+            elif action == 'push' and peer.device:
+                await peer.validate()
+                if peer.room not in rooms and len(rooms) >= 128:
+                    raise ValueError
+                draft = rooms.get(peer.room) or InkDraft()
+                result['full'] = draft.update(rooms, peer, body['delta'])
+                if draft.size:
+                    rooms[peer.room] = draft
             elif action == 'push':
                 event = json.dumps(['ink',peer.id,body['delta']], separators=(',',':'), allow_nan=False)
                 if len(event) > 512000:

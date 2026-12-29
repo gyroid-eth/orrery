@@ -138,6 +138,8 @@
         wording(item.box,reply.orig_width||item.origWidth,reply.orig_height||item.origHeight,item.version,receipt,reply.pixels);
       updated.push({...note,heading:next.heading,text:next.text,...(item.ink?{comment:root.OrreryInk.instruction(item.ink,note.comment)}:{}),...(!program?{cropPath:paths[0]}:{})});
     }
+    try{await root.OrreryInk?.claim?.(items.map(({item})=>item.ink));}
+    catch(error){return {error:error.message};}
     return {quotes:updated,attachments};
   }
   function markSent(notes){

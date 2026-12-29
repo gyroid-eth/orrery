@@ -93,6 +93,68 @@ def test_same_path_respects_composer(tmp_path, monkeypatch, other, phone, shared
     asyncio.run(exercise())
 
 
+@pytest.mark.parametrize('scenario', ['close','late','concurrent','lost','discard'])
+def test_shared_draft_transfer(tmp_path, scenario):
+    import base64
+    doc = tmp_path/'sample.png'
+    Image.new('RGB', (20, 20)).save(doc)
+    target = dict(path=str(doc), version=hashlib.sha256(doc.read_bytes()).hexdigest())
+    app = web.Application()
+    store = app[backend.CONVERSATION_REFERENCES_KEY] = backend.ReferenceStore()
+    app.router.add_post('/ink', backend.preview_ink)
+    a,b,uid = [secrets.token_hex(24) for _ in range(3)]
+    stroke = [uid, 1, dict(type=0,w=4,color='#123456',alpha=50), base64.b64encode(bytes(16)).decode()]
+
+    async def run():
+        async with TestServer(app) as server, ClientSession() as http:
+            keys = {}
+            async def post(device, action, **fields):
+                if action == 'join':
+                    keys[device] = secrets.token_hex(24)
+                headers = {'Origin':str(server.make_url('/')).rstrip('/'), 'Sec-Fetch-Site':'same-origin'}
+                body = dict(key=keys[device], client=device, device=device, action=action, **fields)
+                async with http.post(server.make_url('/ink'), headers=headers, json=body) as response:
+                    result = await response.json()
+                    assert result['ok']
+                    return result
+
+            await post(a,'join',target=target)
+            if scenario!='late':
+                await post(b,'join',target=target)
+            await post(a,'push',delta=[stroke])
+            if scenario=='late':
+                await post(a,'leave')
+                assert (await post(b,'join',target=target))['draft']==[stroke]
+            else:
+                assert json.loads((await post(b,'wait'))['events'][0])==['draft',[stroke]]
+                if scenario=='close':
+                    await post(a,'leave')
+
+            async def claim(device):
+                return (await post(device,'claim',ids=[uid]))['taken']
+
+            if scenario=='concurrent':
+                results = await asyncio.gather(claim(a),claim(b))
+                assert sorted(results)==[False, True]
+            elif scenario=='discard':
+                await post(b,'discard',ids=[uid])
+                assert (await post(b,'join',target=target))['draft']==[stroke]
+                await post(a,'discard',ids=[uid])
+                assert not await claim(b)
+            else:
+                if scenario=='lost':
+                    await claim(b)  # no dispatch without receipt
+                    assert not await claim(a)
+                assert await claim(b)
+                assert (await post(a,'join',target=target))['draft']==[[uid]]
+                await post(a,'push',delta=[stroke])
+                assert not await claim(a)
+                assert (await post(b,'join',target=target))['draft']==[]
+            for peer in list(store.ink_peers.values()):
+                peer.close()
+    asyncio.run(run())
+
+
 def test_record_must_still_authorize_delivery(tmp_path, monkeypatch):
     path = tmp_path / 'map.png'
     Image.new('RGB', (40, 40)).save(path)

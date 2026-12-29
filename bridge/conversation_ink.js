@@ -1253,42 +1253,81 @@ const CSS_LINEAR=root.CSS?.supports?.('transition-timing-function','linear(0,1)'
 
 let lastInkBar
 // Each annotated page is one ordinary note. Its private proof carries the editable strokes.
-// Only finished geometry travels. Remote marks live on their own transparent
-// sheets, never in proofs, undo, hit tests, thumbnails or outgoing comments.
-function shareInk({name,target,current},pages,itemsOf,draw){
- const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('')
- const client=secret(),ids=new WeakMap(),others=new Map()
+// Only completed freehand strokes travel. The copy is part of the ordinary
+// draft, but its author alone can edit it until a sender takes the batch.
+const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('')
+const inkDevices=new Map()
+function deviceOf(name){
+ const key='orrery.ink.device.'+(name?'phone':'desktop')
+ if(!inkDevices.has(key)){
+  let id=secret()
+  try{
+   const saved=localStorage.getItem(key)
+   if(/^[0-9a-f]{48}$/.test(saved))id=saved
+   else localStorage.setItem(key,id)
+  }catch{}
+  inkDevices.set(key,id)
+ }
+ return inkDevices.get(key)
+}
+const inkURL=name=>(name?'/view':'/telemetry')+'/conversation/ink'
+// The whole batch is already in this device's draft. A lost reply cannot
+// dispatch a prompt. Only this device may retry the same transfer.
+function discard(notes,name){
+ const inks=notes.map(n=>n.ink||root.OrreryImageRegionNote?.inkFor?.(n.imageRegionProof)?.ink||
+   root.OrreryPdfRegionNote?.inkFor?.(n.pdfRegionProof)?.ink)
+ claim(inks,name,'discard').catch(()=>{})
+}
+async function claim(inks,name,action='claim'){
+ const ids=inks.flatMap(ink=>ink?.items?.filter(a=>a.uid&&(action==='claim'||!a.foreign)).map(a=>a.uid)||[])
+ if(!ids.length)return
+ const response=await fetch(inkURL(name),{method:'POST',cache:'no-store',referrerPolicy:'no-referrer',
+  headers:{'Content-Type':'application/json'},body:JSON.stringify({action,name,key:secret(),device:deviceOf(name),ids})})
+ const result=await response.json()
+ if(!response.ok||!result.taken)throw Error('Shared ink changed. Reopen the file before sending.')
+ if(action==='claim')root.dispatchEvent(new CustomEvent('ink-taken',{detail:ids}))
+}
+
+function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
  const session=!name&&root.pinDeck?.owner?.()?root.activeSession?.():undefined
- const url=(name?'/view':'/telemetry')+'/conversation/ink'
- let life,key,retry,stopped=false,busy=false,dirty=false,reset=false,delay=600
- let next=0,connected=false,sent=new Set()
- function receive([op,peer,delta]){
-  if(op==='join'){if(!others.has(peer))others.set(peer,{lines:{}});reset=true;send();return}
-  if(op==='left'){others.delete(peer);return}
-  const owner=others.get(peer)
-  if(!owner)return
-  for(const [id,page,pen,data] of delta){
-   if(id===0){owner.pending={};continue}
-   if(id===-1){owner.lines=owner.pending||owner.lines;delete owner.pending;continue}
-   if(!Number.isSafeInteger(id)||id<1)continue
-   const lines=owner.pending||owner.lines
-   if(!page){delete lines[id];continue}
-   if(!Number.isInteger(page)||page<1||page>9999||![0,1,2].includes(pen.type)||
+ const client=secret(),device=deviceOf(name),url=inkURL(name)
+ let life,key,retry,stopped=false,busy=false,dirty=false,delay=600
+ let connected=false,available=false,sent=new Set(),applying=false
+ const copies=new Map(),removed=new Set()
+ function taken(e){for(const uid of e.detail)copies.delete(uid)}
+ root.addEventListener('ink-taken',taken)
+ function receive(delta){
+  for(const [uid,page,pen,data] of delta){
+   if(!/^[a-f0-9]{48}$/.test(uid))continue
+   if(!page){copies.delete(uid);removed.add(uid);continue}
+   if(!Number.isInteger(page)||page<1||page>9999||![0,1,2].includes(pen?.type)||
     !/^#[0-9a-f]{6}$/i.test(pen.color)||!(pen.w>=1&&pen.w<=30&&pen.alpha>=10&&pen.alpha<=100))continue
    const xy=new Float32Array(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer),line=[]
    for(let i=0;i<xy.length;i+=2){
     if(!(xy[i]>=0&&xy[i]<=W&&xy[i+1]>=0&&xy[i+1]<=1000000))throw Error()
     line.push([xy[i],xy[i+1]])
    }
-   if(line.length)lines[id]={page,pen,line}
+   if(line.length)copies.set(uid,{uid,page,pen:{type:pen.type,w:+pen.w,alpha:+pen.alpha,color:pen.color,dark:!!pen.dark},line,note:'',foreign:true})
   }
  }
- function paint(){
-  for(const p of pages.values()){
-   const marks=[]
-   if(p.visible)for(const owner of others.values())for(const item of Object.values(owner.lines))if(item.page===p.page)marks.push(item)
-   draw(p,marks)
-  }
+ function personal(page){
+  const n=noteOf(page)
+  return n?.comment?.trim()||n?.attachments?.length||itemsOf(page).some(a=>a.point)
+ }
+ function apply(){
+  if(applying||!connected||stopped||!current())return
+  applying=true
+  try{
+   for(const [page,p] of pages){
+    const items=itemsOf(page),privatePage=personal(page)
+    const next=items.filter(a=>!removed.has(a.uid)&&(!a.foreign||!privatePage||!copies.has(a.uid)))
+    const held=new Set(next.map(a=>a.uid))
+    if(!privatePage)for(const a of copies.values())if(a.page===page&&!held.has(a.uid))next.push(a)
+    if(items.length===next.length&&items.every((a,i)=>a===next[i]))continue
+    if(!next.length&&privatePage)continue
+    if(write(page,next))refresh(p)
+   }
+  }finally{applying=false}
  }
  async function request(action,data={},signal=life.signal){
   const timer=setTimeout(()=>{if(life?.signal===signal)life.abort()},16000)
@@ -1301,37 +1340,58 @@ function shareInk({name,target,current},pages,itemsOf,draw){
   }finally{clearTimeout(timer)}
  }
  function send(){
-  if(!connected||!others.size||stopped)return
+  if(!connected||stopped||applying)return
   dirty=true
   if(!busy)queueMicrotask(flush)
  }
  async function flush(){
-  if(busy||!dirty||!connected||!others.size||stopped||!current())return
+  if(busy||!dirty||!connected||stopped||!current())return
   const own=life;busy=true
   try{
-   while(dirty&&others.size&&!own.signal.aborted){
+   while(dirty&&!own.signal.aborted){
     dirty=false
-    const live=new Set(),batch=reset?[[0]]:[]
-    for(const page of pages.keys())for(const {line,pen} of itemsOf(page)){
-     if(!ids.has(line))ids.set(line,++next)
-     const id=ids.get(line)
-     live.add(id)
-     if(!reset&&sent.has(id))continue
-     const xy=new Float32Array(line.length*2)
-     for(let i=0;i<line.length;i++)xy.set(line[i],2*i)
-     const bytes=new Uint8Array(xy.buffer)
-     let raw=''
-     for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
-     const {w,type,color,alpha,dark}=pen
-     batch.push([id,page,{w,type,color,alpha,dark},btoa(raw)])
+    apply()
+    const live=new Set(),batch=[]
+    for(const page of pages.keys()){
+     const items=itemsOf(page),privatePage=personal(page)
+     let changed=false
+     for(const item of items){
+      if(item.foreign||item.localOnly)continue
+      if(privatePage){
+       if(item.uid){delete item.uid;changed=true}
+       continue
+      }
+      if(!item.uid){item.uid=secret();changed=true}
+      const {line,pen,uid}=item
+      live.add(uid)
+      if(sent.has(uid))continue
+      const xy=new Float32Array(line.length*2)
+      for(let i=0;i<line.length;i++)xy.set(line[i],2*i)
+      const bytes=new Uint8Array(xy.buffer)
+      let raw=''
+      for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
+      const {w,type,color,alpha,dark}=pen
+      batch.push([uid,page,{w,type,color,alpha,dark},btoa(raw)])
+     }
+     if(changed)write(page,items.slice())
     }
-    if(reset)batch.push([-1])
-    else for(const id of sent)if(!live.has(id))batch.push([id])
-    sent=live;reset=false
+    for(const uid of sent)if(!live.has(uid))batch.push([uid])
     while(batch.length&&!own.signal.aborted){
      let n=0,size=0
      while(n<batch.length&&size<96000)size+=(batch[n++][3]?.length||0)+128
-     await request('push',{delta:batch.splice(0,n)},own.signal)
+     const delta=batch.splice(0,n)
+     const {full}=await request('push',{delta},own.signal)
+     if(own.signal.aborted||!current())return
+     if(full?.length){
+      const blocked=new Set(full)
+      for(const page of pages.keys()){
+       const items=itemsOf(page)
+       if(!items.some(a=>blocked.has(a.uid)))continue
+       write(page,items.map(a=>blocked.has(a.uid)?{...a,uid:undefined,localOnly:true}:a))
+      }
+      root.showToast?.('Shared ink full. New strokes kept here.',true)
+      dirty=true
+     }else for(const [uid,page] of delta)page?sent.add(uid):sent.delete(uid)
     }
    }
   }catch{own.abort()}finally{if(own===life)busy=false}
@@ -1341,17 +1401,25 @@ function shareInk({name,target,current},pages,itemsOf,draw){
   clearTimeout(retry)
   life=new AbortController();key=secret()
   try{
-   const joined=await request('join',{client,target,session})
+   const joined=await request('join',{client,target,session,device})
    if(stopped)return
-   for(const id of others.keys())if(!joined.others.includes(id))others.delete(id)
-   for(const id of joined.others)if(!others.has(id))others.set(id,{lines:{}})
-   connected=reset=true;paint();send()
+   if(Array.isArray(joined.draft)){
+    copies.clear();removed.clear()
+    receive(joined.draft)
+    const known=new Set(joined.own)
+    for(const uid of sent)if(!known.has(uid))sent.delete(uid)
+    available=connected=true
+    apply();send()
+   }
    while(!stopped&&current()){
     const {events}=await request('wait')
     if(stopped||!current())break
     delay=600
-    for(const event of events)receive(JSON.parse(event))
-    if(events.length)paint()
+    for(const event of events){
+     const [op,delta]=JSON.parse(event)
+     if(op==='draft')receive(delta)
+    }
+    if(events.length)apply()
    }
   }catch{}finally{
    life.abort();life=null;connected=busy=false
@@ -1363,12 +1431,13 @@ function shareInk({name,target,current},pages,itemsOf,draw){
  function resume(){if(!document.hidden)start()}
  document.addEventListener('visibilitychange',resume)
  start()
- return {send,paint,resume,stop(){
+ return {send,paint:apply,resume,id:()=>available?{uid:secret()}:{},stop(){
+  root.removeEventListener('ink-taken',taken)
   document.removeEventListener('visibilitychange',resume)
   stopped=true;clearTimeout(retry);life?.abort()
   if(key)fetch(url,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
    body:JSON.stringify({name,key,action:'leave'})}).catch(()=>{})
-  others.clear();paint()
+
  }}
 }
 
@@ -1448,8 +1517,12 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   const entry=history.at(-1)
   if(!entry)return
   const {page,removed,index,last}=entry,items=itemsOf(page).slice()
-  if(removed)items.splice(index,0,removed)
-  else items.pop()
+  if(removed)items.splice(index,0,{...removed,...remote?.id()})
+  else{
+   const at=items.findIndex(a=>a.line===entry.added)
+   if(at<0){history.pop();sync();return}
+   items.splice(at,1)
+  }
   const files=last?.attachments?.map(a=>a.preview&&a.file?{...a,preview:URL.createObjectURL(a.file)}:a)
   if(write(page,items,files,last?.comment))history.pop()
   else root.OrreryCommentTools?.releaseEntries(files)
@@ -1557,7 +1630,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   const {page,height}=p,items=itemsOf(page)
   let next,added,removed
   if(erasing){
-   removed=items.findLast(a=>line.some(([x,y])=>a.line.some(([u,v],j)=>{
+   removed=items.findLast(a=>!a.foreign&&line.some(([x,y])=>a.line.some(([u,v],j)=>{
     const end=a.line[j+1]||[u,v],dx=end[0]-u,dy=end[1]-v
     const t=Math.max(0,Math.min(1,((x-u)*dx+(y-v)*dy)/(dx*dx+dy*dy||1)))
     return Math.hypot(x-u-t*dx,y-v-t*dy)<a.pen.w/2+9/factor
@@ -1569,12 +1642,13 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    for(const [x,y] of line){left=Math.min(x,left);right=Math.max(x,right);top=Math.min(y,top);bottom=Math.max(y,bottom)}
    const gap=Math.max(34,18/factor)
    const point=loop?badge(p,items,left,right,Math.max(20,Math.min(height-20,(top+bottom)/2)),gap):null
-   added={line,point,pen,note:''};next=[...items,added]
+   added={line,point,pen,note:'',...(!point&&remote?.id())}
+   next=point&&remote?[...items.filter(a=>!a.foreign),added]:[...items,added]
   }
   const note=!next.length&&(draft?find(page):find(page)?.note)
   const last=note?{comment:note.comment,attachments:note.attachments}:null
   if(!write(page,next))return
-  history.push({page,removed,index:removed?items.indexOf(removed):items.length,last})
+  history.push({page,added:added?.line,removed,index:removed?items.indexOf(removed):items.length,last})
   if(history.length>40)history.shift()
   sync()
   if(added?.point)annotate(p,added)
@@ -1588,17 +1662,6 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   ctx.scale(node.width/W,node.height/p.height)
   if(tint){node.className='conversation-ink-tint';p.layer.before(node)}else p.layer.prepend(node)
   return ctx
- }
- function paintRemote(p,items){
-  const old=p.remote||[]
-  if(old.length===items.length&&items.every((a,i)=>old[i]===a))return
-  const append=old.every((a,i)=>items[i]===a)
-  if(!append){
-   p.remoteInk?.canvas.remove();p.remoteTint?.canvas.remove()
-   p.remoteInk=p.remoteTint=null
-  }
-  p.remote=items
-  replay(items,pen=>tinted(pen)?p.remoteTint??=canvas(p,true):p.remoteInk??=canvas(p,false,pen.type===1),append?old.length:0)
  }
  function refresh(p){
   p.layer.classList.toggle('drawing',enabled&&!bar.hidden)
@@ -1648,7 +1711,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   remote?.send()
  }
  function release(p){
-  paintRemote(p,[])
+
   p.layer.replaceChildren();p.tint?.canvas.remove();p.ctx=p.tint=null;p.items=[];p.visible=false
  }
  const observer=new IntersectionObserver(entries=>{
@@ -1690,7 +1753,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   layer.className='conversation-ink-layer';layer.dataset.inkPage=page
   pages.set(page,p);node.append(layer);refresh(p);observer.observe(layer);ring.retone()
   const spec=!remote&&share?.()
-  if(spec)remote=shareInk(spec,pages,itemsOf,paintRemote)
+  if(spec)remote=shareInk(spec,pages,itemsOf,write,n=>draft?find(n):find(n)?.note,refresh)
   else remote?.send()
   // A fast stroke can start a native fling that consumes the next tap.
   // Keep the pointer stream for drawing and pinch zoom, and leave comment buttons alone.
@@ -1787,5 +1850,5 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
  }}
  return api
 }
-root.OrreryInk=Object.freeze({mount,compose,thumbnail,instruction,raster,markdown,paper})
+root.OrreryInk=Object.freeze({mount,claim,discard,compose,thumbnail,instruction,raster,markdown,paper})
 })(window);

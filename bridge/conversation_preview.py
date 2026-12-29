@@ -598,6 +598,7 @@ class ReferenceStore:
         self.ttl,self.max_refs,self.clock,self.max_pixels=ttl,max_refs,clock,max_pixels
         self.refs=OrderedDict();self.by_key={};self.lock=threading.RLock()
         self.ink_peers={}
+        self.ink_rooms={}
         self.uploads=OrderedDict()
         self.shown_pdfs=ShownPdfs(shown_pdfs)
         self.pdf_reads=OrderedDict()
