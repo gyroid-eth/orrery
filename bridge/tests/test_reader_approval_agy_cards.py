@@ -12,7 +12,7 @@ import pytest
 
 import mobile_input as mobile
 import reader_approval
-from question_screen import AGY_MULTIPLE, AGY_SINGLE, question_candidate
+from question_screen import AGY_MULTIPLE, AGY_SINGLE, command_matches, parse_cancel_only, question_candidate
 from reader_approval import ApprovalCoordinator, parse_screen
 from test_mobile_input import bridge_fixture, phone_approval_http
 
@@ -100,12 +100,32 @@ def test_mcp_card_needs_the_antigravity_foreground(command, harness):
     assert card is None or card.get('harness') != 'agy'
 
 
-def coordinator(tmp_path, screen):
+@pytest.mark.parametrize('command', ['python', 'python3', 'python3.12', 'Python'])
+def test_python_wrapper_allows_only_hermes_and_agy(command):
+    menu = 'Allow this tool to run?\n❯ 1. Yes\n  2. No\nEsc to cancel'
+    for harness in ('agy', 'hermes'):
+        assert command_matches(command, harness)
+        assert parse_cancel_only(menu, harness, command)
+    for harness in ('claude', 'codex', 'dsh'):
+        assert not command_matches(command, harness)
+        assert parse_cancel_only(menu, harness, command) is None
+    screen = MCP['80x24']
+    assert reader_approval.parse_agy_mcp_approval(screen, 'agy', command)['body'] == TOOL
+    assert parse_screen(screen, command, 'agy') == parse_screen(screen, 'agy', 'agy')
+
+
+@pytest.mark.parametrize('command', ['bash', 'zsh', 'python-evil', 'python3.12x', 'hermes', 'codex'])
+def test_unrelated_commands_cannot_approve_agy_mcp(command):
+    assert not command_matches(command, 'agy')
+    assert reader_approval.parse_agy_mcp_approval(MCP['80x24'], 'agy', command) is None
+
+
+def coordinator(tmp_path, screen, command='agy'):
     bridge = bridge_fixture(tmp_path, 'SampleAgent')
     state = dict(screen=screen, keys=[], guarded=[])
 
     async def capture(pane, **kwargs):
-        return dict(text=state['screen'], command='agy', identity=['$2', pane, 11])
+        return dict(text=state['screen'], command=command, identity=['$2', pane, 11])
 
     async def keys(pane, batch, **kwargs):
         # Approvals recheck their authority just before the first key byte.
@@ -123,9 +143,10 @@ def coordinator(tmp_path, screen):
 @pytest.mark.parametrize('size', MCP)
 @pytest.mark.parametrize('focused', range(1, 7))
 @pytest.mark.parametrize('choice', [1, 4])
-def test_mcp_answer_lands_on_the_chosen_row_from_any_focus(tmp_path, size, focused, choice):
+@pytest.mark.parametrize('command', ['agy', 'python3.12', 'python3', 'Python'])
+def test_mcp_answer_lands_on_the_chosen_row_from_any_focus(tmp_path, size, focused, choice, command):
     async def run():
-        approvals, state = coordinator(tmp_path, focus(MCP[size], focused))
+        approvals, state = coordinator(tmp_path, focus(MCP[size], focused), command)
         owner = object()
         card = await approvals.inspect('%3', owner)
         assert card['state'] == 'ready' and card['selected'] == focused
@@ -150,9 +171,10 @@ def test_mcp_remembering_choices_cannot_be_sent(tmp_path, choice):
     asyncio.run(run())
 
 
-def test_mcp_answer_is_refused_after_the_focus_moves(tmp_path):
+@pytest.mark.parametrize('command', ['agy', 'python3.12', 'python3'])
+def test_mcp_answer_is_refused_after_the_focus_moves(tmp_path, command):
     async def run():
-        approvals, state = coordinator(tmp_path, MCP['80x24'])
+        approvals, state = coordinator(tmp_path, MCP['80x24'], command)
         owner = object()
         card = await approvals.inspect('%3', owner)
         state['screen'] = focus(MCP['80x24'], 3)
