@@ -103,6 +103,16 @@ def received_queued(event):
     return normal
 
 
+def received_input(event, *, queued=False):
+    """Keep complete multi-line input for exact receipts across native readers."""
+    text = event['text']
+    result = received_queued(event) if queued else received(event)
+    if (result['kind'] == 'mail' and not event['truncated']
+            and text.startswith('ORRERY Mail ') and '\n' in text.strip()):
+        result['input_text'] = text
+    return result
+
+
 def call(name,arguments):
     """Only named fields from a qualified Mail call, never its auth/raw result."""
     if not isinstance(name,str) or name not in MAIL_TOOLS:return None
