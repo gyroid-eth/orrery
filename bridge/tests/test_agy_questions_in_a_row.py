@@ -79,6 +79,8 @@ def screen(place, hint, *, boxes=False, row=1, rest=''):
     ('1/1', '↑/↓ Navigate · space Toggle · enter Write-in · esc Skip', True, 3),
     ('1/1', '↑/↓ Navigate · enter Select · esc Later', False, 1),
     ('1/1', '↑/↓ Navigate · enter Select · esc Skip · ctrl+r Review artifact', False, 1),
+    # The same key cut at the edge of an 80-column pane.
+    ('2/3', '↑/↓ Navigate · ← Back · → Next · space Toggle · enter Submit · esc Skip · ctrl', True, 1),
 ])
 def test_the_hint_of_each_question_and_row_gets_a_card(place, hint, boxes, row):
     card = parse_agy_question(screen(place, hint, boxes=boxes, row=row))

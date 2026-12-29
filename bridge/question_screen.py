@@ -431,10 +431,10 @@ def parse_agy_question(text):
         return None
     control = rows[-2].strip()
     mode = 'other' if control in AGY_EDITORS else 'choice'
-    # A narrow pane cuts the end of a selector hint. An artifact adds the key to review it.
+    # A narrow pane cuts the end of a selector hint. An artifact adds the key to review it, which can be cut as well.
     hints = [control] if mode == 'other' else [
         full for full in AGY_CHOICES
-        if len(control) >= 20 and full.startswith(control) or control.startswith(full + ' · ctrl+r ')]
+        if len(control) >= 20 and (full + ' · ctrl+r ').startswith(control) or control.startswith(full + ' · ctrl+r ')]
     if not hints:
         return None
     heading = next((i for i in range(len(rows) - 3, 1, -1)
