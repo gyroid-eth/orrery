@@ -6,7 +6,7 @@ Steer sends one single-line plain-text message to one busy pane. The host resolv
 
 ## Desktop WebSocket
 
-Send `type: "steer-prompt"` with the usual `session`, `paneId`, `incarnation`, `inputAck`, and `data` fields. Include the usual `mail_instance_id` and `mail_agent_id` for a Fresh target. The host rejects additional fields, including client-supplied keys, attachments, and approval selections. An older bridge rejects the distinct message type as unsupported.
+Send `type: "steer-prompt"` with the usual `session`, `paneId`, `incarnation`, `inputAck`, and `data` fields. The host also accepts `mail_instance_id` and `mail_agent_id`. It rejects other fields, including client-supplied keys, attachments, and approval selections. An older bridge rejects the distinct message type as unsupported.
 
 A response uses the existing `input-ack` envelope and the original receipt and pane IDs. A connection can consume up to 1024 Steer receipt IDs. Repeating a receipt on that connection returns its recorded result or an `unknown` result while it is in flight. A late acknowledgment belongs to its original draft, target, and connection. Show it against that action and never resend automatically, including after a reconnect.
 

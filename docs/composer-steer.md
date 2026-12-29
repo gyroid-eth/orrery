@@ -6,7 +6,7 @@ Steer は稼働中のペイン1つに、1行の平文を送ります。ホスト
 
 ## Desktop WebSocket
 
-`type: "steer-prompt"` に通常の `session`、`paneId`、`incarnation`、`inputAck`、`data` を付けます。Fresh ターゲットには通常どおり `mail_instance_id` と `mail_agent_id` を含めます。ホストはクライアント指定のキー、添付、承認の選択肢などの追加フィールドを拒否します。旧ブリッジはこのメッセージ種別を非対応として拒否します。
+`type: "steer-prompt"` に通常の `session`、`paneId`、`incarnation`、`inputAck`、`data` を付けます。ホストは `mail_instance_id` と `mail_agent_id` も受け付けますが、クライアント指定のキー、添付、承認の選択肢などの追加フィールドは拒否します。旧ブリッジはこのメッセージ種別を非対応として拒否します。
 
 応答は既存の `input-ack` 形式で、元の受領確認 ID とペイン ID を返します。1接続で使用できる Steer の受領確認 ID は最大1024個です。同じ ID の再送には記録済みの結果を返し、処理中は `unknown` を返します。遅延した応答は、元の下書き、宛先、接続に対応付けて表示します。再接続後も自動再送は行いません。
 
