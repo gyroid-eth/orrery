@@ -80,6 +80,8 @@ def test_header_notice_does_not_replace_load_earlier(cockpit, theme):
     wait("!document.querySelector('.conversation-retry').hidden")
     assert js("!document.querySelector('.conversation-older').hidden")
     assert js("document.querySelector('.conversation-notice-older')===null")
+    # A row far from the view is skipped (far_rows.js) and is drawn again a frame or two after the jump.
+    wait("!document.querySelector('.conversation-event:not([hidden])').classList.contains('conversation-far')")
     assert all(first_row_hits(js).values()), first_row_hits(js)
     js("document.querySelector('.conversation-scroll').scrollTop=300;document.querySelector('.conversation-scroll').dispatchEvent(new Event('scroll'))")
     assert js("!document.querySelector('.conversation-older').hidden")
