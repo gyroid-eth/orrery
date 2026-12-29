@@ -30,7 +30,10 @@ from typing import Any, Callable
 import pyte
 import websockets
 
-from runtime_target import LegacyTargetBoundary, TargetRefused, admit_creation, admit_command, require_target, tmux_argv, tmux_env
+from runtime_target import (
+    LegacyTargetBoundary, TargetRefused, admit_creation, admit_command, require_target,
+    startup_environment, tmux_argv, tmux_env,
+)
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8780
@@ -3415,6 +3418,8 @@ def main(argv: list[str]) -> int:
     if args.host != DEFAULT_HOST:
         raise SystemExit("This control-mode bridge is restricted to 127.0.0.1.")
 
+    # Reject unsupported saved modes before even probing the tmux session.
+    startup_environment()
     session = args.session or DEFAULT_TEST_SESSION
     target = LegacyTargetBoundary(args.tmux_bin)
     ensure_tmux_session(target, session, create=args.session is None)

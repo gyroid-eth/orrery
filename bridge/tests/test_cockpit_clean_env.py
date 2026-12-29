@@ -137,6 +137,21 @@ def test_startup_environment_omits_an_unset_tmux_tmpdir(tmp_path, with_reader):
     assert "TMUX_TMPDIR" not in values
 
 
+@pytest.mark.parametrize("with_reader", [False, True])
+def test_control_server_refuses_saved_fresh_before_tmux(tmp_path, monkeypatch, with_reader):
+    import control_server
+
+    home = telemetry_home(
+        tmp_path, envsh="export AGENTSTACK_RUNTIME_MODE='fresh'\n",
+        with_reader=with_reader)
+    monkeypatch.setenv("AGENTSTACK_HOME", str(home))
+    monkeypatch.delenv("AGENTSTACK_RUNTIME_MODE", raising=False)
+    monkeypatch.setattr(control_server, "tmux_session_exists",
+                        lambda *_: pytest.fail("tmux probed before checking the saved mode"))
+    with pytest.raises(boundary.TargetRefused, match="^FRESH_"):
+        control_server.main(["--host", "127.0.0.1"])
+
+
 def test_saved_fresh_mode_is_refused_after_session_values_are_removed(tmp_path):
     home = telemetry_home(
         tmp_path, envsh="", with_reader=True)
