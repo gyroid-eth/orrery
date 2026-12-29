@@ -374,6 +374,47 @@ def test_reads_the_full_transcript_when_the_official_hook_selects_it(log):
     assert len(page(dict(row, transcript_path=str(full)))["events"]) == 5
 
 
+def test_text_cut_by_antigravity_is_read_from_the_full_transcript_beside_it(tmp_path, log):
+    path, row = log
+    full = path.with_name("transcript_full.jsonl")
+    mail = json.dumps(dict(to=["FixtureAgent"], subject="Palette", body_md="Blue and a little green."))
+
+    def steps(answer, arguments, cut):
+        call = dict(name="call_mcp_tool", args=dict(ServerName="orrery-mail", ToolName="send_message", Arguments=arguments))
+        return b"".join(line(step(index, "PLANNER_RESPONSE", "MODEL", truncated_fields=[field] if cut else [], **{field: value}))
+                        for index, field, value in ((8, "content", answer), (9, "tool_calls", [call])))
+
+    def shown():
+        answer, sent = page(row)["events"]
+        return answer["text"], sent["kind"]
+
+    whole = steps("The first and the last word.", json.loads(mail), False)
+    path.write_bytes(steps("The first\n<truncated 9 bytes>\nlast word.",
+                           mail.replace(" and a little ", "\n<truncated 14 bytes>\n"), True))
+    cut = shown()
+    assert cut == ("The first\n<truncated 9 bytes>\nlast word.", "tool")
+    full.write_bytes(b"")
+    assert shown() == cut
+    full.unlink()
+    (tmp_path / "elsewhere.jsonl").write_bytes(whole)
+    full.symlink_to(tmp_path / "elsewhere.jsonl")
+    assert shown() == cut
+    full.unlink()
+    full.write_bytes(whole)
+    assert shown() == ("The first and the last word.", "mail")
+
+
+def test_a_step_written_only_to_the_full_transcript_is_not_an_unchanged_poll(log):
+    path, _ = log
+    full = path.with_name("transcript_full.jsonl")
+    alone = history.bound_signature(str(path))
+    full.write_bytes(path.read_bytes())
+    both = history.bound_signature(str(path))
+    with full.open("ab") as stream:
+        stream.write(line(step(8, "PLANNER_RESPONSE", "MODEL", "Fixture reply.")))
+    assert len({alone, both, history.bound_signature(str(path))}) == 3
+
+
 def test_conversation_uses_api_48_binding_route(log, monkeypatch):
     import aiohttp
     from aiohttp import web

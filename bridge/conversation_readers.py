@@ -23,7 +23,7 @@ from conversation_images import hermes_content, native_image
 from conversation_steps import claude_call, claude_result, image_read_path, mark_step_boundary, opaque, tool_call, tool_result
 from conversation_artifacts import result_error
 
-from conversation_history import (AGY_PROGRAMS, HistoryUnavailable, MAX_SCAN, MAX_TEXT, PAGE_SIZE,
+from conversation_history import (AGY_PROGRAMS, HistoryUnavailable, MAX_SCAN, MAX_TEXT, PAGE_SIZE, agy_full_transcript,
     open_bound_transcript, assert_transcript_identity, conversation_binding, read_codex_page, recorded_model)
 
 try:
@@ -1179,6 +1179,8 @@ def open_reader(row,expect_inode=None):
                 or transcript.parts[-6:-1] != ('antigravity-cli','brain',sid,'.system_generated','logs')
                 or transcript.name not in AGY_TRANSCRIPTS):
             raise HistoryUnavailable('invalid_binding')
+        path = agy_full_transcript(path)
+        row = dict(row, transcript_path=path)
     reader=None
     try:
         with open_bound_transcript(path) as stream:

@@ -399,12 +399,25 @@ def open_reader(row, expect_inode=None):
 REVALIDATE_SECONDS = 30.0
 
 
+def agy_full_transcript(path: str) -> str:
+    """Antigravity writes every step to two files. transcript.jsonl cuts long fields, transcript_full.jsonl does not."""
+    if not path.endswith('/transcript.jsonl'):
+        return path
+    full = path.removesuffix('.jsonl') + '_full.jsonl'
+    try:
+        found = os.lstat(full)
+    except OSError:
+        return path
+    return full if stat.S_ISREG(found.st_mode) and found.st_size else path
+
+
 def bound_signature(path: str) -> tuple:
     """(dev, inode, size, mtime) of a bound record, plus a Hermes WAL sidecar.
 
     Read only through the same no-follow walk as a full read. Any change,
     including a WAL appearing or a checkpoint, makes the next poll a full read.
     """
+    path = agy_full_transcript(path)
     paths = [path] + ([path + '-wal'] if path.endswith('/state.db') else [])
     out = []
     for item in paths:
