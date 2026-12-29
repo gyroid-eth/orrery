@@ -3257,6 +3257,7 @@
         </div>
         <button class="oc-btn oc-btn--primary oc-btn--l oc-btn--auto oc-btn--text spawn-submit" id="spawnSubmit" type="submit" title="Launch (⌘↵)" disabled>Launch<span id="spawnLaunchFill" aria-hidden="true"></span></button>
       </div>
+      <div id="railPolicyWarning" class="spawn-status" role="status" hidden></div>
       <div id="railConsent" class="spawn-status" hidden>Review startup questions in Reader. Open Terminal if no choices appear.</div>
       <div class="spawn-status" id="spawnVoiceWarning" role="alert" hidden></div>
       <div class="spawn-status" id="spawnStatus" role="alert" hidden></div>
@@ -15496,15 +15497,6 @@ function applySpawnToolRoute(computerModes,modes,computerOn,relayed,browserDefau
 }
 function renderRemoteSpawnTools(){
   const model=remoteSpawnModel(),route=spawnChoiceRoute();
-  const remote=remoteSpawnRoute();
-  const dsh=(remote?.key||remote?.id)==='dsh';
-  let policyHint='';
-  if(dsh){
-    const mode=remote.dsh_approval_default??spawnRemoteCatalog?.dsh_approval_default;
-    policyHint=(['workspace-write','auto-review','danger-full-access'].includes(mode)
-      ?'Remote default: '+APPROVAL_NAMES.get(mode)+'. ':'Remote launch may use Full access. ')+
-      'For Workspace, launch on the target computer.';
-  }
   const modes=spawnBrowserModes(),computerModes=spawnComputerModes(),computerReason=spawnComputerReason();
   const antigravity=route?.key==='antigravity';
   spawnComputerUse.hidden=!route||(!computerModes&&!computerReason);
@@ -15513,7 +15505,6 @@ function renderRemoteSpawnTools(){
   spawnBrowserSettings.hidden=true;
   const key=route?JSON.stringify([spawnMachineSlug,model?.provider,model?.model,route.id]):null;
   syncRail(key!==spawnToolsRoute);
-  if(policyHint)railAccess.title+=' · '+policyHint;
   if(key!==spawnToolsRoute){
     for(const menu of [spawnComputerMenu,spawnBrowserMenu])if(menu.matches(':popover-open'))menu.hidePopover();
     // The same first choice as this machine's form for that harness.
@@ -16476,6 +16467,7 @@ spawnBrowserMenu.addEventListener('toggle',()=>{
 });
 window.addEventListener('resize',()=>{if(spawnBrowserMenu.matches(':popover-open'))placeSpawnBrowserMenu();});
 const dshPolicy=document.getElementById('dshPolicy');
+const railPolicyWarning=document.getElementById('railPolicyWarning');
 const railAccess=document.getElementById('railAccess');
 let railFull=false;
 function setRailAccess(on){
@@ -16499,6 +16491,17 @@ function syncRail(reset){
   }
   railAccess.disabled=spawnRemoteMode()&&spawnRemoteCatalog?.full_access!==true;
   railAccess.title=railAccess.disabled?'This machine does not support Full access.':'Full access';
+  const remote=spawnRemoteMode()&&!spawnSwitch?remoteSpawnRoute():null;
+  railPolicyWarning.hidden=true;
+  if((remote?.key||remote?.id)==='dsh'){
+    const mode=remote.dsh_approval_default??spawnRemoteCatalog?.dsh_approval_default;
+    const policyHint=(['workspace-write','auto-review','danger-full-access'].includes(mode)
+      ?'Remote default: '+APPROVAL_NAMES.get(mode)+'. ':'Remote launch may use Full access. ')+
+      'For Workspace, launch on the target computer.';
+    railAccess.title+=' · '+policyHint;
+    railPolicyWarning.textContent=policyHint;
+    railPolicyWarning.hidden=['workspace-write','auto-review'].includes(mode);
+  }
   if(reset||railAccess.disabled)setRailAccess(false);
 }
 function renderSpawnTools(){
@@ -17398,7 +17401,8 @@ document.getElementById('railReview').onclick=()=>{
   document.getElementById('railOptions').hidePopover();
   if(spawnSubmit.disabled)return;
   const summary=[spawnModelButton.title,spawnMachineButton.title,spawnDirButton.title,
-    railFull?'Full access':'',railSpeed.checked?'Fast':'',spawnTask.value].filter(Boolean);
+    railFull?'Full access':railPolicyWarning.hidden?'':railPolicyWarning.textContent,
+    railSpeed.checked?'Fast':'',spawnTask.value].filter(Boolean);
   if(window.confirm(summary.join('\\n')+'\\n\\nLaunch?'))spawnForm.requestSubmit();
 };
 function openSpawnModal({from=document.getElementById('newAgentBtn').getBoundingClientRect(),task='',restoreFocus=document.activeElement}={}){

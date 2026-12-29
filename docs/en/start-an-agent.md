@@ -10,7 +10,7 @@ Choose a scientist’s portrait to set the name. You can change the adjective. F
 
 ## Allow an agent to work without approval prompts
 
-Turn on **Full access** to let the agent act without asking for approval at each step. This applies only when you launch a standalone agent yourself from **New agent**. It starts off every time and applies to that launch only. Child agents and model switches (**Switch**) do not inherit it.
+Turn on **Full access** to let the agent act without asking for approval at each step. This applies only when you launch a standalone agent yourself from **New agent**. It starts off every time and applies to that launch only. Child agents and model switches (**Switch**) do not inherit it. Reopening the same verified conversation can retain it.
 
 Claude shows a warning the first time. Read it in Reader and answer it yourself. ORRERY never answers it automatically.
 

@@ -158,6 +158,7 @@ def test_reader_startup_confirmation_chain(approval_browser):
     pane.consent(BYPASS, TRUST)
     wait("document.querySelector('.reader-approval-main-title').textContent==='Awaiting confirmation'")
     wait("document.querySelectorAll('.reader-approval-choice:enabled').length===2")
+    assert js("getComputedStyle(document.querySelector('.reader-approval-lead')).whiteSpace") == 'pre-wrap'
     assert 'all responsibility' in js("document.querySelector('.reader-approval-lead').textContent")
     assert not pane.keys.exists()
     if folder := os.environ.get('ORRERY_SHOT_DIR'):
@@ -215,6 +216,7 @@ def test_numbered_choice_dialog_opens_with_buttons_and_answers(approval_browser)
     assert js("document.querySelector('.reader-approval-main-title').textContent")=='Waiting for your answer'
     assert js("[...document.querySelectorAll('.reader-approval-choice-copy')].map(e=>e.textContent)")==['Yes','No']
     assert js("[...document.querySelectorAll('.reader-approval-choice kbd')].map(e=>e.textContent)")==['1','2']
+    assert js("getComputedStyle(document.querySelector('.reader-approval-lead')).whiteSpace") == 'normal'
     assert js("document.querySelector('.reader-approval-lead').textContent").startswith('This artifact was created outside your organization.')
     js("document.querySelectorAll('.reader-approval-choice')[1].click()")
     wait("document.querySelector('.reader-approval').textContent.includes('Response sent')")

@@ -162,6 +162,7 @@
       toggle.title=[mainTitle.textContent,data.summary||copy.summary].filter(Boolean).join(' · ');toggle.setAttribute('aria-expanded',String(row.open));
       details.hidden=!row.open;
       setText(eyebrowLabel,row.state==='ready'?waiting:row.state==='sending'?'Response pending':row.state==='sent'||row.state==='closed'?'Response sent':'Terminal review');
+      lead.classList.toggle('reader-approval-startup',Boolean(data.startup));
       setText(kindLabel,copy.kind);setText(title,copy.title);setText(lead,copy.lead);
       setText(label,copy.label);setText(reason,copy.reason);setText(fullLabel,copy.fullLabel);setText(full,copy.target);setText(after,copy.after);
       setText(foot,data.kind&&data.kind!=='permission'&&row.state!=='ready'?data.message:'');

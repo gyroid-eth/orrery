@@ -1379,6 +1379,46 @@ def test_long_folder_only_compresses_the_folder_chip(tour_browser, width):
     assert result['home']==dict(label='~',title=home,modelWidth=result['long']['modelWidth'])
 
 
+@pytest.mark.parametrize('theme', ['light', 'dark'])
+def test_remote_dsh_warns_before_launch_and_in_review(tour_browser, theme):
+    _, evaluate = tour_browser
+    result = evaluate("""(async()=>{
+      OrreryColorTheme.setPreference(THEME);
+      openSpawnModal({task:'Review the fixture'});
+      await loadSpawnCatalog();
+      spawnMachineSlug='peer';spawnRemoteModel=spawnRemoteDir=0;
+      const route={id:'dsh',key:'dsh'};
+      spawnRemoteCatalog={directories:[{path:'/fixture'}],models:[{model:'fixture',harnesses:[route]}]};
+      const warning=document.getElementById('railPolicyWarning');
+      let summary;
+      window.confirm=text=>{summary=text;return false};
+      function review(mode,enabled){
+        spawnRemoteCatalog.dsh_approval_default=mode;
+        spawnRemoteCatalog.full_access=enabled;
+        renderRemoteSpawnTools();updateSpawnAvailability();
+        summary='';
+        document.getElementById('railReview').click();
+        return [warning.innerText,warning.offsetHeight>0,railAccess.disabled,summary];
+      }
+      const unknown=review(undefined,false),danger=review('danger-full-access',true);
+      const safe=['workspace-write','auto-review'].map(mode=>review(mode,true));
+      route.key=route.id='hermes';
+      const other=review(undefined,false);
+      route.key=route.id='dsh';review(undefined,false);
+      spawnMachineSlug='';syncRail(true);
+      return {unknown,danger,safe,other,local:warning.hidden};
+    })()""".replace('THEME', json.dumps(theme)))
+    for key, message in [('unknown', 'Remote launch may use Full access.'),
+                         ('danger', 'Remote default: Full access.')]:
+        text, visible, disabled, summary = result[key]
+        assert visible and disabled == (key == 'unknown')
+        assert text == message + ' For Workspace, launch on the target computer.'
+        assert text in summary
+    for _, visible, _, summary in [*result['safe'], result['other']]:
+        assert not visible and 'For Workspace' not in summary
+    assert result['local']
+
+
 def test_peer_local_effort_is_optional_after_redraw(tour_browser):
     _, evaluate = tour_browser
     assert evaluate("""(async()=>{
