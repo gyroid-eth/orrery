@@ -1055,7 +1055,9 @@ function placeCrops(box,tiles){
             },Infinity);
           }
           const unreached=waitingOver60&&truncated&&Number.isFinite(oldest)&&oldest>item.at;
-          const late=elapsed>=60000&&(mode&&!paused&&!unreached||row.dataset.state==='late');
+          // A send held in the terminal's queue is recorded when the running turn ends.
+          const held=waitsInQueue(item)&&getContext()?.act_state==='work';
+          const late=elapsed>=60000&&!held&&(mode&&!paused&&!unreached||row.dataset.state==='late');
           const state=item.sending?'sending':item.withdrawn?'withdrawn':item.queuedAt!==undefined?'queued':
             item.unmatched?'unmatched':late?'late':'awaiting';
           const status=state==='sending'?'Sending…':state==='queued'?'Queued':
@@ -1095,14 +1097,20 @@ function placeCrops(box,tiles){
       for(const [row,origin] of flights)motion?.flyPrompt(row,origin);
     }
     function clearSubmissions(){
+      copiedInputs.clear();
       submissions=[];coalescingRecord=null;sending.clear();observedIds.clear();matchedSubmissions.clear();broadcasted.clear();clearTimeout(submissionTimer);clearTimeout(flashTimer);
       flashTimer=0;screen.classList.remove('conversation-just-submitted');renderSubmissions();
     }
     function recoverQueuedPrompt(event,eligible,ts){
       const candidate=event.queued_notice;
       if(!candidate||event.truncated||!Number.isFinite(ts))return null;
+      // A copied notice belongs to the complete send, including while its
+      // acknowledgement is in flight. Do not give a shorter receipt its edge.
+      const input=lineText(event.input_text||event.text);
+      if([...eligible,...sending.values()].some(item=>item.raw&&lineText(item.raw)===input))return null;
       const plausible=eligible.filter(item=>item.matchable&&item.raw&&ts>=item.at&&ts-item.at<=5000);
       if(candidate.mail){
+        if(/[\r\n]/.test(event.text.slice(candidate.prefix.length).trim()))return null;
         const text=candidate.prefix.trimEnd();
         const matches=plausible.filter(item=>item.text===normalizePrompt(text));
         if(matches.length===1){
@@ -1116,7 +1124,11 @@ function placeCrops(box,tiles){
       // A full notice has no terminator in older recordings. Match only the
       // exact edge of a single contemporary send, never an interior substring.
       const matches=plausible.map(receipt=>({receipt,text:receipt.raw.replace(/\r\n?/g,'\n').trim()}))
-        .filter(({text})=>text&&body.endsWith(text)&&body.slice(0,-text.length).trim());
+        .filter(({text})=>{
+          if(!text||!body.endsWith(text))return false;
+          const notice=body.slice(0,-text.length).trim();
+          return notice&&!notice.includes('\n');
+        });
       if(matches.length!==1)return null;
       const [{receipt,text}]=matches;
       return {receipt,event:{...event,kind:'text',text,mail:[{...mail,body:body.slice(0,-text.length).trimEnd()}],queued_notice:undefined}};
@@ -1128,7 +1140,7 @@ function placeCrops(box,tiles){
     // long that takes. Antigravity then records everything it held as one text.
     const waitsInQueue=item=>Boolean(item.queueAction||item.queueHint||item.overtaken);
     function coalescingText(event){
-      if(event.role!=='user'||event.kind!=='text'||event.truncated||event.queued_notice||event.mail?.length
+      if(event.role!=='user'||event.kind!=='text'||event.truncated||event.input_part||event.queued_notice||event.mail?.length
           ||event.input_image_count||event.input_images||event.references?.length)return '';
       return lineText(event.text);
     }
@@ -1141,7 +1153,7 @@ function placeCrops(box,tiles){
     function joinedImages(event,eligible,sequence,key,ts){
       if(providerLabel!=='Antigravity'||mode!=='cursor'||!eligible.length||!Number.isFinite(ts)
           ||!Number.isSafeInteger(event.step_index)||event.step_index<0||isPast(event)
-          ||event.kind!=='text'||event.truncated||event.queued_notice||event.mail?.length||event.input_image_count
+          ||event.kind!=='text'||event.truncated||event.input_part||event.queued_notice||event.mail?.length||event.input_image_count
           ||!event.text.includes('./.orrery-input-images/')||fingerprint(getContext()||{})!==contextKey)return null;
       const rows=[...submissions,...sending.values()].sort((a,b)=>a.order-b.order),text=lineText(event.text);
       let match=null;
@@ -1179,21 +1191,52 @@ function placeCrops(box,tiles){
     function sameReference(sent,record){
       return sent&&record&&sent.agent===record.agent&&sent.id===record.id&&sent.role===record.role&&sent.quote===record.quote;
     }
-    function matchingReceiptTail(index,remaining,accepts,{plain=false,previousAt=-Infinity}={}){
+    function recordedReference(body,text){
+      const parse=root.OrreryConversationReply?.parse,sent=parse?.(body),record=parse?.(text);
+      if(!sameReference(sent,record))return '';
+      if(!sent.ts||!record.ts)return body;
+      const prefix='Reference: '+sent.agent+' · '+sent.role+' · ';
+      return prefix+record.ts+body.slice(prefix.length+sent.ts.length);
+    }
+    function afterReceipt(text,body,notices){
+      // Only a recognized notice at a send boundary can be skipped. A copied
+      // notice inside the send must match literally along with the other lines.
+      while(text!==body&&!text.startsWith(body+'\n')){
+        if(!notices?.has(text.length))return null;
+        text=text.slice(notices.get(text.length));
+      }
+      if(text===body)return '';
+      const rest=text.slice(body.length+1);
+      if(!rest)return null;
+      let tail=rest;
+      while(notices?.has(tail.length))tail=tail.slice(notices.get(tail.length));
+      return tail?rest:'';
+    }
+    function matchingReceiptTail(index,remaining,accepts,{plain=false,previousAt=-Infinity,notices,allowReference=false}={}){
       const group=[];
       for(let next=index;next<submissions.length;next++){
-        const item=submissions[next],body=receiptBody(item);
-        if(!accepts(item)||item.at<=previousAt||!body.trim()||body.startsWith('Reference: ')
+        const item=submissions[next];
+        let body=receiptBody(item);
+        if(!accepts(item)||item.at<=previousAt||!body.trim()
             ||plain&&!waitsInQueue(item)&&!distinctPlain(body))return [];
+        if(body.startsWith('Reference: ')){
+          if(!allowReference)return [];
+          // A later reference may carry the turn's time. Only the timestamp
+          // can differ: consume the full envelope and reply at this boundary.
+          let text=remaining;
+          while(notices?.has(text.length))text=text.slice(notices.get(text.length));
+          body=recordedReference(body,text);
+          if(!body)return [];
+        }
         group.push(item);
-        if(remaining===body)return group;
-        if(!remaining.startsWith(body+'\n'))return [];
-        remaining=remaining.slice(body.length+1);
+        remaining=afterReceipt(remaining,body,notices);
+        if(remaining===null)return [];
+        if(!remaining)return group;
         previousAt=item.at;
       }
       return [];
     }
-    function coalescedSubmissions(body,eligible,isRecent,canJoin){
+    function coalescedSubmissions(body,eligible,isRecent,canJoin,notices,consider){
       if(!body)return [];
       const parse=root.OrreryConversationReply?.parse;
       const record=parse?.(body);
@@ -1209,15 +1252,62 @@ function placeCrops(box,tiles){
         const sent=parse?.(raw);
         if(record&&!sameReference(sent,record))continue;
         const prefix=record?sent.reply:raw,text=record?record.reply:body;
-        if(!text.startsWith(prefix+'\n'))continue;
+        const remaining=afterReceipt(text,prefix,notices);
+        if(!remaining)continue;
         // A coalesced record can keep the first send's timestamp.
-        const tail=matchingReceiptTail(index+1,text.slice(prefix.length+1),
-          item=>canJoin(item)&&(waitsInQueue(item)||item.at-first.at<=COALESCING_MS),{plain:!record,previousAt:first.at});
+        const tail=matchingReceiptTail(index+1,remaining,
+          item=>canJoin(item)&&(waitsInQueue(item)||item.at-first.at<=COALESCING_MS),
+          {plain:!record,previousAt:first.at,notices,allowReference:providerLabel==='Antigravity'});
         if(!tail.length)continue;
+        if(consider){consider([first,...tail]);continue;}
         if(match.length)return [];
         match=[first,...tail];
       }
       return match;
+    }
+    const copiedNotices=item=>item.raw?.match(/^ORRERY Mail notification: /gm)?.length||0;
+    const copyIn=input=>item=>!item.withdrawn&&copiedNotices(item)&&input.includes('\n'+lineText(item.raw)+'\n');
+    const copiedInputs=new Set();
+    const inputKey=event=>recordKey(event).replace(/:\d+$/,'');
+    function receiptEvent(event){
+      if(providerLabel!=='Antigravity'||event.role!=='user')return event;
+      const key=inputKey(event);
+      // Remember the entire step across replays, even if the sender times out.
+      if(event.input_notices&&!copiedInputs.has(key)&&(submissions.length||sending.size)){
+        const copied=copyIn('\n'+lineText(event.input_text)+'\n');
+        if(submissions.some(copied)||[...sending.values()].some(copied))copiedInputs.add(key);
+      }
+      return copiedInputs.has(key)?{...event,input_part:true}:event;
+    }
+    function inputSubmissions(event,eligible,isRecent,canJoin){
+      const text=lineText(event.input_text);
+      const exact=eligible.find(item=>receiptBody(item)===text);
+      if(!event.input_part)return exact?[exact]:[];
+      // The matcher consumes prefixes. Key each skip by the suffix still to read.
+      const lines=text.split('\n'),offsets=[0],notices=new Map(),spans=event.input_notices||[];
+      for(const line of lines)offsets.push(offsets.at(-1)+line.length+1);
+      for(const [from,to] of spans){
+        if(offsets[to]>offsets[from])notices.set(text.length-offsets[from],offsets[to]-offsets[from]);
+      }
+      // The same input can explain a short receipt by discarding more notices.
+      // Prefer the run that accounts for the most copied lines. Never settle
+      // a tie, or spend a part of a send while its acknowledgement is pending.
+      const included=copyIn('\n'+text+'\n');
+      if([...sending.values()].some(included))return [];
+      let best=[],score=0;
+      const consider=group=>{
+        const count=group.reduce((sum,item)=>sum+copiedNotices(item),0);
+        if(count===score)best=[];
+        if(count>score){best=group;score=count;}
+      };
+      for(const item of eligible){
+        const body=receiptBody(item);
+        // Repeated literal sends use the ordinary one-record, one-receipt FIFO.
+        if(body===text&&item!==exact)continue;
+        if(body&&afterReceipt(text,body,notices)==='')consider([item]);
+      }
+      coalescedSubmissions(text,eligible,isRecent,canJoin,notices,consider);
+      return best;
     }
     function appendedText(previous,body,ts,direction){
       if(providerLabel!=='Antigravity'||direction!=='newer'||ts!==previous.ts||!body.startsWith(previous.body+'\n'))return '';
@@ -1252,7 +1342,7 @@ function placeCrops(box,tiles){
       const history=[...events.values()];
       if(!deferred||deferred.attemptId!==attemptId)return history;
       return history.map(event=>recordKey(event)===coalescingRecord.key&&lineText(event.text)===coalescingRecord.body?
-        {...event,text:deferred.event.text}:event);
+        deferred.event.input_part?deferred.event:{...event,text:deferred.event.text}:event);
     }
     function rememberCoalescingRecord(event,body,ts,matched,appended,recent){
       if(providerLabel!=='Antigravity'||!body||!Number.isFinite(ts))return;
@@ -1269,8 +1359,9 @@ function placeCrops(box,tiles){
     // the sending row at once; showing both would draw the prompt twice.
     function landEarlyRecords(additions,origins){
       const landings=[];
-      for(const event of sending.size?additions:[]){
-        if(event.role!=='user'||event.kind!=='text'||event.truncated)continue;
+      for(const original of sending.size?additions:[]){
+        const event=receiptEvent(original);
+        if(event.role!=='user'||event.kind!=='text'||event.truncated||event.input_part)continue;
         const key=recordKey(event),text=normalizePrompt(event.text),ts=Date.parse(event.ts);
         // Some records carry whole seconds; a peer's clock is not comparable.
         const sameTime=item=>!Number.isFinite(ts)||getContext()?.isRemote===true||ts>=Math.floor(item.at/1000)*1000&&(ts>=item.at||ts%1000===0);
@@ -1304,8 +1395,9 @@ function placeCrops(box,tiles){
       const confirmedIndex=order.get(coalescingRecord?.key),confirmedAt=coalescingRecord?.at;
       const canCompete=(key,index,candidateIndex)=>!replayed?.has(key)||(candidateIndex??Infinity)<index;
       for(const [index,original] of incoming.entries()){
-        let event=original;
-        const key=recordKey(event),body=coalescingText(event),ts=Date.parse(event.ts);
+        let event=receiptEvent(original);
+        if(event.input_part&&!event.input_text)continue;
+        const key=recordKey(event),body=event.input_part?lineText(event.input_text):coalescingText(event),ts=Date.parse(event.ts);
         if(event.kind==='queue_enqueue'||event.kind==='queue_withdraw'){
           if(direction!=='older'&&!replayed?.has(key)&&Number.isFinite(ts)){
             const text=normalizePrompt(event.text);
@@ -1337,7 +1429,7 @@ function placeCrops(box,tiles){
           coalescingRecord=null;
           const tail=appendedText(previous,body,ts,direction);
           const competing=incoming.some((other,otherIndex)=>{
-            if(other.role!=='user')return false;
+            if(other.role!=='user'||event.input_part&&inputKey(other)===inputKey(event))return false;
             const otherKey=recordKey(other);
             return otherKey!==key&&canCompete(otherKey,otherIndex,index)&&Date.parse(other.ts)>=previous.ts;
           });
@@ -1363,7 +1455,7 @@ function placeCrops(box,tiles){
         if(providerLabel==='Antigravity'&&event.role==='assistant'&&direction!=='older'&&!replayed?.has(key)){
           for(const item of [...submissions,...sending.values()])if(sequence>=item.nextRead)item.overtaken=true;
         }
-        if(event.role!=='user'||event.kind!=='text'&&!event.queued_notice
+        if(event.role!=='user'||event.kind!=='text'&&!event.queued_notice&&!event.input_text
             ||matchedSubmissions.has(key)&&!appended.length&&!held)continue;
         const text=normalizePrompt(event.text),imageText=imagePromptText(event);
         const fraction=/\.(\d+)(?:Z|[+-]\d\d:\d\d)$/.exec(event.ts||'');
@@ -1393,6 +1485,12 @@ function placeCrops(box,tiles){
           }
         }
         if(direction==='older')continue;
+        const repair=repaired=>{
+          const row=rawRows().find(node=>node.dataset.eventId===event.id);
+          if(events.has(event.id)){retainedBytes+=byteSize(repaired)-byteSize(events.get(event.id));events.set(event.id,repaired);}
+          if(row){keepReaderFocus(row);row.replaceWith(draw(repaired));repairedRows=true;}
+          event=repaired;
+        };
         const unseen=item=>!item.withdrawn&&!item.known.has(key)&&!item.uncertain.has(key);
         const eligible=submissions.filter(item=>{
           if(!unseen(item))return false;
@@ -1425,13 +1523,7 @@ function placeCrops(box,tiles){
         }
         if(!candidates.length){
           const recovery=recoverQueuedPrompt(event,eligible,ts);
-          if(recovery){
-            const repaired=recovery.event;
-            const row=rawRows().find(node=>node.dataset.eventId===event.id);
-            if(events.has(event.id)){retainedBytes+=byteSize(repaired)-byteSize(events.get(event.id));events.set(event.id,repaired);}
-            if(row){keepReaderFocus(row);row.replaceWith(draw(repaired));repairedRows=true;}
-            event=repaired;candidates=[recovery.receipt];
-          }
+          if(recovery){repair(recovery.event);candidates=[recovery.receipt];}
         }
         const isRecent=item=>(ts>=item.at||coarseSameSecond(item))&&ts-item.at<=COALESCING_MS;
         const group=!appended.length&&!candidates.length&&(held||!replayed?.has(key))&&joinedImages(event,eligible,sequence,key,ts);
@@ -1442,8 +1534,15 @@ function placeCrops(box,tiles){
           matchedSubmissions.add(key);
           continue;
         }
-        const matched=appended.length?appended:candidates.length?[candidates[0]]:group||
-          coalescedSubmissions(body,eligible,item=>waitsInQueue(item)||isRecent(item),item=>unseen(item)&&(ts>=item.at||sequence>=item.nextRead));
+        const canJoin=item=>unseen(item)&&(ts>=item.at||sequence>=item.nextRead);
+        const recent=item=>waitsInQueue(item)||isRecent(item);
+        const whole=!appended.length&&event.input_text?inputSubmissions(event,eligible,recent,canJoin):[];
+        if(event.input_part&&!whole.length&&!appended.length)continue;
+        // The person sent the line that looks like a notice, so it is not one for the agent.
+        if(whole.length&&event.kind==='mail'&&!event.input_part)
+          repair({...event,kind:'text',text:event.input_text,mail:undefined,queued_notice:undefined,input_text:undefined});
+        const matched=appended.length?appended:whole.length?whole:candidates.length?[candidates[0]]:group||
+          coalescedSubmissions(body,eligible,recent,canJoin);
         if(matched.length){
           const receipt=matched[0];
           let record=rawRows().find(row=>row.dataset.eventId===event.id||
@@ -1452,7 +1551,7 @@ function placeCrops(box,tiles){
             retainedBytes+=byteSize(event)-byteSize(events.get(event.id));events.set(event.id,event);
             if(record){keepReaderFocus(record);const updated=draw(event);record.replaceWith(updated);record=updated;repairedRows=true;}
           }
-          rememberCoalescingRecord(event,body,ts,matched,appended.length,isRecent(receipt));
+          rememberCoalescingRecord(event,whole.length?'':body,ts,matched,appended.length,isRecent(receipt));
           const pending=[...pendingEl.children].find(row=>row.dataset.submissionId===receipt.id);
           const flight=pending&&(origins?origins.get(pending):motion?.promptPosition(pending));
           if(receipt.notes)carryCrops(pending,record);
@@ -1471,14 +1570,22 @@ function placeCrops(box,tiles){
           }
           const consumed=new Set(matched);
           submissions=submissions.filter(item=>!consumed.has(item));matchedSubmissions.add(key);
-        }else if(eligible.length&&event.kind==='text'){
+        }else if(eligible.length&&event.kind==='text'&&!event.input_part){
           // A new user record exists, but we cannot assert which send it is.
           // Keep the receipt without claiming that no record has arrived.
           eligible[0].unmatched=true;
           // A later attachment or text block can carry the matching text, and a
           // record standing in for a newer send still has to meet its receipt.
           // So does one that Antigravity ends with a send not accepted yet.
-          const endsWith=item=>providerLabel==='Antigravity'&&receiptBody(item)&&body.endsWith('\n'+receiptBody(item));
+          const endsWith=item=>{
+            const raw=receiptBody(item);
+            if(providerLabel!=='Antigravity'||!raw)return false;
+            if(body.endsWith('\n'+raw))return true;
+            const edge=raw.startsWith('Reference: ')?body.lastIndexOf('\nReference: '):-1;
+            if(edge<0)return false;
+            const tail=body.slice(edge+1);
+            return recordedReference(raw,tail)===tail;
+          };
           if(!event.queue_delivery&&![...sending.values()].some(item=>item.recorded===key||endsWith(item)))matchedSubmissions.add(key);
         }
       }
@@ -2916,8 +3023,9 @@ function placeCrops(box,tiles){
         // A queued send may be timestamped after a later identical attempt.
         // Give accepted receipts first claim and leave ambiguous records alone.
         if(direction==='newer'&&!getContext()?.isRemote){
-          for(const event of additions){
-            if(event.role!=='user'||event.kind!=='text'||event.truncated)continue;
+          for(const original of additions){
+            const event=receiptEvent(original);
+            if(event.role!=='user'||event.kind!=='text'||event.truncated||event.input_part)continue;
             const key=recordKey(event);
             if(!replayed.has(key)&&!matchedSubmissions.has(key)&&!submissions.some(item=>item.raw===event.text))
               document.dispatchEvent(new CustomEvent('oc:prompt-recorded',{detail:{name:agent,text:event.text,at:Date.parse(event.ts)}}));

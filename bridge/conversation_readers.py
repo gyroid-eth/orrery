@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
-from conversation_mail import QUEUED_HEADER, received, received_queued, sent
+from conversation_mail import QUEUED_HEADER, received_input, sent
 from conversation_images import hermes_content, native_image
 from conversation_steps import claude_call, claude_result, image_read_path, mark_step_boundary, opaque, tool_call, tool_result
 from conversation_artifacts import result_error
@@ -66,7 +66,7 @@ def epoch(value, divisor=1):
 def text_event(text,role,ts,*,queued=False):
     if not isinstance(text,str) or not text.strip():return None
     event=dict(kind='text',role=role,text=text[:MAX_TEXT],truncated=len(text)>MAX_TEXT,ts=ts)
-    return received_queued(event) if queued else received(event)
+    return received_input(event, queued=queued)
 
 
 def input_event(content, provider, ts):
@@ -293,11 +293,15 @@ def agy_tool(call):
 def agy_input_events(request, ts):
     """Keep queued prompts together between single-line Telemetry notices."""
     events = []
+    notices = []
+    line = 0
     start = 0
     for header in QUEUED_HEADER.finditer(request):
         at = header.start()
         if at < start or (at and request[at - 1] != '\n'):
             continue
+        if request.endswith(AGY_REQUEST_START, 0, at):
+            continue  # A copied record inside a prompt, not a notice of its own.
         end = request.find('\n', at)
         if end < 0:
             end = len(request)
@@ -320,9 +324,17 @@ def agy_input_events(request, ts):
         if prompt:
             events.append(prompt)
         events.append(notice)
+        # Line spans survive a browser's UTF-16 indexing and CRLF normalization.
+        first = line + request.count('\n', start, at)
+        line = first + request.count('\n', at, end) + 1
+        notices.append((first, line))
         start = end + 1
     if tail := text_event(request[start:], 'user', ts):
         events.append(tail)
+    # Keep each prompt's own cursor. Only the reader with pending sends knows
+    # whether a notice belongs to a literal paste or separates two prompts.
+    if start and '\n' in request and len(request) <= MAX_TEXT:
+        events[0].update(input_text=request, input_notices=notices)
     return list(enumerate(events))
 
 
