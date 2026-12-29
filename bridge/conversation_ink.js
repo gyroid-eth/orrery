@@ -1271,8 +1271,7 @@ function deviceOf(name){
  return inkDevices.get(key)
 }
 const inkURL=name=>(name?'/view':'/telemetry')+'/conversation/ink'
-// The whole batch is already in this device's draft. A lost reply cannot
-// dispatch a prompt. Only this device may retry the same transfer.
+// A ticket authorizes one batch. Only terminal acceptance consumes it.
 function discard(notes,name){
  const inks=notes.map(n=>n.ink||root.OrreryImageRegionNote?.inkFor?.(n.imageRegionProof)?.ink||
    root.OrreryPdfRegionNote?.inkFor?.(n.pdfRegionProof)?.ink)
@@ -1282,10 +1281,11 @@ async function claim(inks,name,action='claim'){
  const ids=inks.flatMap(ink=>ink?.items?.filter(a=>a.uid&&(action==='claim'||!a.foreign)).map(a=>a.uid)||[])
  if(!ids.length)return
  const response=await fetch(inkURL(name),{method:'POST',cache:'no-store',referrerPolicy:'no-referrer',
-  headers:{'Content-Type':'application/json'},body:JSON.stringify({action,name,key:secret(),device:deviceOf(name),ids})})
+  headers:{'Content-Type':'application/json'},body:JSON.stringify({action,name,session:name?undefined:root.activeSession?.(),key:secret(),device:deviceOf(name),ids})})
  const result=await response.json()
  if(!response.ok||!result.taken)throw Error('Shared ink changed. Reopen the file before sending.')
- if(action==='claim')root.dispatchEvent(new CustomEvent('ink-taken',{detail:ids}))
+ if(action==='claim')root.dispatchEvent(new CustomEvent('ink-ready',{detail:{ticket:result.taken,ids}}))
+ return result.taken
 }
 
 function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
@@ -1293,8 +1293,13 @@ function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
  const client=secret(),device=deviceOf(name),url=inkURL(name)
  let life,key,retry,stopped=false,busy=false,dirty=false,delay=600
  let connected=false,available=false,sent=new Set(),applying=false
- const copies=new Map(),removed=new Set()
- function taken(e){for(const uid of e.detail)copies.delete(uid)}
+ const copies=new Map(),removed=new Set(),fresh=new Set()
+ let known=new Set()
+ function newId(){const uid=secret();fresh.add(uid);return uid}
+ let prepared
+ function ready(e){prepared=e.detail}
+ function taken(e){if(prepared&&e.detail===prepared.ticket)for(const uid of prepared.ids)copies.delete(uid)}
+ root.addEventListener('ink-ready',ready)
  root.addEventListener('ink-taken',taken)
  function receive(delta){
   for(const [uid,page,pen,data] of delta){
@@ -1320,7 +1325,8 @@ function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
   try{
    for(const [page,p] of pages){
     const items=itemsOf(page),privatePage=personal(page)
-    const next=items.filter(a=>!removed.has(a.uid)&&(!a.foreign||!privatePage||!copies.has(a.uid)))
+    const next=items.filter(a=>!removed.has(a.uid)&&(!a.foreign||copies.has(a.uid)&&!privatePage))
+     .map(a=>a.uid&&!a.foreign&&!known.has(a.uid)&&!fresh.has(a.uid)?{...a,uid:undefined,localOnly:true}:a)
     const held=new Set(next.map(a=>a.uid))
     if(!privatePage)for(const a of copies.values())if(a.page===page&&!held.has(a.uid))next.push(a)
     if(items.length===next.length&&items.every((a,i)=>a===next[i]))continue
@@ -1361,7 +1367,7 @@ function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
        if(item.uid){delete item.uid;changed=true}
        continue
       }
-      if(!item.uid){item.uid=secret();changed=true}
+      if(!item.uid){item.uid=newId();changed=true}
       const {line,pen,uid}=item
       live.add(uid)
       if(sent.has(uid))continue
@@ -1391,7 +1397,10 @@ function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
       }
       root.showToast?.('Shared ink full. New strokes kept here.',true)
       dirty=true
-     }else for(const [uid,page] of delta)page?sent.add(uid):sent.delete(uid)
+     }else for(const [uid,page] of delta){
+      fresh.delete(uid)
+      if(page){known.add(uid);sent.add(uid)}else sent.delete(uid)
+     }
     }
    }
   }catch{own.abort()}finally{if(own===life)busy=false}
@@ -1406,7 +1415,7 @@ function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
    if(Array.isArray(joined.draft)){
     copies.clear();removed.clear()
     receive(joined.draft)
-    const known=new Set(joined.own)
+    known=new Set(joined.own)
     for(const uid of sent)if(!known.has(uid))sent.delete(uid)
     available=connected=true
     apply();send()
@@ -1431,7 +1440,8 @@ function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
  function resume(){if(!document.hidden)start()}
  document.addEventListener('visibilitychange',resume)
  start()
- return {send,paint:apply,resume,id:()=>available?{uid:secret()}:{},stop(){
+ return {send,paint:apply,resume,id:()=>available?{uid:newId()}:{},stop(){
+  root.removeEventListener('ink-ready',ready)
   root.removeEventListener('ink-taken',taken)
   document.removeEventListener('visibilitychange',resume)
   stopped=true;clearTimeout(retry);life?.abort()

@@ -599,6 +599,7 @@ class ReferenceStore:
         self.refs=OrderedDict();self.by_key={};self.lock=threading.RLock()
         self.ink_peers={}
         self.ink_rooms={}
+        self.ink_tickets={}
         self.uploads=OrderedDict()
         self.shown_pdfs=ShownPdfs(shown_pdfs)
         self.pdf_reads=OrderedDict()
@@ -606,6 +607,14 @@ class ReferenceStore:
         self.documents=OrderedDict()
         self.document_media=OrderedDict()
         self.vault_files=OrderedDict()
+
+    def ink_writer(self, token, name, write):
+        async def dispatch(*args, **kwargs):
+            ticket = self.ink_tickets.get(token) if isinstance(token,str) else None
+            if not ticket or ticket[0] != name:
+                return 'refused'
+            return await ticket[1](write, args, kwargs)
+        return dispatch
 
     def remember_upload(self,name,relative,path):
         """A verified composer upload also covers providers with no native cwd."""

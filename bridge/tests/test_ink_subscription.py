@@ -134,22 +134,40 @@ def test_shared_draft_transfer(tmp_path, scenario):
                 return (await post(device,'claim',ids=[uid]))['taken']
 
             if scenario=='concurrent':
-                results = await asyncio.gather(claim(a),claim(b))
-                assert sorted(results)==[False, True]
+                first, second = await asyncio.gather(claim(a),claim(b))
+                writes=[]
+                async def deliver():
+                    await asyncio.sleep(.01)
+                    writes.append(True)
+                    return 'accepted'
+                results = await asyncio.gather(*(store.ink_writer(k,None,deliver)() for k in (first,second,await claim(a))))
+                assert sorted(results)==['accepted','refused','refused'] and len(writes)==1
             elif scenario=='discard':
                 await post(b,'discard',ids=[uid])
                 assert (await post(b,'join',target=target))['draft']==[stroke]
                 await post(a,'discard',ids=[uid])
                 assert not await claim(b)
             else:
+                ticket=await claim(b)
+                assert ticket and await claim(a)  # no dispatch on preview or cancellation
+                assert not (await post(b,'claim',session='Other',ids=[uid]))['taken']
+                assert not (await post(a,'discard',session='Other',ids=[uid]))['taken']
+                calls=[]
+                async def send():
+                    calls.append(True)
+                    return 'accepted'
                 if scenario=='lost':
-                    await claim(b)  # no dispatch without receipt
-                    assert not await claim(a)
-                assert await claim(b)
+                    async def refuse():return 'refused'
+                    assert await store.ink_writer(ticket,None,refuse)()=='refused'
+                    assert await claim(a)
+                    await store.ink_writer(ticket,None,send)()  # drop the receipt
+                assert await store.ink_writer(ticket,None,send)()=='accepted'
+                assert len(calls)==1
                 assert (await post(a,'join',target=target))['draft']==[[uid]]
                 await post(a,'push',delta=[stroke])
                 assert not await claim(a)
-                assert (await post(b,'join',target=target))['draft']==[]
+                assert (await post(b,'join',target=target))['draft']==[[uid]]
+                assert await store.ink_writer(ticket,None,send)('different')=='refused'
             for peer in list(store.ink_peers.values()):
                 peer.close()
     asyncio.run(run())

@@ -1712,8 +1712,10 @@ class SessionBridgeManager:
         self,
         tmux_bin: str,
         history_dir: Path | None = None,
+        ink_store: ReferenceStore | None = None,
     ) -> None:
         self.tmux_bin = tmux_bin
+        self.ink_store = ink_store
         self.history_dir = history_dir or history_directory()
         self.states: dict[str, SessionState] = {}
         self._lock = asyncio.Lock()
@@ -2100,6 +2102,7 @@ class SessionBridgeManager:
 
         steer = message_type == 'steer-prompt'
         submit = steer or message_type == 'submit-prompt'
+        ink = payload.pop('inkTicket', None) if submit else None
         interrupt = message_type == 'interrupt'
         mode = 'steer' if steer else None
         if message_type == 'submit-prompt' and 'mode' in payload:
@@ -2189,6 +2192,10 @@ class SessionBridgeManager:
                 if mode is not None:
                     options['mode'] = mode
                 try:
+                    if ink is not None:
+                        if self.ink_store is None:
+                            raise RuntimeError('ink unavailable')
+                        write = self.ink_store.ink_writer(ink,session,write)
                     status = await write(pane_id, *args, **options)
                 except (TargetRefused, OSError, RuntimeError):
                     status = 'refused'
@@ -4252,6 +4259,7 @@ class InkDraft:
     """A bounded in-memory outbox. A claim transfers the lines to one local draft."""
     def __init__(self):
         self.rows = {}
+        self.checks, self.busy = {}, set()
         self.size = 0
         self.timer = None
 
@@ -4260,9 +4268,14 @@ class InkDraft:
             self.timer.cancel()
         self.timer = asyncio.get_running_loop().call_later(86400, rooms.pop, room, None)
 
+    def remember(self, peer):
+        if len(self.checks) >= 48 and peer.device not in self.checks:
+            self.checks.pop(next(iter(self.checks)))
+        self.checks[peer.device] = peer.check
+
     def snapshot(self, device):
         return [data if data else [uid] for uid, (author, data, winner) in self.rows.items()
-                if winner != device and (not data or author != device)]
+                if not data or author != device]
 
     def update(self, rooms, peer, delta):
         changes = {}
@@ -4274,7 +4287,7 @@ class InkDraft:
             if not isinstance(uid, str) or not re.fullmatch('[0-9a-f]{48}', uid) or len(entry) not in (1, 4):
                 raise ValueError
             author, old, winner = self.rows.get(uid, (peer.device, None, None))
-            if author != peer.device or winner:
+            if author != peer.device or winner or uid in self.busy:
                 continue
             if uid in changes:
                 raise ValueError
@@ -4307,45 +4320,79 @@ class InkDraft:
             self.rows.update(changes)
             self.size = size
             self.touch(rooms, peer.room)
+            event = json.dumps(['draft', [data or [uid] for uid, (_, data, _) in changes.items()]])
             for p in peer.others():
                 if p.device and p.device != peer.device:
-                    p.post(json.dumps(['draft', [data or [uid] for uid, (_, data, _) in changes.items()]]))
+                    self.remember(p)
+                    p.post(event)
 
 
-def claim_ink(store, ids, device, name, discard):
-    # IDs are random capabilities obtained with the authorized preview. No points
-    # are returned here. Validate the whole batch before changing any room.
-    if not isinstance(ids, list) or not ids or len(ids) > 4000:
+async def claim_ink(request, store, ids, device, name, discard):
+    if not isinstance(ids, list) or not 0 < len(ids) <= 4000 or len(set(ids)) != len(ids):
         raise ValueError
-    remaining = set(ids)
-    if len(remaining) != len(ids):
-        raise ValueError
-    take = {}
-    for room, draft in store.ink_rooms.items():
-        for uid in remaining.intersection(draft.rows):
-            author, data, winner = draft.rows[uid]
-            if name and (not room[3] or name != room[3][0]):
-                raise ValueError
-            if discard and (device != author or not data):
-                continue
-            if winner != device and not data:
-                return False
-            if data:
-                take.setdefault(room, []).append(uid)
-            remaining.remove(uid)
-    if remaining and not discard:
+    wanted = set(ids)
+    take = [(room,d,keys) for room,d in store.ink_rooms.items() if (keys:=wanted.intersection(d.rows))]
+    if sum(len(keys) for _,_,keys in take) != len(ids):
         return False
-    for room, keys in take.items():
-        draft = store.ink_rooms[room]
-        for uid in keys:
-            author, data, _ = draft.rows[uid]
-            draft.size -= len(json.dumps(data))
-            draft.rows[uid] = (author, None, None if discard else device)
-        draft.touch(store.ink_rooms, room)
-        for p in list(store.ink_peers.values()):
-            if p.room == room and p.device and p.device != device:
-                p.post(json.dumps(['draft', [[uid] for uid in keys]]))
-    return True
+    for room,d,keys in take:
+        if (room[3][0] if room[3] else None) != name or device not in d.checks:
+            return False
+        if discard and any(d.rows[k][0] != device for k in keys):
+            return False
+    async def valid():
+        for room,d,_ in take:
+            await d.checks[device](request)
+            if await asyncio.to_thread(_ink_stamp,room[0]) != room[2]:
+                return False
+        return all(store.ink_rooms.get(room) is d and not keys.intersection(d.busy)
+                   and all(d.rows[k][1] for k in keys) for room,d,keys in take)
+    def consume():
+        for room,d,keys in take:
+            for k in keys:
+                author,data,_ = d.rows[k]
+                d.size -= len(json.dumps(data))
+                d.rows[k] = (author,None,None if discard else device)
+            d.touch(store.ink_rooms,room)
+            event = json.dumps(['draft', [[k] for k in keys]])
+            for p in list(store.ink_peers.values()):
+                if p.room == room and p.device and p.device != device:
+                    p.post(event)
+    if not await valid():
+        return False
+    if discard:
+        consume()
+        return True
+    # Preparation is read-only. Only the actual terminal writer owns the batch.
+    if len(store.ink_tickets) >= 128:
+        return False
+    token = secrets.token_hex(24)
+    result = fingerprint = None
+    async def deliver(write,args,options):
+        nonlocal result, fingerprint
+        identity = hashlib.sha256(json.dumps(args).encode()).digest()
+        if result:
+            return result if identity == fingerprint else 'refused'
+        try:
+            if not await valid() or token not in store.ink_tickets:
+                return 'refused'
+        except (KeyError, ValueError, OSError, ClientError, HistoryUnavailable, PreviewUnavailable):
+            return 'refused'
+        for _,d,keys in take:
+            d.busy.update(keys)
+        result, fingerprint = 'unknown', identity
+        try:
+            status = await write(*args,**options)
+            if status == 'accepted':
+                consume()
+            result = status if status in ('accepted','unknown','drafted') else None
+            return status
+        finally:
+            if result not in ('unknown','drafted'):
+                for _,d,keys in take:
+                    d.busy.difference_update(keys)
+    store.ink_tickets[token] = (name,deliver)
+    asyncio.get_running_loop().call_later(60,store.ink_tickets.pop,token,None)
+    return token
 
 
 class InkPeer:
@@ -4524,7 +4571,7 @@ async def preview_ink(request):
         if device is not None and not re.fullmatch('[0-9a-f]{48}', device):
             raise ValueError
         if action in ('claim', 'discard') and device:
-            taken = claim_ink(store, body['ids'], device, name, action == 'discard')
+            taken = await claim_ink(request, store, body['ids'], device, name if mobile else body.get('session'), action == 'discard')
             return web.json_response({'ok': True, 'taken': taken}, headers=headers)
         if action == 'join':
             client = body['client']
@@ -4539,8 +4586,10 @@ async def preview_ink(request):
             if device and room not in rooms and len(rooms) >= 128:
                 raise ValueError
             peer = InkPeer(peers, key, (name, client), room, check, request)
-            peer.device = device
+            peer.device, peer.check = device, check
             if device:
+                if room in rooms:
+                    rooms[room].remember(peer)
                 result['draft'] = rooms[room].snapshot(device) if room in rooms else []
                 result['own'] = [uid for uid,(author,data,_) in rooms[room].rows.items()
                                  if author == device and data] if room in rooms else []
@@ -4566,6 +4615,7 @@ async def preview_ink(request):
                 if peer.room not in rooms and len(rooms) >= 128:
                     raise ValueError
                 draft = rooms.get(peer.room) or InkDraft()
+                draft.remember(peer)
                 result['full'] = draft.update(rooms, peer, body['delta'])
                 if draft.size:
                     rooms[peer.room] = draft
@@ -8658,7 +8708,8 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
 async def app_resources(app: web.Application):
     async with ClientSession(timeout=ClientTimeout(total=6)) as session:
         app[HTTP_SESSION_KEY] = session
-        manager = app[BRIDGE_MANAGER_KEY] = SessionBridgeManager(app[TMUX_BIN_KEY])
+        manager = app[BRIDGE_MANAGER_KEY] = SessionBridgeManager(
+            app[TMUX_BIN_KEY], ink_store=app.get(CONVERSATION_REFERENCES_KEY))
         catalog = app[SPAWN_CATALOG_KEY] = SpawnCatalogCache(session, app[TMUX_BIN_KEY])
         try:
             await manager.start()
@@ -9030,7 +9081,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
         approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge),
         session_controls=session_controls,
         instance_identity=mobile_instance_identity,
-        verify_instance_target=verify_mobile_instance_target))
+        verify_instance_target=verify_mobile_instance_target, ink_store=app[CONVERSATION_REFERENCES_KEY]))
     mobile_access.install(app, coordinator, config_path=CONFIG_PATH)
     protected_folders.install(app)
     app.router.add_get("/telemetry/agents", proxy_dashboard)
