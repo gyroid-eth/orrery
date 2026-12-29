@@ -47,11 +47,21 @@ def approval_browser(fake_pane,tmp_path,monkeypatch,request):
     async def start():
         manager=backend.SessionBridgeManager(str(fake_pane.wrapper),history_dir=tmp_path/'history')
         await manager._ensure_bridge('ApprovalFixture')
+        state['loop'] = loop
         app=web.Application();app[backend.BRIDGE_MANAGER_KEY]=manager;app[backend.TMUX_BIN_KEY]=str(fake_pane.wrapper)
         app.router.add_get('/ws',backend.websocket_handler)
         app[backend.HTTP_SESSION_KEY]=ClientSession()
         async def api(request):
             path=request.path
+            if getattr(fake_pane, 'dashboard', None):
+                if path in ('/telemetry/agents', '/api/agents'):
+                    async with app[backend.HTTP_SESSION_KEY].get(fake_pane.dashboard+'/api/agents?scope=live') as res:
+                        return web.json_response(await res.json())
+                if path == '/telemetry/conversation':
+                    response = await backend.serve_conversation(request)
+                    state['history_error'] = json.loads(response.body).get('error')
+                    return response
+                return web.json_response(dict(agents=[],prefs={}))
             harness=await fake_pane.harness(fake_pane.pane)
             provider = {'claude': 'anthropic', 'agy': 'google'}.get(harness, 'openai')
             agent=dict(name='ApprovalFixture',program=harness,provider=provider,running=True,act_state='ask',history_binding='bound')
@@ -71,7 +81,7 @@ def approval_browser(fake_pane,tmp_path,monkeypatch,request):
         ready.set();loop.run_forever()
     thread=threading.Thread(target=thread_main,daemon=True);thread.start();assert ready.wait(10)
     if 'error' in state:raise state['error']
-    monkeypatch.setattr(backend,'DASHBOARD_URL',state['url'])
+    monkeypatch.setattr(backend,'DASHBOARD_URL',getattr(fake_pane,'dashboard',state['url']))
     tab=json.load(urllib.request.urlopen(urllib.request.Request(CDP+'/json/new?about:blank',method='PUT')))
     client=_WebSocket(tab['webSocketDebuggerUrl']);client.call('Page.enable');client.call('Runtime.enable')
     client.call('Emulation.setDeviceMetricsOverride',width=1440,height=1000,deviceScaleFactor=1,mobile=False)
@@ -102,8 +112,9 @@ def approval_browser(fake_pane,tmp_path,monkeypatch,request):
         js("conversationView.open()")
         wait("document.querySelector('.conversation-panel:not([hidden])')!==null")
         wait("document.querySelector('.reader-approval:not([hidden])')!==null")
-        wait("document.querySelectorAll('.conversation-event').length===30")
-        wait_reading_layout(js)
+        if not getattr(fake_pane,'dashboard',None):
+            wait("document.querySelectorAll('.conversation-event').length===30")
+            wait_reading_layout(js)
         yield js,wait,client,fake_pane,state
     finally:
         client.socket.close()

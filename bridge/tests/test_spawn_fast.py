@@ -135,6 +135,23 @@ def test_only_a_change_overrides_the_default(tour_browser, initial, changed):
     assert '"speed"' not in result["draft"]
 
 
+def test_restore_only_the_previous_full_task_in_an_empty_editor(tour_browser):
+    result = run_picker(tour_browser, """
+      await show(); dismissSpawnSheet();
+      launch=()=>reply({ok:true,child_name:'QuietCurie'});
+      railAccess.click(); await submit();
+      openSpawnModal(); await loadSpawnCatalog(); await settle();
+      document.querySelector('[popovertarget="railOptions"]').click();
+      const available=!!spawnRestoreTask.offsetWidth;
+      spawnTask.value='New draft'; spawnRestoreTask.click();
+      const fresh=spawnTask.value;
+      spawnTask.value=''; spawnTask.dispatchEvent(new Event('input'));
+      spawnRestoreTask.click();
+      return [available,fresh,spawnTask.value,railFull,spawnRestoreTask.hidden];
+    """)
+    assert result == [True, 'New draft', 'Review the fixture', False, True]
+
+
 def test_rail_resets_and_legacy_peer_cannot_receive_access(tour_browser):
     result = run_picker(tour_browser, """
       await show();

@@ -3253,6 +3253,7 @@
         <div id="railOptions" class="spawn-browser-menu" popover>
           <button id="railReset" type="button">Reset settings</button>
           <button id="railReview" type="button">Review launch</button>
+          <button id="spawnRestoreTask" type="button" hidden>Restore last task</button>
         </div>
         <button class="oc-btn oc-btn--primary oc-btn--l oc-btn--auto oc-btn--text spawn-submit" id="spawnSubmit" type="submit" title="Launch (⌘↵)" disabled>Launch<span id="spawnLaunchFill" aria-hidden="true"></span></button>
       </div>
@@ -16694,7 +16695,18 @@ function spawnWorkspaceDenied(provider){
   }
   return spawnWorkspaceCheck.allowed===false;
 }
+let previousSpawnTask='';
+const spawnRestoreTask=document.getElementById('spawnRestoreTask');
+spawnRestoreTask.onclick=()=>{
+  if(!previousSpawnTask||spawnTask.value||spawnSwitch||spawnToolsRemote())return;
+  document.getElementById('railOptions').hidePopover();
+  spawnTask.value=previousSpawnTask;
+  previousSpawnTask='';
+  spawnTask.dispatchEvent(new Event('input',{bubbles:true}));
+  spawnTask.focus();
+};
 function updateSpawnAvailability(){
+  spawnRestoreTask.hidden=!previousSpawnTask||!!spawnTask.value||!!spawnSwitch||spawnToolsRemote();
   if(spawnSwitch)paintSwitchChoice();
   if(typeof spawnRemoteMode==='function'&&spawnRemoteMode()){
     const busy=spawnFormIsBusy();
@@ -17715,6 +17727,7 @@ async function submitSpawn(event){
   const scientist=attempt.scientist||(spawnCatalog?.naming?.scientists||[])
     .find(name=>childName?.toLowerCase().endsWith(name.toLowerCase()));
   const currentForm=attempt.revision===spawnFormRevision;
+  previousSpawnTask=payload.access_mode==='full'?payload.task:'';
   clearSpawnDraft(attempt.draft);
   if(currentForm){spawnShownDraft=null;closeSpawnModal();}
   const worktreeNotice=typeof result.worktree_notice==='string'?result.worktree_notice:'';

@@ -831,7 +831,9 @@ class ApprovalCoordinator:
             nonlocal screen
             if valid is not None and not valid():
                 raise RuntimeError('question answer expired')
-            current = await self.bridge.approval_capture_locked(pane, styled=True)
+            # Read soft-wrapped startup warnings as joined lines, as at issue
+            # time. Styled rows can split a word and change the parsed body.
+            current = await self.bridge.approval_capture_locked(pane, styled=not question.get('startup'))
             if current['identity'] != snapshot['identity']:
                 raise RuntimeError('question pane changed')
             screen = current['text']
