@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 import conversation_history as history
+import conversation_readers as readers
 from conversation_preview import PreviewUnavailable, ReferenceStore
 from conversation_readers import MAX_BLOCKS, agy_tool
 
@@ -372,6 +373,74 @@ def test_reads_the_full_transcript_when_the_official_hook_selects_it(log):
     full = path.with_name("transcript_full.jsonl")
     path.rename(full)
     assert len(page(dict(row, transcript_path=str(full)))["events"]) == 5
+
+
+def test_text_cut_by_antigravity_is_read_from_the_full_transcript_beside_it(tmp_path, log, monkeypatch):
+    path, row = log
+    full = path.with_name("transcript_full.jsonl")
+    mail = json.dumps(dict(to=["FixtureAgent"], subject="Palette", body_md="Blue and a little green."))
+
+    def steps(answer, arguments, cut):
+        call = dict(name="call_mcp_tool", args=dict(ServerName="orrery-mail", ToolName="send_message", Arguments=arguments))
+        return b"".join(line(step(index, "PLANNER_RESPONSE", "MODEL", truncated_fields=[field] if cut else [], **{field: value}))
+                        for index, field, value in ((8, "content", answer), (9, "tool_calls", [call])))
+
+    def shown():
+        answer, sent = page(row)["events"]
+        return answer["text"], sent["kind"]
+
+    whole = steps("The first and the last word.", json.loads(mail), False)
+    path.write_bytes(steps("The first\n<truncated 9 bytes>\nlast word.",
+                           mail.replace(" and a little ", "\n<truncated 14 bytes>\n"), True))
+    cut = shown()
+    assert cut == ("The first\n<truncated 9 bytes>\nlast word.", "tool")
+    full.write_bytes(b"")
+    assert shown() == cut
+    full.unlink()
+    (tmp_path / "elsewhere.jsonl").write_bytes(whole)
+    full.symlink_to(tmp_path / "elsewhere.jsonl")
+    assert shown() == cut
+    full.unlink()
+    # The record of another conversation, linked here under this name.
+    full.hardlink_to(tmp_path / "elsewhere.jsonl")
+    assert shown() == cut
+    full.unlink()
+    full.write_bytes(whole)
+    assert shown() == ("The first and the last word.", "mail")
+    with monkeypatch.context() as patch:
+        patch.setattr(history.os, "getuid", lambda: full.stat().st_uid + 1)
+        assert shown() == cut
+    # Exchanged between the choice and the opening.
+    monkeypatch.setattr(readers, "agy_full_usable", lambda info: False)
+    with pytest.raises(history.HistoryUnavailable, match="history_changed"):
+        page(row)
+
+
+def test_a_step_written_only_to_the_full_transcript_is_not_an_unchanged_poll(log):
+    path, row = log
+    full = path.with_name("transcript_full.jsonl")
+    polls = history.UnchangedPolls()
+
+    def held():
+        """What a waiting poll looks at: the cheap hint that wakes it, then the answer."""
+        return polls.quick("FixtureAgent", "here"), polls.unchanged("FixtureAgent", "here")
+
+    # First the full transcript appears, then it grows alone.
+    for steps in (path.read_bytes(), path.read_bytes() + line(step(8, "PLANNER_RESPONSE", "MODEL", "Fixture reply."))):
+        polls.remember("FixtureAgent", row, dict(after="here"), history.bound_signature(str(path)), polls.clock())
+        hint, answer = held()
+        assert answer["unchanged"] and held()[0] == hint
+        full.write_bytes(steps)
+        moved, answer = held()
+        assert moved != hint and answer is None
+
+
+def test_a_full_transcript_in_another_place_is_not_the_record(tmp_path):
+    path = tmp_path / "transcript.jsonl"
+    path.write_text("{}\n")
+    alone = history.bound_signature(str(path))
+    (tmp_path / "transcript_full.jsonl").write_text("{}\n{}\n")
+    assert history.bound_signature(str(path)) == alone
 
 
 def test_conversation_uses_api_48_binding_route(log, monkeypatch):
