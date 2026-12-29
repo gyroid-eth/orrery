@@ -400,6 +400,26 @@ def test_words_dictated_while_another_machine_answers_stay(cockpit,mixed):
     assert js('[promptInput.value,promptRecipients.names]')==['Review this and add the results',[*names,'PeerFixture']]
 
 
+@pytest.mark.parametrize('choosing', [False, True], ids=['idle', 'choosing-a-file'])
+def test_a_late_receipt_clears_the_draft_unless_a_file_is_being_chosen(cockpit,choosing):
+    js,wait,_=ready(cockpit)
+    js("""Object.assign(currentAgents[0],{running:true,created:1});
+          const liveTimeout=window.setTimeout;
+          window.setTimeout=(callback,delay,...rest)=>{
+            if(delay===6500){window.stopWaiting=callback;return -1;}
+            return liveTimeout(callback,delay,...rest);};
+          send=p=>{if(p.type==='submit-prompt')
+            window.receive=()=>handle({type:'input-ack',paneId:p.paneId,id:p.inputAck,status:'accepted'});return true};
+          promptInput.value='Review this';void sendPrompt()""")
+    wait('Boolean(window.receive)')
+    js('stopWaiting()')
+    wait('Boolean(unconfirmedSend)&&!promptBusy')
+    if choosing:
+        js("HTMLInputElement.prototype.click=()=>{};document.getElementById('promptClip').click()")
+    js('receive()')
+    assert js('[promptInput.value,promptFiles.choosing]')==(['Review this',True] if choosing else ['',False])
+
+
 def test_changed_binding_blocks_same_agent_reply(cockpit):
     js,wait,client=ready(cockpit);stage(js,wait,client)
     js("promptInput.value='Preserve this draft';currentAgents[0].history_session_id='new';packets.length=0;sendPrompt()")
