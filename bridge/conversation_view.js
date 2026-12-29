@@ -1925,6 +1925,9 @@ function placeCrops(box,tiles){
       const stepRows=stepView?.sync({events:[...events.values()],provider:providerLabel,mode,rows,
         context:getContext()||{},isVisible:opened&&presented&&!document.hidden})||new Set();
       const previous=toolGroups,used=new Set(),groups=[];let run=[];
+      // Share the local clock for this update only, so later zone changes still apply.
+      let clock;
+      const time=date=>(clock??=new Intl.DateTimeFormat([],{hour:'2-digit',minute:'2-digit'})).format(date);
       const finish=()=>{
         if(!run.length)return;
         const matches=[...new Set(run.map(row=>toolGroupFor.get(row.dataset.eventId)).filter(Boolean))];
@@ -1943,7 +1946,6 @@ function placeCrops(box,tiles){
         const names=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([name,count])=>(name||'Tool')+' ×'+count).join(', ');
         const count=calls.length||run.length,label=count+' '+(calls.length?'tool call':'tool result')+(count===1?'':'s');
         const dates=run.map(row=>new Date(events.get(row.dataset.eventId).ts)).filter(date=>Number.isFinite(date.getTime()));
-        const time=date=>date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
         const times=dates.length?time(dates[0])+(dates.length>1?'–'+time(dates[dates.length-1]):''):'';
         const full=label+(names?' · '+names:'')+(dates.length?' · '+dates[0].toLocaleString()+(dates.length>1?' – '+dates[dates.length-1].toLocaleString():''):'');
         const button=group.button;button.title=full;button.setAttribute('aria-label',full);button.setAttribute('aria-expanded',String(open));

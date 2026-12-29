@@ -30,6 +30,30 @@ def prepare(cockpit, theme='dark', layout='desktop', rows=None, mode='cursor'):
     return js, wait, client
 
 
+def test_one_message_does_not_set_up_a_clock_for_each_tool_time(cockpit):
+    rows = [row for i in range(12) for row in [event('text'+str(i)), *tools('run'+str(i)+'-', 1)]]
+    rows[-1]['ts'] = '2026-01-01T13:45:00Z'
+    js, wait, _ = prepare(cockpit, rows=rows)
+    result = js("""(async()=>{
+      const dates=foldPage.events.slice(-2).map(e=>new Date(e.ts));
+      const expected=dates.map(d=>d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})).join('–');
+      const original=Date.prototype.toLocaleTimeString,formatter=Intl.DateTimeFormat;
+      let setups=0;
+      Date.prototype.toLocaleTimeString=function(...args){setups++;return original.apply(this,args);};
+      Intl.DateTimeFormat=new Proxy(formatter,{construct(target,args){setups++;return new target(...args);}});
+      try{
+        foldPage.events.push({id:'more',kind:'text',role:'assistant',text:'Another message'});
+        foldPage.after='more';
+        await conversationView.refresh();
+      }finally{Date.prototype.toLocaleTimeString=original;Intl.DateTimeFormat=formatter;}
+      const groups=foldGroups();
+      return {setups,count:groups.length,added:!!reader.querySelector('[data-event-id=more]'),
+        same:groups.at(-1).querySelector('.conversation-tool-times').textContent===expected};
+    })()""")
+    assert result['added'] and result['count'] == 12 and result['same']
+    assert result['setups'] <= 1
+
+
 def key(client, value, code):
     for kind in ['keyDown', 'keyUp']:
         client.call('Input.dispatchKeyEvent', type=kind, key=value, code='Space' if value == ' ' else value, windowsVirtualKeyCode=code, **({'text':' ' if value == ' ' else '\r'} if kind == 'keyDown' else {}))
