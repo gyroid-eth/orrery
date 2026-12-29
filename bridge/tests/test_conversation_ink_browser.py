@@ -33,6 +33,32 @@ def take(js, wait, tool=None):
     settled(wait)
 
 
+def test_ink_rejoins_when_hidden_wait_ends(cockpit):
+    js, wait, *_ = cockpit
+    js(Path(__file__).parents[1].joinpath('conversation_ink.js').read_text())
+    js("""(()=>{
+      const host=document.body.appendChild(document.createElement('div'))
+      const original=window.fetch, controller=new AbortController()
+      window.joins=0
+      window.fetch=(url,opts)=>{
+        if(url!='/telemetry/conversation/ink')return original(url,opts)
+        if(JSON.parse(opts.body).action==='wait')
+          return new Promise(resolve=>window.wake=()=>resolve(Response.json({ok:true,events:[]})))
+        joins++
+        return Promise.resolve(Response.json({ok:true,others:[]}))
+      }
+      window.shown=true
+      OrreryInk.mount({host,scroller:host,signal:controller.signal,mine:()=>[],
+        share:()=>({target:{},current:()=>shown})}).bind(host,1,1000)
+    })()""")
+    wait("typeof wake==='function'")
+    js("shown=false; wake(); window.wake=null")
+    js("shown=true; document.dispatchEvent(new Event('visibilitychange'))")
+    wait("typeof wake==='function'")
+    js("document.dispatchEvent(new Event('visibilitychange'))")
+    assert js("joins")==2
+
+
 def undo(js, wait):
     settled(wait)
     js.press('[data-ink=bead]')

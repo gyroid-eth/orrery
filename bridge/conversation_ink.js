@@ -1290,7 +1290,7 @@ function shareInk({name,target,current},pages,itemsOf,draw){
   }
  }
  async function request(action,data={},signal=life.signal){
-  const timer=setTimeout(()=>{if(life.signal===signal)life.abort()},16000)
+  const timer=setTimeout(()=>{if(life?.signal===signal)life.abort()},16000)
   try{
    const res=await fetch(url,{method:'POST',signal,cache:'no-store',referrerPolicy:'no-referrer',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({name,key,action,...data})})
@@ -1336,7 +1336,8 @@ function shareInk({name,target,current},pages,itemsOf,draw){
   }catch{own.abort()}finally{if(own===life)busy=false}
  }
  async function start(){
-  if(stopped||!current())return
+  if(stopped||life||!current())return
+  clearTimeout(retry)
   life=new AbortController();key=secret()
   try{
    const joined=await request('join',{client,target})
@@ -1352,13 +1353,17 @@ function shareInk({name,target,current},pages,itemsOf,draw){
     if(events.length)paint()
    }
   }catch{}finally{
-   life.abort();connected=busy=false
+   life.abort();life=null;connected=busy=false
    if(!stopped&&current())retry=setTimeout(start,delay)
    delay=Math.min(30000,delay*2)
   }
  }
+ // A wait can finish while the Reader is hidden and no longer current.
+ function resume(){if(!document.hidden)start()}
+ document.addEventListener('visibilitychange',resume)
  start()
  return {send,paint,stop(){
+  document.removeEventListener('visibilitychange',resume)
   stopped=true;clearTimeout(retry);life?.abort()
   if(key)fetch(url,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
    body:JSON.stringify({name,key,action:'leave'})}).catch(()=>{})
