@@ -50,6 +50,15 @@ AGY_MENU_STATUS = re.compile(
 AGY_SINGLE = '↑/↓ Navigate · enter Select · esc Skip'
 AGY_MULTIPLE = '↑/↓ Navigate · space Toggle · enter Submit · esc Skip'
 AGY_EDITOR = 'enter Submit · esc Back'
+# The hint names what the keys do on this question and row: Back and Next between several
+# questions, Submit All on the last of them, Write-in on the answer row.
+AGY_CHOICES = tuple(
+    ' · '.join(('↑/↓ Navigate', *moves, *toggle, enter, leave))
+    for toggle, submit in (((), 'enter Select'), (('space Toggle',), 'enter Submit'))
+    for moves in ((), ('→ Next',), ('← Back', '→ Next'), ('← Back',))
+    for enter in (submit, 'enter Submit All', 'enter Write-in')
+    for leave in ('esc Skip', 'esc Later'))
+AGY_EDITORS = (AGY_EDITOR, 'enter Submit All · esc Back')
 AGY_APPROVAL_PROMPT = 'Run this command?'
 AGY_APPROVAL_CONTROLS = '↑/↓ Navigate · tab Amend · ctrl+g edit/expand command'
 AGY_APPROVAL_STATUS = re.compile(r'^(?:plan|auto|accept-edits) · [^·]+ · [a-z]+$')
@@ -129,9 +138,7 @@ def _checkbox_prompt(rows, before):
 PANEL_CUES = (' needs your input', ' が入力を求めています',
               'to submit answer', 'tab to add notes | enter to',
               'tab or esc to clear notes | enter to',
-              '📋 Question ', '📋 提问 · 第 ',
-              'Navigate · enter Select · esc Skip', 'space Toggle · enter Submit · esc Skip',
-              'enter Submit · esc Back')
+              '📋 Question ', '📋 提问 · 第 ', *AGY_CHOICES, *AGY_EDITORS)
 KNOWN_MENU = re.compile(r'Would you like to run the following command\?'
                         r'|Allow this read outside the working directories\?'
                         r'|Allow the [\w.-]+ MCP server to run tool "')
@@ -439,20 +446,21 @@ def parse_agy_question(text):
     if len(rows) < 5 or not AGY_MENU_STATUS.fullmatch(agy_status(rows[-1])):
         return None
     control = rows[-2].strip()
-    # A narrow pane cuts the end of a selector hint. Twenty characters still
-    # tell single choice ("enter") and multiple choice ("space") apart.
-    if len(control) >= 20:
-        control = next((full for full in (AGY_SINGLE, AGY_MULTIPLE) if full.startswith(control)), control)
-    if control not in (AGY_SINGLE, AGY_MULTIPLE, AGY_EDITOR):
+    mode = 'other' if control in AGY_EDITORS else 'choice'
+    # A narrow pane cuts the end of a selector hint. An artifact adds the key to review it, which can be cut as well.
+    hints = [control] if mode == 'other' else [
+        full for full in AGY_CHOICES
+        if len(control) >= 20 and (full + ' · ctrl+r ').startswith(control) or control.startswith(full + ' · ctrl+r ')]
+    if not hints:
         return None
     heading = next((i for i in range(len(rows) - 3, 1, -1)
                     if AGY_HEADER.fullmatch(rows[i]) and RULE.fullmatch(rows[i - 1]) and rows[i - 2] == 'Question'), None)
     if heading is None:
         return None
     position, count, title = AGY_HEADER.fullmatch(rows[heading]).groups()
-    if int(position) > int(count):
+    position, count = int(position), int(count)
+    if position > count:
         return None
-    mode = 'other' if control == AGY_EDITOR else 'choice'
     content = rows[heading + 1:-2]
     draft = ''
     if mode == 'other':
@@ -490,9 +498,15 @@ def parse_agy_question(text):
     multiple = bool(options[:-1]) and all('checked' in item for item in options[:-1])
     if any(('checked' in item) != multiple for item in options[:-1]):
         return None
-    if mode == 'choice' and multiple != (control == AGY_MULTIPLE):
+    writing = selected == options[-1]['id']
+    if mode == 'other' and not writing:
         return None
-    if mode == 'other' and selected != options[-1]['id']:
+    # The place of the question, its boxes and the focused row decide the hint.
+    last = 1 < count == position
+    shown = {'Submit All': last} if mode == 'other' else {
+        '← Back': position > 1, '→ Next': position < count, 'space Toggle': multiple,
+        'enter Write-in': writing, 'Submit All': last and not writing}
+    if not any(all((words in full) == wanted for words, wanted in shown.items()) for full in hints):
         return None
     options[-1]['other'] = True
     if multiple:
@@ -501,8 +515,8 @@ def parse_agy_question(text):
     if len(prompt) > 1000 or any(len(option['label']) > 400 or '…' in option['label'] for option in options):
         return None
     return dict(kind='question', harness='agy', mode=mode, body=prompt, choices=options,
-                selected=selected, position=int(position) - 1, count=int(count), multiple=multiple,
-                draft=draft, control=control)
+                selected=selected, position=position - 1, count=count, multiple=multiple,
+                draft=draft, control=AGY_EDITOR if mode == 'other' else AGY_MULTIPLE if multiple else AGY_SINGLE)
 
 CLAUDE_ANSWER = 'Type something else'
 CLAUDE_ROW = re.compile(r'^  (❯| ) [1-9]\. (\[[ ✔]\] )?(.+)$')
