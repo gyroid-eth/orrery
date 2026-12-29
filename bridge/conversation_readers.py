@@ -23,7 +23,7 @@ from conversation_images import hermes_content, native_image
 from conversation_steps import claude_call, claude_result, image_read_path, mark_step_boundary, opaque, tool_call, tool_result
 from conversation_artifacts import result_error
 
-from conversation_history import (AGY_PROGRAMS, HistoryUnavailable, MAX_SCAN, MAX_TEXT, PAGE_SIZE, agy_full_transcript,
+from conversation_history import (AGY_PROGRAMS, HistoryUnavailable, MAX_SCAN, MAX_TEXT, PAGE_SIZE, agy_full_transcript, agy_full_usable,
     open_bound_transcript, assert_transcript_identity, conversation_binding, read_codex_page, recorded_model)
 
 try:
@@ -1167,7 +1167,7 @@ def open_reader(row,expect_inode=None):
     """`expect_inode`: compare the bare descriptor before the Reader reads a byte."""
     if row.get('history_binding')!='bound':
         raise HistoryUnavailable('history_stale' if row.get('history_binding')=='stale' else 'history_unconfirmed')
-    p=provider(row);path=row.get('transcript_path')
+    p=provider(row);path=row.get('transcript_path');full=False
     if p is None:raise HistoryUnavailable('provider_unavailable')
     if not isinstance(path,str) or (p in {'codex','claude'} and not path.endswith('.jsonl')
         or p=='dsh' and not path.endswith(('.jsonl','.jsonl.zstd'))
@@ -1180,10 +1180,13 @@ def open_reader(row,expect_inode=None):
                 or transcript.name not in AGY_TRANSCRIPTS):
             raise HistoryUnavailable('invalid_binding')
         path = agy_full_transcript(path)
+        full = path != row['transcript_path']
         row = dict(row, transcript_path=path)
     reader=None
     try:
         with open_bound_transcript(path) as stream:
+            # Replaced since it was chosen: the next read chooses again.
+            if full and not agy_full_usable(os.fstat(stream.fileno())):raise HistoryUnavailable('history_changed')
             if expect_inode is not None:
                 info=os.fstat(stream.fileno())
                 if (info.st_dev,info.st_ino)!=tuple(expect_inode):raise InodeMismatch('history_changed')

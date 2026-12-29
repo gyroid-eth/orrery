@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 import conversation_history as history
+import conversation_readers as readers
 from conversation_preview import PreviewUnavailable, ReferenceStore
 from conversation_readers import MAX_BLOCKS, agy_tool
 
@@ -374,7 +375,7 @@ def test_reads_the_full_transcript_when_the_official_hook_selects_it(log):
     assert len(page(dict(row, transcript_path=str(full)))["events"]) == 5
 
 
-def test_text_cut_by_antigravity_is_read_from_the_full_transcript_beside_it(tmp_path, log):
+def test_text_cut_by_antigravity_is_read_from_the_full_transcript_beside_it(tmp_path, log, monkeypatch):
     path, row = log
     full = path.with_name("transcript_full.jsonl")
     mail = json.dumps(dict(to=["FixtureAgent"], subject="Palette", body_md="Blue and a little green."))
@@ -400,8 +401,19 @@ def test_text_cut_by_antigravity_is_read_from_the_full_transcript_beside_it(tmp_
     full.symlink_to(tmp_path / "elsewhere.jsonl")
     assert shown() == cut
     full.unlink()
+    # The record of another conversation, linked here under this name.
+    full.hardlink_to(tmp_path / "elsewhere.jsonl")
+    assert shown() == cut
+    full.unlink()
     full.write_bytes(whole)
     assert shown() == ("The first and the last word.", "mail")
+    with monkeypatch.context() as patch:
+        patch.setattr(history.os, "getuid", lambda: full.stat().st_uid + 1)
+        assert shown() == cut
+    # Exchanged between the choice and the opening.
+    monkeypatch.setattr(readers, "agy_full_usable", lambda info: False)
+    with pytest.raises(history.HistoryUnavailable, match="history_changed"):
+        page(row)
 
 
 def test_a_step_written_only_to_the_full_transcript_is_not_an_unchanged_poll(log):
@@ -423,10 +435,12 @@ def test_a_step_written_only_to_the_full_transcript_is_not_an_unchanged_poll(log
         assert moved != hint and answer is None
 
 
-def test_only_antigravity_records_are_read_from_a_full_transcript(tmp_path):
-    for name in ("transcript.jsonl", "transcript_full.jsonl"):
-        (tmp_path / name).write_text("{}\n")
-    assert history.agy_full_transcript(str(tmp_path / "transcript.jsonl")) == str(tmp_path / "transcript.jsonl")
+def test_a_full_transcript_in_another_place_is_not_the_record(tmp_path):
+    path = tmp_path / "transcript.jsonl"
+    path.write_text("{}\n")
+    alone = history.bound_signature(str(path))
+    (tmp_path / "transcript_full.jsonl").write_text("{}\n{}\n")
+    assert history.bound_signature(str(path)) == alone
 
 
 def test_conversation_uses_api_48_binding_route(log, monkeypatch):

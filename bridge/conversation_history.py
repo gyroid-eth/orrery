@@ -399,6 +399,11 @@ def open_reader(row, expect_inode=None):
 REVALIDATE_SECONDS = 30.0
 
 
+def agy_full_usable(info: os.stat_result) -> bool:
+    """The file beside the confirmed record is chosen by its name: a plain file of this person, linked nowhere else."""
+    return stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1 and info.st_size > 0
+
+
 def agy_full_transcript(path: str) -> str:
     """Antigravity writes every step to two files. transcript.jsonl cuts long fields, transcript_full.jsonl does not."""
     if not path.endswith('/.system_generated/logs/transcript.jsonl'):
@@ -408,7 +413,7 @@ def agy_full_transcript(path: str) -> str:
         found = os.lstat(full)
     except OSError:
         return path
-    return full if stat.S_ISREG(found.st_mode) and found.st_size else path
+    return full if agy_full_usable(found) else path
 
 
 def bound_signature(path: str) -> tuple:
