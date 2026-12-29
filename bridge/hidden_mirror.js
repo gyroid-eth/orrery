@@ -10,7 +10,7 @@ const MARKS=Object.entries({
   notices:'.conversation-notices',toolbar:'.conversation-toolbar',find:'.conversation-find-list',diff:'.conversation-step-diff',
   marker:'[data-input-image-marker]',edit:'.conversation-pdf-edit',region:'.conversation-pdf-region-editor',
   player:'.conversation-pdf-player',follow:'.conversation-pdf-player-follow',restore:'.pin-restore',frame:'iframe',
-  graph:'.miniorrery',orrery:'#orrery',discard:'#spawnDiscardDraft',copy:'.spawn-name-copy',update:'.backend-update',
+  graph:'.miniorrery',orrery:'#orrery',discard:'#spawnDiscardDraft',machine:'#spawnMachineButton',copy:'.spawn-name-copy',update:'.backend-update',
   usage:'.up-p',voice:'#voiceDock',session:'#voiceSession',sounds:'#voiceSounds',now:'#voiceNow',
   visibility:'.prompt-visibility',files:'#promptFiles',
 });
