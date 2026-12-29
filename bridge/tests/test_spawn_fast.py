@@ -174,12 +174,18 @@ def test_unknown_default_and_unavailable_model_are_distinct(tour_browser):
       await show();
       const mixed=box?.indeterminate,values=[value()];
       for(let i=0;i<3;i++){click();values.push(value());}
+      const positions=()=>[railAccess,spawnSubmit].map(el=>el.getBoundingClientRect().x);
+      const before=positions();
+      click();
       modelChoices.querySelector('[value="fixture-two"]').click();
+      if(JSON.stringify(before)!==JSON.stringify(positions()))throw Error('Launch controls moved');
+      const payload=spawnPayloadFromForm();
+      if(['fast','speed','service_tier'].some(k=>k in payload))throw Error('Stale speed');
       click();
       return {mixed,values,visible:visible(),disabled:box?.disabled,hint:hint(),other:value(),effort:effortRow.hidden};
     """)
     assert result["values"] == ["omitted", "fast", "standard", "omitted"]
-    assert result["mixed"] and result["visible"] and result["disabled"] and result["effort"]
+    assert result["mixed"] and not result["visible"] and result["disabled"] and result["effort"]
     assert "unavailable" in result["hint"] and result["other"] == "omitted"
 
 
@@ -222,10 +228,10 @@ def test_choice_follows_neither_model_nor_harness_nor_draft(tour_browser):
       click();modelChoices.querySelector('[value="fixture-one"]').click();
       const again=value();
       click();spawnHarnesses.querySelector('[data-harness="hermes"]').click();
-      const harness=[value(),visible()&&!box.disabled];
+      const harness=[value(),visible()];
       spawnHarnesses.querySelector('[data-harness="codex-cli"]').click();
       const restored=value();
-      click();pick('claude');const other=[value(),visible()&&!box.disabled];pick('codex');
+      click();pick('claude');const other=[value(),visible()];pick('codex');
       click();saveSpawnDraft();closeSpawnModal();await show();
       return {first,second,again,harness,restored,other,reopen:[value(),box?.checked],reads};
     """)

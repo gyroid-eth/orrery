@@ -389,6 +389,29 @@ def test_browser_icon_selects_modes_without_adding_a_layout_control(tour_browser
     assert result['agyPayload'] == {'tools': {'browser_mode': 'temporary'}}
 
 
+@pytest.mark.parametrize('harness', ['claude-code', 'codex-cli', 'antigravity', 'dsh', 'hermes'])
+def test_personal_notice_and_browser_dot(tour_browser, harness):
+    _, evaluate = tour_browser
+    result = evaluate("""(()=>{
+      openSpawnModal();
+      selHarness=HARNESS;
+      selProvider={'claude-code':'claude','codex-cli':'codex',antigravity:'gemini'}[selHarness]||'deepseek';
+      const key=spawnBrowserKey();
+      spawnCatalog={providers:[{id:selProvider,models:[]}],browser_modes:{[key]:['off','temporary','personal']},
+        personal_browser_status:{[key]:{state:'approval',reason:'Choose Allow in Google Chrome.',unavailable:false}}};
+      renderSpawnTools();updateSpawnAvailability();
+      const button=spawnBrowserUse,dot=getComputedStyle(button,'::after');
+      const temporary=button.dataset.browserMode,notice=spawnStatus.textContent;
+      const icon=getComputedStyle(button.querySelector('svg'));
+      const aligned=dot.content!=='none'&&Math.abs(parseFloat(dot.left)+2.5-(button.clientWidth+parseFloat(icon.width))/2)<2&&
+        Math.abs(parseFloat(dot.top)+2.5-(button.clientHeight-parseFloat(icon.height))/2)<2;
+      spawnBrowserChoices.find(([mode])=>mode==='personal')[1].click();
+      return {temporary,notice,aligned,personal:spawnStatus.textContent};
+    })()""".replace('HARNESS', json.dumps(harness)))
+    assert result['temporary'] == 'temporary' and result['aligned']
+    assert 'Choose Allow' not in result['notice'] and 'Choose Allow' in result['personal']
+
+
 @pytest.mark.parametrize('browser_modes', [False, True])
 def test_wsl_computer_use_is_opt_in_and_uses_managed_screen(tour_browser, browser_modes):
     _, evaluate = tour_browser

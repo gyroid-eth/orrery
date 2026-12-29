@@ -131,8 +131,10 @@ html[data-color-theme="light"] #spawnForm .spawn-machine-chip {color:var(--ink-d
 #spawnForm .spawn-tools button[data-browser-mode=personal]{color:var(--amber);background:var(--panel-2)}
 #spawnForm .spawn-tools button:is([data-computer-mode=view],[data-computer-mode=control]){color:var(--amber);background:var(--panel-2)}
 #spawnForm .spawn-tools button[data-computer-mode=view] svg{opacity:.68}
-#spawnForm .spawn-tools button[data-browser-mode=temporary]{position:relative}
-#spawnForm .spawn-tools button[data-browser-mode=temporary]::after{content:"";position:absolute;right:5px;bottom:5px;
+#spawnForm .spawn-tools button[data-browser-mode]{position:relative}
+#spawnForm .spawn-row .spawn-tools #spawnBrowserUse[aria-checked=true]::after,
+#spawnForm .spawn-tools button:is([data-browser-mode=temporary],[data-browser-mode=personal],[data-browser-mode=ego])::after{
+  content:"";position:absolute;left:calc(50% + 4.5px);top:calc(50% - 9.5px);pointer-events:none;
   width:5px;height:5px;border-radius:50%;background:var(--amber)}
 .spawn-browser-menu{position:fixed;inset:auto;margin:0;padding:4px;min-width:156px;
   border:1px solid var(--hair);border-radius:9px;background:var(--panel);color:var(--ink);box-shadow:var(--spawn-shadow)}
@@ -257,6 +259,7 @@ html[data-color-theme="light"] .spawn-brand.mono {filter:invert(.82) sepia(.2)}
 #spawnForm .spawn-row .spawn-tools button,#spawnForm .spawn-row .spawn-chip {background:transparent;border:none;box-shadow:none}
 #spawnForm .spawn-row .spawn-tools button[aria-checked=true]{position:relative;color:var(--ink)}
 #spawnForm .spawn-row .spawn-tools button[aria-checked=true]::after{content:"";position:absolute;right:2px;top:0;width:5px;height:5px;border-radius:50%;background:var(--amber)}
+#spawnForm #railSpeed:disabled{display:none}
 #railSpeed[aria-pressed=true] svg{fill:currentColor}
 #railAccess[aria-pressed=true] .lock-link{display:none}
 #railAccess[aria-pressed=true]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--amber) 37%,transparent)}
