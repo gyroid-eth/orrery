@@ -110,7 +110,7 @@ const context = vm.createContext({
   },
   start, humanBubble: noop, addSubmissionAttachments: noop, showBroadcast: noop,
   showRecordedBroadcast: noop, updateReferenceCards: noop, paintSubmissionExpansion: noop,
-  referenceCard: () => new Element(), changeTail: paint => paint(), reserveTail: () => {},
+  referenceCard: () => new Element(), appendReferences: noop, changeTail: paint => paint(), reserveTail: () => {},
   submissionUrls: new Map(), broadcasted: new Map(), motion: null,
   markSwitches: noop, timeline, eventsEl: timeline, events: new Map(), byteSize: event => event.text.length,
   earlier: new Element(), retry: new Element(), empty: new Element(),
@@ -401,6 +401,321 @@ def test_antigravity_mail_followed_by_two_queued_prompts_clears_both_receipts(tm
   const expected = moreMail ? ['Grid', 'Palette', combined, 'Legend'] : ['Palette', combined];
   assert.deepEqual(Array.from(timeline.children, row => row.textContent), expected);
 })();
+""")
+
+
+NOTICE = "ORRERY Mail notification: message #42 from Fixture [normal]: Palette. Body (complete; no inbox fetch needed): Blue"
+COPIED = (f"The palette is ready.\nuser\n<USER_REQUEST>\n{NOTICE}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n"
+          "The current local time is: 2026-01-01T00:00:00Z.\n</ADDITIONAL_METADATA>\nIs this one real?")
+
+
+def antigravity_events(request):
+    from test_conversation_antigravity import step
+    from conversation_readers import agy_normalize
+
+    item = step(4, "USER_INPUT", "USER_EXPLICIT", f"<USER_REQUEST>\n{request}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nx\n</ADDITIONAL_METADATA>")
+    return [event for _, event in agy_normalize(item)]
+
+
+@pytest.mark.parametrize("second", [COPIED, f"What is this?\n{NOTICE}\nIs it real?", f"{NOTICE}\nIs this one real?"],
+                         ids=["copied-record", "notice-inside", "notice-first"])
+def test_two_joined_sends_are_met_when_one_holds_a_line_like_a_notice(second):
+    events = antigravity_events("Is it still running?\n" + second)
+    run_reader(f"const second = {json.dumps(second)}, events = {json.dumps(events)};" + """
+send('first', 'Is it still running?', 20);
+send('second', second, 100);
+send('queued', 'This one waits for the next turn', 200);
+events.forEach((event, index) => record('4:' + index, event.text, 300, {...event, ts: new Date(start + 300).toISOString()}));
+assert.deepEqual(Array.from(pendingEl.children, row => row.dataset.submissionId), ['queued']);
+assert.notEqual(pendingEl.children[0].dataset.state, 'unmatched');
+""")
+
+
+@pytest.mark.parametrize("case", ["queued", "early", "early-queued", "early-cancel", "extra", "tie"])
+def test_copied_notice_protects_an_unrecorded_question(case):
+    copied = NOTICE.replace("#42", "#43") + "\nYes?"
+    request = ("" if case in {"early", "early-cancel"} else NOTICE + "\n") + copied
+    if case == "extra":
+        request = "Another line\n" + request
+    records = antigravity_events(request)
+    run_reader(LOAD_FIXTURE + f"const scenario={case!r}, copied={json.dumps(copied)}, records={json.dumps(records)};" + """
+(async () => {
+  source.read = async () => page([], 0);
+  await loadPage('initial');
+  send('short', 'Yes?', 20);
+  const detail = {name:'Fixture', attemptId:'pending', text:copied, startedAt:start + 100};
+  const accept = () => promptEvents.get('oc:prompt-submitted')({detail:{...detail, id:'paste',
+    submittedAt:detail.startedAt, broadcastCount:1}});
+  promptEvents.get('oc:prompt-sending')({detail});
+  if (!scenario.startsWith('early')) accept();
+  if (scenario==='tie') send('again', copied, 130);
+  source.read = async () => page(records.map((e, i) => ({...e, id:'100:0:'+i,
+    step_index:4, ts:new Date(start + 150).toISOString()})), 900);
+  await loadPage('newer');
+  const ids = () => Array.from(pendingEl.children, row => row.dataset.submissionId);
+  if (scenario.startsWith('early')) {
+    assert.deepEqual(ids(), ['short', 'pending']);
+    if (scenario==='early-cancel') {
+      promptEvents.get('oc:prompt-send-cancelled')({detail});
+      const next = {...detail, text:'A separate question', attemptId:'next', startedAt:start + 200};
+      promptEvents.get('oc:prompt-sending')({detail:next});
+      promptEvents.get('oc:prompt-submitted')({detail:{...next, id:'later', submittedAt:next.startedAt, broadcastCount:1}});
+      assert.deepEqual(ids(), ['short', 'later']);
+      return;
+    }
+    accept();
+  }
+  assert.deepEqual(ids(), scenario==='extra'?['short','paste']:scenario==='tie'?['short','paste','again']:['short']);
+})();
+""")
+
+
+@pytest.mark.parametrize("case", [
+    "image", "reference", "append", "image-between", "reference-between", "append-copy", "append-extra", "append-early",
+])
+def test_a_notice_preserves_native_matching(case):
+    first, second = "Check the fixture input", "Tell me the result"
+    if case.startswith("reference"):
+        first = "Reference: Fixture · assistant · 2026-01-01T00:00:00Z\nRecorded message: sample\n> Earlier\n\n" + first
+    if case.startswith("image"):
+        second += "\n\n./.orrery-input-images/" + "a" * 32 + ".png"
+    if case.startswith("append-"):
+        second = NOTICE + "\nYes?"
+    prefix = first if case.endswith("-between") or case.startswith("append-") else NOTICE + "\n" + first
+    initial = antigravity_events(prefix)
+    prefix = prefix.replace("00:00:00Z", "00:00:01Z")
+    if case.endswith("-between"):
+        prefix += "\n" + NOTICE
+    combined = antigravity_events(prefix + "\n" + second + ("\nExtra" if case == "append-extra" else ""))
+    if case.startswith("image"):
+        combined[-1].update(input_images=True, input_display_text=first + "\nTell me the result",
+                            references=[dict(id="tile", kind="image", input_image=True, label="Tiles.png")])
+    run_reader(LOAD_FIXTURE + f"const scenario={case!r}, sent={json.dumps([first, second])}, "
+               f"initial={json.dumps(initial)}, combinedRecords={json.dumps(combined)};" + """
+(async () => {
+  const target = {name:'Fixture', program:'agy', terminalPaneId:'%5', history_session_id:'fixture'};
+  getContext = () => target;
+  contextKey = fingerprint(target);
+  source.read = async () => page([], 0);
+  await loadPage('initial');
+  const press = (id, text, attached) => {
+    const detail = {name:'Fixture', paneId:'%5', attemptId:id+'-attempt', text, startedAt:Date.now(),
+      attachments:attached?[{kind:'image', name:'Tiles.png'}]:[]};
+    promptEvents.get('oc:prompt-sending')({detail});
+    const accept = () => promptEvents.get('oc:prompt-submitted')({detail:{...detail, id, submittedAt:detail.startedAt, broadcastCount:1}});
+    if (id==='b' && scenario==='append-early') return accept;
+    accept();
+  };
+  const read = async (records, delay) => {
+    source.read = async () => page(records.map((e,i) => ({...e,id:'100:0:'+i,step_index:4,
+      ts:new Date(start + delay).toISOString()})), 900);
+    await loadPage('newer');
+  };
+  advance(20);
+  press('a', sent[0], false);
+  const append = scenario.startsWith('append');
+  if (append) {
+    await read(initial, 50);
+    assert.equal(pendingEl.children.length, 0);
+  }
+  advance(400);
+  const accept = press('b', sent[1], scenario.startsWith('image'));
+  advance(300);
+  await read(combinedRecords, append?50:650);
+  if (accept) accept();
+  assert.deepEqual(Array.from(pendingEl.children, row => row.dataset.submissionId), scenario==='append-extra'?['b']:[]);
+})();
+""")
+
+
+@pytest.mark.parametrize("case", [
+    "literal", "turn-time", "third", "notice", "quote-only", "id", "quote", "reply", "incomplete", "other",
+])
+def test_antigravity_joined_reference_requires_the_entire_quote_and_reply(case):
+    first = "Check the fixture input"
+    quote = "The as yet unrecorded line"
+    second = f"Reference: Fixture · assistant · 2026-01-01T00:00:00Z\nRecorded message: sample\n> {quote}\n\nCheck my reply"
+    recorded = second if case == "literal" else second.replace("00:00:00Z", "00:00:01Z")
+    sent = [quote, first]
+    if case != "quote-only":
+        sent.append(second)
+    if case == "third":
+        sent.append("Then check the last example")
+        recorded += "\n" + sent[-1]
+    if case == "notice":
+        recorded = NOTICE + "\n" + recorded
+    if case == "id":
+        recorded = recorded.replace("message: sample", "message: other")
+    if case == "quote":
+        recorded = recorded.replace(quote, "Another quote")
+    if case == "reply":
+        recorded = recorded.replace("my reply", "another reply")
+    if case == "incomplete":
+        recorded = recorded.rsplit("\n", 1)[0]
+    events = antigravity_events(first + "\n" + recorded)
+    expected = ["0"] if case in {"literal", "turn-time", "third", "notice"} else list(map(str, range(len(sent))))
+    run_reader(f"const sent={json.dumps(sent)}, records={json.dumps(events)}, expected={json.dumps(expected)};"
+               f"providerLabel={'Codex' if case == 'other' else 'Antigravity'!r};" + """
+sent.forEach((text, i) => send(String(i), text, 20 + i * 100));
+records.forEach((event, i) => record('4:' + i, event.text, 400,
+  {...event, ts:new Date(start + 400).toISOString()}));
+assert.deepEqual(Array.from(pendingEl.children, row => row.dataset.submissionId), expected);
+""")
+
+
+@pytest.mark.parametrize("case", ["last-line", "first-line", "after", "before", "whole", "multiline"])
+def test_queued_claude_notice_does_not_confirm_a_fragment(case, tmp_path):
+    from test_conversation_providers import claude, line, page, row
+    from test_conversation_queued import queued
+
+    prompt = "Check the fixture"
+    recorded, sent, expected = {
+        "last-line": (NOTICE + "\nAnother line\nyes", ["yes"], ["0"]),
+        "first-line": ("yes\n" + NOTICE + "\nAnother line", ["yes"], ["0"]),
+        "after": (NOTICE + prompt, [prompt], []),
+        "before": (prompt + NOTICE, [prompt], []),
+        "multiline": (NOTICE + "Check\nthe fixture", ["Check\nthe fixture"], []),
+        "whole": (NOTICE + "\nAnother line\nyes", ["yes", NOTICE + "\nAnother line\nyes"], ["0"]),
+    }[case]
+    path = tmp_path / "input.jsonl"
+    path.write_bytes(line(claude("assistant", "")) + line(queued(recorded)))
+    event, = page(row(path, "claude"))["events"]
+    assert event["queue_attachment"]
+    run_reader(f"const sent={json.dumps(sent)}, event={json.dumps(event)}, expected={json.dumps(expected)};" + """
+providerLabel = 'Claude';
+sent.forEach((text, i) => send(String(i), text, 20 + i));
+record('queued', event.text, 150, {...event, ts:new Date(start + 150).toISOString()});
+assert.deepEqual(Array.from(pendingEl.children, row => row.dataset.submissionId), expected);
+""")
+
+
+@pytest.mark.parametrize("case", ["plain", "queued", "repeat", "other"])
+def test_joined_reference_may_arrive_before_ack(case):
+    quote = "Reference: Fixture · assistant · 2026-01-01T00:00:00Z\nRecorded message: sample\n> Earlier\n\nMy reply"
+    first = quote if case == "repeat" else "Check the fixture input"
+    request = (first + "\n" + quote).replace("00:00:00Z", "00:00:01Z")
+    if case == "other":
+        request = request.replace("message: sample", "message: other")
+    event, = antigravity_events(request)
+    run_reader(LOAD_FIXTURE + f"const scenario={case!r}, sent={json.dumps([first, quote])}, event={json.dumps(event)};" + """
+(async () => {
+  source.read = async () => page([], 0);
+  await loadPage('initial');
+  send('first', sent[0], 20);
+  submissions[0].queueHint = scenario==='queued';
+  const detail = {name:'Fixture', attemptId:'pending', text:sent[1], startedAt:start + 120};
+  promptEvents.get('oc:prompt-sending')({detail});
+  source.read = async () => page([{...event,...nativeEvent(100, event.text, 300),step_index:4}], 900);
+  await loadPage('newer');
+  const ids = () => Array.from(pendingEl.children, row => row.dataset.submissionId);
+  assert.deepEqual(ids(), ['first', 'pending']);
+  promptEvents.get('oc:prompt-submitted')({detail:{...detail, id:'second', submittedAt:detail.startedAt,
+    queueHint:scenario==='queued', broadcastCount:1}});
+  assert.deepEqual(ids(), scenario==='other'?['first','second']:[]);
+})();
+""")
+
+
+def test_a_copied_record_in_a_prompt_is_shown_as_the_prompt():
+    events = antigravity_events("Is it still running?\n" + COPIED)
+    assert [(event["kind"], event["text"]) for event in events] == [("text", "Is it still running?\n" + COPIED)]
+    # A notice that Telemetry queued before a prompt stays a Mail card.
+    assert [event["kind"] for event in antigravity_events(NOTICE + "\nIs it still running?")] == ["mail", "text"]
+
+
+@pytest.mark.parametrize("case", [
+    "interior", "short", "duplicate", "overlap", "between", "first-stamp", "reference",
+    "separate", "notice-first", "notice-middle", "notice-later",
+])
+def test_notice_parts_require_complete_unambiguous_evidence(case):
+    from conversation_readers import normalize
+    from test_conversation_antigravity import step
+
+    first = "Check the fixture input 📎"
+    plain = [first, "Check the second fixture", "Explain the result"]
+    second = f"See this example\n{NOTICE}\nWhat does it mean?"
+    reference = "Reference: Fixture · assistant · 2026-01-01T00:00:00Z\nRecorded message: fixture\n> Earlier\n\nMy reply"
+    sends, request, expected = {
+        "interior": (["yes"], f"{NOTICE}\nA different prompt\nyes\nAnother line", ["0"]),
+        "short": (["yes", "ok"], f"{NOTICE}\nyes\nok", ["0", "1"]),
+        "duplicate": ([first, first], f"{NOTICE}\n{first}", ["1"]),
+        "overlap": ([second, "What does it mean?"], second, ["1"]),
+        # Without a literal paste in flight, genuine notices separate native prompts.
+        "separate": (["yes"], f"Another prompt\n{NOTICE}\nyes\n{NOTICE}", []),
+        "notice-first": (plain[:2], "\n".join([NOTICE, *plain[:2]]), []),
+        "notice-middle": (plain, "\n".join([first, NOTICE, *plain[1:]]), []),
+        "notice-later": (plain, "\n".join([*plain[:2], NOTICE, plain[2]]), []),
+        "between": ([first, second], f"{NOTICE}\n{first}\n{NOTICE}\n{second}\n{NOTICE}", []),
+        "reference": ([reference], reference.replace("00:00:00Z", "00:00:01Z") + "\n" + NOTICE, []),
+        "first-stamp": ([first, second], first + "\n" + second, []),
+    }[case]
+    item = step(4, "USER_INPUT", "USER_EXPLICIT", f"<USER_REQUEST>\n{request}\n</USER_REQUEST>")
+    records = [dict(event, id=f"40:0:{index}") for index, event in normalize(item, "antigravity", None)]
+    stamp = 50 if case == "first-stamp" else 300
+    run_reader(f"const sends={json.dumps(sends)}, records={json.dumps(records)}, "
+               f"expected={json.dumps(expected)}, stamp={stamp};" + """
+sends.forEach((text, i) => send(String(i), text, i * 100 + 20));
+for (const sequence of [1, 2]) {
+  for (const event of records) record(event.id, event.text, stamp,
+    {...event, ts:new Date(start + stamp).toISOString()}, sequence);
+  assert.deepEqual(Array.from(pendingEl.children, row => row.dataset.submissionId), expected);
+}
+""")
+
+
+def test_joined_notice_reconciles_after_ack_of_second_send():
+    second = f"{NOTICE}\nCheck the example"
+    records = antigravity_events("Check the fixture input\n" + second)
+    run_reader(LOAD_FIXTURE + f"const secondText={json.dumps(second)}, records={json.dumps(records)};" + """
+(async () => {
+  source.read = async () => page([], 0);
+  await loadPage('initial');
+  send('one', 'Check the fixture input', 20);
+  const detail = {name: 'Fixture', attemptId: 'pending', text: secondText, startedAt: start + 100};
+  promptEvents.get('oc:prompt-sending')({detail});
+  source.read = async () => page(records.map((e, i) => ({...e, ...nativeEvent(100 + i, e.text, 150),
+    kind: e.kind, step_index: 4, id: '100:0:' + i})), 900);
+  await loadPage('newer');
+  promptEvents.get('oc:prompt-submitted')({detail: {...detail, id:'two', submittedAt:detail.startedAt, broadcastCount:1}});
+  assert.equal(pendingEl.children.length, 0);
+})();
+""")
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "dsh", "hermes"])
+def test_a_prompt_that_begins_with_a_copied_notice_is_the_persons_text(provider, tmp_path):
+    from test_conversation_mail import native
+
+    text = NOTICE + "\nIs this one real?"
+    event, = native(tmp_path, provider, text)
+    run_reader(LOAD_FIXTURE + f"const text = {json.dumps(text)}, event = {json.dumps(event)}, provider = {provider!r};" + r"""
+(async () => {
+  const deliver = (...records) => ({...page(records, 900), provider});
+  source.read = async () => deliver();
+  await loadPage('initial');
+  send('partial', 'Is this one real?', 10);
+  send('own', text, 20);
+  const {id, cursor_before, ts} = nativeEvent(300, '', 90);
+  source.read = async () => deliver({...event, id, cursor_before, ts});
+  await loadPage('newer');
+  assert.deepEqual(Array.from(pendingEl.children, row => row.dataset.submissionId), ['partial']);
+  assert.deepEqual(Array.from(timeline.children, row => row.textContent), [text]);
+})();
+""")
+
+
+def test_a_held_send_is_not_reported_as_missing_while_the_turn_runs():
+    run_reader("""
+let state = 'work';
+getContext = () => ({act_state: state});
+send('held', 'Do this after the running turn', 0);
+submissions[0].queueHint = true;
+send('typed', 'This one was not held', 10);
+advance(61000);
+assert.deepEqual(Array.from(pendingEl.children, row => row.dataset.state), ['awaiting', 'late']);
+state = 'wait';
+renderSubmissions();
+assert.deepEqual(Array.from(pendingEl.children, row => row.dataset.state), ['late', 'late']);
 """)
 
 

@@ -13,7 +13,7 @@ import re
 import stat
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from conversation_mail import received, sent
+from conversation_mail import received_input, sent
 from conversation_artifacts import SHOW_FILES, completed_show_files
 from conversation_images import native_image
 from conversation_steps import codex_completed, codex_turn, mark_step_boundary, opaque
@@ -201,7 +201,7 @@ def _codex_event(item, offset):
         if context:
             return dict(base, kind='system', role='system', text='System notice',
                         system_detail=text[:MAX_TEXT], truncated=len(text)>MAX_TEXT)
-        event = received(dict(base, kind="text", role=payload["role"], text=text[:MAX_TEXT],
+        event = received_input(dict(base, kind="text", role=payload["role"], text=text[:MAX_TEXT],
                     truncated=len(text) > MAX_TEXT))
         if role == 'user' and image_count:
             event.update(input_image_count=min(64,image_count), input_image_marker='suffix')
