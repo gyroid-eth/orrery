@@ -55,6 +55,9 @@ SGR = re.compile(r'\x1b\[[0-9;:]*m')
 OSC8 = re.compile(r'\x1b\]8;[^;\x1b\x07]*;[^\x1b\x07]*(?:\x1b\\|\x07)')
 DIM = re.compile(r'\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m')
 CLAUDE_QUEUE_HINT = 'Press up to edit queued messages'
+# Claude light uses the muted foreground instead of dim. Command names
+# also use foreground colors, so require a single complete non-command run.
+CLAUDE_LIGHT_SUGGESTION = re.compile(r'[  ]\x1b\[38;5;240m[^\s/!\x1b][^\x1b]*\x1b\[39m')
 CLAUDE_SUGGESTION = re.compile(r'^[  ]*\x1b\[(?:[0-9]+;)*2(?:;[0-9]+)*m[^\x1b]+(?:\x1b\[(?:0|22)?m[  ]*)?$')
 CLAUDE_ARGUMENT_HINT = re.compile(r'\x1b\[(?:38;5;246|(?:0;)?2)m[^\x1b]+'
                                   r'(?:\x1b\[(?:0|22|39)?m)?[ \t]*$')
@@ -858,9 +861,12 @@ class ScreenParser:
                 # A queued turn leaves an empty Claude editor that draws this
                 # dim hint, with the caret possibly styling its first letter.
                 # After a turn Claude can also suggest a next prompt, drawn
-                # entirely dim; a typed draft is never dim.
+                # entirely dim or in the light theme's muted foreground.
                 claude_editor = glyph == '❯' and framed and not boxed and not hermes
-                claude_hint = claude_editor and self.claude_hint(styled, draft, column == len(prefix) + 2)
+                at_prompt = column == len(prefix) + 2
+                claude_hint = claude_editor and (
+                    self.claude_hint(styled, draft, at_prompt)
+                    or (at_prompt and CLAUDE_LIGHT_SUGGESTION.fullmatch(styled.partition('❯')[2])))
                 claude_colorless_queue_hint = (claude_editor and colorless and draft == CLAUDE_QUEUE_HINT
                                                and column == match.start(3))
                 hermes_hint = hermes and (not hermes_busy or HERMES_HINT.fullmatch(draft)) and (
