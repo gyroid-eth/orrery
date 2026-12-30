@@ -22046,7 +22046,7 @@ const conversationView=(()=>{
         }
         return out;
       };
-      window.peerImageHistory=(tab,current)=>({
+      globalThis.peerImageHistory=(tab,current)=>({
         async read(key,options){
           if(key!==tab.key||!current()||remoteTabs.get(key)!==tab||activeRemoteTab()!==tab)throw Error();
           return remoteSource.read(key,{...options,requirePeer:tab});
