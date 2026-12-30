@@ -90,6 +90,8 @@ def test_pin_list_comment_tools(cockpit):
       const s=currentSink;window.currentSink=null;window.finishing=false;
       s.insert(text);s.onRelease(false)
     };
+    window.discardedPins=[];
+    window.OrreryInk={...OrreryInk,discard:notes=>discardedPins.push(...notes.map(n=>n.path))};
     const imageNotes=OrreryImageRegionNote;
     window.OrreryImageRegionNote={...imageNotes,syncNotes(notes,actions){
       window.redrawPins=actions.repaint;
@@ -124,11 +126,13 @@ def test_pin_list_comment_tools(cockpit):
         [f'spoken {i}',f'note{i}.txt'] for i in range(3)]
     js("pinAt(0).querySelector('textarea').focus();pinAt(0).querySelector('.pin-remove').click()")
     assert js("window.finishing && currentSink.canAccept() && pinDeck.reader.notes.length===3")
+    assert js("discardedPins")==[]
     js("window.oldRow=pinAt(2);redrawPins()")
     assert js("oldRow.isConnected && currentSink.canAccept()")
     js("completeVoice('late')")
     wait("!oldRow.isConnected")
     js("pinAt(0).querySelector('.pin-remove').click()")
+    assert js("discardedPins")==['pen.png']
     assert js("pinDeck.reader.notes[1].comment==='spoken 2 late'")
     assert js("pinAt(1).querySelector('.prompt-attachments').textContent.includes('note2.txt')")
     js("""window.sendNotes=()=>pinDeck.submit(reader=>{

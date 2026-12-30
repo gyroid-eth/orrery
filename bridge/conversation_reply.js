@@ -547,8 +547,7 @@
         close.setAttribute('aria-label',(message?'Remove quote ':'Remove document note ')+(index+1));
         close.onclick=()=>{
           if(!row.isConnected||!reference?.quotes)return;
-          if(pins&&!pins.locked())root.OrreryInk?.discard?.([reference.quotes[index]]);
-          removeNote(index);input.focus({preventScroll:true});
+          removeNote(index,true);input.focus({preventScroll:true});
         };
         const fileList=document.createElement('ul');fileList.className='prompt-attachments conversation-reply-note-files';
         fileList.hidden=!note.attachments?.length;
@@ -676,9 +675,10 @@
       root.OrreryCommentTools?.releaseEntries(note.attachments);
       onError('Removed '+(reference?.kind==='text'?'quote ':'note ')+(index+1)+' with '+summary+' · Not sent.');
     }
-    function removeNote(index){
+    function removeNote(index,discardInk=false){
       if(pins&&(pins.locked()||pinBusy()))return;
       const removed=reference.quotes[index];
+      if(pins&&discardInk)root.OrreryInk?.discard?.([removed]);
       const remaining=reference.quotes.filter((_,i)=>i!==index);
       if(bundleBytes!==null)bundleBytes-=noteBytes(removed);
       if(!remaining.length){notifyRemovedAttachments(removed,index);clear();return;}
