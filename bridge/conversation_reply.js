@@ -136,6 +136,7 @@
     const fold=button('Collapse','',toggle);
     const trash=button('Discard draft','',()=>{
       if(!sending&&root.confirm('Discard this draft and all its pins?')){
+        root.OrreryInk?.discard?.(reader.notes);
         reader.clear();
       }
     });
@@ -487,6 +488,7 @@
         close.setAttribute('aria-label',(message?'Remove quote ':'Remove document note ')+(index+1));
         close.onclick=()=>{
           if(!row.isConnected||!reference?.quotes)return;
+          if(pins&&!pins.locked())root.OrreryInk?.discard?.([reference.quotes[index]]);
           removeNote(index);input.focus({preventScroll:true});
         };
         const fileList=document.createElement('ul');fileList.className='prompt-attachments conversation-reply-note-files';
