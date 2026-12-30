@@ -609,7 +609,8 @@ def test_peer_html_switch_while_loading(cockpit):
     assert js("""!window.stalePage&&!document.querySelector('iframe[title="HTML preview"]')""")
 
 
-def test_peer_html(cockpit):
+@pytest.mark.parametrize('reopen', [False, True], ids=['direct', 'reopen'])
+def test_peer_html(cockpit, reopen):
     js,wait,client=peer_reader(cockpit,'html')
     js("window.addEventListener('message',e=>{if(e.data==='Peer page')window.pageOrigin=e.origin})")
     peer_click(js,client,'.conversation-file[data-ref-id^="b"]')
@@ -633,6 +634,13 @@ def test_peer_html(cockpit):
     assert js("""document.querySelector('[title="Edit text"]')===null""")
     client.call('Input.insertText',text='Revise this heading')
     peer_click(js,client,'[aria-label="Add quote"]')
+    if reopen:
+        peer_click(js,client,'.conversation-preview-close')
+        wait("!"+frame)
+        js("window.pageOrigin=null;window.htmlQuery=null")
+        js.press('.pin-card .pin-number')
+        wait("window.pageOrigin==='null'")
+        assert js("htmlQuery") == '?name=Remote&ref='+'a'*32+'&html=1'
     js.press('#promptSend')
     wait("commits===1&&!pinDeck.reader.hasReference")
     assert js("sent[0].includes('Revise this heading')&&sent[0].includes('/remote/report.html')")

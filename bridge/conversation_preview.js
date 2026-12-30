@@ -1254,6 +1254,7 @@
       }
       const pinOwner=()=>canAddDocumentNotes()&&root.pinDeck?.owner?.()||conversation;
       const pinSource={id:ref.id,format:ref.format,label:ref.label,kind:ref.kind,note:ref.note,media:ref.media,path:ref.path};
+      if(peerHtml)pinSource.remote=true;
       if(ref.file)pinSource.file=ref.file;
       if(ref.pdf_location)pinSource.pdf_location=ref.pdf_location;
       const openingPdf=/\.(?:pdf|docx|pptx)$/i.test(ref.note?.target||ref.label);
