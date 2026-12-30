@@ -1012,10 +1012,10 @@ class ReferenceStore:
         if provider=='claude' and local_recorded_pdf:
             self.decorate_claude_pdf_results(row,stream,events,cwd,records)
         self.decorate_step_details(row,stream,events,records,cwd,local_recorded_pdf)
-        if local_recorded_pdf:
-            return self.file_pins(row,events)
+        if events or local_recorded_pdf:
+            return self.file_pins(row,events,local=local_recorded_pdf)
 
-    def file_pins(self,row,events):
+    def file_pins(self,row,events,*,local=True):
         """Match a bookmark to a fresh grant. Neither digest authorizes a read."""
         session=row.get('history_session_id') or row.get('native_session_id') or row['transcript_path']
         conversation=(platform.node(),row.get('project_key'),row['name'],row.get('program'),session)
@@ -1023,16 +1023,23 @@ class ReferenceStore:
         owner=binding(row)
         with self.lock:
             for event in events:
-                refs=[*event.get('references',()),*event.get('markdown_images',())]
-                if image:=event.get('step',{}).get('image'):refs.append(image)
-                for ref in refs:
-                    entry=self.refs.get(ref['id'])
-                    if not entry or entry['row']!=owner:continue
-                    # The grant includes the launch. Keep the transcript identity,
-                    # record digest and exact item across a restart of that session.
-                    key=(scope,event['id'],entry['key'][1:])
-                    ref['file_pin_key']=hashlib.sha256(ascii(key).encode()).hexdigest()
-        return scope
+                groups=(event.get('references',()),event.get('markdown_images',()),
+                        [event.get('step',{}).get('image')])
+                for kind,refs in enumerate(groups):
+                    for index,ref in enumerate(refs):
+                        if not ref:continue
+                        entry=self.refs.get(ref['id'])
+                        if not entry or entry['row']!=owner:continue
+                        key=(scope,event['id'],entry['key'][1:])
+                        if local:
+                            ref['file_pin_key']=hashlib.sha256(ascii(key).encode()).hexdigest()
+                        if (kind or ref.get('kind') in {'image','markdown','document'}
+                                or Path(ref.get('file') or ref.get('label','')).suffix.lower() in MARKDOWN_EXT):
+                            # Unlike a bookmark, a staged crop cannot cross a launch.
+                            origin=(key,kind,index,len(refs),row.get('created'),row.get('mail_instance_id'),
+                                    row.get('mail_agent_id'),row.get('session_action_revision'))
+                            ref['image_origin']=hashlib.sha256(ascii(origin).encode()).hexdigest()
+        return scope if local else None
 
     def decorate_claude_pdf_results(self,row,stream,events,cwd,records):
         """Claude records success after the call, often on a later page or poll.

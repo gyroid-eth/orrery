@@ -160,7 +160,8 @@ def test_native_assistant_can_show_a_verified_image_outside_workspace(tmp_path, 
     events = history_with_images(bound, store)
     event = next(event for event in events if event.get('role') == 'assistant')
     item, = event['markdown_images']
-    assert item.keys() == {'target', 'id'} and item['target'] == target
+    assert item.keys() == {'target', 'id', 'image_origin'} and item['target'] == target
+    assert len(bytes.fromhex(item['image_origin'])) == 32
     assert len(item['id']) == 32 and path.name not in item['id']
     assert next(event for event in history_with_images(bound, store) if event.get('role') == 'assistant')['markdown_images'] == [item]
     result = store.read(item['id'], bound, thumbnail=True, mobile=True)

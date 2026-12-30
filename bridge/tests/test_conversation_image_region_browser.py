@@ -83,6 +83,232 @@ def _add_note(js, wait, client, text='check this'):
     wait("document.querySelectorAll('.pin-number').length>=1")
 
 
+def staged_image(cockpit, reload=False):
+    js, wait, client = _setup_image_reader(cockpit, _img_payload(400, 300))
+    configure = """conversationView.close();
+      Object.assign(currentAgents[0],{mail_instance_id:'fixture',mail_agent_id:33,act_state:'wait',running:true});
+      pinDeck.refresh();window.lookups=0;window.delivered=[];
+      window.newGrant='a'.repeat(32);
+      window.pageForNote=()=>({agent:'ReviewFixture',mode:'cursor',after:'1'.repeat(24)+':44',
+        file_pin_scope:'c'.repeat(64),events:[{id:'12',kind:'tool',role:'assistant',
+          text:'mcp__orrery_mail__show_files',references:[{kind:'image',label:'chart.png',id:newGrant,
+            file_pin_key:'d'.repeat(64),image_origin:'e'.repeat(64)}]}]});
+      OrreryConversationSource.Source.prototype.read=async(name,options)=>{
+        if(options.limit===1&&options.after==='1'.repeat(24)+':12')lookups++;
+        return pageForNote();
+      };
+      requestComposerInput=async(t,r,late)=>{window.lateResult=late;delivered.push(r.data);return {status:window.outcome||'accepted'}};
+      conversationView.open()"""
+    js(configure)
+    wait("pinDeck.enabled()&&!!document.querySelector('.conversation-inline-image')")
+    js.press('.conversation-inline-image')
+    wait("document.querySelector('.conversation-preview-image')?.naturalWidth>0")
+    js.press('.conversation-preview-add-image-note')
+    _add_note(js, wait, client, 'Check contrast')
+    js.press('.conversation-preview-close')
+    if reload:
+        from page_reload import reload_page
+        client.call("Page.removeScriptToEvaluateOnNewDocument", identifier=js.storage_bootstrap)
+        reload_page(client, "typeof pinIdentity==='function'&&!window.__img")
+        js("clearTimeout(reconnectTimer);scheduleReconnect=()=>{}")
+        _setup_image_reader(cockpit, _img_payload(400, 300))
+        js(configure)
+        wait("pinDeck.enabled()&&pinDeck.reader.notes.length===1")
+    js("""window.snapshotNote=()=>OrreryImageRegionNote.snapshot(pinDeck.reader.notes[0].imageRegionProof);
+        window.originalNote=snapshotNote();window.newGrant='b'.repeat(32);
+        const proto=OrreryConversationSource.Source.prototype,originalRead=proto.imageRegion;
+        window.reads=[];
+        proto.imageRegion=async body=>{
+          reads.push(body);
+          if(window.failure||body.ref!==newGrant)
+            throw Object.assign(Error('untrusted detail'),{status:400,code:window.failure||'reference_expired'});
+          return originalRead(body);
+        };void 0""")
+    assert js("originalNote.origin.origin==='e'.repeat(64)")
+    return js, wait
+
+
+@pytest.mark.parametrize('restart', ['reload', 'owner', 'eviction'])
+def test_local_crop_after_original_grant_expires(cockpit, restart):
+    js, wait = staged_image(cockpit, reload=restart == 'reload')
+    if restart == 'owner':
+        js("OrreryConversationSource.Source.prototype.read=async(name,opts)=>{if(opts.limit===1)lookups++;return structuredClone(pageForNote())}")
+    js("void sendPrompt({fromSendButton:true});void sendPrompt({fromSendButton:true})")
+    wait("delivered.length||!!document.querySelector('.image-text-review')||!!toastEl.textContent")
+    assert js("delivered.length===1&&lookups===1&&__img.uploads.length===1"), js("[reads,lookups,toastEl.textContent]")
+    first, second = js("reads")
+    assert second == dict(first, ref='b' * 32)
+    assert first['box'] == js('originalNote.box')
+
+
+@pytest.mark.parametrize('outcome', ['accepted', 'refused', 'unknown'])
+def test_text_only_requires_explicit_choice_and_receipt(cockpit, outcome):
+    js, wait = staged_image(cockpit)
+    js("window.outcome=" + json.dumps(outcome))
+    js("""window.failure='preview_changed';window.claimedInk=0;
+        window.OrreryInk={...OrreryInk,claim:async()=>{claimedInk++}};
+        promptInput.value='Leave this draft';promptInput.dispatchEvent(new Event('input',{bubbles:true}));
+        void sendPrompt({fromSendButton:true})""")
+    wait("!!document.querySelector('.image-text-review')")
+    assert js("!delivered.length&&!__img.uploads.length&&!claimedInk")
+    assert js("document.querySelector('.image-text-review pre').textContent.includes('Check contrast')")
+    js.press('.image-text-review button')
+    wait("!promptBusy&&delivered.length===1")
+    assert js("!__img.uploads.length&&!claimedInk&&reads.length===1&&promptInput.value==='Leave this draft'")
+    assert js("delivered[0].includes(originalNote.box.join(', '))&&delivered[0].includes('Check contrast')")
+    assert js("!delivered[0].includes('chart.png')&&!delivered[0].includes(originalNote.target.ref)")
+    assert js("pinDeck.reader.hasReference") == (outcome != 'accepted')
+    assert js("pinDeck.pending") == (outcome == 'unknown')
+    if outcome == 'unknown':
+        js("void sendPrompt({fromSendButton:true})")
+        assert js("delivered.length===1")
+        js("lateResult({status:'accepted'})")
+        wait("!pinDeck.pending&&!pinDeck.reader.hasReference")
+        assert js("delivered.length===1&&promptInput.value==='Leave this draft'")
+
+
+def test_image_text_review_rechecks_draft_and_conversation(cockpit):
+    js, wait = staged_image(cockpit)
+    js("window.failure='preview_changed';void sendPrompt({fromSendButton:true})")
+    wait("!!document.querySelector('.image-text-review')")
+    js("currentAgents[0].session_action_revision='new-launch'")
+    js.press('.image-text-review button')
+    wait("!promptBusy")
+    assert js("!delivered.length&&!__img.uploads.length&&pinDeck.reader.hasReference")
+    js("delete currentAgents[0].session_action_revision;void sendPrompt({fromSendButton:true})")
+    wait("!!document.querySelector('.image-text-review')")
+    js("promptInput.value='Updated';promptInput.dispatchEvent(new Event('input',{bubbles:true}))")
+    js.press('.image-text-review button')
+    wait("!promptBusy")
+    assert js("!delivered.length&&pinDeck.reader.notes[0].comment==='Check contrast'")
+
+
+@pytest.mark.parametrize('mode', ['images', 'single', 'partial', 'oversize'])
+def test_explicit_image_batch_reads_once_and_reviews_once(cockpit, mode):
+    js, wait = staged_image(cockpit)
+    js("window.batchMode=" + json.dumps(mode))
+    js("""(()=>{
+      currentAgents.push({...currentAgents[0],name:'SecondFixture',mail_agent_id:34});
+      createPane('SecondFixture',{paneId:'%902',windowId:'@902',width:80,height:20});
+      setActive('%901');
+      const reader=pinDeck.reader,note=reader.notes[0];
+      if(batchMode==='oversize'){
+        reader.restore([{...note,comment:'甲'.repeat(800)},
+                        {...note,comment:'乙'.repeat(800),imageRegionProof:OrreryImageRegionNote.restore(originalNote)}]);
+      }
+      if(batchMode!=='images')window.failure='reference_expired';
+      promptRecipients.set(batchMode==='single'?['SecondFixture']:['ReviewFixture','SecondFixture']);
+      requestComposerInput=async(target,request)=>{
+        delivered.push([target.session,request.data]);
+        return {status:batchMode==='partial'&&delivered.length===2?'refused':'accepted'};
+      };
+      void sendPrompt({fromSendButton:true});
+    })()""")
+    if mode != 'images':
+        wait("!!document.querySelector('.image-text-review')")
+        assert js("!delivered.length&&!__img.uploads.length")
+        assert js("document.querySelector('.image-text-review').textContent.includes('SecondFixture')")
+        if mode == 'oversize':
+            assert js("document.querySelector('.image-text-review button').disabled")
+            assert js("document.querySelector('.image-text-review').textContent.includes('4096 bytes')")
+            js.press('.image-text-review input')
+            assert js("!document.querySelector('.image-text-review button').disabled")
+        js.press('.image-text-review button')
+    wait("!promptBusy&&!pinDeck.pending")
+    assert js("delivered.map(row=>row[0])") == (['SecondFixture'] if mode == 'single' else ['ReviewFixture', 'SecondFixture'])
+    assert js("lookups===1&&reads.length===2")
+    assert js("__img.uploads.length") == (2 if mode == 'images' else 0)
+    if mode == 'partial':
+        assert js("promptRecipients.names") == ['SecondFixture']
+        assert js("pinDeck.reader.notes[0].comment==='Check contrast'")
+    elif mode == 'oversize':
+        assert js("delivered.every(([,text])=>text.includes('乙'.repeat(800))&&!text.includes('甲')&&new TextEncoder().encode(text).length<=4096)")
+        assert js("pinDeck.reader.notes.length===1&&pinDeck.reader.notes[0].comment==='甲'.repeat(800)")
+    else:
+        assert js("!pinDeck.reader.hasReference")
+
+
+def test_text_only_demo_keeps_ink_files_and_other_notes(cockpit):
+    js, wait = staged_image(cockpit)
+    js("""(()=>{
+      const reader=pinDeck.reader,note=reader.notes[0];
+      const saved={...originalNote,thumbnail:null,ink:{page:1,items:[{point:[10,10],note:'Pen text'}]}};
+      reader.restore([{...note,imageRegionProof:OrreryImageRegionNote.restore(saved),
+        attachments:[{name:'extra.txt',kind:'file',file:new File(['content'],'extra.txt')}]},
+        {kind:'document',path:'other.md',text:'Excerpt',comment:'Another note'}]);
+      OrreryDemo.on=true;window.failure='preview_changed';
+      void sendPrompt({fromSendButton:true});
+    })()""")
+    wait("!!document.querySelector('.image-text-review')")
+    assert js("""!/(ReviewFixture|Check contrast|Pen text|extra.txt|untrusted detail|chart.png)/.test(
+        document.querySelector('.image-text-review').outerHTML)""")
+    assert js("pinDeck.reader.notes[0].comment==='Check contrast'")
+    js.press('.image-text-review button')
+    wait("delivered.length===1&&!pinDeck.pending")
+    assert js("!__img.uploads.length&&delivered[0].includes('Check contrast')&&!/Pen text|Another note|extra.txt/.test(delivered[0])")
+    assert js("""pinDeck.reader.notes[0].comment===''&&pinDeck.reader.notes[0].attachments[0].name==='extra.txt'&&
+      pinDeck.reader.notes[1].comment==='Another note'&&snapshotNote().ink.items[0].note==='Pen text'&&
+      snapshotNote().version===originalNote.version&&String(snapshotNote().box)===String(originalNote.box)""")
+
+
+def test_bounded_image_recovery_and_no_write_on_late_failure(cockpit):
+    js, wait, client = _setup_image_reader(cockpit, _img_payload(400, 300))
+    js("""window.exercise=async({peer=false,status=410,code='reference_expired',mode='expired'}={})=>{
+      const api=OrreryImageRegionNote,proto=OrreryConversationSource.Source.prototype;
+      const original=proto.imageRegion,read=proto.read,owner=window.imageReadOwner;
+      const log={reads:0,crops:[],uploads:0,local:0};
+      const id='a'.repeat(32),fresh='b'.repeat(32),key='c'.repeat(64),file='d'.repeat(24);
+      const origin={origin:key,kind:0,count:1,index:0,peer,row:'12',scope:key,file,key,name:'ReviewFixture'};
+      const saved={origin:mode==='legacy'?null:origin,target:{ref:id},owner:owner(),peer,version:__img.version,origWidth:400,origHeight:300,
+        text:'selection',referenceLabel:'image',box:[100,200,600,900]};
+      const notes=[saved,{...saved,box:[300,400,900,1200]}].map(item=>({
+        path:'image',text:item.text,imageRegionProof:api.restore(structuredClone(item))}));
+      const lookup=async(name,options)=>{
+        log.reads++;
+        if(mode==='offline')throw Error();
+        const item={id:fresh,file_pin_key:key,image_origin:mode==='changed'?'e'.repeat(64):key};
+        return {file_pin_scope:key,after:file+':13',events:[{id:mode==='row'?'13':'12',
+          references:mode==='reordered'?[{...item,id:'d'.repeat(32)},item]:[item]}]};
+      };
+      const crop=async body=>{
+        log.crops.push(body);
+        if(mode!=='valid'&&(body.ref===id||mode==='twice'))throw Object.assign(Error(),{status,code});
+        if(mode==='last'&&body.box[0]===300)throw Error();
+        const result=await original(body);
+        if(mode==='version')result.image_version='f'.repeat(64);
+        return result;
+      };
+      proto.read=async(...args)=>{log.local++;return lookup(...args)};
+      proto.imageRegion=async body=>{log.local++;return crop(body)};
+      if(mode==='replaced')window.imageReadOwner=()=>owner()+'changed';
+      try{
+        const result=await api.prepareCropsForSend(notes,{stillOwnsDraft:()=>true,
+          peerCrop:peer?Object.assign(crop,{source:{read:lookup},agentKey:'peer'}):null,
+          upload:async()=>{log.uploads++;if(mode==='upload')throw Error();
+            return [(peer?'/fixture':'.')+'/.orrery-input-images/'+id+'.png'];}});
+        return {...log,ok:!result.error};
+      }finally{proto.read=read;proto.imageRegion=original;window.imageReadOwner=owner}
+    };void 0""")
+    for peer in (False, True):
+        for mode, status, code, reads, crops, uploads in [
+            ('valid', 200, '', 0, 2, 2), ('expired', 400, 'reference_expired', 1, 3, 2),
+            ('expired', 410, 'reference_expired', 1, 3, 2), ('expired', 410, 'other', 0, 1, 0),
+            ('expired', 403, 'reference_expired', 0, 1, 0), ('expired', 0, '', 0, 1, 0),
+            ('changed', 410, 'reference_expired', 1, 1, 0), ('offline', 410, 'reference_expired', 1, 1, 0),
+            ('twice', 400, 'reference_expired', 1, 2, 0), ('version', 400, 'reference_expired', 1, 2, 0),
+            ('last', 400, 'reference_expired', 1, 3, 0), ('upload', 400, 'reference_expired', 1, 3, 1),
+            ('replaced', 410, 'reference_expired', 0, 0, 0), ('legacy', 410, 'reference_expired', 0, 1, 0),
+            ('row', 410, 'reference_expired', 1, 1, 0), ('reordered', 410, 'reference_expired', 1, 1, 0),
+        ]:
+            result = js('exercise(' + json.dumps(dict(peer=peer, mode=mode, status=status, code=code)) + ')')
+            assert (result['reads'], len(result['crops']), result['uploads']) == (reads, crops, uploads), (mode, result)
+            assert result['ok'] == (uploads == 2)
+            if peer:
+                assert result['local'] == 0
+            if reads and crops > 1:
+                assert result['crops'][1] == dict(result['crops'][0], ref='b' * 32)
+
+
 def test_reopen_rebinds_scope_and_marks_changed_image_stale(cockpit):
     js, wait, client = _setup_image_reader(cockpit, _img_payload(400, 300))
     js("document.querySelector('.conversation-preview-add-image-note').click()")

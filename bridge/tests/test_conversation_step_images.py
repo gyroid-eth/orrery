@@ -65,7 +65,9 @@ def test_native_image_step_opens_in_the_existing_preview(tmp_path, provider, abs
     store, events = decorate(bound)
     call = next(event for event in events if event['kind'] == 'tool')
     preview = call['step']['image']
-    assert preview == {'id': preview['id'], 'label': 'diagram.png', 'kind': 'image'}
+    assert len(bytes.fromhex(preview['image_origin'])) == 32
+    assert preview == {'id': preview['id'], 'label': 'diagram.png', 'kind': 'image',
+                       'image_origin': preview['image_origin']}
     assert call['step']['detail'] == 'diagram.png'
     assert str(image.parent) not in json.dumps(call)
     result = store.read(preview['id'], bound, mobile=True)
