@@ -4,6 +4,7 @@ The fixtures are screens of a real Antigravity pane at 80, 50 and 36 columns,
 with personal paths and agent names replaced.
 """
 import asyncio
+import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,57 @@ EDITOR = '\n' + '─' * 40 + '\n>\n' + '─' * 40 + '\n? for shortcuts\n'
 
 def focus(screen, number):
     return screen.replace('> 1. ', '  1. ').replace(f'  {number}. ', f'> {number}. ')
+
+
+# Anonymized Antigravity 1.6.5 menu. The older captures omit the heading.
+SHELL = 'Command\n' + '─' * 80 + """
+Requesting permission for:
+   echo agy-capture-probe
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'echo'
+  3. Yes, and always allow for commands that start with 'echo' (Persist to settings.json)
+  4. No, cancel
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                         accept-edits · Gemini Helium · low
+"""
+
+
+@pytest.mark.parametrize('screen', [
+    SHELL.replace('probe', '…'), SHELL.replace('probe', '...'),
+    SHELL.replace('probe', '\x1b[0m'), SHELL.replace('probe', '\tmore'),
+    SHELL.replace('probe', 'probe\n  + 2 more lines'),
+    SHELL.replace('probe', 'probe\n(hidden, ctrl+g to expand)'),
+    SHELL.replace('probe', 'probe (ctrl+g to expand)'), SHELL.replace('probe', 'x' * 60),
+    SHELL.replace('  4. No, cancel', '  4. Yes, always'), SHELL.replace('Yes, run command', 'Yes, always'),
+    SHELL.replace('probe', '\nprobe'), SHELL.split('Requesting', 1)[1],
+    SHELL.replace('ctrl+g edit/expand command', 'ctrl+g edit/exp'),
+    SHELL.replace('Command\n', 'File access\n'), SHELL.replace('Command\n', 'Browser\n'),
+    SHELL.replace('this conversation', 'all conversations'),
+    SHELL.replace('Persist to settings.json', 'Persist'),
+    SHELL.replace("'echo'", "'ls'"), SHELL.replace('> 1.', '  1.'), focus(SHELL, 2).replace('  4.', '> 4.'),
+    *('\n'.join(row for row in SHELL.splitlines() if not row.startswith(f'  {i}.')) for i in (2, 3)),
+    SHELL + EDITOR, SHELL + 'next prompt', SHELL.split('esc to cancel')[0],
+])
+def test_unverified_shell_menu_has_no_answers(screen):
+    assert parse_screen(screen, 'agy', 'agy') is None
+
+
+@pytest.mark.parametrize('argument,fits', [('界' * 35 + 'x', True), ('界' * 36, False), ('Ａ' * 36 + 'x', False)],
+                         ids=['79-cells', '80-cells', '81-cells'])
+def test_shell_requires_space_before_the_right_edge(argument, fits):
+    card = parse_screen(SHELL.replace('agy-capture-probe', argument), 'agy', 'agy')
+    if fits:
+        assert card['body'] == 'echo ' + argument
+    else:
+        assert card is None
+
+
+def test_shell_requires_foreground_and_supports_wrapped_labels():
+    assert parse_screen(SHELL, 'bash', 'agy') is None
+    screen = SHELL.replace('esc to cancel                         ', '').replace(
+        "with 'echo'", "with\n'echo'").replace(' · ctrl+g', ' ·\nctrl+g')
+    assert parse_screen(screen, 'agy', 'agy')['body'] == 'echo agy-capture-probe'
 
 
 @pytest.mark.parametrize('size', MCP)
@@ -138,6 +190,73 @@ def coordinator(tmp_path, screen, command='agy'):
     bridge.approval_capture_locked = capture
     bridge.approval_keys_locked = keys
     return ApprovalCoordinator(bridge, harness_resolver=harness), state
+
+
+@pytest.mark.parametrize('command', ['agy', 'python3', 'python3.12'])
+@pytest.mark.parametrize('start', [1, 2, 3, 4])
+@pytest.mark.parametrize('target', [1, 4])
+@pytest.mark.parametrize('phone', [False, True])
+def test_shell_answers_once_or_cancels(tmp_path, command, start, target, phone, monkeypatch):
+    async def run():
+        approvals, state = coordinator(tmp_path, focus(SHELL, start), command)
+        if phone:
+            bridge = approvals.bridge
+            proof = dict(session='SampleAgent', pane_id='%3', incarnation=bridge._incarnation, height=24)
+            bridge.capture_mobile_preview = lambda *a, **kw: asyncio.sleep(
+                0, SimpleNamespace(lines=state['screen'].splitlines()))
+            service = mobile.InputCoordinator(SimpleNamespace(read=lambda *args: proof),
+                lambda name: asyncio.sleep(0, bridge), enabled=True, approval_for=lambda _: approvals)
+            async with phone_approval_http(service) as request:
+                scope = dict(contract=mobile.CONTRACT, owner='fixture@example.invalid', reader_epoch='b'*32)
+                scope['epoch'] = (await request('capability', scope))['epoch']
+                pane = (await request('targets', dict(scope, name='SampleAgent')))['targets'][0]
+                query = dict(scope, choice=pane['choice'])
+                preview = await request('preview', query)
+                card = preview['approval']
+                assert [item['id'] for item in card['choices']] == [1, 2]
+                if root := os.getenv('ORRERY_TEST_TELEMETRY_ROOT'):
+                    monkeypatch.syspath_prepend(root)
+                    from dashboard.mobile_input import _checked_approval
+                    _checked_approval(card)
+                answer = dict(token=card['token'], choice=1 if target == 1 else 2)
+                review = dict(query, revision=preview['target']['revision'], question=answer,
+                              text=card['choices'][answer['choice']-1]['label'])
+                await request('prepare', dict(review, question=dict(answer, choice=4)), status=403)
+                prepared = await request('prepare', review)
+                assert not state['keys']
+                commit = dict(scope, intent=prepared['intent'], confirmation=prepared['confirmation'])
+                assert (await request('commit', commit))['state'] == 'accepted'
+        else:
+            owner = object()
+            card = await approvals.inspect('%3', owner)
+            assert card['selected'] == start
+            assert [item['id'] for item in card['choices']] == [1, 4]
+            result = await approvals.answer('%3', owner, card['token'], target, 'operation-1')
+            assert result['state'] == 'sent'
+        assert card['title'] == 'Run this command?' and card['body'] == 'echo agy-capture-probe'
+        assert card['default'] == 1
+        assert [item['label'] for item in card['choices']] == ['Yes, run command', 'No, cancel']
+        assert state['guarded'] == [True]
+        assert state['keys'] == [['Down' if target > start else 'Up'] * abs(target-start) + ['Enter']]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('choice', [2, 3, 1, 4])
+def test_shell_refuses_persistent_or_stale_answers(tmp_path, choice):
+    async def run():
+        approvals, state = coordinator(tmp_path, SHELL)
+        owner = object()
+        card = await approvals.inspect('%3', owner)
+        if choice == 1:
+            state['screen'] = SHELL.replace('probe', 'changed')
+        if choice == 4:
+            state['screen'] = focus(SHELL, 3)
+        result = await approvals.answer('%3', owner, card['token'], choice, 'operation-1')
+        assert result['state'] == ('refused' if choice in (2, 3) else 'changed')
+        assert not state['keys']
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize('size', MCP)

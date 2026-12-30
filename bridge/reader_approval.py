@@ -9,8 +9,9 @@ import secrets
 import time
 from pathlib import Path
 
-from pane_submission import HERMES_TOOL_PROGRESS, SHELLS
-from question_screen import (AGY_APPROVAL_PROMPT, AGY_MENU_STATUS, RULE, SGR, agy_approval_candidate, agy_status,
+from pane_submission import HERMES_TOOL_PROGRESS, SHELLS, _row_width
+from question_screen import (AGY_APPROVAL_CONTROLS, AGY_APPROVAL_PROMPT, AGY_MENU_STATUS, RULE, SGR,
+                             agy_approval_candidate, agy_status,
                              claude_written_answer, command_matches,
                              dsh_approval_candidate, dsh_current_screen, hermes_approval_locale,
                              join_wrapped_hint, panel_candidate,
@@ -80,7 +81,7 @@ HERMES_APPROVAL_TEXT = {
 }
 AGY_MCP_PROMPT = 'Allow calling this tool?'
 AGY_MCP_CONTROLS = '↑/↓ Navigate · tab Amend'
-AGY_MCP_OPTION = re.compile(r'^(> |  )([1-9])\. (.+)$')
+AGY_MENU_OPTION = re.compile(r'^(> |  )([1-9])\. (.+)$')
 AGY_MCP_LABELS = (
     'Yes, allow tool call',
     "Yes, and always allow tool '{}' in this conversation",
@@ -415,6 +416,57 @@ def parse_hermes_approval(text, harness, command):
                                                dict(id=len(labels), label=labels[-1])])
 
 
+def _agy_options(rows):
+    options = []
+    for row in rows:
+        if match := AGY_MENU_OPTION.fullmatch(row):
+            options.append([match[1] == '> ', int(match[2]), match[3]])
+        elif options and not row.startswith(' '):
+            options[-1][2] += ' ' + row
+        else:
+            return []
+    return options
+
+
+def parse_agy_command_approval(text, harness, command):
+    """Only a complete single-line request can be reviewed outside Terminal."""
+    if (harness != 'agy' or not command_matches(command, 'agy') or not isinstance(text, str)
+            or AGY_APPROVAL_PROMPT not in text or len(text.encode('utf-8')) > MAX_BYTES):
+        return None
+    rows = [row.rstrip(' ') for row in text.split('\n') if row.strip(' ')]
+    if len(rows) < 11 or not AGY_MENU_STATUS.fullmatch(agy_status(rows.pop().strip())):
+        return None
+    hint = rows.pop().strip()
+    if hint != AGY_APPROVAL_CONTROLS and rows.pop().strip() + ' ' + hint != AGY_APPROVAL_CONTROLS:
+        return None
+    prompt = next((i for i in range(len(rows) - 5, 3, -1) if rows[i] == AGY_APPROVAL_PROMPT), None)
+    if prompt is None:
+        return None
+    heading, rule, request, line = rows[prompt - 4:prompt]
+    if heading != 'Command' or not RULE.fullmatch(rule) or request != 'Requesting permission for:':
+        return None
+    if (not re.fullmatch(r'   \S.*', line) or not line.isprintable() or '\ufffd' in line
+            or '…' in line or '...' in line or 'ctrl+g' in line.lower() or _row_width(line) >= len(rule)):
+        return None
+    body = line[3:]
+    # Labels may wrap at spaces. Never infer missing command text from them.
+    options = _agy_options(rows[prompt + 1:])
+    if [number for _, number, _ in options] != [1, 2, 3, 4]:
+        return None
+    prefix = re.fullmatch(r"Yes, and always allow in this conversation for commands that start with '([^']+)'",
+                          options[1][2])
+    if not prefix or not (body == prefix[1] or body.startswith(prefix[1] + ' ')):
+        return None
+    persist = f"Yes, and always allow for commands that start with '{prefix[1]}' (Persist to settings.json)"
+    selected = [number for focused, number, _ in options if focused]
+    if (len(selected) != 1 or options[0][2] != 'Yes, run command'
+            or options[2][2] != persist or options[3][2] != 'No, cancel'):
+        return None
+    return dict(kind='command', harness='agy', title=AGY_APPROVAL_PROMPT, body=body, summary=body,
+                selected=selected[0], default=1,
+                choices=[dict(id=n, label=label) for _, n, label in options if n in (1, 4)])
+
+
 def parse_agy_mcp_approval(text, harness, command):
     """Antigravity's current MCP menu, offering only the answers for this call.
 
@@ -440,14 +492,7 @@ def parse_agy_mcp_approval(text, harness, command):
     tool = ''.join(row.strip() for row in rows[rule + 1:prompt])
     if not re.fullmatch(r'[\w.-]+/[\w.-]+', tool):
         return None
-    options = []
-    for row in rows[prompt + 1:-2]:
-        if match := AGY_MCP_OPTION.fullmatch(row):
-            options.append([match[1] == '> ', int(match[2]), match[3]])
-        elif options and not row.startswith(' '):
-            options[-1][2] += row
-        else:
-            return None
+    options = _agy_options(rows[prompt + 1:-2])
     labels = [label.format(tool) for label in AGY_MCP_LABELS]
     if ([(number, ''.join(label.split())) for _, number, label in options]
             != [(number, ''.join(label.split())) for number, label in enumerate(labels, 1)]):
@@ -483,6 +528,8 @@ def parse_screen(text, command, harness=None):
     harness = harness or (command if command in ('codex', 'claude') else None)
     # Checked first: unwrapped MCP rows also look like the command menu below.
     if approval := parse_agy_mcp_approval(text, harness, command):
+        return approval
+    if approval := parse_agy_command_approval(text, harness, command):
         return approval
     # Antigravity's history records completed steps, not the pending
     # execution request. Never interpret this screen as a numbered question.
@@ -1066,7 +1113,7 @@ class ApprovalCoordinator:
                         keys = self._answer_plan(parsed, choice, raw)
                     elif text is not None:
                         return dict(state='refused', message='This approval only accepts a choice')
-                    elif parsed['kind'] == 'command':
+                    elif parsed['kind'] == 'command' and parsed.get('harness') != 'agy':
                         keys = [['y'], ['p'], ['Escape']][choice - 1]
                     elif parsed['kind'] == 'cancel':
                         keys = ['Escape']
