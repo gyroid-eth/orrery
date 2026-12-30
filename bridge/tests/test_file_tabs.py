@@ -57,6 +57,13 @@ def open_file(cockpit, tmp_path, ext, *, pin=False, move=False):
       s.documentMedia=async()=>ext==='mp4'?{url:files.movie,mime:'video/mp4'}:
         {url:'/telemetry/conversation/markdown-media?media='+media,mime:'application/pdf'};
       s.pathRequest=async(path,body)=>{
+        if(ext==='png'&&path==='/telemetry/conversation/image-region'){
+          if(body.ref!==ref.id||body.image_version!==files.image.image_version)throw Error('Unexpected image');
+          if(!body.box)return {ok:true};
+          if(body.box.join(',')!=='0,0,10000,10000')throw Error('Expected full image for ink');
+          const {orig_width:w,orig_height:h}=files.image;
+          return {...files.image,kind:'image-crop',crop_width:w,crop_height:h,pixels:[0,0,w,h]};
+        }
         if(ext==='html')return {...base,kind:'html',text:'<h1 style="margin:0">Original</h1><p>Readings at the pier.</p>',editable:['Original']};
         if(body.pdf_version)return {ok:true};
         return {...files.image,kind:'pdf-page',page:body.pdf_page,pdf_version:'c'.repeat(64),pages:files.pages||1,lines:[]};
