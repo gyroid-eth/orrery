@@ -90,7 +90,27 @@
     });
     return {...next,notes};
   }
+  // Immutable pasted originals share the note revision transaction.
+  function savePastes(table,key,previous,next){
+    const ids=draft=>new Set((draft?.notes||[]).map(n=>n.image?.target?.pasted?.id).filter(Boolean));
+    const old=ids(previous),keep=ids(next);
+    for(const id of old)if(!keep.has(id))table.delete([key,'paste',id]);
+    if(!keep.size)return next;
+    return {...next,notes:next.notes.map(note=>{
+      const image=note.image,p=image?.target?.pasted;
+      if(!p)return note;
+      if(!old.has(p.id)&&p.file){table.put(p.file,[key,'paste',p.id]);old.add(p.id);}
+      return {...note,image:{...image,target:{pasted:{...p,file:undefined}}}};
+    })};
+  }
   function loadFrames(table,key,draft){
+    const originals=new Map();
+    for(const {image} of draft?.notes||[]){
+      const p=image?.target?.pasted;
+      if(!p)continue;
+      if(!originals.has(p.id))originals.set(p.id,table.get([key,'paste',p.id]));
+      originals.get(p.id).addEventListener('success',event=>{p.file=event.target.result;});
+    }
     for(const {image} of draft?.notes||[]){
       if(!image?.frame?.id)continue;
       const read=table.get([key,image.frame.id]);
@@ -114,7 +134,7 @@
       read.onsuccess=()=>{
         if(next===undefined)return loadFrames(table,key,read.result);
         if((read.result?.revision??null)!==revision){conflict=true;tx.abort();return;}
-        const stored=saveFrames(table,key,read.result,next);
+        const stored=saveFrames(table,key,read.result,savePastes(table,key,read.result,next));
         if(stored)table.put(stored,key);else table.delete(key);
       };
       tx.oncomplete=()=>resolve(read.result);
@@ -227,10 +247,17 @@
     }
     function refresh(){
       const id=identity(),local=windowOwner();
-      if(key===id){place();return;}
+      const mismatch=reader.notes.some(note=>{
+        const p=root.OrreryPastedImage?.pasted(note);
+        return p&&!root.OrreryPastedImage.matches(p);
+      });
+      if(key===id&&!mismatch&&(!record.blocked||!root.OrreryPastedImage.matches(record.blocked))){place();return;}
       // Never migrate a window draft before its original recording is confirmed.
-      if(local&&local===windowAtOpen&&reader.hasReference&&
+      if(!mismatch&&local&&local===windowAtOpen&&reader.hasReference&&
         (typeof key==='string'&&id===local||key===local&&local.pendingOwner?.())){refreshPrompt();return;}
+      const previous=new Set(reader.notes.map(n=>root.OrreryPastedImage?.pasted(n)?.id).filter(Boolean));
+      if(previous.size)attachments.drop(attachments.entries.filter(e=>previous.has(e.pasteId)));
+      root.OrreryPastedImage?.close();
       windowAtOpen=local;
       key=id;const turn=++generation;
       restoreFailed=false;
@@ -242,6 +269,11 @@
       if(!id)return;
       function load(data){
         if(!data)return;
+        const originals=data.notes.map(n=>n.image?.target?.pasted).filter(Boolean);
+        record.blocked=originals.find(p=>!root.OrreryPastedImage?.matches(p));
+        if(record.blocked){
+          restoreFailed=true;onError('Image notes belong to another conversation. Draft kept.');return;
+        }
         record.revision=data.revision;pending=data.pending;collapsed=!pending&&data.collapsed;
         // Only older versions stored the composer's contents with the notes.
         const {summary='',attachments:old=[]}=data;
@@ -255,6 +287,12 @@
           }
         }
         if(!data.notes.length)return;
+        const restored=attachments.entries.slice();
+        for(const {id:pasteId,file} of originals){
+          if(!file||restored.some(e=>e.pasteId===pasteId))continue;
+          restored.push({pasteId,file,name:file.name,...root.OrreryPromptAttachments.kindFor(file),preview:URL.createObjectURL(file)});
+        }
+        if(originals.length)attachments.load(restored);
         reader.restore(data.notes.map(({image,pdf,...note})=>({...note,kind:'document',agent:session(),
           documentToken:note.path,isCurrent:()=>identity()===id,
           ...(image?{imageRegionProof:root.OrreryImageRegionNote.restore(image)}:{}),
@@ -372,11 +410,13 @@
       get collapsed(){return collapsed;},
       get pending(){return pending;},
       owner:()=>key===identity()?key?.id||key:null,openNote(note){
-      if(!note.pinSource||!key||key!==identity())return;
+      if(!key||key!==identity())return;
+      if(root.OrreryPastedImage?.pasted(note))return root.OrreryPastedImage.reopen(note);
+      if(!note.pinSource)return;
       root.dispatchEvent(new CustomEvent('oc:pin-open',{detail:{note}}));
-    },enabled:()=>Boolean(key&&!restoring&&!pending&&key===identity()),add(value,beforeFocus,options){
+    },enabled:()=>Boolean(key&&!record.blocked&&!restoring&&!pending&&key===identity()),add(value,beforeFocus,options){
       refresh();
-      if(!key||restoring||pending||value.agent!==session()||!value.isCurrent()){onError('Draft unavailable for this conversation.');return false;}
+      if(!key||record.blocked||restoring||pending||value.agent!==session()||!value.isCurrent()){onError('Draft unavailable for this conversation.');return false;}
       const id=key;
       const added=reader.add({...value,isCurrent:()=>identity()===id},beforeFocus,options);
       if(added&&collapsed)toggle();
@@ -646,11 +686,13 @@
         const sections=new Map();
         for(const [index,row] of rows.entries()){
           const note=notes[index],image=note.imageRegionProof&&root.OrreryImageRegionNote.snapshot(note.imageRegionProof);
-          let section=sections.get(note.path);
+          const paste=image?.target?.pasted,group=paste?.id||note.path;
+          let section=sections.get(group);
           if(!section){
             section=document.createElement('div');section.className='pin-file';
             const label=document.createElement('div');label.className='pin-name';label.textContent=note.path.split('/').pop();label.title=note.path;
-            section.append(label);sections.set(note.path,section);
+            if(paste)section.dataset.pasted='';
+            section.append(label);sections.set(group,section);
           }
           section.append(row);
           const ink=image?.ink||root.OrreryPdfRegionNote?.inkFor?.(note.pdfRegionProof)?.ink;
@@ -1047,7 +1089,7 @@
         target=getTarget(agent);reference={kind:'document',agent,quotes};
         bundleBytes=quotes.reduce((sum,n)=>sum+noteBytes(n),0);version++;card.hidden=false;
         repaint();size();showMarks();
-      },pinBusy,add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,imageTextPlan,get version(){return version;},
+      },pinBusy,removeNote,add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,imageTextPlan,get version(){return version;},
       get document(){return publicDocument();},
       get hasReference(){return Boolean(reference);},
       get hasStaleImageNotes(){return Boolean(reference?.quotes?.some(note=>note.imageRegionProof&&root.OrreryImageRegionNote?.isStale?.(note.imageRegionProof)));},

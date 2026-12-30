@@ -8896,7 +8896,7 @@ PUBLIC_FILES = {"/" + name: name for name in (
     "conversation_file_pin.js",
     "file_tabs.js",
     "conversation_mesh.js", "conversation_mesh_worker.js",
-    "conversation_motion.js", "conversation_comment_tools.js", "conversation_pdf_region.js", "conversation_ink.js", "conversation_image_region.js", "conversation_video_region.js", "conversation_pdf_speech.js", "conversation_quote_box.js",
+    "pasted_image.js", "conversation_motion.js", "conversation_comment_tools.js", "conversation_pdf_region.js", "conversation_ink.js", "conversation_image_region.js", "conversation_video_region.js", "conversation_pdf_speech.js", "conversation_quote_box.js",
     "conversation_document_changes.js", "conversation_workbook.js", "conversation_pdfjs.mjs", "conversation_html.js",
     "conversation_steps.js", "conversation_steps.css", "model_load.js",
     "conversation_mail.js", "conversation_speaker.js", "conversation_terminal.js", "conversation_markdown.js", "conversation_document.js",

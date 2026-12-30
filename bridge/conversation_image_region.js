@@ -127,7 +127,8 @@
   }
   /* Single-pass SHA-256 verify + crop + upload for all staged image region notes.
      Returns {quotes, attachments} on success or {error} on failure. */
-  async function prepareCropsForSend(notes,{program,upload,stillOwnsDraft,signal,peerCrop,readOnly=false}={}){
+  async function prepareCropsForSend(notes,options={}){
+    const {upload,stillOwnsDraft,signal,readOnly}=options;
     if(!Array.isArray(notes)||(!readOnly&&typeof upload!=='function')||typeof stillOwnsDraft!=='function'||!stillOwnsDraft()||signal?.aborted)
       return {error:'The original terminal changed. Draft kept.'};
     if(root.OrreryDemoBootstrap)return {error:'Image sending is unavailable in this demo.'};
@@ -147,6 +148,11 @@
       items.push({note,item});
     }
     if(!items.length)return {quotes:notes,attachments:[]};
+    const pastes=new Map();
+    try{return await readAll(notes,items,pdfInk,pastes,options);}
+    finally{for(const {bitmap} of pastes.values())bitmap.close();}
+  }
+  async function readAll(notes,items,pdfInk,pastes,{program,upload,stillOwnsDraft,signal,peerCrop,readOnly}){
     const renewals=new Map(),prepared=[];
     let cropIndex=0,total=0;
     for(const note of notes){
@@ -161,6 +167,7 @@
       try{
         const fields={image_version:item.version,box:item.box};
         if(pdf)reply=await root.OrreryInk.compose(pdf.ink);
+        else if(item.scope.target?.pasted)reply=await root.OrreryPastedImage.crop(item,pixelsOf(item.box,item.origWidth,item.origHeight),pastes);
         else if(item.version==='still'&&item.ink?.shot)reply=await root.OrreryInk.compose(item.ink,item.ink.shot.png);
         else if(item.frame?.mesh)reply=await root.OrreryMesh.prepare(item,signal);
         else if(item.frame)reply=await root.OrreryVideoRegion.prepare(item,signal);
@@ -183,6 +190,8 @@
       let file;
       try{file=b64ToFile(reply.data,'orrery-image-crop-'+cropIndex+'.png');}
       catch(_){return {error:'Image crop is unreadable. Draft kept.',imageFailure:!pdf&&!item.frame};}
+      if(peerCrop&&item.scope.target?.pasted&&file.size>=9*1024*1024)
+        return {error:'Image crops for another computer must be under 9 MiB. Draft kept.'};
       prepared.push({note,item,file,reply:{orig_width:reply.orig_width,orig_height:reply.orig_height,pixels:reply.pixels}});
     }
     // A batch shares verified bytes and one ink claim, never upload receipts.
@@ -230,8 +239,8 @@
   function mount({paper,body,image,source,ref,data,draftKey,filePath,isCurrent,stage,onToggle=()=>{},video=null,mesh=null}={}){
     const still=video||mesh;
     const h=helpers();
-    if(!h||!body||!image||!paper&&typeof source?.imageRegion!=='function'||typeof isCurrent!=='function'||typeof stage!=='function')return null;
-    const target=paper?{path:filePath}:still?.target||targetOf(ref);
+    if(!h||!body||!image||!paper&&!ref?.pasted&&typeof source?.imageRegion!=='function'||typeof isCurrent!=='function'||typeof stage!=='function')return null;
+    const target=paper?{path:filePath}:still?.target||(ref?.pasted?{pasted:ref.pasted}:targetOf(ref));
     const version=paper?'still':still?.version||(typeof data?.image_version==='string'&&SHA.test(data.image_version)?data.image_version:null);
     const origW=Number.isInteger(data?.orig_width)&&data.orig_width>0?data.orig_width:data?.width;
     const origH=Number.isInteger(data?.orig_height)&&data.orig_height>0?data.orig_height:data?.height;
@@ -518,7 +527,7 @@
         commentTools.take();resetSelection();flash('Note updated.');return;
       }
       const box=selected.box;saving=true;add.disabled=true;comment.readOnly=true;
-      const check=video?{ok:true}:await verifyOne(scope,version,()=>!disposed&&selected?.box===box&&comment.value===instruction);
+      const check=video||target.pasted?{ok:scope.current()}:await verifyOne(scope,version,()=>!disposed&&selected?.box===box&&comment.value===instruction);
       saving=false;comment.readOnly=false;add.disabled=!selected;
       if(disposed||selected?.box!==box)return;
       if(!check.ok){
@@ -550,7 +559,7 @@
     const full=[0,0,10000,10000];
     const ink=root.OrreryInk?.mount({
       paper,host:body.parentElement,scroller:body,signal:layout.signal,proofs,field:'imageRegionProof',mine,
-      share:()=>!paper&&!still&&!source.peerPdf?.()&&{target:{...target,version},current:scope.current},
+      share:()=>!target.pasted&&!paper&&!still&&!source.peerPdf?.()&&{target:{...target,version},current:scope.current},
       stage:note=>stage(still?{...note,...still.describe(full)}:note),
       current:item=>item.version===scope.version&&!item.stale&&(!still||item.frame.id===still.frame()?.id),composer:()=>composer,
       onMode:mesh?enabled=>{
