@@ -993,8 +993,8 @@
       };
     }
     // A text-only receipt covers neither other notes, files, nor pen strokes.
-    function imageTextPlan(){
-      const draft=reference,revision=version,selected=new Set(),lines=[];
+    function imageTextPlan(indices=null){
+      const draft=reference,revision=version,selected=new Set(),lines=[],choices=[];
       for(const [index,note] of (draft?.quotes||[]).entries()){
         const item=root.OrreryImageRegionNote?.snapshot(note.imageRegionProof);
         if(item?.owner&&item.owner!==root.imageReadOwner?.())return null;
@@ -1002,13 +1002,15 @@
            !Array.isArray(item.box)||item.box.length!==4||!item.box.every(n=>Number.isInteger(n)&&n>=0&&n<=10000))continue;
         const [x,y,r,b]=item.box;
         if(x>=r||y>=b)continue;
+        choices.push(index);
+        if(indices&&!indices.has(index))continue;
         selected.add(note);
         lines.push('Image note '+(index+1)+' ['+item.box.join(', ')+']\n'+note.comment);
       }
       if(!lines.length)return null;
       const text='Original image positions (top-left, 0–10000, left/top/right/bottom). Images and pen strokes omitted.\n\n'+lines.join('\n\n');
       const current=()=>reference===draft&&version===revision;
-      return {text,current,commit(){
+      return {text,choices,current,commit(){
         if(!current())return;
         const quotes=draft.quotes.flatMap(note=>!selected.has(note)?[note]:
           inkOf(note)||note.attachments?.length?[{...note,comment:''}]:[]);
@@ -1022,11 +1024,15 @@
       const draft=reference,notes=draft?.quotes||(draft?.kind==='document'?[draft]:[]);
       if(!notes.some(note=>Object.hasOwn(note,'imageRegionProof')||root.OrreryPdfRegionNote?.inkFor?.(note.pdfRegionProof)))return null;
       return {
-        prepareCrops:async({program,upload,stillOwnsDraft,signal,peerCrop}={})=>{
+        prepareCrops:async({program,upload,stillOwnsDraft,signal,peerCrop,readOnly=false}={})=>{
           const valid=()=>reference===draft&&typeof stillOwnsDraft==='function'&&stillOwnsDraft()===true;
           const fn=root.OrreryImageRegionNote?.prepareCropsForSend;
           if(typeof fn!=='function'||!valid()||signal?.aborted)return {error:'The original terminal changed. Draft kept.'};
-          const result=await fn(notes,{program,upload,stillOwnsDraft:valid,signal,peerCrop});
+          const result=await fn(notes,{program,upload,stillOwnsDraft:valid,signal,peerCrop,readOnly});
+          if(result?.write)return {write:async(upload,current)=>{
+            const saved=await result.write(upload,current);
+            return saved.error?saved:{...saved,quotes:saved.quotes.map(publicNote)};
+          }};
           if(!result||result.error)return {imageFailure:result?.imageFailure,error:result?.error||'Could not prepare the image crop. Draft kept.'};
           return {...result,quotes:result.quotes.map(publicNote)};
         },

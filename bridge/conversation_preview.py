@@ -1033,7 +1033,8 @@ class ReferenceStore:
                         key=(scope,event['id'],entry['key'][1:])
                         if local:
                             ref['file_pin_key']=hashlib.sha256(ascii(key).encode()).hexdigest()
-                        if kind or ref.get('kind')=='image':
+                        if (kind or ref.get('kind') in {'image','markdown','document'}
+                                or Path(ref.get('file') or ref.get('label','')).suffix.lower() in MARKDOWN_EXT):
                             # Unlike a bookmark, a staged crop cannot cross a launch.
                             origin=(key,kind,index,len(refs),row.get('created'),row.get('mail_instance_id'),
                                     row.get('mail_agent_id'),row.get('session_action_revision'))

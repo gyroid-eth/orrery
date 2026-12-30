@@ -18787,6 +18787,29 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
   let release,answered=false;
   try{
     release=await beginBackendOperation(records.length>1?'batch send':'send');
+    let batchImages;
+    if(explicit&&options.pinReader){
+      const image=deliveryReader.captureImageRegionPreflight();
+      if(image){
+        const current=()=>socket===connection&&ownsDraft()&&recipientsUnchanged()&&!activeRemoteTab()&&
+          localDocumentNotesOrigin()&&imageOwner===window.imageReadOwner()&&!globalThis.promptCovered?.()&&
+          records.every(r=>sameRecipient(r,r.target)&&!modelSwitch.holds(r.name)&&!modelSwitch.switching(r.name)&&
+            !readerApproval?.waiting?.().has(r.name)&&(!r.target||!readerApproval?.question(r.target)&&
+              readerApproval?.asked?.()?.paneId!==r.target.paneId));
+        batchImages=await image.prepareCrops({readOnly:true,stillOwnsDraft:current});
+        if(batchImages.error){
+          const plan=await offerImageText(deliveryReader,batchImages,records.map(r=>r.name).join(', '),current);
+          if(plan&&current()){
+            options.onText(plan);
+            batchImages={textOnly:plan};
+          }
+        }
+        if(!current()||batchImages.error){
+          showToast(batchImages.error||'Recipient or draft changed. Draft kept.',true);
+          return records.map(record=>({...record,status:'refused'}));
+        }
+      }
+    }
     for(const record of records){
       let status='refused',reason=null,detail=null,receipt=null,problem='',originalPath=false,queueAction=null;
       let fallback=null,queueHint=false;
@@ -18841,7 +18864,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
             if(!pinsReady())throw Error('Recipient changed or a question needs an answer. Draft kept.');
           });
           try{
-            desktopPlan={mode:'inline',...await pinMessage(deliveryReader,documentQuote,draft,entries,pinsReady,upload,cropPreviews,null,options.onText)};
+            desktopPlan={mode:'inline',...await pinMessage(deliveryReader,documentQuote,draft,entries,pinsReady,upload,cropPreviews,null,options.onText,batchImages)};
           }catch(error){problem=error.message;continue;}
         }
         const regionValid=()=>deliveryReader===readerReply&&valid()&&largeNoteTargetReady();
@@ -20623,8 +20646,9 @@ window.imageReadOwner=function(){
 };
 async function offerImageText(reader,failure,recipient,current){
   if(!failure?.imageFailure||!current()||window.OrreryDemoBootstrap)return null;
-  const plan=reader.imageTextPlan();
-  if(!plan||new TextEncoder().encode(plan.text).length>4096)return null;
+  let plan=reader.imageTextPlan();
+  if(!plan)return null;
+  const encoder=new TextEncoder(),limit=4096;
   const owner=window.imageReadOwner();
   if(!owner)return null;
   const dialog=document.createElement('dialog');
@@ -20635,7 +20659,8 @@ async function offerImageText(reader,failure,recipient,current){
   };
   line('strong',failure.error);
   line('p','Only these comments and original positions will be sent. Images, pen strokes, files and other drafts stay here.');
-  const label=line('p',''),preview=line('pre','');
+  const label=line('p',''),choices=line('div',''),size=line('p',''),preview=line('pre','');
+  size.setAttribute('role','status');
   preview.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:36vh;overflow:auto';
   const send=line('button','Send comments and positions without images'),cancel=line('button','Cancel');
   dialog.setAttribute('aria-label','Send without images');
@@ -20643,11 +20668,30 @@ async function offerImageText(reader,failure,recipient,current){
   for(const button of [send,cancel]){button.type='button';button.className='cockpit-control conversation-action';}
   const masked=Boolean(window.OrreryDemo?.on);
   label.textContent=masked?'Recipient hidden in Demo':'To '+recipient;
-  preview.textContent=masked?'Comments hidden in Demo':plan.text;
+  function refresh(){
+    const bytes=plan?encoder.encode(plan.text).length:0;
+    send.disabled=!plan||bytes>limit;
+    size.textContent=bytes+' / 4096 bytes'+(bytes>limit?' · Deselect comments to fit.':!plan?' · Select a comment.':'');
+    preview.textContent=masked?'Comments hidden in Demo':plan?.text||'';
+  }
+  if(encoder.encode(plan.text).length>limit){
+    const selected=new Set(plan.choices);
+    for(const index of selected){
+      const row=document.createElement('label'),box=document.createElement('input');
+      box.type='checkbox';box.checked=true;
+      row.append(box,' Image note '+(index+1));choices.append(row);
+      box.onchange=()=>{
+        if(box.checked)selected.add(index);else selected.delete(index);
+        plan=reader.imageTextPlan(selected);
+        refresh();
+      };
+    }
+  }
+  refresh();
   const confirmed=await new Promise(resolve=>{
     dialog.oncancel=()=>resolve(false);
     cancel.onclick=()=>resolve(false);
-    send.onclick=()=>resolve(true);
+    send.onclick=()=>{if(!send.disabled&&plan)resolve(true);};
     document.body.append(dialog);dialog.showModal();cancel.focus();
   }).finally(()=>dialog.remove());
   return confirmed&&current()&&plan.current()&&owner===window.imageReadOwner()?plan:null;
@@ -20684,16 +20728,18 @@ async function peerPdfData(tab,fields,signal){
   }
   return {ok:true,kind:'pdf-source',pdf_version:version,location:ref,data:await readRemoteEntryBase64(blob)};
 }
-async function pinMessage(reader,quote,summary,entries,current,upload,cropPreviews,tab=null,onText=null){
+async function pinMessage(reader,quote,summary,entries,current,upload,cropPreviews,tab=null,onText=null,batchImages=null){
   const {formatPins}=OrreryDocumentQuote;
   const marker=(kind,path)=>"["+kind+": '"+path.replaceAll("'","'\\''")+"']";
   const check=()=>{if(!current())throw Error('Recipient changed or a question needs an answer. Draft kept.');};
-  const pdf=reader.capturePdfRegionPreflight(),image=reader.captureImageRegionPreflight();
   check();
+  if(batchImages?.textOnly)return {inline:batchImages.textOnly.text,textOnly:batchImages.textOnly};
+  const pdf=reader.capturePdfRegionPreflight(),image=reader.captureImageRegionPreflight();
   const peerCrop=tab?Object.assign((body,signal)=>peerRegion(tab,body,signal),{
     agentKey:tab.key,source:window.peerImageHistory?.(tab,current)}):null;
-  const crops=image&&await image.prepareCrops({upload:list=>{check();cropPreviews.push(...list);return upload(list);},
-    stillOwnsDraft:current,peerCrop});
+  const save=list=>{check();cropPreviews.push(...list);return upload(list);};
+  const crops=batchImages?await batchImages.write(save,current):
+    image&&await image.prepareCrops({upload:save,stillOwnsDraft:current,peerCrop});
   if(crops?.error){
     const plan=onText&&await offerImageText(reader,crops,tab?tab.name+' · '+tab.machine:quote.agent,current);
     if(!plan)throw Error(crops.error);
@@ -20799,7 +20845,7 @@ async function sendPins(reader,draft,entries,valid,onPinLate,onText){
   const refuse=message=>{showToast(message,true);return 'refused';};
   if(promptBusy||!valid()||activeSession()!==name||!canAddDocumentNotes(name))return refuse('Wait for the original conversation.');
   if(reader.lostQuotes.length)return refuse('The file changed. Select the place again for quote '+reader.lostQuotes.join(', ')+'. Draft kept.');
-  const parties=promptRecipients.selectedParties();
+  const parties=promptRecipients.selectedParties().slice();
   if(parties.length){
     if(activeRemoteTab()||promptRecipients.hasRemote())return refuse('This selection requires a cross-computer attachment transfer. Draft kept.');
     const records=parties.map(({name})=>({...promptRecipientPins.get(name),name,
@@ -20808,7 +20854,7 @@ async function sendPins(reader,draft,entries,valid,onPinLate,onText){
       modelSwitch.holds(record.name)||modelSwitch.switching(record.name));
     if(unavailable.length)return refuse('Check recipients: '+unavailable.map(r=>r.name).join(', ')+'. Draft kept.');
     const results=await sendPreparedPrompt(records,draft,text=>text,valid,entries,true,documentQuote,null,
-      {manageDraft:false,pinReader:reader});
+      {manageDraft:false,pinReader:reader,onText});
     return finishPinBatch(parties,results||[]);
   }
   if(activeRemoteTab())return sendPeerPins(activeRemoteTab(),reader,documentQuote,draft,entries,valid,onText);

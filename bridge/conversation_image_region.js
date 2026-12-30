@@ -127,8 +127,8 @@
   }
   /* Single-pass SHA-256 verify + crop + upload for all staged image region notes.
      Returns {quotes, attachments} on success or {error} on failure. */
-  async function prepareCropsForSend(notes,{program,upload,stillOwnsDraft,signal,peerCrop}={}){
-    if(!Array.isArray(notes)||typeof upload!=='function'||typeof stillOwnsDraft!=='function'||!stillOwnsDraft()||signal?.aborted)
+  async function prepareCropsForSend(notes,{program,upload,stillOwnsDraft,signal,peerCrop,readOnly=false}={}){
+    if(!Array.isArray(notes)||(!readOnly&&typeof upload!=='function')||typeof stillOwnsDraft!=='function'||!stillOwnsDraft()||signal?.aborted)
       return {error:'The original terminal changed. Draft kept.'};
     if(root.OrreryDemoBootstrap)return {error:'Image sending is unavailable in this demo.'};
     const items=[];
@@ -147,7 +147,6 @@
       items.push({note,item});
     }
     if(!items.length)return {quotes:notes,attachments:[]};
-    const isClaude=program==='claude',updated=[],attachments=[];
     const renewals=new Map(),prepared=[];
     let cropIndex=0,total=0;
     for(const note of notes){
@@ -186,6 +185,15 @@
       catch(_){return {error:'Image crop is unreadable. Draft kept.',imageFailure:!pdf&&!item.frame};}
       prepared.push({note,item,file,reply:{orig_width:reply.orig_width,orig_height:reply.orig_height,pixels:reply.pixels}});
     }
+    // A batch shares verified bytes and one ink claim, never upload receipts.
+    let claim;
+    const write=(save,current)=>writeCrops(prepared,program,save,
+      ()=>stillOwnsDraft()&&current(),signal,peerCrop,
+      ()=>claim??=Promise.resolve().then(()=>root.OrreryInk?.claim?.(items.map(({item})=>item.ink))));
+    return readOnly?{write}:write(upload,stillOwnsDraft);
+  }
+  async function writeCrops(prepared,program,upload,stillOwnsDraft,signal,peerCrop,claim){
+    const isClaude=program==='claude',updated=[],attachments=[];
     for(const {note,item,file,reply} of prepared){
       if(!file){updated.push(note);continue;}
       if(!stillOwnsDraft()||signal?.aborted)return {error:'The original terminal changed. Draft kept.'};
@@ -207,7 +215,7 @@
     }
     try{
       if(!stillOwnsDraft()||signal?.aborted)return {error:'The original terminal changed. Draft kept.'};
-      const inkTicket=await root.OrreryInk?.claim?.(items.map(({item})=>item.ink));
+      const inkTicket=await claim();
       if(!stillOwnsDraft()||signal?.aborted)return {error:'The original terminal changed. Draft kept.'};
       return {quotes:updated,attachments,inkTicket};
     }

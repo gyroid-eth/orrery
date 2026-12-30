@@ -160,6 +160,9 @@ def test_only_the_local_page_can_remember_the_same_file(tmp_path, monkeypatch):
             other = await fetch({'Sec-Fetch-Site': 'cross-site'})
             assert 'file_pin_scope' not in other
             assert all('file_pin_key' not in item for item in other['events'][0]['references'])
+            parents = other['events'][0]['references']
+            assert all(re.fullmatch('[0-9a-f]{64}', item['image_origin']) for item in parents)
+            assert parents[0]['image_origin'] != parents[1]['image_origin']
             initial = await fetch(page)
             event, = initial['events']
             first, second = event['references']

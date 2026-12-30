@@ -183,6 +183,51 @@ def test_image_text_review_rechecks_draft_and_conversation(cockpit):
     assert js("!delivered.length&&pinDeck.reader.notes[0].comment==='Check contrast'")
 
 
+@pytest.mark.parametrize('mode', ['images', 'single', 'partial', 'oversize'])
+def test_explicit_image_batch_reads_once_and_reviews_once(cockpit, mode):
+    js, wait = staged_image(cockpit)
+    js("window.batchMode=" + json.dumps(mode))
+    js("""(()=>{
+      currentAgents.push({...currentAgents[0],name:'SecondFixture',mail_agent_id:34});
+      createPane('SecondFixture',{paneId:'%902',windowId:'@902',width:80,height:20});
+      setActive('%901');
+      const reader=pinDeck.reader,note=reader.notes[0];
+      if(batchMode==='oversize'){
+        reader.restore([{...note,comment:'甲'.repeat(800)},
+                        {...note,comment:'乙'.repeat(800),imageRegionProof:OrreryImageRegionNote.restore(originalNote)}]);
+      }
+      if(batchMode!=='images')window.failure='reference_expired';
+      promptRecipients.set(batchMode==='single'?['SecondFixture']:['ReviewFixture','SecondFixture']);
+      requestComposerInput=async(target,request)=>{
+        delivered.push([target.session,request.data]);
+        return {status:batchMode==='partial'&&delivered.length===2?'refused':'accepted'};
+      };
+      void sendPrompt({fromSendButton:true});
+    })()""")
+    if mode != 'images':
+        wait("!!document.querySelector('.image-text-review')")
+        assert js("!delivered.length&&!__img.uploads.length")
+        assert js("document.querySelector('.image-text-review').textContent.includes('SecondFixture')")
+        if mode == 'oversize':
+            assert js("document.querySelector('.image-text-review button').disabled")
+            assert js("document.querySelector('.image-text-review').textContent.includes('4096 bytes')")
+            js.press('.image-text-review input')
+            assert js("!document.querySelector('.image-text-review button').disabled")
+        js.press('.image-text-review button')
+    wait("!promptBusy&&!pinDeck.pending")
+    assert js("delivered.map(row=>row[0])") == (['SecondFixture'] if mode == 'single' else ['ReviewFixture', 'SecondFixture'])
+    assert js("lookups===1&&reads.length===2")
+    assert js("__img.uploads.length") == (2 if mode == 'images' else 0)
+    if mode == 'partial':
+        assert js("promptRecipients.names") == ['SecondFixture']
+        assert js("pinDeck.reader.notes[0].comment==='Check contrast'")
+    elif mode == 'oversize':
+        assert js("delivered.every(([,text])=>text.includes('乙'.repeat(800))&&!text.includes('甲')&&new TextEncoder().encode(text).length<=4096)")
+        assert js("pinDeck.reader.notes.length===1&&pinDeck.reader.notes[0].comment==='甲'.repeat(800)")
+    else:
+        assert js("!pinDeck.reader.hasReference")
+
+
 def test_text_only_demo_keeps_ink_files_and_other_notes(cockpit):
     js, wait = staged_image(cockpit)
     js("""(()=>{
