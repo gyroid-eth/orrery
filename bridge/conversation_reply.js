@@ -308,7 +308,16 @@
       if(!await persist(attempt)){if(current()){sending=pending=false;paint();}return;}
       const version=reader.version;
       const valid=()=>current()&&reader.version===version&&pending&&record.revision===sentRevision;
+      let textOnly;
       const finish=status=>{
+        if(textOnly&&(status==='accepted'||status==='sent')){
+          if(valid()){
+            sending=pending=false;
+            textOnly.commit();
+            paint();
+          }
+          return;
+        }
         if(!valid()){
           // The roster can lose and regain this owner during preview. Undo only
           // this attempt, in order with any restore already reading the draft.
@@ -350,7 +359,7 @@
         onError('Not sent. Return to the original conversation and try again. Draft kept.');
         return;
       }
-      try{finish(await deliver(reader,draft,entries,valid,finish));}
+      try{finish(await deliver(reader,draft,entries,valid,finish,plan=>{textOnly=plan;}));}
       catch(error){onError(error.message);finish('unknown');}
     }
     return {refresh,place,reader,submit,windowOwner,get restoring(){return restoring;},
@@ -983,6 +992,32 @@
         catch(_){return false;}
       };
     }
+    // A text-only receipt covers neither other notes, files, nor pen strokes.
+    function imageTextPlan(){
+      const draft=reference,revision=version,selected=new Set(),lines=[];
+      for(const [index,note] of (draft?.quotes||[]).entries()){
+        const item=root.OrreryImageRegionNote?.snapshot(note.imageRegionProof);
+        if(item?.owner&&item.owner!==root.imageReadOwner?.())return null;
+        if(!item||item.frame||item.range||item.ink?.shot||!note.comment?.trim()||
+           !Array.isArray(item.box)||item.box.length!==4||!item.box.every(n=>Number.isInteger(n)&&n>=0&&n<=10000))continue;
+        const [x,y,r,b]=item.box;
+        if(x>=r||y>=b)continue;
+        selected.add(note);
+        lines.push('Image note '+(index+1)+' ['+item.box.join(', ')+']\n'+note.comment);
+      }
+      if(!lines.length)return null;
+      const text='Original image positions (top-left, 0–10000, left/top/right/bottom). Images and pen strokes omitted.\n\n'+lines.join('\n\n');
+      const current=()=>reference===draft&&version===revision;
+      return {text,current,commit(){
+        if(!current())return;
+        const quotes=draft.quotes.flatMap(note=>!selected.has(note)?[note]:
+          inkOf(note)||note.attachments?.length?[{...note,comment:''}]:[]);
+        if(!quotes.length)return clear();
+        reference={...draft,quotes};version++;
+        bundleBytes=quotes.reduce((sum,n)=>sum+noteBytes(n),0);
+        repaint();updateNoteDelivery();size();showMarks();onChange();
+      }};
+    }
     function captureImageRegionPreflight(){
       const draft=reference,notes=draft?.quotes||(draft?.kind==='document'?[draft]:[]);
       if(!notes.some(note=>Object.hasOwn(note,'imageRegionProof')||root.OrreryPdfRegionNote?.inkFor?.(note.pdfRegionProof)))return null;
@@ -992,7 +1027,7 @@
           const fn=root.OrreryImageRegionNote?.prepareCropsForSend;
           if(typeof fn!=='function'||!valid()||signal?.aborted)return {error:'The original terminal changed. Draft kept.'};
           const result=await fn(notes,{program,upload,stillOwnsDraft:valid,signal,peerCrop});
-          if(!result||result.error)return {error:result?.error||'Could not prepare the image crop. Draft kept.'};
+          if(!result||result.error)return {imageFailure:result?.imageFailure,error:result?.error||'Could not prepare the image crop. Draft kept.'};
           return {...result,quotes:result.quotes.map(publicNote)};
         },
         markSent:()=>root.OrreryImageRegionNote?.markSent?.(notes),
@@ -1006,7 +1041,7 @@
         target=getTarget(agent);reference={kind:'document',agent,quotes};
         bundleBytes=quotes.reduce((sum,n)=>sum+noteBytes(n),0);version++;card.hidden=false;
         repaint();size();showMarks();
-      },pinBusy,add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,get version(){return version;},
+      },pinBusy,add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,imageTextPlan,get version(){return version;},
       get document(){return publicDocument();},
       get hasReference(){return Boolean(reference);},
       get hasStaleImageNotes(){return Boolean(reference?.quotes?.some(note=>note.imageRegionProof&&root.OrreryImageRegionNote?.isStale?.(note.imageRegionProof)));},

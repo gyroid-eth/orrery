@@ -55,9 +55,23 @@ def test_image_remains_the_same_record_on_a_fresh_read(tmp_path, form):
     _, bound, _ = native_delivery(tmp_path, [str(image)], form)
     scope, events = read(bound, ReferenceStore())
     restarted = dict(bound, history_receipt_ts='2026-12-25T00:00:00Z')
-    new_scope, fresh = read(restarted, ReferenceStore())
+    new_store = ReferenceStore()
+    new_scope, fresh = read(restarted, new_store)
+    with pytest.raises(PreviewUnavailable, match='reference_expired'):
+        new_store.read_image_bytes(events[-1]['references'][0]['id'], restarted)
+    assert new_store.read_image_bytes(fresh[-1]['references'][0]['id'], restarted) == image.read_bytes()
     assert scope == new_scope
     assert key(events[-1]['references'][0]) == key(fresh[-1]['references'][0])
+    original = events[-1]['references'][0]['image_origin']
+    assert re.fullmatch('[a-f0-9]{64}', original)
+    assert original == fresh[-1]['references'][0]['image_origin']
+    public, relayed = read(bound, ReferenceStore(), local=False)
+    remote = relayed[-1]['references'][0]
+    assert public is None and 'file_pin_key' not in remote
+    assert remote['image_origin'] == original
+    for change in (dict(created=999), dict(mail_instance_id='different')):
+        _, replaced = read(dict(bound, **change), ReferenceStore())
+        assert original != replaced[-1]['references'][0]['image_origin']
 
 
 def test_claude_success_on_an_older_page_is_required(tmp_path):

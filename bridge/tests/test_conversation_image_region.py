@@ -157,6 +157,9 @@ def test_stale_version_rejected():
     raw2 = _png_bytes(Image.new('RGB', (100, 100), 'black'))
     sha1 = hashlib.sha256(raw1).hexdigest()
     assert crop_image_region(raw1, expected_version=sha1) == {}
+    # Even a one-byte change outside the pixels invalidates the original coordinates.
+    with pytest.raises(PreviewUnavailable, match='preview_changed'):
+        crop_image_region(raw1 + b'x', expected_version=sha1, box=[0, 0, 5000, 5000])
     with pytest.raises(PreviewUnavailable, match='preview_changed'):
         crop_image_region(raw2, expected_version=sha1)
     with pytest.raises(PreviewUnavailable, match='preview_changed'):
@@ -210,6 +213,11 @@ def test_http_image_region_ref_path_media_and_stale(tmp_path, monkeypatch):
                         assert resp.status == 200 and data['ok'] is True, data
                         if 'box' in body:
                             assert data['pixels'] == [50, 20, 150, 80]
+
+                async with client.post(url + '/telemetry/conversation/image-region',
+                                       json={'ref': 'x' * 32, 'image_version': sha}, headers=own) as resp:
+                    assert resp.status == 400
+                    assert (await resp.json())['code'] == 'reference_expired'
 
                 # 2. Missing same-origin rejected
                 async with client.post(url + '/telemetry/conversation/image-region',

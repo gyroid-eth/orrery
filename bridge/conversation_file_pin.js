@@ -5,6 +5,31 @@
   const position=value=>typeof value==='string'&&/^\d{1,20}(?::\d{1,20}:\d{1,20})?$/.test(value);
   const prefix=page=>/^([0-9a-f]{24}):/.exec(page?.after)?.[1];
   const items=event=>[...(event.references||[]),...(event.markdown_images||[]),event.step?.image].filter(Boolean);
+  const origins=new WeakMap();
+  function located(event){
+    return [event.references||[],event.markdown_images||[],[event.step?.image]].flatMap((list,kind)=>
+      list.map((item,index)=>({item,kind,index,count:list.length})).filter(slot=>slot.item));
+  }
+  async function lookupRecorded(source,name,pin,signal,valid=()=>true){
+    const {file,scope,snapshot,row,peer}=pin;
+    if(!name||!valid()||(!peer&&(!digest(scope)||!digest(pin.key)||!position(row)||!file)))return;
+    let before;
+    for(let pageNo=0;pageNo<(peer?8:1)&&valid();pageNo++){
+      const page=await source.read(name,{signal,...(peer?{before}:snapshot?{}:{after:file+':'+row,limit:1})});
+      if(!valid()||signal?.aborted||!peer&&(page.file_pin_scope!==scope||prefix(page)!==file))return;
+      const rows=page.events.filter(event=>event.id===row);
+      if(rows.length){
+        if(rows.length!==1)return;
+        const event=rows[0],matches=located(event).filter(({item,kind,index,count})=>
+          (peer||item.file_pin_key===pin.key)&&(!pin.origin||item.image_origin===pin.origin&&
+            kind===pin.kind&&index===pin.index&&count===pin.count));
+        if(matches.length===1)return {event,item:matches[0].item};
+        return;
+      }
+      if(!peer||!page.has_older||!page.before||before===page.before)return;
+      before=page.before;
+    }
+  }
   function mount({scroll,source,current,events,open,listen}){
     let scope,file,snapshot,saved=[],action,request;
     const bar=document.createElement('div'),list=document.createElement('div'),reason=document.createElement('span');
@@ -120,10 +145,7 @@
     // Both a pin and an expired chip must still match the original recording,
     // row and exact item. A cursor lookup also reaches older loaded messages.
     async function lookup(pin,name,signal){
-      const page=await source.read(name,{signal,...(snapshot?{}:{after:file+':'+pin.row,limit:1})});
-      const event=page.events.find(row=>row.id===pin.row);
-      const item=event&&items(event).find(value=>value.file_pin_key===pin.key);
-      if(page.file_pin_scope===scope&&prefix(page)===file&&item)return {event,item};
+      return lookupRecorded(source,name,{...pin,scope,file,snapshot},signal);
     }
     async function reopen(pin,show){
       const name=current();
@@ -147,6 +169,14 @@
       }
     }
     function pinAction(ref,event){
+      const peer=source.peerPdf?.()===true;
+      const row=ref.origin||event||[...events()].find(e=>items(e).some(i=>i.id===ref.id));
+      const slots=row?located(row).filter(({item})=>ref.id?item.id===ref.id:ref.path&&item.target===ref.path):[];
+      if(slots.length===1){
+        const {item,kind,index,count}=slots[0];
+        if(digest(item.image_origin))origins.set(ref,{peer,row:row.id,kind,index,count,origin:item.image_origin,
+          ...(peer?{}:{file,scope,snapshot,key:item.file_pin_key,name:current()}),id:item.id||item.ref});
+      }
       const local=preview(ref,event),agent=current();
       if(!root.fileTabs||!agent)return local;
       if(ref.mailPath||ref.localSticker)return root.fileTabs.mailPin(ref);
@@ -163,5 +193,5 @@
     }
     return {bind,adopt,preview:pinAction,cancel(){action=null;cancel();}};
   }
-  root.OrreryConversationFilePin=Object.freeze({mount});
+  root.OrreryConversationFilePin=Object.freeze({mount,lookupRecorded,origin:ref=>origins.get(ref)});
 })(window);

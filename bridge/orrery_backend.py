@@ -4713,7 +4713,9 @@ async def preview_image_region(request: web.Request) -> web.Response:
                                          max_pixels=store.max_pixels, mobile=is_mobile)
         return web.json_response(dict(result, ok=True), headers=headers)
     except (PreviewUnavailable, HistoryUnavailable) as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400, headers=headers)
+        code = str(exc)
+        return web.json_response({'ok': False, 'error': code, **({'code': code} if code == 'reference_expired' else {})},
+                                 status=400, headers=headers)
     except (ClientError, asyncio.TimeoutError):
         return web.json_response({'ok': False, 'error': 'dashboard_unavailable'}, status=502, headers=headers)
     except (OSError, ValueError, TypeError, RuntimeError, sqlite3.Error):
