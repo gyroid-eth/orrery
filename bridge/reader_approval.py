@@ -9,7 +9,7 @@ import secrets
 import time
 from pathlib import Path
 
-from pane_submission import HERMES_TOOL_PROGRESS, SHELLS
+from pane_submission import HERMES_TOOL_PROGRESS, SHELLS, _row_width
 from question_screen import (AGY_APPROVAL_CONTROLS, AGY_APPROVAL_PROMPT, AGY_MENU_STATUS, RULE, SGR,
                              agy_approval_candidate, agy_status,
                              claude_written_answer, command_matches,
@@ -446,7 +446,7 @@ def parse_agy_command_approval(text, harness, command):
     if heading != 'Command' or not RULE.fullmatch(rule) or request != 'Requesting permission for:':
         return None
     if (not re.fullmatch(r'   \S.*', line) or not line.isprintable() or '\ufffd' in line
-            or '…' in line or '...' in line or 'ctrl+g' in line.lower() or len(line) >= len(rule)):
+            or '…' in line or '...' in line or 'ctrl+g' in line.lower() or _row_width(line) >= len(rule)):
         return None
     body = line[3:]
     # Labels may wrap at spaces. Never infer missing command text from them.

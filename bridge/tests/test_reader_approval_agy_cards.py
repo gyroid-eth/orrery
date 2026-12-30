@@ -64,6 +64,16 @@ def test_unverified_shell_menu_has_no_answers(screen):
     assert parse_screen(screen, 'agy', 'agy') is None
 
 
+@pytest.mark.parametrize('argument,fits', [('界' * 35 + 'x', True), ('界' * 36, False), ('Ａ' * 36 + 'x', False)],
+                         ids=['79-cells', '80-cells', '81-cells'])
+def test_shell_requires_space_before_the_right_edge(argument, fits):
+    card = parse_screen(SHELL.replace('agy-capture-probe', argument), 'agy', 'agy')
+    if fits:
+        assert card['body'] == 'echo ' + argument
+    else:
+        assert card is None
+
+
 def test_shell_requires_foreground_and_supports_wrapped_labels():
     assert parse_screen(SHELL, 'bash', 'agy') is None
     screen = SHELL.replace('esc to cancel                         ', '').replace(
