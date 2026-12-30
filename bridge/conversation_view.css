@@ -950,7 +950,9 @@ summary.markdown-callout-title::marker{color:var(--callout-color)}
 .pin-file{display:flow-root;margin:4px 0 12px}
 .pin-name{font:12px/1.6 var(--mono);overflow-wrap:anywhere;color:var(--ink-dim);margin-bottom:6px}
 .pin-line{display:grid;grid-template-columns:20px minmax(0,1fr) 30px;align-items:center;gap:6px;min-height:34px}
-.pin-line .prompt-attachments{grid-column:2/-1}
+.pin-line .has-comment-tools{min-width:0}
+.pin-card:has([data-comment-voice],[data-picking]) .pin-line .has-comment-tools:not([data-comment-voice],[data-picking]) .conversation-comment-actions,
+.pin-line .has-comment-tools:not(:focus-within,[data-comment-voice],[data-picking]) .conversation-comment-actions{display:none}
 .pin-line .pin-remove{opacity:0}
 .pin-line:is(:hover,:focus-within) .pin-remove{opacity:1}
 .pin-card textarea{box-sizing:border-box;width:100%;font:15px/28px var(--rail-sans);color:var(--ink);background:transparent;border:0;border-radius:10px;resize:none;padding:2px 8px;outline:none;min-width:0;max-height:140px;field-sizing:content}
