@@ -84,8 +84,17 @@ def test_pin_list_comment_tools(cockpit):
     add_quote(js,wait)
     js("""window.OrreryVoiceInput={
       startComment(s){window.currentSink=s;s.onState('listening');return true},
-      releaseComment(s){if(currentSink===s)window.currentSink=null}
+      releaseComment(s,finish){if(currentSink===s){if(finish)window.finishing=true;else window.currentSink=null}}
     };
+    window.completeVoice=text=>{
+      const s=currentSink;window.currentSink=null;window.finishing=false;
+      s.insert(text);s.onRelease(false)
+    };
+    const imageNotes=OrreryImageRegionNote;
+    window.OrreryImageRegionNote={...imageNotes,syncNotes(notes,actions){
+      window.redrawPins=actions.repaint;
+      return imageNotes.syncNotes(notes,actions);
+    }};
     const original=pinDeck.reader.notes[0];
     pinDeck.reader.restore([
       {...original,path:'pen.png',imageRegionProof:OrreryImageRegionNote.restore({ink:{items:[{point:true,note:'Mark'}]}})},
@@ -100,6 +109,8 @@ def test_pin_list_comment_tools(cockpit):
     };""")
     assert js("pinAt(0).querySelector('textarea').placeholder.includes('#1 Mark')")
     for i in range(3):
+        if i:
+            js("completeVoice('')")
         js(f'dictate({i})')
         assert js("""Array.from(document.querySelectorAll('.pin-line')).map(row=>
           !!row.querySelector('.conversation-comment-actions').offsetHeight)""")==[j==i for j in range(3)]
@@ -111,13 +122,30 @@ def test_pin_list_comment_tools(cockpit):
           picker.files=dt.files;picker.dispatchEvent(new Event('change'))}}""")
     assert js("pinDeck.reader.notes.map(n=>[n.comment,n.attachments[0].name])")==[
         [f'spoken {i}',f'note{i}.txt'] for i in range(3)]
-    js("window.oldSink=currentSink;pinAt(0).querySelector('.pin-remove').click();oldSink.insert('late')")
-    assert js("currentSink===null && pinDeck.reader.notes[1].comment==='spoken 2'")
+    js("pinAt(0).querySelector('textarea').focus();pinAt(0).querySelector('.pin-remove').click()")
+    assert js("window.finishing && currentSink.canAccept() && pinDeck.reader.notes.length===3")
+    js("window.oldRow=pinAt(2);redrawPins()")
+    assert js("oldRow.isConnected && currentSink.canAccept()")
+    js("completeVoice('late')")
+    wait("!oldRow.isConnected")
+    js("pinAt(0).querySelector('.pin-remove').click()")
+    assert js("pinDeck.reader.notes[1].comment==='spoken 2 late'")
     assert js("pinAt(1).querySelector('.prompt-attachments').textContent.includes('note2.txt')")
-    js("dictate(1);window.lastSink=currentSink;void pinDeck.submit(()=>new Promise(()=>{}),()=>{})")
-    wait("currentSink===null && pinAt(1).closest('[inert]')!==null")
-    js("lastSink.insert('late')")
-    assert js("pinDeck.reader.notes[1].comment==='spoken 2'")
+    js("""window.sendNotes=()=>pinDeck.submit(reader=>{
+      window.sentNote=reader.notes[1].comment;return 'refused'
+    },()=>{});
+    dictate(1);void sendNotes();""")
+    assert js("finishing && currentSink.canAccept() && !pinAt(1).closest('[inert]')")
+    js("document.querySelector('.pin-head [aria-label=Collapse]').click()")
+    assert js("!document.querySelector('.pin-card').classList.contains('folded')")
+    js("""completeVoice('final');pinAt(1).querySelector('textarea').focus();
+      const fileChoice=pinAt(1).querySelector('input[type=file]');
+      fileChoice.click=()=>fileChoice.dispatchEvent(new Event('click'));
+      pinAt(1).querySelector('.conversation-comment-clip').click();
+      pinAt(0).querySelector('.pin-remove').click();void sendNotes()""")
+    assert js("pinDeck.reader.notes.length===2 && !window.sentNote && !pinAt(1).closest('[inert]')")
+    js("fileChoice.dispatchEvent(new Event('cancel'));void sendNotes()")
+    wait("window.sentNote==='spoken 2 late final'")
 
 
 def test_multiple_document_notes_send_one_guarded_reply(cockpit):

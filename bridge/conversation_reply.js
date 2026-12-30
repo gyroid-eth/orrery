@@ -125,9 +125,8 @@
     let key,record={revision:null},pending=false,collapsed=false,restoring=false,queue=Promise.resolve(),generation=0;
     let sending=false,windowAtOpen,restoreFailed=false;
     function toggle(){
-      if(pending)return;
+      if(pending||reader.pinBusy())return;
       collapsed=!collapsed;
-      if(collapsed)reader.stopPinVoice();
       save();
     }
     const button=(name,text,action)=>{
@@ -162,7 +161,7 @@
       let scroll=owner===session()&&(
         document.querySelector('.file-sheet .file-notes')||
         [...document.querySelectorAll('.conversation-scroll')].find(el=>el.dataset.pinOwner===owner));
-      if(!scroll){reader.stopPinVoice();card.remove();return;}
+      if(!scroll){card.remove();return;}
       // A document can cover the thread without closing its Reader.
       if(scroll.matches('.conversation-scroll')&&!scroll.checkVisibility({visibilityProperty:true})){
         const panel=scroll.closest('.conversation-panel:not([hidden])');
@@ -298,13 +297,12 @@
       });
     }
     async function submit(deliver,clearComments){
-      if(pending||restoring||!key||key!==identity())return;
+      if(pending||restoring||!key||key!==identity()||reader.pinBusy())return;
       const id=key,turn=generation;
       const current=()=>turn===generation&&identity()===id;
       const draft=input.value,entries=attachments.entries,revision=draftRevision();
       const sameText=()=>input.value===draft&&revision===draftRevision();
       sending=pending=true;
-      reader.stopPinVoice();
       const attempt=snapshot(),sentRevision=attempt.revision,legacy=record.legacy;
       if(!await persist(attempt)){if(current()){sending=pending=false;paint();}return;}
       const version=reader.version;
@@ -457,16 +455,31 @@
     }
     // A pinned note is saved at each letter. Only its own row changes: drawing every row again
     // would also draw the small picture of every marked page again.
-    let pinRows=[],pinController,activeTools;
-    function stopPinVoice(){
-      activeTools?.releaseVoice();
-      activeTools=null;
+    let pinRows=[],pinController,activeTools,deferredPaint=false;
+    function pinBusy(){
+      if(activeTools?.finishVoice()||card.querySelector('[data-picking]')){
+        onError('Wait for dictation or file selection to finish, then try again.');
+        return true;
+      }
+      return false;
+    }
+    function flushPaint(){
+      if(deferredPaint&&!activeTools&&!card.querySelector('[data-picking]')){
+        repaint();size();
+      }
     }
     function pinEditor(row,index,comment,note){
       const box=document.createElement('div'),signal=pinController.signal;
       const mayEdit=()=>!signal.aborted&&!pins.locked()&&row.isConnected&&pinRows[index]===row;
-      const tools=root.OrreryCommentTools.attach({box,textarea:comment,signal,mayEdit,onError,
+      let tools;
+      tools=root.OrreryCommentTools.attach({box,textarea:comment,signal,mayEdit,onError,
         onChange(){
+          if(signal.aborted||!tools)return;
+          if(box.hasAttribute('data-comment-voice'))activeTools=tools;
+          else if(activeTools===tools){
+            activeTools=null;
+            queueMicrotask(flushPaint);
+          }
           if(!mayEdit())return;
           const old=reference.quotes[index].attachments||[],next=tools.entries();
           if(old.length===next.length&&old.every((file,i)=>file===next[i]))return;
@@ -479,15 +492,17 @@
         }});
       tools.load(note.attachments||[]);
       box.addEventListener('focusin',()=>{
-        if(activeTools!==tools)stopPinVoice();
-        activeTools=tools;
+        if(activeTools!==tools)activeTools?.finishVoice();
         tools.syncAvailability();
       });
       // Safari can blur the textarea without focusing the pressed button.
       box.onpointerdown=e=>e.target.closest('button')?.focus({preventScroll:true});
       const picker=box.querySelector('input[type=file]');
       picker.onclick=()=>box.toggleAttribute('data-picking',true);
-      for(const event of ['cancel','change'])picker.addEventListener(event,()=>box.removeAttribute('data-picking'));
+      for(const event of ['cancel','change'])picker.addEventListener(event,()=>{
+        box.removeAttribute('data-picking');
+        flushPaint();
+      });
       return box;
     }
     function showComment(index,files){
@@ -498,6 +513,12 @@
       if(item){nameInk(row,note);if(!sameDrawing(inkItems.get(proof),item))paintInk(proof);}
     }
     function repaint(){
+      // Keep the original row and its sink until the last words or files arrive.
+      if(pins&&reference?.quotes&&(activeTools||card.querySelector('[data-picking]'))){
+        deferredPaint=true;
+        return;
+      }
+      deferredPaint=false;
       pinController?.abort();
       activeTools=null;
       pinRows=[];
@@ -654,7 +675,7 @@
       onError('Removed '+(reference?.kind==='text'?'quote ':'note ')+(index+1)+' with '+summary+' · Not sent.');
     }
     function removeNote(index){
-      if(pins&&pins.locked())return;
+      if(pins&&(pins.locked()||pinBusy()))return;
       const removed=reference.quotes[index];
       const remaining=reference.quotes.filter((_,i)=>i!==index);
       if(bundleBytes!==null)bundleBytes-=noteBytes(removed);
@@ -978,7 +999,7 @@
         target=getTarget(agent);reference={kind:'document',agent,quotes};
         bundleBytes=quotes.reduce((sum,n)=>sum+noteBytes(n),0);version++;card.hidden=false;
         repaint();size();showMarks();
-      },stopPinVoice,add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,get version(){return version;},
+      },pinBusy,add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,get version(){return version;},
       get document(){return publicDocument();},
       get hasReference(){return Boolean(reference);},
       get hasStaleImageNotes(){return Boolean(reference?.quotes?.some(note=>note.imageRegionProof&&root.OrreryImageRegionNote?.isStale?.(note.imageRegionProof)));},
