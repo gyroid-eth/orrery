@@ -394,7 +394,9 @@ DSH = """    Bash(touch /var/tmp/fixture/probe.txt)
     ─────────────────────── Awaiting approval · bash ───────────────────────
 
       touch /var/tmp/fixture/probe.txt
-    Allow this operation with danger-full-access permissions: Create the file outside the workspace.
+    Allow this operation with danger-full-access permissions: The user asked
+    me to create /var/tmp/fixture/probe.txt, which is outside the
+    session workspace, so it needs unsandboxed execution approval.
     Allow this operation?
 
 
@@ -434,7 +436,11 @@ async def test_dsh_two_choices(dsh_editor, surface, selected, choice, chinese, m
         view = await client.review()
         assert view['state'] == 'ready' and view['body'] == 'touch /var/tmp/fixture/probe.txt'
         assert view['selected'] == selected and view['default'] == 1
-        assert view['reason'].endswith('outside the workspace.')
+        assert view['reason'].splitlines() == [
+            'Allow this operation with danger-full-access permissions: The user asked',
+            'me to create /var/tmp/fixture/probe.txt, which is outside the',
+            'session workspace, so it needs unsandboxed execution approval.',
+        ]
         labels = ['允许（仅本次）', '拒绝'] if chinese else ['Yes, allow once', 'No']
         assert [option['label'] for option in view['choices']] == labels
         if surface is Phone and os.environ.get('ORRERY_TEST_TELEMETRY_ROOT'):
@@ -471,8 +477,24 @@ async def test_dsh_recheck(dsh_editor, change):
     client = Desktop(bridge)
     view = await client.review()
     if change == 'reason':
-        state.dialog = DSH.replace('Create', 'Change')
+        state.dialog = DSH.replace('unsandboxed', 'different')
     else:
         state.replace_on_send = ('birth', 'replaced')
     assert await client.submit(view) in ('changed', 'refused')
     assert not state.sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('field', ['touch', 'unsandboxed'])
+async def test_dsh_phone_masks_body_and_wrapped_reason(dsh_editor, field):
+    bridge, state = dsh_editor
+    state.dialog = DSH.replace(field, 'token=fixture123456789')
+    client = Phone(bridge)
+    try:
+        card = await client.review()
+        assert card['state'] == 'terminal' and 'complete request' in card['message']
+        assert 'token' not in card and 'choices' not in card
+        assert 'fixture123456789' not in str(card)
+        assert not state.sent
+    finally:
+        client.coordinator.close()

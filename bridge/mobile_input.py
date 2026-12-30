@@ -92,7 +92,7 @@ def _approval_preview(approval, envelope):
     title = approval.get('title')
     full_reason = approval.get('reason') or ''
     reason = full_reason[:4096]
-    legacy_permission = approval['kind'] == 'permission' and approval.get('harness') != 'hermes'
+    legacy_permission = approval['kind'] == 'permission' and approval.get('harness') not in ('hermes', 'dsh')
     visible_reason = reason if legacy_permission else terminal_display(reason)
     message = 'Approval needs terminal review — the command is too long to review here'
     incomplete = 'Approval needs terminal review — the complete request cannot be shown here'

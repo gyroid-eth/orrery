@@ -517,19 +517,21 @@ def parse_dsh_approval(text, harness, command):
     """Only the complete, one-shot dsh menu below the last composer."""
     if harness != 'dsh' or command != 'dsh':
         return None
-    rows = [line.strip(' ') for line in dsh_current_screen(text).split('\n') if line.strip(' ')]
+    raw = dsh_current_screen(text).split('\n')
+    indices = [i for i, line in enumerate(raw) if line.strip(' ')]
+    rows = [raw[i].strip(' ') for i in indices]
     if rows and rows[-1] == 'esc to interrupt':
         rows.pop()
-    if rows and re.fullmatch(r'deepseek-\S+ · .+ · cache .+ +ctx [\d.]+% \([\d.]+[kKmM]?/[\d.]+[kKmM]?\)', rows[-1]):
+    status = r'([^\s·]+) · .+ · cache .+ +ctx [\d.]+% \([\d.]+[kKmM]?/[\d.]+[kKmM]?\)'
+    if rows and (model := re.fullmatch(status, rows[-1])):
+        if any(unicodedata.category(c).startswith('C') for c in model[1]):
+            return None
         rows.pop()
     if rows and re.fullmatch(r'[\d.kKmM]+/[\d.kKmM]+ [\d.]+%', rows[-1]):
         rows.pop()
     if len(rows) < 7:
         return None
-    header, body, reason, title, first, second, hint = rows[-7:]
-    if any('…' in row or '...' in row or any(unicodedata.category(c).startswith('C') for c in row)
-           for row in rows[-7:]):
-        return None
+    title, first, second, hint = rows[-4:]
     if title == 'Allow this operation?':
         heading, labels = 'Awaiting approval', ('Yes, allow once', 'No')
         controls = '↑/↓ select · Enter confirm · Esc reject'
@@ -538,9 +540,28 @@ def parse_dsh_approval(text, harness, command):
         controls = '↑/↓ 选择 · Enter 确认 · Esc 拒绝'
     else:
         return None
-    match = re.fullmatch(r'─{3,} ' + heading + r' · ([\w-]+) ─{3,}', header)
-    if (not match or hint != controls or len(body) > 8192 or len(reason) > 4096
-            or not re.fullmatch(r'(?:Allow this operation with [\w-]+ permissions: |[\u3400-\u9fff][^:：]+： *)\S.*', reason)):
+    # Keep physical rows for wrap detection. Only the reason may span lines.
+    question = len(rows) - 4
+    max_reason_lines = 16
+    earliest = max(0, question - max_reason_lines - 2)
+    start = next((i for i in reversed(range(earliest, question)) if rows[i].startswith('───')), None)
+    if (start is None or question - start < 3 or hint != controls
+            or not re.fullmatch(r'─{3,} ' + heading + r' · bash ─{3,}', rows[start])):
+        return None
+    if any('…' in row or '...' in row or any(unicodedata.category(c).startswith('C') for c in row)
+           for row in rows[start:]):
+        return None
+    command_row = raw[indices[start + 1]]
+    reasons = rows[start + 2:-4]
+    reason = '\n'.join(reasons)
+    body = rows[start + 1]
+    prefix = r'(?:Allow this operation with [\w-]+ permissions: |[\u3400-\u9fff][^:：]+： *)'
+    if (_row_width(command_row) >= _row_width(raw[indices[start]])
+            or len(body) > 8192 or len(reason) > 4096
+            or indices[question] - indices[start + 1] != len(reasons) + 1
+            or not re.fullmatch(prefix + r'\S.*', reasons[0])
+            or any(re.match(prefix + r'|❯|[0-9]+\. |Allow this operation\?|要允许这次操作吗？|↑/↓', line)
+                   for line in reasons[1:])):
         return None
     options = (first, second)
     selected = [i for i, row in enumerate(options, 1) if row.startswith('❯')]
@@ -548,8 +569,8 @@ def parse_dsh_approval(text, harness, command):
                                  for i, (row, label) in enumerate(zip(options, labels), 1)):
         return None
     # Bind the complete request, excluding the live token counter and timer.
-    digest = hashlib.sha256(json.dumps(rows[-7:-3]).encode()).hexdigest()
-    return dict(kind='permission', harness='dsh', tool=match[1], title=title, record_digest=digest,
+    digest = hashlib.sha256(json.dumps(rows[start:-3]).encode()).hexdigest()
+    return dict(kind='permission', harness='dsh', tool='bash', title=title, record_digest=digest,
                 body=body, reason=reason, summary=body, selected=selected[0], default=1,
                 choices=[dict(id=i, label=label) for i, label in enumerate(labels, 1)])
 

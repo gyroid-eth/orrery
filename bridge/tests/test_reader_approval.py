@@ -1270,3 +1270,33 @@ def test_numbered_choice_survives_redraw_but_not_a_changed_dialog(tmp_path):
 ])
 def test_dsh_incomplete_or_old_approval(screen):
     assert parse_screen(screen, 'dsh', 'dsh') is None
+
+
+@pytest.mark.parametrize('model', ['glm-5.3', 'nemochonk-compact', 'local-model…'])
+def test_dsh_model_status(model):
+    screen = DSH_APPROVAL.replace('deepseek-v4.1-flash', model)
+    assert parse_screen(screen, 'dsh', 'dsh')['body'] == 'printf fixture'
+
+
+@pytest.mark.parametrize('extra', [-1, 0, 1])
+def test_dsh_command_cell_boundary(extra):
+    # Include six leading cells and count the wide character as two.
+    width = len(DSH_APPROVAL.splitlines()[0])
+    command = 'echo 界' + 'x' * (width - 6 - 7 + extra)
+    screen = DSH_APPROVAL.replace('printf fixture', command)
+    card = parse_screen(screen, 'dsh', 'dsh')
+    if extra < 0:
+        assert card['body'] == command
+    else:
+        assert card is None
+
+
+@pytest.mark.parametrize('old,new', [
+    ('· bash', '· edit'), ('deepseek-', 'bad model-'), ('deepseek-', 'bad·model-'),
+    ('deepseek-', 'bad\u202emodel-'), ('Fixture reason', 'Fixture\n    continued…'),
+    ('Fixture reason', 'Fixture\n    continued...'), ('Fixture reason', 'Fixture\n    bad\tvalue'),
+    ('Fixture reason', 'Fixture\n\n    more'), ('Fixture reason', 'Fixture\n    3. Always allow'),
+    ('printf fixture', 'printf fixture\n      continued'),
+])
+def test_dsh_ambiguous_request(old, new):
+    assert parse_screen(DSH_APPROVAL.replace(old, new), 'dsh', 'dsh') is None
