@@ -181,7 +181,8 @@ def test_worktrees_entry_theme_and_frame_actions(tour_browser):
     assert click_bubble(evaluate, 'Worktrees')
     assert wait(evaluate, "!!networkFrame.contentWindow.roster")
     evaluate("""signal('orrery-network-close',{},location.origin,firstWindow);
-      liveRosterAgents=[{name:'Fixture',created:1,running:true,act_state:'work',annot:{role:'Test'},token:'private'}];
+      liveRosterAgents=[{name:'Fixture',created:1,running:true,act_state:'work',annot:{role:'Test'},
+        mail_instance_id:'local',mail_agent_id:1,session_action_revision:'a'.repeat(64),token:'private'}];
       window.refreshRoster=()=>document.dispatchEvent(new CustomEvent('oc:agents',{detail:{agents:liveRosterAgents}}));
       refreshRoster()""")
     assert wait(evaluate, "networkFrame.contentWindow.roster?.agents[0]?.state==='work'")
@@ -195,6 +196,19 @@ def test_worktrees_entry_theme_and_frame_actions(tour_browser):
     assert wait(evaluate, "networkFrame.contentWindow.roster?.agents[0]?.state==='wait'")
     evaluate("signal('orrery-jump',target)")
     assert evaluate(OPEN)['network'] and evaluate('actions') == []
+    # A replacement can retain its name, creation time and Mail identity.
+    evaluate("""target.generation=networkFrame.contentWindow.roster.generation;
+      liveRosterAgents[0].session_action_revision='b'.repeat(64);
+      signal('orrery-jump',target);refreshRoster()""")
+    assert evaluate(OPEN)['network'] and evaluate('actions') == []
+    assert wait(evaluate, "networkFrame.contentWindow.roster.generation!==target.generation")
+    evaluate("""signal('orrery-jump',target);target.generation=networkFrame.contentWindow.roster.generation;
+      delete liveRosterAgents[0].session_action_revision;refreshRoster()""")
+    assert wait(evaluate, "networkFrame.contentWindow.roster.generation!==target.generation")
+    evaluate("target.generation=networkFrame.contentWindow.roster.generation;signal('orrery-jump',target)")
+    assert evaluate(OPEN)['network'] and evaluate('actions') == []
+    evaluate("liveRosterAgents[0].session_action_revision='b'.repeat(64);refreshRoster()")
+    assert wait(evaluate, "networkFrame.contentWindow.roster.generation!==target.generation")
     evaluate("signal('orrery-jump',{...target,generation:networkFrame.contentWindow.roster.generation})")
     assert evaluate('actions') == ['return Fixture', 'jump Fixture']
     assert not evaluate(OPEN)['network'] and evaluate("document.activeElement.id") != 'gooAnchor'

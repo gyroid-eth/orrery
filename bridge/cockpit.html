@@ -17874,7 +17874,8 @@ function worktreesRoster(){
     if(a.running!==true||typeof a.name!=='string'||!a.name||typeof machine!=='string')return;
     const state=a.act_disp||a.act_state,role=a.annot?.role;
     agents.push({name:a.name,machine,state:typeof state==='string'?state:'live',role:typeof role==='string'?role:''});
-    identities.push([machine,a.name,a.created,a.session_id,a.mail_instance_id,a.agent_id,a.mail_agent_id]);
+    identities.push([machine,a.name,a.created,a.session_id,a.session_action_revision,
+      a.mail_instance_id,a.agent_id,a.mail_agent_id]);
   }
   for(const a of liveRosterAgents)add(a,'');
   if(peerLatestSnapshot?.configured&&!peerLatestSnapshot.synthetic&&window.OrreryPeerFixture?.isEnabled()){
@@ -17943,7 +17944,8 @@ function mountWorktrees(){
     if(identity!==session.identity||agents.filter(a=>a.name===d.name&&a.machine===d.machine).length!==1)return;
     const remote=d.machine?verifiedPeerRoster(d.name,d.machine):null;
     if(remote&&(remote.error||!remote.agentId))return;
-    if(!remote&&!liveRosterAgents.some(a=>a.name===d.name&&a.running&&a.created))return;
+    if(!remote&&!liveRosterAgents.some(a=>a.name===d.name&&a.running===true&&a.created&&
+        typeof a.session_action_revision==='string'&&a.session_action_revision.trim()))return;
     closeNetwork(false);
     const name=remote?remote.key:d.name;
     document.dispatchEvent(new CustomEvent('oc:telemetry-return',{detail:{name}}));
