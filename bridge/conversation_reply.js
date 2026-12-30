@@ -127,6 +127,7 @@
     function toggle(){
       if(pending)return;
       collapsed=!collapsed;
+      if(collapsed)reader.stopPinVoice();
       save();
     }
     const button=(name,text,action)=>{
@@ -161,7 +162,7 @@
       let scroll=owner===session()&&(
         document.querySelector('.file-sheet .file-notes')||
         [...document.querySelectorAll('.conversation-scroll')].find(el=>el.dataset.pinOwner===owner));
-      if(!scroll){card.remove();return;}
+      if(!scroll){reader.stopPinVoice();card.remove();return;}
       // A document can cover the thread without closing its Reader.
       if(scroll.matches('.conversation-scroll')&&!scroll.checkVisibility({visibilityProperty:true})){
         const panel=scroll.closest('.conversation-panel:not([hidden])');
@@ -303,6 +304,7 @@
       const draft=input.value,entries=attachments.entries,revision=draftRevision();
       const sameText=()=>input.value===draft&&revision===draftRevision();
       sending=pending=true;
+      reader.stopPinVoice();
       const attempt=snapshot(),sentRevision=attempt.revision,legacy=record.legacy;
       if(!await persist(attempt)){if(current()){sending=pending=false;paint();}return;}
       const version=reader.version;
@@ -455,7 +457,39 @@
     }
     // A pinned note is saved at each letter. Only its own row changes: drawing every row again
     // would also draw the small picture of every marked page again.
-    let pinRows=[];
+    let pinRows=[],pinController,activeTools;
+    function stopPinVoice(){
+      activeTools?.releaseVoice();
+      activeTools=null;
+    }
+    function pinEditor(row,index,comment,note){
+      const box=document.createElement('div'),signal=pinController.signal;
+      const mayEdit=()=>!signal.aborted&&!pins.locked()&&row.isConnected&&pinRows[index]===row;
+      const tools=root.OrreryCommentTools.attach({box,textarea:comment,signal,mayEdit,onError,
+        onChange(){
+          if(!mayEdit())return;
+          const old=reference.quotes[index].attachments||[],next=tools.entries();
+          if(old.length===next.length&&old.every((file,i)=>file===next[i]))return;
+          if(setComment(index,comment.value,next)){
+            root.OrreryCommentTools.releaseEntries(old.filter(file=>!next.includes(file)));
+          }else{
+            tools.load(old);
+            root.OrreryCommentTools.releaseEntries(next.filter(file=>!old.includes(file)));
+          }
+        }});
+      tools.load(note.attachments||[]);
+      box.addEventListener('focusin',()=>{
+        if(activeTools!==tools)stopPinVoice();
+        activeTools=tools;
+        tools.syncAvailability();
+      });
+      // Safari can blur the textarea without focusing the pressed button.
+      box.onpointerdown=e=>e.target.closest('button')?.focus({preventScroll:true});
+      const picker=box.querySelector('input[type=file]');
+      picker.onclick=()=>box.toggleAttribute('data-picking',true);
+      for(const event of ['cancel','change'])picker.addEventListener(event,()=>box.removeAttribute('data-picking'));
+      return box;
+    }
     function showComment(index,files){
       const note=reference.quotes[index],row=pins&&pinRows[index],now=note.attachments||[];
       if(!row?.isConnected||files.length!==now.length||files.some((file,i)=>file!==now[i])){repaint();size();return;}
@@ -464,6 +498,10 @@
       if(item){nameInk(row,note);if(!sameDrawing(inkItems.get(proof),item))paintInk(proof);}
     }
     function repaint(){
+      pinController?.abort();
+      activeTools=null;
+      pinRows=[];
+      if(pins)pinController=new AbortController();
       const notes=reference?.quotes;
       if(!notes){
         card.classList.remove('has-document-notes');card.replaceChildren(label,quote,edit,remove);
@@ -491,7 +529,7 @@
         };
         const fileList=document.createElement('ul');fileList.className='prompt-attachments conversation-reply-note-files';
         fileList.hidden=!note.attachments?.length;
-        for(const entry of note.attachments||[]){
+        if(!pins)for(const entry of note.attachments||[]){
           const item=document.createElement('li');item.className='prompt-attachment';item.title=entry.name;
           const name=document.createElement('span');name.className='prompt-file-name';name.textContent=entry.name;
           const del=document.createElement('button');del.type='button';del.className='prompt-file-remove';
@@ -556,7 +594,7 @@
           comment.className='pin-text';
           comment.onfocus=()=>{comment.style.height='auto';comment.style.height=comment.scrollHeight+'px';};
           comment.addEventListener('input',comment.onfocus);
-          row.replaceChildren(chip,comment,close,fileList);
+          row.replaceChildren(chip,pinEditor(row,index,comment,note),close);
           nameInk(row,note);
           if(/\.xlsx$/i.test(note.path)&&note.heading){
             comment.dataset.cellNote=index;
@@ -940,7 +978,7 @@
         target=getTarget(agent);reference={kind:'document',agent,quotes};
         bundleBytes=quotes.reduce((sum,n)=>sum+noteBytes(n),0);version++;card.hidden=false;
         repaint();size();showMarks();
-      },add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,get version(){return version;},
+      },stopPinVoice,add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,get version(){return version;},
       get document(){return publicDocument();},
       get hasReference(){return Boolean(reference);},
       get hasStaleImageNotes(){return Boolean(reference?.quotes?.some(note=>note.imageRegionProof&&root.OrreryImageRegionNote?.isStale?.(note.imageRegionProof)));},

@@ -78,6 +78,48 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
 
 
 # Install the synthetic path routes before the Reader captures its fetch function.
+def test_pin_list_comment_tools(cockpit):
+    js,wait,_=ready_document(cockpit)
+    select_document(js,wait)
+    add_quote(js,wait)
+    js("""window.OrreryVoiceInput={
+      startComment(s){window.currentSink=s;s.onState('listening');return true},
+      releaseComment(s){if(currentSink===s)window.currentSink=null}
+    };
+    const original=pinDeck.reader.notes[0];
+    pinDeck.reader.restore([
+      {...original,path:'pen.png',imageRegionProof:OrreryImageRegionNote.restore({ink:{items:[{point:true,note:'Mark'}]}})},
+      {...original,path:'region.pdf',pdfRegionProof:OrreryPdfRegionNote.restore({page:1,rect:[0,0,10,10]})},
+      {...original,text:'Whole document'}
+    ]);
+    window.pinAt=i=>document.querySelectorAll('.pin-line')[i];
+    window.dictate=i=>{
+      const row=pinAt(i);
+      row.querySelector('textarea').focus();
+      row.querySelector('.conversation-comment-mic').click();
+    };""")
+    assert js("pinAt(0).querySelector('textarea').placeholder.includes('#1 Mark')")
+    for i in range(3):
+        js(f'dictate({i})')
+        assert js("""Array.from(document.querySelectorAll('.pin-line')).map(row=>
+          !!row.querySelector('.conversation-comment-actions').offsetHeight)""")==[j==i for j in range(3)]
+        js(f"""{{currentSink.insert('spoken {i}');
+          const row=pinAt({i}),picker=row.querySelector('input[type=file]');
+          picker.click=()=>picker.dispatchEvent(new Event('click'));
+          row.querySelector('.conversation-comment-clip').click();
+          const dt=new DataTransfer();dt.items.add(new File(['fixture'],'note{i}.txt'));
+          picker.files=dt.files;picker.dispatchEvent(new Event('change'))}}""")
+    assert js("pinDeck.reader.notes.map(n=>[n.comment,n.attachments[0].name])")==[
+        [f'spoken {i}',f'note{i}.txt'] for i in range(3)]
+    js("window.oldSink=currentSink;pinAt(0).querySelector('.pin-remove').click();oldSink.insert('late')")
+    assert js("currentSink===null && pinDeck.reader.notes[1].comment==='spoken 2'")
+    assert js("pinAt(1).querySelector('.prompt-attachments').textContent.includes('note2.txt')")
+    js("dictate(1);window.lastSink=currentSink;void pinDeck.submit(()=>new Promise(()=>{}),()=>{})")
+    wait("currentSink===null && pinAt(1).closest('[inert]')!==null")
+    js("lastSink.insert('late')")
+    assert js("pinDeck.reader.notes[1].comment==='spoken 2'")
+
+
 def test_multiple_document_notes_send_one_guarded_reply(cockpit):
     js,wait,_=ready_document(cockpit)
     select_document(js,wait)
