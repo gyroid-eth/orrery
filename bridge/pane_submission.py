@@ -676,13 +676,16 @@ def wrapped_claude_identity(pane_pid, pane_tty):
 
 
 def _approval_image(harness, child):
-    """Match the kernel image and, for Python, the Hermes entry point."""
+    """Match the kernel image and the interpreter entry point."""
     name = Path(child['executable']).name
     if harness == 'codex':
         return re.fullmatch(r'codex(?:-(?:aarch64|x86_64)-[\w-]+)?', name) is not None
-    if name == 'hermes':
+    if name == harness:
         return True
-    if not re.fullmatch(r'[Pp]ython(?:[0-9]+(?:\.[0-9]+)*)?', name):
+    if harness == 'dsh':
+        if name != 'node':
+            return False
+    elif not re.fullmatch(r'[Pp]ython(?:[0-9]+(?:\.[0-9]+)*)?', name):
         return False
     if sys.platform == 'darwin':
         from backend_lifecycle import _darwin_argv
@@ -694,6 +697,8 @@ def _approval_image(harness, child):
         argv = _process_argv(child['pid'])
     if not argv:
         return None
+    if harness == 'dsh':
+        return len(argv) > 1 and argv[1].endswith('/node_modules/@deepseek-ai/dsh/lib/bin.js')
     return (argv[1:3] in (['-m', 'hermes_cli'], ['-m', 'hermes_cli.main'])
             or len(argv) > 1 and (argv[1] == 'hermes' or argv[1].endswith(('/hermes', '/hermes_cli/main.py'))))
 
@@ -702,7 +707,7 @@ def wrapped_approval_identity(harness, pane_pid, pane_tty):
     """Bind the unique foreground editor to its shell and terminal."""
     if harness == 'claude':
         return wrapped_claude_identity(pane_pid, pane_tty)
-    if harness not in ('hermes', 'codex'):
+    if harness not in ('hermes', 'codex', 'dsh'):
         return None
     if not pane_tty.startswith('/dev/') or sys.platform not in ('linux', 'darwin'):
         return None

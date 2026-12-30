@@ -1254,3 +1254,19 @@ def test_numbered_choice_survives_redraw_but_not_a_changed_dialog(tmp_path):
         refused=await coordinator.answer('%1','peer',other['token'],2,'changed')
         assert refused['state'] in ('changed','refused') and b.writes==[['Enter']]
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('screen', [
+    DSH_APPROVAL + '\n' + DSH_COMPOSERS[0],
+    DSH_APPROVAL + '\nnew output',
+    DSH_APPROVAL.replace('2. No', '2. No\n     3. Always allow'),
+    DSH_APPROVAL.replace('allow once', 'always allow'),
+    DSH_APPROVAL.replace(' 2. No', '❯2. No'),
+    DSH_APPROVAL.replace('❯', ' '),
+    DSH_APPROVAL.replace('printf fixture', 'printf …'),
+    DSH_APPROVAL.replace('Fixture reason', 'Fixture...'),
+    DSH_APPROVAL.replace('Fixture reason', 'Fixture\u202ereason'),
+    DSH_APPROVAL.split('\n', 1)[1],
+])
+def test_dsh_incomplete_or_old_approval(screen):
+    assert parse_screen(screen, 'dsh', 'dsh') is None

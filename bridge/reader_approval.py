@@ -7,6 +7,7 @@ import json
 import re
 import secrets
 import time
+import unicodedata
 from pathlib import Path
 
 from pane_submission import HERMES_TOOL_PROGRESS, SHELLS, _row_width
@@ -512,7 +513,50 @@ def _cancel_only(text, harness, command):
     return value
 
 
+def parse_dsh_approval(text, harness, command):
+    """Only the complete, one-shot dsh menu below the last composer."""
+    if harness != 'dsh' or command != 'dsh':
+        return None
+    rows = [line.strip(' ') for line in dsh_current_screen(text).split('\n') if line.strip(' ')]
+    if rows and rows[-1] == 'esc to interrupt':
+        rows.pop()
+    if rows and re.fullmatch(r'deepseek-\S+ · .+ · cache .+ +ctx [\d.]+% \([\d.]+[kKmM]?/[\d.]+[kKmM]?\)', rows[-1]):
+        rows.pop()
+    if rows and re.fullmatch(r'[\d.kKmM]+/[\d.kKmM]+ [\d.]+%', rows[-1]):
+        rows.pop()
+    if len(rows) < 7:
+        return None
+    header, body, reason, title, first, second, hint = rows[-7:]
+    if any('…' in row or '...' in row or any(unicodedata.category(c).startswith('C') for c in row)
+           for row in rows[-7:]):
+        return None
+    if title == 'Allow this operation?':
+        heading, labels = 'Awaiting approval', ('Yes, allow once', 'No')
+        controls = '↑/↓ select · Enter confirm · Esc reject'
+    elif title == '要允许这次操作吗？':
+        heading, labels = '⏳ 等待审批', ('允许（仅本次）', '拒绝')
+        controls = '↑/↓ 选择 · Enter 确认 · Esc 拒绝'
+    else:
+        return None
+    match = re.fullmatch(r'─{3,} ' + heading + r' · ([\w-]+) ─{3,}', header)
+    if (not match or hint != controls or len(body) > 8192 or len(reason) > 4096
+            or not re.fullmatch(r'(?:Allow this operation with [\w-]+ permissions: |[\u3400-\u9fff][^:：]+： *)\S.*', reason)):
+        return None
+    options = (first, second)
+    selected = [i for i, row in enumerate(options, 1) if row.startswith('❯')]
+    if len(selected) != 1 or any(row.removeprefix('❯') != f'{i}. {label}'
+                                 for i, (row, label) in enumerate(zip(options, labels), 1)):
+        return None
+    # Bind the complete request, excluding the live token counter and timer.
+    digest = hashlib.sha256(json.dumps(rows[-7:-3]).encode()).hexdigest()
+    return dict(kind='permission', harness='dsh', tool=match[1], title=title, record_digest=digest,
+                body=body, reason=reason, summary=body, selected=selected[0], default=1,
+                choices=[dict(id=i, label=label) for i, label in enumerate(labels, 1)])
+
+
 def wrapped_approval_screen(text, harness):
+    if harness == 'dsh':
+        return bool(parse_dsh_approval(text, harness, harness))
     if harness == 'claude':
         return bool(parse_permission_screen(text, 'claude', 'claude'))
     if harness == 'hermes':
@@ -537,12 +581,11 @@ def parse_screen(text, command, harness=None):
         return None
     if approval := parse_hermes_approval(text, harness, command):
         return approval
-    # The dsh panel has a private active request and native decision key.
     # Treating its numbered approval rows as an ordinary question could send keys.
     if harness == 'dsh' and isinstance(text, str):
         text = dsh_current_screen(text)
         if dsh_approval_candidate(text):
-            return None
+            return parse_dsh_approval(text, harness, command)
     question = parse_question(text, harness)
     if question:
         question.update(default=question['selected'], summary=question['body'])
@@ -1143,12 +1186,13 @@ class ApprovalCoordinator:
                         guard = {}
                         if callable(record_current):
                             guard['authorize'] = lambda: current() and record_current()
-                        elif hermes or parsed['kind'] in ('command', 'mcp'):
+                        elif (hermes or parsed['kind'] in ('command', 'mcp')
+                              or parsed['kind'] == 'permission' and parsed.get('harness') == 'dsh'):
                             guard['authorize'] = current
                         try:
                             await self.bridge.approval_keys_locked(pane, keys, **guard)
                         except ApprovalNotSent as exc:
-                            if (hermes or exc.reason != 'screen_revision_changed' or parsed['kind'] != 'permission'
+                            if (parsed.get('harness') != 'claude' or exc.reason != 'screen_revision_changed' or parsed['kind'] != 'permission'
                                     or not isinstance(snapshot['identity'][-1], tuple)):
                                 raise
 

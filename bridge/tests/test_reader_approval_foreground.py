@@ -125,8 +125,8 @@ class Desktop:
     async def review(self):
         return await self.request('inspect')
 
-    async def submit(self, view):
-        return (await self.request('answer', token=view['token'], choice=2, operation='fixture'))['state']
+    async def submit(self, view, choice=2):
+        return (await self.request('answer', token=view['token'], choice=choice, operation='fixture'))['state']
 
 
 @pytest.fixture(params=['linux', 'darwin'])
@@ -319,10 +319,10 @@ class Phone:
         self.revision = preview['target']['revision']
         return preview.get('approval', {'state': 'terminal'})
 
-    async def submit(self, view):
+    async def submit(self, view, choice=2):
         prepared = await self.coordinator.request('prepare', dict(
-            self.scope, choice=self.choice, revision=self.revision, text='No',
-            question={'token': view['token'], 'choice': 2},
+            self.scope, choice=self.choice, revision=self.revision, text=view['choices'][choice - 1]['label'],
+            question={'token': view['token'], 'choice': choice},
         ))
         receipt = await self.coordinator.request('commit', dict(
             self.scope, intent=prepared['intent'], confirmation=prepared['confirmation'],
@@ -382,4 +382,97 @@ async def test_nonprimary_split_cannot_reuse_the_primary_foreground(foreground):
     assert (await client.review())['state'] == 'ready'
     view = await client.request('inspect', pane='%4')
     assert view['state'] == 'terminal' and 'token' not in view
+    assert not state.sent
+
+
+# dsh 0.16.1, anonymized; status truncation is outside the request.
+DSH = """    Bash(touch /var/tmp/fixture/probe.txt)
+   ⎿ Running… (0s)
+
+  ● Reading… (2s · ↓ ↑ 18.2k · ↓ 0 tokens · thinking)
+
+    ─────────────────────── Awaiting approval · bash ───────────────────────
+
+      touch /var/tmp/fixture/probe.txt
+    Allow this operation with danger-full-access permissions: Create the file outside the workspace.
+    Allow this operation?
+
+
+    ❯1. Yes, allow once
+     2. No
+
+    ↑/↓ select · Enter confirm · Esc reject
+                                                                18k/1.0M 1.8%
+   deepseek-… · h… · cache 6 · ≈¥0.01 … ·project…       ctx 1.8% (18k/1.0m)
+   esc to interrupt"""
+
+
+@pytest.fixture
+def dsh_editor(shell_editor):
+    bridge, state = shell_editor
+    state.program, state.provider, state.image = 'dsh', 'dsh', 'node'
+    state.argv = ['node', '/fixture/node_modules/@deepseek-ai/dsh/lib/bin.js']
+    state.dialog = DSH
+    return bridge, state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('surface', [Desktop, Phone])
+@pytest.mark.parametrize('selected,choice', [(1, 1), (1, 2), (2, 1), (2, 2)])
+@pytest.mark.parametrize('chinese', [False, True])
+async def test_dsh_two_choices(dsh_editor, surface, selected, choice, chinese, monkeypatch):
+    bridge, state = dsh_editor
+    if selected == 2:
+        state.dialog = DSH.replace('❯1.', ' 1.').replace(' 2. No', '❯2. No')
+    if chinese:
+        state.dialog = (state.dialog.replace('Awaiting approval', '⏳ 等待审批')
+                        .replace('Allow this operation?', '要允许这次操作吗？')
+                        .replace('Yes, allow once', '允许（仅本次）').replace('2. No', '2. 拒绝')
+                        .replace('select · Enter confirm · Esc reject', '选择 · Enter 确认 · Esc 拒绝'))
+    client = surface(bridge)
+    try:
+        view = await client.review()
+        assert view['state'] == 'ready' and view['body'] == 'touch /var/tmp/fixture/probe.txt'
+        assert view['selected'] == selected and view['default'] == 1
+        assert view['reason'].endswith('outside the workspace.')
+        labels = ['允许（仅本次）', '拒绝'] if chinese else ['Yes, allow once', 'No']
+        assert [option['label'] for option in view['choices']] == labels
+        if surface is Phone and os.environ.get('ORRERY_TEST_TELEMETRY_ROOT'):
+            monkeypatch.syspath_prepend(os.environ['ORRERY_TEST_TELEMETRY_ROOT'])
+            from dashboard.mobile_input import _checked_approval
+            _checked_approval(view)
+        state.dialog = state.dialog.replace('Reading… (2s', 'Reading… (3s')
+        assert await client.submit(view, choice) == ('sent' if surface is Desktop else 'accepted')
+        move = {0: b'', 1: b'Down ', -1: b'Up '}[choice - selected]
+        assert len(state.sent) == 1 and state.sent[0].endswith(b' ' + move + b'Enter\n')
+        assert bool(move) == (b'Down ' in state.sent[0] or b'Up ' in state.sent[0])
+    finally:
+        if surface is Phone:
+            client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('field,value', [
+    ('argv', ['node']), ('argv', ['node', 'other.js']), ('ambiguous', True),
+    ('missing', True), ('replace_during_capture', True),
+])
+async def test_dsh_unverified_editor(dsh_editor, field, value):
+    bridge, state = dsh_editor
+    setattr(state, field, value)
+    assert 'token' not in await Desktop(bridge).review()
+    assert not state.sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', ['reason', 'birth'])
+async def test_dsh_recheck(dsh_editor, change):
+    bridge, state = dsh_editor
+    state.image = 'dsh'
+    client = Desktop(bridge)
+    view = await client.review()
+    if change == 'reason':
+        state.dialog = DSH.replace('Create', 'Change')
+    else:
+        state.replace_on_send = ('birth', 'replaced')
+    assert await client.submit(view) in ('changed', 'refused')
     assert not state.sent

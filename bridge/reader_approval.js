@@ -59,7 +59,9 @@
         lead:data.context||'',summary:'Read · '+(lines[1]||'').slice(5,-1).split(/[\\/]/).pop()};
       if(data.kind==='cancel')return {kind:'Menu · terminal',title:'This menu needs Terminal',lead:data.body||'',
         summary:'Menu · cancel only',after:'Only cancel is available here.'};
-      if(data.kind==='permission'&&data.harness==='dsh')return {kind:'dsh · Permission',title:data.title};
+      if(data.kind==='permission'&&data.harness==='dsh')return {kind:'dsh · Permission',title:data.title,
+        label:data.reason?'Reason':'',reason:data.reason||'',fullLabel:data.body?'Command':'',
+        target:data.body||'',summary:data.summary||data.title};
       if(data.kind==='permission'&&data.harness==='agy')return {kind:'Antigravity · Permission',
         title:data.title||'Run this command?',summary:'Antigravity · Command'};
       if(data.kind==='permission')return {kind:(data.harness==='hermes'?'Hermes':'Claude')+' · '+(data.tool||'Permission'),
@@ -189,7 +191,7 @@
         button.className='oc-btn oc-btn--standard oc-btn--s oc-btn--auto oc-btn--text reader-approval-choice';button.dataset.choice=String(choice.id);
         if(choice.id===data.default){
           button.classList.add('is-once');
-          if(data.kind!=='question'&&data.harness!=='hermes')button.setAttribute('aria-label',choice.label+' · Allow once');
+          if(data.kind!=='question'&&!['hermes','dsh'].includes(data.harness))button.setAttribute('aria-label',choice.label+' · Allow once');
         }
         button.disabled=Boolean(pending);
         if(data.multiple){
