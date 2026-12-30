@@ -467,6 +467,17 @@ def _cancel_only(text, harness, command):
     return value
 
 
+def wrapped_approval_screen(text, harness):
+    if harness == 'claude':
+        return bool(parse_permission_screen(text, 'claude', 'claude'))
+    if harness == 'hermes':
+        return bool(parse_hermes_approval(text, 'hermes', 'hermes'))
+    if harness == 'codex':
+        card = parse_screen(text, 'codex', 'codex')
+        return bool(card and card['kind'] in ('command', 'mcp'))
+    return False
+
+
 def parse_screen(text, command, harness=None):
     """Return only complete known menus. Never fill missing text from a template."""
     harness = harness or (command if command in ('codex', 'claude') else None)
@@ -511,7 +522,13 @@ def parse_screen(text, command, harness=None):
     starts = [i for i, line in enumerate(lines) if len(line)-len(line.lstrip(' '))<=2 and line.lstrip(' ').startswith(HEADINGS)]
     if len(starts) != 1:
         return _cancel_only(text, harness, command)
-    prefix = _strip_startup_header([line.strip() for line in lines[:starts[0]] if line.strip()])
+    history = [line for line in lines[:starts[0]] if line]
+    # A pane may start mid-example. Even a bare fence could open or close it,
+    # and stripping startup paths would discard a tilde fence.
+    if harness == 'codex' and lines[starts[0]].lstrip().startswith(HEADINGS[1]):
+        if any('```' in line or '~~~' in line for line in history):
+            return None
+    prefix = _strip_startup_header([line.strip() for line in history])
     lines = lines[starts[0]:]
     while lines and not lines[-1]:
         lines.pop()
@@ -568,8 +585,12 @@ def parse_screen(text, command, harness=None):
                 kind = 'mcp'
             except (ValueError, TypeError):
                 return None
-    elif (harness == 'codex' and not prefix and footer == 'Press enter to confirm or esc to cancel'
+    elif (harness == 'codex' and footer == 'Press enter to confirm or esc to cancel'
             and body[0] == HEADINGS[1]):
+        if prefix:
+            running = re.fullmatch(r'• Running (.+)', history[-1])
+            if not running or len(body) != 4 or body[3] != '$ ' + running[1]:
+                return None
         if (len(body) == 4 and body[1] == 'Environment: local' and body[2].startswith('Reason: ')
                 and len(body[2]) > 8 and body[3].startswith('$ ') and len(body[3]) > 2
                 and len(labels) == 3 and labels[0] == COMMAND_CHOICES[0] and labels[2] == COMMAND_CHOICES[2]
@@ -627,11 +648,10 @@ class ApprovalCoordinator:
             if (harness in ('codex', 'dsh', 'claude') and panel_candidate(snapshot['text'])
                     or harness == 'claude' and claude_written_answer(snapshot['text'])):
                 snapshot = await self.bridge.approval_capture_locked(pane, styled=True)
-        if (harness == 'claude' and snapshot['command'] in SHELLS
-                and parse_permission_screen(snapshot['text'], harness, harness)):
-            # The screen selects the proof to request; only a live foreground
-            # process can authorize using the Claude parser for this shell.
-            snapshot = await self.bridge.approval_capture_locked(pane, wrapped_claude=True)
+        if snapshot['command'] in SHELLS and wrapped_approval_screen(snapshot['text'], harness):
+            # The screen selects the proof to request, not the identity to trust.
+            snapshot = await self.bridge.approval_capture_locked(
+                pane, wrapped_harness=harness, styled=harness == 'hermes')
         return dict(snapshot, harness=harness)
 
     @staticmethod

@@ -513,7 +513,7 @@ class TmuxControlBridge:
         self._incarnation = uuid.uuid4().hex
         self._approval_revisions: dict[str, int] = {}
         self._approval_layout_revision = 0
-        self._approval_captures: dict[str, tuple[tuple[int, int], tuple | None]] = {}
+        self._approval_captures: dict[str, tuple[tuple[int, int], tuple | None, str | None, str | None]] = {}
         self._approval_observations: dict[asyncio.Future, str] = {}
         self._command_observers: dict[asyncio.Future, Callable[[CommandResult], None]] = {}
         self.master_fd: int | None = None
@@ -1728,12 +1728,12 @@ class TmuxControlBridge:
     def _approval_generation(self, pane_id):
         return self._approval_revisions.get(pane_id, 0), self._approval_layout_revision
 
-    async def approval_capture_locked(self, pane_id, *, styled=False, wrapped_claude=False):
+    async def approval_capture_locked(self, pane_id, *, styled=False, wrapped_harness=None):
         """Only the current tmux screen, never saved or recorder history."""
-        from pane_submission import SHELLS, wrapped_claude_identity
-        from reader_approval import parse_permission_screen
+        from pane_submission import SHELLS, wrapped_approval_identity
+        from reader_approval import wrapped_approval_screen
 
-        fields = self._WRAPPED_APPROVAL_FIELDS if wrapped_claude else self._APPROVAL_FIELDS
+        fields = self._WRAPPED_APPROVAL_FIELDS if wrapped_harness else self._APPROVAL_FIELDS
         args = ['display-message', '-p', '-t', pane_id, fields]
         for _ in range(3):
             revision = self._approval_generation(pane_id)
@@ -1741,24 +1741,26 @@ class TmuxControlBridge:
             if len(before) != 1:
                 break
             meta = before[0].split('\t')
-            if len(meta) != (11 if wrapped_claude else 9) or meta[1:3] != [self.config.session, pane_id] or meta[6] != '0':
+            if len(meta) != (11 if wrapped_harness else 9) or meta[1:3] != [self.config.session, pane_id] or meta[6] != '0':
                 break
             foreground = None
             command = meta[8]
-            if wrapped_claude:
+            if wrapped_harness:
                 if meta[10] != '0' or not re.fullmatch(r'[1-9][0-9]*', meta[3]):
                     break
+                if wrapped_harness != 'claude' and command not in SHELLS:
+                    break
                 if command in SHELLS:
-                    foreground = await asyncio.to_thread(wrapped_claude_identity, int(meta[3]), meta[9])
+                    foreground = await asyncio.to_thread(wrapped_approval_identity, wrapped_harness, int(meta[3]), meta[9])
             lines = await self._approval_command_locked(['capture-pane', '-p', '-e' if styled else '-J', '-t', pane_id])
             after = await self._approval_command_locked(args, limit=4096)
             if before != after:
                 continue
             text = '\n'.join(lines).rstrip()
             if foreground is not None:
-                if (parse_permission_screen(text, 'claude', 'claude')
-                        and await asyncio.to_thread(wrapped_claude_identity, *foreground[:2]) == foreground):
-                    command = 'claude'
+                if (wrapped_approval_screen(text, wrapped_harness)
+                        and await asyncio.to_thread(wrapped_approval_identity, wrapped_harness, *foreground[:2]) == foreground):
+                    command = wrapped_harness
                     meta.append(foreground)
                 else:
                     foreground = None
@@ -1766,7 +1768,7 @@ class TmuxControlBridge:
             # text and its authorization together.
             if revision != self._approval_generation(pane_id):
                 continue
-            self._approval_captures[pane_id] = (revision, foreground)
+            self._approval_captures[pane_id] = (revision, foreground, wrapped_harness, before[0])
             return dict(text=text, command=command, identity=meta)
         raise RuntimeError('approval target changed')
 
@@ -1779,30 +1781,33 @@ class TmuxControlBridge:
                 raise RuntimeError('approval target unavailable')
             stage = 'admission_refused'
             await asyncio.to_thread(admit_command, self.config.tmux_bin, args, session=self.config.session)
-            revision, foreground = self._approval_captures.get(pane_id, (None, None))
+            revision, foreground, wrapped_harness, captured = self._approval_captures.get(pane_id, (None,) * 4)
             if redraw is not None:
                 from pane_submission import wrapped_claude_foreground
 
                 identity, screen_matches, still_current = redraw
                 stage = 'foreground_changed'
-                if foreground is None or identity[-1] != foreground:
+                if wrapped_harness != 'claude' or foreground is None or identity[-1] != foreground:
                     raise RuntimeError('approval foreground proof unavailable')
                 terminal = wrapped_claude_foreground(foreground)
                 if terminal is None:
                     raise RuntimeError('approval foreground unavailable before capture')
                 layout = self._approval_layout_revision
             if foreground is not None:
-                from pane_submission import wrapped_claude_identity
+                from pane_submission import wrapped_approval_identity
 
                 pid, tty = foreground[:2]
-                target = (self._WRAPPED_APPROVAL_FIELDS if redraw is not None else
-                          '#{pane_id}\t#{pane_pid}\t#{pane_tty}\t#{pane_dead}')
-                expected = '\t'.join(identity[:-1]) if redraw is not None else f'{pane_id}\t{pid}\t{tty}\t0'
+                target, expected = self._WRAPPED_APPROVAL_FIELDS, captured
+                if redraw is not None:
+                    expected = '\t'.join(identity[:-1])
+                elif wrapped_harness == 'claude':
+                    target = '#{pane_id}\t#{pane_pid}\t#{pane_tty}\t#{pane_dead}'
+                    expected = f'{pane_id}\t{pid}\t{tty}\t0'
                 stage = 'foreground_metadata_unavailable'
                 metadata = await self._approval_command_locked(['display-message', '-p', '-t', pane_id, target], limit=4096)
                 stage = 'foreground_changed'
                 if (metadata != [expected]
-                        or await asyncio.to_thread(wrapped_claude_identity, pid, tty) != foreground):
+                        or await asyncio.to_thread(wrapped_approval_identity, wrapped_harness, pid, tty) != foreground):
                     raise RuntimeError('approval foreground process changed before key write')
             if redraw is None and revision != self._approval_generation(pane_id):
                 stage = ('admission_refused' if revision is not None and revision[1] != self._approval_layout_revision

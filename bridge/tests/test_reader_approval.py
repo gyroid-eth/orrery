@@ -289,6 +289,19 @@ def test_numbered_choice_with_a_gap_offers_only_cancel():
     assert [choice['label'] for choice in value['choices']]==['Cancel (Esc)']
 
 
+RUNNING = '• Running /bin/bash ~/fixture/run.sh'
+
+
+@pytest.mark.parametrize('prefix', [
+    'Example of a previous screen:', '> ' + RUNNING, '  ' + RUNNING,
+    '• Running /bin/bash ~/fixture/run.sh extra', RUNNING + '\nOther output',
+    '~~~', '```', '~~~sh\n' + RUNNING, '```bash\n' + RUNNING,
+    '```\n' + RUNNING, '~~~\n' + RUNNING, '› ```\n' + RUNNING,
+])
+def test_codex_command_rejects_quoted_or_mismatched_history(prefix):
+    assert parse_screen(prefix + '\n\n' + COMMAND, 'codex', 'codex') is None
+
+
 def test_numbered_choice_keeps_the_existing_known_menu_path():
     # The complete menus above stay on their own kinds and keys.
     assert parse_screen(READ,'claude','claude')['kind']=='read'

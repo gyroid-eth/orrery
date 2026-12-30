@@ -1,4 +1,4 @@
-"""Reader approvals require the shell's live foreground Claude."""
+"""Reader approvals require the shell's live foreground editor."""
 import contextlib
 from dataclasses import replace
 import os
@@ -11,6 +11,7 @@ import mobile_input
 import orrery_backend as backend
 import pane_submission as submission
 from test_mobile_input import bridge_fixture
+from test_reader_approval import COMMAND as CODEX_COMMAND, MCP, CHOICE3, RUNNING, hermes_approval
 from test_reader_approval_folded import ready_record, screen
 
 
@@ -30,7 +31,7 @@ def foreground(monkeypatch, tmp_path):
         parent=SHELL_PID, group=EDITOR_PID, tty=TTY, pane_tty=TTY, comm='9.8.7',
         editor_state='S+', uid=os.getuid(), input=True, ambiguous=False,
         replace_during_capture=False, replace_on_send=None, wrapped_capture=False,
-        sent=[],
+        sent=[], width='80', height='24', dialog=DIALOG, shell='zsh', program='claude-code', provider='anthropic',
     )
 
     def processes(*_):
@@ -59,15 +60,15 @@ def foreground(monkeypatch, tmp_path):
         if args[0] == 'capture-pane':
             if state.wrapped_capture and state.replace_during_capture:
                 state.birth = 'editor-replaced'
-            return DIALOG.splitlines()
+            return state.dialog.splitlines()
         assert args[:3] == ['display-message', '-p', '-t']
         pane, fields = args[3:]
         state.wrapped_capture = '#{pane_tty}' in fields
         metadata = {
             'session_id': '$2', 'session_name': bridge.config.session,
             'pane_id': pane, 'pane_pid': str(state.pane_pid), 'pane_tty': '/dev/' + state.pane_tty,
-            'pane_width': '80', 'pane_height': '24', 'pane_in_mode': '0',
-            'alternate_on': '0', 'pane_current_command': 'zsh', 'pane_dead': '0',
+            'pane_width': state.width, 'pane_height': state.height, 'pane_in_mode': '0',
+            'alternate_on': '0', 'pane_current_command': state.shell, 'pane_dead': '0',
         }
         return ['\t'.join(metadata[name[2:-1]] for name in fields.split('\t'))]
 
@@ -75,7 +76,9 @@ def foreground(monkeypatch, tmp_path):
         if args[0] == 'send-keys' and state.replace_on_send:
             setattr(state, *state.replace_on_send)
 
-    async def write(payload):
+    async def write(payload, *, before_first=None):
+        if before_first:
+            before_first()
         state.sent.append(payload)
         bridge._pending_blocks.popleft().set_result(control_server.CommandResult(True, []))
 
@@ -83,14 +86,15 @@ def foreground(monkeypatch, tmp_path):
         return SimpleNamespace(lines=DIALOG.splitlines())
 
     async def roster(_):
-        return {'agents': [dict(name=bridge.config.session, program='claude-code',
-                               provider='anthropic', running=True)]}
+        return {'agents': [dict(name=bridge.config.session, program=state.program,
+                               provider=state.provider, running=True)]}
 
     async def record(_, _bridge, pane):
         assert pane == PANE
         return ready_record(COMMAND)
 
     bridge._approval_command_locked = command
+    bridge._read_ready = lambda: None
     bridge._write_master = write
     bridge.capture_mobile_preview = capture
     monkeypatch.setattr(control_server, 'admit_command', admit)
@@ -123,6 +127,165 @@ class Desktop:
 
     async def submit(self, view):
         return (await self.request('answer', token=view['token'], choice=2, operation='fixture'))['state']
+
+
+@pytest.fixture(params=['linux', 'darwin'])
+def shell_editor(foreground, request, monkeypatch):
+    bridge, state = foreground
+    state.program, state.provider = 'codex', 'openai'
+    state.shell = 'bash' if request.param == 'linux' else 'zsh'
+    state.dialog, state.pane_tty = CODEX_COMMAND, 'null'
+    state.image, state.npm, state.missing = 'codex', False, False
+    monkeypatch.setattr(submission.sys, 'platform', request.param)
+    monkeypatch.setattr(submission._core.sys, 'platform', request.param)
+    import backend_lifecycle
+    state.argv = ['python3', 'unrelated.py', 'hermes']
+    monkeypatch.setattr(submission, '_process_argv', lambda pid: state.argv)
+    monkeypatch.setattr(backend_lifecycle, '_darwin_argv', lambda pid: state.argv)
+    node = EDITOR_PID - 1
+
+    def children(pid):
+        if pid == SHELL_PID and state.npm:
+            return [node]
+        if pid != (node if state.npm else SHELL_PID) or state.missing:
+            return []
+        return [EDITOR_PID, EDITOR_PID + 1] if state.ambiguous else [EDITOR_PID]
+
+    def process(_, pid, terminal=False):
+        if pid == SHELL_PID:
+            parent, image, birth = 1, state.shell, 'shell'
+        elif pid == node:
+            parent, image, birth = SHELL_PID, 'node', 'npm'
+        elif state.birth:
+            parent, image, birth = node if state.npm else SHELL_PID, state.image, state.birth
+        else:
+            return None
+        return dict(pid=pid, ppid=parent, uid=os.getuid() if pid == SHELL_PID else state.uid,
+                    comm=image, executable='/fixture/' + image, birth=birth,
+                    group=state.group, foreground=EDITOR_PID, tty=os.stat('/dev/null').st_rdev)
+
+    def processes(*_):
+        rows = []
+        for pid in [SHELL_PID, *children(SHELL_PID), *(children(node) if state.npm else [])]:
+            row = process(None, pid)
+            if row:
+                rows.append(f"{pid} {row['ppid']} {state.group} {EDITOR_PID} null S+ {row['comm']}")
+        return '\n'.join(rows)
+
+    monkeypatch.setattr(mobile_input.OSObserver, 'process', process)
+    monkeypatch.setattr(submission, '_darwin_child_pids', children)
+    monkeypatch.setattr(submission._core, 'process_columns', processes)
+    return bridge, state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('npm', [False, True])
+@pytest.mark.parametrize('dialog,kind,key', [(CODEX_COMMAND, 'command', b'y'), (MCP, 'mcp', b'Enter')])
+async def test_wrapped_codex_approval(shell_editor, npm, dialog, kind, key):
+    bridge, state = shell_editor
+    state.npm, state.dialog = npm, dialog
+    if npm:
+        state.image = 'codex-aarch64-apple-darwin'
+    client = Desktop(bridge)
+    view = await client.review()
+    assert view['state'] == 'ready' and view['kind'] == kind
+    result = await client.request('answer', token=view['token'], choice=1, operation='fixture')
+    assert result['state'] == 'sent' and len(state.sent) == 1
+    assert state.sent[0].endswith(key + b'\n')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('height,history', [
+    (42, '  >_ OpenAI Codex (v0.179.0)\n     ~/fixture/ws\n\n  Tip: ...\n\n\n› Run the fixture.'),
+    (24, '  >_ OpenAI Codex (v0.179.0)\n     ~/fixture/ws\n\n  Tip: ...\n\n› Run the fixture.'),
+    (24, '• Previous step completed.'),
+])
+async def test_wrapped_codex_command_after_history(shell_editor, height, history):
+    bridge, state = shell_editor
+    state.width, state.height = '140', str(height)
+    state.dialog = history + '\n\n\n' + RUNNING + '\n\n\n  ' + CODEX_COMMAND
+    state.dialog = '\n' * (height - len(state.dialog.splitlines())) + state.dialog
+    client = Desktop(bridge)
+    view = await client.review()
+    assert view['state'] == 'ready' and view['kind'] == 'command'
+    result = await client.request('answer', token=view['token'], choice=3, operation='fixture')
+    assert result['state'] == 'sent' and len(state.sent) == 1 and state.sent[0].endswith(b' Escape\n')
+
+
+@pytest.mark.asyncio
+async def test_wrapped_codex_history_still_binds_the_approval(shell_editor):
+    bridge, state = shell_editor
+    state.dialog = '› First request\n' + RUNNING + '\n' + CODEX_COMMAND
+    client = Desktop(bridge)
+    view = await client.review()
+    state.dialog = state.dialog.replace('First request', 'Other request')
+    assert await client.submit(view) == 'changed'
+    assert not state.sent
+
+
+@pytest.fixture(params=['codex', 'hermes'])
+def wrapped(shell_editor, request):
+    bridge, state = shell_editor
+    if request.param == 'hermes':
+        state.program = state.image = 'hermes'
+        state.dialog = hermes_approval()
+    return bridge, state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('argv', [None, ['python3', '/fixture/bin/hermes'], ['Python', '-m', 'hermes_cli.main']])
+async def test_wrapped_hermes_approval(shell_editor, argv):
+    bridge, state = shell_editor
+    state.program, state.dialog = 'hermes', hermes_approval()
+    state.image, state.argv = (argv[0] if argv else 'hermes'), argv
+    client = Desktop(bridge)
+    view = await client.review()
+    assert view['state'] == 'ready' and view['harness'] == 'hermes'
+    result = await client.request('answer', token=view['token'], choice=1, operation='fixture')
+    assert result['state'] == 'sent' and len(state.sent) == 1
+    assert state.sent[0].endswith(b'Enter\n')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('field,value', [
+    ('image', 'python3'), ('pane_tty', 'invalid'),
+    ('missing', True), ('ambiguous', True), ('image', 'node'), ('image', 'sleep'),
+    ('uid', -1), ('birth', None), ('group', SHELL_PID), ('replace_during_capture', True),
+    ('dialog', CHOICE3.replace('  3. No', '  4. No')), ('dialog', 'Unknown screen'),
+])
+async def test_unproven_editor_never_offers_keys(wrapped, field, value):
+    bridge, state = wrapped
+    setattr(state, field, value)
+    view = await Desktop(bridge).review()
+    assert 'token' not in view and not state.sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change', [('birth', 'new'), ('image', 'node'), ('ambiguous', True),
+                                    ('pane_pid', SHELL_PID + 1)])
+async def test_wrapped_editor_rechecked_before_send(wrapped, change):
+    bridge, state = wrapped
+    client = Desktop(bridge)
+    view = await client.review()
+    state.replace_on_send = change
+    result = await client.request('answer', token=view['token'], choice=1, operation='fixture')
+    assert result['state'] in {'refused', 'changed', 'terminal'}
+    assert not state.sent
+
+
+@pytest.mark.asyncio
+async def test_wrapped_approval_does_not_retry_a_redraw(wrapped):
+    bridge, state = wrapped
+    client = Desktop(bridge)
+    view = await client.review()
+
+    def redraw():
+        bridge._approval_revisions[PANE] = bridge._approval_revisions.get(PANE, 0) + 1
+
+    bridge._read_ready = redraw
+    result = await client.request('answer', token=view['token'], choice=1, operation='fixture')
+    assert result['state'] in {'refused', 'terminal'}
+    assert not state.sent
 
 
 class Phone:
