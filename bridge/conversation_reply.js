@@ -125,7 +125,7 @@
     let key,record={revision:null},pending=false,collapsed=false,restoring=false,queue=Promise.resolve(),generation=0;
     let sending=false,windowAtOpen,restoreFailed=false;
     function toggle(){
-      if(pending)return;
+      if(pending||reader.pinBusy())return;
       collapsed=!collapsed;
       save();
     }
@@ -298,7 +298,7 @@
       });
     }
     async function submit(deliver,clearComments){
-      if(pending||restoring||!key||key!==identity())return;
+      if(pending||restoring||!key||key!==identity()||reader.pinBusy())return;
       const id=key,turn=generation;
       const current=()=>turn===generation&&identity()===id;
       const draft=input.value,entries=attachments.entries,revision=draftRevision();
@@ -456,7 +456,56 @@
     }
     // A pinned note is saved at each letter. Only its own row changes: drawing every row again
     // would also draw the small picture of every marked page again.
-    let pinRows=[];
+    let pinRows=[],pinController,activeTools,deferredPaint=false;
+    function pinBusy(){
+      if(activeTools?.finishVoice()||card.querySelector('[data-picking]')){
+        onError('Wait for dictation or file selection to finish, then try again.');
+        return true;
+      }
+      return false;
+    }
+    function flushPaint(){
+      if(deferredPaint&&!activeTools&&!card.querySelector('[data-picking]')){
+        repaint();size();
+      }
+    }
+    function pinEditor(row,index,comment,note){
+      const box=document.createElement('div'),signal=pinController.signal;
+      const mayEdit=()=>!signal.aborted&&!pins.locked()&&row.isConnected&&pinRows[index]===row;
+      let tools;
+      tools=root.OrreryCommentTools.attach({box,textarea:comment,signal,mayEdit,onError,
+        onChange(){
+          if(signal.aborted||!tools)return;
+          if(box.hasAttribute('data-comment-voice'))activeTools=tools;
+          else if(activeTools===tools){
+            activeTools=null;
+            queueMicrotask(flushPaint);
+          }
+          if(!mayEdit())return;
+          const old=reference.quotes[index].attachments||[],next=tools.entries();
+          if(old.length===next.length&&old.every((file,i)=>file===next[i]))return;
+          if(setComment(index,comment.value,next)){
+            root.OrreryCommentTools.releaseEntries(old.filter(file=>!next.includes(file)));
+          }else{
+            tools.load(old);
+            root.OrreryCommentTools.releaseEntries(next.filter(file=>!old.includes(file)));
+          }
+        }});
+      tools.load(note.attachments||[]);
+      box.addEventListener('focusin',()=>{
+        if(activeTools!==tools)activeTools?.finishVoice();
+        tools.syncAvailability();
+      });
+      // Safari can blur the textarea without focusing the pressed button.
+      box.onpointerdown=e=>e.target.closest('button')?.focus({preventScroll:true});
+      const picker=box.querySelector('input[type=file]');
+      picker.onclick=()=>box.toggleAttribute('data-picking',true);
+      for(const event of ['cancel','change'])picker.addEventListener(event,()=>{
+        box.removeAttribute('data-picking');
+        flushPaint();
+      });
+      return box;
+    }
     function showComment(index,files){
       const note=reference.quotes[index],row=pins&&pinRows[index],now=note.attachments||[];
       if(!row?.isConnected||files.length!==now.length||files.some((file,i)=>file!==now[i])){repaint();size();return;}
@@ -465,6 +514,16 @@
       if(item){nameInk(row,note);if(!sameDrawing(inkItems.get(proof),item))paintInk(proof);}
     }
     function repaint(){
+      // Keep the original row and its sink until the last words or files arrive.
+      if(pins&&reference?.quotes&&(activeTools||card.querySelector('[data-picking]'))){
+        deferredPaint=true;
+        return;
+      }
+      deferredPaint=false;
+      pinController?.abort();
+      activeTools=null;
+      pinRows=[];
+      if(pins)pinController=new AbortController();
       const notes=reference?.quotes;
       if(!notes){
         card.classList.remove('has-document-notes');card.replaceChildren(label,quote,edit,remove);
@@ -493,7 +552,7 @@
         };
         const fileList=document.createElement('ul');fileList.className='prompt-attachments conversation-reply-note-files';
         fileList.hidden=!note.attachments?.length;
-        for(const entry of note.attachments||[]){
+        if(!pins)for(const entry of note.attachments||[]){
           const item=document.createElement('li');item.className='prompt-attachment';item.title=entry.name;
           const name=document.createElement('span');name.className='prompt-file-name';name.textContent=entry.name;
           const del=document.createElement('button');del.type='button';del.className='prompt-file-remove';
@@ -558,7 +617,7 @@
           comment.className='pin-text';
           comment.onfocus=()=>{comment.style.height='auto';comment.style.height=comment.scrollHeight+'px';};
           comment.addEventListener('input',comment.onfocus);
-          row.replaceChildren(chip,comment,close,fileList);
+          row.replaceChildren(chip,pinEditor(row,index,comment,note),close);
           nameInk(row,note);
           if(/\.xlsx$/i.test(note.path)&&note.heading){
             comment.dataset.cellNote=index;
@@ -618,7 +677,7 @@
       onError('Removed '+(reference?.kind==='text'?'quote ':'note ')+(index+1)+' with '+summary+' · Not sent.');
     }
     function removeNote(index){
-      if(pins&&pins.locked())return;
+      if(pins&&(pins.locked()||pinBusy()))return;
       const removed=reference.quotes[index];
       const remaining=reference.quotes.filter((_,i)=>i!==index);
       if(bundleBytes!==null)bundleBytes-=noteBytes(removed);
@@ -942,7 +1001,7 @@
         target=getTarget(agent);reference={kind:'document',agent,quotes};
         bundleBytes=quotes.reduce((sum,n)=>sum+noteBytes(n),0);version++;card.hidden=false;
         repaint();size();showMarks();
-      },add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,get version(){return version;},
+      },pinBusy,add,guard,compose,clear,clearSentMessages,capturePdfRegionPreflight,captureImageRegionPreflight,get version(){return version;},
       get document(){return publicDocument();},
       get hasReference(){return Boolean(reference);},
       get hasStaleImageNotes(){return Boolean(reference?.quotes?.some(note=>note.imageRegionProof&&root.OrreryImageRegionNote?.isStale?.(note.imageRegionProof)));},
