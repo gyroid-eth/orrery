@@ -390,6 +390,11 @@
     remove.textContent='×';remove.title='Remove reference';remove.setAttribute('aria-label',remove.title);
     card.append(label,quote,edit,remove);host.prepend(card);
     for(const type of ['pointerdown','mousedown','keydown','keyup'])card.addEventListener(type,event=>event.stopPropagation());
+    // The tools below a note's text go with its focus. Keep it until the click, or the rows move up and the click misses its button.
+    if(pins)card.addEventListener('mousedown',event=>{
+      const button=event.target.closest('.pin-line button');
+      if(button&&!button.closest('.has-comment-tools:focus-within'))event.preventDefault();
+    });
     function size(){
       if(pins)return;
       const space=reference?Math.ceil(card.getBoundingClientRect().height)+8:0;
@@ -497,7 +502,7 @@
         tools.syncAvailability();
       });
       // Safari can blur the textarea without focusing the pressed button.
-      box.onpointerdown=e=>e.target.closest('button')?.focus({preventScroll:true});
+      box.onpointerdown=e=>{if(box.contains(document.activeElement))e.target.closest('button')?.focus({preventScroll:true});};
       const picker=box.querySelector('input[type=file]');
       picker.onclick=()=>box.toggleAttribute('data-picking',true);
       for(const event of ['cancel','change'])picker.addEventListener(event,()=>{

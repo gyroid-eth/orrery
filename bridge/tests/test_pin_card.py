@@ -1187,6 +1187,24 @@ def test_review_no_copy(staged,mode):
     assert js("readDraft().then(d=>d.notes.length===1&&!('summary' in d)&&!('attachments' in d))")
 
 
+def test_note_buttons_while_another_note_is_edited(staged):
+    js,wait,_=staged
+    js("""note();note('Second');
+      const field=document.querySelector('.pin-line:last-child input[type=file]'),data=new DataTransfer();
+      data.items.add(new File(['text'],'own.txt',{type:'text/plain'}));
+      field.files=data.files;field.dispatchEvent(new Event('change',{bubbles:true}))""")
+    wait("pinDeck.reader.notes[1].attachments?.length===1")
+    js.press('.pin-text')
+    js.press('.pin-line:last-child .prompt-file-remove')
+    assert js("pinDeck.reader.notes[1].attachments.length")==0
+    js("document.querySelector('.pin-text').focus()")
+    js.press('.pin-line:last-child .pin-number')
+    assert js("document.activeElement.value")=='Second'
+    js("document.querySelector('.pin-text').focus()")
+    js.press('.pin-line:last-child .pin-remove')
+    assert js("pinDeck.reader.notes.map(note=>note.comment)")==['Review']
+
+
 def test_review_last_pin_plain_text(staged):
     js,wait,_=staged
     js("note();summary('Plain')")
