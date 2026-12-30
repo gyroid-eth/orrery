@@ -1271,7 +1271,7 @@ def test_steer_one_shot_sends_once_and_leaves_button_and_enter_on_normal_send(co
       promptSendBtn.click();""")
     wait("!promptBusy&&packets.some(packet=>packet.type==='steer-prompt')")
     assert js("""Object.keys(packets.find(packet=>packet.type==='steer-prompt')).sort()""") == [
-        'data', 'incarnation', 'inputAck', 'paneId', 'session', 'type',
+        'data', 'incarnation', 'inkTicket', 'inputAck', 'paneId', 'session', 'type',
     ]
     assert js("packets.find(packet=>packet.type==='steer-prompt').data") == 'Check timeout first'
     assert js("toastEl.textContent.includes('Terminal accepted')")
