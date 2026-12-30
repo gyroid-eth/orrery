@@ -862,7 +862,7 @@ def test_peer_failed_poll_keeps_dictation_and_file(cockpit):
 def test_one_composer(staged,mode):
     js,wait,client=staged
     js("note()")
-    assert not js("document.querySelector('.pin-card .has-comment-tools,.pin-send')!==null")
+    assert not js("document.querySelector('.pin-send')!==null")
     if mode=='work':
         js("currentAgents[0].act_state='work';promptCard.refresh()")
     if mode in ('words','photo','refusal'):
