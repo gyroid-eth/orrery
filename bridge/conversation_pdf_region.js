@@ -1581,6 +1581,7 @@
     // An Edit view counts as open for its file once its pages were asked for.
     const ink=!fill?null:root.OrreryInk?.mount({
       host:beside.closest('.conversation-preview')||section,scroller,signal:layout.signal,stage,proofs,field:'pdfRegionProof',mine,
+      share:()=>!source.peerPdf?.()&&{target:{...grant,version:scope.version},current:scope.current},
       current:item=>item.version===scope.version&&!item.stale,composer:()=>composer,
       ready(){if(!scope.current()||saving||pending())return false;if(selected)resetSelection();return true;},
       zoom:r=>setZoom(Math.max(.5,Math.min(3,zoom*r))),

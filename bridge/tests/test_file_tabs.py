@@ -267,6 +267,41 @@ def draw(js, wait, client, index):
     _drag(client, x+w*.42, y+h*.32, x+w*.65, y+h*.36)
 
 
+def test_shared_file_tab_ink_stays_with_its_composer(cockpit, tmp_path):
+    js, wait, client, *_ = cockpit
+    js("""(()=>{
+        const prior=window.fetch,points=new Float32Array([40,50,160,240]);
+        const mark=['a'.repeat(48),1,{type:0,w:4,color:'#123456',alpha:90},
+          btoa(String.fromCharCode(...new Uint8Array(points.buffer)))];
+        window.fetch=(url,opts)=>{
+          if(!String(url).endsWith('/conversation/ink'))return prior(url,opts);
+          const req=JSON.parse(opts.body);
+          if(req.action==='wait')return new Promise(()=>{});
+          const draft=req.session==='ReviewFixture'?[mark]:[];
+          return Promise.resolve(Response.json({ok:true,others:[],draft}));
+        };
+    })()""")
+    open_file(cockpit, tmp_path, 'png')
+    wait("pinDeck.reader.notes.length===1")
+    js("""currentAgents.push({...currentAgents[0],name:'SecondFixture',mail_agent_id:34,transcript_path:'/fixture/B.jsonl'});
+        createPane('SecondFixture',{paneId:'%902',windowId:'@902',width:80,height:20},{render:false});
+        files.sent=[];
+        requestComposerInput=async(target,request)=>{
+            files.sent.push([target.session,request.data]);return {status:'accepted'};
+        };
+        setActive('%902')""")
+    wait("activeSession()==='SecondFixture'&&pinDeck.owner()?.endsWith(':34')&&!pinDeck.reader.hasReference")
+    assert js("!!document.querySelector('.file-tab')")
+    js.press('#promptInput')
+    client.call('Input.insertText',text='Second only')
+    js.press()
+    wait("!promptBusy&&files.sent.length===1")
+    assert js("files.sent")==[['SecondFixture','Second only']]
+    assert js("!files.uploads.length")
+    js("setActive('%901')")
+    wait("activeSession()==='ReviewFixture'&&pinDeck.reader.notes.length===1")
+
+
 def test_file_tab_ink_to_two_mentions(cockpit, tmp_path):
     js, wait, client = open_file(cockpit, tmp_path, 'png')
     js("""currentAgents.push({...currentAgents[0],name:'SecondFixture',mail_agent_id:34});

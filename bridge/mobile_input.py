@@ -435,7 +435,8 @@ class InputCoordinator:
     """One reader/owner scoped, bounded, memory-only pane/confirmation authority."""
     def __init__(self,resolver,get_bridge,*,enabled=False,clock=time.monotonic,image_workspace=None,
                  approval_for=None, session_controls=None, viewport=None, audit=None,
-                 instance_identity=None, verify_instance_target=None):
+                 instance_identity=None, verify_instance_target=None, ink_store=None):
+        self.ink_store=ink_store
         # viewport(bridge, pane_id, cols, rows, holder) -> alternate screen?
         self.viewport=viewport
         self.resolver=resolver;self.get_bridge=get_bridge;self.enabled=enabled;self.clock=clock
@@ -550,7 +551,9 @@ class InputCoordinator:
     async def request(self,operation,payload, *, expanded_preview=False, preview_lines=None, preview_bytes=None,
                       attachment_label=None, session_capability=False, session_resume_capability=False,
                       managed_send=False, permission_batch=False, exit_after_turn=False, steer_capability=False,
-                      viewport_capability=False, instance_identity_capability=False, session_speed_capability=False):
+                      viewport_capability=False, instance_identity_capability=False, session_speed_capability=False, ink=None):
+        if ink is not None and self.ink_store is None:
+            raise InputRefused("input_unavailable")
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'},
@@ -775,7 +778,9 @@ class InputCoordinator:
                                deadline=time.monotonic()+min(5,max(0,row['expires']-self.clock())))
                 if operation == 'queue':
                     diagnostics = {}
-                    outcome = await row['bridge'].send_confirmed_input(row['pane_id'], payload['text'], mode=action,
+                    write = row['bridge'].send_confirmed_input
+                    if ink:write = self.ink_store.ink_writer(ink,descriptor['name'],write)
+                    outcome = await write(row['pane_id'], payload['text'], mode=action,
                                                                       diagnostics=diagnostics, **options)
                     if action == 'queue' and outcome == 'refused':
                         reason = diagnostics.get('reason')
@@ -1082,7 +1087,9 @@ class InputCoordinator:
                     else:
                         options = dict(deadline=time.monotonic() + min(5, max(0, row['expires'] - self.clock())),
                                        mode=mode)
-                    outcome=await bridge.send_confirmed_input(descriptor['pane_id'],row['text'],
+                    write=bridge.send_confirmed_input
+                    if ink:write=self.ink_store.ink_writer(ink,descriptor['name'],write)
+                    outcome=await write(descriptor['pane_id'],row['text'],
                         admission=self._admission(descriptor,valid),valid=valid,claim=claim,
                         diagnostics=diagnostics,**options)
             # Claiming the intent reserves one attempt. The sender can still
@@ -1200,6 +1207,13 @@ def install_routes(app,coordinator):
             if steer_capability:options['steer_capability']=True
             if viewport_capability:options['viewport_capability']=True
             if instance_identity_capability:options['instance_identity_capability']=True
+            tickets=request.headers.getall('X-ORRERY-Ink-Ticket', [])
+            if tickets:
+                enqueue = operation == 'queue' and isinstance(payload, dict) and payload.get('action') == 'queue'
+                if ((operation != 'commit' and not enqueue) or len(tickets)!=1
+                        or not re.fullmatch(r'[0-9a-f]{48}',tickets[0])):
+                    raise InputRefused('input_header_invalid')
+                options['ink']=tickets[0]
             value=await coordinator.request(operation,payload,**options)
             # Older relays require exactly contract, epoch and state for queue.
             if operation=='queue' and request.headers.getall('X-ORRERY-Mobile-Queue-Reason',[])!=['1']:
