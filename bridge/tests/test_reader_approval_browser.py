@@ -913,6 +913,23 @@ def test_cancel_only_menu_sends_escape(approval_browser):
     assert json.loads(pane.result.read_text())['key'] == '\x1b'
 
 
+def test_antigravity_limit_menu_says_why_and_closes(approval_browser):
+    js, wait, client, pane, _ = approval_browser
+    pane.change(fixture('agy_limit_80x24.txt').replace('\n', '\r\n'))
+    wait("document.querySelector('.reader-approval-title').textContent==='Quota limit reached (Google AI Pro)'")
+    assert js("document.querySelector('.reader-approval-main-title').textContent") == 'Usage limit reached'
+    if js("document.querySelector('.reader-approval-toggle').getAttribute('aria-expanded')") == 'false':
+        js("document.querySelector('.reader-approval-toggle').click()")
+    wait("document.querySelectorAll('.reader-approval-choice:enabled').length===1")
+    assert js("document.querySelector('.reader-approval-choice-copy').firstChild.textContent") == 'Close'
+    if folder := os.environ.get('ORRERY_SHOT_DIR'):
+        shot = client.call('Page.captureScreenshot', format='png')['data']
+        (Path(folder) / 'agy-limit.png').write_bytes(base64.b64decode(shot))
+    js("document.querySelector('.reader-approval-choice').click()")
+    wait("document.querySelector('.reader-approval').textContent.includes('Response sent')")
+    assert json.loads(pane.result.read_text())['key'] == '\x1b'
+
+
 def test_wrapped_read_menu_shows_its_explainer(approval_browser):
     js, wait, _, pane, _ = approval_browser
     pane.change(fixture('reader_read_60.txt'))

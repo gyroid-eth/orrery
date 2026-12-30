@@ -59,6 +59,12 @@ AGY_CHOICES = tuple(
     for enter in (submit, 'enter Submit All', 'enter Write-in')
     for leave in ('esc Skip', 'esc Later'))
 AGY_EDITORS = (AGY_EDITOR, 'enter Submit All · esc Back')
+# A narrow pane wraps the heading and the hint. The choices above "Not now"
+# depend on the plan, and some appear only after the menu has opened.
+AGY_LIMIT_MENU = re.compile(
+    r'Antigravity\s+CLI\s+quota\s+limit\s+reached\n(Quota\s+limit\s+reached(?:\s+\([^()]{1,64}\))?)\n'
+    r'(?:(?!> ).+\n)*(?:> .+\n(?:(?!> ).+\n)*|> )Not now\n'
+    r'Keyboard:\s+↑/↓\s+Navigate\s+enter\s+Select\s+esc\s+Close')
 AGY_APPROVAL_PROMPT = 'Run this command?'
 AGY_APPROVAL_CONTROLS = '↑/↓ Navigate · tab Amend · ctrl+g edit/expand command'
 AGY_APPROVAL_STATUS = re.compile(r'^(?:plan|auto|accept-edits) · [^·]+ · [a-z]+$')
@@ -973,6 +979,27 @@ def parse_cancel_only(text, harness, command=None):
                                             description='Close this menu without choosing.')],
                 selected=int(focused[0][2]), position=0, count=1, multiple=False,
                 draft='', control=' '.join(hints), summary='Menu · cancel only')
+
+
+def parse_agy_limit(text, harness, command):
+    """Offer only Close for Antigravity's usage-limit menu.
+
+    It opens by itself and covers the message box. Its rows lead to a purchase
+    or another menu, so no other key is derived from it.
+    """
+    if (harness != 'agy' or not command_matches(command, harness) or not isinstance(text, str)
+            or len(text) > 65536 or 'esc' not in text):
+        return None
+    rows = [row for line in SGR.sub('', text).splitlines()[-96:] if (row := line.strip())]
+    if len(rows) < 6 or not AGY_MENU_STATUS.fullmatch(agy_status(rows.pop())):
+        return None
+    top = next((i for i in reversed(range(len(rows))) if RULE.fullmatch(rows[i])), None)
+    menu = AGY_LIMIT_MENU.fullmatch('\n'.join(rows[top + 1:])) if top is not None else None
+    return menu and dict(
+        kind='cancel', menu='usage-limit', harness='agy', mode='choice',
+        title='Usage limit reached', body=' '.join(menu[1].split()),
+        choices=[dict(id=1, label='Close', description='Close this menu without choosing.')],
+        selected=1, default=0, summary=' '.join(menu[1].split()))
 
 
 def panel_candidate(text):

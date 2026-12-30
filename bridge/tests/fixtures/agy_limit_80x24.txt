@@ -1,0 +1,23 @@
+⚠ You've reached your Google AI Pro quota limit. Resets 3:09 AM.
+You can upgrade to a Google AI Ultra plan to receive higher rate limits.
+Upgrade to AI Ultra:
+https://antigravity.google/g1-upgrade?utm_campaign=argon_cli_limit
+Error ID: 00000000-0000-4000-8000-000000000000-1
+
+────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────
+Antigravity CLI  quota limit reached
+Quota limit reached  (Google AI Pro)
+
+> Upgrade to AI Ultra
+  You can upgrade to a Google AI Ultra plan to receive higher rate limits.
+  Add AI credits
+  Purchase top-up credits in your browser
+  Switch model
+  Continue with another available model (/model)
+  Not now
+
+Keyboard: ↑/↓ Navigate  enter Select  esc Close
+
+auto · Gemini Neon (High) · high

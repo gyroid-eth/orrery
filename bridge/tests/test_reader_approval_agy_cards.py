@@ -21,6 +21,7 @@ from test_mobile_input import bridge_fixture, phone_approval_http
 FIXTURES = Path(__file__).parent / 'fixtures'
 MCP = {size: (FIXTURES / f'agy_mcp_{size}.txt').read_text() for size in ('80x24', '50x30', '36x40')}
 QUESTIONS = {size: (FIXTURES / f'agy_question_{size}.txt').read_text() for size in ('80x24', '36x40')}
+LIMIT = (FIXTURES / 'agy_limit_80x24.txt').read_text()
 TOOL = 'orrery-mail/summarize_thread'
 # What Antigravity draws below its conversation while no menu is open.
 EDITOR = '\n' + '─' * 40 + '\n>\n' + '─' * 40 + '\n? for shortcuts\n'
@@ -322,6 +323,61 @@ def test_the_same_mcp_menu_is_offered_again_only_after_a_while(tmp_path, monkeyp
         assert result['state'] == 'sent' and len(state['keys']) == 2
 
     # asyncio's own clock must keep moving.
+    loop_clock = time.monotonic
+    monkeypatch.setattr(asyncio.BaseEventLoop, 'time', lambda self: loop_clock())
+    asyncio.run(run())
+
+
+def test_limit_menu_offers_only_close():
+    card = parse_screen(LIMIT, 'Python', 'agy')
+    assert (card['kind'], card['title'], card['body']) == (
+        'cancel', 'Usage limit reached', 'Quota limit reached (Google AI Pro)')
+    assert card['choices'] == [dict(id=1, label='Close', description='Close this menu without choosing.')]
+    narrow = LIMIT.replace('quota limit reached', 'quota\nlimit reached').replace('  esc Close', '\nesc Close')
+    moved = LIMIT.replace('> Upgrade', '  Upgrade').replace('  Not now', '> Not now')
+    assert parse_screen(narrow, 'agy', 'agy') == parse_screen(moved, 'agy', 'agy') == card
+
+
+@pytest.mark.parametrize('screen', [
+    LIMIT + EDITOR, LIMIT + '\nThat was the menu I saw.\n', LIMIT.rsplit('\nauto', 1)[0],
+    LIMIT.replace('> Upgrade', '  Upgrade'), LIMIT.replace('  Not now', '> Not now'),
+    LIMIT.replace('  esc Close', ''), LIMIT.replace('Quota limit reached', 'Quota is fine'),
+    LIMIT.replace('  Not now\n', ''),
+], ids=['quoted', 'text-below', 'no-status', 'no-focus', 'two-focus', 'no-close-key', 'other-menu', 'no-last-choice'])
+def test_text_like_a_limit_menu_gets_no_card(screen):
+    assert parse_screen(screen, 'agy', 'agy') is None
+
+
+@pytest.mark.parametrize('command,harness', [('bash', 'agy'), ('agy', 'codex')])
+def test_limit_menu_needs_the_antigravity_foreground(command, harness):
+    assert parse_screen(LIMIT, command, harness) is None
+
+
+@pytest.mark.parametrize('screen,later', [
+    (LIMIT, 'ready'), ('Which one should be used?\n\n> 1. First\n  2. Second\n\nesc to cancel\n', 'sent'),
+], ids=['limit', 'numbered'])
+def test_close_sends_only_escape_and_only_a_limit_menu_is_offered_again(tmp_path, monkeypatch, screen, later):
+    async def run():
+        clock = [100.0]
+        monkeypatch.setattr(reader_approval.time, 'monotonic', lambda: clock[0])
+        approvals, state = coordinator(tmp_path, screen, 'Python')
+        owner = object()
+        first = await approvals.inspect('%3', owner)
+        assert first['state'] == 'ready'
+        assert (await approvals.answer('%3', owner, first['token'], 1, 'operation-1'))['state'] == 'sent'
+        assert state['keys'] == [['Escape']]
+        # A message sent before the limit resets can bring the same menu back between two looks.
+        clock[0] += reader_approval.AGY_MCP_REPEAT_SECONDS - 1
+        assert (await approvals.inspect('%3', owner))['state'] == 'sent'
+        clock[0] += 1
+        second = await approvals.inspect('%3', owner)
+        assert second['state'] == later
+        if later == 'ready':
+            assert second['token'] != first['token']
+            state['screen'] = MCP['80x24']
+            stale = await approvals.answer('%3', owner, second['token'], 1, 'operation-2')
+            assert stale['state'] == 'changed' and state['keys'] == [['Escape']]
+
     loop_clock = time.monotonic
     monkeypatch.setattr(asyncio.BaseEventLoop, 'time', lambda self: loop_clock())
     asyncio.run(run())
