@@ -380,6 +380,43 @@ def test_desktop_restart_announcement_is_queued_before_phone_can_stop_the_pane()
     asyncio.run(run())
 
 
+def test_speed_is_one_live_codex_write_for_the_observed_launch_only():
+    async def run():
+        writes, refusal = [], []
+        row = dict(roster_row(running=True), effort_live=True, speed_live=True, speed="standard")
+
+        async def dashboard(path, payload=None, *, timeout):
+            if path in (ROW, "/api/agents?scope=live"):
+                return {"agents": [row]}
+            writes.append((path, payload))
+            if refusal:
+                return {"ok": False, "error_code": "speed_unavailable", "error": refusal[0]}
+            return {"ok": True, "action": "speed", "value": payload["speed"], "pending": True}
+
+        actions = SessionActions(dashboard)
+        expected = {"session_action_revision": row["session_action_revision"]}
+        for value in ("fast", "standard"):
+            result = await actions.run(NAME, "speed", value, desktop_expected=expected)
+            assert result == {"ok": True, "result": "speed", "value": value, "pending": True}
+            assert writes.pop() == ("/api/jump", {"session": NAME, "speed": value,
+                                                 "expected_start": row["session_action_revision"]})
+        # Codex has no such speed: its reason reaches the caller unchanged.
+        refusal.append("Codex did not switch: speed 'fast' is unavailable for this model")
+        refused = await actions.run(NAME, "speed", "fast", desktop_expected=expected)
+        assert not refused["ok"] and refused["error"] == refusal[0]
+        writes.clear()
+        for change in ({"speed_live": False}, {"harness_kind": "claude", "speed_live": None},
+                       {"session_action_revision": "c" * 64}):
+            original = row.copy()
+            row.update(change)
+            assert not (await actions.run(NAME, "speed", "fast", desktop_expected=expected))["ok"]
+            row.clear()
+            row.update(original)
+        assert writes == []
+
+    asyncio.run(run())
+
+
 def test_effort_is_one_live_write_without_stopping_or_resuming():
     async def run():
         writes = []

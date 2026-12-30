@@ -550,7 +550,7 @@ class InputCoordinator:
     async def request(self,operation,payload, *, expanded_preview=False, preview_lines=None, preview_bytes=None,
                       attachment_label=None, session_capability=False, session_resume_capability=False,
                       managed_send=False, permission_batch=False, exit_after_turn=False, steer_capability=False,
-                      viewport_capability=False, instance_identity_capability=False):
+                      viewport_capability=False, instance_identity_capability=False, session_speed_capability=False):
         fields={'capability':set(),'targets':{'name'},'preview':{'choice'},'prepare':{'choice','revision','text'},
                 'commit':{'intent','confirmation'},'cancel':{'intent'},'status':{'intent'},
                 'image':{'choice','revision','image'},'file':{'choice','revision','file'},
@@ -620,6 +620,7 @@ class InputCoordinator:
         if operation=='capability':
             features={'session_controls':True} if session_capability and self.session_controls is not None else {}
             if features and session_resume_capability:features['session_resume']=True
+            if features and session_speed_capability:features['session_speed']=True
             if steer_capability:features['steer']=True
             if viewport_capability and self.viewport is not None:features['viewport']=True
             if instance_identity_capability and self.instance_identity is not None:
@@ -1165,6 +1166,9 @@ def install_routes(app,coordinator):
         session_resume=request.headers.getall('X-ORRERY-Mobile-Session-Resume',[])
         if session_resume and (not session_capability or session_resume!=['1']):
             return reply({'error':'input_request_denied'},403)
+        session_speed=request.headers.getall('X-ORRERY-Mobile-Session-Speed',[])
+        if session_speed and (not session_capability or session_speed!=['1']):
+            return reply({'error':'input_request_denied'},403)
         managed_send=request.headers.getall('X-ORRERY-Mobile-Managed-Send',[])
         if managed_send and (operation!='session' or managed_send!=['1']):
             return reply({'error':'input_request_denied'},403)
@@ -1191,6 +1195,7 @@ def install_routes(app,coordinator):
             if permission_batch:options['permission_batch']=True
             if exit_after_turn:options['exit_after_turn']=True
             if session_resume:options['session_resume_capability']=True
+            if session_speed:options['session_speed_capability']=True
             if managed_send:options['managed_send']=True
             if steer_capability:options['steer_capability']=True
             if viewport_capability:options['viewport_capability']=True
