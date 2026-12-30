@@ -102,7 +102,7 @@
         return false;
       });
     },
-    attachFrame(){},
+    attachFrame(){return ()=>{};},
     requested,
     parseWords,
     storedWords,
@@ -378,11 +378,12 @@
     span.style.transform=`translate(${-field.scrollLeft}px,${-field.scrollTop}px)`;
     if(span.textContent!==masked+(field.nodeName==='TEXTAREA'?'\n':''))span.textContent=masked+(field.nodeName==='TEXTAREA'?'\n':'');
   }
+  const fieldEvents=['input','change','scroll','focus','blur','select'];
+  function fieldChanged(){syncField(this);}
   function trackField(field){
     if(!isTextField(field)||fields.has(field))return;
     fields.add(field);
-    for(const kind of ['input','change','scroll','focus','blur','select'])
-      field.addEventListener(kind,()=>syncField(field),{passive:true});
+    for(const kind of fieldEvents)field.addEventListener(kind,fieldChanged,{passive:true});
     syncField(field);
   }
   function trackFields(rootNode){
@@ -411,44 +412,72 @@
     doc.__orreryDemoObserved=true;
     if(doc.defaultView)patchValueSetters(doc.defaultView);
     walk(doc.documentElement);trackFields(doc.documentElement);
-    new MutationObserver(records=>{
+    const observer=new MutationObserver(records=>{
       for(const record of records){
         if(record.type==='characterData')maskText(record.target);
         else if(record.type==='attributes')maskAttributes(record.target);
         else for(const added of record.addedNodes){walk(added);trackFields(added);}
       }
       maskRows();
-    }).observe(doc.documentElement,{subtree:true,childList:true,characterData:true,
+    });
+    observer.observe(doc.documentElement,{subtree:true,childList:true,characterData:true,
       attributes:true,attributeFilter:ATTRIBUTES});
     const view=doc.defaultView;
     if(view&&view!==window)view.addEventListener('copy',realCopy);
+    return ()=>{
+      observer.disconnect();
+      view?.removeEventListener('copy',realCopy);
+      for(const field of fields)if(field.ownerDocument===doc){
+        for(const kind of fieldEvents)field.removeEventListener(kind,fieldChanged);
+        fields.delete(field);
+      }
+      for(const row of pendingRows)if(row.ownerDocument===doc)pendingRows.delete(row);
+      delete doc.__orreryDemoObserved;
+    };
   }
 
   /* A frame is hidden whenever it may be showing a document that is not yet
      masked: from the moment its src changes or its page unloads, until the
      next document has been observed (which masks it as it is parsed). */
   api.attachFrame=function(frame){
-    if(!frame||frame.__orreryDemoFrame)return;
-    frame.__orreryDemoFrame=true;
+    if(!frame)return ()=>{};
+    if(frame.__orreryDemoFrame)return frame.__orreryDemoFrame;
+    let raf,release,detached=false;
     let waitingFor=null; // the document that must be replaced before showing
     const hide=()=>{frame.style.setProperty('visibility','hidden','important');};
     const show=()=>{frame.style.removeProperty('visibility');};
     const current=()=>{try{return frame.contentDocument;}catch(_){return null;}};
     hide();waitingFor=null;
-    new MutationObserver(()=>{hide();waitingFor=current();}).observe(frame,{attributes:true,attributeFilter:['src','srcdoc']});
+    const source=new MutationObserver(()=>{hide();waitingFor=current();});
+    source.observe(frame,{attributes:true,attributeFilter:['src','srcdoc']});
     const watch=()=>{
       const doc=current();
       if(doc&&doc.documentElement&&doc!==waitingFor){
         if(!doc.__orreryDemoObserved){
-          observe(doc);
-          const view=doc.defaultView;
-          if(view)view.addEventListener('pagehide',()=>{hide();waitingFor=doc;},{once:true});
+          release?.();
+          const unobserve=observe(doc),view=doc.defaultView;
+          const leave=()=>{hide();waitingFor=doc;release();};
+          view?.addEventListener('pagehide',leave,{once:true});
+          release=()=>{
+            view?.removeEventListener('pagehide',leave);
+            unobserve();
+            release=null;
+          };
         }
         waitingFor=null;show();
       }else if(!doc){hide();} // another origin: never shown in demo mode
-      requestAnimationFrame(watch);
+      raf=requestAnimationFrame(watch);
     };
     watch();
+    return frame.__orreryDemoFrame=()=>{
+      if(detached)return;
+      detached=true;
+      cancelAnimationFrame(raf);
+      source.disconnect();
+      release?.();
+      waitingFor=null;
+      delete frame.__orreryDemoFrame;
+    };
   };
 
   // ---------------------------------------------------------------- copy

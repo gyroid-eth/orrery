@@ -42,7 +42,8 @@ def test_worktrees_only_from_direct_local_page(monkeypatch):
                 suffixes = ('', '&before=' + cursor, '&page=' + cursor, '&entry=' + cursor)
                 pages = [history + '?' + repo + suffix for suffix in suffixes]
                 peer_pages = [peers] + [peers + '?' + repo + suffix for suffix in suffixes]
-                for url in (path, detail + '?id=' + key, *pages, *peer_pages):
+                reads = [path + '/inventory', path + '/revision', peers + '/revision']
+                for url in (path, detail + '?id=' + key, *pages, *peer_pages, *reads):
                     async with client.get(url, headers=headers) as response:
                         assert response.status == 200 and await response.text() == 'fixture'
                         assert response.headers['Cache-Control'] == 'no-store'
@@ -70,13 +71,19 @@ def test_worktrees_only_from_direct_local_page(monkeypatch):
                               '/api/worktrees/%70eers', peers + '/', '/api/worktrees//peers'):
                     url = URL(alias + '?' + repo, encoded=True)
                     assert (await client.get(url, headers=headers)).status == 403
-                for export in (path + '/export', '/network' + path + '/export', path + '/%65xport'):
+                for url in reads:
+                    assert (await client.get(url + '?' + repo, headers=headers)).status == 400
+                    assert (await client.get(url + '/', headers=headers)).status == 403
+                    alias = URL(url.replace('/worktrees/', '/%77orktrees/'), encoded=True)
+                    assert (await client.get(alias, headers=headers)).status == 403
+                for export in (path + '/export', '/network' + path + '/export', path + '/%65xport',
+                               path + '/export/revision', '/network' + path + '/export/revision'):
                     for suffix in ('', '?' + repo):
                         url = URL(export + suffix, encoded=True)
                         assert (await client.get(url, headers=headers)).status == 403
                 assert not calls
                 for status in (400, 403, 404, 409, 503, 307):
-                    for url in (pages[0], *peer_pages):
+                    for url in (pages[0], *peer_pages, *reads):
                         async with client.get(url, headers=headers, allow_redirects=False) as res:
                             assert res.status == (502 if status == 307 else status)
                             assert 'Location' not in res.headers

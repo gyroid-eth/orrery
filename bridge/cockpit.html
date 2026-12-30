@@ -17833,9 +17833,10 @@ async function submitSpawn(event){
    multi-select EXIT/RESUME and deliverables all work unmodified; embed mode
    turns its jump clicks into postMessage → we focus the pane here. */
 const networkOverlay=document.getElementById('networkOverlay');
-const networkFrame=document.getElementById('networkFrame');
+const planetariumFrame=document.getElementById('networkFrame');
+let networkFrame=planetariumFrame;
 const networkOffline=document.getElementById('networkOffline');
-OrreryDemo.attachFrame(networkFrame); /* the telemetry dashboard shows paths too */
+let detachNetworkDemo=OrreryDemo.attachFrame(networkFrame);
 /* Demo mode masks a terminal where xterm draws it (the DOM renderer's rows),
    and leaves the buffer real, so the cursor, wrapping, selection, copy and
    links all work on the real text. A name can wrap over several rows, some of
@@ -17865,32 +17866,141 @@ OrreryDemo.rowGroup=function(rowEl){
   return {rows:group,pads,before,after:after.replace(/\s+$/,'')};
 };
 const networkClose=document.getElementById('networkClose');
+let worktreesSession=null,worktreesGeneration=0;
+
+function worktreesRoster(){
+  const agents=[],identities=[];
+  function add(a,machine){
+    if(a.running!==true||typeof a.name!=='string'||!a.name||typeof machine!=='string')return;
+    const state=a.act_disp||a.act_state,role=a.annot?.role;
+    agents.push({name:a.name,machine,state:typeof state==='string'?state:'live',role:typeof role==='string'?role:''});
+    identities.push([machine,a.name,a.created,a.session_id,a.mail_instance_id,a.agent_id,a.mail_agent_id]);
+  }
+  for(const a of liveRosterAgents)add(a,'');
+  if(peerLatestSnapshot?.configured&&!peerLatestSnapshot.synthetic&&window.OrreryPeerFixture?.isEnabled()){
+    for(const a of peerLatestSnapshot.agents||[]){
+      if(a.isLocal===false&&a.peer_id&&a.shareable!==false&&!a.synthetic)add(a,a.peer_id);
+    }
+  }
+  return {agents,identity:JSON.stringify(identities)};
+}
+
+function mountWorktrees(){
+  // Keep the ordinary network's element and its tour hooks, never its document.
+  detachNetworkDemo?.();detachNetworkDemo=null;
+  planetariumFrame.removeAttribute('src');
+  const frame=document.createElement('iframe');
+  frame.id='networkFrame';frame.title='Graph · Worktrees';frame.hidden=true;
+  const controller=new AbortController(),options={signal:controller.signal};
+  const session=worktreesSession={frame,controller,ready:false,loaded:false};
+  function current(){
+    return worktreesSession===session&&networkOverlay.classList.contains('on');
+  }
+  function fail(){
+    if(!current())return;
+    unmountWorktrees();
+    networkOffline.hidden=false;
+  }
+  function syncRoster(){
+    if(!current()||!session.ready)return;
+    const {agents,identity}=worktreesRoster();
+    if(identity!==session.identity){
+      session.identity=identity;
+      session.generation=++worktreesGeneration;
+    }
+    frame.contentWindow.postMessage({type:'orrery-worktrees-roster',agents,generation:session.generation},location.origin);
+  }
+  function reveal(){
+    if(!current()||!session.ready||!session.loaded)return;
+    clearTimeout(session.timer);
+    postThemeAxesToTelemetry();
+    syncRoster();
+    frame.hidden=false;
+  }
+  frame.addEventListener('load',()=>{
+    if(!current())return;
+    if(session.loaded||!networkDocumentArrived())return fail();
+    session.loaded=true;
+    reveal();
+  },options);
+  window.addEventListener('message',e=>{
+    if(!current()||e.origin!==location.origin||e.source!==frame.contentWindow)return;
+    const d=e.data;
+    if(d?.type==='orrery-network-close')return closeNetwork();
+    if(d?.type==='orrery-worktrees-ready'&&d.version===2){
+      session.ready=true;
+      return reveal();
+    }
+    if(!session.ready||!session.loaded)return;
+    if(d?.type==='orrery-worktrees-orbit'){
+      closeNetwork(false);
+      window.OrreryRail.openFullGraph();
+      return;
+    }
+    if(d?.type!=='orrery-jump'||typeof d.name!=='string'||!d.name||typeof d.machine!=='string'||
+       d.generation!==session.generation)return;
+    const {agents,identity}=worktreesRoster();
+    if(identity!==session.identity||agents.filter(a=>a.name===d.name&&a.machine===d.machine).length!==1)return;
+    const remote=d.machine?verifiedPeerRoster(d.name,d.machine):null;
+    if(remote&&(remote.error||!remote.agentId))return;
+    if(!remote&&!liveRosterAgents.some(a=>a.name===d.name&&a.running&&a.created))return;
+    closeNetwork(false);
+    const name=remote?remote.key:d.name;
+    document.dispatchEvent(new CustomEvent('oc:telemetry-return',{detail:{name}}));
+    if(remote)openRemoteAgentTab(remote.agent,remote.machine);
+    else jumpToAgent(name);
+  },options);
+  for(const event of ['oc:agents','oc:peer-preview-data','oc:peer-preview-changed'])
+    document.addEventListener(event,syncRoster,options);
+  session.timer=setTimeout(fail,8000);
+  frame.src='/network/worktrees.html?embed=1';
+  networkFrame=frame;
+  planetariumFrame.replaceWith(frame);
+  session.detach=OrreryDemo.attachFrame(frame);
+}
+function unmountWorktrees(){
+  const session=worktreesSession;
+  if(!session)return;
+  worktreesSession=null;
+  const frame=session.frame;
+  try{frame.contentWindow?.disposeWorktrees?.();}catch(_){/* unload still releases the document */}
+  session.detach?.();
+  session.controller.abort();
+  clearTimeout(session.timer);
+  frame.remove();
+  session.frame=null;
+  networkFrame=planetariumFrame;
+  networkFrame.hidden=true;
+  networkOffline.after(networkFrame);
+}
 function openNetwork(mode){
-  const worktrees=mode==='worktrees',view=worktrees?'worktrees':'net';
+  unmountWorktrees();
+  const worktrees=mode==='worktrees';
   const title=worktrees?'Graph':'Planetarium';
   document.getElementById('networkTitle').textContent=title;
   networkOverlay.querySelector('.network-note').hidden=worktrees;
   networkClose.title='Close '+title;
   networkClose.setAttribute('aria-label',networkClose.title);
-  networkFrame.title=worktrees?'Graph · Worktrees':'Planetarium: the ORRERY Telemetry network';
-  networkOffline.textContent='ORRERY Telemetry did not answer. Close '+title+' and open it again to retry.';
-  const src='/network/?embed=1&view='+view;
-  const loaded=networkFrame.getAttribute('src')===src;
-  if(!loaded){
-    networkOffline.hidden=true;networkFrame.hidden=false;
-    networkFrame.src=src;
-  }
+  networkOffline.hidden=true;
+  networkOffline.textContent=worktrees?'Worktrees is unavailable. Update ORRERY Telemetry, then close and reopen Graph.':
+    'ORRERY Telemetry did not answer. Close '+title+' and open it again to retry.';
   networkOverlay.classList.add('on');networkOverlay.setAttribute('aria-hidden','false');
   networkClose.focus({preventScroll:true});
   document.dispatchEvent(new CustomEvent('oc:tour-action',{detail:{id:'telemetry'}}));
-  if(loaded&&networkFrame.contentWindow){
-    networkFrame.contentWindow.postMessage({type:'net-resume',view},location.origin);
+  if(worktrees)return mountWorktrees();
+  detachNetworkDemo??=OrreryDemo.attachFrame(networkFrame);
+  networkFrame.hidden=false;
+  const src='/network/?embed=1&view=net';
+  if(networkFrame.getAttribute('src')!==src)networkFrame.src=src;
+  else if(networkFrame.contentWindow){
+    networkFrame.contentWindow.postMessage({type:'net-resume',view:'net'},location.origin);
     postThemeAxesToTelemetry();
   }
 }
 function closeNetwork(restoreFocus=true){
   const wasOpen=networkOverlay.classList.contains('on');
-  if(networkFrame.contentWindow)
+  if(worktreesSession)unmountWorktrees();
+  else if(networkFrame.contentWindow)
     networkFrame.contentWindow.postMessage({type:'net-pause'},location.origin);
   networkOverlay.classList.remove('on');networkOverlay.setAttribute('aria-hidden','true');
   if(wasOpen&&restoreFocus)document.getElementById('gooAnchor').focus({preventScroll:true});
@@ -17906,7 +18016,8 @@ function networkDocumentArrived(){
     return networkFrame.contentDocument.contentType==='text/html'&&status<400;
   }catch(_){return false;}
 }
-networkFrame.addEventListener('load',()=>{
+planetariumFrame.addEventListener('load',()=>{
+  if(worktreesSession)return;
   if(networkFrame.hasAttribute('src')&&!networkDocumentArrived()){
     networkFrame.removeAttribute('src'); /* the next open asks again */
     networkFrame.hidden=true;networkOffline.hidden=false;
@@ -17934,6 +18045,7 @@ window.addEventListener('message',e=>{
     postThemeAxesToTelemetry();
     return;
   }
+  if(worktreesSession)return;
   const activeFrame=e.source===networkFrame.contentWindow&&networkOverlay.classList.contains('on');
   if(activeFrame&&d?.type==='orrery-network-close'){closeNetwork();return;}
   if(activeFrame&&d?.type==='orrery-jump'&&typeof d.name==='string'&&d.name){
@@ -17942,7 +18054,7 @@ window.addEventListener('message',e=>{
     jumpToAgent(d.name);
   }
   // The embedded dashboard uses the same launcher and catalog.
-  if(d&&d.type==='orrery-spawn'){closeNetwork();openSpawnModal();}
+  if(activeFrame&&d?.type==='orrery-spawn'){closeNetwork();openSpawnModal();}
 });
 /* ?session=<name> deep link — honored once, after the first roster arrives */
 let deepLinkSession=new URLSearchParams(location.search).get('session')||'';
@@ -22164,7 +22276,7 @@ const conversationView=(()=>{
       if(!window.__orreryHoldsYield){
         window.__orreryHoldsYield=true;
         window.fetch=OrreryConversation.trackFetch(window.fetch.bind(window));
-        const frame=document.getElementById('networkFrame');
+        const frame=planetariumFrame;
         // The frame's operations end with its document (a navigation away
         // never settles a fetch in flight).
         let frameFetch=null;
