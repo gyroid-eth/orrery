@@ -1231,7 +1231,9 @@
         if(recorded)ref=recorded;
       }
       const html=ref.id&&ref.format==='html'||ref.path&&/\.html$/i.test(ref.path);
-      const htmlReader=html&&source.htmlDocument&&root.OrreryHtml&&!isRemoteContext();
+      const remote=isRemoteContext();
+      const peerHtml=remote&&ref.id&&(html||/\.html$/i.test(ref.label));
+      const htmlReader=root.OrreryHtml&&(remote?peerHtml&&source.peerHtmlReader:html&&source.htmlDocument);
       if(html&&!htmlReader&&await source.openHtml?.(ref))return;
       if(picture?.ref)rememberNote(picture);else if(!follow&&!saved&&!picture)noteHistory.length=0;
       pictureOpen=Boolean(picture);if(!follow&&!saved&&!picture)markdownEdit=false;
@@ -1316,6 +1318,7 @@
         if(!ok&&conversationKey?.()!==conversation&&notice.textContent===usualNotice)notice.textContent=failed;
       }
       function rebind(next){
+        if(peerHtml)return false;
         if(!ref.id||ref.id===next.id)return true;
         const key=htmlReader?'html_location':openingPdf?'pdf_location':'file';
         if(!sameOwner?.()||!ref[key]||ref[key]!==next[key])return false;
@@ -1337,10 +1340,10 @@
       }
       try{
         if(htmlReader){
-          if(ref.html_location)pinSource.html_location=ref.html_location;
+          if(!peerHtml&&ref.html_location)pinSource.html_location=ref.html_location;
           const viewer=await root.OrreryHtml.open({host,body,actions,closeButton,notice,iconButton,
-            quoteFile,onDocumentReference,canAddDocumentNotes,pinSource,browser:()=>source.openHtml(ref),
-            read:(signal,edit,image)=>signal===openingRequest.signal&&!edit&&!image
+            quoteFile,onDocumentReference,canAddDocumentNotes,pinSource,readOnly:peerHtml,browser:()=>source.openHtml(ref),
+            read:peerHtml?source.peerHtmlReader(ref):(signal,edit,image)=>signal===openingRequest.signal&&!edit&&!image
               ?firstRead(()=>source.htmlDocument(ref,null,signal)):source.htmlDocument(ref,edit,signal,image),
             live:()=>token===generation,
             player:blocks=>root.OrreryPdfSpeech&&attachPlayer(null,token,body,actions,closeButton,blocks),
@@ -1348,7 +1351,7 @@
           if(!isOpening()){viewer?.stop();return;}
           viewer.rebind=rebind;
           markdownEdit=true;openMarkdown=viewer;
-          addPin();
+          if(!peerHtml)addPin();
           return;
         }
         if((ref.remote||isRemoteContext())&&/\.(stl|obj|step|stp)$/i.test(ref.path||ref.target||ref.note?.target||ref.label))

@@ -529,6 +529,16 @@ def peer_reader(cockpit, kind='image', cold=False):
         }
         if(op==='document-media')return new Response(null,{headers:{'Content-Type':'application/pdf'}});
         if(!path.includes('/peer-relay/'))return prior(input,opts);
+        if(peerKind==='html'&&op==='conversation')return Response.json({ok:true,events:[
+          {id:'page1',kind:'text',role:'assistant',text:'Remote files',files:[
+            {kind:'file',label:'old.html',ref:'b'.repeat(32)},
+            {kind:'file',label:'report.html',format:'html',ref:id}]}]});
+        if(peerKind==='html'&&path.endsWith('/conversation/preview')){
+          if(url.searchParams.get('ref')!==id)return Response.json({ok:false,error:'html_update_required'});
+          window.htmlQuery=url.search;
+          return Response.json({ok:true,kind:'html',document_path:'/remote/report.html',
+            text:"<h1 style='margin:0'>Peer page</h1><script>top.postMessage(document.querySelector('h1').textContent,'*')</script>"});
+        }
         const label={image:'boat.png',md:'paper.md',pdf:'paper.pdf'}[peerKind];
         if(op==='conversation')return Response.json({ok:true,events:[{id:'img1',kind:'text',role:'assistant',
           text:'Remote file',references:[{id,label,...(peerKind==='pdf'?{pdf_location:'1'.repeat(64)}:{}),kind:peerKind==='image'?'image':'file'}]}]});
@@ -578,6 +588,58 @@ def test_peer_open_while_refreshing(cockpit,kind):
     wait(f"!!document.querySelector('.conversation-panel:not([hidden]) {selector}')")
     assert js(f"!document.querySelector('.conversation-panel:not([hidden]) {selector}').disabled&&canAddDocumentNotes()")
 
+
+
+def test_peer_html_switch_while_loading(cockpit):
+    js,wait,client=peer_reader(cockpit,'html')
+    js("""(()=>{
+      const original=window.fetch;
+      window.fetch=async(url,opts)=>{
+        const reply=await original(url,opts);
+        if(String(url).includes('&html=1'))await new Promise(done=>window.releaseHtml=done);
+        return reply;
+      };
+      window.addEventListener('message',e=>{if(e.data==='Peer page')window.stalePage=true});
+    })()""")
+    peer_click(js,client,'.conversation-file[data-ref-id^="a"]')
+    wait("!!window.releaseHtml")
+    js("setActive('%901')")
+    wait("activeSession()==='ReviewFixture'")
+    js("releaseHtml();new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))")
+    assert js("""!window.stalePage&&!document.querySelector('iframe[title="HTML preview"]')""")
+
+
+def test_peer_html(cockpit):
+    js,wait,client=peer_reader(cockpit,'html')
+    js("window.addEventListener('message',e=>{if(e.data==='Peer page')window.pageOrigin=e.origin})")
+    peer_click(js,client,'.conversation-file[data-ref-id^="b"]')
+    wait("document.querySelector('.conversation-preview-content')?.textContent==='Update ORRERY on the other PC to preview HTML.'")
+    peer_click(js,client,'.conversation-preview-close')
+    page='.conversation-file[data-ref-id^="a"]'
+    peer_click(js,client,page)
+    wait("window.pageOrigin==='null'")
+    assert js("htmlQuery") == '?name=Remote&ref='+'a'*32+'&html=1'
+    frame="""document.querySelector('iframe[title="HTML preview"]')"""
+    assert js(frame+".contentDocument.querySelector('iframe').getAttribute('sandbox')")=='allow-scripts'
+    actions=js("[...document.querySelectorAll('.conversation-preview-head button')].map(b=>b.title)")
+    assert not {'Open in browser','Save text','Pin file to this conversation'} & set(actions)
+    wait("""!!document.querySelector('.conversation-preview [aria-label="Select area"]')""")
+    peer_click(js,client,'.conversation-preview [aria-label="Add notes"]')
+    js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))")
+    x,y=js("(()=>{const r="+frame+".getBoundingClientRect();return [r.x+24,r.y+22]})()")
+    for kind,held in [('mousePressed',1),('mouseReleased',0)]:
+        client.call('Input.dispatchMouseEvent',type=kind,x=x,y=y,clickCount=2,button='left',buttons=held)
+    wait("document.querySelector('.conversation-pdf-region-editor:not([hidden]) textarea')===document.activeElement")
+    assert js("""document.querySelector('[title="Edit text"]')===null""")
+    client.call('Input.insertText',text='Revise this heading')
+    peer_click(js,client,'[aria-label="Add quote"]')
+    js.press('#promptSend')
+    wait("commits===1&&!pinDeck.reader.hasReference")
+    assert js("sent[0].includes('Revise this heading')&&sent[0].includes('/remote/report.html')")
+    peer_click(js,client,page)
+    wait(frame+"!==null")
+    js("setActive('%901')")
+    wait("activeSession()==='ReviewFixture'&&!"+frame)
 
 
 def peer_draw(cockpit):

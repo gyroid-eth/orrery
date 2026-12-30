@@ -491,7 +491,7 @@
       actions.insertBefore(button,closeButton);
       return button;
     };
-    control('browser','Open in browser',browser);
+    if(!options.readOnly)control('browser','Open in browser',browser);
     let data=await read(signal);
     if(!live())return;
     let transport,shell,frameLife,blocks=[],noting=false,scene={page:0,step:0},anchor,quotes;
@@ -526,7 +526,7 @@
     }
     mirror.readerRects=mark=>anchor&&mark.source===anchor.source?[rect()]:[];
     mirror.readerTools=(cancel,draft)=>{
-      if(!anchor||draft.mark.source!==anchor.source||draft.saved){type.remove();return;}
+      if(options.readOnly||!anchor||draft.mark.source!==anchor.source||draft.saved){type.remove();return;}
       type.disabled=!anchor.editable;
       type.title=type.disabled?'No unique source text. Add a comment instead.':'Edit text';
       cancel.before(type);

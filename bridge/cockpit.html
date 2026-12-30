@@ -21911,6 +21911,35 @@ const conversationView=(()=>{
         return out;
       };
       const remoteSource={
+        peerHtmlReader(ref){
+          const tab=activeRemoteSourceTab();
+          const update='Update ORRERY on the other PC to preview HTML.';
+          if(!tab||tab.record||!ref.remote||ref.path||!/^[a-f0-9]{32}$/.test(ref.id))
+            throw Error('Open the HTML file from its conversation chip.');
+          const query=new URLSearchParams({name:tab.name,ref:ref.id,html:'1'});
+          const url=relayFor(tab.machine)+'/view/conversation/preview?'+query;
+          const current=()=>{
+            if(activeRemoteSourceTab()!==tab)throw new DOMException('Conversation changed','AbortError');
+          };
+          return async (signal,edit,image)=>{
+            current();
+            if(edit||image)throw Error('Remote HTML is read-only.');
+            const response=await fetch(url,{cache:'no-store',signal});
+            const bytes=await response.arrayBuffer();
+            current();
+            if(bytes.byteLength>16*1024*1024)throw Error('HTML preview is too large.');
+            let data;
+            try{data=JSON.parse(new TextDecoder().decode(bytes));}
+            catch{throw Error('HTML preview unavailable.');}
+            if(data?.error==='invalid_preview_query'||data?.error==='html_update_required'||data?.kind==='text')
+              throw Error(update);
+            if(!response.ok||data?.ok!==true||data.kind!=='html'||typeof data.text!=='string'||
+               typeof data.document_path!=='string'||!data.document_path||/[\x00-\x1f]/.test(data.document_path))
+              throw Error(OrreryConversationSource.MESSAGES[data?.error]||'HTML preview unavailable.');
+            if(new TextEncoder().encode(data.text).length>8*1024*1024)throw Error('HTML preview is too large.');
+            return {text:data.text,document_path:data.document_path};
+          };
+        },
         async read(agentKey,{before=null,after=null,signal,wait=0,reader=null,limit=null}={}){
           const tab=remoteTabs.get(agentKey)||remoteRecords.get(agentKey);
           if(!tab)return baseSource.read(agentKey,{before,after,signal,wait,reader,limit});
