@@ -105,6 +105,37 @@ def test_reopen_pasted_ink_from_thumbnail(cockpit, reload):
     })()""")
 
 
+@pytest.mark.parametrize('failure', ['changed', 'removed-during-hash'])
+def test_first_pasted_preview_failure_keeps_composer_accessible(cockpit, failure):
+    js,wait,client = setup_paste(cockpit)
+    annotate(js,wait,client)
+    wait("document.querySelector('#promptFiles img')?.naturalWidth===144")
+    client.call("Page.removeScriptToEvaluateOnNewDocument",identifier=js.storage_bootstrap)
+    reload_page(client,"typeof pinIdentity==='function'&&!window.__img")
+    js("clearTimeout(reconnectTimer);scheduleReconnect=()=>{}")
+    setup_paste(cockpit)
+    wait("document.querySelector('#promptFiles img')?.naturalWidth===144")
+    assert js("!document.querySelector('.pasted-panel')")
+    if failure=='changed':
+        js("""const entry=promptFiles.entries[0];
+            entry.file=new File([entry.file,'x'],entry.name,{type:entry.file.type});void 0""")
+    else:
+        js("""const digest=crypto.subtle.digest.bind(crypto.subtle);
+            crypto.subtle.digest=(...args)=>new Promise(resolve=>{
+              window.finishHash=()=>resolve(digest(...args));
+            });void 0""")
+    js.press('#promptFiles img')
+    if failure=='removed-during-hash':
+        wait("!!window.finishHash")
+        js("""window.confirm=()=>true;
+            document.querySelector('#promptFiles .prompt-file-remove').click();finishHash()""")
+        wait("!promptFiles.entries.length")
+    wait("toastEl.textContent.includes('Original image unavailable')")
+    assert js("document.querySelector('.pasted-panel').hidden")
+    js.press('#promptInput')
+    assert js("document.activeElement===promptInput")
+
+
 def test_restore_delete_and_changed_bytes(cockpit):
     js,wait,client = setup_paste(cockpit)
     annotate(js,wait,client)

@@ -98,6 +98,7 @@ window.OrreryPastedImage=(()=>{
       if(!current())return;
       if(!viewer){
         const panel=document.createElement('section');
+        panel.hidden=true;
         panel.className='conversation-panel mail-file-panel pasted-panel';
         panel.innerHTML='<div class="conversation-body"><div class="conversation-scroll" hidden></div><aside class="conversation-preview" hidden></aside></div>';
         document.querySelector('.screen').append(panel);
