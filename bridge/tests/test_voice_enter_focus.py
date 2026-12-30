@@ -361,7 +361,7 @@ def test_sent_dictation_does_not_bind_the_next_draft(cockpit, monkeypatch, histo
     assert js("sent") == ["Run the tests", "Run the tests" if history else "New draft"]
 
 
-@pytest.mark.parametrize("way", ["history", "model switch"])
+@pytest.mark.parametrize("way", ["back to draft", "history", "model switch"])
 def test_a_message_put_back_does_not_leave_with_the_last_words(cockpit, monkeypatch, way):
     js, wait, client, say = dictate(cockpit, monkeypatch)
     if way == "model switch":
@@ -370,7 +370,8 @@ def test_a_message_put_back_does_not_leave_with_the_last_words(cockpit, monkeypa
         js("type('For the other agent.');sendPrompt();promptRecipients.set(['Other']);0")
         assert js("[promptInput.value,said().includes('After this reply')]") == ["", True]
     else:
-        js("""promptInput.value='For the other agent.';pushPromptHistory(promptInput.value);promptInput.value='';
+        mark = "markUnconfirmedSend(promptInput.value,[{name:'Example'}]);" if way == "back to draft" else ""
+        js("""promptInput.value='For the other agent.';pushPromptHistory(promptInput.value);""" + mark + """promptInput.value='';
           openFixtureAgent('Other');finishAgentAttach('Other',2)""")
         wait("activeSession()==='Other'")
     js("promptInput.focus()")
@@ -380,7 +381,7 @@ def test_a_message_put_back_does_not_leave_with_the_last_words(cockpit, monkeypa
     if way == "history":
         press(client, "ArrowUp")
     else:
-        click(client, js, "document.querySelector('.switch-action')")
+        click(client, js, "promptUnconfirmedAgain" if way == "back to draft" else "document.querySelector('.switch-action')")
     assert js("promptInput.value") == "For the other agent."
     say()
     finish(js)
