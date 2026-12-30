@@ -1579,7 +1579,7 @@
                 stage:value=>onDocumentReference({...value,pinSource,path:filePath,documentToken:docToken},()=>{},
                   {append:true,pdfViewIsCurrent:()=>regionApi.openFor(draftKey)}),
               });
-              if(!ref.pasted)attach();
+              if(!ref.pasted||data.image_version)attach();
               if(ref.pasted||imageRegionPicker)actions.insertBefore(edit,closeButton);
             });
           }else if(data.animated!==true&&onDocumentReference&&!canAddDocumentNotes()){

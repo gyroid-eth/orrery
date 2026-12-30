@@ -76,11 +76,33 @@ def test_view_delete_and_plain_send(cockpit):
     js("""window.confirms=0;window.confirm=()=>{confirms++;return false};
         pasteShot();pasteShot();document.querySelector('#promptFiles img').click()""")
     wait("panel('img')?.naturalWidth>0")
+    assert js("!panel('[data-image-edit]')&&!panel('.conversation-image-region-surface')&&!hashes")
     js("panel('.conversation-preview-close').click();document.querySelector('#promptFiles .prompt-file-remove').click()")
     assert js("!hashes&&!confirms&&promptFiles.entries.length===1&&!pinDeck.reader.hasReference")
     js("void sendPrompt({fromSendButton:true})")
     wait("delivered.length===1")
     assert js("!hashes&&!confirms&&__img.uploads.length===1")
+
+
+@pytest.mark.parametrize('reload', [False, True], ids=['before-reload', 'after-reload'])
+def test_reopen_pasted_ink_from_thumbnail(cockpit, reload):
+    js,wait,client = setup_paste(cockpit)
+    annotate(js,wait,client,pen=True)
+    wait("document.querySelector('#promptFiles img')?.naturalWidth===144")
+    if reload:
+        client.call("Page.removeScriptToEvaluateOnNewDocument",identifier=js.storage_bootstrap)
+        reload_page(client,"typeof pinIdentity==='function'&&!window.__img")
+        js("clearTimeout(reconnectTimer);scheduleReconnect=()=>{}")
+        setup_paste(cockpit)
+        wait("document.querySelector('#promptFiles img')?.naturalWidth===144")
+    js.press('#promptFiles img')
+    wait("panel('.conversation-preview-image')?.naturalWidth>0")
+    wait("""(()=>{
+        const c=panel('.conversation-ink-layer canvas');
+        if(!c?.checkVisibility({opacityProperty:true,visibilityProperty:true})||!c.offsetWidth)return false;
+        const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+        return pixels.some((v,i)=>i%4===3&&v>0);
+    })()""")
 
 
 def test_restore_delete_and_changed_bytes(cockpit):
@@ -191,6 +213,7 @@ def test_two_boxes_hash_once_after_reload(cockpit):
     annotate(js,wait,client)
     js("document.querySelector('#promptFiles img').click()")
     wait("panel('img')?.naturalWidth>0")
+    wait("panel('.conversation-pdf-region-tag')?.offsetWidth>0")
     js("panel('.conversation-preview-add-image-note').click()")
     wait("!!panel('[data-image-edit]')")
     x,y,w,h = js("(()=>{const r=panel('img').getBoundingClientRect();return [r.x,r.y,r.width,r.height]})()")

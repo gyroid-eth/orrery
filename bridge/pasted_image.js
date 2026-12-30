@@ -110,22 +110,25 @@ window.OrreryPastedImage=(()=>{
         panel.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing)viewer.dismiss();});
         new MutationObserver(()=>{if(masked())close();}).observe(document.documentElement,{attributes:true,attributeFilter:['data-demo']});
       }
+      const pasted={id:entry.pasteId,owner,file:entry.file,width,height};
+      async function begin(){
+        const version=await digest(bytes);
+        if(!current()||linked(pasted.id).some(n=>window.OrreryImageRegionNote.snapshot(n.imageRegionProof).version!==version))
+          throw Error('Original image unavailable. Draft kept.');
+        pasted.version=version;
+        return version;
+      }
+      // Mount existing marks without entering edit mode. Plain previews stay lazy.
+      if(!note&&linked(pasted.id).length)await begin();
+      if(!current())return;
       opener=icon;
       active={entry,current,stage:(value,before,options)=>current()&&pinDeck.add({
         ...value,pinSource:null,agent,kind:'document',isCurrent:current},before,options)};
       document.querySelector('.pasted-panel').hidden=false;
       viewer.setVisible(true);
-      const pasted={id:entry.pasteId,owner,file:entry.file,width,height};
       await viewer.open({label:entry.name,sticker:'Pasted image',pasted},{saved:{data:{
         ...preview,kind:'image',mime:'image/png',orig_width:width,orig_height:height,
-        proof:note?.imageRegionProof,
-        async begin(){
-          const version=await digest(bytes);
-          if(!current()||linked(pasted.id).some(n=>window.OrreryImageRegionNote.snapshot(n.imageRegionProof).version!==version))
-            throw Error('Original image unavailable. Draft kept.');
-          pasted.version=version;
-          return version;
-        }}}});
+        proof:note?.imageRegionProof,image_version:pasted.version,begin}}});
       if(note&&current()){
         const host=document.querySelector('.pasted-panel');
         host.querySelector('.conversation-preview-add-image-note')?.click();
