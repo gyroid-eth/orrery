@@ -133,6 +133,29 @@ def test_sticker_source_version(tmp_path, change, caplog):
         assert ('mtime' if change == 'overwrite' else 'ino') in caplog.text
 
 
+def test_sticker_exact_version_allows_future_mtime(tmp_path):
+    source = tmp_path / 'future.txt'
+    source.write_bytes(b'first')
+    future = source.stat().st_ctime_ns + 86_400_000_000_000
+    os.utime(source, ns=(future, future))
+    selected = source.stat()
+    assert selected.st_mtime_ns > selected.st_ctime_ns
+    assert backend.read_attachment_source(source, backend.attachment_source_version(selected)) == b'first'
+
+
+def test_sticker_rejects_future_selection_after_same_size_write(tmp_path, caplog):
+    source = tmp_path / 'chosen.txt'
+    source.write_bytes(b'first')
+    selected = source.stat()
+    source.write_bytes(b'other')
+    now = source.stat()
+    seconds = max(now.st_ctime_ns, now.st_mtime_ns) // 1_000_000_000 + 1
+    version = f'{selected.st_dev}:{selected.st_ino}:{selected.st_size}:{seconds}:0'
+    with pytest.raises(ValueError, match='attachment_source_unreadable'):
+        backend.read_attachment_source(source, version)
+    assert 'mismatch: ctime' in caplog.text
+
+
 @pytest.mark.parametrize('replacement', ['file', 'parent', 'content'])
 def test_sticker_rejects_replaced_source_before_staging(tmp_path, replacement):
     workspace = tmp_path / 'workspace'

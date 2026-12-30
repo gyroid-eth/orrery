@@ -6802,12 +6802,14 @@ def read_attachment_source(source, source_version=None):
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode):
                 raise ValueError('attachment_source_unreadable')
-            if source_version is not None:
+            if source_version is not None and source_version != attachment_source_version(info):
                 dev, ino, size, seconds, nanos = map(int, source_version.split(':'))
+                selected_ctime_ns = seconds * 1_000_000_000 + nanos
                 # Allow xattr-only ctime changes; ordinary same-size saves advance mtime, but a restored mtime can pass.
                 mismatch = next((field for field, changed in (
                     ('dev', dev != info.st_dev), ('ino', ino != info.st_ino), ('size', size != info.st_size),
-                    ('mtime', nanos >= 1_000_000_000 or info.st_mtime_ns > seconds * 1_000_000_000 + nanos),
+                    ('ctime', nanos >= 1_000_000_000 or selected_ctime_ns > info.st_ctime_ns),
+                    ('mtime', info.st_mtime_ns > selected_ctime_ns),
                 ) if changed), None)
                 if mismatch:
                     logging.warning("Attachment source mismatch: %s", mismatch)
