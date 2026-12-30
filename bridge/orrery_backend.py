@@ -6802,16 +6802,25 @@ def read_attachment_source(source, source_version=None):
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode):
                 raise ValueError('attachment_source_unreadable')
-            if source_version is not None and source_version != attachment_source_version(info):
-                raise ValueError('attachment_source_unreadable')
+            if source_version is not None:
+                dev, ino, size, seconds, nanos = map(int, source_version.split(':'))
+                # Allow xattr-only ctime changes; ordinary same-size saves advance mtime, but a restored mtime can pass.
+                mismatch = next((field for field, changed in (
+                    ('dev', dev != info.st_dev), ('ino', ino != info.st_ino), ('size', size != info.st_size),
+                    ('mtime', nanos >= 1_000_000_000 or info.st_mtime_ns > seconds * 1_000_000_000 + nanos),
+                ) if changed), None)
+                if mismatch:
+                    logging.warning("Attachment source mismatch: %s", mismatch)
+                    raise ValueError('attachment_source_unreadable')
             if info.st_size > MAX_FILE_BYTES:
                 if source_version is not None:
                     raise ValueError('file_too_large')
                 return None
             raw = stream.read(MAX_FILE_BYTES + 1)
             if source_version is not None and (
-                len(raw) != info.st_size or source_version != attachment_source_version(os.fstat(stream.fileno()))
+                len(raw) != info.st_size or attachment_source_version(info) != attachment_source_version(os.fstat(stream.fileno()))
             ):
+                logging.warning("Attachment source mismatch during read: length or file version")
                 raise ValueError('attachment_source_unreadable')
     except OSError as error:
         raise ValueError('attachment_source_unreadable') from error
