@@ -72,6 +72,8 @@
         summary:'MCP tool · '+data.body};
       if(data.kind==='mcp')return {kind:'Codex · MCP tool',title:lines[0]?.startsWith('Allow the orrery-mail ')?'Allow a Mail tool?':'Allow a tool?',
         lead:lines[0],label:'Arguments',target:lines.slice(1).join('\n'),summary:'MCP tool · '+(data.summary||'').split('(')[0]};
+      if(data.kind==='command'&&data.harness==='agy')return {kind:'Antigravity · Command',title:data.title,
+        label:'Command',target:data.body,summary:data.body};
       if(data.kind==='command')return {kind:'Codex · Local environment',title:'Run outside the sandbox?',lead:lines[0],
         label:'Reason',reason:lines[2]?.slice(8),target:lines[3],summary:'Command · '+(lines[3]||'').split(/[\\/]/).pop()};
       return {kind:'Request incomplete',title:'Review this request in Terminal',summary:'Complete request unavailable',
@@ -169,9 +171,10 @@
       choices.replaceChildren();
       if(row.open&&row.state==='ready'&&data.mode!=='other')for(const choice of data.choices||[]){
         const key=document.createElement('kbd');key.setAttribute('aria-hidden','true');
-        key.textContent=data.kind==='command'?['Y','P','Esc'][choice.id-1]:data.kind==='cancel'?'Esc':String(choice.id);
+        const codexCommand=data.kind==='command'&&data.harness!=='agy';
+        key.textContent=codexCommand?['Y','P','Esc'][choice.id-1]:data.kind==='cancel'?'Esc':String(choice.id);
         const choiceCopy=document.createElement('span');choiceCopy.className='reader-approval-choice-copy';
-        choiceCopy.textContent=data.kind==='command'?choice.label.replace(/ \(y\)$| \(p\)$| \(esc\)$/,''):choice.label;
+        choiceCopy.textContent=codexCommand?choice.label.replace(/ \(y\)$| \(p\)$| \(esc\)$/,''):choice.label;
         if(choice.description){
           const description=document.createElement('span');description.className='reader-approval-choice-description';
           description.textContent=choice.description;choiceCopy.append(description);
