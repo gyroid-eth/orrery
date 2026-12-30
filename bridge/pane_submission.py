@@ -575,11 +575,11 @@ def _darwin_child_pids(pid):
     return children[:count]
 
 
-def _darwin_foreground_editors(root, editor, observer, *, allow_unlinked_agy=False):
+def _darwin_foreground_children(root, observer, *, allow_unlinked_agy=False, strict=False):
     pending = [root['pid']]
     visited = set(pending)
     matches = []
-    process_kwargs = {'allow_unlinked_agy': True} if allow_unlinked_agy and editor == 'agy' else {}
+    process_kwargs = {'allow_unlinked_agy': True} if allow_unlinked_agy else {}
     try:
         while pending:
             parent = pending.pop()
@@ -589,17 +589,24 @@ def _darwin_foreground_editors(root, editor, observer, *, allow_unlinked_agy=Fal
                 visited.add(pid)
                 child = observer.process(pid, terminal=True, **process_kwargs)
                 if not child or child['ppid'] != parent or child['uid'] != root['uid']:
+                    if strict:
+                        return ()
                     continue
                 pending.append(pid)
                 if child['tty'] != root['tty'] or child['group'] != root['foreground'] or child['foreground'] != root['foreground']:
                     continue
-                path = child['executable']
-                if (_steer_agy_process(child, allow_unlinked_agy=allow_unlinked_agy) if editor == 'agy' else
-                        _editor_process(editor, pid, Path(path).name.lower(), path)):
-                    matches.append(pid)
+                matches.append(child)
     except OSError:
         return ()
     return matches
+
+
+def _darwin_foreground_editors(root, editor, observer, *, allow_unlinked_agy=False):
+    for child in _darwin_foreground_children(root, observer, allow_unlinked_agy=allow_unlinked_agy and editor == 'agy'):
+        path = child['executable']
+        if (_steer_agy_process(child, allow_unlinked_agy=allow_unlinked_agy) if editor == 'agy' else
+                _editor_process(editor, child['pid'], Path(path).name.lower(), path)):
+            yield child['pid']
 
 
 def _native_agy(path, comm=''):
@@ -668,7 +675,70 @@ def wrapped_claude_identity(pane_pid, pane_tty):
     return (pane_pid, pane_tty, shell['birth'], child['pid'], child['birth'])
 
 
+def _approval_image(harness, child):
+    """Match the kernel image and, for Python, the Hermes entry point."""
+    name = Path(child['executable']).name
+    if harness == 'codex':
+        return re.fullmatch(r'codex(?:-(?:aarch64|x86_64)-[\w-]+)?', name) is not None
+    if name == 'hermes':
+        return True
+    if not re.fullmatch(r'[Pp]ython(?:[0-9]+(?:\.[0-9]+)*)?', name):
+        return False
+    if sys.platform == 'darwin':
+        from backend_lifecycle import _darwin_argv
+        try:
+            argv = _darwin_argv(child['pid'])
+        except OSError:
+            return None
+    else:
+        argv = _process_argv(child['pid'])
+    if not argv:
+        return None
+    return (argv[1:3] in (['-m', 'hermes_cli'], ['-m', 'hermes_cli.main'])
+            or len(argv) > 1 and (argv[1] == 'hermes' or argv[1].endswith(('/hermes', '/hermes_cli/main.py'))))
+
+
+def wrapped_approval_identity(harness, pane_pid, pane_tty):
+    """Bind the unique foreground editor to its shell and terminal."""
+    if harness == 'claude':
+        return wrapped_claude_identity(pane_pid, pane_tty)
+    if harness not in ('hermes', 'codex'):
+        return None
+    if not pane_tty.startswith('/dev/') or sys.platform not in ('linux', 'darwin'):
+        return None
+    observer = _process_observer()
+    shell = observer.process(pane_pid, terminal=True)
+    if not shell or shell['comm'] not in SHELLS or shell['uid'] != os.getuid() or shell['foreground'] <= 0:
+        return None
+    if sys.platform == 'darwin':
+        candidates = _darwin_foreground_children(shell, observer, strict=True)
+    else:
+        pids = _core.foreground_group_candidates(pane_pid, terminal=pane_tty.removeprefix('/dev/'))
+        candidates = (observer.process(pid, terminal=True) for pid, _, _ in pids)
+    matches = []
+    for entry in candidates:
+        if not entry or not entry['executable']:
+            return None
+        match = _approval_image(harness, entry)
+        if match is None:
+            return None
+        if match:
+            matches.append(entry)
+    if len(matches) != 1:
+        return None
+    child = matches[0]
+    identity = (pane_pid, pane_tty, shell['birth'], child['pid'], child['birth'])
+    proof = _wrapped_foreground(identity)
+    if proof and proof[0] == shell and proof[1] == child:
+        return (*identity, child['executable'], child['group'], tuple(proof[2]))
+    return None
+
+
 def wrapped_claude_foreground(identity):
+    return _wrapped_foreground(identity)
+
+
+def _wrapped_foreground(identity):
     """Recheck a previously identified editor without scanning the process table."""
     pane_pid, pane_tty, shell_birth, child_pid, child_birth = identity
     observer = _process_observer()

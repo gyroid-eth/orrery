@@ -467,6 +467,17 @@ def _cancel_only(text, harness, command):
     return value
 
 
+def wrapped_approval_screen(text, harness):
+    if harness == 'claude':
+        return bool(parse_permission_screen(text, 'claude', 'claude'))
+    if harness == 'hermes':
+        return bool(parse_hermes_approval(text, 'hermes', 'hermes'))
+    if harness == 'codex':
+        card = parse_screen(text, 'codex', 'codex')
+        return bool(card and card['kind'] in ('command', 'mcp'))
+    return False
+
+
 def parse_screen(text, command, harness=None):
     """Return only complete known menus. Never fill missing text from a template."""
     harness = harness or (command if command in ('codex', 'claude') else None)
@@ -627,11 +638,10 @@ class ApprovalCoordinator:
             if (harness in ('codex', 'dsh', 'claude') and panel_candidate(snapshot['text'])
                     or harness == 'claude' and claude_written_answer(snapshot['text'])):
                 snapshot = await self.bridge.approval_capture_locked(pane, styled=True)
-        if (harness == 'claude' and snapshot['command'] in SHELLS
-                and parse_permission_screen(snapshot['text'], harness, harness)):
-            # The screen selects the proof to request; only a live foreground
-            # process can authorize using the Claude parser for this shell.
-            snapshot = await self.bridge.approval_capture_locked(pane, wrapped_claude=True)
+        if snapshot['command'] in SHELLS and wrapped_approval_screen(snapshot['text'], harness):
+            # The screen selects the proof to request, not the identity to trust.
+            snapshot = await self.bridge.approval_capture_locked(
+                pane, wrapped_harness=harness, styled=harness == 'hermes')
         return dict(snapshot, harness=harness)
 
     @staticmethod
