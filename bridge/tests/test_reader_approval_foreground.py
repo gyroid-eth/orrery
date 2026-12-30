@@ -514,3 +514,84 @@ async def test_dsh_phone_hides_entire_reason_for_split_secret(dsh_editor, wrappe
         assert not state.sent
     finally:
         client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('surface', [Desktop, Phone])
+@pytest.mark.parametrize('case', [
+    'one', 'two', 'limit', 'body', 'reason', 'selection', 'foreground', 'layout',
+    'harness', 'invalid', 'incomplete', 'ack', 'timeout',
+])
+async def test_dsh_timer_before_first_byte(dsh_editor, surface, case):
+    bridge, state = dsh_editor
+    client = surface(bridge)
+    try:
+        view = await client.review()
+        coordinator = bridge._approval_coordinator
+        attempts = []
+        send = bridge.approval_keys_locked
+
+        async def counted(pane, keys, **kwargs):
+            attempts.append(tuple(keys))
+            await send(pane, keys, **kwargs)
+            if case == 'ack':
+                raise RuntimeError('missing acknowledgement')
+            if case == 'timeout':
+                raise TimeoutError
+
+        def redraw():
+            if len(attempts) > {'two': 2, 'limit': 3}.get(case, 1):
+                return
+            bridge._approval_revisions[PANE] = bridge._approval_revisions.get(PANE, 0) + 1
+            state.dialog = DSH.replace('Reading… (2s', f'Reading… ({2 + len(attempts)}s')
+            if case == 'body':
+                state.dialog = state.dialog.replace('probe.txt', 'other.txt')
+            elif case == 'reason':
+                state.dialog = state.dialog.replace('unsandboxed', 'different')
+            elif case == 'incomplete':
+                state.dialog = state.dialog.replace('Esc reject', 'Esc…')
+            elif case == 'selection':
+                state.dialog = state.dialog.replace('❯1.', ' 1.').replace(' 2. No', '❯2. No')
+            elif case == 'foreground':
+                state.birth = 'new-editor'
+            elif case == 'harness':
+                state.program = 'codex'
+            elif case == 'invalid':
+                if surface is Phone:
+                    client.coordinator.clock = lambda: float('inf')
+                else:
+                    coordinator.tokens.pop(view['token'])
+
+        async def capture(*args, **kwargs):
+            snapshot = await original_capture(*args, **kwargs)
+            if case == 'layout' and attempts:
+                bridge._approval_layout_revision += 1
+            return snapshot
+
+        original_capture = bridge.approval_capture_locked
+        bridge.approval_capture_locked = capture
+        bridge.approval_keys_locked = counted
+        bridge._read_ready = redraw
+        outcome = await client.submit(view, 2 if surface is Desktop else 1)
+        receipt = next(iter(coordinator.receipts.values()))
+        if case in ('one', 'two', 'ack', 'timeout'):
+            assert len(attempts) == (3 if case == 'two' else 2)
+            assert len(set(attempts)) == 1 and len(state.sent) == 1
+            assert state.sent[0].endswith(b' Down Enter\n' if surface is Desktop else b' Enter\n')
+            if case in ('ack', 'timeout'):
+                assert outcome == 'unknown'
+            else:
+                assert outcome == ('sent' if surface is Desktop else 'accepted')
+            if surface is Phone:
+                assert sum(map(len, client.coordinator.rates.values())) == 1
+        else:
+            assert not state.sent and PANE not in coordinator.answered
+            assert len(attempts) == (3 if case == 'limit' else 1)
+            if case in ('limit', 'invalid'):
+                assert receipt['state'] == outcome == 'refused'
+            else:
+                assert receipt['state'] == 'changed' and view['token'] not in coordinator.tokens
+                assert outcome == ('changed' if surface is Desktop else 'refused')
+    finally:
+        if surface is Phone:
+            client.coordinator.close()

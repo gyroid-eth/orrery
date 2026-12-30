@@ -358,7 +358,7 @@ class ApprovalNotSent(RuntimeError):
     def reason(self):
         code = str(self)
         if code in {'target_unavailable', 'admission_refused', 'foreground_metadata_unavailable',
-                    'foreground_changed', 'screen_revision_changed'}:
+                    'foreground_changed', 'screen_revision_changed', 'dsh_approval_changed'}:
             return code
         return None
 
@@ -1085,6 +1085,29 @@ class ApprovalCoordinator:
                 raise
             raise RuntimeError('question input already started') from None
 
+    async def _retry_dsh_permission(self, pane, keys, snapshot, parsed, row, layout, *, check, current):
+        # The first send was refused before its first byte. A timer tick can
+        # race the next capture too. Never retry an uncertain write.
+        for attempt in range(2):
+            if not current() or (check is not None and not await check()):
+                raise ApprovalNotSent('admission_refused')
+            if (self.bridge._approval_generation(pane)[1] != layout
+                    or not self.harness_resolver or await self.harness_resolver(pane) != 'dsh'):
+                raise ApprovalNotSent('dsh_approval_changed')
+            fresh = await self.bridge.approval_capture_locked(pane, wrapped_harness='dsh')
+            verified = parse_dsh_approval(fresh['text'], 'dsh', fresh['command'])
+            if (fresh['identity'] != snapshot['identity'] or self.bridge._approval_generation(pane)[1] != layout
+                    or verified != parsed or self._digest(fresh, verified) != row['digest']):
+                raise ApprovalNotSent('dsh_approval_changed')
+            if not current():
+                raise ApprovalNotSent('admission_refused')
+            try:
+                await self.bridge.approval_keys_locked(pane, keys, authorize=current)
+                return
+            except ApprovalNotSent as exc:
+                if attempt == 1 or exc.reason != 'screen_revision_changed':
+                    raise
+
     async def _redrawn_permission_keys(self, pane, keys, snapshot, row, *, check, current):
         if self.harness_resolver and await self.harness_resolver(pane) != snapshot['harness']:
             raise ApprovalNotSent('admission_refused')
@@ -1138,6 +1161,10 @@ class ApprovalCoordinator:
                         return dict(state='unavailable', message='Pane unavailable')
                     snapshot = await self._capture(pane)
                     parsed = self._parse(snapshot)
+                    wrapped_dsh = (parsed and parsed['kind'] == 'permission' and parsed.get('harness') == 'dsh'
+                                   and isinstance(snapshot['identity'][-1], tuple))
+                    if wrapped_dsh:
+                        layout = self.bridge._approval_generation(pane)[1]
                     if parsed is None and original['kind'] == 'question':
                         await asyncio.sleep(.1)  # Perhaps half drawn: read once more.
                         snapshot = await self._capture(pane)
@@ -1213,12 +1240,15 @@ class ApprovalCoordinator:
                         try:
                             await self.bridge.approval_keys_locked(pane, keys, **guard)
                         except ApprovalNotSent as exc:
-                            if (parsed.get('harness') != 'claude' or exc.reason != 'screen_revision_changed' or parsed['kind'] != 'permission'
-                                    or not isinstance(snapshot['identity'][-1], tuple)):
+                            if wrapped_dsh and exc.reason == 'screen_revision_changed':
+                                await self._retry_dsh_permission(
+                                    pane, keys, snapshot, parsed, row, layout, check=check, current=current)
+                            elif (parsed.get('harness') == 'claude' and exc.reason == 'screen_revision_changed'
+                                  and parsed['kind'] == 'permission' and isinstance(snapshot['identity'][-1], tuple)):
+                                await self._redrawn_permission_keys(
+                                    pane, keys, snapshot, row, check=check, current=current)
+                            else:
                                 raise
-
-                            await self._redrawn_permission_keys(
-                                pane, keys, snapshot, row, check=check, current=current)
                     result = dict(state='sent', message='Response sent · Waiting for terminal', logWarning=warning)
         except ApprovalNotSent as exc:
             # Admission/revision checks failed before any possible key byte.
@@ -1231,6 +1261,11 @@ class ApprovalCoordinator:
                 message = 'Response not sent — terminal redrew before input. Review the question and try again.'
             result = (self._hermes_changed(pane) if hermes else
                       dict(state='refused', message=message, retryable=True))
+            if refusal_reason == 'dsh_approval_changed':
+                self.tokens.pop(token, None)
+                if self.screens.get(pane) is row:
+                    del self.screens[pane]
+                result = dict(state='changed', message='Approval changed — review again')
         except (Exception, asyncio.CancelledError):
             message = ('Response not sent — could not verify the current question. Please try again.'
                        if dsh_question else 'Response not sent')
