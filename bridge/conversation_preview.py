@@ -597,6 +597,9 @@ class ReferenceStore:
         self.workspace_roots=tuple(root for value in workspace_roots if (root:=root_path(value)))
         self.ttl,self.max_refs,self.clock,self.max_pixels=ttl,max_refs,clock,max_pixels
         self.refs=OrderedDict();self.by_key={};self.lock=threading.RLock()
+        self.ink_peers={}
+        self.ink_rooms={}
+        self.ink_tickets={}
         self.uploads=OrderedDict()
         self.shown_pdfs=ShownPdfs(shown_pdfs)
         self.pdf_reads=OrderedDict()
@@ -604,6 +607,14 @@ class ReferenceStore:
         self.documents=OrderedDict()
         self.document_media=OrderedDict()
         self.vault_files=OrderedDict()
+
+    def ink_writer(self, token, name, write):
+        async def dispatch(*args, **kwargs):
+            ticket = self.ink_tickets.get(token) if isinstance(token,str) else None
+            if not ticket or ticket[0] != name:
+                return 'refused'
+            return await ticket[1](write, args, kwargs)
+        return dispatch
 
     def remember_upload(self,name,relative,path):
         """A verified composer upload also covers providers with no native cwd."""
@@ -1350,7 +1361,7 @@ class ReferenceStore:
         return self.read(ref,row,raw_image=True)
 
     def read(self,ref,row,*,reveal=False,thumbnail=False,mobile=False,html=False,phone_html=False,local_recorded_pdf=False,
-             find_renamed=False,raw_image=False,mesh=None):
+             find_renamed=False,raw_image=False,mesh=None,with_image_path=False):
         recorded_pdf=False
         with self.lock:
             self.prune();entry=self.refs.get(ref)
@@ -1453,6 +1464,9 @@ class ReferenceStore:
                 stream.assert_identity()
             if raw_image:
                 if recorded_pdf or html or not isinstance(result,bytes):raise PreviewUnavailable('preview_type_denied')
+                if with_image_path:
+                    if entry.get('input_image'):raise PreviewUnavailable('preview_type_denied')
+                    return path,result,PhoneDocumentOrigin(entry['row'], entry['inode'], entry['offset'], entry['digest'])
                 return result
             if find_renamed:
                 if not recorded_pdf:raise PreviewUnavailable('preview_type_denied')

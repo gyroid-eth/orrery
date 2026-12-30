@@ -1231,7 +1231,9 @@
         if(recorded)ref=recorded;
       }
       const html=ref.id&&ref.format==='html'||ref.path&&/\.html$/i.test(ref.path);
-      const htmlReader=html&&source.htmlDocument&&root.OrreryHtml&&!isRemoteContext();
+      const remote=isRemoteContext();
+      const peerHtml=remote&&ref.id&&(html||/\.html$/i.test(ref.label));
+      const htmlReader=root.OrreryHtml&&(remote?peerHtml&&source.peerHtmlReader:html&&source.htmlDocument);
       if(html&&!htmlReader&&await source.openHtml?.(ref))return;
       if(picture?.ref)rememberNote(picture);else if(!follow&&!saved&&!picture)noteHistory.length=0;
       pictureOpen=Boolean(picture);if(!follow&&!saved&&!picture)markdownEdit=false;
@@ -1252,9 +1254,12 @@
       }
       const pinOwner=()=>canAddDocumentNotes()&&root.pinDeck?.owner?.()||conversation;
       const pinSource={id:ref.id,format:ref.format,label:ref.label,kind:ref.kind,note:ref.note,media:ref.media,path:ref.path};
+      if(peerHtml)pinSource.remote=true;
       if(ref.file)pinSource.file=ref.file;
       if(ref.pdf_location)pinSource.pdf_location=ref.pdf_location;
       const openingPdf=/\.(?:pdf|docx|pptx)$/i.test(ref.note?.target||ref.label);
+      const remoteModel=(ref.remote||isRemoteContext())&&/\.(stl|obj|step|stp)$/i.exec(ref.path||ref.target||ref.note?.target||ref.label);
+      const meshPeer=remoteModel&&source.meshPeer?.();
       let isMarkdown=!openingPdf&&(Boolean(ref.note)||(!ref.media&&/\.(?:md|markdown)$/i.test(ref.label)));
       host.classList.toggle('conversation-preview-pdf',openingPdf);
       host.classList.toggle('conversation-preview-document',isMarkdown);
@@ -1307,7 +1312,7 @@
         });
         actions.insertBefore(reveal,closeButton);
       }
-      if(ref.path)addReveal();
+      if(ref.path&&!remoteModel)addReveal();
       const openingRequest=request=new AbortController();
       let setFixed=null,shownPdf=null;
       const sameOwner=captureMailOwner?.(),usualNotice=notice.textContent,failed='Could not refresh this file.';
@@ -1316,6 +1321,7 @@
         if(!ok&&conversationKey?.()!==conversation&&notice.textContent===usualNotice)notice.textContent=failed;
       }
       function rebind(next){
+        if(peerHtml)return false;
         if(!ref.id||ref.id===next.id)return true;
         const key=htmlReader?'html_location':openingPdf?'pdf_location':'file';
         if(!sameOwner?.()||!ref[key]||ref[key]!==next[key])return false;
@@ -1337,10 +1343,10 @@
       }
       try{
         if(htmlReader){
-          if(ref.html_location)pinSource.html_location=ref.html_location;
+          if(!peerHtml&&ref.html_location)pinSource.html_location=ref.html_location;
           const viewer=await root.OrreryHtml.open({host,body,actions,closeButton,notice,iconButton,
-            quoteFile,onDocumentReference,canAddDocumentNotes,pinSource,browser:()=>source.openHtml(ref),
-            read:(signal,edit,image)=>signal===openingRequest.signal&&!edit&&!image
+            quoteFile,onDocumentReference,canAddDocumentNotes,pinSource,readOnly:peerHtml,browser:()=>source.openHtml(ref),
+            read:peerHtml?source.peerHtmlReader(ref):(signal,edit,image)=>signal===openingRequest.signal&&!edit&&!image
               ?firstRead(()=>source.htmlDocument(ref,null,signal)):source.htmlDocument(ref,edit,signal,image),
             live:()=>token===generation,
             player:blocks=>root.OrreryPdfSpeech&&attachPlayer(null,token,body,actions,closeButton,blocks),
@@ -1348,11 +1354,15 @@
           if(!isOpening()){viewer?.stop();return;}
           viewer.rebind=rebind;
           markdownEdit=true;openMarkdown=viewer;
-          addPin();
+          if(!peerHtml)addPin();
           return;
         }
-        if((ref.remote||isRemoteContext())&&/\.(stl|obj|step|stp)$/i.test(ref.path||ref.target||ref.note?.target||ref.label))
-          throw new Error('3D preview is only available for files on this computer.');
+        if(remoteModel){
+          if(!meshPeer||!ref.remote||!isRemoteContext()||ref.kind!=='file'||ref.path||ref.note||ref.media||
+             typeof ref.id!=='string'||!/^[a-f0-9]{32}$/.test(ref.id))throw Error('3D preview is only available for files on this computer.');
+          if(/^st(e)?p$/i.test(remoteModel[1]))throw Error('STEP preview unavailable. Export as STL.');
+          pinSource.remote=true;
+        }
         const click=ref.path&&ref.origin&&ref.agent&&!isRemoteContext()&&/\.(pdf|docx|pptx|xlsx|mp4|mov|webm|stl|obj|step|stp)$/i.test(ref.path)
           ?{agent:ref.agent,event:ref.origin.id}:undefined;
         const fetchPreview=(options={signal:openingRequest.signal})=>ref.note?source.documentNote(ref.note,options):
@@ -1360,6 +1370,14 @@
           ref.path?source.pathPreview(ref.path,{...options,click}):source.reference(ref.id,options);
         let data=saved?.data||await firstRead(fetchPreview);
         if(!isOpening())return;
+        if(meshPeer){
+          if(source.meshPeer()!==meshPeer)return;
+          if(data.kind!=='mesh'||typeof data.data!=='string'||!data.data)
+            throw Error('Update ORRERY on the other PC to preview 3D files.');
+          if(data.format!==remoteModel[1].toLowerCase()||typeof data.mesh_version!=='string'||!/^[a-f0-9]{64}$/.test(data.mesh_version)||
+             typeof data.document_path!=='string'||!data.document_path||/[\x00-\x1f]/.test(data.document_path))
+            throw Error('Invalid 3D preview.');
+        }
         if(click&&data.reference){
           const shown=data.reference.location&&findShownPdf(data.reference.location);
           return open(shown?.ref||{...data.reference,origin:ref.origin},{record:shown?.record||ref.origin});
@@ -1559,10 +1577,11 @@
           }
           actions.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen',()=>openLightbox('button')),closeButton);
           if(lightbox)setImage(current);
-        }else if(data.kind==='mesh'&&ref.id&&!isRemoteContext()&&root.OrreryMesh){
+        }else if(data.kind==='mesh'&&ref.id&&(meshPeer||!isRemoteContext()&&!ref.remote)&&root.OrreryMesh){
           if(typeof host.showPopover==='function')actions.insertBefore(iconButton('conversation-preview-fullscreen','fullscreen','Full screen',
             ()=>togglePdfFullscreen(null,data.label,actions,closeButton)),closeButton);
-          imageRegionPicker=root.OrreryMesh.mount({...noteOptions(),editable:Boolean(onDocumentReference&&canAddDocumentNotes())});
+          imageRegionPicker=root.OrreryMesh.mount({...noteOptions(),meshPeer,editable:Boolean(onDocumentReference&&canAddDocumentNotes())});
+          if(meshPeer)return;
         }else if((ref.note||data.media||data.media_ref)&&['pdf','video'].includes(data.kind)){
           const mediaToken=data.media||data.media_ref;
           const mediaRef=mediaToken?{media:mediaToken}:{...ref.note,wiki:ref.note.wiki!==false};

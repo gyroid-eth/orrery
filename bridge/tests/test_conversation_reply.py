@@ -78,6 +78,80 @@ def test_document_selection_uses_the_existing_composer_and_target(cockpit,progra
 
 
 # Install the synthetic path routes before the Reader captures its fetch function.
+def test_pin_list_comment_tools(cockpit):
+    js,wait,_=ready_document(cockpit)
+    select_document(js,wait)
+    add_quote(js,wait)
+    js("""window.OrreryVoiceInput={
+      startComment(s){window.currentSink=s;s.onState('listening');return true},
+      releaseComment(s,finish){if(currentSink===s){if(finish)window.finishing=true;else window.currentSink=null}}
+    };
+    window.completeVoice=text=>{
+      const s=currentSink;window.currentSink=null;window.finishing=false;
+      s.insert(text);s.onRelease(false)
+    };
+    window.discardedPins=[];
+    window.OrreryInk={...OrreryInk,discard:notes=>discardedPins.push(...notes.map(n=>n.path))};
+    const imageNotes=OrreryImageRegionNote;
+    window.OrreryImageRegionNote={...imageNotes,syncNotes(notes,actions){
+      window.redrawPins=actions.repaint;
+      return imageNotes.syncNotes(notes,actions);
+    }};
+    const original=pinDeck.reader.notes[0];
+    pinDeck.reader.restore([
+      {...original,path:'pen.png',imageRegionProof:OrreryImageRegionNote.restore({ink:{items:[{point:true,note:'Mark'}]}})},
+      {...original,path:'region.pdf',pdfRegionProof:OrreryPdfRegionNote.restore({page:1,rect:[0,0,10,10]})},
+      {...original,text:'Whole document'}
+    ]);
+    window.pinAt=i=>document.querySelectorAll('.pin-line')[i];
+    window.dictate=i=>{
+      const row=pinAt(i);
+      row.querySelector('textarea').focus();
+      row.querySelector('.conversation-comment-mic').click();
+    };""")
+    assert js("pinAt(0).querySelector('textarea').placeholder.includes('#1 Mark')")
+    for i in range(3):
+        if i:
+            js("completeVoice('')")
+        js(f'dictate({i})')
+        assert js("""Array.from(document.querySelectorAll('.pin-line')).map(row=>
+          !!row.querySelector('.conversation-comment-actions').offsetHeight)""")==[j==i for j in range(3)]
+        js(f"""{{currentSink.insert('spoken {i}');
+          const row=pinAt({i}),picker=row.querySelector('input[type=file]');
+          picker.click=()=>picker.dispatchEvent(new Event('click'));
+          row.querySelector('.conversation-comment-clip').click();
+          const dt=new DataTransfer();dt.items.add(new File(['fixture'],'note{i}.txt'));
+          picker.files=dt.files;picker.dispatchEvent(new Event('change'))}}""")
+    assert js("pinDeck.reader.notes.map(n=>[n.comment,n.attachments[0].name])")==[
+        [f'spoken {i}',f'note{i}.txt'] for i in range(3)]
+    js("pinAt(0).querySelector('textarea').focus();pinAt(0).querySelector('.pin-remove').click()")
+    assert js("window.finishing && currentSink.canAccept() && pinDeck.reader.notes.length===3")
+    assert js("discardedPins")==[]
+    js("window.oldRow=pinAt(2);redrawPins()")
+    assert js("oldRow.isConnected && currentSink.canAccept()")
+    js("completeVoice('late')")
+    wait("!oldRow.isConnected")
+    js("pinAt(0).querySelector('.pin-remove').click()")
+    assert js("discardedPins")==['pen.png']
+    assert js("pinDeck.reader.notes[1].comment==='spoken 2 late'")
+    assert js("pinAt(1).querySelector('.prompt-attachments').textContent.includes('note2.txt')")
+    js("""window.sendNotes=()=>pinDeck.submit(reader=>{
+      window.sentNote=reader.notes[1].comment;return 'refused'
+    },()=>{});
+    dictate(1);void sendNotes();""")
+    assert js("finishing && currentSink.canAccept() && !pinAt(1).closest('[inert]')")
+    js("document.querySelector('.pin-head [aria-label=Collapse]').click()")
+    assert js("!document.querySelector('.pin-card').classList.contains('folded')")
+    js("""completeVoice('final');pinAt(1).querySelector('textarea').focus();
+      const fileChoice=pinAt(1).querySelector('input[type=file]');
+      fileChoice.click=()=>fileChoice.dispatchEvent(new Event('click'));
+      pinAt(1).querySelector('.conversation-comment-clip').click();
+      pinAt(0).querySelector('.pin-remove').click();void sendNotes()""")
+    assert js("pinDeck.reader.notes.length===2 && !window.sentNote && !pinAt(1).closest('[inert]')")
+    js("fileChoice.dispatchEvent(new Event('cancel'));void sendNotes()")
+    wait("window.sentNote==='spoken 2 late final'")
+
+
 def test_multiple_document_notes_send_one_guarded_reply(cockpit):
     js,wait,_=ready_document(cockpit)
     select_document(js,wait)
@@ -252,6 +326,9 @@ def add_peer(js):
               {id:'b',slug:'node-b',name:'node-b',isLocal:false,shareable:true}],
             agents:[{name:'PeerFixture',agent_id:2,mail_agent_id:2,mail_instance_id:'b',machine_id:'b',isLocal:false,
               shareable:true,program:'codex',running:true,act_state:'wait'}]};
+          const fetchBeforePeer=window.fetch;
+          window.fetch=(url,...args)=>url==='/telemetry/peer-snapshot'
+            ?Promise.resolve(Response.json(peers)):fetchBeforePeer(url,...args);
           OrreryPeerFixture.setLiveSnapshot(peers);OrreryPeerFixture.setEnabled(true);
           window.peer=OrreryPromptRecipients.buildCandidates(currentAgents,OrreryPeerFixture).find(a=>a.name==='PeerFixture')""")
 
@@ -385,6 +462,7 @@ def test_words_dictated_while_another_machine_answers_stay(cockpit,mixed):
     js,wait,_=ready(cockpit)
     js("currentAgents[0].running=true")
     add_peer(js)
+    wait("peerSnapshotPending === 0 && OrreryPeerFixture.isLiveMode()")
     js("""relayRemoteBatch=([tab],payload)=>new Promise(resolve=>{
             window.sentDraft=payload.draft;window.acceptPeer=()=>resolve([{tab,ok:true}]);});
           promptRecipients.set("""+("['ReviewFixture',peer]" if mixed else "[peer]")+""");

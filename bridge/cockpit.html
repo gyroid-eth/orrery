@@ -551,6 +551,17 @@
   .agent-detail-effort .effort-range{position:absolute;inset:0 -6px;width:calc(100% + 12px);height:20px;margin:0;opacity:0;cursor:ew-resize}
   .agent-detail-effort .effort-value{display:none}
   .agent-detail-effort .effort-compact-word{color:var(--ink);font:12px var(--rail-sans);min-width:38px}
+  /* Fast sits right of the effort slider and looks like New agent's Fast. */
+  .agent-detail-effort .live-fast{
+    display:flex;align-items:center;gap:5px;flex:none;min-height:28px;padding:0 9px;
+    border:0;border-radius:11px;background:transparent;color:var(--ink-dim);font:13px var(--rail-sans);cursor:pointer;
+  }
+  .agent-detail-effort .live-fast[aria-pressed=true]{color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,transparent)}
+  .agent-detail-effort .live-fast[aria-pressed=true] svg{fill:currentColor}
+  .agent-detail-effort .live-fast:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+  .agent-detail-effort .live-fast[aria-disabled=true]{opacity:.55;cursor:default}
+  .agent-detail-effort:has(.live-fast) > .agent-detail-value{flex:1}
+  .agent-detail-effort:has(.live-fast) .effort-orbit{min-width:54px}
   .agent-detail-decode.is-idle{color:var(--ink-dim)}
 
   /* Always present so pinning is discoverable; the diagonal push-pin outline
@@ -919,6 +930,9 @@
     grid-template-columns:auto minmax(0,1fr);
   }
   .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions) > .agent-detail-effort .effort-orbit{min-width:0}
+  .agent-detail[data-mini-dock] :is(.agent-detail-meta,.agent-detail-permissions) > .agent-detail-effort:has(.live-fast){
+    grid-template-columns:auto minmax(0,1fr) auto;
+  }
   .agent-detail[data-mini-dock] .agent-detail-browser-toggle{justify-self:start}
   .agent-detail[data-mini-dock] .agent-detail-permissions .agent-detail-modes{min-width:0}
   .agent-detail[data-mini-dock] .agent-detail-observed-reason{
@@ -10607,6 +10621,9 @@ function agentDetailModel(a,homeDir,hiddenChildren=[],api=null,busy=false,pendin
     model:text(a.model_id),harness:AGENT_DETAIL_HARNESSES.get(a.harness_kind)??null,effort:text(a.effort),
     efforts:Array.isArray(a.efforts)&&a.efforts.length?a.efforts:null,
     effort_default:text(a.effort_default),effort_live:a.effort_live===true,
+    // Telemetry offers this only for a running Codex it can switch in place.
+    live_speed:a.running===true&&a.harness_kind==='codex'&&a.speed_live===true&&a.session_action_revision
+      ?(a.speed==='fast'||a.speed==='standard'?a.speed:'unknown'):null,
     effort_source:text(a.effort_source),session_action_revision:a.session_action_revision,
     decode_tps:Number.isFinite(a.decode_tps)&&a.decode_tps>0?a.decode_tps:null,
     decode_avg_tps:Number.isFinite(a.decode_avg_tps)?a.decode_avg_tps:null,
@@ -10892,12 +10909,14 @@ function agentDetailHTML(detail,mini=false){
     .replace('<span class="agent-detail-value agent-detail-model">',match=>switchableAgent(detail.name)?'<span class="agent-detail-value agent-detail-model" data-switch role="button" tabindex="0" title="Switch model">':match);
   const harness=text('harness','Harness',detail.harness,'Harness');
   const directory=text('directory','Working directory',detail.directory,'Folder');
+  const fast=detail.live_speed&&!detail.peerModel?`<button type="button" class="live-fast" data-live-fast
+    aria-pressed="${detail.live_speed==='unknown'?'mixed':detail.live_speed==='fast'}" title="Fast may use more of your usage limit."><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>${detail.live_speed==='unknown'?'Fast ?':'Fast'}</button>`:'';
   if(mini){
     // The right dock reuses the left card's effort control: the same slider
     // when the harness declares levels, otherwise the same text row.
     const effort=detail.efforts?`<div class="agent-detail-item agent-detail-effort" role="group"
       title="${esc('Effort'+(detail.effort?': '+detail.effort:'')+(detail.effort_source&&detail.effort_source!=='unknown'?' · '+detail.effort_source:''))}">
-      ${agentDetailIcon('effort')}<span class="agent-detail-value"><span class="effort-detail-host"></span></span></div>`
+      ${agentDetailIcon('effort')}<span class="agent-detail-value"><span class="effort-detail-host"></span></span>${fast}</div>`
       :text('effort','Effort',detail.effort);
     return `<div class="agent-detail-dock-heading"><div class="agent-detail-dock-portrait"></div><div>${name}${identity}</div></div>
       ${group('meta',model+harness+effort+directory)}${agentDetailPermissions(detail,true)}${agentDetailNotify(detail)}`;
@@ -10913,7 +10932,7 @@ function agentDetailHTML(detail,mini=false){
   const effortSource=detail.effort_source&&detail.effort_source!=='unknown'?' · '+detail.effort_source:'';
   const effortRow=detail.efforts?`<div class="agent-detail-item agent-detail-effort" role="group"
     title="${esc('Effort'+(detail.effort?': '+detail.effort:'')+effortSource)}">
-    ${agentDetailIcon('effort')}<span class="agent-detail-value"><span class="effort-detail-host"></span></span></div>`:'';
+    ${agentDetailIcon('effort')}<span class="agent-detail-value"><span class="effort-detail-host"></span></span>${fast}</div>`:'';
   let decodeRow='';
   if(Number.isFinite(detail.decode_tps)&&detail.decode_tps>0){
     const formatRate=tps=>tps<1?tps.toFixed(1):String(Math.round(tps));
@@ -11024,7 +11043,7 @@ function showAgentDetail(el,redraw=false){
   const html=agentDetailHTML(detailModel,mini);
   const focused=agentDetail.contains(document.activeElement)?document.activeElement:null;
   const effortFocus=focused?.closest('.agent-detail-effort')
-    ?(focused.matches('.effort-reset')?'reset':'range'):null;
+    ?(focused.matches('[data-live-fast]')?'fast':focused.matches('.effort-reset')?'reset':'range'):null;
   const mount=mini?detailGraphDivider:el;
   agentDetail.toggleAttribute('data-mini-dock',mini);
   if(lineage){
@@ -11043,12 +11062,18 @@ function showAgentDetail(el,redraw=false){
     agentDetail.innerHTML=html;detailRendered=html;
     const effortHost=agentDetail.querySelector('.effort-detail-host');
     if(effortHost)mountEffort(effortHost,detailModel,true);
+    const fast=agentDetail.querySelector('[data-live-fast]');
+    if(fast){
+      const {name,session_action_revision:revision}=detailModel;
+      fast.setAttribute('aria-disabled',String(effortBusy.has(name)));
+      fast.onclick=()=>commitSpeed(name,revision);
+    }
     const notifyKey=focused?.dataset.desktopNotify;
     const replacement=desktopNotifyKinds.includes(notifyKey)
       ?agentDetail.querySelector('[data-desktop-notify="'+notifyKey+'"]'):
       focused?.matches('[data-browser]')?agentDetail.querySelector(`[data-browser="${focused.dataset.browser}"]`):
       focused?.matches('[data-computer]')?agentDetail.querySelector(`[data-computer="${focused.dataset.computer}"]`):null;
-    const effortTarget=effortFocus==='reset'?agentDetail.querySelector('.agent-detail-effort .effort-reset'):
+    const effortTarget=effortFocus==='fast'?fast:effortFocus==='reset'?agentDetail.querySelector('.agent-detail-effort .effort-reset'):
       effortFocus==='range'?agentDetail.querySelector('.agent-detail-effort .effort-range'):null;
     if(effortTarget)effortTarget.focus({preventScroll:true});
     else if(focused&&focused!==agentDetail&&!focused.closest('.agent-detail-work')&&
@@ -11852,10 +11877,14 @@ function effortReason(state){
 }
 function syncEffortViews(name){
   const state=effortControllers.get(name);if(!state)return;
+  // Fast waits while a setting of this agent is sent. aria-disabled keeps keyboard
+  // focus on it, so the card stays open.
+  const busy=String(effortBusy.has(name));
   for(const view of state.views){
     if(!view.host.isConnected){state.views.delete(view);continue;}
     view.setValue(state.value);
     view.setDisabled(!state.live,effortReason(state));
+    view.host.closest('.agent-detail-effort')?.querySelector('[data-live-fast]')?.setAttribute('aria-disabled',busy);
   }
 }
 function mountEffort(host,agent,compact){
@@ -11891,7 +11920,7 @@ async function commitEffort(name,value){
     return;
   }
   const previous=state.saved;
-  effortBusy.add(name);
+  effortBusy.add(name);syncEffortViews(name);
   try{
     let result;
     if(peer){
@@ -11930,7 +11959,32 @@ async function commitEffort(name,value){
     state.value=error?.retryAfterMs?state.requested:previous;
     syncEffortViews(name);
     showToast(OrreryDemo.mask(reason),true);
-  }finally{effortBusy.delete(name);}
+  }finally{effortBusy.delete(name);syncEffortViews(name);}
+}
+// Switch a running Codex between Fast and standard speed. The card follows the
+// roster, so it changes only once Telemetry reads the new speed.
+async function commitSpeed(name,revision){
+  if(effortBusy.has(name))return;
+  let agent=currentAgentNamed(name);
+  effortBusy.add(name);syncEffortViews(name);
+  try{
+    if(agent?.speed!=='fast'&&agent?.speed!=='standard'){
+      // Fast ?: read this agent again before choosing; never send a guess.
+      const answer=await fetch('/telemetry/agents?name='+encodeURIComponent(name),{cache:'no-store'});
+      agent=answer.ok?(await answer.json())?.agents?.find(row=>row?.name===name):null;
+      if(agent?.speed!=='fast'&&agent?.speed!=='standard')
+        throw new Error('The current speed could not be read, so nothing was sent.');
+    }
+    if(!agent.speed_live||agent.session_action_revision!==revision)
+      throw new Error('The agent changed. Refresh to continue');
+    const api=permissionApi??await loadPermissionApi(true);
+    if(!(api>=45))throw new Error('Update Telemetry to change speed from the card');
+    const value=agent.speed==='fast'?'standard':'fast';
+    await postBulkAgentAction('session-action',{session:name,action:'speed',value,api,expected:effortExpected(agent)});
+    showToast(`${OrreryDemo.mask(name)} · ${value==='fast'?'Fast':'Standard speed'} requested. Applies from the next reply.`,false);
+  }catch(error){
+    showToast(OrreryDemo.mask(String(error?.message||error).replace(/\s+/g,' ').trim()),true);
+  }finally{effortBusy.delete(name);syncEffortViews(name);}
 }
 function decodeRingValues(tps){
   if(!Number.isFinite(tps)||tps<=0)return null;
@@ -18780,7 +18834,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
             if(!pinsReady())throw Error('Recipient changed or a question needs an answer. Draft kept.');
           });
           try{
-            desktopPlan={mode:'inline',inline:await pinMessage(deliveryReader,documentQuote,draft,entries,pinsReady,upload,cropPreviews)};
+            desktopPlan={mode:'inline',...await pinMessage(deliveryReader,documentQuote,draft,entries,pinsReady,upload,cropPreviews)};
           }catch(error){problem=error.message;continue;}
         }
         const regionValid=()=>deliveryReader===readerReply&&valid()&&largeNoteTargetReady();
@@ -18788,7 +18842,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
            !regionValid()||!await pdfRegionPreflight(regionValid)||!regionValid())){
           problem='The PDF version or original terminal could not be verified. Draft kept.';continue;
         }
-        let cropPaths=[],cropQuotes=null;
+        let cropPaths=[],cropQuotes=null,inkTicket=desktopPlan?.inkTicket;
         if(imageRegionPreflight){
           if(!options.fromDocumentNoteButton||records.length!==1||steerTarget||!regionValid()){
             problem='The image version changed or the original terminal could not be verified. Draft kept.';continue;
@@ -18800,7 +18854,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           if(!prepared||prepared.error||!regionValid()){
             problem=prepared?.error||'Could not prepare the image crop. Draft kept.';continue;
           }
-          cropPaths=prepared.attachments;
+          cropPaths=prepared.attachments;inkTicket=prepared.inkTicket;
           cropQuotes=prepared.quotes;
         }
         let paths=[],notePaths=[],resolvedNoteMap=null;
@@ -18900,6 +18954,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
             });
           }catch(error){
             logUnroutedPrompt(record.name,'attachment-failed');
+            if(options.sticker&&error.code==='attachment_source_unreadable')reason=error.code;
             problem=error.message||'Attachment unavailable';
             continue;
           }
@@ -18975,7 +19030,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           }
           clearDeliveredDraft(record.name,draft,ownsDraft);
         };
-        const message={type:steerTarget?'steer-prompt':'submit-prompt',data:text};
+        const message={type:steerTarget?'steer-prompt':'submit-prompt',data:text,inkTicket};
         const native=NATIVE_QUEUE_PROGRAMS.has(record.vocabulary.program);
         if(!options.converse&&!steerTarget&&records.length===1&&native&&currentAgentNamed(target.session)?.act_state==='work'){
           if(nativeQueueText(text))message.mode='queue';
@@ -19001,6 +19056,7 @@ async function sendPreparedPrompt(records,draft,compose,stillValid,entries,expli
           }
         }
         status=reply.status;reason=reply.reason;detail=reply.detail;
+        if(status==='accepted'&&inkTicket)window.dispatchEvent(new CustomEvent('ink-taken',{detail:inkTicket}));
         if(status==='accepted'&&imageRegionPreflight)imageRegionPreflight.markSent?.();
         if(status==='accepted'&&message.mode==='queue')queueAction=async mode=>{
           if(socket!==target.socket||!sameSteerTarget(target,captureComposerTarget(target.paneId)))return 'refused';
@@ -19191,6 +19247,8 @@ async function sendStickerReply({session:name,pin,text,question,files,onStickerA
   if(result?.status==='unknown'&&result.reason==='screen-changed-before-key')
     return {status:'screen-changed-before-key'};
   if(approval)return {status:'approval'};
+  if(result?.status==='refused'&&result.reason==='attachment_source_unreadable')
+    return {status:'refused',reason:result.problem};
   return {status:result?.status||'unknown'};
 }
 function validStickerFiles(files){
@@ -20601,7 +20659,7 @@ async function pinMessage(reader,quote,summary,entries,current,upload,cropPrevie
   if(pdf&&!await pdf(current,{peerVerify:tab?(body,signal)=>peerPdfData(tab,body,signal):null}))
     throw Error('PDF changed or unavailable. Reopen it and check the notes.');
   check();
-  return text;
+  return tab?text:{inline:text,inkTicket:crops?.inkTicket};
 }
 const peerPinRetry='Not sent. Check the original agent and try again. Draft kept.';
 async function sendPeerPins(tab,reader,quote,summary,entries,valid){
@@ -21869,6 +21927,36 @@ const conversationView=(()=>{
         return out;
       };
       const remoteSource={
+        peerHtmlReader(ref){
+          const tab=activeRemoteSourceTab();
+          const update='Update ORRERY on the other PC to preview HTML.';
+          if(!tab||tab.record||!ref.remote||ref.path||!/^[a-f0-9]{32}$/.test(ref.id))
+            throw Error('Open the HTML file from its conversation chip.');
+          const query=new URLSearchParams({name:tab.name,ref:ref.id,html:'1'});
+          const url=relayFor(tab.machine)+'/view/conversation/preview?'+query;
+          const current=()=>{
+            if(activeRemoteSourceTab()!==tab)throw new DOMException('Conversation changed','AbortError');
+          };
+          return async (signal,edit,image)=>{
+            current();
+            if(edit||image)throw Error('Remote HTML is read-only.');
+            const response=await fetch(url,{cache:'no-store',signal});
+            const bytes=await response.arrayBuffer();
+            current();
+            if(bytes.byteLength>16*1024*1024)throw Error('HTML preview is too large.');
+            let data;
+            try{data=JSON.parse(new TextDecoder().decode(bytes));}
+            catch{throw Error('HTML preview unavailable.');}
+            if(data?.error==='invalid_preview_query'||data?.error==='html_update_required'||data?.kind==='text')
+              throw Error(update);
+            if(!response.ok||data?.ok!==true||data.kind!=='html'||typeof data.text!=='string'||
+               typeof data.document_path!=='string'||!data.document_path||/[\x00-\x1f]/.test(data.document_path))
+              throw Error(OrreryConversationSource.MESSAGES[data?.error]||'HTML preview unavailable.');
+            if(new TextEncoder().encode(data.text).length>8*1024*1024)throw Error('HTML preview is too large.');
+            return {text:data.text,document_path:data.document_path};
+          };
+        },
+        meshPeer:()=>activeRemoteSourceTab()?.key,
         async read(agentKey,{before=null,after=null,signal,wait=0,reader=null,limit=null}={}){
           const tab=remoteTabs.get(agentKey)||remoteRecords.get(agentKey);
           if(!tab)return baseSource.read(agentKey,{before,after,signal,wait,reader,limit});

@@ -1712,8 +1712,10 @@ class SessionBridgeManager:
         self,
         tmux_bin: str,
         history_dir: Path | None = None,
+        ink_store: ReferenceStore | None = None,
     ) -> None:
         self.tmux_bin = tmux_bin
+        self.ink_store = ink_store
         self.history_dir = history_dir or history_directory()
         self.states: dict[str, SessionState] = {}
         self._lock = asyncio.Lock()
@@ -2100,6 +2102,7 @@ class SessionBridgeManager:
 
         steer = message_type == 'steer-prompt'
         submit = steer or message_type == 'submit-prompt'
+        ink = payload.pop('inkTicket', None) if submit else None
         interrupt = message_type == 'interrupt'
         mode = 'steer' if steer else None
         if message_type == 'submit-prompt' and 'mode' in payload:
@@ -2152,7 +2155,8 @@ class SessionBridgeManager:
                           'mail_instance_id', 'mail_agent_id'}
                 if not steer:
                     fields.add('mode')
-                if (set(payload) - fields or payload.get('session') != session
+                if (ink is not None and mode in ('queue-status', 'promote')
+                        or set(payload) - fields or payload.get('session') != session
                         or payload.get('incarnation') != bridge._incarnation or not plain_steer_text(data)):
                     await peer.send_json(dict(type='input-ack', id=ack, paneId=pane_id,
                                               status='refused', reason='invalid-steer-input'))
@@ -2189,6 +2193,10 @@ class SessionBridgeManager:
                 if mode is not None:
                     options['mode'] = mode
                 try:
+                    if ink is not None:
+                        if self.ink_store is None:
+                            raise RuntimeError('ink unavailable')
+                        write = self.ink_store.ink_writer(ink,session,write)
                     status = await write(pane_id, *args, **options)
                 except (TargetRefused, OSError, RuntimeError):
                     status = 'refused'
@@ -4245,6 +4253,396 @@ async def _recorded_pdf_region_grant(request, store, token, expected=None):
             if media_signature(info) != grant.signature:
                 raise PreviewUnavailable("preview_changed")
     return grant
+
+
+# Only anonymous stroke geometry, never the document, comments or attachments.
+class InkDraft:
+    """A bounded in-memory outbox. A claim transfers the lines to one local draft."""
+    def __init__(self):
+        self.rows = {}
+        self.checks, self.busy = {}, set()
+        self.size = 0
+        self.timer = None
+
+    def touch(self, rooms, room):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = asyncio.get_running_loop().call_later(86400, rooms.pop, room, None)
+
+    def remember(self, peer):
+        if len(self.checks) >= 48 and peer.device not in self.checks:
+            self.checks.pop(next(iter(self.checks)))
+        self.checks[peer.device] = peer.check
+
+    def snapshot(self, device):
+        return [data if data else [uid] for uid, (author, data, winner) in self.rows.items()
+                if not data or author != device]
+
+    def update(self, rooms, peer, delta):
+        changes = {}
+        size = self.size
+        for entry in delta:
+            if not isinstance(entry, list) or not entry:
+                raise ValueError
+            uid = entry[0]
+            if not isinstance(uid, str) or not re.fullmatch('[0-9a-f]{48}', uid) or len(entry) not in (1, 4):
+                raise ValueError
+            author, old, winner = self.rows.get(uid, (peer.device, None, None))
+            if author != peer.device or winner or uid in self.busy:
+                continue
+            if uid in changes:
+                raise ValueError
+            if len(entry) == 4:
+                if uid in self.rows:
+                    continue
+                _, page, pen, raw = entry
+                if not (type(page) is int and 1 <= page <= 9999 and isinstance(pen, dict)
+                        and set(pen) <= {'type','color','w','alpha','dark'}
+                        and pen.get('type') in (0,1,2) and 1 <= pen['w'] <= 30 and 10 <= pen['alpha'] <= 100
+                        and re.fullmatch('#[0-9a-fA-F]{6}', pen['color'])
+                        and isinstance(raw, str) and 0 < len(raw) <= 480000):
+                    raise ValueError
+                import struct
+                points = base64.b64decode(raw, validate=True)
+                if len(points)%8 or any(not (0 <= x <= 760 and 0 <= y <= 1000000)
+                                        for x,y in struct.iter_unpack('<ff',points)):
+                    raise ValueError
+                if any(uid in draft.rows for draft in rooms.values()):
+                    raise ValueError
+                size += len(json.dumps(entry)) + 128
+                changes[uid] = (author, entry, None)
+            elif old:
+                size -= len(json.dumps(old))
+                changes[uid] = (author, None, None)
+        # Leave room for the envelope on the mobile relay (1 MB).
+        if size > 700000 or sum(d.size for d in rooms.values()) - self.size + size > 8388608:
+            return [uid for uid in changes if uid not in self.rows]
+        if changes:
+            self.rows.update(changes)
+            self.size = size
+            self.touch(rooms, peer.room)
+            event = json.dumps(['draft', [data or [uid] for uid, (_, data, _) in changes.items()]])
+            for p in peer.others():
+                if p.device and p.device != peer.device:
+                    self.remember(p)
+                    p.post(event)
+
+
+async def claim_ink(request, store, ids, device, name, discard):
+    if not isinstance(ids, list) or not 0 < len(ids) <= 4000 or len(set(ids)) != len(ids):
+        raise ValueError
+    wanted = set(ids)
+    take = [(room,d,keys) for room,d in store.ink_rooms.items() if (keys:=wanted.intersection(d.rows))]
+    if sum(len(keys) for _,_,keys in take) != len(ids):
+        return False
+    for room,d,keys in take:
+        if (room[3][0] if room[3] else None) != name or device not in d.checks:
+            return False
+        if discard and any(d.rows[k][0] != device for k in keys):
+            return False
+    async def valid():
+        for room,d,_ in take:
+            await d.checks[device](request)
+            if await asyncio.to_thread(_ink_stamp,room[0]) != room[2]:
+                return False
+        return all(store.ink_rooms.get(room) is d and not keys.intersection(d.busy)
+                   and all(d.rows[k][1] for k in keys) for room,d,keys in take)
+    def consume():
+        for room,d,keys in take:
+            for k in keys:
+                author,data,_ = d.rows[k]
+                d.size -= len(json.dumps(data))
+                d.rows[k] = (author,None,None if discard else device)
+            d.touch(store.ink_rooms,room)
+            event = json.dumps(['draft', [[k] for k in keys]])
+            for p in list(store.ink_peers.values()):
+                if p.room == room and p.device and p.device != device:
+                    p.post(event)
+    if not await valid():
+        return False
+    if discard:
+        consume()
+        return True
+    # Preparation is read-only. Only the actual terminal writer owns the batch.
+    if len(store.ink_tickets) >= 128:
+        return False
+    token = secrets.token_hex(24)
+    result = fingerprint = None
+    writing = False
+    def release():
+        for _,d,keys in take:
+            d.busy.difference_update(keys)
+    def expire():
+        store.ink_tickets.pop(token,None)
+        if not writing and result in ('unknown','drafted'):
+            release()
+    async def deliver(write,args,options):
+        nonlocal result, fingerprint, writing
+        identity = hashlib.sha256(json.dumps(args).encode()).digest()
+        if result:
+            return result if identity == fingerprint else 'refused'
+        try:
+            if not await valid() or token not in store.ink_tickets:
+                return 'refused'
+        except (KeyError, ValueError, OSError, ClientError, HistoryUnavailable, PreviewUnavailable):
+            return 'refused'
+        for _,d,keys in take:
+            d.busy.update(keys)
+        result, fingerprint, writing = 'unknown', identity, True
+        try:
+            status = await write(*args,**options)
+            if status == 'accepted':
+                consume()
+            result = status if status in ('accepted','unknown','drafted') else None
+            return status
+        except TargetRefused:
+            result = None
+            raise
+        finally:
+            writing = False
+            if result not in ('unknown','drafted') or token not in store.ink_tickets:
+                release()
+    store.ink_tickets[token] = (name,deliver)
+    asyncio.get_running_loop().call_later(60,expire)
+    return token
+
+
+class InkPeer:
+    device = None
+    refresh_seconds = 10
+
+    def __init__(self, peers, key, owner, room, check, request):
+        self.peers, self.key, self.owner, self.room = peers, key, owner, room
+        self.id, self.pending, self.size = secrets.token_hex(12), [], 0
+        self.monitor = asyncio.create_task(self.watch(check, request))
+        self.ready, self.waiting = asyncio.Event(), False
+        self.expire = asyncio.get_running_loop().call_later(45, self.close)
+
+    async def watch(self, check, request):
+        # Keep dashboard I/O off the delivery path. Allow one missed refresh.
+        missed = False
+        while True:
+            await asyncio.sleep(self.refresh_seconds)
+            try:
+                await asyncio.wait_for(check(request), 10)
+                missed = False
+            except (ClientError, OSError, HistoryUnavailable) as exc:
+                if missed or str(exc) in ('agent_unavailable', 'history_stale'):
+                    break
+                missed = True
+            except Exception:
+                break
+        self.close()
+
+    async def validate(self):
+        if await asyncio.to_thread(_ink_stamp, self.room[0]) != self.room[2] or self.peers.get(self.key) is not self:
+            raise ValueError
+
+    def others(self):
+        return [p for p in self.peers.values() if p is not self and p.room == self.room]
+
+    def post(self, event):
+        self.size += len(event)
+        if self.size > 2_000_000 or len(self.pending) >= 256:
+            return self.close()  # slow subscriber must rejoin for a fresh snapshot
+        self.pending.append(event)
+        self.ready.set()
+
+    def close(self, replacing=False):
+        if self.peers.get(self.key) is self:
+            del self.peers[self.key]
+            self.monitor.cancel()
+            self.expire.cancel()
+            self.ready.set()
+            for p in (() if replacing else self.others()):
+                p.post(json.dumps(['left', self.id]))
+
+    async def wait(self):
+        if self.waiting:
+            raise ValueError
+        self.waiting = True
+        self.expire.cancel()
+        self.expire = asyncio.get_running_loop().call_later(45, self.close)
+        try:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self.ready.wait(), 11)
+            await self.validate()
+            batch, n = [], 0
+            while self.pending and n < 256000:
+                batch.append(self.pending.pop(0))
+                n += len(batch[-1])
+            self.size -= n
+            if not self.pending:
+                self.ready.clear()
+            return batch
+        finally:
+            self.waiting = False
+
+
+def _ink_stamp(path):
+    with open_file(path) as (_, info):
+        return media_signature(info)
+
+
+async def ink_room(request, store, target, name, session=None):
+    from conversation_preview import resolve_clicked_path
+    version = target.pop('version')
+    if not isinstance(version, str) or not re.fullmatch('[0-9a-f]{64}', version):
+        raise ValueError
+    mobile = name is not None
+    ref, media = target.get('ref'), target.get('media')
+    grant = row = origin = None
+    if set(target) == {'ref'}:
+        row = await conversation_bound_row(request, store.owner(ref))
+        path, data, origin = await asyncio.to_thread(store.read, ref, row, mobile=mobile,
+                                                     raw_image=True, with_image_path=True)
+    elif set(target) == {'path'}:
+        if mobile:
+            row = await phone_document_row(request, name)
+        _, path = await asyncio.to_thread(resolve_clicked_path, target['path'])
+        data = await asyncio.to_thread(store.read_file, path, raw_image=True)
+    elif set(target) == {'media'}:
+        grant = store.media_context(media)
+        if grant.projection or grant.path.suffix.lower() != '.pdf':
+            raise ValueError
+        if isinstance(grant.origin, RecordedDesktopPdfOrigin):
+            if mobile:
+                raise ValueError
+            await _recorded_pdf_region_grant(request, store, media)
+            origin = grant.origin
+        elif isinstance(grant.origin, LinkedDesktopPdfOrigin):
+            if mobile or not local_recorded_pdf_request(request):
+                raise ValueError
+            await asyncio.to_thread(store.verify_linked_pdf, grant, listed=False)
+        elif grant.origin is not None:
+            row = await phone_document_row(request, grant.origin.owner[0])
+            await asyncio.to_thread(store.open_phone_media, media, row)
+            origin = grant.origin
+        data, _, path = await asyncio.to_thread(_read_pdf_note_bytes, store, None, None, True, fixed=(media, grant))
+    elif not mobile and set(target) in ({'document','target'}, {'document','target','wiki'}):
+        args = target['document'], target['target'], target.get('wiki', True)
+        path = await asyncio.to_thread(store.document_media_path, *args[:2], wiki=args[2])
+        if path.suffix.lower() == '.pdf':
+            data, _, path = await asyncio.to_thread(_read_pdf_note_bytes, store, *args)
+        else:
+            data = await asyncio.to_thread(store.read_file, path, raw_image=True)
+    else:
+        raise ValueError
+
+    stamp = await asyncio.to_thread(_ink_stamp, path)
+    if (grant and stamp != grant.signature) or (await asyncio.to_thread(hashlib.sha256, data)).hexdigest() != version:
+        raise ValueError
+    # File tabs use the active composer's draft. A recorded preview already
+    # carries its verified transcript binding, including desktop PDF grants.
+    bound = conversation_binding(row) if row else origin.owner if origin else None
+    if mobile and bound and bound[0] != name:
+        raise ValueError
+    if (name or session) and (not bound or bound[0] != (name or session)):
+        bound = conversation_binding(await conversation_bound_row(request, name or session))
+
+    async def check(req):
+        if ref:
+            store.owner(ref)
+        if media and store.media_context(media) is not grant:
+            raise ValueError
+        if bound:
+            current = await conversation_bound_row(req, bound[0])
+            if conversation_binding(current) != bound:
+                raise ValueError
+            if origin:
+                if origin.owner != bound:
+                    current = await conversation_bound_row(req, origin.owner[0])
+                await asyncio.to_thread(origin.verify, current)
+        if grant and isinstance(grant.origin, LinkedDesktopPdfOrigin):
+            await asyncio.to_thread(store.verify_linked_pdf, grant, listed=False)
+        elif 'document' in target and await asyncio.to_thread(store.document_media_path,*args[:2],wiki=args[2]) != path:
+            raise ValueError
+    return (path, version, stamp, bound), check
+
+
+async def preview_ink(request):
+    headers = {'Cache-Control':'no-store'}
+    try:
+        mobile = request.query_string == 'mobile=1'
+        if mobile:
+            if _is_direct_loopback(request) is None or 'Origin' in request.headers or 'Sec-Fetch-Site' in request.headers:
+                raise ValueError
+        elif request.query or not _pdf_note_from_local_page(request):
+            raise ValueError
+        body = await request.json()
+        name = body['name'] if mobile else None
+        if mobile and (not isinstance(name, str) or not re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,95}', name)):
+            raise ValueError
+        key, action = body['key'], body['action']
+        if not isinstance(key, str) or not re.fullmatch('[a-f0-9]{48}', key):
+            raise ValueError
+        store = request.app[CONVERSATION_REFERENCES_KEY]
+        peers, result = store.ink_peers, {}
+        rooms = store.ink_rooms
+        device = body.get('device')
+        if device is not None and not re.fullmatch('[0-9a-f]{48}', device):
+            raise ValueError
+        if action in ('claim', 'discard') and device:
+            taken = await claim_ink(request, store, body['ids'], device, name if mobile else body.get('session'), action == 'discard')
+            return web.json_response({'ok': True, 'taken': taken}, headers=headers)
+        if action == 'join':
+            client = body['client']
+            if not isinstance(client,str) or not re.fullmatch('[a-f0-9]{48}', client):
+                raise ValueError
+            session = body.get('session')
+            if session is not None and (mobile or not isinstance(session, str)):
+                raise ValueError
+            room, check = await ink_room(request, store, body['target'], name, session)
+            if key in peers or len(peers) >= 48:
+                raise ValueError
+            if device and room not in rooms and len(rooms) >= 128:
+                raise ValueError
+            peer = InkPeer(peers, key, (name, client), room, check, request)
+            peer.device, peer.check = device, check
+            if device:
+                if room in rooms:
+                    rooms[room].remember(peer)
+                result['draft'] = rooms[room].snapshot(device) if room in rooms else []
+                result['own'] = [uid for uid,(author,data,_) in rooms[room].rows.items()
+                                 if author == device and data] if room in rooms else []
+            for old in list(peers.values()):
+                if old.owner == peer.owner and old.room == room:
+                    peer.id = old.id
+                    old.close(replacing=True)
+            peers[key] = peer
+            result['others'] = []
+            for p in peer.others():
+                result['others'].append(p.id)
+                p.post(json.dumps(['join', peer.id]))
+        else:
+            peer = peers[key]
+            if peer.owner[0] != name:
+                raise ValueError
+            if action == 'leave':
+                peer.close()
+            elif action == 'wait':
+                result['events'] = await peer.wait()
+            elif action == 'push' and peer.device:
+                await peer.validate()
+                if peer.room not in rooms and len(rooms) >= 128:
+                    raise ValueError
+                draft = rooms.get(peer.room) or InkDraft()
+                draft.remember(peer)
+                result['full'] = draft.update(rooms, peer, body['delta'])
+                if draft.size:
+                    rooms[peer.room] = draft
+            elif action == 'push':
+                event = json.dumps(['ink',peer.id,body['delta']], separators=(',',':'), allow_nan=False)
+                if len(event) > 512000:
+                    raise ValueError
+                await peer.validate()
+                for p in peer.others():
+                    p.post(event)
+            else:
+                raise ValueError
+        return web.json_response(dict(ok=True,**result), headers=headers)
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError, ClientError, HistoryUnavailable, PreviewUnavailable):
+        return web.json_response({'ok':False}, status=400, headers=headers)
 
 
 async def preview_image_region(request: web.Request) -> web.Response:
@@ -6437,15 +6835,26 @@ def read_attachment_source(source, source_version=None):
             if not stat.S_ISREG(info.st_mode):
                 raise ValueError('attachment_source_unreadable')
             if source_version is not None and source_version != attachment_source_version(info):
-                raise ValueError('attachment_source_unreadable')
+                dev, ino, size, seconds, nanos = map(int, source_version.split(':'))
+                selected_ctime_ns = seconds * 1_000_000_000 + nanos
+                # Allow xattr-only ctime changes; ordinary same-size saves advance mtime, but a restored mtime can pass.
+                mismatch = next((field for field, changed in (
+                    ('dev', dev != info.st_dev), ('ino', ino != info.st_ino), ('size', size != info.st_size),
+                    ('ctime', nanos >= 1_000_000_000 or selected_ctime_ns > info.st_ctime_ns),
+                    ('mtime', info.st_mtime_ns > selected_ctime_ns),
+                ) if changed), None)
+                if mismatch:
+                    logging.warning("Attachment source mismatch: %s", mismatch)
+                    raise ValueError('attachment_source_unreadable')
             if info.st_size > MAX_FILE_BYTES:
                 if source_version is not None:
                     raise ValueError('file_too_large')
                 return None
             raw = stream.read(MAX_FILE_BYTES + 1)
             if source_version is not None and (
-                len(raw) != info.st_size or source_version != attachment_source_version(os.fstat(stream.fileno()))
+                len(raw) != info.st_size or attachment_source_version(info) != attachment_source_version(os.fstat(stream.fileno()))
             ):
+                logging.warning("Attachment source mismatch during read: length or file version")
                 raise ValueError('attachment_source_unreadable')
     except OSError as error:
         raise ValueError('attachment_source_unreadable') from error
@@ -8354,7 +8763,8 @@ async def websocket_handler(request: web.Request) -> web.WebSocketResponse:
 async def app_resources(app: web.Application):
     async with ClientSession(timeout=ClientTimeout(total=6)) as session:
         app[HTTP_SESSION_KEY] = session
-        manager = app[BRIDGE_MANAGER_KEY] = SessionBridgeManager(app[TMUX_BIN_KEY])
+        manager = app[BRIDGE_MANAGER_KEY] = SessionBridgeManager(
+            app[TMUX_BIN_KEY], ink_store=app.get(CONVERSATION_REFERENCES_KEY))
         catalog = app[SPAWN_CATALOG_KEY] = SpawnCatalogCache(session, app[TMUX_BIN_KEY])
         try:
             await manager.start()
@@ -8726,7 +9136,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
         approval_for=lambda bridge: approval_coordinator(SimpleNamespace(app=app),bridge),
         session_controls=session_controls,
         instance_identity=mobile_instance_identity,
-        verify_instance_target=verify_mobile_instance_target))
+        verify_instance_target=verify_mobile_instance_target, ink_store=app[CONVERSATION_REFERENCES_KEY]))
     mobile_access.install(app, coordinator, config_path=CONFIG_PATH)
     protected_folders.install(app)
     app.router.add_get("/telemetry/agents", proxy_dashboard)
@@ -8744,6 +9154,7 @@ def create_app(tmux_bin: str = "tmux", *, mobile_input_enabled: bool = False,
     app.router.add_post('/telemetry/conversation/mail-path', preview_mail_path)
     app.router.add_get('/telemetry/conversation/markdown-media', preview_markdown_media)
     app.router.add_post('/telemetry/conversation/markdown-note', preview_markdown_note)
+    app.router.add_post('/telemetry/conversation/ink', preview_ink)
     app.router.add_post('/telemetry/conversation/image-region', preview_image_region)
     app.router.add_post('/telemetry/conversation/path-probe', probe_conversation_paths)
     app.router.add_post('/telemetry/conversation/reveal', reveal_conversation_reference)

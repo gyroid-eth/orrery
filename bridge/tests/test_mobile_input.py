@@ -1142,6 +1142,36 @@ def test_real_create_app_routes_existing_manager_only_without_starting_recorders
 
 
 
+def test_speed_control_is_announced_only_to_a_relay_that_asks(tmp_path,monkeypatch):
+    import json
+    import orrery_backend as ob
+    import mobile_input as mobile
+    from aiohttp import ClientSession,web
+    class Boundary:
+        shared=None;transport=None;home=tmp_path
+    monkeypatch.setattr(ob,'LegacyTargetBoundary',Boundary)
+    async def scenario():
+        app=ob.create_app(Boundary(),mobile_input_enabled=True)
+        app.cleanup_ctx.clear();app[ob.BRIDGE_MANAGER_KEY]=SimpleNamespace(states={})
+        runner=web.AppRunner(app,access_log=None);await runner.setup();site=web.TCPSite(runner,'127.0.0.1',0);await site.start();port=site._server.sockets[0].getsockname()[1]
+        url=f'http://127.0.0.1:{port}/_mobile/terminal/capability'
+        headers={'Origin':f'http://127.0.0.1:{port}','Content-Type':'application/json','X-ORRERY-Mobile-Contract':mobile.CONTRACT}
+        payload=json.dumps(dict(contract=mobile.CONTRACT,owner='fixture@example.invalid',reader_epoch='a'*32))
+        controls={'X-ORRERY-Mobile-Session-Controls':'1'};speed={'X-ORRERY-Mobile-Session-Speed':'1'}
+        try:
+            async with ClientSession() as client:
+                async def capability(extra):
+                    async with client.post(url,data=payload,headers={**headers,**extra}) as response:
+                        return response.status,await response.json()
+                status,value=await capability(controls)
+                assert status==200 and value['session_controls'] is True and 'session_speed' not in value
+                status,value=await capability({**controls,**speed})
+                assert status==200 and value['session_speed'] is True
+                assert (await capability(speed))[0]==403
+        finally:await runner.cleanup()
+    asyncio.run(scenario())
+
+
 def test_mobile_attachment_matches_compact_ref_to_roster(tmp_path, monkeypatch):
     import mobile_input
     import orrery_backend as ob

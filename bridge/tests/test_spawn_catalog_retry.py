@@ -113,7 +113,7 @@ def test_catalog_timeout_is_bounded_and_concurrent_dialogs_share_the_fetch(monke
 
 def test_startup_populates_and_stale_requests_share_a_nonblocking_refresh(monkeypatch):
     class Manager:
-        def __init__(self, _): pass
+        def __init__(self, _, *, ink_store=None): pass
         async def start(self): pass
         async def close(self): pass
 
@@ -178,7 +178,7 @@ def test_startup_populates_and_stale_requests_share_a_nonblocking_refresh(monkey
 
 def test_background_catalog_request_is_cancelled_at_app_shutdown(monkeypatch):
     class Manager:
-        def __init__(self, _): pass
+        def __init__(self, _, *, ink_store=None): pass
         async def start(self): pass
         async def close(self): pass
 

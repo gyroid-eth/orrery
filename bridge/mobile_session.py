@@ -41,7 +41,7 @@ def valid(payload):
                 and (not fields or fields == REF and isinstance(payload["mail_instance_id"], str)
                      and MAIL_INSTANCE.fullmatch(payload["mail_instance_id"]) is not None
                      and type(payload["mail_agent_id"]) is int and payload["mail_agent_id"] > 0))
-    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort", "switch"):
+    if action not in ("exit", "resume", "computer_use", "browser_mode", "permissions", "effort", "speed", "switch"):
         return False
     fields = {"action", "ticket"} | ({"value"} if action not in {"exit", "resume"} else set())
     if action == "exit" and payload.get("after_turn") is True:
@@ -148,7 +148,7 @@ class MobileSessions:
             can_resume, reason = resume_control(row)
             resume = dict(can_resume=can_resume, resume_reason=reason)
         ticket = None
-        if (can_exit or can_resume or row.get("effort_live") is True
+        if (can_exit or can_resume or row.get("effort_live") is True or row.get("speed_live") is True
                 or any(control["action"] for control in controls.values())):
             now = time.monotonic()
             self.tickets = {key:value for key,value in self.tickets.items() if value[0] > now}

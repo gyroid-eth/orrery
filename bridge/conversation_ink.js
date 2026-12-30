@@ -1253,7 +1253,207 @@ const CSS_LINEAR=root.CSS?.supports?.('transition-timing-function','linear(0,1)'
 
 let lastInkBar
 // Each annotated page is one ordinary note. Its private proof carries the editable strokes.
-function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,current,composer,ready,edit,zoom,draft,onMode}){
+// Only completed freehand strokes travel. The copy is part of the ordinary
+// draft, but its author alone can edit it until a sender takes the batch.
+const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('')
+const inkDevices=new Map()
+function deviceOf(name){
+ const key='orrery.ink.device.'+(name?'phone':'desktop')
+ if(!inkDevices.has(key)){
+  let id=secret()
+  try{
+   const saved=localStorage.getItem(key)
+   if(/^[0-9a-f]{48}$/.test(saved))id=saved
+   else localStorage.setItem(key,id)
+  }catch{}
+  inkDevices.set(key,id)
+ }
+ return inkDevices.get(key)
+}
+const inkURL=name=>(name?'/view':'/telemetry')+'/conversation/ink'
+// A ticket authorizes one batch. Only terminal acceptance consumes it.
+function discard(notes,name){
+ const inks=notes.map(n=>n.ink||root.OrreryImageRegionNote?.inkFor?.(n.imageRegionProof)?.ink||
+   root.OrreryPdfRegionNote?.inkFor?.(n.pdfRegionProof)?.ink)
+ claim(inks,name,'discard').catch(()=>{})
+}
+async function claim(inks,name,action='claim'){
+ const ids=inks.flatMap(ink=>ink?.items?.filter(a=>a.uid&&(action==='claim'||!a.foreign)).map(a=>a.uid)||[])
+ if(!ids.length)return
+ const response=await fetch(inkURL(name),{method:'POST',cache:'no-store',referrerPolicy:'no-referrer',
+  headers:{'Content-Type':'application/json'},body:JSON.stringify({action,name,session:name?undefined:root.activeSession?.(),key:secret(),device:deviceOf(name),ids})})
+ const result=await response.json()
+ if(!response.ok||!result.taken)throw Error('Shared ink changed. Reopen the file before sending.')
+ if(action==='claim')root.dispatchEvent(new CustomEvent('ink-ready',{detail:{ticket:result.taken,ids}}))
+ return result.taken
+}
+
+function shareInk({name,target,current},pages,itemsOf,write,noteOf,refresh){
+ const session=!name&&root.pinDeck?.owner?.()?root.activeSession?.():undefined
+ const client=secret(),device=deviceOf(name),url=inkURL(name)
+ let life,key,retry,stopped=false,busy=false,dirty=false,delay=600
+ let connected=false,available=false,sent=new Set(),applying=false
+ const copies=new Map(),removed=new Set(),fresh=new Set()
+ let known=new Set()
+ function newId(){const uid=secret();fresh.add(uid);return uid}
+ let prepared
+ function ready(e){prepared=e.detail}
+ function taken(e){if(prepared&&e.detail===prepared.ticket)for(const uid of prepared.ids)copies.delete(uid)}
+ root.addEventListener('ink-ready',ready)
+ root.addEventListener('ink-taken',taken)
+ function receive(delta){
+  for(const [uid,page,pen,data] of delta){
+   if(!/^[a-f0-9]{48}$/.test(uid))continue
+   if(!page){copies.delete(uid);removed.add(uid);continue}
+   if(!Number.isInteger(page)||page<1||page>9999||![0,1,2].includes(pen?.type)||
+    !/^#[0-9a-f]{6}$/i.test(pen.color)||!(pen.w>=1&&pen.w<=30&&pen.alpha>=10&&pen.alpha<=100))continue
+   const xy=new Float32Array(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer),line=[]
+   for(let i=0;i<xy.length;i+=2){
+    if(!(xy[i]>=0&&xy[i]<=W&&xy[i+1]>=0&&xy[i+1]<=1000000))throw Error()
+    line.push([xy[i],xy[i+1]])
+   }
+   if(line.length)copies.set(uid,{uid,page,pen:{type:pen.type,w:+pen.w,alpha:+pen.alpha,color:pen.color,dark:!!pen.dark},line,note:'',foreign:true})
+  }
+ }
+ function personal(page){
+  const n=noteOf(page)
+  return n?.comment?.trim()||n?.attachments?.length||itemsOf(page).some(a=>a.point)
+ }
+ function apply(){
+  if(applying||!connected||stopped||!current())return
+  applying=true
+  try{
+   for(const [page,p] of pages){
+    const items=itemsOf(page),privatePage=personal(page)
+    const next=items.filter(a=>!removed.has(a.uid)&&(!a.foreign||copies.has(a.uid)&&!privatePage))
+     .map(a=>a.uid&&!a.foreign&&!known.has(a.uid)&&!fresh.has(a.uid)?{...a,uid:undefined,localOnly:true}:a)
+    const held=new Set(next.map(a=>a.uid))
+    if(!privatePage)for(const a of copies.values())if(a.page===page&&!held.has(a.uid))next.push(a)
+    if(items.length===next.length&&items.every((a,i)=>a===next[i]))continue
+    if(!next.length&&privatePage)continue
+    if(write(page,next))refresh(p)
+   }
+  }finally{applying=false}
+ }
+ async function request(action,data={},signal=life.signal){
+  const timer=setTimeout(()=>{if(life?.signal===signal)life.abort()},16000)
+  try{
+   const res=await fetch(url,{method:'POST',signal,cache:'no-store',referrerPolicy:'no-referrer',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({name,key,action,...data})})
+   const result=await res.json()
+   if(!res.ok||!result.ok)throw Error()
+   return result
+  }finally{clearTimeout(timer)}
+ }
+ function send(){
+  if(!connected||stopped||applying)return
+  dirty=true
+  if(!busy)queueMicrotask(flush)
+ }
+ async function flush(){
+  if(busy||!dirty||!connected||stopped||!current())return
+  const own=life;busy=true
+  try{
+   while(dirty&&!own.signal.aborted){
+    dirty=false
+    apply()
+    const live=new Set(),batch=[]
+    for(const page of pages.keys()){
+     const items=itemsOf(page),privatePage=personal(page)
+     let changed=false
+     for(const item of items){
+      if(item.foreign||item.localOnly)continue
+      if(privatePage){
+       if(item.uid){delete item.uid;changed=true}
+       continue
+      }
+      if(!item.uid){item.uid=newId();changed=true}
+      const {line,pen,uid}=item
+      live.add(uid)
+      if(sent.has(uid))continue
+      const xy=new Float32Array(line.length*2)
+      for(let i=0;i<line.length;i++)xy.set(line[i],2*i)
+      const bytes=new Uint8Array(xy.buffer)
+      let raw=''
+      for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192))
+      const {w,type,color,alpha,dark}=pen
+      batch.push([uid,page,{w,type,color,alpha,dark},btoa(raw)])
+     }
+     if(changed)write(page,items.slice())
+    }
+    for(const uid of sent)if(!live.has(uid))batch.push([uid])
+    while(batch.length&&!own.signal.aborted){
+     let n=0,size=0
+     while(n<batch.length&&size<96000)size+=(batch[n++][3]?.length||0)+128
+     const delta=batch.splice(0,n)
+     // Until the next snapshot, attempted strokes remain visible but are no longer new.
+     for(const [uid,page] of delta)if(page){fresh.delete(uid);known.add(uid)}
+     const {full}=await request('push',{delta},own.signal)
+     if(own.signal.aborted||!current())return
+     if(full?.length){
+      const blocked=new Set(full)
+      for(const page of pages.keys()){
+       const items=itemsOf(page)
+       if(!items.some(a=>blocked.has(a.uid)))continue
+       write(page,items.map(a=>blocked.has(a.uid)?{...a,uid:undefined,localOnly:true}:a))
+      }
+      root.showToast?.('Shared ink full. New strokes kept here.',true)
+      dirty=true
+     }else for(const [uid,page] of delta){
+      if(page)sent.add(uid);else sent.delete(uid)
+     }
+    }
+   }
+  }catch{own.abort()}finally{if(own===life)busy=false}
+ }
+ async function start(){
+  if(stopped||life||!current())return
+  clearTimeout(retry)
+  life=new AbortController();key=secret()
+  try{
+   const joined=await request('join',{client,target,session,device})
+   if(stopped)return
+   if(Array.isArray(joined.draft)){
+    copies.clear();removed.clear()
+    receive(joined.draft)
+    known=new Set(joined.own)
+    for(const uid of sent)if(!known.has(uid))sent.delete(uid)
+    available=connected=true
+    apply();send()
+   }
+   while(!stopped&&current()){
+    const {events}=await request('wait')
+    if(stopped||!current())break
+    delay=600
+    for(const event of events){
+     const [op,delta]=JSON.parse(event)
+     if(op==='draft')receive(delta)
+    }
+    if(events.length)apply()
+   }
+  }catch{}finally{
+   life.abort();life=null;connected=busy=false
+   if(!stopped&&current())retry=setTimeout(start,delay)
+   delay=Math.min(30000,delay*2)
+  }
+ }
+ // A wait can finish while the Reader is hidden and no longer current.
+ function resume(){if(!document.hidden)start()}
+ document.addEventListener('visibilitychange',resume)
+ start()
+ return {send,paint:apply,resume,id:()=>available?{uid:newId()}:{},stop(){
+  root.removeEventListener('ink-ready',ready)
+  root.removeEventListener('ink-taken',taken)
+  document.removeEventListener('visibilitychange',resume)
+  stopped=true;clearTimeout(retry);life?.abort()
+  if(key)fetch(url,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name,key,action:'leave'})}).catch(()=>{})
+
+ }}
+}
+
+function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,current,composer,ready,edit,zoom,draft,onMode,share}){
+ let remote
  const bar=document.createElement('div')
  bar.hidden=true;bar.className='conversation-ink'
  host.append(bar)
@@ -1328,8 +1528,12 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   const entry=history.at(-1)
   if(!entry)return
   const {page,removed,index,last}=entry,items=itemsOf(page).slice()
-  if(removed)items.splice(index,0,removed)
-  else items.pop()
+  if(removed)items.splice(index,0,{...removed,...remote?.id()})
+  else{
+   const at=items.findIndex(a=>a.line===entry.added)
+   if(at<0){history.pop();sync();return}
+   items.splice(at,1)
+  }
   const files=last?.attachments?.map(a=>a.preview&&a.file?{...a,preview:URL.createObjectURL(a.file)}:a)
   if(write(page,items,files,last?.comment))history.pop()
   else root.OrreryCommentTools?.releaseEntries(files)
@@ -1437,7 +1641,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   const {page,height}=p,items=itemsOf(page)
   let next,added,removed
   if(erasing){
-   removed=items.findLast(a=>line.some(([x,y])=>a.line.some(([u,v],j)=>{
+   removed=items.findLast(a=>!a.foreign&&line.some(([x,y])=>a.line.some(([u,v],j)=>{
     const end=a.line[j+1]||[u,v],dx=end[0]-u,dy=end[1]-v
     const t=Math.max(0,Math.min(1,((x-u)*dx+(y-v)*dy)/(dx*dx+dy*dy||1)))
     return Math.hypot(x-u-t*dx,y-v-t*dy)<a.pen.w/2+9/factor
@@ -1449,12 +1653,13 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    for(const [x,y] of line){left=Math.min(x,left);right=Math.max(x,right);top=Math.min(y,top);bottom=Math.max(y,bottom)}
    const gap=Math.max(34,18/factor)
    const point=loop?badge(p,items,left,right,Math.max(20,Math.min(height-20,(top+bottom)/2)),gap):null
-   added={line,point,pen,note:''};next=[...items,added]
+   added={line,point,pen,note:'',...(!point&&remote?.id())}
+   next=point&&remote?[...items.filter(a=>!a.foreign),added]:[...items,added]
   }
   const note=!next.length&&(draft?find(page):find(page)?.note)
   const last=note?{comment:note.comment,attachments:note.attachments}:null
   if(!write(page,next))return
-  history.push({page,removed,index:removed?items.indexOf(removed):items.length,last})
+  history.push({page,added:added?.line,removed,index:removed?items.indexOf(removed):items.length,last})
   if(history.length>40)history.shift()
   sync()
   if(added?.point)annotate(p,added)
@@ -1514,15 +1719,17 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   }
   ring.sync()
   for(const p of pages.values())refresh(p)
+  remote?.send()
  }
  function release(p){
+
   p.layer.replaceChildren();p.tint?.canvas.remove();p.ctx=p.tint=null;p.items=[];p.visible=false
  }
  const observer=new IntersectionObserver(entries=>{
   for(const entry of entries){
    const p=pages.get(+entry.target.dataset.inkPage)
    if(p?.layer!==entry.target)continue
-   if(entry.isIntersecting){p.visible=true;refresh(p)}
+   if(entry.isIntersecting){p.visible=true;refresh(p);remote?.resume();remote?.paint()}
    else if(writer?.p!==p)release(p)
   }
  })
@@ -1556,6 +1763,9 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   const layer=document.createElement('div'),p={layer,page,height,blob,items:[]}
   layer.className='conversation-ink-layer';layer.dataset.inkPage=page
   pages.set(page,p);node.append(layer);refresh(p);observer.observe(layer);ring.retone()
+  const spec=!remote&&share?.()
+  if(spec)remote=shareInk(spec,pages,itemsOf,write,n=>draft?find(n):find(n)?.note,refresh)
+  else remote?.send()
   // A fast stroke can start a native fling that consumes the next tap.
   // Keep the pointer stream for drawing and pinch zoom, and leave comment buttons alone.
   layer.addEventListener('touchstart',e=>{
@@ -1565,6 +1775,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
    if(e.button!==0||!enabled||bar.hidden)return
    e.stopPropagation();e.preventDefault()
    if(ring.busy()||!ready())return
+   remote?.resume()
    layer.setPointerCapture(e.pointerId)
    if(e.pointerType==='pen'){stylus=true;cancel()}
    if(e.pointerType==='touch'){
@@ -1633,6 +1844,7 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
   }
  }
  function clear(){
+  remote?.stop();remote=null
   cancel();observer.disconnect();pages.forEach(p=>{release(p);p.layer.remove()});pages.clear()
   fingers.clear();history.length=0
  }
@@ -1649,5 +1861,5 @@ function mount({host,scroller,signal,paper,stage,proofs,field,mine,create,curren
  }}
  return api
 }
-root.OrreryInk=Object.freeze({mount,compose,thumbnail,instruction,raster,markdown,paper})
+root.OrreryInk=Object.freeze({mount,claim,discard,compose,thumbnail,instruction,raster,markdown,paper})
 })(window);

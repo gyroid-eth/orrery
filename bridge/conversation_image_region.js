@@ -138,7 +138,9 @@
         wording(item.box,reply.orig_width||item.origWidth,reply.orig_height||item.origHeight,item.version,receipt,reply.pixels);
       updated.push({...note,heading:next.heading,text:next.text,...(item.ink?{comment:root.OrreryInk.instruction(item.ink,note.comment)}:{}),...(!program?{cropPath:paths[0]}:{})});
     }
-    return {quotes:updated,attachments};
+    try{return {quotes:updated,attachments,inkTicket:await root.OrreryInk?.claim?.(items.map(({item})=>item.ink))};}
+    catch(error){return {error:error.message};}
+
   }
   function markSent(notes){
     if(!Array.isArray(notes))return;
@@ -465,6 +467,7 @@
     const full=[0,0,10000,10000];
     const ink=root.OrreryInk?.mount({
       paper,host:body.parentElement,scroller:body,signal:layout.signal,proofs,field:'imageRegionProof',mine,
+      share:()=>!paper&&!still&&!source.peerPdf?.()&&{target:{...target,version},current:scope.current},
       stage:note=>stage(still?{...note,...still.describe(full)}:note),
       current:item=>item.version===scope.version&&!item.stale&&(!still||item.frame.id===still.frame()?.id),composer:()=>composer,
       onMode:mesh?enabled=>{

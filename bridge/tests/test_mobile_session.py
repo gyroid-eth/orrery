@@ -333,6 +333,33 @@ def test_session_flag_is_opt_in_to_preserve_old_terminal_clients():
         assert legacy["session_controls"] is True and "session_resume" not in legacy
         current = await coordinator.request("capability", base, session_capability=True, session_resume_capability=True)
         assert current["session_controls"] is True and current["session_resume"] is True
+        assert "session_speed" not in current
+        speed = await coordinator.request("capability", base, session_capability=True, session_speed_capability=True)
+        assert speed["session_speed"] is True
+        assert "session_speed" not in await coordinator.request("capability", base, session_speed_capability=True)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("speed_live", [True, False], ids=["offered", "not-offered"])
+def test_the_phone_switches_the_speed_of_a_running_codex(speed_live):
+    async def run():
+        writes = []
+        row = dict(roster_row(), **({"speed_live": True, "speed": "standard"} if speed_live else {}))
+
+        async def dashboard(path, payload=None, *, timeout):
+            if path in (ROW, "/api/agents?scope=live"):
+                return {"agents": [row]}
+            writes.append((path, payload))
+            return {"ok": True, "action": "speed", "value": payload["speed"], "pending": True}
+
+        mobile = MobileSessions(SessionActions(dashboard), lambda: True)
+        view = await mobile.request(dict(action="view", name=NAME), SCOPE)
+        result = await mobile.request(dict(action="speed", ticket=view["ticket"], value="fast"), SCOPE)
+        if speed_live:
+            assert result == {"ok": True, "result": "speed", "value": "fast", "pending": True}
+            assert writes == [("/api/jump", {"session": NAME, "speed": "fast", "expected_start": LAUNCH})]
+        else:
+            assert not result["ok"] and writes == []
     asyncio.run(run())
 
 
