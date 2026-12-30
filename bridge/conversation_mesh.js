@@ -131,7 +131,9 @@
     waiting.get(item.key).open=open;return true;
   }
   async function verify(source,target,signal){
+    if(target.peer&&source.meshPeer?.()!==target.peer)throw Error('Reopen the model in its original conversation.');
     const current=await source.reference(target.ref,{signal});
+    if(target.peer&&source.meshPeer?.()!==target.peer)throw Error('Conversation changed.');
     if(current.kind!=='mesh'||current.mesh_version!==target.version||current.document_path!==target.path){
       throw Object.assign(Error('Model changed. Reopen it.'),{code:'preview_changed'});
     }
@@ -208,7 +210,7 @@
     });
     return {ok:true,kind:'image-crop',mime:'image/png',data};
   }
-  function mount({body,source,ref,data,host,actions,closeButton,iconButton,owner,isCurrent,stage:commit,editable}){
+  function mount({body,source,ref,data,meshPeer,host,actions,closeButton,iconButton,owner,isCurrent,stage:commit,editable}){
     const lifetime=new AbortController(),{signal}=lifetime;
     const canvas=document.createElement('canvas');
     canvas.style.cssText='display:block;width:100%;height:100%;touch-action:none;cursor:grab;border-radius:4px';
@@ -991,6 +993,7 @@
       measurementTools();
       if(!editable||!regions)return;
       const target={ref:ref.id,path:filePath,version:data.mesh_version};
+      if(meshPeer)target.peer=meshPeer;
       const edit=iconButton('conversation-preview-add-mesh-note','edit','Add notes',()=>picker.toggle());
       const mode=iconButton('conversation-mesh-mode','pin','Draw a box',()=>{
         if(!dismiss())return;
@@ -1224,7 +1227,17 @@
     }
     body.textContent='Loading mesh…';
     async function load(){
-      const bytes=await source.reference(ref.id,{signal,mesh:data.mesh_version});
+      let bytes;
+      if(meshPeer){
+        const limit=4*1024*1024;
+        if(data.data.length>4*Math.ceil(limit/3))throw Error('Remote models must be 4 MiB or smaller.');
+        let raw;
+        try{raw=atob(data.data);}catch{throw Error('Invalid 3D preview.');}
+        if(raw.length>limit)throw Error('Remote models must be 4 MiB or smaller.');
+        const buffer=new Uint8Array(raw.length);
+        for(let i=0;i<raw.length;i++)buffer[i]=raw.charCodeAt(i);
+        bytes=buffer.buffer;
+      }else bytes=await source.reference(ref.id,{signal,mesh:data.mesh_version});
       if(signal.aborted)return;
       worker=new Worker(workerUrl);
       worker.onerror=()=>fail('Mesh reader unavailable.');
