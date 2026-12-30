@@ -107,8 +107,13 @@ def _approval_preview(approval, envelope):
         if not exact:
             message = incomplete
         elif len(body.encode('utf-8')) <= 8192 and all(len(choice['label']) <= 400 for choice in choices):
+            # Phone IDs are positions among visible choices. A hidden focus has
+            # no button; use the default for display only, never for navigation.
+            positions = {item['id']: i for i, item in enumerate(choices, 1)}
+            default = positions[approval['default']]
             ready = dict(state='ready', title=title, body=body, reason=reason, token=approval['token'],
-                         choices=choices, selected=approval['selected'], default=approval['default'])
+                         choices=[dict(item, id=i) for i, item in enumerate(choices, 1)],
+                         selected=positions.get(approval['selected'], default), default=default)
             try:
                 encode_json(dict(envelope, approval=ready))
             except InputRefused:
@@ -962,7 +967,9 @@ class InputCoordinator:
                 freeform=question['mode']=='other'
                 multiple=question.get('multiple',False) and not freeform
                 requested=selected if isinstance(selected,list) else [selected]
-                options=[item for item in question['choices'] if item['id'] in requested]
+                permission=question['kind'] in APPROVAL_KINDS
+                options=[item for i,item in enumerate(question['choices'],1)
+                         if (i if permission else item['id']) in requested]
                 if (multiple!=isinstance(selected,list)
                         or (selected!=0 if freeform else len(options)!=len(requested))
                         or question['draft_empty'] is not True):
@@ -973,8 +980,9 @@ class InputCoordinator:
                     if payload['text']!=' · '.join(option['label'] for option in options):
                         raise InputRefused('input_request_invalid')
                     text=None
-                answer=dict(choice,owner=row['question_owner'],text=text,
-                            permission=question['kind'] in APPROVAL_KINDS)
+                answer=dict(choice,owner=row['question_owner'],text=text,permission=permission)
+                if permission:
+                    answer['choice']=options[0]['id']
             if (row['proof'] is None or not _matches(REVISION,payload['revision'])
                     or payload['revision']!=target['revision']):raise InputRefused('input_target_changed')
             await self._verify_legacy_instance(row)

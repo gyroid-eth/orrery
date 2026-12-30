@@ -304,7 +304,7 @@ def test_phone_preview_shows_the_card(tmp_path, monkeypatch, screen, field):
         assert card['token']
         if field == 'approval':
             assert card['state'] == 'ready' and card['body'] == TOOL
-            assert [choice['id'] for choice in card['choices']] == [1, 4]
+            assert [choice['id'] for choice in card['choices']] == [1, 2]
         else:
             assert [choice['label'] for choice in card['choices']] == ['A', 'B', 'Write-in...']
 
