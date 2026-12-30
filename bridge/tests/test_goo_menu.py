@@ -279,22 +279,21 @@ def test_anchor_tip_does_not_cover_open_menu(tour_browser, wait_for_tip):
     evaluate("document.querySelectorAll('.flight-guide,.flight-ring,.flight-here').forEach(e=>{e.hidden=true})")
     label = evaluate("gooAnchor.getAttribute('aria-label')")
     assert label.startswith('Graph and mail tools')
-    point = evaluate("""(()=>{const r=gooAnchor.getBoundingClientRect();
-      return {x:r.left+r.width/2,y:r.top+r.height/2}})()""")
-
-    def move(pos):
-        client.call('Input.dispatchMouseEvent', type='mouseMoved', **pos)
-
-    def click():
-        for kind in ('mousePressed', 'mouseReleased'):
-            client.call('Input.dispatchMouseEvent', type=kind, button='left', clickCount=1, **point)
+    # Exercise the delegated tooltip listener without starting the wrap's
+    # independent 350 ms pointerenter timer.
+    client.call('Input.dispatchMouseEvent', type='mouseMoved', x=50, y=50)
+    over = "gooAnchor.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));"
+    out = "gooAnchor.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse'}));"
+    click = "gooAnchor.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}))"
 
     visible = """(()=>{const tip=OrreryTooltip.element();
       return !!tip && getComputedStyle(tip).visibility==='visible' && +getComputedStyle(tip).opacity>0})()"""
-    move(point)
     if wait_for_tip:
+        evaluate(over)
         assert wait(evaluate, visible + " && gooAnchor.hasAttribute('aria-describedby')")
-    click()
+        evaluate(click)
+    else:
+        evaluate(over + click)
     assert evaluate("OrreryGoo.isOpen()")
     immediate = evaluate(visible)
     time.sleep(.45)
@@ -311,15 +310,12 @@ def test_anchor_tip_does_not_cover_open_menu(tour_browser, wait_for_tip):
     assert state['count'] == 10 and not state['missed'], state
     assert not evaluate(visible) and not immediate, state
     assert evaluate("!gooAnchor.title && gooAnchor.getAttribute('aria-label')") == label
-    move({'x': 50, 'y': 50})
-    move(point)
+    evaluate(out + over)
     time.sleep(.25)
     assert not evaluate(visible)
-    click()
+    evaluate(click)
     assert evaluate("!OrreryGoo.isOpen()")
-    move({'x': 50, 'y': 50})
-    time.sleep(.3)
-    move(point)
+    evaluate(out + over)
     assert wait(evaluate, visible + " && gooAnchor.hasAttribute('aria-describedby')", .5)
     assert evaluate("gooAnchor.getAttribute('aria-label')") == label
 

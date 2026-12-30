@@ -4678,17 +4678,40 @@ async def log_unrouted_prompt(request: web.Request) -> web.Response:
 async def proxy_local_git(request: web.Request, upstream: URL) -> web.Response:
     """Only opt in to a local Git check for a direct, same-origin request."""
     target = upstream.path
+    title = target == "/api/worktrees/title"
     card = target == "/api/unpushed-work"
     header = "X-Orrery-Unpushed-Work" if card else "X-Orrery-Worktrees"
     host = _is_direct_loopback(request)
     referers = request.headers.getall("Referer", [])
     if (not host or not request_from_own_page(request, strict_same_origin=True)
+            or (title and "Origin" not in request.headers)
             or request.rel_url.raw_path != target or request.headers.getall(header, []) != ["1"]
             or len(referers) > 1 or (referers and not referers[0].lower().startswith(f"http://{host}/"))
             or DASHBOARD_URL not in {f"http://{addr}:{upstream.port}" for addr in LOOPBACK_NAMES}):
         return web.json_response({"ok": False, "error": "request_denied"}, status=403)
-    if request.method != "GET":
-        raise web.HTTPMethodNotAllowed(request.method, {"GET"})
+    method = "POST" if title else "GET"
+    if request.method != method:
+        raise web.HTTPMethodNotAllowed(request.method, {method})
+    if title:
+        no_store = {"Cache-Control": "no-store"}
+        if request.raw_path != target:
+            return web.json_response({"error": "invalid_request"}, status=400, headers=no_store)
+        # Preserve the original JSON for Telemetry's duplicate-key and revision checks.
+        limit = 4096
+        if request.content_length is not None and request.content_length > limit:
+            return web.json_response({"error": "payload_too_large"}, status=413, headers=no_store)
+        body = bytearray()
+        async for chunk in request.content.iter_chunked(1024):
+            if len(body) + len(chunk) > limit:
+                return web.json_response({"error": "payload_too_large"}, status=413, headers=no_store)
+            body.extend(chunk)
+        response = await _forward_dashboard_request(
+            request, upstream, bytes(body), {header: "1", "Content-Type": "application/json"},
+            target=target, allow_redirects=False)
+        if 300 <= response.status < 400:
+            return web.json_response({"error": "redirect_denied"}, status=502, headers=no_store)
+        response.headers.update(no_store)
+        return response
     if card:
         name = request.query.get("name", "")
         if len(request.query) != 1 or not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
@@ -4718,8 +4741,10 @@ async def proxy_dashboard_passthrough(request: web.Request) -> web.Response:
     if request.query_string:
         url += "?" + request.query_string
     upstream = URL(url)
-    if upstream.path in {"/api/unpushed-work", "/api/worktrees", "/api/worktrees/detail"}:
+    if upstream.path in {"/api/unpushed-work", "/api/worktrees", "/api/worktrees/detail", "/api/worktrees/title"}:
         return await proxy_local_git(request, upstream)
+    if re.fullmatch(r"/+api/+worktrees/+title/*", upstream.path):
+        return web.json_response({"error": "request_denied"}, status=403)
     if upstream.path == "/api/browser-prefs":
         return await proxy_browser_prefs(request)
     # Apply the guard to the path that will be sent after rewriting and
