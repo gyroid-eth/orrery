@@ -351,6 +351,14 @@ def permission_matches(partial, record):
     return _pinned(partial, recorded, command_lines)
 
 
+class ApprovalCaptureRevisionChanged(RuntimeError):
+    """Only screen output raced every verified capture."""
+
+
+class ApprovalCaptureTargetChanged(RuntimeError):
+    """The pane, layout or foreground could not be held across capture."""
+
+
 class ApprovalNotSent(RuntimeError):
     """Admission failed before the first possible key byte."""
 
@@ -1094,7 +1102,16 @@ class ApprovalCoordinator:
             if (self.bridge._approval_generation(pane)[1] != layout
                     or not self.harness_resolver or await self.harness_resolver(pane) != 'dsh'):
                 raise ApprovalNotSent('dsh_approval_changed')
-            fresh = await self.bridge.approval_capture_locked(pane, wrapped_harness='dsh')
+            try:
+                fresh = await self.bridge.approval_capture_locked(pane, wrapped_harness='dsh')
+            except ApprovalCaptureRevisionChanged:
+                if attempt == 1:
+                    raise ApprovalNotSent('screen_revision_changed') from None
+                continue
+            except ApprovalCaptureTargetChanged:
+                raise ApprovalNotSent('dsh_approval_changed') from None
+            except RuntimeError:
+                raise ApprovalNotSent('target_unavailable') from None
             verified = parse_dsh_approval(fresh['text'], 'dsh', fresh['command'])
             if (fresh['identity'] != snapshot['identity'] or self.bridge._approval_generation(pane)[1] != layout
                     or verified != parsed or self._digest(fresh, verified) != row['digest']):

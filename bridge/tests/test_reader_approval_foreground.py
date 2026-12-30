@@ -1,5 +1,6 @@
 """Reader approvals require the shell's live foreground editor."""
 import contextlib
+import json
 from dataclasses import replace
 import os
 from types import SimpleNamespace
@@ -56,11 +57,12 @@ def foreground(monkeypatch, tmp_path):
     monkeypatch.setattr(submission._core, 'editor_has_terminal_input', lambda *_: state.input)
     monkeypatch.setattr(mobile_input.OSObserver, 'process', process)
 
-    async def command(args, *, limit=65536):
+    async def command(args, *, limit=65536, observe_pane=None):
         if args[0] == 'capture-pane':
             if state.wrapped_capture and state.replace_during_capture:
                 state.birth = 'editor-replaced'
-            return state.dialog.splitlines()
+            lines = state.dialog.splitlines()
+            return lines if observe_pane is None else (lines, bridge._approval_generation(observe_pane))
         assert args[:3] == ['display-message', '-p', '-t']
         pane, fields = args[3:]
         state.wrapped_capture = '#{pane_tty}' in fields
@@ -592,6 +594,69 @@ async def test_dsh_timer_before_first_byte(dsh_editor, surface, case):
             else:
                 assert receipt['state'] == 'changed' and view['token'] not in coordinator.tokens
                 assert outcome == ('changed' if surface is Desktop else 'refused')
+    finally:
+        if surface is Phone:
+            client.coordinator.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('surface', [Desktop, Phone])
+@pytest.mark.parametrize('case,captures', [
+    ('before-end', 1), ('recover', 4), ('exhaust', 6), ('layout', 1),
+    ('metadata', 1), ('foreground', 1), ('unavailable', 1),
+])
+async def test_dsh_retry_capture_boundary(dsh_editor, surface, case, captures):
+    bridge, state = dsh_editor
+    client = surface(bridge)
+    try:
+        view = await client.review()
+        coordinator = bridge._approval_coordinator
+        command = bridge._approval_command_locked
+        observed = []
+
+        def tick():
+            bridge._approval_revisions[PANE] = bridge._approval_revisions.get(PANE, 0) + 1
+
+        def first_byte():
+            if not observed:
+                tick()  # Require a fresh wrapped capture before any input.
+
+        async def race(args, **kwargs):
+            if args[0] != 'capture-pane' or not bridge._approval_revisions.get(PANE):
+                return await command(args, **kwargs)
+            observed.append(kwargs.get('observe_pane'))
+            if case == 'unavailable':
+                raise RuntimeError('capture unavailable')
+            if case == 'before-end':
+                tick()
+            result = await command(args, **kwargs)
+            if case == 'layout':
+                bridge._approval_layout_revision += 1
+            elif case == 'metadata':
+                state.width = '100'
+            elif case == 'foreground':
+                state.birth = 'different'
+            elif case == 'exhaust' or (case == 'recover' and len(observed) <= 3):
+                tick()  # After %end: never substitute the current generation.
+            return result
+
+        bridge._read_ready = first_byte
+        bridge._approval_command_locked = race
+        outcome = await client.submit(view)
+        assert observed == [PANE] * captures
+        if case in ('before-end', 'recover'):
+            assert outcome == ('sent' if surface is Desktop else 'accepted')
+            assert len(state.sent) == 1 and state.sent[0].endswith(b' Down Enter\n')
+        else:
+            assert not state.sent and PANE not in coordinator.answered
+            receipt = next(iter(coordinator.receipts.values()))
+            if case in ('unavailable', 'exhaust'):
+                assert outcome == receipt['state'] == 'refused'
+                log = bridge.config.history_dir / 'approval-actions.jsonl'
+                reason = 'target_unavailable' if case == 'unavailable' else 'screen_revision_changed'
+                assert json.loads(log.read_text().splitlines()[-1])['refusal_reason'] == reason
+            else:
+                assert receipt['state'] == 'changed' and view['token'] not in coordinator.tokens
     finally:
         if surface is Phone:
             client.coordinator.close()

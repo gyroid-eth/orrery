@@ -1731,10 +1731,14 @@ class TmuxControlBridge:
     async def approval_capture_locked(self, pane_id, *, styled=False, wrapped_harness=None):
         """Only the current tmux screen, never saved or recorder history."""
         from pane_submission import SHELLS, wrapped_approval_identity
-        from reader_approval import wrapped_approval_screen
+        from reader_approval import (ApprovalCaptureRevisionChanged, ApprovalCaptureTargetChanged,
+                                     wrapped_approval_screen)
 
         fields = self._WRAPPED_APPROVAL_FIELDS if wrapped_harness else self._APPROVAL_FIELDS
         args = ['display-message', '-p', '-t', pane_id, fields]
+        dsh = wrapped_harness == 'dsh'
+        layout = self._approval_layout_revision
+        target = None
         for _ in range(3):
             revision = self._approval_generation(pane_id)
             before = await self._approval_command_locked(args, limit=4096)
@@ -1752,9 +1756,22 @@ class TmuxControlBridge:
                     break
                 if command in SHELLS:
                     foreground = await asyncio.to_thread(wrapped_approval_identity, wrapped_harness, int(meta[3]), meta[9])
-            lines = await self._approval_command_locked(['capture-pane', '-p', '-e' if styled else '-J', '-t', pane_id])
+            capture = ['capture-pane', '-p', '-e' if styled else '-J', '-t', pane_id]
+            if dsh:
+                # Output before capture-pane's %end is covered by the snapshot.
+                # Layout and foreground remain pinned across all three attempts.
+                if target is not None and target != (before[0], foreground):
+                    break
+                target = (before[0], foreground)
+                lines, revision = await self._approval_command_locked(capture, observe_pane=pane_id)
+                if revision is None:
+                    raise RuntimeError('missing approval capture revision')
+            else:
+                lines = await self._approval_command_locked(capture)
             after = await self._approval_command_locked(args, limit=4096)
             if before != after:
+                if dsh:
+                    break
                 continue
             text = '\n'.join(lines).rstrip()
             if foreground is not None:
@@ -1764,12 +1781,22 @@ class TmuxControlBridge:
                     meta.append(foreground)
                 else:
                     foreground = None
+            if dsh and (revision[1] != layout or self._approval_layout_revision != layout
+                        or target[1] != foreground):
+                break
             # Output or a layout/mode change during capture invalidates the
             # text and its authorization together.
             if revision != self._approval_generation(pane_id):
+                if dsh and foreground is None:
+                    break
                 continue
             self._approval_captures[pane_id] = (revision, foreground, wrapped_harness, before[0])
             return dict(text=text, command=command, identity=meta)
+        else:
+            if dsh:
+                raise ApprovalCaptureRevisionChanged
+        if dsh:
+            raise ApprovalCaptureTargetChanged
         raise RuntimeError('approval target changed')
 
     async def approval_keys_locked(self, pane_id, keys, *, authorize=None, redraw=None):
